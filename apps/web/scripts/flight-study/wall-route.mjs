@@ -12,10 +12,12 @@ import { wallHarness,summarizeWall } from './wall-clock.mjs'
 
 const flag={type:'boolean'},arg={type:'string'}
 const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,
+  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,
 }})
 const modes=(v.modes||'timed,zoom').split(','),seconds=Number(v.seconds??4),width=Number(v.width??1280)
 const warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
+if(v.probe&&(!/^(stock|blank|lean|city|ground|forest|screen|cube|world|primary|tiny-world|tiny-city|tiny-forest)$/.test(v.probe)||
+   modes.join()!=='live'))throw Error('Use a single live diagnostic and an explicit --modes live')
 if(!out||!['city','forest','dune'].includes(site)||v.lowStreet&&site!=='city'||
   ![4,8,12].includes(seconds)||!Number.isInteger(width)||width<320||width>4096||
   !Number.isInteger(warm)||warm<1||!Number.isInteger(timeout)||timeout<=0||
@@ -37,7 +39,7 @@ try{
     version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds})
   const report=log=>{
     save(log.mode,log)
-    console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall}))
+    console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall,cost:log.cost?.active}))
     if(log.errors.length)process.exitCode=1
   }
   const fresh=()=>browser.newPage({viewport,deviceScaleFactor:1})
@@ -54,6 +56,6 @@ try{
   }
   if(modes.includes('live')){
     const {runLive}=await import('./wall-live.mjs')
-    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000}))
+    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe}))
   }
 }finally{await browser?.close();await server.close()}

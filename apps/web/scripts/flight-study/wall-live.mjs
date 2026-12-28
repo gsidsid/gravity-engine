@@ -75,8 +75,9 @@ export function pilotEvidence({pilot,frames,before,start,errors},duration){
     laterFramesWaiting:posted.reduce((n,q)=>n+Math.max(0,Math.min(count,q.nextFrame??count)-q.frame-1),0)}
 }
 
-function observe({duration,warm}){
+function observe({duration,warm,probe}){
   const p=window.__live={errors:[],events:[],frames:[],pilot:[],ready:0}
+  if(probe)p.plans=[]
   let state
   addEventListener('webglcontextlost',()=>p.errors.push('WebGL context lost'),true)
   for(const kind of ['keydown','wheel'])addEventListener(kind,e=>{
@@ -148,14 +149,20 @@ export function liveEvidence(log,duration,mission){
     pending:inside.filter(f=>!f.lensReady).length,incomplete:inside.filter(f=>!f.whole||!f.lighting||!f.covered).length}
 }
 
-export async function runLive({page,url,site,duration,timeout,warm}){
+export async function runLive({page,url,site,duration,timeout,warm,probe}){
   const query={forest:'forest&day=7',city:'spaceport',dune:'dune'}[site]
   const errors=[],fail=e=>errors.push(String(e).slice(0,400))
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
   try{
-    await page.addInitScript(observe,{duration,warm})
+    await page.addInitScript(observe,{duration,warm,probe})
     await page.addInitScript(observePilot)
+    if(probe){
+      const {recordCuts}=await import('./ablate-page.mjs')
+      const {observePlans}=await import('./native-entry.mjs')
+      await page.addInitScript(observePlans)
+      await page.addInitScript({content:'('+recordCuts.toString()+')('+JSON.stringify([probe])+',{native:true})'})
+    }
     await page.goto(url+'/sandbox.html?flight='+query,{waitUntil:'domcontentloaded',timeout})
     await page.waitForFunction(()=>window.__live.armed,null,{timeout})
     await page.mouse.move(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]))
@@ -172,6 +179,14 @@ export async function runLive({page,url,site,duration,timeout,warm}){
     errors:[...errors,...data?.errors??[]]}
   if(data)log.wall=liveEvidence(log,duration,query.split('&')[0])
   if(log.wall)log.wall.pilot=pilotEvidence(log,duration)
+  if(probe){
+    log.mode='spawn-cost'
+    log.arm=probe
+    log.clock='diagnostic only / native inputs / instrumented'
+    log.trace=await page.evaluate(()=>window.__cuts).catch(fail)
+    const {spawnCost}=await import('./spawn-cost.mjs')
+    log.cost=spawnCost(log)
+  }
   if(!data)log.errors.push('No live observer')
   return log
 }

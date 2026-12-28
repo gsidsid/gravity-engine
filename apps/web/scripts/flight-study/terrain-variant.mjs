@@ -204,7 +204,7 @@ export function variantSource(s,mode,flags=[]){
   return s
 }
 
-export function installVariant(mode,target,selectVariant,variantSource,pruneTerrain){
+export function installVariant(mode,target,selectVariant,variantSource,pruneTerrain,terrainReuse){
   const api=WebGL2RenderingContext.prototype,send=api.shaderSource,attach=api.attachShader
   const source=new WeakMap(),programs=new WeakMap()
   api.shaderSource=function(shader,text){
@@ -228,7 +228,7 @@ export function installVariant(mode,target,selectVariant,variantSource,pruneTerr
     if(trials.length===1)stats.shader=trials[0]
     else stats.shaders=trials
     const translate=trials.some(t=>t.mode==='prune')&&gl.getExtension('WEBGL_debug_shaders')
-    const pairs=new Map(),snapshots=[]
+    const pairs=new Map(),snapshots=[],lattice=terrainReuse?.(gl)
     const uniform=new Map([[gl.FLOAT,'1f'],[gl.FLOAT_VEC2,'2fv'],[gl.FLOAT_VEC3,'3fv'],[gl.FLOAT_VEC4,'4fv'],
       [gl.INT,'1i'],[gl.BOOL,'1i'],[gl.FLOAT_MAT3,'Matrix3fv'],[gl.FLOAT_MAT4,'Matrix4fv'],
       [gl.SAMPLER_2D,'1i'],[gl.UNSIGNED_INT_SAMPLER_2D,'1i'],[gl.SAMPLER_2D_ARRAY,'1i'],[gl.SAMPLER_3D,'1i']])
@@ -266,7 +266,7 @@ export function installVariant(mode,target,selectVariant,variantSource,pruneTerr
           }
           for(let i=0;i<gl.getProgramParameter(next,gl.ACTIVE_UNIFORMS);i++){
             const {name}=gl.getActiveUniform(next,i)
-            need(gl.getUniformLocation(stock,name),'Unbound new uniform '+name)
+            need(gl.getUniformLocation(stock,name)||lattice?.allow(name),'Unbound new uniform '+name)
           }
           // Available only on some browsers. This is ANGLE's translation,
           // not final Metal instructions. Never inspect a live game shader,
@@ -293,19 +293,21 @@ export function installVariant(mode,target,selectVariant,variantSource,pruneTerr
           const to=copies.map(p=>gl.getUniformLocation(p,n))
           need(from&&to[0],'Lost control uniform '+n)
           const set=gl['uniform'+kind].bind(gl)
-          bindings.push({from,to,n,set,matrix:kind.startsWith('Matrix')})
+          bindings.push({from,to,n,set,matrix:kind.startsWith('Matrix'),sampler:kind==='1i'&&type!==gl.INT&&type!==gl.BOOL})
         }
       }
       const controlMs=performance.now()-start-baseline.ms
       function prepare(log){
         if(copies.length>1)return
-        const flags=[],alternate=log.mode==='prune'?pruneTerrain(fs,log.prune??={}):variantSource(fs,log.mode,flags)
+        const flags=[],alternate=lattice?.active()?lattice.source(fs,flags):
+          log.mode==='prune'?pruneTerrain(fs,log.prune??={}):variantSource(fs,log.mode,flags)
         if(log.mode==='prune')need(alternate!==fs&&!log.prune.errors.length,
           'No verified climate replacement: '+JSON.stringify(log.prune.errors))
         const then=performance.now()
         if(flags.length)log.flags=flags
         const after=log.mode==='prune'?{bytes:null,ms:0}:undefined
         copies.push(link(alternate,after))
+        lattice?.bind(copies[1])
         if(after)log.prune.programs.at(-1).translation={before:baseline,after}
         for(const b of bindings)b.to[1]=gl.getUniformLocation(copies[1],b.n)
         log.programs.push({bytes:fs.length,controlMs,linkMs:performance.now()-then-(after?.ms??0),attrs,uniforms:bindings.length,
@@ -326,6 +328,7 @@ export function installVariant(mode,target,selectVariant,variantSource,pruneTerr
         snapshots[k]={pair,values,p,active:false}
       },
       begin(log){
+        lattice?.begin(log,snapshots)
         for(const entry of snapshots){
           if(!entry||!selectVariant(entry.p,log.mode))continue
           log.calls++
@@ -340,6 +343,7 @@ export function installVariant(mode,target,selectVariant,variantSource,pruneTerr
           gl.deleteProgram(pair.copies.pop())
           for(const b of pair.bindings)b.to.length=1
         }
+        lattice?.end()
       },
       draw(k,arm,call,args){
         const found=snapshots[k]

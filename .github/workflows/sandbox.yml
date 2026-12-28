@@ -1,111 +1,24 @@
-name: Flight and asset comparisons
-run-name: Isolate first real contact reflection and measure native high-speed piloting (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Find limiting work during native flight, measure plant, terrain and light alternatives (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: 9e9f2f2e33434008fe0afcbab09d3a3f90415ca3
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,staged,prior]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
-          persist-credentials: false
-      - if: matrix.side == 'staged'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src/sandbox/renderer
-            apps/web/src/sandbox/light
-            apps/web/src/sandbox/view
-      - if: matrix.side == 'staged'
-        run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-      - if: matrix.side == 'staged'
-        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
-      - if: matrix.side == 'prior'
-        uses: actions/checkout@v7
-        with:
-          ref: 1e75db1f3d9d2dbbad508de642516e5d1ba43d63
-          path: .study
-          persist-credentials: false
-          sparse-checkout: apps/web/src/sandbox/renderer
-      - if: matrix.side == 'prior'
-        run: cp .study/apps/web/src/sandbox/renderer/tileWarm.ts apps/web/src/sandbox/renderer/
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 3
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
-        course: [cold-forest,entry-forest,play-forest,workers,entry-city]
+        course: [spawn,layers,pine,sand,terrain,roots,light]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: budget-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -122,16 +35,10 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52275747491
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: built/staged
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-prior
-          path: built/prior
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -141,30 +48,35 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{native-entry,worker-load,route,cold-launch}.test.mjs tests/{tile-rehearsal,renderer-reflections,city-departure,ocean-seabed,terrain-shoulder}.test.mjs
+          node --test scripts/flight-study/{spawn-cost,ablate,wall-live,native-entry,ray-study,spray-variant,terrain-reuse}.test.mjs
           bad=0
           case "$COURSE" in
-            cold-forest)
-              for k in 1-prior 1-trial 2-trial 2-prior 3-trial 3-prior 4-prior 4-trial 5-prior 5-trial; do
-                echo "$k"
-                node scripts/flight-study/cold-launch.mjs "$GITHUB_WORKSPACE/built/${k#*-}" forest "$out/$k" --channel chrome --mode passive --timeout 360 || bad=1
+            spawn|layers|pine|sand)
+              site=city
+              case "$COURSE" in
+                spawn) arms="stock blank lean tiny-world stock" ;;
+                layers) arms="stock city ground screen stock" ;;
+                pine) site=forest; arms="stock blank forest ground stock" ;;
+                sand) site=dune; arms="stock blank ground screen stock" ;;
+              esac
+              n=0
+              for arm in $arms;do
+                n=$((n+1))
+                echo "Flight $n, $arm"
+                node scripts/flight-study/wall-route.mjs "$dir" "$site" "$out/$n-$arm" --modes live --channel chrome --warm 27 --seconds 12 --timeout 405000 --probe "$arm" || bad=1
               done
               ;;
-            entry-*)
-              for k in 1-staged 1-trial 2-trial 2-staged; do
-                echo "$k"
-                node scripts/flight-study/native-entry.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --channel chrome --timeout 450000 || bad=1
+            roots)
+              for k in 1-stock 1-both 2-both 2-stock;do
+                node scripts/flight-study/spray-study.mjs "$dir" "$out/$k" --channel chrome --time --settle --width 1280 --steps 120 --treatment "${k#*-}" --timeout 470 || bad=1
               done
               ;;
-            play-forest)
-              for k in 1-staged 1-trial 2-trial 2-staged; do
-                echo "$k"
-                node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${k#*-}" forest "$out/$k" --settle --plain --channel chrome --timeout 450 || bad=1
-              done
+            light)
+              node scripts/flight-study/ray-study.mjs "$dir" dune "$out/rays" --channel chrome --at 30,60 --modes timed,zoom --rounds 4 || bad=1
               ;;
-            workers)
-              for k in 1 2;do
-                node scripts/flight-study/worker-load.mjs "$dir" forest "$out/$k" --channel chrome --steps 120 --rate 30 --settle --timeout 430 || bad=1
+            terrain)
+              for pose in zoom-30 timed-60;do
+                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" --target all --shader control,reuse-swell,reuse,reuse-census --rounds 4 --channel chrome --timeout 490000 || bad=1
               done
               ;;
           esac

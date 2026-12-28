@@ -9,6 +9,7 @@ import {recordAlpine} from './terrain-alpine.mjs'
 import {packetRange,decodeMix,mixCoverage,terrainMix,contactQuads} from './terrain-mix-page.mjs'
 import {installVariant,selectVariant,variantSource} from './terrain-variant.mjs'
 import {pruneTerrain} from './terrain-prune.mjs'
+import {terrainReuse,reuseCounts} from './terrain-reuse.mjs'
 
 // ContactDepth.seed leaves the depth image populated and the four colour
 // attachments selected. Normalize only the latter to the replay's expected
@@ -69,7 +70,7 @@ async function main(){
   if(variants.length&&(variants.length>8||variants.length!==new Set(variants).size||
      !['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
      variants.some(k=>!['census','frost-census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','noise-packed','control',
-       'footing-3cm','no-meet','no-mounds','no-heath','no-silt','prune',
+       'footing-3cm','no-meet','no-mounds','no-heath','no-silt','prune','reuse','reuse-swell','reuse-census',
        'no-material','no-clumps','no-frost','no-chart','no-noise','no-hash','no-rock','no-roof'].includes(k))))
     throw Error('Unsupported --shader or --target')
   const valid=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
@@ -80,8 +81,9 @@ async function main(){
       'DUNE_TILE','WARM_TILE','NO_DESERT_TILE','mild','dry'].includes(k)))
     throw Error('Expected BUILD forest|city|dune NEW_DIR [--mode timed|zoom --at INDEX --omit contact,near,crossing,far]')
   const options={site,mode,query:query[site],steps,warm,rate:30,speed:160,lowStreet:!!v.lowStreet,settle:true}
-  const prune=variants.includes('prune')?','+pruneTerrain:''
-  const content=(v.shader?`(${installVariant})('${v.shader}','${target}',${selectVariant},${variantSource}${prune});\n`:'')+mixSource(options,at,omit,rounds)
+  const prune=variants.includes('prune')?pruneTerrain:undefined
+  const reuse=variants.some(k=>k.startsWith('reuse'))?terrainReuse:undefined
+  const content=(v.shader?`(${installVariant})('${v.shader}','${target}',${selectVariant},${variantSource},${prune},${reuse});\n`:'')+mixSource(options,at,omit,rounds)
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   mkdirSync(out)
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -111,9 +113,13 @@ async function main(){
     r.errors.forEach(fail)
     variants.forEach((mode,i)=>{
       const trial=variants.length===1?r.mix?.shader:r.mix?.shaders?.[i]
+      if(trial?.reuse)trial.reuse.accesses=reuseCounts(trial)
       if(trial?.error)fail(mode+': '+trial.error)
       else if(trial?.mode!==mode||!trial.winners||!trial.restored||trial.samples.length!==(mode.endsWith('census')?2:1+rounds))
         fail('Missing shader comparison '+mode)
+      else if(mode.startsWith('reuse')&&(!trial.reuse?.verifiedBinding||!trial.reuse.bound||
+        trial.reuse.bound!==trial.programs.length||mode==='reuse-census'&&!trial.reuse.accesses?.active))
+        fail('Missing active terrain lattice '+mode)
     })
     if(!r.done||!r.mix?.terrain||f?.index!==at||!f.active||!f.low||!f.whole||!f.tiles?.covered||
       f.theme!==(site==='dune'?'dune':'alpine')||f.mission!==options.query.split('&')[0]||
@@ -130,7 +136,7 @@ async function main(){
     writeFileSync(join(out,'terrain-mix.json'),JSON.stringify(log,null,2))
     const m=log.report?.mix
     const result=t=>({mode:t.mode,target:t.target,winners:t.winners,exact:t.exact,restored:t.restored,
-      deltas:t.samples[0]?.[1]?.delta,counts:t.counts,prune:t.prune,savings:t.counts||t.error?undefined:t.savings,error:t.error})
+      deltas:t.samples[0]?.[1]?.delta,counts:t.counts,prune:t.prune,reuse:t.reuse,savings:t.counts||t.error?undefined:t.savings,error:t.error})
     console.log(JSON.stringify({site,mode,at,gpu:log.gpu,size:log.report?.size,covered:log.report?.covered,
       shader:m?.shader&&result(m.shader),shaders:m?.shaders?.map(result),
       ambiguous:m?.ambiguous,helpers:m?.packets.filter(p=>p.helpers).map(p=>p.helpers),

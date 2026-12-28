@@ -3,7 +3,7 @@
 // changes and clears. The additional lean control explicitly bypasses
 // main-camera geometry dispatch after active mesh selection.
 // Coverage is tracked at the GL boundary, below Babylon's draw counter.
-export function recordCuts(arms) {
+export function recordCuts(arms,{native=false}={}) {
   const trace=window.__cuts={arms,errors:[],labels:{}}
   const methods=['drawElements','drawElementsInstanced','drawArrays','drawArraysInstanced']
   let installed=false, begin, finish
@@ -24,7 +24,7 @@ export function recordCuts(arms) {
     // tiles, visibility lists and weather. The output is invalid for image
     // or speed claims. Compare blank/frozen-blank to isolate update work
     // from the large changes in fragment coverage that occur under motion.
-    const freeze=arms.some(key=>key.startsWith('frozen'))
+    const freeze=native||arms.some(key=>key.startsWith('frozen'))
     if(freeze){
       if(!surface?.update)throw Error('Missing active chart for suspension')
       let last
@@ -51,7 +51,7 @@ export function recordCuts(arms) {
     // The transfer counters are kept outside the draw hooks. Workers can
     // publish between two renders, so record those separately as well.
     let gap
-    const transfer=arms.includes('traffic')
+    const transfer=native||arms.includes('traffic')
     if(transfer){
       for(const [key,index,group] of [
         ['bufferData',1,'alloc'],['bufferSubData',2,'sub'],
@@ -100,6 +100,7 @@ export function recordCuts(arms) {
       if(n==='Canopy')return 'canopy'
       if(n==='Understory'||n==='Branch layers')return 'layers'
       if(n.startsWith('Ground ')||n==='Contact surface')return n==='Contact surface'?'contact':'tiles'
+      if(native&&(/^(Urban|District|Street|Port) • /.test(n)||material==='Industrial finishes'))return 'city'
       if(m?.metadata?.city||m?.metadata?.cityEntry||m?.metadata?.streetInstances||
          m?.metadata?.cityShapes||/Port finish|Port face|District|Buildings|City |Distant port/i.test(material))return 'city'
       if(n.includes('Loose rock')||material.toLowerCase().includes('loose rock'))return 'rocks'
@@ -108,7 +109,18 @@ export function recordCuts(arms) {
       if(/Kestrel/.test(n+material))return 'vessel'
       return 'other'
     }
-    const material=new WeakMap()
+    const material=new WeakMap(),labels=new WeakMap()
+    function meshName(m){
+      if(!m)return '-'
+      let code=labels.get(m)
+      if(code!==undefined)return code
+      const a=m.metadata??{}
+      const features=['daylight','streetInstances','cityShapes','cityEntry','city','district'].filter(k=>a[k])
+      const list=trace.meshes??=[]
+      code=list.push([m.material?.name??'',m.name,features])-1
+      labels.set(m,code)
+      return code
+    }
     function family(m){
       const prior=material.get(m)
       if(prior)return prior
@@ -168,6 +180,11 @@ export function recordCuts(arms) {
         const flags=1|(screen?4|masks[stage]:2|(cube?8:primary?131072:0)|main[kind])
         const selected=!!(mask&flags)||!!isolate?.intercept(
           cube?'cube':primary?'main':screen?'screen':'aux',kind,n)
+        if(native){
+          const dest=cube?'cube':primary?'main':screen?'screen':'aux'
+          const tally=((row.meshes[dest]??={})[meshName(mesh)]??=[0,0,0,0])
+          tally[0]++;tally[1]+=n;tally[2]+=instances?args[instances]:1;tally[3]+=selected?n:0
+        }
         const stats=row.groups[tag]??=[0,0,0,0]
         stats[0]++;stats[1]+=n
         row.calls++;row.indices+=n
@@ -198,11 +215,13 @@ export function recordCuts(arms) {
       // A blank diagnostic can present hundreds of empty frames while the
       // terrain workers are still preparing the start. Keep the real draws
       // through the final warm turn. Frame zero starts the measured arm.
-      const key=window.__regions&&log.startup&&!log.startup.warm?'stock':arms[log.sequence]
+      const key=native?(log.start==null||log.done?'stock':arms[0]):
+        window.__regions&&log.startup&&!log.startup.warm?'stock':arms[log.sequence]
       if(key!==arm)configure(key)
       isolate?.launch(log)
       stage=''
       row={arm,calls:0,indices:0,changed:0,work:0,bypasses:0,groups:{}}
+      if(native){row.entered=performance.now();row.meshes={}}
       window.__regions?.begin(log,row)
       if(freeze)Object.assign(row,{chartMs:0,suspended:0,updates:0})
       if(transfer){row.traffic={};row.gap=gap??{}}
@@ -222,16 +241,24 @@ export function recordCuts(arms) {
   let before=window.__beforeFlightFrame,after=window.__afterFlightFrame
   function enter(...args){
     const sample=before?.(...args)
-    if(sample&&installed)begin(window.__routeLog)
+    // The native observer never replaces the simulation sample. In
+    // particular, leave the first flight tick and both zoom inputs live.
+    if(native&&installed&&window.__live)begin(window.__live)
+    else if(sample&&installed)begin(window.__routeLog)
     return sample
   }
   function leave(f){
     if(!installed&&f.canvas.dataset.state==='ready')install(f)
     if(installed)window.__regions?.observe(f,trace)
-    const log=window.__routeLog,at=log?.frames?.length
+    const log=native?window.__live:window.__routeLog,at=log?.frames?.length
     const saved=finish?.()
     const result=after?.(f)
     if(log?.frames.length>at)log.frames[at].cut=saved
+    else if(native&&log&&log.start==null&&log.before&&saved&&log.before!==log.paused?.at(-1)){
+      log.before.cut=saved
+      log.paused??=[]
+      log.paused.push(log.before)
+    }
     return result
   }
   Object.defineProperty(window,'__beforeFlightFrame',{configurable:true,get:()=>enter,set:fn=>{before=fn}})
