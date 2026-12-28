@@ -1,4 +1,4 @@
-name: Capital loomwork study
+name: Capital filterhouse study
 on:
   workflow_dispatch:
 permissions:
@@ -45,22 +45,35 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Mills
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/millWindows.mjs 2>&1|tee mills.txt
+      - name: Signs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
+      - name: Paint
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Models
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name SHEET=1 PITCH=620 STRICT=1 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: loomwork-${{ matrix.mission }}
+          name: filterhouse-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            service-*.png

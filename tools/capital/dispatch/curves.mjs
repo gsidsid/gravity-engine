@@ -127,17 +127,29 @@ function inspect(city,label,live){
         const u=x+l*dx-k*dz-gx,v=z+l*dz+k*dx-gz
         return [u*gc-v*gs,y+h-gy,u*gs+v*gc].map(v=>+v.toFixed(5))
       }
+      // Trace back along the actual graded lane. A flat tangent 28 m
+      // uphill from its sign can be inside the local bridge or its rail.
+      const eye=(back,h,lane)=>{
+        const pos=(station-back+length)%length
+        const {a,b}=spans.find(({a})=>pos>=a.station&&pos<a.station+a.length)
+        const t=(pos-a.station)/a.length
+        const offset=hand*(6.226-lane)
+        const foot=r=>[r.x-offset*Math.sin(r.tangent),r.y,r.z+offset*Math.cos(r.tangent)]
+        const l=foot(a),r=foot(b)
+        const [u,height,v]=l.map((q,i)=>q+t*(r[i]-q[i]))
+        return [(u-gx)*gc-(v-gz)*gs,height-gy+h,(u-gx)*gs+(v-gz)*gc].map(v=>+v.toFixed(5))
+      }
       const view=(key,from,at,fov)=>{
         const distance=Math.hypot(x-gx,z-gz)
         if((cameras.get(key)?.distance??Infinity)>distance)cameras.set(key,{distance,frame:[tag+'-'+key,from,at,fov]})
       }
-      if(q.reverse)view('reverse',p(-20.08,2.263,-hand*3.8),p(-.12,7.282,-hand*3.488),.787)
+      if(q.reverse)view('reverse',eye(20.08,2.263,3.8),p(-.12,7.282,-hand*3.488),.787)
       if(text==='marker'){
-        view('chevrons',p(-14.78,2.29,-hand*3.2),p(-.32,3.32,0),.677)
+        view('chevrons',eye(14.78,2.29,3.2),p(-.32,3.32,0),.677)
         view('sweep',p(-67,69,hand*46),p(31,-2,-hand*6),1.019)
       }else{
-        view(text==='EXIT'?'slip':text==='PORT'?'port':'bend',p(-19.4,2.269,-hand*4.31),p(.2,7.23,-hand*3.072),.833)
-        if(text==='50'||text==='70')view('limit-'+text,p(-27.6,2.151,-hand*4.26),p(.16,7.6,-hand*3.112),.786)
+        view(text==='EXIT'?'slip':text==='PORT'?'port':'bend',eye(19.4,2.269,4.31),p(.2,7.23,-hand*3.072),.833)
+        if(text==='50'||text==='70')view('limit-'+text,eye(27.6,2.151,4.26),p(.16,7.6,-hand*3.112),.786)
         if(text==='50'||text==='70')view('high',p(-41,16,-hand*26),p(8,5,-hand*3.2),.783)
       }
     }

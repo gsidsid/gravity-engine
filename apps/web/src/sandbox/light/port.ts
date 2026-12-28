@@ -1,5 +1,6 @@
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
+import { millFinish } from '../citykit/fitout/rigWorksGlass'
 import { displaySurface } from '../citykit/fitout/display'
 import { trafficPaint } from '../citykit/mobility/trafficPaint'
 import { apron } from './apron'
@@ -243,6 +244,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
         vec4 sunny=vec4(dot(paneSun.xyz,WT),dot(paneSun.xyz,WB),dot(paneSun.xyz,N),paneSun.w);
         float day=.5*smoothstep(-.12,.3,paneSun.y);
         Pane o=paneAt(f,span,cell,many.x,paneFace.x,dir,sunny,pow(paint,vec3(2.2))*.42,footprint,paneFall,day);
+        ${millFinish}
         N=normalize(WT*o.normal.x+WB*o.normal.y+N*o.normal.z);
         glow=o.glow;albedo=o.albedo;rough=o.rough;metal=o.metal;ao=o.ao;sunlit=o.sunlit;kindOut=o.kind;
         layer=metal>.5?${L.steel}:${L.enamel};

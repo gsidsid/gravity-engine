@@ -163,15 +163,18 @@ async function glazingProof(page) {
   const {expressPane,expressView}=await import(new URL('citykit/rail/expressGlassShader.ts',source))
   assert.ok(text('port/finish.ts').includes('$'+'{roadFrame}'),'road-glass world offset wired')
   const {roadGlass,roadFrame}=await import(new URL('citykit/mobility/motor/roadGlass.ts',source))
+  const apron=optical.includes('$'+'{apronPane}')
+  const {apronPane,apronView}=apron?await import(new URL('citykit/mobility/motor/apronGlass.ts',source)):{}
   const off=optical.indexOf('export const finish = String.raw' + String.fromCharCode(96))
   const end=optical.indexOf(String.fromCharCode(96), optical.indexOf('#ifdef DIFFUSE',off))
   assert.ok(off>=0 && end>off)
   const fragment=optical.slice(optical.indexOf('#ifdef DIFFUSE',off),end)
     .replace('$'+'{roadGlass}',()=>roadGlass)
     .replace('$'+'{expressPane}',()=>expressPane).replace('$'+'{expressView}',()=>expressView)
-  const probes=await page.evaluate(({body,roadFrame})=>{
+    .replace('$'+'{apronPane}',()=>apronPane).replace('$'+'{apronView}',()=>apronView)
+  const probes=await page.evaluate(({body,roadFrame,apron})=>{
     const canvas=document.createElement('canvas')
-    const W=96,H=64,J=8
+    const W=96,H=64,J=apron?11:8
     canvas.width=W;canvas.height=H*4*J
     const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
     if(!gl)throw Error('missing WebGL2')
@@ -221,7 +224,13 @@ async function glazingProof(page) {
             vec4(.81,2.96,.856,2.752),vec4(-2.519,2.561,-2.173,2.055),
             vec4(-2.103,1.385,-1.766,.763),vec4(.721,2.988,.767,2.745),
             vec4(-.5,1.01,-.5,1.01),vec4(.37,2.84,.37,2.84));
-          vec4 a=windowData[int(job)],e=endData[int(job)];
+          int streetIndex=min(int(job),7);
+          vec4 a=windowData[streetIndex],e=endData[streetIndex];
+          if(job>=8.){
+            float cell=(job-8.)*4.+(flank?2.:0.);
+            float x=flank?.04+.61*xy.x:xy.x;
+            vDiffuseUV.x=.75+(cell+.125+.75*x)/64.;
+          }
           float midX=job==1.?.023:job==2.?-.397:job==7.?-.107:0.;
           float u=.958-.916*xy.y;
           float sideX=a.z-u*a.w-.024;
@@ -240,6 +249,7 @@ async function glazingProof(page) {
           vec3 vPositionW=(finalWorld*vec4(position,1.)).xyz;
           ${roadFrame}
           vec3 normalW=spin*normalize(flank?vec3(1.,a.w/(a.y-a.x),0.):vec3(0.,(e.y-e.w)/(a.y-a.x),1.));
+          if(job>=8.)normalW=spin*normalize(flank?vec3(1.,0.,0.):vec3(0.,1.,1.));
           vec3 viewDirectionW=spin*normalize(flank?vec3(1.,.073+traverse.z,.117+eyeShift):
             vec3(.106+eyeShift,.141+traverse.z,1.));
           ${deferred?'vec4 paneSun':'vec4 portStar'}=vec4(0.,night?-.4:.67,0.,1.);
@@ -298,7 +308,7 @@ async function glazingProof(page) {
         gl.drawArrays(gl.TRIANGLES,0,3)
         const moved=new Uint8Array(data.length)
         gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,moved)
-        for(let id=0;id<6;id++){
+        for(const id of [0,1,2,3,4,5,...(apron?[8,9,10]:[])]){
           let count=0,max=0
           for(let pane=0;pane<2;pane++)for(let y=7;y<H-7;y++)for(let x=7;x<W-7;x++){
             const i=(((id*4+pane)*H+y)*W+x)*4
@@ -315,18 +325,22 @@ async function glazingProof(page) {
       return {deferred,moving,means,changes}
     }
     return [sample(true,true),sample(false,true),sample(true,false),sample(false,false)]
-  },{body:fragment,roadFrame})
+  },{body:fragment,roadFrame,apron})
   for(const {deferred,moving,means,changes} of probes){
     if(changes.length)console.log('road parallax, straight and graded at 15km and 30km',changes)
     for(const sample of means)assert.ok(sample>0&&sample<255,'invalid cabin luminance')
     console.log('road glazing',{deferred,moving,cells:means.length,
       hire:means.slice(0,4),shuttle:means.slice(12,16)})
     if(deferred&&moving) {
+      if(apron)for(const j of [32,36,40]) {
+        assert.ok(means[j+2]<means[j]&&means[j+3]<means[j+1],'apron night '+j)
+      }
       assert.ok(means[2]<means[0],'dark outside the car at night')
       assert.ok(means[14]>means[2]*1.6,'light inside the night feeder')
     }
   }
 }
+
 
 // Submit the real colour-and-coverage shaders on the same four corners
 // used by the moving batches. Test tandem axles, steering and distance.
