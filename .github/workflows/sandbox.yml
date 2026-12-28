@@ -1,4 +1,4 @@
-name: Capital pickets study
+name: Capital sightlines study
 on:
   workflow_dispatch:
 permissions:
@@ -45,17 +45,6 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Corners
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in streetworks;do
-           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -12 $i.txt
-           tail -2 $i.txt
-          done
-          THEMES=$name HOMES=all STRICT=0 node tools/capital/dispatch/streetentries.mjs >entries.txt 2>&1;tail -3 entries.txt
       - name: Cars
         if: success() || failure()
         shell: bash
@@ -73,20 +62,20 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
-      - name: Trails
-        if: success() || failure()
-        shell: bash
-        run: |
-          STRICT=0 node tools/capital/dispatch/transfertrails.mjs seatplan/live.json seatplan/alternate.json >trails.txt 2>&1 || tail -15 trails.txt; tail -6 trails.txt
       - name: Customs
         if: success() || failure()
         shell: bash
         run: |
           STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
+      - name: Visibility
+        if: success() || failure()
+        shell: bash
+        run: |
+          STRICT=0 node tools/capital/dispatch/customsView.mjs seatplan/live.json seatplan/alternate.json >customsView.txt 2>&1;tail -4 customsView.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pickets-${{ matrix.mission }}
+          name: sightlines-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -1,7 +1,7 @@
 import type { V } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
 import { type Car, sides, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
-import { amber, end, flank, front, grit, handle, hydraulic, insert, pin, shell, tail, top, vent } from './form'
+import { amber, end, flank, front, grit, handle, hydraulic, insert, oil, pin, shell, tail, top, vent } from './form'
 
 function leaves(b:Car){
   const {t,mid,fine}=b
@@ -64,7 +64,28 @@ function refrigeratedBox(b:Car){
     if(s>0){
       insert(b,iron,[1.133,1.915,-.583],f,1.378,1.113,.082,.109,.017)
       insert(b,b.ink,[1.149,1.912,-.583],f,1.318,1.042,.066,.044,.012)
+      // A pass-through insulated hatch, with an inspection light,
+      // pressure latches and a protected temperature logger ahead of it.
       handle(b,[1.152,1.696,-.164],f,.192,.084)
+      insert(b,hydraulic,[1.157,2.039,-.614],f,.874,.539,.069,.032,.014)
+      insert(b,oil,[1.164,2.038,-.614],f,.807,.483,.051,.028,.008)
+      insert(b,b.livery,[1.169,2.031,-.614],f,.762,.431,.039,.022,.007)
+      if(mid) {
+        // Twin recessed creases stiffen the inner panel. A returned
+        // reinforcing rail carries both the sensor and lower lock.
+        for(const y of [1.94,2.123])
+          insert(b,steel,[1.176,y,-.641],f,.587,.037,.009,.027,.005)
+        insert(b,iron,[1.161,2.085,-.083],f,.166,.292,.028,.049,.009)
+        insert(b,oil,[1.17,2.115,-.083],f,.127,.154,.015,.026,.004)
+        insert(b,amber,[1.178,2.15,-.083],f,.083,.027,.008,.017,.003)
+        insert(b,hydraulic,[1.166,1.604,-.624],f,.666,.166,.024,.041,.006)
+        insert(b,b.accent,[1.171,1.611,-.624],f,.581,.119,.019,.025,.005)
+        t.pipe(hydraulic,[1.158,1.482,-1.169],[1.158,2.357,-1.169],.023,12)
+        if(fine)for(const y of [1.532,2.303]) {
+          t.pipe(iron,[1.158,y-.032,-1.169],[1.158,y+.032,-1.169],.032,14)
+          pin(b,[1.171,1.608,y<2?-.426:-.823],f,.014)
+        }
+      }
       if(mid)for(const y of [1.594,2.258]){
         t.box(steel,[1.143,y,-1.149],[.043,.094,.143],.006)
         if(fine)pin(b,[1.1645,y,-1.148],f,.014)
@@ -77,10 +98,23 @@ function refrigeratedBox(b:Car){
       if(mid){
         insert(b,hydraulic,[s*1.127,2.164,z],f,.149,.437,.024,.04,.005)
         insert(b,j===1?amber:steel,[s*1.132,1.551,z],f,.192,.038,.009,.041)
+        insert(b,grit,[s*1.138,2.167,z],f,.092,.339,.018,.047,.004)
+        t.pipe(steel,[s*1.132,1.551,z],[s*1.132,1.966,z],.015,8)
+        if(fine) {
+          t.box(iron,[s*1.127,1.872,z],[.053,.058,.079],.006)
+          pin(b,[s*1.1535,1.872,z],f,.012)
+          for(const y of [2.044,2.276])
+            t.pipe(steel,[s*1.123,y,z],[s*1.152,y,z],.018,8)
+          t.pipe(amber,[s*1.137,2.155,z],[s*1.16,2.155,z],.027,12)
+        }
       }
     }
     if(mid)for(let i=0;i<5;i++) {
       const z=-2.663+i*.65
+      for(const y of [1.287,2.529]) {
+        insert(b,iron,[s*1.144,y,z],f,.073,.104,.016,.047,.004)
+        if(fine)pin(b,[s*1.144,y,z],f,.013)
+      }
       t.box(steel,[s*.759,2.842,z],[.178,.069,.084],.012)
       if(fine)pin(b,[s*.759,2.8765,z],top,.013)
     }
@@ -104,7 +138,35 @@ function plant(b:Car){
     const p:V[]=[[x,1.631,.342],[x,1.631,.582],[x,2.101,.582],
       [s*.503,2.229,.69],[s*.503,2.503,.69]]
     formedTube(t,seal,p,.064,.083,mid?12:7)
-    if(mid)t.pipe(steel,[x,1.784,.582],[x,1.951,.582],.069,12)
+    // Each fan draws through a separate inlet. Fold the leading
+    // bulkhead around the equipment and return it down the body joint.
+    shell(b,iron,[
+      [.362,.109,2.326,2.696,.041,.051,s*.873],
+      [.582,.102,2.306,2.739,.054,.033,s*.825],
+      [1.115,.087,2.349,2.72,.038,.027,s*.813],
+      [1.324,.054,2.391,2.684,.026,.021,s*.754],
+    ])
+    if(mid) {
+      t.pipe(steel,[x,1.784,.582],[x,1.951,.582],.069,12)
+      const f=flank(s)
+      insert(b,hydraulic,[s*1.132,1.917,.215],f,.111,1.142,.027,.117,.007)
+      for(const h of [1.422,2.376]){
+        insert(b,grit,[s*1.146,h,.218],f,.152,.112,.018,.055,.005)
+        if(fine)pin(b,[s*1.146,h,.218],f,.018)
+      }
+      t.pipe(oil,[s*1.037,1.321,.357],[s*1.037,2.544,.357],.041,12)
+      t.pipe(hydraulic,[s*1.039,1.493,.362],[s*1.039,2.137,.362],.045,14)
+      t.pipe(steel,[s*1.026,2.529,.368],[s*.879,2.632,.444],.043,10)
+      t.box(amber,[s*.823,2.529,1.209],[.079,.086,.171],.018)
+      if(fine) {
+        for(const z of [.697,.939]) {
+          t.box(steel,[s*.91,2.535,z],[.053,.209,.061],.009)
+          pin(b,[s*.9365,2.482,z],f,.016)
+        }
+        for(const x of [.199,.481])
+          t.beam(iron,[s*x,2.413,1.433],[s*x,2.657,1.433],.018,.023)
+      }
+    }
   }
   if(theme==='alpine'){
     for(const s of sides)t.turn(iron,[s*.294,0,.822],[[2.807,0],[2.807,.203],[2.851,.203],
@@ -134,7 +196,15 @@ export function coldChain(b:Car){
     t.box(iron,[s*.468,.689,.431],[.286,.391,1.219],mid?.035:0)
     vent(b,[s*1.091,.669,.059],f,.438,.332,5)
     insert(b,b.accent,[s*1.087,.682,.609],f,.483,.321,.046,.068,.009)
-    if(mid)handle(b,[s*1.099,.723,.609],f,.211,.068)
+    if(mid){
+      handle(b,[s*1.099,.723,.609],f,.211,.068)
+      // Serrated risers below the cab. A polymer guard wraps the
+      // compressor, leaving the step and vent lift-out accessible.
+      t.beam(iron,[s*1.069,.436,-.209],[s*1.069,.436,1.167],.061,.056,.008)
+      t.beam(steel,[s*1.07,.439,.907],[s*1.07,.393,1.243],.089,.067,.011)
+      if(b.fine)for(let j=0;j<4;j++)
+        t.box(iron,[s*(.625+j*.118),.467,1.287],[.061,.023,.181],.005)
+    }
     t.box(steel,[s*.781,.407,1.281],[.558,.114,.238],mid?.019:0)
   }
 }
