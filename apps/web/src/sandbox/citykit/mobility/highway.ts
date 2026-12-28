@@ -39,7 +39,7 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
         sites.push({x,y:y-depth-74,z,dx,dz,at:0,bottom:-path.depth,top:84,radius:88,part:low})
       }else{
         const part=stock('A1 lifts '+i+'/'+j,(g,l)=>bay(g,theme,l,1,depth,true))
-        sites.push({x,y,z,dx,dz,at:-6,bottom:-depth,top:19,radius:39,part})
+        sites.push({x,y,z,dx,dz,at:-6,bottom:-depth,top:29,radius:39,part})
         if(!span)continue
         const stays=stock('A1 stays '+i+'/'+j,(g,l)=>stay(g,theme,l,span,rise,depth))
         const at=(span+Math.min(span*.46,150)-29)*.5

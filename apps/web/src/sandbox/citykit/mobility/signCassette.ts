@@ -35,7 +35,7 @@ export function signCassette(g:Works,theme:PortTheme,lod:number,side:-1|1,view:R
       // Formed numeral. Three horizontals and two opposing half stems.
       for(const h of [-1,0,1])box(lamp,-3.511,7.24+h*.329,.802,.651,.14,.14)
       for(const s of [-1,1])
-        box(lamp,-3.511+s*.254,7.24+s*.157,.807,.143,.271,.16)
+        box(lamp,-3.511+s*.242,7.24+s*.157,.807,.143,.271,.16)
     }
   }else{
     for(const s of [-1,1]){

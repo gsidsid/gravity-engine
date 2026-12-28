@@ -1,4 +1,4 @@
-name: Capital cleats study
+name: Capital shields study
 on:
   workflow_dispatch:
 permissions:
@@ -45,19 +45,24 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Transfer
+      - name: Structures
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/portal.mjs >portal.txt 2>&1;tail -4 portal.txt
-          THEMES=$name STRICT=0 node tools/capital/dispatch/landing.mjs seatplan/live.json seatplan/alternate.json >landing.txt 2>&1;tail -4 landing.txt
-          STRICT=0 node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json >boarding.txt 2>&1;tail -4 boarding.txt
-      - name: Cage
+           THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs seatplan/live.json seatplan/alternate.json >stay.txt 2>&1;tail -3 stay.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs >limits.txt 2>&1;tail -1 limits.txt
+      - name: Easement
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/freight.mjs 2>&1|tee freight.txt;fi
+          node tools/capital/dispatch/a1.mjs seatplan/live.json seatplan/alternate.json|tee a1.txt
+      - name: Gantry
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/roadfit.mjs gantry orbit >bridgeplate.txt 2>&1;tail -4 bridgeplate.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -66,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cleats-${{ matrix.mission }}
+          name: shields-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

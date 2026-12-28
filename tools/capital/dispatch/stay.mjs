@@ -92,7 +92,7 @@ for(const profile of profiles)for(const digit of detail){
   // A rigid 3:4 bearing tests the world transform independently of the
   // renderer. Project the eight station-box fields back into bay space.
   const boxes=[]
-  for(const {box} of stayBoxes(115,802,-57,.6,-.8,span,rise,depth)){
+  for(const {box} of stayBoxes(115,802,-57,.6,-.8,span,rise,depth,theme)){
     const [cx,cz,h,k,base,height,c,s]=box
     if(!box.every(Number.isFinite)||c!==.6||s!==.8||Math.min(h,k,height)<=0)issues.add('bad box '+key(box))
     const u=(cx-115)*.6-(cz+57)*.8,v=(cx-115)*.8+(cz+57)*.6
@@ -131,7 +131,7 @@ for(const profile of profiles)for(const digit of detail){
     contacts.push('apron')
     for(const {x,h,width,dh} of road){
       add('road',()=>interline(w,theme,lod,1),x,h,width/64,dh/width,flip)
-      sweeps.push(zone('highway',[x-width/2,h-Math.abs(dh)/2+.001,-14.2],[x+width/2,top+4,14.2]))
+      sweeps.push(zone('highway',[x-width/2,h-Math.abs(dh)/2+.001,-14.2],[x+width/2,theme==='ice'?Math.max(h+21.97,19):top+4,14.2]))
     }
   }else for(const [start,end] of [[21,span],[span,tail+12]]){
     const n=Math.ceil((end-start)/64),pitch=(end-start)/n
@@ -139,7 +139,7 @@ for(const profile of profiles)for(const digit of detail){
       const a=start+pitch*i,b=a+pitch,x=(a+b)/2
       const slope=(grade(b)-grade(a))/pitch
       add('road',()=>interline(w,theme,lod,1),x,grade(x),pitch/64,slope)
-      sweeps.push(zone('highway',[a,Math.min(grade(a),grade(b))+.001,-14.2],[b,top+4,14.2]))
+      sweeps.push(zone('highway',[a,Math.min(grade(a),grade(b))+.001,-14.2],[b,theme==='ice'?Math.max(grade(a),grade(b))+21.97:top+4,14.2]))
     }
   }
   for(const b of boxes){

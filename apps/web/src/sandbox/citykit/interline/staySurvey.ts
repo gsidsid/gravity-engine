@@ -1,3 +1,4 @@
+import type { PortTheme } from '../../berths/reserve'
 import type { StationBox } from '../../simulation/sites'
 import type { V } from '../../vessel/geometry'
 
@@ -28,7 +29,7 @@ export function stayForm(span:number,rise:number,depth:number){
 export type StayForm=ReturnType<typeof stayForm>
 
 export function* stayBoxes(x:number,y:number,z:number,dx:number,dz:number,
-  span:number,rise:number,depth:number):Generator<{box:StationBox}>{
+  span:number,rise:number,depth:number,theme:PortTheme='alpine'):Generator<{box:StationBox}>{
   const {tail,back,top,count,level,station,lines}=stayForm(span,rise,depth)
   const section=(l:number,r:number,a:number,b:number,lo:number,hi:number,s=1):{box:StationBox}=>{
     const u=(l+r)*.5,v=(a+b)*.5*s
@@ -43,11 +44,35 @@ export function* stayBoxes(x:number,y:number,z:number,dx:number,dz:number,
     yield section(-33.82,-19.61,13.81,15.51,-depth-1.29,-depth+.67,s)
     yield section(-22.53,19.18,12.45,22.86,-depth-4.8,-depth+1.74,s)
     yield section(-23.4,19.34,16.77,22.89,-depth+.56,7.99,s)
+    if(theme!=='alpine')continue
     yield section(14.56,span,16.93,22.15,Math.min(0,rise)-13.12,Math.max(0,rise)+5.87,s)
     yield section(span-6.55,span+6.55,14.46,23,rise-14.28,top+2.31,s)
     yield section(span,tail+4.5,17.37,21.08,rise-15.38,rise-12.08,s)
   }
 
+  if(theme!=='alpine'){
+    // No diagonal cable volume in either industrial cantilever. The
+    // ice gallery has a true overhead crossing, with 22 m clear below.
+    const cold=theme==='ice',bottom=cold?-16:-35
+    const hi=Math.max(0,rise),lo=Math.min(0,rise)
+    for(const s of hands){
+      yield section(13,span+5.6,16.13,22.99,lo+bottom,hi+(cold?33:9.1),s)
+      yield section(14,span+5.6,14.37,16.32,lo-13.12,hi+5.9,s)
+    }
+    if(cold){
+      yield section(20.7,span+4.8,-18.2,18.2,lo+22.32,hi+33)
+      yield section(span-7,span+8,-22.97,22.97,rise-16.58,rise-7.03)
+    }else{
+      for(const s of hands)
+        yield section(span-4.34,tail+3.96,16.19,22.99,rise-35,rise+10.28,s)
+      for(const x of [span,tail])yield section(x-4.26,x+4.26,-22.74,22.74,rise-16.54,rise-5.68)
+    }
+    for(let i=1;i<count;i++){
+      const u=station(i),h=level(u)
+      yield section(u-2.17,u+2.17,-21.43,21.43,h-13.57,h-6.9)
+    }
+    return
+  }
   for(let i=1;i<count;i++){
     const u=station(i),h=level(u)
     yield section(u-1.69,u+1.69,-20.21,20.21,h-12.07,h-7.31)
