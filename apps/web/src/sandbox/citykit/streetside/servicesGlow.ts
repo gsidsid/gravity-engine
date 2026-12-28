@@ -43,7 +43,9 @@ vec2 serviceFall(vec3 p,vec3 n,vec4 lamp,vec2 focus){
   float power=focus.y*mask/(1.+.33*d.y*d.y+.95*d.z*d.z);
   vec3 ray=d*inversesqrt(dot(d,d)+.0018);
   float incident=max(0.,dot(ray,n));
-  float wash=.73*incident+.392*max(0.,n.z);
+  // A low, broad return in the hood separates the dry edges of the
+  // cast ribs from the shadow below. Keep downward faces sheltered.
+  float wash=.73*incident+.392*max(0.,n.z)*smoothstep(-.93,-.31,n.y);
   float glint=max(0.,dot(n,normalize(ray+vec3(0.,0.,1.))));
   glint*=glint;
   glint*=glint;
@@ -56,9 +58,18 @@ void serviceTask(vec2 uv,vec3 look,inout vec3 radiance){
   if(evening<=0.)return;
   int id=int(floor(fract(-uv.y)*16.));
   if(id>=${spans.length})return;
-  vec3 tint=id<3?vec3(1.,.852,.654):(id<6?vec3(.868,.945,1.):vec3(1.,.744,.477));
+  vec3 tint=id<3?vec3(1.,.852,.654):(id<6?vec3(.868,.945,1.):vec3(1.,.791,.563));
+  #ifdef CITY_COVER
+    // The deferred scene amplifies emissive surfaces at night. Meter
+    // the reflector and the diffuser in the same local units as the
+    // gallery lighting and undo that gain before writing the plate.
+    evening/=max(1.,citySun.w);
+  #endif
   if(uv.y< -49.){
-    radiance=pack(unpack(radiance)+tint*(1.594*evening));
+    // The prism is brightest on its underside. Its front edge stays
+    // readable against the cage without masquerading as a road flare.
+    float beam=.756+.695*max(0.,-normalize(lumenN).y);
+    radiance=pack(unpack(radiance)+tint*(beam*evening));
     return;
   }
   vec3 normal=normalize(lumenN);

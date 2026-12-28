@@ -1,3 +1,4 @@
+import { passageLight } from '../citykit/fabric/passage'
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
 import { intercityPane, intercityView } from '../citykit/fabric/railGlass'
@@ -137,7 +138,7 @@ export const finish = String.raw`
     }
   }
 #endif
-`
+` + '\n#ifndef LUMEN\n' + passageLight + '\n#endif\n'
 
 // A camera-independent displacement in ground metres drives both sides.
 const roller = belts

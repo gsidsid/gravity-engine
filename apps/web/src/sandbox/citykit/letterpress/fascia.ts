@@ -3,6 +3,7 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
 import { castText } from './cast'
+import { tradeEnds } from './tradeEnds'
 import { setLine } from './measure'
 
 const graphite = metal.carbon(0x283235)
@@ -42,15 +43,24 @@ export function fascia(
   const e = w*.5
   const outer = half-.193
   const station = e+.094
-  const length = outer-station
-  const centre = (station+outer)*.5
   box(graphite,0,0,-.086,w+.071,.425,.111,.006)
   box(frost ? mica : gasket,0,0,-.036,w,.384,.021,.004)
   // Same optical face on both reduced drawings. At the taller vehicle
   // bays an inset face disappears behind the drain when seen from below.
   const z = -.007
-  castText(t,theme,name,limit,cap,ink,[0,0,s],(x,v,d)=>point(x,v,z+d),
-    fine ? .023 : 0, frost ? zinc : rail, true)
+  // The distant print still has a real bearing on the faceplate.
+  // Keep one key per letter there. At reading distance close all edges.
+  let needsKey = false
+  const bed: Pick<typeof t, 'face'> = lod ? t : {
+    face(points,m,n,ns,tag) {
+      if (points.length === 3) needsKey = true
+      else if (!needsKey) return
+      else needsKey = false
+      t.face(points,m,n,ns,tag)
+    },
+  }
+  castText(bed,theme,name,limit,cap,ink,[0,0,s],(x,v,d)=>point(x,v,z+d),
+    .023, frost ? zinc : rail, true)
 
   if (frost) {
     // Thermally broken ends enclose a heated panel. The fine copper
@@ -92,36 +102,5 @@ export function fascia(
       }
     }
   }
-  if (length < .155) return
-  // Upper and lower skins close independently. At street level the
-  // light source sits inside the trim and is interrupted by clips.
-  for (const hand of hands) {
-    const x = hand*centre
-    if (dust || fast) {
-      const h = fast ? .109 : .067
-      box(graphite,x,-.003,-.044,length,h+.051,.05,.008)
-      const count = Math.max(1,Math.floor(length/(dust ? .334 : .638)))
-      for (let k=0;k<count;k++) {
-        const x = hand*(station+(k+.5)*length/count)
-        box(ink,x,-.003,-.02,length/count-.041,h,.018,.002)
-        if (fine && dust)
-          box(rail,x,.5*h+.006,-.023,length/count-.022,.018,.035)
-      }
-    } else {
-      const h = frost ? .081 : -.066
-      box(rail,x,h,-.039,length,.088,.044,.005)
-      box(ink,x,h,-.018,length-.05,.036,.016)
-      if (fine) {
-        const count = 1+Math.floor(length/.89)
-        for(let k=0;k<count;k++) {
-          const at=hand*(station+(k+.5)*length/count)
-          box(zinc,at,h,-.02,.034,.103,.029,.003)
-          box(graphite,at,-h,-.043,.014,.126,.006)
-        }
-      }
-    }
-    if (!fine) continue
-    box(graphite,hand*(outer+.039),0,-.04,.042,.407,.019)
-    for (const v of hands) bolt(hand*(outer+.039),v*.155,-.03)
-  }
+  tradeEnds(g, theme, s, name, ink, y, end, station, outer, lod)
 }

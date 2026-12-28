@@ -31,7 +31,9 @@ function fixture(a:Shop,index:number,unit:Task){
   // A smooth triangular shell suffices at distance. The recessed light
   // shares its existing shelf, so only the visible prismatic face remains.
   if(!fine){
-    if(recess){
+    if(recess||unit.header){
+      // At street distance the cooling rack and its integrated light
+      // share the top header. Retain its folded luminous edge.
       run([.024,back],[.006,z],opal,Z)
       return
     }
@@ -60,7 +62,9 @@ function fixture(a:Shop,index:number,unit:Task){
   const A:End=[cold?.074:copper?.063:.079,back]
   const B:End=[cold?.062:copper?.057:.045,z-.008]
   const C:End=[cold?.048:copper?.051:.037,z]
-  const D:End=[cold?.017:copper?.026:.016,z]
+  // Lift the diffuser over the top lip of the retaining clips. The
+  // leading bevel is visible even at the shallow angle of a service walk.
+  const D:End=[cold?.024:copper?.032:.021,z]
   const E:End=[0,z-.013]
   const F:End=[.003,z-Math.min(.061,(z-back)*.77)]
   const G:End=[.013,back]
@@ -166,8 +170,8 @@ export function cabinetLights(a:Shop,id:string,begin:number){
   const chart=serviceChart(index)
   for(let j=begin+1;j<uv.length;j+=2){
     const stock=finish[j]
-    // Works encodes the colour-derived substance in negative U. Several
-    // different values occur even on one weathered plate.
+    // usedStock reserves U on the cabinet. Keep the already issued
+    // optical circuit and any existing sheets outside this pass.
     if(stock>=64&&stock<=74&&stock!==70&&uv[j-1]<-.5&&uv[j]===-1)uv[j]=chart
   }
 }

@@ -2,6 +2,7 @@ import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { black, casting, cheek, edge, orange, panel, rubber } from './die'
 import { type Frame, rib } from './monocoque'
+import { noseRoll } from './pressingDie'
 
 // The metal seam returns over the rolled shoulder and terminates at
 // the same hard point as the glass. Lower door edges clear both wells.
@@ -72,7 +73,7 @@ export function returnWing(b:Car,s:number,q:number) {
   const section=(d:number,x:number,u:number,l:number,h:number,k:number):
     [number,number,number,number,number,number]=>[d,x-u,(l+h)/2,h-l,k,(x+u)*q*.5]
   const corner=bus?b.accent:wagon?panel:b.ink
-  casting(b,s,corner,[
+  noseRoll(b,s,corner,[
     section(.383,root-.048,jaw+.084,foot+.022,head-.019,.037),
     section(.271,root,jaw+.063,foot-.018,head,.051),
     section(.204,root-.003,jaw+.05,foot-.021,head-.009,.044),
