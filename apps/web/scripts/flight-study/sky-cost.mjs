@@ -7,9 +7,35 @@ import {pathToFileURL} from 'node:url'
 import {cityBound} from './city-bound-page.mjs'
 import {runRoutes,matchRoutes} from './route.mjs'
 
+// A remote triangle can write a real material and exactly 1.0 depth under
+// LEQUAL. Test each cleared pixel, including occupied ties at the far plane.
+export function clearSky(z,meta,hitDepth,covered){
+  let inside=0,far=0
+  for(let i=0;i<z.length;i++){
+    const marked=!!meta[i*4+3]
+    if(!(z[i]>=0&&z[i]<=1)||(!marked&&z[i]!==1))throw Error('Unmarked depth or invalid value')
+    if(z[i]<1)inside++
+    else if(marked)far++
+  }
+  if(!inside||inside!==hitDepth||inside+far!==covered||meta.length!==4*z.length)
+    throw Error('Missing or inconsistent clear-depth skyline')
+  return far
+}
+
+// Local adaptation of the shared wall proof. Keep its raw stock-vs-flat
+// and stock-vs-lean comparisons of every occupancy flag and every depth bit.
+export function skyProof(){
+  const guard="if(current.proof==='clear')check(hitDepth>0&&hitDepth===flat.covered,'Clear-depth control failed')"
+  const draw="check(gl.isEnabled(gl.DEPTH_TEST)&&gl.getParameter(gl.DEPTH_WRITEMASK)&&"
+  const source=String(cityBound)
+  for(const s of [guard,draw])if(source.split(s).length!==2)throw Error('Unexpected city proof')
+  return source.replace(draw,draw+'gl.getParameter(gl.DEPTH_FUNC)===gl.LEQUAL&&')
+    .replace(guard,()=>"if(current.proof==='clear')summary.occupiedFar=("+clearSky+")(depth,a.meta,hitDepth,flat.covered)")
+}
+
 // cityBound owns the three shape programs, their GL switches and proof.
-// Tap the separate distant foundation at its own main-camera draw.
-export function installSky(plan){
+// The cheaper ceiling test runs without that hook or alternate programs.
+export function installSky(plan,direct=false){
   let installed,row
   function install({scene,camera,lumen}){
     const engine=scene.getEngine()
@@ -20,7 +46,12 @@ export function installSky(plan){
     p._draw=function(part,mode,copies){
       if(row&&this.metadata?.streetInstances&&lumen.drawing&&scene.activeCamera===camera&&
          engine._currentRenderTarget===lumen.targets?.main){
-        if(this.metadata.cityShapes)row.shapes++
+        if(this.metadata.cityShapes){
+          if(!(copies>0&&part.indexCount>0))throw Error('Unexpected city shape')
+          row.shapes++
+          row.indices+=part.indexCount*copies
+          if(direct&&(row.key==='bare'||row.hold)){row.dropped+=part.indexCount*copies;return this}
+        }
         if(this.name.startsWith('Urban • distant street ')){
           if(!(copies>0&&part.indexCount>0))throw Error('Unexpected distant street')
           row.base+=part.indexCount*copies
@@ -32,6 +63,12 @@ export function installSky(plan){
     installed=true
   }
   function link(name,wrap){
+    if(direct){
+      let prior=window[name]
+      const next=wrap((...args)=>prior?.(...args))
+      Object.defineProperty(window,name,{configurable:true,get:()=>next,set:f=>{prior=f}})
+      return
+    }
     const hook=Object.getOwnPropertyDescriptor(window,name),next=wrap(hook.get())
     Object.defineProperty(window,name,{...hook,get:()=>next})
   }
@@ -39,7 +76,7 @@ export function installSky(plan){
     const sample=next(...args)
     if(sample){
       const key=plan[window.__routeLog.sequence].key
-      row=window.__skyFrame={key,hold:key==='remote',ms:0,passes:0,skipped:0,base:0,omitted:0,shapes:0}
+      row=window.__skyFrame={key,hold:key==='remote',ms:0,passes:0,skipped:0,base:0,omitted:0,shapes:0,indices:0,dropped:0}
     }
     return sample
   })
@@ -55,7 +92,7 @@ export function installSky(plan){
 
 export function summarizeSky(logs,plan,trace){
   const errors=[...trace.errors],rows=[],controls={},proof=trace.proof
-  if(logs.length!==plan.length||!trace.programs.length)errors.push('Incomplete skyline experiment')
+  if(logs.length!==plan.length||(!trace.direct&&!trace.programs.length))errors.push('Incomplete skyline experiment')
   for(const [i,log] of logs.entries()){
     const {mode,arm,key}=plan[i],hold=key==='remote',cut=key==='bare'||hold
     const fail=msg=>errors.push(i+' '+msg)
@@ -65,9 +102,10 @@ export function summarizeSky(logs,plan,trace){
       fail(['Invalid route',...log.errors,...issues].join(' '));continue
     }
     const frames=log.frames.slice(1)
-    if(frames.some(({index,sky:s,bound:b,render})=>!s||!b||s.key!==key||s.hold!==hold||
-      b.sequence!==i||b.index!==index||b.arm!==arm||s.shapes!==b.calls||
-      b.switched!==(['lean','flat'].includes(arm)?b.calls:0)||
+    if(frames.some(({index,sky:s,bound:b,render})=>!s||s.key!==key||s.hold!==hold||
+      (trace.direct?b||s.dropped!==(cut?s.indices:0):
+        !b||b.sequence!==i||b.index!==index||b.arm!==arm||s.shapes!==b.calls||s.indices!==b.indices||
+        b.switched!==(['lean','flat'].includes(arm)?b.calls:0))||
       s.omitted!==(cut?s.base:0)||hold&&s.base||!hold&&s.skipped||
       !(s.ms>=0)||render.join('/')!==ref.frames[index].render.join('/'))){
       fail('Unverified draw or placement intervention');continue
@@ -75,11 +113,12 @@ export function summarizeSky(logs,plan,trace){
     const avg=f=>frames.reduce((x,r)=>x+f(r),0)/frames.length
     const row={i,mode,key,ms:log.timing.elapsed/log.steps,p50:log.timing.p50,p95:log.timing.p95,
       population:avg(r=>r.sky.ms),passes:avg(r=>r.sky.passes),skipped:avg(r=>r.sky.skipped),
-      calls:avg(r=>r.bound.calls),indices:avg(r=>r.bound.indices),base:avg(r=>r.sky.base),issues:log.issues}
+      calls:avg(r=>r.sky.shapes),indices:avg(r=>r.sky.indices),base:avg(r=>r.sky.base),issues:log.issues}
     if(!row.passes||hold&&!row.skipped||!hold&&!(row.indices&&row.base))fail('Missing work or placement hook')
     if(key==='proof'){
       const tests=proof.filter(t=>t.mode===mode)
-      if(tests.length!==3||!tests.some(t=>t.depth==='clear'&&t.lean.covered)||
+      if(tests.length!==3||!tests.some(t=>t.depth==='clear'&&t.hitDepth>0&&t.occupiedFar>=0&&
+         t.hitDepth+t.occupiedFar===t.lean.covered&&t.flat.covered===t.lean.covered)||
          tests.some(t=>t.calls!==log.frames[t.index]?.bound?.calls||t.indices!==log.frames[t.index]?.bound?.indices||
          [t.flat,t.lean].some(r=>!r||r.depth||r.added||r.missing)))fail('No depth and silhouette proof')
     }else rows.push(row)
@@ -94,20 +133,22 @@ export function summarizeSky(logs,plan,trace){
     if(key==='stock'&&pair.some(a=>Math.abs(a.indices/r.indices-1)>.05||Math.abs(a.base/r.base-1)>.05))
       errors.push('Different work '+r.i)
   }
-  return {errors,rows,proof,
+  return {errors,rows,proof,direct:!!trace.direct,
     limits:'Diagnostic exclusions break imagery. Flat keeps the full vertex path. Lean retains positions, silhouettes, depth and constant material. Omit drops only CITY_SHAPES. Bare also drops distant street bases. Remote additionally skips far ordinary ward residency. Population is inclusive submission time, including any GL stalls. Compare both controls, inspect quality issues and never sum the deltas.'}
 }
 
 async function run(){
   const s={type:'string'},b={type:'boolean'}
   const {positionals:[build,out],values:v}=parseArgs({allowPositionals:true,options:{
-    width:s,steps:s,warm:s,rate:s,modes:s,timeout:s,channel:s,software:b,lowStreet:b,headed:b,reverse:b,proofOnly:b}})
+    width:s,steps:s,warm:s,rate:s,modes:s,timeout:s,channel:s,software:b,lowStreet:b,headed:b,reverse:b,proofOnly:b,ceiling:b}})
   const modes=(v.modes??'timed').split(','),width=+(v.width??1280),steps=+(v.steps??60)
   if(!out||new Set(modes).size!==modes.length||!modes.every(m=>['timed','zoom'].includes(m)))
     throw Error('Use BUILD NEW_DIR [--modes timed,zoom]')
-  const cuts=v.proofOnly?[]:['stock','flat','lean','omit','bare','remote','bare','stock']
+  const direct=!!v.ceiling
+  if(v.proofOnly&&direct)throw Error('The ceiling uses no shader replacements')
+  const cuts=v.proofOnly?[]:['stock',...(direct?[]:['flat','lean','omit']),'bare','remote','bare','stock']
   if(v.reverse)cuts.reverse()
-  const plan=modes.flatMap(mode=>['proof',...cuts].map(key=>({mode,key,arm:['bare','remote'].includes(key)?'omit':key})))
+  const plan=modes.flatMap(mode=>(direct?cuts:['proof',...cuts]).map(key=>({mode,key,arm:['bare','remote'].includes(key)?'omit':key})))
   mkdirSync(out)
   const save=(name,o)=>writeFileSync(join(out,name+'.json'),JSON.stringify(o))
   const {chromium}=await import('playwright'),{preview}=await import('vite')
@@ -121,19 +162,20 @@ async function run(){
     const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
     const config={family:'CITY_SHAPES',arms:plan.map(p=>p.arm)}
     save('host',{build,plan,v,args,browser:browser.version()})
-    await page.addInitScript({content:'('+cityBound+')('+JSON.stringify(config)+');('+installSky+')('+JSON.stringify(plan)+')'})
+    const shader=direct?'':'('+skyProof()+')('+JSON.stringify(config)+');'
+    await page.addInitScript({content:shader+'('+installSky+')('+JSON.stringify(plan)+','+direct+')'})
     const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site:'city',settle:true,
       steps,rate:+(v.rate??30),modes:plan.map(p=>p.mode),warm:+(v.warm??24),timeout:1000*+(v.timeout??450),
       lowStreet:!!v.lowStreet,onLog:async log=>{
         save('pass-'+log.sequence,log)
-        const errors=await page.evaluate(()=>window.__cityBound.errors)
+        const errors=direct?[]:await page.evaluate(()=>window.__cityBound.errors)
         console.log(log.sequence,plan[log.sequence],log.frames[1]?.sky,log.frames[1]?.bound,log.errors,errors)
         if(errors.length||log.errors.length){
-          save('trace',await page.evaluate(()=>window.__cityBound))
+          if(!direct)save('trace',await page.evaluate(()=>window.__cityBound))
           throw Error('Invalid capture')
         }
       }})
-    const trace=await page.evaluate(()=>window.__cityBound)
+    const trace=direct?{direct,errors:[],proof:[],renderer:logs[0].gpu}:await page.evaluate(()=>window.__cityBound)
     save('trace',trace)
     const summary=summarizeSky(logs,plan,trace)
     if(!v.software&&(!trace.renderer||/SwiftShader|llvmpipe|software/i.test(trace.renderer)))summary.errors.push('Missing hardware')
