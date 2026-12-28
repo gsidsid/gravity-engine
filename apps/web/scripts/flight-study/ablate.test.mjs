@@ -19,14 +19,19 @@ function replay(arms){
   const forest=new Mesh('Canopy'),rock=new Mesh('Loose rock 4')
   const scene={getEngine:()=>engine,meshes:[forest,rock],
     renderingManager:{render(){forest._draw();rock._draw()}}}
-  const f={scene,lumen,canvas:{dataset:{state:'ready'}}}
-  runInNewContext('('+recordCuts.toString()+')(arms)',{window,arms,addEventListener(){}})
+  const surface={update(){return {ground:{position:{set(){}}}}}}
+  const f={scene,lumen,surface,canvas:{dataset:{state:'ready'}}}
+  gl.bufferSubData=()=>{}
+  runInNewContext('('+recordCuts.toString()+')(arms)',{window,arms,performance,addEventListener(){}})
   window.__beforeFlightFrame=()=>window.__routeLog
   window.__afterFlightFrame=()=>window.__routeLog?.frames.push({})
   window.__afterFlightFrame(f)
+  surface.update()
   return arms.map((key,sequence)=>{
-    const a=window.__routeLog={sequence,frames:[]}
+    const a=window.__routeLog={sequence,frames:[{}]}
     window.__beforeFlightFrame()
+    surface.update({air:{environment:{offset_m:[12,25]}},craft:{altitude_m:94}},0,0,0,0,0,1)
+    gl.bufferSubData(0,0,new Uint16Array(8),3,2)
     engine._currentRenderTarget=lumen.targets.main
     lumen.drawing=true
     scene.renderingManager.render()
@@ -38,7 +43,7 @@ function replay(arms){
     gl.drawArrays(4,0,3)
     window.__afterFlightFrame(f)
     assert.deepEqual(area,start)
-    return [a.frames[0].cut,emitted.splice(0)]
+    return [a.frames.at(-1).cut,emitted.splice(0)]
   })
 }
 
@@ -62,6 +67,16 @@ test('lean skips main dispatch while blank preserves it',()=>{
   assert.equal(lean.changed,2)
   assert.equal(blank.calls,control.calls)
   assert.equal(blank.bypasses,0)
+})
+test('world suspension and upload accounting are independent of draw omission',()=>{
+  const [[a],[b],[c],[d],[e]]=replay(['traffic','frozen','frozen-blank','frozen-lean','stock'])
+  assert.deepEqual([a,b,c,d,e].map(x=>x.suspended),[0,1,1,1,0])
+  assert.deepEqual([a,b,c,d,e].map(x=>x.changed),[0,0,4,2,0])
+  for(const x of [a,b,c,d,e]){
+    assert.equal(x.updates,1)
+    assert.equal(x.traffic.sub[0],1)
+    assert.equal(x.traffic.sub[1],4)
+  }
 })
 test('rejects unknown, incomplete and misconfigured experiments',()=>{
   assert.throws(()=>replay(['abc']),/Unsupported/)

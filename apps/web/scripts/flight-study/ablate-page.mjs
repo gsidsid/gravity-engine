@@ -7,8 +7,10 @@ export function recordCuts(arms) {
   const trace=window.__cuts={arms,errors:[],labels:{}}
   const methods=['drawElements','drawElementsInstanced','drawArrays','drawArraysInstanced']
   let installed=false, begin, finish
-  function install({scene,lumen}){
+  function install({scene,lumen,surface}){
     const engine=scene.getEngine(),gl=engine._gl
+    const isolate=window.__isolateFlight
+    isolate?.install(gl)
     const one=scene.meshes.find(m=>m.getClassName()==='Mesh')
     if(!one)throw Error('Cannot label meshes')
     const proto=Object.getPrototypeOf(one),draw=proto._draw,bind=lumen.bind
@@ -18,8 +20,70 @@ export function recordCuts(arms) {
     let box=[...gl.getParameter(gl.VIEWPORT)],tiny=false,stage='',mesh,arm='',row
     const render=scene.render
     const manager=scene.renderingManager,dispatch=manager.render
+    // In a frozen pass move the real chart origin but reuse the resident
+    // tiles, visibility lists and weather. The output is invalid for image
+    // or speed claims. Compare blank/frozen-blank to isolate update work
+    // from the large changes in fragment coverage that occur under motion.
+    const freeze=arms.some(key=>key.startsWith('frozen'))
+    if(freeze){
+      if(!surface?.update)throw Error('Missing active chart for suspension')
+      let last
+      const update=surface.update
+      surface.update=function(...args){
+        if(!row)return last=update.apply(this,args)
+        const start=performance.now()
+        row.updates++
+        try{
+          // Let the stock scheduler fully settle at the start of each
+          // pass, including frame zero. Only timed intervals may freeze.
+          if(!arm.startsWith('frozen')||!window.__routeLog?.frames.length)
+            return last=update.apply(this,args)
+          const sample=args[0],foot=args[6],point=sample.air?.environment?.offset_m
+          const y=sample.craft.altitude_m+foot
+          if(!last?.ground?.position||!point||!Number.isFinite(point[0]+point[1]+y))
+            throw Error('No prior chart at requested pose')
+          last.ground.position.set(-point[0],-y,-point[1])
+          row.suspended++
+          return last
+        }finally{row.chartMs+=performance.now()-start}
+      }
+    }
+    // The transfer counters are kept outside the draw hooks. Workers can
+    // publish between two renders, so record those separately as well.
+    let gap
+    const transfer=arms.includes('traffic')
+    if(transfer){
+      for(const [key,index,group] of [
+        ['bufferData',1,'alloc'],['bufferSubData',2,'sub'],
+        ['texImage2D',8,'image'],['texSubImage2D',8,'patch'],
+        ['texImage3D',9,'volume'],['texSubImage3D',10,'slab'],
+      ]){
+        const original=gl[key]
+        gl[key]=function(...args){
+          const work=row?.traffic??gap
+          if(!work)return original.apply(this,args)
+          const start=performance.now()
+          try{return original.apply(this,args)}finally{
+            const elapsed=performance.now()-start
+            let i=index
+            if(key==='texImage2D'&&args.length===6)i=5
+            if(key==='texSubImage2D'&&args.length===7)i=6
+            const src=args[i],n=src?.byteLength
+            let bytes=n??(key==='bufferData'&&typeof src==='number'?src:0)
+            if(n&&args.length>i+1){
+              const stride=src.BYTES_PER_ELEMENT??1,offset=args[i+1]??0
+              bytes=args[i+2]?args[i+2]*stride:Math.max(0,n-offset*stride)
+            }
+            const value=work[group]??=[0,0,0,0,0]
+            value[0]++;value[1]+=bytes;value[2]+=elapsed
+            value[3]=Math.max(value[3],elapsed)
+            if(n==null)value[4]++
+          }
+        }
+      }
+    }
     manager.render=function(...args){
-      if(row&&arm==='lean'&&lumen.drawing&&engine._currentRenderTarget===lumen.targets?.main){
+      if(row&&(arm==='lean'||arm==='frozen-lean')&&lumen.drawing&&engine._currentRenderTarget===lumen.targets?.main){
         row.bypasses++
         return
       }
@@ -60,7 +124,7 @@ export function recordCuts(arms) {
     const stages={trace:'rays',gather:'rays',smooth:'rays',shade:'shade',cloudsOver:'air',shroud:'air',mingle:'air',
       mist:'air',resolve:'finish',shrink:'finish',grow:'finish',meter:'finish',film:'finish'}
     const masks={
-      stock:0,blank:1,lean:1,world:2,screen:4,cube:8,ground:16,forest:32,city:64,rocks:128,water:256,
+      stock:0,traffic:0,frozen:0,'frozen-blank':1,'frozen-lean':1,blank:1,lean:1,world:2,screen:4,cube:8,ground:16,forest:32,city:64,rocks:128,water:256,
       canopy:512,tiles:1024,contact:2048,rays:4096,shade:8192,air:16384,finish:32768,vessel:65536,
       landscape:16|32|64|128|256,offscreen:8|4,primary:131072,rest:262144,
     }
@@ -102,7 +166,8 @@ export function recordCuts(arms) {
         const kind=screen?stage:family(mesh)
         const tag=(cube?'cube/':primary?'main/':screen?'screen/':'aux/')+kind
         const flags=1|(screen?4|masks[stage]:2|(cube?8:primary?131072:0)|main[kind])
-        const selected=!!(mask&flags)
+        const selected=!!(mask&flags)||!!isolate?.intercept(
+          cube?'cube':primary?'main':screen?'screen':'aux',kind,n)
         const stats=row.groups[tag]??=[0,0,0,0]
         stats[0]++;stats[1]+=n
         row.calls++;row.indices+=n
@@ -132,14 +197,19 @@ export function recordCuts(arms) {
     begin=log=>{
       const key=arms[log.sequence]
       if(key!==arm)configure(key)
+      isolate?.launch(log)
       stage=''
       row={arm,calls:0,indices:0,changed:0,work:0,bypasses:0,groups:{}}
+      if(freeze)Object.assign(row,{chartMs:0,suspended:0,updates:0})
+      if(transfer){row.traffic={};row.gap=gap??{}}
     }
     finish=()=>{
       if(!row)return
+      isolate?.submitted()
       if(pin)setBox(false)
       const saved=row
       row=undefined
+      if(transfer)gap={}
       return saved
     }
     installed=true

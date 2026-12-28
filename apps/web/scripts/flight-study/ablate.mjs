@@ -15,7 +15,7 @@ import {summarizeSurface} from './surface-report.mjs'
 const flag={type:'boolean'},string={type:'string'}
 const {values:v,positionals:[build,site,dir]}=parseArgs({allowPositionals:true,options:{
   software:flag,channel:string,steps:string,rate:string,width:string,warm:string,modes:string,
-  arms:string,lowStreet:flag,timeout:string,reverse:flag,unsettled:flag,surface:flag,
+  arms:string,lowStreet:flag,timeout:string,reverse:flag,unsettled:flag,surface:flag,isolate:string,
 }})
 if(!dir||!v.arms)throw Error('Use BUILD SITE NEW_DIR --arms raw,stock,blank,stock,raw')
 const width=Number(v.width??1280),steps=Number(v.steps??60),warm=Number(v.warm??16)
@@ -37,6 +37,11 @@ try{
   const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),platform:platform(),
     browser:browser.browserType().name(),version:browser.version(),args,build,site,v,arms,modes,width,steps,warm}
   save('host',host)
+  if(v.isolate){
+    if(variants||arms.some(a=>a!=='stock'))throw Error('Use stock arms exclusively for crash isolation')
+    const {retirement}=await import('./retirement-page.mjs')
+    await page.addInitScript(retirement,v.isolate)
+  }
   if(variants){
     const arg={variants,inject:variants.some(x=>x.knob!==0)}
     await page.addInitScript({content:'('+surveySurface.toString()+')('+JSON.stringify(arg)+','+surfaceSource.toString()+')'})
@@ -46,15 +51,29 @@ try{
     timeout:Number(v.timeout??360)*1000,settle:!v.unsettled,onLog(log){
       const key=keys[log.sequence]
       save('pass-'+log.sequence,log)
+      if(v.isolate){
+        const data=await page.evaluate(()=>window.__retirement)
+        save('retirement',data)
+        console.log('Isolate',log.sequence,data.strategy,data.lost.slice(0,2),data.pending.slice(-4),
+          data.frames.filter(r=>r.seq===log.sequence&&r.skip>0).length,data.errors.slice(0,2))
+      }
       console.log(JSON.stringify([log.sequence,log.mode,key,log.timing&&Math.round(log.timing.elapsed/log.steps*10)/10,
         log.frames[1]?.cut?.calls??log.frames[1]?.render,log.frames[1]?.cut?.changed??log.frames[1]?.treatment?.draws,log.issues,log.errors.slice(0,2)]))
     }})
   const trace=await page.evaluate(()=>window.__cuts??window.__surfaceStudy)
   save('trace',trace)
-  const report=variants?summarizeSurface(logs,variants,trace):compareCuts(logs,keys,trace)
-  save('cuts',report)
-  console.log('Errors',report.errors.slice(0,8))
-  if(report.errors.length)process.exitCode=1
+  // Use a separate schema. No timing assessment on these GPU probes.
+  if(v.isolate){
+    const d=await page.evaluate(()=>window.__retirement)
+    if(logs.some(l=>l.errors.length)||!d||!d.frames.length||d.errors.length||d.lost.length||
+       d.frames.some(r=>!r.calls||!r.sent)||!['trace','read','drain'].includes(v.isolate)&&
+       !d.frames.some(r=>r.skip))process.exitCode=1
+  }else{
+    const report=variants?summarizeSurface(logs,variants,trace):compareCuts(logs,keys,trace)
+    save('cuts',report)
+    console.log('Errors',report.errors.slice(0,8))
+    if(report.errors.length)process.exitCode=1
+  }
 }finally{
   await browser?.close()
   await server.close()

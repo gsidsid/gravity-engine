@@ -5,6 +5,8 @@ const q=(a,p)=>a.slice().sort((x,y)=>x-y)[Math.ceil(p*a.length)-1]
 export function compareCuts(logs,keys,trace){
   const errors=[...(trace?.errors??['No trace'])]
   const rows=[]
+  const freeze=keys.some(k=>k.startsWith('frozen'))
+  const transfer=keys.includes('traffic')
   if(logs.length!==keys.length||JSON.stringify(trace?.arms)!==JSON.stringify(keys))errors.push('Arm list mismatch')
   const first={}
   for(const [i,log] of logs.entries()){
@@ -21,6 +23,10 @@ export function compareCuts(logs,keys,trace){
     if(frames.some(f=>{
       const c=f.cut
       if(!c||c.arm!==arm||arm!=='raw'&&!(c.calls>0))return true
+      if(freeze&&(c.updates!==1||c.suspended!==Number(f.index>0&&arm.startsWith('frozen'))||
+        !Number.isFinite(c.chartMs)||c.chartMs<0))return true
+      if(transfer&&(!c.traffic||!c.gap||[...Object.values(c.traffic),...Object.values(c.gap)].some(
+        t=>t.length!==5||t.some(n=>!Number.isFinite(n)||n<0)||t[3]>t[2]+1e-5)))return true
       const totals=[0,0,0,0]
       for(const values of Object.values(c.groups)){
         for(let k=0;k<4;k++){
@@ -29,9 +35,9 @@ export function compareCuts(logs,keys,trace){
         }
       }
       return totals.some((n,k)=>n!==[c.calls,c.indices,c.changed,c.work][k])||
-        (arm==='blank'||arm==='tiny-blank'||arm==='lean')&&c.calls!==c.changed||
-        (arm==='lean'?c.bypasses!==1||!c.groups['screen/finish']:c.bypasses!==0)||
-        (arm==='stock'||arm==='raw')&&c.changed
+        /^(?:(?:tiny|frozen)-)?(?:blank|lean)$/.test(arm)&&c.calls!==c.changed||
+        (/^(?:frozen-)?lean$/.test(arm)?c.bypasses!==1||!c.groups['screen/finish']:c.bypasses!==0)||
+        ['stock','raw','traffic','frozen'].includes(arm)&&c.changed
     })){error('Invalid draw coverage');continue}
     const times=a.map(f=>f.dt)
     const row={i,mode,arm,ms:timing.elapsed/steps,p50:q(times,.5),p95:q(times,.95),
@@ -44,8 +50,17 @@ export function compareCuts(logs,keys,trace){
       draws:mean(a.map(f=>f.cut.calls)),changed:mean(a.map(f=>f.cut.changed)),
       indices:mean(a.map(f=>f.cut.indices)),work:mean(a.map(f=>f.cut.work)),
       issues:log.issues,render:frames[0].render}
+    if(freeze)row.chartMs=mean(a.map(f=>f.cut.chartMs))
+    if(transfer)for(const part of ['traffic','gap']){
+      const kinds=new Set(a.flatMap(f=>Object.keys(f.cut[part])))
+      row[part]={}
+      for(const kind of kinds){
+        const t=a.map(f=>f.cut[part][kind]??[0,0,0,0,0])
+        row[part][kind]=[0,1,2,3,4].map(i=>i===3?Math.max(...t.map(r=>r[i])):mean(t.map(r=>r[i])))
+      }
+    }
     rows.push(row)
-    if(!['stock','raw'].includes(arm)&&row.changed===0)error('No affected draw')
+    if(!['stock','raw','traffic','frozen'].includes(arm)&&row.changed===0)error('No affected draw')
   }
   for(const r of rows){
     if(r.arm==='stock'||r.arm==='raw')continue
