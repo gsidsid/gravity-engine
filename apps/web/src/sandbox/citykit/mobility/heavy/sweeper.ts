@@ -1,4 +1,5 @@
 import { tailgate } from './pressworkCargo'
+import { bell, hopper, strap } from './drawbarTank'
 import { sweepService } from './service'
 import { sprayPack } from './depot'
 import { reversing } from '../motor/screenKit'
@@ -50,6 +51,7 @@ function broom(b:Car,s:number){
   if(mid) {
     // Split band clamp, vacuum switch and arm hose. Both hose ends
     // seat on actual hydraulic ports rather than the rubber bellows.
+    bell(b,s)
     t.pipe(steel,[s*.713,1.246,-.261],[s*.776,1.246,-.261],.096,16)
     t.pipe(iron,[s*.77,1.246,-.261],[s*.813,1.246,-.261],.089,14)
     t.pipe(hydraulic,[x,.379,z],[x,.421,z],.055,10)
@@ -78,7 +80,8 @@ export function sweeper(b:Car){
   // A tilted discharge door closes the rear of a taper-bottomed
   // hopper. Hydraulic lift ears straddle it. The two side pressings
   // are separate from the bolted circular dust separator up top.
-  shell(b,b.ink,[
+  if(mid)hopper(b)
+  else shell(b,b.ink,[
     [-1.937,.683,1.036,1.816,.148,.201],
     [-1.742,.846,.906,2.007,.211,.234],
     [-1.462,.869,.889,2.117,.229,.281],
@@ -110,16 +113,7 @@ export function sweeper(b:Car){
     // The filter carrier sits between two rolled compression bands.
     // Each band follows the actual pressed tank rather than a straight
     // floating diagonal, with one tensioner under the dirty-air outlet.
-    for(const h of [-1.437,-.653]) {
-      const a:V=[s*.878,1.133,h],c:V=[s*.878,1.832,h],d:V=[s*.586,2.124,h]
-      t.beam(hydraulic,a,c,.067,.036,.006)
-      t.beam(hydraulic,c,d,.066,.031,.006)
-      t.beam(iron,[s*.853,1.857,h],[s*.777,1.933,h],.079,.049,.008)
-      t.pipe(rivet,[s*.542,2.104,h],[s*.542,2.14,h],.05,10)
-      t.box(iron,[s*.871,1.193,h],[.098,.164,.103],.016)
-      t.pipe(steel,[s*.828,1.238,h],[s*.927,1.238,h],.031,10)
-      if(fine)pin(b,[s*.927,1.238,h],f,.017)
-    }
+    for(const h of [-1.437,-.653])strap(b,s,h)
     const path:V[]=[[s*.879,1.187,-.685],[s*.915,1.132,-.725],
       [s*.915,1.132,-1.344],[s*.879,1.187,-1.411]]
     formedTube(t,amber,path,.023,.029,9)
@@ -131,9 +125,9 @@ export function sweeper(b:Car){
       // Fine grille in the extraction panel catches large litter.
       if(exposed)for(const z of [-1.229,-1.056,-.883])
         t.beam(iron,[s*.914,1.242,z],[s*.914,1.719,z],.021,.019)
-      t.pipe(steel,[s*.708,1.614,-.412],[s*.813,1.614,-.412],.072,16)
-      t.pipe(oil,[s*.804,1.614,-.412],[s*.829,1.614,-.412],.056,16)
-      t.pipe(amber,[s*.819,1.614,-.412],[s*.834,1.614,-.412],.037,14)
+      t.pipe(steel,[s*.742,1.614,-.412],[s*.864,1.614,-.412],.072,16)
+      t.pipe(oil,[s*.853,1.614,-.412],[s*.881,1.614,-.412],.056,16)
+      t.pipe(amber,[s*.872,1.614,-.412],[s*.886,1.614,-.412],.037,14)
     }
   }
   // Badlands has an extra cyclonic intake. Frost has an enclosed

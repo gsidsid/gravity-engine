@@ -1,4 +1,5 @@
 import { tractorRack } from './pressworkCargo'
+import { chargeCover, plant } from './drawbarTow'
 import { fifthSupports } from './service'
 import { towKit } from './depot'
 import { reversing } from '../motor/screenKit'
@@ -83,7 +84,8 @@ function hitch(b:Car) {
 function power(b:Car){
   const {t,mid,theme,fine}=b
   const x=.711
-  shell(b,b.accent,[
+  if(mid)plant(b)
+  else shell(b,b.accent,[
     [.688,.249,1.084,1.41,.064,.062,x],
     [.958,.378,1.011,1.591,.073,.111,x],
     [2.431,.378,1.011,1.591,.073,.111,x],
@@ -153,14 +155,15 @@ export function tractor(b:Car){
   for(const s of sides){
     const f=flank(s)
     // Battery sled and non-slip boarding step in the long wheel gap.
-    shell(b,iron,[
+    if(mid)chargeCover(b,s)
+    else shell(b,iron,[
       [-.294,.261,.39,.814,.051,.036,s*.75],
       [-.181,.327,.325,.876,.083,.064,s*.75],
       [1.168,.327,.325,.876,.083,.064,s*.75],
       [1.311,.231,.442,.839,.044,.055,s*.75],
     ])
     t.box(hydraulic,[s*.43,.589,.552],[.249,.349,1.279],mid?.027:0)
-    insert(b,b.ink,[1.101*s,.612,.525],f,1.163,.372,.063,.059,.014)
+    if(!mid)insert(b,b.ink,[1.101*s,.612,.525],f,1.163,.372,.063,.059,.014)
     insert(b,grit,[s*.861,.934,.716],top,.498,1.284,.088,.099,.018)
     t.box(b.accent,[s*.786,.371,-2.868],[.423,.149,.193],mid?.019:0)
     if(mid){
