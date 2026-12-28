@@ -52,6 +52,7 @@ jobs:
           set -eu
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
+          node --check scripts/flight-study/ablate.mjs
           node --test scripts/flight-study/{retirement,ablate}.test.mjs
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"

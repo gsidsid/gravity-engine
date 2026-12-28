@@ -48,7 +48,7 @@ try{
   } else await page.addInitScript(recordCuts,keys)
   const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
     modes:modes.flatMap(mode=>arms.map(()=>mode)),steps,rate:Number(v.rate??steps/4),warm,lowStreet:v.lowStreet,
-    timeout:Number(v.timeout??360)*1000,settle:!v.unsettled,onLog(log){
+    timeout:Number(v.timeout??360)*1000,settle:!v.unsettled,async onLog(log){
       const key=keys[log.sequence]
       save('pass-'+log.sequence,log)
       if(v.isolate){
