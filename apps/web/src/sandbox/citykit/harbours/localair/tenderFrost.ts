@@ -4,6 +4,7 @@ import { inland, returnWall } from '../reveal'
 import { amber, hands, pearl } from './airType'
 import { alloy, boot, fore, hot, ivory, navigation, pane, pipe, register, seal } from './tenderStock'
 import type { LocalPad } from './locations'
+import { deicer } from './cowlings'
 import { turbine } from './turbine'
 
 // Curled shoes protect the seals when the craft settles on packed
@@ -60,7 +61,8 @@ function plenum(d:Yard,p:LocalPad,s:1|-1,q:1|-1){
     face.box(pearl,a+k*3.619,h+6.587,b+1.093,.216,1.277,.116)
     if(mid)t.pipe(alloy,[u+s*5.116,h+6.631,v+k*2.684],[u+s*5.116,h+8.29,v+k*2.684],.216,10)
   }
-  navigation(d,u+s*5.261,h+5.702,v,s)
+  deicer(d,u,h,v,s,q)
+  navigation(d,u+s*5.372,h+5.702,v,s)
 }
 
 // Maintenance access between the two dorsal heat recuperators. A

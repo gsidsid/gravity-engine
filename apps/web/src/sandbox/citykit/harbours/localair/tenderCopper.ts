@@ -5,6 +5,7 @@ import { inland, returnWall } from '../reveal'
 import { amber, hands, pearl } from './airType'
 import { alloy, boot, fore, hot, navigation, pane, pipe, register, seal } from './tenderStock'
 import type { LocalPad } from './locations'
+import { scavenge } from './cowlings'
 import { turbine } from './turbine'
 import { thrustFork } from './tenderFork'
 
@@ -86,6 +87,7 @@ function engine(d:Yard,p:LocalPad,s:1|-1){
   cover.t.pipe(cast,[0,h+3.913,4.133],[0,h+7.112,4.133],.685,mid?14:8)
   cover.t.pipe(brass,[0,h+4.462,4.769],[0,h+6.769,4.769],.394,10)
   box(d.lip,u+s*4.194,h+5.607,v,1.019,3.496,2.483)
+  scavenge(d,u,h,v,s)
   navigation(d,u+s*4.874,h+5.963,v,s)
   if(mid)for(let j=-2;j<=2;j++){
     const r=v+j*.398

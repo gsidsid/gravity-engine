@@ -9,6 +9,7 @@ import { fall, footing, spring } from './motorways/section'
 import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
 import { workSide } from '../citykit/mobility/ordinary'
+import { profiles } from '../citykit/mobility/ordinary/curvature'
 import { deck } from './motorways/deck'
 import { gantry, gate, leaf } from './motorways/gates'
 import { tendon, web } from './motorways/tendon'
@@ -65,8 +66,25 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
     mast = stock('pylon', tower)
   const directions = new Map<string, ReturnType<typeof stock>>()
   const panels = new Map<Route, Map<number, ReturnType<typeof stock>>>()
+  const profilesByRoad = new Map<Route,Int8Array>()
+  const curve = (code:number, range:number)=>{
+    // Do not retain the full set of handed bend meshes. Reacquire a
+    // transient by key and use the straight drawing while it warms up.
+    const stock = (level:number)=>streets.part('Expressway bend '+code+'/'+level,
+      g=>deck(g,theme,level,0,0,code),true)
+    if(range<162){
+      const near=stock(2)
+      if(streets.request(near,range+14))return near
+    }
+    if(range<1050){
+      const mid=stock(1)
+      if(streets.request(mid,range))return mid
+    }
+    return girder(Infinity)
+  }
   const boards = guideBoards(paths, orbits(city))
   for (const path of paths) {
+    profilesByRoad.set(path,profiles(path.road,path.c,path.s))
     const sites = new Map<number, ReturnType<typeof stock>>()
     for (const [i, plate] of boards.get(path.road)!) {
       const name = plate.join(' ')
@@ -204,9 +222,11 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const panel = p.panels[i]
         const cut = orbital.joins.get(road)?.get(i)
         const mouth = cut && orbital.openings.has(cut) ? cut : undefined
-        const distant = !panel.drop && d > len * 0.5 + 1070
-        const cuts = mouth && paving(mouth,len,distant)
-        const n = cuts?.length ?? (distant ? 1 : Math.max(1, Math.round(len / 36)))
+        // Keep guard shoes, stripe pitch and lift ferrules fixed as the
+        // camera crosses a distance band. Only the detail model changes.
+        const cuts = mouth && paving(mouth,len,false)
+        const n = cuts?.length ?? Math.max(1, Math.round(len / 36))
+        const bow = !mouth&&n===1?profilesByRoad.get(p)![i]:0
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
           // pair of lift shafts. Keep both cuts even on a single far chord.
@@ -224,10 +244,10 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           const scale = (1 - (cutStart+cutEnd)/span)/36
           matrix[0] = east * scale
           matrix[2] = south * scale
-          const repair = !mouth && !cutStart && !cutEnd && !distant ? workSide(road[0][3],i,k,n,span) : 0
+          const repair = !mouth && !cutStart && !cutEnd ? workSide(road[0][3],i,k,n,span) : 0
           const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) :
             repair > 0 ? rightRepair : repair < 0 ? leftRepair : girder
-          streets.add(module(range),matrix)
+          streets.add(bow ? curve(bow,range) : module(range),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.

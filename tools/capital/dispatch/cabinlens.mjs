@@ -40,7 +40,7 @@ try{
      if(gl.getError())throw Error('GL')
      return d
    }
-   return [9,13,14,15].map(t=>{
+   return [9,13,14,15,16,17,18].map(t=>{
      const a=draw(t,0),b=draw(t,1.1)
      let visible=0,delta=0,low=255,high=0
      for(let i=0;i<a.length;i+=4){

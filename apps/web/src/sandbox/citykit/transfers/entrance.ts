@@ -61,7 +61,20 @@ function channel(d:Yard,k:number) {
     box(d.sheen,3.141,1.853,-.735,1.606,.977,.047)
     if(mid) {
       for(const s of sides)box(zinc,3.143+s*.741,.957,-.788,.06,.348,.052)
-      sign(d,3.144,2.041,-.713,1.306,label.wayOut)
+      // Hang the exit at the front of the rain tray, beyond both
+      // leaders. A panel at the seat is hidden by the post on approach.
+      for(const a of [-.564,.564]){
+        const q=3.006+a
+        box(weld,q,2.957,1.297,.097,.417,.148)
+        if(fine)box(zinc,q,3.058,1.301,.186,.135,.266)
+      }
+      sign(d,3.006,2.724,1.305,1.306,label.wayOut)
+      // Keep the local route diagram on the sheltered wall.
+      for(const a of [-.479,-.137,.364]){
+        box(reed,3.144+a,2.044,-.704,.036,.236,.077)
+        box(a<0?warm:d.light,3.144+a,2.078,-.656,.063,.067,.041)
+      }
+      box(amber,3.121,2.021,-.674,1.02,.028,.035)
       for(let i=0;i<4;i++)box(i===0?warm:d.lip,2.978,1.754-.087*i,-.687,1.02-.071*i,.027,.06)
       box(warm,3.145,2.492,-.782,1.426,.097,.203)
     }

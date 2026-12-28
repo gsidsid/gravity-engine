@@ -1,4 +1,4 @@
-name: Capital jetway study
+name: Capital chambers study
 on:
   workflow_dispatch:
 permissions:
@@ -45,6 +45,18 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Camber
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/camber.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee camber.txt
+      - name: Hull
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/tenderfit.mjs 2>&1|tee tenderfit.txt
       - name: Cabins
         if: success() || failure()
         shell: bash
@@ -53,24 +65,22 @@ jobs:
           apps/web/node_modules/.bin/playwright install chromium --only-shell
           node tools/capital/dispatch/cabinlens.mjs 2>&1|tee cabin.txt
           fi
+      - name: Routes
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/roadfit.mjs deck gantry orbit 2>&1|tee roadfit.txt
+          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
       - name: Doors
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fitoutLights.mjs 2>&1|tee doors.txt
-      - name: Berths
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/pierlight.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee piers.txt
-      - name: Zoning
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in gatehall airgates airberths; do
-          node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1||tail -12 $i.txt;tail -4 $i.txt;done
+           for i in streetLifts gatehall airgates fitoutLights streetentries curbs airberths;do
+           THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -10 $i.txt
+           tail -1 $i.txt
+          done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -79,7 +89,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: jetway-${{ matrix.mission }}
+          name: chambers-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            tender-*.json

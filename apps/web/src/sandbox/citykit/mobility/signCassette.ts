@@ -7,7 +7,8 @@ import { slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import type { Reading } from './guideBoards'
 
-const white=metal.optic(0xe0f4e5),ochre=metal.optic(0xf8bd68),mint=metal.optic(0x8feccb)
+import { lightbox, amber as ochre, opal as white, arrowGreen as mint } from '../roadlights/lightbox'
+
 const alloy=metal.satin(0x797f80),black=metal.elastic(0x172126)
 const ring=metal.enamel(0x1d4645),outer=metal.enamel(0x334455)
 const strap=metal.turned(0x9a9e96),groove=metal.carbon(0x283234)
@@ -21,10 +22,10 @@ export function signCassette(g:Works,theme:PortTheme,lod:number,side:-1|1,view:R
   const colour=view==='R1'?ring:view==='R2'?outer:d.service
   const lamp=code?mint:ochre
   slab(d,[0,6.936,11.329,2.754,[.218,.317,.158,.138]],-.555,.545,d.spine,mid?.05:0)
-  slab(d,[0,7.243,10.962,1.356,.147],.463,.712,colour,mid?.038:0)
-  slab(d,[-3.933,7.237,2.442,1.169,[.099,.253,.099,.099]],.642,.755,black,.02)
-  // Cast white letters stay attached to the seat, allowing the camera
-  // to read the same signed movement throughout a resolution change.
+  lightbox(d,[0,7.243,10.962,1.356,.147],.463,.712,colour,view==='R2'?'port':code?'way':'route')
+  lightbox(d,[-3.933,7.237,2.442,1.169,[.099,.253,.099,.099]],.642,.755,black,code?'route':'advisory')
+  // The opal letters stay anchored in the main diffuser. Preserve
+  // the same signed movement throughout a resolution change.
   inscription(d.g,route,[.695,7.243,.734],5.56,1.112,white,true,true,.075)
   if(code){
     inscription(d.g,'R',[-4.358,7.23,.778],.78,.93,lamp,true,true,.055)

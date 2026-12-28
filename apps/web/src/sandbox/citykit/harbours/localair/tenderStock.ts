@@ -1,4 +1,5 @@
 import { type Yard, ink } from '../../../urban/admiralty/works'
+import { returnWall } from '../reveal'
 import { metal } from '../../../port/metalwork'
 import { type Axes, X, Y, Z } from '../../../vessel/geometry'
 import { cast, jamb, screw, slab } from '../../fabric/armour'
@@ -9,15 +10,15 @@ export const boot=metal.elastic(0x171d1f),seal=metal.carbon(0x28353a)
 export const alloy=metal.turned(0x969b96),pipe=metal.satin(0x7b8080)
 export const ivory=metal.ceramic(0xd6d6c7),hot=metal.amber(0xe79842)
 export const window=metal.glass(0x15313c)
-const port=metal.optic(0xfc5233),starboard=metal.optic(0x6ee3be)
+const port=metal.optic(0xc83c23),starboard=metal.optic(0x389969)
 
 // Use aviation enamel, spun alloy and ceramic shields for parts that
 // would otherwise inherit masonry and decking coatings from the port.
 export function airframe(d:Yard):Yard{
-  const hull=d.dry?metal.enamel(0xa64e30):d.ice?metal.ceramic(0xbac4c5):metal.ceramic(0xd4d8c9)
-  const service=d.dry?metal.carbon(0x4b4038):d.ice?metal.enamel(0x364857):metal.enamel(0x245c57)
+  const hull=d.dry?metal.enamel(0xa64e30):d.ice?metal.ceramic(0xbac4c5):metal.ceramic(0x909b93)
+  const service=d.dry?metal.carbon(0x4b4038):d.ice?metal.enamel(0x364857):metal.enamel(0x2a4744)
   const spine=d.dry?metal.satin(0x7c5846):d.ice?metal.satin(0x53616c):metal.enamel(0x385d59)
-  const feature=d.dry?metal.amber(0xdd9b43):d.ice?metal.enamel(0xc76935):metal.enamel(0xe4b44a)
+  const feature=d.dry?metal.amber(0xdd9b43):d.ice?metal.enamel(0xc76935):metal.amber(0xbf8739)
   return {...d,hull,spine,service,feature,alum:d.dry?alloy:ivory,lip:pipe}
 }
 
@@ -46,8 +47,19 @@ export function pane(d:Yard,x:number,y:number,z:number,w:number,h:number,cut:num
 
 export function navigation(d:Yard,x:number,y:number,z:number,s:1|-1){
   const m=s>0?port:starboard
-  d.box(cast,x,y,z,.563,.953,1.807,.136)
-  d.box(m,x+s*.281,y,z,.241,.433,1.332,.073)
-  d.box(m,x,y+.464,z,.382,.143,1.457)
-  for(const q of hands)d.box(m,x+s*.128,y,z+q*.897,.31,.381,.157)
+  const r=returnWall(d,x,z,s)
+  slab(r,[0,y,1.921,.913,.194],-.309,.098,boot,.078,alloy)
+  slab(r,[0,y+.012,1.651,.669,.139],.023,.153,cast,.046)
+  slab(r,[0,y+.071,1.313,.237,.066],.117,.232,m,.047)
+  // Wingtip optics must also read from an oblique approach.
+  for(const k of hands){
+    r.box(m,k*.897,y+.06,.013,.124,.283,.248,.038)
+    if(!d.mid)continue
+    r.box(pipe,k*.716,y-.068,.161,.069,.352,.137,.01)
+    if(d.fine)screw(r,k*.763,y+.214,.142,.038)
+  }
+  if(!d.mid)return
+  r.box(seal,0,y+.316,.18,1.493,.091,.342,.022)
+  r.box(ink,0,y-.174,.164,1.216,.107,.078)
+  if(d.fine)for(const k of [-2,-1,0,1,2])r.box(pipe,k*.205,y-.164,.206,.136,.053,.044)
 }

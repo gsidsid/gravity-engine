@@ -125,12 +125,21 @@ function portico(d:Yard,p:Order) {
   const side=p.line==='portico'?-p.hand:p.hand, x=side*2.988
   const deep=p.layout==='porch', wide=p.layout==='bar'
   const h=deep?3.536:wide?3.996:p.layout==='cascade'?3.817:3.611
-  const size=deep?6.848:wide?8.92:7.882
-  const centre=deep?-.971*side:wide?0:.452*side
+  // Keep the full drip line over the door. Clip the porch return to
+  // expose the address around the corner, even on the far approach.
+  // The rear of the tray still bears on the stone marker by 141 mm.
+  const size=deep?6.416:wide?8.92:7.882
+  const centre=deep?-1.187*side:wide?0:.452*side
   const lip=deep?2.683:wide?1.918:2.383
-  pad(d,centre,.5*lip-.116,size,lip+.324,h-.15,h+.071,.381,slate,.033)
-  pad(d,centre,.5*lip-.042,size+.067,lip+.144,h+.032,h+.173,.443,reed,.03)
-  box(bronze,centre,h-.067,lip+.054,size-.781,.068,.087)
+  pad(d,centre,.5*lip-.116,size,lip+.324,h-.15,h+.071,deep?1.02:.381,slate,.033)
+  pad(d,centre,.5*lip-.042,size+.067,lip+.144,h+.032,h+.173,deep?1.072:.443,reed,.03)
+  box(bronze,centre,h-.067,lip+.054,size-(deep?2.086:.781),.068,.087)
+  if(deep)for(const k of sides){
+    // Bent gutter across each mitre. Offset the two ends into the
+    // lower flashing, leaving the address face dry and uncovered.
+    const q=centre+k*(size*.5-1.046)
+    t.beam(bronze,[q,h-.065,lip+.045],[q+k*.914,h-.065,lip-.869],.072,.078)
+  }
   const bank=wide?3.994:deep?3.861:3.189
   // The exposed steel arm supports the wide half over the letterbox.
   pier(d,-side*bank,lip-.197,h,green)

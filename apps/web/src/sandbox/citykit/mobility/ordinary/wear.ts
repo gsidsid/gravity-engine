@@ -1,4 +1,4 @@
-import { type Coating, type V, Y } from '../../../vessel/geometry'
+import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { first,pitch } from '../../../urban/motorways/timetable'
 import { type Shop, amber, boot, edge, mill, tape, white, zinc } from './steel'
@@ -43,7 +43,7 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
   const pieces=(to:number,draw:(put:Put)=>void)=>{
     let l=-18
     draw((r,m)=>{
-      t.face([side(l,0,edge),side(r,0,edge),side(r,0,to),side(l,0,to)],m,Y)
+      a.inlay(m,l,r,edge,to)
       l=r
     })
     edge=to

@@ -1,9 +1,10 @@
 import { type Yard, ink, zinc } from '../../../urban/admiralty/works'
-import { slab, up, weld } from '../../fabric/armour'
+import { slab, weld } from '../../fabric/armour'
 import { inland, returnWall } from '../reveal'
 import { hands, pearl } from './airType'
 import { alloy, boot, fore, hot, ivory, navigation, pane, pipe, register, seal } from './tenderStock'
 import type { LocalPad } from './locations'
+import { inlet } from './cowlings'
 import { turbine } from './turbine'
 
 // A knuckle mounted on the top of a round, replaceable landing shoe.
@@ -26,17 +27,12 @@ function gear(d:Yard,x:number,y:number,z:number,s:1|-1){
   }
 }
 
-// The thin duct hangs low on a wishbone. The nacelle itself is a
-// machined ring with a visible lower seam and soft sacrificial lip.
+// The bare rotor is carried in a yoke between two thrust links.
+// Its removable casing follows the eight flats of the support frame.
 function fan(d:Yard,p:LocalPad,s:1|-1,q:1|-1){
-  const {x,y,z}=p,{box,t,mid,fine}=d
-  const u=x+s*12.519,v=z+q*9.747,h=y-.891,n=fine?40:mid?24:14
-  t.turn(d.service,[u,h,v],[
-    [3.389,3.357],[3.361,3.971],[3.917,4.527],[5.033,4.527],
-    [6.627,4.316],[7.731,4.158],[7.731,3.771],[3.389,3.357],
-  ],n,up)
-  t.turn(ivory,[u,h,v],[[5.213,4.287],[5.296,4.581],[6.234,4.581],[6.441,4.263]],n,up)
-  t.turn(alloy,[u,h,v],[[7.169,4.141],[7.316,4.337],[7.663,4.337],[7.779,4.023]],n,up)
+  const {x,y,z}=p,{box,t,mid}=d
+  const u=x+s*12.519,v=z+q*9.747,h=y-.891
+  inlet(d,u,h,v,s,q)
   box(seal,u,h+5.154,v-q*4.298,4.981,2.719,1.374)
   turbine(d,u,h,v,s,q,4.947)
   for(const k of hands){
@@ -46,11 +42,7 @@ function fan(d:Yard,p:LocalPad,s:1|-1,q:1|-1){
     box(d.service,x+s*5.731,y+5.965,b,1.982,4.291,1.146,.223)
     if(mid)t.pipe(zinc,[a,y+4.041,b],[u-s*3.667,h+5.137,v+k*1.736],.117,8)
   }
-  navigation(d,u+s*4.491,h+5.852,v,s)
-  if(mid)for(const k of hands){
-    box(d.feature,u+k*1.363,h+5.856,v+q*4.318,.672,.667,.344)
-    if(fine)box(ink,u+k*1.36,h+6.034,v+q*4.493,.443,.125,.062)
-  }
+  navigation(d,u+s*4.903,h+5.633,v,s)
 }
 
 function observation(d:Yard,p:LocalPad){

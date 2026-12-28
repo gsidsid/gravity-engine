@@ -4,6 +4,7 @@ import { metal } from '../../port/metalwork'
 import type { Coating } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import { roadway, serviceTube } from '../../citykit/mobility/ordinary'
+import { bend, finish, ribbon as strip } from '../../citykit/mobility/ordinary/curvature'
 
 const rail = metal.satin(0x777f80)
 const black = metal.elastic(0x222626)
@@ -12,24 +13,16 @@ const silver = metal.turned(0x98b1b7)
 
 /** Open-ended constant sections. A single transverse cut shared by
  * neighbouring slices keeps all the edges watertight in a skew bend. */
-export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0) {
+export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0, profile = 0) {
   const t = stock[theme],
     b = g.g
+  const curve = bend(profile), first=b.pos.length
   function ribbon(m: Coating, z: number, y: number, v: number, h: number, nz: number, ny: number) {
-    b.face(
-      [
-        [-18, y, z],
-        [18, y, z],
-        [18, h, v],
-        [-18, h, v],
-      ],
-      m,
-      [0, ny, nz],
-    )
+    strip(g,curve,m,-18,18,z,y,v,h,[0,ny,nz])
   }
   for (const a of [-1, 1]) {
     const merge = open === a
-    const heel = roadway(g, theme, lod, a, merge, !open && repair === a)
+    const heel = roadway(g, theme, lod, a, merge, !open && repair === a, curve)
     // The lower web remains continuous across ramp and lift joints.
     // Only its top station changes with the curb or cut-out shoulder.
     const start = merge ? 12.4 : 13.04
@@ -64,10 +57,16 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
       ribbon(t.trim, 8.83 * a, -5.95, 8.83 * a, -6.57, a, 0)
       ribbon(t.dark, 8.83 * a, -6.57, 7.928 * a, -6.78, 0, -1)
     }
-    if (!lod) continue
+    // The flange and service bores pass straight through the next
+    // distance band. Individual sheaves and hangers can fall away.
     ribbon(t.rib, a * 9.24, -11.76, a * 9.24, -12.39, a, 0)
     ribbon(t.frame, a * 9.24, -12.39, a * 7.416, -12.62, a, -1)
     ribbon(t.frame, a * 9.24, -11.76, a * 7.575, -11.82, a, 1)
+    for (const y of [-4, -5.03]) serviceTube(g,y,a*8.51,rail,curve)
+    if (!lod) {
+      b.box(t.frame,[0,-4.457,8.372*a],[.54,1.672,.757])
+      continue
+    }
     // Opposed diagonals bear on the same nodes even at a curved joint.
     for (const i of [-1, 1]) {
       b.beam(t.rib, [0, -11.997, 8.65 * a], [i * 17.65, -2.4, a * 10.6], 0.69, 0.665)
@@ -89,7 +88,6 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     b.box(t.trim, [0, -11.453, a * 9.082], [1.94, 0.58, 0.1])
     if (lod < 2) continue
     for (const y of [-4, -5.03]) {
-      serviceTube(g,y,a*8.51,rail)
       for (let j = -15; j <= 15; j += 6) {
         b.pipe(t.frame, [j - 0.094, y, a * 8.51], [j + 0.094, y, a * 8.51], 0.31, 10)
         b.box(black, [j, y, a * 8.297], [0.14, 0.299, 0.47])
@@ -105,4 +103,5 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
       b.pipe(rail, [j * 0.29, -11.421, a * 9.12], [j * 0.29, -11.421, a * 9.176], 0.077, 6)
     }
   }
+  if (curve) finish(g,curve,first)
 }

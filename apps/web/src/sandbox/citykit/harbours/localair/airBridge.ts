@@ -7,6 +7,7 @@ import type { LocalPad } from './locations'
 
 const strake=metal.enamel(0x266459),ivory=metal.ceramic(0xd3d1bf)
 const heater=metal.optic(0xf9af67),seal=metal.enamel(0x284458)
+const quartz=metal.optic(0x9caca7),felt=metal.grit(0x677577)
 const oxide=metal.enamel(0x974529),clamp=metal.turned(0xa46c46)
 
 // Each return is drawn from the inner face towards the middle of the
@@ -36,7 +37,9 @@ function pressure(d:Yard,y:number,w:number,dir:number,notice:boolean){
   box(seal,0,y+2.451,1.334,w-.491,.934,1.336)
   box(heater,0,y+2.886,1.953,w-.743,.127,.21)
   box(d.lip,0,y+6.928,1.316,w-.297,1.269,1.615)
-  box(pearl,0,y+6.821,2.088,w-.834,.582,.247)
+  box(seal,0,y+6.821,2.088,w-.834,.582,.247)
+  box(quartz,0,y+6.935,2.208,w-1.073,.151,.089)
+  if(mid)box(zinc,0,y+6.661,2.204,w-1.171,.084,.121)
   if(!mid)return
   t.pipe(weld,[-w*.411,y+2.329,1.968],[w*.411,y+2.329,1.968],.152,fine?10:6)
   if(notice)placard(d,'HEAT',0,y+4.373,1.716,w*.587,.779,amber)
@@ -76,10 +79,21 @@ export function airBridge(d:Yard,p:LocalPad,back:number,end:number,n:number){
       bay(wall,y,pitch,(i%2?-1:1)*s,i%4===1)
     }
     if(d.ice){
-      box(d.alum,x,y+7.591,u,14.816,.271,pitch-.078)
-      box(ink,x,y+7.47,u,10.766,.101,pitch-.617)
-      box(i%3?pearl:heater,x,y+7.441,u,9.962,.071,pitch-.831)
-      if(mid)for(const s of hands)box(seal,x+s*6.217,y+7.457,u,.616,.093,pitch-.356)
+      box(d.alum,x,y+7.615,u,14.816,.271,pitch-.078)
+      box(ink,x,y+7.499,u,10.766,.101,pitch-.617)
+      // The pressure passage has only a 55 mm reveal below the liner.
+      // Two protected light slots and a central return grille, flush
+      // with the original 7.40 m clear overhead on the moving bridge.
+      box(felt,x,y+7.459,u,9.962,.082,pitch-.831)
+      for(const s of hands){
+        box(i%3?quartz:heater,x+s*3.677,y+7.421,u,.426,.036,pitch-1.043)
+        if(mid)box(seal,x+s*2.411,y+7.432,u,1.433,.048,pitch-1.175)
+      }
+      if(mid)for(let k=-3;k<=3;k++)
+        box(k===0?d.lip:rib,x+k*.396,y+7.428,u,.247,.044,pitch-1.091)
+      if(fine)for(const s of hands)
+        box(zinc,x,y+7.424,u+s*(pitch*.5-.457),9.762,.046,.081)
+      if(mid)for(const s of hands)box(seal,x+s*6.217,y+7.463,u,.616,.093,pitch-.356)
     }else if(d.dry){
       box(rib,x,y+7.599,u,15.63,.285,1.112)
       box(pearl,x,y+7.462,u,6.977,.088,.645)

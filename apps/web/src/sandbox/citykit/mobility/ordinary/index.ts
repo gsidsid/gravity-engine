@@ -4,11 +4,12 @@ import { median, shoulder } from './barrier'
 import { shop } from './steel'
 import { refuge } from './repair'
 import { wearing } from './wear'
+import type { Bend } from './curvature'
 export { serviceTube } from './steel'
 export { workSide } from './workSide'
 
-export function roadway(g:Works,theme:PortTheme,lod:number,s:number,merge:boolean,repair:boolean){
-  const a=shop(g,theme,lod,s)
+export function roadway(g:Works,theme:PortTheme,lod:number,s:number,merge:boolean,repair:boolean,curve?:Bend){
+  const a=shop(g,theme,lod,s,curve)
   g.heatedFloor(()=>wearing(a,merge,!merge&&repair))
   median(a)
   if(merge)return 0

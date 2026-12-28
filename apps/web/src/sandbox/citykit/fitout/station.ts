@@ -2,6 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Yard, sides, bronze, ink, rib, zinc } from '../../urban/admiralty/works'
 import { lift } from '../interline/portalFixtures'
 import { slab } from '../fabric/armour'
+import { cabinPanes } from './liftGlass'
 
 const porcelain=metal.ceramic(0xc7c6b5)
 const conduit=metal.satin(0x756652)
@@ -18,13 +19,7 @@ export function passengerCar(d:Yard,x:number,y:number,z:number,down:boolean){
   const start=t.pos.length/3
   lift(d,x,y,z,down,'DOWN')
   if(!mid)for(const s of sides)box(d.glass,x+s*.674,y+1.751,z+.337,1.032,1.392,.062)
-  const {pos,norm,finish,uv}=t.content()
-  const band=d.ice?14:d.dry?15:13
-  for(let i=start;i<pos.length/3;i++){
-    if(finish[i*2+1]!==71||norm[3*i+2]<.999)continue
-    uv[2*i]=-7-(pos[3*i]-x)*.3
-    uv[2*i+1]=band+.5+(pos[3*i+1]-y-1.751)*.545
-  }
+  cabinPanes(d,start,x,y)
   // Flush outer drip moulding, deep scuff rail and laminated glass
   // retainer. The lip on each leaf terminates before its meeting stile.
   for(const s of sides){
