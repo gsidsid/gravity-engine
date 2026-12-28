@@ -135,6 +135,8 @@ function dust(r:Yard,id:string){
     t.pipe(ink,[x,5.483,-16.571],[x,6.412,-16.571],.926,mid?14:8)
     box(steel,x,5.996,-15.691,.683,.537,.211)
     box(heat,x,5.983,-15.569,.441,.131,.113)
+    // Cast outlets couple both separator heads to the return manifold.
+    t.pipe(weld,[x,6.636,-15.934],[x,6.636,-15.457],.258,fine?12:8)
     box(steel,a+s*2.446,6.821,-15.438,.342,.956,1.744)
   }
   t.beam(r.hull,[a,7.219,-16.012],[a,6.437,-14.663],.228,7.313)

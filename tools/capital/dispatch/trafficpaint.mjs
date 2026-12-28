@@ -161,11 +161,212 @@ if(process.env.PAINT_GL==='1'){
 // provides only Babylon's surrounding names and a small UV raster.
 async function glazingProof(page) {
   const {expressPane,expressView}=await import(new URL('citykit/rail/expressGlassShader.ts',source))
+  const {roadGlass}=await import(new URL('citykit/mobility/motor/roadGlass.ts',source))
   const off=optical.indexOf('export const finish = String.raw' + String.fromCharCode(96))
   const end=optical.indexOf(String.fromCharCode(96), optical.indexOf('#ifdef DIFFUSE',off))
   assert.ok(off>=0 && end>off)
   const fragment=optical.slice(optical.indexOf('#ifdef DIFFUSE',off),end)
-    .replace('$'+'{expressPane}',expressPane).replace('$'+'{expressView}',expressView)
+    .replace('.replace('$'+'{expressView}',expressView)
+  const probes=await page.evaluate(body=>{
+    const canvas=document.createElement('canvas')
+    const W=96,H=64,J=8
+    canvas.width=W;canvas.height=H*4*J
+    const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
+    if(!gl)throw Error('missing WebGL2')
+    gl.disable(gl.DITHER)
+    function sample(deferred,moving){
+      const p=gl.createProgram()
+      const include=(type,code)=>{
+        const shader=gl.createShader(type)
+        gl.shaderSource(shader,code)
+        gl.compileShader(shader)
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+        gl.attachShader(p,shader)
+      }
+      include(gl.VERTEX_SHADER, `#version 300 es
+        void main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}`)
+      include(gl.FRAGMENT_SHADER,`#version 300 es
+        #define DIFFUSE
+        ${deferred?'#define LUMEN':''}
+        ${moving?'#define MOTOR_TRACTION':''}
+        precision highp float;
+        precision highp int;
+        uniform float eyeShift;
+        out vec4 result;
+        float siteHash(vec2 p){return fract(dot(p,vec2(.87,.43)));}
+        float siteNoise(vec2 p){return siteHash(p);}
+        void main() {
+          float slot=floor(gl_FragCoord.y/64.);
+          bool flank=mod(slot,2.)<1.;
+          bool night=mod(slot,4.)>=2.;
+          float job=floor(slot*.25);
+          vec2 xy=fract(gl_FragCoord.xy/vec2(96.,64.));
+          vec2 vDiffuseUV=vec2((flank?-1.:1.)*(.25+(job+.0625+.875*xy.x)/32.),-10.-xy.y);
+          // Actual upper and lower frame stations. Compress the whole
+          // side into one raster to exercise seat and jamb occlusion on
+          // both sides of a post. The end view follows the glass rake.
+          const vec4 windowData[8]=vec4[8](
+            vec4(.827,1.346,.815,.148),vec4(1.142,2.001,.881,.036),
+            vec4(1.241,1.956,.638,.051),vec4(.955,2.274,1.008,.061),
+            vec4(.901,1.661,.841,.109),vec4(1.32,2.16,1.021,.064),
+            vec4(1.238,1.926,.876,0.),vec4(1.538,2.614,.973,0.));
+          const vec4 endData[8]=vec4[8](
+            vec4(-1.992,1.213,-1.112,.464),vec4(.17,1.872,.216,1.761),
+            vec4(.81,2.96,.856,2.752),vec4(-2.519,2.561,-2.173,2.055),
+            vec4(-2.103,1.385,-1.766,.763),vec4(.721,2.988,.767,2.745),
+            vec4(-.5,1.01,-.5,1.01),vec4(.37,2.84,.37,2.84));
+          vec4 a=windowData[int(job)],e=endData[int(job)];
+          float midX=job==1.?.023:job==2.?-.397:job==7.?-.107:0.;
+          float u=.958-.916*xy.y;
+          float sideX=a.z-u*a.w-.024;
+          vec2 sideZ=mix(e.xy,e.zw,u);
+          float height=mix(a.x,a.y,u);
+          vec3 componentP=flank?vec3(midX+sideX,height,mix(sideZ.x,sideZ.y,xy.x)):
+            vec3(midX+sideX*(xy.x*2.-1.),height,sideZ.y-.024);
+          vec3 vPositionW=componentP;
+          vec3 normalW=normalize(flank?vec3(1.,a.w/(a.y-a.x),0.):vec3(0.,(e.y-e.w)/(a.y-a.x),1.));
+          vec3 viewDirectionW=normalize(flank?vec3(1.,.073,.117+eyeShift):vec3(.106+eyeShift,.141,1.));
+          ${deferred?'vec4 paneSun':'vec4 portStar'}=vec4(0.,night?-.4:.67,0.,1.);
+          float portTime=.7;
+          vec3 finalSpecular=vec3(.05);
+          vec4 color=vec4(.119,.135,.153,1.);
+          ${moving?'vec2 motorLights=vec2(0.,-2.);':''}
+          ${body}
+          result=vec4(${deferred?'sqrt(max(vec3(0.),roadWindow.rgb))':'color.rgb'},roadWindow.a);
+        }`)
+      gl.linkProgram(p)
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
+      gl.useProgram(p)
+      gl.viewport(0,0,W,canvas.height)
+      gl.drawArrays(gl.TRIANGLES,0,3)
+      const data=new Uint8Array(W*canvas.height*4)
+      gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data)
+      const means=[]
+      for(let tile=0;tile<4*J;tile++) {
+        let sum=0,n=0
+        for(let y=6;y<H-6;y++)for(let x=6;x<W-6;x++){
+          const i=((tile*H+y)*W+x)*4
+          if(data[i+3]<240)throw Error('opaque cabin centre at '+[tile,x,y])
+          sum+=data[i]+data[i+1]+data[i+2];n+=3
+        }
+        means.push(Math.round(sum/n*100)/100)
+      }
+      const changes=[]
+      if(moving&&deferred) {
+        gl.uniform1f(gl.getUniformLocation(p,'eyeShift'),-.426)
+        gl.drawArrays(gl.TRIANGLES,0,3)
+        const moved=new Uint8Array(data.length)
+        gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,moved)
+        for(let id=0;id<6;id++){
+          let count=0,max=0
+          for(let pane=0;pane<2;pane++)for(let y=7;y<H-7;y++)for(let x=7;x<W-7;x++){
+            const i=(((id*4+pane)*H+y)*W+x)*4
+            if(moved[i+3]!==data[i+3])throw Error('unstable seal '+[id,pane,x,y])
+            const d=Math.abs(data[i+1]-moved[i+1])
+            if(d>12)count++
+            max=Math.max(max,d)
+          }
+          if(count<45||max<23)throw Error('flat road cabin '+[id,count,max])
+          changes.push({id,count,max})
+        }
+      }
+      if(gl.getError()!==0)throw Error('glazing GL error')
+      return {deferred,moving,means,changes}
+    }
+    return [sample(true,true),sample(false,true),sample(true,false),sample(false,false)]
+  },fragment)
+  for(const {deferred,moving,means,changes} of probes){
+    if(changes.length)console.log('road parallax',changes)
+    for(const sample of means)assert.ok(sample>0&&sample<255,'invalid cabin luminance')
+    console.log('road glazing',{deferred,moving,cells:means.length,
+      hire:means.slice(0,4),shuttle:means.slice(12,16)})
+    if(deferred&&moving) {
+      assert.ok(means[2]<means[0],'dark outside the car at night')
+      assert.ok(means[14]>means[2]*1.6,'light inside the night feeder')
+    }
+  }
+}
++'{roadGlass}',roadGlass)
+    .replace('.replace('$'+'{expressView}',expressView)
+  const probes=await page.evaluate(body=>{
+    const canvas=document.createElement('canvas')
+    const W=96,H=64,J=8
+    canvas.width=W;canvas.height=H*4*J
+    const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
+    if(!gl)throw Error('missing WebGL2')
+    gl.disable(gl.DITHER)
+    function sample(deferred,moving){
+      const p=gl.createProgram()
+      const include=(type,code)=>{
+        const shader=gl.createShader(type)
+        gl.shaderSource(shader,code)
+        gl.compileShader(shader)
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+        gl.attachShader(p,shader)
+      }
+      include(gl.VERTEX_SHADER, `#version 300 es
+        void main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}`)
+      include(gl.FRAGMENT_SHADER,`#version 300 es
+        #define DIFFUSE
+        ${deferred?'#define LUMEN':''}
+        ${moving?'#define MOTOR_TRACTION':''}
+        precision highp float;
+        precision highp int;
+        out vec4 result;
+        float siteHash(vec2 p){return fract(dot(p,vec2(.87,.43)));}
+        float siteNoise(vec2 p){return siteHash(p);}
+        void main() {
+          float slot=floor(gl_FragCoord.y/64.);
+          bool flank=mod(slot,2.)<1.;
+          bool night=mod(slot,4.)>=2.;
+          float job=floor(slot*.25);
+          vec2 xy=fract(gl_FragCoord.xy/vec2(96.,64.));
+          vec2 vDiffuseUV=vec2((flank?-1.:1.)*(.25+(job+.0625+.875*xy.x)/32.),-10.-xy.y);
+          vec3 normalW=flank?vec3(1.,0.,0.):vec3(0.,0.,1.);
+          vec3 viewDirectionW=normalize(normalW+vec3(.112,.061,.137));
+          vec3 componentP=flank?vec3(.9,2.24-1.31*xy.y,4.*xy.x-2.):
+            vec3(1.64*xy.x-.82,2.24-1.31*xy.y,1.93);
+          ${deferred?'vec4 paneSun':'vec4 portStar'}=vec4(0.,night?-.4:.67,0.,1.);
+          float portTime=.7;
+          vec3 finalSpecular=vec3(.05);
+          vec4 color=vec4(.119,.135,.153,1.);
+          ${moving?'vec2 motorLights=vec2(0.,-2.);':''}
+          ${body}
+          result=vec4(${deferred?'sqrt(max(vec3(0.),roadWindow.rgb))':'color.rgb'},roadWindow.a);
+        }`)
+      gl.linkProgram(p)
+      if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
+      gl.useProgram(p)
+      gl.viewport(0,0,W,canvas.height)
+      gl.drawArrays(gl.TRIANGLES,0,3)
+      const data=new Uint8Array(W*canvas.height*4)
+      gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data)
+      const means=[]
+      for(let tile=0;tile<4*J;tile++) {
+        let sum=0,n=0
+        for(let y=6;y<H-6;y++)for(let x=6;x<W-6;x++){
+          const i=((tile*H+y)*W+x)*4
+          if(data[i+3]<240)throw Error('opaque cabin centre at '+[tile,x,y])
+          sum+=data[i]+data[i+1]+data[i+2];n+=3
+        }
+        means.push(Math.round(sum/n*100)/100)
+      }
+      if(gl.getError()!==0)throw Error('glazing GL error')
+      return {deferred,moving,means}
+    }
+    return [sample(true,true),sample(false,true),sample(true,false),sample(false,false)]
+  },fragment)
+  for(const {deferred,moving,means} of probes){
+    for(const sample of means)assert.ok(sample>0&&sample<255,'invalid cabin luminance')
+    console.log('road glazing',{deferred,moving,cells:means.length,
+      hire:means.slice(0,4),shuttle:means.slice(12,16)})
+    if(deferred&&moving) {
+      assert.ok(means[2]<means[0],'dark outside the car at night')
+      assert.ok(means[14]>means[2]*1.6,'light inside the night feeder')
+    }
+  }
+}
++'{expressPane}',expressPane).replace('$'+'{expressView}',expressView)
   const probes=await page.evaluate(body=>{
     const canvas=document.createElement('canvas')
     const W=96,H=64,J=8
