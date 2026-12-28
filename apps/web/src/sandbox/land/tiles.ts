@@ -1037,6 +1037,13 @@ export function createTiles(
       else if (poised && nearLens && n.level < 0 && margin && ahead <= -.2)
         rank = -.16 + .04 * (ahead + .2)
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
+      // At street height stepped() can withdraw a complete 2 m family
+      // for a missing diagonal 4 m neighbour. Rank both by when the eye
+      // needs that family. Only reorder candidates already in this pass.
+      if (portSweep && strict && eye.y - n.high < reach) {
+        const at = n.level === 0 ? crossing(n, cell * quads / 2) : direct
+        if (at <= -.2) rank = Math.min(rank, at + .01)
+      }
       candidates.push({ n, rank: Math.min(planned, rank, viewRank(n, gap / reach, reach)), standby })
     }
     for (const n of base) if (!n.level) consider(n)
@@ -1091,6 +1098,7 @@ export function createTiles(
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
   let lowPass = false
+  let portSweep = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
@@ -1204,6 +1212,8 @@ export function createTiles(
     // extends well beyond the footprint of the aircraft.
     lowPass = !!reach && !survey?.port && !poised && horizon === 1 &&
       speed > cell * quads / 2 && clearance < .75 * reach.four
+    portSweep = !!reach && !!survey?.port && horizon === 1 && clearance < reach.two &&
+      Math.hypot(speed, course.y) <= cell * quads / 2
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
@@ -1215,7 +1225,9 @@ export function createTiles(
     // otherwise fill the queue with neighbours several levels out before
     // its centre has even reached the first complete contact family.
     shoulder = 2 * cell * quads
-    if (focused && stationary && reach && clearance < reach.four)
+    // The same diagonal dependency recurs at every coarser split. Keep
+    // the existing 256 m shoulder along the sweep, including after launch.
+    if (focused && (stationary || portSweep) && reach && clearance < reach.four)
       shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
     predict = approach(eye, velocity, altitude)
     // One second spans a contact tile on a steep 1× Kestrel descent.

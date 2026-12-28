@@ -212,6 +212,98 @@ export function installTerrain(data) {
     }
     return {pixels,max,changed}
   }
+  // Report the physical meaning of mismatches *after* the strict comparison.
+  // Mirrors lumenSurface/normalOf in light/glsl.ts and light/passes.ts. The
+  // first target is RGBA16F. The other three are RGBA8, including alpha.
+  function contactDifferences(a,b,clear,width,height,reflection,strictPixels) {
+    const metric=()=>({pixels:0,max:0})
+    const rgb=()=>({...metric(),channels:[0,0,0]})
+    const presence={reference:0,candidate:0,appeared:0,disappeared:0}
+    const meta={packedAlpha:metric(),kindChanges:0,frameChanges:0,transitions:{}}
+    const first={role:reflection?'reflectedColor':'emission',rgb:rgb(),alpha:metric(),linearEmission:rgb()}
+    const material={common:0,deferred:0,normalDegrees:metric(),albedo:rgb(),
+      storedRoughness:metric(),shadeRoughness:metric(),metal:metric(),sun:metric(),ao:metric()}
+    const report={presence,first,meta,material,examples:[],omitted:0}
+    // Report a change in the pixels above clear, independently of a zero
+    // emission value. The harness has no separate fragment coverage mask.
+    const present=(image,i)=>{
+      for(let j=0;j<4;j++)for(let k=i;k<i+4;k++)if(image[j][k]!==clear[j][k])return true
+      return false
+    }
+    const normal=(v,i)=>{
+      const x=(256*v[i]+v[i+2])/65535*2-1,y=(256*v[i+1]+v[i+3])/65535*2-1
+      const z=1-Math.abs(x)-Math.abs(y),t=Math.max(-z,0)
+      const u=x+(x>=0?-t:t),w=y+(y>=0?-t:t)
+      const r=Math.hypot(u,w,z)
+      return [u/r,w/r,z/r]
+    }
+    function angle([x,y,z],[u,v,w]){
+      // atan2 resolves sub-degree changes and remains stable at the fold.
+      return Math.atan2(Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u),x*u+y*v+z*w)*180/Math.PI
+    }
+    function record(m,d,x,y){
+      if(!Number.isFinite(d))throw Error('Non-finite decoded contact delta')
+      if(d>0)m.pixels++
+      if(d>m.max){m.max=d;m.at=[x,y]}
+    }
+    function color(m,u,v,i,x,y,decode){
+      let delta=0
+      for(let k=0;k<3;k++){
+        const d=Math.abs(decode(u[i+k])-decode(v[i+k]))
+        m.channels[k]=Math.max(m.channels[k],d)
+        delta=Math.max(delta,d)
+      }
+      record(m,delta,x,y)
+    }
+    const raw=v=>v,base=v=>(v/255)**2,linear=v=>Math.max(v,0)**2.2
+    let differences=0
+    for(let i=0;i<4*width*height;i+=4){
+      const pa=present(a,i),pb=present(b,i)
+      if(pa)presence.reference++
+      if(pb)presence.candidate++
+      if(!pa&&pb)presence.appeared++
+      if(pa&&!pb)presence.disappeared++
+      const code=a[3][i+3],next=b[3][i+3]
+      const both=(code&7)!==0&&(next&7)!==0
+      const deferred=both&&!reflection&&a[0][i+3]<=.5&&b[0][i+3]<=.5
+      if(both)material.common++
+      if(deferred)material.deferred++
+      let changed=false
+      for(let j=0;j<4&&!changed;j++)for(let k=i;k<i+4;k++)if(a[j][k]!==b[j][k]){changed=true;break}
+      if(!changed)continue
+      differences++
+      // Coordinates are top-left in the readback crop, matching the PNG.
+      const x=(i/4)%width,y=height-1-Math.floor(i/(4*width))
+      const degrees=both?angle(normal(a[1],i),normal(b[1],i)):null
+      if(report.examples.length<64){
+        const pixel=image=>image.map(t=>Array.from(t.subarray(i,i+4)))
+        report.examples.push({x,y,reference:pixel(a),candidate:pixel(b),normalDegrees:degrees})
+      }else report.omitted++
+      color(first.rgb,a[0],b[0],i,x,y,raw)
+      record(first.alpha,Math.abs(a[0][i+3]-b[0][i+3]),x,y)
+      if(deferred)color(first.linearEmission,a[0],b[0],i,x,y,linear)
+      if(code!==next){
+        record(meta.packedAlpha,Math.abs(code-next),x,y)
+        if((code&7)!==(next&7))meta.kindChanges++
+        if((code>>3)!==(next>>3))meta.frameChanges++
+        const key=code+'>'+next
+        meta.transitions[key]=(meta.transitions[key]??0)+1
+      }
+      // Never compare an absent surface's cleared normal against a real
+      // one. Reflected shots can carry valid, unused surface payloads.
+      if(!both)continue
+      record(material.normalDegrees,degrees,x,y)
+      color(material.albedo,a[2],b[2],i,x,y,base)
+      const ra=a[2][i+3]/255,rb=b[2][i+3]/255
+      record(material.storedRoughness,Math.abs(ra-rb),x,y)
+      record(material.shadeRoughness,Math.abs(Math.max(.03,ra)-Math.max(.03,rb)),x,y)
+      record(material.metal,Math.abs(a[3][i]-b[3][i])/255,x,y)
+      record(material.sun,Math.abs(a[3][i+1]-b[3][i+1])/255,x,y)
+      record(material.ao,Math.abs(a[3][i+2]-b[3][i+2])/255,x,y)
+    }
+    if(differences!==strictPixels)throw Error('Contact diagnostics disagree with raw pixel comparison')
+    return report
+  }
   function preview(images) {
     const out=document.createElement('canvas')
     out.width=4*width;out.height=images.length*height
@@ -242,7 +334,7 @@ export function installTerrain(data) {
       const a=images.contact,b=images.sand
       const result={repeat:diff(a,draw('contact',shot)),sand:diff(a,b)}
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
-      const covered=diff(a,read('empty')).pixels
+      const empty=read('empty'),covered=diff(a,empty).pixels
       const invalid=draw('contact',shot,true),forced=draw('sand',shot,true)
       result.planted=diff(invalid,forced)
       const write=writes=>{
@@ -254,6 +346,9 @@ export function installTerrain(data) {
       result.wet=diff(c,d)
       result.flood=diff(a,c)
       write(real)
+      const reflection=shot.glimpse?.[3]>0
+      result.sand.physical=contactDifferences(a,b,empty,width,height,reflection,result.sand.pixels)
+      result.wet.physical=contactDifferences(c,d,empty,width,height,reflection,result.wet.pixels)
       return {covered,samples,diff:result,png:preview([a,b,c,d,invalid,forced])}
     },
     faces(shot){

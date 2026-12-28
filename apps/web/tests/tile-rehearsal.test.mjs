@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { terrainBusy, tileWarm } from '../src/sandbox/renderer/tileWarm.ts'
+import { openingTurn, terrainBusy, tileWarm } from '../src/sandbox/renderer/tileWarm.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
 
 function fixture(renderer = 'ANGLE (Apple, ANGLE Metal Renderer: Apple Paravirtual device, Unspecified Version)') {
@@ -121,6 +121,31 @@ test('a genuinely single-triangle cut tile is never mistaken for a scissored reh
   assert.equal(end(), false)
   assert.equal(calls[0].start, 213)
   assert.equal(calls[0].box, undefined)
+})
+
+test('cold port, tile and sea draws take separate turns before the complete view', () => {
+  const { warm, scene, draw, calls, engine } = fixture()
+  const tile = {}, wave = {}
+  const water = () => {
+    engine._currentEffect = { defines: '', getUniform: name => ['seaState','gustOrigin'].includes(name) ? {} : null,
+      getPipelineContext: () => wave }
+    engine.drawElementsType(0, 0, 367584)
+  }
+  assert.equal(openingTurn(scene), true)
+  assert.equal(terrainBusy(scene), false)
+  for (let n = 0; n < 4; ++n) {
+    const end = warm.begin()
+    calls.length = 0
+    if (!n) assert.equal(openingTurn(scene), true)
+    draw(tile)
+    water()
+    if (n < 3) assert.equal(openingTurn(scene), false)
+    assert.equal(end(), n < 3)
+    assert.deepEqual(calls.map(c => c.count), [[],[3],[42,3],[42,367584]][n])
+    assert.equal(terrainBusy(scene), false)
+  }
+  assert.equal(openingTurn(scene), true)
+  assert.equal(terrainBusy(scene), false)
 })
 
 test('an unready tile withholds publication without blocking launch or repeating checks', () => {

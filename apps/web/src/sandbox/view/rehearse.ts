@@ -39,6 +39,14 @@ export function readyAsCopies(mesh: Mesh, whole?: boolean, ask = mesh.isReady) {
   }
 }
 
+const queries = new WeakMap<Mesh['isReady'], Mesh['isReady']>()
+
+// Identify the partial check without invoking it. A custom check installed
+// before or after this wrapper must still run in the normal Babylon loop.
+export function partialCheck(mesh: Mesh) {
+  return queries.get(mesh.isReady) ?? mesh.isReady
+}
+
 /** Babylon takes a mesh whose copies are all out of sight for a single one. Asked
  * whether that is ready, it prepares a second set of shaders, with which nothing
  * is ever drawn. For a port those were half of its largest shaders. */
@@ -56,6 +64,7 @@ export function askForCopies(mesh: Mesh) {
     if (mesh.hasThinInstances || !drawsCopies(mesh)) return ask.call(mesh, whole, copies)
     return readyAsCopies(mesh, whole, ask)
   }
+  queries.set(mesh.isReady, ask)
 }
 
 /** What a mesh is drawn with. Known once the mesh is ready. */

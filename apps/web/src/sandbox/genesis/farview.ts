@@ -122,6 +122,9 @@ vec4 leafLight=vec4(1.,0.,0.,0.);float leafAway=0.;
 // corner: quad, bends and four times the quads of a piece that is told, share
 // along the quad, side.
 float off(uint w,int at){return part(w,at,9,-${held.off.toFixed(2)},${held.off.toFixed(2)});}
+// The same row and piece are shared by all four corners. An absent
+// piece used to put all four at the root, producing no fragments.
+bool emptyPiece=false;
 void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float form_,float give_,vec4 of,float field,float width_){
   int c=int(corner.x)-4,bends=int(corner.y)&3,per=int(corner.y)>>2;
   uvec4 first=texelFetch(limbs,ivec2(0,row),0);
@@ -158,12 +161,12 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     // use their slots for sprays and keep the full shape of the crown.
     int wood=d<${wood.until}.&&(broad||leafAway>.3)?min(${wood.strips},count-1):0;
     bare=c<wood;
-    if(count<2||c>=wood+${kept.most})return;
+    if(count<2||c>=wood+${kept.most}){emptyPiece=true;return;}
     nth=c-wood;i=bare?1+c:1+nth%(count-1);
     many_=max(${kept.least}.,${kept.most.toFixed(1)}*min(1.,pow(${kept.from.toFixed(1)}/d,${kept.power.toFixed(2)})));
     open=bare?1.-smoothstep(70.+30.*leafAway,100.+30.*leafAway,d):clamp((many_-float(nth))/(.15*many_),0.,1.);
   }
-  if(i>=count||open<=0.)return;
+  if(i>=count||open<=0.){emptyPiece=true;return;}
   uvec4 w=texelFetch(limbs,ivec2(i,row),0);
   if(!told&&!bare&&nth>=count-1){
     // Once each branch has a bunch, the longer of two takes the next one.
@@ -177,7 +180,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     // Large leaves and stems all stay: the shape of a palm is made of them.
     float all_=float(count-1-stems),some=all_*(other?1.-smoothstep(${bunched.second[0].toFixed(1)},${bunched.second[1].toFixed(1)},d):min(1.,pow(${bunched.from.toFixed(1)}/d,${bunched.power.toFixed(2)})));
     open=clamp(some-float(i-stems-1),0.,1.);
-    if(open<=0.)return;
+    if(open<=0.){emptyPiece=true;return;}
     grown=min(1.5,sqrt(all_/max(1.,some)));
   }
   const float off_=${held.off.toFixed(2)},bow_=${held.bow.toFixed(2)};
@@ -193,7 +196,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     show_=int(w.w>>30u);
     if(show_==2){
       // A stem: a strip that faces the eye, round by its normals.
-      if(other)return;
+      if(other){emptyPiece=true;return;}
       float r=part(w.w,16,12,0.,${loose.radius.toFixed(3)})*(give_<.5?mix(1.,.75,t*t*t):mix(1.,.5,t));
       vec3 way=normalize(span),side=normalize(cross(way,toEye)+vec3(1e-5,0.,0.));
       position=foot+span*t+bow*4.*t*(1.-t)+side*corner.w*r;
@@ -203,7 +206,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
       return;
     }
     // Leaves with leaflets hang them down on both sides, seen edge on.
-    if(other&&show_==1&&of.x>1.5)return;
+    if(other&&show_==1&&of.x>1.5){emptyPiece=true;return;}
     across_=part(w.w,16,12,0.,${loose.wide.toFixed(3)})*(other&&show_==1?.55:1.);
   }
   if(!told){
@@ -336,19 +339,29 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       [
         'organ=own;',
         `vec3 stood=cameraPosition-(world*vec4(landPoint(origin.xyz),1.)).xyz;
+  // Decide the handover from the snapped root before reading a limb.
+  // A fallen tree overrides the usual distance fade and must stay.
+  {
+    float d=length(stood);
+    vec4 habit=kindForm[kindAt(detail.w)];
+    bool tall=kindTree(detail.w,origin.w);
+    float branchLimit=branchEnd(origin.w);
+    turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(branchStart(branchLimit),branchLimit,d));
+    if(habit.y>-.5)turns*=1.-sprigCover;
+    if(habit.y>-.5)turns.y*=branchArrival(form.z,d);
+    if(form.w<=0.&&(turns.x>=1.||turns.y<=0.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   float standing=max(.001,length(stood));
   leafAway=kindBare(detail.w,detail.z);
   limb(slot,origin.w,stood/standing,standing,form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)],kindField[kindAt(detail.w)].x,kindForm[kindAt(detail.w)].x*form.x);organSlim=kindFar[kindAt(detail.w)].z;
+  if(emptyPiece){gl_Position=vec4(2.,2.,2.,1.);return;}
   organ=own;`,
       ],
       ['void main(){', kindFar + fields + branchGLSL + 'flat varying float organSlim;void main(){'],
       before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `float branchLimit=branchEnd(origin.w);
-  turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(branchStart(branchLimit),branchLimit,d));
-  if(habit.y>-.5)turns*=1.-sprigCover;
-  if(habit.y>-.5)turns.y*=branchArrival(form.z,d);
-  grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;',
+        'grow=shown=turns.x<1.&&turns.y>0.?1.:0.;'],
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.

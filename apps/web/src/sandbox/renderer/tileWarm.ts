@@ -7,6 +7,17 @@ import type { Scene } from '@babylonjs/core/scene'
 // When an earlier cold variant took this frame it must try again later.
 const busy = new WeakSet<Scene>()
 export const terrainBusy = (scene: Scene) => busy.has(scene)
+const staging = new WeakSet<Scene>()
+
+// The port rehearses one material before clearing the main targets.
+// On a virtual device the sea and terrain can also become ready on
+// that same turn. Share one first draw across the three producers.
+export function openingTurn(scene: Scene) {
+  if (!staging.has(scene)) return true
+  if (busy.has(scene)) return false
+  busy.add(scene)
+  return true
+}
 
 // A linked program can still be cold for a specific Metal attachment
 // layout. Rehearse the first indexed triangle of an actual tile, after
@@ -56,6 +67,7 @@ export function tileWarm(scene: Scene, engine: Engine) {
     const draw = engine.drawElementsType
     let trial: { layouts: WeakSet<object>; program: object } | undefined
     active = true
+    staging.add(scene)
     clipped = false
     engine.drawElementsType = (mode, start, count, instances) => {
       const target = engine._currentRenderTarget
@@ -63,15 +75,19 @@ export function tileWarm(scene: Scene, engine: Engine) {
         target?.isMulti && target.textures?.length === 5 &&
           engine.currentRenderPassId === camera.renderPassId ? main : undefined
       const effect = (engine as unknown as { _currentEffect?: Effect })._currentEffect
-      const program = layouts && !instances && mode === 0 && count >= 3 &&
-        effect && /^#define (?:TILED|CONTACT_GROUND)\s*$/m.test(effect.defines) && effect.getPipelineContext()
+      // Identify the continuous ocean by its own bound uniforms. No
+      // source, material or vertex layout changes on the ordinary path.
+      const program = layouts && !instances && mode === 0 && count >= 3 && effect &&
+        (/^#define (?:TILED|CONTACT_GROUND)\s*$/m.test(effect.defines) ||
+          (effect.getUniform?.('seaState') && effect.getUniform?.('gustOrigin'))) &&
+        effect.getPipelineContext()
       if (!layouts || !program || layouts.has(program))
         return draw.call(engine, mode, start, count, instances)
       // prepareLanding already submits a zero-area triangle. Keep its
       // remaining cube faces intact when it was the selected layout.
       if (count === 3 && trial?.program === program && trial.layouts === layouts)
         return draw.call(engine, mode, start, count, instances)
-      if (!trial) {
+      if (!busy.has(scene)) {
         // Leave someone else's scissored render completely alone.
         if (gl.isEnabled(gl.SCISSOR_TEST)) return draw.call(engine, mode, start, count, instances)
         // A real cut tile may also have exactly one triangle. A draw
@@ -92,6 +108,7 @@ export function tileWarm(scene: Scene, engine: Engine) {
     return () => {
       engine.drawElementsType = draw
       active = false
+      staging.delete(scene)
       busy.delete(scene)
       release?.()
       if (trial) trial.layouts.add(trial.program)

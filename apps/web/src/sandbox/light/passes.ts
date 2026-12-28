@@ -267,22 +267,6 @@ void main(){
   vec4 c=before(P,g.z<0.);
   vec2 size=vec2(textureSize(guidePast,0));
   vec2 uv=c.w>0.?c.xy/c.w*.5+.5:vec2(0.);
-  // Range of the current neighbourhood, for reflections and the sun.
-  vec3 lo=m.rgb,hi=m.rgb;float sLo=g.w,sHi=g.w,sMean=0.,total=0.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    ivec2 t=clamp(p+ivec2(x,y),ivec2(0),ivec2(size)-1);
-    vec4 gg=texelFetch(guideNow,t,0);
-    if(gg.z==0.||abs(gg.z-g.z)>.04*abs(g.z))continue;
-    vec4 v=texelFetch(mirrorNow,t,0),e=texelFetch(bounceNow,t,0);
-    if(e.a>=0.)lentB+=vec4(e.rgb,1.);
-    if(v.a>=0.){
-      lentM+=vec4(v.rgb,1.);
-      if(dull&&lentM.a<1.5){lo=v.rgb;hi=v.rgb;}
-      lo=min(lo,v.rgb);hi=max(hi,v.rgb);
-    }
-    sLo=min(sLo,gg.w);sHi=max(sHi,gg.w);
-    sMean+=gg.w;total+=1.;
-  }
   vec4 sumB=vec4(0.),sumM=vec4(0.);float sumS=0.,w=0.;
   if(reset<.5&&c.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
     vec2 at=uv*size-.5-(vec2(o)-.5)*.5,f=fract(at);
@@ -301,8 +285,31 @@ void main(){
       sumS+=a*old.w;w+=a;
     }
   }
-  // A resting pixel without a usable past borrows from its neighbours.
-  if(rest&&w<=.01)bounce=vec4(lentB.rgb/max(1.,lentB.a),1.);
+  // Only a resting pixel without history borrows bounce light. Reflections
+  // also need neighbours for missing samples and the moving history clamp.
+  bool borrow=rest&&w<=.01,reflectRange=dull||(moving>.5&&w>.01);
+  vec3 lo=m.rgb,hi=m.rgb;float sLo=g.w,sHi=g.w;
+  if(borrow||reflectRange){
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+      ivec2 t=clamp(p+ivec2(x,y),ivec2(0),ivec2(size)-1);
+      vec4 gg=texelFetch(guideNow,t,0);
+      if(gg.z==0.||abs(gg.z-g.z)>.04*abs(g.z))continue;
+      if(borrow){
+        vec4 e=texelFetch(bounceNow,t,0);
+        if(e.a>=0.)lentB+=vec4(e.rgb,1.);
+      }
+      if(reflectRange){
+        vec4 v=texelFetch(mirrorNow,t,0);
+        if(v.a>=0.){
+          lentM+=vec4(v.rgb,1.);
+          if(dull&&lentM.a<1.5){lo=v.rgb;hi=v.rgb;}
+          lo=min(lo,v.rgb);hi=max(hi,v.rgb);
+        }
+        sLo=min(sLo,gg.w);sHi=max(sHi,gg.w);
+      }
+    }
+  }
+  if(borrow)bounce=vec4(lentB.rgb/max(1.,lentB.a),1.);
   if(dull){m=vec4(lentM.rgb/max(1.,lentM.a),60.);mirror=m;}
   if(w>.01){
     sumB/=w;sumM/=w;sumS/=w;

@@ -13,6 +13,7 @@ import { installIllumination } from '../illumination/index.ts'
 import { exhaustUniforms, propulsionFor } from '../optics/propulsion'
 import { airFor, type Medium } from './weather'
 import { fixedPlacements } from '../optics/placements'
+import { activeCandidates } from '../optics/activeCandidates'
 import { frameBudget } from '../optics/budget'
 import { temporalHistory } from '../optics/history'
 import { frameTargets } from '../optics/targets'
@@ -44,6 +45,7 @@ for(const [name,source] of Object.entries(shaders)) Effect.ShadersStore['gravity
 // batches. Both paths still need the same conservative bounds and cube
 // face selection. Restore every shortened draw before the next pass.
 export function sceneVisibility(scene: Scene, camera: Camera, deferred: boolean) {
+  const releaseCandidates = activeCandidates(scene, camera)
   const release = fixedPlacements(scene)
   const visibility = installVisibility(scene, camera, { order: !deferred, ground: !deferred })
   const illumination = installIllumination(scene, camera)
@@ -51,6 +53,7 @@ export function sceneVisibility(scene: Scene, camera: Camera, deferred: boolean)
     illumination.dispose()
     visibility.dispose()
     release()
+    releaseCandidates()
   }
 }
 

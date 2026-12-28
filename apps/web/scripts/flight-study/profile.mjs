@@ -13,11 +13,12 @@ const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
-  submit:string,frontend:flag,settle:flag,openGL:flag,
+  submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
 if(values.frontend&&(!values.plain||values.probe||values.cpu))throw Error('Use --plain --frontend without other probes')
+if(values.alpine&&values.probe)throw Error('Two sample queries cannot overlap')
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
 if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software||values.openGL))
   throw Error('WebKit cannot use Chromium launch options')
@@ -46,6 +47,8 @@ try{
   })
   if(values.submit)await page.addInitScript((await import('./launch-submit.mjs')).launchSubmit,values.submit)
   if(values.frontend)await page.addInitScript((await import('./frontend.mjs')).recordFrontend)
+  if(values.axis)await page.addInitScript((await import('./axis-study.mjs')).recordAxis)
+  if(values.alpine)await page.addInitScript((await import('./terrain-alpine.mjs')).recordAlpine)
   if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip})
   if(values.probe)await page.addInitScript((await import('./probe-page.mjs')).recordProbe)
   if(values.queues)await page.addInitScript((await import('./urban-queues.mjs')).recordQueues)
@@ -95,6 +98,7 @@ try{
     if(!metadata?.groups?.length||!metadata?.end||metadata?.lost)process.exitCode=1
   }
   if(values.frontend)save('frontend',await page.evaluate(()=>window.__flightFrontend))
+  if(values.axis)save('axis',await page.evaluate(()=>window.__axisStudy))
   if(session){
     const result=await session.send('Profiler.stop').catch(()=>undefined)
     if(result)save('cpu',result.profile)
@@ -105,16 +109,24 @@ try{
     if(log.errors.length)process.exitCode=1
   }
   const trace=await page.evaluate(async()=>{
-    for(let i=0;i<3;i++){
+    const deadline=performance.now()+30000
+    for(let i=0;i<3||(window.__terrainAlpine?.pending&&performance.now()<deadline);i++){
       await new Promise(r=>requestAnimationFrame(r))
       window.__studyPoll?.()
       window.__probePoll?.()
+      window.__alpinePoll?.()
     }
     const assets=performance.getEntriesByType('resource').map(({name,startTime,responseEnd,encodedBodySize})=>
       [name.split('/').at(-1),startTime,responseEnd,encodedBodySize])
     return {...window.__flightStudy,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,probe:window.__flightProbe,assets}
   }).catch(e=>({failure:String(e)}))
   save('trace',trace)
+  if(values.alpine){
+    const terrain=await page.evaluate(()=>window.__terrainAlpine)
+    save('alpine',terrain)
+    console.log(JSON.stringify((await import('./terrain-alpine.mjs')).summarizeAlpine(terrain)))
+    if(terrain.errors.length||terrain.pending||!terrain.draws.length)process.exitCode=1
+  }
   if(values.queues){
     const log=await page.evaluate(()=>window.__urbanQueues)
     save('queues',log)

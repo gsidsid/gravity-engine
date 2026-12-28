@@ -348,6 +348,47 @@ test('the first exposed picture starts at rest and subsequent changes still ease
   coverage()
 })
 
+test('a low port pass keeps the 2 m family through a diagonal with one reply per frame', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const site = { port: true, axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36) }
+  const { tiles, eye, root, queue, answer, requested } =
+    replay(t, [], 'mapped', k => gridTile(packed[0], k, () => 0), site, () => .00164)
+  const gaze = new Vector3(.923416, -.274212, .268534).normalize()
+  const speed = new Vector3(160 * Math.cos(.283), 0, 160 * Math.sin(.283))
+  const draw = velocity => {
+    now += 100
+    root.position.set(-eye.x - 56.9, 14.5 - eye.y, -eye.z - 16.55)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  // Same 7 km camera cut as the low-street flight, on a level surface
+  // 150 m below the camera to isolate support ordering from relief.
+  eye.set(-1856.9, 330, 143.45)
+  for (let frame = 0; frame < 140; frame++) {
+    draw()
+    if (tiles.complete) break
+    for (const key of queue.slice()) answer(key)
+  }
+  assert.ok(tiles.stats.lensReady)
+  const start = requested.length
+  for (let frame = -45; frame <= 120; frame++) {
+    eye.set(1792.8945, 330, 6307.2054).addInPlace(speed.scale(Math.max(frame, 0) / 30))
+    draw(speed)
+    assert.ok(tiles.stats.covered)
+    // Crossing z=6400 exposes a diagonal which in turn needs the
+    // 8 m siblings at (2,14) through (3,15), behind the camera.
+    if (frame >= 45) {
+      assert.equal(tiles.stats.metres, 2, 'coarse port grid at ' + frame)
+      assert.ok(tiles.stats.lensReady)
+    }
+    if (queue.length) answer(queue[0])
+  }
+  const keys = requested.slice(start).map(id)
+  assert.ok(keys.includes('0:2:14'))
+  assert.equal(new Set(keys).size, keys.length)
+})
+
 test('a delayed first turn retains both 2 m families at the approaching diagonal', (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

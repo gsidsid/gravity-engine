@@ -1,6 +1,7 @@
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import { openingTurn } from '../renderer/tileWarm.ts'
 
 const finishes = new Set(['Industrial finishes', 'Port • lift craft', 'City • letter lights'])
 const single = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -31,6 +32,11 @@ export function portOpening(scene: Scene, engine: Engine) {
         const copies = !!mesh._thinInstanceDataStorage?.matrixBuffer
         const street = mesh.metadata?.streetInstances
         if ((copies || !!street) !== effect.defines.includes('#define THIN_INSTANCES')) continue
+        if (!openingTurn(scene)) {
+          // Retry this mesh next turn, even if the list is still growing.
+          cursor--
+          return
+        }
         const count = part.indexCount, forced = mesh.forcedInstanceCount
         const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
         const blended = paint.needAlphaBlendingForMesh(mesh)
