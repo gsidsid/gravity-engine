@@ -31,6 +31,26 @@ export function estimate(report){
   if(report.liveWalls&&(order||!Number.isInteger(report.productionSeeds?.walls)||!(report.productionSeeds.walls>0&&
       report.productionSeeds.walls<=report.families?.WALL_PANES)||report.productionSeeds.contact!==0))
     throw Error('Invalid live wall reference')
+  const sorted=(ids)=>Array.isArray(ids)&&ids.every((id,i)=>Number.isSafeInteger(id)&&id>=0&&(!i||id>ids[i-1]))
+  const admission=report.wallAdmission
+  function wallProof(sample,full){
+    const {newlyReady,submitted,missing}=sample?.proof??{}
+    if(!sorted(newlyReady)||!sorted(submitted)||!Array.isArray(missing)||missing.length||
+      newlyReady.some(id=>!admission.rejected.some(row=>row.id===id))||
+      sample.wallSeeds!==submitted.length||submitted.length>report.families.WALL_PANES||
+      submitted.join()!==[...admission.initial,...(full?newlyReady:[])].sort((a,b)=>a-b).join()||
+      !full&&newlyReady.join()!==admission.full.proof.newlyReady.join())
+      throw Error('Invalid wall identity or readiness evidence')
+  }
+  if(report.liveWalls){
+    const {initial,rejected,instances,full}=admission??{}
+    if(!sorted(initial)||initial.length!==report.productionSeeds.walls||!Number.isSafeInteger(instances)||
+      instances<initial.length||!Array.isArray(rejected)||!sorted(rejected.map(row=>row.id))||
+      rejected.some(row=>initial.includes(row.id))||full?.arm!=='primed'||full.warm!==true||full.calls!==calls||
+      full.mismatch!==-1||!Array.isArray(full.differing)||full.differing.length!==5||full.differing.some(n=>n!==0))
+      throw Error('Invalid full wall proof')
+    wallProof(full,true)
+  }
   if(order||ordering){
     const {stock,trial,movedDraws}=ordering??{}
     const {opaque,alpha}=report.queues??{}
@@ -46,6 +66,7 @@ export function estimate(report){
   const trial=order?'ordered':'primed',ms=trial+'Ms'
   for(const [i,s] of samples.entries()){
     const arm=i<2?['clear',trial][i]:['clear',trial,trial,'clear'][(i-2)%4]
+    if(report.liveWalls&&arm==='primed')wallProof(s,false)
     if(s.arm!==arm||s.warm!==(i<2)||s.calls!==calls||s.mismatch!==-1||order&&s.parts!==ordering.stock.length||
       s.wallSeeds!==(report.liveWalls?(arm==='clear'?0:report.productionSeeds.walls):undefined)||
       !Array.isArray(s.differing)||s.differing.length!==5||s.differing.some(n=>n!==0)||

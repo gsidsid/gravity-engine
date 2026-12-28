@@ -297,7 +297,8 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
     test(log.winners&&log.calls,'No visible packets for shader trial')
     log.exact=true
     log.savings=[]
-    const rounds=log.mode==='census'?1:iterations
+    const census=log.mode.endsWith('census')
+    const rounds=census?1:iterations
     for(let i=0;i<=rounds;i++){
       const samples=[]
       log.samples.push(samples)
@@ -318,7 +319,7 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
                 test(next[3][j*4+3]===255,'Material bypass not reached')
             }
           }
-          if(log.mode==='census'){
+          if(census){
             const counts=Object.fromEntries(log.flags.map(name=>[name,0]))
             test(!s.delta.slice(0,3).some(Boolean),'Census changed shading '+s.delta)
             let seen=0
@@ -335,7 +336,7 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
           }
         }
       }
-      if(i&&log.mode!=='census'){
+      if(i&&!census){
         const [a,b,c,d]=samples
         log.savings.push((reverse?-1:1)*(a.elapsed+d.elapsed-b.elapsed-c.elapsed)/2)
       }

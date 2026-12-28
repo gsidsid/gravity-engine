@@ -67,7 +67,8 @@ async function main(){
   if(variants.includes('census')&&target!=='ALPINE_CONTACT')throw Error('Census requires ALPINE_CONTACT')
   if(variants.length&&(variants.length>8||variants.length!==new Set(variants).size||
      !['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
-     variants.some(k=>!['census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','noise-packed','control',
+     variants.some(k=>!['census','frost-census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','noise-packed','control',
+       'footing-3cm','no-meet','no-mounds','no-heath','no-silt',
        'no-material','no-clumps','no-frost','no-chart','no-noise','no-hash','no-rock','no-roof'].includes(k))))
     throw Error('Unsupported --shader or --target')
   const valid=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
@@ -109,7 +110,7 @@ async function main(){
     variants.forEach((mode,i)=>{
       const trial=variants.length===1?r.mix?.shader:r.mix?.shaders?.[i]
       if(trial?.error)fail(mode+': '+trial.error)
-      else if(trial?.mode!==mode||!trial.winners||!trial.restored||trial.samples.length!==(mode==='census'?2:1+rounds))
+      else if(trial?.mode!==mode||!trial.winners||!trial.restored||trial.samples.length!==(mode.endsWith('census')?2:1+rounds))
         fail('Missing shader comparison '+mode)
     })
     if(!r.done||!r.mix?.terrain||f?.index!==at||!f.active||!f.low||!f.whole||!f.tiles?.covered||

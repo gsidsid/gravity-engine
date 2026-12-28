@@ -126,7 +126,98 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
   const report=window.__hidden={at,rounds,samples:[],errors:[]}
   const check=(ok,s)=>{if(!ok)throw Error(s)}
   const stop={}
-  let installed=false
+  let installed=false,cohort
+  // The normal group can finish linking or binding a wall that was not
+  // ready for the real depth pass. Observe eligibility before that draw,
+  // without asking Babylon to bind anything or changing its decision.
+  function observeWalls(scene,lumen,engine,gl){
+    const helper=lumen.wallDepth,seed=helper?.seed,eligible=helper?.eligible
+    check(typeof seed==='function'&&typeof eligible==='function','Missing production wall helper')
+    const source=new Map(),selected=new Set(),actual=new Map(),calls=[]
+    const shape=p=>{
+      const mesh=p.getMesh(),thin=mesh._thinInstanceDataStorage,count=mesh.thinInstanceCount
+      const matrices=thin?.matrixData
+      if(!thin?.matrixBuffer||!mesh.geometry||!(count>0)||!(matrices?.length>=count*16))return
+      const streams=['position','world0','world1','world2','world3'].map(name=>mesh.getVertexBuffer(name))
+      if(streams.some(v=>!v))return
+      return [mesh,mesh.geometry,mesh.geometry.getIndexBuffer(),...streams,
+        thin.matrixBuffer,p.indexStart,p.indexCount,count,...mesh.getWorldMatrix().m,...scene.getTransformMatrix().m,
+        ...matrices.subarray(0,count*16)]
+    }
+    const same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]))
+    const stats=report.wallAdmission={initial:[],instances:0,rejected:[]}
+    helper.seed=function(s,e,queue){
+      if(window.__routeLog?.frames.length!==at||!lumen.drawing||engine._currentRenderTarget!==lumen.targets?.main)
+        return seed.call(this,s,e,queue)
+      // Observe just this seed. All subsequent samples call the original.
+      helper.seed=seed
+      const raw=gl.drawElementsInstanced
+      gl.drawElementsInstanced=function(...args){
+        calls.push(args)
+        return raw.apply(this,args)
+      }
+      helper.eligible=function(part,coefficient){
+        const ready=eligible.call(this,part,coefficient)
+        if(part.getMesh().metadata?.streetWall){
+          const id=source.size
+          check(!source.has(part),'Duplicate wall part')
+          source.set(part,{id,shape:shape(part)})
+          if(ready){
+            selected.add(part)
+            stats.initial.push(id)
+            stats.instances+=part.getMesh().thinInstanceCount
+          }else{
+            const w=part._getDrawWrapper?.()
+            stats.rejected.push({id,mesh:part.getMesh().name,effect:!!part.effect,dirty:!!part.materialDefines?.isDirty,
+              bound:!!w?._wasPreviouslyReady,instances:!!w?._wasPreviouslyUsingInstances,rebind:!!w?._forceRebindOnNextCall})
+          }
+        }
+        return ready
+      }
+      try{return seed.call(this,s,e,queue)}
+      finally{
+        helper.eligible=eligible
+        gl.drawElementsInstanced=raw
+        let i=0
+        for(const p of selected)actual.set(p,calls[i++])
+      }
+    }
+    return {
+      confirm(n){
+        check(selected.size===n&&calls.length===n,'Unobserved release wall draw')
+      },
+      replay(queue,full,proof){
+        const submitted=[],ready=new Set()
+        helper.eligible=function(part,coefficient){
+          if(!eligible.call(this,part,coefficient))return false
+          check(source.has(part)&&!ready.has(part),'Changed wall part')
+          ready.add(part)
+          if(!selected.has(part)){
+            proof.newlyReady.push(source.get(part).id)
+            if(!full)return false
+          }
+          submitted.push(part)
+          return true
+        }
+        try{seed.call(helper,scene,engine,queue)}
+        finally{helper.eligible=eligible}
+        for(const p of selected)if(!ready.has(p))proof.missing.push(source.get(p).id)
+        return submitted
+      },
+      verify(submitted,glCalls,proof,full){
+        proof.newlyReady.sort((a,b)=>a-b)
+        proof.submitted=submitted.map(p=>source.get(p).id).sort((a,b)=>a-b)
+        check(!proof.missing.length&&glCalls.length===submitted.length&&
+          submitted.length===selected.size+(full?proof.newlyReady.length:0),'Different live seed count')
+        for(const [i,p] of submitted.entries()){
+          const args=glCalls[i]
+          check(same(source.get(p).shape,shape(p)),'Wall geometry, transform or active instance stream changed')
+          check((!selected.has(p)||same(actual.get(p),args))&&args[1]===p.indexCount&&
+            args[4]===p.getMesh().thinInstanceCount,'Changed submitted wall geometry')
+        }
+      }
+    }
+  }
   const after=window.__afterFlightFrame
   window.__afterFlightFrame=f=>{
     after(f)
@@ -136,6 +227,7 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
     const group=scene.renderingManager.getRenderingGroup(0)
     check(group&&typeof group.render==='function','Missing default rendering group')
     const render=group.render,frame=scene.render
+    if(liveWalls)cohort=observeWalls(scene,lumen,engine,gl)
     let wallStart=0,contactStart=0
     scene.render=function(...args){
       if(report.done)return
@@ -167,6 +259,7 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
           report.liveWalls=true
           check(site==='city'&&!order&&!window.__terrainDepth&&!window.__cityMaterialStudy,'Combined wall depth study')
           check(walls>0&&!contact,'No live wall draws in the release frame')
+          cohort.confirm(walls)
         }
         run(scene,lumen,group,engine,gl)
       }catch(e){report.errors.push(e.stack||String(e))}
@@ -396,7 +489,7 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
       return window.__cityMaterialStudy({gl,group,report,rounds,original,next,capture,compare:compareSurfaces})
     }
     const prepare=resetOrder?.(),trial=order?'ordered':'primed'
-    function sample(arm,warm=false){
+    function sample(arm,warm=false,full=false){
       // Only the depth oracle may reuse the previous, verified depth.
       clear(!prepass&&!liveWalls&&arm==='primed')
       prepare?.(arm)
@@ -404,11 +497,14 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
       count=0
       const paid=liveWalls&&arm==='primed'
       const calls=paid?[]:undefined,prior=liveWalls&&lumen.wallDepth.draws,contact=liveWalls&&lumen.contactDepth.draws
+      const proof=paid?{newlyReady:[],missing:[]}:undefined
+      let submitted
+      if(paid)report.checking=proof
       const start=performance.now()
       if(prepass&&arm==='primed')prepass()
       if(paid){
         seedCalls=calls
-        check(lumen.wallDepth.seed(scene,engine,group._opaqueSubMeshes),'Live wall seed skipped')
+        submitted=cohort.replay(group._opaqueSubMeshes,full,proof)
         seedCalls=undefined
         check(!masked&&engine.getColorWrite(),'Seed left color writes off')
       }
@@ -421,8 +517,8 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
       healthy()
       read(next)
       if(liveWalls){
-        check(lumen.contactDepth.draws===contact&&lumen.wallDepth.draws-prior===(calls?.length??0)&&
-          (!paid||calls.length===report.productionSeeds.walls),'Different live seed count')
+        check(lumen.contactDepth.draws===contact&&lumen.wallDepth.draws-prior===(calls?.length??0),'Changed helper counts')
+        if(paid)cohort.verify(submitted,calls,proof,full)
         const stock=walls.slice()
         for(const args of calls??[]){
           const index=stock.indexOf(args.join())
@@ -431,13 +527,19 @@ export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareS
         }
       }
       const differing=compareSurfaces(original,next)
-      report.samples.push({arm,warm,calls:count,parts:order?cursor:undefined,elapsedMs:end-start,submitMs:sent-start,differing,mismatch,
-        wallSeeds:liveWalls?calls?.length??0:undefined})
+      const result={arm,warm,calls:count,parts:order?cursor:undefined,elapsedMs:end-start,submitMs:sent-start,differing,mismatch,
+        wallSeeds:liveWalls?calls?.length??0:undefined,proof}
+      if(full)report.wallAdmission.full=result
+      else report.samples.push(result)
+      delete report.checking
       if(order)check(cursor===report.ordering.stock.length,'Submesh invocation count changed')
       check(count===signature.length&&mismatch===-1,'Draw stream changed at '+mismatch+' ('+count+'/'+signature.length+')')
       check(!differing.some(Boolean),'Attachment mismatch '+differing.join(','))
     }
     sample('clear',true)
+    // Prove the now-ready full candidate too. Only the exact original
+    // subset enters the measured bracket. Never force a failed guard true.
+    if(liveWalls)sample('primed',true,true)
     sample(trial,true)
     for(let i=0;i<rounds;i++){
       for(const arm of ['clear',trial,trial,'clear'])sample(arm)

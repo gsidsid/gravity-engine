@@ -2,6 +2,10 @@
 // vertex shader, attribute locations, textures and bound mesh VAO. Snapshot
 // ordinary uniforms in the warm-up only and feed both arms the same values.
 export function selectVariant(p,mode){
+  // WARM_TILE (also defined for DUNE_TILE) already fixes yearly to 277.5.
+  // Count these pixels, but never credit an inactive cut with their work.
+  if((p.variant==='WARM_TILE'||p.variant==='DUNE_TILE')&&
+    ['no-frost','no-meet','no-mounds','no-heath','no-silt'].includes(mode))return false
   if(mode==='dry')return !p.contact&&Number.isFinite(p.pool)&&p.pool>=0&&p.pool<=5
   if(mode==='near')return Number.isFinite(p.farthest)&&p.farthest>=0&&p.farthest<319
   if(mode==='far')return p.charted&&Number.isFinite(p.nearest)&&p.nearest>421
@@ -15,7 +19,8 @@ export function variantSource(s,mode,flags=[]){
     if(s.split(from).length!==2)throw Error('Unknown shader near '+from)
     s=s.replace(from,()=>to)
   }
-  if(mode==='census'){
+  const footing='float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));'
+  if(mode==='census'||mode==='frost-census'){
     // One bit for each path actually reached in this fragment. Retain all
     // shading, replace only metadata, and set a high bit on every return.
     const hit=(label,when)=>{
@@ -26,7 +31,25 @@ export function variantSource(s,mode,flags=[]){
     }
     const after=(marker,...bits)=>once(marker,marker+' '+bits.join(' '))
     once('void main(){','highp uint observed_=2147483648u;void observeTerrain_(){')
-    after('float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));',
+    const finish=()=>s+'\nvoid main(){observeTerrain_();lumenMeta=vec4(uvec4(observed_,observed_>>8,observed_>>16,observed_>>24)&255u)/255.;}\n'
+    if(mode==='frost-census'){
+      // All signatures below occur outside the optional chart, shoreline,
+      // polar and dune defines. Do not infer actual execution from a
+      // range bin, a single mesh climate or a contact-only sample.
+      after(footing,hit('year below 277K','yearly()<277.'),
+        hit('footing under 1cm','footing<.01'),hit('footing under 3cm','footing<.03'),
+        hit('footing under 10cm','footing<.10'),hit('footing under 35cm','footing<.35'),
+        hit('footing under 1.5m','footing<1.5'),hit('footing under 2m','footing<2.'))
+      after('if(form.full>0.){',hit('relief ray'),hit('moss ray','form.mound>0.&&footing<1.5'))
+      after('if(form.mound>.01&&footing<1.5){',hit('mound gradient'))
+      after('if(cold*living>.01){',hit('cold soil'),hit('cold soil over 2m','footing>=2.'))
+      const tint='low_=mix(low_,vec3(.215,.19,.15)'
+      once(tint,hit('bare silt','bare>.02')+tint)
+      after('if(grown>.02){',hit('heath'))
+      after('if(bare>.02){',hit('heaved soil'))
+      return finish()
+    }
+    after(footing,
       hit('year below 277K','yearly()<277.'),hit('footing under 1cm','footing<.01'),
       hit('footing under 3cm','footing<.03'),hit('footing under 10cm','footing<.1'),
       hit('footing under 35cm','footing<.35'),hit('fine leaf visible','leafVisible(range)>0.'))
@@ -53,7 +76,7 @@ export function variantSource(s,mode,flags=[]){
       hit('upright layers','low.a>0.&&stands>0.&&chartHeight>=.01&&narrow<.16'))
     after('if(low.a>0.&&biome.w>.01){',hit('litter'))
     after('if(mere.water>.5){',hit('open water'))
-    s+='\nvoid main(){observeTerrain_();lumenMeta=vec4(uvec4(observed_,observed_>>8,observed_>>16,observed_>>24)&255u)/255.;}\n'
+    return finish()
   }
   else if(mode==='noise-packed'||mode==='no-hash'){
     // Same four corner products as the isolated terrain-noise study. Check
@@ -106,6 +129,11 @@ export function variantSource(s,mode,flags=[]){
     `)
     once(old,next)
   }
+  else if(mode==='footing-3cm'){
+    // A strict, terminal-pose compiler probe only. A new pose can expose
+    // finer footprints. Census reports that support independently.
+    once(footing,'float footing=max(.03,max(min(length(px),length(py)),.4*max(length(px),length(py))));')
+  }
   else if(mode==='dry')once('if(pooled>-.45){','if(false){')
   else if(mode==='near')once('if(woods>.015){','if(false){')
   else if(mode==='far'){
@@ -155,6 +183,17 @@ export function variantSource(s,mode,flags=[]){
     ${color}=vec4(0.);return;
   }`)
   }
+  else if(mode==='no-meet')once('p.xz=meet(p.xz,v,n,form,footing);',';')
+  // Keep the intersection and sun rays. Remove the surface gradient
+  // and its hollows after intersection, not the separate wetland mounds.
+  else if(mode==='no-mounds')once('if(form.mound>.01&&footing<1.5){','if(false){')
+  else if(mode==='no-heath')once('if(grown>.02){','if(false){')
+  else if(mode==='no-silt'){
+    // Removing the bare spots also admits more heath. Leave tundra and
+    // the rest of the frost mix intact. Costs of these cuts overlap.
+    once('float bare=smoothstep(-.03,.05,boils(home.p)+(footing<.2?.16*swell(home.p/.29).x+.09*swell(home.p/.083).x:0.))*(1.-smoothstep(.5,2.,footing))*(1.-pond)*(1.-trough)*cold*(1.-smoothstep(.02,.1,1.-n.y))*(1.-smoothstep(-2.5,-1.,shore));','float bare=0.;')
+    once('if(bare>.02){','if(false){')
+  }
   else if(mode==='no-chart')once('if(shown_>0.){','if(false){')
   else if(mode==='no-noise')once('float seen=1.-smoothstep(.3,.75,tread/cell);','float seen=0.;')
   else if(mode==='no-rock')once('face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);','face=Rock(vec3(0.),0.,0.,.5,0.);')
@@ -183,7 +222,7 @@ export function installVariant(mode,target,selectVariant,variantSource){
   }
   window.__terrainSwap=(gl,stats)=>{
     const need=(v,why)=>{if(!v)throw Error(why)}
-    const trials=mode.split(',').map(mode=>({mode,target,strict:mode!=='census'&&!mode.startsWith('no-'),
+    const trials=mode.split(',').map(mode=>({mode,target,strict:!mode.endsWith('census')&&!mode.startsWith('no-'),
       programs:[],packets:[],calls:0,samples:[]}))
     if(trials.length===1)stats.shader=trials[0]
     else stats.shaders=trials

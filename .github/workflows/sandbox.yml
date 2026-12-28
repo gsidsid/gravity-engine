@@ -1,91 +1,24 @@
-name: Flight and asset comparisons
-run-name: Interleave live flight interventions and recheck graphics losses (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Test material reuse boundaries and the original camera wall set (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: ac2b2113fa314b28d8287746e608b223a7df1679
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,prior]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - if: matrix.side == 'prior'
-        uses: actions/checkout@v7
-        with:
-          ref: e62289a4bf3f4bf650441a15739e49f1e226e91e
-          path: .study
-          persist-credentials: false
-          sparse-checkout: apps/web/src/sandbox/renderer
-      - if: matrix.side == 'prior'
-        run: cp .study/apps/web/src/sandbox/renderer/tileWarm.ts apps/web/src/sandbox/renderer/
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --intervene --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        course: [forest-motion,street,cold-forest,stores-forest,cold-city,forest-zoom,city,stores-street,dune]
+        course: [frost,city,noise,street]
     env:
-      LABEL: cycle-${{ matrix.course }}
+      LABEL: surface-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -102,13 +35,16 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52252866749
           name: built-trial
           path: built/trial
-      - if: startsWith(matrix.course, 'cold-')
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
-          name: built-prior
-          path: built/prior
+          github-token: ${{ github.token }}
+          run-id: 52260457150
+          name: built-trial
+          path: built/latest
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -118,35 +54,25 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{budget-results,buffer-probe,city-split,route,terrain-variant,terrain-mix}.test.mjs tests/tile-rehearsal.test.mjs
+          node --test scripts/flight-study/{terrain-variant,terrain-mix,hidden-cost}.test.mjs
           bad=0
           case "$COURSE" in
-            cold-city|cold-forest)
-              node --test tests/tile-rehearsal.test.mjs tests/renderer-reflections.test.mjs tests/city-departure.test.mjs src/sandbox/view/recovery.test.mjs
-              for k in 1-prior 1-trial 2-trial 2-prior 3-trial 3-prior;do
-                echo "$k"
-                DEBUG=pw:browser node scripts/flight-study/cold-launch.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --channel chrome --mode passive --timeout 360 2>"$RUNNER_TEMP/$k.err" || bad=1
-                grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TypeError:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE' "$RUNNER_TEMP/$k.err" |cut -c1-405 |tail -42 > "$out/$k.err" || true
-                if [ -f "$out/$k/cold.json" ];then node scripts/flight-study/cold-burst.mjs "$out/$k/cold.json" || bad=1;fi
+            city|street)
+              level=
+              if [ "$COURSE" = street ];then level=--lowStreet;fi
+              for pose in timed-60 zoom-30 zoom-60 timed-100;do
+                node scripts/flight-study/hidden-cost.mjs "$GITHUB_WORKSPACE/built/latest" city "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" $level --prepass liveWalls --settle --channel chrome --rounds 3 --timeout 635000 || bad=1
               done
               ;;
-            *)
-              site=forest
-              opts=
-              case "$COURSE" in
-                forest-motion) opts='--modes timed --arms direct,noContact,fifo,early' ;;
-                forest-zoom) opts='--modes zoom --arms noContact,direct' ;;
-                stores-forest) opts='--arms storage,images,buffers' ;;
-                stores-street) site=city;opts='--lowStreet --arms storage,images,buffers' ;;
-                street) site=city;opts='--lowStreet --arms noWalls,neither' ;;
-                city) site=city;opts='--arms split,noWalls' ;;
-                dune) site=dune;opts='--arms storage,noContact' ;;
-              esac
-              for k in 1 2; do
-                flip=
-                if [ "$k" = 2 ];then flip=--flip;fi
-                node scripts/flight-study/pass-search.mjs "$dir" "$site" "$out/$k" --channel chrome --timeout 430 $opts $flip || bad=1
+            noise|frost)
+              shaders=control,noise-packed,no-hash,no-noise
+              if [ "$COURSE" = frost ];then shaders=control,no-frost,no-meet,no-mounds,no-heath,no-silt,footing-3cm,frost-census;fi
+              for pose in zoom-30 timed-60 zoom-60;do
+                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" --target all --shader "$shaders" --rounds 4 --channel chrome --timeout 730000 || bad=1
               done
+              if [ "$COURSE" = noise ];then
+                node scripts/flight-study/terrain-mix.mjs "$dir" dune "$out/dune" --mode timed --at 60 --target all --shader "$shaders" --rounds 4 --channel chrome --timeout 620000 || bad=1
+              fi
               ;;
           esac
           exit "$bad"

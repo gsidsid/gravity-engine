@@ -65,7 +65,8 @@ test('stable near ordering retains painter ties, contact slot, and separate cano
 
 // Mock the two real queues with three indistinguishable draw calls. Force
 // in-place sorting and a stock tie, so failing to reset between arms shows up.
-function replay({order,prepass=false,ignoreOrder=false,liveWalls=false,contact=0,omit=false,badCount=false}={}){
+function replay({order,prepass=false,ignoreOrder=false,liveWalls=false,contact=0,omit=false,badCount=false,
+  promote=false,drop=false,drift=false,badFull=false}={}){
   const main={},camera={globalPosition:{x:0,y:0,z:0}}
   const lumen={drawing:true,wide:false,targets:{main,w:2,h:1}}
   let tick=0,depthClears=0,prepasses=0,prepared=0
@@ -86,34 +87,50 @@ function replay({order,prepass=false,ignoreOrder=false,liveWalls=false,contact=0
     gl.TRIANGLES=4
     gl.drawElementsInstanced=()=>{tick++}
     lumen.contactDepth={draws:55}
-    lumen.wallDepth={draws:19,seed(s,e,q){
+    lumen.wallDepth={draws:19,eligible:p=>!!p.ready,seed(s,e,q){
       assert.equal(s,scene)
       assert.equal(e,engine)
       assert.equal(q,group._opaqueSubMeshes)
       e.setColorWrite(false)
       gl.colorMask(false,false,false,false)
-      gl.drawElementsInstanced(4,badCount?9:6,2,0,3)
-      this.draws++
+      const initial=this.draws===19
+      for(const part of q.data.filter(p=>this.eligible(p,''))){
+        gl.drawElementsInstanced(4,(badCount&&!initial||badFull&&part.late)?9:6,2,0,3)
+        this.draws++
+      }
       e.setColorWrite(true)
       gl.colorMask(true,true,true,true)
       return true
     }}
   }
-  const part=x=>({
-    getMesh:()=>({name:'Ground 0:'+x+':0',getBoundingInfo:()=>({terrainFloor:-1,
-      boundingBox:{minimumWorld:{x,z:0},maximumWorld:{x:x+1,y:0,z:1}}})}),
+  const part=x=>{
+    const wall=liveWalls&&(x===10||x===11)
+    const index={},position={}
+    const mesh={name:'Ground 0:'+x+':0',getBoundingInfo:()=>({terrainFloor:-1,
+      boundingBox:{minimumWorld:{x,z:0},maximumWorld:{x:x+1,y:0,z:1}}}),
+      metadata:{streetWall:wall},thinInstanceCount:3,geometry:{getIndexBuffer:()=>index},
+      getVertexBuffer:()=>position,getWorldMatrix:()=>({m:[1,x]}),
+      _thinInstanceDataStorage:{matrixBuffer:{},matrixData:new Float32Array(48)}}
+    return {getMesh:()=>mesh,ready:wall&&x===10,late:x===11,indexStart:0,indexCount:6,
     render(){
       lumen.wide=true
       if(liveWalls){
         gl.useProgram(x)
-        engine._currentEffect.defines=x===10?'#define WALL_PANES':'#define TILED'
+        engine._currentEffect.defines=wall?'#define WALL_PANES':'#define TILED'
       }
-      if(liveWalls&&x===10)gl.drawElementsInstanced(4,6,2,0,3)
+      if(wall){
+        gl.drawElementsInstanced(4,6,2,0,3)
+        if(this.late)this.ready=true
+        else if(drop)this.ready=false
+        if(drift)mesh._thinInstanceDataStorage.matrixData[47]++
+      }
       else gl.drawElements(4,6,2,0)
       visits.at(-1).push(x)
     },
-  })
-  const group={render(){},_opaqueSubMeshes:{length:2,data:[part(10),part(2)]},_alphaTestSubMeshes:{length:1,data:[part(1)]},
+  }}
+  const opaque=[part(10),part(2)]
+  if(promote)opaque.push(part(11))
+  const group={render(){},_opaqueSubMeshes:{length:opaque.length,data:opaque},_alphaTestSubMeshes:{length:1,data:[part(1)]},
     _depthOnlySubMeshes:{length:0},_opaqueSortCompareFn:()=>0,
     _renderOpaque(q){
       visits.push([])
@@ -123,10 +140,10 @@ function replay({order,prepass=false,ignoreOrder=false,liveWalls=false,contact=0
     },
     _renderAlphaTest(q){q.data[0].render()},
   }
-  const scene={activeCamera:camera,renderingManager:{getRenderingGroup:()=>group},getEngine:()=>engine,
+  const scene={activeCamera:camera,renderingManager:{getRenderingGroup:()=>group},getEngine:()=>engine,getTransformMatrix:()=>({m:[2]}),
     clearColor:{r:0,g:0,b:0},resetCachedMaterial(){},render(){
       if(liveWalls){
-        if(!omit)lumen.wallDepth.draws++
+        if(!omit)lumen.wallDepth.seed(scene,engine,group._opaqueSubMeshes)
         lumen.contactDepth.draws+=contact
       }
       group.render()
@@ -177,7 +194,7 @@ test('live walls require the untouched release seed and repeat the real masked d
   assert.equal(report.exact,true,report.errors.join())
   assert.equal(report.productionSeeds.walls,1)
   assert.equal(report.productionSeeds.contact,0)
-  assert.equal(depthClears,6)
+  assert.equal(depthClears,7)
   assert.deepEqual(Array.from(report.samples,s=>s.wallSeeds),[0,1,0,1,1,0])
   assert.equal(estimate(report).meanSavedMs,-1)
   for(const tamper of [
@@ -190,7 +207,33 @@ test('live walls require the untouched release seed and repeat the real masked d
   }
   assert.match(replay({liveWalls:true,contact:1}).report.errors.join(),/Overlapping/)
   assert.match(replay({liveWalls:true,omit:true}).report.errors.join(),/No live wall draws/)
-  assert.match(replay({liveWalls:true,badCount:true}).report.errors.join(),/outside ordinary wall/)
+  assert.match(replay({liveWalls:true,badCount:true}).report.errors.join(),/Changed submitted wall/)
+})
+test('a first ordinary bind can add a wall only to the extra full proof, never to measured seed counts',()=>{
+  const options={liveWalls:true,promote:true}
+  const {report}=replay(options)
+  assert.equal(report.exact,true,report.errors.join())
+  assert.equal(report.productionSeeds.walls,1)
+  assert.equal(report.families.WALL_PANES,2)
+  assert.equal(report.wallAdmission.full.wallSeeds,2)
+  assert.equal(report.wallAdmission.instances,3)
+  assert.deepEqual(Array.from(report.samples,s=>s.wallSeeds),[0,1,0,1,1,0])
+  assert.deepEqual(Array.from(report.samples[1].proof.newlyReady),[1])
+  assert.equal(estimate(report).meanSavedMs,-1)
+  for(const tamper of [
+    r=>r.wallAdmission.full.differing[1]=1,r=>r.wallAdmission.full.proof.submitted.pop(),
+    r=>r.samples[4].proof.newlyReady=[],r=>r.samples[1].proof.submitted[0]=1,
+    r=>r.samples[3].proof.missing.push(0),r=>r.wallAdmission.rejected=[],
+  ]){
+    const forged=structuredClone(report)
+    tamper(forged)
+    assert.throws(()=>estimate(forged))
+  }
+  const dropped=replay({...options,drop:true}).report
+  assert.match(dropped.errors.join(),/Different live seed count/)
+  assert.deepEqual(Array.from(dropped.checking.missing),[0])
+  assert.match(replay({...options,drift:true}).report.errors.join(),/active instance stream changed/)
+  assert.match(replay({...options,badFull:true}).report.errors.join(),/Changed submitted wall/)
 })
 test('serialized routes intercept only the selected main pose and fail closed on unexpected queue types',()=>{
   for(const [site,lowStreet] of [['city',false],['city',true],['forest',false],['dune',false]]){

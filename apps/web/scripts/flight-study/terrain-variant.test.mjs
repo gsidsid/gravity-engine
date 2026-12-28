@@ -112,6 +112,43 @@ test('yearly diagnostic accepts split statements and leaves the seasonal mean in
   assert.throws(()=>variantSource(input.replace('200.','201.'),'no-frost'),/Unknown shader/)
 })
 
+test('cold cuts isolate the intersection, later gradients, heath and bare patches across both mesh kinds',()=>{
+  const authored=readFileSync(new URL('../../src/sandbox/land/ground.ts',import.meta.url),'utf8')
+  const raw=authored.slice(authored.indexOf('export const fragmentSource')).replaceAll(';',';\n')
+  const treatments=['no-meet','no-mounds','no-heath','no-silt']
+  const branches=['p.xz=meet(p.xz,v,n,form,footing);','if(form.mound>.01&&footing<1.5){',
+    'if(grown>.02){','if(bare>.02){']
+  const rewrite=runInNewContext(`(${variantSource})`)
+  for(const [i,mode] of treatments.entries()){
+    const probe=rewrite(raw,mode)
+    for(const [j,s] of branches.entries())assert.equal(probe.includes(s),i!==j)
+    assert.equal(probe.includes('float bare=smoothstep(-.03,.05,boils(home.p)+'),mode!=='no-silt')
+    for(const kept of ['shaded=past(p.xz,n,form,footing);','vec3 low_=tundra(','mere.mound*=still;'])
+      assert.ok(probe.includes(kept))
+    assert.throws(()=>rewrite(raw+raw,mode),/Unknown shader/)
+  }
+  for(const contact of [true,false])for(const variant of ['ALPINE_TILE','NO_DESERT_TILE','general','WARM_TILE','DUNE_TILE']){
+    for(const mode of [...treatments,'no-frost'])
+      assert.equal(selectVariant({variant,contact},mode),!['WARM_TILE','DUNE_TILE'].includes(variant))
+    for(const mode of ['footing-3cm','frost-census'])assert.equal(selectVariant({variant,contact},mode),true)
+  }
+  const flags=[]
+  const counts=rewrite(raw,'frost-census',flags)
+  assert.equal(flags.length,15)
+  assert.equal(new Set(flags).size,15)
+  assert.ok(flags.includes('footing under 3cm')&&flags.includes('cold soil')&&flags.includes('heath'))
+  assert.ok(counts.includes('if(footing<.03)observed_|=')&&counts.includes('if(bare>.02)observed_|='))
+  const floor=rewrite(raw,'footing-3cm')
+  assert.equal(floor.replace('float footing=max(.03,max(min(length(px),length(py)),.4*max(length(px),length(py))));',
+    'float footing=max(min(length(px),length(py)),.4*max(length(px),length(py)));'),raw)
+  assert.notEqual(floor,raw)
+  class GL{shaderSource(){}attachShader(){}}
+  const window={}
+  runInNewContext(`(${installVariant})('no-meet,no-mounds,no-heath,no-silt,footing-3cm,frost-census','all',${selectVariant},${variantSource})`,
+    {window,WebGL2RenderingContext:GL})
+  assert.deepEqual(Array.from(window.__terrainSwap(new GL(),{}).trials,t=>t.strict),[false,false,false,false,true,false])
+})
+
 test('moss-sun applies only the production sun shortcut to the original launch shader',()=>{
   const src=readFileSync(new URL('../../src/sandbox/land/arctic.ts',import.meta.url),'utf8')
   const sun=src.slice(src.indexOf('float past('))
