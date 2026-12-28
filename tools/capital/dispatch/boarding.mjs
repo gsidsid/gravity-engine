@@ -113,6 +113,26 @@ function tread(p,x,z){
   return a[1]+k*(b[1]-a[1])+h*(c[1]-a[1])
 }
 
+// The tapered threshold reaches its maximum height at the inboard end.
+// Clip actual triangles to the swept prism. Its overall AABB includes
+// air above the lower, outboard tread and is only a broad-phase filter.
+function clipped(triangle,box){
+  let polygon=triangle
+  for(let i=0;i<6;i++){
+    const axis=i>>1
+    const inside=v=>(v[axis]-box[i])*(i%2?-1:1)
+    const next=[]
+    for(let j=0;j<polygon.length;j++){
+      const a=polygon[j],b=polygon[(j+1)%polygon.length]
+      const u=inside(a),v=inside(b)
+      if(u>=0)next.push(a)
+      if((u<0)!==(v<0))next.push(a.map((x,k)=>x+(b[k]-x)*(u/(u-v))))
+    }
+    polygon=next
+    if(polygon.length===0)return false
+  }
+  return true
+}
 function checkStock(theme,lod,model){
   const w=new Works()
   railStock(w,theme,lod,model)
@@ -132,6 +152,7 @@ function checkStock(theme,lod,model){
       check(Math.abs(mark)===.375&&Math.sign(dx)===hand,tag+' tagged leaf')
       check(edge<=2.7225+.00001&&Math.abs(x+hand*plugStroke)<7.41,tag+' swept envelope')
       check(Math.abs(dx+hand*plugStroke)>=1.02,tag+' door width')
+      check(Math.abs(z)>=2.525-1e-6&&y>=1.3845-1e-6&&y<=3.9815+1e-6,tag+' leaf inside certified prism')
       vertices++
     }
     pts.push([x,y,z,hand])
@@ -152,8 +173,14 @@ function checkStock(theme,lod,model){
       const top=Math.max(...p.map(q=>q[1])),bottom=Math.min(...p.map(q=>q[1]))
       if(top>1.406&&bottom<3.611&&l<center+.82&&r>center-.82)
         check(false,tag+' fixed obstruction')
-      if(top>1.3846&&bottom<3.9814)
-        check(p.every(q=>Math.abs(q[2])<2.525),tag+' leaf sweep obstructed')
+      if(top>=1.3845&&bottom<=3.9815&&p.some(q=>Math.abs(q[2])>=2.525)){
+        for(const z of [-2.7225,2.525]){
+          if(clipped(p,[center-2.08,center+2.08,1.3845,3.9815,z,z+.1975])){
+            if(!failures.has(tag+' leaf sweep obstructed'))console.log(tag,'first contact',p)
+            check(false,tag+' leaf sweep obstructed')
+          }
+        }
+      }
       if(bottom>1.45||l>center||r<center)continue
       for(const [i,[d]] of support.entries()){
         const h=tread(p,center,d)

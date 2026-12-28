@@ -18,6 +18,8 @@ import { ladder } from '../citykit/lifts/machinery'
 import { loadTower } from '../citykit/lifts/tower'
 import { roadLighting } from '../citykit/roadlights/install'
 import { expressLoops } from '../citykit/orbits/install'
+import { orbits } from '../citykit/orbits/survey'
+import { guideBoards } from '../citykit/mobility/guideBoards'
 import { paving } from '../citykit/orbits/alignment'
 import { circulate } from '../citykit/orbits/traffic'
 import { interchange } from '../citykit/orbits/interchange'
@@ -57,8 +59,23 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
     frame = stock('frame', cap),
     shoulder = stock('crutch', fork)
   const gates = stock('vehicle lift', gate),
-    signs = stock('direction', gantry),
     mast = stock('pylon', tower)
+  const directions = new Map<string, ReturnType<typeof stock>>()
+  const panels = new Map<Route, Map<number, ReturnType<typeof stock>>>()
+  const boards = guideBoards(paths, orbits(city))
+  for (const path of paths) {
+    const sites = new Map<number, ReturnType<typeof stock>>()
+    for (const [i, plate] of boards.get(path.road)!) {
+      const name = plate.join(' ')
+      let choose = directions.get(name)
+      if (!choose) {
+        choose = stock('direction ' + name, (g, t, l) => gantry(g, t, l, plate))
+        directions.set(name, choose)
+      }
+      sites.set(i, choose)
+    }
+    panels.set(path, sites)
+  }
   const normal = stock('shaft', (g, t, lod) => pier(g, t, false, lod))
   const terminal = stock('lift abutment',loadTower)
   const heavy = stock('bearing', (g, t, lod) => pier(g, t, true, lod))
@@ -129,7 +146,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
                 streets.stand(mast(d), x + s * a, y, z + c * a, c, s)
                 streets.stand(lights.cap(d), x + s * a, y, z + c * a, hand * c, hand * s)
               }
-              if (role === 1) streets.stand(signs(d), x, y, z, c, s)
+              if (role === 1) streets.stand(panels.get(p)!.get(i)!(d), x, y, z, c, s)
               else {
                 const e = i ? -1 : 1
                 const landing = p.lifts?.[i ? 1 : 0]

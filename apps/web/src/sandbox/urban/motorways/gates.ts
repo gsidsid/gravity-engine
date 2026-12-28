@@ -4,6 +4,8 @@ import { type V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { label, legend } from '../../port/legends'
 import { letters, outlines } from '../../frontage/sign'
+import type { Board } from '../../citykit/mobility/guideBoards'
+import { signCassette } from '../../citykit/mobility/signCassette'
 import { stock } from '../terminal/profiles'
 import { first, pitch, door } from './timetable'
 
@@ -84,43 +86,32 @@ function serial(g: Works, code: string, center: V, height: number, ink: number, 
 
 /** Each side faces the drivers approaching the gate. The lower strip
  * sits above the centre of each lane, even on the reverse approach. */
-export function gantry(g: Works, theme: PortTheme, lod: number) {
+export function gantry(g: Works, theme: PortTheme, lod: number, plate: Board = ['LIFT','EXIT']) {
   const t = stock[theme],
     b = g.g
   b.box(t.frame, [0, 8.367, 0], [1.473, 0.86, 36.54])
   for (const a of [-1, 1]) {
-    b.box(t.dark, [0, 6.936, -a * 6.18], [1.11, 2.754, 11.329], lod ? 0.18 : 0)
-    if (!lod) continue
-    b.box(t.trim, [a * 0.522, 7.421, -a * 6.18], [0.157, 1.533, 10.968], 0.062)
-    b.box(dark, [a * 0.607, 7.42, -a * 6.18], [0.035, 1.398, 10.794])
-    b.box(t.frame, [0, 6.315, a * 14.57], [1.204, 0.484, 6.85], 0.088)
-    b.beam(t.rib, [0, 6.24, a * 12.026], [0, 8.23, a * 16.4], 0.494, 0.627)
-    const panel: V = [a * .645, 7.415, -a * 7.724]
-    legend(b, label.lift, panel, 6.991, 1.201, .789, [0, 0, -a])
-    plate(g, panel, 6.991, 1.201, a * .62)
-    const marker = theme === 'ice' ? 'B2' : theme === 'alpine' ? 'A1' : 'C3'
-    serial(g, marker, [a * .659, 7.438, -a * 2.58], .862, 0xffcd6e, a, a * .62)
+    const view = plate[a < 0 ? 0 : 1]
+    signCassette(g, theme, lod, a < 0 ? -1 : 1, view)
+    if (lod) {
+      b.box(t.frame, [0, 6.315, a * 14.57], [1.204, 0.484, 6.85], 0.088)
+      b.beam(t.rib, [0, 6.24, a * 12.026], [0, 8.23, a * 16.4], 0.494, 0.627)
+    }
     for (let k = 0; k < 3; k++) {
       const z = -a * (first + k * pitch)
       b.box(black, [a * 0.532, 6.119, z], [0.127, 0.853, 1.32], 0.063)
       laneSignal(g, .629 * a, 6.154, z, a, true, lod > 1)
+      if (!lod) continue
       b.box(steel, [-a * 0.349, 5.578, z], [1.16, 0.248, 2.337], 0.087)
       b.box(t.light, [-a * 0.422, 5.455, z], [0.812, 0.051, 2.038])
       if (lod > 1) {
         b.box(t.rib, [a * .891, 8.33, z], [1.08, 0.14, 3.666], 0.045)
         for (const q of [-1, 1]) {
-          b.box(black, [a * 0.523, 7.47, z + q * 1.8], [0.14, 1.708, 0.087])
-          b.beam(
-            t.flank,
-            [-a * 0.752, 5.97, z + q * 1.27],
-            [-a * 0.477, 8.443, z + q * 1.27],
-            0.14,
-            0.174,
-          )
+          b.box(black, [-a * .637, 7.17, z + q * 1.69], [.246, 1.192, .067])
         }
       }
     }
-    g.lamp([-0.47 * a, 5.444, -a * 6.18], t.light[0], 2.3)
+    if (lod) g.lamp([-0.47 * a, 5.444, -a * 6.18], t.light[0], 2.3)
     if (lod > 1) {
       for (let i = 0; i < 9; i++) {
         const z = a * (1.45 + 1.79 * i)

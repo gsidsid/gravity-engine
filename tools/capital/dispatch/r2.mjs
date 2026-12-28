@@ -15,6 +15,7 @@ const { interline }=await library('interline/index.ts')
 const { stationFrame }=await library('harbours/expressway.ts')
 const { timetable,cab,saloon }=await library('../urban/fleet/servicePath.ts')
 const { railStock }=await library('../urban/fleet/serviceStock.ts')
+const { doorDemand }=await library('rail/expressDoors.ts')
 const { sub,cross,dot }=await library('../vessel/geometry.ts')
 const eps=1e-6,labels=['alpine','badlands','ice']
 const themes=process.env.THEMES?.split(',')??labels
@@ -89,6 +90,7 @@ function route(city,line,i){
     }
     for(const arrival of [false,true]){
       const end=Number(arrival!==back),t=train.offset+train.duration*end
+      if(doorDemand(train,t,false)!==s)fail('wrong door flank',s,end)
       const cars=[]
       train.sample(t,-40,L+40,p=>cars.push(p))
       if(cars.length!==4){fail('split train');continue}
@@ -105,8 +107,15 @@ function route(city,line,i){
       if(dist(q,door)>eps)fail('changed carriage',s,end,fmt(q),fmt(door))
       drift=Math.max(drift,dist(q,door))
       const climb=legs[arrival?r+1:r-1].path
-      const a=climb[arrival?3:2],b=climb[arrival?4:1]
+      const a=climb[arrival?3:1],b=climb[arrival?4:0]
       if(Math.abs(dist(a,b)-.0875)>eps)fail('foot gap',s,end,fmt(a),fmt(b))
+      const edge=climb[arrival?4:0]
+      for(const [j,z] of [10.81,10.7225,10.685,10.301,8].entries()){
+        const p=climb[arrival?4-j:j]
+        const sill=pointOn(line,car.x+s*doorway,s*z)
+        sill[1]=car.y+(j<3?1.35:1.39)
+        if(dist(p,sill)>eps)fail('vestibule',s,end,j,fmt(edge),fmt(p),fmt(sill))
+      }
       const lobby=pointOn(line,end?L-20.95:20.95,s*21.17)
       lobby[1]=line.level[end]+.034
       if(dist(lobby,arrival?legs.at(-1).path.at(-1):legs[0].path[0])>eps)fail('grade',s,end)

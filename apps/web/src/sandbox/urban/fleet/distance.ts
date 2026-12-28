@@ -1,4 +1,5 @@
-import { type V, type Coating, type Axes, Y } from '../../vessel/geometry'
+import { fascia } from '../../citykit/mobility/roadFascia'
+import { type V, type Coating } from '../../vessel/geometry'
 import { brake, diode } from '../../motorpool/shop'
 import { type Car, sides, lamps, iron, alloy, seal, pane, steel } from './schedule'
 import { chassis } from './running'
@@ -26,9 +27,9 @@ function cartridge(b: Car, p: Socket, q: number, s: number, width: number, heigh
       p(v-k, d, depth), p(u+i, d, depth), p(u, d-i, depth), p(u, a+i, depth),
     ]
   }
-  // The connector flange behind the optical pocket enters the pressed
-  // end panel by 14 mm. The front edge and the socket have separate dies.
-  let prior = ring(0, 0.045)
+  // The connector flange behind the optical pocket enters the recessed
+  // end panel by 11 mm. The front edge and the socket have separate dies.
+  let prior = ring(0, 0.169)
   t.face(prior, iron, [0, 0, -s])
   const seam = (inset: number, depth: number, stock: Coating) => {
     const next = ring(inset, depth)
@@ -67,7 +68,7 @@ export function lights(b: Car) {
       const tuck = s < 0 && model === 2 && mid ? 0.709 : 1
       const at: Socket = (u, v, d = 0) => [q * (x + (u > 0 ? u * tuck : u)), y + v, z - s * d]
       if (mid) cartridge(b, at, q, s, width, h)
-      else t.box(iron, at(0.036, 0, 0.032), [width + 0.17, h + 0.092, 0.041])
+      else t.box(iron, at(0.036, 0, 0.089), [width + 0.17, h + 0.092, 0.156])
 
       // Fractional limits relative to one headlight, mirrored at the grille.
       const lens = (a: number, d: number, lo = 0, hi = 1, indicator = false) => {
@@ -124,116 +125,7 @@ export function lights(b: Car) {
         t.pipe(iron, at(u, v, 0.006), at(u, v, 0.003), 0.004, 6)
       }
     }
-    if (mid) valance(b, s, z)
-  }
-}
-
-// Existing bodywork carries the taxi chin intake, estate tail lift and
-// reefer condenser. Leave those regions open. Build to the bumper plane
-// rather than putting a grille on top of the older grille.
-function valance(b: Car, s: number, z: number) {
-  const { t, fine, model } = b
-  const axes: Axes = [[0, 0, s], [s, 0, 0], Y]
-  const at: Socket = (x, y, d = 0) => [x, y, z - s * d]
-  // The end panel sits 31 mm behind the face of the lamp. All castings
-  // seat on that same frame, independent of the number of working faces.
-  const flange = (stock: Coating, x: number, y: number, w: number, h: number, cut: number) => {
-    if (!fine) {
-      t.box(stock, at(x, y, 0.026), [w, h, 0.034])
-      return
-    }
-    t.loft(stock, [
-      [-0.048, w * 0.5, h * 0.5, cut],
-      [-0.016, w * 0.5, h * 0.5, cut],
-      [-0.009, w * 0.5 - 0.007, h * 0.5 - 0.007, cut - 0.004],
-    ], at(x, y), axes)
-  }
-  const window = (x: number, y: number, w: number) => {
-    t.box(pane, at(x, y, 0.009), [w, 0.063, 0.015])
-    for (const q of sides) {
-      const k = x + q * (w / 2 - 0.037)
-      t.pipe(steel, at(k, y, 0.008), at(k, y, -0.001), 0.024, 12)
-      t.pipe(seal, at(k, y, 0.001), at(k, y, -0.003), 0.018, 12)
-      t.pipe(pane, at(k, y, -0.002), at(k, y, -0.004), 0.012, 10)
-    }
-  }
-  const vanes = (x: number, y: number, w: number, rows: number) => {
-    if (!fine) return
-    for (let j = 0; j < rows; j++) {
-      const v = y + 0.033 * (j - (rows - 1) / 2)
-      t.box(steel, at(x, v, 0.006), [w, 0.011, 0.019])
-    }
-  }
-  const shield = (x: number, y: number, h: number) => {
-    t.box(b.accent, at(x, y, 0.008), [0.078, h, 0.021])
-    if (fine) t.box(alloy, at(x, y, -0.001), [0.047, h - 0.047, 0.006])
-  }
-  if (model === 0) {
-    // The hire fleet carries two rangefinders, high and out of spray.
-    if (s > 0) {
-      flange(iron, 0, 0.611, 0.671, 0.133, 0.043)
-      if (fine) window(0, 0.613, 0.488)
-    } else {
-      flange(iron, 0, 0.36, 1.48, 0.122, 0.049)
-      vanes(0, 0.36, 0.584, 2)
-      for (const q of sides) shield(0.546 * q, 0.36, 0.087)
-    }
-  } else if (model === 1) {
-    // Flush suction screen at the front, quick-release water panel aft.
-    const front = s > 0
-    flange(iron, 0, 0.635, 0.706, 0.326, 0.064)
-    if (front) {
-      for (const q of sides) vanes(0.164 * q, 0.63, 0.235, 7)
-    } else if (fine) {
-      for (const q of sides) {
-        const x = 0.169 * q
-        t.pipe(steel, at(x, 0.637, 0.019), at(x, 0.637, 0.002), 0.092, 12)
-        t.pipe(seal, at(x, 0.637, 0.005), at(x, 0.637, -0.001), 0.071, 12)
-        t.box(b.accent, at(x, 0.637, -0.002), [0.083, 0.028, 0.006])
-      }
-    }
-  } else if (model === 2) {
-    // Two sacrificial shoes below the offsets of the fifth-wheel tractor.
-    for (const q of sides) {
-      flange(iron, q * 0.594, 0.408, 0.632, 0.169, 0.051)
-      shield(q * 0.414, 0.408, 0.129)
-      vanes(q * 0.661, 0.408, 0.307, 3)
-    }
-    if (s > 0) {
-      flange(seal, 0, 0.762, 0.956, 0.374, 0.082)
-      for (const q of sides) vanes(q * 0.222, 0.762, 0.367, 9)
-    } else {
-      flange(steel, 0, 0.621, 0.444, 0.282, 0.073)
-      if (fine) {
-        t.box(seal, at(0, 0.621, 0.008), [0.265, 0.17, 0.021])
-        t.box(iron, at(0, 0.622, -0.001), [0.161, 0.071, 0.006])
-      }
-    }
-  } else if (model === 3) {
-    // Twin-ended coach. The array bridges the two emergency tow covers.
-    flange(iron, 0, 0.62, 0.82, 0.207, 0.055)
-    if (fine) window(0, 0.627, 0.572)
-    flange(b.accent, 0, 0.35, 1.762, 0.148, 0.062)
-    if (fine) for (const q of sides) {
-      t.box(seal, at(q * 0.568, 0.349, 0.009), [0.373, 0.087, 0.017])
-      t.box(steel, at(q * 0.568, 0.349, 0.001), [0.259, 0.032, 0.006])
-    }
-  } else if (model === 4 && s > 0) {
-    // Split inlets straddle a road camera below the courier's bonnet.
-    flange(iron, 0, 0.337, 1.46, 0.177, 0.054)
-    for (const q of sides) vanes(0.45 * q, 0.337, 0.363, 3)
-    if (fine) window(0, 0.336, 0.328)
-  } else if (model === 5) {
-    if (s < 0) {
-      // A black footboard and tread inserts below the insulated doors.
-      flange(iron, 0, 0.707, 0.912, 0.233, 0.054)
-      vanes(0, 0.701, 0.771, 5)
-    } else {
-      for (const q of sides) {
-        flange(b.accent, 0.845 * q, 0.416, 0.218, 0.192, 0.044)
-        vanes(0.845 * q, 0.414, 0.139, 3)
-      }
-    }
+    fascia(b, s)
   }
 }
 
