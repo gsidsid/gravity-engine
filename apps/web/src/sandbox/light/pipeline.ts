@@ -17,7 +17,6 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import { drawOrder } from '../renderer/order'
-import { StreetPass } from '../renderer/streetPass'
 import { ContactDepth } from '../renderer/contactDepth'
 import { WallDepth } from './wallDepth'
 import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
@@ -124,7 +123,6 @@ export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 export class Pipeline {
   readonly contactDepth = new ContactDepth()
   readonly wallDepth = new WallDepth()
-  readonly streetPass = new StreetPass()
   readonly web: Web
   /** Complement of the unresolved skyline, only during port reveal. */
   portShare = 1
@@ -443,10 +441,6 @@ export class Pipeline {
     // nearest. Hills behind hills then cost next to nothing.
     scene.setRenderingOrder(0, order.compare)
     this.release.push(() => scene.setRenderingOrder(0, null))
-    this.release.push(this.streetPass.install(scene, engine, () =>
-      this.drawing && !this.view && this.portShare === 1 && !!this.frame.site?.isEnabled() &&
-      engine._currentRenderTarget === this.targets?.main && engine.getRenderingCanvas()?.dataset.state === 'ready',
-      order.compare))
     const camera = () => scene.activeCamera!
     const open = portOpening(scene, engine)
     let walls: Camera | undefined

@@ -5,13 +5,13 @@ import {join,resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {runRoutes} from './route.mjs'
-import {entrySource,replayOrder,installCost,crownControl} from './canopy-cost-page.mjs'
+import {entrySource,replayOrder,installCost} from './canopy-cost-page.mjs'
 import {canopyVariant} from './canopy-variant.mjs'
 import {compareSurfaces,depthReader} from './hidden-page.mjs'
 
 export function costScript(o){
   return '('+installCost+')('+JSON.stringify(o)+','+
-    [entrySource,canopyVariant,replayOrder,depthReader,compareSurfaces,crownControl].join(',')+')'
+    [entrySource,canopyVariant,replayOrder,depthReader,compareSurfaces].join(',')+')'
 }
 
 function stats(a){
@@ -23,7 +23,7 @@ export function summarize(logs,trace,o){
   const rows={},errors=[...(trace?.errors??[])]
   if(!trace?.programs?.length||trace.pending!==0||trace.warm<logs.length)errors.push('Missing programs, warmup or unretired timers')
   if(trace?.frames?.length!==logs.length*o.steps/o.sample)errors.push('Incomplete or extra canopy replays')
-  const lanes=o.hull?['control','prior','entry','bound']:['control','root','entry','both']
+  const lanes=['control','root','entry','both']
   for(const route of logs){
     errors.push(...route.errors)
     const {mode,sequence}=route
@@ -52,7 +52,7 @@ export function summarize(logs,trace,o){
       }
       if(!row.marker?.some(Boolean))errors.push(mode+' no visible optimized fragment')
     }else{
-      const names=o.hull?['stock','repeat',...lanes]:['stock','onePixel',...lanes]
+      const names=['stock','onePixel',...lanes]
       if(samples.some(f=>names.some(k=>!Number.isFinite(f.ms[k])||!(f.ms[k]>0))||
         Object.keys(f.ms).length!==names.length||Object.keys(f.changed).length)){
         errors.push(mode+' missing or nonpositive timer')
@@ -60,9 +60,9 @@ export function summarize(logs,trace,o){
       }
       for(const name of names){
         const times=samples.map(f=>f.ms[name])
-        const delta=samples.map(f=>(o.hull?f.ms.prior:f.ms.stock)-f.ms[name])
+        const delta=samples.map(f=>f.ms.stock-f.ms[name])
         row[name]={gpuMs:stats(times),savedMs:stats(delta),
-          controlSavedMs:stats(samples.map(f=>(o.hull?f.ms.repeat:f.ms.control)-f.ms[name])),
+          controlSavedMs:stats(samples.map(f=>f.ms.control-f.ms[name])),
           firstHalf:stats(samples.filter(f=>f.order.indexOf(name)<3).map(f=>f.ms[name])),
           lastHalf:stats(samples.filter(f=>f.order.indexOf(name)>=3).map(f=>f.ms[name]))}
       }
@@ -75,7 +75,7 @@ async function main(){
   const number={type:'string'},flag={type:'boolean'}
   const {values:v,positionals:[build,out]}=parseArgs({allowPositionals:true,options:{
     steps:number,sample:number,rate:number,width:number,timeout:number,warm:number,modes:number,
-    channel:number,proof:flag,software:flag,hull:flag,
+    channel:number,proof:flag,software:flag,
   }})
   const steps=Number(v.steps??48),width=Number(v.width??1280),height=Math.round(width*9/16)
   const sample=Number(v.sample??2),warm=Number(v.warm??24),rate=Number(v.rate??steps/4)
@@ -83,7 +83,7 @@ async function main(){
   if(!out||![steps,sample,warm,width].every(n=>Number.isInteger(n)&&n>0)||steps%sample||
     !v.proof&&steps/sample%12!==0||v.software&&!v.proof||new Set(modes).size!==modes.length||
     modes.some(m=>!['timed','zoom'].includes(m)))throw Error('Expected BUILD NEW_DIR, full sample intervals and 12 paired samples per timing block')
-  const options={steps,width,height,sample,warm,rate,modes,proof:!!v.proof,software:!!v.software,hull:!!v.hull}
+  const options={steps,width,height,sample,warm,rate,modes,proof:!!v.proof,software:!!v.software}
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const args=['--enable-gpu','--mute-audio']
   if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
@@ -93,10 +93,7 @@ async function main(){
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
   let browser
   const report={options,args,errors:[],scope:'Repeated private canopy draws on identical live geometry, bindings, camera and pre-canopy depth. Original draw still runs. Private colors clear to zero, blending disabled. '+
-    (v.hull?'Stock and control use the live candidate. Prior and repeat reconstruct the previous fragment path. Bound uses only the rejection and entry uses only the coarse hit specialization. '+
-      (v.proof?'Exact differences per attachment including depth32f, marker paints rejected fragments. No timing.':
-      'Paired GPU replay deltas use prior and repeat as their baselines, never a scissor. No FPS or image claims.'):
-    v.proof?'Differences count pixels per attachment in RGBA16F, RGBA8 x3 and depth32f. Marker deliberately removes fast-path fragments. No timing.'
+    (v.proof?'Differences count pixels per attachment in RGBA16F, RGBA8 x3 and depth32f. Marker deliberately removes fast-path fragments. No timing.'
       :'GPU timer brackets a single replay only. Arms rotate in both orders. Control relinks the original. One-pixel scissor constrains raster and is not a pure vertex timer. No FPS or image claims.')}
   try{
     browser=await chromium.launch({channel:v.channel??'chromium',args})

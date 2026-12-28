@@ -1,33 +1,6 @@
 // Diagnostic only. Reuse the original draw and stock appearance in the game.
 // All shader substitutions draw into a disposable copy of its depth target.
-// Reconstruct the earlier radius path from the live compiled source. Keep
-// Babylon conversion, macros and the original vertex shader in every lane.
-export function crownControl(source,kind='prior'){
-  const once=re=>{
-    const matches=[...source.matchAll(re)]
-    if(matches.length!==1)throw Error('Changed crown hull source '+re+' '+matches.length)
-    return matches[0][0]
-  }
-  const profile=once(/vec3\s+crownProfile\(float h\)\s*\{[^;]*;\s*\}/g)
-  const sample=once(/textureLod\(habits,[^;]*?h\/crownSpan\.x\),0\.\)\.rgb/g)
-  const veto=once(/if\(least>reach_\+edge_\+\.001&&bare_>1\.02\*crownTrunk\+\.5\*crownFoot\+\.001\)\s*discard;/g)
-  const entry=once(/if\(crownFoot>=\.05&&crownBare==0\.&&crownOwn\.x<\.5\)\s*\{[^}]*\}/g)
-  if(kind==='marker')return source.replace(veto,veto.replace('discard;',
-    '{gN=vec3(0.,1.,0.);gTone=vec3(.92,.12,.51);return;}'))
-  if(kind==='bound')return source.replace(entry,'')
-  if(kind!=='prior')throw Error('Unknown canopy control')
-  const signature=once(/vec2\s+crownAtSide\(float turn_,float h,vec3 mean\)/g)
-  const whorl=once(/float\s+whorl=lumps\(/g)
-  const first=once(/float\s+least=length\(here\.xz\),rag=0\.,knot=0\.;[\s\S]*?float\s+side_=turnOf\(here\);/g)
-  const found=once(/crownAtSide\(side_,here\.y,mean\)/g)
-  const second=once(/vec3\s+profile=crownOwn\.x>[\s\S]*?vec2\s+k=crownAtSide\(turnOf\(p\),p\.y,profile\);/g)
-  return source.replace(profile,'').replace(signature,'vec2 crownAtSide(float turn_,float h)')
-    .replace(whorl,'vec3 mean='+sample+';\n    '+whorl)
-    .replace(first,'float least=length(here.xz),side_=turnOf(here),rag=0.,knot=0.;')
-    .replace(found,'crownAtSide(side_,here.y)').replace(second,'vec2 k=crownAtSide(turnOf(p),p.y);')
-}
 export function entrySource(source,marker=false){
-  if(source.includes('crownProfile('))source=crownControl(source)
   const once=pattern=>{
     const all=[...source.matchAll(pattern)]
     if(all.length!==1)throw Error('Changed crown fragment source '+pattern+' '+all.length)
@@ -64,7 +37,7 @@ export function replayOrder(arms,ordinal){
   return ordinal%2?rotated.reverse():rotated
 }
 
-export function installCost(options,entrySource,canopyVariant,replayOrder,depthReader,compareSurfaces,crownControl){
+export function installCost(options,entrySource,canopyVariant,replayOrder,depthReader,compareSurfaces){
   const api=WebGL2RenderingContext.prototype,source=api.shaderSource,attach=api.attachShader
   const draw=api.drawElementsInstanced
   const strings=new WeakMap(),programs=new WeakMap(),compiled=new WeakMap()
@@ -131,12 +104,9 @@ export function installCost(options,entrySource,canopyVariant,replayOrder,depthR
       })
       return {trial,locations}
     }
-    const prior=f.includes('crownProfile(')?crownControl(f):f
-    const foot=options.hull?v:canopyVariant(v,'root'),entry=entrySource(prior)
-    const lanes=options.hull?
-      {control:program(v,f),prior:program(v,prior),entry:program(v,entry),bound:program(v,crownControl(f,'bound')),repeat:program(v,prior)}:
-      {control:program(v,f),root:program(foot,f),entry:program(v,entry),both:program(foot,entry)}
-    if(options.proof)lanes.marker=program(v,options.hull?crownControl(f,'marker'):entrySource(prior,true))
+    const foot=canopyVariant(v,'root'),entry=entrySource(f)
+    const lanes={control:program(v,f),root:program(foot,f),entry:program(v,entry),both:program(foot,entry)}
+    if(options.proof)lanes.marker=program(v,entrySource(f,true))
     for(const s of shaders.values())gl.deleteShader(s)
     trace.programs.push({attributes,uniforms:uniforms.length,vertex:v.length,fragment:f.length,
       root:foot.length,entry:entry.length})
@@ -229,11 +199,8 @@ export function installCost(options,entrySource,canopyVariant,replayOrder,depthR
     check(driver===gl,'Changed GL context')
     check(!gl.getError()&&!gl.isContextLost(),'Error before canopy replay')
     const row={index,sequence:log.sequence,mode:log.mode,w,h,cards,ms:{},changed:{}}
-    const keys=options.hull?
-      (options.proof?['stock','control','prior','entry','bound','marker']:
-        replayOrder(['stock','prior','entry','bound','repeat','control'],trace.frames.length)):
-      (options.proof?['stock','control','root','entry','both','marker']:
-        replayOrder(['stock','onePixel','root','entry','both','control'],trace.frames.length))
+    const keys=options.proof?['stock','control','root','entry','both','marker']:
+      replayOrder(['stock','onePixel','root','entry','both','control'],trace.frames.length)
     row.order=keys
     try{
       if(!compiled.has(p))compiled.set(p,variants(gl,p,program))
