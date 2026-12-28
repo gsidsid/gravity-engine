@@ -83,10 +83,10 @@ const roadSource=[
 // The actual complete liftcraft surface routine. Supply a neutral finish
 // tile and no registration beneath the probes. No weather or sky bake.
 const airSource=[
-  body,flightOptics,
+  body,
   'vec3 vNormalW,vPositionW,lumenP,lumenN,flightRay; vec4 base,finish,lampOut;',
   'const float size=1.45,serial=7.,seconds=1.,body=3.,rows=13.;',
-  'const vec4 wear=vec4(.44,.53,.37,.438);',
+  'const vec4 wear=vec4(.44,.53,.37,.438);',flightOptics,
   'vec3 coats[4]=vec3[4](vec3(.32,.22,.069),vec3(.11,.13,.14),vec3(.061),vec3(.14));',
   'vec3 fans[2]=vec3[2](vec3(4.844,4.367,1.61),vec3(-4.327,5.521,2.214));',
   'vec3 plate=vec3(2.35,.68,.56);',

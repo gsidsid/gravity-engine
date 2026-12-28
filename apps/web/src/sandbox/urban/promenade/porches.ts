@@ -266,19 +266,69 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
   const signX = read ? -1.13 : aid ? -0.787 : taps ? 0.712 : 1.047
   const signW = sign.length * 0.31 + 0.47
   const z = v - 0.128
-  box(enamel, signX, signY, z, signW, 0.476, 0.187, 0.036)
-  for (const s of hands)
-    box(nickel, signX + s * (signW * 0.5 - 0.23), head - 0.016, z - 0.125, 0.079, 0.293, 0.211, 0.016)
-  if (level) {
-    box(iron, signX, signY, z + 0.082, signW - 0.154, 0.366, 0.076, 0.02)
-    inscription(g, sign, [signX, signY, z + 0.126], signW - 0.282, 0.296, ink, fine, true)
-    for (const s of hands) {
-      const x = signX + s * (signW * 0.5 - 0.23)
-      if (fine)
-        for (const y of [head + 0.082, head + 0.473])
-          t.pipe(brass, [x, y, z + 0.082], [x, y, z + 0.101], 0.026, 7)
+  // Clamp each carrier to the actual height of its weather lip. The
+  // winter shelter has a deep snow return above the sign, the refill
+  // trough has a low horizontal eave below it.
+  const lip = head + (read ? .438 : taps ? .079 : aid ? .213 : snow ? .72 : .44)
+  const rim = read ? 1.041 : taps ? 1.278 : aid ? 1.314 : 1.041
+  for (const s of hands) {
+    const x = signX + s*(signW*.5-.23)
+    const height = Math.abs(lip-signY)
+    box(nickel,x,lip,(z+rim)*.5-.059,.084,.087,z-rim+.074,.009)
+    box(iron,x,(lip+signY)*.5,z-.086,.063,height+.067,.079,.008)
+    if (fine) {
+      box(brass,x,lip,rim-.025,.122,.097,.084,.007)
+      for (const side of hands) {
+        const u = x+.044*side
+        t.pipe(iron,[u,lip,rim+.003],[u,lip,rim+.024],.009,6)
+      }
     }
-  } else box(ink, signX, signY, z + 0.095, signW * 0.7, 0.089, 0.015)
+  }
+  // Archive letters sit in a narrow folded channel. Utility cabinets
+  // get a spigot and drip lip. The aid marker has a projecting blade
+  // perpendicular to the door, readable from along the pavement.
+  box(enamel, signX, signY, z, signW, read ? .407 : .476, .187, taps ? .027 : .008)
+  box(iron, signX, signY, z+.082, signW-.148, .357, .076, .006)
+  inscription(g, sign, [signX, signY, z+.126], signW-.282, .296, ink, fine, true, 0, theme)
+  if (read) {
+    for (const s of hands) {
+      box(nickel,signX,signY+.211*s,z+.037,signW+.026,.031,.166,.005)
+      if (level) box(brass,signX+s*(signW*.5-.039),signY,z+.1,.055,.389,.036,.003)
+    }
+  } else if (aid) {
+    const x = signX+signW*.5+.011
+    box(enamel,x,signY,z-.095,.133,.469,.366,.008)
+    if (level) for (const s of hands) {
+      const a = x+s*.068
+      box(ink,a,signY,z-.095,.014,.264,.086)
+      for (const hand of hands)
+        box(ink,a,signY,z-.095+hand*.087,.014,.086,.088)
+    }
+  } else if (taps) {
+    box(nickel,signX,signY-.215,z+.093,signW-.036,.027,.066,.004)
+    if (level) for (const s of hands) {
+      const x = signX+s*(signW*.5-.018)
+      t.pipe(brass,[x,signY-.194,z],[x,signY+.204,z],.058,side)
+      if (fine) for (const hand of hands)
+        t.pipe(iron,[x,signY+hand*.134-.014,z],[x,signY+hand*.134+.014,z],.063,14)
+    }
+  } else {
+    box(nickel,signX,signY+.213,z+.019,signW+.065,.029,.211,.005)
+    if (level) for (const s of hands) {
+      const x = signX+s*(signW*.5-.041)
+      box(seal,x,signY,z+.092,.052,.312,.021)
+      if (fine) for (let i=0;i<6;i++)
+        box(nickel,x,signY-.119+i*.047,z+.105,.048,.014,.017)
+    }
+  }
+  if (fine) for (const s of hands) {
+    const x = signX+s*(signW*.5-.23)
+    for (const hand of hands) {
+      const y = signY+hand*(read ? .191 : .199)
+      t.pipe(brass,[x,y,z+.081],[x,y,z+.119],.014,9)
+      t.pipe(seal,[x,y,z+.117],[x,y,z+.121],.006,6)
+    }
+  }
   if (!level) {
     for (const [id, x, z] of parts) {
       const bench = id.includes('bench')

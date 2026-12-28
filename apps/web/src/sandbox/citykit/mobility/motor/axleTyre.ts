@@ -1,7 +1,7 @@
 import { metal } from '../../../port/metalwork'
-import { type V, tau, add, mul, unit } from '../../../vessel/geometry'
+import { type V, type Coating, tau, add, mul, unit, sub, cross, dot } from '../../../vessel/geometry'
 import type { Wheel } from './axle'
-import { mix, sheet } from './die'
+import { mix } from './die'
 
 const web=metal.elastic(0x171919),groove=metal.elastic(0x101314)
 const land=metal.elastic(0x292b2a),heel=metal.elastic(0x222423)
@@ -19,11 +19,35 @@ const quarry={
 }
 type Compound=typeof mountain
 
+// Four triangles share six control points across the crown. Leave the
+// side edges of each groove sharp while blending the normal over the roll
+// into the sidewall. The leading and trailing creases keep their own rows.
+const patch=[[0,1,3],[3,1,4],[1,2,4],[4,2,5]]
+function tread(q:Wheel,points:V[],paint:Coating) {
+  const {t}=q
+  const sum:V[]=points.map(()=>[0,0,0])
+  const normals=patch.map(([a,b,c])=>{
+    const n=unit(cross(sub(points[c],points[a]),sub(points[b],points[a])))
+    sum[a]=add(sum[a],n)
+    sum[b]=add(sum[b],n)
+    sum[c]=add(sum[c],n)
+    return n
+  })
+  const basis=sum.map(unit)
+  if(patch.some((face,i)=>face.some(k=>dot(normals[i],basis[k])<.58))){
+    for(const [i,face] of patch.entries())t.face(face.map(k=>points[k]),paint,normals[i])
+    return
+  }
+  const start=t.pos.length/3
+  for(let i=0;i<6;i++)t.vertex(points[i],basis[i],paint)
+  for(const [a,b,c] of patch)t.idx.push(start+a,start+b,start+c)
+}
+
 // Tread sipes are valleys in the actual shoulder rubber. Both circumferential
 // edges are straight subdivisions of the adjacent ring chords. A second set
 // of raised tread tiles would float above the flats of the rolling polygon.
 function shoulder(q:Wheel,x:number,compound:Compound){
-  const {b,n,s,at,axis}=q,angle=tau/n
+  const {b,n,s,at}=q,angle=tau/n
   const cold=b.theme==='ice',grit=b.theme==='badlands'
   const run=cold?.32:grit?.41:.257
   const bite=cold?.022:grit?.029:.016
@@ -38,11 +62,8 @@ function shoulder(q:Wheel,x:number,compound:Compound){
       const v=mix(first,last,f),w=mix(lo,hi,f)
       const drop=f<run?bite:0
       const k=ridge(j+f,drop)
-      const ink=f<1?(drop?groove:web):j%11===3?compound.rubbed:compound.belt
-      const t=(j+f)*angle
-      const out:V=[.5*s,Math.cos(t),s*Math.sin(t)]
-      sheet(b,ink,p,v,k,h,out)
-      sheet(b,f===1?(j%13===0?compound.load:compound.belt):groove,h,k,w,r,axis[0])
+      const ink=f<1?(drop?groove:web):j%13===0?compound.load:j%11===3?compound.rubbed:compound.belt
+      tread(q,[p,h,r,v,k,w],ink)
       p=v;h=k;r=w
     }
   }

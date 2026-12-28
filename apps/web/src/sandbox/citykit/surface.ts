@@ -88,8 +88,8 @@ export function finishedWorks(w: Works, theme: PortTheme, id: string): Works {
   }
   // Ranges are accumulated lazily. Keep them on the owner's mesh so the
   // very first heated surface survives a draw-scoped or nested finish.
-  return Object.create(w, {
+  return specify(Object.create(w, {
     g: { value: shell },
     heatedFloor: { value: (create: () => void) => w.heatedFloor(create) },
-  })
+  }),theme)
 }

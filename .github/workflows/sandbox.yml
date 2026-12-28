@@ -1,4 +1,4 @@
-name: Capital kerboptic study
+name: Capital kerbletter study
 on:
   workflow_dispatch:
 permissions:
@@ -83,10 +83,20 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/coachvisibility.mjs 2>&1|tee visibility.txt
+      - name: Trade
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
+      - name: Type
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerboptic
+          name: kerbletter
           retention-days: 2
           path: |
             *.txt
