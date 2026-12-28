@@ -1,3 +1,4 @@
+import { vergeExamples } from './streetside/verge.ts'
 import { serviceExamples } from './streetside/register.ts'
 import { serviceDecks } from './serviceDecks.ts'
 import { districtExamples } from './districts.ts'
@@ -54,6 +55,7 @@ const examples: CityExample[] = [
   ...districtExamples,
   ...serviceDecks,
   ...serviceExamples,
+  ...vergeExamples,
   {
     name: 'Arrival court under the return mains',
     placements: [
