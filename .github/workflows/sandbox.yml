@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Compare lighting paths in motion with a fixed full-resolution world and output (${{ github.run_number }})
+run-name: Separate display callback pacing from scene submission and GPU cost (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -16,14 +16,15 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [time-street,time-forest,time-dune,photo-street,photo-forest,photo-dune]
+        course: [normal-dune,normal-street,headed-dune,normal-forest,unpaced-dune,plots]
     env:
-      LABEL: lighting-${{ matrix.course }}
+      LABEL: cadence-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 4
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -48,22 +49,22 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{optics-study,path-grid}.test.mjs
-          site="${COURSE#*-}"
-          extra=
-          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
-          bad=0
-          for mode in timed zoom;do
-            opt=
-            if [[ "$mode" == zoom ]];then opt="--zoom --reverse";fi
-            args=
-            if [[ "$COURSE" == time-* ]];then
-              args="--timed --steps 80 --warm 32"
-              if [[ "$mode" == timed ]];then args="$args --gpu";fi
-            fi
-            node scripts/flight-study/path-grid.mjs "$dir" "$site" "$out/$mode" --channel chrome --grids 3,4 $args $extra $opt || bad=1
-          done
-          exit "$bad"
+          case "$COURSE" in
+            plots)
+              git show 7edd889bd2aca363486ec4bf9c9755bf4e207842:apps/web/src/sandbox/genesis/pasture.ts > "$RUNNER_TEMP/stock.ts"
+              node src/sandbox/genesis/pasture-native.mjs "$dir" "$RUNNER_TEMP/stock.ts" "$RUNNER_TEMP/packets.jsonl" --site city --channel chrome --seconds 12 |tee "$out/replay.log"
+              ;;
+            *)
+              site="${COURSE#*-}"
+              extra=
+              if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
+              case "$COURSE" in
+                headed-*) extra="--headed $extra";;
+                unpaced-*) extra="--unpaced $extra";;
+              esac
+              node scripts/flight-study/pace.mjs "$dir" "$site" "$out/clock" --channel chrome --n 90 $extra
+              ;;
+          esac
       - if: always()
         uses: actions/upload-artifact@v7
         with:

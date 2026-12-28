@@ -121,8 +121,13 @@ for (const job of jobs) {
   assert.deepEqual(replay(stock, job), answer, 'Stock replay mismatch ' + key + ' ' + q.id)
   assert.deepEqual(replay(candidate, job), answer, 'Candidate mismatch ' + key + ' ' + q.id)
 }
-assert.ok(jobs.some(j => j.kind === 'survey'))
-console.log(JSON.stringify({ packets: jobs.length, counts, note: 'Worker wall ms from capture, excluding unfinished jobs and litter.' }))
+// A paved runway can have only far plots. Keep such captures as exact
+// replay evidence for those jobs, never for an unobserved chart kernel.
+assert.ok(jobs.length, 'No completed plant packets')
+const surveys = jobs.filter(j => j.kind === 'survey').length
+if (values.site === 'dune') assert.ok(surveys, 'Bare-ground study requires completed charts')
+console.log(JSON.stringify({ packets: jobs.length, surveys, counts,
+  note: 'Worker wall ms from capture, excluding unfinished jobs and litter.' }))
 const timings = []
 for (const worker of [stock, candidate, candidate, stock]) {
   const start = performance.now()
