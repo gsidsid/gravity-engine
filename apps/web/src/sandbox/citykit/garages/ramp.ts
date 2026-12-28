@@ -151,10 +151,14 @@ export function roads(b:Yard){
     box(seal,x,landing+.094,v-.994,2.586,.209,.301,.041)
     if(fine)for(const s of sides)box(ochre,x+s*.871,landing+.173,v-1.123,.37,.061,.076)
   }
-  // Plate above the lower entrance. The underside picks out the walking
-  // route, with no posts, pipes or knees in its 6.4 metre opening.
-  for(const s of sides){
-    strip(s===1?ochre:paper,s*2.663,0,.044,.119,2*v)
-    if(fine)for(let j=0;j<11;j++)strip(nickel,s*2.37,(v-1.7)*(j/5-1),.043,.377,.074)
+  // Both side entrances cross the inlaid stripes. Carry the substrate's
+  // heat up through the 5 mm strip and studs in the covered public aisle.
+  const inlay=()=>{
+    for(const s of sides){
+      strip(s===1?ochre:paper,s*2.663,0,.044,.119,2*v)
+      if(fine)for(let j=0;j<11;j++)strip(nickel,s*2.37,(v-1.7)*(j/5-1),.043,.377,.074)
+    }
   }
+  if(b.ice)g.heatedFloor(inlay)
+  else inlay()
 }

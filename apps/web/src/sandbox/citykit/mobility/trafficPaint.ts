@@ -135,7 +135,7 @@ float roadPlume(vec3 p,int job,float grain){
 // adjacent doors on one crown so a building slides along an entire side.
 // The coarse bend of a bonnet is about 12 mm across a 0.78 m half-span.
 // Tool marks die out first. The broad crown remains at traffic scale.
-void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,
+void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacquer,
     inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao){
   float code=-lot-1.,slot=mod(code,64.);
   int job=int(floor(code/64.)),yard=int(floor(slot/21.));
@@ -187,6 +187,9 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,
   bool cargo=job==5&&p.z<.321&&p.y>1.03;
   float target=cargo?.414:stock==69?.337:!enamel?.357:
     job==4?.212:job==0?.237:job==3?.297:job==1?.346:.323;
+  // The production clear coat is registered on the bare panel. Preserve
+  // its measured gloss while applying normal yard film and washing.
+  if(stock==69&&lacquer.x>9.5&&lacquer.x<12.5)target=lacquer.y;
   float cover=clamp(film*1.85,0.,.84);
   float wash=0.;
   if(read>0.)wash=read*(lumenPick(uv*vec2(2.16,4.71)+slot)-.5);

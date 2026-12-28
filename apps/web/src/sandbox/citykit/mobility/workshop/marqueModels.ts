@@ -1,0 +1,40 @@
+import type { Car } from '../../../urban/fleet/schedule'
+import { monocoque } from '../motor/monocoque'
+import { canopy, lining } from './marqueCab'
+import { wheels } from '../motor/wheels'
+import { roadWheels } from './marqueAxle'
+import { salon } from '../motor/salon'
+import { chassis } from './identity'
+import { mounting } from './marqueShell'
+import { coachLamps } from './marqueLighting'
+import { vesper } from './marqueVesper'
+import { nami } from './marqueNami'
+import { d7 } from './marqueD7'
+
+const range=[vesper,nami,d7]
+
+// Kept separable for the tyre sweep probe. Lights and glazing are still
+// the same physical gauge as the running chassis, independent of body.
+export function coachPanels(car:Car,id:number){
+  const model=range[id-10]
+  if(!model || chassis(id)!==car.model)throw Error('Wrong running gear for coach '+id)
+  const {ink,accent}=model
+  const b={...car,ink,accent}
+  canopy(b,id,model)
+  model.paintwork(b)
+  coachLamps(b,id)
+  mounting(b,id)
+}
+
+export function coachbody(car:Car,id:number){
+  const model=range[id-10]
+  if(!model || chassis(id)!==car.model)throw Error('Wrong running gear for coach '+id)
+  const {ink,accent,frame}=model
+  const b={...car,ink,accent,sill:id===12?.261:car.sill}
+  monocoque(b,frame)
+  coachPanels(b,id)
+  salon(b)
+  lining(b,id)
+  if(id===10)wheels(b)
+  else roadWheels(b,id===12)
+}

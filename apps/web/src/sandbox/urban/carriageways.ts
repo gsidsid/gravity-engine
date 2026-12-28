@@ -5,6 +5,7 @@ import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
 import { advance } from '../view/slices'
+import { registerDye, roadDye } from '../citykit/mobility/workshop/dyes'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
 import { rollingContact } from '../citykit/mobility/motor/contact'
 import type { Standing } from '../citykit/garages/parking'
@@ -47,6 +48,7 @@ function* batch(
 ) {
   const g = new Works()
   fleet(g, theme, id, lod)
+  registerDye(g,id)
   const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
   mesh.alwaysSelectAsActiveMesh = true
@@ -76,6 +78,7 @@ function* batch(
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
+    phase[i + 2] = roadDye(id, number)
     demand[i] = track
     demand[i + 1] = p.bend
     demand[i + 2] = p.signal
@@ -91,6 +94,7 @@ function* batch(
     patch.place(matrix,k*16,gauge,0,range)
     const i=k*4
     phase[i]=phase[i+1]=0
+    phase[i+2]=roadDye(id,number,car.showroom===true)
     demand[i]=track
     demand[i+1]=0
     // Traffic signal is signed and at most one. Three opens the parked

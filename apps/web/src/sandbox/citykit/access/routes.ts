@@ -7,6 +7,7 @@ import { courtEntries, type CourtEntry } from '../courtyards/parcels'
 import { postalPlan } from '../courtyards/postSurvey'
 import { branchPlan } from '../branches/survey'
 import { garagePlot, type Driveway } from '../garages/plan'
+import { salesFloor, salesLayout } from '../garages/salesPlan'
 import { reserves } from '../mobility/survey'
 import { plazaPlan } from '../projectors/survey'
 import { retired } from '../projectors/plan'
@@ -208,6 +209,14 @@ function plan(city:Capital,w:Ward){
       if(branch?.i===index)for(const e of branch.room.gates)gate(e,'branch')
       if(garage?.i===index){
         const {x,edge,side,half}=garage
+        if(salesFloor(family,garage.variant)){
+          const {gate:entry,mullions}=salesLayout(family)
+          gate(entry,'door')
+          // A clear view across the low sill from the through-walk.
+          // Leave the outer kerb available to lights and transit stops.
+          const left=mullions[0],right=mullions[mullions.length-1]
+          net.clear.push({x:a[0]-side*(left+right)*.5,z:side*(edge-1.81),u:(right-left)*.5,v:1.81})
+        }
         net.openings.push({x,edge,side,half})
         record('garage','drive',half-.81,[[x,side*edge],[x,side*way]])
       }
