@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Gravity • Capital roads and terminals</title>
+<style>
+:root{--bg:#101315;--fg:#e5e7e6;--ink:#a7b2b4;--rim:#364146;--dark:#171c1f;--accent:#deb578;
+font:15px/1.48 "Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--fg)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1900px}h1,h2,p,figure{margin:0}h1{font-size:clamp(17px,2vw,25px);font-weight:500;letter-spacing:-.035em}
+header,section,.controls,footer,.tools,#region{display:flex;align-items:center;gap:1rem;justify-content:space-between}
+header,footer{padding:15px clamp(12px,2.3vw,40px);border-bottom:1px solid var(--rim);flex-wrap:wrap}
+header b{letter-spacing:.1em;font-size:12px;color:var(--accent)}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(234px,21vw,356px);gap:clamp(16px,2vw,32px);padding:1rem clamp(12px,2.3vw,40px) 2rem}
+#gallery{min-width:0}#region{gap:0}
+button,select,a,.badge{appearance:none;font:inherit;line-height:1.3;color:inherit;background:transparent;border:none;padding:.55rem .85rem;text-decoration:none;border-radius:0}
+button,a,select{cursor:pointer}button:disabled{opacity:.4;cursor:default}button,a{transition:color .12s,background .12s}
+a,button,select{border:1px solid var(--rim)}button:hover:not(:disabled),a:hover{background:#2c3437;color:#fff}button[aria-pressed=true],button[aria-pressed=true]:hover:not(:disabled){background:var(--accent);color:#0e1518;border-color:var(--accent);font-weight:600}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#frame{position:relative;aspect-ratio:16/9;isolation:isolate;background:#080a0b;outline:1px solid var(--rim);overflow:hidden;user-select:none}
+#frame img{position:absolute;width:100%;height:100%;object-fit:contain;display:block;inset:0;pointer-events:none}
+#start{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#frame label{position:absolute;inset:0;cursor:col-resize}
+#handle{position:absolute;left:var(--split);width:2px;top:0;bottom:0;background:#fffe;box-shadow:0 0 4px #0008;pointer-events:none}
+#handle::before{content:'‹  ›';position:absolute;top:48%;left:0;transform:translate(-50%,-50%);width:2.3rem;text-align:center;background:#141a1fdc;height:2.3rem;line-height:2.2rem;border:1px solid #fffffff0;border-radius:50%;font-size:18px}
+#cut{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+#frame:focus-within{outline:2px solid var(--accent)}
+small,.badge,.meta,.chapter,footer{font:12px/1.5 ui-monospace,"SFMono-Regular",Menlo,monospace;color:var(--ink);letter-spacing:.02em}
+.badge{position:absolute;bottom:.7rem;left:.7rem;background:#0b0d10dd;color:#fff;padding:.2rem .5rem;pointer-events:none}
+#l2{left:auto;right:.7rem}
+.controls{margin-top:.9rem;flex-wrap:wrap;gap:8px}
+.tools{flex-wrap:wrap;gap:5px}
+.tools button,.tools a{font-size:13px}
+section{padding:0 0 13px;min-height:52px;gap:12px}
+h2{font-weight:500;font-size:clamp(19px,2.3vw,32px);letter-spacing:-.03em;line-height:1.15}
+#summary{color:var(--ink);font-size:15px;max-width:80ch;margin:.87rem 0}
+#summary + .meta{margin-top:8px;display:block;line-height:1.8}
+#rail{min-width:0;align-self:start;border:1px solid var(--rim);background:var(--dark)}#rail section{padding:13px 14px;border-bottom:1px solid var(--rim)}
+#contents{overflow:auto;max-height:calc(100svh - 182px);overscroll-behavior:contain;scrollbar-color:var(--rim) transparent;scrollbar-width:thin}
+.choice,.choice[aria-pressed=true]{display:flex;text-align:left;width:100%;padding:9px 13px;border:0;border-top:1px solid #262e32;gap:10px;align-items:center;letter-spacing:-.01em;font-size:14px}
+.choice:focus-visible{outline-offset:-2px}
+.choice img{aspect-ratio:16/9;width:clamp(65px,6.1vw,98px);object-fit:cover;flex-shrink:0;background:#080a09}
+.choice small{font-size:10px;display:block;margin-top:5px}
+.choice[aria-pressed=true] small{color:#162427}
+.chapter{margin:0;padding:17px 13px 8px;font-weight:500;text-transform:uppercase;color:var(--accent)}
+#n{white-space:nowrap}#loading{position:absolute;inset:44% 8% auto;color:var(--fg);text-align:center;padding:1rem;background:#111b}
+footer{border-top:1px solid var(--rim);justify-content:flex-start;gap:.65rem}
+footer a{padding:5px 11px}
+#frame [hidden],[hidden]{display:none!important}
+@media(max-width:875px){main{grid-template-columns:1fr;padding-top:12px}header{gap:10px}#region button{font-size:14px;padding:8px 12px}#contents{max-height:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr))}.chapter{grid-column:1/-1}#rail section{min-height:0}.meta,small{font-size:11px}#rail{background:none;border:0}.choice{padding:8px}.choice img{width:78px}.tools button,.tools a{padding:.55rem .65rem}#n{font-size:11px}.badge{font-size:10px}#summary{font-size:14px}}
+</style>
+<body>
+<header><div><b>GRAVITY &nbsp; / &nbsp; HOMEWORLD</b><h1>Capital roads and terminals</h1></div><nav aria-label="City" id="region"></nav></header>
+<main>
+<div id="gallery">
+<section><h2 id="title"></h2><small id="n"></small></section>
+<figure>
+<div id="frame" style="--split:45%">
+<img id="end" alt="">
+<img id="start" alt="">
+<label id="slider" hidden><span id="handle"></span><input type="range" min="0" max="100" value="45" id="cut" aria-label="Comparison divider"></label>
+<small class="badge" id="l1"></small><small class="badge" id="l2"></small>
+<div id="loading" role="status" hidden></div>
+</div>
+<div class="controls">
+<div class="tools"><button id="previous" title="Previous view" aria-label="Previous view">←</button><button id="next" title="Next view" aria-label="Next view">→</button><button id="split">Compare</button></div>
+<div class="tools"><a id="earlier" target="_blank" rel="noopener">Open earlier</a><a id="raw" target="_blank" rel="noopener">Open original ↗</a></div>
+</div>
+<figcaption><p id="summary"></p><small id="meta" class="meta"></small></figcaption>
+</figure></div>
+<aside id="rail"><section><strong>Flight index</strong><small id="count"></small></section><div id="contents"></div></aside>
+</main>
+<footer>Study sheets <a href="wayfinding.png">Lettering proof</a><a href="campaigns.jpg">Billboards</a><a href="arteries.jpg">Port bridges</a><a href="streetscene.jpg">Street works</a><a href="connecting.jpg">Stations</a><a href="gantries.jpg">Early lighting</a></footer>
+<script>
+'use strict';
+const cities=[
+ {id:'range',name:'Range',port:'spaceport',climate:'Alpine',accent:'#99cbb9'},
+ {id:'frost',name:'Frost',port:'snowport',climate:'Ice',accent:'#9ec9e5'},
+ {id:'copper',name:'Copper',port:'dustport',climate:'Badlands',accent:'#e1a677'}
+];
+const cards=[
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "glass-market",
+  "title": "Market interior",
+  "note": "View into a shop at night, including the lights under the canopy.",
+  "id": "after-closing-glass-market"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "glass-display",
+  "title": "Product bay",
+  "note": "Close view of the appliance or industrial part in the front window.",
+  "id": "after-closing-glass-display"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "glass-arcade",
+  "title": "Arcade",
+  "note": "Repeated shop bays along the pedestrian route.",
+  "id": "after-closing-glass-arcade"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "glass-office",
+  "title": "Office light",
+  "note": "Lit and unlit floors in the same facade.",
+  "id": "after-closing-glass-office"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "security-in",
+  "title": "Entry checkpoint",
+  "note": "The inspection area shares light with the lane entrance and the canopy.",
+  "id": "after-closing-security-in"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "toll-in",
+  "title": "Toll reader",
+  "note": "A lane-level view of the reader heads and scanner housings.",
+  "id": "after-closing-toll-in"
+ },
+ {
+  "folder": "After closing",
+  "take": 88,
+  "prev": 87,
+  "right": "Night",
+  "left": "Day",
+  "key": "gantry",
+  "title": "Driving into the light",
+  "note": "Look for changes in asphalt and guardrail brightness as the road passes under a lamp bank.",
+  "id": "after-closing-gantry"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-hire",
+  "title": "Hire car",
+  "note": "A three-quarter front view of the taxi and its lamp carrier.",
+  "id": "street-fleet-fleet-hire"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-shuttle",
+  "title": "Shuttle",
+  "note": "Look across the door guides into the saloon. This capture predates the window precision fix.",
+  "id": "street-fleet-fleet-shuttle"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-reefer",
+  "title": "Cold delivery",
+  "note": "Refrigeration box, insulated module and rear bogie.",
+  "id": "street-fleet-fleet-reefer"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-tractor",
+  "title": "Tractor",
+  "note": "Frame rails, tractor air tanks and the fifth wheel from above.",
+  "id": "street-fleet-fleet-tractor"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-estate",
+  "title": "Estate",
+  "note": "Rear hatch, tail lamps and roof storage.",
+  "id": "street-fleet-fleet-estate"
+ },
+ {
+  "folder": "Street fleet",
+  "take": 86,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fleet-sweeper",
+  "title": "Street sweeper",
+  "note": "Brush, pickup and hopper at working height.",
+  "id": "street-fleet-fleet-sweeper"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "slip",
+  "title": "Exit lane",
+  "note": "Compare the face of the exit sign at the same road position. This pass still uses the original cut lettering.",
+  "id": "highway-details-slip"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "limit-70",
+  "title": "70 advisory",
+  "note": "Look at the numeral shapes and the pair of chevrons before the bend.",
+  "id": "highway-details-limit-70"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "limit-50",
+  "title": "50 advisory",
+  "note": "The sign marks two successive changes of direction.",
+  "id": "highway-details-limit-50"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "port",
+  "title": "Port turn",
+  "note": "The route badge sits above the blue directional field.",
+  "id": "highway-details-port"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "signal",
+  "title": "Above the lane",
+  "note": "The driver’s view of the main port trunk.",
+  "id": "highway-details-signal"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "chevrons",
+  "title": "Outside the bend",
+  "note": "A single chevron shows the edge of the lane against the drop beyond.",
+  "id": "highway-details-chevrons"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "bend",
+  "title": "First reading",
+  "note": "A longer approach to the first turn with the carriageway in view.",
+  "id": "highway-details-bend"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "coping",
+  "title": "At rail height",
+  "note": "Compare the joints, raised reflector and finish below the guardrail.",
+  "id": "highway-details-coping"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "long-rail",
+  "title": "Guardrail profile",
+  "note": "View down a long span. Inspect the top edge of the rail as it curves.",
+  "id": "highway-details-long-rail"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "edge",
+  "title": "Outer edge",
+  "note": "Look behind the parapet for the rail supports and bracket spacing.",
+  "id": "highway-details-edge"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "sweep",
+  "title": "Bend from above",
+  "note": "An aerial check of lane alignment, light spacing and the road’s support structure.",
+  "id": "highway-details-sweep"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "reverse-road",
+  "title": "Reverse curve",
+  "note": "Successive transitions through the interchange at flight height.",
+  "id": "highway-details-reverse-road"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": [
+   "district-2-warning",
+   null,
+   "district-1-warning"
+  ],
+  "title": "Regional warning",
+  "note": "An approach to an outlying settlement.",
+  "id": "highway-details-district-2-warning"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": [
+   "district-1-lift",
+   null,
+   "district-1-lift"
+  ],
+  "title": "District lift",
+  "note": "Regional access from the carriageway to the raised deck.",
+  "id": "highway-details-district-1-lift"
+ },
+ {
+  "folder": "Highway details",
+  "take": 89,
+  "prev": 90,
+  "right": "Night",
+  "left": "Day",
+  "key": "grand",
+  "title": "Spaceport skyline",
+  "note": "Compare the port silhouette and the extent of lighting from above.",
+  "id": "highway-details-grand"
+ },
+ {
+  "folder": "Night shift",
+  "take": 88,
+  "prev": 0,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "repairs",
+  "title": "Shoulder closure",
+  "note": "Warning lenses and the light on the nearby barrier.",
+  "id": "night-shift-repairs"
+ },
+ {
+  "folder": "Night shift",
+  "take": 88,
+  "prev": 0,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "crown",
+  "title": "Lighting from above",
+  "note": "Check where the carriageway falls into shadow between fixtures.",
+  "id": "night-shift-crown"
+ },
+ {
+  "folder": "Night shift",
+  "take": 88,
+  "prev": 0,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "grand",
+  "title": "City light",
+  "note": "View across the terminal deck after dark.",
+  "id": "night-shift-grand"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "gantry",
+  "title": "Lamp reach",
+  "note": "Look along the lane for the change in pavement illumination below each bank of lamps.",
+  "id": "road-lighting-gantry"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "crew",
+  "title": "At the guardrail",
+  "note": "Compare the illuminated road texture and the concrete beside the lane.",
+  "id": "road-lighting-crew"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "crown",
+  "title": "From above",
+  "note": "The top of a shielded fixture stays dark. Look for the pool below and for gaps between adjacent spans.",
+  "id": "road-lighting-crown"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "security-in",
+  "title": "Security checkpoint",
+  "note": "A driver’s view of the illuminated inspection lanes and the painted lane arrows.",
+  "id": "road-lighting-security-in"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "toll-air",
+  "title": "Reader bridge",
+  "note": "The free-flow reader sits across both carriageways before the inspection point.",
+  "id": "road-lighting-toll-air"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "toll-in",
+  "title": "Toll lanes",
+  "note": "Approach the reader at road level. The canopy lights and lane signals are separate fittings.",
+  "id": "road-lighting-toll-in"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "repairs",
+  "title": "Shoulder closure",
+  "note": "Compare the red barrier lamp, the pattern of reflectors and the adjacent asphalt.",
+  "id": "road-lighting-repairs"
+ },
+ {
+  "folder": "Road lighting",
+  "take": 85,
+  "prev": 79,
+  "right": "Night",
+  "left": "Earlier",
+  "key": "lighting",
+  "title": "Cutoff housings",
+  "note": "View of the fixture, protective grille and beam from below.",
+  "id": "road-lighting-lighting"
+ },
+ {
+  "folder": "Port approach",
+  "take": 80,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "suspension",
+  "title": "Port bridge",
+  "note": "Range uses stay cables and anchor frames. Frost encloses the deck against wind and snow. Copper exposes the steel trusses and machinery.",
+  "id": "port-approach-suspension"
+ },
+ {
+  "folder": "Port approach",
+  "take": 80,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "orbital",
+  "title": "Inner ring",
+  "note": "The approach at height, looking back at the bridge as it crosses the district.",
+  "id": "port-approach-orbital"
+ },
+ {
+  "folder": "Port approach",
+  "take": 80,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "mergers",
+  "title": "Interchange",
+  "note": "The distributor connects the main port approach to the elevated network.",
+  "id": "port-approach-mergers"
+ },
+ {
+  "folder": "Port approach",
+  "take": 80,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "fork",
+  "title": "Junction from above",
+  "note": "Follow the feeder to the main span. The nearby transfer gives vehicles access to the lower road system.",
+  "id": "port-approach-fork"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": [
+   "works-mains",
+   "works-rail",
+   "works-feeder"
+  ],
+  "title": "Work zone",
+  "note": "Range has a pipe repair, Frost has a barrier replacement, and Copper has a feeder renewal.",
+  "id": "street-maintenance-works-mains"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": [
+   "crews-drain",
+   "crews-mains",
+   "crews-paving"
+  ],
+  "title": "Inside the enclosure",
+  "note": "Service tools, removable pavement, temporary supports and parts waiting for installation.",
+  "id": "street-maintenance-crews-drain"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "intersection",
+  "title": "Street plan",
+  "note": "The link from the district road into a marked crossing.",
+  "id": "street-maintenance-intersection"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "zebra",
+  "title": "Crossing",
+  "note": "The raised kerb, painted bars, stud spacing and contact between surfaces seen from a pedestrian’s height.",
+  "id": "street-maintenance-zebra"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "median",
+  "title": "Lane wear",
+  "note": "Study the abrasion of the paint, the reflectors and where tyres have worn through the lane surface.",
+  "id": "street-maintenance-median"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "stop",
+  "title": "Approach to a stop",
+  "note": "How the stop line, road studs and pedestrian route read along the street.",
+  "id": "street-maintenance-stop"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "headhouse",
+  "title": "Street station",
+  "note": "A street entrance to the transfer network.",
+  "id": "street-maintenance-headhouse"
+ },
+ {
+  "folder": "Street maintenance",
+  "take": 83,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "home",
+  "title": "Home entrance",
+  "note": "The connection from a building frontage to the street.",
+  "id": "street-maintenance-home"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "taxi-basin",
+  "title": "Landing stands",
+  "note": "Aerial view of local passenger stands and the terminal beyond.",
+  "id": "liftcraft-and-metro-taxi-basin"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "taxi-wide",
+  "title": "Liftcraft profile",
+  "note": "One parked vehicle on its landing gear, beside the boarding routes.",
+  "id": "liftcraft-and-metro-taxi-wide"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "taxi-high-quarter",
+  "title": "At the gate",
+  "note": "The upper faces of the fans, the landing marks and the boarding equipment.",
+  "id": "liftcraft-and-metro-taxi-high-quarter"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "taxi-power",
+  "title": "Engine housing",
+  "note": "The outboard face of the lift unit, the position lamp and the mounting frame.",
+  "id": "liftcraft-and-metro-taxi-power"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "taxi-stairs",
+  "title": "Boarding route",
+  "note": "Look from the lower stairs back at the passenger hatch and the power isolation controls.",
+  "id": "liftcraft-and-metro-taxi-stairs"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "airlock",
+  "title": "Protected walkway",
+  "note": "From the stand into the terminal through the enclosed link.",
+  "id": "liftcraft-and-metro-airlock"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "transfer",
+  "title": "To the metro",
+  "note": "The platform entrance, the transfer bank and wayfinding from the concourse.",
+  "id": "liftcraft-and-metro-transfer"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "concourse",
+  "title": "Station concourse",
+  "note": "A passenger’s view down the station spine.",
+  "id": "liftcraft-and-metro-concourse"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "changing",
+  "title": "Suit services",
+  "note": "Access for maintenance equipment at the station edge.",
+  "id": "liftcraft-and-metro-changing"
+ },
+ {
+  "folder": "Liftcraft and metro",
+  "take": 84,
+  "prev": 0,
+  "right": "Day",
+  "left": "Earlier",
+  "key": "repair",
+  "title": "Workshop",
+  "note": "A service bay beside the transfer concourse.",
+  "id": "liftcraft-and-metro-repair"
+ }
+];
+
+const $=id=>document.getElementById(id);
+const label=(n,attr)=>'Pass '+n+' · '+attr;
+let city=0,row=0,rows=[],compare=false,rev=0;
+const viewKey=(r,i)=>Array.isArray(r.key)?r.key[i]:r.key;
+function frame(r,n,tag=viewKey(r,city)){
+ const s=cities[city];
+ const file=tag==='grand'||tag.startsWith('fleet-')?tag:s.id+'-'+tag;
+ return 'flight'+n+'/'+s.port+'/'+s.port+'/'+file+'.jpg';
+}
+function state(){
+ const v=location.hash.slice(1).split('/');
+ const i=cities.findIndex(c=>c.id===v[0]);
+ city=i<0?0:i;
+ rows=cards.filter(r=>viewKey(r,city));
+ const k=rows.findIndex(r=>r.id===v[1]);
+ row=k<0?0:k;
+ compare=v[2]==='compare'&&!!rows[row].prev;
+}
+function link(){
+ history.replaceState(null,'','#'+cities[city].id+'/'+rows[row].id+(compare?'/compare':''));
+}
+function reload(force){
+ const serial=++rev;
+ const r=rows[row],s=cities[city],selected=viewKey(r,city);
+ document.title=r.title+' • '+s.name+' • Gravity';
+ $('title').textContent=r.title;
+ $('n').textContent=String(row+1).padStart(2,'0')+' / '+String(rows.length).padStart(2,'0');
+ $('summary').textContent=r.note;
+ $('meta').textContent=s.name+'  /  '+s.climate+'  ·  '+r.folder+'  ·  '+(compare?r.prev+' → ':'')+r.take+'  ·  Flight client, original framing and exposure';
+ const current=frame(r,r.take),prior=r.prev?frame(r,r.prev,r.before||selected):'';
+ $('raw').href=current;
+ $('earlier').hidden=$('split').hidden=!r.prev;
+ $('earlier').href=prior;
+ $('earlier').textContent=r.prev?'Open '+(r.left||'earlier').toLowerCase():'';
+ $('split').textContent=compare?'Single view':'Compare';
+ $('split').setAttribute('aria-pressed',String(compare));
+ $('slider').hidden=$('start').hidden=$('l1').hidden=$('l2').hidden=!compare;
+ $('l1').textContent=label(r.prev,r.left||'Earlier');
+ $('l2').textContent=label(r.take,r.right||'Revised');
+ $('loading').hidden=true;
+ const items=[['end',current,r.right||'Revised']];
+ if(compare)items.push(['start',prior,r.left||'Earlier']);
+ for(const [id,src,description] of items){
+   const img=$(id);
+   img.alt=s.name+' · '+r.title+' · '+description;
+   img.onerror=()=>{if(rev!==serial)return;$('loading').textContent='Image unavailable. Keep the flight folders beside this file.';$('loading').hidden=false;};
+   img.src=src;
+ }
+ $('count').textContent=rows.length+' views';
+ if(force){
+   document.documentElement.style.setProperty('--accent',s.accent);
+   $('contents').replaceChildren();
+   let group='';
+   for(const [i,card] of rows.entries()){
+     if(group!==card.folder){
+       group=card.folder;
+       const head=document.createElement('h3');
+       head.textContent=group;head.className='chapter';$('contents').append(head);
+     }
+     const button=document.createElement('button');
+     button.className='choice';
+     button.id='v'+i;
+     const thumb=new Image();
+     thumb.loading='lazy';thumb.alt='';thumb.src=frame(card,card.take);
+     const meta=document.createElement('small'),name=document.createElement('span');
+     meta.textContent=(card.prev?'⇆  ':'')+card.take+'  ·  '+(card.right||'In game');
+     name.textContent=card.title;name.append(meta);
+     button.append(thumb,name);button.onclick=()=>select(i,true);
+     $('contents').append(button);
+   }
+ }
+ for(const [i,btn] of Array.from($('region').children).entries())btn.setAttribute('aria-pressed',String(i===city));
+ for(let i=0;i<rows.length;i++)$('v'+i).setAttribute('aria-pressed',String(row===i));
+ const box=$('contents'),rect=box.getBoundingClientRect(),active=$('v'+row).getBoundingClientRect();
+ if(box.scrollHeight>box.clientHeight&&(active.top<rect.top||active.bottom>rect.bottom))
+   box.scrollTop+=active.top-rect.top-.36*box.clientHeight;
+ $('cut').setAttribute('aria-valuetext',$('cut').value+' percent '+(r.left||'earlier'));
+}
+function select(i,go=false){
+ row=(i+rows.length)%rows.length;
+ compare=compare&&!!rows[row].prev;
+ reload(false);link();
+ if(go&&matchMedia('(max-width:875px)').matches)$('gallery').scrollIntoView({block:'start'});
+}
+for(const [i,c] of cities.entries()){
+ const b=document.createElement('button');b.textContent=c.name;
+ b.onclick=()=>{
+   const key=rows[row].id;city=i;rows=cards.filter(r=>viewKey(r,i));
+   row=Math.max(0,rows.findIndex(r=>r.id===key));
+   compare=compare&&!!rows[row].prev;reload(true);link();
+ };$('region').append(b);
+}
+$('previous').onclick=()=>select(row-1);
+$('next').onclick=()=>select(row+1);
+$('split').onclick=()=>{if(!rows[row].prev)return;compare=!compare;reload(false);link();};
+$('cut').oninput=()=>{
+ $('frame').style.setProperty('--split',$('cut').value+'%');
+ $('cut').setAttribute('aria-valuetext',$('cut').value+' percent '+(rows[row].left||'earlier'));
+};
+addEventListener('keydown',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches('input'))return;
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select(row+(e.key==='ArrowRight'?1:-1));}
+ if(e.key==='c')$('split').click();
+});
+addEventListener('hashchange',()=>{state();reload(true);});
+state();reload(true);
+</script>
+</body>
+</html>
