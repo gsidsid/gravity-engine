@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
+import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
 import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
@@ -18,10 +19,11 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
-  gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
-const dpr=+(o.dpr??1),timeGPU=!!o.gpu
+const dpr=+(o.dpr??1),timeGPU=!!(o.gpu||o.passes)
+assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
 const speed=+(o.speed||equipment('kestrel').airControl.disengageAboveMps)
@@ -62,7 +64,7 @@ if(o['survey-track']!==undefined)assert(handoffs&&Array.isArray(track)&&track.le
   'Use --handoffs and 1 to 4 [waypoint,east,south] triples on the 128 m grid')
 const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
-const settings={cameraMode,handoffs,track,dpr,timeGPU,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={cameraMode,handoffs,track,dpr,timeGPU,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -73,7 +75,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0
   if(track){
@@ -228,7 +230,10 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
     if(telemetry.done||finished)return
     const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
     if(canvas.dataset.state!=='ready')return gpuTime?.end()
-    if(timer&&!telemetry.gpu)gpuTime=timer(f.scene.getEngine()._gl,telemetry.gpu={})
+    if(timer&&!telemetry.gpu){
+      const t=timer(f.scene.getEngine()._gl,telemetry.gpu={})
+      gpuTime=passTimer?passTimer(t,sections,window,telemetry.gpu):t
+    }
     const r={}
     gpuTime?.end(r)
     const tiles=scene?.auditTiles
@@ -421,7 +426,7 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
 async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
+  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
@@ -437,7 +442,8 @@ async function flight(site,n){
     const port=!!portOf(site.split('&')[0])
     const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
-      (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')
+      (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
+      (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
@@ -487,6 +493,11 @@ async function flight(site,n){
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
     if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0&&!f.hold&&f.handoff!=='after').length !== path.length))
       errors.push('Flight ended before covering the complete route')
+    if(o.passes){
+      if(!report.gpu?.supported)errors.push('GPU timing unavailable')
+      else if(!report.gpu.boundaries)errors.push('No pass markers observed. Build the fixture with --passes.')
+      else report.gpu.passes=passSummary(frames)
+    }
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
     if(gpu.length)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})

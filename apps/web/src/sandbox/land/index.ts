@@ -751,6 +751,7 @@ export function createLand(
      * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
+      growth?.course(velocity)
       const relaid = fit()
       followDetail()
       boulders?.update(eye, pixel)

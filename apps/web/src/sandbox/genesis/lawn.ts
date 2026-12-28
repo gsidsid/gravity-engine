@@ -1,6 +1,8 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -21,6 +23,7 @@ import { fading, reach as projects } from '../view/detail'
 import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
+import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
@@ -881,6 +884,29 @@ export function chartRank(
   return core ? 7 + off / side : rank + 500
 }
 
+// A gap between plots releases the last submesh's program even though the
+// lawn is still in view. Hold one cache reference per actual shader until
+// the last survey on this terrain retires. Meshes, VAOs and all material
+// bindings still belong to the individual plots and surveys.
+const lawnPrograms = sharedSurvey((scene: Scene) => {
+  const held = new Set<Effect>()
+  return {
+    keep({ effect }: { effect: Effect }) {
+      if (held.has(effect) || effect.isDisposed) return
+      // Babylon's createEffect acquires a reference on an exact cache hit.
+      const acquired = scene.getEngine().createEffect(
+        effect.name, effect.getAttributesNames(), effect.getUniformNames(), effect.getSamplers(), effect.defines,
+      )
+      if (acquired === effect) held.add(effect)
+      else acquired.dispose()
+    },
+    dispose() {
+      for (const effect of held) if (!effect.isDisposed) effect.dispose()
+      held.clear()
+    },
+  }
+})
+
 export function lawn(
   root: TransformNode,
   data: LandData,
@@ -992,6 +1018,10 @@ export function lawn(
   })
   const nearMaterials = [...bladed, litter]
   const materials = [...nearMaterials, ...fields.materials]
+  const programs = lawnPrograms(scene, terrain, data.seed)
+  // A pending survey can be cancelled before its plant generator returns.
+  const retire = root.onDisposeObservable.addOnce(programs.release)
+  for (const m of materials) m.onEffectCreatedObservable.add(programs.value.keep)
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
     const positions: number[] = [],
@@ -1556,6 +1586,8 @@ export function lawn(
       chart.dispose()
       table.dispose()
       for (const m of nearMaterials) m.dispose()
+      root.onDisposeObservable.remove(retire)
+      programs.release()
     },
   }
 }

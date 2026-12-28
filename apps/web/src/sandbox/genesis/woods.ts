@@ -258,14 +258,14 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     approach.post(now, requested, scene.activeCamera?.globalPosition)
     sorting = passage(now, requested)
     const lead = branchLead(now, sorting, requested)
-    awaiting = !!(now.edges && requested && !ordered && !sparse)
+    awaiting = !!(now.edges && requested && !sparse && (!ordered || !covers(ordered, ordered.branchTravel)))
     requested = now
     stats.sorting = true
     sorter.postMessage({ eye: withMargin(sorting), lead } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) {
+      if (sorting && covers(sorting, sorting.branchTravel)) {
         awaiting = false
         survey(data, sorting, true)
       }
@@ -474,6 +474,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     return planting >= 1 && elapsed >= settling ||
       resolved(stands[Math.floor(id / 65536)], id % 65536, planting + lead / settling, elapsed + lead)
   }
+  type Forecast = (x: number, y: number, z: number, height: number) => boolean
+  let needed: Forecast | undefined, resume = false
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
@@ -489,6 +491,10 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       while (cursor < wanted.length && trees.length < batch) {
         const id = wanted[cursor++]
         if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
+        if (needed) {
+          const { r, k } = read(id)
+          if (!needed(r[k], r[k + 1], r[k + 2], r[k + 3])) continue
+        }
         const tree = treeOf(id), cached = packets.get(id, tree)
         // A prior reply can evict this entry before the worker answers.
         // Pin it only for the bounded in-flight list. Even cached work
@@ -739,6 +745,13 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
+    /** Leave the selected set and every resident slot intact. A stop
+     * can reuse the same selection indefinitely, so reconsider deferred
+     * work immediately even if the sorter has no reason to run again. */
+    forecast(use?: Forecast) {
+      resume = !!needed && !use
+      needed = use
+    },
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
       if (!source) stageReady()
@@ -758,12 +771,17 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       latest.gaze.y = gaze.y
       latest.gaze.z = gaze.z
       sort()
+      if (resume) {
+        resume = false
+        cursor = 0
+        ask()
+      }
       const now = [x / branchCell, y / branchCell, z / branchCell, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
       // Reuse a list while it still covers a steady camera. Its worker
       // may have sent the branches but still be ordering the cards.
       else if (reveal && deferred && (!deferred.eye ||
-        ((!sorting || sorting === deferred.eye) && covers(deferred.eye))))
+        ((!sorting || sorting === deferred.eye) && covers(deferred.eye, deferred.eye.branchTravel))))
         survey(deferred.selection, deferred.eye)
       if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return
