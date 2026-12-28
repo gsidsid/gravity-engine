@@ -54,6 +54,7 @@ function seabed(scene: Scene, surface: Elevations, mean: number) {
 export function bathymetry(scene: Scene, water: ShaderMaterial) {
   const empty = RawTexture.CreateRGBATexture(new Uint8Array([0, 0, 0, 0]), 1, 1, scene, false, false)
   let coast: ReturnType<typeof seabed> | undefined, near: typeof coast
+  let pending: { base: Elevations; mean: number } | undefined
   const none = new Vector4()
   function set(name: string, map?: ReturnType<typeof seabed>) {
     water.setTexture(name, map?.texture ?? empty)
@@ -61,20 +62,32 @@ export function bathymetry(scene: Scene, water: ShaderMaterial) {
   }
   set('shelf')
   set('shallows')
+  function shallows(base: Elevations | undefined, mean: number) {
+    const next = base?.east.length ? seabed(scene, base, mean) : undefined
+    set('shallows', next)
+    near?.texture.dispose()
+    near = next
+    pending = undefined
+  }
   return {
-    set(base: Elevations | undefined, mean: number, detail = false) {
-      const next = base?.east.length ? seabed(scene, base, mean) : undefined
+    set(base: Elevations | undefined, mean: number, detail = false, disabled = false) {
       if (detail) {
-        set('shallows', next)
-        near?.texture.dispose()
-        near = next
+        // The water sheet is the only user of this texture. While disabled,
+        // coalesce immutable contact packets. A release cancels immediately.
+        if (disabled && base?.east.length) pending = { base, mean }
+        else shallows(base, mean)
       } else {
+        const next = base?.east.length ? seabed(scene, base, mean) : undefined
         set('shelf', next)
         coast?.texture.dispose()
         coast = next
       }
     },
+    flush() {
+      if (pending) shallows(pending.base, pending.mean)
+    },
     dispose() {
+      pending = undefined
       empty.dispose()
       near?.texture.dispose()
       coast?.texture.dispose()

@@ -1,6 +1,7 @@
 import { goTo } from '../simulation/body.ts'
 import { finish } from '../view/slices.ts'
 import { combine, prepare, type Crop, type Job, type Reply } from './sowing.ts'
+import { buffers as transfer, prepareFloor, type Order } from './plantingLane.ts'
 
 function buffers(crop: Crop) {
   const transfer = [crop.shade.buffer, ...crop.patches.map((p) => p.trees.buffer)]
@@ -14,10 +15,22 @@ function unreadable(): never {
 }
 self.addEventListener?.('messageerror', unreadable)
 
+// Keep only the immutable survey, without the job's climate, previous
+// stand, joining channels or the buffers transferred back to the game.
+function keepFloor({ theme, seed, axis, south, vertices, biomes, soils, wind, globe, summer, sea, place, at, seat }: Job['data']) {
+  let build: ReturnType<typeof prepareFloor> | undefined
+  self.onmessage = ({ data }: MessageEvent<Order>) => {
+    build ??= prepareFloor({ theme, seed, axis, south, vertices, biomes, soils, wind, globe, summer, sea, place, at, seat })
+    const packet = build(data)
+    self.postMessage(packet, { transfer: transfer(packet) })
+  }
+}
+
 self.onmessage = ({ data }: MessageEvent<Job>) => {
   goTo(data.data)
   const crop = finish(prepare(data))
   const { output, inputs } = data
+  if (data.keepFloor) keepFloor(data.data)
   if (output) {
     output.postMessage(crop, buffers(crop))
     self.postMessage({ planted: !!crop.patches.length } satisfies Reply)

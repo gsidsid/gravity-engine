@@ -25,7 +25,7 @@ export type Request = {
 }
 /** Lane zero receives one port per other lane, in survey order. The frame
  * thread sees only the finished crop and early notices for the sheets. */
-export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort }
+export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort; keepFloor?: boolean }
 export type Reply = Crop | { planted: boolean } | { joined: Crop }
 
 /** Plants only consult capitalBoxes(..., true). Keep its local perimeter,
@@ -199,6 +199,7 @@ export function* sow(
   shoots = 0,
   onForest?: () => void,
   previous?: Standing,
+  keepFloor?: (worker: Worker, patches: Crop['patches']) => void,
 ): Slices<Crop> {
   if (!previous?.patches.length && openWater(data, plotSide)) {
     const crop: Crop = { patches: [], bands: [], size: shadeSide, shade: new Uint8Array(shadeSide * shadeSide * 4) }
@@ -233,6 +234,7 @@ export function* sow(
       const request = yield* survey(data)
       if (typeof MessageChannel !== 'undefined')
         for (let lane = 1; lane < lanes; lane++) channels.push(new MessageChannel())
+      const retain = keepFloor && (lanes === 1 || channels.length) ? keepFloor : undefined
       for (let lane = 0; lane < lanes && !failed; lane++) {
         const worker = create()
         workers.push(worker)
@@ -249,7 +251,7 @@ export function* sow(
             if (lane) worker.terminate()
             return
           }
-          worker.terminate()
+          if (lane || !retain) worker.terminate()
           if ('joined' in data) {
             crops[0] = data.joined
             done = lanes
@@ -268,6 +270,7 @@ export function* sow(
         if (failed) break
         const job: Job = { data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
           atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots }
+        if (retain && !lane) job.keepFloor = true
         const transfer: Transferable[] = copy.transfer
         if (channels.length) {
           if (lane) {
@@ -285,6 +288,15 @@ export function* sow(
         resume = resumeOnReply()
         yield wait
         resume = undefined
+      }
+      // Hand off only after the joined batch is complete. Until then all
+      // workers still belong to this generator, including on cancellation.
+      if (retain && !failed && done === lanes && crops.length === 1) {
+        const worker = workers[0]
+        worker.onmessage = worker.onerror = null
+        worker.removeEventListener('messageerror', fail)
+        retain(worker, crops[0].patches)
+        workers.shift()
       }
     } catch {
       // The platform can refuse another worker or reject a clone.

@@ -44,6 +44,8 @@ import { alive, elevation as heightOf, floored, smooth, type LandData } from './
 import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
+import { drawLists, smallSurvey, type Packet } from './plantingLane'
+import { plantingPlan } from './plantingPlan'
 import { inView } from './inview'
 import { branchCone, branchLayers, branchStep } from './branchLayers'
 import { usesPlantLayer } from './standLayers'
@@ -115,6 +117,7 @@ export const stands = assembling(function* (
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
   const lively = !!pipelineOf(scene) && forest
+  let floorPlan: ReturnType<typeof plantingPlan> | undefined
   let source = standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
     (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z, scene.getFrameId())
   const crop = yield* sow(
@@ -127,6 +130,12 @@ export const stands = assembling(function* (
     forest && !sprayPixels ? phyllo : 0,
     lively ? () => { void drawSprigs() } : undefined,
     source,
+    lively && floored(data) && smallSurvey(data) && lawned(scene, climate, data.theme)
+      ? (worker, patches) => {
+          floorPlan = plantingPlan(worker, patches)
+          claim(floorPlan)
+        }
+      : undefined,
   )
   const { patches, shade, size } = crop
   const site = established(patches, data, source?.window)
@@ -543,7 +552,11 @@ export const stands = assembling(function* (
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
   let planted = new Map<number, number>()
-  if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
+  if (hire) {
+    const meter = floorPlan?.stats
+    if (meter) Object.defineProperty(hire.stats, 'floor', { enumerable: true, get: () => ({ ...meter }) })
+    ;(window as unknown as { __grove: unknown }).__grove = hire.stats
+  }
   // Trees that arrive together are taken up together.
   let due = 0
   claim({ dispose() { clearTimeout(due) } })
@@ -645,6 +658,10 @@ export const stands = assembling(function* (
   }
   yield
   const local = nursery(data, friends, !turf)
+  if (floorPlan && (!shelf || !turf || !groundLayer)) {
+    floorPlan.dispose()
+    floorPlan = undefined
+  }
   let outer: ReturnType<typeof extend> | undefined, lastBed = ''
   function* extend(x: number, z: number, range: number) {
     horizon = yield* local.horizon(x, z, range)
@@ -685,6 +702,17 @@ export const stands = assembling(function* (
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
+  function publish(packet: Packet) {
+    const { p, mask } = packet
+    const [flowers, reeds, bracken, debris] = drawLists(packet)
+    brush[4]?.([debris])
+    focus.set(p.x, p.z, maskExtent, 1)
+    shadows.update(mask)
+    crowd.plants = [flowers, reeds, bracken]
+    crowd.reeds = new Set([reeds])
+    gather(here.x, here.y, here.z, true)
+    groves(p.x, p.y, p.z, p.angle)
+  }
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
     here.x = x
@@ -692,6 +720,7 @@ export const stands = assembling(function* (
     here.z = z
     distant(x, z, Math.abs(y - h))
     if (Math.abs(y - h) > 87) {
+      floorPlan?.above()
       if (close) {
         blades?.([])
         leaves?.([])
@@ -724,6 +753,18 @@ export const stands = assembling(function* (
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
     const c = Math.round(y / 8) * 8
     const key = a + ' ' + b + ' ' + angle + ' ' + c
+    if (floorPlan) {
+      const sun = { x: light.x, y: light.y, z: light.z }
+      if (floorPlan.update({ x, y, z, angle, low: Math.abs(c - h) < 52, sun }, publish)) {
+        close = key
+        lightDirty = false
+        return
+      }
+      // Keep the last visible buffers until an entire replacement has
+      // been made locally, even if the failed request had the same key.
+      floorPlan = undefined
+      close = ''
+    }
     if (!planting && (key !== close || lightDirty)) {
       lightDirty = false
       planting = plant(a, b, c, angle, Math.abs(c - h) < 52)
@@ -926,6 +967,7 @@ export const stands = assembling(function* (
       low()
     },
     dispose() {
+      floorPlan?.dispose()
       if (stop) root.onDisposeObservable.remove(stop)
       for (const buffer of streams) buffer.dispose()
       clearTimeout(due)

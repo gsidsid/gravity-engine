@@ -469,6 +469,11 @@ export function createLand(
       // Refill them on re-entry, without exposing old heights to queries.
       parked = moving && fine?.nested && patch.getIndices() === fine.indices &&
         patch.isVertexBufferUpdatable('position') ? fine : undefined
+      // The two short views can otherwise pin the entire worker packet.
+      if (parked) {
+        parked.east = parked.east.slice()
+        parked.south = parked.south.slice()
+      }
       fine = undefined
       contactShare = 0
       growth?.place()

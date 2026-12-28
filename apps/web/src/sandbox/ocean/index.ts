@@ -502,6 +502,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     })
   }
   function update(state: OceanFrame) {
+    // The active sheet updates before any draw, including launch rehearsal.
+    // Use the newest accepted contact even on the first frame back at sea.
+    coast.flush()
     if (import.meta.env.DEV) {
       // Weather for picture tests. The flight itself stays as simulated.
       const trial = (
@@ -624,7 +627,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       if (rays) water.setTexture('terrain', heights)
     },
     setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
-      coast.set(base, mean, detail)
+      coast.set(base, mean, detail, !root.isEnabled())
       if (rays) water.setFloat('seaLevel', mean)
       if (detail) {
         detailActive = !!base

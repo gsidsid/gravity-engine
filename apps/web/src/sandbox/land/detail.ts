@@ -117,7 +117,7 @@ function fillSpan(
   const { position, heights, uv, climate, grass, mineral, earth, state, burnt } = out
   const { east, south, vertices } = detail
   const { xs, zs, keep } = ledger
-  const z = zs.weights[j], row = zs.indices[j] * width, v = zs.uv[j], north = south[j]
+  const z = zs.weights[j], row = zs.indices[j] * width, v = zs.uv[j], rowZ = south[j]
   for (let i = start, k = j * east.length + i; i < end; i++, k++) {
     const x = xs.weights[i], cell = xs.indices[i] + row, a = k * 4, b = k * 8, d = k * soilBytes
     const h = vertices[a], p = vertices[a + 1], q = vertices[a + 2], r = vertices[a + 3]
@@ -125,7 +125,7 @@ function fillSpan(
     heights[k] = h
     position[3 * k] = east[i]
     position[3 * k + 1] = h
-    position[3 * k + 2] = north
+    position[3 * k + 2] = rowZ
     uv[2 * k] = xs.uv[i]
     uv[2 * k + 1] = v
     climate[a] = interior(p, base.climate, width, cell, x, z, 0)
