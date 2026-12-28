@@ -105,17 +105,25 @@ export function installTerrain(data) {
     if(count!==subset.length||full.length!==side*side*6)throw Error('Invalid ring')
     return {key:'ring'+cells,count,elements:buffers(subset,gl.ELEMENT_ARRAY_BUFFER)}
   })
+  const probe=data.contact?.probe
+  const planted=probe&&buffers(f32(probe.grass))
+  const pages=writes=>writes.map(([x,z,w,h,s])=>[x,z,w,h,f32(s)])
+  const real=probe&&pages(data.contact.writes.slice(2)),wet=probe&&pages(probe.wet)
+  const compile={}
   function link(variant) {
+    const start=performance.now()
     const p=gl.createProgram()
-    const flags=variant==='contact'
+    const flags=variant==='contact'||variant==='sand'
       ? [...data.define.filter(s=>!/#define (TILED|SURVEY_AXIS|WARM_TILE)$/.test(s)),'#define CONTACT_GROUND']
       : data.define
+    if(variant==='sand')flags.push('#define DUNE_TILE','#define WARM_TILE')
     for(const fragment of [false,true]){
       const shader=gl.createShader(fragment ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER)
+      const code=fragment?source.fragmentSource:source.vertexSource
       const text=['#version 300 es',...flags,variant==='dune'?'#define DUNE_TILE':'',
         'precision highp float; precision highp int; precision highp sampler3D;',
         fragment?'layout(location=0) out vec4 glFragColor;':'',
-        (fragment?source.fragmentSource:source.vertexSource).replace(/\battribute\b/g,'in')
+        code.replace(/\battribute\b/g,'in')
           .replace(/\bvarying\b/g,fragment?'in':'out').replace(/gl_FragColor/g,'glFragColor').replace(/texture2D/g,'texture')
       ].join('\n')
       gl.shaderSource(shader,text)
@@ -130,19 +138,22 @@ export function installTerrain(data) {
       const {name,type}=gl.getActiveUniform(p,i)
       uniforms.push({key:name.replace(/\[0\]$/,''),type,loc:gl.getUniformLocation(p,name)})
     }
+    compile[variant]={syncLinkMs:performance.now()-start,attributes:gl.getProgramParameter(p,gl.ACTIVE_ATTRIBUTES),
+      uniforms:uniforms.map(u=>u.key)}
     return {p,uniforms}
   }
-  const programs = patch?{warm:link('warm'),contact:link('contact')}:{warm:link('warm'),dune:link('dune')}
+  const programs = probe?{contact:link('contact'),sand:link('sand')}:
+    patch?{warm:link('warm'),contact:link('contact')}:{warm:link('warm'),dune:link('dune')}
   function submit(variant,shot,flood=false,slice=patch) {
     const {p,uniforms}=programs[variant]
     gl.useProgram(p)
-    const contact=variant==='contact'
+    const contact=variant==='contact'||variant==='sand'
     const {index=0,light}=shot, tile=contact?patch:tiles[index]
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,contact?slice.elements:elements)
     for(const [name,b] of Object.entries(tile.fields)){
       const loc=gl.getAttribLocation(p,name)
       if(loc<0)continue
-      gl.bindBuffer(gl.ARRAY_BUFFER,flood&&name==='shape'?tile.flood:b)
+      gl.bindBuffer(gl.ARRAY_BUFFER,flood&&name==='shape'?tile.flood:probe&&flood&&name==='pasture'?planted:b)
       gl.enableVertexAttribArray(loc)
       const type=contact||name==='position'?gl.FLOAT:name==='normal'||name==='farNormal'?gl.BYTE:gl.UNSIGNED_BYTE
       const count=name==='uv'?2:name==='position'||(contact&&name==='normal')?3:4
@@ -217,6 +228,34 @@ export function installTerrain(data) {
   }
   window.terrainLab={
     addNoise(){programs.noise=link('noise');return window.__terrainNoise},
+    material(shot){
+      // Synchronised readback includes vertex processing and the full
+      // attachment transfer. Keep cold uses separate from warm pairs.
+      const samples={}
+      const run=key=>{
+        const start=performance.now(),image=draw(key,shot)
+        samples[key]=performance.now()-start
+        return image
+      }
+      const images={}
+      for(const k of shot.reverse?['sand','contact']:['contact','sand'])images[k]=run(k)
+      const a=images.contact,b=images.sand
+      const result={repeat:diff(a,draw('contact',shot)),sand:diff(a,b)}
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+      const covered=diff(a,read('empty')).pixels
+      const invalid=draw('contact',shot,true),forced=draw('sand',shot,true)
+      result.planted=diff(invalid,forced)
+      const write=writes=>{
+        gl.activeTexture(gl.TEXTURE1)
+        for(const args of writes)heights(...args)
+      }
+      write(wet)
+      const c=draw('contact',shot),d=draw('sand',shot)
+      result.wet=diff(c,d)
+      result.flood=diff(a,c)
+      write(real)
+      return {covered,samples,diff:result,png:preview([a,b,c,d,invalid,forced])}
+    },
     faces(shot){
       const a=draw('contact',shot)
       const result={repeat:diff(a,draw('contact',shot))}
@@ -342,5 +381,5 @@ export function installTerrain(data) {
   }
   const debug=gl.getExtension('WEBGL_debug_renderer_info')
   return {renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
-    width,height,viewport:Array.from(gl.getParameter(gl.VIEWPORT))}
+    width,height,viewport:Array.from(gl.getParameter(gl.VIEWPORT)),...(probe?{compile}:{})}
 }

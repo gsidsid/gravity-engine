@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { lensGrid,routeObstacles } from '../flight-paths.mjs'
 import { planRoute } from './route-plan.mjs'
 import { planStreet } from './route-street.mjs'
-import { recordRoute } from './route-page.mjs'
+import { recordRoute,photoWarm } from './route-page.mjs'
 
 const sites={
   city:{query:'spaceport',world:'alpine',radius:61,fov:.75},
@@ -18,6 +18,11 @@ const finite=Number.isFinite
 const vector=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(finite)
 const close=(a,b,tolerance=.001)=>finite(a)&&finite(b)&&Math.abs(a-b)<tolerance
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+const jitter=(i,base)=>{
+  let offset=-.5,scale=1
+  for(;i>0;i=Math.floor(i/base))offset+=i%base*(scale/=base)
+  return offset
+}
 
 // Hard errors invalidate a comparison. Preserve quality problems in the
 // sample that produced them, including every slow or incomplete frame.
@@ -29,6 +34,10 @@ export function routeSummary(log){
   const counts={},invalid={},times=[]
   const bad=(reason,index)=>{invalid[reason]??=index}
   if(!log.done||frames.length!==steps+1)errors.push('Incomplete replay '+frames.length+'/'+(steps+1))
+  const alignment=log.startup?.alignment
+  if(log.syncPhase&&(log.timed||!alignment?.scene||alignment.count%32!==31||alignment.age!==24||
+      !(alignment.complete>=4&&alignment.frames>=Math.max(24,log.warm))))
+    errors.push('Missing aligned photo warm-up')
   const expectedShots=log.timed?[]:Array.from({length:steps/(log.every||steps/4)+1},(_,i)=>i*(log.every||steps/4))
   if(!same(log.shots.map(s=>s.index),expectedShots))errors.push('Incorrect readback sequence')
   if(!log.ready||!log.whole||launch?.world!==world||launch?.mission!==mission||
@@ -56,6 +65,13 @@ export function routeSummary(log){
     const point=zoom?Math.floor(steps/2):i,p=route.points[point]
     r.issues=[]
     const issue=s=>{r.issues.push(s);counts[s]=(counts[s]??0)+1}
+    if(log.syncPhase){
+      if(r.count!==alignment?.count+i+1||r.phase!==i%32||!vector(r.jitter,2)||
+          ![2,3].every((base,k)=>close(r.jitter[k],jitter(1+i%32,base),1e-7))||
+          !Number.isInteger(r.historyAge)||r.historyAge<1||r.historyAge>24)
+        bad('Unaligned temporal sample',i)
+      if(r.historyAge<24)issue('temporal history rebuilding')
+    }
     if(!p||r.index!==i||r.point!==point||!close(r.t,origin.time+(zoom?0:i/rate),1e-5))
       bad('Wrong pose sequence or simulation time',i)
     if(!vector(r.focus,2)||!vector(r.offset,2)||!p||!close(r.altitude,p.altitude)||
@@ -124,7 +140,7 @@ export function routeSummary(log){
     max:times.at(-1),over50:times.filter(v=>v>50).length}
 }
 
-export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false}){
+export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false,syncPhase=false}){
   if(lowStreet&&site!=='city')throw Error('Low streets require the city flight')
   if(!Object.hasOwn(sites,site)||!modes.length||modes.some(mode=>!['timed','zoom','pictures','zoomPictures'].includes(mode))||
       every!=null&&(!Number.isInteger(every)||every<1||steps%every)||
@@ -133,6 +149,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
     throw Error('Expected a supported site and mode, bounded course, and steps divisible by four and any picture interval')
   const options={site,mode:modes[0],steps,rate,speed,warm,every,query:sites[site].query}
   if(lowStreet)options.lowStreet=true
+  if(syncPhase)options.syncPhase=true
   const errors=[],logs=[]
   let shots=[]
   const fail=e=>{if(errors.length<12)errors.push(String(e).slice(0,600))}
@@ -143,7 +160,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
       shots.push(saveShot?{index:shot.index,file:await saveShot(shot,mode)}:shot)
     })
     await page.addInitScript({content:'('+recordRoute.toString()+')('+JSON.stringify(options)+','+
-      (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+')'})
+      (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+','+photoWarm.toString()+')'})
     await page.goto(new URL('/sandbox.html?flight='+options.query,url).href,{waitUntil:'domcontentloaded',timeout})
   } catch(e){fail(e)}
   let failed=false
@@ -185,6 +202,7 @@ export function matchRoutes(a,b){
     return ['Incomplete or invalid replay']
   if(a.mode.startsWith('zoom')!==b.mode.startsWith('zoom'))errors.push('Different motion')
   if(!!a.lowStreet!==!!b.lowStreet)errors.push('Different street and roof courses')
+  if(!a.timed&&!b.timed&&!!a.syncPhase!==!!b.syncPhase)errors.push('Different photo alignment modes')
   for(const k of ['site','query','speed','rate','steps','warm'])if(a[k]!==b[k])errors.push('Different '+k)
   for(const k of ['mission','world','seed','place','output'])if(!same(a.launch[k],b.launch[k]))errors.push('Different launch '+k)
   if(!same(a.origin,b.origin)||!same(a.route.points,b.route.points)||
@@ -194,6 +212,10 @@ export function matchRoutes(a,b){
   for(const [i,f] of a.frames.entries()){
     const g=b.frames[i]
     const near=(field,n,tol)=>vector(f[field],n)&&vector(g[field],n)&&f[field].every((v,j)=>close(v,g[field][j],tol))
+    if(a.syncPhase&&b.syncPhase&&(f.phase!==g.phase||!near('jitter',2,1e-7))){
+      errors.push('Unmatched temporal phase at '+i)
+      break
+    }
     if(f.index!==i||g.index!==i||!same(f.output,g.output)||!same(f.chart,g.chart)||!near('focus',2,.001)||
        !close(f.t,g.t,1e-5)||!close(f.level,g.level,1e-5)||!close(f.range,g.range,.001)||
        !close(f.altitude,g.altitude,.001)||!close(f.fov,g.fov,1e-5)||!near('eye',3,.01)||
@@ -213,9 +235,9 @@ export async function compareRoutes(a,b,options={}){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const args=process.argv.slice(2),lowStreet=args.includes('--lowStreet')
-  const [dist,site,list,out,steps='120',every]=args.filter(arg=>arg!=='--lowStreet')
-  if(!out)throw Error('Use route.mjs BUILD_DIR city|forest|dune MODES NEW_DIRECTORY [steps] [picture interval] [--lowStreet]')
+  const args=process.argv.slice(2),lowStreet=args.includes('--lowStreet'),syncPhase=args.includes('--syncPhase')
+  const [dist,site,list,out,steps='120',every]=args.filter(arg=>arg!=='--lowStreet'&&arg!=='--syncPhase')
+  if(!out)throw Error('Use route.mjs BUILD_DIR city|forest|dune MODES NEW_DIRECTORY [steps] [picture interval] [--lowStreet] [--syncPhase]')
   const modes=list.split(',')
   if(new Set(modes).size!==modes.length)throw Error('Duplicate mode in output directory')
   mkdirSync(out)
@@ -226,7 +248,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     browser=await chromium.launch({channel:'chromium',args:['--enable-gpu','--use-angle=metal','--mute-audio']})
     const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1})
     const url='http://127.0.0.1:'+server.httpServer.address().port
-    const results=await runRoutes({page,url,site,modes,steps:+steps,lowStreet,every:every===undefined?undefined:+every,
+    const results=await runRoutes({page,url,site,modes,steps:+steps,lowStreet,syncPhase,every:every===undefined?undefined:+every,
       saveShot:({index,png},mode)=>{
         const file=(modes.length===1?'':mode+'-')+'step-'+index+'.png'
         writeFileSync(join(out,file),Buffer.from(png,'base64'))

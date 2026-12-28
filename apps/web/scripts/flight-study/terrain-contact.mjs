@@ -44,6 +44,10 @@ export async function addContact(input, shots, {load, bytes, engine, key, land, 
     arid:'mineral',earth:'earth',state:'state',burnt:'burnt'}
   input.contact={width,height,writes,indices:bytes(high.indices),
     columns:Object.fromEntries(Object.entries(attrs).map(([k,v])=>[k,bytes(high[v])]))}
+  if(input.contactMaterial) {
+    const {contactProbe}=await import('./terrain-contact-climate.mjs')
+    contactProbe(high,drawn,bytes,contactWater,input)
+  }
   input.contact.rings=input.rings.map(cells=>{
     const side=n-1, inner=side-2*cells
     return {cells,side,triangles:2*(side*side-inner*inner),innerRadius:east[n>>1]-east[cells]}
@@ -74,15 +78,33 @@ export async function addContact(input, shots, {load, bytes, engine, key, land, 
     ['zoom',[40,160,-340],[0,0,0],.75,1],
     ['far',[0,340,-780],[0,0,0],.75,1],
   ]){
+    // The horizon and the open side of the rim fill the original
+    // cockpit and rim centre crops. Aim those crops at real registered
+    // vertices of the patch, without moving the observer or changing FOV.
+    if(input.contactMaterial&&viewport[0]!==input.width&&(label==='cockpit'||label==='rim')){
+      const {patchHeight}=await load('land/morph')
+      const {fall}=await load('land/curve')
+      const [x,z]=label==='cockpit'?[0,76]:[124,16]
+      const i=east.indexOf(x),j=south.indexOf(z)
+      if(i<0||j<0)throw Error('Missing aim vertex')
+      const source=drawn.find(t=>!t.x&&!t.z).heights
+      const target=patchHeight(high.position[(i+j*n)*3+1],()=>source[x/step+z/step*(quads+1)],
+        x,z,contactBounds,contactShare)
+      aim[0]=x
+      aim[1]=target-center-fall(Math.hypot(x,z))
+      aim[2]=z
+    }
     look(fov,viewport[1])
     const view=Matrix.LookAtRH(Vector3.FromArray(eye),Vector3.FromArray(aim),Vector3.Up())
     const near=label==='cockpit'?.035:Math.max(.12,Math.hypot(...eye)*.001)
     const projection=Matrix.PerspectiveFovRH(fov,viewport[0]/viewport[1],near,52000)
     const order=tiles.map((t,i)=>({i,d:Math.hypot((t.x+.5)*size-eye[0],(t.z+.5)*size-eye[2])}))
       .sort((a,b)=>a.d-b.d).map(t=>t.i)
-    shots.push({label,order,light:0,fov,cameraPosition:eye,aim,contactShare,near,world:Array.from(model.m),
-      worldViewProjection:Array.from(model.multiply(view).multiply(projection).m),
-      eased:[0,0,0,0],detailGrain:grain(),glimpse:[0,0,0,0]})
+    for(let light=0;light<(input.contactMaterial?input.lights.length:1);light++){
+      shots.push({label,order,light,fov,cameraPosition:eye,aim,contactShare,near,world:Array.from(model.m),
+        worldViewProjection:Array.from(model.multiply(view).multiply(projection).m),
+        eased:[0,0,0,0],detailGrain:grain(),glimpse:light===1?[1,.86,.56,.43]:[0,0,0,0]})
+    }
   }
 }
 

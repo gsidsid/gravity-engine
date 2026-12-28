@@ -74,13 +74,15 @@ export function tileWarm(scene: Scene, engine: Engine) {
       if (!trial) {
         // Leave someone else's scissored render completely alone.
         if (gl.isEnabled(gl.SCISSOR_TEST)) return draw.call(engine, mode, start, count, instances)
-        engine.enableScissor(0, 0, 1, 1)
+        // A real cut tile may also have exactly one triangle. A draw
+        // we count as complete must retain every one of its pixels.
+        if (count > 3) engine.enableScissor(0, 0, 1, 1)
         try {
           draw.call(engine, mode, start, 3)
           trial = { layouts, program }
           busy.add(scene)
         } finally {
-          engine.disableScissor()
+          if (count > 3) engine.disableScissor()
         }
         if (count === 3) return
       }

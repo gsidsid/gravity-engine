@@ -1,5 +1,5 @@
 // From apps/web with release WASM. No game page, fixture build or live simulation.
-// node scripts/flight-study/terrain-shader.mjs NEW_DIRECTORY [--noise|--contact|--prepass|--rings] [--crop] | --faces
+// node scripts/flight-study/terrain-shader.mjs NEW_DIRECTORY [--noise|--contact|--contact-material|--prepass|--rings] [--crop] | --faces
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
@@ -11,10 +11,11 @@ import { installTerrain } from './terrain-webgl.mjs'
 const [out, ...flags] = process.argv.slice(2)
 const rings = flags.includes('--rings') ? [12,28,48] : []
 const faces=flags.includes('--faces'),prepass = rings.length > 0 || flags.includes('--prepass')
-const contact = faces || prepass || flags.includes('--contact')
-if (!out || flags.some(f=>!['--noise','--crop','--contact','--prepass','--rings','--faces'].includes(f)) ||
-    contact && flags.includes('--noise') || faces && flags.length!==1)
-  throw Error('Supply a fresh directory with optional --noise, --contact, --prepass or --rings, plus --crop, or --faces alone')
+const contactMaterial=flags.includes('--contact-material')
+const contact = contactMaterial || faces || prepass || flags.includes('--contact')
+if (!out || flags.some(f=>!['--noise','--crop','--contact','--contact-material','--prepass','--rings','--faces'].includes(f)) ||
+    contact && flags.includes('--noise') || faces && flags.length!==1 || contactMaterial&&(prepass||flags.includes('--contact')))
+  throw Error('Supply a fresh directory with optional --noise, --contact, --contact-material, --prepass or --rings, plus --crop, or --faces alone')
 mkdirSync(out)
 const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64')
 const query = 'flight=dune&day=7', width = faces?64:120, height = faces?64:80
@@ -108,7 +109,7 @@ try {
       })
     }
   }
-  const input = { source, width, height, viewport, define, uniforms, tiles, lights, quads, prepass, rings, faces,
+  const input = { source, width, height, viewport, define, uniforms, tiles, lights, quads, prepass, rings, faces, contactMaterial,
     positions:bytes(tileLattice()), indices:bytes(tileIndices()), size:land.axis.length,
     axis:{x:axisColumn,z:below,width:axisWidth,data:bytes(survey.values)},
     skin:bytes(skin(relief(land.seed,reliefSize),reliefSize)), reliefSize }
@@ -117,7 +118,8 @@ try {
     await addContact(input,shots,{load,bytes,engine,key,land,geometry,unpack,tile})
   }
   console.log('Terrain inputs ready', define.join(' '), shots.length, 'poses')
-  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
+  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, args:process.platform==='darwin'&&contactMaterial
+    ?['--enable-gpu','--use-angle=metal']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
   const page = await browser.newPage()
   page.on('console',m=>{if(m.type()==='error'||m.type()==='warning') console.error(m.text())})
   const info = await page.evaluate(installTerrain, input)
@@ -129,8 +131,9 @@ try {
   console.log('Linked', JSON.stringify(info))
   const rows = []
   for (const shot of shots) {
+    if(contactMaterial)shot.reverse=!!(rows.length%2)
     const {png,...metrics} = await page.evaluate(({key,shot}) => window.terrainLab[key](shot),
-      {key:faces?'faces':contact?'contact':'compare',shot})
+      {key:contactMaterial?'material':faces?'faces':contact?'contact':'compare',shot})
     const file = String(rows.length).padStart(2,'0')+'.png'
     writeFileSync(join(out,file), Buffer.from(png.split(',')[1],'base64'))
     rows.push({shot,file,...metrics})
@@ -145,7 +148,16 @@ try {
   const result = {approved:false,query,width,height,viewport,info,define,summary,rows,
     lights:lights.map(({sun,climateAir})=>({sun,climateAir})), tiles:tiles.map(({level,x,z,origin})=>({level,x,z,origin})),
     limits:'Isolated deferred material on SwiftShader. Production tile lattice, WASM heights and covers, mineral skin, survey and sun shadows. Empty grass, trees, stone maps, no contact mesh, motion, temporal, sky lighting or final display pass. The low sun probes the reflection output. Each PNG row shows emission, normal bytes, base and metadata. Rows are warm, dune, optional warm with noise, then warm and forced dune on a deliberately flooded clone. RGB previews omit alpha. Counts use all channels, absolute emission units and raw byte steps elsewhere. No timing or equivalence claim.'}
-  if(faces){
+  if(contactMaterial){
+    result.trial='contact-material'
+    result.limits='One parked contact mesh with real tile height and water tables. Both variants sample contact water. The wet control replaces all nine pages. The planted control deliberately violates the guard. Draw times include synchronous readback of all four attachments. One program is linked for each variant in the lab. No end-to-end frame measurement.'
+    const median=values=>values.slice().sort((a,b)=>a-b)[values.length>>1]
+    result.firstMs=rows[0].samples
+    const warm=rows.slice(2)
+    result.medianMs=Object.fromEntries(['contact','sand'].map(k=>[k,median(warm.map(r=>r.samples[k]))]))
+    result.pairedSavingMs=median(warm.map(r=>r.samples.contact-r.samples.sand))
+    console.log('Contact first, warm median and paired savings',result.firstMs,result.medianMs,result.pairedSavingMs)
+  }else if(faces){
     const sum=active=>Object.fromEntries(Object.keys(rows[0].work).map(k=>[k,active.reduce((n,r)=>n+r.work[k],0)]))
     const active=rows.filter(r=>r.shot.active)
     result.trial='faces'
@@ -174,7 +186,8 @@ try {
   writeFileSync(join(out,'shader.json'), JSON.stringify(result,null,2))
   console.log('Covered pixels',rows.reduce((n,r)=>n+r.covered,0),JSON.stringify(summary))
   if (summary.repeat.pixels || summary.reverseCheck?.pixels ||
-      !(contact ? summary.omitContact.pixels : summary.flood.pixels) || !faces&&rows.some(r=>!r.covered))
+      !(contactMaterial?summary.planted.pixels&&summary.flood.pixels:contact ? summary.omitContact.pixels : summary.flood.pixels) ||
+      !faces&&rows.some(r=>!r.covered))
     throw Error('Invalid repeat, negative or coverage control')
   if(faces){
     if(!summary.omitContact.maxima[0]||result.work.rows>=result.work.baseline||result.work.wedge12>=result.work.rows)
@@ -185,7 +198,7 @@ try {
   if (prepass && (!prior || !prior.strict.pixels || prior.prepass.pixels)) throw Error('Prior solid tie failed')
   if (prepass && !(result.work.prepassColour<result.work.tilesFirst &&
       rings.every(n=>result.work['ring'+n]<result.work.tilesFirst))) throw Error('Missing depth rejection')
-  if (summary.dune?.pixels || summary.noise?.pixels || (prepass ? summary.prepass.pixels : summary.order?.pixels) ||
+  if (summary.sand?.pixels || summary.wet?.pixels || summary.dune?.pixels || summary.noise?.pixels || (prepass ? summary.prepass.pixels : summary.order?.pixels) ||
       rings.some(n=>summary['ring'+n].pixels)) process.exitCode = 2
 } finally {
   await browser?.close()

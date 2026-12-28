@@ -1206,7 +1206,9 @@ void main(){
 
   float woodShade=0.;
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
-#ifndef DUNE_TILE
+  // Only tiled sand proves a dry mesh. Contact water pages can change
+  // under an otherwise identical patch.
+#if !defined(DUNE_TILE) || defined(CONTACT_GROUND)
   if(pooled>-.45){
     float still=1.-wood.cover,salt=0.;
 #ifdef SHORE

@@ -38,6 +38,9 @@ pub(super) struct Field {
     paints: [(u32, Make, Weather); 4],
     /// Mean colour of small stones of each rock, as the screen shows it.
     tones: [[f64; 3]; 4],
+    /// Previous coverage in this immutable chart. Allocated only by a
+    /// drawing worker that has actually made a gravel map.
+    gravel: Option<Gravel>,
 }
 
 /// Place of basalt after the rocks of the land. Stones on lava are pieces of it.
@@ -304,6 +307,7 @@ fn field(w: &World, patch: &Patch) -> Result<Field, String> {
         nest: Nest::default(),
         paints,
         tones,
+        gravel: None,
     })
 }
 
@@ -497,6 +501,25 @@ impl Pieces {
 /// The browser's `gravel.ts` must use the same.
 const MAP: i32 = 192;
 const MAP_M: f64 = 3.;
+
+// A 48 m move exposes only 16 new columns of the 192² map. Only the
+// coverage byte is independent of the window. The choice of lava uses
+// the new local pixel index, and soil is read on its own eight-pixel grid.
+struct Gravel {
+    x: i32,
+    z: i32,
+    cover: Vec<u8>,
+}
+
+impl Gravel {
+    // Both grids use the same -MAP/2 + 0.5 translation to texel centres.
+    fn at(&self, x: i32, z: i32) -> Option<u8> {
+        let (i, j) = (x - self.x, z - self.z);
+        ((0..MAP).contains(&i) && (0..MAP).contains(&j))
+            .then(|| self.cover[(j * MAP + i) as usize])
+    }
+}
+
 /// Stones too small to be triangles, for the picture of the ground around a
 /// place: the colour of the rock here (3 x u8, as the screen shows it) and the
 /// share of the ground that they cover (u8). `x` and `z` count texels.
@@ -511,25 +534,40 @@ pub fn gravel(input: &str, x: i32, z: i32) -> Result<Vec<u8>, String> {
     if nest.is_none() {
         *nest = Some(field(&w, patch)?);
     }
-    let Some(Field { rubble, tones, .. }) = nest.as_ref() else {
+    let Some(Field {
+        rubble,
+        tones,
+        gravel,
+        ..
+    }) = nest.as_mut()
+    else {
         return Err("no loose rock".into());
     };
     let mut soil = Soil::default();
     let mut out = Vec::with_capacity((4 * MAP * MAP) as usize);
+    let mut cover = Vec::with_capacity((MAP * MAP) as usize);
     for j in 0..MAP {
         for i in 0..MAP {
             let at = |c: i32, k: i32| (f64::from(c + k - MAP / 2) + 0.5) * MAP_M;
             let (px, pz) = (at(x, i), at(z, j));
-            let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
+            let alpha = gravel
+                .as_ref()
+                .and_then(|old| old.at(x + i, z + j))
+                .unwrap_or_else(|| {
+                    let (share, _) = rubble.hidden(&land, px, pz, LEAST_M / 3.);
+                    (clamp(share) * 255.).round() as u8
+                });
+            cover.push(alpha);
             // Lava has no edge finer than this, and the ground is dear to ask.
             if i % 8 == 0 {
                 soil = patch.relief(SPACING_M, RELIEF_M)?.stand(px + 12., pz)?.soil;
             }
             let rock = made_of(rubble.rock(px, pz), &soil, (j * MAP + i) as u32);
             out.extend(tones[rock].map(|v| v.round() as u8));
-            out.push((clamp(share) * 255.).round() as u8);
+            out.push(alpha);
         }
     }
+    *gravel = Some(Gravel { x, z, cover });
     Ok(out)
 }
 
@@ -763,6 +801,35 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     const WORLD: &str = r#"{"theme":"alpine","seed":7,"port":false}"#;
+
+    #[test]
+    fn gravel_overlap_respects_signed_edges() {
+        let cover: Vec<_> = (0..MAP * MAP).map(|n| (n % 251) as u8).collect();
+        let previous = Gravel { x: -48, z: 16, cover };
+        for (dx, dz) in [(16, 0), (-16, 32), (191, -191), (0, 0), (192, 0), (0, -250)] {
+            let mut carried = 0;
+            for j in 0..MAP {
+                for i in 0..MAP {
+                    if let Some(a) = previous.at(-48 + dx + i, 16 + dz + j) {
+                        let (u, v) = (i + dx, j + dz);
+                        assert!((0..MAP).contains(&u) && (0..MAP).contains(&v));
+                        assert_eq!(a, ((u + v * MAP) % 251) as u8);
+                        carried += 1;
+                    }
+                }
+            }
+            assert_eq!(carried, (MAP - dx.abs()).max(0) * (MAP - dz.abs()).max(0));
+        }
+    }
+
+    #[test]
+    fn gravel_carry_matches_fresh_pixels_on_a_diagonal() {
+        gravel(WORLD, -32, 48).unwrap();
+        let carried = gravel(WORLD, -13, 16).unwrap();
+        let w = drawing(WORLD).unwrap();
+        w.nest.borrow_mut().as_mut().unwrap().gravel = None;
+        assert_eq!(carried, gravel(WORLD, -13, 16).unwrap());
+    }
 
     #[test]
     fn stones_do_not_end_along_a_triangle() {

@@ -1,6 +1,32 @@
 // Serialized into a renderer-fixture.mjs build. Only the renderer sees the
 // trajectory. The paused simulation worker retains the original save state.
-export function recordRoute(options, planRoute, obstacleScan, lensGrid) {
+// Hold the initial camera pose for real frames. Never reset or assign the
+// renderer's counter, jitter, exposure, temporal buffers or resolution.
+export function photoWarm(sync,f,city){
+  const {canvas,planetScene:land,lumen}=f
+  const tiles=land?.auditTiles
+  sync.frames++
+  sync.count=lumen.count
+  sync.age=lumen.historyAge
+  const gates={whole:land?.whole,covered:tiles?.covered,focused:tiles?.focused,lens:tiles?.lensReady,
+    lighting:lumen.web.usable,shadows:canvas.dataset.shadows==='ready',port:!city||land?.auditPort&&f.portShare>=1}
+  sync.waiting=Object.keys(gates).filter(key=>!gates[key])
+  sync.scene=!sync.waiting.length
+  for(const key of sync.waiting){
+    const counts=sync.blocked??={}
+    counts[key]=(counts[key]??0)+1
+  }
+  sync.complete=sync.scene?sync.complete+1:0
+  const aligned=sync.frames>=sync.minimum&&sync.count%32===31&&sync.age===24&&sync.complete>=4
+  if(!aligned&&sync.frames>=sync.minimum+96){
+    sync.tiles=tiles
+    sync.focus=f.focus
+    throw Error('Photo warm-up failed '+JSON.stringify(sync))
+  }
+  return aligned
+}
+
+export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWarm) {
   const {site,warm,steps,speed,rate,every}=options
   let zoom,photos,log
   const capture=new Set([0,.25,.5,.75,1].map(x=>Math.round(x*steps)))
@@ -11,9 +37,12 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid) {
     photos=mode==='pictures'||mode==='zoomPictures'
     // Keep the initial survey and launch. All trajectories restart from
     // the same source sample. Worker, mesh and shader caches remain hot.
-    const {warm:prior,...startup}=log?.startup??{}
+    const {warm:prior,alignment,...startup}=log?.startup??{}
     log=window.__routeLog={...log,...options,mode,timed:!photos,errors:[],shots:[],frames:[],
       sequence:(log?.sequence??-1)+1,done:false,ready:log?.ready??null,whole:log?.whole??null,startup}
+    if(photos&&options.syncPhase){
+      startup.alignment={frames:0,complete:0,minimum:Math.max(24,warm)}
+    }else delete log.syncPhase
     n=-warm
     setupMs=0
     observer=planned=undefined
@@ -134,6 +163,7 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid) {
       if(!source){plants=land?.auditPlants;return}
       if(!planned||!observer)throw Error('Missing paired pre-render probe')
       if(n<0){
+        if(log.syncPhase&&!photoWarm(log.startup.alignment,f,site==='city')&&n===-1)return
         n++
         if(!n)log.startup.warm={ms,setupMs,tiles:land?.auditTiles,woods:{...window.__woods},grove:{...window.__grove}}
         return
@@ -157,6 +187,11 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid) {
         calls:planned.calls,totalCalls:engine._drawCalls?.current-planned.from,
         meshes:scene.meshes.length,activeMeshes:planned.activeMeshes,afterActive:scene.getActiveMeshes().length,
         cityMeshes:planned.cityMeshes,cityInstances:planned.cityInstances,
+      }
+      if(log.syncPhase){
+        row.count=lumen.count
+        row.historyAge=lumen.historyAge
+        row.jitter=[...lumen.jitter]
       }
       log.frames.push(row)
       if(photos&&(every?n%every===0:capture.has(n))){

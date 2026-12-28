@@ -4,6 +4,7 @@ import {planAirTraffic} from '../simulation/aviation.ts'
 import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {putSeat,seatBands} from './seating.ts'
 import {plantingAt} from './seatTiles.ts'
+import {gravelMaps,type GravelJob} from './gravelMaps.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
 import type {Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -44,7 +45,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
- const hands:{worker:Worker,busy:number,tiles:number,short:number,paints?:boolean,seating?:boolean}[]=[]
+ const hands:{worker:Worker,busy:number,tiles:number,short:number,paints?:boolean,seating?:boolean,gravel?:GravelJob}[]=[]
+ const gravel=gravelMaps(receive)
  // The first tiles are the same for every camera, so they are asked for early.
  const early=new Map<string,Extract<SurveyResult,{kind:'tile'}>|'asked'>()
  const nameOf=({level,x,z}:{level:number,x:number,z:number})=>`${level}:${x}:${z}`
@@ -136,6 +138,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        }
        // Don't queue a second planting strip behind a potentially slow first one.
        if(h.seating&&q.kind==='seat')return
+       if(h.gravel&&q.kind==='gravel')return
        if(i&&q.kind==='detail')return
        // The first worker never makes a new tile of ground wait for rock.
        if(!i&&(q.kind==='rubble'||q.kind==='gravel'))return
@@ -153,6 +156,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      const [job]=queue.splice(best,1)
      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0
      if(job.kind==='seat')h.seating=true
+     if(job.kind==='gravel')h.gravel=job
      if(job.kind==='tile'){
        h.tiles++
        if(job.tile.level<=0)h.short++
@@ -207,7 +211,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(!moved&&opening&&!first.port)contactUntil=performance.now()+recent
    receive({kind:'terrain',part:0,data:region,made})
  }
- function settle(reply:SurveyResult){
+ function settle(reply:SurveyResult,gravelJob?:GravelJob){
    if(carry?.()){carry=undefined;copying=undefined}
    if(reply.kind==='tile'){
      if(opening)opening--
@@ -238,7 +242,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      if(early.get(nameOf(reply.tile))==='asked')early.set(nameOf(reply.tile),reply)
      else receive(reply)
-   }else receive(reply)
+   }else if(reply.kind==='gravel'&&gravelJob)gravel.complete(gravelJob,reply)
+   else receive(reply)
  }
  /** Three workers handle ordinary tracking. The opening pool can also help
   * on a rapid pass. Let busy workers finish the job the renderer expects. */
@@ -283,6 +288,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  // workers need the surveyed perimeter of each block for foliage and rubble.
  let drawing:ReturnType<typeof drawingOf>
  function pavingFor(plan:ReturnType<typeof roadsOf>|null):SurveyRequest{
+   gravel.repave()
    drawing=plan?drawingOf(plan):undefined
    // A complete cut already carries every road. Keep the independent
    // numbers only for older flight workers which lack the recipe.
@@ -325,7 +331,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      if(data.kind==='seat')h.seating=false
      if(!h.busy&&leaving.delete(worker))worker.postMessage({kind:'retire'})
-     try{settle(data)}catch(error){fail(String(error))}
+     const job=data.kind==='gravel'?h.gravel:undefined
+     if(job)h.gravel=undefined
+     try{settle(data,job)}catch(error){fail(String(error))}
      rest()
      hand()
    }
@@ -432,6 +440,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   },
   ask(q:SurveyRequest){
     if(closed)return
+    if(q.kind==='gravel'&&gravel.reuse(q))return
     if(q.kind==='detail')contactUntil=performance.now()+recent
     if(q.kind==='tile')newest=Math.max(newest,q.to??0)
     if(q.kind==='tile'&&!q.to&&sameChart(q.world.place,first.place)){
@@ -461,6 +470,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     clearTimeout(idle)
     clearTimeout(timer)
     pending.clear()
+    gravel.dispose()
     for(const w of [...hands.map(h=>h.worker),...leaving])w.terminate()
     writer?.postMessage({kind:'retire'})
     writer=undefined

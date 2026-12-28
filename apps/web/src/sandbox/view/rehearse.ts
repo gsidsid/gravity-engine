@@ -45,6 +45,10 @@ export function readyAsCopies(mesh: Mesh, whole?: boolean, ask = mesh.isReady) {
 export function askForCopies(mesh: Mesh) {
   const ask = mesh.isReady
   mesh.isReady = (whole?: boolean, copies?: boolean) => {
+    // The normal camera asks every mesh, even disabled stock. Babylon's
+    // partial check returns before examining instance support or materials.
+    // Preserve its loading checks without fabricating a placement.
+    if (!whole) return ask.call(mesh, whole, copies)
     // Streets allocate their matrix buffers only on first visibility.
     // Ask for the instanced program even before the first address arrives.
     // This exception is only for readiness. A rehearsal must still require

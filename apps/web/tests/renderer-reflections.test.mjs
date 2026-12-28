@@ -7,7 +7,58 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { probeTravel } from '../src/sandbox/renderer/probeTravel.ts'
-import { prepareLanding, needsLandingCapture, landingPending } from '../src/sandbox/renderer/landing.ts'
+import { prepareLanding, needsLandingCapture, landingPending, landingReady } from '../src/sandbox/renderer/landing.ts'
+
+test('a second landing material needs two actual draws, retained effects and a live context', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => {scene.dispose(); engine.dispose()})
+  const canvas = {dataset: {launch:'preparing',scenery:'whole',shadows:'ready'}}
+  scene.activeCamera = new FreeCamera('test',Vector3.Zero(),scene)
+  scene.metadata = {gravityRadianceTarget:'vessel'}
+  t.mock.method(engine,'getRenderingCanvas',()=>canvas)
+  const end = () => scene.onAfterRenderObservable.notifyObservers(scene)
+  for (const outcome of ['success','disposed','lost','unready','early']) {
+    const root = new TransformNode('basin',scene)
+    const [normal, extra] = ['regular', 'sand'].map(name => new ShaderMaterial(name,scene,'unused'))
+    t.mock.method(normal,'isReady',()=>true)
+    t.mock.method(extra,'isReady',()=>outcome!=='unready')
+    prepareLanding(root,normal,extra)
+    const [trial] = root.getChildMeshes()
+    t.mock.getter(trial.subMeshes[0],'effect',()=>({isReady:()=>true}))
+    t.mock.method(trial,'isReady',()=>true)
+    const draw = reflected => {
+      scene.metadata.portCapture = reflected
+      engine.currentRenderPassId = scene.activeCamera.renderPassId
+      trial.onBeforeDrawObservable.notifyObservers(trial)
+      end()
+    }
+    end()
+    assert.equal(trial.material,normal)
+    draw(false)
+    assert.equal(needsLandingCapture(root),true)
+    draw(true)
+    assert.equal(trial.material,extra)
+    assert.equal(trial.metadata.skipRadiance,true)
+    assert.equal(landingReady(extra),false)
+    assert.equal(landingPending(root),true)
+    assert.equal(needsLandingCapture(root),false)
+    draw(false)
+    assert.equal(needsLandingCapture(root),true)
+    assert.equal(landingReady(extra),false)
+    if (outcome==='lost') engine.onContextLostObservable.notifyObservers(engine)
+    if (outcome==='early') {
+      delete canvas.dataset.launch
+      end()
+      canvas.dataset.launch='preparing'
+    } else draw(true)
+    assert.ok(trial.isDisposed())
+    assert.equal(landingReady(extra),outcome==='success'||outcome==='disposed')
+    assert.equal(landingPending(root),false)
+    if (outcome==='success') engine.onContextRestoredObservable.notifyObservers(engine)
+    if (outcome==='disposed') root.dispose()
+    assert.equal(landingReady(extra),false)
+  }
+})
 
 test('landing trials exercise both target layouts without a real patch or a single covered pixel', t => {
   const engine=new NullEngine(), scene=new Scene(engine)

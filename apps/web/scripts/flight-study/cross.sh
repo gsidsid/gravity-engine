@@ -7,7 +7,6 @@ diag=(--probe --monitor)
 case "$BROWSER" in
   webkit) opts=(--webkit);diag=(--probe) ;;
   street) opts+=(--lowStreet) ;;
-  watchdog) export STUDY_WATCHDOG=1 ;;
 esac
 run_flight(){
   tag=$1
@@ -21,16 +20,20 @@ run_flight(){
     node --input-type=module -e 'import {readFileSync} from "node:fs"; for(const m of ["timed","zoom"]){const r=JSON.parse(readFileSync(process.argv[1]+"/"+m+".json"));console.log(JSON.stringify([m,r.gpu,r.ready,r.timing,r.issues,r.errors.slice(0,2)]))}' "$out/$tag-$side"
   fi
 }
-run_flight 1 base --plain
-run_flight 1 trial --plain
-# For WebKit, only repeat if the route can load.
-if [[ $BROWSER = webkit && ! -f "$out/1-trial/timed.json" ]]; then exit 1; fi
-if [[ $BROWSER = webkit ]] && ! grep -sq '"timing":' "$out"/1-*/timed.json; then exit 1; fi
-run_flight 2 trial --plain
-run_flight 2 base --plain
-run_flight diag base "${diag[@]}"
-run_flight diag trial "${diag[@]}"
-if [ "$SITE" = dune ]; then
-  run_flight noise trial "${diag[@]}" --noise
+if [ "$BROWSER" = webkit ]; then
+  # Native WebKit uses its own graphics stack. Compare clean main only.
+  control=base
+else
+  control=staged
+  run_flight clean base --plain --timeout 300
+fi
+run_flight 1 "$control" --plain --timeout 300
+run_flight 1 trial --plain --timeout 300
+run_flight 2 trial --plain --timeout 300
+run_flight 2 "$control" --plain --timeout 300
+run_flight diag "$control" "${diag[@]}" --timeout 300
+run_flight diag trial "${diag[@]}" --timeout 300
+if [ "$BROWSER" != webkit ]; then
+  run_flight clean trial --plain --timeout 300
 fi
 exit "$bad"

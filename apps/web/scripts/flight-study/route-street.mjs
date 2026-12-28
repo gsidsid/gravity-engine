@@ -40,7 +40,8 @@ export function planStreet({site,steps,speed,rate}, {sounding,soundingAt,readers
   // Broad phase. Project each nearby oriented envelope into the street
   // frame once per heading. The expanded projections deliberately over-
   // estimate the final swept box test, including the diagonal padding.
-  let best,tried=0
+  let cutoff=0,tried=0
+  const ranked=[]
   for(const [wx,wz,u,v,level,,c,s,first,count] of anchors){
     const near=new Set(), reach=Math.max(half,zoomReach)+500
     for(let i=bin(wx-reach);i<=bin(wx+reach);i++)for(let j=bin(wz-reach);j<=bin(wz+reach);j++)
@@ -65,7 +66,7 @@ export function planStreet({site,steps,speed,rate}, {sounding,soundingAt,readers
             if(Math.abs(b.side-shift)>b.wide+b.pad)continue
             const d=sign*(b.f-bias)+half,r=b.long+b.pad
             if(d+r<start||d-r>length)continue
-            const lift=d+r< -chase?(half-d-r)*slope:0
+            const lift=d+r+2< -chase?(half-d-r-2)*slope:0
             height=Math.max(height,b.top+margin-lift)
             if(height-level>92)break
           }
@@ -76,62 +77,84 @@ export function planStreet({site,steps,speed,rate}, {sounding,soundingAt,readers
             if(!b.house||gap<radius||gap>125||Math.abs(f)>half||b.top<level+20)continue
             const l=sign*(b.side-shift)<0
             if(l)left++;else right++
-            if(b.top>height+12){if(l)tallLeft++;else tallRight++}
+            if(b.top>height+17){if(l)tallLeft++;else tallRight++}
             if(gap<64)nearby++
           }
           if(!tallLeft||!tallRight||left+right<8||!nearby)continue
-          const score=(nearby+left+right+2*(tallLeft+tallRight)+4*Math.min(tallLeft,tallRight))/(height-level+36)
-          if(best&&score<=best.score)continue
+          const density=(nearby+left+right+2*(tallLeft+tallRight)+4*Math.min(tallLeft,tallRight))/(height-level+36)
+          if(density<=cutoff)continue
           const x=wx+(bias-sign*half)*dx-shift*dz,z=wz+(bias-sign*half)*dz+shift*dx
           const a=sign*dx,b=sign*dz
+          // The ward deck can be 100+ m above the surrounding terrain.
+          // Prefer close ground over the *whole* pass, not just a low
+          // deck crossing at its midpoint. This coarse score never
+          // substitutes for the independent continuous obstacle sweep.
+          let sum=0,peak=0
+          for(let i=0;i<=8;i++){
+            const d=i*length/8,h=height-terrain(x+d*a,z+d*b)
+            sum+=h
+            peak=Math.max(peak,h)
+          }
+          const score=density/(1+Math.max(0,sum/9-35)/30+Math.max(0,peak-70)/35)
+          if(!Number.isFinite(score)||score<=cutoff)continue
           let high=height
           for(let d=start;d<=length;d+=4){
             const y=terrain(x+d*a,z+d*b)
             high=Math.max(high,y+margin-(d< -chase?(half-d)*slope:0))
           }
           if(!Number.isFinite(high)||high>height+5)continue
-          best={x,z,yaw:yaw+(sign<0?Math.PI:0),score,height:high,level,ward:[wx,wz],first,count}
+          ranked.push({x,z,yaw:yaw+(sign<0?Math.PI:0),score,height:high,level,ward:[wx,wz],first,count})
+          ranked.sort((a,b)=>b.score-a.score)
+          if(ranked.length>=24){ranked.length=24;cutoff=ranked.at(-1).score}
         }
       }
     }
   }
-  if(!best)throw Error('No low, two-sided street corridor clears the survey')
-  const {x,z,yaw,level,ward,first,count}=best
-  const dx=Math.cos(yaw),dz=Math.sin(yaw),step=speed/rate
-  const at=d=>({east:x+dx*d,south:z+dz*d,ground:terrain(x+dx*d,z+dz*d)})
-  // The independent collision hook marks BOTH ends of every segment.
-  // Keep intervals <=2 m even when recording very few rendered frames.
-  const back=Math.ceil(-start/2),sub=Math.ceil(step/2)
-  const path=Array.from({length:back+steps*sub+1},(_,i)=>at(i<back?(i-back)*2:(i-back)*step/sub))
-  const {roofs,crossed}=obstacleScan(path,[0,0],town,readers,radius)
-  let height=best.height, highest=-Infinity
-  for(let i=0;i<path.length;i++){
-    const p=path[i],d=i<back?(i-back)*2:(i-back)*step/sub
-    if(!Number.isFinite(p.ground))throw Error('Street leaves ground survey')
-    const floor=Math.max(p.ground,roofs[i])
-    const lift=d< -chase?(half-d)*slope:0
-    height=Math.max(height,floor+margin-lift)
-    highest=Math.max(highest,floor-lift)
+  if(!ranked.length)throw Error('No low, two-sided street corridor clears the survey')
+  for(const [rejected,best] of ranked.entries()){
+    const route=verify(best,rejected)
+    if(route)return route
   }
-  const points=Array.from({length:steps+1},(_,i)=>{
-    const k=back+i*sub
-    return {...path[k],roof:Number.isFinite(roofs[k])?roofs[k]:null,altitude:height}
-  })
-  const flanks=[0,0], taller=[0,0], lots=new Set()
-  let near=0
-  for(const cell of cells.values())for(const b of cell){
-    if(!b.house||lots.has(b)||b.top<level+20)continue
-    lots.add(b)
-    const along=dx*(b.x-x)+dz*(b.z-z),side=dx*(b.z-z)-dz*(b.x-x)
-    const gap=Math.abs(side)-Math.abs(b.s*dx+b.c*dz)*b.u-Math.abs(b.c*dx-b.s*dz)*b.v
-    if(along<0||along>length||gap<radius||gap>125)continue
-    const j=Number(side>0)
-    flanks[j]++
-    if(b.top>height+12)taller[j]++
-    if(gap<64)near++
+  throw Error('Low street failed clearance or density check on '+ranked.length+' finalists')
+  function verify(best,rejected){
+    const {x,z,yaw,level,ward,first,count}=best
+    const dx=Math.cos(yaw),dz=Math.sin(yaw),step=speed/rate
+    const at=d=>({east:x+dx*d,south:z+dz*d,ground:terrain(x+dx*d,z+dz*d)})
+    // The independent collision hook marks BOTH ends of every segment.
+    // Keep intervals <=2 m even when recording very few rendered frames.
+    const back=Math.ceil(-start/2),sub=Math.ceil(step/2)
+    const path=Array.from({length:back+steps*sub+1},(_,i)=>at(i<back?(i-back)*2:(i-back)*step/sub))
+    const {roofs,crossed}=obstacleScan(path,[0,0],town,readers,radius)
+    let height=best.height, highest=-Infinity,min=Infinity,max=-Infinity
+    for(let i=0;i<path.length;i++){
+      const p=path[i],d=i<back?(i-back)*2:(i-back)*step/sub
+      if(!Number.isFinite(p.ground))return
+      if(i>=back){min=Math.min(min,p.ground);max=Math.max(max,p.ground)}
+      const floor=Math.max(p.ground,roofs[i])
+      const lift=d< -chase?(half-d)*slope:0
+      height=Math.max(height,floor+margin-lift)
+      highest=Math.max(highest,floor-lift)
+    }
+    const points=Array.from({length:steps+1},(_,i)=>{
+      const k=back+i*sub
+      return {...path[k],roof:Number.isFinite(roofs[k])?roofs[k]:null,altitude:height}
+    })
+    const flanks=[0,0], taller=[0,0], lots=new Set()
+    let near=0
+    for(const cell of cells.values())for(const b of cell){
+      if(!b.house||lots.has(b)||b.top<level+20)continue
+      lots.add(b)
+      const along=dx*(b.x-x)+dz*(b.z-z),side=dx*(b.z-z)-dz*(b.x-x)
+      const gap=Math.abs(side)-Math.abs(b.s*dx+b.c*dz)*b.u-Math.abs(b.c*dx-b.s*dz)*b.v
+      if(along<0||along>length||gap<radius||gap>125)continue
+      const j=Number(side>0)
+      flanks[j]++
+      if(b.top>height+12)taller[j]++
+      if(gap<64)near++
+    }
+    if(height-level>100||!Math.min(...taller)||!near||flanks[0]+flanks[1]<8)return
+    const evidence={street:true,ward,first,count,level,height,aboveWard:height-level,agl:[height-max,height-min],tried,rejected,flanks,taller,near,crossed,
+      radius,slope,start,chase,zoomReach,samples:path.length,minClearance:height-highest}
+    return {x,z,yaw,pitch,margin,length,evidence,points}
   }
-  if(height-level>100||!Math.min(...taller)||!near)throw Error('Low street failed clearance or density check')
-  const evidence={street:true,ward,first,count,level,height,tried,flanks,taller,near,crossed,
-    radius,slope,start,chase,zoomReach,samples:path.length,minClearance:height-highest}
-  return {x,z,yaw,pitch,margin,length,evidence,points}
 }

@@ -277,6 +277,42 @@ test('launch readiness follows the mesh drawn under the lens before distant work
   }
 })
 
+test('a 180-line lens keeps the diagonal 4 m support for the 2 m family under the camera', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const grain = 2 * Math.tan(.75 / 2) / 180 / (2 / 3)
+  const { tiles, eye, root, queue, answer } =
+    replay(t, [], 'atlas', key => decode(packed[0], key, () => 0), undefined, () => grain)
+  const settle = (x, height) => {
+    eye.set(x, 180 + height, 96)
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    for (let i = 0; i < 160; i++) {
+      now += 80
+      tiles.update(eye)
+      if (tiles.complete && tiles.stats.settled && !tiles.stats.moving) break
+      for (const key of queue.slice()) answer(key)
+    }
+    assert.ok(tiles.complete && tiles.stats.settled && tiles.stats.lensReady, JSON.stringify(tiles.stats))
+    const shown = [...tiles.handoff.shown.keys()]
+    return (x, z) => shown.find(n => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)?.level
+  }
+  // This 8 m neighbour starts 221 m away, beyond the 203 m split.
+  // Its corner touches the requested 2 m family at (-1024, 0).
+  let level = settle(-824.65, 36)
+  assert.equal(level(-824.65, 96), -2)
+  assert.equal(level(-1025, -1), -1)
+  assert.equal(level(-511, -1), 0)
+  // The eye on a 256 m boundary belongs to the positive side.
+  level = settle(-768, 36)
+  assert.equal(level(-768, 96), -2)
+  assert.equal(level(-511, -1), -1)
+  assert.equal(level(-1025, -1), 0)
+  // Above the 2 m threshold no additional split is needed.
+  level = settle(-768, 150)
+  assert.equal(level(-768, 96), -1)
+  assert.equal(level(-511, -1), 0)
+})
+
 test('the first exposed picture starts at rest and subsequent changes still ease', (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)

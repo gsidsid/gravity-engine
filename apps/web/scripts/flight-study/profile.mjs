@@ -1,4 +1,4 @@
-// node scripts/flight-study/profile.mjs BUILD SITE NEW_DIR [--webkit] [--plain] [--lowStreet]
+// node scripts/flight-study/profile.mjs BUILD SITE NEW_DIR [--webkit] [--plain] [--lowStreet] [--syncPhase]
 // Collect submission and GPU work separately from the uninstrumented FPS runs.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -11,7 +11,7 @@ import { runRoutes } from './route.mjs'
 
 const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
-  cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,
+  cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
 }})
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
@@ -21,8 +21,6 @@ mkdirSync(directory)
 const save=(name,obj)=>writeFileSync(join(directory,name+'.json'),JSON.stringify(obj))
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
 const args=values.webkit?[]:['--enable-gpu','--mute-audio']
-// Isolated runner diagnostic only. Keep outside all default timing runs.
-if(process.env.STUDY_WATCHDOG==='1'&&!values.webkit)args.push('--disable-gpu-watchdog')
 if(values.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
 else if(!values.webkit&&platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
 let browser,watch
@@ -74,7 +72,7 @@ try{
   }
   const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
     modes:(values.modes||'timed,zoom').split(','),steps:Number(values.steps??120),rate:Number(values.rate??30),
-    speed:Number(values.speed??160),warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,lowStreet:values.lowStreet,
+    speed:Number(values.speed??160),warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,lowStreet:values.lowStreet,syncPhase:values.syncPhase,
     every:values.every==null?undefined:Number(values.every),saveShot:({index,png},mode)=>{
       const file=mode+'-'+index+'.png'
       writeFileSync(join(directory,file),Buffer.from(png,'base64'))

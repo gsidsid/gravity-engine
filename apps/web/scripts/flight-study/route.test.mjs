@@ -4,6 +4,7 @@ import { planRoute } from './route-plan.mjs'
 import { planStreet } from './route-street.mjs'
 import { routeObstacles } from '../flight-paths.mjs'
 import { routeSummary,matchRoutes } from './route.mjs'
+import { photoWarm } from './route-page.mjs'
 import { pictureDelta } from './route-compare.mjs'
 
 function context(){
@@ -80,6 +81,20 @@ test('a fast low route clears continuous obstacles even between sparse output fr
   assert.throws(()=>planStreet(options,ctx,null,routeObstacles),/No low/)
 })
 
+test('equal streets prefer a low approach over an elevated platform',()=>{
+  const c=streetCase(),wards=c.sounding.site.capital.wards
+  const [{box}]=c.readers.urbanStructures()
+  wards.push([...wards[0]])
+  wards[1][1]=3200
+  c.readers.urbanStructures=()=>wards.map(ward=>({box:[0,ward[1],...box.slice(2)],ward}))
+  c.readers.building=(ward,[x,z,...rest])=>[x,ward[1]+z,...rest]
+  c.soundingAt=(_,x,z)=>z<1600?0:100
+  const {evidence}=planStreet({site:'city',steps:4,rate:1,speed:160},c,null,routeObstacles)
+  assert.deepEqual(evidence.ward,[0,3200])
+  assert.equal(evidence.aboveWard,18)
+  assert.deepEqual(evidence.agl,[18,18])
+})
+
 function recording(){
   const options={site:'dune',steps:4,speed:120,rate:30}
   const route=planRoute(options,context())
@@ -143,6 +158,49 @@ test('retains stalls and incomplete frames, uses real time distinct from simulat
   assert.equal(log.timing.p95,100)
   assert.equal(log.timing.over50,1)
   assert.equal(log.issues['coarse terrain'],1)
+})
+
+test('photo alignment waits for real draws, mature history and complete scenery, with bounded failure',()=>{
+  const f={canvas:{dataset:{shadows:'ready'}},lumen:{web:{usable:true},count:30,historyAge:24},
+    portShare:1,planetScene:{whole:true,auditPort:true,auditTiles:{covered:true,focused:true,lensReady:true}}}
+  const sync={minimum:24,frames:30,complete:6}
+  assert.equal(photoWarm(sync,f,true),false)
+  f.lumen.count=31
+  assert.equal(photoWarm(sync,f,true),true)
+  for(const change of [
+    x=>x.planetScene.auditTiles.lensReady=false,x=>x.portShare=.9,x=>x.lumen.historyAge=23,
+    x=>x.planetScene.whole=false,x=>x.canvas.dataset.shadows='loading'
+  ]){
+    const copy=structuredClone(f)
+    change(copy)
+    assert.equal(photoWarm({...sync},copy,true),false)
+    assert.throws(()=>photoWarm({...sync,frames:119},copy,true),/Photo warm-up failed/)
+  }
+})
+
+test('matched photo phases require genuine jitter, preserve motion history loss and reject skipped counts',()=>{
+  const log=recording()
+  const offsets=[[0,1/3],[-.25,2/3],[.25,1/9],[-.375,4/9],[.125,7/9]]
+  Object.assign(log,{mode:'pictures',warm:24,timed:false,syncPhase:true,shots:log.frames.map(({index})=>({index})),
+    startup:{alignment:{scene:true,frames:31,count:95,complete:12,age:24}}})
+  for(const [i,r] of log.frames.entries())Object.assign(r,{count:96+i,phase:i,
+    historyAge:i<3?24:i-2,jitter:[offsets[i][0],offsets[i][1]-.5]})
+  routeSummary(log)
+  assert.deepEqual(log.errors,[])
+  assert.equal(log.issues['temporal history rebuilding'],2)
+  assert.deepEqual(matchRoutes(log,structuredClone(log)),[])
+  for(const change of [
+    l=>l.startup.alignment.age--,l=>l.frames[2].jitter[0]+=.1,l=>l.frames[1].phase++,
+    l=>l.frames[2].count+=32,l=>delete l.frames[3].historyAge
+  ]){
+    const copy=structuredClone(log)
+    change(copy)
+    routeSummary(copy)
+    assert.ok(copy.errors.length,change.toString())
+  }
+  const pair=structuredClone(log)
+  pair.frames[1].phase++
+  assert.ok(matchRoutes(log,pair).length)
 })
 
 test('rejects different scenes, dishonest timing, motion and readback contamination',()=>{

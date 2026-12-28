@@ -111,6 +111,16 @@ test('the zero-area contact trial waits for its turn and keeps all six faces in 
   }
   assert.equal(calls.length, 7)
   assert.equal(calls.filter(c => c.variant === '#define CONTACT_GROUND').length, 6)
+  assert.ok(calls.slice(1).every(c => !c.box))
+})
+
+test('a genuinely single-triangle cut tile is never mistaken for a scissored rehearsal', () => {
+  const { warm, draw, calls } = fixture()
+  const end = warm.begin()
+  draw({}, '#define TILED', 213, 3)
+  assert.equal(end(), false)
+  assert.equal(calls[0].start, 213)
+  assert.equal(calls[0].box, undefined)
 })
 
 test('an unready tile withholds publication without blocking launch or repeating checks', () => {

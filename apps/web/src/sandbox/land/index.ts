@@ -1,4 +1,4 @@
-import { prepareLanding } from '../renderer/landing'
+import { landingReady, prepareLanding } from '../renderer/landing'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -19,6 +19,7 @@ import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { contactWindow } from './contact'
+import { sandContact } from './contactClimate'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -357,17 +358,33 @@ export function createLand(
   if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
   const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
   const contact = geology('Contact ecology')
+  // Reserve an extra launch trial only on an uncut initial Dune chart.
+  // The centre chooses what to warm, never what a packet may draw.
+  const sand = ledger && rays && !previous && variant?.climate === 'DUNE_TILE' &&
+      data.globe && data.biomes && data.theme === 'dune' && !data.port && !dug?.length &&
+      scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
+    ? geology('Contact ecology', false, false, 'DUNE_TILE') : undefined
+  const contacts = sand ? [contact, sand] : [contact]
+  const surfaces = [...tileMaterials, ...contacts]
+  let sandy = false
+  function chooseContact() {
+    if (!sand) return
+    const next = sandy && landingReady(sand) ? sand : contact
+    if (patch.material !== next) patch.material = next
+  }
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
-  contact.zOffsetUnits = -2
+  for (const material of contacts) {
+    material.zOffsetUnits = -2
+    material.setVector4('aperture', new Vector4())
+  }
   for (const material of tileMaterials) {
     material.setVector4('aperture', aperture)
     material.metadata = { ...material.metadata, aperture }
   }
-  contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
-  if (ledger && rays) prepareLanding(root, contact)
+  if (ledger && rays) prepareLanding(root, contact, sand)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
@@ -424,7 +441,7 @@ export function createLand(
     fit()
     if (fine && share !== undefined) {
       contactShare = share
-      contact.setFloat('contactShare', contactShare)
+      for (const material of contacts) material.setFloat('contactShare', contactShare)
     }
   }
   /** Draw the latest piece as soon as its tiles stand, and none without them.
@@ -439,6 +456,8 @@ export function createLand(
     if (!input) {
       ledger?.placeWater()
       if (patch.metadata) delete patch.metadata.contactRows
+      sandy = false
+      chooseContact()
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -454,7 +473,8 @@ export function createLand(
       // The vertex shader combines raw Y with the currently visible base.
       limits = [east[0], south[0], east[end], south[end]]
       ledger.placeWater(east[0], south[0])
-      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+      const bounds = Vector4.FromArray(limits)
+      for (const material of contacts) material.setVector4('contactBounds', bounds)
     }
     bindSurface(patch, high, dug, true, moving?.keep)
     // A cut or a replacement topology must retain its complete draw.
@@ -465,6 +485,8 @@ export function createLand(
         shore: data.sea !== undefined, range: (x: number, z: number) =>
           contactShare >= 0 && contactShare <= 1 ? ledger.contactRange(x, z) : undefined }
     } else delete patch.metadata.contactRows
+    sandy = !!(sand && patch.metadata.contactRows && sandContact(high, moving?.keep))
+    chooseContact()
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
@@ -488,8 +510,7 @@ export function createLand(
         .setVector4('cloudKind', cover.kind)
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
-  for (const material of tileMaterials) light(material)
-  light(contact)
+  for (const material of surfaces) light(material)
   boulders?.materials.forEach(light)
   // The moving contact window first arrives high above the ground. Bring
   // its relief up from the same drawn triangles, with full survey heights
@@ -502,7 +523,9 @@ export function createLand(
     const clearance = -root.position.y - ground
     const weight = 1 - smooth((clearance - 22) / (185 - 22))
     contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
-    contact.setFloat('contactShare', contactShare)
+    for (const material of contacts) material.setFloat('contactShare', contactShare)
+    // Launch or context recovery may finish without another packet.
+    chooseContact()
   }
   // Refined patches feather into the resident triangles along their
   // boundary. Sample the blended mesh here, leaving radar and contact
@@ -586,13 +609,13 @@ export function createLand(
     if (!growth) return
     for (const mesh of hidden) mesh.isVisible = true
     hidden = []
-    for (const material of [...tileMaterials, contact]) {
+    for (const material of surfaces) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
       if (growth.turf)
         material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
-    for (const material of [...tileMaterials, contact, ...(boulders?.materials ?? [])]) {
+    for (const material of [...surfaces, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -602,7 +625,7 @@ export function createLand(
     waiting = false
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
-    if (boulders) for (const m of [...tileMaterials, contact]) m.setFloat('smallest', boulders.smallest)
+    if (boulders) for (const m of surfaces) m.setFloat('smallest', boulders.smallest)
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16

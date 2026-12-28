@@ -949,9 +949,20 @@ export function createTiles(
   // complete families only, with a small allowance for the ground ahead.
   // Old meshes stay visible throughout a retreat or a missed prediction.
   let resolution = 0, metres = 0, four = 0, two = 0, lensReady = false
-  function refine(base: Node[], eye: Vector3) {
+  function refine(base: Node[], eye: Vector3, strict: boolean) {
     if (!(resolution > 0)) return base
     const { four, two } = nearby(resolution)
+    // A short lens can put the next 8 m tile outside the 4 m radius,
+    // even diagonally beside the 2 m family under the eye. stepped()
+    // would then withdraw that family forever. Only its four touching
+    // 8 m parents need a split, including its own. At speed the stitched
+    // shoulder already permits this step.
+    const side = quads * spacing(-1)
+    const x = Math.floor(eye.x / side), z = Math.floor(eye.z / side)
+    const centre = strict ? nodes.get(nameOf(-1, x, z)) : undefined
+    const close = centre?.mesh && distance(centre, eye) <= two && supported(-1, x, z, !!survey?.port)
+    const supports = (n: Node) => close && !n.level &&
+      n.x >= (x - 1) >> 1 && n.x <= (x + 1) >> 1 && n.z >= (z - 1) >> 1 && n.z <= (z + 1) >> 1
     const capacity = resident + Math.floor((budget - gpuBytes) / tileBytes)
     // Reserve the live retreat as well as the target. A 4× turn can
     // otherwise fill the atlas with several kilometres of hidden detail
@@ -1000,7 +1011,7 @@ export function createTiles(
       const gap = distance(n, eye)
       // A moving observer approaches a new family before all four
       // packets can arrive. Use the same bounded sweep as the base.
-      const arrival = gap > reach ? predict?.(n, reach) ?? Infinity : 0
+      const arrival = gap > reach && !supports(n) ? predict?.(n, reach) ?? Infinity : 0
       // Start before the transition, not at the projected split. A low,
       // fast launch can cross both fine families during a single long
       // frame. Reserve only the direct corridor, within the existing cap.
@@ -1057,7 +1068,8 @@ export function createTiles(
       // Dispatch the next family in parallel, but do not draw it until
       // all four parents are resident. A late parent supplies its covers.
       // A standby family stays hidden until its actual split.
-      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
+      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four && !supports(n)))
+        split.set(n, children)
       if (!n.level) for (const child of children)
         if (complete || descent || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
     }
@@ -1239,10 +1251,11 @@ export function createTiles(
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads
     // The orbital backdrop must never be replaced by a partial world.
-    const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
+    const stitched = arriving || sprint || horizon > 1
+    const out = covered ? stepped(refine(found, eye, !stitched && !fast), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving || sprint || horizon > 1, fast) : []
+    }, top, stitched, fast) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )

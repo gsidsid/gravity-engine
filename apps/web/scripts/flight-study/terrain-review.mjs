@@ -9,12 +9,15 @@ for (const dir of dirs) {
   const data = JSON.parse(readFileSync(join(dir, 'shader.json'), 'utf8'))
   const { width, height, rows, summary, work, rings=[] } = data
   const faces=data.trial==='faces', prepass = !!summary.prepass, noise = !!summary.noise
-  const mode = faces ? 'rows' : prepass ? 'prepass' : work ? 'order' : 'dune'
+  const material=data.trial==='contact-material'
+  const mode = material ? 'sand' : faces ? 'rows' : prepass ? 'prepass' : work ? 'order' : 'dune'
   assert.equal(data.approved, false)
-  assert.equal(rows.length, faces ? 48 : work ? 12 : 24)
+  assert.equal(rows.length, material ? 36 : faces ? 48 : work ? 12 : 24)
   assert.equal(summary.repeat.pixels, 0)
+  if(material)assert.ok(summary.planted.pixels&&summary.wet&&data.info.compile.sand)
   assert.ok(faces ? summary.omitContact.maxima[0] : work ? !summary.reverseCheck.pixels && summary.omitContact.pixels : summary.flood.pixels)
-  const names = faces ? ['Full patch','Row clipping','Height bound','X wedge 12 m','X wedge 28 m'] : work
+  const names = material ? ['Contact','Sand contact','Flooded contact','Flooded sand','Planted contact','Forced sand'] :
+    faces ? ['Full patch','Row clipping','Height bound','X wedge 12 m','X wedge 28 m'] : work
     ? ['Tiles first', 'Contact first', 'Tiles alone', 'Contact alone', 'Contact passing', 'Tiles passing',
        ...(prepass ? ['Depth prepass','Strict depth'] : []),...rings.map(r=>'Outer '+r.cells+' cells')]
     : ['Warm', 'Dune', ...(noise ? ['Noise on warm'] : []), 'Flooded warm', 'Flooded Dune']
@@ -43,7 +46,7 @@ for (const dir of dirs) {
     assert.ok(work.rows<work.baseline&&work.wedge12<work.rows)
   }
   const [w,h] = data.viewport ?? [width,height]
-  const title = faces ? 'Reflection face coverage' : work ? 'Contact draw order' : 'Dune shading'
+  const title = material ? 'Dune contact shading' : faces ? 'Reflection face coverage' : work ? 'Contact draw order' : 'Dune shading'
   const json = JSON.stringify({ rows, names, labels, width, height, mode, rings }).replaceAll('<','\\u003c')
   const output = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -58,11 +61,11 @@ img{width:100%;display:block;image-rendering:pixelated}#grid{grid-column:2/6}#gr
 aside{overflow:auto;margin:20px 0}article{display:flex;gap:16px;flex-wrap:wrap}article div{padding:9px 16px;background:#14202c;border-radius:6px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;font-variant-numeric:tabular-nums;padding:8px;border-bottom:1px solid #273847}
 </style><main>
-<b>FLIGHT STUDY · WASM / SWIFTSHADER</b><h1>${title}</h1>
+<b>FLIGHT STUDY · WASM / WEBGL2</b><h1>${title}</h1>
 <article><div>${rows.length} cases</div><div>${width} × ${height} of ${w} × ${h}</div>
 <div>${rows.reduce((n,r)=>n+r.covered,0).toLocaleString('en-US')} covered samples</div>
 <div>${summary[mode].affected} cases with changes for ${mode}</div></article>
-<p>${faces ? 'The first row draws the complete contact patch. Empty views are expected above the horizon. The height bound requires current tile heights. The X wedges use additional static index buffers.' : work ? 'Compare the current top row with reversed order below. Rows five and six show second-layer samples that pass the retained depth.' : 'Compare the warm reference with the specialized material below. The last two rows deliberately force the wrong material over flooded ground.'}
+<p>${material ? 'The first two rows compare complete and specialized contact shading. The next two use the same flooded ground pages. The last pair forces the specialization on planted terrain that failed its guard. A difference on that pair is expected.' : faces ? 'The first row draws the complete contact patch. Empty views are expected above the horizon. The height bound requires current tile heights. The X wedges use additional static index buffers.' : work ? 'Compare the current top row with reversed order below. Rows five and six show second-layer samples that pass the retained depth.' : 'Compare the warm reference with the specialized material below. The last two rows deliberately force the wrong material over flooded ground.'}
 ${prepass?'Row seven keeps the original order after a depth-only contact draw. Row eight uses a strict depth comparison on the tiles after contact.':''}
 The reflection output stays black in primary views. Coloured normals show packed bytes. The previews omit alpha. The counts include all four channels of each target.</p>
 <nav><button id="prev">←</button><select id="pick" aria-label="Pose"></select><button id="next">→</button></nav>
@@ -83,7 +86,7 @@ function update(delta=0){
   pick.selectedIndex=index
   const {image,shot:s,diff,work:w,covered,prior}=rows[index]
   id('sheet').src=image
-  id('info').textContent=covered+' covered · '+Math.hypot(...s.cameraPosition).toFixed(2)+' m from origin · '+s.fov+' rad vertical lens · '+(w?'contact share '+s.contactShare:'parent weights '+s.eased.join(' / '))
+  id('info').textContent=covered+' covered · '+Math.hypot(...s.cameraPosition).toFixed(2)+' m from origin · '+s.fov+' rad vertical lens · '+(s.contactShare!=null?'contact share '+s.contactShare:'parent weights '+s.eased.join(' / '))
   id('counts').innerHTML=Object.entries(diff).map(([k,v])=>'<tr><th>'+k+'</th><td>'+v.pixels+'</td>'+v.changed.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')
   id('work').textContent=w?w.tilesFirst+' layer samples with tiles first · '+w.contactFirst+' with contact first · '+w.ties+' equal depths'+(prior?' · Earlier solid test changed '+prior.strict.pixels+' samples under strict depth and '+prior.prepass.pixels+' with a prepass.':''):''
   if(mode==='rows')id('work').textContent=(s.active?'Active face':'Excluded by sphere')+' · triangles · '+Object.entries(w).map(([k,v])=>k+' '+v).join(' · ')

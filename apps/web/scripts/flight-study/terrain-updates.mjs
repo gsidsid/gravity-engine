@@ -18,6 +18,7 @@ import {refine} from '../../src/sandbox/land/detail.ts'
 import {bindSurface} from '../../src/sandbox/berths/foundations.ts'
 import {contactHeights} from './terrain-heights.mjs'
 import {contactWindow} from '../../src/sandbox/land/contact.ts'
+import {sandContact} from '../../src/sandbox/land/contactClimate.ts'
 
 const [output,...sites]=process.argv.slice(2)
 if(!output)throw Error('Supply a fresh .json path')
@@ -107,8 +108,14 @@ function trial(context,baseline){
     return cache.keep
   }
   let skip={},calls=0,submitted=0,checked=0
+  const climate=[]
   const verify=(reference,p)=>{
     skip=fill(p)
+    const start=performance.now()
+    const allowed=sandContact(candidate,skip)
+    const ms=performance.now()-start
+    assert.equal(allowed,sandContact(candidate))
+    climate.push({allowed,ms})
     assert.equal(candidate.east,reference.east)
     assert.equal(candidate.south,reference.south)
     for(const k of [...names,'indices','heights']){
@@ -161,7 +168,10 @@ function trial(context,baseline){
     const metrics={checked,submitted:sum(rows.map(r=>r.submitted))/rows.length,
       skipped:sum(rows.map(r=>bytes-r.submitted))/rows.length,repeats:original.length,
       referenceMs:median(original),candidateMs:median(proposed)}
-    return {rows,metrics,original,proposed}
+    const cases=climate.slice(0,packets.length)
+    metrics.duneContact=cases.filter(c=>c.allowed).length
+    metrics.contactGuardMs=median(cases.slice(1).map(c=>c.ms))
+    return {rows,metrics,original,proposed,climate:cases}
   }finally{scene.dispose();engine.dispose()}
 }
 function study(site){

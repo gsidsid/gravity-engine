@@ -12,10 +12,37 @@ type Trial = { mesh: Mesh; main: boolean; reflected: boolean }
 const trials = new WeakMap<TransformNode, Trial>()
 const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
 const rockFaces = new WeakSet<TransformNode>()
+const ready = new WeakSet<ShaderMaterial>()
 
-export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
+/** Optional contact variants may replace the default only after both
+ * target layouts actually drew in this graphics context. */
+export function landingReady(material: ShaderMaterial) {
+  return ready.has(material)
+}
+
+export function prepareLanding(root: TransformNode, material: ShaderMaterial, alternate?: ShaderMaterial) {
   const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
+  if (alternate === material) alternate = undefined
+  let valid = true
+  if (alternate) {
+    const extra = alternate
+    ready.delete(extra)
+    const invalidate = () => {
+      valid = false
+      ready.delete(extra)
+    }
+    const engine = scene.getEngine()
+    const lost = engine.onContextLostObservable.add(invalidate)
+    const restored = engine.onContextRestoredObservable.add(invalidate)
+    const disposed = extra.onDisposeObservable.addOnce(invalidate)
+    root.onDisposeObservable.addOnce(() => {
+      invalidate()
+      lost.remove()
+      restored.remove()
+      disposed.remove()
+    })
+  }
 
   // Draw one zero-area triangle using the actual program and exact contact
   // layout. Identical vertices cannot write a colour, stencil or depth.
@@ -29,8 +56,12 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   // with the initial landscape can exceed the Metal watchdog on a cold run.
   mesh.setEnabled(false)
   mesh.metadata = { skipRadiance: true }
-  material.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
-  material.setFloat('contactShare', 0)
+  // Both materials can receive the first live patch's bounds before the
+  // second trial. Never overwrite those uniforms when switching stages.
+  for (const m of alternate ? [material, alternate] : [material]) {
+    m.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
+    m.setFloat('contactShare', 0)
+  }
   const zeros = new Float32Array(12)
   for (const name of ['position','normal','climate','pasture','arid','earth','state','burnt','uv']) {
     const width = name === 'uv' ? 2 : name === 'position' || name === 'normal' ? 3 : 4
@@ -52,7 +83,19 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
       // its last draw wrapper evicts the warmed program before the pilot
       // descends. Ask for the same non-instanced effect on the material
       // itself once, after an actual draw. Its lifetime is now the chart's.
-      if (trial.main && mesh.subMeshes[0]?.effect?.isReady()) material.isReady(mesh, false)
+      const current = mesh.material as ShaderMaterial
+      const kept = trial.main && mesh.subMeshes[0]?.effect?.isReady() && current.isReady(mesh, false)
+      if (alternate && valid && trial.main && trial.reflected && canvas.dataset.launch === 'preparing') {
+        if (current === material && kept) {
+          // The launch fence retires the general program before the next
+          // main pass. Keep one zero-area mesh and retry the actual cube.
+          trial.main = trial.reflected = false
+          mesh.metadata.skipRadiance = true
+          mesh.material = alternate
+          return
+        }
+        if (current === alternate && kept) ready.add(alternate)
+      }
       mesh.dispose()
       return
     }

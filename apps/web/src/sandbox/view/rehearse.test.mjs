@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { Scene } from '@babylonjs/core/scene.js'
 import { askForCopies } from './rehearse.ts'
 
 test('a hidden street requests its real shader before any address enters view', () => {
@@ -33,4 +37,47 @@ test('a hidden street requests its real shader before any address enters view', 
     [true, undefined, false], [true, undefined, false], [true, true, true],
     [true, undefined, true], [true, true, true],
   ])
+})
+
+test('partial camera and repeating capture checks skip temporary copies and keep the original result', () => {
+  for(const storage of [{metadata:{streetInstances:true}},{_thinInstanceDataStorage:{matrixBuffer:{}}}]){
+    const calls=[]
+    const mesh={
+      ...storage,
+      get hasThinInstances(){throw Error('read placements during a partial check')},
+      isReady(whole,copies){calls.push([whole,copies,this===mesh]);return this.loaded},
+      loaded:false,
+    }
+    askForCopies(mesh)
+    assert.equal(mesh.isReady(),false)
+    mesh.loaded=true
+    assert.equal(mesh.isReady(false),true)
+    assert.equal(mesh.isReady(false,true),true)
+    assert.deepEqual(calls,[[undefined,undefined,true],[false,undefined,true],[false,true,true]])
+  }
+})
+
+test('Babylon still rejects unloaded meshes and requests the real shader for a complete pass',t=>{
+  const engine=new NullEngine(),scene=new Scene(engine)
+  t.after(()=>{scene.dispose();engine.dispose()})
+  const mesh=new Mesh('empty street',scene)
+  mesh.setVerticesData('position',[0,0,0,1,0,0,0,1,0])
+  mesh.setIndices([0,1,2])
+  mesh.metadata={streetInstances:true}
+  const mat=mesh.material=new StandardMaterial('street',scene)
+  const calls=[]
+  mat.isReadyForSubMesh=(model,part,instances)=>{
+    calls.push([model===mesh,part===mesh.subMeshes[0],instances,model.hasThinInstances])
+    return false
+  }
+  askForCopies(mesh)
+  mesh.delayLoadState=2
+  assert.equal(mesh.isReady(),false)
+  mesh.delayLoadState=0
+  assert.equal(mesh.isReady(false),true)
+  assert.deepEqual(calls,[])
+  assert.equal(mesh.isReady(true),false)
+  assert.deepEqual(calls,[[true,true,true,true]])
+  assert.equal(mesh.forcedInstanceCount,0)
+  assert.equal(mesh.doNotSyncBoundingInfo,false)
 })

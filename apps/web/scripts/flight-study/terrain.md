@@ -44,7 +44,7 @@ The existing material rules accepted 157 of 160 child packets. All 32 dune packe
 
 The central survey chooses one alternate shader to prepare. A real tile needs a parent and must pass all the warm checks. Each child and parent cover must also have zero grass, scrub and other plant channels, with at least 116 of 255 blown sand. The remaining limits come from the child alone because those inputs never blend towards parent values. Lava and clay must be at most 4, tree cover at most 3 and the pool byte at most 5. Mixed tiles fall back to the general material. Verify this fallback on a journey out of the dunes, where the original warm specialization might have covered more terrain.
 
-The candidate keeps the sand seeds, ripples, near grain, ground shading from scattered stones, shore and yard effects. It removes paths for exposed rock, vegetation clumps, clay, volcanic material, forest crowns and pools. It leaves the contact mesh alone. To isolate the change for a comparison, set the local `dune` selector in `land/index.ts` to false in the reference build. Keep the old warm alternate enabled, verify the two shaders actually bind, lock internal resolution and compare both warmed GPU time and matched pictures across the same route.
+The tiled candidate keeps the sand seeds, ripples, near grain, ground shading from scattered stones, shore and yard effects. It removes paths for exposed rock, vegetation clumps, clay, volcanic material, forest crowns and pools. To isolate the tile change, disable the optional sand contact material in both builds and set the local `dune` selector in `land/index.ts` to false in the reference build. Keep the old warm alternate enabled, verify the two shaders actually bind, lock internal resolution and compare both warmed GPU time and matched pictures across the same route.
 
 ## Material and draw order studies
 
@@ -94,6 +94,23 @@ The original nine Float32 buffers submit 8,454,272 bytes per update. On the firs
 
 Shared samples on consecutive packets have a separate meaning. Per three steps, 166,275 of 198,147 world positions at 8 m, 113,827 at 24 m and 80,707 at 44 m had exactly matching raw packet data. The normal at the same world point can change with grid spacing and rim blending. Never infer equal upload buffers from overlap. Worker sample reuse remains a separate experiment. These tests give no GPU bandwidth or frame-time measurements.
 
+## Contact shading on Dune
+
+```sh
+node --test scripts/flight-study/terrain-contact-climate.test.mjs tests/renderer-reflections.test.mjs
+node scripts/flight-study/terrain-shader.mjs artifacts/contact-field --contact-material
+node scripts/flight-study/terrain-shader.mjs artifacts/contact-crop --contact-material --crop
+node scripts/flight-study/terrain-review.mjs artifacts/contact-field artifacts/contact-crop
+```
+
+The near surface has its own float attributes. Test the final 257 × 257 values after rim blending. A current whole-field certificate from `contactWindow` permits checking one tuple of a constant field. State and climate always need a complete check on eligible packets. The packet course above admitted ten of ten Dune packets and none at the other four sites. The Dune check took about 0.31 ms per examined packet in the Linux probe.
+
+Both shaders retain the live contact water lookup. Replacing the nine water pages must affect the picture and the two materials must still agree. A separate control plants an invalid patch, verifies rejection and deliberately draws it both ways to expose the missing vegetation. Every pose needs nonempty coverage. The two centre crops that otherwise missed the patch aim at registered vertices near the cockpit sight line and the rim. Each matched pair uses the same matrix.
+
+Twelve poses under three lights covered 199,410 samples in the overview and 334,875 in the 1080p crops. The general and sand shaders agreed in all four attachments on both ordinary and flooded inputs. The forced planted mismatch appeared in all 36 crops. The overview medians were 97 and 28.7 ms on SwiftShader. Those draws include synchronous readback and exclude two initial pairs. The study records shader linking and the first draw separately. It uses one parked patch and empty scattered-object maps. It cannot predict a hardware frame rate or launch cost.
+
+The extra program is reserved for initial uncut Dune launches selecting the tiled sand variant. Keep general contact ready throughout. The optional material requires successful main and reflected launch draws and a fresh cover proof on every new packet. Reused charts, missed warmups and context invalidation fall back. For whole-flight comparisons, disable only creation of the optional `sand` material in the reference. Check that the trial draws `CONTACT_GROUND` with `DUNE_TILE` on real landing geometry, excluding the launch triangle. Measure startup and warm flight separately.
+
 ## Reflection faces
 
 ```sh
@@ -119,3 +136,29 @@ The live clip changes only the contact submesh range for the duration of one fac
 The vertex shader blends raw Y and a triangle from the current height atlas. Both fit inside the union of their height intervals. The lower bound also includes the largest curvature drop on the patch. The atlas lookup follows the same signed labels, fine pages and slot codes as the shader, including positive-side boundary vertices. Every slot upload or release invalidates its cached extrema. Missing, incomplete or conflicting coverage disables height clipping. Shoreline patches require a bound placing the entire grid below the camera-relative displacement threshold, otherwise they keep the full draw.
 
 The probe fixture holds the underlying terrain still. Separate tests vary slot ownership, in-place height updates, shore distance, camera offset, indices and face restoration. This measures contact work on the reflection pass alone. It gives no timing or guarantee about the moving, fully lit game.
+
+## Sharing constant tile fields
+
+**Study only.** Keep the production terrain streams unchanged. A smaller upload raised median submission time in the first software WebGL2 trial.
+
+```sh
+node --test tests/tile-streams.test.mjs
+node scripts/flight-study/tile-streams.mjs artifacts/terrain-01 artifacts/streams.json --webgl
+```
+
+Use a terrain study directory containing `terrain.json` and a fresh output filename. Omit `--webgl` for a CPU screen with Babylon NullEngine alone. With the flag, Chromium requests Metal on macOS and SwiftShader on Linux. Confirm the reported renderer before interpreting a hardware trial. The command requires the matching release WASM and Playwright browser.
+
+For every studied address, bake the actual four child packets and their fade columns from the parent. The baseline submits eight near fields and four parent fields in two buffers. The experimental binder in `tests/tile-streams.ts` checks every four-byte tuple, including the skirt. At most four distinct constant columns share immutable buffers. Each view keeps its own signed normalization. The remaining fields use one buffer per group. A 143,392-byte scratch area avoids permanently duplicating the worker packet for gapped near columns. Early children can borrow their exact matching near attributes. The timed sweep uses already available parents.
+
+Before timing, compare every byte and attribute layout, then simulate context restoration in NullEngine. Separate tests cover late parents, signed views, a changed final skirt byte, cut grids and release of the last borrower. The browser reads back the actual WebGL buffers and checks a diagnostic point for every vertex. A point mixes the twelve fields and cannot identify a mismatch in isolation. The byte comparison is required.
+
+Chromium submits eight tiles per batch. It alternates the order over eight measured sweeps after two warmups. Each sweep covers 32 tiles per site. The longer interval includes diagnostic draws, VAO setup and a synchronous pixel readback. Both timings exclude generation, coarsening, disposal and unrelated frame work. Submitted bytes are counted once per sweep. They exclude the shared position lattice, indices and atlas.
+
+| SwiftShader trial | Submitted MB per sweep | Median submission ms | Median with draw and readback ms | p95 with draw and readback ms |
+| --- | ---: | ---: | ---: | ---: |
+| Dune baseline | 6.88 | 0.2 | 6.6 | 10.1 |
+| Dune shared | 3.26 | 0.5 | 7.0 | 8.3 |
+| Forest baseline | 6.88 | 0.2 | 10.2 | 17.7 |
+| Forest shared | 4.75 | 0.5 | 11.9 | 15.7 |
+
+The p95 estimates come from only 32 batches per mode and site. Repeat on the target GPU and check whole-flight frame pacing before considering this change. Preserve the existing residency reservation and LOD schedule in any integration. Sharing reduces transfer volume but adds a CPU scan, compaction and buffer management.
