@@ -1,4 +1,4 @@
-name: Capital filterhouse study
+name: Capital promenades study
 on:
   workflow_dispatch:
 permissions:
@@ -45,26 +45,28 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Mills
+      - name: Seating
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/millWindows.mjs 2>&1|tee mills.txt
-      - name: Signs
+           THEMES=$name node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee street.txt
+      - name: Service
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
-      - name: Paint
+           THEMES=$name SHEET=1 PITCH=636 STRICT=1 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+      - name: Apron
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
-          fi
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/apronfit.mjs 2>&1|tee apron.txt;fi
+      - name: Cameras
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/cabinetViews.mjs seatplan/live.json works.json --mills 2>&1|tee works.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -73,7 +75,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: filterhouse-${{ matrix.mission }}
+          name: promenades-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            service-*.png
+            works.json
+            stoops.json
+            density.json

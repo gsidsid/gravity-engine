@@ -1,6 +1,7 @@
 // Hosted asset preflight at the upper showroom addresses. No scene, GPU,
 // planet or browser. Output is accepted directly by PLAN=... in field.mjs.
 // node tools/capital/dispatch/cabinetViews.mjs seatplan/live.json halls.json
+// node tools/capital/dispatch/cabinetViews.mjs seatplan/live.json works.json --mills
 import { readFileSync, writeFileSync } from 'node:fs'
 import { library,Works } from '../terrace/load.mjs'
 const { showroomPlan }=await library('showrooms/survey.ts')
@@ -39,9 +40,10 @@ function keep(v,q){return q&&(!v||q.score>v.score)?q:v}
 // Traverse the actual high detail building with a short-lived triangle
 // tree. The drawing is installed in its own frame, so a validation ray
 // through the glass intercepts every real strut, sign, bench and roof.
-function optics({hall:h}){
+function optics({hall:h,draw}){
   const work=new Works()
-  showroom(work,theme,h,2)
+  if(draw)draw(work)
+  else showroom(work,theme,h,2)
   const {pos:p,idx:i}=work.g
   const keys=[]
   for(let j=1;j<p.length;j+=3)p[j]-=h.floor
@@ -369,6 +371,8 @@ function gallery(site){
   for(const [tag,item] of [['hull',craft],['cutaway',cut],['glass',film],['showcase',flight],
     ['exterior',context],['street',foot],['billboard',billboard]])lens(name+'-'+tag,item)
 }
+if(process.argv.includes('--mills'))await worksViews()
+else {
 for(const site of sites)gallery(site)
 
 // Companion billboard views, favouring the nearest face with real
@@ -425,6 +429,110 @@ for(const t of wanted){
   }
 }
 for(const tag of ['gallery-ad-walk','gallery-ad-flight','gallery-arcade'])lens(tag,results[tag])
+}
 if(!list.length)throw Error('No verified optical views')
 writeFileSync(out,JSON.stringify({theme,list,records,hallRows},null,2))
-console.log(theme,hallRows.length+' confirmed showrooms',boards.length+' signed advertising surfaces',list.length+' optical views')
+console.log(theme,hallRows.length+' confirmed buildings',boards.length+' signed advertising surfaces',list.length+' optical views')
+
+// Use the same measured lot as glass-office. Test a full addressModel,
+// including the front canopy, the bridge overhead and its real roof seat.
+// Positions above the upper deck are for art review, not a route claim.
+async function worksViews(){
+  const {addressModel}=await library('../urban/models.ts')
+  const {plans}=await library('../urban/fronts/plans.ts')
+  const targets=[]
+  for(const w of city.wards)for(let i=w[8];i<w[8]+w[9];i++){
+    const plaza=plazas.at.get(w)
+    if(plaza&&retired(plaza,i))continue
+    const a=address(city,i)
+    if(a[5]===100)targets.push({lot:building(w,a),i})
+  }
+  if(!targets.length)throw Error('No filter house')
+  const deck=plans[10].base
+  const {hit,count}=optics({hall:{floor:0},draw:w=>addressModel(w,theme,100,0,2)})
+  let side,processView,service,court,sky,foot,pair
+  for(const [{lot,i},position] of targets.slice(0,12).map((q,i)=>[q,i])){
+    const world=p=>locate(lot,p)
+    const zero=world([0,0,0]),range=around(zero,199),signs=signsNear(zero)
+    const nearby=signs.length?around(zero,1550):[]
+    const occupied=(a,b)=>obscured(range,world(a),world(b),lot)
+    if(!position)hallRows.push({name:'Blue Run',lot,triangles:count,nearbyAds:signs.length})
+    const record=(a,b,fov,score,details)=>{
+      const from=world(a),at=world(b)
+      const sign=nearbySign(nearby,signs,from,at,fov,lot,p=>hit(a,relative(lot,p)))
+      return {from,at,fov,score:score+(sign?4:0)-min(14,position*4),sign,lot:i,...details}
+    }
+    // A camera can see a blade, stair or a pressure cover in front of
+    // the plane. Only accept those first contacts near the test window.
+    const test=(a,u,h,dx,dy)=>{
+      let rays=0,centre=false
+      for(const x of [-1,0,1])for(const y of [-1,0,1]){
+        const p=[u+x*dx,h+y*dy,13.21]
+        const n=hit(a,lerp(a,p,1.49))
+        if(!n||abs(n[2]-13.83)>2.19||abs(n[0]-u)>dx+2.97||
+           abs(n[1]-h)>dy+2.21||occupied(a,n))continue
+        rays++
+        if(x===0&&y===0)centre=true
+      }
+      return centre?rays:0
+    }
+    if(position===0){
+      const deckEye=(x,z)=>{
+        const p=hit([x,deck+2.49,z],[x,deck-.21,z])
+        if(!p||abs(p[1]-deck)>.01)return
+        for(const t of duo)for(const u of duo)
+          if(hit([x+.28*t,deck+.042,z+.28*u],[x+.28*t,deck+2.18,z+.28*u]))return
+        return [x,p[1]+1.65,z]
+      }
+      for(const x of [-4.9,-2.62,.68,3.79,6.15,10.32,13.74,17.15,19.66,24.21])for(const z of [18.81,20.48,21.932]){
+        const a=deckEye(x,z)
+        if(!a)continue
+        for(const [u,y] of [[14.84,13.77],[-14.46,12.18]]){
+          if(abs(x-u)<8.2||abs(x-u)>25)continue
+          const rays=test(a,u,y,5.46,3.41)
+          if(rays<5)continue
+          const candidate=record(a,[u,y,13.21],1.049,
+            rays*4-abs(abs(x-u)-14.47)-.4*(22-z),{rays,eye:1.65,deck})
+          if(u>0)court=keep(court,candidate)
+          else side=keep(side,candidate)
+        }
+        const [u,h]=theme==='ice'?[15.12,17.82]:theme==='badlands'?[21.44,11.15]:[12.01,14.43]
+        const rays=test(a,u,h,2.59,1.45)
+        if(rays<5)continue
+        const score=rays*5-abs(abs(x-u)-3.92)-abs(z-21.12)
+        processView=keep(processView,record(a,[u,h,14.32],.923,score,{rays,eye:1.65,deck}))
+      }
+    }
+    for(const z of [32,38,45,51,58,72,85,101])for(const x of [-55,-36,-19,-5,8,16,27,32,43,68]){
+      const q=pavement(world([x,0,z]))
+      if(q&&!obscured(range,q.eye,q.eye,null,.612)){
+        const v=relative(lot,q.eye),target=[13.73,15.78,13.23]
+        const rays=test(v,target[0],target[1],6.16,4.52)
+        if(rays>=6&&!obscured(q.seating,q.eye,world(target))){
+          const fov=max(.694,min(1.107,2*atan2(15,length(v,target))))
+          const score=4*rays-.22*abs(length(v,target)-34)-.089*abs(abs(x-13)-11)
+          foot=keep(foot,record(v,[10.12,13.285,13.28],fov,score,{rays,eye:1.65,ward:q.ward}))
+        }
+      }
+      for(const y of [14.62,21.88,41.37,57.63]){
+        const v=[x,y,z]
+        if(obscured(range,world(v),world(v),null,1.28))continue
+        const rays=test(v,14.87,16.412,6.171,4.486)
+        if(rays<6)continue
+        const left=test(v,-14.701,14.12,5.923,3.707)
+        const score=4*rays-.24*abs(length(v,[15,16.1,13])-24)-.18*abs(abs(x-15)-9)
+        if(y<=22)service=keep(service,record(v,[14.36,16.25,13],.941,score,{rays}))
+        if(left<5||z<45)continue
+        const centre=[2.61,16.787,11.06]
+        const fov=max(.578,min(1.116,2*atan2(26,length(v,centre))))
+        const wide=2*(rays+left)-.12*abs(z-61)-.134*abs(abs(x)-(y<=22?17:39))
+        const candidate=record(v,centre,fov,wide,{rays,left})
+        if(y>22)sky=keep(sky,candidate)
+        else pair=keep(pair,candidate)
+      }
+    }
+    if(court&&side&&processView&&service&&foot&&pair&&sky)break
+  }
+  for(const [tag,view] of [['deck',court],['intake',side],['apparatus',processView],
+    ['front',service],['street',foot],['pair',pair],['high',sky]])lens('blue-'+tag,view)
+}

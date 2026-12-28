@@ -1,7 +1,7 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, ember, frame, gasket, hands, iron, paper,
-  pilot, red, safety, zinc } from './servicesKit.ts'
+  pilot, red, zinc } from './servicesKit.ts'
 import { badge, hatch, lamp, note, punches, scuffs, seal, station } from './servicesSurface.ts'
 
 const alluvium=metal.enamel(0x845440), tin=metal.satin(0x928473)
@@ -121,12 +121,13 @@ export function pressHead(a:Shop){
   seal(gate,.859,.014,0)
   lamp(gate,-.818,.003,0,.065,ember)
   const pump=station(a,1.244,1.027,.674)
-  badge(pump,0,-.389,0,'CP-36',.341)
+  badge(pump,0,-.345,0,'CP-36',.341)
   for(const s of hands)
     lamp(pump,s*.152,.257,.0285,.041,s===1?ember:pilot)
   t.turn(zinc,[1.234,1.279,.7025],[[-.011,.078],[.043,.078],[.051,.071],[.051,.054],[-.008,.054]],18,[Z,X,Y])
   box(red,1.235,1.291,.784,.063,.011,.013)
-  const left=station(a,-1.5655,.803,-.039,'left')
+  box(frame,-1.582,.803,-.039,.084,.723,1.093)
+  const left=station(a,-1.624,.803,-.039,'left')
   hatch(left,1.063,.687,oil)
   punches(left,-.11,.046,.039,.524,.403,2,5,tin)
   seal(left,.291,.13,.039)

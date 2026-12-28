@@ -154,9 +154,9 @@ export function sorting(a:Shop) {
     }
     if(!fine)continue
     cover(slate,x,.63,.594,.941,.417,.089,.056)
-    pull(x,.688,.594,.372)
+    pull(x,.738,.594,.372)
     for(let j=0;j<7;j++)box(zinc,x+.114*(j-3),.503,.591,.068,.036,.021)
-    box(ochre,x,1.047,.6,.868,.067,.039)
+    box(ochre,x,1.047,.6,.868,.103,.039)
     box(iron,x,.123,.618,1.344,.049,.202)
     for(let i=0;i<11;i++)box(zinc,x+.115*(i-5),.151,.623,.048,.025,.162)
     box(frame,x,.85,-.788,1.308,1.109,.067)

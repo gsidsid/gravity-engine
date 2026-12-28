@@ -49,7 +49,7 @@ export function conservator(a:Shop){
     t.pipe(zinc,[x,1.914,z],[x,1.949,z],.058,8)
   }
   for(const x of [-1.381,-.606]){
-    box(frame,x,.426,-.729,.183,.123,.07)
+    box(frame,x,.426,-.729,.183,.123,.093)
     t.pipe(chrome,[x,.426,-.761],[x,.426,-.803],.032,6)
   }
   // Lock rod on the rear of the isolator, with a lower gland.

@@ -27,7 +27,41 @@ const flags=new Set(),recordings=[]
 const txt=p=>p.map(v=>+v.toFixed(4)).join(',')
 const at=(a,i)=>a.slice(i*3,i*3+3)
 const ref=p=>p.method+'('+txt(p.low.map((v,i)=>(v+p.high[i])*.5))+')'
-let rays=0,triangles=0,lids=0
+let rays=0,triangles=0,lids=0,openings=0
+// Test both installed meshes. A parcel or sheet must pass into a real
+// pocket, stop on a solid back, and find a sill, cheeks and upper guard.
+function throat(id,faces,fail){
+  const post=id==='roller-post'
+  if(!post&&id!=='fibre-pulper')return
+  const [x,y,z,w,h,depth]=post?[.338,1.28,.577,.72,.212,.452]:[-.319,1.153,.733,.644,.122,.663]
+  const limits=[[x-w*.5,x+w*.5],[y-h*.5,y+h*.5],[depth,.97]]
+  const axial=[[0,0,-1],[0,1,0],[0,-1,0],[1,0,0],[-1,0,0]]
+  const max=post?[.249,.234,.191,.628,.628]:[.164,.213,.19,.539,.539]
+  const hit=axial.map(()=>Infinity)
+  for(const poly of faces){
+    let current=poly
+    for(let i=0;i<3&&current.length;i++)for(const s of [-1,1]){
+      const at=limits[i][s===1?0:1],cut=[]
+      for(let j=0;j<current.length;j++){
+        const p=current[j],q=current[(j+1)%current.length],a=s*(p[i]-at),b=s*(q[i]-at)
+        if(a>=0)cut.push(p)
+        if((a>=0)!==(b>=0))cut.push(p.map((v,k)=>v+(q[k]-v)*a/(a-b)))
+      }
+      current=cut
+    }
+    if(current.length)fail('inlet blocked '+txt(poly[0]))
+    const [a,b,c]=poly,u=sub(b,a),v=sub(c,a),r=sub([x,y,z],a),m=cross(r,u)
+    for(let i=0;i<axial.length;i++){
+      const d=axial[i],q=cross(d,v),p=dot(q,u)
+      if(Math.abs(p)<1e-10)continue
+      const k=dot(v,m)/p,l=dot(r,q)/p,t=dot(m,d)/p
+      if(k<=0||l<0||t<0||l+t>1)continue
+      hit[i]=Math.min(hit[i],k)
+    }
+  }
+  if(hit.some((p,i)=>p>max[i]))fail('unlined inlet '+txt(hit))
+  openings++
+}
 function sight(tag,faces,points) {
   const eyes=[[-1.65,1.43,3.94],[-1.1,1.84,3.31],[0,1.5,2.21],[1.1,1.84,3.31],[1.65,1.43,3.94]]
   const byHeight=new Map()
@@ -93,6 +127,7 @@ for(const theme of themes){
         details.push([a,b,c])
       faces.push([a,b,c])
     }
+    throat(id,faces,fail)
     const wanted=fine?expected[id].flatMap(w=>setLine(theme,w,1,1,true).sorts).reduce((n,{form:[,,,lid]})=>n+lid.length/3,0):0
     if(points.length!==wanted)fail('civic caps '+points.length+'/'+wanted)
     const usage=fine?(secondary[id]??[]).flatMap(w=>setLine(theme,w,1,1,true).sorts).reduce((n,{form:[,,,lid]})=>n+lid.length/3,0):0
@@ -190,7 +225,7 @@ if(process.env.SHEET==='1'){
       .composite(cells).png().toFile('service-'+theme+'.png')
   }
 }
-console.log({draws:recordings.length,triangles,lids,rays,flags:flags.size})
+console.log({draws:recordings.length,triangles,lids,rays,openings,flags:flags.size})
 for(const f of [...flags].slice(0,+(process.env.LIMIT??125)))console.log(f)
 if(flags.size&&process.env.STRICT!=='0')process.exitCode=1
 

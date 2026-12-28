@@ -1,3 +1,4 @@
+import { streetInventory, streetServices } from '../citykit/streetside/strip'
 import { entrance } from '../citykit/transfers'
 import { pedestrianTrail } from '../citykit/transfers/trail'
 import { bookRepair, repairStock } from '../citykit/kerbs/closure'
@@ -221,6 +222,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   const repairs = repairStock(theme, entries)
   return {
     theme,
+    street: streetInventory(entries),
     layers,
     courts,
     roofs,
@@ -568,6 +570,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   // Only book the works when the through walk behind the hoarding
   // and the two lateral approaches are already clear of fixtures.
   bookRepair(w, shoulder, kit.repairs, ground)
+  streetServices(kit.theme, kit.street, c, w, shoulder, cross, seats, ground)
   return seats
 }
 
