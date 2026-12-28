@@ -46,6 +46,7 @@ export function flightTimings(timer, { now = () => performance.now(), draws } = 
       }
       stages = undefined
     },
+    poll() { return timer?.poll() },
     close() { timer?.close() },
   }
 }

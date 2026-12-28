@@ -1,10 +1,30 @@
 // Serialized into a fresh fixture page. Count at WebGL, including direct
 // draws and the extra draw inside a mesh's onBeforeDrawObservable. No
-// getParameter, readback, fence or extra pass on the frame path.
-export function flightWorkload(engine, Mesh, countOnly) {
+// readback, fence or extra pass. Only the optional timer queries check
+// disjoint state, once per frame.
+export function flightWorkload(engine, Mesh, countOnly, timer, omit) {
   const gl = engine._gl
   let frame, groups, stage, material, target
   const cubes = new WeakMap()
+  // Only the extra diagnostics use these classifications. Never change
+  // draw order to make a region contiguous. A region can have several
+  // separate timed intervals in the same frame.
+  function region(cube) {
+    if (cube) return 'cube'
+    if (stage !== 'opaque') return stage
+    if (material === 'Mountain ecology' || material === 'Contact ecology') return 'terrain'
+    if (material === 'Canopy') return 'canopy'
+    if (material === 'Kestrel • alloy and ceramic') return 'hull'
+    return 'opaque-other'
+  }
+  let current
+  function change(name) {
+    if (current?.name === name) return
+    if (current) timer.end(current)
+    current = { name }
+    timer.begin(!frame.regions.length)
+    frame.regions.push(current)
+  }
   const draw = Mesh.prototype._draw
   Mesh.prototype._draw = function (...args) {
     const outer = material
@@ -49,6 +69,15 @@ export function flightWorkload(engine, Mesh, countOnly) {
     row.triangles += triangles * copies
     frame.draws++
     frame.triangles += triangles * copies
+    if (timer || omit) {
+      const pass = region(cube)
+      if (timer) change(pass)
+      if (omit === pass || omit === 'all') {
+        frame.omitted++
+        return true
+      }
+    }
+    return false
   }
   for (const [name, size, copies] of [
     ['drawArrays', 2], ['drawElements', 1], ['drawRangeElements', 3],
@@ -56,25 +85,63 @@ export function flightWorkload(engine, Mesh, countOnly) {
   ]) {
     const submit = gl[name]
     gl[name] = function () {
-      if (frame) count(arguments[0], arguments[size], copies ? arguments[copies] : 1)
+      if (frame && count(arguments[0], arguments[size], copies ? arguments[copies] : 1)) return
       if (!countOnly) return submit.apply(this, arguments)
     }
   }
   return {
     begin() {
+      if (current) timer.end()
+      current = undefined
       frame = { draws: 0, triangles: 0, faceMask: 0, groups: [] }
       groups = new Map()
       stage = 'update'
+      if (omit) frame.omitted = 0
+      if (timer) {
+        frame.regions = []
+        change(stage)
+      }
     },
-    mark(name) { stage = name },
+    mark(name) {
+      stage = name
+      if (timer && frame) change(name === 'opaque' ? 'opaque-other' : name)
+    },
     end(result) {
+      if (current) timer.end(result && current)
+      current = undefined
       if (result && frame) {
         if (stage !== 'finish') throw Error('Rebuild renderer-fixture.mjs with --timings')
         result.work = frame
       }
       frame = groups = undefined
     },
+    poll() { return timer?.poll() },
+    close() { timer?.close() },
   }
+}
+
+// Report only complete sums per region per frame. No work and missing
+// query results are different cases. Never average in a fabricated zero.
+export function regionSummary(frames) {
+  const totals = new Map()
+  for (const f of frames) {
+    if (!(f.at >= 0) || !f.work?.regions) continue
+    const sums = new Map()
+    for (const { name, gpuMs } of f.work.regions) {
+      sums.set(name, (sums.get(name) ?? 0) + (Number.isFinite(gpuMs) ? gpuMs : NaN))
+    }
+    for (const [name, ms] of sums) {
+      if (!totals.has(name)) totals.set(name, { values: [], missing: 0 })
+      const record = totals.get(name)
+      if (Number.isFinite(ms)) record.values.push(ms)
+      else record.missing++
+    }
+  }
+  return Object.fromEntries(Array.from(totals, ([name, { values, missing }]) => {
+    values.sort((a,b) => a-b)
+    const at = q => values[Math.ceil(q*values.length)-1] ?? null
+    return [name, { samples: values.length, missing, p50Ms: at(.5), p95Ms: at(.95) }]
+  }))
 }
 
 export function workloadSummary(frames, countOnly) {

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flightWorkload, workloadSummary } from '../scripts/flight-workload.mjs'
+import { flightWorkload, workloadSummary, regionSummary } from '../scripts/flight-workload.mjs'
 
-function fixture(countOnly = false) {
+function fixture(countOnly = false, timer, omit) {
   const sent = []
   const gl = {
     READ_FRAMEBUFFER: 1, FRAMEBUFFER: 2, COLOR_ATTACHMENT0: 3,
@@ -22,7 +22,7 @@ function fixture(countOnly = false) {
   }
   // Run without any imports in scope, as in renderer-motion.
   const measure = Function('return (' + flightWorkload.toString() + ')')()
-  return { gl, sent, mesh: new Mesh(), work: measure({ _gl: gl }, Mesh, countOnly) }
+  return { gl, sent, mesh: new Mesh(), work: measure({ _gl: gl }, Mesh, countOnly, timer, omit) }
 }
 
 test('account for indexed, direct, instanced and non-triangle draws, forwarding WebGL arguments', () => {
@@ -94,4 +94,76 @@ test('a draw without the fixture hooks cannot be reported as a full frame', () =
   work.begin()
   work.end()
   assert.equal(workloadSummary([], false).draws.p50, null)
+})
+
+test('time split draws without reordering or nesting queries and reject partial sums', () => {
+  let active = false, polls = 0, closed = false
+  const timer = {
+    begin(poll) {
+      assert.ok(!active)
+      if (poll) polls++
+      active = true
+    },
+    end(region) {
+      assert.ok(active)
+      active = false
+      if (region) region.gpuMs = 1.5
+    },
+    close() { closed = true },
+  }
+  const { work, gl, mesh, sent } = fixture(false, timer)
+  const frames = [{ at: 0 }, { at: 1 }]
+  const draw = () => mesh._draw(() => gl.drawArrays(4, 0, 3))
+  for (const f of frames) {
+    work.begin()
+    work.mark('opaque')
+    mesh.material.name = 'Mountain ecology'
+    draw()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, {})
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, 12, {}, 0)
+    draw()
+    draw()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    mesh.material.name = 'Contact ecology'
+    draw()
+    mesh.material.name = 'Canopy'
+    draw()
+    work.mark('finish')
+    draw()
+    work.end(f)
+  }
+  work.close()
+  assert.ok(!active && closed)
+  assert.equal(polls, 2)
+  assert.equal(sent.length, 12)
+  assert.deepEqual(frames[0].work.regions.map(r => r.name),
+    ['update', 'opaque-other', 'terrain', 'cube', 'terrain', 'canopy', 'finish'])
+  delete frames[1].work.regions[4].gpuMs
+  const result = regionSummary(frames)
+  assert.deepEqual(result.terrain, { samples: 1, missing: 1, p50Ms: 3, p95Ms: 3 })
+  assert.equal(result.cube.p50Ms, 1.5)
+  assert.equal(result.hull, undefined)
+})
+
+test('omission affects only the requested region on the route and counts requested work', () => {
+  const { work, gl, mesh, sent } = fixture(false, undefined, 'canopy')
+  mesh.material.name = 'Canopy'
+  const draw = () => mesh._draw(() => gl.drawArrays(4, 0, 3))
+  const f = {}
+  draw()
+  work.begin()
+  work.mark('opaque')
+  draw()
+  assert.equal(sent.length, 1)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, {})
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, 10, {}, 0)
+  draw()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  work.mark('finish')
+  draw()
+  work.end(f)
+  draw()
+  assert.equal(sent.length, 4)
+  assert.equal(f.work.draws, 3)
+  assert.equal(f.work.omitted, 1)
 })
