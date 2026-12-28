@@ -65,4 +65,3 @@ export function sign(a:Shelter,word:string){
     if(level)for(const h of hands)stud(k,y+.164*h,ice?1.5195:dust?1.482:1.518,.012)
   }
 }
-
