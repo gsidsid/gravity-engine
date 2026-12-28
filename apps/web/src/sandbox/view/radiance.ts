@@ -93,6 +93,11 @@ export function createRadiance(scene:Scene,station:TransformNode){
    lastView=''
    last=-Infinity
  })
+ function visible(ground:TransformNode|undefined,lumen:boolean){
+   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+   // A mesh that reads the capture must never draw into it.
+   return [horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+ }
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();lastView='';last=-Infinity;return}
@@ -108,10 +113,14 @@ export function createRadiance(scene:Scene,station:TransformNode){
    const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
    lastView=view
-   // Keep the requested frame moving with the translated chart. The
-   // capture adapter anchors subsequent pairs to the first pair's eye.
-   if(!instant&&!shared&&write.field.pending)return
    const lumen=!!pipelineOf(scene)
+   // The adapter holds one eye in terrain coordinates. The geometry
+   // under that eye is live: a parent can retire and four new children
+   // become visible between pairs. Reuse the anchor and update the list.
+   if(!instant&&write.field.pending){
+     write.probe.renderList=visible(ground,lumen)
+     return
+   }
    const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
    if(!instant&&!shared&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
@@ -124,9 +133,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    write.probe.position.copyFrom(focusAt)
    write.field.instant=instant
    write.field.pending=false
-   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
-   // A mesh that reads the capture must never draw into it.
-   write.probe.renderList=[horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+   write.probe.renderList=visible(ground,lumen)
    write.rtt.resetRefreshCounter()
    last=time
  }

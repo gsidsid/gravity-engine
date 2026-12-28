@@ -103,7 +103,16 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
   for (let i = 0; i < 3; ++i) {
     const start = 18 + i * 54
     for (const [step,mask] of [3,48,12].entries()) {
-      survey(true)
+      if (i < 2 || !step) survey(true)
+      else {
+        // A late terrain reply retires an enabled mesh during a pair.
+        // The next two faces must see the replacement, even on the same root.
+        lamp.setEnabled(false)
+        lamp = new Mesh('newly active', scene)
+        lamp.parent = root
+        lamp.material = material
+        lamp.alwaysSelectAsActiveMesh = true
+      }
       frame(start + step * 18, mask, start)
     }
   }
