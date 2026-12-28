@@ -67,10 +67,10 @@ function stirrup(q:Seat,frame:Coating){
   }
   // A full-depth strap seats both cheeks. The pin goes through the
   // lower cable seat, not into the narrow gap between the uprights.
-  box(iron,0,1.633,6.208,.302,.149,.207)
-  box(roll(seed,17)<.22?worn:zinc,0,1.645,6.111,.264,.094,.043)
-  bolt(0,1.645,6.0895,.032,gun)
-  catseye(-.151,1.636,6.207,.171,.129)
+  box(iron,0,1.633,6.155,.302,.149,.305)
+  box(roll(seed,17)<.22?worn:zinc,0,1.645,6.0075,.264,.094,.043)
+  bolt(0,1.645,5.986,.032,gun)
+  catseye(-.151,1.636,6.078,.144,.129)
   if(!splice)return
 
   // Sliding, staggered lap. The black boot underneath the brighter
@@ -101,7 +101,7 @@ function jacket(q:Seat,frame:Coating){
 
   // Insulated union. Its cover extends over the rear downstand and the
   // lower shell protects an exposed section of heater supply hose.
-  box(tape,0,2.012,6.214,.702,.401,.346)
+  box(tape,0,2.012,6.208,.702,.401,.338)
   g.loft(lining,[[1.886,.308,.184,0],[2.177,.308,.184,0],[2.239,.257,.167,0]],
     at(0,0,6.203),[Y,u,n])
   for(const d of sides){
@@ -118,8 +118,8 @@ function saddle(q:Seat,frame:Coating){
   box(iron,0,1.297,6.229,.469,.133,.304)
   for(const d of sides)
     g.loft(frame,[[1.338,.049,.136,0],[1.649,.037,.091,0]],at(d*.116,0,6.228),[Y,u,n])
-  box(roll(seed,5)<.32?scale:red,0,1.555,6.222,.419,.098,.288)
-  catseye(-.2095,1.558,6.209,.165,.091)
+  box(roll(seed,5)<.32?scale:red,0,1.501,6.222,.419,.117,.288)
+  catseye(-.2095,1.501,6.209,.165,.091)
   box(flint,0,1.853,6.168,.327,.122,.123)
   for(const d of sides)bolt(d*.093,1.853,6.1065,.041,d<0?bronze:gun)
   if(!splice)return

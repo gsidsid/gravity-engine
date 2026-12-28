@@ -29,7 +29,7 @@ function weather(theme:PortTheme,seed:number,start:number,end:number):Scar{
   // bright centre of an old rub fades first at each end of the streak.
   const size=(ice?.5:dry?.37:.23)*(.6+.73*r(24))
   const mid=ice?.79:dry?.284+.277*r(41):.392+.181*r(42)
-  const field:[number,number][]=[.024,.626,1,.71,.071].map((d,i)=>{
+  const field:[number,number][]=[.116,.626,1,.71,.127].map((d,i)=>{
     const centre=mid+.102*(r(i)-.5)+(ice?.11:dry?-.06:0)*(i-2)*.5
     return [Math.max(.012,centre-.5*d*size),Math.min(.988,centre+.5*d*size)]
   })
