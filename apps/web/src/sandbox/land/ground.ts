@@ -933,6 +933,10 @@ void main(){
     sunk=seen*(here/.3-.45);
     grad.xz+=1.8*(up.x*home.turn+up.y*vec2(-home.turn.y,home.turn.x));
   }
+#ifndef WARM_TILE
+  // Every vertex in a warm tile has an annual mean of at least 277.5 K.
+  // Exclude the heath and frost-heave searches explicitly. Some drivers
+  // keep both even when the cold fraction is always zero.
   float cold=1.-smoothstep(270.,277.,yearly());
   if(cold*living>.01){
 #ifdef ALPINE_TILE
@@ -985,6 +989,7 @@ void main(){
     claimed=max(pond,bare);living*=1.-max(pond,bare);
     trough*=1.-pond;grad*=1.-pond;
   }
+#endif
 #ifdef SHORE
   sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
   strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);

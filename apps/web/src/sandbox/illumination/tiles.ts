@@ -9,6 +9,7 @@ import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
+import { compact, sectionBits } from '../visibility/shallows.ts'
 import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
 import { fall } from '../land/curve.ts'
@@ -55,7 +56,7 @@ function diagonals(engine: ThinEngine) {
       for (let i = 0; i < 6; i++) ordered[start + i] = source[k + i]
     }
   }
-  return { cuts, ranges, buffer: engine.createIndexBuffer(ordered) }
+  return { cuts, ranges, buffer: engine.createIndexBuffer(ordered), source, ordered }
 }
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
@@ -80,6 +81,7 @@ function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
   const draw = {
     sub,
     geometry,
+    indices,
     count: 0,
     start: 0,
     restore() {
@@ -102,6 +104,12 @@ export function tiles(scene: Scene, camera: Camera) {
     return
   const engine = driver
   let grid: ReturnType<typeof diagonals> | undefined
+  // One bounded staging area for all partially submerged primary draws.
+  // The ordinary diagonal cuts stay available even if this fills.
+  let coast: {
+    buffer: DataBuffer; packed: Uint16Array; count: number
+    regular: Uint16Array; diagonal: Uint16Array
+  } | undefined
   const slots = new Map<AbstractMesh, ReturnType<typeof slot>>()
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
@@ -119,6 +127,8 @@ export function tiles(scene: Scene, camera: Camera) {
     for (const draw of slots.values()) draw.dispose(lost)
     slots.clear()
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
+    if (coast && !lost) engine._releaseBuffer(coast.buffer)
+    coast = undefined
     grid = undefined
   }
   function eligible(mesh: Mesh, contact = false) {
@@ -142,14 +152,14 @@ export function tiles(scene: Scene, camera: Camera) {
       mesh.isVertexBufferUpdatable('position') === contact
     )
   }
-  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number) {
+  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number, hidden = 0) {
     const sub = mesh.subMeshes[0]
     // Cell centers span [1, 2 * quads - 1]. Each cell reaches one
     // further on its diagonal, including the corners of its skirt.
     const edge = Math.ceil((2 - reach) * quads) - 1
     // Excavated foundations have their own CPU indices and topology.
     if (
-      !(edge > 1) ||
+      (!hidden && !(edge > 1)) ||
       sub.indexCount !== full ||
       mesh.getTotalVertices() !== corners ||
       mesh.getIndices()?.length !== 0
@@ -157,14 +167,41 @@ export function tiles(scene: Scene, camera: Camera) {
       return
     grid ??= diagonals(engine)
     const d = positiveX === positiveZ ? 0 : 1
-    const first = positiveX ? grid.cuts[d][band(edge)] : 0
-    const end = positiveX ? full : grid.cuts[d][band(2 * quads - edge) + 1]
-    if (end - first === full) return
-    submit(mesh, sub, grid.buffer, d * full + first, end - first)
+    const first = edge > 1 && positiveX ? grid.cuts[d][band(edge)] : 0
+    const end = edge > 1 && !positiveX ? grid.cuts[d][band(2 * quads - edge) + 1] : full
+    const count = end - first
+    if (hidden) {
+      if (!coast) {
+        coast = {
+          packed: new Uint16Array(16 * full), count: 0,
+          buffer: engine.createIndexBuffer(new Uint16Array(3), true),
+          regular: sectionBits(grid.source), diagonal: sectionBits(grid.ordered.subarray(0, 2 * full)),
+        }
+      }
+      const at = coast.count
+      if (at + count <= coast.packed.length) {
+        // Even the original full draw can be in row order. Filtering
+        // a reordered grid instead could change tied pixels on its rim.
+        const kept = count === full
+          ? compact(coast.packed, at, grid.source, coast.regular, 0, full, hidden)
+          : compact(coast.packed, at, grid.ordered, coast.diagonal, d * full + first, count, hidden)
+        if (!kept) {
+          active[used++] = sub
+          sub.indexCount = 0
+          return
+        }
+        if (kept < count) {
+          coast.count += kept
+          submit(mesh, sub, coast.buffer, at, kept)
+          return
+        }
+      }
+    }
+    if (count < full) submit(mesh, sub, grid.buffer, d * full + first, count)
   }
   function submit(mesh:Mesh, sub:SubMesh, buffer:DataBuffer, start:number, count:number) {
     let draw = slots.get(mesh)
-    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry) {
+    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry || draw.indices !== buffer) {
       draw?.dispose()
       draw = slot(engine, mesh, buffer)
       slots.set(mesh, draw)
@@ -178,7 +215,7 @@ export function tiles(scene: Scene, camera: Camera) {
     slots.delete(mesh)
   })
   const restored = engine.onContextRestoredObservable.add(() => reset(true))
-  const corner = { x: false, z: false }
+  const corner = { x: false, z: false, hidden: 0 }
   // Run after temporal projection offsets, only for the main opaque group.
   const before = scene.onBeforeRenderingGroupObservable.add((info) => {
     if (
@@ -192,6 +229,7 @@ export function tiles(scene: Scene, camera: Camera) {
     const list = scene.getActiveMeshes(),
       planes = scene.frustumPlanes
     if (!planes) return
+    if (coast) coast.count = 0
     for (let i = 0; i < list.length; i++) {
       const mesh = list.data[i] as Mesh
       const contact = mesh.name === 'Contact surface'
@@ -202,8 +240,9 @@ export function tiles(scene: Scene, camera: Camera) {
         const sub = mesh.subMeshes[0]
         active[used++] = sub
         sub.indexCount = 0
-      } else if (reach < 2) select(mesh, corner.x, corner.z, reach)
+      } else if (reach < 2 || corner.hidden) select(mesh, corner.x, corner.z, reach, corner.hidden)
     }
+    if (coast?.count) engine.updateDynamicIndexBuffer(coast.buffer, coast.packed.subarray(0, coast.count))
   }, 1)
   const after = scene.onAfterDrawPhaseObservable.add(restore)
 
