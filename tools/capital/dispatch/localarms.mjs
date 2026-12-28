@@ -13,6 +13,7 @@ const {approachPlan}=await library('mobility/approach.ts')
 const {regionalBoxes,viaductBoxes}=await library('mobility/survey.ts')
 const {streetPlan}=await library('projectors/plan.ts')
 const {airport}=await library('mobility/arterial.ts')
+const {highwayBoxes}=await library('mobility/highwaySurvey.ts')
 const {orbitBoxes}=await library('orbits/survey.ts')
 const {motorwayBoxes}=await library('../urban/motorways/section.ts')
 const {timetable}=await library('../urban/fleet/servicePath.ts')
@@ -27,6 +28,9 @@ const {Kindling,EMBER,placeEmbers,candelaOf}=await library('../light/embers.ts')
 const source=readFileSync(new URL('urban/illuminance.ts',root),'utf8')
 const method=source.slice(source.indexOf('export function sources'),source.indexOf('type Point=')).replace('export ','')
 const sources=Function('Kindling','EMBER','placeEmbers','candelaOf',stripTypeScriptTypes(method)+';return sources')(Kindling,EMBER,placeEmbers,candelaOf)
+const assembly=readFileSync(new URL('citykit/mobility/regional.ts',root),'utf8')
+const stock=assembly.slice(assembly.indexOf('export function supplies'),assembly.indexOf('export function regionals')).replace('export ','')
+const supplies=Function(stripTypeScriptTypes(stock)+';return supplies')()
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const detail=process.env.DETAIL??'012',eps=1e-6
 const at=(a,i)=>a.slice(3*i,3*i+3)
@@ -58,6 +62,8 @@ function lights(w,lod,q,id) {
   }
 
   if(down.length!==n*4)fail(id+' optical quads',down.length)
+  if(reading!=='lamp'&&!signal.some(i=>pos[3*i/4+1]>(mode===3?12.51:14.88)&&norm[3*i/4]<-.98))
+    fail(id+' backlit title')
   if(reading!=='lamp')for(const lane of lanes.filter(v=>v>0)){
     const points=signal.filter(j=>Math.abs(pos[j/4*3+2]-lane)<.8)
     if(!points.some(j=>norm[j/4*3]<-.98))fail(id+' missing lane indicator '+lane)
@@ -216,7 +222,7 @@ function obstacles(boxes){
 function inspect(city,label,theme){
   const all=lines(city),a1=airport(city).roads
   const covered=new Set(Array.from(regionalBoxes(city),({box})=>key(box)))
-  const cross=obstacles([...orbitBoxes(city),...motorwayBoxes(city),...a1.flatMap(v=>viaductBoxes(v))])
+  const cross=obstacles([...orbitBoxes(city),...motorwayBoxes(city),...highwayBoxes(city)])
   for(const r of a1)if(regionalSeats(r).length)fail(label+' A1 double seat')
   const totals={modes:[0,0,0],fittings:0,turns:0,repairs:0,readings:0,traffic:0,cross:0}
   let maxGap=0,minGap=Infinity,leastLight=Infinity,smallest=Infinity,grade=0
@@ -237,17 +243,30 @@ function inspect(city,label,theme){
     const {mode,dx,dz,length}=line,feeder=mode===3
     const q=regionalSeats(line),survey=[...regionalLampBoxes(line)]
     if(!q.length||survey.length!==q.length*2)fail(label+' seat inventory '+index)
-    const rendered=new Map()
-    const draw=localArms(line,theme,{
-      visible:()=>true,
-      stand:(part,x,y,z,c,s)=>rendered.set(key([x,y,z]),{part,x,y,z,c,s}),
-    },name=>()=>name)
+    const rendered=new Map(),prepared=new Set()
+    let startup=true,show=true,throwBehind=false
+    const streets={
+      visible:()=>show,
+      part(name){if(startup)prepared.add(name);return name},
+      request:()=>false,
+      stand(part,x,y,z,c,s){
+        const k=key([x,y,z])
+        if(!prepared.has(part))fail(label+' unrequested fallback '+index,part)
+        if(!show){if(k===key([q[0].x,q[0].y,q[0].z]))throwBehind=true;return}
+        rendered.set(k,{part,x,y,z,c,s})
+      },
+    }
+    const draw=localArms(line,theme,streets,supplies(streets))
+    startup=false
     const n=Math.max(1,Math.ceil(length/6000))
     for(let j=0;j<n;j++){
       const at=length*(j+.5)/n
       const [x,y,z]=pointOn(line,at)
       draw({x,y,z},at)
     }
+    show=false
+    draw({x:q[0].x+dx*68,y:q[0].y+2,z:q[0].z+dz*68},q[0].at+68)
+    if(!throwBehind)fail(label+' view lost source '+index)
     if(rendered.size!==q.length)fail(label+' drawing '+index,[rendered.size,q.length])
     const others=obstacles(all.filter(v=>v!==line).flatMap(v=>[...viaductBoxes(v),...regionalLampBoxes(v)]))
     const schedule=timetable(line,index),lamps=[]
@@ -275,7 +294,7 @@ function inspect(city,label,theme){
       if(p.reading!=='lamp')totals.readings++
       if(direction<0)totals.turns++
       const placement=rendered.get(key([x,y,z]))
-      if(placement?.part!==kind(p)||Math.abs(c-placement.c)>eps||Math.abs(s-placement.s)>eps)
+      if(placement?.part!=='Interurban '+kind(p)+'/0'||Math.abs(c-placement.c)>eps||Math.abs(s-placement.s)>eps)
         fail(label+' placement '+index,[p,placement])
       if(at<28||length-at<28||key(pointOn(line,at))!==key([x,y,z]))fail(label+' bearing '+index,p)
       const [mast,beam]=survey.slice(j*2,j*2+2).map(({box})=>box)

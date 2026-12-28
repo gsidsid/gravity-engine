@@ -5,6 +5,7 @@ import { interval } from '../plan'
 import { inland, returnWall } from '../reveal'
 import { stationNumber } from '../rangespan/joinery'
 import { paint } from '../sill'
+import { airBridge } from './airBridge'
 import type { LocalPad } from './locations'
 
 const white=metal.stripe(0xd6d5c2)
@@ -247,7 +248,6 @@ export function passage(d:Yard,p:LocalPad,start:number,index:number) {
       box(zinc,q,y+2.63,a,.6,.31,span-.45)
       box(ink,q,y+3.487,a,.472,.22,span-.48)
     }
-    box(d.light,x+s*7.37,y+7.621,a,.41,.35,span-.82)
     for(let i=0;i<=count;i++){
       const u=back+.88+i*(span-1.76)/count
       box(i===0||i===count?d.feature:d.lip,q,y+4.74,u,1.45,6.92,1.43,mid?.194:0)
@@ -265,18 +265,7 @@ export function passage(d:Yard,p:LocalPad,start:number,index:number) {
       }
     }
   }
-  // Flush removable ceiling trays in the service lane. The two outboard
-  // chase covers leave a narrow, dark reveal between pressing and light.
-  for(let j=0;j<count;j++){
-    const u=back+(j+.5)*span/count,k=span/count
-    box(j%4===2?d.lip:rib,x,y+7.657,u,5.87,.282,k-.139)
-    if(mid){
-      box(ink,x,y+7.519,u,4.277,.107,k*.553)
-      for(const h of sides)box(h===1&&j%3===0?d.dim:weld,x+h*1.703,y+7.478,u,.348,.114,k*.365)
-      if(fine&&j%3===1)for(let a=-3;a<=3;a++)
-        box(zinc,x,y+7.462,u+.208*a,2.438,.084,.076)
-    }
-  }
+  d.g.heatedFloor(()=>airBridge(d,p,back,b,count))
   if(mid)for(let i=0;i<count;i++) {
     const q=back+(i+.5)*span/count
     box(i%4===0?d.alum:d.lip,x,y+10.299,q,14.61,.684,span/count*.8,.28)

@@ -1,4 +1,4 @@
-name: Capital taxiline study
+name: Capital vigil study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,27 +43,37 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-spaceport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Parking
+      - name: Roads
         if: success() || failure()
         shell: bash
         run: |
-          THEMES=alpine,ice,badlands node tools/capital/dispatch/parked.mjs >parking.txt 2>&1;tail -6 parking.txt
-      - name: Transfer
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in verges curves localarms;do 
+            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
+      - name: AirGates
         if: success() || failure()
         shell: bash
         run: |
-          PURPOSES=16 STRICT=0 node tools/capital/dispatch/forecourt.mjs >transfer.txt 2>&1;tail -3 transfer.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in gatehall airgates;do
+            STRICT=0 node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: taxiline
+          name: vigil-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

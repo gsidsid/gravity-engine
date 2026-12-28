@@ -14,7 +14,7 @@ import type { Stock, supplies } from './regional'
 
 type Site={
   x:number, y:number, z:number, dx:number, dz:number, at:number,
-  bottom:number, top:number, radius:number, part:Stock
+  bottom:number, top:number, radius:number, part:Stock, lamp?:boolean
 }
 
 /** Every installation remains in the metre frame of its own socket.
@@ -34,7 +34,7 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
     }
     for(const {x,y,z,route} of roadside(line)){
       const part=stock('A1 street lantern '+(route?'route':'mast'),(g,l)=>motorpost(g,theme,l,route))
-      sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:22,radius:17,part})
+      sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:22,radius:17,part,lamp:true})
     }
     for(const [j,tower] of towers(line).entries()){
       const {x,y,z,dx,dz,depth,station,span,rise}=tower
@@ -54,11 +54,12 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
     }
   }
   return (eye:Eye)=>{
-    for(const {x,y,z,dx,dz,at,bottom,top,radius,part} of sites){
+    for(const {x,y,z,dx,dz,at,bottom,top,radius,part,lamp} of sites){
       const a=x+at*dx,b=z+at*dz
-      if(!streets.visible(a,y+(bottom+top)*.5,b,Math.hypot(radius,(top-bottom)*.5)))continue
+      // An off-screen head can still light pavement inside the frustum.
       const nearest=Math.max(0,Math.hypot(a-eye.x,b-eye.z)-radius)
       const distance=Math.hypot(nearest,Math.max(0,y+bottom-eye.y,eye.y-y-top))
+      if((!lamp||distance>454)&&!streets.visible(a,y+(bottom+top)*.5,b,Math.hypot(radius,(top-bottom)*.5)))continue
       streets.stand(part(distance),x,y,z,dx,-dz)
     }
   }

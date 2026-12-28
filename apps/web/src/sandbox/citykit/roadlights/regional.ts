@@ -29,8 +29,10 @@ export function localArms(line:Route,theme:PortTheme,streets:Streets,stock:Retur
   const lamps=regionalSeats(line).map(q=>{
     const {mode,reading,district,direction}=q
     const label=reading+(district?'-'+district:'')
+    // Register the silhouette in the normal loading queue. A transient
+    // fallback created after startup has no request at long range.
     const part=stock('regional street lantern '+mode+'/'+label,
-      (g,l)=>regionalPost(g,theme,l,mode,reading,district),true)
+      (g,l)=>regionalPost(g,theme,l,mode,reading,district))
     return {...q,c:line.dx*direction,s:-line.dz*direction,part}
   })
   return (eye:Eye,along:number)=>{
@@ -46,8 +48,10 @@ export function localArms(line:Route,theme:PortTheme,streets:Streets,stock:Retur
     }
     for(;i<lamps.length&&lamps[i].at<along+limit;i++){
       const {x,y,z,c,s,part}=lamps[i]
-      if(!streets.visible(x,y+9,z,line.mode===3?12:17))continue
       const distance=Math.hypot(x-eye.x,y+9-eye.y,z-eye.z)
+      // Keep a source behind the driver until it is outside the light
+      // survey. Turning the camera must not extinguish the road ahead.
+      if(distance>454&&!streets.visible(x,y+9,z,line.mode===3?12:17))continue
       if(distance<limit)streets.stand(part(distance),x,y,z,c,s)
     }
   }

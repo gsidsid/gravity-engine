@@ -1,9 +1,13 @@
-import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
+import { type Yard, sides } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
-import { cast, pad, weld } from '../../fabric/armour'
+import { pad, weld } from '../../fabric/armour'
 import { interval, type Volume } from '../plan'
 import { paint } from '../sill'
 import { gates, gateRooms } from './ticketing'
+import { routes } from './boardingPaths'
+import { hallCopper } from './hallCopper'
+import { hallFrost } from './hallFrost'
+import { hallRange } from './hallRange'
 import type { LocalPad } from './locations'
 
 const ground=metal.footway(0x707677)
@@ -13,7 +17,6 @@ const slat=metal.grate(0x464c50)
 const work=metal.stripe(0xccac69)
 const stripe=metal.stripe(0xc7d0c6)
 const light=metal.optic(0xf1e8cc)
-const blue=metal.optic(0x80d2e0)
 const bars=metal.tactile(0xcbad74)
 
 /** Open the occupied storey through the collision envelope. The route
@@ -84,71 +87,8 @@ function groundFloor(d:Yard,x:number,y:number,edge:number,width:number,pads:Loca
   }
 }
 
-/** A pair of shoulder columns carries the main roof reactions. The
- * upper web steps back in 45 degree cuts above the baggage limit. */
-function portal(d:Yard,x:number,y:number,edge:number,i:number){
-  const {box,mid,fine}=d
-  const a=edge-31.12,top=y+17.52
-  for(const s of sides){
-    const z=a+s*9.74
-    const t=d.ice?1.829:d.dry?1.516:1.253
-    pad(d,x,z,4.83,4.71,y-.28,y+.66,.58,ink,.182)
-    pad(d,x,z,t*2+.24,t*2+.27,y+.514,top+1.2,.321,d.dry?rib:d.alum)
-    const inside=z-s*(t+.14)
-    box(ink,x,y+6.716,inside,.876,11.42,.221)
-    box(i%2?d.light:d.fire,x,y+5.111,inside-s*.131,.234,6.84,.151)
-    if(mid){
-      box(d.spine,x,y+1.97,inside-s*.16,.856,2.73,.347,.091)
-      for(const k of sides){
-        box(weld,x+k*(t-.166),y+7.39,z,t*.551,13.64,t*1.287,.123)
-        if(d.dry)d.t.pipe(k>0?d.feature:zinc,[x+k*(t+.39),y+.54,z],
-          [x+k*(t+.39),top,z],.199,fine?12:7)
-      }
-      for(const k of [1.04,9.916,13.712])
-        pad(d,x,z,t*2+.686,t*2+.796,y+k,y+k+.411,.416,k>5?cast:d.service,.071)
-      if(fine)for(let j=0;j<5;j++)
-        box(j===i%5?blue:zinc,x,y+1.416+.264*j,inside-s*.348,.438,.089,.084)
-    }
-  }
-  for(const s of sides){
-    // Truncated triangular brackets, plumb and square at both ends.
-    const p=[a+s*9.74,y+9.41,a+s*3.27,top-1.64]
-    d.t.beam(d.ice?d.spine:d.service,[x,p[1],p[0]],[x,p[3],p[2]],2.267,1.23)
-    if(fine)for(const k of sides)
-      d.t.beam(weld,[x+k*.991,p[1]-.357,p[0]],[x+k*.991,p[3]-.357,p[2]],.273,.394)
-  }
-  box(d.spine,x,top-1.14,a,3.735,3.24,35.52,.47)
-  box(d.lip,x,top-2.611,a,3.936,.566,36.13,.16)
-  box(ink,x,top-2.924,a,2.623,.327,27.94)
-  for(const s of sides)box(d.ice?blue:light,x+s*.892,top-3.06,a,.491,.235,21.06)
-}
-
-function roof(d:Yard,pads:LocalPad[],edge:number,width:number){
-  const {box,t,mid,fine}=d
-  const {x,y}=pads[1],z=edge-31.12
-  const count=Math.round(width/(d.ice?12:d.dry?16:18)),pitch=width/count
-  for(const s of sides){
-    box(d.hull,x,y+15.86,z+s*13.982,width+1.18,3.979,7.608)
-    box(ink,x,y+13.815,z+s*11.486,width,.473,1.556)
-    box(d.ice?blue:d.dry?d.light:light,x,y+13.612,z+s*11.487,width-.27,.188,.58)
-    if(mid){
-      t.pipe(d.dry?d.feature:weld,[x-width*.501,y+15.991,z+s*6.427],
-        [x+width*.501,y+15.991,z+s*6.427],d.dry?.733:.418,fine?16:8)
-      for(let j=0;j<count;j++){
-        const u=x+pitch*(.5+j-count*.5)
-        box(d.lip,u,y+15.15,z+s*6.49,.531,2.71,2.89,.247)
-        box(d.service,u,y+15.953,z+s*3.23,pitch-.16,2.918,4.821,.292)
-        box(d.ice?d.fire:light,u,y+14.471,z+s*2.13,pitch*.69,.149,.969)
-        if(!fine)continue
-        for(const h of sides){
-          box(black,u+h*pitch*.414,y+14.452,z+s*3.833,pitch*.137,.201,2.959)
-          for(let k=-2;k<=2;k++)
-            box(weld,u+h*pitch*.414,y+14.352,z+s*(3.83+k*.476),pitch*.128,.097,.163)
-        }
-      }
-    }
-  }
-}
+// Foundations, public volumes and the live booth sockets are common.
+// Each operator supplies its own structure between floor and mezzanine.
 
 export function concourse(d:Yard,pads:LocalPad[],edge:number,span:number){
   const {x,y}=pads[1],width=span-12
@@ -168,11 +108,10 @@ export function concourse(d:Yard,pads:LocalPad[],edge:number,span:number){
   d.box(d.spine,a+w*.5,y+8.771,edge-12.55,w,18.51,5.1)
   d.g.heatedFloor(()=>{
     groundFloor(d,x,y,edge,width-12,pads)
-    roof(d,pads,edge,width-12)
-    for(const [i,p] of pads.entries()){
-      for(const s of sides)portal(d,p.x+s*46.38,y,edge,i+(s>0?3:0))
-      gates(d,p,i,edge)
-    }
+    routes(d,pads,edge)
+    const hall=d.dry?hallCopper:d.ice?hallFrost:hallRange
+    hall(d,pads,edge,width-12)
+    for(const [i,p] of pads.entries())gates(d,p,i,edge)
     gateRooms(d,pads,edge)
   })
 }

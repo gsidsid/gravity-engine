@@ -11,7 +11,8 @@ import { diaphragm } from './warren'
 import { sections } from './traffic'
 import { visibility } from './visibility'
 import { radialGates } from '../mobility/interlock'
-import { notices } from './advance'
+import { deflections, notices } from './advance'
+import { braking } from './surfacing'
 import { turnSign } from './turnSigns'
 
 type Model=(g:Works,t:PortTheme,lod:number)=>void
@@ -19,6 +20,7 @@ type Stock=(key:string,make:Model)=>(distance:number)=>Prototype
 
 export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:Stock,light:(d:number)=>Prototype) {
   const {loops,joins}=orbits(city)
+  for(const loop of loops)braking(loop.marks,loop.length,deflections(loop).map(r=>r.start))
   const chunks=sections(loops)
   const sight=visibility(city,loops,chunks)
   const horizon:Prototype[]=[]
@@ -113,7 +115,7 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
     }
     for(const {lamps} of loops)for(const {x,y,z,dx,dz} of lamps){
       const range=Math.hypot(eye.x-x,eye.y-y-6,eye.z-z)
-      if(range>3890||!streets.visible(x,y+6,z,10))continue
+      if(range>3890||(range>454&&!streets.visible(x,y+6,z,10)))continue
       // The same daylight switch and cartridge as the trunk motorway.
       streets.stand(mast(range),x,y,z,-dx,dz)
       streets.stand(light(range),x,y,z,-dx,dz)

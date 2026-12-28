@@ -8,6 +8,8 @@ import { offset, type Mark } from './alignment'
 import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
 import { radialCut } from '../mobility/interlock.ts'
+import { containment } from './containment'
+import { deposits, paintedLanes } from './surfacing'
 
 const tar=metal.asphalt(0x383d40)
 const track=metal.wheelpath(0x34393c)
@@ -97,12 +99,12 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       arrow(13,9.94,1)
       arrow(a.length-35,15.04,-1)
     }
-    const mark=(ink:Coating,x:number,y:number,z:number,dx:number,dz:number)=>{
+    const mark=(ink:Coating,x:number,y:number,z:number,dx:number,dz:number,drift=0)=>{
       const at=(s:number,w:number):V=>{
         const first=cut(a,w,y),last=cut(end,w,y)
         return add(first,mul(sub(last,first),s/a.length))
       }
-      const rect=[at(x,z),at(x+dx,z),at(x+dx,z+dz),at(x,z+dz)]
+      const rect=[at(x,z),at(x+dx,z+drift),at(x+dx,z+dz+drift),at(x,z+dz)]
       if(road.flat){b.face(rect,ink,Y);return}
       // A painted stripe must follow both triangles of the asphalt.
       // Otherwise a wheel track can disappear into a rising turn.
@@ -165,8 +167,6 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
           for(let i=0;i<11;i++)mark(stripe,i*10+1,.018,-6.07,3,.159)
         }
         if(!lod)continue
-        const count=Math.max(1,Math.round(a.length/12)),step=a.length/count
-        for(let i=0;i<count;i++)mark(stripe,(i+.35)*step,.012,sign*1.88-.069,.3*step,.138)
         if(!exit){
           if(!gap)face(black,sign*5.983,.44,sign*6.027,.9,inward)
           if(fine){
@@ -181,10 +181,13 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
           }
         }
       }
+      paintedLanes(a,mark,lod)
       if(fine)for(const lane of [-3.76,0,3.76])for(const k of sides)
         mark(track,0,.006,lane+k*.93-.14,a.length,.28)
+      deposits(a,mark,lod)
     }
     g.heatedFloor(roadway)
+    if(lod)for(const s of sides)containment(g,theme,lod,a,end,s,cut)
     if(span.web){
       warren(g,theme,span,origin,lod)
       continue

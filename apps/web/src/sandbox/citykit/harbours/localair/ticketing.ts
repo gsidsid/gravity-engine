@@ -1,8 +1,10 @@
 import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
-import { label } from '../../../port/legends'
-import { intake, jamb, legend, pad, slab, weld } from '../../fabric/armour'
-import { board, lift, wayfinding } from '../../interline/portalFixtures'
+import { jamb, legend, pad, slab, weld } from '../../fabric/armour'
+import { lift } from '../../interline/portalFixtures'
+import { branch, cyan, destination, placard } from './airType'
+import { gateCase, standReader } from './gateCases'
+import { dressing } from './dressing'
 import { stationNumber } from '../rangespan/joinery'
 import { inland } from '../reveal'
 import { paint } from '../sill'
@@ -51,7 +53,7 @@ function elevator(d:Yard,x:number,y:number,e:number,i:number) {
   box(ink,x,y+3.178,z+1.346,18.673,5.933,.294)
   for(const s of [-1,0,1]){
     const q=x+5.493*s
-    lift(d,q,y+.041,z+1.479,(i+s)%2===0)
+    lift(d,q,y+.041,z+1.479,(i+s)%2===0,'DOWN')
     box(d.hull,q,y+4.317,z+1.506,4.31,.765,.287)
     box(s===0?guide:d.light,q,y+4.352,z+1.656,3.228,.083,.117)
     if(mid){
@@ -63,16 +65,10 @@ function elevator(d:Yard,x:number,y:number,e:number,i:number) {
       }
     }
   }
-  box(d.service,x,y+5.36,z+1.897,21.64,1.272,3.992,.174)
-  box(ink,x,y+4.752,z+2.91,19.414,.193,1.177)
-  for(const s of sides)box(salt,x+s*4.956,y+4.627,z+2.923,9.256,.142,.33)
-  board(d,'P1  METRO',x,y+7.669,z+.78,16.829,2.147)
-  wayfinding(d,x+13.08,y+4.718,z+.682,label.lift,4.455)
+  gateCase(d,'P1',x,y,z)
+  destination(d,'P1',x+13.25,y+2.641,z+.681,5.126,1.359)
+  if(mid)placard(d,'LIFTS',x+13.248,y+1.499,z+.69,3.624,.742,cyan)
   firePoint(d,x-13.679,y,z+.826)
-  if(d.mid){
-    for(const s of sides)intake(d,x+s*12.81,y+7.32,z+.759,4.437,1.99,5)
-    for(let j=-4;j<=4;j++)box(d.lip,x+j*3.023,y+10.52,z+.668,2.781,1.949,.319)
-  }
 }
 
 function doorBack(d:Yard,p:LocalPad,edge:number,i:number){
@@ -85,14 +81,14 @@ function doorBack(d:Yard,p:LocalPad,edge:number,i:number){
     if(mid){
       box(d.service,s*8.092,y+1.57,1.183,.886,3.22,.748,.137)
       box(d.fire,s*8.082,y+1.882,1.566,.65,.379,.104)
-      wayfinding(q,s*11.85,y+3.222,.013,label.transit,4.593)
     }
+    standReader(q,s*12.532,y,.014,p.id,p.occupied)
   }
-  box(d.hull,0,y+9.076,.34,18.619,3.477,1.919,.284)
-  board(q,'STAND '+p.id,0,y+9.01,1.409,15.436,2.057)
+  gateCase(q,p.id,0,y,0)
   if(mid){
-    q.box(ink,-11.84,y+7.151,.081,5.371,4.621,.323,.115)
-    stationNumber(q,i+1,-11.84,y+7.151,.16,3.367)
+    q.box(ink,-14.168,y+7.151,.081,4.979,4.621,.323,.115)
+    stationNumber(q,i+1,-14.168,y+7.151,.242,3.041)
+    placard(q,'AIR',14.195,y+7.242,.044,4.625,2.56)
   }
   // Side blades are readable along the concourse in both directions.
   for(const s of sides){
@@ -110,6 +106,7 @@ export function gates(d:Yard,p:LocalPad,i:number,e:number){
   const {x,y}=p
   elevator(d,x,y,e,i)
   doorBack(d,p,e,i)
+  branch(d,p,e)
   for(const s of sides){
     const q=x+s*29.6,z=e-48.94
     slab(d,[q,y+6.418,22.647,13.103,1.537],z-.808,z+.465,rib,.237)
@@ -150,7 +147,7 @@ export function gateRooms(d:Yard,pads:LocalPad[],edge:number){
       slab(d,[q,y+6.289,7.172,4.763,.318],z+1.423,z+1.608,d.glass,.082)
       d.box(d.lip,q,y+5.03,z+1.642,7.251,.143,.153)
     }
-    board(d,s<0?'CLEAN BAY':'BAG REPAIR',a,y+10.703,z+.769,18.126,1.883)
+    dressing(d,a,y,z,s<0)
     const v=edge-roomOffset
     d.box(tread,a,y+.057,v,22.618,.056,3.799)
   }

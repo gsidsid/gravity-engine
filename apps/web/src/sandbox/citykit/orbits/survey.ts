@@ -199,7 +199,7 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
               const f=(l+r)*.5
               const p=a.y+l*(b.y-a.y),q=a.y+r*(b.y-a.y)
               yield {box:[ax+u*f,az+w*f,length*(r-l)*.5,.381,
-                Math.min(p,q),Math.abs(q-p)+1.31,u/length,-w/length]}
+                Math.min(p,q),Math.abs(q-p)+2.34,u/length,-w/length]}
             }
             continue
           }
@@ -210,7 +210,7 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
           const tail=side<0&&j===n-1&&b.t===-exchange*.5?.199:.63
           const move=(tail-head)*.5
           yield {box:[x-v*a.dz+a.dx*move,z+v*a.dx+a.dz*move,
-            a.length/(2*n)+(head+tail)*.5,.381,base,h+1.31,a.dx,-a.dz]}
+            a.length/(2*n)+(head+tail)*.5,.381,base,h+2.34,a.dx,-a.dz]}
         }
       }
     }

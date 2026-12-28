@@ -5,11 +5,12 @@ import { legend, slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { hands, ochre, steel } from '../interline/section'
 import { arrow, cityCode, district } from '../transfers/approachMarks'
-import { frost, routes, shade } from '../transfers/finishes'
+import { frost, routes } from '../transfers/finishes'
 import { aperture } from './regionalArm'
 import type { Reading } from './regionalSurvey'
 
 const clear=metal.optic(0x77edbd), caution=metal.optic(0xffbe48)
+const pearl=metal.optic(0xbcd0c7), warm=metal.optic(0xffd39d)
 const forest=metal.enamel(0x193d39), indigo=metal.enamel(0x203641)
 const hazard=metal.enamel(0x864721)
 const names=['WORKS','ACADEMY','MEDICAL','GARDENS','DISTRICT','MINE','COOP','FOUNDRY','CENTRAL']
@@ -74,11 +75,16 @@ export function regionalSign(d:Yard,mode:number,reading:Reading,key:number){
   }else district(r,key===8?4:key,logo,h+3.884,1.428,size)
   if(narrow)repeater(r,0,h,false)
   else for(const s of hands)repeater(r,s*2.7,h,works&&s>0)
-  if(!mid)return
+  // Distant silhouettes can be the first available stock after a jump.
+  // Preserve the actual destination and warning through that handoff.
+  const face={...r,mid:true}
   const text=works?frost:metal.stripe(0xc9dcc8)
-  legend(r,title,centre,h+3.334,1.313,span,narrow?1.221:1.587,frost)
-  legend(r,header,centre,h+5.033,1.313,span*.884,narrow?.586:.834,text)
+  // The cut letters have passive metal returns. Only the outward faces
+  // are backlit so there is no second source shining down the mast.
+  legend(face,title,centre,h+3.334,1.313,span,narrow?1.221:1.587,works?warm:pearl)
+  legend(face,header,centre,h+5.033,1.313,span*.884,narrow?.586:.834,text)
   box(works?ochre:d.lip,centre,h+4.391,1.327,span,.084,.111)
+  if(!mid)return
   if(dry){
     // A forward dust visor keeps grit off the lamp cassette seals.
     box(d.service,0,h+5.875,1.312,w-.713,.223,1.261,.086)
