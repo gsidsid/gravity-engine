@@ -3,6 +3,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Coating } from '../../vessel/geometry'
 import type { ReturnLight } from './returnsPlan'
 import { cabinet } from './returnsJoinery'
+import { serviceWall } from '../fitout/serviceWall'
 import { folded, hanging, recuperator, towels } from './returnsLinen'
 import { broth, cells, cutOff, handoff, recoil, urns } from './returnsTrade'
 
@@ -11,6 +12,7 @@ import { broth, cells, cutOff, handoff, recoil, urns } from './returnsTrade'
 // the installed transparent surface. No extra footprint behind the shop.
 export function serviceCase(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Coating){
   const b=cabinet(g,theme,lod,p,trim)
+  serviceWall(g,theme,lod,p)
   switch(p.name){
     case 'STEAM PRESS':
       recuperator(b[0])
