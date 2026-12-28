@@ -1,4 +1,4 @@
-name: Capital kerbinlet study
+name: Capital kerbinkwell study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,51 +38,31 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Wheels
+      - name: Paint
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/fleetcheck.mjs 3 4 5 2>&1|tee fleetcheck.txt
-      - name: Bumpers
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/roadpress.mjs 3 4 5 2>&1|tee roadpress.txt
-      - name: Interiors
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
-      - name: Rolling
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
-      - name: Press
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/pressing.mjs 2>&1|tee pressing.txt
-      - name: Fits
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/coachfit.mjs 2>&1|tee coachfit.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          THEMES=$name node tools/capital/dispatch/enamel.mjs seatplan/live.json 2>&1 |tee enamel.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbinlet
+          name: kerbinkwell-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.png
-            *.jpg
-            pressing.png
-            *.png
-            spaces.json
+            enamel.jpg
+            enamel.json

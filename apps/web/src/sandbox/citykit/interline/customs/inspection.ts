@@ -90,7 +90,18 @@ function jacket(r:Yard,back:Yard,id:string){
     for(const k of hands)objective(a,k*.563,7.424,1.012,.457,k<0)
     badge(a,id,0,8.431,.821,.494)
     if(!mid)continue
-    a.box(white,0,8.036,.954,2.567,.198,1.089,.044)
+    // A short heated return behind the ID sightline, with separate
+    // extended snow shoes over the two apertures. From a driver's eye
+    // the old single lip hid the bottom half of the lane character.
+    a.box(white,0,7.993,.747,2.499,.134,.626,.032)
+    for(const k of hands){
+      a.box(white,k*.834,8.018,1.192,.911,.164,.611,.041)
+      a.box(steel,k*.834,7.969,1.474,.771,.087,.119,.018)
+      if(fine){
+        for(const j of hands)
+          a.box(rubber,k*.834+j*.224,8.101,1.262,.041,.024,.304,.009)
+      }
+    }
     a.box(rubber,0,6.763,.901,1.819,.186,.24)
     a.box(amber,0,6.759,1.033,1.597,.056,.067)
     for(const k of hands){
@@ -121,7 +132,17 @@ function purge(r:Yard,back:Yard,id:string){
     objective(a,-.086,7.349,.896,.558,true)
     badge(a,id,0,8.455,.866,.481)
     if(!mid)continue
-    a.box(ochre,0,7.994,1.016,2.482,.162,.872,.037)
+    // A shallow centre lip over the amber barrel drains to the two
+    // longer ejector chutes. The serial plate keeps its original mount.
+    a.box(ochre,0,7.979,.896,2.482,.117,.528,.027)
+    a.box(steel,0,7.964,1.162,.983,.086,.154,.019)
+    for(const k of hands){
+      a.box(ochre,k*.85,8.011,1.216,.785,.168,.478,.033)
+      if(fine){
+        a.box(steel,k*.85,7.973,1.443,.642,.061,.103,.014)
+        a.box(rubber,k*.85,8.091,1.222,.454,.027,.279,.009)
+      }
+    }
     a.box(steel,.834,7.317,.936,.447,1.123,.261,.057)
     a.box(ink,.839,7.332,1.064,.336,.941,.152)
     a.box(weld,-.885,7.374,.958,.374,1.179,.214)

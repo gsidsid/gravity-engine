@@ -1,3 +1,4 @@
+import { fleetRegistration } from '../citykit/letterpress/flank'
 import { flightDeck, flightOptics, flightSight } from '../citykit/glazing/flightDeck'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -126,15 +127,9 @@ export function stencils(scene: Scene, theme: Theme, lanes: readonly AirLane[]) 
     true,
   )
   const c = marking.ctx
-  const letters = theme === 'ice' ? 'FR' : theme === 'badlands' ? 'CP' : 'RG'
   c.fillStyle = '#ffffff'
   lanes.forEach(({ seed, fleet }, i) => {
-    const y = i * 128
-    c.font = '700 76px "Arial Narrow", Arial, sans-serif'
-    c.fillText(`${letters}-${String((seed >>> 0) % 8192).padStart(4, '0')}`, 10, y + 72, 380)
-    c.font = '700 21px "Arial Narrow", Arial, sans-serif'
-    const role = fleet === 'lighter' ? 'HEAVY LIFT' : fleet === 'ferry' ? 'REGIONAL' : 'SURVEY'
-    c.fillText(`${role}   MAX GROSS ${38 + ((seed >>> 5) % 61)} 000 KG`, 12, y + 104, 380)
+    fleetRegistration(c, theme, { seed, fleet }, i * 128, 'flank')
   })
   return inkTextures(scene, marking)
 }
@@ -327,9 +322,9 @@ ${flightDeck}
   // The engine pods stand further out than any hull is wide.
   if(painted&&major==2&&abs(lumenP.z)<2.7){
     if(all(greaterThan(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))){
-      // Stencil bridges: the gaps that hold a cut letter's middle in place.
-      float gap=abs(q.y*128.-43.5);
-      ink*=1.-clamp((1.5-gap)/wide+.5,0.,1.)*min(1.,3./wide);
+      // Thin paint in the panel joint, with no cut across the serial.
+      float joint=1.-smoothstep(.48,1.22+wide,abs(q.y*128.-43.5));
+      ink*=1.-.085*joint*min(1.,1.4/wide);
       ink*=.72+.28*smoothstep(.25,.6,broken);
       vec3 dark=dot(albedo,vec3(.3,.6,.1))>.16?vec3(.018,.02,.022):vec3(.52,.51,.47);
       albedo=mix(albedo,dark,ink*.92);
