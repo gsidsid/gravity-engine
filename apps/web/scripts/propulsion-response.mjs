@@ -22,7 +22,7 @@ const flights = {
   dune: hover('dune'),
   ice: hover('ice'),
   badlands: hover('badlands'),
-  ocean: 'ocean&at=0,0,12',
+  ocean: 'ocean&globe=0&at=0,0,12',
   marsh: hover('marsh'),
   snowport: 'snowport&stand=F1',
   dustport: 'dustport&stand=C4',

@@ -3,6 +3,8 @@
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
 mod body;
+mod exposure;
+pub(crate) use exposure::WeatherLevel;
 mod field;
 mod haven;
 mod home;
@@ -682,9 +684,9 @@ impl World {
         }
         Ok(g)
     }
-    pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64) -> Result<Sensors, String> {
+    pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64, level: WeatherLevel) -> Result<Sensors, String> {
         let g = self.support(r, seconds)?;
-        let (air, weather) = self.observe(r, (seconds * 1e6).round() as i64)?;
+        let (air, weather) = level.observe(self, r, (seconds * 1e6).round() as i64)?;
         let deck =
             Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
         Ok(Sensors {
@@ -1316,6 +1318,8 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
 #[serde(deny_unknown_fields)]
 struct Outlook {
     world: WorldKey,
+    #[serde(default)]
+    weather: WeatherLevel,
     /// Inertial position, as in a flight state.
     position_m: [f64; 3],
     time_s: f64,
@@ -1356,6 +1360,7 @@ pub fn outlook(input: &str) -> Result<String, String> {
     if !(0. ..=1e12).contains(&q.time_s) || !(0. ..=60.).contains(&q.span_s) {
         return Err("outlook time outside limits".into());
     }
+    q.weather.check(Some(q.world))?;
     let w = q.world.resolve()?;
     let d = w.planet.definition();
     let body = rotate(q.position_m.into(), -q.time_s * d.spin_rad_s)
@@ -1366,27 +1371,30 @@ pub fn outlook(input: &str) -> Result<String, String> {
         let v = w.in_chart(v.into());
         [v.y, -v.z].map(|n| n * d.radius_m / v.x.max(1e-3))
     };
+    let activity = q.weather.activity();
     let storms: Vec<_> = w
         .planet
         .storms(body, q.reach_m, t)?
         .into_iter()
-        .map(|storm| Nearby {
-            center_m: center_m(storm.direction),
-            storm,
+        .filter(|_| activity > 0.)
+        .map(|mut storm| {
+            storm.severity *= activity;
+            Nearby { center_m: center_m(storm.direction), storm }
         })
         .collect();
     let lightning: Vec<_> = w
         .planet
         .lightning(body, q.reach_m, t, t + (q.span_s * 1e6) as i64)?
         .into_iter()
+        .filter(|_| activity > 0.)
         .map(|s| Flash {
             after_s: (s.at_us - t) as f64 * 1e-6,
             center_m: center_m(s.direction),
             base_m: s.base_m,
-            strength: s.strength,
+            strength: s.strength * activity,
         })
         .collect();
-    let ground = w.planet.ground_weather(body, t, q.sun_w_m2)?;
+    let ground = q.weather.ground(&w.planet, body, t, q.sun_w_m2)?;
     serde_json::to_string(&serde_json::json!({
         "storms": storms,
         "lightning": lightning,
@@ -1881,7 +1889,7 @@ mod tests {
                 g.offset,
                 h.offset
             );
-            let [p, q] = [&a, &b].map(|w| w.sensors(at, Vec3::zeros(), time).unwrap());
+            let [p, q] = [&a, &b].map(|w| w.sensors(at, Vec3::zeros(), time, WeatherLevel::default()).unwrap());
             assert_eq!(p.relative_air_m_s, q.relative_air_m_s);
         }
     }
@@ -1982,7 +1990,7 @@ mod tests {
                 "reach_m":60000.,"span_s":2.});
             let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
             let storms = out["storms"].as_array().unwrap();
-            let here = w.sensors(at, Vec3::zeros(), time_s).unwrap().weather;
+            let here = w.sensors(at, Vec3::zeros(), time_s, WeatherLevel::default()).unwrap().weather;
             // A storm at this point is in the list and covers the point.
             if here.storm.is_some() {
                 stormy += 1;

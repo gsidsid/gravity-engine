@@ -1,6 +1,6 @@
 # Kestrel flight computer
 
-Run `./gravity sandbox --open`. Try **Final descent** for a landing or **Station approach** for a moving target. Scroll in past the cockpit to fill the screen with its projected chart. Scroll out to fly or keep going to the planet map. **V** switches between chart and cockpit. **P** pauses the clock while you plan.
+Run `./gravity sandbox --open`. In **World**, choose Copper terminal and start airborne above a pad. For a moving target open the [Meridian approach](http://127.0.0.1:5188/sandbox.html?flight=station). Scroll in past the cockpit to fill the screen with its projected chart. Scroll out to fly or keep going to the planet map. **V** switches between chart and cockpit. **P** pauses the clock while you plan.
 
 ## Plot a local flight
 

@@ -88,7 +88,7 @@ if (args.includes('--size')) {
 const scenes = [
   { name: 'orbit', path: '/index.html', ready: 'canvas[data-status=ready]', canvas: 'canvas' },
   { name: 'orbit-reduced', path: '/index.html', ready: 'canvas[data-status=ready]', canvas: 'canvas' },
-  { name: 'sandbox', path: '/sandbox.html', ready: '#space[data-state=ready]', canvas: '#space' },
+  { name: 'sandbox', path: '/sandbox.html?flight=station', ready: '#space[data-state=ready]', canvas: '#space' },
   {
     name: 'sandbox-terrain',
     path: '/sandbox.html?flight=marsh&seed=7',

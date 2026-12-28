@@ -4,7 +4,7 @@
 //!
 //! The caller keeps `frost` between calls. The same calls give the same result,
 //! so a paused or replayed frame matches. Call it with steps of 0.1 to 1 s.
-use crate::planet::WorldKey;
+use crate::planet::{WeatherLevel, WorldKey};
 use gravity_environment::skin::{Flow, Frost, Patch, share};
 use gravity_spatial::{Vec3, rotation};
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 struct Input {
     world: WorldKey,
+    #[serde(default)]
+    weather: WeatherLevel,
     /// Inertial, as in a flight state.
     position_m: [f64; 3],
     velocity_m_s: [f64; 3],
@@ -72,10 +74,11 @@ pub fn run(input: &str) -> Result<String, String> {
     {
         return Err("skin patches, temperatures or time outside limits".into());
     }
+    q.weather.check(Some(q.world))?;
     let world = q.world.resolve()?;
     let r = Vec3::from(q.position_m);
     let up = r.try_normalize(1.).ok_or("invalid skin position")?;
-    let (air, weather) = world.observe(r, (q.time_s * 1e6).round() as i64)?;
+    let (air, weather) = q.weather.observe(&world, r, (q.time_s * 1e6).round() as i64)?;
     let medium = world.planet.definition().medium();
     let turn = rotation(q.attitude_xyzw)?.inverse();
     let east = Vec3::z()

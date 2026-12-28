@@ -1,6 +1,7 @@
 import {anchors} from './body.ts'
 import {RADIUS,type Felled,type Quat,type State,type Triple} from './schema.ts'
 import {add,cross,dot,scale,spin,unit} from './frames.ts'
+import {homeSeed,ports} from './home.ts'
 import {approaches,orbitsGlobe,portOf,worldFor,type Place} from './worlds.ts'
 
 // Ground is known on square charts, each around a station. The stations lie on
@@ -15,11 +16,12 @@ const rowsOn=()=>Math.round(RADIUS*Math.PI/2/10007.5)
 const reach=8000
 // All approaches and their surveyed terraces share a 131 km chart. Return
 // before the first outer wards even on a reciprocal, near-ground flight.
-const harbour=126000,returning=117000
+const harbour=126000
+export const returning=117000
 /** A chart ends 20.5 km from its station. */
 const edge=19000
 /** Height at which a flight from orbit gets its first chart, a little above the air. */
-const arrival=130000
+export const arrival=130000
 /** Above this height the ground is only read from afar. */
 const lofty=40000
 
@@ -81,6 +83,12 @@ export function nearestStation(direction:Triple):Place{
  return stationAt(row,column/count)
 }
 
+/** Exact surface coordinates below the ship, independent of survey grid snapping. */
+export function shipLocation({position_m,time_s}:Pick<State,'position_m'|'time_s'>):Place{
+ const [x,y,z]=turned(position_m,-spin*time_s)
+ return [Math.round(Math.atan2(z,Math.hypot(x,y))*180e6/Math.PI)||0,
+   Math.round(Math.atan2(y,x)*180e6/Math.PI)||0]
+}
 const below=(state:State)=>nearestStation(turned(state.position_m,-spin*state.time_s))
 /** Whether two flights, or a flight and its ground, use the same chart. */
 export const sameChart=(a?:Place,b?:Place)=>a===b||!!a&&!!b&&a[0]===b[0]&&a[1]===b[1]
@@ -92,11 +100,39 @@ export function felledOn(from:Place|undefined,to:Place|undefined,list:readonly F
   return {...f,at:[x,z],way:[(u-x)/long,(v-z)/long]}
  }).filter(f=>f.way.every(Number.isFinite))
 }
-type Seated={mission:string,seed?:number,place?:Place,globe?:true}
+type Seated={mission:string,seed?:number,place?:Place,globe?:true,stand?:string,startPlace?:Place}
 /** The same flight on the chart that fits where the ship is now. The triangles
  * of two charts differ by a metre or so, so a ship close to the ground keeps
  * the ones that it stands on or is about to touch. */
 export function reseat<S extends Seated>(setup:S,state:State,altitude_m:number,clearance_m=Infinity):S{
+ // A spaceport owns one solid chart. Every pilot approaching it uses the
+ // same deck and collision plan, even after a flight from another port.
+ if(setup.globe&&(setup.seed===undefined||setup.seed===homeSeed)){
+   if(altitude_m>arrival)return setup
+   const here=setup.place
+   const delta=here?Math.hypot(...offsetOn(here,state)):Infinity
+   const own=here&&ports.find(p=>sameChart(here,p.place))
+   if(own&&delta<harbour)return setup
+   // No need to measure every port on every substep far from a city.
+   // A town chart extends 145 km, comfortably beyond the entry threshold.
+   const local=worldFor(setup)
+   const next=here&&delta<reach?here:below(state)
+   const candidate=next===here?local:worldFor({...setup,place:next})
+   if(candidate?.town||candidate?.port){
+     const near=ports.find(p=>Math.hypot(...offsetOn(p.place,state))<returning)
+     if(near){
+       if(delta<edge&&clearance_m<6)return setup
+       const result={...setup,place:near.place}
+       if(result.stand&&portOf(setup.mission)?.id!==near.id)delete result.stand
+       delete result.startPlace
+       return result
+     }
+   }
+   if(here&&(delta<(altitude_m>lofty?300000:reach)||clearance_m<40&&delta<edge))return setup
+   if(sameChart(here,next))return setup
+   const {startPlace:_,...rest}=setup
+   return {...rest,place:next} as S
+ }
  if(setup.globe&&!setup.place&&orbitsGlobe(setup.mission))return altitude_m>arrival?setup:{...setup,place:below(state)}
  if(!worldFor(setup))return setup
  const away=(place?:Place)=>Math.hypot(...offsetOn(place,state))

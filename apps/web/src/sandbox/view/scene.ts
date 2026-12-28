@@ -44,8 +44,8 @@ import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
-import {sunAt,sunOver} from '../simulation/sun'
-import {orbitsGlobe,type WorldKey} from '../simulation/worlds'
+import {flightSun,sunOver} from '../simulation/sun'
+import {worldFor,type WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
 import {createHandover} from './handover'
 import {createTerrain} from '../terrain'
@@ -76,7 +76,7 @@ const plainAir=new Color3()
 const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
 export type {Camera} from './navigation'
-export type Controls={surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
+export type Controls={worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
 export type EntryFrame={altitude:number,time:number,angle:number,pitch:number,heat:number,skin:number,shield:number,failed:boolean}
 const V=Vector3,tau=2*Math.PI
 const from=(a:Triple)=>new V(...a)
@@ -240,8 +240,16 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    sample?.setup.mission==='landing'?'land':sample?.setup.mission==='entry'?'reentry':surfaceView()
  /** Towards the sun. A place has the sun of its latitude and season. In a
   * development build `window.__sun` sets another. */
- const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>world&&!orbitsGlobe(sample!.setup.mission)||sample?.setup.mission==='rings'?from(import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun||(world?sunOver(world,time):horizon.project(ringSun))).normalize():
-   V.Lerp(from(horizon.project([-.17844,.63086,.7551])),world||sample?.setup.globe&&light<1?from(world?sunOver(world,time):sunAt(Math.asin(clamp(horizon.up[2],-1,1)),time)):new V(.55,.68,-.48),light).normalize()
+ const daylight=(horizon:ReturnType<typeof local>,world:WorldKey|undefined,light:number,time=0)=>{
+   const test=import.meta.env.DEV&&(window as unknown as {__sun?:Triple}).__sun
+   if(test)return from(test).normalize()
+   if(world&&!world.globe)return from(sunOver(world,time)).normalize()
+   if(sample?.setup.mission==='rings')return from(horizon.project(ringSun)).normalize()
+   const globe=sample?.setup.globe&&ctrl.view!=='entry'&&ctrl.view!=='hangar'
+   const sun=globe?from(flightSun(sample!.setup,sample!.craft.state.position_m,time)):new V(.55,.68,-.48)
+   if(globe&&sample!.setup.noon!==undefined)return sun
+   return V.Lerp(from(horizon.project([-.17844,.63086,.7551])),sun,light).normalize()
+ }
  const enter=(lens:Lens)=>{
     camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
     camera.alpha=lens.alpha;camera.beta=lens.beta
@@ -250,7 +258,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  function focus(){
    const view=mode()
    const destination=sample&&ctrl.view==='flight'&&(ctrl.camera==='track'||ctrl.camera==='pilot')&&selectedStand(sample.setup)
-   const lens=destination?(destination.capital?[1.86,.254,162,1.014,0]:destination.type==='bay'?[1.201,.219,83,.9,0]:[1.884,.377,91,.881,0]):{
+   // Every placed ship has the same chase framing. Preserve the overhead
+   // view for inspecting a stand and the lab's independent camera.
+   const placed=sample?.setup.start&&ctrl.view==='flight'&&(ctrl.camera==='track'||ctrl.camera==='pilot')
+   const lens=placed&&!destination?[(sample!.setup.heading??90)*Math.PI/180+Math.PI/2,1.34,52,.75,0]:destination?(destination.capital?[1.86,.254,162,1.014,0]:destination.type==='bay'?[1.201,.219,83,.9,0]:[1.884,.377,91,.881,0]):{
     ...surfaceLens,
     track:[2.28,1.08,60,.72,-.88],
     chase:[Math.PI,1.34,50,.73,0],
@@ -293,7 +304,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let touched=NaN,rested=0,lastPreparation=-Infinity,hiddenTurns=0
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
-  if(document.hidden||engine._gl.isContextLost())return
+  if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost())return
   const now=performance.now(),dt=Math.min(.125,(now-previous)/1000)
   previous=now
   tickFrame(dt)
@@ -542,17 +553,20 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
   const time=lab?entry?.time??0:t+rested
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
-  const night=nightWatch&&world?.port&&inFlight&&!lab&&!hangar
+  const night=nightWatch&&sample.setup.noon===undefined&&world?.port&&inFlight&&!lab&&!hangar
   const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light,craft.state.time_s)
   sun.direction.copyFrom(hangar?new V(-.4,-.74,.5):sunDir.negate())
   sun.diffuse.set(1,.856,.664);sun.intensity=hangar?1.8:2.65-.84*light
   rim.diffuse.set(.46,.76,.94);rim.intensity=hangar?.54:.19+.23*light
   fill.intensity=hangar?.47:.17+.39*clamp((22000-altitude)/15000)
-  if(night){
-    // At the operating fields below the terminator, hangar practicals
-    // take over from daylight. The sky and weather use the same sun.
-    sun.diffuse.set(.38,.51,.76);sun.intensity=.042
-    rim.intensity=.105;fill.intensity=.131
+  // Atmospheric twilight and orbital eclipse both depend on whether
+  // the sun clears the local limb. Fade the fill through dusk.
+  const limb=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))
+  const dark=night?1:inFlight&&sample.setup.noon!==undefined?1-smooth(-.16,.035,sunDir.y+limb):0
+  if(dark){
+    sun.intensity+=(.042-sun.intensity)*dark
+    rim.intensity+=(.105-rim.intensity)*dark
+    fill.intensity+=(.131-fill.intensity)*dark
   }
   vessel.update(elapsed,flight&&!down&&!lostShip?power:0,flight?sample.air?.airframe?.flaps_rad:undefined,wounds,dt,undefined,flight?around:undefined,shed)
   port.update(t)
@@ -563,7 +577,6 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
   const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
   sounding=planetScene?.sounding
-  if(night)scene.fogColor.set(.045,.079,.118)
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
@@ -576,11 +589,16 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     else if(world.theme==='ice')sun.diffuse.set(1,.965,.912)
     else if(world.theme==='badlands'||world.theme==='dune')sun.diffuse.set(1,.759,.481)
   }else if(canvas.dataset.surface){delete canvas.dataset.surface;delete canvas.dataset.scenery;delete canvas.dataset.detail;delete canvas.dataset.terrain}
+  if(dark){
+    const c=scene.fogColor,d=sun.diffuse
+    c.set(c.r+(.045-c.r)*dark,c.g+(.079-c.g)*dark,c.b+(.118-c.b)*dark)
+    d.set(d.r+(.38-d.r)*dark,d.g+(.51-d.g)*dark,d.b+(.76-d.b)*dark)
+  }
   // Longitude below the ship.
   const meridian=phi-time*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   groundReady=!!planetScene?.ready
-  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world,inFlight?planetScene?.weather:undefined,
+  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
   const preparing=canvas.dataset.launch==='preparing'
   if(preparing&&launch.pending()){
@@ -834,9 +852,18 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  return {
   get targetBand(){return route.targetBand},
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
-  observe(t:Tick){
-    if(t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
+  observe(t:Tick,restart=false){
+    // A teleport may keep the same mission, seed and stand. Invalidate every
+    // temporal cache and gate the first complete picture on explicit resets.
+    if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       launch.reset();ready=false;canvas.dataset.state='loading'
+      if(restart){
+        // A deliberate jump owns a new first picture, even within the same
+        // climate. Never release its survey just because an old one is ready.
+        if(sample&&(!sameChart(t.setup.place,sample.setup.place)||
+          !sameChart(t.setup.startPlace,sample.setup.startPlace)))surfaces.dispose()
+        canvas.dataset.launch='preparing';groundReady=false;rested=0
+      }
       forceFocus=true;lumen?.cut();glass?.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true

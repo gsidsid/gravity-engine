@@ -1,10 +1,20 @@
-import {MISSIONS,preset,type Mission,type Save,type Setup} from './schema.ts'
+import {atPlace,coordinates,island,placeShip} from './destinations.ts'
+import {localMinutes,noonLongitude,parseClock,timeText} from './sun.ts'
+import {returning} from './stations.ts'
+import {startOffset} from './chartTransfer.ts'
+import {homeSeed} from './home.ts'
+import {MISSIONS,preset,type Mission,type Save,type Setup,type Start} from './schema.ts'
 import {standApproach,selectedStand,type LandingSetup} from '../berths/operations.ts'
 import {approachFor,siteFor,worldFor,validWorld,type Place} from './worlds.ts'
 
 // Match the streaming grid at first contact. Starting at the chart
 // origin can cause an immediate second survey while the first still loads.
 export function launchContact(setup:LandingSetup):[number,number]|undefined{
+ if(setup.start){
+   if(setup.start==='orbit'||(setup.height??0)>7500)return
+   const stand=selectedStand(setup)
+   return stand?[stand.x,stand.z]:startOffset(setup)
+ }
  const start=standApproach(setup)??approachFor(setup.mission,setup.height)
  if(start.height>7500)return
  return [start.east,start.south]
@@ -13,8 +23,12 @@ export function launchContact(setup:LandingSetup):[number,number]|undefined{
 export function initialSurvey(setup: LandingSetup): [number,number] {
  // The port plan, rail and physical contact share the surveyed origin.
  // Prefetch landing tiles around the stand without moving the town itself.
+ if(setup.startPlace&&worldFor(setup)?.port){
+   const [x,z]=startOffset(setup)
+   if(Math.hypot(x,z)<returning)return [128*Math.round(x/128),128*Math.round(z/128)]
+ }
  const world=worldFor(setup)
- if(world?.port||world?.town||world?.theme==='ocean')return [0,0]
+ if(setup.start||world?.port||world?.town||world?.theme==='ocean')return [0,0]
  const start=standApproach(setup)??approachFor(setup.mission,setup.height)
  if(Math.hypot(start.east,start.south)<1500)return [0,0]
  const [x,,z]=start.velocity
@@ -26,6 +40,37 @@ export function initialSurvey(setup: LandingSetup): [number,number] {
 export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  const url=new URLSearchParams(query)
  const id=url.get('flight')
+ const camera=url.get('camera')
+ const band=camera==='cockpit'||camera==='maneuver'||camera==='orbit'?camera:'ship' as const
+ const wanted=url.get('start')
+ const clock=url.get('time'),minutes=clock===null?undefined:parseClock(clock)
+ const intensity=url.get('weather')
+ const weather=intensity===null?undefined:/^\d{1,3}$/.test(intensity)?Number(intensity):NaN
+ if(clock!==null&&minutes===undefined||weather!==undefined&&!(weather>=0&&weather<=100))
+   return {setup:preset('station'),band,problem:'Use a local time from 00:00 to 23:59 and weather from 0 to 100.'} as const
+ // Old named fixtures can be opened explicitly. The playtest panel always
+ // resolves the home chart from its coordinates, including copied addresses.
+ if(wanted!==null){
+   const parts=url.get('at')?.split(',')??[]
+   const place=parts.length===3?coordinates(parts[0],parts[1]):undefined
+   const day=url.get('day')??'0',stand=url.get('stand')??undefined
+   const heading=url.get('heading')
+   // Number.toString emits a negative exponent for tiny positive bearings.
+   const bearing=heading===null||/^\d+(?:\.\d+)?$/.test(heading)||
+     (/^\d(?:\.\d+)?e-\d+$/.test(heading)&&String(Number(heading))===heading)
+   const chosen=bearing&&place&&(!id||atPlace(place).mission===id)&&
+     (!url.has('seed')||url.get('seed')===String(homeSeed))&&
+     (!url.has('globe')||url.get('globe')==='1')&&/^\d{1,6}$/.test(day)&&
+     /^\d+(?:\.\d+)?$/.test(parts[2])&&placeShip({place,minutes,weather,start:wanted as Start,height:Number(parts[2]),stand,day:Number(day),heading:heading===null?undefined:Number(heading)})
+   if(!chosen)return {setup:preset('station'),band,problem:'Check the coordinates, starting height and stand in this link.'} as const
+   if(vehicle)chosen.vehicle=vehicle
+   return {setup:chosen,band} as const
+ }
+ if(id==='ocean'&&!url.has('seed')&&url.get('globe')!=='0'){
+   const coast=placeShip({place:island.place,start:'air',height:133,heading:278,minutes,weather})!
+   if(vehicle)coast.vehicle=vehicle
+   return {setup:coast,band} as const
+ }
  const setup:LandingSetup=preset(id&&Object.hasOwn(MISSIONS,id)?id as Mission:'station')
  if(vehicle)setup.vehicle=vehicle
  const value=url.get('seed'),counted=!!value&&/^\d{1,10}$/.test(value)
@@ -54,15 +99,17 @@ export function launchParameters(query:string,vehicle?:Setup['vehicle']){
  if(day&&/^\d{1,6}$/.test(day)&&Number(day)&&validWorld({...setup,day:Number(day)}))setup.day=Number(day)
  const stand=url.get('stand')
  if(stand&&selectedStand({...setup,stand}))setup.stand=stand
- const camera=url.get('camera')
- const band=camera==='cockpit'||camera==='maneuver'||camera==='orbit'?camera:'ship'
+ if(setup.globe){
+   if(minutes!==undefined)setup.noon=noonLongitude(setup.place??[0,0],minutes)
+   if(weather!==undefined)setup.weather=weather
+ }
  return {setup,band} as const
 }
 
 // Restoring a chart away from a port retains the assignment for a later
 // return. Keep the page URL, terrain prefetch and worker on the same chart.
 export function checkpointSetup(saved:Save):Setup{
- const {pod,fuel,mission,vehicle,stand,hull,seed,place,globe,height,shield}=saved
+ const {pod,fuel,mission,vehicle,stand,hull,seed,place,globe,height,shield,day,start,heading}=saved
  const setup:Setup={pod,fuel,mission}
  if(vehicle)setup.vehicle=vehicle
  if(stand!==undefined)setup.stand=stand
@@ -70,7 +117,13 @@ export function checkpointSetup(saved:Save):Setup{
  if(seed!==undefined)setup.seed=seed
  if(place)setup.place=place
  if(globe)setup.globe=globe
- if(typeof height==='number'&&height>=0&&height<=20000)setup.height=height
+ if(day!==undefined)setup.day=day
+ if(start)setup.start=start
+ if(saved.startPlace)setup.startPlace=saved.startPlace
+ if(saved.noon!==undefined)setup.noon=saved.noon
+ if(saved.weather!==undefined)setup.weather=saved.weather
+ if(heading!==undefined)setup.heading=heading
+ if(typeof height==='number'&&height>=0&&height<=(start==='orbit'?500000:20000))setup.height=height
  if(shield!==undefined)setup.shield=shield
  return setup
 }
@@ -93,18 +146,29 @@ export function onApproach(setup:Setup){
 
 export function flightAddress(address:string,setup:LandingSetup){
  const url=new URL(address)
- url.searchParams.set('flight',setup.mission)
- // A scenario switch always starts in chase view.
+ const stand=setup.start==='orbit'?undefined:selectedStand(setup)
+ const at=stand?setup.place:setup.startPlace??setup.place
+ const mission=setup.start&&at?atPlace(at).mission:setup.mission
+ url.searchParams.set('flight',mission)
+ if(setup.noon!==undefined)url.searchParams.set('time',timeText(localMinutes(at??[0,0],setup.noon)))
+ else url.searchParams.delete('time')
+ if(setup.weather!==undefined)url.searchParams.set('weather',String(setup.weather))
+ else url.searchParams.delete('weather')
+ if(setup.start)url.searchParams.delete('watch')
+ if(setup.heading!==undefined)url.searchParams.set('heading',String(setup.heading))
+ else url.searchParams.delete('heading')
+ if(setup.start)url.searchParams.set('start',setup.start)
+ else url.searchParams.delete('start')
+ // A jump always starts in chase view.
  url.searchParams.delete('camera')
  url.searchParams.delete('follow')
- const stand=selectedStand(setup)
  if(stand)url.searchParams.set('stand',stand.id)
  else url.searchParams.delete('stand')
  if(setup.seed===undefined)url.searchParams.delete('seed')
  else url.searchParams.set('seed',String(setup.seed))
- if(siteFor(setup.mission))url.searchParams.set('globe',setup.globe?'1':'0')
+ if(siteFor(mission)||mission==='ocean')url.searchParams.set('globe',setup.globe?'1':'0')
  else url.searchParams.delete('globe')
- if(setup.place)url.searchParams.set('at',[...setup.place.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
+ if(at)url.searchParams.set('at',[...at.map(v=>v/1e6),...setup.height===undefined?[]:[setup.height]].join(','))
  else url.searchParams.delete('at')
  if(setup.day)url.searchParams.set('day',String(setup.day))
  else url.searchParams.delete('day')

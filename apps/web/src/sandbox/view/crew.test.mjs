@@ -319,3 +319,31 @@ test('a survey move leaves a worker serving tile arrivals and never aliases anot
   assert.equal(jobs.length, 2)
   assert.notEqual(results[0].data, results[1].data)
 })
+
+test('travelling across dry and wooded charts equips and retires duff without repeating a paint job', (t) => {
+  const old=globalThis.Worker,jobs=[],paints=[],displayed=[]
+  t.after(()=>{globalThis.Worker=old})
+  globalThis.Worker=class {
+    postMessage(q){ if(q.kind!=='retire')jobs.push([this,q]) }
+    terminate(){}
+  }
+  const world={theme:'badlands',seed:2026,place:[0,0],port:false,globe:true}
+  const team=crew(world,reply=>{if(reply.kind==='terrain')displayed.push(reply.made.paint)},assert.fail)
+  t.after(()=>team.dispose())
+  function drain(){
+    while(jobs.length){
+      const [worker,q]=jobs.shift()
+      if(q.kind==='paint'){
+        paints.push(q.world.theme)
+        worker.onmessage({data:{kind:'paint',paint:{source:q.world.theme}}})
+      }else answer(worker,q)
+    }
+  }
+  drain()
+  for(const theme of ['ice','meadow','alpine','dune','meadow']){
+    team.move([0,0],{...world,theme,place:[0,displayed.length*100000]})
+    drain()
+  }
+  assert.deepEqual(paints,['badlands','meadow'])
+  assert.deepEqual(displayed.map(p=>p.source),['badlands','badlands','meadow','meadow','badlands','meadow'])
+})
