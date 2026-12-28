@@ -1,4 +1,4 @@
-name: Capital hangarmotors study
+name: Capital printedcities study
 on:
   workflow_dispatch:
 permissions:
@@ -25,45 +25,101 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 84 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52216618451
+          name: spaceport
+          path: plates/84
+      - name: Load flight 84 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-spaceport
-          path: seatplan
-      - name: Cabs
+          run-id: 52216618451
+          name: snowport
+          path: plates/84
+      - name: Load flight 84 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52216618451
+          name: dustport
+          path: plates/84
+      - name: Load flight 90 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52229931782
+          name: spaceport
+          path: plates/90
+      - name: Load flight 90 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52229931782
+          name: snowport
+          path: plates/90
+      - name: Load flight 90 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52229931782
+          name: dustport
+          path: plates/90
+      - name: Load flight 91 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237393718
+          name: spaceport
+          path: plates/91
+      - name: Load flight 91 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237393718
+          name: snowport
+          path: plates/91
+      - name: Load flight 91 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237393718
+          name: dustport
+          path: plates/91
+      - name: Load flight 93 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: spaceport
+          path: plates/93
+      - name: Load flight 93 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: snowport
+          path: plates/93
+      - name: Load flight 93 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: dustport
+          path: plates/93
+      - name: Prepare drawing tools
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
+      - name: Layout
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          node tools/capital/dispatch/apronfit.mjs 2>&1|tee apron.txt
-      - name: Paint
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
-          fi
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          python3 tools/capital/dispatch/printplates.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hangarmotors
+          name: printedcities
           retention-days: 2
           path: |
-            *.txt
+            *.jpg
