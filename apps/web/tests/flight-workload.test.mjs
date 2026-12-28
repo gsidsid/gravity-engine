@@ -167,3 +167,19 @@ test('omission affects only the requested region on the route and counts request
   assert.equal(f.work.draws, 3)
   assert.equal(f.work.omitted, 1)
 })
+
+test('the port isolation keeps transparent draws with the same material', () => {
+  const { work, gl, mesh, sent } = fixture(false, undefined, 'terminal')
+  mesh.material.name = 'Terminal • shell and glazing'
+  const f = {}
+  work.begin()
+  for (const stage of ['opaque', 'transparent']) {
+    work.mark(stage)
+    mesh._draw(() => gl.drawElementsInstanced(4, 6, 0, 0, stage === 'opaque' ? 200 : 10))
+  }
+  work.mark('finish')
+  work.end(f)
+  assert.equal(f.work.omitted, 1)
+  assert.equal(f.work.triangles, 420)
+  assert.deepEqual(sent, [['drawElementsInstanced', 4, 6, 0, 0, 10]])
+})

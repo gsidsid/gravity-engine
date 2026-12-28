@@ -47,7 +47,7 @@ const passTimes=!!o['pass-times'],omit=o.omit
 const countOnly=!!o['count-only'],workload=!!o.workload||countOnly||passTimes||!!omit
 const freezeProbe=!!o['freeze-probe']
 assert(!passTimes||!(timeGPU||countOnly||omit||o.strict),'--pass-times needs its own diagnostic GPU query run')
-assert(omit===undefined||['all','cube','terrain','canopy','hull','opaque-other','trace','denoise','shade','transparent','resolve','finish'].includes(omit),'Unknown --omit group')
+assert(omit===undefined||['all','cube','terrain','canopy','hull','terminal','opaque-other','trace','denoise','shade','transparent','resolve','finish'].includes(omit),'Unknown --omit group')
 assert(!omit||!(countOnly||freezeProbe||o.strict||realtime),'--omit is a fixed-course diagnostic only')
 assert(!freezeProbe||!pixels,'--freeze-probe leaves stale reflections and requires --telemetry')
 assert(!workload||!pixels,'Use --workload, --pass-times, --omit or --count-only with --telemetry')

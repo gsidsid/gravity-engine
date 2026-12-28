@@ -15,6 +15,7 @@ export function flightWorkload(engine, Mesh, countOnly, timer, omit) {
     if (material === 'Mountain ecology' || material === 'Contact ecology') return 'terrain'
     if (material === 'Canopy') return 'canopy'
     if (material === 'Kestrel • alloy and ceramic') return 'hull'
+    if (material === 'Terminal • shell and glazing') return 'terminal'
     return 'opaque-other'
   }
   let current
