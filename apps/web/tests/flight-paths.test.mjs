@@ -1,12 +1,48 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { markContactEdges, flightTimer, contactEdge, analyse, lensGrid, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles } from '../scripts/flight-paths.mjs'
+import { markContactEdges, flightTimer, contactEdge, analyse, lensGrid, surfaceClearance, course, delivery, onCourse, droppedPixels, followSurvey, locations, routeObstacles, surveyDifference, issues } from '../scripts/flight-paths.mjs'
+import { reviewIndex } from '../scripts/renderer-report.mjs'
 
 import { structures, urbanStructures, obstacleAt } from '../src/sandbox/simulation/sites.ts'
 import { address, building } from '../src/sandbox/urban/chart.ts'
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`)
 const length = (p, q) => Math.hypot(p.east - q.east, p.south - q.south, p.up - q.up)
+
+test('small square holes can escape the total and local area thresholds on a held pose', () => {
+  const w=1024, h=576, bank=new Uint8Array(w*h*3).fill(64)
+  const pair=(a,b)=>surveyDifference(a,b,w,h,w/2,h/2)
+  function reeds(offset,colour) {
+    const rgb=bank.slice()
+    for (const left of [188,200,212]) {
+      for (let y=126+offset; y<132+offset; y++)
+        rgb.fill(colour,(y*w+left+offset)*3,(y*w+left+offset+6)*3)
+    }
+    return rgb
+  }
+  const water=reeds(0,200)
+  const q=pair(bank,water)
+  assert.equal(q.count,108)
+  assert.equal(q.suspect,false)
+  assert.equal(q.corners.count,12)
+  assert.equal(q.corners.peak,12)
+  assert.equal(q.corners.suspect,true)
+  const f={frame:1,ms:16,survey:1,lighting:true,mapped:true,surveyChange:q}
+  assert.deepEqual(issues(f,false,true),['grid-aligned corners'])
+  const {marks,counts}=reviewIndex([{frame:0,survey:0,ms:0},f],[],false)
+  assert.equal(counts['grid-aligned corners'],1)
+  assert.deepEqual(marks[1],{cell:q.corners.cell,offset:0,size:16})
+  const [x,y]=marks[1].cell
+  assert.ok(x<=188/4 && x+16>=218/4 && y<=126/4 && y+16>=132/4)
+  // Dark islands matter too. Keep the signal distinct from a persistent
+  // fence, off-grid corners, gentle texture changes and a straight bank.
+  assert.equal(pair(bank,reeds(0,10)).corners.peak,12)
+  assert.equal(pair(water,water).corners.count,0)
+  assert.equal(pair(bank,reeds(1,200)).corners.count,0)
+  assert.equal(pair(bank,reeds(0,105)).corners.count,0)
+  assert.equal(pair(bank,bank.slice().fill(255,3*w*h/2)).corners.count,0)
+  assert.equal(surveyDifference(bank,water,w,h).corners,undefined)
+})
 
 test('the vertical routes reach their advertised altitude at the requested speed', () => {
   const settings = { seed: 68341, speed: 2140, rate: 30, steps: 120 }

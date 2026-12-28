@@ -481,7 +481,7 @@ async function flight(site,n){
           sharp(join(out,shot.name)).removeAlpha().raw().toBuffer({resolveWithObject:true})))
         const {width:w,height:h}=prev.info
         assert(w===next.info.width&&h===next.info.height,'Survey pictures have different resolutions')
-        b.surveyChange=pair.difference=surveyDifference(prev.data,next.data,w,h)
+        b.surveyChange=pair.difference=surveyDifference(prev.data,next.data,w,h,b.width,b.internalHeight)
       }
     }
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')

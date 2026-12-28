@@ -355,11 +355,71 @@ export function onCourse(path, seconds, hint = 0) {
   return { at: time >= path.at(-1).seconds ? path.length - 1 : i, leg: i + 1, point }
 }
 
+// A thin reed can expose a few square pieces of stale colour without
+// moving a significant fraction of any one block. On matched native PNGs
+// look for NEW right angles on the internal sampling grid. A straight
+// horizon, a persistent window frame or a smooth contrast change alone
+// should not trigger this. These counts are review hints, not object IDs.
+function gridCorners(a, b, width, height, sourceWidth, sourceHeight) {
+  const luma = rgb => {
+    const p = new Uint8Array(width * height)
+    for (let i=0, j=0; i<p.length; i++, j+=3)
+      p[i] = Math.round(.299*rgb[j] + .587*rgb[j+1] + .114*rgb[j+2])
+    return p
+  }
+  const before = luma(a), after = luma(b)
+  const length = Math.min(width/sourceWidth, height/sourceHeight) >= 1.4 ? 4 : 3
+  const boundary = (i, source, pixels) =>
+    Math.floor((i-.5)*source/pixels) !== Math.floor((i+.5)*source/pixels)
+  const columns = []
+  for (let x=length; x<=width-length; x++)
+    if (boundary(x, sourceWidth, width)) columns.push(x)
+
+  // Both legs must separate light from dark in the same direction.
+  function corner(p, start, across, down) {
+    const edge = p[start] - p[start-across]
+    if (Math.abs(edge) < 44) return 0
+    const sign = Math.sign(edge)
+    if (sign*(p[start]-p[start-down]) < 44) return 0
+    for (let i=1; i<length; i++) {
+      const x = start + i*across, y = start + i*down
+      if (sign*(p[x]-p[x-down]) < 44 || sign*(p[y]-p[y-across]) < 44) return 0
+    }
+    return sign
+  }
+
+  // Overlap adjacent cells so a cluster crossing a block edge survives.
+  const hits = new Uint32Array(32*18)
+  let count=0, peak=0, cell
+  for (let y=length; y<=height-length; y++) {
+    if (!boundary(y, sourceHeight, height)) continue
+    for (const x of columns) {
+      const i = y*width + x
+      for (let quadrant=0; quadrant<4; quadrant++) {
+        const across = quadrant&1 ? -1 : 1, down = quadrant&2 ? -width : width
+        const start = i - (across<0 ? 1 : 0) - (down<0 ? width : 0)
+        const sign = corner(after, start, across, down)
+        if (!sign || sign === corner(before, start, across, down)) continue
+        count++
+        const u = Math.floor(32*x/width), v = Math.floor(18*y/height)
+        for (let row=Math.max(0,v-1); row<=Math.min(v,16); row++) {
+          for (let col=Math.max(0,u-1); col<=Math.min(u,30); col++) {
+            const n = ++hits[32*row+col]
+            if (n>peak) { peak=n; cell=[8*col,8*row] }
+          }
+        }
+      }
+    }
+  }
+  // Shorter edges also occur on foliage. Demand a denser cluster there.
+  return { count, peak, cell, length, suspect: peak >= (length===4 ? 8 : 18) }
+}
+
 // Compare full-size, RGB-only captures of a single pose on opposite sides
 // of a survey handover. A small visible grove can occupy less than a percent
 // of the picture. Inspect local blocks too. Map the strongest one into the
 // same 256 x 144 preview space as the signed depth and contact probes.
-export function surveyDifference(a,b,width,height) {
+export function surveyDifference(a,b,width,height,sourceWidth,sourceHeight) {
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<18||
       a.length!==3*width*height||a.length!==b.length)throw Error('Expected equally sized RGB survey pictures')
   let count=0,error=0,peak=0,cell
@@ -380,7 +440,11 @@ export function surveyDifference(a,b,width,height) {
   // replacement changed 0.16–0.55% overall and up to 13% locally.
   // The two reported pops changed 1.74–2.35%, with 25–40% peaks.
   const ratio=count/(width*height)
-  return {count,ratio,mean:error/(width*height*3),peak,cell,suspect:ratio>=.01||peak>=.20}
+  const result={count,ratio,mean:error/(width*height*3),peak,cell,suspect:ratio>=.01||peak>=.20}
+  if (Number.isSafeInteger(sourceWidth) && sourceWidth>0 &&
+      Number.isSafeInteger(sourceHeight) && sourceHeight>0)
+    result.corners=gridCorners(a,b,width,height,sourceWidth,sourceHeight)
+  return result
 }
 
 // Conservative checks on what the renderer actually submitted, not on the
@@ -411,6 +475,7 @@ export function issues(f, port, pixels) {
     if (f.grid?.short) faults.push('visible coarse terrain')
     if (f.blacks) faults.push('black block')
     if (f.surveyChange?.suspect) faults.push('survey discontinuity')
+    if (f.surveyChange?.corners?.suspect) faults.push('grid-aligned corners')
     if (f.contactEdge?.suspect) faults.push('possible contact seam')
     if (f.spots?.count >= 4) faults.push('isolated dark pixels')
     if (f.flash) faults.push('flash')
