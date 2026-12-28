@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Test canopy coverage and integrated low-cost sky against synchronized controls (${{ github.run_number }})
+run-name: Count identical requests and empty replies over movement, return and zoom (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,11 +14,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
-        course: [canopy-proof,canopy-timer,C-dune,D-dune,C-forest,D-forest,C-street,D-street,orders-dune]
+        course: [deep-dune,deep-forest,deep-street,plain-dune,plain-forest]
     env:
-      LABEL: diagnostic-${{ matrix.course }}
+      LABEL: work-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -48,36 +48,12 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{path-pair,sun-study,canopy-cost}.test.mjs
+          node --test scripts/flight-study/worker-census.test.mjs
           site="${COURSE#*-}"
           extra=
           if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
-          nodeC(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
-          bad=0
-          case "$COURSE" in
-            canopy-*)
-              if [[ "$site" == proof ]];then
-                nodeC scripts/flight-study/canopy-cost.mjs "$dir" "$out/attachments" --proof --channel chrome --steps 12 --sample 2 --width 1280 --warm 24 || bad=1
-              else
-                nodeC scripts/flight-study/canopy-cost.mjs "$dir" "$out/queries" --channel chrome --steps 48 --sample 2 --width 1280 --warm 24 || bad=1
-              fi
-              ;;
-            orders-*)
-              for order in first reverse;do
-                opt=
-                if [[ "$order" == reverse ]];then opt=--reverse;fi
-                nodeC scripts/flight-study/sun-study.mjs "$dir" "$site" "$out/$order" --channel chrome --timed --steps 120 --warm 32 --variant C,D $extra $opt || bad=1
-              done
-              ;;
-            *)
-              for mode in timed zoom;do
-                opt=
-                if [[ "$mode" == zoom ]];then opt=--zoom;fi
-                nodeC scripts/flight-study/sun-study.mjs "$dir" "$site" "$out/$mode" --channel chrome --steps 16 --warm 32 --variant "${COURSE%-*}" --attribute 0,8,16 $extra $opt || bad=1
-              done
-              ;;
-          esac
-          exit "$bad"
+          if [[ "$COURSE" == deep-* ]];then extra="$extra --deep";fi
+          node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/worker-census.mjs "$dir" "$site" "$out/census" --channel chrome --steps 60 --rate 30 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:
