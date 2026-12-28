@@ -1,4 +1,4 @@
-name: Capital kerbeaves study
+name: Capital kerbmounts study
 on:
   workflow_dispatch:
 permissions:
@@ -32,32 +32,17 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sign
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: Case
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/stalls.mjs 2>&1|tee stalls.txt
       - name: Ceiling
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/soffits.mjs > ceilings.txt 2>&1;tail -4 ceilings.txt
+          SHEET=1 node tools/capital/dispatch/eaveFit.mjs > roofs.txt 2>&1; tail -4 roofs.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbeaves
+          name: kerbmounts
           retention-days: 2
           path: |
             *.txt
             *.png
+            *.jpg
