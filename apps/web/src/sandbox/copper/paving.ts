@@ -1,4 +1,5 @@
 import { transfer } from '../citykit/letterpress/transfer'
+import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -445,12 +446,17 @@ function* pavement() {
     line(38 * s, -1340, 38 * s, 1340, 0.93, '#b69873')
     for (let i = 0; i < 32; i++) {
       const z = s * (59 + i * 40.1)
-      line(0, z, 0, z + 16 * s, 1.76, '#d4cdb6')
+      // The aim point and the threshold bars have separate clear
+      // fields. Stop the centre sequence before either die.
+      if (Math.abs(z) + 16 < 1170) line(0, z, 0, z + 16 * s, 1.76, '#d4cdb6')
       line(34 * s, z, 39 * s, z, 1.47, '#c3beac')
       if (i % 4 === 2) line(-32, z, -16, z, 4.51, '#d4cdb6')
     }
-    for (let j = 0; j < 7; j++) line(5.3 * j, 1285 * s, 5.3 * j, 1326 * s, 2.81, '#dbd6c8')
-    for (let j = 0; j < 3; j++) line(-35 + j * 5, 1285 * s, -35 + j * 5, 1326 * s, 2.81, '#dbd6c8')
+    // Preserve the ten threshold keys, paired about the landing axis.
+    for (const hand of [-1, 1]) for (let j = 0; j < 5; j++) {
+      const x = hand * (5.82 + j * 6.47)
+      line(x, 1285 * s, x, 1326 * s, 2.81, '#dbd6c8')
+    }
     for (let j = 0; j < 10; j++) line(s * 82, j * 22 - 121, s * 98, j * 22 - 110, 2.33, '#beb49b')
   }
   for (let i = 0; i < 96; i++) {
@@ -458,11 +464,10 @@ function* pavement() {
       z = rng() * 2350 - 1175
     line(x, z, x + rng() - 0.5, z + 74 * rng(), 1.2, '#251d1640')
   }
-  letter('17', 0, -1214, 49)
-  c.save()
-  c.rotate(Math.PI)
-  letter('35', 0, -1214, 49)
-  c.restore()
+  // Inbound from the negative-Z end, the 17 crew look south.
+  // Keep the old horizontal fit, stretch along the approach alone.
+  thresholdPrint(c, '17', 0, -1214, 1, 49 * 1.214, 64, '#d4cbb5', 49 * .8)
+  thresholdPrint(c, '35', 0, 1214, -1, 49 * 1.214, 64, '#d4cbb5', 49 * .8)
   function circle(r: number, w: number, color: string) {
     c.strokeStyle = color
     c.beginPath()
@@ -479,7 +484,10 @@ function* pavement() {
     c.rotate(tau / 24)
     line(32, 0, i % 3 ? 35 : 40, 0, i % 3 ? 0.93 : 1.61, i % 3 ? '#928677' : '#d7d0af')
   }
-  letter('17', 0, 6, 18)
+  // The centre pad is read vertically through the cockpit floor.
+  // Fill the clear inner ring for the coarser foundry atlas.
+  c.fillStyle = '#d4cbb5'
+  transfer(c, '17', 0, 0, 28.7, 18.8, 'middle')
   yield
   receiverShadows(c)
   yield

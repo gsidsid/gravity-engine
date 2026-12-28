@@ -1,3 +1,4 @@
+import { relayWall } from './broadcast'
 import type { Drawing } from '../../urban/estates/drawing'
 import type { Coating, V } from '../../vessel/geometry'
 import { Y } from '../../vessel/geometry'
@@ -72,6 +73,7 @@ export function chase(f: Elevation,l: number,r: number,lo: number,top: number,pa
   side: number,role: 'jamb'|'corner'|'shaft',service = false) {
   const {site,point,wall}=f
   const {hot,cold,p,near,style}=site
+  if (relayWall(f,l,r,lo,top,paint,role)) return
   const w=r-l,h=top-lo,shaft=role==='shaft',corner=role==='corner'
   if (w<(corner?2.05:shaft?1.72:1.88) || h<(corner?6.1:5.1)) {
     wall(paint,l,r,lo,top)

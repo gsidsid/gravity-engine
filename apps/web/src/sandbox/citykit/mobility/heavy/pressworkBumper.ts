@@ -2,6 +2,7 @@ import { type Car,iron,sides,seal,steel } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { flank, hydraulic, insert, oil, amber, pin, shell } from './form'
 import { hem } from '../motor/die'
+import { frontWing } from './pressingReefer'
 
 // Load path of the crash beam goes around the projector buckets, then
 // back to the two rails below each cab. Keep every part aft of the
@@ -42,7 +43,8 @@ export function horn(b:Car){
     }else{
       // The refrigerator's divided air curtain follows the front tyre,
       // then bends inward over the headlight at the radiator opening.
-      shell(b,b.ink,[
+      if(mid)frontWing(b,s)
+      else shell(b,b.ink,[
         [2.403,.131,1.023,1.195,.032,.033,s*.946],
         [2.686,.127,.873,1.198,.039,.048,s*1.011],
         [2.897,.129,.836,1.233,.049,.066,s*.986],
@@ -50,10 +52,6 @@ export function horn(b:Car){
         [3.176,.125,.839,.931,.021,.026,s*.708],
       ])
       if(!mid)continue
-      const v:V[]=[p(1.094,1.067,.551),p(1.117,1.121,.347),
-        p(.978,1.014,.144),p(.806,.906,.056)]
-      hem(b,oil,v,.057,.064)
-      t.beam(steel,p(1.119,1.133,.342),p(.986,1.039,.154),.017,.031)
       insert(b,amber,p(1.139,1.024,.439),flank(s),.123,.054,.018,.043,.008)
       if(fine)pin(b,p(1.138,1.121,.498),flank(s),.015)
     }

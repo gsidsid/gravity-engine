@@ -2,7 +2,8 @@ import { type Car,seal,iron,steel,sides } from '../../../urban/fleet/schedule'
 import { type V,X,Y,Z } from '../../../vessel/geometry'
 import { castText } from '../../letterpress/cast'
 import { formedTube } from '../../../port/metalwork'
-import { amber, flank, front, grit, hydraulic, insert, oil, pin, shell, top } from './form'
+import { amber, flank, front, grit, hydraulic, insert, oil, pin, shell } from './form'
+import { airChannel } from './pressingReefer'
 import { cheek, hem, obsidian, white } from '../motor/die'
 
 // The long cold store service door is on the opposite side from the
@@ -47,8 +48,9 @@ export function coldSpine(b:Car){
 // evaporator visible between two full-depth vanes. Water leaves by the
 // outer gutter of the vane rather than draining onto the windshield.
 export function airDam(b:Car){
-  const {t,mid,fine}=b
+  const {t,mid}=b
   for(const s of sides){
+    if(mid){airChannel(b,s);continue}
     shell(b,b.ink,[
       [1.209,.081,2.475,2.753,.027,.043,s*.76],
       [1.517,.143,2.344,2.691,.061,.059,s*.763],
@@ -63,16 +65,6 @@ export function airDam(b:Car){
       [2.389,.042,.031,.012,s*.872,2.431],
       [2.544,.037,.022,.013,s*.888,2.378],
     ],[0,0,0],[Z,X,Y])
-    if(!mid)continue
-    const at=(x:number,y:number,z:number):V=>[s*x,y,z]
-    const pipe:V[]=[at(.68,2.658,1.323),at(.68,2.618,1.594),at(.721,2.493,2.084),at(.721,2.356,2.389)]
-    formedTube(t,steel,pipe,.024,.052,8)
-    if(fine)for(const z of [1.538,1.883,2.175]){
-      const v=z-1.538
-      const y=2.637-.299*v,x=.816+.062*v
-      t.box(hydraulic,at(x,y,z),[.149,.103,.061],.012)
-      pin(b,at(x,y+.0515,z),top,.016)
-    }
   }
 }
 

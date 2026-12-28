@@ -1,3 +1,4 @@
+import { relayWall } from '../../citykit/cladding/broadcast'
 import { allocated } from '../../citykit/tenants/leases'
 import { staircase, windows } from '../stacks/windows'
 import { tile } from '../../port/kit'
@@ -144,8 +145,8 @@ function distant(f: Face, o: Opening, leased: boolean, fitted?: ReturnType<typeo
   // same service shaft and clear widths through the flat drawing.
   const a = fitted ? left : framed ? left - o.flare : shoulder && facing ? left : 0
   const b = fitted ? right : framed ? right + o.flare : shoulder && !facing ? right : span
-  if (a > 0) wall(frame, 0, a, lo, top)
-  if (b < span) wall(frame, b, span, lo, top)
+  if (a > 0 && !(casting && relayWall(f, 0, a, lo, top, frame, 'jamb'))) wall(frame, 0, a, lo, top)
+  if (b < span && !(casting && relayWall(f, b, span, lo, top, frame, 'jamb'))) wall(frame, b, span, lo, top)
   const base = framed || rack ? sill : lo
   const crown = framed ? Math.min(high, top - 0.31) : top
   if (base > lo) wall(rack ? site.concrete : site.back, a, b, lo, base)
