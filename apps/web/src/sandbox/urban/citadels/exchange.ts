@@ -1,3 +1,4 @@
+import { watchDesk } from '../../citykit/crowns/executive'
 import { distribution } from '../../citykit/crowns/quayside'
 import { exchangeRoof } from '../../citykit/crowns/exchange'
 import { core, windows } from '../../headhouses/section'
@@ -132,8 +133,7 @@ export function exchange(b: District) {
   code(b, 'CA', 125, 464, 119.08, 8.21)
   strip(b, -53, 461, 119.07, 204, 0.67, b.glow)
   exchangeRoof(b)
-  loggia(b, -18, 533, -12, 147, 37, 1, tile.glazing)
-  code(b, 'CA', -34, 583, -18.946, 13.33, b.light)
+  watchDesk(b)
   if (mid) {
     for (const s of sides) {
       for (let i = 0; i < 11; i++) {
