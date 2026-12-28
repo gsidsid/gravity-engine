@@ -1,5 +1,6 @@
 import { type Yard, ink, rib, sides, zinc, up } from '../../urban/admiralty/works'
-import { legend, pad, slab, weld } from '../fabric/armour'
+import { pad, slab, weld } from '../fabric/armour'
+import { routeLegend as legend } from './portalFixtures'
 import { inland } from '../harbours/reveal'
 import { lineOne, arrow } from '../transfers/approachMarks'
 import { frost, jade, shade } from '../transfers/finishes'
@@ -25,7 +26,12 @@ function lobby(d:Yard,y:number,upper:boolean) {
       slab(wall,[a,y+1.687,4.625,3.343,.272],face-.13,face+.157,shade,.074)
       landing(wall,a,y,face+.157)
     }
-    slab(wall,[bank,y+4.558,16.88,1.446,.215],face-.019,face+.392,ink,.062,weld)
+    // A flush header is lifted out through the top. The route badge
+    // is a separate cartridge on the left, inside the steel jambs.
+    wall.box(ink,bank,y+4.558,face+.1865,16.88,1.446,.411,d.ice?.089:0)
+    wall.box(weld,bank-5.727,y+4.552,face+.374,.091,1.285,.116)
+    if(mid)for(const q of sides)
+      wall.box(steel,bank+q*8.281,y+4.551,face+.282,.174,1.352,.327)
     if(upper)lineOne(wall,bank-6.949,y+4.556,face+.392,.891,jade)
     else arrow(wall,bank-6.949,y+4.556,face+.392,.891,2,jade)
     legend(wall,upper?'EXPRESS TRANSFER':'HIGHWAY LIFTS',bank+.486,y+4.537,face+.412,
@@ -46,8 +52,14 @@ function lobby(d:Yard,y:number,upper:boolean) {
         box(rib,x,y+5.814,s*23.881,2.347,2.531,25.132,.286)
         if(mid)box(d.lip,x,y+4.511,s*23.562,1.497,.644,23.815)
       }
-      slab(wall,[bank,y+6.762,14.213,1.966,.211],39.973,40.929,rib,.084)
-      legend({...wall,mid:true},'TRANSFER',bank,y+6.745,40.95,10.898,1.137,frost)
+      if(d.ice){
+        wall.box(rib,bank,y+6.762,40.451,14.213,1.966,.956,.136)
+        if(mid)wall.t.pipe(steel,[bank-5.813,y+5.998,40.911],[bank+5.813,y+5.998,40.911],.079,fine?10:6)
+      }else if(d.dry){
+        wall.box(rib,bank,y+6.762,40.451,14.213,1.846,.956)
+        wall.box(weld,bank,y+7.622,40.806,13.813,.121,.67)
+      }else slab(wall,[bank,y+6.762,14.213,1.966,[.146,.536,.146,.146]],39.973,40.929,rib,.084)
+      legend(wall,'TRANSFER',bank,y+6.745,40.95,10.898,1.137,frost)
       for(const q of sides) {
         wall.box(jade,bank+q*6.289,y+6.741,40.959,.368,1.163,.268)
         if(mid)wall.box(d.lip,bank+q*6.291,y+7.47,41.023,.909,.241,.941)

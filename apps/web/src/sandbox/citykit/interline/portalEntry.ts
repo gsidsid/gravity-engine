@@ -1,23 +1,31 @@
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
-import { cast, lamp, legend, slab } from '../fabric/armour'
+import { cast, lamp, slab } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { arrow, cityCode, lineOne } from '../transfers/approachMarks'
 import { hands, steel } from './section'
-import { bronze, grate, jade, pearl } from './portalFixtures'
+import { bronze, grate, jade, pearl, routeLegend as legend } from './portalFixtures'
 
 // Work in the approach frame looking through the north face. A complete
 // ten-metre-wide throat is kept free, including the first door reveal.
 function fascia(d:Yard,y:number){
-  const {box,ice,dry,mid,fine}=d
+  const {box,ice,dry,fine}=d
   const h=y+6.924
-  slab(d,[0,h,25.44,3.302,[.356,.356,1.04,1.04]],41.147,41.838,d.service,.23)
-  slab(d,[0,h,24.723,2.753,.446],41.68,41.982,ink,.104)
+  // The P1 cassette locates both jambs and clears the raised city code.
+  // Cold-side seals wrap around the frame. The dry-side dust lip is a
+  // full, straight upper return. The valley sign drains at its left end.
+  if(ice){
+    box(d.service,0,h,41.491,25.44,3.302,.689,.094)
+    for(const s of hands)box(d.hull,0,h+1.466*s,41.805,24.925,.233,.193)
+  }else if(dry){
+    box(d.service,0,h-.161,41.491,24.816,2.968,.689)
+    box(steel,0,h+1.424,41.513,25.44,.439,.724)
+  }else slab(d,[0,h,25.44,3.302,[.451,.031,.031,.097]],41.147,41.838,d.service,.105)
+  box(ink,0,h,41.831,24.723,2.753,.302)
   for(const s of hands){
     const u=s*7.795
     box(cast,u,y+2.723,41.725,2.38,5.107,.474)
     box(d.alum,u+s*.731,y+2.859,42.024,.643,4.838,.513)
     box(d.light,u-s*.96,y+2.824,41.966,.136,4.18,.178)
-    if(!mid)continue
     // Low mounted access indicator. Keep the inside jamb light separate
     // from the backlit letters on the pressed steel sign.
     box(d.sheen,u-.163*s,y+1.654,41.991,.884,1.78,.181)
@@ -25,12 +33,11 @@ function fascia(d:Yard,y:number){
     box(lamp,u-.163*s,y+1.355,42.097,.628,.119,.14)
     if(fine)for(let i=0;i<6;i++)box(i===3?d.feature:steel,u+s*.727,y+.83+i*.633,42.293,.465,.368,.162)
   }
-  if(!mid)return
   lineOne(d,-10.564,h,41.982,1.934,d.light)
   legend(d,'METRO LIFTS',-.348,h,42.001,15.83,1.817,pearl)
   box(d.feature,9.728,h,41.992,4.086,2.061,.097)
   legend(d,cityCode(d),9.728,h,42.058,3.283,1.351,ice?ink:dry?cast:jade)
-  box(lamp,-.157,h-1.468,41.849,19.673,.096,.228)
+  box(lamp,-.157,h-1.468,41.857,19.673,.096,.201)
 }
 
 // The inner face is the actual wall of the street wing. A trip panel,
@@ -41,8 +48,8 @@ function ticket(d:Yard,y:number){
   box(ink,-.831,y+1.619,.454,2.932,1.607,.147)
   box(d.sheen,-.852,y+1.629,.534,2.734,1.423,.109)
   box(d.alum,1.438,y+1.506,.617,1.346,2.691,.583)
-  if(!mid)return
   legend(d,'TICKETS',-.847,y+2.747,.461,2.762,.433,d.light)
+  if(!mid)return
   box(ink,1.438,y+1.541,.927,1.051,1.448,.246)
   box(jade,1.44,y+1.894,1.054,.816,.47,.076)
   box(zinc,1.441,y+1.056,1.091,.724,.134,.199)

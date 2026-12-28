@@ -1,10 +1,10 @@
 import { type Yard, ink, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { cast, lamp, legend, slab } from '../fabric/armour'
+import { cast, lamp, slab } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { arrow, lineOne } from '../transfers/approachMarks'
 import { hands, steel } from './section'
-import { bronze, grate, jade, pearl } from './portalFixtures'
+import { bronze, grate, jade, pearl, routeLegend as legend } from './portalFixtures'
 
 const larch=metal.enamel(0x976a47)
 const oxblood=metal.enamel(0x7b3a25)
@@ -65,22 +65,22 @@ function furniture(d:Yard,x:number){
   const a=x+2.067
   box(d.service,a,1.928,2.069,1.295,1.197,1.156,.182)
   box(d.alum,a,2.547,2.077,1.319,.134,1.204,.124)
+  box(cast,a,2.373,1.596,1.077,1.701,.219)
+  lineOne(d,a,2.877,1.7055,.552,d.light)
   if(!mid)return
   box(ink,a,1.954,2.627,1.017,.916,.137)
   box(d.sheen,a,1.889,2.713,.888,.567,.131)
   box(lamp,a,2.291,2.695,.484,.073,.112)
-  box(cast,a,2.373,1.596,1.077,1.701,.219)
-  lineOne(d,a,2.877,1.7055,.552,d.light)
   if(fine)for(const s of hands)box(zinc,a+s*.37,2.117,2.775,.082,.141,.052)
 }
 
 function lintel(d:Yard){
   const {box,mid,fine}=d
-  slab(d,[0,5.752,5.15,1.449,[.154,.154,.497,.497]],-.539,.366,d.service,.139)
+  slab(d,[0,5.752,5.15,1.449,[.023,.023,.023,.385]],-.539,.366,d.service,.069)
   box(ink,0,5.726,.389,4.835,1.054,.136)
-  if(!mid)return
   lineOne(d,-1.834,5.707,.457,.733,d.light)
   legend(d,d.ice?'FROST':d.dry?'COPPER':'RANGE',.502,5.712,.473,3.103,.609,pearl)
+  if(!mid)return
   for(const s of hands){
     box(d.feature,s*2.326,3.249,.056,.494,3.686,.644)
     box(jade,s*2.269,3.263,.392,.102,3.288,.101)
@@ -113,7 +113,6 @@ export function waiting(d:Yard){
 export function indexSign(d:Yard,route:'LIFT A'|'LIFT B'|null){
   const h=5.74
   d.box(ink,0,h,.08,5.168,1.126,.216)
-  if(!d.mid)return
   if(route){
     arrow(d,-1.871,h,.188,.664,2,jade)
     legend(d,route,.531,h,.207,3.459,.633,pearl)
