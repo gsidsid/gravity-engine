@@ -1,4 +1,4 @@
-name: Capital kerboutline study
+name: Capital kerbcaptrace study
 on:
   workflow_dispatch:
 permissions:
@@ -45,39 +45,16 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sight
+      - name: Trace
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/rt2view.mjs seatplan/live.json 2>&1|tee rt2view.txt
-      - name: Signs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/routeletter.mjs 2>&1|tee route.txt
-      - name: Customs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/rt2customs.mjs seatplan/live.json 2>&1|tee rt2customs.txt
-      - name: Ink
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/lettershop.mjs 2>&1 |tee type.txt;fi
+          THEMES=$name node tools/capital/dispatch/panelprobe.mjs seatplan/live.json 2>&1|tee rt2view.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerboutline-${{ matrix.mission }}
+          name: kerbcaptrace-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
