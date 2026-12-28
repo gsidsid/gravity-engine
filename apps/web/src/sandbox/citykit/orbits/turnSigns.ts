@@ -230,16 +230,21 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
   }
   lightbox(d,[x,8.374,6.271,2.954,.168],.432,z,speed?ink:text==='PORT'?ocean:sea,
     speed?'advisory':text==='PORT'?'port':'way')
+  // Measure to the light guide, not the outer casting. Keep the point of
+  // the second chevron and the end numerals comfortably inside the frame.
   if(speed){
-    inscription(d.g,text,[x-1.413*turn,8.35,z+.016],2.984,1.962,ivory,true,true,.064)
-    if(reverse)reverseCurve(d,x+turn*1.649,8.376,z-.011,turn)
-    else for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
+    inscription(d.g,text,[x-1.371*turn,8.373,z+.016],2.641,1.832,ivory,true,true,.064)
+    if(reverse)reverseCurve(d,x+turn*1.546,8.317,z-.011,turn)
+    else for(const j of ends)chevron(d,x+turn*1.433+.484*j,8.373,z-.011,1.629,turn)
   }else{
-    inscription(d.g,text,[x-turn*.995,8.324,z+.014],3.835,1.342,ivory,true,true,.112)
-    arrow(d,x+turn*1.993,8.331,z-.007,1.643,turn>0?1:3,ivory)
-    if(text==='PORT'){
-      lightbox(d,[x,9.839,2.068,1.164,.169],.234,.814,d.service,'route')
-      a1(d,x,9.837,.829,.761,ivory)
+    const port=text==='PORT',h=port?8.158:8.371
+    inscription(d.g,text,[x-turn*.934,h,z+.014],3.462,1.294,ivory,true,true,.112)
+    arrow(d,x+turn*1.978,h,z-.007,1.436,turn>0?1:3,ivory)
+    if(port){
+      // The previous route tab passed through the heated cover on Frost.
+      // Its clear lower edge stays above the tallest route-name cap.
+      lightbox(d,[x,9.489,1.868,.968,.119],.234,.814,d.service,'route')
+      a1(d,x,9.489,.829,.663,ivory)
     }
   }
   if(!mid)return

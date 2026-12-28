@@ -68,16 +68,22 @@ export function district(d:Yard,k:number,x:number,y:number,z:number,h:number,pai
   for (const plate of symbols[k]??symbols[4]) punch(d,plate,x,y,z,h,paint)
 }
 
-// Three separate plates leave a dark break across the stem and keep a
-// readable head at low detail. Rotation 0 is down, 1 faces the right.
+// One pierced arrow, with no open joint across the shaft or tip.
+// The four convex faces share vertices. Only the perimeter gets a
+// return. The footprint stays inside the old 10 x 9.61 cutting die.
 export function arrow(d:Yard,x:number,y:number,z:number,h:number,turn:number,paint=frost) {
-  const plates: Plate[] = [
-    [[-1,5],[1,5],[1,-1.05],[0,-2.05],[-1,-1.05]],
-    [[-5,0],[-5,2.12],[-.39,-2.49],[-.39,-4.61]],
-    [[5,0],[5,2.12],[.39,-2.49],[.39,-4.61]],
+  const plate:Plate=[
+    [1.043,5],[-1.043,5],[-1.043,-.834],[-3.596,1.719],[-5,.315],
+    [0,-4.61],[5,.315],[3.596,1.719],[1.043,-.834],
   ]
-  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn]
-  for(const p of plates) punch(d,p.map(([u,v])=>[u*c-v*s,v*c+u*s]),x,y,z,h,paint)
+  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn],lip=Math.min(.29,.031*h)
+  const face:V[]=plate.map(([a,b])=>[x+(a*c-b*s)*h*.1,y+(b*c+a*s)*h*.1,z+lip])
+  for(const corners of [[0,1,2,8],[2,3,4,5],[2,5,8],[5,6,7,8]])
+    d.t.face(corners.map(i=>face[i]),paint,front)
+  for(let i=0;i<face.length;i++){
+    const a=face[i],b=face[(i+1)%face.length],heel=z-lip*.41
+    d.t.face([a,b,[b[0],b[1],heel],[a[0],a[1],heel]],weld,[b[1]-a[1],a[0]-b[0],0])
+  }
 }
 
 // The line number and initial are cut together, within the old badge.
