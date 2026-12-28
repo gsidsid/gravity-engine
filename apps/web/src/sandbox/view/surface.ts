@@ -488,7 +488,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const workers=summon(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
@@ -655,7 +655,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ocean.root.position.set(0,data.sea-craft.altitude_m-foot,0)
      ocean.update({tick:sample,time,offset:[east,south],
        clearance:Math.max(0,craft.altitude_m-data.sea),power,wind:a.wind_m_s,air_k:a.temperature_k,ice:data.ice,sun,waves:data.waves,
-       contact:strike?{time:craft.state.time_s,speed:a.speed_m_s}:undefined})
+       contact:strike?{time:stoppedAt,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
    if(data&&active&&a)fallout??=createFallout(scene,world.seed)

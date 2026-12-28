@@ -1,5 +1,6 @@
 import {landingPending} from '../renderer/landing'
 import {launchFence} from './launch'
+import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
 import {chartPresentation,supportsLighting} from '../presentation'
@@ -300,7 +301,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
  const restored=()=>{launch.reset();ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
- let touched=NaN,rested=0,lastPreparation=-Infinity,hiddenTurns=0
+ const clock=localTime()
+ let lastPreparation=-Infinity,hiddenTurns=0
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost())return
@@ -328,7 +330,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-  if(t!==touched){touched=t;rested=0}else if(air?.landed||downed(sample))rested+=dt
+  const animated=clock.read(t,dt,!!air?.landed||downed(sample),inFlight&&ready)
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -551,7 +553,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const eye=V.TransformCoordinates(V.Zero(),camera.getWorldMatrix())
   const center=inFlight?lens.center:new V(0,-1-altitude/RADIUS,0).subtract(eye.scale(1/RADIUS))
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
-  const time=lab?entry?.time??0:t+rested
+  const time=lab?entry?.time??0:animated
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&sample.setup.noon===undefined&&world?.port&&inFlight&&!lab&&!hangar
   const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light,craft.state.time_s)
@@ -575,7 +577,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // atmosphere. Keep one program and reach vacuum through its density.
   scene.fogMode=Scene.FOGMODE_EXP2
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt)
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -594,8 +596,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     c.set(c.r+(.045-c.r)*dark,c.g+(.079-c.g)*dark,c.b+(.118-c.b)*dark)
     d.set(d.r+(.38-d.r)*dark,d.g+(.51-d.g)*dark,d.b+(.76-d.b)*dark)
   }
-  // Longitude below the ship.
-  const meridian=phi-time*spin
+  // Inertial position and spin must use the same instant, including at rest.
+  const meridian=phi-(lab?time:t)*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   groundReady=!!planetScene?.ready
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
@@ -847,13 +849,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      launch.reset();ready=false;canvas.dataset.state='loading'
+      launch.reset();clock.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
         // A deliberate jump owns a new first picture, even within the same
         // climate. Never release its survey just because an old one is ready.
         if(sample&&(!sameChart(t.setup.place,sample.setup.place)||
           !sameChart(t.setup.startPlace,sample.setup.startPlace)))surfaces.dispose()
-        canvas.dataset.launch='preparing';groundReady=false;rested=0
+        canvas.dataset.launch='preparing';groundReady=false
       }
       forceFocus=true;lumen?.cut();glass?.cut()
     }

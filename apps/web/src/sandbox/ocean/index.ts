@@ -518,9 +518,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     const { time, offset, clearance } = state
     const contact = state.contact && time >= state.contact.time ? state.contact : undefined
     const engine = scene.getEngine()
-    // Once the descent solver latches contact the rigid body stays at
-    // that wave phase. Spray and wind can still decay in visual time.
-    const height = packWaves(packed, { time: contact?.time ?? time, offset, waves: state.waves })
+    // The rigid body rides the solver's phase, even after a long wait on
+    // shore. Spray and wind use visual time throughout the flight.
+    const phase = state.tick?.craft.state.time_s ?? contact?.time ?? time
+    const height = packWaves(packed, { time: phase, offset, waves: state.waves })
     const blend = bands?.update(time, state.wind) ?? 0
     const age = contact ? Math.max(0, time - contact.time) : 0
     if (lastImpact !== contact?.time) {
