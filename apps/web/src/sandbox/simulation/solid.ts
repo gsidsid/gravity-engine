@@ -1,4 +1,4 @@
-import { bump, site_plan, solid_rocks } from '../../pkg/gravity.js'
+import { bump, rubble_plan, solid_rocks } from '../../pkg/gravity.js'
 import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
@@ -35,7 +35,7 @@ const largest = 4.5
 let rubble: { key: string; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> } | undefined
 function rubbleOf(world: WorldKey, key: string) {
   if (rubble?.key === key) return rubble
-  const site = world.port ? decodeSite(site_plan(key)) : undefined
+  const site = world.port ? decodeSite(rubble_plan(key)) : undefined
   return (rubble = {
     key,
     // The page draws none on sites and roads.

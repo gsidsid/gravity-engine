@@ -795,6 +795,13 @@ pub fn site_plan(input: &str) -> Result<String, String> {
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
 }
 
+/// The same graded roads and land parcels, without a second city transfer
+/// when the pilot first descends into range of loose rocks.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn rubble_plan(input: &str) -> Result<String, String> {
+    read(input)?.facilities.rubble_plan()
+}
+
 fn excavate(key: WorldKey, planet: Planet, cuts: Vec<[i32; 7]>) -> Result<Planet, String> {
     let metres=|v:i32| f64::from(v)/10.;
     let rows=cuts.into_iter().map(|[x,z,u,v,turn,lo,hi]|Bench{

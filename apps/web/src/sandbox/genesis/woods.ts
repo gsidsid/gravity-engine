@@ -22,6 +22,7 @@ import { rankTag, resolved, settling, type Ranks } from '../land/standing'
 import { sprigmap } from './sprigmap'
 import type { Dryness } from './grove'
 import { finish } from '../view/slices'
+import { assembling } from '../land/assembly'
 
 // Keeps the forest around the camera in memory: a body for each of the nearest
 // few thousand trees, and the branches of those nearer still. What is missing
@@ -106,7 +107,8 @@ export function woods(...args: Parameters<typeof growingWoods>) {
   return finish(growingWoods(...args))
 }
 
-export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study = studyWoods(world), previous?: readonly Stand[]) {
+export const growingWoods = assembling(function* (claim, scene: Scene, stands: readonly Stand[], canopy: Mesh, painted: ShaderMaterial, make: (mesh: Mesh) => ShaderMaterial, world: number, dry: Dryness = () => 0, study: ReturnType<typeof studyWoods> = studyWoods(world), previous?: readonly Stand[]) {
+  claim({ dispose: study.stop })
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
@@ -121,16 +123,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   const W = tile.wide * tile.across,
     bodies = source?.bodies ?? picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
+  if (!source) claim(bodies)
   const firstMean = study.habits
   const common = picture(firstMean ?? firstHabits(), natives.length, levels, Constants.TEXTUREFORMAT_RGBA, Texture.BILINEAR_SAMPLINGMODE)
   common.name = 'Woods • habits'
+  claim(common)
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   yield
   const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
   limbs.name = 'Woods • branches'
+  if (!source) claim(limbs)
   const table = new Float32Array(limbRoom * 3 * 4)
   const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   roots.name = 'Woods • roots'
+  claim(roots)
   painted.setTexture('roots', roots)
 
   yield
@@ -176,6 +182,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   yield
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
+  claim(records)
   yield
   const plot = new Uint16Array(rows * across * 2)
   const plots = new RawTexture(plot, across, rows, Constants.TEXTUREFORMAT_RG_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_SHORT)
@@ -183,12 +190,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   painted.setTexture('records', records).setTexture('plots', plots)
   const list = new Float32Array(Math.max(1, total))
   const listed = new Buffer(engine, list, true, 1, false, true)
+  claim(plots, listed)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
   // One is enough to prepare the shader. The first view brings the others.
   canopy.forcedInstanceCount = Math.min(1, total)
   canopy.setEnabled(total > 0)
   yield
   const sorter = new Worker(new URL('./order.worker.ts', import.meta.url), { type: 'module' })
+  claim({ dispose() { sorter.terminate() } })
   // The cards shrink to nothing at 3860 m, where the roof of forest.ts has taken over.
   const far = 3900
   // One byte per plant also stays on this thread for synchronous cuts.
@@ -315,6 +324,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     mesh.metadata = { skipRadiance: true }
     const list = new Uint16Array(limbRoom)
     const stream = new Buffer(engine, list, true, 2, false, true, true)
+    claim(mesh, stream)
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
     return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0,
@@ -702,4 +712,4 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   // Release the pending claim even when growth.dispose never runs.
   canopy.onDisposeObservable.addOnce(() => result.dispose())
   return result
-}
+})

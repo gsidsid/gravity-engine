@@ -2,6 +2,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
+import { terrainBusy } from './tileWarm.ts'
 
 // ANGLE can defer compiling native pipelines until the first draw against
 // each attachment layout. A ready WebGL program alone does not cover the
@@ -41,6 +42,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   const trial = { mesh, main: false, reflected: false }
   trials.set(root, trial)
   mesh.onBeforeDrawObservable.add(() => {
+    if (terrainBusy(scene)) return
     if (scene.metadata?.portCapture) trial.reflected = true
     else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
   })

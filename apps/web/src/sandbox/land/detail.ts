@@ -1,5 +1,6 @@
 import { soilBytes } from '../simulation/survey.ts'
 import { smooth, triangle, type grid, type LandData } from './field.ts'
+import { axisSpace, type contactWindow } from './contact.ts'
 
 export type LandDetail = {
   east: Float64Array
@@ -20,10 +21,8 @@ export function locate(axis: Float64Array, x: number) {
   return a
 }
 
-function samples(source: Float64Array, coords: Float64Array) {
-  const indices = new Uint16Array(coords.length),
-    weights = new Float32Array(coords.length),
-    edges = new Float64Array(coords.length)
+function samples(source: Float64Array, coords: Float64Array, space = axisSpace(coords.length)) {
+  const { indices, weights, edges, uv } = space
   const last = coords[coords.length - 1], size = last - coords[0]
   for (let i = 0; i < coords.length; i++) {
     const x = coords[i]
@@ -37,9 +36,10 @@ function samples(source: Float64Array, coords: Float64Array) {
     const k = locate(source, x)
     indices[i] = k
     weights[i] = (x - source[k]) / (source[k + 1] - source[k])
+    uv[i] = (k + weights[i] + .5) / source.length
     edges[i] = Math.min((x - coords[0]) / size, (last - x) / size)
   }
-  return { indices, weights, edges }
+  return space
 }
 
 function buffers(n: number) {
@@ -94,6 +94,9 @@ export function refine(
   around?: (x: number, z: number) => number | undefined,
   /** An exclusively owned contact mesh whose old samples are no longer needed. */
   prior?: ReturnType<typeof buffers>,
+  /** On the height ledger the shader needs raw heights. CPU normals and
+   * plant records still use the same blended surface. */
+  ledger?: ReturnType<typeof contactWindow>,
 ) {
   const { east, south, vertices, biomes, soils } = detail
   const n = east.length,
@@ -108,10 +111,11 @@ export function refine(
   )
     throw new RangeError('Invalid surface detail dimensions')
   const nested = n === 257 && east[1] - east[0] === 4 && east[129] - east[128] === 0.25
-  const xs = samples(data.axis, east),
-    zs = samples(data.south ?? data.axis, south)
-  const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } =
-    prior?.heights.length === n * n ? prior : buffers(n)
+  const xs = samples(data.axis, east, n === 257 ? ledger?.xs : undefined),
+    zs = samples(data.south ?? data.axis, south, n === 257 ? ledger?.zs : undefined)
+  const out = prior?.heights.length === n * n ? prior : buffers(n)
+  const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } = out
+  const fixed = ledger?.check(width, base, out, nested ? biomes : undefined, soils)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = i + j * n,
@@ -130,10 +134,10 @@ export function refine(
         throw new RangeError('Invalid surface detail height')
       heights[k] = amount === 1 ? h : low + amount * (h - low)
       position[3 * k] = east[i]
-      position[3 * k + 1] = heights[k]
+      position[3 * k + 1] = ledger ? h : heights[k]
       position[3 * k + 2] = south[j]
-      uv[k * 2] = (xs.indices[i] + x + 0.5) / width
-      uv[k * 2 + 1] = (zs.indices[j] + z + 0.5) / width
+      uv[k * 2] = xs.uv[i]
+      uv[k * 2 + 1] = zs.uv[j]
       // Inside the rim only woodland cover still needs the base grid.
       // Avoid up to 23 triangle samples for every interior vertex.
       if (amount === 1 && biomes && soils) {
@@ -142,6 +146,12 @@ export function refine(
         climate[a + 1] = interior(vertices[a + 2], base.climate, width, cell, x, z, 1)
         climate[a + 2] = interior(vertices[a + 3], base.climate, width, cell, x, z, 2)
         climate[a + 3] = triangle(base.climate, width, cell, x, z, 3)
+        if (fixed) {
+          // All cover words, including finite biome values, were checked.
+          // The annual temperature and cover in state can still vary.
+          for (let c = 0; c < 4; c++) state[a + c] = soils[d + c + 4] / 255
+          continue
+        }
         for (let c = 0; c < 4; c++) {
           const g = biomes[b + c], m = biomes[b + c + 4]
           if (!Number.isFinite(g + m)) throw new RangeError('Invalid near surface coverage')
@@ -156,6 +166,11 @@ export function refine(
       for (let c = 0; c < 4; c++) {
         const coarse = triangle(base.climate, width, cell, x, z, c)
         climate[k * 4 + c] = c === 3 ? coarse : coarse + (vertices[k * 4 + c + 1] - coarse) * amount
+        if (fixed && soils) {
+          const kept = triangle(base.state, width, cell, x, z, c)
+          state[k * 4 + c] = kept + (soils[soilBytes * k + c + 4] / 255 - kept) * amount
+          continue
+        }
         if (biomes && !Number.isFinite(biomes[8 * k + c] + biomes[8 * k + c + 4]))
           throw new RangeError('Invalid near surface coverage')
         const green = triangle(base.grass, width, cell, x, z, c)
@@ -178,15 +193,17 @@ export function refine(
         back = Math.max(0, j - 1),
         front = Math.min(n - 1, j + 1)
       const a =
-        (position[3 * (j * n + left) + 1] - position[3 * (j * n + right) + 1]) /
+        (heights[j * n + left] - heights[j * n + right]) /
         (east[right] - east[left])
       const b =
-        (position[3 * (back * n + i) + 1] - position[3 * (front * n + i) + 1]) /
+        (heights[back * n + i] - heights[front * n + i]) /
         (south[front] - south[back])
       const s = 1 / Math.sqrt(1 + a * a + b * b)
       normal[3 * k] = a * s
       normal[3 * k + 1] = s
       normal[3 * k + 2] = b * s
     }
-  return { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
+  const result = { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
+  ledger?.done(result)
+  return result
 }

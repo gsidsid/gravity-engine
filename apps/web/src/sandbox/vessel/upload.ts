@@ -33,8 +33,9 @@ export function installShell(
   scene: Scene,
   mat: Material,
   secondary = true,
+  slot?: Mesh,
 ) {
-  const mesh = new Mesh(name, scene)
+  const mesh = slot ?? new Mesh(name, scene)
   mesh.parent = parent
   for (const kind of ['position', 'normal', 'color', 'uv'] as const)
     mesh.setVerticesData(kind, data[kind])

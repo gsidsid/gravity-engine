@@ -147,6 +147,61 @@ export const corner = (slot: number): [number, number] => [
   Math.floor(slot / across) * side,
 ]
 
+/** Height envelope of the live atlas under a 256 m contact patch. Use
+ * the same signed labels, inset page and slot codes as drawnGround.
+ * A source tile can be in the middle of a geomorph. Its current uploaded
+ * heights matter here, not its original survey or its final target. */
+export function contactAtlas(map: Float32Array, fine: ReturnType<typeof insets>) {
+  type Source = { level: number; x: number; z: number; heights: Float32Array }
+  const owners = new Array<Source | undefined>(slots)
+  const lows = new Float32Array(slots), highs = new Float32Array(slots)
+  const span = Math.sqrt(map.length), size = spacing(finest) * quads
+  // A geomorph can rewrite an array in place. Invalidate on every upload,
+  // regardless of its identity. Only scan a slot when a probe needs it.
+  function update(slot: number, tile?: Source) {
+    owners[slot] = tile
+    lows[slot] = Infinity
+  }
+  function range(west: number, north: number) {
+    const left = Math.floor(west / size), back = Math.floor(north / size)
+    let low = Infinity, high = -Infinity
+    // Include the right and front edges. Vertices exactly on a tile edge
+    // use the page on its positive side, even if only one point hits it.
+    for (let j = back; j <= back + 2; j++) for (let i = left; i <= left + 2; i++) {
+      const x = (i >> 2) + span / 2, z = (j >> 2) + span / 2
+      if (x < 0 || z < 0 || x >= span || z >= span) return
+      const k = x + z * span
+      let label = map[k], base = 0
+      if (label < 0) {
+        base = finest
+        const page = -1 - label
+        if (fine.parents.get(k) !== page) return
+        label = fine.labels[16 * page + (i & 3) + 4 * (j & 3)]
+      }
+      if (!(label > 0) || !Number.isInteger(label)) return
+      const slot = (label - 1) & 1023, level = ((label - 1) >> 10) + base
+      const tile = owners[slot], shift = level - finest
+      if (!tile || tile.level !== level || tile.x !== (i >> shift) || tile.z !== (j >> shift)) return
+      if (lows[slot] === Infinity) {
+        const h = tile.heights
+        if (h.length < side * side) return
+        let a = Infinity, b = -Infinity
+        for (let n = 0; n < side * side; n++) {
+          a = Math.min(a, h[n])
+          b = Math.max(b, h[n])
+        }
+        if (!Number.isFinite(a + b)) return
+        lows[slot] = a
+        highs[slot] = b
+      }
+      low = Math.min(low, lows[slot])
+      high = Math.max(high, highs[slot])
+    }
+    return { low, high }
+  }
+  return { update, range }
+}
+
 export const footing = `
 uniform highp sampler2D terrain;
 float onTriangle(highp sampler2D heights,ivec2 a,vec2 f){

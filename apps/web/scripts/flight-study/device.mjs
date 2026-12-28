@@ -1,7 +1,7 @@
 import {chromium} from 'playwright'
 import {cpus, totalmem} from 'node:os'
 import {writeFileSync} from 'node:fs'
-const browser = await chromium.launch({channel:'chromium',args:['--enable-gpu','--use-angle=metal','--mute-audio']})
+const browser = await chromium.launch({channel:'chrome',args:['--enable-gpu','--use-angle=metal','--mute-audio']})
 try {
   const page = await browser.newPage({viewport:{width:1280,height:720}})
   const gl = await page.evaluate(() => {

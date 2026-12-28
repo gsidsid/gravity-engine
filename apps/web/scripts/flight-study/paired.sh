@@ -14,15 +14,15 @@ run(){
     node --input-type=module -e 'import {readFileSync} from "node:fs"; for(const m of ["timed","zoom"]){const r=JSON.parse(readFileSync(process.argv[1]+"/"+m+".json"));console.log(m,r.gpu,r.timing,r.issues,r.errors.slice(0,2))}' "$out/$tag-$side"
   fi
 }
-run 1 base --plain
-run 1 trial --plain
-run 2 trial --plain
-run 2 base --plain
-run diag base --monitor
-run diag trial --monitor
+run 1 base --plain --channel chrome
+run 1 trial --plain --channel chrome
+run 2 trial --plain --channel chrome
+run 2 base --plain --channel chrome
+run diag base --monitor --probe --channel chrome
+run diag trial --monitor --probe --channel chrome
 # Separate image reads from timed runs, including a second control for natural differences.
 for side in base trial; do
-  run images "$side" --plain --modes pictures,zoomPictures --steps 32 --rate 8 --every 1
+  run images "$side" --plain --modes pictures,zoomPictures --steps 32 --rate 8 --every 1 --channel chrome
 done
-run repeat base --plain --modes pictures,zoomPictures --steps 32 --rate 8 --every 1
+run repeat base --plain --modes pictures,zoomPictures --steps 32 --rate 8 --every 1 --channel chrome
 exit "$bad"

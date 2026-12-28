@@ -18,6 +18,7 @@ import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
+import { contactWindow } from './contact'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -182,6 +183,7 @@ export function createLand(
   const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
     oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
   const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
+  const moving = ledger ? contactWindow() : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -436,6 +438,7 @@ export function createLand(
   function lay(input?: LandDetail) {
     if (!input) {
       ledger?.placeWater()
+      if (patch.metadata) delete patch.metadata.contactRows
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -443,7 +446,7 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height, fine))
+    const high = (fine = refine(data, geometry, input, tiles?.height, fine, moving))
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
@@ -452,9 +455,16 @@ export function createLand(
       limits = [east[0], south[0], east[end], south[end]]
       ledger.placeWater(east[0], south[0])
       contact.setVector4('contactBounds', Vector4.FromArray(limits))
-      for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
-    bindSurface(patch, high, dug, true)
+    bindSurface(patch, high, dug, true, moving?.keep)
+    // A cut or a replacement topology must retain its complete draw.
+    patch.metadata ??= {}
+    if (ledger && high.nested && east[end]-east[0] === 256 && south[end]-south[0] === 256 &&
+        patch.getIndices() === high.indices && patch.isVertexBufferUpdatable('position')) {
+      patch.metadata.contactRows = { east, south, position: high.position, indices: high.indices,
+        shore: data.sea !== undefined, range: (x: number, z: number) =>
+          contactShare >= 0 && contactShare <= 1 ? ledger.contactRange(x, z) : undefined }
+    } else delete patch.metadata.contactRows
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
@@ -543,9 +553,21 @@ export function createLand(
     const before = new Set(root.getChildMeshes())
     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
-    yield
-    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
-    yield
+    // Do not expose a half-planted stand through growth during these
+    // slices. It is still ours to release if the survey is abandoned.
+    let complete = false
+    try {
+      yield
+      if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
+      yield
+      complete = true
+    } finally {
+      if (!complete) {
+        grown.dispose()
+        for (const m of grown.materials) if (!grown.turf?.materials.includes(m)) m.dispose()
+        sunken?.material.dispose()
+      }
+    }
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
     growth = grown

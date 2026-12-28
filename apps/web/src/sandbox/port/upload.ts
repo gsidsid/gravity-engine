@@ -1,5 +1,6 @@
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { prepareWorks, type Prepared } from './prepared'
 import { bakeShell, installShell } from '../vessel/upload'
@@ -37,6 +38,7 @@ export function installWorks(
   root: TransformNode,
   name: string,
   surveyed = false,
+  slot?: Mesh,
 ) {
   const scene = root.getScene()
   // The lit shell reads its material from uv + portFace. prepareWorks has
@@ -52,6 +54,7 @@ export function installWorks(
     scene,
     m,
     secondary,
+    slot,
   )
   if (relief) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true

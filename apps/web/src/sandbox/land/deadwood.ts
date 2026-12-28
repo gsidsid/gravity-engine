@@ -14,6 +14,7 @@ import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { sameChart } from '../simulation/stations.ts'
+import { assembling } from './assembly.ts'
 import { before, finish, splice, spliced, surface } from '../light/splice.ts'
 
 // Dead wood that stands and lies in still water: knees that swamp trees push
@@ -361,7 +362,8 @@ function woodSize(at: number[]) {
 }
 
 /** Keeps the dead wood around the camera. */
-export function* createDeadwood(
+export const createDeadwood = assembling(function* (
+  claim,
   root: TransformNode,
   data: LandData,
   common: { defines: string[]; uniforms: string[]; samplers: string[] },
@@ -378,6 +380,7 @@ export function* createDeadwood(
     samplers: [...common.samplers, 'grit'],
   })
   material.backFaceCulling = false
+  claim(material)
   material.setTexture('grit', grit)
   const build = (mesh: Mesh) => {
     mesh.parent = root
@@ -657,4 +660,4 @@ export function* createDeadwood(
       far.dispose()
     },
   }
-}
+})

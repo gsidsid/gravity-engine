@@ -6,7 +6,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
+import { axisColumn, axisWidth, type surveyAxis, below, chart, contactAtlas, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel } from './tile'
 
 /** A tile with its heights, row by row. */
@@ -31,10 +31,17 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   const side = quads + 1
   const map = new Float32Array(span * span)
   const fine = insets(span)
+  const atlas = contactAtlas(map, fine)
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
   const water = contactWater(write)
+  function upload(tile: Drawn, slot: number) {
+    const at = corner(slot)
+    write(tile.heights, ...at, side)
+    atlas.update(slot, tile)
+    return at
+  }
   const restoreAxis = () => {
     water.restore()
     if (axis) write(axis.values, axisColumn, below, axisWidth, axis.values.length / axisWidth)
@@ -46,12 +53,15 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     axis,
     restoreAxis,
     placeWater: water.place,
+    contactRange: (x: number, z: number) => complete ? atlas.range(x, z) : undefined,
     release(tile: Drawn) {
+      const slot = held.of.get(tile)
+      if (slot !== undefined) atlas.update(slot)
       if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
         // Releasing a live slot (including context loss) requires a full
         // rewrite even if the new allocator returns exactly the same codes.
-        if (map[z * span + x] === 1 + (held.of.get(tile) ?? -1) + tile.level * 1024) complete = false
+        if (map[z * span + x] === 1 + (slot ?? -1) + tile.level * 1024) complete = false
       }
       held.release(tile)
       tile.source = undefined
@@ -59,15 +69,12 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     /** A moving tile keeps its slot. Its neighbours and chart are unchanged. */
     refresh(tile: Drawn) {
       const slot = held.of.get(tile)
-      if (slot !== undefined) write(tile.heights, ...corner(slot), side)
+      if (slot !== undefined) upload(tile, slot)
     },
     /** Says which tiles are drawn from now on. */
     show(tiles: readonly Drawn[]) {
       water.show(tiles)
-      for (const t of held.take(tiles)) {
-        t.source = corner(held.of.get(t)!)
-        write(t.heights, ...t.source, side)
-      }
+      for (const t of held.take(tiles)) t.source = upload(t, held.of.get(t)!)
       // A complete dyadic cover assigns one level and slot to every cell.
       // The first cell identifies its entire aligned square. Only changed
       // squares need relabelling. Upload their enclosing rows directly

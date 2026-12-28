@@ -1,5 +1,6 @@
 import { probeTravel } from '../renderer/probeTravel'
 import { needsLandingCapture } from '../renderer/landing'
+import type { tileWarm } from '../renderer/tileWarm'
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -13,7 +14,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 // Local radiance includes the actual sky, terrain and port. It has no ship,
 // HUD or particles, and no sampling of its own target. The covered mesh may
 // turn every frame while the world-space cube remains useful between updates.
-export function createRadiance(scene:Scene,station:TransformNode){
+export function createRadiance(scene:Scene,station:TransformNode,tiles?:ReturnType<typeof tileWarm>){
  const engine=scene.getEngine()
  if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
@@ -35,10 +36,12 @@ export function createRadiance(scene:Scene,station:TransformNode){
  const glimpse=new Vector4(),none=new Vector4()
  // Publish only after all six faces have the same viewpoint. Otherwise a
  // half-complete cube reaches even matte surfaces through the mip chain.
+ let retry=false
  function observation(){
    const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
    const rtt=probe.cubeTexture
    const field={origin:probe.position,pending:false,instant:true}
+   let finish: (()=>boolean)|undefined
    rtt.metadata={...rtt.metadata,observation:field}
    const light=(v:Vector4)=>{
      let prior
@@ -49,6 +52,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
      }
    }
    rtt.onBeforeBindObservable.add(()=>{
+     finish=tiles?.capture(rtt)
      // The camera can have moved to a ringed planet since the last
      // probe. Follow its real sky shader and the anchored probe eye.
      horizon.material=sky.material
@@ -70,6 +74,13 @@ export function createRadiance(scene:Scene,station:TransformNode){
      light(none)
      scene.metadata.portCapture=false
      scene.metadata.reflectionGrain=0
+     if(finish?.()){
+       // Keep the published cube intact. A shortened face or an
+       // unready tile requires a complete replacement from one eye.
+       field.pending=false
+       retry=true
+       return
+     }
      // Babylon also binds and unbinds for a readiness check. No pixels
      // were rendered then, even though the same callbacks run.
      if(!field.pending&&!scene._viewHistoryIsReadOnly){
@@ -100,7 +111,8 @@ export function createRadiance(scene:Scene,station:TransformNode){
    if(focus)now.copyFrom(focus)
    else now.setAll(0)
    if(ground)now.subtractInPlace(ground.position)
-   const reset=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||needsLandingCapture(ground)
+   const reset=retry||!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||needsLandingCapture(ground)
+   retry=false
    const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
    lastView=view

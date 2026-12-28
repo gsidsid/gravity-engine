@@ -6,6 +6,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { bed, bindSurface } from '../berths/foundations.ts'
 import { soilBytes } from '../simulation/survey.ts'
 import { refine } from './detail.ts'
+import { contactWindow } from './contact.ts'
 import { grid, triangle } from './field.ts'
 
 function sample(n, offset, step = 1) {
@@ -27,6 +28,93 @@ function measurements() {
   data.axis = data.east
   return { data, base: grid(data) }
 }
+
+function constantGrid(n, offset = 0) {
+  const d = sample(n, offset, 64)
+  for (let k = 0; k < n*n; k++) {
+    d.soils.set([111, 255, 3, 73], k * soilBytes)
+    d.soils.set([0, 0, 0, 0], k * soilBytes + 8)
+  }
+  if (n === 257) for (let i = 0; i < n; i++) {
+    const r = Math.abs(i - 128)
+    const x = r <= 48 ? .25*r : r <= 80 ? r*.5-12 : r <= 100 ? r-52 : r <= 116 ? r*2-152 : r*4-384
+    d.south[i] = Math.sign(i-128) * x
+    d.east[i] = d.south[i] + offset
+  }
+  return d
+}
+function movingGrid() {
+  const data = { ...constantGrid(9), theme:'dune', seed:700 }
+  data.axis = data.east
+  const base = grid(data), ledger = contactWindow()
+  let last, reference
+  function next(packet) {
+    const around = (x,z) => x/3 + z/7
+    last = refine(data, base, packet, around, last, ledger)
+    reference = refine(data, base, packet, around, reference)
+    for (let k=0;k<reference.heights.length;k++) reference.position[3*k+1]=packet.vertices[4*k]
+    for (const key of ['indices','position','normal','uv','climate','grass','mineral','earth','state','burnt','heights'])
+      assert.ok(Buffer.from(last[key].buffer).equals(Buffer.from(reference[key].buffer)), key)
+    return last
+  }
+  return {next, base, ledger}
+}
+
+test('a constant contact cover survives movement, buffer replacement and restoration', t => {
+  const engine = new NullEngine(), scene = new Scene(engine), mesh = new Mesh('contact', scene)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  const {next, ledger} = movingGrid()
+  let bytes = 0
+  const update = engine.updateDynamicVertexBuffer
+  engine.updateDynamicVertexBuffer = function(buffer, data, ...args) {
+    bytes += data.byteLength
+    return update.call(this, buffer, data, ...args)
+  }
+  function move(x) {
+    const high = next(constantGrid(257,x))
+    bytes = 0
+    bindSurface(mesh,high,undefined,true,ledger.keep)
+    return high
+  }
+  const first = move(0)
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  const second = move(8)
+  assert.ok(Object.values(ledger.keep).every(Boolean))
+  assert.equal(bytes, 257*257*16*4)
+  assert.equal(first.indices, second.indices)
+  assert.notEqual(second.position[1], second.heights[0])
+  mesh.geometry._rebuild()
+  move(32)
+  assert.equal(mesh.getBoundingInfo().boundingBox.minimum.x, -96)
+  mesh.setVerticesData('pasture', new Float32Array(first.grass.length), true, 4)
+  const current = move(48)
+  assert.equal(bytes, 257*257*20*4)
+  assert.deepEqual(mesh.getVerticesData('pasture'), current.grass)
+})
+
+test('a single changed source or surveyed corner invalidates an entire contact field', () => {
+  const {next, base, ledger} = movingGrid()
+  const clean = constantGrid(257), changed = constantGrid(257)
+  next(clean)
+  changed.biomes[8*(128*257+128)] = 2**-56
+  changed.biomes[changed.biomes.length-1] = -0
+  changed.soils[12*2+8] = 1
+  base.earth[4*(2*9+2)] = .75
+  next(changed)
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  base.earth[4*(2*9+2)] = 111/255
+  next(clean)
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  next(clean)
+  assert.ok(Object.values(ledger.keep).every(Boolean))
+  const bad = constantGrid(257)
+  bad.biomes[bad.biomes.length-1] = NaN
+  assert.throws(()=>next(bad), /Invalid near surface coverage/)
+  next(clean)
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  next({...clean, soils:undefined})
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+})
 
 test('a moving contact window refills the same grid, including tiny biome weights and soil bytes', () => {
   const { data, base } = measurements()

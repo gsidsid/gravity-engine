@@ -16,13 +16,14 @@ import { grain } from '../view/detail'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Facilities, Eye } from '../metropolis/intercity'
 import { nearLights, sources, streetLighting } from './illuminance'
 import { Works } from '../port/kit'
 import type { Pose } from '../port/fabrication'
 import { roadSwitch } from '../citykit/roadlights/switch'
+import type { WallReserve } from './wallReserve'
 
 export type Model = (g:Works)=>void|Generator<void,void>
 type Bounds={x:number,y:number,z:number,u:number,v:number,w:number,fixtures:boolean}
@@ -112,12 +113,15 @@ export class Streets {
   private readonly placeOne=new Float32Array(16)
   private readonly daylight?:Daylight
   private readonly entry?:{share:number}
+  private reserve?:WallReserve
+  private readonly parked=new Map<Prototype,{slot:Mesh,part:Prepared,distance:number}>()
   constructor(root:TransformNode,kit:Facilities,sky?:Daylight,entry?:{share:number}){
     this.entry=entry
     this.daylight=sky
     this.root=root
     root.onDisposeObservable.addOnce(()=>{
       this.cancel()
+      this.parked.clear()
       this.terminal.dispose()
     })
     // A partial WebGL update does not keep a recoverable copy in Babylon's
@@ -152,13 +156,12 @@ export class Streets {
     return works
   }
   *load(model:Prototype,prepared?:Works,assembly?:Prepared){
-    if(model.mesh)return
+    if(model.mesh||this.parked.has(model))return
     // Startup has its own ordered stock queue. The single close-up worker
     // also handles walls and individual courts requested during flight.
     const order=model.drawing??(this.loading===model?model.street??(model.court&&{paving:model.court}):undefined)
     const built=assembly??(!prepared&&order?yield* this.terminal.build(order):undefined)
     if(this.root.isDisposed())return
-    const name='Urban • '+model.key
     const part=built??(yield* prepareWorks(prepared??(yield* this.shape(model))))
     const surveyed=!!model.combine
     const absorbed=model.combine?.(part)
@@ -167,7 +170,23 @@ export class Streets {
       this.models.delete(model.key)
       return
     }
-    const mesh=installWorks(part,this.kit.material,this.workshop,name,surveyed)
+    // Keep the worker's complete drawing. A disabled mesh reserves the
+    // original scene order even if the camera cuts to a different ward.
+    // Never defer survey, recorded lights or a live workshop order.
+    const distance=!this.loading&&!surveyed&&!model.record&&!model.early&&!model.drawing&&!model.transient&&model.street
+      ?this.reserve?.later(model.street):undefined
+    if(distance!==undefined){
+      const slot=new Mesh('Urban • '+model.key+' • launch facilities',this.root.getScene())
+      slot.parent=this.workshop
+      slot.isPickable=slot.isVisible=false
+      slot.setEnabled(false)
+      this.parked.set(model,{slot,part,distance})
+      return
+    }
+    this.install(model,part,surveyed)
+  }
+  private install(model:Prototype,part:Prepared,surveyed:boolean,slot?:Mesh){
+    const mesh=installWorks(part,this.kit.material,this.workshop,'Urban • '+model.key,surveyed,slot)
     model.sources=this.lights?sources(mesh,part.lamps):undefined
     if(!surveyed&&(model.street||this.daylight)){
       // Measure the finished local drawings before thin instances can
@@ -195,7 +214,8 @@ export class Streets {
     model.mesh=mesh
     this.utility.install(model)
   }
-  *prepare(){
+  *prepare(reserve?:WallReserve){
+    this.reserve=reserve
     if(!patient()||typeof Worker==='undefined'){
       for(const model of this.models.values())yield* this.load(model)
       return
@@ -254,6 +274,12 @@ export class Streets {
    * a subsequent tick without rendering the proxy and full model together. */
   request(part:Prototype,distance=0){
     if(part.mesh)return true
+    // Even an instantaneous cut beyond the entire reserve gets the
+    // original wall and lights in this survey. No extra worker or LOD.
+    if(this.parked.has(part)){
+      this.promote(part)
+      return true
+    }
     if(part.used!==this.tick){
       this.backlog.push(part)
       part.distance=distance
@@ -457,6 +483,21 @@ export class Streets {
   }
   private loading?:Prototype
   private pending?:Generator<void|'wait',void,void>
+  private promote(model:Prototype){
+    const {slot,part}=this.parked.get(model)!
+    this.install(model,part,false,slot)
+    this.parked.delete(model)
+  }
+  private approach(){
+    if(!this.parked.size||!this.reserve||!Number.isFinite(this.last.x))return
+    let nearest=this.reserve.ahead(this.last),next:Prototype|undefined
+    for(const [model,{distance}] of this.parked){
+      if(distance>nearest)continue
+      nearest=distance
+      next=model
+    }
+    if(next)this.promote(next)
+  }
   private cancel(){
     this.pending?.return()
     this.loading=undefined
@@ -484,5 +525,7 @@ export class Streets {
       this.pending=undefined
       this.refresh=true
     }
+    // At most one unrequested upload, only from spare streaming time.
+    if(this.parked.size&&performance.now()-start<1)this.approach()
   }
 }

@@ -28,6 +28,7 @@ import { addressBook,bases,stride } from './addressBook'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
 import { facades } from './facades'
+import { launchWalls, wallRange } from './wallReserve'
 import { reach } from '../view/detail'
 import { forms } from '../view/forms'
 import { drawStreet } from '../view/streetModels'
@@ -83,6 +84,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const book=addressBook(count)
   const stakes=book.rows
+  const reserve=sky&&!entry?launchWalls(root):undefined
   const shared=sky&&facades(root,hardware.material,templates,book.matrix,slots,horizon)
   const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),bases(wards),new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
@@ -94,6 +96,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const foundations=[0,1,2,3].map(i=>streets.part('footing '+i,g=>farFoundation(g,i,theme)))
   for(let j=0;j<wards.length;j++){
     const w=wards[j],[x,z,u,v,y,d,c,s,start,n]=w
+    const gap=reserve?.ward(x,z)
     const plaza=plazas.at.get(w)
     if(plaza)tallest[j]=plaza.y-y
     place(blocks,j*32,x,y,z,c,s,u/168,1,v/102)
@@ -124,6 +127,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       }
       if(!horizon[type])landmarks[j]=1
       book.record(i,lot)
+      if(gap!==undefined&&k===0)reserve?.record(gap,f,stakes,i*stride,width,depth,h)
     }
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.envelope.add(w,tallest[j],!!plaza)
@@ -164,7 +168,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if((f&7)===7)yield
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
-  yield* streets.prepare()
+  yield* streets.prepare(reserve)
   shared?.publish()
   const distantModels=new Set(horizon)
   sky?.publish()
@@ -283,7 +287,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const dx=Math.max(0,Math.abs(stakes[p+3]*a-stakes[p+4]*b)-u)
             const dz=Math.max(0,Math.abs(stakes[p+4]*a+stakes[p+3]*b)-v)
             const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
-            if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
+            if(dist<wallRange(h)&&near(j,dist))continue
           }
           streets.house(mass[type],book.matrix,j)
         }

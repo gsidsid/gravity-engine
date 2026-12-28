@@ -47,6 +47,7 @@ import { thickets, floorContacts } from './understorey'
 import { inView } from './inview'
 import { branchLayers, branchStep } from './branchLayers'
 import { usesPlantLayer } from './standLayers'
+import { assembling } from './assembly'
 
 // The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
@@ -99,7 +100,8 @@ export function lawned(scene: Scene, climate: Float32Array, theme: LandData['the
     caps.maxCombinedTexturesImageUnits >= 10
   )
 }
-export function* stands(
+export const stands = assembling(function* (
+  claim,
   root: TransformNode,
   data: LandData,
   climate: Float32Array,
@@ -142,6 +144,7 @@ export function* stands(
   if (lively && woodland) void drawSprigs()
   const study = lively && woodland ? studyWoods(4101) : undefined
   const stop = study && root.onDisposeObservable.addOnce(study.stop)
+  if (study) claim({ dispose: study.stop })
   const cover = new RawTexture(
     woodland ? shade : new Uint8Array(4),
     woodland ? size : 1,
@@ -154,6 +157,7 @@ export function* stands(
   )
   cover.name = 'Basin • canopy shadows'
   cover.wrapU = cover.wrapV = Texture.CLAMP_ADDRESSMODE
+  claim(cover)
   yield
   const traces = new Uint8Array(maskSize * maskSize * 2)
   const shadows = new RawTexture(
@@ -168,6 +172,7 @@ export function* stands(
   )
   shadows.name = 'Basin • ground contact'
   shadows.wrapU = shadows.wrapV = Texture.CLAMP_ADDRESSMODE
+  claim(shadows)
   const focus = new Vector4(0, 0, maskExtent, 0)
   const trees = forest && woodland
   const atlasSize = trees ? atlasSide : 1
@@ -181,11 +186,13 @@ export function* stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  claim(shoots)
   yield
   shoots.name = 'Basin • needle and leaf sprays'
   shoots.wrapU = shoots.wrapV = Texture.CLAMP_ADDRESSMODE
   const hire = lively ? gardener() : undefined
   const album = trees && lively && !hire ? portraits(scene, shoots) : undefined
+  claim(hire, album)
   const atlas = RawTexture.CreateRGBATexture(
     atlasSize > 1 ? (crownPixels ??= yield* canopy(atlasSize)) : new Uint8Array(4),
     atlasSize,
@@ -195,6 +202,7 @@ export function* stands(
     false,
     Texture.TRILINEAR_SAMPLINGMODE,
   )
+  claim(atlas)
   yield
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
@@ -220,6 +228,7 @@ export function* stands(
         Texture.TRILINEAR_SAMPLINGMODE,
       )
     : undefined
+  claim(fastLight)
   yield
   if (fastLight) {
     fastLight.name = 'Woodland • projected crowns'
@@ -239,6 +248,7 @@ export function* stands(
   }
   let elevation = heights(new Float32Array(1), 1)
   const terrain = drawn ?? heights(new Float32Array(1), 1)
+  claim(elevation, drawn ? undefined : terrain)
   const bounds = new Vector4()
   const sheet = new Vector3(...(data.at ?? [0, 0]), coverExtent)
   const materials: ShaderMaterial[] = []
@@ -251,8 +261,10 @@ export function* stands(
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
+  claim(turf)
   yield
   const streams = new Set<Buffer>()
+  claim({ dispose() { for (const stream of streams) stream.dispose() } })
   let arrival = hire && site && patches.some((p) => p.added !== undefined) ? 0 : 1
   let elapsed = hire && site && patches.some((p) => p.advancing) ? 0 : settling
   const progress = new Vector2(arrival, elapsed)
@@ -294,6 +306,7 @@ export function* stands(
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
+    claim(mat)
     if (own) painted = { mesh, mat }
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
@@ -423,6 +436,7 @@ export function* stands(
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
+    claim(mat)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false
     materials.push(mat)
@@ -444,6 +458,7 @@ export function* stands(
     const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
     const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [], leaves ? undefined : barkless)
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
+    claim(plot)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material
     return plot
@@ -468,6 +483,7 @@ export function* stands(
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
+  claim(shelf)
   if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
@@ -478,6 +494,7 @@ export function* stands(
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
+  claim(wild)
   inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
@@ -529,6 +546,7 @@ export function* stands(
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
   // Trees that arrive together are taken up together.
   let due = 0
+  claim({ dispose() { clearTimeout(due) } })
   if (hire)
     hire.onArrival = () => {
       if (due) return
@@ -926,4 +944,4 @@ export function* stands(
       fastLight?.dispose()
     },
   }
-}
+})

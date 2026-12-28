@@ -1,4 +1,5 @@
 import {landingPending} from '../renderer/landing'
+import {tileWarm} from '../renderer/tileWarm'
 import {launchFence} from './launch'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
@@ -182,7 +183,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const glass=lumen?undefined:lensLight(scene,camera)
  // The light stage has its own glass.
  const pane=lumen?undefined:windscreen(scene,camera)
- const radiance=createRadiance(scene,port.root)
+ const warmTiles=lumen?tileWarm(scene,engine):undefined
+ const radiance=createRadiance(scene,port.root,warmTiles)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
@@ -726,7 +728,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
-  scene.render(!earlyCamera)
+  const finishTiles=preparing&&flight&&low&&planetScene?.ground?warmTiles?.begin():undefined
+  let trial=false
+  try {
+    scene.render(!earlyCamera)
+  } finally {
+    trial=finishTiles?.()??false
+    // An abbreviated draw is never a source of temporal history.
+    if(trial)lumen?.cut()
+  }
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
   // builder finish its initial visible layers while controls are locked.
@@ -736,7 +746,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!ready&&dockReady&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  const complete=!!(!trial&&!ready&&dockReady&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'

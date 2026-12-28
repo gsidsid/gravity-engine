@@ -1,11 +1,14 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Placements } from './placements.ts'
 import { terrain } from './terrain.ts'
 import type { tiles } from './tiles.ts'
 import { faceMask } from './bounds.ts'
+import { contactRows } from './contactRows.ts'
 
 const all = 63
 const pairs = [3, 48, 12]
@@ -115,6 +118,8 @@ export function capture(
     true,
   )
   const banks: { endReflection(): void }[] = []
+  const contacts = new Map<AbstractMesh, ReturnType<typeof contactRows>>()
+  const shortened: SubMesh[] = []
   function endBanks() {
     while (banks.length) banks.pop()!.endReflection()
   }
@@ -123,6 +128,7 @@ export function capture(
     if (!origin || !list || !drawing()) return null
     if (face === 0) {
       endBanks()
+      contacts.clear()
       for (const bucket of buckets) bucket.length = 0
       for (let i = 0; i < count; ++i) {
         const mesh = list[i]
@@ -131,6 +137,8 @@ export function capture(
         const mask = bank
           ? bank.reflect(origin, target.getSize?.().width ?? 0) & bits
           : faceMask(mesh, origin.x, origin.y, origin.z, bits)
+        if (mask && mesh.name === 'Contact surface' && mesh.metadata?.contactRows)
+          contacts.set(mesh, contactRows(mesh as Mesh, origin, scene.activeCamera?.globalPosition))
         if (bank) banks.push(bank)
         for (let j = 0; j < 6; ++j) if (mask & (1 << j)) buckets[j].push(mesh)
       }
@@ -141,6 +149,16 @@ export function capture(
     const pixels = target.getSize?.().width ?? 0
     let n = 0
     for (const mesh of bucket) {
+      const contact = mesh.name === 'Contact surface' && contacts.get(mesh)
+      if (contact) {
+        const { start, count } = contact.range(face)
+        if (!count) continue
+        if (count < contact.sub.indexCount) {
+          shortened.push(contact.sub)
+          contact.sub.indexStart = start
+          contact.sub.indexCount = count
+        }
+      }
       if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin, pixels)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
@@ -150,6 +168,11 @@ export function capture(
   }
   target.getCustomRenderList = select
   function restoreFace() {
+    while (shortened.length) {
+      const sub = shortened.pop()!
+      sub.indexStart = 0
+      sub.indexCount = sub.getMesh().getTotalIndices()
+    }
     streamed?.restore()
     land?.restore()
     prefix.restore()
@@ -157,6 +180,7 @@ export function capture(
   const faceEnd = target.onAfterRenderObservable.add(restoreFace)
   const after = target.onAfterUnbindObservable.add(() => {
     restoreFace()
+    contacts.clear()
     endBanks()
     restoreOrigin()
     target.skipInitialClear = false
@@ -166,8 +190,8 @@ export function capture(
     endBanks()
     restoreOrigin()
     if (flight) flight.pending = false
-    streamed?.restore()
-    prefix.restore()
+    restoreFace()
+    contacts.clear()
     removed.remove()
     dropTerrain()
     begin.remove()
