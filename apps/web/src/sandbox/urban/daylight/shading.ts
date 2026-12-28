@@ -345,8 +345,10 @@ export const cityApply=String.raw`
   vec3 siteNormal=vec3(dot(nCity.xz,cityFrame.xy),nCity.y,dot(nCity.xz,cityFrame.zw));
   vec3 siteView=vec3(dot(viewDirectionW.xz,cityFrame.xy),viewDirectionW.y,dot(viewDirectionW.xz,cityFrame.zw));
   cityLight(siteP,siteNormal,siteView,gl_FragColor.rgb);
-  terminalFlood(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
-  projectionSpill(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
+  // Both emitter tables are in the same unbent survey as siteP. A
+  // rotated city needs the chart-space half-vector for its highlights.
+  terminalFlood(siteP,siteNormal,siteView,gl_FragColor.rgb);
+  projectionSpill(siteP,siteNormal,siteView,gl_FragColor.rgb);
 }
 #endif
 `

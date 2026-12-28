@@ -1,3 +1,4 @@
+import { shuttleTrack } from './equipment'
 import { heatPump, conduit } from './rooftops'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy } from '../../../urban/fleet/schedule'
@@ -222,4 +223,5 @@ export function tram(b:Car) {
   returnBank(b)
   roof(b)
   conduit(b)
+  shuttleTrack(b)
 }

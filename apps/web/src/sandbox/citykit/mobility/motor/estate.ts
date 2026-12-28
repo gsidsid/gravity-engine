@@ -1,3 +1,4 @@
+import { estateRig } from './equipment'
 import { expedition } from './rooftops'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
@@ -219,4 +220,5 @@ export function estate(b:Car) {
   hatch(b)
   module(b)
   expedition(b)
+  estateRig(b)
 }

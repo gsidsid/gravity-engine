@@ -42,7 +42,7 @@ export function fifthSupports(b:Car) {
     t.pipe(iron,[s*.691,1.206,z+.078],[s*.731,1.206,z+.078],.047,12)
     pin(b,[s*.731,1.206,z+.078],f,.022)
     if(s>0)continue
-    t.pipe(hydraulic,[-.431,1.233,z+.207],[-.898,1.233,z+.207],.021,9)
+    t.pipe(hydraulic,[-.431,1.233,z+.207],[-.898,1.233,z+.207],.0185,9)
     formedTube(t,amber,[[-.883,1.233,z+.207],[-.979,1.233,z+.207],
       [-.979,1.225,z+.345],[-.894,1.225,z+.345]],.021,.029,9)
     t.pipe(steel,[-.902,1.225,z+.345],[-.495,1.225,z+.345],.018,9)
@@ -55,7 +55,7 @@ export function fifthSupports(b:Car) {
   if(!mid)return
   // A fore service walk is slotted for condensate and oil. Bolt it
   // across both stringers below the air lines, clear of the pin sweep.
-  for(const s of sides)t.box(iron,[s*.354,.932,-.484],[.094,.168,.512],.018)
+  for(const s of sides)t.box(iron,[s*.357,.932,-.484],[.086,.168,.512],.018)
   insert(b,grille,[0,1.026,-.508],top,1.063,.39,.057,.065,.009)
   for(const s of sides){
     t.box(steel,[s*.481,1.025,-.508],[.058,.022,.312])

@@ -83,10 +83,12 @@ for(const theme of themes)for(const ch of levels){
   const station=new Works()
   transfer(station,theme,d,4)
   charts(theme+'/'+d+'/regional',station.g,band,-9.0915,[-1.793,1.793])
-  if(theme!=='alpine'||!d)continue
+  if((theme!=='alpine'&&theme!=='ice')||!d)continue
   for(const family of [16,17,18,19,20,21,22,23,124,125,126,127,128,129,130,131,132,133,134,135]){
     const index=estateIndex(family),house=clients[index]
-    if(!['porch','bar'].includes(house.plan))continue
+    const polar=theme==='ice'
+    if(!(polar?['porch','split']:['porch','bar']).includes(house.plan))continue
+    const seat=polar?(house.plan==='split'?2.128:2.397):2.332
     const w=new Works(),g=w.g,z=house.size[1]-2.85
     housing(buildingWorks(w,theme),theme,index,d)
     const letters=[]
@@ -94,10 +96,16 @@ for(const theme of themes)for(const ch of levels){
       const j=g.idx[i]
       if(g.finish[2*j+1]!==70||g.norm[3*j+2]<.99999)continue
       const p=g.idx.slice(i,i+3).map(k=>at(g.pos,k))
-      if(!p.every(v=>Math.abs(v[2]-z-2.332)<.00001&&v[1]>2.884))continue
+      if(!p.every(v=>Math.abs(v[2]-z-seat)<.00001&&v[1]>2.884&&(!polar||Math.abs(v[0])<2.83)))continue
       letters.push(p[0].map((v,c)=>(v+p[1][c]+p[2][c])/3))
+      // On the polar equipment side, also check the outer cap edge
+      // of each letter. This catches a shallow occlusion at one serif.
+      if(polar){
+        const end=p.reduce((a,b)=>a[0]*house.direction>b[0]*house.direction?a:b)
+        letters.push(end)
+      }
     }
-    const tag=house.name+'/'+d
+    const tag=theme+'/'+house.name+'/'+d
     trace(tag,g,[-9,-5,0,5,9].flatMap(x=>[[x,1.62,z+8.02],[x,2.09,z+11.39]]),letters)
     console.log(tag,'front glyphs',letters.length)
     boards++

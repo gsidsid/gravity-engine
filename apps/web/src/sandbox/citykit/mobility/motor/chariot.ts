@@ -1,3 +1,4 @@
+import { hireValance } from './equipment'
 import { hireRoof } from './rooftops'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
@@ -99,12 +100,6 @@ function nose(b:Car) {
       const x=s*(.043+j*.081)
       t.beam(panel,[x,.874,1.214],[x+.021*s,.875,1.28],.016,.021,.004)
     }
-    // Two heat exits at the base of each fold with turned-down lips.
-    for(let j=0;j<3;j++) {
-      const z=1.437+j*.071,y=.878-j*.003
-      t.beam(black,[s*.484,y,z],[s*.636,y+.004,z+.052],.029,.044,.004)
-      t.beam(edge,[s*.497,y+.014,z+.009],[s*.62,y+.017,z+.051],.009,.012)
-    }
     t.beam(edge,[s*.052,.221,2.42],[s*.362,.218,2.418],.013,.014)
     t.pipe(steel,[s*.522,.281,2.374],[s*.522,.281,2.407],.012,6)
   }
@@ -164,6 +159,7 @@ export function chariot(b:Car) {
     hem(b,b.ink,[v(-2.074,.894,.755),v(-1.137,1.295,.626),v(-.803,1.337,.66)],.077,.087)
   }
   nose(b)
+  hireValance(b)
   tail(b)
   hireRoof(b)
   const {t,mid}=b
