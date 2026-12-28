@@ -112,9 +112,12 @@ function channel(d:Yard,k:number) {
     if(fine)for(const y of [.627,2.301,2.833])
       box(zinc,x,y,1.077,.242,.069,.266)
   }
-  slab(d,[p,3.61,4.23,.847,[.112,.113,.076,.076]],.821,1.365,slate,.028,reed)
-  metro(d,p+.316,3.614,1.365,3.199,.625)
-  downlight(d,p-1.619,3.626,1.365,.543,amber)
+  // Seat the blade in the top tray by 19.5 mm. The letters clear its
+  // rolled lip on a low approach while the water still drops outboard.
+  const brow=1.536
+  slab(d,[p,3.822,4.23,.847,[.112,.113,.076,.076]],.821,brow,slate,.028,reed)
+  metro(d,p+.316,3.83,brow,3.199,.625)
+  downlight(d,p-1.619,3.842,brow,.543,amber)
   if(mid) {
     const x=-3.228
     service(d,x,1.467,.827,1.421,2.119,reed)
