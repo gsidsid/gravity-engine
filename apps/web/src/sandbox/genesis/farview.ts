@@ -496,7 +496,15 @@ void pose(){
   // in a plain cone or a plain ellipsoid. Seen from the side that is
   // where it passes closest to the stem.
   float t0=-3.,t1=3.;
-  if(abs(dir.y)>1e-3){float u=(.02-q.y)/dir.y,v=(crownSpan.x-q.y)/dir.y;t0=min(u,v);t1=max(u,v);}
+  if(abs(dir.y)>1e-3){
+    // A steep ray descends faster than a cone widens. Its analytic
+    // closest approach can run all the way to the bare trunk. Limit
+    // that search to the broad lower boughs as the eye passes overhead.
+    // Keep the true foot for side views, stems and rounded crowns.
+    float base_=cone?mix(.02,crownSpan.x/6.,smoothstep(.7,.96,-dir.y)):.02;
+    float u=(base_-q.y)/dir.y,v=(crownSpan.x-q.y)/dir.y;
+    t0=min(u,v);t1=max(u,v);
+  }
   float level_=max(dot(dir.xz,dir.xz),1e-3);
   vec2 aside=q.xz-axisAt(clamp(q.y,0.,1.));
   float near_=-dot(aside,dir.xz)/level_,t=near_;

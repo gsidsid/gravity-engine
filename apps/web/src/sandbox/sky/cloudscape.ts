@@ -681,6 +681,10 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
   vec2 way=toSun.xz/max(.18,toSun.y);
   if(middling&&(low.a>.004||origin.y>bottom)){
+    // A patch can be optically thick even when it is the only one on
+    // the chart. Admit its light and opacity together as the first
+    // percent of cover grows into a scattered layer.
+    float forming=smoothstep(.01,.03,cloudMiddle.z);
     // A distant sheet can still be visible through clear air below a
     // nearby heap. Each keeps its own entry distance and the two walks
     // together use at most 44 steps.
@@ -731,6 +735,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
         at=part.a<1.?mix(at,mark,flat_):mark;
         part=mix(part,sheet,flat_);
       }
+      coverage*=forming;
       if(coverage<1.)part=mix(vec4(0.,0.,0.,1.),part,coverage);
       if(pass>0||origin.y<=bottom){
         // Fade the returning bank just before the horizon cuts it off.
