@@ -1,4 +1,5 @@
 import { tillGeometry } from './tillGeometry.ts'
+import { tillBench } from './tillBench.ts'
 
 // Shop types share a shell and lighting circuit. The profile is owned
 // by the tenant, not the pane. Cabinet bounds are used both to hit the
@@ -49,52 +50,6 @@ void inventory(vec3 o,vec3 d,vec3 inv,vec3 room,int trade,int bank,vec3 oak,floa
   paneBox(o,inv,vec3(x,.0,2.44),vec3(x+.318,high-.052,z-.556),oak,18.+float(trade),h);
 }
 
-// Reading room desk, insulated cold counter or bench lathe make up the
-// first lease. In smaller shops a tradesperson rents the counter itself.
-// The equipment for these concessions fits within the same work aisle.
-void concession(vec3 o,vec3 inv,float x,float p,float r,int trade,vec3 oak,
-                inout Inside h,out vec2 marker){
-  vec3 metal=vec3(.306,.304,.269),frame=shopColour(trade),ink=vec3(.023,.028,.027);
-  float left=x-.913*r,right=x+.872*r;
-  marker=vec2(x,1.307);
-  if(trade==0){
-    // Chart desk with a tall hanging archive and separate reading ledge.
-    float a=x-.33*r;
-    paneBox(o,inv,vec3(left,0.,p-.329),vec3(a,1.784,p+.436),oak,25.,h);
-    paneBox(o,inv,vec3(left-.043,1.784,p-.367),vec3(a+.039,1.861,p+.472),oak*.536,1.,h);
-    paneBox(o,inv,vec3(a,.0,p+.063),vec3(right,.931,p+.475),frame,3.,h);
-    paneBox(o,inv,vec3(a-.023,.931,p-.252),vec3(right+.051,1.02,p+.503),oak*1.37,1.,h);
-    paneBox(o,inv,vec3(a+.078,1.02,p+.017),vec3(x+.319*r,1.241,p+.409),metal,4.,h);
-    paneBox(o,inv,vec3(x+.37*r,1.02,p-.157),vec3(right-.047,1.136,p+.326),vec3(.537,.462,.312),3.,h);
-  }else if(trade==1){
-    // Hot drinks. Two jacketed brewers on a drained stainless board.
-    paneBox(o,inv,vec3(left,0.,p-.352),vec3(right,.963,p+.422),frame,6.,h);
-    paneBox(o,inv,vec3(left-.053,.963,p-.387),vec3(right+.037,1.042,p+.471),metal,1.,h);
-    float r1=min(.317,r*.287);
-    for(int i=0;i<2;i++){
-      float a=x+(i==0?-.454:.396)*r;
-      float k=i==0?1.816:1.613;
-      paneBox(o,inv,vec3(a-r1,1.042,p-.09),vec3(a+r1,k,p+.387),i==0?metal:oak,28.,h);
-      paneBox(o,inv,vec3(a-r1-.017,k,p-.123),vec3(a+r1+.017,k+.081,p+.416),ink,1.,h);
-      paneBox(o,inv,vec3(a-.046,1.198,p-.231),vec3(a+.046,1.37,p-.081),ink,1.,h);
-    }
-    marker=vec2(x,r);
-  }else{
-    // Clamp press. Two narrow lateral posts and a raised head allow
-    // the back shelf and wall to remain visible through the throat.
-    paneBox(o,inv,vec3(left,0.,p-.314),vec3(right,.81,p+.311),ink,6.,h);
-    paneBox(o,inv,vec3(left-.047,.81,p-.409),vec3(right+.094,.937,p+.342),metal,1.,h);
-    for(int i=0;i<2;i++){
-      float a=x+(i==0?-.654:.211)*r;
-      paneBox(o,inv,vec3(a-.079,.937,p-.221),vec3(a+.079,1.85,p+.249),frame,1.,h);
-    }
-    marker=vec2(x-.214*r,1.484);
-    paneBox(o,inv,vec3(x-.768*r,1.837,p-.26),vec3(x+.32*r,1.997,p+.262),frame,4.,h);
-    paneBox(o,inv,vec3(marker.x-.101,1.261,p-.217),vec3(marker.x+.101,1.841,p+.208),metal,1.,h);
-    paneBox(o,inv,vec3(x-.521*r,1.179,p-.293),vec3(x+.097*r,1.284,p+.239),ink,0.,h);
-    paneBox(o,inv,vec3(x+.41*r,.937,p-.19),vec3(right,1.335,p+.185),oak,3.,h);
-  }
-}
-
 ${tillGeometry}
+${tillBench}
 `

@@ -18,15 +18,30 @@ float tillShadow(vec2 p,float r,int trade){
 vec3 tillStorage(vec3 paint,float u,float y,float width,float px,bool front){
   float toe=smoothstep(.069,.089,y),slot=.273;
   float steps=front?2.:3.;
-  float x=(fract((u/width+.5)*steps)-.5)*width/steps;
+  float center=(u/width+.5)*steps;
+  float x=(fract(center)-.5)*width/steps;
   vec2 v=vec2(x,mod(y-.086,slot)-.5*slot);
   float shadow=roomLine(abs(v.y)-.13,.009,px);
   float seam=roomLine(abs(x)-.497*width/steps,.012,px);
-  float latch=tillRect(v-vec2(0.,.047),vec2(.103,.031),px);
-  float lip=tillRect(v-vec2(0.,.063),vec2(.099,.008),px);
+  float halfGrip=min(.103,.317*width/steps);
+  float latch=tillRect(v-vec2(0.,.047),vec2(halfGrip,.031),px);
+  float lip=tillRect(v-vec2(0.,.063),vec2(halfGrip-.008,.008),px);
   paint*=.94-.64*max(shadow,seam);
   paint*=1.-.826*latch;
   paint+=lip*vec3(.317,.283,.203);
+  // Rolled return and a short punched stock label per drawer.
+  paint*=.741+.258*smoothstep(.0,.052,.13-v.y);
+  paint+=vec3(.137,.126,.099)*roomLine(v.y+.117,.006,px);
+  if(px<.026&&width/steps>.461){
+    vec2 at=v+vec2(.363*width/steps,.026);
+    float id=tillRect(at,vec2(.046,.027),px);
+    float letter=baySpan(at.x/.013,.187,.571,px/.013)*roomLine(at.y,.014,px);
+    float pad=tillRect(at,vec2(.053,.033),px);
+    paint=mix(paint,vec3(.067,.062,.051),pad);
+    paint=mix(paint,vec3(.463,.393,.257)*(1.-.654*letter),id);
+    float pin=goodsDisk(length(abs(v-vec2(0.,.046))-vec2(halfGrip+.017,.0)),.007,px);
+    paint*=1.-.628*pin;
+  }
   return paint*mix(.154,1.,toe)*(.36+.64*smoothstep(.0,.13,.934-y));
 }
 

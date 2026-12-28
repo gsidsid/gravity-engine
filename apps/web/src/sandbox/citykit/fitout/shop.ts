@@ -2,6 +2,7 @@ import { counterGLSL } from './counters.ts'
 import { retailGLSL } from './rigRetail.ts'
 import { merchGLSL } from './merchRack.ts'
 import { tillSurface } from './tillSurface.ts'
+import { tillBenchFinish } from './tillBenchFinish.ts'
 
 // An ordinary unlit stock pane has no alpha pass. Reconstruct the entire
 // sight line inward, then return transmitted radiance and independently
@@ -12,6 +13,7 @@ ${merchGLSL}
 ${counterGLSL}
 ${retailGLSL}
 ${tillSurface}
+${tillBenchFinish}
 
 // Fronts and trim are laid out in metres on the object that the ray hit.
 // A handle stays attached to its drawer even at a grazing incidence.
@@ -21,10 +23,12 @@ vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,vec4 tas
   lamp=vec3(0.);
   float along=abs(h.n.x)>.5?q.z:q.x;
   bool face=abs(h.n.y)<.5;
-  if(code>=31){
+  if(code>=60){
+    paint=benchFinish(code,paint,q,h.n,d,room,marker,px,lamp);
+  }else if(code>=31){
     paint=tillFinish(code,paint,q,h.n,d,room,marker,bank,px,lamp);
   }else if(code>=22){
-    paint=counterFinish(code,paint,q,h.n,room,marker,task,px,lamp);
+    paint=counterFinish(code,paint,q,h.n,room,task,px,lamp);
   }else if(code==11){
     float louvre=baySpan(along/.107,.028,.144,px/.107);
     float strip=h.n.y<-.5?.934-.362*louvre:roomLine(fract(q.y*7.)-.46,.057,px*7.)*.162;
@@ -42,35 +46,6 @@ vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,vec4 tas
     }else if(code==4){
       float buckle=baySpan(along/.39,.061,.149,px/.39);
       paint=mix(paint,vec3(.265,.244,.215),buckle);
-    }else if(code==5&&h.n.z<-.5){
-      // Paired glass elements, rolled bronze rim and a coated reflection.
-      vec2 v=p-marker;
-      v.x=abs(v.x)-.114;
-      float radius=length(v);
-      paint+=vec3(.29,.187,.098)*roomLine(radius-.087,.011,px);
-      float lens=1.-smoothstep(.065-px,.065+px,radius);
-      paint=mix(paint,vec3(.004,.017,.023)+vec3(.061,.147,.149)*smoothstep(.016,.068,radius),lens);
-      paint+=vec3(.59,.61,.57)*roomLine(length(v-vec2(.026,.038)),.013,px);
-    }else if(code==6){
-      float grille=bayStrip(q.y,.276,.476,px)*baySpan(q.y/.037,.13,.52,px/.037);
-      // A door seam darkens the remaining finish of the louvre. Adding
-      // the two shadow fractions made their intersection negative.
-      paint*=(1.-.82*grille)*(1.-.48*baySpan(along/.743,0.,.027,px/.743));
-    }else if(code==7){
-      paint=mix(paint,vec3(.284,.15,.069),.43*baySpan(along/.265,.28,.84,px/.265));
-      paint*=1.-.57*baySpan(along/.265,0.,.081,px/.265);
-    }else if(code==8&&h.n.z<-.5){
-      float u=q.x-marker.x;
-      float compartment=smoothstep(.042,.042+px,u)*bayStrip(q.y,1.061,1.844,px);
-      paint=mix(paint,roomGoods(p-vec2(marker.x+.057,1.041),id,px,0.),compartment);
-      float edge=roomLine(u-.037,.014,px)*compartment;
-      lamp+=vec3(.49,.62,.68)*edge;
-    }else if(code==9&&h.n.z<-.5){
-      vec2 v=p-marker;
-      float r=length(v),spoke=min(min(abs(v.x),abs(v.y)),.7071*abs(abs(v.x)-abs(v.y)));
-      paint*=1.-.68*(1.-smoothstep(.238,.238+px,r));
-      float ring=max(roomLine(r-.233,.028,px),roomLine(spoke,.017,px)*step(r,.234));
-      paint=mix(paint,vec3(.316,.275,.214),max(ring,1.-smoothstep(.052,.055+px,r)));
     }else if(code==10&&h.n.z<-.5){
       vec2 v=p-marker;
       float mask=bayStrip(v.x,-.382,.382,px)*bayStrip(v.y,-.195,.195,px);

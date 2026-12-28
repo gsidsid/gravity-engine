@@ -45,13 +45,13 @@ function original(theme){
   console.log(theme,'#123 measured pane',measure)
   return measure
 }
-function seed(tag,trade,on){
+function seed(tag,trade,on,lease){
   for(let k=1;k<1399;k++){
     const hash=u=>paneHash(Math.fround(k+Math.fround(u)),Math.fround(k*7%97+Math.fround(u)))
     const p=hash(29.1)
     if(Math.abs(p-.62)<.04||Math.abs(p-.87)<.039)continue
     const role=p<.62?tag:p<.87?(tag+1)%3:(tag+2)%3
-    if(trade!==role||hash(55.2)<.697||on&&(hash(41.7)>.573||hash(61)<.27))continue
+    if(trade!==role||Math.abs(3*hash(55.2)-lease-.5)>.41||on&&(hash(41.7)>.573||hash(61)<.27))continue
     if(on?hash(23)>1-litShare+.08:hash(23)<1-litShare-.08)return k
   }
   throw Error('No shop seed '+[tag,trade,on])
@@ -77,7 +77,7 @@ try{
       .replace(/void paneBox\([^{}]*\)\s*\{/,v=>v+'ops.x+=1.;')
       .replace(/bool goodsRound\([^{}]*\)\s*\{/,v=>v+'ops.y+=1.;')
       .replace(/displayFit\(o,d,[^;]*;\s*vec3 q=o\+d\*h\.t;/,v=>v+
-        'sampleInfo=vec3(h.shine,clamp(h.t*.085,0.,1.)*255.,float(lease*3+trade));')
+        'sampleInfo=vec3(h.shine,clamp(h.t*.085,0.,1.)*255.,1.+float(lease*3+trade));')
       .replace(/vec3 tillFinish\([^{}]*\)\s*\{/,v=>v+'ops.w+=1.;')
     for(const needle of ['ops.z+=','ops.x+=','ops.y+=','ops.w+=','sampleInfo=vec3(h.shine'])
       if(!measured.includes(needle))throw Error('missing tap '+needle)
@@ -151,14 +151,15 @@ try{
         let clips=0,faces={},depth=[255,0],lease={}
         for(let i=0;i<A.length;i+=4){
           if(A[i]!==B[i]||Math.abs(A[i+1]-B[i+1])>1)clips++
-          if(A[i+2]>=6)lease[A[i+2]-6]=(lease[A[i+2]-6]??0)+1
+          if(A[i+2])lease[A[i+2]-1]=(lease[A[i+2]-1]??0)+1
           if(A[i]<31)continue
           faces[A[i]]=(faces[A[i]]??0)+1
           depth=[Math.min(depth[0],A[i+1]),Math.max(depth[1],A[i+1])]
         }
         if(clips)flags.push([v.seed,'incorrect span',clips])
         if(index>=0){
-          if(!lease[index]||!(faces[37]>31)||!(faces[34]>12)||!(faces[[45,46,50][index]]>9)||depth[1]-depth[0]<9)
+          const hardware=[64,72,83,67,73,89,45,46,50][index]
+          if(!lease[index]||index>=6&&(!(faces[37]>31)||!(faces[34]>12))||!(faces[hardware]>9)||depth[1]-depth[0]<9)
             flags.push([v.seed,'missed surface',lease,faces,depth])
         }
         const calls=[]
@@ -175,11 +176,11 @@ try{
         }
         metrics.push({seed:v.seed,lease,clips,depth,faces,calls})
       }
-      for(const [i,{day,night,off,title}] of views.entries()){
+      for(const [i,{day,night,off,title,role}] of views.entries()){
         plate(day,i,0,title+'    DAY')
         plate(night,i,1,title+'    WET NIGHT')
-        count(day,i)
-        count(night,i)
+        count(day,role)
+        count(night,role)
         const dark=shoot(off,187,109,3,.019)
         for(let j=0;j<dark.length;j+=4)if(dark[j+1]>1){
           flags.push([off.seed,'unpowered emission',dark[j+1]])
@@ -198,15 +199,20 @@ try{
   },{source:glassGLSL})
   for(const theme of themes){
     const tag=all.indexOf(theme),photo=original(theme)
-    const views=traits.map((title,trade)=>{
-      const on=seed(tag,trade,true),off=seed(tag,trade,false)
+    const scenes=traits.map((title,trade)=>({title,trade,lease:2}))
+    if(process.env.BENCH==='1'){
+      const names=['Survey optics','Cold display','Bench lathe','Maps and stamps','Dual coffee urn','Bearing press']
+      for(const lease of [0,1])scenes.push({title:names[tag+3*lease],trade:tag,lease})
+    }
+    const views=scenes.map(({title,trade,lease})=>{
+      const on=seed(tag,trade,true,lease),off=seed(tag,trade,false,lease)
       const wide=2*shopPitch,room={width:wide,height:3.701,columns:2,sill:.63,seed:on,tag}
       const anchor=Math.fround(on*7%97)
       const odd=paneHash(on+Math.fround(55.2),anchor+Math.fround(55.2))
       const middle=2.225+.23*(wide-4.45)+.54*(wide-4.45)*odd
       const day={...room,eye:[middle-1.381,1.022,2.94],aim:[1.473,-.192,4.411],day:1,fov:.509}
       const night={...room,eye:[middle+1.21,1.063,2.36],aim:[-1.161,-.149,3.73],day:0,fov:.558}
-      return {title,day,night,off:{...night,seed:off}}
+      return {title,role:trade+3*lease,day,night,off:{...night,seed:off}}
     })
     const result=await page.evaluate(v=>window.tills(v),{theme,views,photo})
     console.log(theme,JSON.stringify(result.metrics,null,1))

@@ -22,49 +22,10 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,i
   // A ray above the tallest counter cannot see its equipment. Keep
   // this branch before any of the cylinders or compound case tests.
   if(trade<3&&min(o.y,o.y+d.y*h.t)>2.076)return;
-  if(trade<3&&lease==1){
-    concession(o,inv,x,p,r,trade,oak,h,marker);
-  }else if(trade<3&&lease==2){
+  if(trade<3&&lease==2){
     till(o,d,inv,x,p,r,trade,climate,oak,px,h,marker);
-  }else if(trade==0){
-    // Range supply house. Long oak bench over two separate sets of
-    // drawers, instrument case, then a pair of optics on a small stand.
-    for(int j=0;j<2;j++){
-      float k=j==0?-1.:1.,a=x+k*r*.697;
-      paneBox(o,inv,vec3(a-r*.247,.031,p-.346),vec3(a+r*.247,.823,p+.354),oak,3.,h);
-    }
-    paneBox(o,inv,vec3(x-r,.823,p-.423),vec3(x+r,.906,p+.412),oak*1.31,1.,h);
-    paneBox(o,inv,vec3(x-r*.86,.906,p-.211),vec3(x-r*.144,1.151,p+.277),vec3(.079,.142,.133),4.,h);
-    paneBox(o,inv,vec3(x-r*.849,1.151,p-.205),vec3(x-r*.153,1.207,p+.269),steel,1.,h);
-    float a=x+r*.47;
-    marker=vec2(a,1.371);
-    paneBox(o,inv,vec3(a-.183,.906,p-.145),vec3(a+.183,.944,p+.202),black,0.,h);
-    paneBox(o,inv,vec3(a-.033,.944,p+.043),vec3(a+.034,1.362,p+.111),steel,1.,h);
-    paneBox(o,inv,vec3(a-.239,1.249,p-.266),vec3(a+.241,1.495,p+.193),black,5.,h);
-  }else if(trade==1){
-    // Frost dispensary. Cold table with a recessed plinth, raked upper
-    // tray and stainless toe rail. A tall return cabinet on one end.
-    vec3 milk=vec3(.48,.514,.483),sage=vec3(.118,.202,.185);
-    float a=x-r,b=x+r;
-    marker=vec2(x+.427*r,p);
-    paneBox(o,inv,vec3(a+.094,0.,p-.338),vec3(b-.093,.163,p+.324),black,0.,h);
-    paneBox(o,inv,vec3(a,.163,p-.441),vec3(b,.758,p+.421),sage,6.,h);
-    paneBox(o,inv,vec3(a-.013,.758,p-.476),vec3(b+.014,.839,p+.46),steel,1.,h);
-    paneBox(o,inv,vec3(a+.032,.839,p-.238),vec3(x+.34*r,1.127,p+.367),milk,7.,h);
-    paneBox(o,inv,vec3(a+.045,1.127,p+.011),vec3(x+.321*r,1.335,p+.328),sage,7.,h);
-    paneBox(o,inv,vec3(x+.427*r,.839,p-.307),vec3(b-.025,min(y-.39,2.01),p+.457),milk,8.,h);
-    paneBox(o,inv,vec3(a-.044,.125,p-.533),vec3(b+.042,.18,p-.442),steel,1.,h);
-  }else if(trade==2){
-    // Copper motor works. Painted engine bed, chucks on separate
-    // uprights, sun-browned cover, and a chain wheel over the gear box.
-    vec3 rust=vec3(.284,.112,.043),oxide=vec3(.105,.096,.079);
-    marker=vec2(x-.522*r,1.154);
-    paneBox(o,inv,vec3(x-r,.027,p-.287),vec3(x+r,.648,p+.383),oxide,6.,h);
-    paneBox(o,inv,vec3(x-r-.027,.648,p-.392),vec3(x+r+.027,.764,p+.425),rust,1.,h);
-    paneBox(o,inv,vec3(x-.891*r,.764,p-.279),vec3(x-.154*r,1.543,p+.312),rust,9.,h);
-    paneBox(o,inv,vec3(x-.165*r,1.124,p-.081),vec3(x+.664*r,1.298,p+.104),steel,1.,h);
-    paneBox(o,inv,vec3(x+.622*r,.764,p-.123),vec3(x+.851*r,1.338,p+.183),steel,3.,h);
-    paneBox(o,inv,vec3(x+.172*r,.764,p-.347),vec3(x+.527*r,1.132,p+.244),oxide,4.,h);
+  }else if(trade<3){
+    marketBench(o-vec3(x,0.,p),d,inv,r,y,trade,lease,oak,px,h);
   }else if(trade==3){
     // Upper commercial floor. Panelled service spine separates the
     // light well from a counter with an articulated survey terminal.
