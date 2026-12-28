@@ -1,4 +1,4 @@
-name: Capital louvres study
+name: Capital forkheads study
 on:
   workflow_dispatch:
 permissions:
@@ -45,35 +45,24 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Glass
+      - name: Near
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fitoutGlass.mjs 2>&1|tee fitoutGlass.txt
-      - name: Camber
+           THEMES=$name STRICT=0 node tools/capital/dispatch/supports.mjs 2>&1|tee bearings.txt
+      - name: Anchors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write |tee measure.txt
+          cp apps/web/src/sandbox/urban/admiralty/anchorages.json seats.json
+      - name: Tender
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/camber.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee camber.txt
-      - name: Moon
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/moonlight.mjs 2>&1 | tee moon.txt
-          fi
-      - name: Seating
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in streetLifts gatehall airgates fitoutLights;do
-           THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -10 $i.txt;exit 1; }
-           tail -1 $i.txt
-          done
+           for i in tenderfit airberths;do THEMES=$name node tools/capital/dispatch/$i.mjs "$name" 2>&1 |tee "$i.txt";done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -82,7 +71,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: louvres-${{ matrix.mission }}
+          name: forkheads-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            seats.json
