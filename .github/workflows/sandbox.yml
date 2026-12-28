@@ -1,24 +1,111 @@
-name: Matched rendering bounds
-run-name: Count identical requests and empty replies over movement, return and zoom (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Measure cache changes on the same current main revision (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  PRIOR: 399d10a351a4e741e719fb55a0cbebb496194475
+  BEFORE: 19bd7fb1f1a5cbde49b96eea1d4a0b65886b2ab4
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,prior,street,staged]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'staged' && env.BEFORE || matrix.side == 'prior' && env.PRIOR || github.sha }}
+          persist-credentials: false
+      - if: matrix.side == 'staged'
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src/sandbox/sky
+            apps/web/src/sandbox/renderer
+            apps/web/src/sandbox/light
+            apps/web/src/sandbox/view
+      - if: matrix.side == 'staged'
+        run: |
+          mkdir -p apps/web/scripts/flight-study
+          cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
+          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
+      - if: matrix.side == 'staged'
+        run: |
+          node .study/apps/web/scripts/flight-study/stage-control.mjs
+          cp .study/apps/web/src/sandbox/sky/{cloudBake,cloudscape}.ts apps/web/src/sandbox/sky/
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          extra=
+          if [ "${{ matrix.side }}" = street ]; then extra="--import ./scripts/flight-study/street-cost-build.mjs"; fi
+          node $extra scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.side }}
+          path: apps/web/src/pkg
+          retention-days: 3
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
   measure:
+    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        course: [deep-dune,deep-forest,deep-street,plain-dune,plain-forest]
+        course: [fast-forest,phase-street,play-dune,play-forest,play-street,census-dune,census-forest,census-street,fast-city]
     env:
-      LABEL: work-${{ matrix.course }}
+      LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -35,10 +122,17 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52305092782
           name: built-trial
           path: built/trial
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-prior
+          path: built/prior
+      - if: startsWith(matrix.course, 'phase-')
+        uses: actions/download-artifact@v8
+        with:
+          name: built-street
+          path: built/street
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -48,12 +142,31 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/worker-census.test.mjs
+          node --test scripts/flight-study/{street-cost,worker-census,scene-cost,native-entry}.test.mjs
+          bad=0
           site="${COURSE#*-}"
-          extra=
-          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
-          if [[ "$COURSE" == deep-* ]];then extra="$extra --deep";fi
-          node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/worker-census.mjs "$dir" "$site" "$out/census" --channel chrome --steps 60 --rate 30 $extra
+          opt=
+          if [[ "$site" = street ]];then opt=--lowStreet;site=city;fi
+          foreground(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
+          case "$COURSE" in
+            phase-*)
+              node scripts/flight-study/street-cost.mjs "$GITHUB_WORKSPACE/built/street" "$out/phases" --headed --channel chrome --lowStreet --modes timed,zoom --steps 60 --warm 24 || bad=1;;
+            census-*)
+              for tag in prior trial;do
+                foreground scripts/flight-study/worker-census.mjs "$GITHUB_WORKSPACE/built/$tag" "$site" "$out/$tag" --channel chrome --steps 60 --rate 30 --deep $opt || bad=1
+              done;;
+            *)
+              for k in 1-prior 1-trial 2-trial 2-prior;do
+                echo "$k"
+                path="$GITHUB_WORKSPACE/built/${k#*-}"
+                case "$COURSE" in
+                  fast-*) foreground scripts/flight-study/native-entry.mjs "$path" "$site" "$out/$k" --channel chrome --timeout 460000 || bad=1;;
+                  play-*) foreground scripts/flight-study/profile.mjs "$path" "$site" "$out/$k" --settle --plain --channel chrome --timeout 440 $opt || bad=1;;
+                  *) exit 2;;
+                esac
+              done;;
+          esac
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

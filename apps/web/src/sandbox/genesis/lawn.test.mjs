@@ -7,7 +7,9 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
-import { across, bladeBytes, block, span, survey, texels, thinning, tuftCell } from './pasture.ts'
+import { across, bladeBytes, block, channels, levels, sow, sowFar, span, steps, survey, texels, thinning, tuftCell } from './pasture.ts'
+import { bareCells } from './bareCell.ts'
+import { grain } from '../simulation/survey.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -18,11 +20,11 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { lawn, nearbyTrees, feet, crowns, shedders, chartRank } = await import('./lawn.ts')
+const { lawn, nearbyTrees, feet, crowns, shedders, chartRank, habitat } = await import('./lawn.ts')
 const { lawned } = await import('../land/stands.ts')
 hooks.deregister()
 
-function meadow(t, cores = 4, seat = false) {
+function meadow(t, cores = 4, seat = false, site) {
   const original = globalThis.Worker
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency')
   const workers = [], jobs = [], writes = []
@@ -41,7 +43,7 @@ function meadow(t, cores = 4, seat = false) {
   const scene = new Scene(engine)
   const root = new TransformNode('Turf', scene)
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(16), 2, 2, scene, false)
-  const data = {
+  const data = site ?? {
     theme: 'meadow',
     seed: 26,
     axis: new Float64Array([-4096, 4096]),
@@ -359,4 +361,93 @@ test('a camera reversal reranks missing chart squares without cancelling active 
   answer()
   const back = jobs.at(-1).task.survey
   assert.ok(back && back.j < 0)
+})
+
+function sand() {
+  const heights = new Float32Array(129**2)
+  const cover = new Uint8Array(heights.length*grain)
+  for (let k=0;k<cover.length;k+=grain) {
+    cover[k+2] = 255
+    cover[k+9] = 255
+  }
+  return {
+    theme:'dune', seed:77, globe:true, seat:{step:16,heights,cover},
+    axis:Float64Array.of(-4096,4096), vertices:new Float32Array(16), biomes:new Float32Array(32),
+  }
+}
+
+test('a bare cell produces the worker bytes and no blades for every density and ground height', () => {
+  const data = sand()
+  const cell = bareCells(data,()=>false)
+  for (const h of [-12,22,400]) {
+    const sample = habitat(data,new Float32Array(16),(x,z)=>h+4*Math.sin(x+z))
+    for (const side of [2,4,8,16]) {
+      const ground = new Float32Array(channels*(steps+1)**2)
+      for (let j=0;j<=steps;j++) for (let i=0;i<=steps;i++)
+        sample(-side+i*side/steps,j*side/steps,ground,(j*(steps+1)+i)*channels)
+      const task = {world:data.seed,id:1,i:-1,j:0,ground,n:steps}
+      const reply = cell(-side,0,side)
+      assert.ok(reply?.pixels)
+      if (side===4) {
+        for (const level of levels.keys()) assert.equal(sow({...task,level}).count,0)
+      } else if (side===16) assert.equal(sowFar({...task,ring:0}).count,0)
+      else {
+        const chart = survey({...task,scale:side===2?0:1})
+        assert.deepEqual(reply.pixels, chart.pixels)
+        assert.ok(chart.heights.every(h=>Object.is(h,0)))
+      }
+    }
+  }
+})
+
+test('bare cell proof falls back at boundaries, roots, mixed moisture, shade and viable corners', () => {
+  const data = sand()
+  const check = () => bareCells(data,()=>false)
+  assert.equal(check()(14,0,4),undefined)
+  assert.equal(check()(1008,0,16),undefined)
+  assert.equal(check()(-16,-16,32),undefined)
+  assert.equal(check()(0.5,0,2),undefined)
+  assert.equal(bareCells({...data,globe:false},()=>false),undefined)
+  assert.equal(bareCells({...data,seat:undefined},()=>false),undefined)
+  assert.equal(bareCells(data,()=>true)(0,0,2).pixels,undefined)
+  const roots = nearbyTrees([{x:192,z:192,trees:Float32Array.of(132,0,0,30,0,0,0,1)}]).roots
+  assert.equal(bareCells(data,roots)(112,0,2).pixels,undefined)
+  const {cover} = data.seat
+  const k = grain*(65*129+65)
+  cover[k]=255
+  assert.equal(check()(0,0,2)?.pixels,undefined)
+  cover[k]=0
+  cover[k+5]=32
+  assert.equal(check()(0,0,2)?.pixels,undefined)
+  cover[k+2]=176
+  cover[k]=180
+  cover[k+9]=0
+  cover[k+4]=223
+  assert.equal(check()(0,0,2),null)
+})
+
+test('direct colours cover every slot after a reversal, vertical zoom and wrap', t => {
+  const data = sand()
+  const { scene, update, jobs, writes } = meadow(t,4,false,data)
+  const camera = scene.activeCamera = new FreeCamera('flight',new Vector3(0,130,0),scene)
+  let sent = 0
+  function drain() {
+    while (jobs.length) {
+      const {task,worker} = jobs.shift()
+      const res = task.survey ? {chart:survey(task.survey)} : {plot:{id:task.afar.id,count:0}}
+      if (task.survey) sent++
+      worker.onmessage({data:{...res,ms:2}})
+    }
+  }
+  for (const [x,forward,fov] of [[0,80,.8],[0,-80,.8],[0,.01,.17],[-16,.01,.17]]) {
+    camera.position.set(x,130,x)
+    camera.fov = fov
+    camera.setTarget(new Vector3(x,0,x+forward))
+    for (let j=0;j<9;j++) { update(x,130); drain() }
+    const age = writes.findLast(w=>w.y===across*texels.length)
+    assert.ok(age.bytes.every((v,i)=>i%4!==1 || v===255))
+  }
+  const colours = writes.filter(w=>w.w===block && w.h===block)
+  assert.ok(colours.length>=256 && sent<colours.length)
+  assert.ok(colours.every(w=>w.bytes.every((v,i)=>v===colours[0].bytes[i])))
 })

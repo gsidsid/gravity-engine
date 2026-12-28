@@ -40,6 +40,9 @@ import { forms } from '../view/forms'
 
 /** Tiles kept on the graphics card. */
 const keep = 260
+// Several hundred cells can be empty in a single view. Remember recent
+// answers across a return flight without keeping packets, nodes or meshes.
+const emptyLimit = 2048
 /** Triangles kept around the camera. About a quarter are in view. */
 const budget = 800_000
 const sizes = Array.from({ length: top + 1 }, (_, level) => side * 2 ** level)
@@ -126,6 +129,11 @@ export function createBoulders(
   let drawn = 0,
     change = 0
   const nodes = new Map<number, Node>()
+  // One fixed stone survey per createBoulders. Only this exact level is
+  // empty. Finer children may contain stones. Without a height sampler the
+  // original packet's centre height still determines the vertical bounds.
+  const empty = new Map<number, number>()
+  let emptyHits = 0
   let frame = 0,
     waiting = 0,
     issued = 0,
@@ -207,6 +215,11 @@ export function createBoulders(
         high += 2 + size * 0.12
         if (extents.size < surveyed) extents.set(id, [low, high])
       }
+      const centre = empty.get(id)
+      if (!height && centre !== undefined) {
+        low = centre - size
+        high = centre + size
+      }
       n = {
         level,
         x,
@@ -223,7 +236,8 @@ export function createBoulders(
         meshes: [],
         triangles: 0,
         asked: false,
-        ready: false,
+        ready: centre !== undefined,
+        widest: centre !== undefined ? 0 : undefined,
         used: frame,
       }
     }
@@ -251,6 +265,13 @@ export function createBoulders(
     waiting--
     stale = true
     dispatch()
+    // A late reply cannot publish a mesh. A measured absence is still
+    // valid on the return leg. Filtered-out geometry may have real widths,
+    // so zero indices alone are not evidence of an empty cell.
+    if (!d.stones.length) {
+      empty.set(n.id, d.origin[1])
+      if (empty.size > emptyLimit) empty.delete(empty.keys().next().value!)
+    }
     if (n.used < frame) {
       nodes.delete(n.id)
       return
@@ -408,6 +429,12 @@ export function createBoulders(
       }
     }
     n.used = frame
+    // Restore an empty node only after it passes the actual lens tests.
+    // Retain its identity for the ordinary parent handoff and growth.
+    if (n.ready && !n.data && !nodes.has(n.id)) {
+      nodes.set(n.id, n)
+      emptyHits++
+    }
     // Let the family under the ship refine before the farthest roots.
     // Finer siblings share one rank because none can replace the parent
     // until the entire group has arrived.
@@ -668,13 +695,18 @@ export function createBoulders(
     stale = Math.abs(Math.min(limit, target) - detail) > 0.015
     dispatch()
     if (nodes.size > keep) {
-      // Only dispatched jobs and completed tiles enter the resident map.
+      // Empty records own no GPU storage. Keep the active ones for the
+      // traversal and do not displace a real mesh to make room for one.
       const old: Node[] = []
       let resident = 0
       for (const n of nodes.values()) {
-        if (n.ready) resident++
-        if (n.used === frame || n.asked) continue
-        if (n.ready) old.push(n)
+        if (!n.ready) continue
+        if (!n.data && n.widest === 0) {
+          if (n.used !== frame) nodes.delete(n.id)
+          continue
+        }
+        resident++
+        if (n.used !== frame) old.push(n)
       }
       if (resident > keep) {
         old.sort((a, b) => a.used - b.used)
@@ -713,6 +745,8 @@ export function createBoulders(
         tiles: draws,
         triangles,
         kept: nodes.size,
+        emptyCells: empty.size,
+        emptyHits,
         waiting,
         wanted: pending,
         detail,
@@ -750,6 +784,8 @@ export function createBoulders(
       shown.clear()
       branches.clear()
       nextBranches.clear()
+      empty.clear()
+      emptyHits = 0
       extents.clear()
       elevations.clear()
       seen.length = wanted.length = pending = waiting = 0

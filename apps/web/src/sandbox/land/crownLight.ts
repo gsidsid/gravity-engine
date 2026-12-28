@@ -120,7 +120,7 @@ float dapple(vec3 p,vec3 sun,float shade){
 
 // Orient the local image along the projected sun vector. Snapping its origin
 // in receiver space preserves every overlapping texel when the window moves.
-export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array, held: Shading = () => null) {
+export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array, held: Shading = () => null, spare = 1.6) {
   const map = new Uint8Array(crownSize * crownSize * 2)
   const origin = { x: 0, y: 0, z: 0, w: 0 }
   const squared = new Float64Array(crownSize)
@@ -129,8 +129,27 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
   let spans = new WeakMap<Float32Array, Float64Array>()
   let spacing = 0
   const at = (x: number, z: number) => elevation(data, x, z)
+  let a0 = NaN, b0 = NaN
+  let next: ReturnType<typeof begin> | undefined, spareMap: Uint8Array | undefined
+  // The leading strip can take several frames to paint. Work only on
+  // the back copy. A turn, changed sun or late ground correction cannot
+  // reveal unfinished samples in the live map.
+  const roots: number[] = []
+  function valid(work: ReturnType<typeof begin>, x: number, z: number) {
+    if (work.seat !== data.seat) return false
+    for (const p of patches) {
+      const before = Math.abs(p.x - work.x) <= 650 && Math.abs(p.z - work.z) <= 650
+      if (before !== (Math.abs(p.x - x) <= 650 && Math.abs(p.z - z) <= 650)) return false
+    }
+    // Only Y can be corrected by settle(). Check the roots actually
+    // sampled, never the full survey. Unpainted roots will use live Y.
+    for (let k = 0; k < roots.length; k += 3)
+      if (patches[roots[k]].trees[roots[k + 1]] !== roots[k + 2]) return false
+    return true
+  }
   function update(x: number, z: number, light: { x: number; y: number; z: number }, active: boolean) {
     if (!active || light.y <= 0) {
+      next = undefined
       origin.z = origin.w = 0
       return false
     }
@@ -140,23 +159,50 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
     const length = Math.min(5, horizontal / light.y)
     const a = x * dz - z * dx,
       b = x * dx + z * dz
-    if (
-      Math.abs(a - origin.x) < 24 &&
-      Math.abs(b - origin.y) < 24 &&
-      dx === origin.z &&
-      dz === origin.w &&
-      length === spacing
-    )
-      return false
     const fixed = dx === origin.z && dz === origin.w && length === spacing
-    if (!fixed) spans = new WeakMap()
-    const sx = (32 * Math.round(a / 32) - origin.x) * scale
-    const sy = (32 * Math.round(b / 32) - origin.y) * scale
-    spacing = length
-    origin.x = 32 * Math.round(a / 32)
-    origin.y = 32 * Math.round(b / 32)
-    origin.z = dx
-    origin.w = dz
+    const da = a - a0, db = b - b0
+    a0 = a
+    b0 = b
+    if (fixed && Math.abs(a - origin.x) < 24 && Math.abs(b - origin.y) < 24) {
+      if (spare <= 0 || (!da && !db)) return false
+      // Predict only the next crossing of the existing 24 m hysteresis
+      // band. Do not shift the visible origin or upload ahead of time.
+      const eta = (u: number, du: number) => du ? (Math.sign(du) * 24 - u) / du : Infinity
+      const frames = Math.ceil(Math.min(eta(a - origin.x, da), eta(b - origin.y, db)))
+      if (frames > 7 || Math.max(Math.abs(da), Math.abs(db)) > 16) {
+        next = undefined
+        return false
+      }
+      const u = a + frames * da, v = b + frames * db
+      const east = 32 * Math.round(u / 32), south = 32 * Math.round(v / 32)
+      const end = performance.now() + spare
+      if (!next || next.east !== east || next.south !== south) {
+        roots.length = 0
+        spareMap ??= new Uint8Array(map.length)
+        spareMap.set(map)
+        next = begin(spareMap, u * dz + v * dx, v * dz - u * dx, east, south, true)
+      }
+      if (!next.done) paint(next, end)
+      return false
+    }
+    const east = 32 * Math.round(a / 32), south = 32 * Math.round(b / 32)
+    if (fixed && next && next.east === east && next.south === south && valid(next, x, z)) {
+      if (!next.done) paint(next)
+      map.set(next.map)
+    } else {
+      if (!fixed) spans = new WeakMap()
+      origin.z = dx
+      origin.w = dz
+      spacing = length
+      paint(begin(map, x, z, east, south, fixed))
+    }
+    next = undefined
+    origin.x = east
+    origin.y = south
+    return true
+  }
+  function begin(map: Uint8Array, x: number, z: number, east: number, south: number, fixed: boolean) {
+    const sx = (east - origin.x) * scale, sy = (south - origin.y) * scale
     // Scroll the prior receiver when only the camera moved. Start at
     // the leading row so in-place copies never trample unread samples.
     const reuse = fixed && Math.abs(sx) < crownSize && Math.abs(sy) < crownSize
@@ -179,16 +225,27 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         } else map.fill(0, row * j, row * (j + 1))
       }
     } else map.fill(0)
+    return { map, x, z, east, south, reuse, left, right, top, bottom, seat: data.seat,
+      patch: 0, cursor: 0, done: false }
+  }
+  function paint(work: ReturnType<typeof begin>, endTime?: number) {
+    const { map, x, z, reuse, left, right, top, bottom } = work
+    const dx = origin.z, dz = origin.w, length = spacing
     const mid = (crownSize - 1) * 0.5
-    const west = origin.x * scale - mid, north = origin.y * scale - mid
-    for (const patch of patches) {
+    const west = work.east * scale - mid, north = work.south * scale - mid
+    for (; work.patch < patches.length; work.patch++) {
+      const patch = patches[work.patch]
       if (Math.abs(patch.x - x) > 650 || Math.abs(patch.z - z) > 650) continue
       const trees = patch.trees,
         left_ = held(trees)
       let bounds = spans.get(trees)
       if (!bounds) spans.set(trees, (bounds = limits(trees, dx, dz)))
-      for (let i = 0; i < trees.length; i += 8) {
+      for (let i = work.cursor; i < trees.length; i += 8) {
         if (i % group === 0) {
+          if (endTime !== undefined && !(i % (8 * group)) && performance.now() >= endTime) {
+            work.cursor = i
+            return
+          }
           const p = (i / group) * 4
           const l = bounds[p] - west, r = bounds[p + 1] - west
           const t = bounds[p + 2] - north, b = bounds[p + 3] - north
@@ -201,8 +258,8 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         const east = trees[i],
           south = trees[i + 2],
           height = trees[i + 3]
-        const u = (east * dz - south * dx - origin.x) * scale + mid
-        const v = (east * dx + south * dz - origin.y) * scale + mid
+        const u = (east * dz - south * dx - work.east) * scale + mid
+        const v = (east * dx + south * dz - work.south) * scale + mid
         const seed = trees[i + 6],
           species = trees[i + 7],
           kind = like(species)
@@ -217,6 +274,7 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         const inside = reuse && u - half >= left && u + half < right
         if (inside && v - half >= top && v + limit < bottom) continue
         // A slope rising away from the sun shortens the projected shadow.
+        if (endTime !== undefined) roots.push(work.patch, i + 1, trees[i + 1])
         const rise = at(east + dx * reach, south + dz * reach) - trees[i + 1]
         const run =
           Math.min(6 * height, (reach * height) / Math.max(0.4 * height, height + rise)) * scale
@@ -246,24 +304,31 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
           const zeta = (j - v) / half
           const width = kind < 3 ? 0.78 - 0.59 * t : 0.79
           const density = Math.min(1, t * 6, (1 - t) * 7)
+          // Contact is independent of beam saturation and has much shorter
+          // reach. At either boundary its largest possible value is zero.
+          if (Math.abs(zeta) < 1) for (let k = start; k <= finish; k++) {
+            const ground = 1 - squared[k] - zeta * zeta
+            const point = 2 * (k + j * crownSize) + 1
+            if (ground > 0) map[point] = Math.max(map[point], 158 * bleed * ground)
+          }
+          if (t < 0 || t >= 1) continue
           for (let k = start; k <= finish; k++) {
-            const q2 = squared[k]
             const offset = 2 * (k + j * crownSize)
-            // Diffuse contact remains centred on the trunk under moving light.
-            const ground = 1 - q2 - zeta * zeta
-            if (ground > 0) map[offset + 1] = Math.max(map[offset + 1], 158 * bleed * ground)
-            if (t < 0 || t >= 1) continue
+            // All beam contributions are nonnegative. Once this byte
+            // reaches the cap, later trees cannot change it.
+            const shadow = map[offset]
+            if (shadow === 246) continue
             const cover = alpha[dir + column[k]]
-            const mass = Math.max(0, 1 - q2 / (width * width)) * density
+            const mass = Math.max(0, 1 - squared[k] / (width * width)) * density
             const beam = bleed * (0.83 * cover + 61 * mass + trunk[k])
             // Layered foliage transmits less light, without a hard black core.
-            const shadow = map[offset]
             map[offset] = Math.min(246, shadow + (1 - shadow / 255) * beam)
           }
         }
       }
+      work.cursor = 0
     }
-    return true
+    work.done = true
   }
   return { map, origin, update }
 }
