@@ -1,3 +1,5 @@
+import { deskTrim, deskWash } from './railDesk.ts'
+
 // All colours are linear transmitted radiance before filtering by the
 // locomotive laminate. The running lights are kept local to their own
 // bosses and the low-level fill loses energy in the corners of the car.
@@ -185,37 +187,8 @@ const compartment = String.raw`
 // The annunciator is deliberately legible through the front screen. The
 // operator's own displays face inward, seen as edge spill on their coaming.
 const fixtures = String.raw`
-          else if(fixture==1){
-            vec2 desk=vec2(abs(Q.x)-.914,Q.z-10.478);
-            float bezel=max(abs(desk.x)-.597,abs(desk.y)-.293);
-            float led=1.-smoothstep(.009,.023+aa,abs(desk.y+.233));
-            float pods=1.-smoothstep(.017,.027+aa,abs(fract(desk.x/.107)-.5)*.107);
-            float dimmer=1.-smoothstep(.024,.052+aa,abs(Q.y-2.538));
-            float returnLight=1.-smoothstep(.275,.811,abs(desk.x));
-            inside=vec3(.029,.046,.061)*(.62+.38*abs(panelNormal.y));
-            inside+=relay*returnLight*(panelNormal.y>.5?
-              .029+.261*led*pods:.041+.194*dimmer);
-            inside+=vec3(.127,.128,.104)*(1.-smoothstep(.007,.018+aa,abs(bezel)));
-          }else if(fixture==2||fixture==3){
-            float shoulder=fixture==3?3.163:2.886;
-            float width=abs(localHit.x);
-            float stitch=1.-smoothstep(.009,.019+aa,abs(width-(fixture==3?.171:.284)));
-            float piping=1.-smoothstep(.012,.026+aa,abs(Q.y-shoulder+.045*width));
-            float bolster=smoothstep(.211,.298,width);
-            float upper=smoothstep(shoulder-.022,shoulder+.023,Q.y);
-            inside=cushion*(.801+.42*bolster+.682*upper);
-            inside+=paint*(.117*stitch+.297*piping);
-            inside+=light*(.025+.19*max(.0,panelNormal.y));
-            if(driving)inside+=relay*.077*max(.0,panelNormal.z);
-          }else if(fixture==4){
-            vec2 plate=localHit.xy;
-            float bezel=max(abs(plate.x)-.592,abs(plate.y)-.089);
-            float dash=1.-smoothstep(.013,.027+aa,abs(plate.y-.034));
-            float track=1.-smoothstep(.014,.026+aa,abs(plate.y+.032));
-            float tick=1.-smoothstep(.012,.025+aa,.094*abs(fract(plate.x/.094)-.5));
-            inside=vec3(.017,.028,.038)+(1.-smoothstep(-aa,aa,bezel))*
-              (relay*(.078+.79*dash*tick)+light*track*(.74-.4*step(.171,plate.x)));
-          }else if(fixture==5){
+          ${deskTrim}
+          else if(fixture==5){
             // Bent pressure-door handrails. Reflection follows the radius
             // through the elbows. The brighter stripe is a polished crown.
             float v=abs(dot(travel,panelNormal));
@@ -344,9 +317,7 @@ const fixtures = String.raw`
           float indirect=exp(-2.034*abs(across-1.94))*daylight;
           float fade=.71+.238*washY+.279*indirect;
           if(driving){
-            float glow=exp(-2.616*abs(Q.y-2.672)-.824*abs(Q.z-10.154));
-            inside+=relay*.156*glow;
-            fade*=.716+.109*daylight;
+            ${deskWash}
           }else{
             float endRange=plug?1.041:5.914;
             float corner=max(0.,across-(plug?1.14:1.699));

@@ -1,3 +1,5 @@
+import { deskHit } from './railDesk.ts'
+
 // One ray in the fitted train's local frame. Use the physical doorway
 // shoulders in dispatch/rollingStock.ts and preserve the cab's instruments.
 // A repeated pair of seats is addressed by its nearest occupied pitch,
@@ -8,32 +10,7 @@ export const railCompartment = String.raw`
           float heading=1.;
           float laneIndex=0.;
           if(driving){
-            for(int part=0;part<6;part++){
-              float hand=part%2==0?-1.:1.;
-              vec3 centre,halfSize;
-              int item;
-              // Raised instrument bridge, independent driver and observer
-              // seats, and the suspended route repeater above the console.
-              if(part==0){
-                centre=vec3(0.,2.365,10.414); halfSize=vec3(1.896,.227,.526); item=1;
-              }else if(part<3){
-                centre=vec3(.914*hand,2.512,8.906); halfSize=vec3(.369,.556,.143); item=2;
-              }else if(part<5){
-                centre=vec3(.914*hand,3.118,8.902); halfSize=vec3(.228,.153,.116); item=3;
-              }else{
-                centre=vec3(0.,3.749,9.285); halfSize=vec3(.647,.126,.175); item=4;
-              }
-              vec3 along=(centre-origin)*invRay,reachBox=halfSize*abs(invRay);
-              vec3 entry=along-reachBox,exitBox=along+reachBox;
-              float hit=max(entry.x,max(entry.y,entry.z));
-              if(hit>.0&&hit<depth&&hit<min(exitBox.x,min(exitBox.y,exitBox.z))){
-                depth=hit;
-                localHit=origin+hit*travel-centre;
-                panelNormal=entry.x==hit?vec3(-advance.x,0.,0.):
-                  entry.y==hit?vec3(0.,-advance.y,0.):vec3(0.,0.,-advance.z);
-                fixture=item;
-              }
-            }
+            ${deskHit}
           }else if(plug){
             // Mirror the two bent 82 mm handrails of the cut-through
             // passage. Only the side of a tube can be seen through glass.

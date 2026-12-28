@@ -1,4 +1,4 @@
-name: Capital kerboutline study
+name: Capital kerbsignalman study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,49 +32,34 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
+          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sight
+      - name: Desk
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/rt2view.mjs seatplan/live.json 2>&1|tee rt2view.txt
-      - name: Signs
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/desk.mjs desk.jpg 2>&1|tee desk.txt
+      - name: Fits
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/routeletter.mjs 2>&1|tee route.txt
-      - name: Customs
+          node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt
+      - name: Verify
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/rt2customs.mjs seatplan/live.json 2>&1|tee rt2customs.txt
-      - name: Ink
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/lettershop.mjs 2>&1 |tee type.txt;fi
+          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerboutline-${{ matrix.mission }}
+          name: kerbsignalman
           retention-days: 2
           path: |
             *.txt
-            rt2view.json
-            type-specimen.png
-            impressions.json
+            *.jpg
+            *.png
