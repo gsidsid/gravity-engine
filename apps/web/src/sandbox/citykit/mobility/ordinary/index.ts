@@ -5,7 +5,7 @@ import { shop } from './steel'
 import { refuge } from './repair'
 import { wearing } from './wear'
 export { serviceTube } from './steel'
-export { workSide } from './repair'
+export { workSide } from './workSide'
 
 export function roadway(g:Works,theme:PortTheme,lod:number,s:number,merge:boolean,repair:boolean){
   const a=shop(g,theme,lod,s)

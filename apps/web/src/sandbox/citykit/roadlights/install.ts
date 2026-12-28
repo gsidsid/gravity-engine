@@ -18,7 +18,7 @@ export function roadLighting(city: Capital, streets: Streets, stock: Stock) {
   const highBeam = stock('street lantern span', (g, t, level) => spanLight(g, t, level, false))
   const lowBeam = stock('street lantern underpass', (g, t, level) => spanLight(g, t, level, true))
   const seats = mastSchedule(city)
-  function span(road: Road, i: number, c: number, s: number, eye: Eye) {
+  function span(road: Road, i: number, _c: number, _s: number, eye: Eye) {
     const run = seats.get(road)?.[i]
     if (!run) return
     for (const seat of run) {
@@ -26,9 +26,9 @@ export function roadLighting(city: Capital, streets: Streets, stock: Stock) {
       const top = seat.low ? low : high
       const dx = eye.x - x, dy = eye.y - y - top, dz = eye.z - z
       const r = dx * dx + dy * dy + dz * dz
-      if (r > 2170 ** 2 || !streets.visible(x, y + top * .5, z, 13)) continue
+      if (r > 2170 ** 2 || !streets.visible(x, y + top * .5, z, 16)) continue
       const beam = seat.low ? lowBeam : highBeam
-      streets.stand(beam(Math.sqrt(r)), x, y, z, c, s)
+      streets.stand(beam(Math.sqrt(r)), x, y, z, seat.c, seat.s, 1, 1, seat.stretch)
     }
   }
   return { span, cap }

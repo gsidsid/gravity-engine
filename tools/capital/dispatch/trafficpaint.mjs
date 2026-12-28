@@ -54,6 +54,7 @@ if(process.env.PAINT_GL==='1'){
     await glazingProof(page)
     await contactProof(page)
     await lampProof()
+    await screenProof(page)
     const noise=port.slice(port.indexOf('float lumenHash('),port.indexOf('void lumenTap('))
     const start=port.indexOf('// Negative lots are')
     const end=port.indexOf('else fleetWear(',start)
@@ -331,4 +332,90 @@ async function lampProof() {
     assert.equal(rearLamp(1,power),96)
   }
   console.log('surveyed lamp pairs',{count,worst,day,dusk,night})
+}
+
+// Test the actual inclined windscreen normals, the quantised laminate
+// roughness and the weather branch used to reclassify a screen as snow.
+// Vertical glazing, static windows and opaque sloping hoods are controls.
+async function screenProof(page) {
+  const {library,Works}=await import('../terrace/load.mjs')
+  const {fleet}=await library('../urban/fleet.ts')
+  const {restless}=await library('../light/motion.ts')
+  const rough=Number(port.match(/if\(roadWindow\.a>=0\.\)\{[^}]*?rough\s*=\s*([.\d]+)/)?.[1])
+  assert.ok(rough>0&&rough<1)
+  const value=Math.round(255*rough)/255
+  const cases=[]
+  for(let id=0;id<6;id++){
+    const g=new Works()
+    fleet(g,'ice',id,0)
+    const {uv,norm}=g.g
+    let front=0,low=1,high=0
+    for(let j=0;j<uv.length/2;j++){
+      const u=uv[2*j],v=uv[2*j+1]
+      if(v< -11.01||v> -9.99||u<.25||u>.5||norm[3*j+2]<.1)continue
+      low=Math.min(low,norm[3*j+1])
+      high=Math.max(high,norm[3*j+1])
+      front++
+    }
+    assert.ok(front>0,'no forward laminate on '+id)
+    for(const up of [low,high])cases.push([restless,2,up,value,1])
+  }
+  cases.push([restless,2,0,value,0],[0,2,.8,value,0],[1,2,.8,value,0],
+    [restless,1,.8,value,0],[restless,2,.8,.035,0],[restless,2,.8,.06,0])
+  const weather=text('light/rain.ts')
+  const start=weather.indexOf('bool heatedScreen='),end=weather.indexOf('if(settled||frosty)',start)
+  assert.ok(start>0&&end>start,'install the heated-screen overlay')
+  const source=weather.slice(start,end).replace('$'+'{restless}',String(restless))
+  const change=weather.match(/if\(o\.cover>\.6\)kind=4;else if\(kind==2&&o\.cover>\.3\)kind=1;/)?.[0]
+  const film=weather.match(/float wetness=ship\?chill\.z:fall\.x;/)?.[0]
+  assert.ok(change&&film)
+  const measured=await page.evaluate(({cases,source,change,film})=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=cases.length;canvas.height=1
+    const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
+    if(!gl)throw Error('no windshield WebGL2 context')
+    gl.disable(gl.DITHER)
+    const program=gl.createProgram()
+    function add(type,body){
+      const shader=gl.createShader(type)
+      gl.shaderSource(shader,'#version 300 es\n'+body)
+      gl.compileShader(shader)
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+      gl.attachShader(program,shader)
+    }
+    add(gl.VERTEX_SHADER,'void main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}')
+    add(gl.FRAGMENT_SHADER,`
+      precision highp float;
+      precision highp int;
+      out vec4 result;
+      struct Snow { float cover; };
+      void main(){
+        int body=0,kind=0;
+        float rough=0.;
+        vec3 n=vec3(0.);
+        ${cases.map(([b,k,y,r],i)=>
+          'if(int(gl_FragCoord.x)=='+i+'){body='+b+';kind='+k+';n.y='+y.toFixed(7)+';rough='+r.toFixed(7)+';}').join('\n')}
+        bool deiced=false,ship=body==1;
+        vec3 fall=vec3(1.,0.,.28),chill=vec3(.6,.2,1.);
+        float ice=.1;
+        ${source}
+        ${film}
+        Snow o;o.cover=settled?.35:0.;
+        ${change}
+        result=vec4(heatedScreen?1.:0.,frosty?1.:0.,kind==2?1.:0.,wetness);
+      }
+    `)
+    gl.linkProgram(program)
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    gl.viewport(0,0,cases.length,1)
+    gl.drawArrays(gl.TRIANGLES,0,3)
+    const data=new Uint8Array(4*cases.length)
+    gl.readPixels(0,0,cases.length,1,gl.RGBA,gl.UNSIGNED_BYTE,data)
+    if(gl.getError()!==0)throw Error('windscreen GL error')
+    return cases.map((_,i)=>Array.from(data.slice(4*i,4*i+4)))
+  },{cases,source,change,film})
+  for(const [i,[,,,,warm]] of cases.entries())
+    assert.deepEqual(measured[i],warm?[255,0,255,255]:[0,255,0,255],'screen '+i+' '+cases[i].join(','))
+  console.log('heated screens',{models:6,minUp:Math.min(...cases.slice(0,12).map(c=>c[2])),glass:12,controls:6,water:true})
 }

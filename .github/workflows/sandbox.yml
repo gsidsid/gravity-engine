@@ -1,4 +1,4 @@
-name: Capital abutment study
+name: Capital lamphouse study
 on:
   workflow_dispatch:
 permissions:
@@ -45,25 +45,19 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Piers
+      - name: Sockets
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          MODES=1 HEIGHTS=24,35.27,87.41,135.36,315.13,650,1540 THEMES=$name STRICT=0 node tools/capital/dispatch/piers.mjs >piers.txt 2>&1;tail -2 piers.txt
-      - name: Structures
+           THEMES=$name STRICT=0 node tools/capital/dispatch/masts.mjs seatplan/live.json seatplan/alternate.json >masts.txt 2>&1;tail -3 masts.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/curbs.mjs >curbs.txt 2>&1;tail -3 curbs.txt
+      - name: Masks
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs seatplan/live.json seatplan/alternate.json >stay.txt 2>&1;tail -3 stay.txt
-          THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs >limits.txt 2>&1;tail -1 limits.txt
-      - name: Shape
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then STATION=1 node tools/capital/dispatch/headworksShape.mjs 2>&1|tee silhouettes.txt;fi
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs|tee paint.txt;fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -72,8 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: abutment-${{ matrix.mission }}
+          name: lamphouse-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            a1-*.png
