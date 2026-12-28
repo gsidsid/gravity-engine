@@ -253,7 +253,95 @@ test('a wide view only skips submerged terrain with clear water over the entire 
   assert.ok(!f.covered())
 })
 
+test('coastal flight tests the actual crossing outside the deep square, never the adjacent mountain', () => {
+  function coast() {
+    const f = flight()
+    f.camera.minZ = 1.4
+    f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
+    f.ground.bottom = (mesh, ceiling) => ceiling === 2 ? -108 : NaN
+    f.ground.offshore = (west, north, east, south, ceiling) =>
+      west > 128 && north > 128 && east > 1152 && south > 896 && ceiling === 2
+    f.update()
+    return f
+  }
+  const f = coast()
+  assert.ok(f.hidden(1024, 768))
+  // At low altitude retain a contact square even when the tile itself
+  // is clear. Only the swept crossing approaches these shoals.
+  f.cover.survey(grid(), 12, true)
+  f.update()
+  assert.ok(!f.hidden(1024, 768))
+  assert.ok(f.hidden(6400, 3328))
+  f.cover.survey(undefined, 12, true)
+  f.update()
+  assert.ok(f.hidden(1024, 768))
+  // High FFT troughs require the whole crossing beyond FFT support.
+  f.long[2] = 0
+  f.update()
+  assert.ok(!f.hidden(1024, 768))
+  assert.ok(f.hidden(6400, 3328))
+  for (const change of [
+    q => q.ground.offshore = () => false,
+    q => q.ground.showing = () => false,
+    q => q.ground.bottom = () => NaN,
+    q => q.ground.bottom = () => 3,
+    q => q.camera.globalPosition.y = -85,
+    q => q.camera.globalPosition.x = 2400,
+    q => q.camera.minZ = .12,
+    q => q.frame.contact = { time: 0, speed: 140 },
+    q => q.frame.waves[0][2] = 3.2,
+    q => q.water.zOffset = 1,
+    q => q.water.clipPlane = {},
+    q => q.engine.currentRenderPassId++,
+    q => q.projection.m[14] = -4,
+    q => q.projection.m[12] = .01,
+  ]) {
+    const q = coast()
+    assert.ok(q.hidden(1024, 768))
+    change(q)
+    q.update()
+    assert.ok(!q.hidden(1024, 768), String(change))
+  }
+})
+
+test('a raised chase camera can see the coast from well outside the contact square', () => {
+  const f = flight()
+  const passes = []
+  f.camera.globalPosition.set(-1060, 845, 470)
+  f.camera.minZ = 1.4
+  f.frame.clearance = 875
+  f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
+  f.ground.bottom = (_, ceiling, pass) => {
+    assert.equal(pass.ceiling, ceiling)
+    assert.equal(pass.peak, ceiling)
+    pass.peak = -250
+    passes.push(pass)
+    return -1240
+  }
+  f.ground.offshore = (...args) => {
+    assert.equal(args[6], passes.at(-1))
+    assert.equal(args[6].peak, -250)
+    return true
+  }
+  f.update()
+  assert.ok(f.hidden(-2048, 512))
+  assert.ok(f.hidden(-2048, 640))
+  assert.equal(passes[0], passes[1])
+  assert.ok(!f.hidden(0, 0))
+  f.scene.getRenderId = () => 4
+  assert.ok(f.hidden(-2048, 512))
+  assert.notEqual(passes[1], passes[2])
+  f.cover.reset()
+  assert.ok(!f.hidden(-2048, 512))
+  f.cover.bind(f.ground)
+  f.update()
+  assert.ok(f.hidden(-2048, 512))
+  assert.notEqual(passes[2], passes[3])
+})
+
 test('a complete tile cover can surrender one atlas slot without losing any land', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
   const engine = new NullEngine()
   engine.updateTextureData = () => {}
   const scene = new Scene(engine)
@@ -289,15 +377,50 @@ test('a complete tile cover can surrender one atlas slot without losing any land
   assert.ok(tiles.offshore(32000, 0, 33000, 70, 2, 20484))
   const mesh = scene.meshes.find(m => tiles.showing(m))
   assert.equal(tiles.bottom(mesh, 2), -4.5 * 512)
+  const pass = { ceiling: 2, peak: 2 }
+  const check = token => tiles.offshore(-32767, -32767, 32767, 32767, 2, Infinity, token)
+  for (const m of scene.meshes.filter(m => tiles.showing(m))) {
+    assert.equal(tiles.bottom(m, 2, pass), -4.5 * 512)
+    assert.equal(pass.peak, 0)
+  }
+  assert.ok(check(pass))
   t0.heights[47] = 2.25
   assert.ok(!offshore())
+  assert.ok(!check({ ...pass }))
+  assert.ok(!tiles.offshore(-32767, -32767, 32767, 32767, 1, Infinity, pass))
+  const source = t0.source
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert.notEqual(t0.source, source)
+  assert.ok(!check(pass))
   const x = t0.x * 32768 + 47 * 512, z = t0.z * 32768
   assert.ok(!tiles.offshore(x + 500, z + 2, x + 510, z + 3, 2, Infinity))
   assert.ok(tiles.offshore(x + 518, z + 2, x + 528, z + 3, 2, Infinity))
   assert.equal(tiles.below(0, 0, 800, 2), 0)
   t0.heights[47] = 0
   assert.equal(tiles.below(0, 0, 800, 2), 800)
+
+  // Even if one camera pass is interrupted by a survey handoff, a spring
+  // writing the same Float32Array has to revoke its earlier proof.
+  const prior = new Map()
+  for (const [n, p] of tiles.handoff.shown)
+    prior.set(n, { ...p, heights: p.heights.slice().fill(-10) })
+  tiles.handoff.inherit({ shown: prior })
+  const moving = t0.heights, interrupted = { ceiling: -9.9, peak: 0 }
+  for (const m of scene.meshes.filter(m => tiles.showing(m))) {
+    tiles.bottom(m, interrupted.ceiling, interrupted)
+    assert.equal(interrupted.peak, -10)
+  }
+  const deep = () => tiles.offshore(-32767, -32767, 32767, 32767, interrupted.ceiling, Infinity, interrupted)
+  assert.ok(deep())
+  now += 40
+  tiles.update(eye)
+  assert.equal(moving, t0.heights)
+  assert.ok(moving[47] > interrupted.ceiling)
+  assert.ok(!deep())
+
+  for (const m of scene.meshes.filter(m => tiles.showing(m))) tiles.bottom(m, 2, pass)
   ledger.release(t0)
+  assert.ok(!check(pass))
   assert.ok(!offshore())
   assert.equal(tiles.below(0, 0, 800, 2), 0)
   assert.deepEqual(scene.meshes.map(m => m.getTotalIndices()), original)

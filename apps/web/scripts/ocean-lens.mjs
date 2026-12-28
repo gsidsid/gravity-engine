@@ -28,7 +28,7 @@ async function waterSource() {
   }
 }
 
-export async function probeOcean({ chart = false } = {}) {
+export async function probeOcean({ chart = false, kelp = false } = {}) {
   const fragment = await waterSource()
   const browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER || 'chromium',
@@ -46,14 +46,14 @@ export async function probeOcean({ chart = false } = {}) {
     })
     return await page.evaluate(renderSea, {
       fragment, water, sea, patchAt, tileSize, patternSize, pattern: [...createPattern()],
-      chart, below, span, top,
+      chart, kelp, below, span, top,
     })
   } finally {
     await browser.close()
   }
 }
 
-function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, pattern, chart, below, span, top }) {
+function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, pattern, chart, kelp, below, span, top }) {
   const width = 256, height = 144
   const gl = new OffscreenCanvas(width, height).getContext('webgl2', { antialias: false })
   if (!gl) throw Error('WebGL2 unavailable')
@@ -168,6 +168,44 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     gl.uniform4f(at('body'), ...variance, sea.index)
     gl.uniform4f(at('seaState'), 0, 17, Math.hypot(...wind), 0)
     gl.uniform2fv(at('airflow'), wind)
+    if (kelp) {
+      // On a square field of value noise, edges line up halfway between
+      // knots. Measure energy on those rows and columns on an otherwise
+      // featureless shelf. Use linear light before temporal reconstruction.
+      const beds = [1, 2, 3, 4, 6, 8.5, 12, 16, 23].map(pixel => {
+        const { luma } = draw(pixel)
+        let mean = 0, square = 0
+        for (const y of luma) { mean += y; square += y * y }
+        mean /= luma.length
+        const spread = Math.sqrt(Math.max(0, square / luma.length - mean * mean))
+        function grid(stride, length, lines) {
+          let power = 0, re = 0, im = 0
+          for (let i = 1; i < length; i++) {
+            let energy = 0
+            for (let j = 0; j < lines; j++) {
+              const k = i * stride + j * (stride === 1 ? width : 1)
+              energy += (luma[k] - luma[k - stride]) ** 2
+            }
+            const phase = 2 * Math.PI * .0061 * pixel / .6 * (i - length / 2)
+            re += Math.cos(phase) * energy
+            im += Math.sin(phase) * energy
+            power += energy
+          }
+          return Math.hypot(re, im) / power
+        }
+        let xx = 0, zz = 0, xz = 0
+        for (let y = 1; y < height-1; y++) for (let x = 1; x < width-1; x++) {
+          const i = y * width + x, dx = luma[i+1] - luma[i-1], dz = luma[i+width] - luma[i-width]
+          xx += dx*dx
+          zz += dz*dz
+          xz += dx*dz
+        }
+        const axis = Math.hypot(xx-zz, 2*xz) / (xx+zz)
+        return { pixel, mean, spread, axis, rows: grid(width, height, width), columns: grid(1, width, height) }
+      })
+      results.push({ wind, beds })
+      continue
+    }
     if (chart) {
       // Move the left edge across a column of pixel centres, holding
       // the camera, sampled triangle, waves and light fixed. The small
