@@ -160,6 +160,18 @@ for(const theme of themes)for(const level of levels){
 }
 for(const [name,r] of cost)console.log(name,{...r,average:Math.round(r.tris/r.n)})
 console.log({draws,faces,contacts,walks,labels,rays,flags:flags.size})
-for(const f of [...flags].slice(0,140))console.log(f)
+// Group the printed examples by fabrication step. Preserve the full
+// issue count and exit status even when the same seam appears 78 times.
+const cases=new Map()
+for(const f of flags){
+  const pattern=f.replace(/^.*?(overlap|loose|winding|bounds|blocked|bearing misses|letter obstruction|missing letters|buffer)/,'$1')
+    .replace(/plane d=[-\d.]+/g,'plane')
+    .replace(/\(.*?,([-\d.]+),[-\d.]+\)/g,'(x,$1,z)')
+    .replace(/\[.*?\]\]/g,'[bounds]')
+    .replace(/\) [-\d., ]+ to [-\d., ]+$/,')')
+  const item=cases.get(pattern)??{n:0,example:f}
+  item.n++;cases.set(pattern,item)
+}
+for(const {n,example} of cases.values())console.log(n,'×',example)
 if(flags.size&&process.env.STRICT!=='0')process.exitCode=1
 

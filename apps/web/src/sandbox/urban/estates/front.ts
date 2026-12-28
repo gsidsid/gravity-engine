@@ -10,6 +10,7 @@ import additions from './commissions.json' with { type: 'json' }
 import { showcase, trade } from './tenants/windows'
 import { residence } from '../../citykit/transfers/residential'
 import { galleryFit } from '../../citykit/fitout/gallery'
+import { galleryFrame } from '../../citykit/fitout/soffitGlazing.ts'
 
 import { inscription } from '../../citykit/letterpress/cast'
 export { inscription }
@@ -772,11 +773,8 @@ export function shopfront(g: Works, theme: PortTheme, index: number) {
     const span = end - far
     const center = s * (far + span / 2)
     pane(glass, center, 2.384, 0.162, span, 3.901)
-    pane(rib, center, 0.445, 0.674, span, 0.865)
-    pane(lining, center, 4.142, 0.646, span, 0.446)
     const bays = Math.max(2, works ? Math.round(span / 4.129) : Math.min(6, Math.round(span / 4.081)))
-    for (let i = 0; i <= bays; i++)
-      pane(i % 2 ? frame : rib, s * (far + (span * i) / bays), 2.395, 0.728, 0.248, 3.469)
+    galleryFrame(b, s, far, span, bays)
     if (works) galleryFit(b, s, far, span, bays, false, inscription)
   }
 }

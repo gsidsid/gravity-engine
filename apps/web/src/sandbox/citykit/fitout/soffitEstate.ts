@@ -26,9 +26,9 @@ export function weatherEdge(site:Drawing,u:number,v:number){
   for(const s of hands){
     const x=s*u
     t.face([at(x,y,0),at(x,y,2.105),at(x,6,2.105),at(x,6,0)],p.frame,[s,0,0])
-    box(p.flank,x-s*.127,5.527,1.036,.254,.733,2.071)
+    box(p.flank,x-s*.146,5.527,1.036,.254,.733,2.071)
   }
-  box(site.soffit,0,5.487,.224,span+3.967,.781,.426)
+  box(site.soffit,0,5.504,.241,span+3.967,.781,.426)
   box(core,0,5.613,1.75,span+3.939,.543,.28)
   if(hot){
     box(p.frame,0,5.337,1.752,span+3.994,.123,.507)
@@ -171,7 +171,7 @@ function rack(a:Rail,x:number,w:number,s:number,entry:boolean){
   for(const k of hands){
     const q=x+w*k*offset
     box(lining,q,5.561,1.911,.25,.434,.281)
-    box(p.frame,q,5.485,.916,.138,.782,1.549)
+    box(p.frame,q,5.493,.916,.138,.782,1.549)
     box(p.rib,q,5.183,.957,.287,.141,1.522)
   }
   box(p.flank,x,5.592,1.916,w*(offset*2)-.346,.323,.106)
