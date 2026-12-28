@@ -1,4 +1,4 @@
-name: Capital kerbcast study
+name: Capital kerboptic study
 on:
   workflow_dispatch:
 permissions:
@@ -67,16 +67,26 @@ jobs:
         shell: bash
         run: |
           PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt
-          PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee glass.txt
+          PAINT_GL=1 node tools/capital/dispatch/surfaceAirwise.mjs 2>&1|tee glass.txt
       - name: Rolling
         if: success() || failure()
         shell: bash
         run: |
           node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
+      - name: Focus
+        if: success() || failure()
+        shell: bash
+        run: |
+          PAINT_GL=1 node tools/capital/dispatch/surfaceFinish.mjs 2>&1|tee surface.txt
+      - name: Bending
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/coachvisibility.mjs 2>&1|tee visibility.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcast
+          name: kerboptic
           retention-days: 2
           path: |
             *.txt
