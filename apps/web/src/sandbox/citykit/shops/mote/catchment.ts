@@ -157,7 +157,7 @@ function pass(s: Shop) {
   presswork(s, ink, sign, front, 0.371, 1.864, 0.094, 0.039, 0.011, rib)
   presswork(s, shade(lime, 1.073), add(sign, [0, 0, 0.057]), front, 0.316, 1.777, 0.037, 0.021, 0.006)
   for (let i = 0; i < 4; i++)
-    word(w, 'MOTE'[i], add(sign, [0, 0.617 - i * 0.393, 0.0755]), 0.267, i === 3 ? paper : m.glow, fine)
+    word(w, 'MOTE'[i], add(sign, [0, 0.617 - i * 0.393, 0.0755]), 0.267, m.glow, fine)
   for (const a of sides) {
     const h = 1.916 + 0.721 * a
     g.box(black, [-2.593, h, 1.472], [0.291, 0.089, 0.161], 0.011)
@@ -183,8 +183,7 @@ function pass(s: Shop) {
     11,
   )
 }
-const ink = metal.carbon(0x1e2826),
-  paper = metal.grit(0x92885e)
+const ink = metal.carbon(0x1e2826)
 
 function climber(s: Shop) {
   const { g, fine } = s

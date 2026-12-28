@@ -1,4 +1,4 @@
-name: Capital kerbware study
+name: Capital kerbcollect study
 on:
   workflow_dispatch:
 permissions:
@@ -45,51 +45,55 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Gallery
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/shipworks.mjs 356 2>&1|tee ships.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: DryDock
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/drydock.mjs seatplan/live.json 2>&1|tee drydock.txt
-      - name: Measures
+      - name: Air
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
+          node tools/capital/dispatch/gatehall.mjs $name > air.txt 2>&1;tail -6 air.txt
+      - name: Clearance
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          node tools/capital/dispatch/airgates.mjs $name 2>&1|tee clear.txt
+          node tools/capital/dispatch/airberths.mjs $name 2>&1|tee berths.txt
+      - name: Homes
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          HOMES=all THEMES=$name node tools/capital/dispatch/streetentries.mjs > entry.txt 2>&1;tail -4 entry.txt
+      - name: Way
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/tradewalk.mjs seatplan/live.json 2>&1|tee views.txt
       - name: Merch
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
-      - name: Display
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt;fi
-      - name: Signs
+          PHYSICAL=0 THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
+      - name: Measures
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/shopSigns.mjs 2>&1|tee name.txt
+          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbware-${{ matrix.mission }}
+          name: kerbcollect-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
+            tradewalk.json

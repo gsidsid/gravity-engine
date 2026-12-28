@@ -1,6 +1,7 @@
 import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
-import { jamb, legend, pad, slab, weld } from '../../fabric/armour'
+import { passengerDesk } from './passengerDesk'
+import { legend, pad, slab, weld } from '../../fabric/armour'
 import { passengerCar, stationReturns } from '../../fitout/station'
 import { branch, cyan, destination, placard } from './airType'
 import { gateCase, standReader } from './gateCases'
@@ -15,7 +16,6 @@ const chalk=metal.ceramic(0xc7c5b8)
 const shade=metal.elastic(0x242b2e)
 const guide=metal.optic(0xa1e3d8)
 const salt=metal.optic(0xe2eaea)
-const focus=metal.optic(0xf3c88a)
 const tread=metal.grate(0x34393e)
 const aid=metal.enamel(0x973328)
 const gold=metal.stripe(0xc9ab68)
@@ -110,25 +110,9 @@ export function gates(d:Yard,p:LocalPad,i:number,e:number){
   branch(d,p,e)
   for(const s of sides){
     const q=x+s*29.6,z=e-48.94
-    slab(d,[q,y+6.418,22.647,13.103,1.537],z-.808,z+.465,rib,.237)
-    slab(d,[q,y+7.942,20.678,7.084,1.784],z+.151,z+.603,ink,.188)
-    jamb(d,[q,y+7.942,20.142,6.761,1.639],z+.523,.46,.383,d.alum)
-    const text=i===0?'BAG DROP':i===1?'AIR TAXI':'SERVICES'
-    legend(d,text,q,y+8.262,z+.617,13.577,1.487,d.dry?focus:guide)
-    d.box(s>0?d.light:d.fire,q,y+6.174,z+.612,10.854,.208,.144)
+    passengerDesk(d,q,y,z,i,s)
     pad(d,q,z+2.17,15.639,3.471,y-.281,y+1.223,.551,d.alum,.138)
     pad(d,q,z+2.17,15.736,3.496,y+1.138,y+1.33,.587,shade,.061)
-    if(!d.mid)continue
-    for(let k=-1;k<=1;k++){
-      const a=q+k*4.778
-      d.box(d.service,a,y+1.857,z+1.63,1.31,1.163,.588,.133)
-      d.box(ink,a,y+2.269,z+1.856,1.607,1.014,.352,.088)
-      d.box(d.sheen,a,y+2.283,z+2.024,1.392,.84,.111)
-      if(d.fine){
-        for(let j=-1;j<=2;j++)d.box(j===1?salt:zinc,a-.087,y+2.17+j*.148,z+2.087,.937,.049,.047)
-        d.box(guide,a-.26,y+1.31,z+2.914,.948,.051,.416)
-      }
-    }
   }
 }
 

@@ -88,12 +88,20 @@ try{
     const point='vec3 at=origin+h.t*view;'
     if(!source.includes(point))throw Error('No shop stock branch')
     const inspected=source.replace(point,point+' seen=vec4(float(kind+2)/255.,at.z,h.shine==1.?1.:0.,1.);')
-    stage(gl.FRAGMENT_SHADER,'#define PORT_FACE\n#define DIFFUSE\n#define PANES\nvec4 seen;\n'+inspected+`
+      .replace(/void paneBox\([^{}]*\)\s*\{/,v=>v+'calls.x+=1.;')
+      .replace(/bool goodsRound\([^{}]*\)\s*\{/,v=>v+'calls.y+=1.;')
+      .replace(/void stockUnit\([^{}]*\)\s*\{/,v=>v+'calls.z+=1.;')
+      .replace('int bank=(lease+trade)%3;','int bank=(lease+trade)%3;calls.w=1.+float(lease);')
+      .replace(/displayFit\(o,d,[^;]*;\s*vec3 q=o\+d\*h\.t;/,v=>v+
+        'sampled=vec2(h.shine,(h.t<reach&&q.z<2.832&&q.y<2.076&&(h.shine<12.||h.shine>=25.))?1.:0.);')
+    if(!inspected.includes('sampled=vec2'))throw Error('Missing counter tap')
+    if(['x','y','z','w'].some(a=>!inspected.includes('calls.'+a)))throw Error('Missing diagnostic tap')
+    stage(gl.FRAGMENT_SHADER,'#define PORT_FACE\n#define DIFFUSE\n#define PANES\nvec4 seen,calls;vec2 sampled;\n'+inspected+`
       uniform vec4 setup,ray;
       uniform int pass;
       out vec4 pixel;
       void main(){
-        seen=vec4(0.);
+        seen=vec4(0.);calls=vec4(0.);sampled=vec2(0.);
         vec2 span=vec2(setup.x,3.701);
         vec2 grid=gl_FragCoord.xy/vec2(239.,271.);
         vec3 d=normalize(vec3(grid*span+vec2(-span.x+ray.x,.63-ray.y),ray.z));
@@ -104,7 +112,8 @@ try{
         bool coating=abs(length(p.normal)-1.)>.0001||p.rough<.04||p.rough>1.;
         if(bad||below||coating){pixel=vec4(1.,bad?0.:below?.1:.2,1.,1.);return;}
         vec3 light=max(vec3(0.),p.glow)*2.63;
-        pixel=pass==0?vec4(sqrt(light/(1.+light)),1.):seen;
+        pixel=pass==2?vec4(calls.xyz/255.,1.):pass==3?vec4(calls.w/255.,sampled.x/255.,sampled.y,1.):
+          pass==0?vec4(sqrt(light/(1.+light)),1.):seen;
       }`)
     gl.linkProgram(program)
     if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
@@ -115,6 +124,7 @@ try{
     const names=['chart rolls','optics','axial drives','windings','flasks','cartridges','crocks','road cases','boxes']
     for(const [page,climate] of tags.entries()){
       const tally=Object.fromEntries(names.map(n=>[n,0]))
+      const calls={},layouts=new Set(),profiles=[]
       let views=0,near=0,cells=0,depth=0,minimum=1,maximum=0,offset=0
       function shot(seed,side,diagnostic,foot=.014) {
         gl.uniform4f(loc('setup'),pitch,seed,climate,side?0:1)
@@ -125,9 +135,28 @@ try{
         gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgb)
         if(gl.getError()!==gl.NO_ERROR)throw Error('Readback failed')
         let visible=0
+        const mask=diagnostic===3?new Uint8Array(w*h):null
+        const pixels=[0,0,0]
         for(let i=0;i<rgb.length;i+=4){
           if(rgb[i]===255&&rgb[i+2]===255&&rgb[i+1]<=52)
             throw Error((rgb[i+1]===0?'nonfinite':rgb[i+1]<40?'negative light':'coating')+' '+[climate,seed,side,foot,i])
+          if(diagnostic===3){
+            if(rgb[i])layouts.add(rgb[i])
+            const code=rgb[i+1]
+            const kind=rgb[i+2]?1:code>=12&&code<=20?2:code>=22&&code<=24?3:0
+            if(kind){pixels[kind-1]++;mask[i>>2]=kind}
+            continue
+          }
+          if(diagnostic===2){
+            const metric=calls[foot]??={pixels:0,total:[0,0,0],peak:[0,0,0]}
+            metric.pixels++
+            for(let k=0;k<3;k++){
+              metric.total[k]+=rgb[i+k];metric.peak[k]=Math.max(metric.peak[k],rgb[i+k])
+            }
+            if(rgb[i+2]>1||foot>.047&&rgb[i+2]||foot>.135&&(rgb[i]||rgb[i+1]))
+              throw Error('Unbounded fragment '+[climate,seed,foot,i,...rgb.slice(i,i+3)])
+            continue
+          }
           if(!diagnostic||!rgb[i])continue
           if(foot>=.047)throw Error('Close shelf shading at distance')
           cells++
@@ -141,6 +170,7 @@ try{
           near++;depth+=value
           visible++
         }
+        if(mask)profiles.push({seed,pixels,mask})
         views++
         return {visible,rgb}
       }
@@ -148,6 +178,10 @@ try{
         for(const side of [0,1]){
           const {visible}=shot(seed,side,true)
           if(i%5)continue
+          if(!side){
+            for(const foot of [.014,.057,.145])shot(seed,side,2,foot)
+            shot(seed,side,3)
+          }
           const top=(page*3+i/5)*(h+39)
           const x=side?w+25:15
           const {rgb}=shot(seed,side,false)
@@ -160,9 +194,30 @@ try{
         }
       }
       shot(seeds[0],0,true,.057)
+      const metrics=Object.fromEntries(Object.entries(calls).map(([f,c])=>[f,
+        {mean:c.total.map(v=>+(v/c.pixels).toFixed(3)),peak:c.peak}]))
+      const diffs=[]
+      for(const [j,s] of profiles.entries()){
+        if(s.pixels.some(count=>count<24))throw Error('Invisible tenant part '+[s.seed,...s.pixels])
+        for(const p of profiles.slice(0,j)){
+          const changed=[0,0,0]
+          for(let i=0;i<p.mask.length;i++){
+            const a=p.mask[i],b=s.mask[i]
+            if(a===b)continue
+            if(a)changed[a-1]++
+            if(b)changed[b-1]++
+          }
+          const ratios=changed.map((v,k)=>+(v/(p.pixels[k]+s.pixels[k])).toFixed(3))
+          if(ratios.some(v=>v<.04))throw Error('Near-identical tenant silhouettes '+[p.seed,s.seed,...ratios])
+          diffs.push([p.seed,s.seed,...ratios])
+        }
+      }
+      if(layouts.size!==3||calls[.014].peak.some(k=>k===0))throw Error('Coverage '+JSON.stringify([Array.from(layouts),metrics]))
       const used=Object.values(tally).filter(v=>v>40).length
       if(used<4||near<400||maximum-minimum<.09||offset<1200)throw Error('Insufficient range '+JSON.stringify(tally))
       record.push({climate:labels[climate],views,used,cells,near,meanDepthMM:Math.round(1000*depth/near),
+        tenants:layouts.size,boxCylinderAndStockCalls:JSON.stringify(metrics),
+        counterShelfAndLightPx:profiles.map(s=>[s.seed,...s.pixels]),silhouetteDelta:diffs,
         rangeMM:[minimum,maximum].map(v=>Math.round(1000*v)),visiblePixels:tally})
     }
     return {jpg:proof.toDataURL('image/jpeg',.94).split(',')[1],records:record}
