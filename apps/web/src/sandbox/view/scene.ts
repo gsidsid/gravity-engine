@@ -4,6 +4,7 @@ import {preflight} from './preflight'
 import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
+import {flightPixelRatio} from '../optics/budget'
 import {chartPresentation,supportsLighting} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
@@ -294,8 +295,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     }else route.scroll(pixels)
     return true
  })
+ const flightPixels=new URLSearchParams(location.search).get('flightPixels')
  const resize=()=>{
-   const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(3340000/Math.max(1,canvas.clientWidth*canvas.clientHeight)))
+   const dpr=flightPixelRatio(canvas.clientWidth,canvas.clientHeight,devicePixelRatio,flightPixels)
    engine.setHardwareScalingLevel(1/dpr);engine.resize()
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()

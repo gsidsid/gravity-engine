@@ -6,6 +6,14 @@ type Size = { width: number; height: number }
 // axis on high-DPI canvases. Hold small views at native resolution.
 const levels = [921600, 1080000, 1270000, 1510000, 1810000, 2150000, 2800000, Infinity]
 
+// A playtest may cap the whole 3D picture, including reconstruction and
+// glare. Leave the CSS viewport and DOM overlay layout alone.
+export function flightPixelRatio(width: number, height: number, dpr: number, requested: string | null) {
+  const pixels = Number(requested)
+  const cap = Number.isInteger(pixels) && pixels >= levels[0] && pixels <= 3340000 ? pixels : 3340000
+  return Math.min(2, dpr || 1, Math.sqrt(cap / Math.max(1, width * height)))
+}
+
 export function frameBudget() {
   const size = { width: 1, height: 1 }
   const light = { width: 1, height: 1 }
@@ -31,7 +39,9 @@ export function frameBudget() {
   // Average the central samples of real presentation intervals. On a 60 Hz
   // panel 16/33/16 is 45 fps even though the median alone looks perfect.
   function feedback(ms: number, min: number, max: number) {
-    if (ms <= 0 || ms > 240 || !Number.isFinite(ms)) {
+    // A sustained 4 fps is a real overload. Keep those samples in the
+    // trimmed window, but discard long interruptions such as tab switches.
+    if (ms <= 0 || ms > 1000 || !Number.isFinite(ms)) {
       reset()
       return
     }
@@ -39,7 +49,7 @@ export function frameBudget() {
       cooldown--
       return
     }
-    window.push(ms)
+    window.push(Math.min(ms, 240))
     if (window.length < 25) return
     // Do not lower detail at the end of a transient burst when the last
     // few presents have already recovered to the panel cadence.
