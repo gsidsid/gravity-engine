@@ -1,24 +1,102 @@
-name: Matched rendering bounds
-run-name: Test largest visible surfaces and early texture uploads on the same release (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Verify real walls, trees and ground updates in motion and at matched poses (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 52b4ed0e54b5e3fa9124305f07747cfa4d134545
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,staged]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side != 'trial' && env.BEFORE || github.sha }}
+          persist-credentials: false
+      - if: matrix.side != 'trial'
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src/sandbox/renderer
+            apps/web/src/sandbox/light
+            apps/web/src/sandbox/view
+      - if: matrix.side != 'trial'
+        run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
+      - if: matrix.side == 'staged'
+        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.side }}
+          path: apps/web/src/pkg
+          retention-days: 3
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
   measure:
+    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
-        course: [street,timed,atlas,city,zoom,transfer]
+        course: [proof-low,street,forest,dune,proof-high,city,pilot-forest,pilot-city,pilot-dune,clock-forest,clock-city]
     env:
-      LABEL: ceiling-${{ matrix.course }}
+      LABEL: ${{ (startsWith(matrix.course, 'pilot-') || startsWith(matrix.course, 'clock-')) && matrix.course || format('play-{0}', matrix.course) }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -35,10 +113,12 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52252866749
           name: built-trial
           path: built/trial
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built/staged
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -48,41 +128,136 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{city-depth,hidden-cost,depth-pass,terrain-variant,terrain-mix,wood-scatter}.test.mjs src/sandbox/genesis/woodStaging.test.mjs
           bad=0
           case "$COURSE" in
-            street|city)
-              level=
-              if [ "$COURSE" = street ];then level=--lowStreet;fi
-              for k in timed-oracle timed-walls zoom-walls zoom-oracle;do
-                echo "$k"
-                sel=
-                if [ "${k#*-}" = walls ];then sel="--prepass walls";fi
-                at=60
-                if [ "${k%-*}" = zoom ];then at=30;fi
-                node scripts/flight-study/hidden-cost.mjs "$dir" city "$out/$k" --settle --channel chrome --mode "${k%-*}" --steps 120 --at "$at" $sel $level --rounds 3 --timeout 510000 || bad=1
-              done
-              ;;
-            atlas|transfer)
+            street|city|forest|dune)
+              site=$COURSE
               opt=
-              if [ "$COURSE" = transfer ];then opt=--reverse;fi
-              node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/proof" --channel chrome --verify --steps 12 --warm 12 --modes timed --arms early --timeout 430 || bad=1
-              for k in 1 2;do
-                node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/$k" --channel chrome --steps 60 --warm 24 --arms early --timeout 675 $opt || bad=1
+              if [ "$site" = street ];then site=city;opt=--lowStreet;fi
+              for k in 1-staged 1-trial 2-trial 2-staged;do
+                echo "$k"
+                node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "$site" "$out/$k" --settle --plain --channel chrome --timeout 440 $opt || bad=1
               done
               ;;
-            timed|zoom)
-              for k in no-material census no-frost frost-bounds no-chart;do
+            proof-high|proof-low)
+              extra=
+              if [ "$COURSE" = proof-low ];then extra=--lowStreet;fi
+              for pose in timed-60 zoom-30 timed-100 zoom-60;do
+                echo "$pose"
+                node scripts/flight-study/hidden-cost.mjs "$dir" city "$out/$pose" --settle --channel chrome --mode "${pose%-*}" --steps 120 --at "${pose#*-}" --prepass liveWalls --rounds 3 --timeout 485000 $extra || bad=1
+              done
+              ;;
+            pilot-*)
+              for k in 1-staged 1-trial 2-trial 2-staged;do
                 echo "$k"
-                rounds=3
-                if [ "$k" = census ];then rounds=1;fi
-                at=60
-                if [ "$COURSE" = zoom ];then at=30;fi
-                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$k" --mode "$COURSE" --steps 120 --at "$at" --channel chrome --target ALPINE_CONTACT --shader "$k" --rounds "$rounds" --timeout 505000 || bad=1
+                node scripts/flight-study/wall-route.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --seconds 12 --warm 27 --modes live --channel chrome --timeout 480000 || bad=1
+              done
+              ;;
+            clock-*)
+              for k in 1-staged 1-trial 2-trial 2-staged;do
+                echo "$k"
+                node scripts/flight-study/wall-route.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --seconds 4 --warm 30 --modes timed,zoom --channel chrome --timeout 480000 --settle || bad=1
               done
               ;;
           esac
           exit "$bad"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ env.LABEL }}
+          path: reports
+          retention-days: 5
+          compression-level: 1
+          if-no-files-found: warn
+  controls:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm-staged
+          path: apps/web/src/pkg-previous
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm-trial
+          path: apps/web/src/pkg
+      - name: Compare real release packet bytes, motion, repetitions and jumps
+        working-directory: apps/web
+        run: |
+          npm ci
+          node --test tests/{wall-depth,contact-depth,tile-rehearsal}.test.mjs src/sandbox/genesis/{woodPriority,woodStaging,woodPackets,woodStrips}.test.mjs src/sandbox/land/{climate,frost,frostBounds}.test.mjs scripts/flight-study/{visible-detail,terrain-mix,terrain-variant,hidden-cost,city-material,city-depth}.test.mjs
+          node scripts/flight-study/terrain-close.mjs "$GITHUB_WORKSPACE/contact.json" src/pkg-previous src/pkg forest dune city
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: contact.json
+          name: reports-terrain-comparison
+          retention-days: 5
+          if-no-files-found: warn
+  cpu:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          set -eo pipefail
+          rustup toolchain install 1.90.0 --profile minimal
+          cargo test --release --locked -p gravity-worker --features trajectory,contact,surface --lib planet::close:: |tee checks
+          grep '2 passed' checks
+          cargo test --release --locked -p gravity-environment --test rim
+          cargo test --release --locked -p gravity-environment --test planet survey_and_collision_match_across_snapped_detail_windows
+  screen:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 114
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        site: [forest,city]
+        side: [trial,base,repeat]
+    env:
+      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: |
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - if: matrix.side != 'trial'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built
+      - if: matrix.side == 'trial'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-trial
+          path: built
+      - name: Record every output frame, independent of the FPS study
+        working-directory: apps/web
+        run: |
+          extra=
+          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
+          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --plain --syncPhase --timeout 4800 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:

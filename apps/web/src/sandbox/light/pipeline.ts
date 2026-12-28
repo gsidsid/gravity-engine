@@ -17,6 +17,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import { drawOrder } from '../renderer/order'
 import { ContactDepth } from '../renderer/contactDepth'
+import { WallDepth } from './wallDepth'
 import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -116,6 +117,7 @@ export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
   readonly contactDepth = new ContactDepth()
+  readonly wallDepth = new WallDepth()
   readonly web: Web
   /** Complement of the unresolved skyline, only during port reveal. */
   portShare = 1
@@ -430,7 +432,9 @@ export class Pipeline {
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
     const open = portOpening(scene, engine)
+    let walls: Camera | undefined
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
+      walls = undefined
       order.begin()
       if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
@@ -476,11 +480,27 @@ export class Pipeline {
       const group = scene.renderingManager.getRenderingGroup(0)
       // Queue zero contains the opaque parts for this precise camera pass.
       // Cold layout trials run one unmodified draw at a time during launch.
-      if (!launching) this.contactDepth.seed(scene, engine, group?._queues?.[0])
+      if (!launching) {
+        const opaque = group?._queues?.[0]
+        if (!this.view && this.portShare === 1 && this.frame.site?.isEnabled() && this.wallDepth.present(opaque))
+          walls = camera()
+        else this.contactDepth.seed(scene, engine, opaque)
+      }
       if (group && !group.onBeforeTransparentRendering)
         group.onBeforeTransparentRendering = () => this.light()
     })
+    // The visibility pass may shorten city indices or replace an instance
+    // stream during onBeforeDrawPhase. Wait for the live group before seeding
+    // these walls. Pay for at most one depth pass, even near the ground.
+    const streets = scene.onBeforeRenderingGroupObservable.add((info) => {
+      if (!walls || info.renderingManager !== scene.renderingManager || info.camera !== walls ||
+          scene.activeCamera !== walls || !this.drawing || engine._currentRenderTarget !== this.targets?.main) return
+      walls = undefined
+      const opaque = scene.renderingManager.getRenderingGroup(0)?._queues?.[0]
+      if (!this.wallDepth.seed(scene, engine, opaque)) this.contactDepth.seed(scene, engine, opaque)
+    }, 1)
     const end = scene.onAfterDrawPhaseObservable.add(() => {
+      walls = undefined
       if (!this.drawing && !this.lit) return
       if (!this.lit) this.light()
       this.lit = false
@@ -508,6 +528,7 @@ export class Pipeline {
     this.release.push(() => {
       restored.remove()
       begin.remove()
+      streets.remove()
       end.remove()
       before.remove()
     })
@@ -1375,6 +1396,7 @@ export class Pipeline {
   }
 
   dispose() {
+    this.wallDepth.dispose()
     this.creepGrain?.dispose()
     this.creepMap?.dispose()
     this.haze.dispose()

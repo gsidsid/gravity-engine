@@ -20,7 +20,7 @@ test('whole mesh guards reject missing depths, contact water, transition and mix
 test('diagnostic cuts have unique anchors in authored sources',()=>{
   const source=file=>readFileSync(new URL('../../src/sandbox/'+file+'.ts',import.meta.url),'utf8')
   const text=source('land/ground')+source('land/arctic')+source('light/ground').replace("before('  sown=uint(landed);',",'')
-  for(const kind of ['dry','near','far','mild','frost-bounds','control','no-material','no-frost','no-chart','no-noise','no-rock','no-roof']){
+  for(const kind of ['dry','near','far','mild','frost-bounds','clump-bounds','control','no-material','no-clumps','no-frost','no-chart','no-noise','no-rock','no-roof']){
     assert.notEqual(variantSource(text,kind),text)
     assert.throws(()=>variantSource(text+text,kind),/Unknown shader/)
   }
@@ -29,6 +29,58 @@ test('diagnostic cuts have unique anchors in authored sources',()=>{
   assert.equal(flags.length,31)
   assert.equal(new Set(flags).size,31)
   assert.match(measured,/void main\(\)\{observeTerrain_\(\)/)
+})
+
+test('clump rectangle retains every possible positive component, including pushed cells in row four',()=>{
+  const f=Math.fround
+  let positive=0,removed=0,outer=0
+  for(const raw of [0,.00001,.25,.34,.49,.5,.66,.75,.99999]){
+    const x=f(raw)
+    for(let j=-512;j<=512;j++){
+      const warp=j/64
+      const center=f(f(x-.5)+f(f(.7)*warp))
+      const reach=f(f(1.16)+.5*Math.max(0,Math.abs(warp)-1))
+      const lo=Math.min(2,Math.max(-1,Math.ceil(f(center-reach))))
+      const hi=Math.min(2,Math.max(-1,Math.floor(f(center+reach))))
+      for(let cell=-1;cell<=2;cell++){
+        if(cell<lo||cell>hi)removed++
+        for(const width of [.2,.21,.35,.49,.69,.7])for(const hash of [-.5,-.49,-.15,0,.15,.49,.5]){
+          const d=f(f(f(f(f(x-cell)-.5)-f(hash*f(.9)))/f(width))+warp)
+          if(f(1-f(d*d))<=0)continue
+          positive++
+          if(cell===2)outer++
+          assert.ok(cell>=lo&&cell<=hi)
+        }
+      }
+    }
+  }
+  assert.ok(removed&&positive&&outer)
+  const raw=readFileSync(new URL('../../src/sandbox/land/ground.ts',import.meta.url),'utf8')
+  const trial=variantSource(raw.replaceAll(';',';\n'),'clump-bounds')
+  assert.ok(trial.includes('for(int oy=lo_.y;oy<=hi_.y;oy++)for(int ox=lo_.x;ox<=hi_.x;ox++)'))
+  assert.ok(trial.includes('if(rise>top.x)top='))
+  assert.throws(()=>variantSource(raw.replace('r=.2+.5*r*r;','r=.2+.7*r*r;'),'clump-bounds'),/Unexpected clump/)
+})
+
+test('yearly diagnostic accepts split statements and leaves the seasonal mean intact',()=>{
+  const season='float mean=200.+127.5*lasting.w;'
+  const input='float yearly(){return 200.+127.5*lasting.w;\n}\n'+season
+  assert.equal(variantSource(input,'no-frost'),'float yearly(){return 277.5;}\n'+season)
+  assert.throws(()=>variantSource(input.replace('200.','201.'),'no-frost'),/Unknown shader/)
+})
+
+test('moss-sun applies only the production sun shortcut to the original launch shader',()=>{
+  const src=readFileSync(new URL('../../src/sandbox/land/arctic.ts',import.meta.url),'utf8')
+  const sun=src.slice(src.indexOf('float past('))
+  const choose=active=>sun.replace(/#ifdef ALPINE_TILE([^#]*?)(?:#else([^#]*?))?#endif/g,
+    (_,yes,no)=>active?yes:no??'')
+  const compact=text=>text.replace(/\/\/[^\n]*/g,'').replace(/\s+/g,'')
+  const prior=choose(false)
+  const trial=variantSource(prior,'moss-sun')
+  assert.equal(compact(trial),compact(choose(true)))
+  assert.notEqual(compact(trial),compact(prior))
+  assert.ok(selectVariant({variant:'ALPINE_TILE'},'moss-sun'))
+  assert.equal(selectVariant({variant:'general'},'moss-sun'),false)
 })
 
 test('moss sun bound leaves every reachable occluder in the original order',()=>{
@@ -59,7 +111,7 @@ test('moss sun bound leaves every reachable occluder in the original order',()=>
 })
 
 test('serialized stock and trial carry active uniforms per draw and restore original program even after errors',()=>{
-  const live={name:'stock'},seq=[],values={}
+  const live={name:'stock'},seq=[],values={},deleted=[]
   let current=live,v=17
   const fields=[['landed',1,1],['world',2,1],['maps[0]',3,2]]
   class GL{
@@ -70,6 +122,7 @@ test('serialized stock and trial carry active uniforms per draw and restore orig
     getParameter(k){assert.equal(k,'active');return current}
     createShader(){return {}}
     createProgram(){return {}}
+    deleteProgram(p){deleted.push(p)}
     getProgramParameter(p,k){return {attributes:1,uniforms:fields.length,blocks:0}[k]??true}
     getActiveAttrib(){return {name:'position'}}
     getAttribLocation(){return 6}
@@ -84,10 +137,10 @@ test('serialized stock and trial carry active uniforms per draw and restore orig
     useProgram(p){current=p}
   }
   const window={}
-  runInNewContext(`(${installVariant})('dry','ALPINE_TILE',${selectVariant},${variantSource})`,
+  runInNewContext(`(${installVariant})('dry,near,control','ALPINE_TILE',${selectVariant},${variantSource})`,
     {window,WebGL2RenderingContext:GL,performance})
   const gl=new GL()
-  for(const text of ['landPoint=vertex;','vec3 p=landPoint;if(pooled>-.45){}']){
+  for(const text of ['landPoint=vertex;','vec3 p=landPoint;sown=uint(landed);if(pooled>-.45){}']){
     const shader={}
     gl.shaderSource(shader,text)
     gl.attachShader(live,shader)
@@ -95,10 +148,12 @@ test('serialized stock and trial carry active uniforms per draw and restore orig
   const swap=window.__terrainSwap(gl,{})
   for(let i=0;i<3;i++){
     v=17+i
-    swap.scan(i,{id:i,variant:'ALPINE_TILE',pool:i===1?6:5})
+    swap.scan(i,{id:i,variant:'ALPINE_TILE',pool:i===1?6:5,farthest:200})
   }
-  assert.equal(swap.log.calls,2)
-  assert.equal(swap.log.programs.length,1)
+  const [dry,near,control]=swap.trials
+  swap.begin(dry)
+  assert.equal(dry.calls,2)
+  assert.equal(dry.programs.length,1)
   const draw=function(...args){
     assert.equal(this,gl)
     seq.push([current===live?'stock':current.text.includes('if(false)')?'trial':'clone',args[0],{...values}])
@@ -110,5 +165,15 @@ test('serialized stock and trial carry active uniforms per draw and restore orig
   assert.equal(seq[0][2].world,'world17')
   assert.deepEqual(seq[2][2],{world:'world19',landed:'landed19','maps[0]':'maps[0]19','maps[1]':'maps[1]19'})
   assert.throws(()=>swap.draw(2,0,()=>{throw Error('broken')},[]),/broken/)
+  assert.equal(current,live)
+  swap.end()
+  assert.throws(()=>swap.begin(near),/Unknown shader/)
+  swap.end()
+  swap.begin(control)
+  swap.draw(1,1,draw,[14])
+  assert.equal(control.calls,3)
+  assert.equal(seq[3][2].landed,'landed18')
+  swap.end()
+  assert.equal(deleted.length,2)
   assert.equal(current,live)
 })

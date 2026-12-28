@@ -123,8 +123,49 @@ function chart(t) {
     order.onmessage({ data: new Float32Array() })
   }
   function next() { worker.onmessage({ data: bake(pending.shift()) }) }
-  return { select, next, uploads, pending, trees, stats: view.stats }
+  return { select, next, uploads, pending, trees, stats: view.stats, engine }
 }
+
+test('a burst after launch reaches both atlases before any new links are published', t => {
+  const f = chart(t), order = [], {engine} = f
+  const state = {state:'loading'}
+  engine.getRenderingCanvas = () => ({dataset: state})
+  const original = engine.updateTextureData
+  engine.updateTextureData = (tex, ...args) => {
+    order.push(tex.label)
+    original(tex, ...args)
+  }
+  f.select([0],1)
+  f.next()
+  assert.ok(f.uploads.length > 0)
+  const count = f.stats.atlasTransfers
+  assert.equal(count,f.stats.atlasWrites)
+  state.state = 'ready'
+  Object.defineProperty(engine,'webGLVersion',{value:2})
+  let texture, bound
+  engine._gl = {
+    PIXEL_UNPACK_BUFFER: 1, TEXTURE_2D: 2,
+    createBuffer: () => ({}), deleteBuffer() {},
+    bindBuffer: (_, b) => { bound = b },
+    bufferData() { assert.ok(bound); order.push('transfer') },
+    texSubImage2D() { assert.ok(bound); order.push(texture.label) },
+  }
+  engine._bindTextureDirectly = (_, t) => { texture = t }
+  engine._unpackFlipY = () => {}
+  f.select(Array.from({length:60},(_,i)=>i+1),60)
+  order.length = 0
+  f.next()
+  f.next()
+  assert.deepEqual(order,[])
+  f.select([1,2],2)
+  assert.equal(f.stats.atlasTransfers,count+1)
+  assert.equal(order[0],'transfer')
+  const last = Math.max(order.lastIndexOf('bodies'),order.lastIndexOf('limbs'))
+  assert.ok(order.includes('bodies') && order.includes('limbs'))
+  assert.ok(order.indexOf('roots')>last && order.indexOf('plots')>last)
+  assert.equal(bound,null)
+  assert.equal(texture,null)
+})
 
 test('promotion is asynchronous, uploads only its missing live limb prefix and mixes with new trees', t => {
   const f = chart(t)

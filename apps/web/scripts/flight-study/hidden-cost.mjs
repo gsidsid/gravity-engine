@@ -6,6 +6,11 @@
 // node scripts/flight-study/hidden-cost.mjs BUILD city NEW_DIR --mode timed --steps 120 --at 60 --lowStreet
 // --prepass walls|profiles|opaqueCity|skyline pays for the actual city depth
 // seed. Each scope is a separate experiment, with a fresh browser and proof.
+// --prepass liveWalls replays the release helper itself, with no shader
+// substitution. It requires a real seed in the original, untouched frame.
+// --wallMaterial tags or --wallMaterial all,stock,panes,skin,grain,fabric,lighting,finish
+// classifies the actual surviving wall pixels and times deliberately broken
+// treatments one at a time in the same linked program.
 // --order tiles|canopy|foliage|mixed instead compares two full depth clears.
 // Both timed arms sort the real queues. Planning the alternate ranks is untimed.
 import { mkdirSync,writeFileSync } from 'node:fs'
@@ -23,6 +28,9 @@ export function estimate(report){
   const {errors,exact,rounds,samples,calls,covered,order,ordering}=report
   if(!exact||errors?.length||!(calls>0&&covered>0)||!Number.isInteger(rounds)||rounds<=0||samples?.length!==2+4*rounds)
     throw Error('Unverified terminal frame')
+  if(report.liveWalls&&(order||!Number.isInteger(report.productionSeeds?.walls)||!(report.productionSeeds.walls>0&&
+      report.productionSeeds.walls<=report.families?.WALL_PANES)||report.productionSeeds.contact!==0))
+    throw Error('Invalid live wall reference')
   if(order||ordering){
     const {stock,trial,movedDraws}=ordering??{}
     const {opaque,alpha}=report.queues??{}
@@ -39,6 +47,7 @@ export function estimate(report){
   for(const [i,s] of samples.entries()){
     const arm=i<2?['clear',trial][i]:['clear',trial,trial,'clear'][(i-2)%4]
     if(s.arm!==arm||s.warm!==(i<2)||s.calls!==calls||s.mismatch!==-1||order&&s.parts!==ordering.stock.length||
+      s.wallSeeds!==(report.liveWalls?(arm==='clear'?0:report.productionSeeds.walls):undefined)||
       !Array.isArray(s.differing)||s.differing.length!==5||s.differing.some(n=>n!==0)||
       !Number.isFinite(s.elapsedMs)||!(s.elapsedMs>0&&s.submitMs>=0&&s.submitMs<=s.elapsedMs))
       throw Error('Invalid paired replay at '+i)
@@ -60,17 +69,22 @@ export function source(options,at,rounds){
   return '('+recordRoute.toString()+')('+JSON.stringify(options)+','+
     (options.lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+','+
     photoWarm.toString()+','+terrainWarm.toString()+');\n('+
-    hiddenPage.toString()+')('+JSON.stringify({at,rounds,site:options.site,order:options.order})+','+
+    hiddenPage.toString()+')('+JSON.stringify({at,rounds,site:options.site,order:options.order,liveWalls:options.liveWalls})+','+
     depthReader.toString()+','+compareSurfaces.toString()+','+orderPlan.toString()+','+tileNear.toString()+')'
 }
 
 async function main(){
   const flag={type:'boolean'},arg={type:'string'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    mode:arg,steps:arg,at:arg,rounds:arg,width:arg,channel:arg,timeout:arg,warm:arg,software:flag,lowStreet:flag,settle:flag,order:arg,prepass:arg,
+    mode:arg,steps:arg,at:arg,rounds:arg,width:arg,channel:arg,timeout:arg,warm:arg,software:flag,lowStreet:flag,settle:flag,order:arg,prepass:arg,wallMaterial:arg,
   }})
-  const cityDepth=['walls','profiles','opaqueCity','skyline'].includes(v.prepass)
-  if(cityDepth&&(site!=='city'||v.order))throw Error('Use a city depth seed on city without --order')
+  const cityDepth=['walls','profiles','opaqueCity','skyline'].includes(v.prepass),liveWalls=v.prepass==='liveWalls'
+  if((cityDepth||liveWalls)&&(site!=='city'||v.order))throw Error('Use a city depth seed on city without --order')
+  if(v.wallMaterial!==undefined){
+    if(site!=='city'||v.order||v.prepass)throw Error('Wall study requires city without other treatments')
+    const {installWallStudy}=await import('./city-material.mjs')
+    installWallStudy(v.wallMaterial)
+  }
   const mode=v.mode||'timed',steps=Number(v.steps??120),at=Number(v.at??steps/(mode==='zoom'?4:2))
   const rounds=Number(v.rounds??3),width=Number(v.width??1280),warm=Number(v.warm??45),timeout=Number(v.timeout??360000)
   const query={forest:'forest&day=7',city:'spaceport',dune:'dune'}
@@ -79,7 +93,7 @@ async function main(){
   if(!out||!Object.hasOwn(query,site)||!['timed','zoom'].includes(mode)||v.lowStreet&&site!=='city'||
     !valid(steps,4,656)||steps%4||!valid(at,1,steps)||!valid(rounds,1,20)||!valid(width,320,4096)||
     !valid(timeout,1,3600000)||!valid(warm,1,1200))throw Error('Expected BUILD city|dune|forest NEW_DIR --steps multiple-of-4 --at 1..steps [--lowStreet]')
-  const options={query:query[site],site,mode,steps,warm,rate:30,speed:160,lowStreet:!!v.lowStreet,settle:!!v.settle,order:v.order}
+  const options={query:query[site],site,mode,steps,warm,rate:30,speed:160,lowStreet:!!v.lowStreet,settle:!!v.settle,order:v.order,liveWalls}
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   mkdirSync(out)
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -96,10 +110,13 @@ async function main(){
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
     page.on('pageerror',fail)
     page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text()))fail(m.text())})
-    if(cityDepth){
+    if(v.wallMaterial){
+      const {installWallStudy}=await import('./city-material.mjs')
+      await page.addInitScript(installWallStudy,v.wallMaterial)
+    }else if(cityDepth){
       const {installCityDepth}=await import('./city-depth.mjs')
       await page.addInitScript({content:'('+installCityDepth.toString()+')('+JSON.stringify(v.prepass)+','+depthReader.toString()+')'})
-    }else if(v.prepass){
+    }else if(v.prepass&&!liveWalls){
       if(v.order||!['ground','tiles','contact'].includes(v.prepass))throw Error('Use --prepass ground|tiles|contact without --order')
       const {installPrepass}=await import('./depth-pass.mjs')
       await page.addInitScript(installPrepass,v.prepass)
@@ -123,16 +140,20 @@ async function main(){
       Math.abs(frame.level-frame.requested)>.001||v.lowStreet&&!(frame.cameraHeight>5&&frame.clearance>5))
       fail('Missing target pose or incomplete terrain')
     if(!gpu||!v.software&&/swiftshader|llvmpipe|software/i.test(gpu))fail('Missing hardware GPU. Use --software only for smoke checks.')
-    if(cityDepth)(await import('./city-depth.mjs')).verifyCityDepth(report,v.prepass)
+    if(liveWalls){
+      if(!report.liveWalls)fail('Missing live wall evidence')
+    }else if(cityDepth)(await import('./city-depth.mjs')).verifyCityDepth(report,v.prepass)
     else if(v.prepass)(await import('./depth-pass.mjs')).verifyDepth(report,v.prepass)
-    if(!log.errors.length)log.estimate=estimate(report)
+    if(!log.errors.length)log.estimate=v.wallMaterial
+      ?(await import('./city-material.mjs')).estimateWall(report,v.wallMaterial)
+      :estimate(report)
   }catch(e){fail(e)}
   finally{
     await browser?.close()
     await server.close()
     writeFileSync(join(out,'hidden.json'),JSON.stringify(log,null,2))
     console.log(JSON.stringify({site,mode,at,order:v.order,movedDraws:log.report?.ordering?.movedDraws,gpu:log.gpu,size:log.report?.size,families:log.report?.families,
-      covered:log.report?.covered,prepass:v.prepass,estimate:log.estimate,errors:log.errors}))
+      covered:log.report?.covered,productionSeeds:log.report?.productionSeeds,prepass:v.prepass,wallMaterial:v.wallMaterial,estimate:log.estimate,errors:log.errors}))
     if(log.errors.length)process.exitCode=1
   }
 }

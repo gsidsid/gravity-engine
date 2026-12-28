@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, lstatS
 import { join, basename } from 'node:path'
 import sharp from 'sharp'
 import { compareRoutes, matchRoutes } from './route.mjs'
+import { reviewDetail } from './visible-detail.mjs'
 
 const [parent, out] = process.argv.slice(2)
 if (!parent || !out) throw Error('Expected PARENT OUT')
@@ -166,8 +167,18 @@ for (const key of [...groups.keys()].sort()) {
   const available=modes.filter(mode=>['base','trial','repeat'].some(k=>group[k]&&existsSync(join(parent,group[k],mode+'.json'))))
   for (const mode of available.length?available:modes) {
     const a=collect(group,'base',mode)
-    for(const kind of group.repeat?['trial','repeat']:['trial'])
-      await review(group,mode,kind,a,collect(group,kind,mode))
+    const trial=collect(group,'trial',mode)
+    await review(group,mode,'trial',a,trial)
+    const pair=model.pairs.at(-1)
+    const repeat=group.repeat?collect(group,'repeat',mode):null
+    if(repeat)await review(group,mode,'repeat',a,repeat)
+    const complete=pair.complete&&repeat&&model.pairs.at(-1).complete
+    const sides=[a,repeat,trial]
+    pair.detail=complete?await reviewDetail(a.log,repeat.log,trial.log,(shot,side)=>{
+      const source=sides[side].source.images[shot.index]
+      return sharp(join(out,source.asset)).toColourspace('srgb').removeAlpha().raw().toBuffer()
+    }):{complete:false,errors:['Missing or invalid comparison or repeat'],frames:[]}
+    console.log(pair.id,'local review',pair.detail.peak??pair.detail.errors)
   }
 }
 writeFileSync(join(out,'summary.json'),JSON.stringify(model,null,2))
@@ -250,6 +261,9 @@ kbd{border-radius:4px;background:var(--card);padding:2px 5px}
 <select id="gain" aria-label="Difference gain"><option value="1">Difference 1×</option><option value="4" selected>Difference 4×</option><option value="12">Difference 12×</option></select></div></div>
 <div id="board"></div>
 <div id="camera" class="small" style="margin-top:7px"></div>
+<div class="bar"><span class="small" id="detail"></span><div class="row">
+<button id="loss">Largest tree shortfall</button><button id="softening">Largest edge loss</button>
+<button id="difference">Largest change against both</button></div></div>
 <div class="metrics" id="numbers"></div>
 <div class="bar" id="inspection"><div><strong>Pixel inspection</strong> <span id="coords" class="small"></span></div>
 <div class="row"><button id="hotspot">Worst local area</button><button id="change">Worst motion area</button>
@@ -262,6 +276,7 @@ kbd{border-radius:4px;background:var(--card);padding:2px 5px}
 <p>Motion error compares the signed RGB change from the previous frame in each run. It needs consecutive frame indices. The motion image shows the absolute difference of those changes. Both difference images clip at white after the selected gain. Gain never affects the measurements.</p>
 <p>When present, repeat is a separate baseline replay. Its differences show run-to-run variation and stay in the report. They are never subtracted. Internal resolution, lighting, temporal phase and unfinished scenery can change the result. Passing the capture checks establishes a usable pair, without certifying visual equivalence.</p>
 <p>Readback pauses the diagnostic replay. Playback steps through saved pictures at a review pace and cannot establish responsiveness or reveal changes between skipped frames. The launch camera tracks the craft. This study does not cover other camera modes.</p>
+<p>The three-way check requires an independent repeat and synchronized pictures of every step. Tree counts refer to detailed trees submitted to the renderer. Occlusion can hide them. The shortfall is relative to the smaller control count at the same pose. Compare all three pictures before attributing a change to the trial. The edge check finds the tile that lost the most adjacent-pixel RGB contrast against both controls. The change check finds the tile with the largest minimum error against the controls. Neither substitutes for looking at the original pictures.</p>
 </details>
 </main><script>(${viewer.toString()})(${JSON.stringify(model).replaceAll('<','\\u003c')})</script></html>`
 }
@@ -406,6 +421,25 @@ function viewer(data){
     $('messages').textContent=notes.join('\n')
     $('camera').textContent=poses.map((c,k)=>labels[k]+' · zoom '+fmt(c?.level,3)+' · '+fmt(c?.range)+' m · phase '+(c?.phase??'—')+' · render '+(c?.render?.join(' × ')??'—')+' · lens '+(c?.lensReady===true?'ready':c?.lensReady===false?'pending':'unknown')).join('     /     ')
     const noise=repeat?.frames.find(g=>g.index===f.index)
+    const d=pair.detail
+    const evidence=d?.complete?d.frames[f.index]:undefined
+    for(const key of ['loss','softening','difference']){
+      const b=$(key)
+      b.hidden=!d?.complete||d.peak[key]==null
+      b.onclick=()=>{
+        const step=d.peak[key]
+        const tile=d.frames[step][key==='softening'?'softest':'most']
+        centre=tile.at.map((x,k)=>x+Math.floor(tile.size[k]/2))
+        go(step)
+      }
+    }
+    $('detail').textContent=evidence?[
+      ...(evidence.branches?['Detailed trees · baseline, repeat, trial   '+evidence.branches.values.join(' / '),
+        'shortfall '+evidence.branches.lost]:[]),
+      'peak change against both '+pct(evidence.most.score),
+      'peak edge loss '+pct(Math.max(0,evidence.softest.contrast)),
+      ...evidence.issues.map(x=>'check '+x)
+    ].join('  ·  '):d?'Three-way check unavailable · '+d.errors.join(' · '):'Baseline repeat'
     $('numbers').replaceChildren()
     for(const [key,name] of Object.entries({mae:'Frame error',worstTile:'Worst local area',temporal:'Motion error',worstTemporalTile:'Worst motion area',hot:'Hot pixels'})){
       const cell=make('div',undefined,'metric')

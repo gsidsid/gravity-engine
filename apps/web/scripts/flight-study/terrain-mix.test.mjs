@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Script} from 'node:vm'
 import {acceptContactDepth,mixSource} from './terrain-mix.mjs'
-import {packetRange,decodeMix,mixCoverage,terrainMix} from './terrain-mix-page.mjs'
+import {packetRange,decodeMix,mixCoverage,terrainMix,contactQuads} from './terrain-mix-page.mjs'
 import {compareSurfaces} from './hidden-page.mjs'
 
 test('release camera probe and original packet inspection serialize together',()=>{
@@ -78,6 +78,18 @@ test('histograms use jittered rays while exclusions require whole-packet bounds'
   assert.equal(a.groups['contact/without-ponds'],undefined)
 })
 
+test('contact model distinguishes a shared derivative group, a primitive boundary, and invisible terrain',()=>{
+  const eye=[1,0,0,0,0,0,1,0,0,1,0,0,10.15,1,8,1]
+  const mesh=[1,0,0,0,0,1,0,0,0,0,1,0,10,0,8,1]
+  const model=mask=>contactQuads(mask,1,[0,0,0,0],2,2,[1,1,0,0],[1,100],eye,mesh,[-2,2],[-2,2])
+  assert.deepEqual(model([1,1,1,1]),{total:4,outside:0,edges:0,pixelQuads:1,quads:2,stableQuads:2,
+    histogram:[0,0,1,0,0],lanesPerSample:2,lanesPerSampleWithoutEdges:2})
+  assert.equal(model([0,1,1,1]).quads,1)
+  assert.equal(model([-1,0,2,0]).total,0)
+  eye[12]+=10
+  assert.equal(model([1,1,1,1]).outside,4)
+})
+
 // Four indistinguishable GL calls, a tied pixel, a foreground object, a
 // controller touching the contact prepass and one fully hidden submesh.
 function fixture(change){
@@ -117,4 +129,27 @@ test('omissions retain depth oracle and full controls on held geometry',()=>{
   assert.deepEqual(stats.ablations[0].samples[0].map(s=>s.calls),[4,2,2,4])
   assert.throws(()=>fixture('depth'),/Final depth/)
   assert.throws(()=>fixture('material'),/Primed stock/)
+})
+
+test('a bad candidate is reported separately and later arms require a fresh stock control',()=>{
+  let active=0
+  const trials=['invalid','control','repeat'].map(mode=>({mode,samples:[],packets:[0],calls:1,strict:true}))
+  const before=globalThis.__terrainSwap
+  globalThis.__terrainSwap=gl=>({
+    trials,scan(){},draw(_k,_arm,send,args){return send.apply(gl,args)},
+    begin(log){assert.equal(active,0);active=1;if(log.mode==='invalid')throw Error('candidate rejected')},
+    end(){active=0},
+  })
+  try{
+    fixture()
+    assert.match(trials[0].error,/candidate rejected/)
+    assert.ok(trials.every(t=>t.restored))
+    assert.deepEqual(trials.slice(1).map(t=>t.samples[1].map(s=>s.arm)),[
+      ['trial','clone','clone','trial'],['clone','trial','trial','clone'],
+    ])
+    assert.equal(active,0)
+  }finally{
+    if(before)globalThis.__terrainSwap=before
+    else delete globalThis.__terrainSwap
+  }
 })

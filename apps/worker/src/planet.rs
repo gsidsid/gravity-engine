@@ -3,6 +3,7 @@
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
 mod body;
+mod close;
 mod exposure;
 pub(crate) use exposure::WeatherLevel;
 mod field;
@@ -1320,11 +1321,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     let w = drawing(input)?;
     if let Some(land) = &w.land {
         if detail {
-            let grid = land.relief(SPACING_M, RELIEF_M)?.window_at(
-                [east, south].map(|n| (n / 4.).round() * 4.),
-                &detail_offsets(),
-            )?;
-            Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
+            close::draw(&w, land, [east, south])
         } else {
             band(&w, land, 0..overview().len(), [0.; 2])
         }

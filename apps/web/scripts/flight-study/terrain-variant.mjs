@@ -6,7 +6,7 @@ export function selectVariant(p,mode){
   if(mode==='near')return Number.isFinite(p.farthest)&&p.farthest>=0&&p.farthest<319
   if(mode==='far')return p.charted&&Number.isFinite(p.nearest)&&p.nearest>421
   if(mode==='mild')return Number.isFinite(p.lowK)&&p.lowK>=277.5
-  if(mode==='frost-bounds')return p.variant==='ALPINE_TILE'
+  if(mode==='frost-bounds'||mode==='moss-sun')return p.variant==='ALPINE_TILE'
   return true
 }
 
@@ -55,24 +55,55 @@ export function variantSource(s,mode,flags=[]){
     after('if(mere.water>.5){',hit('open water'))
     s+='\nvoid main(){observeTerrain_();lumenMeta=vec4(uvec4(observed_,observed_>>8,observed_>>16,observed_>>24)&255u)/255.;}\n'
   }
+  else if(mode==='clump-bounds'||mode==='no-clumps'){
+    // A cell can win only when |d|<1. For either component and r=.2… .7,
+    // |f-.5+.7*ragged-o| <= .45 + r + (.7-r)*|ragged|.
+    // Round out by .01, intersect with the original 3 x 4 window and
+    // retain row-major ordering. No displaced candidate enters the search.
+    const start=s.indexOf('vec4 clumps('),end=s.indexOf('return top;',start)
+    if(start<0||end<0)throw Error('Unknown shader near clumps')
+    const old=s.slice(start,end)
+    const loop=old.slice(old.indexOf('for('),old.indexOf('vec2 h=lots(c+o);'))
+    const compact=old.replace(/\s/g,'')
+    if(loop.replace(/\s/g,'')!=='for(intk=0;k<12;k++){ivec2o=ivec2(k%3-1,k/3-1);'||
+      !compact.includes('floatr=fract(h.x*7.9);r=.2+.5*r*r;vec2d=(f-vec2(o)-.5-h*.9)/r+ragged;')||
+      !compact.includes('floatrise=1.-dot(d,d);if(rise<=0.)continue;'))
+      throw Error('Unexpected clump support '+old.slice(0,600))
+    const next=mode==='no-clumps'?old.slice(0,old.indexOf('{')+1)+'vec4 top=vec4(0.);':
+      old.replace(loop,`vec2 center_=f-.5+.7*ragged;
+  vec2 reach_=1.16+.5*max(abs(ragged)-1.,vec2(0.));
+  ivec2 lo_=clamp(ivec2(ceil(center_-reach_)),ivec2(-1),ivec2(1,2));
+  ivec2 hi_=clamp(ivec2(floor(center_+reach_)),ivec2(-1),ivec2(1,2));
+  for(int oy=lo_.y;oy<=hi_.y;oy++)for(int ox=lo_.x;ox<=hi_.x;ox++){
+    ivec2 o=ivec2(ox,oy);
+    `)
+    once(old,next)
+  }
   else if(mode==='dry')once('if(pooled>-.45){','if(false){')
   else if(mode==='near')once('if(woods>.015){','if(false){')
   else if(mode==='far'){
     once('float close=1.-smoothstep(110.,420.,range);','const float close=0.;')
     once('if(range<290.&&pebbledFrame.w>0.){','if(false){')
     once('if(shown_>0.){','if(false){')
-  }else if(mode==='mild')once('float yearly(){return 200.+127.5*lasting.w;}','float yearly(){return 277.5;}')
-  else if(mode==='frost-bounds'){
+  }else if(mode==='mild'||mode==='no-frost'){
+    // Babylon may start a new line after the semicolon. Match only the
+    // cold implementation and leave every other use of lasting.w intact.
+    const raw=s.match(/float\s+yearly\s*\(\s*(?:void)?\s*\)\s*\{\s*return\s+200\.\s*\+\s*127\.5\s*\*\s*lasting\.w\s*;\s*\}/g)
+    if(raw?.length!==1)throw Error('Unknown shader near yearly: '+s.match(/yearly\s*\([\s\S]{0,90}/)?.[0])
+    once(raw[0],'float yearly(){return 277.5;}')
+  }
+  else if(mode==='frost-bounds'||mode==='moss-sun'){
     // ALPINE_TILE proves snow and cracks are zero. Moss heights are then
     // always non-positive and cannot be lower than -.3*mound*full. At
     // px>=1.5 all gap tests hit, over stays zero and meet returns p.
-    once('if(form.full>0.){','if(form.full>0.&&footing<1.5){')
     once('float h=reliefAt(p,r,px),climb=dot(sun,n)/n.y,dark=0.;',
       'float climb=dot(sun,n)/n.y,dark=0.;')
     once('if(climb<.02)return 1.;',`if(climb<.02||.309*climb+.011>.301*r.mound*r.full)return 1.;
   float h=reliefAt(p,r,px);`)
     once('float t=.26*float(i*i)+.05;',`float t=.26*float(i*i)+.05;
     if(h+climb*t+.011>0.)break;`)
+    if(mode==='moss-sun')return s
+    once('if(form.full>0.){','if(form.full>0.&&footing<1.5){')
     // Keep the product order and the zero seed used by boils, including
     // when the second caller is evaluating the station's local material.
     once('float bare=smoothstep(-.03,.05,boils(home.p)+',
@@ -97,9 +128,7 @@ export function variantSource(s,mode,flags=[]){
     ${color}=vec4(0.);return;
   }`)
   }
-  else if(mode==='no-frost'){
-    once('float yearly(){return 200.+127.5*lasting.w;}','float yearly(){return 277.5;}')
-  }else if(mode==='no-chart')once('if(shown_>0.){','if(false){')
+  else if(mode==='no-chart')once('if(shown_>0.){','if(false){')
   else if(mode==='no-noise')once('float seen=1.-smoothstep(.3,.75,tread/cell);','float seen=0.;')
   else if(mode==='no-rock')once('face=rockAt(p,n,v,ddx,ddy,range,bare,broad,mid);','face=Rock(vec3(0.),0.,0.,.5,0.);')
   else if(mode==='no-roof')once('if(woods>.015){','if(false){')
@@ -127,7 +156,10 @@ export function installVariant(mode,target,selectVariant,variantSource){
   }
   window.__terrainSwap=(gl,stats)=>{
     const need=(v,why)=>{if(!v)throw Error(why)}
-    const log=stats.shader={mode,target,strict:mode!=='census'&&!mode.startsWith('no-'),programs:[],packets:[],calls:0,samples:[]}
+    const trials=mode.split(',').map(mode=>({mode,target,strict:mode!=='census'&&!mode.startsWith('no-'),
+      programs:[],packets:[],calls:0,samples:[]}))
+    if(trials.length===1)stats.shader=trials[0]
+    else stats.shaders=trials
     const pairs=new Map(),snapshots=[]
     const uniform=new Map([[gl.FLOAT,'1f'],[gl.FLOAT_VEC2,'2fv'],[gl.FLOAT_VEC3,'3fv'],[gl.FLOAT_VEC4,'4fv'],
       [gl.INT,'1i'],[gl.BOOL,'1i'],[gl.FLOAT_MAT3,'Matrix3fv'],[gl.FLOAT_MAT4,'Matrix4fv'],
@@ -136,8 +168,7 @@ export function installVariant(mode,target,selectVariant,variantSource){
       const input=programs.get(stock)
       need(input?.vs&&input?.fs,'No captured terrain program')
       const {vs,fs}=input
-      const flags=[],alternate=variantSource(fs,mode,flags),start=performance.now()
-      if(flags.length)log.flags=flags
+      const start=performance.now()
       const attrs=[]
       for(let j=0;j<gl.getProgramParameter(stock,gl.ACTIVE_ATTRIBUTES);j++){
         const {name}=gl.getActiveAttrib(stock,j)
@@ -145,25 +176,32 @@ export function installVariant(mode,target,selectVariant,variantSource){
       }
       function link(fragment){
         const next=gl.createProgram()
-        for(const [type,text] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fragment]]){
-          const shader=gl.createShader(type)
-          send.call(gl,shader,text)
-          gl.compileShader(shader)
-          need(gl.getShaderParameter(shader,gl.COMPILE_STATUS),gl.getShaderInfoLog(shader))
-          attach.call(gl,next,shader)
-          gl.deleteShader(shader)
-        }
-        for(const [name,i] of attrs)if(i>=0)gl.bindAttribLocation(next,i,name)
-        gl.linkProgram(next)
-        need(gl.getProgramParameter(next,gl.LINK_STATUS),gl.getProgramInfoLog(next))
-        need(!gl.getProgramParameter(next,gl.ACTIVE_UNIFORM_BLOCKS),'Requires UBO mirroring')
-        for(let j=0;j<gl.getProgramParameter(next,gl.ACTIVE_ATTRIBUTES);j++){
-          const {name}=gl.getActiveAttrib(next,j)
-          need(gl.getAttribLocation(next,name)===gl.getAttribLocation(stock,name),'Changed input '+name)
-        }
-        return next
+        try{
+          for(const [type,text] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fragment]]){
+            const shader=gl.createShader(type)
+            try{
+              send.call(gl,shader,text)
+              gl.compileShader(shader)
+              need(gl.getShaderParameter(shader,gl.COMPILE_STATUS),gl.getShaderInfoLog(shader))
+              attach.call(gl,next,shader)
+            }finally{gl.deleteShader(shader)}
+          }
+          for(const [name,i] of attrs)if(i>=0)gl.bindAttribLocation(next,i,name)
+          gl.linkProgram(next)
+          need(gl.getProgramParameter(next,gl.LINK_STATUS),gl.getProgramInfoLog(next))
+          need(!gl.getProgramParameter(next,gl.ACTIVE_UNIFORM_BLOCKS),'Requires UBO mirroring')
+          for(let j=0;j<gl.getProgramParameter(next,gl.ACTIVE_ATTRIBUTES);j++){
+            const {name}=gl.getActiveAttrib(next,j)
+            need(gl.getAttribLocation(next,name)===gl.getAttribLocation(stock,name),'Changed input '+name)
+          }
+          for(let i=0;i<gl.getProgramParameter(next,gl.ACTIVE_UNIFORMS);i++){
+            const {name}=gl.getActiveUniform(next,i)
+            need(gl.getUniformLocation(stock,name),'Unbound new uniform '+name)
+          }
+          return next
+        }catch(e){gl.deleteProgram(next);throw e}
       }
-      const copies=[link(fs),link(alternate)],bindings=[]
+      const copies=[link(fs)],bindings=[]
       for(let j=0;j<gl.getProgramParameter(stock,gl.ACTIVE_UNIFORMS);j++){
         const {name,size,type}=gl.getActiveUniform(stock,j),kind=uniform.get(type)
         need(kind,'Unsupported uniform '+name)
@@ -175,31 +213,49 @@ export function installVariant(mode,target,selectVariant,variantSource){
           bindings.push({from,to,n,set,matrix:kind.startsWith('Matrix')})
         }
       }
-      for(const p of copies)for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
-        const {name}=gl.getActiveUniform(p,i)
-        need(gl.getUniformLocation(stock,name),'Unbound new uniform '+name)
+      const controlMs=performance.now()-start
+      function prepare(log){
+        if(copies.length>1)return
+        const flags=[],alternate=variantSource(fs,log.mode,flags),then=performance.now()
+        if(flags.length)log.flags=flags
+        copies.push(link(alternate))
+        for(const b of bindings)b.to[1]=gl.getUniformLocation(copies[1],b.n)
+        log.programs.push({bytes:fs.length,controlMs,linkMs:performance.now()-then,attrs,uniforms:bindings.length,
+          omitted:bindings.filter(b=>!b.to[1]).map(b=>b.n)})
       }
-      log.programs.push({bytes:fs.length,linkMs:performance.now()-start,attrs,uniforms:bindings.length,
-        omitted:bindings.filter(b=>!b.to[1]).map(b=>b.n)})
-      return {stock,copies,bindings}
+      return {stock,copies,bindings,prepare}
     }
     return {
-      log,
+      trials,
       scan(k,p){
         const selected=target==='ALPINE_CONTACT'?p.contact&&p.variant==='ALPINE_TILE':
           target==='all'||p.variant===target
-        if(!selected||!selectVariant(p,mode))return
+        if(!selected||!trials.some(t=>selectVariant(p,t.mode)))return
         const stock=gl.getParameter(gl.CURRENT_PROGRAM)
         if(!pairs.has(stock))pairs.set(stock,build(stock))
         const pair=pairs.get(stock)
         const values=pair.bindings.map(b=>gl.getUniform(stock,b.from))
-        snapshots[k]={pair,values}
-        log.calls++
-        if(!log.packets.includes(p.id))log.packets.push(p.id)
+        snapshots[k]={pair,values,p,active:false}
+      },
+      begin(log){
+        for(const entry of snapshots){
+          if(!entry||!selectVariant(entry.p,log.mode))continue
+          log.calls++
+          if(!log.packets.includes(entry.p.id))log.packets.push(entry.p.id)
+          entry.pair.prepare(log)
+          entry.active=true
+        }
+      },
+      end(){
+        for(const entry of snapshots)if(entry)entry.active=false
+        for(const pair of pairs.values())if(pair.copies.length>1){
+          gl.deleteProgram(pair.copies.pop())
+          for(const b of pair.bindings)b.to.length=1
+        }
       },
       draw(k,arm,call,args){
         const found=snapshots[k]
-        if(!found||arm<0)return call.apply(gl,args)
+        if(!found?.active||arm<0)return call.apply(gl,args)
         const {pair:{stock,copies,bindings},values}=found
         gl.useProgram(copies[arm])
         try{

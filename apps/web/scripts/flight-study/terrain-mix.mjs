@@ -6,7 +6,7 @@ import {parseArgs} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {source,estimate} from './hidden-cost.mjs'
 import {recordAlpine} from './terrain-alpine.mjs'
-import {packetRange,decodeMix,mixCoverage,terrainMix} from './terrain-mix-page.mjs'
+import {packetRange,decodeMix,mixCoverage,terrainMix,contactQuads} from './terrain-mix-page.mjs'
 import {installVariant,selectVariant,variantSource} from './terrain-variant.mjs'
 
 // ContactDepth.seed leaves the depth image populated and the four colour
@@ -48,7 +48,7 @@ export function mixSource(options,at,omit,iterations){
       ${inspect}
       (${terrainMix})({scene,lumen,group,engine,gl,report,draw,clear,read,original,next,pack,healthy,
         compareSurfaces,signature,state:()=>({program:ids.get(program),depth,enabled:test,write}),w,h,all},
-        ${packetRange},${decodeMix},${mixCoverage},(m,c)=>trace.packets[inspect(m,c)],${JSON.stringify(omit)},${iterations})
+        ${packetRange},${decodeMix},${mixCoverage},(m,c)=>trace.packets[inspect(m,c)],${JSON.stringify(omit)},${iterations},${contactQuads})
     }`)+`;\n(${acceptContactDepth})(${at})`
 }
 
@@ -62,10 +62,13 @@ async function main(){
   const mode=v.mode??'timed',steps=Number(v.steps??120),warm=Number(v.warm??45),width=Number(v.width??1280)
   const at=Number(v.at??steps/(mode==='zoom'?4:2)),rounds=Number(v.rounds??2),timeout=Number(v.timeout??420000)
   const omit=v.omit?.split(',')??[]
-  const target=v.target??(v.shader==='census'?'ALPINE_CONTACT':'ALPINE_TILE')
-  if(v.shader==='census'&&target!=='ALPINE_CONTACT')throw Error('Census requires ALPINE_CONTACT')
-  if(v.shader&&(!['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
-     !['census','dry','near','far','mild','frost-bounds','control','no-material','no-frost','no-chart','no-noise','no-rock','no-roof'].includes(v.shader)))
+  const variants=v.shader?.split(',')??[]
+  const target=v.target??(variants.includes('census')?'ALPINE_CONTACT':'ALPINE_TILE')
+  if(variants.includes('census')&&target!=='ALPINE_CONTACT')throw Error('Census requires ALPINE_CONTACT')
+  if(variants.length&&(variants.length>8||variants.length!==new Set(variants).size||
+     !['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
+     variants.some(k=>!['census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','control',
+       'no-material','no-clumps','no-frost','no-chart','no-noise','no-rock','no-roof'].includes(k))))
     throw Error('Unsupported --shader or --target')
   const valid=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
   if(!out||!Object.hasOwn(query,site)||!['timed','zoom'].includes(mode)||v.lowStreet&&site!=='city'||
@@ -103,7 +106,12 @@ async function main(){
     const {report:r,gpu,frame:f}=log
     log.routeErrors.forEach(fail)
     r.errors.forEach(fail)
-    if(v.shader&&(!r.mix?.shader?.winners||r.mix.shader.samples.length!==1+rounds))fail('Missing shader comparison')
+    variants.forEach((mode,i)=>{
+      const trial=variants.length===1?r.mix?.shader:r.mix?.shaders?.[i]
+      if(trial?.error)fail(mode+': '+trial.error)
+      else if(trial?.mode!==mode||!trial.winners||!trial.restored||trial.samples.length!==(mode==='census'?2:1+rounds))
+        fail('Missing shader comparison '+mode)
+    })
     if(!r.done||!r.mix?.terrain||f?.index!==at||!f.active||!f.low||!f.whole||!f.tiles?.covered||
       f.theme!==(site==='dune'?'dune':'alpine')||f.mission!==options.query.split('&')[0]||
       !f.projection?.every(Number.isFinite)||!f.view?.every(Number.isFinite)||Math.abs(f.level-f.requested)>.001||
@@ -118,10 +126,12 @@ async function main(){
     await server.close()
     writeFileSync(join(out,'terrain-mix.json'),JSON.stringify(log,null,2))
     const m=log.report?.mix
+    const result=t=>({mode:t.mode,target:t.target,winners:t.winners,exact:t.exact,restored:t.restored,
+      deltas:t.samples[0]?.[1]?.delta,counts:t.counts,savings:t.counts||t.error?undefined:t.savings,error:t.error})
     console.log(JSON.stringify({site,mode,at,gpu:log.gpu,size:log.report?.size,covered:log.report?.covered,
-      shader:m?.shader&&{mode:m.shader.mode,target:m.shader.target,winners:m.shader.winners,exact:m.shader.exact,
-        deltas:m.shader.samples[0]?.[1]?.delta,counts:m.shader.counts,savings:m.shader.counts?undefined:m.shader.savings},
-      ambiguous:m?.ambiguous,winners:Object.fromEntries(Object.entries(m?.groups??{}).map(([k,t])=>[k,t.winners])),
+      shader:m?.shader&&result(m.shader),shaders:m?.shaders?.map(result),
+      ambiguous:m?.ambiguous,helpers:m?.packets.filter(p=>p.helpers).map(p=>p.helpers),
+      winners:Object.fromEntries(Object.entries(m?.groups??{}).map(([k,t])=>[k,t.winners])),
       omissions:m?.ablations.map(({key,wins,savings})=>({key,wins,savings})),errors:log.errors}))
     if(log.errors.length)process.exitCode=1
   }

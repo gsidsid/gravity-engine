@@ -65,7 +65,7 @@ test('stable near ordering retains painter ties, contact slot, and separate cano
 
 // Mock the two real queues with three indistinguishable draw calls. Force
 // in-place sorting and a stock tie, so failing to reset between arms shows up.
-function replay({order,prepass=false,ignoreOrder=false}={}){
+function replay({order,prepass=false,ignoreOrder=false,liveWalls=false,contact=0,omit=false,badCount=false}={}){
   const main={},camera={globalPosition:{x:0,y:0,z:0}}
   const lumen={drawing:true,wide:false,targets:{main,w:2,h:1}}
   let tick=0,depthClears=0,prepasses=0,prepared=0
@@ -79,12 +79,39 @@ function replay({order,prepass=false,ignoreOrder=false}={}){
     clearBufferfv(k){if(k===4)depthClears++},readBuffer(){},readPixels(...args){args.at(-1)[3]=1},
     drawElements(){tick++},useProgram(){},
   }
+  let color=true
   const engine={_gl:gl,_currentEffect:{defines:'#define TILED'},_currentRenderTarget:main,
-    stopRenderLoop(){},wipeCaches(){},setColorWrite(){},applyStates(){}}
+    stopRenderLoop(){},wipeCaches(){},setColorWrite(v){color=v},getColorWrite(){return color},applyStates(){}}
+  if(liveWalls){
+    gl.TRIANGLES=4
+    gl.drawElementsInstanced=()=>{tick++}
+    lumen.contactDepth={draws:55}
+    lumen.wallDepth={draws:19,seed(s,e,q){
+      assert.equal(s,scene)
+      assert.equal(e,engine)
+      assert.equal(q,group._opaqueSubMeshes)
+      e.setColorWrite(false)
+      gl.colorMask(false,false,false,false)
+      gl.drawElementsInstanced(4,badCount?9:6,2,0,3)
+      this.draws++
+      e.setColorWrite(true)
+      gl.colorMask(true,true,true,true)
+      return true
+    }}
+  }
   const part=x=>({
     getMesh:()=>({name:'Ground 0:'+x+':0',getBoundingInfo:()=>({terrainFloor:-1,
       boundingBox:{minimumWorld:{x,z:0},maximumWorld:{x:x+1,y:0,z:1}}})}),
-    render(){lumen.wide=true;gl.drawElements(4,6,2,0);visits.at(-1).push(x)},
+    render(){
+      lumen.wide=true
+      if(liveWalls){
+        gl.useProgram(x)
+        engine._currentEffect.defines=x===10?'#define WALL_PANES':'#define TILED'
+      }
+      if(liveWalls&&x===10)gl.drawElementsInstanced(4,6,2,0,3)
+      else gl.drawElements(4,6,2,0)
+      visits.at(-1).push(x)
+    },
   })
   const group={render(){},_opaqueSubMeshes:{length:2,data:[part(10),part(2)]},_alphaTestSubMeshes:{length:1,data:[part(1)]},
     _depthOnlySubMeshes:{length:0},_opaqueSortCompareFn:()=>0,
@@ -97,15 +124,21 @@ function replay({order,prepass=false,ignoreOrder=false}={}){
     _renderAlphaTest(q){q.data[0].render()},
   }
   const scene={activeCamera:camera,renderingManager:{getRenderingGroup:()=>group},getEngine:()=>engine,
-    clearColor:{r:0,g:0,b:0},resetCachedMaterial(){},render(){group.render()}}
+    clearColor:{r:0,g:0,b:0},resetCachedMaterial(){},render(){
+      if(liveWalls){
+        if(!omit)lumen.wallDepth.draws++
+        lumen.contactDepth.draws+=contact
+      }
+      group.render()
+    }}
   const window={__afterFlightFrame(){},__routeLog:{frames:[{}]}}
   if(prepass)window.__terrainDepth=({gl})=>{
     prepared++
     return ()=>{prepasses++;gl.drawElements(4,3,2,0)}
   }
   const pack=()=>out=>new Float32Array(out.buffer).set([.3,.4])
-  runInNewContext('('+hiddenPage.toString()+')({site:"forest",rounds:1,order,at:1},pack,compareSurfaces,orderPlan,tileNear)',
-    {window,performance:{now:()=>tick},pack,compareSurfaces,orderPlan,tileNear,order})
+  runInNewContext('('+hiddenPage.toString()+')({site:liveWalls?"city":"forest",liveWalls,rounds:1,order,at:1},pack,compareSurfaces,orderPlan,tileNear)',
+    {window,performance:{now:()=>tick},pack,compareSurfaces,orderPlan,tileNear,order,liveWalls})
   window.__afterFlightFrame({scene,camera,lumen,canvas:{dataset:{state:'ready'}}})
   scene.render()
   return {report:window.__hidden,visits,depthClears,prepasses,prepared}
@@ -138,6 +171,26 @@ test('measured prepass draws cost time, start from clear depth and stay outside 
   assert.equal(estimate(report).meanSavedMs,-1)
   assert.equal(replay().depthClears,3)
   assert.match(replay({order:'tiles',prepass:true}).report.errors.join(),/combine/)
+})
+test('live walls require the untouched release seed and repeat the real masked draw without contact',()=>{
+  const {report,depthClears}=replay({liveWalls:true})
+  assert.equal(report.exact,true,report.errors.join())
+  assert.equal(report.productionSeeds.walls,1)
+  assert.equal(report.productionSeeds.contact,0)
+  assert.equal(depthClears,6)
+  assert.deepEqual(Array.from(report.samples,s=>s.wallSeeds),[0,1,0,1,1,0])
+  assert.equal(estimate(report).meanSavedMs,-1)
+  for(const tamper of [
+    r=>r.productionSeeds.contact=1,r=>r.productionSeeds.walls=0,r=>r.samples[4].wallSeeds=0,
+    r=>r.samples[2].wallSeeds=1,r=>r.families.WALL_PANES=0,
+  ]){
+    const forged=structuredClone(report)
+    tamper(forged)
+    assert.throws(()=>estimate(forged))
+  }
+  assert.match(replay({liveWalls:true,contact:1}).report.errors.join(),/Overlapping/)
+  assert.match(replay({liveWalls:true,omit:true}).report.errors.join(),/No live wall draws/)
+  assert.match(replay({liveWalls:true,badCount:true}).report.errors.join(),/outside ordinary wall/)
 })
 test('serialized routes intercept only the selected main pose and fail closed on unexpected queue types',()=>{
   for(const [site,lowStreet] of [['city',false],['city',true],['forest',false],['dune',false]]){

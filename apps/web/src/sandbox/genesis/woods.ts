@@ -12,6 +12,8 @@ import { few, firstHabits, fullness, levels, most, stalks, type Far, type Tree }
 import type { Reply, Request } from './far.worker'
 import { WoodPackets } from './woodPackets'
 import { woodStrips } from './woodStrips'
+import { woodStaging } from './woodStaging'
+import { branchPriority, forwardFlight } from './woodPriority'
 import { across, bodyRoom, boughQuads, branchCell, bundles, grownBit, handover, mayShowWood, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
@@ -213,6 +215,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
+  const approach = forwardFlight(), prioritize = branchPriority(limbRoom)
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
@@ -245,6 +248,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     if (sorting || (ordered && requested && covers(requested, ahead / 2, 0.12, turn / 2)
       && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
     const now = snapshot()
+    approach.post(now, requested, scene.activeCamera?.globalPosition)
     sorting = passage(now, requested)
     requested = now
     stats.sorting = true
@@ -344,7 +348,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
     branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0,
-    atlasWrites: 0, atlasSlots: 0, atlasBytes: 0 }
+    atlasWrites: 0, atlasSlots: 0, atlasBytes: 0, prioritized: 0, atlasTransfers: 0 }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -396,9 +400,26 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     s.of.set(id, slot)
     return slot
   }
+  // Between camera turns several replies can publish hundreds of small
+  // rectangles. Copy out of the reusable worker strips immediately, then
+  // transfer a single buffer before publishing any of their slot links.
+  let stage: ReturnType<typeof woodStaging>, considered = false
+  function stageReady() {
+    if (considered || engine.getRenderingCanvas()?.dataset?.state !== 'ready') return
+    const body = bodies.getInternalTexture(), limb = limbs.getInternalTexture()
+    if (!body || !limb) return
+    considered = true
+    stage = woodStaging(engine, [body, limb], (count, _, staged) => {
+      stats.atlasTransfers += staged ? 1 : count
+    })
+  }
   const send = (atlas: RawTexture) =>
     (data: Uint8Array | Uint32Array, x: number, y: number, width: number, height: number) => {
-      engine.updateTextureData(atlas.getInternalTexture()!, data, x, y, width, height)
+      if (stage) stage.write(atlas === bodies ? 0 : 1, data, x, y, width, height)
+      else {
+        engine.updateTextureData(atlas.getInternalTexture()!, data, x, y, width, height)
+        stats.atlasTransfers++
+      }
       stats.atlasWrites++
       stats.atlasBytes += data.byteLength
     }
@@ -513,6 +534,22 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       branching.add(id)
       const n = near.of.get(id)
       if (n !== undefined) near.used[n] = clock
+    }
+    // A full batch still awaiting service can leave the nearest visible
+    // branches behind the rim kept ready for a turn. Change only the order
+    // of unserved branch requests, after protecting the complete selection.
+    const next = eye && eye === sorting && !source && asked.size >= batch ? approach.at(latest) : undefined
+    const planes = latest.edges
+    if (next && planes) {
+      const pixel = grain()
+      const order = prioritize(wanted, branching, near.of, asked, id => {
+        const { r, k } = read(id), h = r[k + 3]
+        const a = r[k] - next.x, b = r[k + 1] - next.y, c = r[k + 2] - next.z
+        const end = natives[r[k + 7]].form === 'boughs' ? branchEnd(h, pixel) : handover.open[1]
+        return a * a + b * b + c * c < (end + 14) ** 2 && !misses(planes, a, b + .5 * h, c, .75 * h)
+      })
+      if (order !== wanted) stats.prioritized++
+      wanted = order
     }
     ask()
   }
@@ -645,6 +682,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     stats,
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
+      if (!source) stageReady()
+      stage?.flush()
       const reveal = planting !== progress || elapsed !== since
       if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
@@ -741,6 +780,10 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       listed.dispose()
       for (const r of rings) r.stream.dispose()
       residents.delete(stands)
+      // A replacement inherits the same texture objects. Commit any
+      // final replies even if the retiring chart never drew again.
+      if (resident.handoff) stage?.flush()
+      stage?.dispose()
       if (source) {
         if (source.handoff === inherit) source.handoff = undefined
         source = undefined

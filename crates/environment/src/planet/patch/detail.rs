@@ -189,6 +189,31 @@ impl Relief<'_> {
     /// are integer cell counts from the snapped centre. Varying the stride
     /// changes the triangle density without changing the sampled vertices.
     pub fn window_at(self, center_m: [f64; 2], offsets: &[i32]) -> Result<Detail, String> {
+        self.write_window(
+            center_m,
+            offsets,
+            |east, south| Detail {
+                east_m: east.to_vec(),
+                south_m: south.to_vec(),
+                samples: Vec::with_capacity(east.len() * south.len()),
+            },
+            |_, _, _| false,
+            |grid, _, sample| grid.samples.push(sample),
+        )
+    }
+
+    /// Stream the same row-major samples directly to a consumer. After seeing
+    /// the validated axes, it can supply already known vertices by column and
+    /// row. All others go to `put` with their linear index. Reuse is valid only
+    /// for identical coordinates in the same relief on the very same patch.
+    pub fn write_window<T>(
+        self,
+        center_m: [f64; 2],
+        offsets: &[i32],
+        begin: impl FnOnce(&[f64], &[f64]) -> T,
+        mut reuse: impl FnMut(&mut T, usize, usize) -> bool,
+        mut put: impl FnMut(&mut T, usize, Surface),
+    ) -> Result<T, String> {
         if !(3..=513).contains(&offsets.len())
             || offsets.windows(2).any(|pair| pair[0] >= pair[1])
             || !offsets.contains(&0)
@@ -208,7 +233,7 @@ impl Relief<'_> {
         };
         let east_m = axis(center_m[0])?;
         let south_m = axis(center_m[1])?;
-        let mut samples = Vec::with_capacity(east_m.len() * south_m.len());
+        let mut target = begin(&east_m, &south_m);
         // A dense close tile samples the same parent cells repeatedly.
         // Resolve their integer addresses once and share the exact four
         // corners, including the one-cell rim used to derive normals.
@@ -227,33 +252,30 @@ impl Relief<'_> {
                 && (hi[1] - lo[1] + 1) as usize <= zs.len()
                 && let Some(grid) = l.rim(lo, hi)
             {
-                for (&z, &j) in south_m.iter().zip(&zs) {
-                    for (&x, &i) in east_m.iter().zip(&xs) {
+                for (row, (&z, &j)) in south_m.iter().zip(&zs).enumerate() {
+                    for (col, (&x, &i)) in east_m.iter().zip(&xs).enumerate() {
+                        if reuse(&mut target, col, row) {
+                            continue;
+                        }
                         let k = (j - lo[1]) as usize * width + (i - lo[0]) as usize;
                         let cell = Cell {
                             low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
                             size: [l.cell; 2],
                             corners: [grid[k], grid[k + 1], grid[k + width], grid[k + width + 1]],
                         };
-                        samples.push(self.interpolate(x, z, cell));
+                        put(&mut target, row * east_m.len() + col, self.interpolate(x, z, cell));
                     }
                 }
-                return Ok(Detail {
-                    east_m,
-                    south_m,
-                    samples,
-                });
+                return Ok(target);
             }
         }
-        for &z in &south_m {
-            for &x in &east_m {
-                samples.push(self.vertex(x, z)?);
+        for (row, &z) in south_m.iter().enumerate() {
+            for (col, &x) in east_m.iter().enumerate() {
+                if !reuse(&mut target, col, row) {
+                    put(&mut target, row * east_m.len() + col, self.vertex(x, z)?);
+                }
             }
         }
-        Ok(Detail {
-            east_m,
-            south_m,
-            samples,
-        })
+        Ok(target)
     }
 }

@@ -289,10 +289,22 @@ vec2 meet(vec2 p,vec3 v,vec3 n,Hewn r,float px){
 // Sunlight past the ridges on the way to a place.
 float past(vec2 p,vec3 n,Hewn r,float px){
   px=max(px,.36);
+#ifdef ALPINE_TILE
+  // No snow or cracks. Every sample lies between -.3*mound*full
+  // and zero. If even the lowest point clears the tallest neighbour
+  // at t=.31, none of the four sun samples can shade it. Round outwards.
+  float climb=dot(sun,n)/n.y,dark=0.;
+  if(climb<.02||.309*climb+.011>.301*r.mound*r.full)return 1.;
+  float h=reliefAt(p,r,px);
+#else
   float h=reliefAt(p,r,px),climb=dot(sun,n)/n.y,dark=0.;
   if(climb<.02)return 1.;
+#endif
   for(int i=1;i<=4;i++){
     float t=.26*float(i*i)+.05;
+#ifdef ALPINE_TILE
+    if(h+climb*t+.011>0.)break;
+#endif
     dark=max(dark,(reliefAt(p+sun.xz*t,r,max(px,.03*t))-h-climb*t-.012)/(.02+.05*t));
   }
   return 1.-sat(dark);

@@ -122,7 +122,7 @@ export function orderPlan(order,stock){
 // At the selected pose only, run the main camera's real rendering group.
 // Neither material uploads nor any other mutated state escape this page.
 // Nothing follows the experiment except the fixture's route telemetry.
-export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,orderPlan,tileNear){
+export function hiddenPage({at,rounds,site,order,liveWalls},depthReader,compareSurfaces,orderPlan,tileNear){
   const report=window.__hidden={at,rounds,samples:[],errors:[]}
   const check=(ok,s)=>{if(!ok)throw Error(s)}
   const stop={}
@@ -136,8 +136,11 @@ export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,or
     const group=scene.renderingManager.getRenderingGroup(0)
     check(group&&typeof group.render==='function','Missing default rendering group')
     const render=group.render,frame=scene.render
+    let wallStart=0,contactStart=0
     scene.render=function(...args){
       if(report.done)return
+      wallStart=lumen.wallDepth?.draws??0
+      contactStart=lumen.contactDepth?.draws??0
       try{return frame.apply(this,args)}
       catch(e){
         if(e!==stop)throw e
@@ -155,6 +158,16 @@ export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,or
       try{
         check(!args[0]&&args[5]!==false&&args[6]!==false,'Unexpected custom or partial group')
         check(group._opaqueSubMeshes.length&&group._depthOnlySubMeshes.length===0,'Unexpected opaque/depth-only queue')
+        // Count the unaltered release path, before any replay, readback,
+        // shader substitution or mask change in this terminal group.
+        const walls=(lumen.wallDepth?.draws??0)-wallStart,contact=(lumen.contactDepth?.draws??0)-contactStart
+        report.productionSeeds={walls,contact}
+        check(!(walls&&contact),'Overlapping depth seeds')
+        if(liveWalls){
+          report.liveWalls=true
+          check(site==='city'&&!order&&!window.__terrainDepth&&!window.__cityMaterialStudy,'Combined wall depth study')
+          check(walls>0&&!contact,'No live wall draws in the release frame')
+        }
         run(scene,lumen,group,engine,gl)
       }catch(e){report.errors.push(e.stack||String(e))}
       throw stop
@@ -285,8 +298,15 @@ export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,or
     tap('depthMask',value=>write=value)
     tap('enable',value=>{if(value===gl.DEPTH_TEST)test=true})
     tap('disable',value=>{if(value===gl.DEPTH_TEST)test=false})
+    let seedCalls,masked=false
+    if(liveWalls)tap('colorMask',(...values)=>masked=values.every(v=>!v))
     for(const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
       tap(name,(...args)=>{
+        if(seedCalls){
+          check(name==='drawElementsInstanced'&&args[0]===gl.TRIANGLES&&args[1]>0&&args[4]>0&&
+            depth===gl.LEQUAL&&test&&write&&masked&&!engine.getColorWrite()&&!lumen.wide,'Invalid live seed draw')
+          seedCalls.push(args)
+        }
         if(!tracking)return
         if(!ids.has(program)){
           const effect=engine._currentEffect
@@ -350,15 +370,48 @@ export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,or
     check(nearest<farthest&&materials,'Empty or constant depth/material proof')
     check(covered&&report.lequal&&count&&families.TILED,'Missing ground, depth or LEQUAL evidence')
     if(site==='city')check(families.CITY_OPAQUE||families.WALL_PANES||families.CITY_SHAPES,'No city draws')
+    // The real group may sort its queue in place. Compare the multiset of
+    // seed draws with the original wall arguments, without requiring order.
+    const walls=liveWalls?signature.filter(row=>row[0]==='drawElementsInstanced'&&
+      row[2]===gl.LEQUAL&&row[3]&&row[4]&&row[5]&&
+      Array.from(ids.values())[row[1]].label==='WALL_PANES').map(row=>row.slice(6).join()):[]
+    if(typeof window.__cityMaterialStudy==='function'){
+      check(!order&&!prepass&&site==='city'&&families.WALL_PANES,'Missing or combined wall study')
+      const capture=()=>{
+        clear(false)
+        healthy()
+        count=0
+        const start=performance.now()
+        tracking=true
+        draw()
+        tracking=false
+        const sent=performance.now()
+        gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,endPixel)
+        const end=performance.now()
+        healthy()
+        check(count===signature.length&&mismatch===-1,'Changed wall study draw stream at '+mismatch)
+        read(next)
+        return {elapsedMs:end-start,submitMs:sent-start,calls:count}
+      }
+      return window.__cityMaterialStudy({gl,group,report,rounds,original,next,capture,compare:compareSurfaces})
+    }
     const prepare=resetOrder?.(),trial=order?'ordered':'primed'
     function sample(arm,warm=false){
       // Only the depth oracle may reuse the previous, verified depth.
-      clear(!prepass&&arm==='primed')
+      clear(!prepass&&!liveWalls&&arm==='primed')
       prepare?.(arm)
       healthy()
       count=0
+      const paid=liveWalls&&arm==='primed'
+      const calls=paid?[]:undefined,prior=liveWalls&&lumen.wallDepth.draws,contact=liveWalls&&lumen.contactDepth.draws
       const start=performance.now()
       if(prepass&&arm==='primed')prepass()
+      if(paid){
+        seedCalls=calls
+        check(lumen.wallDepth.seed(scene,engine,group._opaqueSubMeshes),'Live wall seed skipped')
+        seedCalls=undefined
+        check(!masked&&engine.getColorWrite(),'Seed left color writes off')
+      }
       tracking=true
       draw()
       const sent=performance.now()
@@ -367,8 +420,19 @@ export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,or
       const end=performance.now()
       healthy()
       read(next)
+      if(liveWalls){
+        check(lumen.contactDepth.draws===contact&&lumen.wallDepth.draws-prior===(calls?.length??0)&&
+          (!paid||calls.length===report.productionSeeds.walls),'Different live seed count')
+        const stock=walls.slice()
+        for(const args of calls??[]){
+          const index=stock.indexOf(args.join())
+          check(index>=0,'Live seed outside ordinary wall geometry')
+          stock.splice(index,1)
+        }
+      }
       const differing=compareSurfaces(original,next)
-      report.samples.push({arm,warm,calls:count,parts:order?cursor:undefined,elapsedMs:end-start,submitMs:sent-start,differing,mismatch})
+      report.samples.push({arm,warm,calls:count,parts:order?cursor:undefined,elapsedMs:end-start,submitMs:sent-start,differing,mismatch,
+        wallSeeds:liveWalls?calls?.length??0:undefined})
       if(order)check(cursor===report.ordering.stock.length,'Submesh invocation count changed')
       check(count===signature.length&&mismatch===-1,'Draw stream changed at '+mismatch+' ('+count+'/'+signature.length+')')
       check(!differing.some(Boolean),'Attachment mismatch '+differing.join(','))
