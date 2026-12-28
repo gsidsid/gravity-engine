@@ -3,6 +3,7 @@ import { intake, legend, pad, slab, weld } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { lineOne, arrow } from '../transfers/approachMarks'
 import { frost, jade, shade } from '../transfers/finishes'
+import { deice } from './landingDeck'
 import { hands, steel, tie, ochre, rim } from './section'
 
 const bank=-48, face=11.657
@@ -16,7 +17,7 @@ function lobby(d:Yard,y:number,upper:boolean) {
     const wall=s===1?d:inland(d,2*bank,0)
     if (!upper) {
       const [l,r]=[bank-6.485,bank+6.485]
-      d.t.face([[l,y,s*face],[l,y,s*41.427],[r,y,s*41.427],[r,y,s*face]],d.alum,up)
+      deice(d,()=>d.t.face([[l,y,s*face],[l,y,s*41.427],[r,y,s*41.427],[r,y,s*face]],d.alum,up))
     }
     for(const i of [-1,0,1]) {
       const a=bank+i*5.882
@@ -31,12 +32,14 @@ function lobby(d:Yard,y:number,upper:boolean) {
       11.326,.892,frost)
     // The continuous route marking passes between the two pairs of
     // outer legs. The clear floor in the central aisle is 4.8 m wide.
-    for(const q of sides) {
-      const u=bank+q*2.703
-      box(ochre,u,y+.014,s*26.147,.249,.028,26.394)
-      if(fine) for(let j=0;j<7;j++)
-        box(steel,u+q*.442,y+.018,s*(14.76+3.966*j),.211,.036,2.894)
-    }
+    deice(d,()=>{
+      for(const q of sides) {
+        const u=bank+q*2.703
+        box(ochre,u,y+.014,s*26.147,.249,.028,26.394)
+        if(fine)for(let j=0;j<7;j++)
+          box(steel,u+q*.442,y+.018,s*(14.76+3.966*j),.211,.036,2.894)
+      }
+    })
     if(!upper) {
       pad(d,bank,s*25.28,24.187,30.37,y+6.41,y+8.38,1.682,d.service,.263)
       for (const x of supports) {
@@ -138,7 +141,7 @@ export function tower(d:Yard,ground:number){
   core(d,ground)
   // The two galleries meet the ticket hall at X=-34. The bays supply
   // the carriage floor. No new face crosses the lift or its lower sump.
-  box(d.spine,bank,-1.914,0,28,3.828,80.632)
+  deice(d,()=>box(d.spine,bank,-1.914,0,28,3.828,80.632))
   for(const s of hands){
     const z=s*32.94
     for (const a of supports) {
@@ -147,7 +150,7 @@ export function tower(d:Yard,ground:number){
       box(rib,a,ground+5.056,z+s*4.422,6.03,1.176,1.827,.276)
       if(mid)box(d.feature,a,ground+4.937,z+s*5.303,4.729,.382,.249)
     }
-    box(d.alum,11.124,-1.824,s*29.331,90.248,3.648,22.624)
+    deice(d,()=>box(d.alum,11.124,-1.824,s*29.331,90.248,3.648,22.624))
     box(rib,-.078,-5.744,s*31.819,105.363,6.562,6.914,.818)
     box(d.service,-7.679,-6.118,s*18.993,56.337,5.136,4.682,.783)
     pad(d,-5.341,s*30.761,9.175,11.441,ground,-3.127,1.713,d.service,.331)

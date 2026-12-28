@@ -1,5 +1,6 @@
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
+import { trafficPaint } from '../citykit/mobility/trafficPaint'
 import { apron } from './apron'
 import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
@@ -81,7 +82,7 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  fleetGLSL
+  fleetGLSL + trafficPaint
 
 export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
@@ -320,8 +321,17 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       kind === 'metal'
         ? String.raw`
     #ifdef MOTOR_TRACTION
-      // The brake light carries the vehicle's number in steps of two.
-      fleetWear(floor(motorLights.y*.5+.25),lumenP,n,.5*(length(dpx)+length(dpy)),layer==${layers.enamel}&&metal<.5,albedo,rough,metal,ao);
+      // Negative lots are the public-road fleet. Keep the port's original
+      // dispatch lots and treatment on every dedicated apron vehicle.
+      float lot=floor(motorLights.y*.5+.25);
+      float pitch=.5*(length(dpx)+length(dpy));
+      bool painted=layer==${layers.enamel}&&metal<.5;
+      bool roadBody=painted&&kindOut<1.5&&dot(glow,glow)<.001;
+      #ifdef DIFFUSE
+        roadBody=roadBody&&vDiffuseUV.y<0.;
+      #endif
+      if(lot<0.)cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+      else fleetWear(lot,lumenP,n,pitch,painted,albedo,rough,metal,ao);
     #endif`
         : String.raw`
     if(siteN.y>.7){

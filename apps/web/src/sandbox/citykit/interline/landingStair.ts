@@ -1,7 +1,7 @@
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
 import { cast, intake, lamp, legend, slab, weld } from '../fabric/armour'
 import { bronze, frost, slip } from '../transfers/finishes'
-import { rail } from './landingDeck'
+import { deice, rail } from './landingDeck'
 import { flights } from './landingFlights'
 import { flight } from './portalFixtures'
 import { hands, ochre, steel } from './section'
@@ -12,16 +12,18 @@ import { hands, ochre, steel } from './section'
 function stair(d:Yard){
   const {box}=d
   const z=46.012
-  box(d.hull,-36.915,73.213,46.125,8.93,1.574,6.25)
+  deice(d,()=>box(d.hull,-36.915,73.213,46.125,8.93,1.574,6.25))
   rail(d,-41.279,49.093,-32.564,49.093,74)
   rail(d,-32.617,43.178,-32.617,44.743,74)
   rail(d,-32.65,47.256,-32.65,49.026,74)
   rail(d,-41.21,48.121,-41.21,49.041,74)
-  for(const u of flights)flight(d,u.right,u.left,u.bottom,u.top,z,2.416,16)
-  box(slip,-26.17,71.254,z,2,.372,2.481)
+  deice(d,()=>{
+    for(const u of flights)flight(d,u.right,u.left,u.bottom,u.top,z,2.416,16)
+    box(slip,-26.17,71.254,z,2,.372,2.481)
+  })
   for(const s of hands)rail(d,-27.146,z+1.14*s,-25.191,z+1.14*s,71.44)
   box(d.service,-26.3,70.818,44.972,.839,.708,5.64)
-  box(ochre,-37.164,74.015,z,5.48,.03,.191)
+  deice(d,()=>box(ochre,-37.164,74.015,z,5.48,.03,.191))
   slab(d,[-35.737,75.067,4.798,.628,.082],49.028,49.226,ink,.043)
   legend(d,'STAFF ONLY',-35.737,75.067,49.244,4.224,.418,frost)
 }
@@ -52,7 +54,7 @@ function valves(d:Yard,x:number,tag:string){
 export function inspection(d:Yard){
   const {box,mid,t,fine}=d
   stair(d)
-  box(slip,17.02,68.599,46.23,73.82,.562,6.18)
+  deice(d,()=>box(slip,17.02,68.599,46.23,73.82,.562,6.18))
   rail(d,-19.808,49.167,53.76,49.167,68.88)
   rail(d,53.796,43.44,53.796,49.039,68.88)
   rail(d,-19.766,47.286,-19.766,49.074,68.88)

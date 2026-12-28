@@ -4,6 +4,15 @@ import { inland } from '../harbours/reveal'
 import { frost, jade, shade } from '../transfers/finishes'
 import { hands, ochre, steel } from './section'
 
+// The airport transfer has three stacked passages. A single overhead
+// exposure map misses the two lower ones and the exposed repair walk.
+// Heat only the working surfaces and their markings, leaving canopies,
+// railings and machinery at ambient temperature.
+export function deice(d:Yard,draw:()=>void){
+  if(d.ice)d.g.heatedFloor(draw)
+  else draw()
+}
+
 // The outside toe key is buried in the walking course, below the post
 // feet. A small stepped corner sleeve allows adjacent rails to return.
 export function rail(d:Yard,a:number,z:number,b:number,v:number,y:number) {
@@ -27,7 +36,7 @@ function apron(d:Yard) {
   const {box,mid}=d
   pad(d,0,0,127.32,85.41,70.264,73.43,2.472,d.spine,.298)
   const top=(a:number,b:number,c:number,e:number) =>
-    box(d.hull,(a+b)/2,73.674,(c+e)/2,b-a,.652,e-c)
+    deice(d,()=>box(d.hull,(a+b)/2,73.674,(c+e)/2,b-a,.652,e-c))
   top(-64,-54.485,-43,43)
   top(-54.485,-41.515,-11.657,11.657)
   top(-41.515,-34,-43,43)

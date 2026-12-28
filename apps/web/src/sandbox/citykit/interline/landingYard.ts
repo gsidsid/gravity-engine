@@ -4,6 +4,7 @@ import { stationFrame } from '../harbours/expressway'
 import { returnWall } from '../harbours/reveal'
 import { gridRoof } from '../infrastructure/roofs/grid'
 import { frost, jade, shade } from '../transfers/finishes'
+import { deice } from './landingDeck'
 import { traction } from './landingPlant'
 import { hands, ochre, steel } from './section'
 
@@ -76,7 +77,7 @@ function gate(d:Yard){
     pad(d,27.779,z,.89,1.16,74,78.487,.161,d.service)
     box(steel,27.779,74.732,z,1.241,1.426,1.433,.134)
     box(k>0?jade:lamp,27.389,76.676,z,.224,1.327,.264)
-    box(ochre,42.847,74.016,2.576*k,34.883,.032,.188)
+    deice(d,()=>box(ochre,42.847,74.016,2.576*k,34.883,.032,.188))
     box(d.spine,27.691,74.435,k*9.447,.793,.87,10.204,.126)
     for(const u of [4.864,9.306,13.838]){
       box(rib,27.73,75.338,k*u,.253,1.706,.263)

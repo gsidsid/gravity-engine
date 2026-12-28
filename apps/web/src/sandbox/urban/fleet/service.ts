@@ -3,8 +3,10 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Route } from '../../citykit/mobility/lines'
 import type { PortRail } from '../../citykit/mobility/portway'
 import { bayPlaten } from '../../citykit/interline/bay'
+import { roadDemand, roadLot } from '../../citykit/mobility/trafficPaint'
 import type { Eye, Facilities } from '../../metropolis/intercity'
 import { webOf } from '../../light/web'
+import { advance } from '../../view/slices'
 import { Works } from '../../port/kit'
 import { portPaint } from '../../port/sheets'
 import { worksMesh } from '../../port/upload'
@@ -39,6 +41,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   mesh.isVisible=false
   mesh.parent=root
   const [radius,track] = road ? model>=pickup ? campRolling[model-pickup] : rolling[model] : [1,0]
+  const lot = road ? roadLot(theme,model) : 0
   let count=0, capacity=level===2 ? 4 : level===1 ? 12 : 24
   let matrices=new Float32Array(capacity*16)
   let phase=new Float32Array(road ? capacity*4 : 0)
@@ -84,7 +87,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       const j=count*4
       phase[j]=phase[j+1]=(p.wheel/radius)%tau
       demand[j]=track
-      demand[j+3]=p.number*2+p.brake
+      demand[j+3]=roadDemand(lot,p.number,p.brake)
     }
     count++
   }
@@ -136,7 +139,10 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   }
   for (const model of needed) accept(yield* build(model,0))
   const lighting = routes.length ? serviceLight(root) : undefined
-  let pending: ReturnType<typeof build> | undefined
+  function* commission(model:number,detail:Level){
+    accept(yield* build(model,detail))
+  }
+  let pending: ReturnType<typeof commission> | undefined
   let wanted=-1, next:Level=0, priority=Infinity
   let active:Alignment, view:Eye
   const draw=(p:Run)=>{
@@ -153,12 +159,18 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     const detail=d<near*near ? 2 : d<middle*middle ? 1 : 0
     const choices=fleetByType[model]
     if (d<188**2) choices[0].cast(active,p)
-    if(detail && !choices[detail] && !pending) {
-      const rank=d/(near*near)
+    // Prewarm before the exchange, without extending the draw ranges.
+    // A P1 train approaching at 47 m/s needs the cab, saloon and bogie.
+    // Allow 26 slices per prototype at 24 Hz even on the fallback path.
+    if(!pending) {
+      const lead=rail?164:lift?27:43
+      const request:Level=d<(near+lead)**2&&!choices[2]?2:
+        detail!==2&&d<(middle+lead)**2&&!choices[1]?1:0
+      const rank=request?d/(near*near):Infinity
       if(rank<priority) {
         priority=rank
         wanted=model
-        next=detail
+        next=request
       }
     }
     const batch=choices[detail] ?? choices[1] ?? choices[0]
@@ -167,10 +179,9 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   }
   return {
     update(time: number, eye: Eye) {
-      if(pending) {
-        const part=pending.next()
-        if(part.done) {accept(part.value); pending=undefined}
-      }
+      // Issue or collect one worker ticket per frame. Calling .next()
+      // directly disables tickets in the occlusion baker.
+      if(pending&&advance(pending,0))pending=undefined
       wanted=-1
       priority=Infinity
       view=eye
@@ -197,7 +208,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
           train.sample(time,Math.min(0,train.first-44),line.length,draw,draw)
         }
       }
-      if(wanted>=0 && !pending) pending=build(wanted,next)
+      if(wanted>=0 && !pending) pending=commission(wanted,next)
       for (const batch of batches) batch.finish()
       lighting?.finish()
     },
