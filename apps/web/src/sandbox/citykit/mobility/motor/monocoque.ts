@@ -1,4 +1,5 @@
 import { tractionFloor } from './pressworkFloor'
+import { drawnWing } from './pressingWing'
 import { type Car, sides, down, seal, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, type Coating, Y, dot, unit, sub, cross } from '../../../vessel/geometry'
 import { sheet, mix, nrm, black, rubber, edge, panel } from './die'
@@ -170,11 +171,14 @@ export function monocoque(b:Car,f:Frame) {
   const bottom=sill+(model===4?.074:.033)
   t.box(iron,[0,(height+bottom)*.5,(end+start)*.5],[2*wall,height-bottom,end-start-.055],b.mid?.021:0)
   for(const s of sides) {
-    span(b,f,s,start,rear-k,true,false)
-    wing(b,f,s,rear)
-    span(b,f,s,rear+k,front-k,false,false)
-    wing(b,f,s,front)
-    span(b,f,s,front+k,end,false,true)
+    if(b.mid&&model!==3)drawnWing(b,f,s,rib)
+    else {
+      span(b,f,s,start,rear-k,true,false)
+      wing(b,f,s,rear)
+      span(b,f,s,rear+k,front-k,false,false)
+      wing(b,f,s,front)
+      span(b,f,s,front+k,end,false,true)
+    }
     // Rails key into the axles and end impact cassettes. Their narrow
     // section leaves real daylight under the rockers and corner shields.
     t.box(black,[s*wall*.692,bottom+.067,0],[.157,.117,end-start+.114],b.mid?.027:0)
