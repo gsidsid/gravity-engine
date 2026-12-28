@@ -1,4 +1,4 @@
-name: Capital kerbeaves study
+name: Capital kerbstroke study
 on:
   workflow_dispatch:
 permissions:
@@ -38,26 +38,38 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sign
+      - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: Case
+          node tools/capital/dispatch/fleetcheck.mjs 0 4 2>&1|tee fleetcheck.txt
+      - name: Bumpers
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/stalls.mjs 2>&1|tee stalls.txt
-      - name: Ceiling
+          node tools/capital/dispatch/roadpress.mjs 0 4 2>&1|tee roadpress.txt
+      - name: Interiors
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/soffits.mjs > ceilings.txt 2>&1;tail -4 ceilings.txt
+          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
+      - name: Rolling
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
+      - name: Press
+        if: success() || failure()
+        shell: bash
+        run: |
+          SHEET=1 node tools/capital/dispatch/pressing.mjs 2>&1|tee pressing.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbeaves
+          name: kerbstroke
           retention-days: 2
           path: |
             *.txt
             *.png
+            *.jpg
+            pressing.png

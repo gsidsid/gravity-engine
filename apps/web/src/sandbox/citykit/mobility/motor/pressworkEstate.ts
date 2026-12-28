@@ -2,6 +2,8 @@ import { X, Y, Z, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { type Car, sides, steel, seal, iron } from '../../../urban/fleet/schedule'
 import { black, casting, cheek, hem, obsidian, panel, red, sheet } from './die'
+import { roll } from './pressingDie'
+import { estateSocket } from './pressingEstate'
 
 const anodised = metal.turned(0xd1ba91)
 const nickel = metal.satin(0x968c7a)
@@ -68,14 +70,14 @@ export function landau(b:Car) {
     if(!mid) continue
     // The cant rail sits on the liftback and lower sill, never through
     // the glazing. Short bright returns follow the tail lamp shoulder.
-    t.loft(b.ink,[
+    roll(b,b.ink,[
       [-2.329,.047,.041,.019,s*.706,1.002],
       [-2.107,.091,.073,.023,s*.788,1.064],
       [-1.907,.083,.098,.041,s*.778,1.364],
       [-1.781,.079,.076,.033,s*.745,1.558],
       [-1.569,.069,.047,.021,s*.685,1.662],
       [-1.321,.059,.039,.019,s*.694,1.679],
-    ],[0,0,0],[Z,X,Y])
+    ])
     hem(b,nickel,[[s*.761,1.033,-2.312],[s*.858,1.09,-2.085],
       [s*.834,1.423,-1.918],[s*.777,1.604,-1.779],[s*.718,1.672,-1.586]],.019,.025)
     const a:V=[s*.746,1.059,-2.204],c:V=[s*.768,1.409,-1.985]
@@ -105,31 +107,17 @@ export function prow(b:Car){
     [.066,1.166,.361,.127,.046],[.037,1.082,.352,.078,.031]])
   casting(b,1,nickel,[[.153,1.149,.296,.051,.023],[.055,1.172,.301,.047,.016],
     [.034,1.094,.315,.019,.008]])
-  t.loft(lacquer,[
+  if(!mid)t.loft(lacquer,[
     [1.394,.092,.019,.011,0,.985],[1.559,.097,.021,.014,0,1.005],
     [1.92,.072,.022,.011,0,.968],[2.163,.051,.018,.01,0,.895],
     [2.276,.033,.013,.007,0,.861],
   ],[0,0,0],[Z,X,Y])
   if(!mid)return
-  t.loft(anodised,[
-    [1.454,.021,.012,.007,0,1.002],[1.562,.019,.011,.006,0,1.021],
-    [1.913,.021,.009,.005,0,.986],[2.158,.015,.01,.005,0,.909],
-    [2.269,.012,.009,.004,0,.872],
-  ],[0,0,0],[Z,X,Y])
   // Flush forward scan housing between the inner lamp tips.
   casting(b,1,obsidian,[[.124,.188,.76,.096,.018],[.046,.153,.751,.061,.016]])
   t.pipe(anodised,[0,.753,2.391],[0,.753,2.414],.024,fine?16:8)
   t.pipe(black,[0,.753,2.406],[0,.753,2.419],.018,fine?16:8)
   for(const s of sides){
-    t.loft(b.ink,[
-      [1.476,.068,.025,.011,s*.498,.986],
-      [1.633,.097,.043,.027,s*.541,.983],
-      [1.926,.119,.044,.031,s*.557,.947],
-      [2.141,.094,.036,.021,s*.526,.897],
-      [2.289,.072,.025,.017,s*.449,.84],
-    ],[0,0,0],[Z,X,Y])
-    hem(b,nickel,[[s*.491,1.004,1.48],[s*.525,1.024,1.632],
-      [s*.539,.989,1.926],[s*.512,.932,2.141],[s*.431,.862,2.288]],.009,.016)
     for(const y of [.348,.384])
       t.beam(iron,[s*.026,y,2.411],[s*.507,y+.003,2.409],.017,.032,.003)
     if(!fine)continue
@@ -142,6 +130,7 @@ export function prow(b:Car){
 
 export function estateHardware(b:Car){
   const {t,mid,fine}=b
+  estateSocket(b)
   // An inverted airfoil and two fans of longitudinal fences form a
   // three-channel undertray. The aft edge nests beneath the reg plate.
   casting(b,-1,black,[[.452,1.498,.301,.154,.042],[.236,1.632,.278,.132,.041],
