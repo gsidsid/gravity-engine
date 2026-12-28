@@ -59,7 +59,7 @@ const sub=(a,b)=>a.map((x,i)=>x-b[i])
 const dot=(a,b)=>a.reduce((r,x,i)=>r+x*b[i],0)
 const touches=(a,b)=>a.low.every((v,i)=>v<=b.high[i]+.00012&&b.low[i]<=a.high[i]+.00012)
 const bounds=f=>({low:[0,1,2].map(k=>Math.min(...f.map(v=>v.low[k]))),high:[0,1,2].map(k=>Math.max(...f.map(v=>v.high[k])))})
-let jobs=0,flags=0,chars=0,runs=0,frames=0,triangles=0
+let jobs=0,flags=0,chars=0,runs=0,frames=0,triangles=0,sightlines=0
 function inspect(asset,theme,fine){
   const w=new Works(),g=w.g
   labels.length=carriers.length=0
@@ -155,7 +155,7 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
   assert.equal(b.g.idx.length,7*4*3)
   for(const asset of list)for(const fine of [false,true])inspect(asset,theme,fine)
 }
-console.log({jobs,flags,runs,chars,frames,triangles})
+console.log({jobs,flags,runs,chars,frames,triangles,sightlines})
 if(flags)process.exitCode=1
 
 // Focus the expensive phase on the insert, never the rest of the block.
@@ -186,6 +186,12 @@ function inspectFrame(g,frame,die,size,triangle,issues){
       else shared.set(id,t)
     }
     stock.push(t)
+  }
+  const screen=die.at(0,0,0)
+  for(const eye of [[x,1.65,z+4],[x+.95,1.65,z+2.2],[x-.95,1.65,z+2.2]]){
+    const hit=inSightline(stock,eye,screen,die.width,die.height)
+    sightlines++
+    if(hit)bad('readability from '+key(eye)+' blocked by '+key(hit.a))
   }
   const limits=bounds(stock)
   const rear=z-.068
@@ -218,4 +224,31 @@ function inspectFrame(g,frame,die,size,triangle,issues){
   for(const t of stock)if(loose.has(root(t))&&pins.some(q=>contact(q,t)))loose.delete(root(t))
   for(const t of loose)bad('unattached component near '+key(t.a))
   console.log('  carrier',die.text,key([x,y,z]),stock.length+' triangles',pins.length+' bearing facets')
+}
+
+// Clip every carrier triangle to the pyramid from the actual cast surface
+// to a public approach, even between letters. Do not sample isolated rays.
+function inSightline(stock,eye,screen,w,h){
+  const planes=[v=>v[2]-screen[2]-.00001]
+  for(const axis of [0,1])for(const sign of [-1,1])planes.push(v=>{
+    const t=(v[2]-screen[2])/(eye[2]-screen[2])
+    return (axis?h:w)*.5*(1-t)+sign*(v[axis]-screen[axis]-(eye[axis]-screen[axis])*t)
+  })
+  for(const face of stock){
+    if(face.high[2]<=screen[2])continue
+    let poly=[face.a,face.b,face.c]
+    for(const f of planes){
+      const cut=[]
+      let a=poly.at(-1),da=f(a)
+      for(const b of poly){
+        const db=f(b)
+        if((da<0)!==(db<0))cut.push(a.map((x,i)=>x+(b[i]-x)*da/(da-db)))
+        if(db>=0)cut.push(b)
+        a=b;da=db
+      }
+      poly=cut
+      if(!poly.length)break
+    }
+    if(poly.length>=3)return face
+  }
 }

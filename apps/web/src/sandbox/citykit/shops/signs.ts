@@ -122,14 +122,17 @@ function bridge(s:Seat,h:number) {
 // actual drains, outboard of the sealed, upward-facing light channel.
 function tray(s:Seat,h:number) {
   const {g,p,frame,edge,fine,climate}=s,cold=climate==='ice'
-  const post=cold?.73:.632, eye=-h*.5-.044, depth=cold?.142:.115
+  // Drop the nose below the ray to the bottom of the print from a
+  // 1.65 m eye 2.2 m out. Taller, deeper snow housings need more drop.
+  const drop=cold?.118:.076
+  const post=cold?.73:.632, eye=-h*.5-drop, depth=cold?.142:.115
   const outer=post+.042, pan=post-.167
   for(const hand of hands) {
     const x=hand*post
-    const c=p(x,-.013,.01)
-    if(fine)milled(g,edge,c,.078,h+.088,.023,.028,.002,3)
-    else g.box(edge,c,[.078,h+.088,.023])
-    g.box(frame,p(x,-.012,.024),[.053,h-.006,.018],fine?.003:0)
+    const c=p(x,.026-drop*.5,.01),rise=h+drop+.01
+    if(fine)milled(g,edge,c,.078,rise,.023,.028,.002,3)
+    else g.box(edge,c,[.078,rise,.023])
+    g.box(frame,p(x,.005-drop*.5,.024),[.053,h+drop-.04,.018],fine?.003:0)
     g.box(gasket,p(x,eye+.012,.022),[.069,.077,.028],fine?.002:0)
     g.box(edge,p(x,eye+.004,depth*.5+.011),[.061,.051,depth-.015],fine?.002:0)
     punch(s,p(hand*(pan+.074),eye-.016,(depth+.022)*.5),.154,depth-.029,.008,[X,Z,Y])

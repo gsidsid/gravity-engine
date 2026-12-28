@@ -1,5 +1,6 @@
 import { type Works, coat, tile, tau, up, carbon, steel, cream } from '../port/kit'
 import { slab } from '../port/fabrication'
+import { castText } from '../citykit/letterpress/cast.ts'
 import { add, mul, cross, type V } from '../vessel/geometry'
 import type { PortTheme } from './reserve'
 
@@ -11,10 +12,6 @@ export const finishes = {
   badlands: {shell:0xb88053,spine:0x513938,inset:0x775145,stripe:0xefba5d,light:0xffcf8a,beacon:tile.orange,sides:6},
 } as const
 export type Paint = (typeof finishes)[PortTheme]
-const digit = [0x3f,6,0x5b,0x4f,0x66,0x6d,0x7d,7,0x7f,0x6f]
-const strokes = [
-  [0,-1], [.53,-.5], [.53,.5], [0,1], [-.53,.5], [-.53,-.5], [0,0]
-]
 // Flush-cut chevrons and stencilled digits, legible even on the moving
 // floor and the inner face of the shutter. Coordinates follow the reader.
 export function ink(g:Works,at:V,right:V,down:V,w:number,h:number,color:number){
@@ -23,16 +20,11 @@ export function ink(g:Works,at:V,right:V,down:V,w:number,h:number,color:number){
 }
 export function number(g:Works,n:number,at:V,right:V,down:V,h:number,color=cream){
   const code = String(n).padStart(2,'0')
-  for(let i=0;i<code.length;i++) {
-    const start = add(at,mul(right,(i-.5)*h*.79))
-    const mask=digit[Number(code[i])]
-    for(let j=0;j<7;j++){
-      if(!(mask & (1<<j))) continue
-      const [x,y]=strokes[j]
-      const p=add(start,add(mul(right,x*h*.456),mul(down,y*h*.456)))
-      ink(g,p,right,down,h*(x?.114:.45),h*(x?.36:.104),color)
-    }
-  }
+  // Paint stays in the original surveyed plane, including on lift decks.
+  // The authority master supplies the counter openings in every rotation.
+  const paint=coat(color)
+  castText(g.g,'flight',code,1.387*h,1.016*h,paint,cross(down,right),
+    (u,v)=>add(at,add(mul(right,u),mul(down,-v))),0,paint,true)
 }
 
 const side:V=[1,0,0], south:V=[0,0,1]

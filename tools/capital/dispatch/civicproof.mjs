@@ -23,6 +23,15 @@ const { pressure } = await library('fabric/bastion.ts')
 const { commandYard, flightYard } = await library('fabric/command.ts')
 const { marketHall } = await library('civic/marketHall.ts')
 const { mono } = await library('mobility/mono.ts')
+const { landing } = await library('../urban/admiralty/apron/landings.ts')
+const { finish } = await library('../frontage/stock.ts')
+const { frames, stations } = await library('harbours/hullFrames.ts')
+const { axis } = await library('harbours/hullStock.ts')
+const { number:portNumber, floorNumber, finishes } = await library('../berths/markings.ts')
+const { carriage } = await library('../berths/carriage.ts')
+const { caisson } = await library('../berths/caisson.ts')
+const { transport } = await library('../berths/transport.ts')
+const { field } = await library('../berths/reserve.ts')
 
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const flags=new Set()
@@ -167,6 +176,113 @@ function noCover(g,name,[x,y,z],w,h) {
   }
 }
 
+// Inlay is a partition, not another painted surface on top of a floor.
+// Check every square metre against the 236 m bearing, including the centre
+// removed by plating() and filled separately by landing(). Check partial
+// overlap of the paint, ceramic keys and heater in the registration field.
+function inlay(theme,lod,s){
+  const w=new Works(),done=capture(w),d=flightYard(w,theme,lod)
+  const text=s<0?'U1':'U2',name=[theme,'skid',lod,text].join('/')
+  landing(d,s)
+  const g=w.g,parts=done(),x=s*196,z=443
+  const ink=[],near=[]
+  let area=0
+  for(let i=0;i<g.idx.length;i+=3){
+    const ids=g.idx.slice(i,i+3),[a,b,c]=ids.map(j=>v(g.pos,j))
+    const m=cross(sub(b,a),sub(c,a))
+    if(!(m[1]<-1e-12)||ids.some(j=>g.norm[3*j+1]<.999999))fail(name,'floor orientation')
+    if([a,b,c].some(p=>Math.abs(p[1])>1e-9||Math.abs(p[0]-x)>118.000001||
+        Math.abs(p[2]-356)>118.000001))fail(name,'stand extent')
+    area-=m[1]*.5
+    if([a,b,c].every(p=>Math.abs(p[0]-x)>19||Math.abs(p[2]-z)>11.6))continue
+    near.push(...ids)
+    if(w.uniforms.some(([a,b,process])=>process===finish.paint&&ids[0]>=a&&ids[0]<b))ink.push(...ids)
+  }
+  if(Math.abs(area-236*236)>.001)fail(name,'floor coverage '+area)
+  for(const hit of skins({pos:g.pos,idx:near},parts))fail(name,'registration '+hit)
+  casting({pos:g.pos,norm:g.norm,idx:ink},name,'flight',text,[x,0,z],top,29.2,18.17,0,true)
+  if(near.length/3>750)fail(name,'registration cost '+near.length/3)
+  console.log(name,'registration/total',near.length/3,g.idx.length/3,'area',area.toFixed(6))
+  physical++
+}
+
+// Reorient the sampled surface for a normal sight line. Restrict the
+// cargo frame to its own bay, as a camera between adjacent bulkheads.
+function view(g,b,test=()=>true){
+  const pos=[],idx=[]
+  for(let i=0;i<g.pos.length/3;i++){
+    const q=v(g.pos,i)
+    pos.push(dot(q,b[1]),dot(q,b[2]),dot(q,b[0]))
+  }
+  for(let i=0;i<g.idx.length;i+=3){
+    const keys=g.idx.slice(i,i+3)
+    if(keys.some(j=>test(v(pos,j))))idx.push(...keys)
+  }
+  return {pos,idx}
+}
+
+function berths(theme){
+  for(const lod of [0,1,2]){
+    for(const s of [-1,1])inlay(theme,lod,s)
+    if(theme!=='badlands')continue
+    const w=new Works()
+    frames(flightYard(w,theme,lod))
+    for(const [i,z] of stations.entries()){
+      const text='F0'+(i+1),label=theme+'/hold/'+lod+'/'+text
+      if(!lod){
+        if(w.g.pos.some((v,i)=>i%3===2&&Math.abs(v-z+7.66)<1e-8))fail(label,'distant badge')
+        continue
+      }
+      casting(w.g,label,'flight',text,[axis+.46,-159.63,z-7.51],back,16.28,5.83,.15,true)
+      noCover(view(w.g,back,v=>Math.abs(v[2]+z)<14),label,[-axis-.46,-159.63,7.66-z],16.28,5.83)
+      physical++
+    }
+  }
+  const {capital:c,pads,bays}=field(theme),p=finishes[theme]
+  const decal=(g,id,n,t,b,h)=>{
+    const code=String(n).padStart(2,'0')
+    return casting(g,theme+'/'+id+'/'+code,'flight',code,t,b,1.387*h,1.016*h,0,true)
+  }
+  for(let i=0;i<pads.length+bays.length;i++){
+    const w=new Works()
+    w.heatedFloor(()=>floorNumber(w,i+1,0,.16,0))
+    decal(w.g,'pad',i+1,[0,.16,0],top,16.8)
+    if(w.heated?.[0]?.[1]!==w.g.pos.length/3)fail(theme,'unheated pad number')
+    physical++
+  }
+  for(const s of [-1,1]){
+    const w=new Works(),b=[[0,1,0],[0,0,-s],[-s,0,0]]
+    portNumber(w,1,[0,0,0],b[1],mul(b[2],-1),22)
+    decal(w.g,'elevator',1,[0,0,0],b,22)
+  }
+  if(!c)return
+  for(const near of [false,true]){
+    const w=new Works()
+    carriage(w,c,p,0,near)
+    decal(w.g,'shutter',4,[0,4.53,0],top,83)
+    noCover(view(w.g,top),theme+'/shutter/'+(+near),[0,0,4.53],1.387*83,1.016*83)
+    physical++
+  }
+  const hooks=new Map(),save=(key,draw)=>hooks.set(key,draw)
+  const yard={order:save,motion:save,detail:()=>{}}
+  caisson(yard,'',c,p)
+  transport(yard,'',c,p,()=>[0,0,0])
+  const wall=new Works(),deck=new Works()
+  hooks.get('end bearings')(wall)
+  hooks.get('recovery table')(deck)
+  const mid=(c.roof-33)*.496
+  decal(wall.g,'caisson',4,[0,mid+21,.91],back,98)
+  noCover(view(wall.g,back),theme+'/caisson',[0,mid+21,-.91],1.387*98,1.016*98)
+  for(const s of [-1,1]){
+    for(let k=-4;k<=4;k++){
+      const q=[s*(c.u-93),.092,(c.v-172)*k/4]
+      decal(deck.g,'table',k+5,q,[[0,1,0],[0,0,1],[1,0,0]],14.3)
+    }
+    decal(deck.g,'centre',4,[0,.066,s*61.2],top,21)
+  }
+  physical+=2
+}
+
 function installed(theme) {
   for(const kind of ['warning','lift','isolation','pressure']){
     const w=new Works(),done=capture(w),name=theme+'/panel/'+kind,L=.24,H=L*.294
@@ -251,6 +367,7 @@ for(const theme of themes){
   }
   console.log(theme,'sample lettering triangles',former,'->',current)
   installed(theme)
+  berths(theme)
 }
 console.log({sites,physical,lids,returns,samples,issues:flags.size})
 for(const msg of [...flags].slice(0,65))console.log(msg)

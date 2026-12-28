@@ -3,6 +3,7 @@ import { finish } from '../../frontage/stock'
 import { type Yard, sides } from '../../urban/admiralty/works'
 import type { stone } from '../../urban/admiralty/apron/landings'
 import { tau } from '../../vessel/geometry'
+import { setLine } from '../letterpress/measure.ts'
 import { stormRails, meltCollectors, blastJaws } from './platingFrames'
 
 type Palette = ReturnType<typeof stone> & { bone:number, rubber:number }
@@ -33,24 +34,23 @@ export type Jig = ReturnType<typeof jig>
 
 // The stamped end piece faces the same way as the approach stencil.
 // No mirrored text. U1 has a single wide lock, U2 has two narrow ones.
-function index({p,bar,run,first,d}:Jig){
+function index({p,bar,plate,x,z:origin,first,d}:Jig){
   const z=87
   bar(0,z,44,26,p.rubber,finish.drainage,5)
   bar(0,z,41,23,p.bed,finish.thermal,4)
   for(const s of sides){
-    bar(-8+s*5,z-1.5,2.72,13,p.bone)
-    run(-8+s*5,z+5,-8+s*2.5,z+7.5,2.72,p.bone)
     bar(s*18,z,1.56,first?12:4.6,p.gold)
     if(!first)bar(s*18,z+6.2,1.56,4.6,p.gold)
   }
-  bar(-8,z+7.5,5.3,2.72,p.bone)
-  if(first){
-    bar(7.2,z,3.6,16.97,p.bone)
-    run(7.1,z-7.4,1.5,z-1.8,3.17,p.bone)
-    bar(7.2,z+7,11.6,3.05,p.bone)
-  }else{
-    for(const k of [-1,0,1])bar(7.1,z+7*k,12.8,3.12,p.bone)
-    for(const s of sides)bar(7.1-s*4.83,z+3.5*s,3.14,6,p.bone)
+  // Inlay clips convex masks. Cut the registered lid triangles directly
+  // out of the receiver, keeping thermal stock right up to the ink edge.
+  const {sorts,scale,baseline}=setLine('flight',first?'U1':'U2',29.2,18.17,true)
+  for(const {x:offset,form:[,xy,,lid]} of sorts){
+    const path:Plan[]=[]
+    for(let i=0;i<xy.length;i+=2)
+      path.push([x+(offset+xy[i])*scale,origin+z-baseline-xy[i+1]*scale])
+    for(let i=0;i<lid.length;i+=3)
+      plate.cut([path[lid[i]],path[lid[i+1]],path[lid[i+2]]],p.bone,finish.paint)
   }
   if(d.mid)for(const s of sides)bar(0,z+s*10.1,32,.55,p.plate,finish.machined)
 }
