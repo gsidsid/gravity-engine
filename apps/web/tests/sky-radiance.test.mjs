@@ -31,7 +31,7 @@ test('a held flight draw retains the published target and the next draw captures
     const sky = CreateSphere('sky', { diameter: 1200 }, scene)
     t.mock.method(sky, 'isReady', () => true)
     const port = new TransformNode('port', scene)
-    const ground = new TransformNode('ground', scene)
+    let ground = new TransformNode('ground', scene)
     const reflection = createRadiance(scene, port, mode)
     t.after(() => { reflection.dispose(); scene.dispose(); engine.dispose() })
     const step = (i, view = 'chase', safe = true) => {
@@ -68,6 +68,18 @@ test('a held flight draw retains the published target and the next draw captures
     assert.equal(step(11, 'pilot'), 'captured')
     assert.equal(step(12, 'pilot'), 'captured')
     assert.equal(step(13, 'pilot'), mode === 'fast' ? 'held' : 'captured')
+    assert.equal(step(14, 'pilot'), 'captured')
+    // This stride would normally qualify for reuse. A replacement survey
+    // can inherit the tile grid while bringing new meshes into the cube.
+    const previous = ground
+    ground = new TransformNode('next survey', scene)
+    ground.metadata = { inheritedTileRoot: previous.uniqueId }
+    previous.dispose()
+    const beacon = CreateSphere('beacon', { diameter: 1 }, scene)
+    beacon.parent = ground
+    beacon.material = new StandardMaterial('lamp', scene)
+    assert.equal(step(15, 'pilot'), 'captured')
+    assert.ok(scene.metadata.gravityRadiance.renderList.includes(beacon))
   }
 })
 

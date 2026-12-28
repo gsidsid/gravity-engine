@@ -9,11 +9,12 @@ import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
+import { compact, sectionBits } from '../visibility/shallows.ts'
+import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
 import { fall } from '../land/curve.ts'
 import { probeRanges, reflectedStride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
-import { contactRange, contactRanges } from './contact.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
 const band = (center: number) => Math.round(center / 6)
@@ -46,15 +47,14 @@ function diagonals(engine: ThinEngine) {
       for (let i = 0; i < 6; i++) ordered[start + i] = source[k + i]
     }
   }
-  return { cuts, ranges, buffer: engine.createIndexBuffer(ordered) }
+  return { cuts, ranges, buffer: engine.createIndexBuffer(ordered), source, ordered }
 }
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
 // Preserve the original bindings for full draws and shadow passes.
 function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
   const sub = mesh.subMeshes[0],
-    geometry = mesh.geometry!,
-    position = mesh.getVertexBuffer('position')
+    geometry = mesh.geometry!
   let vao: WebGLVertexArrayObject | undefined, program: Effect | undefined
   const binding = mesh.onBeforeDrawObservable.add(() => {
     if (!draw.count) return
@@ -72,13 +72,13 @@ function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
   const draw = {
     sub,
     geometry,
-    position,
+    indices,
     count: 0,
     start: 0,
     restore() {
       draw.count = 0
       sub.indexStart = 0
-      sub.indexCount = mesh.getTotalIndices()
+      sub.indexCount = full
     },
     dispose(lost = false) {
       if (draw.count) draw.restore()
@@ -95,7 +95,12 @@ export function tiles(scene: Scene, camera: Camera) {
     return
   const engine = driver
   let grid: ReturnType<typeof diagonals> | undefined
-  let contact: ReturnType<typeof contactRanges> | undefined
+  // One bounded staging area for all partially submerged primary draws.
+  // The ordinary diagonal cuts stay available even if this fills.
+  let coast: {
+    buffer: DataBuffer; packed: Uint16Array; count: number
+    regular: Uint16Array; diagonal: Uint16Array
+  } | undefined
   const slots = new Map<AbstractMesh, ReturnType<typeof slot>>()
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
@@ -113,18 +118,19 @@ export function tiles(scene: Scene, camera: Camera) {
     for (const draw of slots.values()) draw.dispose(lost)
     slots.clear()
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
-    if (contact && !lost) engine._releaseBuffer(contact.buffer)
+    if (coast && !lost) engine._releaseBuffer(coast.buffer)
+    coast = undefined
     grid = undefined
-    contact = undefined
   }
-  function eligible(mesh: Mesh) {
+  function eligible(mesh: Mesh, contact = false) {
     const sub = mesh.subMeshes?.[0]
     return (
       sub &&
       mesh.subMeshes.length === 1 &&
       !sub.indexStart &&
       sub.indexCount === mesh.getTotalIndices() &&
-      mesh.material?.name === 'Mountain ecology' &&
+      mesh.material?.name === (contact ? 'Contact ecology' : 'Mountain ecology') &&
+      (!contact || mesh.material.zOffset === 0 && mesh.material.zOffsetUnits === -2) &&
       mesh.material.fillMode === 0 &&
       !scene.forceWireframe &&
       !scene.forcePointsCloud &&
@@ -134,17 +140,17 @@ export function tiles(scene: Scene, camera: Camera) {
       !mesh.hasThinInstances &&
       translated(mesh.getWorldMatrix().m) &&
       !!mesh.geometry &&
-      !mesh.isVertexBufferUpdatable('position')
+      mesh.isVertexBufferUpdatable('position') === contact
     )
   }
-  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number) {
+  function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number, hidden = 0) {
     const sub = mesh.subMeshes[0]
     // Cell centers span [1, 2 * quads - 1]. Each cell reaches one
     // further on its diagonal, including the corners of its skirt.
     const edge = Math.ceil((2 - reach) * quads) - 1
     // Excavated foundations have their own CPU indices and topology.
     if (
-      !(edge > 1) ||
+      (!hidden && !(edge > 1)) ||
       sub.indexCount !== full ||
       mesh.getTotalVertices() !== corners ||
       mesh.getIndices()?.length !== 0
@@ -152,15 +158,41 @@ export function tiles(scene: Scene, camera: Camera) {
       return
     grid ??= diagonals(engine)
     const d = positiveX === positiveZ ? 0 : 1
-    const first = positiveX ? grid.cuts[d][band(edge)] : 0
-    const end = positiveX ? full : grid.cuts[d][band(2 * quads - edge) + 1]
-    if (end - first === full) return
-    submit(mesh, sub, grid.buffer, d * full + first, end - first)
+    const first = edge > 1 && positiveX ? grid.cuts[d][band(edge)] : 0
+    const end = edge > 1 && !positiveX ? grid.cuts[d][band(2 * quads - edge) + 1] : full
+    const count = end - first
+    if (hidden) {
+      if (!coast) {
+        coast = {
+          packed: new Uint16Array(16 * full), count: 0,
+          buffer: engine.createIndexBuffer(new Uint16Array(3), true),
+          regular: sectionBits(grid.source), diagonal: sectionBits(grid.ordered.subarray(0, 2 * full)),
+        }
+      }
+      const at = coast.count
+      if (at + count <= coast.packed.length) {
+        // Even the original full draw can be in row order. Filtering
+        // a reordered grid instead could change tied pixels on its rim.
+        const kept = count === full
+          ? compact(coast.packed, at, grid.source, coast.regular, 0, full, hidden)
+          : compact(coast.packed, at, grid.ordered, coast.diagonal, d * full + first, count, hidden)
+        if (!kept) {
+          active[used++] = sub
+          sub.indexCount = 0
+          return
+        }
+        if (kept < count) {
+          coast.count += kept
+          submit(mesh, sub, coast.buffer, at, kept)
+          return
+        }
+      }
+    }
+    if (count < full) submit(mesh, sub, grid.buffer, d * full + first, count)
   }
   function submit(mesh:Mesh, sub:SubMesh, buffer:DataBuffer, start:number, count:number) {
     let draw = slots.get(mesh)
-    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry ||
-        draw.position !== mesh.getVertexBuffer('position')) {
+    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry || draw.indices !== buffer) {
       draw?.dispose()
       draw = slot(engine, mesh, buffer)
       slots.set(mesh, draw)
@@ -174,7 +206,7 @@ export function tiles(scene: Scene, camera: Camera) {
     slots.delete(mesh)
   })
   const restored = engine.onContextRestoredObservable.add(() => reset(true))
-  const corner = { x: false, z: false }
+  const corner = { x: false, z: false, hidden: 0 }
   // Run after temporal projection offsets, only for the main opaque group.
   const before = scene.onBeforeRenderingGroupObservable.add((info) => {
     if (
@@ -188,30 +220,26 @@ export function tiles(scene: Scene, camera: Camera) {
     const list = scene.getActiveMeshes(),
       planes = scene.frustumPlanes
     if (!planes) return
+    if (coast) coast.count = 0
     for (let i = 0; i < list.length; i++) {
       const mesh = list.data[i] as Mesh
-      if (!mesh.name.startsWith('Ground ') || mesh.renderingGroupId !== 0 || !eligible(mesh)) continue
-      const reach = coverage(mesh, planes, corner)
+      const contact = mesh.name === 'Contact surface'
+      if ((!contact && !mesh.name.startsWith('Ground ')) || mesh.renderingGroupId !== 0 || !eligible(mesh, contact)) continue
+      if (contact && !submerged(mesh)) continue
+      const reach = contact ? -1 : coverage(mesh, planes, corner)
       if (reach < 0) {
         const sub = mesh.subMeshes[0]
         active[used++] = sub
         sub.indexCount = 0
-      } else if (reach < 2) select(mesh, corner.x, corner.z, reach)
+      } else if (reach < 2 || corner.hidden) select(mesh, corner.x, corner.z, reach, corner.hidden)
     }
+    if (coast?.count) engine.updateDynamicIndexBuffer(coast.buffer, coast.packed.subarray(0, coast.count))
   }, 1)
   const after = scene.onAfterDrawPhaseObservable.add(restore)
 
   return {
     draw(source: AbstractMesh, face: number, origin: Vector3, pixels = 0) {
       const mesh = source as Mesh
-      if (mesh.name === 'Contact surface') {
-        if (contactRange(mesh, face, origin)) {
-          contact ??= contactRanges(engine)
-          const { start, count } = contact.ranges[face]
-          submit(mesh, mesh.subMeshes[0], contact.buffer, start, count)
-        }
-        return true
-      }
       if (!eligible(mesh)) return true
       const info = mesh.getBoundingInfo()
       const { centerWorld: c, extendSize: half, minimumWorld:a, maximumWorld:b } = info.boundingBox

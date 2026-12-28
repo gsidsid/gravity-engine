@@ -1,118 +1,84 @@
-import type { ThinEngine } from '@babylonjs/core/Engines/thinEngine'
-import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
+import type { Offshore } from '../visibility/coast.ts'
 import { translated } from './bounds.ts'
 
-// Metres from the centre of the nested contact survey (worker detail_offsets).
-const cells = 256, side = cells + 1, margin = 8
-const axis = new Float32Array(side)
-for (let i = 1; i <= cells / 2; i++) {
-  const step = i <= 48 ? .25 : i <= 80 ? .5 : i <= 100 ? 1 : i <= 116 ? 2 : 4
-  axis[128 + i] = axis[128 + i - 1] + step
-  axis[128 - i] = -axis[128 + i]
-}
+const rows = 256, side = rows + 1, perRow = 6 * rows, full = perRow * rows
 
-// Each row of the +X wedge starts at the first cell whose far edge
-// reaches the nearest possible |z|, with room for observer motion.
-// Rotate the row limits for the other faces, preserving source order,
-// diagonals and winding. One 2 MiB index buffer serves all moving grids.
-export function contactRanges(engine: ThinEngine) {
-  const first = new Uint16Array(cells)
-  let count = 0
-  for (let z = 0; z < cells; z++) {
-    const nearest = Math.max(axis[z], -axis[z + 1])
-    let x = 0
-    while (axis[x + 1] + margin < nearest) x++
-    first[z] = x
-    count += (cells - x) * 6
-  }
-  const indices = new Uint32Array(count * 4)
-  const ranges: Record<number, { start: number; count: number }> = {}
-  let k = 0
-  for (const face of [0, 1, 4, 5]) {
-    ranges[face] = { start: k, count }
-    for (let z = 0; z < cells; z++) {
-      let start = face === 0 ? first[z] : 0
-      let end = face === 1 ? cells - first[z] : cells
-      if (face >= 4) {
-        const forward = face === 4 ? cells - 1 - z : z
-        while (start < cells / 2 && first[start] > forward) start++
-        end = cells - start
-      }
-      for (let x = start; x < end; x++) {
-        const a = z * side + x
-        indices[k++] = a
-        indices[k++] = a + 1
-        indices[k++] = a + side
-        indices[k++] = a + side
-        indices[k++] = a + 1
-        indices[k++] = a + side + 1
-      }
+// The uncut landing grid runs west to east in increasing rows of south.
+// The spacing changes near the middle. Keep the actual two rows bordering
+// each cut, with the original triangles, winding, attributes and index order.
+export function contactRows() {
+  let current: AbstractMesh | undefined, active: SubMesh | undefined
+  let top = Infinity
+  function restore() {
+    if (active) {
+      active.indexStart = 0
+      active.indexCount = full
+      active = undefined
     }
   }
-  return { buffer: engine.createIndexBuffer(indices), ranges }
-}
-
-// bindSurface makes only uncut, moving surveys updatable. Check the
-// full layout once per buffer pair. refine may refill the same position
-// buffer, so recheck both rectilinear axes on every selection.
-const checked = new WeakMap<Float32Array, Uint32Array>()
-function regular(indices: Uint32Array, p: Float32Array, center: Vector3) {
-  if (checked.get(p) === indices) return true
-  let k = 0
-  for (let z = 0; z < side; z++) {
-    for (let x = 0; x < side; x++) {
-      const a = z * side + x
-      if (p[3 * a] !== center.x + axis[x] || p[3 * a + 2] !== center.z + axis[z]) return false
-      if (x === cells || z === cells) continue
-      if (indices[k++] !== a || indices[k++] !== a + 1 || indices[k++] !== a + side ||
-          indices[k++] !== a + side || indices[k++] !== a + 1 || indices[k++] !== a + side + 1)
-        return false
+  function reset() {
+    restore()
+    current = undefined
+  }
+  function draw(source: AbstractMesh, face: number, eye: Vector3, camera?: Vector3) {
+    if (face === 2 || !camera || (current && source !== current)) return true
+    const mesh = source as Mesh, part = mesh.subMeshes?.[0]
+    const below = mesh.metadata?.probeBelow as Offshore | undefined
+    if (typeof below !== 'function' || !part || mesh.subMeshes.length !== 1 || part.indexStart ||
+        part.indexCount !== full || mesh.getTotalIndices() !== full || mesh.getTotalVertices() !== side * side ||
+        !mesh.isVertexBufferUpdatable('position') || mesh.material?.name !== 'Contact ecology' ||
+        mesh.material.fillMode || mesh.hasInstances || mesh.hasThinInstances || mesh.isAnInstance ||
+        mesh.position.x || mesh.position.y || mesh.position.z) return true
+    const world = mesh.getWorldMatrix().m
+    if (!translated(world)) return true
+    const { minimum: a, maximum: b } = mesh.getBoundingInfo().boundingBox
+    if (source !== current) {
+      current = source
+      // Contact height blends the authored patch with the live tile atlas.
+      // No upper bound is usable unless both are below it. Curvature only
+      // lowers vertices. Include both sides of a knot on the footprint rim.
+      const ceiling = b.y + Math.max(2, .1 * (eye.y - world[13] - b.y))
+      top = below(a.x - 1, a.z - 1, b.x + 1, b.z + 1, ceiling, Infinity)
+        ? ceiling + world[13] - eye.y : Infinity
     }
-  }
-  checked.set(p, indices)
-  return true
-}
 
-// Any omitted cell lies wholly beyond one side plane. For an observer
-// moved from the grid centre by (forward, lateral), the gap can shrink
-// by at most |lateral| - forward. Leave a metre for shader roundoff.
-function inside(face: number, x: number, z: number) {
-  const forward = face === 0 ? x : face === 1 ? -x : face === 4 ? -z : z
-  return Math.abs(face < 2 ? z : x) - forward + 1 <= margin
-}
-
-export function contactRange(mesh: Mesh, face: number, origin: Vector3) {
-  if (face !== 0 && face !== 1 && face !== 4 && face !== 5) return false
-  const scene = mesh.getScene(), sub = mesh.subMeshes?.[0]
-  const material = mesh.material as ShaderMaterial | null
-  if (mesh.name !== 'Contact surface' || material?.name !== 'Contact ecology' ||
-      material.fillMode !== 0 || scene.forceWireframe || scene.forcePointsCloud ||
-      mesh.isPickable || mesh.isAnInstance || mesh.hasInstances || mesh.hasThinInstances ||
-      !sub || mesh.subMeshes.length !== 1 || sub.indexStart !== 0 ||
-      sub.indexCount !== cells * cells * 6 || mesh.getTotalIndices() !== sub.indexCount ||
-      mesh.getTotalVertices() !== side * side || !mesh.isVertexBufferUpdatable('position'))
-    return false
-  const m = mesh.getWorldMatrix().m
-  if (!translated(m)) return false
-  const { center, extendSize } = mesh.getBoundingInfo().boundingBox
-  if (extendSize.x !== 128 || extendSize.z !== 128) return false
-  const cx = center.x + m[12], cz = center.z + m[14]
-  if (!inside(face, origin.x - cx, origin.z - cz)) return false
-  // Blending and curvature affect only Y. Shore depth can also move a
-  // vertex away from the active camera, which may differ from the probe.
-  // Keep it on the rejected side of the same plane for either viewpoint.
-  if (material.options?.defines?.some(d => d.startsWith('#define SHORE'))) {
-    const eye = scene.activeCamera?.globalPosition
-    if (!eye || !inside(face, eye.x - cx, eye.z - cz)) return false
+    // The shore vertex can move away from the main camera C, while the
+    // reflection is anchored at a different eye. For every face plane P,
+    // P(v + t(v-C)) < 0 for all t >= 0 if P(v) < min(0,P(C)). Keep a metre
+    // for rounding in the terrain survey and projection matrices.
+    const cx = camera.x - eye.x, cy = camera.y - eye.y, cz = camera.z - eye.z
+    if (face === 3) return !(top < Math.min(0, cy) - 1)
+    const left = a.x + world[12] - eye.x, right = b.x + world[12] - eye.x
+    let from = -Infinity, to = Infinity
+    if (face < 2) {
+      const ahead = face === 0 ? right : -left, c = face === 0 ? cx : -cx
+      if (ahead < Math.max(Math.min(0, c), Math.min(0, c + cy) - top) - 1) return false
+      from = Math.min(0, c + cz) - ahead - 1
+      to = ahead - Math.min(0, c - cz) + 1
+    } else {
+      const c = face === 4 ? -cz : cz
+      const near = Math.max(Math.min(0, c), Math.min(0, c + cy) - top,
+        Math.min(0, c + cx) - right, Math.min(0, c - cx) + left) - 1
+      if (face === 4) to = -near
+      else from = near
+    }
+    const z = world[14] - eye.z
+    if (b.z + z < from || a.z + z > to) return false
+    if (a.z + z >= from && b.z + z <= to) return true
+    const p = mesh.getVerticesData('position')
+    if (!(p instanceof Float32Array) || p.length !== 3 * side * side) return true
+    let first = 0, end = rows
+    while (first < rows && p[3 * side * (first + 1) + 2] + z < from) ++first
+    while (end > first && p[3 * side * (end - 1) + 2] + z > to) --end
+    if (first === end) return false
+    active = part
+    part.indexStart = first * perRow
+    part.indexCount = (end - first) * perRow
+    return true
   }
-  const p = mesh.getVerticesData('position'), indices = mesh.getIndices()
-  if (!(p instanceof Float32Array) || p.length !== side * side * 3 ||
-      !(indices instanceof Uint32Array) || indices.length !== sub.indexCount) return false
-  for (let i = 0; i < side; i++) {
-    const k = 3 * (side + 1) * i
-    if (p[k] !== center.x + axis[i] || p[k + 2] !== center.z + axis[i]) return false
-  }
-  return regular(indices, p, center)
+  return { draw, restore, reset }
 }

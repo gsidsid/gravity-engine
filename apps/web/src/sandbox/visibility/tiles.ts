@@ -1,14 +1,16 @@
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { GroundBounds } from '../land/bounds.ts'
+import { submerged } from './seabed.ts'
 
 // Return the fraction of a tile side reachable from the most restrictive
 // corner, measured along X plus Z. Two spans the whole diagonal, negative
 // excludes the tile. Only translation-only ground is eligible.
-export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: boolean; z: boolean }) {
+export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: boolean; z: boolean; hidden?: number }) {
   // The shared position buffer measures cells (0..64), not world metres.
   // Use the same physical extents as the whole-mesh frustum test, including
   // morph and skirt heights, planetary curvature and the contact aperture.
+  if ('hidden' in corner) corner.hidden = 0
   const info = mesh.getBoundingInfo()
   if (!('terrainFloor' in info)) return 2
   const { minimumWorld: min, maximumWorld: max } = info.boundingBox
@@ -43,5 +45,5 @@ export function coverage(mesh: Mesh, planes: readonly Plane[], corner: { x: bool
       corner.z = n.z > 0
     }
   }
-  return reach
+  return submerged(mesh, info as GroundBounds, 'hidden' in corner ? corner : undefined) ? -1 : reach
 }

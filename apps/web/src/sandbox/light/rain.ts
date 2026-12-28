@@ -116,6 +116,77 @@ float rained(vec3 site,vec3 n){
   return s;
 }
 `
+/** Nearly every pixel in a view across open water can be either sky, foam or
+ * liquid. They carry their own weather. A return in a long fragment shader
+ * need not keep a driver from running that shader under an empty mask.
+ *
+ * Test the current material byte of every pixel of a small square in its
+ * vertex instead. Mixed squares, even a single pixel of hull, run the same
+ * weather shader as a full draw. It uses gl_FragCoord and explicit LODs, never
+ * derivatives over a primitive edge. The last squares overlap so their
+ * centres stay in clip space on non-multiple target sizes. */
+export const weatherTile = 8
+const ownWeather = `kind==0||(kind>3&&kind!=${heatedFloorKind})`
+export const weatherVertex = `
+precision highp float;
+precision highp int;
+uniform sampler2D surfaceMeta;
+uniform vec2 full;
+uniform float weatherTiles;
+varying vec2 vUV;
+void main(){
+  int i=gl_VertexID;
+  if(weatherTiles<.5){
+    gl_PointSize=1.;
+    // Same four corners and winding as EffectRenderer's indexed quad.
+    vUV=vec2(i==0||i==3?1.:0.,i<2?1.:0.);
+    gl_Position=vec4(vUV*2.-1.,0.,1.);
+    return;
+  }
+  const int side=${weatherTile};
+  ivec2 size=ivec2(full);
+  int wide=(size.x+side-1)/side;
+  ivec2 origin=min(ivec2(i%wide,i/wide)*side,size-side);
+  bool draw=false;
+  for(int y=0;y<side&&!draw;y++){
+    for(int x=0;x<side;x++){
+      int kind=int(texelFetch(surfaceMeta,origin+ivec2(x,y),0).a*255.+.5)&7;
+      if(!(${ownWeather})){draw=true;break;}
+    }
+  }
+  gl_PointSize=float(side);
+  vUV=(vec2(origin)+.5*float(side))/full;
+  gl_Position=draw?vec4(vUV*2.-1.,0.,1.):vec4(4.,4.,0.,1.);
+}
+`
+
+/** Copy the three raw RGBA8 attachments before overwriting exposed squares.
+ * The target is already bound for drawing. Keep the source sampler-only at
+ * draw time and restore both framebuffer bindings and attachment selections. */
+export function copyWeather(gl: WebGL2RenderingContext, source: WebGLFramebuffer, target: WebGLFramebuffer, w: number, h: number) {
+  const a = gl.COLOR_ATTACHMENT0
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
+  for (let i = 0; i < 3; i++) {
+    gl.readBuffer(a + 1 + i)
+    gl.drawBuffers([i === 0 ? a : gl.NONE, i === 1 ? a + 1 : gl.NONE, i === 2 ? a + 2 : gl.NONE])
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+  }
+  gl.readBuffer(a)
+  gl.drawBuffers([a, a + 1, a + 2])
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target)
+}
+
+/** Only select a cheaper way to submit the exact same receiver fragments.
+ * The support sensor says water is above terrain under the craft. The sea
+ * sheet sets tide while in view and clears it when disabled. */
+export function rainPoints(
+  weather: Pick<Weather, 'yard' | 'tide'>, overWater: boolean, w: number, h: number,
+) {
+  if (!overWater || weather.yard >= -.5 || (weather.tide[0] === 0 && weather.tide[1] === 0)) return 0
+  if (w < weatherTile || h < weatherTile) return 0
+  return Math.ceil(w / weatherTile) * Math.ceil(h / weatherTile)
+}
+
 /** Rewrites normal, colour, roughness, and the share of light of every surface
  * the weather reached, whatever material drew it. Later stages read the result. */
 export const soakShader =
@@ -330,7 +401,7 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
-  if(kind==0||(kind>3&&kind!=${heatedFloorKind}))return;
+  if(${ownWeather})return;
   // Ice in the airstream belongs exclusively to the moving hull.
   // Preserve the original attributes of every other dry fragment.
   if(code/8!=1&&fall.z<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.)return;

@@ -2,13 +2,14 @@
 import init,{landscape,landscape_share,site_plan,lay_terrain,lay_roads,ground_seat,planting_rows,planted_tile,ground_tile,ground_gravel,ground_rocks,ground_stones,regional_scan} from '../../pkg/gravity.js'
 import {decodeSite,supplyPerimeter} from '../simulation/sites.ts'
 import {gridTile,woodland} from '../land/tile.ts'
-import {groundOf,mix} from '../land/groundwork.ts'
+import {groundOf} from '../land/groundwork.ts'
+import {paintFor} from './paint.ts'
 import {grid,type LandData} from '../land/field.ts'
 import {offSite,unpackRubble} from '../land/rubble.ts'
 import {farStones} from '../land/farStones.ts'
 import {pieceName,pieces} from '../simulation/pieces.ts'
 import {outgoing} from '../simulation/opening.ts'
-import {portSeen,type Theme} from '../simulation/worlds.ts'
+import {portSeen} from '../simulation/worlds.ts'
 import {goTo} from '../simulation/body.ts'
 import {unpack,unseat,type SurveyRequest,type SurveyResult} from '../simulation/survey.ts'
 import {seatGrid} from './seating.ts'
@@ -34,7 +35,7 @@ function nameOf(q:SurveyRequest){
    case 'seat':return pieceName(world,'seat',q.from,q.end,...q.at??[0,0],...q.strip??[])
    case 'tile':case 'rubble':return pieceName(world,q.kind,q.tile.level,q.tile.x,q.tile.z)
    case 'gravel':return pieceName(world,'gravel',q.x,q.z)
-   case 'rocks':case 'region':case 'paint':return pieceName(world,q.kind)
+   case 'rocks':case 'region':return pieceName(world,q.kind)
  }
 }
 const arrays=(v:unknown):ArrayBuffer[]=>ArrayBuffer.isView(v)?[v.buffer as ArrayBuffer]:v&&typeof v==='object'?Object.values(v).flatMap(arrays):[]
@@ -140,8 +141,8 @@ async function make(q:Exclude<SurveyRequest,{kind:'roads'}>&{planting?:Uint8Arra
  try{
     // These two need no engine.
     if(q.kind==='paint'){
-      const paint=mix(q.world.theme as Exclude<Theme,'ocean'>,q.world.seed)
-      await send({kind:q.kind,paint},arrays(paint),name)
+      const reply=await paintFor(q,kept.take,writer.keep)
+      await send(reply,arrays(reply))
       return
     }
     if(q.kind==='ground'){

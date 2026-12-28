@@ -14,10 +14,12 @@ import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
 import { flightArc } from './route'
+import { flightPressure } from './pressure.ts'
 import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
+import type { Sounding } from '../visibility/coast.ts'
 import {
   besideCoarser,
   cell,
@@ -28,6 +30,7 @@ import {
   finest,
   quads,
   spacing,
+  skirt,
   stepped,
   tileIndices,
   tileLattice,
@@ -122,6 +125,8 @@ export function createTiles(
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>(top)
+  // The slot token changes on release and on context restoration.
+  let sounded: WeakMap<NonNullable<Drawn['source']>, Sounding> | undefined
   let preview = survey && surveyPreview<Node>(survey)
   let frame = 0,
     waiting = 0,
@@ -735,6 +740,18 @@ export function createTiles(
     return n.error = midpointLoss(n.heights!)
   }
 
+  // A forecast only needs an estimate of the apparent size. Reuse the
+  // measured midpoint loss of a resident grid and give its nearer side
+  // the benefit of the doubt. Never create a tile just to price it.
+  function ridgePixels(level: number, x: number, z: number) {
+    const n = lookup(level, x, z)
+    if (!n?.heights || !resolution) return 0
+    const distance = Math.hypot((x + .5) * n.size - last.x,
+      .5 * (n.high + n.low) - last.y, (z + .5) * n.size - last.z)
+    const range = Math.max(.25 * n.size, distance - .707 * n.size)
+    return residual(n) / (resolution * range)
+  }
+
   function inView(n: Node, cone: number, pad: number) {
     const x = (n.x + .5) * n.size - last.x, y = .5 * (n.low + n.high) - last.y,
       z = (n.z + .5) * n.size - last.z
@@ -801,6 +818,10 @@ export function createTiles(
       const child = node(n.level-1,2*n.x+(k&1),2*n.z+(k>>1),n)
       if (!child.mesh && !child.asked) wanted.push({ n:child, rank })
     }
+  }
+
+  function lookup(level: number, x: number, z: number) {
+    return nodes.get(nameOf(level, x, z))
   }
 
   // Order complete sibling groups behind the flight corridor and the
@@ -1124,6 +1145,8 @@ export function createTiles(
       const unchanged = p.heights === n.heights && previous === n.heights
       n.drawn.heights = p.heights
       if (unchanged) continue
+      // A spring can update an existing height array in place.
+      if (n.drawn.source) sounded?.delete(n.drawn.source)
       const low = Math.min(n.low, p.low),
         high = Math.max(n.high, p.high)
       if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
@@ -1349,6 +1372,12 @@ export function createTiles(
       }
     }
     prime(eye,gaze,clearance,reach?.four??0,preparing)
+    if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
+        (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
+      flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
+        (level, x, z, rank) => requestFamily(node(level, x, z), rank),
+        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels)
+    }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
     const keep = resident + Math.floor((budget - gpuBytes) / tileBytes)
@@ -1476,6 +1505,86 @@ export function createTiles(
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
     fine,
+    showing(mesh: Mesh) {
+      const n = byMesh.get(mesh)
+      return !!n && shown.has(n) && n.mesh === mesh && !!n.drawn?.source &&
+        mesh.position.x === 0 && mesh.position.y === 0 && mesh.position.z === 0
+    },
+    /** Radius of the square known to be deep in the live atlas. Include
+     * the full morph and reject even one unknown slot. */
+    below(x: number, z: number, reach: number, ceiling: number) {
+      if (!covered || !shown.size || disposed) return 0
+      reach = Math.min(reach, quads * cell * 2 ** top - Math.max(Math.abs(x), Math.abs(z)))
+      for (const n of shown) {
+        if (n.drawn?.source && (n.shownHigh ?? n.high) < ceiling) continue
+        const left = n.x * n.size, back = n.z * n.size
+        const gap = Math.max(left - x, back - z, x - left - n.size, z - back - n.size)
+        if (gap >= reach) continue
+        if (n.drawn?.source) {
+          // A stitched edge inherits its whole neighbour's range, even
+          // a distant mountain. Check the actual submitted heights.
+          const h = n.drawn.heights
+          if (h === n.heights && n.high < ceiling) continue
+          let i = 0
+          while (i < h.length && h[i] < ceiling) i++
+          if (i === h.length) continue
+        }
+        reach = gap
+        if (reach <= 0) return 0
+      }
+      return reach
+    },
+    /** Lowest vertex including the rim but before planetary curvature.
+     * During a handoff use the live samples, not either end of the spring. */
+    bottom(mesh: Mesh, ceiling: number, pass?: Sounding) {
+      const n = byMesh.get(mesh)
+      if (!n?.drawn?.source || n.position) return NaN
+      const h = n.drawn.heights
+      if (h === n.heights && n.high < ceiling) {
+        if (pass) pass.peak = n.high
+        return n.low
+      }
+      let low = Infinity, high = -Infinity
+      for (let i = 0; i < h.length; i++) {
+        if (!(h[i] < ceiling)) {
+          sounded?.delete(n.drawn.source)
+          return NaN
+        }
+        if (h[i] < low) low = h[i]
+        if (h[i] > high) high = h[i]
+      }
+      if (pass?.ceiling === ceiling) {
+        // The same knots also lie in nearby tiles' swept rectangles.
+        // Reuse the complete test only for this camera measurement.
+        pass.peak = high
+        sounded ??= new WeakMap()
+        sounded.set(n.drawn.source, pass)
+      }
+      return low - skirt * n.size / quads
+    },
+    /** All triangles in the swept rectangle must stay below the water.
+     * A neighbouring tile may have a mountain well outside the rectangle.
+     * Check only its overlapping knots, including the far interpolation edge. */
+    offshore(west: number, north: number, east: number, south: number, ceiling: number, surveyed: number, pass?: Sounding) {
+      const extent = quads * cell * 2 ** top
+      if (!covered || !shown.size || disposed || !(west <= east && north <= south &&
+        Math.min(surveyed, Math.max(-west, -north, east, south)) < extent)) return false
+      for (const n of shown) {
+        const left = n.x * n.size, back = n.z * n.size
+        if (left > east || back > south || left + n.size < west || back + n.size < north) continue
+        if (!n.drawn?.source) return false
+        if (n.drawn.heights === n.heights && n.high < ceiling) continue
+        if (pass?.ceiling === ceiling && sounded?.get(n.drawn.source) === pass) continue
+        const step = n.size / quads
+        const from = Math.max(0, Math.floor((west - left) / step))
+        const last = Math.min(quads, Math.ceil((east - left) / step))
+        const end = Math.min(quads, Math.ceil((south - back) / step))
+        for (let j = Math.max(0, Math.floor((north - back) / step)); j <= end; j++)
+          for (let i = from; i <= last; i++)
+            if (!(n.drawn.heights[j * (quads + 1) + i] < ceiling)) return false
+      }
+      return true
+    },
     /** Whether the entire square samples high ground in the live height
      * texture. Missing tiles, including an exhausted slot map, are unknown. */
     above(x: number, z: number, reach: number, floor: number) {

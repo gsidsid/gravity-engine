@@ -277,7 +277,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    ocean=createOcean(scene,seaAt(d))
    if(closeup&&focus)ocean.setSeabed(closeup,d.sea,true)
    ocean.setSeabed(d,d.sea,false,chart.place)
-   if(land?.heights)ocean.setGround(land.heights,land.above)
+   if(land?.heights)ocean.setGround(land.heights,land.above,land.seabed)
  }
  let moved:{list:readonly Felled[],from?:Place,to?:Place,on:readonly Felled[]}|undefined
  /** The trees that the ship broke, on the drawn chart. */
@@ -448,7 +448,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      if(wings){wings.parent=land.root;settle()}
      if(sketch){sketch.root.parent=land.root;settle()}
      ocean?.setSeabed(focus?closeup:undefined,data.sea,true);ocean?.setSeabed(data,data.sea,false,chart.place)
-     if(land.heights)ocean?.setGround(land.heights,land.above)
+     if(land.heights)ocean?.setGround(land.heights,land.above,land.seabed)
      if(transfer&&airlight===atmosphere)transfer()
      else {airlight?.dispose();airlight=undefined}
      land.root.setEnabled(old.root.isEnabled())
@@ -730,6 +730,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // assemble the destination. The first launch's builder has finished.
    const assemble=coming?.restart&&coming.stop?coming.stop.prepare:conceal.prepare
    return {weather,sounding,assemble,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+     raySite:active&&seen?port?.root:undefined,
      incoming:approachingPort?port?.root:undefined,
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,

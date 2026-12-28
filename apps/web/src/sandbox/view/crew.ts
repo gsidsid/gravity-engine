@@ -59,6 +59,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const sameTile=(a:TileKey,b:TileKey)=>a.level===b.level&&a.x===b.x&&a.z===b.z
  let region:Region|undefined,missing=bands,centre:Spot|undefined
  let paint:Groundwork['paint']|undefined,geometry:Groundwork['geometry']|undefined
+ let awaitingGround=land
  let seat=emptySeat(land?seating.rows**2:0)
  let carry:(()=>boolean)|undefined
  let copying:{seat:Seat,at?:Spot}|undefined
@@ -210,7 +211,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  function pass(){
    if(!region||!geometry||!paint)return
    const made={geometry,paint}
-   geometry=undefined
+   geometry=undefined;awaitingGround=false
    // The first contact request can only be made after this result.
    if(!moved&&opening&&!first.port)contactUntil=performance.now()+recent
    receive({kind:'terrain',part:0,data:region,made})
@@ -232,8 +233,16 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      geometry=reply.geometry;pass()
    }
    else if(reply.kind==='paint'){
-     paint=reply.paint
-     if(world.theme!=='ocean'&&wooded(world.theme))paintWithSoil=paint
+     // Leave the earlier survey's maps intact while both are on screen.
+     if('paint' in reply)paint=reply.paint
+     else{
+       if(!paintWithoutSoil)throw Error('Woodland floor arrived without its ground maps')
+       paint={...paintWithoutSoil,soil:reply.soil}
+     }
+     if(wooded(world.theme)){
+       paintWithSoil=paint
+       paintWithoutSoil??={...paint,soil:undefined}
+     }
      else paintWithoutSoil=paint
      pass()
    }
@@ -416,7 +425,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
   /** Another survey, around a new place, maybe on another chart of the same
    * world. Only once the one before is whole. */
   move(at:Spot,chart=world){
-    if(closed||missing||unseated)throw Error('A survey is still under way')
+    // Paint and the final grid can arrive after the survey and seat bands.
+    // Their replies belong to this world until pass() publishes it.
+    if(closed||missing||unseated||awaitingGround)throw Error('A survey is still under way')
     // Future charts own their own request IDs. Release unrequested
     // prefetch results and withdraw pending guesses for this window.
     for(let i=queue.length-1;i>=0;i--){
@@ -425,11 +436,11 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     }
     early.clear()
     let previous=sameSurvey(chart)?seat:undefined
-    if(land&&chart.theme!=='ocean'&&world.theme!==chart.theme){
-      // Duff is a material input, not part of the static geometry. Do
-      // not carry a missing woodland atlas from a dry port into a forest.
+    awaitingGround=land
+    if(land&&(world.seed!==chart.seed||world.theme!==chart.theme)){
+      if(world.seed!==chart.seed)paintWithSoil=paintWithoutSoil=undefined
       paint=wooded(chart.theme)?paintWithSoil:paintWithoutSoil
-      if(!paint)queue.push({world:chart,kind:'paint'})
+      if(!paint)queue.push({world:chart,kind:'paint',soilOnly:!!paintWithoutSoil})
     }
     world=chart
     // A crew can begin over wilderness and later enter a port province.

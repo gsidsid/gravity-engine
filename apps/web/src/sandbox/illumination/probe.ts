@@ -6,6 +6,7 @@ import type { Placements } from './placements.ts'
 import { terrain } from './terrain.ts'
 import type { tiles } from './tiles.ts'
 import { faceMask } from './bounds.ts'
+import { contactRows } from './contact.ts'
 
 const all = 63
 const pairs = [3, 48, 12]
@@ -27,6 +28,7 @@ export function capture(
     origin: Vector3; instant: boolean; pending: boolean
   } | undefined
   const buckets = Array.from({ length: 6 }, (): AbstractMesh[] => [])
+  const contact = contactRows()
   const anchor = Vector3.Zero(),
     request = Vector3.Zero(),
     delta = Vector3.Zero()
@@ -95,7 +97,10 @@ export function capture(
           queued = false
           anchor.copyFrom(delta)
         } else {
-          if (previous !== list) queued = true
+          // A flight handoff has already refreshed the list on the back
+          // cube. Finish this anchored cycle even on consecutive handoffs.
+          // Queuing a new cycle here would repaint the published front.
+          if (!flight && previous !== list) queued = true
           origin.subtractInPlace(delta).addInPlace(anchor)
           shifted = origin
         }
@@ -123,6 +128,7 @@ export function capture(
     if (!origin || !list || !drawing()) return null
     if (face === 0) {
       endBanks()
+      contact.reset()
       for (const bucket of buckets) bucket.length = 0
       for (let i = 0; i < count; ++i) {
         const mesh = list[i]
@@ -141,8 +147,8 @@ export function capture(
     const pixels = target.getSize?.().width ?? 0
     let n = 0
     for (const mesh of bucket) {
-      if (streamed && (mesh.name.startsWith('Ground ') || mesh.name === 'Contact surface') &&
-          !streamed.draw(mesh, face, origin, pixels)) continue
+      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin, pixels)) continue
+      if (mesh.name === 'Contact surface' && !contact.draw(mesh, face, origin, scene.activeCamera?.globalPosition)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }
@@ -151,6 +157,7 @@ export function capture(
   }
   target.getCustomRenderList = select
   function restoreFace() {
+    contact.restore()
     streamed?.restore()
     land?.restore()
     prefix.restore()
@@ -158,6 +165,7 @@ export function capture(
   const faceEnd = target.onAfterRenderObservable.add(restoreFace)
   const after = target.onAfterUnbindObservable.add(() => {
     restoreFace()
+    contact.reset()
     endBanks()
     restoreOrigin()
     target.skipInitialClear = false
@@ -165,6 +173,7 @@ export function capture(
   })
   return () => {
     endBanks()
+    contact.reset()
     restoreOrigin()
     if (flight) flight.pending = false
     streamed?.restore()

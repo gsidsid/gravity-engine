@@ -105,16 +105,24 @@ export function inverseTransform(rowLimit = n / 2) {
       }
     }
   }
+  // Positive and negative frequency rows, with an empty band between
+  // them. Count the Nyquist row only once for full-width transforms.
+  const edge = rowLimit < n / 2 ? Math.floor(rowLimit) : n / 2
   return (re: Float32Array, im: Float32Array) => {
-    for (let line = 0; line < n; line++) {
-      // A band-limited input has empty rows between positive and negative
-      // frequencies. Skip their horizontal transforms. Every column is live.
-      if (line > rowLimit && line < n - rowLimit) continue
-      const start = line * n
-      for (let j = 0; j < swapEnd; j += 2) swap(re, im, start + swaps[j], start + swaps[j + 1])
+    // Apply each rotation across independent live rows before looking up
+    // the next one. Each row still sees the same Float32 stores in order.
+    for (let band = 0; band < 2; band++) {
+      const start = band ? (n - edge) * n : 0
+      const end = band ? size : Math.min(n / 2, edge + 1) * n
+      if (start >= end) continue
+      for (let j = 0; j < swapEnd; j += 2) {
+        const a = swaps[j], b = swaps[j + 1]
+        for (let i = start; i < end; i += n) swap(re, im, i + a, i + b)
+      }
       for (let j = 0; j < plan.length; j += 3) {
-        const angle = plan[j + 2]
-        butterfly(re, im, start + plan[j], start + plan[j + 1], cosine[angle], sine[angle])
+        const a = plan[j], b = plan[j + 1]
+        const angle = plan[j + 2], c = cosine[angle], s = sine[angle]
+        for (let i = start; i < end; i += n) butterfly(re, im, i + a, i + b, c, s)
       }
     }
     // In the vertical pass all columns use the same swaps and rotations.

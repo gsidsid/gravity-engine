@@ -47,9 +47,9 @@ export function createHeat(scene: Scene, root: TransformNode) {
   const place =
     drop &&
     scene.onBeforeRenderObservable.add(() => {
-      const site = pipelineOf(scene)?.frame.site
+      const site = pipelineOf(scene)?.toSolids
       const world = hardware.computeWorldMatrix(true)
-      const local = site?.isEnabled() ? world.multiply(Matrix.Invert(site.computeWorldMatrix(true))) : world
+      const local = site && !site.isIdentity() ? world.multiply(site) : world
       local.copyToArray(pose)
     })
   const stream = new TransformNode('Kestrel • entry wind frame', scene)

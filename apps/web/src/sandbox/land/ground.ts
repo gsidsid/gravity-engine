@@ -733,7 +733,7 @@ void main(){
   }
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
-#if defined(GLOBE) && !defined(NO_DESERT_TILE)
+#if defined(GLOBE) && !defined(NO_DESERT_TILE) && !defined(NO_LAVA)
   raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #endif
   // Clay that dried on level ground, and floors of stone where the wind took
@@ -746,7 +746,9 @@ void main(){
 #ifdef GLOBE
   // From far off only the largest flecks are left, and would lie there as spots.
   float ragged_=(.5*fleck.x*(.3+sat(.5+3.*bulk.y))+.4*(mid.w-.5))*(1.-.85*smoothstep(.04,.35,footing));
+#ifndef NO_CLAY
   pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
+#endif
   float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
 #else
   float blown;pan=panned(parting,grade,crest,broad.z);blown=drifted(parting,pan,broad.w);
@@ -907,6 +909,10 @@ void main(){
     sunk=seen*(here/.3-.45);
     grad.xz+=1.8*(up.x*home.turn+up.y*vec2(-home.turn.y,home.turn.x));
   }
+#ifndef WARM_TILE
+  // Every vertex in a warm tile has an annual mean of at least 277.5 K.
+  // Exclude the heath and frost-heave searches explicitly. Some drivers
+  // keep both even when the cold fraction is always zero.
   float cold=1.-smoothstep(270.,277.,yearly());
   if(cold*living>.01){
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
@@ -954,6 +960,7 @@ void main(){
     claimed=max(pond,bare);living*=1.-max(pond,bare);
     trough*=1.-pond;grad*=1.-pond;
   }
+#endif
 #ifdef SHORE
   sandy=smoothstep(.3,.62,dry.y+.5*(mid.w-.5)+.35*(fine.z-.5)+.25*fleck.x)*(1.-smoothstep(9.,14.,rise));
   strand=(1.-smoothstep(-.1,1.8,rise+1.1*(fine.z-.5)+.7*(mid.z-.5)))*(1.-sandy);

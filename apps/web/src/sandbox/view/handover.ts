@@ -1,4 +1,5 @@
 import {clamp} from '../simulation/frames.ts'
+import {smooth} from './navigation.ts'
 
 /** Below this altitude the local sky and terrain fill the whole view. */
 export const atlasEdge=3800
@@ -10,6 +11,13 @@ const low=4500,high=11900,ceiling=16500,gone=14500
 const wide=5800,full=14100
 /** Share per second. */
 const pace=.35
+
+/** How much the local daylight governs the picture. Finish the change in
+ * exposure before either climbing or zooming can retire the last surface.
+ * A late survey must not delay this until its meshes actually disappear. */
+export function localDaylight(height:number,range:number){
+ return (1-smooth(low,high,height))*(1-smooth(wide,full,range))
+}
 
 export type Handover={ground:boolean,share:number,reach?:[number,number]}
 

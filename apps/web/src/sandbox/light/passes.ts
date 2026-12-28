@@ -1,6 +1,6 @@
 import { film } from '../aloft/shader'
 import { camera, opening, response, sampling } from './glsl'
-import { traversal } from './trace'
+import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
@@ -52,7 +52,7 @@ layout(location=2) out vec4 guide;` +
   camera +
   sampling +
   response +
-  traversal +
+  viewTraversal +
   shelter +
   sunLookup +
   reproject +
@@ -162,7 +162,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
-  traceStatic=commissioned(vec2(q));
+  traceStatic=roots.x>=0.&&commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
   vec4 meta=texelFetch(surfaceMeta,q,0);
@@ -178,7 +178,7 @@ void main(){
   seed(p);
   turn=transpose(mat3(toSite));
   float lift=.006+.0009*depth;
-  vec3 from=(toSite*vec4(P+N*lift+V*lift*.5,1.)).xyz;
+  vec3 from=rayOrigin(P,P+N*lift+V*lift*.5,code);
   float sun=0.;
   if(dot(N,sunward)>0.||kind==3){
     vec2 u=stratum(gl_FragCoord.xy,1.);

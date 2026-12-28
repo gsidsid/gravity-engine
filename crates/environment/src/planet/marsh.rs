@@ -7,7 +7,7 @@
 //! grow, so there the water keeps to winding creeks between firm banks. The level
 //! is a slow field of place, so any tile can be sampled alone.
 use super::fade;
-use super::landform::noise;
+use super::landform::value;
 
 /// `pool_m` of ground that no still water is near.
 pub const DRY_M: f64 = -0.5;
@@ -37,14 +37,14 @@ pub(super) fn level(full_m: f64, share: f64) -> f64 {
 /// Share of the ground at `field` that lies in a grove. They are a few hundred
 /// metres wide, with open marsh between.
 fn grove(seed: u32, field: [f64; 3]) -> f64 {
-    fade((noise(seed ^ 0x3c90_51ad, field.map(|v| v / 560.)).v + 0.2) / 0.2)
+    fade((value(seed ^ 0x3c90_51ad, field.map(|v| v / 560.)) + 0.2) / 0.2)
 }
 
 /// Height over the water of the ground under trees: firm banks and low islands
 /// with creeks between them, which branch and join again. A `spacing` too wide
 /// for them gives their mean.
 fn banks(seed: u32, field: [f64; 3], uneven: f64, spacing: f64) -> f64 {
-    let wave = |salt: u32, metres: f64| noise(seed ^ salt, field.map(|v| v / metres)).v;
+    let wave = |salt: u32, metres: f64| value(seed ^ salt, field.map(|v| v / metres));
     let mean = 0.2;
     let shown = 1. - fade((spacing - 14.) / 20.);
     if shown <= 0. {
@@ -68,7 +68,7 @@ fn hummocks(seed: u32, field: [f64; 3], spacing: f64) -> f64 {
         if shown <= 0. {
             return 0.;
         }
-        shown * noise(seed ^ salt, field.map(|v| v / metres)).v
+        shown * value(seed ^ salt, field.map(|v| v / metres))
     };
     0.42 * wave(0x2f61_90ab, 23.) + 0.5 * wave(0x6b1c_44d7, 61.)
 }
@@ -119,7 +119,7 @@ pub(super) fn flood(seed: u32, field: [f64; 3], height_m: f64, level_m: f64, spa
     let below = -above;
     // Mud and peat have filled most basins almost up to the water. Those are
     // the swamps. Deep ones, and the middle of some others, are open lakes.
-    let mud = fade((0.42 - noise(seed ^ 0x11d3_7e05, field.map(|v| v / 2300.)).v) / 0.2)
+    let mud = fade((0.42 - value(seed ^ 0x11d3_7e05, field.map(|v| v / 2300.))) / 0.2)
         * (1. - fade((below - 125.) / 60.));
     let lake = below * (1. - mud);
     let depth = 2.2 * lake / (lake + 4.) + 0.1 * mud * fade(below / 2.);

@@ -2,13 +2,19 @@
 
 This study predates the [fast-flight scheduling change](sandbox-flight-reflections.md). The terrain cuts remain enabled. The current hybrid renderer uses the guarded fast-flight hold by default. Use `&flightProbes=classic` for the timing used in the original cuts study. Only `&flightProbes=paced` also changes hover timing.
 
-## What changed
+## Current implementation
+
+The branch keeps the mountain cuts and uses the [contact row selector](../apps/web/src/sandbox/illumination/contact.ts) from `38948f9` for near-ground reflections. It uses the original index buffer and checks the atlas and active camera before dropping complete rows. The earlier 2,086,080-byte contact buffer described below is no longer allocated.
+
+The [parity check](../apps/web/scripts/probe-parity.mjs) on the integrated code compared 144 mountain views and 16 contact views with their uncut grids. All 160 image pairs matched exactly on Chromium with SwiftShader. This checks geometry in isolation. It does not measure the frame rate.
+
+## Original experiment at `506121a`
 
 A horizontal cube camera can see a point only when its forward distance is at least its sideways distance. A triangle can be rejected when all three vertices lie outside **the same** side plane. Three off-screen corners on different sides can still span visible pixels.
 
 * [Streamed mountains](../apps/web/src/sandbox/illumination/probeGrid.ts) reuse the existing grids for strides 2, 4 and 8. Six conservative cuts per orientation round outward to quarter-tile boundaries. They keep the original vertex order within each triangle, draw order and seam geometry for any triangle that might be visible. The vertical faces use the old ranges.
-* [Near-ground detail](../apps/web/src/sandbox/illumination/contact.ts) has a separate nested 256 × 256 grid. Four index ranges leave eight metres of overlap. The selector checks position layout, topology, observer displacement and the active camera when shore depth can move vertices along a view ray. Unsupported layouts and excavations fall back to the original. [Binding and cleanup](../apps/web/src/sandbox/illumination/tiles.ts) restore the submesh after each face, recreate bindings when the position buffer changes and drop them after context loss.
-* The shared mountain index buffer grows by 338,040 bytes. The first eligible near-ground cut creates a 2,086,080-byte buffer. Together they add about 2.31 MiB of GPU index storage per active renderer when both are used. Creation and validation cost CPU time. Check cold launch and landing stalls as well as steady-state frame time.
+* The initial near-ground experiment used four index ranges on a nested 256 × 256 grid, leaving eight metres of overlap. The selector checked position layout, topology, observer displacement and the active camera when shore depth could move vertices along a view ray.
+* The mountain index buffer grew by 338,040 bytes. Together with the former near-ground buffer, the initial experiment added about 2.31 MiB of GPU index storage per active renderer when both were used.
 
 ## Counting the work
 
@@ -45,7 +51,7 @@ The paced forest replay requested 14 full cubes rather than 21. It omitted nine 
 
 Follow [setup](../CONTRIBUTING.md#setup). Use identical Chrome, power mode, screen size, camera and release worker. Run one browser at a time. The [WebGL guide](sandbox-webgl.md) explains the flight counters, scene warnings, timer support and disjoint samples.
 
-First save a fixture at the previous profiling revision `1cc4595`. Use a separate prepared checkout or build the old fixture before switching branches. Keep the output in the same repository under `.local/before`. Then build the candidate to `.local/after`. The launcher selects ANGLE Metal on macOS.
+First save a fixture at the previous profiling revision `1cc4595`. Use a separate prepared checkout or build the old fixture before switching branches. Keep the output in the same repository under `.local/before`. For the historical comparison, build `506121a` to `.local/after`. To check current behavior instead, use the integrated branch and account for all intervening changes. The launcher selects ANGLE Metal on macOS.
 
 ```sh
 export GRAVITY_BROWSER=chrome GRAVITY_PACKAGE_ROADS=0

@@ -15,6 +15,8 @@ In a straight 120-step scheduler test at 535 m/s and 150 m clearance, 125 ms ste
 
 ## Controlled flight test
 
+**Revision scope.** The timing and image comparisons below used the branch through `fbb07c8`, before integrating `38948f9` from main. The integrated renderer retains the upstream contact-grid row cuts and live mesh lists during partial captures. A handoff to an inherited terrain grid now prevents a one-draw hold, even on a predictable stride. Repeat the comparison on the current build before applying the gains to a hardware budget.
+
 A 25-pose forest sweep (seed 68341, chase, 535 m/s, nominal 8 Hz) climbed to 150 m clearance. The fitted path varies the actual simulation step. The previous schedule requested 21 full captures. The new default requested 14. Poses 5, 7, 9, 11, 13, 17, 19, 21 and 23 held an image. Poses 10 and 22 added a catch-up where the old rule would have waited. This saves seven captures over the full route.
 
 For timing we repeated the fast stretch in one loaded WebGL 2 scene. The test used Linux Chromium 156, ANGLE OpenGL on Mesa llvmpipe (software), release WebAssembly, 352 × 198 output and a 64-pixel cube. Low resolution emphasizes geometry relative to high-DPI shading. A diagnostic fixture switched the scheduling decision inside the observer, counted actual WebGL draws and ran all passes. No pictures were read in the timed blocks. Each block followed the same terrain coordinates and clearance. We used poses 2–4 for warm-up and measured 5–12. The order was old/new, new/old, new/old, old/new.

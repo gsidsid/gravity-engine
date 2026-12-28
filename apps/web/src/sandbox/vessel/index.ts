@@ -106,16 +106,14 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
   const place = scene.onBeforeRenderObservable.add(() => {
     if (reshaped) pipelineOf(scene)?.shape([...solids.keys()].filter((m) => m.isEnabled()))
     reshaped = false
-    const frame = pipelineOf(scene)?.frame
-    if (!solids.size || !frame) return
-    const ground = frame.site?.isEnabled() ? frame.site.computeWorldMatrix(true) : undefined
-    const site = ground && Matrix.Invert(ground)
+    const site = pipelineOf(scene)?.toSolids
+    if (!solids.size || !site) return
     const poses = new Map<Node, Matrix>()
     const poseOf = (node: Node) => {
       let pose = poses.get(node)
       if (!pose) {
         const local = node.computeWorldMatrix(true)
-        poses.set(node, (pose = site ? local.multiply(site) : local))
+        poses.set(node, (pose = site.isIdentity() ? local : local.multiply(site)))
       }
       return pose
     }

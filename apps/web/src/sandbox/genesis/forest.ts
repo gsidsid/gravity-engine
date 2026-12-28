@@ -39,17 +39,19 @@ export function roof(seed: number) {
       const point = 0.9 + 0.9 * draw(k, 5),
         lobes = 3 + Math.floor(4 * draw(k, 6)),
         turned = 6.283 * draw(k, 7)
-      const r = Math.ceil(wide * 1.25)
-      for (let b = -r; b <= r; b++)
+      const r = Math.ceil(wide * 1.25), cx = Math.floor(x), cz = Math.floor(z)
+      const limit = 1.17 * wide, limit2 = limit * limit, rim = top * (1 - 0.72)
+      for (let b = -r; b <= r; b++) {
+        const v = cz + b, dz = v + 0.5 - z, row = ((v + n) % n) * n
         for (let a = -r; a <= r; a++) {
-          const u = Math.floor(x) + a,
-            v = Math.floor(z) + b,
-            dx = u + 0.5 - x,
-            dz = v + 0.5 - z
-          const q = ((v + n) % n) * n + ((u + n) % n)
-          const off = Math.sqrt(dx * dx + dz * dz)
-          // Beyond its widest lobe, or below a taller neighbour already there.
-          if (off >= 1.17 * wide || top * (1 - 0.72 * Math.min(1, off / (1.17 * wide)) ** point) <= height[q]) continue
+          const u = cx + a, dx = u + 0.5 - x, squared = dx * dx + dz * dz
+          if (squared > limit2) continue
+          const q = row + ((u + n) % n), off = Math.sqrt(squared)
+          if (off >= limit || height[q] >= top) continue
+          // The widest lobe's envelope runs from top to rim. Its power
+          // can only reject a neighbour in that range. Always evaluate
+          // the actual lobes and their softened edges for survivors.
+          if (height[q] >= rim && top * (1 - 0.72 * (off / limit) ** point) <= height[q]) continue
           const reach = wide * (1 + 0.17 * Math.sin(lobes * Math.atan2(dz, dx) + turned))
           const d = off / reach
           if (d >= 1) continue
@@ -58,13 +60,14 @@ export function roof(seed: number) {
           height[q] = h
           rank[q] = own
         }
+      }
     }
   const out = new Uint8Array(4 * n * n)
+  const slope = (d: number) => 127.5 + (127.5 * Math.max(-3, Math.min(3, (d * tall) / (2 * roofTexel)))) / 3
   for (let j = 0, q = 0; j < n; j++)
     for (let i = 0; i < n; i++, q++) {
       const east = height[j * n + ((i + 1) % n)] - height[j * n + ((i + n - 1) % n)],
         south = height[((j + 1) % n) * n + i] - height[((j + n - 1) % n) * n + i]
-      const slope = (d: number) => 127.5 + (127.5 * Math.max(-3, Math.min(3, (d * tall) / (2 * roofTexel)))) / 3
       out[4 * q] = 255 * height[q]
       out[4 * q + 1] = slope(east)
       out[4 * q + 2] = slope(south)

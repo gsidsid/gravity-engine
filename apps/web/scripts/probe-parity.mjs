@@ -2,7 +2,7 @@
 // Compare horizontal cube cuts to their uncut grids with the same vertex shader.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { contactRange, contactRanges } from '../src/sandbox/illumination/contact.ts'
+import { contactRows } from '../src/sandbox/illumination/contact.ts'
 import { probeGrid, probeRanges } from '../src/sandbox/illumination/probeGrid.ts'
 import { refine } from '../src/sandbox/land/detail.ts'
 import { grid } from '../src/sandbox/land/field.ts'
@@ -44,22 +44,27 @@ function contact() {
   const vertices = new Float32Array(4*257*257)
   for (let i=0; i<257*257; i++) vertices[4*i] = ridge(axis[i%257],axis[Math.floor(i/257)])
   const { position, indices:full } = refine(base, grid(base), { east:axis, south:axis, vertices })
-  const { buffer:indices, ranges } = contactRanges({ createIndexBuffer:data=>data })
+  const clip = contactRows(), part = { indexStart:0, indexCount:full.length }
   const mesh = {
-    name:'Contact surface', material:{ name:'Contact ecology', fillMode:0 }, getScene:()=>({}),
-    subMeshes:[{ indexStart:0, indexCount:full.length }], getTotalIndices:()=>full.length,
+    material:{ name:'Contact ecology', fillMode:0 }, position:{ x:0,y:0,z:0 },
+    metadata:{ probeBelow:()=>true },
+    subMeshes:[part], getTotalIndices:()=>full.length,
     getTotalVertices:()=>position.length/3, isVertexBufferUpdatable:()=>true,
     getWorldMatrix:()=>({ m:[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] }),
-    getBoundingInfo:()=>({ boundingBox:{ center:{ x:0,z:0 }, extendSize:{ x:128,z:128 } } }),
-    getVerticesData:()=>position, getIndices:()=>full,
+    getBoundingInfo:()=>({ boundingBox:{ minimum:{ x:-128,y:-7,z:-128 }, maximum:{ x:128,y:23,z:128 } } }),
+    getVerticesData:()=>position,
   }
   const views = []
-  for (const [face,fx,fz] of faces) for (const [forward,side] of [[-5,-2],[0,0],[0,7],[13,-20]]) {
+  // Offset each eye far enough to clip at least one full contact row.
+  for (const [face,fx,fz] of faces) for (const [forward,side] of [[8,-2],[12,0],[16,7],[24,-20]]) {
     const x = fx*forward - fz*side, z = fz*forward + fx*side
-    assert(contactRange(mesh, face, { x,z }))
-    views.push({ facing:[fx,fz], eye:[x,25+forward,z], range:ranges[face] })
+    const eye = { x,y:25+forward,z }
+    assert(clip.draw(mesh, face, eye, eye))
+    const range = { start:part.indexStart, count:part.indexCount }
+    views.push({ facing:[fx,fz], eye:[x,eye.y,z], range })
+    clip.reset()
   }
-  return { name:'contact', position, skirt:position.length/3, full, indices, views }
+  return { name:'contact', position, skirt:position.length/3, full, indices:full, views }
 }
 
 function compare(grids) {

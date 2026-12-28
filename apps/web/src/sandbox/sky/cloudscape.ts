@@ -330,7 +330,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float distantStart=smoothstep(0.,.24,start);
   t+=(.05+.014*t)*shift*1.6*distantStart;
   int most=int(cloudSteps);
-  float stride=1.+.6*smoothstep(3.,8.,deep);
+  // At a steep angle the fast search can step across a whole bright
+  // edge. Use shorter strides from above within the same step budget.
+  float overhead=smoothstep(.28,.68,-e)*smoothstep(.9,3.5,y);
+  float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
     if(separated>0.&&t>=layer.y){
@@ -612,6 +615,10 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
   vec2 way=toSun.xz/max(.18,toSun.y);
   if(middling&&(low.a>.004||origin.y>bottom)){
+    // A patch can be optically thick even when it is the only one on
+    // the chart. Admit its light and opacity together as the first
+    // percent of cover grows into a scattered layer.
+    float forming=smoothstep(.01,.03,cloudMiddle.z);
     // A distant sheet can still be visible through clear air below a
     // nearby heap. Each keeps its own entry distance and the two walks
     // together use at most 44 steps.
@@ -662,6 +669,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
         at=part.a<1.?mix(at,mark,flat_):mark;
         part=mix(part,sheet,flat_);
       }
+      coverage*=forming;
       if(coverage<1.)part=mix(vec4(0.,0.,0.,1.),part,coverage);
       if(pass>0||origin.y<=bottom){
         // Fade the returning bank just before the horizon cuts it off.
@@ -825,18 +833,28 @@ void reconstruct(){
   // How far away the ice is, is not known. It is soft enough to do without the past
   // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
   float travel=length(went);
+  // A clear ray can be inside the colour range of a growing cloud
+  // for all eight frames until its turn. As the local lens crosses
+  // 15–35 m per frame, give every ray the same short exposure. Keep
+  // the first chart blend and the orbital view on their own clocks.
+  if(veiled>.5&&known>.5)share=mix(share,.25,smoothstep(.015,.035,travel));
   float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
-  // Distances are told apart from the cover before they are mixed.
-  float gone=1.-old.a-veiled*there.g;
+  // The orbital distance is weighted by cover. Read its divisor through
+  // the same bilinear filter. The sharper old.a invents depth at a rim.
+  float gone=veiled>.5?1.-old.a-there.g:there.a;
   vec2 far_=body>.002?beside.rb/body:gone>.002?there.rb/gone:vec2(0.);
-  // Reprojection tracks the colour but the old distances still start at
-  // the previous eye. Carrying them through a descent puts alternating
-  // rows of the same bank behind the ground. Trust the current distances
-  // after travelling about one near sample. Only the local pass uses km.
-  float carry=share*agree*(1.-veiled*smoothstep(0.,.012,travel));
+  // Reprojection tracks colour but distances start at the previous eye.
+  // Carrying them through a descent puts alternating rows of the same
+  // bank behind the ground. Refresh over one local step in km, or a
+  // sixth of the planet's .0006 radius occlusion tolerance in orbit.
+  float moved=veiled>.5?smoothstep(0.,.012,travel):min(1.,travel*10000.);
+  float carry=share*agree*(1.-moved);
   if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,carry);
+  // A subpixel rim may survive between fresh rays. Give it the depth
+  // of the nearest bank in this neighbourhood as the eye moves.
+  if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
   light=mix(light,kept,share);
   beside=mix(beside,there,share*agree);
   far_*=max(0.,1.-light.a-veiled*beside.g);
@@ -845,7 +863,7 @@ void reconstruct(){
 }
 void main(){
   reconstruct();
-  if(veiled<.5)return;
+  if(veiled<.5){beside.a=max(0.,1.-light.a);return;}
   // A fast descent can cross the translucent underside of a sheet in
   // a frame or two. Expose the part right at the lens over that interval.
   // Keep its unexposed opacity in the spare channel: a clear frame must

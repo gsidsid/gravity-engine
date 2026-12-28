@@ -6,10 +6,10 @@ import { cloudGround } from './shade.ts'
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-async function strip(browser, fragment, middle = false) {
+async function strip(browser, fragment, middle = false, density = 189) {
   const page = await browser.newPage()
   try {
-    return await page.evaluate(({ fragment, middle }) => {
+    return await page.evaluate(({ fragment, middle, density }) => {
       const width = 256
       const gl = new OffscreenCanvas(width, 1).getContext('webgl2', { antialias: false })
       gl.disable(gl.DITHER)
@@ -34,7 +34,7 @@ async function strip(browser, fragment, middle = false) {
       gl.uniform1f(at('cloudCell'), 1)
       gl.uniform1f(at('cloudSteps'), 72)
       gl.uniform1f(at('cloudBend'), 0.0005) // home planet, radius 1000 km
-      const texel = new Uint8Array(4).fill(189)
+      const texel = new Uint8Array(4).fill(density)
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
       gl.activeTexture(gl.TEXTURE1)
@@ -47,7 +47,7 @@ async function strip(browser, fragment, middle = false) {
       gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, values)
       if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL readback failed')
       return Array.from(values)
-    }, { fragment, middle })
+    }, { fragment, middle, density })
   } finally {
     await page.close()
   }
@@ -89,6 +89,33 @@ if (process.argv.includes('--gpu')) {
   })
   const { clouds } = await import('./cloudscape.ts')
   loader.deregister()
+
+  test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
+    // A saturated map keeps the local patch equally dense even at sparse
+    // regional cover. The last column is the established layer at 10%.
+    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
+    for (const height of [6.76, 40]) {
+      const rows = await strip(browser, probe + `
+        void main(){
+          float x=floor(gl_FragCoord.x);
+          cloudMiddle=vec4(2.,3.,x<255.?x/8000.:.1,0.);
+          vec3 eye=vec3(0.,${height.toFixed(2)},0.);
+          float away;
+          vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+          pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
+        }`, true, 255)
+      for (let channel = 0; channel < 4; channel++) {
+        const line = rows.filter((_, i) => i % 4 === channel)
+        assert.equal(line[80], 0)
+        assert.ok(Math.abs(2 * line[160] - line[255]) <= 2)
+        assert.equal(line[240], line[255])
+        assert.ok(line[240] > 20)
+        for (let i = 1; i < line.length; i++)
+          assert.ok(Math.abs(line[i] - line[i - 1]) <= 4, `height ${height}, channel ${channel} jumped at ${i}`)
+      }
+    }
+  })
 
   for (const middle of [false, true])
     test(`a grazing ray keeps the ${middle ? 'middle' : 'low'} bank through its base and top`, async () => {
