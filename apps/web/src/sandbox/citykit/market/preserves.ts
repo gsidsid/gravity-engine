@@ -6,7 +6,8 @@ import { type Bench, sides, upright, web } from './craft.ts'
 import { aged, ash, blueing, bolt, boltSet, capHook, iron, label, latch, nickel, noise, scuffs } from './fabrication.ts'
 import { cutout, harness, haze, linen, mesh, mill, oxide, patch, pewter, runoff, tar } from './salvage.ts'
 import { dial } from './service.ts'
-import { jobs, signCase, sill, workBar } from './trade.ts'
+import { jobs, sill, workBar } from './trade.ts'
+import { capping, filling, tradingPost, weighing } from '../merchants/diningPickle'
 import { register } from './orders.ts'
 import { arch } from './architecture.ts'
 import { cheek } from './machinery.ts'
@@ -44,7 +45,7 @@ function pot(b:Bench,c:V,r:number,h:number,finish:Coating){
   }
   if(fine){
     g.box(aged(ash,.767),[x,y+h*.476,z+.971*r],[r*1.123,h*.256,r*.209],.013)
-    label(b,[x,y+h*.489,z+r*1.0755],r*.967,h*.187,'BRINE',linen,tar,true)
+    label(b,[x,y+h*.489,z+r*1.0755],r*.967,h*.187,r>.25?'07':'09',linen,tar,true)
     for(const s of sides){
       b.tube(iron,[[x+s*r*.873,y+h*.639,z-.068],[x+s*r*1.166,y+h*.639,z-.068],[x+s*r*1.166,y+h*.639,z+.068],[x+s*r*.873,y+h*.639,z+.068]],.014,.031)
     }
@@ -70,11 +71,11 @@ function cooper(b:Bench){
   const y=.991
   sill(b,[0,y,.001],3.268,1.087,aged(m.inlay,.692))
   g.box(aged(m.panel,.596),[0,.718,.412],[2.978,.329,.135],.017)
-  signCase(b,[-.044,.712,.455],1.212,.226,'BRINE',mill,linen)
+  tradingPost(b)
   pot(b,[-1.106,y,-.023],.387,.726,earthen)
   pot(b,[-.431,y,.176],.227,.369,aged(m.panel,.844))
   register(b,[1.094,y,.159],'6 25')
-  for(let i=0;i<4;i++)for(let j=0;j<2;j++)jar(b,[-.053+i*.199,y,.132+.214*j],.187+.079*noise(i+j*.418),j+3*i)
+  capping(b,y,jar)
   g.box(iron,[0,1.93,-.284],[2.421,.097,.277],.013)
   workBar(b,[-.04,1.763,-.165],1.323,.177)
   jobs(b,[.436,y,-.358],.829,['31','32','38'],.639)
@@ -95,23 +96,14 @@ function chill(b:Bench){
     cheek(b,aged(m.panel,.891),x,.209,[[.128,-.546],[.144,.514],[.581,.612],[1.189,-.071],[1.389,-.414],[1.276,-.587]])
     g.beam(iron,[x,.661,.541],[x,1.348,-.261],.083,.129,.013)
   }
-  // Raked shelves support rows of jars, following the height and depth
-  // of the gasket behind each removable display tray.
-  for(let j=0;j<3;j++){
-    const y=.709+.161*j,z=.368-.241*j
-    g.box(ash,[.39,y,z],[1.807,.076,.244],.011)
-    for(const s of sides)g.box(iron,[.39+s*.641,y-.231,z],[.066,.451,.137],.011)
-    g.box(aged(nickel,.795),[.392,y+.037,z+.117],[1.773,.093,.044],.007)
-    for(let i=-3;i<=3;i++)if(i!==j-1||j===1)jar(b,[.333+i*.207,y+.037,z],.19+.047*noise(i+j*.379),i+j*17)
-    label(b,[.221+j*.247,y+.034,z+.139],.187,.067,'0'+(3-j),linen,tar,true)
-  }
+  filling(b)
   g.box(aged(m.panel,.863),[-.986,.683,-.149],[.841,1.182,.916],.083)
   g.box(m.frame,[-.982,1.111,.039],[.903,.189,.858],.039)
   g.box(aged(m.inlay,.731),[-.971,1.581,-.313],[.789,.831,.443],.083)
   dial(b,[-.972,1.682,-.083],.207)
   cutout(b,[-.981,.576,.31],.613,.56,'ICE',aged(m.inlay,.833))
   register(b,[-.946,1.204,.238],'7 40')
-  signCase(b,[.227,.388,.487],1.197,.238,'BRINE',blueing,m.signal)
+  tradingPost(b)
   arch(b,iron,[[-1.202,1.067],[-1.074,1.591],[-.702,1.977]],-.451,.117,.104)
   if(fine){
     patch(b,[-1.4065,.612,-.106],[-1,0,0],.436,.549,ash)
@@ -136,7 +128,7 @@ function dry(b:Bench){
   pot(b,[.712,y,.113],.283,.518,aged(m.panel,.821))
   pot(b,[1.246,y,.033],.183,.399,haze)
   register(b,[-1.046,y,.144],'4 10')
-  for(let j=-2;j<=1;j++)jar(b,[.039+.17*j,y,.348],.186+.031*(j+2),j+31)
+  weighing(b,y,jar)
   for(const s of sides){
     const x=s*1.356
     tube(iron,[[x,.077,-.381],[x,2.021,-.427],[x,2.138,.407]],.033,.108)
@@ -150,7 +142,7 @@ function dry(b:Bench){
   }
   g.pipe(iron,[-1.369,1.958,-.39],[1.373,1.958,-.395],.037,11)
   for(const x of [-1.231,-.533])g.pipe(iron,[x,2.009,-.419],[x,2.063,.41],.021,8)
-  signCase(b,[-.861,1.951,.417],.971,.192,'SALT',aged(m.inlay,.677),linen)
+  tradingPost(b)
   for(let j=0;j<5;j++){
     const x=-.111+j*.261,h=.496-.079*noise(j)
     const line=Array.from({length:9},(_,k):V=>[x+.023*Math.sin(k*.684+j),1.974-h*k/8,-.381+.017*Math.cos(k)])

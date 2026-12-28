@@ -88,8 +88,7 @@ function pump(b:Equipment){
 export function reclamation(b:Equipment){
   const {t,box,panel,mid,fine,dye,coat}=b
   box(concrete,-11.921,2.931,-12.263,4.369,4.673,3.979,.077)
-  box(concrete,11.824,2.948,-12.234,4.502,4.76,4.027,.085)
-  b.bay(11.683,.676,-10.128,3.707,4.131,0)
+  b.bay(12.841,.676,-10.128,2.169,4.131,0)
   box(ash,-5.606,.823,-11.8,7.912,.408,2.817,.059)
   // Two piers bracket the process line independently of the storage drum.
   for(const x of [-1.381,9.138]){
@@ -124,7 +123,7 @@ export function reclamation(b:Equipment){
   for(let j=0;j<3;j++)panel(j===1?running:seal,-1.381,2.434+.159*j,-10.306,.424,.091,.092)
   strip(b,4.643,5.161,-10.461,4.033)
   strip(b,-5.969,5.157,-10.689,4.743,false)
-  strip(b,11.721,5.162,-10.153,2.618)
+  strip(b,12.838,5.162,-10.153,1.916)
   rail(b,-11.624,10.631,-15.217,2.775,1.014,brass)
   hatch(b,-4.464,5.529,-12.723)
   rail(b,-4.605,5.523,-14.038,4.411,.933)

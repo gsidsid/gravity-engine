@@ -1,6 +1,6 @@
 import type { PortTheme } from '../../berths/reserve'
 
-type Seat=[xMin:number,xMax:number,zMin:number,zMax:number,yMin:number,yMax:number]
+import { type PlantSeat as Seat, serviceFlights, stepSeats } from './plantStairPlan.ts'
 
 // Solid fields only. A driver coming off the port road goes down the
 // right lane, across the open back and returns on the left. The 4.65 m
@@ -30,6 +30,11 @@ const halls:Record<PortTheme,Seat[]>={
     [-6.59,2.84,-16.91,-10.64,4.91,9.97],
     [5.4,13.94,-16.94,-10.52,4.9,11.21],
   ],
+}
+
+for(const theme of ['alpine','ice','badlands'] as const){
+  const [rear,...rest]=halls[theme]
+  halls[theme]=[...stepSeats(rear,serviceFlights[theme]),...rest]
 }
 
 export function portHouseBoxes(theme:PortTheme):Seat[]{

@@ -144,9 +144,8 @@ export function warmHouse(b:Equipment){
   const {box,panel,mid,fine,coat,dye,t}=b
   // Overlap the two side returns behind the plenum. The single door
   // gives access for withdrawing an entire switchgear cassette.
-  box(dye,-9.973,3.244,-12.973,8.522,4.742,5.784,.079)
   box(coat,12.844,3.257,-12.982,2.749,4.784,5.903,.089)
-  b.bay(-7.709,.957,-9.984,3.602,3.853,1)
+  b.bay(-6.924,.957,-9.984,1.942,3.853,1)
   box(gun,-2.5,3.133,-13.888,6.879,4.457,4.084,.063)
   box(dye,-2.403,1.091,-11.644,6.595,.378,2.978,.047)
   box(steel,-2.412,4.952,-11.984,6.762,1.14,4.373,.068)
@@ -172,7 +171,7 @@ export function warmHouse(b:Equipment){
     panel(nickel,x,2.961,-10.023,.145,3.941,.163)
   }
   strip(b,-3.028,4.42,-10.221,3.641,false)
-  strip(b,-7.662,5.535,-10.286,2.656)
+  strip(b,-6.931,5.535,-10.286,1.719)
   panel(gun,-3.436,4.943,-9.757,4.163,.549,.126,.041)
   for(let j=0;j<3;j++){
     panel(nickel,-4.721+1.241*j,4.953,-9.714,1.106,.252,.083,.025)
