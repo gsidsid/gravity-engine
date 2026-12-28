@@ -1,7 +1,11 @@
 // Diagnosis only. Never treat a fence, a synchronous read or an omitted
 // family as speed or fidelity evidence. All sites keep their normal code.
 export function retirement(strategy) {
-  if(!['trace','drain','read','blank','cube','main','city','ground','screen','other'].includes(strategy))
+  // Distinguish dependence on geometry from a command buffer boundary.
+  // A split is never a reported speedup. Every draw stays present.
+  const split=/^(read|flush|fence)-(city|main|start|tiles)$/.exec(strategy)
+  if(!split&&!['trace','drain','read','blank','cube','main','city','ground','screen','other',
+     'walls','rest','plants','rocks','canopy','late','first'].includes(strategy))
     throw Error('Unknown isolation strategy')
   const report=window.__retirement={strategy,frames:[],lost:[],events:[],programs:[],errors:[],pending:[]}
   const time=()=>performance.now()
@@ -92,7 +96,7 @@ export function retirement(strategy) {
   }
   function launch(log){
     const i=log.frames.length,seq=log.sequence
-    const row=flight={id:++order,seq,i,ms:time(),calls:0,skip:0,queue:live.length,slow:[],groups:{}}
+    const row=flight={id:++order,seq,i,ms:time(),calls:0,skip:0,queue:live.length,slow:[],groups:{},cuts:[],main:0,city:0}
     running=seq>0&&i>=40&&i<=58
     if(i>=36&&i<=58)row.stream=[]
     report.frames.push(row)
@@ -101,8 +105,28 @@ export function retirement(strategy) {
   function intercept(phase,family,n,program=active){
     if(!flight)return false
     const group=phase+'/'+family
-    const skip=running&&(strategy==='blank'||strategy===phase||strategy===family||
-      strategy==='ground'&&['contact','tiles'].includes(family))
+    const main=phase==='main',city=main&&family==='city'
+    const wall=city&&report.programs[program]?.sources.some(s=>s?.flags.includes('WALL_PANES'))
+    if(running&&split&&!flight.cuts.length){
+      const at=split[2]
+      if((at==='start'&&main)||(at==='city'&&flight.city&&!city)||
+         (at==='tiles'&&main&&family==='tiles')||(at==='main'&&flight.main&&!main)){
+        const start=time(),tag='after '+flight.calls+' before '+group
+        if(split[1]==='read')complete(context,tag)
+        else{
+          const sync=split[1]==='fence'?context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE,0):null
+          context.flush()
+          if(sync)context.deleteSync(sync)
+        }
+        flight.cuts.push({tag,elapsed:time()-start})
+      }
+    }
+    if(main)flight.main++
+    if(city)flight.city++
+    const skip=running&&(strategy==='blank'||strategy===phase||main&&(
+      strategy===family||strategy==='ground'&&['contact','tiles'].includes(family)||
+      strategy==='walls'&&wall||strategy==='rest'&&!city||
+      strategy==='first'&&flight.main<=160||strategy==='late'&&flight.main>160))
     const r=flight.groups[group]??=[0,0,0,0]
     r[0]++;r[1]+=n
     if(skip){r[2]++;r[3]+=n;flight.skip++}

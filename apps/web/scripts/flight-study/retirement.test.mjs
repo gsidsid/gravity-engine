@@ -62,4 +62,31 @@ test('a read control keeps all work and releases its hold',()=>{
 })
 test('fail closed for an unrecognized category',()=>{
   assert.throws(()=>init('all'),/Unknown isolation/)
+  assert.throws(()=>init('flush-bogus'),/Unknown isolation/)
+})
+
+test('split after the first city group exactly once, retaining every draw',()=>{
+  for(const kind of ['read','flush','fence']){
+    const {d,probe,gl}=init(kind+'-city')
+    for(const seq of [0,1]){
+      probe.launch({frames:Array(48),sequence:seq})
+      for(const key of ['city','city','plants','city','tiles']){
+        assert.equal(probe.intercept('main',key,6),false)
+      }
+      probe.submitted()
+    }
+    assert.deepEqual(d.frames.map(x=>x.cuts.length).join(','),'0,1')
+    assert.equal(d.frames[1].cuts[0].tag,'after 2 before main/plants')
+    assert.equal(gl.reads,kind==='read'?1:0)
+    probe.poll()
+    assert.equal(gl.deleted,kind==='fence'?3:2) // two frame tickets plus the optional boundary
+  }
+})
+test('main-only controls preserve reflections and isolate panes by program',()=>{
+  const {d,probe}=init('walls')
+  probe.launch({frames:Array(48),sequence:1})
+  assert.equal(probe.intercept('cube','city',3),false)
+  assert.equal(probe.intercept('main','city',3),true)
+  assert.equal(probe.intercept('main','city',3,99),false)
+  assert.equal(d.frames[0].skip,1)
 })

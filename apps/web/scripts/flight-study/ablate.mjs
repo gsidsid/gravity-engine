@@ -67,7 +67,7 @@ try{
     const d=await page.evaluate(()=>window.__retirement)
     if(logs.some(l=>l.errors.length)||!d||!d.frames.length||d.errors.length||d.lost.length||
        d.frames.some(r=>!r.calls||!r.sent)||!['trace','read','drain'].includes(v.isolate)&&
-       !d.frames.some(r=>r.skip))process.exitCode=1
+       !d.frames.some(r=>r.skip||r.cuts?.length))process.exitCode=1
   }else{
     const report=variants?summarizeSurface(logs,variants,trace):compareCuts(logs,keys,trace)
     save('cuts',report)
