@@ -1,4 +1,4 @@
-name: Capital forkheads study
+name: Capital abrasion study
 on:
   workflow_dispatch:
 permissions:
@@ -45,24 +45,15 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Near
+      - name: Ride
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/supports.mjs 2>&1|tee bearings.txt
-      - name: Anchors
-        if: success() || failure()
-        shell: bash
-        run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write |tee measure.txt
-          cp apps/web/src/sandbox/urban/admiralty/anchorages.json seats.json
-      - name: Tender
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in tenderfit airberths;do THEMES=$name node tools/capital/dispatch/$i.mjs "$name" 2>&1 |tee "$i.txt";done
+           for i in fairing interline camber verges; do
+           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -12 $i.txt
+           tail -4 $i.txt
+          done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -71,8 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: forkheads-${{ matrix.mission }}
+          name: abrasion-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            seats.json

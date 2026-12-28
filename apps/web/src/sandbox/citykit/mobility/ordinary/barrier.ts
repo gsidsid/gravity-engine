@@ -1,3 +1,5 @@
+import { roll } from '../abrasion/places'
+import { mill as rework } from '../abrasion/pressing'
 import { type Shop, amber, boot, edge, mill, tape, zinc } from './steel'
 
 // Footprint and cap agree at every section, including the 440 mm
@@ -28,7 +30,16 @@ export function median(a:Shop){
 // replaceable open hats. The slotted wet-road member and the polar
 // deflector are continuous W-section galvanised steel.
 function rails(a:Shop){
-  const {dry,press}=a
+  const {dry,press:line,event}=a
+  const damaged=event&&event.damage!=='none'?event:undefined
+  // Select a bay without a reflector. The clamp never crosses a post or
+  // the 9 m bend row. A truck can hit the upper or lower rail separately.
+  const bay=damaged?[2,6,-2,-6,14,-14][Math.floor(roll(damaged.seed,60)*(a.curve?4:6))]:0
+  const press:typeof line=([z,y],edges)=>{
+    if(!damaged||dry&&((y>.7)!==(roll(damaged.seed,61)>.43)))line([z,y],edges)
+    else rework(a.t,damaged,a.fine,18,{x:bay,pitch:4,depth:dry?.174:.098,drop:dry?.047:.036},
+      z,y,edges,a.curve?.rows)
+  }
   if(dry){
     for(const y of [.435,.767]){
       press([12.547,y],[[12.46,y+.087,zinc],[12.46,y+.138,mill],

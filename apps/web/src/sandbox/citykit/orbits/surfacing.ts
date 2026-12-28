@@ -1,3 +1,5 @@
+import type { PortTheme } from '../../berths/reserve'
+import { roll, routeKey } from '../mobility/abrasion/places'
 import type { Coating } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import type { Mark } from './alignment'
@@ -26,7 +28,7 @@ export function intervals(a:Mark,offset:number,pitch:number,size:number,
   }
 }
 
-export function paintedLanes(a:Mark,draw:Stripe,lod:number){
+export function paintedLanes(a:Mark,draw:Stripe,lod:number,theme:PortTheme='alpine'){
   intervals(a,3.78,12.8,4.312,(s,len)=>{
     for(const k of bands)draw(salt,s,.014,k*1.88-.081,len,.162)
   })
@@ -50,13 +52,20 @@ export function paintedLanes(a:Mark,draw:Stripe,lod:number){
       draw(ivory,s,.024,k*1.88-.062,len,.124)
     }
   })
-  // Short pale thermal spray in the outer lanes. Select the repair
-  // section by distance, not by mesh index or draw resolution.
-  intervals(a,41.34,223.7,6.73,(s,len,i)=>{
-    const k=i%3===0?-1:1
-    if(i%5===2||a.opening)return
-    draw(resin,s,.003,k*3.76-1.251,len,2.502)
-    if(lod===2)for(const j of bands)draw(pitch,s,.0041,k*3.76+1.228*j-.024,len,.048)
+  // Trim a single resurfaced run over all the underlying stations.
+  // A machine joint leaves a dark bead on the two long edges.
+  intervals(a,37.41,theme==='badlands'?205:321.7,52,(s,len,i,l)=>{
+    const seed=routeKey(i,theme==='badlands'?7:4)
+    if(a.opening||roll(seed,33)>(theme==='ice'?.14:theme==='alpine'?.45:.71))return
+    const start=roll(seed,34)*32,end=start+3.95+roll(seed,35)*13.36
+    const u=Math.max(start,l*52),v=Math.min(end,l*52+len)
+    if(v-u<.013)return
+    const x=s+(u-l*52),k=roll(seed,37)<.5?-1:1
+    const z=k*3.76+.27*(roll(seed,38)-.5),w=.83+.505*roll(seed,39)
+    const lean=(roll(seed,40)-.5)*.038
+    const mid=z+lean*(u-start)
+    draw(roll(seed,41)<.5?resin:pitch,x,.003,mid-w,v-u,w*2,lean*(v-u))
+    if(lod===2)for(const j of bands)draw(shadow,x,.0041,mid+w*j-.024,v-u,.048,lean*(v-u))
   })
   // Amber bars count down to the outside edge of sharp bends. Leave
   // the through opening completely clear for the crossing arrows.
@@ -66,7 +75,7 @@ export function paintedLanes(a:Mark,draw:Stripe,lod:number){
   })
 }
 
-type Braking={through:number,side:number,track:number,reach:number}
+type Braking={through:number,side:number,track:number,reach:number,seed:number}
 const scars=new WeakMap<Mark,Braking[]>()
 // Only selected tight curves carry pairs of tyre deposits. A scar
 // crosses the chord boundaries as one continuous strand. The middle
@@ -76,8 +85,9 @@ export function braking(marks:Mark[],length:number,targets:number[]){
   for(const target of targets){
     const salt=Math.floor(target*1.31)
     if(salt%4!==1)continue
-    const reach=12.84+salt%13,side=salt%3===2?-1:1
-    const track=(salt%3-1)*3.76,first=target-(reach+9.7)
+    const seed=routeKey(target,length)
+    const reach=12.1+17*roll(seed,12),side=roll(seed,17)>.5?-1:1
+    const track=(Math.floor(3*roll(seed,16))-1)*3.76,first=target-(reach+6.1+roll(seed,14)*9)
     let lo=0,hi=marks.length
     const u=first-length*Math.floor(first/length)
     while(lo+1<hi){
@@ -88,7 +98,7 @@ export function braking(marks:Mark[],length:number,targets:number[]){
     let through=marks[lo].station-u
     while(through<reach){
       const m=marks[lo],list=scars.get(m)??[]
-      list.push({through,side,track,reach})
+      list.push({through,side,track,reach,seed})
       scars.set(m,list)
       through+=m.length
       lo=(lo+1)%marks.length
@@ -96,23 +106,31 @@ export function braking(marks:Mark[],length:number,targets:number[]){
   }
 }
 
-export function deposits(a:Mark,draw:Stripe,lod:number){
+export function deposits(a:Mark,draw:Stripe,lod:number,theme:PortTheme='alpine'){
   if(!lod)return
   const marks=scars.get(a)
   if(!marks)return
-  for(const {through,side,track,reach} of marks){
+  for(const {through,side,track,reach,seed} of marks){
+    const r=(n:number)=>roll(seed,n)
+    if(theme==='ice'&&r(26)>.12)continue
+    const pieces=Math.ceil(reach/(lod===1?3.2:1.74))
+    const arc=.235+.317*r(18),yaw=.067+.154*r(19)
+    const axle=.809+.112*r(20),tread=.073+.046*r(21)
     for(const j of bands){
-      const z=(u:number)=>track+.894*j+(.57*u*u-.18*u)*side
-      const pieces=lod===1?5:11
+      const z=(u:number)=>track+axle*j*(1-.047*u*u)+
+        side*(arc*u*u-yaw*Math.sin(u*Math.PI*(1+.22*r(23))))
       for(let i=0;i<pieces;i++){
         const p=Math.max(i/pieces,through/reach),q=Math.min((i+1)/pieces,(through+a.length)/reach)
-        if(q-p<.001)continue
+        if(q-p<.00008)continue
         const s=p*reach-through,len=(q-p)*reach,drift=z(q)-z(p)
-        const m=i===0||i===pieces-1?feather:shadow
-        if(lod===1)draw(m,s,.01,z(p)-.095,len,.19,drift)
-        else for(const l of [-.119,-.036,.041]){
-          if(l===-.036&&(i+side*j)%4===2)continue
-          draw(m,s,.01,z(p)+l,len,l===-.036?.049:.068,drift)
+        const press=Math.sin(Math.PI*(i+.5)/pieces)
+        const m=press<.42||theme==='ice'||r(42+i*j)<(j===side?.07:.29)?feather:shadow
+        const w=tread*(.59+.52*press)
+        if(lod===1)draw(m,s,.01,z(p)-w,len,2*w,drift)
+        else{
+          draw(feather,s,.01,z(p)-w*1.22,len,.42*w,drift)
+          draw(m,s,.01,z(p)-w*.8,len,w*.75,drift)
+          if(r(65+i*j)>.11)draw(m,s,.01,z(p)+w*.08,len,w*.91,drift)
         }
       }
     }

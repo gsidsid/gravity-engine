@@ -1,3 +1,5 @@
+import { type Trace, roll } from '../mobility/abrasion/places'
+import { mill } from '../mobility/abrasion/pressing'
 import { metal } from '../../port/metalwork'
 import { ash, boot, ochre, rim, steel, tie, type Drawing } from './section'
 
@@ -9,10 +11,20 @@ const foundry=metal.amber(0xbd672c)
 
 // Cross sections in the same open-ended metre frame as road.ts. The
 // rolled edges have real shadow returns. No cap faces at a chord joint.
-export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean){
-  const {side:s,run,mid,fine,cold,dry,p,t,cheek}=d
+export function crashRail(d:Drawing,wall:number,height:number,narrow:boolean,event?:Trace){
+  const {side:s,run:sheet,mid,fine,cold,dry,p,t,cheek}=d
   const z=wall-.583,h=narrow?2.095:cold?2.379:dry?2.227:2.351
   const n=narrow?8:cold?12:dry?8:10,k=64/n
+  const run:typeof sheet=(v,y,...path)=>{
+    if(!event||event.damage==='none'||(!dry&&!narrow&&y!==height+.144)){
+      sheet(v,y,...path)
+      return
+    }
+    // The rolled rail is struck between the floor stanchions. The top
+    // check rail and wall beneath it still own their original fastenings.
+    const x=(1+Math.floor(roll(event.seed,60)*(n-1)))*k-32
+    mill(t,event,fine,32,{x,pitch:k,depth:dry||narrow?.224:.092,drop:dry||narrow?.081:.039},v,y,path)
+  }
   // A snow fence has a transparent-looking dark visor and an insulated
   // cap. At Copper a folded, galvanized W-beam guards the shoulders.
   if(cold&&!narrow){

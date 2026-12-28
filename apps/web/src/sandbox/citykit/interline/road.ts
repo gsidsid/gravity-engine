@@ -1,3 +1,5 @@
+import type { Trace } from '../mobility/abrasion/places'
+import { resurface } from '../mobility/abrasion/course'
 import type { Works } from '../../port/kit'
 import { crashRail } from './crashRail'
 import { course } from './roadbed'
@@ -10,12 +12,11 @@ const patina = metal.enamel(0x745444)
 const scale = metal.elastic(0x352f2d)
 const pale = metal.stripe(0xb3a78d)
 
-// Inlaid wear follows the real axle spacing. A pair of adjoining worn
-// Copper panels have different coverage, with a single return at X=±32.
-function wearing(d: Drawing, narrow: boolean, wear: number) {
-  const { top, fine, side } = d
+// Wheel paths continue through the transverse cut. Only the affected
+// bay receives the worn surface, including on the two-lane ore road.
+function wearing(d: Drawing, narrow: boolean, wear: number,event?:Trace) {
+  const { top, fine } = d
   const road = narrow ? slag : tar
-  const load = fines
   const toe = narrow ? 6.81 : 14.2
   let edge = narrow ? 0 : 1.24
   const band = (to: number, coat = road) => {
@@ -29,22 +30,19 @@ function wearing(d: Drawing, narrow: boolean, wear: number) {
     band(1.576)
     band(1.768, ochre)
   }
-  const wheel = (z: number) => {
-    if (!fine) return
-    for (const u of [z - .867, z + .867]) {
-      band(u - .271)
-      if (narrow) {
-        const start = (side === 1 ? -23.71 : -10.51) + (u < z ? 0 : 2.54)
-        top(edge, u + .271, load, -span, start)
-        top(edge, u + .271, tar, start, start + 4.7)
-        top(edge, u + .271, load, start + 4.7, span)
-        edge = u + .271
-      } else band(u + .271, load)
+  if (narrow) {
+    if(event){
+      resurface(d.t,event,fine,3.35,-span,span,edge,toe-.888,road,fines,.867,.271,d.dry)
+      edge=toe-.888
+    }else{
+      if(fine)for(const u of [3.35-.867,3.35+.867]){
+        band(u-.271)
+        band(u+.271,fines)
+      }
+      band(toe-.888)
     }
-  }
-  if (narrow) wheel(3.35)
-  else {
-    course(d,wear,0)
+  }else{
+    course(d,wear,0,event)
     let x=-span
     for(const c of [-24,-8,8,24]){
       top(7.116,7.284,road,x,c-2.548)
@@ -52,10 +50,9 @@ function wearing(d: Drawing, narrow: boolean, wear: number) {
       x=c+2.548
     }
     top(7.116,7.284,road,x,span)
-    course(d,wear,1)
+    course(d,wear,1,event)
     edge=12.562
   }
-  if(narrow)band(toe-.888)
   band(edge + .197, narrow ? pale : ash)
   if (fine) {
     band(toe - .463)
@@ -76,7 +73,7 @@ function wearing(d: Drawing, narrow: boolean, wear: number) {
   band(toe)
 }
 
-export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean, wear=0) {
+export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean, wear=0,event?:Trace) {
   const { t, run, p, mid, fine, side, dry, cold } = d
   const toe = narrow ? 6.81 : 14.2
   const wall = narrow ? 7.912 : 15.636
@@ -86,7 +83,7 @@ export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean, we
     if (!narrow)
       run(0, 1.213, [.715, 1.213, steel], [.881, 1.047, p.frame],
         [1.094, .146, p.rib], [1.24, 0, p.frame])
-    wearing(d, narrow, wear)
+    wearing(d, narrow, wear,event)
     // A steel crash shoe, deep vertical face and replaceable top coping.
     run(toe, 0, [toe + .257, .257, finish], [toe + .427, .748, p.rib],
       [toe + .427, height - .134, narrow ? patina : p.flank],
@@ -108,7 +105,7 @@ export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean, we
       [9.93, -4.71, p.frame], [9.93, -6.901, p.rib], [9.247, -7.584, steel],
       [5.815, -7.584, p.dark], [4.678, -6.447, p.frame], [0, -6.447, tie])
   }
-  crashRail(d, wall, height, narrow)
+  crashRail(d, wall, height, narrow,event)
   if (!mid) return
   // An open-backed service rail sits in the shadow of the edge girder.
   // The passive shoulder reflectors stay visible in the headlights.

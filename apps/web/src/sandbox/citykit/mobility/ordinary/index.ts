@@ -1,3 +1,4 @@
+import type { Trace } from '../abrasion/places'
 import type { Works } from '../../../port/kit'
 import type { PortTheme } from '../../../berths/reserve'
 import { median, shoulder } from './barrier'
@@ -8,8 +9,8 @@ import type { Bend } from './curvature'
 export { serviceTube } from './steel'
 export { workSide } from './workSide'
 
-export function roadway(g:Works,theme:PortTheme,lod:number,s:number,merge:boolean,repair:boolean,curve?:Bend){
-  const a=shop(g,theme,lod,s,curve)
+export function roadway(g:Works,theme:PortTheme,lod:number,s:number,merge:boolean,repair:boolean,curve?:Bend,incident?:Trace){
+  const a=shop(g,theme,lod,s,curve,lod&&!merge&&!repair&&incident?.hand===s?incident:undefined)
   g.heatedFloor(()=>wearing(a,merge,!merge&&repair))
   median(a)
   if(merge)return 0

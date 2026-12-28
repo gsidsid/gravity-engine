@@ -1,3 +1,5 @@
+import { incident, roll, routeKey } from '../mobility/abrasion/places'
+import { rollGuard } from '../mobility/abrasion/pressing'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -70,11 +72,29 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
   const run=(l:number,r:number,head:boolean,tail:boolean)=>{
     const length=(r-l)*a.length
     if(length<.04)return
+    const count=Math.max(1,Math.round(length/(ice?4.9:dry?5.7:6.8)))
+    // Strike only a complete rolled panel. The trolley merges, open
+    // returns, cold-weather heating strips and beacon seats are fixed.
+    const event=lod&&!gap&&!ice&&!head&&!tail&&!a.opening&&count>=3?
+      incident(theme,routeKey(Math.floor(a.x/631),Math.floor(a.z/631)),
+        a.station+.5*a.length,a.length,4,0):undefined
     const strip=(profile:Rib[])=>{
+      const worn=event&&s===event.hand&&event.damage!=='none'&&
+        (profile===press||profile===rolled)?event:undefined
+      const pitch=length/count,atBay=worn?(1+Math.floor(roll(worn.seed,60)*(count-1)))*pitch:0
+      const left=(atBay-.458*pitch)/a.length,right=(atBay+.458*pitch)/a.length
+      if(worn)rollGuard(g.g,worn,fine,profile,
+        {x:atBay,pitch,depth:dry?.122:.066,drop:dry?.048:.031},{
+          begin:left*a.length,end:right*a.length,
+          at:(x,w,y)=>at(x/a.length,w,y),tangent:x=>work.basis(x/a.length),
+          each:(u,v,draw)=>work.intervals(u/a.length,v/a.length,(x,y)=>draw(x*a.length,y*a.length)),
+        })
       for(let i=0;i<profile.length;i++){
         const k=(i+1)%profile.length,[w,h,m]=profile[i]
         const dw=profile[k][0]-w,dy=profile[k][1]-h
-        work.face(m,s*w,h,s*profile[k][0],profile[k][1],[-n[0]*s*dy,dw,-n[2]*s*dy],l,r)
+        const out:V=[-n[0]*s*dy,dw,-n[2]*s*dy]
+        work.face(m,s*w,h,s*profile[k][0],profile[k][1],out,l,worn?left:r)
+        if(worn)work.face(m,s*w,h,s*profile[k][0],profile[k][1],out,right,r)
       }
       // The folded W and the heated return are concave. Fan from a
       // point in the continuous back web, never across the open groove.
@@ -95,7 +115,6 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
       if(!dry)strip(ice?frostLip:cable)
     }
     if(length<.41)return
-    const count=Math.max(1,Math.round(length/(ice?4.9:dry?5.7:6.8)))
     for(let i=0;i<count;i++){
       if(!lod&&i%4!==Math.min(1,count-1))continue
       const f=l+(i+.5)*(r-l)/count,u=work.basis(f),n:V=[-u[2],0,u[0]]

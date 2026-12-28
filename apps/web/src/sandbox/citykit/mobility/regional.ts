@@ -1,3 +1,4 @@
+import { altered, incident, reach as wearRange, routeKey } from './abrasion/places'
 import type { Eye } from '../../metropolis/intercity'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
@@ -52,10 +53,15 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const install=junctions(motorway,theme,streets,stock)
   const services=[...lines(city),...motorway.roads].map(line=>{
     const {dx,dz,length,mode,profile,level}=line
+    const key=routeKey(line.x,line.z)
     const path=approachPlan(line).course.map(p=>{
-      const wear=mode===3?0:p.wearing
+      // Dedicated reader plates, tolls, speed bars and work zones remain
+      // on their surveyed seats. Retire the old four repeating skid cuts.
+      const available=!p.works&&!p.control&&p.wearing<5
+      const worn=available?incident(theme,key,p.at,p.length,line.purpose,mode):undefined
+      const wear=mode===3||available?0:p.wearing
       const deck=stock('chord '+mode+'/'+wear,(g,l)=>interline(g,theme,l,mode,wear))
-      return {...p,deck}
+      return {...p,deck,worn}
     })
     const terminals=line.from<0?[]:[0,1].map(end=>{
       const [x,y,z]=pointOn(line,end*length)
@@ -115,7 +121,10 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
         // Only the longitudinal basis inclines. Vertical cuts keep both
         // rail heads, the box girder and the road sealed at grade changes.
         matrix[1]=p.rise/64
-        streets.add(p.deck(d),matrix)
+        const event=p.worn
+        const model=event&&d<wearRange?altered(streets,'Interurban steel '+line.mode+'/'+event.seed,d,286,
+          (g,lod)=>interline(g,theme,lod,line.mode,0,event)):undefined
+        streets.add(model??p.deck(d),matrix)
         if(p.works){
           // The work truck and barriers are not stretched to fit a span.
           place(matrix,0,p.x,p.y,p.z,dx*p.works,-dz*p.works)

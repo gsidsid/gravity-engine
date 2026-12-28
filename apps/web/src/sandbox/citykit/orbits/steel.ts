@@ -191,10 +191,10 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
         }
         markers(g,theme,lod,a,sign,work)
       }
-      paintedLanes(a,mark,lod)
+      paintedLanes(a,mark,lod,theme)
       if(fine)for(const lane of [-3.76,0,3.76])for(const k of sides)
         mark(track,0,.006,lane+k*.93-.14,a.length,.28)
-      deposits(a,mark,lod)
+      deposits(a,mark,lod,theme)
     }
     g.heatedFloor(roadway)
     for(const s of sides)containment(g,theme,lod,a,end,s,work)

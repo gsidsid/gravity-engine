@@ -1,3 +1,5 @@
+import { type Trace, roll } from '../mobility/abrasion/places'
+import { resurface } from '../mobility/abrasion/course'
 import { Y, type V, type Coating } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { type Drawing, ash, ochre, rubber, tar } from './section'
@@ -15,9 +17,13 @@ type Ribbon = [number,number,number,number,Coating]
  * broken edge of a patch use the same vertex on either side of the cut.
  * In particular no thin floating decals fight the tarmac from altitude.
  * Travel is +x in the template. The opposite carriageway is a half turn. */
-export function course(d:Drawing,id:number,lane:0|1){
+export function course(d:Drawing,id:number,lane:0|1,event?:Trace){
   const {mid,fine,side:s,top,t}=d
   const lo=lane?7.284:1.768,hi=lane?12.562:7.116,centre=lane?9.9:4.5
+  if(event&&lane===(event.damage==='dent'||roll(event.seed,8)<.58?1:0)){
+    resurface(t,event,fine,centre,-32,32,lo,hi,tar,rubber,.857,.249,d.dry)
+    return
+  }
   const strip=(a:number,b:number,rows:Ribbon[])=>{
     let i=lo,j=lo
     function draw(u:number,v:number,coat:Coating){

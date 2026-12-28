@@ -1,3 +1,4 @@
+import { altered, freightDistricts, incident, reach as wearRange, routeKey } from '../citykit/mobility/abrasion/places'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
@@ -67,6 +68,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const directions = new Map<string, ReturnType<typeof stock>>()
   const panels = new Map<Route, Map<number, ReturnType<typeof stock>>>()
   const profilesByRoad = new Map<Route,Int8Array>()
+  const districts=freightDistricts(city)
+  const routes=new Map<Route,number>()
   const curve = (code:number, range:number)=>{
     // Do not retain the full set of handed bend meshes. Reacquire a
     // transient by key and use the straight drawing while it warms up.
@@ -85,6 +88,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const boards = guideBoards(paths, orbits(city))
   for (const path of paths) {
     profilesByRoad.set(path,profiles(path.road,path.c,path.s))
+    routes.set(path,routeKey(path.road[0][0],path.road[0][2]))
     const sites = new Map<number, ReturnType<typeof stock>>()
     for (const [i, plate] of boards.get(path.road)!) {
       const name = plate.join(' ')
@@ -247,7 +251,12 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           const repair = !mouth && !cutStart && !cutEnd ? workSide(road[0][3],i,k,n,span) : 0
           const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) :
             repair > 0 ? rightRepair : repair < 0 ? leftRepair : girder
-          streets.add(bow ? curve(bow,range) : module(range),matrix)
+          const worn=range<wearRange&&!repair&&!mouth&&!cutStart&&!cutEnd?
+            incident(theme,routes.get(p)!,p.intervals[i-1]+len*centre,span,
+              districts[owner||road[i-1][3]||road[0][3]],0):undefined
+          const chord=worn&&altered(streets,'Expressway steel '+bow+'/'+worn.seed,
+            range,162,(g,lod)=>deck(g,theme,lod,0,0,bow,worn))
+          streets.add(chord??(bow ? curve(bow,range) : module(range)),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.

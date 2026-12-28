@@ -1,3 +1,4 @@
+import type { Trace } from '../../citykit/mobility/abrasion/places'
 import { type Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import { metal } from '../../port/metalwork'
@@ -13,7 +14,7 @@ const silver = metal.turned(0x98b1b7)
 
 /** Open-ended constant sections. A single transverse cut shared by
  * neighbouring slices keeps all the edges watertight in a skew bend. */
-export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0, profile = 0) {
+export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0, profile = 0, event?: Trace) {
   const t = stock[theme],
     b = g.g
   const curve = bend(profile), first=b.pos.length
@@ -22,7 +23,7 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
   }
   for (const a of [-1, 1]) {
     const merge = open === a
-    const heel = roadway(g, theme, lod, a, merge, !open && repair === a, curve)
+    const heel = roadway(g, theme, lod, a, merge, !open && repair === a, curve, open||repair?undefined:event)
     // The lower web remains continuous across ramp and lift joints.
     // Only its top station changes with the curb or cut-out shoulder.
     const start = merge ? 12.4 : 13.04

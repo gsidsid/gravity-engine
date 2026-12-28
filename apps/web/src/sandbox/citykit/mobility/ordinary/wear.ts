@@ -1,3 +1,5 @@
+import { roll } from '../abrasion/places'
+import { resurface } from '../abrasion/course'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { first,pitch } from '../../../urban/motorways/timetable'
@@ -66,15 +68,28 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
   }
   road(.597)
   field(.763,straw)
+  const event=a.event
+  const worn=event?(event.damage==='dent'?2:Math.floor(roll(event.seed,8)*3)):-1
   for(let k=0;k<3;k++){
     const center=first+k*pitch
-    if(fine)for(const d of [-.84,.84]){
+    if(event&&k===worn){
+      const next=k===2?11.749:center+.5*pitch-.074
+      // Keep the steel bridge joint continuous across the repaired lane.
+      if(fine){
+        a.inlay(tar,-18,-17.926,edge,next)
+        a.inlay(mill,-17.926,-17.887,edge,next)
+        a.inlay(coal,-17.887,-17.813,edge,next)
+        a.inlay(zinc,-17.813,-17.779,edge,next)
+      }
+      resurface(t,event,fine,center,fine?-17.779:-18,18,edge,next,tar,path,.84,.235,dry,a.curve)
+      edge=next
+    }else if(fine)for(const d of [-.84,.84]){
       road(center+d-.235)
       road(center+d+.235,path)
     }
     if(k===2)continue
     const line=center+.5*pitch
-    road(line-.074)
+    if(k!==worn)road(line-.074)
     pieces(line+.074,put=>{
       for(const x of [-12,0,12]){
         put(x-1.82,tar)
@@ -88,7 +103,7 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
     road(12.4)
     return
   }
-  road(11.749)
+  if(worn!==2)road(11.749)
   field(11.931,bone)
   if(mid){
     pieces(12.071,put=>{

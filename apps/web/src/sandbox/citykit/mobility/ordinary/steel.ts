@@ -1,3 +1,4 @@
+import type { Trace } from '../abrasion/places'
 import type { Works } from '../../../port/kit'
 import type { PortTheme } from '../../../berths/reserve'
 import { metal } from '../../../port/metalwork'
@@ -9,7 +10,7 @@ export const zinc=metal.satin(0x858d91), edge=metal.turned(0xacb4b1), boot=metal
 export const mill=metal.carbon(0x424849), soot=metal.grit(0x494746), tape=metal.stripe(0xd9d5c7)
 export const amber=metal.stripe(0xd19a37), red=metal.enamel(0xa2462c), white=metal.ceramic(0xbac4c6)
 
-export function shop(g:Works,theme:PortTheme,lod:number,s:number,curve?:Bend){
+export function shop(g:Works,theme:PortTheme,lod:number,s:number,curve?:Bend,event?:Trace){
   const t=g.g
   const out:V=[0,0,s],inside:V=[0,0,-s]
   const side=(x:number,y:number,z:number):V=>[x,y,s*z]
@@ -44,7 +45,7 @@ export function shop(g:Works,theme:PortTheme,lod:number,s:number,curve?:Bend){
     const d=exposed?1:-1
     t.pipe(edge,side(x,y,z-d*.008),side(x,y,z+d*.014),r,6)
   }
-  return {t,theme,lod,s,mid:lod!==0,fine:lod===2,ice:theme==='ice',dry:theme==='badlands',
+  return {t,theme,lod,s,curve,event,mid:lod!==0,fine:lod===2,ice:theme==='ice',dry:theme==='badlands',
     p:stock[theme],out,inside,side,line,inlay,press,die,bolt}
 }
 export type Shop=ReturnType<typeof shop>
