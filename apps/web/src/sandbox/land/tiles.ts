@@ -1118,7 +1118,8 @@ export function createTiles(
     for (const n of morph.changed) {
       const p = morph.shown.get(n)
       if (!p || !n.drawn) continue
-      const unchanged = p.heights === n.heights && n.drawn.heights === n.heights
+      const previous = n.drawn.heights
+      const unchanged = p.heights === n.heights && previous === n.heights
       n.drawn.heights = p.heights
       if (unchanged) continue
       const low = Math.min(n.low, p.low),
@@ -1132,7 +1133,9 @@ export function createTiles(
         writeHeights(n, n.position, p.heights)
         n.mesh.geometry.updateVerticesData('position', n.position)
       }
-      ledger?.refresh?.(n.drawn)
+      // A retarget or handoff can replace the buffer in this very frame.
+      // Only an ongoing step on the same array can reuse its other texels.
+      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined)
     }
     morph.changed.clear()
   }
