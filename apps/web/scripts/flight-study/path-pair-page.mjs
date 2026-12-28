@@ -38,17 +38,19 @@ export function identical(a,b,stage){
   for(let i=0;i<x.length;i++)if(x[i]!==y[i])throw Error('Control mismatch '+stage+' word '+i+' '+x[i]+' vs '+y[i])
 }
 
-export function installPair(options,transform,depthReader,identical,difference){
+export function installPair(options,transform,depthReader,identical,difference,experiment){
   const check=(ok,msg)=>{if(!ok)throw Error(msg)}
   const api=WebGL2RenderingContext.prototype,source=api.shaderSource,attach=api.attachShader
   const shaders=new WeakMap(),programs=new WeakMap()
   api.shaderSource=function(shader,text){
     const change=transform(text)
+    experiment?.source(shader,text,change?.pass)
     if(change)shaders.set(shader,change.pass)
     return source.call(this,shader,change?.text??text)
   }
   api.attachShader=function(p,s){
     if(shaders.has(s))programs.set(p,shaders.get(s))
+    experiment?.attach(p,s)
     return attach.call(this,p,s)
   }
   const {width:w,height:h,grid}=options
@@ -227,20 +229,24 @@ export function installPair(options,transform,depthReader,identical,difference){
       const bind=layer=>{
         for(const [unit,tex] of src){
           gl.activeTexture(unit)
-          gl.bindTexture(T,layer?layer.textures.get(tex):tex)
+          const input=layer===layers[1]&&experiment?experiment.remap(stage,tex,targets,frame):tex
+          if(layer&&experiment)check(layer.textures.has(input),'Missing private input '+stage)
+          gl.bindTexture(T,layer?layer.textures.get(input):tex)
         }
         gl.activeTexture(prev)
       }
       try{
         // Trial first, byte-identical control second, real draw last.
         for(const i of [1,0]){
+          if(i===1&&experiment?.skip(stage,frame))continue
           if(!film){
             const {fb,width,height}=pass.copies[i]
             gl.bindFramebuffer(D,fb)
             if(pass.stock.length>1)gl.viewport(0,0,width,height)
           }
           bind(layers[i])
-          fn.apply(gl,args)
+          if(i===1&&experiment)experiment.draw(gl,p,stage,frame,()=>fn.apply(gl,args))
+          else fn.apply(gl,args)
           if(film&&record){
             read(null,bytes[i])
             if(i===1)images.trial=canvas.toDataURL('image/png').split(',')[1]
@@ -259,7 +265,11 @@ export function installPair(options,transform,depthReader,identical,difference){
           identical(base,bytes[0],'film')
           frame.film=difference(base,bytes[1],w,h,meta,true)
           images.base=canvas.toDataURL('image/png').split(',')[1]
-        }else if(stage==='shade'||stage==='resolve')inspect(live,pass.copies,stage)
+        }else{
+          if(stage==='shade'||stage==='resolve')inspect(live,pass.copies,stage)
+          experiment?.inspect?.({stage,gl,frame,live,pass,src,targets,planes,w,h,read,meta,
+            identical,difference,litBuffers,draw:()=>fn.apply(gl,args)})
+        }
       }
       if(film){
         good('film')

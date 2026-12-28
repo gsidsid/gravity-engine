@@ -10,12 +10,12 @@ import {depthReader} from './hidden-page.mjs'
 import {pathGridSource} from './path-grid-source.mjs'
 import {installPair,identical,stageDifference} from './path-pair-page.mjs'
 
-export function pairScript(options){
-  return '('+installPair+')('+JSON.stringify(options)+','+pathGridSource+','+depthReader+','+
-    identical+','+stageDifference+')'
+export function pairScript(options,extension){
+  return '('+installPair+')('+JSON.stringify(options)+','+(extension?.transform??pathGridSource)+','+depthReader+','+
+    identical+','+stageDifference+','+(extension?.script(options)??'undefined')+')'
 }
 
-export function checkPairs(log,rows,options){
+export function checkPairs(log,rows,options,extension){
   const {width,height,steps,grid}=options
   if(!log.done||log.timed||!log.syncPhase||log.errors.length||log.frames.length!==steps+1||rows.length!==steps+1)
     throw Error('Incomplete paired flight')
@@ -27,6 +27,7 @@ export function checkPairs(log,rows,options){
        !f.active||!f.whole||!f.tiles?.covered||String(f.render)!==[width,height].join()||
        String(f.output)!==String(f.render)||Object.entries(calls).some(([k,n])=>r.calls[k]!==n))
       throw Error('Unverified shared frame '+index)
+    extension?.check(r,options,rows[index-1])
     for(const k of ['shade','resolve','film']){
       const s=r[k]
       if(!s||!Number.isFinite(s.mae+s.peak+s.hot?.mae)||s.mae<0||s.changed<0||
@@ -37,8 +38,9 @@ export function checkPairs(log,rows,options){
   }
   const stages={}
   for(const name of ['shade','resolve','film']){
-    if(grid!==2&&!rows.some(r=>r[name].changed>0))throw Error('Inactive '+name+' treatment')
-    if(grid===2&&rows.some(r=>r[name].changed||r[name].alpha))throw Error('No-op failed for '+name)
+    if(grid!==2||extension){
+      if(!rows.some(r=>r[name].changed>0))throw Error('Inactive '+name+' treatment')
+    }else if(rows.some(r=>r[name].changed||r[name].alpha))throw Error('No-op failed for '+name)
     const worst=rows.reduce((a,b)=>a[name].hot.mae>b[name].hot.mae?a:b)
     stages[name]={mae:rows.reduce((n,r)=>n+r[name].mae,0)/rows.length,peak:Math.max(...rows.map(r=>r[name].peak)),
       worst:{index:worst.index,...worst[name].hot}}
@@ -46,10 +48,11 @@ export function checkPairs(log,rows,options){
   return stages
 }
 
-async function main(){
+export async function runPair(extension){
   const flag={type:'boolean'},arg={type:'string'}
   const {positionals:[build,site,out],values:v}=parseArgs({allowPositionals:true,options:{
     lowStreet:flag,zoom:flag,software:flag,width:arg,steps:arg,warm:arg,rate:arg,grid:arg,channel:arg,
+    ...extension?.args,
   }})
   const width=Number(v.width??1280),height=width*9/16,steps=Number(v.steps??16)
   const grid=Number(v.grid??3),warm=Number(v.warm??32),rate=Number(v.rate??steps/4)
@@ -57,9 +60,9 @@ async function main(){
   if(!out||!['city','forest','dune'].includes(site)||lowStreet&&site!=='city'||!Number.isInteger(width)||
     width%32||width<320||width>1280||![2,3,4].includes(grid)||!Number.isInteger(steps)||steps<4||steps>240||steps%4)
     throw Error('Use BUILD forest|city|dune OUT [--grid 3 --steps 16 --zoom --lowStreet]')
-  const options={grid,width,height,steps,warm,rate,site,mode,lowStreet,software:!!v.software}
+  const options={grid,width,height,steps,warm,rate,site,mode,lowStreet,software:!!v.software,...extension?.config(v)}
   const report={options,rows:[],errors:[],
-    scope:'Single live renderer. Same transformed shaders on 2x2 reference, required exact 2x2 control and trial. Histories separate from one common reset before warm-up. Raw float RGB at shade and TAA resolve; film normalized by 255 before any final particles or HUD. Class labels use the primary material at each screen pixel, not reprojected ownership. Untimed.'}
+    scope:(extension?.scope??'Single live renderer. Same transformed shaders on 2x2 reference, required exact 2x2 control and trial.')+' Histories separate from one common reset before warm-up. Raw float RGB at shade and TAA resolve; film normalized by 255 before any final particles or HUD. Class labels use the primary material at each screen pixel, not reprojected ownership. Untimed.'}
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const args=['--enable-gpu','--mute-audio']
   if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
@@ -72,7 +75,7 @@ async function main(){
     browser=await chromium.launch({channel:v.channel||'chromium',args})
     report.browser=browser.version()
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
-    await page.addInitScript({content:pairScript(options)})
+    await page.addInitScript({content:pairScript(options,extension)})
     const file=(name,index)=>name+'-'+String(index).padStart(3,'0')+'.png'
     const [log]=await runRoutes({page,site,modes:[mode],steps,rate,warm,lowStreet,every:1,syncPhase:true,
       url:'http://127.0.0.1:'+server.httpServer.address().port,timeout:600000,
@@ -88,7 +91,7 @@ async function main(){
     report.gpu=log.gpu
     report.errors.push(...log.errors)
     if(!log.gpu||!v.software&&/swiftshader|llvmpipe|software/i.test(log.gpu))throw Error('Wrong GPU')
-    report.stages=checkPairs(log,report.rows,options)
+    report.stages=checkPairs(log,report.rows,options,extension)
     const movie=name=>({...log,shots:log.shots.map(({index})=>({index,file:join(out,file(name,index))}))})
     const comparison=await comparePictures(movie('base'),movie('trial'))
     save('comparison',comparison)
@@ -107,4 +110,4 @@ async function main(){
     if(report.errors.length)process.exitCode=1
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main()
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await runPair()
