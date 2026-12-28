@@ -1,28 +1,55 @@
-import { type V, type Coating, X, Y, Z, add, sub, mul, unit, dot, cross } from '../../../vessel/geometry'
+import { type V, type Coating, X, Y, Z, dot } from '../../../vessel/geometry'
 import type { Car } from '../../../urban/fleet/schedule'
 import { type End, casting } from './die'
 
 // A whole metal panel has one tangent field. Break that field at the hem,
 // at a seam, or at a change of stock. Sampling on both sides with equal
 // weight keeps the broad panels from overwhelming the small bend radii.
-function bisect(a:V,p:V,c:V) {
-  if(a===p)return sub(c,p)
-  if(c===p)return sub(p,a)
-  return add(unit(sub(p,a)),unit(sub(c,p)))
+function bisect(out:V,a:V,p:V,c:V) {
+  if(a===p){diff(out,c,p);return}
+  if(c===p){diff(out,p,a);return}
+  const x=p[0]-a[0],y=p[1]-a[1],z=p[2]-a[2]
+  const u=c[0]-p[0],v=c[1]-p[1],w=c[2]-p[2]
+  const left=1/Math.max(1e-12,Math.sqrt(x*x+y*y+z*z))
+  const right=1/Math.max(1e-12,Math.sqrt(u*u+v*v+w*w))
+  out[0]=x*left+u*right
+  out[1]=y*left+v*right
+  out[2]=z*left+w*right
+}
+
+function diff(out:V,a:V,c:V) {
+  out[0]=a[0]-c[0]
+  out[1]=a[1]-c[1]
+  out[2]=a[2]-c[2]
+  return dot(out,out)
 }
 
 export function press(b:Car,finish:Coating,rows:V[][],hand:number,start=0,stop=rows[0].length-1) {
   const {t}=b
-  const last=rows.length-1, width=stop-start+1, base=t.pos.length/3
   const closed=start===0&&rows[0][0]===rows[0][stop]
+  const last=rows.length-1, width=stop-start+(closed?0:1), base=t.pos.length/3
+  // Shell.vertex copies its inputs. Keep the three construction vectors
+  // local to this panel so the rings and individual faces allocate none.
+  const along:V=[0,0,0],across:V=[0,0,0],normal:V=[0,0,0]
+  const orient=()=>{
+    const x=along[1]*across[2]-along[2]*across[1]
+    const y=along[2]*across[0]-along[0]*across[2]
+    const z=along[0]*across[1]-along[1]*across[0]
+    const k=hand/Math.max(1e-12,Math.sqrt(x*x+y*y+z*z))
+    normal[0]=x*k
+    normal[1]=y*k
+    normal[2]=z*k
+  }
   for(let i=0;i<=last;i++){
     const section=rows[i],a=rows[i?i-1:0],c=rows[i===last?i:i+1]
-    for(let j=start;j<=stop;j++){
+    for(let j=start;j<start+width;j++){
       const p=section[j]
       const l=section[j===start?(closed?stop-1:start):j-1]
-      const r=section[j===stop?(closed?1:stop):j+1]
-      const n=unit(cross(bisect(a[j],p,c[j]),bisect(l,p,r)))
-      t.vertex(p,hand>0?n:mul(n,-1),finish)
+      const r=section[j===stop?stop:j+1]
+      bisect(along,a[j],p,c[j])
+      bisect(across,l,p,r)
+      orient()
+      t.vertex(p,normal,finish)
     }
   }
   // In a deep compound draw the inside of a bend can fold faster than
@@ -33,21 +60,22 @@ export function press(b:Car,finish:Coating,rows:V[][],hand:number,start=0,stop=r
     return n[0]*v[k]+n[1]*v[k+1]+n[2]*v[k+2]>.64 ? i : t.vertex(p,n,finish)
   }
   const triangle=(p:V,q:V,r:V,i:number,j:number,k:number)=>{
-    const a=unit(cross(sub(r,p),sub(q,p)))
-    const n=hand>0?a:mul(a,-1)
-    const u=corner(i,p,n),v=corner(j,q,n),w=corner(k,r,n)
+    diff(along,r,p)
+    diff(across,q,p)
+    orient()
+    const u=corner(i,p,normal),v=corner(j,q,normal),w=corner(k,r,normal)
     t.idx.push(u,hand>0?v:w,hand>0?w:v)
   }
   for(let i=0;i<last;i++)for(let k=start;k<stop;k++){
     const p=rows[i][k],q=rows[i][k+1],r=rows[i+1][k+1],s=rows[i+1][k]
-    const a=base+i*width+k-start,c=a+width
-    const pr=sub(r,p),qs=sub(s,q)
-    if(dot(pr,pr)<dot(qs,qs)){
-      triangle(p,q,r,a,a+1,c+1)
-      triangle(p,r,s,a,c+1,c)
+    const first=base+i*width,a=first+k-start,c=a+width
+    const next=closed&&k===stop-1?first:a+1
+    if(diff(along,r,p)<diff(across,s,q)){
+      triangle(p,q,r,a,next,next+width)
+      triangle(p,r,s,a,next+width,c)
     }else{
-      triangle(p,q,s,a,a+1,c)
-      triangle(q,r,s,a+1,c+1,c)
+      triangle(p,q,s,a,next,c)
+      triangle(q,r,s,next,next+width,c)
     }
   }
 }
