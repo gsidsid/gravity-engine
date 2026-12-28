@@ -184,12 +184,12 @@ function stores(d:Yard,p:LocalPad) {
   const {x,y,z}=p
   const {box,t,mid,fine}=d
   if(d.dry) {
-    // Copper carries tooling cassettes in an external pressure rack.
-    pad(d,x,z,10.38,22.32,y+10.218,y+10.893,.987,graphite,.141)
-    for(const s of sides)for(let j=-1;j<=1;j++) {
-      // The aft filter drum occupies this slot on the platform side.
+    // A three-slot rack over the aft bogies leaves the forward thrust
+    // well open. The filter drum occupies its port quarter.
+    pad(d,x,z-2.72,10.38,14.93,y+10.218,y+10.893,.987,graphite,.141)
+    for(const s of sides)for(let j=-1;j<=0;j++) {
       if(s<0&&j<0)continue
-      const a=x+s*2.37,b=z+j*6.817
+      const a=x+s*2.37,b=z+.746+j*7.329
       box(j<0 ? d.hull : canvas,a,y+11.887,b,4.39,2.37,6.217,.371)
       // Recessed hoist plate, gasket and twin lifting dogs. The code
       // plate and lock are on the outside edge of the pressure rack.
