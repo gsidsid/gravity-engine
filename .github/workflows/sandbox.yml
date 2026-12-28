@@ -1,4 +1,4 @@
-name: Capital kerbairbase study
+name: Capital kerbsilos study
 on:
   workflow_dispatch:
 permissions:
@@ -62,30 +62,10 @@ jobs:
         shell: bash
         run: |
           THEMES=$(case "$MISSION" in spaceport) echo alpine;; dustport) echo badlands;; snowport) echo ice;; esac) node tools/capital/dispatch/airchart.mjs 2>&1|tee -a aircounter.txt
-      - name: Cowl
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then SHEET=1 node tools/capital/dispatch/cowl.mjs 2>&1 |tee cowl.txt;fi
-      - name: Pilot
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/pilot.mjs pilot.jpg 2>&1 |tee pilot.txt;fi
-      - name: Cab
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt;fi
-      - name: Optics
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/prism.mjs 2>&1|tee prism.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbairbase-${{ matrix.mission }}
+          name: kerbsilos-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
