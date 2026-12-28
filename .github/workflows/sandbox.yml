@@ -1,4 +1,4 @@
-name: Capital kerbeaves study
+name: Capital kerbsaddles study
 on:
   workflow_dispatch:
 permissions:
@@ -52,12 +52,13 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/soffits.mjs > ceilings.txt 2>&1;tail -4 ceilings.txt
+          SHEET=1 node tools/capital/dispatch/eaveFit.mjs > roofs.txt 2>&1; tail -4 roofs.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbeaves
+          name: kerbsaddles
           retention-days: 2
           path: |
             *.txt
             *.png
+            *.jpg

@@ -93,7 +93,7 @@ function deck(b: Roof) {
       box(p.frame,x,.329,0,.193,.462,2*v-.482)
       box(strap,x,.487,0,.419,.091,2*v-.497)
       box(plate,s*(u-.123),.469,0,.126,.212,2*v-.21,.017)
-      if (mid) box(steel,s*(u-.079),.558,0,.096,.034,2*v-.448)
+      if (mid) box(steel,s*(u-.079),.566,0,.096,.034,2*v-.448)
     }
     const count = Math.ceil((u-.13)*1.856)
     const pitch = (2*u-.403)/count
@@ -127,7 +127,8 @@ function post(b: Roof, hand: number, side: number) {
   const wash = name==='FLEET WASH', crane = name==='TOOL HIRE', charge = name==='CHARGE'
   const heavy = crane || wash
   const width = cold ? .218 : heavy ? .182 : .152
-  box(p.frame,x,-.5*y,z,width,y,.207,.008)
+  const foot = mid ? .087 : 0
+  box(p.frame,x,-.5*(y-foot),z,width,y-foot,.207,.008)
   box(strap,x,-.165,z,width+.054,.393,.265,.012)
   if (cold) {
     // Insulated duct, split cap and warm service chase on the exposed face.
@@ -153,7 +154,7 @@ function post(b: Roof, hand: number, side: number) {
   }
   if (!mid) return
   box(plate,x,-y+.118,z,.304,.236,.327,.016)
-  box(boot,x,-y+.253,z,.26,.067,.271)
+  box(boot,x,-y+.253,z,.26,.067,.287)
   box(trim,x,-y+1.069,z,width+.016,.319,.264)
   if (!fine) return
   for (const s of sides) {
@@ -182,7 +183,7 @@ export function workRoof(g: Works, theme: PortTheme, site: Site, lod: number, tr
     box(rack||power ? panel : bath ? p.flank : trim,0,.281,depth,2*u-.126,.472,.188)
     const high = food || wet || rack
     const w = 2*u-(high?.184:.49)
-    box(rack ? strap : cold ? p.shell : dry ? fin : plate,0,.535,s*(v-.143),w,.074,.211)
+    box(rack ? strap : cold ? p.shell : dry ? fin : plate,0,.538,s*(v-.143),w,.074,.211)
     if (high || cold) {
       box(wet ? p.frame : trim,0,.609,s*(v-.105),w-.034,.101,.184,.012)
     }

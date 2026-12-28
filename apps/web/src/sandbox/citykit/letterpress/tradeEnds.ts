@@ -120,7 +120,7 @@ export function tradeEnds(g: Works, theme: PortTheme, side: number, name: string
           const a = inside((j+.5)*pitch)
           plate(j%4===0 ? former : alloy,a,0,-.023,pitch*.51,.301,.037,.004)
         }
-        plate(dry ? weather : nickel,x,.166,-.047,length,.051,.057)
+        plate(dry ? weather : nickel,x,.166,-.047,length-.031,.051,.057)
         plate(nickel,x,-.163,-.038,length,.039,.065)
       }
     } else if (name === 'BROTH') {
@@ -130,7 +130,7 @@ export function tradeEnds(g: Works, theme: PortTheme, side: number, name: string
       plate(gauze,x,.051,-.038,length-.091,.222,.023)
       const n = cold ? 3 : dry ? 6 : 4
       for (let j=0;j<n;j++) {
-        if (dry) plate(former,edge((j+.5)/n),.062,-.023,.049,.244,.033,.006)
+        if (dry) plate(former,edge((j+.5)/n),.066,-.023,.049,.244,.033,.006)
         else plate(cold ? porcelain : alloy,x,.159-(j+.5)*.203/n,-.021,length-.11,.028,.032,.005)
       }
       if (hand < 0) {

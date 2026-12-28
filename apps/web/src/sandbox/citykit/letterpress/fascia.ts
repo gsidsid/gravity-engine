@@ -48,8 +48,19 @@ export function fascia(
   // Same optical face on both reduced drawings. At the taller vehicle
   // bays an inset face disappears behind the drain when seen from below.
   const z = -.007
-  castText(t,theme,name,limit,cap,ink,[0,0,s],(x,v,d)=>point(x,v,z+d),
-    fine ? .023 : 0, frost ? zinc : rail, true)
+  // The distant print still has a real bearing on the faceplate.
+  // Keep one key per letter there. At reading distance close all edges.
+  let needsKey = false
+  const bed: Pick<typeof t, 'face'> = lod ? t : {
+    face(points,m,n,ns,tag) {
+      if (points.length === 3) needsKey = true
+      else if (!needsKey) return
+      else needsKey = false
+      t.face(points,m,n,ns,tag)
+    },
+  }
+  castText(bed,theme,name,limit,cap,ink,[0,0,s],(x,v,d)=>point(x,v,z+d),
+    .023, frost ? zinc : rail, true)
 
   if (frost) {
     // Thermally broken ends enclose a heated panel. The fine copper
