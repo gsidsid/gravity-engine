@@ -1,101 +1,25 @@
-name: Flight and asset comparisons
-run-name: Compare full flight and launch with current camera and landscape changes (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Count exact tree requests and measure avoidable shading on the same release (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: e5b13b210abb72f6e7a7edd8a0c3c01fc59b1bdf
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
+  measure:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,base,staged]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side != 'trial' && env.BEFORE || github.sha }}
-          persist-credentials: false
-      - if: matrix.side != 'trial'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src/sandbox/renderer
-            apps/web/src/sandbox/light
-            apps/web/src/sandbox/view
-      - if: matrix.side != 'trial'
-        run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-      - if: matrix.side == 'staged'
-        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
-  flight:
-    needs: build
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 71
+    runs-on: macos-15
+    timeout-minutes: 54
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        include:
-          - {browser: chrome, os: macos-15, site: forest}
-          - {browser: chrome, os: macos-15, site: dune}
-          - {browser: street, os: macos-15, site: city}
-          - {browser: chrome, os: macos-15, site: city}
+        course: [timber,forest,city,dune]
     env:
-      SITE: ${{ matrix.site }}
-      BROWSER: ${{ matrix.browser }}
-      LABEL: ${{ matrix.browser }}-${{ matrix.site }}
+      LABEL: cover-${{ matrix.course }}
+      COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -108,24 +32,49 @@ jobs:
       - run: |
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
+
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52236854460
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-base
-          path: built/base
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: built/staged
-      - name: Clean main, staged main and trial in independent browsers
+      - name: Measure actual foreground work
+        shell: bash
         working-directory: apps/web
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          node scripts/flight-study/device.mjs "$GITHUB_WORKSPACE/reports/device.json"
-          bash scripts/flight-study/flight-and-pilot.sh
+          set -eu
+          out="$GITHUB_WORKSPACE/reports"
+          mkdir -p "$out"
+          node scripts/flight-study/device.mjs "$out/device.json"
+          dir="$GITHUB_WORKSPACE/built/trial"
+          node --test scripts/flight-study/hidden-cost.test.mjs
+          bad=0
+          sample() {
+            local scene="$1" tag="$2"
+            shift 2
+            echo "Checking $tag"
+            node scripts/flight-study/hidden-cost.mjs "$dir" "$scene" "$out/$tag" --channel chrome --timeout 395000 --settle "$@" || bad=1
+          }
+          case "$COURSE" in
+            timber)
+              node scripts/flight-study/profile.mjs "$dir" forest "$out/forest" --channel chrome --plain --settle --wood --modes timed,zoom --timeout 410 || bad=1
+              ;;
+            forest)
+              sample forest distant --mode zoom --at 30
+              sample forest near --mode zoom --at 60
+              sample forest crossing --mode timed --at 60
+              ;;
+            city)
+              sample city street --mode timed --at 60 --lowStreet
+              sample city skyline --mode timed --at 60
+              ;;
+            dune)
+              sample dune crossing --mode timed --at 60
+              sample dune distant --mode zoom --at 30
+              ;;
+          esac
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

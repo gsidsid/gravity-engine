@@ -1,0 +1,99 @@
+// profile.mjs BUILD forest OUT --plain --settle --wood
+// Only the dedicated far tree worker's handshake and its replies are traced.
+// Record actual atlas writes during keep(), independently of request intent.
+export function recordWood(){
+  const log=window.__woodEvidence={version:1,batches:[],errors:[],workers:0,
+    layout:'id, species, x, z, height, seed, usedRows, bodySlot, limbSlot. A negative slot means no write. Frame n covers the interval before frame n. Frame zero includes launch and warm-up.'}
+  const workers=new WeakMap(), proto=Worker.prototype, send=proto.postMessage
+  const gl=WebGL2RenderingContext.prototype, upload=gl.texSubImage2D
+  let active, sequence=0
+  function fail(why){if(log.errors.length<8)log.errors.push(why)}
+  const at=()=>{
+    const route=window.__routeLog
+    return [route?.mode??'startup',route?.frames.length??0,!!route?.done]
+  }
+  gl.texSubImage2D=function(target,level,x,y,w,h,format,type,data){
+    const value=upload.apply(this,arguments)
+    if(active){
+      if(w===18&&h===25&&data?.byteLength===900){
+        if(active[7]!==-1||x%18||y%25)fail('Wrong body slot')
+        active[7]=y/25*56+x/18
+      }else if(h===1&&w===192&&x===0&&data?.byteLength===3072){
+        if(active[8]!==-1)fail('Duplicate limb upload')
+        active[8]=y
+      }else fail('Unexpected atlas upload '+w+'x'+h)
+    }
+    return value
+  }
+  function observe(worker){
+    const state={worker:++log.workers,pending:[]}
+    workers.set(worker,state)
+    const receive=worker.onmessage
+    if(typeof receive!=='function'){fail('Missing far worker receiver');return state}
+    worker.onmessage=function(event){
+      const {data}=event
+      if(data.habits)return receive.call(this,event)
+      const b=state.pending.shift(), packed=data.grown
+      if(!b||b.rows.length!==data.ids.length||packed.length!==b.rows.length){
+        fail('Unmatched far packet')
+        return receive.call(this,event)
+      }
+      b.end=at()
+      b.received=++sequence
+      b.ms=data.ms
+      b.bytes=0
+      for(const [i,p] of packed.entries()){
+        const row=b.rows[i]
+        row[6]=p.table[3]&65535
+        b.bytes+=p.body.buffer.byteLength+p.table.buffer.byteLength
+        if(row[0]!==data.ids[i]||p.table.byteLength!==3072||p.body.byteLength!==776||
+           row[6]!==p.count||row[6]<1||row[6]>192)fail('Unexpected packet layout')
+      }
+      // Keep original typed arrays and native MessageEvent. Only the array
+      // selecting the current reply item gets an observer during dispatch.
+      data.grown=new Proxy(packed,{get(target,k){
+        if(typeof k==='string'&&Number.isInteger(+k))active=b.rows[+k]
+        return target[k]
+      }})
+      try{return receive.call(this,event)}
+      finally{active=undefined;data.grown=packed}
+    }
+    return state
+  }
+  proto.postMessage=function(q){
+    if(q&&typeof q.measured==='boolean'&&Number.isFinite(q.world)&&Array.isArray(q.trees)&&!q.trees.length)
+      observe(this)
+    const state=workers.get(this)
+    if(state&&q.trees.length){
+      const rows=q.trees.map(({id,tree:t})=>[id,t.species,t.x,t.z,t.height,t.seed,0,-1,-1])
+      const batch={worker:state.worker,world:q.world,start:at(),issued:++sequence,rows}
+      state.pending.push(batch)
+      log.batches.push(batch)
+    }
+    return send.apply(this,arguments)
+  }
+}
+
+export function woodSummary(log){
+  const seen=new Set(), totals={}
+  for(const b of log.batches){
+    if(!b.end)continue
+    const [mode,index,done]=b.end
+    const k=mode+(done?' after':index===0?' warm':'')
+    const r=totals[k]??={trees:0,repeats:0,workerMs:0,transfer:0,bodies:0,limbs:0,limbOnly:0,neither:0,
+      atlas:0,livePrefix:0}
+    r.workerMs+=b.ms
+    r.transfer+=b.bytes
+    for(const [id,s,x,z,h,seed,n,body,limb] of b.rows){
+      const key=JSON.stringify([b.worker,b.world,id,s,x,z,h,seed])
+      r.trees++
+      if(seen.has(key))r.repeats++
+      seen.add(key)
+      if(body>=0){r.bodies++;r.atlas+=900;r.livePrefix+=900}
+      if(limb>=0){r.limbs++;r.atlas+=3072;r.livePrefix+=n*16}
+      if(limb>=0&&body<0)r.limbOnly++
+      if(limb<0&&body<0)r.neither++
+    }
+  }
+  return totals
+}

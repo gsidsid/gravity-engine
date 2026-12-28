@@ -14,7 +14,7 @@ const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:tr
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
   submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,urbanOcc:flag,reflection:string,families:flag,
-  waits:flag,shadow:flag,blank:flag,arcades:flag,
+  waits:flag,shadow:flag,blank:flag,arcades:flag,wood:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
@@ -22,6 +22,7 @@ if(values.frontend&&(!values.plain||values.probe||values.cpu))throw Error('Use -
 if(values.alpine&&values.probe)throw Error('Two sample queries cannot overlap')
 if(values.urbanOcc&&(!values.plain||site!=='city'))throw Error('Use a plain city view for the occlusion study')
 if(values.arcades&&(!values.plain||site!=='city'||values.urbanOcc||values.blank))throw Error('Use a plain city view for --arcades')
+if(values.wood&&(!values.plain||site!=='forest'||values.blank))throw Error('Use --plain forest for --wood')
 if(values.reflection&&!['stock','freeze','split'].includes(values.reflection))throw Error('Unknown reflection experiment')
 if(values.families&&(values.plain||values.probe))throw Error('Use --families without other GPU instrumentation')
 if(values.shadow&&!values.waits)throw Error('Shadow requires the two-sided wait probe')
@@ -58,6 +59,7 @@ try{
   if(values.alpine)await page.addInitScript((await import('./terrain-alpine.mjs')).recordAlpine)
   if(values.urbanOcc)await page.addInitScript((await import('./urban-occ.mjs')).recordUrbanOcclusion,{sample:4})
   if(values.arcades)await page.addInitScript((await import('./arcades.mjs')).recordArcades)
+  if(values.wood)await page.addInitScript((await import('./wood-capture.mjs')).recordWood)
   if(values.reflection)await page.addInitScript((await import('./reflection-page.mjs')).recordReflection,values.reflection)
   if(values.waits)await page.addInitScript((await import('./gl-wait.mjs')).waitInit(!!values.shadow))
   if(values.blank)await page.addInitScript((await import('./ablate-page.mjs')).recordCuts,(values.modes||'timed,zoom').split(',').map(()=>'blank'))
@@ -118,6 +120,13 @@ try{
     if(!metadata?.groups?.length||!metadata?.end||metadata?.lost)process.exitCode=1
   }
   if(values.frontend)save('frontend',await page.evaluate(()=>window.__flightFrontend))
+  if(values.wood){
+    const data=JSON.parse(await page.evaluate(()=>JSON.stringify(window.__woodEvidence)))
+    save('wood',data)
+    const totals=(await import('./wood-capture.mjs')).woodSummary(data)
+    console.log('Wood packets',JSON.stringify(totals),data.errors)
+    if(data.errors.length||!Object.values(totals).some(r=>r.bodies&&r.limbs))process.exitCode=1
+  }
   if(values.axis)save('axis',await page.evaluate(()=>window.__axisStudy))
   if(values.arcades){
     const data=await page.evaluate(()=>window.__arcades)
