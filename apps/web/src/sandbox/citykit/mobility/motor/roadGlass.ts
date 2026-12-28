@@ -32,7 +32,7 @@ const aperture = String.raw`
             sash=vec4(1.241,1.956,.638,.051);offsetX=-.397;
             ends=vec4(.81,2.96,.856,2.752);drive=vec4(0.,1.25,1.354,2.388);
           }else if(coach){
-            sash=vec4(.955,2.274,1.008,.061);floorY=.464;
+            sash=vec4(.955,2.274,1.008,.061);floorY=.491;
             ends=vec4(-2.519,2.561,-2.173,2.055);drive=vec4(-.506,1.695,1.352,2.144);
           }else if(job==4){
             sash=vec4(.901,1.661,.841,.109);floorY=.624;
@@ -121,6 +121,7 @@ const aperture = String.raw`
             if(side){
               if(coach){
                 post=min(abs(hit.z),abs(abs(hit.z)-mix(.898,.885,t)));
+                if(abs(hit.z)<.85)cut=max(cut,.035-abs(hit.y-1.236));
                 post=min(post,min(abs(hit.z-mix(1.966,1.741,t)),abs(hit.z-mix(-1.978,-1.894,t))));
               }else if(compact){
                 post=abs(hit.z-mix(job==4?-.149:-.169,job==4?-.257:-.137,t));
@@ -161,11 +162,44 @@ const aperture = String.raw`
 // rear, without assuming that the closest chair is on the camera side.
 const chairs = String.raw`
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
-          float seatBottom=coach?.853:job==0?.702:job==4?.763:sash.x+.123;
+          float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.121,.146,.161):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
           leather*=.88+.17*fract(unit*.347);
+          // All squabs in a cabin have the same datum. Fold the two
+          // transverse seats and the two rows into one intersection,
+          // including the taller seats above the shuttle wheel wells.
+          if(job<6&&D.y<-.018){
+            float secondZ=coach?-drive.y:job==4?-.844:-.736;
+            float along=single?drive.y+.081:(drive.y+secondZ)*.5;
+            float rowGap=single?0.:(drive.y-secondZ)*.5;
+            float tBase=(seatBottom+(single?.0495:.0555)-P.y)*inv.y;
+            if(ty<min(tx,tz)){
+              float mount=single?drive.x:coach?.351:abs(drive.x);
+              vec2 p=vec2((single?hit.x:abs(hit.x))-mount,abs(hit.z-along)-rowGap);
+              vec2 foot=abs(p)-(coach?vec2(.0955,.158):single?vec2(.209,.189):vec2(.157,.142));
+              float block=max(foot.x,foot.y);
+              float trim=1.-smoothstep(.004,.011+aa,abs(block-.012));
+              cabin*=.49+.51*smoothstep(-.03,.138+aa,block);
+              cabin+=vec3(.072,.079,.086)*fill*trim;
+            }
+            if(tBase>0.&&tBase<closest){
+              vec2 p=P.xz+D.xz*tBase;
+              vec2 d=vec2(single?p.x-drive.x:abs(p.x)-abs(drive.x),abs(p.y-along)-rowGap);
+              vec2 corner=abs(d)-(single?vec2(.257,.227):vec2(.227,.2195));
+              float border=max(max(corner.x,corner.y),.7071*(corner.x+corner.y+.047));
+              if(border<aa){
+                float stitch=1.-smoothstep(.002,.006+aa,abs(abs(d.x)-.142));
+                float side=smoothstep(.115,.166,abs(d.x));
+                float roll=1.-smoothstep(-.038,.004,border);
+                float pleat=1.-smoothstep(.004,.013+aa,abs(fract(d.y*16.)-.5)*.0625);
+                vec3 cloth=leather*(.83+.17*roll+.19*side-.093*pleat*(1.-side))+.028*stitch;
+                cabin=mix(cabin,cloth*fill,1.-smoothstep(-aa,aa,border));
+                if(border<=0.)closest=tBase;
+              }
+            }
+          }
           // Two seats per row, one seat in offset work cabs. Viewing the
           // same row through successive side windows preserves its depth.
           int seats=single?1:job>=6?2:4;

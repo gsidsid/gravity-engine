@@ -6,9 +6,15 @@ function chair(b:Car, x:number, z:number, front:number) {
   const {t,model,fine}=b
   const shuttle=model===3, estate=model===4
   const leather=model===0?wax:fibre
-  const y=shuttle?.853:estate?.763:.702
-  const h=shuttle?.627:estate?.481:.371
-  t.box(black,[x,y-.15,z],[.314,.31,.283])
+  const y=shuttle?.977:estate?.763:.702
+  const h=shuttle?.503:estate?.481:.371
+  if (shuttle) {
+    // The chairs sit over the axle crowns. Carry each on an offset
+    // pedestal in the central spine, clear of the full steering sweep.
+    const u=Math.sign(x)*.351
+    t.box(black,[u,.689,z],[.191,.445,.316],.014)
+    t.box(iron,[x,.912,z],[.397,.04,.342],.009)
+  } else t.box(black,[x,y-.15,z],[.314,.31,.283])
   t.box(leather,[x,y,z],[.454,.111,.439],fine?.039:0)
   t.loft(leather,[
     [0,.185,.071,.039],
@@ -62,8 +68,10 @@ export function salon(b:Car) {
     }
     return
   }
-  t.box(fibre,[0,.416,0],[1.504,.096,4.624],.027)
+  // Full-width step between the wheel boxes, narrow aisle past them.
+  t.box(fibre,[0,.443,0],[1.504,.096,2.814],.027)
   for(const s of sides) {
+    t.box(fibre,[0,.441,s*1.849],[.922,.101,.926],.019)
     for(const q of sides)chair(b,.506*s,1.695*q,-q)
     const u=.507*s
     t.pipe(steel,[u,2.167,-1.911],[u,2.167,1.911],.021,fine?12:8)

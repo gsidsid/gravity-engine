@@ -1,3 +1,4 @@
+import { capital, type Letter } from './caps'
 import { house } from './houses'
 import { lockup } from './layout'
 import { clients } from './spectrum'
@@ -179,10 +180,126 @@ function diagram(g:Pen,row:number,x:number,y:number,r:number){
   g.restore()
 }
 
+// Consumable parts, specifications and cargo timetables use the actual
+// manufacturer's face. The foundry drawings only contain numerals used
+// in the original shop signs. These extra dies live with this campaign.
+const die=(w:number,d:string):Letter=>({w,d})
+const four=die(90,'M46 0H69L27 59H50V42L77 10V59H90V79H77V100H51V79H0V60Z')
+const eight=die(89,'M15 0H72L87 15V38L77 48L89 60V85L74 100H15L0 85V60L12 48L2 38V15Z M28 20V39H61V20Z M26 58V80H63V58Z')
+const imageEight=die(116,'M49 0H85Q119 0 115 23L114 31Q113 41 100 48Q112 52 110 68L108 78Q104 100 71 100H33Q-2 100 1 77L2 67Q4 51 17 47Q6 41 8 28L9 22Q13 0 49 0Z M47 16Q30 16 29 27L28 31Q28 40 41 40H79Q92 40 94 31L95 26Q96 16 83 16Z M38 56Q24 56 23 68L22 74Q21 84 36 84H71Q86 84 88 73L89 67Q91 56 76 56Z')
+const optical:Record<string,Letter>={
+  '8':imageEight,
+  '.':die(19,'M3 82H19L16 100H0Z'),
+  l:die(25,'M10 33H25L15 100H0Z'),
+  x:die(67,'M11 52H29L40 68L51 52H67L47 75L60 100H43L32 83L17 100H0L25 74Z'),
+}
+const solarEight=die(76,'M38 0C72 0 84 31 62 47C85 59 81 100 38 100C-5 100 -9 59 14 47C-8 31 4 0 38 0Z M38 15C16 15 16 40 38 40C60 40 60 15 38 15Z M38 56C11 56 11 85 38 85C65 85 65 56 38 56Z')
+function titleBlock(g:Pen,row:number,x:number,y:number,w:number,h:number,face:string) {
+  const id=clients[row],family=house(id)
+  const title=second[row][0]
+  if(row!==1&&row!==2&&row!==4&&row!==7&&row!==9){
+    type(g,title,x,y,w,h,face)
+    return
+  }
+  const text=id===4?title.toUpperCase():title
+  const glyphs=[...text].map(t=>{
+    if(t==='4')return four
+    if(t==='–'||t==='−')return die(54,id===1?'M0 43H54V65H0Z':'M0 45H54V56H0Z')
+    if(id===2)return optical[t]??capital(t==='0'?'O':t,family)
+    if(t==='8')return id===6?solarEight:eight
+    if(t===' ')return die(14,'')
+    return capital(t,family)
+  })
+  const advance=id===2?8:id===6?12:6,aspect=family.width
+  const width=(glyphs.reduce((n,letter)=>n+letter.w,0)+(glyphs.length-1)*advance)*aspect
+  const scale=Math.min(w/width,h/100)
+  g.save()
+  g.translate(x,y+(h-scale*100)*.5)
+  g.scale(aspect*scale,scale)
+  for(const letter of glyphs){
+    if(letter.d){
+      g.fillStyle=ivory
+      g.fill(new Path2D(letter.d),'evenodd')
+    }
+    g.translate(letter.w+advance,0)
+  }
+  g.restore()
+}
+
+// The composition follows the subject. Tissue has a publisher's imprint,
+// freight has a consignment slip and an instrument reads like a data plate.
+function legend(g:Pen,row:number,x:number,face:string,sub:string){
+  const id=clients[row],b=house(id),[,line,credit]=second[row]
+  const band=(a:number,y:number,w:number,h:number,val=half)=>{
+    g.fillStyle=val;g.fillRect(x+a,y,w,h)
+  }
+  if(id===0){
+    if(row===3){
+      mark(g,id,x+2,25,174,33)
+      type(g,'What',x-1,78,169,45,italic)
+      type(g,'remains.',x+29,127,231,45,roman)
+      type(g,line,x+31,194,218,20,italic,half)
+    }else{
+      titleBlock(g,row,x,57,274,61,face)
+      type(g,line,x+3,121,217,19,sub,half)
+      mark(g,id,x+2,172,158,35)
+    }
+    return
+  }
+  if(id===1){
+    mark(g,id,x,22,134,30)
+    for(let i=0;i<7;i++)band(206+9*i,32,i===6?6:2,i%3?9:20,i===6?ivory:half)
+    titleBlock(g,row,x,70,265,81,face)
+    type(g,line,x+1,165,253,18,code)
+    band(0,194,268,1)
+    type(g,credit,x+1,201,257,12,code,half)
+    return
+  }
+  if(id===2){
+    mark(g,id,x,24,191,32)
+    if(row===5){
+      titleBlock(g,row,x+1,81,270,59,italic)
+    }else{
+      titleBlock(g,row,x+1,79,270,67,face)
+      band(-8,153,278,1);band(220,151,47,5,ivory)
+    }
+    type(g,line,x+2,169,262,18,sub)
+    type(g,credit,x+2,204,243,10,code,half)
+    return
+  }
+  if(id===4){
+    mark(g,id,x+2,24,204,32)
+    band(0,72,275,1.6)
+    titleBlock(g,row,x+1,78,271,48,face)
+    type(g,line,x+2,127,257,28,lead)
+    band(0,166,275,1.6)
+    type(g,credit,x+5,183,145,14,code,half)
+    for(let i=0;i<25;i++)band(159+4.37*i,181,i%5<2?1:3,i%7?20:26,ivory)
+    return
+  }
+  if(id===7){
+    mark(g,id,x+2,28,155,31)
+    titleBlock(g,row,x,75,236,58,face)
+    type(g,line,x+1,154,239,18,sub)
+    type(g,credit,x+1,196,202,12,sub,half)
+    band(231,22,11,45,ivory);band(214,39,45,11,ivory)
+    return
+  }
+  const survey=id===3
+  mark(g,id,x,24,Math.min(245,116+b.display.length*7),32)
+  titleBlock(g,row,x,75,271,74,face)
+  if(survey){
+    band(0,151,266,1.5)
+    for(let i=0;i<=20;i++)band(i*13.2,151,1.4,i%5?4:10)
+  }
+  type(g,line,x+1,169,262,19,sub)
+  type(g,credit,x+1,204,243,11,sub,half)
+}
+
 export function secondPlate(g:Pen,row:number) {
-  const id=clients[row], b=house(id),[title,line,credit]=second[row]
+  const id=clients[row], b=house(id),[,line,credit]=second[row]
   // The same house type from the cast letters anchors both plates.
-  const face=id===0?(row===11?roman:italic):id===5?roman:id===4?lead:code
+  const face=id===0?(row===11?roman:italic):id===5?roman:row===5?italic:id===4||id===7?lead:code
   const sub=id===0?roman:code
   function clip(x:number,y:number,w:number,h:number) {
     g.save()
@@ -196,10 +313,7 @@ export function secondPlate(g:Pen,row:number) {
   const left=[0,1,2,5,6,9,10].includes(row)
   const x=left?259:26
   diagram(g,row,left?126:435,117,id===0?111:98)
-  mark(g,id,x,24,Math.min(245,116+b.display.length*7),32)
-  type(g,title,x-1,75,276,77,face)
-  type(g,line,x+1,167,262,20,sub)
-  type(g,credit,x+1,204,243,11,sub,half)
+  legend(g,row,x,face,sub)
   g.restore()
 
   // The portrait's first 336 pixels are a complete short print.
@@ -207,7 +321,7 @@ export function secondPlate(g:Pen,row:number) {
   clip(0,0,240,944)
   mark(g,id,28,17,184,32)
   diagram(g,row,120,151,84)
-  type(g,title,15,253,210,43,face)
+  titleBlock(g,row,15,253,210,43,face)
   type(g,line,17,306,207,13,sub,half)
   g.save();g.translate(0,878);g.rotate(-Math.PI/2)
   mark(g,id,0,10,515,104,true)
