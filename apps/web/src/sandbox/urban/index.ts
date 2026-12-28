@@ -1,3 +1,4 @@
+import type { Air } from '../citykit/effluent/ports'
 import type {Vector3} from '@babylonjs/core/Maths/math.vector'
 import { raise } from '../port/raise'
 import {webOf} from '../light/web'
@@ -79,8 +80,8 @@ export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,t
   paths?.close()
   const lights=signals(scene,root,works)
   return {
-    update(time:number,eye:Eye,sun:Vector3,wind:readonly number[]){
-      city?.update(time,eye,sun,wind)
+    update(time:number,eye:Eye,sun:Vector3,wind:readonly number[],air?:Air){
+      city?.update(time,eye,sun,wind,air)
       standing.update(time,true)
       lights.update(time)
     },

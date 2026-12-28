@@ -7,6 +7,7 @@ import { Works } from '../port/kit'
 import { advance } from '../view/slices'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
 import { rollingContact } from '../citykit/mobility/motor/contact'
+import { chassis, coachSlot, coachworks } from '../citykit/mobility/workshop/identity'
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
 import type { Capital } from './chart'
@@ -60,12 +61,13 @@ function* batch(
   const shadow = web ? new Float32Array(12 * 16) : undefined
   if (web && shadow)
     mesh.onDisposeObservable.addOnce(web.follow(mesh, shadow, () => casts, portPaint(mesh)))
-  const [radius, track] = rolling[id]
-  const lot = roadLot(theme,id)
+  const gauge = chassis(id)
+  const [radius, track] = rolling[gauge]
+  const lot = roadLot(theme,gauge)
   function submit({ p, number, range }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
-    contact.place(matrix, 16 * index, id, p.bend, range)
+    contact.place(matrix, 16 * index, gauge, p.bend, range)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -122,7 +124,7 @@ export function* carriageways(
   }
   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
   const models: Batch[][] = []
-  for (let i = 0; i < spec.length; i++) {
+  for (let i = 0; i < spec.length + coachworks.length; i++) {
     const base = yield* prepare(i, 0)
     const mid = yield* prepare(i, 1)
     models.push([base, mid])
@@ -158,7 +160,8 @@ export function* carriageways(
         mid = 0,
         far = 0
       for (const car of visible) {
-        const { range, id } = car
+        const { range } = car
+        const id = coachSlot(car.id, car.number)
         const [distant, street, detail] = models[id]
         if (range < 188 ** 2) distant.cast(car)
         // Leave 37 m of assembly time before the 47 m exchange. This also

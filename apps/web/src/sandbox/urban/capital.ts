@@ -1,3 +1,4 @@
+import type { Air } from '../citykit/effluent/ports'
 import { returnPanes } from '../citykit/tenants/returnsFilm'
 import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
@@ -161,7 +162,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     if((i&1023)===1023)yield
   }
   const freight=yield* deliveries(root,theme,hardware)
-  const heat=exchangers(root,streets,theme)
+  const heat=exchangers(root,streets,theme,entry)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const glazing=returnPanes(root,theme)
@@ -188,12 +189,18 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)
   const signs=yield* beacons(root,streets,frontage,theme)
   const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
+  // Resolve the actual loaded model, including the fallback when the
+  // worker still owns its replacement. A culled house returns no record.
+  const stand=(model:Prototype,offset:number)=>{
+    const vents=streets.house(model,stakes,offset)
+    if(vents)heat.roofs(vents,stakes,offset)
+  }
   const near=(i:number,distance:number)=>{
     const [,,,,h,f]=address(city,i),k=templates[i]&3
     const use=(level:number)=>{
       const mesh=asset(f,k,level,true)
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
-      streets.house(mesh,stakes,i*16)
+      stand(mesh,i*16)
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
@@ -297,7 +304,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
             if(dist<Math.min(954,396+2.4*h)&&near(j,dist))continue
           }
-          streets.house(mass[type],stakes,j*16)
+          stand(mass[type],j*16)
         }
       }
     }
@@ -329,7 +336,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     berths(eye)
   }
   return {
-    update(time:number,eye:Eye,light:Vector3,wind:readonly number[]){
+    update(time:number,eye:Eye,light:Vector3,wind:readonly number[],air?:Air){
       const sun=light.y
       column.update(eye)
       sky?.update(eye)
@@ -341,7 +348,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         heat.publish()
         streets.end()
       }
-      heat.update(time,light,wind)
+      heat.update(time,light,wind,air)
       streets.stream()
       streets.light(sun)
       arrivals?.update(time,eye,sun)

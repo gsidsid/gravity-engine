@@ -1,3 +1,4 @@
+import { apronGrid } from '../citykit/apronGrid'
 import { transfer } from '../citykit/letterpress/transfer'
 import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -511,11 +512,12 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   stone.zOffsetUnits = -2
   const mesh = new Mesh('Copper • pressure apron', scene)
   const { p, n, idx, uv, weather } = pressing('badlands', apronLevel)
+  const faces = apronGrid(p, idx, [n,3], [uv,2], [weather,3])
   mesh.setVerticesData('position', new Float32Array(p))
   mesh.setVerticesData('normal', new Float32Array(n))
   mesh.setVerticesData('uv', new Float32Array(uv))
   mesh.setVerticesData('vergeProfile', new Float32Array(weather), false, 3)
-  mesh.setIndices(idx)
+  mesh.setIndices(faces)
   mesh.material = stone
   mesh.isPickable = false
   mesh.parent = root

@@ -1,0 +1,36 @@
+import { type Car, sides } from '../../../urban/fleet/schedule'
+import { frame } from '../heavy/chassis'
+import { impact } from '../heavy/impact'
+import { wheels } from '../motor/wheels'
+import { monocoque } from '../motor/monocoque'
+import { signature } from '../motor/signature'
+import { tramFrame } from '../motor/tram'
+import { estateFrame } from '../motor/estate'
+import { parcel } from './parcel'
+import { linecrew } from './linecrew'
+import { staff } from './staff'
+import { pickup } from './pickup'
+
+export function bodywork(b:Car){
+  switch(b.model){
+    case 1: return parcel(b)
+    case 2: return linecrew(b)
+    case 3: return staff(b)
+    case 4: return pickup(b)
+    default: throw Error('No alternate body on chassis '+b.model)
+  }
+}
+
+// Keep the actual suspension, light sources and articulated wheels.
+// None of the alternative bodies inherit a complete parent shell.
+export function coachwork(b:Car){
+  if(b.model<3){
+    frame(b)
+    for(const s of sides)impact(b,s)
+  }else{
+    monocoque(b,b.model===3?tramFrame:estateFrame)
+    for(const s of sides)signature(b,s)
+  }
+  bodywork(b)
+  wheels(b)
+}

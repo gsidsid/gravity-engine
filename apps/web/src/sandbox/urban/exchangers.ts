@@ -1,3 +1,5 @@
+import { discharges } from '../citykit/effluent'
+import type { Air } from '../citykit/effluent/ports'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -12,8 +14,9 @@ import type { Streets } from './batches'
 // only the closest visible outlets. They use the same volumetric column,
 // sun, wind and condensate physics as the original industrial districts.
 const limit = 27
-export function exchangers(root: TransformNode, streets: Streets, theme: PortTheme) {
+export function exchangers(root: TransformNode, streets: Streets, theme: PortTheme, entry?: { share: number }) {
   const scene = root.getScene()
+  const buildings = discharges(root, streets, theme, entry)
   const vapour = release(scene, { theme })
   const transforms = new Float32Array(limit * 16)
   const cycles = new Float32Array(limit * 4)
@@ -25,6 +28,7 @@ export function exchangers(root: TransformNode, streets: Streets, theme: PortThe
   let eye: Eye
   let count = 0, last = 0
   function begin(position: Eye) {
+    buildings.begin(position)
     eye = position
     count = last = 0
   }
@@ -48,6 +52,7 @@ export function exchangers(root: TransformNode, streets: Streets, theme: PortThe
     }
   }
   function publish() {
+    buildings.publish()
     if (!count) {
       object?.setEnabled(false)
       return
@@ -71,12 +76,14 @@ export function exchangers(root: TransformNode, streets: Streets, theme: PortThe
     object.setEnabled(true)
   }
   return {
-    begin, offer, publish,
-    update(seconds: number, sun: Vector3, wind: readonly number[]) {
+    begin, offer, publish, roofs: buildings.offer,
+    update(seconds: number, sun: Vector3, wind: readonly number[], air?: Air) {
+      buildings.update(seconds, sun, wind, air)
       if (count) vapour.update(seconds, sun, wind)
     },
     dispose() {
       object?.dispose()
+      buildings.dispose()
       vapour.dispose()
     },
   }
