@@ -59,7 +59,8 @@ let nextLand, terminalHeld, web, water
 export function createOcean(scene) {
   const root = new TransformNode('Sea', scene)
   water = {
-    root, anchor: root, drawn: true, update: noop,
+    root, anchor: root, drawn: true, update: noop, restarts: 0,
+    restart() { this.restarts++ },
     setSeabed(d, sea, close) { this[close ? 'detail' : 'base'] = d },
     dispose() { root.dispose() },
   }
@@ -388,8 +389,12 @@ test('weather and a nearby pad reuse Copper, a remote berth and a return seat th
   assert.equal(live.canReuse({ ...sample.setup, day: 180 }), false)
   assert.equal(live.canReuse(setup('P1', 95)), true)
   const first = nextLand, terminal = equipment.get('terminal')
+  prepareTerrain(setup('P1', 95), live)
+  await draw()
+  assert.equal(water.restarts, 0, 'a pending or rejected jump does not disturb the sea')
   begin(setup('P1', 95))
   await finish()
+  assert.equal(water.restarts, 1)
   assert.equal(detail.length, 1, 'a clock change keeps the physical contact')
   begin(setup('P2'))
   assert.equal(surface.sounding.detail, undefined)

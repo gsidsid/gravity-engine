@@ -140,6 +140,11 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
     lastX = NaN,
     lastZ = NaN
   return {
+    restart() {
+      last = NaN
+      wake.restart()
+      mesh.setEnabled(false)
+    },
     update(frame: OceanFrame, waves: readonly number[], blasts: readonly Blast[] = []) {
       const {
         offset: [x, z],

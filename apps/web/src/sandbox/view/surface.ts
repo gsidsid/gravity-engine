@@ -747,6 +747,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     // A jump isn't a turn or a bank. Drop that history and check the real
     // flight pose, which can be kilometres from a saved launch position.
     moving=surveyMotion();turn=surveyTurn()
+    ocean?.restart()
     issued=t.craft.state.time_s;turnaround=0
     const offset=t.air?.environment?.offset_m
     // The camera reads sounding before the next update. A patch at the

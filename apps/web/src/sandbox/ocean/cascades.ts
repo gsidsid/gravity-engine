@@ -22,6 +22,7 @@ export type Cascade = {
   pixels: Uint8Array
   /** Mean square slope along one axis. */
   variance: number
+  reset(): void
   step(time: number, east: number, south: number, visible?: boolean): void
 }
 
@@ -70,8 +71,10 @@ export function createCascade(sea: Sea, index: number): Cascade {
     // Saturated range: about the same slope in every octave of length.
     base[i] = (a * (tau / metres)) / (k * k)
   }
-  const out: Cascade = { pixels, variance: 0, step }
   let last = NaN
+  // A newly accepted flight is a seek even if its first tick is identical.
+  // The normal seek path rebuilds both maps, including deferred slopes.
+  const out: Cascade = { pixels, variance: 0, step, reset() { last = NaN } }
   // Keep the last pair of slope spectra while the patch is hidden. The
   // exact foam history still runs, and a turn back towards the water
   // doesn't have to redo phase, wind, height or crowding for either map.

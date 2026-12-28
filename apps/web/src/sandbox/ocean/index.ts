@@ -111,6 +111,7 @@ function spectrumPair(scene: Scene, water: ShaderMaterial) {
     texture.update(buffer)
   }
   return {
+    reset() { frame = NaN },
     update(time: number, wind: OceanFrame['wind']) {
       const tick = Math.floor(time * hz)
       if (frame !== tick) {
@@ -159,6 +160,10 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
     body = new Vector4()
   let prepared = NaN, shown = NaN
   return {
+    reset() {
+      prepared = shown = NaN
+      for (const { cascade } of layers) cascade.reset()
+    },
     update(time: number, wind: OceanFrame['wind'], offset: OceanFrame['offset'], visible: boolean) {
       if ((visible ? shown : prepared) !== time) {
         for (const { cascade, texture } of layers) {
@@ -467,7 +472,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   // Stays with the water while the root follows the ship.
   const anchor = new TransformNode('Sea anchor', scene)
   const hull = rays ? undefined : reflection(scene, root, mesh, water)
-  const current = rippleCurrent()
+  let current = rippleCurrent()
   const packed = Array<number>(swellCount * 4).fill(0)
   const params = new Vector4(),
     impact = new Vector4()
@@ -601,6 +606,18 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     get drawn() { return drawn },
     tint,
     update,
+    /** A new placement can start at the same instant in completely
+     * different weather. Keep the chart, seabed, meshes and textures. */
+    restart() {
+      bands?.reset()
+      winds?.reset()
+      spindrift.restart()
+      current = rippleCurrent()
+      lastImpact = undefined
+      beat = 0
+      frozen.set(0, 0, 0, 0)
+      dry()
+    },
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
     setGround(heights: BaseTexture, higher?: typeof above) {
       above = higher
