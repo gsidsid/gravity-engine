@@ -65,26 +65,32 @@ export function daylight({ sunHeight, sunshine, cloud, precipitation }: Air) {
  * worth in it. The eye opens as the light falls, so a dusk ten times darker
  * looks half as bright, and a lamp ten times brighter beside it. The sky is
  * drawn with the same curve. */
-export function adaptation(air: Air) {
+export function adaptation(air: Air, under = 1, local = 1) {
   const { sun, sky, beam } = shares(air.sunHeight, air.cloud, air.precipitation, air.sight_m * 0.001)
   const open = Math.min(40, Math.pow(sky, -0.72))
   // Broken cloud leaves the light of today's pictures, a closed deck does not.
   const deck = Math.max(1 - Math.pow(air.cloud, 6), Math.min(1, beam) * 0.15) * (1 - 0.8 * air.precipitation)
+  // The cockpit and hull share the column still overhead. Optical depth
+  // scales with the remaining thickness, so transmission rises to one at
+  // the top. Lamps on the ground always use the full column.
+  const depth = under * local
+  const through = depth === 1 ? deck : Math.pow(deck, depth)
+  const gain = (v: number) => local === 1 ? v : 1 + (v - 1) * local
   const shown = Math.max(0.02, Math.pow(sky, 0.28)) * (1 - 0.35 * air.precipitation)
   const real = daylight(air) / (115000 * Math.max(0.2, air.sunHeight))
   const lamp = Math.min(24, Math.max(1, shown / Math.max(1e-6, real)))
   return {
     /** Factors for the direct sun, red, green and blue. */
-    sun: sun.map((c) => c * open * deck) as [number, number, number],
+    sun: sun.map((c) => gain(c * open) * through) as [number, number, number],
     /** For surfaces and haze that were drawn for daylight. */
-    shown,
+    shown: gain(shown),
     /** Scene light per cd/m². */
     lamp: lamp / 17900,
     /** How much a lamp dazzles the lens: fully by day, no more after dark. */
     glare: Math.min(1, 1 / lamp),
     /** For windows and lamp light drawn to be seen by day, where they are
      * stronger than true. */
-    kindled: Math.pow(lamp, 0.6),
+    kindled: gain(Math.pow(lamp, 0.6)),
     /** The eye opens further for dark ground beside a lamp than for the picture
      * as a whole: one gain for all light of lamps on what stands around them. */
     ground: Math.pow(lamp, 0.7),

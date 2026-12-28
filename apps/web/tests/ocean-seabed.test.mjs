@@ -6,7 +6,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { seaCover } from '../src/sandbox/visibility/seabed.ts'
+import { seaCover, submerged } from '../src/sandbox/visibility/seabed.ts'
 import { coverage } from '../src/sandbox/visibility/tiles.ts'
 import { gridTile, quads, top } from '../src/sandbox/land/tile.ts'
 import { soilBytes } from '../src/sandbox/simulation/survey.ts'
@@ -205,6 +205,54 @@ test('rebinding a survey never borrows the previous water from a different chart
   assert.ok(!f.hidden(0, 0, next))
 })
 
+test('a wide view only skips submerged terrain with clear water over the entire crossing', () => {
+  function high() {
+    const f = flight(), tile = { parent: f.ground.root, material: {} }
+    f.frame.clearance = 5188
+    f.sea.setTranslationFromFloats(0, -5188, 0)
+    f.ground.root.getWorldMatrix().setTranslationFromFloats(0, -5200, 0)
+    f.ground.bottom = () => -576
+    f.ground.offshore = (west, north, east, south, ceiling, surveyed) =>
+      west < -32768 && east > -22000 && north < -5000 && south > 0 && ceiling === 2 && surveyed === 1204
+    const box = {
+      maximum: new Vector3(0, .8, 0),
+      minimumWorld: new Vector3(-32768, -7600, -5000),
+      maximumWorld: new Vector3(-24576, -5199.2, 0),
+    }
+    const covered = () => submerged(tile, { boundingBox: box })
+    f.update()
+    assert.ok(covered())
+    return { ...f, tile, box, covered }
+  }
+  for (const change of [
+    f => f.ground.offshore = () => false,
+    f => f.ground.bottom = () => NaN,
+    f => f.ground.bottom = () => -6000,
+    f => f.ground.showing = () => false,
+    f => f.box.maximum.y = 2,
+    f => f.box.minimumWorld.z = -36000,
+    f => f.box.maximumWorld.x = -1350,
+    f => f.camera.globalPosition.z = 1024,
+    f => f.projection.m[14] = -.2,
+    f => f.ground.root.getWorldMatrix().m[0] = .95,
+    f => f.frame.waves[0][2] = 3.2,
+    f => f.frame.ice = [0, 0, 0, .1],
+    f => f.frame.clearance = 12500,
+    f => f.tile.material.zOffset = -1,
+    f => f.water.zOffsetUnits = 1,
+    f => f.water.disableColorWrite = true,
+    f => f.cover.survey(grid(), 12, true),
+  ]) {
+    const f = high()
+    change(f)
+    f.update()
+    assert.ok(!f.covered(), String(change))
+  }
+  const f = high()
+  f.cover.reset()
+  assert.ok(!f.covered())
+})
+
 test('a complete tile cover can surrender one atlas slot without losing any land', t => {
   const engine = new NullEngine()
   engine.updateTextureData = () => {}
@@ -235,11 +283,22 @@ test('a complete tile cover can surrender one atlas slot without losing any land
   assert.ok(scene.meshes.some(m => tiles.showing(m)))
   assert.equal(tiles.below(0, 0, 800, 2), 800)
   const t0 = drawn[0]
+  const offshore = () => tiles.offshore(-32767, -32767, 32767, 32767, 2, Infinity)
+  assert.ok(offshore())
+  assert.ok(!tiles.offshore(32000, 0, 33000, 70, 2, Infinity))
+  assert.ok(tiles.offshore(32000, 0, 33000, 70, 2, 20484))
+  const mesh = scene.meshes.find(m => tiles.showing(m))
+  assert.equal(tiles.bottom(mesh, 2), -4.5 * 512)
   t0.heights[47] = 2.25
+  assert.ok(!offshore())
+  const x = t0.x * 32768 + 47 * 512, z = t0.z * 32768
+  assert.ok(!tiles.offshore(x + 500, z + 2, x + 510, z + 3, 2, Infinity))
+  assert.ok(tiles.offshore(x + 518, z + 2, x + 528, z + 3, 2, Infinity))
   assert.equal(tiles.below(0, 0, 800, 2), 0)
   t0.heights[47] = 0
   assert.equal(tiles.below(0, 0, 800, 2), 800)
   ledger.release(t0)
+  assert.ok(!offshore())
   assert.equal(tiles.below(0, 0, 800, 2), 0)
   assert.deepEqual(scene.meshes.map(m => m.getTotalIndices()), original)
 })

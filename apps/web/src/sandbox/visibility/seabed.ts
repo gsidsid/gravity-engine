@@ -5,6 +5,7 @@ import type { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { GroundBounds } from '../land/bounds.ts'
 import type { Elevations } from '../simulation/relief.ts'
 import type { OceanFrame } from '../ocean/waves.ts'
+import { belowCoast, type HighCoast, type Offshore } from './coast.ts'
 import { heightRange, patches } from '../ocean/cascades.ts'
 
 // Only the main camera's terrain pass looks here. Keep every slot, shadow,
@@ -16,6 +17,8 @@ export type Seabed = {
   level: number
   showing(mesh: Mesh): boolean
   showingDetail(mesh: Mesh, survey: Elevations): boolean
+  bottom?(tile: Mesh, ceiling: number): number
+  offshore?: Offshore
   below(x: number, z: number, reach: number, ceiling: number): number
 }
 const sheets = new WeakMap<object, (tile: Mesh, box?: GroundBounds) => boolean>()
@@ -61,7 +64,8 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
   let cx = Infinity, cz = Infinity, known = 0, uniform = NaN
   let contact: { data: Elevations; level: number; deep?: boolean } | undefined
   let x = 0, z = 0, swell = Infinity, checked = -1, radius = 0
-  let innerOnly = false
+  let innerOnly = false, high = false
+  const coast: HighCoast = { x: 0, z: 0, surface: 0, near: 0, ceiling: 0, surveyed: Infinity }
   let floor = 0, highest = 0, eyeX = 0, eyeY = 0, eyeZ = 0, margin = 0
 
   function reset() {
@@ -90,9 +94,10 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
 
   function update(frame: OceanFrame, surf: number, roller: number, ice: Vector4, wash: number) {
     reset()
+    high = frame.clearance >= 1200 && frame.clearance < 12500 && !contact && !!ground?.offshore
     if (!ground || !shelf || level !== ground.level || level !== uniform || frame.contact ||
       wash || ice.x || ice.y || ice.z || frame.ice?.[3] ||
-      !(frame.clearance > 10 && frame.clearance < 400 && Math.hypot(surf, roller) <= 1.5)) return
+      !(frame.clearance > 10 && (high || frame.clearance < 400) && Math.hypot(surf, roller) <= 1.5)) return
     x = frame.offset[0]
     z = frame.offset[1]
     // max((1-.72 f)(1+.85 f)) < 1.01. The crest and run-up only add
@@ -116,9 +121,28 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       sea[1] || sea[2] || sea[4] || sea[6] || sea[8] || sea[9] ||
       !(Math.abs(land[12] + x) + Math.abs(land[14] + z) + Math.abs(land[13] + level - sea[13]) < .05)) return 0
     const p = scene.getProjectionMatrix().m, eye = camera.globalPosition, up = eye.y - sea[13]
-    if (!(up > 20 && up < 400 && p[11] === -1 && !p[15] && !p[2] && !p[3] && !p[6] && !p[7] &&
+    if (!(up > 20 && (high || up < 400) && p[11] === -1 && !p[15] && !p[2] && !p[3] && !p[6] && !p[7] &&
       p[0] > .5 && p[5] > .5 && p[10] <= -1 &&
       -p[14] >= .2 && -p[14] < 2 && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
+    if (high) {
+      if (land[0] !== 1 || land[5] !== 1 || land[10] !== 1 ||
+        land[1] || land[2] || land[4] || land[6] || land[8] || land[9] ||
+        water.zOffset || water.zOffsetUnits || water.disableColorWrite ||
+        !(up > 1200 && up < 12500 && swell < 3.2 && p[1] === 0 && p[4] === 0 &&
+          p[12] === 0 && p[13] === 0 && Math.hypot(eye.x, eye.z) < 512)) return 0
+      coast.x = x
+      coast.z = z
+      coast.surface = sea[13]
+      coast.near = -.5 * p[14]
+      coast.ceiling = level - depth
+      // Outside the atlas the positive-datum fallback is deep only
+      // if the entire bathymetric survey also lies inside it.
+      const { east, south } = shelf
+      const width = east[east.length - 1] - east[0]
+      coast.surveyed = width > 0 && level > depth ? 4 +
+        Math.max(-east[0], -south[0], east[0] + width, south[0] + width) : Infinity
+      return 48000
+    }
     // A cached dry or shallow coast can rule out a whole frame without
     // looking at any live tiles. Shrink by the distance travelled.
     let moved = Math.max(Math.abs(x - cx), Math.abs(z - cz))
@@ -182,11 +206,19 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     if (!box && (!contact || !ground?.showingDetail(tile, contact.data))) return false
     const { minimumWorld: a, maximumWorld: b } = (box ?? tile.getBoundingInfo()).boundingBox
     const far = Math.max(-a.x, b.x, -a.z, b.z)
-    if (far >= extent - inset) return false
+    if (high) {
+      if (!box || tile.material?.zOffset || tile.material?.zOffsetUnits ||
+        !(box.boundingBox.maximum.y < level - depth)) return false
+    } else if (far >= extent - inset) return false
     const id = scene.getRenderId()
     if (checked !== id) {
       checked = id
       radius = measure()
+    }
+    if (high) {
+      if (!(far < radius) || !box || !ground?.offshore || !ground.bottom || !ground.showing(tile)) return false
+      const low = ground.bottom(tile, coast.ceiling)
+      return belowCoast(box, scene.activeCamera!.globalPosition, coast, level - low, ground.offshore)
     }
     // Every ray stays in the proved square, from above the highest crest
     // through the entire depth of the bed. For any given horizontal

@@ -24,16 +24,57 @@ import { wholeDeck } from './weathering'
 
 type Materials = { material: StandardMaterial; apron: StandardMaterial; street: StandardMaterial }
 
+// Fixed parts share one immutable table across the close, ordinary and
+// simplified draws. Select offsets in yard order. Only pack a draw once it
+// can be submitted (a close mesh may still be waiting for its program).
+function selection(source: Float32Array, matrix: Float32Array, full = false) {
+  const from = new Uint32Array(source.buffer, source.byteOffset, source.length)
+  const to = new Uint32Array(matrix.buffer, matrix.byteOffset, matrix.length)
+  const rows = new Int32Array(matrix.length / 16)
+  const packed = new Int32Array(rows.length)
+  if (full) for (let j = 0; j < rows.length; j++) packed[j] = j * 16
+  else packed.fill(-1)
+  return {
+    rows,
+    pack(count: number) {
+      let changed = false
+      for (let j = 0; j < count; j++) {
+        const i = rows[j]
+        if (packed[j] === i) continue
+        packed[j] = i
+        // Two source rows may have identical poses. Compare the actual
+        // words in that case too, including signs of zero.
+        const at = 16 * j
+        let k = 0
+        while (k < 16 && from[i + k] === to[at + k]) k++
+        if (k === 16) continue
+        for (; k < 16; k++) to[at + k] = from[i + k]
+        changed = true
+      }
+      return changed
+    },
+  }
+}
+
+function extent(matrix: Float32Array, i: number) {
+  return Math.sqrt(Math.max(
+    matrix[i] ** 2 + matrix[i + 1] ** 2 + matrix[i + 2] ** 2,
+    matrix[i + 4] ** 2 + matrix[i + 5] ** 2 + matrix[i + 6] ** 2,
+    matrix[i + 8] ** 2 + matrix[i + 9] ** 2 + matrix[i + 10] ** 2,
+  ))
+}
+
 /** Each draw owns these arrays. Culling can repack them at the same simulation
  * time, and wheel and lamp commands can change without a change of pose. */
-function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, demand?: Float32Array) {
-  function stream(kind: string, data: Float32Array, stride: number) {
+function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, demand?: Float32Array,
+  fixed?: ReturnType<typeof selection>) {
+  function stream(kind: string, data: Float32Array, stride: number, indexed?: typeof fixed) {
     mesh.thinInstanceSetBuffer(kind, data, stride, false)
     const attribute = kind === 'matrix' ? 'world0' : kind
     const words = new Uint32Array(data.buffer, data.byteOffset, data.length)
     // Creation uploads the entire array. After context loss a rebuilt GPU
     // buffer may instead be empty until its first visible draw.
-    const last = words.slice()
+    const last = indexed ? undefined : words.slice()
     let allocation = mesh.getVertexBuffer(attribute, true)?.getBuffer()
     let valid = allocation ? words.length : 0
     return (count: number) => {
@@ -43,7 +84,9 @@ function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, dema
         valid = 0
       }
       const used = count * stride
-      if (current && used <= valid) {
+      if (indexed) {
+        if (!indexed.pack(count) && current && used <= valid) return false
+      } else if (last && current && used <= valid) {
         let i = 0
         while (i < used && last[i] === words[i]) i++
         if (i === used) return false
@@ -52,13 +95,15 @@ function placements(mesh: Mesh, matrix: Float32Array, phase?: Float32Array, dema
       // Babylon writes a matrix prefix and whole motor attributes. Retain
       // only bytes actually submitted so a later count increase is safe.
       const sent = kind === 'matrix' ? used : words.length
-      if (sent === words.length) last.set(words)
-      else for (let i = 0; i < sent; i++) last[i] = words[i]
+      if (last) {
+        if (sent === words.length) last.set(words)
+        else for (let i = 0; i < sent; i++) last[i] = words[i]
+      }
       valid = Math.max(valid, sent)
       return true
     }
   }
-  const pose = stream('matrix', matrix, 16)
+  const pose = stream('matrix', matrix, 16, fixed)
   const bounds = instanceBounds(mesh)
   const wheels = phase && stream('motorPhase', phase, 4)
   const lamps = demand && stream('motorDemand', demand, 4)
@@ -187,13 +232,14 @@ class Raised {
         for (let i = 0; i < poses.length; i++) {
           const pose = tracks ? tracks[i](seconds) : poses[i]
           if (drive && tracks) writeDrive(tracks[i], seconds, pose, drive, i * 4, demand)
+          pitch(pose, buffer, k)
+          k += 16
+          if (!g.lamps.length) continue
           const [x, y, z, turn = 0, sx = 1, sy = 1, sz = 1] = pose
           const a = (turn * Math.PI) / 2,
             c = Math.cos(a),
             s = Math.sin(a)
           const right = pose[7] || pose[8]
-          pitch(pose, buffer, k)
-          k += 16
           for (const {
             at: [u, h, v],
             color,
@@ -237,7 +283,13 @@ class Raised {
       const crowd = !!web && poses.length > 3
       if (!tracks && !detail && !crowd) mesh.thinInstanceSetBuffer('matrix', buffer, 16, true)
       else {
-        const upload = placements(mesh, buffer, drive, demand)
+        const fixed = tracks ? undefined : buffer.slice()
+        const base = fixed && selection(fixed, buffer, true)
+        const scales = fixed && new Float64Array(poses.length)
+        if (fixed && scales) {
+          for (let j = 0; j < poses.length; j++) scales[j] = extent(fixed, 16 * j)
+        }
+        const upload = placements(mesh, buffer, drive, demand, base)
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
         // A static building with finer fittings still casts a permanent
@@ -255,18 +307,18 @@ class Raised {
           outline.thinInstanceSetBuffer('matrix',buffer.slice(),16,true)
         }
         const scene = root.getScene()
-        const fixed = tracks ? undefined : buffer.slice()
         // The lit terminal never draws these static shells into the
         // reflection cube. Rays have their own immutable placements and
         // tall casters have a separate outline. Keep moving machinery,
         // shutters and the apron on the wider capture bounds.
         const shell = !!web && !!fixed && !pavement && !road && !mesh.metadata.movingRoof
         const close = detail ? new Float32Array(buffer.length) : undefined
+        const fitted = fixed && close && selection(fixed, close)
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
         // Seen from afar a tractor covers a few pixels, so a few hundred
         // triangles stand in for its several thousand, and then a few dozen.
-        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, fixed) : []
         let hero: typeof mesh | undefined
         let uploadClose: (() => void) | undefined
         let active = false, compiled = false
@@ -278,8 +330,7 @@ class Raised {
           active = false
         }
         this.timers.push((seconds) => {
-          if (fixed) buffer.set(fixed)
-          else {
+          if (!fixed) {
             arrange(seconds, false)
             everywhere?.set(buffer)
           }
@@ -293,38 +344,40 @@ class Raised {
             const lensOnly = shell && this.focal > 0
             const bend = lensOnly ? fall(1) : 0
             const approach = !hero && detail?.approach
+            const range2 = detail ? detail.radius ** 2 : 0
+            const source = fixed ?? buffer
             let nearest = Infinity
-            instances: for (let i = 0; i < buffer.length; i += 16) {
-              const x = buffer[i + 12],
-                y = buffer[i + 13],
-                z = buffer[i + 14]
+            if (!detail && !crop) {
+              far = source.length
+              if (base) for (let j = 0; j < base.rows.length; j++) base.rows[j] = 16 * j
+            }
+            instances: for (let i = far; i < source.length; i += 16) {
+              const x = source[i + 12],
+                y = source[i + 13],
+                z = source[i + 14]
               const dx = world[0] * x + world[4] * y + world[8] * z + world[12] - p.x
               const dy = world[1] * x + world[5] * y + world[9] * z + world[13] - p.y
               const dz = world[2] * x + world[6] * y + world[10] * z + world[14] - p.z
               const distance2 = dx * dx + dy * dy + dz * dz
               if (approach && distance2 < nearest) nearest = distance2
-              if (detail && close && distance2 < detail.radius ** 2) {
+              if (close && distance2 < range2) {
                 if (drive && closeDrive && demand && closeDemand)
                   for (let j = 0; j < 4; j++) {
                     closeDrive[near / 4 + j] = drive[i / 4 + j]
                     closeDemand[near / 4 + j] = demand[i / 4 + j]
                   }
-                for (let k = i; k < i + 16; k++) close[near++] = buffer[k]
+                if (fitted) fitted.rows[near / 16] = i
+                else for (let k = 0; k < 16; k++) close[near + k] = buffer[i + k]
+                near += 16
               } else {
                 if (crop && distance2 > 160 ** 2) {
                   const xx = dx + p.x,
                     yy = dy + p.y,
                     zz = dz + p.z
-                  const stretch =
-                    this.unitScale *
-                    Math.sqrt(
-                      Math.max(
-                        buffer[i] ** 2 + buffer[i + 1] ** 2 + buffer[i + 2] ** 2,
-                        buffer[i + 4] ** 2 + buffer[i + 5] ** 2 + buffer[i + 6] ** 2,
-                        buffer[i + 8] ** 2 + buffer[i + 9] ** 2 + buffer[i + 10] ** 2,
-                      ),
-                    )
+                  const stretch = this.unitScale * (scales ? scales[i / 16] : extent(buffer, i))
                   const radius = modelRange * stretch
+                  const lens = this.focal ? this.focal / Math.sqrt(distance2) : 0
+                  if (this.focal && radius * lens < 0.8) continue instances
                   const keep = lensOnly ? 160 : Math.max(160, 24 * radius)
                   if (xx * xx + yy * yy + zz * zz > keep * keep) {
                     // The shell shader bends with its planet. Cover the
@@ -332,35 +385,38 @@ class Raised {
                     const across = xx * xx + zz * zz
                     const height = yy - bend * across
                     const margin = radius + 8 + (bend ? bend * radius * (2 * Math.sqrt(across) + radius) : 0)
-                    for (const plane of crop) {
+                    for (let j = 0; j < crop.length; j++) {
+                      const plane = crop[j]
                       const n = plane.normal
                       if (n.x * xx + n.y * height + n.z * zz + plane.d < -margin) continue instances
                     }
                   }
-                  if (this.focal) {
-                    const lens = this.focal / Math.sqrt(distance2)
-                    if (radius * lens < 0.8) continue instances
+                  if (this.focal && steps.length) {
                     const pixels = girth * stretch * lens
-                    const step = steps.find((s) => pixels < s.below)
-                    if (step) {
+                    for (let j = 0; j < steps.length; j++) {
+                      const step = steps[j]
+                      if (!(pixels < step.below)) continue
                       const at = step.used
                       if (drive && demand && step.phase && step.demand)
                         for (let j = 0; j < 4; j++) {
                           step.phase[at / 4 + j] = drive[i / 4 + j]
                           step.demand[at / 4 + j] = demand[i / 4 + j]
                         }
-                      for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
+                      if (step.selected) step.selected.rows[at / 16] = i
+                      else for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
                       step.used += 16
                       continue instances
                     }
                   }
                 }
-                if (drive && demand)
+                if (drive && demand && far !== i)
                   for (let j = 0; j < 4; j++) {
                     drive[far / 4 + j] = drive[i / 4 + j]
                     demand[far / 4 + j] = demand[i / 4 + j]
                   }
-                for (let k = i; k < i + 16; k++) buffer[far++] = buffer[k]
+                if (base) base.rows[far / 16] = i
+                else if (far !== i) for (let k = 0; k < 16; k++) buffer[far + k] = buffer[i + k]
+                far += 16
               }
             }
             mesh.isVisible = far > 0
@@ -380,7 +436,8 @@ class Raised {
               }
               hero.metadata = { gravityMobile:true, movingRoof:mesh.metadata.movingRoof }
               hero.alwaysSelectAsActiveMesh = true
-              uploadClose = placements(hero, close, closeDrive, closeDemand)
+              fitted?.pack(near / 16)
+              uploadClose = placements(hero, close, closeDrive, closeDemand, fitted)
             }
             if (hero) {
               // A newly visited part can require a shader permutation the
@@ -390,7 +447,8 @@ class Raised {
               if (!compiled && near) {
                 compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
                 if (!compiled) {
-                  buffer.set(close!.subarray(0,near),far)
+                  if (base && fitted) base.rows.set(fitted.rows.subarray(0, near / 16), far / 16)
+                  else buffer.set(close!.subarray(0,near),far)
                   if (drive && closeDrive) drive.set(closeDrive.subarray(0,near/4),far/4)
                   if (demand && closeDemand) demand.set(closeDemand.subarray(0,near/4),far/4)
                   mesh.thinInstanceCount = (far+near)/16
@@ -408,6 +466,10 @@ class Raised {
               hero.thinInstanceCount = near / 16
               if (near) uploadClose!()
             }
+          } else if (base && mesh.isVisible) {
+            // With no camera the original draw keeps its last count but
+            // presents the corresponding prefix in unculled yard order.
+            for (let j = 0; j < mesh.thinInstanceCount; j++) base.rows[j] = 16 * j
           }
           if (mesh.isVisible) upload()
         })
@@ -434,7 +496,7 @@ class Raised {
 
 /** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
  * in pixels under which a copy may stand in: its cells then span about 2.5. */
-function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, fixed?: Float32Array) {
   let least = mesh.getTotalIndices()
   const steps = []
   for (const [below, cells, loose] of [
@@ -455,8 +517,9 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
       phase: driven ? new Float32Array(room / 4) : undefined,
       demand: driven ? new Float32Array(room / 4) : undefined,
     }
-    const upload = placements(simple, step.matrix, step.phase, step.demand)
-    steps.unshift({ ...step, upload })
+    const selected = fixed && selection(fixed, step.matrix)
+    const upload = placements(simple, step.matrix, step.phase, step.demand, selected)
+    steps.unshift({ ...step, upload, selected })
   }
   return steps
 }

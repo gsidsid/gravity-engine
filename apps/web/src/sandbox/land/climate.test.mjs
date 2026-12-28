@@ -130,7 +130,10 @@ test('only a broadly eligible wild alpine survey replaces the no-desert alternat
   survey.mineral[center+8+2] = 1/255
   assert.equal(launchClimate(survey, wild), 'NO_DESERT_TILE')
   survey.state[center+3] = 160/255
+  assert.equal(launchClimate(survey, wild), 'WARM_NO_LAVA_OR_CLAY')
+  survey.burnt[0] = 5/255
   assert.equal(launchClimate(survey, wild), 'WARM_TILE')
+  survey.burnt[0] = 0
   survey.state[center+2] = 1
   assert.equal(launchClimate(survey, wild), 'DUNE_TILE')
   assert.deepEqual(climateDefines('ALPINE_TILE'), ['#define NO_DESERT_TILE', '#define ALPINE_TILE'])

@@ -49,7 +49,7 @@ import {offsetOn,sameChart} from '../simulation/stations'
 import {flightSun,sunOver} from '../simulation/sun'
 import {worldFor,type WorldKey} from '../simulation/worlds'
 import {createSurface,surfaceLens} from './surface'
-import {createHandover} from './handover'
+import {createHandover,localDaylight} from './handover'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
 import {createShadows} from './shadows'
@@ -644,14 +644,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // builder ticking until its last onAfterRender job has finished.
     return
   }
+  const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
   if((seated||rehearsing)&&cockpit){
     const seat=seated?lens.seat:1e-4
     // Apparent horizon retreats with altitude. Include local cloud
     // transmission and the opening fraction above a pressure lock.
-    const env=air?.environment
     const tangent=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))
     const daylight=smooth(-.035,.036,sunDir.y+tangent)*(lane?.inside?lane.open:1)
-    const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
     // Broken cloud throws its own shadows (sky/shade.ts). Only a closed sky dims all.
     const cover=env?.cloud??0,closed=smooth(.7,1,cover)
     const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
@@ -709,16 +708,22 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       if(rain||snowfall||trial.drift)Object.assign(sky,{rain:Math.min(1,rain/22),snow:Math.min(1,snowfall/7),drift:trial.drift??(snowfall?Math.min(.6,Math.max(0,Math.hypot(...frame.weather.wind)-8)/12):0),amount:1,seconds:t,past:frame.weather.wind,run:frame.weather.wind.map(v=>v*t)})
     }
     const open=planetScene?.ground,seen=planetScene?.weather
-    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,Math.max(frame.weather.snowfall?.1:.35,Math.min(sightWithout(seen.visibility_m*.001,air?.environment?.dust_kg_m3??0,fogOf(air?.environment??{},clearance)),frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)),(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
+    // The air around the ship is known before the survey reaches the GPU.
+    // Only the height used to fog local geometry needs a live ground mesh.
+    const inAir=low&&!stationView&&seen
+    const sight=inAir?Math.max(frame.weather.snowfall?.1:.35,Math.min(
+      sightWithout(inAir.visibility_m*.001,env?.dust_kg_m3??0,fogOf(env??{},clearance)),
+      frame.weather.snowfall?.9/frame.weather.snowfall:99,frame.weather.rain?10.7*frame.weather.rain**-.63:99)):80
+    frame.haze=open?.isEnabled()&&seen?[1,seen.precipitation,sight,(planetScene?.apron??open).getAbsolutePosition().y]:[0,0,80,0]
     const dusty=frame.haze[0]?frame.dust.loss_per_km+fogOf(air?.environment??{},clearance):0
     thicknessOf(scene).value=thicknessFor(frame.haze,withoutDust(scene.fogColor,plainAir))+dusty*.001
     // Lamps shine through the same air. Drops and flakes throw light ahead,
     // fine dust and thin haze more to the sides.
     const falls=Math.min(1,Math.max(seen?.precipitation??0,frame.weather.rain/22,frame.weather.snowfall/7))
-    frame.air={sight_m:3912/(3.912/frame.haze[2]+dusty),cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
+    frame.air={sight_m:3912/(3.912/sight+dusty),cloud:Math.max(seen?.cloud??0,Math.min(1,3*falls)),precipitation:falls,
       sunHeight:frame.sunward.y,sunshine:1,forward:.55+.35*Math.min(1,2*falls)}
     // Sun, haze and lamps follow the same hour and cloud as the drawn sky.
-    const hour=frame.haze[0]?adaptation(frame.air):undefined
+    const hour=inAir?adaptation(frame.air,under,localDaylight(altitude,lens.range)):undefined
     frame.shown=hour?.shown??1
     frame.kindled=hour?.kindled??1
     if(hour)frame.sun.set(frame.sun.r*hour.sun[0],frame.sun.g*hour.sun[1],frame.sun.b*hour.sun[2])

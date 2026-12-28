@@ -1,5 +1,6 @@
 // node scripts/flight-study/scene-cost.mjs BUILD forest NEW_DIR --channel chrome
 // node scripts/flight-study/scene-cost.mjs BUILD city NEW_DIR --lowStreet --channel chrome
+// With the scene-cost-build preload applied, add --surface for the phase study.
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {cpus,totalmem} from 'node:os'
@@ -11,6 +12,7 @@ import {installSceneCost} from './scene-cost-page.mjs'
 import {runRoutes} from './route.mjs'
 import {taskTrace} from './spawn-cpu.mjs'
 import {pressureSummary} from './pressure.mjs'
+import {chartCoverage,chartContrasts,chartOrder} from './scene-cost-chart.mjs'
 
 const stack=['pcw','blank','parts','queue','world','empty','chart']
 export function design(mode='timed',keys){
@@ -74,19 +76,26 @@ export function summarize(log,cut,control,events){
     for(const [k,x] of Object.entries(v))totals[k]=(totals[k]??0)+x/n
   }
   r.coverage=totals
+  if(cut.surface)chartCoverage(r,frames,cut)
   if(events)try{r.cpu=clocks(events,log.sequence,n,elapsed)}catch(e){r.misses.push(String(e))}
   return r
 }
 
 export function differences(rows){
   const out=[]
-  for(let i=1;i<rows.length;i++){
-    const left=rows[i-1],right=rows[i]
-    if(left.key==='full'||left.misses.length||right.misses.length)continue
+  function compare(left,right){
+    if(left.key==='full'||left.misses.length||right.misses.length)return
     const [a,b]=stack.indexOf(left.key)>stack.indexOf(right.key)?[right,left]:[left,right]
     const delta=k=>a.cpu&&b.cpu?[a.cpu[k][0]-b.cpu[k][1],a.cpu[k][1]-b.cpu[k][0]]:null
     out.push({passes:[a.sequence,b.sequence],from:a.key,to:b.key,main:delta('main'),page:delta('page'),
       callback:a.callback-b.callback,scene:a.render-b.render,land:a.land-b.land,wall:a.ms-b.ms})
+  }
+  for(let i=1;i<rows.length;i++){
+    compare(rows[i-1],rows[i])
+    // Also isolate the entire manager and candidate evaluation. In
+    // particular, world is an independent stale-bounds intervention.
+    if(i>=2&&['blank,parts,queue','queue,parts,blank','queue,world,empty','empty,world,queue']
+      .includes(rows.slice(i-2,i+1).map(r=>r.key).join(',')))compare(rows[i-2],rows[i])
   }
   return out
 }
@@ -94,12 +103,13 @@ export function differences(rows){
 async function main(){
   const s={type:'string'},b={type:'boolean'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    width:s,steps:s,warm:s,timeout:s,mode:s,rate:s,channel:s,arms:s,software:b,lowStreet:b,clock:b,'no-clock':b}})
+    width:s,steps:s,warm:s,timeout:s,mode:s,rate:s,channel:s,arms:s,software:b,lowStreet:b,surface:b,clock:b,'no-clock':b}})
   const width=+(v.width??1280),steps=+(v.steps??60),warm=+(v.warm??24),mode=v.mode??'timed'
   const timeout=1000*+(v.timeout??450),rate=+(v.rate??30),clock=!v['no-clock']
   if(!out||!['forest','city','dune'].includes(site)||!['timed','zoom'].includes(mode)||
       !Number.isInteger(width)||width<320||width>4096)throw Error('Expected BUILD forest|city|dune NEW_DIR')
-  const plan=design(mode,v.arms?.split(',')),render=fixture(build)
+  const keys=v.arms?.split(',')
+  const plan=v.surface?chartOrder(site,mode,keys,design):design(mode,keys),render=fixture(build)
   const viewport={width,height:Math.round(width*9/16)}
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   mkdirSync(out)
@@ -136,8 +146,9 @@ async function main(){
         console.log('scene-cost',JSON.stringify(r))
         if(clock&&i+1<plan.length)finish=await taskTrace(browser,true)
       }})
-    const deltas=differences(rows)
+    const deltas=v.surface?chartContrasts(rows):differences(rows)
     save('scene-cost',{host,rows,deltas,
+      surface:v.surface?'Each phase is withheld from the empty-candidate workload. Times in phases are inclusive wall samples per frame. Population wraps begin through end, including populate and publish. Systems groups stream, streetLights and traffic. Outskirts groups transit, flights, districts and streetscape. Terrain is ground.follow, land is ground.update. Compare against both surrounding empty controls. Never add nested differences.':undefined,
       scope:'Fixed camera replay with paused simulation. All exclusions break images. CPU intervals bound task-edge uncertainty only. Repetition drift, observer effects, asynchronous traffic and deferred work can dominate these differences. No FPS claims.',
       cuts:{full:'Full route with counting hooks',pcw:'Quarter pixels, resident probe, scenery requests queued',
         blank:'pcw with GL draws suppressed during the main draw phase',

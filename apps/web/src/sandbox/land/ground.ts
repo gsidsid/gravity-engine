@@ -755,7 +755,7 @@ void main(){
   }
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
-#if defined(GLOBE) && !defined(NO_DESERT_TILE) && !defined(DUNE_TILE)
+#if defined(GLOBE) && !defined(NO_DESERT_TILE) && !defined(DUNE_TILE) && !defined(NO_LAVA)
   raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #endif
   // Clay that dried on level ground, and floors of stone where the wind took
@@ -768,7 +768,7 @@ void main(){
 #ifdef GLOBE
   // From far off only the largest flecks are left, and would lie there as spots.
   float ragged_=(.5*fleck.x*(.3+sat(.5+3.*bulk.y))+.4*(mid.w-.5))*(1.-.85*smoothstep(.04,.35,footing));
-#ifndef DUNE_TILE
+#if !defined(DUNE_TILE) && !defined(NO_CLAY)
   pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
 #endif
   float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);

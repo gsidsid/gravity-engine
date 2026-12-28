@@ -2,7 +2,8 @@
 // pass and all inter-pass warmups render normally, even on the deep cuts.
 export function installSceneCost(plan) {
   let row, cut, installed, phase = false, dispatch = false, evaluating = false
-  function install({scene, camera, lumen}) {
+  let chart, inside = false
+  function install({scene, camera, lumen, surface}) {
     const manager = scene.renderingManager, engine = scene.getEngine(), gl = engine._gl
     const mesh = scene.meshes.find(m => m.getClassName() === 'Mesh' && m.subMeshes?.length)
     const mp = Object.getPrototypeOf(mesh), sp = Object.getPrototypeOf(mesh.subMeshes[0])
@@ -10,6 +11,30 @@ export function installSceneCost(plan) {
     const submit = manager.render, evaluate = scene._evaluateActiveMeshes
     if (![world, render, submit, evaluate].every(f => typeof f === 'function')) throw Error('Missing Babylon hook')
     const pilot = () => row && scene.activeCamera === camera && !scene.metadata?.portCapture
+    if (plan.some(p=>p.surface)) {
+      const update = surface.update
+      surface.update = function() {
+        if (!chart) return update.apply(this, arguments)
+        inside = true
+        try { return update.apply(this, arguments) }
+        finally { inside = false }
+      }
+      window.__chartStep = (name, leave) => {
+        if (!inside) return false
+        const v = chart[name] ??= [0,0,0,null]
+        if (leave) {
+          if (v[3] == null) throw Error('Unmatched phase exit ' + name)
+          v[2] += performance.now() - v[3]
+          v[3] = null
+          return false
+        }
+        if (v[3] != null) throw Error('Nested phase ' + name)
+        v[0]++
+        if (cut.surface.includes(name)) { v[1]++; return true }
+        v[3] = performance.now()
+        return false
+      }
+    }
     // Enclose both the deferred pipeline and its end-of-phase lighting
     // fallback. Outside this interval keep real surface baking and uploads.
     scene.onBeforeDrawPhaseObservable.add(() => {
@@ -74,14 +99,15 @@ export function installSceneCost(plan) {
     installed = true
   }
   const link = (name, wrap) => {
-    const hook = Object.getOwnPropertyDescriptor(window, name), next = hook.get()
-    Object.defineProperty(window, name, {...hook, get: () => wrap(next)})
+    const hook = Object.getOwnPropertyDescriptor(window, name), next = wrap(hook.get())
+    Object.defineProperty(window, name, {...hook, get: () => next})
   }
   link('__beforeFlightFrame', next => (...args) => {
     const sample = next(...args), log = window.__routeLog
     if (sample && log?.frames.length && !log.done) {
       if (!installed || row || phase || dispatch || evaluating) throw Error('Unclean scene probe entry')
       cut = plan[log.sequence]
+      if (cut.surface) chart = {}
       row = {phases:0, managers:0, bypassed:0, submeshes:0, omitted:0, draws:0,
         managerDraws:0, suppressed:0, evaluations:0, world:0, reused:0, emptied:0}
     }
@@ -91,8 +117,11 @@ export function installSceneCost(plan) {
     if (!installed && f.canvas.dataset.state === 'ready' && f.surface && f.lumen) install(f)
     const log = window.__routeLog, n = log?.frames.length
     const out = next(f)
-    if (row && log.frames.length === n + 1) log.frames.at(-1).sceneCost = row
-    row = cut = undefined
+    if (row && log.frames.length === n + 1) {
+      log.frames.at(-1).sceneCost = row
+      if (chart) log.frames.at(-1).chartCost = chart
+    }
+    chart = row = cut = undefined
     return out
   })
 }

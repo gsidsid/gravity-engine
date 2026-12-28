@@ -1,7 +1,7 @@
 /** Specialise only when interpolation cannot cross an authored material
  * threshold. Byte channels come from the actual mesh, including its rim,
  * and the covers it blends towards. Strict margins cover normalisation. */
-export type Climate = 'WARM_TILE' | 'DUNE_TILE' | 'NO_DESERT_TILE' | 'ALPINE_TILE'
+export type Climate = 'WARM_TILE' | 'WARM_NO_LAVA' | 'WARM_NO_LAVA_OR_CLAY' | 'DUNE_TILE' | 'NO_DESERT_TILE' | 'ALPINE_TILE'
 type Fields = {
   arid: Uint8Array; state: Uint8Array; burnt: Uint8Array
   pasture: Uint8Array; climate: Uint8Array; shape: Uint8Array
@@ -17,9 +17,19 @@ type Chart = { theme: string; port?: boolean; town?: unknown }
 export function launchClimate({ state, mineral, burnt, climate }: Survey, chart?: Chart): Climate {
   const middle = 4 * Math.floor(state.length / 8)
   const warm = state[middle + 3] >= 155 / 255 && mineral[middle + 2] === 0
-  if (warm)
-    return state[middle + 2] >= 116 / 255 && state[middle] < .02 && burnt[middle] < .02 && climate[middle + 3] < .015
-      ? 'DUNE_TILE' : 'WARM_TILE'
+  if (warm) {
+    // The stricter bare-sand program pays off only with heaped sand at
+    // the centre. Other warm charts can still omit absent flows or pans.
+    if (state[middle + 2] >= 116 / 255 && state[middle] < .02 && burnt[middle] < .02 &&
+        climate?.[middle + 3] < .015) return 'DUNE_TILE'
+    const limit = Math.fround(4 / 255)
+    let clay = false
+    for (let k=0; k<state.length; k+=4) {
+      if (!(burnt[k] <= limit)) return 'WARM_TILE'
+      if (!(state[k] <= limit)) clay = true
+    }
+    return clay ? 'WARM_NO_LAVA' : 'WARM_NO_LAVA_OR_CLAY'
+  }
   if (chart?.theme !== 'alpine' || chart.port || chart.town) return 'NO_DESERT_TILE'
   const side = Math.sqrt(state.length / 4), step = Math.floor(side / 16)
   if (!step || !Number.isInteger(side)) return 'NO_DESERT_TILE'
@@ -32,6 +42,8 @@ export function launchClimate({ state, mineral, burnt, climate }: Survey, chart?
 }
 
 export function climateDefines(climate?: Climate) {
+  if (climate === 'WARM_NO_LAVA_OR_CLAY') return ['#define WARM_TILE', '#define NO_LAVA', '#define NO_CLAY']
+  if (climate === 'WARM_NO_LAVA') return ['#define WARM_TILE', '#define NO_LAVA']
   if (climate === 'DUNE_TILE') return ['#define WARM_TILE', '#define DUNE_TILE']
   if (climate === 'ALPINE_TILE') return ['#define NO_DESERT_TILE', '#define ALPINE_TILE']
   return climate ? ['#define ' + climate] : []
@@ -43,13 +55,15 @@ export function permits(climate: Climate, own: Fields, far: Parent) {
   const { farState, farArid } = far
   const n = state?.length
   if (!n || n%4 || arid?.length !== n || burnt?.length !== n || farState?.length !== n || farArid?.length !== n) return false
-  if (climate === 'WARM_TILE' || climate === 'DUNE_TILE') {
+  if (climate === 'WARM_TILE' || climate === 'WARM_NO_LAVA' ||
+      climate === 'WARM_NO_LAVA_OR_CLAY' || climate === 'DUNE_TILE') {
+    const noLava = climate !== 'WARM_TILE', noClay = climate === 'WARM_NO_LAVA_OR_CLAY' || climate === 'DUNE_TILE'
     // 200 + 0.5 * yearly >= 277.5 K, ice < 0.30 and no snow.
     // Yearly mean never interpolates towards the parent (farState.w
     // encodes grid level). Ice and snow do.
     for (let k=0; k<n; k+=4)
       if (state[k+3] < 155 || state[k+1] > 75 || farState[k+1] > 75 ||
-          arid[k+2] || farArid[k+2]) return false
+          arid[k+2] || farArid[k+2] || (noLava && burnt[k] > 4) || (noClay && state[k] > 4)) return false
     if (climate === 'DUNE_TILE') {
       const { pasture, climate: biome, shape } = own
       const { farPasture } = far
@@ -60,7 +74,7 @@ export function permits(climate: Climate, own: Fields, far: Parent) {
       // and -0.45 m respectively, even including the skirt.
       for (let k=0; k<n; k+=4)
         if (state[k+2] < 116 || farState[k+2] < 116 ||
-            state[k] > 4 || burnt[k] > 4 || biome[k+3] > 3 || shape[k+3] > 5 ||
+            biome[k+3] > 3 || shape[k+3] > 5 ||
             arid[k] || farArid[k] || pasture[k] || pasture[k+1] || pasture[k+2] || pasture[k+3] ||
             farPasture[k] || farPasture[k+1] || farPasture[k+2] || farPasture[k+3]) return false
     }
