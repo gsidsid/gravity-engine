@@ -94,30 +94,31 @@ vec3 rayOrigin(vec3 p,vec3 lifted,int code){
   if(traceStatic&&code<8)o.y+=dot(p.xz,p.xz)*chartBend;
   return o;
 }
+#else
+const float streetRise=0.;
+const vec3 terminalLow=vec3(0.),terminalHigh=vec3(0.);
 #endif
-bool fixedRay(vec3 o,vec3 d,bool cut,inout Hit hit){
-#ifdef VIEW_RAYS
-  // The dock sinks relative to the survey as the viewer flies away.
-  // Visit both frames only where the ray can meet the dock. Both walks
-  // share the nearest distance, and either can terminate a shadow ray.
-  float layer=streetRise==0.?0.:slab(terminalLow,terminalHigh,o,inverseDirection(d),hit.t)<FAR?-1.:1.;
-  for(int i=0;i<2;i++){
+bool sceneRay(vec3 o,vec3 d,bool cut,inout Hit hit){
+  if(roots.w<.5)return false;
+  // Walk only the occupied range, sharing a single traversal implementation.
+  // 0: dropped dock, 1: survey, 2: movers. The dock needs a separate visit
+  // only when it has sunk and the ray can reach its bounds. With no drop,
+  // the survey covers every fixed solid. Shadows visit the movers first.
+  bool split=traceStatic&&streetRise!=0.&&slab(terminalLow,terminalHigh,o,inverseDirection(d),hit.t)<FAR;
+  int start=traceStatic?(split?0:1):2;
+  int stop=roots.z>.5?2:1;
+  for(int phase=start;phase<=stop;phase++){
+    int current=cut?stop+start-phase:phase;
+    float layer=streetRise==0.||current==2?0.:current==0?-1.:1.;
     vec3 origin=o;
     if(layer>0.)origin.y-=streetRise;
-    if(walk(int(roots.x),origin,d,cut,hit,layer)&&cut)return true;
-    if(layer>=0.)break;
-    layer=1.;
+    if(walk(int(current==2?roots.y:roots.x),origin,d,cut,hit,layer)&&cut)return true;
   }
   return hit.solid>=0;
-#else
-  return walk(int(roots.x),o,d,cut,hit);
-#endif
 }
 Hit castRay(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
-  if(roots.w<.5)return hit;
-  if(traceStatic)fixedRay(o,d,false,hit);
-  if(roots.z>.5)walk(int(roots.y),o,d,false,hit);
+  sceneRay(o,d,false,hit);
   return hit;
 }
 bool blockedByMovers(vec3 o,vec3 d,float reach){
@@ -126,9 +127,7 @@ bool blockedByMovers(vec3 o,vec3 d,float reach){
 }
 bool blocked(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
-  if(roots.w<.5)return false;
-  if(blockedByMovers(o,d,reach))return true;
-  return traceStatic&&fixedRay(o,d,true,hit);
+  return sceneRay(o,d,true,hit);
 }
 struct Matter{vec3 albedo;vec3 normal;vec3 glow;float rough;float metal;};
 Matter matterAt(Hit hit,vec3 d){

@@ -19,7 +19,7 @@ const { openWeb } = await import('../src/sandbox/light/web.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts')
 const { traversal, viewTraversal } = await import('../src/sandbox/light/trace.ts').finally(() => loader.deregister())
 
-function settlement(t, base = 180) {
+function settlement(t, base = 180, vehicles = false) {
   const engine = new NullEngine(), scene = new Scene(engine), web = openWeb(scene)
   t.after(() => { web.dispose(); scene.dispose(); engine.dispose() })
   const city = new TransformNode('town', scene)
@@ -32,13 +32,15 @@ function settlement(t, base = 180) {
     mesh.getIndices = () => [0, 1, 2]
     const poses = new Float32Array(locations.length * 16)
     locations.forEach(([x, y], i) => Matrix.Translation(x, y, 0).copyToArray(poses, i * 16))
-    web.fix(mesh, poses, () => {})
+    if (parent) web.fix(mesh, poses, () => {})
+    else web.follow(mesh, poses, () => locations.length, () => {})
   }
   // Interleave both frames. Two of the roofs overlap in the chart.
   place(city, [0, base + 2], [10000, base + 2])
   place(port, [0, 3], [4, 5])
   place(city, [-300, base - 250])
   place(port, [-2, -4])
+  if (vehicles) place(null, [8, 7], [4.5, 14])
   web.deckHeight = base
   assert.ok(web.update(Infinity))
   return { web, engine, city, port }
@@ -101,14 +103,15 @@ if (process.argv.includes('--gpu'))
     t.after(() => browser.close())
     const page = await browser.newPage()
     await page.route('**/*', route => route.abort())
-    const { web } = settlement(t)
+    const { web } = settlement(t, 180, true)
     web.deckHeight -= 8
     const u = trace(web)
-    // There are no movers in this test. Only send the static rows.
+    // Send the packed static tree and the occupied parts of the moving rows.
     const data = Array.from(web.data.subarray(2048 * 8 * 4))
-    const hits = await page.evaluate(({ data, traversal, viewTraversal, u }) => {
+    const live = [0, 4].map(row => Array.from(web.data.subarray(row * 8192, row * 8192 + 32)))
+    const hits = await page.evaluate(({ data, live, traversal, viewTraversal, u }) => {
       const canvas = document.createElement('canvas')
-      canvas.width = 6
+      canvas.width = 11
       canvas.height = 1
       const gl = canvas.getContext('webgl2', { antialias: false })
       gl.disable(gl.DITHER)
@@ -131,7 +134,12 @@ if (process.argv.includes('--gpu'))
           void main(){
             int i=int(gl_FragCoord.x);
             float x=i<2?0.:i==2?4.:i==4?30.:10000.;
-            vec3 o=vec3(x+.25,i==1?0.:16.,.25),d=vec3(0.,i==1?1.:-1.,0.);
+            // 6–7 ignore static surfaces during the survey handoff. 8–10
+            // visit both trees, including overlapping faces in both orders.
+            traceStatic=i!=6&&i!=7;
+            if(i>=6)x=i==7?0.:i>=9?4.4:8.;
+            bool up=i==1||i==10;
+            vec3 o=vec3(x+.25,up?0.:16.,.25),d=vec3(0.,up?1.:-1.,0.);
             #ifdef VIEW_RAYS
               // The street vertex drops in the picture. The ship never does.
               if(i==3)o.y-=dot(o.xz,o.xz)*chartBend;
@@ -151,21 +159,24 @@ if (process.argv.includes('--gpu'))
         gl.uniform3fv(loc('terminalLow'), u.terminalLow)
         gl.uniform3fv(loc('terminalHigh'), u.terminalHigh)
         gl.drawArrays(gl.TRIANGLES, 0, 3)
-        const out = new Uint8Array(24)
-        gl.readPixels(0, 0, 6, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
+        const out = new Uint8Array(4 * canvas.width)
+        gl.readPixels(0, 0, canvas.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, out)
         if (gl.getError() !== gl.NO_ERROR) throw Error('street traversal failed')
-        return [0, 4, 8, 12, 16, 20].map(i => Array.from(out.subarray(i, i + 3)))
+        return Array.from({ length: canvas.width }, (_, i) => Array.from(out.subarray(i * 4, i * 4 + 3)))
       }
       const rows = new Float32Array(2048 * 8 * 4 + data.length)
       rows.set(data, 2048 * 8 * 4)
+      rows.set(live[0])
+      rows.set(live[1], 2048 * 4 * 4)
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2048, rows.length / (2048 * 4), 0, gl.RGBA, gl.FLOAT, rows)
       return [draw(false, u.streetRise), draw(true, 0), draw(true, u.streetRise)]
-    }, { data, traversal, viewTraversal, u })
-    const ordinary = [[13, 0, 0], [2, 255, 255], [11, 0, 0], [14, 0, 0], [255, 0, 0], [14, 0, 0]]
+    }, { data, live, traversal, viewTraversal, u })
+    const movers = [[9, 0, 0], [255, 0, 0], [9, 0, 0], [2, 255, 255], [5, 0, 255]]
+    const ordinary = [[13, 0, 0], [2, 255, 255], [11, 0, 0], [14, 0, 0], [255, 0, 0], [14, 0, 0], ...movers]
     assert.deepEqual(hits[0], ordinary, 'the physical map ignores the view displacement')
     assert.deepEqual(hits[1], ordinary)
-    assert.deepEqual(hits[2], [[6, 0, 255], [3, 0, 255], [11, 0, 0], [6, 0, 255], [255, 0, 0], [6, 0, 255]])
+    assert.deepEqual(hits[2], [[6, 0, 255], [3, 0, 255], [11, 0, 0], [6, 0, 255], [255, 0, 0], [6, 0, 255], ...movers])
   })
