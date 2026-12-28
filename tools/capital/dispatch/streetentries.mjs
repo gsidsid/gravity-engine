@@ -74,12 +74,30 @@ function inspect(id,draw,bounds,walk,signature,categories){
   count++; if(issues.size)bad++
 }
 
-for(const ch of levels){
+if(process.env.LIFTS!=='0')for(const ch of levels){
   const detail=+ch,categories=new Map()
   for(const theme of themes)for(const pattern of [0,1,2])
     inspect([theme,'lift',pattern,detail].join('/'),
       w=>entrance(w,theme,detail,pattern),[[-4.5,4.5],[0,4.8],[-1.65,1.65]],
       [[-1.09,1.09],[.14,2.3],[-.72,1.65]],y=>y,categories)
+}
+if(process.env.HOMES!=='0'){
+  const {housing}=await library('../urban/estates/front.ts')
+  const {clients,estateIndex}=await library('../urban/estates/ledger.ts')
+  const homes=process.env.HOMES==='all'?[16,17,18,19,20,21,22,23,124,125,126,127,128,129,130,131,132,133,134,135]:
+    process.env.HOMES?.split(',').map(Number)??[135,22,130]
+  for(const ch of levels) {
+    const detail=+ch,categories=new Map()
+    for(const theme of themes)for(const id of homes){
+      const index=estateIndex(id),lease=clients[index]
+      if(!lease||lease.use!==0)throw Error('invalid home '+id)
+      const [u,v]=lease.size,z=v-2.85
+      const compare=detail&&[135,22,130].includes(id)&&process.env.HOMES!=='all'
+      inspect([theme,'home',id,detail].join('/'),w=>housing(w,theme,index,detail),
+        [[.6-u,u-.6],[0,6],[z-2.4,v]], [[-1.14,1.14],[.124,2.39],[z+(detail?-1.68:.03),v]],
+        (y,q)=>q-z,compare?categories:new Map())
+    }
+  }
 }
 console.log('street entries',count,'flagged',bad)
 if(bad&&process.env.STRICT!=='0')process.exitCode=1

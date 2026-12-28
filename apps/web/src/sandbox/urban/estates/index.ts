@@ -3,7 +3,7 @@ import { rearLane } from './rear'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { type V, Y } from '../../vessel/geometry'
-import { frontage, shopfront } from './front'
+import { frontage, housing, shopfront } from './front'
 import type { Wing } from './sections'
 import { type Drawing, drawing, corner, down, roofline } from './drawing'
 import { course, returnWall } from '../../citykit/fabric/boundary'
@@ -129,7 +129,8 @@ function lobby(site: Drawing) {
     flank(g, site.theme, lod, lease.name, s, u, rear, v, 6)
     t.box(s === -1 ? p.trim : p.frame, [s * (u - 2.1), 2.61, v + 0.6], [1.24, 5.22, 1.31])
   }
-  if (near) frontage(g, site.theme, site.index)
+  if (lease.use === 0) housing(g, site.theme, site.index, lod)
+  else if (near) frontage(g, site.theme, site.index)
   else if (lod) shopfront(g, site.theme, site.index)
   else wall(-u, u, v, lease.use === 3 ? tile.shutter : tile.glazing)
   if (!lod) return

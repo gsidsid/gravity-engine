@@ -8,6 +8,7 @@ import { stock } from '../terminal/profiles'
 import { clients as leases } from './ledger'
 import additions from './commissions.json' with { type: 'json' }
 import { showcase, trade } from './tenants/windows'
+import { residence } from '../../citykit/transfers/residential'
 
 // Sign painter's centre lines in eighths of the cap height. Mitre each
 // corner across both edges of the stroke. The same tracing can be cut
@@ -245,6 +246,11 @@ function drawings(g: Works, theme: PortTheme, index: number) {
   }
 }
 export type Drawing = ReturnType<typeof drawings>
+
+// Same street datum at every residence level, including the skyline.
+export function housing(g: Works, theme: PortTheme, index: number, detail: number) {
+  residence(drawings(g, theme, index), theme, detail, index, businesses[index])
+}
 
 // A pair of 1.10 m glazed leaves. Both sit back inside the reveal, with
 // one fixed transom, rubber meeting rails and separate return handles.

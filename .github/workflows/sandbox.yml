@@ -1,4 +1,4 @@
-name: Capital verandas study
+name: Capital busplates study
 on:
   workflow_dispatch:
 permissions:
@@ -55,7 +55,7 @@ jobs:
            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -12 $i.txt
            tail -2 $i.txt
           done
-          THEMES=$name STRICT=0 node tools/capital/dispatch/streetentries.mjs >entries.txt 2>&1;tail -3 entries.txt
+          THEMES=$name HOMES=all STRICT=0 node tools/capital/dispatch/streetentries.mjs >entries.txt 2>&1;tail -3 entries.txt
       - name: Tall
         if: success() || failure()
         shell: bash
@@ -71,10 +71,30 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Roads
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in verges curves;do 
+            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
+      - name: AirGates
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in gatehall airgates;do
+            STRICT=0 node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: verandas-${{ matrix.mission }}
+          name: busplates-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
