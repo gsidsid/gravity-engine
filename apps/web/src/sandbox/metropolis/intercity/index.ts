@@ -1,5 +1,5 @@
 import { portTheme } from '../../berths/reserve'
-import { specify } from '../../citykit/letterpress/measure'
+import { specify, standardOf } from '../../citykit/letterpress/measure'
 import { architecture } from '../../port/sheets'
 import { raise } from '../../port/raise'
 import { worksMesh } from '../../port/upload'
@@ -33,6 +33,8 @@ export type Facilities = Pick<ReturnType<typeof architecture>, 'material' | 'apr
 export type Eye = { x: number; y: number; z: number }
 
 export function trainsets(plan: IntercityPlan, yard: Yard, ice: boolean) {
+  // Each car gets a fresh Works, including detailed replacements.
+  const civic = standardOf(yard)
   const runs = plan.guides.flatMap((g, index) => [service(g, -1, index === 0), service(g, 1)])
   const groups: Motion[][] = [[], [], []]
   for (const { body } of runs)
@@ -44,7 +46,7 @@ export function trainsets(plan: IntercityPlan, yard: Yard, ice: boolean) {
     yard.motion(
       key,
       (g) => {
-        carriage(g, ice, type, false)
+        carriage(specify(g, civic), ice, type, false)
         // The vehicle kit provides a fixed pair of headlights. The cars
         // on this route work both ways, so assign those optics below.
         if (type !== 'saloon')
@@ -53,7 +55,7 @@ export function trainsets(plan: IntercityPlan, yard: Yard, ice: boolean) {
       },
       ...tracks,
     )
-    yard.detail(key, (g) => carriage(g, ice, type, true), 111)
+    yard.detail(key, (g) => carriage(specify(g, civic), ice, type, true), 111)
   }
   for (const j of [0, 1]) {
     const tracks = runs.flatMap((run) => run.doors[j])
@@ -125,7 +127,9 @@ export function* raiseIntercity(
     yield* worksMesh(span, materials.material, root, 'Intercity • dual rail')
   }
   const standing = yield* raise(yard, root, materials)
-  const lights = signals(scene, root, work, yard.movingLights)
+  // Lamps on the civil guide follow the curved chart, just as the
+  // dual rail, station roofs and moving vehicle skins do.
+  const lights = signals(scene, root, work, yard.movingLights, true)
   return {
     root,
     stations: plan.stations,

@@ -34,7 +34,7 @@ function lobby(d:Yard,y:number,upper:boolean) {
       wall.box(steel,bank+q*8.281,y+4.551,face+.282,.174,1.352,.327)
     if(upper)lineOne(wall,bank-6.949,y+4.556,face+.392,.891,jade)
     else arrow(wall,bank-6.949,y+4.556,face+.392,.891,2,jade)
-    legend(wall,upper?'EXPRESS TRANSFER':'HIGHWAY LIFTS',bank+.486,y+4.537,face+.412,
+    legend(wall,upper?'EXPRESS TRANSFER':'HIGHWAY LIFTS',bank+1.254,y+4.537,face+.412,
       11.326,.892,frost)
     // The continuous route marking passes between the two pairs of
     // outer legs. The clear floor in the central aisle is 4.8 m wide.

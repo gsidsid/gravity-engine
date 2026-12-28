@@ -2,12 +2,17 @@ import { type V, type Coating, X, Y, Z } from '../../vessel/geometry'
 import { type Rig, signs, gasket, steel, iron, glass, brake, diode } from '../../motorpool/shop'
 import { metal } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
+import { standardOf } from '../letterpress/measure'
 import { channel, grate, rail, soot } from './expressFixtures'
 
 export type Enamel={cream:number; paint:number; line:number; glass:number}
 const bar=metal.satin(0x829190), rubber=metal.elastic(0x161b21), blank=metal.carbon(0x2e393e)
 const steelCoat=metal.grit(0x464c50)
 const lip=metal.turned(0x98a1a4),white=metal.optic(0xe4ebde)
+
+// Copper and Range both operate the R1, with their own civic plates.
+// Standalone airport consists may arrive without a regional commission.
+const routeFace=(r:Rig)=>r.frost?'ice':r.copper||standardOf(r.g)==='badlands'?'badlands':'alpine'
 
 type Station=[z:number,x:number,underside:number,top:number,half:number,clip:number]
 export function pressing(r:Rig,c:Coating,stations:Station[]){
@@ -42,8 +47,10 @@ export function trunkShell(r:Rig,l:Enamel,front:number){
     const code=r.frost?'F2':'R1'
     t.box(rail,[s*2.456,4.204,0],[.074,.327,2.896])
     t.box(rubber,[s*2.498,4.201,0],[.056,.273,2.721])
-    castText(t,r.frost?'ice':'alpine',code+'   INTERCITY',2.584,.199,white,[s,0,0],
-      (u,v,w)=>[s*(2.534+w),4.201+v,-s*u],.016,rail,true)
+    // A 29 mm reveal keeps the illuminated cap clear of the dark
+    // support plate. The inboard 8 mm of the return keys into it.
+    castText(t,routeFace(r),code+'   INTERCITY',2.584,.199,white,[s,0,0],
+      (u,v,w)=>[s*(2.555+w),4.201+v,-s*u],.037,rail,true)
   }
 }
 
@@ -108,8 +115,8 @@ export function intercityCab(r:Rig,l:Enamel,tail:boolean){
   t.box(rubber,[0,1.678,11.624],[2.36,.293,.111])
   t.box(line,[0,1.67,11.671],[1.967,.18,.063])
   t.box(blank,[0,1.666,11.701],[.903,.296,.102])
-  castText(t,ice?'ice':'alpine',ice?'F2':'R1',.569,.219,white,Z,
-    (u,v,d)=>[u,1.666+v,11.766+d],.023,rail,true)
+  castText(t,routeFace(r),ice?'F2':'R1',.569,.219,white,Z,
+    (u,v,d)=>[u,1.666+v,11.784+d],.041,rail,true)
   channel({t},rail,[0,1.067,11.595],Z,3.854,.211,.164,.044)
   t.beam(rail,[0,2.377,11.49],[0,4.023,9.844],.103,.118)
   t.box(grate,[0,2.133,11.604],[1.619,.179,.072])

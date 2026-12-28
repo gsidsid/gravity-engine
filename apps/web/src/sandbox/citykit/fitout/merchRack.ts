@@ -66,7 +66,21 @@ vec3 merchBay(vec3 q,vec3 normal,vec3 d,vec3 room,vec2 id,int code,int bank,floa
   vec3 low=mix(recess,frame*(.314+.47*style),step(0.,float(kind)));
   low=mix(low,rim,1.-smoothstep(-line,line,border));
   if(line>.047)return low;
-  if(border<=.0)return rim;
+  if(border<=.0){
+    // A screwed-in strip holds a short stock ticket. A shadow line,
+    // return and exposed lip run the full length of this shelf.
+    float folded=roomLine(local.y-inset.y+.007,.004,line);
+    float seam=roomLine(local.y-inset.y+.015,.006,line);
+    float brass=goodsDisk(length(local-.5*inset),.005,line);
+    rim*=1.-.622*seam;
+    rim+=.672*metal*folded+vec3(.491,.298,.146)*brass;
+    if(ticket>0.){
+      float bars=baySpan(local.x/.012,.176,.621,line/.012);
+      float ink=bayStrip(local.y,.011,inset.y-.009,line);
+      rim*=1.-.792*bars*ink*ticket;
+    }
+    return mix(rim,low,smoothstep(.024,.047,line));
+  }
 
   // A warm task strip is recessed in the top rebate, not painted across
   // the goods. This remains multiplied by the room's real power circuit.
@@ -98,6 +112,14 @@ vec3 merchBay(vec3 q,vec3 normal,vec3 d,vec3 room,vec2 id,int code,int bank,floa
     float pin=step(.9,abs(h.n.x))*baySpan(at.z/.063,.172,.336,line/.063)*
       baySpan(at.y/.053,.362,.513,line/.053);
     value*=1.-.78*pin;
+    if(kind>=0&&h.n.y>.5){
+      // Local contact impression under loaded cases. Empty rack
+      // positions retain their own shelf finish and fixture wash.
+      vec2 footprint=abs(at.xz-.5*dim.xz);
+      vec2 under=footprint-dim.xz*vec2(kind<4?.217:.337,.249);
+      float seat=length(max(under,vec2(0.)));
+      value*=.381+.619*smoothstep(.0,.091,seat);
+    }
   }
   vec3 nearView=mix(rim,value,smoothstep(.0,line,border));
   float blend=smoothstep(.025,.047,line);

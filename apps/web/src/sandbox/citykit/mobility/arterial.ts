@@ -162,10 +162,24 @@ export function towers(line:MotorLink) {
  * direction boards outside the cable fans and lamps between the two
  * carriageways. Skip a station if its mast would land in a gantry. */
 export function roadside(line:MotorLink){
-  const result:{x:number,y:number,z:number,route:boolean}[]=[]
+  const result:{x:number,y:number,z:number,route:boolean,approach:boolean}[]=[]
   const masts=towers(line).filter(t=>!t.station)
   const {checks,course}=approachPlan(line)
   const closures=course.filter(q=>q.works)
+  // The blade at chainage 51 m serves both inbound lanes all the way
+  // back to the airport security hall. A median truss at even 60 m
+  // cuts the cap line. Keep only low shielded lights inside that run.
+  // An unscreened approach without a control reserves its whole radius
+  // of legibility, ending well before the cable stays at the next lift.
+  const screen=line.atrium?checks[0]?.at??Math.min(386,line.length*.58):0
+  const first=57.83, last=screen-42.45
+  if(last>first) {
+    const bays=Math.ceil((last-first)/12.8)
+    for(let j=0;j<=bays;j++){
+      const [x,y,z]=pointOn(line,first+(last-first)*j/bays)
+      result.push({x,y,z,route:false,approach:true})
+    }
+  }
   const n=Math.max(2,Math.round(line.length/61))
   let count=1
   for(let i=1;i<n;i++){
@@ -179,7 +193,8 @@ export function roadside(line:MotorLink){
     }
     if(!room)continue
     const [x,y,z]=pointOn(line,d),route=!inside&&count>=6
-    result.push({x,y,z,route})
+    // Preserve the route cadence beyond the control station.
+    if(d>=screen)result.push({x,y,z,route,approach:false})
     count=route?0:count+1
   }
   return result

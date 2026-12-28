@@ -13,7 +13,11 @@ export function blade(d:Yard){
   const {box,t,mid,fine,dry,ice}=d
   const shell=dry?d.hull:ice?d.spine:d.service
   const y=ice?26.433:dry?22.944:24.353
-  const front=returnWall(d,49.137,0)
+  // Carry Frost's pressure case on the outside edge of the collector.
+  // The roof drip ends at x=62.385, y=32.922. Put the cap faces at
+  // x=60.9–61.3, beneath it but in sight of elevated inbound traffic.
+  const seat=ice?59.137:49.137
+  const front=returnWall(d,seat,0)
   if(ice) {
     slab(front,[0,y,58.148,13.633,[2.226,2.226,3.358,3.358]],-12.419,.68,d.hull,.364,d.lip)
     box(d.lip,43.962,y+6.584,0,15.164,2.547,61.363,.389)
@@ -57,7 +61,7 @@ export function blade(d:Yard){
     slab(front,[-17.319,y-.085,10.592,8.103,[.204,.204,.204,1.416]],1.553,2.013,shell,.102)
   }
   legend(front,'A1',badge,y-.021,2.03,ice?6.768:7.12,6.131,frost,.117)
-  legend(front,cityCode(d),ice?-4.319:-5.248,y+.106,1.757,ice?10.544:11.838,4.693,frost)
+  legend(front,cityCode(d),ice?-3.878:-4.819,y+.106,1.757,ice?10.298:11.664,4.693,frost)
   for(const lane of [4.5,9.9])arrow(front,lane,y-.547,1.737,2.881,0,jade)
   arrow(front,ice?14.781:17.623,y-.081,1.737,ice?4.616:5.462,1,d.light)
   legend(front,'LIFTS',7.212,y+2.689,1.757,8.763,1.419,frost)
@@ -72,7 +76,8 @@ export function blade(d:Yard){
   for(const q of hands) {
     front.box(steel,q*grip,y+.879,1.767,.367,4.374,.588)
     front.box(ochre,q*(grip-.016),y+.917,2.146,.291,2.772,.296)
-    d.g.lamp([51.667,y+4.518,q*(ice?2*pitch:16.514)],d.light[0],1.547,3.273)
+    // The two powered service lamps live in the hoods, facing down.
+    d.g.lamp([seat+2.096,y+4.408,q*2*pitch],d.light[0],1.547,-1)
   }
 }
 

@@ -80,14 +80,76 @@ function outreach(d:Yard,s:-1|1){
   }
 }
 
+// The last straight has a continuous view of the arrivals blade.
+// Use the concrete median and both outer parapets to support opposed
+// cut-off lenses. All four are readable as one switched prototype.
+function approachBank(d:Yard) {
+  const {box,mid,fine,t,dry,ice}=d
+  const bearing=ice?1.924:dry?1.552:1.687
+  const skin=ice?d.alum:dry?d.hull:d.service
+  const shade=ice?d.service:dry?steel:d.lip
+  // Central power chase bolted through the raised crash barrier.
+  pad(d,0,0,2.917,1.216,1.087,1.482,.106,steel,.039)
+  box(skin,0,2.103,0,2.166,1.349,.522,.052)
+  box(shade,0,2.821,0,3.118,.212,1.314)
+  if(ice)box(skin,0,2.963,0,3.206,.131,1.329,.042)
+  for(const s of hands){
+    box(weld,s*1.142,2.159,0,.233,1.276,.637)
+    box(ochre,s*1.261,2.244,0,.044,.274,.408)
+    if(mid){
+      box(ink,0,1.957,s*.272,1.821,.697,.089)
+      const n=dry?5:ice?2:3
+      for(let j=0;j<n;j++)box(j===0?d.lip:skin,0,1.967+(j-(n-1)*.5)*.117,
+        s*.319,1.728,.054,.067)
+      if(fine)for(const a of hands)
+        t.pipe(zinc,[a*.827,2.499,s*.232],[a*.827,2.499,s*.353],.044,8)
+    }
+    // Outer stands carry beyond the check rail. Sleeves meet the steel
+    // coping below its high edge, even with ±2.5% road grade.
+    const z=s*15.392
+    for(const a of hands){
+      const x=a*1.064
+      box(steel,x,bearing+.087,z,.673,.368,.348,.049)
+      const h=3.527-bearing
+      box(skin,x,bearing+h*.5+.052,z,.319,h-.086,.251,.044)
+      box(shade,x,3.297,s*15.233,.373,.422,.516)
+      if(mid){
+        box(d.lip,x,bearing+.641,s*15.408,.39,.102,.294)
+        box(ochre,x,2.811,s*15.265,.217,.131,.053)
+        if(fine)for(const k of hands)t.pipe(zinc,
+          [x+.231*k,bearing+.113,s*15.535],[x+.231*k,bearing+.113,s*15.611],.053,8)
+      }
+    }
+    box(shade,0,3.482,s*14.931,3.154,.172,1.335,.049)
+    if(dry) {
+      // Grit shield over the shoulder head, open for washing.
+      for(const a of hands)box(skin,a*1.229,3.613,s*14.927,.154,.184,1.047)
+      box(d.alum,0,3.716,s*14.874,3.276,.103,1.271,.03)
+    }else if(ice) {
+      box(skin,0,3.626,s*14.954,3.277,.204,1.286,.077)
+      if(mid)box(d.service,0,3.622,s*15.586,2.994,.061,.119)
+    }else if(mid) {
+      for(const j of [-1,0,1])
+        box(skin,j*.977,3.578,s*14.925,.919,.077,1.151)
+    }
+  }
+}
+
 /** Use an individual Interurban A1 street lantern mast/N or route/N
  * prototype. The stock daylight switch finds the four downward quads
  * and preserves the lane controls as separate, always-readable facets. */
-export function motorpost(g:Works,theme:PortTheme,lod:number,route:boolean){
+export function motorpost(g:Works,theme:PortTheme,lod:number,route:boolean,approach=false){
   const d=yard(g,theme,lod)
   const lens=metal.optic(d.ice?0xffdbac:d.dry?0xffe2b6:0xdaf4ed)
   // Keep these four lenses independent of all directional signs. There
   // are no other downward-facing optical triangles on the prototype.
+  if(approach) {
+    for(const s of hands) {
+      cartridge(g,lod,0,2.541,s*.501,2.861,.311,.222,lens,d.service)
+      cartridge(g,lod,0,3.217,s*14.491,2.941,.526,.235,lens,d.service)
+    }
+    return approachBank(d)
+  }
   for(const s of hands)for(const lane of [4.5,9.9])
     cartridge(g,lod,0,route?9.847:16.284,s*lane,route?3.12:3.537,2.158,.704,lens,d.service)
   if(route)gantry(d)
