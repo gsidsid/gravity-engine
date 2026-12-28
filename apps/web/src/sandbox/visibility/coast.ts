@@ -1,4 +1,9 @@
-import type { GroundBounds } from '../land/bounds.ts'
+type TileExtent = {
+  boundingBox: {
+    minimumWorld: { x: number; z: number }
+    maximumWorld: { x: number; y: number; z: number }
+  }
+}
 
 /** The identity is valid for one camera measurement and one ceiling.
  * A successful bottom() also returns that tile's upper bound. */
@@ -27,7 +32,7 @@ type Eye = { x: number; y: number; z: number }
  * camera and the tile is quite normal. Only the short interval in which a
  * ray can actually meet the sea needs deep soundings. */
 export function belowCoast(
-  bounds: GroundBounds, eye: Eye, coast: HighCoast, bottom: number, offshore: Offshore,
+  bounds: TileExtent, eye: Eye, coast: HighCoast, bottom: number, offshore: Offshore,
 ) {
   const { x, z, surface, near, ceiling, surveyed, band } = coast
   const { minimumWorld: a, maximumWorld: b } = bounds.boundingBox
