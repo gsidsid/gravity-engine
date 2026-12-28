@@ -9,6 +9,11 @@ function buffers(crop: Crop) {
   return transfer
 }
 
+function unreadable(): never {
+  throw new Error('Cannot read planting lane')
+}
+self.addEventListener?.('messageerror', unreadable)
+
 self.onmessage = ({ data }: MessageEvent<Job>) => {
   goTo(data.data)
   const crop = finish(prepare(data))
@@ -26,7 +31,7 @@ self.onmessage = ({ data }: MessageEvent<Job>) => {
   const crops = [crop]
   let remaining = inputs.length
   inputs.forEach((port, index) => {
-    port.onmessageerror = () => { throw new Error('Cannot read planting lane') }
+    port.onmessageerror = unreadable
     port.onmessage = ({ data }: MessageEvent<Crop>) => {
       port.close()
       crops[index + 1] = data

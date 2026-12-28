@@ -216,6 +216,12 @@ export function* sow(
         pair.port2.close()
       }
     }
+    const fail = () => {
+      if (failed) return
+      const wake = resume
+      stop()
+      wake?.()
+    }
     const detach = onDispose(stop)
     try {
       const request = yield* survey(data)
@@ -247,11 +253,10 @@ export function* sow(
           }
           if (done === lanes) resume?.()
         }
-        worker.onerror = worker.onmessageerror = () => {
-          const wake = resume
-          stop()
-          wake?.()
-        }
+        worker.onerror = fail
+        // Chromium can dispatch messageerror without an onmessageerror
+        // property on Worker. Never strand the scheduler on a failed clone.
+        worker.addEventListener?.('messageerror', fail)
         const copy = yield* packet(request, climate)
         const inherited = previous && (yield* portion(previous, lane, lanes, copy.transfer))
         if (failed) break
