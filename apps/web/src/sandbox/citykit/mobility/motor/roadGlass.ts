@@ -6,7 +6,7 @@ import { consoleBox, insulation, outsidePlant } from '../heavy/drawbarOptics.ts'
 // Forward lighting and every other material retain the standard layout.
 export const roadFrame = String.raw`
       #if defined(LUMEN) && defined(MOTOR_TRACTION) && defined(THIN_INSTANCES) && defined(UV1)
-        if(uv.y < -9.95 && uv.y > -11.05 && abs(uv.x)>.25 && abs(uv.x)<.5){
+        if(uv.y < -9.95 && uv.y > -11.95 && abs(uv.x)>.25 && abs(uv.x)<.5){
           componentP=mat3(finalWorld)*position;
         }
       #endif
@@ -17,6 +17,8 @@ export const roadFrame = String.raw`
 // and a single opaque material, including stationary and forward draws.
 const aperture = String.raw`
           int job=int(floor(cabKey));
+          bool enclosed=vDiffuseUV.y< -11.03125;
+          bool pickup=enclosed&&job==4;
           bool compact=job==0||job==4;
           bool coach=job==3;
           bool single=job==1||job==2||job==5;
@@ -48,6 +50,21 @@ const aperture = String.raw`
             ends=job==6?vec4(-.5,1.01,-.5,1.01):vec4(.37,2.84,.37,2.84);
             offsetX=job==6?0.:-.107;
             drive=vec4(-.394,job==6?-.159:.718,sash.x+.177,ends.y-.46);
+          }
+          // The delivery van, staff carrier and short pickup use the
+          // same registered running gear but different body stations.
+          // Their rear walls are at the actual forward end of the load
+          // bay. No optical continuation into a tank or a second row.
+          if(enclosed){
+            if(job==1){
+              ends.xz=vec2(.302);
+            }else if(coach){
+              ends.xz=vec2(-1.691);
+              sash=vec4(.949,2.266,1.007,.06);
+            }else if(pickup){
+              ends.xz=vec2(-.317);
+              sash=vec4(.915,1.657,.838,.108);
+            }
           }
           if(single||job>=6)floorY=sash.x-.071;
           float spanY=sash.y-sash.x;
@@ -121,8 +138,24 @@ const aperture = String.raw`
               abs(hit.y-(sash.x+sash.y)*.5)-spanY*.5+(coach?.097:.066));
             float post=2.;
             float returnWidth=job==1?.178:job==2?.141:.193;
-            if(single)cut=max(cut,max(span.x-crossbar,crossbar-span.y)+returnWidth+.061);
-            if(side){
+            if(single&&!enclosed)cut=max(cut,max(span.x-crossbar,crossbar-span.y)+returnWidth+.061);
+            if(enclosed){
+              if(!side){
+                if(D.z<0.)cut=1.;
+                else cut=max(cut,abs(hit.x)-mix(coach?.81:pickup?.71:.74,coach?.765:pickup?.57:.682,t));
+              }else if(coach){
+                // Only the curb wall has moving leaves. The fixed
+                // glazing over the far bench has its own three bays.
+                if(D.x>0.)post=min(abs(hit.z),abs(abs(hit.z)-.674));
+                else post=min(abs(hit.z+.823),abs(hit.z-.326));
+                post=min(post,abs(hit.z-1.554));
+                float slope=clamp((hit.z-1.554)/.816,0.,1.);
+                cut=max(cut,max(1.262-.195*slope-hit.y,hit.z-mix(2.32,1.887,t)));
+              }else{
+                post=abs(hit.z-(pickup?mix(.901,.437,t):mix(1.218,1.232,t)));
+                cut=max(cut,hit.z-(pickup?mix(1.146,.643,t):mix(1.707,1.541,t)));
+              }
+            }else if(side){
               if(coach){
                 post=min(abs(hit.z),abs(abs(hit.z)-mix(.898,.885,t)));
                 if(abs(hit.z)<.85){
@@ -174,6 +207,26 @@ const aperture = String.raw`
             ${outsidePlant}
             cabin=mix(cabin,outside,aperture);
             ${insulation}
+            if(enclosed&&!side&&D.z<0.){
+              // Ribbed, felt-lined partition and a pair of restraint
+              // rails. Only the pickup has a dark, guarded backlight.
+              float ribPitch=coach?.282:.213;
+              float fold=abs(fract(hit.x/ribPitch)-.5)*ribPitch;
+              float raised=1.-smoothstep(.006,.015+aa,fold);
+              float track=abs(abs(hit.x)-(coach?.69:pickup?.57:.493));
+              float rail=1.-smoothstep(.014,.024+aa,track);
+              float stud=abs(fract((hit.y-.109)*5.4)-.5)*.185;
+              vec3 board=(coach?vec3(.146,.157,.146):vec3(.073,.096,.11))*(.897+.287*raised);
+              board=mix(board,vec3(.273,.277,.261)*(.61+.29*smoothstep(.002,.007+aa,stud)),rail);
+              if(pickup){
+                vec2 back=abs(hit.xy-vec2(0.,1.381))-vec2(.56,.171);
+                float pane=max(max(back.x,back.y),.7071*(back.x+back.y+.047));
+                float guard=abs(fract(hit.x/.139+.5)-.5)*.139;
+                board=mix(board,vec3(.023,.026,.03),1.-smoothstep(.009,.029+aa,pane));
+                board+=vec3(.142,.171,.186)*smoothstep(.006,.018+aa,guard)*(1.-smoothstep(-aa,aa,pane));
+              }
+              cabin=board*fill;
+            }
             cabin+=stripTint*(coach?.314:.047)*(.227+.773*night)*bank;
           }
 `
@@ -193,7 +246,7 @@ const chairs = String.raw`
           // transverse seats and the two rows into one intersection,
           // including the taller seats above the shuttle wheel wells.
           if(job<6&&D.y<-.018){
-            float secondZ=coach?-drive.y:job==4?-.844:-.736;
+            float secondZ=coach?(enclosed?-1.366:-drive.y):pickup?drive.y:job==4?-.844:-.736;
             float along=single?drive.y+.081:(drive.y+secondZ)*.5;
             float rowGap=single?0.:(drive.y-secondZ)*.5;
             float tBase=(seatBottom+(single?.0495:.0555)-P.y)*inv.y;
@@ -224,12 +277,12 @@ const chairs = String.raw`
           }
           // Two seats per row, one seat in offset work cabs. Viewing the
           // same row through successive side windows preserves its depth.
-          int seats=single?1:job>=6?2:4;
+          int seats=single?1:job>=6||pickup?2:4;
           for(int chair=0;chair<4;chair++){
             if(chair>=seats)break;
             bool second=chair>1;
             float front=coach?(second?1.:-1.):1.;
-            float z=second?(coach?-drive.y:job==4?-.844:-.736):drive.y;
+            float z=second?(coach?(enclosed?-1.366:-drive.y):job==4?-.844:-.736):drive.y;
             float x=(chair==0||chair==2)?drive.x:-drive.x;
             float lean=(compact||coach?.079:.069)*front/seatRise;
             float heel=z-front*(single?.087:.135);
@@ -404,7 +457,7 @@ const vestibule = String.raw`
               float t=(u-P.x)*inv.x;
               if(t>.0&&t<closest){
                 vec3 p=P+D*t;
-                float dz=abs(abs(p.z)-.923);
+                float dz=abs(abs(p.z)-(enclosed?.674:.923));
                 float pole=dz-.024;
                 float track=max(abs(p.y-2.167)-.02,abs(p.z)-1.91);
                 float loop=max(abs(abs(dz-.24)-mix(.016,.064,clamp((2.167-p.y)/.183,0.,1.)))-.009,
@@ -430,7 +483,7 @@ const vestibule = String.raw`
               // Edge-on rails in the end glass and a lit route strip
               // viewed across the vehicle in the roof of the saloon.
               float side=i==0?-1.:1.;
-              t=(.923*side-P.z)*inv.z;
+              t=((enclosed?.674:.923)*side-P.z)*inv.z;
               if(t>.0&&t<closest){
                 vec2 a=P.xy+D.xy*t;
                 float pole=abs(abs(a.x)-.507);
@@ -503,7 +556,7 @@ export const roadGlass = String.raw`
             bool frontGlass=!flank&&P.z>.5*(ends.x+ends.y);
             float corners=0.;
             if(frontGlass){
-              float u=single?q.x:fract(q.x*2.);
+              float u=single&&!enclosed?q.x:fract(q.x*2.);
               vec2 arc=vec2((u-.142)*.91,1.064-q.y);
               corners=.23*smoothstep(.785,.997,length(arc))+.135*smoothstep(.875,.994,q.y);
             }

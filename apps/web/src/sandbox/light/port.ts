@@ -223,8 +223,9 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           // on their original chords. U changes sign on the side lights.
           if(motorLights.y<0.&&abs(vDiffuseUV.x)>.25&&abs(vDiffuseUV.x)<.5&&coatId==3.){
             float key=(abs(vDiffuseUV.x)-.25)*32.;
-            vec2 pane=vec2((fract(key)-.0625)/.875,q.y);
-            vec2 meter=vec2(sign(vDiffuseUV.x)*32./.875,-1.);
+            bool workPane=q.y>1.03125;
+            vec2 pane=vec2((fract(key)-.0625)/.875,workPane?(q.y-1.0625)/.875:q.y);
+            vec2 meter=vec2(sign(vDiffuseUV.x)*32./.875,workPane?-1./.875:-1.);
             vec3 T,B;
             lumenFrame(dpx,dpy,duv*meter,duw*meter,T,B);
             float spanX=length(T),spanY=length(B);

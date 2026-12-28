@@ -157,19 +157,54 @@ export function linecrew(b:Car){
   // centre sit between the cab bulkhead and the reel.
   roll(b,b.ink,[[-1.122,.879,.214,.057,0,1.338],[-1.061,1.041,.257,.073,0,1.333],
     [-.802,1.048,.27,.079,0,1.336],[.591,1.048,.27,.079,0,1.336],[.735,.957,.232,.069,0,1.332]])
+  // A removable oil service panel on the compressor cabinet, with a
+  // sight gauge across the hinge line and a bolted-down lifting eye.
+  dish(b,[-.328,1.651,-.158],top,iron,1.104,1.212,.124,.044,stove,.021)
+  edge(b,[-.331,1.663,-.149],top,b.accent,.988,1.069,.053,.043)
+  if(mid){
+    edge(b,[-.321,1.682,-.531],top,coal,.623,.161,.053,.021)
+    type(b,[-.321,1.682,-.531],top,'ISOLATE',.478,.092)
+    vent(b,[-.359,1.675,-.069],top,.671,.354,6,stove)
+    t.pipe(iron,[-.743,1.655,.446],[.088,1.655,.446],.028,mid?12:7)
+    for(const x of [-.667,.051]){
+      t.pipe(steel,[x-.056,1.653,.447],[x+.056,1.653,.447],.038,12)
+      for(const z of [-.582,.069])pin(b,[x-.051,1.663,z],top,.015)
+    }
+    edge(b,[.087,1.673,-.122],top,iron,.108,.477,.051,.021)
+    edge(b,[.087,1.687,-.122],top,coal,.063,.374,.021,.013)
+    edge(b,[.087,1.691,-.189],top,signal,.037,.192,.012,.008)
+    for(const x of [-.541,-.102]){
+      t.pipe(iron,[x,1.656,.238],[x,1.714,.238],.039,10)
+      t.pipe(brass,[x,1.706,.238],[x,1.739,.238],.027,10)
+    }
+    t.pipe(steel,[-.553,1.735,.238],[-.088,1.735,.238],.018,12)
+  }
   const roof=flank(1)
   for(const s of sides){
     const f=flank(s)
     dish(b,[s*1.084,1.334,-.693],f,iron,.556,.343,.087,.028,coal,.016)
-    edge(b,[s*1.092,1.33,.36],f,b.livery,.637,.289,.082,.045)
+    edge(b,[s*1.092,1.33,.36],f,chalk,.637,.289,.082,.045)
     type(b,[s*1.092,1.33,.36],f,'LINE',.486,.133,coal)
     if(mid){
+      // Replaceable diagnostic cover. Three circular contact sockets
+      // register with the test points on the inside of the door.
+      for(const x of [-.293,-.201]){
+        edge(b,[s*1.064,1.323,x],f,iron,.065,.311,.046,.019)
+        for(const y of [1.231,1.416])pin(b,[s*1.064,y,x],f,.012)
+      }
       for(let j=0;j<3;j++){
         const u=-.846+.157*j
         edge(b,[s*1.104,1.356,u],f,stove,.098,.137,.048,.021)
         edge(b,[s*1.122,1.365,u],f,j===1?signal:steel,.063,.071,.035,.015)
       }
-      if(fine)for(const h of [1.227,1.441])pin(b,[s*1.068,h,-.929],f,.011)
+      if(fine){
+        for(const h of [1.227,1.441])pin(b,[s*1.068,h,-.929],f,.011)
+        for(const z of [-.84,-.685,-.524]){
+          const x=s*1.082
+          t.pipe(seal,[s*1.063,1.223,z],[x,1.223,z],.029,10)
+          t.pipe(brass,[s*1.076,1.223,z],[s*1.097,1.223,z],.017,8)
+        }
+      }
     }
   }
   roll(b,b.accent,[[.553,.329,.304,.058,.717,1.292],[1.037,.37,.33,.081,.727,1.31],

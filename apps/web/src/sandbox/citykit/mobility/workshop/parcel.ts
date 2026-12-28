@@ -2,7 +2,7 @@ import { type V, Z } from '../../../vessel/geometry'
 import { type Car, sides, seal, steel, iron } from '../../../urban/fleet/schedule'
 import { end, flank, pin, top, vent } from '../heavy/form'
 import { roll } from '../motor/pressingDie'
-import { coal, dish, edge, garnet, glass, hinge, insertMetal, latch, scrub, signal, stove, type } from './shop'
+import { chalk, coal, dish, edge, garnet, glass, hinge, insertMetal, latch, scrub, signal, stove, type } from './shop'
 import { sash } from './sash'
 
 // Parcel body with a full-height nearside slider and a 60/40 split
@@ -31,6 +31,18 @@ function bin(b:Car){
         edge(b,[.981,.444,-.047],f,insertMetal,1.043,.038,.096,.011)
         for(let j=-3;j<=3;j++)t.box(seal,[.947,.465,j*.134-.062],[.092,.011,.071])
         scrub(b,[.981,.441,-.047],f,.93,.029,672)
+        // Isolate the traction battery at the step without sliding
+        // the cargo leaf back. Its locks sit under a separate drip.
+        dish(b,[.936,.708,-.115],f,iron,.63,.29,.057,.032,b.ink,.021)
+        edge(b,[.947,.718,.29],f,stove,.136,.28,.064,.024)
+        t.pipe(steel,[.938,.772,.29],[.957,.772,.29],.05,12)
+        t.pipe(signal,[.953,.772,.29],[.968,.772,.29],.034,10)
+        for(const q of sides)edge(b,[.962,.638,.29+.029*q],f,seal,.029,.052,.031,.008)
+        if(fine){
+          for(const q of sides)for(const v of sides)pin(b,[.915,.708+.078*q,-.115+.226*v],f,.013)
+          edge(b,[.927,.711,-.115],f,coal,.262,.098,.035,.011)
+          type(b,[.927,.711,-.115],f,'LOCK',.207,.063)
+        }
       }else{
         vent(b,[-.941,.699,-.204],f,.596,.302,6,coal)
         latch(b,[-.934,.733,.301],f,.211)
@@ -42,10 +54,13 @@ function bin(b:Car){
   dish(b,[.952,1.603,-1.492],side,b.ink,.664,.939,.074,.038,b.accent,.019)
   edge(b,[.949,1.59,-.458],side,seal,1.391,1.094,.086,.071)
   dish(b,[.967,1.595,-.458],side,b.ink,1.357,1.056,.047,.044,b.ink,.013)
-  dish(b,[.984,1.817,-.461],side,b.livery,1.111,.422,.069,.032,b.livery,.012)
+  dish(b,[.984,1.817,-.461],side,b.livery,1.111,.422,.069,.032,chalk,.012)
   type(b,[.972,1.82,-.461],side,'POST',.749,.207,coal)
   if(mid){
     latch(b,[.975,1.383,.035],side)
+    vent(b,[.956,1.813,-1.498],side,.496,.256,b.theme==='badlands'?8:4,stove)
+    edge(b,[.959,1.451,-1.497],side,coal,.39,.146,.047,.021)
+    type(b,[.959,1.451,-1.497],side,'MAIL',.286,.081)
     // Exposed top and waist tracks terminate in a cushioned stop.
     for(const [h,z,w] of [[2.112,-.749,2.12],[1.254,-1.387,.922],[1.079,-.749,2.072]]){
       const x=h>2?.956:.984
@@ -69,8 +84,13 @@ function bin(b:Car){
       const z=-1.512+i*.18
       edge(b,[-.946,1.571,z],fixed,b.ink,.107,.745,.037,.051)
     }
-    edge(b,[-.958,1.765,-.319],fixed,b.accent,1.127,.412,.042,.024)
+    edge(b,[-.958,1.765,-.319],fixed,coal,1.127,.412,.042,.024)
     type(b,[-.958,1.772,-.319],fixed,'POST',.715,.194)
+    // The exterior transfer slot is sealed shut in traffic. The
+    // bright lower return is worn by mail trays coming off the cart.
+    dish(b,[-.963,1.439,-.334],fixed,stove,.937,.147,.064,.019,seal,.013)
+    edge(b,[-.972,1.448,-.334],fixed,insertMetal,.849,.08,.031,.017)
+    scrub(b,[-.972,1.422,-.334],fixed,.742,.011,97)
     if(fine){
       edge(b,[-.932,1.242,-.314],fixed,stove,1.1,.088,.013,.017)
       type(b,[-.932,1.242,-.314],fixed,'DISTRICT MAIL',.749,.062)
@@ -155,7 +175,15 @@ function forward(b:Car){
     }
   }
   vent(b,[.023,1.034,1.995],end(1),.676,.094,3,coal)
-  if(fine)edge(b,[0,2.354,-.934],top,stove,.216,.394,.062,.039)
+  dish(b,[0,2.356,-.91],top,iron,.661,.756,.109,.041,stove,.018)
+  if(b.theme==='badlands')vent(b,[0,2.351,-.927],top,.54,.633,8,coal)
+  else {
+    edge(b,[0,2.362,-.921],top,b.livery,.551,.659,.058,.084)
+    if(fine)for(const s of sides){
+      t.pipe(steel,[-.115,2.358,-.925+.329*s],[.115,2.358,-.925+.329*s],.014,10)
+      for(const q of sides)pin(b,[s*.208,2.362,-.921+.224*q],top,.013)
+    }
+  }
 }
 
 export function parcel(b:Car){

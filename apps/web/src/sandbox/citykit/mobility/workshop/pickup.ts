@@ -5,6 +5,7 @@ import { end, flank, top, pin, vent } from '../heavy/form'
 import { roll } from '../motor/pressingDie'
 import { coal, dish, edge, garnet, glass, insertMetal, latch, nickel, scrub, signal, stove, type } from './shop'
 import { sash } from './sash'
+import { workLoad } from './loads'
 
 const webbing=metal.cord(0x8e5f35)
 const canvas=metal.cord(0x716d5b)
@@ -36,6 +37,8 @@ function cab(b:Car){
     edge(b,[s*.946,.343,.007],f,coal,1.747,.121,.111,.034)
     edge(b,[s*.955,.381,.208],f,insertMetal,1.071,.029,.044,.009)
     scrub(b,[s*.955,.382,.209],f,.993,.023,372+s)
+    edge(b,[s*.939,.509,.176],f,stove,.984,.079,.054,.017)
+    edge(b,[s*.948,.516,.176],f,insertMetal,.906,.024,.021,.009)
     if(fine){
       t.beam(stove,[s*.91,.818,.839],[s*.904,.418,.883],.033,.029,.004)
       for(let j=0;j<4;j++)pin(b,[s*.946,.33,-.764+.5*j],f,.012)
@@ -91,6 +94,16 @@ function bed(b:Car){
     if(!mid)continue
     edge(b,[s*.941,1.058,-2.224],f,coal,.124,.18,.078,.027)
     edge(b,[s*.952,1.084,-2.225],f,garnet,.081,.083,.023,.018)
+    // Vertical rub blocks protect the tailgate corners. The upper
+    // hinge half bolts to the load wall behind the two sprung catches.
+    edge(b,[s*.916,.86,-2.237],f,iron,.116,.234,.079,.029)
+    edge(b,[s*.927,.864,-2.237],f,coal,.069,.13,.034,.015)
+    if(s<0){
+      dish(b,[-.957,1.099,-1.735],f,iron,.258,.161,.059,.021,coal,.015)
+      t.pipe(stove,[-.929,1.099,-1.761],[-.956,1.099,-1.761],.055,14)
+      t.pipe(steel,[-.943,1.099,-1.761],[-.963,1.099,-1.761],.044,12)
+      edge(b,[-.964,1.099,-1.761],f,iron,.071,.021,.015,.008)
+    }
     // Recessed tie cleats, worn training edge and capped stake holes.
     for(const z of [-2.136,-1.323,-.851]){
       edge(b,[x,1.231,z],top,seal,.086,.117,.031,.023)
@@ -141,11 +154,17 @@ function nose(b:Car){
   edge(b,[0,.818,2.347],end(1),iron,.791,.214,.237,.051)
   if(mid){
     vent(b,[0,.831,2.387],end(1),.623,.147,5,coal)
+    // A slim rain lip ties the two impact posts together. The grille
+    // badges sit in the shoulder outside the beam cassettes.
+    roll(b,b.ink,[[2.192,.756,.048,.032,0,.883],[2.267,.833,.048,.039,0,.862],
+      [2.366,.701,.037,.019,0,.899],[2.39,.484,.018,.016,0,.898]])
     for(const s of sides){
       const x=s*.509
       roll(b,b.accent,[[1.389,.078,.024,.019,x,.965],[1.671,.089,.037,.031,x,.991],
         [2.063,.063,.029,.018,x,.953],[2.196,.039,.024,.017,x,.909]])
       if(fine)pin(b,[x,1.023,1.655],top,.017)
+      edge(b,[s*.584,.812,2.348],end(1),iron,.296,.081,.192,.018)
+      edge(b,[s*.604,.81,2.356],end(1),stove,.179,.042,.033,.012)
     }
   }
   const tail=end(-1)
@@ -158,6 +177,9 @@ function nose(b:Car){
     for(const s of sides){
       t.pipe(steel,[s*.385,.797,-2.342],[s*.691,.797,-2.342],.036,12)
       t.pipe(stove,[s*.507,.797,-2.339],[s*.626,.797,-2.339],.043,12)
+      edge(b,[s*.697,.988,-2.361],tail,stove,.089,.158,.064,.017)
+      edge(b,[s*.697,1.017,-2.381],tail,steel,.061,.068,.052,.011)
+      if(fine)pin(b,[s*.697,.954,-2.361],tail,.013)
     }
     edge(b,[.408,.984,-2.347],tail,coal,.381,.103,.033,.019)
     type(b,[.408,.984,-2.347],tail,'4WD',.264,.067)
@@ -167,6 +189,7 @@ function nose(b:Car){
 export function pickup(b:Car){
   cab(b)
   bed(b)
+  workLoad(b)
   guard(b)
   nose(b)
 }

@@ -22,6 +22,9 @@ export const finish = String.raw`
     float cabKey=(abs(vDiffuseUV.x)-.25)*32.;
     bool roadPane=coatId==3.&&cabKey>0.&&cabKey<8.;
     if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
+    // A fitted cab occupies the upper half of the same laminate slot.
+    // Restore a full pane before edge seals, heater lines and derivatives.
+    if(roadPane&&q.y>1.03125)q.y=(q.y-1.0625)/.875;
     ${expressPane}
     ${apronPane}
     ${intercityPane}
