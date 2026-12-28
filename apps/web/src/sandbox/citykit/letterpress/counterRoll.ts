@@ -77,6 +77,7 @@ export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: 
  */
 export function* contactPrint(c:CanvasRenderingContext2D, theme:PortTheme,
   atlas:Uint8Array, width:number) {
+  const pass=760*100*4, leaf=(1954-1764)*2*4
   for(const key in orders[theme]){
     const row=Number(key)
     c.save()
@@ -95,9 +96,9 @@ export function* contactPrint(c:CanvasRenderingContext2D, theme:PortTheme,
         let b=4*((target*256+y)*width+1684)
         for(let i=0;i<352;i++){
           atlas[b]=ink[a]
-          atlas[b+1]=ink[a+304000]
-          atlas[b+2]=ink[a+1520]
-          atlas[b+3]=ink[a+304000+1520]
+          atlas[b+1]=ink[a+pass]
+          atlas[b+2]=ink[a+leaf]
+          atlas[b+3]=ink[a+pass+leaf]
           a+=4
           b+=4
         }
@@ -106,4 +107,3 @@ export function* contactPrint(c:CanvasRenderingContext2D, theme:PortTheme,
     yield
   }
 }
-

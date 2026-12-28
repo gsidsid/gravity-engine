@@ -5,11 +5,12 @@ import { type Axes, type Coating, type V, Y } from '../../vessel/geometry'
 import { inscription } from '../../urban/estates/front'
 import { doorStation, sillHeight } from '../rail/expressDoors'
 import { commandYard } from '../fabric/command'
-import { slab, weld } from '../fabric/armour'
+import { weld } from '../fabric/armour'
 import { lineOne } from './approachMarks'
 
 export type TrailKind = 'along' | 'turn' | 'gate'
 const rubber=metal.elastic(0x23282a)
+const inkGreen=metal.enamel(0x14322a)
 const bright=metal.optic(0xffbd69)
 const ivory=metal.optic(0xffe0ab)
 const studs=metal.tactile(0xbc925b)
@@ -56,15 +57,38 @@ export function portBadge(g:Works,theme:PortTheme,through:boolean) {
   const d=commandYard(g,theme,1)
   const y=d.ice?2.749:2.843
   const z=d.ice?1.561:d.dry?.571:.723
-  const back=d.ice?1.173:z-.122
-  slab(d,[0,y,2.205,d.ice?.216:.248,.049],back,z,rubber,.013,weld)
+  // This route strip is replaceable from the side. The sleeve on
+  // each door is fabricated with the local air curtain, not the lift.
+  if(d.ice) {
+    // Insulated plenum, two ceramic clips and a heated sight strip.
+    d.box(d.service,0,y,1.362,2.208,.229,.371)
+    d.box(rubber,0,y,1.545,1.923,.211,.032)
+    for(const s of [-1,1]){
+      d.box(d.alum,s*1.042,y,1.546,.146,.246,.079)
+      d.box(weld,s*1.04,y,1.579,.087,.161,.041)
+      d.box(bright,s*1.04,y,1.601,.036,.123,.021)
+    }
+  } else if(d.dry) {
+    // Slotted bronze return recessed into the shaded header.
+    d.box(weld,0,y,z-.071,2.173,.215,.136)
+    d.box(metal.enamel(0x582c21),0,y,z-.022,2.198,.187,.044)
+    d.box(studs,0,y+.109,z-.013,2.233,.023,.089)
+    for(const s of [-1,1]){
+      d.box(rubber,s*1.012,y,z-.003,.109,.131,.049)
+      d.box(ivory,s*1.012,y-.028,z+.021,.081,.027,.018)
+    }
+  }else {
+    // Numbered enamel slips drop into two open lugs in the rain tray.
+    d.box(d.service,0,y,z-.071,2.101,.236,.142)
+    for(const s of [-1,1]){
+      d.box(edge,s*1.037,y,z-.038,.129,.255,.097)
+      d.box(inkGreen,s*1.046,y,z+.009,.076,.172,.028)
+      d.box(bright,s*1.046,y+.019,z+.022,.032,.085,.015)
+    }
+  }
   const words=through?'PORT EXPRESS':'PORT TRANSFER'
   inscription(g,words,[through?.083:0,y,z+.022],through?1.506:1.734,.163,ivory,true,true)
   if(through)lineOne(d,-.844,y,z,.157,bright)
-  for(const a of [-1,1]) {
-    d.box(bright,a*1.003,y,z+.006,.027,.129,.024)
-    d.box(studs,a*.947,y,z+.005,.026,.119,.021)
-  }
 }
 
 export type TrailHead = [kind:TrailKind,x:number,z:number,dx:number,dz:number]
