@@ -54,10 +54,10 @@ try{
         vec3 d=normalize(vec3(grid*span+vec2(-span.x+ray.x,.63-ray.y),ray.z));
         Pane p=displayWindow(fract(grid)*span,span,floor(grid),vec2(2.,1.),setup.y,int(setup.z),
           .63,d,vec4(.62,.54,.41,.52*setup.w),vec2(ray.w),1.-setup.w,setup.w*.5);
-        if(any(isnan(p.glow))||any(isinf(p.glow))||any(lessThan(p.glow,vec3(-.001)))||
-          abs(length(p.normal)-1.)>.0001||p.rough<.04||p.rough>1.){
-          pixel=vec4(1.,0.,1.,1.);return;
-        }
+        bool bad=any(isnan(p.glow))||any(isinf(p.glow));
+        bool below=any(lessThan(p.glow,vec3(-.001)));
+        bool coating=abs(length(p.normal)-1.)>.0001||p.rough<.04||p.rough>1.;
+        if(bad||below||coating){pixel=vec4(1.,bad?0.:below?.1:.2,1.,1.);return;}
         vec3 light=max(vec3(0.),p.glow)*2.63;
         pixel=pass==0?vec4(sqrt(light/(1.+light)),1.):seen;
       }`)
@@ -81,7 +81,8 @@ try{
         if(gl.getError()!==gl.NO_ERROR)throw Error('Readback failed')
         let visible=0
         for(let i=0;i<rgb.length;i+=4){
-          if(rgb[i]===255&&rgb[i+1]===0&&rgb[i+2]===255)throw Error('nonfinite '+[climate,seed,i])
+          if(rgb[i]===255&&rgb[i+2]===255&&rgb[i+1]<=52)
+            throw Error((rgb[i+1]===0?'nonfinite':rgb[i+1]<40?'negative light':'coating')+' '+[climate,seed,side,foot,i])
           if(!diagnostic||!rgb[i])continue
           if(foot>=.047)throw Error('Close shelf shading at distance')
           cells++

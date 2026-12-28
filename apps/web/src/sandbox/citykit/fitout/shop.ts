@@ -47,7 +47,9 @@ vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,float px
       paint+=vec3(.59,.61,.57)*roomLine(length(v-vec2(.026,.038)),.013,px);
     }else if(code==6){
       float grille=bayStrip(q.y,.276,.476,px)*baySpan(q.y/.037,.13,.52,px/.037);
-      paint*=1.-.82*grille-.48*baySpan(along/.743,0.,.027,px/.743);
+      // A door seam darkens the remaining finish of the louvre. Adding
+      // the two shadow fractions made their intersection negative.
+      paint*=(1.-.82*grille)*(1.-.48*baySpan(along/.743,0.,.027,px/.743));
     }else if(code==7){
       paint=mix(paint,vec3(.284,.15,.069),.43*baySpan(along/.265,.28,.84,px/.265));
       paint*=1.-.57*baySpan(along/.265,0.,.081,px/.265);
