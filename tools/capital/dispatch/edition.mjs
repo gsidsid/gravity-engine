@@ -188,12 +188,12 @@ try{
     proof.font='12px monospace';proof.fillStyle='#c1c6cb'
     for(const [x,label] of [[12,'BILLBOARD    /    FIRST EXPOSURE'],[397,'SECOND EXPOSURE'],
       [786,'TRANSIT'],[1009,'FASCIA  +  RETURN']])proof.fillText(label,x,19)
-    const report=[]
+    const report=[],apertures=[]
     for(let row=0;row<12;row++){
-      const paint=(w,h,a,b,t,x,y,u,v,clip=h)=>{
+      const paint=(w,h,a,b,t,x,y,u,v,clip=h,night=1)=>{
         gl.viewport(0,0,w,h)
         gl.uniform4f(area,a,b,row,0)
-        gl.uniform4f(air,6283.185307*t/(318+row*17%65),1,0,1)
+        gl.uniform4f(air,6283.185307*t/(318+row*17%65),night,0,1)
         gl.drawArrays(gl.TRIANGLES,0,3)
         if(u)proof.drawImage(canvas,0,944-h,w,clip,x,y,u,v)
         const bytes=new Uint8Array(w*clip*4)
@@ -209,6 +209,50 @@ try{
       const vertical=paint(240,944,24,94.4,.67,894,y,106,149,336)
       const neon=paint(560,64,29,2.14,.12,1014,y+4,385,54)
       const strip=paint(560,64,29,2.14,.67,1014,y+79,385,54)
+      const light=(arr,k)=>arr[k]*.2126+arr[k+1]*.7152+arr[k+2]*.0722
+      if(row===1||row===4){
+        // Find the real ink of each phrase absent from the other. A
+        // wipe across even half a word used to read ORBITAEXCHANGE.
+        const left=[],right=[]
+        for(let x=295;x<=472;x++)for(let yy=16;yy<48;yy++){
+          const i=(yy*560+x)*4
+          const a=light(neon,i),b=light(strip,i)
+          if(a>94&&b<17)left.push(i)
+          if(b>94&&a<17)right.push(i)
+        }
+        const fraction=(frame,indices)=>{
+          let n=0
+          for(const i of indices)if(light(frame,i)>31)n++
+          return n/indices.length
+        }
+        if(Math.min(left.length,right.length)<50)throw Error('Unregistered fascia '+row)
+        for(const night of [0,1]){
+          let both=0,closed=0
+          for(const centre of [.4625,.9495])for(let j=-10;j<=10;j++){
+            const frame=paint(560,64,29,2.14,centre+j*.0031,0,0,0,0,64,night)
+            const a=fraction(frame,left),b=fraction(frame,right)
+            both=Math.max(both,Math.min(a,b))
+            if(Math.max(a,b)<.02)closed++
+          }
+          if(both>.048||closed<2)throw Error('Ghost lettering '+[row,night,both,closed])
+          apertures.push({row,night,left:left.length,right:right.length,both,closed})
+        }
+      }
+      if(row===3){
+        // Downlit Marlowe concession. Contrast and surviving weight are
+        // measured separately on each line of the short title.
+        for(const [y0,y1] of [[232,264],[273,309]]){
+          let ink=0,stock=0,black=255,paper=0
+          for(let x=22;x<219;x++)for(let j=y0;j<=y1;j++){
+            const l=light(portrait,(x+(335-j)*240)*4)
+            if(l<25)ink++
+            if(l>70)stock++
+            black=Math.min(black,l);paper=Math.max(paper,l)
+          }
+          if(ink<120||stock<230||paper-black<65)throw Error('Faint title '+[y0,ink,stock,black,paper])
+          apertures.push({row,y0,ink,stock,black,paper})
+        }
+      }
       const mean=(a,b)=>{
         let n=0
         for(let j=0;j<a.length;j+=4)
@@ -217,10 +261,11 @@ try{
       }
       report.push([mean(front),mean(alt),mean(front,alt),mean(front,move),mean(vertical,portrait),mean(neon,strip)])
     }
-    return {meter,report,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
+    return {meter,report,apertures,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
   },{ad:screenFragment,films:[[monumentVertex,monumentFragment],[monumentLineVertex,monumentLineFragment]],theme:process.env.THEME??'alpine'})
   if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(result.image,'base64'))
   console.log('Measured finite lamps',result.meter)
+  console.log('Fascia shutter and lettering',result.apertures)
   console.log('mean RGB, A, B, A to B, motion while reading, transit change, fascia change')
   for(const [row,metrics] of result.report.entries())console.log(row,metrics.map(x=>+x.toFixed(3)))
   for(const [row,[a,b,change,motion,portrait,neon]] of result.report.entries()){

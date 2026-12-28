@@ -43,7 +43,7 @@ const roman='96px '+book
 const mono='600 80px "Courier New", monospace'
 const sans='700 96px Arial, sans-serif'
 
-function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:string,face:string) {
+function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:string,face:string,trap=0) {
   g.save()
   g.font=face
   g.textBaseline='alphabetic'
@@ -55,6 +55,14 @@ function text(g:Brush,words:string,x:number,base:number,w:number,h:number,color:
   g.translate(x,base)
   g.scale(k,k)
   g.fillStyle=color
+  if(trap){
+    // Ink spread on translucent stock. Preserve the hairlines when a
+    // 240-texel tall imprint passes through a magnifying cabinet face.
+    g.lineWidth=trap/k
+    g.lineJoin='round'
+    g.strokeStyle=color
+    g.strokeText(words,m.actualBoundingBoxLeft||0,0)
+  }
   g.fillText(words,m.actualBoundingBoxLeft||0,0)
   g.restore()
 }
@@ -65,7 +73,14 @@ function marks(g:Brush,dst:Stamp[],cx:number,cy:number,mono?:string) {
     g.translate(cx+x+.5*h*shear,cy+y)
     g.transform(w*.01,0,-shear*h*.01,h*.01,0,0)
     g.fillStyle=mono??'#'+rgb.toString(16).padStart(6,'0')
-    g.fill(new Path2D(path),'evenodd')
+    const glyph=new Path2D(path)
+    g.fill(glyph,'evenodd')
+    if(mono){
+      g.strokeStyle=mono
+      g.lineWidth=2.46
+      g.lineJoin='round'
+      g.stroke(glyph)
+    }
     g.restore()
   }
 }
@@ -76,9 +91,12 @@ function signature(g:Brush,id:number,x:number,y:number,w:number,h:number,mono?:s
 function shade(g:Brush,row:number,w:number,h:number,x:number,y:number) {
   const b=house(art[row])
   const fill=g.createRadialGradient(x,y,0,x,y,.91*Math.max(w,h))
-  fill.addColorStop(0,row===3?'#fff4de':b.far)
-  fill.addColorStop(.8,row===3?'#d9b1a0':b.near)
-  fill.addColorStop(1,row===3?'#b7897b':b.near)
+  const narrow=row===3&&w<h
+  // The narrow cabinet has two additional downlights over the face.
+  // Use a darker, unbleached paper than the same broad wall print.
+  fill.addColorStop(0,narrow?'#c4a799':row===3?'#fff4de':b.far)
+  fill.addColorStop(.8,narrow?'#a78479':row===3?'#d9b1a0':b.near)
+  fill.addColorStop(1,narrow?'#9e7a70':row===3?'#b7897b':b.near)
   g.fillStyle=fill
   g.fillRect(0,0,w,h)
 }
@@ -169,21 +187,24 @@ function panorama(g:Brush,row:number) {
 
 function portrait(g:Brush,row:number) {
   const id=art[row],b=house(id),[title,line]=editions[row]
-  const fg=row===3?'#542422':b.light
+  const fg=row===3?'#281317':b.light
   const marker=row===3?'#843a30':b.accent
   const face=id===0?lead:id===5||id===6?roman:sans
   shade(g,row,240,944,120,132)
   // The first 336 texels must tell the full story on the short transit
   // cases. The long return is visible only on a tower.
-  figure(g,row,id,120,158,id===0?.87:.84)
+  figure(g,row,id,120,row===3?142:158,row===3?.82:id===0?.87:.84)
   signature(g,id,28,21,184,32,row===3?fg:undefined)
   if(row===1||row===2)serial(g,row,29,261,182,54)
-  else text(g,title,17,302,206,34,fg,face)
+  else if(row===3){
+    text(g,'One more',30,260,165,29,fg,roman,1.19)
+    text(g,'morning.',57,298,158,29,fg,lead,1.26)
+  }else text(g,title,17,302,206,34,fg,face)
   g.save()
   g.translate(120,627)
   g.rotate(-Math.PI/2)
   if(id===0){
-    text(g,title,-252,25,504,90,fg,lead)
+    text(g,title,-252,25,504,90,fg,lead,row===3?1.44:0)
     signature(g,id,-250,55,191,43,row===3?fg:undefined)
   }else{
     signature(g,id,-254,-66,508,131)

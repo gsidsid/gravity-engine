@@ -126,7 +126,9 @@ export function afterglow(root:TransformNode,b:Batch,sites:readonly Projector[],
               const energy=old+next
               for(let channel=0;channel<3;channel++)data[k+4+channel]=
                 (old*data[k+4+channel]+next*reverse[j+2+channel])/Math.max(energy,1.e-8)
-              data[k+3]=energy
+              // At the shutter midpoint the logo, frame and diffuser
+              // remain live but the panel contributes much less light.
+              data[k+3]=energy*(1-2.2*mix*(1-mix))
             }
           }
         }

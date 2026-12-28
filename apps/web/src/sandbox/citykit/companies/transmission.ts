@@ -15,8 +15,15 @@ vec3 signInk(float row){return ${palette};}
 float reel(float row,float seconds,float phase){
   return fract(seconds*(318.+mod(row*17.,65.))*(.001/6.283185307)+phase);
 }
-float impression(float time,float gate) {
-  return smoothstep(.421,.44,time-gate*.064)-smoothstep(.908,.927,time-gate*.064);
+// The optical gate serves an entire typeset line at once. On the
+// smallest faces even half a word of the incoming plate is conspicuous.
+// Leave two to three frames between plates at normal playback speeds.
+float impression(float time) {
+  return smoothstep(.448,.477,time)-smoothstep(.935,.964,time);
+}
+vec3 exchangePrint(vec3 front,vec3 reverse,vec3 black,float gate) {
+  float open=smoothstep(.067,.5,abs(gate-.5));
+  return mix(black,gate>.5?reverse:front,open);
 }
 float gasLine(float radius,float delta,float footprint){
   return 1.-smoothstep(max(0.,radius-.57*footprint),radius+.57*footprint,abs(delta));
@@ -40,7 +47,7 @@ vec3 ledReel(vec4 stock,vec2 xy,float row,bool tall,float phase,float seconds,fl
   else if(row==1.||row==4.)split=abs(xy.y-.5)*1.62+xy.x*.19;
   else if(row==2.||row==5.||row==9.)split=min(1.,length(xy-vec2(.5))*1.4142);
   else if(tall||row==6.)split=xy.y;
-  float second=impression(t,split);
+  float second=impression(t);
   float trans=4.*second*(1.-second);
   vec2 p=pos-(second>.5?finalSpot:centre);
   float r=length(p),stroke=0.;
@@ -95,9 +102,12 @@ vec3 ledReel(vec4 stock,vec2 xy,float row,bool tall,float phase,float seconds,fl
   vec3 powder=mix(dye,vec3(1.,.953,.83),smoothstep(.47,1.,image)*.81);
   vec3 back=dye*(.018+.043*pos.y/(tall?4.:1.));
   vec3 printInk=back+powder*image*(.59+.38*image);
-  vec3 light=mix(base,printInk,second);
+  // The indexing wave travels across the diffuser alone. Both plates
+  // stay in register even where the illustration trades ends with copy.
+  float sweep=1.-smoothstep(.0,.214,abs(split-second));
+  vec3 light=exchangePrint(base,printInk,dye*(.032+.079*sweep),second);
   light+=dye*stroke*(.14+.14*fine)*(1.-trans);
-  light+=light*(stroke*.52+.18*trans);
+  light+=light*stroke*.52*(1.-trans);
   // Clustered triads disappear into the diffuser before they alias.
   float cells=1.-smoothstep(.25,1.41,px);
   if(cells>0.)light*=1.+cells*(.082*cos(pos.x*512.)+.114*cos(pos.y*512.));
@@ -115,12 +125,13 @@ vec3 neonType(vec4 plate,vec2 p,float row,float sub,float phase,float seconds,fl
   float broad=min(.46,.46*smoothstep(.71,4.1,px));
   vec3 core=mix(dye,vec3(1.,.943,.824),mix(central,max(central,.46),broad));
   float lit=filament*((sub>.5?.87:.52)+.81*filament+.37*broad);
-  float dwell=sub>.5?impression(t,p.x):1.;
+  float dwell=impression(t);
   float gain=.94+.06*cos(6.283185*(3.*t-p.x));
   float residual=.26+.36*smoothstep(1.4,5.8,px);
   vec3 back=plate.rgb*plate.rgb;
   vec3 neon=core*lit*gain+(sub>.5?dye*.016:back*residual);
-  return mix(back,neon,dwell*(.74+.26*night));
+  if(sub>.5)return exchangePrint(back,neon*(.79+.21*night),dye*.014,dwell);
+  return mix(back,neon,.74+.26*night);
 }
 `
 
@@ -145,10 +156,9 @@ function rise(a:number,b:number,v:number){
   const k=Math.max(0,Math.min(1,(v-a)/(b-a)))
   return k*k*(3-2*k)
 }
-// The gate takes time to cross the sheet. Luminance integrates over
-// its travel instead of switching every lens at the first lit pixel.
+// The luminaire meter and both print modes share the shutter clock.
 export function switchPlate(row:number,seconds:number,phase:number){
   const position=seconds*(318+row*17%65)/6283.185307179586+phase
   const t=position-Math.floor(position)
-  return rise(.42,.505,t)-rise(.908,.991,t)
+  return rise(.448,.477,t)-rise(.935,.964,t)
 }

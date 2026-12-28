@@ -1,4 +1,4 @@
-name: Capital hangarmotors study
+name: Capital hazmat study
 on:
   workflow_dispatch:
 permissions:
@@ -39,12 +39,6 @@ jobs:
           run-id: 52196012508
           name: seatplan-spaceport
           path: seatplan
-      - name: Cabs
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          node tools/capital/dispatch/apronfit.mjs 2>&1|tee apron.txt
       - name: Paint
         if: success() || failure()
         shell: bash
@@ -60,10 +54,22 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Response
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/responsefit.mjs 2>&1 | tee response.txt
+      - name: Print
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1|tee edition.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hangarmotors
+          name: hazmat
           retention-days: 2
           path: |
             *.txt
+            edition.jpg
