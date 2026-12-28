@@ -26,7 +26,7 @@ import {decodeSite} from './sites.ts'
 import {neighborOf} from '../view/neighbor.ts'
 import {spread} from '../genesis/natives.ts'
 import {collide} from './solid.ts'
-import type {HullShape} from '../vessel/shape.ts'
+import {descentInput,partsText} from './forecastInput.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
 import {storeRoads,takeRoads} from './releasedRoads.ts'
 import {roadSite} from './roadPlan.ts'
@@ -52,17 +52,12 @@ const ASSIST=1/60
 /** Airspeed in m/s below which the wings carry the ship. */
 const ENTRY=900
 function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware){
- return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
-  airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
-   lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,weather:setup.weather,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
-}
-const texts=new WeakMap<Airframe,string>()
-function partsText(hull?:HullShape){
- const frame=airframeOf(hull)
- let text=texts.get(frame)
- if(!text)texts.set(frame,text=JSON.stringify(frame.parts))
- return text
+ const dry_kg=dryOf(setup,worn)
+ const request={drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg,
+  shield_kg:setup.shield??0,thermal:prior?.thermal,weather:setup.weather,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}
+ const controls=rig&&{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
+  lost:gone(worn),inertia_kg_m2:inertia(dry_kg+craft.fuel_kg),flaps_rad:rig.flaps_rad}
+ return JSON.parse(descent(descentInput(request,controls,setup.hull))) as Air
 }
 // Use the mass actually expended by the accepted physical interval. A collision,
 // exhausted tank or earlier failure may shorten it. Neither a preview nor a

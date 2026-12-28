@@ -1,4 +1,5 @@
 import { probeTravel } from '../renderer/probeTravel'
+import { probeCadence } from '../renderer/probeCadence'
 import { needsLandingCapture } from '../renderer/landing'
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -13,7 +14,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 // Local radiance includes the actual sky, terrain and port. It has no ship,
 // HUD or particles, and no sampling of its own target. The covered mesh may
 // turn every frame while the world-space cube remains useful between updates.
-export function createRadiance(scene:Scene,station:TransformNode){
+export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|'fast'|'paced'='fast'){
  const engine=scene.getEngine()
  if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
@@ -28,6 +29,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  horizon.isVisible=false
  horizon.layerMask=0
  const seen=Vector3.Zero(),now=Vector3.Zero(),travel=probeTravel()
+ const cadence=mode==='classic'?undefined:probeCadence(mode==='paced')
  const focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
@@ -73,6 +75,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
      // Babylon also binds and unbinds for a readiness check. No pixels
      // were rendered then, even though the same callbacks run.
      if(!field.pending&&!scene._viewHistoryIsReadOnly){
+       cadence?.complete()
        scene.metadata.gravityRadiance=rtt
        seen.copyFrom(probe.position)
        const frame=pipelineOf(scene)?.frame
@@ -98,7 +101,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    // A mesh that reads the capture must never draw into it.
    return [horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
  }
- function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
+ function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0,safe=false){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();lastView='';last=-Infinity;return}
    if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
@@ -114,15 +117,20 @@ export function createRadiance(scene:Scene,station:TransformNode){
    root=ground
    lastView=view
    const lumen=!!pipelineOf(scene)
-   // The adapter holds one eye in terrain coordinates. The geometry
-   // under that eye is live: a parent can retire and four new children
-   // become visible between pairs. Reuse the anchor and update the list.
-   if(!instant&&write.field.pending){
-     write.probe.renderList=visible(ground,lumen)
+   // An inherited grid keeps the world-space eye. Refresh its mesh list
+   // even within the ordinary interval, without treating it as a teleport.
+   const moved=!!shared||(focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0)
+   const pending=write.field.pending,due=Math.abs(time-last)>(ground?period:.8)
+   // Babylon re-arms a render-once target when a mesh isn't ready. A
+   // "hold" would still redraw it in place, using the old mesh list.
+   // Refresh into the back cube at the current eye on a long stride.
+   const retry=scene.metadata.gravityRadiance===write.rtt&&write.rtt.currentRefreshId===-1
+   const action=cadence?.step({time,eye:now,clearance,safe:safe&&!retry,reset,jump:instant,moved,pending,due})
+   if(action? action==='wait' : !instant&&(pending||(!moved&&!due))){
+     // Keep the anchored eye but include children activated between pairs.
+     if(pending)write.probe.renderList=visible(ground,lumen)
      return
    }
-   const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
-   if(!instant&&!shared&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()
      write=write===a?b:a
@@ -131,7 +139,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
    if(focus)focusAt.copyFrom(focus)
    else focusAt.setAll(0)
    write.probe.position.copyFrom(focusAt)
-   write.field.instant=instant
+   write.field.instant=action?action==='full':instant
    write.field.pending=false
    write.probe.renderList=visible(ground,lumen)
    write.rtt.resetRefreshCounter()

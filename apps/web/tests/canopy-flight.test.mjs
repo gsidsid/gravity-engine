@@ -58,6 +58,18 @@ test('standing trees have crowns before the worker measures the site', () => {
   assert.ok(mass < missingMass / 3)
 })
 
+test('a canopy vertex samples its root once and only reads replacement slots for trees and grown plants', () => {
+  const { vertexSource: shader } = crowns(growth.cards({ vertexSource, fragmentSource }))
+  assert.equal(shader.match(/landPoint\(origin\.xyz\)/g)?.length, 1)
+  assert.match(shader, /vec3 planted=landPoint\(origin\.xyz\),p=planted;/)
+  assert.match(shader, /vec3 middle=planted\+/)
+  assert.match(shader, /middle\.y=planted\.y\+/)
+  assert.equal(shader.match(/stemLean\(worldRoot,/g)?.length, 2)
+  assert.match(shader, /ladenAt=worldRoot;/)
+  assert.equal(shader.match(/texelFetch\(plots,/g)?.length, 1)
+  assert.match(shader, /if\(genes\|\|tree_\)plot=vec2\(texelFetch\(plots,at_,0\)\.rg\);/)
+})
+
 test('each shader yields pixels only to a live replacement and keeps the outer forest fade', () => {
   const cards = crowns(growth.cards({ vertexSource, fragmentSource }))
   const trees = limbs(burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment }))))

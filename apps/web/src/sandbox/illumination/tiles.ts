@@ -13,7 +13,7 @@ import { compact, sectionBits } from '../visibility/shallows.ts'
 import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
 import { fall } from '../land/curve.ts'
-import { probeGrid, reflectedStride } from './probeGrid.ts'
+import { probeRanges, reflectedStride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
@@ -24,16 +24,7 @@ const band = (center: number) => Math.round(center / 6)
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
 function diagonals(engine: ThinEngine) {
   const source = tileIndices()
-  const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
-  const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
-  ordered.set(double, 2 * full)
-  ordered.set(quarter, 2 * full + double.length)
-  ordered.set(eighth, ordered.length - eighth.length)
-  const ranges = {
-    8: { start: ordered.length - eighth.length, count: eighth.length },
-    2: { start: 2 * full, count: double.length },
-    4: { start: 2 * full + double.length, count: quarter.length },
-  }
+  const { indices: ordered, select: ranges } = probeRanges(2 * full)
   const rank = new Uint8Array(full / 6)
   const bins = band(2 * quads) + 2
   const cuts = [new Uint16Array(bins), new Uint16Array(bins)]
@@ -254,6 +245,15 @@ export function tiles(scene: Scene, camera: Camera) {
       const { centerWorld: c, extendSize: half, minimumWorld:a, maximumWorld:b } = info.boundingBox
       const width = half.x * 2
       if (!(width > 0) || half.z !== half.x) return true
+      const x = c.x - origin.x, z = c.z - origin.z
+      // A horizontal face needs forward >= |side|. Clip against the
+      // nearer seam only. Curvature and elevation move vertices in Y.
+      const positiveX = face < 2 ? face === 0 : x <= 0
+      const positiveZ = face < 2 ? z <= 0 : face === 5
+      const distance = (positiveX ? x : -x) + (positiveZ ? z : -z) + 1 // one metre of overlap
+      const vertical = face === 2 || face === 3
+      if (!vertical && distance < -width) return false
+      const reach = vertical ? 2 : 1 + distance / width
       // Do not change any camera, shadow, excavated or arbitrary mesh.
       // Measure cube depth to the nearest possible part of this tile,
       // including terrain curvature, its skirt and the contact depression.
@@ -276,21 +276,20 @@ export function tiles(scene: Scene, camera: Camera) {
         const stride=reflectedStride(pixels,width,nearest,b.y-floor,stable,fall(1))
         if (stride!==1) {
           grid ??= diagonals(engine)
-          const {start,count}=grid.ranges[stride]
+          // The shore shader can move a vertex farther down a ray from
+          // the active camera. Its origin may differ from this cube's.
+          // Require both signed distances to reject the same triangle.
+          const eye = scene.activeCamera?.globalPosition
+          const eyeReach = eye && !vertical ? 1 + (
+            (positiveX ? c.x - eye.x : eye.x - c.x) +
+            (positiveZ ? c.z - eye.z : eye.z - c.z) + 1
+          ) / width : 2
+          const {start,count}=grid.ranges(stride,positiveX,positiveZ,Math.max(reach,eyeReach))
           submit(mesh,mesh.subMeshes[0],grid.buffer,start,count)
           return true
         }
       }
-      if (face === 2 || face === 3) return true
-      const x = c.x - origin.x,
-        z = c.z - origin.z
-      // A horizontal face needs forward >= |side|. Clip against the
-      // nearer seam only. Curvature and elevation move vertices in Y.
-      const positiveX = face < 2 ? face === 0 : x <= 0
-      const positiveZ = face < 2 ? z <= 0 : face === 5
-      const distance = (positiveX ? x : -x) + (positiveZ ? z : -z) + 1 // one metre of overlap
-      if (distance < -width) return false
-      select(mesh, positiveX, positiveZ, 1 + distance / width)
+      if (!vertical) select(mesh, positiveX, positiveZ, reach)
       return true
     },
     restore,

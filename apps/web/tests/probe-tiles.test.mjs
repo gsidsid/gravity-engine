@@ -8,9 +8,9 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
 import { GroundBounds } from '../src/sandbox/land/bounds.ts'
-import { cell, tileIndices, decode, midpointLoss, quads, corners } from '../src/sandbox/land/tile.ts'
+import { cell, tileIndices, tileLattice, decode, midpointLoss, quads, corners } from '../src/sandbox/land/tile.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
-import { probeGrid, probeStride, reflectedStride } from '../src/sandbox/illumination/probeGrid.ts'
+import { probeGrid, probeRanges, probeStride, reflectedStride } from '../src/sandbox/illumination/probeGrid.ts'
 import { faceMask, groundFaces } from '../src/sandbox/illumination/bounds.ts'
 import { capture } from '../src/sandbox/illumination/probe.ts'
 import { tiles } from '../src/sandbox/illumination/tiles.ts'
@@ -240,6 +240,36 @@ test('a tile reuses the conservative curved floor after a rebase and honors the 
   }finally{scene.dispose();engine.dispose()}
 })
 
+
+test('coarse face cuts preserve mesh order and every triangle touching the retained half-plane', () => {
+  const offset = 2 * tileIndices().length
+  const ranges = probeRanges(offset), grid = tileLattice()
+  for (const stride of [2, 4, 8]) {
+    const full = probeGrid(stride)
+    for (const x of [-1,1]) for (const z of [-1,1]) {
+      for (const reach of [0, .001, .25, .25001, .5, .75, .9, 1, 1.25, 1.5, 1.501, 2]) {
+        const { start, count } = ranges.select(stride, x > 0, z > 0, reach)
+        assert.ok(start >= offset && start + count <= ranges.indices.length && count % 3 === 0)
+        if (reach > 1.5) assert.equal(count, full.length)
+        if (reach <= 1) assert.ok(count < .75 * full.length)
+        let next = start
+        for (let i = 0; i < full.length; i += 3) {
+          if (next < start + count && full[i] === ranges.indices[next] &&
+              full[i+1] === ranges.indices[next+1] && full[i+2] === ranges.indices[next+2]) {
+            next += 3
+            continue
+          }
+          for (let j = i; j < i + 3; j++) {
+            const p = 3 * full[j]
+            const plane = x * (grid[p] / quads - .5) + z * (grid[p+2] / quads - .5) + reach - 1
+            assert.ok(plane < 0, 'a removed triangle crosses the guarded seam')
+          }
+        }
+        assert.equal(next, start + count)
+      }
+    }
+  }
+})
 
 test('reflection grids cover each patch once, with the original rim and every skirt triangle',()=>{
   for(const step of [2,4,8]){

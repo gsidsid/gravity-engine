@@ -4,6 +4,7 @@ import {preflight} from './preflight'
 import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
+import {flightPixelRatio} from '../optics/budget'
 import {chartPresentation,supportsLighting} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
@@ -185,7 +186,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  const glass=lumen?undefined:lensLight(scene,camera)
  // The light stage has its own glass.
  const pane=lumen?undefined:windscreen(scene,camera)
- const radiance=createRadiance(scene,port.root)
+ const params=new URLSearchParams(location.search)
+ // The hybrid lighting pass can use a completed cube on the same draw.
+ // Forward materials bind earlier. Keep their original refresh schedule.
+ const probes=params.get('flightProbes')
+ const probeMode=probes==='paced'?'paced':!lumen||probes==='classic'?'classic':'fast'
+ const radiance=createRadiance(scene,port.root,probeMode)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
@@ -294,8 +300,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     }else route.scroll(pixels)
     return true
  })
+ const flightPixels=params.get('flightPixels')
  const resize=()=>{
-   const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(3340000/Math.max(1,canvas.clientWidth*canvas.clientHeight)))
+   const dpr=flightPixelRatio(canvas.clientWidth,canvas.clientHeight,devicePixelRatio,flightPixels)
    engine.setHardwareScalingLevel(1/dpr);engine.resize()
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
@@ -673,7 +680,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
     following?eye.add(lens.view.nose.scale(lens.range)):
     planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined,
-    flight&&planetScene?.ground&&air?clearance:0)
+    flight&&planetScene?.ground&&air?clearance:0,
+    probeMode!=='classic'&&ready&&flight&&!!planetScene?.whole&&!!planetScene.ground&&!following&&
+      !!world&&!world.port&&!world.town&&!planetScene.apron&&!planetScene.incoming&&
+      !!air&&!air.landed&&!air.crashed&&Number.isFinite(air.ground_m)&&
+      air.environment?.water===false&&air.environment.obstruction===false)
   captureHorizon(scene,center,sunDir,meridian,sky,latitude)
   const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
   if(lumen){

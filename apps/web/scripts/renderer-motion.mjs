@@ -5,10 +5,13 @@ import { preview } from 'vite'
 import { resolve,join } from 'node:path'
 import { mkdirSync,writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
+import { Console } from 'node:console'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
 import { visibleGrids } from './flight-grid.mjs'
+import { flightTimings, timingSummary } from './flight-timings.mjs'
+import { flightWorkload, workloadSummary, regionSummary } from './flight-workload.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthReader, depthSummary } from './flight-depth.mjs'
 import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
@@ -18,10 +21,12 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
   depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
-  gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
+  workload:{type:'boolean'},'count-only':{type:'boolean'},'freeze-probe':{type:'boolean'},
+  'pass-times':{type:'boolean'},omit:str,
+  timings:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
-const dpr=+(o.dpr??1),timeGPU=!!o.gpu
+const dpr=+(o.dpr??1),timings=!!o.timings,timeGPU=!!o.gpu||timings
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
 const speed=+(o.speed||equipment('kestrel').airControl.disengageAboveMps)
@@ -38,6 +43,16 @@ const warm=+(o.warm??0),realtime=!!o.realtime,pixels=!o.telemetry,target=+(o.tar
 // Explicit --depth on realtime pictures makes this a visual diagnostic:
 // readback waits for the GPU and can itself change the recorded cadence.
 const buffered=!!o.buffered
+const passTimes=!!o['pass-times'],omit=o.omit
+const countOnly=!!o['count-only'],workload=!!o.workload||countOnly||passTimes||!!omit
+const freezeProbe=!!o['freeze-probe']
+assert(!passTimes||!(timeGPU||countOnly||omit||o.strict),'--pass-times needs its own diagnostic GPU query run')
+assert(omit===undefined||['all','cube','terrain','canopy','hull','terminal','opaque-other','trace','denoise','shade','transparent','resolve','finish'].includes(omit),'Unknown --omit group')
+assert(!omit||!(countOnly||freezeProbe||o.strict||realtime),'--omit is a fixed-course diagnostic only')
+assert(!freezeProbe||!pixels,'--freeze-probe leaves stale reflections and requires --telemetry')
+assert(!workload||!pixels,'Use --workload, --pass-times, --omit or --count-only with --telemetry')
+assert(!countOnly||!(timeGPU||realtime||o.strict),'--count-only suppresses WebGL draws and cannot measure performance')
+assert(!timings||!pixels,'Use --timings with --telemetry to avoid capture stalls')
 assert(!buffered||pixels,'--buffered requires a picture run')
 const depth=pixels&&(o.depth??(buffered||!realtime))
 assert(!o.depth||pixels,'Depth diagnostics require a picture run without --telemetry')
@@ -62,7 +77,7 @@ if(o['survey-track']!==undefined)assert(handoffs&&Array.isArray(track)&&track.le
   'Use --handoffs and 1 to 4 [waypoint,east,south] triples on the 128 m grid')
 const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
-const settings={cameraMode,handoffs,track,dpr,timeGPU,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={cameraMode,handoffs,track,dpr,timeGPU,timings,workload,countOnly,freezeProbe,passTimes,omit,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -70,10 +85,13 @@ assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
 assert(['sweep','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
+const browser=await chromium.launch({
+  ...(process.env.GRAVITY_CHROME?{executablePath:process.env.GRAVITY_CHROME}:{channel:process.env.GRAVITY_BROWSER||'chromium'}),
+  args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[],
+})
 const W=256,H=144
 
-function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,split,counter,countOnly,freezeProbe,passTimes,omit,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0
   if(track){
@@ -89,6 +107,23 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
   const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[],devicePixelRatio:window.devicePixelRatio}
+  let work
+  if(freezeProbe)telemetry.frozenFrames=0
+  if(counter)window.__flightContext=(engine,Mesh)=>{
+    const gl=engine._gl
+    let regions
+    if(passTimes||omit){
+      if(passTimes)regions=timer(gl,telemetry.gpu={},256)
+      const info=gl.getExtension('WEBGL_debug_renderer_info')
+      telemetry.renderer=gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER)
+      if(passTimes)telemetry.gpu.renderer=telemetry.renderer
+    }
+    work=counter(engine,Mesh,countOnly,regions,omit)
+  }
+  if(counter||split)window.__flightStage=name=>{
+    work?.mark(name)
+    gpuTime?.mark?.(name)
+  }
   // A restored device can resume submitting apparently healthy frames.
   // Charge the interruption to the picture that was still on display.
   addEventListener('webglcontextlost',e=>{
@@ -137,7 +172,9 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
       return
     }
     if(at>=path.length-1)return
+    if(freezeProbe)window.__freezeFlightProbe=true
     gpuTime?.begin()
+    work?.begin()
     if(!origin){
       const place=sample.setup.place
       origin={sample,time:sample.craft.state.time_s,place,offset:offsetOn(place,sample.craft.state),altitude:sample.craft.altitude_m}
@@ -227,10 +264,22 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
   window.__afterFlightFrame=f=>{
     if(telemetry.done||finished)return
     const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
-    if(canvas.dataset.state!=='ready')return gpuTime?.end()
-    if(timer&&!telemetry.gpu)gpuTime=timer(f.scene.getEngine()._gl,telemetry.gpu={})
+    if(canvas.dataset.state!=='ready'){
+      work?.end()
+      return gpuTime?.end()
+    }
+    if(window.__flatGround)telemetry.flatGround=true
+    if(counter&&!work)throw Error('Rebuild renderer-fixture.mjs with --timings for workload counts')
+    if(timer&&!passTimes&&!telemetry.gpu){
+      const engine=f.scene.getEngine(),gl=engine._gl
+      gpuTime=timer(gl,telemetry.gpu={})
+      const info=gl.getExtension('WEBGL_debug_renderer_info')
+      telemetry.gpu.renderer=telemetry.renderer??gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER)
+      if(split)gpuTime=split(gpuTime,{draws:()=>engine._drawCalls?.current})
+    }
     const r={}
     gpuTime?.end(r)
+    work?.end(r)
     const tiles=scene?.auditTiles
     if(!started){
       quiet=scene?.whole&&(!tiles||tiles.settled)&&lumen.web.ready?quiet+1:0
@@ -316,8 +365,14 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
       const end=count=>{
         if(count!==frames.length)telemetry.captureError='Missing pictures in flight sequence'
         if(film&&frames.length%64)saveSheet()
-        Promise.all(encodes).then(results=>{
+        Promise.all(encodes).then(async results=>{
+          // The last query cannot be available on its own browser turn.
+          // Hold the scene and poll only after the final recorded interval.
+          const deadline=performance.now()+10000
+          while((gpuTime?.poll()||work?.poll())&&performance.now()<deadline)
+            await new Promise(resolve=>setTimeout(resolve,16))
           gpuTime?.close()
+          work?.close()
           const error=results.find(Boolean)
           if(error)telemetry.captureError=error
           telemetry.done=true
@@ -421,7 +476,8 @@ function record({edgeCheck,timer,handoffs,track,cameraMode,measureGrid,path,plat
 async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
+  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(timings?'-timings':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
+    (countOnly?'-count-only':workload?'-workload':'')+(freezeProbe?'-frozen':'')+(passTimes?'-pass-times':'')+(omit?'-omit-'+omit:'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
@@ -435,13 +491,22 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
-    const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered,countOnly,freezeProbe,passTimes,omit})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
-      (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')
+      (buffered?',capture:'+flightCapture.toString():'')+(timeGPU||passTimes?',timer:'+flightTimer.toString():'')+
+      (timings?',split:'+flightTimings.toString():'')+
+      (workload?',counter:'+flightWorkload.toString():'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
-    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
-    const report=await page.evaluate(()=>window.__telemetry)
+    await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(countOnly?600000:300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
+    const report=await page.evaluate(timings=>{
+      const data=window.__telemetry
+      if(timings&&data&&!data.done){
+        const canvas=document.querySelector('#space')
+        if(canvas)data.lastCanvas={width:canvas.width,height:canvas.height,...canvas.dataset}
+      }
+      return data
+    },timings||workload)
     assert(report)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
@@ -489,11 +554,73 @@ async function flight(site,n){
       errors.push('Flight ended before covering the complete route')
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
-    if(gpu.length)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})
-    const summary={key,delivery:stats,gpu:report.gpu,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    if(gpu.length&&!timings&&!passTimes)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})
+    const summary={key,delivery:countOnly?undefined:stats,flatGround:report.flatGround,gpu:report.gpu,obstacles:report.obstacles,...(countOnly?{}:summarise(frames)),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       depth:depth?depthSummary(frames,faults):undefined,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
       worstDisplacement:Math.max(0,...frames.map(f=>f.rise??0)),errors}
+    if(report.flatGround)console.error(site,'Diagnostic flat ground shader enabled')
+    if(freezeProbe){
+      summary.frozenFrames=report.frozenFrames
+      if(!report.frozenFrames)errors.push('No reflection updates frozen. Check --timings fixture and camera')
+      console.error(site,'Reflection cube held for',report.frozenFrames,'frames')
+    }
+    if(workload){
+      const work=summary.workload=workloadSummary(frames,countOnly)
+      if(!work.samples||work.missing)errors.push('Missing WebGL workload samples')
+      const log=new Console(process.stderr)
+      if(passTimes){
+        const regions=summary.regions=regionSummary(frames)
+        if(!report.gpu?.supported)errors.push('EXT_disjoint_timer_query_webgl2 unavailable')
+        else if(!Object.values(regions).some(s=>s.samples))errors.push('No completed GPU region samples')
+        log.log(site,report.gpu?.renderer,'diagnostic GPU regions in ms, only when active')
+        log.table(regions)
+      }
+      if(omit){
+        const skipped=frames.reduce((n,f)=>n+(f.work?.omitted??0),0)
+        summary.omission={name:omit,skipped,renderer:report.renderer}
+        if(!skipped)errors.push('No matching draws for --omit '+omit)
+        log.log(site,'INCOMPLETE PICTURE, diagnostic only, skipped',skipped,omit,'draws, counts include requests')
+      }
+      log.log(site,countOnly?'DRAW CALLS SUPPRESSED, no performance data':'WebGL draws',work.samples,'frames')
+      log.log('Output',work.output,'scene',work.internal,'scene warnings on',work.flagged,'frames')
+      log.log('Draws',work.draws,'triangles',work.triangles,'means by cube directions drawn')
+      log.table(work.byFaces)
+      const top=Object.entries(work.perFrame).slice(0,12)
+      const display=n=>n>0&&n<.01?'<0.01':+n.toFixed(2)
+      log.table(Object.fromEntries(top.map(([name,row])=>[name,{
+        draws:display(row.draws),instances:display(row.instances),triangles:display(row.triangles),
+      }])))
+      if(!timings&&errors.length)log.error(site,errors,report.lastCanvas)
+    }
+    if(timings){
+      const t=summary.timings=timingSummary(frames)
+      // measured counts all queries, but frame percentiles must use only
+      // complete-frame queries and the same nearest ranks as the table.
+      if(report.gpu)Object.assign(report.gpu,{frameSamples:t.gpu.samples,medianMs:t.gpu.p50Ms,p95Ms:t.gpu.p95Ms})
+      if(!Object.keys(t.stages).length)errors.push('No complete flight timing samples')
+      // Keep stdout machine-readable. Make the comparison visible even
+      // when the detailed reports are redirected to a file.
+      const log=new Console(process.stderr)
+      const ms=n=>Number.isFinite(n)?n.toFixed(2):'—'
+      if(report.lastCanvas){
+        t.lastCanvas=report.lastCanvas
+        log.log(site,'last canvas state',t.lastCanvas)
+      }
+      if(errors.length)log.error(site,errors)
+      if(t.output.length){
+        log.log(site,report.gpu?.renderer, 'output',t.output.join(', '),'scene',t.internal.join(', '))
+        log.log(ms(stats?.rawFps),'submissions/s, p95 interval',ms(stats?.p95Ms),'ms, incomplete timings',t.incomplete)
+        log.log('Between submission and next update, p50',ms(t.gap.p50Ms),'ms, p95',ms(t.gap.p95Ms),'ms')
+        if(t.worst)log.log('Longest interval',ms(t.worst.intervalMs),'ms at',t.worst.at,
+          'including',ms(t.worst.gapMs),'ms before update and',ms(t.worst.wallMs),'ms updating and submitting')
+        if(stats?.incomplete)log.log('Scene warnings on',stats.incomplete,'of',stats.frames,'frames',Object.keys(stats.problems))
+        log.table(Object.fromEntries(Object.entries({frame:t,...t.stages}).map(([name,s])=>[name,{
+          'wall p50 ms':ms(s.wall.p50Ms),'wall p95 ms':ms(s.wall.p95Ms),'GPU p50 ms':ms(s.gpu.p50Ms),
+          'GPU p95 ms':ms(s.gpu.p95Ms),'GPU samples':s.gpu.samples,'draws p50':s.draws?.p50??'—',
+        }])))
+      }
+    }
     console.log(JSON.stringify(summary))
     for(const still of stills){
       const input=['before','during','after'].flatMap((key,i)=>still[key]?[{input:Buffer.from(still[key].split(',')[1],'base64'),left:W*i,top:0}]:[])

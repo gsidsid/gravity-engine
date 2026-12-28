@@ -715,8 +715,10 @@ export function flightTimer(gl, report, limit = 12) {
     }
   }
   return {
-    begin() {
-      recycle()
+    begin(poll = true) {
+      // For consecutive regions in one draw, results cannot be available
+      // until a later browser turn. Check the queue just once per frame.
+      if (poll) recycle()
       if (queued.length < limit) running = pool.pop() ?? gl.createQuery()
       if (!running) { report.skipped++; return }
       gl.beginQuery(ext.TIME_ELAPSED_EXT, running)
@@ -727,6 +729,10 @@ export function flightTimer(gl, report, limit = 12) {
       if (frame) queued.push({query: running, frame})
       else { gl.deleteQuery(running); report.invalid++ }
       running = undefined
+    },
+    poll() {
+      if (queued.length) recycle()
+      return queued.length
     },
     close() {
       this.end()

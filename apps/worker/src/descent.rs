@@ -542,7 +542,8 @@ impl Descent<'_> {
             Vec3::zeros()
         };
         let jets = drive + self.kit.trim_n;
-        let (start, coverage) = self.exchange(s.body, s.elapsed)?;
+        let here = self.air(s.body.r_m, s.elapsed)?;
+        let (start, coverage) = self.exchange_in(here, s.body, s.elapsed)?;
         let loss = if s.thermal.skin_k >= ABLATE_K && s.thermal.coating_kg > 0. {
             (start.heat_w * coverage / LATENT).min(s.thermal.coating_kg / dt)
         } else {
@@ -551,7 +552,7 @@ impl Descent<'_> {
         let mass = |t: f64| (s.body.mass_kg - (flow + loss) * t).max(self.dry);
         let load = self.load(s, dt, |t| jets / mass(t))?;
         let gusts = [
-            self.air(s.body.r_m, s.elapsed)?,
+            here,
             self.air(s.body.r_m + s.body.v_m_s * dt, s.elapsed + dt)?,
         ];
         let invalid = Cell::new(false);
@@ -767,11 +768,22 @@ impl Descent<'_> {
             s.body.r_m = s.body.r_m.normalize() * (self.pull.r + height);
         }
         // Read the ground again at the stored position, so a restore repeats it.
-        let (ground_m, normal) = self.surface(s.body.r_m, s.elapsed)?;
+        let (ground_m, normal, local_air, environment) = if let Some(world) = &self.world {
+            let (g, air, sensors) = world.readings(
+                s.body.r_m,
+                s.body.v_m_s,
+                self.epoch + s.elapsed,
+                self.weather,
+            )?;
+            (g.height + self.kit.height(s.body.r_m), g.normal, air, Some(sensors))
+        } else {
+            let (height, normal) = self.surface(s.body.r_m, s.elapsed)?;
+            (height, normal, self.air(s.body.r_m, s.elapsed)?, None)
+        };
         let w = self.relative(s.body);
         let up = s.body.r_m.normalize();
         let vertical_m_s = w.dot(&up);
-        let (air, _) = self.exchange(s.body, s.elapsed)?;
+        let (air, _) = self.exchange_in(local_air, s.body, s.elapsed)?;
         let failed = s.failed();
         // Both lengths are one. This form stays exact near 0 and 180 degrees.
         let tilt = 2.
@@ -779,11 +791,6 @@ impl Descent<'_> {
                 .norm()
                 .atan2((self.kit.normal + normal).norm());
         let tilt_deg = tilt.to_degrees();
-        let environment = self
-            .world
-            .as_ref()
-            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed, self.weather))
-            .transpose()?;
         let airframe = self
             .frame
             .as_ref()
@@ -794,7 +801,7 @@ impl Descent<'_> {
                 } else {
                     torque
                 };
-                let flow = s.body.v_m_s - self.air(s.body.r_m, s.elapsed)?.velocity_m_s;
+                let flow = s.body.v_m_s - local_air.velocity_m_s;
                 Ok::<_, String>(f.loads(s.elapsed, flow, force, mean))
             })
             .transpose()?;

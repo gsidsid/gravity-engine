@@ -633,15 +633,25 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     gl_Position.z+=crownDepth*(worldViewProjection*vec4(lens_,1.)).z;
   }`],
       // Which tree this is comes in, so that the order can change every few steps.
-      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records,roots;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
+      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records,roots;uniform highp usampler2D plots;vec4 origin,detail;'],
       ['void main(){', `void main(){
   float crownDepth=0.;
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
-  origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
+  origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);
   crownTree=crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
       ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;
   bool portrait=layer>-.5&&layer<1.5&&tree_;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
+      // The card corners move, but the snapped root is the same for the
+      // view, wind, crown and snow. Keep it before foliage.ts changes p.
+      ['vec3 p=landPoint(origin.xyz);', 'vec3 planted=landPoint(origin.xyz),p=planted;'],
+      ['vec3 eye=cameraPosition-(world*vec4(p,1.)).xyz;', `vec3 worldRoot=(world*vec4(planted,1.)).xyz;
+  vec3 eye=cameraPosition-worldRoot;`],
+      ['vec3 middle=landPoint(origin.xyz)+', 'vec3 middle=planted+'],
+      // Reeds have neither a grown replacement nor individual branches.
+      before('vec3 v=eye/max(.01,range);', `vec2 plot=vec2(0.);
+  if(genes||tree_)plot=vec2(texelFetch(plots,at_,0).rg);
+  `),
       // New tree species also have kind > 3.5. Only the understory
       // receives the ground's dapple. The crown already shades itself
       // and samples the neighbours at three different heights in pose().
@@ -665,7 +675,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     }
     float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;`],
       before('vec2 lean=.094*vec2(seed-.5,fract(seed*23.21)-.5);',
-        'if(genes&&!tree_)bend=habit.z*vertical*vertical*stemLean((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);\n    '),
+        'if(genes&&!tree_)bend=habit.z*vertical*vertical*stemLean(worldRoot,origin.w,seed);\n    '),
       ['hue=leafTint(kind,seed);', `hue=leafTint(kind,seed);
     if(genes&&!tree_){
       // The same measured leaf pigment and seasonal variation as organTint.
@@ -689,14 +699,14 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     // Half the width of the card at the foot and at the top.
     vec2 wide_=crownKind.y>.5?vec2(reach,.4*reach):vec2(reach);
     // The same bend as the near trees have at this moment.
-    vec2 bend_=(genes?habit.z:1.)*stemLean((world*vec4(landPoint(origin.xyz),1.)).xyz,origin.w,seed);
+    vec2 bend_=(genes?habit.z:1.)*stemLean(worldRoot,origin.w,seed);
     float top_=texelFetch(habits,ivec2(kindAt(kind),0),0).a;
     if(plot.x>.5){int slot_=int(plot.x)-1;top_=texelFetch(bodies,ivec2((slot_%${tile.across})*${tile.wide}+2,(slot_/${tile.across})*${tile.high}+${levels}),0).g;}
     crownSpan=genes?vec3(${tallest}+${(highest - tallest).toFixed(3)}*top_,0.,${natives.map((k, i) => (k.form === 'fronds' ? `kindAt(kind)==${i}` : '')).filter(Boolean).join('||')}?6.+floor(4.*seed):0.):vec3(${tallest},.5,0.);
     if(genes)crownSpan.y=.5*crownSpan.x;
     float tall=crownSpan.y*length(d.xz)+reach*abs(d.y)+(crownKind.y>.5?.03:.11),broad_=reach+length(bend_);
-    middle.y=landPoint(origin.xyz).y+(crownSpan.y-.022)*H;
-    crownOwn=vec4(plot,bend_);ladenAt=(world*vec4(landPoint(origin.xyz),1.)).xyz;crownTall=origin.w;
+    middle.y=planted.y+(crownSpan.y-.022)*H;
+    crownOwn=vec4(plot,bend_);ladenAt=worldRoot;crownTall=origin.w;
     if(plot.x>.5){
       int slot_=int(plot.x)-1;
       ivec2 row_=ivec2((slot_%${tile.across})*${tile.wide},(slot_/${tile.across})*${tile.high}+${levels});

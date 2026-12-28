@@ -465,7 +465,10 @@ test('flight GPU timer follows the original frame, bounds its queue and discards
   timer.begin();timer.end(second)
   assert.equal(report.skipped,1)
   assert.equal(first.gpuMs,undefined)
-  available=true;timer.begin();timer.end(third)
+  assert.equal(timer.poll(),1)
+  available=true
+  assert.equal(timer.poll(),0)
+  timer.begin();timer.end(third)
   assert.equal(first.gpuMs,3.75)
   assert.equal(second.gpuMs,undefined)
   disjoint=true;timer.begin();timer.end({})

@@ -13,7 +13,7 @@ import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { fixedPlacements } from '../src/sandbox/optics/placements.ts'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Observable } from '@babylonjs/core/Misc/observable.js'
-import { frameBudget } from '../src/sandbox/optics/budget.ts'
+import { flightPixelRatio, frameBudget } from '../src/sandbox/optics/budget.ts'
 import { temporalHistory } from '../src/sandbox/optics/history.ts'
 import { frameTargets } from '../src/sandbox/optics/targets.ts'
 
@@ -46,6 +46,36 @@ test('responds to sustained missed presents, ignores load spikes and recovers sl
   for(let i=0;i<1200;i++)tick()
   assert.equal(budget.size.width,1920)
   assert.equal(budget.size.height,1080)
+})
+
+test('sustained four fps lowers detail, isolated slow frames and tab switches do not',()=>{
+  const b=frameBudget()
+  const tick=ms=>b.update(1920,1080,ms,true)
+  tick(0)
+  const initial={...b.size}
+  for(let i=0;i<64;i++)tick(i%24===11?250:16.67)
+  assert.deepEqual(b.size,initial)
+  for(let i=0;i<100;i++)tick(i%20===0?1300:250)
+  assert.deepEqual(b.size,initial)
+  for(let i=0;i<32;i++)tick(250)
+  assert.deepEqual(b.size,{width:1280,height:720})
+  for(let i=0;i<160;i++)tick(16.67)
+  assert.ok(b.size.width>1280)
+})
+
+test('the flight pixel cap lowers Retina output without changing the normal detail floor',()=>{
+  const ratio=cap=>flightPixelRatio(1440,810,2,cap)
+  const original=Math.sqrt(3340000/(1440*810))
+  for(const cap of [null,'','bad','Infinity','921599','950000.1','3340001'])assert.equal(ratio(cap),original)
+  assert.equal(flightPixelRatio(400,300,1,'921600'),1)
+  assert.equal(flightPixelRatio(400,300,3,null),2)
+  for(const [cap,width,height] of [[null,2436,1370],['2073600',1920,1080],['921600',1280,720]]){
+    const dpr=ratio(cap)
+    assert.deepEqual([Math.floor(1440*dpr),Math.floor(810*dpr)],[width,height])
+    const b=frameBudget()
+    for(let i=0;i<64;i++)b.update(width,height,250,true)
+    assert.deepEqual(b.size,cap?{width:1280,height:720}:{width:1503,height:845})
+  }
 })
 
 test('a burst that has recovered before the decision keeps the current detail',()=>{
