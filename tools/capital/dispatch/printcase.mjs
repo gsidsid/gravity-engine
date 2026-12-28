@@ -1,4 +1,4 @@
-// Node 24. Collect only the cast triangles in the nine affected hosts.
+// Node 24. Inspect replaced sign bodies and cast triangles in the nine affected hosts.
 // THEMES=alpine node tools/capital/dispatch/printcase.mjs
 import { registerHooks } from 'node:module'
 import assert from 'node:assert/strict'
@@ -11,7 +11,14 @@ import { tri,contact } from '../infrastructure/contact.mjs'
 const files=new Set(['shops/signs','shops/bench','foundry/public/fabric','foundry/roof/hardware']
   .map(p=>new URL('citykit/'+p+'.ts',root).href))
 let installed=0
-const labels=[]
+const labels=[],carriers=[]
+globalThis.pressCarrier=(issue,args)=>{
+  const [{g},at,h,climate]=args
+  const first=g.idx.length,start=g.pos.length/3
+  const value=issue(...args)
+  if(g.idx.length!==first)carriers.push({at,h,climate,first,start,last:g.idx.length,end:g.pos.length/3})
+  return value
+}
 globalThis.printcase=(issue,args)=>{
   const [g,standard,text,width,height,ink,normal,at,depth]=args
   const first=g.idx.length,offset=g.pos.length/3
@@ -24,8 +31,13 @@ const probe=registerHooks({
     const file=next(url,context)
     if(!files.has(url))return file
     const src=typeof file.source==='string'?file.source:new TextDecoder().decode(file.source)
-    const out=src.replace(/import\s*\{\s*castText\s*\}/,'import { castText as issue }')
+    let out=src.replace(/import\s*\{\s*castText\s*\}/,'import { castText as issue }')
     if(out===src)throw Error('Untraced '+url)
+    if(url.endsWith('/shops/signs.ts')){
+      if(!out.includes('function signCarrier('))throw Error('carrier hook failed')
+      out=out.replace('function signCarrier(','function pressBody(')+
+        '\nfunction signCarrier(...args){return globalThis.pressCarrier(pressBody,args)}\n'
+    }
     installed++
     return {...file,source:out+'\nfunction castText(...args){return globalThis.printcase(issue,args)}\n'}
   }
@@ -47,10 +59,10 @@ const sub=(a,b)=>a.map((x,i)=>x-b[i])
 const dot=(a,b)=>a.reduce((r,x,i)=>r+x*b[i],0)
 const touches=(a,b)=>a.low.every((v,i)=>v<=b.high[i]+.00012&&b.low[i]<=a.high[i]+.00012)
 const bounds=f=>({low:[0,1,2].map(k=>Math.min(...f.map(v=>v.low[k]))),high:[0,1,2].map(k=>Math.max(...f.map(v=>v.high[k])))})
-let jobs=0,flags=0,chars=0,runs=0
+let jobs=0,flags=0,chars=0,runs=0,frames=0,triangles=0
 function inspect(asset,theme,fine){
   const w=new Works(),g=w.g
-  labels.length=0
+  labels.length=carriers.length=0
   asset.draw(w,theme,fine)
   const issues=[],used=[],plates=[],ids=[]
   if(standardOf(w)!=='flight')issues.push('changed parent standard')
@@ -92,6 +104,19 @@ function inspect(asset,theme,fine){
     plates.push({method:text,start:offset,end:max+1,low:o,high:o})
     if(ink[2]===70&&!isFinite(depth))issues.push('lamp ink')
   }
+  if(shops.includes(asset)){
+    const expected=asset.id.endsWith('wheel-works')?1:
+      asset.id.endsWith('nursery')?(theme==='alpine'?4:1):theme==='alpine'?0:4
+    if(carriers.length!==expected)issues.push('expected '+expected+' frames, got '+carriers.length)
+  } else if(carriers.length)issues.push('unexpected frame')
+  for(const frame of carriers){
+    if(frame.climate!==theme)issues.push('wrong hardware')
+    const die=labels.find(l=>l.first===frame.last)
+    if(!die||die.height!==frame.h)issues.push('no corresponding insert')
+    else inspectFrame(g,frame,die,size,triangle,issues)
+    frames++
+    triangles+=(frame.last-frame.first)/3
+  }
   if(plates.length){
     const indices=[]
     for(const {first,end} of labels)for(let k=first;k<end;k++)indices.push(g.idx[k])
@@ -130,5 +155,67 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
   assert.equal(b.g.idx.length,7*4*3)
   for(const asset of list)for(const fine of [false,true])inspect(asset,theme,fine)
 }
-console.log({jobs,flags,runs,chars})
+console.log({jobs,flags,runs,chars,frames,triangles})
 if(flags)process.exitCode=1
+
+// Focus the expensive phase on the insert, never the rest of the block.
+// Each triangle must connect through real metal to the backing, including
+// lenses, the walls of punch holes and the reverse of a hanging sign.
+function inspectFrame(g,frame,die,size,triangle,issues){
+  const {at:[x,y,z],first,last,start,end}=frame
+  const stock=[],pins=[],indices=[]
+  const bad=message=>issues.push(die.text+' '+message)
+  const key=p=>p.map(v=>Math.round(1e6*v)).join(',')
+  function root(t){
+    while(t.parent!==t){t.parent=t.parent.parent;t=t.parent}
+    return t
+  }
+  const shared=new Map()
+  for(let k=first;k<last;k+=3){
+    const t=triangle(k),n=g.idx[k]*3
+    if(!(dot(t.n,g.norm.slice(n,n+3))<0))bad('winding at '+key(t.a))
+    if(t.low.some((a,j)=>!Number.isFinite(a)||a<(j===1?0:-size[j])-1e-5||t.high[j]>size[j]+1e-5))
+      bad('carrier envelope')
+    if(t.high[2]>z&&t.high[0]>x-die.width*.5&&t.low[0]<x+die.width*.5&&
+      t.high[1]>y-die.height*.5&&t.low[1]<y+die.height*.5)
+      bad('obscures insert at '+key(t.a))
+    t.parent=t
+    for(const p of [t.a,t.b,t.c]){
+      const id=key(p)
+      if(shared.has(id))root(shared.get(id)).parent=root(t)
+      else shared.set(id,t)
+    }
+    stock.push(t)
+  }
+  const limits=bounds(stock)
+  const rear=z-.068
+  for(let k=0;k<g.idx.length;k+=3){
+    const a=g.idx[k]*3,b=g.idx[k+1]*3,c=g.idx[k+2]*3
+    let reject=false
+    for(let d=0;d<3;d++)if(Math.min(g.pos[a+d],g.pos[b+d],g.pos[c+d])>limits.high[d]+.00012||
+      Math.max(g.pos[a+d],g.pos[b+d],g.pos[c+d])<limits.low[d]-.00012){reject=true;break}
+    if(reject)continue
+    indices.push(g.idx[k],g.idx[k+1],g.idx[k+2])
+    if(k>=first&&k<last)continue
+    const bearing=(level)=>Math.abs(g.pos[a+2]-level)<.00001&&Math.abs(g.pos[b+2]-level)<.00001&&
+      Math.abs(g.pos[c+2]-level)<.00001
+    if(bearing(z)||(frame.h===.368&&bearing(rear)))pins.push(triangle(k))
+  }
+  const parts=[{method:'before',end:start,...limits},{method:'rail',end,...limits},
+    {method:'after',end:g.pos.length/3,...limits}]
+  const overlaps=skins({pos:g.pos,idx:indices},parts).filter(reason=>reason.includes('rail('))
+  if(overlaps.length)bad('overlap '+overlaps.slice(0,5).join('; '))
+  stock.sort((a,b)=>a.low[0]-b.low[0])
+  for(let i=0;i<stock.length;i++){
+    const a=stock[i]
+    for(let j=i+1;j<stock.length;j++){
+      const b=stock[j]
+      if(b.low[0]>a.high[0]+.00012)break
+      if(root(a)!==root(b)&&contact(a,b))root(b).parent=root(a)
+    }
+  }
+  const loose=new Set(stock.map(root))
+  for(const t of stock)if(loose.has(root(t))&&pins.some(q=>contact(q,t)))loose.delete(root(t))
+  for(const t of loose)bad('unattached component near '+key(t.a))
+  console.log('  carrier',die.text,key([x,y,z]),stock.length+' triangles',pins.length+' bearing facets')
+}
