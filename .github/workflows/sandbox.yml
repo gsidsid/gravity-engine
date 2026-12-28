@@ -1,4 +1,4 @@
-name: Capital kerbpilaster study
+name: Capital kerbwagon study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,39 +38,35 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Roof
+      - name: Models
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/crowns.mjs crowns.jpg 2>&1 |tee crowns.txt
-      - name: Street
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name SHEET=1 STRICT=1 node tools/capital/dispatch/coachwork.mjs 2>&1 |tee coachwork.txt
+      - name: Schedule
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/quayside.mjs quayside.jpg 2>&1 |tee quayside.txt
-      - name: Ridge
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/ridge.mjs ridge.jpg 2>&1|tee ridge.txt
-      - name: Pier
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/pierhead.mjs pierhead.jpg 2>&1 |tee pierhead.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name STRICT=1 node tools/capital/dispatch/coachSeats.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee coachSeats.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpilaster
+          name: kerbwagon-${{ matrix.mission }}
           retention-days: 2
           path: |
-            *.txt
-            *.png
             *.jpg
-            enamelwalk.json
+            *.txt
