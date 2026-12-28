@@ -23,7 +23,7 @@ export const region = 'float localCloud(float t){return 1.-smoothstep(40.,60.,t)
  * column must still match the light and shadow seen below the deck. */
 export const cloudExposure = `
 // Follow the rain thresholds used for storm formation in the planet view.
-// In dry air the local bank and orbital bank already agree on exposure.
+// Retain the original exposure in dry air and light rain.
 float stormExposure(float rain){return smoothstep(.25,.75,rain);}
 vec4 cloudTop(vec4 bank,float altitude,float roof,float up,float rain){
   // Rain in the pilot's column cuts up to 70% of direct light in
@@ -33,9 +33,11 @@ vec4 cloudTop(vec4 bank,float altitude,float roof,float up,float rain){
   float open=.7*rain*stormExposure(rain)*smoothstep(0.,18.,above)*smoothstep(0.,.3,up);
   if(open>0.){
     // The shoulder is on the cloud colour, before coverage. Highlights
-    // stay in range and even a thin fringe receives the same exposure.
-    vec3 value=clamp(bank.rgb/max(.001,1.-bank.a),0.,1.);
-    bank.rgb/=1.-open*(1.-value);
+    // stay in range. Leave traces that round to clear in half precision
+    // untouched up to the planet's .004 threshold for a visible bank.
+    float body=1.-bank.a;
+    vec3 value=clamp(bank.rgb/max(.001,body),0.,1.);
+    bank.rgb/=1.-open*smoothstep(.001,.004,body)*(1.-value);
   }
   return bank;
 }

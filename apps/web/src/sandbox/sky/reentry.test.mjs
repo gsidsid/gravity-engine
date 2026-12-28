@@ -153,8 +153,11 @@ if (process.argv.includes('--gpu')) {
         float rain=floor(gl_FragCoord.x)/255.;
         vec3 top=cloudTop(vec4(.4,.4,.4,0.),32.,9.,.8,rain).rgb;
         vec3 mixLight=betweenSkies(vec3(.15),vec3(.65),.5,rain);
-        pixel=vec4(top.r,mixLight.r,0.,1.);
+        vec4 trace=cloudTop(vec4(vec3(.00008),.9998),32.,9.,.8,rain);
+        pixel=vec4(top.r,mixLight.r,trace.r*5000.,1.);
       }`)
+    // Transmission rounds to 1 in RGBA16F, while a trace of colour survives.
+    for (let x = 0; x < 256; x++) assert.equal(rows[x * 4 + 2], 102)
     for (let x = 0; x < 256; x++) for (let i = x * 4; i <= x * 4 + 1; i++) {
       if (x < 64) assert.equal(rows[i], 102)
       else assert.ok(rows[i] >= rows[i - 4] && rows[i] <= rows[i - 4] + 2)
