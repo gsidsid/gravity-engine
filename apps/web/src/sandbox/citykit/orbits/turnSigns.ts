@@ -137,6 +137,8 @@ function cantilever(d:Yard,k:number) {
     if(fine)for(const a of ends)t.pipe(zinc,[a*.254,y,-.802],[a*.254,y,-.941],.056,8)
   }
   if(fine){
+    // The cable clamp lands on the return of the mounting plate.
+    box(weld,.093*k,8.383,-.599,.236,.251,.573,.033)
     t.pipe(ink,[.03*k,8.399,-.937],[4.674*k,8.399,-.937],.046,8)
     for(const u of [.093,1.42,3.197,4.654])box(zinc,k*u,8.401,-.863,.109,.204,.318,.017)
   }

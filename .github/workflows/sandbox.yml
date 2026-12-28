@@ -1,4 +1,4 @@
-name: Capital curvature study
+name: Capital hardshoulders study
 on:
   workflow_dispatch:
 permissions:
@@ -45,12 +45,13 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Bends
+      - name: Signs
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -1 curves.txt
+          
+          for i in localarms curves;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -1 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: curvature-${{ matrix.mission }}
+          name: hardshoulders-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

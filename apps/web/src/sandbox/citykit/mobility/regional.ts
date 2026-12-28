@@ -3,6 +3,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { Capital } from '../../urban/chart'
 import { place, type Prototype, type Streets } from '../../urban/batches'
+import { localArms } from '../roadlights/regional'
 import { maintenance } from '../interline/maintenance'
 import { interline } from '../interline'
 import { bay } from '../interline/bay'
@@ -77,15 +78,17 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       const bent=stock('bearing '+mode+'/'+height,(g,l)=>interlinePier(g,theme,l,mode,height))
       return {x,y,z,bent,height}
     })
-    return {line,dx,dz,path,terminals,supports}
+    const lights=line.from<0?undefined:localArms(line,theme,streets,stock)
+    return {line,dx,dz,path,terminals,supports,lights}
   })
   return (eye:Eye)=>{
     install(eye)
-    for(const {line,dx,dz,path,terminals,supports} of services){
+    for(const {line,dx,dz,path,terminals,supports,lights} of services){
       const {x,z,length}=line
       const relative=(eye.x-x)*dx+(eye.z-z)*dz
       const nearest=Math.max(0,Math.min(length,relative))
       if((x+nearest*dx-eye.x)**2+(z+nearest*dz-eye.z)**2>28500**2)continue
+      lights?.(eye,relative)
       for(const t of terminals){
         const {x,y,z,hx,hz,w,shaft,hall,height,sign}=t
         if(t.apron){

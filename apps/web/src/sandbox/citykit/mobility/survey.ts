@@ -1,6 +1,7 @@
 import type { StationBox } from '../../simulation/sites'
 import type { Capital, Range, Ward } from '../../urban/chart'
 import { lines, localPoint, pointOn, type Route } from './lines.ts'
+import { regionalLampBoxes } from '../roadlights/regionalSurvey.ts'
 import { regionalBay, tunnel } from './r2Survey.ts'
 
 type Grant = { x:number, z:number, u:number, v:number }
@@ -80,6 +81,7 @@ export function viaductBoxes(line:Route) {
 }
 function routeBoxes(city:Capital,line:Route){
   const boxes=viaductBoxes(line)
+  for(const seat of regionalLampBoxes(line))boxes.push(seat)
   const {dx,dz,length,mode}=line
   const half=mode===3?8.25:16
   for(const k of [0,1]){
