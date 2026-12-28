@@ -139,7 +139,7 @@ export function serviceDesk(q:Stand,trade:Stall,y:number){
     }else{
       const top=clinic?.199:.275
       t.turn(j?ivory:teal,at(x,h,-.992),[[-.009,.147],[top,.142],[top+.021,.113]],12,[Y,Z,X])
-      q.round(tin,x,h+top,-.992,[[.011,.137],[.043,.129],[.044,0]])
+      q.round(tin,x,h+top,-.992,[[.009,.103],[.009,.137],[.043,.129],[.044,0]])
     }
   }
 }

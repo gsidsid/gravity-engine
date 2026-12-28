@@ -1,7 +1,7 @@
 import { metal } from '../../port/metalwork'
 import { type V, add } from '../../vessel/geometry'
 import { type Stand, card, charcoal, edge, felt, honey, ink, iron, ivory, leather, ochre,
-  rack, rubber, sizes, teal, tin, wine, worktop } from './merchStand'
+  rack, rubber, sizes, tin, wine, worktop } from './merchStand'
 
 const glaze=metal.ceramic(0x57827b),berry=metal.ceramic(0x963e2d)
 const wheat=metal.grit(0xd49a56),crust=metal.grit(0x87542b),soil=metal.grit(0x4b3724)
@@ -118,7 +118,7 @@ export function pantry(q:Stand,cafe:boolean) {
       if(a===3||a===4){
         const high=a===4?.297:.389
         q.round(a===3?q.paint:ivory,c,y,-1.176,[[-.004,.113],[.039,.144],[high,.143],[high+.02,.112]])
-        q.round(a===4?honey:charcoal,c,y+high,-1.176,[[0,.151],[.046,.147],[.056,0]])
+        q.round(a===4?honey:charcoal,c,y+high,-1.176,[[.005,.105],[.005,.151],[.046,.147],[.056,0]])
       }else crock(q,c,y,-1.167,.152+(a%2)*.018,a)
     }
   }

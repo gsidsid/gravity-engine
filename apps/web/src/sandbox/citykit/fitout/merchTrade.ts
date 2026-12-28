@@ -19,8 +19,8 @@ function press(q:Stand,x:number,h:number,binding:boolean){
   if(binding){
     for(let i=0;i<3;i++){
       const a=x+.031*i,y=h+.243+i*.18
-      box(ivory,a,y,-.992,1.251,.193,.517)
-      box(i===2?wine:leather,a,y+.064,-.98,1.305,.036,.561)
+      box(ivory,a,y,-.992+.013*i,1.251,.193,.517)
+      box(i===2?wine:leather,a,y+.064,-.98+.013*i,1.305,.036,.561)
     }
   }else{
     for(let i=0;i<2;i++){
@@ -79,7 +79,7 @@ function transport(q:Stand,x:number,h:number,film:boolean){
           [[0,.091],[.019,.084],[.021,0]],10)
       }
     }else box(iron,a,y-.36,-.695,.193,.664,.223)
-    face(film?honey:paint,a,y,-.859,[[0,.074],[.297,.082],[.318,.049],[.319,0]],12)
+    face(film?honey:paint,a,y,-1.121,[[0,.074],[.559,.082],[.58,.049],[.581,0]],12)
   }
   box(tin,x,h+.233,-.754,.714,.208,.409)
   for(let j=-2;j<=2;j++)box(j===-2?wine:ivory,x+j*.108,h+.227,-.549,.08,.091,.056)
@@ -93,12 +93,12 @@ function samples(q:Stand,x:number,h:number,n:number){
     const c=[wine,ink,teal,ochre][n%4]
     if(id===3){
       round(c,x,h,z,[[-.008,.141],[.259,.145],[.301,.083],[.363,.081]],12)
-      round(tin,x,h+.352,z,[[0,.104],[.058,.104],[.058,0]],12)
+      round(tin,x,h+.352,z,[[0,.064],[0,.104],[.058,.104],[.058,0]],12)
       box(ivory,x,h+.129,z+.129,.097,.148,.051)
     }else for(let i=0;i<3;i++) {
       const a=x+i*.025,y=h+.052+i*.104
-      box(i%2?c:leather,a,y,z,.486,.113,.469)
-      box(ivory,a,y,z+.233,.412,.064,.021)
+      box(i%2?c:leather,a,y,z+.014*i,.486,.113,.469)
+      box(ivory,a,y,z+.233+.014*i,.412,.064,.021)
     }
     return
   }
@@ -116,7 +116,7 @@ function samples(q:Stand,x:number,h:number,n:number){
     round(tin,x,h,z,[[.32,.079],[.483,.069],[.497,.0]])
     box(charcoal,x,h+.426,z,.355,.063,.082)
   }else{
-    round(iron,x,h,z,[[.334,.161],[.421,.147],[.421,.08],[.364,.072],[.364,0]])
+    round(iron,x,h,z,[[.333,.116],[.333,.161],[.421,.147],[.421,.08],[.364,.072],[.364,0]])
   }
 }
 

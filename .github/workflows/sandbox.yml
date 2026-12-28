@@ -1,4 +1,4 @@
-name: Capital kerbstores study
+name: Capital kerbshops study
 on:
   workflow_dispatch:
 permissions:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbstores
+          name: kerbshops
           retention-days: 2
           path: |
             *.txt
