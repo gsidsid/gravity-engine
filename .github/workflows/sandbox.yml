@@ -1,4 +1,4 @@
-name: Capital kerbneighbour study
+name: Capital kerbshutter study
 on:
   workflow_dispatch:
 permissions:
@@ -50,29 +50,29 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Pintle
+      - name: Paint
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then SHEET=1 node tools/capital/dispatch/pintle.mjs 2>&1|tee pintle.txt;fi
-      - name: Apron
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          THEMES=$name node tools/capital/dispatch/enamel.mjs seatplan/live.json 2>&1 |tee enamel.txt
+      - name: Guide
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/apronfit.mjs 2>&1|tee apronfit.txt;fi
-      - name: Plan
+          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/guidecheck.mjs seatplan/live.json 2>&1|tee guidecheck.txt;fi
+      - name: Optics
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/streetSurvey.mjs seatplan/live.json 2>&1 | tee neighbours.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/prism.mjs 2>&1|tee prism.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbneighbour-${{ matrix.mission }}
+          name: kerbshutter-${{ matrix.mission }}
           retention-days: 2
           path: |
+            *.jpg
             *.txt
-            records.json
-            near.json
-            flight.json
-            pintle.png
+            enamel.json
