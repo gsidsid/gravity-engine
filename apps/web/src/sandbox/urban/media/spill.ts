@@ -1,3 +1,4 @@
+import { projectorTiming } from '../../citykit/companies/transmission'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import type { Projector } from '../../citykit/projectors/survey'
 import type { Capital } from '../chart'
@@ -37,11 +38,12 @@ export function bindSpill(city:Capital,ubo:UniformBuffer){
 // A soft ribbon collects in the glazing where that image is reflected.
 export const spillDefinitions=String.raw`
 #ifdef CITY_COVER
+${projectorTiming}
 vec3 projectionPool(vec4 source,vec3 hue,float phase,vec3 p,vec3 n,vec3 v){
   vec3 q=(source.xyz-p)*source.w;
   float r=dot(q.xz,q.xz);
   if(source.w<=0.||r>=1.)return vec3(0.);
-  float wave=.5+.5*cos(portTime*.83+phase+q.y*6.1);
+  float wave=exhibit(phase,portTime);
   q.y+=.033*(wave-.5);
   q.y-=clamp(q.y,-.143,.143)*.73;
   r+=q.y*q.y;
@@ -56,13 +58,13 @@ vec3 projectionPool(vec4 source,vec3 hue,float phase,vec3 p,vec3 n,vec3 v){
   vec3 stone=lumenBase.rgb*lumenBase.rgb;
   vec3 response=stone*(.078+.77*incidence)+(.031+.52*glazing)*sheen*incidence;
   float cover=.46+.54*lumenMeta.b;
-  float gain=cover*(1.-r)*(1.-r)*(.86+.14*wave)/(1.+4.8*r);
+  float gain=cover*(1.-r)*(1.-r)*(.784+.342*wave)/(1.+4.8*r);
   return response*hue*gain;
 }
 void projectionSpill(vec3 p,vec3 n,vec3 v,inout vec3 encoded){
-  vec3 value=projectionPool(projectionA,vec3(1.,.544,.478),.18,p,n,v)
-    +projectionPool(projectionB,vec3(1.,.577,.169),2.32,p,n,v)
-    +projectionPool(projectionC,vec3(.969,.114,.087),3.73,p,n,v);
+  vec3 value=projectionPool(projectionA,vec3(1.,.544,.478),0.,p,n,v)
+    +projectionPool(projectionB,vec3(1.,.577,.169),1.,p,n,v)
+    +projectionPool(projectionC,vec3(.969,.114,.087),2.,p,n,v);
   if(max(value.r,max(value.g,value.b))>.00002){
     // Powder on an upward plane scatters the sky as well as the display.
     // Keep the coloured catchlight in a vertical pane but avoid a wash

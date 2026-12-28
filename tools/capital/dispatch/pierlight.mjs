@@ -16,7 +16,8 @@ const {fall}=await library('../land/curve.ts')
 const script=readFileSync(new URL('urban/illuminance.ts',root),'utf8')
 const source=stripTypeScriptTypes(script.slice(script.indexOf('export function sources')).replaceAll('export ',''))
 const pipe={lamps:new Set(),haze:{local:new Set(),active:true,pools:true}}
-const {sources,streetLighting,nearLights}=Function('Vector3','Kindling','EMBER','placeEmbers','candelaOf','pipelineOf','lanePools','fall',source+';return {sources,streetLighting,nearLights}')(Vector3,Kindling,EMBER,placeEmbers,candelaOf,()=>pipe,lanePools,fall)
+const {appendSignLights}=await library('companies/spectrum.ts')
+const {sources,streetLighting,nearLights}=Function('appendSignLights','Vector3','Kindling','EMBER','placeEmbers','candelaOf','pipelineOf','lanePools','fall',source+';return {sources,streetLighting,nearLights}')(appendSignLights,Vector3,Kindling,EMBER,placeEmbers,candelaOf,()=>pipe,lanePools,fall)
 let trials=0,accepted=0,culled=0,legacy=0,sourcesAtNight=0
 const themes=['alpine','badlands','ice']
 for(const path of process.argv.slice(2)){

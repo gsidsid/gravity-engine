@@ -1,3 +1,5 @@
+import { clients } from '../../citykit/companies/spectrum'
+import { expose } from '../../citykit/companies/cycles'
 import type { PortTheme } from '../../berths/reserve'
 import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { house } from '../../citykit/companies/houses'
@@ -6,7 +8,7 @@ import { hex, lockup, type Stamp, word } from '../../citykit/companies/layout'
 
 // The six airborne products alternate between the same three licensees.
 // Other walls sell the survey launches, freight links and local services.
-export const art = [0,1,2,0,1,2,3,4,5,6,7,0] as const
+export const art = clients
 const editions = [
   ['Long after.', 'Continuing care'],
   ['M90', 'ORBITAL REFIT'],
@@ -230,7 +232,10 @@ export function* printPosters(theme:PortTheme){
     g.fillRect(1544,210,244,40)
     g.fillStyle=warm
     g.fillRect(1796,210,244,40)
-    data.set(g.getImageData(0,0,width,256).data,row*width*256*4)
+    const primary=g.getImageData(0,0,width,256).data
+    yield
+    expose(g,row,primary)
+    data.set(primary,row*width*256*4)
     yield
   }
   return {width,height,data}

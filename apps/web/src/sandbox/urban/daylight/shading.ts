@@ -1,3 +1,5 @@
+import { transmission } from '../../citykit/companies/transmission'
+import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { spillDefinitions } from '../media/spill'
 import { deckDefinitions } from '../admiralty/apron/flood'
 import { shelter } from './shelter'
@@ -14,6 +16,7 @@ ${deckDefinitions}
 ${nightWindows}
 
 #ifdef DIFFUSE
+${transmission}
 // Keep the spill recorded on the roof plan in step with the window
 // circuit below it. A small pool of light in a dark tar gutter and a
 // bay of frosted glass must not both read as luminous panels.
@@ -79,14 +82,35 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     return;
   }
   if(art.y>=0.&&art.y<=1.&&uv.x<-.5){
-    vec3 c=textureGrad(cityPosters,art,ax,ay).rgb;
-    float edge=1.-abs(dot(normalize(vNormalW),look));
+    const vec2 stockSize=vec2(${posterWidth}.,${posterHeight}.);
+    float span=max(length(ax*stockSize),length(ay*stockSize));
+    float clipMip=min(1.,5./max(.001,span));
+    vec4 plate=textureGrad(cityPosters,art,ax*clipMip,ay*clipMip);
+    vec2 sheet=art*stockSize;
+    float row=floor(sheet.y/256.);
+    sheet.y-=256.*row;
+    vec3 normal=normalize(vNormalW);
+    float edge=1.-abs(dot(normal,look));
     float night=1.-smoothstep(-.12,.18,citySun.y);
-    float power=mix(.47,.78,night)*(1.-.76*pow(clamp(edge,0.,1.),4.));
-    lumenBase.rgb=.037+.18*c;
+    // Dot with the surveyed plane normal is constant over the whole
+    // mount. Its two pieces agree even as the chart origin moves.
+    vec2 ground=vec2(dot(normal.xz,cityFrame.xy),dot(normal.xz,cityFrame.zw));
+    float phase=fract(dot(ground,at)*.0114+.179*row+.257*portClimate);
+    vec3 led;
+    if(sheet.x>1536.){
+      float sub=step(104.,sheet.y);
+      vec2 p=(sheet-vec2(1544.,8.+104.*sub))/vec2(496.,88.);
+      led=neonType(plate,p,row,sub,phase,portTime,span,night);
+    }else{
+      bool tall=sheet.x>576.;
+      vec2 p=tall?vec2((248.-sheet.y)/240.,(sheet.x-584.)/944.):(sheet-8.)/vec2(560.,240.);
+      led=ledReel(plate,p,row,tall,phase,portTime,span,night);
+    }
+    float power=mix(.47,.84,night)*(1.-.76*pow(clamp(edge,0.,1.),4.));
+    lumenBase.rgb=.037+.18*sqrt(max(vec3(0.),led));
     lumenBase.a=.143;
     lumenMeta.r=.684;
-    radiance=pack(unpack(radiance)+c*c*power);
+    radiance=pack(unpack(radiance)+led*power);
     return;
   }
   #endif

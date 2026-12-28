@@ -27,7 +27,8 @@ function section(file,from,to){
   if(i<0||j<0)throw Error('missing '+from)
   return stripTypeScriptTypes(t.slice(i,j).replace('export ',''))
 }
-const sources=Function('Kindling','EMBER','placeEmbers','candelaOf',section('urban/illuminance.ts','export function sources','type Point=')+';return sources')(Kindling,EMBER,placeEmbers,candelaOf)
+const {appendSignLights}=await library('companies/spectrum.ts')
+const sources=Function('appendSignLights','Kindling','EMBER','placeEmbers','candelaOf',section('urban/illuminance.ts','export function sources','type Point=')+';return sources')(appendSignLights,Kindling,EMBER,placeEmbers,candelaOf)
 const position=Function(section('urban/motorways/timetable.ts','function position(','function model(')+';return position')()
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const eps=.000001

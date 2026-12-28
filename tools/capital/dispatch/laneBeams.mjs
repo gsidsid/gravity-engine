@@ -14,7 +14,8 @@ const script=readFileSync(new URL('urban/illuminance.ts',root),'utf8')
 const source=stripTypeScriptTypes(script.slice(script.indexOf('export function sources')).replaceAll('export ',''))
 const pipe={lamps:new Set(),haze:{local:new Set(),active:true,pools:true}}
 const fall=x=>x*x/12742000
-const {sources,streetLighting}=Function('Vector3','Kindling','EMBER','placeEmbers','candelaOf','pipelineOf','lanePools','fall',source+';return {sources,streetLighting}')(Vector3,Kindling,EMBER,placeEmbers,candelaOf,()=>pipe,lanePools,fall)
+const {appendSignLights}=await library('companies/spectrum.ts')
+const {sources,streetLighting}=Function('appendSignLights','Vector3','Kindling','EMBER','placeEmbers','candelaOf','pipelineOf','lanePools','fall',source+';return {sources,streetLighting}')(appendSignLights,Vector3,Kindling,EMBER,placeEmbers,candelaOf,()=>pipe,lanePools,fall)
 function build(theme,key,lod){
  const w=new Works()
  if(key==='security'||key==='toll')control(w,theme,lod,key)

@@ -1,6 +1,7 @@
 // Read street lighting from the *installed* geometry, including light boxes,
 // shop thresholds and fixtures authored for each planet. Do this once per
 // prototype. At run time only its placements change.
+import { appendSignLights } from '../citykit/companies/spectrum'
 import { lanePools } from '../citykit/roadlights/spill'
 import { fall } from '../land/curve'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
@@ -68,6 +69,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
     const power=Math.min(14800,candelaOf(size))
     rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,.12,0,mode<0?-.91:0,0,Math.max(mode,0))
   }
+  appendSignLights(rows,mesh)
   return rows.length?Float32Array.from(rows):undefined
 }
 

@@ -2,6 +2,8 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
+import { clients } from '../companies/spectrum'
+import { house } from '../companies/houses'
 import { adPane } from '../companies/aperture'
 import { loading, platform } from './receiving'
 import { serviceBay } from './repairs'
@@ -65,6 +67,13 @@ function display(
   const [u, n] = axes[side]
   const t = g.g, shop = bezel < 0.05, cold = theme === 'ice', dry = theme === 'badlands'
   const row = cold ? ice : dry ? badlands : alpine
+  const client = clients[row]
+  const clinical = client===0 || client===7
+  const works = client===1 || client===4
+  const stock = house(client)
+  const casing=clinical ? metal.ceramic(parseInt(stock.far.slice(1),16)) :
+    works ? metal.satin(dry?0x67533e:0x4a4c4a) : lip[theme]
+  const filament = metal.optic(parseInt(stock.accent.slice(1),16))
   const w = width / 2, h = height / 2
   const engage = shop ? -0.014 : -0.019
   const glass = shop ? 0.055 : 0.08
@@ -73,12 +82,17 @@ function display(
   const at = (x: number, y: number, z: number): V =>
     [c[0] + x * u[0] + z * n[0], c[1] + y, c[2] + x * u[2] + z * n[2]]
   const contour = (margin: number, depth: number): V[] => {
-    const a = w + margin, b = h + margin, k = margin * 1.384
+    const a = w + margin, b = h + margin
+    // Quiet ceramic edges, relieved lower service rail on the works
+    // cabinet, a small paired tab above precision optical prints.
+    // Each perimeter is a nested convex loop with the same clear bore.
+    const bottom=margin*(clinical?.173:works?1.568:.342)
+    const upper=margin*(clinical?.173:works?.247:1.166)
     return [
-      at(-a + k, -b, depth), at(a - k, -b, depth),
-      at(a, -b + k, depth), at(a, b - k, depth),
-      at(a - k, b, depth), at(-a + k, b, depth),
-      at(-a, b - k, depth), at(-a, -b + k, depth),
+      at(-a + bottom, -b, depth), at(a - bottom, -b, depth),
+      at(a, -b + bottom, depth), at(a, b - upper, depth),
+      at(a - upper, b, depth), at(-a + upper, b, depth),
+      at(-a, b - upper, depth), at(-a, -b + bottom, depth),
     ]
   }
   // Horizontal and vertical changes use the same setback for a 45°
@@ -98,7 +112,7 @@ function display(
   }
   run(shroud, bezel, land - edge, 1)
   run(lod ? bright : lip[theme], bezel - edge, land)
-  run(lip[theme], edge * 1.83, land)
+  run(casing, edge * 1.83, land)
   if (lod) run(shroud, edge * 1.52, land - edge * 0.31)
   run(gasket, edge * 1.21, glass - 0.006)
   t.face(ring, plate, n)
@@ -134,6 +148,25 @@ function display(
     // Short compression catches on a hinged, drained weather seal.
     for (const s of pair)
       box(shroud, s * (w + line), h * 0.47, land + 0.002, 0.014, 0.118, 0.011)
+  }
+  // The power end sits between the rain catches and within the metal
+  // face. A replaceable tube on medical cabinets, protected segments
+  // for cargo and the smaller two-channel strip for optical houses.
+  const x=-w-line, rail=h*.283
+  box(plate,x,0,land+.001,.014,rail*2,.004)
+  if(clinical){
+    t.pipe(filament,at(x,-rail+.015,land+.004),at(x,rail-.015,land+.004),.0028,lod>1?10:6)
+    for(const end of pair)box(bright,x,end*(rail-.014),land+.0034,.009,.011,.0074)
+  }else if(works){
+    const step=rail*.4
+    for(let j=-2;j<=2;j++)
+      box(j===2?bright:filament,x,j*step,land+.003,.009,step*.77,.005)
+  }else{
+    for(const sign of pair){
+      const lit=sign===1
+      box(lit?filament:bright,x+sign*.0034,lit?0:-.035*rail,land+.003,
+          .0032,rail*(lit?1.84:1.67),.004)
+    }
   }
   box(gasket, 0, -h - line, land + 0.002, 0.126, 0.014, 0.007)
   box(diode, 0.038, -h - line, land + 0.006, 0.022, 0.006, 0.004)
