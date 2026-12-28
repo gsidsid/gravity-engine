@@ -1,3 +1,4 @@
+import { counterRoll } from '../../citykit/letterpress/counterRoll'
 import { clients } from '../../citykit/companies/spectrum'
 import { expose } from '../../citykit/companies/cycles'
 import type { PortTheme } from '../../berths/reserve'
@@ -270,9 +271,10 @@ export function* printPosters(theme:PortTheme){
     g.fillRect(1544,210,244,40)
     g.fillStyle=warm
     g.fillRect(1796,210,244,40)
+    counterRoll(g,theme,row,false,white,cool)
     const primary=g.getImageData(0,0,width,256).data
     yield
-    expose(g,row,primary)
+    expose(g,row,primary,theme)
     data.set(primary,row*width*256*4)
     yield
   }

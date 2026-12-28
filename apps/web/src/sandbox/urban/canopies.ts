@@ -28,6 +28,7 @@ function drawing(g: Works, theme: PortTheme, lod: number) {
   return {
     g,
     t: g.g,
+    theme,
     p: stock[theme],
     ice,
     copper,
@@ -207,7 +208,7 @@ function board(
       2,
     )
   } else t.box(p.frame, [x, y, z - 0.076], [w, h, 0.164])
-  inscription(g, words, [x, y, z + (fine ? 0.042 : 0.014)], w - 0.223, h * 0.752, ink, fine)
+  inscription(g, words, [x, y, z + (fine ? 0.042 : 0.014)], w - 0.223, h * 0.736, ink, fine, true, 0, b.theme)
 }
 
 function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) {

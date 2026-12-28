@@ -6,6 +6,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { orderParts } from './islands.ts'
 import { cameraStream } from './stream.ts'
 import { stableFrustum } from './frustum.ts'
+import { RADIUS } from '../simulation/body.ts'
 
 type Detail = NonNullable<ReturnType<typeof orderParts>>
 
@@ -61,11 +62,13 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const source = placement.matrixBuffer
   const fixed = source?.isUpdatable() === false
   const bound = mesh.getBoundingInfo().boundingSphere
-  const cache =
-    fixed && !parts && capacity >= 64
-      ? stableFrustum(bound.center.length() + bound.radius + 8)
-      : undefined
-  const margin = cache?.margin ?? 0
+  const reach = bound.center.length() + bound.radius + 8
+  const cache = fixed && !parts && capacity >= 64 ? stableFrustum(reach) : undefined
+  // Only the camera pass of these port materials bends the world vertex.
+  // Independent shadow/reflection frusta are supplied explicitly and keep
+  // the original, flat chart. Material bindings can change during loading.
+  let material: Mesh['material'] | undefined, port = false
+  let lastBend = 0, lastRoot: Matrix | undefined
   let previousCount = 0,
     previousVisible = 0
   const order = new Uint32Array(capacity)
@@ -88,7 +91,7 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   }
 
   return {
-    draw(view: Matrix, focus: number, projection: Matrix = scene.getTransformMatrix()) {
+    draw(view: Matrix, focus: number, independent?: Matrix) {
       const count = mesh.thinInstanceCount
       if (
         !count ||
@@ -103,9 +106,20 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         mesh.material.needAlphaBlendingForMesh(mesh)
       )
         return
-      mesh.getWorldMatrix().multiplyToRef(projection, clip)
+      if (material !== mesh.material) {
+        material = mesh.material
+        const plugins = material.pluginManager
+        port = !!(plugins?.getPlugin('PortMetal') || plugins?.getPlugin('PortStreet') || plugins?.getPlugin('PortDeck'))
+      }
+      const root = mesh.getWorldMatrix(), w = root.m
+      // Same live coefficient as land/curve.ts and PortFinish.
+      const bend = port && !independent ? 0.5 / RADIUS : 0
+      root.multiplyToRef(independent ?? scene.getTransformMatrix(), clip)
       Frustum.GetPlanesToRef(clip, planes, engine.isNDCHalfZRange)
-      if (cache?.unchanged(planes) && previousCount === count) {
+      const stable = cache?.unchanged(planes)
+      // A rebase can move both lens and train with no change to the flat
+      // local planes. Their distance from the planet tangent has changed.
+      if (stable && previousCount === count && lastBend === bend && (!bend || lastRoot?.equals(root))) {
         original = count
         if (!previousVisible) {
           sub.indexCount = 0
@@ -118,7 +132,29 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
           return
         }
       }
+      if (cache && bend) (lastRoot ??= Matrix.Identity()).copyFrom(root)
+      lastBend = bend
+      // A refresh inside the cache band can be one margin from its
+      // nominal plane. Allow the other half of the band on the way out.
+      const margin = (cache?.margin ?? 0) * (stable && bend ? 2 : 1)
       const m = view.m
+      let ux = 0, uy = 0, uz = 0, up = 0, horizontal = 0
+      if (bend) {
+        // World vertical expressed in local coordinates. Almost every
+        // city is yaw-only. Preserve the actual basis on tilted parents.
+        if (!w[4] && !w[6] && w[5]) uy = 1 / w[5]
+        else {
+          root.invertToRef(clip)
+          ux = clip.m[4]
+          uy = clip.m[5]
+          uz = clip.m[6]
+        }
+        up = Math.sqrt(ux * ux + uy * uy + uz * uz)
+        // Bound horizontal stretch by the largest row sum of XZ * XZ^T.
+        horizontal = Math.sqrt(Math.max(w[0]**2 + w[4]**2 + w[8]**2, w[2]**2 + w[6]**2 + w[10]**2) +
+          Math.abs(w[0]*w[2] + w[4]*w[6] + w[8]*w[10]))
+      }
+      const verticalDepth = ux * m[2] + uy * m[6] + uz * m[10]
       const worldScale = parts
         ? Math.sqrt(
             Math.max(
@@ -145,10 +181,23 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
           ),
         )
         // Leave room for articulation, moving tracks and projection jitter.
-        if (outside(planes, a, b, c, (sphere.radius + 2) * scale + 2 + margin)) continue
+        const radius = (sphere.radius + 2) * scale + 2
+        let drop = 0, extra = 0
+        if (bend) {
+          const east = w[0]*a + w[4]*b + w[8]*c + w[12]
+          const south = w[2]*a + w[6]*b + w[10]*c + w[14]
+          drop = bend * (east*east + south*south)
+          // The shader bends every vertex. The change across a sphere of
+          // horizontal radius r is at most BEND * (2 * distance + r) * r.
+          const r = horizontal * radius
+          extra = up * bend * (2 * (Math.abs(east) + Math.abs(south)) + r) * r
+          // The static cache bounds plane rotation at the flat centre.
+          if (margin) extra += margin * up * drop / reach
+        }
+        if (outside(planes, a - ux*drop, b - uy*drop, c - uz*drop, radius + extra + margin)) continue
         if (parts) {
           const depth = Math.abs(
-            matrices[i + 12] * m[2] + matrices[i + 13] * m[6] + matrices[i + 14] * m[10] + m[14],
+            matrices[i + 12] * m[2] + matrices[i + 13] * m[6] + matrices[i + 14] * m[10] + m[14] - verticalDepth * drop,
           )
           const footprint = (depth / (scale * worldScale) - parts.radius) / focus
           const step = Math.min(2.4, 0.79 * footprint - 0.08)

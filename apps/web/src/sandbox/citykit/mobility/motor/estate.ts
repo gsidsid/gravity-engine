@@ -1,5 +1,6 @@
 import { estateRig } from './equipment'
 import { landau, prow } from './pressworkEstate'
+import { bonnet } from './bonnet'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { Z, X, Y } from '../../../vessel/geometry'
@@ -40,7 +41,6 @@ const posts:Post[]=[
 ]
 
 function bow(b:Car) {
-  const {t}=b
   casting(b,1,b.ink,[
     [.398,1.643,.847,.147,.045],[.249,1.779,.823,.154,.053],
     [.138,1.701,.792,.105,.04],[.079,1.582,.778,.056,.024],
@@ -57,11 +57,11 @@ function bow(b:Car) {
     [.439,1.193,.246,.078,.026],[.263,1.412,.253,.075,.029],
     [.121,1.378,.284,.043,.016],
   ])
-  t.loft(b.ink,[
+  bonnet(b,[
     [1.264,.643,.046,.021,0,.92],[1.537,.716,.065,.042,0,.951],
     [1.921,.71,.061,.041,0,.923],[2.141,.638,.047,.033,0,.862],
     [2.267,.511,.031,.019,0,.839],
-  ],[0,0,0],[Z,X,Y])
+  ])
   prow(b)
 }
 

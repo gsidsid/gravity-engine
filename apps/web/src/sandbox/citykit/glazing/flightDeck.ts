@@ -234,7 +234,7 @@ export const flightDeck = String.raw`
     }
     vec2 pane=vec2(-finish.x-2.,finish.y);
     vec2 edge=min(pane,1.-pane);
-    vec2 footprint=fwidth(pane);
+    vec2 du=dFdx(pane),dv=dFdy(pane),footprint=abs(du)+abs(dv);
     float rim=min(edge.x,edge.y);
     float f=clamp(.52*max(footprint.x,footprint.y),.00025,.085);
     float mapped=step(1.5,-finish.x);
@@ -247,16 +247,31 @@ export const flightDeck = String.raw`
     float film=cloudy(at.xz*1.7+at.y*.77+serial);
     float wick=(1.-smoothstep(.032,.155,rim))*mapped;
     float age=wear.y*(.32+.68*film)*(.21+.79*wick);
-    float through=(1.-sealed)*(1.-.951*pow(1.-incidence,5.))*(1.-age*.23);
-    vec3 tint=bus?vec3(.856,.889,.827):vec3(.734,.824,.843);
-    vec3 stock=vec3(.005,.01,.013)+tint*cabin*through;
+    // Thick laminated leaves. Keep the interior on the actual eye
+    // ray while a slight pressure crown returns a travelling highlight.
+    // All axes are computed around the aircraft, never at map scale.
+    vec3 T,B;
+    lumenFrame(dpx,dpy,du,dv,T,B);
+    T/=max(.2,length(T));B/=max(.2,length(B));
+    float bend=mapped*detailed*(1.-sealed)*(bus?.021:.016);
+    vec3 tilt=T*(pane.x-.5)*bend+B*(pane.y-.5)*bend*.69;
+    N=normalize(N+mat3(world)*tilt/max(size,.001));
+    float path=inversesqrt(.573+.427*incidence*incidence);
+    float through=(1.-sealed)*(1.-pow(1.-incidence,5.))*(1.-age*.28);
+    vec3 tint=exp2(-(bus?vec3(.154,.106,.173):vec3(.296,.201,.194))*path);
+    vec3 stock=vec3(.004,.007,.008)+tint*cabin*through;
+    // The buried copper return and the print on the outside separate
+    // towards grazing incidence by a fraction of the laminate depth.
+    float shift=.004+.009*(1.-incidence);
+    float echo=flightLine(rim-.044-shift,.002,f)*close*through;
+    stock+=vec3(.047,.033,.019)*echo;
     stock=mix(stock,vec3(.012,.015,.017),sealed);
     stock=mix(stock,vec3(.214,.103,.041),.68*copper+.081*heat);
     // Grow the GGX lobe by normal variance across this pixel, including
     // the compound corners and grazing angles over the pressure seal.
     vec3 nx=dFdx(N),ny=dFdy(N);
     float variance=.25*(dot(nx,nx)+dot(ny,ny));
-    float rough=mix((bus?.152:.115)+.132*age,.421,sealed);
+    float rough=mix((bus?.137:.112)+.117*age+.019*wick+.033*echo,.509,sealed);
     float a2=rough*rough;
     rough=sqrt(sqrt(min(1.,a2*a2+min(.135,variance))));
     gl_FragColor=vec4(pack(cabinLamp*tint*through),0.);

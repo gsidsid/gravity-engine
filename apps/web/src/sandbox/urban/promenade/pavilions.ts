@@ -9,7 +9,7 @@ import { drawCityPlacement, type CityTransform } from '../../citykit'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
-import { inscription } from '../estates/front'
+import { fascia } from '../../citykit/letterpress/fascia'
 import type { Piece } from '../fittings'
 import { stock } from '../terminal/profiles'
 
@@ -175,30 +175,6 @@ function fittings(g: Works, theme: PortTheme) {
   return { t, p, box }
 }
 
-// Cut letters on the fascia and on the opposite, vehicle-facing side.
-// Only the lettering vertices and normals turn to face passing traffic.
-function lettering(
-  g: Works,
-  name: string,
-  centre: V,
-  w: number,
-  h: number,
-  ink: Coating,
-  raised: boolean,
-  reverse: boolean,
-) {
-  const t = g.g,
-    start = t.pos.length
-  inscription(g, name, centre, w, h, ink, raised, true)
-  if (reverse)
-    for (let i = start; i < t.pos.length; i += 3) {
-      t.pos[i] = -t.pos[i]
-      t.pos[i + 2] = -t.pos[i + 2]
-      t.norm[i] = -t.norm[i]
-      t.norm[i + 2] = -t.norm[i + 2]
-    }
-}
-
 function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: ReturnLight) {
   const { p, t, box } = fittings(g, theme)
   const { name, soffit: y, letter } = stall
@@ -234,26 +210,11 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
       t.beam(p.frame, [x, y - 0.739, z], [x - s * 0.42, y + 0.018, z], 0.067, 0.086)
     }
     box(trim, 0, y + 0.281, s * (v - 0.136), 2 * u - 0.12, 0.472, 0.188)
-    box(rubber, 0, y + 0.271, s * (v - 0.088), limit + 0.298, 0.422, 0.119)
-    box(ink, s * (u - 0.271), y + 0.241, s * (v - 0.04), 0.204, 0.068, 0.046)
+    fascia(g, theme, s, name, ink, y + .273, v, u, limit, lod)
     if (lod) {
-      lettering(
-        g,
-        name,
-        [0, y + 0.273, v - (lod === 2 ? 0.006 : 0.017)],
-        limit,
-        0.383,
-        ink,
-        lod === 2,
-        s < 0,
-      )
-      for (const r of hands) {
-        const d = u - (limit + 0.298) * 0.5 - 0.436
-        if (d > 0.05) box(ink, r * (u - 0.336 - d * 0.5), y + 0.26, s * (v - 0.036), d, 0.037, 0.022)
-      }
       box(p.dark, x, y - 0.064, 0, 0.249, 0.162, 2 * v - 0.612)
       box(ink, x, y - 0.143, 0, 0.088, 0.032, 2 * v - 1.04)
-    } else box(ink, 0, y + 0.279, s * (v - 0.024), limit * 0.58, 0.101, 0.018)
+    }
   }
   if (window) serviceCase(g, theme, lod, window, trim)
   if (meal) {
@@ -295,7 +256,7 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
     box(trim, 0.758, 0.077, -1.493, 1.429, 0.154, 0.144)
     if (lod) for (const s of hands) box(ink, 0.758 + s * 0.563, 0.097, -1.414, 0.091, 0.049, 0.023)
   }
-  if (meal && lod) {
+  if (meal && lod && theme !== 'ice') {
     // A dropped cup and its folded order slip against the stall foot.
     const a: V = [1.984, 0.002, 1.21],
       b: V = [1.888, 0.002, 1.253],

@@ -131,7 +131,88 @@ float roadPlume(vec3 p,int job,float grain){
   float low=1.-smoothstep(.68*h.x,h.x*2.39,p.y+.19*(grain-.5));
   return fan*low;
 }
-void cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
+// Both pressing and finish live in unsteered chassis metres. Keep the
+// adjacent doors on one crown so a building slides along an entire side.
+// The coarse bend of a bonnet is about 12 mm across a 0.78 m half-span.
+// Tool marks die out first. The broad crown remains at traffic scale.
+void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,
+    inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao){
+  float code=-lot-1.,slot=mod(code,64.);
+  int job=int(floor(code/64.)),yard=int(floor(slot/21.));
+  float unit=mod(slot,21.);
+  bool saloon=job==0||job==4;
+  vec3 w=abs(n);
+  bool top=w.y>max(w.x,w.z),side=w.x>w.z;
+  vec2 uv=top?p.zx:side?p.zy:p.xy;
+  float read=1.-smoothstep(.025,.145,px);
+  float grain=1.-smoothstep(.0025,.018,px);
+  float exposed=smoothstep(.045,.16,p.y);
+  float damp=yard==0?.062:yard==1?.031:0.;
+  float clean=1.-smoothstep(.08,.47,film);
+  float variation=lumenHash(vec2(unit,17.))-.5;
+  float specularAge=.032*variation+.24*film;
+  // 65/66 are deliberately exposed satin and lathe-cut metal. A service
+  // lip should carry a narrow glint against a dark socket, even in shade.
+  if(stock==65||stock==66){
+    bool turned=stock==66;
+    float grainLine=0.;
+    if(grain>0.)grainLine=grain*(lumenPick(uv*vec2(3.7,153.)+slot)-.5);
+    vec3 tool=top?vec3(1.,0.,0.):vec3(0.,1.,0.);
+    slope=slope*(turned?.32:.53)+tool*(.025*grainLine);
+    float polish=(turned?.162:.252)+.42*specularAge+.074*grainLine;
+    rough=clamp(mix(polish,rough,.17)+.19*film,.143,.595);
+    metal=mix(metal,turned?.957:.868,.8*clean+.16);
+    colour*=1.+(.058*grainLine+.09*clean)*(turned?1.:.68);
+    return;
+  }
+  // Moulded boots and flexible backs of the air inlets should return
+  // less sky than the powder-coated vanes in front of them.
+  if(stock==67||stock==73||stock==68){
+    bool hard=stock==68;
+    float graphite=dot(colour,vec3(.25,.66,.09));
+    float opening=1.-smoothstep(.019,.066,graphite);
+    float bay=smoothstep(.61,.95,w.z)*(1.-smoothstep(.79,1.55,p.y));
+    float recess=opening*(.21+.33*bay+.12*(1.-exposed));
+    colour*=1.-recess;
+    ao*=1.-.59*recess;
+    metal=hard?.088*clean:0.;
+    rough=hard?.43+.12*opening+.17*film:stock==67?.76+.107*opening:.679+.104*film;
+    slope*=hard?.61:.48;
+    return;
+  }
+  if(stock!=64&&stock!=72&&stock!=69)return;
+  bool enamel=stock==72;
+  // Insulation flanks, municipal cabs and a private clear coat are
+  // finished by different processes. Freight keeps a low gloss.
+  bool cargo=job==5&&p.z<.321&&p.y>1.03;
+  float target=cargo?.414:stock==69?.337:!enamel?.357:
+    job==4?.212:job==0?.237:job==3?.297:job==1?.346:.323;
+  float cover=clamp(film*1.85,0.,.84);
+  float wash=0.;
+  if(read>0.)wash=read*(lumenPick(uv*vec2(2.16,4.71)+slot)-.5);
+  target+=.061*wash+specularAge-damp*.33*clean;
+  rough=clamp(mix(target,rough,.12+.56*cover),.181,.795);
+  metal=mix(metal,(saloon&&enamel?.046:.006)*clean,.94);
+  float low=1.-smoothstep(.18,.64,p.y);
+  colour*=1.-.113*low-.069*cover+.104*wash;
+  ao*=1.-low*(.083+.109*max(0.,-n.y));
+  // Preserve long, stable press lines on the hard surface. Avoid a
+  // high-frequency normal that would turn moving reflections to glitter.
+  slope*=mix(saloon?.24:.37,.58,cover);
+  if(read>0.){
+    float topBend=saloon?.038:.017;
+    vec3 press=vec3(clamp(p.x,-1.,1.)*topBend,
+      clamp((p.y-(saloon?.82:1.12))*.043,-.017,.022),
+      clamp(p.z*.0078,-.016,.016));
+    float lip=roadRule(p.y-(saloon?.794:.911),.063,clamp(px,.001,.072));
+    press.y+=lip*.013*w.x;
+    press.y+=.006*wash;
+    press-=n*dot(n,press);
+    slope+=press*(cargo?.19:enamel?1.:.47)*read;
+  }
+}
+
+float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
     inout float rough,inout float metal,inout float ao){
   float code=-lot-1.,slot=mod(code,64.),unit=mod(slot,21.);
   int job=int(floor(code/64.)),yard=int(floor(slot/21.));
@@ -244,6 +325,7 @@ void cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
   rough=mix(rough,yard==0?.631:.872,roadFilm);
   metal*=1.-.71*roadFilm;
   ao*=1.-.123*fan-.075*low;
+  return roadFilm;
 }
 #endif
 `
