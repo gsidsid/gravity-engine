@@ -1,4 +1,5 @@
 import { transfer } from '../citykit/letterpress/transfer'
+import { thresholdPrint } from '../citykit/letterpress/threshold'
 import { polarFloor } from './workFloor'
 import { webOf } from '../light/web'
 import { InkPaint, Marking } from '../light/marks'
@@ -300,7 +301,12 @@ function* markings() {
         const lane = s * (116 + d * 20)
         rect(lane - 6.42, start, 12.84, end - start, '#373f44')
         for (const h of sides) rect(lane + h * 5.8, start, 0.261, end - start, white)
-        for (let z = start; z < end; z += 11.32) rect(lane, z, 0.23, 5.84, '#d3a05d')
+        for (let z = start; z < end; z += 11.32) {
+          // Clear the registration word, stop bar and the whole
+          // induction cassette on both of the outer freight tracks.
+          if (d > 0 && [-851, -28, 796].some(lock => z + 5.84 > lock - 27 && z < lock + 8.2)) continue
+          rect(lane, z, 0.23, 5.84, '#d3a05d')
+        }
       }
       for (let z = start; z < end; z += 16) {
         rect(41 * s, z, 1.62 * s, 5.22, black)
@@ -337,7 +343,8 @@ function* markings() {
         }
         for (let j = 0; j < 19; j++) rect(x - 3.9, z - 6.173 + j * 0.673, 7.8, 0.19, '#13181c')
         for (let j = 0; j < 5; j++) rect(x - 3.117, z - 9.17 - j * 1.318, 6.234, 0.482, signal)
-        stencil('HOLD', x, z - 23, 8.21, 3.431)
+        // Both outside inspection lanes carry southbound manifests.
+        thresholdPrint(ctx, 'HOLD', x, z - 23, 1, 8.21, 4.36, white, 3.431)
         rect(x - 3.341, z - 18.79, 6.682, 0.368, white)
       }
     for (let i = 0; i < (end - start) * 0.53; i++)
@@ -363,8 +370,10 @@ function* markings() {
     [1584, 464, 162, 1388],
   ]) {
     ctx.save()
-    ctx.translate(u, 0)
-    ctx.scale(w / 324, (u ? 2048 : 1120) / h)
+    // Match the 1.6 texel guard band in berths/pressing, including
+    // the independent long-axis scale on each polar threshold.
+    ctx.translate(u + 1.6, 1.6)
+    ctx.scale((w - 3.2) / 324, ((u ? 2048 : 1120) - 3.2) / h)
     ctx.translate(162, -z)
     marking.zone([-162, z, 324, h])
     ctx.beginPath()
@@ -437,9 +446,9 @@ function* markings() {
           )
         for (let k = 0; k < 5; k++) rect(d * 4.217, 1493 + k * 10, 26.91 * d, 2.617, signal)
       }
-      stencil(s > 0 ? '36' : '18', 0, 1401, 28.5, 36.11)
       rect(-39, 1481, 78, 2.67, white)
       ctx.restore()
+      thresholdPrint(ctx, s > 0 ? '36' : '18', 0, s * 1391, s > 0 ? -1 : 1, 28.5, 36.11, white)
     }
     yield* chips(z, h)
     ctx.restore()

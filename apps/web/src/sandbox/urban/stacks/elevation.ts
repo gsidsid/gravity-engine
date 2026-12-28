@@ -1,3 +1,4 @@
+import { lagoon, liquidBank } from '../../citykit/cladding/broadcastMill'
 import { occupied } from '../../citykit/stackskin/rooms'
 import { allocated } from '../../citykit/tenants/leases'
 import { metal } from '../../port/metalwork'
@@ -177,13 +178,15 @@ function surround(f: Wall) {
     apartments(opening, false)
     return
   }
-  g.g.face([point(0, lo), point(l, head), point(left, head), point(left, lo)], wall, normal)
-  g.g.face([point(right, lo), point(right, head), point(r, head), point(span, lo)], wall, normal)
-  g.g.face(
-    quad(left, right, lo, sill),
-    b.work ? site.rock : b.publicHall ? site.style.lintel : eaves,
-    normal,
-  )
+  if (!liquidBank(f, left, right, sill, wall)) {
+    g.g.face([point(0, lo), point(l, head), point(left, head), point(left, lo)], wall, normal)
+    g.g.face([point(right, lo), point(right, head), point(r, head), point(span, lo)], wall, normal)
+    g.g.face(
+      quad(left, right, lo, sill),
+      b.work ? site.rock : b.publicHall ? site.style.lintel : eaves,
+      normal,
+    )
+  }
   g.g.face(quad(left, right, high, head), b.publicHall ? site.style.rail : edge, normal)
   const aperture = quad(left, right, sill, high)
   const glass = quad(a, c, sill, high, depth)
@@ -342,7 +345,7 @@ function fabrication(o: Opening) {
   if (gallery) balcony(o, sill + gallery * pitch, true)
 
   if (front && !leased && width > 9.73 && high - sill > 4.86) frontage(o)
-  if (b.work && sill - f.lo > 3.917) {
+  if (b.work && !lagoon(f) && sill - f.lo > 3.917) {
     const n = Math.max(1, Math.min(5, Math.floor(width / 11.84)))
     const bottom = f.lo + (sill - f.lo) * 0.218
     for (let i = 0; i < n; i++) {
