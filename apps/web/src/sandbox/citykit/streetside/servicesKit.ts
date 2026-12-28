@@ -40,7 +40,10 @@ export function shop(g:Works,theme:PortTheme,id:string,fine:boolean) {
   const label=(name:string,x:number,y:number,z:number,w:number,h:number,bg=iron)=>{
     cover(bg,x,y,z+.02,w,h,.031,.015)
     if(!fine)return
-    inscription(g,name,[x,y,z+.035],w-.065,h-.028,white,true,true,0,theme)
+    // Send both the illuminated cap and its 41 mm metal return through
+    // the same cabinet writer. The shared Works still owns the buffers.
+    const sign:Works=Object.create(g,{g:{value:t}})
+    inscription(sign,name,[x,y,z+.035],w-.065,h-.028,white,true,true,0,theme)
     for(const s of hands)bolt(x+s*(w*.5-.019),y,z+.02,.0088,zinc)
   }
   const pull=(x:number,y:number,z:number,w:number,r=.017)=>{

@@ -42,7 +42,18 @@ export function usedStock(source:Shell,theme:PortTheme,id:string,fine:boolean):S
     out[2]=kind
     return out
   }
-  t.vertex=(p,n,m,u,v,plate)=>source.vertex(p,n,finish(m,p,n),u,v,plate)
+  t.vertex=(p,n,m,u=-1,v=-1,plate)=>{
+    // These are already dressed surfaces. Reserve a passive stock U
+    // before finishedWorks can weather the part a second time and
+    // replace the empty V with an equipment decal. The hood writer
+    // fills V with the local receiver or diffuser circuit at assembly.
+    // Keep the existing status lights and any issued sheets separate.
+    const stock=m[2]
+    if(u===-1&&v===-1&&stock>=64&&stock<=74&&stock!==70){
+      u=stock===65?-3:stock===66?-4:stock===67||stock===73?-6:stock===71?-7:-2
+    }
+    return source.vertex(p,n,finish(m,p,n),u,v,plate)
+  }
   if(!fine)return t
   t.face=(v,m,out,ns,sheet)=>{
     const ordinary=()=>source.face.call(t,v,m,out,ns,sheet)
