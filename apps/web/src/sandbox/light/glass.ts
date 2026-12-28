@@ -24,9 +24,11 @@ export function glaze(mesh: AbstractMesh) {
   known.set(key, faces)
   if (found.edges && found.rises) {
     const shell = mesh as Mesh
-    if (mesh.metadata?.streetInstances && mesh.name.startsWith('Urban • profile ') &&
+    const profile = !!mesh.metadata?.streetInstances && mesh.name.startsWith('Urban • profile ')
+    const wall = mesh.metadata?.streetWall === true && mesh.name.startsWith('Urban • street wall ')
+    if (mesh.metadata?.streetInstances && (profile || wall) &&
         !mesh.isVerticesDataPresent('motorPhase') && verticalPanes(uv, faces, found.edges, found.rises)) {
-      shell.setVerticesData('profilePane', found.edges, false, 4)
+      shell.setVerticesData(profile ? 'profilePane' : 'wallPane', found.edges, false, 4)
     } else {
       shell.setVerticesData('pane', found.edges, false, 4)
       shell.setVerticesData('paneRise', found.rises, false, 3)
@@ -80,15 +82,17 @@ const glazed = 'Terminal • shell and glazing'
 /** Gives a port material the sun, the weather and the size of its windows. */
 class Glazing extends MaterialPluginBase {
   constructor(material: Material) {
-    super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false }, true, true)
+    super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false, WALL_PANES: false }, true, true)
   }
   override prepareDefinesBeforeAttributes(defines: MaterialDefines, _scene: Scene, mesh: AbstractMesh) {
     defines.PANES = glaze(mesh).length > 0
     defines.PROFILE_PANES = mesh.isVerticesDataPresent('profilePane')
+    defines.WALL_PANES = mesh.isVerticesDataPresent('wallPane')
   }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('pane')) attributes.push('pane', 'paneRise')
     if (mesh.isVerticesDataPresent('profilePane')) attributes.push('profilePane')
+    if (mesh.isVerticesDataPresent('wallPane')) attributes.push('wallPane')
   }
   override getUniforms() {
     return {

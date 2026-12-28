@@ -46,6 +46,7 @@ import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
 import { inView } from './inview'
 import { branchLayers, branchStep } from './branchLayers'
+import { usesPlantLayer } from './standLayers'
 
 // The three crown passes use 0–2,
 // grasses and inflorescences use 3–5, trees use 6, finer blades use 7–8,
@@ -356,14 +357,15 @@ export function* stands(
   const branches = trees ? layer('Branch layers', 1) : undefined
   const grass = trees ? layer('Understory', 2) : undefined
   if (trees) yield
-  const blades = forest ? layer('Sward', 3) : undefined
+  const fallback = (name: string, index: number) => usesPlantLayer(index, !!turf, !!hire) ? layer(name, index) : undefined
+  const blades = forest ? fallback('Sward', 3) : undefined
   if (blades) yield
-  const mantle = forest ? layer('Close tussocks', 8) : undefined
+  const mantle = forest ? fallback('Close tussocks', 8) : undefined
   if (mantle) yield
-  const leaves = forest ? layer('Grass blades', 7) : undefined
+  const leaves = forest ? fallback('Grass blades', 7) : undefined
   if (leaves) yield
-  const flowers = forest ? layer('Wildflower colonies', 4) : undefined
-  const reeds = forest ? layer('Sedge and sage', 5) : undefined
+  const flowers = forest ? fallback('Wildflower colonies', 4) : undefined
+  const reeds = forest ? fallback('Sedge and sage', 5) : undefined
   const species = ['Spruce', 'Fir', 'Larch', 'Aspen', 'Juniper', 'Sagebrush']
   const timber: ReturnType<typeof layer>[] = []
   if (trees)
@@ -613,11 +615,14 @@ export function* stands(
   yield
   const groundLayer =
     floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
-  const brush: typeof timber = []
+  const brush: ReturnType<typeof fallback>[] = []
   if (groundLayer) {
     for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {
-      yield
-      brush.push(layer(name, brush.length + 9))
+      const index = brush.length + 9
+      if (usesPlantLayer(index, !!turf, !!hire)) {
+        yield
+        brush.push(layer(name, index))
+      } else brush.push(undefined)
     }
   }
   yield
@@ -685,7 +690,7 @@ export function* stands(
         crowd.plants = []
         crowd.reeds.clear()
         gather(x, y, z, true)
-        for (const draw of brush) draw([])
+        for (const draw of brush) draw?.([])
         close = ''
         planting = undefined
         focus.w = 0
@@ -726,15 +731,13 @@ export function* stands(
     if (floor) {
       yield* floorContacts(traces, floor, a, b, light)
       yield
-      brush[0](turf ? [] : [floor.near])
-      brush[1](turf ? [] : [floor.far])
-      brush[2](shelf ? [] : [floor.bracken])
-      // Grown trees bring their own roots.
-      brush[3](hire ? [] : [floor.roots])
-      brush[4]([floor.debris])
-      // Grown bushes and herbs stand there instead.
-      brush[5](shelf ? [] : [floor.heath])
-      brush[6](shelf ? [] : [floor.shoots])
+      brush[0]?.([floor.near])
+      brush[1]?.([floor.far])
+      brush[2]?.([floor.bracken])
+      brush[3]?.([floor.roots])
+      brush[4]?.([floor.debris])
+      brush[5]?.([floor.heath])
+      brush[6]?.([floor.shoots])
     }
     focus.set(a, b, maskExtent, 1)
     shadows.update(traces)
@@ -759,7 +762,7 @@ export function* stands(
         }
       return result
     }
-    visible(plants.grasses, 39)
+    if (blades) visible(plants.grasses, 39)
     blades?.([long])
     leaves?.([medium])
     mantle?.([fine])

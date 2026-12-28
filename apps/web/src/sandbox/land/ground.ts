@@ -470,6 +470,11 @@ void main(){
   }
 
   float grade=1.-n.y;
+#ifdef DUNE_TILE
+  // permits() checks every vertex and its parent cover. No exposed
+  // rock, even on the steep face of a dune. Keep the grade and grain.
+  const float heaped=1.,bare=0.;
+#else
   // Rock begins well below the slope where it is bare everywhere, since its
   // ledges and steps decide where anything can lie.
   float bare=smoothstep(.09,.2,grade+.05*(mid.w-.5));
@@ -479,6 +484,7 @@ void main(){
   bare*=1.-heaped;
 #else
   const float heaped=0.;
+#endif
 #endif
   Rock face=Rock(vec3(0.),0.,0.,.5,0.);
   if(bare>0.){
@@ -510,6 +516,9 @@ void main(){
 #else
   const float block=.1,strata=0.;
 #endif
+#ifdef DUNE_TILE
+  float rock=0.,scree=0.;
+#else
   // Rock stands where nothing loose can rest. Below it, in the hollows and
   // near the angle of repose, lies what fell off.
   // Rain makes deep soil in a wet wood, and its roots hold it on steep slopes.
@@ -529,6 +538,7 @@ void main(){
   rock=smoothstep(.3,.7,rock+torn*rock*(1.-rock)*(1.-wall));
   scree=smoothstep(.25,.75,scree+torn*scree*(1.-scree))*(1.-rock);
   rock*=1.-heaped;scree*=1.-heaped;
+#endif
 
   // Grass that a dry season turned to straw, first on crowns and thin soil.
   float depth_=soil.w;
@@ -582,11 +592,15 @@ void main(){
     grad.xz+=w*thick*.16*tussock.zw;
   }
 #endif
+#ifdef DUNE_TILE
+  float living=0.;
+#else
   float living=sat(green.x+green.y+green.z+.6*green.w+.35*dry.x);
   // At the rim of a desert there is water for a part of the ground only, and on
   // thin soil for as much as its cracks hold. Plants stand in patches there,
   // with bare soil and stones between them.
   living*=mix(1.,smoothstep(-.25,.35,living-.35+1.5*(mid.w-.5)+.45*fleck.x),max(smoothstep(.08,.35,dry.y),.9*smoothstep(.1,.6,sere_)*(1.-smoothstep(.3,.62,depth_))));
+#endif
   // A trough between fields of frozen ground, by its share of a pixel.
   float trough=0.;
   if(form.cracked>.01){
@@ -735,7 +749,7 @@ void main(){
   }
   // Lava and cinders that no soil covers yet. A flow ends in a front, so the
   // border is sharp, however smoothly the numbers of its corners change.
-#if defined(GLOBE) && !defined(NO_DESERT_TILE)
+#if defined(GLOBE) && !defined(NO_DESERT_TILE) && !defined(DUNE_TILE)
   raw=fired.x>.02?smoothstep(.36,.64,fired.x+(.42*(1.-.6*fired.z)*fleck.x+.3*(mid.w-.5))*4.*fired.x*(1.-fired.x)):0.;
 #endif
   // Clay that dried on level ground, and floors of stone where the wind took
@@ -748,7 +762,9 @@ void main(){
 #ifdef GLOBE
   // From far off only the largest flecks are left, and would lie there as spots.
   float ragged_=(.5*fleck.x*(.3+sat(.5+3.*bulk.y))+.4*(mid.w-.5))*(1.-.85*smoothstep(.04,.35,footing));
+#ifndef DUNE_TILE
   pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
+#endif
   float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
 #else
   float blown;pan=panned(parting,grade,crest,broad.z);blown=drifted(parting,pan,broad.w);
@@ -758,6 +774,7 @@ void main(){
   uint chart_=sown;sown=home.key;
   mat2 facing=mat2(home.turn,vec2(-home.turn.y,home.turn.x));
   vec3 sunHome=vec3(sun.xz*facing,sun.y).xzy,vHome=vec3(v.xz*facing,v.y).xzy;
+#ifndef DUNE_TILE
   // The clay of two stations doesn't match. Sand has drifted over the seam.
   pan*=smoothstep(0.,1.,(home.edge-1.5)/(7.+22.*broad.w)+.5*fleck.x+.7*(mid.w-.5));
   if(pan>.02){
@@ -783,6 +800,7 @@ void main(){
     stones=o.whole;
     coarse_=mix(coarse_,o.rough,o.whole);
   }
+#endif
   // Loose sand lies in ripples a hand wide, on ridges of a stride, on swells
   // of a few steps.
   float sand=smoothstep(.08,.45,dry.y)*(1.-raw)*(.12+.88*blown)*(1.-pan)*(1.-polar)*(1.-.6*sat(living))*(1.-(1.-.9*heaped)*smoothstep(.16,.32,grade));
@@ -811,7 +829,7 @@ void main(){
     ground*=mix(vec3(1.),o.tone,w);grad.xz+=2.*(facing*o.lean)*w;
     dryLight*=mix(vec2(1.),vec2(o.lit,o.open),w);
   }
-#ifdef GLOBE
+#if defined(GLOBE) && !defined(DUNE_TILE)
   if(raw>.01){
     // Linear colours. Fresh glass is black and bluish, clinker brown, and hot
     // cinders rusted red. With the years all of it goes grey, then green.
@@ -1151,6 +1169,7 @@ void main(){
   // come one by one, in the order in which each stands in thinner woods.
   float woods=biome.w*smoothstep(320.,1150.,range);
   Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+#ifndef DUNE_TILE
   if(woods>.015){
     // As mild() in genesis/settle.ts, which chose the single trees.
     float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
@@ -1167,6 +1186,7 @@ void main(){
     float bare=1.-wood.cover;
     rock*=bare;snow*=bare;living*=bare;
   }
+#endif
 
 #if defined(GRADED_SITE)&&!defined(YARD_EDGE)
   // Grit spreads over the rim of the graded terminal.
@@ -1186,6 +1206,7 @@ void main(){
 
   float woodShade=0.;
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
+#ifndef DUNE_TILE
   if(pooled>-.45){
     float still=1.-wood.cover,salt=0.;
 #ifdef SHORE
@@ -1208,6 +1229,7 @@ void main(){
     living*=1.-max(mere.water,.8*mere.mud);
     snow*=1.-mere.water;rock*=1.-mere.water;scree*=1.-mere.water;pebbles*=1.-max(mere.water,mere.mud);
   }
+#endif
 
   // Everything above is the surface. Below is its light.
   vec3 soilLight=vec3(dryLight,0.);

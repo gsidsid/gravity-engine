@@ -1085,6 +1085,10 @@ export function lawn(
     )
   }
   function receive(p: Held, plot: Plot) {
+    // The two workers can finish in either order. A coarse reply is a
+    // useful stand-in until a finer one lands. Replacing that finer mesh
+    // would leave this plot coarse until eviction, since asked stays fine.
+    if (plot.level >= p.level) return
     p.previous = p.blades ? shareAt(levels[p.level].from) : 0
     p.arrived = 0
     drop(p.blades)

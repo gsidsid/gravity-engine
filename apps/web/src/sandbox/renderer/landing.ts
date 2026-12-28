@@ -46,6 +46,11 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   })
   const end = scene.onAfterRenderObservable.add(() => {
     if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
+      // Babylon normally holds this program on the submesh. Disposing
+      // its last draw wrapper evicts the warmed program before the pilot
+      // descends. Ask for the same non-instanced effect on the material
+      // itself once, after an actual draw. Its lifetime is now the chart's.
+      if (trial.main && mesh.subMeshes[0]?.effect?.isReady()) material.isReady(mesh, false)
       mesh.dispose()
       return
     }

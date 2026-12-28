@@ -88,13 +88,20 @@ export function streetLighting(root:TransformNode){
    for(const lamp of reflections)pipe.lamps.delete(lamp)
  })
  const members:number[]=[],ranks:number[]=[],order:number[]=[]
+ const house=new Float32Array(16)
  function survey(models:Iterable<Prototype>,eye:Point){
     members.length=0;order.length=0
     const within={eye,radius2:327*327}
     for(const {sources:emit,data,count,lightPlacements:lamps} of models){
       if(!emit)continue
       if(lamps){
-        for(const i of lamps.offsets)placeEmbers(emit,lamps.stakes,i,members,within)
+        const {stakes,offsets}=lamps
+        if(typeof stakes==='function'){
+          for(const i of offsets){
+            stakes(house,0,i)
+            placeEmbers(emit,house,0,members,within)
+          }
+        }else for(const i of offsets)placeEmbers(emit,stakes,i,members,within)
         continue
       }
       for(let i=0;i<count;i+=16){

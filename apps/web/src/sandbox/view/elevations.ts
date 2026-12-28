@@ -2,21 +2,25 @@ import type { PortTheme } from '../berths/reserve'
 import type { Terrace } from '../citykit/skyline/relief'
 import type { DockCut } from '../urban/moorings'
 import { pages, size } from '../urban/daylight/elevations'
-import plans from './atlasPlans.ts'
+import plans, { type Asset } from './atlasPlans.ts'
 
 type Book = { theme: PortTheme, paper: Uint8Array, profiles: (Terrace[] | null)[], docks: DockCut[] }
-type Asset = { url: string, digest: string }
 const bytes = size * size * pages * 4
 
-export async function readElevations(theme: PortTheme, asset: Asset, signal: AbortSignal): Promise<Book | undefined> {
-  const response = await fetch(asset.url, { redirect: 'error', signal })
+export async function readAtlas(asset: Asset, signal: AbortSignal, priority: RequestPriority = 'auto') {
+  const response = await fetch(asset.url, { redirect: 'error', signal, priority })
   if (!response.ok) return
   const packed = await response.arrayBuffer()
+  if (signal.aborted) return
   const hash = await crypto.subtle.digest('SHA-256', packed)
-  if (btoa(String.fromCharCode(...new Uint8Array(hash))) !== asset.digest) return
-  const stream = new Response(packed).body!.pipeThrough(new DecompressionStream('gzip'))
-  const data = await new Response(stream).arrayBuffer()
-  if (data.byteLength <= bytes) return
+  if (signal.aborted || btoa(String.fromCharCode(...new Uint8Array(hash))) !== asset.digest) return
+  const stream = new Response(packed).body!.pipeThrough(new DecompressionStream('gzip'), { signal })
+  return new Response(stream).arrayBuffer()
+}
+
+export async function readElevations(theme: PortTheme, asset: Asset, signal: AbortSignal): Promise<Book | undefined> {
+  const data = await readAtlas(asset, signal)
+  if (!data || data.byteLength <= bytes) return
   const { profiles, docks } = JSON.parse(new TextDecoder().decode(new Uint8Array(data, bytes)))
   if (!Array.isArray(profiles) || !Array.isArray(docks)) return
   return { theme, paper: new Uint8Array(data, 0, bytes), profiles, docks }

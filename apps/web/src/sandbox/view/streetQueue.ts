@@ -2,6 +2,7 @@ import type { Prepared } from '../port/prepared'
 import { patient, resumeOnReply, wait, type Slices } from './slices'
 import type { StreetModel } from './streetModels'
 import { primeWalls } from './streetWarm'
+import { primeStreetSky, type SkyBook } from './streetSky'
 
 type Ticket = { part?: Prepared, resume?: () => void }
 // The ordinary geometry bakers are still busy. Use at most one additional
@@ -10,7 +11,10 @@ let busy = false
 const ahead = 8
 
 export function primeStreets(theme: StreetModel['theme']) {
-  if (!busy) primeWalls(theme)
+  if (!busy) {
+    primeWalls(theme)
+    if (typeof Worker !== 'undefined') primeStreetSky(theme)
+  }
 }
 
 export class StreetQueue {
@@ -18,11 +22,13 @@ export class StreetQueue {
   private cursor = 0
   private pending = 0
   private readonly designs: StreetModel[]
+  private readonly sky?: SkyBook
   private readonly tickets = new Map<StreetModel, Ticket>()
   private readonly inline = new Set<StreetModel>()
 
-  constructor(designs: StreetModel[]) {
+  constructor(designs: StreetModel[], sky?: SkyBook) {
     this.designs = designs
+    this.sky = sky
     if (!designs.length || busy || !patient() || typeof Worker === 'undefined' ||
       (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
     try {
@@ -56,7 +62,11 @@ export class StreetQueue {
         if (this.inline.delete(design)) continue
         this.pending++
         this.tickets.set(design, {})
-        this.worker.postMessage({ id, design })
+        // A subarray would clone the backing store for the entire city.
+        // Transfer just this drawing without detaching the live book.
+        const sky = this.sky?.get(design)?.slice()
+        if (sky) this.worker.postMessage({ id, design, sky }, [sky.buffer])
+        else this.worker.postMessage({ id, design })
       }
     } catch {
       this.failed()

@@ -9,6 +9,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { bed, bindSurface } from '../berths/foundations.ts'
 import { finish } from '../view/slices.ts'
 import { grid } from './field.ts'
+import { usesPlantLayer } from './standLayers.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -22,6 +23,15 @@ const hooks = registerHooks({
 const { stands } = await import('./stands.ts')
 const { createDeadwood } = await import('./deadwood.ts')
 hooks.deregister()
+
+test('only omit fallback draws supplied by the active lawn or nursery', () => {
+  for (const lawn of [true,false]) for (const stock of [true,false]) {
+    // A nonempty record in every source, with the old draw assignments.
+    const layers = [true, true, true, !lawn, !stock, !stock, true, !lawn, !lawn,
+      !lawn, !lawn, !stock, !stock, true, !stock, !stock]
+    assert.deepEqual(layers.map((_, i) => usesPlantLayer(i, lawn, stock)), layers)
+  }
+})
 
 function fixture(t) {
   const engine = new NullEngine()

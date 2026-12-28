@@ -16,6 +16,7 @@ import { airflowOf } from '../particles/airflow'
 import { canopyOf } from '../light/canopy'
 import { bareness, falls } from './fall'
 import { stride, type Grown, type Order } from './pack'
+import { gardenQueue } from './gardenQueue'
 
 // The trees around the camera, each with a body of its own. All of them share
 // one vertex buffer cut into slots, so a whole grove is one draw. Another
@@ -65,7 +66,12 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
   const crown = foliage && crowns(scene, foliage, slots, roots)
   const held: Slot[] = Array.from({ length: slots }, () => ({ id: -1, quads: 0, used: 0 }))
   const where = new Map<number, number>()
-  const asked = new Map<number, number>()
+  const asked = new Map<number, { slot: number; cancel: () => boolean }>()
+  function withdraw(keep?: ReadonlyMap<number, Near>) {
+    for (const [id, pending] of asked)
+      if (!keep?.has(id) && pending.cancel()) asked.delete(id)
+  }
+  let surveyed = false
   const arrivals: Grown[] = []
   /** Trees that fall or lie: the way, east and south, and the angle. */
   const leaning = new Map<number, readonly [number, number, number]>()
@@ -99,12 +105,14 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     /** Nearest first. Asks for what is missing, and forgets the longest unused. */
     want(list: Near[]) {
       clock++
+      surveyed = true
       const keep = list.slice(0, slots)
       // Only recycle slots together with the index list in show(). Installing
       // a worker reply into a still-drawn slot would use the previous tree's
       // index count and roots until the next batch of trees is presented.
-      if (arrivals.length) {
+      if (asked.size) {
         const wanted = new Map(keep.map((n) => [n.id, n]))
+        withdraw(wanted)
         let changed = false
         for (const g of arrivals) {
           asked.delete(g.id)
@@ -126,7 +134,8 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
         arrivals.length = 0
         if (changed) roots.update(table)
       }
-      const reserved = new Set(asked.values())
+      const reserved = new Set<number>()
+      for (const pending of asked.values()) reserved.add(pending.slot)
       for (const n of keep) {
         const s = where.get(n.id)
         if (s !== undefined) held[s].used = clock
@@ -140,11 +149,11 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
         if (oldest < 0) break
         const r = n.record,
           k = n.at
-        asked.set(n.id, oldest)
         reserved.add(oldest)
         const seed = r[k + 6]
         const whole = 72.347 * seed
-        hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world, leaves: foliage?.room, bare: falls[r[k + 7]] ? bareness(2.5 * dry(r[k + 7], r[k], r[k + 2]), seed) : 0 }, (g) => arrivals.push(g))
+        const cancel = hire.ask({ id: n.id, species: r[k + 7], x: r[k], z: r[k + 2], height: r[k + 3], fullness: 0.665 + 0.691 * (whole - Math.floor(whole)), fine, slot: oldest, quads: room, world, leaves: foliage?.room, bare: falls[r[k + 7]] ? bareness(2.5 * dry(r[k + 7], r[k], r[k + 2]), seed) : 0 }, (g) => arrivals.push(g))
+        asked.set(n.id, { slot: oldest, cancel: typeof cancel === 'function' ? cancel : () => false })
       }
     },
     /** Tips trees over, and stands all others up again. */
@@ -163,6 +172,10 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     },
     /** Only these are drawn, in this order. */
     show(ids: readonly number[], planted?: ReadonlyMap<number, number>) {
+      // An empty live list after want() is normal on a cold pass. Only a
+      // standalone clear (leaving the near layer) withdraws that survey.
+      if (!surveyed && !ids.length) withdraw()
+      surveyed = false
       // A herb cannot be felled. Use a negative tipping angle for the
       // first frame it shares with its card, unchanged across slot moves.
       if (planted) {
@@ -182,6 +195,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
     /** Leaves drawn at the moment. */
     leaves: () => crown?.shown() ?? 0,
     dispose() {
+      withdraw()
       buffer.dispose()
       roots.dispose()
       crown?.dispose()
@@ -289,24 +303,26 @@ function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: nu
   }
 }
 
-export type Gardener = { ask: (o: Order, done: (g: Grown) => void) => void; onArrival: () => void; stats: { grown: number; ms: number; worst: number }; dispose: () => void }
+export type Gardener = { ask: (o: Order, done: (g: Grown) => void) => (() => boolean) | void; onArrival: () => void; stats: { grown: number; ms: number; worst: number; queued: number; sent: number; cancelled: number }; dispose: () => void }
 export function gardener(): Gardener {
   const worker = new Worker(new URL('./gardener.worker.ts', import.meta.url), { type: 'module' })
-  const waiting: ((g: Grown) => void)[] = []
+  const queue = gardenQueue(o => worker.postMessage(o))
   const it: Gardener = {
-    stats: { grown: 0, ms: 0, worst: 0 },
-    ask(o, done) {
-      waiting.push(done)
-      worker.postMessage(o)
+    stats: {
+      grown: 0, ms: 0, worst: 0,
+      get queued() { return queue.queued },
+      get sent() { return queue.sent },
+      get cancelled() { return queue.cancelled },
     },
+    ask: queue.ask,
     onArrival: () => {},
-    dispose: () => worker.terminate(),
+    dispose() { queue.dispose(); worker.terminate() },
   }
   worker.onmessage = ({ data }: MessageEvent<Grown>) => {
+    if (!queue.receive(data)) return
     it.stats.grown++
     it.stats.ms += data.ms
     it.stats.worst = Math.max(it.stats.worst, data.ms)
-    waiting.shift()?.(data)
     it.onArrival()
   }
   return it

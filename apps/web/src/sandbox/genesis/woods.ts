@@ -10,7 +10,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
-import { across, bodyRoom, bundles, grownBit, handover, quadsFrom, tile } from './farview'
+import { across, bodyRoom, boughQuads, branchCell, bundles, grownBit, handover, mayShowWood, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
 import type { Ask } from './order.worker'
@@ -316,7 +316,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     const stream = new Buffer(engine, list, true, 2, false, true, true)
     mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
     mesh.setEnabled(false)
-    return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
+    return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0,
+      nearest2: Infinity, wood2: Infinity }
   }))
   const shaped = new Uint8Array(limbRoom)
   const material = make(rings[0].mesh)
@@ -327,7 +328,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     all = slots(bodyRoom)
   const asked = new Map<number, true>()
   const { worker } = study
-  const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0 }
+  const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
+    branchDraws: 0, untrimmedTriangles: 0 }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -473,8 +475,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     const visible = new Set<number>()
     const pixel = grain()
     const view = { sin: Math.sin(cone), cos: Math.cos(cone) }
+    const cellX = Math.round(x / branchCell) * branchCell, cellZ = Math.round(z / branchCell) * branchCell
     for (const r of rings) {
       r.shown = r.longest = 0
+      r.nearest2 = r.wood2 = Infinity
       r.dirty = false
     }
     // Cull the small resident table at the current pose. A turn or a late
@@ -510,6 +514,11 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (ring.list[ring.shown] !== entry) ring.dirty = true
       ring.list[ring.shown++] = entry
       ring.longest = Math.max(ring.longest, lengths[slot])
+      if (boughs) {
+        const horizontal2 = (table[k] - cellX) ** 2 + (table[k + 2] - cellZ) ** 2
+        ring.nearest2 = Math.min(ring.nearest2, horizontal2)
+        if (mayShowWood(table[4 * limbRoom + k + 3])) ring.wood2 = Math.min(ring.wood2, horizontal2)
+      }
       visible.add(id)
       // Fronds use the original flag. A bough names its live root so the
       // crown can read the exact same arrival frame as its leaf sprays.
@@ -517,19 +526,23 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     }
     for (const id of branches) if (!visible.has(id)) mark(id, 1, grown.has(id) ? 2 : 0)
     branches = visible
-    stats.branches = stats.triangles = 0
+    stats.branches = stats.triangles = stats.untrimmedTriangles = stats.branchDraws = 0
     for (const r of rings) {
       r.mesh.setEnabled(r.shown > 0)
       r.mesh.forcedInstanceCount = r.shown
       if (r.shown && (r.dirty || r.previous !== r.shown))
         r.stream.updateDirectly(r.list.subarray(0, r.shown), 0, undefined, true)
       r.previous = r.shown
-      // A plant told in pieces has one prefix of quads. Trees with leaf
-      // bunches repeat limbs to fill the whole distance-dependent ring.
-      const count = 6 * (r.per ? Math.min(r.quads, 4 + r.per * Math.max(0, r.longest - 1)) : r.quads)
-      if (r.shown) r.mesh.subMeshes[0].indexCount = count
+      if (!r.shown) continue
+      // Recompute even for unchanged slot lists. An approach can expose
+      // more sprays without changing the ring or any tree in it.
+      const full = r.per ? Math.min(r.quads, 4 + r.per * Math.max(0, r.longest - 1)) : r.quads
+      const count = r.per ? full : boughQuads(full, r.nearest2, r.wood2)
+      r.mesh.subMeshes[0].indexCount = 6 * count
+      stats.branchDraws++
       stats.branches += r.shown
-      stats.triangles += r.shown * count / 3
+      stats.triangles += r.shown * count * 2
+      stats.untrimmedTriangles += r.shown * full * 2
     }
   }
   const resident: Resident = { scene, world, stands, latest, bodies, limbs, all, near, table, shaped, lengths }
@@ -590,7 +603,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       latest.gaze.y = gaze.y
       latest.gaze.z = gaze.z
       sort()
-      const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
+      const now = [x / branchCell, y / branchCell, z / branchCell, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
       if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return

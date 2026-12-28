@@ -62,7 +62,7 @@ function meadow(t, cores = 4) {
     const [job] = jobs.splice(index, 1)
     job.worker.onmessage({ data: { chart: survey(job.task.survey), ms: 5 } })
   }
-  return { workers, jobs, writes, answer, update(x = 0, y = 8, ms = 30) {
+  return { scene, workers, jobs, writes, answer, update(x = 0, y = 8, ms = 30) {
     now += ms
     grass.update(x, y, x, 0.00085)
   } }
@@ -117,6 +117,40 @@ test('a smaller machine keeps one worker even on a sustained backlog', (t) => {
   update(0, 8, 500)
   answer()
   assert.equal(workers.length, 1)
+})
+
+for (const fineFirst of [true, false]) test('two lawn workers retain the best plot when ' +
+  (fineFirst ? 'fine' : 'coarse') + ' blades arrive first', (t) => {
+  const { jobs, answer, update, scene } = meadow(t, 8)
+  const center = level => jobs.find(({task}) => task.sow?.i === 0 && task.sow.j === 0 && task.sow.level === level)
+  const deliver = job => {
+    jobs.splice(jobs.indexOf(job),1)
+    const {id,level} = job.task.sow
+    const plot = { id, level, count: 1, blades: new ArrayBuffer(bladeBytes), ranks: new Uint32Array(33).fill(1) }
+    job.worker.onmessage({ data: { plot, ms: 3 } })
+  }
+  // Descend at the centre of the same square, keeping its first answer
+  // in flight as a second worker picks up the finer request.
+  update(2, 4.5)
+  for(let i=0; i<80 && !center(1); i++) answer()
+  const coarse = center(1)
+  assert.ok(coarse)
+  update(2, 1, 500)
+  answer()
+  const fine = center(0)
+  assert.ok(fine)
+  assert.notEqual(coarse.worker,fine.worker)
+  deliver(fineFirst ? fine : coarse)
+  const first = scene.getMeshByName('Lawn plot')
+  assert.equal(first.material.name,fineFirst ? 'Lawn 0' : 'Lawn 1')
+  deliver(fineFirst ? coarse : fine)
+  const shown = scene.getMeshByName('Lawn plot')
+  assert.equal(shown.material.name,'Lawn 0')
+  assert.equal(first.isDisposed(),!fineFirst)
+  if(fineFirst) assert.equal(first,shown)
+  update(2, 1)
+  assert.equal(center(0),undefined)
+  assert.ok(shown.isEnabled())
 })
 
 test('lawn and litter use the drawn tile in site coordinates in both renderers', (t) => {

@@ -113,7 +113,7 @@ const fixture = {
           code=replace(code,'const at=nextSurvey(', 'const at=globalThis.__surveyTrack?globalThis.__surveyTrack[current]?.slice(1):nextSurvey(')
           code=replace(code,'const settled=()=>{', 'const settled=()=>{ if(globalThis.__surveyTrack && globalThis.__surveyAt < globalThis.__surveyTrack[current]?.[0])return false;')
         }
-        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
+        code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditPlants:land?.plants,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
         if(values.sharpness){
@@ -126,10 +126,11 @@ const fixture = {
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,route,camera,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
-        code=replace(code,'  scene.render()',`
+        const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
+        code=replace(code,'  '+draw,`
           // The after-render builder can already have adopted a new survey
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
@@ -139,13 +140,13 @@ const fixture = {
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
-          scene.render()
+          ${draw}
         `)
         // The previous hook ran before the ready latch, omitting the
         // first exposed frame. Include overlays and the release turn.
         const marker='  // Populate the flight deck'
         if(code.includes(marker))code=replace(code,marker,sceneHook+'\n'+marker)
-        else code=replace(code,'          scene.render()','          scene.render()'+sceneHook)
+        else code=replace(code,'          '+draw,'          '+draw+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break

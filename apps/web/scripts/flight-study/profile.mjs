@@ -1,0 +1,104 @@
+// node scripts/flight-study/profile.mjs BUILD SITE NEW_DIR [--cpu] [--noise]
+// Collect submission and GPU work separately from the uninstrumented FPS runs.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { cpus, totalmem, platform } from 'node:os'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+import { recordProfile } from './profile-page.mjs'
+import { runRoutes } from './route.mjs'
+
+const flag={type:'boolean'}, string={type:'string'}
+const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
+  cpu:flag,noise:flag,skip:string,native:flag,plain:flag,steps:string,modes:string,monitor:flag,
+  width:string,warm:string,rate:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,
+}})
+if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
+mkdirSync(directory)
+const save=(name,obj)=>writeFileSync(join(directory,name+'.json'),JSON.stringify(obj))
+const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
+const args=['--enable-gpu','--mute-audio']
+if(values.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
+else if(platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
+let browser,watch
+try{
+  browser=await chromium.launch({channel:'chromium',args})
+  const width=Number(values.width??1280)
+  const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
+  const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),version:browser.version(),args,build,site,values}
+  save('host',host)
+  const failures=[]
+  page.on('pageerror',e=>failures.push(String(e).slice(0,500)))
+  page.on('crash',()=>failures.push('Crash'))
+  page.on('console',m=>{
+    if(/context lost|CONTEXT_LOST_WEBGL|INVALID_|gpu process|uncaught|error|framebuffer|shader failed/i.test(m.text()))
+      failures.push(m.text().slice(0,500))
+  })
+  if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip})
+  if(values.noise)await page.addInitScript((await import('./terrain-noise.mjs')).terrainNoise)
+  if(values.radiance)await page.addInitScript((await import('./terrain-radiance.mjs')).terrainRadiance)
+  if(values.targets)await page.addInitScript((await import('./terrain-targets.mjs')).terrainTargets,values.targets)
+  if(values.monitor){
+    const session=await browser.newBrowserCDPSession()
+    const samples=[]
+    let sampling=false
+    watch=setInterval(async()=>{
+      if(sampling)return
+      sampling=true
+      try{
+        const {processInfo}=await session.send('SystemInfo.getProcessInfo')
+        const sample={time:Date.now(),processes:processInfo.filter(p=>['GPU','renderer','browser'].includes(p.type)),
+          status:await page.evaluate(()=>{
+            const s=window.__flightStudy,f=s?.frames?.at(-1)
+            return [performance.now(),f?.i,s?.programs.length,f?.meshes,s?.events?.at(-1)?.[2],performance.memory?.usedJSHeapSize]
+          }).catch(()=>null)}
+        samples.push(sample)
+        save('status',samples)
+      }catch{}finally{sampling=false}
+    },650)
+  }
+  let session
+  if(values.cpu){
+    session=await page.context().newCDPSession(page)
+    await session.send('Profiler.enable')
+    await session.send('Profiler.setSamplingInterval',{interval:1000})
+    await session.send('Profiler.start')
+  }
+  const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
+    modes:(values.modes||'timed,zoom').split(','),steps:Number(values.steps??120),rate:Number(values.rate??30),
+    warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,
+    every:values.every==null?undefined:Number(values.every),saveShot:({index,png},mode)=>{
+      const file=mode+'-'+index+'.png'
+      writeFileSync(join(directory,file),Buffer.from(png,'base64'))
+      return file
+    }})
+  if(watch)clearInterval(watch)
+  save('failures',failures)
+  if(session){
+    const result=await session.send('Profiler.stop').catch(()=>undefined)
+    if(result)save('cpu',result.profile)
+  }
+  for(const log of logs){
+    save(log.mode,log)
+    console.log(log.mode,log.errors.slice(0,2),log.issues,Math.round(log.ready),log.frames.length)
+    if(log.errors.length)process.exitCode=1
+  }
+  const trace=await page.evaluate(async()=>{
+    for(let i=0;i<3;i++){
+      await new Promise(r=>requestAnimationFrame(r))
+      window.__studyPoll?.()
+    }
+    const assets=performance.getEntriesByType('resource').map(({name,startTime,responseEnd,encodedBodySize})=>
+      [name.split('/').at(-1),startTime,responseEnd,encodedBodySize])
+    return {...window.__flightStudy,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,assets}
+  }).catch(e=>({failure:String(e)}))
+  save('trace',trace)
+  if(trace.failure||values.noise&&(!trace.noise?.replaced||trace.noise.candidates!==trace.noise.replaced))process.exitCode=1
+  console.log(JSON.stringify({frames:trace.frames?.length,queries:trace.gpu?.length,programs:trace.programs?.length,disjoint:trace.disjoint,
+    noise:trace.noise,failures:failures.slice(0,2),failure:trace.failure}).slice(0,800))
+}finally{
+  clearInterval(watch)
+  await browser?.close()
+  await server.close()
+}

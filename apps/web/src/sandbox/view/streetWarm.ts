@@ -28,6 +28,11 @@ function* library(theme: PortTheme): Generator<Drawing> {
   }
 }
 
+// The release bake uses this exact queue and transfer limit to avoid
+// shipping a second copy of the lighting for the speculative prefix.
+export { library as warmLibrary }
+export const warmLimit = 96 * 1024 * 1024
+
 function key(d: Drawing) {
   if ('section' in d) return d.theme + '/' + d.section
   if ('basin' in d) return [d.theme, 'basin', d.basin, d.layer].join('/')
@@ -69,7 +74,7 @@ export function primeWalls(theme: PortTheme) {
   }
   worker.onerror = worker.onmessageerror = close
   try {
-    for (const [id, design] of plans.entries()) worker.postMessage({ id, design, limit: 96 * 1024 * 1024 })
+    for (const [id, design] of plans.entries()) worker.postMessage({ id, design, limit: warmLimit })
   } catch { close() }
 }
 

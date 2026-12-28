@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { cycleCamera, navigation, stops, updateFlightCamera } from '../src/sandbox/view/navigation.ts'
+
+test('a pending drag moves the current lens and does not advance inertia twice', () => {
+  const engine = new NullEngine()
+  try {
+    const scene = new Scene(engine)
+    const eye = new ArcRotateCamera('flight', 2, 1, 45, Vector3.Zero(), scene)
+    let updates = 0
+    eye.onAfterCheckInputsObservable.add(() => updates++)
+    eye.movement.rotationAccumulatedPixels.x = 110
+    const before = eye.alpha
+    const earlyCamera = updateFlightCamera(eye)
+    const lens = eye.alpha
+    assert.notEqual(lens, before)
+    scene.render(!earlyCamera)
+    assert.equal(eye.alpha, lens)
+    assert.equal(updates, 1)
+    // Recentring the flight camera clears the previous drag.
+    eye.inertialAlphaOffset = eye.inertialBetaOffset = 0
+    eye.alpha = before
+    scene.render(!updateFlightCamera(eye))
+    assert.equal(eye.alpha, before)
+    assert.equal(updates, 2)
+    const other = new ArcRotateCamera('mirror', 3, 1, 40, Vector3.Zero(), scene)
+    scene.activeCamera = other
+    assert.equal(updateFlightCamera(eye), false)
+    scene.activeCamera = eye
+    scene.activeCameras = [eye, other]
+    assert.equal(updateFlightCamera(eye), false)
+    assert.equal(updates, 2)
+  } finally {
+    engine.dispose()
+  }
+})
+
+test('successive camera commands resolve against the requested band before it appears', () => {
+  const rig = navigation()
+  assert.equal(cycleCamera('track', rig.targetBand, 'forest'), 'pilot')
+  rig.go(stops.cockpit)
+  rig.step(1 / 15)
+  assert.equal(rig.band, 'ship')
+  assert.equal(cycleCamera('track', rig.targetBand, 'forest'), 'chase')
+  rig.go(stops.ship)
+  assert.equal(cycleCamera('chase', rig.targetBand, 'forest'), 'track')
+  assert.equal(cycleCamera('chase', rig.targetBand, 'station'), 'station')
+  assert.equal(cycleCamera('chase', rig.targetBand, 'landing'), 'range')
+  assert.equal(cycleCamera('station', rig.targetBand, 'station'), 'track')
+  assert.equal(cycleCamera('range', rig.targetBand, 'landing'), 'track')
+})
+
+test('double C keeps chase on either side of the cockpit crossing at slow and fast frame rates', () => {
+  for (const hz of [15, 30, 60, 120]) for (const start of [1.72, 2, 3]) {
+    for (const delay of [0, 0.08, 0.18, 0.25, 0.5, 1]) {
+      const rig = navigation(start)
+      let camera = 'track'
+      const step = () => {
+        const prior = rig.band
+        rig.step(1 / hz)
+        if (prior === rig.band) return
+        if (rig.band === 'cockpit') camera = 'pilot'
+        else if (camera === 'pilot') camera = 'track'
+      }
+      rig.go(stops.cockpit)
+      for (let i = 0; i < Math.round(hz * delay); i++) step()
+      camera = cycleCamera(camera, rig.targetBand, 'forest')
+      rig.go(stops.ship)
+      for (let i = 0; i < 3 * hz; i++) step()
+      assert.equal(camera, 'chase', JSON.stringify({ hz, start, delay }))
+      assert.equal(rig.band, 'ship')
+    }
+  }
+})
+
+test('a reversal before crossing into another mode never visits the cancelled mode', () => {
+  for (const [target, boundary] of [['cockpit', 1.48], ['orbit', 3.54]]) {
+    const rig = navigation()
+    rig.go(stops[target])
+    for (let i = 0; i < 240 && Math.abs(rig.level - boundary) > 0.024; i++) rig.step(1 / 120)
+    assert.ok(Math.abs(rig.level - boundary) <= 0.024)
+    assert.equal(rig.band, 'ship')
+    assert.equal(rig.targetBand, target)
+    const last = Math.abs(rig.level - stops.ship)
+    rig.go(stops.ship)
+    rig.step(1 / 15)
+    assert.ok(Math.abs(rig.level - stops.ship) < last)
+    for (let i = 0; i < 90; i++) assert.equal(rig.step(1 / 30).band, 'ship')
+    assert.equal(rig.level, stops.ship)
+  }
+})
+
+test('wheel detents, immediate restoration and reduced motion share the requested destination', () => {
+  const rig = navigation(stops.distant)
+  for (let k = 0; k < 5; k++) rig.scroll(160)
+  assert.equal(rig.targetBand, 'orbit')
+  assert.equal(rig.band, 'ship')
+  assert.equal(rig.step(1 / 60, true).band, 'orbit')
+  rig.go(stops.maneuver, true)
+  assert.equal(rig.targetBand, 'maneuver')
+  assert.equal(rig.band, 'maneuver')
+  rig.go(stops.cockpit)
+  assert.equal(rig.targetBand, 'cockpit')
+  assert.equal(rig.step(1 / 60, true).band, 'cockpit')
+})

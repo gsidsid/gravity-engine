@@ -32,6 +32,13 @@ const { roofline } = await import('../src/sandbox/urban/horizon.ts')
 const { cutPromenades } = await import('../src/sandbox/urban/moorings.ts')
 const { hallFor } = await import('../src/sandbox/citykit/showrooms/survey.ts')
 const { isConstruction } = await import('../src/sandbox/citykit/buildsites/survey.ts')
+const { warmLibrary, warmLimit } = await import('../src/sandbox/view/streetWarm.ts')
+const { drawStock, stockBuffers } = await import('../src/sandbox/view/streetStock.ts')
+const { skyKey, writeStreetSky } = await import('../src/sandbox/view/streetSky.ts')
+const { bakeVisibility } = await import('../src/sandbox/vessel/occlusion.ts')
+const { supplySky } = await import('../src/sandbox/vessel/buffers.ts')
+const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
+const { finish } = await import('../src/sandbox/view/slices.ts')
 hooks.deregister()
 
 const digest = bytes => createHash('sha256').update(bytes).digest('base64')
@@ -44,7 +51,50 @@ function publish(name, data) {
   renameSync(staging, dir + name)
 }
 
-const files = {}
+// Preserve the precision used by shellBuffers. The sky result first
+// enters a Float32 colour buffer, before any height or material factors.
+function skyChannel(works) {
+  works.fit()
+  const { pos, norm, tint } = works.g.content()
+  bakeVisibility(pos, works.g.idx, norm, tint, 30)
+  const sky = new Float32Array(pos.length / 3)
+  for (let i = 0; i < sky.length; i++) sky[i] = tint[4 * i + 3]
+  return sky
+}
+
+function streetBook(theme) {
+  const records = new Map()
+  // Replay the actual transfer limit, including terminal and basin parts.
+  // The first part which doesn't fit and all later walls use ordinary
+  // assembly. Do not ship the prefix already handled by the early worker.
+  let bytes = 0
+  for (const design of warmLibrary(theme)) {
+    const works = drawStock(design)
+    const sky = 'family' in design ? skyChannel(works) : undefined
+    if (bytes <= warmLimit) {
+      supplySky(works.g, sky)
+      const part = finish(prepareWorks(works, false, true))
+      for (const buffer of stockBuffers(part)) bytes += buffer.byteLength
+    }
+    if (sky && bytes > warmLimit) records.set(skyKey(design), sky)
+  }
+  const walls = records.size
+  // The full set of level-zero drawings is small and independent of seed.
+  // A construction site or showroom keeps its reserved plot dimensions.
+  for (let family = 0; family < familyLimit; family++) {
+    for (let variant = 0; variant < 4; variant++) {
+      const shared = (family >= 82 && family < 90) || hallFor(family, variant) || isConstruction(family, variant)
+      if (!dimensions(family, shared ? 0 : variant)) continue
+      const design = { family, variant, level: 0, theme }
+      records.set(skyKey(design), skyChannel(drawStock(design)))
+    }
+  }
+  const data = gzipSync(Buffer.from(writeStreetSky(theme, records)), { level: 6 })
+  console.log('Baked', theme, walls, 'street walls and', records.size - walls, 'profiles, sky bytes', data.length)
+  return data
+}
+
+const files = {}, skies = {}
 for (const theme of ['ice', 'badlands', 'alpine']) {
   const sheet = album(), views = []
   for (let f = 0; f < familyLimit; f++) {
@@ -62,5 +112,8 @@ for (const theme of ['ice', 'badlands', 'alpine']) {
   files[theme] = digest(data)
   console.log('Baked', theme, views.filter(Boolean).length, 'skyline profiles, bytes', data.byteLength)
   publish('elevations-' + theme + '.bin', data)
+  const sky = streetBook(theme)
+  skies[theme] = digest(sky)
+  publish('street-sky-' + theme + '.bin', sky)
 }
-publish('elevations.json', JSON.stringify({ sources, files }))
+publish('elevations.json', JSON.stringify({ sources, files, skies }))

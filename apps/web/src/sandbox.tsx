@@ -10,6 +10,7 @@ import { Arrivals } from './sandbox/berths/landing'
 import { finalApproach } from './sandbox/berths/final'
 import { access, dockTime, serviceFrame } from './sandbox/berths/operations'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react'
 import { Aperture,ArrowDown,ArrowUp,Box,ChevronDown,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
 import '@fontsource-variable/inter'
@@ -18,6 +19,7 @@ import './sandbox.css'
 import './sandbox/flightdeck/flightdeck.css'
 import {HullEditor} from './sandbox/shipyard'
 import type {Camera,Display} from './sandbox/view/scene'
+import {watchGraphics,type GraphicsRetry} from './sandbox/view/recovery'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
 import {worldFor} from './sandbox/simulation/worlds'
@@ -32,7 +34,7 @@ import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
 import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
-import {stops,type Band} from './sandbox/view/navigation'
+import {cycleCamera,stops,type Band} from './sandbox/view/navigation'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
 import {Key,Flights,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
 
@@ -124,8 +126,9 @@ function App(){
  const [saved,save]=useState(readSave)
  const [hide,cinema]=useState(false),[isFull,full]=useState(false),[audio,mute]=useState(true)
  const [error,fail]=useState(''),[ready,show]=useState(false)
+ const [screenKey,newScreen]=useState(0),[graphics,retryGraphics]=useState<GraphicsRetry>()
  const [notice,signal]=useState<keyof typeof notices|null>(null)
- const mission=setup.mission,land=mission==='landing'
+ const mission=setup.mission
  const craft=tick?.craft,fuel=craft?.state.fuel_kg??setup.fuel,air=airAt(tick)
  const hit=stopped(tick)
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
@@ -423,13 +426,17 @@ function App(){
    if(program?.automatic){cancel();return}
    point(!steering);sas(true);pause(false)
  }
+ function targetBand(){
+   // The workshop and lab retain the last flight lens while it is hidden.
+   return (flight||map)&&ui.current?ui.current.targetBand:'ship'
+ }
  function nextCamera(){
-   const sequence:Camera[]=['track','pilot','chase']
-   if(land)sequence.push('range')
-   if(mission==='station')sequence.push('station')
-   const next=sequence[(sequence.indexOf(cam)+1)%sequence.length]
-   if(next==='pilot'||cam==='pilot')ui.current?.navigate(next==='pilot'?stops.cockpit:stops.ship)
-   if(next!=='pilot')setCam(next)
+   const target=targetBand()
+   const next=cycleCamera(control.current.cam,target,mission)
+   if(next==='pilot'){ui.current?.navigate(stops.cockpit);return}
+   if(target!=='ship')ui.current?.navigate(stops.ship)
+   control.current.cam=next
+   setCam(next)
  }
  async function fullscreen(){
    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
@@ -641,11 +648,7 @@ function App(){
     // of those are not kept elsewhere. So the scene is built again, while the
     // flight waits. It then goes on by itself, unless the pilot had paused it.
     // This listener comes before the engine's own.
-    const screen=canvas.current!
-    let losses=0,lastLoss=-Infinity
-    const lost=(e:Event)=>{
-     // Without this the browser would not give the graphics back.
-     e.preventDefault()
+    const interrupt=()=>{
      // Keys are let go. What the pilot switched on stays on, because the flight
      // goes on by itself once the scene is back.
      const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
@@ -655,30 +658,27 @@ function App(){
      // Ground and plants keep arriving, and nothing can be made of them now.
      const last=ui.current;ui.current=null
      try{last?.dispose()}catch(e){fail(String(e))}
-     screen.dataset.state='lost'
     }
-    const regain=(e:Event)=>{
-     e.stopImmediatePropagation()
-     // Only losses in quick succession are a loop that has to end.
-     const now=performance.now()
-     if(now-lastLoss>120_000)losses=0
-     lastLoss=now
-     if(++losses>3){fail('Graphics were interrupted several times');return}
+    const connect=(resuming=false)=>{
+     const next=mount()
      try{
-      screen.dataset.state='loading'
-      const next=ui.current=mount()
       if(orders.current)next.control(orders.current)
       if(latest.current)next.observe(latest.current)
-      const c=control.current
-      const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
-      if(level!==stops.ship)next.navigate(level,true)
-     }catch(e){fail(String(e))}
+      if(resuming){
+       const c=control.current
+       const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
+       if(level!==stops.ship)next.navigate(level,true)
+      }
+      ui.current=next
+     }catch(e){next.dispose();throw e}
     }
-    screen.addEventListener('webglcontextlost',lost);screen.addEventListener('webglcontextrestored',regain)
-    unhook=()=>{screen.removeEventListener('webglcontextlost',lost);screen.removeEventListener('webglcontextrestored',regain)}
-    const next=ui.current=mount()
-    if(orders.current)next.control(orders.current)
-    if(latest.current)next.observe(latest.current)
+    unhook=watchGraphics(canvas.current!,interrupt,()=>connect(true),()=>{
+     // Only a manual retry needs a new canvas. Keep the simulator and
+     // its latest sample, the pilot's inputs and the rest of the HUD.
+     flushSync(()=>newScreen(k=>k+1))
+     return canvas.current!
+    },retryGraphics)
+    connect()
     }).catch(e=>{if(present)fail(String(e))})
    }catch(e){fail(String(e))}
    return ()=>{
@@ -726,8 +726,11 @@ function App(){
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
    if(panel==='missions')return
-   if(e.code==='KeyM'||e.code==='Digit2'){switchView(map?'flight':'map');return}
-   if(e.code==='KeyV'){switchView('flight',!local,local?stops.cockpit:stops.maneuver);return}
+   if(e.code==='KeyM'||e.code==='Digit2'){switchView(targetBand()==='orbit'?'flight':'map');return}
+   if(e.code==='KeyV'){
+     const open=targetBand()!=='maneuver'
+     switchView('flight',open,open?stops.maneuver:stops.cockpit);return
+   }
    if(e.code==='Digit1'){switchView('flight');return}
    if(e.code==='Digit3'){switchView('hangar');return}
    if(e.code==='Digit4'){switchView('entry');return}
@@ -788,7 +791,7 @@ function App(){
    data-program={program?issued?'auto':'manual':'none'} data-path={course?'active':spec.path?'path':'impulse'} data-epoch={spec.at} data-rate={actualRate} data-dv={spec.dv.join(',')}
    onPointerDownCapture={e=>{unlock();if((e.target as Element).closest('button'))sound.current?.click()}}
    onClickCapture={e=>{if(e.detail>0)(e.target as HTMLElement).closest('button')?.blur()}}>
-  <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
+  <canvas id="space" key={screenKey} ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
     e.preventDefault()
     if(flying&&!hit&&!panel&&tick?.systems){
       const part=ui.current?.partAt(e.clientX,e.clientY)
@@ -830,7 +833,7 @@ function App(){
    <div className="instruments">
     {!flying&&<Key label="Flight" onClick={()=>switchView('flight')}><Plane/></Key>}
     {!map&&<Key label="Orbit" onClick={()=>switchView('map')}><Orbit/></Key>}
-    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(cam==='pilot'?stops.ship:stops.cockpit)}><Scan/></Key>}
+    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(targetBand()==='cockpit'?stops.ship:stops.cockpit)}><Scan/></Key>}
     {!planning&&!yard&&<Key label="Shipyard" onClick={()=>switchView('hangar')}><Box/></Key>}
     {!planning&&!study&&<Key label="Thermal lab" onClick={()=>switchView('entry')}><Flame/></Key>}
     <Key label="Instruments" active={panel==='options'} onClick={()=>popup('options')}><Ellipsis/></Key>
@@ -894,7 +897,12 @@ function App(){
      {notice==='saved'?<SaveIcon/>:notice==='complete'||notice==='goal'?<Check/>:notice==='window'?<Flame/>:<TriangleAlert/>}{notices[notice]}</div>}
    {panel==='missions'&&<Flights mission={mission} load={(m,seed)=>reset(nextSetup(setup,m,seed))} close={dismiss}/>}
   </div>
-  {error?<div className="fault" role="alert">{error}<button onClick={()=>location.reload()}><RotateCcw/></button></div>:!ready?<div className="loading" aria-label="Loading"><Orbit/></div>:null}
+  {error?<div className="fault" role="alert">{error}<button onClick={()=>location.reload()}><RotateCcw/></button></div>
+    :graphics?<div className="fault recovery" role="status">
+      <strong>{graphics.reason}</strong>
+      <span>Your flight is paused. You can retry without losing progress.</span>
+      <button onClick={graphics.retry}><RotateCcw size={16}/>Retry graphics</button>
+    </div>:!ready?<div className="loading" aria-label="Loading"><Orbit/></div>:null}
  </main>
 }
 const appRoot=createRoot(document.getElementById('root')!)

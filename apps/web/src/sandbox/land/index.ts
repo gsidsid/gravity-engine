@@ -262,6 +262,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
+          ...(climate === 'DUNE_TILE' ? ['#define WARM_TILE'] : []),
           ...(climate ? ['#define ' + climate] : []),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
@@ -340,7 +341,9 @@ export function createLand(
       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
     const middle = 4 * Math.floor(geometry.state.length / 8)
     const warm = geometry.state[middle + 3] >= 155 / 255 && geometry.mineral[middle + 2] === 0
-    program = { climate: warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
+    const dune = warm && geometry.state[middle + 2] >= 116 / 255 &&
+      geometry.state[middle] < .02 && geometry.burnt[middle] < .02 && geometry.climate[middle + 3] < .015
+    program = { climate: dune ? 'DUNE_TILE' : warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
   }
   const variant = program
   const alternate = variant && {

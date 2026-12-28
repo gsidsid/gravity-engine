@@ -6,7 +6,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { branchEnd, branchSurvey, handover } from '../src/sandbox/genesis/branchSurvey.ts'
 import { pack } from '../src/sandbox/genesis/far.ts'
-import { bunchesAt, quadsFrom } from '../src/sandbox/genesis/farview.ts'
+import { boughQuads, branchCell, bunchesAt, mayShowWood, quadsFrom } from '../src/sandbox/genesis/farview.ts'
+import { falls } from '../src/sandbox/genesis/fall.ts'
+import { grown, natives, organs } from '../src/sandbox/genesis/natives.ts'
 import { order } from '../src/sandbox/genesis/order.ts'
 
 const hooks = registerHooks({
@@ -24,6 +26,36 @@ hooks.deregister()
 const pixel = 2 * Math.tan(0.73 / 2) / (1080 * (2 / 3))
 const gaze = { x: 0, y: 0, z: 1 }
 const eye = { x: 0, y: 0, z: 0, gaze, cone: 0.8, pixel }
+
+test('the remaining bough prefix covers all nondegenerate shader quads across the whole view cell', () => {
+  for (const [i,s] of natives.entries()) {
+    if (s.form !== 'boughs') continue
+    for (const dry of [0,.4]) {
+      const species = Math.fround(i+dry)
+      const broad = species > 2.5 && !(species > grown-.5 && s.leaf===organs.needles)
+      assert.equal(mayShowWood(species), broad || falls[i])
+    }
+  }
+  // The branch shader snaps only Y. A level view is the shortest
+  // possible distance even if terrain, altitude and lens all change.
+  const edge = branchCell / Math.sqrt(2)
+  for (let i=0;i<4000;i++){
+    const horizontal=i/16
+    for (const lean of [-edge,0,edge]) for(const rise of [0,7,50]) {
+      const d=Math.fround(Math.hypot(horizontal+lean,rise))
+      const sprays=Math.ceil(Math.max(36,Math.fround(340*Math.min(1,Math.fround((44/d)**1.6)))))
+      for(const broad of [false,true]) {
+        const need=4+sprays+(broad&&d<130?40:0)
+        const got=boughQuads(384,horizontal**2,broad?horizontal**2:Infinity)
+        assert.ok(got>=need&&got<=384)
+        assert.equal(boughQuads(80,horizontal**2,broad?horizontal**2:Infinity),Math.min(80,got))
+      }
+    }
+  }
+  // A nearby evergreen and a slightly more distant bare tree share a draw.
+  assert.equal(boughQuads(384,20**2,90**2),384)
+  assert.equal(boughQuads(384,20**2,220**2),344)
+})
 
 test('branch scale follows projected tree height, keeping the old near forms and distant sprays', () => {
   assert.equal(branchEnd(2, pixel), handover.far[1])
@@ -113,6 +145,23 @@ test('an asynchronous branch replaces its own crown only while drawn, including 
   assert.equal(arrival, 47)
   assert.equal(flag, 3)
   assert.equal(forest.stats.triangles, 80)
+  // The same occupied slot and distance ring must grow back on approach.
+  const triangles = (z, cone = .8) => {
+    forest.update(0, 0, z, gaze, cone)
+    assert.equal(forest.stats.branchDraws, 1)
+    const shown = forest.meshes.filter(m=>m.isEnabled())
+    assert.equal(shown.length,1)
+    assert.equal(shown[0].subMeshes[0].indexCount/3,forest.stats.triangles)
+    return forest.stats.triangles
+  }
+  const fewer = triangles(135)
+  const full = forest.stats.untrimmedTriangles
+  assert.ok(fewer < full)
+  assert.equal(triangles(137.4,.48),fewer)
+  assert.ok(triangles(160,.95)>fewer)
+  assert.equal(forest.stats.untrimmedTriangles,full)
+  assert.equal(triangles(135),fewer)
+  assert.equal(triangles(0),80)
   face(-1)
   assert.equal(flag, 0)
   face(1)

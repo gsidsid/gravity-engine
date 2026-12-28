@@ -204,6 +204,10 @@ b,strong {font-weight:500}
 .loading svg {color:var(--ice);width:39px;height:39px;stroke-width:1;animation:rotate 2s linear infinite}
 @keyframes rotate {to {rotate:360deg}}
 .fault{place-content:center;gap:16px;color:var(--warm)}
+.recovery{padding:24px;text-align:center;background:#01070d}
+.recovery span{color:#e6f5f6}
+.recovery button{display:flex;gap:10px;align-items:center;padding:12px 16px;border:1px solid currentColor;border-radius:5px;color:var(--ice)}
+.recovery button:hover{background:#a1f5f41a}
 .flights{display:grid;grid-auto-rows:minmax(0,1fr);width:min(90vw,154vh,1680px);height:min(52vw,86vh,955px);gap:4px}
 .flight-strip{display:flex;gap:4px;min-height:0}
 .flight-tile{position:relative;min-width:0;min-height:0;flex:1}

@@ -6,7 +6,8 @@ import { smooth } from './exact.ts'
 import { kindsGLSL } from './kinds.ts'
 import { needleOf } from './leafage.ts'
 import { bunches, fields, flecked, lighted } from './leafview.ts'
-import { natives, organs } from './natives.ts'
+import { grown, natives, organs } from './natives.ts'
+import { falls } from './fall.ts'
 import { cuts, finer, skinned } from './spray.ts'
 import { branchGLSL, handover } from './branchSurvey.ts'
 
@@ -27,9 +28,29 @@ export const bodyRoom = tile.across * tile.down
 /** Bunches of leaves on a tree made of branches: how many up to `from` metres,
  * and how fast they get fewer and larger after that. */
 const kept = { most: 340, from: 44, power: 1.6, least: 36 } as const
+const wood = { until: 130, strips: 40 } as const
 export const bunchesAt = (d: number) => Math.max(kept.least, kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power))
 /** Quads for the trunk, and for a tree from `d` metres on. */
 export const quadsFrom = (d: number) => 4 + (d < 190 ? 40 : 0) + Math.ceil(bunchesAt(d))
+
+// Only evergreen needles can never satisfy broad || leafAway>.3, see
+// kindBroad and kindBare in kinds.ts. Always keep the wood of larches.
+const evergreen = natives.map((s, i) => !falls[i] && (i < grown ? i < 3 : s.leaf === organs.needles))
+export const mayShowWood = (species: number) => !evergreen[Math.round(species)]
+export const branchCell = 5
+// The current eye may move to any corner of the retained view cell.
+// Add two metres for float conversion and subtraction in chart space.
+const guard = branchCell * Math.SQRT1_2 + 2
+/** The limb shader measures from landPoint(origin). Snapping a root or
+ * following a new terrain tile changes only its Y, so use the nearest
+ * horizontal range to the whole cell. All four corners after this
+ * prefix collapse to the same point. Keep a spare spray for GLSL pow. */
+export function boughQuads(capacity: number, nearest2: number, wood2: number) {
+  if (!Number.isFinite(nearest2)) return capacity
+  const strips = wood2 < (wood.until + guard) ** 2 ? wood.strips : 0
+  const sprays = Math.min(kept.most, 1 + Math.ceil(bunchesAt(Math.sqrt(nearest2) - guard)))
+  return Math.min(capacity, 4 + strips + sprays)
+}
 
 /** Set on a branch slot only when the grown form is in this draw list. */
 export const grownBit = 32768
@@ -135,7 +156,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     // The branches themselves show between broad leaves, then their leaves.
     // All wood strips have finished fading by 130 m. At long range
     // use their slots for sprays and keep the full shape of the crown.
-    int wood=d<130.&&(broad||leafAway>.3)?min(40,count-1):0;
+    int wood=d<${wood.until}.&&(broad||leafAway>.3)?min(${wood.strips},count-1):0;
     bare=c<wood;
     if(count<2||c>=wood+${kept.most})return;
     nth=c-wood;i=bare?1+c:1+nth%(count-1);

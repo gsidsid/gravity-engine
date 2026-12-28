@@ -7,7 +7,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Prepared } from '../port/prepared'
 import { readyAsCopies } from '../view/rehearse'
 import type { Prototype } from './batches'
-import { Placements } from './placements'
+import { Placements, type Source } from './placements'
 
 type Group = { first: Prepared, model: Prototype, placements: Placements }
 function same(a: ArrayLike<number>, b: ArrayLike<number>) {
@@ -23,7 +23,7 @@ function same(a: ArrayLike<number>, b: ArrayLike<number>) {
  * The daylight survey keeps every footprint, independently of the draw. */
 export function facades(
   root: TransformNode, material: StandardMaterial, templates: Uint16Array,
-  stakes: Float32Array, slots: Uint32Array, horizon: (Placements | undefined)[],
+  stakes: Source, slots: Uint32Array, horizon: (Placements | undefined)[],
 ) {
   const scene = root.getScene(), engine = scene.getEngine(), caps = engine.getCaps()
   if (engine.version !== 2 || engine.isWebGPU || !caps.textureFloat || !caps.maxVertexTextureImageUnits ||

@@ -6,6 +6,14 @@ import type { Shell } from './geometry'
 const large = 9000
 const baking = new WeakMap<Shell, Ticket>()
 
+/** A fixed drawing can arrive with its exact sky channel already baked.
+ * Only for plain shells. collect() writes alpha, then the colour buffer
+ * rounds it to Float32 before prepareWorks uses it for lighting. */
+export function supplySky(shell: Shell, sky?: Float32Array) {
+  if (sky && sky.length === shell.pos.length / 3 && !baking.has(shell))
+    baking.set(shell, { done: { sky, light: undefined } })
+}
+
 /** Start baking on another thread, once every vertex is in place. */
 export function bakeShell(shell: Shell, hardware = false) {
   if (baking.has(shell)) return

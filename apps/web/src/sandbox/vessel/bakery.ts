@@ -15,7 +15,7 @@ export type Bake = {
 }
 /** `sky` is the fourth channel of the colours. */
 export type Baked = { id: number; sky: Float64Array; light: Light }
-export type Ticket = { done?: Baked; failed?: boolean; resume?: () => void }
+export type Ticket = { done?: { sky: Float64Array | Float32Array; light: Light }; failed?: boolean; resume?: () => void }
 
 /** Seconds without work after which the threads end. */
 const idle = 5

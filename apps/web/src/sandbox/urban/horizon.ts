@@ -9,6 +9,7 @@ import { metal } from '../port/metalwork'
 import type { V } from '../vessel/geometry'
 import type { Streets } from './batches'
 import { roofStudy } from './daylight/relief'
+import { WardEnvelope } from '../view/wardEnvelope'
 import { addressModel } from './models'
 
 // A sector only selects streets for drawing. Its boundaries have no effect
@@ -16,14 +17,14 @@ import { addressModel } from './models'
 const width=1536
 const steps=18
 type Sector={x:number,z:number,low:number,high:number,streets:number[],special:number[],
-  bridges:number[],galleries:number[],nearest:number,whole:boolean}
+  bridges:number[],galleries:number[],nearest:number,whole:boolean,envelope:WardEnvelope}
 export function districts(){
  const squares=new Map<number,Sector>()
  function at(x:number,y:number,z:number,lo:number,hi:number){
    const col=Math.floor(x/width),row=Math.floor(z/width),key=col*65536+row
    let zone=squares.get(key)
    if(!zone){
-     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],galleries:[],nearest:0,whole:false}
+     zone={x:(col+.5)*width,z:(row+.5)*width,low:y-lo,high:y+hi,streets:[],special:[],bridges:[],galleries:[],nearest:0,whole:false,envelope:new WardEnvelope()}
      squares.set(key,zone)
    }
    zone.low=Math.min(zone.low,y-lo)

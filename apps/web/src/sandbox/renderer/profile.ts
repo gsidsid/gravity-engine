@@ -27,8 +27,12 @@ export const paneInputs = `
       flat varying vec3 paneFace;
       flat varying vec2 paneDirection;
     #else
-      attribute vec4 pane;
-      attribute vec3 paneRise;
+      #ifdef WALL_PANES
+        attribute vec4 wallPane;
+      #else
+        attribute vec4 pane;
+        attribute vec3 paneRise;
+      #endif
       flat varying vec3 paneFace,paneAcross,paneUp;
     #endif
   #endif`
@@ -54,6 +58,12 @@ export const paneVertex = `
         ${instanceRoom}
       }
     #else
+      #ifdef WALL_PANES
+        // Restore the two original vectors before any lengths or transforms.
+        // Keep full component lighting, including non-unit Float32 yaw.
+        vec4 pane=vec4(wallPane.x,0.,wallPane.zw);
+        vec3 paneRise=vec3(0.,wallPane.y,0.);
+      #endif
       paneFace=vec3(pane.w,length(pane.xyz),length(paneRise));
       // A helper lane beside a wall can sample the neighbouring atlas
       // sheet. Never feed normalize(0) into the roughness derivatives.
