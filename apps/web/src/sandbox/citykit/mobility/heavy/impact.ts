@@ -5,6 +5,8 @@ import { type Car, lamps, sides, seal, iron, steel, alloy } from '../../../urban
 import { brake, diode } from '../../../motorpool/shop'
 import { type Section, end, insert, grit, amber, oil, pin, shell, tail, vent, hydraulic } from './form'
 import { loadBrow } from './pressingReefer'
+import { formed } from './drawbarForm'
+import { foot } from './drawbarShield'
 
 // These lamps use the surveyed stop, turn and spill points on both
 // bumpers. The reflectors and contact faces stay proud of the seals.
@@ -21,13 +23,15 @@ function lamp(b:Car,s:number,q:number) {
   const station:V=[q*x,y,z]
   const u=q*s
   const flare=model===1?.058:model===2?.097:.083
-  shell(b,m,[
+  const bucket:Section[]=[
     [-.229,K+flare,-.127,.153,.048,.043,u*.032],
     [-.136,K+flare+.022,-.147,.169,.052,.054,u*.046],
     [-.091,K+.063,-.144,.155,.051,.048,u*.034],
     [-.043,K+.036,-.119,.129,.041,.036,u*.015],
     [-.032,K+.022,-.112,.119,.031,.032,u*.012],
-  ],station,axis,[oil,iron,m,m,m,iron,m,iron])
+  ]
+  if(mid&&model!==5)formed(b,m,bucket,station,s,oil)
+  else shell(b,m,bucket,station,axis,[oil,iron,m,m,m,iron,m,iron])
   insert(b,steel,at(.009,.004,.021),axis,2*K+.028,.216,.029,.047,mid?.005:0)
   insert(b,seal,at(.007,.002,.009),axis,2*K,.191,.025,.025)
   // Mill the projected corner steps into the actual illuminated lens.
@@ -84,7 +88,7 @@ export function impact(b:Car,s:number) {
   const edge=short?.124:tractor?.112:.118
   const plate=tractor?grit:front?b.ink:iron
   const parts:Coating[]=[seal,steel,plate,plate,plate,plate,plate,steel]
-  shell(b,plate,[
+  const body:Section[]=[
     [-.342,w-.056,l-.012,high-.078,.061,.053],
     [-.283,w+.017,l-.028,high-.015,.064,.043],
     [-.244,w+.059,l-.031,high,.074,.04],
@@ -92,14 +96,18 @@ export function impact(b:Car,s:number) {
     [-.191,w+.046,l-.022,high-.009,.072,.05],
     [-.149,w+.004,l+.011,high-.041,.065,.061],
     [-edge,w-.033,l+.038,high-.063,.053,.035],
-  ],centre,a,parts)
+  ]
+  if(mid&&model!==5)formed(b,plate,body,centre,s,seal)
+  else shell(b,plate,body,centre,a,parts)
   // Tapered skid plate, folded back around the corner under the lamp.
   const reefer=model===5&&front
   const rail=(m:Coating,sections:Section[])=>{
     if(reefer&&mid)loadBrow(b,m,sections)
+    else if(mid&&model!==5)formed(b,m,sections,centre,s)
     else shell(b,m,sections,centre,a)
   }
   if(reefer)freightBeam(b)
+  else if(mid&&model!==5)foot(b,s)
   else shell(b,tractor?steel:iron,[
     [-.184,w+.014,l-.058,beam-.116,.038,.031],
     [-.069,w+.016,l-.054,beam-.109,.043,.032],
@@ -108,17 +116,17 @@ export function impact(b:Car,s:number) {
   // A folded top rail bridges sealed lamp pods, with the hose reel,
   // pintle or fresh-air radiator recessed between the load horns.
   if(short) {
-    shell(b,iron,[
+    rail(iron,[
       [-.276,.776,.776,.98,.044,.047],[-.149,.724,.77,.988,.048,.037],
       [-.084,.658,.77,.962,.038,.029],[-.053,.52,.787,.934,.024,.028],
-    ],centre,a)
+    ])
     if(front)vent(b,at(0,.855,.044),a,.585,.134,4,b.accent)
     else insert(b,b.accent,at(0,.852,.032),a,.621,.129,.028,.058,.007)
   } else if(tractor) {
-    shell(b,hydraulic,[
+    rail(hydraulic,[
       [-.283,.88,.772,1.098,.078,.068],[-.146,.799,.736,1.095,.044,.062],
       [-.094,.672,.778,1.049,.039,.046],[-.063,.593,.802,1.018,.032,.039],
-    ],centre,a)
+    ])
     if(front)vent(b,at(-.297,.917,.051),a,.481,.126,3,grit)
     const centreX=front?.251:0
     insert(b,iron,at(centreX,.916,.04),a,.424,.181,.036,.09,.013)

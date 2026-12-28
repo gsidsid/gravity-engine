@@ -3,6 +3,7 @@ import { type V } from '../../../vessel/geometry'
 import { flank, hydraulic, insert, oil, amber, pin, shell } from './form'
 import { hem } from '../motor/die'
 import { frontWing } from './pressingReefer'
+import { bolster, splash } from './drawbarShield'
 
 // Load path of the crash beam goes around the projector buckets, then
 // back to the two rails below each cab. Keep every part aft of the
@@ -14,7 +15,8 @@ export function horn(b:Car){
     if(model===1){
       // Splash blades start below the drip sill and terminate outside
       // the pair of atomisers. The drain spout discharges on the return.
-      shell(b,b.accent,[
+      if(mid)splash(b,s)
+      else shell(b,b.accent,[
         [1.536,.077,.919,1.069,.019,.044,s*.827],
         [1.709,.139,.888,1.101,.039,.036,s*.81],
         [1.886,.159,.872,1.118,.046,.053,s*.721],
@@ -29,7 +31,8 @@ export function horn(b:Car){
       // On the tug the left rail climbs under the driver's floor. The
       // other side shields the exposed intercooler block and air lines.
       const x=s>0?.803:.711,y=s>0?1.291:1.141
-      shell(b,iron,[
+      if(mid)bolster(b,s)
+      else shell(b,iron,[
         [2.664,.159,.886,y-.061,.053,.049,x*s],
         [2.923,.189,.841,y,.043,.063,x*s],
         [3.061,.193,.836,y-.068,.044,.047,x*s],
