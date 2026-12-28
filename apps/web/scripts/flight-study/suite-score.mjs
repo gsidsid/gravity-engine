@@ -1,0 +1,158 @@
+// Assess one scene at a time. Paired reductions compare elapsed time on
+// the same host. Never average FPS across hardware, routes or cameras.
+import {framing,matrixPoint} from './suite-plan.mjs'
+import {geometryFrame} from './geometry-budget.mjs'
+const finite=Number.isFinite
+const vector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite)
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+const at=(a,b,tol=.001)=>finite(a)&&finite(b)&&Math.abs(a-b)<=tol
+const close=(a,b,tol)=>Array.isArray(a)&&a.length>0&&a.length===b?.length&&a.every((x,i)=>at(x,b[i],tol))
+const sum=a=>a.reduce((x,y)=>x+y,0)
+export const mean=a=>sum(a)/a.length
+export const median=a=>{const s=a.toSorted((x,y)=>x-y);return .5*(s[Math.floor((s.length-1)/2)]+s[Math.floor(s.length/2)])}
+
+export function intervals(values) {
+  if(!values.length||values.some(v=>!finite(v)||v<=0))throw Error('Invalid frame intervals')
+  const sorted=values.toSorted((a,b)=>a-b),n=values.length,elapsed=sum(values)
+  function budget(fps){
+    const ms=1000/fps
+    let debt=0,miss=0,gap=0,worst=0
+    for(const v of values){
+      debt+=Math.max(0,v-ms)
+      if(v>ms){miss++;gap+=v;worst=Math.max(worst,gap)}else gap=0
+    }
+    // The denominator is real elapsed time. One 300 ms hitch should count
+    // much more than one 34 ms interval, even at identical mean FPS.
+    return {over:miss,fractionLate:debt/elapsed,excessMs:debt,longestRunMs:worst}
+  }
+  return {n,elapsed,ms:elapsed/n,fps:1000*n/elapsed,p50:median(values),p95:sorted[Math.ceil(.95*n)-1],max:sorted.at(-1),
+    over100:values.filter(v=>v>100).length,at30:budget(30),at60:budget(60)}
+}
+export function identity(host,run) {
+  return [host.platform,host.release,host.architecture,host.cpu,host.cpus,host.ram,host.browser,host.args,
+    host.headed,host.software,run.device?.renderer,run.device?.threads]
+}
+export function auditLaunch(o,host,run){
+  const r=run.launch,issues=[...run.errors??[],...run.issues??[]]
+  if(!run.done||o.schedule.length!==run.completed||!equal(run.files,o.schedule.map(c=>c.id+'-'+c.pass)))issues.push('Incomplete case set')
+  if(!equal(host.options,o)||!host.cpu||!host.browser||!host.platform||!host.cpus||!(host.ram>0)||!run.device?.renderer||!(run.device.threads>0))
+    issues.push('Missing or changed host')
+  if(!r||r.mission!==(o.mission.actual??o.site)||r.world!==o.mission.world||!equal(r.output,[o.width,o.height])||
+     o.mission.place&&!equal(r.place,o.mission.place)||!o.mission.space&&(!vector(r.place,2)||!Number.isInteger(r.seed)))
+    issues.push('Unexpected mission, location or display')
+  if(!(run.firstDraw>0&&run.ready>=run.firstDraw&&r?.ms>=run.ready&&finite(r.time)))issues.push('Invalid launch times')
+  if(!o.mission.space&&(!run.whole||o.mission.port&&!run.port))issues.push('Missing scenery during launch')
+  if(!o.film&&!o.work&&(!host.headed||host.software||/llvmpipe|software|swiftshader/i.test(run.device?.renderer)))issues.push('Timing requires a foreground GPU')
+  return issues
+}
+export function scoreCell(o,c,cell,run) {
+  const errors=[],notes={},examples={},work=[]
+  const fail=s=>{if(!errors.includes(s)&&errors.length<16)errors.push(s)}
+  const flag=(s,i)=>{notes[s]=(notes[s]??0)+1;examples[s]??=i}
+  const frames=cell.frames
+  const timing=!o.work&&!o.film
+  if(!Array.isArray(frames)||frames.length!==o.steps+1)return {errors:['Incomplete frame sequence'],notes,work}
+  if(!cell.warm?.ready||!(cell.warm.frames>=o.warm&&cell.warm.ms>0))fail('Incomplete warm-up')
+  if(o.aligned&&(cell.warm.phase!==31||cell.warm.history<24))fail('Unaligned visual warm-up')
+  for(const key of ['speed','view','route','pass','id'])if(cell[key]!==c[key])fail('Wrong scenario')
+  const path=run.paths?.[c.route==='street'?'street':'low']
+  if(c.route!=='launch'&&!o.mission.space){
+    if(!path?.points?.length)fail('Missing route')
+    else if(o.site==='forest'&&!(path.evidence?.roots>0))fail('Missing mature grove')
+    else if(o.site==='dune'&&!(path.evidence?.desert>0&&path.evidence?.sand>0))fail('Missing dune field')
+    else if(o.mission.port&&!(c.route==='street'?path.evidence?.street:path.evidence?.addresses>0))fail('Missing urban survey')
+  }
+  const framesMs=[]
+  for(const [i,f] of frames.entries()){
+    const k=i/o.steps
+    const p=matrixPoint(o,c,run.paths??{},i)
+    const spec=framing(c.view,k,p?.pitch??.38)
+    const seconds=c.speed?i/o.rate:0
+    if(f.i!==i||!finite(f.ms)||!finite(f.cpu)||f.cpu<0||!at(f.time,run.launch?.time+seconds,1e-5)||!at(f.seconds,seconds,1e-6)||
+        i&&(!at(f.ms-frames[i-1].ms,f.dt)||!(f.dt>0)||f.cpu>f.dt+.1||f.turn!==frames[i-1].turn+1))fail('Clock, ordering or frame gap')
+    if(i&&finite(f.dt)&&f.dt>0)framesMs.push(f.dt)
+    if(p&&(!close(f.focus,[p.east,p.south],.01)||!at(f.altitude,p.altitude,.01)||!close(f.pose,[p.east,p.altitude,p.south],.01)))fail('Different position')
+    if(!vector(f.position,3)||!vector(f.eye,3)||!vector(f.view,16)||!vector(f.projection,16)||!vector(f.sun,3)||
+        !at(f.level,spec.level,1e-5)||!at(f.requested,spec.level,1e-5)||!(f.range>0)||!(f.fov>0&&f.fov<Math.PI)||
+        !equal(f.output,[o.width,o.height])||!vector(f.render,2)||!f.render.every(v=>v>0)||!vector(f.jitter,2)||!(f.calls>0))fail('Invalid camera, draw or resolution')
+    if(!Number.isInteger(f.phase)||f.phase<0||f.phase>31||o.aligned&&f.phase!==i%32)fail('Invalid sampling phase')
+    if(f.band!==(spec.level<1.48?'cockpit':spec.level>=3.54?'orbit':'ship'))fail('Wrong camera band')
+    if(spec.level===1&&(!at(f.seat,1)||f.cockpit!=='ready'))fail('Cabin missing')
+    if(spec.level===4&&!at(f.orbit,1))fail('Orbit missing')
+    if(spec.level<=3){
+      const r=o.mission.radius
+      const range=spec.level<=2?Math.max(18,.335*r)*(r/Math.max(18,.335*r))**Math.max(0,(spec.level-1.72)/.28):r*(5800/r)**(spec.level-2)
+      const u=Math.max(0,Math.min(1,(spec.level-1.21)/.79)),fov=1.08+(o.mission.fov-1.08)*u*u*(3-2*u)
+      if(!at(f.range,range,.02)||!at(f.fov,fov,.0001))fail('Unexpected lens scaling')
+    }
+    const local=!o.mission.space&&spec.level<=3
+    if(local){
+      if(!f.active||!f.low||!equal(f.chart,run.launch?.place)||f.scene!==o.mission.world||
+        !vector(f.observer,3)||!finite(f.terrain)||!finite(f.floor))flag('incompleteView',i)
+      if(finite(f.floor)&&f.observer?.[1]<f.floor-.05||f.altitude<f.terrain-.05)flag('belowGround',i)
+      if(!f.lighting||f.shadows!=='ready'||!f.whole||o.mission.port&&(!f.port||f.share<1))flag('unfinishedScene',i)
+      if(!f.tiles?.covered||!f.tiles.focused||!f.tiles.lensReady)flag('missingDetail',i)
+      if(f.tiles?.stale)flag('streaming',i)
+      if(!f.ready)flag('pending',i)
+    }
+    if(o.width<=1280&&!equal(f.output,f.render))flag('differentResolution',i)
+    const keyframe=i%Math.max(1,o.film||o.steps/4)===0||i===o.steps
+    if(!!f.image!==(keyframe&&!!o.film)||!!f.draw!==(keyframe&&o.work))fail('Missing or unexpected diagnostic')
+    if(f.draw)try{work.push({i,...geometryFrame({...f,index:i},{queries:true,screen:o.screen})})}catch(e){fail(e.message)}
+  }
+  if(timing&&framesMs.length!==o.steps)fail('Invalid timing sample')
+  const costs=timing&&framesMs.length===o.steps?intervals(framesMs):undefined
+  const ok=!errors.length&&!Object.keys(notes).some(k=>k!=='streaming')
+  return {id:c.id,pass:c.pass,errors,notes,examples,eligible:ok,warm:cell.warm?.ms,work,costs,
+    meanCalls:mean(frames.map(f=>f.calls)),meanCpuMs:timing?mean(frames.map(f=>f.cpu)):undefined}
+}
+
+// Matched comparisons must actually render the same scene. Exclude jitter
+// offsets from the projection matrix in timing runs, never the lens or eye.
+export function matchCell(a,b){
+  if(!a?.frames?.length||a.frames.length!==b?.frames?.length)return 'Incomplete pair'
+  for(const [i,x] of a.frames.entries()){
+    const y=b.frames[i]
+    if(x.i!==y.i||!at(x.time,y.time,1e-5)||!at(x.range,y.range,.005)||!at(x.fov,y.fov,1e-5)||
+       !equal(x.output,y.output)||!equal(x.render,y.render)||!equal(x.chart,y.chart)||
+       !close(x.position,y.position,.01)||!close(x.eye,y.eye,.01)||!close(x.view,y.view,.0001)||
+       !close(x.sun,y.sun,.0001)||!close(x.projection?.filter((_,j)=>j!==8&&j!==9),y.projection?.filter((_,j)=>j!==8&&j!==9),.0001))
+      return 'Camera, light, position or resolution changed at '+i
+  }
+}
+export function crossover(blocks) {
+  // Adjacent pairs are run in opposite orders. Give every pair the same
+  // weight. This is a screening rule, not a statistical significance test.
+  if(!blocks.length||blocks.length%4)throw Error('Missing crossover')
+  const pairs=[],a=[],b=[],noise=[]
+  for(let j=0;j<blocks.length;j+=4){
+    const group=blocks.slice(j,j+4)
+    if(!['ABBA','BAAB'].includes(group.map(r=>r.arm).join('')))throw Error('Unbalanced order')
+    const ref=group.filter(g=>g.arm==='A'),alt=group.filter(g=>g.arm==='B')
+    for(const list of [ref,alt]){
+      const u=list[0].costs.ms,v=list[1].costs.ms
+      noise.push(Math.abs(Math.log(u/v)))
+    }
+    for(let i=0;i<2;i++){
+      const x=ref[i].costs,y=alt[i].costs
+      if(![x.ms,y.ms,x.p95,y.p95].every(n=>finite(n)&&n>0))throw Error('Invalid comparison')
+      a.push(x);b.push(y)
+      pairs.push({deltaMs:y.ms-x.ms,logRatio:Math.log(y.ms/x.ms),tail:y.p95/x.p95})
+    }
+  }
+  const logRatio=mean(pairs.map(g=>g.logRatio))
+  const ratio=Math.exp(logRatio),drift=median(noise)
+  const direction=Math.sign(logRatio)
+  const consistent=!!direction&&pairs.every(g=>Math.sign(g.logRatio)===direction)
+  // Compare to the worse same-build repeat, not just the average of the
+  // two. Do not label even a large effect a win on a highly unstable host.
+  const largest=Math.max(...noise)
+  const noisy=largest>Math.log(1.20)
+  const aboveNoise=!noisy&&Math.abs(logRatio)>Math.max(Math.log(1.05),largest)&&Math.abs(mean(pairs.map(g=>g.deltaMs)))>=1
+  const tails=pairs.every(g=>g.tail>1.1)
+  const status=!consistent||!aboveNoise?'inconclusive':direction>0?'slower':tails?'mixed':'faster'
+  const summarize=group=>({ms:mean(group.map(g=>g.ms)),fps:1000/mean(group.map(g=>g.ms)),p95:median(group.map(g=>g.p95)),
+    late30:mean(group.map(g=>g.at30.fractionLate)),late60:mean(group.map(g=>g.at60.fractionLate)),worst:Math.max(...group.map(g=>g.max))})
+  return {status,noisy,tailRegression:tails,ratio,controlDrift:Math.expm1(drift),worstDrift:Math.expm1(largest),
+    reference:summarize(a),trial:summarize(b),pairs}
+}

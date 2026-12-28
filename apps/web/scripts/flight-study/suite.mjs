@@ -1,0 +1,107 @@
+// Node 24, apps/web. Build with --matrix. Exactly one page renders at once.
+// node scripts/flight-study/suite.mjs BUILD forest,dune OUT --headed --suite smoke
+// Add --trial BUILD2 for both orders. Separate diagnostic replay: --work --film 8
+import {mkdirSync,writeFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {parseArgs} from 'node:util'
+import {cpus,totalmem,platform,release,arch} from 'node:os'
+import {programme,standard,core,framing,matrixPoint,worldPath} from './suite-plan.mjs'
+import {matrixPage} from './suite-page.mjs'
+import {planRoute} from './route-plan.mjs'
+import {planStreet} from './route-street.mjs'
+import {routeObstacles} from '../flight-paths.mjs'
+import {observeSubmissions} from './vista-page.mjs'
+import {classifyScreen,collectFeedback,installFeedback,screenBucket} from './screen-page.mjs'
+
+export function inject(o){
+  const modules=[framing,matrixPoint,worldPath,planRoute,planStreet,routeObstacles,
+    ...(o.work?[observeSubmissions]:[]),...(o.screen?[classifyScreen,collectFeedback,installFeedback,screenBucket]:[])]
+  return '('+matrixPage+')('+JSON.stringify(o)+',{'+modules.map(fn=>fn.name+':'+fn).join(',')+'})'
+}
+function save(dir,file,data){writeFileSync(join(dir,file+'.json'),JSON.stringify(data))}
+export async function collect({build,o,out,headed,channel,software,timeout=240000}) {
+  mkdirSync(out)
+  const {preview}=await import('vite'),{chromium}=await import('playwright')
+  const args=['--enable-gpu','--mute-audio']
+  if(software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
+  else if(platform()==='darwin')args.push('--use-angle=metal')
+  const host={build,options:o,platform:platform(),release:release(),architecture:arch(),headed,software,args,
+    cpus:cpus().length,cpu:cpus()[0]?.model,ram:totalmem(),started:Date.now()}
+  const issues=[],files=[],films=new Map()
+  let browser,page,server,log,last
+  const fail=e=>{if(issues.length<16)issues.push(String(e?.stack??e).slice(0,690))}
+  save(out,'host',host)
+  try {
+    server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
+    browser=await chromium.launch({channel:channel??'chromium',headless:!headed,args})
+    host.browser=browser.version();save(out,'host',host)
+    page=await browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:1})
+    page.on('pageerror',fail)
+    page.on('crash',()=>fail('Renderer crash'))
+    page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer|shader failed/i.test(m.text()))fail(m.text())})
+    await page.exposeFunction('__matrixShot',(id,pass,index,png)=>{
+      if(!o.schedule.some(c=>c.id===id&&c.pass===pass)||!Number.isInteger(index)||index<0||index>o.steps)throw Error('Unknown screenshot')
+      const key=id+'-'+pass+'-'+index+'.png'
+      const raw=Buffer.from(png,'base64')
+      if(raw.readUInt32BE(0)!==0x89504e47||raw.readUInt32BE(16)!==o.width||raw.readUInt32BE(20)!==o.height)throw Error('Invalid image')
+      writeFileSync(join(out,key),raw,{flag:'wx'});films.set(key,index)
+      return key
+    })
+    await page.exposeFunction('__matrixCell',(cell,index,state)=>{
+      last=state
+      if(index!==files.length||o.schedule[index]?.id!==cell.id||o.schedule[index]?.pass!==cell.pass)throw Error('Unexpected scenario')
+      const file=cell.id+'-'+cell.pass
+      if(o.film)for(const frame of cell.frames)if((frame.i%o.film===0||frame.i===o.steps)&&films.get(frame.image)!==frame.i)throw Error('Missing image')
+      save(out,file,cell);files.push(file)
+      save(out,'run',{...state,files,issues})
+      const elapsed=cell.frames.at(-1).ms-cell.frames[0].ms
+      console.log(o.site,file,'warm',Math.round(cell.warm.ms),'ms',o.work||o.film?'diagnostic':(elapsed/o.steps).toFixed(2)+' ms')
+    })
+    await page.addInitScript({content:inject(o)})
+    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query,{waitUntil:'domcontentloaded',timeout})
+    await page.bringToFront()
+    // Bound each individual scene, even for very long combinations.
+    for(let n=0;n<o.schedule.length;n++){
+      await page.waitForFunction(n=>window.__matrix?.done||window.__matrix?.completed>n,n,{timeout,polling:200})
+      if(await page.evaluate(()=>window.__matrix.done))break
+    }
+  }catch(e){fail(e)}finally{
+    if(page&&!page.isClosed())log=await page.evaluate(()=>window.__matrix).catch(fail)
+    await browser?.close().catch(fail)
+    await server?.close().catch(fail)
+  }
+  log??=last??{errors:['No renderer output']}
+  if(!log.done||log.completed!==o.schedule.length||files.length!==o.schedule.length)fail('Incomplete scenario set')
+  if(!software&&(!log.device?.renderer||/software|llvmpipe|swiftshader/i.test(log.device.renderer)))fail('No accelerated renderer')
+  const result={...log,issues,files,end:Date.now()}
+  save(out,'run',result)
+  console.log(JSON.stringify({folder:out,done:result.completed,errors:result.errors,issues:issues.slice(0,3)}))
+  return result
+}
+export async function main(args=process.argv.slice(2)){
+  const s={type:'string'},b={type:'boolean'}
+  const {positionals:[build,which,out],values:v}=parseArgs({args,allowPositionals:true,options:{
+    trial:s,channel:s,headed:b,software:b,suite:s,steps:s,passes:s,warm:s,width:s,select:s,film:s,screen:b,work:b,timeout:s,rounds:s,reverse:b,
+  }})
+  if(!out)throw Error('Expected BUILD MISSION[,MISSION]|core|all NEW_DIR')
+  const sites=which==='all'?Object.keys(standard):which==='core'?core:which.split(',')
+  const rounds=Number(v.rounds??1)
+  if(!Number.isSafeInteger(rounds)||rounds<1||rounds>12||new Set(sites).size!==sites.length)throw Error('Invalid repetitions')
+  const opts=sites.map(site=>programme(site,{suite:v.suite,steps:v.steps==null?undefined:+v.steps,warm:v.warm==null?undefined:+v.warm,
+    width:v.width==null?undefined:+v.width,select:v.select?.split(','),passes:+(v.passes??1),film:+(v.film??0),work:!!v.work,screen:!!v.screen}))
+  const arms=v.trial?(v.reverse?['B','A','A','B']:['A','B','B','A']):['A']
+  const entries=opts.flatMap(o=>Array.from({length:rounds},(_,round)=>arms.map((arm,index)=>({
+    site:o.site,arm,round,index,key:[o.site,round,index,arm].join('-')}))).flat())
+  mkdirSync(out)
+  save(out,'manifest',{entries,opts,arms,rounds,build,trial:v.trial??null})
+  let bad=false
+  for(const entry of entries){
+    const o=opts.find(plan=>plan.site===entry.site)
+    const r=await collect({build:entry.arm==='A'?build:v.trial,o,out:join(out,entry.key),headed:!!v.headed,channel:v.channel,
+      software:!!v.software,timeout:v.timeout?+v.timeout:undefined})
+    if(r.errors.length||r.issues.length)bad=true
+  }
+  if(bad)process.exitCode=1
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main()

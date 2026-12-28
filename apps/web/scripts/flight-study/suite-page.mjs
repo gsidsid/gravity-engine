@@ -1,0 +1,172 @@
+// One flight page per world. Use the fixture's before/after hooks at the
+// rendering boundary. No screenshots, queries or waits inside timing runs.
+export function matrixPage(o,a) {
+  const run=window.__matrix={phase:'launch',done:false,errors:[],completed:0}
+  const feedback=o.screen?a.installFeedback():null
+  let ready=0,source,paths,c,start,step,extra,armed,observer,draws,wait=false,flight,turn=0
+  const fail=e=>{
+    run.errors.push(String(e?.stack??e).slice(0,1500))
+    run.done=true;window.__holdFlight=true
+  }
+  addEventListener('webglcontextlost',()=>fail('Context lost'),true)
+  addEventListener('error',e=>fail(e.error??e.message))
+  function next() {
+    c=o.schedule[run.completed]
+    if(!c){run.done=true;window.__holdFlight=true;return}
+    run.phase=c.id;step=-o.warm;extra=0
+    flight={...c,frames:[],warm:{frames:0,started:performance.now()}}
+  }
+  // A replay drives the game's real lens, horizon orientation and terrain
+  // stream. Flight controls and physics are verified in a separate live run.
+  function pose(ctx,p,seconds) {
+    if(!p)return source
+    const {radius,spin,directionOn,vectorOn,matrixPose}=ctx
+    if(!matrixPose)throw Error('Build with renderer-fixture --matrix')
+    const place=source.setup.place, time_s=source.craft.state.time_s+seconds
+    const co=Math.cos(spin*time_s),si=Math.sin(spin*time_s)
+    const rotate=([x,y,z])=>[x*co-y*si,x*si+y*co,z]
+    const pos=rotate(directionOn(place,p.east,p.south).map(v=>v*(radius+p.altitude)))
+    const airspeed=rotate(vectorOn(place,[c.speed*Math.cos(p.yaw),p.climb,c.speed*Math.sin(p.yaw)]))
+    const velocity_m_s=[airspeed[0]-spin*pos[1],airspeed[1]+spin*pos[0],airspeed[2]]
+    const state={...source.craft.state,time_s,position_m:pos,velocity_m_s}
+    const craft={...source.craft,state,altitude_m:p.altitude,speed_m_s:Math.hypot(...velocity_m_s)}
+    const speed=Math.hypot(...airspeed)
+    const air={...source.air,state,airspeed_m_s:speed,ground_m:p.ground,environment:{...source.air.environment,
+      offset_m:[p.east,p.south],relative_air_m_s:airspeed,speed_m_s:speed}}
+    // At zero horizontal speed keep the exact same bearing as the traverse.
+    const forPose=c.speed?state:{...state,velocity_m_s:rotate(vectorOn(place,[Math.cos(p.yaw),0,Math.sin(p.yaw)]))
+      .map((v,i)=>v+velocity_m_s[i])}
+    return {...source,craft,air,pose:matrixPose(forPose)}
+  }
+  let plants
+  window.__beforeFlightFrame=(sample,ctx)=>{
+    if(run.done||wait||ready<6)return
+    try{
+      const {camera,ctrl,route}=ctx
+      if(ctrl.running||!['flight','map'].includes(ctrl.view)||!['track','pilot'].includes(ctrl.camera))
+        throw Error('Unexpected simulation or lens mode '+[ctrl.running,ctrl.view,ctrl.camera])
+      if(!source){
+        source=sample
+        const at=performance.now()
+        paths=a.worldPath(o,ctx,source,plants,a.planRoute,a.planStreet,a.routeObstacles)
+        plants=undefined
+        run.planningMs=performance.now()-at
+        run.paths=paths
+        run.launch.time=source.craft.state.time_s
+        start={alpha:camera.alpha,beta:camera.beta}
+        next()
+      }
+      const i=Math.max(0,step),p=a.matrixPoint(o,c,paths,i)
+      const view=a.framing(c.view,i/o.steps,p?.pitch??.38)
+      route.go(view.level,true)
+      camera.alpha=view.yaw==null?start.alpha:Math.PI+(p?.yaw||0)+view.yaw
+      camera.beta=view.beta??start.beta
+      camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0
+      const seconds=c.speed?i/o.rate:0
+      const replay=pose(ctx,p,seconds)
+      const shot=step>=0&&(step%Math.max(1,o.film||o.steps/4)===0||step===o.steps)
+      draws?.start(shot,shot&&o.screen)
+      observer=undefined
+      armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode:ctrl.camera,deck:ctrl.view,
+        from:camera.getScene().getEngine()._drawCalls?.current,began:performance.now()}
+      return replay
+    }catch(e){fail(e)}
+  }
+  window.__probeLand=f=>{
+    if(!armed||run.done)return
+    const {observer:eye,sampleLand,focus,chart,active,survey}=f
+    observer={eye,chart,survey,active,ground:eye?sampleLand(...focus):null,below:eye?sampleLand(eye[0],eye[2]):null}
+  }
+  function settle(f) {
+    const {planetScene:land,lumen,canvas}=f
+    if(o.mission.space||f.lens.range>14500&&!f.low)return canvas.dataset.state==='ready'&&!!lumen.targets
+    const tiles=land?.auditTiles
+    return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
+      (!o.mission.port||land.auditPort&&f.portShare>=1))
+  }
+  async function endFrame(shot,canvas,frame,last) {
+    if(shot&&o.film){
+      if(!canvas.width||!canvas.height)throw Error('No framebuffer')
+      const png=canvas.toDataURL('image/png').split(',')[1]
+      if(!png)throw Error('Frame capture failed')
+      frame.image=await window.__matrixShot(c.id,c.pass,frame.i,png)
+    }
+    if(shot&&draws)await draws.drain()
+    if(last){
+      await window.__matrixCell(flight,run.completed,run)
+      run.completed++
+      next()
+    }
+    if(!run.done){wait=false;window.__holdFlight=false}
+  }
+  window.__afterFlightFrame=f=>{
+    const ms=performance.now()
+    if(run.done||wait)return
+    try{
+      const {canvas,scene,lens,lumen,planetScene:land,camera}=f
+      const engine=scene.getEngine(),gl=engine._gl
+      if(gl.isContextLost())throw Error('GL lost')
+      if(document.visibilityState!=='visible')throw Error('Background frame')
+      if(!armed){
+        run.firstDraw??=ms
+        if(land?.auditPort)run.port??=ms
+        if(land?.whole)run.whole??=ms
+        if(canvas.dataset.state==='ready')run.ready??=ms
+        if(!run.ready||!o.mission.space&&(!land?.whole||!land.auditActive||o.mission.port&&!land.auditPort))return
+        if(!ready){
+          const v=f.describe(),ext=gl.getExtension('WEBGL_debug_renderer_info')
+          run.device={renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),threads:navigator.hardwareConcurrency}
+          run.launch={ms,mission:v.mission,world:v.world,seed:v.seed,place:v.place,sun:v.sun,output:v.output,render:v.render}
+          if(v.mission!==(o.mission.actual??o.site)||o.mission.world&&v.world!==o.mission.world||
+            o.mission.place&&JSON.stringify(v.place)!==JSON.stringify(o.mission.place))throw Error('Wrong mission or site')
+          if(o.work)draws=a.observeSubmissions(scene,lumen,true,o.screen?gl=>a.collectFeedback(gl,feedback,a.classifyScreen,a.screenBucket):null)
+        }
+        plants=land?.auditPlants
+        ready++;return
+      }
+      const {route,shot,p,began,from,view,seconds,time,mode,deck}=armed
+      armed=undefined
+      const draw=draws?.stop(),settled=settle(f)
+      if(step<0){
+        const warm=flight.warm
+        warm.frames++
+        warm.stable=settled?(warm.stable??0)+1:0
+        // Warm-up costs and misses are results, never billed to the next
+        // case or silently turned into fast incomplete frames.
+        const align=o.film&&(lumen.count%32!==31||lumen.historyAge<24)
+        if(step===-1&&(warm.stable<4||align)&&extra++<(o.film?128:64))return
+        if(++step===0){
+          warm.ms=ms-warm.started;warm.ready=warm.stable>=4;warm.focus=f.focus
+          warm.phase=lumen.count%32;warm.history=lumen.historyAge
+          if(align)throw Error('Unaligned initial photo frame in '+c.id)
+        }
+        return
+      }
+      const last=step===o.steps
+      const tiles=land?.auditTiles
+      const previous=flight.frames.at(-1)
+      const row={i:step,ms,dt:previous?ms-previous.ms:null,cpu:ms-began,turn:turn++,time:f.t,expected:time,mode,deck,
+        seconds,pose:p&&[p.east,p.altitude,p.south],requested:view.level,level:route.level,band:route.band,
+        range:lens.range,fov:camera.fov,seat:lens.seat,orbit:lens.orbit,
+        eye:lens.view.eye.asArray(),view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m),
+        position:Array.from(f.sample.craft.state.position_m),focus:[...f.focus],altitude:f.elev,
+        chart:observer?.chart,observer:observer?.eye,active:observer?.active,
+        terrain:observer?.ground?.[0],floor:observer?.below?.[0],survey:observer?.survey,
+        output:[canvas.width,canvas.height],render:[lumen.targets?.w,lumen.targets?.h],
+        phase:lumen.count%32,history:lumen.historyAge,jitter:[...lumen.jitter],
+        scene:canvas.dataset.surface,whole:land?.whole,low:f.low,port:land?.auditPort,share:f.portShare,
+        tiles:tiles&&{covered:tiles.covered,focused:tiles.focused,lensReady:tiles.lensReady,metres:tiles.metres,
+          wanted:tiles.wanted,waiting:tiles.waiting,stale:tiles.stale},
+        ready:settled,shadows:canvas.dataset.shadows,lighting:lumen.web.usable,
+        cockpit:canvas.dataset.cockpit,cloud:land?.weather?.cloud,sun:lumen.frame.sunward.asArray(),
+        calls:engine._drawCalls?.current-from,meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,
+        cards:window.__woods?.drawn,branches:window.__woods?.branches,draw:shot?draw:undefined}
+      flight.frames.push(row)
+      step++
+      if(last||shot&&(o.work||o.film)){
+        wait=true;window.__holdFlight=true
+        endFrame(shot,canvas,row,last).catch(fail)
+      }
+    }catch(e){fail(e)}
+  }
+}

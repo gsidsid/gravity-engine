@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, branchControl: flag,
-  intervene: flag, maps: flag,
+  intervene: flag, maps: flag, matrix: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -61,6 +61,13 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const original=code
+    if(values.matrix&&file.replaceAll('\\','/').endsWith('/src/sandbox.tsx')){
+      // The orbital missions normally start their pilot immediately.
+      // Pin the initial clock only on controlled replay pages. Live launches
+      // and the release game retain the normal initial state.
+      return replace(code,'useState(onApproach(initial)),[rate,speed]',
+        'useState(globalThis.__matrix?.phase==="launch"||onApproach(initial)),[rate,speed]')
+    }
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
       case 'genesis/woods.ts':
@@ -163,9 +170,11 @@ const fixture = {
         code=replace(code,'const render=()=>{', 'const render=()=>{ if(globalThis.__holdFlight) return;')
         code=(existsSync(resolve(root,'src/sandbox/view/detail.ts'))?"import {grain as auditGrain} from './detail'\n":"const auditGrain=()=>undefined\n")+code
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
+        if(values.matrix)code="import {horizonPose as matrixPose} from '../flightdeck/regulation'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
           '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,route,camera,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          (values.matrix?',matrixPose':'')+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
         const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
