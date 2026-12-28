@@ -1,6 +1,6 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
-import { ash, both, brass, concrete, flax, gun, nickel, seal, steel, type Equipment } from './portEquipment'
+import { both, brass, concrete, flax, gun, nickel, seal, steel, type Equipment } from './portEquipment'
 import { dial, hatch, rail, strip, wheel } from './plantKit'
 
 const ochre=metal.enamel(0xd29031),iron=metal.satin(0x5a4740),red=metal.enamel(0x992f25)
@@ -145,9 +145,8 @@ function receivers(b:Equipment){
 
 export function dryPlant(b:Equipment){
   const {t,box,panel,mid,fine,dye,coat}=b
-  box(ash,-11.969,2.626,-12.611,4.362,3.723,4.316,.103)
   box(iron,13.606,2.671,-12.513,1.089,3.691,4.348,.113)
-  b.bay(-11.904,1.028,-10.229,3.643,3.131,1)
+  b.bay(-10.942,1.028,-10.229,1.952,3.131,1)
   box(steel,-.968,1.046,-12.807,17.039,.276,3.397,.067)
   box(concrete,10.026,1.062,-12.326,6.881,.286,3.561,.072)
   // Bearing yokes run through to the dry cooler feet. Deep standoff

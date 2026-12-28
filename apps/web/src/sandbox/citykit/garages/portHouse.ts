@@ -7,13 +7,13 @@ import { equipment, type Equipment, both, gun, seal, nickel, concrete, steel, bl
 import { plenum, warmHouse } from './plantFrost'
 import { reclamation } from './plantRange'
 import { dryPlant } from './plantCopper'
+import { plantStair } from './plantStair'
 
 // Range. A transverse trough takes the runoff from the daylight roof
 // into a high cistern at the west corner. Three parallel pairs of ribs
 // continue from the pump room through the depth of the collector.
 function rain(b:Equipment){
   const {t,mid,fine,box,panel,fan,emblem,coat,dye,barrel,nut}=b
-  box(ash,0,.34,-13.381,28.74,.68,6.918,.221)
   box(concrete,0,2.939,-15.407,28.171,4.928,2.72,.268)
   box(seal,0,5.258,-13.414,28.583,.273,6.953,.076)
   box(dye,0,5.425,-13.423,28.817,.222,7.189,.087)
@@ -94,7 +94,6 @@ function rain(b:Equipment){
 function thaw(b:Equipment){
   const {mid,fine,box,panel,emblem,coat,dye,nut,barrel,fan,t}=b
   box(steel,0,3.937,-16.358,28.517,7.122,1.125,.241)
-  box(dye,0,.476,-13.417,28.992,.952,7.317,.193)
   warmHouse(b)
   for(const s of both){
     const x=s===1?13.079:-12.344
@@ -152,7 +151,6 @@ function thaw(b:Equipment){
 // remains open to the yard and the screened fans are visible from above.
 function dust(b:Equipment){
   const {t,box,panel,emblem,coat,dye,mid,fine,barrel,nut,fan}=b
-  box(concrete,0,.504,-13.529,28.744,1.008,6.778,.153)
   box(gun,0,2.633,-15.698,28.157,3.842,2.11,.175)
   box(ash,0,4.636,-13.513,28.764,.619,7.042,.142)
   dryPlant(b)
@@ -223,6 +221,7 @@ function dust(b:Equipment){
 
 export function portHouse(g:Works,theme:PortTheme,detail:number){
   const floor=equipment(g,theme,detail)
+  plantStair(floor)
   if(theme==='ice')thaw(floor)
   else if(theme==='badlands')dust(floor)
   else rain(floor)
