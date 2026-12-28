@@ -1,29 +1,26 @@
 import type { PortTheme } from '../../berths/reserve'
 import { transfer } from './transfer'
-import { specials } from '../merchants/specials'
 
 // These luminous windows sit immediately over service hatches. Their
 // neighbours still sell ad space. The two short lines below are printed in
 // the existing 40 px calibration band, clear of the lamp sample at x1640.
 // At street distance the working width is 147–165 texels per pane.
 type Offer = [line: string, next: string, seal?: string]
-function menu(theme:PortTheme): Offer {
-  const [one,two]=specials[theme]
-  return [one.toUpperCase(),two.toUpperCase()]
-}
-const orders: Record<PortTheme, Record<number, Offer>> = {
+// Keep the old atlas slots reserved for the three hot counters, including
+// their two companion bands. They are now working lamps behind a diffuser.
+const orders: Record<PortTheme, Record<number, Offer | null>> = {
   alpine: {
-    7: menu('alpine'),
+    7: null,
     10: ['SHOWERS', 'DRY ROOMS'],
     1: ['RAIN SHELLS', 'SEAM REPAIR', 'WASH / DRY'],
   },
   ice: {
-    6: menu('ice'),
+    6: null,
     11: ['BOOT THAW', 'HOT BATHS'],
     4: ['SUIT LINERS', 'ZIP REPAIR', 'HOT DRY'],
   },
   badlands: {
-    9: menu('badlands'),
+    9: null,
     0: ['DUST RINSE', 'TOWELS'],
     2: ['FILTER WASH', 'SEAL CHECK', 'DECON'],
   },
@@ -32,11 +29,29 @@ const orders: Record<PortTheme, Record<number, Offer>> = {
 export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: number,
   reverse: boolean, lit = '#fff', spot = '#ccc', mask = false) {
   const order = orders[theme][row]
-  if (!order) return
-  const [line,next,seal] = order
+  if (order === undefined) return
   c.save()
   c.fillStyle = reverse || mask ? '#000' : '#121a1b'
   c.fillRect(1674,207,374,49)
+  if (order === null) {
+    c.fillStyle = spot
+    if (theme === 'ice') {
+      // Vertical heat vanes with a bicolour thermostat at the end.
+      for (let i=0;i<9;i++) c.fillRect(1896+i*12,218,4,24)
+      c.fillStyle = lit
+      c.fillRect(2004,reverse?226:220,9,14)
+    } else if (theme === 'badlands') {
+      for (let i=0;i<3;i++) c.fillRect(1895,220+i*9,111-i*28,3)
+    } else {
+      c.fillRect(1898,224,112,3)
+      c.fillRect(1898,234,112,3)
+      c.fillStyle = lit
+      c.fillRect(reverse?1928:1926,221,4,19)
+    }
+    c.restore()
+    return
+  }
+  const [line,next,seal] = order
   // The indicator and the service word change together. Keep a clear
   // gutter on either side of the joint on the wide laundry installation.
   c.fillStyle = lit

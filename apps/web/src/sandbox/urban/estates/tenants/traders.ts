@@ -4,6 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { type V, Z } from '../../../vessel/geometry'
 import { sweep } from '../../terminal/profiles'
 import { inscription } from '../front'
+import { concession } from '../../../citykit/merchants/diningSides'
 import {
   type Room,
   sides,
@@ -156,6 +157,7 @@ const plum = metal.enamel(0x724355)
 export function stockroom(b: Room, x: number, w: number) {
   if (w < 2.253) return false
   const { name, stock } = trade(b)
+  if(concession(b,x,w,name))return true
   const { d, z, band, sill } = b
   const { p, g, t, box, flat, fine, ice, dry } = d
   const kit = bench(g, d.theme, fine)

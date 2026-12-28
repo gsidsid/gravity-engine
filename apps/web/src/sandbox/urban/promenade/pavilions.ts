@@ -43,14 +43,12 @@ const stalls: Stall[] = [
     width: 5.16,
     depth: 3.06,
     height: 6.23,
-    clear: [0.45, 0.38, 1.22, 0.51],
+    clear: [0.45, 1.12, 1.22, 0.51],
     wall: -1.09,
     soffit: 4.94,
-    parts: [
-      quarters('kitchen-bay'),
-      quarters('hotplate', 0.87, 0.934, 0.44),
-      hanger('smoke-pickup', 0.68, 0.34, 0.11),
-    ],
+    // The galley now includes its own cookline, seats and duct to the
+    // existing exhaust. The old freestanding kitchen occupied that aisle.
+    parts: [],
   },
   {
     name: 'BATHS',
@@ -246,7 +244,8 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
   }
   pavilionSigns(g, theme, name, lod)
   if (lod === 0) {
-    if (meal || press || bath) {
+    if (meal) return
+    if (press || bath) {
       box(trim, press ? -2.23 : 0, 1.587, 0.079, press ? 4.17 : 3.651, 3.174, 1.948)
       box(p.glass, press ? -2.23 : 0, 1.692, 1.036, press ? 3.44 : 2.91, 1.298, 0.09)
       box(ink, press ? -2.23 : 0, 2.435, 1.065, 2.961, 0.091, 0.068)

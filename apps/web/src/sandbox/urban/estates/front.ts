@@ -12,7 +12,8 @@ import { metal } from '../../port/metalwork'
 import { type Coating, type V, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import { clients as leases } from './ledger'
-import additions from './commissions.json' with { type: 'json' }
+import { businesses } from '../../citykit/merchants/diningLeases'
+import { restaurant } from '../../citykit/merchants/diningStreet'
 import { showcase, trade } from './tenants/windows'
 import { residence } from '../../citykit/transfers/residential'
 import { galleryFit } from '../../citykit/fitout/gallery'
@@ -28,41 +29,6 @@ const fern = metal.grit(0x446756),
   leaf = metal.grit(0x8d995e),
   brick = metal.grit(0xaf5941)
 const linen = metal.ceramic(0xe3d5b9)
-const businesses = [
-  ['PARCELS', 'BAKERY'],
-  ['GROCER', 'PARCELS'],
-  ['FLORA', 'TEA'],
-  ['PARCELS', 'STUDIO'],
-  ['POST', 'DINER'],
-  ['CAFE', 'PARCELS'],
-  ['PANTRY', 'FLORA'],
-  ['FERRY', 'POST'],
-  ['GARDENS', 'TEA'],
-  ['TICKETS', 'STAGE'],
-  ['BOOKS', 'STUDIO'],
-  ['FLOWERS', 'MARKET'],
-  ['TICKETS', 'GUIDES'],
-  ['STUDIO', 'AUDIO'],
-  ['TRAVEL', 'BISTRO'],
-  ['FLORA', 'PRINT'],
-  ['CHARTS', 'CAFE'],
-  ['GARDENS', 'ORBIT'],
-  ['POST', 'PRINT'],
-  ['WATCHES', 'BAKERY'],
-  ['LENS', 'TRAVEL'],
-  ['STUDIO', 'AUDIO'],
-  ['INK', 'BOOKS'],
-  ['MEALS', 'PRESS'],
-  ['FORGE', 'TOOLS'],
-  ['YARD', 'STORES'],
-  ['PLANT', 'ISOLATION'],
-  ['DEPOT', 'PARCELS'],
-  ['REPAIR', 'PARTS'],
-  ['HANGAR', 'TICKETS'],
-  ...additions.map((entry) => entry.front.map(use=>
-    use==='LAW'?'ARCHIVE':use==='RESERVE'?'SUPPLY':use==='OPAL'?'GILT':use)),
-]
-
 // The existing shell provides the end piers and the top cornice.
 // Depth is measured out from its open lobby plane.
 function drawings(g: Works, theme: PortTheme, index: number) {
@@ -125,6 +91,7 @@ export type Drawing = ReturnType<typeof drawings>
 // Same street datum at every residence level, including the skyline.
 export function housing(g: Works, theme: PortTheme, index: number, detail: number) {
   residence(drawings(g, theme, index), theme, detail, index, businesses[index])
+  if(detail)for(const side of limbs)restaurant(g,theme,index,side,detail)
 }
 
 // A pair of 1.10 m glazed leaves. Both sit back inside the reveal, with
@@ -606,6 +573,7 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
     gallery(b,side,start+w+.166,end,index+(side<0?3:0),word)
     return
   }
+  if(!service&&restaurant(g,cold?'ice':hot?'badlands':'alpine',index,side,2))return
   member(frame, x, 2.438, 0.107, w, 4.862, 0.286)
   member(glass, x, 1.883, 0.348, w - 0.328, 3.721, 0.263)
   for (const s of limbs) {
@@ -775,6 +743,7 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
       galleryFrame(b,s,far,span,Math.max(2,Math.min(6,Math.round(span/4.081))))
       continue
     }
+    if(!service&&restaurant(g,theme,index,s,1))continue
     const depth = hot ? 2.465 : cold ? 1.585 : 1.992
     const m = index % 3 === 0 && !works ? shell : works ? frame : trim
     const maker = merchant(theme, word)
