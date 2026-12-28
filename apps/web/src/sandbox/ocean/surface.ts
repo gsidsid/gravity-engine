@@ -11,18 +11,16 @@ import { heightRange, patches, slopeRange } from './cascades'
 import { patternSize } from './pattern'
 import { span } from './wash'
 import { swellCount, tileSize } from './waves'
+import { sheet, patchLift } from './sheet.ts'
 
 // The sea as the light pipeline sees it. This shader decides shape, colour and
 // foam, and hands them over. It never lights itself.
 
-export const sheet = { rings: 274, segments: 224, inner: 8, reach: 56000 } as const
+export { sheet }
 // From one vertex, take a radial step to the next ring and one segment
 // along that ring. Even the diagonally opposite neighbour is this close.
 const ratio = Math.exp(Math.log1p(sheet.reach / sheet.inner) / sheet.rings)
 const neighbour = Math.ceil(1000 * (ratio - 1 + ratio * 2 * Math.sin(Math.PI / sheet.segments))) / 1000
-// Each height is decoded from a byte and the three blending weights have
-// unit Euclidean length, so their sum is at most sqrt(3).
-const patchLift = Math.ceil(Math.sqrt(3) * (128 / 127) * heightRange * (patches[0].metres + 1.4 * patches[1].metres))
 
 const shared = `
 precision highp float;
