@@ -16,7 +16,10 @@ const interventions={
   noWalls:{noWalls:true},early:{direct:true,fifo:true,noContact:true,noWalls:true},
   neither:{noWalls:true,noContact:true},
   buffers:{buffers:true},images:{images:true},storage:{buffers:true,images:true},split:{split:true},
+  flatEarth:{flat:'earth'},flatWalls:{flat:'walls'},flatOther:{flat:'other'},flatAll:{flat:'all'},
 }
+const classes=['earth','walls','other']
+const flatCounts=['newLinks',...classes.flatMap(k=>[k+'Draws',k+'Flat'])]
 const fresh=()=>({writes:0,transfers:0,rectangles:0,promotions:0,
   eligibleBuffers:0,eligibleImages:0,bufferBytes:0,imageBytes:0,bufferSwaps:0,imageSwaps:0,splits:0})
 const counters=[...Object.keys(fresh()),'walls','contact']
@@ -29,15 +32,17 @@ export function design(arms,modes,flip=false){
   // active arms, n+2 controls keep every single-arm interval bracketed.
   const seq=['stock',...['sham',...arms].flatMap(key=>[key,'stock'])]
   if(flip)seq.reverse()
-  return modes.flatMap(mode=>seq.map(name=>({mode,name,stats:fresh(),...interventions[name]})))
+  const extra=arms.some(k=>interventions[k].flat)?Object.fromEntries(flatCounts.map(k=>[k,0])):{}
+  return modes.flatMap(mode=>seq.map(name=>({mode,name,stats:{...fresh(),...extra},...interventions[name]})))
 }
 
 export function work(rows){
-  const diff=Object.fromEntries(counters.map(k=>[k,0]))
+  const keys=rows[0]?.intervention?.newLinks!==undefined?[...counters,...flatCounts]:counters
+  const diff=Object.fromEntries(keys.map(k=>[k,0]))
   for(let i=0;i<rows.length;i++){
     const f=rows[i].intervention
     if(!f)throw Error('No activation proof')
-    for(const k of counters){
+    for(const k of keys){
       const v=f[k],prev=rows[i-1]?.intervention[k]
       if(!Number.isSafeInteger(v)||v<0||i&&v<prev)throw Error('Broken work counter '+k+' at '+i)
       if(i)diff[k]+=v-prev
@@ -46,6 +51,11 @@ export function work(rows){
   return diff
 }
 function check(a,d){
+  if(a.stats.newLinks!==undefined||d.newLinks!==undefined){
+    if(a.stats.newLinks!==0||d.newLinks!==0)throw Error('New material program queried during timing')
+    for(const k of classes)if(d[k+'Flat']!==((a.flat===k||a.flat==='all')?d[k+'Draws']:0))
+      throw Error('Unverified material switch for '+k)
+  }
   if(d.rectangles<d.transfers||d.rectangles>d.writes||
      a.direct&&d.transfers||a.fifo&&d.promotions||a.noContact&&d.contact||a.noWalls&&d.walls||
      d.bufferSwaps!==(a.buffers?d.eligibleBuffers:0)||d.imageSwaps!==(a.images?d.eligibleImages:0)||
@@ -60,6 +70,11 @@ export function analyzeBracket(l,r,h){
   // work. A forest with no walls is not a test of a wall change.
   const settings=interventions[r.arm]
   const exposure=[]
+  if(settings.flat)for(const k of classes)if(settings.flat===k||settings.flat==='all'){
+    const key=k+'Draws'
+    if(l.work[key]&&r.work[k+'Flat']&&h.work[key])exposure.push(k)
+    else if(l.work[key]||r.work[key]||h.work[key]||settings.flat===k)missing.push(k)
+  }
   for(const [key,k] of Object.entries(hooks))if(settings[key]&&l.work[k]&&h.work[k])exposure.push(key)
   for(const [key,k] of Object.entries({buffers:'bufferSwaps',images:'imageSwaps',split:'splits'}))
     if(settings[key]){
@@ -147,6 +162,8 @@ async function main(){
       args,build,site,v,plan,options})
     if(plan.some(a=>a.images||a.buffers))await page.addInitScript((await import('./buffer-probe.mjs')).installBufferProbe)
     if(plan.some(a=>a.split))await page.addInitScript((await import('./city-split.mjs')).installCitySplit)
+    const flat=plan.some(a=>a.flat)
+    if(flat)await page.addInitScript((await import('./surface-floor.mjs')).installSurfaceFloor)
     const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
       interventions:plan,modes:plan.map(a=>a.mode),steps,rate:steps/4,warm,lowStreet:v.lowStreet,
       timeout:Number(v.timeout??420)*1000,settle:true,onLog(log){
@@ -154,6 +171,11 @@ async function main(){
         console.log(log.sequence,log.mode,log.intervention,log.timing?.fps,log.errors.slice(0,1))
       }})
     const report=analyze(logs,plan,options)
+    if(flat){
+      report.probe=await page.evaluate(()=>window.__surfaceFloor)
+      if(!report.probe?.programs.length||report.probe.errors.length)report.errors.push('Unverified surface probe')
+      report.method='Deliberately broken images. Eligible surfaces return a constant response. Later lighting and reflection results may also change. The same branch is installed on controls. Use only as a screening experiment. '+report.method
+    }
     save('search',report)
     if(report.errors.length){console.log(report.errors.slice(0,8));process.exitCode=1}
     else for(const r of report.rows)if(r.delta)console.log(JSON.stringify(r))
