@@ -1,4 +1,4 @@
-name: Capital kerbscoops study
+name: Capital kerblobbies study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,38 +38,57 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Wheels
+      - name: Homes
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
-      - name: Bumpers
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          HOMES=all THEMES=$name node tools/capital/dispatch/streetentries.mjs > entry.txt 2>&1;tail -4 entry.txt
+      - name: Travel
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
-      - name: Interiors
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          FULL=1 THEMES=$name node tools/capital/dispatch/transfertrails.mjs seatplan/live.json 2>&1|tee transfer.txt
+      - name: Cameras
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
-      - name: Rolling
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/hatchview.mjs seatplan/live.json 2>&1|tee views.txt
+      - name: Check
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
+          node tools/capital/dispatch/reflectedBind.mjs 2>&1|tee binds.txt
+      - name: Proof
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/reflected.mjs seatplan/live.json tools/capital/dispatch/drydock-$MISSION.json reflected.jpg 2>&1|tee reflected.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbscoops
+          name: kerblobbies-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.png
+            *.jpg
+            tradewalk.json
+            typewalk.json
+            typeagain.json
+            hatchview.json
             *.jpg
