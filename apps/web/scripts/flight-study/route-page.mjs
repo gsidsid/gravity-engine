@@ -26,7 +26,23 @@ export function photoWarm(sync,f,city){
   return aligned
 }
 
-export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWarm) {
+// A separate control for the fixed turn warm-up. Hold only the initial
+// pose. Never pause the measured segment for a packet or an upload.
+export function terrainWarm(state,f,city){
+  const {planetScene:land,lumen,canvas}=f
+  const a=land?.auditTiles
+  const ok=a?.covered&&a.focused&&a.lensReady&&a.settled&&!a.stale&&a.waiting===0&&a.wanted===0&&
+    a.moving===0&&land.whole&&lumen.web.usable&&canvas.dataset.shadows==='ready'&&
+    (!city||land.auditPort&&f.portShare>=1)
+  state.frames++
+  state.consecutive=ok?state.consecutive+1:0
+  if(state.consecutive>=4)return true
+  if(state.frames>=state.minimum+540)
+    throw Error('Initial terrain did not settle '+JSON.stringify(a))
+  return false
+}
+
+export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWarm, terrainWarm) {
   const {site,warm,steps,speed,rate,every}=options
   let zoom,photos,log
   const capture=new Set([0,.25,.5,.75,1].map(x=>Math.round(x*steps)))
@@ -37,12 +53,13 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWar
     photos=mode==='pictures'||mode==='zoomPictures'
     // Keep the initial survey and launch. All trajectories restart from
     // the same source sample. Worker, mesh and shader caches remain hot.
-    const {warm:prior,alignment,...startup}=log?.startup??{}
+    const {warm:prior,alignment,residence,...startup}=log?.startup??{}
     log=window.__routeLog={...log,...options,mode,timed:!photos,errors:[],shots:[],frames:[],
       sequence:(log?.sequence??-1)+1,done:false,ready:log?.ready??null,whole:log?.whole??null,startup}
     if(photos&&options.syncPhase){
       startup.alignment={frames:0,complete:0,minimum:Math.max(24,warm)}
     }else delete log.syncPhase
+    if(options.settle)startup.residence={frames:0,consecutive:0,minimum:warm}
     n=-warm
     setupMs=0
     observer=planned=undefined
@@ -163,6 +180,7 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWar
       if(!source){plants=land?.auditPlants;return}
       if(!planned||!observer)throw Error('Missing paired pre-render probe')
       if(n<0){
+        if(log.settle&&!terrainWarm(log.startup.residence,f,site==='city')&&n===-1)return
         if(log.syncPhase&&!photoWarm(log.startup.alignment,f,site==='city')&&n===-1)return
         n++
         if(!n)log.startup.warm={ms,setupMs,tiles:land?.auditTiles,woods:{...window.__woods},grove:{...window.__grove}}

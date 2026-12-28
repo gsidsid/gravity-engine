@@ -1,5 +1,5 @@
 name: Graphics stability and repeat controls
-run-name: Check short submissions and native terrain (${{ github.run_number }})
+run-name: Compare loaded terrain and graphics devices (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -8,75 +8,23 @@ permissions:
 env:
   GRAVITY_BROWSER: chrome
 jobs:
-  replay:
+  settled:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 19
+    runs-on: macos-15
+    timeout-minutes: 55
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-15,macos-26]
-        browser: [chrome,webkit]
-    env:
-      LABEL: ${{ matrix.os }}-${{ matrix.browser }}
-      BROWSER: ${{ matrix.browser }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: |
-          npm ci --prefix apps/web
-          if [ "$BROWSER" = webkit ]; then apps/web/node_modules/.bin/playwright install webkit; fi
-          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52206680566
-          name: captured
-          path: sample
-      - working-directory: apps/web
-        run: |
-          options=(--channel chrome)
-          if [ "$BROWSER" = webkit ]; then options=(--webkit); fi
-          node scripts/flight-study/first-gl.mjs replay "$GITHUB_WORKSPACE/sample/city.gl.gz" "$GITHUB_WORKSPACE/reports" "${options[@]}" --modes queued,full,flushed,grouped,full,queued --chunks 16
-      - if: always()
-        working-directory: apps/web
-        run: |
-          if [ -d "$GITHUB_WORKSPACE/reports" ]; then
-            /usr/bin/log show --last 16m --style compact --predicate 'eventMessage CONTAINS[c] "MTLCommandBufferError" OR eventMessage CONTAINS[c] "GPU Restart" OR eventMessage CONTAINS[c] "GPU Timeout"' 2>/dev/null | head -60 | cut -c1-220 > "$GITHUB_WORKSPACE/reports/metal.log" || true
-          fi
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: reports-${{ env.LABEL }}
-          path: reports
-          retention-days: 5
-          compression-level: 1
-          if-no-files-found: warn
-
-  startup:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 43
-    strategy:
-      fail-fast: false
+      max-parallel: 3
       matrix:
         include:
-          - {browser: chrome, os: macos-26, site: city}
-          - {browser: chrome, os: macos-15, site: forest}
-          - {browser: chrome, os: macos-26, site: dune}
-          - {browser: webkit, os: macos-26, site: forest}
-          - {browser: webkit, os: macos-26, site: city}
-          - {browser: webkit, os: macos-15, site: dune}
+          - {browser: chrome, site: dune}
+          - {browser: chrome, site: city}
+          - {browser: chrome, site: forest}
+          - {browser: opengl, site: forest}
     env:
       SITE: ${{ matrix.site }}
       BROWSER: ${{ matrix.browser }}
-      LABEL: startup-${{ matrix.browser }}-${{ matrix.site }}
+      LABEL: ${{ matrix.browser }}-${{ matrix.site }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,79 +48,13 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52208184818
-          name: built-base
-          path: built/base
-      - name: Check actual loading and front end costs with independent browsers
+          name: built-${{ matrix.browser == 'opengl' && 'base' || 'staged' }}
+          path: built/${{ matrix.browser == 'opengl' && 'base' || 'staged' }}
+      - name: Compare after the initial terrain queue and transitions drain
         working-directory: apps/web
         run: |
-          out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
-          node scripts/flight-study/device.mjs "$out/device.json"
-          options=(--channel chrome)
-          if [ "$BROWSER" = webkit ]; then options=(--webkit); fi
-          bad=0
-          for mode in queued control layouts flush again; do
-            args=()
-            case "$mode" in
-              control) ;;
-              again) args=(--submit queued) ;;
-              *) args=(--submit "$mode") ;;
-            esac
-            echo "$SITE $BROWSER $mode"
-            DEBUG=pw:browser node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/trial" "$SITE" "$out/$mode" "${options[@]}" "${args[@]}" --plain --modes timed --steps 8 --rate 2 --warm 6 --timeout 310 2>"$RUNNER_TEMP/pw.log" || bad=1
-            grep -Ei 'GPU process|SIG[A-Z]+|[Ee]rror:|INVALID_|CONTEXT_LOST|Fatal|WebProcess|WebGL' "$RUNNER_TEMP/pw.log" |cut -c1-430 |tail -40 > "$out/$mode.err" || true
-            tail -3 "$out/$mode.err"
-          done
-          for side in base trial; do
-            echo "$SITE $BROWSER $side"
-            node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/$side" "$SITE" "$out/$side" "${options[@]}" --plain --frontend --submit queued --timeout 360 2>"$out/$side.err" || bad=1
-            tail -3 "$out/$side.err"
-          done
-          node scripts/flight-study/frontend.mjs "$out/base" "$out/trial" || bad=1
-          exit "$bad"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: reports-${{ env.LABEL }}
-          path: reports
-          retention-days: 5
-          compression-level: 1
-          if-no-files-found: warn
-
-  terrain:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      LABEL: terrain-metal
-      BROWSER: chrome
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: |
-          npm ci --prefix apps/web
-          if [ "$BROWSER" = webkit ]; then apps/web/node_modules/.bin/playwright install webkit; fi
-          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52208184818
-          name: visual-inputs
-          path: apps/web
-      - working-directory: apps/web
-        run: |
-          npm ci --prefix ../host
-          out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
-          node --test scripts/flight-study/frontend.test.mjs
-          node scripts/flight-study/terrain-shader.mjs "$out/field" --contact-material
-          node scripts/flight-study/terrain-shader.mjs "$out/crop" --contact-material --crop
+          node --test scripts/flight-study/route.test.mjs
+          bash scripts/flight-study/settled.sh
       - if: always()
         uses: actions/upload-artifact@v7
         with:

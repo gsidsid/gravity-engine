@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { lensGrid,routeObstacles } from '../flight-paths.mjs'
 import { planRoute } from './route-plan.mjs'
 import { planStreet } from './route-street.mjs'
-import { recordRoute,photoWarm } from './route-page.mjs'
+import { recordRoute,photoWarm,terrainWarm } from './route-page.mjs'
 
 const sites={
   city:{query:'spaceport',world:'alpine',radius:61,fov:.75},
@@ -35,6 +35,12 @@ export function routeSummary(log){
   const bad=(reason,index)=>{invalid[reason]??=index}
   if(!log.done||frames.length!==steps+1)errors.push('Incomplete replay '+frames.length+'/'+(steps+1))
   const alignment=log.startup?.alignment
+  if(log.settle){
+    const res=log.startup?.residence,a=log.startup?.warm?.tiles
+    if(!log.timed||!(res?.consecutive>=4&&res.frames>=log.warm&&res.frames<=log.warm+540&&
+      a?.settled&&a.covered&&a.focused&&a.lensReady&&!a.stale&&a.waiting===0&&a.wanted===0&&a.moving===0))
+      errors.push('No settled initial terrain')
+  }
   if(log.syncPhase&&(log.timed||!alignment?.scene||alignment.count%32!==31||alignment.age!==24||
       !(alignment.complete>=4&&alignment.frames>=Math.max(24,log.warm))))
     errors.push('Missing aligned photo warm-up')
@@ -140,8 +146,9 @@ export function routeSummary(log){
     max:times.at(-1),over50:times.filter(v=>v>50).length}
 }
 
-export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false,syncPhase=false}){
+export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false,syncPhase=false,settle=false}){
   if(lowStreet&&site!=='city')throw Error('Low streets require the city flight')
+  if(settle&&(syncPhase||modes.some(m=>m!=='timed'&&m!=='zoom')))throw Error('Settled terrain is a separate timing control')
   if(!Object.hasOwn(sites,site)||!modes.length||modes.some(mode=>!['timed','zoom','pictures','zoomPictures'].includes(mode))||
       every!=null&&(!Number.isInteger(every)||every<1||steps%every)||
       !Number.isInteger(steps)||steps<4||steps>1200||steps%4||!(speed>0)||!(rate>0)||
@@ -150,6 +157,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
   const options={site,mode:modes[0],steps,rate,speed,warm,every,query:sites[site].query}
   if(lowStreet)options.lowStreet=true
   if(syncPhase)options.syncPhase=true
+  if(settle)options.settle=true
   const errors=[],logs=[]
   let shots=[]
   const fail=e=>{if(errors.length<12)errors.push(String(e).slice(0,600))}
@@ -160,7 +168,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
       shots.push(saveShot?{index:shot.index,file:await saveShot(shot,mode)}:shot)
     })
     await page.addInitScript({content:'('+recordRoute.toString()+')('+JSON.stringify(options)+','+
-      (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+','+photoWarm.toString()+')'})
+      (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+','+photoWarm.toString()+','+terrainWarm.toString()+')'})
     await page.goto(new URL('/sandbox.html?flight='+options.query,url).href,{waitUntil:'domcontentloaded',timeout})
   } catch(e){fail(e)}
   let failed=false
@@ -202,6 +210,7 @@ export function matchRoutes(a,b){
     return ['Incomplete or invalid replay']
   if(a.mode.startsWith('zoom')!==b.mode.startsWith('zoom'))errors.push('Different motion')
   if(!!a.lowStreet!==!!b.lowStreet)errors.push('Different street and roof courses')
+  if(!!a.settle!==!!b.settle)errors.push('Different initial terrain warm-up')
   if(!a.timed&&!b.timed&&!!a.syncPhase!==!!b.syncPhase)errors.push('Different photo alignment modes')
   for(const k of ['site','query','speed','rate','steps','warm'])if(a[k]!==b[k])errors.push('Different '+k)
   for(const k of ['mission','world','seed','place','output'])if(!same(a.launch[k],b.launch[k]))errors.push('Different launch '+k)

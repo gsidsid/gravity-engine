@@ -4,7 +4,7 @@ import { planRoute } from './route-plan.mjs'
 import { planStreet } from './route-street.mjs'
 import { routeObstacles } from '../flight-paths.mjs'
 import { routeSummary,matchRoutes } from './route.mjs'
-import { photoWarm } from './route-page.mjs'
+import { photoWarm,terrainWarm } from './route-page.mjs'
 import { pictureDelta } from './route-compare.mjs'
 
 function context(){
@@ -240,6 +240,31 @@ test('matched runs permit different timings but require the same actual lens and
   b.frames[4].eye[1]--
   b.route.points[0].altitude++
   assert.ok(matchRoutes(a,b).length)
+})
+
+test('terrain controls must finish uploads, transitions and port work for four turns',()=>{
+  const tiles={covered:true,focused:true,lensReady:true,settled:true,stale:false,waiting:0,wanted:0,moving:0}
+  const f={planetScene:{whole:true,auditTiles:tiles,auditPort:true},canvas:{dataset:{shadows:'ready'}},
+    lumen:{web:{usable:true}},portShare:1}
+  const state={minimum:4,frames:0,consecutive:0}
+  for(let i=0;i<3;i++)assert.equal(terrainWarm(state,f,true),false)
+  tiles.moving=3
+  assert.equal(terrainWarm(state,f,true),false)
+  tiles.moving=0
+  f.portShare=.98
+  assert.equal(terrainWarm(state,f,true),false)
+  f.portShare=1
+  for(let i=1;i<=4;i++)assert.equal(terrainWarm(state,f,true),i===4)
+  const a=recording(),b=recording()
+  Object.assign(a,{settle:true,warm:4,startup:{residence:state,warm:{tiles}}})
+  routeSummary(a)
+  assert.deepEqual(a.errors,[])
+  assert.ok(matchRoutes(a,b).includes('Different initial terrain warm-up'))
+  tiles.waiting=1
+  routeSummary(a)
+  assert.ok(a.errors.includes('No settled initial terrain'))
+  state.frames=544
+  assert.throws(()=>terrainWarm(state,f,true),/did not settle/)
 })
 
 test('zoom holds time and the craft while the exterior lens reverses',()=>{

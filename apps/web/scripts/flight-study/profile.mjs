@@ -13,19 +13,21 @@ const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
-  submit:string,frontend:flag,
+  submit:string,frontend:flag,settle:flag,openGL:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
 if(values.frontend&&(!values.plain||values.probe||values.cpu))throw Error('Use --plain --frontend without other probes')
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
-if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software))
-  throw Error('--webkit cannot use Chromium-only flags --cpu, --monitor, --channel or --software')
+if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software||values.openGL))
+  throw Error('WebKit cannot use Chromium launch options')
+if(values.openGL&&(values.software||values.native))throw Error('Select one graphics backend')
 mkdirSync(directory)
 const save=(name,obj)=>writeFileSync(join(directory,name+'.json'),JSON.stringify(obj))
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
 const args=values.webkit?[]:['--enable-gpu','--mute-audio']
 if(values.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
+else if(values.openGL)args.push('--use-angle=gl')
 else if(!values.webkit&&platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
 let browser,watch
 try{
@@ -78,7 +80,7 @@ try{
   }
   const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
     modes:(values.modes||'timed,zoom').split(','),steps:Number(values.steps??120),rate:Number(values.rate??30),
-    speed:Number(values.speed??160),warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,lowStreet:values.lowStreet,syncPhase:values.syncPhase,
+    speed:Number(values.speed??160),warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,lowStreet:values.lowStreet,syncPhase:values.syncPhase,settle:values.settle,
     every:values.every==null?undefined:Number(values.every),saveShot:({index,png},mode)=>{
       const file=mode+'-'+index+'.png'
       writeFileSync(join(directory,file),Buffer.from(png,'base64'))
