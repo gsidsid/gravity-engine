@@ -118,7 +118,10 @@ export function lock(d:Yard,reach:number) {
   if(mid) {
     box(ink,0,2.75,-.43,2.286,.14,.159)
     box(warm,0,2.685,-.426,1.839,.04,.09)
-    d.g.lamp([0,2.582,edge-.13],warm[0],1.063,3.11)
+    // Place the source just inside the lower face of the diffuser.
+    // The deeper cold-climate air curtain has its own forward optic.
+    const nose=d.ice?1.308:edge-.026
+    d.g.lamp([0,d.ice?2.612:2.661,nose],warm[0],.708,3.11)
     sign(d,-1.758,.685,reach+.084,.689,label.transit)
   }
 }

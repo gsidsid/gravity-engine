@@ -326,29 +326,67 @@ function splitLock(d:Yard,p:Order) {
 }
 
 // Larger blocks keep two heater columns and an enclosed air curtain.
-// Snow can be cleared without carrying it into the vestibule.
-function snowLock(d:Yard,p:Order) {
-  if(p.layout==='porch')return heaterPorch(d,p)
-  if(p.layout==='split')return splitLock(d,p)
-  const {box,mid,fine,t}=d
+// The air curtain and its return columns share one frame at every distance.
+// The apartment address is recessed between the edge of the heated parapet
+// and a precast sill. No drain, pipes or exposed luminaires cross the type.
+function lockSize(p:Order) {
   const court=p.layout==='court', bar=p.layout==='bar', stepped=p.layout==='cascade'
   const width=court?4.655:bar?6.474:stepped?5.724:4.978
   const depth=court?2.549:bar?1.872:stepped?2.204:2.442
   const h=court?4.693:bar?3.917:stepped?4.337:4.153
+  return {court,bar,stepped,width,depth,h}
+}
+const ash=metal.grit(0x855844)
+const returnSeal=metal.elastic(0x252e34)
+
+function snowLock(d:Yard,p:Order) {
+  if(p.layout==='porch')return heaterPorch(d,p)
+  if(p.layout==='split')return splitLock(d,p)
+  const {box,mid,fine,t}=d
+  const {court,bar,stepped,width,depth,h}=lockSize(p)
   const x=width*.5
   for(const s of sides) {
-    const a=s*(x-.437)
-    // Boxed inlet duct beside a recessed, insulated door lining.
-    pad(d,a,depth*.5-.027,.873,depth+.234,0,h-.566,.171,blue,.056)
-    slab(d,[a,1.771,.738,3.469,[.107,.107,.322,.322]],depth-.05,depth+.151,chalk,.054,satin)
-    slab(d,[a,1.743,.503,2.978,.158],depth+.132,depth+.172,slate,.016)
-    box(amber,a,1.986,depth+.182,.117,1.974,.061)
-    shoe(d,a,depth+.169,.672)
-    t.beam(chalk,[a,3.147,depth-.124],[a-s*.72,3.867,depth-.124],.331,.309)
+    const a=s*(x-.437), left=s===p.hand
+    const bearing=h-1.216, cap=bearing-.201
+    // Two hollow concrete legs carry the straight head. The exposed
+    // thermal break is behind a pair of narrow ceramic impact guards.
+    box(blue,a,bearing*.5+.021,depth*.5-.018,.872,bearing+.042,depth+.171)
+    box(returnSeal,a,bearing*.5,depth+.081,.654,bearing-.069,.079)
+    for(const q of sides) {
+      const column=a+q*.349
+      box(chalk,column,bearing*.5+.024,depth+.098,.132,bearing-.061,.191,.014)
+      if(fine)for(const y of [.519,bearing-.304]) {
+        box(satin,column,y,depth+.195,.084,.121,.023)
+        screw(d,column,y,depth+.206,.016)
+      }
+    }
+    // Warm ash lamellae are removable on the return side. The other
+    // jamb exposes the two insulated pipes that supply the door heater.
+    const n=bar?6:stepped?3:4
+    if(left) {
+      for(let k=0;k<n;k++)box(k===n-1?bronze:ash,
+        a+(.496/n)*(k-(n-1)*.5),.515+(cap-.515)*.5,depth+.139,.496/n-.022,cap-.515,.094)
+    } else {
+      for(const q of sides) {
+        const axis=a+q*.126
+        t.pipe(q===s?bronze:satin,[axis,.369,depth+.124],[axis,cap+.063,depth+.124],.078,fine?12:8)
+        for(const y of [.638,cap-.152]) {
+          box(blue,axis,y,depth+.155,.208,.074,.113)
+          if(fine)screw(d,axis,y,depth+.211,.019)
+        }
+      }
+    }
+    box(satin,a,bearing-.127,depth+.108,.691,.178,.209)
+    box(blue,a,bearing-.14,depth+.212,.529,.078,.026)
+    box(left?warm:amber,a-.081*s,bearing-.137,depth+.224,.274,.031,.019)
+    // Access box and melted snow outlet. The toe stays within the lease.
+    box(d.lip,a,.242,depth+.135,.683,.427,.151)
+    box(ink,a,.221,depth+.211,.437,.161,.029)
     if(mid) {
       box(warm,s*(x-.846),2.188,depth*.385,.113,.101,depth*.83)
-      for(let k=0;k<4;k++)
-        box(zinc,a,.655+.069*k,depth+.178,.371,.033,.051)
+      for(let k=0;k<3;k++)
+        box(zinc,a,.166+.055*k,depth+.226,.361,.014,.037)
+      box(satin,a,.463,depth+.166,.547,.079,.126)
     }
     if(fine)for(let k=0;k<4;k++)
       box(rib,s*(x-.868),.47+.196*k,depth*.513,.077,.051,depth*.719)
@@ -371,17 +409,38 @@ function snowLock(d:Yard,p:Order) {
     if(!bar)intake(d,u,3.323,tall+.019,w-.234,.516,5)
     if(stepped||court)pad(d,u,tall*.5-.126,w+.113,tall+.643,3.752,3.969,.134,weatherStone,.035)
   }
-  slab(d,[0,h-.594,width+.123,1.248,[.328,.329,.348,.346]],-.145,depth+.077,weatherStone,.068,satin)
-  slab(d,[0,h-.416,width-.585,.758,.152],depth+.019,depth+.132,blue,.028)
+  // A projecting sill carries the return-air slot. Three precast units
+  // on the long bar, two stone headers to match a stepped setback.
+  box(weatherStone,0,h-.994,depth*.5-.051,width+.104,.446,depth+.272)
+  box(ink,0,h-.432,depth*.5-.044,width-.018,.765,depth+.225)
+  box(blue,0,h-.436,depth+.094,width-.639,.694,.076)
+  for(const s of sides) {
+    box(chalk,s*(x-.13),h-.439,depth+.091,.301,.708,.218)
+    if(fine) {
+      for(const y of [h-.601,h-.263])
+        screw(d,s*(x-.141),y,depth+.199,.028)
+    }
+  }
   inscription(d.g,p.name,[0,h-.435,depth+.159],width-1.001,.544,warm,true,true)
-  pad(d,0,depth*.5-.035,width+.161,depth+.312,h-.164,h+.124,.245,d.hull,.038)
-  box(ink,0,h-1.147,depth+.059,width-.823,.091,.104)
-  box(warm,0,h-1.146,depth+.116,width-1.091,.052,.036)
+  box(d.hull,0,h+.013,depth*.5-.029,width+.154,.238,depth+.384)
+  box(satin,0,h+.117,depth+.154,width+.201,.067,.151)
+  const bays=bar?3:stepped?2:1
+  const pitch=(width-.211)/bays
+  for(let i=0;i<bays;i++) {
+    const center=(i-(bays-1)*.5)*pitch
+    box(chalk,center,h-.958,depth+.092,pitch-.022,.363,.117)
+    box(returnSeal,center,h-1.013,depth+.153,pitch-.286,.171,.035)
+    box(warm,center,h-1.067,depth+.169,pitch-.462,.033,.024)
+    if(mid) {
+      for(let j=0;j<2;j++)box(ash,center,h-.952-j*.05,depth+.164,pitch-.339,.029,.078)
+      box(satin,center,h-1.143,depth+.143,pitch-.098,.042,.119)
+    }
+  }
   if(mid) {
     const a=h-1.265
     box(rib,0,a,depth*.576,width-1.4,.13,depth*.754)
     for(let j=0;j<5;j++)
-      box(j===4?amber:zinc,0,a-.083,depth*(.33+.127*j),width-1.789,.051,.041)
+      box(j===4?bronze:ash,0,a-.083,depth*(.33+.127*j),width-1.789,.051,.063)
     if(court) {
       for(const s of sides){
         const q=s*3.391
@@ -506,8 +565,14 @@ function outside(d:Yard,p:Order,u:number) {
     box(blue,0,3.682,1.154,4.743,1.25,2.427)
     box(d.spine,p.hand*3.291,1.443,.941,2.132,2.886,2.182)
   }else if(d.ice) {
-    for(const s of sides)box(chalk,s*2.093,1.813,1.131,1.228,3.626,2.361)
-    box(blue,0,3.794,1.238,5.496,1.088,2.577)
+    const {depth,h,width}=lockSize(p)
+    for(const s of sides){
+      const x=s*(width*.5-.437)
+      box(chalk,x,(h-1.171)*.5,depth*.5-.022,.872,h-1.171,depth+.399)
+      box(s===p.hand?ash:blue,x,(h-.991)*.5,depth+.186,.496,h-1.843,.067)
+    }
+    box(weatherStone,0,h-.551,depth*.5-.041,width+.117,1.351,depth+.379)
+    box(blue,0,h-.435,depth+.154,width-.639,.7,.103)
   }else if(!d.dry&&p.layout==='porch'){
     const hand=p.line==='portico'?-p.hand:p.hand
     box(green,hand*2.988,2.454,1.044,2.313,4.908,2.421)
