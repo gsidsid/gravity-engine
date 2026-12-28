@@ -1,3 +1,5 @@
+import { dayBake } from '../citykit/fitout/dayBake'
+import { dispatchDesk } from '../citykit/fitout/dispatchDesk'
 import { shelterSigns } from '../citykit/tenants/streets'
 import { tramShell } from '../citykit/harbours/tram'
 import type { PortTheme } from '../berths/reserve'
@@ -17,7 +19,6 @@ const seam = metal.elastic(0x1a2023)
 const straw = metal.amber(0xc48143)
 const ceramic = metal.ceramic(0xdddbc3)
 const timber = metal.grit(0x986345)
-const sand = metal.grit(0xc09561)
 const bronze = metal.turned(0xa27a49)
 const lamp = metal.optic(0xffcf84)
 const signal = metal.optic(0x88e7d7)
@@ -29,6 +30,7 @@ function drawing(g: Works, theme: PortTheme, lod: number) {
     g,
     t: g.g,
     theme,
+    lod,
     p: stock[theme],
     ice,
     copper,
@@ -485,7 +487,6 @@ function bakery(b: Stand) {
   t.box(p.frame, [-1.368, 0.451, 0.708], [8.297, 0.902, 0.639])
   t.box(straw, [-1.368, 0.947, 0.746], [8.521, 0.164, 0.843], fine ? 0.041 : 0)
   t.box(p.rib, [-1.368, 0.546, 1.016], [8.193, 0.493, 0.179])
-  t.box(b.seat, [-1.368, 0.533, 1.106], [7.82, 0.349, 0.068])
   t.box(p.dark, [-1.368, 0.827, 1.087], [8.023, 0.096, 0.138])
   t.box(lamp, [-1.368, 0.841, 1.164], [7.915, 0.042, 0.036])
   t.box(p.flank, [4.328, 0.547, -0.171], [2.216, 1.094, 1.492])
@@ -500,42 +501,7 @@ function bakery(b: Stand) {
   const name = 'DAY BREAD'
   board(b, name, -1.823, 2.438, 1.017, 5.628, 0.686, lamp)
   hang(b, roof, -1.823, 2.635, 1.017, 5.628)
-  const x = -2.727
-  t.box(p.frame, [x, 1.078, 0.756], [4.157, 0.122, 0.664])
-  t.box(p.glass, [x, 1.316, 1.079], [4.102, 0.416, 0.057])
-  t.box(alloy, [x, 1.542, 1.081], [4.283, 0.063, 0.069])
-  for (const s of signs) {
-    t.box(p.flank, [x + s * 2.037, 1.313, 0.763], [0.113, 0.468, 0.686])
-  }
-  for (let i = 0; i < (fine ? 10 : 5); i++) {
-    const u = x + (0.391 * (i % 5) - 0.782) * 2
-    const z = i < 5 ? 0.571 : 0.894
-    const m = i % 3 === 0 ? sand : straw
-    t.loft(
-      m,
-      [
-        [-0.321, 0.067, 0.089, 0.039],
-        [-0.229, 0.127, 0.142, 0.078],
-        [0.217, 0.126, 0.142, 0.077],
-        [0.297, 0.071, 0.087, 0.041],
-      ],
-      [u, 1.257, z],
-    )
-    if (!fine) continue
-    for (const q of [-1, 0, 1])
-      t.beam(
-        b.seat,
-        [u + 0.099 * q - 0.022, 1.383, z - 0.062],
-        [u + 0.099 * q + 0.021, 1.383, z + 0.062],
-        0.014,
-        0.021,
-      )
-  }
-  // One tilted till and a pair of insulated bread lockers.
-  t.box(p.frame, [1.684, 1.248, 0.664], [0.342, 0.468, 0.318])
-  t.box(p.flank, [1.684, 1.513, 0.778], [0.886, 0.543, 0.192], fine ? 0.038 : 0)
-  t.box(p.glass, [1.684, 1.513, 0.875], [0.771, 0.398, 0.047])
-  t.box(signal, [1.684, 1.548, 0.903], [0.584, 0.103, 0.027])
+  dayBake(b.g, b.theme, b.lod)
   if (!fine) return
   for (const q of [-1, 1]) {
     const u = -2.719 + q * 1.748
@@ -556,40 +522,7 @@ function bakery(b: Stand) {
     )
     t.box(lamp, [u, 2.014, -0.478], [2.626, 0.046, 0.041])
   }
-  for (const dx of [-0.28, 0, 0.28]) t.box(straw, [1.684 + dx, 1.411, 0.907], [0.127, 0.064, 0.024])
-  for (let i = 0; i < 4; i++) {
-    const c = 0.093 + 0.26 * i
-    const y = 1.026
-    t.turn(
-      i % 2 ? ceramic : enamel,
-      [c, y, 0.581],
-      [
-        [0, 0],
-        [0, 0.081],
-        [0.2, 0.106],
-        [0.207, 0.096],
-        [0.037, 0.071],
-        [0.037, 0],
-      ],
-      12,
-      [Y, Z, X],
-    )
-  }
-  for (const s of signs) {
-    formedTube(
-      t,
-      alloy,
-      [
-        [x + s * 1.843, 1.117, 0.619],
-        [x + s * 1.843, 1.583, 0.619],
-        [x + s * 1.843, 1.583, 1.047],
-        [x + s * 1.843, 1.317, 1.047],
-      ],
-      0.017,
-      0.038,
-      8,
-    )
-  }
+
 }
 
 function reader(b: Stand, x: number, z: number) {
@@ -710,12 +643,7 @@ function exchange(b: Stand) {
     }
   }
   const mid = -0.494
-  t.box(p.dark, [mid, 1.879, 0.859], [4.784, 1.798, 0.319])
-  t.box(p.glass, [mid, 1.903, 1.009], [4.609, 1.483, 0.088])
-  t.box(p.flank, [mid, 1.137, 0.945], [4.98, 0.162, 0.569], fine ? 0.023 : 0)
-  t.box(p.trim, [mid, 0.979, 0.875], [4.674, 0.166, 0.294])
-  t.box(p.dark, [mid, 1.811, 1.059], [0.099, 1.413, 0.095])
-  t.box(p.frame, [mid, 2.487, 1.066], [4.709, 0.096, 0.076])
+  dispatchDesk(b.g, b.theme, b.lod)
   board(b, 'DISPATCH', mid, 2.967, 1.091, 4.663, 0.629, lamp)
   hang(b, roof, mid, 3.038, 1.091, 4.663)
   const x = 4.926
@@ -746,8 +674,6 @@ function exchange(b: Stand) {
     t.box(p.frame, [x, 0.342 + i * 0.11, 0.126], [2.159, 0.059, 0.112])
     t.box(i === 4 ? p.trim : alloy, [mid, 0.223 + i * 0.119, 0.806], [4.339, 0.083, 0.156])
   }
-  t.box(paper, [0.547, 1.331, 1.133], [1.101, 0.231, 0.162])
-  legend(t, label.lift, [0.547, 1.331, 1.221], 0.82, 0.198, 0.2)
   for (const i of signs) {
     const q = x + i * 0.776
     formedTube(
