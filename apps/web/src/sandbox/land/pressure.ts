@@ -32,7 +32,7 @@ export function flightPressure(
   // speed crosses more than one 512 m tile while those packets arrive.
   // Beyond the close sweep only predict the broad support for a turn.
   const horizon = Math.min(2.4, 12 * side / speed)
-  const near = 1.35, interval = .42
+  const near = 1.35, scan = .9, interval = .42
   const stride = 100 / speed
   const families = new Map<number, Family>()
   function include(t: number, x: number, z: number, first: number, weight: number) {
@@ -125,7 +125,7 @@ export function flightPressure(
 
     // Sample a small cone at most once per 300 m. Weight the centre of
     // the view and give a fraction of each vote to supporting ancestors.
-    if (n++ % 3 || t > .9 || pitch < -.35) continue
+    if (n++ % 3 || t > scan || pitch < -.35) continue
     for (let row = 0; row < 5; row++) {
       const tilt = pitch + .37 - .16 * row
       if (tilt < .065) break
@@ -169,6 +169,15 @@ export function flightPressure(
     // a surveyed family with visible relief and repeated lens votes.
     if (forwardSpeed < 0 && level === 4 && view < Infinity && relief && relief(level, x, z) > 12)
       shoulder -= .7
+    // On a climbing turn the edge of the view can catch a resident
+    // 32 m ridge before its 16 m children reach the front of the queue.
+    // Advance a lightly sampled ridge by one delivery interval only
+    // if we cover less than its width over the view and that interval.
+    // A faster sweep would spend the same slots behind the lens.
+    if (level === 2 && view < Infinity && votes < 2 && !aligned && forwardSpeed > .9 * speed &&
+        course.y > .2 * speed && speed * (scan + interval) < 4 * side &&
+        relief && relief(level, x, z) > 18)
+      shoulder -= interval
     request(level, x, z, -1.7 + .19 * Math.min(path, shoulder))
   }
 }
