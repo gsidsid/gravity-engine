@@ -267,7 +267,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -1074,6 +1074,14 @@ export class Pipeline {
     // A ship over open terrain still has a packed static root, but both
     // of its children are empty leaves. Only moving solids can be hit.
     effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
+    const rise = this.web.streetRise
+    effect.setFloat('streetRise', rise)
+    effect.setFloat('chartBend', 0.5 / RADIUS)
+    if (rise) {
+      const b = this.web.terminalBounds
+      effect.setFloat3('terminalLow', b[0], b[1], b[2])
+      effect.setFloat3('terminalHigh', b[3], b[4], b[5])
+    }
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('skyMips', skyMips)

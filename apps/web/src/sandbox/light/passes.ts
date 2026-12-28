@@ -1,6 +1,6 @@
 import { film } from '../aloft/shader'
 import { camera, opening, response, sampling } from './glsl'
-import { traversal } from './trace'
+import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
@@ -52,7 +52,7 @@ layout(location=2) out vec4 guide;` +
   camera +
   sampling +
   response +
-  traversal +
+  viewTraversal +
   shelter +
   sunLookup +
   reproject +
@@ -178,7 +178,7 @@ void main(){
   seed(p);
   turn=transpose(mat3(toSite));
   float lift=.006+.0009*depth;
-  vec3 from=(toSite*vec4(P+N*lift+V*lift*.5,1.)).xyz;
+  vec3 from=rayOrigin(P,P+N*lift+V*lift*.5,code);
   float sun=0.;
   if(dot(N,sunward)>0.||kind==3){
     vec2 u=stratum(gl_FragCoord.xy,1.);

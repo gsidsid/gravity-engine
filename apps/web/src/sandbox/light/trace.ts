@@ -18,7 +18,7 @@ vec3 inverseDirection(vec3 d){
 }
 // Top-level leaves hold solids, lower leaves triangles. A sentinel on the
 // shared stack restores the site-space ray when a solid is finished.
-bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
+bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit,float layer){
   int stack[40];
   int top=0,at=root;
   vec3 ro=o,rd=d,inv=inverseDirection(d);
@@ -47,7 +47,9 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
         ro=vec3(dot(r0.xyz,o)+r0.w,dot(r1.xyz,o)+r1.w,dot(r2.xyz,o)+r2.w);
         rd=vec3(dot(r0.xyz,d),dot(r1.xyz,d),dot(r2.xyz,d));
         inv=inverseDirection(rd);
-        at=int(info.x);continue;
+        // A negative product means the other origin owns this solid.
+        // -1 is an empty leaf, so the ordinary stack restore still runs.
+        at=layer*info.z<0.?-1:int(info.x);continue;
       }
       for(int i=0;i<count;i++){
         int id=first+3*i;
@@ -76,13 +78,45 @@ bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
   }
   return hit.solid>=0;
 }
+bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){
+  return walk(root,o,d,any,hit,0.);
+}
 // During the handoff a survey pixel can still see the moving ship.
 // Other passes (height, roof and sun maps) always build the full static scene.
 bool traceStatic=true;
+#ifdef VIEW_RAYS
+uniform float streetRise,chartBend;
+uniform vec3 terminalLow,terminalHigh;
+vec3 rayOrigin(vec3 p,vec3 lifted,int code){
+  vec3 o=(toSite*vec4(lifted,1.)).xyz;
+  // Ground, water and station vertices project below the flat survey.
+  // Restore the receiver's height before applying either local frame.
+  if(traceStatic&&code<8)o.y+=dot(p.xz,p.xz)*chartBend;
+  return o;
+}
+#endif
+bool fixedRay(vec3 o,vec3 d,bool cut,inout Hit hit){
+#ifdef VIEW_RAYS
+  // The dock sinks relative to the survey as the viewer flies away.
+  // Visit both frames only where the ray can meet the dock. Both walks
+  // share the nearest distance, and either can terminate a shadow ray.
+  float layer=streetRise==0.?0.:slab(terminalLow,terminalHigh,o,inverseDirection(d),hit.t)<FAR?-1.:1.;
+  for(int i=0;i<2;i++){
+    vec3 origin=o;
+    if(layer>0.)origin.y-=streetRise;
+    if(walk(int(roots.x),origin,d,cut,hit,layer)&&cut)return true;
+    if(layer>=0.)break;
+    layer=1.;
+  }
+  return hit.solid>=0;
+#else
+  return walk(int(roots.x),o,d,cut,hit);
+#endif
+}
 Hit castRay(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
   if(roots.w<.5)return hit;
-  if(traceStatic)walk(int(roots.x),o,d,false,hit);
+  if(traceStatic)fixedRay(o,d,false,hit);
   if(roots.z>.5)walk(int(roots.y),o,d,false,hit);
   return hit;
 }
@@ -94,7 +128,7 @@ bool blocked(vec3 o,vec3 d,float reach){
   Hit hit=Hit(reach,-1,-1,vec2(0.));
   if(roots.w<.5)return false;
   if(blockedByMovers(o,d,reach))return true;
-  return traceStatic&&walk(int(roots.x),o,d,true,hit);
+  return traceStatic&&fixedRay(o,d,true,hit);
 }
 struct Matter{vec3 albedo;vec3 normal;vec3 glow;float rough;float metal;};
 Matter matterAt(Hit hit,vec3 d){
@@ -115,3 +149,5 @@ Matter matterAt(Hit hit,vec3 d){
   return m;
 }
 `
+
+export const viewTraversal = '\n#define VIEW_RAYS\n' + traversal
