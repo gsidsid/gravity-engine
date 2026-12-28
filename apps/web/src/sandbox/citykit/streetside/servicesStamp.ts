@@ -3,9 +3,8 @@ import { Y, mul, type Coating } from '../../vessel/geometry'
 import { station } from './servicesSurface.ts'
 import { type Shop, gasket, hands, iron, zinc } from './servicesKit.ts'
 
-const splash=metal.grit(0x614936),damp=metal.satin(0x33392e),oxide=metal.grit(0x946340)
-const brine=metal.grit(0xb4c6c9),slush=metal.satin(0x5f757b),sand=metal.grit(0xc19057)
-const pitch=metal.satin(0x312727),primer=metal.grit(0x965238)
+import { abrasion } from './abrasion'
+
 const tin=metal.turned(0xb6b5a3),worn=metal.satin(0x8b8374)
 
 // The bed is the physical face of the machine. Short folded sections
@@ -31,31 +30,8 @@ export function stamp(a:Shop,x:number,y:number,z:number,view:'left'|'right'|'fro
     t.face([at(x-.5*w,y+.5*h,0),at(x+.5*w,y+.5*h,0),
       at(x+.5*w,y-.5*h,d),at(x-.5*w,y-.5*h,d)],m,n)
   }
-  // Painted witness marks and worn-down edges follow the access point.
-  // Alternate polished metal cuts with a small trail of collected dirt
-  // below the source. Saline crust remains light on the cold enclosures.
   function wear(x:number,y:number,w:number,h:number,key:number,count=6){
-    if(!a.fine)return
-    const rand=()=>{key=(Math.imul(1664525,key)+1013904223)>>>0;return key/4294967296}
-    for(let i=0;i<count;i++){
-      const c=x+w*((i+.19+rand()*.62)/count-.5)
-      const v=y-rand()*.012
-      const step=w/count
-      const r=Math.min(.036,step*(.12+.154*rand()))
-      const l=h*(.14+.86*rand())
-      const d=.00178+rand()*.0023
-      const soil=dry?i%3?pitch:oxide:ice?i%3?brine:slush:i%3?splash:damp
-      const cap=dry?i%2?sand:primer:ice?i%2?brine:tin:i%2?rim:oxide
-      const a=at(c-r,v,0),b=at(c+r*.76,v+.002,0)
-      const q=at(c+.19*r,v-l*.274,d)
-      const k=at(c-r*.494,v-l,0)
-      t.face([a,b,q],soil,n)
-      t.face([a,q,k],soil,n)
-      t.face([q,b,k],soil,n)
-      const u=c+.039*r
-      t.face([at(u-.914*r,v+.007,0),at(u+.634*r,v+.011,0),at(u+.412*r,v-.002,d+.0011),
-        at(u-.566*r,v-.005,d+.0011)],cap,n)
-    }
+    if(a.fine)abrasion(t,at,n,a.theme,x,y,w,h,key,count)
   }
   return {...panel,lip,tab,wear,rim}
 }
