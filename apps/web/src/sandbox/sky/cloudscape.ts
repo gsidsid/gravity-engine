@@ -611,8 +611,14 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     if(!close&&i<32&&walk>1.3*near_){idle=0.;continue;}
     from+=walk;idle=0.;
     float small=min(1.4,max(.5,cloudCell));
+    // Looking down on a rain deck used to expose the same sunlit head
+    // every 2 km. Carry all three scales of detail with the regional
+    // folds. These channels already travel with the wind and vary over
+    // several kilometres. Leave the water column and its depth in place.
+    vec3 curl=vec3(place.fold.r,place.fold.b,place.wide.a)-.5;
+    vec3 head=q/small+1.25*curl;
     // Finer than the steps are long: frames with other steps add up.
-    vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
+    vec4 n=textureLod(cloudBase,head*vec3(.42,.5,.42),clamp(log2(max(walk*12.,t*.25)),0.,5.));
     // Billows of all sizes stand on a sheet, and hang from it more softly.
     float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
     // Vary the base in the cloud chart to break up the ruler-straight
@@ -627,7 +633,7 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     // Shreds are torn from the rim, not from the middle.
     if(walk<.7){
       // The lens is near enough for the shreds of single heads.
-      vec4 f=textureLod(cloudFine,q*1.5/small,clamp(log2(walk*5.),0.,3.));
+      vec4 f=textureLod(cloudFine,head*1.5,clamp(log2(walk*5.),0.,3.));
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
     float body=1.1*w+.05-.45*(1.-w)*heapy-falloff*room*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
@@ -650,9 +656,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
     // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
     if(near>0.){
-      vec3 fold_=vec3(.7,.84,.7)/small;
+      // Use the same displacement for both ends of the sunlight probe.
+      const vec3 scale_=vec3(.7,.84,.7);
+      vec3 fold_=head*scale_;
       float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
-      vec2 a_=textureLod(cloudBase,q*fold_,lod_).rg-textureLod(cloudBase,(q+toSun*.11*small)*fold_,lod_).rg;
+      vec2 a_=textureLod(cloudBase,fold_,lod_).rg-textureLod(cloudBase,fold_+toSun*(.11*scale_),lod_).rg;
       light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
     }
     float share=trans*(1.-exp(-rho*thick*walk));
