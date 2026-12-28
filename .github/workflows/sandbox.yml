@@ -1,4 +1,4 @@
-name: Capital kerbchutes study
+name: Capital kerbmerchants study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,43 +25,17 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52276763862
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+      - name: Foundry
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Boards
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node tools/capital/dispatch/aircounter.mjs seatplan/live.json 2>&1 |tee aircounter.txt
-      - name: Chart
-        if: success() || failure()
-        shell: bash
-        run: |
-          THEMES=$(case "$MISSION" in spaceport) echo alpine;; dustport) echo badlands;; snowport) echo ice;; esac) node tools/capital/dispatch/airchart.mjs 2>&1|tee -a aircounter.txt
+          python3 -m pip install --user --only-binary=:all: --break-system-packages fonttools==4.59.2 shapely==2.1.2 uharfbuzz==0.51.0
+          python3 tools/capital/dispatch/merchantry.py 2>&1 | tee stamp.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbchutes-${{ matrix.mission }}
+          name: kerbmerchants
           retention-days: 2
           path: |
-            *.txt
-            aircounter.json
-            *.jpg
+            merchantry
+            stamp.txt
