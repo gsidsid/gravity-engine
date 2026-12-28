@@ -22,6 +22,6 @@ patch('renderer/landing.ts',[
 patch('view/scene.ts',[
   ["import {landingPending}","import {tileWarm} from '../renderer/tileWarm'\nimport {landingPending}"],
   ["const radiance=createRadiance(scene,port.root)","const warmTiles=lumen?tileWarm(scene,engine):undefined\n const radiance=createRadiance(scene,port.root,warmTiles)"],
-  ["\n  scene.render()\n","\n  const finishTiles=preparing&&flight&&low&&planetScene?.ground?warmTiles?.begin():undefined\n  let trial=false\n  try{scene.render()}finally{trial=finishTiles?.()??false;if(trial)lumen?.cut()}\n"],
+  ["\n  scene.render()\n","\n  const finishTiles=preparing&&flight&&low&&planetScene?.ground?warmTiles?.begin():undefined\n  let trial=false\n  try {\n    scene.render()\n  } finally {\n    trial=finishTiles?.()??false\n    if(trial)lumen?.cut()\n  }\n"],
   ["const complete=!!(!ready&&dockReady","const complete=!!(!trial&&!ready&&dockReady"]
 ])
