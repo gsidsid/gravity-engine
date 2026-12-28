@@ -4,6 +4,7 @@ import { brass, hatch, nickel, sight, strip } from '../lofts/fabric'
 import type { Book } from '../plan'
 import { inland, returnWall } from '../reveal'
 import { bays, roof, seams } from '../rangespan/joinery'
+import { receiverRoof } from './maintenance'
 import { antenna, objective } from './aperture'
 import { control, riser } from './control'
 import { aerial, terminal } from './scanner'
@@ -68,6 +69,7 @@ function remote(d:Yard){
   bays(d,a,806,q+103.5,86,13,2,3)
   seams(inland(d,a,q-103.5),0,805,0,88,12,2)
   roof(d,a,816,q-73,91,28,4)
+  receiverRoof(d,a,816,q,117,207,11)
   antenna(d,a,816,q+11,59)
   aerial(d,a-46,816,q+82,105)
 }

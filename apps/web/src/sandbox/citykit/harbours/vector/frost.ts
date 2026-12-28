@@ -4,6 +4,7 @@ import { hatch, nickel, strip } from '../lofts/fabric'
 import { interval, type Book } from '../plan'
 import { inland, returnWall } from '../reveal'
 import { bays, roof, seams } from '../rangespan/joinery'
+import { receiverRoof } from './maintenance'
 import { antenna, objective } from './aperture'
 import { control, riser } from './control'
 import { aerial, array } from './scanner'
@@ -80,6 +81,7 @@ function outrigger(d:Yard){
     seams(side,0,376,0,112,122,3)
     bays(side,0,467,0,114,39,2,2)
   }
+  receiverRoof(d,a,575,q,196,214,23)
   antenna(d,a,575,q,81)
   aerial(d,a+68,575,q-76,143)
 }

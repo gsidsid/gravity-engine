@@ -297,8 +297,9 @@ export function tender(d:Yard,p:LocalPad) {
     saloon(returnWall(d,x+s*6.42,z,s),y)
   bridge(d,p)
   power(d,p)
-  stores(d,p)
+  if(!d.ice)stores(d,p)
   d.g.heatedFloor(()=>{
+    if(d.ice)stores(d,p)
     airstairs(d,p)
     boardingLift(d,p)
     approach(d,p)
