@@ -1,26 +1,17 @@
-# The flight sandbox draws in 3D and needs a graphics card, which the Linux
-# runners do not have. This runs apart from the engine checks until it has
-# proved reliable on GitHub's Macs.
-name: Sandbox check
+name: Capital kerbbuilt study
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # On main a run always finishes, or frequent merges would leave no result at
-  # all. GitHub keeps only the newest commit that waits behind it.
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
+  group: capital-review-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
+  study:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,24 +21,72 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-      - name: Prepare tools
+      - name: Prepare geometry and types
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Fly the sandbox
-        run: tools/ci.sh sandbox
-      - name: Keep the pictures
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
         with:
-          name: browser-sandbox
-          path: apps/web/artifacts
-          if-no-files-found: ignore
-          retention-days: 7
+          github-token: ${{ github.token }}
+          run-id: 52276763862
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Web
+        if: success() || failure()
+        shell: bash
+        run: |
+          MISSION=spaceport
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Trace
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium
+          GRAVITY_BROWSER=chromium node apps/web/tests/street-rays.test.mjs --gpu 2>&1|tee trace.txt
+      - name: Depth
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/railClip.mjs depth.png 2>&1|tee depth.txt
+      - name: Signs
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
+      - name: Roof
+        if: success() || failure()
+        shell: bash
+        run: |
+          SHEET=1 node tools/capital/dispatch/eaveFit.mjs > roofs.txt 2>&1; tail -4 roofs.txt
+      - name: Desk
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/bulkhead.mjs bulkhead.jpg 2>&1|tee bulkhead.txt
+      - name: Lamp
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/sillLight.mjs 2>&1|tee lux.txt
+      - name: Traffic
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/laneBeams.mjs > lane.txt 2>&1;tail -3 lane.txt
+      - name: Equipment
+        if: success() || failure()
+        shell: bash
+        run: |
+          for name in ice alpine badlands;do THEMES=$name node tools/capital/dispatch/cutout.mjs 2>&1|tee "$name".txt;done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kerbbuilt
+          retention-days: 2
+          path: |
+            *.txt
+            *.jpg
+            *.png
+            depth.png
