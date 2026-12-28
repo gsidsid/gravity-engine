@@ -28,6 +28,7 @@ function chair(b:Car, x:number, z:number, front:number) {
 function control(b:Car) {
   const {t,model,fine}=b
   const estate=model===4, z=estate?.886:.783, y=estate?.969:.855
+  t.box(black,[0,estate?.667:.62,z+.021],[.895,estate?.279:.187,.218],.038)
   t.box(fibre,[0,y-.087,z],[1.414,.242,.359],.044)
   t.box(iron,[-.337,y+.014,z-.185],[.429,.151,.096],.024)
   if(!fine)return
@@ -41,10 +42,10 @@ function control(b:Car) {
   t.box(seal,hub,[.139,.072,.071],.016)
   for(const s of sides){
     const u=hub[0]+s*.132
-    t.beam(steel,hub,[u,hub[1]-.012,hub[2]],.026,.031)
+    t.beam(steel,[hub[0]+s*.027,hub[1],hub[2]],[u,hub[1]-.012,hub[2]],.026,.031)
     t.beam(black,[u,hub[1]-.086,hub[2]-.022],[u,hub[1]+.075,hub[2]+.025],.038,.045,.011)
     t.box(seal,[s*.516,y+.034,z+.014],[.234,.013,.082])
-    for(const i of [-1,0,1])t.box(alloy,[s*.516,y+.041,z+.023*i],[.188,.009,.008])
+    for(const i of [-1,0,1])t.box(alloy,[s*.516,y+.041,z+.003+.023*i],[.188,.009,.008])
   }
   t.box(iron,[0,y-.178,z-.421],[.219,.188,.651],.043)
   t.box(lining,[0,y-.071,z-.617],[.188,.051,.254],.019)
@@ -73,7 +74,7 @@ export function salon(b:Car) {
       for(const j of [-1,1]){
         const a=z+j*.24
         for(const k of sides)
-          t.beam(lining,[u,2.167,a],[u,1.984,a+.064*k],.022,.018)
+          t.beam(lining,[u,2.167,a+.016*k],[u,1.984,a+.064*k],.022,.018)
         t.pipe(black,[u,1.984,a-.078],[u,1.984,a+.078],.016,8)
       }
     }

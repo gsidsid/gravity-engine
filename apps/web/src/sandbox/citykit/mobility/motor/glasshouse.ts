@@ -1,6 +1,6 @@
 import { type Car, sides, seal, iron, steel, fibre } from '../../../urban/fleet/schedule'
 import { roadPane } from '../../../urban/fleet/cabin'
-import { type V, add, mul, sub, dot, unit, Y } from '../../../vessel/geometry'
+import { type V, add, mul, sub, Y } from '../../../vessel/geometry'
 import { black, edge, mix, nrm, sheet, rubber, obsidian } from './die'
 import { type Frame, rib } from './monocoque'
 
@@ -112,7 +112,8 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1) {
       if(mid) {
         const base=(p:V):V=>[p[0]-s*.051,model===3?.476:.548,p[2]]
         sheet(b,fibre,e,d,base(d),base(e),[-s,0,0])
-        t.beam(rubber,add(e,[0,.016,0]),add(d,[0,.016,0]),.031,.027)
+        const a0=add(e,[0,.016,0]),a1=add(d,[0,.016,0])
+        t.beam(rubber,mix(a0,a1,.011),mix(a0,a1,.989),.031,.027)
       }
       if(j!==last && b.fine){
         const dir:V=[s,0,0]

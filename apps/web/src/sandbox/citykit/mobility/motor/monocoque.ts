@@ -148,7 +148,7 @@ export function monocoque(b:Car,f:Frame) {
     t.box(black,[s*wall*.692,bottom+.067,0],[.157,.117,end-start+.114],b.mid?.027:0)
     if(b.fine) for(const z of axles) {
       t.box(panel,[s*(wall-.044),b.r-.046,z],[.191,.159,.246],.031)
-      t.box(steel,[s*(wall-.053),bottom+.033,z-.076],[.17,.066,.092],.011)
+      t.box(steel,[s*(wall-.053),bottom+.026,z-.076],[.17,.066,.092],.011)
     }
   }
   // Cabin floor between the wheel towers, separate end closures below

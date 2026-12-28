@@ -1,4 +1,4 @@
-import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
+import { type Car, sides, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { Z, X, Y, type V } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
 import { plate } from '../../../urban/fleet/bodyworkShell'
@@ -156,9 +156,9 @@ function roof(b:Car) {
     t.box(black,[0,2.538,z],[1.186,.067,.914],.026)
     for(const q of sides) {
       const u=q*.343
-      t.box(panel,[u,2.573,z],[.422,.054,.721],.019)
+      t.box(panel,[u,2.568,z],[.422,.054,.721],.019)
       if(mid)for(let j=0;j<5;j++)
-        t.box(iron,[u,2.59,z-.254+j*.123],[.335,.017,.048])
+        t.box(iron,[u,2.591,z-.254+j*.123],[.335,.018,.048])
     }
     if(!mid)continue
     hem(b,edge,[[s*.787,2.311,-1.709],[s*.813,2.419,-1.573],[s*.813,2.419,1.509],[s*.78,2.297,1.63]],.053,.066)

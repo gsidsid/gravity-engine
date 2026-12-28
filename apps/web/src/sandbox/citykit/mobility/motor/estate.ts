@@ -1,12 +1,12 @@
 import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
-import { type V, Z, X, Y } from '../../../vessel/geometry'
+import { Z, X, Y } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
 import { plate } from '../../../urban/fleet/bodyworkShell'
 import { type Frame, monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
 import { signature } from './signature'
-import { black, bronze, casting, ceramic, cheek, duct, edge, hem, mirror, obsidian, orange, panel, red, rubber, white } from './die'
+import { black, bronze, casting, ceramic, cheek, duct, edge, hem, mirror, orange, panel, red, rubber, white } from './die'
 
 // Survey wagon. A very short utility bow and an upright clamshell put
 // most of the available length behind the driver's seat. The load rail
@@ -140,12 +140,12 @@ function module(b:Car) {
   }
   for(const z of [-1.278,.222]) t.box(steel,[0,1.814,z],[1.084,.054,.089],.011)
   t.box(b.accent,[0,1.797,-.556],[.881,.169,1.407],.062)
-  t.box(black,[0,1.865,-.517],[.702,.05,1.221],.023)
+  t.box(black,[0,1.858,-.517],[.702,.05,1.221],.023)
   if(mid) {
     t.box(iron,[0,1.779,.524],[.791,.093,.146],.021)
     t.box(white,[0,1.781,.589],[.673,.039,.029],.009)
   }
-  if(fine) for(let i=0;i<6;i++)t.box(panel,[0,1.887,-.956+i*.171],[.596,.006,.063])
+  if(fine) for(let i=0;i<6;i++)t.box(panel,[0,1.882,-.956+i*.171],[.596,.009,.063])
 }
 
 function flank(b:Car,s:number) {
@@ -155,6 +155,7 @@ function flank(b:Car,s:number) {
   if(!mid)return
   cheek(b,s,.932,b.ink,[[-.915,.546],[-.834,.627],[.788,.627],[.861,.551],[.752,.485],[-.915,.485]],.116,.015)
   mirror(b,s,[s*.828,1.091,.887],.17)
+  t.beam(iron,[s*.811,.892,.897],[s*.825,1.109,.888],.051,.061,.012)
   for(const z of [-.872,-.149,.742])
     t.beam(seal,[s*.929,.394,z],[s*.923,.784,z],.012,.014)
   for(const z of [-.711,.062]){
