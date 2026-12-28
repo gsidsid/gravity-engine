@@ -1,3 +1,4 @@
+import { dryCrest } from '../../citykit/crowns/barrage'
 import { core, web } from '../../headhouses/section'
 import { type V } from '../../vessel/geometry'
 import { tile } from '../../port/kit'
@@ -205,5 +206,6 @@ export function barrage(b: District) {
   gallery(b, -55, -42, 98, 32, 248, 262, shell, tile.transit)
   beacons(b, -55, 264, -42, 78)
   code(b, 'A2', -55, 246.44, -8.951, 2.23, b.glow)
-  plant(b, 142, 195, -56, 6)
+  if (b.dry) dryCrest(b)
+  else plant(b, 142, 195, -56, 6)
 }
