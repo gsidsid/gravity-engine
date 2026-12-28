@@ -3,8 +3,8 @@ import { metal } from '../../../port/metalwork'
 import { type Car, iron, seal, sides, steel } from '../../../urban/fleet/schedule'
 
 export const grit=metal.grit(0x444444),oil=metal.elastic(0x12161a)
-export const rivet=metal.turned(0x9a9c94),rope=metal.cord(0x34302b)
-export const amber=metal.amber(0xc08a43),white=metal.ceramic(0xcac7b7)
+export const rivet=metal.turned(0x9a9c94)
+export const amber=metal.amber(0xc08a43)
 export const tail=metal.enamel(0x772822),copper=metal.turned(0x95684b)
 export const hydraulic=metal.satin(0x566067)
 export const front:Axes=[Z,X,Y],top:Axes=[Y,X,[0,0,-1]]
@@ -20,7 +20,6 @@ export type Section=[at:number,half:number,low:number,high:number,lower:number,u
 export function shell(b:Car,m:Coating,rows:Section[],p:V=[0,0,0],axis:Axes=front,
   seams?:Coating[]){
   const {t}=b
-  const finish=[m,m,m,m,m,m,m,m]
   const normals=[[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]]
     .map(([u,v])=>add(mul(axis[1],u),mul(axis[2],v)))
   let previous:V[]=[]
@@ -31,7 +30,7 @@ export function shell(b:Car,m:Coating,rows:Section[],p:V=[0,0,0],axis:Axes=front
     if(i===0)t.face(ring,m,mul(axis[0],-1))
     else for(let j=0;j<8;j++){
       const k=(j+1)%8
-      t.face([previous[j],previous[k],ring[k],ring[j]],seams?.[j]??finish[j],normals[j])
+      t.face([previous[j],previous[k],ring[k],ring[j]],seams?.[j]??m,normals[j])
     }
     previous=ring
   }

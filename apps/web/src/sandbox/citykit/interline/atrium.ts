@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { commandYard } from '../fabric/command'
-import { bay } from './bay'
+import { headworks } from './headworks'
 import { tower } from './atriumTower'
 import { power } from './atriumPower'
 import { control } from './atriumControl'
@@ -11,7 +11,7 @@ import { checkIn, blade } from './atriumSign'
  * open ends meet at X=21. Upper and lower passenger banks share X=-48.
  * The fleet draws its own four moving platens in the existing bay. */
 export function atrium(g:Works,theme:PortTheme,lod:number,depth:number){
-  bay(g,theme,lod,1,depth)
+  headworks(g,theme,lod,depth,false)
   const d=commandYard(g,theme,lod)
   tower(d,-depth)
   power(d,-depth)

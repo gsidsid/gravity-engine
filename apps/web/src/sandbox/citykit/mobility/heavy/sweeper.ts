@@ -105,7 +105,8 @@ export function sweeper(b:Car){
   for(const s of sides) {
     const z=.914+.122*s
     b.rig.strip([-.452,2.281,z],[.502,2.281,z],[0,0,s],.059,scan)
-    t.box(alloy,[.023,2.283,z-.009*s],[.967,.075,.021])
+    t.box(alloy,[.023,2.283,z-.016*s],[.967,.075,.021])
+    for(const q of sides)t.box(iron,[.025+.473*q,2.281,z-.005*s],[.021,.086,.023])
   }
   if(fine)for(const s of sides)pin(b,[s*.387,2.335,.913],top,.015)
 }

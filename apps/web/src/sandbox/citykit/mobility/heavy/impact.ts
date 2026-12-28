@@ -41,7 +41,7 @@ function lamp(b:Car,s:number,q:number) {
     light(-.105,front?-.034:.035,.177,.047,false,.009)
   }
   if(fine)for(const h of sides)
-    pin(b,at(h*(K+.015),.009,.021),axis,.009)
+    pin(b,at(.009+h*(K+.004),.009,.021),axis,.009)
 }
 
 // The cross car beam lies behind a clipped eight-sided casting. Separate
@@ -74,7 +74,7 @@ export function impact(b:Car,s:number) {
   insert(b,front?b.ink:b.accent,at(0,high-cap*.5-.031,.056),a,2*w-.143,cap,.044,.132,mid?.013:0)
   // Keep the centre throat clear of the sealed light pods.
   const throat=short?.643:.763
-  if(front)vent(b,at(0,beam+.009,.049),a,throat,.233,5,tractor?steel:iron)
+  if(front)vent(b,at(0,beam+.009,.062),a,throat,.233,5,tractor?steel:iron)
   else {
     insert(b,seal,at(0,beam+.004,.059),a,throat,.236,.035,.137,.012)
     insert(b,b.livery,at(0,beam-.003,.047),a,throat*.72,.142,.016,.038)

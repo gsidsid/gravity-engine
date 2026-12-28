@@ -6,7 +6,7 @@ import { amber, copper, end, flank, front, grit, hydraulic, insert, pin, rivet, 
 // Two independent cheek forgings lead a kingpin into the central
 // recess. A shouldered locking pin turns below the skid surfaces.
 function hitch(b:Car) {
-  const {t,mid,fine}=b
+  const {t,mid}=b
   const z=-1.57
   shell(b,iron,[
     [-2.458,.56,.906,1.068,.056,.035],
@@ -72,6 +72,8 @@ function lines(b:Car){
     const x=s*.298
     const path:V[]=[[x,1.355,.918],[x,1.355,.534],[s*.451,1.508,.334],
       [s*.451,1.508,.074],[x,1.349,-.118],[x,1.128,-.118]]
+    t.box(iron,[x,1.195,.711],[.227,.438,.326],mid?.014:0)
+    t.pipe(copper,[x,1.355,.521],[x,1.355,.583],.066,mid?12:8)
     t.box(steel,[x,1.078,-.097],[.264,.214,.214],mid?.021:0)
     t.beam(iron,[x,.892,.303],[x,1.091,-.161],.084,.11)
     formedTube(t,s>0?amber:seal,path,.039,.093,mid?12:7)

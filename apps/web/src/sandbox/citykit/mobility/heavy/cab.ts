@@ -42,7 +42,9 @@ function glazed(b:Car,p:V,q:V,c:V,e:V,n:V,flank:boolean,screen:boolean){
   if(mid)fold(rim*.735,.005,steel)
   if(fine)fold(rim*.881,-.017,iron)
   fold(rim,-.035,seal)
-  roadPane(b,row,n,flank)
+  // An eight-point road pane gets metric texture coordinates from
+  // its first two vertices. Start on the upper edge, V down the glass.
+  roadPane(b,[row[1],row[0],row[7],row[6],row[5],row[4],row[3],row[2]],n,flank)
   if(!fine)return
   if(screen){
     const shoe=point(.213,.967,-.005)
@@ -124,5 +126,5 @@ export function driver(b:Car) {
       }
     }
   }
-  if(mid&&model===2)vent(b,[x-.103,roof+.031,1.576],top,.492,.41,6)
+  if(mid&&model===2)vent(b,[x-.103,roof+.003,1.576],top,.492,.41,6)
 }

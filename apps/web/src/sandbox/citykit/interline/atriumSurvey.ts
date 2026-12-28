@@ -51,13 +51,13 @@ export function* atriumBoxes(x:number,y:number,z:number,dx:number,dz:number,dept
     // The first chord fills the space between the piers from X=21.
     yield prism(21,64,-16,16,16.283,42)
   }else{
-    // An orbital interchange uses the same lift mechanism and an
-    // open mouth, without the passenger tower or the street shutter.
-    for(const s of [-1,1])yield prism(-21,21,17.5*s-1.5,17.5*s+1.5,ground,16.122)
+    // Side seals accommodate the pneumatic risers, cable head and
+    // travelling crane. Each end stops short of the bridge tie straps.
+    for(const s of [-1,1])yield prism(-34,21,16.5*s-.5,16.5*s+.5,ground,29)
   }
   // Upper road, lower road and the covered terminal on the street side.
   // The 45 mm sill registration leaves the tactile plate below tyres.
-  yield prism(-34,21,-16,16,5.112,16.122)
+  yield prism(-34,21,-16,16,5.112,29)
   yield prism(-34,-18.684,-16,16,ground+4.11,5.112)
   yield prism(-34,-18.684,-16,16,ground,ground+.044)
   if(!through)yield prism(-34,-33.707,-16,16,ground+.044,ground+4.11)
