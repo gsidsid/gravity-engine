@@ -6,7 +6,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs'
 import {isDeepStrictEqual as same} from 'node:util'
 import {join,basename} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {checkEntry,courseEvidence,plansDuring} from './native-entry.mjs'
+import {checkEntry,courseEvidence,plansDuring,entryHeading} from './native-entry.mjs'
 import {liveEvidence,pilotEvidence} from './wall-live.mjs'
 
 const size=[1280,720],duration=4000
@@ -57,6 +57,8 @@ export function auditEntry(host,source,side,site){
   need(progress.length===wall.advancingUpdates,'Wrong moving frame count')
   const launchKey={query,launch,x:route.x,z:route.z,pitch:route.pitch,yaw:route.yaw,altitude:restore.altitude,
     focus:before.focus,eye:before.eye,fov:before.fov}
+  const correction=entryHeading(host,l)
+  if(site==='city')Object.assign(launchKey,{crosswindDeg:correction,velocity:before.velocity})
   const device={cpu,cores,ram,version,platform,gpu,viewport}
   return {launchKey,device,summary:{fps:wall.updatesPerSecond,advancing:progress.length/4,pace:wall.simPerRealSecond,
     metres:course.alongM,wait:wall.pilot.roundTripMs.p50,slowest:Math.max(...progress,start+duration-last),
@@ -96,6 +98,8 @@ export function report(root,out,ids){
   for(const {name,result,rows} of jobs){
     const d=rows.find(r=>r.device)?.device
     lines.push('## '+name+' · '+result,'')
+    if(rows.some(r=>r.launchKey?.crosswindDeg))
+      lines.push('City crosswind entries start with the flight heading +2° from the surveyed line. The camera still faces along the original ±10 m corridor. Original and corrected launches cannot form a matched group.','')
     if(d)lines.push([d.cpu,d.cores+' logical CPUs',(d.ram/2**30).toFixed(1)+' GiB','Chrome '+d.version,d.gpu,'1280 × 720'].join(' · '),'')
     lines.push('| Launch | FPS | New states/s | Sim s/s | m covered | Pilot p50 ms | Longest wait for motion ms | Frame p95 ms | Missed / 120 | Pending | Wheel out / back ms |',
       '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')

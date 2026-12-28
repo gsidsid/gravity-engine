@@ -1,5 +1,6 @@
 // Node 24, from apps/web. Use a renderer-fixture build, not the public bundle.
 // node scripts/flight-study/native-entry.mjs BUILD forest NEW_DIRECTORY
+// Optional city --crosswind changes the initial flight heading only.
 // One checkpoint establishes the entry. Every flight tick, camera response and
 // worker delay after that belongs to the game. This is a coast, not a rail.
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -9,10 +10,10 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { horizonPose, installed } from '../../src/sandbox/flightdeck/regulation.ts'
-import { goTo, RADIUS, spin } from '../../src/sandbox/simulation/body.ts'
-import { add, cross, scale } from '../../src/sandbox/simulation/frames.ts'
+import { bodyOf, goTo, RADIUS, spin } from '../../src/sandbox/simulation/body.ts'
+import { add, cross, scale, unit } from '../../src/sandbox/simulation/frames.ts'
 import { validSave } from '../../src/sandbox/simulation/schema.ts'
-import { directionOn, vectorOn } from '../../src/sandbox/simulation/stations.ts'
+import { directionOn, seatOf, vectorOn } from '../../src/sandbox/simulation/stations.ts'
 import { routeObstacles } from '../flight-paths.mjs'
 import { planRoute } from './route-plan.mjs'
 import { terrainWarm } from './route-page.mjs'
@@ -20,8 +21,32 @@ import { liveEvidence, observePilot, pilotEvidence } from './wall-live.mjs'
 
 const queries={forest:'forest&day=7',city:'spaceport'}
 const duration=4000
+// The default city coast drifts across its launch heading in the wind.
+// Fixed before the trial from independent pilot replay, never steered in
+// flight. The survey, camera heading and ±10 m corridor stay unchanged.
+export const crosswindDeg=2
+function entryVelocity(place,position,rotation,yaw,crosswind){
+  const bearing=crosswind?yaw+crosswindDeg*Math.PI/180:yaw
+  return add(cross([0,0,rotation],position),vectorOn(place,[160*Math.cos(bearing),0,160*Math.sin(bearing)]))
+}
+export function entryHeading(host,log){
+  if(!host.options?.crosswind&&log.crosswindDeg===undefined)return 0
+  if(host.options?.crosswind!==true||log.crosswindDeg!==crosswindDeg||log.site!=='city'||host.site!=='city'||
+    log.query!=='spaceport'||log.launch?.mission!=='spaceport')throw Error('Mismatched crosswind entry')
+  const {route,restore,launch,before}=log
+  const {radius_m,spin_rad_s}=bodyOf({globe:true})
+  // An offline reader may currently be on a different planet. Derive the
+  // seat direction using the entry's radius without changing that state.
+  const seat=seatOf(launch.place)
+  const radial=add(scale(seat.up,radius_m),add(scale(seat.east,route.x),scale(seat.north,-route.z)))
+  const position=scale(unit(radial),radius_m+restore.altitude)
+  const expected=entryVelocity(launch.place,position,spin_rad_s,route.yaw,true)
+  if(!expected.every((v,i)=>Math.abs(v-before.velocity?.[i])<.001))throw Error('Wrong crosswind velocity')
+  return crosswindDeg
+}
 
-export function checkpoint(save,site,route,treeTop){
+export function checkpoint(save,site,route,treeTop,crosswind=false){
+  if(typeof crosswind!=='boolean'||crosswind&&(site!=='city'||!save.globe))throw Error('Crosswind entry requires city')
   if(!validSave(save)||save.vehicle!=='kestrel'||save.craft.time_s!==0||!save.air||save.air.failed||
      save.mission!==queries[site]?.split('&')[0])throw Error('Expected paused launch checkpoint')
   const {x,z,yaw,points,evidence}=route,dx=Math.cos(yaw),dz=Math.sin(yaw)
@@ -35,7 +60,7 @@ export function checkpoint(save,site,route,treeTop){
   const altitude=Math.max(...points.map(p=>p.altitude),site==='forest'?treeTop+10:0)
   goTo(save)
   const position_m=scale(directionOn(save.place,x,z),RADIUS+altitude)
-  const velocity_m_s=add(cross([0,0,spin],position_m),vectorOn(save.place,[160*dx,0,160*dz]))
+  const velocity_m_s=entryVelocity(save.place,position_m,spin,yaw,crosswind)
   const craft={...save.craft,position_m,velocity_m_s}
   // Discard readings at the old location. The native restore computes the
   // new atmosphere, terrain, collision and hardware state at zero elapsed time.
@@ -232,7 +257,8 @@ export function courseEvidence({route,before,frames,start,errors}){
     minClearanceM:Math.min(...rows.map(f=>f.clearance))}
 }
 
-export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,onDone}={}){
+export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,onDone,crosswind=false}={}){
+  if(typeof crosswind!=='boolean'||crosswind&&site!=='city')throw Error('Crosswind entry requires city')
   const query=queries[site],errors=[],fail=e=>errors.push(String(e).slice(0,400))
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
@@ -255,7 +281,7 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
     await click('Save checkpoint')
     const {save,route,treeTop}=await page.evaluate(()=>({
       save:JSON.parse(localStorage.getItem('gravity.sandbox.kestrel.v1')),route:window.__live.route,treeTop:window.__live.treeTop}))
-    await page.evaluate(restoreOnce,checkpoint(save,site,route,treeTop))
+    await page.evaluate(restoreOnce,checkpoint(save,site,route,treeTop,crosswind))
     await click('Instruments')
     await click('Restore checkpoint')
     await until('armed')
@@ -274,10 +300,14 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
   }catch(e){fail(e)}
   const data=await page.evaluate(()=>window.__live).catch(fail)
   const log={mode:restoreOnly?'restore-only':'native-entry',clock:restoreOnly?'untimed':'wall / native coast / submission',
-    site,query,duration:restoreOnly?0:duration,...data,
+    site,query,duration:restoreOnly?0:duration,...data,...(crosswind?{crosswindDeg}:{}),
     errors:[...errors,...data?.errors??[]]}
   if(data?.armed&&data.before)checkEntry(log)
   else log.errors.push('No restored entry')
+  if(crosswind&&data?.before){
+    try{entryHeading({site,options:{crosswind}},log)}
+    catch(e){log.errors.push(e.message)}
+  }
   if(restoreOnly){
     if(data?.start!=null||data?.frames.length)log.errors.push('Unexpected input in restore-only run')
     return log
@@ -300,7 +330,8 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const arg={type:'string'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    software:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
+    software:{type:'boolean'},crosswind:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
+  if(v.crosswind&&site!=='city')throw Error('--crosswind requires city')
   const restoreOnly=!!v['restore-only']
   if(restoreOnly&&!v.software)throw Error('--restore-only requires --software')
   const width=Number(v.width??1280),warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
@@ -321,9 +352,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     save('host',{cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
       version:browser.version(),args,build,site,viewport,options:v,warm,duration:restoreOnly?0:duration})
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
-    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly)
+    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind})
     save(restoreOnly?'restore':'entry',log)
-    console.log(site,JSON.stringify({mode:log.mode,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
+    console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
       wall:log.wall,observerMs:log.observerMs,plans:log.planSummary}))
     if(log.errors.length)process.exitCode=1
   }finally{await browser?.close();await server.close()}

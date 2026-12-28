@@ -1,11 +1,10 @@
 name: Flight and asset comparisons
-run-name: Compare exact chart and crown work and retain actual launches (${{ github.run_number }})
+run-name: Test concurrent bottlenecks, physical drift and hidden loading (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  PRIOR: af5e5a1e369f422bd2f91848b96043827efe3afe
   BEFORE: bdc3d60be1b58659e00566542f4660d26c3edccf
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
@@ -19,11 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [trial,prior,staged]
+        side: [start,trial,staged]
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || matrix.side == 'prior' && env.PRIOR || github.sha }}
+          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
           persist-credentials: false
       - if: matrix.side == 'staged'
         uses: actions/checkout@v7
@@ -66,7 +65,9 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          node scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
+          flags=
+          if [ "${{ matrix.side }}" = start ];then flags=--stages;fi
+          node scripts/renderer-fixture.mjs $flags --maps --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
       - uses: actions/upload-artifact@v7
         with:
@@ -75,23 +76,6 @@ jobs:
           retention-days: 2
           compression-level: 1
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 3
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
     needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
@@ -101,9 +85,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [fast-forest,play-forest,main-dune,main-street,main-forest,first-city,all-forest,all-city,first-dune,first-forest,play-street]
+        course: [wind-city,flight-dune,flight-forest,hidden-city,flight-street,hidden-dune,hidden-forest,zoom-dune,zoom-forest,zoom-street]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: response-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -122,11 +106,12 @@ jobs:
         with:
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
+      - if: startsWith(matrix.course, 'hidden-')
+        uses: actions/download-artifact@v8
         with:
-          name: built-prior
-          path: built/prior
-      - if: startsWith(matrix.course, 'main-') || startsWith(matrix.course, 'first-') || startsWith(matrix.course, 'all-')
+          name: built-start
+          path: built/start
+      - if: startsWith(matrix.course, 'wind-')
         uses: actions/download-artifact@v8
         with:
           name: built-staged
@@ -140,7 +125,7 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{native-entry,wall-live}.test.mjs src/sandbox/genesis/{swardChart,packedGrowth}.test.mjs tests/street-lamps.test.mjs
+          node --test scripts/flight-study/{launch-service,response-study,native-entry,native-rate,city-drift,city-drift-heading}.test.mjs
           # Record only aggregate Chrome memory and VM counters. Do not capture argv.
           memory(){
             while :;do
@@ -157,21 +142,29 @@ jobs:
           site="${COURSE#*-}"
           opt=
           if [[ "$site" = street ]];then opt=--lowStreet;site=city;fi
-          foreground(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
-          before=prior
           case "$COURSE" in
-            main*|first*|all*) before=staged;;
+            wind-*)
+              for k in 1-staged 1-trial 2-trial 2-staged;do
+                echo "$k $(date +%s)" | tee -a "$out/launches.txt"
+                node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/native-entry.mjs "$GITHUB_WORKSPACE/built/${k#*-}" city "$out/$k" --channel chrome --timeout 460000 --crosswind || bad=1
+              done
+              node scripts/flight-study/city-drift.mjs "$out" "$out/drift.json" staged trial || bad=1;;
+            hidden-*)
+              order="plain trace trace plain"
+              if [ "$site" = dune ];then order="trace plain plain trace";fi
+              i=0
+              for run in $order; do
+                i=$((i+1))
+                echo "$i-$run $(date +%s)" | tee -a "$out/launches.txt"
+                flags=
+                if [ "$run" = trace ];then flags="--trace --maps";fi
+                DEBUG=pw:browser node scripts/flight-study/launch-service.mjs "$GITHUB_WORKSPACE/built/start" "$site" "$out/$i-$run" --headed --channel chrome --timeout 390 $flags 2> >(grep -Ei 'IOGPU|MTLCommandBuffer|Metal device|command buffer execution failed|watchdog.*(second|hang|timeout)|GpuProcessHost|segmentation fault|gpu_process_host|Out of Memory|gpu_process|memory pressure|GPU process exited|^Error:|^TypeError:' | cut -c 1-440 | tee "$out/$i-browser.log" >&2) || bad=1
+              done;;
+            *)
+              mode=timed
+              if [[ "$COURSE" = zoom-* ]];then mode=zoom;opt="$opt --flip";fi
+              node scripts/flight-study/response-study.mjs "$dir" "$site" "$out/work" --channel chrome --mode "$mode" --steps 60 $opt || bad=1;;
           esac
-          for k in "1-$before" 1-trial 2-trial "2-$before";do
-            echo "$k $(date +%s)" | tee -a "$out/launches.txt"
-            path="$GITHUB_WORKSPACE/built/${k#*-}"
-            case "$COURSE" in
-              fast-*|all-*) foreground scripts/flight-study/native-entry.mjs "$path" "$site" "$out/$k" --channel chrome --timeout 460000 || bad=1;;
-              first-*|live-*) foreground scripts/flight-study/wall-route.mjs "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 --channel chrome --timeout 440000 || bad=1;;
-              play-*|main-*) foreground scripts/flight-study/profile.mjs "$path" "$site" "$out/$k" --settle --plain --channel chrome --timeout 440 $opt || bad=1;;
-              *) exit 2;;
-            esac
-          done
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
