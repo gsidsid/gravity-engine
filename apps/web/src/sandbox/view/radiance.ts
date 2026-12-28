@@ -101,6 +101,14 @@ export function createRadiance(scene:Scene,station:TransformNode){
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();lastView='';last=-Infinity;return}
+   // The first reflected terrain can trigger a second cold Metal pipeline
+   // while the primary ground shader is still compiling. During covered
+   // assembly only, let the main camera go first. The first whole scene
+   // resets the observation and captures every face before handoff.
+   if(ground&&engine.getRenderingCanvas()?.dataset.launch==='preparing'&&
+      engine.getRenderingCanvas()?.dataset.scenery==='loading'){
+     off();lastView='';last=-Infinity;return
+   }
    if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
    if(focus)now.copyFrom(focus)
    else now.setAll(0)

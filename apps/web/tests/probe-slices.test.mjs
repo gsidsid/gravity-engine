@@ -130,3 +130,45 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
   engine.onContextRestoredObservable.notifyObservers(engine)
   frame(354, 63, 354, 'snow')
 })
+
+test('covered assembly leaves the first complete reflection for the finished terrain', t => {
+  const engine = new NullEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  const scene = new Scene(engine)
+  const canvas = { dataset: { launch: 'preparing', scenery: 'loading' } }
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const port = new TransformNode('terminal', scene)
+  const ground = new TransformNode('basin', scene)
+  const sky = new Mesh('sky', scene)
+  sky.material = new StandardMaterial('sky light', scene)
+  sky.isReady = () => true
+  const wall = new Mesh('bay', scene)
+  wall.parent = ground
+  wall.material = new StandardMaterial('steel', scene)
+  const radiance = createRadiance(scene, port)
+  t.after(() => {
+    radiance.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  const targets = scene.customRenderTargets
+  // An orbital sky with no survey is independent of the ground.
+  radiance.update(0, true, 'polar')
+  assert.equal(targets.length, 1)
+  for (let i = 1; i <= 8; i++) {
+    radiance.update(i / 60, true, 'polar', ground)
+    assert.equal(targets.length, 0)
+    assert.equal(scene.metadata.gravityRadianceTarget, 'vessel')
+  }
+  canvas.dataset.scenery = 'whole'
+  radiance.update(9 / 60, true, 'polar', ground)
+  assert.equal(targets.length, 1)
+  assert.ok(targets[0].metadata.observation.instant)
+  assert.ok(targets[0].renderList.includes(wall))
+  // Later survey changes cannot take the reflection away.
+  delete canvas.dataset.launch
+  canvas.dataset.scenery = 'loading'
+  radiance.update(10 / 60, true, 'polar', ground)
+  assert.equal(targets.length, 1)
+})
