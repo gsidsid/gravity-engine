@@ -1,4 +1,5 @@
 import { entrance } from '../citykit/transfers'
+import { bookRepair, repairStock } from '../citykit/kerbs/closure'
 import { boardingFixtures } from '../citykit/harbours/localair/locations'
 import { streetEntrance } from '../citykit/mobility/interchanges'
 import { reserves } from '../citykit/mobility/survey'
@@ -30,6 +31,8 @@ import { marquee } from './marquees'
 
 export type Piece = {
   salt?: number
+  /** A stable identity for instancing alternate shells on the same public stop. */
+  model?: string
   /** Components sharing this measured foundation and clearance. */
   stock?: readonly string[]
   inspect?: boolean
@@ -203,16 +206,18 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   )
   const utilities = find('suspended-utility-power-festoon', 'suspended-utility-stay-siphon')
   const market = marketParts(entries)
-  const lobby: Piece = {
-    id: 'metro street lift', width: 9, depth: 3.3, height: 4.8, radius: 680,
-    clear: [0.75,0.18,1.6], floor: true,
-    far: g=>entrance(g,theme,0),
-    build: (g,fine)=>entrance(g,theme,fine?2:1),
-  }
+  const lobbies:Piece[]=[0,1,2].map(pattern=>({
+    id:'metro street lift',width:9,depth:3.3,height:4.8,radius:680,
+    model:pattern?'metro street lift/'+pattern:'metro street lift',
+    clear:[.75,.18,1.6],floor:true,
+    far:g=>entrance(g,theme,0,pattern),
+    build:(g,fine)=>entrance(g,theme,fine?2:1,pattern),
+  }))
   const addresses = districts(theme, entries)
   const porchesByUse = porches(theme, entries)
   const courts = population(theme, entries)
   const layers = serviceLayers(theme, entries)
+  const repairs = repairStock(theme, entries)
   return {
     theme,
     layers,
@@ -227,7 +232,9 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
     utilities,
     entries,
     lighting,
-    lobby,
+    lobby:lobbies[0],
+    lobbies,
+    repairs,
     market,
     districts: addresses,
     porches: porchesByUse,
@@ -360,7 +367,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     return true
   }
   const station=streetEntrance(w,c)
-  if(station&&!station.hall)ground(kit.lobby,station.x,station.z,station.turn)
+  if(station&&!station.hall)ground(kit.lobbies[station.ward%kit.lobbies.length],station.x,station.z,station.turn)
   if (use < 12) {
     // Alternate the two banks, so every kerb and crossing has a
     // light, and the steam outlets and shop doors keep their headroom.
@@ -397,6 +404,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     }
   }
   if (stopsOnly) return seats
+  bookRepair(w,shoulder,kit.repairs,ground)
   // The two opposite corners already have pads on the signal poles.
   // Place audio and embossed call buttons outside the crossing lanes.
   const call = kit.entries.get('street-furniture-tactile-crossing')
@@ -570,15 +578,15 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
   const available: Visible[] = []
   const hall = city.gate ? boardingFixtures(theme) : []
   const remote = new Map<Piece, Prototype>()
-  for (const p of [kit.lighting, kit.lobby, ...kit.shelters, ...kit.flags]) {
-    if (p.far) remote.set(p, streets.part('civic silhouette ' + p.id, p.far))
+  for (const p of [kit.lighting, ...kit.lobbies, ...kit.shelters, ...kit.flags]) {
+    if (p.far) remote.set(p, streets.part('civic silhouette ' + (p.model??p.id), p.far))
   }
   const outlines = new Map<Piece, Prototype>()
   for (const p of kit.entries.values()) {
     // The market and its overhead gear use an unscaled, surveyed drawing.
     // Each landing and rail end has to meet even during a detail change.
     if (p.far) {
-      remote.set(p, streets.part('civic silhouette ' + p.id, p.far))
+      remote.set(p, streets.part('civic silhouette ' + (p.model??p.id), p.far))
       continue
     }
     if (!p.floor && !kit.roofs.includes(p)) continue
@@ -647,7 +655,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
             ? d < Math.min(114, 36 + span * 9.5)
             : d < 183
       if (active && budget > 0 && bodies++ < 43) {
-        const body = streets.part('fixture ' + p.id, (g) => {
+        const body = streets.part('fixture ' + (p.model??p.id), (g) => {
           p.build(g, false)
           forecourt(g, theme, p, false)
         }, true)
@@ -662,7 +670,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
           d < Math.min(outline && p.floor ? 18 : 57, 13 + span * 2.4) &&
           inspections++ < 4
         ) {
-          const detail = streets.part('hardware ' + p.id, (g) => {
+          const detail = streets.part('hardware ' + (p.model??p.id), (g) => {
             p.build(g, true)
             forecourt(g, theme, p, true)
           }, true)

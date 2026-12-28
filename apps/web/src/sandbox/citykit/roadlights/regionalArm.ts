@@ -74,7 +74,9 @@ function arm(d:Yard,z:number,sign:-1|1,y:number) {
   const {box,t,mid,fine,ice,dry}=d
   const a=(u:number)=>z+sign*u
   if(ice){
-    t.beam(d.lip,[0,y+5.295,a(.162)],[0,y+1.076,a(4.381)],.719,.971)
+    // Terminate the 45° knees inside the insulated cap. Even the
+    // innermost flange corner clears the opposite knee by 163 mm.
+    t.beam(d.lip,[0,y+5.121,a(.336)],[0,y+1.076,a(4.381)],.719,.971)
     box(d.hull,0,y+1.712,a(5.768),1.537,.839,10.732,mid?.104:0)
     if(mid){
       for(const s of hands){
@@ -83,7 +85,6 @@ function arm(d:Yard,z:number,sign:-1|1,y:number) {
       }
     }
   }else if(dry){
-    box(steel,0,y+4.185,a(3.584),.963,.466,7.284)
     t.beam(rib,[0,y+4.179,a(7.08)],[0,y+1.021,a(10.238)],.538,.722)
     for(let j=0;j<2;j++){
       const p=a(.898+j*3.114),q=a(4.012+j*3.114)
@@ -116,6 +117,9 @@ export function regionalArm(d:Yard,narrow:boolean) {
   socket(d,z,y)
   const b=narrow?1.927:0
   box(d.service,0,y+1.029,b,1.162,.772,narrow?12.041:22.053,mid?.089:0)
+  // The upper chord passes through both uprights as one rolled length.
+  // The single-sided haul fixture retains its short tail past the mast.
+  if(d.dry)box(steel,0,y+4.185,narrow?z-3.584:0,.963,.466,narrow?7.284:14.452)
   arm(d,z,-1,y)
   if(!narrow)arm(d,z,1,y)
   if(!mid)return

@@ -18,6 +18,6 @@ export function transfer(g:Works,theme:PortTheme,detail:number,purpose:number) {
 }
 
 // Street lift, 9 × 3.3 m. Local +Z points across the sidewalk.
-export function entrance(g:Works,theme:PortTheme,detail:number) {
-  street(commandYard(g,theme,detail))
+export function entrance(g:Works,theme:PortTheme,detail:number,pattern=0) {
+  street(commandYard(g,theme,detail),pattern)
 }

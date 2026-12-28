@@ -171,9 +171,9 @@ function piece(theme,lod,mode,reading,district,slope){
 for(const theme of themes)for(const digit of detail){
   const lod=+digit
   for(const mode of [1,2,3]){
-    piece(theme,lod,mode,'lamp',0,-.06)
+    piece(theme,lod,mode,'lamp',0,-.08)
     piece(theme,lod,mode,'lift',8,0)
-    piece(theme,lod,mode,'route',5,.06)
+    piece(theme,lod,mode,'route',5,.08)
     if(mode!==3)piece(theme,lod,mode,'repair',0,.023)
     if(lod===2&&mode!==2)for(const k of [1,2,3,4,6,7])piece(theme,lod,mode,'lift',k,-.044)
   }
@@ -221,6 +221,10 @@ function obstacles(boxes){
 
 function inspect(city,label,theme){
   const all=lines(city),a1=airport(city).roads
+  if(!all.length){
+    console.log(label,'no regional trunks in plan, fixture geometry only')
+    return
+  }
   const covered=new Set(Array.from(regionalBoxes(city),({box})=>key(box)))
   const cross=obstacles([...orbitBoxes(city),...motorwayBoxes(city),...highwayBoxes(city)])
   for(const r of a1)if(regionalSeats(r).length)fail(label+' A1 double seat')
@@ -337,6 +341,7 @@ function inspect(city,label,theme){
       }
     }
   }
+  if(grade>.08+eps)fail(label+' grade exceeds tested mounting range',grade)
   console.log(label,{...totals,minGap,maxGap,grade,leastLight,smallest})
   if(label.endsWith('live.json'))console.log('localarmViews',JSON.stringify(views))
 }

@@ -155,6 +155,63 @@ for(const theme of themes){
     }
   }
 }
+// Gate-frame suggestions, all positions taken from the current plan.
+// Prefer a real covered approach for the street views and a different
+// open ward with a lift for the queue stencil.
+function cameras(city,masks){
+  const [gx,gz,gy,,gc,gs,region]=city.gate
+  const tag=['range','copper','frost'][region],out=[]
+  const cover=new Map()
+  for(const road of city.motorways??[])for(let i=1;i<road.length;i++){
+    const a=road[i-1],b=road[i]
+    for(const id of new Set([a[3]-1,b[3]-1,road[0][3]-1])){
+      if(id<0)continue
+      if(!cover.has(id))cover.set(id,[])
+      cover.get(id).push([a,b])
+    }
+  }
+  let main,queue,day
+  for(const [i,w] of city.wards.entries()){
+    const [x,z,u,,y,,c,s,,,use]=w
+    if(use<4||use>7||u<80)continue
+    for(const side of hands){
+      const link=(masks[i]>>(side>0?0:2))&3
+      const seat=(a,h,b)=>{
+        const east=x+side*(c*a+s*b)-gx,south=z+side*(c*b-s*a)-gz
+        return [east*gc-south*gs,y+h-gy,east*gs+south*gc].map(v=>+v.toFixed(5))
+      }
+      const d=Math.hypot(x-gx,z-gz),reach=Math.abs(d-3280)
+      let shadow=false
+      for(const [a,b] of cover.get(i)??[]){
+        const dx=b[0]-a[0],dz=b[2]-a[2],square=dx*dx+dz*dz
+        if(square<1)continue
+        const p=x+side*c*13.4-a[0],q=z-side*s*13.4-a[2]
+        const t=Math.max(0,Math.min(1,(p*dx+q*dz)/square))
+        if(Math.min(a[1],b[1])>y+37&&Math.hypot(p-dx*t,q-dz*t)<12)shadow=true
+      }
+      const entry=reach+(shadow?0:20000)+(link===2?0:560)
+      if(!main||main.rank>entry)main={rank:entry,seat,shadow,id:i}
+      if(!shadow&&(!day||day.rank>reach))day={rank:reach,seat,id:i}
+      if(link!==2&&(!queue||queue.rank>reach))queue={rank:reach,seat,end:u-pocket(link),id:i}
+    }
+  }
+  if(main){
+    const p=main.seat
+    out.push([tag+'-stop',p(23.814,1.76,-4.796),p(10.158,.12,-1.2),.877])
+    out.push([tag+'-median',p(18.981,.509,-.536),p(17.23,.035,-.033),.843])
+    out.push([tag+'-zebra',p(-3.134,1.644,8.869),p(.204,.087,-1.006),1.04])
+  }
+  if(day){
+    const p=day.seat
+    out.push([tag+'-intersection',p(28.03,29.52,-4.785),p(8.727,.013,.037),.926])
+  }
+  if(queue){
+    const p=queue.seat,u=queue.end
+    out.push([tag+'-platen',p(u-16.589,2.375,.774),p(u+.941,.109,2.019),.851])
+  }
+  console.log('sillWards',{crossing:main?.id,underHighway:main?.shadow,day:day?.id,lift:queue?.id})
+  console.log('sillViews',JSON.stringify(out))
+}
 function inspect(city,theme,path){
   const masks=sills(city)
   let active=0,short=0,closures=0,smallest=Infinity
@@ -182,6 +239,7 @@ function inspect(city,theme,path){
   }
   if(!active)fail(path+' empty city',theme)
   console.log(theme,path,{active,short,closures,smallest})
+  if(path.endsWith('live.json'))cameras(city,masks)
 }
 for(const path of process.argv.slice(2).filter(p=>p.endsWith('.json'))){
   const data=JSON.parse(readFileSync(path,'utf8')),city=streetPlan(data.capital??data)
