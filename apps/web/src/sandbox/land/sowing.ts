@@ -11,7 +11,7 @@ import { fill, join, portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
 type Survey = LandData & { site?: SitePlan }
-type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
+export type Crop = Built<typeof scattering> & { atlas?: Uint8Array; alpha?: Uint8Array; shoots?: Uint8Array }
 export type Request = {
   data: Survey
   atlas?: number
@@ -22,6 +22,10 @@ export type Request = {
   lanes: number
   inherited?: Standing
 }
+/** Lane zero receives one port per other lane, in survey order. The frame
+ * thread sees only the finished crop and early notices for the sheets. */
+export type Job = Request & { inputs?: MessagePort[]; output?: MessagePort }
+export type Reply = Crop | { planted: boolean } | { joined: Crop }
 
 /** Plants only consult capitalBoxes(..., true). Keep its local perimeter,
  * without copying all the addresses, streets and roofs of a 262 km chart.
@@ -200,29 +204,46 @@ export function* sow(
     // terrain survey while other cores stream the ground and nearby buildings.
     const cores = globalThis.navigator?.hardwareConcurrency ?? 4
     const lanes = Math.max(1, Math.min(data.port || data.town ? 2 : 3, Math.floor(cores / 3)))
-    const workers: Worker[] = [], crops: Crop[] = []
+    const workers: Worker[] = [], crops: Crop[] = [], channels: MessageChannel[] = []
     let done = 0, failed = false, resume: ReturnType<typeof resumeOnReply>
     const stop = () => {
       failed = true
       resume = undefined
       for (const worker of workers) worker.terminate()
+      // Some endpoints may still be ours if a copy or launch was cancelled.
+      for (const pair of channels) {
+        pair.port1.close()
+        pair.port2.close()
+      }
     }
     const detach = onDispose(stop)
     try {
       const request = yield* survey(data)
+      if (typeof MessageChannel !== 'undefined')
+        for (let lane = 1; lane < lanes; lane++) channels.push(new MessageChannel())
       for (let lane = 0; lane < lanes && !failed; lane++) {
         const worker = create()
         workers.push(worker)
-        worker.onmessage = (event: MessageEvent<Crop>) => {
+        worker.onmessage = ({ data }: MessageEvent<Reply>) => {
           if (failed) return
-          crops[lane] = event.data
-          done++
-          worker.terminate()
-          // Reuse this worker's place as soon as a real stand is known.
-          // The other lanes can still be drawing its atlas and shadows.
-          if (onForest && event.data.patches.length) {
+          const planted = 'planted' in data ? data.planted : ('joined' in data ? data.joined : data).patches.length
+          if (onForest && planted) {
             onForest()
             onForest = undefined
+          }
+          if ('planted' in data) {
+            // Peers have already transferred their crop. Lane zero still
+            // needs to receive them and run the merge.
+            if (lane) worker.terminate()
+            return
+          }
+          worker.terminate()
+          if ('joined' in data) {
+            crops[0] = data.joined
+            done = lanes
+          } else {
+            crops[lane] = data
+            done++
           }
           if (done === lanes) resume?.()
         }
@@ -234,8 +255,19 @@ export function* sow(
         const copy = yield* packet(request, climate)
         const inherited = previous && (yield* portion(previous, lane, lanes, copy.transfer))
         if (failed) break
-        worker.postMessage({ data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
-          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots } satisfies Request, copy.transfer)
+        const job: Job = { data: copy.data, climate: copy.climate, sun, lane, lanes, inherited,
+          atlas: lane === Math.min(1, lanes - 1) ? atlas : 0, shoots: lane ? 0 : shoots }
+        const transfer: Transferable[] = copy.transfer
+        if (channels.length) {
+          if (lane) {
+            job.output = channels[lane - 1].port2
+            transfer.push(job.output)
+          } else {
+            job.inputs = channels.map(pair => pair.port1)
+            transfer.push(...job.inputs)
+          }
+        }
+        worker.postMessage(job, transfer)
         yield
       }
       while (patient() && !failed && done < lanes) {
