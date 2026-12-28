@@ -1,4 +1,4 @@
-name: Capital busplates study
+name: Capital mainsworks study
 on:
   workflow_dispatch:
 permissions:
@@ -51,7 +51,7 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           
-          for i in localarms sillmarks streetworks;do
+          for i in streetworks;do
            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -12 $i.txt
            tail -2 $i.txt
           done
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: busplates-${{ matrix.mission }}
+          name: mainsworks-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

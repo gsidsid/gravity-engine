@@ -16,11 +16,14 @@ export function gateCase(d:Yard,id:string,x:number,y:number,z:number){
   const cy=y+(air?9.187:7.718),w=air?15.592:16.807,h=air?2.436:2.397
   const base=y+(air?7.486:5.346),tone=air?amber:cyan
   const front=z+(air?1.29:.642),a=air?9.563:10.736
+  // People read the stand board from under the central ceiling.
+  // Shorten its drip edge, keeping the longer hoods on the lift side.
+  const recess=air?(d.dry?1.211:d.ice?0:2.423):0
   if(d.dry){
     // Twin cable sheaves tension an exposed carrying rail. The
     // perforated crown and lifting saddles face into the concourse.
-    box(rust,x,base,front+1.291,2*a+.866,1.018,3.856)
-    box(iron,x,base+.286,front+3.17,2*a+1.277,.346,.476)
+    box(rust,x,base,front+1.291-recess*.5,2*a+.866,1.018,3.856-recess)
+    box(iron,x,base+.286,front+3.17-recess,2*a+1.277,.346,.476)
     box(ink,x,cy,front+.693,w+1.173,h+.343,1.814)
     box(rib,x,cy+1.754,front+1.191,w+3.42,.691,2.371)
     for(const s of hands){
@@ -33,7 +36,7 @@ export function gateCase(d:Yard,id:string,x:number,y:number,z:number){
       box(brake,u,cy+.223,front+1.194,.664,1.543,.726)
       box(tone,u,cy+.192,front+1.577,.247,1.228,.135)
       t.pipe(zinc,[u,cy+1.798,front+2.424],[u,cy+1.798,front+2.707],.461,8)
-      if(fine)for(let j=-1;j<=1;j++)box(weld,u+s*j*.325,base-.317,front+3.241,.125,.483,.349)
+      if(fine)for(let j=-1;j<=1;j++)box(weld,u+s*j*.325,base-.317,front+3.241-recess,.125,.483,.349)
     }
     destination(d,id,x,cy,front+1.613,w,h)
   }else if(d.ice){
@@ -54,15 +57,15 @@ export function gateCase(d:Yard,id:string,x:number,y:number,z:number){
   }else{
     // A cantilevered station clock frame on two diagonal tie rods.
     // Keep the exposed service slot above the sign open to daylight.
-    pad(d,x,front+1.136,2*a+1.612,6.171,base-.386,base+.507,.792,jasper,.143)
-    box(paper,x,base+.072,front+4.132,2*a+.24,.549,.647)
+    pad(d,x,front+1.136-recess*.5,2*a+1.612,6.171-recess,base-.386,base+.507,.792,jasper,.143)
+    box(paper,x,base+.072,front+4.132-recess,2*a+.24,.549,.647)
     slab(d,[x,cy,w+1.497,h+.656,.565],z-.381,front+1.272,jasper,.134,paper)
     for(const s of hands){
       const u=x+s*(a-.924)
       box(paper,u,cy+.362,front+.129,1.188,5.796,1.626)
       box(tone,u,cy+.687,front+.872,.294,2.991,.274)
-      t.pipe(weld,[u,cy+4.229,z-.31],[u,base+.148,front+3.831],.189,mid?10:6)
-      t.pipe(rib,[u,base+.301,front+3.715],[u,base+.642,front+3.411],.297,8)
+      t.pipe(weld,[u,cy+4.229,z-.31],[u,base+.148,front+3.831-recess],.189,mid?10:6)
+      t.pipe(rib,[u,base+.301,front+3.715-recess],[u,base+.642,front+3.411-recess],.297,8)
       if(mid){
         box(ink,u,cy+4.19,z-.153,1.252,1.622,1.349)
         t.pipe(zinc,[u,cy+4.136,z+.334],[u,cy+4.136,z+.755],.421,10)
@@ -70,9 +73,9 @@ export function gateCase(d:Yard,id:string,x:number,y:number,z:number){
     }
     destination(d,id,x,cy,front+1.295,w,h)
   }
-  // The cut-off at 4.93 m over the public route also applies to
-  // these small luminaires on the leading edge of the awning.
-  const f=front+(d.dry?2.677:3.783),level=base-(d.dry?.413:d.ice?.362:.324)
+  // The diffuser projects from the underside of the hood, inside the
+  // lift recess on the rear wall and above the open door at the stand.
+  const f=front+(d.dry?2.677:3.783)-recess,level=base-(d.dry?.47:d.ice?.535:.324)
   for(const s of hands)box(pearl,x+s*4.369,level,f,7.091,.197,.331)
 }
 

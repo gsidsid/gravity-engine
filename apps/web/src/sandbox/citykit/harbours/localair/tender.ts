@@ -35,7 +35,7 @@ function airstairs(d:Yard,p:LocalPad) {
     box(step,u,y+h-.088,z,run-.003,.176,2.893)
     box(j%6===5?amber:way,u+.117,y+h-.008,z,.069,.03,2.862)
     if(mid&&j%3===0)for(const s of sides)
-      box(d.fire,u+.155,y+h-.093,z+s*1.143,.037,.041,.331)
+      box(d.fire,u+.1495,y+h-.093,z+s*1.241,.024,.041,.199)
   }
   for(const s of sides) {
     const q=z+s*1.421
@@ -48,8 +48,10 @@ function airstairs(d:Yard,p:LocalPad) {
     for(let i=0;i<=4;i++){
       const u=head+run*6*i
       const h=5.477-(u-head)*4.302/(toe+.157-head)
-      box(i%2?d.lip:d.service,u,y+h-.649,q,.133,1.339,.114)
-      if(fine)t.pipe(nickel,[u,y+h-1.252,q],[u,y+h-1.252,q+s*.221],.064,8)
+      // The final stanchion seats in the toe block above the ground shoe.
+      const post=i===4?1.186:1.339,pin=y+h+.087-post
+      box(i%2?d.lip:d.service,u,y+h+.0205-post*.5,q,.133,post,.114)
+      if(fine)t.pipe(nickel,[u,pin,q],[u,pin,q+s*.221],.064,8)
     }
     if(mid){
       t.beam(d.service,[head,y+4.709,q],[toe,y+.478,q],.097,.116)

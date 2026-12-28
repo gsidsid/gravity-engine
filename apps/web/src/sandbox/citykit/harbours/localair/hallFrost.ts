@@ -66,11 +66,12 @@ export function hallFrost(d:Yard,pads:LocalPad[],e:number,w:number){
   for(const p of pads)for(const s of hands)collar(d,p.x+s*46.38,y,z)
   box(deep,x,y+15.399,z,w,5.193,13.063)
   for(const s of hands){
-    const a=z+s*11.835
-    box(shell,x,y+13.857,a,w-.271,8.107,10.899)
-    box(rib,x,y+9.932,a,w-.167,.814,8.845)
-    box(amber,x,y+9.553,z+s*8.434,w-.413,.314,.789)
-    if(mid)t.pipe(weld,[x-w*.5,y+9.53,z+s*12.81],[x+w*.5,y+9.53,z+s*12.81],.527,fine?12:7)
+    // The forward trough steps up over the taller pressure door signs.
+    const a=z+s*11.835,lift=s>0?1.214:0
+    box(shell,x,y+13.857+lift*.5,a,w-.271,8.107-lift,10.899)
+    box(rib,x,y+9.932+lift,a,w-.167,.814,8.845)
+    box(amber,x,y+9.553+lift,z+s*8.434,w-.413,.314,.789)
+    if(mid)t.pipe(weld,[x-w*.5,y+9.53+lift,z+s*12.81],[x+w*.5,y+9.53+lift,z+s*12.81],.527,fine?12:7)
   }
   // Short bays form a polygonal ceiling over the central route. Wide
   // diffusers alternate with the removable radiant heater panels.

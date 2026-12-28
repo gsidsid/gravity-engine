@@ -57,10 +57,10 @@ function repave(d:Yard){
   for(let i=0;i<3;i++)for(let j=0;j<2;j++){
     const x=.925*i-.94,z=-.807+j*.674
     const n=i===0?4:i===2?1:0
-    for(let k=0;k<n;k++)pad(d,x+.02*k,z,.891,.618,.029+k*.134,.16+k*.134,.052,
+    for(let k=0;k<n;k++)pad(d,x+.02*k,z,.891,.618,.029+k*.128,.16+k*.128,.052,
       (i+k+j)%3===0?d.spine:grit,.019)
     if(n&&mid)for(const k of sides)
-      box(weld,x+k*.296+.02*n,.159+Math.max(0,n-1)*.134,z,.042,.026,.549)
+      box(weld,x+k*.296+.02*n,.159+Math.max(0,n-1)*.128,z,.042,.026,.549)
   }
   if(mid){
     for(let i=0;i<8;i++){
@@ -71,7 +71,7 @@ function repave(d:Yard){
   if(fine){
     for(let i=0;i<12;i++){
       const x=-.411+i*.068,z=-.602+.14*(i%3)
-      t.pipe(i%2?grit:cast,[x,.052,z],[x,.107+.018*(i%3),z],.027,5)
+      t.pipe(i%2?grit:cast,[x,.027,z],[x,.107+.018*(i%3),z],.027,5)
     }
   }
 }

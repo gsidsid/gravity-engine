@@ -53,8 +53,8 @@ export function destination(d:Yard,id:string,x:number,y:number,z:number,w:number
 export function arrow(d:Yard,x:number,y:number,z:number,h:number,side:1|-1,m:Coating) {
   const tip=x+side*.439*h
   d.box(m,x-side*.022*h,y,z+.023,.837*h,.154*h,.108)
-  for(const k of hands)d.t.beam(m,[tip-side*.354*h,y+k*.355*h,z+.044+k*.012],
-    [tip-side*.018*h,y+k*.019*h,z+.044+k*.012],.16*h,.126)
+  for(const k of hands)d.t.beam(m,[tip-side*.354*h,y+k*.355*h,z+.044+k*.017],
+    [tip-side*.018*h,y+k*.019*h,z+.044+k*.017],.16*h,.126)
 }
 
 export function placard(d:Yard,text:string,x:number,y:number,z:number,w:number,h:number,m:Coating=pearl){

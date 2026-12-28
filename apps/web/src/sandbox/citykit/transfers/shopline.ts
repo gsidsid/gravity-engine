@@ -55,7 +55,7 @@ function displays(d:Yard,x:number,role:Use,s:number,span:number) {
   pad(d,x,.775,w,1.564,0,h,.177,d.spine,.034)
   pad(d,x,.824,w+.13,1.614,h-.034,h+.079,.137,weld,.019)
   slab(d,[x,h*.528,w-.269,h*.72,.084],1.498,1.586,stock,.017,shade)
-  box(shade,x,.124,1.596,w-.434,.038,.058)
+  box(shade,x,.124,1.555,w-.434,.038,.067)
   box(ink,x,2.038,.187,w-.203,2.053,.247)
   box(shade,x,3.154,.896,w+.122,.172,1.473)
   box(warm,x,3.078,1.331,w-.279,.071,.166)
@@ -66,8 +66,8 @@ function displays(d:Yard,x:number,role:Use,s:number,span:number) {
     const n=fine?9:5
     for(let row=0;row<2;row++){
       const y=.769+.984*row
-      box(green,x,y,.983,w-.372,.247,1.12)
-      box(oxide,x,y+.054,1.547,w-.476,.039,.064)
+      box(green,x,y,.905,w-.161,.247,1.291)
+      box(oxide,x,y+.054,1.559,w-.476,.039,.064)
       for(let i=0;i<n;i++){
         const a=x+(i-(n-1)*.5)*(w-.613)/n
         const v=.449+.097*((row+i)%4)
@@ -98,7 +98,7 @@ function displays(d:Yard,x:number,role:Use,s:number,span:number) {
       if(fine)for(const y of [1.243,h-.124])
         t.pipe(ink,[a,y,1.056],[a,y+.054,1.056],.19,12)
     }
-    box(weld,x,1.399,1.438,w-.067,.041,.047)
+    box(weld,x,1.399,1.381,w-.067,.041,.075)
     return
   }
   const a=x-1.129*s, b=x+1.121*s
@@ -169,7 +169,7 @@ function returns(d:Yard,s:number,a:number,b:number,line:string,index:number) {
     } else {
       const w=u-.128
       d.g.sheet(tile.glazing,d.dry?0x746859:d.ice?0x778895:0x526d71,
-        [[x-w,3.658,.113],[x+w,3.658,.113],[x+w,.751,.113],[x-w,.751,.113]],Z)
+        [[x-w,3.658,.153],[x+w,3.658,.153],[x+w,.751,.153],[x-w,.751,.153]],Z)
       box(zinc,x,2.073,.164,.121,2.926,.14)
       box(d.lip,x,3.232,.164,pitch-.249,.093,.216)
       if(fine)for(const q of sides)box(rib,x+q*pitch*.223,2.124,.151,.068,2.966,.118)
@@ -221,13 +221,13 @@ export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:
   if(d.dry) {
     for(let i=0;i<5;i++)box(i===4?d.feature:oxide,x,4.331+.04*i,.478+i*.467,w-.493,.294,.196)
     for(const q of sides)
-      t.beam(d.lip,xPoint(x+q*leg,4.292,.091),xPoint(x+q*leg,4.292,2.384),.095,.084)
+      t.beam(d.lip,xPoint(x+q*leg,4.337,.091),xPoint(x+q*leg,4.337,2.384),.095,.084)
   } else if(d.ice){
     box(ink,x,3.948,.662,w-.33,1.226,1.421)
     for(const q of sides)box(d.alum,x+q*leg,3.989,1.087,.517,1.467,1.551,.043)
     for(let i=0;i<3;i++)box(weld,x,3.534+.098*i,1.384,w-.818,.046,.172)
   } else {
-    box(weld,x,4.343,.337,w-.316,.712,.772)
+    box(weld,x,4.343,.371,w-.316,.712,.772)
     for(let i=0;i<4;i++)
       box(wood,x,4.097+i*.124,.729,w-.584,.083,.227)
   }

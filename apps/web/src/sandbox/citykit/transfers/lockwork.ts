@@ -93,7 +93,8 @@ export function lock(d:Yard,reach:number) {
   doors(d,0,-1.082)
   for(const s of sides) {
     const x=1.776*s
-    pad(d,x,(reach-1.551)*.5,1.036,reach+1.551,0,2.923,.114,d.spine,.028)
+    box(rib,x,.013,(reach-1.551)*.5,.976,.026,reach+1.37)
+    pad(d,x,(reach-1.551)*.5,1.036,reach+1.551,.018,2.923,.114,d.spine,.028)
     slab(d,[x,1.449,.926,2.841,[.06,.06,.127,.127]],reach-.054,reach+.084,d.hull,.025,d.lip)
     shoe(d,x,reach+.084,.86)
     if(mid) {

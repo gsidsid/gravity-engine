@@ -39,7 +39,7 @@ export function repairStock(theme:PortTheme,entries:Map<string,Piece>){
     }
     const site:Piece={
       id:'kerb repair '+task,width:16.246,depth:3.89,height:2.59,
-      clear:[1.45,.462,.224,.538],floor:true,inspect:true,
+      clear:[1.45,2.11,.224,.538],floor:true,inspect:true,
       stock:shifts.map(q=>q.id),radius:307,far:g=>draw(g,0),
       build:(g,close)=>draw(g,close?2:1)
     }
@@ -63,7 +63,7 @@ export function bookRepair(w:Ward,street:number,jobs:Piece[],ground:Ground){
   // Freight and transfer districts see more overnight maintenance.
   if(key%100>=[9,13,17,23][use-4])return
   const z=way+.714,site=jobs[(key>>>9)%jobs.length]
-  if(street<z+site.depth*.5+site.clear[1]+2.11)return
+  if(street<z+site.depth*.5+site.clear[1])return
   const last=u-44
   if(last<36.4)return
   const aim=36.4+((key>>>15)/131072)*(last-36.4)

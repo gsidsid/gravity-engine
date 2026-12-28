@@ -100,7 +100,7 @@ export function dressing(d:Yard,x:number,y:number,z:number,suit:boolean){
     for(const s of hands){
       const u=x+s*10.318
       t.pipe(zinc,[u,y+5.136,z+4.917],[u,y+9.971,z+.082],.171,mid?10:6)
-      box(jade,u,y+2.816,z+1.354,1.076,5.561,1.27)
+      box(jade,u,y+2.781,z+1.354,1.076,5.653,1.27)
       box(m,u,y+2.963,z+1.999,.36,3.862,.159)
       box(pearl,x+s*5.219,y+5.001,z+4.07,9.707,.237,.611)
     }

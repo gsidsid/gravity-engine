@@ -404,7 +404,6 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     }
   }
   if (stopsOnly) return seats
-  bookRepair(w,shoulder,kit.repairs,ground)
   // The two opposite corners already have pads on the signal poles.
   // Place audio and embossed call buttons outside the crossing lanes.
   const call = kit.entries.get('street-furniture-tactile-crossing')
@@ -565,6 +564,9 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     }
   occupy(kit.theme, w, kit.courts, lots, shoulder, cross, seats, ground)
   layerSeats(kit.layers, w, lots, shoulder, cross, seats, ground)
+  // Only book the works when the through walk behind the hoarding
+  // and the two lateral approaches are already clear of fixtures.
+  bookRepair(w, shoulder, kit.repairs, ground)
   return seats
 }
 

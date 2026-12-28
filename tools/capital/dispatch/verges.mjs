@@ -70,7 +70,7 @@ function straight(theme,lod){
   while(!step.done)step=bake.next()
   const out=step.value
   if(!out.data.indices.length||out.optical||!out.data.position.every(Number.isFinite))fail(label+' upload')
-  console.log(label,span.g.idx.length/3,'triangles')
+  console.log(label,out.data.indices.length/3,'triangles')
 }
 for(const theme of themes)for(const lod of [0,1,2])straight(theme,lod)
 for(const path of process.argv.slice(2)){

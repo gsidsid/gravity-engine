@@ -16,7 +16,7 @@ export function bank(d:Yard,x:number,y:number,z:number,n:number){
   box(weld,x,y+.368,z,w,.196,.498)
   box(d.service,x,y+.944,z-.341,w+.143,1.164,.246)
   if(!mid){
-    box(hide,x,y+.536,z,w,.264,.868)
+    box(hide,x,y+.536,z,w-.094,.264,.868)
     return
   }
   for(let i=0;i<n;i++){

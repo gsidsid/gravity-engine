@@ -43,7 +43,7 @@ function interior(d:Yard,p:Order) {
   box(d.spine,0,4.029,-.994,8.801,2.138,2.213)
   box(rib,0,2.988,-1.123,8.619,.189,2.243)
   box(d.service,0,.026,-.852,3.153,.052,2.658)
-  box(weld,0,.039,.595,3.219,.078,.284,.014)
+  box(weld,0,.039,.595,3.219,.078,.284)
   for(const s of sides){
     const x=s*(w-.073)
     box(d.hull,x,2.504,-1.109,.21,5.008,2.386)
@@ -90,7 +90,7 @@ function interior(d:Yard,p:Order) {
   box(d.service,-x,1.533,-1.698,2.681,2.573,1.042)
   box(d.sheen,-x,1.716,-1.159,2.446,1.754,.118)
   box(slate,-x,1.096,-.482,2.554,.127,1.421)
-  box(d.alum,-x,.553,-.716,2.446,1.063,.799)
+  box(d.alum,-x,.553,-.716,2.396,1.063,.799)
   box(warm,-x,2.644,-1.143,2.181,.065,.178)
   // A key exchange under the secure window, with a return tray and
   // separate speaker grille. No staff or figures are embedded in it.
@@ -120,7 +120,9 @@ function pier(d:Yard,x:number,depth:number,y:number,m=d.hull) {
 // housing name is enamel pinned to a tall street marker off the axis.
 function portico(d:Yard,p:Order) {
   const {box,mid,fine,t}=d
-  const side=p.hand, x=side*2.988
+  // Portico rows take roof runoff down the service side. The tall
+  // address column stands on the opposite return, in the dry.
+  const side=p.line==='portico'?-p.hand:p.hand, x=side*2.988
   const deep=p.layout==='porch', wide=p.layout==='bar'
   const h=deep?3.536:wide?3.996:p.layout==='cascade'?3.817:3.611
   const size=deep?6.848:wide?8.92:7.882
@@ -171,7 +173,7 @@ function snowLock(d:Yard,p:Order) {
   const {box,mid,fine,t}=d
   const court=p.layout==='court', bar=p.layout==='bar', stepped=p.layout==='cascade'
   const width=court?4.655:bar?6.474:stepped?5.724:4.978
-  const depth=court?2.62:bar?1.872:stepped?2.204:2.442
+  const depth=court?2.549:bar?1.872:stepped?2.204:2.442
   const h=court?4.693:bar?3.917:stepped?4.337:4.153
   const x=width*.5
   for(const s of sides) {
@@ -247,7 +249,7 @@ function sunCourt(d:Yard,p:Order) {
   slab(d,[x,head-.793,2.247,1.073,[.211,.097,.082,.184]],depth-.026,depth+.184,slate,.034,oxide)
   const words=p.name.toUpperCase().split(' ')
   for(const [j,word] of words.entries())
-    inscription(d.g,word,[x,head-.791+.212*(words.length-1-2*j),depth+.212],1.949,.473,warm,true,true)
+    inscription(d.g,word,[x,head-.791+.231*(words.length-1-2*j),depth+.212],1.949,.421,warm,true,true)
   intake(d,x,1.61,depth+.034,1.942,2.049,10,baffleSkin)
   // Blade height sets the shade angle. All floor and roof datums stay
   // level. The open intervals expose the strip lights from the street.
@@ -286,7 +288,7 @@ function sunCourt(d:Yard,p:Order) {
     if(fine)for(const y of [.406,1.021,2.981])
       t.pipe(zinc,[u,y-.074,.286],[u,y+.074,.286],.091,10)
   }
-  box(d.alum,-s*2.951,.202,.318,.786,.404,.656,.032)
+  box(d.alum,-s*2.951,.202,.318,.786,.404,.656)
   for(const q of sides) {
     const a=x+q*1.066
     box(d.lip,a,1.677,depth+.084,.107,2.148,.191)
@@ -301,6 +303,10 @@ const baffleSkin=metal.satin(0x8d755d)
 function header(d:Yard,p:Order,u:number) {
   const {box,fine}=d
   const material=d.dry?oxide:d.ice?d.lip:green
+  // A folded steel channel catches the flashing across the full frontage.
+  // The return rests on the top ends of the kiosk backs and side piers.
+  box(rib,0,5.058,1.049,2*u-.072,.091,2.123)
+  box(satin,0,5.135,2.092,2*u-.091,.106,.078)
   const stations=[-u+.067,-4.511,4.511,u-.067]
   for(let i=0;i<3;i++){
     const a=stations[i], b=stations[i+1]

@@ -36,7 +36,7 @@ function runner(d:Yard,x:number,y:number,z:number){
 // A heated concentric lip and a deep square insulated plenum protect
 // the compressor. Compressors are carried high to reduce snow ingestion.
 function plenum(d:Yard,p:LocalPad,s:1|-1,q:1|-1){
-  const {x,y,z}=p,{box,t,mid,fine}=d
+  const {x,y,z}=p,{t,mid,fine}=d
   const u=x+s*12.054,v=z+q*10.416,h=y+.847
   pad(d,x+s*7.742,v,7.194,9.822,y+3.384,y+7.726,1.172,d.service,.317)
   pad(d,x+s*7.83,v,6.423,9.572,y+7.463,y+8.712,1.247,d.hull,.384)

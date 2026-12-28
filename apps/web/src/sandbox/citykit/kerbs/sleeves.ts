@@ -1,6 +1,6 @@
 import { metal } from '../../port/metalwork'
-import type { Coating } from '../../vessel/geometry'
-import { type Yard, ink, rib, zinc, front } from '../../urban/admiralty/works'
+import { type Coating, type V, cross, sub } from '../../vessel/geometry'
+import { type Yard, ink, rib, zinc, front, back } from '../../urban/admiralty/works'
 import { up, pad, cast, recess, weld, slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { arrow } from '../transfers/approachMarks'
@@ -34,7 +34,14 @@ function pylon(d:Yard,x:number,z:number,high:boolean){
 function stripes(d:Yard,x:number,z:number,h:number,count:number,m:Coating=white){
   for(let i=0;i<count;i++){
     const q=x+(i-.5*(count-1))*.316
-    d.t.face([[q-.19,h-.102,z],[q-.057,h-.102,z],[q+.147,h+.102,z],[q+.014,h+.102,z]],m,front)
+    const tape=(p:number):V[]=>[[q-.19,h-.102,p],[q-.057,h-.102,p],[q+.147,h+.102,p],[q+.014,h+.102,p]]
+    const a=tape(z-.009),b=tape(z)
+    d.t.face(b,m,front)
+    d.t.face(a,m,back)
+    for(let j=0;j<4;j++){
+      const k=(j+1)%4
+      d.t.face([a[j],a[k],b[k],b[j]],m,cross(sub(a[k],a[j]),sub(b[j],a[j])))
+    }
   }
 }
 
@@ -92,7 +99,7 @@ function bulk(d:Yard,x:number,k:number) {
 function guard(d:Yard,x:number,index:number) {
   const {box,mid,fine}=d,z=-1.635
   for(const j of ends){
-    const u=x+1.338*j
+    const u=x+1.282*j
     pad(d,u,z,.192,.399,0,.131,.041,ink,.019)
     box(weld,u,.604,z,.078,1.132,.094,.016)
     if(mid)box(white,u,1.062,z,.083,.124,.106)
@@ -103,7 +110,7 @@ function guard(d:Yard,x:number,index:number) {
     box(ink,x,.49,z,2.642,.083,.062)
     if(index!==0)for(const j of ends)d.t.beam(weld,[x+.045*j,1.134,z],
       [x+1.164*j,.497,z],.051,.061)
-    else box(d.service,x,.783,z,2.503,.54,.062,.012)
+    else box(d.service,x,.783,z,2.503,.54,.079,.012)
   }
   if(!fine)return
   for(const j of ends){

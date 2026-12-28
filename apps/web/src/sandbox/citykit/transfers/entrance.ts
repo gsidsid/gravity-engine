@@ -10,6 +10,30 @@ const reed=metal.enamel(0x224741)
 const weather=metal.grit(0xb7bfc0)
 const baffle=metal.satin(0x77604b)
 
+// Parcel collection is inside the drip line at interchange stations.
+// The little bays have separate hinged doors and one common lock bar.
+function collection(d:Yard,x:number,z:number,w:number) {
+  const {box,mid,fine}=d
+  slab(d,[x,1.387,w,2.24,.113],z-.091,z+.041,slate,.029)
+  const pitch=(w-.108)/2
+  for(const s of sides) {
+    const a=x+s*pitch*.5
+    const n=mid?s===1?3:4:2
+    const h=1.651/n
+    for(let j=0;j<n;j++){
+      const y=.352+h*(j+.5)
+      box(j===1&&s<0?d.service:d.alum,a,y,z+.061,pitch-.019,h-.028,.072)
+      if(!mid)continue
+      const u=a-s*(pitch*.5-.091)
+      box(rib,u,y,z+.098,.084,.15,.026)
+      box(j===1?amber:zinc,u,y+.022,z+.113,.061,.038,.015)
+      if(fine)box(zinc,a+s*(pitch*.5-.053),y,z+.097,.044,h-.119,.021)
+    }
+  }
+  if(mid)sign(d,x,2.251,z+.041,w-.231,label.baggage)
+  else box(warm,x,2.248,z+.054,w-.372,.095,.068)
+}
+
 // Open rain shelter. The long gutter falls to the exposed pair of
 // leaders at the west end. A clear span to the east opens a side view
 // through the shelter, with a low bench beyond the lift portal.
@@ -17,22 +41,37 @@ function channel(d:Yard,k:number) {
   const {box,t,mid,fine}=d
   const p=k===0?-.37:k===1?.22:-.08
   lock(d,.328)
-  pad(d,-3.215,-.385,2.062,2.425,0,3.494,.222,d.service,.054)
+  pad(d,-3.215,-.3555,2.062,2.366,0,3.494,.222,d.service,.054)
   pad(d,-3.22,-.371,2.191,2.557,.061,.298,.276,weld,.034)
   pad(d,3.136,-1.183,2.052,.66,0,3.251,.142,d.hull,.025)
-  // The seat is supported by two separate cast legs, clear of the
-  // finger guards at the roller shutter and the swinging bin cover.
-  for(const s of sides)box(cast,3.158+s*.591,.221,-.469,.131,.442,.512)
-  box(weld,3.148,.448,-.477,1.697,.096,.659,.018)
-  for(const s of sides)box(d.lip,3.146,.518,-.479+s*.151,1.654,.067,.269)
-  box(rib,3.136,.877,-.846,1.684,.452,.119)
-  box(ink,3.144,1.859,-.802,1.769,1.127,.121)
-  box(d.sheen,3.141,1.853,-.735,1.606,.977,.047)
-  if(mid) {
-    for(const s of sides)box(zinc,3.143+s*.741,.957,-.788,.06,.348,.052)
-    sign(d,3.144,2.041,-.713,1.306,label.wayOut)
-    for(let i=0;i<4;i++)box(i===0?warm:d.lip,2.978,1.754-.087*i,-.687,1.02-.071*i,.027,.06)
-    box(warm,3.145,2.492,-.782,1.426,.097,.203)
+  if(k===0) {
+    box(slate,3.161,.021,-.448,1.552,.042,1.073)
+    pad(d,3.161,-.448,1.726,1.119,.021,2.759,.133,d.spine,.042)
+    collection(d,3.161,.1115,1.537)
+    box(reed,3.16,2.739,-.313,1.808,.163,1.349,.073)
+    box(warm,3.156,2.663,.263,1.358,.051,.071)
+  } else {
+    // The seat is supported by two separate cast legs, clear of the
+    // finger guards at the roller shutter and the swinging bin cover.
+    for(const s of sides)box(cast,3.158+s*.591,.221,-.469,.131,.442,.512)
+    box(weld,3.148,.448,-.477,1.697,.096,.659,.018)
+    for(const s of sides)box(d.lip,3.146,.518,-.479+s*.151,1.654,.067,.269)
+    box(rib,3.136,.877,-.846,1.684,.452,.119)
+    box(ink,3.144,1.859,-.802,1.769,1.127,.121)
+    box(d.sheen,3.141,1.853,-.735,1.606,.977,.047)
+    if(mid) {
+      for(const s of sides)box(zinc,3.143+s*.741,.957,-.788,.06,.348,.052)
+      sign(d,3.144,2.041,-.713,1.306,label.wayOut)
+      for(let i=0;i<4;i++)box(i===0?warm:d.lip,2.978,1.754-.087*i,-.687,1.02-.071*i,.027,.06)
+      box(warm,3.145,2.492,-.782,1.426,.097,.203)
+    }
+    if(k===2) {
+      // The windward return stops 770 mm short of the weather edge.
+      box(reed,4.106,1.603,-.082,.145,3.206,1.916)
+      for(let i=0;i<5;i++)box(i===0?d.feature:d.lip,4.182,1.587,-.701+.324*i,
+        .152,2.641,.087)
+      box(amber,4.107,1.864,.878,.092,.992,.061)
+    }
   }
   // One flat rain tray and an offset raised lantern. The exposed air
   // gap lets air through a ventilated infill. Nothing is free floating.
@@ -72,7 +111,7 @@ function channel(d:Yard,k:number) {
     const end=returnWall(d,-4.246,-.328,-1)
     intake(end,0,2.321,0,1.58,.913,9,d.lip)
     service(end,0,1.003,0,1.601,1.391,d.hull)
-    service(inland(d,-3.215,-1.576),0,1.71,0,1.634,2.403,d.spine)
+    service(inland(d,-3.215,-1.541),0,1.71,0,1.634,2.403,d.spine)
     service(inland(d,3.136,-1.513),0,1.659,0,1.677,2.428,d.spine)
     for(let i=0;i<4;i++) {
       const x=p+(i-1.5)*width*.226
@@ -113,8 +152,14 @@ function cleat(d:Yard,k:number) {
     box(warm,post,2.049,1.563,.109,2.478,.027)
     const at=x+.181*s
     shoe(d,at,1.218,1.163)
-    service(d,at,1.342,1.218,1.114,1.684,d.spine)
-    intake(d,at,2.773,1.218,1.126,.931,k===2?7:11,d.lip)
+    const baggage=k===1&&s<0
+    if(baggage) {
+      collection(d,at,1.218,1.144)
+      intake(d,at,2.898,1.218,1.161,.711,8,d.lip)
+    } else {
+      service(d,at,1.342,1.218,1.114,1.684,d.spine)
+      intake(d,at,2.773,1.218,1.126,.931,k===2?7:11,d.lip)
+    }
     if(top>4.24) {
       slab(d,[x,3.729,1.808,.853,.163],1.156,1.312,d.service,.036)
       downlight(d,x,3.745,1.312,.997)
@@ -122,26 +167,28 @@ function cleat(d:Yard,k:number) {
         box(zinc,x+a*.681,3.736,1.331,.058,.373,.058)
     }
     if(!mid)continue
-    // Field-replaceable crash skin and vertical compression dogs.
-    for(const a of sides) {
-      const y=1.354+.601*a
-      box(d.lip,at+.516*s,y,1.308,.091,.173,.088)
-      if(fine)screw(d,at+.516*s,y,1.352,.026)
+    if(!baggage) {
+      // Field-replaceable crash skin and vertical compression dogs.
+      for(const a of sides) {
+        const y=1.354+.601*a
+        box(d.lip,at+.516*s,y,1.308,.091,.173,.088)
+        if(fine)screw(d,at+.516*s,y,1.352,.026)
+      }
+      box(ink,at,1.857,1.299,.869,.241,.067)
+      for(const a of sides)box(a>0?d.feature:warm,at+a*.19,1.864,1.333,.301,.078,.015)
     }
-    box(ink,at,1.857,1.299,.869,.241,.067)
-    for(const a of sides)box(a>0?d.feature:warm,at+a*.19,1.864,1.333,.301,.078,.015)
     const end=returnWall(d,x+s*1.1405,-.179,s<0?-1:1)
-    service(end,0,1.593,-.012,1.878,2.341,d.hull)
+    service(end,0,1.593,-.044,1.878,2.341,d.hull)
     for(let i=0;i<3;i++)
-      end.box(d.lip,0,.745+i*.142,.074,1.604,.066,.066)
+      end.box(d.lip,0,.745+i*.142,.039,1.604,.066,.064)
     intake(end,0,3.071,0,1.799,.448,5)
-    const rear=inland(d,x,-1.55)
+    const rear=inland(d,x,-1.537)
     service(rear,0,1.272,0,1.786,1.877,d.service)
     intake(rear,0,2.79,0,1.701,.692,7)
     if(fine) {
-      for(let j=0;j<8;j++) {
+      if(!baggage)for(let j=0;j<8;j++) {
         const u=x+.588*s
-        box(d.lip,u,.573+j*.201,1.293,.128,.082,.026)
+        box(d.lip,u,.573+j*.201,1.289,.128,.082,.029)
       }
       for(const z of [-.862,.478])
         t.pipe(zinc,[x,top+.053,z],[x,top+.112,z],.096,12)
@@ -157,6 +204,15 @@ function cleat(d:Yard,k:number) {
   const hood=k===2?3.871:2.587
   pad(d,0,-.436,hood,2.122,4.022,4.538,.321,d.service,.083)
   pad(d,0,-.427,hood+.079,2.156,4.46,4.674,.315,weather,.059)
+  if(k===2)for(const s of sides){
+    // Snow guide rails align with the sliding pocket. Cast angles at
+    // the top tie the cold-side jamb to the lintel above.
+    const x=s*1.295
+    box(d.service,x,1.374,1.221,.249,2.748,.664)
+    box(d.lip,x,.966,1.557,.208,1.181,.099)
+    box(warm,x,2.119,1.544,.081,.773,.05)
+    t.beam(d.alum,[x,2.172,1.334],[x+.581*s,2.753,1.334],.182,.195)
+  }
   if(!mid)return
   intake(d,0,4.258,.625,hood-.642,.342,5)
   for(const s of sides) {
@@ -203,13 +259,21 @@ function scrubber(d:Yard,k:number) {
     const end=returnWall(d,-4.3645,back,-1)
     for(const s of sides)service(end,s*.473,2.058,0,.859,2.717,d.spine)
     intake(end,0,3.702,0,1.866,.454,5,baffle)
-    const rear=inland(d,tower,back-1.3715)
+    const rear=inland(d,tower,back-1.335)
     service(rear,0,1.876,0,1.697,2.266,oxide)
   }
   // Offset tower and ventilated bridge leave the eastern corner open.
   // Both columns bear on anti-strike pucks. The condenser stands over
   // the rear column with its copper return dropping into a valve chest.
   const east=k===1?3.798:k===2?4.165:4.014
+  if(k===2) {
+    pad(d,3.135,.369,1.388,.886,0,2.74,.139,d.service,.047)
+    collection(d,3.135,.812,1.273)
+    for(let j=0;j<3;j++)
+      box(baffle,3.132,2.677+.116*j,.481,1.403,.071,1.221)
+    for(const s of sides)
+      box(oxide,3.135+s*.495,2.889,.167,.084,.74,.21)
+  }
   for(const s of sides) {
     const z=s*1.213
     pad(d,east,z,.497,.539,0,.625,.088,weld,.045)
@@ -243,7 +307,8 @@ function scrubber(d:Yard,k:number) {
     if(mid)for(let i=0;i<6;i++)box(baffle,x,cap+.245,-1.066+i*.209,width*.343,.059,.086)
   }
   if(mid)intake(d,right,3.816,.317,width-.48,.398,6,baffle)
-  pad(d,3.021,-1.07,1.45,.913,0,1.182,.148,d.service,.025)
+  box(weld,3.021,.019,-1.07,1.411,.038,.688)
+  pad(d,3.021,-1.07,1.45,.913,.025,1.182,.148,d.service,.025)
   service(d,3.03,.687,-.614,1.118,.712,d.hull)
   const count=k===0?3:2
   for(let i=0;i<count;i++) {
