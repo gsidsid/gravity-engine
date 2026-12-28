@@ -9,9 +9,13 @@ if (process.argv.includes('--gpu')) {
     // The per-pixel footprint moves by 0.2% across each handoff. Losing
     // the middle band used to shift linear luminance by .030 in a gale.
     for (const { wind, joins, zoom } of [storm, calm]) {
-      assert.deepEqual(joins.map(j => j.pixel), [.7, 6, 40])
-      for (const { pixel, change } of joins)
+      assert.deepEqual(joins.map(j => j.pixel), [.4, .7, .9, 6, 40])
+      for (const { pixel, change, degrees } of joins) {
         assert.ok(change < .001, JSON.stringify({ wind, pixel, change }))
+        // At .4 the foam used to lose its relief in one step. On a
+        // stormy sea the mean change in direction was .069 degrees.
+        assert.ok(degrees < .02, JSON.stringify({ wind, pixel, degrees }))
+      }
       for (const view of zoom) {
         assert.ok(view.tone > .025 && view.tone < .23, JSON.stringify(view))
         if (view.pixel >= 4) assert.ok(view.bright < 100, JSON.stringify(view))
