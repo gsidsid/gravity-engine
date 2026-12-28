@@ -229,8 +229,10 @@ test('sowing yields while copying a large survey, transfers only owned bytes and
   const create = () => ({
     postMessage(request, transfer) {
       const packet = structuredClone(request, { transfer })
-      assert.equal(transfer.length, 6)
-      assert.ok(transfer.every(buffer => buffer.byteLength === 0))
+      const buffers = transfer.filter(x => x instanceof ArrayBuffer)
+      assert.equal(buffers.length, 6)
+      assert.ok(buffers.every(buffer => buffer.byteLength === 0))
+      assert.equal(transfer.length, 6 + (packet.inputs?.length ?? Number(!!packet.output)))
       jobs.push(packet)
     },
     terminate() {},

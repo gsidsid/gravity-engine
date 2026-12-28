@@ -105,7 +105,16 @@ float filled(float inside,float heaped,float seen){
 // Water at a height over a place.
 float blunt=0.;
 float waterAt(vec3 g,float z,Weather w,float seen){
-  if(z>CREST)return 0.;
+  if(z>CREST||z<FOOT-.15-.5*blunt)return 0.;
+  // The UNORM field has even().r <= (1-.59)*10.2 = 4.182. Bound
+  // both ends of the height mix at dome=1, tower=heaped*cover.
+  // Include the fine heads, the soft rim and 10 m for rounding.
+  const float red=4.2,heads=(.16+.1)*red;
+  float sheet=.7+.05*red;
+  float tower=.7+.4*w.cover+heads+(2.-.6*heads)*w.heaped*w.cover;
+  float fine=1.-smoothstep(.08,.3,seen);
+  float cap=mix(sheet,tower,w.heaped)+fine*mix(.03,.09,w.heaped)*red;
+  if(z>FOOT+cap+.13+.4*blunt)return 0.;
   float top,inside=bankOver(g,w,seen,top);
   return filled(inside,w.heaped,seen)*(1.-smoothstep(top-.25-blunt,top+.12+.4*blunt,z))*smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z);
 }
@@ -118,29 +127,33 @@ float alongAt(vec3 p,float m,Weather a,Weather b,float seen,out Weather w){
   return left<=0.?0.:left*waterAt(p*(planetKm/r),r-planetKm,w,seen);
 }
 vec3 fixedOn(vec3 v){return vec3(dot(v,globeAxes[0]),dot(v,globeAxes[1]),dot(v,globeAxes[2]));}
-// Share of the sun that reaches the land at a place, n its direction in the
-// picture.
-float sunUnder(vec3 n,float seen){
+// Share of the sun at the sea, n its normal and toSea in km from the lens.
+float sunUnder(vec3 n,float seen,vec3 toSea){
   float up=dot(n,sun);
-  if(up<=.01)return 1.;
+  if(up<=.01&&(closeBy==0.||sun.y<=.02))return 1.;
   float way=1.1/max(.1,up),shade=0.;
   vec3 over=normalize(n*planetKm+sun*(FOOT+way)),off=over*(planetKm+FOOT)+center*planetKm;
   float near=handed(off);
-  if(near>0.&&cloudBody.z>.01)shade=near*.86*smoothstep(.12,.62,ground(cloudOrigin-advection.xz+off.xz).x);
-  if(near<1.){
+  if(near>0.&&cloudBody.z>.01){
+    // In the overlap, cast from the actual deck. Projecting the orbital
+    // cloud base instead moves the shadow by kilometres under a low sun.
+    vec3 lens=vec3(cloudOrigin.x-advection.x,height*.001,cloudOrigin.y-advection.z);
+    shade=near*(1.-cloudShade(lens+toSea,sun));
+  }
+  if(near<1.&&bankFade>0.&&up>.01){
     vec3 p=fixedOn(over)*planetKm;
     Weather w=weatherAt(p,seen);
     float top;
-    if(w.cover>.02)shade+=bankFade*(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped);
+    if(w.cover>.02)shade+=bankFade*(1.-near)*.86*filled(bankOver(p,w,max(seen,.4),top),w.heaped,seen)*mix(.8,1.,w.heaped)*smoothstep(.01,.12,up);
   }
-  return 1.-shade*smoothstep(.01,.12,up);
+  return 1.-shade;
 }
 /** Light from the banks along a ray, and the share that passes them. \`limit\` is
  * the way to the ground in radii, or below zero, and \`at\` the way to the cloud. */
 vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   at=limit;
   float up=CREST/planetKm,k=up*(2.+up),disc=b*b-(c-k);
-  if(disc<=0.||b<=0.&&c>k)return vec4(0.,0.,0.,1.);
+  if(bankFade==0.||disc<=0.||b<=0.&&c>k)return vec4(0.,0.,0.,1.);
   float root=sqrt(disc),start=max(0.,c>k?(c-k)/(b+root):0.),end=b+root;
   float low=(FOOT-.4)/planetKm,kl=low*(2.+low),dl=b*b-(c-kl);
   if(dl>0.&&b>0.&&c>kl)end=(c-kl)/(b+sqrt(dl));
@@ -150,6 +163,10 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   if(end<=start)return vec4(0.,0.,0.,1.);
   vec3 eye=eyeAt=fixedOn(-center)*planetKm,ray=fixedOn(d),s=fixedOn(sun);
   float from=start*planetKm,way=(end-start)*planetKm;
+  // Every sample (including the edge search) is in [from,from+way].
+  // If even the far end belongs entirely to the local sky, alongAt
+  // gives zero for the whole walk. Leave 100 m for globe subtraction.
+  if(closeBy==1.&&handed(ray*(from+way+.1))==1.)return vec4(0.,0.,0.,1.);
   float wide=(start+.5*(end-start))*pixel*planetKm;
   vec3 mid=eye+ray*(from+.5*way);
   float slant=max(.05,abs(dot(ray,normalize(mid)))),seen=wide*inversesqrt(slant);

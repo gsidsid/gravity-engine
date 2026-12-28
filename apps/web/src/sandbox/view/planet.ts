@@ -1,4 +1,4 @@
-import { reachOf } from './handover'
+import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
@@ -110,8 +110,14 @@ void main(){
   float visibility=1.;
   float orbit=mode<.5?smoothstep(.019,.05,h)*(1.-smoothstep(.13,.28,h)):0.;
   float weatherMix=(theme>.5&&mode<.5)?1.-smoothstep(3.8,10.6,km):0.;
+  // In the handoff the low sky and the orbital composite see the same
+  // ray at the same tick. Keep its original optical depth and solar gap.
+  // Only the orbital copy may be cut short by a mountain.
+  float low=lowShare();
+  vec4 bank=vec4(0.,0.,0.,1.);
+  if((weatherMix>0.&&!underHaze(d.y,km))||(weatherMix<1.&&low>0.))bank=lowClouds(d,angular);
   if(weatherMix>=1.){
-    color=approach(d,angular,pixel);
+    color=approach(d,angular,pixel,bank);
   } else if(mode>1.5){
     color=mix(vec3(.008,.015,.024),vec3(.064,.094,.126),sat(.4+.36*d.y));
     color+=vec3(.042,.061,.085)*pow(max(0.,dot(d,normalize(vec3(.12,.2,-1.)))),3.);
@@ -129,9 +135,8 @@ void main(){
       behind=rest.rgb;ground=rest.a>.5;
     } else light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
-    float low=lowShare();
     if(low>0.){
-      vec4 near=lowClouds(d,angular),at=cloudView*vec4(d,0.);
+      vec4 near=bank,at=cloudView*vec4(d,0.);
       vec3 both=sqrt(max(vec3(0.),near.rgb+color*color*near.a));
       if(ground&&land>0.&&cloudDrawn>.5&&at.w>0.){
         // Mountains of the planet hide what drifts behind them, and the two mix, as
@@ -165,7 +170,7 @@ void main(){
     }
     // The low sky knows no land. It only lies over that at the horizon.
     if(ground)weatherMix*=1.-smoothstep(0.,.14,sqrt(max(0.,b*b-c)))*smoothstep(3.8,5.4,km);
-    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel),weatherMix);
+    if(weatherMix>0.)color=mix(color,approach(d,angular,pixel,bank),weatherMix);
   }
   color+=vec3((hash(gl_FragCoord.xy)-.5)*grain);
   gl_FragColor=vec4(color,1.);
@@ -262,7 +267,6 @@ function cumulus(scene: Scene) {
 }
 const steps = 72
 /** Height in metres from which the planet as a whole is drawn. */
-const edge = 3800
 export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const sky = CreateSphere('sky', { diameter: 1200, segments: 24 }, scene)
   sky.isPickable = false
@@ -366,6 +370,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     icy = 0
   let near = false
   let ground: number | undefined
+  let reach: [number, number] = reachOf(0)
   shader.setTexture('wayMap', noise)
   // The planet as a whole, once the way and the clouds are known.
   const projection = new Matrix()
@@ -445,7 +450,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict', 'priorRelief', 'priorColour'],
       Constants.TEXTUREFORMAT_RGBA,
       false,
       { name: 'planet picture', keep: planetKept, block: 2 },
@@ -460,7 +465,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         // A tenth is left, so that nothing comes into view undrawn on the way up.
-        effect.setFloat('covered', ground === undefined ? 0 : (0.9 * reachOf(ground)[0] * 1000) / RADIUS)
+        effect.setFloat('covered', ground === undefined ? 0 : (0.9 * Math.max(0, reach[0]) * 1000) / RADIUS)
         globe.lend(effect, true)
         effect.setTexture('skyMap', chart)
         effect.setFloat('snowFade', bankFade)
@@ -478,8 +483,8 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         // Weather arrives separately. A late weather chart must not hold
         // back a complete planet until the frame the local ground retires.
         const shown = ground > bankFade && globe.available ? ground : bankFade
-        const amount = Math.min(1, (aloft - edge) / 900) * shown
-        if (amount > 0) over.land = { camera, light: all.texture, toScreen: all.toScreen, reach: reachOf(ground), amount }
+        const amount = horizonWeight(aloft) * shown
+        if (amount > 0) over.land = { camera, light: all.texture, toScreen: all.toScreen, reach, amount }
       }
       return camera
     }
@@ -588,8 +593,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     space?: { from: Triple; project: (v: Triple) => Triple; rings?: boolean; loosened?: Loosened },
     /** How much of the drawn ground is the planet's already, where there is any. */
     share?: number,
+    opticalReach?: [number, number],
+    prime = false,
   ): boolean => {
     ground = share
+    if (share !== undefined) reach = opticalReach ?? reachOf(share)
     if (cover) cover.land = undefined
     if (space?.rings) {
       // Another planet fills the sky. The rest of this is all about the home one.
@@ -627,6 +635,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       const tall = Math.tan(camera.fov / 2)
       globe.update({
         flight: world,
+        prime,
         frame,
         below: turned([x, y, k]),
         height: radii,

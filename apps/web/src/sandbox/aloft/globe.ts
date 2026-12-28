@@ -1,5 +1,6 @@
 import {settlements} from './settlements'
 import {firstGlobe,firstWidth} from './first.ts'
+import {chartChange} from './chartChange.ts'
 import firstPlan from './firstPlan.ts'
 import {Constants} from '@babylonjs/core/Engines/constants'
 import type {Engine} from '@babylonjs/core/Engines/engine'
@@ -85,13 +86,16 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const asked=new Set<string>(),arrived:Extract<AloftResult,{pixels:Uint8Array}>[]=[]
  let axes={globe:Array<number>(9).fill(0),face:Array<number>(9).fill(0),charts:Array<number>(4*layers).fill(0)}
  let stage=0,rows:ReturnType<typeof chartBuffer>|undefined,left=0
+ const change=chartChange<RawTexture>()
+ const received=new Set<number>()
+ const retried=new Set<number>()
  let cancelFirst:(()=>void)|undefined
  // texSubImage3D consumes the source on return, so all tile uploads
  // can use the same pair of arrays. Whole charts own their backing data.
  const tile=chartBuffer(side*side)
  const firstChart=arrival()
  let bankFade=0
- let weather:{next:Uint8Array,left:number,seconds:number}|undefined
+ let weather:{next:Uint8Array,left:number,seconds:number,received:Set<number>}|undefined
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
  let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
  const hands:{worker:Worker,busy:number}[]=[]
@@ -129,12 +133,13 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  function start(next:WorldKey,key:string){
   cancelFirst?.()
+  change.clear()
   world=next;name=key;turn++
   face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
-  stage=issued=0;queue=[];survey()
+  stage=issued=0;retried.clear();queue=[];survey()
   // Read the small release map during the low flight. If a flight starts
   // high, the live worker strips can still finish first on a slow network.
   cancelFirst=firstGlobe(next,firstPlan,pixels=>{
@@ -149,7 +154,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function survey(){
   const width=widths[stage]
   if(!width||!world)return
-  rows=chartBuffer(width*width/2);left=width/2
+  rows=chartBuffer(width*width/2);left=width/2;received.clear()
   const bands:AloftRequest[]=[]
   for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
   // Don't let a backlog of tiles delay the first detailed chart until
@@ -163,7 +168,18 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function receive(reply:AloftResult){
   const {ask}=reply
   if(ask.kind==='body'||JSON.stringify(ask.world)!==name)return
+  // A rapid return can have two jobs for the same world and strip in
+  // flight. Either can supply the pixels, but only count one of them.
+  if(ask.kind==='whole'&&(!rows||ask.width!==widths[stage]||received.has(ask.from)))return
+  if(ask.kind==='sky'&&(!weather||ask.seconds!==weather.seconds||weather.received.has(ask.from)))return
   if('fault' in reply){
+   // Re-request the missing band once before reporting a failed
+   // first chart. A packaged map can also win while it is retried.
+   if(ask.kind==='whole'){
+    if(!retried.has(ask.from)){
+     retried.add(ask.from);queue.unshift(ask);return
+    }
+   }
    // One bad piece leaves the coarser one below it on screen.
    if(!faulty++)report('A part of the planet could not be mapped: '+reply.fault)
    if(ask.kind==='tile')asked.delete(nameOf(ask))
@@ -173,12 +189,13 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   }
   const {pixels}=reply
   if(ask.kind==='tile')arrived.push(reply)
-  else if(ask.kind==='whole'){
-   if(!rows||ask.width!==widths[stage])return
+  else if(ask.kind==='whole'&&rows){
+   received.add(ask.from)
    rows.fill(pixels,ask.from*ask.width)
    left-=ask.end-ask.from
    if(!left)spread(ask.width)
-  }else if(weather&&ask.seconds===weather.seconds){
+  }else if(ask.kind==='sky'&&weather){
+   weather.received.add(ask.from)
    weather.next.set(pixels,ask.from*ask.width*4)
    weather.left-=ask.end-ask.from
    if(!weather.left){
@@ -190,10 +207,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  }
  function spread(width:number){
   const parts=rows!
+  // A cached final chart can finish while the first pair is changing.
+  // Leave its rows in place until the outgoing slot is free.
+  if(!change.retire(base,heights))return
   if(!stage){cancelFirst?.();cancelFirst=undefined;reflect(parts.colour,parts.relief,width)}
-  base.dispose();heights.dispose()
   base=chart(parts.colour,width,byte,true);heights=chart(parts.relief,width,half,true)
-  rows=undefined;stage++
+  rows=undefined;stage++;retried.clear()
   show()
   if(!resting)survey()
  }
@@ -233,14 +252,21 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  return {
   /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
    * those of the planet, and `below` is the place under the eye. */
-  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
+  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now,prime=false}:{flight?:WorldKey,prime?:boolean,frame:readonly [Triple,Triple,Triple],
     below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
-   const idle=resting=height*RADIUS<under
+   const idle=height*RADIUS<under
    if(key!==name)start(next,key)
-   if(!idle){
+   if(idle)change.clear()
+   else change.update(now)
+   // In a non-default season there is no packaged map. As soon as
+   // a pilot asks for orbit, fill its first chart in parallel with
+   // camera travel. Detailed rings and weather still wait for height.
+   resting=idle&&(!prime||stage>0)
+   if(rows&&!left&&!change.prior)spread(widths[stage])
+   if(!resting){
     if(!hands.length)hire()
     if(!rows)survey()
    }
@@ -283,7 +309,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     queue=[...first,...tiles,...others.filter(q=>!first.includes(q))]
     if(!weather&&!(Math.abs(seconds-fresh)<spell)){
      fresh=seconds
-     weather={next:new Uint8Array(weatherWidth**2*2),left:weatherWidth/2,seconds:Math.max(0,seconds)}
+     weather={next:new Uint8Array(weatherWidth**2*2),left:weatherWidth/2,seconds:Math.max(0,seconds),received:new Set()}
      // The first weather strips can run alongside the rough map. Do not
      // wait on an unrelated tile or a second view check to dispatch them.
      const sky:AloftRequest[]=[]
@@ -327,7 +353,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   },
   /** The heights that are on screen, for another shader, and with `all` the colours too. */
   lend(effect:Effect,all=false){
-   if(all){cities.bind(effect);effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)}
+   if(all){
+    if(stage)change.shown()
+    cities.bind(effect);effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)
+    effect.setTexture('priorColour',change.prior?.colour??base)
+   }
+   effect.setFloat('chartMix',change.share).setTexture('priorRelief',change.prior?.relief??heights)
    effect.setTexture('tileRelief',relief);effect.setTexture('tileShare',share);effect.setTexture('baseRelief',heights)
    effect.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
@@ -336,7 +367,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   get available(){return current&&stage>0&&base.isReady()&&heights.isReady()},
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
-   return resting||stage>=2&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
+   return resting||stage>=2&&!change.prior&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
   },
   get level(){return top??0},
   /** For the clouds, which have a pass of their own. */
@@ -344,6 +375,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   dispose(){
    closed=true
    cancelFirst?.()
+   change.clear()
    cities.dispose()
    for(const h of hands)h.worker.terminate()
    for(const t of [colour,relief,share,base,heights,mirror,sky])t.dispose()

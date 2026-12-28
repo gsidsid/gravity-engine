@@ -670,6 +670,18 @@ impl Planet {
     /// paused or replayed frame gets the same one. This samples the weather 32
     /// times. Call it per place, not per ship and tick.
     pub fn ground_weather(&self, direction: Vec3, t: i64, sun_w_m2: f64) -> Result<Ground, String> {
+        self.ground_weather_with(direction, t, sun_w_m2, |_, _| {})
+    }
+
+    /// Integrate the same history with a local correction to each weather
+    /// sample. The sampler receives height above the reference sphere.
+    pub fn ground_weather_with(
+        &self,
+        direction: Vec3,
+        t: i64,
+        sun_w_m2: f64,
+        mut adjust: impl FnMut(f64, &mut super::Weather),
+    ) -> Result<Ground, String> {
         const SAMPLES: i64 = 32;
         if !(0. ..=1e5).contains(&sun_w_m2) {
             return Err("sunlight outside limits".into());
@@ -706,10 +718,11 @@ impl Planet {
             let hours = (old - new) / 3600.;
             let weight = (4. * (1. - (k as f64 + 0.5) / SAMPLES as f64)).min(1.) * hours;
             let inertial = rotate(position, seconds(at) * self.spec.spin_rad_s);
-            let (air, now) = self.observe_over(inertial, at, given)?;
+            let (air, mut now) = self.observe_over(inertial, at, given)?;
             if air.density_kg_m3 == 0. {
                 return Ok(Ground::default());
             }
+            adjust(ground.height_m + 2., &mut now);
             let above = now.temperature_k - rain.melt_k;
             let speed = now.wind_m_s[0].hypot(now.wind_m_s[2]);
             let shine = 0.7 * sun_w_m2 * (1. - 0.75 * now.cloud);

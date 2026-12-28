@@ -23,10 +23,8 @@ export const skirt = 4.5
 export const corners = side * side + ring
 
 export type TileKey = { level: number; x: number; z: number }
-/** Vertex channels of one tile, ready for the graphics card. */
-export type TileData = {
-  /** Site metres, plain positions. The last ring hangs below the edge. */
-  position: Float32Array
+/** Surface channels of one tile, ready for the graphics card. */
+type TileFields = {
   /** Normal x, y, z and how far a vertex stands above its neighbours. */
   normal: Int8Array
   /** 127 on a spur or crater rim, -127 in the bed of a gully. One value per
@@ -49,6 +47,15 @@ export type TileData = {
   low: number
   high: number
 }
+/** Preview and older packets include the positions of the regular
+ * lattice and its skirt. A worker need only send its surveyed heights. */
+type FullTile = TileFields & { position: Float32Array; heights?: never; loss?: never }
+type GridTile = TileFields & {
+  position?: never
+  heights: Float32Array
+  loss: { two: number; four: number; eight: number }
+}
+export type TileData = FullTile | GridTile
 
 // Max loss from dropping every other grid knot, including the diagonals.
 // Both triangulations split each square from upper right to lower left.
@@ -142,21 +149,12 @@ export function tileIndices() {
   return out
 }
 
-/** How much of the next coarser tile a place shows, by its distance from the
- * eye. A tile is split once it is closer than `detail` of its own widths. So the
- * rim that it shares with a coarser one is never closer than that, and there both
- * have the same covers. */
+/** Regular tiles split at this many tile widths from the eye. */
 export const detail = 1.9
-export const morphGLSL = `
-float coarser(float level,float away){
-  // The signed close levels occupy codes 9 and 10. Keep 0..8 stable.
-  if(level>8.5)level=8.-level;
-  float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
-  return smoothstep(.87,1.,away/ends);
-}`
-/** The corners of tiles, and whether one of `others` that is coarser touches them, as
- * "level:x:z", counted in tiles of that level. While tiles load this happens far
- * closer than the distance at which they fade. */
+
+/** The corners of tiles, and whether a coarser tile from `others` touches each
+ * one, as "level:x:z", counted in tiles of that level. During a retreat the
+ * target cover can be coarser than every tile still being drawn. */
 export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = top) {
   const { at } = coverage(others, limit)
   const seen = new Map<string, boolean>()
@@ -244,15 +242,20 @@ export function stepped<T extends TileKey>(
     // close tiles under the eye. One extra level fits inside the
     // existing stitched shoulder. Keep the ordinary survey unchanged.
     const threshold = t.level + (arriving ? 4 : sprint && t.level < 0 ? 3 : 2)
+    // A corner has one common vertex. During a fast crossing, let
+    // stitch() match that point one level further out without withdrawing
+    // four resident siblings. A shared side still needs the full shoulder.
+    // Keep the existing support for the 4 m and 2 m contact grids.
+    const diagonal = arriving && sprint && t.level >= 0 ? threshold + 1 : threshold
     return (
-      (at(x - fraction, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z - fraction)?.level ?? finest) >= diagonal ||
       (at(x, z - fraction)?.level ?? finest) >= threshold ||
-      (at(x + n, z - fraction)?.level ?? finest) >= threshold ||
+      (at(x + n, z - fraction)?.level ?? finest) >= diagonal ||
       (at(x - fraction, z)?.level ?? finest) >= threshold ||
       (at(x + n, z)?.level ?? finest) >= threshold ||
-      (at(x - fraction, z + n)?.level ?? finest) >= threshold ||
+      (at(x - fraction, z + n)?.level ?? finest) >= diagonal ||
       (at(x, z + n)?.level ?? finest) >= threshold ||
-      (at(x + n, z + n)?.level ?? finest) >= threshold
+      (at(x + n, z + n)?.level ?? finest) >= diagonal
     )
   }
   let drawn: Set<T> | undefined, again = true
@@ -275,8 +278,9 @@ export function stepped<T extends TileKey>(
   return drawn ? [...drawn] : tiles
 }
 
-/** Unpack the ground that the contact lattice sent for one tile. */
-export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): TileData {
+/** Keep just the measured heights. The GPU already has a regular
+ * lattice. Estimate its three coarser errors here on the same worker. */
+export function gridTile(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): GridTile {
   const n = side * side
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (bytes.byteLength !== 12 + (24 + soilBytes) * n || view.getUint32(0, true) !== n)
@@ -285,9 +289,9 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
     high = view.getFloat32(8, true)
   // One transferable, already laid out for one immutable GPU upload.
   // Keep independent typed views so signed slopes, cuts and morphs
-  // use exactly the original representation. Position stays writable.
+  // use exactly the original representation.
   const span = 4 * corners, fields = new ArrayBuffer(8 * span)
-  const position = new Float32Array(3 * corners),
+  const heights = new Float32Array(n),
     normal = new Int8Array(fields, 0, span),
     crest = new Int8Array(n),
     climate = new Uint8Array(fields, span, span),
@@ -305,15 +309,17 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
   // water from half a metre above it to a metre and a half below.
   const shape = new Uint8Array(fields, 6 * span, span)
   shape.set(bytes.subarray(airs + 4 * n, airs + 8 * n))
+  // Five four-byte fields already arrive in GPU order. Move whole
+  // words without interpreting them or allocating per-vertex closures.
+  const packed = words(bytes), meadow = words(pasture), dry = words(arid)
+  const soil = words(earth), water = words(state), fire = words(burnt)
   for (let j = 0; j < side; j++)
     for (let i = 0; i < side; i++) {
       const k = j * side + i
       const x = (key.x * quads + i) * step,
         z = (key.z * quads + j) * step,
         h = view.getFloat32(12 + 4 * k, true)
-      position[3 * k] = x
-      position[3 * k + 1] = h
-      position[3 * k + 2] = z
+      heights[k] = h
       const nx = view.getInt8(slopes + 4 * k),
         nz = view.getInt8(slopes + 4 * k + 1)
       const up = Math.sqrt(Math.max(0, 1 - (nx * nx + nz * nz) / 16129))
@@ -322,27 +328,49 @@ export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof
       normal[4 * k + 2] = nz
       normal[4 * k + 3] = view.getInt8(slopes + 4 * k + 2)
       crest[k] = view.getInt8(slopes + 4 * k + 3)
-      const c = (i: number) => bytes[covers + 8 * k + i]
-      for (let i = 0; i < 4; i++) {
-        pasture[4 * k + i] = c(i)
-        arid[4 * k + i] = c(i + 4)
-        earth[4 * k + i] = bytes[soils + soilBytes * k + i]
-        state[4 * k + i] = bytes[soils + soilBytes * k + i + 4]
-        burnt[4 * k + i] = bytes[soils + soilBytes * k + i + 8]
-      }
+      const cover = covers + 8 * k, dirt = (soils + soilBytes * k) >> 2
+      meadow[k] = packed[cover >> 2]
+      dry[k] = packed[(cover >> 2) + 1]
+      soil[k] = packed[dirt]
+      water[k] = packed[dirt + 1]
+      fire[k] = packed[dirt + 2]
       const wet = bytes[airs + 4 * k],
         rock = bytes[airs + 4 * k + 1]
       climate[4 * k] = wet
       climate[4 * k + 1] = rock
       climate[4 * k + 2] = bytes[airs + 4 * k + 2]
-      const grove = clamp((0.186 * c(0) + 1.23 * c(1) + 0.72 * c(2) + 0.067 * c(4)) / 255)
+      const grove = clamp((0.186 * bytes[cover] + 1.23 * bytes[cover + 1] +
+        0.72 * bytes[cover + 2] + 0.067 * bytes[cover + 4]) / 255)
       climate[4 * k + 3] = 255 * woods(x, z, h, up, wet / 255, rock / 255, grove)
     }
-  return rimmed(step, { position, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low, high })
+  const two = midpointLoss(heights), four = two + midpointLoss(heights, 2)
+  const loss = { two, four, eight: four + midpointLoss(heights, 4) }
+  return rimmed(step, { heights, loss, normal, crest, shape, pasture, arid, climate, earth, state, burnt, low, high })
+}
+
+/** A cut, explicit UV projection or a mesh without the shared lattice
+ * still needs the exact XYZ columns, including the lowered skirt. */
+export function tilePositions(key: TileKey, data: TileData) {
+  if (data.position) return data.position
+  const step = spacing(key.level), position = new Float32Array(3 * corners)
+  for (let i = 0; i < corners; i++) {
+    const edge = i >= side * side, k = edge ? rim(i - side * side) : i
+    position[3 * i] = (key.x * quads + k % side) * step
+    position[3 * i + 1] = data.heights[k] - (edge ? step * skirt : 0)
+    position[3 * i + 2] = (key.z * quads + Math.floor(k / side)) * step
+  }
+  return position
+}
+
+/** Full geometry for tools reading the contact packet directly. */
+export function decode(bytes: Uint8Array, key: TileKey, woods: ReturnType<typeof woodland>): FullTile {
+  const data = gridTile(bytes, key, woods)
+  const { heights, loss, ...channels } = data
+  return { ...channels, position: tilePositions(key, data) }
 }
 
 /** Both the streamed and initial survey grids share the same skirt. */
-export function rimmed(step: number, tile: TileData) {
+export function rimmed<T extends TileData>(step: number, tile: T): T {
   const { position, normal, pasture, arid, climate, earth, state, burnt, shape } = tile
   // Where levels meet, an edge can stand above its neighbour's. On the most
   // broken land that is 2.7 cells for one level and 4 for two.
@@ -350,8 +378,10 @@ export function rimmed(step: number, tile: TileData) {
   for (let k = 0; k < ring; k++) {
     const a = rim(k),
       b = side * side + k
-    position.copyWithin(3 * b, 3 * a, 3 * a + 3)
-    position[3 * b + 1] -= drop
+    if (position) {
+      position.copyWithin(3 * b, 3 * a, 3 * a + 3)
+      position[3 * b + 1] -= drop
+    }
     for (const channel of [normal, pasture, arid, climate, earth, state, burnt, shape])
       channel.copyWithin(4 * b, 4 * a, 4 * a + 4)
   }
@@ -360,9 +390,21 @@ export function rimmed(step: number, tile: TileData) {
 }
 
 export type Covers = Pick<TileData, 'normal' | 'pasture' | 'arid' | 'climate' | 'state'>
+
+function words(bytes: Uint8Array | Int8Array) {
+  if (bytes.byteOffset % 4) bytes = Uint8Array.from(bytes)
+  return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2)
+}
+// OR minus half the differing bits gives their mean rounded up.
+// Each byte of the OR is at least that large, so no borrow crosses
+// a lane. XOR shifts signed normals into 0..255 and back.
+function half(x: number, y: number, bias: number) {
+  const a = x ^ bias, b = y ^ bias
+  return ((a | b) - (((a ^ b) >>> 1) & 0x7f7f7f7f)) ^ bias
+}
 /** What the next coarser tile has at the vertices of this one: normal and crest,
  * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
- * second vertex is one of that tile, the others lie between two or four. */
+ * second vertex is one of that tile, the rest lie on one of its edges. */
 export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   // Roots, early arrivals and excavated tiles use their own attributes.
   // Excavation changes the vertex count, so use the actual channel length.
@@ -382,28 +424,43 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   const farNormal = new Int8Array(fields!, 0, span),
     farPasture = new Uint8Array(fields!, span, span),
     farArid = new Uint8Array(fields!, 2 * span, span)
-  const { normal, pasture, arid, climate, state } = parent
-  const offset = ((key.x & 1) + (key.z & 1) * side) * 2 * quads
-  // Every channel uses the same four addresses. Read the concrete typed
-  // arrays directly, including on the rim. Keep signed rounding identical.
-  for (let q = 0; q < corners; q++) {
-    const index = q < side * side ? q : rim(q - side * side)
-    const i = index % side,
-      j = (index - i) / side
-    const a = offset + 4 * ((i >> 1) + (j >> 1) * side),
-      b = a + 4 * (i & 1),
-      c = a + 4 * (j & 1) * side,
-      d = c + 4 * (i & 1)
+  const normal = words(parent.normal), pasture = words(parent.pasture), arid = words(parent.arid)
+  const slope = words(farNormal), meadow = words(farPasture), dry = words(farArid)
+  const { climate, state } = parent
+  const offset = ((key.x & 1) + (key.z & 1) * side) * quads / 2
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+    const q = j * side + i
+    // At the centre of a parent cell the child lies on the east–south
+    // diagonal of tileIndices(). The other two corners contribute nothing.
+    const a = offset + (i >> 1) + (j >> 1) * side,
+      b = a + (i & 1), c = a + (j & 1) * side
     const k = q * 4
-    for (let n = 0; n < 4; n++) {
-      farNormal[k + n] = (normal[a + n] + normal[b + n] + normal[c + n] + normal[d + n] + 2) >> 2
-      farPasture[k + n] = (pasture[a + n] + pasture[b + n] + pasture[c + n] + pasture[d + n] + 2) >> 2
-      farArid[k + n] = (arid[a + n] + arid[b + n] + arid[c + n] + arid[d + n] + 2) >> 2
+    if (b === c) {
+      slope[q] = normal[a]
+      meadow[q] = pasture[a]
+      dry[q] = arid[a]
+      farState[k] = climate[4 * a]
+      farState[k + 1] = state[4 * a + 1]
+      farState[k + 2] = state[4 * a + 2]
+      farState[k + 3] = code
+      continue
     }
-    farState[k] = (climate[a] + climate[b] + climate[c] + climate[d] + 2) >> 2
-    for (let n = 1; n <= 2; n++)
-      farState[k + n] = (state[a + n] + state[b + n] + state[c + n] + state[d + n] + 2) >> 2
+    slope[q] = half(normal[b], normal[c], 0x80808080)
+    meadow[q] = half(pasture[b], pasture[c], 0)
+    dry[q] = half(arid[b], arid[c], 0)
+    farState[k] = (climate[4*b] + climate[4*c] + 1) >> 1
+    farState[k + 1] = (state[4*b + 1] + state[4*c + 1] + 1) >> 1
+    farState[k + 2] = (state[4*b + 2] + state[4*c + 2] + 1) >> 1
     farState[k + 3] = code
+  }
+  // The skirt repeats the finished boundary, including its corners.
+  const surface = words(farState)
+  for (let q = side * side; q < corners; q++) {
+    const i = rim(q - side * side)
+    slope[q] = slope[i]
+    meadow[q] = meadow[i]
+    dry[q] = dry[i]
+    surface[q] = surface[i]
   }
   return { farNormal, farPasture, farArid, farState }
 }

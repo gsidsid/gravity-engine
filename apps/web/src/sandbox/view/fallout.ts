@@ -164,7 +164,7 @@ export function createFallout(scene:Scene,seed:number){
        .setVector4('sun',lightColor.set(sun.x,sun.y,sun.z,brightness))
        .setVector3('weather',conditions.set(rain,snow,drift))
        .setVector4('exposure',exposure.set(amount,pixel,seated?6:.95,density))
- },dispose(){
+ },restart(){last=NaN},dispose(){
    const light=pipelineOf(scene)
    if(light)light.frame.airborne.amount=0
    field?.front.dispose();field?.mat.dispose()

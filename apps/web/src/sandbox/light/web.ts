@@ -3,6 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
@@ -43,7 +44,13 @@ type Shape = {
 }
 /** Triangles that a ray meets in place of those of a mesh. */
 export type Solid = { position: ArrayLike<number>; index: ArrayLike<number> }
-type Placement = { shape: Shape; matrices: Float32Array; count: () => number; mesh?: AbstractMesh }
+type Placement = {
+  shape: Shape
+  matrices: Float32Array
+  count: () => number
+  mesh?: AbstractMesh
+  base?: number
+}
 type Job = { work: Slices<() => void>; enter?: () => void }
 
 /** All solid geometry a ray can meet, in the site's own metres. */
@@ -54,6 +61,16 @@ export class Web {
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
+  private readonly districts = new WeakMap<Node, number>()
+  deckHeight = 0
+  private streetBase?: number
+  readonly terminalBounds = new Float32Array(6)
+
+  // Only the terminal drops as one piece at the horizon. Fixed streets
+  // remain on the survey, while the live ray's origin follows the deck.
+  get streetRise() {
+    return this.streetBase === undefined ? 0 : this.streetBase - this.deckHeight
+  }
   private readonly waiting = new Set<Job>()
   // A batch only becomes part of the ray scene once its last shape is
   // ready. Until then shaders can use the previous complete texture.
@@ -228,9 +245,27 @@ export class Web {
   fix(mesh: AbstractMesh, matrices: Float32Array, paint: Painter) {
     if (!matrices.length) return
     const copy = matrices.slice()
-    const retire = this.shape(mesh, paint, { matrices: copy, count: () => copy.length / 16 })
+    // Fixed roofs and their shadows share the flat survey. Convert before
+    // packing so geometry, lamps, inverse poses and bounds all agree. The
+    // presentation's horizon drop must never invalidate this static map.
+    const base = this.surveyBase(mesh)
+    if (base !== undefined)
+      for (let i = 13; i < copy.length; i += 16) copy[i] -= base
+    const retire = this.shape(mesh, paint, { matrices: copy, base, count: () => copy.length / 16 })
     mesh.onDisposeObservable.addOnce(retire)
   }
+  /** Street and rail assets publish heights above sea level. The terminal
+   * and air traffic already measure from the port datum. */
+  aboveSeaLevel(root: TransformNode, base: number) {
+    this.districts.set(root, base)
+  }
+  private surveyBase(mesh: AbstractMesh) {
+    for (let node = mesh.parent; node; node = node.parent) {
+      const base = this.districts.get(node)
+      if (base !== undefined) return base
+    }
+  }
+
   /** Copies that move. The caller keeps `matrices` current. A `solid` of its own is
    * built over the next frames, and rays go on without it until then. */
   follow(
@@ -240,7 +275,7 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
-    return this.shape(mesh, paint, { matrices, count, mesh }, solid)
+    return this.shape(mesh, paint, { matrices, base: this.surveyBase(mesh), count, mesh }, solid)
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
@@ -303,6 +338,13 @@ export class Web {
     }
     return first ? [first, 0] : undefined
   }
+  // Queries include actors beyond the GPU budget. Read the live draw pose
+  // even before a refit and round to exactly the height used by the tree.
+  private height(p: Placement, at: number) {
+    const y = p.matrices[at + 13]
+    return p.base !== undefined ? Math.fround(y - this.deckHeight) : y
+  }
+
   /** Copy of a moving solid with at least `radius`, nearest to a site point. */
   nearestMover(x: number, y: number, z: number, radius: number, reach: number) {
     let best = reach,
@@ -316,7 +358,7 @@ export class Web {
       for (let i = 0; i < count; i++) {
         const m = p.matrices,
           o = i * 16
-        const d = Math.hypot(m[o + 12] - x, m[o + 13] - y, m[o + 14] - z) - size
+        const d = Math.hypot(m[o + 12] - x, this.height(p, o) - y, m[o + 14] - z) - size
         if (d < best) {
           best = d
           pick = { p, at: o }
@@ -329,15 +371,13 @@ export class Web {
     const low: [number, number] = [(s.low[0] + s.high[0] - span) / 2, (s.low[2] + s.high[2] - span) / 2]
     return {
       id: 'solid ' + pick.p.shape.id,
-      matrix: Array.from({ length: 16 }, (_, k) => pick!.p.matrices[pick!.at + k]),
+      matrix: Array.from({ length: 16 }, (_, k) => k === 13 ? this.height(pick!.p, pick!.at) : pick!.p.matrices[pick!.at + k]),
       coat: { roots: [s.root, 0] as [number, number], low, span },
     }
   }
 
-  private record(p: Placement, i: number, out: Float32Array, at: number, box: Float32Array, b: number) {
-    const m = p.matrices,
-      o = i * 16,
-      s = p.shape
+  private record(p: Placement, m: Float32Array, o: number, out: Float32Array, at: number, box: Float32Array, b: number) {
+    const s = p.shape
     // Rows of the inverse affine transform, then the shape's root.
     const a = m[o],
       c = m[o + 4],
@@ -408,9 +448,26 @@ export class Web {
 
     const box = new Float32Array(total * 6),
       raw = new Float32Array(total * 16)
+    // The same tree, including its traversal order, serves both physical
+    // maps and the view. Tag a spare channel on each fixed placement and
+    // keep the union of the deck-local boxes for the view's second query.
+    const bounds = this.terminalBounds
+    bounds.fill(Infinity, 0, 3)
+    bounds.fill(-Infinity, 3)
+    this.streetBase = undefined
     let k = 0
-    for (const p of this.still)
-      for (let i = 0; i < p.count(); i++, k++) this.record(p, i, raw, k * 16, box, k * 6)
+    for (const p of this.still) {
+      if (p.base !== undefined) this.streetBase = p.base
+      for (let i = 0; i < p.count(); i++, k++) {
+        this.record(p, p.matrices, i * 16, raw, k * 16, box, k * 6)
+        raw[k * 16 + 14] = p.base === undefined ? -1 : 1
+        if (p.base === undefined) for (let j = 0; j < 3; j++) {
+          bounds[j] = Math.min(bounds[j], box[k * 6 + j])
+          bounds[j + 3] = Math.max(bounds[j + 3], box[k * 6 + j + 3])
+        }
+      }
+    }
+    if (!Number.isFinite(bounds[0])) bounds.fill(0)
     const top = buildTree(box, 1)
     const items = texels
     texels += total * 4
@@ -485,14 +542,15 @@ export class Web {
         let dirty = packing || n >= this.moving || this.liveRaw[at + 12] !== p.shape.root || this.liveRaw[at + 13] !== p.shape.id
         for (let k = 0; k < 16; k++) {
           if ((k & 3) === 3) continue
-          const value = p.matrices[src + k]
-          if (value !== this.poses[at + k]) {
-            this.poses[at + k] = value
-            dirty = true
-          }
+          const value = k === 13 ? this.height(p, src) : p.matrices[src + k]
+          if (value !== this.poses[at + k]) dirty = true
+          // Preserve signed zero when another element triggers a refit.
+          this.poses[at + k] = value
         }
         if (!dirty) continue
-        this.record(p, i, this.liveRaw, at, this.liveBox, n * 6)
+        // The pose cache carries the same corrected translation for the
+        // transformed bounds and the inverse rows sent to the shader.
+        this.record(p, this.poses, at, this.liveRaw, at, this.liveBox, n * 6)
         changed = true
       }
     }
@@ -576,6 +634,7 @@ export class Web {
     this.texture = undefined
     this.data = new Float32Array(0)
     this.stillRoot = this.moving = 0
+    this.streetBase = undefined
     this.actors = undefined
     this.revision++
     if (this.changedRoof) this.staticRevision++

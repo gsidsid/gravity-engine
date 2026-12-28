@@ -75,6 +75,17 @@ test('departing ports release fixed shapes, movers and lights without changing t
     root = web.root
   const id = web.nearestMover(2, 0, 0, 1, 20).id
   assert(web.ready && !web.hasStatic)
+  // A packed address alone cannot establish a possible hit. A tree
+  // without fixed placements encodes a count of zero in both leaves.
+  const emptyRoot = () => {
+    const at = web.root * 4
+    for (const k of [3, 7]) {
+      const ref = calls.image[at + k] + 65536 * calls.image[at + k + 8]
+      assert(ref < 0)
+      assert.equal((-ref - 1) & 7, 0)
+    }
+  }
+  emptyRoot()
   for (let i = 0; i < 8; i++) {
     const port = node('port'),
       tower = node('tower', port, 1024),
@@ -98,6 +109,7 @@ test('departing ports release fixed shapes, movers and lights without changing t
     assert.equal(web.data.byteLength, size)
     assert.equal(web.shapes.size, 1)
     assert.equal(web.root, root)
+    emptyRoot()
     assert.equal(web.triangles, 1)
     assert.equal(web.moving, 1)
     assert.equal([...web.glowing()].length, 0)

@@ -44,42 +44,63 @@ const smooth = (a: number, b: number, v: number) => {
 
 /** Distance to the nearest ice wedge in metres, and the number of the field. */
 export function wedges(x: number, z: number): [off: number, id: number] {
+  return nearestIce(x, z, -Infinity)
+}
+
+/** For a planting test, one face inside the caller's limit is proof that
+ * ice relief cannot reach the shore. Other consumers require every face. */
+function nearestIce(x: number, z: number, limit: number): [off: number, id: number] {
   const [ax, az] = swell(x / 23 + 7.1, z / 23 + 7.1)
   const [bx, bz] = swell(x / 4.7 + 2.9, z / 4.7 + 2.9)
   const qx = (x + 2.6 * ax + 1.1 * bx) / 17,
     qz = (z + 2.6 * az + 1.1 * bz) / 17
   const i = Math.floor(qx),
     j = Math.floor(qz)
-  const middle = (a: number, b: number) => {
-    const [u, v] = lots(a, b)
-    return [a + 0.5 + 0.84 * u - qx, b + 0.5 + 0.84 * v - qz]
-  }
-  let best = 9,
-    near = [0, 0],
-    home = [i, j]
+  let best = 9, second = Infinity
+  let nx = 0, nz = 0, hx = i, hz = j, sx = 0, sz = 0
   for (let b = j - 1; b <= j + 1; b++)
     for (let a = i - 1; a <= i + 1; a++) {
-      const r = middle(a, b),
-        d = r[0] * r[0] + r[1] * r[1]
+      const [u, v] = lots(a, b)
+      const rx = a + 0.5 + 0.84 * u - qx, rz = b + 0.5 + 0.84 * v - qz
+      const d = rx * rx + rz * rz
       if (d < best) {
+        second = best
+        sx = nx
+        sz = nz
         best = d
-        near = r
-        home = [a, b]
+        nx = rx
+        nz = rz
+        hx = a
+        hz = b
+      } else if (d < second) {
+        second = d
+        sx = rx
+        sz = rz
       }
     }
-  let edge = 9
-  for (let b = home[1] - 2; b <= home[1] + 2; b++)
-    for (let a = home[0] - 2; a <= home[0] + 2; a++) {
-      const r = middle(a, b),
-        dx = r[0] - near[0],
-        dz = r[1] - near[1],
-        length = Math.hypot(dx, dz)
-      if (length < 0.004) continue
-      edge = Math.min(edge, (0.5 * ((near[0] + r[0]) * dx + (near[1] + r[1]) * dz)) / length)
+  // The runner-up in the 3x3 search necessarily lies in the final 5x5.
+  // Its bisector often rules out an entire pond before the larger search.
+  const ax2 = sx - nx, az2 = sz - nz
+  let edge = (0.5 * ((nx + sx) * ax2 + (nz + sz) * az2)) / Math.hypot(ax2, az2)
+  if (edge * 17 <= limit) return [edge * 17, 0]
+  for (let b = hz - 2; b <= hz + 2; b++)
+    for (let a = hx - 2; a <= hx + 2; a++) {
+      if (a === hx && b === hz) continue
+      const [u, v] = lots(a, b)
+      const rx = a + 0.5 + 0.84 * u - qx, rz = b + 0.5 + 0.84 * v - qz
+      const dx = rx - nx, dz = rz - nz
+      const numerator = 0.5 * ((nx + rx) * dx + (nz + rz) * dz)
+      // Different cells are separated by at least .16. Avoid hypot on
+      // the distant ones, retaining exact evaluation for any close call.
+      if (numerator > 0 && numerator * numerator > edge * edge * (dx * dx + dz * dz) + 1e-12) continue
+      edge = Math.min(edge, numerator / Math.hypot(dx, dz))
     }
-  return [edge * 17, lots(home[0] + 91, home[1] + 91)[0] + 0.5]
+  return [edge * 17, lots(hx + 91, hz + 91)[0] + 0.5]
 }
 
+// Each gradient component is at most .5. Along each axis the weighted
+// corner distance f + u - 2fu is at most .5 (f and u share a midpoint).
+const peak = 2.56 * .5 * (.5 + .5)
 const hollows = (x: number, z: number) =>
   0.5 * swell(x / 170 + 3.3, z / 170 + 3.3)[0] + 0.3 * swell(x / 43 + 9.1, z / 43 + 9.1)[0]
 /** Metres inside the shore of a pond or lake, less than 0 on land. */
@@ -91,10 +112,19 @@ export function shore(
   gathers = hollows(x, z),
   edge = Infinity,
 ) {
+  return waterline(x, z, moist, grade, gathers, edge, -Infinity)
+}
+
+function waterline(x: number, z: number, moist: number, grade: number, gathers: number, edge: number, floor: number) {
   const low = moist + gathers - 0.4 * smooth(0.002, 0.012, grade)
   if (low < 0.5) return -9
   const lake = 45 * (low - 0.83) + 2.4 * swell(x / 7.3 + 1.7, z / 7.3 + 1.7)[0]
-  const [off, id] = wedges(x, z)
+  // A full pond still loses 1.7 m of its width. Even the strongest
+  // distortion cannot overcome that beyond this bound. Allow 1 mm.
+  const limit = Math.max(floor, lake) + 1.7 - 1.8 * peak - .001
+  if (edge <= limit) return lake
+  const [off, id] = nearestIce(x, z, limit)
+  if (off <= limit) return lake
   const full = smooth(0, 0.3, low - 0.68 + 0.4 * (id - 0.5))
   return Math.max(
     lake,
@@ -104,19 +134,31 @@ export function shore(
 
 /** Above 0 inside a bare patch of silt. */
 export function boils(x: number, z: number) {
+  return silt(x, z, -Infinity)
+}
+
+function silt(x: number, z: number, floor: number) {
   const qx = x / 2.9,
     qz = z / 2.9,
     i = Math.floor(qx),
     j = Math.floor(qz)
-  let inside = -9
+  const [u0, v0] = lots(i, j)
+  let inside = 0.15 + 0.46 * lots(i + 31, j + 17)[0] -
+    Math.hypot(i + 0.5 + 0.7 * u0 - qx, j + 0.5 + 0.7 * v0 - qz)
   for (let b = j - 1; b <= j + 1; b++)
     for (let a = i - 1; a <= i + 1; a++) {
+      if (a === i && b === j) continue
       const [u, v] = lots(a, b)
-      const away = Math.hypot(a + 0.5 + 0.7 * u - qx, b + 0.5 + 0.7 * v - qz)
-      inside = Math.max(inside, 0.15 + 0.46 * lots(a + 31, b + 17)[0] - away)
+      const dx = a + 0.5 + 0.7 * u - qx, dz = b + 0.5 + 0.7 * v - qz
+      if (Math.max(Math.abs(dx), Math.abs(dz)) > .15 + .46 * .5 + .001 - inside) continue
+      const radius = 0.15 + 0.46 * lots(a + 31, b + 17)[0]
+      if (radius <= inside || dx * dx + dz * dz > (radius - inside) ** 2 + 1e-12) continue
+      inside = Math.max(inside, radius - Math.hypot(dx, dz))
     }
+  const rim = inside + 0.3 * swell(x / 1.1, z / 1.1)[0]
+  if (rim <= floor) return rim
   const zone = swell(x / 61 + 8, z / 61 + 8)[0] + 0.4 * swell(x / 17, z / 17)[0]
-  return inside + 0.3 * swell(x / 1.1, z / 1.1)[0] - 0.6 * (1 - smooth(-0.02, 0.16, zone))
+  return rim - 0.6 * (1 - smooth(-0.02, 0.16, zone))
 }
 
 type Seat = ReturnType<typeof homes>[number]
@@ -125,6 +167,10 @@ const seenFrom = (x: number, z: number, [a, b, c, s]: Seat) =>
 /** A place in the metres of the closest station, how far the land of the next one
  * is, and how low the ground lies. `homeAt` and `lowland` of the shader. */
 export function homeward(stations: readonly Seat[], x: number, z: number) {
+  if (stations.length === 1) {
+    const at = seenFrom(x, z, stations[0])
+    return { at, edge: Infinity, gathers: hollows(...at) }
+  }
   const away = stations.map(([a, b]) => Math.hypot(x - a, z - b))
   let a = 0,
     b = -1
@@ -166,33 +212,64 @@ const steep = (height: (x: number, z: number) => number, x: number, z: number) =
       (height(x, z + 8) - height(x, z - 8)) / 16,
     )
 
-/** Share of a place that frost, water or bare silt takes from plants. `ground` stands
- * at the place already, `height` is that of the land in metres. */
-export function frost(data: { place?: Place; at?: readonly [number, number] }) {
+type Position = { place?: Place; at?: readonly [number, number] }
+type Ground = Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>
+type Height = (x: number, z: number) => number
+
+/** Share of a place that frost, water or bare silt takes from plants. */
+export function frost(data: Position): (ground: Ground, height: Height, x: number, z: number) => number {
+  return exposure(data)
+}
+
+/** Planting only needs the result of comparing this fraction with one
+ * particular roll. Keep the full-valued function for the other callers. */
+export function frostTest(data: Position) {
+  const evaluate = exposure(data)
+  return (ground: Ground, height: Height, x: number, z: number, roll: number) =>
+    roll < evaluate(ground, height, x, z, roll)
+}
+
+function exposure(data: Position) {
   const stations = homes(data.place, data.at ?? [0, 0])
-  return (
-    ground: Pick<ReturnType<typeof reading>, 'yearly' | 'moist' | 'kelvin'>,
-    height: (x: number, z: number) => number,
-    x: number,
-    z: number,
-  ) => {
+  let col = NaN, row = NaN, local = stations
+  return (ground: Ground, height: Height, x: number, z: number, roll = -1) => {
     // A survey without a yearly mean reads as 200 K.
-    if (ground.yearly() <= 200) return 0
-    const cold = 1 - smooth(270, 277, ground.yearly())
+    const year = ground.yearly()
+    if (year <= 200) return 0
+    const cold = 1 - smooth(270, 277, year)
     if (cold <= 0.01) return 0
     // Nothing with roots lives where no summer day comes near to melting.
     const dead = 1 - smooth(263, 270, ground.kelvin())
-    if (dead >= 1) return 1
+    if (dead >= 1 || (roll >= 0 && dead > roll)) return dead
+    // Neighbouring plants usually occupy the same block. A station's
+    // distance advantage can change by at most one block diagonal from
+    // its centre to a corner. Beyond 1200 m its blend weight is zero and
+    // its boundary is farther than any ice field can extend.
+    const side = 160
+    const i = Math.floor(x / side), j = Math.floor(z / side)
+    if (i !== col || j !== row) {
+      col = i
+      row = j
+      const u = (i + .5) * side, v = (j + .5) * side
+      const away = stations.map(([a, b]) => Math.hypot(u - a, v - b))
+      const within = Math.min(...away) + 1200 + side * Math.SQRT2 + .001
+      local = stations.filter((_, k) => away[k] <= within)
+    }
+    const { at, edge, gathers } = homeward(local, x, z)
+    const drop = 12 * smooth(268, 271.5, year)
+    const moist = ground.moist()
+    const siltCover = roll < 0 ? undefined : cold <= roll ? 0 : smooth(-0.03, 0.05, silt(...at, -0.03)) * cold
+    // Tilting the land can only decrease both water terms. If even
+    // flat ground is dry and uncovered, avoid four fine height samples.
+    if (siltCover !== undefined && siltCover <= roll &&
+      waterline(...at, moist, 0, gathers, edge, drop - .301) - drop <= -.3) return dead
     const grade = steep(height, x, z)
-    const { at, edge, gathers } = homeward(stations, x, z)
-    const water =
-      shore(...at, ground.moist(), grade, gathers, edge) - 12 * smooth(268, 271.5, ground.yearly())
-    const bare =
-      smooth(-0.03, 0.05, boils(...at)) *
-      cold *
-      (1 - smooth(0.02, 0.1, grade)) *
-      (1 - smooth(-2.5, -1, water))
-    return Math.max(dead, smooth(-0.3, 0.1, water), bare)
+    const water = waterline(...at, moist, grade, gathers, edge, drop - 2.501) - drop
+    const wet = Math.max(dead, smooth(-.3, .1, water))
+    if (water >= -1 || grade >= .1 || wet >= cold) return wet
+    const cover = siltCover ?? smooth(-.03, .05, silt(...at, -.03)) * cold
+    const bare = cover * (1 - smooth(.02, .1, grade)) * (1 - smooth(-2.5, -1, water))
+    return Math.max(wet, bare)
   }
 }
 

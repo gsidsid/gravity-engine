@@ -60,9 +60,11 @@ async function tour(page: Page, check: (screen: string) => Promise<void>) {
   await page.keyboard.press('4')
   await expect(page.locator('.record')).toBeVisible({ timeout: 60000 })
   await look('thermal lab')
-  await button(page, 'Choose scenario').click()
-  await expect(button(page, 'Forest clearing')).toBeVisible()
-  await look('flight menu')
+  await button(page, 'World').click()
+  await expect(page.getByLabel('Destination')).toBeVisible()
+  await page.getByLabel('Destination').selectOption('forest')
+  await expect(page.getByRole('heading',{name:'Forest clearing'})).toBeVisible()
+  await look('world panel')
 }
 
 for (const [width, height] of [
@@ -79,8 +81,8 @@ for (const [width, height] of [
       await tour(page, async (screen) => {
         // Grips that follow a point in the scene are where that point is, at any text size.
         const scope =
-          screen === 'flight menu'
-            ? '.picker button'
+          screen === 'world panel'
+            ? '.world-panel :is(header button, form button, form select, form input, .world-legend button)'
             : '.hud :is(button, input, [role=slider]):not(#bearing *, #node *, #maneuver-path *, .loft-plot *)'
         expect(await unreachable(page, scope), screen).toEqual([])
         const cut = await page
@@ -88,7 +90,7 @@ for (const [width, height] of [
           .evaluateAll((nodes) =>
             nodes
               .filter((el) => {
-                if (el.closest('#bearing, #node, .scrolls, .picker')) return false
+                if (el.closest('#bearing, #node, .scrolls')) return false
                 const b = el.getBoundingClientRect()
                 return (
                   el.checkVisibility() &&

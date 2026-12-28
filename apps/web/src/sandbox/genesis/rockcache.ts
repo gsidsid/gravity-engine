@@ -1,7 +1,7 @@
 import { patch_place_glsl, rock_patch_glsl } from './rockcache.glsl.ts'
 import { type Air, type Make, sub, weather } from './skin.ts'
 import { constants, skin_glsl } from './skin.glsl.ts'
-import { type Cell, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
+import { type Cell, KEPT, LARGEST, plan, type Seen, type Tiles } from './patches.ts'
 
 // The surface of rock is too slow to work out for every pixel of every frame.
 // This draws it once for each side of each stone into a shared texture, a few
@@ -148,7 +148,21 @@ export function rockCache(
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, h.stone, 1, 1, gl.RGBA, gl.FLOAT, row)
   })
 
-  const bake = (skin: ReturnType<typeof build>, t: Kept, c: Cell) => {
+  const layout = (vertices: WebGLBuffer, indices: WebGLBuffer) => {
+    const vao = gl.createVertexArray()!
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices)
+    gl.vertexAttribPointer(0, 3, gl.SHORT, true, 16, 0)
+    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 6)
+    gl.vertexAttribPointer(2, 3, gl.BYTE, true, 16, 8)
+    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 16, 11)
+    for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+    gl.bindVertexArray(null)
+    return vao
+  }
+  const bake = (skin: ReturnType<typeof build>, t: Pick<Kept, 'stones' | 'vao' | 'table'>,
+    c: { stone: { stone: number }; patch: { s: number }; side: number }) => {
     const s = t.stones[c.stone.stone]!
     gl.useProgram(skin.p)
     gl.uniform1i(skin.at('table'), 0)
@@ -159,7 +173,25 @@ export function rockCache(
     gl.bindTexture(gl.TEXTURE_2D, t.table)
     gl.drawElements(gl.TRIANGLES, s.count, gl.UNSIGNED_INT, s.first * 4)
   }
+  const slope = (x: number, y: number, s: number, width: number, height: number) => {
+    gl.disable(gl.DEPTH_TEST)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, atlas)
+    gl.viewport(x, y, s, s)
+    gl.useProgram(finish.p)
+    gl.bindVertexArray(empty)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, raw_form)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, raw_tone)
+    gl.uniform1i(finish.at('tone'), 0)
+    gl.uniform1i(finish.at('form'), 1)
+    gl.uniform2i(finish.at('from'), x, y)
+    gl.uniform1i(finish.at('cell'), s)
+    gl.uniform2f(finish.at('step_m'), (2 * width) / (s - 2), (2 * height) / (s - 2))
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
   let going: { cell: Cell; line: number } | null = null
+  let rehearsed = false
 
   return {
     /** Colour and roughness, slope and height: for `rock_patch`. */
@@ -172,20 +204,96 @@ export function rockCache(
     },
     /** True once every shader is compiled. */
     ready: () => [shape, finish, ...skins].every((p) => p.ready()),
+    /** Exercise native pipelines once on their actual attachments. No
+     * allocation in the patch plan, clear, publication or advance of a
+     * partially drawn side. As for frame(), the caller resets engine state. */
+    rehearse(rock: number) {
+      const skin = skins[rock]
+      if (rehearsed || !skin || gl.isContextLost()) return true
+      if (!shape.ready() || !skin.ready() || !finish.ready()) return false
+      const back = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
+      const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
+      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
+      const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array
+      const modes = [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.STENCIL_TEST]
+      const enabled = modes.map(mode => gl.isEnabled(mode))
+      const mask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[]
+      const write = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean
+      const compare = gl.getParameter(gl.DEPTH_FUNC) as number
+      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null
+      const active = gl.getParameter(gl.ACTIVE_TEXTURE) as number
+      const before = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null
+      const buffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer | null
+      const vertices = gl.createBuffer()!, indices = gl.createBuffer()!
+      gl.activeTexture(gl.TEXTURE1)
+      const unit1 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null
+      gl.activeTexture(gl.TEXTURE0)
+      const unit0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null
+      const table = texture(gl.RGBA32F, 6, 1, gl.NEAREST)
+      const vao = layout(vertices, indices)
+      try {
+        const vertex = new Uint8Array(16)
+        vertex[8] = 127
+        gl.bindVertexArray(vao)
+        gl.bufferData(gl.ARRAY_BUFFER, vertex, gl.STATIC_DRAW)
+        // All 28 triangles refer to the same vertex. Neither depth nor
+        // colour can be written, even if a real bake is between strips.
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(84), gl.STATIC_DRAW)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 6, 1, gl.RGBA, gl.FLOAT,
+          Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, rock, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0))
+        const tile = { vao, table, stones: [{ first: 0, count: 84, box: [1, 1, 1] as const, rock }] }
+        const cell = { stone: { stone: 0 }, patch: { s: KEPT }, side: 0 }
+        gl.disable(gl.BLEND)
+        gl.disable(gl.CULL_FACE)
+        gl.disable(gl.STENCIL_TEST)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, scratch)
+        gl.viewport(0, 0, KEPT, KEPT)
+        gl.disable(gl.SCISSOR_TEST)
+        gl.colorMask(false, false, false, false)
+        gl.depthMask(true)
+        gl.enable(gl.DEPTH_TEST)
+        gl.depthFunc(gl.LESS)
+        bake(shape, tile, cell)
+        gl.colorMask(true, true, true, true)
+        gl.depthMask(false)
+        gl.depthFunc(gl.EQUAL)
+        gl.enable(gl.SCISSOR_TEST)
+        gl.scissor(0, 0, KEPT, KEPT)
+        bake(skin, tile, cell)
+        // The finishing triangle has no vertex buffer. A zero-area
+        // scissor keeps the shader and write mask identical to a real draw.
+        gl.scissor(0, 0, 0, 0)
+        slope(0, 0, KEPT, 1, 1)
+        rehearsed = true
+        return true
+      } finally {
+        gl.bindVertexArray(before)
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+        gl.deleteVertexArray(vao)
+        gl.deleteBuffer(vertices)
+        gl.deleteBuffer(indices)
+        gl.deleteTexture(table)
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, unit1)
+        gl.activeTexture(gl.TEXTURE0)
+        gl.bindTexture(gl.TEXTURE_2D, unit0)
+        gl.activeTexture(active)
+        gl.useProgram(program)
+        gl.colorMask(mask[0], mask[1], mask[2], mask[3])
+        gl.depthMask(write)
+        gl.depthFunc(compare)
+        modes.forEach((mode, i) => enabled[i] ? gl.enable(mode) : gl.disable(mode))
+        gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3])
+        gl.bindFramebuffer(gl.FRAMEBUFFER, back)
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
+        gl.viewport(view[0], view[1], view[2], view[3])
+      }
+    },
     /** Returns the table of patches of this tile: RGBA32F, one row for each stone. */
     add(id: number, tile: Tile) {
       if (tiles.has(id)) this.drop(id)
       const patches = texture(gl.RGBA32F, 1, Math.max(1, tile.stones.length), gl.NEAREST)
-      const vao = gl.createVertexArray()!
-      gl.bindVertexArray(vao)
-      gl.bindBuffer(gl.ARRAY_BUFFER, tile.vertices)
-      gl.vertexAttribPointer(0, 3, gl.SHORT, true, 16, 0)
-      gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 6)
-      gl.vertexAttribPointer(2, 3, gl.BYTE, true, 16, 8)
-      gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 16, 11)
-      for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i)
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tile.indices)
-      gl.bindVertexArray(null)
+      const vao = layout(tile.vertices, tile.indices)
       tiles.set(id, { ...tile, patches, vao })
       boxes.set(id, tile.stones)
       return patches
@@ -251,27 +359,9 @@ export function rockCache(
         // Slopes and the rim, into the shared texture.
         const { box } = t.stones[cell.stone.stone]!,
           a = cell.side >> 1
-        gl.disable(gl.DEPTH_TEST)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, atlas)
         const x = cell.patch.x + a * s,
           y = cell.patch.y + (cell.side & 1) * s
-        gl.viewport(x, y, s, s)
-        gl.useProgram(finish.p)
-        gl.bindVertexArray(empty)
-        gl.activeTexture(gl.TEXTURE1)
-        gl.bindTexture(gl.TEXTURE_2D, raw_form)
-        gl.activeTexture(gl.TEXTURE0)
-        gl.bindTexture(gl.TEXTURE_2D, raw_tone)
-        gl.uniform1i(finish.at('tone'), 0)
-        gl.uniform1i(finish.at('form'), 1)
-        gl.uniform2i(finish.at('from'), x, y)
-        gl.uniform1i(finish.at('cell'), s)
-        gl.uniform2f(
-          finish.at('step_m'),
-          (2 * box[(a + 1) % 3]!) / (s - 2),
-          (2 * box[(a + 2) % 3]!) / (s - 2),
-        )
-        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        slope(x, y, s, box[(a + 1) % 3]!, box[(a + 2) % 3]!)
         work.drawn(cell)
         going = null
       }

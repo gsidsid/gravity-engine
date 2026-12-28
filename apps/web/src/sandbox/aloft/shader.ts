@@ -38,6 +38,10 @@ uniform vec3 globeAxes[3],faceAxes[3];
 uniform vec4 charts[${layers}];
 uniform highp sampler2DArray tileRelief,tileShare;
 uniform highp sampler2D baseRelief;
+#ifdef REFINING_CHART
+uniform highp sampler2D priorRelief;
+uniform float chartMix;
+#endif
 
 // The highest land, in radii. Nothing but cloud stands above it.
 #define TALL (4.2/planetKm)
@@ -59,7 +63,7 @@ float shareOf(vec2 q,vec4 chart,float wide){
   float fine=1.-sat(log2(wide/chart.x)-.8);
   return fine<=0.?0.:fine*textureLod(tileShare,vec3((q/tile+.5)/${span}.,chart.w),0.).r;
 }
-float baseLod(float wide){return max(0.,log2(wide*float(textureSize(baseRelief,0).x)*.159154943));}
+float baseLod(float wide,float size){return max(0.,log2(wide*size*.159154943));}
 float landAt(vec3 n,float wide){
   vec2 q=faceAt(n);
   float open=1.,h=0.;
@@ -70,18 +74,32 @@ float landAt(vec3 n,float wide){
     open-=w;
     if(open<.01)return h;
   }
-  return h+open*textureLod(baseRelief,wholeAt(n),baseLod(wide)).r;
+  vec2 at=wholeAt(n);
+  float z=textureLod(baseRelief,at,baseLod(wide,float(textureSize(baseRelief,0).x))).r;
+  #ifdef REFINING_CHART
+  // The accelerated ray and the individual pixels must see the same ridges.
+  if(chartMix<1.){
+    float old=baseLod(wide,float(textureSize(priorRelief,0).x));
+    z=mix(textureLod(priorRelief,at,old).r,z,chartMix);
+  }
+  #endif
+  return h+open*z;
 }
 `
 
 export const film=`vec3 film(vec3 light){
-  vec3 v=pow(1.-exp(-5.6*light),vec3(1./2.2));
+  // Catmull-Rom can undershoot beside a bright edge. Keep the signed
+  // history for reconstruction, but never send negative light to pow.
+  vec3 v=pow(1.-exp(-5.6*max(light,vec3(0.))),vec3(1./2.2));
   return mix(v,v*v*(3.-2.*v),.8);
 }`
 
 export const planetView=`
 uniform highp sampler2DArray tileColour;
 uniform highp sampler2D baseColour;
+#ifdef REFINING_CHART
+uniform highp sampler2D priorColour;
+#endif
 // How far a small picture has already gone along this ray, see \`way.ts\`.
 uniform highp sampler2D wayMap;
 uniform mat4 wayView;
@@ -107,15 +125,16 @@ vec4 smoothBase(highp sampler2D map,vec2 at,float lod){
   float level=floor(lod);
   vec4 near=mix(mix(textureLod(map,to.xy,level),textureLod(map,to.zy,level),part.x),
     mix(textureLod(map,to.xw,level),textureLod(map,to.zw,level),part.x),part.y);
+  if(lod==level)return near;
   return mix(near,textureLod(map,at,level+1.),lod-level);
 }
 // Colour as light, with ice, and in \`lie\` height in km with the share of land. \`lean\`
 // is the slope as a vector along the ground.
-vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
+vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain,out vec4 coasts){
   vec2 q=faceAt(n);
   float open=1.;
   vec4 colour=vec4(0.);
-  lie=vec2(0.);lean=vec3(0.);grain=0.;
+  lie=vec2(0.);lean=vec3(0.);grain=0.;coasts=vec4(0.);
   vec3 east=normalize(faceAxes[1]-n*dot(n,faceAxes[1])),south=normalize(faceAxes[2]-n*dot(n,faceAxes[2]));
   for(int i=0;i<${layers};i++){
     float w=open*shareOf(q,charts[i],wide);
@@ -132,13 +151,26 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain){
   }
   if(open>.0){
     vec2 at=wholeAt(n);
-    float lod=baseLod(wide);
+    float size=float(textureSize(baseRelief,0).x),lod=baseLod(wide,size);
     vec4 c=smoothBase(baseColour,at,lod),r=smoothBase(baseRelief,at,lod);
+    float spacing=6.2831853/size;
+    #ifdef REFINING_CHART
+    if(chartMix<1.){
+      float before=float(textureSize(priorRelief,0).x),old=baseLod(wide,before);
+      vec4 a=smoothBase(priorColour,at,old),b=smoothBase(priorRelief,at,old);
+      // Each end keeps its own footprint and land fraction, including the
+      // part already drawn from the same, finer local tiles.
+      coasts=vec4(grain,lie.y,grain,lie.y)+open*vec4(6.2831853/before,b.w,spacing,r.w);
+      c=mix(a,c,chartMix);
+      r=mix(b,r,chartMix);
+      spacing=mix(6.2831853/before,spacing,chartMix);
+    }
+    #endif
     vec3 e=normalize(cross(globeAxes[2],n)+1e-5*globeAxes[0]);
     c.rgb/=max(.02,r.w);
     colour+=open*vec4(c.rgb*c.rgb,c.a);
     lie+=open*r.xw;lean+=open*(r.y*e+r.z*cross(n,e));
-    grain+=open*6.2831853/float(textureSize(baseRelief,0).x);
+    grain+=open*spacing;
   }
   return colour;
 }
@@ -226,13 +258,20 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   float up=max(0.,dot(n,sun));
   vec3 light=(beam*up+sky)*(body*(1.-through)+bed*through*.55)*.318;
   vec3 view=-ray,h=normalize(view+sun);
-  // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
-  float gust=.4*around(at,60.,seen)+.3*around(at.zxy,17.,seen)+.18*around(at,5.,seen)+.12*around(at.yzx,1.3,seen);
-  float rough=.011+.034*smoothstep(.36,.64,gust);
   float c=max(.02,dot(n,h)),c2=c*c;
-  float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
-  float slant=sat(dot(n,view)),bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
-  light+=beam*spread*bounce/(4.*max(.12,slant))*smoothstep(0.,.06,up);
+  float slant=sat(dot(n,view));
+  // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
+  // Even the roughest sea gives an exponent below -116 outside this
+  // cone. The highlight rounds to zero without reading the wind field.
+  vec3 shine=vec3(0.);
+  if(up>0.&&c>.4){
+    float gust=.4*around(at,60.,seen)+.3*around(at.zxy,17.,seen)+.18*around(at,5.,seen)+.12*around(at.yzx,1.3,seen);
+    float rough=.011+.034*smoothstep(.36,.64,gust);
+    float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
+    float bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
+    shine=beam*spread*bounce/(4.*max(.12,slant))*smoothstep(0.,.06,up);
+  }
+  light+=shine;
   // The sky lies on the water at a flat angle.
   return light+sky*.32*(.02+.6*pow(1.-slant,5.));
 }
@@ -240,25 +279,39 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
 // The eye gets used to dark ground. Land shows the light of the sky from close by
 // as the drawn ground does (light/passes.ts), and less of it from high above.
 vec3 shaded=vec3(1.);
+// Between the samples of a map the shore and the soil go on. Keep the
+// detail fixed in world space while a finer map takes its place. Scaling
+// the noise period itself would move every speck with each frame.
+vec2 coast(vec3 g,float wide,float grain,float land){
+  float close=1.-smoothstep(.35,1.4,wide/grain);
+  float km=grain*planetKm;
+  float crumb=close>0.?around(g,2.2*km,wide*planetKm)*.6+around(g.yzx,.8*km,wide*planetKm)*.4-.49:0.;
+  float side=2.*land-1.+crumb*close*.9*(1.-abs(2.*land-1.));
+  float rim=clamp(.9*wide/grain,.02,1.);
+  return vec2(crumb*close,smoothstep(-rim,rim,side));
+}
 /** What shows along a ray that meets the planet, from the eye at \`height\` radii.
  * \`pixel\` is the angle of one. \`reach\` comes back as the way to the ground. */
 vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   n=normalize(p);
   float slant=max(.08,-dot(d,n));
   float wide=t*pixel*inversesqrt(slant);
-  vec2 lie;vec3 lean;float grain;
-  vec4 look=landOf(n,wide,lie,lean,grain);
+  vec2 lie;vec3 lean;float grain;vec4 coasts;
+  vec4 look=landOf(n,wide,lie,lean,grain,coasts);
   vec3 g=onGlobe(n);
-  // Between the samples of the finest map the shore and the soil go on.
-  float close=1.-smoothstep(.35,1.4,wide/grain);
-  float km=grain*planetKm;
-  float crumb=close>0.?around(g,2.2*km,wide*planetKm)*.6+around(g.yzx,.8*km,wide*planetKm)*.4-.49:0.;
-  float h=lie.x+crumb*close*(length(lean)*km*1.6+.004*smoothstep(.06,.0,abs(lie.x)));
-  float side=2.*lie.y-1.+crumb*close*.9*(1.-abs(2.*lie.y-1.));
-  // The share goes from sea to land over about two samples. A line as sharp as
-  // the picture lies in the middle of it, and from far away the share itself.
-  float rim=clamp(.9*wide/grain,.02,1.);
-  float dry=smoothstep(-rim,rim,side);
+  vec2 edge;
+  // No coastline, no slope, beyond the last 60 m of shore relief and
+  // no ice. Neither channel of the detail field can affect this water.
+  if(lie.y==0.&&lie.x<=-.06&&look.a<=.02&&all(equal(lean,vec3(0.))))edge=vec2(0.);
+  else
+  #ifdef REFINING_CHART
+  if(coasts.x>0.)edge=mix(coast(g,wide,coasts.x,coasts.y),coast(g,wide,coasts.z,coasts.w),chartMix);
+  else
+  #endif
+  edge=coast(g,wide,grain,lie.y);
+  float km=grain*planetKm,crumb=edge.x,dry=edge.y;
+  float h=lie.x+crumb*(length(lean)*km*1.6+.004*smoothstep(.06,.0,abs(lie.x)));
+  float side=2.*lie.y-1.+crumb*.9*(1.-abs(2.*lie.y-1.));
   // Sea ice breaks into floes, with open leads between them and a ragged edge.
   float ice=0.;
   if(dry<1.&&look.a>.02){
@@ -266,7 +319,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
     float lead=smoothstep(.0,.035+.004*seen,abs(sheet+.35*floe));
     ice=(1.-dry)*smoothstep(.3,.7,look.a+.9*sheet+.5*floe)*mix(1.,lead,.75*smoothstep(1.,.75,look.a)+.18);
   }
-  vec3 albedo=look.rgb*(1.+.5*crumb*close);
+  vec3 albedo=look.rgb*(1.+.5*crumb);
   // Small slopes vanish between far samples. The land keeps its look.
   lean*=1.15+.32*max(0.,log2(km/.12));
   float steep=length(lean);
@@ -276,14 +329,14 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // but for that on their ledges.
   if(dry>0.){
     float share=smoothstep(0.,.77,h-snowFrom(g));
-    float white=smoothstep(.0,.25,share-(.125+.25*crumb*close)*(1.-share))*(1.-.76*smoothstep(.72,1.15,steep+.5*crumb*close));
+    float white=smoothstep(.0,.25,share-(.125+.25*crumb)*(1.-share))*(1.-.76*smoothstep(.72,1.15,steep+.5*crumb));
     albedo=mix(albedo,vec3(.72,.745,.78),white*snowFade);
   }
   #ifdef ORBITAL_SETTLEMENTS
   // Linear coverage from the actual leases. At orbital scale their roofs
   // and streets survive the ground handoff. Keep the climate, cloud and
   // mountain shadows of the same place, including a seasonal snow coat.
-  vec3 city=streetsAt(g,onGlobe(sun),wide*planetKm)*dry;
+  vec3 city=dry>0.?streetsAt(g,onGlobe(sun),wide*planetKm)*dry:vec3(0.);
   if(city.x>0.){
     float density=clamp(city.y/max(city.x,.001),0.,1.);
     float winter=snowFade*smoothstep(.0,.54,h-snowFrom(g));
@@ -351,7 +404,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   #endif
   if(dry>=1.)return land;
   vec3 water=ice>=1.?vec3(0.):seaLight(n,d,max(0.,max(-h,-.02*side))+.02*wide*planetKm,vec3(.42,.37,.25),beam*lit,sky,wide);
-  if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb*close+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky*shaded)*.318,ice);
+  if(ice>0.)water=mix(water,vec3(.62,.69,.74)*(.9+.35*crumb+.3*around(g.yzx,19.,wide*planetKm))*(beam*max(0.,up)*lit+sky*shaded)*.318,ice);
   return mix(water,land,dry);
 }
 
@@ -471,6 +524,7 @@ float snowFrom(vec3 g){
   return 6.-8.*textureLod(skyMap,vec2(atan(g.y,g.x)*.159154943+.5,asin(clamp(g.z,-1.,1.))*.318309886+.5),0.).a;
 }
 ${settlementShader}
+#define REFINING_CHART
 ${planetView}
 void main(){
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
@@ -486,7 +540,7 @@ void main(){
   rest=vec4(behind,ground?1.:0.);
 }`
 /** What of it to set, beside what `lend` of the globe does. */
-export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn']
+export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn','chartMix']
 
 // One pixel of four is new in a frame. The others are where the last picture had
 // that place, unless something else covered it there.
@@ -586,16 +640,19 @@ void main(){
   float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
   if(c>kh&&b>0.&&dh>0.){
     float t=(c-kh)/(b+sqrt(dh));
-    vec3 n=normalize(t*d-center),g=fixedOn(n)*planetKm;
-    float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
-    float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
-    // Its edge is thinner than a pixel, so it comes in softly.
-    // Close to the lens the sky draws it with depth.
-    seat.y=bankFade*veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-handed(t*planetKm*d));
+    // Close to the lens the sky draws this ice with depth.
+    float local=handed(t*planetKm*d);
+    if(local<1.&&bankFade>0.){
+      vec3 n=normalize(t*d-center),g=fixedOn(n)*planetKm;
+      float slant=max(.05,-dot(d,n)),seen=t*finest*inversesqrt(slant)*planetKm;
+      float veil=.8*(1.-pow(1.-.55*iceAt(g,weatherAt(g,seen),seen),1./max(.3,slant)));
+      // Its edge is thinner than a pixel, so it comes in softly.
+      seat.y=bankFade*veil*smoothstep(0.,.003+3.*t*finest,.5*dh)*(1.-local);
+    }
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);
-    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm);
+    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm,sea*planetKm*d);
   }
 }`
 /** What of it to set. */

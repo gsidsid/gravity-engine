@@ -64,20 +64,30 @@ export function misses(edges: Float64Array, x: number, y: number, z: number, pad
     edges[6] * x + edges[7] * y + edges[8] * z < -pad ||
     edges[9] * x + edges[10] * y + edges[11] * z < -pad
 }
-/** Upper bound on plantSpan in kinds.ts in eighths of a metre. Zero
- * means never cull, including any tree or an unusually large shrub. */
+// Share the existing byte per plant. Zero always draws, small codes give
+// shrub widths in eighths of a metre, the last 64 hold reed distances.
+const firstReed = 192
+
+/** Upper bound on plantSpan in kinds.ts. Unusually large shrubs stay. */
 export function shrubSpan(height: number, spread: number) {
   // The shader rounds species dimensions to four decimal places.
   const code = Math.ceil(8 * height * Math.max(1, 2 * spread + 0.0002))
-  return code > 0 && code < 256 ? code : 0
+  return code > 0 && code < firstReed ? code : 0
 }
-function shrubRanges(pixel: number, travel = ahead) {
+
+/** Layer zero in foliage.ts clips every vertex at tag * 16 m. Round
+ * up to the next 64 m so that the entire fade stays in the list. */
+export function reedSpan(tag: number) {
+  return tag > 0 && tag <= 255 ? firstReed + ((tag - 1) >> 2) : 0
+}
+function cardRanges(pixel: number, travel = ahead) {
   const metres = 1 / (8 * forms.shrub.forms[1].until * pixel)
   const ranges = new Float64Array(256)
   ranges[0] = Infinity
   // No shrub gives up its close shape before 47 m. Keep a metre for
   // rounding plus the whole allowance for motion between replies.
-  for (let i = 1; i < ranges.length; i++) ranges[i] = (Math.max(47, i * metres) + travel + 1) ** 2
+  for (let i = 1; i < firstReed; i++) ranges[i] = (Math.max(47, i * metres) + travel + 1) ** 2
+  for (let i = firstReed; i < ranges.length; i++) ranges[i] = (64 * (i - firstReed + 1) + travel + 1) ** 2
   return ranges
 }
 // Records from a stand are already adjacent and broadly in survey order.
@@ -117,7 +127,7 @@ export function order(trees: Float32Array, eye: Eye, far: number, spans?: Uint8A
   const open = eye.cone < 3 ? Math.cos(eye.cone) : -2,
     wide = Math.sin(Math.min(1.5, eye.cone))
   const { gaze, edges, travel = ahead, swing = turn } = eye
-  const ranges = spans && eye.pixel ? shrubRanges(eye.pixel, travel) : undefined
+  const ranges = spans && eye.pixel ? cardRanges(eye.pixel, travel) : undefined
   const endOfView = far + travel - ahead
   for (let start = 0, at = 0; start < n; start += batch, at += 5) {
     if (bounds) {
@@ -173,7 +183,7 @@ export function glance(stands: readonly { x: number; z: number; yMin: number; yM
   })
   near.sort((a, b) => a.d - b.d)
   let n = 0
-  const ranges = spans && eye.pixel ? shrubRanges(eye.pixel) : undefined
+  const ranges = spans && eye.pixel ? cardRanges(eye.pixel, eye.travel) : undefined
   for (const { i } of near) {
     const s = stands[i], end = first[i] + s.trees.length / 8
     // A cut must be cheap. One bound on the nearest edge per stand.

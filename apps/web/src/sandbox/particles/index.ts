@@ -21,10 +21,9 @@ import { lingers, ventRange, ventsAround, ventVisibility, white, type Vent } fro
 // loose matter and draws it.
 
 export type Surroundings = {
-  /** Clock of the simulation, and real seconds since the last frame. */
+  /** Scene time, including time spent parked in view. */
   time_s: number
-  dt_s: number
-  /** The ship stands or lies still, so its clock has stopped for good. */
+  /** The ship stands or lies still. Suspended matter keeps settling. */
   ended: boolean
   /** Scene origin on the site chart: east, up, south. */
   origin_m: Triple
@@ -75,7 +74,7 @@ export function createEffects(scene: Scene, ship: TransformNode) {
 function build(scene: Scene, ship: TransformNode) {
   const air = airflowOf(scene), pipeline = pipelineOf(scene)
   const puffs = createPuffs(scene), grit = createGrit(scene), supply = new Loose()
-  let seed = 20431, last = NaN, clock = 0, dt = 0
+  let seed = 20431, last = NaN, dt = 0
   let now: Surroundings | undefined, main: Jet | undefined
   const mean: [number, number, number] = [0, 0, 0]
   let unrest = 0
@@ -118,18 +117,17 @@ function build(scene: Scene, ship: TransformNode) {
       full = false
       grit.clear()
       layer?.clear()
-      clock = s.time_s
     }
-    // Contact stops the clock of the flight. What hangs in the air still settles.
-    dt = step > 0 && !jump ? Math.min(0.1, step) : s.ended ? s.dt_s : 0
-    clock = s.ended ? clock + dt : s.time_s
+    // Repeated launch draws have no elapsed scene time. At liftoff the
+    // clock still includes the time spent waiting on the ground.
+    dt = step > 0 && !jump ? Math.min(s.ended ? 0.125 : 0.1, step) : 0
     ship.computeWorldMatrix(true)
     const flow = streams(s, ship.getWorldMatrix().m)
     main = flow.main
     const v: Triple = [s.velocity_m_s[0] - s.wind_m_s[0], s.velocity_m_s[1] - s.wind_m_s[1], s.velocity_m_s[2] - s.wind_m_s[2]]
     const q = 0.5 * s.density_kg_m3 * (v[0] ** 2 + v[2] ** 2)
     air.update({
-      time_s: clock,
+      time_s: s.time_s,
       origin_m: s.origin_m,
       wind_m_s: [...mean],
       gust_m_s: s.gust_m_s ?? unrest,
@@ -144,7 +142,7 @@ function build(scene: Scene, ship: TransformNode) {
 
   function lightUp(s: Surroundings) {
     glow.light.setAll(0)
-    const flicker = 1 + 0.05 * Math.sin(clock * 61) + 0.04 * Math.sin(clock * 97 + 1)
+    const flicker = 1 + 0.05 * Math.sin(s.time_s * 61) + 0.04 * Math.sin(s.time_s * 97 + 1)
     if (main && s.throttle >= 0.005) {
       const k = s.throttle * flicker, thick = 1 - expand(mainEngine, s.throttle, s.pressure_pa).free
       exit.set(...main.at)
@@ -333,7 +331,7 @@ function build(scene: Scene, ship: TransformNode) {
     for (const v of vents) {
       const visible = ventVisibility(v.force,Math.hypot(east-v.x,south-v.z,altitude-v.y))
       if (!visible) continue
-      const gust = 0.75 + 0.5 * Math.sin(clock * (0.31 + 0.2 * v.force) + v.x)
+      const gust = 0.75 + 0.5 * Math.sin(s.time_s * (0.31 + 0.2 * v.force) + v.x)
       if (rand() < dt * 2.6 * gust * (0.5 + 0.7 * v.force)) breathe(v, 0, visible)
       if (!full) for (let a = 0.4; a < 8 * stay; a += 0.42) breathe(v, a, visible)
     }
@@ -425,6 +423,10 @@ function build(scene: Scene, ship: TransformNode) {
       if (s.failed && !s.ended) shed(s)
       puffs.step(dt, air, s.gravity_m_s2, s.near ? s.heightAt : undefined)
       grit.step(dt, air, s.gravity_m_s2)
+    } else if (s.ended && !full) {
+      // Existing volcanic plumes belong in the very first parked picture.
+      // Seed their columns without ageing them behind the launch panel.
+      fume(s)
     }
     if (!shown) {
       puffs.hide()
@@ -452,6 +454,12 @@ function build(scene: Scene, ship: TransformNode) {
   return {
     feed,
     draw,
+    /** A jump can keep both the same timestamp and the same position. */
+    restart() {
+      last = NaN
+      seed = 20431
+      air.restart()
+    },
     /** For damage: hot chips from a point in scene axes. */
     sparks(at: Triple, velocity: Triple, count: number, { spread = 9, hot_k = 2300, size_m = 0.012 } = {}) {
       const [ox, oy, oz] = air.origin

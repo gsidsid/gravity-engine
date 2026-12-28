@@ -21,6 +21,7 @@ uniform mat4 fromScreen;
 uniform vec3 center;
 uniform float planetKm,pixel;
 float sat(float x){return clamp(x,0.,1.);}
+#define REFINING_CHART
 ${heightView}
 void main(){
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
@@ -51,7 +52,7 @@ void main(){
 export function createWay(scene:Scene,samplers:string[]){
  const engine=scene.getEngine(),quad=new EffectRenderer(engine)
  const wrapper=new EffectWrapper({engine,name:'way to the land',fragmentShader:wayShader,useShaderStore:false,
-  uniformNames:['fromScreen','center','planetKm','pixel','globeAxes','faceAxes','charts'],samplerNames:samplers})
+  uniformNames:['fromScreen','center','planetKm','pixel','globeAxes','faceAxes','charts','chartMix'],samplerNames:[...samplers,'priorRelief']})
  let target:RenderTargetWrapper|undefined
  const texture=new BaseTexture(scene),toScreen=new Matrix(),fromScreen=new Matrix()
  texture.name='Way to the land'

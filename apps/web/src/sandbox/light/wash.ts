@@ -15,6 +15,12 @@ export class Wash {
    * each change lays the snow around it again. */
   readonly packed = new Array<number>(scarLimit * 4).fill(0)
 
+  restart() {
+    this.last = NaN
+    this.scars.length = 0
+    this.packed.fill(0)
+  }
+
   /** `gusts` are the patches that the wash scours now, in site axes, `depth`
    * and `fallen_m_s` the lying snow and how fast more of it comes down. */
   update(time: number, gusts: readonly Gust[], depth: number, fallen_m_s: number) {

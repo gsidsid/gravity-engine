@@ -124,6 +124,7 @@ function ease(low:number,high:number,x:number) {
 }
 
 export type Arrival = ReturnType<typeof laneAt>
+const raisedAt=(bay:Stand)=>bay.capital?28.6:11.6
 
 // A passive interlock, not a render-time integrator. The outer edge of the
 // cone is narrower than half the minimum spacing between lane centres.
@@ -147,7 +148,7 @@ export function laneAt(bay:Stand, east:number,south:number, height:number, secur
   // A stationary observer sees no time drift in the aperture on replay.
   const travel=large?approach*approach*(1.45-.45*approach):approach
   const open=aim*travel*(1-seal)
-  const lift=engaged?ease(large?3.6:1.4,large?28.6:11.6,secured):
+  const lift=engaged?ease(large?3.6:1.4,raisedAt(bay),secured):
     1-aim*(1-ease(large?557:155,large?1380:301,height))
   const phase=engaged ? (lift===1?'Secured':'Servicing') : inside?'Inside':
     open>=.999?'Open':open>0?'Opening':'Standby'
@@ -177,7 +178,7 @@ export function beamBearing(seconds:number,i:number) {
   return seconds*(Math.PI*2/2.74)+i*Math.PI*.5
 }
 
-export function access(t:Tick, secured=0) {
+export function access(t:Tick, elapsed=0) {
   const env=t.air?.environment
   const world=worldFor(t.setup)
   if(!world?.port||!env) return
@@ -185,22 +186,27 @@ export function access(t:Tick, secured=0) {
   const height=t.craft.altitude_m-apronDatum
   const bay=nearest(world.theme,x,z,'bay')
   if(!bay) return
-  const lane=laneAt(bay,x,z,height,t.air?.landed?secured:0)
+  const landed=!!t.air?.landed
+  // Explicit preview times still sample the forward sequence. For the
+  // live tick the lift can be travelling back down while effects age.
+  const clock=landed?service.get(t):undefined
+  const live=clock?.elapsed===elapsed?clock:undefined
+  const handling=landed?live?.handling??elapsed:0
+  const lane=laneAt(bay,x,z,height,handling)
   const [east,,south]=local(t.craft.state.position_m).project(body(t.pose).right)
   const pan=Math.max(-1,Math.min(1,(east*lane.dx+south*lane.dz)/Math.max(lane.distance,35)))
   const [vx,vy,vz]=local(t.craft.state.position_m).project(surfaceVelocity(t.craft.state))
-  const landed=!!t.air?.landed
   const h=1/120
-  const next=landed?laneAt(bay,x,z,height,secured+h):
+  const next=landed?laneAt(bay,x,z,height,live?.returning?Math.max(0,handling-h):handling+h):
     laneAt(bay,x+vx*h,z+vz*h,height+vy*h)
   const openRate=t.air?.crashed?0:(next.open-lane.open)/h
   // A short advance warning precedes a fast inbound craft. Gate the alarm
   // on movement so hovering at a half-open aperture cannot sustain a siren.
   const lead=landed?lane.open:laneAt(bay,x+vx*1.8,z+vz*1.8,height+vy*1.8).open
   const warning=t.air?.crashed?0:landed&&lane.inside?
-    ease(.2,1.4,secured)*(1-ease(bay.capital?22:10,bay.capital?23.6:11.5,secured)):
+    ease(.2,1.4,handling)*(1-ease(bay.capital?22:10,bay.capital?23.6:11.5,handling)):
     ease(.00001,.004,Math.max(Math.abs(openRate),Math.abs(lead-lane.open)))
-  return {...lane,pan,openRate,warning,seconds:t.craft.state.time_s+secured}
+  return {...lane,handling,pan,openRate,warning,seconds:t.craft.state.time_s+elapsed}
 }
 
 // The flight clock freezes on impact. A short, presentation-only handling
@@ -221,11 +227,24 @@ export function receiving(theme:PortTheme) {
   }
 }
 
-// The scene, HUD and cabin sample the same handling clock. Never add
-// presentation seconds to a live solver tick or to a checkpoint.
-const service = new WeakMap<Tick,number>()
-export const dockTime = (tick:Tick) => service.get(tick) ?? 0
-export function serviceFrame(tick:Tick,dt:number,advance:boolean){
+// One clock drives the lift, optics, dust and alarms. Only the mechanical
+// sequence reverses. Never add these seconds to a solver tick or a save.
+const service = new WeakMap<Tick,{elapsed:number,handling:number,returning:boolean}>()
+export const dockTime = (tick:Tick) => service.get(tick)?.elapsed ?? 0
+export function serviceFrame(tick:Tick,dt:number,advance:boolean,returning=false,previous?:Tick){
   if(!tick.air?.landed || !tick.air.environment) return
-  if(advance && dt>0) service.set(tick, Math.min(31,dockTime(tick)+Math.min(.125,dt)))
+  const clock=(previous&&service.get(previous))??service.get(tick)??{elapsed:0,handling:0,returning:false}
+  if(service.get(tick)!==clock)service.set(tick,clock)
+  if(returning&&!clock.returning){
+    // Skip the idle tail at the upper stop, e.g. 19.4 s on a small lift.
+    const lane=access(tick,clock.elapsed)
+    if(lane?.inside)clock.handling=Math.min(clock.handling,raisedAt(lane.bay))
+  }
+  clock.returning=returning
+  if(advance&&dt>0){
+    const step=Math.min(.125,dt),prior=clock.handling
+    clock.handling=returning?Math.max(0,prior-step):Math.min(31,prior+step)
+    clock.elapsed+=Math.abs(clock.handling-prior)
+  }
+  return clock.handling
 }

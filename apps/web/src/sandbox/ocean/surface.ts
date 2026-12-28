@@ -7,11 +7,21 @@ import { bathymetrySource } from './bathymetry'
 import { iceGLSL, iceLook } from './ice'
 import { lakeCount, lakeEdge } from './lake'
 import { heightRange, patches, slopeRange } from './cascades'
+import { patternSize } from './pattern'
 import { span } from './wash'
-import { swellCount } from './waves'
+import { swellCount, tileSize } from './waves'
 
 // The sea as the light pipeline sees it. This shader decides shape, colour and
 // foam, and hands them over. It never lights itself.
+
+export const sheet = { rings: 274, segments: 224, inner: 8, reach: 56000 } as const
+// From one vertex, take a radial step to the next ring and one segment
+// along that ring. Even the diagonally opposite neighbour is this close.
+const ratio = Math.exp(Math.log1p(sheet.reach / sheet.inner) / sheet.rings)
+const neighbour = Math.ceil(1000 * (ratio - 1 + ratio * 2 * Math.sin(Math.PI / sheet.segments))) / 1000
+// Each height is decoded from a byte and the three blending weights have
+// unit Euclidean length, so their sum is at most sqrt(3).
+const patchLift = Math.ceil(Math.sqrt(3) * (128 / 127) * heightRange * (patches[0].metres + 1.4 * patches[1].metres))
 
 const shared = `
 precision highp float;
@@ -61,30 +71,35 @@ float wake(vec2 p,float age){
   return exp(-abs(front(p,age))*.35)*smoothstep(0.,.21,age)*exp(-age*.39);
 }
 // Turned and shifted copies on a triangular lattice, so a patch never repeats.
-vec4 copyOf(sampler2D map,vec2 d,vec2 cell,vec2 dx,vec2 dy){
+vec4 copyOf(sampler2D map,vec2 d,vec2 cell,vec2 dx,vec2 dy,float lod,float anis){
   vec3 h=fract(mod(cell.xyx,4093.)*vec3(.1031,.1939,.1271));
   h+=dot(h,h.yzx+27.87);
   vec3 r=fract((h.xxy+h.yxx)*h.zyx);
   vec2 t=normalize(vec2(1.,(r.z-.5)*.7));
   mat2 turn=mat2(t.x,t.y,-t.y,t.x);
   vec2 uv=turn*vec2(d.x+.5*d.y,.8660254*d.y)+r.xy;
-  vec4 s=textureGrad(map,uv,turn*dx,turn*dy);
+  vec4 s=vec4(0.);
+  if(anis<1.)s=textureLod(map,uv,lod);
+  if(anis>0.)s=mix(s,textureGrad(map,uv,turn*dx,turn*dy),anis);
   s.rgb-=.5019607843;
   s.rg=s.rg*turn;
   return s;
 }
 // Slope east and south, height in metres, foam.
-vec4 patchwork(sampler2D map,int i,float metres,vec2 p,vec2 dx,vec2 dy){
+vec4 patchwork(sampler2D map,int i,float metres,vec2 p,vec2 dx,vec2 dy,vec2 footprint){
   // The jitter of the temporal filter averages what this keeps too sharp.
   vec2 uv=p/metres;dx*=.55/metres;dy*=.55/metres;
   vec2 skew=vec2(uv.x-.577350269*uv.y,1.154700538*uv.y)+patchAt[i].xy;
   vec2 f=fract(skew),cell=floor(skew)+patchAt[i].zw;
   float top=step(1.,f.x+f.y);
   vec3 w=vec3(abs(1.-f.x-f.y),mix(f,1.-f.yx,top));
+  // All three turns preserve the lengths of the footprint axes.
+  // The mesh requests the original gradients for solver displacement.
+  float lod=footprint.x,anis=footprint.y;
   w*=w;
-  vec4 a=copyOf(map,f-top,cell+top,dx,dy),
-    b=copyOf(map,f-vec2(1.,0.),cell+vec2(1.,0.),dx,dy),
-    c=copyOf(map,f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy);
+  vec4 a=copyOf(map,f-top,cell+top,dx,dy,lod,anis),
+    b=copyOf(map,f-vec2(1.,0.),cell+vec2(1.,0.),dx,dy,lod,anis),
+    c=copyOf(map,f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy,lod,anis);
   vec3 sum=(w.x*a.rgb+w.y*b.rgb+w.z*c.rgb)*inversesqrt(dot(w,w));
   float foam=(w.x*a.a+w.y*b.a+w.z*c.a)/(w.x+w.y+w.z);
   return vec4(sum.rg*${(slopeRange * 255) / 127},sum.b*metres*${(heightRange * 255) / 127},foam);
@@ -95,8 +110,10 @@ vec2 groups(vec2 p){
   vec2 q=(p+shoreOrigin)*.0037;
   return 6.2831853*vec2(value(q)+.5*value(q*2.3+7.),value(q+31.)+.5*value(q*2.3+53.));
 }
-// Its crests also bend, so that no two trains keep crossing at the same angle.
-float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
+// The solver folds the chart origin and elapsed time into w.w. Both the
+// mesh and each reflected slope must keep that phase. A bend scaled by
+// distance from the ship would drag crests along with a passing ship.
+float crestPhase(vec4 w,vec2 p){return dot(w.xy,p)+w.w;}
 // Far off most of them give way to the wind sea, which holds waves of every
 // length: a few long trains, seen at a flat angle, always end up as a weave.
 float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return (1.-.72*far)*(1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a));}
@@ -202,32 +219,68 @@ export const vertexSource =
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection,world;
+// Above the highest possible contact there is no reason to carry a
+// flat patch of wind sea along under the ship. The solver's support is
+// at most 15 m and the 16 amplitudes sum to at most twice surf.y.
+// Leave another metre of room and keep the contact surface when latched.
+float clearOfHull(){
+  float reach=16.+2.*surf.y;
+  return impact.y>0.?0.:smoothstep(reach,reach+40.,impact.w);
+}
+// A vertex outside the picture may still hold up a visible triangle.
+// Only skip the waves if the whole neighbourhood, including all possible
+// displaced positions, lies beyond a single clip plane.
+bool outOfView(vec2 p,float r){
+  float side=(r+${sheet.inner}.)*${neighbour},inner=max(0.,r-side);
+  // surf.y = twice the root sum of squared amplitudes. Sixteen swells
+  // together reach at most 2.02 times that after grouping. The curl has
+  // another factor .59*k, where k*gap < 3.14, and ends at 86 metres.
+  float gap=inner*.031+.22;
+  float width_=side+(inner<86.?4.*surf.y/gap:0.);
+  // Both the breaking crest and its sheet lift by at most 1.56 times
+  // (surf.y+roller). Allow the wash, jet rings and impact as well.
+  float lift=1.+6.*surf.y+4.*abs(roller)+abs(stir.w)+abs(impact.y);
+  if(gap<30.)lift+=${patchLift}.*(r+side>14.?1.:clearOfHull());
+  vec4 centre=vec4(p.x,0.,p.y,1.);
+  vec2 span=abs((world*centre).xz)+(abs(world[0].xz)+abs(world[2].xz))*width_+abs(world[1].xz)*lift;
+  lift+=BEND*dot(span,span);
+  vec4 c=worldViewProjection*centre;
+  vec4 pad=(abs(worldViewProjection[0])+abs(worldViewProjection[2]))*width_+abs(worldViewProjection[1])*lift;
+  if(!any(greaterThan(abs(c.xy),vec2(c.w+pad.w)+pad.xy)))return false;
+  gl_Position=c;
+  location=worldPoint=vec3(0.);
+  blow=vec4(0.);
+  return true;
+}
 void main(){
   vec2 plane=position.xz;
   float t=seaState.x,r=length(plane),gap=r*.031+.22;
+  if(outOfView(plane,r))return;
   float y=0.;
   vec2 curl=vec2(0.);
   float far=smoothstep(60.,420.,r),sway=swayed(plane);
   vec2 set=groups(plane);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
-    w.z*=sway*grouped(set,i,far);
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
+    if(fade==0.)continue;
+    w.z*=sway*grouped(set,i,far);
+    float angle=crestPhase(w,plane);
     y+=fade*w.z*sin(angle);
     curl+=w.xy*w.z*fade*cos(angle);
   }
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
+  float longAway=away+(1.-away)*clearOfHull();
   Shore s=shoreAt(plane);
   float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
-  if(away>0.){
-    y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
-    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
-  }
+  if(longAway>0.&&gap<30.&&longest>8.)
+    y+=longAway*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx,vec2(0.,1.)).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
+  if(away>0.&&gap<2.6&&longest>1.)
+    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx,vec2(0.,1.)).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
   if(depth<14.*max(surf.y,s.tall)+1.){
@@ -237,9 +290,9 @@ void main(){
   }
   float wash=min(1.,1.5*marks(plane).x);
   vec2 boil=plane+shoreOrigin;
-  y+=.34*wash*(value(boil*.9+t*vec2(1.7,-1.2))+.5*value(boil*1.9-t*vec2(1.9,2.3))-.75)*smoothstep(.0,4.,r);
-  y+=rings_(plane).x*(1.-smoothstep(.8,2.4,gap));
-  y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
+  if(wash>0.)y+=.34*wash*(value(boil*.9+t*vec2(1.7,-1.2))+.5*value(boil*1.9-t*vec2(1.9,2.3))-.75)*smoothstep(.0,4.,r);
+  if(stir.w>=.01&&gap<2.4)y+=rings_(plane).x*(1.-smoothstep(.8,2.4,gap));
+  if(impact.y>0.)y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   // Sea and shore sink together with the planet.
   vec3 sunk=location;
@@ -276,7 +329,7 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
     w.z*=sway*grouped(set,i,far);
-    float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
+    float angle=crestPhase(w,p),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
     float y=w.z*sin(angle)*fade;
     height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;
@@ -286,6 +339,21 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   return height;
 }
 ${iceGLSL}${iceLook}
+// A single trilinear lookup integrates a nearly round footprint. At
+// grazing angles the water may occupy many more texels along the line
+// of sight than across it. Ease into directional filtering in that case.
+vec2 seaFilter(vec2 axes,float metres){
+  float scale=.55*${tileSize}./metres;
+  vec2 square=axes*scale*scale;
+  float stretch=square.x/max(1.,square.y);
+  float span=mix(.87*square.x,.43*square.x+.57*square.y,smoothstep(1.,9.,square.y));
+  return vec2(.5*log2(max(1.,span)),smoothstep(25.,49.,stretch));
+}
+// Its slope can pass to roughness, but the whitecaps it carries are
+// still there. The last mip measures their coverage in the current wind.
+vec4 meanSea(sampler2D band){
+  return vec4(0.,0.,0.,textureLod(band,vec2(.5),12.).a);
+}
 // Share of a patch's slope that pixels of this size can still show.
 float resolved(float pixel,float from,float octaves){return saturate(log2(2.2/(pixel*from))/octaves);}
 vec2 rings(vec2 p,float t,float amount,vec3 weights){
@@ -300,6 +368,17 @@ vec2 rings(vec2 p,float t,float amount,vec3 weights){
     sum+=weights[k]*d/max(r,.02)*sin(clamp((r-age*.4)*50.,-9.42,3.1416))*(1.-age)*(1.-age)*(1.-smoothstep(.3,.5,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5))));
   }
   return sum;
+}
+// A value-noise octave tends to .5 as more cells fall within a pixel.
+// Filter it before applying a contrast curve, including the distant bed.
+float grains(vec2 at,float footprint){
+  if(footprint>=.6)return .5;
+  return mix(value(at),.5,smoothstep(.12,.6,footprint));
+}
+// Expected coverage of a whitecap after its two scales of breakup fall
+// inside a pixel. Fit to the mean of saturate(amount * breakup - .1).
+float brokenFoam(float amount){
+  return max(0.,.69*min(amount,.55)-.056);
 }
 void main(){
   vec3 toEye=cameraPosition-worldPoint;
@@ -317,6 +396,11 @@ void main(){
     mineral=max(mineral,w);
   }
   vec2 px=dFdx(p),py=dFdy(p);
+  // Eigenvalues of the two derivatives give the squared footprint
+  // along its longest and shortest axes, irrespective of roll.
+  vec2 square=vec2(dot(px,px),dot(py,py));
+  float trace_=square.x+square.y,span_=length(vec2(square.x-square.y,2.*dot(px,py)));
+  vec2 axes=.5*vec2(trace_+span_,max(0.,trace_-span_));
   float pixel=max(length(px),length(py));
   // Trilinear filtering with four taps along the longer side of the pixel.
   pixel=max(.6*min(length(px),length(py)),pixel*.3);
@@ -342,9 +426,12 @@ void main(){
   float gust=value(moving*.0017)*.5+value(moving*.0061+3.)*.32+value(moving*.021+9.)*.18;
   vec2 row=vec2(dot(chart,down),dot(chart,vec2(-down.y,down.x)));
   float bent=value(chart*.0043)*3.+value(chart*.017)*.8;
-  float film=value(vec2(row.x*.0031,row.y*.019+bent))*.6+value(vec2(row.x*.011,row.y*.061+bent*2.))*.4;
-  film+=.2*(value(chart*.11)-.5)+.12*(value(chart*.47)-.5);
-  film=smoothstep(.44,.92,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
+  float film=0.;
+  if(wind>1.5&&wind<17.){
+    film=value(vec2(row.x*.0031,row.y*.019+bent))*.6+value(vec2(row.x*.011,row.y*.061+bent*2.))*.4;
+    film+=.2*(grains(chart*.11,pixel*.11)-.5)+.12*(grains(chart*.47,pixel*.47)-.5);
+    film=smoothstep(.44,.92,film)*smoothstep(1.5,3.,wind)*(1.-smoothstep(11.,17.,wind));
+  }
   float rough_=mix(.55,1.5,smoothstep(.25,.75,gust));
   // Air dragged along by a ship that passes low is a gust of its own: ripples
   // rise under it within a second and break up the films.
@@ -355,13 +442,20 @@ void main(){
   float level=swell(p,slope,crowd,before);
   float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
   vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
-  if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py)*vec4(a0,a0,a0,1.);
-  // Bent and uneven, or a small water shows one ripple all over.
-  vec2 stray=4.6*vec2(value(chart*.037),value(chart*.037+17.))+1.5*vec2(value(chart*.13),value(chart*.13+17.));
-  float lively=mix(.6,1.45,smoothstep(.15,.85,.4*value(row*vec2(.02,.05)+bent)+.35*value(moving*.09+5.)+.25*value(moving*.27+9.)));
-  a1*=mix(lively,1.,smoothstep(6.,30.,longest));a2*=mix(lively,1.,smoothstep(6.,30.,longest));
-  if(pixel<6.)w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy+stray,px,py)*vec4(a1,a1,a1,1.);
-  if(pixel<.7)w2=patchwork(fine_,2,${patches[2].metres},p+.1*w1.xy,px,py)*vec4(a2,a2,a2,1.);
+  if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py,seaFilter(axes,${patches[0].metres}.))*vec4(a0,a0,a0,1.);
+  if(pixel>33.)w0=mix(w0,meanSea(long_),smoothstep(33.,40.,pixel));
+  if(longest<30.){
+    float lively=mix(.6,1.45,smoothstep(.15,.85,.4*value(row*vec2(.02,.05)+bent)+.35*value(moving*.09+5.)+.25*value(moving*.27+9.)));
+    a1*=mix(lively,1.,smoothstep(6.,30.,longest));a2*=mix(lively,1.,smoothstep(6.,30.,longest));
+  }
+  if(pixel<6.){
+    // Bent and uneven, or a small water shows one ripple all over.
+    vec2 stray=4.6*vec2(value(chart*.037),value(chart*.037+17.))+1.5*vec2(value(chart*.13),value(chart*.13+17.));
+    w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy+stray,px,py,seaFilter(axes,${patches[1].metres}))*vec4(a1,a1,a1,1.);
+  }
+  if(pixel>4.5)w1=mix(w1,meanSea(middle_),smoothstep(4.5,6.,pixel));
+  if(pixel<.7)w2=patchwork(fine_,2,${patches[2].metres},p+.1*w1.xy,px,py,seaFilter(axes,${patches[2].metres}))*vec4(a2,a2,a2,1.);
+  if(pixel>.5)w2=mix(w2,meanSea(fine_),smoothstep(.5,.7,pixel));
   // Short ripples ride on the crests and are stretched thin in the troughs.
   w2.xy*=1.+clamp(1.6*(crowd+w0.z*.08+w1.z*.6),-.5,.7);
   slope+=w0.xy+w1.xy+w2.xy;
@@ -388,7 +482,7 @@ void main(){
 
   // Exhaust, the wake of the ship and rain.
   vec2 marked=marks(p);
-  float wash=min(1.,1.5*marked.x),age=impact.x,splash=wake(p,age)*impact.y;
+  float wash=min(1.,1.5*marked.x),age=impact.x,splash=0.;
   float gale=blow.w*blow.w/(blow.w*blow.w+90.);
   slope+=w2.xy*(1.8*wash+1.6*gale)-blow.xz/max(1.,length(blow.xz))*.07*gale;
   if(pixel<1.5)slope+=rings_(p).yz;
@@ -397,7 +491,10 @@ void main(){
     vec2 q=chart*1.3+t*vec2(1.9,-1.3),r=chart*3.7-t*vec2(2.6,3.1);
     slope+=wash*(.62*(vec2(value(q),value(q+43.))-.5)+.5*(vec2(value(r),value(r+43.))-.5));
   }
-  slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
+  if(impact.y>0.){
+    splash=wake(p,age)*impact.y;
+    slope-=(p-contactPoint)/max(.01,length(p-contactPoint))*.57*splash*sin(front(p,age)*1.38);
+  }
   hidden+=.02*gale+.06*wash;
   if(rain>0.){
     // A ring reaches .4 cells in radius. Move its unresolved slope
@@ -409,6 +506,8 @@ void main(){
   }
 
   vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+  vec2 fp=chart+.35*slope;
+  vec2 grainX=dFdx(fp),grainY=dFdy(fp);
   bool under=v.y<0.&&dot(n,v)<0.;
   if(under){
     // From below, light arrives only through the window overhead.
@@ -430,21 +529,36 @@ void main(){
   torn=min(torn,.19+.13*ridge+.6*w0.a);
   float foam=torn*mix(.62,1.4,ridge)*smoothstep(4.,40.,longest)+.45*ridge*force*(.3+w1.a+.3*gust);
   // In a gale the wind draws old foam out into rows.
-  float rows=value(vec2(row.x*.017+bent,row.y*.23+bent*7.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
-  foam=1.35*foam+.36*smoothstep(13.,24.,wind)*smoothstep(.52,.8,rows)*(.5+gust);
-  foam=min(foam,.44+.22*ridge);
+  // Average the *coverage*, not the noise going into its threshold. The
+  // latter would turn white streaks into featureless dark water at altitude.
+  float blendRows=smoothstep(.32,1.85,pixel);
+  float strength=.36*smoothstep(13.,24.,wind)*(.5+gust);
+  float cap=.44+.22*ridge,baseFoam=1.35*foam,lines=.178;
+  if(strength>0.&&blendRows<1.){
+    float rows=value(vec2(row.x*.017+bent,row.y*.23+bent*7.))*.6+value(vec2(row.x*.09,row.y*.9+bent*9.))*.4;
+    lines=mix(smoothstep(.52,.8,rows),lines,blendRows);
+  }
+  float seaFoam=min(baseFoam+strength*lines,cap);
+  foam=seaFoam;
   // Eddies gather the froth of the surf in some places and tear it in others.
-  float eddies=.6*value(chart*.31+.5*wave.y*s.toward)+.4*value(chart*1.1+t*.05);
-  foam=max(foam,wave.z*mix(.35+1.5*eddies,1.25,smoothstep(.7,1.2,wave.z)));
-  float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
-  float churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
+  if(wave.z>0.){
+    float eddies=.6*grains(chart*.31+.5*wave.y*s.toward,.31*pixel)+.4*grains(chart*1.1+t*.05,1.1*pixel);
+    foam=max(foam,wave.z*mix(.35+1.5*eddies,1.25,smoothstep(.7,1.2,wave.z)));
+  }
+  float churn=0.;
+  if(impact.y>0.){
+    float len=max(.01,dot(contactPoint,contactPoint)),h=clamp(dot(p,contactPoint)/len,0.,1.);
+    churn=impact.y*exp(-age*.32)*exp(-length(p-h*contactPoint)/(5.+2.4*age));
+  }
   foam=max(foam,max(1.15*splash+.8*churn,max(1.05*marked.y*(1.-.12*smoothstep(.45,1.,wash)),.55*gale*gale)));
   // Right under it the water is white with bubbles.
   foam=max(foam,1.05*smoothstep(.12,.6,wash));
   // A line of froth marks the edge of the sheet on the sand.
   // It is a hand wide, and small waves leave gaps in it.
-  float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
-  foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
+  if(wave.w>0.&&depth<.07){
+    float ashore=depth/slant,scraps=.6*value(chart*.43+t*.02)+.4*value(chart*2.3);
+    foam=max(foam,.75*smoothstep(.0,.02,wave.w)*smoothstep(.7,.1,ashore)*smoothstep(.07,.015,depth)*smoothstep(.62-.5*smoothstep(.1,.8,surf.y),.75-.4*smoothstep(.1,.8,surf.y),scraps));
+  }
   // A cliff leaves a wave no beach to run up. It strikes the rock, and the
   // backwash churns the water white for some metres around, in turns.
   float wall=smoothstep(.45,1.3,slant)*smoothstep(.12,.7,s.tall);
@@ -456,12 +570,31 @@ void main(){
     foam=max(foam,wall*exp(-off_/(1.2+(1.5+2.6*struck)*s.tall))*(.55+.6*struck)*(.35+1.3*lace));
   }
   if(surf.w<.1)foam*=.15;
-  vec2 fp=chart+.35*slope;
-  vec4 weave=mix(texture2D(pattern,fp*.23),texture2D(pattern,mat2(.8,.6,-.6,.8)*fp*.61),.38);
-  vec4 wide=texture2D(pattern,mat2(.6,-.8,.8,.6)*chart*.047+.02*slope);
+  float meanBubble=pixel>.9?textureLod(pattern,vec2(.5),12.).a:0.;
+  vec4 weave=vec4(meanBubble),wide=vec4(0.);
+  float bubble=0.;
+  // Keep directional filtering for the two layers shaping a whitecap.
+  // Fine bubbles share one trilinear footprint. Area captures the
+  // orientation of both derivatives and extent limits the sharpening
+  // as a patch goes edge-on.
+  float extent=dot(grainX,grainX)+dot(grainY,grainY);
+  float area=abs(grainX.x*grainY.y-grainX.y*grainY.x);
+  float grainLod=.5*log2(max(1e-10,.16*extent+.45*area))+${Math.log2(patternSize)}.;
+  if(pixel<1.6){
+    mat2 spin=mat2(.8,.6,-.6,.8)*.61;
+    weave=mix(textureGrad(pattern,fp*.23,grainX*.23,grainY*.23),textureGrad(pattern,spin*fp,spin*grainX,spin*grainY),.38);
+    weave.a=mix(weave.a,meanBubble,smoothstep(.9,1.6,pixel));
+    if(pixel<.9){
+      mat2 turn=mat2(.6,-.8,.8,.6)*.047;
+      wide=textureGrad(pattern,turn*chart+.02*slope,turn*px+.05714*(grainX-px),turn*py+.05714*(grainY-py));
+    }
+  }
   // Froth: bubbles of all sizes, drawn out in streaks where exhaust drives it.
   float grain=.5,open=0.;
-  if(foam>.04&&pixel<.4){
+  // A frothy crest can cross several branches within one pixel quad.
+  // Use the gradients from the unbroken surface for all bubble samples.
+  float frothDetail=smoothstep(.04,.08,foam)*(1.-smoothstep(.27,.4,pixel));
+  if(frothDetail>0.){
     float streak=.5;
     float driven=max(gale,wash);
     if(driven>.03){
@@ -482,15 +615,29 @@ void main(){
       // strands with dark water between them, wider the weaker the wind.
       open=smoothstep(.05,.4,driven)*(1.-smoothstep(250.,1500.,blow.w*blow.w))*smoothstep(.7,.3,strand);
     }
-    grain=.5*texture2D(pattern,fp*.83).a+.3*texture2D(pattern,mat2(.6,.8,-.8,.6)*fp*1.9).a+.2*texture2D(pattern,fp.yx*4.3).g;
+    mat2 twist=mat2(.6,.8,-.8,.6)*1.9;
+    bubble=textureLod(pattern,fp*.83,grainLod+log2(.83)).a;
+    grain=.5*bubble+.3*textureLod(pattern,twist*fp,grainLod+log2(1.9)).a
+      +.2*textureLod(pattern,fp.yx*4.3,grainLod+log2(4.3)).g;
     grain=mix(grain,.45*grain+.65*streak,smoothstep(.1,.6,driven));
-    grain=mix(grain,.5,smoothstep(.1,.4,pixel));
+    grain=mix(.5,grain,frothDetail*(1.-smoothstep(.1,.4,pixel)));
+    open*=frothDetail;
   }
   float need=.12+.9*mix(weave.r,wide.r,.35)+.55*(.5-grain)+.62*open;
   float plain=smoothstep(.12,.9,pixel);
   // From afar a whitecap is a torn line along its crest, not a spot.
-  float torn_=.5*value(row*vec2(.55,.15)+bent)+.5*value(row*vec2(.19,.05)+7.);
-  float afar=saturate(foam*mix(.05,1.9,smoothstep(.4,.72,torn_))-.1);
+  float afar=brokenFoam(foam);
+  if(strength>0.&&blendRows>0.&&surf.w>=.1){
+    // The wind mask has mean .178 and second moment .121. A two-point
+    // average captures both, including caps saturated by the swell.
+    float lo=brokenFoam(min(baseFoam,cap));
+    float hi=brokenFoam(min(baseFoam+.683*strength,cap));
+    afar=mix(afar,mix(lo,hi,.26),blendRows*(1.-smoothstep(.0,.1,foam-seaFoam)));
+  }
+  if(blendRows<1.){
+    float torn_=.5*value(row*vec2(.55,.15)+bent)+.5*value(row*vec2(.19,.05)+7.);
+    afar=mix(saturate(foam*mix(.05,1.9,smoothstep(.4,.72,torn_))-.1),afar,blendRows);
+  }
   float cover=mix(smoothstep(need-.1,need+.12,foam),mix(afar,saturate(foam*.95-.06),saturate(2.*foam-1.2)),plain);
   float thick=cover*mix(.45+.55*weave.a,1.,saturate(foam-.7));
 
@@ -507,15 +654,29 @@ void main(){
     float below=max(.0,shoreDepth(at)+location.y);
     below=mix(depth,below,step(.0,below));
     vec2 b=at+shoreOrigin;
-    float grain=value(b*.9)*.45+value(b*3.7)*.33+value(b*17.)*.22*(1.-plain);
+    float grain=.45*grains(b*.9,pixel*.9)+.33*grains(b*3.7,pixel*3.7)+.22*grains(b*17.,pixel*17.)*(1.-plain);
+    vec3 ground=floor_*(.62+.6*grain);
     // Ripple marks lie across the way the waves come in.
-    vec2 toward=s.toward/max(1e-4,length(s.toward));
-    float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
-    vec3 ground=floor_*(.62+.6*grain)*mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
-    // Weed grows in beds of all sizes, on some shores and not on others.
-    vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
-    float weed=.5*value(weedy)+.3*value(b*.13+3.*weedy)+.2*value(b*.61)+.35*(value(b*.0061+3.)-.5);
-    ground*=mix(1.,.5,smoothstep(.5,.72,weed)*smoothstep(.3,1.6,below)*(1.-mineral));
+    if(pixel<.2&&depth>.1){
+      vec2 toward=s.toward/max(1e-4,length(s.toward));
+      float ridges=.5+.5*sin(dot(b,toward)*27.+19.*value(b*.33)+9.*value(b*1.3)+3.*value(b*4.1));
+      ground*=mix(1.,.9+.16*ridges*smoothstep(.35,.65,value(b*.21+5.)),(1.-smoothstep(.02,.2,pixel))*smoothstep(.1,.4,depth));
+    }
+    // The finest weed beds close up into the larger ones. Widen the
+    // threshold by the variance that no longer fits in the picture.
+    if(below>.3&&mineral<1.){
+      vec3 keep=1.-smoothstep(vec3(1.8,.5,.18),vec3(8.,2.7,.9),vec3(pixel));
+      vec3 part=vec3(.5,.3,.2);
+      float weed=.5+.35*(grains(b*.0061+3.,pixel*.0061)-.5);
+      if(keep.x>0.){
+        vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
+        weed+=.5*keep.x*(value(weedy)-.5);
+        if(keep.y>0.)weed+=.3*keep.y*(value(b*.13+3.*weedy)-.5);
+        if(keep.z>0.)weed+=.2*keep.z*(value(b*.61)-.5);
+      }
+      float width=sqrt(.0121+.23*dot(part*part,1.-keep*keep));
+      ground*=mix(1.,.5,smoothstep(.61-width,.61+width,weed)*smoothstep(.3,1.6,below)*(1.-mineral));
+    }
     // What goes down steeply is rock.
     ground=mix(ground,vec3(.42,.4,.36)*dot(ground,vec3(.33)),smoothstep(.35,.8,slant));
     // At the edge it is the wet sand of the beach. Deeper, light that the water
@@ -523,12 +684,15 @@ void main(){
     ground*=mix(1.,.6,smoothstep(.1,.22,floor_.g)*(1.-smoothstep(.0,.8,below)));
     // Ripples gather sunlight into a moving net. It is sharp near its focus,
     // blurs and fades below, and is bright only where the ripples suit it.
-    float blurred=log2(1.5+abs(below-.6)*2.2);
-    vec2 cp=b*1.05+.09*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
-    float one=texture2D(pattern,cp+t*vec2(.036,.022),blurred).b,two=texture2D(pattern,cp.yx*1.27-t*vec2(.029,.041),blurred).b;
-    float net=min(one,two);net*=sqrt(net);
-    float uneven=smoothstep(.2,.8,.55*value(b*.31+t*.11)+.45*value(b*1.1-t*.17));
-    float light=1.+(net*24./(1.+net*4.)-.9)*.3*(.08+.92*uneven*uneven)*smoothstep(.03,.4,below)*exp(-.3*below)*(1.-plain);
+    float light=1.;
+    if(plain<1.){
+      float blurred=log2(1.5+abs(below-.6)*2.2);
+      vec2 cp=b*1.05+.09*vec2(value(b*.7),value(b*.7+9.))+sun.xz*below*.25;
+      float one=texture2D(pattern,cp+t*vec2(.036,.022),blurred).b,two=texture2D(pattern,cp.yx*1.27-t*vec2(.029,.041),blurred).b;
+      float net=min(one,two);net*=sqrt(net);
+      float uneven=smoothstep(.2,.8,.55*value(b*.31+t*.11)+.45*value(b*1.1-t*.17));
+      light+=(net*24./(1.+net*4.)-.9)*.3*(.08+.92*uneven*uneven)*smoothstep(.03,.4,below)*exp(-.3*below)*(1.-plain);
+    }
     vec3 through=exp(-min(vec3(60.),fade*below*(1./down2+1.15)));
     column=deep*(1.-through)+ground*light*through;
   }
@@ -541,18 +705,24 @@ void main(){
   facing*=facing;
   float rough=pow(2.*(hidden+.00012+.0004*ruffle),.25);
   // Grains of froth shade each other and round off the waves below them.
-  if(cover>.02&&pixel<.4){
+  if(cover>.02&&frothDetail>0.){
+    float detail_=frothDetail*smoothstep(.02,.08,cover);
     vec2 e=vec2(max(.012,.3*pixel),0.);
     // Thick froth has no windows, only lumps and hollows.
-    thick=mix(thick,cover*(.62+.5*grain),saturate(1.6*foam-.7));
-    float c=texture2D(pattern,fp*.23).a+.4*texture2D(pattern,fp*.83).a;
-    vec2 relief=vec2(texture2D(pattern,(fp+e)*.23).a+.4*texture2D(pattern,(fp+e)*.83).a-c,
-      texture2D(pattern,(fp+e.yx)*.23).a+.4*texture2D(pattern,(fp+e.yx)*.83).a-c);
+    thick=mix(thick,cover*(.62+.5*grain),detail_*saturate(1.6*foam-.7));
+    // Use the same footprint at all three points of the height
+    // difference. A different filter at the centre adds a false tilt.
+    float c=textureLod(pattern,fp*.23,grainLod+log2(.23)).a+.4*bubble;
+    vec2 relief=vec2(
+      textureLod(pattern,(fp+e)*.23,grainLod+log2(.23)).a+.4*textureLod(pattern,(fp+e)*.83,grainLod+log2(.83)).a-c,
+      textureLod(pattern,(fp+e.yx)*.23,grainLod+log2(.23)).a+.4*textureLod(pattern,(fp+e.yx)*.83,grainLod+log2(.83)).a-c);
     // It fills the ripples it lies on, and light seeps from lump to lump: only
     // steep slopes turn from a low sun, and softly.
-    vec2 tilt=n.xz/n.y;
-    tilt*=mix(1.,1./(1.+length(tilt)*7.),cover*saturate(1.6*foam-.4));
-    n=normalize(vec3(tilt.x-relief.x*(.012/e.x)*cover,1.,tilt.y-relief.y*(.012/e.x)*cover));
+    vec2 tilt=n.xz/max(n.y,.001);
+    float weight=cover*detail_;
+    tilt*=mix(1.,1./(1.+length(tilt)*7.),weight*saturate(1.6*foam-.4));
+    tilt-=relief*(.012/e.x)*weight;
+    n=normalize(vec3(tilt.x,1.,tilt.y));
   }
   // Froth of the surf is fresh: small bubbles, that shade each other little.
   float fresh=smoothstep(.1,.7,wave.z);

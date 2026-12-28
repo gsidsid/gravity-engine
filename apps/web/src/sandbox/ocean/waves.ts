@@ -55,57 +55,88 @@ export const tileMetres = 43
 const n = tileSize
 const size = n * n
 
+function swap(re: Float32Array, im: Float32Array, a: number, b: number) {
+  const x = re[a], y = im[a]
+  re[a] = re[b]
+  im[a] = im[b]
+  re[b] = x
+  im[b] = y
+}
+
+function butterfly(re: Float32Array, im: Float32Array, a: number, b: number, c: number, s: number) {
+  const real = re[a], imag = im[a]
+  const x = c * re[b] - s * im[b],
+    y = c * im[b] + s * re[b]
+  re[b] = real - x
+  im[b] = imag - y
+  re[a] = real + x
+  im[a] = imag + y
+}
+
 /** Unnormalized separable inverse transform. Each pass runs in-place. */
 export function inverseTransform(rowLimit = n / 2) {
   const reversal = new Uint16Array(n)
+  const swaps = new Uint16Array(n)
+  let swapEnd = 0
   const cosine = new Float32Array(n / 2)
   const sine = new Float32Array(n / 2)
   for (let i = 0; i < n; i++) {
     reversal[i] = (reversal[i >> 1] >> 1) | (i & 1 ? n / 2 : 0)
+    if (i < reversal[i]) {
+      swaps[swapEnd++] = i
+      swaps[swapEnd++] = reversal[i]
+    }
     if (i < n / 2) {
       cosine[i] = Math.cos((tau * i) / n)
       sine[i] = Math.sin((tau * i) / n)
     }
   }
-  function pass(re: Float32Array, im: Float32Array, step: number) {
-    for (let line = 0; line < n; line++) {
-      // A band-limited input has empty rows between positive and negative
-      // frequencies. Skip their horizontal transforms. Every column is live.
-      if (step === 1 && line > rowLimit && line < n - rowLimit) continue
-      const start = step === 1 ? line * n : line
-      for (let j = 0; j < n; j++) {
-        if (reversal[j] <= j) continue
-        const a = start + j * step,
-          b = start + reversal[j] * step
-        const x = re[a],
-          y = im[a]
-        re[a] = re[b]
-        im[a] = im[b]
-        re[b] = x
-        im[b] = y
-      }
-      for (let half = 1; half < n; half <<= 1) {
-        const stride = n / (half * 2)
-        for (let group = 0; group < n; group += half * 2) {
-          for (let j = 0; j < half; j++) {
-            const a = start + (group + j) * step,
-              b = a + half * step
-            const c = cosine[j * stride],
-              s = sine[j * stride]
-            const x = c * re[b] - s * im[b],
-              y = c * im[b] + s * re[b]
-            re[b] = re[a] - x
-            im[b] = im[a] - y
-            re[a] += x
-            im[a] += y
-          }
-        }
+  // Both axes use the same n/2 butterflies per stage. Record the two
+  // indices and the rotation for each one in execution order.
+  const plan = new Uint16Array(3 * (n / 2) * Math.log2(n))
+  let at = 0
+  for (let half = 1; half < n; half <<= 1) {
+    const stride = n / (half * 2)
+    for (let group = 0; group < n; group += half * 2) {
+      for (let j = 0; j < half; j++) {
+        plan[at++] = group + j
+        plan[at++] = group + j + half
+        plan[at++] = j * stride
       }
     }
   }
+  // Positive and negative frequency rows, with an empty band between
+  // them. Count the Nyquist row only once for full-width transforms.
+  const edge = rowLimit < n / 2 ? Math.floor(rowLimit) : n / 2
   return (re: Float32Array, im: Float32Array) => {
-    pass(re, im, 1)
-    pass(re, im, n)
+    // Apply each rotation across independent live rows before looking up
+    // the next one. Each row still sees the same Float32 stores in order.
+    for (let band = 0; band < 2; band++) {
+      const start = band ? (n - edge) * n : 0
+      const end = band ? size : Math.min(n / 2, edge + 1) * n
+      if (start >= end) continue
+      for (let j = 0; j < swapEnd; j += 2) {
+        const a = swaps[j], b = swaps[j + 1]
+        for (let i = start; i < end; i += n) swap(re, im, i + a, i + b)
+      }
+      for (let j = 0; j < plan.length; j += 3) {
+        const a = plan[j], b = plan[j + 1]
+        const angle = plan[j + 2], c = cosine[angle], s = sine[angle]
+        for (let i = start; i < end; i += n) butterfly(re, im, i + a, i + b, c, s)
+      }
+    }
+    // In the vertical pass all columns use the same swaps and rotations.
+    // Traverse each pair of rows contiguously. Within a column the stages
+    // and Float32 stores stay in exactly the same order.
+    for (let j = 0; j < swapEnd; j += 2) {
+      const top = swaps[j] * n, bottom = swaps[j + 1] * n
+      for (let i = 0; i < n; i++) swap(re, im, top + i, bottom + i)
+    }
+    for (let j = 0; j < plan.length; j += 3) {
+      const top = plan[j] * n, bottom = plan[j + 1] * n
+      const angle = plan[j + 2], c = cosine[angle], s = sine[angle]
+      for (let i = 0; i < n; i++) butterfly(re, im, top + i, bottom + i, c, s)
+    }
   }
 }
 

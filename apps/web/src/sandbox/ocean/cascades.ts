@@ -22,6 +22,7 @@ export type Cascade = {
   pixels: Uint8Array
   /** Mean square slope along one axis. */
   variance: number
+  reset(): void
   step(time: number, east: number, south: number, visible?: boolean): void
 }
 
@@ -70,8 +71,10 @@ export function createCascade(sea: Sea, index: number): Cascade {
     // Saturated range: about the same slope in every octave of length.
     base[i] = (a * (tau / metres)) / (k * k)
   }
-  const out: Cascade = { pixels, variance: 0, step }
   let last = NaN
+  // A newly accepted flight is a seek even if its first tick is identical.
+  // The normal seek path rebuilds both maps, including deferred slopes.
+  const out: Cascade = { pixels, variance: 0, step, reset() { last = NaN } }
   // Keep the last pair of slope spectra while the patch is hidden. The
   // exact foam history still runs, and a turn back towards the water
   // doesn't have to redo phase, wind, height or crowding for either map.
@@ -95,7 +98,7 @@ export function createCascade(sea: Sea, index: number): Cascade {
       const k = number[i]
       const c = (kx[i] * ux + kz[i] * uz) / k
       // Long waves keep to the wind, ripples run nearly every way.
-      const spread = 0.12 + 0.88 * Math.max(0, c) ** (1 + 1.6 / (0.35 + k))
+      const spread = c <= 0 ? 0.12 : 0.12 + 0.88 * c ** (1 + 1.6 / (0.35 + k))
       const a = base[i] * spread
       const angle = phase[i] - omega[i] * time
       cr[i] = Math.cos(angle) * a
@@ -162,6 +165,9 @@ export function createCascade(sea: Sea, index: number): Cascade {
   const hz = 16
   let now = new Uint8Array(size * 4),
     next = spare
+  const packed = new Uint32Array(pixels.buffer),
+    first = new Uint32Array(now.buffer),
+    second = new Uint32Array(next.buffer)
   function step(time: number, u: number, v: number, visible = true) {
     // Patches take turns, so no frame has to renew all three.
     const at = time * hz + index / 3,
@@ -192,8 +198,23 @@ export function createCascade(sea: Sea, index: number): Cascade {
       saved.pending = false
     }
     const f = Math.round((at - tick) * 256)
-    if (f === 0 || f === 256) pixels.set(f === 0 ? now : next)
-    else for (let i = 0; i < pixels.length; i++) pixels[i] = now[i] + (((next[i] - now[i]) * f) >> 8)
+    if (!f || f === 256) {
+      pixels.set(f === 256 ? next : now)
+      return
+    }
+    // Blend alternating bytes together. The weights sum to 256, so each
+    // 16-bit lane tops out at 255 * 256 and cannot carry into its neighbour.
+    // The high bytes give exactly floor((now * (256 - f) + next * f) / 256).
+    const a = now.buffer === first.buffer ? first : second,
+      b = a === first ? second : first,
+      g = 256 - f,
+      mask = 0x00ff00ff
+    for (let i = 0; i < packed.length; i++) {
+      const x = a[i], y = b[i]
+      const low = Math.imul(x & mask, g) + Math.imul(y & mask, f)
+      const high = Math.imul((x >>> 8) & mask, g) + Math.imul((y >>> 8) & mask, f)
+      packed[i] = ((low >>> 8) & mask) | (high & 0xff00ff00)
+    }
   }
   return out
 }

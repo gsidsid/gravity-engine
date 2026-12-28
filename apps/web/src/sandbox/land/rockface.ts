@@ -54,6 +54,13 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
   return {
     tone,
     form,
+    rehearse(rock: number) {
+      try {
+        return cache.rehearse(rock)
+      } finally {
+        engine.wipeCaches(true)
+      }
+    },
     /** `rows` is the table on the graphics card, `stones` the same numbers. */
     add(
       stones: Float32Array,

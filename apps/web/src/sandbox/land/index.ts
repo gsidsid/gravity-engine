@@ -1,3 +1,4 @@
+import { prepareLanding } from '../renderer/landing'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -33,7 +34,7 @@ import { footings } from './footings'
 import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
 import { lawned, stands } from './stands'
 import type { Built } from '../view/slices'
-import { coverExtent } from './scatter'
+import { coverExtent, type Patch } from './scatter'
 import { seasonOf } from './sere'
 import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
@@ -361,6 +362,7 @@ export function createLand(
   contact.setVector4('aperture', new Vector4())
   surface.material = slopes
   patch.material = contact
+  if (ledger && rays) prepareLanding(root, contact)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
@@ -430,6 +432,7 @@ export function createLand(
   }
   function lay(input?: LandDetail) {
     if (!input) {
+      ledger?.placeWater()
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -437,17 +440,18 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height))
+    const high = (fine = refine(data, geometry, input, tiles?.height, fine))
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
       // Keep the precomputed normals, plant heights and collision records.
       // The vertex shader combines raw Y with the currently visible base.
       limits = [east[0], south[0], east[end], south[end]]
+      ledger.placeWater(east[0], south[0])
       contact.setVector4('contactBounds', Vector4.FromArray(limits))
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
-    bindSurface(patch, high, dug)
+    bindSurface(patch, high, dug, true)
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
@@ -531,13 +535,13 @@ export function createLand(
   }
 
   /** Build the plants out of sight, piece by piece. The heights under them join the survey. */
-  function* plant(seat: LandData['seat']) {
+  function* plant(seat: LandData['seat'], inherited?: readonly Patch[]) {
     data.seat = seat
     const before = new Set(root.getChildMeshes())
     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
-    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun)
+    const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
     yield
-    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays)
+    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
     yield
     hidden = root.getChildMeshes().filter((m) => !before.has(m))
     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
@@ -696,6 +700,9 @@ export function createLand(
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
     above: tiles?.above,
+    seabed: ledger && tiles && rays && data.globe && data.theme !== 'ice' &&
+      data.sea !== undefined && !data.port && !data.town && !dug?.length
+      ? { root, level: data.sea, below: tiles.below, showing: tiles.showing } : undefined,
     handoff: tiles?.handoff,
     get contactShare() { return contactShare },
     get tiles() {

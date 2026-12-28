@@ -8,6 +8,7 @@ import { needleOf } from './leafage.ts'
 import { bunches, fields, flecked, lighted } from './leafview.ts'
 import { natives, organs } from './natives.ts'
 import { cuts, finer, skinned } from './spray.ts'
+import { branchGLSL, handover } from './branchSurvey.ts'
 
 // How distant trees are drawn. `limbs` changes the shader of the grown near
 // trees so that it draws sprays from the table of branches: same wind, light
@@ -15,9 +16,7 @@ import { cuts, finer, skinned } from './spray.ts'
 // the distant cards so that one quad finds the crown of its own tree.
 
 export type Source = { vertexSource: string; fragmentSource: string }
-/** Metres. Grown trees give way to branches, and those to bodies. Plants with
- * few large leaves are open, which a body can't show until they are small. */
-export const handover = { near: [38, 47], far: [92, 118], open: [250, 330] } as const
+export { handover }
 const range = (r: readonly [number, number]) => `${r[0].toFixed(1)},${r[1].toFixed(1)}`
 /** Bodies stand side by side in one picture, with a column more to wrap. */
 export const tile = { wide: sides + 2, high: levels + 1, across: 56, down: 81 } as const
@@ -27,10 +26,10 @@ export const bodyRoom = tile.across * tile.down
 
 /** Bunches of leaves on a tree made of branches: how many up to `from` metres,
  * and how fast they get fewer and larger after that. */
-const kept = { most: 340, from: 44, power: 1.6 } as const
-export const bunchesAt = (d: number) => kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power)
+const kept = { most: 340, from: 44, power: 1.6, least: 36 } as const
+export const bunchesAt = (d: number) => Math.max(kept.least, kept.most * Math.min(1, (kept.from / Math.max(1, d)) ** kept.power))
 /** Quads for the trunk, and for a tree from `d` metres on. */
-export const quadsFrom = (d: number) => 4 + 40 + Math.ceil(bunchesAt(d))
+export const quadsFrom = (d: number) => 4 + (d < 190 ? 40 : 0) + Math.ceil(bunchesAt(d))
 
 /** Set on a branch slot only when the grown form is in this draw list. */
 export const grownBit = 32768
@@ -134,11 +133,13 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
   float t=other?corner.z:(float(sub)+corner.z)/float(bends),open=1.,many_=1.,grown=1.;
   if(!told){
     // The branches themselves show between broad leaves, then their leaves.
-    int wood=broad||leafAway>.3?min(40,count-1):0;
+    // All wood strips have finished fading by 130 m. At long range
+    // use their slots for sprays and keep the full shape of the crown.
+    int wood=d<130.&&(broad||leafAway>.3)?min(40,count-1):0;
     bare=c<wood;
     if(count<2||c>=wood+${kept.most})return;
     nth=c-wood;i=bare?1+c:1+nth%(count-1);
-    many_=${kept.most.toFixed(1)}*min(1.,pow(${kept.from.toFixed(1)}/d,${kept.power.toFixed(2)}));
+    many_=max(${kept.least}.,${kept.most.toFixed(1)}*min(1.,pow(${kept.from.toFixed(1)}/d,${kept.power.toFixed(2)})));
     open=bare?1.-smoothstep(70.+30.*leafAway,100.+30.*leafAway,d):clamp((many_-float(nth))/(.15*many_),0.,1.);
   }
   if(i>=count||open<=0.)return;
@@ -220,6 +221,9 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     float half_=(broad?2.2:3.1)*width_/sqrt(many_)*clamp(l/((broad?.8:.6)*width_),.4,broad?.95:1.6),one=max(broad?1.1*leaf:of.w,.0013*d)/height,wide_=max(.75,half_/one);
     // The last leaves of the year hang one by one, not in full bunches.
     half_=wide_*one*open*(1.-.6*leafAway);
+    // A sparse spray turns towards the eye. In particular from above, a
+    // full face at every tier would inflate the silhouette of the tree.
+    half_*=mix(1.,(broad?.82:.72)-.26*abs(toEye.y),smoothstep(84.,194.,d));
     vec3 face=normalize(mix(broad?vec3(e.w-.5,.45,fract(e.x*37.)-.5):high_,toEye,broad?.6:.8)),along=normalize((broad?way+out_:out_+.5*way)-face*dot(broad?way+out_:out_+.5*way,face)+vec3(1e-4,0.,0.)),across=cross(face,along);
     vec2 uv=vec2(corner.w,corner.z*2.-1.);
     vec3 out2=(across*uv.x+along*uv.y)*half_;
@@ -316,11 +320,13 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
   limb(slot,origin.w,stood/standing,standing,form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)],kindField[kindAt(detail.w)].x,kindForm[kindAt(detail.w)].x*form.x);organSlim=kindFar[kindAt(detail.w)].z;
   organ=own;`,
       ],
-      ['void main(){', kindFar + fields + 'flat varying float organSlim;void main(){'],
+      ['void main(){', kindFar + fields + branchGLSL + 'flat varying float organSlim;void main(){'],
       before('bulge=normalize(', lighted),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
-      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(${range(handover.far)},d));
+      ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `float branchLimit=branchEnd(origin.w);
+  turns=vec2(plot>${grownBit - 1}.?1.-smoothstep(${range(handover.near)},d):0.,tall&&habit.y<-.5?1.-smoothstep(${range(handover.open)},d):1.-smoothstep(branchStart(branchLimit),branchLimit,d));
   if(habit.y>-.5)turns*=1.-sprigCover;
+  if(habit.y>-.5)turns.y*=branchArrival(form.z,d);
   grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
@@ -440,8 +446,9 @@ void pose(){
   float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
   // Only yield a pixel to a form that is actually drawn in this view.
   float visible_=crownOwn.y<.5?1.:crownOwn.y>1.5?smoothstep(${range(handover.near)},crownAt.z):
-    crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(${range(handover.far)},crownAt.z);
+    crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(crownForm.z*(${handover.far[0]}./${handover.far[1]}.),crownForm.z,crownAt.z);
   float passed=(1.-visible_)*(crownKind.y<-.5?1.:1.-sprigCover);
+  passed*=crownTree-1.;
   if(grain<passed)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
@@ -565,10 +572,21 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
   return {
     vertexSource: splice(vertexSource, [
-      before('void main(){', kindsGLSL + swayGLSL + 'uniform float sprigCover;uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
+      before('void main(){', kindsGLSL + swayGLSL + branchGLSL + 'uniform float sprigCover;uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
+      // Move a corner a fraction r of its way to the camera. In clip
+      // coordinates the camera has w=0, so dividing by 1-r leaves x,y,w
+      // untouched and adds r/(1-r) times the camera's clip z. Keeping
+      // w preserves the existing interpolation and the painted outline.
+      ['gl_Position=worldViewProjection*vec4(p,1.);', `
+  gl_Position=worldViewProjection*vec4(p,1.);
+  if(crownDepth!=0.){
+    vec3 lens_=(cameraPosition-world[3].xyz)*mat3(world);
+    gl_Position.z+=crownDepth*(worldViewProjection*vec4(lens_,1.)).z;
+  }`],
       // Which tree this is comes in, so that the order can change every few steps.
-      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
+      ['attribute vec4 origin,detail;', 'attribute float pick;uniform highp sampler2D records,roots;uniform highp usampler2D plots;vec4 origin,detail;vec2 plot;'],
       ['void main(){', `void main(){
+  float crownDepth=0.;
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
   crownTree=crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
@@ -588,7 +606,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', `if(genes&&!tree_){
       float to=kindSeen(kind,origin.w),close_=1.-smoothstep(.75*to,to,range);
       float arrived=plot.y>2.5?plantArrival(plot.x+65536.*(plot.y-3.)):step(1.5,plot.y);
-      cardCover=vec2(arrived*close_,max(close_,plantCover(kind,origin.w,range)));
+      cardCover=vec2(arrived*close_,min(cardCover.y,max(close_,plantCover(kind,origin.w,range))));
       if(height<=0.||cardCover.y<=cardCover.x){gl_Position=vec4(2.,2.,2.,1.);return;}
     }
     float breadth=genes?2.*habit.x:kind<2.5?.647:kind<3.5?.784:1.63;`],
@@ -603,8 +621,14 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     }`],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
-      ['float H=layer<.5&&range>32.?origin.w:0.;', `float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:${handover.far[0].toFixed(1)})?height:0.;
-    if(layer<.5&&crownKind.y>-.5&&sprigCover>0.)H=height;`],
+      ['float H=layer<.5&&range>32.?origin.w:0.;', `float branchLimit=branchEnd(origin.w),arrival=1.;
+    if(plot.y>2.5){
+      arrival=branchArrival(texelFetch(roots,ivec2(int(plot.y)-3,2),0).z,range);
+      plot.y=1.;
+    }
+    float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:branchStart(branchLimit))?height:0.;
+    if(layer<.5&&crownKind.y>-.5&&sprigCover>0.)H=height;
+    if(layer<.5&&arrival<1.)H=height;`],
       [
         'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
         `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
@@ -632,13 +656,25 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     wide_=min(vec2(reach),wide_+abs(wide_.x-wide_.y)*reach*2.*abs(d.y))+broad_-reach;
     broad_=mix(wide_.x,wide_.y,position.y);
     p=middle+H*(right*position.x*2.*broad_+up*(position.y*2.-1.)*tall);
+    // The front and back of an ellipsoid meet halfway on a tilted
+    // plane. Use its slope in depth, so on a descent a neighbouring
+    // crown can hide the stem while leaving its leader in front.
+    if(H>0.&&crownKind.y>-.5){
+      float a=.4*crownSpan.x,b=clamp(reach_*full_,.065,.65);
+      float side_=length(d.xz);
+      float along_=max(.001,a*a*side_*side_+b*b*d.y*d.y);
+      float slope_=(a*a-b*b)*d.y*side_/along_;
+      float offset_=clamp(slope_*(position.y*2.-1.)*tall,-.55,.55);
+      float shift_=H*offset_*smoothstep(8.*H,18.*H,range);
+      crownDepth=shift_/max(range-shift_,1.);
+    }
     vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);
     // At a quarter, half and all of its height.
     neighbours=vec3(overtopped(cover,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.85*origin.w,origin.w));`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
-      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,1.,floor(seed*65535.+.5));crownTree=1.;'],
+      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,branchLimit,floor(seed*65535.+.5));crownTree=1.+arrival;'],
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
       ['if(crownForm.z>1.5)hue*=lively(kind,seed);', // The record still has the fraction that says how cold the season is.
       'if(crownTree>.5){if(crownKind.w<.5)hue*=lively(detail.w,seed);crownBare=kindBare(detail.w,seed);}'],

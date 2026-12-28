@@ -1,0 +1,455 @@
+{
+  "version": 1,
+  "revision": "34b561e296a2e6e39ca434796634cde020e2def9",
+  "test": "renderer-motion.mjs",
+  "machine": "Daytona macOS arm64 VM, Chromium 161, WebGL 2 via ANGLE Metal",
+  "seed": 68341,
+  "camera": "chase",
+  "profile": "sweep",
+  "marginMetres": 140,
+  "warm": 0,
+  "live": [
+    {
+      "site": "badlands",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 819,
+      "firstControlMs": 13693.9,
+      "flightMs": 21048,
+      "rawSubmissionFps": 38.864,
+      "p95SubmissionMs": 45.3,
+      "maxSubmissionMs": 139.6,
+      "heldFrame": 688,
+      "gpuMedianMs": 19.035,
+      "gpuP95Ms": 24.601,
+      "p95UpdateToPollMs": 86.2,
+      "unflaggedSubmissionPercent": 57.871,
+      "verifiedIntervalPercent": 1.697,
+      "missedGridSamples": 0,
+      "gridSamples": 248088,
+      "coarsePercent": 0.0,
+      "framesByInternalSize": {
+        "1504x846": 56,
+        "1386x780": 31,
+        "1280x720": 732
+      },
+      "framesByIssue": {
+        "unexplained change": 149,
+        "geometry discrepancy": 2,
+        "possible contact seam": 5
+      },
+      "firstFrameByIssue": {
+        "unexplained change": 356,
+        "geometry discrepancy": 356,
+        "possible contact seam": 397
+      }
+    },
+    {
+      "site": "forest",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 632,
+      "firstControlMs": 14477.4,
+      "flightMs": 20677.5,
+      "rawSubmissionFps": 30.516,
+      "p95SubmissionMs": 65,
+      "maxSubmissionMs": 124.7,
+      "heldFrame": 4,
+      "gpuMedianMs": 20.016,
+      "gpuP95Ms": 27.641,
+      "p95UpdateToPollMs": 122.7,
+      "unflaggedSubmissionPercent": 43.133,
+      "verifiedIntervalPercent": 0.104,
+      "missedGridSamples": 51,
+      "gridSamples": 137698,
+      "coarsePercent": 0.037,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1280x720": 601
+      },
+      "framesByIssue": {
+        "geometry discrepancy": 2,
+        "visible coarse terrain": 18,
+        "image discrepancy": 1
+      },
+      "firstFrameByIssue": {
+        "geometry discrepancy": 5,
+        "visible coarse terrain": 49,
+        "image discrepancy": 289
+      }
+    },
+    {
+      "site": "marsh",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 702,
+      "firstControlMs": 8835.9,
+      "flightMs": 20707,
+      "rawSubmissionFps": 33.853,
+      "p95SubmissionMs": 55.8,
+      "maxSubmissionMs": 150.3,
+      "heldFrame": 400,
+      "gpuMedianMs": 20.316,
+      "gpuP95Ms": 26.209,
+      "p95UpdateToPollMs": 100.8,
+      "unflaggedSubmissionPercent": 42.936,
+      "verifiedIntervalPercent": 0,
+      "missedGridSamples": 1736,
+      "gridSamples": 199489,
+      "coarsePercent": 0.8702,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1386x780": 31,
+        "1280x720": 640
+      },
+      "framesByIssue": {
+        "image discrepancy": 71,
+        "visible coarse terrain": 66,
+        "unexplained change": 2
+      },
+      "firstFrameByIssue": {
+        "image discrepancy": 2,
+        "visible coarse terrain": 41,
+        "unexplained change": 326
+      }
+    },
+    {
+      "site": "dustport&stand=C4",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 636,
+      "firstControlMs": 27340,
+      "flightMs": 20690,
+      "rawSubmissionFps": 30.691,
+      "p95SubmissionMs": 54.1,
+      "maxSubmissionMs": 115.8,
+      "heldFrame": 73,
+      "gpuMedianMs": 21.388,
+      "gpuP95Ms": 24.746,
+      "p95UpdateToPollMs": 111.7,
+      "unflaggedSubmissionPercent": 49.658,
+      "verifiedIntervalPercent": 0,
+      "missedGridSamples": 0,
+      "gridSamples": 21442,
+      "coarsePercent": 0.0,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1280x720": 605
+      },
+      "framesByIssue": {
+        "image discrepancy": 1
+      },
+      "firstFrameByIssue": {
+        "image discrepancy": 58
+      }
+    },
+    {
+      "site": "snowport&stand=F1",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 611,
+      "firstControlMs": 22387.6,
+      "flightMs": 20953.6,
+      "rawSubmissionFps": 29.112,
+      "p95SubmissionMs": 53,
+      "maxSubmissionMs": 93.9,
+      "heldFrame": 10,
+      "gpuMedianMs": 20.256,
+      "gpuP95Ms": 27.041,
+      "p95UpdateToPollMs": 110.8,
+      "unflaggedSubmissionPercent": 40.65,
+      "verifiedIntervalPercent": 0,
+      "missedGridSamples": 0,
+      "gridSamples": 17095,
+      "coarsePercent": 0.0,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1280x720": 580
+      },
+      "framesByIssue": {
+        "image discrepancy": 13,
+        "unexplained change": 39,
+        "geometry discrepancy": 2
+      },
+      "firstFrameByIssue": {
+        "image discrepancy": 1,
+        "unexplained change": 2,
+        "geometry discrepancy": 378
+      }
+    },
+    {
+      "site": "spaceport",
+      "speedMps": 535,
+      "steps": 620,
+      "frames": 571,
+      "firstControlMs": 23505.6,
+      "flightMs": 20697.7,
+      "rawSubmissionFps": 27.539,
+      "p95SubmissionMs": 66.1,
+      "maxSubmissionMs": 146.9,
+      "heldFrame": 284,
+      "gpuMedianMs": 22.566,
+      "gpuP95Ms": 27.978,
+      "p95UpdateToPollMs": 123.1,
+      "unflaggedSubmissionPercent": 37.203,
+      "verifiedIntervalPercent": 0,
+      "missedGridSamples": 0,
+      "gridSamples": 13768,
+      "coarsePercent": 0.0,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1386x780": 31,
+        "1280x720": 509
+      },
+      "framesByIssue": {
+        "geometry discrepancy": 20,
+        "image discrepancy": 2
+      },
+      "firstFrameByIssue": {
+        "geometry discrepancy": 2,
+        "image discrepancy": 7
+      }
+    },
+    {
+      "site": "forest",
+      "speedMps": 2140,
+      "steps": 390,
+      "frames": 494,
+      "firstControlMs": 16169,
+      "flightMs": 13055.6,
+      "rawSubmissionFps": 37.762,
+      "p95SubmissionMs": 48.8,
+      "maxSubmissionMs": 107.4,
+      "heldFrame": 476,
+      "gpuMedianMs": 19.204,
+      "gpuP95Ms": 28.385,
+      "p95UpdateToPollMs": 105.8,
+      "unflaggedSubmissionPercent": 0,
+      "verifiedIntervalPercent": 0,
+      "missedGridSamples": 43018,
+      "gridSamples": 157680,
+      "coarsePercent": 27.2818,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1280x720": 463
+      },
+      "framesByIssue": {
+        "unexplained change": 2,
+        "image discrepancy": 1,
+        "visible coarse terrain": 487,
+        "under-resolution": 96,
+        "coarse terrain": 8,
+        "geometry discrepancy": 1
+      },
+      "firstFrameByIssue": {
+        "unexplained change": 1,
+        "image discrepancy": 1,
+        "visible coarse terrain": 5,
+        "under-resolution": 6,
+        "coarse terrain": 19,
+        "geometry discrepancy": 214
+      }
+    },
+    {
+      "site": "marsh",
+      "speedMps": 2140,
+      "steps": 390,
+      "frames": 534,
+      "firstControlMs": 12934.2,
+      "flightMs": 13023.7,
+      "rawSubmissionFps": 40.925,
+      "p95SubmissionMs": 46.2,
+      "maxSubmissionMs": 99.3,
+      "heldFrame": 364,
+      "gpuMedianMs": 18.137,
+      "gpuP95Ms": 25.641,
+      "p95UpdateToPollMs": 90.9,
+      "unflaggedSubmissionPercent": 0.093,
+      "verifiedIntervalPercent": 0.093,
+      "missedGridSamples": 58947,
+      "gridSamples": 185175,
+      "coarsePercent": 31.8331,
+      "framesByInternalSize": {
+        "1504x846": 31,
+        "1386x780": 56,
+        "1280x720": 447
+      },
+      "framesByIssue": {
+        "image discrepancy": 131,
+        "unexplained change": 9,
+        "under-resolution": 132,
+        "visible coarse terrain": 526,
+        "coarse terrain": 38
+      },
+      "firstFrameByIssue": {
+        "image discrepancy": 1,
+        "unexplained change": 3,
+        "under-resolution": 5,
+        "visible coarse terrain": 7,
+        "coarse terrain": 57
+      }
+    }
+  ],
+  "replacements": [
+    {
+      "build": "2a3e541d",
+      "waypoint": 152,
+      "fromMetres": [
+        512,
+        -1536
+      ],
+      "toMetres": [
+        -768,
+        -512
+      ],
+      "crop": [
+        0,
+        953,
+        650,
+        400
+      ],
+      "cropChanged": 9271,
+      "frameChanged": 78274,
+      "peakNewGridCorners": 8
+    },
+    {
+      "build": "2a3e541d",
+      "waypoint": 238,
+      "fromMetres": [
+        -768,
+        -512
+      ],
+      "toMetres": [
+        -2944,
+        2432
+      ],
+      "crop": [
+        0,
+        246,
+        650,
+        400
+      ],
+      "cropChanged": 11748,
+      "frameChanged": 57920,
+      "peakNewGridCorners": 12
+    },
+    {
+      "build": "34b561e2",
+      "waypoint": 152,
+      "fromMetres": [
+        512,
+        -1536
+      ],
+      "toMetres": [
+        -768,
+        -512
+      ],
+      "crop": [
+        0,
+        953,
+        650,
+        400
+      ],
+      "cropChanged": 115,
+      "frameChanged": 4318,
+      "peakNewGridCorners": 2
+    },
+    {
+      "build": "34b561e2",
+      "waypoint": 238,
+      "fromMetres": [
+        -768,
+        -512
+      ],
+      "toMetres": [
+        -2944,
+        2432
+      ],
+      "crop": [
+        0,
+        246,
+        650,
+        400
+      ],
+      "cropChanged": 1165,
+      "frameChanged": 8670,
+      "peakNewGridCorners": 1
+    },
+    {
+      "build": "34b561e2 repeat",
+      "waypoint": 152,
+      "fromMetres": [
+        512,
+        -1536
+      ],
+      "toMetres": [
+        -768,
+        -512
+      ],
+      "crop": [
+        0,
+        953,
+        650,
+        400
+      ],
+      "cropChanged": 64,
+      "frameChanged": 4881,
+      "peakNewGridCorners": 2
+    },
+    {
+      "build": "34b561e2 repeat",
+      "waypoint": 238,
+      "fromMetres": [
+        -768,
+        -512
+      ],
+      "toMetres": [
+        -2944,
+        2432
+      ],
+      "crop": [
+        0,
+        246,
+        650,
+        400
+      ],
+      "cropChanged": 746,
+      "frameChanged": 6843,
+      "peakNewGridCorners": 2
+    }
+  ],
+  "capture": {
+    "liveOutput": [
+      1920,
+      1080
+    ],
+    "liveTargetHz": 30,
+    "platesOutput": [
+      2436,
+      1370
+    ],
+    "platesSource": [
+      1504,
+      846
+    ],
+    "matchedFrames": true,
+    "regions": {
+      "trees": [
+        365,
+        953,
+        285,
+        220
+      ],
+      "water": [
+        165,
+        341,
+        425,
+        120
+      ]
+    },
+    "units": "Crops and regions use [x, y, width, height] from the top left of the output in pixels."
+  },
+  "exceptions": [
+    "A separate 535 m/s run with concurrent GPU activity, no image or GPU timing checks and a 52 second timeout returned 483 forest frames at 23.27 raw fps. Marsh lost its context before control. Dust C4 timed out before control. A shorter 270 step marsh retry returned 220 frames at 24.3 raw fps."
+  ]
+}
