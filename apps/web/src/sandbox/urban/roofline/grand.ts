@@ -11,11 +11,11 @@ type Plot = [use: keyof typeof craft, a: number, c: number, b: number, f: number
 const sites: Record<number, Plot[]> = {
   // Fulmar House. A shaded walk, nurses' garden and dining terrace.
   161: [
-    ['walk', -24, 13, 10.1, 19.9],
+    ['walk', -24, 13, 10.1, 19.32],
     ['garden', -20, 5, -16.9, -10.4, -1],
   ],
   162: [
-    ['therapy', -11, 20, 11.3, 25.7],
+    ['therapy', -11, 20, 11.3, 23.81],
     ['garden', -13, 6, -19.3, -10.5],
   ],
   163: [['table', -20.2, 12.1, 9.9, 13.1]],
@@ -23,34 +23,34 @@ const sites: Record<number, Plot[]> = {
   // Boatmans Exchange. The lookout has a covered sunken seat.
   171: [['lookout', -16.3, 16.7, 10, 15.5]],
   172: [
-    ['garden', -8, 16.3, 7.9, 15.1],
+    ['garden', -8, 16.3, 7.9, 14.61],
     ['table', -11, 5, -13.2, -9.2, -1],
   ],
   173: [
-    ['sails', -12, 17.1, 9.7, 19.5],
-    ['sails', -8, 10, -18.5, -10, -1],
+    ['sails', -12, 17.1, 9.7, 16.76],
+    ['sails', -8, 10, -16.6, -10, -1],
   ],
   174: [
-    ['walk', -21, 23, 10, 17.9],
+    ['walk', -17.5, 23, 10, 15.81],
     ['table', -13, 11, -13, -9.9, -1],
   ],
   // Armature Works. One overhead travelling drum, the wire drawing
   // stages to the east, wet filters on the independently cooled wings.
   260: [
-    ['drum', -28, 26, 10.9, 16.6],
-    ['wind', -30.1, -3, -17.6, -10, -1],
+    ['drum', -26.6, 26, 10.9, 17.8],
+    ['wind', -26.8, -3, -17.6, -10, -1],
     ['wind', 2, 23.4, -17.6, -10, -1],
-    ['screen', -51.1, -34.5, -7, 5.6],
+    ['screen', -15.7, 10.5, 19.56, 24.7],
   ],
   262: [
-    ['screen', -22, 12, 10, 16],
+    ['screen', -22, 12, 10, 15.65],
     ['vents', -8.5, 13.4, -13.7, -10, -1],
   ],
   263: [
     ['vents', -7.9, 14, 10.4, 15.7],
     ['vents', -14, 4.3, -13.7, -10, -1],
   ],
-  264: [['wind', -9.1, 8, 4.72, 6.86]],
+  264: [['wind', -9.1, 8, 9.2, 14.06]],
   // Breakwater Yards. Storage on the lee roof, the diesel generator
   // is cooled across the roof with its intakes on the opposite side.
   271: [
@@ -66,20 +66,20 @@ const sites: Record<number, Plot[]> = {
     ['sails', -10.1, 9.3, -13.36, -8.1, -1],
     ['table', -11, 9.5, 8.1, 11.9],
   ],
-  274: [['screen', -8.4, 10.2, 7.4, 10.8]],
+  274: [['screen', -8.4, 10.2, 7.4, 11.8]],
   // Saffron Infirmary. A pair of glazed rehabilitation promenades
   // frame the long hall. The filtering bank is a floor above the clinic.
   361: [
     ['walk', -13.6, 12, 9.1, 13.3],
-    ['garden', -9.7, 5.2, -14.4, -9.2, -1],
+    ['garden', -9.7, 5.2, -14.17, -9.2, -1],
   ],
   362: [['vents', -10.7, 10.6, 6.9, 10.6]],
   363: [
-    ['therapy', -21.5, 32.2, 10.8, 17.65],
-    ['walk', -36.4, 15.4, -18, -10.4, -1],
-    ['garden', -41.2, -25, -6, 5],
+    ['therapy', -21.5, 32.2, 10.8, 16.21],
+    ['walk', -36.4, 15.4, -16.31, -10.4, -1],
+    ['garden', -45, -31.33, -6, 5],
   ],
-  364: [['screen', -15, 9.7, 9.44, 11.12]],
+  364: [['screen', -15, 9.7, 9.44, 13.95]],
   // Folio Archive. The lantern of the manuscript room and the long
   // rehearsal terrace are lit indirectly through staggered scoops.
   371: [
@@ -87,8 +87,8 @@ const sites: Record<number, Plot[]> = {
     ['garden', -12, 8.9, -14.3, -10, -1],
   ],
   372: [
-    ['folio', -39, -13.5, 9.6, 17.6],
-    ['lookout', -10, 29, 9.61, 17.54],
+    ['folio', -23, -6.2, 9.6, 17.6],
+    ['lookout', -4.54, 29, 9.61, 17.54],
     ['screen', 0, 19.4, -15.9, -10.5, -1],
   ],
   373: [
@@ -202,7 +202,7 @@ function canopy(s: Section, a: number, d: number, use: 'lookout' | 'walk' | 'the
       s,
       -a + 0.23,
       a - 0.23,
-      [ribs[0], ...panel, [front, closed ? 0.09 : y - 0.28]],
+      [[ribs[0][0], 0], ...panel, [front, closed ? 0 : y - 0.28]],
       [iron, station ? milk : atrium, closed ? s.glass : linen, s.cap, atrium, iron],
       blue,
     )
@@ -469,6 +469,15 @@ function sails(s: Section, a: number, d: number) {
           t.pipe(zinc, point(x, y - 0.143, z), point(x, y + 0.079, z), 0.113, 10)
         }
       }
+    else {
+      // The distant sail keeps its bearing posts even when we drop the
+      // seating. Two faces per corner preserve the view below the cloth.
+      for (const k of signs) {
+        const z=k*end, y=edge(j,k), a=.087
+        t.face([point(x-a,0,z),point(x+a,0,z),point(x+a,y,z),point(x-a,y,z)],iron,[0,0,k])
+        t.face([point(x,0,z-a),point(x,0,z+a),point(x,y,z+a),point(x,y,z-a)],iron,[x<0?-1:1,0,0])
+      }
+    }
     if (j === n) continue
     const patch = (u: number, v: number): V => {
       const z = (v * 2 - 1) * (end - 0.094 * 4 * u * (1 - u))

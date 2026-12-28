@@ -1,3 +1,6 @@
+import { commission } from '../../citykit/merchants/shops'
+import { signature,impression } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
 import { slipWorks } from '../../citykit/cladding/broadcastSlip'
 import { flank } from '../flanks'
 import { concourseBays, freight, jambOffset } from '../promenade/openings'
@@ -143,14 +146,28 @@ function apron(b: District, s: number, start: number, w: number, k: number, z: n
       t.beam(p.frame, [q, 0.918, z + 0.236], [q, 4.672, z + 0.237], 0.167, 0.344)
       if (dry && j % 2 === 0) t.beam(b.band, [q, 3.521, z + 0.17], [q, 4.372, z + 1.531], 0.138, 0.149)
     }
-    t.box(b.iron, [center, 2.863, z + 0.381], [5.278, 0.893, 0.147])
     const words = ice
       ? ['WINTER HALL', 'CLINIC', 'GALLERY', 'HOSTEL', 'CAFE']
       : dry
         ? ['MARKET', 'TICKETS', 'SUPPLY', 'PORT', 'FUEL']
         : ['GARDENS', 'HALL', 'DEPOT', 'HOTEL', 'ENTRY']
     const word = words[(k + (s > 0 ? 1 : 0)) % words.length]
-    inscription(g, word, [center, 2.868, z + 0.462], 4.873, 0.678, chalk)
+    // The public hall and the gardens have their own entrance. Let
+    // their frontage read through this glazing instead of repeating it.
+    if(word==='GARDENS'||word==='HALL'||word==='ENTRY'||word==='GALLERY')return
+    const maker=commission(b.theme,word)
+    if(maker){
+      const sign=finishes(maker)
+      const mode=maker.device==='cross'?'signature':word==='DEPOT'?'seal':'name'
+      const w=impression(maker,4.596,.609,mode).width+.462
+      const u=center+s*(5.278-w)*.38
+      t.box(sign.field,[u,2.863,z+.381],[w,.819,.147])
+      t.box(sign.bead,[u,3.263,z+.377],[w+.18,.063,.193])
+      signature(g,maker,[u,2.867,z+.481],w-.462,.609,.032,2,mode)
+    }else{
+      t.box(b.iron,[center,2.863,z+.381],[5.278,.893,.147])
+      inscription(g,word,[center,2.868,z+.462],4.873,.678,chalk)
+    }
   }
 }
 

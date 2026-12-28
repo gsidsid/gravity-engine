@@ -1,3 +1,4 @@
+import { ridge } from '../../citykit/courtyards/ridge'
 import { type House, length, signs, install, down } from './district'
 import { rim } from '../roofline/rim'
 import { skyline } from '../roofline/program'
@@ -5,6 +6,8 @@ import { skyline } from '../roofline/program'
 // Intersection of inward half-planes in the local orientation of the
 // long edge. The four corners of the roof cabin share a single scale.
 export function lot(b: House) {
+  const bay = ridge(b)
+  if (bay) return bay
   const p = b.outline
   let index = 0,
     run = 0,

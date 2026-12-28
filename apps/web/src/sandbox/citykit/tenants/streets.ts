@@ -7,6 +7,7 @@ import { house } from '../companies/houses'
 import { adPane } from '../companies/aperture'
 import { loading, platform } from './receiving'
 import { serviceBay } from './repairs'
+import { serviceHead } from '../merchants/hatch'
 import { counter } from './counters'
 
 // Drawing origin is the host wall, prior to the quarter turn of the whole
@@ -29,14 +30,11 @@ const shelters: Mount[][] = [
   [['rear', [-0.39, 1.437, -1.067], 4.74, 2.02, 7, 4, 8]],
 ]
 const pavilions: Record<string, Mount[]> = {
-  BROTH: [['rear', [0, 4.177, -1.369], 3.78, 0.817, 7, 6, 9]],
   BATHS: [
     ['right', [2.07, 1.82, -0.803], 1.38, 2.02, 11, 10, 3],
-    ['rear', [0, 4.177, -2.004], 3.531, 0.817, 10, 11, 0],
   ],
   'STEAM PRESS': [
     ['right', [4.886, 1.952, 0.152], 1.81, 2.59, 3, 5, 4],
-    ['rear', [0, 3.703, -1.579], 6.723, 0.693, 1, 4, 2],
   ],
 }
 const shops: Record<string, Mount> = {
@@ -195,10 +193,9 @@ export function streetPosters(g: Works, theme: PortTheme, id: string, lod: numbe
   if (id.startsWith('shelter ')) {
     for (const mount of shelters[Number(id.slice(8))] ?? []) display(g, theme, lod, mount, 0.059)
   } else if (id.startsWith('pavilion ')) {
-    // Rear carriers are over the actual collection windows. Reserve
-    // the freestanding return wall for the commercial campaign.
+    // Only the side walls here are licensed advertising surfaces.
     for (const mount of pavilions[id.slice(9)] ?? [])
-      display(g, theme, lod, mount, 0.054, mount[0] === 'rear')
+      display(g, theme, lod, mount, 0.054)
   } else if (shops[id]) display(g, theme, lod, shops[id], 0.044)
 }
 
@@ -210,6 +207,7 @@ export function shelterSigns(g: Works, theme: PortTheme, type: number, lod: numb
 export function pavilionSigns(g: Works, theme: PortTheme, name: string, lod: number) {
   streetPosters(g, theme, 'pavilion ' + name, lod)
   serviceBay(g, theme, name, lod)
+  serviceHead(g, theme, name, lod)
   counter(g, theme, name, lod)
 }
 

@@ -3,6 +3,7 @@ import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
 import { inscription } from '../letterpress/cast'
+import { hotstone, proofers } from '../merchants/bakeHouse'
 
 // Shelters 1 and 3 use the same 2.49 m deep pavement rack. The customer
 // stands along +Z. Keep the counter furniture behind its drip edge.
@@ -93,7 +94,7 @@ function rounds(b:Bench,x:number,y:number,z:number,i:number) {
 // Stock and the equipment behind it must remain visible with opaque
 // city glass. Use a real open return with two low rails and a hood.
 function hotShelf(b:Bench) {
-  const {t,line,cold,dry,fine,mid,mark,cap,shell}=b
+  const {t,line,fine,mid,mark,cap,shell}=b
   const x=-2.727
   line(frame,x,1.084,.759,4.227,.127,.682,.018)
   line(boot,x,1.333,.471,4.006,.389,.067)
@@ -101,7 +102,6 @@ function hotShelf(b:Bench) {
   line(rail,x,1.757,.756,4.289,.039,.719,.006)
   line(warm,x,1.64,1.053,3.973,.032,.049)
   line(steel,x,1.65,1.102,4.192,.03,.045)
-  const stock=cold?tinLoaf:dry?rounds:loaf
   for(const side of pairs){
     const u=x+side*2.051
     line(rail,u,1.384,.77,.113,.578,.683,.014)
@@ -116,13 +116,13 @@ function hotShelf(b:Bench) {
     line(j===0?rail:frame,u,1.103,1.107,1.206,.096,.089,.009)
     line(boot,u,1.103,1.147,.386,.042,.031)
     for(let k=-1;k<=1;k++){
-      if(j===1&&k===0&&!cold)continue
-      stock(b,u+.417*k,1.171,.796,j*3+k+4)
+      if(j===1&&k===0)continue
+      loaf(b,u+.417*k,1.171,.796,j*3+k+4)
     }
     if(mid){
       line(boot,u,1.706,1.113,1.176,.094,.041)
       if(fine)for(const s of pairs)cap(u+s*.531,1.706,1.132,.01)
-      const kind=(cold?['RYE','SALT','MALT']:dry?['OVEN','WHEAT','CORN']:['SPELT','OAT','RYE'])[j+1]
+      const kind=['SPELT','OAT','RYE'][j+1]
       mark(kind,u,1.705,1.1335,.851,.066,porcelain)
     }
   }
@@ -197,24 +197,23 @@ function cups(b: Bench) {
 // two service leaves and a separately isolated drawer under the till.
 export function dayBake(g:Works, theme:PortTheme, lod:number) {
   const b=counterBench(g,theme,lod),{line,fine,mid,cap,cold,dry,shell}=b
-  hotShelf(b)
   scale(b)
+  if(cold)return proofers(b,tinLoaf)
+  if(dry)return hotstone(b,rounds)
+  hotShelf(b)
   cups(b)
   const datum=-1.368
   line(boot,datum,.533,1.103,7.968,.442,.092)
   line(steel,datum,.336,1.142,8.016,.062,.051)
   for(let k=0;k<5;k++){
     const x=datum+(k-2)*1.577
-    const slot=k===(dry?1:cold?3:0)
+    const slot=k===0
     const face=slot?frame:k===4?jaw:shell
     line(face,x,.554,1.148,1.54,.37,.053,.008)
     if(!mid)continue
     if(slot) {
       line(boot,x,.558,1.171,1.312,.278,.026)
-      for(let j=0;j<(dry?10:5);j++) {
-        if(dry)line(rail,x+(j-4.5)*.123,.557,1.182,.054,.229,.025)
-        else line(rail,x,.461+j*.049,1.185,1.201,.023,.029)
-      }
+      for(let j=0;j<5;j++)line(rail,x,.461+j*.049,1.185,1.201,.023,.029)
     }else{
       line(boot,x,.659,1.167,.486,.069,.051)
       line(k===4?bronze:steel,x,.67,1.192,.427,.027,.028,.005)

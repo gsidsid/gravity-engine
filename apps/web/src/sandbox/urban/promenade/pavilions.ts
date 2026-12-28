@@ -175,24 +175,23 @@ function fittings(g: Works, theme: PortTheme) {
   return { t, p, box }
 }
 
+import { merchant } from '../../citykit/merchants/shops'
+import { finishes } from '../../citykit/merchants/paint'
+
 function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: ReturnLight) {
   const { p, t, box } = fittings(g, theme)
   const { name, soffit: y, letter } = stall
   const u = stall.width * 0.5,
     v = stall.depth * 0.5
+  const identity = merchant(theme, name)
+  const { field, bead } = finishes(identity)
   const ink = metal.optic(letter)
   const meal = name === 'BROTH',
     bath = name === 'BATHS',
     press = name === 'STEAM PRESS',
     shop = name === 'TOOL HIRE',
     wash = name === 'FLEET WASH'
-  const trim = meal
-    ? metal.enamel(0x87372c)
-    : press
-      ? metal.enamel(0x31516c)
-      : bath
-        ? metal.satin(0x466c66)
-        : p.trim
+  const trim = shop || wash ? bead : field
   workRoof(g, theme, stall, lod, trim)
   if (window) serviceCase(g, theme, lod, window, trim)
   if (meal) {
@@ -360,7 +359,7 @@ export function pavilions(theme: PortTheme, entries: Map<string, Piece>) {
     })
   }
   for (const s of stalls) {
-    const window=serviceWindow(s)
+    const window=serviceWindow(s,theme)
     mount(s, (g, lod) => coffer(g, theme, s, lod, window), window)
   }
   mount(gallery, (g, lod) => landings(g, theme, lod))

@@ -1,3 +1,7 @@
+import { arcade } from '../../citykit/merchants/arcade'
+import { cornice } from '../../citykit/merchants/cornice'
+import { merchant, publicOffice } from '../../citykit/merchants/shops'
+import { finishes } from '../../citykit/merchants/paint'
 import type { PortTheme } from '../../berths/reserve'
 import { limbs, seam, zinc, web } from '../../headhouses/section'
 import type { Works } from '../../port/kit'
@@ -613,7 +617,14 @@ function shop(b: Drawing, side: number, index: number) {
   else counter(b, x, word)
 
   const edge = hot ? 2.465 : cold ? 1.585 : 1.992
+  const maker = merchant(cold ? 'ice' : hot ? 'badlands' : 'alpine', word)
+  const civic = publicOffice(word)
   const muted = index % 3 === 0 && !works
+  if(!civic&&!service){
+    arcade(g,maker,[x,0,face],w,side,2)
+    gallery(b, side, start + w + 0.166, end, index + (side < 0 ? 3 : 0), word)
+    return
+  }
   const canopy = muted ? shell : works ? frame : trim
   web(g, canopy, x, w - 0.05, [
     [3.514, face + 0.049],
@@ -623,10 +634,12 @@ function shop(b: Drawing, side: number, index: number) {
     [4.741, face + 0.266],
     [4.604, face + 0.048],
   ])
-  member(muted ? lining : frame, x, 4.037, edge - 0.114, w - 0.34, 0.861, 0.351)
+  member(civic ? muted ? lining : frame : finishes(maker).wall, x, 4.037, edge - 0.114, w - 0.34, 0.861, 0.351)
   member(lining, x, 3.59, edge - 0.041, w - 0.077, 0.131, 0.281)
   member(lamp, x, 3.478, edge - 0.351, w - 0.856, 0.137, 0.203)
-  inscription(g, word, [x, 4.029, face + edge + 0.086], w - 2.239, 0.569, muted ? linen : lamp, true)
+  if (civic)
+    inscription(g, word, [x, 4.029, face + edge + 0.086], w - 2.239, 0.569, muted ? linen : lamp, true)
+  else cornice(g,maker,[x,4.029,face+edge+.0615],w,side,service,2)
   for (const s of limbs) {
     const q = x + s * (w / 2 - 0.664)
     member(muted ? frame : rib, q, 4.063, edge + 0.058, 0.322, 0.328, 0.084)
@@ -749,13 +762,16 @@ export function shopfront(g: Works, theme: PortTheme, index: number) {
     const service = works && s === lease.direction
     const depth = hot ? 2.465 : cold ? 1.585 : 1.992
     const m = index % 3 === 0 && !works ? shell : works ? frame : trim
-    cowl(x, width - 0.054, 3.45, 4.461, depth + 0.036, m)
-    pane(index % 3 === 0 && !works ? lining : frame, x, 4.031, depth + 0.059, width - 0.363, 0.817)
-    // A single cut metal initial and paired price rails read in the
-    // oblique view without the stroke budget of two more full signs.
-    inscription(g, word[0], [x, 4.03, face + depth + 0.103], 0.842, 0.659, lamp, false, true)
-    for (const k of limbs)
-      pane(lining, x + k * width * 0.253, 4.04, depth + 0.099, width * 0.257, 0.096)
+    const maker = merchant(theme, word)
+    const civic = publicOffice(word)
+    if(!civic&&!service) arcade(g,maker,[x,0,face],width,s,0)
+    else {
+      cowl(x,width-.054,3.45,4.461,depth+.036,m)
+      pane(civic ? index%3===0&&!works ? lining : frame : finishes(maker).wall,
+        x,4.031,depth+.059,width-.363,.817)
+      if(civic) inscription(g,word,[x,4.029,face+depth+.086],width-2.239,.569,lamp,false,true)
+      else cornice(g,maker,[x,4.029,face+depth+.059],width,s,service,0)
+    }
     pane(service ? rib : glass, x, 1.804, 0.22, width - 0.26, 3.594)
     const shelf = Math.min(5.233, width - 0.634)
     if (service) {

@@ -1,24 +1,29 @@
 import type { PortTheme } from '../../berths/reserve'
 import { transfer } from './transfer'
+import { specials } from '../merchants/specials'
 
 // These luminous windows sit immediately over service hatches. Their
 // neighbours still sell ad space. The two short lines below are printed in
 // the existing 40 px calibration band, clear of the lamp sample at x1640.
 // At street distance the working width is 147–165 texels per pane.
 type Offer = [line: string, next: string, seal?: string]
+function menu(theme:PortTheme): Offer {
+  const [one,two]=specials[theme]
+  return [one.toUpperCase(),two.toUpperCase()]
+}
 const orders: Record<PortTheme, Record<number, Offer>> = {
   alpine: {
-    7: ['BARLEY SOUP', 'LEEK BROTH'],
+    7: menu('alpine'),
     10: ['SHOWERS', 'DRY ROOMS'],
     1: ['RAIN SHELLS', 'SEAM REPAIR', 'WASH / DRY'],
   },
   ice: {
-    6: ['HOT STOCK', 'ROOT STEW'],
+    6: menu('ice'),
     11: ['BOOT THAW', 'HOT BATHS'],
     4: ['SUIT LINERS', 'ZIP REPAIR', 'HOT DRY'],
   },
   badlands: {
-    9: ['RED LENTIL', 'FLATBREAD'],
+    9: menu('badlands'),
     0: ['DUST RINSE', 'TOWELS'],
     2: ['FILTER WASH', 'SEAL CHECK', 'DECON'],
   },

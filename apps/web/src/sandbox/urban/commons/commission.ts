@@ -1,9 +1,9 @@
 import type { Address, Ward } from '../chart'
-import { plans, type Plan } from './plans'
-import { habitation } from './habitation'
-import { atelier } from './atelier'
-import { apartments, workshops, institutions } from './grand'
-import { assembly } from './assembly'
+import { plans, type Plan } from './plans.ts'
+import { habitation } from './habitation.ts'
+import { atelier } from './atelier.ts'
+import { apartments, workshops, institutions } from './grand.ts'
+import { assembly } from './assembly.ts'
 
 export type UseAbove =
   'orchard' | 'lantern' | 'vault' | 'loom' | 'water' | 'thermal' | 'kitchen' | 'extraction'

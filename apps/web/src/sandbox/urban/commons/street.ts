@@ -1,3 +1,6 @@
+import { commission } from '../../citykit/merchants/shops'
+import { signature,impression } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
 import { tile } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { press, formedTube } from '../../port/metalwork'
@@ -30,13 +33,29 @@ function doorway(e: Wall, z: number, y: number, l: number, r: number, sill: numb
   const x = (l + r) * 0.5
   const border = ice ? d.concrete : b.shop ? d.accent : d.trellis
   box(p.frame, x, h * 0.5, v, w * 2, h, 0.717)
-  const width = Math.min((r - l) * 0.865, Math.max(5.16, b.name.length * 0.649 + 1.193))
+  const offer = commission(ice?'ice':dry?'badlands':'alpine', b.name)
+  // Saffron shares its equipment lease with independent local clinics,
+  // but the hospital must have its actual name on the public approach.
+  const maker = offer && (b.name==='CLINIC'?{...offer,name:'Saffron',cut:'optic' as const}:offer)
+  const cut = maker?.device==='cross'||hand>0?'signature':'name'
+  const width = Math.min((r - l) * 0.865, Math.max(5.16, maker ?
+    impression(maker,9,.686,cut).width+.891 : b.name.length * 0.649 + 1.193))
   const front = -0.217
   box(p.frame, x, h + 0.371, (front + z) * 0.5, width + 0.583, 0.653, front - z + 0.162)
-  box(b.shop ? d.accent : p.dark, x, h + 0.355, front + 0.043, width, 0.905, 0.233)
+  const stock=maker&&finishes(maker)
+  box(stock?.field ?? (b.shop ? d.accent : p.dark), x, h + 0.355, front + 0.043, width, 0.905, 0.233)
   // The same cut letters survive the approach. Only their raised edges
   // disappear at distance. Keep light behind the paired sliding leaves.
-  inscription(
+  if (maker && stock) {
+    const span=impression(maker,width-.584,.683,cut).width
+    const shift=(width-.484-span)*hand*.269
+    signature(g,maker,[x+shift,h+.349,front+(fine?.196:.177)],width-.584,.683,
+      fine?.042:.024,fine?2:0,cut)
+    if(fine)for(const a of signs){
+      if(maker.device==='cross')box(stock.bead,x+a*(width*.5-.083),h+.349,front+.151,.081,.724,.067)
+      else box(stock.wall,x,h+.349+a*.404,front+.121,width+.194,.065,.121)
+    }
+  } else inscription(
     g,
     b.name,
     [x, h + 0.349, front + (fine ? 0.191 : 0.173)],
@@ -132,7 +151,13 @@ export function street(e: Wall) {
   if (!d.mid || b.lo !== 0) return
   const { g, t, p, ice, dry, fine, box } = d
   const h = b.streetHead
-  const service = !shop && (b.long || e.i === 2)
+  // A mitred corner is the concrete end of a bearing wall. Keep the
+  // wet column here, never a sliver of storefront glazing.
+  if (e.cos && e.sin) {
+    t.face(plane(-w,w,0,h,0), d.concrete, Z)
+    return
+  }
+  const service = !shop && (b.long || e.cos < -.99)
   const id = shop ? (b.shop ? tile.transit : tile.glazing) : service ? tile.vent : tile.offices
   const z = -Math.min(
     (w * 0.466) / Math.max(a0, b0, 0.5),

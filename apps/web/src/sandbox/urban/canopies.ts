@@ -1,3 +1,4 @@
+import { bakery as bakeryHeader } from '../citykit/merchants/suspension'
 import { dayBake } from '../citykit/fitout/dayBake'
 import { dispatchDesk } from '../citykit/fitout/dispatchDesk'
 import { shelterSigns } from '../citykit/tenants/streets'
@@ -6,8 +7,8 @@ import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
 import { captive, formedTube, metal, milled, press } from '../port/metalwork'
-import { type Coating, type V, X, Y, Z, add } from '../vessel/geometry'
-import { inscription } from './estates/front'
+import { type V, X, Y, Z, add } from '../vessel/geometry'
+import { waybill } from '../citykit/merchants/waybill'
 import { stock, surface } from './terminal/profiles'
 
 const down: V = [0, -1, 0],
@@ -182,36 +183,6 @@ function hood(b: Stand, stations: Station[], cloth = false) {
   return { at, post }
 }
 type Hood = ReturnType<typeof hood>
-
-function board(
-  b: Stand,
-  words: string,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  ink: Coating,
-) {
-  const { g, p, t, fine } = b
-  const r = Math.min(0.118, h * 0.194)
-  if (fine) {
-    milled(t, p.frame, [x, y, z - 0.076], w, h, 0.164, r, 0.018, 2)
-    press(
-      t,
-      alloy,
-      [x, y, z],
-      [
-        [-0.021, w - 0.04, h - 0.04, r - 0.011],
-        [0.029, w - 0.04, h - 0.04, r - 0.011],
-        [0.032, w - 0.133, h - 0.133, r - 0.061],
-        [0.003, w - 0.149, h - 0.149, r - 0.069, seam],
-      ],
-      2,
-    )
-  } else t.box(p.frame, [x, y, z - 0.076], [w, h, 0.164])
-  inscription(g, words, [x, y, z + (fine ? 0.042 : 0.014)], w - 0.223, h * 0.736, ink, fine, true, 0, b.theme)
-}
 
 function hang(b: Stand, roof: Hood, x: number, y: number, z: number, w: number) {
   for (const s of signs) {
@@ -464,6 +435,24 @@ function bakery(b: Stand) {
   const roof = hood(
     b,
     [
+      // A metal snow shelf presents a horizontal lip. The dust market
+      // extends a second skin over the clay plate against the midday sun.
+      ...(b.ice ? [
+        [-7.263, 2.973, .787, 0, .457],
+        [-6.814, 3.138, 1.061, 0, .431],
+        [-.734, 3.138, 1.061, 0, .431],
+        [-.563, 3.26, 1.079, 0, .373],
+        [5.721, 3.26, 1.079, 0, .373],
+        [6.162, 3.121, .912, 0, .479],
+      ] : b.copper ? [
+        [-7.263, 3.153, .944, -.035, .497],
+        [-5.671, 3.082, 1.133, -.027, .523],
+        [-3.238, 3.024, 1.151, -.024, .497],
+        [-.132, 3.021, 1.139, -.049, .484],
+        [2.125, 3.031, 1.131, -.034, .531],
+        [4.148, 3.146, 1.112, -.048, .563],
+        [6.162, 3.213, .971, -.036, .477],
+      ] : [
       [-7.263, 2.843, 0.856, -0.076, 0.624],
       [-6.208, 2.785, 1.117, -0.123, 0.712],
       [-4.322, 2.961, 1.147, -0.159, 0.639],
@@ -473,8 +462,9 @@ function bakery(b: Stand) {
       [3.113, 3.177, 1.133, -0.099, 0.597],
       [4.783, 3.487, 1.106, -0.072, 0.453],
       [6.162, 3.193, 0.944, -0.071, 0.46],
+      ]) as Station[],
     ],
-    true,
+    !b.ice,
   )
   for (const x of [-6.671, -1.379, 3.424, 5.429]) roof.post(x, 0.139)
   t.box(p.frame, [-0.641, 1.477, -0.946], [12.173, 2.862, 0.141])
@@ -485,23 +475,58 @@ function bakery(b: Stand) {
     t.beam(p.trim, [x, 1.776, -0.492], roof.at(x, 0.423, 0.017), 0.154, 0.217)
   }
   t.box(p.frame, [-1.368, 0.451, 0.708], [8.297, 0.902, 0.639])
-  t.box(straw, [-1.368, 0.947, 0.746], [8.521, 0.164, 0.843], fine ? 0.041 : 0)
+  t.box(b.ice ? ceramic : b.copper ? timber : straw, [-1.368, 0.947, 0.746], [8.521, 0.164, 0.843], fine ? 0.041 : 0)
   t.box(p.rib, [-1.368, 0.546, 1.016], [8.193, 0.493, 0.179])
   t.box(p.dark, [-1.368, 0.827, 1.087], [8.023, 0.096, 0.138])
   t.box(lamp, [-1.368, 0.841, 1.164], [7.915, 0.042, 0.036])
   t.box(p.flank, [4.328, 0.547, -0.171], [2.216, 1.094, 1.492])
   t.box(ceramic, [4.328, 1.086, -0.141], [2.373, 0.148, 1.55], fine ? 0.027 : 0)
-  const bottleCount = fine ? 3 : 2
+  const bottleCount = b.copper ? 1 : b.ice ? 2 : fine ? 3 : 2
   for (let i = 0; i < bottleCount; i++) urn(b, 3.61 + 0.712 * i, -0.027, 1.157)
   // Long yellow light hidden behind the pass. The attendant has a
   // continuous standing aisle with a return at the left-hand end.
   t.box(b.seat, [-1.327, 1.72, -0.718], [8.537, 0.164, 0.52])
   t.box(p.frame, [-1.327, 1.588, -0.629], [7.692, 0.121, 0.109])
   t.box(lamp, [-1.327, 1.529, -0.632], [7.549, 0.051, 0.086])
-  const name = 'DAY BREAD'
-  board(b, name, -1.823, 2.438, 1.017, 5.628, 0.686, lamp)
+  bakeryHeader(b.g, b.theme, b.lod)
   hang(b, roof, -1.823, 2.635, 1.017, 5.628)
   dayBake(b.g, b.theme, b.lod)
+  if (b.ice) {
+    // Snow curb and segmented heat trace, through-fed by the two roof
+    // rails. No soft eaves or luminous strips behind the locker glass.
+    t.box(p.frame, [-3.82,3.137,1.012], [5.921,.189,.149])
+    t.box(ceramic, [-3.84,3.16,1.078], [5.812,.154,.102])
+    t.box(p.flank, [1.914,2.183,-.727],[1.362,1.557,.287])
+    t.box(p.rib, [1.978,2.281,-.572],[1.089,.561,.119])
+    for (let j=0;j<4;j++) {
+      const x=-4.954+j*1.331
+      t.box(p.frame,[x,2.195,-.859],[1.308,.787,.332])
+      t.box(p.rib,[x,2.223,-.701],[1.181,.628,.198])
+      if(fine){
+        for(let k=0;k<4;k++)t.box(alloy,[x,2.059+k*.086,-.592],[.823,.044,.053])
+        t.box(j===1?signal:lamp,[x-.408,2.457,-.594],[.108,.033,.028])
+      }
+    }
+    return
+  }
+  if (b.copper) {
+    // Salvaged strips are individually hung from the gutter. Leave
+    // space under the kerb between the hooks and the folded name sash.
+    const sail=metal.grit(0xbd8b4f)
+    for(let i=0;i<15;i++){
+      const x=-5.613+i*.628
+      const top=roof.at(x,1,.037)[1],bottom=top-.136-(i%3)*.041
+      t.box(i===2||i===10?enamel:i%4===0?b.seat:sail,[x,(top+bottom)*.5,1.107],[.616,top-bottom,.089])
+      if(fine)t.box(bronze,[x,bottom+.028,1.149],[.521,.019,.019])
+    }
+    for (let j=0;j<3;j++){
+      const x=.731+j*.687
+      t.box(timber,[x,2.128,-.807],[.653,.732,.246])
+      for(const s of signs)t.box(alloy,[x+.213*s,2.143,-.665],[.043,.575,.065])
+      if(fine)t.box(p.dark,[x,2.059,-.684],[.211,.064,.036])
+    }
+    return
+  }
   if (!fine) return
   for (const q of [-1, 1]) {
     const u = -2.719 + q * 1.748
@@ -644,7 +669,7 @@ function exchange(b: Stand) {
   }
   const mid = -0.494
   dispatchDesk(b.g, b.theme, b.lod)
-  board(b, 'DISPATCH', mid, 2.967, 1.091, 4.663, 0.629, lamp)
+  waybill(b.g, b.theme, b.lod)
   hang(b, roof, mid, 3.038, 1.091, 4.663)
   const x = 4.926
   t.box(p.frame, [x, 1.071, -0.583], [2.794, 2.142, 0.961])

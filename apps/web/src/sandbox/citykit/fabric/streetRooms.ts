@@ -1,3 +1,6 @@
+import { merchant } from '../merchants/shops'
+import { signature,impression } from '../merchants/lettering'
+import { finishes } from '../merchants/paint'
 import { tile } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type Yard, sides, front, ink, rib, zinc } from '../../urban/admiralty/works'
@@ -93,11 +96,28 @@ export function streetRoom(d:Yard,x:number,j:keyof typeof services) {
   box(d.service,x,5.069,139.421,27.257,1.483,2.084)
   clerestory(d,x,s)
   // A continuous lintel supports a shorter illuminated shutter fascia.
-  const h=width+.611
-  slab(d,[q,5.031,h,1.711,ice?.332:dry?.257:.101],140.234,140.613,enamelled,mid?.061:0,d.lip)
-  box(ink,q,5.058,140.615,h-.437,1.334,.169)
   box(j===8?d.fire:lamp,q,4.251,139.753,width-.251,.217,1.153)
-  legend(d,sign,q,5.052,140.73,h-1.014,1.067,j===8?d.fire:d.light)
+  if(j===8||j===3){
+    const m=merchant(ice?'ice':dry?'badlands':'alpine',sign)
+    const {field,wall,bead}=finishes(m)
+    const mode=j===8?'signature':'name'
+    const run=impression(m,width-1.174,1.059,mode).width
+    const u=q+s*(width-run-1.111)*.253
+    box(wall,u,5.081,140.407,run+1.137,1.382,.383)
+    box(field,u,5.081,140.602,run+.834,1.266,.163)
+    if(j===8){
+      for(const side of sides)box(bead,u+side*(run*.5+.493),5.082,140.589,.144,1.451,.184)
+    }else{
+      box(bead,u,5.778,140.517,run+1.542,.111,.398)
+      if(mid)box(ink,u,4.453,140.636,run+.789,.096,.131)
+    }
+    signature(d.g,m,[u,5.078,140.73],width-1.174,1.059,.053,mid?1:0,mode)
+  }else{
+    const h=width+.611
+    slab(d,[q,5.031,h,1.711,ice?.332:dry?.257:.101],140.234,140.613,enamelled,mid?.061:0,d.lip)
+    box(ink,q,5.058,140.615,h-.437,1.334,.169)
+    legend(d,sign,q,5.052,140.73,h-1.014,1.067,d.light)
+  }
   for(const t of sides){
     const a=q+t*(width*.5+.162)
     box(enamelled,a,2.382,139.547,.484,4.397,1.833)

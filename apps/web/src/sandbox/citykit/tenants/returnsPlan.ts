@@ -1,3 +1,5 @@
+import type { PortTheme } from '../../berths/reserve'
+
 // Seat measured from the existing rear sign carrier. A service hatch can be
 // changed without moving the roof, advertising brackets or front equipment.
 type Stall = {
@@ -27,11 +29,14 @@ const jambs:Record<string,{bars:readonly number[];hatch:number}>={
 // carries a shortened pane above that opening, not a full-height door.
 export const slotHeight=.871
 export const paneBottom=(p:ReturnLight,i:number)=>p.sill+(i===p.hatch?slotHeight:.031)
-export function serviceWindow({name,width,depth,soffit,wall}: Stall):ReturnLight|undefined {
+export function serviceWindow({name,width,depth,soffit,wall}: Stall,theme?:PortTheme):ReturnLight|undefined {
   if(wall===undefined||!jambs[name])return
   const glass=-depth*.5+.094
+  const order=name==='BROTH' ? theme==='ice'?{bars:[0,.234,.496,1],head:3.12}:
+    theme==='badlands'?{bars:[0,.499,.766,1],head:2.978}:undefined:undefined
   return {
     name,wall,glass,back:-depth*.5+.161,liner:Math.min(wall-.067,glass+.426),
-    span:width-1.012,sill:.816,head:soffit*.676,height:soffit,...jambs[name],
+    span:width-1.012,sill:.816,head:order?.head??soffit*.676,height:soffit,
+    bars:order?.bars??jambs[name].bars,hatch:jambs[name].hatch,
   }
 }
