@@ -751,6 +751,22 @@ test('four spare replies after a stationary launch fill the 4 m shoulder before 
   check(-530,-560,4)
 })
 
+test('a parked chase leaves room for the first 2 m family after the panel clears', t => {
+  // Island, 48 m above the waves, 278° heading. The lens starts behind
+  // the craft and crosses x=-256 m after 18 frames at 535 m/s. Model
+  // pressure with one worker reply every two frames, including at rest.
+  const stopped = Vector3.Zero()
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [50.13,251.3,7.05], [-.955,-.265,-.134], stopped, 240, 12)
+  const velocity = new Vector3(-529.79,0,-74.46)
+  for (let frame = -23; frame <= 30; frame++) {
+    if (frame % 2 === 0 && frame !== 0 && queue.length) answer(queue[0])
+    if (frame > 0) eye.addInPlace(velocity.scale(1/30))
+    draw(frame < 0 ? stopped : velocity, 25)
+    check(eye.x,eye.z,2)
+  }
+})
+
 test('a stationary release leaves room for the first bearing across a 1 km corner', t => {
   const {eye, queue, answer, draw, check} =
     coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280)
