@@ -95,7 +95,10 @@ export function capture(
           queued = false
           anchor.copyFrom(delta)
         } else {
-          if (previous !== list) queued = true
+          // A flight handoff has already refreshed the list on the back
+          // cube. Finish this anchored cycle even on consecutive handoffs.
+          // Queuing a new cycle here would repaint the published front.
+          if (!flight && previous !== list) queued = true
           origin.subtractInPlace(delta).addInPlace(anchor)
           shifted = origin
         }

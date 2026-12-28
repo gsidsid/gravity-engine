@@ -373,6 +373,7 @@ export function createLand(
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
     terrain.tiles.recenter(root, slopes, data, geometry, alternate)
+    root.metadata = { ...root.metadata, inheritedTileRoot: terrain.owner.uniqueId }
     terrain.owner = root
     if (growth) terrain.tiles.settled(growth.settle)
   }

@@ -100,16 +100,20 @@ export function createRadiance(scene:Scene,station:TransformNode){
    if(focus)now.copyFrom(focus)
    else now.setAll(0)
    if(ground)now.subtractInPlace(ground.position)
-   const reset=!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||needsLandingCapture(ground)
+   // A new survey can take the very same terrain grid. Its mesh list
+   // changes, but the world-space view and the active cube still agree.
+   const changed=root!==ground
+   const shared=changed&&root&&ground?.metadata?.inheritedTileRoot===root.uniqueId
+   const reset=!warmed||!scene.metadata.gravityRadiance||lastView!==view||(changed&&!shared)||needsLandingCapture(ground)
    const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
    lastView=view
    // Keep the requested frame moving with the translated chart. The
    // capture adapter anchors subsequent pairs to the first pair's eye.
-   if(!instant&&write.field.pending)return
+   if(!instant&&!shared&&write.field.pending)return
    const lumen=!!pipelineOf(scene)
    const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
-   if(!instant&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
+   if(!instant&&!shared&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()
      write=write===a?b:a
