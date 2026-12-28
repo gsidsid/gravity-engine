@@ -1,16 +1,15 @@
-import { type District, signs, level, zinc, bronze } from '../../urban/commons/district'
+import { type District, signs, level } from '../../urban/commons/district'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { courtDrive, driveTop, runoff } from './parcels'
 
 type Bay = NonNullable<ReturnType<typeof courtDrive>>
-const cap=metal.elastic(0x242830)
-const paint=metal.stripe(0xb3aa90)
-const warning=metal.stripe(0xb38947)
+const paint=metal.footway(0x8b8474)
+const warning=metal.grate(0x70604a)
 
-// Expansion joint, channel and wear paths are poured as separate strips.
-// The approach and its steel return fall to street grade together. The
-// car sits wholly on the level course and the last tyre clears the grate.
+// A hardstand serves either motor traffic or hand deliveries. The drain
+// and flush steel edges are set in the same pour on both drawings, so the
+// resident building still contains the entire floor during a handover.
 function carriage(d:District,b:Bay) {
   const {x,half,pitch,cars,rear,end}=b
   const {mid,fine,t,dry,ice}=d
@@ -79,58 +78,9 @@ function carriage(d:District,b:Bay) {
   }
 }
 
-// A replaceable rubber chock has two through plates. The bolt heads are
-// below the tyre contact shoulders and the casting is slightly inset.
-function chock(d:District,x:number,z:number) {
-  const {t,fine,box}=d
-  if(!fine)return box(cap,x,.123,z,1.721,.162,.268)
-  const cut:V[]=[[-.857,.042,0],[-.857,.092,0],[-.746,.203,0],[.746,.203,0],[.857,.092,0],[.857,.042,0]]
-  const at=(u:V,k:number):V=>[x+u[0],u[1],z+k*.134]
-  for(const s of signs)t.face(cut.map(p=>at(p,s)),cap,[0,0,s])
-  for(let k=0;k<cut.length-1;k++){
-    const a=cut[k],b=cut[k+1]
-    t.face([at(a,-1),at(a,1),at(b,1),at(b,-1)],cap,[a[1]-b[1],b[0]-a[0],0])
-  }
-  for(const s of signs){
-    const u=x+s*.563
-    box(warning,u,.201,z,.263,.017,.281)
-    t.pipe(zinc,[u,.208,z],[u,.223,z],.031,6)
-  }
-}
-
-// Recessed isolator and cable hook at the back of a powered berth.
-// Frost uses a heated connector, Copper a covered blast sleeve.
-function supply(d:District,x:number,z:number) {
-  const {box,t,dry,ice,p}=d
-  const m=ice?p.rib:dry?bronze:d.accent
-  box(d.concrete,x,.147,z,.594,.22,.527,.054)
-  box(p.frame,x,.737,z,.337,1.028,.369)
-  box(m,x,1.221,z,.568,.692,.434,.041)
-  box(cap,x,1.253,z+.219,.424,.461,.053)
-  if(!d.fine)return
-  box(p.trim,x,1.565,z+.051,.596,.052,.596)
-  box(ice?p.glass:p.dark,x,1.368,z+.242,.317,.141,.044)
-  box(d.signal,x,1.371,z+.268,.189,.028,.021)
-  for(const k of signs){
-    box(p.rib,x+k*.101,1.144,z+.245,.155,.106,.039)
-    t.pipe(k<0?zinc:d.accent,[x+k*.101,1.144,z+.26],[x+k*.101,1.144,z+.301],.041,10)
-  }
-  for(const y of [.382,.629,.781])box(zinc,x,y,z,.356,.051,.397)
-  box(zinc,x+.332,1.114,z,.151,.102,.185)
-  box(d.iron,x+.378,.912,z,.079,.49,.137)
-  t.pipe(cap,[x+.378,.677,z],[x+.378,.556,z],.061,8)
-}
-
 export function drive(d:District) {
   const slot=courtDrive(d.role+82,d.edition)
   if(!slot)return
   if(d.ice)d.g.heatedFloor(()=>carriage(d,slot))
   else carriage(d,slot)
-  if(!d.mid)return
-  const {x,rear,cars,pitch}=slot
-  for(let i=0;i<cars.length;i++) {
-    const u=x+pitch*(i-(cars.length-1)*.5)
-    chock(d,u,rear+.697)
-    if(cars[i]===7||cars[i]===4||d.ice&&i===0)supply(d,u-pitch*.394,rear+.384)
-  }
 }

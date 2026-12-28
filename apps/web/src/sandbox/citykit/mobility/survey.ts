@@ -4,8 +4,10 @@ import { lines, localPoint, pointOn, type Route } from './lines.ts'
 import { regionalLampBoxes } from '../roadlights/regionalSurvey.ts'
 import { regionalBay, tunnel } from './r2Survey.ts'
 
-type Grant = { x:number, z:number, u:number, v:number }
+type Grant = { x:number, z:number, u:number, v:number, walk?:{u:number,v:number} }
 const works = new WeakMap<Capital['wards'],Map<Ward,Grant[]>>()
+const pierHalfLength=12
+const halfWidth=(mode:number)=>mode===3?8.25:16
 
 export function reserves(city:Capital,w:Ward) {
   let all=works.get(city.wards)
@@ -14,6 +16,7 @@ export function reserves(city:Capital,w:Ward) {
     for(const [a,b,mode,,survey] of city.trunks??[]){
       const [x,z]=localPoint(city.wards[a],59,-58)
       const [u,v]=localPoint(city.wards[b],59,-58)
+      const length=Math.hypot(u-x,v-z)
       for(const k of [a,b]){
         all.set(city.wards[k],[{x:-59,z:-54.5,u:43,v:38.5},{x:59,z:-58,u:41,v:41}])
       }
@@ -25,7 +28,16 @@ export function reserves(city:Capital,w:Ward) {
         const r=mode===3?15:21
         let piers=all.get(block)
         if(!piers)all.set(block,piers=[])
-        piers.push({x:dx*c-dz*s,z:dx*s+dz*c,u:r,v:r})
+        // Retain the entire working square for furniture. A flush public
+        // footpath can use the space outside the plumb viaductBoxes
+        // envelope, with an extra 16 cm of clearance on every side.
+        const along=Math.abs((u-x)*c-(v-z)*s)/length
+        const cross=Math.abs((u-x)*s+(v-z)*c)/length
+        const walk={
+          u:pierHalfLength*along+halfWidth(mode)*cross+.16,
+          v:pierHalfLength*cross+halfWidth(mode)*along+.16,
+        }
+        piers.push({x:dx*c-dz*s,z:dx*s+dz*c,u:r,v:r,walk})
       }
     }
     works.set(city.wards,all)
@@ -63,7 +75,7 @@ export function viaductBoxes(line:Route) {
   const boxes:Row[]=[]
   const {dx,dz,length,mode,profile}=line
   const depth=mode===3?6:8
-  const half=mode===3?8.25:16
+  const half=halfWidth(mode)
   for(const q of sections(line)){
     if(mode===2){
       tunnel(boxes,line,q)
@@ -75,7 +87,7 @@ export function viaductBoxes(line:Route) {
   for(const [i,y] of line.feet){
     const [x,head,z]=pointOn(line,length*i/(profile.length-1))
     const bearing=mode===2?head-17.773:head
-    boxes.push({box:[x,z,12,half,y,bearing-y,dx,-dz]})
+    boxes.push({box:[x,z,pierHalfLength,half,y,bearing-y,dx,-dz]})
   }
   return boxes
 }
@@ -83,7 +95,7 @@ function routeBoxes(city:Capital,line:Route){
   const boxes=viaductBoxes(line)
   for(const seat of regionalLampBoxes(line))boxes.push(seat)
   const {dx,dz,length,mode}=line
-  const half=mode===3?8.25:16
+  const half=halfWidth(mode)
   for(const k of [0,1]){
     const w=city.wards[k?line.to:line.from]
     const [hx,hz]=localPoint(w,-59,-40)

@@ -3,6 +3,7 @@ import { type Axes, Y } from '../../vessel/geometry'
 import { edge, linen, pair, seal, soot, zinc } from './workbench'
 import { type Bay, shelf } from './returnsJoinery'
 import { slotHeight } from './returnsPlan'
+import { exchangeDrum } from '../merchants/handoffs'
 
 const brick=metal.enamel(0x934f3a)
 const glaze=metal.ceramic(0x9ab5ac)
@@ -17,8 +18,8 @@ const idle=metal.optic(0x9d6133)
 // The handover hatch occupies the lower half of one clear leaf. A pickup
 // receipt, a pair of numbered indicators and a short grip sit at hand
 // height. Side shoes tie the upper glass and lower drawer into one frame.
-export function handoff(b:Bay,text:string) {
-  const {x,w,base,top,depth,box,pan,bolt,stamp,fine,trim,lod}=b
+export function handoff(b:Bay,station:''|'CLAIM'|'LINEN'|'RETURN') {
+  const {x,w,base,top,depth,box,pan,bolt,fine,trim,lod}=b
   const d=depth-.039
   const y=base+.371
   const stop=base-.038+slotHeight
@@ -45,13 +46,8 @@ export function handoff(b:Bay,text:string) {
     for(const s of pair)bolt(x+s*(w*.5-.094),y-.219,d+.04,.012)
     for(let j=0;j<4;j++)box(soot,x-.139+j*.028,y-.174,d+.072,.011,.021,.006)
   }
-  const title=top-(text?.241:.364)
-  if(text){
-    pan(trim,x,title,.049,w-.042,.359,.131,.057)
-    box(seal,x,title,.119,w-.13,.199,.034)
-    if(lod)stamp(text,linen,x,title,.136,Math.min(.115,(w-.173)/(text.length*.888)))
-    else box(linen,x,title,.136,w*.549,.066,.014)
-  }
+  const title=top-(station?.241:.364)
+  if(station)exchangeDrum(b,station,title)
   const stem=x-w*.322
   const rest=stop+.013
   shelf(b,rest)

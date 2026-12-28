@@ -1,3 +1,5 @@
+import { bankingHall } from '../../citykit/branches'
+import type { BankingHouse } from '../../citykit/branches/survey'
 import { arcade } from '../../citykit/merchants/arcade'
 import { cornice } from '../../citykit/merchants/cornice'
 import { merchant, publicOffice } from '../../citykit/merchants/shops'
@@ -43,21 +45,22 @@ const businesses = [
   ['STUDIO', 'AUDIO'],
   ['TRAVEL', 'BISTRO'],
   ['FLORA', 'PRINT'],
-  ['BANK', 'CAFE'],
+  ['CHARTS', 'CAFE'],
   ['GARDENS', 'ORBIT'],
   ['POST', 'PRINT'],
-  ['BANK', 'BAKERY'],
-  ['CREDIT', 'TRAVEL'],
-  ['STUDIO', 'BANK'],
+  ['WATCHES', 'BAKERY'],
+  ['LENS', 'TRAVEL'],
+  ['STUDIO', 'AUDIO'],
   ['INK', 'BOOKS'],
-  ['TRADING', 'PRESS'],
+  ['MEALS', 'PRESS'],
   ['FORGE', 'TOOLS'],
   ['YARD', 'STORES'],
   ['PLANT', 'ISOLATION'],
   ['DEPOT', 'PARCELS'],
   ['REPAIR', 'PARTS'],
   ['HANGAR', 'TICKETS'],
-  ...additions.map((entry) => entry.front),
+  ...additions.map((entry) => entry.front.map(use=>
+    use==='LAW'?'ARCHIVE':use==='RESERVE'?'SUPPLY':use==='OPAL'?'GILT':use)),
 ]
 
 // The existing shell provides the end piers and the top cornice.
@@ -232,7 +235,7 @@ function portal(b: Drawing) {
   member(dark, 0, 4.132, 2.426, span - 0.274, 0.968, 0.357)
   member(lining, 0, 4.644, 2.508, span - 0.153, 0.134, 0.267)
   member(lamp, 0, 3.63, 2.592, span - 0.416, 0.072, 0.128)
-  inscription(g, lease.name, [0, 4.127, face + 2.641], span - 1.636, 0.757, lamp, true)
+  inscription(g, lease.name==='Echo Bank'?'Echo':lease.name, [0, 4.127, face + 2.641], span - 1.636, 0.757, lamp, true)
   for (const s of limbs) {
     member(lamp, s * (w - 0.446), 4.122, 2.612, 0.071, 0.52, 0.041)
     member(lining, s * (w - 0.621), 4.143, 2.611, 0.061, 0.527, 0.034)
@@ -592,12 +595,17 @@ function shopSpan(b: Drawing, index: number) {
   return { start, end, width }
 }
 
-function shop(b: Drawing, side: number, index: number) {
+function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
   const { g, frame, member, trim, glass, lining, rib, hot, cold, shell, lamp, works, face, lease } = b
   const { start, end, width: w } = shopSpan(b, index)
   const x = (start + w / 2) * side
   const word = businesses[index][side === lease.direction ? 0 : 1]
   const service = works && side === lease.direction
+  if(branch&&side===(branch===35?1:-1)){
+    bankingHall(g,cold?'ice':hot?'badlands':'alpine',branch,2)
+    gallery(b,side,start+w+.166,end,index+(side<0?3:0),word)
+    return
+  }
   member(frame, x, 2.438, 0.107, w, 4.862, 0.286)
   member(glass, x, 1.883, 0.348, w - 0.328, 3.721, 0.263)
   for (const s of limbs) {
@@ -669,18 +677,18 @@ function shop(b: Drawing, side: number, index: number) {
 
 // Replacement for the +Z face only. End piers, top, rear and side walls
 // remain part of the main building at every distance.
-export function frontage(g: Works, theme: PortTheme, index: number) {
+export function frontage(g: Works, theme: PortTheme, index: number, branch?: BankingHouse) {
   const b = drawings(g, theme, index)
   b.pane(b.dark, 0, 3, 0, 2 * b.u, 6)
   portal(b)
-  for (const s of limbs) shop(b, s, index)
+  for (const s of limbs) shop(b, s, index, branch)
 }
 
 // Retain the actual shop cuts and the house name in the street-level
 // drawing while the close display and its legible prices stream in.
 // Each cornice has an underside and a pair of returns at the same depth
 // as its detailed counterpart, even when viewed down the pavement.
-export function shopfront(g: Works, theme: PortTheme, index: number) {
+export function shopfront(g: Works, theme: PortTheme, index: number, branch?: BankingHouse) {
   const b = drawings(g, theme, index)
   const {
     pane,
@@ -745,7 +753,7 @@ export function shopfront(g: Works, theme: PortTheme, index: number) {
   pane(frame, 0, 3, 0, 2 * b.u, 6)
   pane(glass, 0, 1.867, 0.117, 2 * entry - 0.226, 3.717)
   cowl(0, 2 * entry + 0.179, 3.524, 4.763, 2.588, dark)
-  inscription(g, lease.name, [0, 4.127, face + 2.641], 2 * entry - 1.45, 0.757, lamp, false, true)
+  inscription(g, lease.name==='Echo Bank'?'Echo':lease.name, [0, 4.127, face + 2.641], 2 * entry - 1.45, 0.757, lamp, false, true)
   const twin = publicHall || lease.use === 2
   for (const x of twin ? [-1.48, 1.48] : [0]) {
     pane(rib, x, 1.375, 0.231, 2.557, 2.728)
@@ -760,6 +768,13 @@ export function shopfront(g: Works, theme: PortTheme, index: number) {
     const x = (start + width / 2) * s
     const word = businesses[index][s === lease.direction ? 0 : 1]
     const service = works && s === lease.direction
+    if(branch&&s===(branch===35?1:-1)){
+      bankingHall(g,theme,branch,1)
+      const far=start+width+.166,span=end-far
+      pane(glass,s*(far+span*.5),2.384,.162,span,3.901)
+      galleryFrame(b,s,far,span,Math.max(2,Math.min(6,Math.round(span/4.081))))
+      continue
+    }
     const depth = hot ? 2.465 : cold ? 1.585 : 1.992
     const m = index % 3 === 0 && !works ? shell : works ? frame : trim
     const maker = merchant(theme, word)

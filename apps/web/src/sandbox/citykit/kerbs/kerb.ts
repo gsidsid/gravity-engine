@@ -4,6 +4,7 @@ import type { Coating, V } from '../../vessel/geometry'
 import type { Lines } from '../../urban/pavement/lines'
 import { across, mix, palette, way, type Paint } from '../../urban/pavement/surface'
 import { finish } from '../../frontage/stock'
+import type { Driveway } from '../garages/plan'
 
 // No street furniture can sit in the first 155 mm behind the drain.
 // Leave space for a seal to separate the toe of the pavement from any
@@ -23,6 +24,7 @@ export function kerb(
   u: number,
   link: number,
   phase: number,
+  openings: readonly Driveway[] = [],
 ) {
   // Clear the entire lay-by and the widening of any through street. The
   // straight stretch of road before the lift is also needed for turning.
@@ -73,10 +75,38 @@ export function kerb(
       ],
       null,
     )
-  if (end > 24) {
-    open(mouth, left)
-    open(right, end)
-  } else open(mouth, end)
+  let runs = end > 24 ? [[mouth, left], [right, end]] : [[mouth, end]]
+  let crossing = false
+  for (const o of openings) {
+    const x = o.x * dx
+    if (o.side !== dz || x + o.half <= mouth || x - o.half >= end) continue
+    crossing = true
+    // Leave the original walk in place through a vehicle opening. Adjacent
+    // aprons share a continuous throat when their tapered cheeks overlap.
+    const a = x - o.half, b = x + o.half
+    const rest: number[][] = []
+    for (const [from, to] of runs) {
+      if (a >= to || b <= from) rest.push([from, to])
+      else {
+        if (a - from > 2 * raise + .17) rest.push([from, a])
+        if (to - b > 2 * raise + .17) rest.push([b, to])
+      }
+    }
+    runs = rest
+  }
+  if (crossing) {
+    const stations = path.slice()
+    path.length = 0
+    for (const [from, to] of runs) {
+      path.push([from, 0], [from + raise, lift])
+      for (const q of stations) {
+        if (q[1] && q[0] > from + raise + .07 && q[0] < to - raise - .07) path.push(q)
+      }
+      path.push([to - raise, lift], [to, 0])
+    }
+    if (!path.length) return
+  }
+  for (const [from, to] of runs) open(from, to)
 
   const profile = (x: number, h: number): V[] => {
     const pt = (width: number, y: number): V => [x * dx, y, (way + width) * dz]

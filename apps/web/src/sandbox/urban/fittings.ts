@@ -1,4 +1,6 @@
 import type { ReturnLight } from '../citykit/tenants/returnsPlan'
+import { circulation } from '../citykit/access/routes'
+import { garagePlot } from '../citykit/garages/plan'
 import type { Collector } from '../citykit/tenants/returnsFilm'
 import { streetInventory, streetServices } from '../citykit/streetside/strip'
 import { entrance } from '../citykit/transfers'
@@ -290,6 +292,13 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   const lots: Bounds[] = []
   const vacant: Bounds[] = []
   const doors: Bounds[] = []
+  const garage=garagePlot(c,w)
+  if(garage){
+    const {x,edge,side,half}=garage
+    doors.push({x,z:side*(edge+way)*.5,u:half+1.34,v:(edge-way)*.5})
+  }
+  const network=circulation(c,w)
+  doors.push(...network.clear)
   reservePiers(c, w, vacant)
   const rail = reserves(c,w)
   if (rail) vacant.push(...rail)
@@ -297,7 +306,7 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     const lot = address(c, j)
     frontage(lots, doors, lot)
     receiving(doors, lot, kit.theme)
-    if (stopsOnly) continue
+    if (stopsOnly || garage?.i===j) continue
     const [x, z, , , height, family, , turn] = lot
     let socket = 0
     for (const [dx, dz, y, half, deep, angle] of roofPlan(family)) {
@@ -412,6 +421,37 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     }
   }
   if (stopsOnly) return seats
+  // The customer faces the near housing bank. Collection takes place
+  // from the pavement behind the machine. Both approaches are reserved
+  // here, before the counter cluster tries to occupy the same frontage.
+  const post = kit.entries.get('kiosk-city-post')
+  if (post && use < 12 && shoulder >= 12.26 && !network.paths.some(p=>p.source==='post')) {
+    const ticket = constant(seed ^ Math.imul(start,0x1c59c4fd) ^ 0x2ea43d)
+    // A carrier outlet takes parcels to a works or to the station. A
+    // residential pickup is more frequent, independently of the brand.
+    const rate = program===0 ? 39 : station ? 73 : main ? 31 : program===3 ? 12 : 22
+    if (ticket(100) < rate) {
+      const right=ticket(2)?1:-1
+      const offset=(post.width*.5+2.71)*(ticket(2)?1:-1)
+      const order=network.paths.filter(p=>p.kind!=='drive'&&p.steps.length===2&&
+        Math.abs(p.steps[0][1])<21&&Math.abs(p.steps[0][0])>26)
+      if(station)order.sort((a,b)=>Math.abs(a.steps[0][0]-station.x)-Math.abs(b.steps[0][0]-station.x))
+      const first=station?0:ticket(Math.max(1,order.length))
+      place: for(let i=0;i<order.length;i++){
+        const [px,pz]=order[(i+first)%order.length].steps[0]
+        const side=Math.sign(pz),z=side*(way+2.047)
+        for(const hand of [right,-right]){
+          const x=px+hand*offset
+          if(Math.abs(x)<24||Math.abs(x)>u-38)continue
+          const aisle={x,z:z+side*.707,u:post.width*.5+.324,v:2.314}
+          if(!clear(aisle)||!ground(post,x,z,side===1?0:2))continue
+          vacant.push(aisle)
+          focal.add(post)
+          break place
+        }
+      }
+    }
+  }
   // The two opposite corners already have pads on the signal poles.
   // Place audio and embossed call buttons outside the crossing lanes.
   const call = kit.entries.get('street-furniture-tactile-crossing')

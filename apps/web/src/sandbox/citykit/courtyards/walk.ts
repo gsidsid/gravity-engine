@@ -42,9 +42,10 @@ function walks(d:District) {
     const point=(p:number,q:number):Plan=>[(a+f)*.5+c*p+s*q,(b+h)*.5-s*p+c*q]
     const run=(left:number,right:number,back:number,front:number,id:number)=>
       deck.cut([point(left,back),point(right,back),point(right,front),point(left,front)],id)
-    if((c?(v-c*b):(u-s*a))<1e-6)continue
+    const runout=c?v-c*b:u-s*a
+    if(runout<1e-6)continue
     run(-l,l,0,3.981,1)
-    run(-1.94,1.94,0,5.728,3)
+    run(-1.94,1.94,0,runout<=11.01?runout:5.728,3)
     if(!fine)continue
     run(-l+.124,l-.125,3.458,3.581,6)
     run(-1.676,1.676,.284,.528,4)
