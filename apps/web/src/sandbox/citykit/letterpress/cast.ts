@@ -14,7 +14,15 @@ export function castText(
   t: Pick<Shell, 'face'>, standard: Standard, words: string, width: number, height: number,
   ink: Coating, normal: V, at: Bed, depth = 0, side = ink, bold = false, closeBack = false,
 ) {
-  const { sorts, scale, baseline } = setLine(standard, words, width, height, bold)
+  castLine(t, setLine(standard, words, width, height, bold), ink, normal, at, depth, side, closeBack)
+}
+
+/** Extrude a measured line. Manufacturers bring their own artwork and
+ * spacing while sharing the same normal and counter handling as signage. */
+export function castLine(
+  t: Pick<Shell, 'face'>, { sorts, scale, baseline }: ReturnType<typeof setLine>,
+  ink: Coating, normal: V, at: Bed, depth = 0, side = ink, closeBack = false,
+) {
   if (!(scale > 0)) return
   // A large painted letter can span several floors. A planar lid is
   // one continuous finish. Explicit normals keep the wall mapper from

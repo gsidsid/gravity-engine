@@ -1,12 +1,12 @@
 import type { Drawing,inscription as mark } from '../../urban/estates/front'
 import { metal } from '../../port/metalwork'
+import { campaign, articles } from './maker'
 import { coldLoop,flightMotor,intake } from './exhibits'
 import { laminate, toolroom, sides, titanium, blackOxide, bronze, soot } from './rigBench'
 
 const seal=metal.elastic(0x212327)
 const steel=metal.satin(0x656b6a),nick=metal.turned(0x9c9a8e)
-const rim=metal.satin(0x494d50),plate=metal.enamel(0x223239)
-const print=metal.ceramic(0xddd3b9)
+const rim=metal.satin(0x494d50)
 
 // Folded weather seal over the projecting 1.138 m sill. All hardware
 // remains inside the existing end piers and is fixed to the front wall.
@@ -45,9 +45,9 @@ function detail(b:Drawing,side:number,start:number,pitch:number,n:number){
 // retain the cradle, identifying silhouette and head rail. Avoid a change
 // of position as the more expensive cutaway replaces it on approach.
 export function galleryFit(
-  b:Drawing,side:number,start:number,width:number,bays:number,near:boolean,letter:typeof mark,
+  b:Drawing,side:number,start:number,width:number,bays:number,near:boolean,_letter:typeof mark,
 ){
-  const {g,works,hot,cold,lease}=b
+  const {works,hot,cold,lease}=b
   const pitch=width/bays
   if(near)detail(b,side,start,pitch,bays)
   if(!works||pitch<2.995||width<5.9)return
@@ -55,10 +55,10 @@ export function galleryFit(
   const x=side*(start+(slot+.5)*pitch)
   const a=Math.min(3.457,pitch-.428)
   const rig=side!==lease.direction?(hot?2:cold?1:0):(hot?1:cold?0:2)
-  const {at,t,block,stud,tint}=toolroom(b,x,near)
-  const theme=cold?'ice':hot?'badlands':'alpine'
+  const bench=toolroom(b,x,near)
+  const {t,block,stud}=bench
+  const {shell:tint,case:plate,wall:skin,bulb:diffuse}=articles[rig]
   const cap=a*.5
-  const diffuse=metal.optic(cold?0xb8c5c2:hot?0xd2bb9a:0xbdc5bb)
   // A heavy drawer keys through the sill at street level and seats in
   // the original masonry rebate. Separate lip, runner and packing shim.
   block(blackOxide,0,.916,.625,a,.419,.971,.022)
@@ -70,7 +70,6 @@ export function galleryFit(
   // of unrelated shop inventory. Each seam has a folded side return.
   const first=t.pos.length/3
   block(soot,0,2.234,.235,a-.143,2.458,.16)
-  const skin=cold?metal.satin(0x404e54):hot?metal.satin(0x534840):metal.satin(0x434e4b)
   for(const s of sides){
     const span=cap-.067
     block(skin,s*(span/2+.008),2.226,.315,span-.023,2.198,.041,.007)
@@ -81,7 +80,7 @@ export function galleryFit(
       block(titanium,s*(cap-.172),2.245,.373,.015,2.108,.025)
     }
   }
-  if(near){
+  if(rig===0&&near){
     const length=Math.min(a-.538,2.71)
     block(seal,0,3.125,.357,length,.202,.076,.012)
     for(let j=0;j<3;j++)block(blackOxide,0,3.058+j*.062,.395,length-.07,.031,.034)
@@ -115,14 +114,8 @@ export function galleryFit(
     block(diffuse,u,3.289,.826,a*.332,.017,.068)
     if(near)block(blackOxide,u,3.276,.903,a*.349,.048,.037,.007)
   }
+  campaign(bench,rig,cap)
   if(!near)return
-  // A numbered issue and its description on the replaceable faceplate.
-  const inscription=['CORE','CHILLER','FAN'][rig]
-  const serial=['M90','CL 4','AF 8'][rig]
-  const col=-cap+.449
-  block(tint,col,.953,1.144,.422,.171,.027,.006)
-  letter(g,serial,at(col,.956,1.159),.337,.087,print,true,true,.002,theme)
-  letter(g,inscription,at(.054,.956,1.147),1.019,.116,print,true,true,.002,theme)
   for(const s of sides){
     stud(s*(cap-.156),.946,1.146,.014)
     block(blackOxide,s*(cap-.27),3.422,1.154,.203,.062,.035,.008)

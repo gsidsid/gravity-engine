@@ -1,3 +1,4 @@
+import { articles } from './maker'
 import { metal } from '../../port/metalwork'
 import { type Bench, sides, upright, towards, gasket, titanium, blackOxide, nickel, bronze,
   cable, soot, fired, seal, tube, legend } from './rigBench'
@@ -10,7 +11,8 @@ const needle = metal.enamel(0xb16137)
 // taller than the oil separator. All four corners of the exchanger are
 // bolted into a removable frame. The upper jumper feeds the cold rail.
 export function chiller(b:Bench){
-  const {at,t,block,union,stud,pad,near,tint}=b
+  const {at,t,block,union,stud,pad,near}=b
+  const tint=articles[1].shell
   const n=near?28:14
   for(const side of sides){
     const tall=side<0,x=tall?-.802:.812,z=.638

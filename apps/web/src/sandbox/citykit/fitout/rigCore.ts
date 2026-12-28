@@ -1,9 +1,11 @@
+import { articles } from './maker'
 import type { V } from '../../vessel/geometry'
 import { type Bench, sides, blackOxide, titanium, nickel, fired, tube, bronze, seal, soot, cable } from './rigBench'
 
 // A hot-section exchange unit on a rolling maintenance bed. The joints
 // under the two hoops line up with the machined jaws of the A-frames.
-export function exchange({at,t,block,near,stud,pad,union,count,tint}:Bench){
+export function exchange({at,t,block,near,stud,pad,union,count}:Bench){
+  const tint=articles[0].shell
   const y=1.974,z=.668,o=at(0,y,z)
   for(const [a,r] of [[-.416,.307],[.326,.286]]){
     pad(a,z,.387,.646)
