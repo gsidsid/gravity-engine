@@ -1,4 +1,4 @@
-name: Capital kerbunderwriters study
+name: Capital kerbsealhouse study
 on:
   workflow_dispatch:
 permissions:
@@ -127,10 +127,21 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/postRoutes.mjs seatplan/live.json mailViews.json 2>&1 | tee routes.txt
+      - name: Deposits
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/merchantPost.mjs 2>&1 |tee post.txt
+      - name: Court
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/forecourt.mjs |tee forecourt.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbunderwriters-${{ matrix.mission }}
+          name: kerbsealhouse-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

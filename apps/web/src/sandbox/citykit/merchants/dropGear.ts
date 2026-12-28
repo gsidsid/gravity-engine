@@ -61,12 +61,12 @@ function drum(d:Drop){
   }
   box(boot,0,1.171,.359,.759,.064,.269)
   box(trim,0,1.183,.487,.821,.047,.094)
-  box(lead,0,1.151,.442,.732,.024,.064)
+  box(lead,0,1.148,.451,.732,.024,.089)
   if(mid){
     // A brush seal and parcel sensor sit behind the lip, clear of the
     // anti-pry flange on the rotating basket.
     for(let j=0;j<13;j++)box(j===11?lens:cord,(j-6)*.051,1.131,.423,.042,.04,.019)
-    box(live,-.296,1.148,.513,.087,.012,.018)
+    box(live,-.296,1.148,.498,.087,.012,.02)
   }
   box(steel,0,.93,.364,.757,.064,.214)
   box(boot,0,.947,.371,.742,.035,.198)
@@ -79,7 +79,7 @@ function drum(d:Drop){
     box(steel,0,.696,.51,.648,.018,.033)
     const a=frost?live:dry?amber:d.ink
     for(const s of pair){
-      t.beam(a,[s*.037,.761,.551],[0,.747,.551],.012,.011)
+      t.beam(a,[s*.037,.761,.551],[s*.006,.747,.551],.012,.011)
       pin(s*.343,.704,.506)
     }
   }
@@ -112,7 +112,7 @@ function terminal(d:Drop){
   box(lens,.157,1.498,.54,.469,.276,.017)
   box(steel,.149,1.686,.531,.561,.042,.153,.008)
   box(casework,.15,1.303,.538,.502,.054,.091)
-  box(live,.148,1.34,.544,.231,.018,.025)
+  box(live,.148,1.333,.544,.231,.018,.025)
   box(boot,-.302,1.462,.475,.253,.324,.087,.022)
   box(trim,-.303,1.561,.521,.194,.076,.043,.01)
   box(iron,-.305,1.56,.542,.152,.023,.019)

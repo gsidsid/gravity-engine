@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { type Drop,iron,boot,lead,steel,peg,lens,cord,nickel,live,amber,off,pair } from './dropGear'
+import { type Drop,iron,boot,lead,steel,peg,cord,nickel,live,amber,off,pair } from './dropGear'
 
 const slate=metal.enamel(0x173337),terracotta=metal.grit(0x86442e),silt=metal.grit(0xa8986c)
 
