@@ -4,6 +4,8 @@
 // It is NOT frame duration or FPS, and is specific to this GPU, pose and size.
 // node scripts/flight-study/hidden-cost.mjs BUILD forest NEW_DIR --mode zoom --steps 120 --at 30
 // node scripts/flight-study/hidden-cost.mjs BUILD city NEW_DIR --mode timed --steps 120 --at 60 --lowStreet
+// --prepass walls|profiles|opaqueCity|skyline pays for the actual city depth
+// seed. Each scope is a separate experiment, with a fresh browser and proof.
 // --order tiles|canopy|foliage|mixed instead compares two full depth clears.
 // Both timed arms sort the real queues. Planning the alternate ranks is untimed.
 import { mkdirSync,writeFileSync } from 'node:fs'
@@ -67,6 +69,8 @@ async function main(){
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
     mode:arg,steps:arg,at:arg,rounds:arg,width:arg,channel:arg,timeout:arg,warm:arg,software:flag,lowStreet:flag,settle:flag,order:arg,prepass:arg,
   }})
+  const cityDepth=['walls','profiles','opaqueCity','skyline'].includes(v.prepass)
+  if(cityDepth&&(site!=='city'||v.order))throw Error('Use a city depth seed on city without --order')
   const mode=v.mode||'timed',steps=Number(v.steps??120),at=Number(v.at??steps/(mode==='zoom'?4:2))
   const rounds=Number(v.rounds??3),width=Number(v.width??1280),warm=Number(v.warm??45),timeout=Number(v.timeout??360000)
   const query={forest:'forest&day=7',city:'spaceport',dune:'dune'}
@@ -92,7 +96,10 @@ async function main(){
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
     page.on('pageerror',fail)
     page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text()))fail(m.text())})
-    if(v.prepass){
+    if(cityDepth){
+      const {installCityDepth}=await import('./city-depth.mjs')
+      await page.addInitScript({content:'('+installCityDepth.toString()+')('+JSON.stringify(v.prepass)+','+depthReader.toString()+')'})
+    }else if(v.prepass){
       if(v.order||!['ground','tiles','contact'].includes(v.prepass))throw Error('Use --prepass ground|tiles|contact without --order')
       const {installPrepass}=await import('./depth-pass.mjs')
       await page.addInitScript(installPrepass,v.prepass)
@@ -116,7 +123,8 @@ async function main(){
       Math.abs(frame.level-frame.requested)>.001||v.lowStreet&&!(frame.cameraHeight>5&&frame.clearance>5))
       fail('Missing target pose or incomplete terrain')
     if(!gpu||!v.software&&/swiftshader|llvmpipe|software/i.test(gpu))fail('Missing hardware GPU. Use --software only for smoke checks.')
-    if(v.prepass)(await import('./depth-pass.mjs')).verifyDepth(report,v.prepass)
+    if(cityDepth)(await import('./city-depth.mjs')).verifyCityDepth(report,v.prepass)
+    else if(v.prepass)(await import('./depth-pass.mjs')).verifyDepth(report,v.prepass)
     if(!log.errors.length)log.estimate=estimate(report)
   }catch(e){fail(e)}
   finally{

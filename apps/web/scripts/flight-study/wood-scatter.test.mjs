@@ -10,13 +10,14 @@ function fixture(arm){
   const work={...row,writes:[2,1],bytes:[8,16],gap:3,flushes:1,consumers:['main/layers'],
     staging:8192,uploads:1,draws:2}
   if(arm==='pbo')Object.assign(work,{staging:48,draws:0,subimages:3})
+  if(arm==='early')Object.assign(work,{staging:24,draws:0,subimages:3,consumers:['entry']})
   if(arm==='queued')Object.assign(work,{staging:0,draws:0,uploads:3,subimages:3})
   if(arm==='stock')Object.assign(work,{staging:0,draws:0,uploads:3,subimages:3,flushes:0,consumers:[]})
   const log={frames:[{cut:{}},{index:1,cut:{atlas:work}},{index:2,cut:{atlas:row}}]}
   return {work,row,audit:(verify=true)=>auditAtlas(log,trace,arm,verify)}
 }
 test('proof includes the whole resident texture pair on quiet and active turns',()=>{
-  for(const arm of ['stock','queued','pbo','scatter']){
+  for(const arm of ['stock','queued','pbo','scatter','early']){
     const {work,row,audit}=fixture(arm)
     assert.equal(audit().checked,416)
     assert.throws(()=>audit(false),/Unbalanced/)
@@ -27,6 +28,14 @@ test('proof includes the whole resident texture pair on quiet and active turns',
     work.uploads--
     assert.throws(()=>audit(false),/Unbalanced/)
   }
+})
+test('early staging must preserve the exact byte total before the frame starts',()=>{
+  const {work,audit}=fixture('early')
+  work.staging++
+  assert.throws(()=>audit(),/Unbalanced/)
+  work.staging--
+  work.consumers=['end']
+  assert.throws(()=>audit(),/Unbalanced/)
 })
 test('reject empty streams, missing write sources and missing scatter submissions',()=>{
   const {work,audit}=fixture('scatter')

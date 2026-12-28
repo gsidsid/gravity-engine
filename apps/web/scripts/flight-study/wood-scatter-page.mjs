@@ -1,7 +1,7 @@
 // Serialized into a disposable production-fixture tab. Use the same GL
 // shadows on every arm. No GL getters while timing. Private draws go below
 // the recordCuts hook so only the game's own submissions are matched.
-export function recordScatter({arms,verify}){
+export function recordScatter({arms,verify},woodStaging){
   const check=(value,why)=>{if(!value)throw Error('Atlas replay: '+why)}
   const names=['Woods • bodies','Woods • branches']
   let gl,engine,scene,trace,api,pass,turn,inside=false,first,last
@@ -22,6 +22,14 @@ export function recordScatter({arms,verify}){
   function install(context){
     gl=context
     check(new Uint8Array(Uint32Array.of(1).buffer)[0]===1,'requires little endian')
+    function healthy(){
+      const code=gl.getError()
+      check(!gl.isContextLost()&&!code,'GL error '+code)
+    }
+    if(!verify&&arms.every(arm=>arm==='stock'||arm==='early')){
+      api={healthy,attach(){}}
+      return
+    }
     const T=gl.TEXTURE_2D,D=gl.DRAW_FRAMEBUFFER,U=gl.PIXEL_UNPACK_BUFFER
     const get=p=>gl.getParameter(p)
     const flags=[gl.DITHER,gl.BLEND,gl.CULL_FACE,gl.DEPTH_TEST,gl.SCISSOR_TEST,
@@ -116,10 +124,6 @@ void main(){
       gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,gl.NEAREST)
       raw.bindTexture(T,textures[0])
       raw.activeTexture(unit)
-    }
-    function healthy(){
-      const code=gl.getError()
-      check(!gl.isContextLost()&&!code,'GL error '+code)
     }
     function attach(){
       if(!verify&&!scatter)return
@@ -244,7 +248,7 @@ void main(){
     const original=engine.updateTextureData
     engine.updateTextureData=function(tex,data,x,y,w,h,...rest){
       const i=pass?.tex.indexOf(tex)??-1
-      if(i<0||inside&&first)return original.apply(this,arguments)
+      if(i<0||inside&&first||pass?.bypass)return original.apply(this,arguments)
       const start=performance.now()
       const n=data.byteLength,Type=i?Uint32Array:Uint8Array
       check(data instanceof Type&&w*h*(i?16:2)===n&&n>0&&!(n%4)&&
@@ -263,7 +267,11 @@ void main(){
       }
       turn.writes[i]++;turn.bytes[i]+=n
       if(!inside)turn.gap++
-      if(pass.arm==='stock'){
+      if(pass.stage){
+        check(!inside,'unexpected mid-frame worker write')
+        pass.bypass=true
+        try{pass.stage.write(i,data,x,y,w,h)}finally{pass.bypass=false}
+      }else if(pass.arm==='stock'){
         original.apply(this,arguments)
         turn.subimages++;turn.uploads++
       }else{
@@ -292,11 +300,26 @@ void main(){
       check(!pass&&!end&&trace.scatter.length===log.sequence,'overlapping passes')
       const arm=arms[log.sequence],tex=names.map((_,i)=>active(i))
       pass={arm,tex,handle:tex.map(t=>t._hardwareTexture.underlyingResource)}
+      if(arm==='early'){
+        pass.stage=woodStaging(engine,tex,(count,bytes,staged)=>{
+          check(staged,'PBO unavailable')
+          turn.flushes++;turn.uploads++;turn.subimages+=count;turn.staging+=bytes
+          turn.consumers.push(inside?'entry':'capacity')
+        })
+        check(pass.stage,'Requires WebGL2')
+      }
       trace.scatter.push({arm,shapes:tex.map(t=>[t.width,t.height])})
       api.attach()
     }else{
       check(pass?.arm===arms[log.sequence],'missing pass')
       cut.atlas=turn
+      if(pass.stage){
+        const start=performance.now()
+        pass.bypass=true
+        try{pass.stage.flush()}finally{pass.bypass=false}
+        turn.flushMs+=performance.now()-start
+        if(verify)api.verifyState()
+      }
     }
   },end(){
     if(!inside)return
@@ -311,6 +334,7 @@ void main(){
     turn=row()
     if(last){
       for(const [i,t] of pass.tex.entries())check(t===active(i)&&t._hardwareTexture.underlyingResource===pass.handle[i],'chart swap')
+      pass.stage?.dispose()
       pass=undefined
       // The final route timestamp precedes this boundary check.
       queueMicrotask(()=>{try{api.healthy()}catch(e){trace.errors.push(String(e))}})

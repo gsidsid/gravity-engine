@@ -1,100 +1,24 @@
-name: Flight and asset comparisons
-run-name: Measure complete paths and separate the first hidden terrain issue (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Test largest visible surfaces and early texture uploads on the same release (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: 7e7f09bdc3944beff310d17192ce79433c1d30cf
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,prior,staged,base]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-          ref: ${{ (matrix.side == 'staged' || matrix.side == 'base') && env.BEFORE || github.sha }}
-          persist-credentials: false
-      - if: matrix.side == 'prior'
-        run: |
-          git show HEAD^:apps/web/src/sandbox/renderer/tileWarm.ts > apps/web/src/sandbox/renderer/tileWarm.ts
-      - if: matrix.side != 'trial'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src/sandbox/renderer
-            apps/web/src/sandbox/light
-            apps/web/src/sandbox/view
-      - if: matrix.side != 'trial'
-        run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-      - if: matrix.side == 'staged'
-        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        course: [cold-city,city,forest,cold-forest,dune,street,return]
+        course: [street,timed,atlas,city,zoom,transfer]
     env:
-      LABEL: isolation-${{ matrix.course }}
+      LABEL: ceiling-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -111,20 +35,10 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52252866749
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-prior
-          path: built/prior
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-base
-          path: built/base
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: built/staged
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -134,30 +48,37 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
+          node --test scripts/flight-study/{city-depth,hidden-cost,depth-pass,terrain-variant,terrain-mix,wood-scatter}.test.mjs src/sandbox/genesis/woodStaging.test.mjs
           bad=0
           case "$COURSE" in
-            cold-city|cold-forest)
-              node --test tests/tile-rehearsal.test.mjs tests/renderer-reflections.test.mjs tests/city-departure.test.mjs src/sandbox/view/recovery.test.mjs
-              for k in 1-prior 1-trial 2-trial 2-prior 3-trial 3-prior;do
+            street|city)
+              level=
+              if [ "$COURSE" = street ];then level=--lowStreet;fi
+              for k in timed-oracle timed-walls zoom-walls zoom-oracle;do
                 echo "$k"
-                DEBUG=pw:browser node scripts/flight-study/cold-launch.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "${COURSE#*-}" "$out/$k" --channel chrome --mode passive --timeout 360 2>"$RUNNER_TEMP/$k.err" || bad=1
-                grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TypeError:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE' "$RUNNER_TEMP/$k.err" |cut -c1-405 |tail -42 > "$out/$k.err" || true
-                if [ -f "$out/$k/cold.json" ];then node scripts/flight-study/cold-burst.mjs "$out/$k/cold.json" || bad=1;fi
+                sel=
+                if [ "${k#*-}" = walls ];then sel="--prepass walls";fi
+                at=60
+                if [ "${k%-*}" = zoom ];then at=30;fi
+                node scripts/flight-study/hidden-cost.mjs "$dir" city "$out/$k" --settle --channel chrome --mode "${k%-*}" --steps 120 --at "$at" $sel $level --rounds 3 --timeout 510000 || bad=1
               done
               ;;
-            forest|street|city|dune)
-              site=$COURSE
+            atlas|transfer)
               opt=
-              if [ "$site" = street ];then site=city;opt=--lowStreet;fi
-              for k in 1-staged 1-trial 2-trial 2-staged clean-base clean-trial;do
-                echo "$k"
-                node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "$site" "$out/$k" --settle --plain --channel chrome --timeout 410 $opt || bad=1
+              if [ "$COURSE" = transfer ];then opt=--reverse;fi
+              node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/proof" --channel chrome --verify --steps 12 --warm 12 --modes timed --arms early --timeout 430 || bad=1
+              for k in 1 2;do
+                node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/$k" --channel chrome --steps 60 --warm 24 --arms early --timeout 675 $opt || bad=1
               done
               ;;
-            return)
-              for k in 1-trace 1-flush-city 2-flush-city 2-trace;do
+            timed|zoom)
+              for k in no-material census no-frost frost-bounds no-chart;do
                 echo "$k"
-                node scripts/flight-study/ablate.mjs "$dir" city "$out/$k" --channel chrome --arms stock,stock,stock --modes timed --steps 60 --warm 24 --isolate "${k#*-}" --timeout 440 || bad=1
+                rounds=3
+                if [ "$k" = census ];then rounds=1;fi
+                at=60
+                if [ "$COURSE" = zoom ];then at=30;fi
+                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$k" --mode "$COURSE" --steps 120 --at "$at" --channel chrome --target ALPINE_CONTACT --shader "$k" --rounds "$rounds" --timeout 505000 || bad=1
               done
               ;;
           esac

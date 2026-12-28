@@ -9,6 +9,7 @@ import {runRoutes} from './route.mjs'
 import {recordCuts} from './ablate-page.mjs'
 import {compareCuts} from './ablate-results.mjs'
 import {recordScatter} from './wood-scatter-page.mjs'
+import {woodStaging} from '../../src/sandbox/genesis/woodStaging.ts'
 
 export function auditAtlas(log,trace,arm,verify){
   if(trace?.arm!==arm||trace.shapes?.length!==2||log.frames[0].cut.atlas)throw Error('Invalid overlay')
@@ -23,8 +24,9 @@ export function auditAtlas(log,trace,arm,verify){
         .every(x=>Number.isSafeInteger(x)&&x>=0)||t.checked!==(verify?expected:0)||t.gap>n||
       ![t.copyMs,t.flushMs].every(x=>Number.isFinite(x)&&x>=0)||t.consumers.length!==t.flushes||
       (!!n!==!!bytes)||t.flushes>n||!!t.flushes!==(!!n&&arm!=='stock')||
-      t.uploads!==(['pbo','scatter'].includes(arm)?t.flushes:n)||
-      t.subimages!==(arm==='scatter'?0:n)||t.staging<(['pbo','scatter'].includes(arm)?bytes:0)||
+      t.uploads!==(['pbo','scatter','early'].includes(arm)?t.flushes:n)||
+      t.subimages!==(arm==='scatter'?0:n)||t.staging<(['pbo','scatter','early'].includes(arm)?bytes:0)||
+      arm==='early'&&(t.staging!==bytes||t.gap!==n||t.consumers.some(c=>!['entry','capacity'].includes(c)))||
       (arm==='scatter'?(t.draws<t.flushes||t.draws>t.flushes*2):t.draws!==0))throw Error('Unbalanced atlas turn '+f.index)
     if(n)totals.frames++
     totals.body+=t.writes[0];totals.limb+=t.writes[1];totals.bytes+=bytes
@@ -73,7 +75,7 @@ async function main(){
   const modes=(v.modes||'timed,zoom').split(',')
   if(modes.some(x=>!['timed','zoom'].includes(x))||new Set(modes).size!==modes.length)throw Error('Invalid modes')
   const order=(v.arms||'queued,pbo,scatter').split(',')
-  if(order.some(x=>!['queued','pbo','scatter'].includes(x))||new Set(order).size!==order.length)throw Error('Invalid arms')
+  if(order.some(x=>!['queued','pbo','scatter','early'].includes(x))||new Set(order).size!==order.length)throw Error('Invalid arms')
   if(v.reverse)order.reverse()
   order.unshift('stock')
   if(!verify)order.push('stock')
@@ -91,13 +93,16 @@ async function main(){
     const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
     save('host',{cpu:cpus()[0].model,cores:cpus().length,platform:platform(),version:browser.version(),
       args,build,site,v,arms,modes,width,steps,warm})
-    await page.addInitScript(recordScatter,{arms,verify})
+    await page.addInitScript({content:'('+recordScatter.toString()+')('+JSON.stringify({arms,verify})+','+woodStaging.toString()+')'})
     await page.addInitScript(recordCuts,arms.map(()=>'stock'))
     page.on('pageerror',e=>{
       console.error(String(e).slice(0,600))
       // An uncaught draw or proof failure can interrupt Babylon's next
       // animation callback. Invalidate this pass without waiting minutes.
-      void page.evaluate(()=>{if(window.__routeLog)window.__routeLog.done=true}).catch(()=>{})
+      void page.evaluate(()=>{
+        const log=window.__routeLog
+        if(log&&!log.done){log.errors.push('Aborted on page error');log.done=true}
+      }).catch(()=>{})
     })
     const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
       modes:modes.flatMap(mode=>order.map(()=>mode)),steps,rate:Number(v.rate??steps/4),warm,

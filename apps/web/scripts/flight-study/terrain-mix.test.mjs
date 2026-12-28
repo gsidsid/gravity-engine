@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Script} from 'node:vm'
-import {mixSource} from './terrain-mix.mjs'
+import {acceptContactDepth,mixSource} from './terrain-mix.mjs'
 import {packetRange,decodeMix,mixCoverage,terrainMix} from './terrain-mix-page.mjs'
 import {compareSurfaces} from './hidden-page.mjs'
 
@@ -10,6 +10,29 @@ test('release camera probe and original packet inspection serialize together',()
   assert.match(source,/function inspect\(mesh,contact\)/)
   assert.match(source,/function terrainMix\(/)
   new Script(source)
+})
+
+test('accept a live contact seed without clearing its depth or changing earlier draws',()=>{
+  const camera={},main={},drawBuffers=[]
+  const gl={DRAW_BUFFER0:101,COLOR_ATTACHMENT0:201,NONE:0,getParameter:i=>i+100,
+    drawBuffers:value=>drawBuffers.push(Array.from(value))}
+  const engine={_gl:gl,_currentRenderTarget:main,getColorWrite:()=>true}
+  const scene={getEngine:()=>engine,activeCamera:camera}
+  const window={__afterFlightFrame(){},__routeLog:{frames:[]},__hidden:{}}
+  const lumen={drawing:true,targets:{main},wide:true,contactDepth:{
+    draws:0,seed(count){this.draws+=count;return count},
+  }}
+  new Script(`(${acceptContactDepth})(1)`).runInNewContext({window})
+  window.__afterFlightFrame({camera,lumen,scene})
+  assert.equal(lumen.contactDepth.seed(1),1)
+  window.__routeLog.frames.push({})
+  lumen.contactDepth.seed(0)
+  assert.ok(lumen.wide)
+  assert.deepEqual(drawBuffers,[])
+  lumen.contactDepth.seed(2)
+  assert.equal(lumen.wide,false)
+  assert.equal(window.__hidden.seeded,2)
+  assert.deepEqual(drawBuffers,[[201,0,0,0]])
 })
 
 test('recover unique final packet or flag depth ties, including material ties',()=>{

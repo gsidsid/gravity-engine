@@ -115,7 +115,8 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
   const lens=Array.from(lumen.lens)
   const stats=report.mix={lens,clip,eye:[eye.x,eye.y,eye.z],passes:0,rows:[],packets:[],ablations:[]}
   const test=(v,why)=>{if(!v)throw Error(why)}
-  const parts=new Set()
+  const parts=new Set(),swap=globalThis.__terrainSwap?.(gl,stats)
+  let arm=-1
   let current,active=false,scan=false,index=0,kept=0,select=null
   for(const q of [group._opaqueSubMeshes,group._alphaTestSubMeshes]){
     for(const part of q.data.slice(0,q.length)){
@@ -158,12 +159,14 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
         if(id>=0){
           test(enabled&&write&&depth===gl.LEQUAL&&lumen.wide,'Unsupported terrain state')
           packets[id].calls++
+          swap?.scan(k,packets[id])
         }
         owners.push({part:current,id})
       }
       test(owners[k]?.part===current,'Changed part at '+k)
       if(!select(owners[k].id))return
       kept++
+      if(arm>=0)return swap.draw(k,arm,send,args)
       return send.apply(this,args)
     }
   }
@@ -182,9 +185,10 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
     const elapsed=performance.now()-start
     test(index===signature.length,'Lost replay draws')
     stats.passes++
-    if(kind==='control'){
+    if(kind==='control'||kind==='trial'){
       read(next)
       const delta=compareSurfaces(original,next)
+      if(kind==='trial')return {elapsed,submit:sent-start,calls:kept,delta}
       test(!delta.some(Boolean),'Primed stock did not reproduce: '+delta.join(','))
     }else{
       if(kind==='mask'){
@@ -224,6 +228,55 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
   for(let i=0;i<mask.length;i++)if(mask[i]>0&&!matches[i])mask[i]=-1
   Object.assign(stats,mixCoverage(mask,new Float32Array(depth.buffer),packets,w,h,lens,clip))
   replay(full,'control')
+  if(swap){
+    const log=swap.log
+    log.winners=log.packets.reduce((n,i)=>n+packets[i].winners,0)
+    test(log.winners&&log.calls,'No visible packets for shader trial')
+    log.exact=true
+    log.savings=[]
+    for(let i=0;i<=iterations;i++){
+      const samples=[]
+      for(const variant of i===0?[0,1]:[0,1,1,0]){
+        arm=variant
+        const s=replay(full,'trial')
+        samples.push(s)
+        test(s.delta[4]===0&&s.calls===signature.length,'Changed depth or draw count')
+        if(!variant)test(!s.delta.some(Boolean),'Unmatched stock shader clone '+s.delta)
+        else{
+          if(s.delta.some(Boolean))log.exact=false
+          if(log.mode==='no-material'){
+            for(let j=0;j<mask.length;j++){
+              if(mask[j]>0&&log.packets.includes(mask[j]-1))
+                test(next[3][j*4+3]===255,'Material bypass not reached')
+            }
+          }
+          if(log.mode==='census'){
+            const counts=Object.fromEntries(log.flags.map(name=>[name,0]))
+            test(!s.delta.slice(0,3).some(Boolean),'Census changed shading '+s.delta)
+            let seen=0
+            for(let j=0;j<mask.length;j++){
+              if(mask[j]<=0||!log.packets.includes(mask[j]-1))continue
+              const k=j*4,buf=next[3]
+              test(buf[k+3]&128,'Missing diagnostic witness')
+              seen++
+              for(let b=0;b<log.flags.length;b++)if(buf[k+(b>>3)]&(1<<(b&7)))counts[log.flags[b]]++
+            }
+            test(seen===log.winners&&(!log.counts||JSON.stringify(counts)===JSON.stringify(log.counts)),
+              'Changed diagnostic coverage')
+            log.counts=counts
+          }
+        }
+      }
+      log.samples.push(samples)
+      if(i){
+        const [a,b,c,d]=samples
+        log.savings.push((a.elapsed+d.elapsed-b.elapsed-c.elapsed)/2)
+      }
+    }
+    arm=-1
+    replay(full,'control')
+    test(!log.strict||log.exact,'Shader byte mismatch: '+log.samples[0][1].delta.join(','))
+  }
   for(const key of omit){
     const yes=p=>key==='terrain'||key==='contact'&&p.contact||key==='tiles'&&!p.contact||
       key===p.variant||!p.contact&&key===p.band||key==='mild'&&p.absent.includes('frost')||
