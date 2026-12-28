@@ -1,4 +1,5 @@
 import { horn } from './pressworkBumper'
+import { coldIntake, coldSignal, freightBeam, topIntake } from './curbFreight'
 import { type V, type Coating } from '../../../vessel/geometry'
 import { type Car, lamps, sides, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { brake, diode } from '../../../motorpool/shop'
@@ -92,7 +93,9 @@ export function impact(b:Car,s:number) {
     [-edge,w-.033,l+.038,high-.063,.053,.035],
   ],centre,a,parts)
   // Tapered skid plate, folded back around the corner under the lamp.
-  shell(b,tractor?steel:iron,[
+  const reefer=model===5&&front
+  if(reefer)freightBeam(b)
+  else shell(b,tractor?steel:iron,[
     [-.184,w+.014,l-.058,beam-.116,.038,.031],
     [-.069,w+.016,l-.054,beam-.109,.043,.032],
     [-shoe,w-.053,l-.011,beam-.132,.027,.022],
@@ -124,13 +127,14 @@ export function impact(b:Car,s:number) {
       [-.318,.965,.819,1.141,.071,.058],[-.178,.951,.796,1.146,.071,.064],
       [-.081,.829,.785,1.077,.046,.051],[-.047,.623,.79,1.021,.039,.04],
     ],centre,a)
-    if(front)vent(b,at(0,.901,.033),a,.879,.178,5,b.accent)
+    if(front)topIntake(b)
     else insert(b,iron,at(0,.899,.028),a,.982,.148,.036,.054,.009)
   }
   if(front)horn(b)
   // Keep the centre throat clear of the sealed light pods.
   const throat=short?.643:.763
-  if(front)vent(b,at(0,beam+.009,.062),a,throat,.233,5,tractor?steel:iron)
+  if(reefer)coldIntake(b)
+  else if(front)vent(b,at(0,beam+.009,.062),a,throat,.233,5,tractor?steel:iron)
   else {
     insert(b,seal,at(0,beam+.004,.059),a,throat,.236,.035,.137,.012)
     insert(b,b.livery,at(0,beam-.003,.047),a,throat*.72,.142,.016,.038)
@@ -143,9 +147,10 @@ export function impact(b:Car,s:number) {
     const x=(short?.433:tractor?.594:.775)*q
     const h=(beam-.132+l)*.5
     const u=(tractor||!front)?amber:b.accent
-    insert(b,u,at(x,h,shoe-.006),a,.224,.096,.019,.061,mid?.006:0)
+    if(reefer)coldSignal(b,q)
+    else insert(b,u,at(x,h,shoe-.006),a,.224,.096,.019,.061,mid?.006:0)
     if(!mid)continue
-    insert(b,oil,at(x,h,shoe-.009),a,.126,.045,.014,.021)
+    if(!reefer)insert(b,oil,at(x,h,shoe-.009),a,.126,.045,.014,.021)
     const edgeX=q*(w-.177)
     const y=high-.092
     shell(b,tractor?grit:short?b.ink:b.accent,[
@@ -169,7 +174,7 @@ export function impact(b:Car,s:number) {
       t.pipe(steel,at(x,.909,.043),at(x,.909,.023),.052,12)
       t.pipe(oil,at(x,.909,.031),at(x,.909,.014),.036,10)
     }
-    if(!fine)continue
+    if(!fine||reefer)continue
     for(const v of sides)pin(b,at(x+v*.086,h,shoe-.006),a,.012)
     const tip=q*(w-.084)
     // Replaceable polymer toe, abraded into the steel below the
