@@ -100,4 +100,3 @@ export function notice(p:Patch){
   if(p.dry)yardNotice(p)
   else waterNotice(p)
 }
-

@@ -149,4 +149,3 @@ function feeder(p:Patch,x:number,s:number){
   box(felt,x,.968,.323,.249,.052,.067)
   box(grease,x,.968,.353,.157,.027,.028)
 }
-

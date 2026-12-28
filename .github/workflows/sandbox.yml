@@ -1,4 +1,4 @@
-name: Capital kerbcase study
+name: Capital kerbsill study
 on:
   workflow_dispatch:
 permissions:
@@ -45,23 +45,37 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Print
+      - name: Doors
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/plugfit.mjs 2>&1|tee doors.txt;fi
+      - name: Queue
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/servicequeue.mjs 2>&1|tee queue.txt;fi
+      - name: Pane
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
+          fi
+      - name: Traff
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee traffic.txt
+          fi
+      - name: Seat
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/printcase.mjs 2>&1|tee print.txt
-      - name: Word
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/gateType.mjs 2>&1|tee cut.txt;fi
-      - name: Plan
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
+           THEMES=$name  node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee street.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -70,7 +84,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcase-${{ matrix.mission }}
+          name: kerbsill-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            *.jpg
+            stoops.json
+            density.json

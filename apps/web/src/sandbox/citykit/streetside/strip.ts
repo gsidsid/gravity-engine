@@ -19,6 +19,7 @@ export function streetInventory(entries: Map<string, Piece>) {
     // These have measured bodies at both distances. Never change from
     // a generic litter bin into a transformer as the player approaches.
     p.far = g => p.build(g, false)
+    p.sameBody = true
     p.radius = 204
     pieces.set(category, p)
   }

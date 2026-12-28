@@ -128,4 +128,3 @@ export function serviceHub(p:Patch,x:number,y:number,z:number){
     bolt(p,x,y+s*.107,z+.045,.012)
   }
 }
-

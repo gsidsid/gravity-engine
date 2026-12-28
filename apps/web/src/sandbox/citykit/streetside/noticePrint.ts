@@ -204,4 +204,3 @@ export function wallPaper(p:Patch,x:number,y:number,z:number,w:number,h:number){
     }
   }
 }
-

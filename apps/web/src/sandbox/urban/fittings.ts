@@ -40,6 +40,8 @@ export type Piece = {
   /** Components sharing this measured foundation and clearance. */
   stock?: readonly string[]
   inspect?: boolean
+  /** A fitted distant model already contains the complete intermediate drawing. */
+  sameBody?: boolean
   /** Attended position inside a covered site, in customer-facing axes. */
   visitor?: readonly [x: number, z: number]
   window?: ReturnLight
@@ -666,7 +668,9 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
             ? d < Math.min(114, 36 + span * 9.5)
             : d < 183
       if (active && budget > 0 && bodies++ < 43) {
-        const body = streets.part('fixture ' + (p.model??p.id), (g) => {
+        // Utility stations share a single permanent body between the
+        // skyline and the street. Avoid making the same drawing twice.
+        const body = p.sameBody && chosen ? chosen : streets.part('fixture ' + (p.model??p.id), (g) => {
           p.build(g, false)
           forecourt(g, theme, p, false)
         }, true)
@@ -685,7 +689,13 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
             p.build(g, true)
             forecourt(g, theme, p, true)
           }, true)
-          if (streets.request(detail, d + (p.floor && d < 9 ? 9 : 12))) {
+          // Give the two nearest objects at arm's length a place ahead
+          // of medium facades and distant street profiles. The budget and
+          // the four-object inspection limit still apply. A missing shell
+          // gets first priority when it is the only possible fallback.
+          const close = inspections <= 2 && d < 8
+          const order = close ? d - (chosen?.mesh ? 392 : 330) : d + (p.floor && d < 9 ? 9 : 12)
+          if (streets.request(detail, order)) {
             const cost = detail.mesh!.getTotalIndices() / 3
             if (cost <= hardware || (inspections === 1 && d < 8 && cost < budget * 0.61)) {
               chosen = detail
