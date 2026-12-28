@@ -1,3 +1,4 @@
+import { bonnet } from '../../citykit/mobility/roadPress'
 import { type V } from '../../vessel/geometry'
 import { label } from '../../port/legends'
 import { metal } from '../../port/metalwork'
@@ -11,19 +12,7 @@ import { plate, press } from './bodyworkShell'
 export function taxi(b: Car) {
   const { t, belt: y, half: w, rig, fine } = b
   cabin(b)
-  press(
-    b,
-    b.ink,
-    [
-      [1.023, 0, y - 0.009, 0.712, 0.062],
-      [1.371, 0, y + 0.003, 0.821, 0.085],
-      [1.76, 0, y - 0.006, 0.836, 0.069],
-      [2.145, 0, y - 0.013, 0.802, 0.055],
-      [2.297, 0, y - 0.014, 0.743, 0.031],
-      [2.351, 0, y - 0.023, 0.667, 0.019],
-    ],
-    0.67,
-  )
+  bonnet(b)
   press(
     b,
     b.accent,
@@ -85,22 +74,11 @@ export function taxi(b: Car) {
       t.box(iron, [s * (w - 0.016), 0.692, z], [0.021, 0.043, 0.229], 0.008)
       t.box(alloy, [s * (w - 0.007), 0.698, z], [0.009, 0.014, 0.178])
     }
-    for (let i = 0; i < 4; i++)
-      t.beam(
-        iron,
-        [s * 0.493, y + 0.075 - 0.00475 * i, 1.71 + 0.085 * i],
-        [s * 0.694, y + 0.053 - 0.00475 * i, 1.79 + 0.085 * i],
-        0.018,
-        0.031,
-      )
-    t.box(b.ink, [s * 0.924, 0.413, 2.218], [0.083, 0.137, 0.209], 0.027)
   }
   if (!fine) return
   t.box(pane, [0, 1.414, -0.726], [1.076, 0.021, 0.389], 0.008)
   t.box(iron, [0, 0.875, -2.127], [1.559, 0.073, 0.19], 0.025)
   t.box(b.livery, [0, 0.905, -2.163], [1.427, 0.041, 0.179], 0.012)
-  t.box(iron, [0, 0.387, 2.405], [1.124, 0.18, 0.076], 0.024)
-  for (const y of [0.333, 0.364, 0.395, 0.426]) t.box(steel, [0, y, 2.441], [1.018, 0.012, 0.014])
   const back: V = [-1, 0, 0]
   plate(b, label.transit, [0, 1.447, -0.448], 0.384, 0.087, 0.6, back)
 }

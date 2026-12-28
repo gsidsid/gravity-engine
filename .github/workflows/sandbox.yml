@@ -1,4 +1,4 @@
-name: Capital regionalride study
+name: Capital sweep study
 on:
   workflow_dispatch:
 permissions:
@@ -45,33 +45,47 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Gantry
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/roadfit.mjs gantry orbit >bridgeplate.txt 2>&1;tail -4 bridgeplate.txt
+          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
+      - name: Bodies
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/fleetcheck.mjs >fleetcheck.txt 2>&1;tail -4 fleetcheck.txt
+          THEMES=$name node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
+      - name: Dwell
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee boarding.txt
       - name: Regional
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name STRICT=0 node tools/capital/dispatch/r2.mjs seatplan/live.json seatplan/alternate.json >r2.txt 2>&1;tail -6 r2.txt
-      - name: Exchange
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/transfers.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee exchange.txt
-      - name: Aircraft
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/roofTaxi.mjs seatplan/live.json seatplan/alternate.json >taxi.txt 2>&1;tail -3 taxi.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: P1
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name STRICT=0 node tools/capital/dispatch/p1.mjs >p1.txt 2>&1 || tail -12 p1.txt
+          grep -q 'flagged 0' p1.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: regionalride-${{ matrix.mission }}
+          name: sweep-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *-exchange.json
-            *-roofTaxi.json

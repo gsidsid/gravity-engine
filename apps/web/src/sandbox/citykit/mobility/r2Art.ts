@@ -46,7 +46,9 @@ function walk(d:Yard,s:-1|1){
   const z=s*aisle
   d.g.heatedFloor(()=>{
     box(alloy,0,-13.6,z,2*half,1.9,back-edge)
-    box(ochre,0,level-.022,s*11.059,2*half,.076,.277)
+    // A 16 mm rub strip sits directly on the concrete. Its end caps
+    // meet the deck at the datum, leaving the two visible ends clean.
+    box(ochre,0,level+.008,s*11.059,2*half,.016,.277)
     paint(d,slip,-.247,level+.009,s*13.312,62.991,.358)
     for(let i=1;i<coachCentres.length;i++){
       const x=coachCentres[i]-galleryCentre

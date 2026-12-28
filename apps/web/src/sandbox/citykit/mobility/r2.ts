@@ -1,21 +1,22 @@
 import type { Leg } from './footsteps'
 import type { Position } from './interchanges'
+import { aisleEdge, aisleHeight, doorStation, sillEdge, sillFlat, sillHeight } from '../rail/expressDoors.ts'
 import { pointOn, type Route } from './lines.ts'
 
 // Dimensions shared by the train stop, passenger route and station work.
 // End frames both face inward. Negating the second frame also reverses Z.
 export const platform = {
-  level:-12.65, edge:10.81, back:13.612, aisle:12.211,
+  level:sillHeight-14, edge:10.81, back:13.612, aisle:12.211,
   first:21, last:85, rise:.034, lobby:21.17,
   lifts:[2.818,7.391], shaft:18.89,
 } as const
 
 export const coachCentres=[5.4,27.4,49.4,71.4] as const
-export const doorway=5.324
+export const doorway=doorStation
 const {level,edge,aisle,rise,lobby,shaft}=platform
 const along=coachCentres[0]+doorway
 const arrive=coachCentres[3]-doorway
-const rail=8,foot=level+.04
+const rail=8,foot=aisleHeight-14
 
 function metres(path:Position[]){
   let d=0
@@ -61,11 +62,11 @@ export function r2Ride(line:Route,back:boolean):Leg[]{
     add('transfer',[lower(lift,lobby),lower(lift,shaft)],true)
     add('lift',[lower(lift,shaft),upper(lift,shaft)])
     add('transfer',[upper(lift,shaft),upper(lift,16.35)],true)
-    add('walk',[upper(lift,16.35),upper(lift,aisle),upper(x,aisle)])
+    add('walk',[upper(lift,16.35),upper(lift,aisle),upper(x,aisle),upper(x,edge)])
     // Bridge the 87.5 mm horizontal gap at the outer steel tread.
     // The solebar rises another 40 mm to the coach floor.
-    add('transfer',[upper(x,aisle),upper(x,edge),upper(x,10.7225),upper(x,10.685),
-      upper(x,10.301,foot),upper(x,rail,foot)])
+    add('transfer',[upper(x,edge),upper(x,rail+sillEdge),upper(x,rail+sillFlat),
+      upper(x,rail+aisleEdge,foot),upper(x,rail,foot)])
     if(!leave){
       rows.reverse()
       for(const q of rows)q.path.reverse()
