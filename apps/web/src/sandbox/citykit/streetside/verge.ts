@@ -2,6 +2,8 @@ import type { PortTheme } from '../../berths/reserve'
 import { asset, type CityAsset } from '../asset.ts'
 import type { CityExample } from '../manifest.ts'
 import { patch, type Patch } from './vergeKit.ts'
+import { cartons } from './cartons.ts'
+import { notice } from './notice.ts'
 import { rootHeave } from './rootHeave.ts'
 import { catchbasin } from './catchbasin.ts'
 
@@ -41,6 +43,12 @@ function commission(theme: PortTheme, town: string) {
     detail('heave', theme === 'alpine' ? 'dock-joint' : 'salt-grass',
       'Site at a lifted paving joint beyond the through route. Keep the crown clear of services.',
       rootHeave, () => [2.05, 1.139, .691], .138, 1)
+    detail('cartons', theme === 'alpine' ? 'wet-packing' : 'salvage-sweep',
+      'Occasional refuse next to a loading shop or a public bin. Keep outside walking and cycling routes.',
+      cartons, () => [1.84, 1.02, .511], .128, 2)
+    detail('notice', theme === 'alpine' ? 'watermark' : 'shift-board',
+      'Public postings on the pedestrian side. Leave room to read or replace the outdoor bills.',
+      notice, () => [3.12, .88, 2.62], .915, 3)
   }
   vergeExamples.push(example)
 }

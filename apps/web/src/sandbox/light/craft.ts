@@ -1,3 +1,4 @@
+import { flightDeck, flightOptics, flightSight } from '../citykit/glazing/flightDeck'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { AirLane } from '../simulation/aviation'
@@ -167,18 +168,21 @@ attribute vec4 color;
 uniform mat4 worldViewProjection,world;
 varying vec3 vPositionW,vNormalW,lumenP,lumenN;
 varying vec4 finish,base;
+varying vec3 flightRay;
 void main(){
   vNormalW=normalize(mat3(world)*normal);
   vPositionW=(world*vec4(position,1.)).xyz;
   lumenP=position;lumenN=normal;
   finish=vec4(uv,uv2);base=color;
   gl_Position=worldViewProjection*vec4(position,1.);
+${flightSight}
 }`,
   fragmentSource:
     String.raw`
 precision highp float;
 varying vec3 vPositionW,vNormalW;
 varying vec4 finish,base;
+varying vec3 flightRay;
 uniform float seconds,serial,size,body,rows;
 uniform vec4 wear;
 uniform vec3 coats[4],fans[2];
@@ -189,6 +193,7 @@ uniform vec3 plate;
 ` +
     portDefinitions +
     inkGLSL +
+    flightOptics +
     String.raw`
 struct Sheet{float seam,rivets,id;vec2 at,half_;};
 // Sheets cut to fit: every bay is split again and again at its own places,
@@ -244,8 +249,9 @@ void main(){
     lumenSurface(N,vec3(.03),.25,0.,1.,1.,1.,body);
     return;
   }
+${flightDeck}
   if(kind>2.9){
-    // Canopy: dark laminated glass with a sealed rim where the panel ends.
+    // Dark optics on camera lenses, probes and ranging gear.
     float film=cloudy(at.xz*1.7+serial);
     gl_FragColor=vec4(0.,0.,0.,0.);
     lumenSurface(N,vec3(.008,.011,.012),.03+.05*film*wear.y,0.,1.,1.,2.,body);
