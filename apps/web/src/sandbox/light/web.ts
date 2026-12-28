@@ -61,7 +61,7 @@ export class Web {
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
-  private readonly districts = new WeakSet<Node>()
+  private readonly districts = new WeakMap<Node, number>()
   deckHeight = 0
   private readonly waiting = new Set<Job>()
   // A batch only becomes part of the ray scene once its last shape is
@@ -237,13 +237,25 @@ export class Web {
   fix(mesh: AbstractMesh, matrices: Float32Array, paint: Painter) {
     if (!matrices.length) return
     const copy = matrices.slice()
+    // Fixed roofs and their shadows share the flat survey. Convert before
+    // packing so geometry, lamps, inverse poses and bounds all agree. The
+    // presentation's horizon drop must never invalidate this static map.
+    const base = this.surveyBase(mesh)
+    if (base !== undefined)
+      for (let i = 13; i < copy.length; i += 16) copy[i] -= base
     const retire = this.shape(mesh, paint, { matrices: copy, count: () => copy.length / 16 })
     mesh.onDisposeObservable.addOnce(retire)
   }
-  /** Street and rail vehicles publish heights above sea level. The terminal
-   * and air traffic already measure from the moving port datum. */
-  aboveSeaLevel(root: TransformNode) {
-    this.districts.add(root)
+  /** Street and rail assets publish heights above sea level. The terminal
+   * and air traffic already measure from the port datum. */
+  aboveSeaLevel(root: TransformNode, base: number) {
+    this.districts.set(root, base)
+  }
+  private surveyBase(mesh: AbstractMesh) {
+    for (let node = mesh.parent; node; node = node.parent) {
+      const base = this.districts.get(node)
+      if (base !== undefined) return base
+    }
   }
 
   /** Copies that move. The caller keeps `matrices` current. A `solid` of its own is
@@ -255,9 +267,7 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
-    for (let node = mesh.parent; node; node = node.parent)
-      if (this.districts.has(node)) return this.shape(mesh, paint, { matrices, aboveSea: true, count, mesh }, solid)
-    return this.shape(mesh, paint, { matrices, count, mesh }, solid)
+    return this.shape(mesh, paint, { matrices, aboveSea: this.surveyBase(mesh) !== undefined, count, mesh }, solid)
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
