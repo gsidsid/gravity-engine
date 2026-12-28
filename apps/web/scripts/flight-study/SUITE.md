@@ -1,0 +1,100 @@
+# Flight replay suite
+
+Use this suite to compare the same camera trajectory on two builds. It times renderer submissions, including host and driver waits. The replay controls the craft and lens. It cannot establish display cadence, live physics speed or input latency.
+
+## Prepare the runner
+
+Use Node 24 and a foreground GPU browser. Keep one rendering page per machine. Prepare each checkout with its matching release WASM and web assets. From each repository root, with the sandbox toolchain installed, run
+
+```sh
+npm ci --prefix apps/web
+GRAVITY_WASM_PROFILE=release tools/wasm.sh
+npm run pack --prefix apps/web
+```
+
+Run all remaining commands from the study checkout's `apps/web`. Set `BASE_WEB` and `TRIAL_WEB` to the two absolute `apps/web` directories. Use the same fixture builder for both. Choose new output directories each time. The builder leaves existing files in place.
+
+```sh
+node_modules/.bin/playwright install chromium
+S=scripts/flight-study
+node scripts/renderer-fixture.mjs --matrix --root "$BASE_WEB" --out built-A
+node scripts/renderer-fixture.mjs --matrix --root "$TRIAL_WEB" --out built-B
+```
+
+Keep the browser version, channel, viewport and power conditions fixed. Chromium is the default. Use `--channel chrome` for installed Chrome. Software rendering with `--software` can debug captures but cannot provide eligible timings. Preserve all raw directories, including failed starts.
+
+## Plan a route
+
+```sh
+node "$S/suite-grid.mjs" plan core --trial built-B --suite smoke --lanes 2
+node "$S/suite-grid.mjs" plan forest --trial built-B --levels 2.71 --select low-at2710-535,low-zoom-535 --rounds 2 --film 1
+```
+
+Planning prints page, pose, interval and PNG counts without launching a browser. The positional site list accepts comma-separated names, `core` for forest, dune, spaceport and dustport, or `all` for every site in [suite-plan.mjs](suite-plan.mjs). The separate `--suite` flag chooses coverage.
+
+| Option | What it changes |
+|---|---|
+| `--suite smoke` | Ground launch and low follow, wide and zoom at 0, 100 and 535 m/s |
+| `--suite core` | Default. Adds cockpit, close, far, overhead, reverse, drag, switching, orbit and return, plus selected high flights and Spaceport street views |
+| `--suite full` | Adds middle distance, holds, braking, high zoom, cockpit and orbital transitions, and Spaceport street zoom and drag |
+| `--levels 1.48,2.71,3.54` | Up to 32 distinct navigation levels from 1 to 4.64 with up to three decimals. Each adds a fixed view such as `low-at2710-100` |
+| `--select low-follow-100,low-zoom-535` | Filter the planned cases in their original order. All selected IDs must exist at every requested site |
+| `--steps 64 --warm 16` | Defaults. Use 8–160 intervals in multiples of eight and 4–160 warm frames. Each case includes pose zero |
+| `--width 1280` | 320–3072 pixels wide. Height rounds to 9/16 of width. The default 1280 × 720 stays native. Larger displays can adapt internal resolution |
+
+The space mission `raise` uses its own stationary `space-*` views. A level specifies a navigation setting. Check the recorded range, field of view and eye position for its actual effect. Level 2 follows the craft and level 3 reaches 5.8 km. The supplied trajectories cover scripted angles and turns.
+
+Moving cases sample a common surveyed path at 30 poses per scripted second. At rest the simulation clock stays fixed while the camera can still move. Changing the step count changes the distance flown and the rate of a scripted zoom. For more evidence keep the steps fixed and repeat the course.
+
+## Compare two builds
+
+First screen a small selection. Omit `--trial` for a single-build baseline. Set `--trial built-A` against `built-A` to measure false signals from repeat noise. For a candidate, the following pair of recordings uses 16 fresh browser launches and saves 528 screenshots.
+
+```sh
+set -- --trial built-B --headed --select low-follow-100,low-zoom-535 --steps 32 --rounds 2
+node "$S/suite.mjs" built-A forest timing "$@"
+node "$S/suite-report.mjs" timing
+node "$S/suite-board.mjs" timing --out board.html
+node "$S/suite-motion.mjs" timing
+node "$S/suite.mjs" built-A forest pictures "$@" --film 1
+node "$S/suite-qualify.mjs" timing pictures --out review --strict
+```
+
+Each round starts fresh browsers in A, B, B, A order. `--reverse` uses B, A, A, B. Adjacent pairs test both launch orders. `--rounds` accepts 1–12. Within one browser, `--passes` accepts 1–8 traversals and reverses case order every other pass. These revisit warm assets and remain separate results. Two passes cannot substitute for two independent rounds.
+
+Run timing and film serially on the same host. Match both builds, scorer revision, browser, schedule, steps and camera paths. Film aligns the temporal phase and reads final RGB. A stride of 1 records every pose. A stride of 8 records every eighth pose plus the endpoint and can miss a brief pop. For a standalone review use `node "$S/suite-film.mjs" pictures` and open `pictures/film/index.html`. Add `--baseline` for A-only film.
+
+For a separate diagnostic capture add `--work` for submissions and samples queries or `--screen` for projected triangle bins too. Combine either with `--film 8` to choose the sampling stride. These runs never supply timings. Subpixel geometry can still matter, and a passing draw query does not establish final visibility.
+
+## Read the results
+
+- `score.json` and `score.md` preserve launch, warm-up and per-case metrics. The board accepts several score files or folders. Check p95, worst interval, fraction of elapsed time beyond the 30 Hz allowance and readiness recovery alongside average FPS.
+- `motion.md` and `motion.json` split matched timings by increasing, decreasing or steady apparent scale using the actual projection and range. They report excess milliseconds per scripted second and the slowest 250 ms of scripted travel. Steady scale can include a turn. Keep first crossings and revisits separate.
+- A timing signal needs consistent direction, a mean change of at least 1 ms and a ratio beyond both 1.05× and the worst repeat spread. Spread over 1.20× makes the comparison inconclusive. A faster mean with a tail regression can be `mixed`. Identical build content produces a `control` signal only. These are screening rules.
+- `review/report.md`, `review/summary.json` and `review/film/index.html` combine fresh scores and registered images. Inspect the worst spatial and temporal crops. The film screen compares full frames, overlapping 8 × 8 and 16 × 16 patches and local edges against repeats. A clear result covers only the recorded views.
+- Qualification needs distinct builds, at least two rounds, a faster timing screen, full matched film, ready scenery and no unresolved warnings or tail vetoes. More intervals over 100 ms, a severe hitch, higher p95 or over five percentage points more late time can veto a win.
+- Screenshot readbacks give workers extra time. Review can trigger on a single pose if the same build differs between timing and film by at least half the larger count and at least 64 branches or 8,192 cards. A fourfold change in local ground spacing also triggers review. These counters alone cannot establish a visual change.
+
+## Split across machines
+
+```sh
+node "$S/suite-grid.mjs" run built-A core lane1 --trial built-B --headed --suite smoke --lane 1/2
+node "$S/suite-grid.mjs" run built-A core lane2 --trial built-B --headed --suite smoke --lane 2/2
+node "$S/suite-grid.mjs" report lane1 lane2 --out combined
+```
+
+Give each runner one indexed lane and the same plan and build contents. Planning uses `--lanes N`, recording uses `--lane I/N`. By default a group holds one world. Optional `--size 6` limits the number of cases before passes per group while keeping each camera's speed sweep intact. Use zero or at least three. Choose at most 64 lanes and no more lanes than groups.
+
+Open `combined/index.html` or `coverage.md`. A missing group or failed launch invalidates its comparison. Separate per-build availability shows clean launches, context losses and absolute targets only where all required repeats completed. Keep hosts separate. The 30 and 60 Hz screens require every tested repeat to meet the respective p95 budget and have no interval above 100 ms. For qualification use matching group folders containing `manifest.json` from separate timing and film lanes.
+
+## Automation
+
+| Command | Nonzero exit conditions beyond usage or file errors |
+|---|---|
+| `suite.mjs`, `suite-grid.mjs run` | Recording failure. Grid runs also check for invalid scores |
+| `suite-report.mjs`, `suite-grid.mjs report` | Invalid cases. `--strict` also rejects review, slower and mixed cases. Strict grid reports additionally reject a changed scorer |
+| `suite-motion.mjs` | No eligible matched cases or an invalid withheld case |
+| `suite-film.mjs` | Invalid or changed images. Review still requires inspection |
+| `suite-qualify.mjs` | Errors, invalid evidence, visual changes or regression risk. `--strict` requires every case to qualify. Use `--inspect` separately for historical inventories |
+
+A successful score command can include inconclusive comparisons or miss both frame targets. Check `coverage.json` for absolute targets. Validate live responsiveness separately with `node "$S/suite-live.mjs" live.json A1 B1 B2 A2` on four compatible native-entry or live recordings in launch order. Read the JSON result even when the command succeeds.

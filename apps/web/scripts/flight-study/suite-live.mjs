@@ -84,18 +84,23 @@ export function scoreLive(host,raw){
       changed.ms-e.ms===wall.wheel[i].responseMs,'Wheel did not change actual lens')
   }
   const gaps=[],states=[{t:0,xyz:[...b.focus,b.altitude]}],moving=[]
-  // Both wheels stay on the exterior segment of dolly(). Check the
-  // rendered optics as well as the route values on every submission.
+  // Reversal uses the current level if the previous gesture is still
+  // easing out (navigation.scroll). This can cross below level 2. Keep
+  // these measurements for diagnosis without claiming a matched sweep.
   const radius=site==='forest' ? 56 : 61,fov=site==='forest' ? .82 : .75
+  const near=Math.max(18,.335*radius),reversed=Math.min(back.level,back.dest)-160/2190
   let prior=start
   for(const [i,f] of [b,...frames].entries()){
+    const range=f.level<=2?near*(radius/near)**Math.max(0,(f.level-1.72)/.28):radius*(5800/radius)**(f.level-2)
+    const u=Math.max(0,Math.min(1,(f.level-1.21)/.79))
+    const expected=f.ms<out.ms?2:f.ms<back.ms?2+160/2190:reversed
     need(f.active&&f.whole&&f.covered&&f.lighting&&f.calls>0&&f.lensReady&&
       f.rate==='1'&&!f.impact&&f.cam==='track'&&f.view==='flight'&&
       (!i||f.running&&f.status!=='Paused')&&(site!=='city'||f.port&&f.portShare>=1)&&
       same(f.output,size)&&same(f.render,size)&&vector(f.focus,2)&&vector(f.eye,3)&&
       [f.t,f.ms,f.altitude,f.level,f.dest,f.range,f.fov].every(finite)&&
-      Math.abs(f.fov-fov)<1e-5&&Math.abs(f.range-radius*(5800/radius)**(f.level-2))<.01&&
-      f.level>=2&&f.level<=2.074&&f.dest>=2&&f.dest<=2.074,
+      Math.abs(f.fov-(1.08+(fov-1.08)*u*u*(3-2*u)))<1e-5&&Math.abs(f.range-range)<.01&&
+      Math.abs(f.dest-expected)<1e-6&&f.level>=reversed-1e-6&&f.level<=2+160/2190+1e-6,
       'Invalid scene, camera or native resolution at frame '+(i-1))
     if(!i)continue
     gaps.push(f.ms-prior)
@@ -110,10 +115,11 @@ export function scoreLive(host,raw){
     }
   }
   const final=inside.at(-1),seconds=duration/1000
-  need(Math.abs(final.level-2)<.001&&Math.abs(final.dest-2)<.001,'Incomplete return to ship')
   const launchKey={mode,site,query,launch,warm,duration,modes:host.modes,entryKey,
     initial:[b.focus,b.altitude,b.eye,b.range,b.fov,b.velocity],course:entry?hash(l.route.points):null}
   const summary={duration,elapsedMs:prior-start,overrunMs:prior-end,firstMs:gaps[0],
+    zoom:{outTarget:back.dest,reached:back.level,returnTarget:reversed,last:final.level,
+      complete:Math.abs(back.level-back.dest)<.001&&Math.abs(final.level-2)<.001&&Math.abs(final.dest-2)<.001},
     updates:inside.length,submissionsPerSecond:wall.updatesPerSecond,
     advancingPerSecond:wall.advancingUpdates/seconds,movingPerSecond:moving.length/seconds,
     slowestMotionMs:Math.max(...[...moving,end].map((ms,i)=>ms-(moving[i-1]??start))),
@@ -157,6 +163,7 @@ export function pairedLive(rows){
   if(a.buildId!==d.buildId||b.buildId!==c.buildId)return {status:'unmatched builds'}
   const result={path,provenance:'matched build and live scorer digests, host order and distinct run IDs'}
   if(a.buildId===b.buildId)return {...result,status:'same build control'}
+  if(rows.some(r=>!r.summary.zoom?.complete))return {...result,status:'incomplete zoom return'}
   if(path.maxM>1)return {...result,status:'trajectory mismatch'}
   if(rows.some(r=>r.summary.metres<10))return {...result,status:'near-stationary'}
   const spread={}
@@ -188,7 +195,7 @@ export function reportLive(folders){
     }catch(e){return {order:names[i],folder,failure:String(e.message)}}
   })
   return {scorerId:scorer,scope:'Native pilot, trusted input and renderer submissions. No display timings or image equivalence. ABBA compares build contents in nonoverlapping host time order (epoch ms). Legacy or stale scorer data is archival only. The final gap through the boundary submission counts in p95 and maximum. Rates and progress credit only submissions by the fixed deadline. Missed slots wait until the next real submission.',
-    rules:'Require four distinct recordings on matched hardware, browser, scene and route. At equal pilot time the 3D path must stay within 1 m. Runs with less than 10 m net travel are treated as near-stationary. Every trial rate must beat every baseline rate beyond the larger repeat spread. Neither pair may increase p95 or missed slots, lose over 0.01 simulation pace or lose over 1 m travel. Pilot and camera latencies reported separately.',
+    rules:'Require four distinct recordings on matched hardware, browser, scene and route. Both wheel movements must finish within 0.001 lens levels of their intended stops. At equal pilot time the 3D path must stay within 1 m. Runs with less than 10 m net travel are treated as near-stationary. Every trial rate must beat every baseline rate beyond the larger repeat spread. Neither pair may increase p95 or missed slots, lose over 0.01 simulation pace or lose over 1 m travel. Pilot and camera latencies reported separately.',
     result:pairedLive(rows),rows:rows.map(({states,...row})=>row)}
 }
 

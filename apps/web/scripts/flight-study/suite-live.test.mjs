@@ -54,6 +54,32 @@ function recalculate(l){
 }
 const group=options=>[0,1,2,3].map(i=>scoreLive(...recording(i,options)))
 
+test('reversing an unfinished scroll is valid input but a different sweep',()=>{
+  const rows=group(),[h,l]=recording(1)
+  const [,out,back]=l.events
+  back.level=2.041
+  const target=back.level-160/2190
+  for(const f of l.frames){
+    if(f.ms<out.ms)continue
+    if(f.ms<back.ms){
+      f.level=back.level
+      f.range=56*(5800/56)**(f.level-2)
+    }else{
+      f.dest=f.level=target
+      f.range=(.335*56)*(1/.335)**((target-1.72)/.28)
+      const u=(target-1.21)/.79
+      f.fov=1.08-.26*u*u*(3-2*u)
+    }
+    f.eye[0]=-f.range
+  }
+  recalculate(l)
+  rows[1]=scoreLive(h,l)
+  assert.equal(rows[1].summary.zoom.returnTarget,target)
+  assert.equal(pairedLive(rows).status,'incomplete zoom return')
+  l.frames.at(-1).fov=.82
+  assert.throws(()=>scoreLive(h,l),/camera/)
+})
+
 test('both entry and live recordings recompute the same measured window',()=>{
   for(const entry of [true,false]){
     const rows=group({entry})

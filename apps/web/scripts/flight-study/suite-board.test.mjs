@@ -191,6 +191,21 @@ test('same-build signals stay diagnostic even when an old screen labeled them fa
   assert.equal(boardData([score])[0].rows[0].status,'invalid')
 })
 
+test('a broken reference vetoes the paired claim and preserves complete trial-only measurements',()=>{
+  const s=sample(),row=s.rows[0]
+  s.launches[0].errors=['Context lost']
+  s.byBuild=['A','B'].map(arm=>({arm,expected:2,cases:[{id:row.id,pass:row.pass,status:'measured'}]}))
+  const p=page(boardHTML([s]))
+  assert.match(p.reliability.textContent,/A 1\/2 clean · B 2\/2 clean/)
+  assert.match(p.matrix.innerHTML,/Withheld/)
+  assert.doesNotMatch(p.matrix.innerHTML,/31\.3/)
+  assert.doesNotMatch(p.each.innerHTML,/A alone/)
+  assert.match(p.each.innerHTML,/B alone · 1 ready case ·/)
+  assert.match(p.each.innerHTML,/31\.3 \/ 31\.3/)
+  s.launches[2].errors=['Context lost']
+  assert.equal(page(boardHTML([s])).solo.hidden,true)
+})
+
 test('custom lens levels retain all digits, and lower frame time with a higher p95 is explicit',()=>{
   const score=sample()
   const views=['at2710','at2711','seam','brake','aloft','hold']

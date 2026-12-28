@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { observePilot, pilotEvidence } from './wall-live.mjs'
+import { observePilot, pilotEvidence, runLive } from './wall-live.mjs'
+
+test('a context loss while opening aborts before sending play or waiting on the timeout',async()=>{
+  const room={window:{__live:{armed:false,errors:['WebGL context lost'],frames:[]}}}
+  let waited=0
+  const page={
+    on(){},addInitScript(){},goto(){},
+    waitForFunction(fn,key){waited++;assert.equal(!!runInNewContext('('+fn+')(key)',{...room,key}),true)},
+    async evaluate(fn,key){return runInNewContext('('+fn+')(key)',{...room,key})}
+  }
+  const result=await runLive({page,url:'fixture',site:'forest',duration:4000,timeout:600000,warm:16})
+  assert.equal(waited,1)
+  assert.match(result.errors.join(' '),/Failed before armed.*WebGL context lost/)
+})
 
 function trace() {
   return { start:100, before:{t:0}, errors:[],

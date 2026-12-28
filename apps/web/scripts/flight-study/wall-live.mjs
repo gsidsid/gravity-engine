@@ -151,7 +151,13 @@ export function liveEvidence(log,duration,mission){
 
 export async function runLive({page,url,site,duration,timeout,warm,probe,terminal,onArmed,onDone}){
   const query={forest:'forest&day=7',city:'spaceport',dune:'dune'}[site]
-  const errors=[],fail=e=>{errors.push(String(e).slice(0,400))}
+  const errors=[],fail=e=>{if(errors.length<16)errors.push(String(e).slice(0,400))}
+  // A reset may stop the rendering observer permanently. Preserve the
+  // original failure, then proceed to the next independent launch.
+  const until=async key=>{
+    await page.waitForFunction(k=>window.__live[k]||window.__live.errors.length,key,{timeout})
+    if(!await page.evaluate(k=>!!window.__live[k]&&!window.__live.errors.length,key))throw Error('Failed before '+key)
+  }
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
   try{
@@ -169,7 +175,7 @@ export async function runLive({page,url,site,duration,timeout,warm,probe,termina
       await page.addInitScript({content:'('+recordCuts.toString()+')('+JSON.stringify([probe])+',{native:true})'})
     }
     await page.goto(url+'/sandbox.html?flight='+query,{waitUntil:'domcontentloaded',timeout})
-    await page.waitForFunction(()=>window.__live.armed,null,{timeout})
+    await until('armed')
     await page.mouse.move(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]))
     if(onArmed)await onArmed()
     await page.keyboard.press('KeyP')
@@ -178,7 +184,7 @@ export async function runLive({page,url,site,duration,timeout,warm,probe,termina
       await wait(Math.max(0,fraction*duration-(performance.now()-base)))
       await page.mouse.wheel(0,dy)
     }
-    await page.waitForFunction(()=>window.__live.done,null,{timeout})
+    await until('done')
     if(onDone)await onDone()
   }catch(e){fail(e)}
   const data=await page.evaluate(()=>window.__live).catch(fail)

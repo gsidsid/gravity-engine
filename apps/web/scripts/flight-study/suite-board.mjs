@@ -82,6 +82,19 @@ export function boardData(scores){
       const view=typeof r.view==='string'&&/^at\d{4}$/.test(r.view)?r.view:member(r.view,views)
       const input=Array.isArray(r.blocks)?r.blocks:[], refs=input.map(b=>byKey.get(b.key))
       const blocks=input.map((b,k)=>block(b,refs[k]))
+      // The grid reader separately matches all the same-build paths.
+      // Expose their absolute cost without weakening the original result.
+      const available=[]
+      for(const arm of ['A','B']){
+        const single=score.byBuild?.find?.(x=>x.arm===arm)
+        const child=single?.cases?.[i],repeats=blocks.filter(b=>b.arm===arm)
+        const members=launches.filter(l=>l.arm===arm&&l.site===site)
+        if(child?.status!=='measured'||child.id!==r.id||child.pass!==r.pass||!members.length||
+          members.length!==single.expected||members.length!==repeats.length||
+          !members.every(l=>!l.errors&&l.id&&l.host&&l.host===members[0].host&&l.id===members[0].id)||
+          !members.every(l=>repeats.some(b=>b.run===l.run&&b.eligible&&!b.errors&&valid(b.cost))))continue
+        available.push(arm)
+      }
       const issues=[],candidate=r.comparison
       let status=member(r.status,statuses,'invalid'),reference=null,trial=null,change=null,signal=null
       if(issueCount(r.errors))issues.push(issueCount(r.errors)+' recorded errors')
@@ -119,7 +132,7 @@ export function boardData(scores){
           status='invalid';issues.push('Incomplete baseline')
         }else if(blocks.length===1)reference=blocks[0].cost
       }
-      return {i,site,route,view,pass:integer(r.pass),speed:integer(r.speed),status,reference,trial,change,signal,blocks,issues,
+      return {i,site,route,view,pass:integer(r.pass),speed:integer(r.speed),status,reference,trial,change,signal,blocks,issues,available,
         split:!!trial&&change<0&&trial.p95>reference.p95,
         noise:trial?num(candidate.worstDrift):null,tail:!!trial&&candidate.tailRegression===true,
         visual:Array.isArray(r.visual)?r.visual.map(v=>member(v,['clear','changed','invalid','review','uncertain'],'unverified')):[]}
@@ -239,6 +252,8 @@ function show(jobs,together,combine){
     $('launches').innerHTML=table(['Run','World','Host','Build','Output','First s','Port s','Scenery s','Ready s','Replay s','Plan ms','Cases'],job.launches.map(l=>
       tr([runName(l),name(l.site),l.host?'H'+l.host:'—',l.id??'—',l.size??'—',...[l.first,l.port,l.scenery,l.ready,l.readyView].map(seconds),number(l.plan),l.errors?'Failed':l.cases??'—'])))
     $('start').textContent='Initial loading · '+job.launches.length+' launches'
+    const clean=['A','B'].map(a=>job.launches.filter(l=>l.arm===a)).filter(arr=>arr.length)
+    $('reliability').textContent=clean.map(arr=>arr[0].arm+' '+arr.filter(l=>!l.errors).length+'/'+arr.length+' clean').join(' · ')
     for(const key of filters){
       const list=[...new Set(job.rows.map(r=>r[key]).filter(v=>v!==null))]
       select(key,key==='speed'?list.sort((a,b)=>a-b):list.sort(),{site:'All worlds',route:'All routes',view:'All cameras',speed:'All speeds',status:'All statuses'}[key])
@@ -255,8 +270,26 @@ function show(jobs,together,combine){
       <span>${badge(r.status)} <b>${b?pct(r.change,true):''}</b></span>${body}
       ${r.signal?'<small>A/A signal · '+r.signal+'</small>':''}${r.split?'<small class="split">'+split(r)+'</small>':''}</button>`
   }
+  function reliability(rows){
+    const lines=[]
+    for(const arm of ['A','B']){
+      const subset=rows.filter(r=>r.available.includes(arm))
+      if(!subset.length)continue
+      const runs=r=>r.blocks.filter(b=>b.arm===arm)
+      const passes=hz=>subset.filter(r=>runs(r).every(b=>b.cost.p95<=1000/hz&&b.cost.worst<=100)).length
+      const fields=bs=>['fps','p95','worst'].map(k=>bs.map(b=>number(b.cost[k])).join(' / '))
+      lines.push('<h3>'+arm+' alone · '+subset.length+' ready case'+(subset.length===1?'':'s')+' · '+passes(30)+' at 30 Hz · '+passes(60)+' at 60 Hz</h3>')
+      lines.push(table(['Case','Host','FPS','p95 ms','Worst ms'],subset.map(r=>{
+        const t=runs(r)
+        return tr(['<button '+stamp(r)+'>'+title(r)+'</button>','H'+job.launches[t[0].run-1].host,...fields(t)])
+      })))
+    }
+    $('solo').hidden=!lines.length
+    $('each').innerHTML=lines.join('')
+  }
   function render(){
     const rows=job.rows.filter(r=>filters.every(k=>!$(k).value||String(r[k])===$(k).value))
+    reliability(rows)
     const measured=rows.flatMap(r=>r.blocks.filter(b=>b.cost&&b.eligible&&r.status!=='invalid').map(b=>({r,b})))
     const extreme=(label,k,fmt)=>{
       const top=measured.filter(x=>x.b.cost[k]!=null).sort((x,y)=>y.b.cost[k]-x.b.cost[k])[0]
@@ -320,7 +353,7 @@ header{margin-bottom:16px}.eyebrow{font-size:12px;letter-spacing:.15em;text-tran
 #host{font-size:14px;border-left:2px solid #407676;padding-left:14px;margin:8px 0 23px}
 #host div+div{margin-top:8px}#host b{color:var(--mint);margin-right:8px}
 #targets,.trace{display:flex;gap:6px 22px;flex-wrap:wrap;color:var(--muted);font-size:14px}
-#targets b{color:var(--mint)}.trace{font-size:13px;margin-top:6px}
+#targets b{color:var(--ink)}.trace{font-size:13px;margin-top:6px}
 .profile{display:block;width:100%;max-height:140px;margin:4px auto 8px;background:#0b1521;border-radius:5px}
 .profile rect:hover{fill:#99c7ff22}
 select,button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none}button,select{background:#162637;border:1px solid #384c64;border-radius:8px;padding:8px 13px}
@@ -334,6 +367,16 @@ header label{width:min(100%,440px)}.filters{display:grid;grid-template-columns:r
 .metric strong small,.cell strong small{display:inline;font-weight:400;letter-spacing:0}
 .metric small{overflow-wrap:anywhere}
 details{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:12px 0 22px}
+.panels{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px}
+.panels details{margin:0;padding:8px 12px;max-width:100%;font-size:14px}
+.panels details[open]{width:100%;order:1}
+.panels .scroll{max-height:56vh}#reliability{font-weight:400;margin-left:6px;color:var(--muted)}
+#each .scroll{margin-top:8px}#each h3{font-size:15px}
+@media(min-width:891px){
+main{padding-top:18px}h1{font-size:31px}header{margin-bottom:8px}
+#host{margin:8px 0 12px}#host small{display:inline;margin-left:8px}
+#overview{margin:12px 0}.metric{padding:10px 13px}.metric strong{font-size:23px}
+}
 summary{cursor:pointer;font-weight:600;color:#c8daea}details p{font-size:14px}
 .scroll{overflow:auto;border-radius:10px;border:1px solid var(--line);background:#101b29}
 table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;font-size:14px}
@@ -377,13 +420,16 @@ export function boardHTML(scores,{together=false}={}){
 </section>
 <div id="overview"></div>
 <div id="targets"></div>
-<p>Each trial repeat must meet the p95 target without a gap over 100 ms. For baselines and same-build controls all repeats count.</p>
-<details id="startup"><summary id="start">Initial loading</summary><p>Seconds since navigation for every launch in this job. Route planning is measured separately in milliseconds.</p><div id="launches"></div></details>
+<section class="panels">
+<details id="startup"><summary><span id="start">Initial loading</span><span id="reliability"></span></summary><p>Seconds since navigation for every launch in the recording. Route planning is measured separately in milliseconds.</p><div id="launches"></div></details>
+<details id="solo"><summary>Each build separately</summary><p>Only cases with every repeat of the same build ready and matched appear here. A failed reference blocks a comparison. You can still see whether the trial itself met a frame budget. Repeats are in launch order.</p><div id="each"></div></details>
 <details><summary>Slowest intervals</summary><p>Up to five eligible runs with the longest single frame interval in the selection. Late count uses the 30 Hz budget.</p><div id="hitches"></div></details>
+</section>
 <div class="bar"><h2>Camera and speed</h2><small id="count" aria-live="polite"></small></div>
-<p>Open a cell for individual runs. FPS reads A → B. Change is frame time, so negative is faster. The smaller figures show B, or A for a single baseline.</p>
+<p>Open a cell for the camera trace. FPS reads A → B. Negative frame-time changes are faster.</p>
 <div id="matrix"></div>
 <details open><summary>How to read the results</summary>
+<p>Each trial repeat must meet the p95 target without a gap over 100 ms. For baselines and same-build controls all repeats count.</p>
 <p><b>A</b> is the reference. <b>B</b> is the trial. Changes use the scorer’s matched frame-time ratio. Runs stay in recorded order. The same machine label means matching recorded hardware and browser settings, which cannot establish physical host identity.</p>
 <p><b>p95</b> is the 95th percentile of frame intervals, in milliseconds. For a comparison the scorer reports the median of each arm’s p95 values. <b>30 Hz late</b> is the share of time beyond the 33.33 ms budget per interval. The two worst-case cards use individual eligible runs in the filter. Longest launch follows the world filter.</p>
 <p><b>Faster</b> and <b>slower</b> are screening signals. <b>Mixed</b> flags a tail regression. <b>Inconclusive</b> includes noise and disagreement. <b>Review</b> and <b>invalid</b> withhold comparisons. <b>Diagnostic</b> runs can include image readbacks or draw queries. Independent baselines stay separate. A dash marks missing data.</p>

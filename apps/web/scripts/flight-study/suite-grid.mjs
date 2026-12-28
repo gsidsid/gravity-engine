@@ -213,7 +213,8 @@ export function publish(data,out){
   const totals=report.coverage
   mkdirSync(out)
   save(out,'coverage',report)
-  writeFileSync(join(out,'index.html'),boardHTML(pages.map(p=>p.result),{together:true}))
+  const scores=pages.map(({result,byBuild})=>({...result,byBuild}))
+  writeFileSync(join(out,'index.html'),boardHTML(scores,{together:true}))
   const lines=['# Flight coverage','',
     '[Inspect cameras, speeds and loading](index.html) · [Machine-readable coverage](coverage.json)','',
     totals.usable+' usable timing cases out of '+totals.scheduled+' scheduled. Each pass counts separately.',
@@ -227,7 +228,7 @@ export function publish(data,out){
     const sum=key=>list.reduce((n,x)=>n+(x?.[key]??0),0)
     const times=values=>values.map(x=>x.toFixed(1)).join(' / ')||'—'
     lines.push('','## '+arm+' alone · '+builds[arm].slice(0,12),'',
-      sum('complete')+' of '+planned*pages.length+' launches completed cleanly. '+sum('failedContexts')+' recorded graphics losses. '+
+      sum('complete')+' of '+planned*pages.length+' launches completed cleanly. '+sum('failedContexts')+' recorded graphics '+(sum('failedContexts')===1?'loss. ':'losses. ')+
       sum('measured')+' cases have every repeat ready. '+sum('at30')+' meet 30 Hz and '+sum('at60')+' meet 60 Hz.','',
       'These figures describe this build alone. Only the paired screen can compare builds. Each group lists time to control for clean launches. A failed launch withholds every case in that group.','',
       '| Group | Clean launches | Ready seconds | Measured cases | 30 Hz | 60 Hz |','|---|---:|---|---:|---:|---:|')

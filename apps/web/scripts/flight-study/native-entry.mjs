@@ -286,7 +286,7 @@ export function courseEvidence({route,before,frames,start,errors}){
 
 export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,onDone,crosswind=false}={}){
   if(typeof crosswind!=='boolean'||crosswind&&site!=='city')throw Error('Crosswind entry requires city')
-  const query=queries[site],errors=[],fail=e=>errors.push(String(e).slice(0,400))
+  const query=queries[site],errors=[],fail=e=>{if(errors.length<16)errors.push(String(e).slice(0,400))}
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
   // At smoke-test sizes the bottom of the vertical menu lies below the

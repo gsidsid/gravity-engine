@@ -3,6 +3,10 @@
 // observe = no GPU marker, fence = normal draws, zero = same markers and
 // draw arguments except counts are zero in measured frames only. The latter
 // cannot establish image quality, gameplay timing or a safe shipping change.
+// Optional SUITE_STONE=observe fingerprints the alpha and opaque boulder
+// programs. shade/rock/both defer only their WebGL draws for SUITE_STONE_DELAY
+// replay frames after first use. second defers only the second alpha target.
+// All of these preserve compilation, binding and the ordinary streaming work.
 import {registerHooks} from 'node:module'
 import {appendFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -15,14 +19,98 @@ if(!['none','reflection','contact','tiled','primary','secondary','other','land',
 if(cut!=='none'&&(process.env.SUITE_PROGRESS_GL==='0'||arm==='zero'))throw Error('Select one intervention')
 const options={arm,cut,detail:process.env.SUITE_PROGRESS_GL!=='0',
   only:(process.env.SUITE_PROGRESS_ONLY??'').split(',').filter(Boolean),tag:'[suite-progress] '}
+if(process.env.SUITE_STONE){
+  const mode=process.env.SUITE_STONE,delay=Number(process.env.SUITE_STONE_DELAY??48)
+  if(!['observe','shade','rock','both','second'].includes(mode)||!Number.isSafeInteger(delay)||delay<0)
+    throw Error('Expected SUITE_STONE=observe|shade|rock|both|second and a nonnegative SUITE_STONE_DELAY')
+  if(!options.detail||arm==='zero'||!['none','retain'].includes(cut)||options.only.length)
+    throw Error('Use the stone probe with full GL tracing and no other submission cuts')
+  options.stone={mode,delay}
+}
 const summaryNote='A fence bounds completion of all prior work. Its first timeout and first successful poll are observations on the browser thread, not GPU timings. CPU spans include driver waits. Zero removes draw counts only, and preserves clears, copies, shader preparation and uploads.'
 
-function progressPage({arm,cut,detail,only,tag}){
+// Runs only in a disposable study page. A length match alone can report
+// an unexpected candidate, never exclude its draw. Match both shader stages
+// and Babylon's drawing mesh so a rebuilt scene cannot silently cut a
+// different shader or treat an unrelated alpha pass as this one.
+export function stoneProbe({mode,delay},emit){
+  const sources=new WeakMap(),starts=new Map()
+  let mesh,watching=false
+  function watch(scene){
+    if(watching)return
+    const m=scene.meshes.find(x=>x.getClassName?.()==='Mesh')
+    if(!m)return
+    const proto=Object.getPrototypeOf(m),draw=proto._draw
+    if(typeof draw!=='function')throw Error('Missing Babylon Mesh._draw')
+    proto._draw=function(...args){
+      const previous=mesh
+      mesh=this
+      try{return draw.apply(this,args)}
+      finally{mesh=previous}
+    }
+    watching=true
+  }
+  function source(shader,code){
+    if(shader&&([8943,963,9884,15992].includes(code.length)||code.includes('stoneShare')))sources.set(shader,code)
+  }
+  function attach(p,shader){
+    const code=sources.get(shader)
+    if(code)(p.parts??=[]).push(code)
+  }
+  function link(p){
+    if(!p.parts)return
+    const vs=p.parts.find(s=>s.includes('gl_Position')),fs=p.parts.find(s=>s!==vs)
+    if(!vs||!fs)return
+    const stone=vs.includes('stoneShare')&&vs.includes('Stone s=read()')&&fs.includes('retainStone()')
+    const role=stone&&vs.includes('depth=illumination.r')&&fs.includes('beam+.25')?'shade':
+      stone&&vs.includes('texelFetch(patches')&&fs.includes('rock_tone')?'rock':null
+    if(!role&&(vs.length!==8943||fs.length!==963))return
+    p.stone={role,targets:new Map(),uniforms:[]}
+    const identify=s=>{
+      let hash=2166136261
+      for(let i=0;i<s.length;i++)hash=Math.imul(hash^s.charCodeAt(i),16777619)
+      return {length:s.length,fnv32:(hash>>>0).toString(16),tail:s.slice(-260)}
+    }
+    emit('stoneProgram',{id:p.id,role,vertex:identify(vs),fragment:identify(fs)})
+  }
+  function attempt(p,frame,playing,framebuffer,count,work){
+    const {role,targets,uniforms}=p.stone
+    const material=mesh?.material?.name
+    const match=!!role&&material===(role==='shade'?'Shade of loose rock':'Loose rock')
+    let slot=targets.get(framebuffer)
+    if(!slot){
+      slot={ordinal:targets.size+1,held:0}
+      targets.set(framebuffer,slot)
+    }
+    const key=mode==='second'?'second':role
+    const eligible=match&&playing&&(mode==='both'||mode===role||mode==='second'&&role==='shade'&&slot.ordinal===2)
+    if(eligible&&!starts.has(key))starts.set(key,frame)
+    const block=eligible&&frame-starts.get(key)<delay
+    if(slot.block!==block||match!==slot.matched||playing!==slot.playing){
+      const tile=mesh?.metadata?.node
+      emit('stoneAttempt',{id:p.id,role,framebuffer,ordinal:slot.ordinal,playing,material,
+        mesh:mesh?.name,geometry:mesh?.geometry?.id,match,count,block,held:slot.held,
+        tile:match&&tile?[tile.level,tile.x,tile.z]:undefined,uniforms:slot.seen?undefined:uniforms})
+      slot.seen=true;slot.matched=match;slot.block=block;slot.playing=playing
+    }
+    if(block)slot.held++
+    work.stone??={}
+    const row=work.stone[role??'unknown']??={calls:0,indices:0,held:0,unconfirmed:0}
+    row.calls++;row.indices+=count
+    if(!match)row.unconfirmed++
+    if(block)row.held++
+    return block
+  }
+  return {watch,source,attach,link,attempt}
+}
+
+function progressPage({arm,cut,detail,only,tag,stone},stoneProbe){
   const now=()=>performance.now(),round=n=>Math.round(n*10)/10
   let gl,frame=0,active,omit=false,lost=false,previous,latestBeat=now(),printed=0
   const queue=[]
   const where=()=>({frame,phase:window.__matrix?.phase,cell:window.__matrix?.completed,i:active?.i})
   const emit=(event,fields={})=>console.debug(tag+JSON.stringify({event,ms:round(now()),...where(),...fields}))
+  const rocks=stone&&stoneProbe(stone,emit)
   function loss(reason,status){
     if(lost)return
     lost=true
@@ -119,6 +207,7 @@ function progressPage({arm,cut,detail,only,tag}){
       hook('bindFramebuffer',(fn,a)=>{if(a[0]!==gl.READ_FRAMEBUFFER)target=a[1];return fn(...a)})
       hook('shaderSource',(fn,a)=>{
         const code=a[1]
+        if(rocks)rocks.source(a[0],code)
         if(a[0])sources.set(a[0],{length:code.length,name:code.match(/#define SHADER_NAME\s+([^\n]+)/)?.[1]?.slice(0,100),
           flags:code.match(/^#define (TILED|CONTACT_GROUND|DUNE_TILE|ALPINE_TILE|THIN_INSTANCES|PORT_FACE)\b/gm)})
         return fn(...a)
@@ -128,12 +217,18 @@ function progressPage({arm,cut,detail,only,tag}){
           if(!programs.has(a[0]))programs.set(a[0],{id:obj(a[0]),shaders:[],uses:new Set()})
           const p=programs.get(a[0]),source=sources.get(a[1])
           p.shaders.push(source)
+          if(rocks)rocks.attach(p,a[1])
           if(source?.flags?.includes('#define CONTACT_GROUND'))p.kind='contact'
           else if(!p.kind&&source?.flags?.includes('#define TILED'))p.kind='tiled'
         }
         return fn(...a)
       })
       hook('useProgram',(fn,a)=>{program=programs.get(a[0]);return fn(...a)})
+      if(rocks)hook('getUniformLocation',(fn,a)=>{
+        const v=fn(...a)
+        if(v)programs.get(a[0])?.stone?.uniforms.push(a[1])
+        return v
+      })
       for(const name of ['compileShader','linkProgram','getProgramParameter','getShaderParameter','getProgramInfoLog']){
         hook(name,(fn,a)=>{
           const begin=now(),v=fn(...a),p=programs.get(a[0])
@@ -142,6 +237,7 @@ function progressPage({arm,cut,detail,only,tag}){
             work.links++
             if(p){p.link=begin;p.confirmed=false;p.uses.clear()}
             emit('link',{id:obj(a[0]),duration:round(now()-begin),shaders:p?.shaders})
+            if(rocks&&p)rocks.link(p)
           }else if(name==='getProgramParameter'&&a[1]===gl.LINK_STATUS&&(!v||p&&!p.confirmed)){
             emit('status',{id:obj(a[0]),linked:!!v,sinceLink:p?.link==null?null:round(now()-p.link)})
             if(p)p.confirmed=!!v
@@ -181,6 +277,12 @@ function progressPage({arm,cut,detail,only,tag}){
           reflected&&(cut==='secondary'||cut===kind||cut==='land'&&kind!=='other'))
         if(omit||exclude){a[at]=0;work.omitted++}
         if(!detail)return fn(...a)
+        // Omit the GL entry point entirely, since count zero can itself
+        // prepare a new pipeline. All earlier state changes stay intact.
+        if(rocks&&program?.stone&&count>0&&rocks.attempt(program,frame,!!active,obj(target),count,work)){
+          work.omitted++
+          return
+        }
         const begin=now(),v=fn(...a)
         watch(name,begin,()=>({count,omitted:omit||exclude,program:program?.id,framebuffer:obj(target)}))
         if(program&&a[at]){
@@ -223,6 +325,7 @@ function progressPage({arm,cut,detail,only,tag}){
   window.__progressAfter=(f,g,ms)=>{
     if(!gl)wrap(g)
     if(!world)watchScene(f.scene)
+    if(rocks)rocks.watch(f.scene)
     if(gl!==g)throw Error('Unexpected WebGL context')
     const slot=where(),land=f.planetScene
     const queued=queue.length
@@ -251,7 +354,7 @@ function progressPage({arm,cut,detail,only,tag}){
     clearInterval(timer)
     emit('end',{lost,unretired:queue.length,attached:!!gl})
   }
-  emit('start',{origin:performance.timeOrigin,wall:Date.now(),arm,detail,only,cut})
+  emit('start',{origin:performance.timeOrigin,wall:Date.now(),arm,detail,only,cut,stone})
 }
 
 function attach(page,out,o) {
@@ -302,7 +405,7 @@ function attach(page,out,o) {
     if(row.event==='loss'||row.event==='end'||row.event==='frame'&&row.frame%80===0)save()
   })
   page.once('close',()=>{clearInterval(ticker);save()})
-  return '('+progressPage.toString()+')('+JSON.stringify(options)+')'
+  return '('+progressPage.toString()+')('+JSON.stringify(options)+(options.stone?','+stoneProbe.toString():'')+')'
 }
 
 globalThis[Symbol.for('flight.progress')]=attach
