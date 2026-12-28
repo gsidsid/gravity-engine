@@ -1,3 +1,4 @@
+import { articles } from './maker'
 import { type V, mul, add } from '../../vessel/geometry'
 import { type Bench, sides, towards, gasket, soot, titanium, blackOxide, nickel, tube,
   bronze, fired, seal, cable } from './rigBench'
@@ -5,7 +6,8 @@ import { type Bench, sides, towards, gasket, soot, titanium, blackOxide, nickel,
 // Tangential scavenge duct beside a variable-pitch centrifugal intake.
 // The split fan ring is carried in a fork on machined shims. A trap
 // under the outer duct can be pulled without moving the impeller.
-export function intake({at,t,block,near,stud,union,pad,count,tint}:Bench) {
+export function intake({at,t,block,near,stud,union,pad,count}:Bench) {
+  const tint=articles[2].shell
   const x=-.173,y=2.024,z=.639,o=at(x,y,z),n=near?44:count
   for(const s of sides) {
     const a=x+s*.554

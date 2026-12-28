@@ -1,4 +1,4 @@
-name: Capital kerbcowlings study
+name: Capital kerbmaker study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,45 +32,27 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+      - name: Display
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Models
+          node tools/capital/dispatch/productLens.mjs 2>&1|tee product.txt
+      - name: Glass
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name SHEET=1 STRICT=1 node tools/capital/dispatch/coachwork.mjs 2>&1 |tee coachwork.txt
-      - name: Schedule
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/cabinetGlass.mjs 2>&1|tee pane.txt
+      - name: Types
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name STRICT=1 node tools/capital/dispatch/coachSeats.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee coachSeats.txt
-      - name: Paint
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium; PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1 |tee paint.txt;fi
-      - name: Windows
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/coachGlass.mjs coachGlass.jpg 2>&1 |tee coachGlass.txt;fi
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web | tee types.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcowlings-${{ matrix.mission }}
+          name: kerbmaker
           retention-days: 2
           path: |
-            *.jpg
             *.txt
+            *.jpg
