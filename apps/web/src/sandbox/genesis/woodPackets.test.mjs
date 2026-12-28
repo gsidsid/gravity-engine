@@ -91,20 +91,26 @@ test('separate surveys share limits, never addresses, and pinned values survive 
   assert.equal(small.get(0, tree), undefined)
 })
 
-function chart(t) {
+function chart(t, dense=false) {
   const engine = new NullEngine(), scene = new Scene(engine)
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => engine.createRawTexture(data, w, h, ...options)
-  const original = globalThis.Worker, jobs = new Map(), pending = [], uploads = []
+  const original = globalThis.Worker, jobs = new Map(), pending = [], uploads = [], goals = []
   globalThis.Worker = class {
     constructor(url) { jobs.set(url.pathname.split('/').at(-1), this) }
-    postMessage(q) { if (this === jobs.get('far.worker.ts') && q.trees.length) pending.push(q) }
+    postMessage(q) {
+      if (q.survey) goals.push(q.survey.limbs)
+      if (this === jobs.get('far.worker.ts') && q.trees.length) pending.push(q)
+    }
     terminate() {}
   }
   // Use the asynchronous branch survey path with deterministic selections.
   const trees = new Float32Array(4097 * 8)
   for (let i = 0; i <= 100; i++) trees.set([i, 0, 200, 14, 0, 0, .4, 8], i * 8)
+  if (dense) for (let i = 0; i < 2050; i++)
+    trees.set([i === 0 ? 60 : i === 2047 ? 61 : -1100-i, 0, 60, 14, 0, 0, .4, 0], i * 8)
   const mat = { setTexture(name, tex) { tex.getInternalTexture().label = name; return this } }
-  const view = woods(scene, [{x: 0, z: 192, yMin: 0, yMax: 16, trees}], new Mesh('Trees', scene), mat, () => mat, world)
+  const stands = [{x: 0, z: 192, yMin: 0, yMax: 16, trees}]
+  const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, world)
   engine.updateTextureData = (tex, data, x, y, width, height) => {
     if (tex.label === 'limbs' || tex.label === 'bodies') uploads.push({ kind: tex.label, data: data.slice(), x, y, width, height })
   }
@@ -123,8 +129,77 @@ function chart(t) {
     order.onmessage({ data: new Float32Array() })
   }
   function next() { worker.onmessage({ data: bake(pending.shift()) }) }
-  return { select, next, uploads, pending, trees, stats: view.stats, engine }
+  return { select, next, uploads, pending, trees, stats: view.stats, engine, view, stands, scene, mat, goals, worker }
 }
+
+// Only slots, not the tree generator, are under test. Reuse one immutable
+// limb packet for the synthetic stand. The shader roots are still per tree.
+function fullChart(t) {
+  const f = chart(t, true)
+  const sample = pack({...tree,species:0},world)
+  function fill(first, count) {
+    f.select(Array.from({length:count},(_,i)=>i+first),count)
+    while (f.pending.length) {
+      const {trees} = f.pending.shift()
+      f.worker.onmessage({data:{ids:trees.map(x=>x.id),grown:trees.map(()=>sample),ms:0}})
+    }
+    assert.equal(f.stats.waiting,0)
+  }
+  assert.deepEqual(f.goals,[1488])
+  assert.equal(f.stats.limbRoom,2048)
+  fill(0,1488)
+  fill(1488,560)
+  assert.equal(f.stats.branches,1)
+  const end = f.uploads.filter(r=>r.kind==='limbs').at(-1)
+  assert.equal(end.y+end.height,2048)
+  f.uploads.length=0
+  return {...f,fill}
+}
+
+test('plant count alone never expands a sparse branch atlas',t=>{
+  const f=chart(t)
+  assert.deepEqual(f.goals,[1488])
+  assert.equal(f.stats.limbRoom,1536)
+})
+
+test('recently drawn limbs survive a burst, still yield to selection and age out',t=>{
+  const f=fullChart(t)
+  // Tree 0 was shown, 1 was speculative, both have the same survey age.
+  f.fill(2048,1)
+  assert.equal(f.stats.branches,2)
+  assert.equal(f.uploads.find(r=>r.kind==='limbs').y,1)
+  f.view.hide([0])
+  for(let i=0;i<6;i++)f.select([],0)
+  f.uploads.length=0
+  f.fill(2049,1)
+  assert.equal(f.uploads.find(r=>r.kind==='limbs').y,0)
+})
+
+test('all hidden alternatives can be protected without stalling an admission',t=>{
+  const f=fullChart(t)
+  // Protect the other 1487 older slots. The more recent 560 slots are
+  // still evictable, but an earlier protected slot must never be chosen.
+  f.select([...Array.from({length:1487},(_,i)=>i+1),2048],1488)
+  assert.deepEqual(f.pending[0].trees.map(x=>x.id),[2048])
+  f.next()
+  assert.equal(f.uploads.find(r=>r.kind==='limbs').y,1488)
+  assert.equal(f.stats.waiting,0)
+})
+
+test('handoff to a sparse chart keeps the final live row and old texture stride',t=>{
+  const f=fullChart(t)
+  const next=[{...f.stands[0],trees:f.trees.slice(2047*8,2048*8)}]
+  const replacement=woods(f.scene,next,new Mesh('Next',f.scene),f.mat,()=>f.mat,
+    world,undefined,undefined,f.stands)
+  try {
+    f.view.dispose()
+    assert.equal(replacement.stats.limbRoom,2048)
+    assert.equal(replacement.stats.branches,1)
+    assert.equal(replacement.stats.bodies,1)
+    assert.deepEqual(f.uploads,[])
+    assert.equal(f.pending.length,0)
+  } finally { replacement.dispose() }
+})
 
 test('a burst after launch reaches both atlases before any new links are published', t => {
   const f = chart(t), order = [], {engine} = f

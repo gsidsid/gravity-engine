@@ -145,6 +145,13 @@ test('duplicate pending IDs and wrong packet bytes fail the study',()=>{
   assert.throws(()=>replay(trace(b),1))
 })
 
+test('replay accepts the final dense row but rejects an overflow',()=>{
+  const a=row(make(1),-1,2047)
+  assert.equal(replay(trace(batch(1,1,[a])),1).totals.zoom.writes,1)
+  a[8]=2048
+  assert.throws(()=>replay(trace(batch(1,1,[a])),1))
+})
+
 test('only previously evicted matching slots can reuse dormant GPU payloads',()=>{
   const a=row(make(1),0,0),b=row(make(2),0,-1)
   const c=row(make(3),-1,0)

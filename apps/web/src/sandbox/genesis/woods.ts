@@ -72,8 +72,8 @@ function addresses(old: readonly Stand[], next: readonly Stand[]) {
     return map[i]
   }
 }
-/** Trees made of branches held at once, and requests under way. */
-const limbRoom = 1536,
+/** Keep the original request ceiling independent of the physical atlas. */
+const branchRoom = 1536,
   batch = 24
 export const forest = (species: number, height: number) => wooded(species, height)
 
@@ -134,16 +134,6 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   claim(common)
   painted.setTexture('bodies', bodies).setTexture('habits', common)
   yield
-  const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
-  limbs.name = 'Woods • branches'
-  if (!source) claim(limbs)
-  const table = new Float32Array(limbRoom * 3 * 4)
-  const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
-  roots.name = 'Woods • roots'
-  claim(roots)
-  painted.setTexture('roots', roots)
-
-  yield
   // One card for each tree, in the order of the plant records.
   const first: number[] = []
   let total = 0
@@ -159,7 +149,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     places = new Float32Array(total * 4),
     spans = new Uint8Array(total),
     kind = new Uint8Array(total)
-  let copied = 0
+  let copied = 0, treesWithBranches = 0
   for (let i = 0; i < stands.length; i++) {
     const p = stands[i], { trees, bank } = p, start = first[i]
     const moving = p.advancing || p.added !== undefined
@@ -172,8 +162,10 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       if (moving) all_[k + 4] += 2 * rankTag(p, j - start)
       for (let c = 0; c < 4; c++) places[j * 4 + c] = all_[k + c]
       const species = all_[k + 7]
-      if (forest(species, all_[k + 3])) kind[j] = natives[species].form === 'boughs' ? 1 : 2
-      else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
+      if (forest(species, all_[k + 3])) {
+        kind[j] = natives[species].form === 'boughs' ? 1 : 2
+        treesWithBranches++
+      } else if (species >= firstGrown && natives[species]?.tree === false) spans[j] = shrubSpan(all_[k + 3], spread[species])
       else if (bank && bank[j - start]) spans[j] = reedSpan(bank[j - start])
       all_[k + 7] += dry(all_[k + 7], all_[k], all_[k + 2])
     }
@@ -183,6 +175,20 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       yield
     }
   }
+  yield
+  // A fast outbound zoom can evict an entire near view before the camera
+  // returns. Keep extra rows only where there are enough trees to evict.
+  // Inherited textures must retain both their dimensions and slot numbers.
+  const limbRoom = source?.near.id.length ?? (treesWithBranches > branchRoom ? 2048 : branchRoom)
+  const shownAt = limbRoom > branchRoom ? new Int32Array(limbRoom) : undefined
+  const limbs = source?.limbs ?? new RawTexture(null, most, limbRoom, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)
+  limbs.name = 'Woods • branches'
+  if (!source) claim(limbs)
+  const table = new Float32Array(limbRoom * 3 * 4)
+  const roots = new RawTexture(table, limbRoom, 3, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  roots.name = 'Woods • roots'
+  claim(roots)
+  painted.setTexture('roots', roots)
   yield
   const records = new RawTexture(all_, across * 2, rows, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   records.name = 'Woods • records'
@@ -206,7 +212,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const far = 3900
   // One byte per plant also stays on this thread for synchronous cuts.
   const plan: Survey = {
-    kind, bodies: bodyRoom - 200, limbs: limbRoom - 2 * batch,
+    kind, bodies: bodyRoom - 200, limbs: branchRoom - 2 * batch,
     stands: stands.map(({ x, z, yMin, yMax }, i) => ({ x, z, yMin, yMax, start: first[i], end: first[i + 1] ?? total })),
   }
   // A sparse survey can request its first branches immediately, without
@@ -215,7 +221,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
-  const approach = forwardFlight(), prioritize = branchPriority(limbRoom)
+  const approach = forwardFlight(), prioritize = branchPriority(branchRoom)
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
@@ -348,7 +354,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
     branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0,
-    atlasWrites: 0, atlasSlots: 0, atlasBytes: 0, prioritized: 0, atlasTransfers: 0 }
+    atlasWrites: 0, atlasSlots: 0, atlasBytes: 0, prioritized: 0, atlasTransfers: 0, limbRoom }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -379,10 +385,15 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       if (s.checked !== clock || !s.count) {
         s.checked = clock
         s.count = 0
-        let oldest = clock
+        // A selected address is always protected. Among the rest, prefer
+        // evicting speculative branches over those shown in the last six
+        // surveys. Even a recently shown row can yield to current demand.
+        const recent = at && shownAt
+        let oldest = 2 * clock
         for (let i = s.used.length - 1; i >= 0; i--) {
-          const age = s.used[i]
-          if (age >= clock || age > oldest) continue
+          if (s.used[i] >= clock) continue
+          const age = s.used[i] + (recent && recent[i] && clock - recent[i] <= 6 ? clock : 0)
+          if (age > oldest) continue
           if (age < oldest) {
             s.count = 0
             oldest = age
@@ -395,6 +406,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       s.of.delete(s.id[slot])
       if (at === 0) mark(s.id[slot], 0, 0)
     }
+    if (at && shownAt) shownAt[slot] = 0
     s.id[slot] = id
     s.used[slot] = clock
     s.of.set(id, slot)
@@ -606,6 +618,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
         ring.nearest2 = Math.min(ring.nearest2, horizontal2)
         if (mayShowWood(table[4 * limbRoom + k + 3])) ring.wood2 = Math.min(ring.wood2, horizontal2)
       }
+      if (shownAt) shownAt[slot] = clock
       visible.add(id)
       // Fronds use the original flag. A bough names its live root so the
       // crown can read the exact same arrival frame as its leaf sprays.

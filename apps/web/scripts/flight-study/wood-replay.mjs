@@ -102,7 +102,7 @@ function strips(b,t){
   for(let i=0;i<limbs.length;){
     let j=i,wide=0
     do{
-      assert.ok(limbs[j][0]<1536&&limbs[j][0]!==limbs[j-1]?.[0])
+      assert.ok(Number.isInteger(limbs[j][0])&&limbs[j][0]<2048&&limbs[j][0]!==limbs[j-1]?.[0])
       wide=Math.max(wide,limbs[j++][1])
     }while(j<limbs.length&&limbs[j][0]===limbs[j-1][0]+1)
     t.strips++

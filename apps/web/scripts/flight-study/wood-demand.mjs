@@ -26,9 +26,11 @@ import {pack} from '../../src/sandbox/genesis/far.ts'
 const [dir,out]=process.argv.slice(2)
 assert.ok(dir&&out)
 const read=name=>JSON.parse(readFileSync(join(dir,name+'.json')))
-const service=process.argv.includes('--service')?await import('./wood-service.mjs'):null
+const retention=process.argv.includes('--retention')
+assert.ok(!retention||!process.argv.includes('--backlog'))
+const service=retention||process.argv.includes('--service')?await import('./wood-service.mjs'):null
 const traffic=service&&!existsSync(join(dir,'wood.json'))?null:read('wood')
-const routes=(traffic?['timed','zoom']:['pictures','zoomPictures']).map(read)
+const routes=(traffic||retention&&existsSync(join(dir,'timed.json'))?['timed','zoom']:['pictures','zoomPictures']).map(read)
 if(traffic)assert.deepEqual(traffic.errors,[])
 for(const route of routes)assert.ok(route.query==='forest&day=7'&&route.frames.length===route.steps+1&&!route.errors.length)
 initSync({module:readFileSync('src/pkg/gravity_bg.wasm')})
@@ -40,9 +42,9 @@ const {step,half,rows}=seating
 land.seat={step,...unseat(ground_seat(key,step/8,half,0,rows,...at))}
 const {patches}=scatter(land,grid(land).climate)
 assert.ok(patches.length)
-// Fail on drift. Instrument this process only. The sole treatment changes
-// which misses enter ask(), preserving all resident protection in survey().
-let native=false
+// Fail on drift. Instrument this process only. Retention tests slot eviction
+// and physical capacity separately from reordering and never widen a survey.
+let native=false,retained=false
 const hooks=registerHooks({
   resolve(name,context,next){
     if(context.parentURL?.includes('/src/sandbox/')){
@@ -59,6 +61,30 @@ const hooks=registerHooks({
     const add=(text,extra)=>{
       assert.equal(code.split(text).length,2,text)
       code=code.replace(text,extra+text)
+    }
+    if(retention){
+      const patch=(text,extra)=>{
+        assert.equal(code.split(text).length,2,text)
+        code=code.replace(text,extra)
+      }
+      // Keep the live service order and 1488 requested branch limit even for
+      // a bigger store. Also support the earlier d7b95bbe allocator.
+      retained=code.includes('const branchRoom = 1536,')
+      if(retained){
+        add('source?.near.id.length ??','globalThis.__woodDemand.capacity ?? ')
+        patch('const shownAt = limbRoom > branchRoom ?',
+          'const shownAt = (globalThis.__woodDemand.hold ?? (limbRoom > branchRoom)) ?')
+      }else{
+        assert.ok(code.includes('const limbRoom = 1536,'))
+        add('claim({ dispose: study.stop })',
+          'const {capacity:limbRoom,hold}=globalThis.__woodDemand, shownAt=new Int32Array(limbRoom)\n  ')
+        patch('limbs: limbRoom - 2 * batch','limbs: 1536 - 2 * batch')
+        patch('let oldest = clock','let oldest = 2 * clock')
+        patch('const age = s.used[i]\n          if (age >= clock || age > oldest) continue',
+          'if (s.used[i] >= clock) continue\n          const age = s.used[i] + (at && hold && shownAt[i] && clock-shownAt[i]<=hold ? clock : 0)\n          if (age > oldest) continue')
+        add('s.id[slot] = id','if (at) shownAt[slot] = 0\n    ')
+        add('visible.add(id)','shownAt[slot] = clock\n      ')
+      }
     }
     add('const tree = treeOf(id), cached','if (!globalThis.__woodDemand.allow(id)) continue\n        ')
     add('wanted = selection.ids','globalThis.__woodDemand.survey(selection,eye)\n    ')
@@ -78,7 +104,14 @@ function pose(f){
   assert.ok(edges&&f.survey===0)
   const cone=Math.atan(Math.tan(fov/2)*Math.hypot(1,output[0]/output[1]))
   const gaze={x:-view[2],y:-view[6],z:-view[10]}
-  return {x,y,z,edges,cone,gaze,matrix,fov,height:output[1],local:{x:f.eye[0],y:f.eye[1],z:f.eye[2]}}
+  // CI31 zoom 7 high-error 16×16 tile at (0,224) on the 480×270 picture.
+  // Remap clip coordinates to that sub-frustum, independent of raster size.
+  const tile=matrix.clone(),m=tile.m
+  for(let i=0;i<16;i+=4){
+    m[i]=(m[i]-(2*8/480-1)*m[i+3])*480/16
+    m[i+1]=(m[i+1]-(1-2*232/270)*m[i+3])*270/16
+  }
+  return {x,y,z,edges,cone,gaze,matrix,fov,height:output[1],corner:frameEdges(m),local:{x:f.eye[0],y:f.eye[1],z:f.eye[2]}}
 }
 
 // Same per-tree spatial guard as the card order worker. Swept version
@@ -99,7 +132,7 @@ function possible(id,eye,lead,current=false){
 }
 const shape=pack({species:1,x:13,z:-71,seed:.37,height:9},4101)
 function trial(eyes,budgets,policy,baseline){
-  const priority=service?.experiment(policy)
+  const priority=service?.experiment(retention?'live':policy)
   const engine=new NullEngine(),scene=new Scene(engine)
   engine.createRawTexture2DArray=(data,w,h,layers,...options)=>engine.createRawTexture(data,w,h,...options)
   const jobs=new Map(),pending=[],orders=[]
@@ -118,7 +151,10 @@ function trial(eyes,budgets,policy,baseline){
     constructor(url){this.name=url.pathname.split('/').at(-1);jobs.set(this.name,this)}
     postMessage(q){
       if(this.name==='order.worker.ts'){
-        if(q.survey)query=branchSurvey(q.trees,q.survey)
+        if(q.survey){
+          if(retention)assert.equal(q.survey.limbs,1488)
+          query=branchSurvey(q.trees,q.survey)
+        }
         if(q.eye)orders.push(q)
       }
       if(this.name==='far.worker.ts'&&q.trees.length){
@@ -131,7 +167,9 @@ function trial(eyes,budgets,policy,baseline){
   }
   const denied=new Set()
   globalThis.__woodDemand={
-    live:policy==='live',
+    live:retention||policy==='live',
+    capacity:policy==='candidate'?undefined:Number(policy.match(/^room(\d+)/)?.[1]??1536),
+    hold:policy==='candidate'?undefined:Number(policy.match(/hold(\d+)/)?.[1]??0),
     flight:priority?.flight,
     priority:ctx=>priority.admit(ctx,steady),
     survey(next,centre){
@@ -149,6 +187,7 @@ function trial(eyes,budgets,policy,baseline){
   const canopy=new Mesh('Canopy',scene)
   const view=woods(scene,patches,canopy,mat,()=>mat,4101)
   const {ledger}=view
+  if(retention)assert.equal(ledger.near.id.length,globalThis.__woodDemand.capacity??2048)
   const answer=n=>{
     let batches=0
     while(pending.length&&batches<n){
@@ -185,6 +224,12 @@ function trial(eyes,budgets,policy,baseline){
     for(const id of ledger.all.of.keys())if(possible(id,eye,null,true))present.push(id)
     const branches=[...ledger.shown].filter(id=>possible(id,eye,null,true))
     const sample={present,branches,...service?.coverage(patches,branches,eye)}
+    if(retention){
+      sample.corner=branches.filter(id=>{
+        const a=patches[id>>>16].trees,i=(id&65535)*8,h=a[i+3]
+        return !misses(eye.corner,a[i]-eye.x,a[i+1]+.5*h-eye.y,a[i+2]-eye.z,.75*h)
+      })
+    }
     if(!baseline){details.push(sample);return}
     const prior=baseline[index-1],wanted=new Set(selection.ids)
     const count=(stock,now,targets)=>{
@@ -195,6 +240,7 @@ function trial(eyes,budgets,policy,baseline){
     }
     const comparison={body:count(prior.present,present,wanted),branch:count(prior.branches,branches,ledger.branching)}
     if(service)for(const key of ['core','close'])comparison[key]=count(prior[key],sample[key],ledger.branching)
+    if(retention)comparison.corner=count(prior.corner,sample.corner,ledger.branching)
     details.push(comparison)
   }
   try{
@@ -212,7 +258,8 @@ function trial(eyes,budgets,policy,baseline){
       frame()
       order()
       answer(service?budgets[index+1]??0:budgets?.[index]??Infinity)
-      events.push({index,posts,bodies,limbs,deferred,pending:pending.length})
+      events.push({index,posts,bodies,limbs,deferred,pending:pending.length,
+        ...(retention?{shown:ledger.shown.size,triangles:view.stats.triangles,resident:ledger.near.of.size}:{})})
     }
     const last=posts,usage={}
     if(service)for(const key of ['atlasWrites','atlasBytes','packetBytes','reused','grown',...(native?['prioritized']:[])])
@@ -221,7 +268,7 @@ function trial(eyes,budgets,policy,baseline){
     update();order();answer(Infinity);settled()
     const aggregate={policy,...events.at(-1),firstStopPosts:posts-last}
     if(service)Object.assign(aggregate,priority.metrics,usage)
-    if(baseline)for(const k of service?['body','branch','core','close']:['body','branch']){
+    if(baseline)for(const k of service?['body','branch','core','close',...(retention?['corner']:[])]:['body','branch']){
       const sum={}
       for(const f of details)for(const [field,n] of Object.entries(f[k]))sum[field]=(sum[field]??0)+n
       aggregate[k]=sum
@@ -255,8 +302,14 @@ for(const {mode,steps,frames} of routes){
   for(const schedule of service?['recorded','paced']:['ideal','recorded']){
     const budget=schedule==='recorded'?batches:schedule==='paced'?batches.map(()=>2):null
     const stock=trial(eyes,budget,'stock')
-    const tests=(service?(process.argv.includes('--backlog')?service.backlog:service.policies):['guarded','swept'])
+    const tests=(retention?['hold6','room1792','room2048','room1792hold6','room2048hold6']:
+      service?(process.argv.includes('--backlog')?service.backlog:service.policies):['guarded','swept'])
       .map(k=>trial(eyes,budget,k,stock.details))
+    if(retention&&retained){
+      const live=trial(eyes,budget,'candidate',stock.details)
+      assert.deepEqual(live.events,tests.at(-1).events,'Different production admissions')
+      assert.deepEqual(live.details,tests.at(-1).details,'Different production coverage')
+    }
     if(service&&native&&process.argv.includes('--backlog')){
       const live=trial(eyes,budget,'live',stock.details)
       assert.deepEqual(live.events,tests[0].events,'Production changed admissions')
@@ -264,11 +317,19 @@ for(const {mode,steps,frames} of routes){
       tests.push(live)
     }
     const summary=[stock,...tests].map(t=>t.aggregate)
+    if(retention&&mode==='zoomPictures')for(const i of [7,8,15,16]){
+      console.log(schedule,i,'actual',frames[i].woods.branches,'replay',stock.events[i-1].shown,
+        'shown, close +/- and corner +/-',tests.map(t=>{
+          const {close,corner}=t.details[i-1]
+          return t.aggregate.policy+' '+t.events[i-1].shown+' +'+close.gained+'/-'+close.lost+' +'+corner.gained+'/-'+corner.lost
+        }))
+    }
     if(service)for(const t of summary)console.log(mode,schedule,t.policy,t.posts,t.direct,t.atlasBytes,t.core,t.close)
     else console.log(JSON.stringify({mode,schedule,requests,hits,summary}))
-    results.push({mode,schedule,requests,hits,summary,events:[stock.events,...tests.map(t=>t.events)],
+    results.push({mode,schedule,requests,hits,summary,...(retention?{candidateVerified:retained}:{}),events:[stock.events,...tests.map(t=>t.events)],
       comparisons:tests.map(t=>t.details)})
   }
 }
-writeFileSync(out,JSON.stringify({results,scope:service?service.methods+'Paced serves two batches per interval. The last pose has no further worker service before stop.':
+writeFileSync(out,JSON.stringify({results,scope:service?service.methods+'Paced serves two batches per interval. The last pose has no further worker service before stop.'+
+  (retention?' Stock uses the live scheduler and 1536 slots. Room changes only physical branch slots. Hold6 deprioritizes victims shown up to six surveys ago. Corner counts branch spheres of radius 0.75 height intersecting the 16x16 tile at 0,224 in 480x270 coordinates. It cannot establish which tree covers any pixel.':''):
   'Real regenerated branch survey and logical allocator. Initial pose filled; immediate sort on command. Recorded uses observed far-worker reply counts per frame shifted to after current pose. Packet geometry, main-thread duration, GPU and upload time are not measured. Current visible sets use camera edge planes with conservative 2.5 heights plus 48m padding. Branch membership also requires actual show(). Lost counts are per-identifier per pose against paired stock, not lost pixels. The first stationary update releases all deferred work immediately; completeness checked after replies drain.'},null,2),{flag:'wx'})

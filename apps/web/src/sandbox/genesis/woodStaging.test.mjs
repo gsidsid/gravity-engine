@@ -79,6 +79,20 @@ test('capacity flush is lossless and GL loss invalidates pending views',()=>{
   assert.equal(f.freed(),1)
 })
 
+test('a full-width branch at the final dense row survives staging and fallback',()=>{
+  const data=new Uint32Array(4*192)
+  data[3]=192
+  data[data.length-1]=0xfedcba98
+  for(const allocate of [true,false]){
+    const f=fixture(allocate)
+    f.stage.write(1,data,0,2047,192,1)
+    f.stage.flush()
+    assert.deepEqual(f.writes,[['branch',0,2047,192,1,...new Uint8Array(data.buffer)]])
+    assert.ok(f.clean())
+    f.stage.dispose()
+  }
+})
+
 test('an exception still releases the texture and pixel unpack buffer',()=>{
   const f=fixture()
   f.gl.texSubImage2D=()=>{throw Error('interrupted')}
