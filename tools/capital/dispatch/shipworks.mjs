@@ -25,6 +25,8 @@ for(const id of Array.from(codes,Number))for(const theme of themes)for(const lod
   draw(w,theme,lod)
   const parts=ends()
   const issues=result.issues
+  const { tint }=w.g.content()
+  if(tint.some(v=>!Number.isFinite(v)||v<0||v>1))issues.push('invalid finish tint')
   const check=skins(w.g,parts)
   const loose=islands(w.g,parts)
   if(check.length)issues.push('coplanar '+check.length,...check.slice(0,28))

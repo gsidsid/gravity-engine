@@ -1,4 +1,5 @@
 import { sounderDrive, towBody } from './yardSounder'
+import { temper } from './yardTooling'
 import { coldDrive } from './yardColdDrives'
 import { clad, crown, shoulders, wraparound, foil } from './plating'
 import { corporateFace } from '../companies/face'
@@ -13,6 +14,7 @@ import {
  * long pressure hulls. The gap remains open ahead of the occupied bridge. */
 export function crosswake(p:Vessel) {
   const {t, hull, colour, accent, signal, detail}=p
+  const first=t.pos.length/3
   const keel: V=[0,6.72,0]
   t.loft(carbon, [[-14.04,1.37,.74,.56],[-9.53,3.56,1.86,1.19],
     [5.58,4.56,1.83,1.44],[10.42,3.49,1.42,1.16],[12.49,2.38,.97,.56]],keel,fore)
@@ -94,6 +96,7 @@ export function crosswake(p:Vessel) {
     sounderDrive(p,k)
     towBody(p,k)
   }
+  temper(p,first,3)
 }
 
 function hullSide(p:Vessel,a:V,k:number){

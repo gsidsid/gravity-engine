@@ -1,4 +1,5 @@
 import { heliostat, returnBank, ocular } from './yardHeliostat'
+import { temper } from './yardTooling'
 import { coldDrive } from './yardColdDrives'
 import { clad, crown, wraparound, foil, leading } from './plating'
 import { corporateFace } from '../companies/face'
@@ -18,6 +19,7 @@ const black = metal.glass(0x171514)
  * A lateral, tinted observation well faces away from the direct light. */
 export function nearsun(p:Vessel){
   const {t,hull,colour,accent,detail}=p
+  const first=t.pos.length/3
   const c:V=[0,5.61,0]
   clad(p,graphite,[[-17.611,3.709,2.107,1.43],[-15.07,5.409,2.733,1.686],
     [-9.812,5.707,3.045,1.765],[6.38,5.707,3.045,1.765],
@@ -109,6 +111,7 @@ export function nearsun(p:Vessel){
       }
     }
   }
+  temper(p,first,6)
 }
 
 function radiators(p:Vessel,k:number){

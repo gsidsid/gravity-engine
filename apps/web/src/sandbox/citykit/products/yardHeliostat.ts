@@ -26,7 +26,7 @@ export function heliostat(p:Vessel,k:number) {
     for(const s of pair){
       const h=s>0?top:top-.164
       f.pad(char,0,s*(h+.657)*.5,.142,h-.657,-.156,.318)
-      f.pad(i===2?brassOxide:iridium,0,s*(h+.741)*.5,.071,h-.741,.294,.363)
+      f.pad(i===2?brassOxide:iridium,0,s*(h+.741)*.5,.071,h-.807,.294,.363)
       if(!detail)continue
       const c=s*(h-.791)
       f.pad(soot,.01,c,.661,.405,.211,.497,.094)
@@ -156,7 +156,7 @@ export function returnBank(p:Vessel,k:number){
     if(detail){
       blade.pad(i===0?brass:ceramic,.005,.031,.654,.116,.11,.153)
       const rad=z+3.244
-      flank.pad(oxide,rad,-.419,.827,.513,-.053,.199,.148)
+      flank.pad(oxide,rad,-.419,.827,.513,-.081,.199,.148)
       flank.pad(joint,rad,-.42,.496,.362,.187,.251,.077)
       flank.bolt(rad,-.418,.251,.107)
       t.pipe(oxide,[k*12.764,7.114,z],[k*u,7.35+ht*.64,z-1.721],.147,10)

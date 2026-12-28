@@ -1,4 +1,5 @@
 import { delayLine, scanHead, cleanRoom } from './yardInterferometer'
+import { temper } from './yardTooling'
 import { coldDrive } from './yardColdDrives'
 import { clad, crown, shoulders, flanks, wraparound, foil, ridge } from './plating'
 import { corporateFace } from '../companies/face'
@@ -17,6 +18,7 @@ const deep = metal.carbon(0x383439)
  * optical baseline. The open bays separate the two arms in plan and elevation. */
 export function meridian(p:Vessel) {
   const {t, hull, colour, accent, detail}=p
+  const first=t.pos.length/3
   const keel:V=[-3,5.92,0]
   clad(p,carbon,[[-18.02,3.63,3.09,1.371],[-13.81,4.543,3.08,1.419],
     [-11,4.62,3.06,1.68],[5.61,4.62,3.06,1.68],
@@ -96,6 +98,7 @@ export function meridian(p:Vessel) {
   delayLine(p)
   cleanRoom(p)
   scanHead(p)
+  temper(p,first,5)
 }
 
 function surveyWing(p:Vessel){

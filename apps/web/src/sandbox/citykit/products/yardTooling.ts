@@ -85,3 +85,40 @@ export function blanket(f:Tool,x:number,y:number,w:number,h:number,level:number,
     if(detail>1)f.pad(nickel,x+k*(w*.5-.053),y,.049,h-.164,level+.024,level+.079)
   }
 }
+
+// A commissioned demonstrator has been through vacuum acceptance and a
+// cold soak. Keep the face paint clean. Vary oxide at the hot bulkhead,
+// dust caught on the underside and the exposed leading tile's roughness.
+// The untrimmed drawing has not yet been turned to its gallery bearing.
+export function temper(p:Vessel,first:number,line:3|5|6){
+  const {pos,norm,tint,finish,uv}=p.t.content()
+  const ice=p.theme==='ice',dust=p.theme==='badlands'
+  for(let i=first;i*3<pos.length;i++){
+    const tag=finish[2*i+1]
+    if(tag<64||tag===67||tag===70||tag===71||uv[2*i]>=0)continue
+    const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2],ax=Math.abs(x)
+    if(y<2.38)continue
+    const ny=norm[i*3+1],nz=norm[i*3+2]
+    // The outboard lab has its own small drive nine metres forward.
+    const lab=line===5&&x< -9
+    const centre=line===3?9.81:line===6?2.551:lab?-13.114:-3
+    const dx=(line===5?x:ax)-centre,dy=y-(line===3?5.76:line===6?5.419:lab?5.51:5.92)
+    const r=line===3?2.154:line===6?1.669:lab?1.714:2.923
+    const station=line===3?18.43:line===6?18.766:lab?9.227:17.99
+    const d=(-z-station)/r
+    const radius=(dx*dx+dy*dy)/(r*r)
+    const heat=Math.max(0,1-Math.abs(d-.275)*.703)*Math.max(0,1.17-.49*radius)
+    const rim=heat*Math.max(0,1-Math.abs(radius-1.06)*2.331)
+    const scuff=Math.max(0,1-Math.abs(d-1.042)*6.134)*Math.max(0,1-Math.abs(radius-1.01)*4.982)
+    const tile=line===6&&z+ax*.397>20.944?Math.max(0,nz):0
+    const wear=tile*(.54+.46*Math.max(0,1-Math.abs(6.81-y)*.19))
+    const drip=Math.max(0,.821-ny)*Math.max(0,1-(y-2.38)*.226)
+    const stain=drip*(dust?.063:ice?.023:.042)
+    if(stain+heat+scuff+wear<.004)continue
+    const value=1-.219*heat+.168*scuff-.069*wear
+    tint[4*i]=Math.min(.977,tint[4*i]*(value+.082*rim)+stain*(dust?.547:.274)+wear*.054)
+    tint[4*i+1]=Math.min(.977,tint[4*i+1]*(value-.074*rim)+stain*.261+wear*.032)
+    tint[4*i+2]=Math.min(.977,tint[4*i+2]*(value-.169*rim)+stain*(ice?.613:.171)+wear*.026)
+    finish[2*i]=Math.min(.913,Math.max(.113,finish[2*i]+.113*heat+.118*wear+.628*stain-.083*scuff))
+  }
+}
