@@ -14,9 +14,16 @@ function tally(list){
 export function suiteReport(root) {
   const manifest=read(root,'manifest')
   const {entries,opts,arms,rounds}=manifest
-  if(!['A','ABBA','BAAB'].includes(arms.join(''))||!(rounds>0)||!opts.length||
+  if(![1,2].includes(manifest.schema)||!['A','ABBA','BAAB'].includes(arms.join(''))||!Number.isSafeInteger(rounds)||rounds<=0||!opts.length||
+    new Set(opts.map(o=>o.site)).size!==opts.length||
+    opts.some(o=>!/^[a-z0-9-]+$/.test(o.site)||!o.schedule?.length||
+      o.schedule.some(c=>!/^[a-z0-9-]+$/.test(c.id)||!Number.isInteger(c.pass)||c.pass<0)||
+      new Set(o.schedule.map(c=>c.id+'-'+c.pass)).size!==o.schedule.length)||
     entries.length!==opts.length*arms.length*rounds)throw Error('Invalid schedule')
   const launches=[],rows=[]
+  const identified=manifest.schema===2,builds={}
+  const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)
+  let previousEnd
   const film=existsSync(join(root,'film','summary.json'))?read(join(root,'film'),'summary'):null
   for(const o of opts){
     const batch=entries.filter(e=>e.site===o.site)
@@ -28,9 +35,20 @@ export function suiteReport(root) {
       try{
         const host=read(dir,'host'),run=read(dir,'run')
         const errors=auditLaunch(o,host,run)
+        if(identified){
+          if(!manifest.runId||host.runId!==manifest.runId||!digest(manifest.scorerId)||host.scorerId!==manifest.scorerId)
+            errors.push('Recording or scorer identity mismatch')
+          if(!digest(host.buildId)||host.build!==(e.arm==='A'?manifest.build:manifest.trial))
+            errors.push('Wrong or unidentified build')
+          builds[e.arm]??=host.buildId
+          if(builds[e.arm]!==host.buildId)errors.push('Build changed during the comparison')
+          if(!Number.isFinite(host.started)||!(run.end>host.started)||previousEnd>host.started)
+            errors.push('Overlapping or out of order launches')
+          previousEnd=run.end
+        }
         const machine=identity(host,run)
         const launch={key:e.key,site:e.site,arm:e.arm,started:host.started,end:run.end,first:run.firstDraw,scenery:run.whole,port:run.port,
-          ready:run.ready,readyView:run.launch?.ms,plan:run.planningMs,identity:machine,build:host.build,cases:run.completed,errors}
+          output:run.launch?.output,buildId:host.buildId,ready:run.ready,readyView:run.launch?.ms,plan:run.planningMs,identity:machine,build:host.build,cases:run.completed,errors}
         launches.push(launch)
         return {...e,dir,host,run,errors,machine}
       }catch(e2){
@@ -72,6 +90,12 @@ export function suiteReport(root) {
       else if(!blocks.every(v=>v.eligible))status='review'
       else if(arms.length>1){
         comparison=crossover(blocks)
+        // Same build in both slots is a calibration, even if a noisy
+        // timing pair would otherwise pass the directional screen.
+        if(identified&&builds.A===builds.B){
+          comparison.signal=comparison.status
+          comparison.status='control'
+        }
         status=comparison.status
       }
       rows.push({site:o.site,...c,errors,blocks,status,comparison,visual})
@@ -81,9 +105,9 @@ export function suiteReport(root) {
   const eligible=rows.filter(r=>r.comparison)
   // One vote per camera/speed at each site, then one vote per site. Gaps
   // never disappear into a headline. All types of timing require valid data.
-  const complete=eligible.length>0&&eligible.length===rows.length&&eligible.every(r=>!r.comparison.noisy)
+  const complete=eligible.length>0&&eligible.length===rows.length&&eligible.every(r=>r.status!=='control'&&!r.comparison.noisy)
   const ratio=complete?Math.exp(mean(opts.map(o=>mean(rows.filter(r=>r.site===o.site).map(r=>Math.log(r.comparison.ratio)))))):null
-  return {schema:1,root,counts,complete,ratio,launches,rows}
+  return {schema:manifest.schema,runId:manifest.runId,scorerId:manifest.scorerId,builds,root,counts,complete,ratio,launches,rows}
 }
 
 const fmt=n=>Number.isFinite(n)?Number(n.toFixed(2)):'—'
@@ -91,6 +115,8 @@ export function markdown(report){
   const lines=['# Camera and flight workload report','',
     'FPS counts renderer submissions in a deterministic replay. Physics and player input require a separate live check. Blank measurements and failed launches cannot count as wins.','',
     'The 30 Hz delay is the fraction of elapsed time beyond the 33.33 ms allowance per interval. A higher value means more stutter or slower frames. The 95th percentile and maximum expose hitches.','']
+  if(report.counts.control)lines.push('Both columns use identical builds. '+report.rows.filter(r=>r.status==='control'&&r.comparison.signal==='faster').length+
+    ' apparent gains would have passed the timing screen in this control.','')
   for(const m of [...new Set(report.launches.map(l=>JSON.stringify(l.identity)))]){
     if(!m)continue
     const [os,release,arch,cpu,n,mem,browser,,,sw,gpu]=JSON.parse(m)

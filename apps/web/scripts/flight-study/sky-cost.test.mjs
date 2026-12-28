@@ -25,7 +25,8 @@ test('remote guard retains projector and landmark pass and forces both survey bo
   assert.match(capital,/else seen\[i\]=2\s+if\(landmarks\[i\]\)/)
   assert.throws(()=>skySource('urban/capital.ts',read('capital').replace('streets.end()','')),/Missing/)
   const source=skySource('urban/batches.ts',read('batches'))
-  const update=new Function('globalThis','change',source.slice(source.indexOf('const hold=!!globalThis.__skyFrame'),source.indexOf('if(!this.changed)return false')))
+  // Stationary skyline change. Threshold crossings have their own sweep.
+  const update=new Function('globalThis','change','motion=0',source.slice(source.indexOf('const hold=!!globalThis.__skyFrame'),source.indexOf('if(!this.changed)return false')))
   const streets={refresh:false}
   for(const [hold,change,expected] of [[false,false,false],[true,false,true],[true,false,false],[false,false,true],[false,true,true]]){
     update.call(streets,{__skyFrame:{hold}},change)

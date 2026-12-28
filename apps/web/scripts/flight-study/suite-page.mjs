@@ -4,7 +4,13 @@ export function matrixPage(o,a) {
   const run=window.__matrix={phase:'launch',done:false,errors:[],completed:0}
   const feedback=o.screen?a.installFeedback():null
   let ready=0,source,paths,c,start,step,extra,armed,observer,draws,wait=false,flight,turn=0
+  let releaseControls
+  function restore(){
+    releaseControls?.()
+    releaseControls=undefined
+  }
   const fail=e=>{
+    restore()
     run.errors.push(String(e?.stack??e).slice(0,1500))
     run.done=true;window.__holdFlight=true
   }
@@ -26,7 +32,7 @@ export function matrixPage(o,a) {
     const co=Math.cos(spin*time_s),si=Math.sin(spin*time_s)
     const rotate=([x,y,z])=>[x*co-y*si,x*si+y*co,z]
     const pos=rotate(directionOn(place,p.east,p.south).map(v=>v*(radius+p.altitude)))
-    const airspeed=rotate(vectorOn(place,[c.speed*Math.cos(p.yaw),p.climb,c.speed*Math.sin(p.yaw)]))
+    const airspeed=rotate(vectorOn(place,[p.speed*Math.cos(p.yaw),p.climb,p.speed*Math.sin(p.yaw)]))
     const velocity_m_s=[airspeed[0]-spin*pos[1],airspeed[1]+spin*pos[0],airspeed[2]]
     const state={...source.craft.state,time_s,position_m:pos,velocity_m_s}
     const craft={...source.craft,state,altitude_m:p.altitude,speed_m_s:Math.hypot(...velocity_m_s)}
@@ -34,12 +40,13 @@ export function matrixPage(o,a) {
     const air={...source.air,state,airspeed_m_s:speed,ground_m:p.ground,environment:{...source.air.environment,
       offset_m:[p.east,p.south],relative_air_m_s:airspeed,speed_m_s:speed}}
     // At zero horizontal speed keep the exact same bearing as the traverse.
-    const forPose=c.speed?state:{...state,velocity_m_s:rotate(vectorOn(place,[Math.cos(p.yaw),0,Math.sin(p.yaw)]))
+    const forPose=p.speed?state:{...state,velocity_m_s:rotate(vectorOn(place,[Math.cos(p.yaw),0,Math.sin(p.yaw)]))
       .map((v,i)=>v+velocity_m_s[i])}
     return {...source,craft,air,pose:matrixPose(forPose)}
   }
   let plants
   window.__beforeFlightFrame=(sample,ctx)=>{
+    restore()
     if(run.done||wait||ready<6)return
     try{
       const {camera,ctrl,route}=ctx
@@ -67,7 +74,22 @@ export function matrixPage(o,a) {
       const shot=step>=0&&(step%Math.max(1,o.film||o.steps/4)===0||step===o.steps)
       draws?.start(shot,shot&&o.screen)
       observer=undefined
-      armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode:ctrl.camera,deck:ctrl.view,
+      // route.go(..., true) has already selected the rendered band. React's
+      // orders can still describe the previous one when this submission
+      // begins. A pilot order in a tracking shot moves the focal centre by
+      // .003 of the output height. Supply the matching orders to this draw
+      // only. Leave the asynchronous UI state observable and untouched.
+      const uiMode=ctrl.camera,uiDeck=ctrl.view
+      const mode=route.band==='cockpit'?'pilot':'track',deck=route.band==='orbit'?'map':'flight'
+      if(mode!==uiMode||deck!==uiDeck){
+        releaseControls=()=>{
+          ctrl.camera=uiMode
+          ctrl.view=uiDeck
+        }
+        ctrl.camera=mode
+        ctrl.view=deck
+      }
+      armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode,deck,uiMode,uiDeck,
         from:camera.getScene().getEngine()._drawCalls?.current,began:performance.now()}
       return replay
     }catch(e){fail(e)}
@@ -84,6 +106,27 @@ export function matrixPage(o,a) {
     return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
       (!o.mission.port||land.auditPort&&f.portShare>=1))
   }
+  // Run once outside the measured interval. A sequence of requested levels
+  // alone says nothing about a camera that stayed frozen at its first pose.
+  function cameraEvidence(){
+    const frames=flight.frames,first=frames[0]
+    const span=k=>[Math.min(...frames.map(f=>f[k])),Math.max(...frames.map(f=>f[k]))]
+    const distance=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1],u[2]-v[2])
+    const eye=Math.max(...frames.map(f=>distance(first.eye,f.eye)))
+    const angles=frames.map(f=>Math.acos(Math.max(-1,Math.min(1,
+      f.view[2]*first.view[2]+f.view[6]*first.view[6]+f.view[10]*first.view[10]))))
+    const turn=Math.max(...angles)
+    const moving=frames.filter(f=>f.observer)
+    const travel=moving.length?Math.max(...moving.map(f=>distance(moving[0].observer,f.observer))):null
+    const range=span('range'),fov=span('fov'),errors=[]
+    const zoom=['zoom','drag','switch','return','brake','hold','seam','aloft'].includes(c.view)
+    if(zoom&&!(range[1]>range[0]*1.1&&eye>1))errors.push('Frozen dolly')
+    if(zoom&&!['drag','hold','aloft'].includes(c.view)&&!(fov[1]-fov[0]>.001))errors.push('Frozen field of view')
+    if(['drag','orbit'].includes(c.view)&&!(turn>.01&&eye>1))errors.push('Frozen angular sweep')
+    if(c.speed&&moving.length===frames.length&&!(travel>1))errors.push('Frozen ground observer')
+    return {range,fov,levels:new Set(frames.map(f=>f.level)).size,maxEyeDelta:eye,maxTurnRad:turn,
+      maxObserverDelta:travel,uiLag:frames.filter(f=>f.uiMode!==f.mode||f.uiDeck!==f.deck).length,errors}
+  }
   async function endFrame(shot,canvas,frame,last) {
     if(shot&&o.film){
       if(!canvas.width||!canvas.height)throw Error('No framebuffer')
@@ -93,7 +136,9 @@ export function matrixPage(o,a) {
     }
     if(shot&&draws)await draws.drain()
     if(last){
+      flight.camera=cameraEvidence()
       await window.__matrixCell(flight,run.completed,run)
+      if(flight.camera.errors.length)throw Error(c.id+' '+flight.camera.errors.join(', '))
       run.completed++
       next()
     }
@@ -101,6 +146,7 @@ export function matrixPage(o,a) {
   }
   window.__afterFlightFrame=f=>{
     const ms=performance.now()
+    restore()
     if(run.done||wait)return
     try{
       const {canvas,scene,lens,lumen,planetScene:land,camera}=f
@@ -124,12 +170,15 @@ export function matrixPage(o,a) {
         plants=land?.auditPlants
         ready++;return
       }
-      const {route,shot,p,began,from,view,seconds,time,mode,deck}=armed
+      const {route,shot,p,began,from,view,seconds,time,mode,deck,uiMode,uiDeck}=armed
       armed=undefined
       const draw=draws?.stop(),settled=settle(f)
       if(step<0){
         const warm=flight.warm
         warm.frames++
+        if(settled)warm.firstReadyMs??=ms-warm.started
+        warm.slowestMs=Math.max(warm.slowestMs??0,ms-(warm.lastMs??warm.started))
+        warm.lastMs=ms
         warm.stable=settled?(warm.stable??0)+1:0
         // Warm-up costs and misses are results, never billed to the next
         // case or silently turned into fast incomplete frames.
@@ -145,15 +194,16 @@ export function matrixPage(o,a) {
       const last=step===o.steps
       const tiles=land?.auditTiles
       const previous=flight.frames.at(-1)
-      const row={i:step,ms,dt:previous?ms-previous.ms:null,cpu:ms-began,turn:turn++,time:f.t,expected:time,mode,deck,
-        seconds,pose:p&&[p.east,p.altitude,p.south],requested:view.level,level:route.level,band:route.band,
+      const row={i:step,ms,dt:previous?ms-previous.ms:null,cpu:ms-began,turn:turn++,time:f.t,expected:time,mode,deck,uiMode,uiDeck,
+        seconds,pose:p&&[p.east,p.altitude,p.south],speed:p?.speed,airSpeed:f.sample.air?.airspeed_m_s,
+        requested:view.level,level:route.level,band:route.band,
         range:lens.range,fov:camera.fov,seat:lens.seat,orbit:lens.orbit,
         eye:lens.view.eye.asArray(),view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m),
         position:Array.from(f.sample.craft.state.position_m),focus:[...f.focus],altitude:f.elev,
         chart:observer?.chart,observer:observer?.eye,active:observer?.active,
         terrain:observer?.ground?.[0],floor:observer?.below?.[0],survey:observer?.survey,
         output:[canvas.width,canvas.height],render:[lumen.targets?.w,lumen.targets?.h],
-        phase:lumen.count%32,history:lumen.historyAge,jitter:[...lumen.jitter],
+        phase:lumen.count%32,count:lumen.count,exposure:lumen.exposure,history:lumen.historyAge,reset:lumen.reset,jitter:[...lumen.jitter],
         scene:canvas.dataset.surface,whole:land?.whole,low:f.low,port:land?.auditPort,share:f.portShare,
         tiles:tiles&&{covered:tiles.covered,focused:tiles.focused,lensReady:tiles.lensReady,metres:tiles.metres,
           wanted:tiles.wanted,waiting:tiles.waiting,stale:tiles.stale},

@@ -158,7 +158,7 @@ function readRuns(root,m,o,round,baseline){
     check(index===k&&arm===arms[k]&&key===[site,round,index,arm].join('-'),'Wrong run identity')
     const dir=join(root,key),run=read(join(dir,'run')),host=read(join(dir,'host'))
     check(host.build===(arm==='A'?m.build:m.trial)&&equal(host.options,o),'Wrong build or recording options in '+key)
-    check(run.launch?.mission===site&&run.done&&run.completed===o.schedule.length&&
+    check(run.launch?.mission===(o.mission?.actual??site)&&run.done&&run.completed===o.schedule.length&&
       equal(run.files,o.schedule.map(c=>c.id+'-'+c.pass))&&run.errors?.length===0&&run.issues?.length===0,
       'Unsuccessful recording in '+key+' '+[...(run.errors??[]),...(run.issues??[])].join(' ').slice(0,200))
     const {mission,world,place,seed,time}=run.launch
@@ -235,7 +235,7 @@ async function reviewCell(sharp,root,out,o,c,runs,record){
     record.samples.push(current)
     if(health.some(h=>h.blank||h.flat||h.detail<.002))warnings.add('Blank or nearly featureless output at '+i)
     if(!baseline&&health[1].blank&&health[2].blank&&!health[0].blank&&!health[3].blank)changed=true
-    if(previous&&(c.speed||['zoom','drag','switch','orbit','return'].includes(c.view))&&
+    if(previous&&(c.speed||['zoom','drag','switch','orbit','return','seam','aloft'].includes(c.view))&&
       images.some((b,k)=>b.equals(previous[k])))warnings.add('Identical captures during motion at '+i)
     if(!baseline){
       Object.assign(current,scoreQuartet(images,o.width,o.height,previous))

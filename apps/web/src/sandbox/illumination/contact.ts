@@ -4,6 +4,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { Offshore } from '../visibility/coast.ts'
 import { translated } from './bounds.ts'
+import { contactRows as surveyedRows } from './contactRows.ts'
 
 const rows = 256, side = rows + 1, perRow = 6 * rows, full = perRow * rows
 
@@ -12,6 +13,7 @@ const rows = 256, side = rows + 1, perRow = 6 * rows, full = perRow * rows
 // each cut, with the original triangles, winding, attributes and index order.
 export function contactRows() {
   let current: AbstractMesh | undefined, active: SubMesh | undefined
+  let surveyed: ReturnType<typeof surveyedRows>
   let top = Infinity
   function restore() {
     if (active) {
@@ -23,8 +25,28 @@ export function contactRows() {
   function reset() {
     restore()
     current = undefined
+    surveyed = undefined
   }
   function draw(source: AbstractMesh, face: number, eye: Vector3, camera?: Vector3) {
+    // A certified contact packet supplies both height extrema. Derive them
+    // once per cube. If the shore can move, keep the projection-safe clip
+    // below instead. Never apply two independent cuts to the same indices.
+    if (source.metadata?.contactRows && (!current || source === current)) {
+      if (!current) {
+        surveyed = surveyedRows(source as Mesh, eye, camera)
+        if (surveyed) current = source
+      }
+      if (surveyed) {
+        const { start, count } = surveyed.range(face)
+        if (!count) return false
+        if (count !== full) {
+          active = surveyed.sub
+          active.indexStart = start
+          active.indexCount = count
+        }
+        return true
+      }
+    }
     if (face === 2 || !camera || (current && source !== current)) return true
     const mesh = source as Mesh, part = mesh.subMeshes?.[0]
     const below = mesh.metadata?.probeBelow as Offshore | undefined

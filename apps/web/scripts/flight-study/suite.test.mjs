@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {standard,framing,programme,speeds,worldPath,matrixPoint,optics} from './suite-plan.mjs'
-import {intervals,crossover,scoreCell,matchCell,auditLaunch} from './suite-score.mjs'
+import {intervals,crossover,scoreCell,matchCell,auditLaunch,recovery} from './suite-score.mjs'
 import {inject} from './suite.mjs'
 
 test('cross every atmospheric lens with rest, cruise and a very fast traverse',()=>{
@@ -33,6 +33,38 @@ test('one corridor, one midpoint and exact horizontal speed at both sample count
     }
   }
 })
+test('every short forest or city sweep surveys the same corridor, then crops at the common midpoint',()=>{
+  for(const site of ['forest','dune','spaceport','dustport'])for(const steps of [8,48,64,160]){
+    const o=programme(site,{steps,suite:'full',levels:[2.187,2.931]})
+    const paths=worldPath(o,{},{},null,({steps,speed})=>{
+      assert.equal(steps,160)
+      assert.equal(speed,535)
+      return {points:Array.from({length:161},(_,i)=>({east:i*535/30,south:-11,ground:0,altitude:48})),length:160*535/30}
+    },()=>({evidence:{street:true}}))
+    for(const speed of speeds){
+      const c=o.schedule.find(q=>q.view==='at2187'&&q.speed===speed)
+      assert.equal(framing(c.view,.25,.38).level,2.187)
+      assert.equal(matrixPoint(o,c,paths,steps/2).east,80*535/30)
+      if(speed){
+        const brake=o.schedule.find(q=>q.view==='brake'&&q.speed===speed)
+        assert.equal(matrixPoint(o,brake,paths,0).speed,speed)
+        const stop=matrixPoint(o,brake,paths,steps/2)
+        assert.equal(stop.speed,0)
+        assert.deepEqual(stop,matrixPoint(o,brake,paths,steps))
+      }
+    }
+  }
+  for(const levels of [[2,2],[4.641],[.999],[1.7777],[NaN]])
+    assert.throws(()=>programme('forest',{levels}))
+})
+
+test('readiness gaps track actual elapsed time separately from prefetch and incomplete end states',()=>{
+  const r=recovery([true,false,false,true,true,false].map((ready,i)=>({ms:[0,20,40,152,166,201][i],ready,
+    mode:'track',uiMode:i===1?'pilot':'track',tiles:{stale:true,wanted:12-i}})))
+  assert.deepEqual(r,{frames:3,ms:132,first:1,longest:2,stable:0,episodes:2,unfinished:true,streaming:6,uiLag:1,backlog:12})
+  assert.equal(recovery([{ms:0}]),null)
+})
+
 test('street subset keeps independent 640 metre obstruction checks',()=>{
   const o=programme('spaceport',{steps:16,select:['street-follow-100']})
   const paths=worldPath(o,{},{},null,()=>assert.fail(),params=>{

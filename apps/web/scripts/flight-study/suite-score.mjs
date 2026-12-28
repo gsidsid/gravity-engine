@@ -32,8 +32,36 @@ export function identity(host,run) {
   return [host.platform,host.release,host.architecture,host.cpu,host.cpus,host.ram,host.browser,host.args,
     host.headed,host.software,run.device?.renderer,run.device?.threads]
 }
+
+// Treat consecutive unready submissions as one episode. "ms" ends at
+// the first complete sample. If the last frame is still waiting, this
+// duration is only a lower bound. Background prefetch is counted separately.
+export function recovery(frames){
+  if(!frames.length||frames.some(f=>typeof f.ready!=='boolean'||!finite(f.ms)))return null
+  let count=0,first=null,start,begin,longest=0,ms=0,stable=0,episodes=0,streaming=0,uiLag=0
+  let backlog=0
+  for(const [i,f] of frames.entries()){
+    if(f.tiles?.stale)streaming++
+    if(f.uiMode!==undefined&&(f.mode!==f.uiMode||f.deck!==f.uiDeck))uiLag++
+    if(finite(f.tiles?.wanted))backlog=Math.max(backlog,f.tiles.wanted)
+    if(f.ready){
+      if(start!=null)ms=Math.max(ms,f.ms-start)
+      start=undefined
+      stable++
+    }else{
+      if(start==null){start=f.ms;begin=i;episodes++}
+      first??=i
+      count++;stable=0
+      ms=Math.max(ms,f.ms-start)
+      longest=Math.max(longest,i-begin+1)
+    }
+  }
+  return {frames:count,ms,first,longest,stable,episodes,unfinished:start!=null,streaming,uiLag,backlog}
+}
+
 export function auditLaunch(o,host,run){
   const r=run.launch,issues=[...run.errors??[],...run.issues??[]]
+  if(host.surveyDiagnostic||host.progressDiagnostic)issues.push('Driver isolation run, ineligible for scoring')
   if(!run.done||o.schedule.length!==run.completed||!equal(run.files,o.schedule.map(c=>c.id+'-'+c.pass)))issues.push('Incomplete case set')
   if(!equal(host.options,o)||!host.cpu||!host.browser||!host.platform||!host.cpus||!(host.ram>0)||!run.device?.renderer||!(run.device.threads>0))
     issues.push('Missing or changed host')
@@ -54,6 +82,7 @@ export function scoreCell(o,c,cell,run) {
   if(!Array.isArray(frames)||frames.length!==o.steps+1)return {errors:['Incomplete frame sequence'],notes,work}
   if(!cell.warm?.ready||!(cell.warm.frames>=o.warm&&cell.warm.ms>0))fail('Incomplete warm-up')
   if(o.aligned&&(cell.warm.phase!==31||cell.warm.history<24))fail('Unaligned visual warm-up')
+  for(const issue of cell.camera?.errors??[])fail(issue)
   for(const key of ['speed','view','route','pass','id'])if(cell[key]!==c[key])fail('Wrong scenario')
   const path=run.paths?.[c.route==='street'?'street':'low']
   if(c.route!=='launch'&&!o.mission.space){
@@ -72,6 +101,7 @@ export function scoreCell(o,c,cell,run) {
         i&&(!at(f.ms-frames[i-1].ms,f.dt)||!(f.dt>0)||f.cpu>f.dt+.1||f.turn!==frames[i-1].turn+1))fail('Clock, ordering or frame gap')
     if(i&&finite(f.dt)&&f.dt>0)framesMs.push(f.dt)
     if(p&&(!close(f.focus,[p.east,p.south],.01)||!at(f.altitude,p.altitude,.01)||!close(f.pose,[p.east,p.altitude,p.south],.01)))fail('Different position')
+    if(p&&f.speed!==undefined&&(!at(f.speed,p.speed)||!at(f.airSpeed,Math.hypot(p.speed,p.climb),.001)))fail('Unexpected airspeed')
     if(!vector(f.position,3)||!vector(f.eye,3)||!vector(f.view,16)||!vector(f.projection,16)||!vector(f.sun,3)||
         !at(f.level,spec.level,1e-5)||!at(f.requested,spec.level,1e-5)||!(f.range>0)||!(f.fov>0&&f.fov<Math.PI)||
         !equal(f.output,[o.width,o.height])||!vector(f.render,2)||!f.render.every(v=>v>0)||!vector(f.jitter,2)||!(f.calls>0))fail('Invalid camera, draw or resolution')
@@ -104,7 +134,10 @@ export function scoreCell(o,c,cell,run) {
   const costs=timing&&framesMs.length===o.steps?intervals(framesMs):undefined
   const ok=!errors.length&&!Object.keys(notes).some(k=>k!=='streaming')
   return {id:c.id,pass:c.pass,errors,notes,examples,eligible:ok,warm:cell.warm?.ms,work,costs,
-    meanCalls:mean(frames.map(f=>f.calls)),meanCpuMs:timing?mean(frames.map(f=>f.cpu)):undefined}
+    // The opening submission is the clock anchor, not a timed interval.
+    recovery:timing?recovery(frames):undefined,camera:cell.camera,
+    firstReady:cell.warm?.firstReadyMs,warmWorst:cell.warm?.slowestMs,
+    meanCalls:mean(frames.slice(1).map(f=>f.calls)),meanCpuMs:timing?mean(frames.slice(1).map(f=>f.cpu)):undefined}
 }
 
 // Matched comparisons must actually render the same scene. Exclude jitter
@@ -113,7 +146,8 @@ export function matchCell(a,b){
   if(!a?.frames?.length||a.frames.length!==b?.frames?.length)return 'Incomplete pair'
   for(const [i,x] of a.frames.entries()){
     const y=b.frames[i]
-    if(x.i!==y.i||!at(x.time,y.time,1e-5)||!at(x.range,y.range,.005)||!at(x.fov,y.fov,1e-5)||
+    if(x.i!==y.i||x.speed!==y.speed||x.band!==y.band||x.mode!==y.mode||x.deck!==y.deck||
+       !at(x.time,y.time,1e-5)||!at(x.range,y.range,.005)||!at(x.fov,y.fov,1e-5)||
        !equal(x.output,y.output)||!equal(x.render,y.render)||!equal(x.chart,y.chart)||
        !close(x.position,y.position,.01)||!close(x.eye,y.eye,.01)||!close(x.view,y.view,.0001)||
        !close(x.sun,y.sun,.0001)||!close(x.projection?.filter((_,j)=>j!==8&&j!==9),y.projection?.filter((_,j)=>j!==8&&j!==9),.0001))
@@ -149,7 +183,8 @@ export function crossover(blocks) {
   const largest=Math.max(...noise)
   const noisy=largest>Math.log(1.20)
   const aboveNoise=!noisy&&Math.abs(logRatio)>Math.max(Math.log(1.05),largest)&&Math.abs(mean(pairs.map(g=>g.deltaMs)))>=1
-  const tails=pairs.every(g=>g.tail>1.1)
+  const spike=b.some((g,i)=>g.max>=100&&g.max>1.5*a[i].max&&g.max>a[i].max+33)
+  const tails=spike||pairs.some(g=>g.tail>1.1)
   const status=!consistent||!aboveNoise?'inconclusive':direction>0?'slower':tails?'mixed':'faster'
   const summarize=group=>({ms:mean(group.map(g=>g.ms)),fps:1000/mean(group.map(g=>g.ms)),p95:median(group.map(g=>g.p95)),
     late30:mean(group.map(g=>g.at30.fractionLate)),late60:mean(group.map(g=>g.at60.fractionLate)),worst:Math.max(...group.map(g=>g.max))})
