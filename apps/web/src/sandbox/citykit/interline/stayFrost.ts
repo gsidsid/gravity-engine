@@ -101,9 +101,9 @@ export function snowshed(d:Yard,f:StayForm){
   for(const s of hands){
     const z=19.121*s
     d.t.beam(d.service,[15,-10.893,z],[span,rise-10.893,z],5.38,4.818,.32)
-    d.t.beam(d.lip,[15,-5.781,z],[span,rise-5.781,z],6.496,3.916,.32)
+    d.t.beam(d.lip,[15.43,-5.781,z],[span-.43,rise-5.781,z],6.496,3.916,.32)
     d.t.beam(saddle,[15,.631,z],[span,rise+.631,z],8.174,3.529,.31)
-    d.t.beam(d.feature,[15,-8.574,s*21.418],[span,rise-8.574,s*21.418],.817,.616,.094)
+    d.t.beam(d.feature,[15.69,-8.574,s*21.418],[span-.69,rise-8.574,s*21.418],.817,.616,.094)
     pad(d,15,z,3.808,5.302,-12.501,3.457,.693,d.lip,.167)
   }
   const first=24.012

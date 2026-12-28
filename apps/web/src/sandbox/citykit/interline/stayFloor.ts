@@ -16,7 +16,7 @@ export function transoms(d:Yard,{count,station,level,span,rise}:StayForm){
       pad(d,x,s*7.55,end?6.213:2.532,3.017,h-9.542,h-7.373,.385,saddle,.141)
       if(!mid)continue
       box(steel,x,h-8.631,s*7.521,end?6.83:2.825,.327,3.262,.079)
-      box(recess,x,h-(end?12.137:11.149),s*20.453,end?4.77:1.78,.483,1.37,.07)
+      box(recess,x,h-(end?12.137:11.149),s*(end?20.831:20.453),end?4.77:1.78,.483,1.37,.07)
       if(fine)for(const j of hands){
         const x0=x+j*(end?3.65:1.453)
         box(d.lip,x0,h-10.278,s*12.652,.423,1.122,12.435,.075)

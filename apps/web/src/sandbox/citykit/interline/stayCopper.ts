@@ -11,7 +11,7 @@ import { transoms } from './stayFloor'
 function tailBlock(d:Yard,x:number,h:number,s:1|-1){
   const {box,t,mid,fine}=d,z=s*19.427
   pad(d,x,z,7.379,6.121,h-15.292,h+6.568,1.113,d.spine,.413)
-  pad(d,x,z,6.958,6.571,h+3.571,h+8.487,.917,d.hull,.361)
+  pad(d,x,z,6.958,6.383,h+3.571,h+8.487,.917,d.hull,.361)
   pad(d,x,z,5.631,4.771,h+8.172,h+9.571,.514,saddle,.161)
   box(cast,x,h-3.457,s*22.444,5.282,12.222,.673,.183)
   for(let j=0;j<6;j++)box(j===1?d.feature:d.lip,x,h-8.524+j*2.028,s*22.578,4.773,1.693,.727,.132)
@@ -63,12 +63,12 @@ function haunch(d:Yard,f:StayForm,s:1|-1,rear:boolean){
   const lo=(i:number)=>hi(i)-4.363-17.534*(1-i/n)
   const z=19.331*s,dir=rear?1:-1
   t.beam(basalt,[span,hi(0),z],[x(n),hi(n),z],5.119,4.613,.386)
-  t.beam(d.hull,[span,lo(0),z],[x(n),lo(n),z],4.007,3.712,.357)
+  t.beam(d.hull,[span,lo(0),z],[x(n),lo(n),z],4.007,rear?3.881:3.712,.357)
   t.beam(saddle,[span,hi(0)+2.538,z],[x(n),hi(n)+2.538,z],.958,5.595,.152)
   for(let j=1;j<=n;j++){
     const p=x(j-1),q=x(j),c=(p+q)*.5,a=hi(j),b=lo(j)
     // Pratt web, with the bottom pins always nearer the pier.
-    t.beam(d.lip,[p+dir*.687,lo(j-1)+.421,z],[q-dir*.897,a-.046,z],2.175,2.841,mid?.183:.047)
+    t.beam(d.lip,[p+dir*.687,lo(j-1)+.421,z],[q-dir*.897,a-.046,z],2.175,rear?2.734:2.841,mid?.183:.047)
     if(j<n){
       pad(d,q,z,2.61,3.387,b-1.364,a+.531,.376,d.service,.212)
       box(d.hull,q,b,s*20.864,3.714,3.732,1.841,.308)
@@ -81,7 +81,7 @@ function haunch(d:Yard,f:StayForm,s:1|-1,rear:boolean){
     box(saddle,c,m-.584,s*21.577,length/n-.337,1.487,.53,.077)
     box(j%3===2?d.fire:d.light,c,m-.467,s*21.827,length/n*.443,.361,.197,.05)
     if(!mid)continue
-    t.pipe(weld,[p,lo(j-1)-1.281,s*21.065],[q,b-1.281,s*21.065],.486,fine?10:6)
+    if(j===1)t.pipe(weld,[span,lo(0)-1.281,s*21.065],[x(n),lo(n)-1.281,s*21.065],rear?.537:.486,fine?10:6)
     for(const u of [-.386,0,.386]){
       const r=c+length/n*u
       box(d.lip,r,m+1.668,s*22.497,.197,1.316,.271)

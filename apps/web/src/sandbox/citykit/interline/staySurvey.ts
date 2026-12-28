@@ -60,7 +60,7 @@ export function* stayBoxes(x:number,y:number,z:number,dx:number,dz:number,
       yield section(14,span+5.6,14.37,16.32,lo-13.12,hi+5.9,s)
     }
     if(cold){
-      yield section(20.7,span+4.8,-18.2,18.2,lo+22.32,hi+33)
+      yield section(21.04,span+4.8,-18.2,18.2,hi+23.41,hi+33)
       yield section(span-7,span+8,-22.97,22.97,rise-16.58,rise-7.03)
     }else{
       for(const s of hands)
