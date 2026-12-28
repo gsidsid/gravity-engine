@@ -1,4 +1,4 @@
-name: Capital kerbwalk study
+name: Capital kerbcabs views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+        mission: ["snowport", "spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 315
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1152
+      H: 648
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      FLEET: "1"
+      CONVOY_LIMIT: "24"
+      PICK: "fleet-hire,fleet-reefer,fleet-shuttle,fleet-estate,fleet-sweeper,fleet-tractor"
+      MODEL_LOG: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,83 +42,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Installation
-        if: success() || failure()
-        shell: bash
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/soffits.mjs 2>&1 | tee soffit.txt
-      - name: Supports
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >support.txt 2>&1;tail -4 support.txt
-      - name: Type
-        if: success() || failure()
+          cd tools/capital
+          node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for k in shopSigns marketSigns streetentries; do THEMES=$name node tools/capital/dispatch/$k.mjs >$k.txt 2>&1;tail -4 $k.txt;done
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Glazing
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/supportTrim.mjs 2>&1 | tee windows.txt
-      - name: Sheets
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/supportSheets.mjs 2>&1 | tee plates.txt
-      - name: Ground
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
-      - name: Sight
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/wayleave.mjs 2>&1|tee margins.txt
-      - name: Fleet
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/pressfit.mjs 2>&1|tee fit.txt
-          THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleet.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwalk-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            *.png
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
