@@ -1,4 +1,5 @@
 import type { Works } from '../../../port/kit'
+import { consulInk, consulLine } from './consulPlan.ts'
 
 // The first pigment is the launch car. The other four are catalogue
 // colours. Roof ceramic, trim, wheel caps and safety panels keep their
@@ -7,13 +8,18 @@ export const pigments: Readonly<Record<number, readonly number[]>> = {
   10: [0x752631, 0x293746, 0x424744, 0x896450, 0x958e84], // ROTHE
   11: [0x376963, 0x708785, 0x8e654b, 0x526f8b, 0x93936c], // SEN
   12: [0x485050, 0x546047, 0x724c39, 0x364955, 0x948777], // HARROW
+  13: [consulInk, 0x522a34, 0x89847a, 0x213c42, 0x303c52], // ROTHE Consul
 }
+
+// Secondary coach line is satin nickel for private hire and tinted
+// enamel for licensed orbital transfers. Both use the same registration.
+const transfer=[consulLine,0xb09073,0x48423e,0xdeb570,0xc1ced7]
 
 // Number survives culling, bends and LOD changes. Mix upper and lower
 // bits so the 16-wide parking register does not repeat a single colour.
 // The display car's zero bypasses the vertex multiply altogether.
 export function roadDye(id:number, number:number, showroom=false){
-  if(id<10||id>12||showroom)return 0
+  if(id<10||id>13||showroom)return 0
   let h=Math.imul(number ^ (id*0x52e33),0x85ebca6b)
   h=Math.imul(h^(h>>>16),0xc2b2ae35)
   const run=((h^(h>>>13))>>>0)%7
@@ -47,7 +53,9 @@ export function registerDye(g:Works,id:number){
       // The passenger chassis also serves the taxi and estate. Mark
       // ceramic heater caps separately so their ivory enamel never
       // inherits either of those fleet codes through cityCoat.
-      if(face[j+2]===64)face[j]=100+id
+      if(face[j+2]===64&&id!==13)face[j]=100+id
+      else if(id===13&&face[j+2]===69&&tint[j]===(consulLine>>>16)/255&&
+        tint[j+1]===(consulLine>>>8&255)/255&&tint[j+2]===(consulLine&255)/255)face[j]=213
       else if(face[j+2]===69&&tint[j]===r&&tint[j+1]===green&&tint[j+2]===b)
         face[j]=id
     }
@@ -68,6 +76,7 @@ function factory(id:number,run:readonly number[]){
 export const coachDye=String.raw`
 #if defined(THIN_INSTANCES) && defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(VERTEXCOLOR) && defined(UV1)
   if(motorDemand.w<0.&&motorPhase.z>.5&&portFace.z==69.&&uv.y> -1.5){
+    ${factory(213,transfer)}
     ${Object.entries(pigments).map(([key,run])=>factory(+key,run)).join('\n')}
   }
 #endif

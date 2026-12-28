@@ -10,12 +10,14 @@ import { coachLamps } from './marqueLighting'
 import { vesper } from './marqueVesper'
 import { nami } from './marqueNami'
 import { d7 } from './marqueD7'
+import { consul } from './consul'
 
 const range=[vesper,nami,d7]
 
 // Kept separable for the tyre sweep probe. Lights and glazing are still
 // the same physical gauge as the running chassis, independent of body.
 export function coachPanels(car:Car,id:number){
+  if(id===13)return consul(car,true)
   const model=range[id-10]
   if(!model || chassis(id)!==car.model)throw Error('Wrong running gear for coach '+id)
   const {ink,accent}=model
@@ -27,6 +29,7 @@ export function coachPanels(car:Car,id:number){
 }
 
 export function coachbody(car:Car,id:number){
+  if(id===13)return consul(car)
   const model=range[id-10]
   if(!model || chassis(id)!==car.model)throw Error('Wrong running gear for coach '+id)
   const {ink,accent,frame}=model

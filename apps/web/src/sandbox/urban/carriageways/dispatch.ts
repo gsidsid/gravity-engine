@@ -8,7 +8,7 @@ import { corridors, carriageway, type Corridor, type Halt } from './plan'
 import { drive, timetable, type Driver, type State } from './timetable'
 
 type Street = { line: Corridor; distance: number; seen: number; drivers?: Driver[] }
-export type Passing = { p: State; id: number; number: number; range: number }
+export type Passing = { p: State; id: number; number: number; range: number; local?: true }
 
 // A parked camera still sees traffic. Cache the local timetables, not
 // the positions, and always reconstruct a car from the simulation clock.
@@ -143,7 +143,7 @@ export function* dispatch(
         const p = drive(driver, time)
         const d = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
         if (d > range ** 2 || (d > 92 ** 2 && !streets.visible(p.x, p.y + 1, p.z, 4.8))) continue
-        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d })
+        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d, local: true })
       }
     }
     while (resident.size > 72) {

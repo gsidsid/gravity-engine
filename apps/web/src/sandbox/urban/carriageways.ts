@@ -191,7 +191,7 @@ export function* carriageways(
         far = 0
       for (const car of visible) {
         const { range } = car
-        const id = coachSlot(car.id, car.number)
+        const id = coachSlot(car.id, car.number, !car.local)
         const [distant, street, detail] = models[id]
         if (range < 188 ** 2) distant.cast(car)
         // Leave 37 m of assembly time before the 47 m exchange. This also

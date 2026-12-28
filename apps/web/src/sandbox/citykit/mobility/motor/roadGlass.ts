@@ -1,3 +1,4 @@
+import { consulRails } from '../workshop/consulPlan.ts'
 import { consoleBox, insulation, outsidePlant } from '../heavy/drawbarOptics.ts'
 
 // The metallic pass already carries local metres in lumenP. For moving
@@ -36,7 +37,7 @@ const stations:Rail[][]=[
     [-.111,.928,.839, -.173,1.653,.762],
     [.998,.94991,.83668, .721,1.641,.746],
     [1.307,.968,.839, .903,1.606,.702],
-  ],
+  ], consulRails,
 ]
 const vector=(...values:number[])=>'vec'+values.length+'('+values.map(x=>x.toFixed(6)).join(',')+')'
 const plans=stations.map((rails,i)=>{
@@ -54,16 +55,16 @@ const sidelights=stations.map((rails,i)=>{
   const panels:string[]=[]
   const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
   const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
-  for(let j=i===0?2:1;j<rails.length;j++){
+  for(let j=i===0||i===3?2:1;j<rails.length;j++){
     const a=rails[j-1],b=rails[j]
     const slope=(b[3]-b[0])/(b[4]-b[1])
     const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
     const spanU=(span(a,b,0)+span(a,b,3))*.5,spanV=(height(a)+height(b))*.5
     panels.push(test+'{footL='+vector(...a.slice(0,3))+';footR='+vector(...b.slice(0,3))+';'+
       'railL='+vector(...a.slice(3))+';railR='+vector(...b.slice(3))+';'+
-      'opening='+vector(spanU,spanV,spanU<.5?.038:.053,.061)+';}')
+      'opening='+vector(spanU,spanV,spanU<.5?.038:.053,i===3?.086:.061)+';}')
   }
-  return (i===2?'':'if(cabinID=='+(10+i)+')')+'{'+panels.join('else ')+'}'
+  return (i===stations.length-1?'':'if(cabinID=='+(10+i)+')')+'{'+panels.join('else ')+'}'
 }).join('else ')
 
 // Intersect the opposite leaf, including its changing taper and waist
@@ -120,13 +121,16 @@ const aperture = String.raw`
           #if defined(PORT_FACE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
             // Fitted Y is unoccupied on negative-lot road glass.
             // Do not decode dimensions from an atlas or an apron vehicle.
-            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<12.5)
+            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<13.5)
               cabinID=int(floor(fitted.y+.5));
           #endif
           bool enclosed=vDiffuseUV.y< -11.03125;
           bool pickup=enclosed&&job==4;
-          bool compact=job==0||job==4;
-          bool coach=job==3;
+          // The licensed saloon runs on the 3.76 m gauge, with a low
+          // scuttle and two forward-facing rows instead of a bus cabin.
+          bool saloon=cabinID==13;
+          bool compact=job==0||job==4||saloon;
+          bool coach=job==3&&!saloon;
           bool single=job==1||job==2||job==5;
           // Sill, head, half-width at sill and narrowing to the roof.
           // Ends are the feet and heads of both end posts, in local Z.
@@ -172,6 +176,7 @@ const aperture = String.raw`
               sash=vec4(.915,1.657,.838,.108);
             }
           }
+          if(saloon){drive=vec4(-.413,.442,.991,.886);floorY=.484;}
           if(single||job>=6)floorY=sash.x-.071;
           vec4 screenY=vec4(0.),screenX=vec4(0.);
           if(cabinID!=0){${plans}}
@@ -233,6 +238,7 @@ const aperture = String.raw`
           if(cabinID==10)stripTint=vec3(.901,.692,.514);
           if(cabinID==11)stripTint=vec3(.519,.764,.741);
           if(cabinID==12)stripTint=vec3(.811,.667,.468);
+          if(saloon)stripTint=vec3(.921,.766,.591);
           vec3 fill=vec3(.31+.69*roadDay)+stripTint*night*(coach?.68:job==0?.19:.081);
           float bank=1.-smoothstep(.01,.36,sash.y-hit.y);
           if(ty<min(tx,tz)){
@@ -269,7 +275,8 @@ const aperture = String.raw`
                 float r=clamp((hit.y-railY.x)/(railY.y-railY.x),0.,1.);
                 float rise=back?rake.x:rake.y;
                 float edge=sqrt(1.+rise*rise);
-                float header=max((railY.x-hit.y)*edge+.059,(hit.y-railY.y)*edge+(back?.069:.081));
+                float header=max((railY.x-hit.y)*edge+(saloon?.083:.059),
+                  (hit.y-railY.y)*edge+(saloon?(back?.093:.109):(back?.069:.081)));
                 cut=max(header,abs(hit.x)-mix(railX.x,railX.y,r)+.076);
               }
             }else if(enclosed){
@@ -369,12 +376,14 @@ const aperture = String.raw`
 const chairs = String.raw`
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
+          if(saloon){seatBottom=.698;seatTop=1.203;}
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
           if(cabinID==10)leather=vec3(.281,.164,.109);
           if(cabinID==11)leather=vec3(.114,.208,.219);
           if(cabinID==12)leather=vec3(.136,.151,.143);
+          if(saloon)leather=vec3(.299,.151,.093);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
@@ -382,7 +391,7 @@ const chairs = String.raw`
           // transverse seats and the two rows into one intersection,
           // including the taller seats above the shuttle wheel wells.
           if(job<6&&D.y<-.018){
-            float secondZ=coach?(enclosed?-1.366:-drive.y):pickup?drive.y:job==4?-.844:-.736;
+            float secondZ=coach?(enclosed?-1.366:-drive.y):pickup?drive.y:saloon?-1.027:job==4?-.844:-.736;
             float along=single?drive.y+.081:(drive.y+secondZ)*.5;
             float rowGap=single?0.:(drive.y-secondZ)*.5;
             float tBase=(seatBottom+(single?.0495:.0555)-P.y)*inv.y;
@@ -418,7 +427,7 @@ const chairs = String.raw`
             if(chair>=seats)break;
             bool second=chair>1;
             float front=coach?(second?1.:-1.):1.;
-            float z=second?(coach?(enclosed?-1.366:-drive.y):job==4?-.844:-.736):drive.y;
+            float z=second?(coach?(enclosed?-1.366:-drive.y):saloon?-1.027:job==4?-.844:-.736):drive.y;
             float x=(chair==0||chair==2)?drive.x:-drive.x;
             float lean=(compact||coach?.079:.069)*front/seatRise;
             float heel=z-front*(single?.087:.135);
@@ -430,8 +439,8 @@ const chairs = String.raw`
             vec3 dinv=sense/max(abs(chairD),vec3(.0002));
             for(int part=0;part<2;part++){
               bool rest=part==1;
-              vec3 size=rest?vec3(single?.162:.129,single?.081:.063,.061):
-                vec3(single?.257:.21,seatRise*.5,.065);
+              vec3 size=rest?vec3(saloon?.163:single?.162:.129,single?.081:.063,.061):
+                vec3(saloon?.247:single?.257:.21,seatRise*.5,.065);
               vec3 centre=vec3(0.,rest?seatRise+(single?.056:.098):seatRise*.5,0.);
               vec3 w=centre-chairP;
               vec3 entry=(w-sense*size)*dinv;
@@ -466,7 +475,13 @@ const chairs = String.raw`
                   upholstery+=vec3(.128,.091,.041)*yoke+.051*saddle;
                   if(r.z>.05)upholstery=mix(upholstery,vec3(.083,.094,.097),.94*belt);
                 }
-                if(cabinID==12){
+                if(saloon){
+                  float folded=1.-smoothstep(.002,.006+aa,abs(abs(r.x)-.187));
+                  float flutes=1.-smoothstep(.002,.008+aa,abs(fract((r.x+.029)*17.)-.5)/17.);
+                  float pad=1.-smoothstep(.127,.176,abs(r.x));
+                  upholstery+=.089*folded-.037*pad*flutes;
+                  if(second&&r.y>.106)upholstery+=vec3(.032,.017,.008)*pad;
+                }else if(cabinID==12){
                   // Reinforced upper bolster and the web loop that
                   // releases the split back to load the cargo bed.
                   float loop=max(abs(abs(r.x)-.126)-.026,abs(r.y-size.y+.053)-.031);
