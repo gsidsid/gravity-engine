@@ -1,6 +1,7 @@
 // Frost launches between a pair of heated caissons. The throats below the
 // bells exhaust along the north-south trench. Galleries cantilever over the
 // line from the sheltered side, leaving the opposite side open to the field.
+import { airport } from '../citykit/letterpress/airport'
 import { type Works, steel, tile, carbon, aluminium, cream } from '../port/kit'
 import {
   type Yard,
@@ -199,7 +200,8 @@ function tower(g: Works, s: number, tall: boolean, accent: number) {
   g.lamp([x, y + 2, z - 27], marker, 4, 1)
   if (tall) {
     g.box(dark, [x, y - 7, z + 27], [38.1, 12, 2.89], 0.32)
-    facade(g, tile.terminal, [x, y - 7, z + 28.51], 36, 10, 'z', 1)
+    // Seat the panel below the gallery lip at top + 2.4.
+    airport(g, 'boarding', [x, y - 7.97, z + 28.57], 'z', 1, 36, 7.67)
     g.box(ceramic, [x, y - 1, z + 27], [39.6, 1.27, 4.68])
   } else {
     g.pipe(dark, [x - 14, y + 6.16, z - 5], [x - 14, y + 15.1, z - 5], 1.8, 8)
@@ -290,7 +292,9 @@ function annex(g: Works, s: number, accent: number) {
       facade(g, tile.glazing, [-178, 45, 78 + 46.11 * t], 42, 6.7, 'z', t)
       g.beam(a.zinc, [-178 + 40 * t, 0.72, 71], [-178 + 34 * t, 49, 71], 3.4, 4.29)
     }
-    g.face(tile.company, -211.19, 39, 78, 30, 9, -1)
+    // The shutter is a working intake. Move the works name up onto
+    // the head, clear of its runners and the west diagonal at z=71.
+    airport(g, 'induction', [-211.31, 50.43, 90.5], 'x', -1, 30, 4.61)
     slab(g, ceramic, [-178, 55, 78], [74, 3, 97], 8)
     g.roof(tile.roof, -178, 56.53, 78, 59.2, 80.1)
     for (let i = 0; i < 4; i++) fan(g, -178, 56.57, 51 + 18 * i, 7.17)

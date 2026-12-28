@@ -60,12 +60,13 @@ try{
    c.fillText('Original UV mapping',16,202)
    c.fillText('New letter faces at installed dimensions',655,202)
    const info={theme,sheet:[atlas.width,atlas.height],visibleTexels:[right,down],origins:[x,y],stockQuadTriangles:terminal.triangles,stockWindowSurveyEntries:terminal.count}
-   for(const [i,{job,w,h,faces}] of models.entries()){
-     const top=217+212*i,scale=Math.min(593/w,165/h)
+   for(const [i,{job,w,h,priorW=w,priorH=h,faces}] of models.entries()){
+     const top=217+212*i,scale=Math.min(593/Math.max(w,priorW),165/Math.max(h,priorH))
      c.fillStyle='#d6b882'
      c.fillText(job.toUpperCase()+'    '+w.toFixed(2)+' × '+h.toFixed(2)+' m',16,top+18)
-     const [u,v]=(job==='sunforge'||job==='mill'?company:job==='cargo'?sector:terminal).uv
-     c.drawImage(atlas,u*atlas.width,v*atlas.height,right,down,313-w*scale*.5,top+113-h*scale*.5,w*scale,h*scale)
+     const [u,v]=(['sunforge','mill','derrick','induction','booster'].includes(job)?company:
+         ['cargo','tower','manifest'].includes(job)?sector:terminal).uv
+     c.drawImage(atlas,u*atlas.width,v*atlas.height,right,down,313-priorW*scale*.5,top+113-priorH*scale*.5,priorW*scale,priorH*scale)
      c.save()
      c.translate(945,top+113)
      c.scale(scale,-scale)
