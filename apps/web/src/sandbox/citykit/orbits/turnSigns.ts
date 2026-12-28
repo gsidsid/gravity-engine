@@ -4,7 +4,8 @@ import { metal } from '../../port/metalwork'
 import { yard, type Yard, zinc, ink, front } from '../../urban/admiralty/works'
 import { type V, type Coating } from '../../vessel/geometry'
 import { inscription } from '../../urban/estates/front'
-import { pad, slab, cast, weld, recess } from '../fabric/armour'
+import { amber as sodium, opal as ivory, lightbox } from '../roadlights/lightbox'
+import { pad, slab, cast, weld } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { arrow } from '../transfers/approachMarks'
 import { a1 } from '../interline/motorpostMarks'
@@ -12,7 +13,6 @@ import type { Reading } from './advance'
 import type { Hand } from '../mobility/interlock'
 
 const ends=[-1,1] as const
-const sodium=metal.optic(0xffb13b),ivory=metal.optic(0xffefcd)
 const sea=metal.enamel(0x153d38),ocean=metal.enamel(0x1c354a)
 const reflector=metal.amber(0xc5822a),oxide=metal.enamel(0x85482d)
 
@@ -113,7 +113,7 @@ function foot(d:Yard,small:boolean){
 function blade(d:Yard,turn:Hand){
   const {box,mid,fine}=d
   slab(d,[0,3.709,1.424,2.026,.196],.173,.529,d.ice?d.alum:reflector,.063)
-  slab(d,[0,3.718,1.253,1.873,.132],.482,.633,ink,.053)
+  lightbox(d,[0,3.718,1.253,1.873,.132],.482,.633,ink,'blade')
   chevron(d,-turn*.074,3.724,.625,1.316,turn)
   box(d.dry?oxide:cast,0,4.666,.621,1.475,.151,d.ice?.951:.653,.03)
   if(!mid)return
@@ -179,7 +179,8 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
   const x=3.129*k,z=.686
   slab(d,[x,8.349,6.716,3.387,[.357,.503,.226,.219]],-.198,.306,cast,.073)
   slab(d,[x,8.362,6.506,3.176,.227],.267,.482,speed?reflector:d.alum,.073)
-  slab(d,[x,8.374,6.271,2.954,.168],.432,z,speed?recess:text==='PORT'?ocean:sea,.068)
+  lightbox(d,[x,8.374,6.271,2.954,.168],.432,z,speed?ink:text==='PORT'?ocean:sea,
+    speed?'advisory':text==='PORT'?'port':'way')
   if(speed){
     tape(d,x-1.413*turn-.794,8.35,z-.009,1.817,text==='50'?five:seven,ivory)
     tape(d,x-1.413*turn+.794,8.35,z-.009,1.817,zero,ivory)
@@ -187,9 +188,9 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
     else for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
   }else{
     inscription(d.g,text,[x-turn*.995,8.324,z+.014],3.835,1.342,ivory,true,true,.112)
-    arrow(d,x+turn*1.993,8.331,z-.007,1.643,turn>0?1:3,d.dry?ivory:d.fire)
+    arrow(d,x+turn*1.993,8.331,z-.007,1.643,turn>0?1:3,ivory)
     if(text==='PORT'){
-      slab(d,[x,9.839,2.068,1.164,.169],.234,.814,d.service,.057)
+      lightbox(d,[x,9.839,2.068,1.164,.169],.234,.814,d.service,'route')
       a1(d,x,9.837,.829,.761,ivory)
     }
   }

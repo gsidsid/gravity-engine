@@ -3,9 +3,9 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Capital } from '../../urban/chart'
 import type { Prototype, Streets } from '../../urban/batches'
 import type { Eye } from '../../metropolis/intercity'
-import type { V } from '../../vessel/geometry'
 import { eccentricity, orbits } from './survey'
-import { bearing, crank, shoe, shoulder, upright, wearing } from './steel'
+import { bearing, crank, shoe, shoulder, upright } from './steel'
+import { railBatch } from './railbatch'
 import { stemAxes } from './seats'
 import { diaphragm } from './warren'
 import { sections } from './traffic'
@@ -24,35 +24,7 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
   const chunks=sections(loops)
   const sight=visibility(city,loops,chunks)
   const horizon:Prototype[]=[]
-  const floor=chunks.map((batch,i)=>{
-    const datum:V=[batch.x,batch.y,batch.z]
-    const model=(level:number)=>streets.part('Orbital '+i+'/'+level,
-      g=>wearing(g,theme,batch.spans,datum,level),level!==0)
-    const distant=model(0)
-    horizon.push(distant)
-    return (eye:Eye,d:number)=>{
-      if(d>=1180)return distant
-      // A flight along a batch's side can be over a kilometre from
-      // the nearest lane even when inside its visibility sphere.
-      let nearest=Infinity
-      for(const {a,b} of batch.spans){
-        const x=eye.x-a.x,z=eye.z-a.z
-        const u=Math.min(a.length,Math.max(0,x*a.dx+z*a.dz))
-        const h=eye.y-a.y-(b.y-a.y)*u/a.length
-        nearest=Math.min(nearest,(x-u*a.dx)**2+(z-u*a.dz)**2+h*h)
-      }
-      d=Math.sqrt(nearest)
-      // Reacquire transient models by key on every visit. Streets evicts
-      // these after a few seconds and invalidates the old GPU handles.
-      if(d<186) {
-        const near=model(2)
-        if(streets.request(near,d+17))return near
-      }
-      if(d>=1180)return distant
-      const medium=model(1)
-      return streets.request(medium,d)?medium:distant
-    }
-  })
+  const floor=chunks.map((batch,i)=>railBatch(streets,theme,batch,i,horizon))
   const stem=stock('orbital pier',upright)
   const column=stem(Infinity)
   let waiting=true
@@ -86,7 +58,7 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
       const d=Math.hypot(x-eye.x,y-eye.y,z-eye.z)-radius
       if(!sight.within(i,d)||!streets.visible(x,y,z,radius))continue
       sight.show(i)
-      streets.stand(floor[i](eye,d),x,y,z,1,0)
+      floor[i](eye,d)
     }
     for(const post of sight.posts){
       const {x,y,z,dx,dz,level,hand}=post

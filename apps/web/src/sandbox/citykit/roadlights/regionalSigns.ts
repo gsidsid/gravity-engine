@@ -5,12 +5,14 @@ import { legend, slab } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { hands, ochre, steel } from '../interline/section'
 import { arrow, cityCode, district } from '../transfers/approachMarks'
-import { frost, routes } from '../transfers/finishes'
+import { routes } from '../transfers/finishes'
 import { aperture } from './regionalArm'
 import type { Reading } from './regionalSurvey'
 
-const clear=metal.optic(0x77edbd), caution=metal.optic(0xffbe48)
-const pearl=metal.optic(0xbcd0c7), warm=metal.optic(0xffd39d)
+import { lightbox, opal as pearl, amber as caution, arrowGreen as clear } from './lightbox'
+
+const warm=metal.optic(0xa68050)
+const headerLens=metal.optic(0x5d8068)
 const forest=metal.enamel(0x193d39), indigo=metal.enamel(0x203641)
 const hazard=metal.enamel(0x864721)
 const names=['WORKS','ACADEMY','MEDICAL','GARDENS','DISTRICT','MINE','COOP','FOUNDRY','CENTRAL']
@@ -65,7 +67,8 @@ export function regionalSign(d:Yard,mode:number,reading:Reading,key:number){
     box(steel,z,h+3.095,.734,.393,4.516,.583,mid?.062:0)
     if(mid)box(rib,z,h+4.14,.413,.622,2.934,.222)
   }
-  slab(r,[0,h+3.942,w,3.942,[.301,.377,.669,.301]],.87,1.295,colour,mid?.086:0,steel)
+  lightbox(r,[0,h+3.942,w,3.942,[.301,.377,.669,.301]],.87,1.295,colour,
+    works?'advisory':key===8?'port':'way')
   slab(r,[logo,h+3.884,size+.322,size+.322,.226],1.218,1.428,
     works?ochre:routes[key===8?4:key].paint,mid?.049:0)
   if(works){
@@ -78,7 +81,7 @@ export function regionalSign(d:Yard,mode:number,reading:Reading,key:number){
   // Distant silhouettes can be the first available stock after a jump.
   // Preserve the actual destination and warning through that handoff.
   const face={...r,mid:true}
-  const text=works?frost:metal.stripe(0xc9dcc8)
+  const text=works?warm:headerLens
   // The cut letters have passive metal returns. Only the outward faces
   // are backlit so there is no second source shining down the mast.
   legend(face,title,centre,h+3.334,1.313,span,narrow?1.221:1.587,works?warm:pearl)

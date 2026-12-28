@@ -1,4 +1,4 @@
-name: Capital afterhours study
+name: Capital opal study
 on:
   workflow_dispatch:
 permissions:
@@ -56,26 +56,12 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/fairing.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee fairing.txt
-      - name: Inserts
+      - name: Delivery
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fitout.mjs seatplan/live.json seatplan/alternate.json >fitout.txt 2>&1;tail -6 fitout.txt
-      - name: Studios
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/nightfall-check.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee walls.txt
-      - name: Gate
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
+           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee railbatch.txt
       - name: Roads
         if: success() || failure()
         shell: bash
@@ -92,10 +78,22 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
+      - name: Heads
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
+      - name: Regional
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/localarms.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee localarms.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: afterhours-${{ matrix.mission }}
+          name: opal-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
