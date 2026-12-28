@@ -19,6 +19,7 @@ import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
 import type { Drawn, Footings } from './footings'
+import type { Sounding } from '../visibility/coast.ts'
 import {
   besideCoarser,
   cell,
@@ -124,6 +125,8 @@ export function createTiles(
   let index = engine.createIndexBuffer(indices)
   const nodes = new Map<string, Node>()
   const morph = transitions<Node>(top)
+  // The slot token changes on release and on context restoration.
+  let sounded: WeakMap<NonNullable<Drawn['source']>, Sounding> | undefined
   let preview = survey && surveyPreview<Node>(survey)
   let frame = 0,
     waiting = 0,
@@ -1142,6 +1145,8 @@ export function createTiles(
       const unchanged = p.heights === n.heights && previous === n.heights
       n.drawn.heights = p.heights
       if (unchanged) continue
+      // A spring can update an existing height array in place.
+      if (n.drawn.source) sounded?.delete(n.drawn.source)
       const low = Math.min(n.low, p.low),
         high = Math.max(n.high, p.high)
       if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
@@ -1531,22 +1536,36 @@ export function createTiles(
     },
     /** Lowest vertex including the rim but before planetary curvature.
      * During a handoff use the live samples, not either end of the spring. */
-    bottom(mesh: Mesh, ceiling: number) {
+    bottom(mesh: Mesh, ceiling: number, pass?: Sounding) {
       const n = byMesh.get(mesh)
       if (!n?.drawn?.source || n.position) return NaN
       const h = n.drawn.heights
-      if (h === n.heights && n.high < ceiling) return n.low
-      let low = Infinity
+      if (h === n.heights && n.high < ceiling) {
+        if (pass) pass.peak = n.high
+        return n.low
+      }
+      let low = Infinity, high = -Infinity
       for (let i = 0; i < h.length; i++) {
-        if (!(h[i] < ceiling)) return NaN
-        low = Math.min(low, h[i])
+        if (!(h[i] < ceiling)) {
+          sounded?.delete(n.drawn.source)
+          return NaN
+        }
+        if (h[i] < low) low = h[i]
+        if (h[i] > high) high = h[i]
+      }
+      if (pass?.ceiling === ceiling) {
+        // The same knots also lie in nearby tiles' swept rectangles.
+        // Reuse the complete test only for this camera measurement.
+        pass.peak = high
+        sounded ??= new WeakMap()
+        sounded.set(n.drawn.source, pass)
       }
       return low - skirt * n.size / quads
     },
     /** All triangles in the swept rectangle must stay below the water.
      * A neighbouring tile may have a mountain well outside the rectangle.
      * Check only its overlapping knots, including the far interpolation edge. */
-    offshore(west: number, north: number, east: number, south: number, ceiling: number, surveyed: number) {
+    offshore(west: number, north: number, east: number, south: number, ceiling: number, surveyed: number, pass?: Sounding) {
       const extent = quads * cell * 2 ** top
       if (!covered || !shown.size || disposed || !(west <= east && north <= south &&
         Math.min(surveyed, Math.max(-west, -north, east, south)) < extent)) return false
@@ -1555,6 +1574,7 @@ export function createTiles(
         if (left > east || back > south || left + n.size < west || back + n.size < north) continue
         if (!n.drawn?.source) return false
         if (n.drawn.heights === n.heights && n.high < ceiling) continue
+        if (pass?.ceiling === ceiling && sounded?.get(n.drawn.source) === pass) continue
         const step = n.size / quads
         const from = Math.max(0, Math.floor((west - left) / step))
         const last = Math.min(quads, Math.ceil((east - left) / step))

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { belowCoast } from '../src/sandbox/visibility/coast.ts'
 
-test('every accepted line of sight crosses the deep part of the measured sheet', () => {
+function crossings(lower) {
   // Check the actual intersections independently of the envelope in belowCoast.
   // Both signs of the chart offset, all azimuths, the smallest supported planet,
   // changing projection, a raised crest and the lowest possible wave chord.
@@ -18,6 +18,15 @@ test('every accepted line of sight crosses the deep part of the measured sheet',
     const angle = n * 2.399963, range = 48000 * rand()
     const a = { x: Math.cos(angle) * range, z: Math.sin(angle) * range }
     const b = { x: a.x + side, z: a.z + side, y: coast.surface - 11 }
+    if (lower) {
+      eye.x = 3320 * (rand() - .5)
+      eye.z = 3320 * (rand() - .5)
+      coast.surface = eye.y - 48.001 - 1000 * rand()
+      const highest = coast.ceiling - (n % 5 ? 0 : bottom * .4)
+      coast.band = { from: n % 3 ? 128 : 1200, trough: n % 3 ? 9.2 : 6.2, ceiling: coast.ceiling, peak: highest }
+      // A tall neighbour contributes to the coarse frustum bound only.
+      b.y = 3000
+    }
     const bounds = { boundingBox: { minimumWorld: a, maximumWorld: b } }
     let rect
     if (!belowCoast(bounds, eye, coast, bottom, (...args) => { rect = args; return true })) continue
@@ -27,7 +36,8 @@ test('every accepted line of sight crosses the deep part of the measured sheet',
     const fall = (x, z) => (x*x + z*z) / (2 * radius)
     for (const x of [a.x, b.x, a.x + side * rand()]) {
       for (const z of [a.z, b.z, a.z + side * rand()]) {
-        for (const [depth, wave] of [[11, -6.2], [bottom + 40.1, 32]]) {
+        const shallow = lower ? 9.9 + coast.ceiling - coast.band.peak : 11
+        for (const [depth, wave] of [[shallow, -(coast.band?.trough ?? 6.2)], [bottom + 40.1, 32]]) {
           const y = coast.surface - fall(x, z) - depth
           const height = t => y + t * (eye.y - y) - coast.surface - wave
             + fall(x + t * (eye.x - x), z + t * (eye.z - z))
@@ -39,15 +49,24 @@ test('every accepted line of sight crosses the deep part of the measured sheet',
             else hi = mid
           }
           const u = x + lo * (eye.x - x), v = z + lo * (eye.z - z)
-          assert.ok(Math.hypot(u, v) >= 1200 && Math.hypot(u, v) < 48000)
+          assert.ok(Math.hypot(u, v) >= (coast.band?.from ?? 1200) && Math.hypot(u, v) < 48000)
           assert.ok(u + coast.x > west + 1 && u + coast.x < east - 1)
           assert.ok(v + coast.z > north + 1 && v + coast.z < south - 1)
           const r = Math.hypot(x - eye.x, y - eye.y, z - eye.z)
           const pushed = r * (1 + 6e-6 * Math.max(0, r - 1500))
-          assert.ok(coast.near * (1 / r - 1 / pushed) > 8 * 2 ** -24)
+          const intercept = lower ? r * (1 - lo) : r
+          assert.ok(coast.near * (1 / intercept - 1 / pushed) > 8 * 2 ** -24)
         }
       }
     }
   }
-  assert.ok(accepted > 1100, String(accepted))
+  return accepted
+}
+
+test('every accepted line of sight crosses the deep part of the measured sheet', () => {
+  assert.ok(crossings(false) > 1100)
+})
+test('lower flights preserve the crossing, trough and depth margin even above a much deeper bed', () => {
+  const count = crossings(true)
+  assert.ok(count > 650, String(count))
 })
