@@ -160,9 +160,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   #endif
   vec3 glow=vec3(0.);
   float rough=.6,metal=0.,sunlit=1.,ao=1.,kindOut=1.;
-  bool deiced=false;
+  bool deiced=false,enclosed=false;
   #if defined(PORT_FACE) && defined(DIFFUSE)
     deiced=fitted.x<-.5;
+    enclosed=fitted.x< -1.5;
   #endif
   float stockRough=-1.,finishMix=1.;
   vec3 albedo=pow(max(baseColor.rgb,vec3(0.)),vec3(2.2)),bump=vec3(0.);
@@ -493,7 +494,13 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   if(kindOut<1.5)albedo+=(1.-metal)*max(0.,minimumPaint-dot(albedo,vec3(.3,.6,.1)))*mix(vec3(1.),albedo/max(.002,dot(albedo,vec3(.3,.6,.1))),.5);
   // Keep the ordinary opaque finish through shading. Only weather needs
   // the distinction between an exposed apron and an actively heated lift.
-  if(deiced&&kindOut==1.)kindOut=${heatedFloorKind}.;
+  if(deiced&&(kindOut==1.||enclosed)){
+    kindOut=${heatedFloorKind}.;
+    // Only for this surface class, spend one bit of metalness on
+    // exposure. An outside heated ramp can get wet. A booth cannot.
+    // Both stay in the static temporal frame without another texture.
+    metal=(2.*floor(127.*clamp(metal,0.,1.)+.5)+(enclosed?1.:0.))/255.;
+  }
   // Vehicles are many copies of one mesh that report no motion of their own.
   #ifdef MOTOR_TRACTION
     // A presentation car occupies a climate-controlled display stage.

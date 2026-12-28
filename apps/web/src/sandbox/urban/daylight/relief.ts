@@ -34,7 +34,11 @@ export function mapRoofs(works:Works, study:Study, lod:number) {
   const x0 = ((slot % count + .5) * side) / size
   const y0 = ((Math.floor(slot / count) + .5) * side) / (size * pages)
   const dx = n / (2 * width * size), dz = n / (2 * depth * size * pages)
+  // Preserve the shelter map from the tenancies before charting the roof.
+  // A shop floor is not a second outside roof under the same footprint.
+  const prior=works.chartStock
   works.chartStock = (pos, stock) => {
+    prior?.(pos,stock)
     const {flats, norm} = works.g
     for (const [at,length] of flats) {
       // Architectural metal, masonry, ceramics, weatherproofing. A sign,

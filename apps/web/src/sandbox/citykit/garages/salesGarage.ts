@@ -12,6 +12,7 @@ import { gallery, type Gallery } from './salesKit'
 import { salesGrade, sideDoor, mainDoor } from './salesPlan'
 import { displayWall } from './salesStreet'
 import { presentation } from './salesDais'
+import { indoors } from '../merchants/shelter'
 import { handover } from './salesLounge'
 
 // The main step-free entry and the shorter link from the covered public
@@ -100,11 +101,13 @@ function envelope(a:Gallery){
 
 function salesHall(b:Yard){
   const a=gallery(b)
-  a.g.heatedFloor(()=>terrazzo(a))
+  indoors(a.g,()=>terrazzo(a))
   envelope(a)
   displayWall(a)
-  handover(a)
-  presentation(a)
+  indoors(a.g,()=>{
+    handover(a)
+    presentation(a)
+  })
 }
 
 export function salesGarage(g:Works,theme:PortTheme,family:number,detail:number){
