@@ -1,0 +1,132 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { installIllumination } from '../src/sandbox/illumination/index.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { createRadiance } = await import('../src/sandbox/view/radiance.ts')
+hooks.deregister()
+
+test('survey handoffs keep a complete front cube and cannot starve the next publication', t => {
+  const engine = new NullEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  const scene = new Scene(engine)
+  scene.useRightHandedSystem = true
+  const camera = scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const port = new TransformNode('terminal', scene)
+  const sky = new Mesh('sky', scene)
+  sky.material = new StandardMaterial('sky light', scene)
+  sky.isReady = () => true
+  const illumination = installIllumination(scene, camera)
+  const radiance = createRadiance(scene, port)
+  t.after(() => {
+    illumination.dispose()
+    radiance.dispose()
+    assert.equal(scene.customRenderTargets.length, 0)
+    scene.dispose()
+    engine.dispose()
+  })
+
+  const material = new StandardMaterial('hill', scene)
+  const tiles = Array.from({length: 48}, () => {
+    const mesh = new Mesh('tile', scene)
+    mesh.material = material
+    mesh.alwaysSelectAsActiveMesh = true
+    return mesh
+  })
+  let root, lamp
+  function survey(shared = false) {
+    const old = root
+    root = new TransformNode('Basin', scene)
+    const surface = new Mesh('Geological surface', scene)
+    surface.parent = root
+    surface.setEnabled(false)
+    lamp = new Mesh('beacon', scene)
+    lamp.parent = root
+    lamp.material = material
+    lamp.alwaysSelectAsActiveMesh = true
+    for (const tile of tiles) tile.parent = root
+    if (shared) root.metadata = { inheritedTileRoot: old.uniqueId }
+    old?.dispose()
+  }
+  let time = 0
+  function frame(x, expected, anchor = x, key = 'meadow') {
+    root.position.x = -x
+    root.computeWorldMatrix(true)
+    time += 1/30
+    const before = scene.metadata.gravityRadiance
+    radiance.update(time, true, key, root, undefined, 48)
+    const target = scene.customRenderTargets[0]
+    // NullEngine has no cube texture backing for Babylon to inspect.
+    if (!target.isCube) Object.defineProperty(target, 'isCube', { value: true })
+    scene.onBeforeRenderObservable.notifyObservers(scene)
+    const field = target.metadata.observation
+    assert.equal(target._shouldRender(), !!expected)
+    if (expected) {
+      assert.notEqual(target, before)
+      target.onBeforeBindObservable.notifyObservers(target)
+      assert.equal(field.origin.x + x, anchor)
+      for (let face = 0; face < 6; ++face) {
+        const list = target.getCustomRenderList(face, target.renderList, target.renderList.length)
+        const active = !!(expected & (1 << face))
+        assert.equal(target.skipInitialClear, !active)
+        assert.equal(list.length, active ? tiles.length + 2 : 0)
+        assert.equal(list.includes(lamp), active)
+        assert.ok(list.every(m => !m.isDisposed()))
+        target.onAfterRenderObservable.notifyObservers(face)
+      }
+      target.onAfterUnbindObservable.notifyObservers(target)
+      assert.equal(field.origin.x, 0)
+      assert.equal(field.pending, expected === 3 || expected === 48)
+      assert.equal(scene.metadata.gravityRadiance, field.pending ? before : target)
+      if (!field.pending) assert.equal(scene.metadata.gravityRadianceOrigin.x + x, anchor)
+    } else assert.equal(scene.metadata.gravityRadiance, before)
+    scene.onAfterRenderObservable.notifyObservers(scene)
+  }
+  survey()
+  frame(0, 63)
+  for (let i = 0; i < 3; ++i) {
+    const start = 18 + i * 54
+    for (const [step,mask] of [3,48,12].entries()) {
+      if (i < 2 || !step) survey(true)
+      else {
+        // A late terrain reply retires an enabled mesh during a pair.
+        // The next two faces must see the replacement, even on the same root.
+        lamp.setEnabled(false)
+        lamp = new Mesh('newly active', scene)
+        lamp.parent = root
+        lamp.material = material
+        lamp.alwaysSelectAsActiveMesh = true
+      }
+      frame(start + step * 18, mask, start)
+    }
+  }
+  frame(180, 0)
+  survey(true)
+  frame(198, 3)
+  survey()
+  frame(216, 63)
+  survey(true)
+  frame(300, 63)
+  survey(true)
+  frame(318, 63, 318, 'snow')
+  survey(true)
+  frame(336, 3, 336, 'snow')
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  frame(354, 63, 354, 'snow')
+})

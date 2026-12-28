@@ -104,6 +104,11 @@ export function createRadiance(scene:Scene,station:TransformNode,tiles?:ReturnTy
    lastView=''
    last=-Infinity
  })
+ function visible(ground:TransformNode|undefined,lumen:boolean){
+   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
+   // A mesh that reads the capture must never draw into it.
+   return [horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+ }
  function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();lastView='';last=-Infinity;return}
@@ -111,17 +116,25 @@ export function createRadiance(scene:Scene,station:TransformNode,tiles?:ReturnTy
    if(focus)now.copyFrom(focus)
    else now.setAll(0)
    if(ground)now.subtractInPlace(ground.position)
-   const reset=retry||!warmed||!scene.metadata.gravityRadiance||lastView!==view||root!==ground||needsLandingCapture(ground)
+   // A new survey can take the very same terrain grid. Its mesh list
+   // changes, but the world-space view and the active cube still agree.
+   const changed=root!==ground
+   const shared=changed&&root&&ground?.metadata?.inheritedTileRoot===root.uniqueId
+   const reset=retry||!warmed||!scene.metadata.gravityRadiance||lastView!==view||(changed&&!shared)||needsLandingCapture(ground)
    retry=false
    const {jump:instant,period}=travel(time,now,clearance,reset)
    root=ground
    lastView=view
-   // Keep the requested frame moving with the translated chart. The
-   // capture adapter anchors subsequent pairs to the first pair's eye.
-   if(!instant&&write.field.pending)return
    const lumen=!!pipelineOf(scene)
+   // The adapter holds one eye in terrain coordinates. The geometry
+   // under that eye is live: a parent can retire and four new children
+   // become visible between pairs. Reuse the anchor and update the list.
+   if(!instant&&write.field.pending){
+     write.probe.renderList=visible(ground,lumen)
+     return
+   }
    const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
-   if(!instant&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
+   if(!instant&&!shared&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()
      write=write===a?b:a
@@ -132,9 +145,7 @@ export function createRadiance(scene:Scene,station:TransformNode,tiles?:ReturnTy
    write.probe.position.copyFrom(focusAt)
    write.field.instant=instant
    write.field.pending=false
-   const meshes=[...station.getChildMeshes(),...ground?.getChildMeshes()??[]]
-   // A mesh that reads the capture must never draw into it.
-   write.probe.renderList=[horizon,...meshes.filter(m=>(!lumen||!m.material?.pluginManager)&&!(lumen&&m.material instanceof StandardMaterial)&&!m.metadata?.skipRadiance&&!m.isVerticesDataPresent('motorPhase')&&m.isEnabled()&&m.isVisible&&m.material&&!m.material.needAlphaBlendingForMesh(m))]
+   write.probe.renderList=visible(ground,lumen)
    write.rtt.resetRefreshCounter()
    last=time
  }

@@ -1,14 +1,12 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Placements } from './placements.ts'
 import { terrain } from './terrain.ts'
 import type { tiles } from './tiles.ts'
 import { faceMask } from './bounds.ts'
-import { contactRows } from './contactRows.ts'
+import { contactRows } from './contact.ts'
 
 const all = 63
 const pairs = [3, 48, 12]
@@ -30,6 +28,7 @@ export function capture(
     origin: Vector3; instant: boolean; pending: boolean
   } | undefined
   const buckets = Array.from({ length: 6 }, (): AbstractMesh[] => [])
+  const contact = contactRows()
   const anchor = Vector3.Zero(),
     request = Vector3.Zero(),
     delta = Vector3.Zero()
@@ -98,7 +97,10 @@ export function capture(
           queued = false
           anchor.copyFrom(delta)
         } else {
-          if (previous !== list) queued = true
+          // A flight handoff has already refreshed the list on the back
+          // cube. Finish this anchored cycle even on consecutive handoffs.
+          // Queuing a new cycle here would repaint the published front.
+          if (!flight && previous !== list) queued = true
           origin.subtractInPlace(delta).addInPlace(anchor)
           shifted = origin
         }
@@ -118,8 +120,6 @@ export function capture(
     true,
   )
   const banks: { endReflection(): void }[] = []
-  const contacts = new Map<AbstractMesh, ReturnType<typeof contactRows>>()
-  const shortened: SubMesh[] = []
   function endBanks() {
     while (banks.length) banks.pop()!.endReflection()
   }
@@ -128,7 +128,7 @@ export function capture(
     if (!origin || !list || !drawing()) return null
     if (face === 0) {
       endBanks()
-      contacts.clear()
+      contact.reset()
       for (const bucket of buckets) bucket.length = 0
       for (let i = 0; i < count; ++i) {
         const mesh = list[i]
@@ -137,8 +137,6 @@ export function capture(
         const mask = bank
           ? bank.reflect(origin, target.getSize?.().width ?? 0) & bits
           : faceMask(mesh, origin.x, origin.y, origin.z, bits)
-        if (mask && mesh.name === 'Contact surface' && mesh.metadata?.contactRows)
-          contacts.set(mesh, contactRows(mesh as Mesh, origin, scene.activeCamera?.globalPosition))
         if (bank) banks.push(bank)
         for (let j = 0; j < 6; ++j) if (mask & (1 << j)) buckets[j].push(mesh)
       }
@@ -149,17 +147,8 @@ export function capture(
     const pixels = target.getSize?.().width ?? 0
     let n = 0
     for (const mesh of bucket) {
-      const contact = mesh.name === 'Contact surface' && contacts.get(mesh)
-      if (contact) {
-        const { start, count } = contact.range(face)
-        if (!count) continue
-        if (count < contact.sub.indexCount) {
-          shortened.push(contact.sub)
-          contact.sub.indexStart = start
-          contact.sub.indexCount = count
-        }
-      }
       if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin, pixels)) continue
+      if (mesh.name === 'Contact surface' && !contact.draw(mesh, face, origin, scene.activeCamera?.globalPosition)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }
@@ -168,11 +157,7 @@ export function capture(
   }
   target.getCustomRenderList = select
   function restoreFace() {
-    while (shortened.length) {
-      const sub = shortened.pop()!
-      sub.indexStart = 0
-      sub.indexCount = sub.getMesh().getTotalIndices()
-    }
+    contact.restore()
     streamed?.restore()
     land?.restore()
     prefix.restore()
@@ -180,7 +165,7 @@ export function capture(
   const faceEnd = target.onAfterRenderObservable.add(restoreFace)
   const after = target.onAfterUnbindObservable.add(() => {
     restoreFace()
-    contacts.clear()
+    contact.reset()
     endBanks()
     restoreOrigin()
     target.skipInitialClear = false
@@ -188,10 +173,10 @@ export function capture(
   })
   return () => {
     endBanks()
+    contact.reset()
     restoreOrigin()
     if (flight) flight.pending = false
     restoreFace()
-    contacts.clear()
     removed.remove()
     dropTerrain()
     begin.remove()
