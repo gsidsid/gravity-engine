@@ -95,8 +95,10 @@ vec2 groups(vec2 p){
   vec2 q=(p+shoreOrigin)*.0037;
   return 6.2831853*vec2(value(q)+.5*value(q*2.3+7.),value(q+31.)+.5*value(q*2.3+53.));
 }
-// Its crests also bend, so that no two trains keep crossing at the same angle.
-float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
+// The solver folds the chart origin and elapsed time into w.w. Both the
+// mesh and each reflected slope must keep that phase. A bend scaled by
+// distance from the ship would drag crests along with a passing ship.
+float crestPhase(vec4 w,vec2 p){return dot(w.xy,p)+w.w;}
 // Far off most of them give way to the wind sea, which holds waves of every
 // length: a few long trains, seen at a flat angle, always end up as a weave.
 float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return (1.-.72*far)*(1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a));}
@@ -214,7 +216,7 @@ void main(){
     w.z*=sway*grouped(set,i,far);
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
+    float angle=crestPhase(w,plane);
     y+=fade*w.z*sin(angle);
     curl+=w.xy*w.z*fade*cos(angle);
   }
@@ -276,7 +278,7 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
     w.z*=sway*grouped(set,i,far);
-    float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
+    float angle=crestPhase(w,p),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
     float y=w.z*sin(angle)*fade;
     height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;
