@@ -1,4 +1,4 @@
-name: Capital stormwater study
+name: Capital forged study
 on:
   workflow_dispatch:
 permissions:
@@ -25,21 +25,43 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Fit
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          SHEET=1 node tools/capital/dispatch/vergefit.mjs 2>&1|tee verge.txt
+          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
+      - name: Bumpers
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
+      - name: Interiors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Register
+        if: success() || failure()
+        shell: bash
+        run: |
+          SHEET=1 node tools/capital/dispatch/vergefit.mjs 2>&1|tee verge.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: stormwater
+          name: forged
           retention-days: 2
           path: |
             *.txt

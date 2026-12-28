@@ -58,7 +58,7 @@ function crown(p: Patch, x: number, z: number, scale: number, seed: number) {
   for (let i = 0; i < n; i++) {
     const u = seed + i * 2.399963, q = height * (1.23 + random(index + i + 180) * .57)
     const c = Math.cos(u) * height * .304, s = Math.sin(u) * height * .304
-    const at = (f: number): V => [x + f * f * c, q * f, z + f * f * s]
+    const at = (f: number): V => [x + f * f * c, .003 + q * f, z + f * f * s]
     const parts = fine ? 3 : 1
     for (let j = 1; j <= parts; j++) t.pipe(colors[2], at((j - 1) / parts), at(j / parts), fine ? .0028 : .004, 4)
     if (!fine) continue
@@ -110,7 +110,12 @@ export function rootHeave(p: Patch) {
   }
   // One mature clump with two much smaller neighbours, plus spalled
   // stone following the joint and a light scatter into the gutter.
-  for (const [i, scale] of [[2, .48], [4 + edition, 1], [count - 1, .34]]) {
+  const clumps = [
+    [[2, .48], [4, 1], [count - 1, .34]],
+    [[3, .68], [4, .37], [6, .41], [8, .74]],
+    [[2, .84], [3, .64], [4, .21]],
+  ]
+  for (const [i, scale] of clumps[edition]) {
     const a = pattern[i]
     crown(p, a.x, a.z, scale, i + 23 * edition)
   }
