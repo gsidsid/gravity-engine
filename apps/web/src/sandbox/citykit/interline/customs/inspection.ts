@@ -1,14 +1,15 @@
 import { type Yard, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { inscription } from '../../../urban/estates/front'
-import { X, Y, Z, type Axes } from '../../../vessel/geometry'
+import { carrier, yoke, heatedPlate, dustScreen, shutterLatch } from './carrier'
+import { objective } from './optics'
+export { objective } from './optics'
 import { cast, slab, weld } from '../../fabric/armour'
 import { returnWall } from '../../harbours/reveal'
 import { hands, ochre, rim, steel } from '../section'
 
-const axis:Axes=[Z,X,Y]
 const blue=metal.optic(0x58c9df),amber=metal.optic(0xffac46)
-const iris=metal.glass(0x14323e),focus=metal.optic(0xd2eadc)
+const focus=metal.optic(0xd2eadc)
 const brass=metal.turned(0xa87c52),rubber=metal.elastic(0x101c23)
 const white=metal.ceramic(0xdbded1),oxide=metal.enamel(0x783421)
 
@@ -24,57 +25,35 @@ export function badge(r:Yard,id:string,x:number,y:number,z:number,h:number){
   r.box(ochre,x+h*.431,y,z+.044,h*.126,h*.69,.057)
 }
 
-// Spun metal barrel, recessed inspection ring and a convex front element.
-// The active face points down the road. There is no downward luminaire.
-export function objective(r:Yard,x:number,y:number,z:number,b:number,warm=false){
-  const {t,mid,fine}=r,n=fine?14:mid?9:6
-  const barrel=warm?brass:rim,diode=warm?amber:blue
-  if(!mid){
-    t.pipe(iris,[x,y,z-b*.21],[x,y,z+b*.554],b,6,b*.854)
-    t.pipe(diode,[x,y,z+b*.472],[x,y,z+b*.586],b*.44,6)
-    return
-  }
-  t.turn(barrel,[x,y,z],[
-    [-b*.28,b],[b*.479,b],[b*.662,b*.817],[b*.662,b*.736],[b*.278,b*.736],
-  ],n,axis)
-  t.turn(diode,[x,y,z],[
-    [b*.389,b*.773],[b*.544,b*.762],[b*.544,b*.568],[b*.353,b*.562],
-  ],n,axis)
-  t.turn(iris,[x,y,z],[[b*.446,b*.612],[b*.59,b*.429],[b*.635,0]],n,axis)
-  if(fine){
-    t.pipe(focus,[x-b*.231,y+b*.197,z+b*.538],[x-b*.231,y+b*.197,z+b*.653],b*.096,6)
-    t.pipe(ink,[x,y,z+b*.559],[x,y,z+b*.664],b*.218,10)
-  }
-}
-
 // A pendulous camera and a separate rangefinder share a through axle.
 // The two trunnions enter the yoke rather than ending at the fairing.
 function pendulum(r:Yard,back:Yard,id:string){
   const {box,t,mid,fine}=r
   const h=7.322
   box(r.service,0,8.66,0,2.799,.487,1.51,mid?.131:0)
-  t.pipe(rib,[-1.343,h,0],[1.343,h,0],.237,mid?10:6)
-  t.pipe(r.hull,[-.223,h,-.729],[-.223,h,.729],.773,mid?12:8)
+  t.pipe(rib,[-1.343,h,0],[1.343,h,0],.237,fine?24:mid?14:8)
+  carrier(r,h)
   box(steel,.779,h+.116,0,.741,.926,1.337,mid?.116:0)
   for(const k of hands){
     const x=k*1.228
     box(steel,x,7.923,0,.325,1.764,.599,mid?.058:0)
     if(mid){
-      t.pipe(rubber,[x,h,0],[x+k*.239,h,0],.323,10)
+      t.pipe(rubber,[x,h,0],[x+k*.239,h,0],.323,fine?20:12)
       t.pipe(zinc,[x+k*.167,h,0],[x+k*.321,h,0],.177,8)
     }
   }
   for(const a of [r,back]){
     const k=a===r?1:-1
-    a.t.pipe(cast,[-.223*k,h,.629],[-.223*k,h,.821],.623,mid?12:6)
+    a.t.pipe(cast,[-.223*k,h,.629],[-.223*k,h,.821],.623,fine?36:mid?18:8)
     objective(a,-.223*k,h,.812,.553)
     // Align below the 8.715 m boom and above the lens shade.
     badge(a,id,0,8.467,.764,.427)
     if(!mid)continue
+    yoke(a,k,h)
     a.box(ink,.776*k,h+.119,.671,.629,.812,.166)
     objective(a,.776*k,h+.192,.738,.244,true)
     a.box(focus,.778*k,h-.118,.753,.368,.093,.066)
-    a.box(weld,-.215*k,h+.638,.821,1.268,.129,.773,.042)
+    a.box(weld,-.215*k,h+.638,.808,1.268,.129,.732,.029)
     if(fine)for(const k of hands)
       a.box(white,k*.951,8.666,.733,.416,.098,.086)
   }
@@ -85,7 +64,9 @@ function pendulum(r:Yard,back:Yard,id:string){
 function jacket(r:Yard,back:Yard,id:string){
   const {box,mid,fine}=r
   box(r.service,0,8.213,0,1.883,1.436,1.621,mid?.172:0)
-  slab(r,[0,7.369,2.817,1.556,[.375,.375,.237,.237]],-.917,.913,r.hull,mid?.12:0)
+  const raise=mid?.053:0
+  slab(r,[0,7.369+raise,2.817,1.556-2*raise,[.205,.205,.067,.067]],-.917,.913,r.hull,mid?.051:0)
+  if(mid)heatedPlate(r)
   for(const a of [r,back]){
     a.box(ink,0,7.429,.905,2.471,1.074,.227,mid?.106:0)
     for(const k of hands)objective(a,k*.563,7.424,1.012,.457,k<0)
@@ -108,6 +89,7 @@ function jacket(r:Yard,back:Yard,id:string){
     for(const k of hands){
       const u=k*1.142
       a.box(steel,u,7.337,.978,.184,1.321,.263)
+      if(fine)shutterLatch(a,k)
       if(fine)for(const v of hands)
         a.t.pipe(zinc,[u,7.392+v*.411,1.054],[u,7.392+v*.411,1.196],.067,6)
     }
@@ -118,13 +100,15 @@ function purge(r:Yard,back:Yard,id:string){
   const {box,mid,t,fine}=r
   // The lower optics ride in a dustproof sliding drawer. Paint is worn
   // back to bare steel where the runners touch the lower stop.
-  box(oxide,0,7.353,0,2.573,1.523,1.582,mid?.172:0)
+  const raise=mid?.047:0
+  box(oxide,0,7.353+raise,0,2.573,1.523-2*raise,1.582,mid?.091:0)
+  if(mid)dustScreen(r)
   box(cast,0,8.493,0,2.133,.813,1.717,mid?.122:0)
   for(const k of hands){
     const u=k*1.266
     box(r.hull,u,7.898,0,.377,1.977,.663,mid?.096:0)
     if(!mid)continue
-    t.pipe(brass,[u,7.269,-.793],[u,7.269,.793],.267,fine?12:8)
+    t.pipe(brass,[u,7.269,-.793],[u,7.269,.793],.267,fine?24:12)
     t.pipe(weld,[u,7.554,0],[u,8.896,0],.234,8)
     box(steel,u,8.366,0,.531,.219,.809)
   }
@@ -159,6 +143,7 @@ function purge(r:Yard,back:Yard,id:string){
       if(fine){
         a.t.pipe(zinc,[u,7.268,.848],[u,7.268,.948],.083,6)
         a.box(ochre,k*.846,8.541,.829,.215,.352,.122)
+        shutterLatch(a,k)
       }
     }
   }

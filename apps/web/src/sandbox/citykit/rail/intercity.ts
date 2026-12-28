@@ -9,6 +9,7 @@ import { weatherhead } from './pilotBrow'
 import { impact } from './pilotImpact'
 import { intake, receiver } from './pilotLamp'
 import { skirt } from './pilotSkirt'
+import { cowl } from './cowl'
 
 export type Enamel={cream:number; paint:number; line:number; glass:number}
 const bar=metal.satin(0x829190), rubber=metal.elastic(0x161b21), blank=metal.carbon(0x2e393e)
@@ -120,6 +121,7 @@ export function intercityCab(r:Rig,l:Enamel,tail:boolean){
     (u,v,d)=>[u,1.666+v,11.784+d],.041,rail,true)
   impact(p)
   t.beam(rail,[0,2.377,11.49],[0,4.023,9.844],.103,.118)
+  cowl(p)
   for(const s of signs) {
     screen(r,l,s)
     const x=s*1.413

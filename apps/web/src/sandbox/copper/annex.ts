@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { type Works, tile, steel, night, oxide, carbon, safety, cream, glass, tau } from '../port/kit'
 import {
   course,
@@ -73,7 +74,6 @@ function terminal(g: Works, k: number) {
         g.box(steel, [u, h + 14, 3 + (i - 2.5) * w], [2.6, 11, 0.67])
       }
       facade(g, tile.offices, [x, h + 14, 3 + s * (d - 5.8)], 55, 8.5, 'z', s)
-      if (j === 1) g.face(tile.terminal, x + 48.1 * s, h + 7.5, 3, 59, 3, s)
       g.lamp([x + 48 * s, h + 9, 3 + s * (d - 19)], j === 0 ? arc : running, 2.89)
     }
   }
@@ -247,8 +247,12 @@ export function annex(y: Yard) {
       ...plates[key].map((p) => scaled(p, 21, 32.5, 50)),
     )
   y.order('Copper • fractionation', bank, scaled(plates.liftbank[0], 93, 86, 224))
-  for (const [k, p] of plates.terminal.entries())
-    y.order('Copper • tower ' + k, (g) => terminal(g, k), scaled(p, 55, 109, 235))
+  for (const [k, p] of plates.terminal.entries()) {
+    const pose = scaled(p, 55, 109, 235)
+    y.order('Copper • tower ' + k, (g) => terminal(g, k), pose)
+    for (const s of [-1, 1])
+      airport(y.lights, k ? 'relay' : 'terminal', [1 + 48.1 * s, 72.5, 3], 'x', s, 59, 3, pose)
+  }
   for (const key of ['gallery', 'spindle'])
     y.order(
       'Copper • ' + key,

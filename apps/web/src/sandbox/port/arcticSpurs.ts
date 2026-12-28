@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import type { Yard, Pose, Motion } from './fabrication'
 import { course, slab, truss, facade, handrail, aerial, fan, conduit } from './fabrication'
 import { type Works, tile } from './kit'
@@ -317,8 +318,8 @@ function annex(g: Works, k: number) {
       for (let i = -2; i <= 2; i++) {
         const z = i * 20.141
         g.face(tile.windows, s * 28.271, 54.41, z, 19.63, 4.461, s)
-        g.face(
-          i === 0 ? tile.terminal : i % 2 ? tile.grid : tile.windows,
+        if (i !== 0) g.face(
+          i % 2 ? tile.grid : tile.windows,
           s * 20.211,
           37.221,
           z,
@@ -411,13 +412,18 @@ export function buildSpurs(y: Yard) {
     const scale = [96, 54, 37, 38][k]
     const sy = Math.min(1.34, (h - 29) / scale)
     const span = Math.min(2.42, sz)
-    y.order('Frost • outer annex ' + k, (g) => annex(g, k), [
+    const outer: Pose = [
       ...bearing(bay, offset, 0, 27),
       a + (direction > 0 ? 0 : 2),
       b,
       sy,
       span,
-    ])
+    ]
+    y.order('Frost • outer annex ' + k, (g) => annex(g, k), outer)
+    // The inclined brackets sit nine metres off the window centres.
+    // Set the cabinet on their true mid-line after stretching the annex.
+    if (k === 0) for (const s of sides)
+      airport(y.lights, 'spur', [s * 20.211, 37.221, 1.07], 'x', s, 13.94, 6.261, outer)
     y.order('Frost • transshipment tube ' + k, (g) => breakwater(g, k), [
       ...bearing(bay, 0, 0, 27),
       a,
