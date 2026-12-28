@@ -1,25 +1,114 @@
-name: Matched rendering bounds
-run-name: Test the cost of real depth passes and draw ordering at the same flight poses (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Compare real forest flights with and without resident geometry (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 6deec4f0f4f44691cb58434924ccfc9f29ff28b8
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
-  measure:
+  build:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: macos-15
-    timeout-minutes: 54
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,base,staged,prior]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ (matrix.side == 'base' || matrix.side == 'staged') && env.BEFORE || github.sha }}
+          persist-credentials: false
+      - if: (matrix.side == 'base' || matrix.side == 'staged')
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src/sandbox/renderer
+            apps/web/src/sandbox/light
+            apps/web/src/sandbox/view
+      - if: (matrix.side == 'base' || matrix.side == 'staged')
+        run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
+      - if: matrix.side == 'prior'
+        uses: actions/checkout@v7
+        with:
+          ref: 3c13aa7c08226410702bdf8a3708a73edcb3d7f8
+          path: .previous
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/src/sandbox/genesis
+      - if: matrix.side == 'prior'
+        run: cp .previous/apps/web/src/sandbox/genesis/{far.worker,woods}.ts apps/web/src/sandbox/genesis/
+      - if: matrix.side == 'staged'
+        run: node .study/apps/web/scripts/flight-study/stage-control.mjs
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
+  flight:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 71
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        course: [depth,ordering,empty,parts]
+        include:
+          - {browser: chrome, os: macos-15, site: forest}
+          - {browser: packets, os: macos-15, site: forest}
+          - {browser: clock, os: macos-15, site: forest}
+          - {browser: pilot, os: macos-15, site: forest}
+          - {browser: chrome, os: macos-15, site: dune}
+          - {browser: chrome, os: macos-15, site: city}
+          - {browser: street, os: macos-15, site: city}
     env:
-      LABEL: occlusion-${{ matrix.course }}
-      COURSE: ${{ matrix.course }}
+      SITE: ${{ matrix.site }}
+      BROWSER: ${{ matrix.browser }}
+      LABEL: ${{ matrix.browser }}-${{ matrix.site }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,56 +121,82 @@ jobs:
       - run: |
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52236854460
           name: built-trial
           path: built/trial
-      - name: Measure actual foreground work
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-base
+          path: built/base
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built/staged
+      - if: matrix.browser == 'packets'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-prior
+          path: built/prior
+      - name: Clean main, staged main and trial in independent browsers
         working-directory: apps/web
         run: |
-          set -eu
-          out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
-          node scripts/flight-study/device.mjs "$out/device.json"
-          dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{ablate,regions,hidden-cost,depth-pass}.test.mjs
-          bad=0
-          pose() {
-            local tag="$1" mode="$2" i="$3"
-            shift 3
-            echo "$tag"
-            node scripts/flight-study/hidden-cost.mjs "$dir" forest "$out/$tag" --mode "$mode" --at "$i" --channel chrome --settle --rounds 3 --timeout 395000 "$@" || bad=1
-          }
-          case "$COURSE" in
-            depth)
-              pose crossing timed 60 --prepass ground
-              pose near zoom 60 --prepass ground
-              pose far zoom 30 --prepass ground
-              ;;
-            ordering)
-              pose tiles timed 60 --order tiles
-              pose far zoom 30 --order tiles
-              pose vegetation timed 60 --order foliage
-              pose mixed zoom 60 --order mixed
-              ;;
-            parts)
-              pose first timed 60 --prepass tiles
-              pose again timed 60 --prepass ground
-              pose contact timed 60 --prepass contact
-              ;;
-            empty)
-              for order in forward backward;do
-                opt=--regions
-                if [ "$order" = backward ];then opt="--regions --reverse";fi
-                node scripts/flight-study/ablate.mjs "$dir" forest "$out/$order" --channel chrome $opt --steps 60 --warm 24 --timeout 620 --arms blank,plants-blank,lawn-blank,woods-blank,clumps-blank,contact-blank,tiles-blank,blank || bad=1
-              done
-              ;;
-          esac
-          exit "$bad"
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          node scripts/flight-study/device.mjs "$GITHUB_WORKSPACE/reports/device.json"
+          if [ "$BROWSER" = packets ]; then
+            out="$GITHUB_WORKSPACE/reports"
+            bad=0
+            for target in 1-prior 1-trial 2-trial 2-prior; do
+              echo "$target"
+              node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${target#*-}" forest "$out/$target" --plain --channel chrome --settle --timeout 390 || bad=1
+            done
+            node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/trial" forest "$out/counters" --wood --plain --channel chrome --settle --timeout 390 || bad=1
+            exit "$bad"
+          else
+            bash scripts/flight-study/flight-and-pilot.sh
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ env.LABEL }}
+          path: reports
+          retention-days: 5
+          compression-level: 1
+          if-no-files-found: warn
+  screen:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 88
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        site: [forest]
+        side: [trial,base,repeat]
+    env:
+      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: |
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-${{ matrix.side == 'repeat' && 'base' || matrix.side }}
+          path: built
+      - name: Record every output frame, independent of the FPS study
+        working-directory: apps/web
+        run: |
+          extra=
+          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
+          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --plain --syncPhase --timeout 3010 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:

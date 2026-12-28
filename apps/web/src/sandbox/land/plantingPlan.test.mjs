@@ -148,24 +148,85 @@ test('replace all live buffers before transfer, release stale replies after clim
 })
 
 test('lost, malformed, late and uncloneable replies return control to frame slices', () => {
-  for (const failure of ['post', 'timeout', 'clone', 'payload', 'error', 'dispose']) {
+  for (const failure of ['post', 'messageerror', 'payload', 'worker', 'reply', 'dispose']) {
     let time = 0
     const worker = new MockWorker(), plan = plantingPlan(worker, [], () => time)
     if (failure === 'post') worker.postMessage = () => { throw Error('refused') }
     const receive = worker.onmessage
     assert.equal(plan.update(eye(0), assert.fail), failure !== 'post')
     switch (failure) {
-      case 'timeout': time = 1001; break
-      case 'clone': worker.dispatchEvent(new MessageEvent('messageerror')); break
+      case 'messageerror': worker.dispatchEvent(new MessageEvent('messageerror')); break
       case 'payload': receive({ data: { ends: [] } }); break
-      case 'error': worker.onerror(); break
+      case 'worker': worker.onerror(); break
+      case 'reply': worker.calls[0].p.key = 'wrong'; worker.reply(); break
       case 'dispose': plan.dispose(); break
     }
     assert.equal(plan.update(eye(0), assert.fail), false, failure)
     receive({ data: null })
     plan.dispose()
     assert.equal(worker.stopped, 1)
+    assert.equal(plan.stats.reason, failure === 'dispose' ? '' : failure)
   }
+})
+
+const nextTask = () => new Promise(resolve => setTimeout(resolve, 1))
+test('a busy renderer with a queued reply never expires just because one frame takes seconds', async () => {
+  let time = 0
+  const worker = new MockWorker(), plan = plantingPlan(worker, [], () => time)
+  for (let i = 0; i < 12; i++) {
+    assert.equal(plan.update(eye(0), assert.fail), true)
+    time += 2500
+  }
+  assert.equal(plan.stats.turns, 0)
+  await nextTask()
+  assert.equal(plan.stats.turns, 1)
+  assert.equal(plan.update(eye(0), assert.fail), true)
+  worker.reply()
+  plan.update(eye(0), packet => assert.equal(packet.p.key, pose(eye(0)).key))
+  await nextTask()
+  assert.equal(plan.stats.published, 1)
+  assert.equal(plan.stats.turns, 0)
+  assert.equal(plan.stats.maxWaitMs, time)
+  assert.equal(plan.stats.reason, '')
+  plan.dispose()
+})
+
+test('only repeated foreground opportunities can retire a silent worker', async t => {
+  const orig = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page })
+  t.after(() => {
+    if (orig) Object.defineProperty(globalThis, 'document', orig)
+    else delete globalThis.document
+  })
+  let time = 0
+  const worker = new MockWorker(), plan = plantingPlan(worker, [], () => time)
+  const update = () => plan.update(eye(0), assert.fail)
+  assert.equal(update(), true)
+  time = 1001
+  assert.equal(update(), true)
+  await nextTask()
+  await nextTask()
+  assert.equal(plan.stats.turns, 1, 'a pause offers no new frames')
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  for (let i = 0; i < 4; i++) {
+    time += 10000
+    assert.equal(update(), true)
+    await nextTask()
+  }
+  assert.equal(plan.stats.turns, 0)
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  for (let i = 0; i < 3; i++) {
+    assert.equal(update(), true)
+    await nextTask()
+  }
+  assert.equal(update(), false)
+  assert.equal(plan.stats.reason, 'timeout')
+  assert.equal(plan.stats.turns, 3)
+  assert.equal(plan.stats.fallback, 1)
+  assert.equal(worker.stopped, 1)
 })
 
 test('no city or oversized survey remains in an otherwise idle worker', () => {

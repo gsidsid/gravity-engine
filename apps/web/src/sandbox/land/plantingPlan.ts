@@ -193,8 +193,31 @@ export function delivery(
 /** A retained survey worker is optional. A failed handoff or silent worker
  * falls back to the regular sliced generator. */
 export function plantingPlan(worker: Worker, patches: Woods, now = () => performance.now()) {
-  const stats = { active: false, outstanding: 0, published: 0, fallback: 0, requests: 0, hits: 0, returns: 0 }
+  const stats = { active: false, outstanding: 0, published: 0, fallback: 0, requests: 0, hits: 0, returns: 0,
+    reason: '', maxWaitMs: 0, turns: 0 }
   let stopped = false, sent = 0, remaining = 0
+  const page = globalThis.document
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function reset() {
+    if (timer !== undefined) clearTimeout(timer)
+    timer = undefined
+    stats.turns = 0
+  }
+  // A long draw can hold the main thread for seconds with a valid reply
+  // already queued. Require three distinct foreground updates separated
+  // by actual task boundaries before declaring this request unanswered.
+  // Ordinary frames and paused views schedule no watchdog work.
+  function check() {
+    if (!line.busy || page?.hidden) return
+    const age = now() - sent
+    stats.maxWaitMs = Math.max(stats.maxWaitMs, age)
+    if (age < 1000 || timer !== undefined) return
+    if (stats.turns >= 3) return fail('timeout')
+    timer = setTimeout(() => {
+      timer = undefined
+      if (!page?.hidden && stats.active && line.busy) stats.turns++
+    }, 0)
+  }
   const line = delivery((p, spare) => {
     const roots = planar(patches, p)
     sent = now()
@@ -202,41 +225,50 @@ export function plantingPlan(worker: Worker, patches: Woods, now = () => perform
     stats.requests++
     try {
       worker.postMessage({ p, roots, spare } satisfies Order, [roots.buffer, ...buffers(spare)])
-    } catch { fail() }
+    } catch { fail('post') }
   })
-  function fail() {
-    if (!stopped) stats.fallback++
+  function fail(reason: string) {
+    if (stopped) return
+    stats.reason = reason
+    stats.fallback++
     dispose()
   }
+  const unreadable = () => fail('messageerror')
   function dispose() {
     if (stopped) return
     stopped = true
     stats.active = false
     stats.outstanding = 0
+    if (timer !== undefined) clearTimeout(timer)
+    page?.removeEventListener?.('visibilitychange', reset)
     line.dispose()
     worker.onmessage = worker.onerror = null
-    worker.removeEventListener('messageerror', fail)
+    worker.removeEventListener('messageerror', unreadable)
     worker.terminate()
   }
-  worker.onerror = fail
-  worker.addEventListener('messageerror', fail)
+  page?.addEventListener?.('visibilitychange', reset)
+  worker.onerror = () => fail('worker')
+  worker.addEventListener('messageerror', unreadable)
   worker.onmessage = ({ data }: MessageEvent<Packet>) => {
     if (stopped) return
     try {
+      reset()
+      stats.maxWaitMs = Math.max(stats.maxWaitMs, now() - sent)
       const { mask, records, ends } = data
       if (!(mask instanceof Uint8Array) || mask.length !== maskSize * maskSize * 2 ||
-        !(records instanceof Float32Array) || ends.length !== 4 ||
+        !(records instanceof Float32Array) || !Array.isArray(ends) || ends.length !== 4 ||
         ends.some((end, i) => !Number.isInteger(end) || end % 8 || end < (ends[i - 1] ?? 0) || end > records.length))
-        return fail()
+        return fail('payload')
       stats.outstanding = 0
       line.receive(data)
-    } catch { fail() }
+    } catch { fail('reply') }
   }
   return {
     dispose, stats,
-    clear() { remaining = 0; line.clear(); stats.active = false },
+    clear() { reset(); remaining = 0; line.clear(); stats.active = false },
     above() {
       if (stats.active) {
+        reset()
         line.suspend()
         remaining = 24
         stats.active = false
@@ -249,9 +281,7 @@ export function plantingPlan(worker: Worker, patches: Woods, now = () => perform
       stats.published = line.counts.published
       stats.hits = line.counts.hits
       stats.returns = line.counts.returns
-      // A string of camera cuts can supersede healthy work. Only time
-      // the actual outstanding request, never time since the last swap.
-      if (line.busy && now() - sent > 1000) fail()
+      check()
       return !stopped
     },
   }

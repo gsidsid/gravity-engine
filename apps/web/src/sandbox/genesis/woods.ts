@@ -10,6 +10,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
+import { WoodPackets } from './woodPackets'
 import { across, bodyRoom, boughQuads, branchCell, bundles, grownBit, handover, mayShowWood, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
@@ -337,10 +338,11 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
 
   const near = slots(limbRoom),
     all = slots(bodyRoom)
-  const asked = new Map<number, true>()
+  const packets = new WoodPackets()
+  const asked = new Map<number, { tree: Tree; cached?: Far }>()
   const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
-    branchDraws: 0, untrimmedTriangles: 0 }
+    branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0 }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -416,7 +418,9 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       const slot = take(near, id, 1)
       if (slot >= 0) {
         const { r, k } = read(id)
-        engine.updateTextureData(limbs.getInternalTexture()!, g.table, 0, slot, most, 1)
+        // limb() reads texel zero, then only i < count or
+        // 1 + hash % (count - 1). An older slot's suffix is unreachable.
+        engine.updateTextureData(limbs.getInternalTexture()!, g.table, 0, slot, g.table.length / 4, 1)
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(limbRoom + slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
@@ -442,8 +446,12 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       while (cursor < wanted.length && trees.length < batch) {
         const id = wanted[cursor++]
         if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
-        asked.set(id, true)
-        trees.push({ id, tree: treeOf(id) })
+        const tree = treeOf(id), cached = packets.get(id, tree)
+        // A prior reply can evict this entry before the worker answers.
+        // Pin it only for the bounded in-flight list. Keep asynchronous
+        // order and batch size even if a whole camera turn is cached.
+        asked.set(id, { tree, cached })
+        trees.push(cached ? { id, tree, cached: true } : { id, tree })
       }
       if (!trees.length) break
       worker.postMessage({ world, trees } satisfies Request)
@@ -457,9 +465,24 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     stats.grown += data.ids.length
     stats.ms += data.ms
     data.ids.forEach((id, i) => {
+      const job = asked.get(id)
+      if (!job) return
       asked.delete(id)
-      keep(id, data.grown[i], branching.has(id))
+      const sent = data.grown[i], packet = sent ?? job.cached
+      const { tree } = job, { r, k } = read(id)
+      if (!packet || r[k] !== tree.x || r[k + 2] !== tree.z || r[k + 3] !== tree.height ||
+          r[k + 6] !== tree.seed || r[k + 7] !== tree.species) {
+        // Revisit missing work in the current survey, never publish a
+        // delayed answer under a different root.
+        cursor = 0
+        return
+      }
+      if (sent) stats.packetBytes += sent.body.byteLength + sent.table.byteLength
+      else stats.reused++
+      packets.put(id, tree, packet)
+      keep(id, packet, branching.has(id))
     })
+    stats.cacheBytes = packets.bytes
     stats.bodies = all.of.size
     ask()
   }
@@ -709,6 +732,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       if (disposed) return
       disposed = true
       study.stop()
+      asked.clear()
+      packets.clear()
       sorter.onmessage = null
       sorter.terminate()
       listed.dispose()

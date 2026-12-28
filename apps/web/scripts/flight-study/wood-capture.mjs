@@ -6,7 +6,7 @@ export function recordWood(){
     layout:'id, species, x, z, height, seed, usedRows, bodySlot, limbSlot. A negative slot means no write. Frame n covers the interval before frame n. Frame zero includes launch and warm-up.'}
   const workers=new WeakMap(), proto=Worker.prototype, send=proto.postMessage
   const gl=WebGL2RenderingContext.prototype, upload=gl.texSubImage2D
-  let active, sequence=0
+  let active, batch, item, sequence=0
   function fail(why){if(log.errors.length<8)log.errors.push(why)}
   const at=()=>{
     const route=window.__routeLog
@@ -18,15 +18,16 @@ export function recordWood(){
       if(w===18&&h===25&&data?.byteLength===900){
         if(active[7]!==-1||x%18||y%25)fail('Wrong body slot')
         active[7]=y/25*56+x/18
-      }else if(h===1&&w===192&&x===0&&data?.byteLength===3072){
+      }else if(h===1&&(w===192||w===active[6])&&x===0&&data?.byteLength===16*w){
         if(active[8]!==-1)fail('Duplicate limb upload')
         active[8]=y
+        batch.width[item]=w
       }else fail('Unexpected atlas upload '+w+'x'+h)
     }
     return value
   }
   function observe(worker){
-    const state={worker:++log.workers,pending:[]}
+    const state={worker:++log.workers,pending:[],seen:new Map()}
     workers.set(worker,state)
     const receive=worker.onmessage
     if(typeof receive!=='function'){fail('Missing far worker receiver');return state}
@@ -42,21 +43,36 @@ export function recordWood(){
       b.received=++sequence
       b.ms=data.ms
       b.bytes=0
+      b.sizes=[]
+      b.width=new Array(b.rows.length).fill(0)
       for(const [i,p] of packed.entries()){
         const row=b.rows[i]
+        if(row[0]!==data.ids[i])fail('Reply address mismatch')
+        if(p===null){
+          const prior=state.seen.get(row[0])
+          if(!prior||!b.cached.includes(i)||prior.world!==b.world||
+              !prior.row.slice(0,6).every((n,j)=>Object.is(n,row[j])))fail('Unmatched cached reply')
+          row[6]=prior?.row[6]??0
+          b.sizes.push(0)
+          continue
+        }
         row[6]=p.table[3]&65535
-        b.bytes+=p.body.buffer.byteLength+p.table.buffer.byteLength
-        if(row[0]!==data.ids[i]||p.table.byteLength!==3072||p.body.byteLength!==776||
+        state.seen.set(row[0],{world:b.world,row})
+        const bytes=p.body.buffer.byteLength+p.table.buffer.byteLength
+        b.sizes.push(bytes)
+        b.bytes+=bytes
+        if((p.table.byteLength!==3072&&p.table.byteLength!==16*row[6])||p.body.byteLength!==776||
            row[6]!==p.count||row[6]<1||row[6]>192)fail('Unexpected packet layout')
       }
       // Keep original typed arrays and native MessageEvent. Only the array
       // selecting the current reply item gets an observer during dispatch.
+      batch=b
       data.grown=new Proxy(packed,{get(target,k){
-        if(typeof k==='string'&&Number.isInteger(+k))active=b.rows[+k]
+        if(typeof k==='string'&&Number.isInteger(+k))active=b.rows[item=+k]
         return target[k]
       }})
       try{return receive.call(this,event)}
-      finally{active=undefined;data.grown=packed}
+      finally{active=batch=undefined;data.grown=packed}
     }
     return state
   }
@@ -66,7 +82,8 @@ export function recordWood(){
     const state=workers.get(this)
     if(state&&q.trees.length){
       const rows=q.trees.map(({id,tree:t})=>[id,t.species,t.x,t.z,t.height,t.seed,0,-1,-1])
-      const batch={worker:state.worker,world:q.world,start:at(),issued:++sequence,rows}
+      const cached=q.trees.flatMap((t,i)=>t.cached?[i]:[])
+      const batch={worker:state.worker,world:q.world,start:at(),issued:++sequence,rows,cached}
       state.pending.push(batch)
       log.batches.push(batch)
     }
@@ -80,17 +97,18 @@ export function woodSummary(log){
     if(!b.end)continue
     const [mode,index,done]=b.end
     const k=mode+(done?' after':index===0?' warm':'')
-    const r=totals[k]??={trees:0,repeats:0,workerMs:0,transfer:0,bodies:0,limbs:0,limbOnly:0,neither:0,
+    const r=totals[k]??={trees:0,repeats:0,hits:0,workerMs:0,transfer:0,bodies:0,limbs:0,limbOnly:0,neither:0,
       atlas:0,livePrefix:0}
     r.workerMs+=b.ms
     r.transfer+=b.bytes
-    for(const [id,s,x,z,h,seed,n,body,limb] of b.rows){
+    for(const [j,[id,s,x,z,h,seed,n,body,limb]] of b.rows.entries()){
       const key=JSON.stringify([b.worker,b.world,id,s,x,z,h,seed])
       r.trees++
+      if(b.sizes?.[j]===0)r.hits++
       if(seen.has(key))r.repeats++
       seen.add(key)
       if(body>=0){r.bodies++;r.atlas+=900;r.livePrefix+=900}
-      if(limb>=0){r.limbs++;r.atlas+=3072;r.livePrefix+=n*16}
+      if(limb>=0){r.limbs++;r.atlas+=16*(b.width?.[j]??192);r.livePrefix+=n*16}
       if(limb>=0&&body<0)r.limbOnly++
       if(limb<0&&body<0)r.neither++
     }
