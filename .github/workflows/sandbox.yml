@@ -1,4 +1,4 @@
-name: Capital bogies study
+name: Capital flyleaves study
 on:
   workflow_dispatch:
 permissions:
@@ -45,22 +45,25 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Rolling
+      - name: Contracts
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/roofline.mjs 2>&1|tee roofline.txt
-      - name: Stock
+           for i in tenderfit airgates gatehall fitoutGlass;do
+           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -8 $i.txt
+           tail -2 $i.txt
+          done
+          THEMES=$name node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt
+          
+      - name: Graphics
         if: success() || failure()
         shell: bash
         run: |
-          WITH_A1=1 node tools/capital/dispatch/railfleet.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee railfleet.txt
-      - name: Dwell
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee boarding.txt
+          if [ "$MISSION" = spaceport ]; then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/cabinetGlass.mjs 2>&1|tee glass.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -69,7 +72,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: bogies-${{ matrix.mission }}
+          name: flyleaves-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

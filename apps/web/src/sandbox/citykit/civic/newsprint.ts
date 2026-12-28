@@ -5,30 +5,15 @@ import { metal } from '../../port/metalwork'
 import { type Yard } from '../mobility/coachwork.ts'
 import { type XY } from '../mobility/machining.ts'
 import { rand } from '../mobility/yardwear.ts'
-import { alphabet } from '../market/signs.ts'
+import { type Corner, half, impressions } from '../letterpress/folds'
 
 const news=metal.grit(0xb3a891),tar=metal.grit(0x353937),rust=metal.grit(0x823c29)
 const blue=metal.grit(0x405154),rag=metal.grit(0x887961)
 const carbon=metal.grit(0x2d3130),ink=metal.grit(0x3f3831),shade=metal.grit(0x6f6757)
 const wheat=metal.grit(0xa79772),starch=metal.grit(0x9f9e8f)
-type Corner={x:number,y:number,edge:boolean}
 type Sheet=(u:number)=>{point:V,normal:V}
 type Sample={p:V,q:V,n:V,lo:number,hi:number}
 const up:V=[0,1,0]
-
-function clip(path:Corner[],k:number,dir:number){
-  const out:Corner[]=[]
-  for(let i=0;i<path.length;i++){
-    const a=path[i],b=path[(i+1)%path.length]
-    const d=(a.x-k)*dir,f=(b.x-k)*dir
-    if(d>=0)out.push(a)
-    if(d*f<0){
-      const t=d/(d-f)
-      out.push({x:k,y:a.y+(b.y-a.y)*t,edge:d<0&&a.edge})
-    }
-  }
-  return out
-}
 
 /** The fold path runs to the right as seen from the street, along X
  * in the flat reference pose. At least one vertical edge sits in a clip
@@ -60,12 +45,12 @@ export function notice(a:Yard,curve:Sheet,w:number,h:number,seed:number,order:nu
   }
   // Print in plate coordinates first. Cut the strokes at each fold and
   // use that strip's actual basis for the ink and its inset edge.
-  const stroke=(polygon:XY[],stock:Coating,start=true,end=true)=>{
-    const vertices=polygon.map(([x,y],i)=>({x:x*M,y,edge:i%2===0||(i===1?end:start)}))
+  const stroke=(polygon:XY[],stock:Coating,edges?:boolean[])=>{
+    const vertices=polygon.map(([x,y],i)=>({x:x*M,y,edge:edges?.[i]??true}))
     const xs=vertices.map(p=>p.x)
     const from=Math.max(0,Math.floor(Math.min(...xs))),to=Math.min(M,Math.ceil(Math.max(...xs)))
     for(let j=from;j<to;j++){
-      const rim=clip(clip(vertices,j,1),j+1,-1)
+      const rim=half(half(vertices,'x',j,1),'x',j+1,-1)
       if(rim.length<3)continue
       const l=points[j],r=points[j+1],delta=sub(r.p,l.p)
       const n=unit(cross(delta,up))
@@ -84,15 +69,9 @@ export function notice(a:Yard,curve:Sheet,w:number,h:number,seed:number,order:nu
     }
   }
   const word=(text:string,x:number,y:number,size:number,stock:Coating)=>{
-    const scale=h*size/8
-    for(let i=0;i<text.length;i++) {
-      if(text[i]===' ')continue
-      const origin=x+(i-(text.length-1)/2)*7.1*scale/w
-      for(const {rim,start,end} of alphabet[text[i]]){
-        const path=rim.map(([u,v]):XY=>[origin+scale*u/w,y+v*size/8])
-        stroke(path,stock,start,end)
-      }
-    }
+    const height=h*size
+    impressions(a.ice?'ice':a.dust?'badlands':'alpine',text,(text.length*.8875-.12)*height,height,
+      path=>stroke(path.map(p=>[x+p.x/w,y+p.y/h]),stock,path.map(p=>p.edge)),true)
   }
   const line=(x:number,y:number,l:number,d:number,m:Coating=pen)=>
     stroke([[x,y-d/2],[x+l,y-d/2],[x+l,y+d/2],[x,y+d/2]],m)

@@ -1,3 +1,5 @@
+import { castText } from '../citykit/letterpress/cast'
+import { metal } from './metalwork'
 import { type V } from '../vessel/geometry'
 import {
   type Yard,
@@ -149,26 +151,8 @@ export function freightYard(y: Yard) {
   y.motion('Transshipment • container jibs', craneArm, ...arms)
 }
 
-// Display lettering is extruded at rooftop scale. The clear gaps between
-// individual ribs let the terminal and moving traffic show through.
-const glyphs = [
-  [
-    [0, 0, 0, 1, 0.73, 1, 1, 0.79, 1, 0.58, 0.77, 0.44, 0, 0.44],
-    [0.56, 0.44, 1, 0],
-  ],
-  [
-    [0, 0, 0.379, 1, 0.61, 1, 1, 0],
-    [0.18, 0.39, 0.82, 0.39],
-  ],
-  [[0, 0, 0, 1, 1, 0, 1, 1]],
-  [[1, 0.84, 0.81, 1, 0.21, 1, 0, 0.81, 0, 0.19, 0.21, 0, 0.81, 0, 1, 0.17, 1, 0.47, 0.54, 0.47]],
-  [
-    [1, 1, 0, 1, 0, 0, 1, 0],
-    [0, 0.52, 0.876, 0.52],
-  ],
-  [[0.19, 0, 0, 0.18, 0, 0.81, 0.2, 1, 0.8, 1, 1, 0.81, 1, 0.18, 0.81, 0, 0.19, 0]],
-  [[0.791, 0, 0.791, 1, 0.59, 1, 0, 0.36, 1, 0.36]],
-]
+// A deep, open marquee on a zinc ladder frame. Back covers make the
+// lettering solid from the service gantry as well as the approach.
 function marquee(g: Works) {
   g.box(steel, [0, 1.37, 0], [18.731, 3.461, 152.118])
   g.box(blue, [0, 3.16, 0], [12.632, 1.738, 155.931])
@@ -181,27 +165,15 @@ function marquee(g: Works) {
     g.beam(steel, [0, 4, z], [0, 20.718, z], 0.716)
     if (!(i % 3)) g.lamp([-9.631, 2.13, z], arc, 3.149)
   }
-  for (const [index, rows] of glyphs.entries()) {
-    const left = -70 + index * 19.139 + (index >= 5 ? 9.74 : 0)
-    for (const row of rows) {
-      for (let i = 2; i < row.length; i += 2) {
-        const p: V = [-1.61, 6.818 + 15 * row[i - 1], left + 12 * row[i - 2]]
-        const q: V = [-1.61, 6.818 + 15 * row[i + 1], left + 12 * row[i]]
-        const a = Math.atan2(q[2] - p[2], q[1] - p[1])
-        const point = (at: V, s: number, t: number): V => [
-          -2.464,
-          at[1] - 0.973 * s * Math.sin(a) + t * 0.793 * Math.cos(a),
-          at[2] + 0.973 * s * Math.cos(a) + t * 0.793 * Math.sin(a),
-        ]
-        g.beam(zinc, p, q, 1.531, 1.331)
-        g.sheet(
-          index < 5 ? tile.ice : tile.orange,
-          cream,
-          [point(p, 1, -1), point(q, 1, 1), point(q, -1, 1), point(p, -1, -1)],
-          [-1, 0, 0],
-        )
-      }
-    }
+  const housing = metal.satin(0x657478)
+  // Two narrow girt rails pick up the bodies of every letter and return
+  // straight into the uprights. The counter openings stay transparent.
+  for (const y of [9.216, 17.031]) g.box(zinc, [-.432, y, 0], [1.012, .512, 135.282])
+  for (const [text, centre, width, colour] of [
+    ['RANGE', -21.5, 90.483, 0x8cc7ca], ['04', 48.561, 42.24, 0xe9a24b],
+  ] as const) {
+    castText(g.g, 'flight', text, width, 18.085, metal.optic(colour), [-1, 0, 0],
+      (u, v, q) => [-2.464 - q, 13.238 + v, centre + u], 1.601, housing, true, true)
   }
 }
 

@@ -12,7 +12,7 @@ const returnMetal = metal.turned(0x999e99)
  * their own basis and material chart in exactly the same way as the case. */
 export function castText(
   t: Pick<Shell, 'face'>, standard: Standard, words: string, width: number, height: number,
-  ink: Coating, normal: V, at: Bed, depth = 0, side = ink, bold = false,
+  ink: Coating, normal: V, at: Bed, depth = 0, side = ink, bold = false, closeBack = false,
 ) {
   const { sorts, scale, baseline } = setLine(standard, words, width, height, bold)
   if (!(scale > 0)) return
@@ -26,6 +26,11 @@ export function castText(
     for (let i = 0; i < lid.length; i += 3)
       t.face([face[lid[i]], face[lid[i + 1]], face[lid[i + 2]]], ink, normal)
     if (!depth) continue
+    if (closeBack) {
+      const n: V = [-normal[0], -normal[1], -normal[2]]
+      for (let i = 0; i < lid.length; i += 3)
+        t.face([back[lid[i + 2]], back[lid[i + 1]], back[lid[i]]], side, n)
+    }
     let start = 0
     for (const end of ends) {
       for (let i = start; i < end; i++) {

@@ -55,7 +55,7 @@ export function* cityMedia(
   const root=new TransformNode('City • industrial concessions',scene)
   root.parent=parent
   root.setEnabled(false)
-  const windows=galleryWindows(root,showrooms)
+  const windows=galleryWindows(root,showrooms,theme)
   const lights=new Batch()
   const surfaces=new Batch()
   const edges=new Batch()

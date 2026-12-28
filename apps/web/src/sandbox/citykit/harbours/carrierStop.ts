@@ -2,7 +2,7 @@ import { type Yard, ink, sides, zinc, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { paint } from './sill'
 import { flightLabel as inscription } from '../letterpress/cast'
-import { pad, slab, jamb, screw, cast, lamp, weld, safety } from '../fabric/armour'
+import { pad, slab, screw, cast, lamp, weld, safety } from '../fabric/armour'
 
 export const range=-988
 export const antique=metal.grit(0x836649)
@@ -71,18 +71,13 @@ export function receivers(d:Yard) {
 }
 
 // The sliding door has a separate illuminated identifier on each leaf.
-// Both emblems have the same deep return as the light casings. The
-// zero has an open counter, four is a folded diagonal, foot and downstroke.
+// The flight code is split across the leaves. Keep each raised return
+// on its own sliding panel, including the small counter inside the four.
 function number(d:Yard,s:number) {
   const x=range+s*34.24,y=293.42
   slab(d,[x,y,52.18,62.41,s<0?[8,2,2,8]:[2,8,8,2]],-1060.61,-1057.891,d.service,.518,weld)
   slab(d,[x,y,47.38,57.61,5.36],-1058.02,-1057.427,ink,.244,cast)
-  if(s<0)jamb(d,[x,y,32.63,43.64,8.88],-1057.427,1.123,5.72,lamp)
-  else {
-    d.t.beam(lamp,[x-15,y-3,-1056.986],[x+8,y+20,-1056.986],5.813,1.024)
-    d.box(lamp,x+7.521,y,-1056.872,5.791,43.65,1.37)
-    d.box(lamp,x+.255,y-5.193,-1056.797,34.92,5.679,1.634)
-  }
+  inscription(d.g,s<0?'0':'4',[x,y,-1057.427],36.704,46.928,lamp,true,true,1.123)
   if(!d.mid)return
   for(const k of sides){
     const a=x+s*20.439
