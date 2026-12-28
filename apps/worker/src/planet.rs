@@ -950,7 +950,18 @@ fn middle(at: [f64; 2], extent: i32) -> Result<[i32; 2], String> {
 }
 
 fn unit(v: f64) -> u8 {
-    (v * 255.).round().clamp(0., 255.) as u8
+    // WASM otherwise calls the general round routine for every soil byte.
+    // After clamping the rounded endpoints, subtracting the integer part
+    // is exact. Adding 0.5 before truncation can round a near-tie up.
+    let x = v * 255.;
+    if x >= 254.5 {
+        return 255;
+    }
+    if x < 0.5 {
+        return 0;
+    }
+    let low = x as u8;
+    low + u8::from(x - f64::from(low) >= 0.5)
 }
 
 /// What the ground is made of: rust red iron, paleness, grain and depth of soil,
@@ -1313,11 +1324,14 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     let w = drawing(input)?;
     if let Some(land) = &w.land {
         if detail {
-            let grid = land.relief(SPACING_M, RELIEF_M)?.window_at(
+            let offsets = detail_offsets();
+            let cells = offsets.len() * offsets.len();
+            land.relief(SPACING_M, RELIEF_M)?.write_window(
                 [east, south].map(|n| (n / 4.).round() * 4.),
-                &detail_offsets(),
-            )?;
-            Ok(encode(&w, &grid.east_m, &grid.south_m, &grid.samples))
+                &offsets,
+                |east, south| survey_packet(&w, east, south, cells),
+                |out, k, point| put_surface(out, cells, k, &point),
+            )
         } else {
             band(&w, land, 0..overview().len(), [0.; 2])
         }
@@ -1552,6 +1566,36 @@ pub fn planet_sky(
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn terrain_bytes_match_rounded_saturation_at_every_boundary() {
+        let check = |v: f64| assert_eq!(unit(v), (v * 255.).round().clamp(0., 255.) as u8, "{v:?}");
+        for i in 0..=255 {
+            for level in [f64::from(i), f64::from(i) + 0.5] {
+                let v = level / 255.;
+                for x in [v.next_down(), v, v.next_up()] {
+                    check(x);
+                }
+            }
+        }
+        for v in [-1., -0., 2., f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            check(v);
+        }
+    }
+
+    #[test]
+    fn streamed_contact_packets_match_the_complete_landing_surface() {
+        let key = json!({"theme":"badlands","seed":39,"port":false}).to_string();
+        let w = drawing(&key).unwrap();
+        let surface = w.land.as_ref().unwrap().relief(SPACING_M, RELIEF_M).unwrap();
+        for (east, south) in [(0., 0.), (-122., 30.5), (133.25, -197.)] {
+            let snapped = [east, south].map(|v: f64| (v / 4.).round() * 4.);
+            let grid = surface.window_at(snapped, &detail_offsets()).unwrap();
+            let old = encode(&w, &grid.east_m, &grid.south_m, &grid.samples);
+            let streamed = landscape(&key, true, east, south).unwrap();
+            assert!(old == streamed, "contact bytes at {east}, {south}");
+        }
+    }
 
     #[test]
     fn drawing_survey_follows_stations_and_replaces_their_cuts() {
