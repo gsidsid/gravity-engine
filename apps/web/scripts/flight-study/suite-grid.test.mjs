@@ -86,3 +86,15 @@ test('require every repeat at target, one stall or absent result cannot vanish i
   assert.equal(c.meets30,2)
   assert.equal(c.meets60,1)
 })
+test('a same-build control needs both arms at target, while a real trial uses B',()=>{
+  const block=(arm,p95,max=42)=>({arm,eligible:true,costs:{p95,max}})
+  const page=(status,blocks)=>({result:{rows:[{status,blocks}],counts:{[status]:1},launches:[]}})
+  const four=[block('A',22),block('B',12),block('B',14),block('A',13)]
+  const counts=blocks=>coverage([page('control',blocks)])
+  assert.equal(counts(four).meets30,1)
+  assert.equal(counts(four).meets60,0)
+  assert.equal(coverage([page('faster',four)]).meets60,1)
+  assert.equal(counts(four.filter(b=>b.arm==='B')).meets30,0)
+  for(const a of [block('A',12,101),block('A',null),block('A',16,null),block('A',16,12)])
+    assert.equal(counts([a,...four.slice(1)]).meets30,0)
+})

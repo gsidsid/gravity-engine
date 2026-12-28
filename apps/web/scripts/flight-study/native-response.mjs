@@ -1,16 +1,17 @@
 // Node 24, apps/web. Controlled input latency diagnostic. Every arm uses
 // a new browser, a live pilot, the mounted flight deck and Chrome tracing.
 // node scripts/flight-study/native-response.mjs BUILD dune NEW_DIR --headed
+// node scripts/flight-study/native-response.mjs --recheck EXISTING_DIR --out NEW_FILE.json
 // Stock shares the observation hooks but issues no sync. Observe adds
 // zero-timeout polls. Two defers a draw while two prior fences are pending.
-import {mkdirSync,writeFileSync} from 'node:fs'
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {parseArgs} from 'node:util'
+import {isDeepStrictEqual,parseArgs} from 'node:util'
 import {installCadence,gateFrames} from './cadence-page.mjs'
 import {observeCamera,actions,queries,response,usable,cameraSummary} from './native-camera.mjs'
 import {observePilot} from './wall-live.mjs'
-import {presentation,traceFrames} from './presentation.mjs'
+import {presentation,spans,traceFrames} from './presentation.mjs'
 
 const need=(ok,reason)=>{if(!ok)throw Error(reason)}
 const arms=['stock','observe','two']
@@ -125,6 +126,89 @@ export function comparison(rows){
   return {issues,brackets}
 }
 
+// Optional second reading only. Keep the first presentation report and
+// comparison untouched. Chromium sometimes closes an unsuccessful sibling
+// of the full main report *before the previous submission is displayed*.
+// Never assign the drop's timestamp to the page or borrow a later frame.
+export function siblingEvidence(events,log,strict=presentation(events,log)){
+  const ignored=new Set(),associations=[]
+  const confirmed=s=>s?.status==='STATE_PRESENTED_ALL'&&s.main===true&&s.missing===false&&Number.isFinite(s.eventUs)
+  for(const s of strict.samples){
+    if(s.status!=='unmatched'||s.alternatives?.length!==2||
+       !s.alternatives.includes('STATE_DROPPED')||!s.alternatives.includes('STATE_PRESENTED_ALL'))continue
+    const {i,sequence}=s,prev=strict.samples[i-1],next=strict.samples[i+1]
+    if(!confirmed(prev)||!confirmed(next)||!(prev.sequence<sequence&&sequence<next.sequence))continue
+    const marks=events.filter(e=>e.name==='flight-submission-'+i)
+    if(marks.length!==1)continue
+    const mark=marks[0],{pid,tid}=mark
+    const commits=events.filter(e=>e.name==='Commit'&&e.pid===pid&&e.tid===tid&&e.sequence===sequence)
+    if(commits.length!==1||!(commits[0].ts>=mark.ts))continue
+    const {tree}=commits[0]
+    const pair=spans(events,pid).filter(r=>r.sequence===sequence&&r.tree===tree)
+    const drop=pair.find(r=>r.status==='STATE_DROPPED'),full=pair.find(r=>r.status==='STATE_PRESENTED_ALL')
+    if(pair.length!==2||!drop||!full||!pair.every(r=>r.main===true&&r.missing===false)||
+       drop.track===full.track||drop.tid!==full.tid||drop.ts!==full.ts||
+       !(full.ts<=mark.ts&&mark.ts<=drop.end&&drop.end<prev.eventUs&&prev.eventUs<full.end&&
+         full.end<next.eventUs&&commits[0].ts+commits[0].dur<full.end))continue
+    const sibling=events.filter(e=>e.name==='PipelineReporter'&&e.pid===pid&&e.tid===drop.tid&&e.track===drop.track&&
+      (e.ph==='b'&&e.ts===drop.ts||e.ph==='e'&&e.ts===drop.end))
+    if(sibling.length!==2||new Set(sibling.map(e=>e.ph)).size!==2)continue
+    for(const e of sibling)ignored.add(e)
+    associations.push({i,pid,tree,sequence,submissionUs:mark.ts,commitUs:commits[0].ts,
+      previousFullUs:prev.eventUs,nextFullUs:next.eventUs,dropped:drop,full})
+  }
+  if(!associations.length)return {display:strict,associations}
+  const display=presentation(events.filter(e=>!ignored.has(e)),log)
+  for(const [i,s] of display.samples.entries()){
+    const audit=associations.find(a=>a.i===i)
+    need(audit?confirmed(s)&&s.eventUs===audit.full.end&&s.sequence===audit.sequence:
+      isDeepStrictEqual(s,strict.samples[i]),'Ambiguous secondary association at frame '+i)
+  }
+  return {display,associations}
+}
+
+export function separateOrders(rows){
+  // A control at the centre participates in both orders. Its failure
+  // vetoes both. The joint strict comparison remains in response.json.
+  const orders=[]
+  for(let i=0;i+3<rows.length;i+=3){
+    const block=rows.slice(i,i+4)
+    const {issues,brackets}=comparison(block)
+    orders.push({first:i,last:i+3,arms:block.map(r=>r.arm),issues,
+      usedFallback:block.some(r=>r.associations?.length),latencyOnly:brackets[0]&&{
+        versusObservation:brackets[0].twoMinusObserve,
+        versusFirstStock:brackets[0].twoMinusFirstStock,versusLastStock:brackets[0].twoMinusLastStock}})
+  }
+  return orders
+}
+
+// Reread only after all browsers have closed. No operation on this path
+// replaces a file. Require the recorded strict result to reproduce first.
+function recheck(dir,out){
+  const read=name=>JSON.parse(readFileSync(join(dir,name+'.json'),'utf8'))
+  const original=read('response')
+  const {plan}=original
+  need(plan.length===original.rows.length&&plan.every((a,i)=>arms.includes(a)&&original.rows[i].arm===a)&&
+    isDeepStrictEqual(original.evidence,comparison(original.rows)),'Missing or inconsistent strict comparison')
+  const clean=o=>JSON.parse(JSON.stringify(o))
+  const rows=plan.map((arm,i)=>{
+    const old=original.rows[i],name=i+'-'+arm+'/'
+    if(old.errors?.length)return old
+    const {host,log,errors}=read(name+'camera'),gate=read(name+'gate'),events=read(name+'display')
+    need(host.arm===arm&&!errors.length&&!gate.errors.length&&!log.errors.length,'Recorded trial failed at '+i)
+    const strict=presentation(events,log)
+    need(isDeepStrictEqual(clean(strict),read(name+'presentation')),'Strict presentation changed at '+i)
+    const assess=report=>analyze(host,log,gate,report,cameraSummary(log,host,report))
+    need(isDeepStrictEqual(clean({...assess(strict),errors}),old),'Strict camera score changed at '+i)
+    const {associations,display}=siblingEvidence(events,log,strict)
+    return {...assess(display),errors,associations,strictIssues:old.issues,strictUnmatched:old.unmatched}
+  })
+  const result={diagnosticOnly:true,source:dir,strict:original.evidence,plan,rows,orders:separateOrders(rows),
+    scope:'Separate latency analysis. A fallback excludes only a documented earlier dropped sibling from the sequence lookup. It cannot establish that every submission was displayed, improve the original verdict, or establish a throughput gain. See response.json and original traces.'}
+  writeFileSync(out,JSON.stringify(result,null,2),{flag:'wx'})
+  console.log(JSON.stringify({diagnosticOnly:true,strictIssues:result.strict.issues,orders:result.orders}))
+}
+
 // Cadence's foreground checks verify visibility and HUD on each draw.
 // Watch blur/visibility too, including the turns on which no draw was issued.
 function foreground(){
@@ -229,7 +313,11 @@ async function trial({chromium,url,dir,host,timeout}){
 async function main(){
   const arg={type:'string'},flag={type:'boolean'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    order:arg,arm:arg,width:arg,warm:arg,channel:arg,timeout:arg,headed:flag,software:flag}})
+    order:arg,arm:arg,width:arg,warm:arg,channel:arg,timeout:arg,headed:flag,software:flag,recheck:arg,out:arg}})
+  if(v.recheck){
+    need(v.out&&!build,'Use --recheck EXISTING_DIR --out NEW_FILE.json')
+    return recheck(v.recheck,v.out)
+  }
   const width=Number(v.width??1280),height=width*9/16,warm=Number(v.warm??12),timeout=Number(v.timeout??240000)
   need(out&&Object.hasOwn(queries,site)&&Number.isInteger(width)&&Number.isInteger(height/2)&&width>=320&&width<=1280&&
     Number.isInteger(warm)&&warm>=2&&Number.isInteger(timeout)&&timeout>0,'Expected BUILD dune|forest|spaceport NEW_DIRECTORY')
@@ -256,5 +344,6 @@ async function main(){
     }
     if(rows.some(r=>r.errors.length))process.exitCode=1
   }finally{await server.close()}
+  recheck(out,join(out,'association.json'))
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main()

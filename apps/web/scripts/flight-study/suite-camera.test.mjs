@@ -21,8 +21,8 @@ const {dolly,frameAbove,mapLens}=await import('../../src/sandbox/view/dolly.ts')
 const {orbitArc}=await import('../../src/sandbox/view/orbitalZoom.ts')
 hooks.deregister()
 
-async function replay(id,{late=false,freeze=false,lost=false}={}){
-  const o=programme('spaceport',{select:[id],suite:'full',steps:48,warm:4})
+async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
+  const o=programme('spaceport',{select:[id],suite:'full',steps:48,warm:4,levels})
   const ctrl={running:false,view:'flight',camera:'track'}
   const route=navigation(),arc=orbitArc(),basis=local([1,0,0]),ship=Quaternion.Identity()
   let flight,first,view,observer
@@ -59,6 +59,7 @@ async function replay(id,{late=false,freeze=false,lost=false}={}){
       713,413,Vector3.Zero(),16/9,false,undefined,undefined,arc)
     first??=actual
     const lens=freeze?first:actual
+    f.low=f.planetScene.auditActive=lens.range<14100
     const shift=(ctrl.camera==='track'?.048:.045)*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
     const pose=frameAbove(lens.view,lens.fov,shift)
     view=Matrix.LookAtRH(pose.eye,pose.eye.add(pose.nose),pose.roof)
@@ -146,4 +147,12 @@ test('frozen output fails even when every requested level was applied',async()=>
 test('context loss does not leak synthetic orders into UI',async()=>{
   const r=await replay('low-switch-100',{late:true,lost:true})
   assert.match(r.errors.join(),/GL lost/)
+})
+test('a stable globe can start in the narrow band after terrain retires and before camera units change',async()=>{
+  // The standalone camera test starts on the legacy planet radius.
+  const level=Math.round(1000*(3+.74*Math.log(14300/5800)/Math.log(1.152*RADIUS/5800)))
+  const {flight,errors}=await replay('low-at'+level+'-0',{levels:[level/1000]})
+  assert.deepEqual(errors,[])
+  assert.ok(flight.warm.ready)
+  assert.ok(flight.frames.every(f=>f.range>=14100&&f.range<14500&&!f.low&&f.ready))
 })

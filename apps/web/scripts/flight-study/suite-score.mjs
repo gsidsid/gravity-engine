@@ -115,7 +115,11 @@ export function scoreCell(o,c,cell,run) {
       const u=Math.max(0,Math.min(1,(spec.level-1.21)/.79)),fov=1.08+(o.mission.fov-1.08)*u*u*(3-2*u)
       if(!at(f.range,range,.02)||!at(f.fov,fov,.0001))fail('Unexpected lens scaling')
     }
-    const local=!o.mission.space&&spec.level<=3
+    // A ready globe does not require the dormant street and terrain list.
+    // During the handover, keep checking the local view until it really
+    // leaves (view/handover.ts, full), including levels just above 3.
+    if(f.ready!==true)flag('pending',i)
+    const local=!o.mission.space&&(spec.level<=3||f.range<14100||f.low)
     if(local){
       if(!f.active||!f.low||!equal(f.chart,run.launch?.place)||f.scene!==o.mission.world||
         !vector(f.observer,3)||!finite(f.terrain)||!finite(f.floor))flag('incompleteView',i)
@@ -123,7 +127,6 @@ export function scoreCell(o,c,cell,run) {
       if(!f.lighting||f.shadows!=='ready'||!f.whole||o.mission.port&&(!f.port||f.share<1))flag('unfinishedScene',i)
       if(!f.tiles?.covered||!f.tiles.focused||!f.tiles.lensReady)flag('missingDetail',i)
       if(f.tiles?.stale)flag('streaming',i)
-      if(!f.ready)flag('pending',i)
     }
     if(o.width<=1280&&!equal(f.output,f.render))flag('differentResolution',i)
     const keyframe=i%Math.max(1,o.film||o.steps/4)===0||i===o.steps

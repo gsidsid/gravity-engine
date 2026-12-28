@@ -118,7 +118,7 @@ function goodCell(){
   const frames=Array.from({length:9},(_,i)=>({
     i,ms:i*33,dt:i?33:null,cpu:5,turn:i,seconds:0,time:0,requested:2,level:2,band:'ship',position:[1160000,0,0],
     eye:[0,0,60],sun:[1,0,0],range:60,fov:.72,view:Array(16).fill(1),projection:Array(16).fill(1),
-    output:[1280,720],render:[1280,720],jitter:[0,0],phase:i,calls:50,
+    output:[1280,720],render:[1280,720],jitter:[0,0],phase:i,calls:50,ready:true,
   }))
   return {o,c,run,cell:{...c,warm:{frames:16,ms:30,ready:true},frames}}
 }
@@ -136,4 +136,44 @@ test('never compare different clocks, lenses, resolutions, poses or incomplete d
   assert(!diagnostic.costs)
   const broken=structuredClone(cell);broken.frames.splice(3,1)
   assert(scoreCell(o,c,broken,run).errors.length)
+})
+
+test('all rendered poses require affirmative readiness, including the final space frame',()=>{
+  for(const value of [false,undefined]){
+    const {o,c,run,cell}=goodCell()
+    cell.frames.at(-1).ready=value
+    const result=scoreCell(o,c,cell,run)
+    assert.equal(result.eligible,false)
+    assert.equal(result.notes.pending,1)
+    assert.equal(result.examples.pending,8)
+    if(value===false)assert(result.recovery.unfinished)
+  }
+})
+
+test('local terrain remains required beyond level 3 only while contributing to the view',()=>{
+  const at=(level,range,low)=>{
+    const o=programme('forest',{select:['low-at'+Math.round(level*1000)+'-0'],levels:[level],steps:8})
+    const c=o.schedule[0],{cell}=goodCell()
+    const run={launch:{time:0,place:[0,0]},paths:{low:{length:100,pitch:.38,yaw:0,evidence:{roots:12},
+      points:[-50,50].map(east=>({east,south:0,ground:0,altitude:42}))}}}
+    Object.assign(cell,c)
+    for(const f of cell.frames)Object.assign(f,{requested:level,level,range,pose:[0,42,0],focus:[0,0],altitude:42,
+      active:low,low,scene:'alpine',chart:[0,0],observer:low?[0,45,0]:undefined,terrain:0,floor:0,
+      lighting:low,shadows:low?'ready':'off',whole:low,tiles:{covered:low,focused:low,lensReady:low,stale:true}})
+    return {cell,score:()=>scoreCell(o,c,cell,run)}
+  }
+  const local=at(3.03,7188,true)
+  assert(local.score().eligible) // background prefetch is allowed
+  local.cell.frames[5].tiles.lensReady=false
+  assert.equal(local.score().examples.missingDetail,5)
+  assert(!local.score().eligible)
+  assert(!at(3.12,13680,false).score().eligible)
+  const globe=at(3.127,14380,false)
+  assert(globe.score().eligible)
+  globe.cell.frames[6].ready=false
+  assert.equal(globe.score().examples.pending,6)
+  assert(!globe.score().eligible)
+  const visible=at(3.127,14380,true)
+  visible.cell.frames[2].shadows='pending'
+  assert.equal(visible.score().examples.unfinishedScene,2)
 })

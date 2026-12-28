@@ -101,7 +101,9 @@ export function matrixPage(o,a) {
   }
   function settle(f) {
     const {planetScene:land,lumen,canvas}=f
-    if(o.mission.space||f.lens.range>14500&&!f.low)return canvas.dataset.state==='ready'&&!!lumen.targets
+    // view/handover.ts transfers the whole picture at 14.1 km. The
+    // separate 14.5 km camera scaling limit says nothing about residency.
+    if(o.mission.space||f.lens.range>=14100&&!f.low)return canvas.dataset.state==='ready'&&!!lumen.targets
     const tiles=land?.auditTiles
     return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
       (!o.mission.port||land.auditPort&&f.portShare>=1))

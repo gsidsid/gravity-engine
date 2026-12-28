@@ -168,8 +168,12 @@ export function coverage(pages){
   // imagery. Neither mean FPS nor a pooled mean hides a slow camera.
   const usable=rows.filter(r=>['baseline','control','slower','faster','mixed','inconclusive'].includes(r.status))
   const reaches=(r,hz)=>{
-    const side=r.blocks.filter(b=>b.arm===(r.status==='baseline'?'A':'B'))
-    return side.length>0&&side.every(b=>b.eligible&&b.costs?.p95<=1000/hz&&b.costs?.max<=100)
+    const arms=r.status==='control'?['A','B']:r.status==='baseline'?['A']:['B']
+    return arms.every(arm=>{
+      const repeat=r.blocks.filter(b=>b.arm===arm)
+      return repeat.length>0&&repeat.every(({eligible,costs:c})=>eligible&&
+        Number.isFinite(c?.p95)&&c.p95>0&&c.p95<=1000/hz&&Number.isFinite(c.max)&&c.max>=c.p95&&c.max<=100)
+    })
   }
   return {scheduled:rows.length,usable:usable.length,counts:count(rows,r=>r.status),
     meets30:usable.filter(r=>reaches(r,30)).length,meets60:usable.filter(r=>reaches(r,60)).length,
@@ -187,7 +191,7 @@ export function publish(data,out){
   const lines=['# Flight coverage','',
     '[Inspect cameras, speeds and loading](index.html) · [Machine-readable coverage](coverage.json)','',
     totals.usable+' usable timing cases out of '+totals.scheduled+' scheduled. Each pass counts separately.',
-    totals.meets30+' meet the 30 Hz screen and '+totals.meets60+' meet 60 Hz. Every trial repeat must have a 95th percentile at or below the frame allowance and no interval over 100 ms. A baseline uses its own repeats. Missing, failed, unready and diagnostic cases cannot pass.','',
+    totals.meets30+' meet the 30 Hz screen and '+totals.meets60+' meet 60 Hz. Every trial repeat must have a 95th percentile at or below the frame allowance and no interval over 100 ms. A baseline uses its own repeats. Same-build controls require both arms to pass. Missing, failed, unready and instrumented cases cannot pass.','',
     'These are submissions on fixed paths. A timing signal still needs repeated visual qualification and live controls. Jobs on different hosts are kept separate.','',
     '| Job | Lane | World and group | Cases | Launches | Withheld or failed |','|---:|---:|---|---:|---:|---:|']
   for(const [i,g] of totals.groups.entries())lines.push('| '+[i+1,g.lane,g.group,g.surveyed,g.launches,(g.counts.invalid??0)+(g.counts.review??0)].join(' | ')+' |')

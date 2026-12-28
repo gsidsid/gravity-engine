@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {actions} from './native-camera.mjs'
-import {schedule,gateEvidence,endpointEvidence,analyze,comparison} from './native-response.mjs'
+import {presentation} from './presentation.mjs'
+import {schedule,gateEvidence,endpointEvidence,analyze,comparison,siblingEvidence,separateOrders} from './native-response.mjs'
 
 function example(arm='two'){
   const start=100
@@ -101,4 +102,66 @@ test('reversed brackets preserve control drift, incomplete endpoints withhold co
     assert.ok(report.issues.length)
     assert.deepEqual(report.brackets,[])
   }
+})
+
+// One sequence has two Chrome report tracks, both tagged as main. Only
+// one track reports a display at a time between its neighbours' displays.
+function trace(){
+  const events=[{pid:44,tid:9,name:'thread_name',thread:'CrRendererMain'}],frames=[]
+  const add=(name,ts,o)=>{const e={pid:44,tid:9,name,ts,...o};events.push(e);return e}
+  const report=(sequence,t,track,status,end)=>[
+    add('PipelineReporter',t-1500,{ph:'b',tid:11,track,sequence,tree:5,status,main:true,missing:false}),
+    add('PipelineReporter',end,{ph:'e',tid:11,track})]
+  let dropped,full
+  for(let i=0;i<3;i++){
+    const sequence=20+i,t=1000000+i*20000
+    frames.push({ms:t/1000,t:i/50,submitted:t/1000})
+    add('flight-submission-'+i,t,{at:t/1000})
+    add('ProxyMain::BeginMainFrame',t-1000,{dur:4000,sequence})
+    add('Commit',t+200,{sequence,tree:5,dur:300})
+    const pair=report(sequence,t,'main'+i,'STATE_PRESENTED_ALL',t+40000)
+    if(i===1){
+      full=pair
+      dropped=report(sequence,t,'sibling','STATE_DROPPED',t+1000)
+    }
+  }
+  return {events,full,dropped,log:{frames,start:990,duration:100,before:{t:0},done:true}}
+}
+
+test('strict record remains unchanged when a dropped sibling precedes even the previous display',()=>{
+  const {events,log}=trace()
+  const original=structuredClone(events),strict=presentation(events,log)
+  const {associations,display}=siblingEvidence(events,log,strict)
+  assert.equal(associations.length,1)
+  assert.equal(associations[0].dropped.end,1021000)
+  assert.equal(display.samples[1].eventUs,1060000)
+  assert.equal(display.samples[1].tail,40)
+  assert.equal(strict.samples[1].status,'unmatched')
+  assert.deepEqual(events,original)
+  assert.deepEqual(strict,presentation(events,log))
+})
+
+test('no fallback for missing content, duplicate full reports, time ties or dissimilar starts',()=>{
+  for(const alter of [
+    c=>{c.full[0].missing=true},c=>{c.full[0].main=false},c=>{c.dropped[0].ts--},
+    c=>{c.dropped[0].status='STATE_PRESENTED_ALL'},c=>{c.dropped[1].ts=1040000},
+    c=>{c.full[1].ts=1080000},c=>{c.full[0].tid++},c=>{c.dropped[0].tree++},
+    c=>{c.events.push(...c.full.map(e=>({...e,track:'third'})))}
+  ]){
+    const c=trace()
+    alter(c)
+    assert.equal(siblingEvidence(c.events,c.log).associations.length,0)
+  }
+})
+
+test('a compromised bracket stays excluded and a shared control vetoes both orders',()=>{
+  const rows=schedule().map(arm=>read(example(arm)))
+  rows[0].issues.push('Coalesced timestamp')
+  rows[4].associations=[{i:44}]
+  const orders=separateOrders(rows)
+  assert.equal(orders[0].latencyOnly,undefined)
+  assert.ok(orders[1].usedFallback&&orders[1].latencyOnly)
+  assert.deepEqual(comparison(rows).brackets,[])
+  rows[3].errors=['Bad profile']
+  assert.ok(separateOrders(rows).every(o=>!o.latencyOnly))
 })
