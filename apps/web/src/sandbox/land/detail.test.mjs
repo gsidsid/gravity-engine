@@ -83,6 +83,13 @@ test('a constant contact cover survives movement, buffer replacement and restora
   assert.equal(bytes, 257*257*16*4)
   assert.equal(first.indices, second.indices)
   assert.notEqual(second.position[1], second.heights[0])
+  const parked = mesh.geometry.getIndexBuffer()
+  mesh.setEnabled(false)
+  const resumed = move(20)
+  mesh.setEnabled(true)
+  assert.equal(mesh.geometry.getIndexBuffer(), parked)
+  assert.equal(resumed.normal, second.normal)
+  assert.equal(bytes, 257*257*16*4)
   mesh.geometry._rebuild()
   move(32)
   assert.equal(mesh.getBoundingInfo().boundingBox.minimum.x, -96)
@@ -114,6 +121,31 @@ test('a single changed source or surveyed corner invalidates an entire contact f
   assert.ok(!Object.values(ledger.keep).some(Boolean))
   next({...clean, soils:undefined})
   assert.ok(!Object.values(ledger.keep).some(Boolean))
+})
+
+test('mixed contact fields keep only independently certified spans on a moving asymmetric grid', () => {
+  const {next, ledger} = movingGrid()
+  next(constantGrid(257))
+  const packet = constantGrid(257, 8)
+  // The last full-weight column and row depend on the actual axes.
+  packet.east[256] += 19
+  packet.south[0] -= 33
+  for (let k = 0; k < 257 * 257; k++) {
+    packet.biomes[k * 8] = k % 9 === 0 ? 2 ** -56 : k % 7 / 7
+    packet.biomes[k * 8 + 3] = -0
+    packet.vertices[k * 4 + 1] = k % 3 === 0 ? 2 ** -56 : -.02
+    packet.soils[k * soilBytes + 1] = k
+  }
+  next(packet)
+  assert.deepEqual(ledger.keep, {pasture:false, arid:true, earth:false, burnt:true})
+  const k = 128 * 257 + 128
+  packet.biomes[k * 8 + 6] = NaN
+  assert.throws(() => next(packet), /Invalid near surface coverage/)
+  packet.biomes[k * 8 + 6] = 0
+  next(packet)
+  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  packet.vertices[k * 4 + 1] = Infinity
+  assert.throws(() => next(packet), /Invalid surface detail height/)
 })
 
 test('a moving contact window refills the same grid, including tiny biome weights and soil bytes', () => {

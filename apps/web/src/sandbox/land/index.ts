@@ -19,7 +19,7 @@ import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, type LandDetail } from './detail'
 import { contactWindow } from './contact'
-import { sandContact } from './contactClimate'
+import { alpineContact, sandContact } from './contactClimate'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -223,6 +223,7 @@ export function createLand(
   /** Centre, width in metres, and one once the map is there. */
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
+  let parked: ReturnType<typeof refine> | undefined
   let limits: number[] = []
   let contactShare = 0
   const aperture = new Vector4()
@@ -354,18 +355,21 @@ export function createLand(
   if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
   const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
   const contact = geology('Contact ecology')
-  // Reserve an extra launch trial only on an uncut initial Dune chart.
-  // The centre chooses what to warm, never what a packet may draw.
-  const sand = ledger && rays && !previous && variant?.climate === 'DUNE_TILE' &&
-      data.globe && data.biomes && data.theme === 'dune' && !data.port && !dug?.length &&
+  // At most one alternate, owned by this initial chart. A recentered
+  // survey may borrow the tile ledger but never a contact certificate.
+  const first = ledger && rays && !previous && data.globe && data.biomes && !data.port && !dug?.length &&
       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
-    ? geology('Contact ecology', false, false, 'DUNE_TILE') : undefined
-  const contacts = sand ? [contact, sand] : [contact]
+  const forest = first && variant?.climate === 'ALPINE_TILE' && data.theme === 'alpine' && !data.town
+  const climate = forest ? 'ALPINE_TILE' :
+    first && variant?.climate === 'DUNE_TILE' && data.theme === 'dune' ? 'DUNE_TILE' : undefined
+  const local = climate ? geology('Contact ecology', false, false, climate) : undefined
+  const accepts = forest ? alpineContact : sandContact
+  const contacts = local ? [contact, local] : [contact]
   const surfaces = [...tileMaterials, ...contacts]
-  let sandy = false
+  let eligible = false
   function chooseContact() {
-    if (!sand) return
-    const next = sandy && landingReady(sand) ? sand : contact
+    if (!local) return
+    const next = eligible && landingReady(local) ? local : contact
     if (patch.material !== next) patch.material = next
   }
   // Prefer the fine surface at coplanar overlap without displacing any
@@ -380,7 +384,14 @@ export function createLand(
   }
   surface.material = slopes
   patch.material = contact
-  if (ledger && rays) prepareLanding(root, contact, sand)
+  if (ledger && rays) prepareLanding(root, contact, local, forest ? {
+    // High departures and unqualified patches keep just the original trial.
+    needed: () => eligible,
+    reset() {
+      eligible = false
+      if (!patch.isDisposed()) chooseContact()
+    },
+  } : undefined)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
@@ -452,8 +463,12 @@ export function createLand(
     if (!input) {
       ledger?.placeWater()
       if (patch.metadata) delete patch.metadata.contactRows
-      sandy = false
+      eligible = false
       chooseContact()
+      // A disabled mesh still owns its dynamic buffers and index array.
+      // Refill them on re-entry, without exposing old heights to queries.
+      parked = moving && fine?.nested && patch.getIndices() === fine.indices &&
+        patch.isVertexBufferUpdatable('position') ? fine : undefined
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -461,7 +476,8 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height, fine, moving))
+    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? parked, moving))
+    parked = undefined
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
@@ -481,7 +497,9 @@ export function createLand(
         shore: data.sea !== undefined, range: (x: number, z: number) =>
           contactShare >= 0 && contactShare <= 1 ? ledger.contactRange(x, z) : undefined }
     } else delete patch.metadata.contactRows
-    sandy = !!(sand && patch.metadata.contactRows && sandContact(high, moving?.keep))
+    eligible = !!(local && patch.metadata.contactRows &&
+      (landingReady(local) || scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') &&
+      accepts(high, moving?.keep))
     chooseContact()
     growth?.place(high)
     // Retain only a narrow overlap at the shared, undisplaced edge.

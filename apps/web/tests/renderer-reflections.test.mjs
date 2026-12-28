@@ -9,6 +9,63 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { probeTravel } from '../src/sandbox/renderer/probeTravel.ts'
 import { prepareLanding, needsLandingCapture, landingPending, landingReady } from '../src/sandbox/renderer/landing.ts'
 
+test('forest contact requires an eligible launch patch and the linked alternate on both targets', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => {scene.dispose(); engine.dispose()})
+  const canvas = {dataset:{launch:'preparing',scenery:'whole',shadows:'ready'}}
+  t.mock.method(engine,'getRenderingCanvas',()=>canvas)
+  scene.activeCamera = new FreeCamera('test',Vector3.Zero(),scene)
+  scene.metadata = {gravityRadianceTarget:'vessel'}
+  const end = () => scene.onAfterRenderObservable.notifyObservers(scene)
+  const defines = ['#define CONTACT_GROUND','#define NO_DESERT_TILE','#define ALPINE_TILE']
+  const standard = {isReady:()=>true,defines:defines[0]}
+  const linked = {isReady:()=>true,defines:defines.join('\n')}
+  for(const phase of ['high','main','cube','held','failed','ready','loss']){
+    const root = new TransformNode('chart',scene)
+    const general = new ShaderMaterial('general',scene,'unused')
+    const extra = new ShaderMaterial('forest',scene,'unused',{defines})
+    const hold = t.mock.method(general,'isReady',()=>true)
+    t.mock.method(extra,'isReady',()=>true)
+    t.mock.method(extra,'getEffect',()=>phase==='held'?standard:linked)
+    let resets=0, effect=standard
+    prepareLanding(root,general,extra,{needed:()=>phase!=='high',reset:()=>resets++})
+    const [trial] = root.getChildMeshes()
+    t.mock.getter(trial.subMeshes[0],'effect',()=>effect)
+    const draw = (reflected,pipeline) => {
+      effect=pipeline
+      scene.metadata.portCapture=reflected
+      engine.currentRenderPassId=scene.activeCamera.renderPassId
+      trial.onBeforeDrawObservable.notifyObservers(trial)
+      end()
+    }
+    end()
+    draw(false,standard)
+    draw(true,standard)
+    assert.equal(hold.mock.callCount(),1,'primary effect retained before any switch')
+    assert.equal(landingReady(extra),false)
+    if(phase!=='high'){
+      assert.equal(trial.material,extra)
+      if(phase==='failed'){extra.onError(linked,'compiler failed');end()}
+      else {
+        draw(false,phase==='main'?standard:linked)
+        assert.equal(landingReady(extra),false)
+        if(phase!=='main')draw(true,phase==='cube'?standard:linked)
+      }
+    }
+    assert.ok(trial.isDisposed())
+    assert.equal(landingPending(root),false)
+    assert.equal(landingReady(extra),phase==='ready'||phase==='loss')
+    if(phase==='loss'){
+      engine.onContextLostObservable.notifyObservers(engine)
+      engine.onContextRestoredObservable.notifyObservers(engine)
+      assert.equal(landingReady(extra),false)
+      assert.equal(resets,1)
+    }
+    root.dispose()
+    assert.equal(landingReady(extra),false)
+  }
+})
+
 test('a second landing material needs two actual draws, retained effects and a live context', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   t.after(() => {scene.dispose(); engine.dispose()})

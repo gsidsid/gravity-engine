@@ -89,4 +89,25 @@ test('inspect live tile fields including a replacement parent and a mutable cont
   const groups=summarizeAlpine(trace).groups,t=groups['timed/main/tile'],c=groups['timed/main/contact']
   assert.deepEqual([t.existing,t.passed,t.clear,t.noCrack,t.mild,t.warm,t.noPool],[2,2,1,1,1,0,1])
   assert.deepEqual([c.passed,c.plain,c.clear,c.noPool],[2,1,1,0])
+
+  const n=257**2
+  contact.getTotalVertices=()=>n
+  contact.metadata.contactRows.indices=new Uint32Array(6*256**2)
+  contact.getIndices=()=>contact.metadata.contactRows.indices
+  for(const field of Object.values(contact.fields)){
+    const v=new Float32Array(4*n)
+    field.getData=()=>v
+  }
+  const local=contact.fields.state.getData()
+  for(let i=3;i<local.length;i+=4)local[i]=151/255
+  const live='#define ALPINE_TILE\n#define NO_DESERT_TILE\n#define CONTACT_GROUND'
+  window.__beforeFlightFrame({},ctx)
+  contact.send(live)
+  window.__alpinePoll()
+  assert.equal(trace.errors.length,0)
+  assert.equal(summarizeAlpine(trace).groups['timed/main/contact'].specialized,1)
+  local[local.length-3]=.295
+  window.__beforeFlightFrame({},ctx)
+  contact.send(live)
+  assert.match(trace.errors[0],/Unqualified ALPINE_TILE draw on Contact surface/)
 })

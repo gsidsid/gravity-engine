@@ -48,7 +48,12 @@ export function recordAlpine(){
       pool:contact?null:pool,lowK:200+127.5*k*low,highK:200+127.5*k*high,hotK:contact?hot:200+.5*hot}
     if(!Object.values(stats).every(v=>v===null||Number.isFinite(v)))throw Error('Invalid cover '+mesh.name)
     const id=trace.packets.length
-    trace.packets.push({id,mesh:mesh.uniqueId,name:mesh.name,n,level,contact,
+    // Validate the actual bound arrays independently of the CPU proof.
+    const grid=mesh.metadata?.contactRows
+    const forestContact=contact&&n===257**2&&grid?.indices?.length===6*256**2&&
+      mesh.getIndices()===grid.indices&&low>=145/255&&ice<=75/255&&snow===0&&
+      desert<=19/255&&clay<=4/255&&lava<=4/255
+    trace.packets.push({id,mesh:mesh.uniqueId,name:mesh.name,n,level,contact,forestContact,
       ordinary:contact?!!mesh.metadata?.contactRows:!!mesh.metadata?.relief&&level<4,...stats})
     cache.set(mesh,{state,parent,id,frame:trace.frames})
     return id
@@ -90,7 +95,8 @@ export function recordAlpine(){
         passed:null}
       if(row.variant==='ALPINE_TILE'){
         const p=trace.packets[packet]
-        if((!p.ordinary||p.contact||p.lowK<272.5||p.ice>.295||p.snow!==0||p.desert>.075||
+        if((!p.ordinary||p.contact&&(!p.forestContact||!flags.includes('#define CONTACT_GROUND'))||
+            p.lowK<272.5||p.ice>.295||p.snow!==0||p.desert>.075||
             p.lava>.016||p.clay>.016||!flags.includes('#define NO_DESERT_TILE'))&&trace.errors.length<10)
           trace.errors.push('Unqualified ALPINE_TILE draw on '+p.name+' packet '+packet)
       }
@@ -132,10 +138,10 @@ export function summarizeAlpine(trace){
     b.ordinary++
     const plain=p.desert<=.075&&p.lava<=.016&&p.clay<=.016
     const clear=plain&&p.ice<=.295,light=clear&&p.snow===0
-    const alpine=!p.contact&&light&&p.lowK>=272.5
+    const alpine=p.contact?!!p.forestContact:light&&p.lowK>=272.5
     const tests={plain,clear,light,noCrack:clear&&p.lowK>=271.5,
       mild:light&&p.lowK>=271.5,warm:light&&p.lowK>=277.5,
-      alpine,replaceable:alpine&&d.variant==='NO_DESERT_TILE',specialized:d.variant==='ALPINE_TILE',
+      alpine,replaceable:alpine&&d.variant===(p.contact?'general':'NO_DESERT_TILE'),specialized:d.variant==='ALPINE_TILE',
       noPool:clear&&p.pool!==null&&p.pool<=5,noCrown:clear&&p.woods<=.012,
       cold:clear&&p.hotK<=262.5}
     for(const [key,yes] of Object.entries(tests))b[key]=(b[key]??0)+Number(yes)

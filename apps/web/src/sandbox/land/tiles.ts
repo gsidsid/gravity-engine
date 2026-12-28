@@ -1436,6 +1436,18 @@ export function createTiles(
     if (!n?.heights) return
     return within(n, n.heights, x, z)
   }
+  /** Used synchronously by one contact refill. A run along the rim stays
+   * in the same level-zero tile for many samples. Never retain the lookup
+   * across refills, which can straddle evictions and chart transfers. */
+  function contactSampler() {
+    const size = quads * cell
+    let last: Node | undefined
+    return (x: number, z: number) => {
+      const i = Math.floor(x / size), j = Math.floor(z / size)
+      if (!last || last.x !== i || last.z !== j) last = nodes.get(nameOf(0, i, j))
+      if (last?.heights) return within(last, last.heights, x, z)
+    }
+  }
   /** Pass on the contact heights of every finest tile that is here. */
   function settled(
     use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void,
@@ -1492,6 +1504,7 @@ export function createTiles(
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
+    contactSampler,
     fine,
     /** Whether the entire square samples high ground in the live height
      * texture. Missing tiles, including an exhausted slot map, are unknown. */

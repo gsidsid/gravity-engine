@@ -1,6 +1,7 @@
 // Lab only. Reuse the production tiled predicate on conservative extrema
 // of the final floating-point data (including every blended rim vertex).
 import { permits } from '../../src/sandbox/land/climate.ts'
+import { alpineContact } from '../../src/sandbox/land/contactClimate.ts'
 
 export function forestContact(patch) {
   const {state,mineral,burnt,nested,indices}=patch
@@ -20,5 +21,6 @@ export function forestContact(patch) {
   const local=Uint8Array.of(up(clay),up(ice),0,Math.floor(year*255))
   const eligible=permits('ALPINE_TILE',{state:local,arid,burnt:Uint8Array.of(up(lava),0,0,0)},
     {farState:local,farArid:arid})
+  if(alpineContact(patch)!==eligible)throw Error('Live contact guard disagrees with conservative extrema')
   return {eligible,clay,ice,desert,snow,lava,lowK:200+127.5*year}
 }

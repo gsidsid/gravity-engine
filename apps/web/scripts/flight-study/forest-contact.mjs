@@ -9,6 +9,7 @@ import {parseArgs} from 'node:util'
 import {contactHeights} from './terrain-heights.mjs'
 import {forestContact} from './forest-contact-guard.mjs'
 import {forestInstaller} from './forest-contact-webgl.mjs'
+import {alpineContact} from '../../src/sandbox/land/contactClimate.ts'
 
 const {positionals,values}=parseArgs({allowPositionals:true,
   options:{crop:{type:'boolean'},index:{type:'string',default:'8'}}})
@@ -66,8 +67,9 @@ try{
     const packet=unpack(engine.landscape(key,true,x,z))
     if(packet.east[128]!==x||packet.south[128]!==z)throw Error('Wrong contact centre')
     const high=refine(land,geometry,packet,around.height,previous,ledger)
-    const start=performance.now(),proof=forestContact(high),guardMs=performance.now()-start
-    if(!proof)throw Error('Malformed contact grid')
+    const start=performance.now(),eligible=alpineContact(high,ledger.keep),guardMs=performance.now()-start
+    const proof=forestContact(high)
+    if(!proof||proof.eligible!==eligible)throw Error('Malformed contact grid or invalid field reuse')
     inventory.push({i,x,z,...proof,guardMs})
     if(i===index)patch=structuredClone(high)
     previous=high

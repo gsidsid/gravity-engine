@@ -84,6 +84,62 @@ function interior(
   return coarse + (value - coarse)
 }
 
+// Only for the fully weighted interior. On the rim, interpolation must
+// still use the double-precision quotient before the final Float32 store.
+const fractions = Float32Array.from({ length: 256 }, (_, i) => i / 255)
+function unpackSoil(bytes: Uint8Array, i: number, dst: Float32Array, k: number) {
+  dst[k] = fractions[bytes[i]]
+  dst[k + 1] = fractions[bytes[i + 1]]
+  dst[k + 2] = fractions[bytes[i + 2]]
+  dst[k + 3] = fractions[bytes[i + 3]]
+}
+
+function unpackBiome(
+  values: Float32Array, i: number, dst: Float32Array, k: number,
+  field: Float32Array, width: number, cell: number, x: number, z: number,
+) {
+  const a = values[i], b = values[i + 1], c = values[i + 2], d = values[i + 3]
+  if (!Number.isFinite(a + b + c + d)) throw new RangeError('Invalid near surface coverage')
+  dst[k] = interior(a, field, width, cell, x, z, 0)
+  dst[k + 1] = interior(b, field, width, cell, x, z, 1)
+  dst[k + 2] = interior(c, field, width, cell, x, z, 2)
+  dst[k + 3] = interior(d, field, width, cell, x, z, 3)
+}
+
+// About 9 in 10 samples of a moving contact patch are inside the rim.
+// Work in whole spans here. The certificate for each *individual* field
+// lets us skip both decoding it and writing it back, even in mixed terrain.
+function fillSpan(
+  out: ReturnType<typeof buffers>, base: ReturnType<typeof grid>, width: number,
+  ledger: ReturnType<typeof contactWindow>, detail: LandDetail,
+  biomes: Float32Array, soils: Uint8Array, j: number, start: number, end: number,
+) {
+  const { position, heights, uv, climate, grass, mineral, earth, state, burnt } = out
+  const { east, south, vertices } = detail
+  const { xs, zs, keep } = ledger
+  const z = zs.weights[j], row = zs.indices[j] * width, v = zs.uv[j], north = south[j]
+  for (let i = start, k = j * east.length + i; i < end; i++, k++) {
+    const x = xs.weights[i], cell = xs.indices[i] + row, a = k * 4, b = k * 8, d = k * soilBytes
+    const h = vertices[a], p = vertices[a + 1], q = vertices[a + 2], r = vertices[a + 3]
+    if (!Number.isFinite(h + p + q + r)) throw new RangeError('Invalid surface detail height')
+    heights[k] = h
+    position[3 * k] = east[i]
+    position[3 * k + 1] = h
+    position[3 * k + 2] = north
+    uv[2 * k] = xs.uv[i]
+    uv[2 * k + 1] = v
+    climate[a] = interior(p, base.climate, width, cell, x, z, 0)
+    climate[a + 1] = interior(q, base.climate, width, cell, x, z, 1)
+    climate[a + 2] = interior(r, base.climate, width, cell, x, z, 2)
+    climate[a + 3] = triangle(base.climate, width, cell, x, z, 3)
+    if (!keep.pasture) unpackBiome(biomes, b, grass, a, base.grass, width, cell, x, z)
+    if (!keep.arid) unpackBiome(biomes, b + 4, mineral, a, base.mineral, width, cell, x, z)
+    if (!keep.earth) unpackSoil(soils, d, earth, a)
+    unpackSoil(soils, d + 4, state, a)
+    if (!keep.burnt) unpackSoil(soils, d + 8, burnt, a)
+  }
+}
+
 // Blend only the outer 18% of the patch radius. Values in the landing
 // footprint stay exactly as supplied by the high-resolution contact model.
 export function refine(
@@ -116,8 +172,22 @@ export function refine(
   const out = prior?.heights.length === n * n ? prior : buffers(n)
   const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } = out
   const fixed = ledger?.check(width, base, out, nested ? biomes : undefined, soils)
-  for (let j = 0; j < n; j++)
+  // Derive the extent from each packet. Since both axes strictly increase,
+  // these contiguous spans are entirely inside smooth(... / 0.09) == 1.
+  let start = 0, end = 0
+  if (nested && ledger && biomes && soils) {
+    while (start < n && xs.edges[start] < 0.09) start++
+    end = start
+    while (end < n && xs.edges[end] >= 0.09) end++
+  }
+  for (let j = 0; j < n; j++) {
+    const span = start < end && zs.edges[j] >= 0.09
     for (let i = 0; i < n; i++) {
+      if (span && i === start && ledger && biomes && soils) {
+        fillSpan(out, base, width, ledger, detail, biomes, soils, j, start, end)
+        i = end - 1
+        continue
+      }
       const k = i + j * n,
         x = xs.weights[i],
         z = zs.weights[j]
@@ -185,24 +255,24 @@ export function refine(
         burnt[k * 4 + c] = soils ? fired + (soils[soilBytes * k + c + 8] / 255 - fired) * amount : fired
       }
     }
-  for (let j = 0; j < n; j++)
+  }
+  for (let j = 0; j < n; j++) {
+    const back = Math.max(0, j - 1), front = Math.min(n - 1, j + 1)
+    const depth = south[front] - south[back]
     for (let i = 0; i < n; i++) {
       const k = j * n + i
       const left = Math.max(0, i - 1),
-        right = Math.min(n - 1, i + 1),
-        back = Math.max(0, j - 1),
-        front = Math.min(n - 1, j + 1)
+        right = Math.min(n - 1, i + 1)
       const a =
         (heights[j * n + left] - heights[j * n + right]) /
         (east[right] - east[left])
-      const b =
-        (heights[back * n + i] - heights[front * n + i]) /
-        (south[front] - south[back])
+      const b = (heights[back * n + i] - heights[front * n + i]) / depth
       const s = 1 / Math.sqrt(1 + a * a + b * b)
       normal[3 * k] = a * s
       normal[3 * k + 1] = s
       normal[3 * k + 2] = b * s
     }
+  }
   const result = { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
   ledger?.done(result)
   return result

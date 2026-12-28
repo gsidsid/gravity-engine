@@ -1140,6 +1140,33 @@ test('a port launch retains the actual 4 m and 8 m grids through an interrupted 
   }
 })
 
+test('each contact refill samples current level-zero triangles across tile edges and missing areas', t => {
+  const terrain = key => {
+    const data = sample(key)
+    if (!key.level) {
+      for (let i = 1; i < data.position.length; i += 3)
+        data.position[i] += 2 * key.x + key.z + (i % 11) / 16
+      data.low -= 100
+      data.high += 100
+    }
+    return data
+  }
+  const { eye, tiles, queue, answer } = replay(t, [], undefined, terrain)
+  assert.equal(tiles.contactSampler()(0,0), undefined)
+  for (let i = 0; i < 128; i++) {
+    tiles.update(eye)
+    if (tiles.height(-1,-1) !== undefined && tiles.height(1,1) !== undefined) break
+    for (const key of queue.slice()) answer(key)
+  }
+  const read = tiles.contactSampler()
+  assert.notEqual(read(-1,-1), undefined)
+  assert.notEqual(read(1,1), undefined)
+  const edge = quads * cell
+  for (const z of [-1, 0, 1, 6.25, 95.75, 0])
+    for (const x of [-1, -.25, 0, 1.5, 6.75, edge-.25, edge, 1e7, -1, 0])
+      assert.equal(read(x,z), tiles.height(x,z))
+})
+
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {
   const { eye, tiles, queue, answer } = replay(t, [], 'atlas')
   tiles.update(eye)

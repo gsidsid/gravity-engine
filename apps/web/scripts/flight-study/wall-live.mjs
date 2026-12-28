@@ -3,8 +3,80 @@
 import { deadlines } from './wall-clock.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 
+// Only installed on the native-input page. The game permits a single pilot
+// request in flight. Observe its reply before the client can send a queued
+// command. A landing hint is not a reply. Do not retain any worker payload.
+export function observePilot(){
+  const proto=Worker.prototype,post=proto.postMessage
+  let worker,pending
+  proto.postMessage=function(q,...rest){
+    const p=window.__live
+    if(q?.kind==='pilot' && q.dt>0 && p?.start!=null && !p.done){
+      if(!worker){
+        worker=this
+        worker.addEventListener('message',({data})=>{
+          if(p.done||data.kind==='landing')return
+          if(data.kind==='error'){p.errors.push('Flight worker failed during pilot measurement');return}
+          if(!pending)return // A systems refresh can return the same tick again.
+          if(data.kind!=='tick'){p.errors.push('Unexpected reply to pilot');return}
+          pending.replyMs=performance.now()
+          pending.nextFrame=p.frames.length
+          pending.t=data.tick?.craft?.state?.time_s
+          pending=undefined
+        },true)
+      }
+      if(this!==worker||pending)p.errors.push('Overlapping or multiple pilot workers')
+      pending={dt:q.dt,frame:p.frames.length,sentMs:performance.now()}
+      p.pilot.push(pending)
+    }
+    return post.call(this,q,...rest)
+  }
+}
+
+// These are main-thread post-to-message durations. They include worker queue,
+// compute, transit and main-thread dispatch. The last request can be in flight
+// at the deadline. Keep its elapsed time separate from completed latencies.
+export function pilotEvidence({pilot,frames,before,start,errors},duration){
+  const end=start+duration
+  if(!pilot?.length){errors.push('No native pilot posts captured');return}
+  let t=before.t,free=start,i=0
+  for(const q of pilot){
+    const posted=frames[q.frame]
+    if(!(q.dt>0&&q.dt<=.2&&q.sentMs>=free&&q.sentMs>=(frames[q.frame-1]?.ms??start)&&
+      q.sentMs<=posted?.ms&&Number.isInteger(q.frame))){
+      errors.push('Invalid or overlapping pilot post');return
+    }
+    if(q.replyMs==null && q===pilot.at(-1) && q.nextFrame==null && q.t==null)break
+    if(!(q.replyMs>=q.sentMs&&q.nextFrame>q.frame&&Number.isInteger(q.nextFrame)&&
+      q.replyMs>=frames[q.nextFrame-1]?.ms&&q.replyMs<=frames[q.nextFrame]?.ms&&
+      Math.abs(q.t-(t+q.dt))<1e-7)){
+      errors.push('Missing, stale or mistimed pilot tick');return
+    }
+    free=q.replyMs
+    t=q.t
+  }
+  t=before.t
+  for(const [j,f] of frames.entries()){
+    while(pilot[i]?.nextFrame===j)t=pilot[i++].t
+    if(f.t!==t){errors.push('Pilot reply and submitted clock differ');return}
+  }
+  const posted=pilot.filter(q=>q.sentMs<=end),done=posted.filter(q=>q.replyMs<=end)
+  if(!done.length){errors.push('No native pilot reply before deadline');return}
+  const times=done.map(q=>q.replyMs-q.sentMs).sort((a,b)=>a-b)
+  const sum=times.reduce((a,b)=>a+b,0)
+  const pending=posted.length-done.length
+  const pendingMs=pending?end-posted.at(-1).sentMs:0
+  const count=frames.filter(f=>f.ms<=end).length
+  return {posted:posted.length,completed:done.length,pending,pendingMs,
+    firstPostMs:posted[0].sentMs-start,simSecondsDelivered:done.at(-1).t-before.t,
+    roundTripMs:{mean:sum/times.length,p50:times[Math.ceil(times.length*.5)-1],
+      p95:times[Math.ceil(times.length*.95)-1],max:times.at(-1)},
+    inFlightMs:sum+pendingMs,
+    laterFramesWaiting:posted.reduce((n,q)=>n+Math.max(0,Math.min(count,q.nextFrame??count)-q.frame-1),0)}
+}
+
 function observe({duration,warm}){
-  const p=window.__live={errors:[],events:[],frames:[],ready:0}
+  const p=window.__live={errors:[],events:[],frames:[],pilot:[],ready:0}
   let state
   addEventListener('webglcontextlost',()=>p.errors.push('WebGL context lost'),true)
   for(const kind of ['keydown','wheel'])addEventListener(kind,e=>{
@@ -83,6 +155,7 @@ export async function runLive({page,url,site,duration,timeout,warm}){
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
   try{
     await page.addInitScript(observe,{duration,warm})
+    await page.addInitScript(observePilot)
     await page.goto(url+'/sandbox.html?flight='+query,{waitUntil:'domcontentloaded',timeout})
     await page.waitForFunction(()=>window.__live.armed,null,{timeout})
     await page.mouse.move(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]))
@@ -98,6 +171,7 @@ export async function runLive({page,url,site,duration,timeout,warm}){
   const log={mode:'live',clock:'wall / native physics and browser inputs / submission',site,query,duration,...data,
     errors:[...errors,...data?.errors??[]]}
   if(data)log.wall=liveEvidence(log,duration,query.split('&')[0])
+  if(log.wall)log.wall.pilot=pilotEvidence(log,duration)
   if(!data)log.errors.push('No live observer')
   return log
 }

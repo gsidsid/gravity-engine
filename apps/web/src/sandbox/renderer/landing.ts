@@ -1,6 +1,7 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { terrainBusy } from './tileWarm.ts'
 
@@ -20,17 +21,33 @@ export function landingReady(material: ShaderMaterial) {
   return ready.has(material)
 }
 
-export function prepareLanding(root: TransformNode, material: ShaderMaterial, alternate?: ShaderMaterial) {
+type LandingRequest = { needed(): boolean; reset(): void }
+export function prepareLanding(root: TransformNode, material: ShaderMaterial, alternate?: ShaderMaterial, request?: LandingRequest) {
   const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
   if (alternate === material) alternate = undefined
   let valid = true
+  // A draw with the old effect during a material change must not count
+  // towards the requested program. Check both targets and the retained copy.
+  const matches = (effect: Effect | null | undefined) => {
+    if (!request) return true
+    if (!alternate || !effect?.isReady() || !effect.defines) return false
+    const active = effect.defines.split('\n')
+    return alternate.options.defines.every(line => active.includes(line))
+  }
   if (alternate) {
     const extra = alternate
     ready.delete(extra)
     const invalidate = () => {
+      if (!valid) return
       valid = false
       ready.delete(extra)
+      request?.reset()
+    }
+    const error = extra.onError
+    if (request) extra.onError = (effect, message) => {
+      invalidate()
+      error?.(effect, message)
     }
     const engine = scene.getEngine()
     const lost = engine.onContextLostObservable.add(invalidate)
@@ -41,6 +58,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
       lost.remove()
       restored.remove()
       disposed.remove()
+      if (request) extra.onError = error
     })
   }
 
@@ -74,10 +92,15 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
   trials.set(root, trial)
   mesh.onBeforeDrawObservable.add(() => {
     if (terrainBusy(scene)) return
+    if (mesh.material === alternate && !matches(mesh.subMeshes[0]?.effect)) valid = false
     if (scene.metadata?.portCapture) trial.reflected = true
     else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
   })
   const end = scene.onAfterRenderObservable.add(() => {
+    if (!valid && mesh.material === alternate) {
+      mesh.dispose()
+      return
+    }
     if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
       // Babylon normally holds this program on the submesh. Disposing
       // its last draw wrapper evicts the warmed program before the pilot
@@ -86,7 +109,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
       const current = mesh.material as ShaderMaterial
       const kept = trial.main && mesh.subMeshes[0]?.effect?.isReady() && current.isReady(mesh, false)
       if (alternate && valid && trial.main && trial.reflected && canvas.dataset.launch === 'preparing') {
-        if (current === material && kept) {
+        if (current === material && kept && (!request || request.needed())) {
           // The launch fence retires the general program before the next
           // main pass. Keep one zero-area mesh and retry the actual cube.
           trial.main = trial.reflected = false
@@ -94,7 +117,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
           mesh.material = alternate
           return
         }
-        if (current === alternate && kept) ready.add(alternate)
+        if (current === alternate && kept && matches(current.getEffect())) ready.add(alternate)
       }
       mesh.dispose()
       return
