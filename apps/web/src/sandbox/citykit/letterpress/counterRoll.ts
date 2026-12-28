@@ -8,19 +8,19 @@ import { transfer } from './transfer'
 type Offer = [line: string, next: string, seal?: string]
 const orders: Record<PortTheme, Record<number, Offer>> = {
   alpine: {
-    7: ['BARLEY', 'LEEK BROTH'],
+    7: ['BARLEY SOUP', 'LEEK BROTH'],
     10: ['SHOWERS', 'DRY ROOMS'],
     1: ['RAIN SHELLS', 'SEAM REPAIR', 'WASH / DRY'],
   },
   ice: {
     6: ['HOT STOCK', 'ROOT STEW'],
     11: ['BOOT THAW', 'HOT BATHS'],
-    4: ['SUIT LINERS', 'HEAT REPAIR', 'HOT DRY'],
+    4: ['SUIT LINERS', 'ZIP REPAIR', 'HOT DRY'],
   },
   badlands: {
     9: ['RED LENTIL', 'FLATBREAD'],
     0: ['DUST RINSE', 'TOWELS'],
-    2: ['FILTER WASH', 'SEAL CARE', 'DUST OUT'],
+    2: ['FILTER WASH', 'SEAL CHECK', 'DECON'],
   },
 }
 
@@ -36,11 +36,11 @@ export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: 
   // gutter on either side of the joint on the wide laundry installation.
   c.fillStyle = lit
   transfer(c,reverse ? next : line,1954,230,128,21,'middle',true,theme)
-  for(const s of [-1,1]){
-    c.fillStyle = spot
-    c.fillRect(1954+s*68-1,222,2,16)
-    c.fillStyle = lit
-    c.fillRect(1954+s*68-1,reverse ? 232 : 222,2,6)
+  // An active indicator runs below the cap line. Vertical strokes tight
+  // against the word ends read as stray letters through the diffuser.
+  for (const i of [-1,1]) {
+    c.fillStyle = (reverse ? 1 : -1) === i ? lit : reverse ? '#404040' : '#5b5e5c'
+    c.fillRect(1954+i*8-6,243,12,1.5)
   }
   if(seal) {
     // Press plate, three escaping steam lines and a horizontal bar.

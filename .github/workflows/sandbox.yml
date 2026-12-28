@@ -1,4 +1,4 @@
-name: Capital kerbplates study
+name: Capital kerbreel study
 on:
   workflow_dispatch:
 permissions:
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbplates
+          name: kerbreel
           retention-days: 2
           path: |
             *.txt
