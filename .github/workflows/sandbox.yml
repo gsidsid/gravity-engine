@@ -1,4 +1,4 @@
-name: Capital kerbdatum study
+name: Capital kerbsettled study
 on:
   workflow_dispatch:
 permissions:
@@ -46,7 +46,7 @@ jobs:
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          apps/web/node_modules/.bin/playwright install chromium
           node tools/capital/dispatch/shaftproof.mjs 2>&1|tee banks.txt
       - name: Residency
         if: success() || failure()
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdatum
+          name: kerbsettled
           retention-days: 2
           path: |
             *.txt
