@@ -6,7 +6,8 @@ import { canopy, shootMap } from './canopy.ts'
 import { opacity } from './crownLight.ts'
 import { shading } from './company.ts'
 import type { LandData } from './field.ts'
-import { castingCrowns, scattering } from './scatter.ts'
+import { castingCrowns, plotSide, scattering, shadeSide } from './scatter.ts'
+import { openWater } from './submerged.ts'
 import { fill, join, portion, type Standing } from './standing.ts'
 
 export type Sun = { x: number; y: number; z: number }
@@ -199,6 +200,11 @@ export function* sow(
   onForest?: () => void,
   previous?: Standing,
 ): Slices<Crop> {
+  if (!previous?.patches.length && openWater(data, plotSide)) {
+    const crop: Crop = { patches: [], bands: [], size: shadeSide, shade: new Uint8Array(shadeSide * shadeSide * 4) }
+    if (shoots) crop.shoots = yield* shootMap(shoots)
+    return crop
+  }
   if (patient() && data.seat?.cover && busy(data.seat.cover) && typeof Worker !== 'undefined') {
     // City workers also index the perimeter. Bound copies of both it and the
     // terrain survey while other cores stream the ground and nearby buildings.
