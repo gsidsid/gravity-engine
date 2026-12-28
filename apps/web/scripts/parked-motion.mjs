@@ -40,12 +40,13 @@ function record(){
       stage('draw',hidden,'whole',f.planetScene?.whole,'visible corridor',terrain?.lensReady,'missing',terrain?.departureMissing,'light',f.lumen.web.complete,'shadows',f.canvas.dataset.shadows)
     return
   }
-  const {time,t,sun,radiance,weather,air,shown,eye,render,view,fov,place,stand,output}=f.describe()
+  const {time,t,sun,radiance,weather,air,shown,eye,render,view,fov,place,stand,output,sunMapped,shadowTiles,jitter,sky,triangles}=f.describe()
   const a=f.sample.air,landed=!!a?.landed
   ready++
   if(landed)parked++
   else departed++
   const row={ready,landed,t,time,dt:f.dt,hidden,frames,sun,radiance,air,shown,place,stand,eye,fov,view,render,output,
+    sunMapped,shadowTiles,jitter,sky,triangles,moving:f.lumen.moving,exposure:f.lumen.exposure,
     wind:weather.wind,rain:weather.rain,wet:weather.wet,snow:weather.snowDepth,
     aboveGround:f.elev-a.ground_m,clearance:f.elev-a.ground_m-(a.support_m??0),cloud:f.planetScene?.weather?.cloud,transport:f.planetScene?.weather?.transport_m,temperature:a.environment?.temperature_k,
     portShare:f.portShare,share:f.share,clock:weather.time,whole:f.planetScene?.whole,
