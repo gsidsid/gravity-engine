@@ -2,6 +2,7 @@ import { type Car, iron, seal, steel, sides } from '../../../urban/fleet/schedul
 import { type V, X,Y,Z } from '../../../vessel/geometry'
 import { amber, flank, front, grit, hydraulic, insert, oil, pin, shell, top } from './form'
 import { hem, lens } from '../motor/die'
+import { rainBrow } from './pressingReefer'
 
 type Cell={
   x:number; w:number; z:number; nose:number; floor:number; roof:number; cut:number; rake:number
@@ -80,7 +81,8 @@ export function cantrail(b:Car,c:Cell,low:number,high:number,narrow:number) {
   } else {
     // Highway refrigerator. Pair of rain eyebrows folded out of the
     // windfoil, with a short lower edge ahead of the screen sprayers.
-    shell(b,b.ink,[
+    if(mid)rainBrow(b,screen)
+    else shell(b,b.ink,[
       [1.786,.724,2.232,2.336,.033,.038],
       [2.302,1.008,2.201,2.374,.055,.049],
       [screen-.021,1.057,2.171,2.347,.064,.061],
@@ -90,13 +92,6 @@ export function cantrail(b:Car,c:Cell,low:number,high:number,narrow:number) {
     if(!mid)return
     insert(b,seal,[0,2.161,screen+.31],front,1.348,.049,.011,.097)
     for(const s of sides){
-      t.loft(b.accent,[
-        [1.978,.023,.034,.012,s*.793,2.289],
-        [2.313,.068,.055,.033,s*.96,2.315],
-        [screen-.013,.088,.053,.041,s*.982,2.296],
-        [screen+.171,.073,.042,.029,s*.902,2.221],
-        [screen+.263,.042,.022,.009,s*.736,2.172],
-      ],[0,0,0],[Z,X,Y])
       insert(b,amber,[s*.57,2.161,screen+.32],front,.139,.022,.005,.034)
     }
   }

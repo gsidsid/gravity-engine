@@ -3,7 +3,8 @@ import { coldIntake, coldSignal, freightBeam, topIntake } from './curbFreight'
 import { type V, type Coating } from '../../../vessel/geometry'
 import { type Car, lamps, sides, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { brake, diode } from '../../../motorpool/shop'
-import { end, insert, grit, amber, oil, pin, shell, tail, vent, hydraulic } from './form'
+import { type Section, end, insert, grit, amber, oil, pin, shell, tail, vent, hydraulic } from './form'
+import { loadBrow } from './pressingReefer'
 
 // These lamps use the surveyed stop, turn and spill points on both
 // bumpers. The reflectors and contact faces stay proud of the seals.
@@ -94,6 +95,10 @@ export function impact(b:Car,s:number) {
   ],centre,a,parts)
   // Tapered skid plate, folded back around the corner under the lamp.
   const reefer=model===5&&front
+  const rail=(m:Coating,sections:Section[])=>{
+    if(reefer&&mid)loadBrow(b,m,sections)
+    else shell(b,m,sections,centre,a)
+  }
   if(reefer)freightBeam(b)
   else shell(b,tractor?steel:iron,[
     [-.184,w+.014,l-.058,beam-.116,.038,.031],
@@ -123,10 +128,10 @@ export function impact(b:Car,s:number) {
     t.pipe(steel,at(centreX,.811,.027),at(centreX,1.021,.027),.022,mid?12:7)
     for(const y of [.842,.986])insert(b,grit,at(centreX,y,.013),a,.242,.044,.017,.052,.005)
   } else {
-    shell(b,b.ink,[
+    rail(b.ink,[
       [-.318,.965,.819,1.141,.071,.058],[-.178,.951,.796,1.146,.071,.064],
       [-.081,.829,.785,1.077,.046,.051],[-.047,.623,.79,1.021,.039,.04],
-    ],centre,a)
+    ])
     if(front)topIntake(b)
     else insert(b,iron,at(0,.899,.028),a,.982,.148,.036,.054,.009)
   }
@@ -153,12 +158,12 @@ export function impact(b:Car,s:number) {
     if(!reefer)insert(b,oil,at(x,h,shoe-.009),a,.126,.045,.014,.021)
     const edgeX=q*(w-.177)
     const y=high-.092
-    shell(b,tractor?grit:short?b.ink:b.accent,[
+    rail(tractor?grit:short?b.ink:b.accent,[
       [-.291,.177,y-.109,high+.019,.031,.043,s*edgeX],
       [-.134,.168,y-.119,high+.013,.042,.033,s*edgeX],
       [-.073,.136,y-.102,high-.011,.036,.032,s*(edgeX-.022*q)],
       [-.044,.093,y-.073,high-.039,.027,.017,s*(edgeX-.077*q)],
-    ],centre,a)
+    ])
     insert(b,iron,at(edgeX-.078*q,y,.039),a,.152,.071,.013,.06,.005)
     insert(b,!front?tail:steel,at(edgeX-.078*q,y,.031),a,.113,.039,.011,.024)
     if(short && front){
