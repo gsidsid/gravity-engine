@@ -1,6 +1,7 @@
 // Read street lighting from the *installed* geometry, including light boxes,
 // shop thresholds and fixtures authored for each planet. Do this once per
 // prototype. At run time only its placements change.
+import type { Shopfronts } from '../citykit/nightfall/shopfront'
 import { appendSignLights } from '../citykit/companies/spectrum'
 import { lanePools } from '../citykit/roadlights/spill'
 import { fall } from '../land/curve'
@@ -13,9 +14,11 @@ import type {Lamp} from '../light/lamps'
 import type {Lamp as Fitting} from '../port/kit'
 import type {Prototype} from './batches'
 
-export function sources(mesh:Mesh, fittings:readonly Fitting[]){
+export function sources(mesh:Mesh, fittings:readonly Fitting[],sills?:Shopfronts){
   const p=mesh.getVerticesData('position'),n=mesh.getVerticesData('normal')
   const face=mesh.getVerticesData('portFace'),paint=mesh.getVerticesData('color'),idx=mesh.getIndices()
+  const uv=sills?mesh.getVerticesData('uv'):null
+  let display=false
   const panels=new Kindling(4.8)
   const mast=mesh.name?.includes('street lantern')
   const lateral=mesh.name?.includes('street lantern flood/')
@@ -24,7 +27,13 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
   if(p&&n&&face&&paint&&idx){
     for(let i=0;i<idx.length;i+=3){
       const k=idx[i]*4
-      if(face[k+2]!==70)continue
+      if(face[k+2]!==70){
+        // Cheap reject during the existing stock pass. The glazing reader
+        // validates all four corners and the exact display zone once.
+        if(!display&&uv&&face[k+2]===71&&Math.abs(uv[k/2]+7)<.5&&
+          uv[k/2+1]>7&&uv[k/2+1]<10)display=true
+        continue
+      }
       const a=idx[i]*3,b=idx[i+1]*3,c=idx[i+2]*3
       const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2]
       const vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2]
@@ -76,22 +85,36 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
     rows.push(...at,power*(mode<0?1:4),r*norm,g*norm,b*norm,mode<0?panelFloor:.12,0,mode<0?-.91:0,0,Math.max(mode,0))
   }
   appendSignLights(rows,mesh)
-  return rows.length?Float32Array.from(rows):undefined
+  if(!sills||!display)return rows.length?Float32Array.from(rows):undefined
+  const fixtures=Float32Array.from(rows)
+  if(!sills.register(mesh,fixtures))return rows.length?fixtures:undefined
+  // A shop-only prototype has zero fixed lamps. Keep it in the same
+  // survey, including when the mesh origin is far from the shop windows.
+  const {center:c,extendSize:e}=mesh.getBoundingInfo().boundingBox
+  let u=e.x+.35,v=e.y+.35,w=e.z+.35
+  for(let k=0;k<fixtures.length;k+=EMBER){
+    u=Math.max(u,Math.abs(fixtures[k]-c.x))
+    v=Math.max(v,Math.abs(fixtures[k+1]-c.y))
+    w=Math.max(w,Math.abs(fixtures[k+2]-c.z))
+  }
+  fixtureBounds.set(fixtures,{x:c.x,y:c.y,z:c.z,u,v,w})
+  return fixtures
 }
 
 type Point={x:number,y:number,z:number}
 const limit=480,reach=327
 type Extents={x:number,y:number,z:number,u:number,v:number,w:number}
-const fittings=new WeakMap<Float32Array,Extents>()
+const fixtureBounds=new WeakMap<Float32Array,Extents>()
 /** Most city fittings use one compact, repeated prototype. Terminal
  * concourses, bridge sections and ring roads may instead share an
  * origin several kilometres outside the camera's light survey. Test
  * the actual fitting envelope before the individual 3D radius test. */
 export function nearLights(x:number,z:number,eye:Point,lamps?:Float32Array,m?:Float32Array,i=0){
   if(Math.abs(x-eye.x)<=430&&Math.abs(z-eye.z)<=430)return true
-  if(!lamps||!m||!lamps.length)return false
-  let b=fittings.get(lamps)
+  if(!lamps||!m)return false
+  let b=fixtureBounds.get(lamps)
   if(!b){
+    if(!lamps.length)return false
     let l=Infinity,r=-Infinity,d=Infinity,h=-Infinity,a=Infinity,f=-Infinity
     for(let j=0;j<lamps.length;j+=EMBER){
       l=Math.min(l,lamps[j]);r=Math.max(r,lamps[j])
@@ -99,7 +122,7 @@ export function nearLights(x:number,z:number,eye:Point,lamps?:Float32Array,m?:Fl
       a=Math.min(a,lamps[j+2]);f=Math.max(f,lamps[j+2])
     }
     b={x:(l+r)*.5,y:(d+h)*.5,z:(a+f)*.5,u:(r-l)*.5,v:(h-d)*.5,w:(f-a)*.5}
-    fittings.set(lamps,b)
+    fixtureBounds.set(lamps,b)
   }
   // Project the local box through the instance transform. Include
   // non-uniform scale and grade so distant outriggers are never lost.
@@ -110,7 +133,7 @@ export function nearLights(x:number,z:number,eye:Point,lamps?:Float32Array,m?:Fl
   return Math.abs(m[i+13]-eye.y+b.x*m[i+1]+b.y*m[i+5]+b.z*m[i+9])<=
     reach+b.u*Math.abs(m[i+1])+b.v*Math.abs(m[i+5])+b.w*Math.abs(m[i+9])
 }
-export function streetLighting(root:TransformNode){
+export function streetLighting(root:TransformNode,sills?:Shopfronts){
  const pipe=pipelineOf(root.getScene())
  if(!pipe)return
  const set={root,data:new Float32Array(EMBER*limit),count:0}
@@ -128,23 +151,33 @@ export function streetLighting(root:TransformNode){
  const levels=new Float32Array(limit)
  const pooled=pipe.haze
  function survey(models:Iterable<Prototype>,eye:Point){
+    sills?.start()
     members.length=0;order.length=0
     const within={eye,radius2:reach*reach}
     for(const {sources:emit,data,count,lightPlacements:lamps} of models){
       if(!emit)continue
+      const display=sills?.lookup(emit)
       if(lamps){
-        for(const i of lamps.offsets)placeEmbers(emit,lamps.stakes,i,members,within)
+        for(const i of lamps.offsets){
+          if(emit.length)placeEmbers(emit,lamps.stakes,i,members,within)
+          display?.(lamps.stakes,i,eye)
+        }
         continue
       }
       for(let i=0;i<count;i+=16){
         if(!nearLights(data[i+12],data[i+14],eye,emit,data,i))continue
-        placeEmbers(emit,data,i,members,within)
+        if(emit.length)placeEmbers(emit,data,i,members,within)
+        display?.(data,i,eye)
       }
     }
     for(let i=0;i<members.length;i+=EMBER){
       const x=members[i]-eye.x,y=members[i+1]-eye.y,z=members[i+2]-eye.z
       const d=x*x+y*y+z*z
       const toward=members[i+8]*x+members[i+9]*y+members[i+10]*z
+      // A scaled-down cabinet can push the diffuser below the point
+      // threshold again after placement. Keep true isotropic markers.
+      if(members[i+7]<.13&&members[i+11]===0&&
+        (members[i+8]||members[i+9]||members[i+10]))members[i+7]=.131
       const weight=toward>1?.18:1
       const score=members[i+3]*weight/(d+28)
       if(score<.002)continue
@@ -159,10 +192,12 @@ export function streetLighting(root:TransformNode){
       for(let k=0;k<EMBER;k++)set.data[i*EMBER+k]=members[j+k]
     }
     bank.survey(set.data,set.count,eye)
+    sills?.reserve(set,order,ranks)
  }
  // The broad pool is diffuse. Retain the four nearest bright sources as
  // finite-radius emitters for specular highlights on wet metal and glass.
  function update(sun:number){
+    sills?.restore(set)
     const m=root.computeWorldMatrix(true).m
     // The observer and survey stay in the flat chart. The lights must
     // follow the same curvature as the rendered deck. Always start from
@@ -207,6 +242,7 @@ export function streetLighting(root:TransformNode){
       if(k>=set.count*EMBER)lamp.reach=0
       k+=EMBER
     }
+    sills?.light(set,m,curve,sun)
  }
- return {survey,update}
+ return {survey,update,sills}
 }
