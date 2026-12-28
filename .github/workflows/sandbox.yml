@@ -1,5 +1,5 @@
-name: Matched rendering bounds
-run-name: Bracket draw interventions with full controls (${{ github.run_number }})
+name: Flight checks
+run-name: Measure wall time, input and CPU costs (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -8,7 +8,7 @@ permissions:
 env:
   GRAVITY_BROWSER: chrome
 jobs:
-  cuts:
+  replay:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -18,7 +18,7 @@ jobs:
       matrix:
         course: [forest,street,dune,city]
     env:
-      LABEL: cuts-${{ matrix.course }}
+      LABEL: clock-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -40,30 +40,46 @@ jobs:
           run-id: 52217707508
           name: built-trial
           path: built/trial
-      - name: Bracket interventions on matched camera paths
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52217707508
+          name: built-staged
+          path: built/staged
+      - name: Independent real-time and native camera controls
         working-directory: apps/web
         shell: bash
         run: |
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          node --test scripts/flight-study/{ablate,route}.test.mjs
+          node --test scripts/flight-study/{wall-clock,gl-wait,ablate}.test.mjs
           scene="$COURSE"
           opt=()
           if [ "$scene" = street ]; then scene=city; opt=(--lowStreet); fi
-          case "$scene" in
-            forest) extra=forest,tiny-forest,canopy,tiny-canopy ;;
-            city) extra=city,tiny-city,primary,tiny-world ;;
-            dune) extra=rocks,tiles,contact,tiny-ground ;;
-          esac
-          arms="raw,stock,blank,lean,tiny-blank,world,screen,stock,cube,ground,landscape,stock,$extra,stock,rays,finish,stock,raw"
           bad=0
-          for order in forward backward; do
-            reverse=()
-            if [ "$order" = backward ]; then reverse=(--reverse); fi
-            echo "$COURSE $order matched interventions"
-            DEBUG=pw:browser node scripts/flight-study/ablate.mjs "$GITHUB_WORKSPACE/built/trial" "$scene" "$out/$order" "${opt[@]}" "${reverse[@]}" --channel chrome --timeout 390 --steps 60 --warm 12 --arms "$arms" 2>"$RUNNER_TEMP/cuts.log" || bad=1
-            grep -Ei "GPU process|CONTEXT_LOST|CommandBufferError|^Error:|^TypeError:" "$RUNNER_TEMP/cuts.log" | tail -20 | cut -c1-390 > "$out/$order.log" || true
+          for key in staged trial; do
+            dir="$GITHUB_WORKSPACE/built/$key"
+            echo "Wall $key"
+            node scripts/flight-study/wall-route.mjs "$dir" "$scene" "$out/$key" --channel chrome --settle --timeout 420000 "${opt[@]}" || bad=1
+          done
+          if [ "$COURSE" != street ]; then
+            for key in trial staged; do
+              dir="$GITHUB_WORKSPACE/built/$key"
+              echo "Native $key"
+              node scripts/flight-study/wall-route.mjs "$dir" "$scene" "$out/live-$key" --channel chrome --warm 24 --modes live --seconds 8 --timeout 420000 || bad=1
+            done
+          fi
+          dir="$GITHUB_WORKSPACE/built/trial"
+          for kind in real blank shadow; do
+            dst="$out/$kind"
+            flags=()
+            if [ "$kind" = blank ]; then flags=(--blank); fi
+            if [ "$kind" = shadow ]; then flags=(--shadow); fi
+            echo "CPU ownership $kind"
+            DEBUG=pw:browser node scripts/flight-study/profile.mjs "$dir" "$scene" "$dst" --channel chrome --settle --timeout 420 --plain --cpu --waits "${opt[@]}" "${flags[@]}" 2>"$RUNNER_TEMP/clock.log" || bad=1
+            grep -Ei "GPU process|CONTEXT_LOST|CommandBufferError|^Error:|^TypeError:" "$RUNNER_TEMP/clock.log" | tail -20 | cut -c1-390 > "$dst.log" || true
+            node scripts/flight-study/cpu-report.mjs "$dst" "$dir" || bad=1
           done
           exit "$bad"
       - if: always()

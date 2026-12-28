@@ -14,6 +14,7 @@ const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:tr
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
   submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,urbanOcc:flag,reflection:string,families:flag,
+  waits:flag,shadow:flag,blank:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
@@ -22,6 +23,8 @@ if(values.alpine&&values.probe)throw Error('Two sample queries cannot overlap')
 if(values.urbanOcc&&(!values.plain||site!=='city'))throw Error('Use a plain city view for the occlusion study')
 if(values.reflection&&!['stock','freeze','split'].includes(values.reflection))throw Error('Unknown reflection experiment')
 if(values.families&&(values.plain||values.probe))throw Error('Use --families without other GPU instrumentation')
+if(values.shadow&&!values.waits)throw Error('Shadow requires the two-sided wait probe')
+if(values.blank&&(!values.plain||!values.waits))throw Error('Blank frame is only for CPU wait diagnostics')
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
 if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software||values.openGL))
   throw Error('WebKit cannot use Chromium launch options')
@@ -54,6 +57,8 @@ try{
   if(values.alpine)await page.addInitScript((await import('./terrain-alpine.mjs')).recordAlpine)
   if(values.urbanOcc)await page.addInitScript((await import('./urban-occ.mjs')).recordUrbanOcclusion,{sample:4})
   if(values.reflection)await page.addInitScript((await import('./reflection-page.mjs')).recordReflection,values.reflection)
+  if(values.waits)await page.addInitScript((await import('./gl-wait.mjs')).waitInit(!!values.shadow))
+  if(values.blank)await page.addInitScript((await import('./ablate-page.mjs')).recordCuts,(values.modes||'timed,zoom').split(',').map(()=>'blank'))
   if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip,families:values.families})
   if(values.probe)await page.addInitScript((await import('./probe-page.mjs')).recordProbe)
   if(values.queues)await page.addInitScript((await import('./urban-queues.mjs')).recordQueues)
@@ -82,6 +87,7 @@ try{
   let session
   if(values.cpu){
     session=await page.context().newCDPSession(page)
+    await session.send('Performance.enable')
     await session.send('Profiler.enable')
     await session.send('Profiler.setSamplingInterval',{interval:1000})
     await session.send('Profiler.start')
@@ -96,6 +102,13 @@ try{
     }})
   if(watch)clearInterval(watch)
   save('failures',failures)
+  if(values.waits){
+    const evidence=await page.evaluate(()=>window.__waitEvidence).catch(e=>({failure:String(e)}))
+    save('waits',evidence)
+    console.log('Measured wait calls',evidence?.state,'loss or error',evidence?.errors?.slice(0,2))
+    if(!evidence?.frames?.some(f=>f.measured&&f.submitted)||evidence?.state?.mismatches||
+       values.shadow&&!evidence?.state.hits||values.blank&&logs.some(l=>l.frames.some(f=>!f.cut?.calls||f.cut.calls!==f.cut.changed)))process.exitCode=1
+  }
   if(values.submit){
     const metadata=await page.evaluate(()=>window.__launchSubmit).catch(e=>({error:String(e)}))
     save('submit',metadata)
@@ -112,6 +125,8 @@ try{
     if(occ.errors.length)process.exitCode=1
   }
   if(session){
+    const metrics=await session.send('Performance.getMetrics').catch(()=>null)
+    if(metrics)save('clock',Object.fromEntries(metrics.metrics.map(v=>[v.name,v.value])))
     const result=await session.send('Profiler.stop').catch(()=>undefined)
     if(result)save('cpu',result.profile)
   }
