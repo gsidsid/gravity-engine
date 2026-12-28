@@ -1,6 +1,6 @@
 # Testing reflection cuts in WebGL 2
 
-**Keep the existing reflection timing by default.** The branch trims off-camera terrain from reflection draws. The separate timing experiment remains behind `&flightProbes=paced`. Neither change lowers the scene resolution, changes the shaders or reduces terrain detail for the main view.
+This study predates the [fast-flight scheduling change](sandbox-flight-reflections.md). The terrain cuts remain enabled. The current hybrid renderer uses the guarded fast-flight hold by default. Use `&flightProbes=classic` for the timing used in the original cuts study. Only `&flightProbes=paced` also changes hover timing.
 
 ## What changed
 
@@ -39,7 +39,7 @@ These checks support using the cuts for the tested views. They do not certify fi
 
 [The pacing experiment](../apps/web/src/sandbox/renderer/probeCadence.ts) allows a single hold after a fresh six-face update during predictable flight. It requires a positive step of at most 125 ms, speed up to 600 m/s, clearance of at least 128 m and twice the step distance, little altitude change and a velocity prediction close to the next eye. The next draw refreshes all six faces, even if the craft slows. At a hover within two metres of the capture eye, the ordinary quarter-second interval starts when the last pair finishes. The [scene gates](../apps/web/src/sandbox/view/scene.ts) exclude landings, crashes, follow mode, ports, towns and reported water or obstruction. The synthetic flight retains launch water and obstruction flags and cannot test a crossing.
 
-The paced forest replay requested 14 full cubes rather than 21. It omitted nine scheduled refreshes and forced catch-up updates on poses 10 and 22. Mean cube draw requests fell from 427 to 286 per pose. While stationary, the same option reduced two-face updates from 22 to 14 across the same 25 poses. Streamed tile counts varied, so use the update counts to judge scheduling. This is a timing change with a visual risk. At 535 m/s a 125 ms step moves almost 67 m. A one-draw hold can cause a visible highlight jump, especially when a real frame already lasts 100–250 ms. Leave pacing off until the hardware picture test passes. Removing `&flightProbes=paced` restores the original scheduling.
+The paced forest replay requested 14 full cubes rather than 21. It omitted nine scheduled refreshes and forced catch-up updates on poses 10 and 22. Mean cube draw requests fell from 427 to 286 per pose. While stationary, the same option reduced two-face updates from 22 to 14 across the same 25 poses. Streamed tile counts varied, so use the update counts to judge scheduling. This is a timing change with a visual risk. At 535 m/s a 125 ms step moves almost 67 m. A one-draw hold can cause a visible highlight jump, especially when a real frame already lasts 100–250 ms. Use `&flightProbes=classic` to reproduce the original scheduling.
 
 ## Reproduce the checks on a Mac
 
@@ -66,7 +66,7 @@ reflection_trial() {
     --speed 535 --rate 8 --steps 24 --seed 68341 "$@" "$site"
 }
 reflection_trial control before forest --telemetry --workload --timings
-reflection_trial trimmed after forest --telemetry --workload --timings
+reflection_trial trimmed after 'forest&flightProbes=classic' --telemetry --workload --timings
 reflection_trial paced after 'forest&flightProbes=paced' --telemetry --workload --timings
 ```
 
@@ -78,7 +78,7 @@ For a matched stationary test, repeat with `--profile hold` and fresh output nam
 plates=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
 reflection_trial ref before forest --plates "$plates" --no-depth --noFilm
 reflection_trial repeat before forest --plates "$plates" --no-depth --noFilm
-reflection_trial cuts after forest --plates "$plates" --no-depth --noFilm
+reflection_trial cuts after 'forest&flightProbes=classic' --plates "$plates" --no-depth --noFilm
 reflection_trial cadence after 'forest&flightProbes=paced' --plates "$plates" --no-depth --noFilm
 for run in repeat cuts cadence; do
   node apps/web/scripts/renderer-plate-diff.mjs .local/ref/*/frames.json ".local/$run"/*/frames.json

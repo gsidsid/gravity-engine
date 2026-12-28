@@ -1,5 +1,7 @@
 # Why a slow forest flight requests so many WebGL draws
 
+These measurements predate the [new fast-flight schedule](sandbox-flight-reflections.md). Use `&flightProbes=classic` on the current hybrid renderer to restore the original timing.
+
 For the follow-up with live WebGL region timings, repeated draw omissions, worker checks and matched gameplay pictures, see [Why slow WebGL flight can get slower](sandbox-performance.md).
 
 For measurements after trimming terrain and testing a different reflection schedule, see [Testing reflection cuts in WebGL 2](sandbox-reflections.md). The baseline here predates those changes.

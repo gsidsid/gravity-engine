@@ -22,7 +22,7 @@ During flight press **F2** or select **World** to jump. **Use ship position** se
 
 For a slow high-DPI flight, append `&flightPixels=921600` to a saved flight URL and reload. This caps the 3D picture at the pixel count of 720p. It can soften distant detail and cockpit readouts. Remove the parameter to restore the normal limit. See [WebGL workload and M1 tests](sandbox-webgl.md) for the low-flight reflection threshold and [WebGPU evaluation](sandbox-webgpu.md) for the resolution tradeoffs.
 
-The [reflection tests](sandbox-reflections.md) cover the default terrain cuts and the experimental `&flightProbes=paced` setting. The experiment can delay nearby reflections during fast flight. Leave it off for the usual update timing.
+During predictable fast flight over open ground, [hybrid reflections](sandbox-flight-reflections.md) can reuse the last complete cube for one draw. Append `&flightProbes=classic` to restore the previous timing for comparison. The separate `&flightProbes=paced` experiment also changes hover timing. The [terrain cuts](sandbox-reflections.md) apply to all three schedules.
 
 | Start | Location |
 | --- | --- |

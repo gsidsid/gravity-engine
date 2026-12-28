@@ -1,5 +1,7 @@
 # Why slow WebGL flight can get slower
 
+These measurements predate the [new fast-flight schedule](sandbox-flight-reflections.md). Use `&flightProbes=classic` on the current hybrid renderer to restore the original timing.
+
 A low pass over the forest can enter a feedback loop. A long frame moves the camera far enough to trigger a complete reflection refresh. That refresh can nearly double the rendering work and make the next frame late as well. Low flight also has an expensive primary view even when there is no refresh. Switching graphics APIs alone would keep both sources of work.
 
 Start with a frame budget. The reported 4–10 FPS means 100–250 ms per frame. At 30 FPS the budget is 33.3 ms. Even halving a 150 ms frame only gets to 13.3 FPS. Identify what starts a slowdown separately from what sustains it. The tests below establish a mechanism and real WebGL work. **The initial cause on the reported M1 remains unmeasured.**
@@ -101,15 +103,15 @@ flight_test() {
     --out ".local/flight-$name" --telemetry --workload --camera chase \
     --width 1440 --dpr 2 --steps 24 --rate 8 --speed 535 "$@" "$site"
 }
-flight_test regions forest --pass-times
-flight_test control forest --gpu
-flight_test hold forest --gpu --freeze-probe
-flight_test trees forest --gpu --omit canopy
-flight_test ground forest --gpu --omit terrain
-flight_test hull forest --gpu --omit hull
-flight_test pixels 'forest&flightPixels=921600' --gpu
-flight_test paced 'forest&flightProbes=paced' --gpu
-flight_test repeat forest --gpu
+flight_test regions 'forest&flightProbes=classic' --pass-times
+flight_test control 'forest&flightProbes=classic' --gpu
+flight_test hold 'forest&flightProbes=classic' --gpu --freeze-probe
+flight_test trees 'forest&flightProbes=classic' --gpu --omit canopy
+flight_test ground 'forest&flightProbes=classic' --gpu --omit terrain
+flight_test hull 'forest&flightProbes=classic' --gpu --omit hull
+flight_test pixels 'forest&flightProbes=classic&flightPixels=921600' --gpu
+flight_test scheduled forest --gpu
+flight_test repeat 'forest&flightProbes=classic' --gpu
 ```
 
 Run with the actual problem launch parameters as well. For a city use the production road packages. The fixture is Chromium with Metal requested on macOS. Safari needs a separate capture. Record the renderer, browser, power mode, display, view and speed. Reject software fallbacks. The detailed timer requires `EXT_disjoint_timer_query_webgl2`. On browsers without it, compare the ordinary controls' submission intervals. Use `--timings` in an additional run to split time between frame submissions into update, draw and gap time. None of these telemetry-only intervals measure display presentation. Check the [buffered visual run](sandbox-webgpu.md) for delivery.
@@ -118,7 +120,7 @@ Run with the actual problem launch parameters as well. For a city use the produc
 
 ## What to prioritize
 
-1. Compare full refresh versus held reflections on the affected Mac. If frame time drops specifically on six-face updates, test bounded pacing in motion before changing the defaults. Never ship the held diagnostic.
+1. Compare classic and scheduled reflections on the affected Mac. Check both full-refresh cost and the number of refreshes, then inspect fast flight in motion. The frozen-cube diagnostic is only for isolating costs.
 2. If close flight remains slow, compare primary canopy and terrain separately, including a stationary pass. Track fallback card counts and tile handoffs. Concentrate on eliminating invisible draw work before thinning vegetation.
 3. If the smaller output wins with similar geometry counts, time resolve, glare and lighting at multiple internal and output sizes. Keep the high-quality output as the reference. If hardware GPU time is low during stutters, profile worker occupancy, scene updates and resource uploads.
 4. Consider WebGPU for a measured problem such as GPU-side visibility or submission overhead. Translating all the same draws, vertices and pixels leaves most of this workload intact.
