@@ -8,6 +8,7 @@ import { plenum, warmHouse } from './plantFrost'
 import { reclamation } from './plantRange'
 import { dryPlant } from './plantCopper'
 import { plantStair } from './plantStair'
+import { motorValance } from './chargeArchitecture'
 
 // Range. A transverse trough takes the runoff from the daylight roof
 // into a high cistern at the west corner. Three parallel pairs of ribs
@@ -225,4 +226,5 @@ export function portHouse(g:Works,theme:PortTheme,detail:number){
   if(theme==='ice')thaw(floor)
   else if(theme==='badlands')dust(floor)
   else rain(floor)
+  motorValance(floor)
 }

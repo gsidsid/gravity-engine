@@ -1,4 +1,4 @@
-name: Capital kerbtenancies study
+name: Capital kerbportals study
 on:
   workflow_dispatch:
 permissions:
@@ -50,28 +50,57 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Rooms
+      - name: Street
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/tradeform.mjs 2>&1 |tee fits.txt
-      - name: Cover
+          THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 |tee garage.txt
+      - name: Plant
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          RETAIL=1 THEMES=$name node tools/capital/dispatch/coveredRooms.mjs 2>&1|tee cover.txt
-      - name: Entrance
+          VIEWS=1 THEMES=$name node tools/capital/dispatch/plantCharge.mjs 2>&1 |tee plant.txt
+      - name: Port
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          WIDE=1 THEMES=$name node tools/capital/dispatch/tradeRooms.mjs seatplan/live.json 2>&1|tee leases.txt
+          THEMES=$name node tools/capital/dispatch/portCharge.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee service.txt
+      - name: Fit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 |tee salesfit.txt
+      - name: Stairs
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          VIEWS=1 THEMES=$name node tools/capital/dispatch/plantStair.mjs seatplan/live.json 2>&1 |tee stairs.txt
+      - name: Reach
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/salesAccess.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee bay.txt
+      - name: Stands
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/concession.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee stands.txt
+      - name: Driver
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/portalSight.mjs 2>&1 |tee driver.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbtenancies-${{ matrix.mission }}
+          name: kerbportals-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

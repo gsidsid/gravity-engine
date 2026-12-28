@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { Z, type Coating } from '../../vessel/geometry'
+import { X, Y, Z, type V } from '../../vessel/geometry'
 import { merchant } from '../merchants/shops'
 import { fastCharge, salesMark } from '../mobility/marques/registry'
 import { signature } from '../merchants/lettering'
@@ -17,38 +17,50 @@ export function chargerMark(b:Yard){
   const {box,lid,t,g,fine,v,theme}=b
   const owner=fastCharge(theme,b.family)
   const m=salesMark(theme,owner)
-  const {field,bead,letter,leaf}=finishes(m)
-  const y=4.518,z=v-.068
-  function logo(x:number,w:number,h:number,f:Coating){
-    signature(g,m,[x,y,z+.043],w,h,.062,fine?2:1,'signature',Z,f)
-  }
+  const {field,bead,letter}=finishes(m)
+  const mark=(x:number,y:number,w:number,h:number)=>
+    signature(g,m,[x,y,v-.009],w,h,.083,fine?2:1,'signature',Z,
+      owner==='SEN'?frost:letter)
   if(owner==='HARROW'){
-    // A split, fired clay header with a permanently potted inductor seal.
-    for(let j=0;j<7;j++){
-      const x=-9.613+.898*j
-      box(j===2||j===6?umber:field,x,y,v-.121,.87,.731,.184,.032)
-      if(fine)for(const a of sides)box(tarnish,x+a*.318,y-.302,z+.024,.083,.047,.063)
+    // Set the shop die between two removable hoist pins. Headed
+    // fasteners stay out of the clear field of the operator mark.
+    const x=-7.057,y=4.312
+    box(bead,x,y,v-.17,4.874,.973,.186,.028)
+    lid(iron,x,y,v-.065,4.688,.869,.145,.039)
+    lid(field,x,y,v-.037,4.523,.763,.082,.022)
+    mark(x,y,4.212,.597)
+    for(const s of sides){
+      const u=x+s*2.79
+      box(umber,u,y,v-.231,.541,1.097,.324,.047)
+      const c:V=[u,y,v-.102],n=fine?19:9
+      t.band(steel,c,-.058,.041,.219,0,0,n,[Z,X,Y])
+      t.band(amber,c,.029,.053,.181,.142,0,n,[Z,X,Y])
+      t.band(carbon,c,.032,.077,.125,0,0,6,[Z,X,Y])
+      if(fine)for(const a of sides)for(const j of sides)
+        t.pipe(nickel,[u+.159*a,y+j*.421,v-.091],[u+.159*a,y+j*.421,v-.034],.033,6)
     }
-    logo(-7.32,3.794,.467,letter)
-    for(let j=0;j<6;j++)box(j===4?amber:tarnish,-5.061+.184*j,y,z+.02,.113,.467,.061)
   }else if(owner==='SEN'){
-    // Insulated enamel rail with the operating name reverse-lit
-    // through a full opal window. Latches stay clear of the lettering.
-    lid(steel,-6.847,y,v-.052,5.761,.796,.213,.118)
-    lid(glass,-6.859,y,v-.036,5.518,.704,.131,.173)
-    logo(-6.809,4.462,.499,frost)
-    for(const a of sides)for(let j=0;j<4;j++)
-      box(j===1?frost:bead,-6.859+a*2.532,y-.194+j*.128,v-.036,.153,.063,.062,.013)
-  }else{
-    lid(field,-7.868,y,v-.039,3.783,.707,.178,.053)
-    logo(-7.863,3.419,.529,leaf)
-    for(let i=0;i<3;i++){
-      const x=-4.847-i*.091
-      box(i===0?openLight:bead,x,y+.167-.17*i,v-.087,1.692-.191*i,.083,.149,.025)
+    // An opal light tray and two horizontal vents are bedded in the
+    // porcelain air curtain. The name projects through the dark liner.
+    const x=-6.956,y=4.29
+    lid(frost,x,y,v-.077,6.143,.986,.187,.196)
+    lid(field,x,y,v-.052,6.013,.904,.117,.176)
+    mark(x,y,3.578,.689)
+    for(const a of sides){
+      const u=x+a*2.313
+      lid(glass,u,y,v-.039,.951,.599,.089,.17)
+      for(let j=-1;j<=1;j++)box(j?bead:frost,u,y+.143*j,v-.039,.703-.116*Math.abs(j),.055,.039,.012)
     }
-    if(fine)for(const a of sides){
-      const x=-7.857+a*1.803
-      t.pipe(nickel,[x,y-.19,v-.069],[x,y-.19,v-.013],.038,9)
+  }else{
+    const x=-7.937,y=4.523
+    lid(tarnish,x,y,v-.081,4.552,.947,.171,.088)
+    lid(field,x,y,v-.051,4.423,.838,.107,.064)
+    mark(x,y,4.119,.646)
+    // Cast flutes return into the short leg over the passenger door.
+    for(let i=0;i<5;i++){
+      const u=-5.425+.342*i
+      lid(i===1?letter:bead,u,4.48,v-.048,.153,.463+.084*i,.181,.025)
+      if(fine)box(iron,u,4.479,v-.042,.051,.343+.076*i,.04)
     }
   }
 }
@@ -109,17 +121,55 @@ export function bayOperator(b:Yard){
   }
 }
 
-// Paired wheel datums and active target are readable even without a
-// common language. The middle lamp marks the rotational table's axis.
+// The central light is locked to the turning axis in all three houses.
+// All housings live behind the rear bearing of the table.
 export function locator(b:Yard){
-  const {box,lid,v,fine}=b
-  const y=2.221,z=v-10.561,x=b.ev.bay[0]
-  lid(iron,x,y,z,2.943,.726,.237,.049)
-  lid(glass,x,y,z+.034,2.736,.599,.104,.031)
-  for(let i=-7;i<=7;i++){
-    const h=i===0?.421:i%3===0?.203:.097
-    box(i===0?openLight:i%3?steel:paper,x+i*.168,y,z+.035,i===0?.119:.056,h,.051,.014)
+  const {box,lid,v,fine,t}=b
+  const owner=fastCharge(b.theme,b.family)
+  const y=1.984,z=v-(owner==='HARROW'?11.169:11.093),x=b.ev.bay[0]
+  if(owner==='ROTHE'){
+    const c:V=[x,y,z],n=fine?36:18
+    t.band(carbon,c,-.069,.023,.943,0,0,n,[Z,X,Y])
+    t.band(tarnish,c,.013,.056,.919,.804,0,n,[Z,X,Y])
+    t.band(glass,c,.017,.034,.806,0,0,n,[Z,X,Y])
+    t.band(nickel,c,.031,.052,.553,.528,0,n,[Z,X,Y])
+    t.band(openLight,c,.032,.066,.138,.078,0,16,[Z,X,Y])
+    box(openLight,x,y,z+.057,.048,.189,.022)
+    for(const s of sides){
+      box(amber,x+s*.364,y,z+.047,.276,.061,.028)
+      box(paper,x,y+s*.376,z+.045,.062,.261,.032)
+      box(seal,x+s*1.172,.54,z,1.661,.197,.135)
+    }
+    if(fine)for(let j=0;j<16;j++){
+      const a=j*Math.PI/8,q=Math.cos(a),r=Math.sin(a)
+      t.beam(j%4?steel:paper,[x+.629*q,y+.629*r,z+.041],[x+.758*q,y+.758*r,z+.041],.028,.035)
+    }
+    return
   }
-  if(fine)for(const s of sides)
-    for(let j=0;j<4;j++)box(nickel,x+s*1.406,y-.21+j*.139,z+.012,.04,.069,.044)
+  if(owner==='SEN'){
+    for(const s of sides){
+      box(nickel,x+s*1.391,2.843,z+.014,.087,1.647,.077)
+      box(steel,x+s*1.391,3.521,z-.043,.25,.241,.266)
+    }
+    lid(paper,x,y,z+.045,3.713,.861,.152,.279)
+    lid(glass,x,y,z+.062,3.522,.745,.088,.266)
+    for(let i=-6;i<=6;i++)
+      lid(i===0?openLight:i%3?steel:frost,x+i*.241,y,z+.084,.127,i===0?.513:i%3?.119:.241,.039,.039)
+    box(seal,x,.458,z+.018,4.107,.172,.099,.028)
+    return
+  }
+  box(iron,x,y,z+.002,3.008,2.319,.166)
+  for(const s of sides){
+    const u=x+s*.977
+    box(umber,u,y,z+.024,.659,2.161,.101)
+    box(seal,u,y,z+.071,.477,1.772,.056)
+    for(let j=0;j<4;j++){
+      const a=u-.23*s,h=y-.583+.389*j
+      t.beam(j===2?amber:paper,[a,h+.102,z+.101],[a+.254*s,h,z+.101],.09,.044)
+      t.beam(j===2?amber:paper,[a+.254*s,h,z+.109],[a,h-.102,z+.109],.09,.044)
+    }
+    box(seal,u,.539,z+.068,1.451,.236,.103)
+  }
+  lid(carbon,x,y,z+.131,.82,1.757,.135,.072)
+  for(let i=-1;i<=1;i++)lid(i?steel:openLight,x,y+i*.446,z+.15,.383,.306,.038,.044)
 }

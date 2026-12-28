@@ -5,6 +5,7 @@ import { rampHalf, rampX } from './plan'
 import { serviceBed } from './parcel'
 import { fastCharge } from '../mobility/marques/registry'
 import { chargePost } from './charger'
+import { chargeArchitecture } from './chargeArchitecture'
 import { bayOperator, vacancy, locator, chargerMark } from './identity'
 import { foyer } from './foyer'
 import { intake } from './intake'
@@ -51,30 +52,11 @@ function shutter(b:Yard,x:number,z:number,w:number,h:number){
 
 function charging(b:Yard){
   const {g,box,fine,mid,theme,t,ev,v}=b
-  const h=rampX+rampHalf
-  // Short vestibule into the adjacent passage, fully open between
-  // the two jambs. No threshold panel or door floats across the approach.
-  box(b.earth,(h-3.38)*.5,1.827,v-11.283,-3.38-h-.014,3.621,.57)
-  box(b.frame,h+.13,1.849,v-5.746,.259,3.697,11.247)
-  box(b.skin,-3.681,1.825,v-7.272,.594,3.65,7.941)
-  box(steel,-3.694,1.799,v-.413,.619,3.598,.692)
-  box(iron,-3.647,3.201,v-1.923,.519,.933,2.946)
-  box(b.frame,-6.889,3.651,v-.411,6.65,.194,.643)
-  box(b.paint,-6.907,4.509,v-.498,6.608,.847,.872)
+  chargeArchitecture(b)
   chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family))
   if(!mid)return
   chargerMark(b)
-  box(b.frame,-6.916,1.72,v-10.876,5.907,2.884,.286)
-  box(b.paint,-7.651,.761,v-10.679,4.205,.347,.181)
-  box(seal,-7.442,.617,v-10.578,4.106,.18,.159)
   locator(b)
-  for(const s of sides){
-    const x=-7.15+s*1.794
-    box(steel,x,2.211,v-10.631,.244,.979,.224,.047)
-    box(openLight,x,2.244,v-10.462,.123,.598,.132,.021)
-    box(b.frame,x,3.58,v-6.31,.339,.166,6.19)
-    box(b.light,x,3.486,v-6.348,.172,.043,5.631)
-  }
   if(!fine)return
   for(const s of sides){
     const z=v-1.97+s*1.293
@@ -86,7 +68,6 @@ function charging(b:Yard){
     [-4.267,2.343,v-7.182]],.039,.113,8)
   castText(t,theme,'EV',1.042,.693,paper,Y,
     (x,y,z)=>[-7.518+x,.044+z,v-2.887-y],0,paper,true)
-  g.lamp([-6.917,3.197,v-3.791],b.light[0],2.243,-1)
 }
 
 function inspection(b:Yard){
