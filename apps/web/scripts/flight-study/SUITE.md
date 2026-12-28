@@ -68,6 +68,51 @@ Run timing and film serially on the same host. Match both builds, scorer revisio
 
 For a separate diagnostic capture add `--work` for submissions and samples queries or `--screen` for projected triangle bins too. Combine either with `--film 8` to choose the sampling stride. These runs never supply timings. Subpixel geometry can still matter, and a passing draw query does not establish final visibility.
 
+## Shared machines
+
+The default study has 115 smoke cases, 370 core cases and 572 full cases across 12 starting worlds and missions. A case holds a scripted trajectory and an actual camera. The 100 m/s case is a representative cruise test. The fast stress case uses 535 m/s. No player telemetry establishes a population mean or an absolute atmospheric limit. Retain high and low routes, stops, free rotation, cockpit, orbit, chase and continuous zoom as separate rows. Never pool FPS from different hardware.
+
+Use a single rendering window on each GPU. On a shared machine record load, even if the guest seems idle. Start with the same build in both slots. Run a second, separate campaign for the change. These examples use fresh browsers but share one world across five cases in each browser.
+
+```sh
+set -- --headed --suite full --steps 48 --warm 22 \
+  --select low-follow-0,low-follow-100,low-zoom-100,low-wide-535,low-zoom-535
+node "$S/suite-repeat.mjs" built-A dune reference --trial built-A "$@" --rounds 2 --extra 1
+node "$S/suite-repeat.mjs" built-A dune candidate --trial built-B "$@" --rounds 2 --extra 1
+```
+
+Read `strategy.json` before looking at results. It identifies the builds, scorer, planned observations, order and permitted extra launches. `repeat.md` and `repeat.json` show both raw and load-matched estimates. The adjacent frame-time index assigns each reference 100, then takes the geometric mean of trial time divided by reference time, with equal weight by order. An index of 80 means 20% less time per frame and 25% more throughput. The denominator is the same hardware, route, case and order block. It cannot predict the frame rate of a different computer. The independent unit is a launch, even when one launch submitted hundreds of frames.
+
+A block always includes both orders. Successive blocks alternate ABBA and BAAB. Only observed load can request another full block. Spare blocks default to one and have a maximum of three. Missing counters, crashes, malformed measurements and incomplete scenery never earn a retry on their own. A failed launch invalidates all affected comparisons. A scene fault in any attempt withholds the case. Every attempt remains available. If the CPU-matched and all-attempt conclusions disagree, treat the result as sensitive to load. The label “within 5% in every pair” describes a finite sample, with at least two matched blocks and no detected tail veto. It cannot prove equivalence.
+
+The optional `--capacity` flag records the following outside or alongside `suite.mjs` and live measurements. `suite-repeat.mjs` always enables it.
+
+- Before and after each launch, seven fixed-work samples estimate available CPU time, scheduling and work outside the probe. Before the browser opens, up to five bounded delays allow competing work to finish. A busy final sample still launches. The wait belongs to the harness and is separate from game startup.
+- While Chrome runs, the observer queries aggregate Chromium process CPU time at approximately 600 ms intervals and reconciles it with system ticks and Node CPU time. CPU ms per frame can exceed wall time on multiple cores. The graphics process column measures its CPU use. CPU outside the harness includes operating-system work. Disappearing processes, large clock errors, uncertain ownership and late polls prevent attribution. A new service's cumulative CPU time bounds its possible contribution. The limits are 10% of capacity in any interval and 2% in the measured window. Both ends of this range must satisfy the paired load rule. Single-frame attribution from these samples is inappropriate.
+- After closing the game page, a separate page checks a fixed CPU workload and three GPU workloads in the same browser. These diagnostics include driver waits. Another VM can compete for the same physical GPU without being visible in the guest's CPU accounting. No correction here can identify or cancel that competition.
+- The pressure check requires load below 35%, differences between adjacent launches of at most ten percentage points before, during and after play, at most fifteen points of change between preflight and postflight, a CPU scheduling ratio of at least 0.9 and at most 1.5× variation in each probe rate across four starts. These are conservative diagnostic cutoffs, selected using exploratory controls. Keep raw pairs and the reasons for every exclusion.
+
+For an optional calibration, run `suite.mjs` with `--capacity --rounds 3` using the same build in both slots. Keep the exact same schedule for the candidate. Then run `node "$S/suite-workload.mjs" timing --control calibration --out load-check`. Each entire control block is held out in turn. A predictor must lower median absolute log error by more than 20%, avoid worsening any held-out block mean or the maximum and avoid degrading any pair by more than a factor of 1.02. Extrapolation to an unobserved candidate load is forbidden. A modeled index is diagnostic only. Never divide FPS by CPU availability, or use the fitted value to overturn a raw outcome.
+
+## Native pilot and controls
+
+Keep this separate from the matched renderer path. One recording session has four independent launches on one machine. Generate a fresh UUID per block. It helps guard accidental mixing. It cannot prove that a VM had exclusive hardware.
+
+```sh
+session=$(node -e 'console.log(require("node:crypto").randomUUID())')
+mkdir pilot
+for run in 1-A 2-B 3-B 4-A
+do
+  node "$S/native-entry.mjs" "built-${run#*-}" forest "pilot/$run" \
+    --headed --session "$session" --capacity --timeout 440000 || echo "Check $run"
+done
+set -- pilot/1-A pilot/2-B pilot/3-B pilot/4-A
+node "$S/suite-live.mjs" pilot/measure.json "$@"
+node "$S/suite-workload.mjs" --live "$@" --out pilot/pressure
+```
+
+For city flight use `city` with `--crosswind`. To measure a live departure, substitute `wall-route.mjs` with `dune` or `city` and `--modes live --seconds 12 --warm 27`. Use a new folder and session for each. Check browser focus, actual camera response, moving updates per second, distance, simulation speed, p95 and missed intervals. The onset of play follows warm-up. Read launch milestones separately. Compare paths at shared simulation time and keep the common duration. A build moving twice as far in a fixed wall window also requests different scenery. Use paired replay to isolate rendering. Keep foreground evidence, the raw input files, device identity and the build hashes with all failures.
+
 ## Read the results
 
 - `score.json` and `score.md` preserve launch, warm-up and per-case metrics. The board accepts several score files or folders. Check p95, worst interval, fraction of elapsed time beyond the 30 Hz allowance and readiness recovery alongside average FPS.
@@ -93,6 +138,8 @@ Open `combined/index.html` or `coverage.md`. A missing group or failed launch in
 
 | Command | Nonzero exit conditions beyond usage or file errors |
 |---|---|
+| `suite-repeat.mjs` | Missing or incomplete recordings, fewer matched blocks than requested or withheld cases |
+| `suite-workload.mjs` | Missing launch observations, stale or invalid data or withheld cases. Check pressure status independently |
 | `suite.mjs`, `suite-grid.mjs run` | Recording failure. Grid runs also check for invalid scores |
 | `suite-report.mjs`, `suite-grid.mjs report` | Invalid cases. `--strict` also rejects review, slower and mixed cases. Strict grid reports additionally reject a changed scorer |
 | `suite-motion.mjs` | No eligible matched cases or an invalid withheld case |

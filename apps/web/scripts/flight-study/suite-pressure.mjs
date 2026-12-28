@@ -175,13 +175,17 @@ export function browserTable(processInfo){
 export function browserDelta(a,b){
   const system=systemDelta(a.system,b.system)
   const parts={browser:0,renderer:0,graphics:0,other:0,node:b.self-a.self}
-  const coverage={runner:0,joins:0,exits:0,resets:0,reparents:0,unassigned:0,
+  const coverage={runner:0,joins:0,exits:0,resets:0,reparents:0,unassigned:0,joinedMs:0,
     stableRenderer:0,stableBrowser:0,stableGraphics:0,method:'chromium'}
   if(!a.table||!b.table||!system||!Number.isFinite(parts.node)||parts.node<0)
     return {system,coverage,issue:'missing process or system counter'}
   for(const [id,c] of b.table){
     const prev=a.table.get(id)
-    if(!prev){coverage.joins++;continue}
+    // At the first trusted input Chromium may launch a new service. Its
+    // entire lifetime CPU time is an upper bound on work in this delta.
+    // Retain the interval of possibilities instead of charging all of it
+    // to either the game or the host. Departures have no such bound.
+    if(!prev){coverage.joins++;coverage.joinedMs+=c.ms;continue}
     if(prev.group!==c.group||c.ms<prev.ms){coverage.resets++;continue}
     coverage.runner++
     if(c.group==='renderer')coverage.stableRenderer++
@@ -193,7 +197,7 @@ export function browserDelta(a,b){
   const runnerCpuMs=Object.values(parts).reduce((x,y)=>x+y,0)
   const residualMs=system.busyMs-runnerCpuMs
   const issue=!coverage.stableBrowser||!coverage.stableRenderer||!coverage.stableGraphics||
-    coverage.resets||coverage.joins||coverage.exits?'unstable Chromium tree':null
+    coverage.resets||coverage.exits?'unstable Chromium tree':null
   return {system,coverage,parts,runnerCpuMs,residualMs,externalCpuMs:Math.max(0,residualMs),issue}
 }
 export async function watchBrowser(browser,{interval=600,clock=cpus}={}){

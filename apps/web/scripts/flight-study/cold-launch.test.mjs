@@ -5,7 +5,7 @@ import { coldPage } from './cold-page.mjs'
 import { interval } from './cold-launch.mjs'
 import { reflectedBurst,checkBurst,verifyPair } from './cold-burst.mjs'
 
-function scene(mode,from=1,keep=20){
+function scene(mode,from=1,keep=20,capacity=false){
   let lost=false,attempts=0,listener,loseDuring=false
   const operation=()=>{if(loseDuring)lost=true}
   const gl={
@@ -25,7 +25,7 @@ function scene(mode,from=1,keep=20){
   const window={}
   const probe=()=>()=>{attempts++;if(lost)throw Error('nonce lost')}
   runInNewContext('('+coldPage.toString()+')(options,probe)',{probe,window,HTMLCanvasElement:Canvas,performance,
-    options:{mode,from,to:3,post:1,threshold:50000,keep}})
+    options:{mode,from,to:3,post:1,threshold:50000,keep,capacity}})
   const canvas=new Canvas()
   canvas.getContext('webgl2')
   const p=gl.createProgram(),s={}
@@ -39,6 +39,20 @@ function scene(mode,from=1,keep=20){
     frame:(whole=false,scene)=>window.__afterFlightFrame({canvas,planetScene:{whole},scene}),
     lose:()=>{lost=true},next:()=>{loseDuring=true},event:()=>listener({statusMessage:'lost'}),attempts:()=>attempts}
 }
+test('passive capacity keeps upload boundaries beyond ring rollover without a checkpoint',()=>{
+  const s=scene('passive',1,1,true)
+  s.gl.bufferData(1,56000,0)
+  s.draw()
+  s.event()
+  const {uploads,first,end,origin,ring}=s.report
+  assert.equal(s.attempts(),0)
+  assert.equal(uploads.length,1)
+  assert.equal(uploads[0].bytes,56000)
+  assert.equal(ring[0].op,first[0].op)
+  assert.ok(uploads[0].returned>=uploads[0].entered&&first[0].entered>=uploads[0].returned)
+  assert.ok(first[0].returned<=end.ms)
+  assert.ok(Number.isFinite(end.epoch-origin))
+})
 test('passive reports the full unretired queue, including uploads after the pending launch fence',()=>{
   const s=scene('passive'),{gl}=s
   s.draw()

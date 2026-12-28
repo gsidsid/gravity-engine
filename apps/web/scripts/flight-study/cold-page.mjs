@@ -1,10 +1,11 @@
 // Inject into a renderer fixture before navigation. Passive uses only launch.ts's
 // own fences. Never call a last-issued command the culprit after an async loss.
-export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint,prune){
+export function coldPage({mode,from,to,post,threshold,keep,capacity},gpuCheckpoint,prune){
   let frame=1,turn=0,serial=0,op=0,retired=0,ready=0,covered=false,whole=false
   let gl,active=null,fbo=null,vao=null,scissor=false,rect=[],viewport=[],blend=false
   const log=window.__cold={status:'opening',origin:performance.timeOrigin,frames:[],programs:{},gates:[],slow:[],checkpoints:0,first:[],ring:[]}
   const clock=()=>Math.round(performance.now()*10)/10
+  if(capacity)log.uploads=[]
   const send=(kind,item)=>window.__coldMark?.({kind,ms:clock(),frame,turn,op,retired,...item})
   const ids=new WeakMap(),programs=new WeakMap(),shaders=new WeakMap(),faces=new WeakMap(),fences=new WeakMap()
   const id=v=>{if(!v)return 0;if(!ids.has(v))ids.set(v,++serial);return ids.get(v)}
@@ -33,7 +34,7 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint,prune)
     if(log.status!=='opening')return
     log.status=status
     window.__holdFlight=true
-    log.end={ms:clock(),frame,turn,op,retired,last,detail}
+    log.end={ms:clock(),frame,turn,op,retired,last,detail,...(capacity?{epoch:Date.now()}:{})}
     send(status,{last,detail})
   }
   window.__beforeFlightFrame=()=>{turn++}
@@ -83,7 +84,7 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint,prune)
     this.addEventListener('webglcontextlost',e=>end('lost',e.statusMessage||'event'),true)
     const ext=gl.getExtension('WEBGL_debug_renderer_info')
     log.renderer=gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER)
-    send('context',{renderer:log.renderer})
+    send('context',{renderer:log.renderer,...(capacity?{origin:log.origin}:{})})
     if(mode!=='passive')checkpoint=gpuCheckpoint(gl)
     const wrap=(name,observe)=>{
       const original=gl[name]
@@ -275,9 +276,15 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint,prune)
           send('first',{row,program:programs.get(active)})
         }
         if(name==='linkProgram')send('link',{row,program:programs.get(a[0])})
+        if(capacity){
+          // Keep major upload signatures even when the tail ring has rolled over.
+          if(candidate&&!draw)log.uploads.push(row)
+          row.entered=clock()
+        }
         let result
         try{result=original.apply(this,a)}
         catch(e){end('failed',{name,error:String(e)});throw e}
+        if(capacity)row.returned=clock()
         if(trigger&&mode==='cube-after')boundary('after',row)
         if(probe)gate('after',row)
         if(gl.isContextLost())end('lost','during '+name)

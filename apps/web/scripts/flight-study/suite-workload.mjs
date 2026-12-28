@@ -33,7 +33,7 @@ export function observed(watch,from,to,n){
   if(!watch?.samples?.length||!positive(to-from)||!positive(n))return null
   const chrome=watch.schema===2
   const roles={renderer:0,browser:0,graphics:0,other:0,node:0}
-  let suspect=false,longestMs=0,lost=0,sourceBusy=0,sourceAll=0
+  let suspect=false,longestMs=0,lost=0,sourceBusy=0,sourceAll=0,joining=0
   let covered=0,runner=0,outside=0,checked=0,knownBusy=0,knownMs=0,turnover=0,border=0,quality=true
   let last=-Infinity
   for(const s of watch.samples){
@@ -54,7 +54,8 @@ export function observed(watch,from,to,n){
     const late=!s.probeMs?.length||!s.probeMs.every(t=>finite(t)&&t>=0)||high(s.probeMs)>.25*dt
     if(!late)longestMs=Math.max(longestMs,...s.probeMs)
     const missing=chrome?s.issue||c?.method!=='chromium'||!c.stableRenderer||!c.stableBrowser||
-       !c.stableGraphics||c.joins||c.exits||!s.parts||!finite(s.residualMs)||
+       !c.stableGraphics||c.exits||(c.joins&&(!finite(c.joinedMs)||c.joinedMs<0||c.joinedMs>.10*total))||
+       !s.parts||!finite(s.residualMs)||
        Object.keys(roles).some(k=>!finite(s.parts[k])||s.parts[k]<0)||
        Math.abs(Object.keys(roles).reduce((x,k)=>x+s.parts[k],0)-r)>.001||
        Math.abs(s.residualMs-(system?.busyMs-r))>.001||Math.abs(e-Math.max(0,s.residualMs))>.001:
@@ -65,6 +66,7 @@ export function observed(watch,from,to,n){
       quality=false;lost+=overlap;continue
     }
     if(chrome)for(const k of Object.keys(roles))roles[k]+=s.parts[k]*weight
+    if(chrome&&c.joins)joining+=c.joinedMs
     const residual=Math.abs(system.busyMs-r-e)
     if(overlap>=500&&residual>.2*total)suspect=true
     sourceBusy+=residual*weight
@@ -76,11 +78,12 @@ export function observed(watch,from,to,n){
     outside+=e*weight
   }
   const gap=sourceAll>0?sourceBusy/sourceAll:null
-  const partial=covered/(to-from)<.95||!quality||suspect||gap>.10
+  const partial=covered/(to-from)<.95||!quality||suspect||gap>.10||joining>.02*sourceAll
   const coarse=checked<4||border>.5*(to-from)||longestMs>100
   const roleCores=chrome&&!partial?Object.fromEntries(Object.entries(roles).map(([k,v])=>[k,v/covered])):null
   return {checked,partial,coverage:covered/(to-from),boundaryFraction:border/(to-from),turnover,
     method:chrome?'chromium':'process-table',coarse,longestMs,lost,gap,roleCores,
+    unallocatedMs:joining,otherMinimum:partial?null:Math.max(0,(outside-joining)/covered),
     sampleCores:covered?{runner:runner/covered,other:outside/covered}:null,
     busyCores:knownMs>=.95*(to-from)?knownBusy/knownMs:null,
     runnerCores:partial?null:runner/covered,otherCores:partial?null:outside/covered,
@@ -248,7 +251,9 @@ export function pressureGate(loads){
     const rates=loads.map(v=>v[field].rate)
     if(ratio(...span(rates))>1.5)reasons.push('different '+field+' CPU rates')
   }
-  for(const get of [v=>v.before.busy,v=>v.after.busy,v=>v.during.otherCores/v.cores]){
+  for(const get of [v=>v.before.busy,v=>v.after.busy,
+    (v,i)=>(i%2?v.during.otherCores:v.during.otherMinimum??v.during.otherCores)/v.cores,
+    (v,i)=>(i%2?v.during.otherMinimum??v.during.otherCores:v.during.otherCores)/v.cores]){
     const x=loads.map(get)
     if(Math.abs(x[0]-x[1])>.1||Math.abs(x[2]-x[3])>.1){
       reasons.push('different load in paired orders');break
@@ -403,13 +408,13 @@ export function report(data){
         fmt(l?.before.rate,1),fmt(y?.otherCores),fmt(y?.runnerCores),fmt(y?.processMsPerFrame,1)].join(' | ')+' |')
     }
     if(c.rows.some(r=>r.load?.during?.method==='chromium')){
-      lines.push('','Estimated CPU cores per Chromium role. Graphics is CPU use by the GPU process. A coarse sample has fewer than four deltas, over half its duration at boundaries, or a query longer than 100 ms.','',
-        '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | Observation |',
-        '|---|---:|---:|---:|---:|---:|---:|---|')
+      lines.push('','Estimated CPU cores per Chromium role. Graphics is CPU use by the GPU process. Newly joined services contribute at most the indicated CPU ms. Both bounds must pass the load check. A coarse sample has fewer than four deltas, over half its duration at boundaries, or a query longer than 100 ms.','',
+        '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | New ms | Observation |',
+        '|---|---:|---:|---:|---:|---:|---:|---:|---|')
       for(const r of c.rows){
         const v=r.load?.during,parts=v?.roleCores
         lines.push('| '+[r.key,...['renderer','graphics','browser','other','node'].map(k=>fmt(parts?.[k])),
-          v?.checked??'—',!parts?'Incomplete':v.coarse?'Coarse':'Complete'].join(' | ')+' |')
+          v?.checked??'—',fmt(v?.unallocatedMs,1),!parts?'Incomplete':v.coarse?'Coarse':'Complete'].join(' | ')+' |')
       }
     }
     if(c.rows.some(r=>r.summary)){

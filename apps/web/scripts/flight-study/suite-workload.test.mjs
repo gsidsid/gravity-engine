@@ -130,10 +130,30 @@ test('Chromium counters need stable owners and complete system ticks',()=>{
   const q=run(a)
   assert.equal(q.partial,false);assert.equal(q.coarse,true)
   assert.equal(q.otherCores,.3);assert.equal(q.roleCores.graphics,.9)
+  const join=structuredClone(a)
+  join.coverage.joins=1
+  assert.equal(run(join).partial,true)
+  join.coverage.joinedMs=25
+  assert.equal(run(join).partial,false)
+  at(run(join).otherMinimum,.275)
+  join.coverage.joinedMs=81
+  assert.equal(run(join).partial,true)
   for(const change of [x=>x.parts.node++,x=>x.residualMs++,x=>x.coverage.exits++,
     x=>x.coverage.stableRenderer=0,x=>x.system.idleMs=0,x=>x.issue='missing process'])
   {const b=structuredClone(a);change(b);assert.equal(run(b).partial,true)}
   const hidden=sample(0)
   hidden.runnerCpuMs=40
   assert.equal(observed({samples:[hidden]},0,1000,30).partial,true)
+})
+test('both ends of a new service CPU bound must clear the paired-load margin',()=>{
+  const rows=placebo().slice(0,4)
+  for(const r of rows){
+    r.load.before.busy=.02;r.load.after.busy=.04;r.load.during.otherCores=.72
+  }
+  rows[0].load.during.otherCores=.14
+  assert.equal(compareLoads(rows).paired,true)
+  rows[0].load.during.otherMinimum=.11
+  assert.equal(compareLoads(rows).paired,false)
+  rows.reverse()
+  assert.equal(compareLoads(rows).paired,false)
 })

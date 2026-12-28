@@ -12,6 +12,7 @@ on:
           - camera
           - control
           - sweep
+          - startup
 permissions:
   contents: read
 env:
@@ -70,7 +71,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{suite,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - uses: actions/upload-artifact@v7
@@ -96,7 +97,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: ${{ fromJSON(inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
+        course: ${{ fromJSON(inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -136,6 +137,11 @@ jobs:
           base="$GITHUB_WORKSPACE/built/staged"
           trial="$GITHUB_WORKSPACE/built/trial"
           case "$COURSE" in
+            launch-*)
+              for k in 1 2 3 4;do
+                node "$study/cold-launch.mjs" "$trial" city "$out/run-$k" --channel chrome --headed --timeout 440 --capacity --keep 65536 || bad=1
+              done
+              ;;
             same-*|views-*|smoke-*)
               settings=(--suite full --steps 48 --warm 22 --extra 1)
               case "$COURSE" in
@@ -175,6 +181,12 @@ jobs:
         run: |
           mkdir -p reports
           /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory' | cut -c1-280 | tail -180 > reports/metal.log || true
+      - if: always() && startsWith(matrix.course, 'launch-')
+        name: Align the hardware timeline with each launch
+        working-directory: apps/web
+        run: |
+          out="$GITHUB_WORKSPACE/reports"
+          node scripts/flight-study/cold-pressure.mjs "$out/metal.log" "$out/pressure.json" "$out"/run-*/
       - if: always()
         uses: actions/upload-artifact@v7
         with:
