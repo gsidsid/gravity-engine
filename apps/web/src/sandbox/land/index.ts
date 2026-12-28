@@ -702,6 +702,7 @@ export function createLand(
       data.sea !== undefined && !data.port && !data.town && !dug?.length
       ? {
           root, level: data.sea, below: tiles.below, showing: tiles.showing,
+          bottom: tiles.bottom, offshore: tiles.offshore,
           // A replacement survey can reach the water before this grid
           // has its supporting tiles. Only the currently laid grid counts.
           showingDetail: (mesh: Mesh, survey: LandDetail) =>

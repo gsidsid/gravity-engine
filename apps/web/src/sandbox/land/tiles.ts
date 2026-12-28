@@ -29,6 +29,7 @@ import {
   finest,
   quads,
   spacing,
+  skirt,
   stepped,
   tileIndices,
   tileLattice,
@@ -1527,6 +1528,42 @@ export function createTiles(
         if (reach <= 0) return 0
       }
       return reach
+    },
+    /** Lowest vertex including the rim but before planetary curvature.
+     * During a handoff use the live samples, not either end of the spring. */
+    bottom(mesh: Mesh, ceiling: number) {
+      const n = byMesh.get(mesh)
+      if (!n?.drawn?.source || n.position) return NaN
+      const h = n.drawn.heights
+      if (h === n.heights && n.high < ceiling) return n.low
+      let low = Infinity
+      for (let i = 0; i < h.length; i++) {
+        if (!(h[i] < ceiling)) return NaN
+        low = Math.min(low, h[i])
+      }
+      return low - skirt * n.size / quads
+    },
+    /** All triangles in the swept rectangle must stay below the water.
+     * A neighbouring tile may have a mountain well outside the rectangle.
+     * Check only its overlapping knots, including the far interpolation edge. */
+    offshore(west: number, north: number, east: number, south: number, ceiling: number, surveyed: number) {
+      const extent = quads * cell * 2 ** top
+      if (!covered || !shown.size || disposed || !(west <= east && north <= south &&
+        Math.min(surveyed, Math.max(-west, -north, east, south)) < extent)) return false
+      for (const n of shown) {
+        const left = n.x * n.size, back = n.z * n.size
+        if (left > east || back > south || left + n.size < west || back + n.size < north) continue
+        if (!n.drawn?.source) return false
+        if (n.drawn.heights === n.heights && n.high < ceiling) continue
+        const step = n.size / quads
+        const from = Math.max(0, Math.floor((west - left) / step))
+        const last = Math.min(quads, Math.ceil((east - left) / step))
+        const end = Math.min(quads, Math.ceil((south - back) / step))
+        for (let j = Math.max(0, Math.floor((north - back) / step)); j <= end; j++)
+          for (let i = from; i <= last; i++)
+            if (!(n.drawn.heights[j * (quads + 1) + i] < ceiling)) return false
+      }
+      return true
     },
     /** Whether the entire square samples high ground in the live height
      * texture. Missing tiles, including an exhausted slot map, are unknown. */
