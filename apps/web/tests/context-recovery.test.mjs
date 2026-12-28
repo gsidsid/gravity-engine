@@ -28,10 +28,15 @@ if (process.argv.includes('--gpu'))
     page.on('crash', () => errors.push('Page crashed'))
     const url = new URL('/sandbox.html?start=orbit&at=-0.8,1.88,155000&weather=82&time=12:45', server.resolvedUrls.local[0])
     await page.goto(url.href)
-    const ready = () => page.waitForSelector('#space[data-state=ready]', { timeout: 80_000 })
+    const ready = async () => {
+      await page.waitForSelector('#space[data-state=ready]', { timeout: 80_000 })
+      await page.waitForSelector('.hud:not([inert])', { state: 'attached' })
+    }
     const resumed = (before) =>
       page.waitForFunction((at) => +document.querySelector('main').dataset.clock > at, before, { timeout: 25_000 })
     await ready()
+    // A destination starts with the pilot in control of when flight begins.
+    await page.keyboard.press('p')
     await resumed(0)
     const restart = page.getByRole('button', { name: 'Restart flight', exact: true })
     const message = page.getByText('Graphics interrupted', { exact: true })
