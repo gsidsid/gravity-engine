@@ -54,9 +54,13 @@ export function bankingHall(g:Works,theme:PortTheme,f:BankingHouse,lod:number){
     }
   }
   // A 24 mm entry threshold followed by a 1:18 nosing on the public side.
-  tile(steel,door,.012,.807,2.99,.024,.65)
-  t.face([pt(door-1.495,.024,.807),pt(door+1.495,.024,.807),
-    pt(door+1.495,0,1.239),pt(door-1.495,0,1.239)],pole,[0,1,.05556])
+  const sill=()=>{
+    tile(steel,door,.012,.807,2.99,.024,.65)
+    t.face([pt(door-1.495,.024,.807),pt(door+1.495,.024,.807),
+      pt(door+1.495,0,1.239),pt(door-1.495,0,1.239)],pole,[0,1,.05556])
+  }
+  if(cold)g.heatedFloor(sill)
+  else sill()
   tile(joint,door,2.931,1.006,3.377,.288,.851,.033)
   tile(d?bronze:tin,door,3.035,1.013,3.241,.035,.016)
   tile(shine,door,2.858,1.019,2.871,.057,.027)

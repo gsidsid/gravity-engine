@@ -312,7 +312,33 @@ if(live){
     draw.begin();const seats=draw.visit(i,eye);draw.draw(eye)
     return seats
   }
-  for(const entry of frame(from))if(entry.piece.id.startsWith('shade bench ')){
+  const {address,building}=await library('../urban/chart.ts')
+  const rebuilt=city.wards[i]
+  const terrain=frame(from)
+  const objects=terrain.map(({x:a,z:b,y:h,turn,piece:p})=>{
+    const [u,k,v]=position(a,h,b)
+    const A=[1,0,-1,0][turn],B=[0,1,0,-1][turn]
+    return [u,v,p.width/2,p.depth/2,k,p.height,c*A-s*B,c*B+s*A]
+  })
+  for(let j=rebuilt[8];j<rebuilt[8]+rebuilt[9];j++){
+    const lot=address(city,j)
+    if(lot[4])objects.push(building(rebuilt,lot))
+  }
+  // Intersect a sight ray with the real oriented room of each fixture,
+  // including kiosk overhangs. A free camera eye alone is insufficient.
+  function inside([x,z,u,v,y,h,c,s],origin,end,pad){
+    const local=([a,b,d])=>[(a-x)*c-(d-z)*s,b-y,(a-x)*s+(d-z)*c]
+    const start=local(origin),stop=local(end),low=[-u,0,-v],high=[u,h,v]
+    let near=0,far=1
+    for(let i=0;i<3;i++){
+      const step=stop[i]-start[i],a=low[i]-pad-start[i],b=high[i]+pad-start[i]
+      if(abs(step)<1e-7){if(a>0||b<0)return false;continue}
+      near=max(near,min(a/step,b/step));far=min(far,max(a/step,b/step))
+      if(near>far)return false
+    }
+    return true
+  }
+  for(const entry of terrain)if(entry.piece.id.startsWith('shade bench ')){
     const pos=position(entry.x,entry.y,entry.z)
     slots.set(spot(pos),entry.piece)
   }
@@ -340,23 +366,45 @@ if(live){
       samples.push(actual)
     }
     placements.push({id:p.id,trunk,distance:+distance.toFixed(2),xyz:fixed([x,y,z]),samples})
-    points.push({id:p.id,pose,rank:name==='range'?abs(trunk[0]-896)+abs(trunk[1]-270):distance})
+    points.push({id:p.id,pose,rank:name==='range'&&trunk[2]>0?abs(trunk[0]-896)+abs(trunk[1]-270):distance})
   }
   target=undefined
   console.log('captured ward',i,'measured slots',slots.size,'admissions',placements.length*7,JSON.stringify(placements.slice(0,2)))
   if(name==='range'&&!placements.some(({trunk:[u,v,d]})=>abs(u-896)<40&&abs(v-270)<67&&d>9&&d<28))
     note('recorded tree missing from Range post-street')
   points.sort((a,b)=>a.rank-b.rank)
-  const views=[],seen=new Set()
+  const views=[],seen=new Set(),accepted=[]
+  level=2
   for(const {id,pose}of points){
-    if(seen.has(id))continue
-    seen.add(id)
-    for(const [tag,a,b,fov] of [
-      ['tree',[-2.921,1.657,-5.704],[-.116,2.133,0],.893],
-      ['bench',[1.811,1.604,2.128],[.288,.607,.081],.833],
-      ['bark',[-2.457,1.517,1.298],[-.893,1.158,.001],.846],
-    ])views.push({name:name+'-'+tag+'-'+id.slice(-1),from:fixed(pose(...a),6),at:fixed(pose(...b),6),fov,metric:true,wait:186})
+    const [a,_,b]=pose(0,0,0)
+    const obstacles=objects.filter(([x,z,u,v])=>hypot(x-a,z-b)>.01&&hypot(x-a,z-b)<9+hypot(u,v))
+    for(const [kind,choices,focus,fov,claims] of [
+      ['tree',[[-2.921,1.657,-5.704],[1.973,1.718,5.857],[2.791,1.86,-5.609],[-.853,2.386,-5.595]],
+        [-.116,2.133,0],.893,[[-1.12,4.097,0],[-1.777,2.825,0],[.34,2.808,0],[-1.986,.353,0],[1.8,.445,0]]],
+      ['bench',[[1.811,1.604,2.128],[.818,1.456,1.898],[-.622,1.51,1.786],[1.394,1.292,1.617]],
+        [.288,.607,.081],.833,[[.31,.508,0],[1.21,.491,0]]],
+      ['bark',[[-2.457,1.517,1.298],[-1.891,1.512,1.407],[-.83,1.412,1.528],[-.548,1.507,1.68]],
+        [-.893,1.158,.001],.846,[[-.73,1.31,0],[-1.023,.717,0]]],
+      ['leaves',[[-1.726,2.624,1.741],[-1.026,2.614,1.989],[-2.313,2.841,1.631]],
+        [-1.084,2.971,.067],.813,[[-1.538,2.644,.13],[-.639,3.21,.07]]],
+    ]){
+      const key=name+'-'+kind+'-'+id.slice(-1)
+      if(seen.has(key))continue
+      const target=pose(...focus)
+      for(const eye of choices){
+        const origin=pose(...eye)
+        if(obstacles.some(o=>inside(o,origin,origin,.245)||inside(o,origin,target,.044)||
+          claims.some(mark=>inside(o,origin,pose(...mark),.026)))) continue
+        frame(origin)
+        const admitted=visible.find(v=>abs(v.x-a)<.001&&abs(v.z-b)<.001)
+        if(!admitted||kind!=='tree'&&!admitted.key.startsWith('hardware '))continue
+        views.push({name:key,from:fixed(origin,6),at:fixed(target,6),fov,metric:true,wait:186})
+        accepted.push([key,admitted.key,fixed([a,b],2)])
+        seen.add(key);break
+      }
+    }
   }
+  console.log('camera samples',JSON.stringify(accepted))
   writeFileSync('saplings-views.json',JSON.stringify(views,null,2))
 }
 console.log('shade bodies',record.length,'issues',flags.size)
