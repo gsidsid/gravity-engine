@@ -105,7 +105,16 @@ float filled(float inside,float heaped,float seen){
 // Water at a height over a place.
 float blunt=0.;
 float waterAt(vec3 g,float z,Weather w,float seen){
-  if(z>CREST)return 0.;
+  if(z>CREST||z<FOOT-.15-.5*blunt)return 0.;
+  // The UNORM field has even().r <= (1-.59)*10.2 = 4.182. Bound
+  // both ends of the height mix at dome=1, tower=heaped*cover.
+  // Include the fine heads, the soft rim and 10 m for rounding.
+  const float red=4.2,heads=(.16+.1)*red;
+  float sheet=.7+.05*red;
+  float tower=.7+.4*w.cover+heads+(2.-.6*heads)*w.heaped*w.cover;
+  float fine=1.-smoothstep(.08,.3,seen);
+  float cap=mix(sheet,tower,w.heaped)+fine*mix(.03,.09,w.heaped)*red;
+  if(z>FOOT+cap+.13+.4*blunt)return 0.;
   float top,inside=bankOver(g,w,seen,top);
   return filled(inside,w.heaped,seen)*(1.-smoothstep(top-.25-blunt,top+.12+.4*blunt,z))*smoothstep(FOOT-.15-.5*blunt,FOOT+.1+.3*blunt,z);
 }
