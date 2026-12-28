@@ -1,4 +1,4 @@
-name: Capital peristyle study
+name: Capital punches study
 on:
   workflow_dispatch:
 permissions:
@@ -45,28 +45,56 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Scars
+      - name: Signs
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/scuffs.mjs seatplan/live.json seatplan/alternate.json >scuffs.txt 2>&1 || { tail -23 scuffs.txt; exit 1; }
-          tail -4 scuffs.txt
+           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
+      - name: Routes
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/roadfit.mjs deck gantry orbit 2>&1|tee roadfit.txt
+          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
+      - name: Contracts
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           for i in supports tenderfit streetentries airgates gatehall fitoutGlass motorpost;do
+           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -8 $i.txt
+           tail -2 $i.txt
+          done
+          THEMES=$name node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt
+          for i in border interlock;do THEMES=$name node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -14 $i.txt;done
+      - name: Plate
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/faceDepth.mjs 2>&1 | tee faces.txt
+          fi
+      - name: Graphics
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1 | tee edition.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Districts
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=1 LIMIT=100 node tools/capital/dispatch/supports.mjs 2>&1|tee bearings.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: peristyle-${{ matrix.mission }}
+          name: punches-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            edition.jpg

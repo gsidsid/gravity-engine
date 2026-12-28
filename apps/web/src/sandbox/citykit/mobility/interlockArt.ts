@@ -45,13 +45,11 @@ function signals(d:Yard,gate:Gate,a:Arm){
 // A1 shield and cast directional arrow on the driver's side of the
 // gantry. The outside terminal has no through arrow beyond the ring.
 function board(d:Yard,x:number,text:'PORT'|'CITY'|'RING',turn:number){
-  const {box,t,mid}=d,y=8.381
+  const {t,mid}=d,y=8.381
   cassette(d,x,y)
   slab(d,[x,y,12.762,3.587,.292],.188,.712,d.service,.115)
   slab(d,[x-4.517,y,2.822,2.856,[.524,.524,.194,.194]],.616,.847,d.feature,.086)
-  inscription(d.g,'A',[x-4.966,y,.861],1.331,2.073,lamp,true,true,.153)
-  box(lamp,x-3.938,y,.914,.216,1.59,.193)
-  box(lamp,x-4.042,y+.715,.93,.402,.239,.223)
+  inscription(d.g,'A1',[x-4.517,y,.861],2.235,1.988,lamp,true,true,.153)
   inscription(d.g,text,[x-.389,y,.724],4.789,1.733,lamp,true,true,.164)
   const u=x+4.413
   const p=(a:number,b:number):V=>[u+a*(turn||1),y+b,.762]

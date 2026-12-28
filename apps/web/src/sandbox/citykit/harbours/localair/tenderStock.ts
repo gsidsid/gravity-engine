@@ -3,7 +3,7 @@ import { returnWall } from '../reveal'
 import { metal } from '../../../port/metalwork'
 import { type Axes, X, Y, Z } from '../../../vessel/geometry'
 import { cast, jamb, screw, slab } from '../../fabric/armour'
-import { digit, hands, lettering, pearl } from './airType'
+import { hands, lettering, pearl } from './airType'
 
 export const fore:Axes=[Z,X,Y]
 export const boot=metal.elastic(0x171d1f),seal=metal.carbon(0x28353a)
@@ -27,8 +27,7 @@ export function airframe(d:Yard):Yard{
 export function register(d:Yard,id:string,x:number,y:number,z:number,h:number){
   const w=3.813*h
   slab(d,[x,y,w,1.374*h,h*.137],z-.176,z+.169,boot,.056,alloy)
-  lettering(d,id.slice(0,-1),x-h*.498,y,z+.169,1.882*h,h,pearl)
-  digit(d,Number(id.slice(-1)),x+h*.872,y,z+.169,h,pearl)
+  lettering(d,id,x,y,z+.169,2.638*h,h,pearl)
   for(const k of hands){
     d.box(d.feature,x+k*h*1.544,y,z+.153,.091*h,.796*h,.121)
     if(d.fine)for(const s of hands)screw(d,x+k*h*1.323,y+s*h*.529,z+.169,.052*h)

@@ -16,9 +16,7 @@ const ends=[-1,1] as const
 const sea=metal.enamel(0x153d38),ocean=metal.enamel(0x1c354a)
 const reflector=metal.amber(0xc5822a),oxide=metal.enamel(0x85482d)
 
-// Cold-formed luminous tape with a solid metal return. Each section
-// spans from the outside corner to the inside mitre. All the strokes,
-// including the counter of 0, survive the low-detail pass.
+// Folded arrows are distinct from the smooth, through-cut digit plates.
 type Station=[number,number,number,number]
 function tape(d:Yard,x:number,y:number,z:number,scale:number,sections:Station[],m:Coating){
   const point=(u:number,v:number,w:number):V=>[x+scale*u,y+scale*v,z+w]
@@ -41,22 +39,6 @@ function tape(d:Yard,x:number,y:number,z:number,scale:number,sections:Station[],
   }
   if(!loop)side(p,q)
 }
-
-const zero:Station[]=[
-  [-.376,-.32,-.208,-.25],[-.196,-.5,-.126,-.332],
-  [.196,-.5,.126,-.332],[.376,-.32,.208,-.25],
-  [.376,.32,.208,.25],[.196,.5,.126,.332],
-  [-.196,.5,-.126,.332],[-.376,.32,-.208,.25],
-  [-.376,-.32,-.208,-.25]
-]
-const five:Station[]=[
-  [-.34,-.5,-.34,-.332],[.196,-.5,.126,-.332],
-  [.376,-.32,.208,-.25],[.376,-.061,.208,-.131],
-  [.196,.119,.126,-.049],[-.195,.119,-.363,-.049],
-  [-.195,.332,-.363,.5],[.321,.332,.321,.5]
-]
-const seven:Station[]=[[-.368,.33,-.368,.5],[.122,.33,.358,.5],
-  [-.291,-.5,-.093,-.5]]
 
 function chevron(d:Yard,x:number,y:number,z:number,scale:number,turn:Hand) {
   const shape:Station[]=[
@@ -182,8 +164,7 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
   lightbox(d,[x,8.374,6.271,2.954,.168],.432,z,speed?ink:text==='PORT'?ocean:sea,
     speed?'advisory':text==='PORT'?'port':'way')
   if(speed){
-    tape(d,x-1.413*turn-.794,8.35,z-.009,1.817,text==='50'?five:seven,ivory)
-    tape(d,x-1.413*turn+.794,8.35,z-.009,1.817,zero,ivory)
+    inscription(d.g,text,[x-1.413*turn,8.35,z+.016],2.984,1.962,ivory,true,true,.064)
     if(reverse)reverseCurve(d,x+turn*1.649,8.376,z-.011,turn)
     else for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
   }else{

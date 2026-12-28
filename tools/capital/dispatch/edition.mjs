@@ -1,0 +1,168 @@
+// Hosted only. Node 24 + Playwright. No game, worker or planet build.
+// Optional output argument is a JPEG proof of the live cabinet shader.
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { chromium } from '../../../apps/web/node_modules/playwright/index.mjs'
+import { library, root, Works } from '../terrace/load.mjs'
+
+const { streetPosters }=await library('tenants/streets.ts')
+const { appendSignLights, clients }=await library('companies/spectrum.ts')
+const { exhibit,switchPlate }=await library('companies/transmission.ts')
+const { prepareWorks }=await library('../port/prepared.ts')
+const { posterWidth,posterHeight,campaignRows }=await library('companies/aperture.ts')
+const { screenFragment }=await library('../urban/media/screens.ts')
+const { monumentVertex,monumentFragment,monumentLineVertex,monumentLineFragment }=await library('../urban/media/monuments.ts')
+const { EMBER }=await library('../light/embers.ts')
+const finish=g=>{let r;do{r=g.next()}while(!r.done);return r.value}
+assert.equal(campaignRows,12)
+assert.equal(new Set(clients).size,8)
+const models=['shelter 0','shelter 1','shelter 2','shelter 3',
+  'pavilion BROTH','pavilion BATHS','pavilion STEAM PRESS',
+  ...['leaf-press','ember-flatbread','grain-mill','stitch-loft','survey-yard','shard-kiln'].map(m=>'shopfront-'+m)]
+const multi=new Set(['shelter 2','pavilion BATHS','pavilion STEAM PRESS'])
+for(const theme of ['alpine','ice','badlands']){
+  let lamps=0,lo=Infinity,hi=0
+  for(const name of models){
+    let reference
+    for(let lod=0;lod<3;lod++){
+      const g=new Works()
+      streetPosters(g,theme,name,lod)
+      const {data}=finish(prepareWorks(g))
+      const mesh={name:'Urban • fixture '+name,getVerticesData:key=>data[key]}
+      const mounts=[]
+      appendSignLights(mounts,mesh)
+      const count=mounts.length/EMBER
+      assert.equal(count,name==='pavilion STEAM PRESS'?3:multi.has(name)?2:1,theme+' '+name+' '+lod)
+      if(reference)assert(mounts.every((v,i)=>Math.abs(v-reference[i])<1.e-5*(1+Math.abs(v))),name+' changed light locations')
+      reference=mounts
+      for(let i=0;i<mounts.length;i+=EMBER){
+        const [x,y,z,p,r,g,b,size,u,v,w]=mounts.slice(i,i+EMBER)
+        assert(Number.isFinite(x+y+z+p+size+r+g+b+u+v+w))
+        assert(Math.abs(Math.hypot(u,v,w)-1)<1e-5 && v===0 && size>0)
+        assert(Math.abs(.2126*r+.7152*g+.0722*b-1)<1.e-5)
+        assert(p>0&&p<4800)
+        lo=Math.min(lo,p);hi=Math.max(hi,p);lamps++
+      }
+    }
+  }
+  console.log(theme,models.length*3,'fixtures,',lamps,'optical sources, candela',lo.toFixed(1),hi.toFixed(1))
+}
+for(let row=0;row<campaignRows;row++){
+  let left=0,right=0
+  const period=2*Math.PI*1000/(318+row*17%65)
+  for(let j=0;j<128;j++){
+    const t=period*j/128,f=switchPlate(row,t,0)
+    if(f===0)left+=period/128
+    if(f===1)right+=period/128
+    assert(Math.abs(f-switchPlate(row,t+2000*Math.PI,0))<.00001)
+    if(row<3)assert(Math.abs(exhibit(row,t)-exhibit(row,t+2000*Math.PI))<.00001)
+  }
+  assert(left>6.5&&right>6.3,'short dwell '+row)
+}
+
+// Load just the printer and its literal artwork as browser ES modules.
+// Both type systems and every second exposure are production code.
+const modules=new Map()
+modules.set('/citykit/companies/aperture',
+  `export const posterWidth=${posterWidth},posterHeight=${posterHeight},campaignRows=${campaignRows}`)
+for(const key of ['urban/media/press',...['cycles','spectrum','phosphor','houses','illustrations','caps',
+  'serif','layout','wordmarks'].map(k=>'citykit/companies/'+k)]){
+  modules.set('/'+key,stripTypeScriptTypes(readFileSync(new URL(key+'.ts',root),'utf8')))
+}
+const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
+try{
+  const page=await browser.newPage()
+  await page.route('**/*',route=>{
+    const key=new URL(route.request().url()).pathname.replace(/\.ts$/,'')
+    if(key==='/')return route.fulfill({body:'<!doctype html>',contentType:'text/html'})
+    const body=modules.get(key)
+    if(!body)return route.fulfill({status:404,body:key})
+    return route.fulfill({body,contentType:'text/javascript'})
+  })
+  await page.goto('https://edition.invalid/')
+  const result=await page.evaluate(async({ad,films,theme})=>{
+    const {printPosters}=await import('/urban/media/press')
+    const plates=printPosters(theme)
+    let phase
+    do{phase=plates.next()}while(!phase.done)
+    const {width,height,data}=phase.value
+    const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+    const canvas=make(560,944)
+    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true})
+    if(!gl)throw Error('WebGL 2 unavailable')
+    const head='#version 300 es\n#define WEBGL2\nprecision highp float;\n'
+    function link(vertex,fragment){
+      const program=gl.createProgram()
+      const add=(kind,src)=>{
+        const shader=gl.createShader(kind)
+        gl.shaderSource(shader,head+src)
+        gl.compileShader(shader)
+        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+        gl.attachShader(program,shader)
+      }
+      add(gl.VERTEX_SHADER,vertex.replaceAll('attribute ','in ').replaceAll('varying ','out '))
+      add(gl.FRAGMENT_SHADER,'out vec4 outputColour;\n'+fragment.replaceAll('varying ','in ').replaceAll('gl_FragColor','outputColour'))
+      gl.linkProgram(program)
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+      return program
+    }
+    for(const [vertex,fragment] of films)
+      link('uniform vec4 air;uniform vec3 eye;uniform mat4 worldView,projection;vec4 inView(vec3 p){return worldView*vec4(p,1.);}\n'+vertex,fragment)
+    const p=link(`uniform vec4 area; out vec4 printSpec; out vec3 film; out float gain;
+      void main(){
+        vec2 q=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);
+        gl_Position=vec4(q*2.-1.,0.,1.);
+        film=vec3(q.x,1.-q.y,0.);printSpec=area;gain=.96;
+      }`,ad)
+    gl.useProgram(p)
+    gl.disable(gl.DITHER)
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,data)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    const area=gl.getUniformLocation(p,'area'),air=gl.getUniformLocation(p,'air')
+    const page=make(1412,1904),proof=page.getContext('2d')
+    proof.fillStyle='#141719';proof.fillRect(0,0,page.width,page.height)
+    proof.font='12px monospace';proof.fillStyle='#c1c6cb'
+    for(const [x,label] of [[12,'BILLBOARD    /    FIRST EXPOSURE'],[397,'SECOND EXPOSURE'],
+      [786,'TRANSIT'],[1009,'FASCIA  +  RETURN']])proof.fillText(label,x,19)
+    const report=[]
+    for(let row=0;row<12;row++){
+      const paint=(w,h,a,b,t,x,y,u,v,clip=h)=>{
+        gl.viewport(0,0,w,h)
+        gl.uniform4f(area,a,b,row,0)
+        gl.uniform4f(air,6283.185307*t/(318+row*17%65),1,0,1)
+        gl.drawArrays(gl.TRIANGLES,0,3)
+        if(u)proof.drawImage(canvas,0,944-h,w,clip,x,y,u,v)
+        const bytes=new Uint8Array(w*clip*4)
+        gl.readPixels(0,h-clip,w,clip,gl.RGBA,gl.UNSIGNED_BYTE,bytes)
+        if(gl.getError()!==gl.NO_ERROR)throw Error('GL error row '+row)
+        return bytes
+      }
+      const y=30+156*row
+      const front=paint(560,240,42,18,.12,12,y,373,149)
+      const alt=paint(560,240,42,18,.67,397,y,373,149)
+      const move=paint(560,240,42,18,.27)
+      const portrait=paint(240,944,24,94.4,.12,782,y,106,149,336)
+      const vertical=paint(240,944,24,94.4,.67,894,y,106,149,336)
+      const neon=paint(560,64,29,2.14,.12,1014,y+4,385,54)
+      const strip=paint(560,64,29,2.14,.67,1014,y+79,385,54)
+      const mean=(a,b)=>{
+        let n=0
+        for(let j=0;j<a.length;j+=4)
+          n+=Math.abs(a[j]-(b?.[j]??0))+Math.abs(a[j+1]-(b?.[j+1]??0))+Math.abs(a[j+2]-(b?.[j+2]??0))
+        return n*4/(3*a.length)
+      }
+      report.push([mean(front),mean(alt),mean(front,alt),mean(front,move),mean(vertical,portrait),mean(neon,strip)])
+    }
+    return {report,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
+  },{ad:screenFragment,films:[[monumentVertex,monumentFragment],[monumentLineVertex,monumentLineFragment]],theme:process.env.THEME??'alpine'})
+  if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(result.image,'base64'))
+  console.log('mean RGB, A, B, A to B, motion while reading, transit change, fascia change')
+  for(const [row,metrics] of result.report.entries())console.log(row,metrics.map(x=>+x.toFixed(3)))
+  for(const [row,[a,b,change,motion,portrait,neon]] of result.report.entries()){
+    assert(a>1&&b>1&&change>1&&motion>.01&&portrait>1&&neon>.01,'failed impression '+row)
+  }
+}finally{await browser.close()}

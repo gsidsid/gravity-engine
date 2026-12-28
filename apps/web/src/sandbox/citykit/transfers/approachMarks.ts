@@ -1,6 +1,7 @@
 import type { Coating, V } from '../../vessel/geometry'
 import { type Yard, front } from '../../urban/admiralty/works'
 import { weld } from '../fabric/armour'
+import { castText } from '../letterpress/cast'
 import { frost } from './finishes'
 
 type Plate = [x:number,y:number][]
@@ -79,16 +80,8 @@ export function arrow(d:Yard,x:number,y:number,z:number,h:number,turn:number,pai
   for(const p of plates) punch(d,p.map(([u,v])=>[u*c-v*s,v*c+u*s]),x,y,z,h,paint)
 }
 
-// The express has one fixed line identifier. The open joints in both
-// letters keep the cut-out centre of P attached to a reusable stencil.
-const express: Plate[] = [
-  [[-5,-5],[-3.08,-5],[-3.08,5],[-5,5]],
-  [[-2.78,5],[-.17,5],[1.72,3.11],[-2.78,3.11]],
-  [[.11,2.81],[1.993,2.81],[1.993,.35],[.11,.35]],
-  [[-2.78,.051],[1.72,.051],[-.17,-1.839],[-2.78,-1.839]],
-  [[3.267,5],[5.153,5],[5.153,-5],[3.267,-5]],
-  [[2.964,4.929],[2.964,3.83],[1.865,3.83]],
-]
+// The line number and initial are cut together, within the old badge.
 export function lineOne(d:Yard,x:number,y:number,z:number,h:number,paint=frost) {
-  for(const plate of express) punch(d,plate,x,y,z,h,paint)
+  const lip = Math.min(.29, .031*h)
+  castText(d.t,d.standard,'P1',1.019*h,h,paint,front,(u,v,k)=>[x+u,y+v,z+lip+k],lip*1.41,weld,true)
 }

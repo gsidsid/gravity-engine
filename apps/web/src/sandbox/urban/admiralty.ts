@@ -3,7 +3,7 @@ import { finish } from '../view/slices'
 import { hall } from './admiralty/hall'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
-import { commandYard } from '../citykit/fabric/command'
+import { flightYard } from '../citykit/fabric/command'
 import { range } from './admiralty/range'
 import { polarGate } from '../citykit/summits/index'
 import { gantry } from './admiralty/gantry'
@@ -15,7 +15,7 @@ export function admiralty(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
 }
 
 export function* admiraltySteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
-  const d = commandYard(g, theme, lod)
+  const d = flightYard(g, theme, lod)
   if (theme === 'alpine') range(d)
   else if (theme === 'ice') polarGate(d)
   else gantry(d)

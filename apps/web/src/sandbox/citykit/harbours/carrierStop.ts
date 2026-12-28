@@ -1,7 +1,7 @@
 import { type Yard, ink, sides, zinc, rib } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { paint } from './sill'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { pad, slab, jamb, screw, cast, lamp, weld, safety } from '../fabric/armour'
 
 export const range=-988

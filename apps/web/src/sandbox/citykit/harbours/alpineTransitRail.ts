@@ -2,7 +2,7 @@ import { type Yard, ink, rib, sides, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { cast, intake, jamb, lamp, pad, rooms, safety, slab, weld } from '../fabric/armour'
 import { inland, returnWall } from './reveal'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { trainEnds } from './alpineTransitEnds'
 import { placard } from './carrierStop'
 

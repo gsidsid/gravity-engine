@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import type { Capital } from '../../berths/operations'
-import { commandYard } from '../fabric/command'
+import { flightYard } from '../fabric/command'
 import { seat, coat, pier } from '../summits/section'
 import { casting } from '../summits/copperCast'
 import { throat, hood } from '../summits/duct'
@@ -13,7 +13,7 @@ import { fixedPlant } from './c4Plant'
 // +Z. The packed end of a moving leaf reaches 13.73 m beyond its shaft.
 // Retain the two unobstructed lantern seats on the y=roof+15 course.
 export function headwall(g:Works,c:Capital) {
-  const d=commandYard(g,c.leaves===3?'ice':'badlands',1)
+  const d=flightYard(g,c.leaves===3?'ice':'badlands',1)
   const {wing:u,roof:y,depth}=c,z=c.end-c.v
   seat(d,d.spine,[-u+6,u-6,-depth-2,7,1.11,z-3],38)
   seat(d,d.service,[-u+11,u-11,6.34,16.3,7.73,z-5.2],31.33)

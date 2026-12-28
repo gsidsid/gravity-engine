@@ -28,16 +28,7 @@ export function signCassette(g:Works,theme:PortTheme,lod:number,side:-1|1,view:R
   // the same signed movement throughout a resolution change.
   inscription(d.g,route,[.695,7.243,.734],5.56,1.112,white,true,true,.075)
   if(code){
-    inscription(d.g,'R',[-4.358,7.23,.778],.78,.93,lamp,true,true,.055)
-    if(view==='R1'){
-      box(lamp,-3.594,7.218,.799,.172,.781,.142)
-      box(lamp,-3.712,7.52,.828,.267,.166,.164)
-    }else{
-      // Formed numeral. Three horizontals and two opposing half stems.
-      for(const h of [-1,0,1])box(lamp,-3.511,7.24+h*.329,.802,.651,.14,.14)
-      for(const s of [-1,1])
-        box(lamp,-3.511+s*.242,7.24+s*.157,.807,.143,.271,.16)
-    }
+    inscription(d.g,view,[-3.933,7.23,.778],1.989,.93,lamp,true,true,.075)
   }else{
     for(const s of [-1,1]){
       box(alloy,-3.933+s*.688,7.227,.782,.122,.831,.107)

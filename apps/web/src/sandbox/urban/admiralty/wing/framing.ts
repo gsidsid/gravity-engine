@@ -16,7 +16,7 @@ import {
   front,
 } from '../works'
 import { sweep } from '../../terminal/profiles'
-import { inscription } from '../../estates/front'
+import { flightLabel as inscription } from '../../../citykit/letterpress/cast'
 
 export {
   inscription,

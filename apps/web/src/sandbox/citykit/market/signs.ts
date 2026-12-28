@@ -1,3 +1,4 @@
+import { castText } from '../letterpress/cast'
 import { Z, type Coating, type V } from '../../vessel/geometry'
 import { type Bench, milk, led } from './craft.ts'
 
@@ -44,23 +45,9 @@ function strokes(path:string) {
 }
 export const alphabet=Object.fromEntries(Object.entries(paths).map(([name,path])=>[name,strokes(path)]))
 
-export function letters({g}:Bench, text:string,[x,y,z]:V,cap:number,tint:Coating=milk){
-  const scale=cap/8
-  for(let i=0;i<text.length;i++)if(text[i]!==' '){
-    const u=x+(i-(text.length-1)/2)*7.1*scale
-    for(const {rim,start,end} of alphabet[text[i]]){
-      const strip=rim.map(([a,b]):V=>[u+a*scale,y+b*scale,z])
-      g.face(strip,tint,Z)
-      // Press both side returns into the fascia. Continuous bends share
-      // a mitre so there is no interior end wall or coplanar overlap.
-      const depth=Math.max(.0035,.041*cap)
-      for(let j=0;j<4;j++){
-        if((j===1&&!end)||(j===3&&!start))continue
-        const p=strip[j],q=strip[(j+1)%4]
-        g.face([p,q,[q[0],q[1],z-depth],[p[0],p[1],z-depth]],tint,[q[1]-p[1],p[0]-q[0],0])
-      }
-    }
-  }
+export function letters({g,theme}:Bench, text:string,[x,y,z]:V,cap:number,tint:Coating=milk){
+  const span=Math.max(.755, text.length*.8875-.13)*cap
+  castText(g,theme,text,span,cap,tint,Z,(u,v,w)=>[x+u,y+v,z+w],Math.max(.0035,.041*cap))
 }
 
 // Counter terminal with a contactless reader and status legend. All

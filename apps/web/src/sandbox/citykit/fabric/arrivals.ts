@@ -1,6 +1,6 @@
 import { type Yard, sides, ink, rib, zinc } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { slab, pad, jamb, cast, identity, weld, recess, intake } from './armour'
 import { reclaim, interchange } from './arrivalsStreet'
 import { balconies, weatherLock } from './arrivalsGallery'

@@ -1,5 +1,5 @@
 import { type Yard, sides } from '../../urban/admiralty/works'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import type { Lane } from './glacierPlan'
 import { type Coating } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'

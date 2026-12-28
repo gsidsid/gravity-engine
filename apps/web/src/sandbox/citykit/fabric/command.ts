@@ -41,3 +41,11 @@ export function commandYard(w:Works, theme:PortTheme, lod:number, displayGlass=f
   }
   return d
 }
+
+// Airside procedures belong to the port authority. An ordinary street
+// or a metro that happens to serve the port retains its local standard.
+export function flightYard(w:Works, theme:PortTheme, lod:number): Yard {
+  const d = commandYard(w,theme,lod)
+  d.standard = 'flight'
+  return d
+}

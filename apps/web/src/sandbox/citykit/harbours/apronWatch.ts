@@ -3,7 +3,7 @@ import type { Coating } from '../../vessel/geometry'
 import { web } from '../summits/section'
 import { pilaster } from './tracery'
 import { metal } from '../../port/metalwork'
-import { inscription } from '../../urban/estates/front'
+import { flightLabel as inscription } from '../letterpress/cast'
 import { cast, weld, recess, lamp, rooms, intake, screw, slab, jamb, pad } from '../fabric/armour'
 
 const storm = metal.grit(0x707b79)

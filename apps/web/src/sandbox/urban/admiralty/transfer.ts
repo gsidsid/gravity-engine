@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
-import { commandYard } from '../../citykit/fabric/command'
+import { flightYard } from '../../citykit/fabric/command'
 import { abutment } from '../../citykit/harbours/abutment'
 import { mast } from '../../citykit/fabric/mast'
 import { arcade } from '../../citykit/fabric/transom'
@@ -8,7 +8,7 @@ import { commandSpine } from '../../citykit/spine/spine'
 import { approachHall, cutSlab, freightBank, girder, loadingFace, shaftFace } from '../../citykit/harbours/freight'
 import { plan } from '../../citykit/spine/plan'
 import type { V } from '../../vessel/geometry'
-import { inscription } from '../estates/front'
+import { flightLabel as inscription } from '../../citykit/letterpress/cast'
 import { down, up, ink, sides, strut, zinc, type Yard } from './works'
 import { type Transfer, transferBounds } from './undercity'
 
@@ -105,7 +105,7 @@ function crossing(d:Yard,part:Extract<Transfer,{use:'concourse'}>,id:number) {
 }
 
 export function transfer(g:Works,theme:PortTheme,lod:number,part:Transfer,id:number) {
- const yard=commandYard(g,theme,lod)
+ const yard=flightYard(g,theme,lod)
  const {t,mid,fine,light,hull,box,lip,feature,service}=yard
  switch(part.use) {
   case 'bank': {

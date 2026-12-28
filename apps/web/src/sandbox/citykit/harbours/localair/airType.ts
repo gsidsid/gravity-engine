@@ -1,5 +1,5 @@
 import { type Yard, ink } from '../../../urban/admiralty/works'
-import { inscription } from '../../../urban/estates/front'
+import { flightLabel as inscription } from '../../letterpress/cast'
 import { type Coating } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { slab, weld } from '../../fabric/armour'
@@ -20,21 +20,6 @@ export function lettering(d:Yard,text:string,x:number,y:number,z:number,w:number
   inscription(d.g,text,[x,y,z+.021],w,h,m,true,true,.024)
 }
 
-// The estate lettering alphabet has no numerals. Give the actual radio
-// suffix and the metro line a single digit with the same cap height.
-export function digit(d:Yard,n:number,x:number,y:number,z:number,h:number,m:Coating){
-  const bar=(u:number,v:number,w:number,k:number)=>
-    d.box(m,x+u*h,y+v*h,z+.012,w*h,k*h,.09)
-  if(n===1){
-    bar(.051,0,.147,.934)
-    bar(-.102,.352,.159,.125)
-    return
-  }
-  for(const v of [-.402,0,.402])bar(0,v,.649,.131)
-  bar(.252,.202,.145,.269)
-  bar(n===2?-.252:.252,-.202,.145,.269)
-}
-
 // Two distinct destinations. Behind the full designator the black
 // field and coloured code tile are separate machined plates.
 export function destination(d:Yard,id:string,x:number,y:number,z:number,w:number,h:number){
@@ -43,10 +28,7 @@ export function destination(d:Yard,id:string,x:number,y:number,z:number,w:number
   const width=w*.347
   d.box(metro?rail:air,u,y,z+.268,width,h*.862,.118)
   lettering(d,metro?'METRO':'STAND',x-s*w*.175,y,z+.27,w*.511,h*.746)
-  const prefix=id.slice(0,-1),height=Math.min(h*.694,width/(metro?1.78:2.737))
-  const tone=metro?cyan:amber
-  lettering(d,prefix,u-height*.405,y,z+.327,width*.656,height,tone)
-  digit(d,Number(id.slice(-1)),u+(metro?.433:prefix==='FI'?.564:.878)*height,y,z+.327,height,tone)
+  lettering(d,id,u,y,z+.327,width*.887,h*.706,metro?cyan:amber)
 }
 
 // A punched directional arrow has fixed handedness on either return.

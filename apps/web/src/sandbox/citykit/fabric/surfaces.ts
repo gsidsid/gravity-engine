@@ -1,3 +1,4 @@
+import { specify } from '../letterpress/measure'
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import type { Coating, V } from '../../vessel/geometry'
@@ -143,5 +144,5 @@ export function buildingWorks(w: Works, theme: PortTheme, displayGlass = true): 
   }
   // The upload reads heated ranges on the owning Works. Inherited
   // methods would otherwise create a private list on this drawing.
-  return Object.create(w,{g:{value:g},heatedFloor:{value:w.heatedFloor.bind(w)}})
+  return specify(Object.create(w,{g:{value:g},heatedFloor:{value:w.heatedFloor.bind(w)}}),theme)
 }
