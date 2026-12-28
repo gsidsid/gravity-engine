@@ -11,7 +11,6 @@ import { Workshop, type Court } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
 import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
-import { wallFabric } from '../renderer/wallFabric'
 import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
 import { fall } from '../land/curve'
@@ -206,10 +205,7 @@ export class Streets {
     mesh.metadata={gravityMobile:true,skipRadiance:true,city:true,streetInstances:true,daylight:this.daylight,cityEntry:this.entry}
     // Restrict the alternate pane stream to inspected rigid street assets.
     // Naming alone is insufficient for a commissioned or moving model.
-    if(model.bounds&&(model.street?.level===1||model.street?.level===2)){
-      mesh.metadata.streetWall=true
-      mesh.metadata.wallFabric=wallFabric(part.data.uv,part.panel,part.data.indices)
-    }
+    if(model.bounds&&(model.street?.level===1||model.street?.level===2))mesh.metadata.streetWall=true
     mesh.alwaysSelectAsActiveMesh=true
     mesh.doNotSyncBoundingInfo=true
     mesh.isVisible=false

@@ -28,17 +28,14 @@ void roofBounce(vec2 at,float beam,float glass,float farView,inout vec3 radiance
 // Babylon declares the view direction and its fragment output in main.
 void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   #ifndef CITY_SHAPES
-  // Preserve the same live sampler set on both programs, so Babylon can
-  // carry the street textures over when a block changes wall programs.
-  vec2 art=vec2((-uv.x-1.06)*2.5,-uv.y-40.);
-  vec2 ax=dFdx(art),ay=dFdy(art);
-  #ifndef WALL_FABRIC
   // Structural blocks and rooftop terraces use metric coordinates in
   // the same local frame as the nearby streets. Carry street widths
   // through the handover instead of painting stretched markings on top.
   vec2 px=max(fwidth(street),vec2(.25));
   // The pane uses the same optical print as its high-rise counterpart.
   // Explicit derivatives make the lettering stable through its mip levels.
+  vec2 art=vec2((-uv.x-1.06)*2.5,-uv.y-40.);
+  vec2 ax=dFdx(art),ay=dFdy(art);
   vec2 aperture=vec2((-uv.x-2.)*128.,(-uv.y-47.5)*64.);
   vec2 ux=dFdx(aperture),uy=dFdy(aperture);
   if(uv.y< -47.&&uv.y> -48.&&uv.x<-.5){
@@ -76,7 +73,6 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     radiance=pack(unpack(radiance)+fill*bounce);
     return;
   }
-  #endif
   if(art.y>=0.&&art.y<=1.&&uv.x<-.5){
     vec3 c=textureGrad(cityPosters,art,ax,ay).rgb;
     float edge=1.-abs(dot(normalize(vNormalW),look));
@@ -89,9 +85,6 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     return;
   }
   #endif
-  #ifdef WALL_FABRIC
-  vec2 atlas=vec2(textureSize(cityRoofs,0));
-  #else
   // Coordinate bands are disjoint but have identical partial derivatives.
   // Compute them in uniform flow. Limit the mip tail where one texel
   // could otherwise combine a blank utility wall with the next bay.
@@ -101,7 +94,6 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   float broad=max(length(ds*atlas),length(dt*atlas));
   float shrink=min(1.,5.8/max(.01,broad));
   ds*=shrink;dt*=shrink;
-  #endif
   #ifndef CITY_SHAPES
   #ifdef PORT_FACE
   // The UV atlas stays available for joints, stencil lettering and
@@ -143,12 +135,8 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenMeta.b*=1.-.49*edge;
     float glazed=tier<.5?smoothstep(.65,.99,form.a):0.;
     roofBounce(at,top.a*valid,glazed,tier<.5?1.:.74,radiance);
-  }
-  #ifndef WALL_FABRIC
-  else
+  }else
   #endif
-  #endif
-  #ifndef WALL_FABRIC
   if(uv.y< -35.9&&uv.y> -36.1&&uv.x<-.5){
     vec2 lane=1.-smoothstep(-px*.68,px*.68,abs(street)-vec2(7.7,10.));
     float road=max(lane.x,lane.y);
@@ -159,8 +147,6 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenMeta.b*=.8;
   }else
   #endif
-  #endif
-  #ifndef WALL_FABRIC
   if(uv.y< -33.99&&uv.y> -35.01&&uv.x<-.5){
     vec4 elevation=textureGrad(cityRoofs,st-vec2(0.,2.),ds,dt);
     float pane=elevation.a;
@@ -204,7 +190,6 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenMeta.b*=lightWell;
     roofBounce(at,top.a,glass,1.,radiance);
   }
-  #endif
 }
 #endif
 

@@ -1,9 +1,10 @@
 name: Flight and asset comparisons
-run-name: Check deferred wall specialization against relinked general materials (${{ github.run_number }})
+run-name: Compare launch assembly pauses, city returns and tree texture writes (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
   BEFORE: 6deec4f0f4f44691cb58434924ccfc9f29ff28b8
   GRAVITY_PACKAGE_ROADS: '1'
@@ -86,11 +87,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
-        course: [high,street]
+        course: [cold,uploads,return,repeat,active]
     env:
-      LABEL: masonry-${{ matrix.course }}
+      LABEL: queue-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -109,6 +110,13 @@ jobs:
         with:
           name: built-trial
           path: built/trial
+      - if: matrix.course == 'cold' || matrix.course == 'repeat'
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52242712365
+          name: built-trial
+          path: built/old
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -118,26 +126,38 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test tests/wall-fabric.test.mjs scripts/flight-study/city-bound.test.mjs
+          node --test scripts/flight-study/upload-cost.test.mjs tests/{tile-rehearsal,preflight}.test.mjs src/sandbox/view/{launch,recovery}.test.mjs
           bad=0
-          wall() {
-            echo "$1"
-            local target="$1"
+          capture() {
+            local tag="$1"
             shift
-            node scripts/flight-study/city-bound.mjs "$dir" "$out/$target" --channel chrome --family WALL_FABRIC --timeout 640 --warm 23 "$@" || bad=1
+            echo "Condition $tag"
+            DEBUG=pw:browser node "scripts/flight-study/$1.mjs" "${@:2}" 2>"$RUNNER_TEMP/$tag.log" || bad=1
+            grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TypeError:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE|device.*lost' "$RUNNER_TEMP/$tag.log" |cut -c1-430 |tail -42 > "$out/$tag.err" || true
+            tail -3 "$out/$tag.err"
           }
-          if [ "$COURSE" = high ]; then
-            wall high --steps 28 --gpu --modes timed,zoom
-            if [ ! -e "$out/high/bounds.json" ]; then wall again --steps 16 --gpu --modes timed;fi
-          else
-            wall ref --proofOnly --steps 6
-            if [ -e "$out/ref/trace.json" ]; then
-              wall street --lowStreet --reference "$out/ref" --steps 26 --gpu --modes timed,zoom
-            else
-              wall again --proofOnly --steps 6
-              wall street --lowStreet --reference "$out/again" --steps 26 --gpu --modes timed,zoom
-            fi
-          fi
+          case "$COURSE" in
+            cold|repeat)
+              order="1-old 1-trial 2-trial 2-old"
+              if [ "$COURSE" = repeat ];then order="1-trial 1-old 2-old 2-trial";fi
+              for tag in $order;do
+                capture "$tag" cold-launch "$GITHUB_WORKSPACE/built/${tag#*-}" city "$out/$tag" --mode passive --channel chrome --timeout 410
+              done
+              ;;
+            return)
+              for tag in 1-trace 1-flush-city 2-flush-city 2-trace;do
+                capture "$tag" ablate "$dir" city "$out/$tag" --channel chrome --warm 18 --steps 60 --timeout 390 --modes timed --arms stock,stock,stock --isolate "${tag#*-}"
+              done
+              ;;
+            uploads|active)
+              for tag in forward backward; do
+                extras=
+                if [ "$COURSE" = uploads ];then extras=--blank;fi
+                if [ "$tag" = backward ];then extras="$extras --reverse";fi
+                capture "$tag" upload-cost "$dir" forest "$out/$tag" --channel chrome --steps 60 --warm 24 --modes timed,zoom --timeout 650 $extras
+              done
+              ;;
+          esac
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7

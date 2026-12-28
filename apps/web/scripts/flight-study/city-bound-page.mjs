@@ -1,12 +1,11 @@
 // Serialised into the real renderer fixture before Babylon starts. This is
 // a destructive rendering experiment only inside that diagnostic tab.
 // The proof pass always leaves the game's drawings on the original target.
-export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,references=[]}={}){
-  const fabric=family==='WALL_FABRIC'
+export function cityBound({family='WALL_PANES',arms=['proof'],timer=false}={}){
   const check=(ok,message)=>{if(!ok)throw Error(message)}
   const flag=(source,key)=>new RegExp('^\\s*#define\\s+'+key+'(?:[ \\t]+1)?[ \\t]*\\r?$','m').test(source)
   function selected(source){
-    return [fabric?'WALL_PANES':family,'THIN_INSTANCES','LUMEN','CITY_OPAQUE'].every(k=>flag(source,k))
+    return [family,'THIN_INSTANCES','LUMEN','CITY_OPAQUE'].every(k=>flag(source,k))
   }
   function variants(vs,fs,outputs){
     check(selected(vs)&&selected(fs),'Wrong city program')
@@ -54,25 +53,12 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       if(!x&&y)added++
       if(a.depth[i]!==b.depth[i])depth++
     }
-    if(!fabric)return {covered,missing,added,depth}
-    const changed=[0,0,0,0],max=[0,0,0,0]
-    for(const [j,u] of a.channels.entries()){
-      const v=b.channels[j]
-      check(u.length===v.length&&u.length===4*a.depth.length,'Incomplete color target')
-      for(let i=0;i<u.length;i++){
-        check(Number.isFinite(u[i]+v[i]),'Non-finite color data')
-        if(!Object.is(u[i],v[i]))changed[j]++
-        max[j]=Math.max(max[j],Math.abs(u[i]-v[i]))
-      }
-    }
-    return {covered,missing,added,depth,changed,max}
+    return {covered,missing,added,depth}
   }
   if(typeof window==='undefined')return {selected,variants,compare}
   const result=window.__cityBound={family,arms,programs:[],proof:[],errors:[],pending:0,queries:[],disjoint:0}
   const fail=e=>{if(result.errors.length<8)result.errors.push(String(e.stack||e).slice(0,1800))}
   const shaders=new WeakMap(),linked=new WeakMap(),programs=new WeakMap(),types=new WeakMap()
-  const fullWalls=new Set()
-  const specialized=new WeakSet()
   const api=WebGL2RenderingContext.prototype
   const source=api.shaderSource,attach=api.attachShader
   const create=api.createShader
@@ -91,10 +77,6 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       const pair=linked.get(p)??{}
       pair[types.get(s)===this.VERTEX_SHADER?'vs':'fs']=text
       linked.set(p,pair)
-      if(fabric&&pair.vs&&pair.fs){
-        if(flag(pair.fs,'WALL_FABRIC'))specialized.add(p)
-        else fullWalls.add(pair)
-      }
     }
     return attach.apply(this,arguments)
   }
@@ -207,31 +189,6 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       }
       const info={vs,fs,attributes:attrs(stock),outputs}
       result.programs.push(info)
-      if(fabric){
-        // Both sources are supplied by the running release. The first
-        // scratch slot uses the actual bound wall. The others freshly link
-        // the general and specialized materials against this exact VAO.
-        const canonical=s=>s.replace(/^\s*#define[ \t]+WALL_FABRIC\b[^\n]*/gm,'').replace(/\s+/g,'')
-        // The road wrapper aliases its own function inside general fragment
-        // code. That local define is absent by construction in the subset.
-        const flags=s=>s.split('\n').filter(l=>/^#define /.test(l)&&!/^#define (WALL_FABRIC|CUSTOM_|lumenSkin cityRoadSkin$)/.test(l)).join('\n')
-        // The low camera can see only eligible walls. In that case admit
-        // a general material captured on the high pass of the exact same
-        // release, and only with byte-identical live specialized sources.
-        const same=references.find(p=>p.vs===vs&&p.fs===fs&&p.general)
-        if(same)fullWalls.add({vs:same.fullVertex,fs:same.general})
-        const reference=[...fullWalls].find(p=>p.vs&&canonical(p.vs)===canonical(vs)&&flags(p.fs)===flags(fs))
-        if(!reference)info.references=[...fullWalls].map(p=>({vs:p.vs,flags:flags(p.fs)}))
-        check(reference&&flag(fs,'WALL_FABRIC')&&reference.fs.length>fs.length,
-          'Missing identical vertex shader and full material for the same features')
-        info.general=reference.fs
-        info.fullVertex=reference.vs
-        const general=twin(stock,reference.vs,reference.fs,true)
-        const candidate=twin(stock,vs,fs,true)
-        const set={general,candidate,choices:[general,candidate]}
-        programs.set(stock,set)
-        return set
-      }
       const {vertex,lean,flat}=variants(vs,fs,outputs)
       const a=twin(stock,vs,flat,true),b=twin(stock,vertex,lean,false)
       info.positionOnly=b.inputs
@@ -317,21 +274,13 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
         return slots.map(({fbo,map})=>{
           const meta=new Uint8Array(w*h*4),data=new Uint8Array(w*h*4)
           gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fbo)
-          const channels=[]
-          if(fabric)for(let i=0;i<3;i++){
-            const out=i===0?new Float32Array(w*h*4):new Uint8Array(w*h*4)
-            gl.readBuffer(gl.COLOR_ATTACHMENT0+i)
-            gl.readPixels(0,0,w,h,gl.RGBA,i===0?gl.FLOAT:gl.UNSIGNED_BYTE,out)
-            channels.push(out)
-          }
           gl.readBuffer(gl.COLOR_ATTACHMENT3)
           gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,meta)
-          if(fabric)channels.push(meta)
           gl.bindFramebuffer(gl.FRAMEBUFFER,read.fbo)
           gl.bindTexture(gl.TEXTURE_2D,map)
           gl.drawArrays(gl.TRIANGLES,0,3)
           gl.readPixels(0,0,w,h,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,data)
-          return {meta,depth:new Uint32Array(data.buffer),channels}
+          return {meta,depth:new Uint32Array(data.buffer)}
         })
       }finally{
         for(const k of pause)gl.enable(k)
@@ -363,7 +312,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
         if(depth[j]<1)hitDepth++
       }
       const summary={index:current.index,mode:current.mode,depth:current.proof,w,h,bits,
-        calls:current.calls,indices:current.indices,hitDepth,...(fabric?{general:flat,relinked:lean}:{flat,lean})}
+        calls:current.calls,indices:current.indices,hitDepth,flat,lean}
       result.proof.push(summary)
       check(!gl.getError(),'GL error during proof')
       if(current.proof==='clear')check(hitDepth>0&&hitDepth===flat.covered,'Clear-depth control failed')
@@ -396,8 +345,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
       gl[key]=function(){close();return original.apply(gl,arguments)}
     }
     gl.drawElementsInstanced=function(...args){
-      if(!current||result.errors.length||!lumen.drawing||engine._currentRenderTarget!==lumen.targets?.main||!linked.has(active)||
-        fabric&&!specialized.has(active)){
+      if(!current||result.errors.length||!lumen.drawing||engine._currentRenderTarget!==lumen.targets?.main||!linked.has(active)){
         close()
         return raw(...args)
       }
@@ -430,7 +378,7 @@ export function cityBound({family='WALL_PANES',arms=['proof'],timer=false,refere
           gl.beginQuery(ext.TIME_ELAPSED_EXT,q)
           current.spans++
         }
-        if(arm==='flat'||arm==='lean'||arm==='general'||arm==='candidate'){
+        if(arm==='flat'||arm==='lean'){
           activate(set[arm])
           current.switched++
         }else if(arm==='stock')use(stock)

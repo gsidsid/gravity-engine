@@ -54,7 +54,6 @@ export const readStock = String.raw`
       layer=${L.concrete};
       scale=.86;
       finishMix=.96;
-    #ifndef WALL_FABRIC
     }else if(stock>=76 && stock<=79){
       // Traffic lanes, white lines, pedestrian strips, and cast iron or
       // brass fittings share a mesh. Avoid a common enamel response.
@@ -66,7 +65,6 @@ export const readStock = String.raw`
       }else{
         layer=${L.steel}; scale=.19; metal=.76; finishMix=.29;
       }
-    #endif
     }else{
       finishMix=stock==64?.32:stock==68?.58:.41;
     }
@@ -97,7 +95,6 @@ export const finishStock = String.raw`
     float variation=finishMix*(skin.rough-.5);
     rough=clamp(stockRough+.4*variation+.11*ridges+.055*stain,.055,.984);
     albedo*=1.+.069*ridges+.12*stain*finishMix;
-    #ifndef WALL_FABRIC
     if(stock>=76 && stock<=79 && n.y>.76){
       int coat=stock;
       float coating=stockRough,span=pixel,brightness=1.,depression=1.,surface=rough;
@@ -108,7 +105,6 @@ export const finishStock = String.raw`
       ao*=depression;
       bump+=vec3(slope.x,0.,slope.y);
     }
-    #endif
   }
 #endif
 `
