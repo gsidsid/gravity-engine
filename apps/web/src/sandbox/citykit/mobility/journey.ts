@@ -5,7 +5,9 @@ import { railway } from './metro.ts'
 import { blockPlan, type Block, type Landing } from './doorways.ts'
 import { acrossCourt, crossLink, returnWalk, duration, type Leg } from './footsteps.ts'
 import { ridePlanner, type Access, type Boarding } from './serviceRoute.ts'
-import { Queue } from './interchanges.ts'
+import { Queue, location } from './interchanges.ts'
+import { roofTaxi, type RoofTaxi } from './roofTaxi.ts'
+import { airJourney, boardingHall } from './boardingHall.ts'
 
 export type { Leg } from './footsteps'
 export type Destination=number|'port'
@@ -31,7 +33,7 @@ function describe(from:Destination,to:Destination,legs:Leg[]):Journey{
 
 /** Build on demand, outside the drawing loop. Numbers are chart address
  * indices, including packed continuations. 'port' is the P1 arrivals
- * island. A superseded lease or disconnected entrance has no journey. */
+ * platform. A superseded lease or disconnected entrance has no journey. */
 export function commuter(raw:Capital){
   const city=streetPlan(raw)
   const rail=railway(city),ride=ridePlanner(city,rail)
@@ -123,6 +125,20 @@ export function commuter(raw:Capital){
     const legs=(choices.size&&exits.size?ride(choices,exits,direct?.cost):undefined)??direct?.legs
     if(legs)return describe(from,to,legs)
   }
-  return {city,rail,block,door,journey}
+  // Keep the relief index lazy. Ordinary commuters do not pay for
+  // surveying every roof or checking aircraft approach corridors.
+  function charter(address:number):(Journey & {taxi:RoofTaxi})|undefined{
+    const taxi=roofTaxi(city,address)
+    if(!taxi)return
+    const origin=door(address)
+    if(!origin)return
+    const here=location(origin.block.w,...origin.at.point)
+    const legs=airJourney(city,rail.stops[0].at,here,taxi)
+    if(legs)return {...describe(address,'port',legs),taxi}
+  }
+  function stand(id:string,outbound=false){
+    return boardingHall(city,rail.stops[0].at,id,outbound)
+  }
+  return {city,rail,block,door,journey,charter,stand}
 }
 export type Commuter=ReturnType<typeof commuter>

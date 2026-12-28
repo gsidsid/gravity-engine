@@ -10,9 +10,9 @@ import type { Mode } from './metro'
  * above sea level. A reservation is a pair of stops, never a tube mesh
  * or a traversable line through the structures between them. */
 export type Leg = {
-  mode:'walk'|'bridge'|'lift'|'rack'|'tram'|'transfer'|Mode
+  mode:'walk'|'bridge'|'lift'|'rack'|'tram'|'transfer'|'liftcraft'|Mode
   path:Position[]
-  geometry:'apron'|'structure'|'reservation'
+  geometry:'apron'|'structure'|'reservation'|'flight'
   seconds:number
   metres:number
   ward?:number

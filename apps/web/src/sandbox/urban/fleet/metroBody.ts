@@ -2,6 +2,8 @@ import type { V } from '../../vessel/geometry'
 import { label } from '../../port/legends'
 import { plate } from './bodyworkShell'
 import { windowWell } from '../../citykit/rail/expressGlass'
+import { doorStation } from '../../citykit/rail/expressDoors'
+import { boarding as jamb, cabinSides, movingLeaf } from '../../citykit/rail/expressVestibule'
 import {
   type Metro, boot, brushed, coal, cover, hands, nickel, safety, steel,
 } from './metroStock'
@@ -12,16 +14,20 @@ import {
 function boarding(m: Metro, x: number, s: number) {
   const { t, mid, fine } = m
   const at = (u: number, h: number, d: number): V => [x+u,h,s*d]
-  cover(m,coal,at(0,2.701,2.384),2.314,2.951,0.288,0.121)
-  t.box(brushed,at(0,1.302,2.519),[2.202,0.096,0.407],mid ? 0.02 : 0)
-  t.box(boot,at(0,2.713,2.57),[0.036,2.763,0.104])
-  for (const q of hands) {
-    const u = q*0.524
-    cover(m,m.trim,at(u,2.713,2.536),1.027,2.752,0.137,0.071)
-    windowWell(m,at(u,3.061,2.606),[s,0,0],0.732,m.ice ? 1.067 : 1.308,0.089,false,true)
-    t.box(m.stripe,at(u,1.594,2.611),[0.919,0.117,0.053])
-    t.box(coal,at(q*1.087,2.684,2.547),[0.079,2.707,0.141])
-    t.box(m.lamp,at(q*1.087,3.613,2.613),[0.039,0.461,0.031])
+  jamb(m,x,s)
+  for (const q of hands) movingLeaf(m,q,()=>{
+    const u=q*.524, h=m.ice?1.067:1.308
+    cover(m,m.trim,at(u,2.683,2.581),1.027,2.597,.051,.071)
+    t.box(boot,at(q*.012,2.687,2.571),[.023,2.586,.066])
+    // The inner pressing and inspection window move with the outside
+    // bezel. At full stroke they clear every stationary flange.
+    cover(m,coal,at(u,3.061,2.556),.825,h+.084,.04,.093)
+    cover(m,m.beamCoat,at(u,3.061,2.537),.733,h,.024,.087)
+    t.box(m.stripe,at(u,1.739,2.548),[.912,.146,.034])
+    windowWell(m,at(u,3.061,2.606),[s,0,0],.732,h,.089,false,true)
+    t.box(m.stripe,at(u,1.594,2.611),[.919,.117,.053])
+    if(q===-s)plate(m,label.warning,at(u,1.951,2.637),.508,.126,.074,[s,0,0])
+    else if(mid)plate(m,label.release,at(u,1.95,2.637),.493,.121,.041,[s,0,0])
     // The strike stays flush below the glass. A guarded push button is
     // reachable at 920 mm over the threshold on both sides of the seal.
     const button=q*.207
@@ -29,28 +35,17 @@ function boarding(m: Metro, x: number, s: number) {
     t.box(boot,at(button,2.211,2.612),[.212,.258,.057])
     t.pipe(safety,at(button,2.269,2.634),at(button,2.269,2.662),.078,fine?20:mid?12:7)
     t.box(m.stripe,at(q*.767,2.203,2.611),[.296,.052,.046])
-    if(!mid)continue
+    if(!mid)return
     t.pipe(boot,at(button,2.269,2.656),at(button,2.269,2.684),.047,fine?20:10)
     t.box(m.lamp,at(button,2.271,2.686),[.04,.012,.013])
-    t.box(brushed,at(q*1.086,2.112,2.616),[.055,.723,.036])
-    t.box(coal,at(u,1.416,2.615),[.804,.045,.046])
-    if(!fine)continue
+    t.box(coal,at(u,1.436,2.615),[.804,.045,.046])
+    if(!fine)return
     for (const hand of hands) {
       const z = u+.359*hand
       t.pipe(brushed,at(z,1.952,2.624),at(z,1.952,2.651),.026,8)
       t.pipe(boot,at(z,1.952,2.649),at(z,1.952,2.654),.012,6)
     }
-    for(const y of [1.936,2.293])
-      t.box(steel,at(q*1.087,y,2.639),[.041,.091,.024])
-  }
-  cover(m,m.skin,at(0,4.161,2.494),2.384,.274,.299,.076)
-  t.box(steel,at(0,4.109,2.637),[1.892,.11,.055])
-  t.box(m.lamp,at(0,4.103,2.664),[1.773,.041,.033])
-  plate(m,label.warning,at(-s*.524,1.951,2.637),.508,.126,.074,[s,0,0])
-  if (!mid) return
-  plate(m,label.release,at(s*.524,1.95,2.637),.493,.121,.041,[s,0,0])
-  // Anti-slip inserts stay below the tread datum of the surveyed sill.
-  for (let i=-4;i<=4;i++) t.box(steel,at(i*.208,1.324,2.713),[.149,.027,.018])
+  })
 }
 
 function bay(m: Metro, s: number, start: number, end: number, count: number, driving = false) {
@@ -66,8 +61,8 @@ function bay(m: Metro, s: number, start: number, end: number, count: number, dri
     if (dry) {
       // Side intake screens and deep eyebrow, keeping the lower third
       // of the glass clear of the external load rails.
-      cover(m,m.trim,at(0,3.877,2.429),pitch-0.029,0.23,0.523,0.067)
-      t.box(m.beamCoat,at((pitch-0.061)/2,3.043,2.381),[0.133,2.059,0.303])
+      cover(m,m.trim,at(0,3.877,2.324),pitch-0.029,0.23,0.377,0.067)
+      t.box(m.beamCoat,at((pitch-0.061)/2,3.043,2.357),[0.133,2.059,0.281])
       if (mid) {
         t.box(coal,at(0,2.246,2.334),[width+0.143,0.18,0.234])
         t.box(brushed,at(0,2.253,2.452),[width,0.024,0.044])
@@ -94,23 +89,14 @@ function bay(m: Metro, s: number, start: number, end: number, count: number, dri
 
 function body(m: Metro) {
   const { t, cab, dry, ice, mid, fine } = m
-  // A longitudinal spine with a step back at the true glazing plane.
-  // Both cast end shoulders keep their 45-degree return in the far batch.
-  t.loft(m.skin,[
-    [-10.068,0.368,2.198,0.117],[-9.851,0.427,2.421,0.116],
-    [9.811,0.427,2.421,0.116],[10.071,0.357,2.193,0.117],
-  ],[0,1.708,0])
-  t.loft(m.beamCoat,[
-    [-10.041,1.137,2.117,0.088],[-9.843,1.19,2.251,0.105],
-    [9.827,1.19,2.251,0.105],[10.044,1.124,2.106,0.088],
-  ],[0,3.059,0])
+  cabinSides(m)
   t.loft(m.skin,[
     [-10.109,0.226,2.193,0.122],[-9.862,0.318,2.459,0.136],
     [9.783,0.318,2.459,0.136],[10.089,0.251,2.184,0.142],
   ],[0,4.284,0])
 
   for (const s of hands) {
-    for (const x of [-5.324,5.324]) boarding(m,x,s)
+    for (const x of [-doorStation,doorStation]) boarding(m,x,s)
     bay(m,s,-9.773,-6.597,dry ? 1 : 2)
     bay(m,s,-4.041,4.041,ice ? 5 : dry ? 4 : 3)
     bay(m,s,6.597,9.688,cab ? 1 : dry ? 1 : 2,cab)

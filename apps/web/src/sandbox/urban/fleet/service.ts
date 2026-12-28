@@ -4,6 +4,7 @@ import type { Route } from '../../citykit/mobility/lines'
 import type { PortRail } from '../../citykit/mobility/portway'
 import { bayPlaten } from '../../citykit/interline/bay'
 import { roadDemand, roadLot } from '../../citykit/mobility/trafficPaint'
+import { doorDemand } from '../../citykit/rail/expressDoors'
 import type { Eye, Facilities } from '../../metropolis/intercity'
 import { webOf } from '../../light/web'
 import { advance } from '../../view/slices'
@@ -27,6 +28,8 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   hardware: Facilities, model: number, level: Level) {
   const g = new Works()
   const road = model<saloon
+  const coach = model===cab || model===saloon
+  const driven = road || coach
   const lift = model>=platen && model<truck
   const name = lift ? 'lift tray' : road ? 'road' : model===truck ? 'bogie' : 'metro'
   if (lift) bayPlaten(g,theme,level,model-platen+1)
@@ -44,7 +47,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   const lot = road ? roadLot(theme,model) : 0
   let count=0, capacity=level===2 ? 4 : level===1 ? 12 : 24
   let matrices=new Float32Array(capacity*16)
-  let phase=new Float32Array(road ? capacity*4 : 0)
+  let phase=new Float32Array(driven ? capacity*4 : 0)
   let demand=new Float32Array(phase.length)
   // Follow only nearby movers in the ray scene. Use the same distant
   // silhouette for every visual detail so an approaching cab does not
@@ -59,13 +62,13 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   }
   function bind() {
     mesh.thinInstanceSetBuffer('matrix',matrices,16,false)
-    if(road) {
+    if(driven) {
       mesh.thinInstanceSetBuffer('motorPhase',phase,4,false)
       mesh.thinInstanceSetBuffer('motorDemand',demand,4,false)
     }
   }
   bind()
-  function submit(line: Alignment, p: Run) {
+  function submit(line: Alignment, p: Run, opening=0) {
     if (count===capacity) {
       // Density depends on the number of lines in view. Grow the pool
       // when required rather than cutting a consist off halfway.
@@ -73,7 +76,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       const expanded=new Float32Array(capacity*16)
       expanded.set(matrices)
       matrices=expanded
-      if (road) {
+      if (driven) {
         const wheels=new Float32Array(capacity*4), lamps=new Float32Array(capacity*4)
         wheels.set(phase)
         lamps.set(demand)
@@ -88,6 +91,11 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       phase[j]=phase[j+1]=(p.wheel/radius)%tau
       demand[j]=track
       demand[j+3]=roadDemand(lot,p.number,p.brake)
+    } else if(coach) {
+      // Reverse the local boarding side on the opposite driving cab.
+      // A negative track selects the door linkage. Leave lot zero clear.
+      phase[count*4]=opening*p.facing
+      demand[count*4]=-1
     }
     count++
   }
@@ -98,7 +106,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     mesh.thinInstanceCount=count
     if(count) {
       mesh.thinInstanceBufferUpdated('matrix')
-      if (road) {
+      if (driven) {
         mesh.thinInstanceBufferUpdated('motorPhase')
         mesh.thinInstanceBufferUpdated('motorDemand')
       }
@@ -145,6 +153,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
   let pending: ReturnType<typeof commission> | undefined
   let wanted=-1, next:Level=0, priority=Infinity
   let active:Alignment, view:Eye
+  let opening=0
   const draw=(p:Run)=>{
     const {model}=p
     const lift=model>=platen && model<truck, rail=!lift && model>=saloon
@@ -174,7 +183,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
       }
     }
     const batch=choices[detail] ?? choices[1] ?? choices[0]
-    batch.submit(active,p)
+    batch.submit(active,p,opening)
     if (d<186**2) lighting?.submit(active,p,d)
   }
   return {
@@ -205,7 +214,9 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
           const y=plan.grade.y(at)+train.level+2.7
           const d=(eye.x-x)**2+(eye.y-y)**2+(eye.z-z)**2
           if (d>railSight**2 || (d>108**2 && !streets.visible(x,y,z,48))) continue
+          opening=doorDemand(train,time,plan.line===express)
           train.sample(time,Math.min(0,train.first-44),line.length,draw,draw)
+          opening=0
         }
       }
       if(wanted>=0 && !pending) pending=commission(wanted,next)

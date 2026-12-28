@@ -1,6 +1,7 @@
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
 import { expressPane, expressView } from '../citykit/rail/expressGlassShader'
+import { plugLift, plugStroke } from '../citykit/rail/expressDoors'
 // Vehicle-specific optical finishes share the port's existing metal draw.
 // Negative V bands clamp base diffuse/specular to unmarked cell zero. Their
 // fractional coordinates are the panel's own UVs, so wear, layers and
@@ -217,6 +218,16 @@ export const rotateDrive = String.raw`
     motorLights=motorDemand.zw;
   #endif
   #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+    #ifdef PORT_FACE
+      // Signed leaf travel is charted separately from the paint and
+      // glazing bands. A cab facing the other way gets the opposite
+      // phase. Its stored transverse coordinate is minus shop Z.
+      if(motorDemand.x<-.5&&abs(portFace.y)==.375&&positionUpdated.x*motorPhase.x<0.){
+        float stroke=abs(motorPhase.x);
+        positionUpdated.x+=sign(positionUpdated.x)*${plugLift}*smoothstep(0.,.16,stroke);
+        positionUpdated.z+=sign(portFace.y)*${plugStroke}*smoothstep(.16,1.,stroke);
+      }
+    #endif
     if (uv.y < -84.) {
       vec2 centre=vec2(uv.x*4.,-90.-uv.y);
       float a=positionUpdated.x<0.?-motorDemand.x:motorDemand.y;
