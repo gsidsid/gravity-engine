@@ -7,7 +7,10 @@ export function raySource(text, mode) {
     if (text.split(marker).length !== 2) fail(marker)
     text = text.replace(marker, () => replacement)
   }
-  const walk = 'bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){'
+  // In the layered city path the older five-argument entry is only
+  // a wrapper. Instrument the body that owns the actual traversal.
+  const layered = 'bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit,float layer){'
+  const walk = text.includes(layered)?layered:'bool walk(int root,vec3 o,vec3 d,bool any,inout Hit hit){'
   const nearby = 'bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){'
   const main = 'void main(){'
   if (!text.includes(walk) || !text.includes(nearby)) fail(walk)

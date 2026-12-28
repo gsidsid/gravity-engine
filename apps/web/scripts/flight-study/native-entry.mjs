@@ -232,7 +232,7 @@ export function courseEvidence({route,before,frames,start,errors}){
     minClearanceM:Math.min(...rows.map(f=>f.clearance))}
 }
 
-async function run(page,url,site,warm,timeout,restoreOnly){
+export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,onDone}={}){
   const query=queries[site],errors=[],fail=e=>errors.push(String(e).slice(0,400))
   page.on('pageerror',fail)
   page.on('console',m=>{if(m.type()==='error'||/INVALID_|CONTEXT_LOST_WEBGL/i.test(m.text()))fail(m.text())})
@@ -261,6 +261,7 @@ async function run(page,url,site,warm,timeout,restoreOnly){
     await until('armed')
     if(!restoreOnly){
       await page.mouse.move(...await page.evaluate(()=>[innerWidth/2,innerHeight/2]))
+      if(onArmed)await onArmed()
       await page.keyboard.press('KeyP')
       const base=performance.now()
       for(const [fraction,dy] of [[.15,160],[.55,-160]]){
@@ -268,6 +269,7 @@ async function run(page,url,site,warm,timeout,restoreOnly){
         await page.mouse.wheel(0,dy)
       }
       await until('done')
+      if(onDone)await onDone()
     }
   }catch(e){fail(e)}
   const data=await page.evaluate(()=>window.__live).catch(fail)
@@ -319,7 +321,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     save('host',{cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
       version:browser.version(),args,build,site,viewport,options:v,warm,duration:restoreOnly?0:duration})
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
-    const log=await run(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly)
+    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly)
     save(restoreOnly?'restore':'entry',log)
     console.log(site,JSON.stringify({mode:log.mode,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
       wall:log.wall,observerMs:log.observerMs,plans:log.planSummary}))

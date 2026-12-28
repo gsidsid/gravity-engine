@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {runRoutes} from './route.mjs'
-import {studyRays} from './ray-study-page.mjs'
+import {studyRays,rayDifference} from './ray-study-page.mjs'
 import {raySource} from './ray-study-source.mjs'
 
 export function rayResults(logs,data,options) {
@@ -30,19 +30,32 @@ export function rayResults(logs,data,options) {
       }
       const expected=arms.filter(a=>a!=='open'||r.roots[0]<0)
       if(expected.join()!==r.arms.map(a=>a.mode).join())errors.push('Unmatched arms '+label)
+      const exact=a=>a?.length===3&&a.every(n=>n===0)
+      const checks=r.controls
+      const verified=checks?.sameSources&&checks.uniforms>0&&['stock','shared','fresh'].every(k=>{
+        const w=checks[k]
+        return w?.exact&&exact(w.delta)&&exact(w.repeat)&&
+          (k==='stock'||w.count===checks.uniforms&&w.mismatches?.length===0)
+      })
+      if(!verified)errors.push('Ray identity not established '+label)
       const row={pose:label,phase:r.phase,issues:f.issues,roots:r.roots,valid:r.valid,ship:r.ship,
-        counts:r.arms.find(a=>a.mode==='census')?.counts,results:{}}
+        verified:!!verified,counts:r.arms.find(a=>a.mode==='census')?.counts,results:{}}
       rows.push(row)
       for(const a of r.arms){
         if(a.error||['census','broken'].includes(a.mode))continue
+        const destructive=['no-bvh','no-screen'].includes(a.mode)
+        if(!destructive&&(!verified||!exact(a.delta)||!exact(a.repeat))){
+          errors.push('Unverified exact arm '+a.mode+' '+label)
+          continue
+        }
         const valid=a.rounds.length===rounds&&a.rounds.every(round=>
           ['0110','1001'].includes(round.map(s=>s.trial).join(''))&&round.every(s=>Number.isFinite(s.wallMs)&&
           (!timer||Number.isFinite(s.gpuMs)&&s.gpuMs>=0)))
         if(!valid){errors.push('Incomplete ray samples '+label+' '+a.mode);continue}
         const pairs=key=>a.rounds.map(round=>{
           const avg=arm=>round.filter(s=>s.trial===arm).reduce((sum,s)=>sum+s[key],0)*.5
-          const clone=avg(0),trial=avg(1)
-          return {clone,trial,saved:clone-trial}
+          const stock=avg(0),trial=avg(1)
+          return {stock,trial,saved:stock-trial}
         })
         row.results[a.mode]={delta:a.delta,gpu:timer?pairs('gpuMs'):null,wall:pairs('wallMs')}
       }
@@ -72,13 +85,13 @@ async function main(){
   mkdirSync(out)
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:options.build},preview:{host:'127.0.0.1',port:0}})
-  const report={options,args,errors:[],scope:'One ray stage, paired replays with all release inputs fixed for each pose. The GPU query encloses only the draw. Wall time includes a one-pixel blocking read. Full float comparisons bracket each trial and stock restoration. No-BVH and no-screen intentionally change lighting. No frame-rate inference.'}
+  const report={options,args,errors:[],scope:'One ray stage versus the actual stock program with all release inputs fixed per pose. The GPU query encloses only the draw. Wall time includes a one-pixel blocking read. Full float comparisons bracket each trial and stock restoration. Unverified poses retain only destructive ceiling diagnostics. No-BVH and no-screen intentionally change lighting. No frame-rate inference.'}
   let browser
   try {
     browser=await chromium.launch({channel:v.channel??'chromium',args})
     report.version=browser.version()
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
-    await page.addInitScript({content:'('+studyRays+')('+JSON.stringify({at,rounds,arms})+','+raySource+')'})
+    await page.addInitScript({content:'('+studyRays+')('+JSON.stringify({at,rounds,arms})+','+raySource+','+rayDifference+')'})
     const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,
       site,modes,steps,warm,rate:steps/4,lowStreet:v.lowStreet,timeout:Number(v.timeout??480)*1000,settle:true})
     report.poses=logs.map(l=>({gpu:l.gpu,mode:l.mode,errors:l.errors,issues:l.issues,
@@ -94,7 +107,7 @@ async function main(){
       const saved=Object.fromEntries(Object.entries(r.results).map(([k,res])=>
         [k,(res.gpu??res.wall).map(s=>Math.round(s.saved*1000)/1000)]))
       console.log(JSON.stringify({pose:r.pose,phase:r.phase,valid:r.valid,ship:r.ship,
-        counts:r.counts,clock:report.data.timer?'gpu':'wall',saved}))
+        verified:r.verified,counts:r.counts,clock:report.data.timer?'gpu':'wall',saved}))
     }
     if(report.errors.length){console.error(report.errors.slice(0,10));process.exitCode=1}
   }

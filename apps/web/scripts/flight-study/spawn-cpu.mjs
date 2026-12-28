@@ -11,7 +11,7 @@ import {assetReader,spawnProfile} from './spawn-cpu-report.mjs'
 // Chrome tracing is browser-wide. Retain only the two marks, thread
 // metadata and top-level task spans. The reader requires the exact PID
 // and TID carrying both marks and rejects any other thread.
-async function taskTrace(browser){
+export async function taskTrace(browser,threads=false){
   const session=await browser.newBrowserCDPSession(),events=[]
   let dropped=false
   const complete=new Promise(resolve=>session.on('Tracing.tracingComplete',e=>{
@@ -21,9 +21,9 @@ async function taskTrace(browser){
   session.on('Tracing.dataCollected',({value})=>{
     for(const e of value){
       const {name,ph,pid,tid,ts,dur,tdur}=e
-      if(name==='thread_name'&&e.args?.name==='CrRendererMain')
+      if(name==='thread_name'&&(threads||e.args?.name==='CrRendererMain'))
         events.push({name,pid,tid,thread:e.args.name})
-      else if(name==='flight-cpu-start'||name==='flight-cpu-stop'||
+      else if(name==='flight-cpu-start'||name==='flight-cpu-stop'||threads&&name.startsWith('flight-worker-')||
           ph==='X'&&/^(?:ThreadControllerImpl::)?RunTask$/.test(name))
         events.push({name,pid,tid,ts,dur,tdur})
     }

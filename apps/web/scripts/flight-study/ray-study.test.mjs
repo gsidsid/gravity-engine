@@ -6,7 +6,7 @@ import {Process} from '@babylonjs/core/Engines/Processors/shaderProcessor.js'
 import {WebGL2ShaderProcessor} from '@babylonjs/core/Engines/WebGL/webGL2ShaderProcessors.js'
 import {raySource} from './ray-study-source.mjs'
 import {rayResults} from './ray-study.mjs'
-import {studyRays} from './ray-study-page.mjs'
+import {studyRays,rayDifference} from './ray-study-page.mjs'
 
 test('every arm uses unique anchors in the real WebGL2 fragment',async()=>{
   const server=await createServer({configFile:false,appType:'custom',logLevel:'error',
@@ -24,6 +24,8 @@ test('every arm uses unique anchors in the real WebGL2 fragment',async()=>{
         assert.notEqual(changed,original)
         assert.equal(changed.match(/void main\(\)\{/g)?.length,1)
         assert.equal(changed.match(/{/g).length,changed.match(/}/g).length)
+        if(mode==='no-bvh')assert.ok(changed.indexOf('return hit.solid>=0;')<changed.indexOf('int stack[40]'))
+        if(mode==='census')assert.ok(changed.indexOf('highp vec4 queries_')<changed.indexOf('queries_.x+=1.'))
         if(!['gate','reuse','open','census'].includes(mode))continue
         assert.ok(changed.indexOf('if(!(ta<FAR||tb<FAR))')<changed.indexOf('int stack[40]'))
         assert.ok(changed.includes('if(both_)stack[top++]=pending_;'))
@@ -41,6 +43,22 @@ test('every arm uses unique anchors in the real WebGL2 fragment',async()=>{
     }
     assert.equal(typeof runInNewContext('('+studyRays+')'),'function')
   } finally { await server.close() }
+})
+
+test('identity evidence retains signed zeros, ship membership and changed paths by channel',()=>{
+  const ref=Array.from({length:3},()=>new Float32Array(8))
+  ref[2][6]=-6
+  const observed=ref.map(a=>a.slice())
+  const details={}
+  observed[0][2]=-0
+  observed[2][7]=1
+  assert.deepEqual(rayDifference(ref,observed,2,details),[1,0,1])
+  assert.equal(details[0].zeroSign,1)
+  assert.deepEqual(details[0].examples[0].bits,[0,2147483648])
+  assert.equal(details[2].ship,1)
+  assert.deepEqual(details[2].channels,[0,0,0,1])
+  assert.equal(details[2].worst.x,1)
+  assert.equal(details[2].worst.y,0)
 })
 
 test('root miss retains the current hit, ties visit left first, and a sibling consumes one stack entry',()=>{
@@ -63,16 +81,21 @@ test('same-pose validation rejects absent, stale, partial and disjoint samples',
   const make=()=>{
     const pose={whole:true,tiles:{covered:true},active:true,lighting:true,low:true,phase:18,render:[320,180],output:[320,180]}
     const logs=[{errors:[],mode:'timed',done:true,settle:true,gpu:'Apple',frames:[null,pose]}]
-    const arms=['control','gate'].map(mode=>({mode,rounds:[[0,1,1,0].map(trial=>({trial,gpuMs:3-trial,wallMs:4-trial}))]}))
-    const frame={mode:'timed',index:1,valid:100,roots:[1,0,3,1],size:[160,90],number:50,phase:2,restored:true,arms}
+    const success=()=>({delta:[0,0,0],repeat:[0,0,0],exact:true,count:8,mismatches:[]})
+    const controls={sameSources:true,uniforms:8,stock:success(),shared:success(),fresh:success()}
+    const arms=['control','gate'].map(mode=>({mode,...success(),rounds:[[0,1,1,0].map(trial=>({trial,gpuMs:3-trial,wallMs:4-trial}))]}))
+    const frame={mode:'timed',index:1,valid:100,roots:[1,0,3,1],size:[160,90],number:50,phase:2,restored:true,controls,arms}
     const data={timer:true,matched:1,frames:[frame],errors:[]}
     return {frame,data,measure:()=>rayResults(logs,data,input)}
   }
   const {measure}=make()
   assert.deepEqual(measure().errors,[])
-  assert.deepEqual(measure().rows[0].results.gate.gpu,[{clone:3,trial:2,saved:1}])
+  assert.deepEqual(measure().rows[0].results.gate.gpu,[{stock:3,trial:2,saved:1}])
   for(const breakIt of [o=>o.frame.number++,o=>o.frame.size[0]++,o=>o.frame.arms.pop(),
     o=>o.frame.roots[0]=-1,o=>o.frame.restored=false,o=>o.data.disjoint=true,
+    o=>o.frame.controls.fresh.delta[1]++,o=>o.frame.controls.shared.repeat[2]++,
+    o=>o.frame.controls.shared.mismatches.push({name:'roots'}),o=>o.frame.controls.sameSources=false,
+    o=>o.frame.arms[1].delta[0]++,o=>o.frame.arms[1].repeat[1]++,
     o=>o.data.pending=1,o=>o.frame.arms[0].rounds[0][0].trial=1]){
     const state=make()
     breakIt(state)
