@@ -1,4 +1,4 @@
-name: Capital kerbflakes study
+name: Capital kerbfolio study
 on:
   workflow_dispatch:
 permissions:
@@ -25,33 +25,101 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 113 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Fixtures
+          run-id: 52267687278
+          name: spaceport
+          path: plates/113
+      - name: Load flight 113 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267687278
+          name: snowport
+          path: plates/113
+      - name: Load flight 113 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267687278
+          name: dustport
+          path: plates/113
+      - name: Load flight 112 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267686686
+          name: spaceport
+          path: plates/112
+      - name: Load flight 112 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267686686
+          name: snowport
+          path: plates/112
+      - name: Load flight 112 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267686686
+          name: dustport
+          path: plates/112
+      - name: Load flight 111 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267523360
+          name: spaceport
+          path: plates/111
+      - name: Load flight 111 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267523360
+          name: snowport
+          path: plates/111
+      - name: Load flight 111 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267523360
+          name: dustport
+          path: plates/111
+      - name: Load flight 110 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267470847
+          name: spaceport
+          path: plates/110
+      - name: Load flight 110 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267470847
+          name: snowport
+          path: plates/110
+      - name: Load flight 110 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52267470847
+          name: dustport
+          path: plates/110
+      - name: Test
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
-      - name: Boards
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/vergefit.mjs 2>&1|tee verge.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/scrapbook.mjs surfaces 2>&1 | tee metadata.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbflakes
+          name: kerbfolio
           retention-days: 2
           path: |
-            *.txt
+            *.jpg
+            metadata.txt
