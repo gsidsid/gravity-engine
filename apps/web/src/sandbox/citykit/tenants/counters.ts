@@ -14,7 +14,7 @@ const left: V=[-1,0,0]
 // of the 506 mm extractor. The lower lip hides the luminous tape from
 // anyone standing directly across the counter, but leaves its pool open.
 function pass(b: Bench) {
-  const {t,at,across,box,pan,stamp,bolt,wear,coat,accent,lamp,lod,fine,ice,dry}=b
+  const {t,at,across,box,pan,bolt,wear,coat,accent,lamp,lod,fine,ice,dry}=b
   const w=dry?2.297:ice?2.06:2.194
   const h=ice?.353:.269
   const level=ice?4.209:dry?4.052:4.134
@@ -53,7 +53,7 @@ function pass(b: Bench) {
   }
   if (!lod) return
   pan(soot,-.28,level+.026,.273,.95,.166,.045,.028)
-  stamp('COLLECT',linen,-.28,level+.026,.2955,.122)
+  for(let i=0;i<9;i++)box(i===0?accent:zinc,-.68+.101*i,level+.027,.296,.067,.095,.013)
   box(seal,.49,level+.02,.273,.452,.144,.039)
   for (let j=0;j<3;j++) {
     const x=.357+j*.128

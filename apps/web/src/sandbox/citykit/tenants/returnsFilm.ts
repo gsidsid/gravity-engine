@@ -100,17 +100,27 @@ void main(){
   // collected silt. The changing corridor uses a ribbed lower privacy ply.
   float rib=abs(fract((q.x+f)/.041)-.5)*.041;
   float haze=family==1.?(1.-smoothstep(.093,.81,bed))*(.136+.096*line(rib,.003,stepUV.x)):0.;
-  // Only the steam cabinet has a cooled outer skin over the hot bath.
-  // Quartz traces clear a viewing strip across the two tap heads. The
-  // haze gathers above each kettle, ending at the actual gasket.
+  // Only the selected dining bays have a rolled lower band. Keep
+  // the view across the table and the open kitchen crystal clear.
+  if(family==5.){
+    float base=1.-smoothstep(.253,.474,bed+.007*streak);
+    float flute=fract((q.x+.017*f)/.036);
+    float lobe=1.-smoothstep(.024,.244,abs(flute-.312));
+    float scale=1.-smoothstep(.003,.02,stepUV.x);
+    haze+=base*(.104+scale*(.143*lobe+.073*line(rib,.003,stepUV.x)));
+    env+=base*scale*lobe*vec3(.026,.031,.033)*(1.-.79*night);
+  }
+  // Frost's hot counter vents beside the low dining window. Heat the
+  // seated and standing sightline. Condensation settles above that band
+  // and by the lower gasket, well away from faces and handles.
   float dew=0.;
   if(ice&&family==2.){
     float tap=abs(origin.x)-.462;
     float mist=smoothstep(.32,1.29,bed+.039*streak);
     float boil=(1.-smoothstep(.13,.52,abs(tap)+.042*grain))*(1.-smoothstep(1.59,2.36,bed));
-    float clearBand=1.-smoothstep(.16,.49,abs(bed-.812)+.033*streak);
+    float clearBand=1.-smoothstep(.389,.694,abs(bed-1.054)+.033*streak);
     float condensation=mist*(.14+.21*boil)+margin*.27+.082*weep;
-    dew=clamp(condensation*(1.-.82*clearBand)+.035*grain+.041*streak,.0,.59);
+    dew=clamp(condensation*(1.-.945*clearBand)+.035*grain+.041*streak,.0,.59);
     if(detail>.04){
       vec2 drops=q*vec2(61.,47.)+offset;
       vec2 cell=floor(drops);
@@ -163,7 +173,7 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme) {
         p.set([x+c*u+s*v,y+bottom+m,z-s*u+c*v],(j+k)*3)
         axis.set([-s,0,-c],(j+k)*3)
         uv.set([a,m,ticket],(j+k)*3)
-        spec.set([w,h,climate,name==='BROTH'&&climate===1&&b===3?2:+(name==='BATHS')],(j+k)*4)
+        spec.set([w,h,climate,seats[i].panel.reed?5:name==='BROTH'&&climate===1&&b===1?2:+(name==='BATHS')],(j+k)*4)
       }
       index.set([j,j+2,j+1,j,j+3,j+2],j*1.5)
       j+=4

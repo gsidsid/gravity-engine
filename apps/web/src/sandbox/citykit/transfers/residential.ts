@@ -8,6 +8,7 @@ import { intake, pad, screw, slab, weld } from '../fabric/armour'
 import { amber, oxide, reader, service, shoe, slate, warm } from './lockwork'
 import { setLine } from '../letterpress/measure'
 import { shopline } from './shopline'
+import { hasDining } from '../merchants/diningPlan'
 
 // Ground-floor work is measured from the estate's +Z reveal. Keep the
 // office, loading and theatre entrances on their own wider door spacing.
@@ -603,7 +604,7 @@ export function residence(b:Drawing,theme:PortTheme,detail:number,index:number,b
     header(d,item,u)
     for(const s of sides) {
       const word=item.shops[s===item.hand?0:1]
-      shopline(d,s,u,word,item.index,item.line)
+      if(!hasDining(index,s))shopline(d,s,u,word,item.index,item.line)
     }
   }
   for(let i=first;i<d.t.rounds.length;i++) {

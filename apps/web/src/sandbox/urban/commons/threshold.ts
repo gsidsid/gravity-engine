@@ -1,4 +1,5 @@
 import { finishedWorks } from '../../citykit/surface'
+import { courtyardDining } from '../../citykit/merchants/diningSides'
 import { outline, compensate } from '../../citykit/finishing/outline'
 import { furniture } from '../../citykit/finishing/furniture'
 import { markets } from '../../citykit/finishing/markets'
@@ -100,6 +101,7 @@ export function frontage(
   q: number,
   posts: number[],
 ) {
+  if(courtyardDining(e,back,sill,width,q,posts))return
   const [main, other] = service(e)
   for (const side of signs) {
     const item = side === e.hand ? main : other
