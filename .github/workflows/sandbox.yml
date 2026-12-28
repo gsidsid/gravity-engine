@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Bound what perfect removal of the distant city could save on a low pass (${{ github.run_number }})
+run-name: Separate geometry and submission from screen shading and startup (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [ceiling,full,reverse,ceiling2]
+        course: [dune,forest,street]
     env:
-      LABEL: bound-${{ matrix.course }}
+      LABEL: residual-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +36,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52309649040
+          run-id: 52305092782
           name: built-trial
           path: built/trial
       - name: Measure actual foreground work
@@ -48,13 +48,17 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{sky-cost,city-bound}.test.mjs
+          node --test scripts/flight-study/{matrix,scene-cost}.test.mjs
+          site=$COURSE
           extra=
-          case "$COURSE" in
-            ceiling*) extra=--ceiling;;
-            reverse) extra=--reverse;;
-          esac
-          node scripts/flight-study/sky-cost.mjs "$dir" "$out/bounds" --lowStreet --headed --channel chrome --steps 60 --warm 24 --modes timed,zoom $extra
+          if [[ "$site" = street ]];then site=city;extra=--lowStreet;fi
+          bad=0
+          for order in first reverse;do
+            dirFlags=
+            if [[ "$order" == reverse ]];then dirFlags=--reverse;fi
+            node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/scene-cost.mjs "$dir" "$site" "$out/$order" --channel chrome --residual --steps 60 --warm 28 $extra $dirFlags || bad=1
+          done
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

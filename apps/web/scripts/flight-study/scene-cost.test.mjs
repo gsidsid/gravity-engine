@@ -1,12 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {clocks,design,differences,summarize} from './scene-cost.mjs'
+import {clocks,design,differences,summarize,residualPlan} from './scene-cost.mjs'
 import {installSceneCost} from './scene-cost-page.mjs'
 
 test('one page restores all phases between cuts, including chart and empty selection', t => {
   const plan=design()
   assert.deepEqual(plan.slice(1,3).map(a=>a.key),['pcw','pcw'])
   assert.deepEqual(plan.slice(1),plan.slice(1).reverse())
+  const extra=residualPlan('timed')
+  assert.deepEqual(extra,residualPlan('timed',true).reverse())
+  assert.equal(extra.filter(c=>c.pixel).length,1)
+  assert.ok(extra.filter(c=>c.pixel).every(c=>c.cube&&c.supply&&!c.blank))
+  plan.push(...extra)
   assert.throws(()=>design('zoom',['full','bad','pcw']))
   const window=globalThis.window={}
   t.after(()=>{delete globalThis.window})
@@ -14,7 +19,9 @@ test('one page restores all phases between cuts, including chart and empty selec
     notify(){for(const f of this.listeners)f()}})
   const eye={},target={},before=observer(),after=observer()
   let glCalls=0,computed=0,visited=0
-  const gl={}
+  let enabled=false,box=[1,2,3,4]
+  const gl={SCISSOR_TEST:88,SCISSOR_BOX:42,isEnabled(){return enabled},getParameter(){return box},
+    enable(){enabled=true},disable(){enabled=false},scissor(...v){box=v}}
   for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','drawRangeElements'])
     gl[k]=()=>{glCalls++}
   class Part { render(){gl.drawElements()} }
@@ -57,8 +64,14 @@ test('one page restores all phases between cuts, including chart and empty selec
       gl.drawArrays()
       scene._evaluateActiveMeshes()
       before.notify()
+      gl.disable(88)
+      gl.scissor(4,5,6,7)
+      assert.equal(enabled,Boolean(c.pixel&&!warm))
+      assert.deepEqual(box,c.pixel&&!warm?[0,0,1,1]:[4,5,6,7])
       scene.renderingManager.render()
       after.notify()
+      assert.equal(enabled,false)
+      assert.deepEqual(box,[4,5,6,7])
       gl.drawArrays()
       window.__afterFlightFrame(frame)
       const row=log.frames.at(-1).sceneCost
@@ -68,6 +81,7 @@ test('one page restores all phases between cuts, including chart and empty selec
       assert.equal(computed,+(warm||(!c.world&&!c.empty)))
       if(warm)assert.equal(row,undefined)
       else{
+        assert.equal(row.restricted,c.pixel?3:0)
         assert.equal(row.reused,+c.world)
         assert.equal(row.emptied,+c.empty)
         assert.equal(row.omitted,+c.parts)

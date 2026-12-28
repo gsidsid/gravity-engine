@@ -11,6 +11,38 @@ export function installSceneCost(plan) {
     const submit = manager.render, evaluate = scene._evaluateActiveMeshes
     if (![world, render, submit, evaluate].every(f => typeof f === 'function')) throw Error('Missing Babylon hook')
     const pilot = () => row && scene.activeCamera === camera && !scene.metadata?.portCapture
+    // Restrict raster work in the primary view only. Keep the same linked
+    // shaders, meshes and vertex submission. Track state outside the measured
+    // phases so restoring it never needs a synchronous query on the clock.
+    let restrict, restore
+    if(plan.some(q=>q.pixel)){
+      const flag=gl.SCISSOR_TEST, enable=gl.enable, disable=gl.disable, box=gl.scissor
+      let on=gl.isEnabled(flag), rect=Array.from(gl.getParameter(gl.SCISSOR_BOX)), held=false
+      gl.enable=function(k){
+        if(k===flag){on=true;if(held)return}
+        return enable.call(this,k)
+      }
+      gl.disable=function(k){
+        if(k===flag){on=false;if(held)return}
+        return disable.call(this,k)
+      }
+      gl.scissor=function(x,y,w,h){
+        rect=[x,y,w,h]
+        if(!held)return box.call(this,x,y,w,h)
+      }
+      restrict=()=>{
+        if(held)throw Error('Nested scissor intervention')
+        held=true
+        enable.call(gl,flag)
+        box.call(gl,0,0,1,1)
+      }
+      restore=()=>{
+        if(!held)throw Error('Unbalanced scissor intervention')
+        held=false
+        box.call(gl,...rect)
+        if(!on)disable.call(gl,flag)
+      }
+    }
     if (plan.some(p=>p.surface)) {
       const update = surface.update
       surface.update = function() {
@@ -41,14 +73,19 @@ export function installSceneCost(plan) {
       if (!pilot()) return
       phase = true
       row.phases++
+      if(cut.pixel)restrict()
     }, -1, true)
-    scene.onAfterDrawPhaseObservable.add(() => { phase = false })
+    scene.onAfterDrawPhaseObservable.add(() => {
+      if(phase&&cut.pixel)restore()
+      phase = false
+    })
     for (const name of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','drawRangeElements']) {
       const draw = gl[name]
       if (typeof draw !== 'function') throw Error('Missing ' + name)
       gl[name] = function() {
         if (phase) {
           row.draws++
+          if(cut.pixel)row.restricted++
           if (dispatch) row.managerDraws++
           if (cut.blank) { row.suppressed++; return }
         }
@@ -108,7 +145,7 @@ export function installSceneCost(plan) {
       if (!installed || row || phase || dispatch || evaluating) throw Error('Unclean scene probe entry')
       cut = plan[log.sequence]
       if (cut.surface) chart = {}
-      row = {phases:0, managers:0, bypassed:0, submeshes:0, omitted:0, draws:0,
+      row = {phases:0, managers:0, bypassed:0, submeshes:0, omitted:0, draws:0, restricted:0,
         managerDraws:0, suppressed:0, evaluations:0, world:0, reused:0, emptied:0}
     }
     return sample

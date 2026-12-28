@@ -15,6 +15,19 @@ import {pressureSummary} from './pressure.mjs'
 import {chartCoverage,chartContrasts,chartOrder} from './scene-cost-chart.mjs'
 
 const stack=['pcw','blank','parts','queue','world','empty','chart']
+// Keep every observer and counter fixed. The first 2 frames of every
+// measured interval straddling a driver queue are kept. A fixed moving
+// trajectory, long warmup and surrounding controls expose carryover.
+export function residualPlan(mode,reverse=false) {
+  const controls=['small','resident','paused','pixel','hollow','dispatch','select','rebase']
+  if(reverse)controls.reverse()
+  return ['full','small',...controls.slice(0,4),'small',...controls.slice(4),'small','full'].map(key=>{
+    const level=['small','resident','paused','pixel','hollow','dispatch','select','rebase'].indexOf(key)
+    return {...arm('full'),key,mode,scale:key==='full'?1:.4,cube:level>=1,supply:level>=2,
+      pixel:key==='pixel',blank:level>=4,parts:key==='dispatch',queue:level>=6,empty:level>=6,world:false,
+      lock:key==='rebase'}
+  })
+}
 export function design(mode='timed',keys){
   const order=keys??['full','pcw',...stack,...stack.slice().reverse(),'pcw']
   if(order[0]!=='full'||order.at(-1)!=='pcw')throw Error('Bracket diagnostic cuts with full and pcw')
@@ -65,7 +78,7 @@ export function summarize(log,cut,control,events){
     const v=f.sceneCost
     if(!v||v.phases!==1||v.managers!==1||v.evaluations!==1||
        v.bypassed!==+cut.queue||v.emptied!==+cut.empty||!(v.draws>0)||
-       v.suppressed!==(cut.blank?v.draws:0)||v.omitted!==(cut.parts?v.submeshes:0)||
+       (v.restricted??0)!==(cut.pixel?v.draws:0)||v.suppressed!==(cut.blank?v.draws:0)||v.omitted!==(cut.parts?v.submeshes:0)||
        (cut.queue?v.submeshes!==0:v.submeshes<=0)||
        (cut.queue?v.managerDraws!==0:!cut.parts&&!(v.managerDraws>0))||
        (cut.world?!(v.reused>0&&v.reused<=v.world):v.reused!==0)||
@@ -103,13 +116,14 @@ export function differences(rows){
 async function main(){
   const s={type:'string'},b={type:'boolean'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    width:s,steps:s,warm:s,timeout:s,mode:s,rate:s,channel:s,arms:s,software:b,lowStreet:b,surface:b,clock:b,'no-clock':b}})
+    width:s,steps:s,warm:s,timeout:s,mode:s,rate:s,channel:s,arms:s,software:b,lowStreet:b,surface:b,clock:b,'no-clock':b,residual:b,reverse:b}})
   const width=+(v.width??1280),steps=+(v.steps??60),warm=+(v.warm??24),mode=v.mode??'timed'
   const timeout=1000*+(v.timeout??450),rate=+(v.rate??30),clock=!v['no-clock']
   if(!out||!['forest','city','dune'].includes(site)||!['timed','zoom'].includes(mode)||
       !Number.isInteger(width)||width<320||width>4096)throw Error('Expected BUILD forest|city|dune NEW_DIR')
   const keys=v.arms?.split(',')
-  const plan=v.surface?chartOrder(site,mode,keys,design):design(mode,keys),render=fixture(build)
+  if(v.residual&&(keys||v.surface||width!==1280)||v.reverse&&!v.residual)throw Error('Use --residual [--reverse] without arm overrides')
+  const plan=v.residual?residualPlan(mode,!!v.reverse):v.surface?chartOrder(site,mode,keys,design):design(mode,keys),render=fixture(build)
   const viewport={width,height:Math.round(width*9/16)}
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   mkdirSync(out)
@@ -150,7 +164,12 @@ async function main(){
     save('scene-cost',{host,rows,deltas,
       surface:v.surface?'Each phase is withheld from the empty-candidate workload. Times in phases are inclusive wall samples per frame. Population wraps begin through end, including populate and publish. Systems groups stream, streetLights and traffic. Outskirts groups transit, flights, districts and streetscape. Terrain is ground.follow, land is ground.update. Compare against both surrounding empty controls. Never add nested differences.':undefined,
       scope:'Fixed camera replay with paused simulation. All exclusions break images. CPU intervals bound task-edge uncertainty only. Repetition drift, observer effects, asynchronous traffic and deferred work can dominate these differences. No FPS claims.',
-      cuts:{full:'Full route with counting hooks',pcw:'Quarter pixels, resident probe, scenery requests queued',
+      cuts:v.residual?{full:'1280 x 720 with counters',small:'512 x 288 internal, full display',
+        resident:'small with probe held',paused:'resident with new scenery requests queued',
+        pixel:'paused with a one-pixel scissor in the main phase, including clears',
+        hollow:'paused without sending main GL draws',dispatch:'hollow without main submesh calls',
+        select:'hollow without main manager and candidates',rebase:'select without chart changes'}:
+        {full:'Full route with counting hooks',pcw:'Quarter pixels, resident probe, scenery requests queued',
         blank:'pcw with GL draws suppressed during the main draw phase',
         parts:'blank without main SubMesh.render calls, retaining sort and group observers',
         queue:'blank without the main manager including sort and group observers',
