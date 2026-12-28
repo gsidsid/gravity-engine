@@ -1,3 +1,5 @@
+import { heatPump, conduit } from './rooftops'
+import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { Z, X, Y, type V } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
@@ -96,6 +98,7 @@ function cab(b:Car) {
 }
 
 function returnBank(b:Car) {
+  reversing(b,0,2.093,-2.284)
   const {t,mid,fine}=b
   casting(b,-1,black,[
     [.365,1.834,.923,.221,.066],[.186,1.984,.929,.201,.066],
@@ -190,13 +193,7 @@ function roof(b:Car) {
       [z-.807,.561,.047,.031,0,2.347],[z-.58,.729,.136,.081,0,2.412],
       [z+.56,.729,.136,.081,0,2.412],[z+.761,.579,.069,.041,0,2.363],
     ],[0,0,0],[Z,X,Y])
-    t.box(black,[0,2.538,z],[1.186,.067,.914],.026)
-    for(const q of sides) {
-      const u=q*.343
-      t.box(panel,[u,2.568,z],[.422,.054,.721],.019)
-      if(mid)for(let j=0;j<5;j++)
-        t.box(iron,[u,2.591,z-.254+j*.123],[.335,.018,.048])
-    }
+    heatPump(b,z)
     if(!mid)continue
     for(const q of sides) {
       const x=q*.704
@@ -224,4 +221,5 @@ export function tram(b:Car) {
   cab(b)
   returnBank(b)
   roof(b)
+  conduit(b)
 }

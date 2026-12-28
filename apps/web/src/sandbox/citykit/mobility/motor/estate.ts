@@ -1,3 +1,5 @@
+import { expedition } from './rooftops'
+import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
 import { Z, X, Y } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
@@ -91,6 +93,7 @@ function bow(b:Car) {
 }
 
 function hatch(b:Car) {
+  reversing(b,0,.789,-2.395)
   const {t,fine,mid}=b
   casting(b,-1,b.ink,[
     [.369,1.657,.898,.221,.051],[.251,1.766,.919,.217,.061],
@@ -215,4 +218,5 @@ export function estate(b:Car) {
   bow(b)
   hatch(b)
   module(b)
+  expedition(b)
 }

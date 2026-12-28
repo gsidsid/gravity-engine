@@ -34,7 +34,7 @@ for(const path of process.argv.slice(2)){
   if(!selected.includes(theme))continue
   profiles.length=0
   paper.fill(0)
-  const catalog=windows(paper,size)
+  const catalog=windows(paper,size,roofStudy)
   // Limit geometry to a few actual addresses in a settled ward. Every
   // unstudied neighbour stays opaque in this conservative lower bound.
   let best=0,chosen
@@ -56,7 +56,7 @@ for(const path of process.argv.slice(2)){
     const [,,w,d,h,f,k]=address(city,j),type=4*f+k
     if(profiles[type]||f>=9&&f<16||f>=46&&f<52||f>89)continue
     silhouette(new Works(),theme,f,k,w,d,h,profiles[type]=[],paper)
-    const section=catalog(roofStudy(f,k,w,d,h))
+    const section=catalog(type,w,d,h)
     if(turnWindows(section,1,0)!==0)measured++
     seen++
   }

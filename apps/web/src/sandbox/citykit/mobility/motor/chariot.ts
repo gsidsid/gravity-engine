@@ -1,3 +1,5 @@
+import { hireRoof } from './rooftops'
+import { reversing } from './screenKit'
 import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
@@ -109,6 +111,7 @@ function nose(b:Car) {
 }
 
 function tail(b:Car) {
+  reversing(b,0,.677,-2.354)
   const {t,mid,fine}=b
   casting(b,-1,b.accent,[
     [.368,1.653,.806,.223,.067],[.223,1.811,.812,.191,.053],
@@ -162,6 +165,7 @@ export function chariot(b:Car) {
   }
   nose(b)
   tail(b)
+  hireRoof(b)
   const {t,mid}=b
   t.loft(iron,[[-.612,.258,.026,.016,0,1.418],[-.432,.29,.051,.026,0,1.446],
     [-.279,.268,.054,.027,0,1.451],[-.158,.231,.034,.019,0,1.429]],[0,0,0],[Z,X,Y])

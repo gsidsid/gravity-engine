@@ -1,5 +1,6 @@
 import { type V, type Coating, add, sub, mul, unit } from '../../../vessel/geometry'
 import { type Car, iron, steel, seal, sides, alloy, fibre, leather } from '../../../urban/fleet/schedule'
+import { permit } from '../motor/screenKit'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { amber, flank, front, handle, hydraulic, insert, oil, pin, shell, top, vent } from './form'
 
@@ -14,7 +15,7 @@ const mix=(a:V,c:V,u:number)=>add(a,mul(sub(c,a),u))
 // Each window is the actual closure of its own aperture. The outer
 // press, seal and recessed laminate travel around all eight corners.
 // The stock shader receives the original glass band and flank direction.
-function glazed(b:Car,p:V,q:V,c:V,e:V,n:V,flank:boolean,screen:boolean){
+function glazed(b:Car,p:V,q:V,c:V,e:V,n:V,flank:boolean,screen:boolean,badge:boolean){
   const {t,mid,fine}=b
   const w=Math.min(Math.hypot(...sub(q,p)),Math.hypot(...sub(c,e)))
   const h=Math.min(Math.hypot(...sub(p,e)),Math.hypot(...sub(q,c)))
@@ -46,13 +47,15 @@ function glazed(b:Car,p:V,q:V,c:V,e:V,n:V,flank:boolean,screen:boolean){
   // An eight-point road pane gets metric texture coordinates from
   // its first two vertices. Start on the upper edge, V down the glass.
   roadPane(b,[row[1],row[0],row[7],row[6],row[5],row[4],row[3],row[2]],n,flank)
-  if(!fine)return
+  if(!mid)return
+  if(badge)permit(b,(u,v)=>point(u,v,-.036),true)
   if(screen){
     const shoe=point(.213,.967,-.005)
     const arm=point(.361,.825,-.013)
     t.beam(iron,point(.146,.822,-.009),point(.842,.834,-.009),.015,.014)
     t.beam(steel,shoe,arm,.019,.017)
     t.pipe(iron,point(.213,.967,-.026),point(.213,.967,.013),.019,10)
+    if(!fine)return
     t.pipe(steel,point(.213,.967,.007),point(.213,.967,.023),.011,6)
     // Washer manifold and sprung blade contact the recessed pane.
     t.beam(oil,point(.147,.831,-.031),point(.841,.843,-.031),.013,.017)
@@ -141,7 +144,7 @@ export function driver(b:Car) {
     const split=j===4?1:side?(j===2?.633:.367):model===5?.384:.5
     for(const [l,r] of split===1?[[0,1]]:[[0,split],[split,1]]){
       glazed(b,mix(high[j],high[k],l),mix(high[j],high[k],r),
-        mix(low[j],low[k],r),mix(low[j],low[k],l),n,side,j===0)
+        mix(low[j],low[k],r),mix(low[j],low[k],l),n,side,j===0,j===0&&l>0)
     }
   }
   shell(b,b.accent,[

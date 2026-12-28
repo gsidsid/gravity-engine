@@ -1,4 +1,4 @@
-name: Capital raking study
+name: Capital dashboard study
 on:
   workflow_dispatch:
 permissions:
@@ -50,27 +50,22 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Studios
+      - name: Cars
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/nightfall-check.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee walls.txt
-      - name: Glass
+          for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
+      - name: Upload
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt;fi
-      - name: Road
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then DETAIL=2 TRACE=1 node tools/capital/dispatch/interlock.mjs seatplan/alternate.json 2>&1|tee threshold.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/upload.mjs >upload.txt 2>&1;tail -1 upload.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: raking-${{ matrix.mission }}
+          name: dashboard-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

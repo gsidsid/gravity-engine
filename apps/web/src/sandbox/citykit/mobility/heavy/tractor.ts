@@ -1,3 +1,4 @@
+import { reversing } from '../motor/screenKit'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
 import { type Car, sides, iron, alloy, steel, seal } from '../../../urban/fleet/schedule'
@@ -138,6 +139,7 @@ function lines(b:Car){
 }
 
 export function tractor(b:Car){
+  reversing(b,-.293,1.019,-3.161)
   const {t,mid,fine}=b
   hitch(b)
   power(b)

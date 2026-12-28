@@ -3,6 +3,7 @@ import { brake } from '../../../motorpool/shop'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { type V, add, mul, sub, Y } from '../../../vessel/geometry'
 import { black, edge, mix, nrm, sheet, rubber, obsidian } from './die'
+import { permit, sensor } from './screenKit'
 import { type Frame, rib } from './monocoque'
 
 // Lower and upper stations can move separately. The hire C-post fans
@@ -112,7 +113,11 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
         sub(pos(i,.058),pos(.5,.058)))
     }
   }
-  if(!fine)return
+  if(!mid)return
+  if(!side&&out[2]>0) {
+    permit(b,pos)
+    if(model!==3)sensor(b,pos)
+  }
   // The utility hatch has its own wash arm. It parks against the
   // lower line of the defroster with the pivot through the black border.
   if(!side && out[2]<0 && model===4) {
@@ -128,7 +133,11 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
     const a=bar(.048,.847,.013),c=bar(.377,.923,.014)
     t.beam(rubber,a,c,.019,.018)
     t.beam(steel,mix(a,c,.54),bar(.027,1,-.002),.015,.014)
-    t.pipe(iron,bar(.027,1,-.008),bar(.027,1,.031),.024,10)
+    t.pipe(iron,bar(.027,1,-.008),bar(.027,1,.031),.024,fine?10:7)
+    if(fine){
+      t.beam(black,bar(.107,.859,.006),bar(.321,.911,.006),.012,.019)
+      t.pipe(steel,bar(.027,1,.026),bar(.027,1,.043),.012,6)
+    }
   }
 }
 
