@@ -7,7 +7,7 @@ import { press,roll } from '../motor/pressingDie'
 import { sheet } from '../motor/die'
 import { consulSeat } from './consulPlan'
 import { cast,flint,fog,orbit,silver } from './marqueShell'
-import { edge,coal,garnet } from './shop'
+import { edge,coal,garnet,type as stamp } from './shop'
 
 // Behind each fibre end is a short extruded light guide. Its end cap
 // alone carries the emissive material. No projectors or body returns
@@ -29,11 +29,23 @@ function bank(b:Car,s:number,q:number){
       at(x+w,h+rise+d,2.895),at(x,h+d,2.895)]
     const band=turn?9:front?diode:brake
     b.rig.skin(turn?0xffaa34:front?0xd6efff:0xff3422,rim,f[0],band)
-    const back=rim.map(([u,v]):V=>[u,v,s*2.821])
+    // The guide has 7 mm of exposed optical edge. A smoked collar
+    // covers the remainder, keyed into the lamp face behind it.
+    const strip=(z:number,e:number)=>rim.map(([u,v],j):V=>[
+      u+q*(j===1||j===2?e:-e),v+(j<2?-.523:.523)*e,s*z,
+    ])
+    const collar=turn?.007:.004
+    const foot=strip(2.823,collar)
+    const sill=mid?strip(2.878,collar):foot
+    const trim=mid?strip(2.888,0):foot
     const hints:V[]=[[q*rise,-w,0],[q,0,0],[-q*rise,w,0],[-q,0,0]]
     for(let i=0;i<4;i++){
       const k=(i+1)%4
-      sheet(b,i===2?steel:shell,rim[i],rim[k],back[k],back[i],hints[i])
+      sheet(b,turn?orbit:shell,rim[i],rim[k],trim[k],trim[i],hints[i])
+      if(mid){
+        sheet(b,i===2?flint:cast,trim[i],trim[k],sill[k],sill[i],hints[i])
+        sheet(b,turn?orbit:shell,sill[i],sill[k],foot[k],foot[i],hints[i])
+      }
     }
   }
   if(front){
@@ -43,13 +55,13 @@ function bank(b:Car,s:number,q:number){
     laser(.854,.607,.034,.011,.075)
     if(mid){
       for(let i=0;i<4;i++){
-        const x=.451+.106*i,c=at(x,.659+i*.001,2.827)
+        const x=.451+.106*i,c=at(x,.659+i*.001,2.834)
         t.turn(iron,c,[[-.023,0],[-.023,.049],[.023,.048],[.027,.041],
           [.019,.036],[.019,0]],fine?18:10,f)
         t.turn(fog,c,[[.014,0],[.014,.035],[.031,.033],[.042,.018],[.043,0]],fine?16:10,f)
         if(fine){
           t.band(silver,c,.019,.028,.046,.039,.002,18,f)
-          t.beam(alloy,at(x-.031,.665+i*.001,2.857),at(x+.031,.665+i*.001,2.858),.004,.007)
+          t.beam(alloy,at(x-.031,.665+i*.001,2.864),at(x+.031,.665+i*.001,2.865),.004,.007)
         }
       }
     }else bed(fog,.608,.659,2.854,.401,.066,.039,.011)
@@ -114,6 +126,31 @@ function nose(b:Car){
   }
 }
 
+// Stock 72 in the centre is the actual numbered registration die.
+// Keep its live digit pair clear of the permanent civic punches. LC is
+// the licensed long-base carriage class, independent of the fleet unit.
+function registration(b:Car,h:number){
+  const f=end(-1),at=(u:number,y:number,d:number):V=>[-u,h+y,-d]
+  insert(b,metal.enamel(0xb9b59e),at(0,0,2.848),f,.454,.177,.009,.031,.004)
+  if(!b.mid)return
+  const region=b.theme==='ice'?'FST':b.theme==='badlands'?'COP':'RNG'
+  const district=metal.amber(b.theme==='ice'?0x294353:b.theme==='badlands'?0x643826:0x1d4038)
+  const white=metal.cord(0xd1d2c8)
+  for(const q of sides){
+    const left=q<0
+    const u=q*.152
+    insert(b,iron,at(0,q*.073,2.854),f,.436,.025,.005,.026,.003)
+    insert(b,flint,at(u,0,2.852),f,.127,.114,.011,.024,.004)
+    insert(b,left?district:cast,at(u,0,2.856),f,.117,.101,.008,.014,.003)
+    stamp(b,at(u,.006,2.856),f,left?region:'LC',.088,.036,white)
+    if(b.fine){
+      const span=left?.039:.026
+      b.t.beam(left?silver:b.accent,at(u-span,-.026,2.857),at(u+span,-.026,2.857),.005,.005)
+      for(const r of sides)pin(b,at(q*.197,r*.032,2.856),f,.0037,steel)
+    }
+  }
+}
+
 // The lower valance is a replaceable skid and tow cassette. The boot
 // latch and registration die occupy separate recesses in the rear face.
 function tail(b:Car){
@@ -121,7 +158,7 @@ function tail(b:Car){
   const f=end(-1),h=.498
   insert(b,iron,[0,.667,-2.817],f,.747,.498,.036,.183,.013)
   insert(b,seal,[0,h,-2.839],f,.539,.23,.024,.127,.009)
-  insert(b,metal.enamel(0xd4cdb3),[0,h,-2.848],f,.454,.177,.009,.031,.004)
+  registration(b,h)
   insert(b,garnet,[0,.885,-2.841],f,.691,.027,.006,.094,.002)
   for(const q of sides){
     insert(b,cast,[q*.674,.343,-2.788],f,.424,.115,.029,.122,.007)
@@ -284,6 +321,14 @@ export function consulEnds(b:Car){
       [2.509,.943,.078,.048,0,.814],[2.68,.981,.068,.041,0,.807],
       [2.802,.934,.057,.032,0,.808],[2.847,.784,.04,.023,0,.811],
     ],true)
+    if(b.mid){
+      // Removable absorber in the lower corner scoop. The polished
+      // moulding wraps onto the underside instead of hanging clear.
+      roll(b,iron,[
+        [s*2.604,.879,.047,.017,0,.313],[s*2.744,.937,.041,.018,0,.326],
+        [s*2.768,.91,.039,.015,0,.326],[s*2.782,.803,.022,.012,0,.323],
+      ],true)
+    }
     const y=consulSeat(s)
     insert(b,b.ink,[0,y,s*2.843],axis,.386,.128,.021,.196,.005)
     insert(b,orbit,[0,y,s*2.85],axis,.331,.104,.009,.028,.003)
@@ -295,7 +340,7 @@ export function consulEnds(b:Car){
         [s*2.549,.063,.159,.034,q*.95,.47],[s*2.661,.066,.157,.031,q*.973,.471],
         [s*2.738,.061,.147,.026,q*.962,.478],[s*2.777,.045,.112,.024,q*.936,.461],
       ],true)
-      b.t.beam(b.accent,[q*.491,.285,s*2.805],[q*.89,.297,s*2.754],.017,.047)
+      b.t.beam(b.accent,[q*.502,.289,s*2.793],[q*.884,.297,s*2.748],.014,.037)
     }
   }
   nose(b)

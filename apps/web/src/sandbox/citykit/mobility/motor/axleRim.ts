@@ -113,10 +113,33 @@ function pressing(q:Wheel,count:number) {
 // proportions. No bolt hardware at distances where the head is subpixel.
 function road(q:Wheel,count:number) {
   const {b,axis,at,model,seat,core}=q
-  const m=model===4?brass:model===3?white:model===0?aluminium:grey
-  const w=(model===4?.306:model===0?.187:.379)*tau/count
+  if(model===4||model===0){
+    // Preserve the handed air vanes and bifurcated spokes at street
+    // range. A pair of facets carries the reveal between turned edges.
+    const estate=model===4
+    for(let i=0;i<count;i++){
+      const a=i*tau/count,lo=core-.026,hi=seat-.021
+      const blade=(u:number,v:number,x:number,y:number,w:number,k:number)=>{
+        const p=at(.894,u,x-w),r=at(.946,v,y-k)
+        const h=at(.817,u,x+w),l=at(.849,v,y+k)
+        const g=at(.944,u,x-.63*w),f=at(.968,v,y-.62*k)
+        sheet(b,machined,p,g,f,r,axis[0])
+        sheet(b,estate?brass:aluminium,g,h,l,f,axis[0])
+        sheet(b,rotor,p,at(.584,u,x-w),at(.581,v,y-k),r,
+          [0,Math.sin(x),-q.s*Math.cos(x)])
+      }
+      if(estate)blade(lo,hi,a,a+.261*q.s,.182,.11)
+      else{
+        blade(lo,.391,a,a,.21,.196)
+        for(const d of [-1,1])blade(.36,hi,a+d*.109,a+d*.294,.081,.062)
+      }
+    }
+    return
+  }
+  const m=model===3?white:grey
+  const w=.379*tau/count
   for(let i=0;i<count;i++){
-    const a=i*tau/count,v=a+(model===4?.227*q.s:.031)
+    const a=i*tau/count,v=a+.031
     const lo=core-.024,hi=seat-.024
     const p=at(.845,lo,a-w),l=at(.926,hi,v-w)
     const h=at(.877,lo,a+w),r=at(.956,hi,v+w)

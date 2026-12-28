@@ -1,6 +1,7 @@
 import type { V, Coating } from '../../../vessel/geometry'
-import { type Car, seal } from '../../../urban/fleet/schedule'
-import { edge, panel } from './die'
+import { type Car, seal, iron } from '../../../urban/fleet/schedule'
+import { metal } from '../../../port/metalwork'
+import { edge, panel, cheek, black } from './die'
 import { press } from './pressingDie'
 
 // Three weatherstrips, each ending on its own leaf. Turn the higher sail
@@ -47,10 +48,61 @@ export function estateBlade(b:Car,s:number) {
   }
 }
 
+const satin=metal.turned(0xb4a58b)
+
+// Two leaves share a belt crease but do not carry a single moulding
+// across the shut line. In section the door pinches back below the
+// rolled lip. Each inlay dies into the pressing at the two returns.
+export function doorWaist(b:Car,s:number){
+  const leaves=[
+    [[-.991,.714,.915,.007],[-.872,.684,.928,.034],[-.49,.666,.933,.041],[-.16,.657,.934,.039]],
+    [[-.138,.656,.934,.039],[.34,.651,.934,.036],[.791,.648,.929,.024],[.918,.663,.918,.006]],
+  ]
+  for(const leaf of leaves){
+    const rows=leaf.map(([z,h,x,r])=>{
+      const v=(k:number,y:number):V=>[s*(x+k),h+y*r,z]
+      return [v(-.087,-1.95),v(-.018,-1.11),v(-.006,-.62),v(-.003,-.17),
+        v(.001,-.019),v(.002,.236),v(-.004,.39),v(-.023,.76),v(-.08,1.23)]
+    })
+    press(b,b.ink,rows,-s,0,3)
+    press(b,iron,rows,-s,3,4)
+    press(b,satin,rows,-s,4,6)
+    press(b,b.ink,rows,-s,6)
+    for(const j of [0,rows.length-1]){
+      const row=rows[j]
+      const hinge:V=[s*.856,row[3][1],row[0][2]]
+      for(let i=1;i<row.length;i++)
+        b.t.face([hinge,row[i-1],row[i]],iron,[0,0,j?1:-1])
+    }
+  }
+}
+
+// A canted duct discharges wheelhouse air under the mirror. Its front
+// wall is above the tyre sweep. The rear wall stops short of the hinge.
+export function wingVent(b:Car,s:number){
+  cheek(b,s,.944,iron,[[1.025,.735],[1.087,.789],[1.398,.809],
+    [1.339,.747],[1.162,.658],[1.058,.651]],.106,.012)
+  cheek(b,s,.95,black,[[1.056,.729],[1.097,.777],[1.353,.793],
+    [1.311,.75],[1.151,.676],[1.08,.67]],.028,.006)
+  const v=(x:number,y:number,z:number):V=>[s*x,y,z]
+  for(const j of [0,1,2]){
+    const h=.693+j*.028
+    b.t.beam(j===2?satin:panel,v(.95,h,1.098-j*.006),
+      v(.951,h+.013,1.169+j*.072),.012,.018,.003)
+  }
+  if(b.fine){
+    // Recessed bridge presses on the trailing pillar, separate from
+    // the rubber wiper below the quarterlight.
+    cheek(b,s,.865,black,[[-1.481,1.583],[-1.393,1.589],[-1.195,1.249],
+      [-1.218,1.199],[-1.315,1.288]],.123,.009)
+    b.t.beam(satin,v(.865,1.554,-1.409),v(.865,1.272,-1.239),.012,.015,.002)
+  }
+}
+
 // Kerbside charge port. The lamp end of the hatch follows the wheel
 // return and its lower corner clears the radius of the stone guard.
 export function estateSocket(b:Car) {
-  if(!b.fine)return
+  if(!b.mid)return
   const p=(z:number,y:number,d:number):V=>[.9374+.183*y+.036*z+d,.764+y,z-1.916]
   const shape=[
     [.102,.051],[.096,.066],[.081,.072],[-.084,.072],[-.099,.067],[-.103,.054],
@@ -65,6 +117,7 @@ export function estateSocket(b:Car) {
   press(b,seal,rings,1,0,rings[0].length-1)
   b.t.face(rings[0].slice(0,-1),seal,[-1,0,0])
   b.t.face(rings.at(-1)!.slice(0,-1),b.ink,[1,0,0])
+  if(!b.fine)return
   // Thumb recess and rolled catch lie on the same inclined skin.
   b.t.beam(panel,p(.069,-.019,.004),p(.069,.017,.004),.011,.014,.002)
   b.t.beam(edge,p(.069,-.014,.01),p(.069,.004,.01),.004,.006)

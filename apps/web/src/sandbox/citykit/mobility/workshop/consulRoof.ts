@@ -40,6 +40,12 @@ export function consulRoof(b:Car,s:number){
   const {theme,t,mid,fine}=b
   const cold=theme==='ice',dry=theme==='badlands'
   const roof=dry?sun:cold?ceramic:smoked
+  // The cross-car headers seat inside the two cant rails. Stopping
+  // each beam at the inner flange keeps the A- and C-post corners
+  // sealed without leaving square end blocks through the chrome.
+  const [,,,end,h,w]=s>0?consulRails.at(-1)!:consulRails[0]
+  const jamb=(k:number):V=>[k*(w-.068),h+.009,end-s*.019]
+  t.beam(black,jamb(-1),jamb(1),.038,.052)
   const rows=stations.map(([z,h],i)=>{
     const {x,y}=cant(z)
     const inner=(i>first&&i<last)
@@ -148,9 +154,5 @@ export function consulRoof(b:Car,s:number){
     const a=seat(.048,.004,.001),c=seat(.048,.997,.001)
     t.beam(orbit,a,c,.006,.027)
     if(fine)t.beam(steel,seat(.062,.01,.002),seat(.062,.99,.002),.005,.006)
-  }
-  if(fine)for(const z of [-1.044,.244]){
-    const {x,y}=cant(z)
-    t.beam(black,[s*(x-.033),y+.042,z-.014],[s*(x-.027),y+.051,z+.012],.009,.021)
   }
 }

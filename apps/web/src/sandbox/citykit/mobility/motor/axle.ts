@@ -11,7 +11,7 @@ type Course=[depth:number,radius:number]
 function wheel(b:Car,s:number,z:number) {
   const {t,model,r,halfTyre:d,fine}=b
   const p:V=[s*b.track,r,z],axis:Axes=[[s,0,0],Y,[0,0,s]]
-  const n=fine?40:20
+  const n=fine?40:model===4||model===0?28:20
   const heavy=model===1||model===2||model===5
   const power=z<0&&(heavy||model===3)
   const seat=[.66,.548,.571,.627,.694,.596][model]
