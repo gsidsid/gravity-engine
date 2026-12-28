@@ -41,7 +41,7 @@ export function recordProbe() {
       if(contactDraw)contactDraw.submitted+=count
       const defines=this._currentEffect?.defines
       if(!row||!row.launch||!/^#define (TILED|CONTACT_GROUND)\s*$/m.test(defines))return draw.call(this,mode,start,count,...rest)
-      const variant=defines.match(/#define (DUNE_TILE|NO_DESERT_TILE|WARM_TILE|CONTACT_GROUND)\b/g)?.at(-1)??'general'
+      const variant=defines.match(/#define (DUNE_TILE|NO_DESERT_TILE|WARM_TILE|CONTACT_GROUND|ALPINE_TILE)\b/g)?.at(-1)??'general'
       const target=pass?'cube':this.currentRenderPassId===row.main?'main':'other'
       const d=row.tiles[target+'/'+variant]??={draws:0,indices:0,tiny:0,wall:0}
       d.draws++

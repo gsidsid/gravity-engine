@@ -21,7 +21,7 @@ export function recordProfile({programs=true, timers=true, skip=''}={}) {
   if(programs) {
     wrap('shaderSource',(gl,fn,[shader,text])=>{
       resources.set(shader,{length:text.length,name:text.match(/#define SHADER_NAME\s+([^\n]+)/)?.[1]?.trim(),
-        variant:[...text.matchAll(/#define (DUNE_TILE|NO_DESERT_TILE|WARM_TILE|TILED|GLOBE|CONTACT_GROUND|SURVEY_AXIS|INSTANCES|THIN_INSTANCES)\b/g)].map(m=>m[1])})
+        variant:[...text.matchAll(/#define (ALPINE_TILE|DUNE_TILE|NO_DESERT_TILE|WARM_TILE|TILED|GLOBE|CONTACT_GROUND|SURVEY_AXIS|INSTANCES|THIN_INSTANCES)\b/g)].map(m=>m[1])})
       return fn.call(gl,shader,text)
     })
     wrap('attachShader',(gl,fn,[p,s])=>{

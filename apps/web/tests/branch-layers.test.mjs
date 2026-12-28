@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { branchLayers, branchReach, branchStep } from '../src/sandbox/land/branchLayers.ts'
+import { branchCone, branchLayers, branchReach, branchStep } from '../src/sandbox/land/branchLayers.ts'
 import { vertexSource } from '../src/sandbox/land/foliage.ts'
 
 const forward = { x: 0, y: 0, z: 1 }
@@ -70,4 +70,76 @@ test('all potentially visible roots survive cell corners, lens turns and arbitra
     }
   }
   assert.ok(visible > 5000)
+})
+
+test('camera motion refines boundary runs without changing heights, order or exposure', () => {
+  const a = root(0, 429), b = root(0, 445), c = root(0, 433), d = root(0, -380)
+  const stand = patch(a, b, c, d)
+  const show = branchLayers(8, true)
+  const eye = { x: 0, z: 0 }
+  const draw = (p, gaze = forward, cone = .5) => show(p, 0, 0, gaze, cone, eye)
+  assert.deepEqual(draw([stand]), patch(a, c).trees)
+  stand.trees[1] = -123
+  eye.z = 8
+  assert.equal(draw(), undefined)
+  eye.z = 8.25
+  assert.deepEqual(draw(), patch(a, b, c).trees)
+  assert.deepEqual(draw(undefined, forward, .53), patch(a, b, c).trees)
+  assert.deepEqual(draw(undefined, {x: 0, y: 0, z: -1}), patch(d).trees)
+  assert.deepEqual(draw(undefined, down), patch(a, b, c, d).trees)
+  assert.deepEqual(draw([stand]), stand.trees.subarray(0, 24))
+  assert.equal(draw([]).length, 0)
+})
+
+test('framing includes shifted corners and unknown projections keep all headings', () => {
+  const p = [1.25,0,0,0, 0,2,0,0, .1,-.21,1,-1, 0,0,.2,0]
+  const opening = branchCone(p)
+  assert.equal(branchCone(p, 40), Math.PI / 2)
+  const past = patch(root(0, -300))
+  assert.deepEqual(branchLayers(8, true)([past], 0, 0, {x:0, y:0, z:1.0000001},
+    branchCone(p, 40), {x:0, z:0}), past.trees)
+  for (const a of [1,-1]) for (const b of [1,-1]) {
+    assert.ok(opening >= Math.atan(Math.hypot((a+p[8])/p[0], (b+p[9])/p[5])))
+  }
+  for (const i of [0, 1, 3, 5, 8, 11, 12, 15]) {
+    const q = [...p]
+    q[i] = NaN
+    assert.equal(branchCone(q), Math.PI / 2)
+  }
+})
+
+test('live culling covers bank edges through cached travel, rapid turns, poles and zoom', () => {
+  const x = 2048, z = -3500, stand = {trees: new Float32Array(8192 * 8)}
+  let state = 92
+  const random = () => (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 2 ** 32
+  for (let i = 0; i < 8192; i += 16) {
+    const a = random() * 2 * Math.PI, d = 500 * Math.sqrt(random())
+    for (let j = i; j < i + 16; j++)
+      stand.trees.set(root(x + Math.sin(a)*d + random()*44, z + Math.cos(a)*d + random()*44, 7,
+        random()*4, j/8192), j*8)
+  }
+  const show = branchLayers(8, true)
+  let tested = 0, rejected = 0
+  for (const tilt of [0,.55,.95,1.54]) for (const yaw of [0,1.5,3.1,-2.8]) {
+    const direction = a => ({x: Math.sin(a)*Math.cos(tilt), y: Math.sin(tilt), z: Math.cos(a)*Math.cos(tilt)})
+    const gaze = direction(yaw + .015)
+    const draw = show([stand], x, z, direction(yaw), .65, {x,z})
+    const ids = new Set()
+    for (let i = 6; i < draw.length; i += 8) ids.add(draw[i]*8192)
+    rejected += 8192 - ids.size
+    for (const sign of [-1,1]) {
+      const eye = {x:x+sign*5.6,z:z-sign*5.6}
+      assert.equal(show(undefined, x, z, gaze, .659, eye), undefined)
+      for (let i = 0; i < stand.trees.length; i += 8) {
+        const a = stand.trees[i]-eye.x, b = stand.trees[i+2]-eye.z, y = (random()-.5)*200
+        if (Math.hypot(a,y,b) >= branchReach) continue
+        const h = stand.trees[i+3]*4.24, angle = random()*2*Math.PI
+        const s = a + h*Math.sin(angle), t = b + h*Math.cos(angle)
+        if (s*gaze.x+y*gaze.y+t*gaze.z < Math.cos(.659)*Math.hypot(s,y,t)) continue
+        assert.ok(ids.has(i/8))
+        tested++
+      }
+    }
+  }
+  assert.ok(tested > 1000 && rejected > 40000)
 })

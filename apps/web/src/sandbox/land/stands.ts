@@ -45,7 +45,7 @@ import { treeShape, treeVertex, treeFragment } from './tree'
 import { floorShape, floorVertex, floorFragment } from './bracken'
 import { thickets, floorContacts } from './understorey'
 import { inView } from './inview'
-import { branchLayers, branchStep } from './branchLayers'
+import { branchCone, branchLayers, branchStep } from './branchLayers'
 import { usesPlantLayer } from './standLayers'
 import { assembling } from './assembly'
 
@@ -908,7 +908,10 @@ export const stands = assembling(function* (
       const near = key === previous ? undefined : patches.filter(
         (p) => Math.hypot(p.x - x, p.z - z, Math.max(0, y - p.yMax, p.yMin - y)) < 795,
       )
-      const batch = sharedBranches(near, i * branchStep, j * branchStep, lens.getDirection(ahead), cone)
+      const engine = scene.getEngine()
+      const shortSide = Math.min(engine.getRenderWidth(), engine.getRenderHeight())
+      const opening = Math.max(cone, branchCone(lens.getProjectionMatrix().m, shortSide))
+      const batch = sharedBranches(near, i * branchStep, j * branchStep, lens.getDirection(ahead), opening, here)
       if (batch) branches([batch])
       if (!near) return low()
       previous = key

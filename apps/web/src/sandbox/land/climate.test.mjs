@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { permits } from './climate.ts'
+import { climateDefines, launchClimate, permits } from './climate.ts'
+import { coarsened, corners, quads } from './tile.ts'
 
 function fixture(count = 9, dune = false) {
   const fields = {}
@@ -39,6 +40,11 @@ for (const [climate, cases] of [
   ['NO_DESERT_TILE', [
     ['burnt', 0, 5], ['state', 0, 5], ['arid', 1, 20], ['farArid', 1, 20],
   ]],
+  ['ALPINE_TILE', [
+    ['burnt', 0, 5], ['state', 0, 5], ['arid', 1, 20], ['farArid', 1, 20],
+    ['state', 3, 144], ['state', 1, 76], ['farState', 1, 76],
+    ['arid', 2, 1], ['farArid', 2, 1],
+  ]],
 ]) {
   test(climate + ' checks corners, interiors and parent covers before skipping any shading', () => {
     const f = fixture(9, climate === 'DUNE_TILE')
@@ -74,4 +80,61 @@ test('a mixed warm tile can use the original warm shader but never the dune shad
   f.farPasture[35] = 1
   assert.equal(permits('WARM_TILE', f, f), true)
   assert.equal(permits('DUNE_TILE', f, f), false)
+})
+
+test('an alpine tile retains its real yearly mean above the frost limit, including on the rim', () => {
+  const f = fixture(corners, true)
+  for (let k = 0; k < f.state.length; k += 4) {
+    f.state[k+3] = 145 // 272.5 K, still cold enough for mounds
+    f.farState[k+3] = 1 // a grid level, never a yearly mean
+    f.shape[k+3] = f.climate[k+3] = f.farPasture[k] = 255 // ponds and forest are unrestricted
+  }
+  assert(permits('ALPINE_TILE', f, f))
+  assert(!permits('WARM_TILE', f, f))
+  assert(!permits('ALPINE_TILE', f, undefined))
+  assert(!permits('ALPINE_TILE', f, { ...f, farArid: undefined }))
+  assert(!permits('ALPINE_TILE', { ...f, state: Float32Array.from(f.state) }, f))
+  f.farArid[f.farArid.length-2] = 1
+  assert(!permits('ALPINE_TILE', f, f))
+  assert(permits('NO_DESERT_TILE', f, f))
+})
+
+test('a newly available parent can disqualify a forest through the shared morph edge alone', () => {
+  const cover = () => ({...fixture(corners, true), normal: new Int8Array(4*corners)})
+  const own = cover(), parent = cover()
+  const far = () => coarsened({level:-2, x:0, z:0}, own, parent)
+  const middle = 4 * (quads / 2) * (quads + 2)
+  for (let i=3; i<own.state.length; i+=4) own.state[i] = 145
+  parent.state[middle+3] = 0
+  assert(permits('ALPINE_TILE', own, far()), 'parent kelvin is never interpolated')
+  parent.state[middle+1] = 76
+  assert(!permits('ALPINE_TILE', own, far()), 'parent ice')
+  parent.state[middle+1] = 75
+  parent.arid[middle+2] = 1
+  assert(!permits('ALPINE_TILE', own, far()), 'parent snow')
+  parent.arid[middle+2] = 0
+  assert(permits('ALPINE_TILE', own, far()))
+})
+
+test('only a broadly eligible wild alpine survey replaces the no-desert alternate', () => {
+  const n = 33, survey = {}
+  for (const field of ['state', 'mineral', 'burnt', 'climate']) survey[field] = new Float32Array(4*n*n)
+  const wild = { theme: 'alpine' }
+  const center = 4 * Math.floor(n*n/2)
+  survey.state[center+3] = 150/255
+  assert.equal(launchClimate(survey, wild), 'NO_DESERT_TILE')
+  for (let k = 3; k < survey.state.length; k += 4) survey.state[k] = 150/255
+  assert.equal(launchClimate(survey, wild), 'ALPINE_TILE')
+  for (const site of [undefined, {theme:'ice'}, {...wild,port:true}, {...wild,town:{}}])
+    assert.equal(launchClimate(survey, site), 'NO_DESERT_TILE')
+  survey.mineral[center+8+2] = 1/255
+  assert.equal(launchClimate(survey, wild), 'NO_DESERT_TILE')
+  survey.state[center+3] = 160/255
+  assert.equal(launchClimate(survey, wild), 'WARM_TILE')
+  survey.state[center+2] = 1
+  assert.equal(launchClimate(survey, wild), 'DUNE_TILE')
+  assert.deepEqual(climateDefines('ALPINE_TILE'), ['#define NO_DESERT_TILE', '#define ALPINE_TILE'])
+  assert.deepEqual(climateDefines('DUNE_TILE'), ['#define WARM_TILE', '#define DUNE_TILE'])
+  assert.deepEqual(climateDefines('NO_DESERT_TILE'), ['#define NO_DESERT_TILE'])
+  assert.deepEqual(climateDefines(), [])
 })

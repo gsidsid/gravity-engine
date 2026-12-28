@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, branchControl: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -60,6 +60,18 @@ const fixture = {
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
+      case 'land/stands.ts':
+        if (!values.branchControl) return
+        // Only for the closed comparison. Feed a separately checked out
+        // selector the very same stands, heights, view and completion order.
+        code="import {branchLayers as referenceLayers} from './branchReference.ts'\n"+code
+        code=replace(code,'const sharedBranches = branchLayers(genes, lively)',
+          'const referenceBranches = referenceLayers(genes, lively)\n  const sharedBranches = branchLayers(genes, lively)')
+        code=replace(code,'if (batch) branches([batch])',`
+          const reference = referenceBranches(near, i * branchStep, j * branchStep, lens.getDirection(ahead), cone)
+          if (reference) globalThis.__referenceBranches = reference
+          if (batch) branches([batch])`)
+        break
       case 'view/reveal.ts':
         if(!values.stages)return
         // Profile the actual production schedule without adding telemetry
@@ -167,3 +179,4 @@ const fixture = {
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
+if (values.branchControl) assert(seen.has('land/stands.ts'))

@@ -30,17 +30,9 @@ export function alpineInstaller() {
     tex(unit++)
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,u8(value))
     filter(gl.TEXTURE_2D,name==='forestKinds')
-  }
-  if(data.guide){
-    const [w,h,value]=data.guide
-    data.uniforms.guideways=unit
-    tex(unit)
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,f32(value))
   }`)
-  // In this experiment both programs have *the same* defines. Only the
-  // candidate fragment source receives the substitutions.
-  replace('const code=fragment?source.fragmentSource:source.vertexSource',
-    "const code=fragment?(variant==='alpine'?data.alpine:source.fragmentSource):source.vertexSource")
+  // Same production shaders and overlays. Only the climate defines differ.
+  replace(': data.define\n',": variant==='alpine'?data.alpineDefine:data.define\n")
   replace("{warm:link('warm'),dune:link('dune')}","{present:link('present'),alpine:link('alpine')}")
   replace('...(probe?{compile}:{})','compile')
   replace('window.terrainLab={',`window.terrainLab={

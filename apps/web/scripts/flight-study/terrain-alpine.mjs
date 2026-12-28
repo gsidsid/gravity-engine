@@ -88,6 +88,12 @@ export function recordAlpine(){
         target:engine.currentRenderPassId===camera.renderPassId?'main':'side',count:sub.indexCount,
         variant:['ALPINE_TILE','DUNE_TILE','NO_DESERT_TILE','WARM_TILE'].find(k=>flags.includes('#define '+k))??'general',
         passed:null}
+      if(row.variant==='ALPINE_TILE'){
+        const p=trace.packets[packet]
+        if((!p.ordinary||p.contact||p.lowK<272.5||p.ice>.295||p.snow!==0||p.desert>.075||
+            p.lava>.016||p.clay>.016||!flags.includes('#define NO_DESERT_TILE'))&&trace.errors.length<10)
+          trace.errors.push('Unqualified ALPINE_TILE draw on '+p.name+' packet '+packet)
+      }
       trace.draws.push(row)
       const q=queries.length<2048&&gl.createQuery()
       if(!q)return draw.apply(this,arguments)
@@ -129,49 +135,10 @@ export function summarizeAlpine(trace){
     const alpine=!p.contact&&light&&p.lowK>=272.5
     const tests={plain,clear,light,noCrack:clear&&p.lowK>=271.5,
       mild:light&&p.lowK>=271.5,warm:light&&p.lowK>=277.5,
-      alpine,replaceable:alpine&&d.variant==='NO_DESERT_TILE',
+      alpine,replaceable:alpine&&d.variant==='NO_DESERT_TILE',specialized:d.variant==='ALPINE_TILE',
       noPool:clear&&p.pool!==null&&p.pool<=5,noCrown:clear&&p.woods<=.012,
       cold:clear&&p.hotK<=262.5}
     for(const [key,yes] of Object.entries(tests))b[key]=(b[key]??0)+Number(yes)
   }
   return out
-}
-
-// An isolated trial. Preserve the existing NO_DESERT_TILE gate and its
-// parent, regular-grid and readiness constraints. Never infer a missing
-// parent from its provisional tile. farState.w holds a level, not kelvin.
-export function permitsAlpine(own,far,permits){
-  if(!own||!far)return false
-  const {state,arid}=own,{farArid,farState}=far
-  for(const a of [state,arid,farState,farArid,own.burnt])if(!(a instanceof Uint8Array))return false
-  if(!permits('NO_DESERT_TILE',own,far))return false
-  for(let i=0;i<state.length;i+=4)
-    if(state[i+3]<145||state[i+1]>75||farState[i+1]>75||arid[i+2]||farArid[i+2])return false
-  return true
-}
-
-// Keep the real annual mean. Between 272.5 and 277 K it still controls
-// mounds, tundra, heath and frost boils. Do not touch the water channel
-// or the dynamic mantle and chart overlays. Replace only zero expressions
-// proved by the packet. Fail closed on unmapped changes to the shader.
-export function alpineSource(text){
-  if(!text.includes('lumenSurface(')||!text.includes('#ifdef NO_DESERT_TILE')||
-     !text.includes('float yearly(){return 200.+127.5*lasting.w;}'))
-    throw Error('Expected spliced geological material')
-  const zero=[
-    ['float oldIce=', 'glacial()'],
-    ['Hewn(0.,', 'frozen(1.-n.y)'],
-    ['float packed=', '(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y))'],
-    ['float supply=', 'dry.z'],
-    ['float seep=', '(1.-smoothstep(268.,276.,biome.z))*(1.-snow)*smoothstep(.02,.4,dry.z)'],
-    ['most=', '1.-smoothstep(268.,271.5,yearly())'],
-    ['float polar=', '(1.-smoothstep(262.,272.,yearly()))*sat(1.5*dry.y)*(1.-sat(2.*lasting.z))'],
-  ]
-  for(const [prefix,expression] of zero){
-    const old=prefix+expression
-    if(text.split(old).length!==2)throw Error('Unexpected alpine expression '+old)
-    text=text.replace(old,prefix+'0.')
-  }
-  if(text.split('yearly()<272.').length!==3)throw Error('Unexpected alpine lowland tests')
-  return text.replaceAll('yearly()<272.','false')
 }

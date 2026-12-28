@@ -2,10 +2,10 @@
 set -eu
 out="$GITHUB_WORKSPACE/reports"
 bad=0
-opts=(--channel chrome)
+opts=(--channel chrome --settle)
 diag=(--probe --monitor)
 case "$BROWSER" in
-  webkit) opts=(--webkit);diag=(--probe) ;;
+  webkit) opts=(--webkit --settle);diag=(--probe) ;;
   street) opts+=(--lowStreet) ;;
 esac
 run_flight(){
@@ -25,15 +25,15 @@ if [ "$BROWSER" = webkit ]; then
   control=base
 else
   control=staged
-  run_flight clean base --plain --timeout 300
+  run_flight clean base --plain --timeout 390
 fi
-run_flight 1 "$control" --plain --timeout 300
-run_flight 1 trial --plain --timeout 300
-run_flight 2 trial --plain --timeout 300
-run_flight 2 "$control" --plain --timeout 300
-run_flight diag "$control" "${diag[@]}" --timeout 300
-run_flight diag trial "${diag[@]}" --timeout 300
+run_flight 1 "$control" --plain --timeout 390
+run_flight 1 trial --plain --timeout 390
+run_flight 2 trial --plain --timeout 390
+run_flight 2 "$control" --plain --timeout 390
+run_flight diag "$control" "${diag[@]}" --timeout 390
+run_flight diag trial "${diag[@]}" --timeout 390
 if [ "$BROWSER" != webkit ]; then
-  run_flight clean trial --plain --timeout 300
+  run_flight clean trial --plain --timeout 390
 fi
 exit "$bad"

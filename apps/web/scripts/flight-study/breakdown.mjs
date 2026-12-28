@@ -53,7 +53,7 @@ export function breakdown(dir){
   }
   const report={dir,timer,disjoint,programCount:programs.length,
     contacts:programs.filter(p=>p.shaders.some(s=>s?.variant?.includes('CONTACT_GROUND'))).map(info),
-    special:programs.filter(p=>p.shaders.some(s=>s?.variant?.includes('DUNE_TILE'))).map(info),
+    special:programs.filter(p=>p.shaders.some(s=>s?.variant?.some(k=>k==='DUNE_TILE'||k==='ALPINE_TILE'))).map(info),
     launch:work(frames.filter(f=>!f.ready)),events:events.slice(0,12)}
   for(const mode of ['timed','zoom']){
     if(!existsSync(join(dir,mode+'.json')))continue

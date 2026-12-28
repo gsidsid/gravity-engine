@@ -1,5 +1,5 @@
-// From apps/web with production WASM. A port trial also needs the release
-// packages. No game page, renderer fixture, production patches or build.
+// From apps/web with production WASM. --pack checks the port exclusion and
+// reports its three real packets, without rendering a disabled shader.
 // node scripts/flight-study/terrain-alpine-shader.mjs FRESH_DIR [--crop] [--pack artifacts/port-packages]
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
@@ -8,7 +8,6 @@ import { mkdirSync,readFileSync,writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { gunzipSync } from 'node:zlib'
-import { permitsAlpine,alpineSource } from './terrain-alpine.mjs'
 import { alpineInstaller } from './terrain-alpine-webgl.mjs'
 
 const {positionals,values:{crop,pack}}=parseArgs({allowPositionals:true,
@@ -22,7 +21,7 @@ mkdirSync(out)
 const server=await createServer({configFile:false,appType:'custom',logLevel:'error',
   server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true}})
 let browser
-try{
+async function study(){
   const load=path=>server.ssrLoadModule('/src/sandbox/'+path+'.ts')
   const engine=await server.ssrLoadModule('/src/pkg/gravity.js')
   engine.initSync({module:readFileSync('src/pkg/gravity_bg.wasm')})
@@ -30,7 +29,7 @@ try{
   const {worldFor}=await load('simulation/worlds')
   const world=worldFor(launchParameters(query).setup)
   ;(await load('simulation/body')).goTo(world)
-  let key=JSON.stringify(world),site,guide
+  let key=JSON.stringify(world),site
   if(pack){
     const {packageKey}=await load('simulation/roadPlan')
     const {unpackRoads}=await load('simulation/roadEncoding')
@@ -43,13 +42,13 @@ try{
   }
   const {unpack}=await load('simulation/survey')
   const {groundOf,reliefSize,mix}=await load('land/groundwork')
-  const {grid,castShadows,portSite}=await load('land/field')
+  const {grid,castShadows}=await load('land/field')
   const {homes,numberOf}=await load('simulation/stations')
   const {seasonOf}=await load('land/sere')
   const {prevailing}=await load('simulation/weather')
   const {sunOver}=await load('simulation/sun')
   const {grain,look}=await load('view/detail')
-  const {permits}=await load('land/climate')
+  const {permits,launchClimate,climateDefines}=await load('land/climate')
   const {gridTile,tileIndices,tileLattice,spacing,quads,coarsened,woodland}=await load('land/tile')
   const {surveyAxis,axisColumn,below,axisWidth}=await load('land/footing')
   const {bend}=await load('land/curve')
@@ -57,15 +56,43 @@ try{
   const {bedTexels}=await load('land/gravel')
   const {bedSize}=await load('land/duff')
   const source=(await load('light/ground')).ground(await load('land/ground'))
-  const alpine=alpineSource(source.fragmentSource)
+  if(!source.fragmentSource.includes('lumenSurface(')||!source.fragmentSource.includes('ALPINE_TILE'))
+    throw Error('Expected production deferred Alpine variant')
   const survey=unpack(engine.landscape(key,false,0,0))
   if(site)survey.site=site
   const land=groundOf(world,survey)
   const axes=surveyAxis(land.axis,land.south),geometry=grid(land),woods=woodland(world)
   if(!axes||!land.globe||!land.biomes||!land.soils||!!land.port!==!!pack||land.theme!=='alpine')
     throw Error('Unexpected launch survey')
+  const selected=launchClimate(geometry,land)
+  console.log('Launch program',selected)
+  const tile=(level,x,z)=>({level,x,z,
+    ...gridTile(engine.ground_tile(key,level,x,z),{level,x,z},woods)})
+  const samples=[-2,0,2].map(level=>{
+    const span=quads*spacing(level)
+    const x=Math.floor((pack?-1800:-640)/span),z=Math.floor((pack?160:-2440)/span)
+    const own=tile(level,x,z),far=coarsened(own,own,tile(level+1,x>>1,z>>1))
+    return {own,far}
+  })
+  if(pack){
+    if(selected!==launchClimate(geometry)||selected==='ALPINE_TILE')throw Error('Changed port selection')
+    const report={query,selected,rendered:false,reason:'Port excluded from Alpine specialization',
+      packets:samples.map(({own,far})=>{
+        const {level,x,z}=own
+        const channel=(a,c)=>a.filter((_,i)=>i%4===c)
+        return {level,x,z,permitted:permits('ALPINE_TILE',own,far),existing:permits(selected,own,far),
+          lowK:200+.5*Math.min(...channel(own.state,3)),
+          ice:Math.max(...channel(own.state,1),...channel(far.farState,1)),
+          snow:Math.max(...channel(own.arid,2),...channel(far.farArid,2)),
+          noDesert:permits('NO_DESERT_TILE',own,far)}
+      })}
+    writeFileSync(join(out,'port-exclusion.json'),JSON.stringify(report))
+    console.log(JSON.stringify(report))
+    return
+  }
+  if(selected!=='ALPINE_TILE')throw Error('Unexpected Alpine launch selection for '+query)
   const define=[bend(),...['WEBGL2','GLOBE','WOODLAND','ECOTONE','TILED','SURVEY_AXIS',
-    'CHARTED','FOREST_FLOOR','NO_DESERT_TILE'].map(s=>'#define '+s)]
+    'CHARTED','FOREST_FLOOR'].map(s=>'#define '+s)]
   if(land.sea!==undefined)define.push('#define SHORE '+land.sea.toFixed(3))
   const around=homes(land.place,[0,0])
   const uniforms={
@@ -75,17 +102,6 @@ try{
     landed:numberOf(land.place),lay:prevailing(land),prevailing:[0,0,0,Math.hypot(...(land.wind??[0,0]))],
     smallest:.015,extent:[0,0,4096],focus:[1e6,1e6,1,0],viewDistance:20000,
     mist:[.66,.73,.82],pebbledFrame:[0,0,96,0],strewnFrame:[0,0,96,0],chartAt:[0,0,0,0],
-  }
-  if(site){
-    const {routes,bins}=await load('districts/routes')
-    const {pixels,rows}=routes(land).packing()
-    guide=[bins,rows,bytes(pixels)]
-    const apron=portSite(land.theme)
-    define.push('#define GRADED_SITE','#define STREETS')
-    if(apron.yard)define.push('#define YARD_EDGE')
-    if(apron.rounded)define.push('#define ROUNDED_APRON')
-    uniforms.apronBounds=apron.apron.slice(0,4)
-    uniforms.apronCorner=apron.corner
   }
   const lights=[
     {sun:sunOver(world),climateAir:[.05,0,70]},
@@ -97,13 +113,11 @@ try{
     castShadows(land,geometry.illumination,...light.sun)
     light.exposure=bytes(geometry.illumination)
   }
-  const tile=(level,x,z)=>({level,x,z,
-    ...gridTile(engine.ground_tile(key,level,x,z),{level,x,z},woods)})
   const fields=['normal','climate','pasture','arid','earth','state','shape','burnt']
   const shots=[],tiles=[],inventory=[]
   function add(own,far,control='real'){
     const {level,x,z}=own
-    const accepted=permitsAlpine(own,far,permits)
+    const accepted=permits('ALPINE_TILE',own,far)
     const rejected=control==='forbiddenSnow'||control==='forbiddenIce'
     if(accepted===rejected)throw Error('Unexpected guard result '+[control,level,x,z,accepted])
     const size=quads*spacing(level),mid=own.heights[(quads+2)*quads/2]
@@ -133,12 +147,9 @@ try{
     }
   }
   let sample
-  for(const level of [-2,0,2]){
-    const span=quads*spacing(level)
-    const x=Math.floor((pack?-1800:-640)/span),z=Math.floor((pack?160:-2440)/span)
-    const own=tile(level,x,z),far=coarsened(own,own,tile(level+1,x>>1,z>>1))
-    if(!permitsAlpine(own,far,permits)){
-      console.log('General only',level,x,z)
+  for(const {own,far} of samples){
+    if(!permits('ALPINE_TILE',own,far)){
+      console.log('General only',own.level,own.x,own.z)
       continue
     }
     sample??={own,far}
@@ -163,7 +174,9 @@ try{
   const maps={forest:[roofSize,roofSize,bytes(paint.roof)],forestKinds:[2*seasons*tints,tints,bytes(paint.climates)],
     gravel:[bedTexels,bedTexels,bytes(paint.gravel)],litter:[bedSize,bedSize,bytes(paint.soil.surface)],
     loam:[bedSize,bedSize,bytes(paint.soil.slope)]}
-  const input={source,alpine,width,height,viewport,define,uniforms,tiles,lights,quads,guide,maps,
+  const alpineDefine=[...define,...climateDefines('ALPINE_TILE')]
+  define.push(...climateDefines('NO_DESERT_TILE'))
+  const input={source,alpineDefine,width,height,viewport,define,uniforms,tiles,lights,quads,maps,
     positions:bytes(tileLattice()),indices:bytes(tileIndices()),size:land.axis.length,
     axis:{x:axisColumn,z:below,width:axisWidth,data:bytes(axes.values)},
     skin:bytes(paint.skin),crags:bytes(paint.crags),reliefSize}
@@ -191,12 +204,15 @@ try{
   const timed=rows.filter(r=>r.shot.control==='real').slice(2).map(r=>r.samples)
   const warm={present:median(timed.map(x=>x.present)),alpine:median(timed.map(x=>x.alpine)),
     pairedSaving:median(timed.map(x=>x.present-x.alpine))}
-  const limits='Isolated ordinary tiled ground. Current NO_DESERT_TILE then trial in PNGs. Production lattice, WASM heights, covers, terrain maps, forestry, sun exposure, optional paved routes. No buildings, geometry occluders, dynamic plant charts, local gravel, temporal or final lighting. Diagnostic times in ms include readback. No approval or full-frame speed claim.'
-  writeFileSync(join(out,'shader.json'),JSON.stringify({approved:false,query,width,height,viewport,define,
+  const limits='Isolated ordinary tiled ground. NO_DESERT_TILE then ALPINE_TILE in PNGs. Production lattice, WASM heights, covers, terrain maps, forestry and sun exposure. No geometry occluders, dynamic plant charts, local gravel, temporal or final lighting. Diagnostic times in ms include readback. No approval or full-frame speed claim.'
+  writeFileSync(join(out,'shader.json'),JSON.stringify({approved:false,query,width,height,viewport,selected,define,alpineDefine,
     limits,info,inventory,summary,first:rows[0].samples,warm,rows}))
   console.log('Alpine material',JSON.stringify({summary,first:rows[0].samples,warm}))
   if(rows.some(r=>r.repeat.pixels||r.shot.accepted&&r.delta.pixels)||
      !summary.forbiddenSnow.pixels||!summary.forbiddenIce.pixels)process.exitCode=2
+}
+try{
+  await study()
 }finally{
   await browser?.close()
   await server.close()

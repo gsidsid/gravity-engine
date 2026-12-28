@@ -43,7 +43,7 @@ import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
-import type { Climate } from './climate.ts'
+import { climateDefines, launchClimate, type Climate } from './climate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
@@ -265,8 +265,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...(climate === 'DUNE_TILE' ? ['#define WARM_TILE'] : []),
-          ...(climate ? ['#define ' + climate] : []),
+          ...climateDefines(climate),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -342,11 +341,8 @@ export function createLand(
   let program = reuse?.program
   if (!reuse && rays && ask && data.globe && data.soils &&
       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
-    const middle = 4 * Math.floor(geometry.state.length / 8)
-    const warm = geometry.state[middle + 3] >= 155 / 255 && geometry.mineral[middle + 2] === 0
-    const dune = warm && geometry.state[middle + 2] >= 116 / 255 &&
-      geometry.state[middle] < .02 && geometry.burnt[middle] < .02 && geometry.climate[middle + 3] < .015
-    program = { climate: dune ? 'DUNE_TILE' : warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
+    const woodland = !dug?.length && data.biomes && axis && charted && duff
+    program = { climate: launchClimate(geometry, woodland ? data : undefined), used: false }
   }
   const variant = program
   const alternate = variant && {

@@ -354,7 +354,7 @@ void main(){
   Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(ALPINE_TILE)
   const float packed=0.;
 #else
   float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
@@ -370,7 +370,9 @@ void main(){
   bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
   if(placed)home=homeAt(spot);
   if(form.cracked>.01)form.crack=wedgeAt(home);
+#ifndef ALPINE_TILE
   if(found&&yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+#endif
   if(form.cracked>0.){
     form.dry*=1.-smoothstep(-.1,.2,marshy-.68);
     form.cracked*=1.-smoothstep(-.8,.8,lake(home.p,marshy));
@@ -612,7 +614,7 @@ void main(){
   // and on the side that sees little sun. Crests are blown bare and steep
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(ALPINE_TILE)
   const float supply=0.;
 #else
   float supply=dry.z;
@@ -672,7 +674,9 @@ void main(){
   // Grown ground that is cold, and thawing snow, may hold a pond after all.
   if(!found&&yearly()<277.&&living>0.&&!(hidden&&(walled||snowed&&biome.z<271.))){
     if(!placed)home=homeAt(spot);
+#ifndef ALPINE_TILE
     if(yearly()<272.)marshy=lowland(spot,biome.x,1.-side.y/length(side.xyz));
+#endif
   }
   hidden=hidden&&(walled||snowed&&(marshy<=.5||biome.z<271.&&trough<.01));
   // What lies on the soil: how much of each, and what it does to the light.
@@ -733,7 +737,11 @@ void main(){
   ground=mix(ground*weave,brush.rgb,brush.a);
   // Bare ground keeps the stones that wind and rain couldn't carry off.
   // In dry cold the wind leaves a floor of dark gravel, where no sand has blown in.
+#ifdef ALPINE_TILE
+  const float polar=0.;
+#else
   float polar=(1.-smoothstep(262.,272.,yearly()))*sat(1.5*dry.y)*(1.-sat(2.*lasting.z));
+#endif
   float stony=sat(1.-1.4*living)*(1.-lush)*(1.-sat(dry.y)*(1.-polar))*(1.-smoothstep(.2,.4,grade));
   ground=mix(ground,mix(vec3(.31,.285,.262),vec3(.53,.485,.435),sat(.5+fleck.x+.7*(mid.z-.5)+.6*(broad.w-.5))),polar);
   ground*=1.+.75*crumbs.x*sat(1.-living);
@@ -929,12 +937,17 @@ void main(){
   }
   float cold=1.-smoothstep(270.,277.,yearly());
   if(cold*living>.01){
+#ifdef ALPINE_TILE
+    // No frozen lowland here. Keep the pixel-width shore blend below.
+    const float shore=-9.;
+#else
     float shore=-9.,most=1.-smoothstep(268.,271.5,yearly());
     if(marshy>.5&&most>0.){
       shore=lake(home.p,marshy);
       if(form.cracked>.01)shore=max(shore,pool(home.p,form.crack,form.crack.off,marshy)-9.*(1.-sat(form.cracked*1.5)));
       shore-=12.*(1.-most);
     }
+#endif
     float soft=.05+.5*footing;
     pond=smoothstep(-soft,soft,shore);shoal=smoothstep(.0,2.6,shore);
     vec3 low_=tundra(p.xz,biome.x+.5*sunk+.5*trough+.4*smoothstep(-2.5,-.1,shore),form.dry,footing);
@@ -1101,12 +1114,14 @@ void main(){
       dryLight=mix(dryLight,vec2(o.lit,o.open),snow);
     }
   }
+#ifndef ALPINE_TILE
   // Melt water freezes where it seeps from a cold wall, in long sheets.
   float seep=(1.-smoothstep(268.,276.,biome.z))*(1.-snow)*smoothstep(.02,.4,dry.z);
   if(seep>.01){
     float ice=seep*smoothstep(.2,.55,sat(-crest)*.8+1.3*(broad.w-.5)+.8*(mid.z-.5));
     ground=mix(ground,mix(vec3(.27,.36,.41),vec3(.62,.72,.76),tone),ice*.5);
   }
+#endif
   ground=mix(ground,mix(vec3(.8,.86,.91),vec3(.975,.97,.955),sat(.5+mid.z-.5+.5*(broad.w-.5))),snow*(1.-.35*lip));
   // A glacier that breaks off shows its inside: old snow in layers of about two
   // metres, each with the dust of its summer on top.

@@ -4,7 +4,7 @@
 import {cpSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 const path='apps/web/src/sandbox',from=join('.study',path)
-for(const name of ['view/radiance.ts','renderer/tileWarm.ts'])cpSync(join(from,name),join(path,name))
+for(const name of ['view/radiance.ts','renderer/tileWarm.ts','light/portOpening.ts'])cpSync(join(from,name),join(path,name))
 function patch(name,pairs){
   const file=join(path,name)
   let code=readFileSync(file,'utf8')
