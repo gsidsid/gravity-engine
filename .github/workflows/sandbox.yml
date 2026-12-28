@@ -1,4 +1,4 @@
-name: Capital kerbyoke study
+name: Capital kerbreturns study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,32 +43,29 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-spaceport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Illuminance
+      - name: Guard
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           STANDARDS=1 node tools/capital/dispatch/ringPools.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee response.txt
-      - name: Highways
+           THEMES=$name node tools/capital/dispatch/fairing.mjs seatplan/live.json seatplan/alternate.json > guard.txt 2>&1;tail -5 guard.txt
+      - name: Load
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           node tools/capital/dispatch/laneBeams.mjs >gates.txt 2>&1;tail -4 gates.txt
+           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json > drive.txt 2>&1; tail -3 drive.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbyoke
+          name: kerbreturns-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

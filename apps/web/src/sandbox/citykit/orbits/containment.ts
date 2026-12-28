@@ -9,11 +9,13 @@ import { radialCut } from '../mobility/interlock.ts'
 import { exchange, type Mark } from './alignment.ts'
 import { fairing, type Fairing } from './fairing'
 import { grade } from './grade'
+import { stanchion } from './railing'
+import { finishRail, weatherFace } from './railingSkin'
 
 const galv=metal.satin(0x889397),oxide=metal.enamel(0x86442c)
 const dark=metal.carbon(0x323b40),shoulder=metal.grit(0x5b6465)
 const gasket=metal.elastic(0x1d2426)
-const white=metal.ceramic(0xd5d9d3),honey=metal.amber(0xd6ad42)
+const white=metal.ceramic(0xd5d9d3)
 const amber=metal.optic(0xe89c41),milk=metal.optic(0xcde3d7)
 type Rib=[offset:number,y:number,metal:Coating]
 
@@ -23,7 +25,8 @@ const rolled:Rib[]=[
   [6.146,2.108,galv],[6.293,2.108,shoulder],[6.308,2.102,galv],
   [6.337,2.073,shoulder],[6.343,2.058,dark],[6.343,1.952,dark],
   [6.318,1.927,dark],[6.13,1.927,galv],[6.104,1.953,galv],
-  [6.104,2.055,white],[6.114,2.076,galv],
+  [6.104,2.016,shoulder],[6.115,2.026,dark],[6.115,2.036,galv],
+  [6.104,2.045,galv],[6.104,2.055,white],[6.114,2.076,galv],
 ]
 // Insulated box with the traffic-side return rolled back over a
 // protected heating strip. The narrow outside lip intercepts shed ice.
@@ -46,6 +49,7 @@ const cable:Rib[]=[
 ]
 const frostLip:Rib[]=[
   [6.291,1.749,galv],[6.366,1.749,dark],[6.366,1.428,galv],[6.291,1.503,white],
+  [6.291,1.624,galv],[6.303,1.64,dark],[6.303,1.672,white],[6.291,1.686,white],
 ]
 
 // Keep the distant silhouette at the same elevation, breadth and
@@ -67,6 +71,9 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
   const t=stock[theme],fine=lod===2,ice=theme==='ice',dry=theme==='badlands'
   const gap=radialCut(a,s),n:V=[-a.dz,0,a.dx]
   const at=(f:number,w:number,y:number)=>work.position(f,s*w,y)
+  const area=routeKey(Math.floor(a.x/631),Math.floor(a.z/631))
+  const key=area^Math.imul(s*Math.floor(a.station/83+1),0x1a37d19)
+  const coat=finishRail(theme,key)
   // The punched rail follows both grade and mitre. End the profile
   // and the post pattern separately on either side of an open merge.
   const run=(l:number,r:number,head:boolean,tail:boolean)=>{
@@ -76,8 +83,7 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
     // Strike only a complete rolled panel. The trolley merges, open
     // returns, cold-weather heating strips and beacon seats are fixed.
     const event=lod&&!gap&&!ice&&!head&&!tail&&!a.opening&&count>=3?
-      incident(theme,routeKey(Math.floor(a.x/631),Math.floor(a.z/631)),
-        a.station+.5*a.length,a.length,4,0):undefined
+      incident(theme,area,a.station+.5*a.length,a.length,4,0):undefined
     const strip=(profile:Rib[])=>{
       const worn=event&&s===event.hand&&event.damage!=='none'&&
         (profile===press||profile===rolled)?event:undefined
@@ -93,13 +99,22 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
         const k=(i+1)%profile.length,[w,h,m]=profile[i]
         const dw=profile[k][0]-w,dy=profile[k][1]-h
         const out:V=[-n[0]*s*dy,dw,-n[2]*s*dy]
-        work.face(m,s*w,h,s*profile[k][0],profile[k][1],out,l,worn?left:r)
-        if(worn)work.face(m,s*w,h,s*profile[k][0],profile[k][1],out,right,r)
+        const lip=profile===rolled&&i===8||profile===press&&i===11||profile===frostLip&&i===3
+        const cap=profile!==cable&&profile!==frostLip
+        const stock=lip||cap&&(i===0||!lod&&i===3)?coat:m
+        const install=(start:number,end:number)=>{
+          if(lip&&fine)weatherFace(g,work,theme,key^Math.round(a.station),s,a.length,
+            start,end,profile[i],profile[k],stock,out)
+          else work.face(stock,s*w,h,s*profile[k][0],profile[k][1],out,start,end)
+        }
+        install(l,worn?left:r)
+        if(worn)install(right,r)
       }
       // The folded W and the heated return are concave. Fan from a
       // point in the continuous back web, never across the open groove.
       if(!head&&!tail)return
       const centre=profile===press?[6.264,1.86]:profile===snow?[6.26,2.075]:
+        profile===rolled?[6.226,2.026]:profile===frostLip?[6.344,1.646]:
         profile.reduce(([x,y],[w,h])=>[x+w/profile.length,y+h/profile.length],[0,0])
       const close=(f:number,d:number)=>{
         const c=at(f,centre[0],centre[1]),u=work.basis(f)
@@ -117,31 +132,9 @@ export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:n
     if(length<.41)return
     for(let i=0;i<count;i++){
       if(!lod&&i%4!==Math.min(1,count-1))continue
-      const f=l+(i+.5)*(r-l)/count,u=work.basis(f),n:V=[-u[2],0,u[0]]
-      const block=(m:Coating,w:number,y:number,xSize:number,height:number,depth:number)=>{
-        const fold=fine&&xSize>.18?Math.min(.018,.2*xSize,.2*height,.2*depth):0
-        if(fold&&(height>.7||height<.15&&xSize>.31)){
-          g.g.loft(m,[[-height/2,xSize/2,depth/2,fold],[height/2,xSize/2,depth/2,fold]],at(f,w,y),[Y,u,n])
-        }else g.g.box(m,at(f,w,y),[xSize,height,depth],fold,[u,Y,n])
-      }
-      block(ice?t.rib:dry?dark:t.frame,6.247,ice?1.559:1.612,.186,ice?.818:.782,ice?.121:.146)
-      if(!fine)continue
-      block(t.flank,6.214,1.316,Math.min(.392,length*.803),.143,.316)
-      block(gasket,6.144,1.502,.129,.287,.116)
-      block(galv,6.054,1.498,.101,.197,.094)
-      block(s>0?honey:white,6.002,1.5,.079,.116,.027)
-      // Every fourth bay has a splice cover, paired nuts
-      // and a flush, two-sided reflector on the upper flange.
+      const f=l+(i+.5)*(r-l)/count
       const station=a.station+a.length*f
-      if(length<.82||Math.floor(station/6)%4!==0)continue
-      const h=ice?2.194:dry?2.121:2.108
-      block(t.flank,6.212,h-.081,.462,.24,.375)
-      block(dry?oxide:galv,6.22,h+.038,.33,.104,.292)
-      block(s>0?amber:milk,6.03,h-.062,.232,.069,.04)
-      for(const q of [-1,1]){
-        const centre=add(at(f,6.222,h+.089),mul(u,.112*q))
-        g.g.pipe(dark,add(centre,[0,-.029,0]),add(centre,[0,.024,0]),.037,6)
-      }
+      stanchion(g,theme,lod,work,s,f,length/count,station,key)
     }
   }
   if(!gap)run(0,1,!!(s<0&&a.t===exchange*.5),!!(s<0&&b.t===-exchange*.5))
