@@ -1,5 +1,6 @@
+import { access } from './access'
 import { type V, type Coating, add, sub, mul, unit } from '../../../vessel/geometry'
-import { type Car, iron, steel, seal, sides, alloy, fibre, leather } from '../../../urban/fleet/schedule'
+import { type Car, iron, steel, seal, sides, fibre, leather } from '../../../urban/fleet/schedule'
 import { permit } from '../motor/screenKit'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { amber, flank, front, handle, hydraulic, insert, oil, pin, shell, top, vent } from './form'
@@ -160,18 +161,10 @@ export function driver(b:Car) {
   insert(b,iron,[x,h+.046,fore+.069],front,2*(cap-cut)+.106,.086,.022,.115,mid?.009:0)
   for(const s of sides) {
     const side=x+s*(w+.011)
-    const length=model===1?.116:model===2?.103:.109
     const feet=z+cut+.217
     handle(b,[side+s*.01,a-.058,feet],flank(s),.224,.071,steel)
-    const base:V=[side-s*.049,a+.137,nose-cut-.122]
-    const end:V=[side+s*length,a+.197,nose-cut-.176]
-    t.beam(iron,base,end,.046,.064,mid?.008:0)
-    shell(b,iron,[
-      [-.109,.02,-.051,.049,.014,.012],[-.054,.037,-.107,.093,.022,.018],
-      [.027,.035,-.101,.084,.021,.019],[.073,.021,-.051,.042,.01,.012],
-    ],end,front)
+    access(b,cab[model],s,a,h,taper)
     if(mid){
-      t.box(alloy,[end[0],end[1]+.002,end[2]-.074],[.061,.157,.017],.006)
       // Glove guard and stainless scuff rail are on the door sill.
       const f=flank(s),d=nose-z-2*cut
       insert(b,iron,[side+.009*s,a-.029,z+cut+.5*d],f,d-.038,.029,.008,.034,.003)

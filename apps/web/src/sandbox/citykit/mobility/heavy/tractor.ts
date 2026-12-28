@@ -1,3 +1,4 @@
+import { fifthSupports } from './service'
 import { towKit } from './depot'
 import { reversing } from '../motor/screenKit'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
@@ -144,6 +145,7 @@ export function tractor(b:Car){
   towKit(b)
   const {t,mid,fine}=b
   hitch(b)
+  fifthSupports(b)
   power(b)
   lines(b)
   for(const s of sides){

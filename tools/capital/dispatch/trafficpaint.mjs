@@ -161,14 +161,15 @@ if(process.env.PAINT_GL==='1'){
 // provides only Babylon's surrounding names and a small UV raster.
 async function glazingProof(page) {
   const {expressPane,expressView}=await import(new URL('citykit/rail/expressGlassShader.ts',source))
-  const {roadGlass}=await import(new URL('citykit/mobility/motor/roadGlass.ts',source))
+  assert.ok(text('port/finish.ts').includes('$'+'{roadFrame}'),'road-glass world offset wired')
+  const {roadGlass,roadFrame}=await import(new URL('citykit/mobility/motor/roadGlass.ts',source))
   const off=optical.indexOf('export const finish = String.raw' + String.fromCharCode(96))
   const end=optical.indexOf(String.fromCharCode(96), optical.indexOf('#ifdef DIFFUSE',off))
   assert.ok(off>=0 && end>off)
   const fragment=optical.slice(optical.indexOf('#ifdef DIFFUSE',off),end)
     .replace('$'+'{roadGlass}',()=>roadGlass)
     .replace('$'+'{expressPane}',()=>expressPane).replace('$'+'{expressView}',()=>expressView)
-  const probes=await page.evaluate(body=>{
+  const probes=await page.evaluate(({body,roadFrame})=>{
     const canvas=document.createElement('canvas')
     const W=96,H=64,J=8
     canvas.width=W;canvas.height=H*4*J
@@ -188,11 +189,14 @@ async function glazingProof(page) {
         void main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}`)
       include(gl.FRAGMENT_SHADER,`#version 300 es
         #define DIFFUSE
+        #define THIN_INSTANCES
+        #define UV1
         ${deferred?'#define LUMEN':''}
         ${moving?'#define MOTOR_TRACTION':''}
         precision highp float;
         precision highp int;
         uniform float eyeShift;
+        uniform vec3 remote;
         out vec4 result;
         float siteHash(vec2 p){return fract(dot(p,vec2(.87,.43)));}
         float siteNoise(vec2 p){return siteHash(p);}
@@ -224,7 +228,12 @@ async function glazingProof(page) {
           float height=mix(a.x,a.y,u);
           vec3 componentP=flank?vec3(midX+sideX,height,mix(sideZ.x,sideZ.y,xy.x)):
             vec3(midX+sideX*(xy.x*2.-1.),height,sideZ.y-.024);
-          vec3 vPositionW=componentP;
+          vec3 position=componentP,lumenP=position;
+          vec2 uv=vDiffuseUV;
+          mat4 finalWorld=mat4(1.);
+          finalWorld[3].xyz=remote;
+          vec3 vPositionW=(finalWorld*vec4(position,1.)).xyz;
+          ${roadFrame}
           vec3 normalW=normalize(flank?vec3(1.,a.w/(a.y-a.x),0.):vec3(0.,(e.y-e.w)/(a.y-a.x),1.));
           vec3 viewDirectionW=normalize(flank?vec3(1.,.073,.117+eyeShift):vec3(.106+eyeShift,.141,1.));
           ${deferred?'vec4 paneSun':'vec4 portStar'}=vec4(0.,night?-.4:.67,0.,1.);
@@ -254,6 +263,19 @@ async function glazingProof(page) {
       }
       const changes=[]
       if(moving&&deferred) {
+        const relocated=new Uint8Array(data.length)
+        for(const range of [15000,30000]){
+          gl.uniform3f(gl.getUniformLocation(p,'remote'),range,range*.05,-range*.793)
+          gl.drawArrays(gl.TRIANGLES,0,3)
+          gl.readPixels(0,0,W,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,relocated)
+          let changed=0,peak=0
+          for(let i=0;i<data.length;i++){
+            const diff=Math.abs(data[i]-relocated[i])
+            changed+=+(diff>1)
+            peak=Math.max(peak,diff)
+          }
+          if(changed)throw Error('cab shifted at '+range+'m '+[changed,peak])
+        }
         gl.uniform1f(gl.getUniformLocation(p,'eyeShift'),-.426)
         gl.drawArrays(gl.TRIANGLES,0,3)
         const moved=new Uint8Array(data.length)
@@ -275,9 +297,9 @@ async function glazingProof(page) {
       return {deferred,moving,means,changes}
     }
     return [sample(true,true),sample(false,true),sample(true,false),sample(false,false)]
-  },fragment)
+  },{body:fragment,roadFrame})
   for(const {deferred,moving,means,changes} of probes){
-    if(changes.length)console.log('road parallax',changes)
+    if(changes.length)console.log('road parallax, stable at 15km and 30km',changes)
     for(const sample of means)assert.ok(sample>0&&sample<255,'invalid cabin luminance')
     console.log('road glazing',{deferred,moving,cells:means.length,
       hire:means.slice(0,4),shuttle:means.slice(12,16)})

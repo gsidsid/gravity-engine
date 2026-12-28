@@ -50,8 +50,8 @@ function leader(a:Pier){
   }
   if(service){
     t.pipe(brass,at(q,plinth+.153,.442),at(q,head-.068,.442),.107,9)
-    box(iron,q,plinth+.187,.395,.309,.304,.374)
-    stud(steel,q,plinth+.192,.571,.084)
+    box(iron,q,plinth+.187,.411,.309,.304,.374)
+    stud(steel,q,plinth+.192,.592,.084)
     for(const y of [1.237,2.863,head-.523]){
       box(gun,q,y,.342,.312,.129,.194)
       t.pipe(nickel,at(q,y-.048,.442),at(q,y+.046,.442),.139,7)

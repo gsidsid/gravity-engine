@@ -186,6 +186,145 @@ for(const theme of themes)for(const level of levels){
     charge(theme,f,d,w,12)
   }
 }
+// Optional seatplan/live.json seatplan/alternate.json. Draw demand before
+// sector, frustum, occlusion and asynchronous residency culls, not a GPU
+// frame-time estimate. Use the same oriented parcel distance as capital.ts.
+function demand(city,theme,eye){
+  const seen=new Set(),mid={copies:0,delta:0},near={copies:0,delta:0}
+  let old=0,fresh=0,residentDelta=0
+  for(const ward of city.wards){
+    if((ward[0]-eye[0])**2+(ward[1]-eye[2])**2>=1640**2)continue
+    for(let i=ward[8];i<ward[8]+ward[9];i++){
+      const [x,z,u,v,y,h,c,s,f]=building(ward,lotAt(city,i))
+      if(!h)continue
+      const a=eye[0]-x,b=eye[2]-z,t=eye[1]-y
+      const dist=Math.hypot(Math.max(0,Math.abs(c*a-s*b)-u),Math.max(0,Math.abs(s*a+c*b)-v),Math.max(0,t-h,-t))
+      if(dist>=Math.min(954,396+2.4*h))continue
+      const close=dist<Math.max(96,h*.47),key=theme+'/'+f+'/'+(close?2:1)
+      const entry=issues.get(key)
+      if(!entry)continue
+      const bin=close?near:mid
+      old+=entry.old;fresh+=entry.fresh;bin.copies++
+      bin.delta+=entry.fresh-entry.old
+      if(!seen.has(key)){residentDelta+=entry.fresh-entry.old;seen.add(key)}
+    }
+  }
+  return {models:seen.size,mid,near,trianglesAdded:fresh-old,residentDelta}
+}
+async function tickets(city,theme){
+  const {inventory,furnish}=await library('../urban/fittings.ts')
+  const {setback,footprints}=await library('../urban/pavement/survey.ts')
+  const kit=inventory(theme),surveys=new Map()
+  const [gx,gz,gy,,gc,gs]=city.gate
+  const gate=([x,y,z])=>[(x-gx)*gc-(z-gz)*gs,y-gy,(x-gx)*gs+(z-gz)*gc].map(v=>+v.toFixed(4))
+  const found=new Map(),wide=[]
+  for(const [ward,w] of city.wards.entries()){
+    if(w[10]<4||!w[9])continue
+    let count=0
+    for(let j=w[8];j<w[8]+w[9];j++){
+      const lot=building(w,lotAt(city,j)),[x,z,,,,h,,,f]=lot
+      if(!h||!issues.has(theme+'/'+f+'/2'))continue
+      count++
+      const distance=(x-gx)**2+(z-gz)**2
+      const group=found.get(f)??[]
+      if(group.length<12||distance<group.at(-1).distance){
+        group.push({lot,distance,ward,j})
+        group.sort((a,b)=>a.distance-b.distance)
+        if(group.length>12)group.pop()
+        found.set(f,group)
+      }
+    }
+    if(count>=3)wide.push({ward,count,score:Math.hypot(w[0]-gx,w[1]-gz)-Math.min(count,12)*240})
+  }
+  // Test every eye and its sight line against placed furnishings and
+  // adjacent leased volumes. Work in the ward frame of those surveys.
+  function clear(ward,eye,target,own=-1){
+    const w=city.wards[ward],[x,z,u,v,h,,c,s]=w
+    const local=([a,b,q])=>[(a-x)*c-(q-z)*s,b-h,(a-x)*s+(q-z)*c]
+    const p=local(eye),r=local(target)
+    if(Math.abs(p[0])>u-.65||Math.abs(p[2])>v-.65)return false
+    if(!surveys.has(ward)){
+      const rows=[]
+      for(const item of furnish(w,city,kit)){
+        const {x,z,y,turn,piece:{width:a,height:b,depth:d}}=item
+        const u=(turn%2?d:a)*.5+.126,v=(turn%2?a:d)*.5+.126
+        rows.push({box:[[x-u,x+u],[y-.126,y+b+.126],[z-v,z+v]]})
+      }
+      for(let j=w[8];j<w[8]+w[9];j++){
+        const [x,z,a,b,h,,,turn]=lotAt(city,j)
+        if(!h)continue
+        const u=(turn%2?b:a)+.316,v=(turn%2?a:b)+.316
+        rows.push({j,box:[[x-u,x+u],[-.08,h+.3],[z-v,z+v]]})
+      }
+      surveys.set(ward,rows)
+    }
+    return surveys.get(ward).every(o=>o.j===own||!clips([p,r],o.box))
+  }
+  const plates=[],made=new Set()
+  function shot(name,ward,eye,target,fov,family,j){
+    if(made.has(name)||!clear(ward,eye,target,j))return
+    made.add(name);plates.push([name,gate(eye),gate(target),fov])
+    console.log(theme,name,'ward',ward,'lot',j??'-','family',family,'above street',
+      +(eye[1]-city.wards[ward][4]).toFixed(3),'all-direction demand',JSON.stringify(demand(city,theme,eye)))
+  }
+  for(const {ward,count} of wide.sort((a,b)=>a.score-b.score).slice(0,16)){
+    const w=city.wards[ward],[x,z,u,,h,,c,s]=w
+    const world=(a,b,q)=>[x+a*c+q*s,h+b,z-a*s+q*c]
+    const {street}=setback(footprints(city,w))
+    for(const d of [-1,1])for(const side of [1,-1]){
+      shot('column-boulevard',ward,world(-d*u*.765,13.88,side*1.21),
+        world(d*u*.12,5.36,side*(street-.504)),.99,count+' in block')
+      for(const along of [.833,.562,.411,.257])for(const shift of [1.237,2.394,3.272]){
+        if(street-shift<6.53)continue
+        shot('column-walk',ward,world(-d*u*along,1.65,side*(street-shift)),
+          world(-d*(u*along-22.23),2.416,side*(street-.312)),1.022,count+' in block')
+      }
+    }
+    if(made.has('column-boulevard')&&made.has('column-walk'))break
+  }
+  function add(ids,view){
+    for(const f of ids)for(const {lot,ward,j} of found.get(f)??[]){
+      const [x,z,u,v,y,,c,s]=lot
+      const world=([a,b,q])=>[x+a*c+(q+v)*s,y+b,z-a*s+(q+v)*c]
+      const list=view(f,u,v)
+      for(const [name,from,to,fov] of list)
+        shot(name,ward,world(from),world(to),fov,f,j)
+      if(list.every(([name])=>made.has(name)))return
+    }
+  }
+  add([94,93,95,90,91,92,96,97,98,99,100,101],(f,u)=>[
+    ['fork-approach',[.52,1.65,5.747],[8.873,3.161,-1.813],1.086],
+    ['fork-close',[2.328,1.65,.915],[5.137,2.19,-1.791],1.112],
+    ['fork-corner',[u-7.735,1.65,2.853],[u-2.494,2.638,-1.942],1.021],
+    ['shop-service',[1.239,1.65,-11.82],[4.283,1.804,-5.91],1.023],
+  ])
+  add([52,54,53,57,58,62,67],(f,u)=>{
+    const {span:x,width}=stackBays(f-52,u-.398,theme)
+    return [
+      ['column-lobby',[x-4.793,1.65,1.719],[x+.143,2.41,-1.865],1.037],
+      ['column-arcade',[x+width-6.891,1.65,4.177],[x+width,2.697,-2.14],.988]
+    ]
+  })
+  add([16,124,18,19,20,29,41],(f,u)=>{
+    const e=f<firstAddition?f-16:f+clients.length-familyLimit
+    const s=clients[e].direction,k=s*(u-2.7)
+    return [
+      ['column-leader',[k-3.082*s,1.65,.771],[k,1.996,-1.837],1.04],
+      ['column-boot',[-k+1.989*s,.711,-.083],[-k,1.337,-1.903],1.028],
+      ['column-return',[s*(u+2.379),1.65,-.632],[s*(u-.452),2.289,-4.503],.983]
+    ]
+  })
+  return plates
+}
+for(const path of process.argv.slice(2).filter(v=>v.endsWith('.json'))){
+  const data=JSON.parse(readFileSync(path,'utf8')),city=streetPlan(data.capital??data)
+  const theme=['alpine','badlands','ice'][city.gate[6]]
+  if(!themes.includes(theme))continue
+  const shots=await tickets(city,theme)
+  const target='supports-'+theme+'-'+(path.includes('alternate')?'alternate':'live')+'.json'
+  console.log('cameras',target,JSON.stringify(shots))
+  writeFileSync(target,JSON.stringify(shots))
+}
 for(const [name,c] of cost)console.log(name,{...c,mean:Math.round(c.total/c.draws)})
 for(const f of [...flags].slice(0,+(process.env.LIMIT??110)))console.log(f)
 console.log({count,through,faces,flags:flags.size})

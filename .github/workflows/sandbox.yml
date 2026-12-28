@@ -1,4 +1,4 @@
-name: Capital punches study
+name: Capital diecast study
 on:
   workflow_dispatch:
 permissions:
@@ -45,46 +45,33 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Signs
+      - name: Cars
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee curves.txt
+          for i in fleetcheck roadpress;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
+      - name: Glass
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee trafficpaint.txt
+          fi
+      - name: Columns
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >supports.txt 2>&1 || { tail -7 supports.txt; exit 1; }
+          tail -3 supports.txt
       - name: Routes
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/roadfit.mjs deck gantry orbit 2>&1|tee roadfit.txt
-          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
-      - name: Contracts
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in supports tenderfit streetentries airgates gatehall fitoutGlass motorpost;do
-           THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -8 $i.txt
-           tail -2 $i.txt
-          done
-          THEMES=$name node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt
-          for i in border interlock;do THEMES=$name node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -14 $i.txt;done
-      - name: Plate
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/faceDepth.mjs 2>&1 | tee faces.txt
-          fi
-      - name: Graphics
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1 | tee edition.txt
-          fi
+           for i in gatehall streetentries;do THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -12 $i.txt;tail -2 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -93,8 +80,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: punches-${{ matrix.mission }}
+          name: diecast-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            edition.jpg
+            supports-*.json

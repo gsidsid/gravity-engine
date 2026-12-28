@@ -1,3 +1,4 @@
+import { sweepService } from './service'
 import { sprayPack } from './depot'
 import { reversing } from '../motor/screenKit'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
@@ -64,6 +65,7 @@ function broom(b:Car,s:number){
 export function sweeper(b:Car){
   reversing(b,0,1.789,-1.943)
   sprayPack(b)
+  sweepService(b)
   const {t,mid,fine,theme}=b
   const rear=end(-1)
   t.box(iron,[0,.147,-.199],[1.187,.133,.221],mid?.026:0)

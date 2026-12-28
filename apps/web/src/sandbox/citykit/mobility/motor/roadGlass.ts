@@ -1,3 +1,15 @@
+// The metallic pass already carries local metres in lumenP. For moving
+// road glass alone its second copy can supply a world-oriented offset,
+// measured at the vehicle instead of tens of kilometres from the site.
+// Forward lighting and every other material retain the standard layout.
+export const roadFrame = String.raw`
+      #if defined(LUMEN) && defined(MOTOR_TRACTION) && defined(THIN_INSTANCES) && defined(UV1)
+        if(uv.y < -9.95 && uv.y > -11.05 && abs(uv.x)>.25 && abs(uv.x)<.5){
+          componentP=mat3(finalWorld)*position;
+        }
+      #endif
+`
+
 // Signed U still distinguishes flank and end panes. Fragment work is
 // bounded by the visible glass only. All intersections use body metres
 // and a single opaque material, including stationary and forward draws.
@@ -37,20 +49,28 @@ const aperture = String.raw`
           }
           if(single||job>=6)floorY=sash.x-.071;
           float spanY=sash.y-sash.x;
-          vec3 P=componentP-vec3(offsetX,0.,0.);
+          // Both derivative frames are centred on the vehicle. A
+          // centimetre-wide pixel must resolve the same headrest when
+          // the road moves far from the origin. Use physical chord
+          // normals here and curved optical normals only for reflection.
+          #if defined(LUMEN) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
+            vec3 localGlass=lumenP;
+            vec3 worldGlass=componentP;
+          #else
+            vec3 localGlass=componentP;
+            vec3 worldGlass=vPositionW;
+          #endif
+          vec3 P=localGlass-vec3(offsetX,0.,0.);
           vec3 eye=-viewDirectionW;
-          // Transport the view through both tangent frames. A curved
-          // pane's optical normal is for the reflection only. The true
-          // derivative frame also accounts for grade and vehicle roll.
-          vec3 dw=dFdx(vPositionW),dl=dFdx(componentP);
-          vec3 nw=cross(dw,dFdy(vPositionW)),nl=cross(dl,dFdy(componentP));
-          vec3 D=vec3(eye.x,eye.y,eye.z);
+          vec3 dw=dFdx(worldGlass),dl=dFdx(localGlass),du=dFdy(localGlass);
+          vec3 nw=cross(dw,dFdy(worldGlass)),nl=cross(dl,du);
+          vec3 D=eye;
           if(min(dot(nw,nw),dot(nl,nl))>1.e-19){
             vec3 tw=normalize(dw),tl=normalize(dl);
             nw=normalize(nw);nl=normalize(nl);
             D=tl*dot(tw,eye)+cross(nl,tl)*dot(cross(nw,tw),eye)+nl*dot(nw,eye);
           }
-          float aa=clamp(.52*max(length(dl),length(dFdy(componentP))),.002,.086);
+          float aa=clamp(.52*max(length(dl),length(du)),.002,.086);
           vec3 dir=mix(vec3(-1.),vec3(1.),step(vec3(0.),D));
           vec3 inv=dir/max(abs(D),vec3(.0002));
           // Positive exit distances from raked glass to the first trim
