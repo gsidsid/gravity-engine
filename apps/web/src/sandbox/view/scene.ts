@@ -427,7 +427,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
-     altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
+     altitude+foot,animated,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   // Prepare and retire ground on opposite sides of the overlap. At the
   // old 7.5 km boundary a single frame replaced the entire visible world.
   const land=handover({height:altitude,range:lens.range,standing:inFlight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})

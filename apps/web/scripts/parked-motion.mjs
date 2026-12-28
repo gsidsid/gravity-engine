@@ -47,7 +47,7 @@ function record(){
   else departed++
   const row={ready,landed,t,time,dt:f.dt,hidden,frames,sun,radiance,air,shown,place,stand,eye,fov,view,render,output,
     wind:weather.wind,rain:weather.rain,wet:weather.wet,snow:weather.snowDepth,
-    clearance:f.elev-a.ground_m,cloud:f.planetScene?.weather?.cloud,transport:f.planetScene?.weather?.transport_m,temperature:a.environment?.temperature_k,
+    aboveGround:f.elev-a.ground_m,clearance:f.elev-a.ground_m-(a.support_m??0),cloud:f.planetScene?.weather?.cloud,transport:f.planetScene?.weather?.transport_m,temperature:a.environment?.temperature_k,
     portShare:f.portShare,share:f.share,clock:weather.time,whole:f.planetScene?.whole,
     visibility:a.environment?.visibility_m}
   if(parked>80||departed>4)throw Error('Departure exceeded the capture window')
@@ -90,7 +90,14 @@ try{
    assert(r.whole&&r.stand===setup.stand)
    if(o.inspect)continue
    if(!i)assert.equal(r.time,r.t,'Loading behind the launch panel advanced the world')
-   else assert(r.time>=rows[i-1].time,'The world ran backwards at lift-off')
+   else {
+     const p=rows[i-1]
+     const step=r.t-p.t
+     const allowed=r.landed&&step===0?r.dt:step
+     assert(Math.abs(r.time-p.time-allowed)<1e-6,'Visual time jumped at frame '+i)
+   }
+   assert.equal(r.clock,r.time)
+   assert(r.transport.every(Number.isFinite))
  }
 }finally{
  await browser.close()
