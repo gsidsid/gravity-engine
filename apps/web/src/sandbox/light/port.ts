@@ -95,6 +95,14 @@ export const portVertex = {
     #endif
     lumenP=positionUpdated*lumenScale;
     lumenN=normalUpdated/lumenScale;
+    #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)
+      // Keep the wheel's grain in the unarticulated mesh frame. Normals
+      // used by the light stage still spin and steer with the vertex.
+      if(motorDemand.w<0.&&uv.y< -23.5&&uv.y> -43.){
+        lumenP=position*lumenScale;
+        lumenN=normal/lumenScale;
+      }
+    #endif
   }`,
 }
 
@@ -316,7 +324,11 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // Rain washes dust down walls and leaves it on ledges.
     vec3 up=normalize(siteN);
     float ground=1.-smoothstep(.1,2.6,siteP.y);
-    ${kind === 'metal' ? 'if(deiced)heated=1.;\n' + portResidue : ''}
+    ${kind === 'metal' ? `if(deiced)heated=1.;
+    #ifdef MOTOR_TRACTION
+      if(motorLights.y>=0.)
+    #endif
+    {${portResidue}}` : ''}
     ${
       kind === 'metal'
         ? String.raw`
@@ -330,7 +342,14 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       #ifdef DIFFUSE
         roadBody=roadBody&&vDiffuseUV.y<0.;
       #endif
-      if(lot<0.)cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+      if(lot<0.){
+        #ifdef DIFFUSE
+          if(vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.)
+            roadHub(lot,vDiffuseUV,lumenP,pitch,layer==${layers.rubber},albedo,rough,metal,ao);
+          else
+        #endif
+        if(dot(glow,glow)<.001)cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+      }
       else fleetWear(lot,lumenP,n,pitch,painted,albedo,rough,metal,ao);
     #endif`
         : String.raw`

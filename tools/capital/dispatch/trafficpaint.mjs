@@ -59,11 +59,11 @@ if(process.env.PAINT_GL==='1'){
     const start=port.indexOf('// Negative lots are')
     const end=port.indexOf('else fleetWear(',start)
     assert.ok(start>0&&end>start)
-    const handoff=port.slice(start,port.indexOf(';',end)+1).replace('$'+'{layers.enamel}','1')
+    const handoff=port.slice(start,port.indexOf(';',end)+1).replace('$'+'{layers.enamel}','1').replace('$'+'{layers.rubber}','5')
     const result=await page.evaluate(({code,handoff,lots})=>{
       const canvas=document.createElement('canvas')
       canvas.width=512
-      canvas.height=7
+      canvas.height=12
       const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
       if(!gl)throw Error('No WebGL2 context')
       gl.disable(gl.DITHER)
@@ -98,20 +98,37 @@ if(process.env.PAINT_GL==='1'){
           vec2 vDiffuseUV=vec2(-2.,-1.);
           float kindOut=1.,rough=.4,metal=.17,ao=1.;
           int layer=1;
+          if(row>=7&&row<=9){
+            int family=int(floor(x/64.));
+            float r=family==1?.406:family==2||family==5?.477:family==3?.402:family==6?.456:family==7?.548:.343;
+            float z=family==1?1.18:family==2||family==5?2.05:family==3?1.88:family==6?1.736:family==7?2.335:1.49;
+            float rho=row==7?.912:row==8?.588:.14;
+            lumenP=vec3(.83,r*1.0+rho*r,z);
+            vDiffuseUV=vec2(r*.25,-32.-z);
+            albedo=row==7?vec3(.111):vec3(.42);
+            layer=row==7?5:2;metal=row==7?0.:.85;rough=row==7?.85:.42;
+          }
+          if(row==10){
+            glow=vec3(.04,.02,.013);
+          }
+          if(row==11){
+            n=vec3(1.,0.,0.);
+            lumenP=vec3(1.180,2.031,-.614);
+          }
           if(row==4)fleetWear(original,lumenP,n,.002,true,albedo,rough,metal,ao);
           else {
             ${handoff}
           }
           float brake=motorLights.y-2.*floor(motorLights.y*.5+.25);
-          result=vec4(albedo,brake);
+          result=row>=7&&row<=9?vec4(albedo.r,rough,metal,ao):vec4(albedo,brake);
         }`)
       gl.linkProgram(program)
       if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
       gl.useProgram(program)
-      gl.viewport(0,0,512,7)
+      gl.viewport(0,0,512,12)
       gl.drawArrays(gl.TRIANGLES,0,3)
-      const data=new Uint8Array(512*7*4)
-      gl.readPixels(0,0,512,7,gl.RGBA,gl.UNSIGNED_BYTE,data)
+      const data=new Uint8Array(512*12*4)
+      gl.readPixels(0,0,512,12,gl.RGBA,gl.UNSIGNED_BYTE,data)
       const colour=(i,j)=>data.slice(4*(i+512*j),4*(i+512*j)+3).join('/')
       const classes=new Set(),skins=new Set()
       let checked=0
@@ -121,11 +138,17 @@ if(process.env.PAINT_GL==='1'){
         if(colour(i,3)!==colour(i,4))throw Error('port changed '+i)
         if(data[4*i+3]!==0||Math.abs(data[4*(i+512)+3]-127.5)>.5||data[4*(i+1024)+3]!==255)
           throw Error('brake mask '+i)
+        const pixel=j=>data.slice(4*(i+512*j),4*(i+512*j)+4)
+        const [rubber,matte,iron]=pixel(7),[lip,gloss,bell]=pixel(8)
+        if(rubber>16||rubber<1||matte<121||iron>10||lip<66||gloss>=pixel(9)[1]||bell<159)
+          throw Error('wheel material '+i+' '+pixel(7)+' '+pixel(8)+' '+pixel(9))
+        if(colour(i,10)!=='62/55/43')throw Error('lamps '+i+' '+colour(i,10))
+        if(i>=320&&i<383&&pixel(11)[0]>65)throw Error('freight panel '+i+' '+pixel(11))
         if(i%64===0)classes.add(colour(i,0))
         skins.add(colour(i,0))
         checked++
       }
-      return {checked,classes:classes.size,colours:skins.size,glError:gl.getError()}
+      return {checked,tyres:checked,lamps:checked,insulatedPlates:63,classes:classes.size,colours:skins.size,glError:gl.getError()}
     },{code:noise+fleetGLSL+trafficPaint,handoff,lots})
     console.log('traffic fragment',result)
     assert.equal(result.glError,0)
