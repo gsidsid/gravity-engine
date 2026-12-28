@@ -1,4 +1,4 @@
-name: Capital kerbturnstile study
+name: Capital kerbmarque study
 on:
   workflow_dispatch:
 permissions:
@@ -50,34 +50,35 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Homes
+      - name: Route
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          HOMES=all THEMES=$name node tools/capital/dispatch/streetentries.mjs > entry.txt 2>&1;tail -4 entry.txt
-      - name: Travel
+          THEMES=$name node tools/capital/dispatch/routeletter.mjs 2>&1|tee route.txt
+      - name: Portal
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          FULL=1 THEMES=$name node tools/capital/dispatch/transfertrails.mjs seatplan/live.json 2>&1|tee transfer.txt
-      - name: Cameras
+          depth=298; if [ "$name" = badlands ];then depth=329;fi
+          THEMES=$name DEPTHS=$depth node tools/capital/dispatch/portal.mjs > station.txt 2>&1;tail -5 station.txt
+      - name: Landing
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/hatchview.mjs seatplan/live.json 2>&1|tee views.txt
+          THEMES=$name node tools/capital/dispatch/landing.mjs seatplan/live.json 2>&1|tee lift.txt
+      - name: Bank
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/rt2bank.mjs 2>&1|tee rt2.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbturnstile-${{ matrix.mission }}
+          name: kerbmarque-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
-            tradewalk.json
-            typewalk.json
-            typeagain.json
-            hatchview.json
-            *.jpg

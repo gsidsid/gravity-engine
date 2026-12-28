@@ -22,6 +22,7 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[],sills?:Shopfronts
   const panels=new Kindling(4.8)
   const mast=mesh.name?.includes('street lantern')
   const lateral=mesh.name?.includes('street lantern flood/')
+  const approach=mast&&mesh.name.includes('A1 street lantern approach/')
   const portal=/Interurban A1 (toll|security)\//.test(mesh.name)
   const rows:number[]=[]
   if(p&&n&&face&&paint&&idx){
@@ -50,9 +51,13 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[],sills?:Shopfronts
         // Wide-beam lanterns reduce drive current at the lower mounting
         // height. Aim the outboard optic up the lane and the low one
         // back over the footway. The shield cuts off light above it.
-        const cap=(side?135:167)*y*y
-        const cd=cap*(1-Math.exp(-area*(side?17800:32700)/cap))
-        const forward=side?-.28:lateral?.304:z>3?.247:.054
+        // The low A1 banks work in pairs. Direct the outer light
+        // in from the parapet, the inner out from the central rail.
+        // Use the emitter height and surveyed wheel tracks for the aim.
+        const cap=(approach?217:side?135:167)*y*y
+        const cd=cap*(1-Math.exp(-area*(approach?24000:side?17800:32700)/cap))
+        const reach=approach?(side?-1:1)*(Math.abs(z)>7?9.9:4.5)-z:0
+        const forward=approach?reach/Math.hypot(reach,y-.092):side?-.28:lateral?.304:z>3?.247:.054
         const r=rgb[0]**2.2,g=rgb[1]**2.2,blue=rgb[2]**2.2
         const scale=1/Math.max(.005,.2126*r+.7152*g+.0722*blue)
         rows.push(x,y-.092,z,cd,r*scale,g*scale,blue*scale,

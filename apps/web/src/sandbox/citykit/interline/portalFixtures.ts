@@ -7,6 +7,7 @@ import { metal } from '../../port/metalwork'
 import { cast, lamp, slab, weld } from '../fabric/armour'
 import { boot, hands, ochre, steel, tie } from './section'
 
+const lowOpal=metal.optic(0x878377)
 export const blue=metal.enamel(0x285b73)
 export const pearl=metal.ceramic(0xc3c6b9)
 export const jade=metal.optic(0xade5df)
@@ -144,7 +145,7 @@ export function board(d:Yard,word:string,x:number,y:number,z:number,w:number,h:n
     box(d.feature,x+.461*w,y-.007*h,z+.273,h*.175,.757*h,.12)
     if(mid)box(opal,x-.454*w,y+.006*h,z+.286,.042,.455*h,.097)
   }
-  routeLegend(d,word,x,y,z+.31,w*.866,h*.75,opal)
+  routeLegend(d,word,x,y,z+.31,w*(crown?.832:.866),h*.75,crown?lowOpal:opal)
 }
 
 // A continuous steel carriage with a folded walking surface. Along X

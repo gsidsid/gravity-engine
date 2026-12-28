@@ -118,7 +118,9 @@ export function gantry(g: Works, theme: PortTheme, lod: number, plate: Board = [
         }
       }
     }
-    if (lod) g.lamp([-0.47 * a, 5.444, -a * 6.18], t.light[0], 2.3)
+    // Keep the lighting model on the centre cartridge's lower glass,
+    // with a downward beam instead of a second, omnidirectional halo.
+    if (lod) g.lamp([-.422*a,5.433,-a*(first+pitch)], t.light[0],2.3,-1)
     if (lod > 1) {
       for (let i = 0; i < 9; i++) {
         const z = a * (1.45 + 1.79 * i)

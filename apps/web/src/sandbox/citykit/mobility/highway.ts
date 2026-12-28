@@ -32,9 +32,10 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
       const part=stock('A1 '+kind,(g,l)=>control(g,theme,l,kind))
       sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:-10,top:25,radius:33,part})
     }
-    for(const {x,y,z,route} of roadside(line)){
-      const part=stock('A1 street lantern '+(route?'route':'mast'),(g,l)=>motorpost(g,theme,l,route))
-      sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:22,radius:17,part,lamp:true})
+    for(const {x,y,z,route,approach} of roadside(line)){
+      const name=approach?'approach':route?'route':'mast'
+      const part=stock('A1 street lantern '+name,(g,l)=>motorpost(g,theme,l,route,approach))
+      sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:approach?4:22,radius:17,part,lamp:true})
     }
     for(const [j,tower] of towers(line).entries()){
       const {x,y,z,dx,dz,depth,station,span,rise}=tower

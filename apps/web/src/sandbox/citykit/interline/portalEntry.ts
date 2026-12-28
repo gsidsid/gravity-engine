@@ -34,7 +34,7 @@ function fascia(d:Yard,y:number){
     if(fine)for(let i=0;i<6;i++)box(i===3?d.feature:steel,u+s*.727,y+.83+i*.633,42.293,.465,.368,.162)
   }
   lineOne(d,-10.564,h,41.982,1.934,d.light)
-  legend(d,'METRO LIFTS',-.348,h,42.001,15.83,1.817,pearl)
+  legend(d,'METRO LIFTS',-.961,h,42.001,15.68,1.817,pearl)
   box(d.feature,9.728,h,41.992,4.086,2.061,.097)
   legend(d,cityCode(d),9.728,h,42.058,3.283,1.351,ice?ink:dry?cast:jade)
   box(lamp,-.157,h-1.468,41.857,19.673,.096,.201)
