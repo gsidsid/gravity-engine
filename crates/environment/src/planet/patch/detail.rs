@@ -191,7 +191,42 @@ impl Relief<'_> {
     pub fn window_at(self, center_m: [f64; 2], offsets: &[i32]) -> Result<Detail, String> {
         let [east_m, south_m] = self.axes(center_m, offsets)?;
         let mut samples = Vec::with_capacity(east_m.len() * south_m.len());
-        self.visit(&east_m, &south_m, |point| samples.push(point))?;
+        // A dense close tile samples the same parent cells repeatedly.
+        // Resolve their integer addresses once and share the exact four
+        // corners, including the one-cell rim used to derive normals.
+        if let Mesh::Even(l) = &self.patch.mesh {
+            let xs = self.indices(&east_m)?;
+            let zs = self.indices(&south_m)?;
+            let lo = [xs[0], zs[0]];
+            let hi = [xs[xs.len() - 1] + 1, zs[zs.len() - 1] + 1];
+            let width = (hi[0] - lo[0] + 1) as usize;
+            if width <= xs.len()
+                && (hi[1] - lo[1] + 1) as usize <= zs.len()
+                && let Some(grid) = l.rim(lo, hi)
+            {
+                for (&z, &j) in south_m.iter().zip(&zs) {
+                    for (&x, &i) in east_m.iter().zip(&xs) {
+                        let k = (j - lo[1]) as usize * width + (i - lo[0]) as usize;
+                        let cell = Cell {
+                            low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
+                            size: [l.cell; 2],
+                            corners: [grid[k], grid[k + 1], grid[k + width], grid[k + width + 1]],
+                        };
+                        samples.push(self.interpolate(x, z, &cell));
+                    }
+                }
+                return Ok(Detail {
+                    east_m,
+                    south_m,
+                    samples,
+                });
+            }
+        }
+        for &z in &south_m {
+            for &x in &east_m {
+                samples.push(self.vertex(x, z)?);
+            }
+        }
         Ok(Detail {
             east_m,
             south_m,
@@ -199,9 +234,9 @@ impl Relief<'_> {
         })
     }
 
-    /// Emit the same row-major lattice directly into a caller's representation.
-    /// A renderer can write its packet without holding a second full window of
-    /// collision and geology records. Each point still uses the contact model.
+    /// Write the contact lattice directly into the renderer's packet. Each
+    /// point is written once at its row-major index, in physical cell order.
+    /// This avoids a second full window of collision and geology records.
     pub fn write_window<T>(
         self,
         center_m: [f64; 2],
@@ -211,11 +246,38 @@ impl Relief<'_> {
     ) -> Result<T, String> {
         let [east, south] = self.axes(center_m, offsets)?;
         let mut out = prepare(&east, &south);
-        let mut index = 0;
-        self.visit(&east, &south, |point| {
-            write(&mut out, index, point);
-            index += 1;
-        })?;
+        if let Mesh::Even(l) = &self.patch.mesh {
+            let xs = self.indices(&east)?;
+            let zs = self.indices(&south)?;
+            // One cell supplies the identical corners for a rectangle of
+            // samples. Write them directly at their row-major addresses.
+            let mut top = 0;
+            for rows in zs.chunk_by(|a, b| a == b) {
+                let mut left = 0;
+                for cols in xs.chunk_by(|a, b| a == b) {
+                    let (i, j) = (cols[0], rows[0]);
+                    let cell = Cell {
+                        low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
+                        size: [l.cell; 2],
+                        corners: l.quad(i, j),
+                    };
+                    for (r, &z) in south[top..top + rows.len()].iter().enumerate() {
+                        let start = (top + r) * east.len() + left;
+                        for (c, &x) in east[left..left + cols.len()].iter().enumerate() {
+                            write(&mut out, start + c, self.interpolate(x, z, &cell));
+                        }
+                    }
+                    left += cols.len();
+                }
+                top += rows.len();
+            }
+        } else {
+            for (j, &z) in south.iter().enumerate() {
+                for (i, &x) in east.iter().enumerate() {
+                    write(&mut out, j * east.len() + i, self.vertex(x, z)?);
+                }
+            }
+        }
         Ok(out)
     }
 
@@ -240,78 +302,7 @@ impl Relief<'_> {
         Ok([axis(center_m[0])?, axis(center_m[1])?])
     }
 
-    fn visit(
-        self,
-        east_m: &[f64],
-        south_m: &[f64],
-        mut emit: impl FnMut(Surface),
-    ) -> Result<(), String> {
-        // A dense close tile samples the same parent cells repeatedly.
-        // Resolve their integer addresses once and share the exact four
-        // corners, including the one-cell rim used to derive normals.
-        if let Mesh::Even(l) = &self.patch.mesh {
-            let indices = |axis: &[f64]| {
-                axis.iter()
-                    .map(|&x| self.patch.index(x))
-                    .collect::<Result<Vec<_>, _>>()
-            };
-            let xs = indices(east_m)?;
-            let zs = indices(south_m)?;
-            let lo = [xs[0], zs[0]];
-            let hi = [xs[xs.len() - 1] + 1, zs[zs.len() - 1] + 1];
-            let width = (hi[0] - lo[0] + 1) as usize;
-            if width <= xs.len()
-                && (hi[1] - lo[1] + 1) as usize <= zs.len()
-                && let Some(grid) = l.rim(lo, hi)
-            {
-                for (&z, &j) in south_m.iter().zip(&zs) {
-                    for (&x, &i) in east_m.iter().zip(&xs) {
-                        let k = (j - lo[1]) as usize * width + (i - lo[0]) as usize;
-                        let cell = Cell {
-                            low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
-                            size: [l.cell; 2],
-                            corners: [grid[k], grid[k + 1], grid[k + width], grid[k + width + 1]],
-                        };
-                        emit(self.interpolate(x, z, &cell));
-                    }
-                }
-                return Ok(());
-            }
-            // A moving contact window straddles blocks and has no aligned
-            // rim. Every run of quarter-metre samples in one eight-metre
-            // cell shares the exact same corners, even at a clamped edge.
-            // Keep one row of those cells, local to this request.
-            let mut row = Vec::new();
-            let mut previous = None;
-            for (&z, &j) in south_m.iter().zip(&zs) {
-                if previous != Some(j) {
-                    row.clear();
-                    let mut start = 0;
-                    for run in xs.chunk_by(|a, b| a == b) {
-                        let i = run[0];
-                        let cell = Cell {
-                            low: [f64::from(i) * l.cell, f64::from(j) * l.cell],
-                            size: [l.cell; 2],
-                            corners: l.quad(i, j),
-                        };
-                        row.push((&east_m[start..start + run.len()], cell));
-                        start += run.len();
-                    }
-                    previous = Some(j);
-                }
-                for &(run, ref cell) in &row {
-                    for &x in run {
-                        emit(self.interpolate(x, z, cell));
-                    }
-                }
-            }
-            return Ok(());
-        }
-        for &z in south_m {
-            for &x in east_m {
-                emit(self.vertex(x, z)?);
-            }
-        }
-        Ok(())
+    fn indices(self, axis: &[f64]) -> Result<Vec<i32>, String> {
+        axis.iter().map(|&x| self.patch.index(x)).collect()
     }
 }

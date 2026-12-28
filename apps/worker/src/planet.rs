@@ -1588,13 +1588,21 @@ mod tests {
         let key = json!({"theme":"badlands","seed":39,"port":false}).to_string();
         let w = drawing(&key).unwrap();
         let surface = w.land.as_ref().unwrap().relief(SPACING_M, RELIEF_M).unwrap();
-        for (east, south) in [(0., 0.), (-122., 30.5), (133.25, -197.)] {
+        let edge = f64::from(w.key.extent()) * CELL_M - 128.;
+        for (east, south) in [
+            (0., 0.),
+            (-122., 30.5),
+            (133.25, -197.),
+            (edge, -edge),
+            (-edge, edge),
+        ] {
             let snapped = [east, south].map(|v: f64| (v / 4.).round() * 4.);
             let grid = surface.window_at(snapped, &detail_offsets()).unwrap();
             let old = encode(&w, &grid.east_m, &grid.south_m, &grid.samples);
             let streamed = landscape(&key, true, east, south).unwrap();
             assert!(old == streamed, "contact bytes at {east}, {south}");
         }
+        assert!(landscape(&key, true, edge + 4., 0.).is_err());
     }
 
     #[test]
