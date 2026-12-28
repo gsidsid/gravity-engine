@@ -12,6 +12,7 @@ import { branchPlan, isBranch } from '../citykit/branches/survey'
 import { garagePlot, isGarage } from '../citykit/garages/plan'
 import { forecourt } from '../citykit/garages/parking'
 import { salesGlass } from '../citykit/garages/salesGlass'
+import { clearShops } from '../citykit/merchants/trades/plan'
 import { diningGlass } from '../citykit/merchants/diningPlan'
 import { salesFloor } from '../citykit/garages/salesPlan'
 import { driveReady } from '../citykit/access/routes'
@@ -222,7 +223,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
       stand(mesh,i*16)
       if(f===86&&k===3)post(i,stakes,distance,level,glazing)
-      if(distance<94)diningGlass(glazing,stakes,i,theme,f,k)
+      if(distance<94){
+        diningGlass(glazing,stakes,i,theme,f,k)
+        clearShops(glazing,stakes,i,theme,f,k)
+      }
       if(distance<132&&salesFloor(f,k))salesGlass(glazing,stakes,i,f)
       const canPark=f<82||f>89||distance>=260||goods(i,stakes,distance,level,driveReady(city,w,i))
       if(distance<203&&canPark)parking.offer(stakes,i,f,k)

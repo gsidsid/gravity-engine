@@ -1,27 +1,17 @@
 import { tile } from '../../port/kit'
-import { metal } from '../../port/metalwork'
-import { type V, Y, X, Z } from '../../vessel/geometry'
+import { tenancy } from '../merchants/trades/plan'
+import { Z } from '../../vessel/geometry'
 import { type Yard, sides, ink, rib, zinc } from '../../urban/admiralty/works'
-import { marketBay, marketCase, type Use } from '../fitout/supportsMarket.ts'
-import { intake, pad, screw, slab, weld } from '../fabric/armour'
-import { amber, oxide, service, shoe, slate, warm } from './lockwork'
+import { marketBay, marketCase } from '../fitout/supportsMarket.ts'
+import { intake, pad, screw } from '../fabric/armour'
+import { amber, oxide, shoe, slate, warm } from './lockwork'
 
-const sand=metal.grit(0xaa9169)
-const sage=metal.enamel(0x53665b)
-const cherry=metal.enamel(0x733a32)
-const clay=metal.ceramic(0xb57d56)
-const ivory=metal.ceramic(0xd9d1bd)
-const glass=metal.glass(0x233138)
-const green=metal.enamel(0x23483c)
-const brass=metal.turned(0xae8b59)
-// The back of a live market stand is a working elevation. Trays, cable
-// spools and the locker noses meet a common cargo sill at 1.04 metres.
-function displays(d:Yard,x:number,role:Use,s:number,span:number) {
-  const {box,t,fine}=d
-  const w=Math.min(span-.7,role==='post'?5.224:4.834)
-  const stock=role==='mill'?sage:role==='deli'?cherry:role==='nursery'?green:d.service
-  const shade=role==='post'||role==='supply'?d.lip:role==='nursery'?sage:brass
-  if(role==='post'){
+// Residential wings keep the civic lockers and transit fare dispensers.
+function municipal(d:Yard,x:number,mail:boolean,s:number,span:number) {
+  const {box,fine}=d
+  const w=Math.min(span-.7,mail?5.224:4.834)
+  if(mail){
+    const shade=d.lip,stock=d.service
     box(rib,x,1.573,.696,w,3.146,1.198)
     const n=fine?8:5
     const pitch=(w-.136)/n
@@ -41,103 +31,21 @@ function displays(d:Yard,x:number,role:Use,s:number,span:number) {
     box(warm,x,3.021,1.289,w-.272,.048,.071)
     return
   }
-  const h=role==='nursery'?.588:1.091
-  pad(d,x,.775,w,1.564,0,h,.177,d.spine,.034)
-  pad(d,x,.824,w+.13,1.614,h-.034,h+.079,.137,weld,.019)
-  slab(d,[x,h*.528,w-.269,h*.72,.084],1.498,1.586,stock,.017,shade)
-  box(shade,x,.124,1.555,w-.434,.038,.067)
-  box(ink,x,2.038,.187,w-.203,2.053,.247)
-  box(shade,x,3.154,.896,w+.122,.172,1.473)
-  box(warm,x,3.078,1.331,w-.279,.071,.166)
-  for(const a of sides)box(d.lip,x+a*(w*.5-.097),2.034,.752,.082,2.231,1.277)
-  if(role==='nursery'){
-    // Irrigated cuttings stand on a pair of stainless gutters. The
-    // lower pipe drains into the sealed plinth through the left leg.
-    const n=fine?9:5
-    for(let row=0;row<2;row++){
-      const y=.769+.984*row
-      box(green,x,y,.905,w-.161,.247,1.291)
-      box(oxide,x,y+.054,1.559,w-.476,.039,.064)
-      for(let i=0;i<n;i++){
-        const a=x+(i-(n-1)*.5)*(w-.613)/n
-        const v=.449+.097*((row+i)%4)
-        t.pipe(i%2?clay:sand,[a,y+.087,1.144],[a,y+.282,1.144],.109,fine?10:6,.154)
-        t.pipe(sage,[a,y+.277,1.144],[a,y+v,1.144],.026,5,.011)
-        if(fine)for(let j=0;j<5;j++){
-          const r=j*2.398+i
-          const p:V=[a,y+.298+j*(v-.312)*.144,1.144]
-          const tip:V=[a+.159*Math.cos(r),p[1]+.161,1.144+.182*Math.sin(r)]
-          const q:V=[a-.072*Math.sin(r),p[1]+.124,1.144+.07*Math.cos(r)]
-          t.face([p,q,tip],j%2?sage:green,Y)
-        }
-      }
+  box(rib,x,1.579,.336,w,3.158,.548)
+  box(warm,x,2.823,.632,w-.131,.041,.161)
+  for(const a of sides){
+    const u=x+a*.947
+    pad(d,u,.874,1.341,.977,.018,1.129,.073,d.hull,.018)
+    box(slate,u,1.673,.873,1.113,1.246,.445)
+    box(ink,u,1.816,1.113,.858,.731,.102)
+    box(d.lip,u,1.268,1.145,.974,.228,.221)
+    box(ink,u,1.263,1.253,.496,.117,.042)
+    box(a>0?amber:warm,u,1.349,1.259,.421,.019,.033)
+    if(fine) {
+      box(rib,u,1.601,1.161,.781,.038,.031)
+      box(d.service,u,.817,1.35,.536,.115,.115)
+      box(ink,u,.835,1.404,.401,.048,.042)
     }
-    t.pipe(brass,[x-2.104,.548,1.423],[x-2.104,2.966,1.423],.039,9)
-    if(fine)for(const y of [1.487,2.531])box(warm,x,y,.347,4.431,.061,.103)
-    return
-  }
-  if(role==='mill'){
-    // Cloth bolts on a through shaft. Raised collars throw a small
-    // cast shadow on the fabric even under the close northern light.
-    const n=fine?9:6, cloth=[0x374851,0x836558,0x827751,0x3c5751]
-    for(let i=0;i<n;i++) {
-      const a=x+(i-(n-1)*.5)*(w-.471)/n
-      const h=2.329+i%3*.178
-      t.pipe(metal.cord(cloth[i%4]),[a,1.149,1.056],[a,h,1.056],.181,fine?12:7)
-      t.pipe(brass,[a,h-.032,1.056],[a,h+.116,1.056],.078,8)
-      if(fine)for(const y of [1.243,h-.124])
-        t.pipe(ink,[a,y,1.056],[a,y+.054,1.056],.19,12)
-    }
-    box(weld,x,1.399,1.381,w-.067,.041,.075)
-    return
-  }
-  const a=x-1.129*s, b=x+1.121*s
-  // Stock shelves with a restrained colour rhythm and a lit reveal.
-  for(let j=0;j<3;j++){
-    const y=1.246+.529*j
-    box(d.lip,a,y,.789,1.907,.084,1.055)
-    const n=fine?5:3
-    for(let i=0;i<n;i++){
-      const u=a+(i-(n-1)*.5)*1.867/n
-      const m=(i+j)%3===0?ivory:(i+j)%3===1?stock:clay
-      if(role==='deli'&&fine) {
-        t.pipe(m,[u,y+.031,.973],[u,y+.357,.973],.117,10,.126)
-        t.pipe(zinc,[u,y+.332,.973],[u,y+.387,.973],.131,10)
-      }else{
-        const height=.221+.047*((i+j)%4)
-        box(m,u,y+.032+height*.5,.999,1.623/n,height,.505)
-        if(fine)box(slate,u,y+.172,1.253,.14,.038,.017)
-      }
-    }
-  }
-  if(role==='supply'){
-    // Bearing exchange. Each keyed hub and its centre bore are turned
-    // in the same section as the face, with no false black dot.
-    for(let i=0;i<2;i++)for(let j=0;j<2;j++){
-      const u=b+(i-.5)*.811,y=1.636+.762*j
-      box(rib,u,y,.449,.771,.734,.469)
-      t.turn(i===j?brass:zinc,[u,y,.661],[
-        [0,.253],[.137,.268],[.168,.247],[.168,.179],[.11,.151],[.11,.087],[0,.087]
-      ],fine?20:10,[Z,X,Y])
-    }
-    return
-  }
-  box(weld,b,1.558,.935,1.395,.791,.927)
-  slab(d,[b,1.582,1.267,.589,.087],1.365,1.43,glass,.019)
-  box(warm,b,1.741,1.437,1.118,.043,.039)
-  box(ink,b,2.601,.433,1.586,.714,.318)
-  const m=role==='radio'?d.light:ivory
-  for(let i=0;i<4;i++)box(m,b-.155,2.826-i*.129,.594,.861-.068*i,.044,.021)
-  if(fine) {
-    for(const k of sides){
-      const q=b+k*.391
-      box(zinc,q,1.534,1.451,.366,.166,.085)
-      box(k<0?warm:amber,q,1.544,1.497,.279,.065,.022)
-      box(m,q+.052,2.604,.606,.02,.301,.048)
-    }
-    const cup=b+.567*s
-    t.pipe(metal.glass(0x625949),[cup,1.918,1.026],[cup,2.332,1.026],.109,12,.187)
-    t.pipe(slate,[cup,2.304,1.026],[cup,2.391,1.026],.193,12)
   }
 }
 
@@ -177,7 +85,16 @@ function returns(d:Yard,s:number,a:number,b:number,line:string,index:number) {
 }
 
 export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:string) {
-  const {box,fine,t}=d
+  const {box,fine}=d
+  const p=tenancy(d.ice?'ice':d.dry?'badlands':'alpine',index,s)
+  if(p){
+    const far=p.start+p.w,span=u-far
+    box(slate,s*(far+span*.5),2.531,-.021,span,5.062,.301)
+    const inner=p.start-entryEdge
+    box(slate,s*(entryEdge+inner*.5),2.531,-.021,inner,5.062,.301)
+    returns(d,s,far+.184,p.end,line,index)
+    return
+  }
   const bay=marketBay(d.ice?'ice':d.dry?'badlands':'alpine',s,u,word)
   const {role,start,end,w,x}=bay
   const leg=w*.5-.293
@@ -185,7 +102,7 @@ export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:
   const width=u-entryEdge
   box(slate,s*(entryEdge+width*.5),2.531,-.021,width,5.062,.301)
   returns(d,s,start+w+.184,end,line,index)
-  displays(d,x,role,s,w-.888)
+  municipal(d,x,role==='post',s,w-.888)
   for(const q of sides){
     const a=x+leg*q
     pad(d,a,depth*.5,.432,depth+.117,0,4.798,.068,d.hull,.027)
@@ -196,9 +113,5 @@ export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:
     }
   }
   marketCase(d,bay)
-  if(fine&&role==='supply') {
-    service(d,x+leg*s,1.886,depth+.118,.367,.638,d.spine)
-    t.pipe(zinc,[x+leg*s,1.371,depth+.113],[x+leg*s,1.618,depth+.113],.034,7)
-  }
 }
 const entryEdge=4.452

@@ -1,6 +1,5 @@
 import { bankingHall } from '../../citykit/branches'
 import type { BankingHouse } from '../../citykit/branches/survey'
-import { arcade } from '../../citykit/merchants/arcade'
 import { cornice } from '../../citykit/merchants/cornice'
 import { merchant, publicOffice } from '../../citykit/merchants/shops'
 import { finishes } from '../../citykit/merchants/paint'
@@ -9,12 +8,13 @@ import { limbs, seam, zinc, web } from '../../headhouses/section'
 import type { Works } from '../../port/kit'
 import { label, legend } from '../../port/legends'
 import { metal } from '../../port/metalwork'
-import { type Coating, type V, Z } from '../../vessel/geometry'
+import { type Coating, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import { clients as leases } from './ledger'
 import { businesses } from '../../citykit/merchants/diningLeases'
 import { restaurant } from '../../citykit/merchants/diningStreet'
-import { showcase, trade } from './tenants/windows'
+import { retail } from '../../citykit/merchants/trades/street'
+import { ticketDesk } from '../../citykit/merchants/trades/civic'
 import { residence } from '../../citykit/transfers/residential'
 import { galleryFit } from '../../citykit/fitout/gallery'
 import { galleryFrame } from '../../citykit/fitout/soffitGlazing.ts'
@@ -25,9 +25,6 @@ export { inscription }
 const ash = metal.grit(0x96674a),
   bronze = metal.satin(0xb38b5b),
   alloy = metal.turned(0xb6b8b2)
-const fern = metal.grit(0x446756),
-  leaf = metal.grit(0x8d995e),
-  brick = metal.grit(0xaf5941)
 const linen = metal.ceramic(0xe3d5b9)
 // The existing shell provides the end piers and the top cornice.
 // Depth is measured out from its open lobby plane.
@@ -91,7 +88,9 @@ export type Drawing = ReturnType<typeof drawings>
 // Same street datum at every residence level, including the skyline.
 export function housing(g: Works, theme: PortTheme, index: number, detail: number) {
   residence(drawings(g, theme, index), theme, detail, index, businesses[index])
-  if(detail)for(const side of limbs)restaurant(g,theme,index,side,detail)
+  if (detail) for (const side of limbs) {
+    if (!restaurant(g, theme, index, side, detail)) retail(g, theme, index, side, detail)
+  }
 }
 
 // A pair of 1.10 m glazed leaves. Both sit back inside the reveal, with
@@ -214,154 +213,6 @@ function portal(b: Drawing) {
   }
 }
 
-// Narrow shop fittings are set to the same sill height as the neighbours.
-// Each is backed by a full sheet at the lobby plane.
-function counter(b: Drawing, x: number, word: string) {
-  const { member, glass, frame, trim, lining, lamp, rib, lease } = b
-  const books = [
-    'BOOKS',
-    'INK',
-    'PRINT',
-    'STUDIO',
-    'PARTS',
-    'TOOLS',
-    'GUIDES',
-    'AUDIO',
-    'PRESS',
-    'STORES',
-    'ARCHIVE',
-    'OWLET',
-    'STUDY',
-    'MAPS',
-    'LAW',
-    'FILES',
-  ]
-  const food = [
-    'TEA',
-    'CAFE',
-    'BISTRO',
-    'DINER',
-    'BAKERY',
-    'MARKET',
-    'PANTRY',
-    'GROCER',
-    'SIDECAR',
-    'HEARTH',
-    'BAKE',
-    'TERRACE',
-    'LOAF',
-    'MALT',
-    'ROOT',
-    'MALLOW',
-    'CORNER',
-    'BLUE OAK',
-  ]
-  const tickets = ['TRAVEL', 'FERRY', 'TICKETS', 'STAGE', 'ORBIT']
-  member(lining, x, 0.514, 0.73, 5.135, 1.013, 1.163)
-  member(frame, x, 0.126, 0.923, 5.184, 0.241, 0.87)
-  member(rib, x, 1.037, 0.829, 5.298, 0.143, 1.342)
-  member(trim, x, 0.859, 1.314, 5.099, 0.154, 0.069)
-  const owner = trade(word)
-  if (owner) showcase(b, x, 4.643, owner, true)
-  else if (food.includes(word)) {
-    // Coffee grinder with a hopper, espresso brewer and serving hatch.
-    member(frame, x - 1.44, 1.431, 0.888, 1.242, 0.692, 0.772)
-    member(zinc, x - 1.452, 1.701, 1.162, 1.307, 0.195, 0.461)
-    member(seam, x - 1.422, 1.39, 1.267, 1.061, 0.351, 0.074)
-    for (const s of limbs) {
-      member(alloy, x - 1.442 + s * 0.263, 1.517, 1.341, 0.194, 0.195, 0.173)
-      member(linen, x - 1.442 + s * 0.263, 1.232, 1.346, 0.164, 0.192, 0.167)
-    }
-    member(trim, x - 0.492, 1.369, 0.846, 0.385, 0.546, 0.498)
-    member(glass, x - 0.489, 1.786, 0.829, 0.356, 0.379, 0.426)
-    member(zinc, x - 0.481, 1.981, 0.839, 0.423, 0.054, 0.468)
-    member(frame, x + 1.171, 1.513, 0.476, 2.026, 0.856, 0.32)
-    for (let i = 0; i < 3; i++) {
-      const y = 1.137 + 0.253 * i
-      member(zinc, x + 1.172, y, 0.907, 2.067, 0.054, 0.892)
-      for (let j = 0; j < 5; j++) {
-        member(
-          i === 1 ? brick : i === 2 ? bronze : linen,
-          x + 0.392 + j * 0.394,
-          y + 0.102,
-          0.97,
-          0.312,
-          0.158,
-          0.478,
-        )
-      }
-    }
-    for (const s of limbs) member(alloy, x + 1.177 + s * 0.947, 1.537, 1.274, 0.063, 0.861, 0.078)
-    member(lamp, x + 1.172, 1.939, 0.868, 2.129, 0.074, 0.972)
-    for (let i = -1; i <= 1; i++) {
-      member(frame, x + i * 1.378, 2.806, 0.398, 1.239, 0.809, 0.473)
-      for (let j = 0; j < 4; j++) {
-        member(
-          j === 0 ? lamp : zinc,
-          x + i * 1.378 - 0.189,
-          3.052 - j * 0.164,
-          0.643,
-          0.622 - j * 0.046,
-          0.041,
-          0.026,
-        )
-        member(linen, x + i * 1.378 + 0.403, 3.052 - j * 0.164, 0.644, 0.168, 0.051, 0.028)
-      }
-    }
-  } else if (books.includes(word)) {
-    // Painted shelving under individual task lights. The exposed spines
-    // change thickness, hue and height through each display.
-    const paper = [linen, trim, brick, alloy, lining, frame]
-    member(frame, x, 2.113, 0.316, 4.628, 2.287, 0.317)
-    for (let i = 0; i < 3; i++) {
-      const y = 1.132 + 0.614 * i
-      member(ash, x, y, 0.563, 4.663, 0.129, 0.657)
-      for (let j = 0; j < 13; j++) {
-        const h = 0.245 + ((j * 3 + i * 5) % 7) * 0.041
-        const w = 0.294 - ((j * 5 + i) % 6) * 0.019
-        member(
-          paper[(i * 5 + j * 7 + lease.use) % 6],
-          x - 2.076 + j * 0.346,
-          y + 0.061 + h * 0.5,
-          0.602,
-          w,
-          h,
-          0.357,
-        )
-      }
-    }
-    member(lamp, x, 3.036, 0.496, 4.661, 0.086, 0.437)
-  } else {
-    const office = tickets.includes(word)
-    member(frame, x, 1.991, 0.41, office ? 2.446 : 3.686, 1.849, 0.385)
-    for (const s of limbs) {
-      // A pair of tellers, each with a fixed screen above the pass slot.
-      const q = x + s * (office ? 0.581 : 0.903)
-      member(glass, q, 2.128, 0.613, office ? 1.048 : 1.631, 1.394, 0.127)
-      member(zinc, q, 1.269, 0.831, 0.726, 0.128, 0.548)
-      member(seam, q, 1.228, 1.092, 0.56, 0.064, 0.101)
-      member(lining, q, 1.522, 0.826, 0.521, 0.391, 0.392)
-      member(glass, q, 1.574, 1.044, 0.426, 0.206, 0.109)
-      member(lamp, q, 1.607, 1.103, 0.254, 0.028, 0.017)
-      for (let i = 0; i < 4; i++) {
-        member(
-          office ? bronze : alloy,
-          q + s * 0.171,
-          2.19 + i * 0.119,
-          0.684,
-          0.447 - i * 0.062,
-          0.021,
-          0.018,
-        )
-      }
-    }
-    for (const s of limbs) {
-      member(trim, x + s * 2.104, 1.91, 0.628, 0.234, 1.795, 0.483)
-      member(lamp, x + s * 2.103, 2.131, 0.874, 0.065, 1.06, 0.053)
-    }
-  }
-}
-
 function lockers(b: Drawing, x: number) {
   const { member, frame, lamp, trim, flank, dark, rib } = b
   member(frame, x, 1.43, 0.627, 4.979, 2.802, 1.096)
@@ -377,37 +228,6 @@ function lockers(b: Drawing, x: number) {
       member(i + j === 4 ? lamp : zinc, a + 0.214, y + 0.094, 1.325, 0.061, 0.053, 0.023)
       member(dark, a - 0.089, y + 0.312 * h, 1.286, 0.293, 0.032, 0.019)
     }
-  }
-}
-
-function flowers(b: Drawing, x: number, w: number) {
-  const { member, g, face, frame, trim, lining, hot } = b
-  const t = g.g
-  member(lining, x, 0.352, 0.839, w, 0.696, 1.235)
-  member(frame, x, 0.71, 0.844, w + 0.074, 0.094, 1.323)
-  member(trim, x, 0.157, 1.422, w + 0.027, 0.175, 0.176)
-  for (let i = 0; i < 9; i++) {
-    const a = x + ((i - 4) * w) / 9.3
-    const floor = 0.718,
-      h = (i % 4) * 0.124 + (hot ? 0.633 : 0.956)
-    const z = face + 0.982 - 0.128 * (i % 3)
-    t.pipe(ash, [a, floor, z], [a, floor + h, z], 0.038, 5, 0.016)
-    for (let j = 0; j < 8; j++) {
-      const r = i * 1.74 + j * 2.377
-      const dx = 0.433 * Math.sin(r),
-        dz = 0.359 * Math.cos(r)
-      const y = floor + h * (0.215 + j * 0.103)
-      const root: V = [a, y, z],
-        tip: V = [a + dx, y + 0.235 + 0.24 * Math.cos(r), z + dz]
-      const edge = (s: number): V => [
-        a + 0.563 * dx + s * dz * 0.39,
-        y + 0.205,
-        z + 0.563 * dz - s * dx * 0.43,
-      ]
-      t.face([root, tip, edge(-1)], j % 4 === 2 ? leaf : fern, [0, 1, 0])
-      t.face([root, tip, edge(1)], j % 5 === 2 ? fern : leaf, [0, 1, 0])
-    }
-    if (i % 3 !== 1) member(i % 2 ? brick : linen, a, floor + h, z - face, 0.187, 0.162, 0.166)
   }
 }
 
@@ -439,62 +259,10 @@ function shutter(b: Drawing, x: number, w: number) {
 
 // A relief on ceramic panels behind the street glass. Each ridge is
 // built up by one thickness of enamel, leaving shadows in low sunlight.
-function relief(b: Drawing, x: number, w: number, index: number) {
-  const { g, face, member, frame, trim, lining, rib, hot, cold, lamp } = b
-  member(frame, x, 2.021, 0.477, w, 2.685, 0.481)
-  member(
-    cold ? metal.enamel(0x416578) : hot ? metal.enamel(0xad5f45) : metal.enamel(0x7d9e97),
-    x,
-    2.038,
-    0.718,
-    w - 0.271,
-    2.418,
-    0.029,
-  )
-  const point = (u: number, y: number, d: number): V => [x + u * (w - 0.337), y, face + d]
-  const p = ((index % 5) - 2) * 0.093
-  const disk: V[] = []
-  for (let i = 0; i < 18; i++) {
-    const a = (i * Math.PI) / 9
-    disk.push([x + p * w + 0.482 * Math.cos(a), 2.535 + 0.482 * Math.sin(a), face + 0.753])
-  }
-  const inlay = (poly: V[], m: Coating) => {
-    g.g.face(poly, m, Z)
-    const seat = ([u, v]: V): V => [u, v, face + 0.713]
-    const cx = poly.reduce((n, p) => n + p[0], 0) / poly.length
-    const cy = poly.reduce((n, p) => n + p[1], 0) / poly.length
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i],
-        b = poly[(i + 1) % poly.length]
-      g.g.face([a, b, seat(b), seat(a)], m, [a[0] + b[0] - 2 * cx, a[1] + b[1] - 2 * cy, 0])
-    }
-  }
-  inlay(disk, hot ? linen : lamp)
-  const mountain = (m: Coating, u: number, v: number, h: number, z: number) => {
-    const y = 1.077 + (z - 0.77) * 0.421
-    const a = point(u, y, z),
-      q = point(v, h, z),
-      c = point(Math.min(0.5, v + 0.217), y, z)
-    inlay([a, q, c], m)
-    g.g.face([q, point(v + 0.027, y, z + 0.012), c], lining, Z)
-  }
-  mountain(rib, -0.482, -0.216, 2.643, 0.774)
-  mountain(trim, -0.301, 0.029, 2.003 + 0.134 * (index % 4), 0.8)
-  mountain(frame, -0.054, 0.212, 1.963, 0.823)
-  mountain(cold ? rib : trim, 0.202, 0.343, 1.694, 0.847)
-  for (let j = 0; j < 3; j++)
-    member(j === 2 ? lining : frame, x, 1.061 - 0.071 * j, 0.795, w - 0.344, 0.049, 0.174)
-  for (const s of limbs) {
-    member(zinc, x + s * (w * 0.5 - 0.104), 2.032, 0.698, 0.119, 2.538, 0.279)
-    member(lining, x, 2.026 + s * 1.265, 0.684, w - 0.03, 0.097, 0.238)
-  }
-}
-
-function gallery(b: Drawing, side: number, a: number, end: number, index: number, word: string) {
+function gallery(b: Drawing, side: number, a: number, end: number) {
   const { member, glass, lining, face, g, frame, lease, rib, shell, trim, lamp, cold, hot, works } = b
   const w = end - a,
     x = ((a + end) * side) / 2
-  const green = lease.line === 'greenhouse'
   const fins = lease.line === 'iron' || lease.line === 'portico'
   const pitch = w / Math.max(2, Math.round(w / (works ? 4.129 : 3.258)))
   member(frame, x, 0.364, 0.421, w, 0.709, 0.937)
@@ -532,15 +300,6 @@ function gallery(b: Drawing, side: number, a: number, end: number, index: number
     }
   }
   galleryFit(b, side, a, w, n, true, inscription)
-  if (!works) {
-    // Fit one landscape into a full bay, never across a glazing bar.
-    const m = Math.floor((n - 1) / 2)
-    const center = side * (a + (m + 0.5) * pitch)
-    const owner = trade(word)
-    if (owner && pitch > 2.337) showcase(b, center, pitch - 0.506, owner, false)
-    else if (green) flowers(b, center, pitch - 0.48)
-    else relief(b, center, pitch - 0.492, index)
-  }
   if (hot || lease.line === 'terrace') {
     web(g, hot ? frame : lining, x, w - 0.074, [
       [4.52, face + 0.429],
@@ -570,10 +329,17 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
   const service = works && side === lease.direction
   if(branch&&side===(branch===35?1:-1)){
     bankingHall(g,cold?'ice':hot?'badlands':'alpine',branch,2)
-    gallery(b,side,start+w+.166,end,index+(side<0?3:0),word)
+    gallery(b,side,start+w+.166,end)
     return
   }
-  if(!service&&restaurant(g,cold?'ice':hot?'badlands':'alpine',index,side,2))return
+  if (!service) {
+    const theme = cold ? 'ice' : hot ? 'badlands' : 'alpine'
+    if (restaurant(g,theme,index,side,2)) return
+    if (retail(g,theme,index,side,2)) {
+      gallery(b,side,start+w+.166,end)
+      return
+    }
+  }
   member(frame, x, 2.438, 0.107, w, 4.862, 0.286)
   member(glass, x, 1.883, 0.348, w - 0.328, 3.721, 0.263)
   for (const s of limbs) {
@@ -587,20 +353,13 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
     }
   }
   if (service) shutter(b, x, w - 0.721)
-  else if (/^(PARCELS|POST|WINTER POST|OUTPOST|BAGGAGE)$/.test(word)) lockers(b, x)
-  else if (/^(FLOWERS|GARDENS|FLORA|VINE|CEDAR|CLOVER|SPROUT|FIG AND FIR|BLOOM)$/.test(word))
-    flowers(b, x, 5.237)
-  else counter(b, x, word)
+  else if (/^(POST|WINTER POST|OUTPOST)$/.test(word)) lockers(b, x)
+  else ticketDesk(b, x, true)
 
   const edge = hot ? 2.465 : cold ? 1.585 : 1.992
   const maker = merchant(cold ? 'ice' : hot ? 'badlands' : 'alpine', word)
   const civic = publicOffice(word)
   const muted = index % 3 === 0 && !works
-  if(!civic&&!service){
-    arcade(g,maker,[x,0,face],w,side,2)
-    gallery(b, side, start + w + 0.166, end, index + (side < 0 ? 3 : 0), word)
-    return
-  }
   const canopy = muted ? shell : works ? frame : trim
   web(g, canopy, x, w - 0.05, [
     [3.514, face + 0.049],
@@ -640,7 +399,7 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
       )
     }
   }
-  gallery(b, side, start + w + 0.166, end, index + (side < 0 ? 3 : 0), word)
+  gallery(b, side, start + w + 0.166, end)
 }
 
 // Replacement for the +Z face only. End piers, top, rear and side walls
@@ -652,8 +411,7 @@ export function frontage(g: Works, theme: PortTheme, index: number, branch?: Ban
   for (const s of limbs) shop(b, s, index, branch)
 }
 
-// Retain the actual shop cuts and the house name in the street-level
-// drawing while the close display and its legible prices stream in.
+// Keep the same tenants, doors and equipment on the street approach.
 // Each cornice has an underside and a pair of returns at the same depth
 // as its detailed counterpart, even when viewed down the pavement.
 export function shopfront(g: Works, theme: PortTheme, index: number, branch?: BankingHouse) {
@@ -743,38 +501,26 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
       galleryFrame(b,s,far,span,Math.max(2,Math.min(6,Math.round(span/4.081))))
       continue
     }
-    if(!service&&restaurant(g,theme,index,s,1))continue
+    if (!service && restaurant(g,theme,index,s,1)) continue
+    const far = start + width + .166, span = end - far
+    const bays = Math.max(2, works ? Math.round(span / 4.129) : Math.min(6, Math.round(span / 4.081)))
+    pane(glass, s*(far+span*.5), 2.384, .162, span, 3.901)
+    galleryFrame(b, s, far, span, bays)
+    if (works) galleryFit(b, s, far, span, bays, false, inscription)
+    if (!service && retail(g,theme,index,s,1)) continue
     const depth = hot ? 2.465 : cold ? 1.585 : 1.992
     const m = index % 3 === 0 && !works ? shell : works ? frame : trim
     const maker = merchant(theme, word)
     const civic = publicOffice(word)
-    if(!civic&&!service) arcade(g,maker,[x,0,face],width,s,0)
-    else {
-      cowl(x,width-.054,3.45,4.461,depth+.036,m)
-      pane(civic ? index%3===0&&!works ? lining : frame : finishes(maker).wall,
-        x,4.031,depth+.059,width-.363,.817)
-      if(civic) inscription(g,word,[x,4.029,face+depth+.086],width-2.239,.569,lamp,false,true)
-      else cornice(g,maker,[x,4.029,face+depth+.059],width,s,service,0)
-    }
+    cowl(x,width-.054,3.45,4.461,depth+.036,m)
+    pane(civic ? index%3===0&&!works ? lining : frame : finishes(maker).wall,
+      x,4.031,depth+.059,width-.363,.817)
+    if (civic) inscription(g,word,[x,4.029,face+depth+.086],width-2.239,.569,lamp,false,true)
+    else cornice(g,maker,[x,4.029,face+depth+.059],width,s,service,0)
     pane(service ? rib : glass, x, 1.804, 0.22, width - 0.26, 3.594)
-    const shelf = Math.min(5.233, width - 0.634)
     if (service) {
-      for (const y of [0.647, 1.487, 2.327]) pane(frame, x, y, 0.325, width - 0.591, 0.14)
-    } else {
-      b.member(lining, x, 0.544, 0.751, shelf, 1.081, 1.119)
-      pane(trim, x, 0.879, 1.339, shelf - 0.106, 0.157)
-      pane(rib, x, 1.909, 0.383, shelf - 0.585, 1.046)
-      pane(dark, x, 1.933, 0.439, shelf - 0.789, 0.794)
-      pane(lamp, x, 2.849, 0.457, shelf - 0.266, 0.084)
-      for (const k of limbs)
-        pane(k === 1 ? m : lining, x + k * shelf * 0.173, 1.698, 0.61, 0.706, 0.537)
-    }
-    const far = start + width + 0.166
-    const span = end - far
-    const center = s * (far + span / 2)
-    pane(glass, center, 2.384, 0.162, span, 3.901)
-    const bays = Math.max(2, works ? Math.round(span / 4.129) : Math.min(6, Math.round(span / 4.081)))
-    galleryFrame(b, s, far, span, bays)
-    if (works) galleryFit(b, s, far, span, bays, false, inscription)
+      for (const y of [.647,1.487,2.327]) pane(frame,x,y,.325,width-.591,.14)
+    } else if (/^(POST|WINTER POST|OUTPOST)$/.test(word)) lockers(b, x)
+    else ticketDesk(b, x, false)
   }
 }
