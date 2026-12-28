@@ -4,14 +4,15 @@ import { courtParking, type Parked } from '../courtyards/parcels'
 import { postalVans } from '../courtyards/postSurvey'
 import { isGarage } from './plan'
 import { property } from './parcel'
+import { salesFloor, salesLayout } from './salesPlan'
 
-export type Standing=Parked&{number:number,range:number}
+export type Standing=Parked&{number:number,range:number,showroom?:boolean}
 const rows=new Map<number,readonly Parked[]>()
 export function spaces(f:number,k:number){
   const key=4*f+k
   let lot=rows.get(key)
   if(!lot){
-    lot=isGarage(f,k)?property(f).cells:courtParking(f,k)
+    lot=salesFloor(f,k)?salesLayout(f).positions:isGarage(f,k)?property(f).cells:courtParking(f,k)
     rows.set(key,lot)
   }
   return lot
@@ -42,6 +43,7 @@ export function forecourt(city?:Capital){
         // and the next sweeper (slot 1) must not share a paint seed.
         record.number=(i*8+j)*16+car.id
         record.id=car.id
+        record.showroom=salesFloor(f,k)&&'head' in car
         count++
       }
     },

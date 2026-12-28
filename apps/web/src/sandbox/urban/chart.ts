@@ -187,7 +187,7 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
       }
       else if(i===garage?.i){
         const lot=building(w,h)
-        yield* garageBoxes(lot,!!range&&Math.hypot(range.x-lot[0],range.z-lot[1])<290)
+        yield* garageBoxes(lot,!!range&&Math.hypot(range.x-lot[0],range.z-lot[1])<290,garage.variant)
       }
       else yield {box:building(w,h)}
     }

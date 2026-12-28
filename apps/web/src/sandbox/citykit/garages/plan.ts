@@ -2,6 +2,7 @@ import { address, type Capital, type Ward } from '../../urban/chart.ts'
 import { reservePiers } from '../../urban/motorways/section.ts'
 import { reserves } from '../mobility/survey.ts'
 import { plazaPlan } from '../projectors/survey.ts'
+import { salesSites } from './salesPlan.ts'
 import type { V } from '../../vessel/geometry'
 import sizes from '../../urban/fronts/sizes.json' with { type: 'json' }
 
@@ -15,7 +16,7 @@ export const rampX=-14.26
 export const rampHalf=3.59
 export const bayFloor=.038
 export const step=(inset:number)=>Math.min(1,Math.max(0,inset/1.24))*bayFloor
-export const isGarage=(family:number,variant:number)=>family>=99&&family<=101&&variant===1
+export const isGarage=(family:number,variant:number)=>family>=99&&family<=101&&(variant===1||variant===2)
 
 /** Sockets use building coordinates. Approach runs from the road edge to
  * the midpoint of the indexing table, nose facing -Z. TurnIn and TurnOut
@@ -99,11 +100,20 @@ function commission(city:Capital,w:Ward):GaragePlot|undefined{
 
 /** The pavement, traffic and construction workers can run in any order.
  * A plaza's street copy retains the same Ward and address sequence. */
-export function garagePlot(city:Capital,w:Ward):GaragePlot|undefined{
+function workshop(city:Capital,w:Ward):GaragePlot|undefined{
   let saved=drawings.get(w)
   if(saved===undefined){
     saved=commission(city,w)??null
     drawings.set(w,saved)
   }
   return saved??undefined
+}
+
+export function salesPlan(city:Capital){
+  return salesSites(city,workshop)
+}
+
+export function garagePlot(city:Capital,w:Ward):GaragePlot|undefined{
+  const site=workshop(city,w)
+  return site && (salesPlan(city).get(site.i)??site)
 }

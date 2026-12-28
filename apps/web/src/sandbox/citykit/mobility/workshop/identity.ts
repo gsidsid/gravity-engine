@@ -1,9 +1,11 @@
 // Draw slots live in the municipal traffic bank alone. The dispatcher,
 // grade, wheel, contact and optical tables all use the carriage gauge.
 // In particular, the depot vehicles own optical channels 6 and 7.
-export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup'] as const
+export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7'] as const
 
 export function chassis(slot:number){
+  if(slot===10)return 0
+  if(slot===11 || slot===12)return 4
   return slot < 6 ? slot : slot - 5
 }
 
@@ -11,7 +13,11 @@ export function chassis(slot:number){
 // number for the lifetime of a trip. Pick the body once in that domain,
 // before range sorting, upload scheduling or an exchange of detail.
 export function coachSlot(id:number,number:number){
-  if(id<1 || id>4)return id
+  if(id<0 || id>4)return id
   const unit=Math.imul(number+47*id,0x9e3779b1)>>>27
-  return unit<(id===1?20:id===2?17:id===3?14:15)?id+5:id
+  // The low platform accepts the two-door. The taller wheelhouses,
+  // seat heights and optical chart are shared by the glassback and 4x4.
+  if(id===0)return unit<13?10:0
+  if(id===4)return unit<7?9:unit<17?11:unit<24?12:4
+  return unit<(id===1?20:id===2?17:14)?id+5:id
 }

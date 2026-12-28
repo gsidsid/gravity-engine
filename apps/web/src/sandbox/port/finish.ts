@@ -24,6 +24,7 @@ import { serviceFloor } from './workFloor'
 import type { Scene } from '@babylonjs/core/scene'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { finish as vehicleFinish, rotateDrive } from '../motorpool/finish'
+import { coachDye } from '../citykit/mobility/workshop/dyes'
 import { roadFrame } from '../citykit/mobility/motor/roadGlass'
 import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from './weathering'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
@@ -572,6 +573,7 @@ export class PortFinish extends MaterialPluginBase {
       #endif
       #ifdef PORT_FACE
         fitted=portFace;
+        ${coachDye}
         installedUp=normalize(finalWorld[1].xyz);
       #endif
       #ifdef THIN_INSTANCES

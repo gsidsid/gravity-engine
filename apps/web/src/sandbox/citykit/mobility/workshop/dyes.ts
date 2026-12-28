@@ -1,0 +1,69 @@
+import type { Works } from '../../../port/kit'
+
+// The first pigment is the launch car. The other four are catalogue
+// colours. Roof ceramic, trim, wheel caps and safety panels keep their
+// own paint code, including the D7's rail yellow and the Nami's chalk.
+export const pigments: Readonly<Record<number, readonly number[]>> = {
+  10: [0x752631, 0x293746, 0x424744, 0x896450, 0x958e84], // ROTHE
+  11: [0x376963, 0x708785, 0x8e654b, 0x526f8b, 0x93936c], // SEN
+  12: [0x485050, 0x546047, 0x724c39, 0x364955, 0x948777], // HARROW
+}
+
+// Number survives culling, bends and LOD changes. Mix upper and lower
+// bits so the 16-wide parking register does not repeat a single colour.
+// The display car's zero bypasses the vertex multiply altogether.
+export function roadDye(id:number, number:number, showroom=false){
+  if(id<10||id>12||showroom)return 0
+  let h=Math.imul(number ^ (id*0x52e33),0x85ebca6b)
+  h=Math.imul(h^(h>>>16),0xc2b2ae35)
+  const run=((h^(h>>>13))>>>0)%7
+  return run<3?0:run-2
+}
+
+// Raw stock has no chart dimensions. Stamp the exact lacquered panels
+// once per prototype during upload, before the labelled varnish reaches
+// either lighting pipeline. The shell still has the authored pigments
+// here, while the upload copy already has baked lighting on each vertex.
+export function registerDye(g:Works,id:number){
+  const batch=pigments[id]
+  if(!batch)return
+  const lead=batch[0]
+  const r=(lead>>>16)/255,green=((lead>>>8)&255)/255,b=(lead&255)/255
+  const {tint}=g.g.content()
+  const wheels=g.uniforms.filter(([,,k])=>k< -23.5&&k> -43)
+  const previous=g.chartStock
+  g.chartStock=(points,face)=>{
+    previous?.(points,face)
+    let next=0
+    for(let j=0;j<face.length;j+=4){
+      while(next<wheels.length&&j>=4*wheels[next][1])next++
+      if(next<wheels.length&&j>=4*wheels[next][0])continue
+      if(face[j]!==0)continue
+      // The passenger chassis also serves the taxi and estate. Mark
+      // ceramic heater caps separately so their ivory enamel never
+      // inherits either of those fleet codes through cityCoat.
+      if(face[j+2]===64)face[j]=100+id
+      else if(face[j+2]===69&&tint[j]===r&&tint[j+1]===green&&tint[j+2]===b)
+        face[j]=id
+    }
+  }
+}
+
+// Multiply in the original pigment space. The baked occlusion survives
+// exactly, including the oblique rain channel and the underside. No
+// extra interpolator, per-pixel branch or dynamic texture is required.
+function factory(id:number,run:readonly number[]){
+  const gain=(rgb:number)=>[16,8,0].map(k=>(((rgb>>>k)&255)/((run[0]>>>k)&255)).toFixed(8)).join(',')
+  return 'if(portFace.x=='+id+'.){\n'+run.slice(1).map((v,k)=>
+    'if(motorPhase.z=='+(k+1)+'.)vColor.rgb*=vec3('+gain(v)+');').join('\n')+'\n}'
+}
+
+// The Z phase drives the crawler belt on tracked port machines only.
+// The public road bank uses negative demand and four independent tyres.
+export const coachDye=String.raw`
+#if defined(THIN_INSTANCES) && defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(VERTEXCOLOR) && defined(UV1)
+  if(motorDemand.w<0.&&motorPhase.z>.5&&portFace.z==69.&&uv.y> -1.5){
+    ${Object.entries(pigments).map(([key,run])=>factory(+key,run)).join('\n')}
+  }
+#endif
+`

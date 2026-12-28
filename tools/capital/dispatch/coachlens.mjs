@@ -30,7 +30,13 @@ export function fleetViews({ r, gate }) {
     ['staff',    8,.642, 1,'street',1.09, .74, .91,.725],
     ['pickup',   9,.369,-1,'express',.97,-.73,1.27,.734],
   ]
-  const shots=process.env.WORKSHOP==='1'?additions:process.env.WORKSHOP==='all'?[...additions,...legacy]:legacy
+  const marques=[
+    ['vesper',10,.286, 1,'express',.96,.89,.86,.742],
+    ['nami',  11,.518,-1,'street',1.11,.598,.841,.75],
+    ['d7',    12,.721,-1,'street',.932,-.794,1.121,.74],
+  ]
+  const keys=process.env.WORKSHOP
+  const shots=keys==='1'?additions:keys==='marques'?marques:keys==='all'?[...additions,...legacy,...marques]:legacy
   const cap=Math.max(9,Math.min(60,Number(process.env.CONVOY_LIMIT)||24))
   const reverse=process.env.BODY_REVERSE==='1'?-1:1
   return shots.map(([title,id,t,hand,lane,side,along,height,fill],index)=>({
@@ -48,7 +54,7 @@ function stands(city,theme,masks,time){
     for(let step=it.next();;step=it.next())if(step.done)return step.value
   }
   const rows=read(photoRoads(city,masks??photoSills(city)))
-  const {wards,gate}=city,locations=Array.from({length:10},()=>[])
+  const {wards,gate}=city,locations=Array.from({length:6+coachworks.length},()=>[])
   const sorted=[[],[],[],[]]
   for(const row of rows){
     if(row.length<86)continue
@@ -62,7 +68,7 @@ function stands(city,theme,masks,time){
     return Math.abs(d-6370)-Math.min(1800,row.length)*.64+(row.trunk?600:0)
   }
   for(const list of sorted)list.sort((a,b)=>score(a)-score(b))
-  const priorities=[[1,5,2,6,7],[5,3,8,6],[0,4,9],[3,8]]
+  const priorities=[[1,5,2,6,7],[5,3,8,6],[0,4,9,...coachworks.slice(4).map((_,i)=>i+10)],[3,8]]
   let kit
   for(const [i,zone] of [3,1,0,2].entries()){
     for(const line of sorted[zone].slice(0,32)){
@@ -226,8 +232,9 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
     if(chassis(id)!==car.id||id!==coachSlot(car.id,number))throw Error('Carriage binding '+[car.id,number,id])
     const lane=onHighway.has(car)?'express':'street'
     const count=counts[id]
+    const level=['far','mid','near'][detail]
+    const ordinal=count[level]++
     count[lane]++
-    count[['far','mid','near'][detail]]++
     if(car.range<226**2)count.contact++
     if(id!==cfg.id)continue
     const gap=previous?distance(previous.center,p):Infinity
@@ -247,7 +254,7 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
     if(same)score-=2100
     if(preparing&&loading===id&&!same)score-=38
     if(detail===2)score-=frames>=8?2700:53
-    candidates.push({car,slot:id,detail,lane,same,score,roadFit})
+    candidates.push({car,slot:id,detail,lane,same,score,roadFit,ordinal})
   }
   candidates.sort((a,b)=>a.score-b.score)
   let chosen
@@ -265,7 +272,8 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
     // The physical median is only 2.42m off the inner wheel track.
     // Choose a neighbouring lane on the same carriageway, never a
     // camera on the far side of a central barrier or in a side wall.
-    for(const hand of (lane==='street'?[1]:[1,-1])){
+    const openSide=candidate.slot===11&&cfg.theme===0
+    for(const hand of (openSide?[-1,1]:lane==='street'?[1]:[1,-1])){
       const side=hand*lateral
       const offset=roadFit.offset+side
       const slots=known&&(Math.abs(offset)<.98||Math.abs(offset)>11.57||offset*roadFit.offset<0)
@@ -276,7 +284,7 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
         if(crosses(from,projected(p,[0,h*(u?.37:.61),u*.391*length]),other))blocked++
       if(blocked)continue
       const turn=same&&hand!==previous.hand?42:0
-      const score=candidate.score+turn+blocked*750+(!known&&hand<0?11:0)
+      const score=candidate.score+turn+blocked*750+(openSide?(hand<0?-14:0):!known&&hand<0?11:0)
       if(chosen&&chosen.score<=score)continue
       // Project all eight corners into a body-aligned camera. Select
       // the tighter horizontal or vertical fit at the actual film ratio.
@@ -306,17 +314,21 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
       return mesh?.isVisible?mesh.thinInstanceCount-(mesh.metadata?.parked??0):0
     }))
     const counted=counts.every((c,i)=>[c.far,c.mid,c.near].every((n,j)=>n===committed[i][j]))
+    const phases=global.__convoyDye?.[id+'/'+detail]
+    const dye=phases?.[4*chosen.ordinal+2]
+    const expected=typeof roadDye==='function'?roadDye(id,number):undefined
+    const paint={dye,expected,match:expected===undefined||expected===dye}
     const center=[p.x,p.y,p.z]
     const stable=same&&hand===previous.hand?previous.frames+1:1
     Object.assign(cam,{from,at,fov})
     cam.track={time,id,chassis:chosen.car.id,number,lane,hand,center,detail,grade:p.grade,bank:p.bank||0,tangent:[p.dx,p.dz],
       frames:stable,samples:frames,from,at,fov,fill,blocked,roadFit,observer:[eye.x,eye.y,eye.z],
-      body:names[id],requested:names[cfg.id],counts,committed,counted,contact:patch,
+      body:names[id],requested:names[cfg.id],counts,committed,counted,contact:patch,paint,
       surveyed:visits.length,ward:seed&&distance(center,seed.p)<8?seed.ward:null,
       geometry:global.__convoyGeometry?.[id+'/'+detail],
       workerWaits:global.__convoyWaits?.[id]??0,
       range:Math.sqrt(range),submitted,near:cars.filter(([,l])=>l===2).length}
-    if(id===cfg.id&&detail===2&&stable>=2&&blocked===0&&counted&&patch.valid&&
+    if(id===cfg.id&&detail===2&&stable>=2&&blocked===0&&counted&&patch.valid&&paint.match&&
        Math.max(...fill)<.952&&submitted===observed.length&&cam.track.geometry?.triangles>0){
       cam.proof=cam.track
     }
@@ -368,6 +380,8 @@ export function fleetSource(src) {
     (globalThis.__convoyGeometry??={})[id+'/'+lod]={
       mesh:mesh.name,triangles:mesh.getTotalIndices()/3,vertices:mesh.getTotalVertices()
     }`)
+  if(src.includes('registerDye(g,id)'))after('mesh.metadata.parked = standing',
+    "(globalThis.__convoyDye??={})[id+'/'+lod]=phase")
   after('posts.begin(time)','const observations = globalThis.__cityReview?.fleet ? [] : undefined')
   for(const [i,batch] of ['distant','street','detail'].entries())
     after(batch+'.submit(car)','observations?.push([car,'+i+',id])')

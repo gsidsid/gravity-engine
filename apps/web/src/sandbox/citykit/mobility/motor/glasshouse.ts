@@ -141,7 +141,43 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
   }
 }
 
-export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1) {
+// The card meets the floor between the axles. At a wheel tower its
+// lower return instead follows the actual opening in the pressed wing.
+// Split at the two floor tangencies and at the same fixed angles on
+// either side of a pillar. A straight chord joining the bottoms of two
+// adjacent doors can otherwise run right through the tyre.
+export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
+  const floor=b.model===3?.476:.548
+  const r=b.r,radius=f.arch+.012
+  const stations=[a[2],c[2]]
+  const steps=b.fine?18:10, arc=Math.acos((floor-r)/radius)
+  for(const at of b.axles){
+    if(at+radius<=a[2] || at-radius>=c[2])continue
+    for(let i=0;i<=steps;i++){
+      const z=at+radius*Math.sin(arc*(2*i/steps-1))
+      if(z>a[2]+.00001 && z<c[2]-.00001)stations.push(z)
+    }
+  }
+  const base=(p:V):V=>{
+    let h=floor
+    for(const at of b.axles){
+      const z=p[2]-at,y=radius*radius-z*z
+      if(y>0)h=Math.max(h,r+Math.sqrt(y))
+    }
+    return [p[0]-s*.051,h,p[2]]
+  }
+  stations.sort((a,c)=>a-c)
+  let p=a,d=base(a)
+  for(let i=1;i<stations.length;i++){
+    const u=(stations[i]-a[2])/(c[2]-a[2])
+    const next=i===stations.length-1?c:mix(a,c,u),last=base(next)
+    sheet(b,fibre,p,next,last,d,[-s,0,0])
+    p=next;d=last
+  }
+}
+
+type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
+export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -160,10 +196,10 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1) {
     t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){
       const a=head(j-1,s),c=head(j,s),d=foot(j,s),e=foot(j-1,s)
-      aperture(b,[a,c,d,e],[s,0,0],true,j===solid)
+      if(opening?.hand===s && opening.index===j)opening.draw(b,[a,c,d,e])
+      else aperture(b,[a,c,d,e],[s,0,0],true,j===solid)
       if(mid) {
-        const base=(p:V):V=>[p[0]-s*.051,model===3?.476:.548,p[2]]
-        sheet(b,fibre,e,d,base(d),base(e),[-s,0,0])
+        innerCard(b,f,s,e,d)
         const a0=add(e,[0,.016,0]),a1=add(d,[0,.016,0])
         t.beam(rubber,mix(a0,a1,.011),mix(a0,a1,.989),.031,.027)
       }

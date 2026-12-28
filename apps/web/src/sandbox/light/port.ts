@@ -408,12 +408,15 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           #if defined(PORT_FACE) && defined(DIFFUSE)
             // A graphite grille and a painted door both use the enamel
             // texture atlas. The stock number specifies which takes dye.
-            roadBody=roadBody&&(stock<=64||stock==72);
+            // Fixed ceramic covers on the three showroom chassis also
+            // retain their finish in public use. Keep the road grime.
+            bool fixedCap=stock==64&&fitted.x>109.5&&fitted.x<112.5;
+            roadBody=roadBody&&(stock<=64||stock==72)&&!fixedCap;
           #endif
           float deposits=cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
           #if defined(PORT_FACE) && defined(DIFFUSE)
             if(stock>=64&&stock<=73&&stock!=70&&stock!=71&&vDiffuseUV.y<0.)
-              roadPress(lot,lumenP,n,pitch,stock,deposits,albedo,bump,rough,metal,ao);
+              roadPress(lot,lumenP,n,pitch,stock,deposits,fitted.xw,albedo,bump,rough,metal,ao);
           #endif
         }
       }

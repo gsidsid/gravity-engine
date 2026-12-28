@@ -1,5 +1,7 @@
 import { showroom } from '../citykit/showrooms'
 import { garage } from '../citykit/garages'
+import { salesGarage } from '../citykit/garages/salesGarage'
+import { salesFloor } from '../citykit/garages/salesPlan'
 import { isBranch } from '../citykit/branches/survey'
 import { isGarage } from '../citykit/garages/plan'
 import { hallFor } from '../citykit/showrooms/survey'
@@ -33,6 +35,7 @@ import commissions from './commissions.json' with {type:'json'}
  * house. It cannot make a new one by stretching glass, stairs or a door. */
 export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number){
   const g=buildingWorks(works,theme)
+  if(salesFloor(f,k))return salesGarage(g,theme,f,lod)
   if(isGarage(f,k))return garage(g,theme,f,lod)
   const hall=hallFor(f,k)
   if(hall&&f!==14)return showroom(g,theme,hall,lod)

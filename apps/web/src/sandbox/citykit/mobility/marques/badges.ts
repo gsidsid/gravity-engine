@@ -34,7 +34,7 @@ export function crest({t,theme,fine}:Car,id:number){
   const m=salesMark(theme,make)
   const luxury=make==='ROTHE',urban=make==='SEN'
   const paint=metal.amber(m.ground),edge=metal.turned(m.edge)
-  const relief=luxury?satin:urban?metal.ceramic(m.ink):metal.amber(m.ink)
+  const relief=luxury?satin:urban?metal.amber(m.ink):metal.amber(m.ink)
   for(const s of [-1,1]){
     const [h,z,d]=stamps[id][s<0?1:0]
     const n:V=[0,0,s],at=datum([0,h,s*z],n)

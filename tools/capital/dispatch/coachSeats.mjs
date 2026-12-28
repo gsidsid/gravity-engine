@@ -7,6 +7,7 @@ import { stripTypeScriptTypes } from 'node:module'
 import { root, library, Works } from '../terrace/load.mjs'
 import { fleetSource } from './coachlens.mjs'
 const { chassis,coachSlot,coachworks }=await library('mobility/workshop/identity.ts')
+const { registerDye,roadDye }=await library('mobility/workshop/dyes.ts')
 const { roadDemand,roadLot }=await library('mobility/trafficPaint.ts')
 const { finish,advance }=await library('../view/slices.ts')
 const { dispatch }=await library('../urban/carriageways/dispatch.ts')
@@ -51,7 +52,7 @@ function observe(city,theme){
   const failAt=reason=>fail.add(theme+'/'+reason)
   let batch,express
   const deps={
-    Works,advance,roadDemand,roadLot,chassis,coachSlot,coachworks,fleet,rolling,spec,
+    Works,advance,roadDemand,roadLot,registerDye,roadDye,chassis,coachSlot,coachworks,fleet,rolling,spec,
     TransformNode:class{setEnabled(){} dispose(){}},
     webOf:()=>undefined,spill:()=>undefined,
     controls:function*(){return {begin(){},finish(){},dispose(){}}},
@@ -111,6 +112,7 @@ function observe(city,theme){
       const [radius,track]=rolling[gauge],k=index*4
       if(!almost(phase[k],(p.wheel+track*p.yaw)/radius%(2*Math.PI))||
          !almost(phase[k+1],(p.wheel-track*p.yaw)/radius%(2*Math.PI))||
+         phase[k+2]!==roadDye(id,car.number)||phase[k+3]!==0||
          !almost(demand[k],track)||!almost(demand[k+1],p.bend)||!almost(demand[k+2],p.signal)||
          !almost(demand[k+3],roadDemand(roadLot(theme,gauge),car.number,p.brake),.00008))
         failAt('optics or phase '+key)
@@ -137,6 +139,7 @@ function observe(city,theme){
           failAt('stationary batch '+key)
         if(m[k*4]!==Math.fround(p.c)||m[k*4+8]!==Math.fround(p.s)||
           ![p.x,p.y,p.z].every((v,h)=>m[k*4+12+h]===Math.fround(v))||
+          phase[k+2]!==roadDye(id,p.number,p.showroom===true)||phase[k+3]!==0||
           demand[k+2]!==3||demand[k+1]!==0||phase[k]!==0||phase[k+1]!==0||
           !almost(demand[k+3],roadDemand(roadLot(theme,gauge),p.number,0),.00008))
           failAt('stationary optics or seat '+key)
@@ -210,8 +213,8 @@ function observe(city,theme){
       for(let i=w[8];i<w[8]+w[9];i++){
         const a=address(city,i),f=a[5]
         if(i!==garage?.i&&(f<82||f>89))continue
-        const k=i===garage?.i?1:select(w,a)
-        const van=vans.get(i),slot=van?'postal '+i:f
+        const k=i===garage?.i?garage.variant:select(w,a)
+        const van=vans.get(i),slot=van?'postal '+i:f>=99&&k===2?'display '+f:f
         if(van&&(f!==86||k!==3||van.id!==6))failAt('postal plot '+i)
         if(!(van||spaces(f,k).length))continue
         if(locations.has(slot)&&f>=99)continue
@@ -237,10 +240,11 @@ function observe(city,theme){
         locations.set(slot,{x,y,z,c,s,i,f,k,van})
       }
     }
-    const submitted=counts(),levels=[0,0,0]
+    const submitted=counts(),levels=[0,0,0],competition={settled:0,full:0,roof:0}
     for(const {x,y,z,i,f,k,van,c,s} of locations.values()){
       lots.begin();lots.offer(stakes,i,f,k)
-      const [p]=lots.visible({x,y,z})
+      const waitingAtDoor=lots.visible({x,y,z})
+      const p=f>=99&&k===2?waitingAtDoor.find(car=>car.showroom&&car.id===f-89):waitingAtDoor[0]
       if(!p){failAt('hidden bay '+i);continue}
       if(van&&(p.id!==6||Math.hypot(x+c*van.x+s*van.z-p.x,y+van.y-p.y,z-s*van.x+c*van.z-p.z)>.006))
         failAt('postal registration '+i)
@@ -248,13 +252,44 @@ function observe(city,theme){
       for(const h of [2,30.97,31.03,86.97,87.03,194.97,195.03,11]){
         const eye={x:p.x,y:p.y+h,z:p.z},waiting=lots.visible(eye)
         const level=h<31?2:h<87?1:h<195?0:-1
-        let ok=false
-        for(let j=0;j<128;j++){
-          tick(eye,735,false,waiting)
-          const hit=parked.find(q=>q.p===p)
-          if((hit?.lod??-1)===level){ok=true;break}
+        // Exchange the same real registration in isolation. Looking down
+        // from above a showroom, both reserved close places can be nearer
+        // to cars on the roof, so the threshold and ranking are independent.
+        const settle=(cars,expected)=>{
+          for(let j=0;j<128;j++){
+            tick(eye,735,false,cars)
+            if(parked.length===expected.size&&parked.every(q=>expected.get(q.p)===q.lod))return true
+          }
+          return false
         }
-        if(!ok)failAt('parked threshold '+[f,k,p.id,h,level])
+        if(!settle([p],level<0?new Map():new Map([[p,level]])))
+          failAt('parked threshold '+[f,k,p.id,h,level])
+        // Recompute the entire queue using world positions, without
+        // trusting either the supplied ranges or the order from visible().
+        const distance=q=>Math.hypot(q.x-eye.x,q.y-eye.y,q.z-eye.z)
+        const rank=waiting.slice().sort((a,b)=>distance(a)-distance(b))
+        const expected=new Map(),places=[18,7,2]
+        for(const q of rank){
+          const d=distance(q)
+          if(!almost(q.range,d*d))failAt('parked distance '+[f,k,q.id,h])
+          const desired=d<31&&places[2]?2:d<87&&places[1]?1:d<195&&places[0]?0:-1
+          if(desired<0)continue
+          places[desired]--;expected.set(q,desired)
+        }
+        if(!settle(waiting,expected)){
+          const observed=parked.map(q=>q.p.number+'/'+q.lod)
+          const wanted=[...expected].map(([q,lod])=>q.number+'/'+lod)
+          failAt('parked ranking '+[f,k,h,observed.join(' '),'expected '+wanted.join(' ')])
+        }else{
+          competition.settled++
+          if(level===2&&expected.get(p)!==2){
+            const close=parked.filter(q=>q.lod===2)
+            if(close.length!==2||close.some(q=>distance(q.p)>=distance(p)))
+              failAt('close slots not occupied by nearer cars '+[f,k,h])
+            competition.full++
+            if(p.showroom&&close.every(q=>q.p.y>p.y+3&&!q.p.showroom))competition.roof++
+          }
+        }
         for(const {p,id,lod} of parked){
           submitted[id]++;levels[lod]++;keys.add(p.number)
         }
@@ -264,9 +299,11 @@ function observe(city,theme){
       tick({x,y,z},735,false,lots.visible({x,y,z}))
       if(parked.length)failAt('orphaned car after lease removal')
     }
-    console.log('standing families',Array.from(locations.keys()),'submissions',submitted,'levels',levels,'handling',handling)
+    console.log('standing families',Array.from(locations.keys()),'submissions',submitted,'levels',levels,'handling',handling,'competition',competition)
+    if([...locations.keys()].some(k=>String(k).startsWith('display '))&&!competition.roof)
+      failAt('no crossover above showroom')
     if(!handling.motor||!handling.walk||handling.post!==vans.size)failAt('incomplete delivery coverage')
-    if(![99,100,101].every(f=>locations.has(f))||!levels.every(Boolean))failAt('missing parking fixture')
+    if(![99,100,101].every(f=>locations.has(f)||locations.has('display '+f))||!levels.every(Boolean))failAt('missing parking fixture')
     if(vans.size!==3||![...vans.keys()].every(i=>locations.has('postal '+i)))failAt('missing postal van')
   }
   flow.dispose()

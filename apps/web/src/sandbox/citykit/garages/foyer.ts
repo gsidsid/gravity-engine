@@ -6,7 +6,7 @@ import { type Yard, iron, nickel, ochre, openLight, paper, seal, sides, steel } 
 
 // The reader is on the public side of the separation wall. An operator
 // facing -Z from the through walk can approach without crossing a lane.
-function pay(b:Yard,x:number,z:number){
+export function pay(b:Yard,x:number,z:number){
   const {box,lid,t,fine,mid,light,frame,paint}=b
   const steelFace=metal.satin(b.ice?0x94a4ac:b.dry?0x9c8772:0x8f9992)
   const lens=metal.enamel(0x1e3639),rubber=metal.elastic(0x292e2b)

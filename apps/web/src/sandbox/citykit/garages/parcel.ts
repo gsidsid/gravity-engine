@@ -19,7 +19,7 @@ export function property(family:number){
     [8.62,12.36,16.1,19.84,23.58,27.32]:[9.2,13.2,17.2,21.2,25.2,29.2,33.2]
   const bed=(7+u)*.5
   const cells:Parked[]=[{x:bed,y:serviceBed,z:v-5.425,c:1,s:0,id:family===99?6:family===100?9:2}]
-  const roster=family===99?[4,-1,9,1]:family===100?[8,-1,4,0,-1,6]:[2,7,-1,5,6,9,-1]
+  const roster=family===99?[4,-1,10,1]:family===100?[8,-1,11,0,-1,6]:[2,7,-1,5,6,12,-1]
   for(const [i,id] of roster.entries())if(id>=0)
     cells.push({x:tables[i],y:landing,z:v-4.74,c:i%3?1:-1,s:0,id})
   return {family,u,v,h,start,end,pitch,run,tables,bed,cells}
