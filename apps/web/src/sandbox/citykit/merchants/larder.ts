@@ -25,24 +25,59 @@ function menu(b:Bay,theme:PortTheme){
   const z=depth-.069,y=top-.364
   const w=dry?.653:ice?.712:.68
   box(field,x,y,z*.5-.026,w+.05,.452,z-.015)
-  box(wall,x,y,z-.026,w+.032,.418,.042)
-  box(ice?seal:ream,x,y,z-.008,w,.382,.018)
-  if(fine){
-    box(dry?bead:linen,x,y+.193,z,w+.066,.039,.029)
-    for(const s of pair){
-      const u=x+s*w*.363
-      box(bead,u,y+.169,z+.015,.041,.062,.024)
-      b.bolt(u,y+.186,z+.027,.007)
+  if(ice){
+    // The condenser is too wet for paper slips. Two enameled metal
+    // cassettes slide independently into a sealed, backlit recess.
+    box(wall,x,y,z-.029,w+.009,.41,.032)
+    for(const [i,name] of specials[theme].entries()){
+      const u=x-.018,v=y+.097-.194*i
+      box(soot,u,v,z-.01,w-.023,.163,.033)
+      box(seal,u-.007,v,z+.008,w-.072,.133,.018)
+      box(i===0?b.lamp:zinc,u+.316,v,z+.014,.017,.084,.019)
+      box(bead,u,v+.078,z+.008,w-.093,.015,.024)
+      if(lod)signature(b.g,{...maker,name},at(u-.014,v,z+.022),w-.134,.074,.006,lod,'name',n,
+        i===0?metal.optic(0xb3c8b8):linen)
     }
-    if(dry)b.wear(x,y-.209,z-.0335,w-.062,.02,8,6)
+    if(fine)for(const s of pair){
+      const u=x+s*.354
+      box(zinc,u,y,z-.014,.029,.446,.072)
+      for(const a of pair)b.bolt(u,y+.177*a,z+.022,.007)
+    }
+  }else if(dry){
+    // Visible margins of a torn order book clamped on the kitchen
+    // spindle, including small punched stubs left by previous issues.
+    box(tea,x+.023,y+.003,z-.033,w+.018,.408,.029)
+    box(clay,x-.012,y-.005,z-.015,w-.011,.39,.038)
+    box(ream,x+.007,y-.016,z+.007,w-.037,.358,.014)
+    const tab=x-w*.5+.074
+    box(brush,tab,y,z+.014,.027,.342,.009)
+    box(bead,tab,y+.174,z+.01,.102,.078,.042)
+    b.bolt(tab,y+.183,z+.031,.011)
+    if(fine){
+      for(let i=0;i<6;i++)box(ream,tab,y+.103-i*.047,z+.018,.014,.016,.008)
+      b.wear(x+.043,y+.128,z+.014,w-.211,.016,9,5.414)
+      b.wear(x,y-.165,z+.014,w-.158,.022,12,7.371)
+    }
+    for(const [i,name] of specials[theme].entries())if(lod){
+      const u=x+.052+(i?.011:-.003),v=y+.057-i*.134
+      signature(b.g,{...maker,name},at(u,v,z+.019),w-.205,.082,.006,lod,'name',n,i?brush:clay)
+    }
+  }else{
+    box(wall,x,y,z-.026,w+.032,.418,.042)
+    box(ream,x,y,z-.008,w,.382,.018)
+    if(fine){
+      box(linen,x,y+.193,z,w+.066,.039,.029)
+      for(const s of pair){
+        const u=x+s*w*.363
+        box(bead,u,y+.169,z+.015,.041,.062,.024)
+        b.bolt(u,y+.186,z+.027,.007)
+      }
+    }
+    if(!lod)return
+    for(const [i,name] of specials[theme].entries())
+      signature(b.g,{...maker,name},at(x,y+.067-i*.137,z+.004),w-.084,.081,.004,lod,'name',n,brush)
+    box(brush,x,y-.004,z+.001,w-.13,.004,.002)
   }
-  if(!lod)return
-  const ink=ice?linen:brush
-  for(const [i,name] of specials[theme].entries()){
-    const line={...maker,name}
-    signature(b.g,line,at(x,y+.067-i*.137,z+.004),w-.084,.081,.004,lod,'name',n,ink)
-  }
-  box(ink,x,y-.004,z+.001,w-.13,.004,.002)
 }
 
 // Range bowls nest on open stainless draining rods. Two dishes in a

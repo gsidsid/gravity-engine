@@ -5,11 +5,12 @@ import type { V } from '../../vessel/geometry'
 import { reservePiers } from '../../urban/motorways/section.ts'
 import { reserves } from '../mobility/survey.ts'
 import { plazaPlan } from '../projectors/survey.ts'
-import type { CourtEntry } from './parcels.ts'
+import type { CourtEntry,Parked } from './parcels.ts'
 
 // Coordinates are relative to the existing Soundings Registry plot. The
 // door is public. The loading threshold serves the back of the sorting hall.
-// Sockets are on the floor. Only "target" on an interaction is above it.
+// The public routes use floor points. The scale and dispatch sockets
+// are on working surfaces above the floor.
 export const hallFloor=.119
 export const postApron=.044
 export const postEntries:readonly CourtEntry[]=[
@@ -120,6 +121,24 @@ export function postalPlan(city:Capital):ReadonlyMap<number,PostalBranch>{
   return sites
 }
 
+// Three district bays receive a city van on the same shift. The arrivals
+// office keeps its public view of the loading shutter and weighing line.
+const vans=new WeakMap<Ward[],ReadonlyMap<number,Parked>>()
+export function postalVans(city:Capital):ReadonlyMap<number,Parked>{
+  const known=vans.get(city.wards)
+  if(known)return known
+  const roster=new Map<number,Parked>()
+  let order=0
+  for(const branch of postalPlan(city).values()){
+    order++
+    if(order!==2&&order!==4&&order!==7)continue
+    const [x,y,z]=branch.loads
+    roster.set(branch.i,{x,y,z,c:1,s:0,id:6})
+  }
+  vans.set(city.wards,roster)
+  return roster
+}
+
 export function postalPoint(b:PostalBranch,[x,y,z]:V):V {
   return [b.x+x*b.c+z*b.s,b.y+y,b.z-x*b.s+z*b.c]
 }
@@ -147,7 +166,12 @@ export function* postalBoxes(branch:PostalBranch):Generator<StationBox> {
   yield seat(30.94,31.26,38.86,41.64,3.086,4.17)
   yield seat(6.11,31.42,36.8,45.766,4.17,5.518)
   // Service fixtures, counter return, bulk sorter and public terminals.
-  yield seat(7.04,9.32,37.23,38.43,hallFloor,2.374)
+  yield seat(7.04,9.32,37.23,38.43,hallFloor,2.382)
+  yield seat(9.576,12.163,37.23,37.986,hallFloor,2.374)
+  yield seat(12.96,18.316,37.23,37.897,hallFloor,1.423)
+  yield seat(19.27,19.82,41.918,42.92,.207,2.282)
+  yield seat(31.26,32.37,38.371,42.129,3.215,4.091)
+  yield seat(6.663,8.903,44.31,44.713,.599,2.719)
   yield seat(12.48,18.74,39.841,40.701,hallFloor,1.174)
   yield seat(18.2,18.74,40.701,41.92,hallFloor,1.122)
   yield seat(19.82,20.08,40.001,44,hallFloor,4.17)

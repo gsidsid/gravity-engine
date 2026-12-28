@@ -1,3 +1,4 @@
+import type { BankingHouse } from '../../citykit/branches/survey'
 import { flank } from '../flanks'
 import { rearLane } from './rear'
 import type { PortTheme } from '../../berths/reserve'
@@ -83,7 +84,7 @@ function volume(site: Drawing, wing: Wing) {
   }
 }
 
-function lobby(site: Drawing) {
+function lobby(site: Drawing, branch?: BankingHouse) {
   const { g, lease, p, lod, concrete, deck, near } = site
   const u = site.u - 0.6,
     v = site.v - 2.85
@@ -132,8 +133,8 @@ function lobby(site: Drawing) {
     estatePier(site, s * (u - 2.1), v + 0.6, s)
   }
   if (lease.use === 0) housing(g, site.theme, site.index, lod)
-  else if (near) frontage(g, site.theme, site.index)
-  else if (lod) shopfront(g, site.theme, site.index)
+  else if (near) frontage(g, site.theme, site.index, branch)
+  else if (lod) shopfront(g, site.theme, site.index, branch)
   else wall(-u, u, v, lease.use === 3 ? tile.shutter : tile.glazing)
   if (!lod) return
   weatherEdge(site, u, v)
@@ -141,10 +142,10 @@ function lobby(site: Drawing) {
   t.box(concrete, [0, 4.927, rear - 0.124], [2 * u - 0.14, 0.667, 0.628])
 }
 
-export function estate(g: Works, theme: PortTheme, index: number, lod: number) {
+export function estate(g: Works, theme: PortTheme, index: number, lod: number, branch?: BankingHouse) {
   const site = drawing(g, theme, index, lod)
   // Establish identical room IDs before the variable roof and street glazing.
   for (const wing of site.wings) volume(site, wing)
   for (const wing of site.wings) roof(site, wing)
-  lobby(site)
+  lobby(site, branch)
 }

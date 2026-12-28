@@ -1,3 +1,4 @@
+import { recreation } from '../citykit/courtyards/recreation'
 import { forecourt } from '../citykit/courtyards/walk'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
@@ -26,4 +27,5 @@ export function commons(g: Works, theme: PortTheme, role: number, lod: number, e
   for (const c of d.plan.courts) garden(d, c)
   approach(d)
   forecourt(d)
+  recreation(d)
 }
