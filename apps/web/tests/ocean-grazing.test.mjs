@@ -56,7 +56,7 @@ if (process.argv.includes('--gpu'))
     t.after(() => browser.close())
     const page = await browser.newPage()
     const cases = [...crossings()]
-    const samples = await page.evaluate(({ vertexSource, fragmentSource, cases }) => {
+    const { samples, heights } = await page.evaluate(({ vertexSource, fragmentSource, cases }) => {
       const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false })
       if (!gl.getExtension('EXT_color_buffer_float')) throw Error('Floating point receiver missing')
       const program = gl.createProgram()
@@ -96,16 +96,44 @@ if (process.argv.includes('--gpu'))
       gl.uniformMatrix4fv(u('worldViewProjection'), false, [...Array(15).fill(0), 1])
       const vertex = gl.getAttribLocation(program, 'position')
       const pixel = new Float32Array(4)
-      return cases.map(({ offset, p, packed }) => {
-        gl.uniform4fv(u('swells'), packed)
-        gl.uniform2fv(u('shoreOrigin'), offset)
+      function draw(p) {
         gl.uniform2fv(u('at'), p)
         gl.vertexAttrib3f(vertex, p[0], 0, p[1])
         gl.drawArrays(gl.POINTS, 0, 1)
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, pixel)
         if (gl.getError()) throw Error('Ocean readback failed')
         return [...pixel]
+      }
+      const samples = cases.map(({ offset, p, packed }) => {
+        gl.uniform4fv(u('swells'), packed)
+        gl.uniform2fv(u('shoreOrigin'), offset)
+        return draw(p)
       })
+      // Worst case for solver clearance. All sixteen crests align, giving
+      // two metres of lift. Isolate the long wind sea with a nonzero texel.
+      gl.uniform2f(u('shoreOrigin'), 0, 0)
+      gl.uniform4fv(u('swells'), Array.from({ length: 16 }, () => [0, .2, .125, Math.PI/2]).flat())
+      gl.uniform4f(u('surf'), 8, 1, 9.81, 4.5)
+      gl.uniform4f(u('seaState'), 0, 0, 25, 0)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,128,0]))
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,129,0]))
+      gl.uniform1i(u('long_'), 1)
+      const heights = [0, 12, 14, 21, 42, 55, 70, 91].map(radius => {
+        const height = (clearance, hit = 0) => {
+          gl.uniform4f(u('impact'), .3, hit, 2, clearance)
+          const [swell, , , mesh] = draw([radius, 0])
+          return mesh - swell
+        }
+        return {
+          radius, water: height(0), contact: height(17), margin: height(18),
+          quarter: height(28), half: height(38), full: height(58), above: height(80),
+          latched: height(0, 1), latchedAbove: height(80, 1),
+        }
+      })
+      return { samples, heights }
     }, { vertexSource, fragmentSource, cases })
     for (const [n, [h, dx, dz, mesh]] of samples.entries()) {
       const { i, distance, k, phase } = cases[n]
@@ -117,6 +145,19 @@ if (process.argv.includes('--gpu'))
       const t = Math.min(1, Math.max(0, (k * (.031 * Math.abs(distance) + .22) - 1.7) / (3.14 - 1.7)))
       assert.ok(Math.abs(mesh - h * (1 - t * t * (3 - 2 * t))) < .0001, label)
     }
+    await t.test('long crests pass under a flying ship but stay clear of the entire solver contact envelope', () => {
+      for (const h of heights) {
+        const t = Math.min(1, Math.max(0, (h.radius - 14) / 56))
+        assert.ok(h.full > .01)
+        assert.ok(Math.abs(h.water - h.full * t * t * (3 - 2 * t)) < .0001)
+        assert.equal(h.contact, h.water)
+        assert.equal(h.margin, h.water)
+        assert.equal(h.latched, h.latchedAbove)
+        assert.ok(Math.abs(h.quarter - h.water - .15625 * (h.full - h.water)) < .0001)
+        assert.ok(Math.abs(h.half - .5 * (h.water + h.full)) < .0001)
+        assert.equal(h.above, h.full)
+      }
+    })
     await t.test('every skipped corner belongs only to triangles wholly beyond a common clip plane', async () => {
       const views = [
         // Eye height, azimuth, downward tilt, roll, vertical field of view
@@ -179,6 +220,7 @@ if (process.argv.includes('--gpu'))
           | (data[i+1] < -data[i+3] ? 4 : 0) | (data[i+1] > data[i+3] ? 8 : 0)
         let checks = 0
         for (const [world, clip] of views) {
+          gl.uniform4f(u('impact'), 0, 0, 0, Math.max(0, -world[13]))
           gl.uniformMatrix4fv(u('world'), false, world)
           gl.uniformMatrix4fv(u('worldViewProjection'), false, clip)
           gl.beginTransformFeedback(gl.POINTS)
