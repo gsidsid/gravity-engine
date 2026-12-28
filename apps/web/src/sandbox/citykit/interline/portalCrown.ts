@@ -32,8 +32,11 @@ function mouth(d:Yard) {
     }
   }
   slab(front,[0,14.47,73.88,10.84,[4.21,4.21,2.36,2.36]],-8.45,.17,d.spine,.82)
-  board(front,d.ice?'POLAR METRO':d.dry?'COPPER METRO':'RANGE METRO',0,14.83,.17,45.71,6.357)
-  board(rear,'CITY LINE',0,15.093,.27,42.644,4.292)
+  // The roof starts at X=.81, farther out than the upper mouth beam.
+  // Key the case into that bearing. On the back the entire line of type
+  // must clear the 13.7145 m end wall, even from below the terminus.
+  board(front,d.ice?'POLAR METRO':d.dry?'COPPER METRO':'RANGE METRO',0,14.83,1.024,45.71,6.357)
+  board(rear,'CITY LINE',0,16.031,.27,42.644,4.292)
 }
 
 function wall(d:Yard,s:-1|1){

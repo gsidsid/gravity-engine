@@ -6,6 +6,7 @@ import { yard, type Yard, sides, ink, zinc, rib } from '../../urban/admiralty/wo
 import { inscription, type Drawing } from '../../urban/estates/front'
 import { intake, pad, screw, slab, weld } from '../fabric/armour'
 import { amber, oxide, reader, service, shoe, slate, warm } from './lockwork'
+import { setLine } from '../letterpress/measure'
 import { shopline } from './shopline'
 
 // Ground-floor work is measured from the estate's +Z reveal. Keep the
@@ -32,6 +33,26 @@ const boiler=metal.enamel(0x884328)
 const satin=metal.satin(0xada9a1)
 const entry=4.44
 type Order={hand:number,index:number,layout:string,line:string,name:string,shops:string[]}
+
+// One cap height for a residential address, even when a short second
+// word would fill the sheet at twice the point size of the first. Test
+// every wrap against the real bearings. A dark gap of 27% of a cap
+// survives the uphill view through a wet canopy and the night bloom.
+function addressPlate(d:Yard, name:string, [x,y,z]:V, width:number, height:number) {
+  const type=d.standard
+  const split=name.trim().toUpperCase().split(/\s+/)
+  const candidates=[[split.join(' ')]]
+  for(let j=1;j<split.length;j++)candidates.push([split.slice(0,j).join(' '),split.slice(j).join(' ')])
+  let lines=candidates[0], em=0
+  for(const words of candidates) {
+    const h=Math.min(words.length===1?.446:.395, height/(words.length===1?1:2.27))
+    const s=Math.min(...words.map(word=>setLine(type,word,width,h,true).scale))
+    if(s>em){em=s;lines=words}
+  }
+  const pitch=em*1312
+  for(const [i,line] of lines.entries())
+    inscription(d.g,line,[x,y+pitch*((lines.length-1)*.5-i),z],width,em*1100,warm,true,true,0,type)
+}
 
 // Both approach and close drawings cut back into the same lobby. A
 // top light, long ceiling ribs and the back of the parcel room remain
@@ -159,9 +180,7 @@ function portico(d:Yard,p:Order) {
     pad(d,x,1.022,2.216,2.307,0,4.938,.27,green,.045)
     pad(d,x,1.023,2.351,2.361,.016,.384,.288,d.spine,.038)
     slab(d,[x,2.737,1.986,3.761,[.083,.083,.304,.304]],2.164,2.303,slate,.032,d.lip)
-    const words=p.name.toUpperCase().split(' ')
-    for(const [i,word] of words.entries())
-      inscription(d.g,word,[x,3.822-i*.467,2.332],1.792,.463,warm,true,true)
+    addressPlate(d,p.name,[x,3.603,2.332],1.575,1.031)
     if(mid){
       service(d,x,1.514,2.303,1.568,.984,green)
       reader(d,x,2.372)
@@ -388,9 +407,7 @@ function sunCourt(d:Yard,p:Order) {
   pad(d,x,.5*depth-.053,2.569,depth+.372,.042,.449,.246,weld,.066)
   pad(d,x,.5*depth-.062,2.68,depth+.353,head-.186,head+.086,.298,d.alum,.067)
   slab(d,[x,head-.793,2.247,1.073,[.211,.097,.082,.184]],depth-.026,depth+.184,slate,.034,oxide)
-  const words=p.name.toUpperCase().split(' ')
-  for(const [j,word] of words.entries())
-    inscription(d.g,word,[x,head-.791+.231*(words.length-1-2*j),depth+.212],1.949,.421,warm,true,true)
+  addressPlate(d,p.name,[x,head-.791,depth+.212],1.795,.863)
   intake(d,x,1.61,depth+.034,1.942,2.049,10,baffleSkin)
   // Blade height sets the shade angle. All floor and roof datums stay
   // level. The open intervals expose the strip lights from the street.
