@@ -1487,6 +1487,35 @@ export function createTiles(
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
     fine,
+    showing(mesh: Mesh) {
+      const n = byMesh.get(mesh)
+      return !!n && shown.has(n) && n.mesh === mesh && !!n.drawn?.source &&
+        mesh.position.x === 0 && mesh.position.y === 0 && mesh.position.z === 0
+    },
+    /** Radius of the square known to be deep in the live atlas. Include
+     * the full morph and reject even one unknown slot. */
+    below(x: number, z: number, reach: number, ceiling: number) {
+      if (!covered || !shown.size || disposed) return 0
+      reach = Math.min(reach, quads * cell * 2 ** top - Math.max(Math.abs(x), Math.abs(z)))
+      for (const n of shown) {
+        if (n.drawn?.source && (n.shownHigh ?? n.high) < ceiling) continue
+        const left = n.x * n.size, back = n.z * n.size
+        const gap = Math.max(left - x, back - z, x - left - n.size, z - back - n.size)
+        if (gap >= reach) continue
+        if (n.drawn?.source) {
+          // A stitched edge inherits its whole neighbour's range, even
+          // a distant mountain. Check the actual submitted heights.
+          const h = n.drawn.heights
+          if (h === n.heights && n.high < ceiling) continue
+          let i = 0
+          while (i < h.length && h[i] < ceiling) i++
+          if (i === h.length) continue
+        }
+        reach = gap
+        if (reach <= 0) return 0
+      }
+      return reach
+    },
     /** Whether the entire square samples high ground in the live height
      * texture. Missing tiles, including an exhausted slot map, are unknown. */
     above(x: number, z: number, reach: number, floor: number) {
