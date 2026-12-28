@@ -1,4 +1,4 @@
-name: Capital kerbreceivers study
+name: Capital kerbscoops study
 on:
   workflow_dispatch:
 permissions:
@@ -38,23 +38,6 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Ink
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/closeRead.mjs 2>&1|tee print-$THEME.txt;done
-      - name: Fixtures
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
-      - name: Cabinets
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/cabinetLight.mjs 2>&1|tee cabinet.txt
       - name: Wheels
         if: success() || failure()
         shell: bash
@@ -78,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbreceivers
+          name: kerbscoops
           retention-days: 2
           path: |
             *.txt

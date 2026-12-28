@@ -93,9 +93,9 @@ export function induction(b:Car) {
       const [l,r]=c(a,.009,true)
       t.box(black,at(a,(l+r)*.5,.152),[.03,r-l-.008,.088])
       if(fine) {
-        t.pipe(dry?oxidised:steel,at(a,l+.007,.139),at(a,r-.007,.139),.012,10)
+        t.pipe(dry?oxidised:steel,at(a,l+.007,.111),at(a,r-.007,.111),.012,10)
         for(const v of [l+.02,r-.02])
-          t.pipe(nickel,at(a,v-.006,.139),at(a,v+.006,.139),.014,10)
+          t.pipe(nickel,at(a,v-.006,.111),at(a,v+.006,.111),.014,10)
       }
     }
     if(fine) {
