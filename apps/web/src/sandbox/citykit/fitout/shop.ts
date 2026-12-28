@@ -1,32 +1,36 @@
 import { counterGLSL } from './counters.ts'
 import { retailGLSL } from './rigRetail.ts'
+import { merchGLSL } from './merchRack.ts'
 
 // An ordinary unlit stock pane has no alpha pass. Reconstruct the entire
 // sight line inward, then return transmitted radiance and independently
 // shaded exterior glass to the existing material stage.
 export const displayGLSL = (light: number, share: number) => String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE) && !defined(CITY_SHAPES)
+${merchGLSL}
 ${counterGLSL}
 ${retailGLSL}
 
 // Fronts and trim are laid out in metres on the object that the ray hit.
 // A handle stays attached to its drawer even at a grazing incidence.
-vec3 displayFinish(Inside h,vec3 q,vec2 marker,vec2 id,float px,out vec3 lamp){
+vec3 displayFinish(Inside h,vec3 q,vec3 d,vec3 room,vec2 marker,vec2 id,vec4 task,int bank,float px,out vec3 lamp){
   int code=int(h.shine+.5);
   vec3 paint=h.paint;
   lamp=vec3(0.);
   float along=abs(h.n.x)>.5?q.z:q.x;
   bool face=abs(h.n.y)<.5;
-  if(code==11){
+  if(code>=22){
+    paint=counterFinish(code,paint,q,h.n,room,marker,task,px,lamp);
+  }else if(code==11){
     float louvre=baySpan(along/.107,.028,.144,px/.107);
     float strip=h.n.y<-.5?.934-.362*louvre:roomLine(fract(q.y*7.)-.46,.057,px*7.)*.162;
     lamp=vec3(3.37,3.26,3.01)*strip;
   }else if(face){
     vec2 p=vec2(along,q.y);
-    if(code>=12&&code<=17){
+    if((code>=12&&code<=14)||(code>=18&&code<=20)){
+      paint=merchBay(q,h.n,d,room,id,code,bank,px,lamp);
+    }else if(code>=15&&code<=17){
       paint=shopCase(code-12,p-vec2(.09,.078),id,px,lamp);
-    }else if(code==2){
-      paint=roomGoods(p-vec2(.09,.08),id,px,step(.43,paneHash(id+6.1)));
     }else if(code==3){
       float band=fract(q.y/.193)*.193;
       paint*=.72+.36*band/.193-.53*roomLine(band-.015,.011,px);
@@ -45,7 +49,9 @@ vec3 displayFinish(Inside h,vec3 q,vec2 marker,vec2 id,float px,out vec3 lamp){
       paint+=vec3(.59,.61,.57)*roomLine(length(v-vec2(.026,.038)),.013,px);
     }else if(code==6){
       float grille=bayStrip(q.y,.276,.476,px)*baySpan(q.y/.037,.13,.52,px/.037);
-      paint*=1.-.82*grille-.48*baySpan(along/.743,0.,.027,px/.743);
+      // A door seam darkens the remaining finish of the louvre. Adding
+      // the two shadow fractions made their intersection negative.
+      paint*=(1.-.82*grille)*(1.-.48*baySpan(along/.743,0.,.027,px/.743));
     }else if(code==7){
       paint=mix(paint,vec3(.284,.15,.069),.43*baySpan(along/.265,.28,.84,px/.265));
       paint*=1.-.57*baySpan(along/.265,0.,.081,px/.265);
@@ -93,7 +99,10 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
   vec3 oak=mix(vec3(.225,.131,.076),vec3(.425,.296,.179),paneHash(id+17.2));
   vec3 wall=tag==0||tag==3?vec3(.48,.46,.41):tag==1||tag==4?vec3(.412,.438,.427):vec3(.468,.339,.24);
   vec2 marker;
-  displayFit(o,d,inv,room,id,trade,climate,oak,h,marker);
+  vec4 task;
+  int lease=int(3.*paneHash(id+55.2));
+  int bank=(lease+trade)%3;
+  displayFit(o,d,inv,room,id,trade,climate,lease,bank,oak,h,marker,task);
   vec3 q=o+d*h.t;
   vec3 lamp=vec3(0.);
   // Light now comes from the direction of a fixture, the available
@@ -102,25 +111,24 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
   vec3 paint=wall;
   float along=abs(h.n.x)>.5?q.z:q.x;
   if(h.t<reach){
-    paint=displayFinish(h,q,marker,id,px,lamp);
+    paint=displayFinish(h,q,d,room,marker,id,task,bank,px,lamp);
     if(h.n.y<-.5)paint*=.52;
-    if(h.n.z<-.5&&(h.shine==2.||h.shine>=12.))down+=.168;
+    if(h.n.z<-.5&&h.shine>=12.&&h.shine<=20.)down+=.168;
   }else if(h.n.y<-.5){
-    paint=retailSoffit(q.xz,room.xz,climate,stock,px,lamp);
+    paint=retailSoffit(q.xz,room.xz,trade<3?bank:climate,stock,px,trade<3,lamp);
   }else if(h.n.y>.5){
     vec2 joint=abs(fract(q.xz/.622)-.5)*.622;
     paint=mix(vec3(.127,.118,.099),vec3(.246,.239,.224),stock);
     paint*=1.-.52*roomLine(min(joint.x,joint.y),.007,px);
-    paint*=.42+.58*smoothstep(.341,.88,abs(q.z-1.47));
+    float under=trade<3?task.z:1.47;
+    paint*=.42+.58*smoothstep(.341,.88,abs(q.z-under));
     paint*=.55+.45*smoothstep(.46,1.18,room.z-q.z);
   }else{
-    paint*=1.-.48*baySpan(along/1.477,.003,.014,px/1.477);
-    paint=mix(paint,oak*.49,1.-smoothstep(1.031,1.041+px,q.y));
     if(trade<3){
-      float scrim=bayStrip(q.y,1.404,1.97,px)*bayStrip(q.z,.38,1.87,px);
-      float ink=baySpan(along/.081,.26,.74,px/.081)*bayStrip(q.y,1.612,1.759,px);
-      paint=mix(paint,vec3(.087,.106,.116)+.197*ink,scrim);
+      paint=tenantWall(q,room,h.n,trade,bank,stockHeight(room.y,id,bank),oak,px,lamp);
     }else{
+      paint*=1.-.48*baySpan(along/1.477,.003,.014,px/1.477);
+      paint=mix(paint,oak*.49,1.-smoothstep(1.031,1.041+px,q.y));
       float channel=bayStrip(q.y,2.117,2.201,px);
       paint*=1.-.53*channel;
       lamp=.39*vec3(.362,.407,.395)*channel;
@@ -132,7 +140,12 @@ vec3 displayView(vec3 o,vec3 d,vec3 room,vec2 id,int tag,vec4 sun,vec3 glow,floa
   float contact=min(min(edge.x,edge.y),edge.z);
   float ao=(.49+.51*smoothstep(.0,.371,contact))*(.69+.31*smoothstep(0.,.36,q.y+abs(h.n.y)));
   float sky=(.246+.47*max(0.,-h.n.z)+.39*max(0.,h.n.y))/(1.+.201*q.z*q.z);
-  vec3 incoming=glow*down+day*vec3(.832,.933,1.094)*sky;
+  vec3 indirect=vec3(down);
+  if(trade<3){
+    float stockFace=step(12.,h.shine)*step(h.shine,20.);
+    indirect=counterIrradiance(q,h.n,task,bank,down,stockFace);
+  }
+  vec3 incoming=glow*indirect+day*vec3(.832,.933,1.094)*sky;
   if(sun.z>.04&&sun.w>.0){
     vec2 at=q.xy+sun.xy/sun.z*q.z;
     vec2 inside=min(at,room.xy-at);

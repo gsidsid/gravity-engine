@@ -1,21 +1,32 @@
 // Close display work. The final item code on each hit selects the actual
 // finish in shop.ts. The room and the street share a floor datum. All the
-// counters leave circulation space behind, lit from a fixed ceiling track.
+// counters leave circulation space behind their worktops.
 export const counterGLSL = String.raw`
-void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,vec3 oak,inout Inside h,out vec2 marker){
+void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,int lease,int bank,
+                vec3 oak,inout Inside h,out vec2 marker,out vec4 task){
   vec3 steel=vec3(.19,.22,.223),black=vec3(.029,.033,.036);
   float w=room.x,z=room.z,y=room.y;
   float odd=paneHash(id+55.2);
-  float high=trade==4?y-.146:trade==3?min(y-.238,2.319):min(y-.238,2.573);
+  float high=trade<3?stockHeight(y,id,bank):trade==4?y-.146:trade==3?min(y-.238,2.319):min(y-.238,2.573);
   float caseCode=12.+float(trade);
-  // The shelf return occupies the last 510 mm. Facing it at an angle
-  // reveals the deep side panel as well as the fronts of the cases.
-  paneBox(o,inv,vec3(.106,.075,z-.51),vec3(w-.127,high,z),oak*.67,caseCode,h);
-  paneBox(o,inv,vec3(.075,high,z-.572),vec3(w-.086,high+.081,z),black,1.,h);
+  if(trade<3)inventory(o,d,inv,room,trade,bank,oak,high,h);
+  else{
+    paneBox(o,inv,vec3(.106,.075,z-.51),vec3(w-.127,high,z),oak*.67,caseCode,h);
+    paneBox(o,inv,vec3(.075,high,z-.572),vec3(w-.086,high+.081,z),black,1.,h);
+  }
   float r=min(w*.348,1.95),x=mix(r+.275,w-r-.275,.23+.54*odd);
   float p=1.328+.376*paneHash(id+43.2);
   marker=vec2(x,p);
-  if(trade==0){
+  task=vec4(0.);
+  if(trade<3)counterLight(o,d,inv,room,bank,x,p,r,oak,h,task);
+  // A ray above the tallest counter cannot see its equipment. Keep
+  // this branch before any of the cylinders or compound case tests.
+  if(trade<3&&min(o.y,o.y+d.y*h.t)>2.076)return;
+  if(trade<3&&lease==1){
+    concession(o,inv,x,p,r,trade,oak,h,marker);
+  }else if(trade<3&&lease==2){
+    till(o,inv,x,p,r,trade,oak,h,marker);
+  }else if(trade==0){
     // Range supply house. Long oak bench over two separate sets of
     // drawers, instrument case, then a pair of optics on a small stand.
     for(int j=0;j<2;j++){
@@ -89,6 +100,7 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,v
       paneBox(o,inv,vec3(u-.253,.535,p+1.681),vec3(u+.253,1.172,p+1.764),oak,0.,h);
     }
   }
+  if(trade<3)return;
   // Mount each lamp to the local ceiling structure. The underside of
   // the diffuser and its blind front are separate visible surfaces.
   if(y>2.59&&max(o.y,o.y+d.y*h.t)>y-1.047){
@@ -117,9 +129,8 @@ void displayFit(vec3 o,vec3 d,vec3 inv,vec3 room,vec2 id,int trade,int climate,v
   // A deep shelf or wall cabinet reads in profile at street grazing
   // angles where the entire rear wall has disappeared from view.
   float edge=d.x>0.?w-.318:.0;
-  if(w>3.35&&trade<4&&abs(d.x)>.02){
-    float style=trade==0&&odd<.486?2.:caseCode;
-    paneBox(o,inv,vec3(edge,.126,2.44),vec3(edge+.318,high-.052,z-.556),oak,style,h);
+  if(w>3.35&&trade==3&&abs(d.x)>.02){
+    paneBox(o,inv,vec3(edge,.126,2.44),vec3(edge+.318,high-.052,z-.556),oak,caseCode,h);
   }
 }
 `

@@ -1,25 +1,23 @@
 import { metal } from '../../port/metalwork'
 import { type V } from '../../vessel/geometry'
-import { bell, brass, ceramic, fore, lip, steel, type Vessel } from './exhibit'
-import { graphite, nickel, oxide, soot, tool } from './yardTooling'
+import { thrustCone } from './articleThrust'
+import { brass, ceramic, fore, lip, steel, type Vessel } from './exhibit'
+import { graphite, nickel, soot, tool } from './yardTooling'
 
 /** A cold showroom bell. The throat closes onto an insulated transport
  * plug. Each jacket overlaps the pressure case at its leading return and
  * each guide penetrates the clamp below it. Nothing in the engine glows. */
 export function coldDrive(p:Vessel,at:V,r:number,line:3|5|6){
-  bell(p,at,r)
+  thrustCone(p,at,r,line)
   const {t,detail}=p
   const hot=line===6,arc=line===5
   const casing=hot?metal.satin(0x675343):arc?metal.satin(0x655f62):metal.satin(0x485756)
   const count=hot?8:arc?6:10
-  const turns=detail>1?36:detail?24:16
+  const turns=detail>1?48:detail?28:16
   // Two broad ribs shoulder the drive into the tail bulkhead.
   t.band(graphite,at,-.219*r,.067*r,1.059*r,.798*r,0,turns,fore)
   t.band(casing,at,-.148*r,-.045*r,1.133*r,.981*r,0,turns,fore)
   if(!detail)return
-  t.turn(soot,at,[[-1.035,.917],[-.687,.736],[-.442,.647],[-.488,.599],[-.641,.626],
-    [-1.035,.833],[-1.035,.917]].map(([z,x]):[number,number]=>[z*r,x*r]),turns,fore)
-  t.band(oxide,at,-1.048*r,-1.009*r,.892*r,.821*r,0,turns,fore)
   const sleeve=hot?ceramic:arc?steel:p.colour
   for(let i=0;i<count;i++){
     const a=(i+.5)*2*Math.PI/count
@@ -39,11 +37,6 @@ export function coldDrive(p:Vessel,at:V,r:number,line:3|5|6){
     if(detail>1){
       f.pad(graphite,0,-.258*r,w*.235,.251*r,r*1.126,r*1.166)
       f.bolt(0,-.197*r,r*1.166,.036*r)
-      // Heel of the ceramic lining is buried in the machined cone.
-      // The short throat vanes leave a clear dark central aperture.
-      t.loft(i%2?casing:oxide,[
-        [-.965*r,.028*r,.066*r,.013*r,0,.804*r],
-        [-.633*r,.023*r,.049*r,.008*r,0,.612*r]],at,[[0,0,1],f.frame[0],normal])
     }
   }
 }
