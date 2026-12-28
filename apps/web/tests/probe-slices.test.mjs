@@ -211,22 +211,22 @@ test('each reflected terrain program gets a separate turn before the first compl
   }
   for (const mesh of layers.slice(0,2)) {
     const target = step()
-    assert.deepEqual(target.renderList, [mesh])
+    assert.deepEqual(target.renderList.map(m => m.name), [mesh.name])
     assert.equal(radiance.staging, true)
-    assert.equal(scene.metadata.gravityRadiance, undefined)
+    assert.equal(typeof scene.metadata.gravityRadiance, 'undefined')
   }
   const complete = step()
   assert.equal(radiance.staging, false)
-  assert.equal(scene.metadata.gravityRadiance, complete)
+  assert.ok(scene.metadata.gravityRadiance === complete)
   for (const m of [...layers, lamp]) assert.ok(complete.renderList.includes(m))
   // No stages survive an interruption. After release, even a new chart
   // or device recovery uses the normal complete, immediate observation.
   engine.onContextRestoredObservable.notifyObservers(engine)
-  assert.deepEqual(step().renderList, [layers[0]])
+  assert.deepEqual(step().renderList.map(m => m.name), [layers[0].name])
   radiance.update(0, false, 'fixed', ground)
   assert.equal(radiance.staging, false)
   delete canvas.dataset.launch
   const back = step()
-  assert.equal(scene.metadata.gravityRadiance, back)
+  assert.ok(scene.metadata.gravityRadiance === back)
   for (const m of [...layers, lamp]) assert.ok(back.renderList.includes(m))
 })
