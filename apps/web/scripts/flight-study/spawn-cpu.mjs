@@ -23,7 +23,7 @@ export async function taskTrace(browser,threads=false){
       const {name,ph,pid,tid,ts,dur,tdur}=e
       if(name==='thread_name'&&(threads||e.args?.name==='CrRendererMain'))
         events.push({name,pid,tid,thread:e.args.name})
-      else if(name==='flight-cpu-start'||name==='flight-cpu-stop'||threads&&name.startsWith('flight-worker-')||
+      else if(name==='flight-cpu-start'||name==='flight-cpu-stop'||threads&&/^flight-(?:worker|matrix)-/.test(name)||
           ph==='X'&&/^(?:ThreadControllerImpl::)?RunTask$/.test(name))
         events.push({name,pid,tid,ts,dur,tdur})
     }
