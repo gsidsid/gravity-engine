@@ -1,4 +1,4 @@
-name: Capital kerbreturns study
+name: Capital kerbtypewalk study
 on:
   workflow_dispatch:
 permissions:
@@ -31,13 +31,6 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
       - name: Load seatplan
         uses: actions/download-artifact@v8
         with:
@@ -45,27 +38,17 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Guard
+      - name: Survey
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fairing.mjs seatplan/live.json seatplan/alternate.json > guard.txt 2>&1;tail -5 guard.txt
-      - name: Load
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json > drive.txt 2>&1; tail -3 drive.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+           THEMES=$name node tools/capital/dispatch/typewalk.mjs seatplan/live.json 2>&1|tee typewalk.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbreturns-${{ matrix.mission }}
+          name: kerbtypewalk-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            typewalk.json
