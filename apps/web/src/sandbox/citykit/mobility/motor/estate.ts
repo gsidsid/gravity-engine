@@ -1,4 +1,6 @@
 import { estateRig } from './equipment'
+import { brow } from './pressingNose'
+import { noseRoll } from './pressingDie'
 import { landau, prow } from './pressworkEstate'
 import { induction } from './induction'
 import { bonnet } from './bonnet'
@@ -42,12 +44,12 @@ const posts:Post[]=[
 ]
 
 function bow(b:Car) {
-  casting(b,1,b.ink,[
+  brow(b,[
     [.398,1.643,.847,.147,.045],[.249,1.779,.823,.154,.053],
     [.138,1.701,.792,.105,.04],[.079,1.582,.778,.056,.024],
   ])
   induction(b)
-  casting(b,1,panel,[
+  noseRoll(b,1,panel,[
     [.374,1.688,.377,.179,.052],[.137,1.786,.364,.148,.057],
     [.056,1.495,.354,.117,.044],
   ])
@@ -69,7 +71,7 @@ function bow(b:Car) {
 function hatch(b:Car) {
   reversing(b,0,.789,-2.398)
   const {t,fine,mid}=b
-  casting(b,-1,b.ink,[
+  noseRoll(b,-1,b.ink,[
     [.369,1.657,.898,.221,.051],[.251,1.766,.919,.217,.061],
     [.099,1.554,.936,.141,.037],
   ])

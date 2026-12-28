@@ -1,13 +1,14 @@
 import { type Car, sides, steel, iron, seal } from '../../../urban/fleet/schedule'
 import { X,Y,Z } from '../../../vessel/geometry'
 import { black, casting, edge, hem, panel } from './die'
+import { noseRoll } from './pressingDie'
 
 // The bumper and headlamp pods share this transverse aluminium pressing.
 // The pressed legs below it isolate a pair of cooling slots from the central
 // radiator. Each slot has its own black shield ahead of the painted wing.
 export function hireValance(b:Car) {
   const { t, mid, fine } = b
-  casting(b,1,b.ink,[
+  noseRoll(b,1,b.ink,[
     [.328,1.711,.518,.139,.038],[.157,1.737,.516,.123,.041],
     [.064,1.694,.504,.101,.029],[.042,1.608,.496,.074,.022],
   ])

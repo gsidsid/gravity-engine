@@ -1,4 +1,5 @@
 import { hireValance } from './equipment'
+import { brow, detectorBridge } from './pressingNose'
 import { hail, haunch, windChannel } from './pressworkHire'
 import { induction } from './induction'
 import { bonnet } from './bonnet'
@@ -44,13 +45,14 @@ const posts:Post[]=[
 
 function nose(b:Car) {
   const {t,fine,mid}=b
-  casting(b,1,b.ink,[
+  brow(b,[
     [.377,1.565,.753,.122,.04],[.246,1.718,.735,.111,.039],
     [.112,1.622,.712,.072,.029],[.046,1.489,.697,.043,.017],
   ])
   // Projecting visor over asymmetric light blades, centre of the drive
   // pack recessed behind a dust trap and two separate brake ducts.
   casting(b,1,black,[[.339,.53,.591,.182,.041],[.062,.422,.598,.123,.035]])
+  detectorBridge(b)
   if(mid) {
     casting(b,1,obsidian,[[.074,.248,.61,.052,.015],[.039,.213,.61,.035,.013]])
     t.pipe(steel,[0,.607,2.406],[0,.607,2.424],.021,12)
@@ -84,7 +86,9 @@ function nose(b:Car) {
     [2.183,.452,.032,.021,0,.766],[2.298,.314,.022,.016,0,.736],
   ])
   for(const s of sides) {
-    t.loft(b.ink,[
+    // The distant drawing keeps two low-cost ribs. The full pressing
+    // includes their crown in the bonnet skin and its actual drains.
+    if(!mid)t.loft(b.ink,[
       [1.169,.021,.014,.009,s*.643,.828],[1.34,.087,.044,.026,s*.589,.854],
       [1.676,.071,.043,.027,s*.567,.839],[1.989,.048,.037,.024,s*.507,.8],
       [2.23,.019,.018,.012,s*.397,.754],
@@ -95,7 +99,6 @@ function nose(b:Car) {
     t.box(edge,[s*.316,.871,1.268],[.047,.024,.043],.008)
     const x=s*.262
     casting(b,1,black,[[.249,.048,.341,.201,.013,x],[.047,.028,.341,.207,.009,x]])
-    hem(b,iron,[[s*.442,.882,1.345],[s*.465,.867,1.701],[s*.426,.826,2.008],[s*.351,.796,2.176]],.009,.011)
     if(!fine)continue
     t.pipe(black,[s*.316,.872,1.271],[s*.316,.884,1.254],.007,8)
     for(let j=0;j<6;j++) {

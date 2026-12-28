@@ -1,6 +1,7 @@
 import { type Car,sides,seal,steel,iron } from '../../../urban/fleet/schedule'
 import { X,Y,Z,type V } from '../../../vessel/geometry'
 import { castText } from '../../letterpress/cast'
+import { roll } from './pressingDie'
 import { black,edge,hem,obsidian,lens,orange,panel,white,cheek,mould } from './die'
 
 // A hire car carries a full width scanner above the B posts rather than
@@ -45,14 +46,14 @@ export function hail(b:Car) {
 export function haunch(b:Car,s:number){
   const {t,mid,fine}=b
   const point=(x:number,y:number,z:number):V=>[x*s,y,z]
-  t.loft(b.ink,[
+  roll(b,b.ink,[
     [-2.306,.076,.052,.028,s*.703,.848],
     [-2.089,.133,.075,.034,s*.773,.899],
     [-1.832,.118,.087,.052,s*.802,.926],
     [-1.527,.124,.063,.037,s*.813,.922],
     [-1.297,.081,.044,.026,s*.834,.886],
     [-1.004,.036,.028,.011,s*.831,.842],
-  ],[0,0,0],[Z,X,Y])
+  ])
   t.loft(black,[
     [-2.378,.043,.017,.009,s*.683,.876],
     [-2.154,.062,.03,.021,s*.764,.938],
@@ -97,14 +98,14 @@ export function windChannel(b:Car){
     [1.992,.338,.018,.011,0,.812],
   ],[0,0,0],[Z,X,Y])
   for(const s of sides){
-    t.loft(b.ink,[
+    roll(b,b.ink,[
       [1.165,.038,.029,.016,s*.716,.814],
       [1.423,.088,.048,.034,s*.764,.828],
       [1.664,.105,.049,.021,s*.754,.814],
       [1.92,.119,.053,.041,s*.72,.773],
       [2.148,.104,.041,.029,s*.66,.747],
       [2.36,.081,.028,.013,s*.594,.711],
-    ],[0,0,0],[Z,X,Y])
+    ])
     if(!mid)continue
     hem(b,seal,[[s*.718,.844,1.187],[s*.711,.868,1.403],[s*.67,.849,1.662],
       [s*.612,.8,1.938],[s*.572,.774,2.122],[s*.511,.714,2.353]],.012,.023)
