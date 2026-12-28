@@ -1,3 +1,4 @@
+import { passageSurfaces } from '../citykit/fabric/passage'
 import { plugDoor } from '../citykit/fabric/plugDoor'
 import { indexRailGlass } from '../citykit/fabric/railGlass'
 import { trunkShell, intercityCab } from '../citykit/rail/intercity'
@@ -115,6 +116,7 @@ function passage(r: Rig, s: number, z: number, l: Livery) {
   const a = s > 0 ? -1.976 : -2.801,
     b = s > 0 ? 2.801 : 1.976
   cut(r.g, [a, 1.146, z - 1.146], [b, 3.887, z + 1.146])
+  const lining = r.g.g.pos.length / 3
   r.box(steel, s * 0.216, 1.174, z, 4.592, 0.154, 2.356, 0.018)
   r.box(graphite, s * 0.219, 3.875, z, 4.631, 0.154, 2.387, 0.018)
   r.box(iron, -1.936 * s, 2.51, z, 0.188, 2.746, 2.399, 0.067)
@@ -177,11 +179,13 @@ function passage(r: Rig, s: number, z: number, l: Livery) {
     for (const k of signs)
       r.pipe(iron, [-1.728 * s, 1.934, v + k * 0.216], [-1.566 * s, 1.934, v + k * 0.216], 0.041, 10)
   }
-  if (!r.near) return
-  r.box(iron, -1.627 * s, 3.515, z, 0.218, 0.419, 1.528, 0.056)
-  legend(r.g.g, label.warning, [-1.468 * s, 3.516, z], 1.257, 0.296, 0.32, [0, 0, -s])
-  r.g.roof(tile.grating, 0.749 * s, 1.259, z, 1.85, 1.335, 0x929b9d)
-  r.g.lamp([0.839 * s, 3.447, z], 0xffedc3, 3.791, -0.77)
+  if (r.near) {
+    r.box(iron, -1.627 * s, 3.515, z, 0.218, 0.419, 1.528, 0.056)
+    legend(r.g.g, label.warning, [-1.468 * s, 3.516, z], 1.257, 0.296, 0.32, [0, 0, -s])
+    r.g.roof(tile.grating, 0.749 * s, 1.259, z, 1.85, 1.335, 0x929b9d)
+    r.g.lamp([0.839 * s, 3.447, z], 0xffedc3, 3.791, -0.77)
+  }
+  passageSurfaces(r.g, lining, s, l === polar)
 }
 
 function vestibule(r: Rig, s: number, z: number, l: Livery, board: boolean) {
