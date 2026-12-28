@@ -1,4 +1,4 @@
-name: Capital shopsill study
+name: Capital municipal study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,25 +43,67 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-spaceport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Counter
+      - name: Survey
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1|tee counterLight.txt
+          if [ "$MISSION" = spaceport ]; then
+           node apps/web/src/sandbox/citykit/harbours/survey.mjs >bounds.txt 2>&1 || { tail -5 bounds.txt;exit 1; }
+           node apps/web/scripts/terminal-clearance.mjs --check | tee ranges.txt
+          fi
+          node tools/capital/stackskin/rhythm.mjs seatplan/live.json | tee rhythm.txt
+          node tools/capital/tenants/coverage.mjs "$MISSION" >coverage.txt 2>&1 || { tail -8 coverage.txt; exit 1; }
+          tail -5 coverage.txt
+      - name: Circulation
+        if: success() || failure()
+        shell: bash
+        run: |
+          for f in live alternate;do node tools/capital/dispatch/passengers.mjs "seatplan/$f.json" |tee "$f-reach.txt";done
+          WITH_A1=1 node tools/capital/dispatch/railfleet.mjs seatplan/live.json seatplan/alternate.json >railfleet.txt;tail -1 railfleet.txt
+      - name: Streets
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          THEMES=$name node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json >street.txt 2>&1
+          tail -4 street.txt
+          THEMES=$name STRICT=1 node tools/capital/dispatch/serviceProof.mjs >services.txt 2>&1
+          tail -8 services.txt
+      - name: Type
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          THEMES=$name node tools/capital/dispatch/microprint.mjs >micro.txt 2>&1
+          THEMES=$name STRICT=1 node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1
+          THEMES=$name STRICT=1 node tools/capital/dispatch/motorpost.mjs >motorpost.txt 2>&1
+          tail -3 curves.txt;tail -2 motorpost.txt
+      - name: Cases
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          THEMES=$name node tools/capital/dispatch/millWindows.mjs >mills.txt 2>&1
+          tail -3 mills.txt
+          if [ "$MISSION" = spaceport ];then
+          node tools/capital/dispatch/apronfit.mjs >apron.txt 2>&1
+          node tools/capital/dispatch/responsefit.mjs >response.txt 2>&1
+          tail -2 apron.txt;tail -2 response.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: shopsill
+          name: municipal-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            counterLight.jpg
