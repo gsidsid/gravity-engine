@@ -18,6 +18,7 @@ import {
 import { locate } from './detail.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
+import { plotBounds } from './shorePlants.ts'
 import type { Slices } from '../view/slices.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
@@ -43,6 +44,14 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
     const grasses: number[] = [],
       flowers: number[] = [],
       reeds: number[] = []
+    // Grass roots shift by at most (0.91 + 2.42 + 1.12) / 2 m.
+    const x0 = col * span, z0 = row * span
+    const bounds = plotBounds(data, x0, z0, span, 3)
+    const skipGrass = (!withGrass || distant) && !data.town && !data.port &&
+      x0 - 3 >= axis[0] && x0 + span + 3 < limit && z0 - 3 >= down[0] && z0 + span + 3 < end &&
+      (sea === -Infinity || (bounds && bounds.low > sea - 0.5))
+    if (bounds?.submerged)
+      return { grasses: new Float32Array(), flowers: new Float32Array(), reeds: new Float32Array() }
     for (let j = 4 * row; j < 4 * row + 4; j++)
       for (let i = 4 * col; i < 4 * col + 4; i++) {
         const site = Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ seed
@@ -156,7 +165,10 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
         }
 
         const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
-        for (let l = 0; l < shoots; l++) {
+        // A discarded blade consumes six draws if all possible roots are
+        // within the survey, clear of construction and above the sea floor.
+        if (skipGrass) for (let l = 0; l < 6 * shoots; l++) rand()
+        for (let l = 0; !skipGrass && l < shoots; l++) {
           const high = (0.19 + 0.358 * rand()) * (0.78 + 0.68 * thicket) * (dry ? 0.84 : 1)
           const local = 0.91 + thicket * 2.42 + rand() * 1.12
           plant(

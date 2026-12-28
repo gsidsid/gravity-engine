@@ -17,7 +17,15 @@ const lead = 32
 /** While squares arrive, the list is made again after this many milliseconds. */
 const pause = 150
 
-type Square = { x: number; y: number; z: number; radius: number; records: Float32Array }
+type Square = {
+  column: number
+  row: number
+  x: number
+  y: number
+  z: number
+  radius: number
+  records: Float32Array
+}
 type Way = { x: number; y: number; z: number }
 
 /** `grow`: the records of a square, by its column and row. `side`: metres
@@ -27,7 +35,17 @@ export function inView(
   side: number,
   reach: number,
 ) {
-  const squares = new Map<string, Square | undefined>()
+  const squares = new Map<string, Square>()
+  // The ring only translates as the eye moves. Sort its lattice once, in
+  // the same row-major order for equal distances, nearest at the end.
+  const far = reach + lead + side, n = Math.ceil(far / side)
+  const ring: { i: number; j: number; d: number }[] = []
+  for (let j = -n; j <= n; j++)
+    for (let i = -n; i <= n; i++) {
+      const d = Math.hypot(i, j) * side
+      if (d <= far) ring.push({ i, j, d })
+    }
+  ring.sort((a, b) => b.d - a.d)
   let wanted: [column: number, row: number][] = [],
     here = '',
     fresh = false,
@@ -41,37 +59,33 @@ export function inView(
       j0 = Math.floor(z / side)
     if (here === i0 + ' ' + j0) return
     here = i0 + ' ' + j0
-    const off = (i: number, j: number) => Math.hypot(i - i0, j - j0) * side
-    const far = reach + lead + side
-    for (const key of squares.keys()) {
-      const [i, j] = key.split(' ')
-      if (off(+i, +j) > far + lead) squares.delete(key)
-    }
+    for (const [key, s] of squares)
+      if (Math.hypot(s.column - i0, s.row - j0) * side > far + lead) squares.delete(key)
     wanted = []
-    const n = Math.ceil(far / side)
-    for (let j = j0 - n; j <= j0 + n; j++)
-      for (let i = i0 - n; i <= i0 + n; i++)
-        if (off(i, j) <= far && !squares.has(i + ' ' + j)) wanted.push([i, j])
-    // The nearest comes last, where it is taken from.
-    wanted.sort((a, b) => off(...b) - off(...a))
+    for (const point of ring) {
+      const i = i0 + point.i, j = j0 + point.j
+      if (!squares.has(i + ' ' + j)) wanted.push([i, j])
+    }
   }
   function add(column: number, row: number) {
     const records = Float32Array.from(grow(column, row))
-    let low = Infinity,
-      high = -Infinity
+    let low = records.length ? Infinity : 0,
+      high = -low
     for (let k = 1; k < records.length; k += stride) {
       low = Math.min(low, records[k])
       high = Math.max(high, records[k])
     }
     const radius = Math.hypot(side * Math.SQRT1_2 + over, (high - low) / 2 + slack)
     const square = {
+      column,
+      row,
       x: (column + 0.5) * side,
       y: (low + high) / 2,
       z: (row + 0.5) * side,
       radius,
       records,
     }
-    squares.set(column + ' ' + row, records.length ? square : undefined)
+    squares.set(column + ' ' + row, square)
     if (records.length) fresh = true
   }
   return {
@@ -108,7 +122,7 @@ export function inView(
       const shown: Float32Array[] = []
       let size = 0
       for (const s of squares.values()) {
-        if (!s) continue
+        if (!s.records.length) continue
         const a = s.x - x,
           b = s.y - y,
           c = s.z - z,
