@@ -41,6 +41,7 @@ import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
+import { groundPath } from './groundPath.ts'
 import type { Climate } from './climate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
@@ -230,6 +231,7 @@ export function createLand(
     (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
+  const path = groundPath(rays ? ground(groundSource) : groundSource)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false, climate?: Climate) {
     const uniforms = [
@@ -255,9 +257,7 @@ export function createLand(
     const slopes = new ShaderMaterial(
       name,
       scene,
-      rays
-        ? ground(groundSource)
-        : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
+      path,
       {
         ...common,
         defines: [
