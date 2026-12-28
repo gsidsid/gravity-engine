@@ -201,17 +201,21 @@ fn sample_noise<const DERIVATIVE: bool>(seed: u32, p: V) -> Grad {
     // Each sampled field walks the same eight lattice gradients across
     // many vertices of a tile. Cache only those gradients. Fractions,
     // weights and derivatives are distinct for every vertex.
-    type GradientCell = Option<([u32; 4], [[[V; 2]; 2]; 2])>;
+    // A row of samples usually stays in one cell of each field. Index by
+    // field, compare the full cell, and convert to hash coordinates only
+    // on a miss. The slot is never sufficient to identify the gradients.
+    const SLOTS: usize = 1024;
+    type GradientCell = Option<((u32, V), [[[V; 2]; 2]; 2])>;
     thread_local! {
-        static CELLS: std::cell::RefCell<[GradientCell; 256]> =
-            const { std::cell::RefCell::new([None; 256]) };
+        static CELLS: std::cell::RefCell<[GradientCell; SLOTS]> =
+            const { std::cell::RefCell::new([None; SLOTS]) };
     }
-    let [i, j, k] = f.map(|v| v as i64 as u32);
-    let key = [seed, i, j, k];
-    let slot = mix(seed ^ i.rotate_left(7) ^ j.rotate_left(14) ^ k.rotate_left(21)) as usize & 255;
+    let key = (seed, f);
+    let slot = mix(seed) as usize & (SLOTS - 1);
     CELLS.with_borrow_mut(|cells| {
         let entry = &mut cells[slot];
         if entry.as_ref().is_none_or(|(prior, _)| *prior != key) {
+            let [i, j, k] = f.map(|v| v as i64 as u32);
             let corners = std::array::from_fn(|z| {
                 let k = k.wrapping_add(z as u32).wrapping_mul(0xc2b2_ae35);
                 std::array::from_fn(|y| {
@@ -482,9 +486,8 @@ impl Hasher for Mixer {
 #[derive(Debug, Default)]
 pub struct Memo {
     all: HashMap<[u64; 2], Swath, BuildHasherDefault<Mixer>>,
-    /// The patches around the last place, by octave. Samples come in rows, so
-    /// most need no search.
-    near: [Around; OCTAVES],
+    /// Nearby cells by octave. Allocate only the octaves reached.
+    near: [Option<Box<[Around; 64]>>; OCTAVES],
     paths: glacier::Paths,
     rivers: river::Network,
     valleys: drain::Network,
@@ -511,12 +514,26 @@ impl Memo {
             && self.lines.is_light()
     }
 }
-#[derive(Debug, Default)]
+/// A step between cells retains the shared faces of the two neighbourhoods.
+/// The three neighbours on each axis occupy distinct slots modulo four.
+#[derive(Clone, Copy, Debug, Default)]
 struct Around {
     cell: [i64; 3],
-    located: u32,
-    known: u32,
-    swaths: [Swath; 27],
+    state: Survey,
+    swath: Swath,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Survey {
+    #[default]
+    Empty,
+    Located,
+    Known,
+}
+impl Around {
+    fn slot([x, y, z]: [i64; 3]) -> usize {
+        let index = |n: i64| n as usize & 3;
+        index(x) + 4 * (index(y) + 4 * index(z))
+    }
 }
 
 /// The land of one planet.
@@ -930,11 +947,10 @@ impl Land<'_> {
     fn furrows(&self, memo: &mut Memo, octave: usize, field: V) -> (Grad, [f64; 2]) {
         let p = mul(field, 1. / self.wave(octave));
         let c = p.map(|x| x.floor() as i64);
-        if memo.near[octave].cell != c {
-            memo.near[octave].cell = c;
-            memo.near[octave].located = 0;
-            memo.near[octave].known = 0;
-        }
+        // swath recurses only into larger waves (smaller octave numbers).
+        let mut slots = memo.near[octave]
+            .take()
+            .unwrap_or_else(|| Box::new([Around::default(); 64]));
         // The least squared distance along one axis to any centre in a cell
         // rules out most neighbours.
         let far: [[f64; 3]; 3] = std::array::from_fn(|a| {
@@ -953,7 +969,6 @@ impl Land<'_> {
                     if far[0][i] + far[1][j] + far[2][k] >= REACH {
                         continue;
                     }
-                    let at = i + 3 * j + 9 * k;
                     let cell = [
                         c[0] + i as i64 - 1,
                         c[1] + j as i64 - 1,
@@ -962,28 +977,26 @@ impl Land<'_> {
                     // A cell can pass the extent test on an entire row
                     // without its actual wave reaching a single vertex.
                     // Remember the centre even when no survey was needed.
-                    let bit = 1 << at;
-                    let around = &mut memo.near[octave];
-                    if around.located & bit == 0 {
+                    let around = &mut slots[Around::slot(cell)];
+                    if around.state == Survey::Empty || around.cell != cell {
                         let seed = self.seed ^ mix(0x9b05 + octave as u32);
                         let o = spread(hash(seed, cell[0], cell[1], cell[2]));
-                        around.swaths[at].centre =
+                        around.swath.centre =
                             std::array::from_fn(|a| cell[a] as f64 + 0.5 + 0.42 * o[a]);
-                        around.located |= bit;
+                        around.cell = cell;
+                        around.state = Survey::Located;
                     }
-                    let centre = around.swaths[at].centre;
+                    let centre = around.swath.centre;
                     let d = add(p, mul(centre, -1.));
                     let near = 1. - dot(d, d) * (1. / REACH);
                     if near <= 0. {
                         continue;
                     }
-                    if around.known & bit == 0 {
-                        // Recursion looks at larger waves only.
-                        let s = self.swath(memo, octave, cell, centre);
-                        memo.near[octave].swaths[at] = s;
-                        memo.near[octave].known |= bit;
+                    if around.state != Survey::Known {
+                        around.swath = self.swath(memo, octave, cell, centre);
+                        around.state = Survey::Known;
                     }
-                    let s = &memo.near[octave].swaths[at];
+                    let s = &around.swath;
                     let w = near * near * near;
                     let [a, b] = turn(dot(d, s.along));
                     re += w * a;
@@ -997,6 +1010,7 @@ impl Land<'_> {
                 }
             }
         }
+        memo.near[octave] = Some(slots);
         // Where patches cancel, stretch the wave back towards full height.
         // Rarely no patch reaches a place, and the wave fades out there.
         let length = (re * re + im * im).sqrt();
@@ -1104,8 +1118,8 @@ impl Land<'_> {
     /// no two are equally thick or hard.
     fn beds(&self, field: V, height: Grad, thick_m: f64, sharp: f64, share: f64) -> Grad {
         let salt = mix(0x510e_527f ^ thick_m as u32);
-        let tilt = noise(self.seed ^ salt, mul(field, 1. / 5200.));
-        let y = height.v / thick_m + 0.65 * (180. / thick_m).max(0.6) * tilt.v;
+        let tilt = value(self.seed ^ salt, mul(field, 1. / 5200.));
+        let y = height.v / thick_m + 0.65 * (180. / thick_m).max(0.6) * tilt;
         let bed = y.floor();
         let part = y - bed;
         let [thick, hard, _] = spread(hash(self.seed ^ 0x9b05_688c ^ salt, bed as i64, 0, 0));
@@ -1906,7 +1920,7 @@ impl Land<'_> {
             // Some faces are smooth slabs and others are broken into ledges. On
             // the walls of a thin tower they would be needles.
             let broken = if s.ridged {
-                let q = noise(self.seed ^ 0x3c6e_f372, mul(field, 1. / 420.)).v;
+                let q = value(self.seed ^ 0x3c6e_f372, mul(field, 1. / 420.));
                 ramp(q, -0.45, 0.15) * (1. - ramp(slope, 1.6, 3.6))
             } else {
                 0.
@@ -2052,6 +2066,50 @@ impl Land<'_> {
             },
             height,
             crest: crest.clamp(-1., 1.),
+        }
+    }
+}
+
+#[test]
+fn overlapping_and_wrapped_gully_cells_match_independent_surveys() {
+    let radius_m = 1_000_000.;
+    let land = Land {
+        seed: 2026,
+        radius_m,
+        range_m: 7100.,
+        relief_m: 3900.,
+        shape: Shape {
+            ridged: true,
+            ..Shape::of(Nature {
+                radius_m,
+                gravity_m_s2: 9.8,
+                air_kg_m3: 1.22,
+                liquid: 1.,
+                age: 0.3,
+            })
+            .unwrap()
+        },
+        globe: None,
+        places: &Places::default(),
+        plain: &|_| 0.,
+        dry: 0.,
+        dry_at: &|_| 0.,
+    };
+    let mut shared = Memo::default();
+    for octave in [0, 3, 5] {
+        let bits = |memo: &mut Memo, field| {
+            let (wave, bank) = land.furrows(memo, octave, field);
+            (
+                wave.v.to_bits(),
+                wave.g.map(f64::to_bits),
+                bank.map(f64::to_bits),
+            )
+        };
+        // Cross a cell boundary, replace a slot four cells away, then return.
+        for i in [-0.02, 0.02, 0.9, 4.02, -3.98, 0.02, -0.02] {
+            let place = [radius_m, i * land.wave(octave), -0.6 * land.wave(octave)];
+            let field = mul(place, radius_m / dot(place, place).sqrt());
+            assert_eq!(bits(&mut shared, field), bits(&mut Memo::default(), field));
         }
     }
 }
