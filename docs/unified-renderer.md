@@ -73,13 +73,13 @@ The [paired measurements](../evidence/sandbox/unified/components.json) cover cha
 | --- | ---: | ---: | --- |
 | Median longest planting slice on the browser's main thread per survey | 12.51 ms | 2.64 ms | All 24 pairs of complete plant and shadow outputs matched |
 | Median main thread CPU time per planting survey | 78.75 ms | 39.76 ms | The same two workers handled each survey |
-| Reed cards submitted across ten canopy draws | 4,386,126 | 3,372,865 | All 78,059,520 readback bytes matched across four targets |
+| Canopy cards submitted across ten draws | 4,386,126 | 3,372,865 | All 78,059,520 readback bytes matched across four targets |
 | Height uploads across five routes and 3,181 frames | 275,647 | 239,345 | 807,517 complete resident height grids matched |
 | Height data sent on those routes | 4,658,434,300 bytes | 3,330,132,224 bytes | Terrain requests and slot assignments matched |
 
 **Planting.** The first [planting worker](../apps/web/src/sandbox/land/sowing.worker.ts) receives the other workers' buffers directly. It reunites roots and combines the shadow images in survey order. The frame thread receives the final result. A failed transfer wakes the scheduler and falls back to the original sliced preparation. The timing comparison alternated builds over six rounds of the marsh opening and three survey changes. The browser exposed eight logical cores. Total time inside the main thread's planting scheduler fell 57% across the pairs. The median paired change in wall time was +0.07 ms and aggregate process CPU rose 1.2%. Offloading the join leaves nearly the same wait for the final survey. A single-lane fallback differed from successful parallel output by one float32 rounding step in one of 1,115,725 opening heights in both builds.
 
-**Reeds.** The [draw list](../apps/web/src/sandbox/genesis/order.ts) skips only ranks outside the shader's visibility range plus a camera travel allowance. A separate test used the linked vertex shader to check 136,203,984 omitted vertices across 39 views and multiple camera offsets. All were clipped. The reduced list helped the dense marsh at 535 m/s. The high-speed paths had little CPU benefit.
+**Reeds.** The [draw list](../apps/web/src/sandbox/genesis/order.ts) skips only ranks outside the shader's visibility range plus a camera travel allowance. A separate test used the linked vertex shader to check 136,203,984 omitted vertices across 39 views and multiple camera offsets. All were clipped. Of the 4,386,126 original cards, 3,482,154 carried a reed range. All 1,013,261 omissions came from this group. The reduced list helped the dense marsh at 535 m/s. The high-speed paths had little CPU benefit.
 
 **Terrain.** A moving [height grid](../apps/web/src/sandbox/land/footings.ts) updates only its affected rows or seam when possible. A spring whose float32 values are unchanged keeps advancing without sending another copy. The replay used recorded camera paths with modeled worker arrivals. Another pass included 18 survey changes and five forced restores. A WebGL probe verified 2,897,834 height reads through the ground vertex shader, including restoration. CPU timing varied across runs.
 

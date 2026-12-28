@@ -3,8 +3,8 @@
   "revision": "fc33eb6940114ced1cf9560d0646f7343fe6a2d5",
   "platform": "Daytona Linux x86-64, Chromium 161, Node 24.22.1, SwiftShader for WebGL 2. Component measurements only.",
   "globeRadiusM": 1000000,
-  "releaseWasmSha256": "1c1c73abf2b54e477cb84b924c27db3fc882f78f30a9b76549e43c7637f39bb9",
   "planting": {
+    "releaseWasmSha256": "1c1c73abf2b54e477cb84b924c27db3fc882f78f30a9b76549e43c7637f39bb9",
     "revisions": [
       "30807097",
       "67c6c753"
@@ -640,12 +640,13 @@
     ]
   },
   "reeds": {
+    "releaseWasmSha256": "cd39b993285140310a5745b3c03d145b16c2f5bfc0ac12afb3f543291fe65ac9",
     "revision": "30807097",
     "viewport": [
       704,
       396
     ],
-    "description": "Actual marsh canopy draws at 535 m/s. Each draw uses the same recorded buffers, camera and uniforms with original and shortened lists. Differs counts changed bytes per colour target.",
+    "description": "Marsh canopy draws at 535 m/s. Prior and count include all canopy cards. Tagged is the subset of prior cards carrying the reed range. Each draw uses the same recorded buffers, camera and uniforms with original and shortened lists. Differs counts changed bytes per colour target.",
     "draws": [
       {
         "frame": 46,
@@ -659,7 +660,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 313251
       },
       {
         "frame": 71,
@@ -673,7 +675,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 281259
       },
       {
         "frame": 79,
@@ -687,7 +690,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 291116
       },
       {
         "frame": 116,
@@ -701,7 +705,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 322742
       },
       {
         "frame": 151,
@@ -715,7 +720,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 327644
       },
       {
         "frame": 154,
@@ -729,7 +735,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 334243
       },
       {
         "frame": 188,
@@ -743,7 +750,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 396957
       },
       {
         "frame": 222,
@@ -757,7 +765,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 517243
       },
       {
         "frame": 223,
@@ -771,7 +780,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 370169
       },
       {
         "frame": 245,
@@ -785,7 +795,8 @@
           0,
           0
         ],
-        "bytes": 7805952
+        "bytes": 7805952,
+        "tagged": 327530
       }
     ],
     "clipChecks": {
@@ -795,6 +806,7 @@
     }
   },
   "terrain": {
+    "releaseWasmSha256": "1c1c73abf2b54e477cb84b924c27db3fc882f78f30a9b76549e43c7637f39bb9",
     "revisions": [
       "34b561e2",
       "28f82b63"
