@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planRoute } from './route-plan.mjs'
+import { planStreet } from './route-street.mjs'
+import { routeObstacles } from '../flight-paths.mjs'
 import { routeSummary,matchRoutes } from './route.mjs'
 import { pictureDelta } from './route-compare.mjs'
 
@@ -46,6 +48,38 @@ test('city corridor approaches an occupied ward from the yard and clears swept r
   assert.ok(city.points.at(-41).altitude>=202)
 })
 
+function streetCase() {
+  const c=context(),lots=[]
+  for(let x=-300;x<=300;x+=40)for(const z of [-47,47])lots.push([x,z,10,9,100,70,1,0])
+  const ward=[0,0,340,65,100,3,1,0,0,lots.length]
+  c.sounding.site={base:100,central:[],districts:[],capital:{wards:[ward]}}
+  c.readers={structures:()=>[],urbanStructures:()=>[{box:[0,0,340,65,97,3,1,0],ward}],
+    address:(_,i)=>lots[i],building:(_,lot)=>lot}
+  return c
+}
+
+test('a fast low route clears continuous obstacles even between sparse output frames',()=>{
+  const options={site:'city',steps:4,rate:1,speed:160}
+  const ctx=streetCase()
+  const street=planStreet(options,ctx,null,routeObstacles)
+  assert.equal(street.length,640)
+  assert.equal(street.points.length,5)
+  assert.equal(street.points[0].altitude,118)
+  assert.ok(street.evidence.taller.every(n=>n>=12))
+  assert.equal(street.evidence.minClearance,18)
+  assert.ok(street.evidence.samples>=540)
+  assert.deepEqual(planStreet({...options,steps:120,rate:30},ctx,null,routeObstacles).evidence,
+    {...street.evidence,samples:220+120*3+1})
+  // Inject a thin tower after the ranking pass. The independent collision
+  // sweep sees it despite the initial and final poses clearing its walls.
+  const blocked=(path,offset,site,readers,radius)=>routeObstacles(path,offset,site,{
+    ...readers,structures:()=>[{base:100,block:[-77,0,.1,160,250]}],
+  },radius)
+  assert.throws(()=>planStreet(options,ctx,null,blocked),/failed clearance/)
+  ctx.readers.urbanStructures=()=>[]
+  assert.throws(()=>planStreet(options,ctx,null,routeObstacles),/No low/)
+})
+
 function recording(){
   const options={site:'dune',steps:4,speed:120,rate:30}
   const route=planRoute(options,context())
@@ -64,6 +98,39 @@ function recording(){
   return {...options,route,frames,timed:true,mode:'timed',launch,origin:{time:0,place},
     ready:1,whole:1,done:true,errors:[],shots:[]}
 }
+
+test('street timings require an actual safe camera and active bilateral scene',()=>{
+  const options={site:'city',steps:4,rate:1,speed:160}
+  const route=planStreet(options,streetCase(),null,routeObstacles)
+  const log=Object.assign(recording(),options,{route,lowStreet:true,query:'spaceport'})
+  Object.assign(log.launch,{mission:'spaceport',world:'alpine'})
+  const dx=Math.cos(route.yaw),dz=Math.sin(route.yaw)
+  for(const [i,f] of log.frames.entries()){
+    const p=route.points[i],focus=[p.east,p.south],eye=[-59*dx,15,-59*dz]
+    Object.assign(f,{focus,offset:focus,altitude:p.altitude,eye,t:i,clearance:18,cameraHeight:33,
+      mission:'spaceport',theme:'alpine',cityMeshes:4,cityInstances:12,port:true,portShare:1,
+      observer:[p.east+eye[0],p.altitude+eye[1],p.south+eye[2]]})
+    f.view[2]=-dx
+    f.view[10]=-dz
+  }
+  routeSummary(log)
+  assert.deepEqual(log.errors,[])
+  assert.ok(log.timing)
+  for(const alter of [
+    l=>l.frames[1].observer[0]+=9,
+    l=>l.frames[1].observer[1]-=12,
+    l=>l.frames[1].cityInstances=0,
+    l=>l.route.evidence.taller[1]=0,
+    l=>l.route.evidence.minClearance=1,
+    l=>l.lowStreet=false,
+  ]){
+    const copy=structuredClone(log)
+    alter(copy)
+    routeSummary(copy)
+    assert.ok(copy.errors.length,alter.toString())
+    assert.equal(copy.timing,undefined)
+  }
+})
 
 test('retains stalls and incomplete frames, uses real time distinct from simulation time',()=>{
   const log=recording()

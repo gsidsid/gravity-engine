@@ -1,32 +1,37 @@
-// node scripts/flight-study/profile.mjs BUILD SITE NEW_DIR [--cpu] [--noise]
+// node scripts/flight-study/profile.mjs BUILD SITE NEW_DIR [--webkit] [--plain] [--lowStreet]
 // Collect submission and GPU work separately from the uninstrumented FPS runs.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { cpus, totalmem, platform } from 'node:os'
-import { chromium } from 'playwright'
+import { chromium, webkit } from 'playwright'
 import { preview } from 'vite'
 import { recordProfile } from './profile-page.mjs'
 import { runRoutes } from './route.mjs'
 
 const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
-  cpu:flag,noise:flag,skip:string,native:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,
-  width:string,warm:string,rate:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
+  cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,
+  width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
 }})
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
+if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software))
+  throw Error('--webkit cannot use Chromium-only flags --cpu, --monitor, --channel or --software')
 mkdirSync(directory)
 const save=(name,obj)=>writeFileSync(join(directory,name+'.json'),JSON.stringify(obj))
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
-const args=['--enable-gpu','--mute-audio']
+const args=values.webkit?[]:['--enable-gpu','--mute-audio']
+// Isolated runner diagnostic only. Keep outside all default timing runs.
+if(process.env.STUDY_WATCHDOG==='1'&&!values.webkit)args.push('--disable-gpu-watchdog')
 if(values.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
-else if(platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
+else if(!values.webkit&&platform()==='darwin'&&!values.native)args.push('--use-angle=metal')
 let browser,watch
 try{
-  browser=await chromium.launch({channel:values.channel||'chromium',args})
+  browser=values.webkit?await webkit.launch():await chromium.launch({channel:values.channel||'chromium',args})
   const width=Number(values.width??1280)
   const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
-  const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),version:browser.version(),args,build,site,values}
+  const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),platform:platform(),
+    browser:browser.browserType().name(),version:browser.version(),args,build,site,values}
   save('host',host)
   const failures=[]
   page.on('pageerror',e=>failures.push(String(e).slice(0,500)))
@@ -37,6 +42,7 @@ try{
   })
   if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip})
   if(values.probe)await page.addInitScript((await import('./probe-page.mjs')).recordProbe)
+  if(values.queues)await page.addInitScript((await import('./urban-queues.mjs')).recordQueues)
   if(values.noise)await page.addInitScript((await import('./terrain-noise.mjs')).terrainNoise)
   if(values.radiance)await page.addInitScript((await import('./terrain-radiance.mjs')).terrainRadiance)
   if(values.targets)await page.addInitScript((await import('./terrain-targets.mjs')).terrainTargets,values.targets)
@@ -68,7 +74,7 @@ try{
   }
   const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
     modes:(values.modes||'timed,zoom').split(','),steps:Number(values.steps??120),rate:Number(values.rate??30),
-    warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,
+    speed:Number(values.speed??160),warm:Number(values.warm??45),timeout:Number(values.timeout??210)*1000,lowStreet:values.lowStreet,
     every:values.every==null?undefined:Number(values.every),saveShot:({index,png},mode)=>{
       const file=mode+'-'+index+'.png'
       writeFileSync(join(directory,file),Buffer.from(png,'base64'))
@@ -96,6 +102,11 @@ try{
     return {...window.__flightStudy,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,probe:window.__flightProbe,assets}
   }).catch(e=>({failure:String(e)}))
   save('trace',trace)
+  if(values.queues){
+    const log=await page.evaluate(()=>window.__urbanQueues)
+    save('queues',log)
+    console.log(JSON.stringify((await import('./urban-queues.mjs')).countQueues(log)))
+  }
   if(trace.failure||values.noise&&(!trace.noise?.replaced||trace.noise.candidates!==trace.noise.replaced))process.exitCode=1
   console.log(JSON.stringify({frames:trace.frames?.length,queries:trace.gpu?.length,programs:trace.programs?.length,disjoint:trace.disjoint,
     noise:trace.noise,failures:failures.slice(0,2),failure:trace.failure}).slice(0,800))

@@ -6,6 +6,7 @@ import { join,resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { lensGrid,routeObstacles } from '../flight-paths.mjs'
 import { planRoute } from './route-plan.mjs'
+import { planStreet } from './route-street.mjs'
 import { recordRoute } from './route-page.mjs'
 
 const sites={
@@ -35,10 +36,19 @@ export function routeSummary(log){
   if(!route?.points?.length||!origin||!launch){errors.push('Missing route');return}
   const dx=Math.cos(route.yaw),dz=Math.sin(route.yaw),length=steps*speed/rate
   const targets=[2,2.55,1.8,2.55,2]
+  const street=route.evidence
+  if(!!log.lowStreet!==!!street?.street)errors.push('Missing or unexpected street survey')
+  if(log.lowStreet&&(
+    site!=='city'||!vector(street?.flanks,2)||!vector(street?.taller,2)||Math.min(...street.taller)<1||
+    street.flanks[0]+street.flanks[1]<8||!(street.near>0&&street.radius>=18&&street.minClearance>=17.99)||
+    !(street.height-street.level<=100&&street.start<=Math.min(-64,length/2-760))||
+    !(street.samples>=length/2&&street.zoomReach===760&&street.chase===64&&street.slope===.18)
+  ))errors.push('Insufficient street geometry evidence')
   if(route.points.length!==steps+1||!close(route.length,length))errors.push('Incorrect course length')
   for(const [i,p] of route.points.entries()){
     const d=i*speed/rate
     if(!close(p.east,route.x+d*dx)||!close(p.south,route.z+d*dz)||
+       log.lowStreet&&!close(p.altitude,street?.height)||
        !finite(p.ground)||!(p.altitude>=Math.max(p.ground,p.roof??-Infinity)+route.margin-1e-5))
       bad('Invalid surveyed corridor',i)
   }
@@ -68,6 +78,21 @@ export function routeSummary(log){
       const forward=-r.view[2]*dx-r.view[10]*dz
       const across=r.view[2]*dz-r.view[10]*dx
       if(!(forward>.3&&Math.abs(across)<.05))bad('Camera faces away from the course',i)
+    }
+    if(log.lowStreet&&p){
+      if(!vector(r.observer,3)||!vector(r.eye,3)||!finite(r.below)||!(r.clearance>5&&r.cameraHeight>5))
+        bad('Missing or unsafe street clearance',i)
+      else{
+        const x=r.observer[0]-p.east,z=r.observer[2]-p.south
+        const behind=-dx*x-dz*z
+        // The entire camera-to-ship segment stays in the certified
+        // horizontal tube and above the survey's rising zoom clearance.
+        if(!(behind>0&&behind<=(zoom?760:64)&&Math.abs(dz*x-dx*z)<.5&&
+            r.observer[1]-p.altitude>=behind*.18-.1&&
+            close(x,r.eye[0],.1)&&close(z,r.eye[2],.1)))
+          bad('Street lens left its swept corridor',i)
+      }
+      if(i%(steps/4)===0&&!(r.cityInstances>0&&r.cityMeshes>0))bad('Missing street meshes',i)
     }
     if(!close(r.cpu,r.ms-r.began)||r.cpu<0||!finite(r.ms)||
        (i&&(r.began<frames[i-1].ms||!(r.dt>0)||!close(r.dt,r.ms-frames[i-1].ms))))
@@ -99,13 +124,15 @@ export function routeSummary(log){
     max:times.at(-1),over50:times.filter(v=>v>50).length}
 }
 
-export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot}){
+export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false}){
+  if(lowStreet&&site!=='city')throw Error('Low streets require the city flight')
   if(!Object.hasOwn(sites,site)||!modes.length||modes.some(mode=>!['timed','zoom','pictures','zoomPictures'].includes(mode))||
       every!=null&&(!Number.isInteger(every)||every<1||steps%every)||
       !Number.isInteger(steps)||steps<4||steps>1200||steps%4||!(speed>0)||!(rate>0)||
       !finite(speed+rate)||speed/rate<.25||speed*steps/rate>3500||!Number.isInteger(warm)||warm<1)
     throw Error('Expected a supported site and mode, bounded course, and steps divisible by four and any picture interval')
   const options={site,mode:modes[0],steps,rate,speed,warm,every,query:sites[site].query}
+  if(lowStreet)options.lowStreet=true
   const errors=[],logs=[]
   let shots=[]
   const fail=e=>{if(errors.length<12)errors.push(String(e).slice(0,600))}
@@ -116,7 +143,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
       shots.push(saveShot?{index:shot.index,file:await saveShot(shot,mode)}:shot)
     })
     await page.addInitScript({content:'('+recordRoute.toString()+')('+JSON.stringify(options)+','+
-      planRoute.toString()+','+routeObstacles.toString()+','+lensGrid.toString()+')'})
+      (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+')'})
     await page.goto(new URL('/sandbox.html?flight='+options.query,url).href,{waitUntil:'domcontentloaded',timeout})
   } catch(e){fail(e)}
   let failed=false
@@ -157,6 +184,7 @@ export function matchRoutes(a,b){
      !a.route||!b.route||!a.origin||!b.origin||!a.launch||!b.launch)
     return ['Incomplete or invalid replay']
   if(a.mode.startsWith('zoom')!==b.mode.startsWith('zoom'))errors.push('Different motion')
+  if(!!a.lowStreet!==!!b.lowStreet)errors.push('Different street and roof courses')
   for(const k of ['site','query','speed','rate','steps','warm'])if(a[k]!==b[k])errors.push('Different '+k)
   for(const k of ['mission','world','seed','place','output'])if(!same(a.launch[k],b.launch[k]))errors.push('Different launch '+k)
   if(!same(a.origin,b.origin)||!same(a.route.points,b.route.points)||
@@ -185,8 +213,9 @@ export async function compareRoutes(a,b,options={}){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const [dist,site,list,out,steps='120',every]=process.argv.slice(2)
-  if(!out)throw Error('Use route.mjs BUILD_DIR city|forest|dune MODES NEW_DIRECTORY [steps] [picture interval]')
+  const args=process.argv.slice(2),lowStreet=args.includes('--lowStreet')
+  const [dist,site,list,out,steps='120',every]=args.filter(arg=>arg!=='--lowStreet')
+  if(!out)throw Error('Use route.mjs BUILD_DIR city|forest|dune MODES NEW_DIRECTORY [steps] [picture interval] [--lowStreet]')
   const modes=list.split(',')
   if(new Set(modes).size!==modes.length)throw Error('Duplicate mode in output directory')
   mkdirSync(out)
@@ -197,7 +226,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     browser=await chromium.launch({channel:'chromium',args:['--enable-gpu','--use-angle=metal','--mute-audio']})
     const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1})
     const url='http://127.0.0.1:'+server.httpServer.address().port
-    const results=await runRoutes({page,url,site,modes,steps:+steps,every:every===undefined?undefined:+every,
+    const results=await runRoutes({page,url,site,modes,steps:+steps,lowStreet,every:every===undefined?undefined:+every,
       saveShot:({index,png},mode)=>{
         const file=(modes.length===1?'':mode+'-')+'step-'+index+'.png'
         writeFileSync(join(out,file),Buffer.from(png,'base64'))

@@ -7,7 +7,8 @@ export function recordProfile({programs=true, timers=true, skip=''}={}) {
   window.__buildStep=s=>trace.build.push(s)
   addEventListener('webglcontextlost',e=>event('lost',e.statusMessage),true)
   addEventListener('webglcontextrestored',()=>event('restored'),true)
-  new PerformanceObserver(list=>{
+  trace.longTaskSupported=!!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')
+  if(trace.longTaskSupported)new PerformanceObserver(list=>{
     for(const e of list.getEntries())trace.long.push([e.startTime,e.duration])
   }).observe({type:'longtask',buffered:true})
   let draws={},buffers=0,sub=0,program,installed=false,frame=0,entry={},last=''
