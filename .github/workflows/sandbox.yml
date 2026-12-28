@@ -1,4 +1,4 @@
-name: Capital kerbbaffles study
+name: Capital kerbmetrology study
 on:
   workflow_dispatch:
 permissions:
@@ -45,32 +45,21 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Web
+      - name: Check
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Gallery
+          node tools/capital/dispatch/reflectedBind.mjs 2>&1|tee binds.txt
+      - name: Proof
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/shipworks.mjs 356 2>&1|tee ships.txt
-      - name: DryDock
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/drydock.mjs seatplan/live.json 2>&1|tee drydock.txt
-      - name: Measures
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/reflected.mjs seatplan/live.json tools/capital/dispatch/drydock-$MISSION.json reflected.jpg 2>&1|tee reflected.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbaffles-${{ matrix.mission }}
+          name: kerbmetrology-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
