@@ -113,7 +113,7 @@ function garden(d:Yard,b:Bay){
     const a=q+k*(w*.5-.176)
     box(brass,a,y+.133,z-.076,.089,h+.316,.122)
     if(!fine)continue
-    box(d.lip,a,bottom-.012,z-.145,.232,.227,.301)
+    box(d.lip,a,bottom-.012,z-.131,.232,.227,.301)
     t.pipe(nickel,[a,y+.266,z-.04],[a,y+.266,z+.026],.051,7)
   }
   if(fine){
@@ -153,7 +153,7 @@ function exchange(d:Yard,b:Bay){
       t.pipe(brass,[a,y+j*.327,z+.028],[a,y+j*.327,z+.086],.059,6)
   }
   if(fine){
-    box(brick,q,y-h*.5-.029,z-.117,w-.277,.079,.178)
+    box(brick,q,y-h*.5-.015,z-.117,w-.277,.079,.178)
     box(nickel,q,y+h*.5+.044,z-.073,w-.387,.122,.139)
   }
 }

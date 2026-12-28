@@ -1,4 +1,4 @@
-name: Capital lasttrain study
+name: Capital marketrows study
 on:
   workflow_dispatch:
 permissions:
@@ -45,43 +45,39 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Rolling
+      - name: Mounts
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/roofline.mjs 2>&1|tee roofline.txt
-      - name: Stock
+           for i in shopSigns marketSigns streetentries streetLifts;do
+           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -10 $i.txt; touch collisions; }
+           tail -2 $i.txt
+          done
+          test ! -f collisions
+      - name: Homes
         if: success() || failure()
         shell: bash
         run: |
-          WITH_A1=1 node tools/capital/dispatch/railfleet.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee railfleet.txt
-      - name: Dwell
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           HOMES=all LIFTS=0 THEMES=$name node tools/capital/dispatch/streetentries.mjs >home.txt 2>&1 || { tail -12 home.txt;exit 1; }
+          tail -1 home.txt
+      - name: Columns
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/boarding.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee boarding.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >supports.txt 2>&1 || { tail -7 supports.txt; exit 1; }
+          tail -3 supports.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Rig
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name DETAIL= node tools/capital/dispatch/fitout.mjs seatplan/live.json 2>&1|tee vitrine.txt
-      - name: Section
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/fitoutGlass.mjs 2>&1|tee fitoutGlass.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: lasttrain-${{ matrix.mission }}
+          name: marketrows-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

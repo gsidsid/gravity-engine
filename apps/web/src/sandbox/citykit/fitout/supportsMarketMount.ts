@@ -34,11 +34,11 @@ function catchment(d:Yard,{x,w,s}:Bay){
   box(d.service,x,4.399,.411,w-.307,.646,.929)
   box(gun,x,4.579,1.301,w-.151,.239,1.849)
   box(d.lip,x,4.668,2.156,w-.013,.128,.237)
-  if(!fine)return
   const a=x+s*(w*.5-.231)
+  t.pipe(brass,[a,3.332,1.787],[a,4.513,1.787],.082,fine?8:5)
+  if(!fine)return
   box(seal,x,4.581,2.199,w-.258,.067,.137)
   box(iron,a,4.534,2.114,.337,.338,.367)
-  t.pipe(brass,[a,3.332,1.787],[a,4.513,1.787],.082,8)
   for(const y of [3.548,4.291])box(steel,a,y,1.697,.219,.076,.332)
   box(gun,a,3.369,1.732,.269,.209,.256)
   for(const k of hands){
@@ -77,12 +77,12 @@ function sunshade(d:Yard,{x,w}:Bay){
   for(const k of hands){
     const a=x+k*(w*.5-.236)
     box(iron,a,4.499,1.148,.161,.431,2.487)
+    const q=x+k*w*.372
+    t.beam(d.lip,[q,3.368,.418],[q,4.439,1.489],.139,.181)
+    box(iron,q,4.451,1.582,.259,.194,1.162)
     if(!fine)continue
     box(steel,a,4.426,2.337,.223,.351,.189)
     t.pipe(brass,[a,4.433,2.416],[a,4.433,2.469],.083,7)
-    const q=x+k*w*.372
-    t.beam(d.lip,[q,3.368,.418],[q,4.439,1.489],.139,.181)
     box(steel,q,3.43,.464,.227,.219,.318)
-    box(iron,q,4.451,1.582,.259,.194,1.162)
   }
 }
