@@ -121,6 +121,38 @@ test('the zero-area contact trial waits for its turn and keeps all six faces in 
   assert.ok(calls.slice(1).every(c => !c.box))
 })
 
+test('first contact triangle is split from surrounding work once per program and target without a camera delay', () => {
+  const { warm, engine, scene, camera, main, probe, draw, calls, canvas } = fixture()
+  scene.customRenderTargets.push(probe)
+  const flushes = [], contact = {}
+  engine._gl.flush = () => flushes.push(calls.length)
+  function frame(reflected) {
+    const end = warm.begin()
+    engine._currentRenderTarget = reflected ? probe.renderTarget : main
+    const finish = reflected && warm.capture(probe)
+    draw({}, '#define CITY_OPAQUE', 0, 720, 3)
+    for (let i = 0; i < (reflected ? 6 : 1); i++)
+      draw(contact, '#define GLOBE\n#define CONTACT_GROUND', 0, 3)
+    draw({}, '#define TILED_SHADOW')
+    assert.equal(camera._skipRendering, false)
+    if (finish) assert.equal(finish(), false)
+    assert.equal(end(), false)
+  }
+  frame(false)
+  frame(false)
+  frame(true)
+  frame(true)
+  assert.deepEqual(flushes, [1,2,7,8])
+  assert.equal(calls.length, 22)
+  assert.ok(calls.every(c => !c.box))
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  frame(false)
+  delete canvas.dataset.launch
+  assert.equal(warm.begin(), undefined)
+  draw({}, '#define CONTACT_GROUND', 0, 3)
+  assert.deepEqual(flushes, [1,2,7,8,23,24])
+})
+
 test('a genuinely single-triangle cut tile is never mistaken for a scissored rehearsal', () => {
   const { warm, draw, calls } = fixture()
   const end = warm.begin()
@@ -304,10 +336,12 @@ test('camera deferral is bounded, exception safe and scoped to the restored grap
   lost = false
   capture(program, true, 3)
   capture(program, false, 42)
-  capture({}, false, 3)
+  const next = {}
+  capture(next, true, 3)
+  capture(next, false, 42)
   engine.onContextRestoredObservable.notifyObservers(engine)
   capture(program, true, 3)
-  assert.equal(flushes, 3)
+  assert.equal(flushes, 4)
   engine.onContextRestoredObservable.notifyObservers(engine)
   const end = warm.begin()
   try {
@@ -318,6 +352,28 @@ test('camera deferral is bounded, exception safe and scoped to the restored grap
   } finally { end() }
   assert.equal(camera._skipRendering, false)
   assert.equal(probe.customIsReadyFunction, undefined)
+})
+
+test('a second cold climate on a later cube face defers the port again, then both stay warm', () => {
+  const { engine, warm, scene, calls, draw, camera, probe } = fixture()
+  const first = {}, later = {}, flushes = []
+  scene.customRenderTargets.push(probe)
+  engine._currentRenderTarget = probe.renderTarget
+  engine._gl.flush = () => flushes.push(calls.length)
+  for (let turn = 0; turn < 4; turn++) {
+    const end = warm.begin(), finish = warm.capture(probe)
+    const start = calls.length
+    draw(first)
+    draw(later, '#define TILED\n#define NO_DESERT_TILE')
+    draw(first)
+    assert.equal(camera._skipRendering, turn < 2)
+    assert.equal(finish(), turn < 2)
+    assert.equal(end(), turn < 2)
+    assert.equal(camera._skipRendering, false)
+    assert.deepEqual(calls.slice(start).map(c => c.count),
+      turn === 0 ? [3] : turn === 1 ? [42,3,42] : [42,42,42])
+  }
+  assert.deepEqual(flushes, [1,3])
 })
 
 test('a contact, sea, single triangle, private pass or already skipped camera cannot consume the deferral', () => {

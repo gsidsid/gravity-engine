@@ -146,7 +146,7 @@ export function routeSummary(log){
     max:times.at(-1),over50:times.filter(v=>v>50).length}
 }
 
-export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,onLog,lowStreet=false,syncPhase=false,settle=false}){
+export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,onLog,lowStreet=false,syncPhase=false,settle=false,interventions}){
   if(lowStreet&&site!=='city')throw Error('Low streets require the city flight')
   if(settle&&(syncPhase||modes.some(m=>m!=='timed'&&m!=='zoom')))throw Error('Settled terrain is a separate timing control')
   if(!Object.hasOwn(sites,site)||!modes.length||modes.some(mode=>!['timed','zoom','pictures','zoomPictures'].includes(mode))||
@@ -155,6 +155,10 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
       !finite(speed+rate)||speed/rate<.25||speed*steps/rate>3500||!Number.isInteger(warm)||warm<1)
     throw Error('Expected a supported site and mode, bounded course, and steps divisible by four and any picture interval')
   const options={site,mode:modes[0],steps,rate,speed,warm,every,query:sites[site].query}
+  if(interventions){
+    if(interventions.length!==modes.length||!settle)throw Error('Unmatched diagnostic passes')
+    options.interventions=interventions
+  }
   if(lowStreet)options.lowStreet=true
   if(syncPhase)options.syncPhase=true
   if(settle)options.settle=true

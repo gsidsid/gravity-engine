@@ -55,6 +55,33 @@ export function variantSource(s,mode,flags=[]){
     after('if(mere.water>.5){',hit('open water'))
     s+='\nvoid main(){observeTerrain_();lumenMeta=vec4(uvec4(observed_,observed_>>8,observed_>>16,observed_>>24)&255u)/255.;}\n'
   }
+  else if(mode==='noise-packed'||mode==='no-hash'){
+    // Same four corner products as the isolated terrain-noise study. Check
+    // the actual hash before inlining it into *every* swell call. Babylon
+    // may insert line endings after any of the original semicolons.
+    const body=s.match(/vec2\s+lots\s*\(\s*ivec2\s+c\s*\)\s*\{[^{}]*\}/g)
+    const compact=t=>t.replace(/\s+/g,'')
+    if(body?.length!==1||compact(body[0])!==compact(`vec2 lots(ivec2 c){
+      uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
+      uint h=(q.x^q.y^sown)*1597334673u;
+      h^=h>>15;h*=2246822519u;h^=h>>13;
+      return vec2(h&65535u,h>>16)/65535.-.5;
+    }`))throw Error('Unknown shader near lots')
+    if(mode==='no-hash'){
+      // Broken-image control. Removing the random field also changes work
+      // downstream, including the number of clumps and frost samples.
+      once(body[0],'vec2 lots(ivec2 c){return vec2(0.);}')
+    }else{
+      once('vec2 a=lots(c),b=lots(c+ivec2(1,0)),g=lots(c+ivec2(0,1)),h=lots(c+1);',
+        `const uvec2 stride_=uvec2(1597334673u,3812015801u);
+  uvec2 lo_=uvec2(c)*stride_,hi_=lo_+stride_;
+  uvec2 xx_=uvec2(lo_.x,hi_.x)^sown;
+  uvec4 h=(xx_.xyxy^uvec4(lo_.yy,hi_.yy))*1597334673u;
+  h^=h>>15;h*=2246822519u;h^=h>>13;`)
+      once('gx=vec4(a.x,b.x,g.x,h.x),gy=vec4(a.y,b.y,g.y,h.y);',
+        'gx=vec4(h&65535u)/65535.-.5,gy=vec4(h>>16)/65535.-.5;')
+    }
+  }
   else if(mode==='clump-bounds'||mode==='no-clumps'){
     // A cell can win only when |d|<1. For either component and r=.2… .7,
     // |f-.5+.7*ragged-o| <= .45 + r + (.7-r)*|ragged|.

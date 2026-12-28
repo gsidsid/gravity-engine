@@ -108,6 +108,11 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWar
   window.__beforeFlightFrame=(sample,ctx)=>{
     if(log.done||!log.whole||readyCount<6)return
     try{
+      if(options.interventions&&n===-warm){
+        const arm=options.interventions[log.sequence]
+        window.__flightTest={...arm,stats:{...arm.stats}}
+        log.intervention=arm.name
+      }
       const {ctrl,camera,radius,spin,directionOn,vectorOn,offsetOn}=ctx
       if(ctrl.running || ctrl.camera!=='track' || ctrl.view!=='flight')throw Error('Need paused flight tracking mode')
       if(!source){
@@ -206,6 +211,9 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWar
         calls:planned.calls,totalCalls:engine._drawCalls?.current-planned.from,
         meshes:scene.meshes.length,activeMeshes:planned.activeMeshes,afterActive:scene.getActiveMeshes().length,
         cityMeshes:planned.cityMeshes,cityInstances:planned.cityInstances,
+      }
+      if(options.interventions){
+        row.intervention={...window.__flightTest.stats,contact:lumen.contactDepth?.draws,walls:lumen.wallDepth?.draws}
       }
       if(log.syncPhase){
         row.count=lumen.count

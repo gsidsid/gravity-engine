@@ -67,8 +67,8 @@ async function main(){
   if(variants.includes('census')&&target!=='ALPINE_CONTACT')throw Error('Census requires ALPINE_CONTACT')
   if(variants.length&&(variants.length>8||variants.length!==new Set(variants).size||
      !['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
-     variants.some(k=>!['census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','control',
-       'no-material','no-clumps','no-frost','no-chart','no-noise','no-rock','no-roof'].includes(k))))
+     variants.some(k=>!['census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','noise-packed','control',
+       'no-material','no-clumps','no-frost','no-chart','no-noise','no-hash','no-rock','no-roof'].includes(k))))
     throw Error('Unsupported --shader or --target')
   const valid=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
   if(!out||!Object.hasOwn(query,site)||!['timed','zoom'].includes(mode)||v.lowStreet&&site!=='city'||

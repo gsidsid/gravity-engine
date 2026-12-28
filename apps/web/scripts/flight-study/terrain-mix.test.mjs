@@ -153,3 +153,22 @@ test('a bad candidate is reported separately and later arms require a fresh stoc
     else delete globalThis.__terrainSwap
   }
 })
+
+test('noise trials require a visible negative control and restore stock before the exact candidate',()=>{
+  const before=globalThis.__terrainSwap
+  const trials=['no-hash','noise-packed'].map(mode=>({mode,samples:[],packets:[0,1],calls:2,strict:mode==='noise-packed'}))
+  globalThis.__terrainSwap=gl=>({
+    trials,scan(){},draw(_k,_arm,send,args){return send.apply(gl,args)},begin(){},end(){},
+  })
+  try{
+    fixture()
+    assert.match(trials[0].error,/Zeroed terrain hash/)
+    assert.equal(trials[1].error,undefined)
+    assert.equal(trials[1].exact,true)
+    assert.equal(trials[1].winners,2)
+    assert.ok(trials.every(t=>t.restored))
+  }finally{
+    if(before)globalThis.__terrainSwap=before
+    else delete globalThis.__terrainSwap
+  }
+})

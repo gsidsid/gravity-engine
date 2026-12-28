@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, branchControl: flag,
+  intervene: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -60,6 +61,30 @@ const fixture = {
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
     switch(name){
+      case 'genesis/woods.ts':
+        if(!values.intervene)return
+        // Flush queued strips before making the switch. A reply can arrive
+        // between the last frame of one flight and the next warm-up.
+        code=replace(code,'if (stage) stage.write', 'if (stage && !globalThis.__flightTest?.direct) stage.write')
+        code=replace(code,'engine.updateTextureData(atlas.getInternalTexture()!',
+          'stage?.flush(); engine.updateTextureData(atlas.getInternalTexture()!')
+        code=replace(code,'stats.atlasTransfers += staged ? 1 : count',`
+          const test = globalThis.__flightTest
+          if (test && staged) { test.stats.transfers++; test.stats.rectangles += count }
+          stats.atlasTransfers += staged ? 1 : count`)
+        code=replace(code,'if (next && planes)', 'if (next && planes && !globalThis.__flightTest?.fifo)')
+        code=replace(code,'if (order !== wanted) stats.prioritized++',`
+          if (order !== wanted) {
+            stats.prioritized++
+            if (globalThis.__flightTest) globalThis.__flightTest.stats.promotions++
+          }`)
+        code=replace(code,'stats.atlasWrites++',
+          'stats.atlasWrites++; if (globalThis.__flightTest) globalThis.__flightTest.stats.writes++')
+        break
+      case 'renderer/contactDepth.ts':
+        if(!values.intervene)return
+        code=replace(code,'if (!this.patches.size', 'if (globalThis.__flightTest?.noContact || !this.patches.size')
+        break
       case 'land/stands.ts':
         if (!values.branchControl) return
         // Only for the closed comparison. Feed a separately checked out
@@ -163,6 +188,9 @@ const fixture = {
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
       case 'light/pipeline.ts':
+        if(values.intervene){
+          code=replace(code,'this.wallDepth.present(opaque)', '!globalThis.__flightTest?.noWalls && this.wallDepth.present(opaque)')
+        }
         if(values.native && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
         // Same world, material passes and path resolution. Trace every
@@ -180,3 +208,4 @@ const fixture = {
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
 if (values.branchControl) assert(seen.has('land/stands.ts'))
+if (values.intervene) for (const name of ['genesis/woods.ts','renderer/contactDepth.ts']) assert(seen.has(name),name)

@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import {installVariant,selectVariant,variantSource} from './terrain-variant.mjs'
+import {terrainNoise} from './terrain-noise.mjs'
 
 test('whole mesh guards reject missing depths, contact water, transition and mixed climates',()=>{
   for(const k of ['dry','near','far','mild'])assert.equal(!!selectVariant({},k),false)
@@ -20,7 +21,7 @@ test('whole mesh guards reject missing depths, contact water, transition and mix
 test('diagnostic cuts have unique anchors in authored sources',()=>{
   const source=file=>readFileSync(new URL('../../src/sandbox/'+file+'.ts',import.meta.url),'utf8')
   const text=source('land/ground')+source('land/arctic')+source('light/ground').replace("before('  sown=uint(landed);',",'')
-  for(const kind of ['dry','near','far','mild','frost-bounds','clump-bounds','control','no-material','no-clumps','no-frost','no-chart','no-noise','no-rock','no-roof']){
+  for(const kind of ['dry','near','far','mild','frost-bounds','clump-bounds','noise-packed','control','no-material','no-clumps','no-frost','no-chart','no-noise','no-hash','no-rock','no-roof']){
     assert.notEqual(variantSource(text,kind),text)
     assert.throws(()=>variantSource(text+text,kind),/Unknown shader/)
   }
@@ -29,6 +30,48 @@ test('diagnostic cuts have unique anchors in authored sources',()=>{
   assert.equal(flags.length,31)
   assert.equal(new Set(flags).size,31)
   assert.match(measured,/void main\(\)\{observeTerrain_\(\)/)
+})
+
+test('all terrain families use the same exact packed gradients as the isolated shader',()=>{
+  const raw=readFileSync(new URL('../../src/sandbox/land/ground.ts',import.meta.url),'utf8')
+    .replaceAll(';',';\n')
+  class GL{shaderSource(shader,text){shader.text=text}}
+  const window={},source=runInNewContext(`(${terrainNoise})();(${variantSource})`,{WebGL2RenderingContext:GL,window})
+  const gl=new GL()
+  for(const variant of ['general','ALPINE_TILE','NO_DESERT_TILE','WARM_TILE','DUNE_TILE']){
+    for(const contact of [true,false]){
+      const rawProgram='#define '+(contact?'CONTACT_GROUND':'TILED')+'\n#define '+variant+'\n'+raw
+      const expected={}
+      gl.shaderSource(expected,rawProgram)
+      for(const mode of ['noise-packed','no-hash','no-noise'])assert.equal(selectVariant({variant,contact},mode),true)
+      const packed=source(rawProgram,'noise-packed')
+      assert.notEqual(packed,rawProgram)
+      assert.equal(packed,expected.text)
+      const cut=source(rawProgram,'no-hash')
+      assert.match(cut,/vec2 lots\(ivec2 c\)\{return vec2\(0\.\);\}/)
+      assert.ok(cut.includes('float lot(ivec2 c){')&&cut.includes('vec2 a=lots(c),b=lots('))
+      assert.ok(cut.includes('float seen=1.-smoothstep(.3,.75,tread/cell);'))
+    }
+  }
+  assert.equal(window.__terrainNoise.replaced,10)
+  assert.throws(()=>source(raw.replace('2246822519u','2246822521u'),'noise-packed'),/Unknown shader near lots/)
+})
+
+test('four packed gradient lanes preserve order, signed cells, wraparound and changing seeds',()=>{
+  const A=1597334673,B=3812015801
+  const finish=value=>{
+    let h=Math.imul(value,A)
+    h=Math.imul(h^(h>>>15),2246822519)
+    return (h^(h>>>13))>>>0
+  }
+  const axis=[-2147483648,-100001,-1,0,1,175237,2147483646]
+  for(const x of axis)for(const y of axis)for(const seed of [0,1,2026,0x89abcdef,0xffffffff]){
+    const loX=Math.imul(x,A),loY=Math.imul(y,B),hiX=(loX+A)>>>0,hiY=(loY+B)>>>0
+    const xx=[loX^seed,hiX^seed],yy=[loY,hiY]
+    const packed=[0,1,2,3].map(i=>finish(xx[i&1]^yy[i>>1]))
+    const lots=(a,b)=>finish(Math.imul(a,A)^Math.imul(b,B)^seed)
+    assert.deepEqual(packed,[lots(x,y),lots(x+1,y),lots(x,y+1),lots(x+1,y+1)])
+  }
 })
 
 test('clump rectangle retains every possible positive component, including pushed cells in row four',()=>{

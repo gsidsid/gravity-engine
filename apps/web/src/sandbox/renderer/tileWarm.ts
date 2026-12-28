@@ -30,11 +30,9 @@ export function tileWarm(scene: Scene, engine: Engine) {
   if (engine.version !== 2 || !/ANGLE Metal Renderer: Apple Paravirtual device/i.test(engine.getGlInfo().renderer))
     return
   let main = new WeakSet<object>(), reflected = new WeakSet<object>()
-  let separated = false
   const restored = engine.onContextRestoredObservable.add(() => {
     main = new WeakSet()
     reflected = new WeakSet()
-    separated = false
   })
   scene.onDisposeObservable.addOnce(() => restored.remove())
   let active = false, clipped = false, incomplete = false
@@ -102,14 +100,21 @@ export function tileWarm(scene: Scene, engine: Engine) {
         // we count as complete must retain every one of its pixels.
         if (count > 3) engine.enableScissor(0, 0, 1, 1)
         try {
+          // The contact rehearsal is a zero-area triangle embedded in an
+          // otherwise complete city draw. Give its first use on each target
+          // a separate submission without a readback or extra camera turn.
+          const landing = count === 3 && /^#define CONTACT_GROUND\s*$/m.test(effect!.defines)
+          if (landing) gl.flush()
           draw.call(engine, mode, start, 3)
-          // The first cube tile and the first full port draws together
-          // can exhaust the virtual Metal watchdog even after linking.
+          if (landing) gl.flush()
+          // Each climate program can be cold on a different cube face.
+          // Combining even the second first use with the first full port
+          // draws can exhaust the virtual Metal watchdog after linking.
           // Babylon runs the private observation before the main camera.
-          // Yield the whole camera once, before it can update any draw
-          // history or mark an undrawn material ready. The normal launch
-          // fence retires this clipped frame without a synchronous wait.
-          if (!separated && count > 3 && layouts === reflected && cube &&
+          // Yield the whole camera once per reflected program on a frame
+          // that already needs a complete retry. The normal launch fence
+          // retires this clipped frame without a synchronous wait.
+          if (count > 3 && layouts === reflected && cube &&
               /^#define TILED\s*$/m.test(effect!.defines) && scene.customRenderTargets.includes(cube) &&
               scene.activeCamera === camera && camera._skipRendering === false &&
               !camera.outputRenderTarget && !scene.customRenderFunction && !scene.frameGraph) {
@@ -134,10 +139,7 @@ export function tileWarm(scene: Scene, engine: Engine) {
       staging.delete(scene)
       busy.delete(scene)
       release?.()
-      if (trial && !gl.isContextLost()) {
-        trial.layouts.add(trial.program)
-        if (deferred && trial.layouts === reflected) separated = true
-      }
+      if (trial && !gl.isContextLost()) trial.layouts.add(trial.program)
       return clipped
     }
   }

@@ -311,6 +311,7 @@ export function terrainMix({scene,lumen,group,engine,gl,report,draw,clear,read,o
         if(!variant)test(!s.delta.some(Boolean),'Unmatched stock shader clone '+s.delta)
         else{
           if(s.delta.some(Boolean))log.exact=false
+          if(log.mode==='no-hash')test(s.delta.slice(0,4).some(Boolean),'Zeroed terrain hash did not change the image')
           if(log.mode==='no-material'){
             for(let j=0;j<mask.length;j++){
               if(mask[j]>0&&log.packets.includes(mask[j]-1))
