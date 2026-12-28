@@ -504,7 +504,7 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   new Shoulder(stone)
   new PortFinish(stone, 'deck', flux)
   stone.diffuseTexture = diffuse
-  new InkPaint(stone, scene, marking, 0.3)
+  new InkPaint(stone, scene, marking, 0.3, 'runway')
   stone.specularPower = 49
   stone.specularColor = new Color3(0.112, 0.093, 0.072)
   stone.zOffset = -1.26

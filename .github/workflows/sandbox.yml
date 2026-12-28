@@ -1,4 +1,4 @@
-name: Capital kerbprobeplate study
+name: Capital kerbrubber study
 on:
   workflow_dispatch:
 permissions:
@@ -56,13 +56,13 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node tools/capital/dispatch/enamel.mjs seatplan/live.json 2>&1 |tee enamel.txt
+          THEMES=$name node tools/capital/dispatch/paintbound.mjs seatplan/live.json 2>&1 |tee paintbound.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbprobeplate-${{ matrix.mission }}
+          name: kerbrubber-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            enamel.jpg
-            enamel.json
+            *.jpg
+            *.json
