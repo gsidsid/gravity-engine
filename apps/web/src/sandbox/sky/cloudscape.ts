@@ -909,7 +909,11 @@ void reconstruct(){
   // of the nearest bank in this neighbourhood as the eye moves.
   if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
   light=mix(light,kept,share);
-  beside=mix(beside,there,share*agree);
+  // In orbit the other channels are ice cover and sunlight at sea
+  // level. Neither follows the depth of the nearest cloud. Refresh
+  // them with the distance as the lens moves, or old shadows end in
+  // rectangles wherever the neighbouring bank gives way to clear sky.
+  beside=mix(beside,there,veiled>.5?share*agree:carry);
   far_*=max(0.,1.-light.a-veiled*beside.g);
   beside.r=far_.x;
   if(veiled>.5)beside.b=far_.y;

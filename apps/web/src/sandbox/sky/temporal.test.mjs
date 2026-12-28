@@ -85,7 +85,7 @@ if (process.argv.includes('--gpu'))
             gl.activeTexture(gl.TEXTURE0 + unit)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-            const values = new Uint8Array(pixels.flatMap(([r, a, b = 0]) => [r, 0, b, a]))
+            const values = new Uint8Array(pixels.flatMap(([r, a, b = 0, g = 0]) => [r, g, b, a]))
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, pixels.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, values)
           }
           const depths = (step) => draw(step, false).filter((_, i) => !(i % 2))
@@ -108,6 +108,20 @@ if (process.argv.includes('--gpu'))
           row(2, [0, 0], [8, 0])
           row(3, [32, 255])
           const rim = first(-0.094)
+          // After a zoom, a clear ray sees the same ice veil and light
+          // at sea level whether its neighbour contains cloud or not.
+          function shade(step, neighbour) {
+            row(0, [0, 255], [0, neighbour])
+            row(1, [0, 255])
+            row(2, [0, 0, 164, 8], [8, 0, 164, 8])
+            row(3, [0, 0, 72, 40])
+            draw(step, false)
+            const pixel = new Uint8Array(4)
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+            return [pixel[1], pixel[2]]
+          }
+          const shadeAtRim = [0, 0.00005, 0.0001, 0.008, -0.008].map((step) => shade(step, 0))
+          const openSky = shade(0.008, 255)
           // Across a fractional texel, the bilinear depth weight differs
           // from the sharp colour weight. The bank itself is flat.
           row(0, [0, 127])
@@ -180,6 +194,8 @@ if (process.argv.includes('--gpu'))
             return 255 - pixel[3]
           }
           return {
+            shadeAtRim,
+            openSky,
             sideways,
             exit,
             sideClear: cross(exit, clear, -20, 92),
@@ -221,6 +237,11 @@ if (process.argv.includes('--gpu'))
         assert.equal(rows.ascending[i], 32)
       }
       assert.equal(rows.rim[0], 4)
+      assert.deepEqual(rows.openSky, [8, 164])
+      const [fixed, halfway, ...moved] = rows.shadeAtRim
+      assert.deepEqual(fixed, [24, 118])
+      assert.deepEqual(halfway, [16, 141])
+      for (const shade of moved) assert.deepEqual(shade, rows.openSky)
       assert.ok(Math.abs(rows.rim[1] - 128) <= 1)
       assert.ok(rows.flat[1] > 96)
       assert.ok(Math.abs(2 * rows.flat[0] - rows.flat[1]) <= 1)
