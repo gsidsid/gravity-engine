@@ -13,7 +13,7 @@ function usedMetal(b:Site,x:number,floor:boolean,stock:boolean,side:number){
   const phase=b.id*8.167+side*.61
   const cap=(v:number)=>Math.max(0,Math.min(1,v))
   const out:[number,number,number]=[0,0,0]
-  t.vertex=(p,n,m,u,v,a)=>{
+  t.vertex=(p,n,m,u,v)=>{
     const d=(p[0]-x)*(floor?1:side)
     const y=floor?p[2]*2.715+.179:p[1]
     const grit=Math.sin(phase+d*66.3+y*14.72)*.193+Math.sin(phase+4.125-d*14.17+y*48.69)*.126
@@ -29,7 +29,7 @@ function usedMetal(b:Site,x:number,floor:boolean,stock:boolean,side:number){
     out[0]=rgb
     out[1]=Math.max(.161,Math.min(.911,.397+muck*.454-.216*scuff))
     out[2]=m[2]
-    return b.t.vertex(p,n,out,u,v,a)
+    return b.t.vertex(p,n,out,u,v)
   }
   return t
 }

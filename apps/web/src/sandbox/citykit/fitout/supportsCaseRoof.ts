@@ -10,7 +10,7 @@ export function shelter(a:Fabrication){
     box(b.p.flank,0,y,.092,w+.034,.282,.247)
     for(const s of hands){
       const q=x+s*size*.328
-      box(gun,q,y+.017,.209,.217,.468,.389)
+      box(gun,q,y+.017,.173,.217,.468,.389)
       if(fine)box(steel,q,y+.241,.164,.367,.101,.321)
     }
     return
@@ -50,7 +50,7 @@ function collector(a:Fabrication){
   const q=hand*(run-.181)
   t.pipe(brass,at(q,4.464,.219),at(q,4.464,d-.177),.068,8)
   box(gun,q,4.527,.223,.219,.284,.514)
-  box(steel,q,4.511,d-.271,.174,.241,.289)
+  box(steel,q,4.511,d-.248,.174,.241,.289)
 }
 
 // Boxed warm return with twin recessed intakes. Intake slots and
@@ -98,6 +98,6 @@ function shade(a:Fabrication){
     box(b.light,x,4.389,d*.486,.121,.076,d*.602)
     const q=s*w*.433
     box(iron,q,4.665,d-.303,.359,.554,.374)
-    box(seal,q,4.653,d-.141,.267,.346,.098)
+    box(seal,q,4.67,d-.141,.267,.346,.098)
   }
 }

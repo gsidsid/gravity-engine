@@ -66,13 +66,9 @@ for(const theme of themes)for(const detail of levels)for(let i=0;i<12;i++){
       flags.add(tag+' outside '+ref(p)+' '+fmt(p.low)+' '+fmt(p.high))
     for(const hit of skins(g,parts))flags.add(tag+' overlap '+hit)
     const face=z+(d===2?.027:.014)
-    // A printed sign at middle distance is a zero-thickness decal. At
-    // pedestrian distance every single metal letter must touch its case.
-    for(const group of islands(g,parts)){
-      const print=!inside&&d===1&&group.every(p=>p.method==='face'&&
-        Math.abs(p.low[2]-face)<1e-5&&Math.abs(p.high[2]-face)<1e-5&&g.finish[2*p.start+1]===70)
-      if(!print)flags.add(tag+' loose '+group.length+' '+group.slice(0,4).map(ref).join(' '))
-    }
+    // No decal exceptions. Every rolled edge must contact its host.
+    for(const group of islands(g,parts))
+      flags.add(tag+' loose '+group.length+' '+group.slice(0,4).map(ref).join(' '))
     const letters=[]
     for(let j=0;j<g.idx.length;j+=3){
       const ids=g.idx.slice(j,j+3),[a,b,c]=ids.map(k=>at(g.pos,k))

@@ -1,4 +1,4 @@
-name: Capital mountings study
+name: Capital silkscreen study
 on:
   workflow_dispatch:
 permissions:
@@ -50,11 +50,11 @@ jobs:
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in shopSigns supports streetentries gatehall streetLifts fitoutGlass;do
-           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -5 $i.txt;touch problems; }
-           tail -1 $i.txt
+           for i in shopSigns marketSigns streetentries streetLifts;do
+           THEMES=$name node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -10 $i.txt; touch collisions; }
+           tail -2 $i.txt
           done
-          test ! -f problems
+          test ! -f collisions
       - name: Homes
         if: success() || failure()
         shell: bash
@@ -62,11 +62,21 @@ jobs:
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            HOMES=all LIFTS=0 THEMES=$name node tools/capital/dispatch/streetentries.mjs >home.txt 2>&1 || { tail -12 home.txt;exit 1; }
           tail -1 home.txt
-      - name: Survey
+      - name: Columns
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/neonlens.mjs --survey seatplan/live.json neon.json 2>&1 |tee neon.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/supports.mjs seatplan/live.json seatplan/alternate.json >supports.txt 2>&1 || { tail -7 supports.txt; exit 1; }
+          tail -3 supports.txt
+      - name: Light
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1 | tee edition.txt
+          fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -75,8 +85,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mountings-${{ matrix.mission }}
+          name: silkscreen-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            neon.json
+            supports-*.json
+            edition.jpg

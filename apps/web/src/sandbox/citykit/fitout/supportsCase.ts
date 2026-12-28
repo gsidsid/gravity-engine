@@ -39,12 +39,12 @@ export function nameCase(b:Site,u:number,w:number,hand:number,tenant:Unit,
   const {box}=tools
   const job={...tools,...plan,b,trim,sign}
   shelter(job)
-  // Cast the face into a real recess. The pressed lettering on the
-  // nearest model keys fourteen millimetres into its backing plate.
+  // Both street models carry real rolled edges. The nearest face
+  // stands 27 mm proud, keyed 14 mm into the backing plate.
   box(kind==='dispenser'?porcelain:trim,x,y,z-.217,size,height,.307)
   box(kind==='stall'?gun:b.p.dark,x,y,z-.058,size-.171,height-.136,.116)
   if(b.fine||!inside)
-    inscription(b.g,name,[u+x,y,z+(b.fine?.027:.014)],size-.738,type,sign,b.fine,true)
+    inscription(b.g,name,[u+x,y,z+(b.fine?.027:.014)],size-.738,type,sign,true,true)
   else box(sign,x,y,z+.004,size*.571,.111,.028)
   if(kind==='theatre')theatre(job)
   else if(kind==='hoist')hoist(job)

@@ -2,7 +2,7 @@ import { tile } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, Y, X, Z } from '../../vessel/geometry'
 import { type Yard, sides, ink, rib, zinc } from '../../urban/admiralty/works'
-import { inscription } from '../../urban/estates/front'
+import { marketBay, marketCase, type Use } from '../fitout/supportsMarket.ts'
 import { intake, pad, screw, slab, weld } from '../fabric/armour'
 import { amber, oxide, service, shoe, slate, warm } from './lockwork'
 
@@ -14,16 +14,6 @@ const ivory=metal.ceramic(0xd9d1bd)
 const glass=metal.glass(0x233138)
 const green=metal.enamel(0x23483c)
 const brass=metal.turned(0xae8b59)
-type Use='deli'|'post'|'supply'|'nursery'|'mill'|'radio'
-function use(word:string):Use{
-  if(/PARCELS|POST|OWLET|OWLS/.test(word))return 'post'
-  if(/FLORA|VINE|CLOVER|SPROUT|FIG AND FIR|ROOT/.test(word))return 'nursery'
-  if(/KNOT|HEARTH|FINCH|SWIFT/.test(word))return 'mill'
-  if(/COVE|LOUPE|RELAY|FERRY/.test(word))return 'radio'
-  if(/KEEL|ROOFTOP|STUDIO|OPAL/.test(word))return 'supply'
-  return 'deli'
-}
-
 // The back of a live market stand is a working elevation. Trays, cable
 // spools and the locker noses meet a common cargo sill at 1.04 metres.
 function displays(d:Yard,x:number,role:Use,s:number,span:number) {
@@ -187,14 +177,11 @@ function returns(d:Yard,s:number,a:number,b:number,line:string,index:number) {
 }
 
 export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:string) {
-  const {box,mid,fine,t}=d
-  const role=use(word)
-  const start=4.589,end=u-2.963
-  const w=Math.min((end-start)*.526,role==='post'?7.337:role==='deli'?9.83:8.362)
-  const x=s*(start+w*.5)
+  const {box,fine,t}=d
+  const bay=marketBay(d.ice?'ice':d.dry?'badlands':'alpine',s,u,word)
+  const {role,start,end,w,x}=bay
   const leg=w*.5-.293
   const depth=role==='post'?1.223:d.dry?1.986:1.49
-  const wood=role==='mill'?sage:role==='post'?rib:d.dry?oxide:d.ice?d.hull:green
   const width=u-entryEdge
   box(slate,s*(entryEdge+width*.5),2.531,-.021,width,5.062,.301)
   returns(d,s,start+w+.184,end,line,index)
@@ -208,39 +195,10 @@ export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:
       for(let j=0;j<3;j++)screw(d,a,1.057+j*.486,depth+.117,.016)
     }
   }
-  // Weather-specific optical mount. In the north the name sits in
-  // the air curtain. Over hot streets it is suspended below a shade
-  // bank. In the wet district a short blade marks the cashier's end.
-  const along=d.ice?-.137*s:d.dry?.673*s:-.951*s
-  const reach=d.ice?1.154:d.dry?1.874:1.559
-  const h=d.ice?4.194:d.dry?3.658:3.766
-  const length=d.ice?w-.968:d.dry?w-1.773:w-2.359
-  const a=x+along
-  pad(d,x,.865,w,1.936,3.217,3.397,.172,wood,.039)
-  pad(d,x,1.053,w-.112,2.204,4.676,4.866,.184,d.lip,.071)
-  if(d.dry) {
-    for(let i=0;i<5;i++)box(i===4?d.feature:oxide,x,4.331+.04*i,.478+i*.467,w-.493,.294,.196)
-    for(const q of sides)
-      t.beam(d.lip,xPoint(x+q*leg,4.337,.091),xPoint(x+q*leg,4.337,2.384),.095,.084)
-  } else if(d.ice){
-    box(ink,x,3.948,.662,w-.33,1.226,1.421)
-    for(const q of sides)box(d.alum,x+q*leg,3.989,1.087,.517,1.467,1.551,.043)
-    for(let i=0;i<3;i++)box(weld,x,3.534+.098*i,1.384,w-.818,.046,.172)
-  } else {
-    box(weld,x,4.343,.371,w-.316,.712,.772)
-    for(let i=0;i<4;i++)
-      box(wood,x,4.097+i*.124,.729,w-.584,.083,.227)
-  }
-  const writeZ=d.ice?1.448:reach+.137
-  slab(d,[a,h,length,.724,[.072,.143,.174,.066]],reach-.176,writeZ,wood,.022,d.lip)
-  for(const q of sides)
-    box(zinc,a+(length*.5-.278)*q,4.01,reach-.044,.095,1.422,.174)
-  inscription(d.g,word,[a,h,writeZ+.029],length-.447,.485,warm,true,true)
-  if(mid)box(warm,x,3.213,1.683,w-1.15,.034,.081)
+  marketCase(d,bay)
   if(fine&&role==='supply') {
     service(d,x+leg*s,1.886,depth+.118,.367,.638,d.spine)
     t.pipe(zinc,[x+leg*s,1.371,depth+.113],[x+leg*s,1.618,depth+.113],.034,7)
   }
 }
 const entryEdge=4.452
-const xPoint=(x:number,y:number,z:number):V=>[x,y,z]
