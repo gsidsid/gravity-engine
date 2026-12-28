@@ -104,6 +104,23 @@ if (process.argv.includes('--gpu'))
           const clear = draw(1, 0, true, 9000, 1)
           return { cover, sea, farSea, sky, absent, thin, clear }
         })
+        // Isolate the high layer. A foreground surface must get exactly its
+        // original colour even when zooming past the 80 m near cutoff.
+        input('cloudLight', 1, [0.28 * 0.724, 0.28 * 0.812, 0.28 * 0.929, 0.72])
+        input('cloudAway', 2, [0, 0.28, 0, 0])
+        rows.ahead = [78, 82, 96, 110, 190, 850, 4300, 12000].map((m) => draw(1, 9, true, m, 0, 34))
+        rows.ridge = draw(0, 1, true, 2300, 0, 13)
+        rows.through = [1400, 1800, 2100, 2450, 2800, 3300, 4400].map((m) => draw(1, 10, true, m, 0, 12))
+        // A shallow view does not descend as far as a vertical one. The
+        // second ray turns at 10.25 km on the 1000 km radius globe.
+        const down = (y, m, km) => {
+          const x = Math.sqrt(1 - y * y)
+          gl.uniformMatrix4fv(at('observer'), false, [1, 0, 0, 0, 0, x, -y, 0, 0, y, x, 0, 0, 0, 0, 1])
+          return draw(1, 9, true, m, 0, km)
+        }
+        rows.oblique = down(0.25, 4400, 12)
+        rows.tangent = down(0.05, 56000, 11.5)
+        rows.beyond = down(0.5, 8200, 12)
         return rows
       }, cloudsOverShader)
 
@@ -126,6 +143,17 @@ if (process.argv.includes('--gpu'))
       close(rows.sky, [31, 56, 79])
       close(rows.close, rows.sky)
       close(rows.ship, rows.near)
+      for (const pixel of [...rows.ahead, rows.ridge, rows.oblique, rows.tangent, rows.through[0]]) {
+        assert.deepEqual(pixel, rows.sky, 'high ice painted over a nearer surface')
+      }
+      const fullIce = [0.724, 0.812, 0.929].map((v, i) => 0.72 * rows.sky[i] + 0.28 * Math.min(255, adopt(Math.sqrt(v))))
+      close(rows.through.at(-1), fullIce)
+      close(rows.beyond, fullIce)
+      for (let i = 1; i < rows.through.length; ++i) {
+        const previous = rows.through[i - 1][0]
+        const now = rows.through[i][0]
+        assert.ok(now >= previous && now - previous < (fullIce[0] - rows.sky[0]) * 0.48, 'jump in the ice column')
+      }
       close(
         rows.belowIce,
         [0.03, 0.04, 0.05].map((x, i) => 0.7 * rows.sky[i] + 0.3 * adopt(Math.sqrt(x / 0.3))),

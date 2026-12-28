@@ -778,14 +778,14 @@ void main(){
         // Both depths see the same cloud and high ice as the sky. Blend
         // in the light units of the target before the final film response.
         vec3 ice=iceLight(sunward.y);
-        float above=aboveIce(aloft);
+        float up=ray.y*.001/km;
         if(share>0.){
-          vec4 seen=cloudOnto(bank,far,ice,ray.y,above,land);
+          vec4 seen=cloudOnto(bank,far,ice,up,aloft,land);
           float body=1.-seen.a;
           if(body>=.004)planet=mix(planet,adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
         }
         if(share<1.){
-          vec4 seen=cloudOnto(bank,far,ice,ray.y,above,km);
+          vec4 seen=cloudOnto(bank,far,ice,up,aloft,km);
           float body=1.-seen.a;
           if(body>=.004){
             alpha=(1.-share)*body;
