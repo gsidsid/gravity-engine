@@ -13,7 +13,7 @@ import { lines, localPoint, pointOn } from './lines'
 import { airport } from './arterial'
 import { junctions } from './highway'
 import { galleryCentre, r2Platform } from './r2Art'
-import { sections } from './survey'
+import { approachPlan } from './approach'
 
 export type Stock=(distance:number)=>Prototype
 type Draw=(g:Works,detail:number)=>void
@@ -23,12 +23,19 @@ export function supplies(streets:Streets) {
     let stock=inventory.get(name)
     if(stock)return stock
     const get=(level:number)=>streets.part('Interurban '+name+'/'+level,g=>draw(g,level),transient||level>0)
-    const base=get(0)
-    let detail:Prototype|undefined,middle:Prototype|undefined
-    stock=(d:number)=>{
-      if(d<228&&streets.request(detail??=get(2),d+20))return detail
-      if(d<1510&&streets.request(middle??=get(1),d))return middle
-      return base
+    const base=transient?undefined:get(0)
+    // The street pool disposes unused transient meshes. Resolve by key
+    // on a return visit, including the most detailed bridge subassemblies.
+    stock=(distance:number)=>{
+      if(distance<286){
+        const near=get(2)
+        if(streets.request(near,distance+20))return near
+      }
+      if(distance<1830){
+        const medium=get(1)
+        if(streets.request(medium,distance))return medium
+      }
+      return base??get(0)
     }
     inventory.set(name,stock)
     return stock
@@ -42,8 +49,11 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
   const install=junctions(motorway,theme,streets,stock)
   const services=[...lines(city),...motorway.roads].map(line=>{
     const {dx,dz,length,mode,profile,level}=line
-    const deck=stock('chord '+mode,(g,l)=>interline(g,theme,l,mode))
-    const path=sections(line)
+    const path=approachPlan(line).course.map(p=>{
+      const wear=mode===3?0:p.wearing
+      const deck=stock('chord '+mode+'/'+wear,(g,l)=>interline(g,theme,l,mode,wear))
+      return {...p,deck}
+    })
     const terminals=line.from<0?[]:[0,1].map(end=>{
       const [x,y,z]=pointOn(line,end*length)
       const w=city.wards[end?line.to:line.from]
@@ -65,11 +75,11 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       const bent=stock('bearing '+mode+'/'+height,(g,l)=>interlinePier(g,theme,l,mode,height))
       return {x,y,z,bent,height}
     })
-    return {line,dx,dz,deck,path,terminals,supports}
+    return {line,dx,dz,path,terminals,supports}
   })
   return (eye:Eye)=>{
     install(eye)
-    for(const {line,dx,dz,deck,path,terminals,supports} of services){
+    for(const {line,dx,dz,path,terminals,supports} of services){
       const {x,z,length}=line
       const relative=(eye.x-x)*dx+(eye.z-z)*dz
       const nearest=Math.max(0,Math.min(length,relative))
@@ -100,7 +110,7 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
         // Only the longitudinal basis inclines. Vertical cuts keep both
         // rail heads, the box girder and the road sealed at grade changes.
         matrix[1]=p.rise/64
-        streets.add(deck(d),matrix)
+        streets.add(p.deck(d),matrix)
       }
     }
   }

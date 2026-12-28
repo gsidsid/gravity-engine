@@ -3,65 +3,19 @@ import { metal } from '../../port/metalwork'
 import type { PortTheme } from '../../berths/reserve'
 import { type Yard, ink, rib, ruby, yard, zinc } from '../../urban/admiralty/works'
 import { type V, type Axes, Y } from '../../vessel/geometry'
-import { cast, intake, lamp, legend, pad, slab } from '../fabric/armour'
-import { inland, returnWall } from '../harbours/reveal'
-import { hands, steel, rim } from '../interline/section'
+import { cast, lamp, legend, pad, slab } from '../fabric/armour'
+import { returnWall } from '../harbours/reveal'
+import { hands, steel } from '../interline/section'
 import { type Arm, type Gate } from './interlock.ts'
 import { head } from './interlockDeck.ts'
 import { animated, line, pitch, signals as fixtures } from './rampAspects.ts'
 import { paving } from './interlockPaving'
+import { gallery } from './interlockGallery'
 
 const green=metal.optic(0x70e8a6)
 const letters=metal.ceramic(0xe8ebdb)
 
-// Occupied switch room and two pressure galleries within the truss.
-// A stepped upper plate bears on the underside of the finished pavement.
-// All inhabited spaces are level while the approach itself is graded.
-function gallery(d:Yard,arm:Arm){
-  const {box,t,mid,fine}=d,x=64*arm.s
-  pad(d,x,0,59.12,25.84,-3.298,-1.391,2.12,d.spine,.36)
-  pad(d,x,0,51.67,16.49,-8.793,-2.961,1.79,d.hull,.28)
-  pad(d,x,0,57.71,25.291,-10.13,-8.59,1.77,d.service,.39)
-  for(const s of hands){
-    const side=s>0?d:inland(d,2*x,0)
-    const z=s*11.7
-    side.box(ink,x,-5.912,8.374,43.14,3.764,.451)
-    for(let j=0;j<6;j++){
-      const u=x+(j-2.5)*7
-      if((j===1&&d.dry)||(j===4&&d.ice)){
-        intake(side,u,-5.912,8.594,6.227,3.32,5)
-      }else{
-        side.box(j%2?d.sheen:d.glass,u,-5.91,8.638,6.391,2.83,.217)
-        if(mid){
-          side.box(steel,u,-5.88,8.825,.16,3.114,.349)
-          side.box(d.lip,u,-7.316,8.863,6.651,.26,.72)
-          if(fine)side.box(d.fire,u,-4.394,8.803,5.726,.113,.529)
-        }
-      }
-    }
-    for(let j=0;j<8;j++){
-      const left=x-27.2+6.8*j,even=j%2===0
-      t.beam(j%3?d.lip:d.feature,[left+.373,even?-9.071:-2.923,z],
-        [left+6.427,even?-2.923:-9.071,z],.792,.735,mid?.119:0)
-      if(even){
-        const u=left+6.8
-        box(cast,u,-3.132,z,2.016,1.323,1.684,mid?.169:0)
-        if(mid)t.pipe(rim,[u,-3.187,z+s*.703],[u,-3.187,z+s*1.096],.394,8)
-      }
-    }
-    for(let j=-2;j<=2;j++){
-      const u=x+13.6*j
-      box(cast,u,-8.92,z,2.19,1.472,1.68,mid?.193:0)
-      if(!mid)continue
-      t.pipe(zinc,[u,-8.879,z+s*.638],[u,-8.879,z+s*1.029],.414,10)
-      if(fine)t.pipe(rib,[u,-8.879,z+s*.936],[u,-8.879,z+s*1.171],.224,6)
-    }
-    const end=returnWall(d,x+s*25.835,0,s)
-    intake(end,0,-5.912,0,10.417,3.413,6)
-    box(rib,x,-9.976,s*6.734,52.87,.682,1.739)
-    box(d.light,x,-10.243,s*6.734,50.31,.298,.741)
-  }
-}
+
 
 function aspect(d:Yard,base:V,dx:number,dz:number,go?:boolean){
   const {t,mid,fine}=d,[x,y,z]=base
@@ -125,20 +79,7 @@ function board(d:Yard,x:number,text:'PORT'|'CITY'|'RING',turn:number){
 }
 
 function gantry(d:Yard,gate:Gate,a:Arm){
-  const {box,mid,fine,t}=d,x=head*a.s
-  for(const s of hands){
-    const z=14.797*s
-    box(d.service,x,3.824,z,1.482,7.212,1.494,mid?.187:0)
-    box(steel,x,1.764,z,2.495,1.708,1.779,mid?.16:0)
-    if(mid){
-      box(rib,x,4.702,z+.739*s,.882,3.51,.427)
-      box(d.feature,x,4.067,z+.948*s,.411,1.883,.216)
-      if(fine)for(const u of hands)t.pipe(rim,[x+u*.802,1.732,z+.719*s],[x+u*.802,1.732,z+1.023*s],.173,8)
-    }
-  }
-  box(cast,x,7.135,0,1.272,1.377,31.781,mid?.142:0)
-  box(d.lip,x,9.973,0,1.747,1.167,31.593,mid?.116:0)
-  for(let i=-3;i<=3;i++)box(steel,x,8.59,i*4.189,.843,2.412,.717)
+  const x=head*a.s
   board(returnWall(d,x,0,a.s),7.093,gate.arms.length===1?'RING':a.s<0?'CITY':'PORT',-a.s*Math.sign(gate.tz))
   board(returnWall(d,x,0,a.s>0?-1:1),7.093,a.s<0?'PORT':'CITY',0)
 }

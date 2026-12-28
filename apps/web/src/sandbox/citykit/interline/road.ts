@@ -1,6 +1,8 @@
 import type { Works } from '../../port/kit'
+import { crashRail } from './crashRail'
+import { course } from './roadbed'
 import { metal } from '../../port/metalwork'
-import { type Drawing, ash, boot, ochre, reflector, rim, rubber, span, steel, tar, tie } from './section'
+import { type Drawing, ash, boot, ochre, reflector, rim, span, steel, tar, tie } from './section'
 
 const slag = metal.asphalt(0x514740)
 const fines = metal.wheelpath(0x403b38)
@@ -10,10 +12,10 @@ const pale = metal.stripe(0xb3a78d)
 
 // Inlaid wear follows the real axle spacing. A pair of adjoining worn
 // Copper panels have different coverage, with a single return at X=±32.
-function wearing(d: Drawing, narrow: boolean) {
-  const { top, mid, fine, side } = d
+function wearing(d: Drawing, narrow: boolean, wear: number) {
+  const { top, fine, side } = d
   const road = narrow ? slag : tar
-  const load = narrow ? fines : rubber
+  const load = fines
   const toe = narrow ? 6.81 : 14.2
   let edge = narrow ? 0 : 1.24
   const band = (to: number, coat = road) => {
@@ -42,21 +44,18 @@ function wearing(d: Drawing, narrow: boolean) {
   }
   if (narrow) wheel(3.35)
   else {
-    wheel(4.5)
-    if (mid) {
-      band(7.116)
-      let x = -span
-      for (const c of [-24, -8, 8, 24]) {
-        top(edge, 7.284, road, x, c - 2.548)
-        top(edge, 7.284, ash, c - 2.548, c + 2.548)
-        x = c + 2.548
-      }
-      top(edge, 7.284, road, x, span)
-      edge = 7.284
+    course(d,wear,0)
+    let x=-span
+    for(const c of [-24,-8,8,24]){
+      top(7.116,7.284,road,x,c-2.548)
+      top(7.116,7.284,ash,c-2.548,c+2.548)
+      x=c+2.548
     }
-    wheel(9.9)
+    top(7.116,7.284,road,x,span)
+    course(d,wear,1)
+    edge=12.562
   }
-  band(toe - (narrow ? .888 : 1.638))
+  if(narrow)band(toe-.888)
   band(edge + .197, narrow ? pale : ash)
   if (fine) {
     band(toe - .463)
@@ -77,7 +76,7 @@ function wearing(d: Drawing, narrow: boolean) {
   band(toe)
 }
 
-export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean) {
+export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean, wear=0) {
   const { t, run, p, mid, fine, side, dry, cold } = d
   const toe = narrow ? 6.81 : 14.2
   const wall = narrow ? 7.912 : 15.636
@@ -87,7 +86,7 @@ export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean) {
     if (!narrow)
       run(0, 1.213, [.715, 1.213, steel], [.881, 1.047, p.frame],
         [1.094, .146, p.rib], [1.24, 0, p.frame])
-    wearing(d, narrow)
+    wearing(d, narrow, wear)
     // A steel crash shoe, deep vertical face and replaceable top coping.
     run(toe, 0, [toe + .257, .257, finish], [toe + .427, .748, p.rib],
       [toe + .427, height - .134, narrow ? patina : p.flank],
@@ -109,6 +108,7 @@ export function road(g: Works, d: Drawing, narrow: boolean, hanging: boolean) {
       [9.93, -4.71, p.frame], [9.93, -6.901, p.rib], [9.247, -7.584, steel],
       [5.815, -7.584, p.dark], [4.678, -6.447, p.frame], [0, -6.447, tie])
   }
+  crashRail(d, wall, height, narrow)
   if (!mid) return
   // An open-backed service rail sits in the shadow of the edge girder.
   // The passive shoulder reflectors stay visible in the headlights.

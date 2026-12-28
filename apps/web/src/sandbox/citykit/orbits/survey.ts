@@ -165,7 +165,7 @@ export function* orbitBoxes(city:Capital,range?:Range):Generator<{box:StationBox
   const {loops}=orbits(city)
   for(const gate of radialGates(city,loops)){
     if(range&&Math.max(Math.abs(range.x-gate.x),Math.abs(range.z-gate.z))>range.radius+103)continue
-    yield* apronBoxes(gate)
+    yield* apronBoxes(gate,city.gate?.[6])
   }
   for(const loop of loops){
     for(const {a,b} of loop.spans){

@@ -8,10 +8,10 @@ import { gallery } from './gallery'
  * roadway or standalone rail head is Y=0. Modes 1, 2 and 3 respectively
  * carry a trunk, a trunk over a metro and the two-lane service road.
  * Mode 4 places only the same metro gallery on the upper datum. */
-export function interline(g: Works, theme: PortTheme, detail: number, mode: number) {
+export function interline(g: Works, theme: PortTheme, detail: number, mode: number, wear=0) {
   for (const hand of hands) {
     const d = drawing(g, theme, detail, hand)
-    if (mode !== 4) road(g, d, mode === 3, mode === 2)
+    if (mode !== 4) road(g, d, mode === 3, mode === 2, wear)
     if (mode === 2 || mode === 4) gallery(d, mode === 2)
   }
 }

@@ -1,4 +1,4 @@
-name: Capital pistons study
+name: Capital guardworks study
 on:
   workflow_dispatch:
 permissions:
@@ -45,28 +45,43 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Bodies
+      - name: Kerbs
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/fleetcheck.mjs >fleetcheck.txt 2>&1;tail -4 fleetcheck.txt
-          THEMES=$name STRICT=0 node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
-      - name: Web
+          
+          THEMES=$name STRICT=0 node tools/capital/dispatch/curbs.mjs >curbs.txt 2>&1;tail -3 curbs.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/roadbench.mjs >roadbench.txt 2>&1;tail -2 roadbench.txt
+      - name: Structures
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs seatplan/live.json seatplan/alternate.json >stay.txt 2>&1;tail -3 stay.txt
+          THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs >limits.txt 2>&1;tail -1 limits.txt
+      - name: Tower
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          
+          for i in atrium landing interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
       - name: Heads
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
+      - name: Web
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pistons-${{ matrix.mission }}
+          name: guardworks-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

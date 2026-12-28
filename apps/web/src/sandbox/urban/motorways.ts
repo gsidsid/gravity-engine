@@ -8,6 +8,7 @@ import type { Capital } from './chart'
 import { fall, footing, spring } from './motorways/section'
 import { route, departures, registration, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
+import { workSide } from '../citykit/mobility/ordinary'
 import { deck } from './motorways/deck'
 import { gantry, gate, leaf } from './motorways/gates'
 import { tendon, web } from './motorways/tendon'
@@ -46,6 +47,8 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   }
   const lights = roadLighting(city, streets, stock)
   const orbital = expressLoops(city, theme, streets, stock, lights.cap)
+  const leftRepair = stock('work left', (g,t,l) => deck(g,t,l,0,-1))
+  const rightRepair = stock('work right', (g,t,l) => deck(g,t,l,0,1))
   const plus = stock('merge right', (g,t,l) => deck(g,t,l,1))
   const minus = stock('merge left', (g,t,l) => deck(g,t,l,-1))
   const upper = stock('loading floor', threshold)
@@ -221,7 +224,9 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           const scale = (1 - (cutStart+cutEnd)/span)/36
           matrix[0] = east * scale
           matrix[2] = south * scale
-          const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) : girder
+          const repair = !mouth && !cutStart && !cutEnd && !distant ? workSide(road[0][3],i,k,n,span) : 0
+          const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) :
+            repair > 0 ? rightRepair : repair < 0 ? leftRepair : girder
           streets.add(module(range),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run

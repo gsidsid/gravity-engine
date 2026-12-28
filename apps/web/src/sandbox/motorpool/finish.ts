@@ -69,21 +69,33 @@ export const finish = String.raw`
         // Side and end panes use the same body datum across the mullions.
         // The two fixed works-yard placements may already be in a larger
         // Works assembly. Use their own pane coordinates in that case.
-        vec3 transmitted=vec3(.065,.103,.117)+vec3(.07,.064,.049)*(1.-q.y);
+        // The deferred Glazing plugin supplies the actual solar angle to
+        // PortMetal, including thin instances. Forward uses its own sun.
+        #ifdef LUMEN
+          float roadDay=smoothstep(-.109,.183,paneSun.y);
+        #else
+          float roadDay=portStar.w>.5?smoothstep(-.109,.183,portStar.y):1.;
+        #endif
+        bool lineBus=cabKey>=3.&&cabKey<4.;
+        float cabinNight=1.-roadDay;
+        glazing*=mix(vec3(.268,.319,.377),vec3(1.),roadDay);
+        vec3 transmitted=(vec3(.065,.103,.117)+vec3(.07,.064,.049)*(1.-q.y))*(.43+.57*roadDay);
+        if(lineBus)transmitted+=vec3(.149,.154,.131)*cabinNight;
         float reach=1.-smoothstep(.042,.24,pixel);
         #ifdef MOTOR_TRACTION
         if(reach>0.){
           // Sash, head, half width, cabin offset. The second vector
           // is rear/front extent, seat station and seat half-spacing.
-          // Stations match bodyworkCab, cab fittings and the two camp cabs.
+          // The end stations are measured halfway up the new raked
+          // windscreens. Keep original camp chassis slots 6 and 7.
           int job=int(floor(cabKey));
-          vec4 frame=vec4(.776,1.311,.776,0.);
-          vec4 cabin=vec4(-1.62,.99,.11,.337);
-          if(job==1){frame=vec4(.933,2.136,.843,0.);cabin=vec4(.11,1.77,.34,.15);}
-          if(job==2){frame=vec4(1.09,2.017,.669,-.284);cabin=vec4(.45,2.65,.66,.115);}
-          if(job==3){frame=vec4(.953,2.294,.977,0.);cabin=vec4(-2.57,2.57,1.98,.524);}
-          if(job==4){frame=vec4(.779,1.621,.801,0.);cabin=vec4(-2.08,1.15,.11,.337);}
-          if(job==5){frame=vec4(1.087,2.152,.897,0.);cabin=vec4(.41,2.67,.64,.153);}
+          vec4 frame=vec4(.841,1.328,.739,0.);
+          vec4 cabin=vec4(-1.552,.839,.111,.337);
+          if(job==1){frame=vec4(1.142,2.001,.881,.023);cabin=vec4(.17,1.872,.73,.14);}
+          if(job==2){frame=vec4(1.241,1.956,.638,-.397);cabin=vec4(.81,2.96,1.555,.09);}
+          if(job==3){frame=vec4(.964,2.274,.966,0.);cabin=vec4(-2.346,2.308,1.695,.506);}
+          if(job==4){frame=vec4(.917,1.641,.788,0.);cabin=vec4(-1.935,1.074,.111,.337);}
+          if(job==5){frame=vec4(1.32,2.16,1.021,0.);cabin=vec4(.721,2.988,1.578,.264);}
           if(job==6){frame=vec4(1.238,1.926,.876,0.);cabin=vec4(-.5,1.01,-.159,.394);}
           if(job==7){frame=vec4(1.538,2.614,.973,-.107);cabin=vec4(.37,2.84,.718,.394);}
           bool flank=vDiffuseUV.x<0.;
@@ -109,22 +121,41 @@ export const finish = String.raw`
           float back=1.-smoothstep(-aa,aa,aperture);
           if(!flank&&hand>0.&&job!=0&&job!=3&&job!=4)back=0.;
           if(flank){
-            float stepSize=coach?.765:compact?1.046:1.132;
-            back*=smoothstep(.028,.047+aa,abs(fract(opposite.x/stepSize+.5)-.5));
+            float t=clamp(opposite.y/h,0.,1.);
+            float z=opposite.x+mid;
+            if(coach){
+              float post=min(abs(z),abs(abs(z)-mix(.898,.885,t)));
+              post=min(post,abs(z-mix(1.966,1.741,t)));
+              post=min(post,abs(z-mix(-1.978,-1.894,t)));
+              back*=smoothstep(.037,.057+aa,post);
+            }else if(compact){
+              float jamb=abs(z-mix(-.169,job==4?-.257:-.137,t));
+              if(job==4){
+                // Blank cargo quarter. Its stiffener is lit only by
+                // light from the windscreen and the two passenger doors.
+                back*=smoothstep(-1.235,-1.195+aa,z);
+                jamb=min(jamb,abs(z-mix(.949,.579,t)));
+              }else jamb=min(jamb,abs(z-mix(-1.312,-.814,t)));
+              back*=smoothstep(.027,.052+aa,jamb);
+            }else back*=smoothstep(.028,.047+aa,abs(fract(opposite.x/1.132+.5)-.5));
           }
-          vec3 interior=mix(vec3(.058,.072,.079),vec3(.267,.357,.395),.79*back);
+          vec3 interior=mix(vec3(.058,.072,.079),vec3(.267,.357,.395),.79*back)*(.28+.72*roadDay);
+          float railWash=1.-smoothstep(.04,.579,abs(opposite.y-h+.17));
+          if(coach)interior+=vec3(.329,.314,.248)*(.083+.51*cabinNight)*(.54+railWash);
           // Trace the dashboard and overhead tracks at their own depths.
-          vec2 controls=origin+delta*(flank?frame.z-.14:depth-hand*(len-.49));
+          float controlsZ=compact?(job==4?.657:.554)-mid:len-.49;
+          vec2 controls=origin+delta*(flank?frame.z-.14:depth-hand*controlsZ);
           if(!coach){
-            float lateral=flank?controls.x-len+.49:controls.x+cabin.w;
-            float dash=max(abs(lateral)-.189,abs(controls.y-.206)-.038);
+            float lateral=flank?controls.x-controlsZ:controls.x+cabin.w;
+            float dashY=compact?(job==4?.071:.033):.206;
+            float dash=max(abs(lateral)-.173,abs(controls.y-dashY)-.043);
             interior+=vec3(.119,.34,.329)*(1.-smoothstep(-aa,aa,dash));
           }else{
             vec2 rail=origin+delta*(flank?frame.z-.507:depth-.923);
             float post=flank?abs(abs(rail.x)-.923):abs(rail.x-.507);
             interior=mix(interior,vec3(.315,.294,.237),1.-smoothstep(.015,.027+aa,post));
-            float strip=abs(origin.y+delta.y*depth-h+.058);
-            interior+=vec3(.537,.614,.558)*(1.-smoothstep(.012,.035+aa,strip));
+            float strip=abs(origin.y+delta.y*(depth-.251)-h+.036);
+            interior+=vec3(.67,.662,.531)*(.64+.36*cabinNight)*(1.-smoothstep(.014,.043+aa,strip));
           }
           // Seats and separate headrests are empty. The sight line targets
           // the nearest complete seat, including offset single-seat cabs.
@@ -133,7 +164,10 @@ export const finish = String.raw`
           vec2 chair=origin+delta*chairDepth;
           float acrossSeat=flank?(coach?abs(chair.x):chair.x+mid)-cabin.z:
             (single?chair.x+cabin.w:abs(chair.x)-cabin.w);
-          float shoulder=compact?.362:job>=6?.475:.645;
+          // Upper seat backs and their separate head restraints.
+          if(compact&&flank)acrossSeat=min(abs(acrossSeat+.201),
+            abs(chair.x+mid+(job==4?1.045:.937)));
+          float shoulder=compact?(job==4?.327:.232):job>=6?.475:coach?.516:.645;
           float seat=max(abs(acrossSeat)-(flank?.079:.206),chair.y-shoulder);
           float rest=max(abs(acrossSeat)-(flank?.057:.128),abs(chair.y-shoulder-.069)-.057);
           interior=mix(interior,vec3(.045,.053,.058),1.-smoothstep(-aa,aa,min(seat,rest)));

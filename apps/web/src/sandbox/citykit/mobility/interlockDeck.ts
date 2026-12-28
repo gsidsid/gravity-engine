@@ -69,7 +69,7 @@ function shape(gate:Gate,x:number,z:number,u:number,v:number,low:number,high:num
 
 // Widths are local to the P1 frame. A sloping surface uses short boxes
 // across its width, keeping the tall outer rail out of the turning lane.
-export function* apronBoxes(gate:Gate){
+export function* apronBoxes(gate:Gate,climate=0){
   const widths=[-shoulder,-toe,-9,-6,-3,0,3,6,9,toe,shoulder]
   for(const arm of gate.arms){
     const rows=courses(arm)
@@ -90,8 +90,28 @@ export function* apronBoxes(gate:Gate){
           Math.min(y,h)-1.47,Math.max(y,h)+1.521,(p-x)/length,(q-z)/length)
       }
     }
-    yield shape(gate,arm.s*64,0,29.99,12.97,-10.4,-1.41)
-    yield shape(gate,arm.s*head,0,1.67,15.97,6.4,10.64)
+    yield shape(gate,arm.s*64,0,29.99,12.97,-10.4,-1.38)
+    // All direction plates register against the same plane. The
+    // different brackets and enclosed roofs have independent bounds.
+    const socket=(x:number,z:number,w:number,h:number,lo:number,hi:number)=>
+      shape(gate,x*arm.s,z*arm.s,w,h,lo,hi)
+    yield socket(head,0,1.67,15.97,6.4,10.64)
+    if(climate===2){
+      yield socket(79.137,0,14.802,16.38,8.872,15.44)
+      for(const s of [-1,1])yield socket(79.33,s*15.476,14.49,1.66,.281,12.91)
+    }else if(climate===1){
+      yield socket(head,0,1.31,15.83,10.31,13.59)
+      for(const s of [-1,1]){
+        yield socket(head,s*15.181,2.107,1.57,.334,13.561)
+        yield socket(83.921,s*9.1,9.45,6.49,8.46,11.81)
+        for(const u of [78.123,89.243])yield socket(u,s*14.826,1.277,1.093,.431,10.819)
+      }
+    }else{
+      yield socket(head,14.847,2.179,1.262,.311,18.491)
+      // Cut the cable envelope back above the opposite kerb, leaving
+      // the triangular opening over the light steel end support.
+      for(let j=0;j<6;j++)yield socket(head,-12.5+j*5,.548,2.69,9.41,11.31+j*1.242)
+    }
     for(const s of [-1,1]){
       yield shape(gate,arm.s*head,s*14.864,1.391,.894,-1.52,8.81)
       const [x,y,z]=coursePoint(arm,rows[4],s*shoulder,0,.928)
