@@ -472,7 +472,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   const surface = new StandardMaterial('Apron • reinforced pavement', scene)
   new PortFinish(surface, 'deck', flux)
   surface.diffuseTexture = diffuse
-  new InkPaint(surface, scene, marking)
+  new InkPaint(surface, scene, marking, 0.33, 'runway')
   surface.specularColor = new Color3(0.059, 0.061, 0.067)
   surface.specularPower = 37
   surface.zOffset = -0.68

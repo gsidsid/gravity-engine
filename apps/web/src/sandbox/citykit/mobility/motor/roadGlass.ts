@@ -1,3 +1,5 @@
+import { consoleBox, insulation, outsidePlant } from '../heavy/drawbarOptics.ts'
+
 // The metallic pass already carries local metres in lumenP. For moving
 // road glass alone its second copy can supply a world-oriented offset,
 // measured at the vehicle instead of tens of kilometres from the site.
@@ -118,6 +120,8 @@ const aperture = String.raw`
             float cut=max(max(span.x-crossbar,crossbar-span.y)+.086,
               abs(hit.y-(sash.x+sash.y)*.5)-spanY*.5+(coach?.097:.066));
             float post=2.;
+            float returnWidth=job==1?.178:job==2?.141:.193;
+            if(single)cut=max(cut,max(span.x-crossbar,crossbar-span.y)+returnWidth+.061);
             if(side){
               if(coach){
                 post=min(abs(hit.z),abs(abs(hit.z)-mix(.898,.885,t)));
@@ -139,13 +143,18 @@ const aperture = String.raw`
                   cut=max(cut,mix(-1.513,-.966,t)-hit.z);
                 }
               }else{
-                float jamb=mix(span.x+.149,span.y-.149,.367);
+                float trim=single?returnWidth:.149;
+                float jamb=mix(span.x+trim,span.y-trim,.367);
                 post=abs(hit.z-jamb);
+                if(single)cut=max(cut,.059-post);
               }
             }else if(single){
               if(hit.z<.5*(ends.x+ends.y)){
                 if(job==5)cut=1.;
-              }else post=abs(hit.x+(job==5?.193:0.));
+              }else {
+                post=abs(hit.x+(job==5?.232*(span.y-returnWidth):0.));
+                cut=max(cut,.073-post);
+              }
             }
             cut=max(cut,.038-post);
             float aperture=1.-smoothstep(-aa,aa,cut);
@@ -162,7 +171,9 @@ const aperture = String.raw`
               smoothstep(-.231,.169,eye.y+.037*siteNoise(eye.xz*6.)));
             outside*=.154+.846*roadDay;
             if(coach)outside+=vec3(.037,.032,.024)*night;
+            ${outsidePlant}
             cabin=mix(cabin,outside,aperture);
+            ${insulation}
             cabin+=stripTint*(coach?.314:.047)*(.227+.773*night)*bank;
           }
 `
@@ -176,6 +187,8 @@ const chairs = String.raw`
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
           leather*=.88+.17*fract(unit*.347);
+          if(single)leather+=job==1?vec3(.067,.059,.031):
+            job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
           // All squabs in a cabin have the same datum. Fold the two
           // transverse seats and the two rows into one intersection,
           // including the taller seats above the shuttle wheel wells.
@@ -256,6 +269,13 @@ const chairs = String.raw`
                   upholstery=mix(vec3(.074,.092,.098)+.035*zipper,upholstery,bolster);
                 }
                 if(coach)upholstery+=vec3(.117,.101,.048)*smoothstep(size.y-.099,size.y-.041,r.y);
+                if(single){
+                  float yoke=1.-smoothstep(.015,.028+aa,abs(r.y-size.y+.055));
+                  float saddle=1.-smoothstep(.011,.021+aa,abs(abs(r.x)-.171));
+                  float belt=1.-smoothstep(.019,.029+aa,abs(r.x+.47*r.y+.019));
+                  upholstery+=vec3(.128,.091,.041)*yoke+.051*saddle;
+                  if(r.z>.05)upholstery=mix(upholstery,vec3(.083,.094,.097),.94*belt);
+                }
                 if(job==4){
                   // Contrast piping follows the bolster. The central
                   // dressed panel has pressed seams and a headrest join.
@@ -459,6 +479,7 @@ export const roadGlass = String.raw`
           ${aperture}
           ${chairs}
           ${controls}
+          ${consoleBox}
           ${vestibule}
           // Interior mirror on the roof bracket. Its reflection is
           // deliberately dimmer than the clear portion of the rear glass.

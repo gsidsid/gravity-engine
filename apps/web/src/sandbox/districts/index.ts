@@ -448,7 +448,7 @@ export function* buildDistricts(
   )
   const light = pipelineOf(scene)
   if (light) material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
-  const finishMaterials = districtFinish(scene, material, plan)
+  const finishMaterials = districtFinish(scene, material, plan, region(world))
   const relight = castBuildings(guide, plan)
   const unregister =
     guide && data?.districts === plan && data.theme === world.theme

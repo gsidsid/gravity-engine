@@ -119,6 +119,12 @@ const deck = String.raw`
     float trackTread=fract(5.117*p.y+abs(centreline-20.)*1.81+salt.r*.216);
     melt+=.163*edgeFade(wheel,.206)*edgeFade(abs(trackTread-.5),.169)*traffic*fine;
     float rut=edgeFade(abs(a.x-7.4),2.167)*hard*smoothstep(280.,650.,a.y);
+    #if defined(LUMEN) && defined(INK_AIRFIELD)
+      // Stripes are relaid after deicing. Preserve the compacted
+      // slush pattern without losing the induction checkpoint word.
+      rut*=1.-.65*apronCoat;
+      melt*=1.-.48*apronCoat;
+    #endif
     color.rgb*=1.-melt-.24*rut-.164*(crust-.5)+.134*(grit-.5);
     color.rgb+=vec3(.161,.219,.255)*shine*(.41+.79*crust);
     vec3 powder=sitePowder(brineLight,.33*grit+.43*ridge+.24*floe);
@@ -469,7 +475,7 @@ export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
   image.wrapU = image.wrapV = Texture.CLAMP_ADDRESSMODE
   image.anisotropicFilteringLevel = 8
   mat.diffuseTexture = image
-  new InkPaint(mat, scene, marking, 0.29)
+  new InkPaint(mat, scene, marking, 0.29, 'runway')
   mat.specularPower = 43
   mat.specularColor.set(0.051, 0.063, 0.071)
   yield
