@@ -5,11 +5,14 @@ import type { ReturnLight } from '../tenants/returnsPlan'
 import { businesses } from './diningLeases'
 import { merchant } from './shops'
 
-type Light={x:number;bottom:number;top:number;width:number;panel:ReturnLight}
+// A continuous vision light can be paired with a short, separately
+// gasketed clerestory. Both register in the same optical batch.
+type Light={x:number;bottom:number;top:number;width:number;panel:ReturnLight;head:number}
+type Front='tea'|'coffee'|'bread'|'steam'|'grill'|'bistro'
 export type DiningRoom={
   index:number;side:number;word:string;front:number;start:number;end:number
   width:number;sign:number;depth:number;door:number;inner:number;outer:number;scheme:number
-  panes:Light[]; seats:{x:number,w:number}[]; galley:number; pantry:number
+  sash:Front;bays:number;panes:Light[]; seats:{x:number,w:number}[]; galley:number; pantry:number
 }
 
 // An exact tenant check. A grocer, grower or workshop is not a restaurant
@@ -34,6 +37,8 @@ function survey(theme:PortTheme,index:number,side:number):DiningRoom|undefined{
   const business=merchant(theme,word).business
   const scheme=business==='tea'?0:business==='coffee'?1:business==='loaf'||business==='mill'?2:
     business==='galley'?3:4
+  const sash:Front=scheme===0?'tea':scheme===1?'coffee':scheme===2?'bread':scheme===3?'steam':
+    /^(DINER|GRILL|PANTRY|BLUE OAK|DINING)$/.test(word)?'grill':'bistro'
   const residential=lease.use===0
   const start=residential?4.589:[4.44,6.18,5.42,4.07][lease.use]+(lease.plan==='vault'?.71:0)+.272
   const end=lease.size[0]-.6-(residential?2.963:3.035)
@@ -47,14 +52,30 @@ function survey(theme:PortTheme,index:number,side:number):DiningRoom|undefined{
   const inner=start+(scheme===0?1.579:scheme===4?1.36:.999),outer=inner+1.473
   const door=(inner+outer)*.5
   const panes:Light[]=[],seats:{x:number,w:number}[]=[]
-  function light(a:number,b:number,bottom:number,top:number,reed=false){
+  const upper:Light[]=[]
+  function light(a:number,b:number,bottom:number,top:number,reed=false,head=top){
     const width=b-a-.076,x=(a+b)*.5
     const panel:ReturnLight={name:'DINING',wall:0,liner:0,back:0,glass:0,
       height:top-bottom,head:top+.024,span:width+.038,sill:bottom-.031,reed,hatch:-1,bars:[0,1]}
-    panes.push({x,bottom,top,width,panel})
+    panes.push({x,bottom,top,width,panel,head})
+    if(head>top){
+      // The central 24 mm joint lands in a pressure bar. Flutes stop
+      // dead against it, high enough to leave the standing sightline clear.
+      const lower=top+.024
+      upper.push({x,bottom:lower,top:head,width,head,panel:{...panel,reed:true,
+        height:head-lower,head:head+.024,sill:lower-.031}})
+    }
   }
-  light(start,inner,.419,ice?2.723:2.794,true)
-  light(inner,outer,2.447,2.918)
+  const high=sash==='grill'?2.389:sash==='bistro'?2.992:sash==='tea'?2.846:
+    sash==='steam'?2.744:sash==='coffee'?2.923:2.966
+  const head=high-(dust?.148:ice?.088:0)
+  const split=sash==='coffee'?2.327:sash==='steam'?2.276:sash==='tea'?2.383:head
+  const base=sash==='bistro'?.149:sash==='coffee'?.614:sash==='bread'?.429:
+    sash==='steam'?.554:sash==='grill'?.588:.264
+  const sill=base+(ice?.052:0)
+  const entry=sash==='bistro'?2.513:sash==='grill'?2.352:sash==='bread'?2.392:2.447
+  light(start,inner,sill,split,sash!=='bistro',head)
+  light(inner,outer,entry,sash==='grill'?2.675:2.918,sash==='steam'||sash==='coffee')
   const length=end-outer,spacing=ice?2.236:dust?3.157:scheme===1?2.142:2.789
   const n=Math.max(2,Math.round(length/spacing))
   // Full-size joints, never random angles. Stagger major and minor
@@ -64,15 +85,17 @@ function survey(theme:PortTheme,index:number,side:number):DiningRoom|undefined{
     const offset=j+1===n?0:scheme===1?(j%2?.169:-.169):scheme===2&&j===0?.289:0
     const next=outer+(j+1)*length/n+offset
     const rear=j===n-1
-    const screen=(scheme===0||scheme===4)&&j===1||rear&&ice
-    const bottom=rear&&n>2?.758:ice?.382:scheme===1?.511:.268
-    const top=dust?2.626:ice?2.742:j%3===1&&scheme===2?2.634:2.914
-    light(last,next,bottom,top,screen)
+    const screen=(sash==='tea'||sash==='steam')&&j>0||rear&&ice
+    const bottom=rear&&n>2?.758:sill
+    light(last,next,bottom,split,screen,head)
     if(!rear||n<=2)seats.push({x:(last+next)*.5,w:next-last})
     last=next
   }
+  // Keep the seat array and doorway indices in the original order.
+  const bays=panes.length
+  panes.push(...upper)
   return {index,side,word,front,start,end,width,sign,depth,door,inner,outer,scheme,
-    panes,seats,galley:outer+1.731,pantry:end-1.191}
+    sash,bays,panes,seats,galley:outer+1.731,pantry:end-1.191}
 }
 
 // Stable pane identity prevents buffer replacement when only the viewer
