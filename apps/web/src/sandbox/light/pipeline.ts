@@ -1070,7 +1070,9 @@ export class Pipeline {
     this.see(effect)
     effect.setFloat('frame', this.count)
     effect.setFloat('shown', frame.shown)
-    effect.setFloat4('roots', this.web.root, 0, this.web.moving, flag(enabled))
+    // A ship over open terrain still has a packed static root, but both
+    // of its children are empty leaves. Only moving solids can be hit.
+    effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
     effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('skyMips', skyMips)

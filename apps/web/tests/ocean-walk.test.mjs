@@ -15,23 +15,37 @@ const hooks = registerHooks({
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => hooks.deregister())
 
 // Capture the actual uniforms at the first draw, before temporal filtering.
-function trace(p) {
-  const matrices = {}, done = new Error('draw'), noop = () => {}
+function trace(p, web = { root: 64, usable: true, moving: 1, hasStatic: false }) {
+  const uniforms = {}, done = new Error('draw'), noop = () => {}
   const effect = {
-    setMatrix(name, m) { matrices[name] = m },
-    setFloat: noop, setFloat4: noop, setVector3: noop, setColor3: noop, _bindTexture: noop,
+    setMatrix(name, m) { uniforms[name] = m },
+    setFloat4(name, ...v) { uniforms[name] = v },
+    setFloat: noop, setVector3: noop, setColor3: noop, _bindTexture: noop,
   }
   Object.assign(p, {
     drawing: true, lit: false, count: 0, engine: { getRenderingCanvas: noop },
-    web: { root: 64, usable: true, moving: 1 },
+    web,
     targets: { past: [{}, { textures: [] }] },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(name) { assert.equal(name, 'trace'); return effect },
     draw() { throw done },
   })
   assert.throws(() => p.light(), error => error === done)
-  return matrices
+  return uniforms
 }
+
+test('the trace pass skips an empty root while preserving ship, port and rebuild state', () => {
+  const p = Object.assign(Object.create(Pipeline.prototype), { frame: {} })
+  const web = { root: 695320, usable: true, moving: 6, hasStatic: false }
+  assert.deepEqual(trace(p, web).roots, [-1, 0, 6, 1])
+  web.hasStatic = true
+  assert.deepEqual(trace(p, web).roots, [695320, 0, 6, 1])
+  web.usable = false
+  assert.deepEqual(trace(p, web).roots, [695320, 0, 6, 0])
+  web.hasStatic = false
+  web.usable = true
+  assert.deepEqual(trace(p, web).roots, [-1, 0, 6, 1])
+})
 
 test('rays remain on the hull from open water through a rotated town and back into flight', () => {
   const p = Object.assign(Object.create(Pipeline.prototype), {

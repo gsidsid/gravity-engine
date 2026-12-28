@@ -162,7 +162,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
-  traceStatic=commissioned(vec2(q));
+  traceStatic=roots.x>=0.&&commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
   vec4 meta=texelFetch(surfaceMeta,q,0);
