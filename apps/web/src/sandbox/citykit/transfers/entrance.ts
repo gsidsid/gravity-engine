@@ -357,7 +357,7 @@ function scrubber(d:Yard,k:number) {
   // A cast sun breaker spans two supports on the main filter bank.
   // The white-hot dust-facing blade has a carbon underside. Keep the
   // two pressings clear of the maintenance label on the west column.
-  const west=marker-.294, fareLight=marker+1.811
+  const west=marker-.294, fareLight=marker+1.919
   box(ink,marker,3.047,1.452,4.207,.131,.212)
   box(oxide,west,3.424,1.468,3.658,.784,.128)
   box(cast,fareLight,3.457,1.444,.709,.701,.176)
