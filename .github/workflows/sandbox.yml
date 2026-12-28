@@ -1,4 +1,4 @@
-name: Capital convection study
+name: Capital feeders study
 on:
   workflow_dispatch:
 permissions:
@@ -35,23 +35,26 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52172284972
+          run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load aerodrome
+      - name: Load seatplan
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52186002469
-          name: aerodrome-${{ matrix.mission }}
-          path: aerodrome
-      - name: Heat
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Reach
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=1 node tools/capital/dispatch/landing.mjs aerodrome/live.json aerodrome/alternate.json >landing.txt 2>&1;tail -4 landing.txt
-          THEMES=$name STRICT=1 node tools/capital/dispatch/atrium.mjs aerodrome/live.json aerodrome/alternate.json >atrium.txt 2>&1;tail -4 atrium.txt
+          for f in live alternate;do node tools/capital/dispatch/passengers.mjs seatplan/"$f".json "$f-travel.json" > "$f-reach.txt" 2>&1;tail -1 "$f-reach.txt";done
+      - name: Trips
+        if: success() || failure()
+        shell: bash
+        run: |
+          SAVE=1 STRICT=1 node tools/capital/dispatch/commute.mjs seatplan/live.json seatplan/alternate.json >trips.txt 2>&1;tail -3 trips.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -60,7 +63,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: convection-${{ matrix.mission }}
+          name: feeders-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            *-trip.json
+            *-travel.json

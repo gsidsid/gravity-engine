@@ -1,4 +1,5 @@
 import type { Capital } from '../../urban/chart'
+import { feeders } from './feeders.ts'
 import { portRail } from './portway.ts'
 import { lines } from './lines.ts'
 import { interchanges, Queue, type Network, type Position } from './interchanges.ts'
@@ -129,55 +130,7 @@ export function* railwaySteps(city:Capital):Generator<void,Railway> {
     }
     for(const i of spine)stops[i].main=true
   }
-  // Smaller subway branches are planned under their own settlement.
-  // Grow back towards a connected line. Nearest-first keeps a branch
-  // from passing over a real local stop to reach a more distant one.
-  for(const [region,indices] of districts.entries()){
-    if(!indices?.length)continue
-    const starts=region?[home.get(region)!]:Array.from(spine)
-    if(!starts.length||!starts[0])continue
-    const heap=new Queue()
-    const price=new Map<number,number>(),owner=new Map<number,number>()
-    const linked=new Set(starts)
-    const size=1400,bins=new Map<string,number[]>()
-    const bin=(i:number)=>[Math.floor(stops[i].at[0]/size),Math.floor(stops[i].at[2]/size)]
-    for(const i of indices){
-      const tag=bin(i).join()
-      if(!bins.has(tag))bins.set(tag,[])
-      bins.get(tag)!.push(i)
-    }
-    const relax=(i:number,j:number)=>{
-      if(linked.has(j))return
-      const d=span(i,j)
-      if(d>=(price.get(j)??Infinity))return
-      price.set(j,d);owner.set(j,i);heap.add(d,j)
-    }
-    function grow(i:number){
-      const [u,v]=bin(i)
-      for(let x=u-1;x<=u+1;x++)for(let z=v-1;z<=v+1;z++)
-        for(const j of bins.get(x+','+z)??[])relax(i,j)
-    }
-    for(const i of starts)grow(i)
-    let serial=0
-    const route=new Map<number,string>()
-    while(linked.size<indices.length){
-      if(!heap.list.length){
-        // An isolated shelf can still require a bored connection under
-        // a fault where no street could be seated.
-        for(const i of indices)if(!linked.has(i))for(const j of linked)relax(j,i)
-      }
-      const [d,j]=heap.pop()
-      if(linked.has(j)||d!==price.get(j))continue
-      const i=owner.get(j)!
-      const name=route.get(i)??'L'+region+'-'+(++serial)
-      join(i,j,name,'branch')
-      route.set(j,name)
-      route.delete(i)
-      linked.add(j)
-      grow(j)
-      if(linked.size%128===0)yield
-    }
-  }
+  yield* feeders(stops,districts,spine,home,join)
   const minutes=new Float64Array(stops.length).fill(Infinity)
   const change=new Int32Array(stops.length).fill(-1)
   const heap=new Queue()
