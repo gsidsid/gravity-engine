@@ -1,3 +1,4 @@
+import { indexRailGlass } from '../citykit/fabric/railGlass'
 import { trunkShell, intercityCab } from '../citykit/rail/intercity'
 import { trunkRoof } from '../citykit/rail/intercityRoof'
 import { cut } from './bores'
@@ -122,6 +123,7 @@ function leaf(r: Rig, s: number, z: number, hand: number, l: Livery) {
 /** Both sliding leaves on one hand share an actuator and a transform.
  * The hardware is handed in world space by the pose, even on the tail. */
 export function doors(g: Works, ice: boolean, hand: number, near: boolean) {
+  const start = g.g.pos.length / 3
   const l = ice ? polar : range
   const r = new Rig(g, 'carrier', {
     site: ice ? 'frost' : 'range',
@@ -129,6 +131,7 @@ export function doors(g: Works, ice: boolean, hand: number, near: boolean) {
     paint: l.cream,
   })
   for (const t of signs) leaf(r, 1, threshold * t, hand, l)
+  indexRailGlass(g, start, ice)
 }
 
 function passage(r: Rig, s: number, z: number, l: Livery) {
@@ -284,6 +287,7 @@ function saloon(r: Rig, s: number, l: Livery) {
 }
 
 export function carriage(g: Works, ice: boolean, type: Body, near: boolean) {
+  const start = g.g.pos.length / 3
   const cab = type !== 'saloon',
     l = ice ? polar : range
   const r = new Rig(g, 'carrier', {
@@ -339,4 +343,5 @@ export function carriage(g: Works, ice: boolean, type: Body, near: boolean) {
     vestibule(r, -side, z, l, false)
     vestibule(r, side, z, l, true)
   }
+  indexRailGlass(g, start, ice)
 }

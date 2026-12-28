@@ -210,6 +210,8 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           seal=1.-roadWindow.a;
           glow=roadWindow.rgb;
           rough=.069;
+          // The intercity train uses safety laminate below the shade strip.
+          if(vDiffuseUV.x>.96875&&vDiffuseUV.x<.98828125&&coatId==3.)rough=.083+.059*(1.-roadWindow.a);
         }
         if(seal>.5){kindOut=1.;rough=.7;albedo=vec3(.015);}
       }else glow=unpack(adopt(color.rgb))*2.5;

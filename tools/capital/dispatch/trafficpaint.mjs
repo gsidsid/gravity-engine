@@ -160,6 +160,7 @@ if(process.env.PAINT_GL==='1'){
 // Compile the exact vehicle finish in both lighting paths. The test
 // provides only Babylon's surrounding names and a small UV raster.
 async function glazingProof(page) {
+  const {intercityPane,intercityView}=await import(new URL('citykit/fabric/railGlass.ts',source))
   const {expressPane,expressView}=await import(new URL('citykit/rail/expressGlassShader.ts',source))
   assert.ok(text('port/finish.ts').includes('$'+'{roadFrame}'),'road-glass world offset wired')
   const {roadGlass,roadFrame}=await import(new URL('citykit/mobility/motor/roadGlass.ts',source))
@@ -170,6 +171,7 @@ async function glazingProof(page) {
   assert.ok(off>=0 && end>off)
   const fragment=optical.slice(optical.indexOf('#ifdef DIFFUSE',off),end)
     .replace('$'+'{roadGlass}',()=>roadGlass)
+    .replace('$'+'{intercityPane}',()=>intercityPane).replace('$'+'{intercityView}',()=>intercityView)
     .replace('$'+'{expressPane}',()=>expressPane).replace('$'+'{expressView}',()=>expressView)
     .replace('$'+'{apronPane}',()=>apronPane).replace('$'+'{apronView}',()=>apronView)
   const probes=await page.evaluate(({body,roadFrame,apron})=>{
