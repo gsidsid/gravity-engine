@@ -281,6 +281,26 @@ float branchGrain(float grain_,float cover_,vec2 root_){
 }
 `
 
+// A crown and its sprays share one pigment gradient. Zero shelf is the
+// mean for a spray whose individual leaves still carry their own relief.
+const pigment = String.raw`
+float crownToneAt(float rim,float shelf,float h){
+  return (.62+.36*rim)*(.98+.34*shelf)*(.72+.42*h)*.9;
+}
+`
+
+// Only compact broadleaf bunches stand for the rounded part of the card.
+// Keep the close tree through the last grown pixels. Ahead of the far
+// exchange, use the crown pigment in place of the warm bias for a single
+// sunlit leaf. The leaf shader still applies its own factor of 1.2.
+const distantLeaves = String.raw`
+  if(genes&&leafForm.x>2.5&&leafForm.w<.5&&d>${handover.near[1]}.){
+    float rim=clamp(radial/max(.02,habit.x*fullness),0.,1.);
+    float tone=crownToneAt(rim,0.,clamp(h,0.,1.));
+    tint=mix(tint,leaf*(1.12/1.2)*tone,smoothstep(${handover.near[1]}.,${handover.far[0]}.,d));
+  }
+`
+
 const sprayFar = exchange + String.raw`
 varying vec4 organ;varying vec2 turns;flat varying vec2 branchSeed;varying float broadLeaved;
 vec3 leafHue=vec3(1.),leafLean=vec3(0.);vec2 leafFleck=vec2(0.);
@@ -338,8 +358,8 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
   limb(slot,origin.w,stood/standing,standing,form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)],kindField[kindAt(detail.w)].x,kindForm[kindAt(detail.w)].x*form.x);organSlim=kindFar[kindAt(detail.w)].z;
   organ=own;`,
       ],
-      ['void main(){', kindFar + fields + branchGLSL + 'flat varying float organSlim;void main(){'],
-      before('bulge=normalize(', lighted),
+      ['void main(){', kindFar + fields + branchGLSL + pigment + 'flat varying float organSlim;void main(){'],
+      before('bulge=normalize(', lighted + distantLeaves),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
       ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `float branchLimit=branchEnd(origin.w);
   branchSeed=vec2(floor(seed*65535.+.5),d);
@@ -364,6 +384,7 @@ const crown =
   canopyGLSL +
   plantSnowGLSL +
   exchange +
+  pigment +
   String.raw`
 uniform sampler2D bodies,habits;
 uniform float sprigCover;
@@ -563,7 +584,7 @@ void pose(){
   // Any point of the round stem, as it is thinner than a pixel or two.
   float round_=1.9*fract(grain*91.7)-.95;
   gN=stem?right*round_+lookAt*sqrt(1.-round_*round_):normalize(bulge+vec3(0.,.34+.5*shelf,0.)+.5*vec3(fract(grain*31.7)-.5,fract(grain*57.3)-.5,fract(grain*83.1)-.5));
-  float tone=(.62+.36*out_)*(.98+.34*shelf)*(.72+.42*h)*.9;
+  float tone=crownToneAt(out_,shelf,h);
   gTone=stem?(crownKind.w>1.5?hue:wood)*(.72+.42*h)*(genes?1.05:conifer?1.6:1.1):hue*(genes?1.12:conifer?.98:1.04)*tone;
   bool twig_=!stem&&other<crownBare;
   // Young twigs are brown on white trunks too.
@@ -618,9 +639,14 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
   int pick_=int(pick+.5);ivec2 at_=ivec2(pick_%${across},pick_/${across});
   origin=texelFetch(records,ivec2(at_.x*2,at_.y),0);detail=texelFetch(records,ivec2(at_.x*2+1,at_.y),0);plot=vec2(texelFetch(plots,at_,0).rg);
   crownTree=crownBare=0.;crownSpan=vec3(1.);crownKind=crownOwn=crownAxis=vec4(0.);underneath=crownTrunk=crownTall=0.;neighbours=vec3(1.);ladenAt=vec3(0.);`],
-      ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;`],
+      ['bool bankGrass=kind>7.5;', `vec4 habit=kindForm[kindAt(kind)];bool genes=kindGrown(kind),tree_=kindTree(kind,origin.w),bankGrass=false;
+  bool portrait=layer>-.5&&layer<1.5&&tree_;`],
       ['bankGrass?seed+.1:kind<3.5&&origin.w>=4.5?-1.:0.', 'bankGrass?seed+.1:tree_?-1.:0.'],
-      ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(layer>-.5&&layer<1.5&&tree_){
+      // New tree species also have kind > 3.5. Only the understory
+      // receives the ground's dapple. The crown already shades itself
+      // and samples the neighbours at three different heights in pose().
+      ['if(layer>1.5 || kind>3.5){', 'if(!portrait&&(layer>1.5||kind>3.5)){'],
+      ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(portrait){
     float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
     // A pine or cypress has a rounded crown but still carries needles.
     crownKind=vec4(kindBroad(kind)?0.:genes&&habit.y<.5?-1.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
