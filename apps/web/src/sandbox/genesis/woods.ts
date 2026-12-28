@@ -241,7 +241,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) survey(data)
+      if (sorting && covers(sorting)) survey(data, sorting)
       return
     }
     if (sorting && covers(sorting)) {
@@ -418,6 +418,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       }
     }
   }
+  function admitted(id: number, lead = 0) {
+    return planting >= 1 && elapsed >= settling ||
+      resolved(stands[Math.floor(id / 65536)], id % 65536, planting + lead / settling, elapsed + lead)
+  }
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
@@ -449,15 +453,26 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   /** The nearest trees that are drawn as branches, as many as fit. */
   const branching = new Set<number>()
-  function survey(selection: Selection) {
+  let deferred: { selection: Selection; eye?: Eye } | undefined
+  function survey(selection: Selection, eye?: Eye) {
+    deferred = undefined
     clock++
     wanted = selection.ids
     cursor = 0
     branching.clear()
+    let warming = 0
     for (let i = 0; i < wanted.length; i++) {
       const id = wanted[i], a = all.of.get(id)
       if (a !== undefined) all.used[a] = clock
-      if (i >= selection.branches) continue
+      if (i >= selection.candidates || branching.size >= selection.branches) continue
+      // A partially visible crown still needs its measured body. Reserve
+      // branches only when it can draw them or is within two frames of
+      // doing so. Limit each selection to two batches of early requests.
+      if (!admitted(id)) {
+        deferred ??= { selection, eye }
+        if (warming >= 2 * batch || !admitted(id, 2)) continue
+        warming++
+      }
       branching.add(id)
       const n = near.of.get(id)
       if (n !== undefined) near.used[n] = clock
@@ -465,7 +480,9 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     ask()
   }
   const hidden = new Set<number>()
-  let planting = 1, elapsed = settling
+  // A sparse inherited view may request its branches during handoff,
+  // before it receives its first live reveal clocks from the land.
+  let planting = source ? 0 : 1, elapsed = source ? 0 : settling
   let view = ''
   const frame: Pick<Eye, 'edges'> = {}
   function show(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number) {
@@ -497,10 +514,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       if (boughs && frame.edges && d2 > handover.far[1] ** 2 &&
         misses(frame.edges, dx, mid, dz, 2 * h + 24 + 0.03 * Math.sqrt(d2))) continue
       const id = near.id[slot], d = Math.sqrt(d2)
-      if (planting < 1 || elapsed < settling) {
-        const p = stands[Math.floor(id / 65536)], i = id % 65536
-        if (!resolved(p, i, planting, elapsed)) continue
-      }
+      if (!admitted(id)) continue
       if (hidden.has(id)) continue
       const close = grown.has(id)
       if (close && d < handover.near[0] - 14) continue
@@ -583,7 +597,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     stats,
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
-      if (planting !== progress || elapsed !== since) { planting = progress; elapsed = since; changed = true }
+      const reveal = planting !== progress || elapsed !== since
+      if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
       latest.edges = cameraEdges(scene.activeCamera, edges)
       // Babylon vectors have component accessors on their prototype.
@@ -593,6 +608,11 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       sort()
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
+      // Reuse a list while it still covers a steady camera. Its worker
+      // may have sent the branches but still be ordering the cards.
+      else if (reveal && deferred && (!deferred.eye ||
+        ((!sorting || sorting === deferred.eye) && covers(deferred.eye))))
+        survey(deferred.selection, deferred.eye)
       if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return
       if (now !== view || changed) {

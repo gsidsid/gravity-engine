@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { branchSurvey } from '../src/sandbox/genesis/branchSurvey.ts'
+import { pack } from '../src/sandbox/genesis/far.ts'
+import { order } from '../src/sandbox/genesis/order.ts'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+    }
+    return next(name, context)
+  },
+})
+const { woods } = await import('../src/sandbox/genesis/woods.ts')
+hooks.deregister()
+
+const root = (z, h = 16) => [0, 0, z, h, 0, 0, .5, 1]
+
+function fixture(t) {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  engine.createRawTexture2DArray = (data, w, h, layers, ...options) =>
+    engine.createRawTexture(data, w, h, ...options)
+  const original = globalThis.Worker, workers = new Map(), views = []
+  globalThis.Worker = class {
+    jobs = []
+    constructor(url) { workers.set(url.pathname.split('/').at(-1), this) }
+    postMessage(job) { if (job.trees?.length || job.eye) this.jobs.push(job) }
+    terminate() {}
+  }
+  let frame = 1
+  scene.getFrameId = () => frame
+  const arrivals = []
+  engine.updateTextureData = (tex, data, x, y) => {
+    if (tex.label === 'roots' && y === 2) arrivals.push(data[2])
+  }
+  t.after(() => {
+    for (const view of views) view.dispose()
+    scene.dispose()
+    engine.dispose()
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  return (trees, ranks, prior) => {
+    const stands = [{ x: 0, z: 192, yMin: 0, yMax: 16, trees, ...ranks }]
+    const mat = { setTexture(name, t) { t.getInternalTexture().label = name; return this } }
+    const view = woods(scene, stands, new Mesh('Trees', scene), mat, () => mat, 4101, undefined, undefined, prior?.stands)
+    views.push(view)
+    const sort = workers.get('order.worker.ts'), grow = workers.get('far.worker.ts')
+    const spec = sort.jobs.shift()
+    const advance = (age, z = 1, arrival = age / 32) => {
+      frame = 47 + age
+      view.update(0, 0, 0, { x: 0, y: 0, z }, .8, arrival, age)
+    }
+    const choose = (limbs = spec.survey.limbs) => {
+      const { eye } = sort.jobs.shift()
+      const selection = branchSurvey(spec.trees, { ...spec.survey, limbs })(eye)
+      sort.onmessage({ data: selection })
+      sort.onmessage({ data: order(spec.trees, eye, spec.far) })
+      return selection
+    }
+    const requests = () => grow.jobs.flatMap(job => job.trees.map(t => t.id))
+    const finish = () => {
+      // All roots in the stress stand have the same seed, height and species.
+      let shape
+      const done = []
+      while (grow.jobs.length) {
+        const { trees } = grow.jobs.shift()
+        const ids = trees.map(t => t.id)
+        shape ??= pack(trees[0].tree, 4101)
+        done.push(...ids)
+        grow.onmessage({ data: { ids, grown: trees.map(() => shape), ms: 0 } })
+      }
+      return done
+    }
+    return { view, stands, advance, choose, finish, requests, arrivals, sort, spec }
+  }
+}
+
+test('a mass reveal preserves live branches until the new crowns are ready to draw', t => {
+  const trees = new Float32Array(8 * 4097)
+  for (let i = 0; i < 1488; i++) {
+    trees.set(root(310), 8 * i)
+    trees.set(root(200), 8 * (1488 + i))
+  }
+  const f = fixture(t)(trees, { added: 1488 })
+  f.advance(0)
+  const { branches, candidates } = f.choose()
+  assert.equal(branches, 1488)
+  assert.equal(candidates, 2976)
+  const done = f.finish()
+  assert.equal(new Set(done).size, 2976, 'partial crowns also receive measured bodies')
+  f.advance(19)
+  assert.equal(f.view.stats.branches, 1488)
+  assert.deepEqual(f.requests(), [])
+  f.advance(20)
+  const early = f.finish()
+  assert.equal(early.length, 48)
+  assert.ok(early.every(id => id >= 1488))
+  f.advance(21)
+  assert.equal(f.view.stats.branches, 1488)
+  // The nearest rank matures without movement or a second card sort.
+  f.advance(22)
+  assert.equal(f.sort.jobs.length, 0)
+  const next = f.finish()
+  assert.equal(new Set([...early, ...next]).size, 1488)
+  assert.ok(next.every(id => id >= 1488))
+  f.advance(23)
+  assert.equal(f.view.stats.branches, 1536)
+  assert.deepEqual(f.arrivals, [47, 67, 69])
+})
+
+test('body-only trees stay out of free limb slots and a turn invalidates a deferred order', t => {
+  const trees = new Float32Array(8 * 4097)
+  trees.set(root(440, 6))
+  trees.set(root(190), 8)
+  const f = fixture(t)(trees, { added: 1 })
+  f.advance(0)
+  const list = f.choose()
+  assert.deepEqual([...list.ids], [1, 0])
+  assert.equal(list.candidates, 1)
+  assert.deepEqual(f.finish(), [1, 0])
+  f.advance(1)
+  assert.equal(f.view.stats.branches, 0)
+  assert.equal(f.arrivals.length, 0)
+  f.advance(22, -1)
+  assert.deepEqual(f.requests(), [])
+})
+
+test('the last rank matures between the two replies of a stationary order', t => {
+  const trees = new Float32Array(8 * 4097)
+  trees.set(root(200))
+  const f = fixture(t)(trees, { added: 0 })
+  f.advance(0)
+  const { eye } = f.sort.jobs.shift()
+  const { trees: places, survey, far } = f.spec
+  f.sort.onmessage({ data: branchSurvey(places, survey)(eye) })
+  assert.deepEqual(f.finish(), [0])
+  f.advance(32)
+  assert.deepEqual(f.finish(), [0])
+  f.sort.onmessage({ data: order(places, eye, far) })
+  f.advance(32)
+  assert.equal(f.view.stats.branches, 1)
+  assert.equal(f.sort.jobs.length, 0)
+})
+
+test('a sparse handoff waits for interrupted and fresh ranks on their own clocks', t => {
+  const create = fixture(t)
+  const a = create(Float32Array.of(...root(290)), {})
+  a.advance(0)
+  a.finish()
+  a.advance(1)
+  const b = create(Float32Array.of(...root(290), ...root(220), ...root(190)),
+    { added: 2, advancing: [{ start: 1, left: 25 }] }, a)
+  a.view.dispose()
+  assert.equal(b.view.stats.branches, 1)
+  assert.deepEqual(b.finish(), [2, 1])
+  b.advance(13)
+  assert.deepEqual(b.finish(), [1])
+  b.advance(14)
+  assert.equal(b.view.stats.branches, 1)
+  assert.deepEqual(b.requests(), [])
+  b.advance(15)
+  assert.equal(b.view.stats.branches, 2)
+  b.advance(20)
+  assert.deepEqual(b.finish(), [2])
+  b.advance(21)
+  assert.equal(b.view.stats.branches, 2)
+  assert.deepEqual(b.requests(), [])
+  b.advance(22)
+  assert.equal(b.view.stats.branches, 3)
+})
