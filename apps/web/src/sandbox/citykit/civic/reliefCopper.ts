@@ -20,7 +20,7 @@ export function dust(a:Shelter){
     if(level){
       for(const k of hands){
         const z=k*1.051-.073
-        t.beam(raw,[x,3.489,-.05],[x,3.993,z],.071,.067)
+        t.beam(raw,[x,3.489,-.051+.042*k],[x,3.993,z],.071,.067)
         b(ivory,x,4.102,z,.201,.172,.19,.008)
       }
     }
@@ -40,7 +40,7 @@ export function dust(a:Shelter){
       }
     }
   }
-  b(raw,-3.066,3.237,-.048,.184,.221,2.632)
+  b(raw,-3.064,3.237,-.048,.251,.221,2.632)
   if(level){
     // An open slatted screen shelters the phone without masking the
     // approach or closing the service side of the call box.
@@ -55,7 +55,13 @@ export function dust(a:Shelter){
   b(umber,2.915,1.809,-.351,1.029,3.109,1.736,.041)
   b(fan,2.891,3.892,-.338,1.142,1.119,1.861,.036)
   b(tar,2.891,3.905,.593,.857,.906,.042)
-  cross(2.891,3.905,.621,.651)
+  // Leave the street face to the lower sign. A second glowing cross
+  // here would sit behind it from the intercom side of the pavement.
+  b(raw,2.854,3.896,.621,.727,.437,.046)
+  if(level){
+    b(mesh,2.857,3.896,.643,.638,.327,.034)
+    for(let j=0;j<4;j++)b(steel,2.857,3.773+.082*j,.666,.603,.031,.061)
+  }
   cross(3.469,3.905,-.316,.703,1)
   b(ivory,2.899,4.433,-.37,1.213,.102,1.997,.024)
   b(tar,2.925,2.045,.527,.843,1.928,.051)
