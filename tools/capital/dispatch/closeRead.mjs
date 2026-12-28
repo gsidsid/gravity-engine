@@ -238,7 +238,7 @@ try{
     closeQ.fillText(({ice:'FROST     /     IBM Plex Sans',alpine:'RANGE     /     Barlow Semi Condensed',badlands:'COPPER     /     Archivo Narrow'})[theme],28,37)
     closeQ.font='bold 13px system-ui';closeQ.fillStyle='#8299a4'
     closeQ.fillText('SERVICE WINDOWS       /       NEAR DETAIL',860,36)
-    let frames=0,inkMin=Infinity,inkMax=0
+    let closeFrames=0,inkMin=Infinity,inkMax=0
     const ticks=[.17,.448,.451,.456,.46,.4624,.4625,.4626,.468,.476,.53,.65,.935,.949,.9495,.95,.963,.989]
     for(const [i,row] of cases[theme].entries()){
       for(const col of i?[1]:[0,1]){
@@ -257,7 +257,7 @@ try{
           inkMax=Math.max(inkMax,count)
           if(count<1200||count>22700)throw Error('blank or flooded '+[row,col,t,count])
           if(back&&inky.some((x,k)=>x!==back[k]))changed++
-          back=inky;frames++
+          back=inky;closeFrames++
           if(t===.17||t===.65){
             const l=(i===0?col:i-1)*563+28,top=(i?390:76)+(t===.17?0:135)
             closeQ.drawImage(canvas,0,944-H,W,H,l,top,560,118)
@@ -357,12 +357,12 @@ try{
       }
       report.push([mean(front),mean(alt),mean(front,alt),mean(front,move),mean(vertical,portrait),mean(neon,strip)])
     }
-    return {closeInk,frames,inkMin,inkMax,proof:inkStrip,total,meter,report,apertures,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
+    return {closeInk,closeFrames,inkMin,inkMax,proof:inkStrip,total,meter,report,apertures,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
   },{reader:transmission+counterGLSL,ad:screenFragment,films:[[monumentVertex,monumentFragment],[monumentLineVertex,monumentLineFragment]],theme:process.env.THEME??'alpine'})
   if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(result.image,'base64'))
   writeFileSync('print-'+process.env.THEME+'.png',Buffer.from(result.proof,'base64'))
   writeFileSync('contact-'+process.env.THEME+'.png',Buffer.from(result.closeInk,'base64'))
-  console.log('contact',result.frames,result.inkMin,result.inkMax)
+  console.log('contact',result.closeFrames,result.inkMin,result.inkMax)
   console.log('Measured finite lamps',result.meter)
   console.log('Fascia shutter and lettering',result.apertures)
   console.log('mean RGB, A, B, A to B, motion while reading, transit change, fascia change')
