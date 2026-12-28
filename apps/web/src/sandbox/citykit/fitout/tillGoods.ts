@@ -111,10 +111,10 @@ vec3 goodsBottle(vec3 p,vec3 n,float r,float rise,vec3 paint,vec3 band,int kind,
   }
   float wrap=bayStrip(h,kind==6?.302:.401,kind==6?.62:.717,px/rise);
   float field=bayStrip(across,-.706,.41,px/r)*step(.108,-n.z);
-  float patch=field*bayStrip(h,.469,.592,px/rise);
-  vec3 mark=mix(band,foil,patch);
+  float ticket=field*bayStrip(h,.469,.592,px/rise);
+  vec3 mark=mix(band,foil,ticket);
   float stroke=baySpan(p.x/.023,.17,.431,px/.023);
-  mark*=1.-.803*patch*stroke;
+  mark*=1.-.803*ticket*stroke;
   float accent=roomLine(p.z-.637*rise,.007,px)*field;
   paint=mix(paint,mark+accent*.61*foil,.914*wrap);
   float spec=roomLine(n.x+.583,.058,.031+px/r);

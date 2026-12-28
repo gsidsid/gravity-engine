@@ -13,6 +13,7 @@ const traits=['Optical case','Sealed canisters','Balance and bearing']
 const cameras={
   alpine:[-4872.144,313.697,637.601,-4880.119,634.625],
   ice:[-6109.346,289.697,3969.209,-6114.381,3962.344],
+  badlands:[-6055.36,337.697,-829.198,-6047.015,-827.517],
 }
 function original(theme){
   if(!cameras[theme])return
