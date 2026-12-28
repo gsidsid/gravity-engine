@@ -40,6 +40,7 @@ export function skins(g, parts) {
     if(!others) planes.set(key,[face])
     else {
       for(const prior of others) if(meet(prior,face)) {
+        if(process.env.TRACE&&hits.size<4)console.log('contact',prior.op,op,prior.x,prior.y,face.x,face.y)
         hits.add('xyz'[axis]+' plane d='+d/1e6+' '+fmt(parts[prior.op])+' / '+fmt(parts[op]))
       }
       others.push(face)

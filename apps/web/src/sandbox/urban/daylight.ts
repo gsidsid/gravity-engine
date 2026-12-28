@@ -1,3 +1,4 @@
+import { windows } from '../citykit/nightfall/windows'
 import { printing } from '../citykit/companies/afterglow'
 import { bindSpill } from './media/spill'
 import { contact } from './daylight/contact'
@@ -26,11 +27,15 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
   const shadows=contact(root,lighting.frame.sunward)
   const paper=archived??album()
   let roofs:RawTexture|undefined
-  const data=new Uint8Array(4*cells*steps.length)
+  // One extra page shares the nearest height field's metric transform.
+  // It is ready before the first nightfall, even if flight starts at noon.
+  const near={sheet:new Uint8Array(4*cells),read:windows(paper,size)}
+  const rows=steps.length+1
+  const data=new Uint8Array(4*cells*rows)
   const page=new Uint8Array(4*cells)
   const fields:(Field|undefined)[]=[]
   let job:Job|undefined
-  const texture=RawTexture.CreateRGBATexture(data,width,width*steps.length,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
+  const texture=RawTexture.CreateRGBATexture(data,width,width*rows,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
   texture.name='City • Light wells'
   texture.wrapU=texture.wrapV=Texture.CLAMP_ADDRESSMODE
   const engine=scene.getEngine()
@@ -53,7 +58,7 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
           // Hysteresis across a snap boundary, including camera vibration.
           if(old&&Math.max(Math.abs(eye.x-old.x),Math.abs(eye.z-old.z))<width*unit*.097)continue
           const field=tile(unit,eye.x,eye.z)
-          job={index,field,lines:paint(city,profiles,page,field,templates)}
+          job={index,field,lines:paint(city,profiles,page,field,templates,index===0?near:undefined)}
           break
         }
         if(!job)return
@@ -66,10 +71,14 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
           job=undefined
           // Keep the complete CPU image available for context restoration.
           data.set(page,index*4*cells)
+          // Publish the height and its corresponding window records in
+          // the same update. A cancelled survey cannot expose half a page.
+          if(!index)data.set(near.sheet,steps.length*4*cells)
           const gpu=texture.getInternalTexture()
-          if(gpu&&'updateTextureData' in engine&&typeof engine.updateTextureData==='function')
+          if(gpu&&'updateTextureData' in engine&&typeof engine.updateTextureData==='function'){
             engine.updateTextureData(gpu,page,0,index*width,width,width)
-          else texture.update(data)
+            if(!index)engine.updateTextureData(gpu,near.sheet,0,steps.length*width,width,width)
+          }else texture.update(data)
           return
         }
       }while(performance.now()<until)

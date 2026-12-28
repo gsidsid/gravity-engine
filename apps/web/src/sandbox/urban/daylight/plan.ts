@@ -1,3 +1,5 @@
+import { shut, sightlines, turnWindows, wall, type windows } from '../../citykit/nightfall/windows'
+import { roofStudy } from './relief'
 import {gateBoxes} from '../admiralty/survey.ts'
 import {motorwayBoxes} from '../motorways/section.ts'
 import { section } from '../galleries/section.ts'
@@ -15,6 +17,7 @@ export const width=768
 export const steps=[3,16,72] as const
 export const cells=width*width
 export type Field={x:number,z:number,unit:number}
+type Near={sheet:Uint8Array,read:ReturnType<typeof windows>}
 
 export function tile(unit:number,x:number,z:number):Field{
   const block=width*unit/8
@@ -24,7 +27,7 @@ const height=(v:number)=>Math.max(1,Math.min(65535,Math.round((v+512)*10)))
 
 /** Scan conversion in the two local axes, with no temporary geometry.
  * Each clipped scanline is tested against both pairs of parallel sides. */
-export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:number,c:number,s:number,low:number,high:number){
+export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:number,c:number,s:number,low:number,high:number,sheet?:Uint8Array,source=shut){
   const step=field.unit, cx=(x-field.x)/step+(width-1)*.5, cz=(z-field.z)/step+(width-1)*.5
   const dx=u/step,dz=v/step,reach=Math.abs(s)*dx+Math.abs(c)*dz
   const i0=Math.max(0,Math.ceil(cz-reach)),i1=Math.min(width-1,Math.floor(cz+reach))
@@ -52,6 +55,10 @@ export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:nu
       if(roof>old){
         page[k]=roof>>>8;page[k+1]=roof
         page[k+2]=base>>>8;page[k+3]=base
+        if(sheet){
+          sheet[k]=source>>>24;sheet[k+1]=source>>>16
+          sheet[k+2]=source>>>8;sheet[k+3]=source
+        }
       }
     }
   }
@@ -62,8 +69,10 @@ export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:nu
  * must cast a narrower shadow than the entrance hall. */
 export type Profile={x:number,z:number,u:number,v:number,top:number}[]
 
-export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Array, field:Field, templates?:Uint16Array){
+export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Array, field:Field, templates?:Uint16Array, near?:Near){
   page.fill(0)
+  const sheet=near?.sheet
+  sheet?.fill(0)
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
   const inset=field.unit===steps[0]?1.6:0
@@ -76,10 +85,10 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
     // Bit zero is the suspended deck flag. Never black out older avenues
     // between supports all the way down to the ground.
     const below=level-((seed&1)?32:d)
-    draw(page,field,x,z,u,v,c,s,below,level)
+    draw(page,field,x,z,u,v,c,s,below,level,sheet,0)
     const plaza=plazas.get(ward)
     if(plaza)for(const {box:[a,b,w,l,y,h,r,t]} of plazaBoxes(plaza)){
-      draw(page,field,a,b,w,l,r,t,Math.min(y,level+17.8),y+h)
+      draw(page,field,a,b,w,l,r,t,Math.min(y,level+17.8),y+h,sheet,h>6?shut:0)
     }
     if(distant){
       // At this spacing the streets are narrower than a texel. A
@@ -91,32 +100,39 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
       if(plaza&&retired(plaza,j))continue
       const [a,b,w,l,h,f,k,turn]=address(city,j)
       const wx=x+a*c+b*s,wz=z-a*s+b*c
-      const profile=profiles[templates?.[j]??(f*4+k)]
+      const type=templates?.[j]??(f*4+k)
+      const profile=profiles[type]
       if(profile?.length){
         const r=turn===0?c:turn===1?-s:turn===2?-c:s
         const t=turn===0?s:turn===1?c:turn===2?-s:-c
+        const lamps=near?turnWindows(near.read(roofStudy(f,type%4,w,l,h)),r,t):0
         for(const m of profile){
-          draw(page,field,wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top)
+          draw(page,field,wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top,
+            sheet,lamps?wall(lamps,m.top):shut)
         }
-      }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0))
+      }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0),sheet)
     }
     work+=count+1
     if(work>=1360){work=0;yield}
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(page,field,x,z,u,v,c,s,low,low+h)
+    draw(page,field,x,z,u,v,c,s,low,low+h,sheet,h>6?shut:0)
   }
   if(!distant)for(const {box} of motorwayBoxes(city, {x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(page,field,x,z,u,v,c,s,low,low+h)
+    // The road collision envelope includes a 13 m underslung chord
+    // and 1.46 m of barrier. Check deck heights in the shader so both
+    // the carriageway and the road below can receive lateral light.
+    draw(page,field,x,z,u,v,c,s,low,low+h,sheet,u<4.25&&h>15.5?shut:0)
     if(++work>=1360){work=0;yield}
   }
   if(!distant)for(const [i,j] of city.galleries??[]){
     const a=city.wards[i]
     if(Math.abs(a[0]-field.x)>radius||Math.abs(a[1]-field.z)>radius)continue
     const {x,z,u,v,c,s,bottom,level}=section(a,city.wards[j])!
-    draw(page,field,x,z,u,v,c,s,bottom,level)
+    draw(page,field,x,z,u,v,c,s,bottom,level,sheet,0)
     if(++work>=1360){work=0;yield}
   }
+  if(sheet)yield* sightlines(sheet,width)
 }

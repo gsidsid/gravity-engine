@@ -1,15 +1,17 @@
 import { spillDefinitions } from '../media/spill'
 import { deckDefinitions } from '../admiralty/apron/flood'
 import { shelter } from './shelter'
+import { nightWindows } from '../../citykit/nightfall/scatter'
 
 export const cityDefinitions=spillDefinitions+String.raw`
 #ifdef CITY_COVER
-uniform sampler2D citySurvey;
+uniform highp sampler2D citySurvey;
 uniform sampler2D cityRoofs;
 uniform sampler2D cityPosters;
 uniform highp sampler2D cityDepth;
 ${shelter}
 ${deckDefinitions}
+${nightWindows}
 
 #ifdef DIFFUSE
 // Keep the spill recorded on the roof plan in step with the window
@@ -161,11 +163,20 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     float live=siteNoise(circuit+streetKey*.53);
     live=mix(smoothstep(.242,.708,live),.557,smoothstep(7.,23.,broad));
     float load=.25+.68*live+.24*streetKey;
-    vec3 hue=mix(vec3(1.,.67,.36),vec3(.68,.86,1.),smoothstep(.16,.86,streetKey));
+    vec3 dayHue=mix(vec3(1.,.67,.36),vec3(.68,.86,1.),smoothstep(.16,.86,streetKey));
+    vec3 hue=mix(dayHue,districtLamp(streetKey),dusk);
     float sky=dot(normalize(vNormalW),look);
     float rim=pow(1.-min(1.,abs(sky)),4.);
-    vec3 light=hue*load*(.016+.073*dusk)*(1.-rim*.81);
-    radiance=pack(unpack(radiance)+light*pane);
+    vec3 light=hue*load*(.016+.096*dusk)*(1.-rim*.81);
+    // At reduced detail the window and its stone reveal can share a
+    // pixel. Recover only the surrounding opening area within this
+    // elevation. Mip two stays inside its duplicated two-texel border.
+    vec3 area=vec3(pane);
+    if(dusk>.01){
+      float adjacent=textureLod(cityRoofs,st-vec2(0.,2.),2.).a;
+      area+=elevation.rgb*elevation.rgb*(.65*dusk*adjacent*(1.-pane));
+    }
+    radiance=pack(unpack(radiance)+light*area);
     // Use continuous coverage in the G-buffer. The same sky, sun,
     // haze, reflected scene and street shadows illuminate near façades.
     lumenBase.rgb=mix(elevation.rgb,lumenBase.rgb,.095)*(.9+.16*streetKey);
@@ -204,7 +215,7 @@ vec2 cityLevels(vec2 pos,vec4 page,float row) {
   if(max(abs(uv.x-.5),abs(uv.y-.5))>.498)return vec2(-512.);
   // A single bilinear survey page. Adjacent rays stop at different
   // buildings, so no implicit screen gradient exists inside the march.
-  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/3.),0.);
+  vec4 h=textureLod(citySurvey,vec2(uv.x,(uv.y+row)/4.),0.);
   return vec2(dot(h.rg,vec2(6528.,25.5)),dot(h.ba,vec2(6528.,25.5)))-512.;
 }
 float cityCover(vec2 levels,float height,float softness){
@@ -257,7 +268,7 @@ vec2 streetLight(vec3 point,vec3 normal) {
   }
   return vec2(amount/weight,mixIn);
 }
-void cityLight(vec3 point,vec3 normal) {
+void cityLight(vec3 point,vec3 normal,vec3 look,inout vec3 encoded) {
   vec2 local=streetLight(point,normal);
   lumenMeta.b*=1.-nearbyCover(point,normal);
   float shadow=local.x*local.y;
@@ -275,6 +286,7 @@ void cityLight(vec3 point,vec3 normal) {
              cityWell(side,p,page,row)+cityWell(-side,p,page,row);
   // A suspended street restricts the sky without blacking out open sides.
   vec2 cap=cityLevels(p.xz,page,row);
+  if(row==0.)borrowedLight(point,normal,look,cap,edge,encoded);
   float roof=smoothstep(p.y,p.y+6.,cap.y)*smoothstep(p.y+5.,p.y+12.,cap.x);
   float shade=0.;
   vec3 sun=normalize(citySun.xyz);
@@ -307,7 +319,8 @@ export const cityApply=String.raw`
     cityTop(vDiffuseUV,siteP.xz,lumenP.xz,viewDirectionW,gl_FragColor.rgb);
   #endif
   vec3 siteNormal=vec3(dot(nCity.xz,cityFrame.xy),nCity.y,dot(nCity.xz,cityFrame.zw));
-  cityLight(siteP,siteNormal);
+  vec3 siteView=vec3(dot(viewDirectionW.xz,cityFrame.xy),viewDirectionW.y,dot(viewDirectionW.xz,cityFrame.zw));
+  cityLight(siteP,siteNormal,siteView,gl_FragColor.rgb);
   terminalFlood(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
   projectionSpill(siteP,nCity,viewDirectionW,gl_FragColor.rgb);
 }

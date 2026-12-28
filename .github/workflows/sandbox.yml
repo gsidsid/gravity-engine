@@ -1,4 +1,4 @@
-name: Capital screenprint study
+name: Capital raking study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,31 +43,34 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-dustport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
-      - name: Masks
+          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Studios
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs|tee paint.txt;fi
-      - name: Customs
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/nightfall-check.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee walls.txt
+      - name: Glass
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=dustport
-          if [ "$MISSION" = dustport ];then STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
-          STRICT=0 node tools/capital/dispatch/customsView.mjs seatplan/live.json seatplan/alternate.json >customsView.txt 2>&1;tail -4 customsView.txt;fi
+          if [ "$MISSION" = spaceport ];then PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt;fi
+      - name: Road
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then DETAIL=2 TRACE=1 node tools/capital/dispatch/interlock.mjs seatplan/alternate.json 2>&1|tee threshold.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screenprint
+          name: raking-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
