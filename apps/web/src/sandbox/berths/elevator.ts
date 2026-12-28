@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { formedTube } from '../port/metalwork'
 import { sentries } from './signal'
 import { extractorBanks } from '../extraction/banks'
@@ -171,7 +172,12 @@ function structure(g:Works,theme:PortTheme,fine:boolean){
         }
       }
       if(fine){
-        g.face(tile.terminal,s*(theme==='ice'?105.92:99.95),23,z,13.2,3.41,s)
+        // On the ore lift the diagonal service spine crosses the left
+        // third of the door lintel. Keep the letters in its clear span.
+        if(theme==='ice'||theme==='badlands'){
+          const polar=theme==='ice'
+          airport(g,'bay',[s*(polar?105.92:99.95),23,z+(polar?0:3.92)],'x',s,polar?13.2:12.58,3.41,undefined,theme)
+        }else g.face(tile.terminal,s*99.95,23,z,13.2,3.41,s)
         g.lamp([s*106,19.1,z],p.light,3.12)
       }
     }

@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { Works, tile, steel, aluminium, oxide, carbon, glass } from '../port/kit'
 import {
   course,
@@ -46,7 +47,8 @@ function dispatch(g: Works) {
     for (let i = 0; i < 11; i++) {
       const z = (i - 5) * 21.25
       g.face(tile.glazing, -1 + s * 46.2, 50, z, 21.25, 11.64, s, 0xbcc8ca)
-      g.face(tile.ribbon, -3 + 52.1 * s, 40.4, z, 20.7, 1.92, s)
+      if (s > 0 || Math.abs(z) > 31)
+        g.face(tile.ribbon, -3 + 52.1 * s, 40.4, z, 20.7, 1.92, s)
       for (let j = 0; j < 3; j++) {
         const zz = z - 10 + j * 7.1
         g.beam(
@@ -88,12 +90,15 @@ function dispatch(g: Works) {
   course(g, shale, [3, 0, 1], [61, 28, 39, 5], [72, 19, 32, 7], [74, 26, 34, 7])
   slab(g, steel, [1, 78, 1], [61, 9, 79], 9)
   for (const s of [-1, 1]) {
-    g.face(tile.glazing, 1 + s * 30.6, 78, 1, 57, 6.9, s)
+    if (s < 0) {
+      g.face(tile.glazing, -29.6, 78, -19.35, 16.3, 6.9, s)
+      g.face(tile.glazing, -29.6, 78, 20.35, 18.3, 6.9, s)
+    } else g.face(tile.glazing, 31.6, 78, 1, 57, 6.9, s)
     facade(g, tile.glazing, [1, 78, 1 + s * 39.6], 41, 6.9, 'z', s)
   }
   slab(g, porcelain, [1, 84, 1], [68, 4, 85], 9)
-  g.face(tile.terminal, -55.21, 42, 0, 62, 4.3, -1)
-  g.face(tile.company, -30, 78, 0, 22, 6, -1)
+  airport(g, 'arrivals', [-55.21, 42, 0], 'x', -1, 62, 4.3)
+  airport(g, 'sunforge', [-30, 78, 0], 'x', -1, 22, 6)
   aerial(g, [21, 86, 17], 15)
   g.lamp([21, 101, 17], marker, 4, 1)
 }
@@ -114,7 +119,6 @@ function shed(g: Works) {
     }
     facade(g, tile.hangar, [0, 35, s * 96], 143, 60, 'z', s, 0xdbccb3)
     facade(g, tile.checker, [0, 7, s * 97], 144, 4, 'z', s)
-    facade(g, tile.company, [0, 71, s * 93], 71, 7, 'z', s)
   }
 }
 
@@ -123,5 +127,10 @@ export function docks(y: Yard) {
   y.order('Copper • arrivals', dispatch, scaled(east, 58, 145, 105))
   lifts(y)
   workshops(y, shed)
+  // The second overhaul lot is the enclosed shed. Its roof taper
+  // reaches 93.1 m at the lower rim of the cabinet.
+  const shell = scaled(plates.sheds[1], 100, 100, 100)
+  for (const s of [-1, 1])
+    airport(y.lights, 'mill', [0, 71, s * 94], 'z', s, 71, 7, shell)
   buildings(y)
 }
