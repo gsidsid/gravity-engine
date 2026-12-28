@@ -90,6 +90,22 @@ class Guard extends Component<{children:ReactNode,failed?:()=>void,fallback?:Rea
  render(){return this.state.broken?this.props.fallback??null:this.props.children}
 }
 
+// A browser can restore a device late or leave it lost indefinitely. Keep
+// listening even after offering a restart. Never reload a flight on a timer.
+function GraphicsInterrupted({world}:{world:()=>void}){
+ const [delayed,offerRestart]=useState(false)
+ useEffect(()=>{
+   const timer=window.setTimeout(()=>offerRestart(true),12_000)
+   return ()=>window.clearTimeout(timer)
+ },[])
+ return <div className="fault" role="status" aria-live="polite">
+   <strong>Graphics interrupted</strong>
+   <span>{delayed?'Still waiting for graphics. Restarting will discard this flight.':'Flight paused while graphics recover.'}</span>
+   {delayed&&<button onClick={()=>location.reload()}>Restart flight</button>}
+   <button onClick={world}>World</button>
+ </div>
+}
+
 function App({initial,firstView}:{initial:Setup,firstView:Band}){
  const pendingJump=useRef<(()=>void)|undefined>(undefined)
  const lifting=useRef(false)
@@ -149,6 +165,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
  const [saved,save]=useState(readSave)
  const [hide,cinema]=useState(false),[isFull,full]=useState(false),[audio,mute]=useState(true)
  const [error,fail]=useState(''),[ready,show]=useState(false)
+ const [interrupted,graphicsLost]=useState(false)
  const [notice,signal]=useState<keyof typeof notices|null>(null)
  const mission=setup.mission,land=mission==='landing'
  const craft=tick?.craft,fuel=craft?.state.fuel_kg??setup.fuel,air=airAt(tick)
@@ -301,7 +318,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(!s.vehicle)s={...s,vehicle:'kestrel'}
    // A wet or obstructed landing may be rejected. Keep the previous flight,
    // address and controls intact until physics has accepted the placement.
-   if(!worker.current||error&&latest.current){location.replace(flightAddress(location.href,s));return}
+   if(!worker.current||interrupted||error&&latest.current){location.replace(flightAddress(location.href,s));return}
    restarting.current=true;travel(true);explain('')
    pendingJump.current=()=>{wipe(s,true);pause(onApproach(s))}
    prepareTerrain(s,ui.current)
@@ -708,7 +725,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
      // Keys are let go. What the pilot switched on stays on, because the flight
      // goes on by itself once the scene is back.
      const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
-     letGo();loaded.current=false;show(false)
+     letGo();loaded.current=false;show(false);graphicsLost(true)
      if(burning){held.current.add('EngineSwitch');firing()}
      if(aimed)point(true)
      // Ground and plants keep arriving, and nothing can be made of them now.
@@ -718,6 +735,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
     }
     const regain=(e:Event)=>{
      e.stopImmediatePropagation()
+     graphicsLost(false)
      // Only losses in quick succession are a loop that has to end.
      const now=performance.now()
      if(now-lastLoss>120_000)losses=0
@@ -963,6 +981,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
   {error?<div className="fault" role="alert">{error}
     <button onClick={()=>popup('world')}>World</button>
     <button aria-label="Reload" onClick={()=>location.reload()}><RotateCcw/></button></div>:
+    interrupted?<GraphicsInterrupted world={()=>popup('world')}/>:
     !ready?<div className="loading" aria-label="Loading"><Orbit/>
       {!jumping&&<button className="return-world" onClick={()=>popup('world')}>World</button>}
     </div>:null}
