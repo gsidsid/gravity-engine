@@ -4,16 +4,24 @@ import { metal, formedTube } from '../../port/metalwork'
 import { Y, Z, X } from '../../vessel/geometry'
 import { equipment, type Equipment, both, gun, seal, nickel, concrete, steel, black,
   brass, ash, yellow, running, lamp, cold } from './portEquipment'
+import { plenum, warmHouse } from './plantFrost'
+import { reclamation } from './plantRange'
+import { dryPlant } from './plantCopper'
 
 // Range. A transverse trough takes the runoff from the daylight roof
 // into a high cistern at the west corner. Three parallel pairs of ribs
 // continue from the pump room through the depth of the collector.
 function rain(b:Equipment){
-  const {t,mid,fine,box,panel,fan,bay,emblem,coat,dye,barrel,nut}=b
+  const {t,mid,fine,box,panel,fan,emblem,coat,dye,barrel,nut}=b
   box(ash,0,.34,-13.381,28.74,.68,6.918,.221)
-  box(concrete,0,2.939,-13.467,28.171,4.928,6.601,.268)
+  box(concrete,0,2.939,-15.407,28.171,4.928,2.72,.268)
   box(seal,0,5.258,-13.414,28.583,.273,6.953,.076)
   box(dye,0,5.425,-13.423,28.817,.222,7.189,.087)
+  reclamation(b)
+  for(const x of [-12.249,-10.617]){
+    t.pipe(brass,[x,.621,-10.07],[x,5.236,-10.07],.169,fine?14:8)
+    if(mid)for(const y of [1.19,3.927])box(dye,x,y,-10.242,.552,.24,.953,.027)
+  }
   // Rainwater reclaim drum, two isolation bands and removable hatch.
   box(gun,-11.624,5.719,-13.788,5.024,.818,5.497,.09)
   barrel(coat,-11.624,6.092,-13.811,2.386,4.548)
@@ -71,11 +79,6 @@ function rain(b:Equipment){
     // Scupper from the collector terminates inside the tower casing.
     formedTube(t,brass,[[-9.593,7.177,-12.25],[-8.295,7.177,-12.25],
       [-8.295,6.371,-12.25],[-8.295,6.371,-9.971]],.159,.323,fine?14:8)
-    for(let i=0;i<7;i++)bay(-7.824+3.264*i,.669,-10.024,2.906,4.121,i)
-    for(const x of [-12.249,-10.617]){
-      t.pipe(brass,[x,.621,-10.07],[x,4.939,-10.07],.169,14)
-      for(const y of [1.19,3.927])box(dye,x,y,-10.242,.552,.24,.953,.027)
-    }
     for(const x of [1.458,6.14,10.825])fan(x,5.551,-13.97,1.785)
     for(let j=0;j<10;j++){
       const x=-2.671+j*1.72
@@ -89,23 +92,14 @@ function rain(b:Equipment){
 // not into the return lane. Separate upstream and downstream heater
 // banks lift vertically through sealed openings in the snow shed.
 function thaw(b:Equipment){
-  const {mid,fine,box,panel,emblem,bay,coat,dye,nut,barrel,fan,t}=b
-  box(steel,0,3.937,-13.517,28.517,7.122,6.807,.241)
+  const {mid,fine,box,panel,emblem,coat,dye,nut,barrel,fan,t}=b
+  box(steel,0,3.937,-16.358,28.517,7.122,1.125,.241)
   box(dye,0,.476,-13.417,28.992,.952,7.317,.193)
+  warmHouse(b)
   for(const s of both){
     const x=s===1?13.079:-12.344
     const w=s===1?2.851:4.007
-    box(gun,x,3.456,-1.121,w,6.912,17.024,.117)
-    for(let i=0;i<4;i++){
-      const z=5.104-i*4.219
-      box(coat,x,3.371,z,w+.081,6.728,4.124,.097)
-      if(mid){
-        box(dye,x,1.106,z,w+.153,1.962,3.996,.053)
-        box(ash,x,4.397,z,w+.158,3.711,3.689,.089)
-        for(let j=0;j<6;j++)
-          box(j===2?steel:gun,x,3.148+.511*j,z,w+.196,.374,3.478)
-      }
-    }
+    plenum(b,x,w,s)
     panel(dye,x,3.783,7.46,w-.025,6.413,.327,.119)
     panel(nickel,x,3.915,7.508,w-.481,5.54,.112,.112)
     panel(black,x,3.931,7.541,w-.707,5.108,.075,.091)
@@ -141,7 +135,6 @@ function thaw(b:Equipment){
   emblem('name',1.142,6.863,8.272,8.478,1.161,cold)
   emblem('seal',-3.961,6.862,8.272,1.451,1.162,cold)
   if(mid){
-    for(let i=0;i<6;i++)bay(-8.442+3.41*i,1.028,-9.958,3.15,3.756,i)
     for(const s of both)for(let i=0;i<6;i++){
       const x=s===1?8.27+i*.999:-6.501-i*.974
       panel(gun,x,6.754,8.199,.814,1.103,.098)
@@ -158,10 +151,11 @@ function thaw(b:Equipment){
 // slatted sun screens hanging over the charging stand. The return lane
 // remains open to the yard and the screened fans are visible from above.
 function dust(b:Equipment){
-  const {t,box,panel,emblem,coat,dye,mid,fine,bay,barrel,nut,fan}=b
+  const {t,box,panel,emblem,coat,dye,mid,fine,barrel,nut,fan}=b
   box(concrete,0,.504,-13.529,28.744,1.008,6.778,.153)
-  box(gun,0,2.633,-13.589,28.157,3.842,6.331,.175)
+  box(gun,0,2.633,-15.698,28.157,3.842,2.11,.175)
   box(ash,0,4.636,-13.513,28.764,.619,7.042,.142)
+  dryPlant(b)
   box(dye,-10.898,7.207,-13.578,5.756,4.687,6.28,.143)
   barrel(coat,-10.839,9.474,-13.659,2.699,3.569)
   barrel(ash,-10.839,13.015,-13.659,2.29,.617)
@@ -213,13 +207,12 @@ function dust(b:Equipment){
   emblem('name',8.456,7.086,7.61,6.488,1.332,gun)
   emblem('seal',3.12,7.086,7.612,1.397,1.432,lamp)
   if(mid){
-    for(let i=0;i<9;i++)bay(-11.902+2.97*i,1.126,-10.213,2.835,3.052,i+1)
     for(let j=0;j<7;j++)panel(j===0?lamp:brass,-12.749+1.783*j,6.885,7.157,1.507,.757,.114)
     for(const s of both){
       const x=-10.884+1.538*s
-      t.pipe(nickel,[x,4.699,-10.582],[x,9.711,-10.582],.138,16)
+      formedTube(t,nickel,[[x,4.699,-10.346],[x,9.872,-10.346],[x,9.872,-12.316]],.138,.301,fine?15:8)
       for(const y of [5.841,7.439,8.894])
-        box(ash,x,y,-10.661,.455,.314,.746,.057)
+        box(ash,x,y,-10.538,.455,.314,.739,.057)
     }
     if(fine)for(let i=0;i<2;i++){
       const x=-10.838,y=13.599+i*.126

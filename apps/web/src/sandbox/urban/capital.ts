@@ -1,4 +1,5 @@
 import type { Air } from '../citykit/effluent/ports'
+import { plantGlass } from '../citykit/garages/plantGlass'
 import { returnPanes } from '../citykit/tenants/returnsFilm'
 import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
@@ -184,6 +185,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
   const glazing=returnPanes(root,theme)
+  const booth=plantGlass(city,theme)
   const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
   const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
@@ -345,6 +347,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
     streetLife.draw(eye)
+    booth(glazing,eye)
     glazing.publish()
     signs.draw()
     for(const sector of vicinity){
