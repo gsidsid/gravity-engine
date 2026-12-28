@@ -118,7 +118,10 @@ export function lock(d:Yard,reach:number) {
   if(mid) {
     box(ink,0,2.75,-.43,2.286,.14,.159)
     box(warm,0,2.685,-.426,1.839,.04,.09)
-    d.g.lamp([0,2.582,edge-.13],warm[0],1.063,3.11)
+    // A sheltered downlight, 3 mm inside the lower face of the lens.
+    // Negative mode selects a diffuse aperture in the street light survey.
+    const nose=d.ice?1.308:edge-.026
+    d.g.lamp([0,d.ice?2.612:2.661,nose],warm[0],.986,-1)
     sign(d,-1.758,.685,reach+.084,.689,label.transit)
   }
 }

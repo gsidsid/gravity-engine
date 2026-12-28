@@ -8,6 +8,7 @@ import { amber, downlight, lock, metro, oxide, reader, service, shoe, slate, war
 
 const reed=metal.enamel(0x224741)
 const weather=metal.grit(0xb7bfc0)
+const iceSeal=metal.elastic(0x22343c)
 const baffle=metal.satin(0x77604b)
 
 // Parcel collection is inside the drip line at interchange stations.
@@ -112,12 +113,36 @@ function channel(d:Yard,k:number) {
     if(fine)for(const y of [.627,2.301,2.833])
       box(zinc,x,y,1.077,.242,.069,.266)
   }
-  // Seat the blade in the top tray by 19.5 mm. The letters clear its
-  // rolled lip on a low approach while the water still drops outboard.
-  const brow=1.536
-  slab(d,[p,3.822,4.23,.847,[.112,.113,.076,.076]],.821,brow,slate,.028,reed)
+  // Rainwater discharges through the west cheek. Two brackets carry
+  // the folded gutter at roof level. The hanging blade and arrow are
+  // separately replaceable, with a clear slot between their returns.
+  const brow=1.536, a=p-1.763
+  for(const s of sides) {
+    box(weld,p+s*1.751,3.796,1.124,.145,.752,.635)
+    box(d.lip,p+s*1.746,4.123,1.237,.219,.136,.607)
+  }
+  box(reed,p,4.211,1.304,4.39,.123,.547)
+  box(zinc,p,4.268,1.588,4.404,.063,.093)
+  box(slate,p+.389,3.813,1.463,3.412,.748,.146)
+  box(d.service,a,3.792,1.449,.737,.783,.174)
+  box(d.lip,p+.378,3.449,1.421,3.473,.072,.157)
+  box(ink,a,3.674,1.343,.427,.456,.156)
   metro(d,p+.316,3.83,brow,3.199,.625)
-  downlight(d,p-1.619,3.842,brow,.543,amber)
+  downlight(d,a,3.842,brow,.543,amber)
+  if(mid) {
+    box(zinc,p-2.123,4.137,1.466,.12,.239,.194)
+    box(weld,p-2.148,4.071,1.357,.154,.108,.247)
+    const fins=k===2?4:3
+    for(let j=0;j<fins;j++){
+      const x=p-1.082+j*2.78/(fins-1)
+      box(rib,x,3.862,1.36,.067,.647,.118)
+      box(d.lip,x,4.105,1.318,.112,.211,.234)
+    }
+    if(fine)for(const x of [p-2.071,p-1.453,p-1.263,p+2.022]){
+      screw(d,x,4.111,brow,.014)
+      screw(d,x,3.511,brow,.013)
+    }
+  }
   if(mid) {
     const x=-3.228
     service(d,x,1.467,.827,1.421,2.119,reed)
@@ -213,9 +238,28 @@ function cleat(d:Yard,k:number) {
   // Insulated door chamber. The side towers receive the lintel rather
   // than extending an unbroken strip over the whole row of plant.
   pad(d,0,-.076,5.072,2.949,3.052,3.974,.309,d.service,.077)
-  slab(d,[0,3.342,4.726,.923,[.186,.186,.131,.131]],1.319,1.564,slate,.039,weld)
+  // Heated header. Ceramic pressure plates clamp a sealed, replaceable
+  // glass enamel rail. Cast locks retain two exposed cartridge pairs.
+  box(weld,0,3.343,1.412,4.462,.921,.198)
+  box(iceSeal,0,3.333,1.503,3.967,.821,.076)
+  box(d.service,0,3.337,1.541,3.912,.769,.046)
+  box(d.alum,0,3.804,1.481,4.439,.132,.327)
+  box(weather,0,2.934,1.512,4.231,.094,.117)
   metro(d,0,3.358,1.564,3.781,.629)
-  for(const s of sides)box(amber,s*2.042,3.384,1.574,.067,.409,.038)
+  for(const s of sides) {
+    const x=s*2.137
+    box(d.alum,x,3.328,1.458,.299,.876,.231)
+    box(rib,x,3.361,1.566,.191,.563,.044)
+    for(const q of sides){
+      const pin=x+q*.048
+      if(mid)t.pipe(q===s?amber:zinc,[pin,3.128,1.586],[pin,3.592,1.586],.031,fine?12:8)
+      else box(q===s?amber:zinc,pin,3.362,1.589,.053,.447,.051)
+    }
+    for(const y of [3.123,3.598]){
+      box(slate,x,y,1.584,.212,.083,.113)
+      if(fine)for(const q of sides)screw(d,x+.074*q,y,1.639,.012)
+    }
+  }
   pad(d,0,.024,5.472,3.202,3.868,4.056,.436,weather,.062)
   const hood=k===2?3.871:2.587
   pad(d,0,-.436,hood,2.122,4.022,4.538,.321,d.service,.083)
@@ -241,7 +285,9 @@ function cleat(d:Yard,k:number) {
     if(fine)for(let j=0;j<4;j++)screw(d,s*(.386+j*.407),3.003,1.564,.021)
   }
   box(ink,0,2.696,1.299,2.233,.077,.13)
-  box(warm,0,2.66,1.308,2.059,.029,.107)
+  // The lens remains exposed below the removable P1 sleeve.
+  box(weld,0,2.649,1.308,2.173,.056,.254)
+  box(warm,0,2.623,1.308,2.059,.028,.107)
 }
 
 // Offset filter stack. A shaded, open inspection gallery is separated
@@ -308,10 +354,33 @@ function scrubber(d:Yard,k:number) {
     box(i===n-1?d.feature:slate,1.011,3.329,z,6.762,.169,.133)
   }
   const marker=k===2?-.206:.201
-  slab(d,[marker,3.437,4.654,.83,[.184,.047,.093,.201]],1.224,1.532,cast,.028,oxide)
+  // A cast sun breaker spans two supports on the main filter bank.
+  // The white-hot dust-facing blade has a carbon underside. Keep the
+  // two pressings clear of the maintenance label on the west column.
+  const west=marker-.294, fareLight=marker+1.919
   box(ink,marker,3.047,1.452,4.207,.131,.212)
-  metro(d,marker-.294,3.442,1.532,3.452,.628)
-  downlight(d,marker+1.772,3.429,1.532,.619,amber)
+  box(oxide,west,3.424,1.468,3.658,.784,.128)
+  box(cast,fareLight,3.457,1.444,.709,.701,.176)
+  box(baffle,marker,3.826,1.337,4.463,.119,.402)
+  box(ink,marker,3.823,1.545,4.521,.069,.169)
+  box(d.alum,marker,3.849,1.583,4.607,.074,.129)
+  for(const x of [west-1.355,west+1.148,fareLight+.169]){
+    box(cast,x,3.592,1.368,.113,.537,.199)
+    if(mid)box(weld,x,3.716,1.301,.174,.126,.224)
+  }
+  metro(d,west,3.442,1.532,3.452,.628)
+  downlight(d,fareLight,3.429,1.532,.541,amber)
+  if(mid){
+    // Vents under the projecting return, well below the cap line.
+    for(let i=0;i<3;i++) {
+      const x=marker-.179+(i-1)*1.227
+      box(i===0?d.feature:baffle,x,3.028,1.569,1.14,.048,.077)
+    }
+    if(fine)for(const x of [west-1.777,west+1.782,fareLight-.289,fareLight+.287]){
+      screw(d,x,3.182,1.532,.017)
+      screw(d,x,3.691,1.532,.017)
+    }
+  }
   const right=k===2?2.157:2.842
   const width=k===2?3.64:2.477
   pad(d,right,-.567,width,1.768,3.484,k===1?4.39:4.166,.223,d.spine,.032)

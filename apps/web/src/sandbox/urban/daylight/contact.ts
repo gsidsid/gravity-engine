@@ -1,3 +1,4 @@
+import { pipelineOf } from '../../light/pipeline'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/AbstractEngine/abstractEngine.alpha'
 import type { Engine } from '@babylonjs/core/Engines/engine'
@@ -179,7 +180,10 @@ export function contact(root: TransformNode, sun: Eye) {
     },
     bind(ubo: UniformBuffer, fallback: Texture){
       const m=root.getWorldMatrix().m
-      ubo.updateFloat4('citySun', ...direction, 1)
+      // Lumen applies this scene's settled window gain in light/passes.
+      // A gallery article receives reflected light in absolute scene
+      // units. Reuse the unused fourth component for its inverse correction.
+      ubo.updateFloat4('citySun', ...direction, pipelineOf(scene)?.frame.kindled ?? 1)
       ubo.updateFloat4('cityFrame',m[0],m[2],m[8],m[10])
       ubo.setTexture('cityDepth',shade.texture??fallback)
       ubo.setTexture('cityRelief',relief.texture??fallback)
