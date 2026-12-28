@@ -1,4 +1,4 @@
-name: Capital kerbpassage study
+name: Capital kerbpintle study
 on:
   workflow_dispatch:
 permissions:
@@ -38,34 +38,23 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sign
+      - name: Pintle
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: View
+          SHEET=1 node tools/capital/dispatch/pintle.mjs 2>&1|tee pintle.txt
+      - name: Apron
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/workingDepth.mjs > survey.txt 2>&1;tail -7 survey.txt
-      - name: Fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/wallFit.mjs > wall.txt 2>&1;tail -14 wall.txt
-      - name: Trace
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium
-          GRAVITY_BROWSER=chromium node apps/web/tests/street-rays.test.mjs --gpu 2>&1|tee trace.txt
+          node tools/capital/dispatch/apronfit.mjs 2>&1|tee apronfit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpassage
+          name: kerbpintle
           retention-days: 2
           path: |
             *.txt
             *.png
             *.jpg
-            trade*.jpg
+            enamelwalk.json
