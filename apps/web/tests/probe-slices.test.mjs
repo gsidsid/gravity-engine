@@ -22,6 +22,45 @@ const hooks = registerHooks({
 const { createRadiance } = await import('../src/sandbox/view/radiance.ts')
 hooks.deregister()
 
+test('a shortened tile rehearsal never qualifies as a published fast-flight cube', t => {
+  const engine = new NullEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  const scene = new Scene(engine)
+  scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const port = new TransformNode('port', scene)
+  const root = new TransformNode('ground', scene)
+  const sky = new Mesh('sky', scene)
+  sky.isReady = () => true
+  let shortened = false
+  const tiles = { capture: () => () => shortened }
+  const radiance = createRadiance(scene, port, 'fast', tiles)
+  t.after(() => { radiance.dispose(); scene.dispose(); engine.dispose() })
+  function draw(step, x, expected) {
+    root.position.x = -535 * x / 8
+    const before = scene.metadata.gravityRadiance
+    radiance.update(step / 8, true, 'chase', root, undefined, 150, true)
+    const [target] = scene.customRenderTargets
+    assert.equal(target._shouldRender(), expected)
+    if (!expected) {
+      assert.equal(target, before)
+      return
+    }
+    assert.notEqual(target, before)
+    assert.equal(target.metadata.observation.instant, true)
+    target.onBeforeBindObservable.notifyObservers(target)
+    target.onAfterUnbindObservable.notifyObservers(target)
+    assert.equal(scene.metadata.gravityRadiance, shortened ? before : target)
+  }
+  draw(0, 0, true)
+  shortened = true
+  draw(1, 1, true)
+  shortened = false
+  draw(2, 1, true) // Brake inside the usual period. The retry alone forces this.
+  draw(3, 2, true)
+  draw(4, 3, false)
+  draw(5, 4, true)
+})
+
 test('survey handoffs keep a complete front cube and cannot starve the next publication', t => {
   const engine = new NullEngine()
   Object.defineProperty(engine, 'version', { value: 2 })

@@ -53,7 +53,7 @@ const noop = () => {}
 export const substances = noop, substancesReady = () => true, pipelineOf = noop,
   reading = noop, highest_m = 0, liftsSand = 0, liftsSnow = noop, stir = noop,
   toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = () => () => true,
-  primeElevations = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
+  primeElevations = noop, primeArrival = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
 
 let nextLand, terminalHeld, web, water
 export function createOcean(scene) {

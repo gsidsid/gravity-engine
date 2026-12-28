@@ -3,6 +3,7 @@ import { patient, resumeOnReply, wait, type Slices } from './slices'
 import type { StreetModel } from './streetModels'
 import { primeWalls } from './streetWarm'
 import { primeStreetSky, type SkyBook } from './streetSky'
+import { primePaths } from '../urban/paths'
 
 type Ticket = { part?: Prepared, resume?: () => void }
 // The ordinary geometry bakers are still busy. Use at most one additional
@@ -15,6 +16,29 @@ export function primeStreets(theme: StreetModel['theme']) {
     primeWalls(theme)
     if (typeof Worker !== 'undefined') primeStreetSky(theme)
   }
+}
+
+// The port and air traffic still have to assemble. Prepare CPU drawings
+// during that interval without advancing any mesh, material or reveal. On
+// smaller hosts borrow only one thread and never wait for it to catch up.
+export function primeArrival(root: Parameters<typeof primePaths>[0], plan: Parameters<typeof primePaths>[1],
+  theme: StreetModel['theme']) {
+  if (busy || !plan.capital || root.isDisposed() ||
+      root.getScene().getEngine().getRenderingCanvas()?.dataset.launch !== 'preparing') return
+  const cores = globalThis.navigator?.hardwareConcurrency ?? 0
+  if (cores >= 6) {
+    primePaths(root, plan, theme)
+    return
+  }
+  const memory = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory
+  if (cores < 3 || !memory || memory < 4) return
+  let early = true
+  primeWalls(theme, { root, done() {
+    if (early && !root.isDisposed()) primePaths(root, plan, theme, true)
+  } })
+  // Once the ordinary builders have taken their path queue, a new one
+  // would duplicate local work and have no consumer.
+  return () => { early = false }
 }
 
 export class StreetQueue {

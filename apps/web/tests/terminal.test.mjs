@@ -173,6 +173,24 @@ test('the material pass keeps survey and weather inputs, while the forward draw 
   assert.deepEqual(bound.get('portScene'), ['empty cube'])
 })
 
+test('the surveyed parts shader exists only on the forward path that reads it', () => {
+  const finish = Object.assign(Object.create(PortFinish.prototype), { name: 'PortMetal', field: {} })
+  const mesh = { isVerticesDataPresent: () => false }
+  const defines = {}
+  for (const surfaces of [undefined, {}, undefined]) {
+    finish.surfaces = surfaces
+    const code = Object.values(finish.getCustomCode('fragment')).join('\n')
+    assert.equal(code.includes('portHeights'), !surfaces)
+    assert.equal(code.includes('SURVEYED_PARTS'), !surfaces)
+    reliefs.delete(mesh)
+    finish.prepareDefines(defines, {}, mesh)
+    assert.equal(defines.SURVEYED_PARTS, false)
+    reliefs.set(mesh, { bounds: {}, get texture() { assert.fail('unexpected allocation') } })
+    finish.prepareDefines(defines, {}, mesh)
+    assert.equal(defines.SURVEYED_PARTS, !surfaces)
+  }
+})
+
 test('only streets built without a preview are unconditionally opaque', () => {
   const finish = Object.assign(Object.create(PortFinish.prototype), { name: 'PortMetal', surfaces: {} })
   const mesh = { isVerticesDataPresent: () => false, metadata: { daylight: {}, streetInstances: true } }

@@ -336,6 +336,9 @@ export class PortFinish extends MaterialPluginBase {
   private readonly style: number
   private guide?: BaseTexture
   private print?: ReturnType<typeof plates>
+  // Only the forward fragment includes transferShader and finishedStock.
+  // Keep the existing material layout but share one deferred effect.
+  get usesPartRelief() { return !this.surfaces }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
@@ -364,7 +367,7 @@ export class PortFinish extends MaterialPluginBase {
       // A live arrival always carries the entry object, including once its
       // share reaches one. Never switch programs in the middle of a fade.
       CITY_OPAQUE:!!this.surfaces&&!!mesh.metadata?.daylight&&!!mesh.metadata?.streetInstances&&!mesh.metadata.cityEntry,
-      SURVEYED_PARTS:reliefs.has(mesh),
+      SURVEYED_PARTS:this.usesPartRelief && reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,

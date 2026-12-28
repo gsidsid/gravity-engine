@@ -173,6 +173,35 @@ test('only the lit shell can omit detail UVs, including after restoring its buff
   compare(other)
 })
 
+test('a deferred metal survey allocates only on forward reuse and releases with its mesh', t => {
+  const { scene, root } = setup(t)
+  const metal = new StandardMaterial('shell', scene)
+  const plugin = new MaterialPluginBase(metal, 'PortMetal', 131, {}, true, true)
+  plugin.usesPartRelief = false
+  const wall = new Works()
+  wall.box(0x918888, [0, 1, 0], [1, 2, .2])
+  wall.relief = { width: 2, height: 2, top: 1, bottom: -1 }
+  const part = finish(prepareWorks(wall))
+  const count = () => scene.textures.filter(t => t.name?.endsWith(' • detail contact')).length
+  const retired = installWorks(part, metal, root, 'unused')
+  const mesh = installWorks(part, metal, root, 'deferred')
+  retired.dispose()
+  assert(!reliefs.has(retired))
+  assert.deepEqual(reliefs.get(mesh).bounds, part.relief)
+  assert.equal(count(), 0)
+  plugin.usesPartRelief = true
+  const eager = installWorks(part, metal, root, 'forward')
+  assert.equal(count(), 1)
+  const texture = reliefs.get(mesh).texture
+  assert.equal(texture, reliefs.get(mesh).texture)
+  assert.equal(count(), 2)
+  texture.getInternalTexture()._rebuild()
+  assert.equal(reliefs.get(mesh).texture, texture)
+  mesh.dispose()
+  eager.dispose()
+  assert.equal(count(), 0)
+})
+
 test('hardware, transfer texture and optical glass keep their own channels', (t) => {
   const { scene, root } = setup(t)
   const craft = fixture()

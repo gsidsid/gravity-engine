@@ -61,7 +61,7 @@ function setup(t){
   scene.setRenderingOrder(0,compare)
   const group=scene.renderingManager.getRenderingGroup(0),stock=group._renderOpaque
   const pass=new StreetPass()
-  const dispose=pass.install(scene,engine,()=>true,compare,layer,near)
+  const dispose=pass.install(scene,engine,()=>true,compare)
   t.after(()=>{dispose();engine._currentEffect=null;scene.dispose();engine.dispose()})
   function render(enabled=true){
     pass.enabled=enabled

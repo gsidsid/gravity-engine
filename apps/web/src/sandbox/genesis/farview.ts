@@ -411,11 +411,8 @@ float lumps3(vec3 p,uint k){
   return mix(mix(u.x,u.y,f.x),mix(u.z,u.w,f.x),f.z);
 }
 uint crownKey;float crownFoot,crownFine,crownMass;
-vec3 crownProfile(float h){
-  return textureLod(habits,vec2((floor(crownForm.y+.5)+.5)/${natives.length}.,h/crownSpan.x),0.).rgb;
-}
 // How far the crown reaches at a height on one side, and how full it is.
-vec2 crownAtSide(float turn_,float h,vec3 mean){
+vec2 crownAtSide(float turn_,float h){
   float own=crownOwn.x;vec2 r;
   if(own>.5){
     // Interpolation may leave a whole number just below itself.
@@ -425,6 +422,7 @@ vec2 crownAtSide(float turn_,float h,vec3 mean){
     r=textureLod(bodies,(cell+at)/vec2(${tile.across * tile.wide}.,${tile.down * tile.high}.),0.).rg;
     r.x*=${widest};
   }else{
+    vec3 mean=textureLod(habits,vec2((floor(crownForm.y+.5)+.5)/${natives.length}.,h/crownSpan.x),0.).rgb;
     float whorl=lumps(vec2(turn_*3.,h*5.),3,crownKey+9u)*.5;
     if(crownFoot<.07)whorl+=lumps(vec2(turn_*8.,h*17.),8,crownKey)*.95;
     r=vec2(mean.x*${widest}*crownForm.x*max(.15,1.+min(1.,mean.y)*whorl),mean.z);
@@ -520,25 +518,12 @@ void pose(){
   }
   t=clamp(t,t0,t1);
   vec3 here=crownSpot(q,dir,t);
-  float least=length(here.xz),rag=0.,knot=0.;
-  vec3 mean=vec3(0.);
-  if(crownOwn.x<=.5){
-    mean=crownProfile(here.y);
-    // The two octaves of whorl cannot exceed .5 and .95. Fronds and
-    // taper only shrink this bound. Keep every sample where twigs,
-    // heaps, sprays, the pixel filter or the bare stem could contribute.
-    float reach_=mean.x*${widest}*crownForm.x*(1.+min(1.,mean.y)*(crownFoot<.07?1.45:.5));
-    float edge_=.6*crownFoot;
-    if(crownFine>0.||crownMass>0.)edge_=max(edge_,.6*reach_+.06);
-    // A stem can extend down to -.01, where both profiles are <1.01.
-    if(least>reach_+edge_+.001&&bare_>1.02*crownTrunk+.5*crownFoot+.001)discard;
-  }
-  float side_=turnOf(here);
+  float least=length(here.xz),side_=turnOf(here),rag=0.,knot=0.;
   vec3 heap=vec3(0.);
   // Heaps and sprays are looked up once for a pixel, at the rim or where the
   // line of sight enters.
   bool leafy=!told&&!conifer&&!cone,heaped=false,sprayed=false;float spray=0.;
-  vec2 found=crownAtSide(side_,here.y,mean);
+  vec2 found=crownAtSide(side_,here.y);
   float best=found.x-least;
   if(crownFine>0.&&abs(best)<.3*found.x+.06){
     // Near the outline its twigs and gaps count.
@@ -556,15 +541,7 @@ void pose(){
     float from=max(t0,t-along-sqrt(max(0.,along*along+(found.x*found.x-least*least)/level_))),f=best;
     for(int i=0;i<2;i++){
       vec3 p=crownSpot(q,dir,from);
-      vec3 profile=crownOwn.x>.5?vec3(0.):crownProfile(p.y);
-      // At this scale there is no second iteration, tuft or heap, and
-      // the sparse-cover multiplier is one. A leafy crown needs only
-      // the mass of the entry sample, independent of its azimuth.
-      if(crownFoot>=.05&&crownBare==0.&&crownOwn.x<.5){
-        here=p;found.y=profile.z;
-        break;
-      }
-      vec2 k=crownAtSide(turnOf(p),p.y,profile);
+      vec2 k=crownAtSide(turnOf(p),p.y);
       float g=k.x-length(p.xz);
       here=p;found=k;
       if(g>=0.||crownFoot>.03)break;

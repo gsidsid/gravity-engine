@@ -1,4 +1,5 @@
 import type { PortTheme } from '../berths/reserve'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Prepared } from '../port/prepared'
 import basins from '../urban/basins.json' with { type: 'json' }
 import { dimensions } from '../urban/chart'
@@ -41,10 +42,10 @@ function key(d: Drawing) {
 
 // Use time already spent receiving the port. Only finished arrays cross
 // into a scene, in its normal install order. Nothing waits for this work.
-export function primeWalls(theme: PortTheme) {
+export function primeWalls(theme: PortTheme, launch?: { root: TransformNode, done(): void }) {
   if (pending?.theme === theme) return
   pending?.close()
-  if (typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
+  if (typeof Worker === 'undefined' || (!launch && (globalThis.navigator?.hardwareConcurrency ?? 0) < 6)) return
   let worker: Worker
   try {
     worker = new Worker(new URL('./streetModels.worker.ts', import.meta.url), { type: 'module' })
@@ -52,10 +53,12 @@ export function primeWalls(theme: PortTheme) {
   const ready = new Map<string, Prepared>()
   const close = () => {
     clearTimeout(expire)
+    if (disposed) launch?.root.onDisposeObservable.remove(disposed)
     worker.onmessage = worker.onerror = worker.onmessageerror = null
     worker.terminate()
     if (pending?.ready === ready) pending = undefined
   }
+  const disposed = launch?.root.onDisposeObservable.addOnce(close)
   const expire = setTimeout(close, 45_000)
   pending = { theme, ready, close }
   // The fixed orders are small. Send them together so compilation or a
@@ -70,6 +73,7 @@ export function primeWalls(theme: PortTheme) {
     if (!data.part || next === plans.length) {
       next = plans.length
       worker.terminate()
+      launch?.done()
     }
   }
   worker.onerror = worker.onmessageerror = close

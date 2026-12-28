@@ -332,6 +332,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      sketch.root.setEnabled(false)
    }
    let skies:TransformNode|undefined
+   let endArrival:(()=>void)|undefined
    let belt:Built<typeof buildDistricts>
    // The order matters. A port finds the roads of its surroundings in the scene
    // and builds what stands along them, so the districts come first. It
@@ -345,6 +346,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      idle:true,
      when:()=>standing,
      *work(){
+       if(preparing)endArrival=city?.primeArrival(site,town!,theme)
        hub=yield* world.theme==='ice'?terminal!.createArctic(scene,site):world.theme==='badlands'?terminal!.createCopper(scene,site):terminal!.createPort(scene,world.theme,site)
        const plan=town!
        hub.root.position.y=plan.base
@@ -388,6 +390,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      ...(preparing?{show(){},meshes:()=>[]}:{}),
      when:()=>!!city&&(!town?.stationBoxes?.length||seated>=seat.heights.length),
      *work(){
+       endArrival?.()
        const plan=town!
        if(plan.stationBoxes?.length){
          transit=yield* city!.regionalTransit(scene,site,{...firstLand??land!.data,seat,seed:location.seed},plan,hub!.hardware)

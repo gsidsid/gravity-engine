@@ -1,10 +1,12 @@
 name: Flight and asset comparisons
-run-name: Match renderer commits to presentation and check scene work (${{ github.run_number }})
+run-name: Verify the original fast-flight schedule and full-rate surface experiments (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
 env:
+  ORIGINAL: 41ffa3b9ff13820ed5d509a8dbd0655f40d182c5
+  PRIOR: 502af1837355c612e35b47b7208455a23c00ceab
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
@@ -17,10 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [trial]
+        side: [trial,original,prior,warm]
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ matrix.side == 'original' && env.ORIGINAL || matrix.side == 'prior' && env.PRIOR || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -43,7 +46,12 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
+          options=
+          case "${{ matrix.side }}" in
+            original) export GRAVITY_PACKAGE_ROADS=0; options=--timings;;
+            prior|warm) options=--stages;;
+          esac
+          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built" $options
           du -sh "$GITHUB_WORKSPACE/built"
       - uses: actions/upload-artifact@v7
         with:
@@ -61,9 +69,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [fast-forest,hull-proof,blocks-proof,live-dune,live-city,hull-clock,blocks-clock,brake-forest,blocks-flight,blocks-zoom]
+        course: [ref-work,full-dune,city-launch,full-forest,ref-plain,street-proof,packed-dune,ref-pictures,packed-forest,city-repeat,pilot-forest,pilot-dune,ref-dense,ref-faster]
     env:
-      LABEL: delivery-${{ matrix.course }}
+      LABEL: resolve-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -78,10 +86,33 @@ jobs:
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
 
+      - if: startsWith(matrix.course, 'ref-')
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.ORIGINAL }}
+          path: reference
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src
+      - if: startsWith(matrix.course, 'ref-')
+        run: |
+          cp reference/apps/web/scripts/*.mjs apps/web/scripts/
+          cp -R reference/apps/web/src/. apps/web/src/
       - uses: actions/download-artifact@v8
         with:
-          name: built-trial
-          path: built/trial
+          name: ${{ startsWith(matrix.course, 'ref-') && 'built-original' || 'built-trial' }}
+          path: ${{ startsWith(matrix.course, 'ref-') && 'built/original' || 'built/trial' }}
+      - if: startsWith(matrix.course, 'city-')
+        uses: actions/download-artifact@v8
+        with:
+          name: built-warm
+          path: built/warm
+      - if: startsWith(matrix.course, 'city-')
+        uses: actions/download-artifact@v8
+        with:
+          name: built-prior
+          path: built/prior
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -91,41 +122,62 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{cadence,presentation,canopy-cost}.test.mjs src/sandbox/genesis/crownBounds.test.mjs tests/{street-pass,terminal-ready,wall-depth}.test.mjs
           bad=0
-          observe(){
-            DEBUG=pw:browser node --import ./scripts/flight-study/foreground.mjs "scripts/flight-study/$1.mjs" "$dir" "${@:2}" 2> >(grep -Ei 'IOGPU|MTLCommandBuffer|Metal device|command buffer execution failed|watchdog.*(second|hang|timeout)|GpuProcessHost|segmentation fault|gpu_process_host|Out of Memory|gpu_process|memory pressure|GPU process exited|^Error:|^TypeError:|^SyntaxError:' |cut -c1-440 | tee -a "$out/browser.log" >&2) || bad=1
-          }
+          if [[ "$COURSE" = ref-* ]];then
+            export GRAVITY_BROWSER=chrome GRAVITY_PACKAGE_ROADS=0
+            width=1280;dpr=1;rate=8
+            cmd=(--telemetry --workload --gpu)
+            case "$COURSE" in
+              ref-plain) cmd=(--telemetry);;
+              ref-dense) width=1440;dpr=2;;
+              ref-faster) rate=30;;
+              ref-pictures) width=1152; cmd=(--plates $(seq 0 24|paste -sd, -) --no-depth --noFilm);;
+            esac
+            run_reflection(){
+              side="$1"; no="$2"; site=forest
+              if [ "$side" = classic ];then site='forest&flightProbes=classic';fi
+              echo "$side-$no $width $rate"
+              node --import ./scripts/flight-study/foreground.mjs scripts/renderer-motion.mjs --dist "$GITHUB_WORKSPACE/built/original" --out "$out/$side-$no" --width "$width" --dpr "$dpr" --camera chase --speed 535 --steps 24 --rate "$rate" --seed 68341 "${cmd[@]}" "$site" || bad=1
+            }
+            if [ "$COURSE" = ref-pictures ];then
+              run_reflection classic 1;run_reflection fast 1;run_reflection classic 2
+              node scripts/renderer-plate-diff.mjs "$out/classic-1"/*/frames.json "$out/fast-1"/*/frames.json >"$out/diff.txt" || bad=1
+              node scripts/renderer-plate-diff.mjs "$out/classic-1"/*/frames.json "$out/classic-2"/*/frames.json >"$out/repeat.txt" || bad=1
+            else
+              pairs='1 2'
+              if [ "$COURSE" = ref-work ];then pairs='1 2 3 4';fi
+              for i in $pairs;do
+                case "$i" in
+                  1|4) order="classic fast";;
+                  2|3) order="fast classic";;
+                esac
+                for side in $order;do run_reflection "$side" "$i";done
+              done
+            fi
+            exit "$bad"
+          fi
           case "$COURSE" in
-            hull-*)
-              if [ "$COURSE" = hull-proof ];then
-                observe canopy-cost "$out/compare" --hull --proof --steps 16 --sample 2 --channel chrome
-              else
-                observe canopy-cost "$out/compare" --hull --steps 48 --sample 2 --channel chrome
-              fi;;
-            blocks-*)
-              case "$COURSE" in
-                blocks-proof) opt="--proof --steps 32 --rate 8 --at 16 --warm 18 --rounds 2";;
-                blocks-clock) opt="--trace";;
-                blocks-zoom) opt="--mode zoom --reverse";;
-                blocks-flight) opt=;;
-              esac
-              observe street-pass "$out/compare" --lowStreet --headed --timeout 580 --channel chrome $opt;;
-            *)
+            full-*|packed-*)
+              opt=
+              if [[ "$COURSE" = packed-* ]];then opt=--packed;fi
+              node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/terrain-resolve.mjs "$dir" "${COURSE#*-}" "$out/contact" --mode timed --at 60 --rounds 4 --timeout 580000 --channel chrome $opt || bad=1;;
+            city-*)
+              order="1-prior 1-warm 2-warm 2-prior"
+              if [ "$COURSE" = city-repeat ];then order="1-warm 1-prior 2-prior 2-warm";fi
+              for k in $order; do
+                echo "$k $(date +%s)" |tee -a "$out/launches.txt"
+                node scripts/flight-study/launch-service.mjs "$GITHUB_WORKSPACE/built/${k#*-}" city "$out/$k" --headed --channel chrome --timeout 390 || bad=1
+              done;;
+            street-proof)
+              node scripts/flight-study/street-pass.mjs "$dir" "$out/compare" --lowStreet --headed --timeout 560 --channel chrome --proof --steps 32 --rate 8 --at 16 --warm 18 --rounds 2 || bad=1;;
+            pilot-*)
               site="${COURSE#*-}"
               opt=
-              arms="stock observe two one"
-              if [[ "$COURSE" = brake-* ]];then arms="one two observe stock";fi
-              if [[ "$COURSE" = fast-* || "$COURSE" = brake-* ]];then opt=--entry;fi
-              if [ "$site" = city ];then opt=;fi
-              for arm in $arms; do
-                echo "$arm $(date +%s)" | tee -a "$out/launches.txt"
-                observe cadence "$site" "$out/$arm" --arm "$arm" --channel chrome --trace --timeout 460000 $opt
+              if [ "$site" = forest ];then opt=--entry;fi
+              for arm in stock two;do
+                node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/cadence.mjs "$dir" "$site" "$out/$arm" --arm "$arm" --channel chrome --timeout 460000 --trace $opt || bad=1
               done;;
           esac
-          if [ "$bad" != 0 ];then
-            /usr/bin/log show --last 36m --style compact --predicate '(process == "kernel" OR process == "WindowServer" OR process == "Google Chrome Helper (GPU)") AND (eventMessage CONTAINS[c] "MTLCommandBuffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart" OR eventMessage CONTAINS[c] "GPU timeout" OR eventMessage CONTAINS[c] "GPU Hang" OR eventMessage CONTAINS[c] "PageFault" OR eventMessage CONTAINS[c] "ParavirtualizedGraphics")' 2>/dev/null | cut -c1-430 | tail -120 >"$out/metal.log" || true
-          fi
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7

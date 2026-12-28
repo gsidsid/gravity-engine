@@ -26,7 +26,7 @@ const { Yard } = await import('../src/sandbox/port/fabrication.ts')
 const { prepareWorks } = await import('../src/sandbox/port/prepared.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { primePaths } = await import('../src/sandbox/urban/paths.ts')
-const { primeStreets } = await import('../src/sandbox/view/streetQueue.ts')
+const { primeStreets, primeArrival } = await import('../src/sandbox/view/streetQueue.ts')
 const { takeWalls } = await import('../src/sandbox/view/streetWarm.ts')
 hooks.deregister()
 
@@ -76,6 +76,87 @@ test('small hosts skip both speculative queues', t => {
   primeStreets('ice')
   assert.equal(primePaths(root, { capital: {} }, 'ice'), undefined)
   assert.equal(workers.length, 0)
+})
+
+function launch(t, cores = 3) {
+  const env = setup(t, cores)
+  const canvas = { dataset: { launch: 'preparing' } }
+  t.mock.method(env.scene.getEngine(), 'getRenderingCanvas', () => canvas)
+  const original = Object.getOwnPropertyDescriptor(navigator, 'deviceMemory')
+  Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 8 })
+  t.after(() => {
+    if (original) Object.defineProperty(navigator, 'deviceMemory', original)
+    else delete navigator.deviceMemory
+  })
+  return { ...env, canvas, plan: { capital: {}, roads: [] } }
+}
+
+test('a covered three-core arrival prepares one library at a time without requiring a reply', t => {
+  const { root, workers, plan } = launch(t)
+  const end = primeArrival(root, plan, 'ice')
+  assert.equal(workers.length, 1)
+  const stock = workers[0], [first, full, late] = stock.sent
+  assert.equal(first.request.limit, 96 * 1024 * 1024)
+  const { part } = block('terminal')
+  first.reply({ id: 0, part })
+  assert.equal(workers.length, 1)
+  full.reply({ id: 1 })
+  assert(stock.closed)
+  assert.equal(workers.length, 2)
+  const paths = workers[1], paving = block('paving')
+  paths.sent[0].reply([paving])
+  end()
+  const job = primePaths(root, plan, 'ice')
+  assert.equal(job.take('paving'), paving)
+  assert.equal(job.take('other'), undefined)
+  const take = takeWalls()
+  assert.equal(take(first.request.design), part)
+  late.reply({ id: 2, part })
+  assert.equal(take(late.request.design), undefined)
+  root.dispose()
+  assert(paths.closed)
+  assert.equal(workers.length, 2)
+})
+
+test('a late or retired library never starts a path worker after assembly takes over', t => {
+  const { root, workers, plan } = launch(t)
+  const end = primeArrival(root, plan, 'ice')
+  end()
+  workers[0].sent[0].reply({ id: 0 })
+  assert.equal(primePaths(root, plan, 'ice'), undefined)
+  assert.equal(workers.length, 1)
+  takeWalls()
+  primeArrival(root, plan, 'ice')
+  const second = workers[1]
+  root.dispose()
+  assert(second.closed)
+  second.sent[0].reply({ id: 0 })
+  assert.equal(workers.length, 2)
+  assert.equal(takeWalls(), undefined)
+})
+
+test('no speculative launch on live arrival, missing capital or a memory-constrained host', t => {
+  const { root, workers, plan, canvas } = launch(t)
+  primeArrival(root, {}, 'ice')
+  canvas.dataset.launch = 'complete'
+  primeArrival(root, plan, 'ice')
+  canvas.dataset.launch = 'preparing'
+  Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 2 })
+  primeArrival(root, plan, 'ice')
+  assert.equal(workers.length, 0)
+})
+
+test('large hosts reuse their fixed library and the early path queue in place', t => {
+  const { root, workers, plan } = launch(t, 8)
+  primeStreets('alpine')
+  primeArrival(root, plan, 'alpine')
+  assert.equal(workers.length, 2)
+  assert.equal(workers[1].sent[0].request.theme, 'alpine')
+  const job = primePaths(root, plan, 'alpine')
+  assert(job)
+  assert.equal(workers.length, 2)
+  root.dispose()
+  assert(workers[1].closed)
 })
 
 test('a six-core city can pass a delayed drawing and skip the next local streets before baking', t => {

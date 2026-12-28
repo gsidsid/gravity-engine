@@ -11,11 +11,11 @@ const jobs = new WeakMap<TransformNode, Job>()
 /** Draw the ramps and footways while the transit network is surveyed.
  * One worker per active site, with limited unconsumed geometry. A missing
  * result always takes the ordinary local path without waiting. */
-export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme) {
-  if (!plan.capital || typeof Worker === 'undefined' || (globalThis.navigator?.hardwareConcurrency ?? 0) < 6) return
+export function primePaths(root: TransformNode, plan: SitePlan, theme: PortTheme, launching = false) {
   const old = jobs.get(root)
   if (old?.plan === plan && old.theme === theme) return old
   old?.close()
+  if (!plan.capital || typeof Worker === 'undefined' || (!launching && (globalThis.navigator?.hardwareConcurrency ?? 0) < 6)) return
   let worker: Worker
   try {
     worker = new Worker(new URL('./paths.worker.ts', import.meta.url), { type: 'module' })

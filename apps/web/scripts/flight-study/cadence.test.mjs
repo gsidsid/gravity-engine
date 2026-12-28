@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {gateFrames} from './cadence-page.mjs'
 import {cadence} from './cadence.mjs'
-import {traceSummary} from './cadence-trace.mjs'
+import {insideWorker,traceSummary} from './cadence-trace.mjs'
+import {workerTasks} from './cadence-recheck.mjs'
 
 // Drive the same nested request Babylon makes before returning from its
 // render callback, with a fence that can only signal on another turn.
@@ -144,9 +145,72 @@ test('trace separates worker service from reply delivery, brackets partial task 
   assert.equal(result.byPhase.render.low,18)
   assert.equal(result.byPhase.render.high,50)
   assert.equal(Object.values(result.byPhase).reduce((n,p)=>n+p.wall,0),100)
+  events[6].ts=120000 // next request's reply cannot be paired with this one
+  assert.throws(run,/Pilot timestamps disagree/)
+  events[6].ts=38000
   events.at(-1).tid=2
   assert.throws(run,/page phase/)
   events.at(-1).tid=1
   events.push(events.at(-1))
   assert.throws(run,/Duplicate phase/)
+})
+
+test('pilot marks bracket the real handler even when its microtasks reply before other listeners',async()=>{
+  const order=[],posts=[]
+  let handled=0
+  const token={}
+  const scope={
+    onmessage({data:q}){
+      assert.equal(this,scope)
+      handled++
+      if(q.kind==='trees')return token
+      const finish=()=>{
+        this.postMessage({kind:'landing'})
+        this.postMessage({kind:'tick'},[token])
+        return token
+      }
+      return q.sync?finish():Promise.resolve().then(finish)
+    },
+    postMessage(q,transfer){
+      assert.equal(this,scope)
+      if(q.kind==='tick')assert.deepEqual(transfer,[token])
+      posts.push(q.kind)
+      order.push(q.kind)
+    }}
+  insideWorker({name:'flight',serial:3},scope,name=>order.push(name))
+  assert.equal(scope.onmessage({data:{kind:'trees'}}),token)
+  assert.equal(await scope.onmessage({data:{kind:'pilot',dt:.125}}),token)
+  assert.equal(scope.onmessage({data:{kind:'pilot',dt:.125,sync:true}}),token)
+  assert.equal(handled,3)
+  assert.deepEqual(posts,['landing','tick','landing','tick'])
+  assert.deepEqual(order,['flight-worker-flight-3','flight-worker-pilot',
+    'flight-matrix-pilot-0-begin','landing','flight-matrix-pilot-0-end','tick',
+    'flight-matrix-pilot-1-begin','landing','flight-matrix-pilot-1-end','tick'])
+})
+
+test('legacy traces retain missing posts instead of relabeling all replies by one',()=>{
+  const ev=(name,ts,tid=3)=>({name,ts,pid:1,tid})
+  const task=ts=>({...ev('RunTask',ts),dur:8000,tdur:7300})
+  const events=[ev('flight-cpu-start',9000,2),ev('flight-worker-pilot',17900),
+    task(10000),ev('flight-matrix-pilot-0-begin',17980),
+    task(30000),ev('flight-matrix-pilot-0-end',37200),ev('flight-matrix-pilot-1-begin',37980),
+    task(41000),ev('flight-matrix-pilot-1-end',48000),
+    task(55000),ev('flight-matrix-pilot-2-begin',62920)]
+  const pilot=[{sentMs:9,replyMs:26},{sentMs:29,replyMs:40},{sentMs:54,replyMs:65}]
+  const run=()=>workerTasks(events,{start:0,duration:100,pilot},0)
+  const report=run()
+  assert.equal(report.observed,3)
+  assert.equal(report.matched,1)
+  assert.equal(report.rows[0].dispatchMs,undefined)
+  assert.equal(report.rows[2].dispatchMs,undefined)
+  assert.equal(report.rows[1].taskToPostMs,7.2)
+  assert.ok(Math.abs(report.rows[1].dispatchMs-2.8)<1e-9)
+  pilot[1].replyMs=34
+  assert.throws(run,/post outside request/)
+  pilot[1].replyMs=40
+  events[5].tid=4
+  assert.throws(run,/Ambiguous pilot/)
+  events[5].tid=3
+  events.splice(4,1)
+  assert.throws(run,/worker task/)
 })

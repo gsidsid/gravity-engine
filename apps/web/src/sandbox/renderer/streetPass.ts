@@ -1,6 +1,5 @@
 import type { Engine } from '@babylonjs/core/Engines/engine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import type { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup.js'
@@ -14,7 +13,6 @@ type Group = {
   _opaqueSortCompareFn(a: SubMesh, b: SubMesh): number
   _removeReleased(queue: Queue): void
 }
-type Key = { part: SubMesh, mesh: AbstractMesh, layer: number, material?: number, near?: number }
 
 // All geometry, order and index/instance ranges stay with the release draw.
 // A run shares only the bindings that a successful immediately preceding
@@ -55,14 +53,11 @@ export class StreetPass {
   enabled = false
   passes = 0
   reused = 0
-  private readonly keys = new WeakMap<SubMesh, Key>()
-  private readonly rows: Key[] = []
 
   /** Babylon 9.40 rendering group zero. Its own alpha queues, depth-only
    * queue, transitions, lights and transparent callbacks remain in charge. */
   install(scene: Scene, engine: Engine, live: () => boolean,
-    compare: (a: SubMesh,b: SubMesh) => number,
-    layer: (p: SubMesh) => number, distance: (p: SubMesh) => number) {
+    compare: (a: SubMesh,b: SubMesh) => number) {
     const group = scene.renderingManager.getRenderingGroup(0)
     const target = group as unknown as Group
     const stock = target._renderOpaque
@@ -81,40 +76,23 @@ export class StreetPass {
       target._removeReleased(queue)
       if (!queue.length) return
       this.passes++
-      try {
-        this.submit(scene,engine,queue,layer,distance)
-      } finally {
-        this.rows.length = 0
-      }
+      this.submit(scene,engine,queue,compare)
     }
     target._renderOpaque = draw
     return () => { if (target._renderOpaque === draw) target._renderOpaque = stock }
   }
 
-  private submit(scene: Scene, engine: Engine, queue: Queue, layer: (p: SubMesh) => number,
-    distance: (p: SubMesh) => number) {
-    // Decorate once instead of chasing mesh, material and WeakMap entries
-    // on every comparison. Match PainterSortCompare and the stable tie order.
-    const rows = this.rows
-    for (let i = 0; i < queue.length; i++) {
-      const part = queue.data[i], mesh = part.getMesh()
-      let key = this.keys.get(part)
-      if (!key) this.keys.set(part,key={part,mesh,layer:0})
-      key.layer = layer(part)
-      key.material = mesh.material?.uniqueId
-      key.near = undefined
-      rows.push(key)
-    }
-    rows.sort((a,b) => a.layer-b.layer ||
-      (a.material != null && b.material != null ? a.material-b.material : a.mesh.uniqueId-b.mesh.uniqueId) ||
-      (a.near ??= distance(a.part)) - (b.near ??= distance(b.part)))
-    // Babylon sorts in place only when the backing array has no spare slots.
-    if (queue.length === queue.data.length)
-      for (let i = 0; i < rows.length; i++) queue.data[i] = rows[i].part
+  private submit(scene: Scene, engine: Engine, queue: Queue, compare: (a: SubMesh,b: SubMesh) => number) {
+    // Share the original per-pass sort keys as well as the comparator.
+    // The first draw can link a previously absent program. Re-evaluating
+    // its layer mid-pass would silently change the order on replay.
+    const rows = queue.length === queue.data.length ? queue.data : queue.data.slice(0,queue.length)
+    rows.sort(compare)
     let leader: Mesh | undefined, program: Effect | undefined, orientation = 0
     const current = engine as unknown as { _currentEffect: Effect | null }
-    for (const {part,mesh} of rows) {
+    for (const part of rows) {
       if (part._isDisposed && part._isRetired()) continue
+      const mesh = part.getMesh()
       const paint = mesh.material
       if (!(paint instanceof TerminalMaterial) || !(mesh instanceof Mesh) || !eligible(mesh,part,paint)) {
         leader = undefined

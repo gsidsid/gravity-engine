@@ -446,7 +446,7 @@ export class Pipeline {
     this.release.push(this.streetPass.install(scene, engine, () =>
       this.drawing && !this.view && this.portShare === 1 && !!this.frame.site?.isEnabled() &&
       engine._currentRenderTarget === this.targets?.main && engine.getRenderingCanvas()?.dataset.state === 'ready',
-      order.compare, part => this.turn(part), part => this.near(part)))
+      order.compare))
     const camera = () => scene.activeCamera!
     const open = portOpening(scene, engine)
     let walls: Camera | undefined

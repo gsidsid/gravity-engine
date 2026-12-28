@@ -3,7 +3,7 @@ import {retain,presentation} from './presentation.mjs'
 
 // Chrome's task wall time includes driver waits and descheduling. Keep
 // thread-clock bounds for a task cut by the wall measurement window.
-function summarize(events,log,origin,rows){
+export function phases(events,log,origin,rows){
   const start=(origin+log.start)*1000,end=start+log.duration*1000
   const totals=pressureSummary(events,start,log.duration)
   const page=events.find(e=>e.name==='flight-cpu-start')
@@ -51,15 +51,24 @@ function summarize(events,log,origin,rows){
     r.threadClock+=+i.threadClock
     for(const k of ['wall','active','low','high'])r[k]+=i[k]/log.wall.updates
   }
+  return {byPhase,intervals,totals,marks,page}
+}
+
+function summarize(events,log,origin,rows){
+  const {byPhase,intervals,totals,marks,page}=phases(events,log,origin,rows)
   const pilot=[]
+  const role=events.filter(e=>e.name==='flight-worker-pilot')
+  if(role.length!==1||role[0].pid!==page.pid||role[0].tid===page.tid)throw Error('Expected one dedicated pilot worker')
   for(const [i,q] of log.pilot.entries()){
     if(q.replyMs==null||q.sentMs>log.start+log.duration)continue
     const a=marks.get('flight-matrix-pilot-'+i+'-begin'),b=marks.get('flight-matrix-pilot-'+i+'-end')
-    if(!a||!b||a.pid!==b.pid||a.tid!==b.tid||a.pid===page.pid&&a.tid===page.tid)
+    if(!a||!b||a.pid!==b.pid||a.tid!==b.tid||a.pid!==role[0].pid||a.tid!==role[0].tid||
+       !(b.ts>=a.ts&&a.ts>=role[0].ts))
       throw Error('Missing or misattributed pilot turn '+i)
     const timing={i,receiveMs:a.ts/1000-origin-q.sentMs,workerMs:(b.ts-a.ts)/1000,
       dispatchMs:q.replyMs-(b.ts/1000-origin)}
-    if(Math.min(timing.receiveMs,timing.workerMs,timing.dispatchMs)<-1)throw Error('Pilot timestamps disagree')
+    if(!(timing.receiveMs>=-1&&timing.dispatchMs>=-1))
+      throw Error('Pilot timestamps disagree at '+i+': '+JSON.stringify(timing))
     if(a.tts>0&&b.tts>=a.tts)timing.threadMs=(b.tts-a.tts)/1000
     pilot.push(timing)
   }
@@ -67,27 +76,35 @@ function summarize(events,log,origin,rows){
   return {scope:'Page wall, active task and CPU bounds in ms per submitted update. Partial phases bounded by enclosing task CPU. Thread mark pairs used only on full phases where available. Spans include descheduling and native waits. Worker post-to-reply timings are elapsed, not CPU.',byPhase,intervals,pilot,totals}
 }
 
-function insideWorker({name,serial}){
-  performance.mark('flight-worker-'+name+'-'+serial)
+export function insideWorker({name,serial},scope=self,mark=key=>performance.mark(key)){
+  mark('flight-worker-'+name+'-'+serial)
   if(name!=='flight')return
   let n=0,pilot=false,plan=false,open
-  self.addEventListener('message',({data:q})=>{
+  // DedicatedWorkerGlobalScope already has an onmessage handler. A second
+  // listener can run *after* the handler and its microtasks have posted the
+  // tick. Wrap the actual entry, preserving its return value and receiver.
+  const run=scope.onmessage
+  if(typeof run!=='function')throw Error('Missing flight worker handler')
+  scope.onmessage=function(event){
+    const q=event.data
     if(q?.kind==='plan'&&!plan){
       plan=true
-      performance.mark('flight-worker-plan')
+      mark('flight-worker-plan')
     }
-    if(q?.kind!=='pilot'||!(q.dt>0))return
-    if(!pilot){
-      pilot=true
-      performance.mark('flight-worker-pilot')
+    if(q?.kind==='pilot'&&q.dt>0){
+      if(!pilot){
+        pilot=true
+        mark('flight-worker-pilot')
+      }
+      open=n++
+      mark('flight-matrix-pilot-'+open+'-begin')
     }
-    open=n++
-    performance.mark('flight-matrix-pilot-'+open+'-begin')
-  },true)
-  const post=self.postMessage
-  self.postMessage=function(q,...rest){
+    return run.call(this,event)
+  }
+  const post=scope.postMessage
+  scope.postMessage=function(q,...rest){
     if(open!=null&&q?.kind==='tick'){
-      performance.mark('flight-matrix-pilot-'+open+'-end')
+      mark('flight-matrix-pilot-'+open+'-end')
       open=undefined
     }
     return post.call(this,q,...rest)
@@ -141,7 +158,7 @@ export function traceCadence(browser,page){
           timer=setTimeout(()=>reject(Error('Timed out draining renderer trace')),30000)
         })])
       }finally{clearTimeout(timer);await session.detach()}
-      save('tasks',{events,anchor})
+      save('tasks',{events,anchor,pilotHook:'handler',dropped})
       save('display',display)
       if(dropped)throw Error('Lost trace events')
       const origin=events.find(e=>e.name==='flight-cpu-start').ts/1000-anchor

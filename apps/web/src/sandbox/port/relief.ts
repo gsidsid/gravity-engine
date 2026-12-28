@@ -46,14 +46,23 @@ export function projectParts(positions:ArrayLike<number>,indices:ArrayLike<numbe
   }
   return data
 }
-export function transfer(mesh:AbstractMesh,bounds:Relief){
+function bake(mesh:AbstractMesh,bounds:Relief){
   const size=768
   const buffer=projectParts(mesh.getVerticesData('position')!,mesh.getIndices()!,bounds,size)
   const texture=RawTexture.CreateRGBATexture(buffer,size,size,mesh.getScene(),false,false,Texture.BILINEAR_SAMPLINGMODE)
   texture.wrapU=texture.wrapV=Texture.CLAMP_ADDRESSMODE
   texture.name=mesh.name+' • detail contact'
-  reliefs.set(mesh,{texture,bounds})
-  mesh.onDisposeObservable.addOnce(()=>{texture.dispose();reliefs.delete(mesh)})
+  return texture
+}
+export function transfer(mesh:AbstractMesh,bounds:Relief){
+  // The deferred port never samples this 768² map. Keep the immutable
+  // mesh and survey available if a forward material ever takes its place.
+  // Unknown materials still get their texture before the first draw.
+  const metal=mesh.material?.pluginManager?.getPlugin('PortMetal')
+  const deferred=metal && 'usesPartRelief' in metal && metal.usesPartRelief===false
+  let texture=deferred?undefined:bake(mesh,bounds)
+  reliefs.set(mesh,{bounds,get texture(){return texture??=bake(mesh,bounds)}})
+  mesh.onDisposeObservable.addOnce(()=>{texture?.dispose();reliefs.delete(mesh)})
 }
 export const transferShader=String.raw`
 #ifdef SURVEYED_PARTS

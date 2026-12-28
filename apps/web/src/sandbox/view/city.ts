@@ -6,6 +6,7 @@ import { neighbourhoods as streets } from '../urban'
 import { primeElevations as survey } from './elevations'
 import { primeStreets } from './streetQueue'
 import { primePaths } from '../urban/paths'
+export { primeArrival } from './streetQueue'
 
 export function primeElevations(theme: Parameters<typeof survey>[0]) {
   survey(theme)
