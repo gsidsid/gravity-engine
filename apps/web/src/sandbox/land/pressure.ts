@@ -23,6 +23,7 @@ export function flightPressure(
   eye: Point, course: Point, gaze: Point, reach: Range,
   turn: number, drop: number, ground: (x: number, z: number) => number,
   request: (level: number, x: number, z: number, rank: number) => void,
+  lookup?: (level: number, x: number, z: number) => { mesh?: object, asked: boolean } | undefined,
 ) {
   const speed = Math.hypot(course.x, course.z)
   if (!(speed > 2 * side)) return
@@ -56,6 +57,25 @@ export function flightPressure(
   const flat = Math.hypot(gaze.x, gaze.z)
   const pitch = Math.atan2(-gaze.y, flat)
   const dx = flat ? gaze.x / flat : 1, dz = flat ? gaze.z / flat : 0
+  // All four support siblings must be resident or in flight. An
+  // imminent 4 m crossing can overlap their delivery. For the longer
+  // 8 m forecast, require its own 16 m parent to be resident first.
+  function provisioned(level: number, x: number, z: number) {
+    if (!lookup) return false
+    for (let k = 0; k < 4; k++) {
+      const i = (x & ~1) + (k & 1), j = (z & ~1) + (k >> 1)
+      const n = lookup(level, i, j)
+      if (n?.mesh) continue
+      if (!n?.asked || (level === 1 && i === x && j === z)) return false
+    }
+    return true
+  }
+  // Extend the narrow strip only when flight and view stay within half
+  // an 8 m family's width of one another over the close forecast.
+  const steady = !turn && !!lookup
+  const aligned = steady && flat > 0 && dx * course.x + dz * course.z > 0 &&
+    Math.abs(dx * course.z - dz * course.x) * near < side
+  let checked = -1, supplied = false
   let n = 0
   for (let t = .32; t <= horizon; t += stride) {
     const along = turn ? Math.sin(turn * t) / turn : t
@@ -63,7 +83,17 @@ export function flightPressure(
     const x = eye.x + along * course.x - across * course.z
     const z = eye.z + along * course.z + across * course.x
     if (t > near) {
-      include(t, x, z, 3, 0)
+      // Reuse the ordinary two-second crossing forecast when its 16 m
+      // support is already arriving. Check each block only once.
+      if (aligned && t <= 2 && x >= -radius && x < radius && z >= -radius && z < radius) {
+        const i = Math.floor(x / (2 * side)), j = Math.floor(z / (2 * side))
+        const id = key(1, i, j)
+        if (id !== checked) {
+          checked = id
+          supplied = provisioned(1, i, j)
+        }
+      }
+      include(t, x, z, supplied && t <= 2 ? 1 : 3, 0)
       continue
     }
     // Allow for the remaining climb before a close family could arrive.
@@ -104,10 +134,25 @@ export function flightPressure(
     // A direct crossing pays for the supporting 8 m and wider families
     // first. Advancing a lone 2 m packet would leave it hidden until all
     // those parents and siblings were complete.
-    const path = direct - .02 * level + (level <= 0 ? .42 - .04 * level : 0)
+    // Once support has its slots, waiting a second time can put the
+    // last sibling behind the aircraft. Advance one family interval.
+    const ready = steady && direct < Infinity && (level === 0 || aligned && level === 1) &&
+      (direct > near || provisioned(level, x, z))
+    const interval = .42
+    const path = direct - .02 * level + (level <= 0 ? interval - .04 * level : 0)
+      - (ready ? interval : 0)
     const votes = 3 * weight / 8
     const view = votes > 1 ? 1.25 + .5 * moment / weight - .16 * Math.log2(votes) - .025 * level : Infinity
-    const due = Math.min(path, view)
-    if (due <= horizon) request(level, x, z, -1.7 + .19 * due)
+    if (Math.min(path, view) > horizon) continue
+    let shoulder = view
+    if (aligned && view < Infinity) {
+      // On a steady bearing, prefer the centre of the lens. Count the
+      // lateral distance in family widths, giving the common 32/64 m
+      // support a small head start over a more speculative flank.
+      const span = side * 2 ** level
+      const across = Math.abs((x + .5 - eye.x / span) * dz - (z + .5 - eye.z / span) * dx)
+      shoulder += .25 * Math.max(0, across - .5) - (level >= 3 ? .1 : 0)
+    }
+    request(level, x, z, -1.7 + .19 * Math.min(path, shoulder))
   }
 }

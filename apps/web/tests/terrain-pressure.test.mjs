@@ -10,7 +10,7 @@ const reach = { four: side, two: side / 2 }
 const sky = { x: 0, y: 1, z: 0 }
 const east = { x: 2140, y: 0, z: 0 }
 
-function sweep(eye, course = east, gaze = sky, turn = 0, drop = 0, ground = () => 0) {
+function sweep(eye, course = east, gaze = sky, turn = 0, drop = 0, ground = () => 0, lookup) {
   const families = new Map()
   flightPressure(eye, course, gaze, reach, turn, drop, ground, (level, x, z, rank) => {
     const name = [level, x, z].join('/')
@@ -19,9 +19,68 @@ function sweep(eye, course = east, gaze = sky, turn = 0, drop = 0, ground = () =
     assert(level >= -1 && level <= 4)
     if (level <= 0) assert(supported(level, x, z, false))
     families.set(name, rank)
-  })
+  }, lookup)
   return families
 }
+
+const pending = { asked: true }
+const resident = { mesh: {}, asked: false }
+
+test('the 4 m crossing can overlap the last arriving 8 m sibling, never an unsent one', () => {
+  const eye = { x: 0, y: 340, z: 0 }
+  const first = '0/1/0', parent = '1/0/0'
+  const ordinary = sweep(eye)
+  const early = sweep(eye, east, sky, 0, 0, undefined, () => pending)
+  assert(early.get(first) < ordinary.get(first))
+  assert(early.get(parent) < early.get(first))
+  assert.deepEqual([...early.keys()], [...ordinary.keys()])
+  for (let i = 0; i < 4; i++) {
+    const missing = sweep(eye, east, sky, 0, 0, undefined,
+      (_, x, z) => x === (i & 1) && z === (i >> 1) ? undefined : pending)
+    assert.equal(missing.get(first), ordinary.get(first))
+  }
+  const low = { ...eye, y: 120 }
+  const contacts = forecast => [...forecast].filter(([name]) => name.startsWith('-1/'))
+  assert(contacts(sweep(low)).length > 0)
+  assert.deepEqual(contacts(sweep(low, east, sky, 0, 0, undefined, () => resident)), contacts(sweep(low)))
+})
+
+test('the longer 8 m lead needs a confirmed parent and a steady forward bearing', () => {
+  const eye = { x: 0, y: 900, z: 0 }
+  for (const sign of [-1, 1]) {
+    const course = { ...east, x: sign * east.x }
+    // Pitch above the horizon to isolate the direct line from the cone.
+    const ahead = { x: sign, y: .5, z: 0 }
+    const i = sign > 0 ? 3 : -4, next = '1/' + i + '/0'
+    const plan = (lookup, gaze = ahead, rate = 0) => sweep(eye, course, gaze, rate, 0, undefined, lookup)
+    const support = (_, x, z) => x === i && !z ? resident : pending
+    assert(!plan().has(next))
+    assert(!plan(() => pending).has(next))
+    assert(!plan((level, x, z) => x === (i ^ 1) && z === 1 ? undefined : support(level, x, z)).has(next))
+    assert(plan(support).has(next))
+    assert(!plan(support, { ...ahead, x: -sign }).has(next))
+    assert(!plan(support, { x: 0, y: .5, z: 1 }).has(next))
+    assert.deepEqual(plan(assert.fail, ahead, .2), plan(undefined, ahead, .2))
+  }
+})
+
+test('steady flight keeps the flank requests and reads only supported cells at the chart edge', () => {
+  const radius = side << top
+  for (let k = 0; k < 128; k++) {
+    const angle = k * 2.399963
+    const gaze = { x: Math.sin(angle), y: -.32, z: Math.cos(angle) }
+    const course = { x: east.x * gaze.x, y: -220, z: east.x * gaze.z }
+    const eye = { x: radius * Math.cos(k), y: 860, z: radius * Math.sin(k * .1) }
+    const before = sweep(eye, course, gaze)
+    const after = sweep(eye, course, gaze, 0, 0, undefined, (level, x, z) => {
+      assert(level === 0 || level === 1)
+      for (const i of [x, z]) assert(Math.max(-i, i + 1) * side * 2 ** level <= radius)
+      return resident
+    })
+    assert(after.size < 128)
+    for (const name of before.keys()) assert(after.has(name), name)
+  }
+})
 
 test('a hover, an ordinary Kestrel pass and a pause leave the existing queue alone', () => {
   for (const x of [0, 535, 2 * side]) {
