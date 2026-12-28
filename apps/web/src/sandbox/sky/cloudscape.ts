@@ -793,6 +793,17 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   }
   float plate=side<0.&&abs(origin.y-H)<.22?0.:t;
   t=mean/max(1e-4,1.-mid.a);
+  // A sheet immersed in a dense tower shares its shade. Both mean
+  // distances stay smoother than the first sample as small holes
+  // open. Keep independent lighting for distinct layers, thin
+  // mist and water beyond the nearest half kilometre.
+  if(low.a<.36&&mid.a<1.){
+    float overlap=min(top,cloudBody.y)-max(bottom,cloudBody.x);
+    float inside=smoothstep(0.,.12,overlap)*smoothstep(.64,.96,1.-low.a)*max(0.,1.-2.*max(away,t));
+    // Both colours are premultiplied. Neither optical depth changes.
+    vec3 local=low.rgb*((1.-mid.a)/(1.-low.a));
+    mid.rgb=mix(mid.rgb,min(mid.rgb,local),inside);
+  }
   // Stationary lenses are small beside the land seen from high above.
   float lensShare=(1.-smoothstep(18.,40.,plate))*(1.-smoothstep(.1,1.4,origin.y-H));
   if(wave>0.&&lensShare>0.){
@@ -964,7 +975,11 @@ void reconstruct(){
   // of the nearest bank in this neighbourhood as the eye moves.
   if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
   light=mix(light,kept,share);
-  beside=mix(beside,there,share*agree);
+  // In orbit the other channels are ice cover and sunlight at sea
+  // level. Neither follows the depth of the nearest cloud. Refresh
+  // them with the distance as the lens moves, or old shadows end in
+  // rectangles wherever the neighbouring bank gives way to clear sky.
+  beside=mix(beside,there,veiled>.5?share*agree:carry);
   far_*=max(0.,1.-light.a-veiled*beside.g);
   beside.r=far_.x;
   if(veiled>.5)beside.b=far_.y;
