@@ -43,10 +43,13 @@ function shelfRadius({ east, south, vertices }: Elevations, x: number, z: number
 
 // Each sample of patchwork is a unit-length blend of three copies of
 // the same blue channel. Allow a byte of rounding per mip and filter.
-function lift(data: Uint8Array, metres: number) {
-  let peak = 0
-  for (let i = 2; i < data.length; i += 4) peak = Math.max(peak, Math.abs(data[i] - 128))
-  return (peak + 9) * Math.sqrt(3) * heightRange * metres / 127
+function lift(data: Uint8Array, metres: number, both: boolean) {
+  let low = 128, high = 128
+  for (let i = 2; i < data.length; i += 4) {
+    low = Math.min(low, data[i])
+    if (both) high = Math.max(high, data[i])
+  }
+  return (Math.max(128 - low, high - 128) + 9) * Math.sqrt(3) * heightRange * metres / 127
 }
 
 export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, middle: Uint8Array) {
@@ -137,13 +140,19 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       }
       if (!contact.deep) return 0
     }
-    const trough = swell + lift(long, patches[0].metres) + 1.4 * lift(middle, patches[1].metres)
-    if (!(trough < 8)) return 0
+    // All patchwork weights are positive. A high crest cannot lower a
+    // trough. Only include crests when they could reach the eye. Even
+    // with every blue byte at 255 the two layers add < 17.5 m, plus
+    // < 8.5 m of swell and 3.12 * 1.5 m of run-up.
+    const both = up < 32
+    const trough = swell + lift(long, patches[0].metres, both) + 1.4 * lift(middle, patches[1].metres, both)
+    if (!(trough < 8.5)) return 0
 
     // A complete ring of the continuous, two-sided sheet encloses this
     // 800 m half-square between 1.2 and 1.4 km. There is no lateral chop
     // beyond 86 m. At 1,000 km radius it bends by <1 m. Even the lowest
-    // trough therefore covers the bed, with >1 m to spare before discard.
+    // trough leaves > 0.4 m above the 10 m bed. Discard ends at 0.06 m
+    // of water. Check projected depth precision separately per tile.
     floor = sea[13] - trough - 1.1
     highest = sea[13] - depth + .1
     eyeX = eye.x
@@ -173,7 +182,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     const top = Math.min(b.y + .05, highest)
     const dx = Math.max(eyeX - a.x, b.x - eyeX), dz = Math.max(eyeZ - a.z, b.z - eyeZ)
     const dy = eyeY - top
-    return (floor - top) ** 2 > margin ** 2 * (dx * dx + dy * dy + dz * dz)
+    return floor > top && (floor - top) ** 2 > margin ** 2 * (dx * dx + dy * dy + dz * dz)
   }
   return { bind, survey, update, reset }
 }

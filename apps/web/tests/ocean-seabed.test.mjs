@@ -150,6 +150,31 @@ test('retain terrain on impact, exhaust, ice, storm surge, clipping or uncertain
   assert.ok(f.hidden())
 })
 
+test('a crest can clear the eye without pretending there is an equal trough', () => {
+  const f = flight()
+  f.long[2] = 255
+  f.middle[6] = 255
+  f.long[10] = 77
+  f.update()
+  assert.ok(f.hidden())
+  // Retain the same grid at the far edge, where depth separation fails.
+  assert.ok(!f.hidden(-768, -768))
+  f.camera.globalPosition.y = -103
+  f.update()
+  assert.ok(!f.hidden())
+  f.camera.globalPosition.y = -100
+  f.update()
+  assert.ok(f.hidden())
+  // A real low sample in either patch still invalidates the proof.
+  f.middle[6] = 0
+  f.update()
+  assert.ok(!f.hidden())
+  f.middle[6] = 128
+  f.long[2] = 0
+  f.update()
+  assert.ok(!f.hidden())
+})
+
 test('a marginal depth separation remains visible even when the screen is completely wet', () => {
   const f = flight()
   // A large storm trough still fits in the 8 m budget. The near square
