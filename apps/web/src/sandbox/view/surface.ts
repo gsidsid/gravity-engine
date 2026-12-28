@@ -575,16 +575,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land){
      const near=active&&clearance<185&&distance<780
+     let accepted:Region|undefined
      if(arrived){
        const d=arrived
        arrived=undefined
        turnaround=craft.state.time_s-issued
        const at=near&&usefulContact(d,east,south)
        if(at){
-         focus=at;closeup=d
-         if(sounding)sounding.detail=d
-         ocean?.setSeabed(d,d.sea,true)
-         land.setDetail(d)
+         focus=at;closeup=accepted=d
        }
      }
      const delta=focus?Math.max(Math.abs(focus[0]-east),Math.abs(focus[1]-south)):Infinity
@@ -594,6 +592,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        const [x,z]=contactTarget(east,south,chartVelocity(chart.place,craft.state),threshold,turnaround,limit)
        issued=craft.state.time_s
        working=true;send({world:chart,kind:'detail',east:x,south:z,to:turns})
+     }
+     // Once a new centre is known, the next sample can run on the worker
+     // during this upload. Still install this one on the current frame.
+     if(accepted){
+       if(sounding)sounding.detail=accepted
+       ocean?.setSeabed(accepted,accepted.sea,true)
+       land.setDetail(accepted)
      }
      if(focus&&(!near&&clearance>224||delta>=contactReach))releaseDetail()
    }
