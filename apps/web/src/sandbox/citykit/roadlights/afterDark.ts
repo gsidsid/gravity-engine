@@ -76,7 +76,7 @@ export class Evening {
     if(!column||value<=0)return
     const theme=column.theme
     const vapor=.32+.68*sat(6500/Math.max(1,air.sight_m))
-    this.scattering[1]=vapor
+    this.scattering[1]=3.912/Math.max(5,air.sight_m)
     this.scattering[2]=sat(air.cloud)
     this.scattering[3]=sat(air.precipitation)
     if(m&&scene.getFrameId()-m.frame<=2){

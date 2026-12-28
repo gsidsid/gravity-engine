@@ -188,15 +188,24 @@ void main(){
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
   vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   if(reach<.4||v.z>reach){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // Screen frustum against the reach sphere in view space. A lamp
+  // beside the eye can cross the near plane while hundreds of metres
+  // to one side. Avoid a full-screen cover for every such lamp.
+  if(streetAir>0.){
+    vec2 slope=abs(lens.xy)*(1.+abs(lens.zw));
+    if(any(greaterThan(abs(v.xy)+min(v.z,0.)*slope,reach*sqrt(1.+slope*slope)))){
+      gl_Position=vec4(2.,2.,2.,1.);return;
+    }
+  }
   // Smaller than a pixel, the lamp itself says it all.
   if(-v.z>reach*1.25+clip.x){
     vec2 c=v.xy/-v.z/lens.xy-lens.zw,r=1.16*reach/(-v.z-reach*.8)/lens.xy;
     // Too small for the coarse grid of the halos.
     if(r.y*full.y<6.){gl_Position=vec4(2.,2.,2.,1.);return;}
-    vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
+    if(downlight<=.001)vSpan.z=showing(c*.5+.5,-v.z,clamp(1.5*e.radius/(-v.z*lens.y),.004,.05));
     gl_Position=vec4(c+corner*r,0.,1.);
   }else{
-    if(v.z<-clip.x){
+    if(downlight<=.001&&v.z<-clip.x){
       vec2 c=v.xy/-v.z/lens.xy-lens.zw;
       if(all(lessThan(abs(c),vec2(1.))))vSpan.z=showing(c*.5+.5,-v.z,.02);
     }
@@ -235,10 +244,18 @@ void main(){
     float chord=sqrt(max(.0,vSpan.y*vSpan.y-off*off));
     float a=max(0.,b-chord),endPoint=min(wall,b+chord);
     if(endPoint<=a)discard;
-    float stepM=(endPoint-a)*.25;
+    // Importance sample about the closest approach, not at fixed
+    // distances from the outer sphere. In s = sin(angle), the inverse
+    // square falloff and dt/ds reduce to 1/(D sqrt(1-s²)).
+    float core=sqrt(off*off+vSpan.x*vSpan.x+.29);
+    vec2 lim=vec2(a-b,endPoint-b);
+    lim*=inversesqrt(lim*lim+core*core);
+    float ds=(lim.y-lim.x)*.25;
     float total=0.;
     for(int j=0;j<4;j++){
-      float t=a+stepM*(.5+float(j));
+      float s=lim.x+(.5+float(j))*ds;
+      float inv=inversesqrt(max(1.e-6,1.-s*s));
+      float t=b+core*s*inv;
       vec3 w=ray*t-to;
       float d2=dot(w,w);
       vec3 beamDir=w*inversesqrt(max(.036,d2));
@@ -246,10 +263,10 @@ void main(){
       float mask=smoothstep(.46,.86,mu)*max(0.,mu);
       float endFade=max(0.,1.-d2/(vSpan.y*vSpan.y));
       float phase=.039+.102*pow(max(0.,-dot(beamDir,ray)),3.);
-      total+=mask*phase*endFade*endFade/(d2+vSpan.x*vSpan.x+.29);
+      total+=mask*phase*endFade*endFade*inv;
     }
     float left=exp(-.58*beam.x*max(0.,b));
-    outColor=vec4(vLight*(left*stepM*total*beam.x*downlight),1.);
+    outColor=vec4(vLight*(left*(ds/core)*total*beam.x*downlight),1.);
     return;
   }
   float D=max(off,vSpan.x*.5);

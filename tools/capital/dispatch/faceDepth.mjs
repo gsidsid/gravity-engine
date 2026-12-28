@@ -75,7 +75,7 @@ try{
    const w=new Works(),g=w.g
    turnSign(w,theme,2,{text,arrow:-1,reverse:text==='50'})
    const vertices=[]
-   for(let i=0;i<g.pos.length/3;i++)vertices.push(...g.pos.slice(3*i,3*i+3),g.finish[2*i+1]===70?1:0)
+   for(let i=0;i<g.pos.length/3;i++)vertices.push(...g.pos.slice(3*i,3*i+3),g.finish[2*i+1]===70&&Math.max(...g.tint.slice(4*i,4*i+3))>.49?1:0)
    const mid=text==='marker'?0:(text==='PORT'||text==='EXIT'?3.129:-3.129)
    const height=mid===0?3.72:8.36
    const poses=[]

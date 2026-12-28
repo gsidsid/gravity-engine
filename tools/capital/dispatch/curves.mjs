@@ -137,6 +137,7 @@ function inspect(city,label,live){
         view('sweep',p(-67,69,hand*46),p(31,-2,-hand*6),1.019)
       }else{
         view(text==='EXIT'?'slip':text==='PORT'?'port':'bend',p(-19.4,2.269,-hand*4.31),p(.2,7.23,-hand*3.072),.833)
+        if(text==='50'||text==='70')view('limit-'+text,p(-27.6,2.151,-hand*4.26),p(.16,7.6,-hand*3.112),.786)
         if(text==='50'||text==='70')view('high',p(-41,16,-hand*26),p(8,5,-hand*3.2),.783)
       }
     }

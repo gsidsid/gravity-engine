@@ -3,7 +3,7 @@
 // The atmosphere sees a wider, softer emitter over the occupied districts.
 export const terms = String.raw`
 uniform vec4 lunar;       // topocentric direction and phase-corrected flux
-uniform vec4 urbanNight;  // exposed city, particulate fraction, cloud, rain
+uniform vec4 urbanNight;  // exposed city, extinction per metre, cloud, rain
 `
 
 export const skyglow = String.raw`
@@ -20,10 +20,15 @@ vec3 cityVeil(vec3 P,vec3 eye,bool open){
   float run=max(.01,length(v));
   v/=run;
   run=open?26000.:min(26000.,run);
+  // Equivalent path of an attenuated source in a homogeneous
+  // atmosphere. Limit the lit district to the air we can actually see.
+  // Preserve metre-scale paths when 1-exp(-x) would lose precision.
+  float tauView=run*urbanNight.y;
+  run*=tauView<.006?1.-.5*tauView:(1.-exp(-tauView))/tauView;
   float bank=1.+.43*urbanNight.z;
   vec3 shape=vec3(1.,6.13/bank,1.);
   vec3 ray=v*shape;
-  float speed=length(ray);
+  float speed=max(1.e-6,length(ray));
   ray/=speed;
   float f=0.;
   for(int i=0;i<4;i++){
@@ -65,12 +70,12 @@ export const reflectionPath = String.raw`
     // structure. Use a single contact ray only on close glossy pixels
     // and retain the existing traced result for missing/off-screen hits.
     if(urbanNight.x>.01&&kind!=5&&depth<165.&&rough<.365&&!aboard(code)){
-      float weight=(1.-smoothstep(.18,.365,rough))*(1.-smoothstep(82.,165.,depth));
-      if(weight>.05){
+      float weight=urbanNight.x*(1.-smoothstep(.18,.365,rough))*(1.-smoothstep(82.,165.,depth));
+      if(weight>.002){
         vec4 facade=mirrored_(P+N*lift,r,min(93.,13.+depth*1.96),
-          stratum(gl_FragCoord.xy,7.).x);
+          stratum(gl_FragCoord.xy,7.).x,sparing>.5?12:16,1.);
         float useful=smoothstep(.003,.088,luminance(facade.rgb));
-        seen=mix(seen,facade.rgb,facade.a*weight*urbanNight.x*(.42+.56*useful));
+        seen=mix(seen,facade.rgb,facade.a*weight*(.42+.56*useful));
       }
     }
 `

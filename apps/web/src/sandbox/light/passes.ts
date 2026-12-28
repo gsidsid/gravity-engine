@@ -90,7 +90,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   vec3 at=o+(d*turn_())*h.t+m.normal*(.01+.0004*h.t);
   float facing=max(0.,dot(n,sunward));
   float lit=0.;
-  if(facing>0.){
+  if(facing>0.&&any(greaterThan(sunLight,vec3(0.)))){
     lit=traceStatic?sunFromMap(at,m.normal,true):-1.;
     if(lit<0.)lit=blocked(at,sunward*turn_(),900.)?0.:1.;
   }
@@ -134,13 +134,13 @@ bool nearby(vec3 P,vec3 d,float reach,float thick,int steps,float shift){
 // What still water mirrors: banks, trunks and crowns. The ray geometry has only
 // land and buildings, so the drawn picture is asked as well, and what is found
 // there is lit from its own colour, light and shade. Alpha is 0 where nothing is.
-vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
+vec4 mirrored_(vec3 P,vec3 d,float reach,float shift,int taps,float lit){
   mat3 back=transpose(mat3(observer));
   vec3 a=back*(P-observer[3].xyz),b=back*d;
   float last=0.,t=0.;
-  for(int i=0;i<STILL;i++){
+  for(int i=0;i<taps;i++){
     last=t;
-    float u=(float(i)+shift)/float(STILL);
+    float u=(float(i)+shift)/float(taps);
     t=reach*u*u*u+.05;
     vec3 v=a+b*t;
     if(v.z>-clip.x*1.5)return vec4(0.);
@@ -159,7 +159,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
       // It fades where the walk ends, by its length or by the edge of the picture.
       vec2 rim=min(at,1.-at);
       vec3 reflected=tone*tone*(sunLight*facing*meta.g*.3183+around);
-      reflected+=urbanNight.x*unpack(emitted.rgb)*(kind==4?.04:kindled);
+      reflected+=lit*unpack(emitted.rgb)*(kind==4?.04:kindled);
       return vec4(reflected,(1.-smoothstep(.5,1.,t/reach))*smoothstep(0.,.08,min(rim.x,rim.y)));
     }
   }
@@ -186,7 +186,7 @@ void main(){
   float lift=.006+.0009*depth;
   vec3 from=(toSite*vec4(P+N*lift+V*lift*.5,1.)).xyz;
   float sun=0.;
-  if(dot(N,sunward)>0.||kind==3){
+  if((dot(N,sunward)>0.||kind==3)&&any(greaterThan(sunLight,vec3(0.)))){
     vec2 u=stratum(gl_FragCoord.xy,1.);
     float r=sqrt(u.x)*sunSpread,t=6.2831853*u.y;
     vec3 l=normalize(basis(sunward)*vec3(r*cos(t),r*sin(t),1.));
@@ -233,7 +233,7 @@ void main(){
     // would end in the sky and draw a line on the water where it does.
     vec3 seen=sample_(from,r,rough<.2||kind==5?1600.:160.,rough*skyMips*.8,1.25,false,far);
     if(kind==5&&grounded>.5){
-      vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x);
+      vec4 near_=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),stratum(gl_FragCoord.xy,7.).x,STILL,urbanNight.x);
       // Where the walk leaves the picture, what hides the sky over the water still hides it.
       seen=mix(seen*smoothstep(.2,.8,meta.b),near_.rgb,near_.a);
     }
