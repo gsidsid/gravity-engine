@@ -44,7 +44,7 @@ function leader(a:Pier){
   box(core,q,mid,-.039,.238,h+.051,.716)
   box(p.flank,-q,mid,.431,.172,h+.084,.184)
   if(!fine){
-    box(gun,0,head-.034,-.016,1.103,.152,1.153)
+    box(gun,0,head-.011,-.016,1.103,.152,1.153)
     box(steel,0,plinth+.037,-.027,1.142,.128,1.158)
     if(service){
       box(brass,q,mid,.412,.191,h+.084,.222)

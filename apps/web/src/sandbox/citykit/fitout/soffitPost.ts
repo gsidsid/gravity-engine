@@ -18,8 +18,8 @@ export function post(b:District,x:number,z:number,h:number,s:number,hall:boolean
   const a={...kit,b,s,h,r,d,service,hall}
   const {box,shoe}=kit
   const heel=b.ice?.851:b.dry?.422:hall?.671:.508
-  shoe(b.dry?b.bearing:b.ice?b.p.flank:gunite,0,0,r*2,d*2,0,heel,b.dry?.092:.157)
-  box(b.iron,0,heel+.031,-.018,2*r-.097,.098,2*d-.103)
+  shoe(b.dry?b.bearing:b.ice?b.p.flank:gunite,0,-.027,r*2,d*2-.054,0,heel,b.dry?.092:.157)
+  box(b.iron,0,heel+.031,-.018,2*r-.155,.098,2*d-.103)
   if(b.ice)warmed(a,heel)
   else if(b.dry)crane(a,heel)
   else catchbasin(a,heel)
@@ -27,11 +27,11 @@ export function post(b:District,x:number,z:number,h:number,s:number,hall:boolean
   // Replaceable tow guard. The front plate and the rubber inserts
   // wrap the plinth. A seam separates them from the upper casting.
   const y=b.ice?.478:.244
-  box(iron,0,y,d-.048,2*r-.364,.263,.095)
+  box(iron,0,y,d-.084,2*r-.364,.263,.094)
   for(const q of hands){
     const u=q*(r-.303)
-    box(boot,u,y,d-.014,.197,.164,.028)
-    box(b.ice?steel:tarnish,u,y+.082,d-.004,.106,.039,.008)
+    box(boot,u,y,d-.029,.197,.164,.043)
+    box(b.ice?steel:tarnish,u,y+.082,d-.011,.106,.039,.022)
   }
 }
 
@@ -96,7 +96,7 @@ function warmed(a:Stanchion,heel:number){
     box(b.concrete,k*(r-.184),y,d-.593,.272,high-heel+.104,.874)
   box(b.iron,0,y,d-.314,2*r-.492,high-heel+.113,.349)
   box(b.p.shell,0,high+.264,.006,2*r+.511,.663,2*d+.406)
-  box(b.p.frame,0,h-.335,-.036,2*r+.291,.619,2*d+.117)
+  box(b.p.frame,0,h-.404,-.036,2*r+.291,.792,2*d+.117)
   box(b.bearing,0,h-.117,.089,2*r+1.218,.371,2*d+.763)
   const mouth=2*r-.613
   const z=d-.167
@@ -151,7 +151,7 @@ function crane(a:Stanchion,heel:number){
   box(b.p.frame,0,high+.041,.037,2*r+.557,.318,2*d+.241)
   box(b.p.rib,0,h-.129,.124,2*r+1.104,.387,2*d+.563)
   box(iron,0,h-.529,.078,2*r+.954,.617,.286)
-  for(const k of hands)box(b.p.frame,0,h-.497,k*(d-.204),2*r+.757,.181,.182)
+  for(const k of hands)box(b.p.frame,0,h-.497,k*(d-.204),2*r+.757,.393,.182)
   if(!fine)return
   for(const k of hands){
     const x=k*(q-.188)
@@ -172,6 +172,7 @@ function crane(a:Stanchion,heel:number){
     for(const k of hands)stud(nickel,k*q,y,d-.074,.049)
     box(gun,0,y,.314,q*2+.08,.137,.204)
   }
+  box(iron,0,1.507,d*.337,2*q+.133,.236,.193)
   box(b.p.frame,0,1.524,d*.462,.391,.588,d*.697)
   t.pipe(iron,at(0,1.549,d*.566),at(0,1.549,d-.127),.191,10)
   t.pipe(brass,at(0,1.549,d-.181),at(0,1.549,d-.074),.147,8)

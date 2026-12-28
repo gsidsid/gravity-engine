@@ -23,6 +23,11 @@ export function passageBeam(b:Site,s:number){
   const job={...a,b,h,depth,reach,span,e,s,track}
   box(ice?p.flank:p.frame,0,h-depth*.394,track,length+.268,depth*1.019,ice?.987:dry?.239:.581)
   box(dry?b.ink:ice?p.rib:b.shade,0,h-depth*.777,track,length+.149,depth*.431,dry?.623:.831)
+  // The high row of lights over the shop window is recessed behind
+  // the sign. Its purlin steps up at the two low corner workshops.
+  const drop=Math.min(.824,h-5.132)
+  box(b.shade,0,h-drop*.446,.128,length+.227,drop*1.074,.391)
+  box(ice?p.shell:dry?iron:p.rib,0,h-drop*.806,.294,length+.393,drop*.316,.259)
   box(b.ink,s*.439,high,e-.037,length+1.267,.223,.264)
   box(b.shade,s*.362,h+.454*(base-h),e-.11,length+1.206,.833*(base-h),.238)
   box(p.frame,s*.404,h+.043,e-.033,length+1.389,.265,.297)
@@ -32,6 +37,7 @@ export function passageBeam(b:Site,s:number){
     const w=bearing?.572:ice?.288:dry?.184:.256
     const z=bearing?(i===0?.634:.693)*reach:track
     box(ice?b.slab:dry?p.rib:p.flank,x,h-depth*.321,e*.476,w,depth*.833,e*1.013)
+    if(fine&&drop>.311)box(ice?p.frame:b.ink,x,h-drop*.444,.296,w+.06,drop*.937,.373)
     box(ice?p.flank:gun,x,h+.48*(base-h),e+.053,w*.711,.772*(base-h),.191)
     if(bearing){
       box(p.frame,x,h-depth*.371,z,w+.423,depth*.921,1.198)
@@ -56,6 +62,42 @@ export function passageBeam(b:Site,s:number){
     if(ice)snowbox(job,q,i)
     else if(dry)sunbox(job,q,i)
     else trough(job,q,i)
+  }
+}
+
+// The loading lane is in the return of the same building. The drip
+// and every hook stay outside the cable run at .276 from its wall.
+// Keep a line through the two existing cargo-sign cutouts underneath.
+export function sideReturn(b:Site,s:number){
+  const {p,ice,dry,ceiling:h,back,front,edge,plan,fine}=b
+  const theme=ice?'ice':dry?'badlands':'alpine'
+  const {box,t,at}=bench(b.t,theme,plan.street[s<0?0:1][0]+' return',edge*s,front,fine)
+  const end=plan.porch-.328
+  const length=end+front-back
+  const z=end-length*.5
+  const depth=Math.min(h-5.122,.367)
+  const n=Math.max(3,Math.round(length/(ice?8.436:dry?6.82:8.91)))
+  const pitch=(length-.893)/n
+  box(p.frame,1.306*s,h-depth*.264,z,.384,.93*depth,length-.109)
+  box(ice?p.shell:dry?b.ink:p.rib,1.498*s,h-depth*.402,z,.112,depth*.828,length-.168)
+  const seat=plan.porch*.693-.056
+  box(b.slab,.332*s,h-depth*.343,seat,2.289,depth*.91,.327)
+  if(ice)box(p.rib,.837*s,h-depth*.309,z,.827,.947*depth,length-.217)
+  else if(!dry)box(p.flank,.617*s,h-depth*.137,z,.209,depth*.645,length-.393)
+  for(let i=0;i<=n;i++){
+    const a=end-.443-i*pitch
+    box(dry?iron:p.rib,.94*s,h-depth*.396,a,1.023,depth*1.059,.239)
+    if(!fine)continue
+    box(steel,s*1.494,h-depth*.289,a,.187,depth*.899,.354)
+    if(!ice){
+      box(gun,s*.77,h-depth*.492,a,.362,depth*.762,.419)
+      if(i<n)t.pipe(dry?brass:nickel,at(s*.773,h-depth*.4,a-pitch+.012),
+        at(s*.773,h-depth*.4,a-.012),depth*.291,7)
+    }else if(i<n){
+      const a0=a-pitch*.5
+      box(felt,s*.723,h-depth*.696,a0,.547,depth*.328,pitch-.757)
+      for(const dir of hands)box(steel,s*(.716+.114*dir),h-depth*.869,a0,.071,depth*.228,pitch-.869)
+    }
   }
 }
 
@@ -96,7 +138,7 @@ function snowbox(a:Beam,x:number,i:number){
   const supply=(i+b.id)%3!==1
   const y=h+(b.base-h)*.489
   const size=b.base-h
-  box(b.p.shell,x,h-d*.321,r*.311,span-.209,d*.833,r*.567)
+  box(b.p.shell,x,h-d*.336,r*.311,span-.209,d*.736,r*.567)
   box(b.p.rib,x,h-d*.218,e-.517,span-.212,d*.731,.886)
   box(supply?b.p.flank:b.slab,x,y,e+.038,span-.257,size*.544,.156)
   if(!fine)return

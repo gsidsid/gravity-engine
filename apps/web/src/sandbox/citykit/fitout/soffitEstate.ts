@@ -99,7 +99,7 @@ function bracket(a:Rail,x:number,bearing:boolean){
   for(let k=0;k<q;k++)for(const s of hands)
     stud(bearing?brass:steel,x+(q>1?k?.174:-.174:0),5.501+s*.094,2.071,.041)
   if(!bearing){
-    box(steel,x,5.222,.249,width+.093,.237,.393)
+    box(steel,x,5.222,.249,width+.047,.237,.393)
     box(gun,x,5.268,.426,width+.108,.141,.083)
   }
 }

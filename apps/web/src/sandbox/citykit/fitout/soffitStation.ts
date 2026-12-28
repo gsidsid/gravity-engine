@@ -102,6 +102,56 @@ export function stationBay(b:District,s:number,k:number,start:number,w:number,z:
   const run=w-.473,clear=w-3.241
   const mid=s*.803
   box(p.frame,0,4.691,.517,run,.724,1.421)
+  // A working shutter terminates here, well below the occupied
+  // gallery. Above the winding beam are the vent and service doors.
+  // At the public counters the same opening is a glazed fanlight.
+  const high=h-5.63,bandY=5.63+high*.5
+  box(ice?p.rib:b.bearing,0,h-.161,.394,run-.078,.383,1.016)
+  box(b.iron,0,5.389,.208,run-.092,.803,.628)
+  if(service){
+    box(ice?p.shell:dry?p.flank:b.bearing,mid,5.431,.675,clear+.61,.686,.827)
+    for(const d of hands){
+      const q=mid+d*(clear*.5-.074)
+      box(p.frame,q,5.47,.891,.636,.89,.894)
+      box(dry?b.accent:band,q,bandY,.277,.347,high+.26,.618)
+      if(!fine)continue
+      box(gun,q,5.437,1.331,.454,.583,.159)
+      t.pipe(steel,at(q,5.483,1.368),at(q,5.483,1.478),.157,9)
+      stud(d===s?brass:nickel,q,5.487,1.467,.089)
+    }
+    const n=Math.max(2,Math.round(clear/5.77))
+    const gap=(clear-.789)/n
+    for(let j=0;j<n;j++){
+      const q=mid+(j+(1-n)*.5)*gap
+      const hatch=ice||j===k%n
+      box(hatch?p.rib:b.iron,q,bandY,.151,gap-.071,high-.14,.479)
+      if(!fine)continue
+      if(!hatch){
+        for(let u=-1;u<=1;u++)
+          box(steel,q,bandY+high*u*.161,.408,gap-.361,.097,.227)
+      }else{
+        box(p.frame,q,bandY-high*.144,.384,gap*.477,.182,.087)
+        box(steel,q,bandY-high*.14,.43,gap*.356,.067,.074)
+      }
+    }
+    if(fine){
+      box(b.iron,mid,5.248,1.084,clear-.852,.105,.119)
+      box(steel,mid,5.737,1.073,clear-.691,.097,.184)
+    }
+  }else{
+    const n=Math.max(3,Math.ceil(clear/4.52))
+    box(ice?b.concrete:p.flank,0,5.457,.554,run-.22,.301,.461)
+    for(let j=0;j<=n;j++){
+      const q=mid+(j/n-.5)*clear
+      box(p.rib,q,bandY-.021,.22,.264,high+.159,.569)
+      if(fine)box(b.accent,q,bandY,.481,.125,high-.193,.099)
+    }
+    if(dry||ice){
+      const y=bandY-(ice?.206:.056)*high
+      box(ice?b.concrete:p.frame,mid,y,.404,clear+.549,ice?.362:.164,ice?.677:1.136)
+      if(fine)box(ice?p.rib:band,mid,y-.081,ice?.726:.946,clear+.384,.167,.138)
+    }
+  }
   box(service?band:p.rib,0,4.818,1.447,run-.147,.407,.861)
   box(b.iron,mid,4.429,1.347,clear+.627,.311,.763)
   box(p.dark,mid,4.334,1.813,clear+.492,.31,.254)

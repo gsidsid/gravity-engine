@@ -66,7 +66,7 @@ export function foundryRails(b:Mast){
     t.box(rail,[s*.986,1.152,0],[.109,1.163,.58])
     t.box(frost?gun:steel,[s*.997,1.122,0],[.119,.427,.437])
     t.box(desert?iron:frost?steel:p.frame,[s*1.033,1.153,0],[.021,.152,.286])
-    t.beam(p.frame,[x,3.49,0],[s*.04,2.622,0],.149,.205)
+    t.beam(p.frame,[x,3.49,0],[s*.086,2.668,0],.149,.205)
     t.box(orange,[s*.878,6.347,0],[.332,.375,.773])
     t.box(steel,[s*.901,11.366,0],[.268,.261,.656])
     // The lower socket keys into the transverse race as well as the leg.

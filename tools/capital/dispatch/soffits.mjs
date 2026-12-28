@@ -15,7 +15,7 @@ const {address}=await library('../urban/fronts/site.ts')
 const {estatePier}=await library('fitout/supportsEstate.ts')
 const {arcade}=await library('fitout/supports.ts')
 const {weatherEdge}=await library('fitout/soffitEstate.ts')
-const {passageBeam}=await library('fitout/soffitPassage.ts')
+const {passageBeam,sideReturn}=await library('fitout/soffitPassage.ts')
 const {stationHall,stationBay}=await library('fitout/soffitStation.ts')
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const levels=process.env.DETAIL??'12',flags=new Set(),cost=new Map(),hands=[-1,1]
@@ -130,8 +130,19 @@ for(const theme of themes)for(const level of levels){
     }
     probe(key+'/passage'+index,key+' passage',a,[[-u,u],[5.095,base],[front-.3,v]],
       [[[-3.2,3.2],[0,base],[front-.3,v]],[[-u,u],[0,5.094],[front-.3,v]]],seats,()=>{
-        for(const s of hands)for(const outer of [true,false])arcade(b,s,outer)
+        for(const s of hands){
+          sideReturn(b,s)
+          for(const outer of [true,false])arcade(b,s,outer)
+        }
       })
+    for(const s of hands){
+      const r=job(theme),d0=address(r.g,theme,index,d)
+      sideReturn(d0,s)
+      const bound=s===1?[edge-.818,u]:[-u,-edge+.818],x=s*(edge+1.306)
+      const route=[bound,[0,ceiling-.417],[b.back,front]]
+      const seats=[b.back+.293,front].map(z=>[[x-.211,x+.211],[ceiling,ceiling+.08],[z,z+.357]])
+      probe(key+'/return'+index+'/'+s,key+' return',r,[bound,[Math.max(5.095,ceiling-.391),ceiling+.122],[b.back,v]],[route],seats)
+    }
   }
   for(let index=0;index<programmes.length;index++){
     const a=job(theme),b=station(a.g,theme,index,d)

@@ -17,7 +17,7 @@ import {
 } from './site'
 import { shop, service } from './shop'
 import { arcade } from '../../citykit/fitout/supports.ts'
-import { passageBeam } from '../../citykit/fitout/soffitPassage.ts'
+import { passageBeam, sideReturn } from '../../citykit/fitout/soffitPassage.ts'
 
 function hall(b: Site, front: number, back: number) {
   const { side, ceiling, t, box, p, g, ice, light, ink, fine, v, id } = b
@@ -118,6 +118,7 @@ export function passage(b: Site) {
     arcade(b, s, true)
     arcade(b, s, false)
     passageBeam(b, s)
+    sideReturn(b, s)
     if (!fine) continue
     const d = midZ
     const h = base - gap * 0.681
