@@ -52,10 +52,12 @@ export type Spot=readonly [number,number]
 /** `to` comes back with the answer. For pieces of ground it tells which of two
  * grounds asked, and for closer looks how often the chart had changed. */
 export type SurveyRequest={world:WorldKey}&(
- {kind:'roads',plan?:Float64Array|null,terrain?:string,blocks?:string,perimeter?:Perimeter}|{kind:'paint'}|{kind:'ground',data:Region,at?:Spot}|
+ {kind:'roads',plan?:Float64Array|null,terrain?:string,blocks?:string,perimeter?:Perimeter}|{kind:'paint',soilOnly?:boolean}|{kind:'ground',data:Region,at?:Spot}|
  {kind:'terrain',part:number,parts:number,at?:Spot}|{kind:'region',to?:number}|{kind:'detail',east:number,south:number,to?:number}|{kind:'tile',tile:TileKey,to?:number}|({kind:'seat',end:number,at?:Spot}&SeatBand)|{kind:'rocks'}|{kind:'gravel',x:number,z:number,to?:number}|{kind:'rubble',tile:RubbleKey,to?:number}
 )
-export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|{kind:'paint',paint:Groundwork['paint']}|{kind:'ground',geometry:Groundwork['geometry'],nearby?:SitePlan}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat'}&SeatBand&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
+/** A crew crossing into woodland can already own the common maps. */
+type PaintResult={kind:'paint',paint:Groundwork['paint']}|{kind:'paint',soil:NonNullable<Groundwork['paint']['soil']>}
+export type SurveyResult={kind:'terrain',part:number,data:Region,made?:Groundwork}|PaintResult|{kind:'ground',geometry:Groundwork['geometry'],nearby?:SitePlan}|{kind:'detail'|'region',data:Region,to?:number}|{kind:'tile',tile:TileKey,data:TileData,to?:number}|({kind:'seat'}&SeatBand&Seat)|{kind:'rocks',rocks:Rocks}|{kind:'gravel',x:number,z:number,pixels:Uint8Array,to?:number}|{kind:'rubble',tile:RubbleKey,data:RubbleData,to?:number}|{kind:'failure',message:string}
 
 // The worker returns typed views over a single transferred allocation. The
 // lengths and alignment are checked here before we allocate any GPU resources.
