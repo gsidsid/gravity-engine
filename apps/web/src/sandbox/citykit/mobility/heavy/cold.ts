@@ -1,5 +1,6 @@
 import { airDam, coldSpine } from './pressworkCargo'
 import { reeferSteps } from './service'
+import { shorePower } from './curbPower'
 import { reeferRack } from './depot'
 import { reversing } from '../motor/screenKit'
 import type { V } from '../../../vessel/geometry'
@@ -195,7 +196,6 @@ export function coldChain(b:Car){
   for(const s of sides){
     reeferSteps(b,s)
     // Each chill circuit has its own compressor, battery and disconnect.
-    const f=flank(s)
     shell(b,grit,[
       [-.357,.233,.433,.846,.053,.068,s*.729],
       [-.224,.326,.353,.96,.065,.069,s*.729],
@@ -203,10 +203,8 @@ export function coldChain(b:Car){
       [1.184,.271,.438,.87,.071,.047,s*.729],
     ])
     t.box(iron,[s*.468,.689,.431],[.286,.391,1.219],mid?.035:0)
-    vent(b,[s*1.091,.669,.059],f,.438,.332,5)
-    insert(b,b.accent,[s*1.087,.682,.609],f,.483,.321,.046,.068,.009)
+    shorePower(b,s)
     if(mid){
-      handle(b,[s*1.099,.723,.609],f,.211,.068)
       // Serrated risers below the cab. A polymer guard wraps the
       // compressor, leaving the step and vent lift-out accessible.
       t.beam(iron,[s*1.069,.436,-.209],[s*1.069,.436,1.167],.061,.056,.008)
