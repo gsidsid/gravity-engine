@@ -60,9 +60,15 @@ vec3 ground(vec2 q){
 }
 // Share of the sun that a place in this chart keeps, y in km above the sea.
 float cloudShade(vec3 p,vec3 toSun){
-  if(cloudBody.z<=.01||toSun.y<=.02||p.y>=cloudBody.x)return 1.;
-  float rise=cloudBody.x+.12*(cloudBody.y-cloudBody.x)-p.y;
+  if(cloudBody.z<=.01||toSun.y<=.02||p.y>=cloudBody.y)return 1.;
+  // Keep the shadow on the ground. Inside the bank, look the same
+  // fraction into the remaining depth instead of behind the receiver.
+  float depth=cloudBody.y-cloudBody.x,into=max(0.,p.y-cloudBody.x);
+  float rise=into>0.?.12*(cloudBody.y-p.y):cloudBody.x+.12*depth-p.y;
   vec3 g=ground(p.xz+toSun.xz*rise/max(.1,toSun.y));
-  return 1.-.78*smoothstep(.12,.62,g.x)*smoothstep(.02,.1,toSun.y);
+  // The same local crown height as the volume. Storm ice reaches the lid.
+  float crown=mix(g.y,1.,smoothstep(.2,.65,g.z));
+  float left=1.-smoothstep(0.,max(.001,depth*crown),into);
+  return 1.-.78*smoothstep(.12,.62,g.x)*smoothstep(.02,.1,toSun.y)*left;
 }
 `
