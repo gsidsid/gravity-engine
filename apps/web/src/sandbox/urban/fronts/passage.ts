@@ -17,6 +17,7 @@ import {
 } from './site'
 import { shop, service } from './shop'
 import { arcade } from '../../citykit/fitout/supports.ts'
+import { passageBeam } from '../../citykit/fitout/soffitPassage.ts'
 
 function hall(b: Site, front: number, back: number) {
   const { side, ceiling, t, box, p, g, ice, light, ink, fine, v, id } = b
@@ -116,24 +117,8 @@ export function passage(b: Site) {
     turn(b, s * edge, midZ, 0, s, () => service(b, length, s, true))
     arcade(b, s, true)
     arcade(b, s, false)
-    const width0 = x - 5.367
-    const a = (x - width0 * 0.5 - 0.231) * s
-    const top = base - 0.326
-    box(b.ink, a, top, z - 0.037, width0, 0.223, 0.264)
+    passageBeam(b, s)
     if (!fine) continue
-    const n = Math.max(2, Math.floor(width0 / 5.421))
-    for (let k = 0; k < n; k++) {
-      const q = s * (5.427 + ((k + 0.5) * width0) / n)
-      const m = width0 / n - 0.212
-      g.sheet(
-        b.ice ? tile.rib : tile.vent,
-        0x949895,
-        face(q - m * 0.5, q + m * 0.5, ceiling + 0.136, top - 0.174, z + 0.014),
-        Z,
-      )
-      box(p.frame, q, ceiling + 0.111, z + 0.026, m + 0.148, 0.159, 0.19)
-      box(p.flank, q, ceiling - 0.144, front + plan.porch * 0.391, 0.218, 0.331, plan.porch * 0.812)
-    }
     const d = midZ
     const h = base - gap * 0.681
     box(b.ink, s * (x - 0.059), h, d, 0.234, 0.234, length + 1.737)

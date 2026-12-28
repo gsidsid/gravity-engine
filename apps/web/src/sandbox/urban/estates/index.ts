@@ -9,6 +9,7 @@ import { type Drawing, drawing, corner, down, roofline } from './drawing'
 import { course, returnWall } from '../../citykit/fabric/boundary'
 import { crownStep } from '../../citykit/fabric/cap'
 import { estatePier } from '../../citykit/fitout/supportsEstate.ts'
+import { weatherEdge } from '../../citykit/fitout/soffitEstate.ts'
 import { elevation } from './elevation'
 import { liftReturn } from './lift-return'
 import { roof, coping, court } from './terraces'
@@ -135,40 +136,7 @@ function lobby(site: Drawing) {
   else if (lod) shopfront(g, site.theme, site.index)
   else wall(-u, u, v, lease.use === 3 ? tile.shutter : tile.glazing)
   if (!lod) return
-  // Continuous weather edge over the front wall. The projecting canopy
-  // bears on the same piers at middle and pedestrian distances.
-  const sill = 5.095
-  t.face(
-    [
-      [-u, sill, top],
-      [u, sill, top],
-      [u, 6, top],
-      [-u, 6, top],
-    ],
-    p.shell,
-    [0, 0, 1],
-  )
-  t.face(
-    [
-      [-u, sill, top],
-      [u, sill, top],
-      [u, sill, v],
-      [-u, sill, v],
-    ],
-    site.soffit,
-    down,
-  )
-  for (const x of [-u, u])
-    t.face(
-      [
-        [x, sill, v],
-        [x, sill, top],
-        [x, 6, top],
-        [x, 6, v],
-      ],
-      p.rib,
-      [x, 0, 0],
-    )
+  weatherEdge(site, u, v)
   court(site, u, top, rear)
   t.box(concrete, [0, 4.927, rear - 0.124], [2 * u - 0.14, 0.667, 0.628])
 }
