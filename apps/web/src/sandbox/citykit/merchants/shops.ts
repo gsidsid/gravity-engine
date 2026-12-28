@@ -4,7 +4,7 @@ import type { PortTheme } from '../../berths/reserve'
 // equipment, cash desk, sponsored products and power connection. These
 // are the trading names on the public side of those same thresholds.
 export type Letter = 'mill'|'book'|'fine'|'optic'|'press'|'hire'|'bus'|'coil'|'job'
-export type Device = 'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'arc'|'inductor'|'cross'|
+export type Device = 'escapement'|'tidal'|'clevis'|'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'arc'|'inductor'|'cross'|
   'leaf'|'page'|'beam'|'press'|'pin'|'hall'|'dial'|'gate'|'kite'|'seal'
 export type Finish = 'lacquer'|'cement'|'ceramic'|'sheet'|'bronze'|'glass'|'canvas'
 type Stamp = [title:string,cut:Letter]

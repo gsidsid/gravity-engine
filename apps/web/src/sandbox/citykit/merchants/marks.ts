@@ -30,6 +30,38 @@ export function device(t:Shell,id:Device,at:Bed,n:V,center:number,size:number,
   }
   const sides=[-1,1]
   switch(id){
+    case 'escapement':
+      // Pair of mirror-cut escapement pallets on a long silver pin.
+      // The slits between the wings and the pin survive the small die.
+      patch(-.058,.349,0,.494,.058,.349,.038,-.242,0,-.459,-.038,-.242)
+      for(const a of sides){
+        patch(.104*a,.239,.224*a,.362,.494*a,.438,.413*a,.202,.113*a,-.142)
+        patch(.169*a,-.186,.376*a,.051,.301*a,-.218,.125*a,-.401)
+      }
+      return
+    case 'tidal':{
+      // An off-centre S between two crests. Both are stamped from
+      // the same curved blank, with one turned end for end.
+      for(const a of sides){
+        const rim:number[]=[]
+        for(let j=0;j<=16;j++){
+          const q=.356+(Math.PI-.712)*j/16
+          const x=.486*Math.cos(q),y=.431*Math.sin(q)
+          rim.push(a*x,a*(y-.226*x+.018))
+        }
+        patch(...rim)
+        patch(-.459*a,.231*a,-.334*a,.102*a,.349*a,-.051*a,.454*a,.024*a)
+      }
+      return
+    }
+    case 'clevis':
+      // The two forks of a recovery shackle and the through pin.
+      for(const a of sides){
+        patch(a*.493,.402,a*.313,.402,a*.234,.262,a*.234,-.289,a*.337,-.402,a*.493,-.402)
+        patch(a*.173,.36,a*.087,.202,a*.087,-.16,a*.173,-.302)
+      }
+      block(0,.036,.087,.279)
+      return
     case 'grain':
       patch(0,.5,.085,.366,.072,.243,0,.158,-.072,.243,-.085,.366)
       for(const a of sides)for(let i=0;i<2;i++){
