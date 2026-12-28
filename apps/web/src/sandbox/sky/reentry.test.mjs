@@ -6,10 +6,10 @@ import { cloudGround } from './shade.ts'
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-async function strip(browser, fragment, { middle = false, density = 189, deep = false } = {}) {
+async function strip(browser, fragment, { middle = false, density = 189, deep = false, water = 44 } = {}) {
   const page = await browser.newPage()
   try {
-    return await page.evaluate(({ fragment, middle, density, deep }) => {
+    return await page.evaluate(({ fragment, middle, density, deep, water }) => {
       const width = 256
       const gl = new OffscreenCanvas(width, 1).getContext('webgl2', { antialias: false })
       gl.disable(gl.DITHER)
@@ -29,7 +29,7 @@ async function strip(browser, fragment, { middle = false, density = 189, deep = 
       const at = (name) => gl.getUniformLocation(program, name)
       if (deep) {
         gl.uniform4f(at('cloudBody'), 1, 8, 1, 0.6)
-        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, 44)
+        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, water)
         gl.uniform4f(at('cloudLook'), 0.61, 0, 1.9, 0.35)
       } else {
         gl.uniform4f(at('cloudBody'), 2, 3, middle ? 0 : 0.95, 0.9)
@@ -53,7 +53,7 @@ async function strip(browser, fragment, { middle = false, density = 189, deep = 
       gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, values)
       if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL readback failed')
       return Array.from(values)
-    }, { fragment, middle, density, deep })
+    }, { fragment, middle, density, deep, water })
   } finally {
     await page.close()
   }
@@ -114,6 +114,35 @@ if (process.argv.includes('--gpu')) {
         const least = Math.min(...blocked)
         assert.ok(least >= (density === 109 ? 185 : 245), `column ${density} faded to ${least}/255`)
         assert.ok(Math.max(...blocked) - least < 55)
+      }
+    }
+  })
+
+  test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
+    // A 315 m middle sheet, sampled at 2 m intervals. Compare with
+    // the low bank alone along each ray through the same column.
+    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
+    for (const [base, water] of [[3.928, 44], [8.6, 44], [3.928, 0.08]]) {
+      const rows = await strip(browser, probe + `
+        void main(){
+          float bottom=${base},away;
+          cloudMiddle=vec4(bottom,bottom+.315,.61,.16);
+          vec3 eye=vec3(0.,bottom+(floor(gl_FragCoord.x)-56.)*.002,0.);
+          vec3 d=vec3(0.,-1.,0.),sun=vec3(0.,1.,0.);
+          vec4 low=cloudLight(eye,d,1e3,.5,vec3(1.),vec3(.2),vec3(.08),sun,.76,1.7,away);
+          vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(.2),vec3(.08),sun,.76,1.7,away);
+          pixel=vec4(low.r,bank.r,1.-low.a,1.-bank.a);
+        }`, { deep: true, density: 160, water })
+      const gain = rows.filter((_, i) => i % 4 === 0).map((r, i) => rows[4 * i + 1] - r)
+      const low = rows.filter((_, i) => i % 4 === 2)
+      const bank = rows.filter((_, i) => i % 4 === 3)
+      assert.ok(Math.max(...bank) >= 235)
+      if (base < 8 && water > 1) {
+        assert.ok(Math.min(...low) >= 245)
+        assert.ok(Math.max(...gain) < 12, `sunlit sheet flashed by ${Math.max(...gain)}/255`)
+      } else {
+        if (water < 1) assert.ok(Math.max(...low) < 100)
+        assert.ok(Math.max(...gain) > 40, `lost independent sheet at ${base} km, water ${water}`)
       }
     }
   })
