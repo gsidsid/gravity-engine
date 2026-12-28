@@ -807,6 +807,9 @@ export function* stands(
     focus,
     fastLight,
     shadowFrame,
+    // Nested addresses use the centre of this rectangle. Adjust the
+    // visible rim without uploading the height texture a second time.
+    footprint: bounds,
     place(surface?: ReturnType<typeof refine>) {
       if (surface) {
         const { east, south, heights: field } = surface

@@ -18,6 +18,7 @@ import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
+import { contactInset } from './contactRim'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -222,6 +223,7 @@ export function createLand(
   let fine: ReturnType<typeof refine> | undefined
   let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
+  let inset = 0
   let contactShare = 0
   const aperture = new Vector4()
   const charted = lawned(scene, geometry.climate, data.theme)
@@ -433,9 +435,37 @@ export function createLand(
    * Tells whether that changed the drawn one. */
   function fit() {
     const next = [latest, latest && laid].find((piece) => piece && carried(piece))
-    if (next === laid) return false
+    if (next === laid) {
+      // Restore the full survey if backing recedes. Never shrink a
+      // stationary patch merely because a later tile became available.
+      if (fine && inset) rim(fine)
+      return false
+    }
     lay((laid = next))
     return true
+  }
+  function rim(high: ReturnType<typeof refine>, moved = false) {
+    const { east, south } = high
+    let start = 0
+    if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
+      // The ocean keeps a separate full-size contact survey. Leave its
+      // shoreline alone unless both surfaces clear the dry-shelf margin.
+      const dry = data.sea === undefined || patch.getBoundingInfo().boundingBox.minimum.y > data.sea + 40
+      if (dry) start = contactInset(high, tiles.finestVisible)
+      if (start && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
+    }
+    if (!moved && start === inset) return
+    inset = start
+    const end = east.length - 1 - start
+    if (ledger) {
+      limits = [east[start], south[start], east[end], south[end]]
+      ledger.placeWater(east[start], south[start])
+      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+    }
+    // Retain only a narrow overlap at the shared, undisplaced edge.
+    const overlap = Math.min(0.19, (east[start + 1] - east[start]) * 0.5)
+    aperture.set(east[start] + overlap, south[start] + overlap, east[end] - overlap, south[end] - overlap)
+    growth?.footprint.set(east[start], south[start], east[end], south[end])
   }
   function lay(input?: LandDetail) {
     if (!input) {
@@ -450,21 +480,14 @@ export function createLand(
     }
     const high = (fine = refine(data, geometry, input, tiles?.height, fine ?? spare))
     spare = undefined
-    const { east, south } = input
-    const end = east.length - 1
     if (ledger) {
       // Keep the precomputed normals, plant heights and collision records.
       // The vertex shader combines raw Y with the currently visible base.
-      limits = [east[0], south[0], east[end], south[end]]
-      ledger.placeWater(east[0], south[0])
-      contact.setVector4('contactBounds', Vector4.FromArray(limits))
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
     bindSurface(patch, high, dug, true)
     growth?.place(high)
-    // Retain only a narrow overlap at the shared, undisplaced edge.
-    const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
-    aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap)
+    rim(high, true)
     patch.setEnabled(true)
   }
 
@@ -560,6 +583,7 @@ export function createLand(
     growth.materials.forEach(light)
     if (sunken) light(sunken.material)
     growth.place(fine)
+    if (fine && inset) growth.footprint.set(limits[0], limits[1], limits[2], limits[3])
     if (growth.fastLight)
       for (const material of growth.materials)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
