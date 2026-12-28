@@ -3,6 +3,9 @@
 // this explicitly in job logs. Do not alter refresh flags in the browser.
 import {chromium} from 'playwright'
 const original=chromium.launch
+// Let the two live recorders distinguish this optional preload from the
+// default headless launch. The page must independently show focus.
+globalThis[Symbol.for('gravity.flight.foreground')]=true
 chromium.launch=function(options={}){
   if(options.headless===true||options.args?.some(flag=>flag.startsWith('--headless')))
     throw Error('Conflicting browser modes')

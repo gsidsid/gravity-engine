@@ -144,6 +144,13 @@ export function markdown(report){
   lines.push('','## Startup','','Times are seconds since navigation. Survey planning and per-view warm-up are separate.','',
     '| Run | First submission | Port available | Scenery available | Ready | Replay start | Cases |','|---|---:|---:|---:|---:|---:|---:|')
   for(const l of report.launches)lines.push('| '+[l.key,...[l.first,l.port,l.scenery,l.ready,l.readyView].map(v=>fmt(v/1000)),l.cases??0].join(' | ')+' |')
+  const checks=report.rows.flatMap(r=>r.blocks.map(b=>({run:b.key,id:r.id,pass:r.pass,e:b.evidence})))
+    .filter(b=>b.e&&(b.e.offscreen.length||b.e.traced.length||b.e.unresolved.length))
+  if(checks.length){
+    lines.push('','## Visibility evidence','','Counts include the first pose. An unresolved tile requires review. Direct shadows require an active occlusion tree and a matching trace path. Offscreen counts require conservative projected bounds for every coarse tile.','',
+      '| Run | Case | Offscreen only | Unresolved | Direct shadows |','|---|---|---:|---:|---:|')
+    for(const {run,id,pass,e} of checks)lines.push('| '+[run,id+' / '+(pass+1),e.offscreen.length,e.unresolved.length,e.traced.length].join(' | ')+' |')
+  }
   const issues=report.rows.filter(r=>r.errors.length||r.status==='review')
   if(issues.length)lines.push('','## Withheld comparisons','',...issues.map(r=>'- '+r.site+' '+r.id+' — '+(
     r.errors.slice(0,3).join(', ')||[...new Set(r.blocks.flatMap(b=>Object.keys(b.notes)))].join(', '))))

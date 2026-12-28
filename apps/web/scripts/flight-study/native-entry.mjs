@@ -1,5 +1,5 @@
 // Node 24, from apps/web. Use a renderer-fixture build, not the public bundle.
-// node scripts/flight-study/native-entry.mjs BUILD forest NEW_DIRECTORY
+// node scripts/flight-study/native-entry.mjs BUILD forest NEW_DIRECTORY --headed --session UUID
 // Optional city --crosswind changes the initial flight heading only.
 // One checkpoint establishes the entry. Every flight tick, camera response and
 // worker delay after that belongs to the game. This is a coast, not a rail.
@@ -23,7 +23,7 @@ import { liveEvidence, observePilot, pilotEvidence } from './wall-live.mjs'
 // Both live CLIs use these host-side stamps, outside the browser measurements.
 // Older standalone runner copies may lack the paired scorer or a built fixture.
 const sources=['native-entry.mjs','native-rate.mjs','suite-capacity.mjs','suite-pressure.mjs','suite-reference.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
-  'suite-live.mjs','suite-identity.mjs','route-page.mjs','route-plan.mjs','route.mjs','route-street.mjs','../flight-paths.mjs']
+  'suite-live.mjs','suite-identity.mjs','foreground.mjs','route-page.mjs','route-plan.mjs','route.mjs','route-street.mjs','../flight-paths.mjs']
 export function liveScorerIdentity(){
   const hash=createHash('sha256')
   for(const file of sources){
@@ -34,16 +34,45 @@ export function liveScorerIdentity(){
   }
   return hash.digest('hex')
 }
-export async function liveStamp(build,browser){
+export const sessionId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+export async function liveStamp(build,browser,{session=null,headed=false}={}){
+  if(session!==null&&!sessionId.test(session))throw Error('Use one UUIDv4 --session per recording block')
   const startedAt=Date.now(),scorerId=liveScorerIdentity()
   if(!scorerId||!existsSync(join(build,'sandbox.html')))return null
   const {buildIdentity}=await import('./suite-identity.mjs')
-  return {runId:randomUUID(),browser,startedAt,buildId:buildIdentity(resolve(build)),scorerId}
+  const preload=globalThis[Symbol.for('gravity.flight.foreground')]===true
+  return {runId:randomUUID(),browser,startedAt,buildId:buildIdentity(resolve(build)),scorerId,
+    session,headed:headed||preload,preload}
 }
 export function finishLive(host,log){
-  const {runId,browser,startedAt,buildId,scorerId}=host
+  const {runId,browser,startedAt,buildId,scorerId,session,headed,preload}=host
   host.endedAt=Date.now()
-  log.provenance={runId,browser,startedAt,buildId,scorerId,endedAt:host.endedAt}
+  log.provenance={runId,browser,startedAt,buildId,scorerId,endedAt:host.endedAt,session,headed,preload}
+}
+
+// Only for stamped live measurements. Sample trusted inputs, window changes
+// and the final boundary. No polling or per-frame callbacks. A brief switch
+// away from the window between two submitted frames must remain visible.
+export async function watchForeground(page){
+  await page.addInitScript(()=>{
+    function record(e){
+      const l=window.__live
+      if(!l?.armed||l.done)return
+      if(e.type==='keydown'){
+        if(e.code!=='KeyP'||!e.isTrusted)return
+        l.foreground??={events:[]}
+      }
+      l.foreground?.events.push({kind:e.type,stamp:e.timeStamp,ms:performance.now(),
+        visible:document.visibilityState==='visible',focused:document.hasFocus()})
+    }
+    for(const k of ['keydown','wheel'])addEventListener(k,record,true)
+    for(const k of ['focus','blur','pagehide'])addEventListener(k,record)
+    document.addEventListener('visibilitychange',record)
+  })
+  return ()=>page.evaluate(()=>{
+    const w=window.__live?.foreground
+    if(w)w.end={ms:performance.now(),visible:document.visibilityState==='visible',focused:document.hasFocus()}
+  })
 }
 
 const queries={forest:'forest&day=7',city:'spaceport'}
@@ -357,7 +386,7 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const arg={type:'string'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    capacity:{type:'boolean'},software:{type:'boolean'},crosswind:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
+    headed:{type:'boolean'},session:arg,capacity:{type:'boolean'},software:{type:'boolean'},crosswind:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
   if(v.crosswind&&site!=='city')throw Error('--crosswind requires city')
   const restoreOnly=!!v['restore-only']
   if(restoreOnly&&!v.software)throw Error('--restore-only requires --software')
@@ -366,9 +395,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     !Number.isInteger(warm)||warm<1||!Number.isInteger(timeout)||timeout<=0)
     throw Error('Expected BUILD forest|city NEW_DIRECTORY [--software --width 480]')
   const {preview}=await import('vite'),{chromium}=await import('playwright')
-  const stamp=restoreOnly?null:await liveStamp(build,v.channel||'chromium')
+  const stamp=restoreOnly?null:await liveStamp(build,v.channel||'chromium',v)
   mkdirSync(out)
-  const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:2}):undefined
+  const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:5}):undefined
   const save=(name,data)=>writeFileSync(join(out,name+'.json'),JSON.stringify(data))
   const viewport={width,height:Math.round(width*9/16)}
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -377,12 +406,14 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     const args=['--enable-gpu','--mute-audio']
     if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
     else if(process.platform==='darwin')args.push('--use-angle=metal')
-    browser=await chromium.launch({channel:v.channel||'chromium',args})
+    browser=await chromium.launch({channel:v.channel||'chromium',args,...(v.headed?{headless:false}:{})})
+    await finish?.attach(browser)
     const host={...stamp,cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
       version:browser.version(),args,build,site,viewport,options:v,warm,duration:restoreOnly?0:duration}
     save('host',host)
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
-    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind})
+    const onDone=stamp?await watchForeground(page):undefined
+    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind,onDone})
     if(stamp){finishLive(host,log);save('host',host)}
     save(restoreOnly?'restore':'entry',log)
     console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,

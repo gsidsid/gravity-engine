@@ -70,7 +70,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,suite-pressure,suite-workload,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{suite,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - uses: actions/upload-artifact@v7
@@ -152,14 +152,14 @@ jobs:
                 --channel chrome --headed --timeout 440000 "${settings[@]}" || bad=1
               ;;
             fast-*|start-*)
-              foreground(){ node --import "./$study/foreground.mjs" "$@"; }
+              session=$(node -e 'console.log(require("node:crypto").randomUUID())')
               for k in 1-staged 2-trial 3-trial 4-staged;do
                 path="$GITHUB_WORKSPACE/built/${k#*-}"
-                opts=(--capacity --channel chrome --timeout 440000)
+                opts=(--capacity --session "$session" --headed --channel chrome --timeout 440000)
                 case "$COURSE" in
-                  fast-city) foreground "$study/native-entry.mjs" "$path" city "$out/$k" --crosswind "${opts[@]}" || bad=1;;
-                  fast-forest) foreground "$study/native-entry.mjs" "$path" forest "$out/$k" "${opts[@]}" || bad=1;;
-                  start-*) foreground "$study/wall-route.mjs" "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 "${opts[@]}" || bad=1;;
+                  fast-city) node "$study/native-entry.mjs" "$path" city "$out/$k" --crosswind "${opts[@]}" || bad=1;;
+                  fast-forest) node "$study/native-entry.mjs" "$path" forest "$out/$k" "${opts[@]}" || bad=1;;
+                  start-*) node "$study/wall-route.mjs" "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 "${opts[@]}" || bad=1;;
                   *) exit 2;;
                 esac
               done

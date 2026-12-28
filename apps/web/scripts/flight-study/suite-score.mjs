@@ -2,6 +2,7 @@
 // the same host. Never average FPS across hardware, routes or cameras.
 import {framing,matrixPoint} from './suite-plan.mjs'
 import {geometryFrame} from './geometry-budget.mjs'
+import {terrainExcused,directSun} from './suite-visible.mjs'
 const finite=Number.isFinite
 const vector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite)
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -105,7 +106,7 @@ function centred(o,f){
   return depth>0&&Math.hypot(x,up,depth-f.range*scale)<=pixel
 }
 export function scoreCell(o,c,cell,run) {
-  const errors=[],notes={},examples={},work=[]
+  const errors=[],notes={},examples={},work=[],evidence={offscreen:[],traced:[],unresolved:[]}
   const fail=s=>{if(!errors.includes(s)&&errors.length<16)errors.push(s)}
   const flag=(s,i)=>{notes[s]=(notes[s]??0)+1;examples[s]??=i}
   const frames=cell.frames
@@ -169,8 +170,16 @@ export function scoreCell(o,c,cell,run) {
       if(!f.active||!f.low||!equal(f.chart,run.launch?.place)||f.scene!==o.mission.world||
         !vector(f.observer,3)||!finite(f.terrain)||!finite(f.floor))flag('incompleteView',i)
       if(finite(f.floor)&&f.observer?.[1]<f.floor-.05||f.altitude<f.terrain-.05)flag('belowGround',i)
-      if(!f.lighting||f.shadows!=='ready'||!f.whole||o.mission.port&&(!f.port||f.share<1))flag('unfinishedScene',i)
-      if(!f.tiles?.covered||!f.tiles.focused||!f.tiles.lensReady)flag('missingDetail',i)
+      const traced=o.mission.port&&f.shadows==='loading'&&f.share===1&&directSun(f.solar)
+      if(traced)evidence.traced.push(i)
+      if(!f.lighting||f.shadows!=='ready'&&!traced||!f.whole||o.mission.port&&(!f.port||f.share<1))flag('unfinishedScene',i)
+      if(!f.tiles?.covered||!f.tiles.focused||!f.tiles.lensReady){
+        if(terrainExcused(f.tiles,f.visibility))evidence.offscreen.push(i)
+        else{
+          flag('missingDetail',i)
+          evidence.unresolved.push({i,reason:f.visibility?.reason??'check projected bounds',visible:f.visibility?.visible,mask:f.visibility?.mask})
+        }
+      }
       if(f.tiles?.stale)flag('streaming',i)
     }
     if(o.width<=1280&&!equal(f.output,f.render))flag('differentResolution',i)
@@ -181,7 +190,7 @@ export function scoreCell(o,c,cell,run) {
   if(timing&&framesMs.length!==o.steps)fail('Invalid timing sample')
   const costs=timing&&framesMs.length===o.steps?intervals(framesMs):undefined
   const ok=!errors.length&&!Object.keys(notes).some(k=>k!=='streaming')
-  return {id:c.id,pass:c.pass,errors,notes,examples,eligible:ok,warm:cell.warm?.ms,work,costs,
+  return {id:c.id,pass:c.pass,errors,notes,examples,evidence,eligible:ok,warm:cell.warm?.ms,work,costs,
     // The opening submission is the clock anchor, not a timed interval.
     recovery:timing?recovery(frames):undefined,camera:cell.camera,globe:cell.warm?.globe,
     // Preserve the actual lens and command interval at each step. A
@@ -197,6 +206,7 @@ export function matchCell(a,b){
   if(!a?.frames?.length||a.frames.length!==b?.frames?.length)return 'Incomplete pair'
   for(const [i,x] of a.frames.entries()){
     const y=b.frames[i]
+    if(directSun(x.solar)!==directSun(y.solar))return 'Different shadow paths at '+i
     if(x.i!==y.i||x.speed!==y.speed||x.band!==y.band||x.mode!==y.mode||x.deck!==y.deck||
        x.level>3&&(!at(x.bodyRadius,y.bodyRadius)||!at(x.globeShare,y.globeShare,.0001))||
        !at(x.time,y.time,1e-5)||!at(x.range,y.range,.005)||!at(x.fov,y.fov,1e-5)||

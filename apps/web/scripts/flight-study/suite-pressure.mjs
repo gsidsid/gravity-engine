@@ -157,3 +157,84 @@ export function watchPressure({interval=1500,read=readProcesses,ticks=cpus,root=
   }
   return {start,stop:async()=>stopped??=finish()}
 }
+
+// Chromium reports cumulative CPU seconds for its own process tree. This
+// avoids starting a new OS process in the timed interval. The GPU process
+// counter measures CPU work on its behalf. It cannot time GPU execution.
+export function browserTable(processInfo){
+  const table=new Map()
+  if(!Array.isArray(processInfo)||!processInfo.length)return null
+  for(const p of processInfo){
+    if(!Number.isSafeInteger(p?.id)||p.id<=0||table.has(p.id)||!p.type||
+      !Number.isFinite(p.cpuTime)||p.cpuTime<0)return null
+    const group=({browser:'browser',renderer:'renderer',GPU:'graphics'})[p.type]
+    table.set(p.id,{group:typeof group==='string'?group:'other',ms:p.cpuTime*1000})
+  }
+  return table
+}
+export function browserDelta(a,b){
+  const system=systemDelta(a.system,b.system)
+  const parts={browser:0,renderer:0,graphics:0,other:0,node:b.self-a.self}
+  const coverage={runner:0,joins:0,exits:0,resets:0,reparents:0,unassigned:0,
+    stableRenderer:0,stableBrowser:0,stableGraphics:0,method:'chromium'}
+  if(!a.table||!b.table||!system||!Number.isFinite(parts.node)||parts.node<0)
+    return {system,coverage,issue:'missing process or system counter'}
+  for(const [id,c] of b.table){
+    const prev=a.table.get(id)
+    if(!prev){coverage.joins++;continue}
+    if(prev.group!==c.group||c.ms<prev.ms){coverage.resets++;continue}
+    coverage.runner++
+    if(c.group==='renderer')coverage.stableRenderer++
+    if(c.group==='browser')coverage.stableBrowser++
+    if(c.group==='graphics')coverage.stableGraphics++
+    parts[c.group]+=c.ms-prev.ms
+  }
+  for(const id of a.table.keys())if(!b.table.has(id))coverage.exits++
+  const runnerCpuMs=Object.values(parts).reduce((x,y)=>x+y,0)
+  const residualMs=system.busyMs-runnerCpuMs
+  const issue=!coverage.stableBrowser||!coverage.stableRenderer||!coverage.stableGraphics||
+    coverage.resets||coverage.joins||coverage.exits?'unstable Chromium tree':null
+  return {system,coverage,parts,runnerCpuMs,residualMs,externalCpuMs:Math.max(0,residualMs),issue}
+}
+export async function watchBrowser(browser,{interval=600,clock=cpus}={}){
+  if(!Number.isSafeInteger(interval)||interval<=0)throw Error('Expected a positive sampling interval in ms')
+  const session=await browser.newBrowserCDPSession()
+  const samples=[],overhead={probes:0,queryWallMs:0,longestMs:0}
+  let prev,pending,timer,stopped=false
+  const sample=async()=>{
+    const start=performance.now()
+    let table
+    try{table=browserTable((await session.send('SystemInfo.getProcessInfo')).processInfo)}catch{}
+    const mono=performance.now(),epoch=Date.now(),span=mono-start
+    const {user,system:kernel}=process.cpuUsage()
+    let system
+    try{system=clock()}catch{}
+    const now={mono,epoch,span,system,table,self:(user+kernel)/1000}
+    overhead.probes++;overhead.queryWallMs+=span;overhead.longestMs=Math.max(overhead.longestMs,span)
+    if(prev)samples.push({fromEpochMs:prev.epoch,toEpochMs:epoch,elapsedMs:mono-prev.mono,
+      probeMs:[prev.span,span],...browserDelta(prev,now)})
+    prev=now
+  }
+  const poll=()=>{
+    pending=sample().finally(()=>{
+      pending=undefined
+      if(!stopped){timer=setTimeout(poll,interval);timer.unref()}
+    })
+    return pending
+  }
+  await poll()
+  let ending
+  async function finish(){
+    stopped=true;clearTimeout(timer)
+    if(pending)await pending
+    // Even an outstanding request may have sampled before the last game
+    // frame. Close the window explicitly while the page is still alive.
+    if(performance.now()-prev.mono>=2)await sample()
+    await session.detach().catch(()=>{})
+    prev=undefined
+    return {schema:2,platform:process.platform,intervalMs:interval,samples,overhead,
+      scope:'Other is system busy time minus Chrome and the test runner. Includes OS work. Does not include other guests. Graphics means CPU time in the GPU process.',
+      timing:'Host intervals end when the process query resolves. Query latency and joins are logged. No names, process IDs or launch arguments are saved.'}
+  }
+  return {stop:()=>ending??=finish()}
+}

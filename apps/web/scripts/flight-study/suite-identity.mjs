@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {readdirSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {join,relative,sep} from 'node:path'
-const files=['suite.mjs','suite-page.mjs','suite-capacity.mjs','suite-pressure.mjs','suite-reference.mjs','suite-plan.mjs','suite-score.mjs','suite-report.mjs',
+const files=['suite.mjs','suite-page.mjs','suite-visible.mjs','suite-capacity.mjs','suite-pressure.mjs','suite-reference.mjs','suite-plan.mjs','suite-score.mjs','suite-report.mjs',
   'suite-film.mjs','suite-identity.mjs','suite-qualify.mjs','suite-grid.mjs','route-plan.mjs','route-street.mjs','../flight-paths.mjs',
   'vista-page.mjs','screen-page.mjs','geometry-budget.mjs']
 

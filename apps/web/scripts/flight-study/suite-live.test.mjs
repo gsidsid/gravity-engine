@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {runInNewContext} from 'node:vm'
 import {liveEvidence,pilotEvidence} from './wall-live.mjs'
-import {courseEvidence,plansDuring,liveScorerIdentity,liveStamp,finishLive} from './native-entry.mjs'
+import {courseEvidence,plansDuring,liveScorerIdentity,liveStamp,finishLive,watchForeground} from './native-entry.mjs'
 import {deadlineLag,scoreLive,pairedLive,reportLive} from './suite-live.mjs'
 
 const scorerId=liveScorerIdentity()
+const session='10121234-0000-4000-8000-000000000001'
 function recording(i,{step=[100,50,50,100][i],entry=false,speed=160,legacy=false}={}){
   const start=1000+i*100,duration=4000,launch={mission:'forest',seed:7,place:[1,2]}
   const host={cpu:'Apple',cores:4,ram:1e10,platform:'darwin',version:'161',site:'forest',
@@ -34,9 +36,13 @@ function recording(i,{step=[100,50,50,100][i],entry=false,speed=160,legacy=false
     clock:'wall / native physics and browser inputs / submission'}
   if(!legacy){
     const startedAt=1700000000000+i*10000
-    raw.provenance={runId:'00000000-0000-4000-8000-00000000000'+i,browser:'chromium',scorerId,
+    Object.assign(host.options,{session,headed:true})
+    raw.provenance={runId:'00000000-0000-4000-8000-00000000000'+i,browser:'chromium',scorerId,session,headed:true,preload:false,
       buildId:'abba'[i].repeat(64),startedAt,endedAt:startedAt+9000}
     Object.assign(host,raw.provenance)
+    raw.origin=startedAt+100
+    raw.foreground={events:events.map(({kind,stamp,ms})=>({kind,stamp,ms,visible:true,focused:true})),
+      end:{ms:start+duration+5,visible:true,focused:true}}
   }
   if(entry){
     Object.assign(raw,{mode:'native-entry',clock:'wall / native coast / submission',plans:[],
@@ -99,6 +105,7 @@ test('both entry and live recordings recompute the same measured window',()=>{
 test('a late terminal draw does not earn credit, and its entire gap is retained',()=>{
   const [host,l]=recording(0)
   l.frames.at(-1).ms+=700
+  l.foreground.end.ms+=700
   recalculate(l)
   const {summary:s}=scoreLive(host,l)
   assert.equal(s.updates,39)
@@ -144,6 +151,10 @@ test('live stamps hash the fixture before measurement and bind the same session 
     writeFileSync(join(tmp,'game.js'),'original')
     assert.equal(await liveStamp(tmp,'chrome'),null)
     writeFileSync(join(tmp,'sandbox.html'),'fixture')
+    await assert.rejects(liveStamp(tmp,'chrome',{session:'label'}),/UUID/)
+    const tagged=await liveStamp(tmp,'chrome',{session,headed:true})
+    assert.equal(tagged.session,session)
+    assert.equal(tagged.headed,true)
     const host=await liveStamp(tmp,'chrome'),log={}
     finishLive(host,log)
     assert.deepEqual(log.provenance,host)
@@ -160,7 +171,7 @@ test('live stamps hash the fixture before measurement and bind the same session 
 })
 
 test('host and log stamps must match and span the entire measured period',()=>{
-  for(const key of ['runId','browser','startedAt','endedAt','buildId','scorerId']){
+  for(const key of ['runId','browser','startedAt','endedAt','buildId','scorerId','session','headed','preload']){
     const [host,raw]=recording(1)
     delete raw.provenance[key]
     assert.throws(()=>scoreLive(host,raw),/provenance/)
@@ -168,6 +179,68 @@ test('host and log stamps must match and span the entire measured period',()=>{
   const [host,raw]=recording(0)
   raw.provenance.endedAt=host.endedAt=host.startedAt+3999
   assert.throws(()=>scoreLive(host,raw),/interval/)
+})
+
+test('browser evidence keeps an intervening focus loss even after returning to the flight',async()=>{
+  const events={},live={armed:true}
+  const listen=(type,f)=>{events[type]=f}
+  const context={window:{__live:live},performance:{now:()=>10},addEventListener:listen,
+    document:{addEventListener:listen,hasFocus:()=>true,visibilityState:'visible'}}
+  const execute=fn=>runInNewContext('('+fn.toString()+')()',context)
+  const done=await watchForeground({addInitScript:execute,evaluate:execute})
+  const fire=type=>events[type]({type,timeStamp:9,isTrusted:true,code:'KeyP'})
+  fire('blur')
+  assert.equal(live.foreground,undefined)
+  for(const kind of ['keydown','wheel','blur','focus','visibilitychange','wheel'])fire(kind)
+  live.done=true
+  fire('pagehide')
+  await done()
+  assert.equal(live.foreground.events.map(r=>r.kind).join(),'keydown,wheel,blur,focus,visibilitychange,wheel')
+  assert.equal(live.foreground.end.focused,true)
+})
+
+test('unverified foreground and sessions preserve individual metrics but cannot qualify',()=>{
+  for(const alter of [
+    (h,l)=>{delete l.foreground}, (h,l)=>l.foreground.events[1].visible=false,
+    (h,l)=>l.foreground.events[0].focused=false, (h,l)=>l.foreground.events[2].stamp++,
+    (h,l)=>l.foreground.events.push({kind:'blur'}), (h,l)=>l.foreground.end.ms-=10,
+    (h,l)=>l.foreground.end.focused=false, (h,l)=>l.origin+=9000,
+    (h,l)=>{h.options.headed=h.headed=l.provenance.headed=false},
+    (h,l)=>{delete h.options.session;h.session=l.provenance.session=null},
+    (h,l)=>{for(const k of ['headed','preload','session']){delete h.options[k];delete h[k];delete l.provenance[k]}}
+  ]){
+    const rows=[0,1,2,3].map(i=>{
+      const args=recording(i)
+      alter(...args)
+      return scoreLive(...args)
+    })
+    const result=pairedLive(rows)
+    assert.equal(result.status,'archive only')
+    assert.equal(result.provenance,undefined)
+    assert.equal(rows[2].summary.updates,80)
+  }
+  const rows=group()
+  assert.equal(pairedLive(rows).session,session)
+  rows[1].session='10121234-0000-4000-8000-000000000002'
+  assert.equal(pairedLive(rows).status,'unmatched recording session')
+  const [h,l]=recording(0)
+  delete h.options.headed
+  assert.throws(()=>scoreLive(h,l),/provenance/)
+  h.preload=l.provenance.preload=true
+  assert.equal(scoreLive(h,l).foreground,true)
+})
+
+test('same-build controls must also complete the flight and zoom',()=>{
+  for(const [alter,status] of [
+    [r=>r.summary.zoom.complete=false,'incomplete zoom return'],
+    [r=>r.states[1].xyz[0]+=2,'trajectory mismatch'],
+    [r=>r.summary.metres=5,'near-stationary']
+  ]){
+    const rows=group()
+    rows[1].buildId=rows[2].buildId=rows[0].buildId
+    alter(rows[1])
+    assert.equal(pairedLive(rows).status,status)
+  }
 })
 
 test('content, scorer, distinct run IDs and launch chronology govern the comparison',()=>{

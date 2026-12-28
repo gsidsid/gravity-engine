@@ -10,6 +10,7 @@ import {scorerIdentity,buildIdentity} from './suite-identity.mjs'
 import {cpus,totalmem,platform,release,arch} from 'node:os'
 import {programme,standard,core,framing,matrixPoint,worldPath} from './suite-plan.mjs'
 import {matrixPage} from './suite-page.mjs'
+import {visibleTerrain,terrainExcused,sunCache} from './suite-visible.mjs'
 import {planRoute} from './route-plan.mjs'
 import {planStreet} from './route-street.mjs'
 import {routeObstacles} from '../flight-paths.mjs'
@@ -17,7 +18,7 @@ import {observeSubmissions} from './vista-page.mjs'
 import {classifyScreen,collectFeedback,installFeedback,screenBucket} from './screen-page.mjs'
 
 export function inject(o){
-  const modules=[framing,matrixPoint,worldPath,planRoute,planStreet,routeObstacles,
+  const modules=[visibleTerrain,terrainExcused,sunCache,framing,matrixPoint,worldPath,planRoute,planStreet,routeObstacles,
     ...(o.work?[observeSubmissions]:[]),...(o.screen?[classifyScreen,collectFeedback,installFeedback,screenBucket]:[])]
   return '('+matrixPage+')('+JSON.stringify(o)+',{'+modules.map(fn=>fn.name+':'+fn).join(',')+'})'
 }
@@ -31,7 +32,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
   const host={build,runId,scorerId,buildId:buildIdentity(build),options:o,platform:platform(),release:release(),architecture:arch(),headed,software,args,
     cpus:cpus().length,cpu:cpus()[0]?.model,ram:totalmem(),started:Date.now()}
   if(capacity)host.capacity=true
-  const finish=capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,host,{maxRetry:2}):undefined
+  const finish=capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,host,{maxRetry:5}):undefined
   const issues=[],files=[],films=new Map()
   let browser,page,server,log,last
   const fail=e=>{if(issues.length<16)issues.push(String(e?.stack??e).slice(0,690))}
@@ -39,6 +40,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
   try {
     server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
     browser=await chromium.launch({channel:channel??'chromium',headless:!headed,args})
+    await finish?.attach(browser)
     host.browser=browser.version();save(out,'host',host)
     page=await browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:1})
     page.on('pageerror',fail)

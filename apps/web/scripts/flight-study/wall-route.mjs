@@ -1,4 +1,4 @@
-// node scripts/flight-study/wall-route.mjs BUILD forest NEW_DIR [--modes timed,zoom,live]
+// node scripts/flight-study/wall-route.mjs BUILD forest NEW_DIR --modes live --headed --session UUID
 // Use --software --width 320 for smoke checks only. No readback or GL probes
 // in standard runs. --terminal stock|opaque runs an isolated native diagnostic.
 // Timed and zoom follow a common surveyed track with paused physics. Live
@@ -13,7 +13,7 @@ import { wallHarness,summarizeWall } from './wall-clock.mjs'
 
 const flag={type:'boolean'},arg={type:'string'}
 const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-  capacity:flag,software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,terminal:arg,
+  headed:flag,session:arg,capacity:flag,software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,terminal:arg,
 }})
 const modes=(v.modes||'timed,zoom').split(','),seconds=Number(v.seconds??4),width=Number(v.width??1280)
 const warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
@@ -30,9 +30,9 @@ if(!out||!['city','forest','dune'].includes(site)||v.lowStreet&&site!=='city'||
 const {runRoutes}=await wallHarness()
 const tracking=modes.includes('live')&&!v.probe&&!v.terminal&&existsSync(join(build,'sandbox.html'))&&
   existsSync(new URL('./suite-live.mjs',import.meta.url))?await import('./native-entry.mjs'):null
-const stamp=await tracking?.liveStamp(build,v.channel||'chromium')
+const stamp=await tracking?.liveStamp(build,v.channel||'chromium',v)
 mkdirSync(out)
-const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:2}):undefined
+const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:5}):undefined
 const save=(file,data)=>writeFileSync(join(out,file+'.json'),JSON.stringify(data))
 const viewport={width,height:Math.round(width*9/16)}
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -42,7 +42,8 @@ try{
   const args=['--enable-gpu','--mute-audio']
   if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
   else if(process.platform==='darwin')args.push('--use-angle=metal')
-  browser=await chromium.launch({channel:v.channel||'chromium',args})
+  browser=await chromium.launch({channel:v.channel||'chromium',args,...(v.headed?{headless:false}:{})})
+  await finish?.attach(browser)
   const host={...stamp,cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
     version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds}
   save('host',host)
@@ -66,6 +67,7 @@ try{
   }
   if(modes.includes('live')){
     const {runLive}=await import('./wall-live.mjs')
-    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe,terminal:v.terminal}))
+    const page=await fresh(),onDone=stamp?await tracking.watchForeground(page):undefined
+    report(await runLive({page,site,url,warm,timeout,duration:seconds*1000,probe:v.probe,terminal:v.terminal,onDone}))
   }
 }finally{try{await finish?.freeze(browser);await browser?.close();await server.close()}finally{await finish?.()}}

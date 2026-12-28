@@ -99,3 +99,40 @@ test('stop drains an outstanding read without starting another one',async()=>{
   assert.equal((await last).samples.length,0)
   assert.equal(reads,1)
 })
+
+import {browserTable,browserDelta,watchBrowser} from './suite-pressure.mjs'
+
+function chromeSample(start){
+  const processInfo=['browser','renderer','GPU','network service'].map((type,i)=>({
+    type,id:3346867+i,cpuTime:(start*(i+1))/1000}))
+  return {system:[{times:{user:12*start,nice:0,sys:0,irq:0,idle:start}}],self:start,
+    table:browserTable(processInfo)}
+}
+test('Chromium CPU is distinct from graphics time and from other guest work',()=>{
+  const a=chromeSample(5),b=chromeSample(15)
+  const r=browserDelta(a,b)
+  assert.equal(r.issue,null)
+  assert.equal(r.parts.graphics,30)
+  assert.equal(r.parts.renderer,20)
+  assert.equal(r.runnerCpuMs,110)
+  assert.equal(r.externalCpuMs,10)
+  b.table.delete(3346867)
+  assert.equal(browserDelta(a,b).issue,'unstable Chromium tree')
+  assert.equal(browserTable([{id:1,type:'renderer',cpuTime:-1}]),null)
+  assert.equal(browserTable([{id:1,type:'renderer',cpuTime:0},{id:1,type:'GPU',cpuTime:0}]),null)
+  assert.ok(browserDelta(a,{}).issue)
+})
+test('the observer stores no private process identifiers or type strings',async()=>{
+  let reads=0,detached=0
+  const fake={async newBrowserCDPSession(){return {
+    async send(name){assert.equal(name,'SystemInfo.getProcessInfo');reads++
+      return {processInfo:['browser','renderer','GPU','private process name'].map((type,i)=>({id:3346867+i,type,cpuTime:reads/100}))}},
+    async detach(){detached++}
+  }}}
+  const observer=await watchBrowser(fake,{clock:()=>chromeSample(reads*10).system})
+  await new Promise(r=>setTimeout(r,15))
+  const v=await observer.stop()
+  assert.strictEqual(await observer.stop(),v)
+  assert.equal(v.schema,2);assert.equal(v.samples.length,1);assert.equal(detached,1)
+  assert.doesNotMatch(JSON.stringify(v),/3346867|private process name/)
+})

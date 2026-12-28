@@ -8,6 +8,7 @@ import {navigation,smooth} from '../../src/sandbox/view/navigation.ts'
 import {local} from '../../src/sandbox/simulation/frames.ts'
 import {RADIUS} from '../../src/sandbox/simulation/body.ts'
 import {matrixPage} from './suite-page.mjs'
+import {visibleTerrain,terrainExcused,sunCache} from './suite-visible.mjs'
 import {framing,matrixPoint,programme} from './suite-plan.mjs'
 
 const hooks=registerHooks({resolve(name,context,next){
@@ -44,7 +45,7 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[],mapDelay=
     ({east:i*20,south:0,altitude:713,ground:300}))}})
   let now=1000
   const install=new Function('window','document','addEventListener','o','a','performance','('+matrixPage+')(o,a)')
-  install(window,{visibilityState:'visible'},()=>{},o,{framing,matrixPoint,worldPath},{now:()=>now})
+  install(window,{visibilityState:'visible'},()=>{},o,{framing,matrixPoint,worldPath,visibleTerrain,terrainExcused,sunCache},{now:()=>now})
   for(let n=0;n<6;n++)window.__afterFlightFrame(f)
   for(let i=-o.warm;i<=o.steps+450;i++){
     now+=20

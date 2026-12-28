@@ -219,7 +219,7 @@ const fixture = {
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
-          ${values.matrix?'planet.beginAudit(camera);cockpit?.resetAudit()':''}
+          ${values.matrix?'planet.beginAudit(camera);cockpit?.resetAudit();if(lumen) (lumen as any).auditSun=undefined':''}
           ${draw}
         `)
         // The previous hook ran before the ready latch, omitting the
@@ -231,6 +231,10 @@ const fixture = {
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
       case 'light/pipeline.ts':
+        if(values.matrix){
+          const trace="effect._bindTexture('guidePast', t.past[1 - now].textures![2])\n    this.draw()"
+          code=replace(code,trace,trace+'\n    ;(this as any).auditSun={enabled,static:this.web.hasStatic,site:!!frame.site,plane:!!this.sunPlane,tile:this.sunTile,mapped:this.mapped,root:this.web.root}')
+        }
         if(values.intervene){
           code=replace(code,'this.wallDepth.present(opaque)', '!globalThis.__flightTest?.noWalls && this.wallDepth.present(opaque)')
         }

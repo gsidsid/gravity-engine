@@ -5,6 +5,7 @@
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {parseArgs,isDeepStrictEqual as same} from 'node:util'
+import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {suiteReport} from './suite-report.mjs'
 import {scorerIdentity} from './suite-identity.mjs'
@@ -22,6 +23,7 @@ const pct=x=>finite(x)?fmt(x*100,1)+'%':'—'
 const geo=a=>Math.exp(mean(a.map(x=>Math.log(x))))
 const high=x=>Math.max(...x)
 const needsCPU='Uncalibrated or invalid CPU reference'
+export const analysisId=createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex')
 
 // Use deltas only for matching, visible process identities. A measurement
 // narrower than a sample gets its overlap weight, never an invented value
@@ -29,6 +31,9 @@ const needsCPU='Uncalibrated or invalid CPU reference'
 // time because many threads and cores contribute. Not a GPU time estimate.
 export function observed(watch,from,to,n){
   if(!watch?.samples?.length||!positive(to-from)||!positive(n))return null
+  const chrome=watch.schema===2
+  const roles={renderer:0,browser:0,graphics:0,other:0,node:0}
+  let suspect=false,longestMs=0,lost=0,sourceBusy=0,sourceAll=0
   let covered=0,runner=0,outside=0,checked=0,knownBusy=0,knownMs=0,turnover=0,border=0,quality=true
   let last=-Infinity
   for(const s of watch.samples){
@@ -40,24 +45,42 @@ export function observed(watch,from,to,n){
     const weight=overlap/(b-a)
     if(weight<1)border+=overlap
     const total=system?.busyMs+system?.idleMs
-    if(positive(system?.cpus)&&finite(total)&&system.busyMs>=0&&system.idleMs>=0&&
-        Math.abs(total/(dt*system.cpus)-1)<=.25){
+    const valid=positive(system?.cpus)&&finite(total)&&system.busyMs>=0&&system.idleMs>=0&&
+        Math.abs(total/(dt*system.cpus)-1)<=.25
+    if(valid){
       knownMs+=overlap
       knownBusy+=system.busyMs*weight
     }
-    if(!finite(r)||r<0||!finite(e)||e<0||!c||c.runner<2||!c.external||
-       !c.rootSeen?.every(Boolean)||!positive(c.quantumMs)||c.quantumMs>20||
-       c.resets||c.malformed?.some(Boolean)||s.warnings?.some(Boolean)||high(s.probeMs??[])>.25*dt){
-      quality=false;continue
+    const late=!s.probeMs?.length||!s.probeMs.every(t=>finite(t)&&t>=0)||high(s.probeMs)>.25*dt
+    if(!late)longestMs=Math.max(longestMs,...s.probeMs)
+    const missing=chrome?s.issue||c?.method!=='chromium'||!c.stableRenderer||!c.stableBrowser||
+       !c.stableGraphics||c.joins||c.exits||!s.parts||!finite(s.residualMs)||
+       Object.keys(roles).some(k=>!finite(s.parts[k])||s.parts[k]<0)||
+       Math.abs(Object.keys(roles).reduce((x,k)=>x+s.parts[k],0)-r)>.001||
+       Math.abs(s.residualMs-(system?.busyMs-r))>.001||Math.abs(e-Math.max(0,s.residualMs))>.001:
+       !c?.external||!c.rootSeen?.every(Boolean)||!positive(c.quantumMs)||c.quantumMs>20||
+       c.malformed?.some(Boolean)||s.warnings?.some(Boolean)
+    if(!valid||!finite(r)||r<0||!finite(e)||e<0||!c||c.runner<2||missing||
+       c.resets||c.reparents||c.unassigned||late){
+      quality=false;lost+=overlap;continue
     }
+    if(chrome)for(const k of Object.keys(roles))roles[k]+=s.parts[k]*weight
+    const residual=Math.abs(system.busyMs-r-e)
+    if(overlap>=500&&residual>.2*total)suspect=true
+    sourceBusy+=residual*weight
+    sourceAll+=total*weight
     turnover+=c.joins+c.exits+c.reparents+c.unassigned
     checked++
     covered+=overlap
     runner+=r*weight
     outside+=e*weight
   }
-  const partial=covered/(to-from)<.95||!quality
+  const gap=sourceAll>0?sourceBusy/sourceAll:null
+  const partial=covered/(to-from)<.95||!quality||suspect||gap>.10
+  const coarse=checked<4||border>.5*(to-from)||longestMs>100
+  const roleCores=chrome&&!partial?Object.fromEntries(Object.entries(roles).map(([k,v])=>[k,v/covered])):null
   return {checked,partial,coverage:covered/(to-from),boundaryFraction:border/(to-from),turnover,
+    method:chrome?'chromium':'process-table',coarse,longestMs,lost,gap,roleCores,
     sampleCores:covered?{runner:runner/covered,other:outside/covered}:null,
     busyCores:knownMs>=.95*(to-from)?knownBusy/knownMs:null,
     runnerCores:partial?null:runner/covered,otherCores:partial?null:outside/covered,
@@ -93,13 +116,13 @@ export function browserSignal(v,checksum,renderer){
 }
 export function capture(x,host,from,to,n,renderer){
   const cores=host.cpus??host.cores
-  need(x?.version===version&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
+  need((x?.version===version&&x.watch?.schema===2||x?.version==='cpu-v1'&&x.watch?.schema!==2)&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
     x.scorerId===host.scorerId&&x.entry===(host.started??host.startedAt)&&!x.issue&&positive(cores),needsCPU)
   const before=anchor(x.before,cores),after=anchor(x.after,cores)
   need(before&&after&&x.before.checksum===x.after.checksum&&same(x.before,x.attempts?.at(-1))&&
     x.entry<=x.before.start&&x.before.end<=x.begin&&x.begin<=from+2&&from<to&&to<=x.end+2&&x.end<=x.after.start,needsCPU)
   const during=observed(x.watch,from,to,n)
-  return {node:x.node,cores,checksum:x.before.checksum,retries:x.attempts.length-1,
+  return {version:x.version,node:x.node,cores,checksum:x.before.checksum,retries:x.attempts.length-1,
     before,after,during,waitMs:x.begin-x.entry,durationMs:to-from,
     drift:ratio(before.rate,after.rate)-1,loadShift:Math.abs(before.busy-after.busy),
     overhead:x.watch?.overhead,reference:browserSignal(x.reference,x.before.checksum,renderer),
@@ -184,9 +207,7 @@ export function compareLoads(rows,calibration=null){
     const before=delta(v=>v.before.busy),after=delta(v=>v.after.busy)
     const outside=x?.during&&y?.during&&[x.during.otherCores,y.during.otherCores].every(finite)?
       (y.during.otherCores/y.cores-x.during.otherCores/x.cores):null
-    const matched=[before,after,outside].every(v=>finite(v)&&Math.abs(v)<=.10)&&
-      [x,y].every(v=>v.loadShift<=.15&&v.before.busy<.35&&v.after.busy<.35&&
-        v.before.scheduling>=.9&&v.after.scheduling>=.9&&v.during.otherCores/v.cores<.35)
+    const matched=pressureGate([x,y,y,x]).length===0
     const model=calibration?.model
     const m=model&&x&&y?adjust(a,model):null,n=model&&x&&y?adjust(b,model):null
     pairs.push({first:group[0].arm,before,after,outside,matched,raw:b.ms/a.ms,
@@ -214,7 +235,10 @@ export function pressureGate(loads){
     return ['missing pressure sample']
   const reasons=[]
   const s=loads.flatMap(v=>[v.before,v.after])
-  if(s.some(v=>!finite(v.busy)||v.busy<0||!positive(v.scheduling)||!positive(v.rate)))
+  if(s.some(v=>!finite(v.busy)||v.busy<0||v.busy>1||!positive(v.scheduling)||!positive(v.rate))||
+    new Set(loads.map(v=>v.version)).size!==1||new Set(loads.map(v=>v.cores)).size!==1||
+    new Set(loads.map(v=>v.node)).size!==1||new Set(loads.map(v=>v.checksum)).size!==1||
+    loads.some(v=>v.during.otherCores<0||v.during.otherCores>v.cores))
     return ['invalid CPU baseline']
   if(s.some(v=>v.busy>=.35)||loads.some(v=>v.during.otherCores/v.cores>=.35))
     reasons.push('high competing load')
@@ -309,7 +333,8 @@ export function workload(dir,control){
       model?'Different or unavailable reference control':'No independent placebo run'}
     return {...out,calibration,pairing:compareLoads(rows,chosen===c?null:calibration),matched:matched(rows)}
   })
-  return {kind:'replay',current,device:target.cells.find(v=>v.profile)?.profile,cells}
+  return {kind:'replay',current,analysisId,runId:target.cells[0]?.runId,scorerId:target.cells[0]?.score,
+    device:target.cells.find(v=>v.profile)?.profile,cells}
 }
 
 export async function liveWorkload(paths){
@@ -321,20 +346,26 @@ export async function liveWorkload(paths){
     const arm='ABBA'[i],key=arm+(i<2?1:2)
     if(!r.summary)return {key,arm,error:r.failure?.slice(0,160)}
     const {submissionsPerSecond:fps,movingPerSecond:moving,pace,p95Ms:p95}=r.summary
-    const row={key,arm,ms:1000/fps,fps,moving,pace,p95}
+    const {buildId,runId,session,startedAt,endedAt,launchKey,foreground,foregroundIssue,window,summary}=r
+    const row={key,arm,ms:1000/fps,fps,moving,pace,p95,buildId,runId,session,startedAt,endedAt,
+      launchKey,foreground,foregroundIssue,window,summary}
     try{
       const dir=paths[i],host=read(dir,'host')
       const log=read(dir,existsSync(join(dir,'entry.json'))?'entry':'live')
-      need(host.options.capacity,'No CPU record requested')
-      const load=capture(read(dir,'capacity'),host,log.origin+log.start,log.origin+log.start+log.duration,r.summary.updates,log.gpu)
+      const evidence=read(dir,'capacity')
+      need(host.options.capacity&&evidence.after.end>=host.endedAt-2&&
+        (i===paths.length-1||evidence.after.end<=m.rows[i+1]?.startedAt),'Incomplete CPU recording')
+      const load=capture(evidence,host,log.origin+log.start,log.origin+log.start+log.duration,r.summary.updates,log.gpu)
       return {...row,load}
     }catch{return row}
   })
   const complete=current&&rows.every(r=>positive(r.ms))&&
     !['trajectory mismatch','near-stationary','incomplete zoom return'].includes(status)
   const d=m.rows.find(r=>r.device)?.device
-  return {kind:'live',current,device:d&&[d.platform,null,null,d.cpu,d.cores,d.ram,d.version,d.args,true,false,d.gpu],
-    cells:[{site:m.rows.find(r=>r.launchKey)?.launchKey.site??'unavailable',id:'live',pass:0,status,rows,
+  const key=m.rows.find(r=>r.launchKey)?.launchKey
+  return {kind:'live',current,analysisId,scorerId:m.scorerId,comparison:m.result,
+    device:d&&[d.platform,null,null,d.cpu,d.cores,d.ram,d.version,d.args,d.headed,false,d.gpu],
+    cells:[{site:key?.site??'unavailable',id:key?.mode??'unknown',pass:0,status,rows,
       pairing:complete?compareLoads(rows):null,matched:complete?matched(rows):null,
       withheld:!complete?'Original live integrity gate':undefined}]}
 }
@@ -343,7 +374,7 @@ export function report(data){
   const d=data.device
   const lines=['# Flight time and CPU load','',d?d[3]+' · '+d[4]+' logical CPUs · '+fmt(d[5]/2**30,1)+' GiB · '+d[6]+' · '+d[10]:'Missing device','',
     'Frame time index sets each adjacent reference to 100. Below 100 is faster. A 90 means 10% less time per submission. Pairs in the two launch orders receive equal weight. Submitted FPS and p95 stay raw. No model can promote a result or exclude a slow run.','',
-    'Load before and after excludes the Node process. During play, Other counts CPU cores used by other visible processes. Runner uses the browser and test process tree. CPU ms/frame sums their work across cores. Overlapping samples are weighted by time. Short windows, process turnover, other virtual machines and GPU contention limit attribution. A dash means incomplete observation.','',
+    'Before and after exclude the Node process. During play, Runner combines Chromium and the test process. Other estimates remaining system work from CPU ticks. Legacy process tables instead sum other visible processes. CPU ms/frame sums work across cores. Short windows, other virtual machines and GPU contention limit attribution. A dash means incomplete observation.','',
     'Comparable load requires both orders, no missing observations, at most 10 percentage points of difference at each checkpoint, at most 15 points of drift within a launch, load below 35%, at least 90% scheduling of each CPU probe and at most a 1.5× range in preflight and postflight CPU probe rates across all four launches. These thresholds are diagnostic. Every scheduled run remains in the table.','']
   if(!data.current)lines.push('Historical or incomplete recording. No modeled timing claim.','')
   for(const c of data.cells){
@@ -370,6 +401,26 @@ export function report(data){
       const l=r.load,y=l?.during
       lines.push('| '+[r.key,fmt(r.fps),fmt(r.moving),fmt(r.p95,1),pct(l?.before.busy),pct(l?.after.busy),
         fmt(l?.before.rate,1),fmt(y?.otherCores),fmt(y?.runnerCores),fmt(y?.processMsPerFrame,1)].join(' | ')+' |')
+    }
+    if(c.rows.some(r=>r.load?.during?.method==='chromium')){
+      lines.push('','Estimated CPU cores per Chromium role. Graphics is CPU use by the GPU process. A coarse sample has fewer than four deltas, over half its duration at boundaries, or a query longer than 100 ms.','',
+        '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | Observation |',
+        '|---|---:|---:|---:|---:|---:|---:|---|')
+      for(const r of c.rows){
+        const v=r.load?.during,parts=v?.roleCores
+        lines.push('| '+[r.key,...['renderer','graphics','browser','other','node'].map(k=>fmt(parts?.[k])),
+          v?.checked??'—',!parts?'Incomplete':v.coarse?'Coarse':'Complete'].join(' | ')+' |')
+      }
+    }
+    if(c.rows.some(r=>r.summary)){
+      lines.push('','Live pilot. The camera columns show event to first changed submission. Each course lasts a fixed wall time. Distance and pace can change the amount of new scenery requested.','',
+        '| Run | Metres | Simulation pace | Wheel out ms | Wheel in ms | Missed at 30 Hz | Missed at 60 Hz |',
+        '|---|---:|---:|---:|---:|---:|---:|')
+      for(const r of c.rows){
+        const s=r.summary
+        lines.push('| '+[r.key,fmt(s?.metres,1),pct(s?.pace),fmt(s?.wheel[0]?.eventToSubmitMs,1),
+          fmt(s?.wheel[1]?.eventToSubmitMs,1),s?.at30.missed??'—',s?.at60.missed??'—'].join(' | ')+' |')
+      }
     }
     if(c.rows.some(r=>r.load?.reference)){
       lines.push('','Browser work after closing the game. Each column gives the median time in ms for a fixed batch. GPU batches include a pixel check and driver waits.','',

@@ -120,3 +120,20 @@ test('pressure exclusions apply to a whole quartet and are independent of either
   assert.deepEqual(pressureRounds(rows),a)
   assert.deepEqual(pressureRounds(rows.slice(0,3))[0].reasons,['incomplete order'])
 })
+
+test('Chromium counters need stable owners and complete system ticks',()=>{
+  const a=sample(0)
+  a.coverage={method:'chromium',runner:6,stableRenderer:3,stableBrowser:1,stableGraphics:1,joins:0,exits:0,reparents:0,unassigned:0,resets:0}
+  a.parts={graphics:900,renderer:500,node:10,other:40,browser:550}
+  a.externalCpuMs=a.residualMs=300
+  const run=x=>observed({schema:2,samples:[x]},0,1000,30)
+  const q=run(a)
+  assert.equal(q.partial,false);assert.equal(q.coarse,true)
+  assert.equal(q.otherCores,.3);assert.equal(q.roleCores.graphics,.9)
+  for(const change of [x=>x.parts.node++,x=>x.residualMs++,x=>x.coverage.exits++,
+    x=>x.coverage.stableRenderer=0,x=>x.system.idleMs=0,x=>x.issue='missing process'])
+  {const b=structuredClone(a);change(b);assert.equal(run(b).partial,true)}
+  const hidden=sample(0)
+  hidden.runnerCpuMs=40
+  assert.equal(observed({samples:[hidden]},0,1000,30).partial,true)
+})

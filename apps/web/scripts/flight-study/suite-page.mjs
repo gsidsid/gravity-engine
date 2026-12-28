@@ -102,7 +102,7 @@ export function matrixPage(o,a) {
   }
   const needsMap=f=>f.lens.orbit===1||(o.mission.space||f.lens.range>=14100)&&f.mapInView!==false
   const planetReady=f=>f.mapped===true&&(f.skyPath===1||f.skyPath===2)
-  function settle(f) {
+  function settle(f,visibility) {
     const {planetScene:land,lumen,canvas}=f
     // view/handover.ts transfers the whole picture at 14.1 km. The
     // separate 14.5 km camera scaling limit says nothing about residency.
@@ -114,7 +114,7 @@ export function matrixPage(o,a) {
     if(f.lens.range>=14100)return shell&&f.low===false
     if(!f.low||f.lens.range>5800&&f.share!==0&&f.mapped!==true)return false
     const tiles=land?.auditTiles
-    return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
+    return !!(land?.whole&&land.auditActive&&tiles?.covered&&(tiles.lensReady&&tiles.focused||a.terrainExcused(tiles,visibility))&&lumen.web.usable&&
       (!o.mission.port||land.auditPort&&f.portShare>=1))
   }
   // Run once outside the measured interval. A sequence of requested levels
@@ -183,7 +183,8 @@ export function matrixPage(o,a) {
       }
       const {route,shot,p,began,from,view,seconds,time,mode,deck,uiMode,uiDeck,bodyRadius}=armed
       armed=undefined
-      const draw=draws?.stop(),settled=settle(f)
+      const draw=draws?.stop(),visibility=a.visibleTerrain(f,observer?.eye),solar=a.sunCache(f)
+      const settled=settle(f,visibility)
       if(step<0){
         const warm=flight.warm
         warm.frames++
@@ -233,7 +234,7 @@ export function matrixPage(o,a) {
         scene:canvas.dataset.surface,whole:land?.whole,low:f.low,port:land?.auditPort,share:f.portShare,
         tiles:tiles&&{covered:tiles.covered,focused:tiles.focused,lensReady:tiles.lensReady,metres:tiles.metres,
           wanted:tiles.wanted,waiting:tiles.waiting,stale:tiles.stale},
-        ready:settled,shadows:canvas.dataset.shadows,lighting:lumen.web.usable,
+        visibility,solar,ready:settled,shadows:canvas.dataset.shadows,lighting:lumen.web.usable,
         cockpit:canvas.dataset.cockpit,cloud:land?.weather?.cloud,sun:lumen.frame.sunward.asArray(),
         calls:engine._drawCalls?.current-from,meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,
         cards:window.__woods?.drawn,branches:window.__woods?.branches,draw:shot?draw:undefined}

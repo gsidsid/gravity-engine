@@ -4,10 +4,10 @@ import {cpus,availableParallelism,loadavg} from 'node:os'
 import {setTimeout as pause} from 'node:timers/promises'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {watchPressure} from './suite-pressure.mjs'
+import {watchBrowser} from './suite-pressure.mjs'
 import {browserReference} from './suite-reference.mjs'
 
-export const version='cpu-v1'
+export const version='cpu-v2'
 const elapsed=()=>performance.now()
 const median=a=>{const s=a.toSorted((x,y)=>x-y),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}
 const usage=()=>{const t=process.threadCpuUsage();return (t.user+t.system)/1000}
@@ -68,17 +68,17 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
   const item={version,node:process.version,runId:stamp?.runId,buildId:stamp?.buildId,scorerId:stamp?.scorerId,
     entry:stamp?.startedAt??stamp?.started,attempts:[],maxRetry}
   const record=()=>writeFileSync(join(folder,'capacity.json'),JSON.stringify(item))
-  const watch=watchPressure()
+  let watch
   try{
     for(let i=0;i<=maxRetry;i++){
       const v=await calibrate()
       item.attempts.push(v)
       // Optional bounded wait outside the browser. A busy final attempt
       // still runs. No decision here uses a game result or a build label.
-      if(!v.available||v.available.busyFraction<.35&&v.schedulingRatio>.9)break
+      if(!v.available||v.available.busyFraction<.12&&v.schedulingRatio>.93)break
+      if(i<maxRetry)await pause(Math.min(8000,1000*2**i))
     }
     item.before=item.attempts.at(-1)
-    await watch.start()
   }catch{item.issue='Missing preflight calibration or host observer'}
   item.begin=Date.now()
   record()
@@ -93,10 +93,13 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
   // Sample the game counters while the browser still owns the game page.
   // Teardown removes whole processes from the last delta. A calibration
   // page can run after all measured pages have closed and never before.
+  finish.attach=async browser=>{
+    try{watch=await watchBrowser(browser)}catch{item.issue='Browser CPU counters unavailable'}
+  }
   finish.freeze=async browser=>{
     item.end=Date.now()
     try{
-      item.watch=await watch.stop()
+      item.watch=await watch?.stop()
       record()
       if(browser?.isConnected()){
         for(const ctx of browser.contexts())await ctx.close()

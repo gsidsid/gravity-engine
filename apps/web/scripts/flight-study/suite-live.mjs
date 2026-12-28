@@ -7,7 +7,7 @@ import {basename,join,normalize} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {isDeepStrictEqual as same} from 'node:util'
 import {auditEntry} from './native-rate.mjs'
-import {liveScorerIdentity} from './native-entry.mjs'
+import {liveScorerIdentity,sessionId} from './native-entry.mjs'
 import {liveEvidence,pilotEvidence} from './wall-live.mjs'
 import {deadlines} from './wall-clock.mjs'
 
@@ -19,6 +19,20 @@ const distance=(x,y)=>Math.hypot(...x.map((v,i)=>v-y[i]))
 const size=[1280,720]
 const hash=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex')
 const p95=a=>a.toSorted((x,y)=>x-y)[Math.ceil(.95*a.length)-1]
+
+// The observer runs from the trusted play event through the boundary frame.
+// A focus or visibility change in between inputs leaves an extra record.
+function foregroundIssue(l,host){
+  if(!host.headed)return 'Missing headed launch'
+  const {events,end}=l.foreground??{},last=l.frames.at(-1).ms
+  const awake=r=>r?.visible===true&&r.focused===true&&finite(r.ms)
+  if(!Array.isArray(events)||!awake(end)||end.ms<last)return 'Missing focused end of flight'
+  if(!finite(l.origin)||l.origin<host.startedAt-2||l.origin+end.ms>host.endedAt+2)
+    return 'Browser clock outside recorded host window'
+  if(events.length!==3||events.some((r,i)=>!awake(r)||r.kind!==l.events[i].kind||
+    r.stamp!==l.events[i].stamp||r.ms<r.stamp-.2||r.ms>last||i&&events[i-1].ms>r.ms))
+    return 'Visibility or focus changed, or observer disagrees with inputs'
+}
 
 // A missed slot waits for its first following submission, even if that
 // arrives outside the window. A burst cannot repay a previously missed slot.
@@ -58,10 +72,13 @@ export function scoreLive(host,raw){
   const end=start+duration
   need(finite(start)&&b.ms<=start&&b.t===0&&b.level===2&&b.dest===2&&frames.length>=2&&
     frames.at(-1).ms>=end&&frames.at(-2).ms<end,'Missing boundary frame or invalid start')
-  const {runId,browser,scorerId,startedAt,endedAt}=host
-  if([l.provenance,runId,scorerId,startedAt,endedAt].some(v=>v!==undefined)){
-    need(same(l.provenance,{runId,browser,scorerId,buildId,startedAt,endedAt})&&browser===channel&&
-      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(runId)&&
+  const {runId,browser,scorerId,startedAt,endedAt,session,headed,preload}=host
+  const tagged=[session,headed,preload].some(v=>v!==undefined)
+  if(tagged||[l.provenance,runId,scorerId,startedAt,endedAt].some(v=>v!==undefined)){
+    const tag=tagged?{session,headed,preload}:{}
+    need(same(l.provenance,{runId,browser,scorerId,buildId,startedAt,endedAt,...tag})&&browser===channel&&
+      sessionId.test(runId)&&(!tagged||(session===null||sessionId.test(session))&&session===(options.session??null)&&
+        typeof headed==='boolean'&&typeof preload==='boolean'&&headed===(options.headed===true||preload))&&
       [scorerId,buildId].every(id=>/^[a-f0-9]{64}$/.test(id)),'Missing or mismatched host and log provenance')
     need([startedAt,endedAt].every(Number.isSafeInteger)&&startedAt>0&&endedAt-startedAt>=frames.at(-1).ms-start,
       'Impossible host interval')
@@ -126,9 +143,12 @@ export function scoreLive(host,raw){
     simSeconds:wall.simSeconds,pace:wall.simPerRealSecond,metres:wall.displacementM,along:l.course?.alongM,
     p95Ms:p95(gaps),maxMs:Math.max(...gaps),over100:gaps.filter(x=>x>100).length,
     at30:deadlineLag(frames,start,duration,30),at60:deadlineLag(frames,start,duration,60),
-    pilot:wall.pilot,wheel:wall.wheel.map(w=>({...w,eventToSubmitMs:w.queueMs+w.responseMs}))}
-  return {build:normalize(build),buildId,runId,scorerId,startedAt,endedAt,identity:hash(frames.map(f=>[f.ms,f.t])),
-    device:{cpu,cores,ram,platform,version,channel,viewport,args,gpu},launchKey,summary,states}
+    pilot:wall.pilot,wheel:wall.wheel.map((w,i)=>({...w,stampMs:events[i+1].stamp-start,eventToSubmitMs:w.queueMs+w.responseMs}))}
+  const issue=foregroundIssue(l,host)
+  return {build:normalize(build),buildId,runId,scorerId,startedAt,endedAt,session,foreground:!issue,foregroundIssue:issue,
+    window:finite(l.origin)?{start:l.origin+start,end:l.origin+end,last:l.origin+prior}:undefined,
+    identity:hash(frames.map(f=>[f.ms,f.t])),
+    device:{cpu,cores,ram,platform,version,channel,viewport,args,gpu,headed,preload},launchKey,summary,states}
 }
 
 // Compare all real pilot update times over the common interval. The pilot
@@ -158,14 +178,17 @@ export function pairedLive(rows){
   const path=drift(rows)
   if(rows.some(r=>!r.runId||!r.buildId||!scorer||r.scorerId!==scorer))
     return {path,status:'archive only',reason:'Missing run or build provenance, or live scorer differs. Individual metrics only.'}
+  if(rows.some(r=>!sessionId.test(r.session)||r.foreground!==true))
+    return {path,status:'archive only',reason:'Missing session or unverified browser foreground. Individual metrics only.'}
+  if(rows.some(r=>r.session!==a.session))return {path,status:'unmatched recording session'}
   if(new Set(rows.map(r=>r.runId)).size!==4)return {status:'duplicate run ID'}
   if(rows.some((r,i)=>i&&r.startedAt<rows[i-1].endedAt))return {status:'overlapping or out-of-order runs'}
   if(a.buildId!==d.buildId||b.buildId!==c.buildId)return {status:'unmatched builds'}
-  const result={path,provenance:'matched build and live scorer digests, host order and distinct run IDs'}
-  if(a.buildId===b.buildId)return {...result,status:'same build control'}
+  const result={path,session:a.session,provenance:'matched build and live scorer digests, declared session, browser visibility and focus, host order and distinct run IDs'}
   if(rows.some(r=>!r.summary.zoom?.complete))return {...result,status:'incomplete zoom return'}
   if(path.maxM>1)return {...result,status:'trajectory mismatch'}
   if(rows.some(r=>r.summary.metres<10))return {...result,status:'near-stationary'}
+  if(a.buildId===b.buildId)return {...result,status:'same build control'}
   const spread={}
   for(const key of ['submissionsPerSecond','advancingPerSecond','movingPerSecond']){
     const [p,q,r,s]=rows.map(row=>row.summary[key])
@@ -194,7 +217,7 @@ export function reportLive(folders){
       return {order:names[i],folder,...scoreLive(read('host'),raw)}
     }catch(e){return {order:names[i],folder,failure:String(e.message)}}
   })
-  return {scorerId:scorer,scope:'Native pilot, trusted input and renderer submissions. No display timings or image equivalence. ABBA compares build contents in nonoverlapping host time order (epoch ms). Legacy or stale scorer data is archival only. The final gap through the boundary submission counts in p95 and maximum. Rates and progress credit only submissions by the fixed deadline. Missed slots wait until the next real submission.',
+  return {scorerId:scorer,scope:'Native pilot, trusted input and renderer submissions. No display timings or image equivalence. ABBA requires a shared runner-declared session, a visible and focused browser and nonoverlapping host time order (epoch ms). The session label cannot establish physical host identity or exclusive access. Legacy or unverified data is archival only. The final gap through the boundary submission counts in p95 and maximum. Rates and progress credit only submissions by the fixed deadline. Missed slots wait until the next real submission.',
     rules:'Require four distinct recordings on matched hardware, browser, scene and route. Both wheel movements must finish within 0.001 lens levels of their intended stops. At equal pilot time the 3D path must stay within 1 m. Runs with less than 10 m net travel are treated as near-stationary. Every trial rate must beat every baseline rate beyond the larger repeat spread. Neither pair may increase p95 or missed slots, lose over 0.01 simulation pace or lose over 1 m travel. Pilot and camera latencies reported separately.',
     result:pairedLive(rows),rows:rows.map(({states,...row})=>row)}
 }
