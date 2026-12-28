@@ -29,7 +29,14 @@ export function tileWarm(scene: Scene, engine: Engine) {
   // exits on first use. Preserve the ordinary path on unknown renderers.
   if (engine.version !== 2 || !/ANGLE Metal Renderer: Apple Paravirtual device/i.test(engine.getGlInfo().renderer))
     return
-  const main = new WeakSet<object>(), reflected = new WeakSet<object>()
+  let main = new WeakSet<object>(), reflected = new WeakSet<object>()
+  let separated = false
+  const restored = engine.onContextRestoredObservable.add(() => {
+    main = new WeakSet()
+    reflected = new WeakSet()
+    separated = false
+  })
+  scene.onDisposeObservable.addOnce(() => restored.remove())
   let active = false, clipped = false, incomplete = false
   let cube: RenderTargetTexture | undefined
   let release: (() => boolean) | undefined
@@ -66,6 +73,7 @@ export function tileWarm(scene: Scene, engine: Engine) {
         scene._viewHistoryIsReadOnly || engine.getRenderingCanvas()?.dataset.launch !== 'preparing') return
     const draw = engine.drawElementsType
     let trial: { layouts: WeakSet<object>; program: object } | undefined
+    let deferred = false
     active = true
     staging.add(scene)
     clipped = false
@@ -95,6 +103,20 @@ export function tileWarm(scene: Scene, engine: Engine) {
         if (count > 3) engine.enableScissor(0, 0, 1, 1)
         try {
           draw.call(engine, mode, start, 3)
+          // The first cube tile and the first full port draws together
+          // can exhaust the virtual Metal watchdog even after linking.
+          // Babylon runs the private observation before the main camera.
+          // Yield the whole camera once, before it can update any draw
+          // history or mark an undrawn material ready. The normal launch
+          // fence retires this clipped frame without a synchronous wait.
+          if (!separated && count > 3 && layouts === reflected && cube &&
+              /^#define TILED\s*$/m.test(effect!.defines) && scene.customRenderTargets.includes(cube) &&
+              scene.activeCamera === camera && camera._skipRendering === false &&
+              !camera.outputRenderTarget && !scene.customRenderFunction && !scene.frameGraph) {
+            gl.flush()
+            camera._skipRendering = true
+            deferred = true
+          }
           trial = { layouts, program }
           busy.add(scene)
         } finally {
@@ -107,11 +129,15 @@ export function tileWarm(scene: Scene, engine: Engine) {
     }
     return () => {
       engine.drawElementsType = draw
+      if (deferred) camera._skipRendering = false
       active = false
       staging.delete(scene)
       busy.delete(scene)
       release?.()
-      if (trial) trial.layouts.add(trial.program)
+      if (trial && !gl.isContextLost()) {
+        trial.layouts.add(trial.program)
+        if (deferred && trial.layouts === reflected) separated = true
+      }
       return clipped
     }
   }

@@ -1,18 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { Observable } from '@babylonjs/core/Misc/observable.js'
+import { Scene } from '@babylonjs/core/scene.js'
 import { openingTurn, terrainBusy, tileWarm } from '../src/sandbox/renderer/tileWarm.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
 
 function fixture(renderer = 'ANGLE (Apple, ANGLE Metal Renderer: Apple Paravirtual device, Unspecified Version)') {
   const calls = [], canvas = { dataset: { launch: 'preparing' } }
-  const camera = { renderPassId: 5 }, scene = { activeCamera: camera, metadata: {} }
+  const camera = { renderPassId: 5, _skipRendering: false }
+  const scene = { activeCamera: camera, metadata: {}, customRenderTargets: [], onDisposeObservable: new Observable() }
   const main = { isMulti: true, textures: Array(5) }
   const probe = { renderTarget: { isCube: true } }
   let box
   const engine = {
     version: 2, getGlInfo: () => ({ renderer }), getRenderingCanvas: () => canvas,
     currentRenderPassId: 5, _currentRenderTarget: main,
-    _gl: { isEnabled: () => !!box },
+    _gl: { isEnabled: () => !!box, isContextLost: () => false, flush() {} },
+    onContextRestoredObservable: new Observable(),
     enableScissor(...values) { box = values },
     disableScissor() { box = undefined },
     drawElementsType(mode, start, count, instances) {
@@ -204,4 +211,143 @@ test('aborting a candidate draw restores the engine, scissor and custom readines
   assert.equal(engine.drawElementsType, original)
   assert.equal(engine._gl.isEnabled(), false)
   assert.equal(probe.customIsReadyFunction, check)
+})
+
+test('the first reflected tile occupies a hidden submission before Babylon runs the main city camera', t => {
+  const host = new NullEngine(), scene = new Scene(host)
+  const camera = scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  t.after(() => { scene.customRenderTargets.length = 0; scene.dispose(); host.dispose() })
+  const { engine, draw, calls, probe, main } = fixture()
+  engine.currentRenderPassId = camera.renderPassId
+  const warm = tileWarm(scene, engine), tile = {}, port = {}
+  const submitted = [], published = [], banks = []
+  // Real Scene.render schedules its custom target before the main camera.
+  // The test supplies only the draw adapter and the target's six faces.
+  engine._gl.flush = () => {
+    assert.equal(calls.at(-1).count, 3)
+    assert.deepEqual(calls.at(-1).box, [0,0,1,1])
+    banks.push('flush')
+  }
+  probe._shouldRender = () => true
+  probe.render = () => {
+    const finish = warm.capture(probe)
+    engine._currentRenderTarget = probe.renderTarget
+    const start = calls.length
+    for (let i = 0; i < 6; i++) draw(tile)
+    published.push(!finish())
+    submitted.push(calls.slice(start).map(c => c.count))
+    engine._currentRenderTarget = main
+  }
+  scene.onBeforeDrawPhaseObservable.add(() => {
+    banks.push('camera')
+    for (let i = 0; i < 9; i++) draw(port, '#define PORT_FINISH 1', 0, 1200, 2)
+    draw(tile)
+  })
+  let pending = false
+  const launch = launchFence({
+    clientWaitSync: (_, flags, timeout) => {
+      assert.equal(flags, 0)
+      assert.equal(timeout, 0)
+      return pending ? 1 : 2
+    },
+    TIMEOUT_EXPIRED: 1, WAIT_FAILED: 3, deleteSync() {}, fenceSync: () => ({}), flush() {},
+  })
+  function frame() {
+    if (launch.pending()) return 'pending'
+    const end = warm.begin()
+    let trial
+    try { scene.render() } finally { trial = end() }
+    assert.equal(camera._skipRendering, false)
+    assert.equal(terrainBusy(scene), false)
+    return launch.submitted(!trial)
+  }
+  // The main layout has already run before the first reflected tile.
+  assert.equal(frame(), false)
+  scene.customRenderTargets.push(probe)
+  assert.equal(frame(), false)
+  pending = true
+  assert.equal(frame(), 'pending')
+  assert.deepEqual(banks, ['camera','flush'])
+  assert.deepEqual(published, [false])
+  pending = false
+  assert.equal(frame(), false)
+  assert.equal(frame(), true)
+  assert.deepEqual(banks, ['camera','flush','camera','camera'])
+  assert.deepEqual(submitted, [[3], Array(6).fill(42), Array(6).fill(42)])
+  assert.deepEqual(published, [false, true, true])
+  assert.equal(calls.filter(c => c.instances === 2).length, 27)
+})
+
+test('camera deferral is bounded, exception safe and scoped to the restored graphics context', () => {
+  const { engine, warm, scene, calls, draw, camera, probe } = fixture()
+  const program = {}
+  scene.customRenderTargets.push(probe)
+  engine._currentRenderTarget = probe.renderTarget
+  let lost = false, flushes = 0
+  engine._gl.flush = () => { flushes++ }
+  engine._gl.isContextLost = () => lost
+  function capture(key, skip, count) {
+    const end = warm.begin()
+    try {
+      const finish = warm.capture(probe)
+      draw(key)
+      assert.equal(camera._skipRendering, skip)
+      assert.equal(calls.at(-1).count, count)
+      assert.equal(finish(), count === 3)
+    } finally {
+      assert.equal(end(), count === 3)
+      assert.equal(camera._skipRendering, false)
+    }
+  }
+  lost = true
+  capture(program, true, 3)
+  lost = false
+  capture(program, true, 3)
+  capture(program, false, 42)
+  capture({}, false, 3)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  capture(program, true, 3)
+  assert.equal(flushes, 3)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  const end = warm.begin()
+  try {
+    warm.capture(probe)
+    draw(program)
+    assert.equal(camera._skipRendering, true)
+    // Unwind before the custom target or remaining scene could finish.
+  } finally { end() }
+  assert.equal(camera._skipRendering, false)
+  assert.equal(probe.customIsReadyFunction, undefined)
+})
+
+test('a contact, sea, single triangle, private pass or already skipped camera cannot consume the deferral', () => {
+  const { engine, warm, scene, draw, camera, probe } = fixture()
+  engine._currentRenderTarget = probe.renderTarget
+  let flushes = 0
+  engine._gl.flush = () => { flushes++ }
+  function attempt(paint = '#define TILED', count = 42) {
+    const end = warm.begin(), finish = warm.capture(probe)
+    draw({}, paint, 0, count)
+    finish()
+    end()
+  }
+  attempt()
+  scene.customRenderTargets.push(probe)
+  attempt('#define CONTACT_GROUND')
+  attempt('#define TILED', 3)
+  engine._currentEffect = { defines: '', getUniform: () => ({}), getPipelineContext: () => ({}) }
+  const end = warm.begin(), finish = warm.capture(probe)
+  engine.drawElementsType(0, 0, 600)
+  finish()
+  end()
+  camera.outputRenderTarget = {}
+  attempt()
+  camera.outputRenderTarget = undefined
+  camera._skipRendering = true
+  attempt()
+  assert.equal(camera._skipRendering, true)
+  assert.equal(flushes, 0)
+  camera._skipRendering = false
+  attempt()
+  assert.equal(flushes, 1)
 })
