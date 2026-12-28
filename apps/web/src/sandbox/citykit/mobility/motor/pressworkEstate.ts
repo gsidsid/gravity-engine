@@ -2,8 +2,8 @@ import { X, Y, Z, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { type Car, sides, steel, seal, iron } from '../../../urban/fleet/schedule'
 import { black, casting, cheek, hem, obsidian, panel, red, sheet } from './die'
-import { roll } from './pressingDie'
-import { estateSocket } from './pressingEstate'
+import { press, roll } from './pressingDie'
+import { estateSocket, waist } from './pressingEstate'
 
 const anodised = metal.turned(0xd1ba91)
 const nickel = metal.satin(0x968c7a)
@@ -38,11 +38,20 @@ export function landau(b:Car) {
     const coats=[black,seal,anodised,lacquer,b.ink,nickel,seal,black,privacy,privacy,privacy]
     const side:V=[s,0,0]
     const rings=canopy.map(section)
+    if(mid){
+      press(b,b.ink,rings,-s,3,5)
+      // Join the two halves of the curved roof at their common crown,
+      // retaining the exact perimeter and the conductive edge seal.
+      if(s<0)press(b,privacy,rings.map(row=>[
+        ...row.slice(8),...row.slice(8,11).reverse().map(([x,y,z]):V=>[-x,y,z]),
+      ]),1)
+    }
     const keys=mid?[0,1,2,3,4,5,6,7,8,9,10,11]:[0,2,3,4,6,8,9,11]
     for(let j=1;j<rings.length;j++){
       const u=rings[j-1],v=rings[j]
       for(let i=1;i<keys.length;i++){
         const a=keys[i-1],c=keys[i]
+        if(mid&&(c===4||c===5||c>8))continue
         const dir:V=c===1?[0,-1,0]:c<4?side:c===7?[-s,1,0]:Y
         sheet(b,coats[c-1],u[a],u[c],v[c],v[a],dir)
       }
@@ -64,7 +73,8 @@ export function landau(b:Car) {
     // a separate cassette from above as well as in a side elevation.
     cheek(b,s,.868,privacy,[[-1.967,1.117],[-1.691,1.453],[-1.566,1.496],
       [-1.492,1.472],[-1.285,1.117]],.026,.006)
-    hem(b,anodised,[[s*.861,1.048,-2.042],[s*.862,1.045,-1.172],
+    if(mid)waist(b,s,anodised)
+    else hem(b,anodised,[[s*.861,1.048,-2.042],[s*.862,1.045,-1.172],
       [s*.858,1.014,-1.059],[s*.847,.942,-.829],[s*.841,.914,-.158],
       [s*.84,.909,.743],[s*.846,.926,.974]],.017,.026)
     if(!mid) continue

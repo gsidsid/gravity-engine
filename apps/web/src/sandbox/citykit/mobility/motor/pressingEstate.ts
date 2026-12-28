@@ -1,7 +1,31 @@
-import { type V } from '../../../vessel/geometry'
+import type { V, Coating } from '../../../vessel/geometry'
 import { type Car, seal } from '../../../urban/fleet/schedule'
 import { edge, panel } from './die'
 import { press } from './pressingDie'
+
+// Three weatherstrips, each ending on its own leaf. Turn the higher sail
+// bead down into the door frame with an adhesive land below the metal.
+export function waist(b:Car,s:number,anodised:Coating){
+  const pieces=[
+    [[-2.042,1.048,.861],[-1.512,1.047,.862],[-1.332,1.044,.862],[-1.268,1.038,.861]],
+    [[-1.248,1.036,.861],[-1.176,1.022,.859],[-1.066,.988,.856],[-.948,.956,.851],
+      [-.811,.94,.847],[-.515,.928,.844],[-.158,.914,.841]],
+    [[-.14,.914,.841],[.461,.91,.842],[.75,.91,.842],[.938,.924,.846]],
+  ]
+  for(const piece of pieces){
+    const rows=piece.map(([z,h,x])=>{
+      const p=(d:number,u:number):V=>[s*(x+d),h+u,z]
+      const rail=[p(-.036,-.009),p(.008,-.013),p(.013,-.007),p(.013,.002),
+        p(.006,.008),p(-.03,.006)]
+      rail.push(rail[0])
+      return rail
+    })
+    press(b,seal,rows,-s,0,2)
+    press(b,anodised,rows,-s,2,5)
+    press(b,seal,rows,-s,5)
+    for(const j of [0,rows.length-1])b.t.face(rows[j].slice(0,-1),seal,[0,0,j?1:-1])
+  }
+}
 
 // Separate draws for the two passenger doors. Their hollow blade tucks
 // into the kick panel fore and aft and breaks at the actual B-post seam.
