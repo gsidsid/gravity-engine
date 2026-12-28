@@ -393,7 +393,13 @@ export function createLayer(scene: Scene) {
   const early = mesh.onBeforeRenderObservable.add(() => look?.())
 
   function clear() {
-    due = 0
+    due = clock = row = frame = 0
+    phase[0] = seeds[0] = 0
+    phase[1] = 0.5
+    seeds[1] = 1
+    // A chart can keep its coordinates but change from snow to bare soil.
+    // Read all plots at the next ignition, then resume the five-row refresh.
+    known.fill(1 << 30)
     before[0] = before[1] = 1e9
     mesh.setEnabled(false)
   }

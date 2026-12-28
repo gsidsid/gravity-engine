@@ -197,6 +197,11 @@ export class Airflow {
   private readonly marks = new Map<string, Mark[]>()
   private last = NaN
 
+  /** Rebuild wakes and accumulated drift from the next sample. */
+  restart() {
+    this.last = NaN
+  }
+
   update(s: AirState) {
     // A jump in time starts with clean air, so a seek shows the same as before.
     // The eddies ride on the sum of the wind so far, so a change of wind does

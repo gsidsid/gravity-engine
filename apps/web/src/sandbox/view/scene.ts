@@ -331,7 +331,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-  const animated=clock.read(t,dt,!!air?.landed||downed(sample),inFlight&&ready)
+  const exposed=inFlight&&ready
+  const animated=clock.read(t,dt,!!air?.landed||downed(sample),exposed)
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -507,7 +508,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     velocity_m_s:horizon.project(surfaceVelocity(craft.state)),gravity_m_s2:9.81,
     heightAt:(e:number,s:number)=>{const h=relief?soundingAt(relief,e,s):NaN;return relief?.sea===undefined?h:h>relief.sea?h:relief.sea},
     // The clock of the flight stands still once it is over. What broke off goes on.
-    restored:Math.abs(t-flown)>5,ended:down,adrift:!down&&(lostShip||!env),step_s:down||lostShip?dt:clamp(t-flown,0,.25),blow_m_s:env?.speed_m_s??air?.airspeed_m_s??0,
+    restored:Math.abs(t-flown)>5,ended:down,adrift:!down&&(lostShip||!env),step_s:down||lostShip?(exposed?dt:0):clamp(t-flown,0,.25),blow_m_s:env?.speed_m_s??air?.airspeed_m_s??0,
     flex:.08*clamp((sample.air?.airframe?.lift_n??0)/560000)*Math.sign(sample.air?.airframe?.angle_rad[0]??0),
   }
   flown=t
@@ -517,7 +518,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const mass=dryOf(sample.setup,sample.hardware)+(air?.thermal.coating_kg??sample.setup.shield??0)+craft.state.fuel_kg
     const soil=bare===undefined?undefined:{bare,tone}
     effects.feed({
-      time_s:t,dt_s:dt,ended:!!air?.landed||down,origin_m:around.origin_m,
+      time_s:animated,ended:!!air?.landed||down,origin_m:around.origin_m,
       wind_m_s:around.wind_m_s,steady_m_s:breeze??env?.steady_m_s,gust_m_s:breeze?0:env?.turbulence_m_s,
       ...column,temperature_k:env?.temperature_k??288,delivery:gas,engines:engineSet,
       velocity_m_s:around.velocity_m_s,
@@ -534,7 +535,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
-  if(air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
+  if(exposed&&air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   if(flight)propulsionFor(scene)?.observe(sample,power)
   heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
@@ -840,6 +841,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
       launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
         lumen?.restartWeather()
+        effects?.restart()
+        wreckage?.restart()
         surfaces.restart(t,sample?.setup)
         canvas.dataset.launch='preparing';groundReady=false
       }
