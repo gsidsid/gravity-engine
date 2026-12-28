@@ -63,7 +63,7 @@ await runBrowser(
       await settle()
       const clipped = await page
         .locator(
-          '.time button,.choose,.instruments button,.throttle,.guidance button,.sequence button,.altimeter,.choice',
+          '.time button,.choose,.instruments button,.throttle,.guidance button,.sequence button,.altimeter,.world-start button,.world-jump',
         )
         .evaluateAll((nodes) =>
           nodes
@@ -104,9 +104,17 @@ await runBrowser(
       await key('Escape')
       return data
     }
-    async function launch(label, mission) {
-      await click('Choose scenario')
-      await click(label)
+    async function launch(label, mission, height) {
+      if(mission==='entry'||mission==='station'){
+        await page.goto(url+'/sandbox.html?flight='+mission)
+      } else {
+        await click('World')
+        const panel = page.getByRole('dialog',{name:'World'})
+        await panel.getByLabel('Destination').selectOption({label})
+        await panel.getByRole('button',{name:'Airborne'}).click()
+        if(height)await panel.getByLabel('Height',{exact:true}).fill(String(height))
+        await panel.getByRole('button',{name:'Jump to location'}).click()
+      }
       await wait('mission', mission)
       await page.locator('.loading').waitFor({ state: 'detached' })
       await ready()
@@ -154,7 +162,7 @@ await runBrowser(
         true,
       ),
     )
-    await page.goto(url + '/sandbox.html', { waitUntil: 'domcontentloaded' })
+    await page.goto(url + '/sandbox.html?flight=station', { waitUntil: 'domcontentloaded' })
     await ready()
     await above('clock', 0)
     await page.evaluate(() => document.fonts.ready)
@@ -384,14 +392,12 @@ await runBrowser(
     assert.equal(custom.pod, 'survey')
     assert.equal(custom.hull.span, Number(changed))
     assert.equal(custom.station.time_s, custom.craft.time_s)
-    await click('Choose scenario')
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll('.choice img')].every((img) => img.complete && img.naturalWidth),
-    )
+    await click('World')
+    await page.waitForFunction(() => document.querySelector('.world-sphere canvas')?.width > 64)
     await controlsFit()
     await shot('picker')
     await key('Escape')
-    await launch('Generate new Estuary', 'marsh')
+    await launch('Estuary', 'marsh', 89.5)
     const seed = await number('seed')
     assert.ok(Number.isInteger(seed))
     assert.equal(new URL(page.url()).searchParams.get('seed'), String(seed))
@@ -418,7 +424,7 @@ await runBrowser(
     assert.equal(original.craft.time_s.toFixed(5), checkpoint)
     console.log('Airframe edits, deterministic flight links, terrain and checkpoint export passed')
 
-    await launch('Copper terminal', 'dustport')
+    await launch('Copper terminal', 'dustport', 105)
     await wait('clearance', clearance(105))
     await page.waitForSelector('#radar[data-relief=descent]', { state: 'attached' })
     await shot('terminal')
@@ -438,13 +444,18 @@ await runBrowser(
     await click('Restart flight')
     await wait('status', 'Paused')
     await wait('clearance', clearance(105))
-    await launch('Water landing', 'ocean')
-    await page.waitForSelector('#space[data-surface=ocean]')
+    await launch('Island coast', 'meadow')
+    await page.waitForSelector('#space[data-surface=meadow]')
+    assert.equal(await field('at'),'-800000,1880000')
+    assert.equal(await field('globe'),'true')
+    assert.equal(await field('heading'),'278')
     await shot('ocean')
-    await launch('Final descent', 'landing')
+    // Keep exercising the point landing range as a replay-only fixture.
+    await page.goto(url+'/sandbox.html?flight=landing&globe=0')
+    await ready()
     await wait('clearance', clearance(190))
     await shot('pad')
-    await launch('Atmospheric entry', 'entry')
+    await launch('Re-entry', 'entry')
     await above('temperature', 305)
     await key('Period')
     await key('Period')
@@ -473,7 +484,7 @@ await runBrowser(
     await page.getByText('Feed intact', { exact: true }).waitFor()
     await click('Fly entry')
     await wait('mission', 'entry')
-    await launch('Station approach', 'station')
+    await launch('Station', 'station')
     // Exercise the live state/panel race on every run. Use GRAVITY_STRESS=1
     // when investigating intermittent failures across many transitions.
     const openings = process.env.GRAVITY_STRESS === '1' ? 12 : 4

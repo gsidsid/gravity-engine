@@ -16,7 +16,7 @@
 //! of the ground normal. Missions without a support kit use axial contact.
 mod support;
 use crate::airframe::{self, Airframe, Loads};
-use crate::planet::{Sensors, World, WorldKey};
+use crate::planet::{Sensors, WeatherLevel, World, WorldKey};
 use gravity_dynamics::{Body, Field, PointMass, integrate};
 use gravity_environment::{
     Air, Atmosphere, Exchange, Panel, RotatingAir, Thermal,
@@ -85,6 +85,8 @@ struct Input {
     pad: Option<[f64; 3]>,
     #[serde(default)]
     world: Option<WorldKey>,
+    #[serde(default)]
+    weather: WeatherLevel,
     #[serde(default)]
     /// Parts of the craft. Their loads replace the drag of the equivalent
     /// panel, which then only sets the heat.
@@ -324,6 +326,7 @@ struct Descent<'a> {
     epoch: f64,
     site: Option<range::Site>,
     world: Option<std::rc::Rc<World>>,
+    weather: WeatherLevel,
     limits: (f64, f64, f64),
     frame: Option<Airframe>,
     slender: Option<f64>,
@@ -422,7 +425,7 @@ impl Descent<'_> {
     fn air(&self, r: Vec3, elapsed: f64) -> Result<Air, String> {
         let at_us = ((self.epoch + elapsed) * 1e6).round() as i64;
         match &self.world {
-            Some(w) => Ok(w.observe(r, at_us)?.0),
+            Some(w) => Ok(self.weather.observe(w, r, at_us)?.0),
             None => self.air.sample(r, at_us),
         }
     }
@@ -779,7 +782,7 @@ impl Descent<'_> {
         let environment = self
             .world
             .as_ref()
-            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed))
+            .map(|world| world.sensors(s.body.r_m, s.body.v_m_s, self.epoch + s.elapsed, self.weather))
             .transpose()?;
         let airframe = self
             .frame
@@ -907,6 +910,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
     if q.world.is_some() && q.pad.is_some() {
         return Err("choose either the reference range or a seeded world".into());
     }
+    q.weather.check(q.world)?;
     let world = q.world.map(WorldKey::resolve).transpose()?;
     let limits = world
         .as_ref()
@@ -921,6 +925,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         frame,
         slender: q.slender_drag,
         world,
+        weather: q.weather,
         limits,
         air,
         nose: axis.normalize(),

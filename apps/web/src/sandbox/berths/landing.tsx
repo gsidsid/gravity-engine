@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {ChevronDown,Crosshair,Navigation2,PlaneLanding,X} from 'lucide-react'
+import {ports} from '../simulation/home'
 import {MISSIONS,type Setup,type Tick} from '../simulation/schema'
+import {flyIn} from '../simulation/destinations'
 import {worldFor} from '../simulation/worlds'
 import {access,activeStands,apronDatum,deckOffset,dockTime,selectedStand,standApproach,type Stand} from './operations'
 import {field} from './reserve'
@@ -81,7 +83,7 @@ function Directory({setup,toggle,start,tick,request}:Actions){
   const wanted=selectedStand({...setup,stand:choice})
   const berth=wanted&&(wanted.type!=='upper'||upper.includes(wanted))?wanted:deck[0]
   const id=berth.id
-  const option={...setup,stand:id}
+  const option=flyIn(setup,id)
   const position=tick?.air?.environment?.offset_m
   const current=tick&&worldFor(tick.setup)
   const canRequest=request&&position&&current?.port&&current.theme===w.theme&&current.seed===w.seed&&
@@ -98,7 +100,7 @@ function Directory({setup,toggle,start,tick,request}:Actions){
   return <dialog ref={panel} aria-labelledby="approach-heading" className="approach-board" onCancel={e=>{e.preventDefault();toggle()}}
       onClick={e=>{if(e.target===e.currentTarget)toggle()}}>
     <section>
-      <header><PlaneLanding size={22}/><div><span>Arrivals</span><h2 id="approach-heading">{MISSIONS[setup.mission].title}</h2></div>
+      <header><PlaneLanding size={22}/><div><span>Arrivals</span><h2 id="approach-heading">{(w.globe&&ports.find(p=>p.layout===w.theme)?.name)||MISSIONS[setup.mission].title}</h2></div>
         <button onClick={toggle} aria-label="Close arrivals"><X size={18}/></button>
       </header>
       <div className="approach-layout">
@@ -133,7 +135,7 @@ function Directory({setup,toggle,start,tick,request}:Actions){
           {setup.stand===id?'Release '+id:'Request vectors to '+id} <Navigation2 size={15}/>
         </button>
       </div>}
-      <footer><button className="reset-route" onClick={()=>start({...setup,stand:undefined})}>Reset to fly-in</button>
+      <footer><button className="reset-route" onClick={()=>start(flyIn(setup))}>Reset to fly-in</button>
         <button className={canRequest?'reset-route':'launch-route'} onClick={()=>start(option)}>Restart above {id} <Navigation2 size={15}/></button>
       </footer>
     </section>
@@ -156,7 +158,7 @@ export function Arrivals(p:Actions){
     },250)
     return ()=>clearInterval(timer)
   },[tick])
-  if(!world?.port)return null
+  if(!world?.port||setup.globe&&!tick?.air?.environment)return null
   const state=tick&&access(tick)
   const near=dest?.type!=='upper'&&state&&(state.distance<305||state.bay.capital&&state.open>0)
   const available=tick&&finalApproach(tick,.05)

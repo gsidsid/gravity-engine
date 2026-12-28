@@ -8,10 +8,11 @@ import type { Switches } from './sandbox/flightdeck/regulation'
 import {airframe} from './sandbox/transmission'
 import { Arrivals } from './sandbox/berths/landing'
 import { finalApproach } from './sandbox/berths/final'
-import { access, dockTime, serviceFrame } from './sandbox/berths/operations'
+import { createDeparture } from './sandbox/berths/departure'
+import { access, dockTime } from './sandbox/berths/operations'
 import { createRoot } from 'react-dom/client'
 import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react'
-import { Aperture,ArrowDown,ArrowUp,Box,ChevronDown,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
+import { Aperture,ArrowDown,ArrowUp,Box,Globe2,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './sandbox.css'
@@ -26,7 +27,7 @@ import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
 import {checkpointSetup,launchContact,initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
-import {airAt,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
+import {airAt,canDepart,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
@@ -34,18 +35,35 @@ import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
 import {stops,type Band} from './sandbox/view/navigation'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
-import {Key,Flights,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
+import {WorldPanel} from './sandbox/view/WorldPanel'
+import {shipLocation} from './sandbox/simulation/stations'
+import {Key,Workshop,Components,Result,emptyNode} from './sandbox/view/instruments'
 
 const SAVE='gravity.sandbox.kestrel.v1'
 const deck=themed(kestrelDeck,themeFor(new URLSearchParams(window.location.search).get('hud')))
 const {FlightReadout,WaypointHud,FlightSystems,Editor,ScannerTools,OrbitalEditor,OrbitGrips}=deck.panels
-const {setup:initial,band:firstView}=launchParameters(window.location.search,deck.vehicle)
-const destination=worldFor(initial)
-goTo(initial)
-if(destination)foresee(destination,initialSurvey(initial),launchContact(initial))
-// Start the renderer beside the first survey. The controls and simulation
-// workers can start without waiting for Babylon or any port scenery.
-const renderer=import('./sandbox/view/scene')
+const address=launchParameters(window.location.search,deck.vehicle)
+const query=new URLSearchParams(window.location.search)
+function prepare(setup:Setup){
+ goTo(setup)
+ // The globe map is sufficient until approach. Starting every worker for a
+ // city under an orbit would finish long after the ship flew away from it.
+ foresee(setup.start==='orbit'?undefined:worldFor(setup),initialSurvey(setup),launchContact(setup))
+}
+const direct=!address.problem&&(query.has('flight')||query.has('start')||query.has('camera'))
+if(direct)prepare(address.setup)
+function Sandbox(){
+ const [initial,start]=useState<Setup|undefined>(direct?address.setup:undefined)
+ if(initial)return <App initial={initial} firstView={direct?address.band:'ship'}/>
+ return <main className="sandbox">
+   <WorldPanel setup={address.setup} problem={address.problem} jump={s=>{
+      const selected={...s,vehicle:deck.vehicle}
+      history.replaceState(history.state,'',flightAddress(location.href,selected))
+      prepare(selected)
+      start(selected)
+   }}/>
+ </main>
+}
 const axes=['KeyE','KeyQ','KeyA','KeyD','KeyS','KeyW']
 // Each of these comes with a sound or needs an answer, so it is also in words.
 const notices={reserve:'Orbit ended · reserve for next lap too low',vectors:'Arrival vectors received',released:'Clearance released',gear:'Gear locked near ground',missed:'Window missed',saved:'Checkpoint saved',complete:'Maneuver complete',goal:'Goal reached',window:'Burn window',atmosphere:'Atmosphere',lost:'Approach disengaged · paused',fault:'Could not do that'}
@@ -72,7 +90,14 @@ class Guard extends Component<{children:ReactNode,failed?:()=>void,fallback?:Rea
  render(){return this.state.broken?this.props.fallback??null:this.props.children}
 }
 
-function App(){
+function App({initial,firstView}:{initial:Setup,firstView:Band}){
+ const pendingJump=useRef<(()=>void)|undefined>(undefined)
+ const lifting=useRef(false)
+ const [departure]=useState(createDeparture)
+ const [departing,waitingToLift]=useState(false)
+ const [jumpError,explain]=useState('')
+ const [jumping,travel]=useState(false)
+ const [departError,grounded]=useState('')
  const canvas=useRef<HTMLCanvasElement>(null),ball=useRef<HTMLCanvasElement>(null)
  const ui=useRef<Display|null>(null)
  const worker=useRef<ReturnType<typeof simulator>|null>(null)
@@ -118,7 +143,7 @@ function App(){
  const [program,arm]=useState<Program>()
  const [view,setView]=useState<View>('flight'),[local,expand]=useState(false)
  const [cam,setCam]=useState<Camera>('track')
- const [panel,pane]=useState<'missions'|'options'|'ports'|null>(null)
+ const [panel,pane]=useState<'world'|'options'|'ports'|null>(null)
  const [coupled,couple]=useState(false)
  const [setup,configure]=useState(initial),[draft,edit]=useState(initial)
  const [saved,save]=useState(readSave)
@@ -131,7 +156,7 @@ function App(){
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
  const planning=map||local
  const surfaceMap=map&&!!tick&&reference(tick)==='surface'
- const active=ready&&!paused&&!hit&&(flight||map)&&panel!=='missions'&&panel!=='ports'&&!error
+ const active=ready&&!paused&&!hit&&(flight||map)&&panel!=='world'&&panel!=='ports'&&!error
  const t=craft?.state.time_s??0
  const target=tick?guide(tick,program):undefined
  const course=program?.node.course
@@ -253,7 +278,8 @@ function App(){
    abandonCheck()
    revision.current++;confirm(false);due.current=0
  }
- function wipe(s:Setup){
+ function wipe(s:Setup,prepared=false){
+   grounded('');explain('');lifting.current=false;departure.cancel();waitingToLift(false)
    sound.current?.reset()
    placePin(undefined)
    monitor.reset();announce([])
@@ -264,14 +290,34 @@ function App(){
    fail('');signal(null);cinema(false)
    const land=worldFor(s)
    const newWorld=JSON.stringify(land)!==JSON.stringify(worldFor(setup))
-   const reload=setup.mission!==s.mission||setup.seed!==s.seed||setup.globe!==s.globe||setup.day!==s.day||String(setup.place)!==String(s.place)||newWorld
-   if(reload){loaded.current=false;show(false)}
+   loaded.current=false;show(false)
    // The flight worker plans for seconds before it names the new world.
-   if(newWorld)foresee(land,initialSurvey(s),launchContact(s))
+   if(newWorld&&!prepared)foresee(s.start==='orbit'?undefined:land,initialSurvey(s),launchContact(s))
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))
    ui.current?.focus()
+ }
+ function jump(s:Setup){
+   if(pendingJump.current)return
+   if(!s.vehicle)s={...s,vehicle:'kestrel'}
+   // A wet or obstructed landing may be rejected. Keep the previous flight,
+   // address and controls intact until physics has accepted the placement.
+   if(!worker.current||error&&latest.current){location.replace(flightAddress(location.href,s));return}
+   restarting.current=true;travel(true);explain('')
+   pendingJump.current=()=>{wipe(s,true);pause(onApproach(s))}
+   foresee(s.start==='orbit'?undefined:worldFor(s),initialSurvey(s),launchContact(s))
+   worker.current.send({kind:'reset',setup:s})
+ }
+ function sendDepart(){
+   lifting.current=!!worker.current?.send({kind:'depart'})
+   if(!lifting.current){departure.cancel();waitingToLift(false);grounded('Lift off unavailable. Try again.')}
+ }
+ function depart(){
+   const live=latest.current
+   if(!live||!canDepart(live)||departure.active||lifting.current||!worker.current)return
+   release();cancel();speed(1);grounded('');waitingToLift(true)
+   if(!departure.begin(live))sendDepart()
  }
  function reset(s:Setup=setup){
    if(!s.vehicle)s={...s,vehicle:'kestrel'}
@@ -284,7 +330,7 @@ function App(){
   worker.current?.send({kind:'restore',save:saved})
  }
  function remember(){
-  if(!latest.current||hit)return
+  if(!latest.current||hit&&!canDepart(latest.current))return
   const data=saveFrame(latest.current);save(data)
   try{localStorage.setItem(SAVE,JSON.stringify(data));signal('saved')}catch{signal('fault')}
   pane(null)
@@ -292,8 +338,9 @@ function App(){
  function download(){
    if(latest.current)output(JSON.stringify(saveFrame(latest.current),null,2),'kestrel-'+Math.floor(t))
  }
- function popup(id:'missions'|'options'|'ports'){
-   abandonCheck();openSystems(undefined);release();pane(panel===id?null:id)
+ function popup(id:'world'|'options'|'ports'){
+   if(id==='world')sound.current?.reset()
+   abandonCheck();openSystems(undefined);release();explain('');pane(panel===id?null:id)
  }
  function chooseSpec(s:NodeSpec){
    control.current.spec=s;editNode(s);invalidate()
@@ -495,13 +542,27 @@ function App(){
      }
     })
     worker.current=simulator(reply=>{
-     if(reply.kind==='error'){fail(reply.message);freeze();return}
+     if(reply.kind==='error'){
+       if(pendingJump.current){
+         pendingJump.current=undefined;travel(false);restarting.current=false;foresee()
+         explain(reply.message);return
+       }
+       if(lifting.current){lifting.current=false;departure.cancel();waitingToLift(false);grounded(reply.message);return}
+       fail(reply.message);freeze();return
+     }
      if(reply.kind!=='tick')return
+     if(pendingJump.current){
+       const accepted=pendingJump.current
+       pendingJump.current=undefined;travel(false);accepted()
+     }
+     if(lifting.current&&!reply.tick.air?.landed){
+       lifting.current=false;waitingToLift(false);pause(false)
+     }
      const c=control.current,s=reply.tick
      const prior=restarting.current?undefined:latest.current
      restarting.current=false
      goTo(s.setup)
-     latest.current=s;ui.current?.observe(s)
+     latest.current=s;ui.current?.observe(s,!prior)
      const previous=monitor.current(),nextAlerts=monitor.sample(s)
      if(previous!==nextAlerts)announce(nextAlerts)
      if(s.systems&&requested.current){
@@ -555,7 +616,7 @@ function App(){
      }
     },true)
     worker.current.send({kind:'reset',setup:initial})
-    renderer.then(({display})=>{
+    import('./sandbox/view/scene').then(({display})=>{
     if(!present)return
     const mount=()=>display(canvas.current!,fail,dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
@@ -566,7 +627,7 @@ function App(){
      const jets=active?live.pose.jets:zero,ambient=airAt(live)
      const delivered=active?live.craft.thrust_n/engines(live.setup).mainN:0
      sound.current?.update(delivered,jets,active&&ambient?clamp(ambient.heat_w/16000000):0)
-     serviceFrame(live,dt,c.view==='flight'&&!document.hidden)
+     if(departure.frame(live,dt,loaded.current&&c.view==='flight'&&!document.hidden&&!orders.current?.worldPanel))sendDepart()
      const inCabin=c.cam==='pilot'&&c.view==='flight'
      const shake=frameLoads.sample(live,active,inCabin,dt)
      ui.current?.vibration(shake)
@@ -682,7 +743,7 @@ function App(){
     }).catch(e=>{if(present)fail(String(e))})
    }catch(e){fail(String(e))}
    return ()=>{
-    present=false
+    present=false;departure.cancel()
     document.removeEventListener('fullscreenchange',onFull);document.removeEventListener('visibilitychange',hidden)
     window.removeEventListener('blur',freeze);unhook()
     worker.current?.dispose();trials.current?.dispose();ui.current?.dispose();sound.current?.close()
@@ -699,10 +760,10 @@ function App(){
   const cue=planned&&aim&&mag(aim)>0&&(!program?planned.path?pathPlot?.current:pending?.at===planned.at:true)?{
     trial,aim,started:!!program?.started,local:planned.scope==='local',draft:!program,at:planned.at??pending?.at??0
   }:undefined
-  orders.current={view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue}
+  orders.current={worldPanel:panel==='world',view,local,pathPlot,surfacePin,placePin,camera:cam,power,throttle:coupled||program?.node.course?power:throttle/100,assist,steering,align:!!target&&!program?.automatic,pod:current.pod,hull:current.hull,shield:current.shield??0,forecast:view==='map'?forecast:route,running:active,cue}
   ui.current?.control(orders.current)
   if(!active&&latest.current&&!restarting.current)setTick(latest.current)
- },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin])
+ },[view,local,cam,power,throttle,assist,steering,!!target,draft,setup,forecast,route,active,yard,program,localDraft,spec,waypoint,surfacePin,panel])
  useEffect(()=>{due.current=0},[active,program?.node,assist])
  useEffect(()=>{
   if(!notice)return
@@ -712,6 +773,10 @@ function App(){
  useEffect(()=>{
   const handler=(e:KeyboardEvent)=>{
    if(e.metaKey||e.altKey||e.isComposing)return
+   if(panel==='world')return
+   if(e.code==='F2'&&!e.repeat&&panel!=='ports'){
+     e.preventDefault();cinema(false);popup('world');return
+   }
    if(e.key!=='Escape'&&e.target instanceof HTMLElement&&
       (e.target.isContentEditable||e.target.matches('textarea, select, input:not([type=range])')))return
    if(e.code==='Space'&&!(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')))e.preventDefault()
@@ -725,7 +790,6 @@ function App(){
    if(e.code==='KeyY'&&alerts.length){silence();return}
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
-   if(panel==='missions')return
    if(e.code==='KeyM'||e.code==='Digit2'){switchView(map?'flight':'map');return}
    if(e.code==='KeyV'){switchView('flight',!local,local?stops.cockpit:stops.maneuver);return}
    if(e.code==='Digit1'){switchView('flight');return}
@@ -778,7 +842,10 @@ function App(){
  const units=clearance>1e4?'km':'m'
  const issued=program?.automatic
  return <main className={['sandbox',view,hide?'cinema':'',panel?'overlay':'',local?'local':'',cam==='pilot'?'seated':'',air?'inside-air':''].join(' ')}
+   data-globe={setup.globe} data-at={setup.place?.join(',')} data-start={setup.start} data-heading={setup.heading} data-noon={setup.noon} data-weather={setup.weather}
    data-hud={deck.theme.id} style={themeStyle(deck.theme)} data-view={local?'local':view} data-maneuver={program?.node.scope==='local'?program.started?'active':'pending':localDraft?'draft':'none'} data-status={status} data-camera={cam} data-mission={mission} data-seed={setup.seed} data-pod={yard?draft.pod:setup.pod} data-clock={t.toFixed(5)} data-fuel={fuel.toFixed(6)}
+   data-rain={tick?.air?.environment?.rain_mm_h.toFixed(3)} data-snow={tick?.air?.environment?.snow_mm_h.toFixed(3)}
+   data-dust={tick?.air?.environment?.dust_kg_m3.toExponential(3)} data-visibility={tick?.air?.environment?.visibility_m.toFixed(1)}
    data-flight={tick?.systems?.active?'active':tick?.systems?.switches.mode} data-gear={tick?.systems?.gear.toFixed(4)}
    data-brake={tick?.systems?.switches.brake} data-jets={tick?.systems?.switches.rcs} data-hold={tick?.systems?.switches.hold}
    data-lit={tick?.systems?.switches.lights} data-lift={tick?.actuators?.ventral.toFixed(5)} data-latched={latched}
@@ -796,7 +863,7 @@ function App(){
     }
   }}/>
   <div className="shade"/>
-  <div className="hud">
+  <div className="hud" inert={panel==='world'||!ready||!!error}>
    <canvas id="plot" aria-hidden/>
    <canvas id="wake" aria-hidden/>
    <Components/>
@@ -809,8 +876,8 @@ function App(){
     </button>
    </div>
    <div className="dock">
-    <button className="choose" aria-label="Choose scenario" onClick={()=>popup('missions')}>
-      <svg viewBox="0 0 32 32" width="28" height="28" fill="none"><path stroke="currentColor" strokeWidth="1.5" d="m16 2 12 26-12-7-12 7z M16 10v11"/><path fill="currentColor" d="m16 24 2.8 2-2.8 5-2.8-5z"/></svg><ChevronDown/>
+    <button className="choose" aria-label="World" aria-keyshortcuts="F2" title="World (F2)" onClick={()=>popup('world')}>
+      <Globe2/><span>World</span>
     </button>
     {(flight||map)&&<div className="time">
       <Key label={paused?'Resume flight':'Pause flight'} onClick={()=>{abandonCheck();stop();pause(!paused)}} disabled={hit}>{paused?<Play fill="currentColor"/>:<Pause fill="currentColor"/>}</Key>
@@ -840,7 +907,7 @@ function App(){
      <Key label="Recenter" onClick={()=>ui.current?.focus()}><Focus/></Key>
      <Key label={audio?'Mute sound':'Enable sound'} onClick={()=>mute(sound.current?.toggle()??false)}>{audio?<Volume2/>:<VolumeX/>}</Key>
      <Key label={isFull?'Exit full screen':'Full screen'} onClick={fullscreen}>{isFull?<Minimize/>:<Maximize/>}</Key>
-     <Key label="Save checkpoint" disabled={hit} onClick={remember}><SaveIcon/></Key>
+     <Key label="Save checkpoint" disabled={hit&&(!tick||!canDepart(tick))} onClick={remember}><SaveIcon/></Key>
      <Key label="Restore checkpoint" disabled={!saved} onClick={restore}><History/></Key>
      <Key label="Download checkpoint" onClick={download}><Download/></Key>
      <Key label="Reset vehicle" onClick={()=>reset()}><RotateCcw/></Key>
@@ -889,16 +956,24 @@ function App(){
        commit={commit} reset={resetPlan} close={()=>switchView('flight')}/>}</>}</Guard>}
    {yard&&<Workshop value={draft} edit={edit} launch={()=>reset(draft)}><HullEditor value={draft.hull} change={hull=>edit({...draft,hull})}/></Workshop>}
    {study&&<EntryLab present={f=>ui.current?.entry(f)} exportFile={s=>output(s,'entry-study')} fly={()=>reset(nextSetup(setup,'entry'))}/>}
-   {hit&&tick&&flight&&<Result t={tick} restart={()=>reset()} restore={saved?restore:undefined}/>}
+   {departError&&hit&&<div role="alert" className="notice">{departError}</div>}
+   {hit&&tick&&flight&&<Result t={tick} departing={departing} depart={canDepart(tick)?depart:undefined} restart={()=>reset()} restore={saved?restore:undefined}/>}
    {notice&&<div className="notice" role="status" data-kind={notice}>
      {notice==='saved'?<SaveIcon/>:notice==='complete'||notice==='goal'?<Check/>:notice==='window'?<Flame/>:<TriangleAlert/>}{notices[notice]}</div>}
-   {panel==='missions'&&<Flights mission={mission} load={(m,seed)=>reset(nextSetup(setup,m,seed))} close={dismiss}/>}
+
   </div>
-  {error?<div className="fault" role="alert">{error}<button onClick={()=>location.reload()}><RotateCcw/></button></div>:!ready?<div className="loading" aria-label="Loading"><Orbit/></div>:null}
+  {error?<div className="fault" role="alert">{error}
+    <button onClick={()=>popup('world')}>World</button>
+    <button aria-label="Reload" onClick={()=>location.reload()}><RotateCcw/></button></div>:
+    !ready?<div className="loading" aria-label="Loading"><Orbit/>
+      {!jumping&&<button className="return-world" onClick={()=>popup('world')}>World</button>}
+    </div>:null}
+  {panel==='world'&&<WorldPanel setup={setup} waiting={jumping} current={tick?.setup.globe?shipLocation(tick.craft.state):undefined}
+    problem={jumpError} jump={jump} close={()=>pane(null)}/>}
  </main>
 }
 const appRoot=createRoot(document.getElementById('root')!)
 appRoot.render(<Guard fallback={<main className="sandbox"><div className="fault" role="alert">The sandbox stopped because of a fault
- <button aria-label="Reload" onClick={()=>location.reload()}><RotateCcw/></button></div></main>}><App/></Guard>)
+ <button aria-label="Reload" onClick={()=>location.reload()}><RotateCcw/></button></div></main>}><Sandbox/></Guard>)
 if(import.meta.hot)import.meta.hot.dispose(()=>appRoot.unmount())
 

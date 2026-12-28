@@ -9,7 +9,10 @@ import { siteFor, worldFor } from '../src/sandbox/simulation/worlds.ts'
 
 const chart = place => worldFor({ mission:'entry', globe:true, place })
 const wilderness = chart([0,0])
-const ice = chart(siteFor('snowport').place), dust = chart(siteFor('dustport').place)
+// A neighbouring survey sees the city's cuts and requests its compact plan.
+const neighbour = id => {const [lat,lon]=siteFor(id).place;return chart([lat+500_000,lon])}
+const ice = neighbour('snowport'), dust = neighbour('dustport')
+assert(ice.town && !ice.port && dust.town && !dust.port)
 const fallback = { base: 232 }
 
 function largePlan(spacing) {
@@ -101,7 +104,8 @@ test('a crew from open country takes exactly one perimeter per port and never re
   const sameTown = chart([ice.place[0]+50000,ice.place[1]])
   team.move([500,900],sameTown); await settle()
   team.move([0,0],wilderness); await settle()
-  const other = chart(siteFor('spaceport').place)
+  const other = neighbour('spaceport')
+  assert(other.town && !other.port)
   team.move([0,0],other); await settle()
   arriving(dust,222)
   team.move([0,0],dust); await settle()

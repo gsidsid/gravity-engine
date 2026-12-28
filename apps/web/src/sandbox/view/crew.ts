@@ -5,7 +5,7 @@ import {emptySeat,soilBytes,seating,type Region,type Seat,type Spot,type SurveyR
 import {putSeat,seatBands} from './seating.ts'
 import {plantingAt} from './seatTiles.ts'
 import {cell,quads,surveyLevel,type TileKey} from '../land/tile.ts'
-import type {Groundwork} from '../land/groundwork.ts'
+import {wooded,type Groundwork} from '../land/groundwork.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
 import {sameChart} from '../simulation/stations.ts'
 import {roadSite,roadsOf} from '../simulation/roadPlan.ts'
@@ -41,6 +41,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  const land=first.theme!=='ocean'
  // The chart of the survey. Another one comes with `move`.
  let world=first,newest=0
+ let traffic:Region['flights']|undefined,trafficAt:WorldKey|undefined
+ let paintWithSoil:Groundwork['paint']|undefined,paintWithoutSoil:Groundwork['paint']|undefined
  const size=land?Math.max(3,Math.min(7,(navigator.hardwareConcurrency||4)-2)):1
  const bands=land?2*size:1
  const queue:SurveyRequest[]=[]
@@ -193,7 +195,13 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(data.site)region.site=data.site
    if(--missing)return
    if(world.port&&drawing&&matches(world))region.site=drawing.site
-   if(region.site&&!moved)region.flights=planAirTraffic(region.site,region,designSeed(world))
+   if(region.site){
+     if(!trafficAt||!sameChart(trafficAt.place,world.place)||trafficAt.theme!==world.theme){
+       trafficAt=world
+       traffic=planAirTraffic(region.site,region,designSeed(world))
+     }
+     region.flights=traffic
+   }
    // The worker already has the matching perimeter, roads and districts.
    if(land)queue.push({world,kind:'ground',data:{...region,site:region.site&&region.site!==drawing?.site?{...region.site,capital:undefined}:undefined,flights:undefined},at:centre})
    else receive({kind:'terrain',part:0,data:region})
@@ -223,7 +231,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      }
      geometry=reply.geometry;pass()
    }
-   else if(reply.kind==='paint'){paint=reply.paint;pass()}
+   else if(reply.kind==='paint'){
+     paint=reply.paint
+     if(world.theme!=='ocean'&&wooded(world.theme))paintWithSoil=paint
+     else paintWithoutSoil=paint
+     pass()
+   }
    else if(reply.kind==='seat'){
      putSeat(seat,reply)
      unseated-=reply.heights.length
@@ -412,6 +425,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
     }
     early.clear()
     let previous=world===chart?seat:undefined
+    if(land&&chart.theme!=='ocean'&&world.theme!==chart.theme){
+      // Duff is a material input, not part of the static geometry. Do
+      // not carry a missing woodland atlas from a dry port into a forest.
+      paint=wooded(chart.theme)?paintWithSoil:paintWithoutSoil
+      if(!paint)queue.push({world:chart,kind:'paint'})
+    }
     world=chart
     // A crew can begin over wilderness and later enter a port province.
     // Flight has already selected the authoritative roads for the tick

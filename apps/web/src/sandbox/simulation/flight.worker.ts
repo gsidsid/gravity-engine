@@ -1,13 +1,14 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {apronDatum,clearUpper,flightStands,selectedStand,standApproach,upperHeading} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
-import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
+import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,ground_seat,landscape_share,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
+import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,validStart,canDepart,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
 import {knock,ringStep} from './ringed.ts'
-import {attitudeOn,directionOn,felledOn,reseat,seatOf,vectorOn} from './stations.ts'
-import {sunOver} from './sun.ts'
-import {approachFor,SUNLIGHT,worldFor,validWorld} from './worlds.ts'
+import {startChart,startOffset} from './chartTransfer.ts'
+import {attitudeOn,directionOn,felledOn,reseat,returning,seatOf,vectorOn} from './stations.ts'
+import {flightSun,sunOver} from './sun.ts'
+import {approachFor,SUNLIGHT,worldFor,validWorld,type WorldKey} from './worlds.ts'
 import {checkpointSetup} from './launch.ts'
 import {add,cross,spin,angle,body,direction,dot,initialPose,mag,mu,scale,sub,surfaceVelocity,unit,zero} from './frames.ts'
 
@@ -19,7 +20,11 @@ import { settling } from '../maneuver/path.ts'
 import { flyPreview } from '../maneuver/forecast.ts'
 import {neighborhood,relativeFrame} from './neighborhood.ts'
 import {airframeOf} from './airModel.ts'
-import {treesNear,row,stood,type Trees} from './trees.ts'
+import {treesNear,treesOf,row,stood,type Trees} from './trees.ts'
+import {unpack,unseat,grain,soilBytes,seating} from './survey.ts'
+import {decodeSite} from './sites.ts'
+import {neighborOf} from '../view/neighbor.ts'
+import {spread} from '../genesis/natives.ts'
 import {collide} from './solid.ts'
 import type {HullShape} from '../vessel/shape.ts'
 import {flightStep,inertia,jetShare,pointed,skinOf,skinParts,surfaces,type Airframe} from './airframe.ts'
@@ -50,7 +55,7 @@ function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,p
  return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
-  shield_kg:setup.shield??0,thermal:prior?.thermal,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
+  shield_kg:setup.shield??0,thermal:prior?.thermal,weather:setup.weather,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
 }
 const texts=new WeakMap<Airframe,string>()
 function partsText(hull?:HullShape){
@@ -116,8 +121,8 @@ function outside(setup:Setup,craft:State,pose:Pose,parts:Hardware,prior?:Skin):S
  if(!world)return
  const step_s=prior?craft.time_s-prior.time_s:0
  if(prior&&step_s<.0999)return prior
- const sun=sunOver(world,craft.time_s)
- const reply=JSON.parse(skin(JSON.stringify({world,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
+ const sun=world.globe?flightSun(setup,craft.position_m,craft.time_s):sunOver(world,craft.time_s)
+ const reply=JSON.parse(skin(JSON.stringify({world,weather:setup.weather,position_m:craft.position_m,velocity_m_s:craft.velocity_m_s,
   time_s:craft.time_s,attitude_xyzw:pose.attitude_xyzw,omega_rad_s:pose.omega_rad_s,
   sun_w_m2:scale(sun,sun[1]>0?SUNLIGHT:0),step_s:Math.min(60,step_s),patches:skinOf(setup.hull),
   inner_k:skinParts.map(k=>parts[k].temp_k),backing_w_m2_k:5,frost:prior?.frost})))
@@ -130,9 +135,9 @@ let below:{key:string,ground:Ground}|undefined
 function groundOf(setup:Setup,craft:State):Ground|undefined{
  const world=worldFor(setup)
  if(!world||mag(craft.position_m)>RADIUS+30000)return
- const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,time_s])
- if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,position_m:craft.position_m,time_s,
-  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,sunOver(world,time_s)[1])}))).ground}
+ const time_s=10*Math.floor(Math.max(0,craft.time_s)/10),key=JSON.stringify([world,setup.noon,setup.weather,time_s])
+ if(below?.key!==key)below={key,ground:JSON.parse(outlook(JSON.stringify({world,weather:setup.weather,position_m:craft.position_m,time_s,
+  reach_m:1000,sun_w_m2:SUNLIGHT*Math.max(0,(world.globe?flightSun(setup,craft.position_m,craft.time_s):sunOver(world,time_s))[1])}))).ground}
  return below.ground
 }
 // How far a ship looks for a place to land. The place stays where it is, so
@@ -243,17 +248,151 @@ function checkArrival(setup:Setup){
  if(stand.type==='upper'&&upperDeck(setup)!==apronDatum+stand.deck)
    throw Error('Passenger flight deck unavailable in this survey')
 }
-function make(setup:Setup):Tick {
+// A fresh low start precedes the renderer's first tree packet. Grow only
+// the plots that can obstruct the hull, using the same 16 m samples and
+// the same chart origin as the page. A margin covers crowns and the outer
+// plots whose seeds and slopes depend on neighbouring samples.
+async function openingTrees(world:WorldKey,key:string,reach:number,x=0,z=0){
+ const [{scatter},{grid},{groundOf}]=await Promise.all([
+   import('../land/scatter.ts'),import('../land/field.ts'),import('../land/groundwork.ts'),
+ ])
+ const {step}=seating,half=Math.ceil((reach+112)/step),side=2*half+1
+ const centre:[number,number]=[step*Math.round(x/step),step*Math.round(z/step)]
+ const {heights,cover}=unseat(ground_seat(key,step/8,half,0,side,...centre))
+ // One survey band supplies the chart metadata, including wind and sea.
+ // Use the small seat for the surrounding mesh too, without constructing
+ // a second whole landscape merely to provide the rim of the grid.
+ const band=unpack(landscape_share(key,0,64,...centre),{part:0,parts:64})
+ const axis=(base:number)=>Float64Array.from({length:side},(_,i)=>base+(i-half)*step)
+ const n=heights.length,vertices=new Float32Array(4*n),biomes=new Float32Array(8*n),soils=new Uint8Array(soilBytes*n)
+ for(let i=0;i<n;i++){
+   const p=grain*i
+   vertices[4*i]=heights[i]
+   vertices[4*i+1]=cover[p]/255
+   vertices[4*i+2]=cover[p+1]/255
+   vertices[4*i+3]=200+cover[p+2]*.5
+   for(let c=0;c<8;c++)biomes[8*i+c]=cover[p+4+c]/255
+   soils.set(cover.subarray(p+12,p+12+soilBytes),soilBytes*i)
+ }
+ const neighbor=world.town&&neighborOf(world,world)
+ const town=neighbor?neighbor.land(decodeSite(site_plan(JSON.stringify(neighbor.world)))):undefined
+ const site=world.port?band.site??decodeSite(site_plan(key)):undefined
+ const data=groundOf(world,{...band,site,east:axis(centre[0]),south:axis(centre[1]),vertices,biomes,soils},centre,town)
+ data.seat={step,heights,cover}
+ const plants=scatter(data,grid(data).climate)
+ return treesOf(plants.patches,spread)
+}
+async function dryGround(world:WorldKey,ground:number,east:number,south:number){
+ const key=JSON.stringify(world),at:Triple=[east,ground+30,south]
+ const known=!world.port&&trees&&JSON.stringify(trees.world)===key?trees.list:undefined
+ // The landing search checks level footing and lateral clearance. Most
+ // launches need only the inner ring. Widen it once on steep or busy sites.
+ for(const reach of known?[HAVEN_REACH]:[64,HAVEN_REACH]){
+   const around=treesNear(known??await openingTrees(world,key,reach,east,south),east,south,reach+40)
+   seek_haven(JSON.stringify({world,offset_m:[east,south],altitude_m:at[1],reach_m:reach}),around)
+   seeking={key,at}
+   seek(Infinity)
+   const found=nearest?.haven
+   if(!found||found.water)continue
+   // In flight an obstructed site can be suggested as a last resort. Never
+   // place a parked hull inside a crown. Match ROOM_M in the landing solver.
+   const [x,z]=found.offset_m
+   let clear=true
+   for(let i=0;i<around.length;i+=4)
+     if(Math.hypot(around[i]-x,around[i+1]-z)<12+around[i+2]){clear=false;break}
+   if(clear)return found
+ }
+ throw Error('No clear, level dry landing site within 400 m. Choose an air start.')
+}
+// A chart selects the tangent plane for these launches. Only a surface start
+// needs a terrain query. Orbit speed is inertial, with no ground spin added.
+async function startAt(setup:Setup,station:Flight):Promise<Tick>{
+ setup=startChart(setup)
+ const world=worldFor(setup),{vehicle,height,heading}=setup
+ if(!world||!setup.place||vehicle!=='kestrel'||height===undefined)throw Error('Choose a Kestrel and a site on the home globe')
+ if(setup.stand!==undefined&&!selectedStand(setup))throw Error('Unknown landing position')
+ if(setup.start==='orbit'){
+   const {up,east}=seatOf(setup.place),radius=RADIUS+height
+   const state={position_m:scale(up,radius),velocity_m_s:scale(east,Math.sqrt(mu/radius)),time_s:0,fuel_kg:setup.fuel}
+   return {...assemble(setup,solve(setup,state),station,false,horizonPose(state)),systems:installed(vehicle,false,false)}
+ }
+ if(world.port&&(!setup.startPlace||setup.stand)){
+   if(setup.stand===undefined)setup={...setup,stand:'P1'}
+   checkArrival(setup)
+ }
+ const stand=selectedStand(setup),park=setup.start==='landed'
+ const systems=installed(vehicle,true,park||height<=250)
+ const point=(x:number,z:number)=>{
+   const up=directionOn(setup.place,x,z)
+   const at=(altitude:number):State=>{
+     const position_m=scale(up,RADIUS+altitude)
+     return {position_m,velocity_m_s:cross([0,0,spin],position_m),time_s:0,fuel_kg:setup.fuel}
+   }
+   const high=at(20000)
+   // On a stationary launch the requested heading selects the tangent for
+   // the attitude only. At a pole the chart's meridian defines east.
+   const east=unit(cross([0,0,1],up),seatOf(setup.place).east)
+   const angle=(heading??90)*Math.PI/180
+   const axis=add(scale(east,Math.sin(angle)),scale(cross(up,east),Math.cos(angle)))
+   const initial=horizonPose({...high,velocity_m_s:add(high.velocity_m_s,axis)})
+   const pose=heading===undefined&&stand?.type==='upper'?upperHeading(initial,world.theme):initial
+   const kit=support(vehicle,pose,systems)
+   const read=(state:State)=>atmosphere(setup,state,body(pose).nose,0,0,undefined,undefined,kit)
+   const probe=read(high)
+   if(!probe.environment||probe.ground_m===undefined||probe.support_m===undefined)throw Error('Surface survey unavailable')
+   return {at,pose,read,ground:probe.ground_m,gear:probe.support_m,water:probe.environment.water}
+ }
+ const [east,south]=startOffset(setup)
+ if(!stand&&Math.hypot(east,south)>=returning)throw Error('Invalid landing coordinates')
+ let site=point(stand?.x??east,stand?.z??south)
+ if(park&&!stand){
+   if(site.water)throw Error('This point is over water. Choose an air start or a dry landing site.')
+   const found=await dryGround(world,site.ground,east,south)
+   site=point(...found.offset_m)
+ }
+ const air=site.read(site.at(site.ground+(park?site.gear:height)))
+ if(!air.environment||air.failed||air.crashed||air.landed!==park||
+    park&&(air.environment.water||air.environment.obstruction||stand&&!air.on_pad))
+   throw Error('Unsafe starting position. Choose another site or a higher air start.')
+ const craft=solve(setup,air.state)
+ const tick={...assemble(setup,craft,station,false,site.pose,air),systems}
+ // Match solid.ts's maximum tree height. A crown over the wing does not
+ // imply a collision. Use the live hull, rock and trunk collision geometry.
+ if(!park&&!stand&&height<=70+reachOf(airframeOf(setup.hull))){
+   const key=JSON.stringify(world)
+   const list=!world.port&&trees&&JSON.stringify(trees.world)===key?trees.list:await openingTrees(world,key,0,east,south)
+   // strike::first ignores contacts that aren't closing. Query the same
+   // stationary pose with opposite endpoint velocities along each axis,
+   // so at least one endpoint closes on any overlap normal. The sweep
+   // requires positive time. Follow the chart spin for one microsecond.
+   // No query state, impulse or clock change is applied to the flight.
+   const state=craft.state,dt=1e-6
+   const position_m=add(state.position_m,scale(state.velocity_m_s,dt))
+   const mass=dryOf(setup,tick.hardware)+craft.state.fuel_kg+air.thermal.coating_kg
+   for(const axis of [[1,0,0],[0,1,0],[0,0,1]] as Triple[]){
+     const from={...state,velocity_m_s:add(state.velocity_m_s,axis)}
+     const to={...state,time_s:dt,position_m,velocity_m_s:sub(state.velocity_m_s,axis)}
+     const hit=strikes(setup,tick.hardware,from,{...air,state:to},tick.pose,tick.pose,mass,[],{world,list})
+     if(hit?.hits.length){
+       const obstacle=hit.hits[0].kind==='trunk'?'tree':'rock'
+       throw Error(`A ${obstacle} blocks this position. Choose a higher air start.`)
+     }
+   }
+ }
+ return tick
+}
+function make(setup:Setup):Tick|Promise<Tick> {
  if(setup.vehicle!==undefined&&!knownVehicle(setup.vehicle))throw Error('Unknown vehicle')
- if(!validWorld(setup)||setup.height!==undefined&&!(setup.height>=0&&setup.height<=20000)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
+ if(!validWorld(setup)||!validStart(setup)||!validHull(setup.hull)||!Object.hasOwn(PODS,setup.pod)||!Object.hasOwn(MISSIONS,setup.mission)||!Number.isFinite(setup.fuel)||
  setup.fuel<1||setup.fuel>PODS[setup.pod].fuel||!(setup.shield===undefined||setup.shield>=0&&setup.shield<=500))throw Error('Invalid vehicle')
- let craft=solve(setup)
  const fixed=solve({mission:'station',pod:'freight',fuel:1,...setup.globe?{globe:true}:{}})
  const r=fixed.state.position_m[0],v=fixed.state.velocity_m_s[1]
  // The same drift past each other on every planet, for one lap takes as long as
  // its orbit does.
  const turn=v/r
  let station=solve(setup,{time_s:0,position_m:[r-175,1040,845],velocity_m_s:[-1040*turn,v+142*turn,-319*turn],fuel_kg:0})
+ if(setup.start!==undefined)return startAt({...setup,vehicle:setup.vehicle??'kestrel'},station)
+ let craft=solve(setup)
  if(setup.mission==='rings'){
   // Over the pieces and as fast as they are, with the station far ahead.
   const {position_m:[far],velocity_m_s:[,speed]}=craft.state,[s,c]=[Math.sin(.02),Math.cos(.02)]
@@ -282,6 +421,9 @@ function make(setup:Setup):Tick {
  const air=land||entry||world?atmosphere(setup,craft.state,body(pose).nose,0,0,undefined,undefined,kit):undefined
  return {...assemble(reseat(setup,craft.state,craft.altitude_m),craft,station,false,pose,air),...systems?{systems}:{}}
 }
+// A globe jump retains its chart for navigation. Until the first encounter
+// with air there is no weather, ground or collision chart to resolve in WASM.
+const aboveSite=(setup:Setup,air?:Air)=>setup.start==='orbit'&&!air
 function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:Pose,air?:Air,parts?:Hardware,prior?:Skin,preview=false):Tick{
  const a=craft.state,b=station.state
  const range=mag(sub(a.position_m,b.position_m)),relativeSpeed=mag(sub(a.velocity_m_s,b.velocity_m_s))
@@ -292,7 +434,8 @@ function assemble(setup:Setup,craft:Flight,station:Flight,previous:boolean,pose:
  }
  const met=objectives[setup.mission]??!!air?.landed
  const hardware=parts??condition(setup,undefined,a,a,pose,air,air)
- return {setup,craft,station,pose,air,hardware,skin:preview?undefined:outside(setup,a,pose,hardware,prior),ground:preview?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
+ const remote=preview||aboveSite(setup,air)
+ return {setup,craft,station,pose,air,hardware,skin:remote?undefined:outside(setup,a,pose,hardware,prior),ground:remote?undefined:groundOf(setup,a),range,relativeSpeed,complete:previous||(!craft.impact&&!air?.failed&&!hardware.failed&&met)}
 }
 /** Height of the air, which only the home planet has. */
 let boundary=120000
@@ -413,12 +556,12 @@ function vacuumReading(air:Air,f:Flight,pose:Pose):Air{
 }
 
 /** Rocks and trunks in the way of a step that `air` measured. */
-function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[]){
+function strikes(setup:Setup,parts:Hardware|undefined,from:State,air:Air,pose:Pose,turned:Pose,mass_kg:number,felled:Felled[]=[],nearby=trees){
  const world=worldFor(setup),e=air.environment
  if(!world||!e||world.theme==='ocean')return
  const frame=airframeOf(setup.hull)
  return collide({world,over_m:mag(air.state.position_m)-RADIUS-(air.ground_m??0),reach_m:reachOf(frame),from,to:air.state,pose,turned,
-  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees,felled})
+  mass_kg,inertia_kg_m2:inertia(mass_kg),lost:gone(parts),parts:partsText(setup.hull),trees:nearby,felled})
 }
 /** Pieces of a ring in the way of a step. */
 function icy(setup:Setup,parts:Hardware|undefined,from:State,to:State,pose:Pose,turned:Pose,mass_kg:number,loosened?:Loosened){
@@ -441,7 +584,7 @@ function install({key,city,roads}:Packet){
  if(city)try{lay_city(key,city)}catch{/* Unsupported charts are rebuilt on demand. */}
  if(roads)lay_roads(key,roads)
 }
-function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<Promise<void>,Tick> {
+function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=false):Generator<Promise<void>,Tick> {
  const q={...command}
  if(command.instruments!==undefined&&!validInstrument(command.instruments))throw Error('Invalid flight controls')
  const instant=command.instruments??{}
@@ -452,7 +595,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<
  let setup=t.setup
  const fit=equipment(setup.vehicle)
  const {mainN,liftN,trimN,trimExhaust}=fit.engines
- if(t.hardware?.failed||t.air?.landed||t.air?.crashed||t.air?.failed||craft.impact)return t
+ if(t.hardware?.failed||t.air?.landed&&!departing||t.air?.crashed||t.air?.failed||craft.impact)return t
  if(!Number.isFinite(q.dt)||q.dt<0||q.dt>120||q.dt>0&&q.dt<1e-9||
    !Number.isFinite(q.throttle)||q.throttle<0||q.throttle>1||
    !Array.isArray(q.axes)||q.axes.length!==3||!q.axes.every(v=>Number.isFinite(v)&&Math.abs(v)<=1)||
@@ -464,22 +607,28 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<
  do{
   const previous=turn,initial=next.state,reading=air
   const seated=reseat(setup,initial,next.altitude_m,air?.ground_m===undefined?undefined:next.altitude_m-air.ground_m)
-  if(!preview&&seated!==setup){
-    // Pause only at an actual crossing, before the first atmosphere or
-    // contact query. Resume the same physical interval without replaying
-    // any actuator input, even when one long coast crosses several charts.
-    const survey=incoming.take(seated,setup)
-    if(survey)yield survey.then(install)
+  q.throttle=command.throttle*(parts?.thrust_fraction??1)
+  const safe=vacuumTime(seated,next,q.throttle)
+  const column=safe===0 || (safe<left && safe<=.25)
+  const first=aboveSite(setup,air)
+  if(!preview&&(first?column:seated!==setup)){
+    // Entry can take several 20 ms pieces in the column before air is
+    // recorded. Resolve the current city just once, even on the same chart
+    // as the original orbit. Ordinary chart crossings keep their old path.
+    const site=first&&roadSite(worldFor(seated))
+    const key=site?JSON.stringify(site):''
+    if(!first||key!==looked){
+      const survey=incoming.take(seated,first?undefined:setup)
+      if(survey)yield survey.then(install)
+      if(first)looked=key
+    }
   }
   if(felled&&seated!==setup)felled=felledOn(setup.place,seated.place,felled)
   setup=seated
-  q.throttle=command.throttle*(parts?.thrust_fraction??1)
   q.axes=command.axes
   q.assist=command.assist
   const settings=instant.settings??systems?.switches
   const enabled=settings?.rcs??true
-  const safe=vacuumTime(setup,next,q.throttle)
-  const column=safe===0 || (safe<left && safe<=.25)
   const pressure=!column?0:air?.dynamic_pressure_pa??0
   const mass=dryOf(setup,parts)+initial.fuel_kg
   const gone=PODS[setup.pod].dry-dryOf(setup,parts)
@@ -538,6 +687,10 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<
   const requested=control?.trim??zero
   const trim=dt&&mag(requested)>0?scale(requested,Math.min(1,turn.rcs_kg*trimExhaust/(mag(requested)*dt))):zero
   const kit=setup.vehicle&&systems?support(setup.vehicle,middle,systems,trim,control?.vanes):undefined
+  // Rust stops at contact, including at the very start of an interval.
+  // Unload the feet by 0.003 mm for the first powered interval only.
+  // Neither position nor vertical speed gets a free upward correction.
+  if(departing&&kit&&kit.ventral>0){kit.extension=.999;departing=false}
   if(column){
    const before=next.state
    // A forecast holds its heading with the surfaces at rest.
@@ -620,6 +773,28 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false):Generator<
  const result:Tick={...assemble(setup,next,synced,t.complete,turn,air,parts,t.skin,preview),...felled?{felled}:{},...loosened?{loosened}:{}}
  return systems?{...result,systems,actuators,mainImpulse}:result
 }
+function* depart(t:Tick):Generator<Promise<void>,Tick>{
+ if(!canDepart(t)||!t.air||!t.systems||t.setup.vehicle!=='kestrel')
+   throw Error('Departure requires a powered Kestrel on dry ground with its gear locked down.')
+ // A landed tick records velocity at first contact. Once parked, the hull
+ // is at rest on the rotating surface. Keep the actual position, attitude,
+ // fuel, damage and thermal state, including for a restored touchdown.
+ const {setup,craft,hardware}=t
+ const state={...craft.state,velocity_m_s:cross([0,0,spin],craft.state.position_m)}
+ const pose={...t.pose,omega_rad_s:zero,jets:zero}
+ const systems=installed('kestrel',true,true)
+ systems.switches.lights=t.systems.switches.lights
+ const air=atmosphere(setup,state,body(pose).nose,0,0,t.air,undefined,support('kestrel',pose,systems),hardware)
+ if(!air.landed||!air.environment||air.environment.water||air.environment.obstruction)
+   throw Error('The current landing site does not support a safe departure.')
+ const rest={...t,air,pose,systems,craft:{...craft,state}}
+ const climb=yield* pilot(rest,{kind:'pilot',dt:.4,axes:zero,throttle:0,assist:true,samples:true,instruments:{vertical:1}},undefined,false,true)
+ const up=climb.air
+ if(!up||up.landed||up.failed||up.crashed||climb.hardware?.failed||up.vertical_m_s<=0||
+    climb.craft.state.fuel_kg<=0||climb.craft.altitude_m<=craft.altitude_m)
+   throw Error('Insufficient lift or clearance for departure.')
+ return climb
+}
 // An avionics command is not a simulation step. In particular it cannot
 // spend fuel or advance the undercarriage on a paused or restored save.
 function configure(t:Tick,command:Extract<Request,{kind:'systems'}>):Tick{
@@ -662,17 +837,17 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
  if(q.kind==='plan'&&q.snapshot){
    // Only the separate trial worker should lay forecasts in WASM. A
    // preview on the live worker must not replace an inbound pilot survey.
-   if(!now&&(q.spec.scope==='local'||q.spec.path)){
+   if(!now&&!aboveSite(q.snapshot.setup,q.snapshot.air)&&(q.spec.scope==='local'||q.spec.path)){
      const packet=await incoming.trial(q.snapshot)
      if(packet)install(packet)
    }
    return predict(q.snapshot,q.spec,q.revision)
  }
  if(q.kind==='setup'){
-   const {craft,range}=make(q.setup)
+   const {craft,range}=await make(q.setup)
    return {kind:'forecast',craft,range}
  }
- if(q.kind==='reset')now=make(q.setup)
+ if(q.kind==='reset')now=await make(q.setup)
  else if(q.kind==='restore'){
    if(!validSave(q.save))throw Error('Invalid flight checkpoint')
    const {station,complete,air,mission}=q.save
@@ -683,7 +858,7 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
      const survey=incoming.take(reseat(setup,q.save.craft,0))
      if(survey)install(await survey)
    }
-   if(setup.stand&&worldFor(setup)?.port)checkArrival(setup)
+   if(setup.stand&&!aboveSite(setup,air)&&worldFor(setup)?.port)checkArrival(setup)
    const pose=q.save.pose??worldPose(setup,q.save.craft,MISSIONS[mission].aim==='radial-out',mission==='entry'||!!worldFor(setup))
    const craft=settle(setup,q.save.craft,pose,air,q.save.vehicle&&q.save.systems?support(q.save.vehicle,pose,q.save.systems):undefined)
    const restored=solve(setup,craft,0,0,'prograde',192,(air?.thermal.coating_kg??setup.shield??0)-PODS[setup.pod].dry*(q.save.hardware?.shed??0))
@@ -702,8 +877,8 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
    if(!now)throw Error('Start a flight first')
    if(q.kind==='plan')return predict(now,q.spec,q.revision)
    if(q.kind==='systems')now=configure(now,q)
-   else if(q.kind==='pilot'){
-     const flight=pilot(now,q)
+   else if(q.kind==='pilot'||q.kind==='depart'){
+     const flight=q.kind==='depart'?depart(now):pilot(now,q)
      let step=flight.next()
      while(!step.done){await step.value;step=flight.next()}
      now=step.value
@@ -721,6 +896,7 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
      now=future
    }
  }
+ if(aboveSite(now.setup,now.air))return {kind:'tick',tick:now}
  now.haven=havenOf(now,q.kind==='reset'||q.kind==='restore')
  return {kind:'tick',tick:now,roads:newRoads(now.setup)}
 }
@@ -729,7 +905,12 @@ async function apply(q:Exclude<Request,{kind:'trees'}>):Promise<Reply> {
 async function roadsFor(q:Exclude<Request,{kind:'trees'}>){
  const setup=q.kind==='reset'?q.setup:q.kind==='restore'?q.save:undefined
  if(!setup)return ready
+ if(q.kind==='reset'&&setup.start!==undefined&&(!validStart(setup)||setup.stand!==undefined&&!selectedStand(setup)))return ready
  incoming.reset()
+ if(aboveSite(setup,q.kind==='restore'?q.save.air:undefined)){
+   looked=paved=''
+   return ready
+ }
  const world=roadSite(worldFor(setup)),key=world?JSON.stringify(world):''
  if(!world||key===looked&&(paved===key||paved==='near'+key)){looked=key;return ready}
  const [packet]=await Promise.all([incoming.take(setup),ready])
@@ -745,7 +926,7 @@ self.onmessage=({data:q}:MessageEvent<Request|{kind:'cancel-load'}>)=>{
    const reply=await apply(q)
    if(reply.kind==='tick'&&reply.roads)void storeRoads(reply.roads.world,reply.roads.numbers)
    self.postMessage(reply)
-   if(reply.kind==='tick'){
+   if(reply.kind==='tick'&&!aboveSite(reply.tick.setup,reply.tick.air)){
      watchAhead()
      void incoming.watch(reply.tick)
    }

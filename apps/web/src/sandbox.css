@@ -26,7 +26,7 @@ b,strong {font-weight:500}
  --scope:max(clamp(184px,15.4vw,336px),min(11.5rem,28vw));
  position:relative;isolation:isolate;user-select:none;font:.8125rem/1.35 var(--mono);
 }
-#space,.hud,.shade,#plot,#wake,.damage,.picker,.loading,.fault{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#space,.hud,.shade,#plot,#wake,.damage,.loading,.fault{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #space{display:block;touch-action:none;outline:none;pointer-events:auto;cursor:grab}
 #space:active {cursor:grabbing}
 #space[data-state=lost]{opacity:.36}
@@ -199,23 +199,11 @@ b,strong {font-weight:500}
 .outcome span {font-size:.9375rem}
 .notice{display:flex;align-items:center;gap:9px;white-space:nowrap;left:50%;top:17%;translate:-50%;color:var(--warm)}
 .notice:is([data-kind=saved],[data-kind=complete],[data-kind=goal]) {color:var(--ice)}
-.picker,.fault,.loading {display:grid;place-items:center;background:#010a12bd;z-index:8;backdrop-filter:blur(10px);pointer-events:auto}
+.fault,.loading {display:grid;place-items:center;background:#010a12bd;z-index:8;backdrop-filter:blur(10px);pointer-events:auto}
 .loading {background:#01070d}
 .loading svg {color:var(--ice);width:39px;height:39px;stroke-width:1;animation:rotate 2s linear infinite}
 @keyframes rotate {to {rotate:360deg}}
 .fault{place-content:center;gap:16px;color:var(--warm)}
-.flights{display:grid;grid-auto-rows:minmax(0,1fr);width:min(90vw,154vh,1680px);height:min(52vw,86vh,955px);gap:4px}
-.flight-strip{display:flex;gap:4px;min-height:0}
-.flight-tile{position:relative;min-width:0;min-height:0;flex:1}
-.flight-tile .reroll{position:absolute;right:6px;top:6px;opacity:0;filter:drop-shadow(0 1px 4px #000);transition:opacity .16s}
-.flight-tile:hover .reroll,.flight-tile:focus-within .reroll{opacity:1}
-.choice{position:relative;display:block;width:100%;height:100%;overflow:hidden;background:#101f2c;outline:1px solid transparent;outline-offset:-1px}
-.choice.on,.choice:hover,.choice:focus-visible{outline:1px solid var(--ice);outline-offset:-1px}
-.choice img {display:block;object-fit:cover;width:100%;height:100%;opacity:.72;transition:opacity .28s,transform .45s}
-.choice:hover img,.choice:focus-visible img,.choice.on img{opacity:1;transform:scale(1.035)}
-.choice span,.choice>svg {position:absolute;filter:drop-shadow(0 1px 4px black);bottom:11px;left:14px;}
-.choice span svg {width:19px;stroke-width:1.5}
-.choice>svg{left:auto;bottom:16px;right:12px;color:var(--ice)}
 
 /* The source stays interactive at 1:1 in the near view. Its only visible
    copy is the perspective-correct material on the physical console. */
@@ -273,7 +261,6 @@ b,strong {font-weight:500}
 /* The world itself keeps moving while time runs, and stops with Pause. */
 @media (prefers-reduced-motion:reduce) {
   *,:before,:after{animation:none!important;transition:none!important}
-  .choice img{transform:none!important}
   .loading{align-content:center;gap:14px}
   .loading:after{content:'Loading'}
 }
@@ -281,7 +268,7 @@ b,strong {font-weight:500}
 /* The two settings below put a plain surface behind everything that is
    written over the flight camera, and never rely on a colour alone. */
 @media (prefers-contrast:more) or (forced-colors:active) {
-  .dock,.instruments,.utilities,.altimeter,.guidance,.controls,.sequence,.speed,.tgt-text,.arm button b,.notice,.outcome,.yard,.study-read,.entry-data,.record,.picker,.fault,.loading{background:var(--sheet)}
+  .dock,.instruments,.utilities,.altimeter,.guidance,.controls,.sequence,.speed,.tgt-text,.arm button b,.notice,.outcome,.yard,.study-read,.entry-data,.record,.fault,.loading{background:var(--sheet)}
   .dock,.instruments,.altimeter,.notice,.outcome{padding-inline:8px}
   .notice,.outcome{padding-block:6px}
   .controls{padding:6px 8px}
@@ -291,11 +278,6 @@ b,strong {font-weight:500}
   .guidance,.tgt-text em{opacity:1}
   .bearing{opacity:clamp(0,1 - var(--panel)*1.55,1)}
   button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline-width:3px;outline-offset:1px}
-  .choice span{background:var(--sheet);padding:4px;bottom:6px;left:6px;display:grid}
-  .choice>svg{background:var(--sheet);padding:3px;width:22px;height:22px}
-  .choice img{opacity:1}
-  .choice.on,.choice:hover,.choice:focus-visible{outline-width:4px;outline-offset:-4px}
-  .flight-tile .reroll{opacity:1;background:var(--sheet)}
   .caution:before{content:'!';font-weight:700}
 }
 @media (prefers-contrast:more) {
@@ -316,7 +298,7 @@ b,strong {font-weight:500}
   .slider{appearance:auto}
   .slider::-webkit-slider-thumb{appearance:auto}
   .key:after{display:none}
-  .sequence>span svg,.sequence .key svg,.choice>svg,.loading svg{color:inherit}
+  .sequence>span svg,.sequence .key svg,.loading svg{color:inherit}
   .key.on,.key.on:not(:disabled):hover,.valve.live,.valve.live:hover{forced-color-adjust:none;color:HighlightText;background:Highlight}
   .valve.live svg{fill:none}
   /* Marks on the picture keep their own light colours, like the picture. */
@@ -325,5 +307,11 @@ b,strong {font-weight:500}
   .origin{color:#fff}
   .tgt-brackets,.edge-tip{color:#bdfaff}
   .trace{background:#061116;forced-color-adjust:none}
-  .choice.on{outline-color:Highlight}
 }
+.outcome .depart {display:flex;align-items:center;gap:6px;min-height:36px;border-radius:6px;background:var(--ice);color:var(--ink);padding:0 12px;white-space:nowrap}
+.dock .choose {gap:7px;font-family:'Inter Variable',system-ui,sans-serif;padding:0 5px}
+.dock .choose svg {width:19px}
+.fault button {min-height:40px;padding:8px 16px;border:1px solid currentColor;border-radius:6px}
+.fault {text-align:center;padding:12px}
+.loading .return-world {position:absolute;top:var(--cap);left:var(--edge);padding:10px;color:#b8dce8}
+@media(max-width:740px){.dock .choose span {display:none}}

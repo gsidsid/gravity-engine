@@ -7,6 +7,7 @@ import {elevon,rudder,skinNames,type Frost,type Loads} from './airframe.ts'
 import {approaches,orbitsGlobe,siteFor,validWorld,worldFor,type Environment,type Place} from './worlds.ts'
 import type {RoadPlan} from './roadPlan.ts'
 import type {Trees} from './trees.ts'
+import {homeSeed} from './home.ts'
 import {bodyOf} from './body.ts'
 import rings from '../../../../../worlds/rings.json' with {type:'json'}
 export type Triple=[number,number,number]
@@ -43,7 +44,28 @@ export type Pose={attitude_xyzw:Quat,omega_rad_s:Triple,rcs_kg:number,jets:Tripl
 export type Thermal={skin_k:number,core_k:number,coating_kg:number}
 export type Air={state:State,thermal:Thermal,heat_w:number,dynamic_pressure_pa:number,airspeed_m_s:number,
  vertical_m_s:number,horizontal_m_s:number,thrust_n:number,failed:boolean,landed:boolean,crashed:boolean,ground_m?:number,support_m?:number,ventral_n?:number,tilt_deg?:number,on_pad?:boolean,environment?:Environment,airframe?:Loads}
-export type Setup={mission:Mission,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,day?:number,height?:number,pod:Pod,fuel:number,shield?:number}
+export type Start='air'|'landed'|'orbit'
+export type Setup={mission:Mission,start?:Start,startPlace?:Place,noon?:number,weather?:number,heading?:number,vehicle?:Vehicle,stand?:string,hull?:HullShape,seed?:number,place?:Place,globe?:true,day?:number,height?:number,pod:Pod,fuel:number,shield?:number}
+/** Placement in normal play always addresses the same physical planet. */
+export const heightRange={landed:[0,0],air:[10,20_000],orbit:[125_000,500_000]} as const
+export function validStart(s:Setup){
+ const {height,start,mission,heading}=s
+ if(s.weather!==undefined&&(!s.globe||!Number.isInteger(s.weather)||s.weather<0||s.weather>100))return false
+ if(s.noon!==undefined&&(!s.globe||!Number.isInteger(s.noon)||s.noon< -180e6||s.noon>=180e6))return false
+ if(s.startPlace!==undefined&&(!start||start==='orbit'||!validWorld({...s,place:s.startPlace})))return false
+ if(heading!==undefined&&(!start||start==='orbit'||!Number.isFinite(heading)||heading<0||heading>=360))return false
+ if(start===undefined)return height===undefined||Number.isFinite(height)&&height>=0&&height<=20_000
+ if(typeof start!=='string'||!Object.hasOwn(heightRange,start)||!s.globe||s.seed!==homeSeed||
+    !s.place||!validWorld(s)||!siteFor(mission)||s.vehicle!==undefined&&s.vehicle!=='kestrel')return false
+ const [low,high]=heightRange[start]
+ return height!==undefined&&Number.isFinite(height)&&height>=low&&height<=high
+}
+export function canDepart(t:Tick){
+ const a=t.air
+ return t.setup.globe===true&&t.setup.vehicle==='kestrel'&&t.systems?.gear===1&&!!a?.landed&&
+  !a.failed&&!a.crashed&&!!a.environment&&!a.environment.water&&!a.environment.obstruction&&
+  !t.hardware?.failed&&t.craft.state.fuel_kg>0
+}
 /** Outside of the ship, one entry for each name in `skinNames`. */
 export type Skin={
  time_s:number,stagnation_w_m2:number,recovery_k:number,
@@ -100,7 +122,7 @@ export type Request={kind:'step',dt:number,aim:Aim,throttle:number,samples:boole
  {kind:'systems',settings?:Switches,stand?:string|null}|
  /** Has no reply. */
  {kind:'trees'}&Trees|
- {kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
+ {kind:'depart'}|{kind:'reset',setup:Setup}|{kind:'restore',save:Save}|
  {kind:'preview',aim:Aim,throttle:number,dt:number}|{kind:'setup',setup:Setup}|
  {kind:'plan',spec:NodeSpec,revision:number,snapshot?:Tick}
 // haven is null if no ground in reach is level. It is absent in fast or high flight.
@@ -121,8 +143,8 @@ export function saveFrame(t:Tick):Save{
  return {...t.setup,version:1,...t.systems?{systems:t.systems}:{},craft:t.craft.state,station:t.station.state,complete:t.complete,pose:t.pose,...t.hardware?{hardware:t.hardware}:{},...t.air?{air:t.air}:{},...t.skin?{skin:t.skin}:{},...t.felled?{felled:t.felled}:{},...t.loosened?{loosened:t.loosened}:{}}
 }
 /** The flight that a save belongs to, without its state. */
-export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}:Save):Setup{
- const all:Setup={mission,vehicle,stand,hull,seed,place,globe,day,height,pod,fuel,shield}
+export function setupOf({mission,vehicle,stand,hull,seed,place,globe,day,height,start,startPlace,noon,weather,heading,pod,fuel,shield}:Save):Setup{
+ const all:Setup={mission,vehicle,stand,hull,seed,place,globe,day,height,start,startPlace,noon,weather,heading,pod,fuel,shield}
  return Object.fromEntries(Object.entries(all).filter(([,v])=>v!==undefined)) as Setup
 }
 export function clock(t:number) {
@@ -190,10 +212,11 @@ export function validSave(data:unknown):data is Save{
    within(f.speed_m_s,1e5)&&within(f.time_s,s.craft?.time_s))))return false
  if(s.loosened!==undefined&&(s.mission!=='rings'||!s.loosened||typeof s.loosened.text!=='string'||
   s.loosened.text.length>1e6||!within(s.loosened.turn,2**32)))return false
- if(typeof s.mission!=='string'||!validWorld(s)||!validHull(s.hull))return false
+ if(typeof s.mission!=='string'||!validWorld(s)||!validStart(s)||!validHull(s.hull))return false
  if(s.stand!==undefined){
    // Away from its port a ship flies over open land, and keeps its stand.
-   const world=worldFor({...s,place:s.globe?siteFor(s.mission)?.place:undefined})
+   const here=worldFor(s)
+   const world=here?.port?here:worldFor({...s,place:s.globe?siteFor(s.mission)?.place:undefined})
    if(!world?.port||!hasStand(world.theme,s.stand))return false
  }
  return s.version===1&&typeof s.pod==='string'&&Object.hasOwn(MISSIONS,s.mission)&&Object.hasOwn(PODS,s.pod)&&
