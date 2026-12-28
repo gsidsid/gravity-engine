@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Track launch completion and identify the work of updating a moving landscape (${{ github.run_number }})
+run-name: Test the cost of real depth passes and draw ordering at the same flight poses (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -16,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        course: [dune,empty,city,region,forest]
+        course: [depth,ordering,empty,parts]
     env:
-      LABEL: begin-${{ matrix.course }}
+      LABEL: occlusion-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -48,30 +48,36 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{cold-launch,regions,ablate}.test.mjs
+          node --test scripts/flight-study/{ablate,regions,hidden-cost,depth-pass}.test.mjs
           bad=0
+          pose() {
+            local tag="$1" mode="$2" i="$3"
+            shift 3
+            echo "$tag"
+            node scripts/flight-study/hidden-cost.mjs "$dir" forest "$out/$tag" --mode "$mode" --at "$i" --channel chrome --settle --rounds 3 --timeout 395000 "$@" || bad=1
+          }
           case "$COURSE" in
-            region|empty)
-              node scripts/flight-study/regions-source.mjs "$dir"
-              arms=stock,plants,lawn,woods,clumps,contact,tiles,stock
-              if [ "$COURSE" = empty ];then arms=blank,plants-blank,lawn-blank,woods-blank,clumps-blank,contact-blank,tiles-blank,blank;fi
+            depth)
+              pose crossing timed 60 --prepass ground
+              pose near zoom 60 --prepass ground
+              pose far zoom 30 --prepass ground
+              ;;
+            ordering)
+              pose tiles timed 60 --order tiles
+              pose far zoom 30 --order tiles
+              pose vegetation timed 60 --order foliage
+              pose mixed zoom 60 --order mixed
+              ;;
+            parts)
+              pose first timed 60 --prepass tiles
+              pose again timed 60 --prepass ground
+              pose contact timed 60 --prepass contact
+              ;;
+            empty)
               for order in forward backward;do
                 opt=--regions
                 if [ "$order" = backward ];then opt="--regions --reverse";fi
-                node scripts/flight-study/ablate.mjs "$dir" forest "$out/$order" --channel chrome $opt --steps 60 --warm 18 --timeout 590 --arms "$arms" || bad=1
-              done
-              ;;
-            *)
-              for tag in passive cold first again;do
-                opt=--mode
-                case "$tag" in
-                  passive|again) opt="--mode passive" ;;
-                  cold) opt="--mode cold" ;;
-                  first) opt="--mode strict --from 1 --to 2" ;;
-                esac
-                echo "$tag"
-                DEBUG=pw:browser node scripts/flight-study/cold-launch.mjs "$dir" "$COURSE" "$out/$tag" --channel chrome --timeout 410 $opt 2>"$RUNNER_TEMP/$tag.log" || bad=1
-                grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE|device.*lost' "$RUNNER_TEMP/$tag.log" | cut -c1-425|tail -53 > "$out/$tag.err" || true
+                node scripts/flight-study/ablate.mjs "$dir" forest "$out/$order" --channel chrome $opt --steps 60 --warm 24 --timeout 620 --arms blank,plants-blank,lawn-blank,woods-blank,clumps-blank,contact-blank,tiles-blank,blank || bad=1
               done
               ;;
           esac

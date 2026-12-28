@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { estimate,source } from './hidden-cost.mjs'
-import { compareSurfaces } from './hidden-page.mjs'
+import { compareSurfaces,hiddenPage,orderPlan,tileNear } from './hidden-page.mjs'
 
 const surface=()=>[new Float32Array(12),...Array.from({length:4},()=>new Uint8Array(12))]
 test('all four attachments and packed depth are bitwise gates, counting whole pixels',()=>{
@@ -43,6 +43,101 @@ test('no estimate after a single mismatch, missing sample or empty control',()=>
     tamper(r)
     assert.throws(()=>estimate(r))
   }
+})
+test('tile ranges use world chart extents and local terrain floor, including inside and below the box',()=>{
+  const bounds={terrainFloor:14,boundingBox:{minimumWorld:{x:-110,y:-4000,z:10},maximumWorld:{x:-100,y:30,z:12}}}
+  assert.equal(tileNear({x:-105,y:20,z:11},bounds),0)
+  assert.equal(tileNear({x:-97,y:10,z:11},bounds),5)
+  assert.equal(tileNear({x:-105,y:33,z:8},bounds),Math.hypot(3,2))
+  assert.throws(()=>tileNear({x:0,y:0,z:0},{boundingBox:bounds.boundingBox}),/GroundBounds/)
+})
+test('stable near ordering retains painter ties, contact slot, and separate canopy and vegetation policies',()=>{
+  const stock=[{id:2,kind:'canopy'},{id:4,kind:'foliage'},{id:5,kind:'tile',near:22},
+    {id:1,kind:'contact'},{id:3,kind:'tile',near:9},{id:0,kind:'tile',near:9},{id:6,kind:'fixed'}]
+  assert.deepEqual(orderPlan('tiles',stock),[2,4,3,1,0,5,6])
+  assert.deepEqual(orderPlan('canopy',stock),[4,5,1,3,0,2,6])
+  assert.deepEqual(orderPlan('foliage',stock),[5,1,3,0,2,4,6])
+  assert.deepEqual(orderPlan('mixed',stock),[3,1,0,5,2,4,6])
+  assert.deepEqual(stock.map(p=>p.id),[2,4,5,1,3,0,6])
+  assert.throws(()=>orderPlan('canopy',stock.slice(1)),/vegetation/)
+  assert.throws(()=>orderPlan('tiles',stock.slice(0,2)),/tile/)
+})
+
+// Mock the two real queues with three indistinguishable draw calls. Force
+// in-place sorting and a stock tie, so failing to reset between arms shows up.
+function replay({order,prepass=false,ignoreOrder=false}={}){
+  const main={},camera={globalPosition:{x:0,y:0,z:0}}
+  const lumen={drawing:true,wide:false,targets:{main,w:2,h:1}}
+  let tick=0,depthClears=0,prepasses=0,prepared=0
+  const visits=[]
+  const gl={
+    COLOR_ATTACHMENT0:10,FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE:1,FLOAT:11,UNSIGNED_NORMALIZED:12,
+    DEPTH_TEST:2,LEQUAL:3,DEPTH:4,DEPTH_FUNC:5,VIEWPORT:6,DRAW_FRAMEBUFFER_BINDING:7,READ_FRAMEBUFFER_BINDING:8,
+    getParameter(k){return ({5:3,6:[0,0,2,1],7:main,8:main})[k]},
+    getFramebufferAttachmentParameter(_,a,k){return k===1?(a===10?11:12):(a===10?16:8)},
+    isEnabled:k=>k===2,isContextLost:()=>false,getError:()=>0,drawBuffers(){},colorMask(){},depthMask(){},depthRange(){},
+    clearBufferfv(k){if(k===4)depthClears++},readBuffer(){},readPixels(...args){args.at(-1)[3]=1},
+    drawElements(){tick++},useProgram(){},
+  }
+  const engine={_gl:gl,_currentEffect:{defines:'#define TILED'},_currentRenderTarget:main,
+    stopRenderLoop(){},wipeCaches(){},setColorWrite(){},applyStates(){}}
+  const part=x=>({
+    getMesh:()=>({name:'Ground 0:'+x+':0',getBoundingInfo:()=>({terrainFloor:-1,
+      boundingBox:{minimumWorld:{x,z:0},maximumWorld:{x:x+1,y:0,z:1}}})}),
+    render(){lumen.wide=true;gl.drawElements(4,6,2,0);visits.at(-1).push(x)},
+  })
+  const group={render(){},_opaqueSubMeshes:{length:2,data:[part(10),part(2)]},_alphaTestSubMeshes:{length:1,data:[part(1)]},
+    _depthOnlySubMeshes:{length:0},_opaqueSortCompareFn:()=>0,
+    _renderOpaque(q){
+      visits.push([])
+      gl.depthMask(true)
+      if(!ignoreOrder)q.data.sort(this._opaqueSortCompareFn)
+      for(const item of q.data)item.render()
+    },
+    _renderAlphaTest(q){q.data[0].render()},
+  }
+  const scene={activeCamera:camera,renderingManager:{getRenderingGroup:()=>group},getEngine:()=>engine,
+    clearColor:{r:0,g:0,b:0},resetCachedMaterial(){},render(){group.render()}}
+  const window={__afterFlightFrame(){},__routeLog:{frames:[{}]}}
+  if(prepass)window.__terrainDepth=({gl})=>{
+    prepared++
+    return ()=>{prepasses++;gl.drawElements(4,3,2,0)}
+  }
+  const pack=()=>out=>new Float32Array(out.buffer).set([.3,.4])
+  runInNewContext('('+hiddenPage.toString()+')({site:"forest",rounds:1,order,at:1},pack,compareSurfaces,orderPlan,tileNear)',
+    {window,performance:{now:()=>tick},pack,compareSurfaces,orderPlan,tileNear,order})
+  window.__afterFlightFrame({scene,camera,lumen,canvas:{dataset:{state:'ready'}}})
+  scene.render()
+  return {report:window.__hidden,visits,depthClears,prepasses,prepared}
+}
+test('measured order changes opaque visits only, clears both arms and rejects ignored or forged permutations',()=>{
+  const {report,visits,depthClears}=replay({order:'tiles'})
+  assert.equal(report.exact,true,report.errors.join())
+  const a=[10,2,1],b=[2,10,1]
+  assert.deepEqual(visits,[a,a,b,a,b,b,a])
+  assert.equal(depthClears,6)
+  assert.equal(estimate(report).meanOrderedMs,3)
+  assert.match(replay({order:'tiles',ignoreOrder:true}).report.errors.join(),/Draw stream changed/)
+  for(const tamper of [
+    r=>r.ordering.trial.reverse(),r=>r.ordering.movedDraws=0,r=>r.ordering.stock[0].near=0,
+    r=>r.ordering.stock[0].calls++,r=>r.samples[1].parts--,r=>r.samples[5].differing[3]++,
+    r=>r.samples[3].arm='primed',r=>r.samples[1].mismatch=1,
+  ]){
+    const r=structuredClone(report)
+    tamper(r)
+    assert.throws(()=>estimate(r))
+  }
+})
+test('measured prepass draws cost time, start from clear depth and stay outside ordinary draw signatures',()=>{
+  const {report,prepasses,prepared,depthClears}=replay({prepass:true})
+  assert.equal(report.exact,true,report.errors.join())
+  assert.equal(prepared,1)
+  assert.equal(prepasses,3)
+  assert.equal(depthClears,6)
+  assert.equal(report.calls,3)
+  assert.equal(estimate(report).meanSavedMs,-1)
+  assert.equal(replay().depthClears,3)
+  assert.match(replay({order:'tiles',prepass:true}).report.errors.join(),/combine/)
 })
 test('serialized routes intercept only the selected main pose and fail closed on unexpected queue types',()=>{
   for(const [site,lowStreet] of [['city',false],['city',true],['forest',false],['dune',false]]){

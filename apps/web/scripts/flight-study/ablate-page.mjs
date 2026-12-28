@@ -195,7 +195,10 @@ export function recordCuts(arms) {
       gl.viewport=pin?remember:viewport
     }
     begin=log=>{
-      const key=arms[log.sequence]
+      // A blank diagnostic can present hundreds of empty frames while the
+      // terrain workers are still preparing the start. Keep the real draws
+      // through the final warm turn. Frame zero starts the measured arm.
+      const key=window.__regions&&log.startup&&!log.startup.warm?'stock':arms[log.sequence]
       if(key!==arm)configure(key)
       isolate?.launch(log)
       stage=''

@@ -82,10 +82,47 @@ export function compareSurfaces(original,sample){
   })
 }
 
+// Use the camera in the same translated chart as the world tile bounds. The
+// Babylon box alone uses the maximum curvature drop over the whole planet.
+export function tileNear(eye,bounds){
+  const {minimumWorld:a,maximumWorld:b}=bounds.boundingBox
+  const low=bounds.terrainFloor
+  if(!(a.x<=b.x&&low<=b.y&&a.z<=b.z))throw Error('Missing or inverted GroundBounds')
+  const near=Math.hypot(Math.max(a.x-eye.x,eye.x-b.x,0),
+    Math.max(low-eye.y,eye.y-b.y,0),Math.max(a.z-eye.z,eye.z-b.z,0))
+  if(!Number.isFinite(near))throw Error('Invalid tile distance')
+  return near
+}
+
+// Stock already groups plants ahead of expensive terrain. Reverse that one
+// decision as a separate treatment to test rejection by hills. Preserve the
+// relative order of all remaining draws, including contact versus tiles.
+export function orderPlan(order,stock){
+  if(!['tiles','canopy','foliage','mixed'].includes(order))throw Error('Unknown order')
+  const tiles=stock.filter(p=>p.kind==='tile')
+  if(!tiles.length||tiles.some(p=>!Number.isFinite(p.near)))throw Error('Missing tile ranges')
+  let ranked=stock
+  if(order==='tiles'||order==='mixed'){
+    // Stable ties fall back to *observed* stock order, including painter keys.
+    tiles.sort((a,b)=>a.near-b.near)
+    let index=0
+    ranked=stock.map(p=>p.kind==='tile'?tiles[index++]:p)
+  }
+  if(order!=='tiles'){
+    const plant=p=>p.kind==='canopy'||(order!=='canopy'&&p.kind==='foliage')
+    const plants=ranked.filter(plant)
+    if(!plants.length)throw Error('No eligible vegetation')
+    ranked=ranked.filter(p=>!plant(p))
+    const last=ranked.findLastIndex(p=>p.kind==='tile'||p.kind==='contact')
+    ranked.splice(last+1,0,...plants)
+  }
+  return ranked.map(p=>p.id)
+}
+
 // At the selected pose only, run the main camera's real rendering group.
 // Neither material uploads nor any other mutated state escape this page.
 // Nothing follows the experiment except the fixture's route telemetry.
-export function hiddenPage({at,rounds,site},depthReader,compareSurfaces){
+export function hiddenPage({at,rounds,site,order},depthReader,compareSurfaces,orderPlan,tileNear){
   const report=window.__hidden={at,rounds,samples:[],errors:[]}
   const check=(ok,s)=>{if(!ok)throw Error(s)}
   const stop={}
@@ -172,6 +209,71 @@ export function hiddenPage({at,rounds,site},depthReader,compareSurfaces){
     // programs, draw arguments, depth state and MRT widths in submission order.
     const ids=new Map(),families={},signature=[]
     let tracking=false,reference=true,count=0,mismatch=-1
+    let stream=signature,owner=-1,cursor=0,resetOrder
+    if(order){
+      check(typeof window.__terrainDepth!=='function','Cannot combine order and prepass')
+      report.order=order
+      const queues=[group._opaqueSubMeshes,group._alphaTestSubMeshes]
+      const input=queues.map(q=>q.data.slice(0,q.length)),parts=input.flat()
+      const opaque=input[0].length,stockCompare=group._opaqueSortCompareFn
+      check(typeof stockCompare==='function'&&new Set(parts).size===parts.length,'Ambiguous queue')
+      const sequence=[],rows=parts.map(()=>[])
+      let expected
+      // GL arguments alone cannot distinguish equal-sized tile draws. Attach
+      // each draw to its actual Babylon submesh, even for multi-draw parts.
+      parts.forEach((part,id)=>{
+        const render=part.render
+        part.render=function(...args){
+          if(!tracking)return render.apply(this,args)
+          if(reference)sequence.push(id)
+          else if(expected[cursor]!==id&&mismatch<0)mismatch=count
+          cursor++
+          const previous=owner
+          owner=id
+          try{return render.apply(this,args)}finally{owner=previous}
+        }
+      })
+      resetOrder=()=>{
+        check(sequence.length===parts.length&&new Set(sequence).size===parts.length&&
+          sequence.every((id,j)=>(id<opaque)===(j<opaque)),'Unexpected stock queue visits')
+        for(const row of signature)rows[row.at(-1)].push(row)
+        const eye=scene.activeCamera.globalPosition
+        const stock=sequence.map(id=>{
+          const mesh=parts[id].getMesh(),name=mesh.name,calls=rows[id].length
+          const entry={id,name,calls,kind:'fixed'}
+          if(id>=opaque||!calls||rows[id].some(r=>r[2]!==gl.LEQUAL||!r[3]||!r[4]||!r[5]))return entry
+          if(/^Ground -?\d+:-?\d+:-?\d+$/.test(name)){
+            entry.kind='tile'
+            entry.near=tileNear(eye,mesh.getBoundingInfo())
+          }else if(name==='Contact surface')entry.kind='contact'
+          else if(name==='Canopy')entry.kind='canopy'
+          else if(/^(Understory|Branch layers|Woods|Grown (trees|plants)|Spruce|Fir|Larch|Aspen|Juniper|Sagebrush|Lawn|Fallen wood|Dead wood|Distant dead wood|Meadow|Sward|Close tussocks|Grass blades|Wildflower colonies|Sedge and sage)\b/.test(name))entry.kind='foliage'
+          return entry
+        })
+        report.ordering={stock,eye:[eye.x,eye.y,eye.z]}
+        const trial=orderPlan(order,stock)
+        const movedDraws=stock.reduce((n,p,i)=>n+(trial[i]===p.id?0:p.calls),0)
+        Object.assign(report.ordering,{trial,movedDraws})
+        check(movedDraws>0,'Order treatment did not move any draws')
+        const ranks=new Map(trial.map((id,i)=>[parts[id],i]))
+        const orderedCompare=(a,b)=>ranks.get(a)-ranks.get(b)
+        const ordered=trial.flatMap(id=>rows[id])
+        check(sequence.flatMap(id=>rows[id]).every((r,i)=>r===signature[i]),'Nested draws')
+        return arm=>{
+          // Babylon sorts queue.data in place when length equals capacity.
+          // Restore the same unsorted input on both arms, including ties.
+          queues.forEach((q,i)=>{
+            const before=input[i],actual=new Set(q.data.slice(0,q.length))
+            check(q.length===before.length&&before.every(p=>actual.has(p)),'Queue changed')
+            for(let j=0;j<before.length;j++)q.data[j]=before[j]
+          })
+          group._opaqueSortCompareFn=arm==='ordered'?orderedCompare:stockCompare
+          expected=arm==='ordered'?trial:sequence
+          stream=arm==='ordered'?ordered:signature
+          cursor=0
+        }
+      }
+    }
     let program=gl.getParameter(gl.CURRENT_PROGRAM),depth=gl.getParameter(gl.DEPTH_FUNC)
     let test=gl.isEnabled(gl.DEPTH_TEST),write=gl.getParameter(gl.DEPTH_WRITEMASK)
     const tap=(name,observe)=>{
@@ -195,11 +297,15 @@ export function hiddenPage({at,rounds,site},depthReader,compareSurfaces){
         }
         const {id,label}=ids.get(program)
         const row=[name,id,depth,test,write,lumen.wide,...args]
+        if(order){
+          check(owner>=0,'Draw outside submesh')
+          row.push(owner)
+        }
         if(reference){
           signature.push(row)
           families[label]=(families[label]||0)+1
         }else{
-          const expected=signature[count]
+          const expected=stream[count]
           if(mismatch<0&&(!expected||row.length!==expected.length||row.some((v,j)=>v!==expected[j])))mismatch=count
         }
         count++
@@ -221,27 +327,39 @@ export function hiddenPage({at,rounds,site},depthReader,compareSurfaces){
     draw()
     tracking=reference=false
     read(original)
+    const prepass=typeof window.__terrainDepth==='function'
+      ?window.__terrainDepth({scene,lumen,group,engine,gl,report,draw}):null
+    if(typeof window.__terrainDepth==='function')check(!order&&typeof prepass==='function','Invalid or combined prepass')
     report.calls=count
     report.families=families
     const depthValues=new Float32Array(original[4].buffer)
-    let covered=0
+    let covered=0,nearest=1,farthest=0,materials=0
     for(let i=0;i<depthValues.length;i++){
       const z=depthValues[i]
       check(z>=0&&z<=1,'Invalid scene depth')
-      if(z<1)covered++
+      if(z<1){
+        covered++
+        nearest=Math.min(nearest,z)
+        farthest=Math.max(farthest,z)
+        if(original[3][4*i+3])materials++
+      }
     }
     report.covered=covered
+    report.depth={nearest,farthest,materials}
     report.lequal=signature.filter(row=>row[2]===gl.LEQUAL&&row[3]).length
+    check(nearest<farthest&&materials,'Empty or constant depth/material proof')
     check(covered&&report.lequal&&count&&families.TILED,'Missing ground, depth or LEQUAL evidence')
     if(site==='city')check(families.CITY_OPAQUE||families.WALL_PANES||families.CITY_SHAPES,'No city draws')
+    const prepare=resetOrder?.(),trial=order?'ordered':'primed'
     function sample(arm,warm=false){
-      // Preceding pass proved it leaves exactly the original depth, including
-      // holes from discarded fragments. Only the depth clear changes here.
-      clear(arm==='primed')
+      // Only the depth oracle may reuse the previous, verified depth.
+      clear(!prepass&&arm==='primed')
+      prepare?.(arm)
       healthy()
       count=0
-      tracking=true
       const start=performance.now()
+      if(prepass&&arm==='primed')prepass()
+      tracking=true
       draw()
       const sent=performance.now()
       tracking=false
@@ -250,14 +368,15 @@ export function hiddenPage({at,rounds,site},depthReader,compareSurfaces){
       healthy()
       read(next)
       const differing=compareSurfaces(original,next)
-      report.samples.push({arm,warm,calls:count,elapsedMs:end-start,submitMs:sent-start,differing,mismatch})
+      report.samples.push({arm,warm,calls:count,parts:order?cursor:undefined,elapsedMs:end-start,submitMs:sent-start,differing,mismatch})
+      if(order)check(cursor===report.ordering.stock.length,'Submesh invocation count changed')
       check(count===signature.length&&mismatch===-1,'Draw stream changed at '+mismatch+' ('+count+'/'+signature.length+')')
       check(!differing.some(Boolean),'Attachment mismatch '+differing.join(','))
     }
     sample('clear',true)
-    sample('primed',true)
+    sample(trial,true)
     for(let i=0;i<rounds;i++){
-      for(const arm of ['clear','primed','primed','clear'])sample(arm)
+      for(const arm of ['clear',trial,trial,'clear'])sample(arm)
     }
     report.exact=true
   }
