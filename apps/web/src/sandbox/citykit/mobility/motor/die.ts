@@ -135,7 +135,7 @@ export function mirror(b:Car,s:number,root:V,reach:number) {
       t.beam(panel,mix(root,boss,.311),mix(root,boss,.433),.052,.064,.008)
     }
   }
-  const cap=ice?b.livery:rock?panel:b.ink
+  const cap=b.model===4?black:ice?b.livery:rock?panel:b.ink
   const stations:Casing[]=[
     [-.082,.061,.033,.009,lens],
     [-.092,.062,.034,.009,obsidian],

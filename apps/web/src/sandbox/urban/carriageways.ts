@@ -22,6 +22,9 @@ const limits = [242, 35, 5]
 // Stationary vehicles share the actual mobile mesh and one upload per
 // detail. Always append to the working traffic and retain its full budget.
 const reserved = [18, 7, 2]
+const floorCapacity = 3
+const inGallery = (car:Standing,eye:Eye) => car.showroom &&
+  car.range<23**2 && eye.y>=car.y-1.2 && eye.y<car.y+4.4
 const tau = Math.PI * 2
 
 // Orient the body on the compound fall of a surveyed A1 approach.
@@ -55,7 +58,7 @@ function* batch(
   mesh.doNotSyncBoundingInfo = true
   mesh.isVisible = false
   mesh.parent = root
-  const size=limits[lod]+reserved[lod]
+  const size=limits[lod]+(lod===2?floorCapacity:reserved[lod])
   const matrix = new Float32Array(16 * size)
   const phase = new Float32Array(4 * size),
     demand = new Float32Array(phase.length)
@@ -168,6 +171,10 @@ export function* carriageways(
     models[id].push(complete)
   }
   let pending: ReturnType<typeof commission> | undefined
+  // A sales floor is underneath a public garage. Straight-line distance
+  // ranks a car through a concrete slab ahead of the next display stand.
+  // Cache just the stand references on this floor, never the whole block.
+  const display:Standing[]=[]
   return {
     update(time: number, eye: Eye, express?: readonly Passing[],standing?:readonly Standing[]) {
       // A direct next() disallows worker tickets. Let the normal scheduler
@@ -176,6 +183,18 @@ export function* carriageways(
       if (pending && advance(pending, 0)) {
         pending = undefined
         loading = -1
+      }
+      display.length=0
+      if(standing)for(const car of standing){
+        if(car.range>=23**2||display.length===floorCapacity)break
+        if(!inGallery(car,eye))continue
+        display.push(car)
+        // Submit a close exhibit first. Use the existing commission
+        // queue. All moving traffic retains its own batch allocation.
+        if(!models[car.id][2]&&!pending){
+          loading=car.id
+          pending=commission()
+        }
       }
       posts.begin(time)
       const visible = traffic(time, eye, posts.visit)
@@ -213,7 +232,15 @@ export function* carriageways(
       }
       if(standing){
         let curb=0,apron=0,edge=0
-        for(const car of standing){
+        // A third display stand can borrow one street place while the
+        // observer is on the same floor. Retain the 27-car parking cap
+        // and every original distance threshold on the roof and street.
+        const upClose=Math.max(display.length,reserved[2])
+        const nearby=reserved[1]+reserved[2]-upClose
+        const count=display.length
+        for(let i=-count;i<standing.length;i++){
+          const car=i<0?display[count+i]:standing[i]
+          if(i>=0&&count&&car.showroom&&display.includes(car))continue
           if(car.range>=195**2)break
           const [distant,street,detail]=models[car.id]
           if(car.range<63**2&&!detail&&!pending){
@@ -221,10 +248,10 @@ export function* carriageways(
             pending=commission()
           }
           if(car.range<148**2)distant.shade(car)
-          if(car.range<31**2&&detail&&curb<reserved[2]){
+          if(car.range<31**2&&detail&&curb<upClose){
             detail.park(car,parking)
             curb++
-          }else if(car.range<87**2&&apron<reserved[1]){
+          }else if(car.range<87**2&&apron<nearby){
             street.park(car,parking)
             apron++
           }else if(edge<reserved[0]){

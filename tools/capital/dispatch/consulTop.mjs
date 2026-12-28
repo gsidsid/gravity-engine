@@ -85,6 +85,24 @@ for(const [row,theme] of themes.entries())for(const detail of [0,1,2]){
         if(stock!==71)errors.push([key,'socket finish',s,x,dy,stock])
       }
     }
+    if(s<0){
+      // Keep all anti-aliased strokes of both live roadDie digits
+      // exposed on the painted die, even on the distant model.
+      for(const x of [-.067,-.041,-.023,0,.023,.041,.067])
+        for(const y of [-.049,-.027,0,.027,.049]){
+          const [z,stock]=front(x,.498+y)
+          range(Math.abs(z-2.848),0,.0001,'licence number',x,y)
+          if(stock!==72)errors.push([key,'lost stock 72',x,y,stock])
+        }
+      if(detail===2)for(const q of [-1,1]){
+        let marks=0
+        for(let i=0;i<23;i++)for(let j=0;j<13;j++){
+          const [z,stock]=front(.152*q+.0038*(i-11),.504+.003*(j-6))
+          if(stock===73&&Math.abs(z-2.86)<.0001)marks++
+        }
+        range(marks,10,272,'raised registration class',q)
+      }
+    }
     if(s<0)for(let j=-8;j<=8;j++){
       const x=j*.101
       const [h,a]=front(x,.926-.022*x*x)

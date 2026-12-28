@@ -6,7 +6,7 @@ import { black, obsidian, mix, sheet, lens } from './die'
 type Rim = [u:number,y:number][]
 const hire: Rim = [[.247,.568],[.566,.504],[.798,.504],[.839,.545],[.839,.611],[.779,.671],[.278,.648],[.247,.617]]
 const boot: Rim = [[.265,.556],[.686,.518],[.836,.518],[.87,.552],[.87,.649],[.823,.696],[.297,.674],[.265,.642]]
-const wagon: Rim = [[.319,.512],[.39,.441],[.768,.441],[.83,.503],[.83,.684],[.783,.731],[.351,.731],[.319,.699]]
+const wagon: Rim = [[.315,.536],[.393,.465],[.726,.46],[.813,.528],[.818,.679],[.783,.717],[.344,.724],[.315,.7]]
 const tail: Rim = [[.38,.531],[.414,.497],[.793,.497],[.839,.543],[.839,.785],[.788,.836],[.459,.836],[.38,.757]]
 const tram: Rim = [[.408,.623],[.658,.51],[.888,.51],[.949,.571],[.949,.724],[.917,.756],[.444,.756],[.408,.72]]
 const saloon: Rim = [[.425,.542],[.473,.494],[.9,.494],[.952,.546],[.952,.752],[.91,.794],[.485,.794],[.425,.734]]
@@ -63,18 +63,37 @@ export function signature(b:Car,s:number) {
       t.pipe(black,mix(a,c,.813),at(x+r*.115,y+r*.216,.012),.003,6)
     }
     if(mast && s>0) {
-      strip(.372,.654,.688,.654,.031)
-      strip(.721,.524,.766,.524,.155,true)
-      for(const x of [.449,.608]){
-        projector(x,.56,.069)
-        strip(x-.031,.552,x+.031,.552,.017)
+      // Tapered driving light. A narrow return brings the indicator to
+      // the corner. Keep all optical slots on the calibrated lamp plane.
+      strip(.356,.655,.731,.642,.019)
+      strip(.735,.639,.774,.612,.017,true)
+      strip(.747,.544,.773,.544,.056,true)
+      for(const [x,h,r] of [[.442,.564,.067],[.611,.554,.052]]){
+        projector(x,h,r)
+        strip(x-.37*r,h-.005,x+.37*r,h-.009,.012)
+        if(!fine)continue
+        // Smoked stops shade the projector from overhead spill.
+        t.beam(iron,at(x-r*.84,h+r*.645,.021),at(x+r*.685,h+r*.675,.022),.008,.014)
+      }
+      if(mid){
+        t.beam(steel,at(.387,.684,.046),at(.718,.674,.041),.009,.018)
+        for(let i=0;i<(fine?4:2);i++){
+          const x=.659+i*.018
+          t.beam(seal,at(x,.601,.047),at(x+.021,.627,.031),.008,.017)
+        }
       }
     } else if(mast) {
-      strip(.448,.71,.697,.71,.063)
-      strip(.448,.587,.697,.587,.081)
-      strip(.734,.565,.781,.565,.208,true)
-      if(fine) for(let j=0;j<5;j++)
-        t.box(seal,at(.492+j*.041,.686,.034),[.012,.021,.033])
+      // A low marker on a common collector and a bank of individual
+      // brake guides. The guide ribs stay dark between the two optics.
+      strip(.422,.738,.743,.704,.022)
+      strip(.444,.559,.699,.56,.017)
+      strip(.75,.577,.775,.584,.104,true)
+      const n=mid?5:3,pitch=.257/n
+      for(let j=0;j<n;j++){
+        const x=.449+j*pitch
+        strip(x,.607,x+pitch-.01,.607,.077-.006*j)
+        if(fine)t.beam(steel,at(x,.597,.049),at(x+pitch-.012,.594,.032),.008,.019)
+      }
     } else if(bus && s>0) {
       strip(.497,.664,.816,.664,.037)
       strip(.828,.664,.887,.664,.037,true)

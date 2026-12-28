@@ -26,7 +26,7 @@ export function doorPress(b:Car,f:Frame,s:number) {
   for(let j=0;j<2;j++){
     const l=feet[j],r=feet[j+1]
     t.beam(black,at(wagon?.932:.924,y,l+.017),at(wagon?.932:.924,y,r-.023),.016,.019)
-    if(!fine)continue
+    if(!fine&&!wagon)continue
     const z=wagon?(j?.062:-.711):(j?.079:-.528)
     const h=rib(f,z)[4]-.031
     const x=wagon?.942:.932
@@ -34,6 +34,12 @@ export function doorPress(b:Car,f:Frame,s:number) {
     // the centre is raised with enough daylight under it to take a grip.
     cheek(b,s,x,black,[[z-.132,h-.013],[z-.108,h-.037],[z+.084,h-.037],
       [z+.116,h-.005],[z+.116,h+.012],[z+.092,h+.036],[z-.103,h+.036],[z-.132,h+.007]],.118,.009)
+    // The recessed actuator remains visible across a dealership. At
+    // street range one flush pull substitutes for the sprung hinge.
+    if(!fine){
+      t.beam(edge,at(x+.004,h+.003,z-.093),at(x+.006,h+.006,z+.09),.023,.026,.004)
+      continue
+    }
     const p=at(x,h+.008,z)
     t.loft(wagon?edge:b.ink,[
       [-.109,.009,.011,.005,0,0],[-.092,.015,.019,.008,.004*s,0],

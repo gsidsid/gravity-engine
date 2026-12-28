@@ -194,7 +194,7 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
     const a=head(i,-s), c=head(i,s), d=foot(i,s), e=foot(i,-s)
     aperture(b,[a,c,d,e],[0,0,s],false)
     // Continuous lintel behind the pressure seal, tied to the top skin.
-    t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
+    if(!roof)t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){
       const a=head(j-1,s),c=head(j,s),d=foot(j,s),e=foot(j-1,s)
       if(opening?.hand===s && opening.index===j)opening.draw(b,[a,c,d,e])

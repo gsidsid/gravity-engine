@@ -123,6 +123,21 @@ export function prow(b:Car){
     [2.276,.033,.013,.007,0,.861],
   ],[0,0,0],[Z,X,Y])
   if(!mid)return
+  // Satin bridge and two recessed shutters behind the grille emblem.
+  // A broad upper land carries the radar and narrows to a protected
+  // vertical mounting stay at the bar below it.
+  roll(b,lacquer,[
+    [2.244,.075,.097,.026,0,.58],[2.359,.12,.121,.038,0,.57],
+    [2.401,.123,.093,.018,0,.58],[2.419,.117,.059,.024,0,.585],
+    [2.427,.105,.045,.015,0,.586],
+  ])
+  for(const side of sides){
+    const at=(x:number,y:number,z:number):V=>[side*x,y,z]
+    t.beam(black,at(.107,.597,2.385),at(.291,.594,2.374),.071,.061,.016)
+    t.beam(nickel,at(.098,.604,2.417),at(.286,.597,2.409),.013,.022,.003)
+    t.beam(nickel,at(.1,.581,2.414),at(.272,.58,2.403),.009,.017)
+    if(fine)t.beam(anodised,at(.109,.545,2.404),at(.228,.533,2.4),.006,.008)
+  }
   // Flush forward scan housing between the inner lamp tips.
   casting(b,1,obsidian,[[.124,.188,.76,.096,.018],[.046,.153,.751,.061,.016]])
   t.pipe(anodised,[0,.753,2.391],[0,.753,2.414],.024,fine?16:8)

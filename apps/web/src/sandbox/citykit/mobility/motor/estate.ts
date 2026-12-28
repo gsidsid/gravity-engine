@@ -1,7 +1,7 @@
 import { estateRig } from './equipment'
 import { brow } from './pressingNose'
 import { noseRoll } from './pressingDie'
-import { estateBlade } from './pressingEstate'
+import { estateBlade, doorWaist, wingVent } from './pressingEstate'
 import { landau, prow } from './pressworkEstate'
 import { induction } from './induction'
 import { bonnet } from './bonnet'
@@ -125,6 +125,8 @@ function flank(b:Car,s:number) {
   const {t,mid}=b
   if(!mid)return
   estateBlade(b,s)
+  doorWaist(b,s)
+  wingVent(b,s)
   mirror(b,s,[s*.828,1.091,.887],.17)
   t.beam(iron,[s*.811,.892,.897],[s*.825,1.109,.888],.051,.061,.012)
   doorPress(b,estateFrame,s)

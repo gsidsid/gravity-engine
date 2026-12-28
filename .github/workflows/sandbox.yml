@@ -1,4 +1,4 @@
-name: Capital kerbconsul study
+name: Capital kerbordo study
 on:
   workflow_dispatch:
 permissions:
@@ -55,6 +55,36 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: fleetcheck
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 0 2>&1 |tee fleetcheck.txt
+      - name: roadpress
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 0 2>&1 |tee roadpress.txt
+      - name: bodyStudy
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/bodyStudy.mjs 4 0 2>&1 |tee bodyStudy.txt
+      - name: Fleet
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name STANDING=1 node tools/capital/dispatch/salesPriority.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee fleet.txt
+      - name: Paint
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/consulPaint.mjs 2>&1 | tee lacquer.txt
       - name: Consul
         if: success() || failure()
         shell: bash
@@ -67,18 +97,6 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/consulPane.mjs 2>&1 | tee glass.txt
-      - name: Fleet
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name STANDING=1 node tools/capital/dispatch/consulFleet.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee fleet.txt
-      - name: Paint
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/consulPaint.mjs 2>&1 | tee lacquer.txt
       - name: Top
         if: success() || failure()
         shell: bash
@@ -88,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbconsul-${{ matrix.mission }}
+          name: kerbordo-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
