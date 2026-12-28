@@ -2,7 +2,7 @@
 
 **Keep WebGL 2 for flight while measuring the slow M1 routes.** At the reported 4–10 FPS, a frame takes 100–250 ms. Reaching the [reduced-detail goal of 30 FPS](../Gravity-Engine-Spec-v1.0.md#chapter-12) requires saving 67–217 ms per frame. Even a free replacement for a single stage could only do that if it accounted for 67–87% of the critical path. No available flight measurement attributes that much time to WebGL submission.
 
-This branch is based on `a0083c1`, including the latest orbital chart and sea shader changes. The M1 rate is a player observation. The checks here use Linux software graphics for correctness. The physical M1 bottleneck and the speed of a WebGPU flight renderer remain unmeasured.
+The initial checks used `a0083c1`. The [WebGL workload investigation](sandbox-webgl.md) follows up on `7e7f09b` with terrain, canopy and reflection counts. The M1 rate is a player observation. The checks here use Linux software graphics for correctness. The physical M1 bottleneck and the speed of a WebGPU flight renderer remain unmeasured.
 
 ## Try the same flight with less work
 

@@ -20,7 +20,7 @@ During flight press **F2** or select **World** to jump. **Use ship position** se
 
 ### Repeat a playtest
 
-For a slow high-DPI flight, append `&flightPixels=921600` to a saved flight URL and reload. This caps the 3D picture at the pixel count of 720p. It can soften distant detail and cockpit readouts. Remove the parameter to restore the normal limit. See [M1 profiling and WebGPU evaluation](sandbox-webgpu.md) to compare the same flight at both resolutions.
+For a slow high-DPI flight, append `&flightPixels=921600` to a saved flight URL and reload. This caps the 3D picture at the pixel count of 720p. It can soften distant detail and cockpit readouts. Remove the parameter to restore the normal limit. See [WebGL workload and M1 tests](sandbox-webgl.md) for the low-flight reflection threshold and [WebGPU evaluation](sandbox-webgpu.md) for the resolution tradeoffs.
 
 | Start | Location |
 | --- | --- |
