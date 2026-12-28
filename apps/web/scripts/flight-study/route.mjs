@@ -146,7 +146,7 @@ export function routeSummary(log){
     max:times.at(-1),over50:times.filter(v=>v>50).length}
 }
 
-export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,lowStreet=false,syncPhase=false,settle=false}){
+export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,rate=30,speed=160,warm=45,timeout=210000,every,saveShot,onLog,lowStreet=false,syncPhase=false,settle=false}){
   if(lowStreet&&site!=='city')throw Error('Low streets require the city flight')
   if(settle&&(syncPhase||modes.some(m=>m!=='timed'&&m!=='zoom')))throw Error('Settled terrain is a separate timing control')
   if(!Object.hasOwn(sites,site)||!modes.length||modes.some(mode=>!['timed','zoom','pictures','zoomPictures'].includes(mode))||
@@ -191,6 +191,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
     failed||=!log.done||log.errors.length>0
     routeSummary(log)
     logs.push(log)
+    if(onLog)await onLog(log)
   }
   return logs
 }

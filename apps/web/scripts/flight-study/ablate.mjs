@@ -1,0 +1,55 @@
+// A deliberately broken image measures how much removing work might buy.
+// Real FPS and image comparisons must come from independent normal builds.
+import {mkdirSync,writeFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {parseArgs} from 'node:util'
+import {cpus,totalmem,platform} from 'node:os'
+import {chromium} from 'playwright'
+import {preview} from 'vite'
+import {runRoutes} from './route.mjs'
+import {recordCuts} from './ablate-page.mjs'
+import {compareCuts} from './ablate-results.mjs'
+
+const flag={type:'boolean'},string={type:'string'}
+const {values:v,positionals:[build,site,dir]}=parseArgs({allowPositionals:true,options:{
+  software:flag,channel:string,steps:string,rate:string,width:string,warm:string,modes:string,
+  arms:string,lowStreet:flag,timeout:string,reverse:flag,unsettled:flag,
+}})
+if(!dir||!v.arms)throw Error('Use BUILD SITE NEW_DIR --arms raw,stock,blank,stock,raw')
+const width=Number(v.width??1280),steps=Number(v.steps??60),warm=Number(v.warm??16)
+const arms=v.arms.split(','),modes=(v.modes||'timed,zoom').split(',')
+if(v.reverse)arms.reverse()
+if(modes.some(x=>!['timed','zoom'].includes(x))||new Set(modes).size!==modes.length)throw Error('Invalid motion')
+const keys=modes.flatMap(()=>arms)
+mkdirSync(dir)
+const save=(name,data)=>writeFileSync(join(dir,name+'.json'),JSON.stringify(data))
+const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
+let browser
+try{
+  const args=['--enable-gpu','--mute-audio']
+  if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
+  else if(platform()==='darwin')args.push('--use-angle=metal')
+  browser=await chromium.launch({channel:v.channel||'chromium',args})
+  const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
+  const host={cpu:cpus()[0].model,cores:cpus().length,ram:totalmem(),platform:platform(),
+    browser:browser.browserType().name(),version:browser.version(),args,build,site,v,arms,modes,width,steps,warm}
+  save('host',host)
+  await page.addInitScript(recordCuts,keys)
+  const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,site,
+    modes:modes.flatMap(mode=>arms.map(()=>mode)),steps,rate:Number(v.rate??steps/4),warm,lowStreet:v.lowStreet,
+    timeout:Number(v.timeout??360)*1000,settle:!v.unsettled,onLog(log){
+      const key=keys[log.sequence]
+      save('pass-'+log.sequence,log)
+      console.log(JSON.stringify([log.sequence,log.mode,key,log.timing&&Math.round(log.timing.elapsed/log.steps*10)/10,
+        log.frames[1]?.cut?.calls,log.frames[1]?.cut?.changed,log.issues,log.errors.slice(0,2)]))
+    }})
+  const trace=await page.evaluate(()=>window.__cuts)
+  save('trace',trace)
+  const report=compareCuts(logs,keys,trace)
+  save('cuts',report)
+  console.log('Errors',report.errors.slice(0,8))
+  if(report.errors.length)process.exitCode=1
+}finally{
+  await browser?.close()
+  await server.close()
+}

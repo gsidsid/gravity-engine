@@ -1,0 +1,59 @@
+// node scripts/flight-study/wall-route.mjs BUILD forest NEW_DIR [--modes timed,zoom,live]
+// Use --software --width 320 for smoke checks only. No readback or GL probes.
+// Timed and zoom follow a common surveyed track with paused physics. Live
+// runs on a fresh page with normal physics and native inputs from actual spawn.
+import { mkdirSync,writeFileSync } from 'node:fs'
+import { join,resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { cpus,totalmem } from 'node:os'
+import { preview } from 'vite'
+import { chromium } from 'playwright'
+import { wallHarness,summarizeWall } from './wall-clock.mjs'
+
+const flag={type:'boolean'},arg={type:'string'}
+const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
+  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,
+}})
+const modes=(v.modes||'timed,zoom').split(','),seconds=Number(v.seconds??4),width=Number(v.width??1280)
+const warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
+if(!out||!['city','forest','dune'].includes(site)||v.lowStreet&&site!=='city'||
+  ![4,8,12].includes(seconds)||!Number.isInteger(width)||width<320||width>4096||
+  !Number.isInteger(warm)||warm<1||!Number.isInteger(timeout)||timeout<=0||
+  new Set(modes).size!==modes.length||modes.some(m=>!['timed','zoom','live'].includes(m)))
+  throw Error('Expected BUILD city|forest|dune NEW_DIR [--seconds 4|8|12] [--modes timed,zoom,live] [--lowStreet]')
+const {runRoutes}=await wallHarness()
+mkdirSync(out)
+const save=(file,data)=>writeFileSync(join(out,file+'.json'),JSON.stringify(data))
+const viewport={width,height:Math.round(width*9/16)}
+const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
+const url='http://127.0.0.1:'+server.httpServer.address().port
+let browser
+try{
+  const args=['--enable-gpu','--mute-audio']
+  if(v.software)args.push('--use-angle=swiftshader','--enable-unsafe-swiftshader')
+  else if(process.platform==='darwin')args.push('--use-angle=metal')
+  browser=await chromium.launch({channel:v.channel||'chromium',args})
+  save('host',{cpu:cpus()[0]?.model,cores:cpus().length,ram:totalmem(),platform:process.platform,
+    version:browser.version(),args,build,site,viewport,options:v,modes,warm,seconds})
+  const report=log=>{
+    save(log.mode,log)
+    console.log(log.mode,JSON.stringify({gpu:log.gpu,errors:log.errors,issues:log.issues,wall:log.wall}))
+    if(log.errors.length)process.exitCode=1
+  }
+  const fresh=()=>browser.newPage({viewport,deviceScaleFactor:1})
+  const surveyed=modes.filter(mode=>mode!=='live')
+  if(surveyed.length){
+    const page=await fresh()
+    await runRoutes({page,url,site,modes:surveyed,steps:seconds*30,speed:160,rate:30,warm,timeout,
+      lowStreet:v.lowStreet,settle:v.settle,onLog:log=>{
+        log.clock='wall / paused physics / submission'
+        log.wall=summarizeWall(log)
+        report(log)
+      }})
+    await page.close()
+  }
+  if(modes.includes('live')){
+    const {runLive}=await import('./wall-live.mjs')
+    report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000}))
+  }
+}finally{await browser?.close();await server.close()}

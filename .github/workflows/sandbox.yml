@@ -1,5 +1,5 @@
-name: Controlled render costs
-run-name: Separate surface work by target and program (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Bracket draw interventions with full controls (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -8,17 +8,17 @@ permissions:
 env:
   GRAVITY_BROWSER: chrome
 jobs:
-  cost:
+  cuts:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
-    timeout-minutes: 48
+    timeout-minutes: 54
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [forest,city,dune,street,materials]
+        course: [forest,street,dune,city]
     env:
-      LABEL: cost-${{ matrix.course }}
+      LABEL: cuts-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -40,45 +40,31 @@ jobs:
           run-id: 52217707508
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52217707508
-          name: visual-inputs
-          path: apps/web
-      - name: Keep GPU queries separate from game throughput
+      - name: Bracket interventions on matched camera paths
         working-directory: apps/web
         shell: bash
         run: |
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          node --test scripts/flight-study/{reflection-page,urban-occ,forest-contact}.test.mjs
-          bad=0
-          if [ "$COURSE" = materials ]; then
-            npm ci --prefix ../host
-            node scripts/flight-study/forest-contact.mjs "$out/contact" || bad=1
-            node scripts/flight-study/forest-contact.mjs "$out/contact-crop" --crop || bad=1
-            node scripts/flight-study/terrain-alpine-shader.mjs "$out/field" || bad=1
-            node scripts/flight-study/terrain-alpine-shader.mjs "$out/crop" --crop || bad=1
-            node scripts/flight-study/smooth.mjs "$out/smooth.json" --width 1280 --pairs 10 --batch 5 --channel chrome || bad=1
-            exit "$bad"
-          fi
+          node --test scripts/flight-study/{ablate,route}.test.mjs
           scene="$COURSE"
           opt=()
-          if [ "$scene" = street ]; then
-            scene=city
-            opt=(--lowStreet)
-          fi
-          for kind in stock split freeze stock; do
-            dest="$out/$kind"
-            if [ -d "$dest" ]; then dest="$out/again"; fi
-            echo "Measure $COURSE $kind"
-            DEBUG=pw:browser node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/trial" "$scene" "$dest" "${opt[@]}" --channel chrome --families --reflection "$kind" --settle --timeout 390 2>"$RUNNER_TEMP/pw.log" || bad=1
-            grep -Ei "GPU process|CONTEXT_LOST|CommandBufferError|^Error:|^TypeError:" "$RUNNER_TEMP/pw.log" | tail -20 | cut -c1-390 > "$dest.log" || true
-            node scripts/flight-study/family-cost.mjs "$dest" "$dest/cost.json" || bad=1
+          if [ "$scene" = street ]; then scene=city; opt=(--lowStreet); fi
+          case "$scene" in
+            forest) extra=forest,tiny-forest,canopy,tiny-canopy ;;
+            city) extra=city,tiny-city,primary,tiny-world ;;
+            dune) extra=rocks,tiles,contact,tiny-ground ;;
+          esac
+          arms="raw,stock,blank,lean,tiny-blank,world,screen,stock,cube,ground,landscape,stock,$extra,stock,rays,finish,stock,raw"
+          bad=0
+          for order in forward backward; do
+            reverse=()
+            if [ "$order" = backward ]; then reverse=(--reverse); fi
+            echo "$COURSE $order matched interventions"
+            DEBUG=pw:browser node scripts/flight-study/ablate.mjs "$GITHUB_WORKSPACE/built/trial" "$scene" "$out/$order" "${opt[@]}" "${reverse[@]}" --channel chrome --timeout 390 --steps 60 --warm 12 --arms "$arms" 2>"$RUNNER_TEMP/cuts.log" || bad=1
+            grep -Ei "GPU process|CONTEXT_LOST|CommandBufferError|^Error:|^TypeError:" "$RUNNER_TEMP/cuts.log" | tail -20 | cut -c1-390 > "$out/$order.log" || true
           done
-          node scripts/flight-study/reflection-compare.mjs "$out/stock" "$out/split" "$out/freeze" > "$out/comparison.json" || bad=1
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
