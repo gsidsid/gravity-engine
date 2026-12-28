@@ -1,0 +1,162 @@
+// Hosted inspection of production models around real driver cameras.
+// Inputs are ASL, not the gate or planet frame. Visibility covers buildings
+// only, deliberately looking through the vehicle itself and street furniture.
+import {readFileSync,writeFileSync} from 'node:fs'
+import {Works,library} from '../terrace/load.mjs'
+const {address,building}=await library('../urban/chart.ts')
+const {addressModel}=await library('../urban/models.ts')
+const {streetPlan}=await library('projectors/plan.ts')
+const {sub,add,mul,unit,dot,cross,Y}=await library('../vessel/geometry.ts')
+const cameras={
+  alpine:[
+    ['reefer',[-5057.45403665,362.509376,-955.483957155],[-5063.57857793,361.38386,-959.4182463],1.0172689],
+    ['sweeper',[-5192.116378866,337.810784,-1437.349206989],[-5196.778095164,337.14212,-1439.5822564],1.0748612]],
+  ice:[
+    ['reefer',[-4870.97239865,338.509376,3379.56139124],[-4873.93394508,337.38386,3372.91173864],1.0172689],
+    ['sweeper',[-4407.86821213,313.810784,-4983.31262639],[-4403.03879812,313.14212,-4985.15514337],1.0748612]]
+}
+const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
+const paths=process.argv.slice(2).filter(x=>x.endsWith('.json'))
+if(!paths.length)paths.push('seatplan/live.json','seatplan/alternate.json')
+const fmt=p=>p.map(t=>+t.toFixed(3))
+const point=(p,i)=>p.slice(3*i,3*i+3)
+function material(g,i){
+  const [u,v]=g.uv.slice(i*2,i*2+2)
+  const finish=g.finish[i*2+1]
+  if(u>=0&&u<1&&v>=0&&v<1)return 'atlas'+(Math.floor(u*4)+4*Math.floor(v*8))
+  if(finish===71&&v>7&&u<-.5)return 'display'+Math.floor(v)
+  return 'stock'+finish
+}
+const counts=object=>Object.fromEntries([...object].sort((a,b)=>b[1]-a[1]).map(([key,n])=>[key,+n.toFixed(2)]))
+const plus=(map,key,n)=>map.set(key,(map.get(key)??0)+n)
+const inside=(p,a,b)=>Math.max(a,Math.min(p,b))
+function survey(theme,id,lot,w){
+  const g=w.g, areas=new Map(), upper=new Map()
+  let errors=0
+  for(let j=0;j<g.idx.length;j+=3){
+    const i=g.idx[j]
+    if(Math.abs(g.norm[i*3+1])>.09)continue
+    const key=material(g,i)
+    if(!/^(stock(71|75)|display|atlas(3|11|18|19|27)$)/.test(key))continue
+    const a=point(g.pos,i),b=point(g.pos,g.idx[j+1]),c=point(g.pos,g.idx[j+2])
+    const area=.5*Math.hypot(...cross(sub(b,a),sub(c,a)))
+    plus((a[1]+b[1]+c[1])/3<=10?areas:upper,key,area)
+    if(!Number.isFinite(area)||key.startsWith('display')&&
+        (material(g,g.idx[j+1])!==key||material(g,g.idx[j+2])!==key))errors++
+  }
+  console.log(theme,'model',id,'tris',g.idx.length/3,'surveyed',w.faces.length,
+    'vertical m² below 10m',JSON.stringify(counts(areas)),'above',JSON.stringify(counts(upper)),
+    'lot',JSON.stringify(fmt(lot.slice(0,8))),'flags',errors)
+  return errors
+}
+// Clip the camera fan against each signed address before touching its mesh.
+function visible(city,[name,from,at,fov]){
+  const f=unit(sub(at,from)),r=unit(cross(Y,f)),u=unit(cross(f,r)),scale=Math.tan(fov/2)
+  const near=[]
+  for(const ward of city.wards){
+    if(Math.hypot(ward[0]-from[0],ward[1]-from[2])>Math.hypot(ward[2],ward[3])+180)continue
+    for(let i=ward[8];i<ward[8]+ward[9];i++){
+      const lot=building(ward,address(city,i))
+      const [x,z,a,b,y,h,c,s,model,k]=lot
+      if(!h)continue
+      const local=([a,b,d])=>[a*c-d*s,b,a*s+d*c]
+      const o=local(sub(from,[x,y,z]))
+      const d=Math.hypot(o[0]-inside(o[0],-a,a),o[2]-inside(o[2],-b,b))
+      if(d>145||Math.abs(o[1]-inside(o[1],-22,h))>100)continue
+      const rays=[]
+      for(let col=-7;col<=7;col++)for(let row=-3;row<=4;row++){
+        const dir=local(add(f,add(mul(r,col*.246*scale),mul(u,row*.237*scale))))
+        let lo=0,hi=155
+        for(let axis=0;axis<3;axis++){
+          const a0=([-a-.2,-22,-b-.2][axis]-o[axis])/(dir[axis]||1e-12)
+          const b0=([a+.2,h+.2,b+.2][axis]-o[axis])/(dir[axis]||1e-12)
+          lo=Math.max(lo,Math.min(a0,b0));hi=Math.min(hi,Math.max(a0,b0))
+        }
+        if(lo<hi)rays.push({dir,col,row,key:col+'/'+row})
+      }
+      if(rays.length)near.push({lot,model,k,o,rays,d,i})
+    }
+  }
+  console.log('shot',name,'candidates',near.length)
+  return near.sort((a,b)=>a.d-b.d)
+}
+function trace(g,item,hits){
+  const {o,rays,lot,i:address}=item
+  const p=g.pos
+  for(let j=0;j<g.idx.length;j+=3){
+    const i=g.idx[j]
+    const a=point(p,i),h=sub(o,a)
+    if(h[0]*g.norm[i*3]+h[1]*g.norm[i*3+1]+h[2]*g.norm[i*3+2]<=0)continue
+    const e=sub(point(p,g.idx[j+1]),a),b=sub(point(p,g.idx[j+2]),a)
+    const t=cross(h,e),c=dot(b,t)
+    for(const {dir,key} of rays){
+      const s=cross(dir,b),den=dot(e,s)
+      if(Math.abs(den)<1e-8)continue
+      const q=c/den
+      if(q<.2||q>=(hits.get(key)?.q??155))continue
+      const u=dot(h,s)/den,v=dot(dir,t)/den
+      if(u<0||v<0||u+v>1)continue
+      const rgb=g.tint.slice(4*i,4*i+3).map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('')
+      const id=lot[8]+'.'+lot[9],stock=material(g,i),tag=id+'/'+stock+'/'+rgb
+      hits.set(key,{q,tag,address,id,stock,origin:fmt(o),local:fmt(add(o,mul(dir,q))),normal:fmt(point(g.norm,i)),
+        a:fmt(a),b:fmt(add(a,e)),c:fmt(add(a,b)),uv:fmt(g.uv.slice(i*2,i*2+2))})
+    }
+  }
+}
+function samples(city){
+  const c=[]
+  for(const ward of city.wards){
+    for(let i=ward[8];i<ward[8]+ward[9];i++){
+      const [x,z,,b,y,h,u,v,k]=building(ward,address(city,i))
+      if(h<13||k<16||c.some(item=>item[0]==='entry'+k))continue
+      const world=(a,b,d)=>[x+a*u+d*v,y+b,z-a*v+d*u]
+      c.push(['entry'+k,world(-4,2.6,b+11),world(0,4.2,b-1),1.05])
+      if(c.length===2)return c
+    }
+  }
+  return c
+}
+let flags=0,plans=0
+for(const path of paths){
+  const data=JSON.parse(readFileSync(path,'utf8'))
+  const city=streetPlan(data.capital??data)
+  const theme=['alpine','badlands','ice'][city.gate[6]]
+  if(!themes.includes(theme))continue
+  const [x,z,y,,c,s]=city.gate
+  const gate=([a,b,d])=>fmt([(a-x)*c-(d-z)*s,b-y,(a-x)*s+(d-z)*c])
+  const spots=cameras[theme]??samples(city),saved=[]
+  console.log(path,theme)
+  const seen=new Set()
+  for(const shot of spots){
+    const [name,from,at,fov]=shot
+    const near=visible(city,shot)
+    saved.push([name,gate(from),gate(at),fov])
+    for(const lod of [...(process.env.DETAIL??'210')].map(Number)){
+      const hits=new Map()
+      for(const item of near){
+        const {model,k,lot,d,rays}=item
+        if(rays.every(r=>d>Math.hypot(...r.dir)*(hits.get(r.key)?.q??155)+.5))continue
+        const w=new Works()
+        addressModel(w,theme,model,k,lod)
+        const id=[model,k,lod].join('.')
+        if(!seen.has(id)){seen.add(id);flags+=survey(theme,id,lot,w)}
+        trace(w.g,item,hits)
+      }
+      const countsByTag=new Map()
+      for(const {tag} of hits.values())plus(countsByTag,tag,1)
+      console.log(name,'level',lod,'hits',hits.size,JSON.stringify(counts(countsByTag)))
+      if(lod!==2)continue
+      for(let row=4;row>=-3;--row)console.log(Array.from({length:15},(_,i)=>{
+        const h=hits.get((i-7)+'/'+row)
+        return h?h.id+':'+h.stock.replace('stock','s').replace('atlas','a').replace('display','d'):'-'
+      }).join(' '))
+      const examples=new Map()
+      for(const h of hits.values())if(h.q<(examples.get(h.tag)?.q??Infinity))examples.set(h.tag,h)
+      for(const [tag,h] of examples)if(countsByTag.get(tag)>2||/stock7[15]|atlas|display/.test(tag))console.log(JSON.stringify(h))
+    }
+  }
+  writeFileSync('fitout-'+theme+'-'+plans+'.json',JSON.stringify(saved))
+  plans++
+}
+console.log({plans,flags})
+if(!plans||flags&&process.env.STRICT!=='0')process.exitCode=1

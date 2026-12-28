@@ -1,4 +1,4 @@
-name: Capital planeproof study
+name: Capital eyelets study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -37,20 +43,18 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-spaceport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Optics
+      - name: Windows
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/faceDepth.mjs 2>&1|tee faces.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/fitout.mjs seatplan/live.json seatplan/alternate.json >fitout.txt 2>&1;tail -6 fitout.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: planeproof
+          name: eyelets-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            tender-*.png
-            tender-*.json
