@@ -179,4 +179,3 @@ function crane(a:Stanchion,heel:number){
   stud(seal,0,1.549,d-.087,.084)
   box(steel,0,1.558,d-.036,.166,.049,.044)
 }
-

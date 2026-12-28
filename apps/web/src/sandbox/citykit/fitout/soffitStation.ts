@@ -206,4 +206,3 @@ export function stationBay(b:District,s:number,k:number,start:number,w:number,z:
       box(j===0?b.accent:steel,mid+j*clear*.083,4.807,1.933,clear*.077,.138,.079)
   }
 }
-

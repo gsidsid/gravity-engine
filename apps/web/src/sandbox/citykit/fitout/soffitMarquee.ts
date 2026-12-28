@@ -127,4 +127,3 @@ export function railSocket(b:Mast,s:number,fine:boolean){
     pin(nickel,1.031,.426,q*.33,.036)
   }
 }
-

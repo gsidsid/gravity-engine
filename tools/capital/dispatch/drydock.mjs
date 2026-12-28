@@ -30,7 +30,12 @@ function clearance(shell,eye,dir){
   const {pos,idx}=shell
   const vertex=i=>[pos[i*3],pos[i*3+1],pos[i*3+2]]
   let nearest=Infinity,first=Infinity,floor=Infinity
-  const distance=(u,v)=>{const l=sub(v,u);return sqr(sub(u,mul(l,clamp(dot(u,l)/sqr(l)))))}
+  // Project onto the *closed* segment u+t(v-u). The wrong sign here
+  // extrapolates past u and counts a phantom shoe behind the engine.
+  const distance=(u,v)=>{
+    const l=sub(v,u)
+    return sqr(add(u,mul(l,clamp(-dot(u,l)/sqr(l)))))
+  }
   for(let k=0;k<idx.length;k+=3){
     const a=sub(vertex(idx[k]),eye),b=sub(vertex(idx[k+1]),eye),c=sub(vertex(idx[k+2]),eye)
     const ab=sub(b,a),bc=sub(c,b),ca=sub(a,c)
@@ -69,7 +74,7 @@ for(const {lot,hall:h}of sites){
     const ok=ship.gap>=2&&ship.gap<=4&&hall.gap>.47&&Math.abs(ship.first-hall.first)<.007&&
       ship.first<8&&(!deck||Math.abs(hall.floor-1.65)<.01)
     console.log(name,annotations[type],deck?'1.65 m on dais':'inspection lens',
-      'ASL',fmt(from),'hall / ship / sight / below m',fmt([hall.gap,ship.gap,ship.first,hall.floor]),ok?'OK':'FLAG')
+      'ASL',fmt(from),'hall / ship / hall sight / ship sight / below m',fmt([hall.gap,ship.gap,hall.first,ship.first,hall.floor]),ok?'OK':'FLAG')
     jobs++
     if(!ok)flags++
   }

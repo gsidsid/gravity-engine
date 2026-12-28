@@ -1,4 +1,4 @@
-name: Capital kerbrails study
+name: Capital kerbfinal study
 on:
   workflow_dispatch:
 permissions:
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrails-${{ matrix.mission }}
+          name: kerbfinal-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

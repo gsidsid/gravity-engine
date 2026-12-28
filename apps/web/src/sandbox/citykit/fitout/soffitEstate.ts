@@ -194,4 +194,3 @@ function rack(a:Rail,x:number,w:number,s:number,entry:boolean){
   box(iron,x,5.539,.497,.229,.729,.193)
   box(steel,x,5.558,1.229,.246,.696,.185)
 }
-

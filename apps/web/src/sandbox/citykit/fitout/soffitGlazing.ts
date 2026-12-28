@@ -48,4 +48,3 @@ export function galleryFrame(b:Drawing,s:number,start:number,width:number,n:numb
     }
   }
 }
-

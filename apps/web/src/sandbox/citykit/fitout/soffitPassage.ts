@@ -193,4 +193,3 @@ function sunbox(a:Beam,x:number,i:number){
   for(let j=0;j<n;j++)
     box(p.flank,x,h+.324+(gap-.638)*(j+.5)/n,e+.076,span-.434,.084,.218)
 }
-
