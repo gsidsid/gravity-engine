@@ -591,6 +591,9 @@ try {
      if(state&&lumen?.haze){
        const h=lumen.haze
        state.light={active:h.active,usable:lumen.web?.usable,pools:h.pools,on:h.on,count:h.count,
+         moon:[...lumen.evening?.disk||[]],scatter:[...lumen.evening?.scattering||[]],weather:lumen.frame?.air,
+         groundWeather: lumen.frame?.weather ? {wet:lumen.frame.weather.wet,rain:lumen.frame.weather.rain,snow:lumen.frame.weather.snowfall}:null,
+         urban:h.streets?.count,
          view:!!lumen.view,share:lumen.portShare,observer:camera.globalPosition.asArray(),sun:lumen.frame?.sunward?.y,
          lamps:[...lumen.lamps].filter(l=>l.reach>0).slice(0,20).map(l=>[...l.from.asArray(),l.reach,l.radius,...l.color]),
          local:[...h.local].filter(l=>l.count>0).map(l=>[l.root.name,l.root.isEnabled(),l.count,...l.data.slice(0,24)])}
@@ -674,6 +677,9 @@ try {
    return saved.call(this,program,name)
   }
  },{cam:process.env.HOLD_CAMERA?null:list[0],serial:!!process.env.SERIAL_GL,drain:!!process.env.DRAIN})
+ if(process.env.WET_PASS==='1')await page.addInitScript((frozen)=>{
+   globalThis.__weather=frozen?{wet:.62,snowfall:1.55,rain:0}:{wet:.94,snowfall:0,rain:3.1}
+ },mission==='snowport')
  await page.goto(server.resolvedUrls.local[0]+'sandbox.html?flight='+mission+(process.env.QUERY||''),{waitUntil:'domcontentloaded'})
  log('modules loaded')
  const summary=()=>page.evaluate(()=>{const c=document.querySelector('#space');return [c?.dataset.state,c?.dataset.surface,c?.dataset.scenery,c?.width,c?.height,globalThis.__cityFrame,(!c||c.dataset.state!=='ready')?document.body.innerText.slice(0,150):'',globalThis.__opening]})
