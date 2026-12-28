@@ -64,10 +64,10 @@ export function expressLoops(city:Capital,theme:PortTheme,streets:Streets,stock:
   const gates=radialGates(city,loops)
   const warnings=new Map<string,ReturnType<Stock>>()
   const boards=loops.flatMap((route,i)=>notices(route,gates,i).map(n=>{
-    const {text,arrow}=n,key='approach '+text+' '+arrow
+    const {text,arrow,reverse}=n,key='approach '+text+' '+arrow+(reverse?' reverse':'')
     let model=warnings.get(key)
     if(!model){
-      model=stock(key,(g,t,l)=>turnSign(g,t,l,{text,arrow}))
+      model=stock(key,(g,t,l)=>turnSign(g,t,l,{text,arrow,reverse}))
       warnings.set(key,model)
     }
     return {notice:n,model}

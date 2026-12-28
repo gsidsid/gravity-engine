@@ -1,4 +1,4 @@
-name: Capital gantrydeck study
+name: Capital reversebend study
 on:
   workflow_dispatch:
 permissions:
@@ -50,29 +50,20 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Beams
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >laneBeams.txt 2>&1 || tail -14 laneBeams.txt;tail -3 laneBeams.txt
-      - name: Gate
+      - name: Roads
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           
-          for i in interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
-      - name: Heads
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
+          for i in verges curves;do 
+            THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1 || tail -11 $i.txt
+            tail -1 $i.txt
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: gantrydeck-${{ matrix.mission }}
+          name: reversebend-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

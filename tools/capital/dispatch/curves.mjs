@@ -6,7 +6,7 @@ import {capture} from '../terrace/check.mjs'
 import {skins} from '../terrace/skins.mjs'
 import {islands} from '../infrastructure/contact.mjs'
 const {turnSign}=await library('orbits/turnSigns.ts')
-const {deflections,notices,signBoxes}=await library('orbits/advance.ts')
+const {deflections,notices,signBoxes,recovery,sequences}=await library('orbits/advance.ts')
 const {orbits,orbitBoxes}=await library('orbits/survey.ts')
 const {radialGates,radialCut}=await library('mobility/interlock.ts')
 const {streetPlan}=await library('projectors/plan.ts')
@@ -25,10 +25,10 @@ function inside([x,y,z],{box:[a,b,w,d,l,h,c,s]}){
   return y>=l&&y<=l+h&&Math.abs((x-a)*c-(z-b)*s)<=w&&Math.abs((z-b)*c+(x-a)*s)<=d
 }
 let runs=0
-for(const theme of themes)for(const lod of [0,1,2])for(const text of ['marker','EXIT','PORT','50','70'])for(const arrow of [-1,1]){
-  const label=[theme,lod,text,arrow].join('/'),hand=['PORT','EXIT'].includes(text)?arrow:-arrow
+for(const theme of themes)for(const lod of [0,1,2])for(const text of ['marker','EXIT','PORT','50','70'])for(const arrow of [-1,1])for(const reverse of (text==='50'||text==='70'?[false,true]:[false])){
+  const label=[theme,lod,text,arrow,reverse].join('/'),hand=['PORT','EXIT'].includes(text)?arrow:-arrow
   const w=new Works(),g=w.g,record=capture(w)
-  turnSign(w,theme,lod,{text,arrow})
+  turnSign(w,theme,lod,{text,arrow,reverse})
   const parts=record(),overlap=skins(g,parts),seen=new Set()
   const boxes=Array.from(signBoxes({x:0,z:0,y:0,dx:1,dz:0,text,hand}))
   if(![g.pos,g.norm,g.tint,g.finish,g.uv].every(a=>a.every(Number.isFinite)))fail(label+' streams')
@@ -69,11 +69,29 @@ function inspect(city,label,live){
     const counts={ports:n('PORT'),exits:n('EXIT'),slow:n('50'),fast:n('70'),stripes:n('marker')}
     if(counts.ports!==gates.filter(g=>g.loop===index).length)fail(label+' port',index)
     if(counts.exits!==spans.filter(s=>s.a.opening).length)fail(label+' exit',index)
+    const linked=sequences(bends,length)
+    let chained=0,slowest=Infinity
+    for(const sign of signs)if(['50','70'].includes(sign.text)){
+      const zone=linked.find(z=>gap(z.first.start,sign.target)<.1)
+      if(!zone||sign.reverse!==zone.reverse||sign.arrow!==Math.sign(zone.first.angle))
+        fail(label+' wrong approach '+index,sign)
+      const lead=(sign.target-sign.station+length)%length
+      const prev=Math.min(...bends.map(b=>(sign.target-b.end+2*length)%length))
+      slowest=Math.min(slowest,prev-lead)
+      if(prev-lead<recovery-.001)fail(label+' early compound '+index,[sign,prev,lead])
+      for(const b of bends){
+        const toStart=(b.start-sign.station+length)%length
+        const within=(sign.station-b.start+length)%length
+        if(toStart<lead-.5||within<b.end-b.start)fail(label+' wrong way '+index,[sign,b])
+      }
+      if(sign.reverse)chained++
+    }
+    console.log(label,'sequences',linked.length,'reverse',chained,'clear',slowest.toFixed(3))
     let covered=0,alternate=0
     for(const r of bends){
       const ahead=signs.some(q=>['50','70'].includes(q.text)&&gap(r.start,q.target)<.1&&q.arrow===Math.sign(r.angle))
       const marker=signs.some(q=>q.text==='marker'&&q.arrow===Math.sign(r.angle)&&
-        (q.station-r.start+length)%length<r.end-r.start+10)
+        (q.station-r.start+length)%length<r.end-r.start+.001)
       if(marker||ahead)covered++
       if(marker&&!ahead)alternate++
       if(!marker&&!ahead)fail(label+' missing bend '+index,[r.start,r.end,r.angle])
@@ -113,6 +131,7 @@ function inspect(city,label,live){
         const distance=Math.hypot(x-gx,z-gz)
         if((cameras.get(key)?.distance??Infinity)>distance)cameras.set(key,{distance,frame:[tag+'-'+key,from,at,fov]})
       }
+      if(q.reverse)view('reverse',p(-20.08,2.263,-hand*3.8),p(-.12,7.282,-hand*3.488),.787)
       if(text==='marker'){
         view('chevrons',p(-14.78,2.29,-hand*3.2),p(-.32,3.32,0),.677)
         view('sweep',p(-67,69,hand*46),p(31,-2,-hand*6),1.019)

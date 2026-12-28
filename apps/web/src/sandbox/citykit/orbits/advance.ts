@@ -4,7 +4,7 @@ import { radialCut } from '../mobility/interlock.ts'
 import type { Orbit, Span } from './survey'
 
 export type Message = 'PORT' | 'EXIT' | '50' | '70' | 'marker'
-export type Reading = { text:Message, arrow:Hand }
+export type Reading = { text:Message, arrow:Hand, reverse?:boolean }
 export type Notice = Reading & {
   x:number,y:number,z:number,dx:number,dz:number,
   hand:Hand,station:number,target:number
@@ -42,6 +42,33 @@ export function deflections({spans,length}:Orbit){
   return runs.filter(r=>Math.abs(r.angle)>=.27)
 }
 
+// A driver can see a gantry well before crossing its station. Treat
+// linked deflections as a single warning zone. Otherwise the sign for
+// the next bend can sit among the previous bend's opposite arrows.
+export const recovery=64
+const minimumLead=53
+export function sequences(bends:Bend[],length:number){
+  const out:{first:Bend,parts:Bend[],straight:number,reverse:boolean,limit:number}[]=[]
+  const n=bends.length
+  if(!n)return out
+  const gap=(i:number)=>wrap(bends[i].start-bends[(i+n-1)%n].end,length)
+  let first=0
+  for(let i=1;i<n;i++)if(gap(i)>gap(first))first=i
+  for(let j=0;j<n;j++){
+    const i=(j+first)%n
+    const r=bends[i],straight=gap(i)
+    if(!j||straight<length&&straight>=minimumLead+recovery){
+      out.push({first:r,parts:[r],straight,reverse:false,limit:r.rate})
+    }else{
+      const zone=out[out.length-1]
+      zone.parts.push(r)
+      zone.reverse||=sense(zone.first.angle)!==sense(r.angle)
+      zone.limit=Math.max(zone.limit,r.rate)
+    }
+  }
+  return out
+}
+
 function locate({spans}:Orbit,s:number):Span{
   let i=0,j=spans.length
   while(i+1<j){
@@ -75,10 +102,12 @@ export function notices(route:Orbit,links:Gate[],index:number){
     }
     return true
   }
-  const put=(text:Message,hand:Hand,arrow:Hand,target:number,lead:number,adjust:number)=>{
+  const put=(text:Message,hand:Hand,arrow:Hand,target:number,lead:number,adjust:number,room=Infinity,reverse=false)=>{
     for(let j=0;j<=adjust;j++){
       const shift=j%2?(j+1)*.5:-j*.5
-      const station=wrap(target-lead+shift*3,length)
+      const advance=lead-shift*3
+      if(advance>room||((text==='50'||text==='70')&&advance<minimumLead))continue
+      const station=wrap(target-advance,length)
       const {a,b}=locate(route,station),d=station-a.station
       if(d<1.34||d>a.length-1.34||(a.opening&&hand<0))continue
       if(gates.some(q=>gap(station,q.station)<54))continue
@@ -91,7 +120,7 @@ export function notices(route:Orbit,links:Gate[],index:number){
       const u=b.x-w*Math.sin(b.tangent)-x0,v=b.z+w*Math.cos(b.tangent)-z0
       const x=x0+f*u,z=z0+f*v,l=Math.hypot(u,v)
       if(!free(x,z))continue
-      list.push({text,hand,arrow,x,z,y:a.y+f*(b.y-a.y),dx:u/l,dz:v/l,station,target:wrap(target,length)})
+      list.push({text,hand,arrow,reverse,x,z,y:a.y+f*(b.y-a.y),dx:u/l,dz:v/l,station,target:wrap(target,length)})
       return true
     }
     return false
@@ -102,17 +131,20 @@ export function notices(route:Orbit,links:Gate[],index:number){
   }
   for(const {a} of route.spans)if(a.opening)put('EXIT',-1,-1,a.station,94,28)
   const bends=deflections(route)
-  for(const r of bends){
+  for(const zone of sequences(bends,length)){
+    const {first:r,straight,reverse,limit}=zone
     const arrow=sense(r.angle),hand=sense(-r.angle)
-    // The same limiting lateral acceleration as the traffic timetable.
-    const speed=3.6*Math.sqrt(2.24/r.rate)
-    put(speed<68?'50':'70',hand,arrow,r.start,107,30)
+    // The slowest turn sets the speed for the whole reverse curve.
+    const speed=3.6*Math.sqrt(2.24/limit)
+    const room=straight-recovery
+    put(speed<68?'50':'70',hand,arrow,r.start,Math.min(107,room),36,room,reverse)
   }
   for(const r of bends){
     const n=Math.max(2,Math.min(Math.ceil(Math.abs(r.angle)/.183),Math.ceil((r.end-r.start)/31)))
     for(let i=0;i<n;i++){
       const at=r.start+(i+.4)*(r.end-r.start)/n
-      put('marker',sense(-r.angle),sense(r.angle),at,0,6)
+      const slack=Math.min(9,at-r.start,r.end-at)
+      put('marker',sense(-r.angle),sense(r.angle),at,0,2*Math.floor(slack/3))
     }
   }
   list.sort((a,b)=>a.station-b.station)

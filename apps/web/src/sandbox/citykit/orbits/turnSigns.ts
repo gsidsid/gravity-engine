@@ -3,7 +3,8 @@ import type { PortTheme } from '../../berths/reserve'
 import { metal } from '../../port/metalwork'
 import { yard, type Yard, zinc, ink, front } from '../../urban/admiralty/works'
 import { type V, type Coating } from '../../vessel/geometry'
-import { pad, slab, cast, weld, recess, legend } from '../fabric/armour'
+import { inscription } from '../../urban/estates/front'
+import { pad, slab, cast, weld, recess } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { arrow } from '../transfers/approachMarks'
 import { a1 } from '../interline/motorpostMarks'
@@ -64,6 +65,27 @@ function chevron(d:Yard,x:number,y:number,z:number,scale:number,turn:Hand) {
   // The outline is reflected with the two returns interchanged.
   const bent=shape.map(([a,b,c,e]):Station=>turn>0?[c,e,a,b]:[-a,b,-c,e])
   tape(d,x,y,z,scale,bent,sodium)
+}
+
+// Read from the stem upward. The first elbow turns in the same
+// direction as the marker posts immediately after this sign.
+function reverseCurve(d:Yard,x:number,y:number,z:number,turn:Hand){
+  const path:Station[]=[
+    [-.224,-1.028,-.53,-1.028],[-.224,-.849,-.53,-.705],
+    [.679,-.298,.367,-.141],[.679,.092,.367,-.071],
+    [-.294,.562,-.608,.388],[-.294,.727,-.608,.727],
+  ]
+  tape(d,x,y,z,1,path.map(([a,b,c,e]):Station=>turn>0?[a,b,c,e]:[-c,e,-a,b]),sodium)
+  // Solid arrowhead with a buried root and rolled edges. Keep the
+  // cap separate from the stem so neither end produces a thin face.
+  const u=x-.451*turn
+  const ring:V[]=[[u-.505,y+.648,z+.106],[u+.505,y+.648,z+.106],[u,y+1.154,z+.106]]
+  d.t.face(ring,sodium,front)
+  for(let i=0;i<3;i++){
+    const a=ring[i],b=ring[(i+1)%3]
+    d.t.face([a,b,[b[0],b[1],z-.019],[a[0],a[1],z-.019]],weld,
+      [b[1]-a[1],a[0]-b[0],0])
+  }
 }
 
 function foot(d:Yard,small:boolean){
@@ -147,7 +169,7 @@ function cantilever(d:Yard,k:number) {
   }
 }
 
-export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn}:Reading){
+export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,reverse}:Reading){
   const d=returnWall(yard(g,theme,lod),0,0,-1)
   const {box,mid,fine}=d
   foot(d,text==='marker')
@@ -161,10 +183,10 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn}:Re
   if(speed){
     tape(d,x-1.413*turn-.794,8.35,z-.009,1.817,text==='50'?five:seven,ivory)
     tape(d,x-1.413*turn+.794,8.35,z-.009,1.817,zero,ivory)
-    for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
+    if(reverse)reverseCurve(d,x+turn*1.649,8.376,z-.011,turn)
+    else for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
   }else{
-    const sign={...d,mid:true}
-    legend(sign,text,x-turn*.995,8.324,z+.019,3.773,1.294,ivory)
+    inscription(d.g,text,[x-turn*.995,8.324,z+.014],3.835,1.342,ivory,true,true,.112)
     arrow(d,x+turn*1.993,8.331,z-.007,1.643,turn>0?1:3,d.dry?ivory:d.fire)
     if(text==='PORT'){
       slab(d,[x,9.839,2.068,1.164,.169],.234,.814,d.service,.057)
