@@ -141,7 +141,7 @@ test('a tile takes the covers of the coarser one along the rim they share', () =
   )
 })
 
-test('all four child quadrants, signed normals and skirts use the same rounded parent samples', () => {
+test('all four child quadrants, signed normals and skirts match the indexed parent triangles', () => {
   const parent = decode(packed(), { level: 2, x: -1, z: -1 }, () => 0)
   // An older cache can have a signed channel at an unaligned offset.
   parent.normal = new Int8Array(parent.normal.length+1).subarray(1)
@@ -165,13 +165,14 @@ test('all four child quadrants, signed normals and skirts use the same rounded p
         const grid = k < side * side ? k : indices[6 * (quads * quads + k - side * side)]
         const u = ((x + 2) * quads + (grid % side)) / 2
         const v = ((z + 2) * quads + Math.floor(grid / side)) / 2
+        const left = Math.min(quads - 1, Math.floor(u)), top = Math.min(quads - 1, Math.floor(v))
+        const east = u - left, south = v - top, second = east + south > 1
+        const face = 6 * (top * quads + left) + (second ? 3 : 0)
+        const weights = second ? [1 - east, 1 - south, east + south - 1] : [1 - east - south, east, south]
         const read = (a, i) => {
-          const at = (e, s) => a[4 * (s * side + e) + i]
-          const left = Math.floor(u),
-            right = Math.ceil(u),
-            top = Math.floor(v),
-            bottom = Math.ceil(v)
-          return Math.round((at(left, top) + at(right, top) + at(left, bottom) + at(right, bottom)) / 4)
+          let value = 0
+          for (let j = 0; j < 3; j++) value += weights[j] * a[4 * indices[face + j] + i]
+          return Math.round(value)
         }
         for (let c = 0; c < 4; c++) {
           expected.farNormal[k * 4 + c] = read(parent.normal, c)

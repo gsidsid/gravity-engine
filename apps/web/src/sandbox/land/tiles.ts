@@ -77,6 +77,7 @@ type Node = TileKey & {
   climate?: Climate
   bytes?: number
   border?: [Corner, Corner, Corner, Corner]
+  retiring?: boolean
   /** Heights at the vertices, row by row. */
   heights?: Float32Array
   drawn?: Drawn
@@ -160,8 +161,10 @@ export function createTiles(
       easing ||= c.now !== c.aim
     }
   }
-  function border(before: Set<Node>, preparing: boolean) {
-    const corners_ = besideCoarser(shown, shown, top),
+  function border(before: Set<Node>, target: Node[], preparing: boolean) {
+    // A retreat retains the fine triangles while their heights settle.
+    // Fade their covers to the intended parent during that same interval.
+    const corners_ = besideCoarser(shown, target, top),
       were = preparing ? corners_ : besideCoarser(shown, before, top)
     for (const name of eases.keys()) if (!corners_.has(name)) eases.delete(name)
     for (const [name, coarse] of corners_) {
@@ -391,8 +394,7 @@ export function createTiles(
       else n.climate = undefined
       mesh.material = surface(n)
     }
-    // Excavated vertices use the interpolated attributes above. In particular
-    // the level read by exp2 must stay a real level even at a cut edge.
+    // Excavated vertices use the interpolated attributes above.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
     fade(coarse)
     // Several threads make the tiles, so a fine one can come before the coarse one.
@@ -1291,7 +1293,13 @@ export function createTiles(
     // the coarser triangle. Reserve those slots before looking ahead.
     four = two = metres = 0
     lensReady = false
-    for (const n of next) {
+    let changed = false
+    for (const [n, patch] of morph.shown) {
+      const retiring = patch.goal.tile.level > n.level
+      if (retiring !== !!n.retiring) {
+        n.retiring = retiring
+        changed = true
+      }
       if (n.used !== frame) active++
       if (n.level === -1) four++
       if (n.level === -2) two++
@@ -1314,7 +1322,7 @@ export function createTiles(
     if (!same) ledger?.show([...next].map((n) => n.drawn!))
     const before = shown
     shown = next
-    if (!same) border(before, preparing)
+    if (!same || changed) border(before, visual, preparing)
     if (provisional.size) {
       for (const n of provisional.values()) if (!next.has(n)) drop(n)
       // A true descendant has taken over. Retreats must never reintroduce

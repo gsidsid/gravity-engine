@@ -8,7 +8,7 @@ import { detailGLSL } from '../view/detail'
 import { curve } from './curve'
 import { lighting, air } from './atmosphere'
 import { palette } from './palette'
-import { morphGLSL, quads } from './tile'
+import { quads } from './tile'
 import { footing, surveyAddress } from './footing'
 import { rimWidth } from './morph'
 import { crag } from './crag'
@@ -30,7 +30,6 @@ import { siteNoise, yardOutline } from '../port/weathering'
 export const vertexSource =
   lighting +
   curve +
-  morphGLSL +
   `
 attribute vec3 position;
 attribute vec4 normal;
@@ -116,12 +115,11 @@ void main(){
   green=pasture;dry=arid;soil=earth;lasting=state;fired=burnt;
   eye=cameraPosition-(world*vec4(sunk,1.)).xyz;
 #ifdef TILED
-  // Coarse ground knows no small hollows, so it is drier and holds less snow.
-  // A tile takes on the covers and slopes of the coarser one before they meet.
-  float far_=coarser(255.*farState.w,length(cameraPosition-(world*vec4(vertex,1.)).xyz));
-  // It does the same for a moment when it is new, and beside one that still loads.
+  // Shared corner weights follow both edges and the pending mesh change.
+  // A separate distance fade can put the incoming parent one level ahead
+  // of the outgoing children when a retreat is still settling.
   vec2 across=clamp((vertex.xz-tileAt.xy)/max(1.,tileAt.z),0.,1.);
-  far_=max(far_,mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y));
+  float far_=mix(mix(eased.x,eased.y,across.x),mix(eased.z,eased.w,across.x),across.y);
   side=mix(side,farNormal,far_);green=mix(green,farPasture,far_);dry=mix(dry,farArid,far_);
   biome.x=mix(biome.x,farState.x,far_);lasting.yz=mix(lasting.yz,farState.yz,far_);
 #endif

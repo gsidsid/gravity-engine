@@ -149,21 +149,12 @@ export function tileIndices() {
   return out
 }
 
-/** How much of the next coarser tile a place shows, by its distance from the
- * eye. A tile is split once it is closer than `detail` of its own widths. So the
- * rim that it shares with a coarser one is never closer than that, and there both
- * have the same covers. */
+/** Regular tiles split at this many tile widths from the eye. */
 export const detail = 1.9
-export const morphGLSL = `
-float coarser(float level,float away){
-  // The signed close levels occupy codes 9 and 10. Keep 0..8 stable.
-  if(level>8.5)level=8.-level;
-  float ends=${(detail * quads * cell * 2).toFixed(1)}*exp2(level);
-  return smoothstep(.87,1.,away/ends);
-}`
-/** The corners of tiles, and whether one of `others` that is coarser touches them, as
- * "level:x:z", counted in tiles of that level. While tiles load this happens far
- * closer than the distance at which they fade. */
+
+/** The corners of tiles, and whether a coarser tile from `others` touches each
+ * one, as "level:x:z", counted in tiles of that level. During a retreat the
+ * target cover can be coarser than every tile still being drawn. */
 export function besideCoarser(tiles: Iterable<TileKey>, others = tiles, limit = top) {
   const { at } = coverage(others, limit)
   const seen = new Map<string, boolean>()
@@ -399,28 +390,16 @@ function words(bytes: Uint8Array | Int8Array) {
   if (bytes.byteOffset % 4) bytes = Uint8Array.from(bytes)
   return new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 2)
 }
-// Each sum fits in ten bits. Keep alternate channels a byte apart
-// to round all four exactly, with no cross-byte carry. XOR shifts
-// signed normals into 0..255 and back, including ties around zero.
-function average(p: Uint32Array, a: number, b: number, c: number, d: number, bias: number) {
-  const mask = 0x00ff00ff
-  const A = p[a] ^ bias, B = p[b] ^ bias, C = p[c] ^ bias, D = p[d] ^ bias
-  const lo = (A & mask) + (B & mask) + (C & mask) + (D & mask) + 0x20002
-  const hi = ((A >>> 8) & mask) + ((B >>> 8) & mask) + ((C >>> 8) & mask) + ((D >>> 8) & mask) + 0x20002
-  return ((lo >>> 2 & mask) | (hi >>> 2 & mask) << 8) ^ bias
-}
-
-// Along an edge the four samples repeat the same two endpoints.
 // OR minus half the differing bits gives their mean rounded up.
 // Each byte of the OR is at least that large, so no borrow crosses
-// a lane. Bias signed normals exactly as in the four-way case.
+// a lane. XOR shifts signed normals into 0..255 and back.
 function half(x: number, y: number, bias: number) {
   const a = x ^ bias, b = y ^ bias
   return ((a | b) - (((a ^ b) >>> 1) & 0x7f7f7f7f)) ^ bias
 }
 /** What the next coarser tile has at the vertices of this one: normal and crest,
  * eight covers, then its moisture, glacier ice and blown sand, and the level. Every
- * second vertex is one of that tile, the others lie between two or four. */
+ * second vertex is one of that tile, the rest lie on one of its edges. */
 export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   // Roots, early arrivals and excavated tiles use their own attributes.
   // Excavation changes the vertex count, so use the actual channel length.
@@ -446,10 +425,12 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
   const offset = ((key.x & 1) + (key.z & 1) * side) * quads / 2
   for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
     const q = j * side + i
+    // At the centre of a parent cell the child lies on the east–south
+    // diagonal of tileIndices(). The other two corners contribute nothing.
     const a = offset + (i >> 1) + (j >> 1) * side,
-      b = a + (i & 1), c = a + (j & 1) * side, d = c + (i & 1)
+      b = a + (i & 1), c = a + (j & 1) * side
     const k = q * 4
-    if (a === d) {
+    if (b === c) {
       slope[q] = normal[a]
       meadow[q] = pasture[a]
       dry[q] = arid[a]
@@ -459,22 +440,12 @@ export function coarsened(key: TileKey, own: Covers, parent?: Covers) {
       farState[k + 3] = code
       continue
     }
-    if (a === b || a === c) {
-      slope[q] = half(normal[a], normal[d], 0x80808080)
-      meadow[q] = half(pasture[a], pasture[d], 0)
-      dry[q] = half(arid[a], arid[d], 0)
-      farState[k] = (climate[4*a] + climate[4*d] + 1) >> 1
-      farState[k + 1] = (state[4*a + 1] + state[4*d + 1] + 1) >> 1
-      farState[k + 2] = (state[4*a + 2] + state[4*d + 2] + 1) >> 1
-      farState[k + 3] = code
-      continue
-    }
-    slope[q] = average(normal, a, b, c, d, 0x80808080)
-    meadow[q] = average(pasture, a, b, c, d, 0)
-    dry[q] = average(arid, a, b, c, d, 0)
-    farState[k] = (climate[4*a] + climate[4*b] + climate[4*c] + climate[4*d] + 2) >> 2
-    for (let n = 1; n <= 2; n++)
-      farState[k + n] = (state[4*a + n] + state[4*b + n] + state[4*c + n] + state[4*d + n] + 2) >> 2
+    slope[q] = half(normal[b], normal[c], 0x80808080)
+    meadow[q] = half(pasture[b], pasture[c], 0)
+    dry[q] = half(arid[b], arid[c], 0)
+    farState[k] = (climate[4*b] + climate[4*c] + 1) >> 1
+    farState[k + 1] = (state[4*b + 1] + state[4*c + 1] + 1) >> 1
+    farState[k + 2] = (state[4*b + 2] + state[4*c + 2] + 1) >> 1
     farState[k + 3] = code
   }
   // The skirt repeats the finished boundary, including its corners.
