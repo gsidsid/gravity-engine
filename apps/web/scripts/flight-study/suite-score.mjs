@@ -30,7 +30,7 @@ export function intervals(values) {
 }
 export function identity(host,run) {
   return [host.platform,host.release,host.architecture,host.cpu,host.cpus,host.ram,host.browser,host.args,
-    host.headed,host.software,run.device?.renderer,run.device?.threads]
+    host.headed,host.software,run.device?.renderer,run.device?.threads,!!host.capacity]
 }
 
 // Treat consecutive unready submissions as one episode. "ms" ends at
@@ -73,12 +73,34 @@ export function auditLaunch(o,host,run){
   if(!o.film&&!o.work&&(!host.headed||host.software||/llvmpipe|software|swiftshader/i.test(run.device?.renderer)))issues.push('Timing requires a foreground GPU')
   return issues
 }
+// Independent check of view/dolly.ts, including the scale change across
+// orbit. The GPU eye itself is compressed to local rendering units there.
+function optics(o,f,l,chase){
+  const clamp=t=>Math.max(0,Math.min(1,t))
+  const smooth=(a,b)=>{const t=clamp((l-a)/(b-a));return t*t*(3-2*t)}
+  const scale=(a,b,t)=>a*(b/a)**t
+  // Only a port's shaft / bay camera can narrow its exterior radius.
+  const standard=chase?50:o.mission.radius
+  const r=f.trackRadius===undefined?standard:f.trackRadius
+  if(!finite(r)||!(o.mission.port&&l<3.54?r>=9&&r<=standard:at(r,standard)))return false
+  const close=Math.min(38,Math.max(18,.335*r)),far=Math.max(5800,r*15)
+  const body=f.bodyRadius
+  if(l>3&&(!(body>0)||!vector(f.position,3)||!at(body,Math.hypot(...f.position)-f.altitude,.05)))return false
+  const map=5*body*Math.max(1,1.155*o.height/o.width),near=Math.max(1.152*body,map*.23)
+  const range=l<=2?scale(close,r,clamp((l-1.72)/.28)):l<=3?scale(r,far,l-2):
+    l<=3.74?scale(far,near,(l-3)/.74):l<=4?scale(near,map,(l-3.74)/.26):map*Math.exp(4.1*(l-4))
+  const depth=1.08+((chase?.73:o.mission.fov)-1.08)*smooth(1.21,2)
+  const fov=depth+(.69-depth)*smooth(3,3.75)
+  return at(f.range,range,.02)&&at(f.fov,fov,.0001)&&at(f.projection?.[5],1/Math.tan(fov/2),.0001)&&
+    at(f.seat,1-smooth(1.04,1.38),.00001)&&at(f.orbit,smooth(3.22,3.74),.00001)
+}
 export function scoreCell(o,c,cell,run) {
   const errors=[],notes={},examples={},work=[]
   const fail=s=>{if(!errors.includes(s)&&errors.length<16)errors.push(s)}
   const flag=(s,i)=>{notes[s]=(notes[s]??0)+1;examples[s]??=i}
   const frames=cell.frames
   const timing=!o.work&&!o.film
+  const chase=c.view==='chase'||c.view==='chasezoom'
   if(!Array.isArray(frames)||frames.length!==o.steps+1)return {errors:['Incomplete frame sequence'],notes,work}
   if(!cell.warm?.ready||!(cell.warm.frames>=o.warm&&cell.warm.ms>0))fail('Incomplete warm-up')
   if(o.aligned&&(cell.warm.phase!==31||cell.warm.history<24))fail('Unaligned visual warm-up')
@@ -107,18 +129,25 @@ export function scoreCell(o,c,cell,run) {
         !equal(f.output,[o.width,o.height])||!vector(f.render,2)||!f.render.every(v=>v>0)||!vector(f.jitter,2)||!(f.calls>0))fail('Invalid camera, draw or resolution')
     if(!Number.isInteger(f.phase)||f.phase<0||f.phase>31||o.aligned&&f.phase!==i%32)fail('Invalid sampling phase')
     if(f.band!==(spec.level<1.48?'cockpit':spec.level>=3.54?'orbit':'ship'))fail('Wrong camera band')
+    const mode=chase?'chase':f.band==='cockpit'?'pilot':'track',deck=f.band==='orbit'?'map':'flight'
+    if((chase||f.mode!==undefined||f.deck!==undefined)&&(f.mode!==mode||f.deck!==deck))fail('Wrong camera controls')
     if(spec.level===1&&(!at(f.seat,1)||f.cockpit!=='ready'))fail('Cabin missing')
-    if(spec.level===4&&!at(f.orbit,1))fail('Orbit missing')
-    if(spec.level<=3){
-      const r=o.mission.radius
-      const range=spec.level<=2?Math.max(18,.335*r)*(r/Math.max(18,.335*r))**Math.max(0,(spec.level-1.72)/.28):r*(5800/r)**(spec.level-2)
-      const u=Math.max(0,Math.min(1,(spec.level-1.21)/.79)),fov=1.08+(o.mission.fov-1.08)*u*u*(3-2*u)
-      if(!at(f.range,range,.02)||!at(f.fov,fov,.0001))fail('Unexpected lens scaling')
-    }
+    if(!optics(o,f,spec.level,chase))fail('Unexpected lens scaling')
     // A ready globe does not require the dormant street and terrain list.
     // During the handover, keep checking the local view until it really
     // leaves (view/handover.ts, full), including levels just above 3.
     if(f.ready!==true)flag('pending',i)
+    // Instant go() can leap past the unmapped navigation stop. A healthy
+    // canvas alone cannot demonstrate that a visible planet had a map.
+    if(o.mission.space){
+      if(f.mapped!==true&&!(f.mapInView===false&&spec.level<3.74))flag('unmapped',i)
+    }else if(f.range>=14100){
+      if(f.mapped!==true)flag('unmapped',i)
+      if(f.low!==false||f.globeShare!==1)flag('handover',i)
+    }else if(f.range>5800){
+      if(!(finite(f.globeShare)&&f.globeShare>=0&&f.globeShare<=1))flag('handover',i)
+      if(f.globeShare!==0&&f.mapped!==true)flag('unmapped',i)
+    }
     const local=!o.mission.space&&(spec.level<=3||f.range<14100||f.low)
     if(local){
       if(!f.active||!f.low||!equal(f.chart,run.launch?.place)||f.scene!==o.mission.world||
@@ -153,6 +182,7 @@ export function matchCell(a,b){
   for(const [i,x] of a.frames.entries()){
     const y=b.frames[i]
     if(x.i!==y.i||x.speed!==y.speed||x.band!==y.band||x.mode!==y.mode||x.deck!==y.deck||
+       x.level>3&&(!at(x.bodyRadius,y.bodyRadius)||!at(x.globeShare,y.globeShare,.0001))||
        !at(x.time,y.time,1e-5)||!at(x.range,y.range,.005)||!at(x.fov,y.fov,1e-5)||
        !equal(x.output,y.output)||!equal(x.render,y.render)||!equal(x.chart,y.chart)||
        !close(x.position,y.position,.01)||!close(x.eye,y.eye,.01)||!close(x.view,y.view,.0001)||

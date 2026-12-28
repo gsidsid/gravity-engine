@@ -68,6 +68,7 @@ function recording(t,{arms='BAAB',control=false,mutate=()=>{}}={}){
       launch:{mission:site,time:0,ms:20,output:[1280,720]},device:{threads:2,renderer:'fixture'}})
     const dt=arm==='A'?40:30
     const frames=poses(8,dt).map((f,i)=>({...f,i,turn:i,ms:200+i*dt,cpu:5,time:0,seconds:0,
+      seat:0,orbit:0,mapped:true,mapInView:true,projection:f.projection.with(5,1/Math.tan(.36)),
       mode:'track',deck:'flight',band:'ship',requested:2,fov:.72,position:[1,1,1],eye:[0,0,60],
       sun:[1,0,0],view:Array(16).fill(1),render:f.output,jitter:[0,0],phase:i,calls:40,ready:true}))
     mutate(frames,index)

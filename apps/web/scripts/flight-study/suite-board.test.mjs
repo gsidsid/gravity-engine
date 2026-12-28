@@ -206,6 +206,21 @@ test('a broken reference vetoes the paired claim and preserves complete trial-on
   assert.equal(page(boardHTML([s])).solo.hidden,true)
 })
 
+test('frozen source and stationary exterior track are different speed settings',()=>{
+  const s=sample()
+  const r=structuredClone(s.rows[0])
+  Object.assign(r,{id:'launch-native-0',route:'launch',view:'native',speed:0})
+  for(const b of r.blocks){b.id=r.id;b.air=[148.797,148.797]}
+  s.rows.unshift(r)
+  const p=page(boardHTML([s]))
+  assert.match(p.matrix.innerHTML,/Frozen source/)
+  assert.match(p.matrix.innerHTML,/Exterior track/)
+  p.speed.value='frozen';p.speed.onchange()
+  assert.equal(p.count.textContent,'1 of 2 cases')
+  p.open(0)
+  assert.match(p.detail.innerHTML,/148\.8/)
+})
+
 test('custom lens levels retain all digits, and lower frame time with a higher p95 is explicit',()=>{
   const score=sample()
   const views=['at2710','at2711','seam','brake','aloft','hold']

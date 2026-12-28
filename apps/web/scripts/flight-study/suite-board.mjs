@@ -8,8 +8,8 @@ import { parseArgs } from 'node:util'
 const signals = ['faster','slower','mixed','inconclusive']
 const statuses = ['baseline',...signals,'control','review','invalid','diagnostic']
 const worlds = 'forest dune spaceport dustport snowport alpine ice badlands meadow marsh ocean raise city'.split(' ')
-const views = 'native cockpit close follow middle wide far overhead reverse zoom drag switch orbit return seam aloft brake hold'.split(' ')
-const notes = {streaming:'Streaming',missingDetail:'Missing detail',pending:'Waiting for scene',
+const views = 'native cockpit close follow chase chasezoom middle wide far overhead reverse zoom drag switch orbit return seam aloft brake hold'.split(' ')
+const notes = {unmapped:'Globe missing',streaming:'Streaming',missingDetail:'Missing detail',pending:'Waiting for scene',
   belowGround:'Below ground',unfinishedScene:'Scene incomplete',differentResolution:'Render size changed',incompleteView:'View incomplete'}
 const num = n => Number.isFinite(n) && n >= 0 ? n : null
 const integer = n => Number.isSafeInteger(n) ? num(n) : null
@@ -43,7 +43,7 @@ function block(b,launch){
     Math.abs(b.profile.reduce((a,v)=>a+v[3],0)/c.n-c.ms)<.001?
     b.profile.map(v=>v.map(x=>+x.toFixed(4))):null
   return {arm:member(b.arm,['A','B'],'?'),run:launch?.run??null,eligible:b.eligible===true,errors:issueCount(b.errors),
-    profile,
+    profile,air:b.air?.length===2&&num(b.air[0])!==null&&num(b.air[1])!==null?[...b.air]:null,
     ...values(b,'warm meanCalls meanCpuMs'),cost:timing(c),n:integer(c?.n),over:integer(c?.over100),late:integer(c?.at30?.over),
     recovery:r?{...values(r,'frames ms longest first'),stable:typeof r.stable==='boolean'?r.stable:num(r.stable),
       unfinished:bool(r.unfinished)}:null,
@@ -132,7 +132,7 @@ export function boardData(scores){
           status='invalid';issues.push('Incomplete baseline')
         }else if(blocks.length===1)reference=blocks[0].cost
       }
-      return {i,site,route,view,pass:integer(r.pass),speed:integer(r.speed),status,reference,trial,change,signal,blocks,issues,available,
+      return {i,site,route,view,pass:integer(r.pass),speed:['space','launch'].includes(route)?'frozen':integer(r.speed),status,reference,trial,change,signal,blocks,issues,available,
         split:!!trial&&change<0&&trial.p95>reference.p95,
         noise:trial?num(candidate.worstDrift):null,tail:!!trial&&candidate.tailRegression===true,
         visual:Array.isArray(r.visual)?r.visual.map(v=>member(v,['clear','changed','invalid','review','uncertain'],'unverified')):[]}
@@ -163,16 +163,18 @@ function show(jobs,together,combine){
   const pct=(n,signed=false)=>Number.isFinite(n)?(signed&&n>0?'+':'')+(100*n).toFixed(1)+'%':'—'
   const seconds=n=>n===null?'—':number(n/1000,2)
   const name=s=>/^at\d{4}$/.test(s)?'Custom zoom '+(Number(s.slice(2))/1000).toFixed(3):
-    s==='control'?'Control · Diagnostic':s[0].toUpperCase()+s.slice(1)
+    s==='chasezoom'?'Chase zoom':s==='follow'?'Exterior track':s==='control'?'Control · Diagnostic':s[0].toUpperCase()+s.slice(1)
   const split=r=>r.split?'Time ↓ · p95 ↑ '+pct(r.trial.p95/r.reference.p95-1):''
-  const title=r=>[name(r.site),name(r.route),name(r.view),r.speed+' m/s','Pass '+(r.pass+1)].join(' · ')
+  const labelSpeed=s=>s==='frozen'?'Frozen source':s+' m/s'
+  const sortSpeed=(a,b)=>(a==='frozen'?Infinity:a)-(b==='frozen'?Infinity:b)
+  const title=r=>[name(r.site),name(r.route),name(r.view),labelSpeed(r.speed),'Pass '+(r.pass+1)].join(' · ')
   const runName=l=>l.arm+' · '+(l.run??'?')
   const badge=status=>`<span class="tag ${status}">${name(status)}</span>`
   const filters=['site','route','view','speed','status']
   let job
   const select=(key,values,label)=>{
     const sel=$(key)
-    sel.replaceChildren(new Option(label,''),...values.map(v=>new Option(key==='speed'?v+' m/s':name(v),v)))
+    sel.replaceChildren(new Option(label,''),...values.map(v=>new Option(key==='speed'?labelSpeed(v):name(v),v)))
   }
   const table=(head,rows)=>`<div class="scroll" tabindex="0"><table><thead><tr>${head.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
   const tr=a=>'<tr>'+a.map((x,i)=>i?'<td>'+x+'</td>':'<th scope="row">'+x+'</th>').join('')+'</tr>'
@@ -223,13 +225,14 @@ function show(jobs,together,combine){
       html+=`<p>Frame time changed by <b>${pct(r.change,true)}</b>. Worst same-build drift was ${pct(r.noise)}. ${r.tail?'The scorer flagged a longer tail.':''}</p>`
       html+=table(['Arm','FPS','Mean ms','p95 ms','30 Hz late','Worst ms'],[tr(['A · Reference',...values(r.reference)]),tr([r.signal?'B · Repeat':'B · Trial',...values(r.trial)])])
     }
+    if(r.speed==='frozen')html+='<p>Time and position are frozen at the source state. The saved ship may have nonzero airspeed.</p>'
     html+='<h3>Recorded runs</h3>'
     if(!r.blocks.length)html+='<p>No run data.</p>'
     else{
       if(!r.reference)html+='<p>Shown individually. No comparison is available for this case.</p>'
-      html+=table(['Run','Host','Intervals','FPS','Mean ms','p95 ms','30 Hz late','Worst ms','Late count','Over 100 ms','Warm s','Calls'],r.blocks.map(b=>{
+      html+=table(['Run','Host','Intervals','FPS','Mean ms','p95 ms','30 Hz late','Worst ms','Late count','Over 100 ms','Warm s','Calls','Airspeed m/s'],r.blocks.map(b=>{
         const host=job.launches[b.run-1]?.host
-        return tr([runName(b),host?'H'+host:'—',b.n??'—',...values(b.cost),b.late??'—',b.over??'—',seconds(b.warm),number(b.meanCalls,0)])
+        return tr([runName(b),host?'H'+host:'—',b.n??'—',...values(b.cost),b.late??'—',b.over??'—',seconds(b.warm),number(b.meanCalls,0),b.air?[...new Set(b.air.map(x=>number(x)))].join(' – '):'—'])
       }))
       html+=pacing(r)
       html+='<h3>Readiness</h3>'
@@ -256,7 +259,7 @@ function show(jobs,together,combine){
     $('reliability').textContent=clean.map(arr=>arr[0].arm+' '+arr.filter(l=>!l.errors).length+'/'+arr.length+' clean').join(' · ')
     for(const key of filters){
       const list=[...new Set(job.rows.map(r=>r[key]).filter(v=>v!==null))]
-      select(key,key==='speed'?list.sort((a,b)=>a-b):list.sort(),{site:'All worlds',route:'All routes',view:'All cameras',speed:'All speeds',status:'All statuses'}[key])
+      select(key,key==='speed'?list.sort(sortSpeed):list.sort(),{site:'All worlds',route:'All routes',view:'All cameras',speed:'All speeds',status:'All statuses'}[key])
     }
     render()
   }
@@ -293,7 +296,7 @@ function show(jobs,together,combine){
     const measured=rows.flatMap(r=>r.blocks.filter(b=>b.cost&&b.eligible&&r.status!=='invalid').map(b=>({r,b})))
     const extreme=(label,k,fmt)=>{
       const top=measured.filter(x=>x.b.cost[k]!=null).sort((x,y)=>y.b.cost[k]-x.b.cost[k])[0]
-      return top?`<button class="metric" ${stamp(top.r)}>${label}<strong>${fmt(top.b.cost[k])}</strong><small>${name(top.r.site)} · ${name(top.r.view)} · ${top.r.speed} m/s · ${runName(top.b)}</small></button>`:'<div class="metric">'+label+'<strong>—</strong></div>'
+      return top?`<button class="metric" ${stamp(top.r)}>${label}<strong>${fmt(top.b.cost[k])}</strong><small>${name(top.r.site)} · ${name(top.r.view)} · ${labelSpeed(top.r.speed)} · ${runName(top.b)}</small></button>`:'<div class="metric">'+label+'<strong>—</strong></div>'
     }
     const ready=job.launches.filter(l=>!l.errors&&l.ready!=null&&(!$('site').value||$('site').value===l.site)).sort((a,b)=>b.ready-a.ready)[0]
     const controls=rows.filter(r=>r.status==='control').length
@@ -312,7 +315,7 @@ function show(jobs,together,combine){
       return tr(['<button '+stamp(r)+'>'+title(r)+'</button>',runName(b),host?'H'+host:'—',number(b.cost.worst),number(b.cost.p95),
         pct(b.cost.late30),b.late??'—',b.over??'—'])
     })):'<p>No eligible timings in this selection.</p>'
-    const groups=new Map(), speeds=[...new Set(rows.map(r=>r.speed))].sort((a,b)=>a-b)
+    const groups=new Map(), speeds=[...new Set(rows.map(r=>r.speed))].sort(sortSpeed)
     for(const r of rows){
       const k=[r.site,r.route,r.view,r.pass].join('|')
       if(!groups.has(k))groups.set(k,new Map())
@@ -324,7 +327,7 @@ function show(jobs,together,combine){
       const r=g.values().next().value[0]
       return tr([`<b>${name(r.site)}</b><small>${name(r.route)} · Pass ${r.pass+1}</small>`,name(r.view),...speeds.map(s=>g.get(s)?.map(cell).join('')??'—')])
     })
-    $('matrix').innerHTML=body.length?table(['World / route','Camera',...speeds.map(s=>s+' m/s')],body):'<p>No cases match these filters.</p>'
+    $('matrix').innerHTML=body.length?table(['World / route','Camera',...speeds.map(labelSpeed)],body):'<p>No cases match these filters.</p>'
     $('count').textContent=rows.length+' of '+job.rows.length+' cases'
   }
   if(together&&jobs.length>1)jobs.unshift(combine(jobs))
@@ -434,7 +437,7 @@ export function boardHTML(scores,{together=false}={}){
 <p><b>p95</b> is the 95th percentile of frame intervals, in milliseconds. For a comparison the scorer reports the median of each arm’s p95 values. <b>30 Hz late</b> is the share of time beyond the 33.33 ms budget per interval. The two worst-case cards use individual eligible runs in the filter. Longest launch follows the world filter.</p>
 <p><b>Faster</b> and <b>slower</b> are screening signals. <b>Mixed</b> flags a tail regression. <b>Inconclusive</b> includes noise and disagreement. <b>Review</b> and <b>invalid</b> withhold comparisons. <b>Diagnostic</b> runs can include image readbacks or draw queries. Independent baselines stay separate. A dash marks missing data.</p>
 <p><b>Control</b> is a same-build A/A diagnostic. Its original signal shows how easily repeat variation can resemble an improvement. <b>Time ↓ · p95 ↑</b> highlights lower frame time paired with a worse 95th percentile.</p>
-<p>Speed is horizontal travel per simulated second. Brake stops halfway. Hold pauses at a zoom level. Seam crosses the cockpit transition and Aloft enters orbit. A custom zoom number is the navigation level. It moves the camera and can change its field of view. Timing alone cannot establish identical detail or input responsiveness.</p>
+<p>Speed is horizontal travel per simulated second. Frozen source holds an initial state, which can carry nonzero airspeed. Exterior track uses the route bearing. Chase turns with the ship. Brake stops halfway. Hold pauses at a zoom level. Seam crosses the cockpit transition and Aloft enters orbit. A custom zoom number is the navigation level. It moves the camera and can change its field of view. Timing alone cannot establish identical detail or input responsiveness.</p>
 </details></main>
 <dialog id="dialog" aria-labelledby="detail-title"><form method="dialog"><button autofocus>Close</button></form><h2 id="detail-title"></h2><div id="detail"></div></dialog>
 <script type="application/json" id="records">${data}</script>

@@ -115,7 +115,7 @@ export function scoreLive(host,raw){
     }
   }
   const final=inside.at(-1),seconds=duration/1000
-  const launchKey={mode,site,query,launch,warm,duration,modes:host.modes,entryKey,
+  const launchKey={mode,capacity:!!options.capacity,site,query,launch,warm,duration,modes:host.modes,entryKey,
     initial:[b.focus,b.altitude,b.eye,b.range,b.fov,b.velocity],course:entry?hash(l.route.points):null}
   const summary={duration,elapsedMs:prior-start,overrunMs:prior-end,firstMs:gaps[0],
     zoom:{outTarget:back.dest,reached:back.level,returnTarget:reversed,last:final.level,

@@ -120,7 +120,7 @@ export function motionMarkdown(report){
       '|---|---:|---:|---|---|---|---|---:|---:|---:|---:|---:|---|---|')
     for(const r of rows)for(const p of r.pairs)for(const a of p.arms){
       const w=a.slowest250
-      lines.push('| '+[r.route+' '+r.view,r.speed,r.pass,(p.round+1)+'.'+(p.pair+1),a.arm,
+      lines.push('| '+[r.route+' '+r.view,['launch','space'].includes(r.route)?'frozen':r.speed,r.pass,(p.round+1)+'.'+(p.pair+1),a.arm,
         range(a.levels,x=>String(+x.toFixed(3))),range(a.rangeM),
         ...['all','in','out','hold'].map(k=>fmt(a[k]?.excessMsPerSecond)),
         fmt(w.elapsedMs),w.start+'–'+w.end,r.status+(r.noisy?' · noisy':'')+(r.native?'':' · scaled')].join(' | ')+' |')

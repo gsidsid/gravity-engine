@@ -1,7 +1,7 @@
 // One flight page per world. Use the fixture's before/after hooks at the
 // rendering boundary. No screenshots, queries or waits inside timing runs.
 export function matrixPage(o,a) {
-  const run=window.__matrix={phase:'launch',done:false,errors:[],completed:0}
+  const run=window.__matrix={origin:performance.timeOrigin,phase:'launch',done:false,errors:[],completed:0}
   const feedback=o.screen?a.installFeedback():null
   let ready=0,source,paths,c,start,step,extra,armed,observer,draws,wait=false,flight,turn=0
   let releaseControls
@@ -80,7 +80,8 @@ export function matrixPage(o,a) {
       // .003 of the output height. Supply the matching orders to this draw
       // only. Leave the asynchronous UI state observable and untouched.
       const uiMode=ctrl.camera,uiDeck=ctrl.view
-      const mode=route.band==='cockpit'?'pilot':'track',deck=route.band==='orbit'?'map':'flight'
+      const chase=c.view==='chase'||c.view==='chasezoom'
+      const mode=chase?'chase':route.band==='cockpit'?'pilot':'track',deck=route.band==='orbit'?'map':'flight'
       if(mode!==uiMode||deck!==uiDeck){
         releaseControls=()=>{
           ctrl.camera=uiMode
@@ -89,7 +90,7 @@ export function matrixPage(o,a) {
         ctrl.camera=mode
         ctrl.view=deck
       }
-      armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode,deck,uiMode,uiDeck,
+      armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode,deck,uiMode,uiDeck,bodyRadius:ctx.radius,
         from:camera.getScene().getEngine()._drawCalls?.current,began:performance.now()}
       return replay
     }catch(e){fail(e)}
@@ -103,7 +104,12 @@ export function matrixPage(o,a) {
     const {planetScene:land,lumen,canvas}=f
     // view/handover.ts transfers the whole picture at 14.1 km. The
     // separate 14.5 km camera scaling limit says nothing about residency.
-    if(o.mission.space||f.lens.range>=14100&&!f.low)return canvas.dataset.state==='ready'&&!!lumen.targets
+    // Instant navigation skips the normal wait for a first map. A space
+    // camera can face empty sky, but a full orbital lens aims at the body.
+    const shell=canvas.dataset.state==='ready'&&!!lumen.targets
+    if(o.mission.space)return shell&&(f.mapped===true||f.mapInView===false&&f.lens.orbit<1)
+    if(f.lens.range>=14100)return shell&&f.low===false&&f.mapped===true
+    if(!f.low||f.lens.range>5800&&f.share!==0&&f.mapped!==true)return false
     const tiles=land?.auditTiles
     return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
       (!o.mission.port||land.auditPort&&f.portShare>=1))
@@ -121,7 +127,7 @@ export function matrixPage(o,a) {
     const moving=frames.filter(f=>f.observer)
     const travel=moving.length?Math.max(...moving.map(f=>distance(moving[0].observer,f.observer))):null
     const range=span('range'),fov=span('fov'),errors=[]
-    const zoom=['zoom','drag','switch','return','brake','hold','seam','aloft'].includes(c.view)
+    const zoom=['zoom','chasezoom','drag','switch','return','brake','hold','seam','aloft'].includes(c.view)
     if(zoom&&!(range[1]>range[0]*1.1&&eye>1))errors.push('Frozen dolly')
     if(zoom&&!['drag','hold','aloft'].includes(c.view)&&!(fov[1]-fov[0]>.001))errors.push('Frozen field of view')
     if(['drag','orbit'].includes(c.view)&&!(turn>.01&&eye>1))errors.push('Frozen angular sweep')
@@ -172,7 +178,7 @@ export function matrixPage(o,a) {
         plants=land?.auditPlants
         ready++;return
       }
-      const {route,shot,p,began,from,view,seconds,time,mode,deck,uiMode,uiDeck}=armed
+      const {route,shot,p,began,from,view,seconds,time,mode,deck,uiMode,uiDeck,bodyRadius}=armed
       armed=undefined
       const draw=draws?.stop(),settled=settle(f)
       if(step<0){
@@ -199,7 +205,8 @@ export function matrixPage(o,a) {
       const row={i:step,ms,dt:previous?ms-previous.ms:null,cpu:ms-began,turn:turn++,time:f.t,expected:time,mode,deck,uiMode,uiDeck,
         seconds,pose:p&&[p.east,p.altitude,p.south],speed:p?.speed,airSpeed:f.sample.air?.airspeed_m_s,
         requested:view.level,level:route.level,band:route.band,
-        range:lens.range,fov:camera.fov,seat:lens.seat,orbit:lens.orbit,
+        range:lens.range,fov:camera.fov,seat:lens.seat,orbit:lens.orbit,bodyRadius,trackRadius:f.trackRadius,
+        mapped:f.mapped,mapInView:f.mapInView,globeShare:f.share,
         eye:lens.view.eye.asArray(),view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m),
         position:Array.from(f.sample.craft.state.position_m),focus:[...f.focus],altitude:f.elev,
         chart:observer?.chart,observer:observer?.eye,active:observer?.active,

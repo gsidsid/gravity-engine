@@ -22,7 +22,7 @@ import { liveEvidence, observePilot, pilotEvidence } from './wall-live.mjs'
 
 // Both live CLIs use these host-side stamps, outside the browser measurements.
 // Older standalone runner copies may lack the paired scorer or a built fixture.
-const sources=['native-entry.mjs','native-rate.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
+const sources=['native-entry.mjs','native-rate.mjs','suite-capacity.mjs','suite-pressure.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
   'suite-live.mjs','suite-identity.mjs','route-page.mjs','route-plan.mjs','route.mjs','route-street.mjs','../flight-paths.mjs']
 export function liveScorerIdentity(){
   const hash=createHash('sha256')
@@ -163,7 +163,7 @@ export function plansDuring({plans,start}){
 }
 
 function observe({site,warm,duration},plan,obstacles,settled){
-  const p=window.__live={errors:[],events:[],frames:[],pilot:[],plans:[],residence:{frames:0,consecutive:0,minimum:warm}}
+  const p=window.__live={origin:performance.timeOrigin,errors:[],events:[],frames:[],pilot:[],plans:[],residence:{frames:0,consecutive:0,minimum:warm}}
   let state,ready=0,cityExample,cityMs
   addEventListener('webglcontextlost',()=>p.errors.push('WebGL context lost'),true)
   for(const kind of ['keydown','wheel'])addEventListener(kind,e=>{
@@ -357,7 +357,7 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const arg={type:'string'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    software:{type:'boolean'},crosswind:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
+    capacity:{type:'boolean'},software:{type:'boolean'},crosswind:{type:'boolean'},'restore-only':{type:'boolean'},width:arg,channel:arg,timeout:arg,warm:arg}})
   if(v.crosswind&&site!=='city')throw Error('--crosswind requires city')
   const restoreOnly=!!v['restore-only']
   if(restoreOnly&&!v.software)throw Error('--restore-only requires --software')
@@ -368,6 +368,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const stamp=restoreOnly?null:await liveStamp(build,v.channel||'chromium')
   mkdirSync(out)
+  const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:2}):undefined
   const save=(name,data)=>writeFileSync(join(out,name+'.json'),JSON.stringify(data))
   const viewport={width,height:Math.round(width*9/16)}
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -387,5 +388,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
       wall:log.wall,observerMs:log.observerMs,plans:log.planSummary}))
     if(log.errors.length)process.exitCode=1
-  }finally{await browser?.close();await server.close()}
+  }finally{try{await browser?.close();await server.close()}finally{await finish?.()}}
 }

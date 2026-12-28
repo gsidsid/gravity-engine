@@ -18,7 +18,7 @@ export const standard={
 }
 export const core=['forest','dune','spaceport','dustport']
 export const speeds=[0,100,535]
-export const optics=['cockpit','close','follow','middle','wide','far','overhead','reverse','zoom','drag']
+export const optics=['cockpit','close','follow','chase','chasezoom','middle','wide','far','overhead','reverse','zoom','drag']
 
 // These are navigation levels, not distances. The flight scene owns its
 // radius, zoom curve, FOV, cockpit fit, terrain clamps and orbit animation.
@@ -33,12 +33,14 @@ export function framing(name,t,pitch) {
     case 'native':return {level:2}
     case 'cockpit':level=1;break
     case 'close':level=1.72;break
+    case 'chase':
     case 'follow':level=2;break
     case 'middle':level=2.31;break
     case 'wide':level=2.55;break
     case 'far':level=3;break
     case 'overhead':level=3;beta=.26;break
     case 'reverse':level=2.55;yaw=Math.PI;beta=.94;break
+    case 'chasezoom':
     case 'zoom':level=turns([2,3,1.72,2.73,2]);break
     case 'drag':level=turns([2.55,2.55,2.24,2.81,2.55]);yaw=turns([0,Math.PI,0,-Math.PI,0]);beta=turns([1.04,.52,.92,1.08,1.04]);break
     case 'switch':level=[2,1,2,3,1,2,1.72,2][Math.min(7,Math.floor(t*8))];break

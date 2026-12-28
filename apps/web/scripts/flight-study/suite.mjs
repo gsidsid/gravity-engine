@@ -22,7 +22,7 @@ export function inject(o){
   return '('+matrixPage+')('+JSON.stringify(o)+',{'+modules.map(fn=>fn.name+':'+fn).join(',')+'})'
 }
 function save(dir,file,data){writeFileSync(join(dir,file+'.json'),JSON.stringify(data))}
-export async function collect({build,o,out,headed,channel,software,timeout=240000,runId=randomUUID(),scorerId=scorerIdentity()}) {
+export async function collect({build,o,out,headed,channel,software,timeout=240000,capacity=false,runId=randomUUID(),scorerId=scorerIdentity()}) {
   mkdirSync(out)
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const args=['--enable-gpu','--mute-audio']
@@ -30,6 +30,8 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
   else if(platform()==='darwin')args.push('--use-angle=metal')
   const host={build,runId,scorerId,buildId:buildIdentity(build),options:o,platform:platform(),release:release(),architecture:arch(),headed,software,args,
     cpus:cpus().length,cpu:cpus()[0]?.model,ram:totalmem(),started:Date.now()}
+  if(capacity)host.capacity=true
+  const finish=capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,host,{maxRetry:2}):undefined
   const issues=[],files=[],films=new Map()
   let browser,page,server,log,last
   const fail=e=>{if(issues.length<16)issues.push(String(e?.stack??e).slice(0,690))}
@@ -72,6 +74,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     if(page&&!page.isClosed())log=await page.evaluate(()=>window.__matrix).catch(fail)
     await browser?.close().catch(fail)
     await server?.close().catch(fail)
+    await finish?.()
   }
   log??=last??{errors:['No renderer output']}
   if(!log.done||log.completed!==o.schedule.length||files.length!==o.schedule.length)fail('Incomplete scenario set')
@@ -83,7 +86,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
 }
 const s={type:'string'},b={type:'boolean'}
 export const options={
-  trial:s,channel:s,headed:b,software:b,suite:s,steps:s,passes:s,warm:s,width:s,select:s,levels:s,film:s,screen:b,work:b,timeout:s,rounds:s,reverse:b,
+  capacity:b,trial:s,channel:s,headed:b,software:b,suite:s,steps:s,passes:s,warm:s,width:s,select:s,levels:s,film:s,screen:b,work:b,timeout:s,rounds:s,reverse:b,
 }
 export function plan(build,which,out,v){
   if(!out)throw Error('Expected BUILD MISSION[,MISSION]|core|all NEW_DIR')
@@ -94,18 +97,18 @@ export function plan(build,which,out,v){
   const opts=sites.map(site=>programme(site,{suite:v.suite,steps:v.steps==null?undefined:+v.steps,warm:v.warm==null?undefined:+v.warm,
     width:v.width==null?undefined:+v.width,levels:v.levels?.split(',').map(Number),select:v.select?.split(','),passes:+(v.passes??1),film:+(v.film??0),work:!!v.work,screen:!!v.screen}))
   const arms=v.trial?(v.reverse?['B','A','A','B']:['A','B','B','A']):['A']
-  return {opts,arms,rounds,build,trial:v.trial??null,out,headed:!!v.headed,channel:v.channel,software:!!v.software,timeout:v.timeout?+v.timeout:undefined}
+  return {opts,arms,rounds,build,capacity:!!v.capacity,trial:v.trial??null,out,headed:!!v.headed,channel:v.channel,software:!!v.software,timeout:v.timeout?+v.timeout:undefined}
 }
-export async function record({opts,arms,rounds,build,trial,out,headed,channel,software,timeout}){
+export async function record({opts,arms,rounds,build,trial,out,headed,channel,software,timeout,capacity=false}){
   const entries=opts.flatMap(o=>Array.from({length:rounds},(_,round)=>arms.map((arm,index)=>({
     site:o.site,arm,round,index,key:[o.site,round,index,arm].join('-')}))).flat())
   mkdirSync(out)
   const runId=randomUUID(),scorerId=scorerIdentity()
-  save(out,'manifest',{schema:2,runId,scorerId,entries,opts,arms,rounds,build,trial})
+  save(out,'manifest',{schema:2,runId,scorerId,entries,opts,arms,rounds,build,trial,capacity})
   let bad=false
   for(const entry of entries){
     const o=opts.find(plan=>plan.site===entry.site)
-    const r=await collect({build:entry.arm==='A'?build:trial,o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout})
+    const r=await collect({build:entry.arm==='A'?build:trial,o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout,capacity})
     if(r.errors?.length||r.issues.length)bad=true
   }
   return !bad

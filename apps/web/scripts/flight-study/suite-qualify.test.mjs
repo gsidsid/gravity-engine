@@ -39,7 +39,8 @@ function cell(ms,film){
     i,ms:300+i*ms,dt:i?ms:null,cpu:5,turn:i,time:0,expected:0,seconds:0,
     requested:2,level:2,band:'ship',mode:'track',deck:'flight',seat:0,orbit:0,
     range:60,fov:.72,position:[1160000,0,0],eye:[0,0,60],sun:[1,0,0],
-    view:Array(16).fill(1),projection:Array(16).fill(1),output:[320,180],render:[320,180],
+    view:Array(16).fill(1),projection:Array(16).fill(1).with(5,1/Math.tan(.36)),output:[320,180],render:[320,180],
+    mapped:true,mapInView:true,
     calls:42,jitter:[.1,.2],phase:film?i:i+9,history:24,ready:true,
     image:film&&i%film===0?'space-native-0-0-'+i+'.png':undefined,
   }))

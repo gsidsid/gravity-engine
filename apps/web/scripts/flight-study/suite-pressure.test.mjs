@@ -1,0 +1,101 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {cpuTime,processTable,processDelta,systemDelta,watchPressure} from './suite-pressure.mjs'
+
+// All input is synthetic. No test launches ps or enumerates the local host.
+const table=(text,previous)=>processTable(text,{root:20,observer:99,previous})
+const ticks=(user,idle)=>[{times:{user,idle,sys:3,nice:4,irq:0}}]
+
+test('Darwin minutes and Linux days carry their own clock precision',()=>{
+  assert.deepEqual(cpuTime('75:15.34'),{ms:4515340,quantumMs:10})
+  assert.deepEqual(cpuTime('1-02:03:04'),{ms:93784000,quantumMs:1000})
+  assert.deepEqual(cpuTime('01:00:00.001'),{ms:3600001,quantumMs:1})
+  for(const bad of ['','0','0:60','2:75:09','1:06.','00:00:05 other'])assert.equal(cpuTime(bad),null)
+})
+
+test('out-of-order browser descendants stay in runner, ps has its own counters',()=>{
+  const a=table('22 21 0:12.00\n21 20 0:15.00\n20 1 0:01.01\n1 0 0:37.01\n30 1 0:01.14\n99 20 0:00.01')
+  const b=table('22 21 0:12.12\n21 20 0:15.23\n20 1 0:01.09\n1 0 0:37.02\n30 1 0:01.44\n99 20 0:00.09',a)
+  const delta=processDelta(a,b)
+  assert.equal(delta.runnerCpuMs,430)
+  assert.equal(delta.externalCpuMs,310)
+  assert.equal(delta.coverage.runner,3)
+  assert.equal(delta.coverage.external,2)
+  assert.equal(delta.coverage.quantumMs,10)
+  assert.equal(b.observerCpuMs,90)
+})
+
+test('churn, resets, adoption, cycles and invisible parents never silently become outside CPU',()=>{
+  const a=table('1 0 0:01\n20 1 0:09\n21 20 0:04\n22 21 0:02\n30 1 0:05\n31 1 0:07\n41 42 0:01\n42 41 0:02\n45 77 0:04')
+  const b=table('1 0 0:01\n20 1 0:10\n21 1 0:11\n22 21 0:03\n30 1 0:01\n32 1 0:18\n41 42 0:04\n42 41 0:05\n45 77 0:06\nunreadable',a)
+  const {coverage,runnerCpuMs,externalCpuMs}=processDelta(a,b)
+  assert.equal(runnerCpuMs,1000)
+  assert.equal(externalCpuMs,0)
+  assert.equal(coverage.runner,1)
+  assert.equal(coverage.external,1)
+  assert.equal(coverage.joins,1)
+  assert.equal(coverage.exits,1)
+  assert.equal(coverage.resets,1)
+  assert.equal(coverage.reparents,1)
+  assert.equal(coverage.unassigned,4)
+  assert.deepEqual(coverage.malformed,[0,1])
+  const c=table('20 1 0:11\n1 0 0:01\n21 1 0:12\n22 21 0:04',b)
+  assert.equal(processDelta(b,c).externalCpuMs,0)
+  assert.equal(processDelta(b,c).coverage.unassigned,2)
+})
+
+test('insufficient visibility produces null, never manufactured idle',()=>{
+  const a=table('20 0 00:00:12')
+  assert.equal(processDelta(a,a).externalCpuMs,null)
+  const b=table('1 0 00:00:11')
+  assert.equal(processDelta(b,b).runnerCpuMs,null)
+  assert.equal(processDelta(b,b).externalCpuMs,null)
+  assert.equal(processDelta(null,b).externalCpuMs,null)
+  assert.equal(systemDelta([],[]),null)
+  assert.equal(systemDelta(ticks(3,2),ticks(4,1)),null)
+  assert.equal(systemDelta(ticks(3,2),[...ticks(4,2),...ticks(6,5)]),null)
+  assert.deepEqual(systemDelta(ticks(1,2),ticks(4,8)),{cpus:1,busyMs:3,idleMs:6})
+})
+
+test('start and stop are idempotent, anchored, and expose only aggregate data',async()=>{
+  let reads=0
+  const read=async()=>({observer:998877665,text:'998877665 112233445 0:00.01\n112233445 1 0:0'+(++reads)+'\n1 0 0:11\nprivate-name raw-command'})
+  const watch=watchPressure({read,root:112233445,ticks:()=>ticks(reads*30,10)})
+  assert.equal(reads,0)
+  await watch.start()
+  await watch.start()
+  const result=await watch.stop()
+  assert.equal(await watch.stop(),result)
+  assert.equal(reads,2)
+  assert.equal(result.overhead.observerCpuMs,20)
+  assert.equal(result.samples.length,1)
+  const [sample]=result.samples
+  assert.equal(sample.elapsedMs,sample.toMonoMs-sample.fromMonoMs)
+  assert.ok(Number.isFinite(sample.toEpochMs)&&Number.isFinite(sample.fromEpochMs))
+  assert.equal(sample.system.busyMs,30)
+  assert.equal(sample.runnerCpuMs,1000)
+  assert.doesNotMatch(JSON.stringify(result),/998877665|112233445|private-name|raw-command/)
+})
+
+test('ps failure leaves system ticks intact and never serializes the diagnostic',async()=>{
+  let count=0
+  const watch=watchPressure({ticks:()=>ticks(++count,1),read:async()=>{throw Error('private-command')}})
+  await watch.start()
+  const report=await watch.stop()
+  const [sample]=report.samples
+  assert.deepEqual(sample.warnings,['unavailable','unavailable'])
+  assert.equal(sample.externalCpuMs,null)
+  assert.equal(sample.system.busyMs,1)
+  assert.doesNotMatch(JSON.stringify(report),/private-command/)
+})
+
+test('stop drains an outstanding read without starting another one',async()=>{
+  const pending=Promise.withResolvers()
+  let reads=0
+  const watch=watchPressure({read:()=>{reads++;return pending.promise},ticks:()=>[]})
+  const first=watch.start(),last=watch.stop()
+  pending.resolve({text:''})
+  await first
+  assert.equal((await last).samples.length,0)
+  assert.equal(reads,1)
+})

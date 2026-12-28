@@ -76,7 +76,7 @@ export function pilotEvidence({pilot,frames,before,start,errors},duration){
 }
 
 function observe({duration,warm,probe}){
-  const p=window.__live={errors:[],events:[],frames:[],pilot:[],ready:0}
+  const p=window.__live={origin:performance.timeOrigin,errors:[],events:[],frames:[],pilot:[],ready:0}
   if(probe)p.plans=[]
   let state
   addEventListener('webglcontextlost',()=>p.errors.push('WebGL context lost'),true)

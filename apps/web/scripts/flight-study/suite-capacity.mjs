@@ -1,0 +1,93 @@
+// Node 24. Repeatable host calibration, exclusively OUTSIDE each browser
+// lifetime. The only periodic observation during flight reads process times.
+import {cpus,availableParallelism,loadavg} from 'node:os'
+import {setTimeout as pause} from 'node:timers/promises'
+import {writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {watchPressure} from './suite-pressure.mjs'
+
+export const version='cpu-v1'
+const elapsed=()=>performance.now()
+const median=a=>{const s=a.toSorted((x,y)=>x-y),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}
+const usage=()=>{const t=process.threadCpuUsage();return (t.user+t.system)/1000}
+const cpu=()=>{const t=process.cpuUsage();return (t.user+t.system)/1000}
+export function ticks(){
+  const c=cpus().map(({times:t})=>[t.user+t.nice+t.sys+t.irq,t.idle])
+  return {n:c.length,busy:c.reduce((s,r)=>s+r[0],0),idle:c.reduce((s,r)=>s+r[1],0)}
+}
+export function availability(a,b,self,ms){
+  const busy=b.busy-a.busy,idle=b.idle-a.idle,total=busy+idle
+  if(!Number.isFinite(total)||!Number.isFinite(self)||self<0||a.n!==b.n||!(a.n>0&&busy>=0&&idle>=0&&
+      total>.72*ms*a.n&&total<1.28*ms*a.n&&ms>0&&self<=busy+50))return null
+  const used=Math.max(0,busy-self)
+  return {busyMs:busy,idleMs:idle,otherCores:a.n*used/total,busyFraction:used/total,coverage:total/(ms*a.n)}
+}
+
+// Data-dependent work and a recorded return value. No GC-heavy allocations,
+// WebGL work or compiler warm-up inside the measured browser session.
+function sweep(data){
+  let sum=0
+  for(let r=0;r<96;r++){
+    let k=(r*16381)&65535
+    for(let i=0;i<data.length;i++){
+      const q=data[i]
+      k=(k+q+1)&65535
+      if((q&7)<3)sum=(sum+data[k])|0
+    }
+  }
+  return sum
+}
+
+export async function calibrate(){
+  const data=new Int32Array(65536)
+  for(let i=0;i<data.length;i++)data[i]=Math.imul(i+1,7919)^(i>>2)
+  const checksum=sweep(data)
+  sweep(data)
+  const t=elapsed(),start=Date.now(),a=ticks(),base=cpu(),points=[]
+  for(let i=0;i<7;i++){
+    const at=elapsed(),u=usage()
+    if(sweep(data)!==checksum)throw Error('Inconsistent CPU reference result')
+    const threadMs=usage()-u,wallMs=elapsed()-at
+    if(!(threadMs>0&&wallMs>0&&threadMs<wallMs*1.3+.25))throw Error('Invalid reference clock')
+    points.push({threadMs,wallMs})
+    await pause(Math.max(14,125-wallMs))
+  }
+  const b=ticks(),self=cpu()-base,ms=elapsed()-t
+  const inner=points.map(p=>p.wallMs).toSorted((x,y)=>x-y).slice(1,-1)
+  return {start,end:Date.now(),ms,self,cores:a.n,parallel:availableParallelism(),checksum,
+    available:availability(a,b,self,ms),load1m:loadavg()[0],points,
+    // Trim one sample on either side. Keep all readings, including outliers.
+    rate:1000*inner.length/inner.reduce((a,x)=>a+x,0),
+    scheduledRate:1000/median(points.map(p=>p.threadMs)),
+    schedulingRatio:points.reduce((n,p)=>n+p.threadMs,0)/points.reduce((n,p)=>n+p.wallMs,0)}
+}
+
+export async function startCapacity(folder,stamp,{maxRetry=0}={}){
+  if(!Number.isInteger(maxRetry)||maxRetry<0||maxRetry>8)throw Error('Bad capacity retry limit')
+  const item={version,node:process.version,runId:stamp?.runId,buildId:stamp?.buildId,scorerId:stamp?.scorerId,
+    entry:stamp?.startedAt??stamp?.started,attempts:[],maxRetry}
+  const record=()=>writeFileSync(join(folder,'capacity.json'),JSON.stringify(item))
+  const watch=watchPressure()
+  try{
+    for(let i=0;i<=maxRetry;i++){
+      const v=await calibrate()
+      item.attempts.push(v)
+      // Optional bounded wait outside the browser. A busy final attempt
+      // still runs. No decision here uses a game result or a build label.
+      if(!v.available||v.available.busyFraction<.35&&v.schedulingRatio>.9)break
+    }
+    item.before=item.attempts.at(-1)
+    await watch.start()
+  }catch{item.issue='Missing preflight calibration or host observer'}
+  item.begin=Date.now()
+  record()
+  return async()=>{
+    item.end=Date.now()
+    try{
+      item.watch=await watch.stop()
+      item.after=await calibrate()
+    }catch{item.issue='Missing final CPU observation'}
+    record()
+    return item
+  }
+}

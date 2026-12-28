@@ -32,6 +32,7 @@ const sceneHook = raw`
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
       share:typeof land!=='undefined'?land?.share:undefined, mapped:typeof mapped!=='undefined'?mapped:undefined,
+      ${values.matrix?"trackRadius:track.radius,mapInView:sample.setup.mission==='raise'?planet.auditMap(camera):undefined,":''}
       focus:[chartE,chartS], distance:lens.range, sunDir,
       describe: () => ({
         time, t, mission:sample.setup.mission, world:world?.theme, seed:world?.seed,
@@ -160,6 +161,13 @@ const fixture = {
           code=replace(code,'const settled=()=>{', 'const settled=()=>{ if(globalThis.__surveyTrack && globalThis.__surveyAt < globalThis.__surveyTrack[current]?.[0])return false;')
         }
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditPlants:land?.plants,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
+        break
+      case 'view/planet.ts':
+        if(!values.matrix)return
+        // Repeat the planet's launch visibility test for space views only.
+        // No ground map is required when looking away into empty sky.
+        code=replace(code,'return Object.assign(update, { ready: () => ready })',
+          'return Object.assign(update, { ready: () => ready, auditMap:(camera:Camera)=>planetary && aloft >= edge && sees(camera,9500) })')
         break
       case 'view/scene.ts':
         if(values.sharpness){

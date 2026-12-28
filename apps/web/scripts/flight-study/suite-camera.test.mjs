@@ -23,6 +23,7 @@ hooks.deregister()
 
 async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
   const o=programme('spaceport',{select:[id],suite:'full',steps:48,warm:4,levels})
+  const chase=id.includes('-chase')
   const ctrl={running:false,view:'flight',camera:'track'}
   const route=navigation(),arc=orbitArc(),basis=local([1,0,0]),ship=Quaternion.Identity()
   let flight,first,view,observer
@@ -34,13 +35,13 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
   const ctx={camera,ctrl,route,radius:RADIUS,spin:0,matrixPose:()=>null,
     directionOn:(_,x,z)=>[1,x/RADIUS,z/RADIUS],vectorOn:(_,v)=>v}
   const sample={setup:{place:[0,0]},craft:{state:{time_s:0}},air:{environment:{}}}
-  const f={scene,camera,canvas:{width:1280,height:720,dataset:{state:'ready'}},
+  const f={scene,camera,mapped:true,trackRadius:chase?50:61,canvas:{width:1280,height:720,dataset:{state:'ready'}},
     describe:()=>({mission:'spaceport',world:'alpine',time:0}),
     planetScene:{whole:true,auditPort:true,auditActive:true,auditTiles:{covered:true,lensReady:true,focused:true}},
     lumen:{targets:{w:1280,h:720},count:0,historyAge:24,jitter:[0,0],web:{usable:true},
       frame:{sunward:Vector3.Up()}},portShare:1,low:true}
-  const worldPath=()=>({low:{yaw:0,pitch:.62,length:1600,points:Array.from({length:161},(_,i)=>
-    ({east:i*10,south:0,altitude:713,ground:300}))}})
+  const worldPath=()=>({low:{yaw:0,pitch:.62,length:3200,points:Array.from({length:161},(_,i)=>
+    ({east:i*20,south:0,altitude:713,ground:300}))}})
   const install=new Function('window','document','addEventListener','o','a','('+matrixPage+')(o,a)')
   install(window,{visibilityState:'visible'},()=>{},o,{framing,matrixPoint,worldPath})
   for(let n=0;n<6;n++)window.__afterFlightFrame(f)
@@ -51,14 +52,15 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
     const original={...ctrl}
     const next=window.__beforeFlightFrame(sample,ctx)
     assert.ok(next,window.__matrix.errors.join())
-    assert.equal(ctrl.camera,route.band==='cockpit'?'pilot':'track')
+    assert.equal(ctrl.camera,chase?'chase':route.band==='cockpit'?'pilot':'track')
     assert.equal(ctrl.view,route.band==='orbit'?'map':'flight')
     const {level}=route.step(1/30)
-    const target={alpha:camera.alpha,beta:camera.beta,radius:61,fov:.75,roll:0}
+    const target={alpha:camera.alpha,beta:camera.beta,radius:f.trackRadius,fov:chase?.73:.75,roll:0}
     const actual=dolly(level,target,{...mapLens(),alpha:target.alpha,beta:target.beta},basis,ship,
       713,413,Vector3.Zero(),16/9,false,undefined,undefined,arc)
     first??=actual
     const lens=freeze?first:actual
+    f.share=lens.range>=14100?1:0
     f.low=f.planetScene.auditActive=lens.range<14100
     const shift=(ctrl.camera==='track'?.048:.045)*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
     const pose=frameAbove(lens.view,lens.fov,shift)
@@ -88,6 +90,19 @@ test('braking, settling and both camera transitions move the real dolly',async()
       assert.equal(flight.frames[0].speed,100)
       assert.ok(flight.frames.slice(24).every(f=>!f.speed&&!f.airSpeed))
       assert.deepEqual(flight.frames[24].pose,flight.frames.at(-1).pose)
+    }
+  }
+})
+
+test('chase and chase zoom select the ship-relative camera and restore UI controls',async()=>{
+  for(const speed of [0,100,535])for(const view of ['chase','chasezoom']){
+    const {errors,flight}=await replay('low-'+view+'-'+speed)
+    assert.deepEqual(errors,[])
+    assert.ok(flight.frames.every(f=>f.mode==='chase'&&f.speed===speed))
+    assert.equal(flight.frames[0].range,50)
+    if(view==='chasezoom'){
+      assert.ok(flight.frames.some(f=>f.range<25))
+      assert.ok(flight.frames.some(f=>f.range>=5799))
     }
   }
 })

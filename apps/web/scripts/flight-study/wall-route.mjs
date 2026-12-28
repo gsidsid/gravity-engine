@@ -13,7 +13,7 @@ import { wallHarness,summarizeWall } from './wall-clock.mjs'
 
 const flag={type:'boolean'},arg={type:'string'}
 const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-  software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,terminal:arg,
+  capacity:flag,software:flag,width:arg,channel:arg,modes:arg,timeout:arg,warm:arg,seconds:arg,lowStreet:flag,settle:flag,probe:arg,terminal:arg,
 }})
 const modes=(v.modes||'timed,zoom').split(','),seconds=Number(v.seconds??4),width=Number(v.width??1280)
 const warm=Number(v.warm??45),timeout=Number(v.timeout??240000)
@@ -32,6 +32,7 @@ const tracking=modes.includes('live')&&!v.probe&&!v.terminal&&existsSync(join(bu
   existsSync(new URL('./suite-live.mjs',import.meta.url))?await import('./native-entry.mjs'):null
 const stamp=await tracking?.liveStamp(build,v.channel||'chromium')
 mkdirSync(out)
+const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:2}):undefined
 const save=(file,data)=>writeFileSync(join(out,file+'.json'),JSON.stringify(data))
 const viewport={width,height:Math.round(width*9/16)}
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -67,4 +68,4 @@ try{
     const {runLive}=await import('./wall-live.mjs')
     report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe,terminal:v.terminal}))
   }
-}finally{await browser?.close();await server.close()}
+}finally{try{await browser?.close();await server.close()}finally{await finish?.()}}

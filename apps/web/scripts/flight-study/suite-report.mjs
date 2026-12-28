@@ -40,6 +40,7 @@ export function suiteReport(root,{isolate}={}) {
         if(identified){
           if(!manifest.runId||host.runId!==manifest.runId||!digest(manifest.scorerId)||host.scorerId!==manifest.scorerId)
             errors.push('Recording or scorer identity mismatch')
+          if(!!host.capacity!==!!manifest.capacity)errors.push('Mismatched CPU measurement protocol')
           if(!digest(host.buildId)||host.build!==(e.arm==='A'?manifest.build:manifest.trial))
             errors.push('Wrong or unidentified build')
           builds[e.arm]??=host.buildId
@@ -84,7 +85,10 @@ export function suiteReport(root,{isolate}={}) {
           const issue=matchCell(ref,cell)
           if(issue)errs.push(issue)
           errs.push(...assessment.errors)
-          blocks.push({key:v.key,arm:v.arm,...assessment})
+          const speeds=cell.frames.map(f=>f.airSpeed)
+          const air=speeds.length&&speeds.every(s=>Number.isFinite(s)&&s>=0)?
+            [Math.min(...speeds),Math.max(...speeds)]:undefined
+          blocks.push({key:v.key,arm:v.arm,air,...assessment})
         }catch(e){errs.push(v.key+': '+String(e).slice(0,200))}
       }
       const errors=Array.from(new Set(errs))
@@ -134,7 +138,7 @@ export function markdown(report){
     const p=r.comparison,base=r.blocks[0]?.costs
     const side=(k,first,scale=1)=>p?fmt(p.reference[k]*scale)+' → '+fmt(p.trial[k]*scale):r.status==='baseline'&&base?fmt(first*scale):'—'
     const worst=p?Math.max(p.reference.worst,p.trial.worst):r.status==='baseline'?base?.max:null
-    lines.push('| '+[r.site,r.route+' '+r.view,r.speed,r.status,side('fps',base?.fps),side('p95',base?.p95),
+    lines.push('| '+[r.site,r.route+' '+r.view,['launch','space'].includes(r.route)?'frozen':r.speed,r.status,side('fps',base?.fps),side('p95',base?.p95),
       side('late30',base?.at30.fractionLate,100)+(p||r.status==='baseline'?'%':''),fmt(worst)].join(' | ')+' |')
   }
   lines.push('','## Startup','','Times are seconds since navigation. Survey planning and per-view warm-up are separate.','',

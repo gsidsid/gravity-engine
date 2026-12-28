@@ -36,11 +36,13 @@ Planning prints page, pose, interval and PNG counts without launching a browser.
 |---|---|
 | `--suite smoke` | Ground launch and low follow, wide and zoom at 0, 100 and 535 m/s |
 | `--suite core` | Default. Adds cockpit, close, far, overhead, reverse, drag, switching, orbit and return, plus selected high flights and Spaceport street views |
-| `--suite full` | Adds middle distance, holds, braking, high zoom, cockpit and orbital transitions, and Spaceport street zoom and drag |
+| `--suite full` | Adds ship-relative chase, chase zoom, middle distance, holds, braking, high zoom, cockpit and orbital transitions, and Spaceport street zoom and drag |
 | `--levels 1.48,2.71,3.54` | Up to 32 distinct navigation levels from 1 to 4.64 with up to three decimals. Each adds a fixed view such as `low-at2710-100` |
 | `--select low-follow-100,low-zoom-535` | Filter the planned cases in their original order. All selected IDs must exist at every requested site |
 | `--steps 64 --warm 16` | Defaults. Use 8–160 intervals in multiples of eight and 4–160 warm frames. Each case includes pose zero |
 | `--width 1280` | 320–3072 pixels wide. Height rounds to 9/16 of width. The default 1280 × 720 stays native. Larger displays can adapt internal resolution |
+
+Follow tracks the route bearing. Chase follows ship attitude. Chase zoom uses the same stops as zoom. Launch and space keep the initial state frozen, including its source velocity. Use the surveyed low cases at 0 m/s for a stationary ship. The two moving speeds represent a normal flight proxy and a fast stress case. Neither is an observed player average or a vehicle limit.
 
 The space mission `raise` uses its own stationary `space-*` views. A level specifies a navigation setting. Check the recorded range, field of view and eye position for its actual effect. Level 2 follows the craft and level 3 reaches 5.8 km. The supplied trajectories cover scripted angles and turns.
 
