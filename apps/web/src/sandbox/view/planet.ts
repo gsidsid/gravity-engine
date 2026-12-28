@@ -1,4 +1,5 @@
 import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
+import { initialMaps } from '../aloft/first.ts'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
@@ -577,7 +578,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const deck = new Vector4()
   const origin = new Vector2()
   let count = 0
-  return (
+  const firstView = initialMaps()
+  let ready = true
+  const update = (
     eye: Vector3,
     center: Vector3,
     axis: Vector3,
@@ -595,7 +598,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     share?: number,
     opticalReach?: [number, number],
     prime = false,
+    preparing = false,
   ): boolean => {
+    ready = true
     ground = share
     if (share !== undefined) reach = opticalReach ?? reachOf(share)
     if (cover) cover.land = undefined
@@ -619,7 +624,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     const height = radii * RADIUS
     const camera = scene.activeCamera
     const now = performance.now() / 1000
-    cloudReady = localWeather(!!scape?.ready && !!weather, now)
+    cloudReady = localWeather(!!scape?.ready && !!weather, now, preparing)
     shader.setFloat('cloudReady', cloudReady)
     if (mode < 0.5 && camera) {
       // East, up and south of the picture as directions of the turning planet.
@@ -636,6 +641,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       globe.update({
         flight: world,
         prime,
+        preparing,
         frame,
         below: turned([x, y, k]),
         height: radii,
@@ -710,6 +716,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       .setVector3('sun', sun)
       .setVector3('cameraAxis', axis)
       .setFloat('mode', mode)
+    // A first orbit can expose a blank ocean while its two live maps
+    // are still running. Never block low flight or a later zoom.
+    const needsMaps = preparing && mode < .5 && height >= edge && !!camera && sees(camera, 9500)
+    ready = firstView(needsMaps && !(globe.available && globe.forecast), now)
     return globe.available
   }
+  return Object.assign(update, { ready: () => ready })
 }
