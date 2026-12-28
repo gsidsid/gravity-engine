@@ -1,4 +1,4 @@
-name: Capital kerbroutes study
+name: Capital kerbroutefit study
 on:
   workflow_dispatch:
 permissions:
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbroutes-${{ matrix.mission }}
+          name: kerbroutefit-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
