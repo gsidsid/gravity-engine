@@ -14,6 +14,27 @@ const { silhouette }=await library('../urban/horizon.ts')
 const { cityDefinitions,cityApply }=await library('../urban/daylight/shading.ts')
 const { siteNoise }=await library('../port/weathering.ts')
 const finish=g=>{while(!g.next().done){}}
+// Drain the production generator in the same 2.3ms slices used by
+// daylight.update. Timings exclude waiting for frames, uploads and GPU.
+function survey(g){
+  let frames=0,peak=0,chunk=0,ticks=0
+  const t0=performance.now()
+  let now=t0,done=false
+  while(!done){
+    const start=now
+    do{
+      const before=now
+      done=g.next().done
+      now=performance.now()
+      chunk=Math.max(chunk,now-before)
+      ticks++
+    }while(!done&&now-start<2.3)
+    peak=Math.max(peak,now-start)
+    frames++
+  }
+  const ms=t=>+t.toFixed(2)
+  return {totalMs:ms(now-t0),calls:ticks,updates:frames,longestUpdateMs:ms(peak),longestStepMs:ms(chunk)}
+}
 const themes=['alpine','badlands','ice']
 const selected=(process.env.THEMES??themes.join(',')).split(',')
 
@@ -77,10 +98,13 @@ for(const path of process.argv.slice(2)){
     if(turnWindows(section,1,0)!==0)measured++
     seen++
   }
-  finish(paint(city,profiles,shadow,field))
-  const start=performance.now()
-  finish(paint(city,profiles,page,field,undefined,{sheet,read:catalog}))
-  const cost=performance.now()-start
+  const day=()=>survey(paint(city,profiles,shadow,field))
+  const litPlan=()=>survey(paint(city,profiles,page,field,undefined,{sheet,read:catalog}))
+  day()
+  const cold=litPlan()
+  const baseline=day()
+  const warm=litPlan()
+  console.log('Six prototypes only, hosted generator timings',JSON.stringify({baseline,cold,warm}))
   assert(Buffer.from(page.buffer).equals(Buffer.from(shadow.buffer)),'daylight roof/underside changed')
   let views=0,walls=0,source=0,lit=0
   // Optional human review uses the brightest address with a clear
@@ -94,6 +118,21 @@ for(const path of process.argv.slice(2)){
       walls++
       if(sheet[a+1]|sheet[a+2]|sheet[a+3])source++
       continue
+    }
+    // Independent receiver-to-wall march through sampled air cells.
+    // Includes zeroes so a missing run cannot pass as a baffle.
+    if(i%233===0)for(let lane=0;lane<4;lane++){
+      const step=[1,-1,width,-width][lane]
+      let expected=0
+      for(let d=1;d<=reach;d++){
+        const j=i+d*step,k=j*4
+        if(j<0||j>=cells||(lane<2&&Math.floor(i/width)!==Math.floor(j/width)))break
+        if(sheet[k]<128)continue
+        const lamps=(sheet[k+1]<<16)|(sheet[k+2]<<8)|sheet[k+3]
+        if((lamps>>>(lane*6))&63)expected=d
+        break
+      }
+      assert.equal(sheet[a+lane]&31,expected,'missed or leaking ray')
     }
     if(sheet[a]|sheet[a+1]|sheet[a+2]|sheet[a+3])lit++
     for(let lane=0;lane<4;lane++){
@@ -126,7 +165,7 @@ for(const path of process.argv.slice(2)){
     }
   }
   if(lens)console.log('street camera',JSON.stringify(lens))
-  console.log(path,{theme,seen,measured,walls,source,lit,views,nearMs:+cost.toFixed(2)})
+  console.log(path,{theme,seen,measured,walls,source,lit,views,nearMs:warm.totalMs})
   assert(measured&&source&&lit&&views)
 }
 

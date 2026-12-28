@@ -2,12 +2,13 @@ import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import { metal } from '../../port/metalwork'
 import { type Coating, type V, Y, add, mul, sub } from '../../vessel/geometry'
-import { stock, surface } from '../../urban/terminal/profiles'
+import { stock } from '../../urban/terminal/profiles'
 import { eccentricity as shift, type Span } from './survey'
 import { offset, type Mark } from './alignment'
 import { elevation, grade, halfWidth, side } from './grade'
 import { warren } from './warren'
 import { radialCut } from '../mobility/interlock.ts'
+import { fairing } from './fairing'
 import { containment } from './containment'
 import { deposits, paintedLanes } from './surfacing'
 
@@ -66,6 +67,16 @@ function sections(g:Works,spans:Span[],origin:V,starts:number[]){
 export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number) {
   const b=g.g,t=stock[theme],fine=lod===2
   const starts:number[]|undefined=lod===0?[]:undefined
+  // A vertical tyre toe, angled kick, replaceable rubber rub strip and
+  // two folded coping returns. Stop the moulding at a level bottom
+  // edge so the slab can continue through a one-sided A1 opening.
+  const wall:[number,number,Coating][]=lod?[
+    [5.96,0,t.flank],[5.96,.341,t.frame],[6.04,.421,black],
+    [6.045,.891,t.rib],[6.061,1.211,t.frame],[6.126,1.276,t.rib],
+    [6.351,1.276,t.frame],[6.4,1.227,t.flank],[6.4,0,t.flank],
+  ]:[
+    [5.96,0,t.rib],[6.126,1.276,t.frame],[6.4,1.276,t.flank],[6.4,0,t.flank],
+  ]
   const cut=(p:Mark,w:number,h:number):V=>[
     p.x-origin[0]-Math.sin(p.tangent)*w,p.y-origin[1]+h,p.z-origin[2]+Math.cos(p.tangent)*w,
   ]
@@ -74,8 +85,10 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
     const {a,b:end}=span
     const width:V=[-a.dz,0,a.dx]
     const road=grade(a,end)
-    const face=(ink:Coating,u:number,y:number,v:number,h:number,n:V=Y)=>
-      surface(g,ink,cut(a,u,y),cut(end,u,y),cut(end,v,h),cut(a,v,h),n)
+    // The six-lane junction and every skew A1 mitre are fixed seats.
+    // Curved stations never displace these registered sections.
+    const work=fairing(g,a,end,origin,road,lod,!!(a.opening||radialCut(a,1)||radialCut(a,-1)))
+    const {face,position}=work
     const throat=()=>{
       // This chord is level, square and matches the parent road's
       // transverse cuts. Dress both open ends of the shared divider.
@@ -99,12 +112,7 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       arrow(13,9.94,1)
       arrow(a.length-35,15.04,-1)
     }
-    const mark=(ink:Coating,x:number,y:number,z:number,dx:number,dz:number,drift=0)=>{
-      const at=(s:number,w:number):V=>{
-        const first=cut(a,w,y),last=cut(end,w,y)
-        return add(first,mul(sub(last,first),s/a.length))
-      }
-      const rect=[at(x,z),at(x+dx,z+drift),at(x+dx,z+dz+drift),at(x,z+dz)]
+    const paint=(ink:Coating,rect:V[],y:number)=>{
       if(road.flat){b.face(rect,ink,Y);return}
       // A painted stripe must follow both triangles of the asphalt.
       // Otherwise a wheel track can disappear into a rising turn.
@@ -123,61 +131,58 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
         b.face(poly,ink,Y)
       }
     }
+    const mark=(ink:Coating,x:number,y:number,z:number,dx:number,dz:number,drift=0)=>{
+      // Clip both tar and marking strips at the very same intermediate
+      // cuts. Keep longitudinal paint cadence on the surveyed station.
+      const lo=x/a.length,hi=(x+dx)/a.length
+      work.intervals(lo,hi,(u,v)=>{
+        const l=z+drift*(u-lo)/(hi-lo),r=z+drift*(v-lo)/(hi-lo)
+        paint(ink,[position(u,l,y),position(v,r,y),position(v,r+dz,y),position(u,l+dz,y)],y)
+      })
+    }
     const roadway=()=>{
-      face(tar,-halfWidth,0,halfWidth,0)
+      mark(tar,0,0,-halfWidth,a.length,2*halfWidth)
       if(a.opening)throat()
       for(const sign of sides){
-        const outward=mul(width,sign),inward=mul(width,-sign)
-        const exit=sign<0&&a.opening
-        const gap=radialCut(a,sign)
+        const outward=mul(width,sign)
+        const exit=sign<0&&a.opening,gap=radialCut(a,sign)
+        const shoulder=(l:number,r:number)=>{
+          if((r-l)*a.length<.0001)return
+          for(let i=1;i<wall.length;i++){
+            const [u,h,m]=wall[i-1],[v,k]=wall[i]
+            face(m,sign*u,h,sign*v,k,[-outward[0]*(k-h),v-u,-outward[2]*(k-h)],l,r)
+          }
+          mark(sign<0?stripe:yellow,l*a.length,.012,sign<0?-5.786:5.665,(r-l)*a.length,.121)
+        }
+        // The vertical skirt below the running surface is continuous
+        // even at a merge. Never close the crossing above asphalt.
+        face(t.flank,sign*6.4,0,sign*6.4,-.64,outward)
         if(gap){
-          // A1 cuts a single shoulder. Keep the full surveyed tar face
-          // and the opposite rail. The mitres follow each original end
-          // section, including where the opening crosses several spans.
-          const at=(f:number,z:number,h:number):V=>{
-            const p=cut(a,sign*z,h),q=cut(end,sign*z,h)
-            return add(p,mul(sub(q,p),f))
-          }
-          for(const [l,r] of [[0,gap.from],[gap.to,1]]){
-            if(r-l<1e-8)continue
-            const course=(m:Coating,u:number,h:number,v:number,k:number,n:V)=>
-              surface(g,m,at(l,u,h),at(r,u,h),at(r,v,k),at(l,v,k),n)
-            course(t.rib,5.96,0,6.084,1.276,inward)
-            course(t.frame,6.084,1.276,6.4,1.276,Y)
-            course(t.flank,6.4,1.276,6.4,-.64,outward)
-            if(lod)course(black,5.983,.44,6.027,.9,inward)
-            mark(sign<0?stripe:yellow,l*a.length,.012,sign<0?-5.786:5.665,(r-l)*a.length,.121)
-          }
+          shoulder(0,gap.from)
+          shoulder(gap.to,1)
           const cap=(f:number,d:number)=>{
-            const n:V=[a.dx*d,0,a.dz*d]
-            b.face([at(f,5.96,0),at(f,6.084,1.276),at(f,6.4,1.276),at(f,6.4,0)],t.frame,n)
+            const n=mul(work.basis(f),d)
+            const c=position(f,sign*6.22,.523)
+            const row=wall.map(([u,y])=>position(f,sign*u,y))
+            for(let i=0;i<row.length;i++)b.face([row[i],row[(i+1)%row.length],c],t.frame,n)
           }
           if(gap.first)cap(gap.from,1)
           if(gap.last)cap(gap.to,-1)
-          surface(g,t.flank,at(gap.from,6.4,0),at(gap.to,6.4,0),
-            at(gap.to,6.4,-.64),at(gap.from,6.4,-.64),outward)
         }else if(!exit){
-          face(t.rib,sign*5.96,0,sign*6.084,1.276,inward)
-          face(t.frame,sign*6.084,1.276,sign*6.4,1.276)
-          face(t.flank,sign*6.4,1.276,sign*6.4,-.64,outward)
-          mark(sign<0?stripe:yellow,0,.012,sign<0?-5.786:5.665,a.length,.121)
+          shoulder(0,1)
         }else{
           // No wall, rail, sign or kerb between the two travel lanes.
-          face(t.flank,-6.4,0,-6.4,-.64,outward)
           for(let i=0;i<11;i++)mark(stripe,i*10+1,.018,-6.07,3,.159)
         }
-        if(!lod)continue
-        if(!exit){
-          if(!gap)face(black,sign*5.983,.44,sign*6.027,.9,inward)
-          if(fine){
-            const every=Math.max(1,Math.round(a.length/7))
-            for(let i=0;i<every;i++){
-              const f=(i+.5)/every,p=cut(a,sign*6.01,.829),q=cut(end,sign*6.01,.829)
-              if(gap&&f>=gap.from-.51/a.length&&f<=gap.to+.51/a.length)continue
-              const c=add(p,mul(sub(q,p),f))
-              b.box(zinc,c,[.61,.184,.16],0,[[a.dx,0,a.dz],Y,width])
-              b.box(studs,add(c,mul(inward,.083)),[.28,.084,.05],0,[[a.dx,0,a.dz],Y,width])
-            }
+        if(fine&&!exit){
+          const every=Math.max(1,Math.round(a.length/7))
+          for(let i=0;i<every;i++){
+            const f=(i+.5)/every
+            if(gap&&f>=gap.from-.51/a.length&&f<=gap.to+.51/a.length)continue
+            const c=position(f,sign*6.01,.829),dir=work.basis(f)
+            const n:V=[-dir[2],0,dir[0]]
+            b.box(zinc,c,[.61,.184,.16],.021,[dir,Y,n])
+            b.box(studs,add(c,mul(n,-sign*.083)),[.28,.084,.05],.009,[dir,Y,n])
           }
         }
       }
@@ -187,9 +192,9 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       deposits(a,mark,lod)
     }
     g.heatedFloor(roadway)
-    if(lod)for(const s of sides)containment(g,theme,lod,a,end,s,cut)
+    for(const s of sides)containment(g,theme,lod,a,end,s,work)
     if(span.web){
-      warren(g,theme,span,origin,lod)
+      warren(g,theme,span,origin,lod,work)
       continue
     }
     face(t.dark,-3.28,-9.5,3.28,-9.5,down)
@@ -220,24 +225,22 @@ export function wearing(g:Works,theme:PortTheme,spans:Span[],origin:V,lod:number
       face(t.dark,s*5.468,-8.213,s*4.186,-8.213,down)
       const posts=Math.max(1,Math.round(a.length/17))
       for(let j=0;j<posts;j++){
-        const point=(along:number,out:number,h:number)=>{
-          const p=cut(a,s*out,h),q=cut(end,s*out,h)
-          return add(p,mul(sub(q,p),(j+.5)/posts+along/a.length))
-        }
+        const f=(j+.5)/posts,dir=work.basis(f),cross:V=[-dir[2],0,dir[0]]
+        const point=(along:number,out:number,h:number)=>position(f+along/a.length,s*out,h)
         const centre=point(0,4.343,-4.78)
-        b.box(t.frame,centre,[.59,7.721,.672],0,[[a.dx,0,a.dz],Y,width])
+        b.box(t.frame,centre,[.59,7.721,.672],0,[dir,Y,cross])
         const run=Math.min(6.35,a.length/posts*.394)
         if(run<1.8)continue
         const peak=-7.952+run
-        b.box(t.flank,point(0,4.925,peak),[.892,.949,1.464],0,[[a.dx,0,a.dz],Y,width])
+        b.box(t.flank,point(0,4.925,peak),[.892,.949,1.464],0,[dir,Y,cross])
         for(const k of sides){
           const root=point(k*.282,5.24,peak-.282),foot=point(k*run,5.24,-7.952)
           b.beam(t.rib,root,foot,.476,.406)
         }
         if(fine){
-          const rail=add(centre,mul(n,.353))
-          b.box(zinc,rail,[.203,6.62,.128],0,[[a.dx,0,a.dz],Y,width])
-          b.box(t.trim,point(0,5.675,peak),[.579,.273,.099],0,[[a.dx,0,a.dz],Y,width])
+          const rail=add(centre,mul(cross,s*.353))
+          b.box(zinc,rail,[.203,6.62,.128],0,[dir,Y,cross])
+          b.box(t.trim,point(0,5.675,peak),[.579,.273,.099],0,[dir,Y,cross])
         }
       }
     }

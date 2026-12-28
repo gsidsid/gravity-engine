@@ -14,7 +14,7 @@ import type { Capital } from './chart'
 import { cells, paint, steps, tile, width, type Field, type Profile } from './daylight/plan'
 
 const layers=['canopyNear','canopyMid','canopyFar']
-type Job={index:number,field:Field,lines:Generator<void,void>}
+type Job={index:number,field:Field,lines:Generator<void,void>,night:boolean}
 
 export type Daylight=NonNullable<ReturnType<typeof daylight>>
 
@@ -25,11 +25,13 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
   const scene=root.getScene()
   const lighting=pipelineOf(scene)
   if(!lighting||!city.wards.length)return
-  const shadows=contact(root,lighting.frame.sunward)
+  const sun=lighting.frame.sunward
+  const shadows=contact(root,sun)
   const paper=archived??album()
   let roofs:RawTexture|undefined
   // One extra page shares the nearest height field's metric transform.
-  // It is ready before the first nightfall, even if flight starts at noon.
+  // Prewarm before twilight. A full-sun flight does no window tracing.
+  let ready=false
   const near={sheet:new Uint8Array(4*cells),read:windows(paper,size,roofStudy)}
   const rows=steps.length+1
   const data=new Uint8Array(4*cells*rows)
@@ -56,10 +58,14 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       if(!job){
         for(let index=0;index<steps.length;index++){
           const old=fields[index],unit=steps[index]
+          // Chart frames are translated and yawed about the same up axis.
+          // The shader first admits this light below sun.y=.102.
+          const night=index===0&&sun.y<.24
           // Hysteresis across a snap boundary, including camera vibration.
-          if(old&&Math.max(Math.abs(eye.x-old.x),Math.abs(eye.z-old.z))<width*unit*.097)continue
+          // A stationary observer can still see the sun go down.
+          if(old&&(!night||ready)&&Math.max(Math.abs(eye.x-old.x),Math.abs(eye.z-old.z))<width*unit*.097)continue
           const field=tile(unit,eye.x,eye.z)
-          job={index,field,lines:paint(city,profiles,page,field,templates,index===0?near:undefined)}
+          job={index,field,night,lines:paint(city,profiles,page,field,templates,night?near:undefined)}
           break
         }
         if(!job)return
@@ -67,18 +73,25 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       const until=performance.now()+2.3
       do{
         if(job.lines.next().done){
-          const {index,field}=job
+          const {index,field,night}=job
           fields[index]=field
           job=undefined
           // Keep the complete CPU image available for context restoration.
           data.set(page,index*4*cells)
           // Publish the height and its corresponding window records in
           // the same update. A cancelled survey cannot expose half a page.
-          if(!index)data.set(near.sheet,steps.length*4*cells)
+          const upload=index===0&&(night||ready)
+          // Invalidate the previous site's records only once after dawn.
+          // Jumping the simulation clock cannot light the wrong street.
+          if(upload){
+            if(!night)near.sheet.fill(0)
+            data.set(near.sheet,steps.length*4*cells)
+            ready=night
+          }
           const gpu=texture.getInternalTexture()
           if(gpu&&'updateTextureData' in engine&&typeof engine.updateTextureData==='function'){
             engine.updateTextureData(gpu,page,0,index*width,width,width)
-            if(!index)engine.updateTextureData(gpu,near.sheet,0,steps.length*width,width,width)
+            if(upload)engine.updateTextureData(gpu,near.sheet,0,steps.length*width,width,width)
           }else texture.update(data)
           return
         }

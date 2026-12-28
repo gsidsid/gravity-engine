@@ -113,32 +113,35 @@ function extent(sheet:Uint8Array, k:number, lane:number, i:number, across:number
   return i>=5 && i+5<width && aperture(sheet,k-across*5,lane) && aperture(sheet,k+across*5,lane) ? 96 : 64
 }
 
-/** Sweep open runs once in each axis. Look up a source only at a solid
- * boundary, including blank party walls which terminate the run. A
- * distant opening cannot throw light through the wall in front of it.
- * Yield between strips under the existing rolling survey time budget. */
+function cast(sheet:Uint8Array, k:number, lane:number, stride:number, end:number, size:number) {
+  if (size<0) return
+  const limit=Math.min(end,reach)
+  for (let d=1;d<=limit;d++) {
+    k+=stride
+    if (sheet[k]>=128) break
+    sheet[k+lane]=size+d
+  }
+}
+
+/** Emit from exposed, occupied edges only. In one contiguous pass this
+ * reaches precisely the same cells as tracing four rays from every open
+ * position. All walls terminate a run, even those with no apertures.
+ * Since a wall cannot be crossed, two runs in one direction never
+ * compete for a cell. Air records never set the high bit. */
 export function* sightlines(sheet:Uint8Array, width:number) {
-  for (let dim=0; dim<2; ++dim) {
-    const step = dim ? width*4 : 4, across = dim ? 4 : width*4
-    const lane = dim*2
-    for (let i=0; i<width; ++i) {
-      const end = i*across + width*step
-      let a = -1, b = -1, da = 0, db = 0
-      for (let p=i*across,q=end-step; p<end; p+=step,q-=step) {
-        if (sheet[p]>=128) {
-          da = 0
-          a = p+step<end && sheet[p+step]<128 ? extent(sheet,p,lane+1,i,across,width) : -1
-        } else {
-          sheet[p+lane+1] = a>=0 && ++da<=reach ? a+da : 0
-        }
-        if (sheet[q]>=128) {
-          db = 0
-          b = q>i*across && sheet[q-step]<128 ? extent(sheet,q,lane,i,across,width) : -1
-        } else {
-          sheet[q+lane] = b>=0 && ++db<=reach ? b+db : 0
-        }
-      }
-      if ((i&31)===31) yield
+  const row=width*4
+  for (let z=0;z<width;++z) {
+    for (let x=0,k=z*row;x<width;++x,k+=4) {
+      if (sheet[k]<128 || !(sheet[k+1]|sheet[k+2]|sheet[k+3])) continue
+      if (x>0 && sheet[k-4]<128)
+        cast(sheet,k,0,-4,x,extent(sheet,k,0,z,row,width))
+      if (x+1<width && sheet[k+4]<128)
+        cast(sheet,k,1,4,width-1-x,extent(sheet,k,1,z,row,width))
+      if (z>0 && sheet[k-row]<128)
+        cast(sheet,k,2,-row,z,extent(sheet,k,2,x,4,width))
+      if (z+1<width && sheet[k+row]<128)
+        cast(sheet,k,3,row,width-1-z,extent(sheet,k,3,x,4,width))
     }
+    if ((z&15)===15) yield
   }
 }

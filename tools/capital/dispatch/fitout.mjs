@@ -3,6 +3,13 @@
 // only, deliberately looking through the vehicle itself and street furniture.
 import {readFileSync,writeFileSync} from 'node:fs'
 import {Works,library} from '../terrace/load.mjs'
+import {capture} from '../terrace/check.mjs'
+import {skins} from '../terrace/skins.mjs'
+import {islands} from '../infrastructure/contact.mjs'
+const {galleryFit}=await library('fitout/gallery.ts')
+const {inscription}=await library('../urban/estates/front.ts')
+const {clients}=await library('../urban/estates/ledger.ts')
+const {stock}=await library('../urban/terminal/profiles.ts')
 const {address,building}=await library('../urban/chart.ts')
 const {addressModel}=await library('../urban/models.ts')
 const {facesOf,roomLights}=await library('../light/rooms.ts')
@@ -36,7 +43,7 @@ function survey(theme,id,lot,w){
   let errors=0
   const tags=Float32Array.from(g.uv)
   const {edges,rises,faces}=facesOf(Float32Array.from(g.pos),tags)
-  let display=0,previous=0,lamps=0,frameArea=0
+  let display=0,shops=0,lamps=0,frameArea=0
   for(let i=0;i<g.pos.length/3;i++){
     if(!material(g,i).startsWith('display'))continue
     const across=edges?.slice(i*4,i*4+3),up=rises?.slice(i*3,i*3+3)
@@ -48,7 +55,7 @@ function survey(theme,id,lot,w){
     display++
   }
   for(const f of faces){
-    if(f.shop)previous++
+    if(f.shop)shops++
     for(const l of roomLights(f,11)){
       if(![...l.at,...l.color,...l.normal,l.area].every(Number.isFinite))errors++
       lamps++
@@ -68,10 +75,62 @@ function survey(theme,id,lot,w){
   let glassArea=0
   for(const a of [areas,upper])for(const [key,area] of a)if(key.startsWith('display'))glassArea+=area
   if(Math.abs(frameArea-glassArea)>.02+.0001*glassArea||display%4)errors++
-  console.log(theme,'model',id,'tris',g.idx.length/3,'surveyed',w.faces.length,'shops',previous,'charts',display/4,'lamps',lamps,
+  console.log(theme,'model',id,'tris',g.idx.length/3,'surveyed',w.faces.length,'shops',shops,'charts',display/4,'lamps',lamps,
     'vertical m² below 10m',JSON.stringify(counts(areas)),'above',JSON.stringify(counts(upper)),
     'lot',JSON.stringify(fmt(lot.slice(0,8))),'flags',errors)
   return errors
+}
+// Work in the real Rocket School lease with the bare sheet and sill of
+// each LOD. Everything above the old sill must trace back to that stock.
+// Isolating the insert avoids a false attachment through a neighbouring
+// drain, shutter or sign and leaves unrelated geometry out of the proof.
+function displays(theme){
+  let faults=0
+  const lease=clients[29],face=lease.size[1]-2.85
+  const start=4.07+.272+13.972+.166,end=lease.size[0]-.6-3.035
+  const width=end-start,n=Math.max(2,Math.round(width/4.129))
+  const label=p=>p.method+' '+fmt(p.low.map((x,j)=>(x+p.high[j])/2))
+  for(const near of [false,true])for(const side of [-1,1]){
+    const works=new Works(),g=works.g,record=capture(works),paint=stock[theme]
+    const member=(m,x,y,z,w,h,d)=>g.box(m,[x,y,face+z],[w,h,d])
+    const x=side*(start+end)/2
+    const drawing={...paint,member,lease,face,g:works,works:true,lining:paint.shell,lamp:paint.light,
+      hot:theme==='badlands',cold:theme==='ice'}
+    if(near){
+      member(paint.frame,x,.364,.421,width,.709,.937)
+      member(paint.rib,x,.659,.585,width-.048,.236,1.106)
+      member(paint.glass,x,2.488,.102,width-.029,3.701,.233)
+    }else{
+      const pane=(m,y,z,h)=>{
+        const a=x-width/2,b=x+width/2
+        g.face([[a,y-h/2,z],[a,y+h/2,z],[b,y+h/2,z],[b,y-h/2,z]],m,[0,0,1])
+      }
+      pane(paint.glass,2.384,face+.162,3.901)
+      pane(paint.rib,.445,face+.674,.865)
+    }
+    const first=record().length,idx=g.idx.length
+    galleryFit(drawing,side,start,width,n,near,inscription)
+    const all=record(),kit=all.slice(first)
+    const bad=new Set()
+    if(!kit.length)bad.add('no exhibit')
+    for(const p of kit){
+      p.method='exhibit '+p.method
+      if(p.low[1]<.09||p.high[1]>3.9||p.low[2]<face||p.high[2]>face+1.56||
+         Math.abs(p.low[0])<start||Math.abs(p.high[0])>end||Math.abs(p.low[0])>end||Math.abs(p.high[0])<start)
+        bad.add('outside '+label(p))
+    }
+    for(let i=idx;i<g.idx.length;i+=3){
+      const ids=g.idx.slice(i,i+3),[a,b,c]=ids.map(j=>point(g.pos,j)),norm=cross(sub(b,a),sub(c,a))
+      if(Math.hypot(...norm)<1e-10||ids.some(j=>!(dot(norm,point(g.norm,j))<0)))bad.add('winding '+fmt(a))
+    }
+    const over=skins(g,all).filter(s=>s.includes('exhibit '))
+    const loose=islands(g,all).filter(group=>group.some(p=>p.method.startsWith('exhibit ')))
+    faults+=bad.size+over.length+loose.length
+    console.log('gallery',theme,near?'close':'middle',side,(g.idx.length-idx)/3,'tri',bad.size,'fit',over.length,'overlaps',loose.length,'loose')
+    for(const issue of [...bad,...over].slice(0,20))console.log(issue)
+    for(const group of loose.slice(0,16))console.log('joint',group.length,group.slice(0,3).map(label))
+  }
+  return faults
 }
 // Clip the camera fan against each signed address before touching its mesh.
 function visible(city,[name,from,at,fov]){
@@ -168,11 +227,13 @@ function closeups(city){
   return shots
 }
 let flags=0,plans=0
+const checked=new Set()
 for(const path of paths){
   const data=JSON.parse(readFileSync(path,'utf8'))
   const city=streetPlan(data.capital??data)
   const theme=['alpine','badlands','ice'][city.gate[6]]
   if(!themes.includes(theme))continue
+  if(!checked.has(theme)){checked.add(theme);flags+=displays(theme)}
   const [x,z,y,,c,s]=city.gate
   const gate=([a,b,d])=>fmt([(a-x)*c-(d-z)*s,b-y,(a-x)*s+(d-z)*c])
   const spots=path.includes('alternate')?samples(city):cameras[theme]??samples(city),saved=[]

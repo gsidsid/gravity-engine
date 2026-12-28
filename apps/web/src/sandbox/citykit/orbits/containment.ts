@@ -1,10 +1,11 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { type V, type Coating, add, sub, mul, Y } from '../../vessel/geometry'
-import { stock, surface } from '../../urban/terminal/profiles'
+import { type V, type Coating, add, mul, Y } from '../../vessel/geometry'
+import { stock } from '../../urban/terminal/profiles'
 import { radialCut } from '../mobility/interlock.ts'
 import { exchange, type Mark } from './alignment.ts'
+import type { Fairing } from './fairing'
 
 const galv=metal.satin(0x889397),oxide=metal.enamel(0x86442c)
 const dark=metal.carbon(0x323b40),shoulder=metal.grit(0x5b6465)
@@ -16,66 +17,85 @@ type Rib=[offset:number,y:number,metal:Coating]
 // Section offsets are measured from the surveyed axis. The first
 // material is on the upper return. All other faces follow in order.
 const rolled:Rib[]=[
-  [6.157,2.108,galv],[6.293,2.108,shoulder],[6.343,2.058,dark],
-  [6.343,1.927,dark],[6.104,1.927,galv],[6.104,2.055,galv],
+  [6.146,2.108,galv],[6.293,2.108,shoulder],[6.308,2.102,galv],
+  [6.337,2.073,shoulder],[6.343,2.058,dark],[6.343,1.952,dark],
+  [6.318,1.927,dark],[6.13,1.927,galv],[6.104,1.953,galv],
+  [6.104,2.055,white],[6.114,2.076,galv],
 ]
+// Insulated box with the traffic-side return rolled back over a
+// protected heating strip. The narrow outside lip intercepts shed ice.
 const snow:Rib[]=[
-  [6.064,2.194,white],[6.371,2.194,galv],[6.371,1.848,dark],
-  [6.173,1.848,galv],[6.173,1.961,white],[6.064,2.07,white],
+  [6.09,2.194,white],[6.343,2.194,galv],[6.371,2.166,shoulder],
+  [6.371,1.882,dark],[6.337,1.848,dark],[6.173,1.848,galv],
+  [6.173,1.961,white],[6.064,2.07,galv],[6.064,2.168,white],
 ]
+// Abrasion-resistant W section. Recess the seam between the two
+// strike faces. Avoid razor edges on the two outermost folds.
 const press:Rib[]=[
-  [6.113,2.121,galv],[6.317,2.121,oxide],[6.317,1.582,dark],
-  [6.168,1.582,oxide],[6.058,1.692,galv],[6.193,1.827,dark],
-  [6.193,1.873,oxide],[6.058,2.008,galv],
+  [6.147,2.121,galv],[6.291,2.121,oxide],[6.317,2.095,shoulder],
+  [6.317,1.609,oxide],[6.29,1.582,dark],[6.144,1.582,oxide],
+  [6.058,1.668,galv],[6.058,1.692,galv],[6.193,1.827,dark],
+  [6.193,1.873,oxide],[6.058,2.008,galv],[6.058,2.032,oxide],
 ]
 const cable:Rib[]=[
-  [6.158,1.681,shoulder],[6.264,1.681,galv],[6.264,1.602,dark],[6.158,1.602,galv],
+  [6.178,1.681,shoulder],[6.264,1.681,galv],[6.264,1.602,dark],
+  [6.178,1.602,galv],[6.158,1.622,galv],[6.158,1.661,galv],
 ]
 const frostLip:Rib[]=[
   [6.291,1.749,galv],[6.366,1.749,dark],[6.366,1.428,galv],[6.291,1.503,white],
 ]
 
-export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:number,
-  cut:(m:Mark,offset:number,y:number)=>V){
-  if(!lod||s<0&&a.opening)return
+// Keep the distant silhouette at the same elevation, breadth and
+// bearing. Its simplified closed crown is supported by every fourth shoe.
+const crown=(w:number,z:number,y:number,h:number,m:Coating):Rib[]=>[
+  [w,y,m],[z,y,shoulder],[z,h,dark],[w,h,galv],
+]
+const lowRolled=crown(6.104,6.343,2.108,1.927,galv)
+const lowSnow=crown(6.064,6.371,2.194,1.848,white)
+const lowPress=crown(6.058,6.317,2.121,1.582,oxide)
+
+export function containment(g:Works,theme:PortTheme,lod:number,a:Mark,b:Mark,s:number,work:Fairing){
+  if(s<0&&a.opening)return
   const t=stock[theme],fine=lod===2,ice=theme==='ice',dry=theme==='badlands'
-  const gap=radialCut(a,s),n:V=[-a.dz,0,a.dx],u:V=[a.dx,0,a.dz]
-  const at=(f:number,w:number,y:number)=>{
-    const p=cut(a,s*w,y)
-    return add(p,mul(sub(cut(b,s*w,y),p),f))
-  }
+  const gap=radialCut(a,s),n:V=[-a.dz,0,a.dx]
+  const at=(f:number,w:number,y:number)=>work.position(f,s*w,y)
   // The punched rail follows both grade and mitre. End the profile
   // and the post pattern separately on either side of an open merge.
   const run=(l:number,r:number,head:boolean,tail:boolean)=>{
     const length=(r-l)*a.length
     if(length<.04)return
     const strip=(profile:Rib[])=>{
-      const left=profile.map(([w,h])=>at(l,w,h)),right=profile.map(([w,h])=>at(r,w,h))
       for(let i=0;i<profile.length;i++){
         const k=(i+1)%profile.length,[w,h,m]=profile[i]
         const dw=profile[k][0]-w,dy=profile[k][1]-h
-        surface(g,m,left[i],right[i],right[k],left[k],[-n[0]*s*dy,dw,-n[2]*s*dy])
+        work.face(m,s*w,h,s*profile[k][0],profile[k][1],[-n[0]*s*dy,dw,-n[2]*s*dy],l,r)
       }
       // The folded W and the heated return are concave. Fan from a
       // point in the continuous back web, never across the open groove.
       if(!head&&!tail)return
       const centre=profile===press?[6.264,1.86]:profile===snow?[6.26,2.075]:
         profile.reduce(([x,y],[w,h])=>[x+w/profile.length,y+h/profile.length],[0,0])
-      const close=(row:V[],f:number,d:number)=>{
-        const c=at(f,centre[0],centre[1])
+      const close=(f:number,d:number)=>{
+        const c=at(f,centre[0],centre[1]),u=work.basis(f)
+        const row=profile.map(([w,h])=>at(f,w,h))
         for(let i=0;i<row.length;i++)g.g.face([row[i],row[(i+1)%row.length],c],t.frame,mul(u,d))
       }
-      if(head)close(left,l,-1)
-      if(tail)close(right,r,1)
+      if(head)close(l,-1)
+      if(tail)close(r,1)
     }
-    strip(ice?snow:dry?press:rolled)
-    if(!dry)strip(ice?frostLip:cable)
+    if(!lod)strip(ice?lowSnow:dry?lowPress:lowRolled)
+    else{
+      strip(ice?snow:dry?press:rolled)
+      if(!dry)strip(ice?frostLip:cable)
+    }
     if(length<.41)return
     const count=Math.max(1,Math.round(length/(ice?4.9:dry?5.7:6.8)))
     for(let i=0;i<count;i++){
-      const f=l+(i+.5)*(r-l)/count
+      if(!lod&&i%4!==Math.min(1,count-1))continue
+      const f=l+(i+.5)*(r-l)/count,u=work.basis(f),n:V=[-u[2],0,u[0]]
       const block=(m:Coating,w:number,y:number,xSize:number,height:number,depth:number)=>{
-        g.g.box(m,at(f,w,y),[xSize,height,depth],0,[u,Y,n])
+        const fold=fine&&xSize>.18?Math.min(.018,.2*xSize,.2*height,.2*depth):0
+        g.g.box(m,at(f,w,y),[xSize,height,depth],fold,[u,Y,n])
       }
       block(ice?t.rib:dry?dark:t.frame,6.247,ice?1.559:1.612,.186,ice?.818:.782,ice?.121:.146)
       if(!fine)continue

@@ -84,11 +84,13 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
   const sheet=near?.sheet
   sheet?.fill(0)
   const front:Frontage|undefined=near?{lights:new Uint32Array(16),x:0,z:0,u:0,v:0}:undefined
+  let apertures=0
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
   const inset=field.unit===steps[0]?1.6:0
   const plazas=plazaPlan(city).at
   let work=0
+  const interval=near?48:1360
   for(let i=0;i<city.wards.length;i++){
     const ward=city.wards[i], x=ward[0],z=ward[1]
     if(Math.abs(x-field.x)>radius||Math.abs(z-field.z)>radius)continue
@@ -119,7 +121,11 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
         if(near&&front){
           const {sections}=near.read(type,w,l,h)
           front.u=2/w;front.v=2/l
-          for(let q=0;q<16;q++)front.lights[q]=turnWindows(sections[q],r,t)
+          for(let q=0;q<16;q++){
+            const lights=turnWindows(sections[q],r,t)
+            front.lights[q]=lights
+            apertures|=lights
+          }
         }
         for(const m of profile){
           if(front){front.x=m.x;front.z=m.z}
@@ -129,11 +135,12 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
       }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0),sheet)
     }
     work+=count+1
-    if(work>=(near?128:1360)){work=0;yield}
+    if(work>=interval){work=0;yield}
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
     draw(page,field,x,z,u,v,c,s,low,low+h,sheet,h>6?shut:0)
+    if(++work>=interval){work=0;yield}
   }
   if(!distant)for(const {box} of motorwayBoxes(city, {x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
@@ -141,14 +148,15 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
     // and 1.46 m of barrier. Check deck heights in the shader so both
     // the carriageway and the road below can receive lateral light.
     draw(page,field,x,z,u,v,c,s,low,low+h,sheet,u<4.25&&h>15.5?shut:0)
-    if(++work>=1360){work=0;yield}
+    if(++work>=interval){work=0;yield}
   }
   if(!distant)for(const [i,j] of city.galleries??[]){
     const a=city.wards[i]
     if(Math.abs(a[0]-field.x)>radius||Math.abs(a[1]-field.z)>radius)continue
     const {x,z,u,v,c,s,bottom,level}=section(a,city.wards[j])!
     draw(page,field,x,z,u,v,c,s,bottom,level,sheet,0)
-    if(++work>=1360){work=0;yield}
+    if(++work>=interval){work=0;yield}
   }
-  if(sheet)yield* sightlines(sheet,width)
+  // No reason to trace an empty page in transit between settlements.
+  if(sheet&&apertures)yield* sightlines(sheet,width)
 }
