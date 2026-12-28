@@ -13,6 +13,15 @@ import { swellCount } from './waves'
 // The sea as the light pipeline sees it. This shader decides shape, colour and
 // foam, and hands them over. It never lights itself.
 
+export const sheet = { rings: 274, segments: 224, inner: 8, reach: 56000 } as const
+// From one vertex, take a radial step to the next ring and one segment
+// along that ring. Even the diagonally opposite neighbour is this close.
+const ratio = Math.exp(Math.log1p(sheet.reach / sheet.inner) / sheet.rings)
+const neighbour = Math.ceil(1000 * (ratio - 1 + ratio * 2 * Math.sin(Math.PI / sheet.segments))) / 1000
+// Each height is decoded from a byte and the three blending weights have
+// unit Euclidean length, so their sum is at most sqrt(3).
+const patchLift = Math.ceil(Math.sqrt(3) * (128 / 127) * heightRange * (patches[0].metres + 1.4 * patches[1].metres))
+
 const shared = `
 precision highp float;
 precision highp int;
@@ -95,8 +104,10 @@ vec2 groups(vec2 p){
   vec2 q=(p+shoreOrigin)*.0037;
   return 6.2831853*vec2(value(q)+.5*value(q*2.3+7.),value(q+31.)+.5*value(q*2.3+53.));
 }
-// Its crests also bend, so that no two trains keep crossing at the same angle.
-float strayed(vec2 g,int i,float far){float a=float(i)*2.4+1.1;return 1.5*far*(g.x*cos(a)-g.y*sin(a));}
+// The solver folds the chart origin and elapsed time into w.w. Both the
+// mesh and each reflected slope must keep that phase. A bend scaled by
+// distance from the ship would drag crests along with a passing ship.
+float crestPhase(vec4 w,vec2 p){return dot(w.xy,p)+w.w;}
 // Far off most of them give way to the wind sea, which holds waves of every
 // length: a few long trains, seen at a flat angle, always end up as a weave.
 float grouped(vec2 g,int i,float far){float a=float(i)*2.4;return (1.-.72*far)*(1.+.85*far*sin(1.6*(g.x*cos(a)+g.y*sin(a))+a));}
@@ -202,19 +213,46 @@ export const vertexSource =
   `
 attribute vec3 position;
 uniform mat4 worldViewProjection,world;
+// A vertex outside the picture may still hold up a visible triangle.
+// Only skip the waves if the whole neighbourhood, including all possible
+// displaced positions, lies beyond a single clip plane.
+bool outOfView(vec2 p,float r){
+  float side=(r+${sheet.inner}.)*${neighbour},inner=max(0.,r-side);
+  // surf.y = twice the root sum of squared amplitudes. Sixteen swells
+  // together reach at most 2.02 times that after grouping. The curl has
+  // another factor .59*k, where k*gap < 3.14, and ends at 86 metres.
+  float gap=inner*.031+.22;
+  float width_=side+(inner<86.?4.*surf.y/gap:0.);
+  // Both the breaking crest and its sheet lift by at most 1.56 times
+  // (surf.y+roller). Allow the wash, jet rings and impact as well.
+  float lift=1.+6.*surf.y+4.*abs(roller)+abs(stir.w)+abs(impact.y);
+  if(r+side>14.&&gap<30.)lift+=${patchLift}.;
+  vec4 centre=vec4(p.x,0.,p.y,1.);
+  vec2 span=abs((world*centre).xz)+(abs(world[0].xz)+abs(world[2].xz))*width_+abs(world[1].xz)*lift;
+  lift+=BEND*dot(span,span);
+  vec4 c=worldViewProjection*centre;
+  vec4 pad=(abs(worldViewProjection[0])+abs(worldViewProjection[2]))*width_+abs(worldViewProjection[1])*lift;
+  if(!any(greaterThan(abs(c.xy),vec2(c.w+pad.w)+pad.xy)))return false;
+  gl_Position=c;
+  location=worldPoint=vec3(0.);
+  blow=vec4(0.);
+  return true;
+}
 void main(){
   vec2 plane=position.xz;
   float t=seaState.x,r=length(plane),gap=r*.031+.22;
+  if(outOfView(plane,r))return;
   float y=0.;
   vec2 curl=vec2(0.);
   float far=smoothstep(60.,420.,r),sway=swayed(plane);
   vec2 set=groups(plane);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
-    w.z*=sway*grouped(set,i,far);
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    float angle=dot(w.xy,plane)+w.w+strayed(set,i,far);
+    if(fade==0.)continue;
+    w.z*=sway*grouped(set,i,far);
+    float angle=crestPhase(w,plane);
     y+=fade*w.z*sin(angle);
     curl+=w.xy*w.z*fade*cos(angle);
   }
@@ -224,10 +262,10 @@ void main(){
   float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
-  if(away>0.){
+  if(away>0.&&gap<30.&&longest>8.)
     y+=away*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
+  if(away>0.&&gap<2.6&&longest>1.)
     y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
-  }
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
   if(depth<14.*max(surf.y,s.tall)+1.){
@@ -237,9 +275,9 @@ void main(){
   }
   float wash=min(1.,1.5*marks(plane).x);
   vec2 boil=plane+shoreOrigin;
-  y+=.34*wash*(value(boil*.9+t*vec2(1.7,-1.2))+.5*value(boil*1.9-t*vec2(1.9,2.3))-.75)*smoothstep(.0,4.,r);
-  y+=rings_(plane).x*(1.-smoothstep(.8,2.4,gap));
-  y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
+  if(wash>0.)y+=.34*wash*(value(boil*.9+t*vec2(1.7,-1.2))+.5*value(boil*1.9-t*vec2(1.9,2.3))-.75)*smoothstep(.0,4.,r);
+  if(stir.w>=.01&&gap<2.4)y+=rings_(plane).x*(1.-smoothstep(.8,2.4,gap));
+  if(impact.y>0.)y+=impact.y*.55*wake(plane,impact.x)*cos(front(plane,impact.x)*1.38)*smoothstep(.0,3.,r);
   location=vec3(plane.x,y,plane.y);
   // Sea and shore sink together with the planet.
   vec3 sunk=location;
@@ -276,7 +314,7 @@ float swell(vec2 p,out vec2 slope,out float crowd,out float before){
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
     w.z*=sway*grouped(set,i,far);
-    float angle=dot(w.xy,p)+w.w+strayed(set,i,far),k=length(w.xy);
+    float angle=crestPhase(w,p),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
     float y=w.z*sin(angle)*fade;
     height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;

@@ -27,8 +27,9 @@ export type Survey = {
   bodies: number
   limbs: number
 }
-/** The first `branches` of these trees need branch tables as well as bodies. */
-export type Selection = { ids: Uint32Array; branches: number }
+/** Up to `branches` of the first `candidates` can take branch slots.
+ * The rest of the list only needs bodies, even if a slot is free. */
+export type Selection = { ids: Uint32Array; branches: number; candidates: number }
 export type Lead = Pick<Eye, 'x' | 'y' | 'z'>
 
 /** passage() advances half a frame, only for a continuous camera move.
@@ -102,11 +103,11 @@ export function branchSurvey(trees: Float32Array, { stands, kind, bodies, limbs 
       }
     }
     const chosen = new Uint32Array(Math.min(n, bodies))
-    let count = 0, branches = 0
+    let count = 0, candidates = 0
     for (let b = 0; b < heads.length && count < chosen.length; b++) {
       for (let k = heads[b]; k >= 0 && count < chosen.length; k = links[k]) chosen[count++] = ids[k]
-      if (b < 3 * step) branches = Math.min(count, limbs)
+      if (b < 3 * step) candidates = count
     }
-    return { ids: chosen, branches }
+    return { ids: chosen, branches: Math.min(candidates, limbs), candidates }
   }
 }
