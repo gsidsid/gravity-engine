@@ -88,20 +88,6 @@ export function notices(route:Orbit,links:Gate[],index:number){
   const list:Notice[]=[],gates=links.filter(p=>p.loop===index)
   const {length}=route
   const gap=(x:number,y:number)=>Math.abs(wrap(x-y+length*.5,length)-length*.5)
-  const key=(x:number,z:number)=>Math.floor(x/32)*100000+Math.floor(z/32)
-  const lights=new Map<number,typeof route.lamps>()
-  for(const lamp of route.lamps){
-    const k=key(lamp.x,lamp.z),row=lights.get(k)??[]
-    row.push(lamp)
-    lights.set(k,row)
-  }
-  const free=(x:number,z:number)=>{
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
-      const bin=lights.get(key(x,z)+i*100000+j)
-      if(bin?.some(q=>(q.x-x)**2+(q.z-z)**2<68))return false
-    }
-    return true
-  }
   const put=(text:Message,hand:Hand,arrow:Hand,target:number,lead:number,adjust:number,room=Infinity,reverse=false)=>{
     for(let j=0;j<=adjust;j++){
       const shift=j%2?(j+1)*.5:-j*.5
@@ -119,7 +105,6 @@ export function notices(route:Orbit,links:Gate[],index:number){
       const x0=a.x-w*Math.sin(a.tangent),z0=a.z+w*Math.cos(a.tangent)
       const u=b.x-w*Math.sin(b.tangent)-x0,v=b.z+w*Math.cos(b.tangent)-z0
       const x=x0+f*u,z=z0+f*v,l=Math.hypot(u,v)
-      if(!free(x,z))continue
       list.push({text,hand,arrow,reverse,x,z,y:a.y+f*(b.y-a.y),dx:u/l,dz:v/l,station,target:wrap(target,length)})
       return true
     }

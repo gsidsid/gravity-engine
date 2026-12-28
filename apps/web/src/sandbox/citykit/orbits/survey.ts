@@ -6,6 +6,7 @@ import { districtSteps, type District } from './land.ts'
 import { crossings, eccentricity, intermediateSteps, stemAxes } from './seats.ts'
 import { radialCut, radialGates } from '../mobility/interlock.ts'
 import { apronBoxes } from '../mobility/interlockDeck.ts'
+import { ringLights } from './lighting.ts'
 import { notices, signBoxes } from './advance.ts'
 
 export type Lamp = {x:number,z:number,y:number,dx:number,dz:number}
@@ -19,22 +20,12 @@ const empty:Plan={loops:[],joins:new Map()}
 
 function* structure(path:Loop,land:District) {
   const posts:Support[]=[],spans:Span[]=[],lamps:Lamp[]=[]
-  let last=-186,lit=-47
+  let last=-186
   const points=path.marks
   for(const [i,a] of points.entries()){
     if((i&127)===127)yield
     const b=points[(i+1)%points.length]
     spans.push({a,b})
-    if(!a.opening){
-      const n=Math.max(1,Math.round(a.length/84))
-      for(let j=0;j<n;j++){
-        const f=(j+.5)/n,at=a.station+f*a.length
-        if(at<lit+66||at>path.length-42)continue
-        lit=at
-        const p=between(a,b,f)
-        lamps.push({x:p.x-a.dz*6.483,z:p.z+a.dx*6.483,y:a.y+f*(b.y-a.y),dx:a.dx,dz:a.dz})
-      }
-    }
     if(a.opening||a.station+a.length<last+298)continue
     const n=Math.ceil(a.length/7.5)
     for(let j=0;j<n;j++){
@@ -148,7 +139,11 @@ export function* orbitSteps(city:Capital): Generator<void,Plan> {
   // yielded. Keep one shared, complete plan in that case.
   const finished=cache.get(city.wards)
   if(finished)return finished
-  radialGates(city,result.loops)
+  const gates=radialGates(city,result.loops)
+  // Reserve legal sight distances first. The lamp schedule yields to each
+  // sign and is shared by the collision and visibility passes.
+  for(const [index,route] of result.loops.entries())
+    route.lamps=ringLights(route,notices(route,gates,index),gates,index)
   cache.set(city.wards,result)
   return result
 }

@@ -24,7 +24,11 @@ export function lanePools(){
       if(power<2100||y<eye.y-72||(x-eye.x)**2+(z-eye.z)**2>112*112)continue
       const a=data[i+8],b=data[i+10],length=Math.hypot(a,b)
       if(length<.01)continue
-      const dx=a/length,dz=b/length
+      // A transverse flood head has three lenses along the traffic axis,
+      // all aimed inwards. The reflected strip follows the rail instead
+      // of the beam. Keep the beam direction for atmospheric scattering.
+      const across=data[i+11]<-1.5
+      const dx=(across?b:a)/length,dz=(across?-a:b)/length
       let j=0,t=0
       for(;j<count;j++){
         const bank=banks[j],u=x-bank.x,v=z-bank.z

@@ -1,4 +1,4 @@
-name: Capital kerbexhibit study
+name: Capital kerbstation study
 on:
   workflow_dispatch:
 permissions:
@@ -45,12 +45,30 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Gallery
+      - name: Illuminance
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/shipworks.mjs 356 2>&1|tee ships.txt
+           STANDARDS=1 THEMES=$name node tools/capital/dispatch/ringPools.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee response.txt
+      - name: Highways
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/laneBeams.mjs >gates.txt 2>&1;tail -4 gates.txt
+      - name: Sight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/wayleave.mjs >sight.txt 2>&1;tail -5 sight.txt
+      - name: Plan
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,7 +77,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbexhibit-${{ matrix.mission }}
+          name: kerbstation-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
