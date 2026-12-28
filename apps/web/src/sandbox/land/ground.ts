@@ -355,18 +355,18 @@ void main(){
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
 #ifdef WARM_TILE
-  const float packed=0.;
+  const float packedSnow=0.;
 #else
-  float packed=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
+  float packedSnow=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
 #endif
-  form.snow=packed;form.cracked*=1.-smoothstep(1.5,6.,footing);
-  form.cracked*=1.-.85*packed;
+  form.snow=packedSnow;form.cracked*=1.-smoothstep(1.5,6.,footing);
+  form.cracked*=1.-.85*packedSnow;
   if(form.cracked>0.)form.dry=smoothstep(-.12,.16,swell(p.xz/90.+1.).x+.6*(.5-biome.x)+.3*side.w);
   Home home=Home(p.xz,vec2(1.,0.),1e9,vec2(0.),sown);
   // Frozen ground looks for its station and for the low places of the land. Both
   // are dear, so a slope or a snow field leaves that until something needs them.
   vec2 spot=p.xz;
-  float marshy=0.,knolls=yearly()<277.?(1.-packed)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
+  float marshy=0.,knolls=yearly()<277.?(1.-packedSnow)*(1.-smoothstep(.03,.12,1.-n.y)):0.;
   bool found=form.cracked>0.||knolls>0.&&mounded(biome.x,0.)>0.,placed=found||dry.y>.05||oldIce>.01||yearly()<277.&&max(fired.x,lasting.x)>0.;
   if(placed)home=homeAt(spot);
   if(form.cracked>.01)form.crack=wedgeAt(home);
@@ -1068,7 +1068,7 @@ void main(){
     // the ridges that the wind has cut.
     float e=max(.03,footing),h=sastrugi(p.xz,footing);
     vec2 ridge=vec2(sastrugi(p.xz+vec2(e,0.),footing)-h,sastrugi(p.xz+vec2(0.,e),footing)-h)/e;
-    drift.xz=-lie*.7-ridge*mix(.5,1.6,packed);
+    drift.xz=-lie*.7-ridge*mix(.5,1.6,packedSnow);
     if(footing<.12&&snow>0.){
       Bed o=crustAt(p.xz,footing,sun);
       drift.xz+=1.33*o.lean;
