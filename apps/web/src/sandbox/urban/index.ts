@@ -1,5 +1,6 @@
 import type {Vector3} from '@babylonjs/core/Maths/math.vector'
 import { raise } from '../port/raise'
+import {webOf} from '../light/web'
 import { alongside } from '../view/alongside'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -42,6 +43,7 @@ function premises(yard:Yard, lot:UrbanLot, theme:PortTheme){
 export function* neighbourhoods(scene:Scene,parent:TransformNode,site:SitePlan,theme:PortTheme,hardware:Facilities,port?:TransformNode,entry?:{share:number}){
   const root=new TransformNode('City streets',scene)
   root.parent=parent
+  webOf(scene)?.aboveSeaLevel(root)
   const works=new Works()
   const paths=primePaths(parent,site,theme)
   const yard=new Yard(works,paths?.take)

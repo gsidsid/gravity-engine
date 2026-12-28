@@ -487,7 +487,7 @@ export class Pipeline {
       scene.updateTransformMatrix()
     })
     const before = scene.onBeforeRenderObservable.add(() => {
-      this.placeSolids()
+      this.web.deckHeight = this.placeSolids()?.position.y ?? 0
       const { weather, site, sunward } = this.frame,
         lens = scene.activeCamera
       if (!this.drifts && !(weather.snowDepth > 0.02 && site)) return
@@ -520,6 +520,7 @@ export class Pipeline {
     const root = site?.isEnabled() ? site : raySite?.isEnabled() ? raySite : undefined
     if (root) root.computeWorldMatrix(true).invertToRef(this.toSolids)
     else if (!this.toSolids.isIdentity()) Matrix.IdentityToRef(this.toSolids)
+    return root
   }
 
   ready() {

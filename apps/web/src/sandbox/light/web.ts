@@ -3,6 +3,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
@@ -43,7 +44,13 @@ type Shape = {
 }
 /** Triangles that a ray meets in place of those of a mesh. */
 export type Solid = { position: ArrayLike<number>; index: ArrayLike<number> }
-type Placement = { shape: Shape; matrices: Float32Array; count: () => number; mesh?: AbstractMesh }
+type Placement = {
+  shape: Shape
+  matrices: Float32Array
+  count: () => number
+  mesh?: AbstractMesh
+  aboveSea?: Float32Array
+}
 type Job = { work: Slices<() => void>; enter?: () => void }
 
 /** All solid geometry a ray can meet, in the site's own metres. */
@@ -54,6 +61,8 @@ export class Web {
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
+  private readonly districts = new WeakSet<Node>()
+  deckHeight = 0
   private readonly waiting = new Set<Job>()
   // A batch only becomes part of the ray scene once its last shape is
   // ready. Until then shaders can use the previous complete texture.
@@ -231,6 +240,12 @@ export class Web {
     const retire = this.shape(mesh, paint, { matrices: copy, count: () => copy.length / 16 })
     mesh.onDisposeObservable.addOnce(retire)
   }
+  /** Street and rail vehicles publish heights above sea level. The terminal
+   * and air traffic already measure from the moving port datum. */
+  aboveSeaLevel(root: TransformNode) {
+    this.districts.add(root)
+  }
+
   /** Copies that move. The caller keeps `matrices` current. A `solid` of its own is
    * built over the next frames, and rays go on without it until then. */
   follow(
@@ -240,6 +255,11 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
+    for (let node = mesh.parent; node; node = node.parent)
+      if (this.districts.has(node)) {
+        const local = new Float32Array(matrices.length)
+        return this.shape(mesh, paint, { matrices: local, aboveSea: matrices, count, mesh }, solid)
+      }
     return this.shape(mesh, paint, { matrices, count, mesh }, solid)
   }
 
@@ -477,6 +497,12 @@ export class Web {
     for (const p of this.movers) {
       if (n === MOVERS) break
       const count = Math.min(p.count(), MOVERS - n)
+      if (count && p.aboveSea) {
+        // Preserve the draw buffer and adjust both the inverse transform
+        // and its bounds, including when a distant port sinks into the horizon.
+        p.matrices.set(p.aboveSea)
+        for (let k = 13; k < count * 16; k += 16) p.matrices[k] -= this.deckHeight
+      }
       for (let i = 0; i < count; i++, n++) {
         // Matrices are mutated in place. Compare the twelve affine elements
         // and the shape, even if the total actor count stayed the same.
