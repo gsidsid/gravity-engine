@@ -1,5 +1,6 @@
 import { estateRig } from './equipment'
 import { landau, prow } from './pressworkEstate'
+import { induction } from './induction'
 import { bonnet } from './bonnet'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
@@ -11,7 +12,7 @@ import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
 import { doorPress, returnWing } from './closures'
 import { signature } from './signature'
-import { black, casting, cheek, duct, edge, hem, mirror, panel, red, rubber } from './die'
+import { black, casting, cheek, edge, hem, mirror, panel, red, rubber } from './die'
 
 // Four-seat longroof. The swept rear pillars rise from a high haunch
 // and the windscreen lands well behind the transverse front axle.
@@ -45,7 +46,7 @@ function bow(b:Car) {
     [.398,1.643,.847,.147,.045],[.249,1.779,.823,.154,.053],
     [.138,1.701,.792,.105,.04],[.079,1.582,.778,.056,.024],
   ])
-  duct(b,1,[[-.308,.698],[-.308,.548],[-.204,.444],[.204,.444],[.308,.548],[.308,.698]],steel,5)
+  induction(b)
   casting(b,1,panel,[
     [.374,1.688,.377,.179,.052],[.137,1.786,.364,.148,.057],
     [.056,1.495,.354,.117,.044],

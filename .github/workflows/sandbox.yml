@@ -1,4 +1,4 @@
-name: Capital kerbbracing study
+name: Capital kerbmirrors study
 on:
   workflow_dispatch:
 permissions:
@@ -38,23 +38,49 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Glazing
+      - name: Ink
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/stateroom.mjs cabin.jpg 2>&1|tee cabin.txt
-      - name: Verify
+          for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/closeRead.mjs 2>&1|tee print-$THEME.txt;done
+      - name: Fixtures
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
+          node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+      - name: Cabinets
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/cabinetLight.mjs 2>&1|tee cabinet.txt
+      - name: Wheels
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
+      - name: Bumpers
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
+      - name: Interiors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
+      - name: Rolling
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbracing
+          name: kerbmirrors
           retention-days: 2
           path: |
             *.txt
-            *.jpg
             *.png
+            *.jpg

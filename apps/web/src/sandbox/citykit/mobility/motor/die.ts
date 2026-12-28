@@ -80,7 +80,7 @@ export function duct(b:Car,s:number,points:[number,number][],m:Coating,vanes:num
   const at=(u:number,v:number,h:number):V=>[u,v,s*(nose-h)]
   const ring=(k:number,h:number)=>points.map(([u,v])=>at(x+k*(u-x),y+k*(v-y),h))
   const levels=fine?[[1,.347],[1,d+.018],[.972,d],[.891,d],[.844,d+.021],[.791,.219]]:
-    mid?[[1,.347],[1,d],[.809,.212]]:[[1,.347],[.943,d+.036]]
+    mid||vanes===0?[[1,.347],[1,d],[.809,.212]]:[[1,.347],[.943,d+.036]]
   let last=ring(1,.347)
   const dir=Math.sign(points.reduce((v,p,i)=>v+p[0]*points[(i+1)%points.length][1]-p[1]*points[(i+1)%points.length][0],0))
   for(let i=1;i<levels.length;i++){
@@ -95,7 +95,7 @@ export function duct(b:Car,s:number,points:[number,number][],m:Coating,vanes:num
     last=next
   }
   t.face(last,rubber,[0,0,s])
-  if(!mid)return
+  if(!mid||vanes===0)return last
   const ymin=Math.min(...last.map(a=>a[1])),ymax=Math.max(...last.map(a=>a[1]))
   const count=fine?vanes:Math.ceil(vanes/2)
   const h=Math.min(.019,(ymax-ymin)*.37/count)
@@ -111,19 +111,88 @@ export function duct(b:Car,s:number,points:[number,number][],m:Coating,vanes:num
     t.box(black,at((lo+hi)/2,y,(front+.234)/2),[hi-lo-.012,h,.234-front])
     if(fine) t.box(edge,at((lo+hi)/2,y+.002,front),[hi-lo-.031,h*.41,.009])
   }
+  return last
 }
 
+// Sections through the cast mirror and surround, from the recessed
+// rear glass to the ranging camera. The 3 mm rolled lip runs into flats.
+// Changing a corner radius must not move the straight sealing surfaces.
+type Casing = [z:number, x:number, y:number, radius:number, paint:Coating]
 export function mirror(b:Car,s:number,root:V,reach:number) {
-  const {t,fine}=b
+  const {t,mid,fine,theme}=b
+  const ice=theme==='ice',rock=theme==='badlands'
   const base:V=[s*(b.half-.081),root[1]+.072,root[2]-reach]
   const at=(x:number,y:number,z:number):V=>add(base,[s*x,y,z])
-  t.beam(black,root,base,.041,.055,.009)
-  t.loft(b.ink,[
-    [-.082,.061,.036,.015],[-.029,.074,.049,.031],[.053,.071,.038,.024],[.101,.036,.012,.009],
-  ],base,[[0,0,1],[1,0,0],[0,1,0]])
-  t.box(obsidian,at(0,0,-.081),[.114,.056,.014],.004)
-  if(fine) {
-    t.box(lens,at(.002,.001,-.088),[.087,.041,.007],.002)
-    t.box(orange,at(.068,.003,.008),[.011,.016,.067],.003)
+  const boss=at(-.036,-.027,.014)
+  t.beam(black,root,boss,.037,.049,mid?.007:0)
+  if(mid){
+    // Shallow rubber bellows at the door seam and a breakaway ball
+    // beneath the housing. The lens is the last thing to hit a wall.
+    t.beam(rubber,mix(root,boss,-.045),mix(root,boss,.359),.057,.069,.011)
+    t.pipe(black,at(-.036,-.059,.014),at(-.036,-.016,.014),.029,fine?14:8,.032)
+    if(fine){
+      t.pipe(edge,at(-.036,-.051,.014),at(-.036,-.046,.014),.032,14)
+      t.beam(panel,mix(root,boss,.311),mix(root,boss,.433),.052,.064,.008)
+    }
+  }
+  const cap=ice?b.livery:rock?panel:b.ink
+  const stations:Casing[]=[
+    [-.082,.061,.033,.009,lens],
+    [-.092,.062,.034,.009,obsidian],
+    [-.092,.067,.039,.012,rubber],
+    [-.086,.073,.044,.014,black],
+  ]
+  if(mid)stations.push([-.065,.074,.045,.014,black],[-.061,.076,.047,.015,ice?bronze:edge])
+  stations.push([-.034,.077,.048,.016,cap],[.026,.073,.044,.015,cap])
+  if(fine)stations.push([.055,.064,.039,.015,cap],[.081,.05,.032,.014,cap])
+  stations.push([.097,.032,.022,.012,cap],[.101,.026,.018,.009,panel])
+  const count=fine?4:mid?2:1
+  const directions:Array<[number,number,number,number]>=[]
+  for(let q=0;q<4;q++)for(let k=0;k<=count;k++){
+    const a=Math.PI*.5*(q+k/count)
+    directions.push([Math.cos(a),Math.sin(a),q===0||q===3?1:-1,q<2?1:-1])
+  }
+  let prev:V[]=[]
+  for(const [j,[z,x,y,r,m]] of stations.entries()){
+    const ring=directions.map(([u,v,l,h])=>at((x-r)*l+r*u,(y-r)*h+r*v,z))
+    if(j===0)t.face(ring,lens,[0,0,-1])
+    else {
+      // Analytic normals on the bends, hard creases at the die split.
+      // Each pair of adjacent sections has the same radii at the
+      // tangencies, eliminating the flat black wedges on the return.
+      const ns=directions.map(([u,v],i)=>{
+        const delta=sub(ring[i],prev[i])
+        const radial:V=[s*u,v,0]
+        return unit([radial[0]*delta[2],v*delta[2],-dot(radial,delta)])
+      })
+      for(let i=0;i<ring.length;i++){
+        const k=(i+1)%ring.length
+        t.face([prev[i],prev[k],ring[k],ring[i]],m,add(ns[i],ns[k]),[ns[i],ns[k],ns[k],ns[i]])
+      }
+    }
+    prev=ring
+  }
+  t.face(prev,black,[0,0,1])
+  const n=fine?16:8
+  t.pipe(black,at(0,0,.094),at(0,0,.103),.015,n)
+  if(!mid)return
+  t.pipe(edge,at(0,0,.102),at(0,0,.105),.012,n,.011)
+  t.pipe(obsidian,at(0,0,.104),at(0,0,.107),.008,n)
+  // Outboard repeater, recessed in a returning strip. It remains
+  // inside the lane envelope at all three levels of detail.
+  t.beam(rubber,at(.071,-.009,-.048),at(.068,-.009,.028),.018,.012,.002)
+  t.beam(orange,at(.076,-.009,-.043),at(.073,-.009,.024),.008,.006)
+  if(!fine)return
+  if(ice){
+    // Heater bus with two independent returns on the dry side.
+    for(const k of [-1,1])
+      t.box(bronze,at(-.003,.028*k,-.0825),[.094,.0019,.002])
+  }else if(rock){
+    // Spaced hardened guide cheeks protect the ranging window.
+    for(const k of [-1,1])
+      t.beam(edge,at(.019*k,.001,.094),at(.019*k,.001,.11),.021,.006,.001)
+  }else {
+    t.beam(black,at(-.054,.041,-.095),at(.054,.041,-.095),.006,.017,.001)
+    t.pipe(rubber,at(-.049,.039,-.091),at(-.049,.042,-.057),.004,8)
   }
 }

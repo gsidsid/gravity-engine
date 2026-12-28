@@ -25,12 +25,12 @@ const orders: Record<PortTheme, Record<number, Offer>> = {
 }
 
 export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: number,
-  reverse: boolean, lit = '#fff', spot = '#ccc') {
+  reverse: boolean, lit = '#fff', spot = '#ccc', mask = false) {
   const order = orders[theme][row]
   if (!order) return
   const [line,next,seal] = order
   c.save()
-  c.fillStyle = reverse ? '#000' : '#121a1b'
+  c.fillStyle = reverse || mask ? '#000' : '#121a1b'
   c.fillRect(1674,207,374,49)
   // The indicator and the service word change together. Keep a clear
   // gutter on either side of the joint on the wide laundry installation.
@@ -66,3 +66,44 @@ export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: 
   }
   c.restore()
 }
+
+/**
+ * Add a second impression for reading from the pavement. Each town has
+ * three counters. Their row numbers are distinct modulo four, so the two
+ * free bands at +4 and +8 can hold the top and bottom of a 2x contact
+ * print. RG = left panel (day and next), BA = right. Three-pixel overlap
+ * across the fold gives the linear filter the same neighbours either way.
+ * All other poster crops and the calibration sample at x=1640 stay put.
+ */
+export function* contactPrint(c:CanvasRenderingContext2D, theme:PortTheme,
+  atlas:Uint8Array, width:number) {
+  for(const key in orders[theme]){
+    const row=Number(key)
+    c.save()
+    c.setTransform(2,0,0,2,-3348,-414)
+    counterRoll(c,theme,row,false,'#fff','#fff',true)
+    c.translate(0,50)
+    counterRoll(c,theme,row,true,'#fff','#fff',true)
+    c.restore()
+    // Both passes fit inside the single scanline canvas used for posters.
+    const ink=c.getImageData(0,0,760,198).data
+    for(let half=0;half<2;half++) {
+      const target=(row+4+4*half)%12
+      const seam=half===0?249:214
+      for(let y=211;y<253;y++){
+        let a=4*((46+y-seam)*760+4)
+        let b=4*((target*256+y)*width+1684)
+        for(let i=0;i<352;i++){
+          atlas[b]=ink[a]
+          atlas[b+1]=ink[a+304000]
+          atlas[b+2]=ink[a+1520]
+          atlas[b+3]=ink[a+304000+1520]
+          a+=4
+          b+=4
+        }
+      }
+    }
+    yield
+  }
+}
+
