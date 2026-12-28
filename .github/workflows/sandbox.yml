@@ -1,4 +1,4 @@
-name: Capital lanternroom study
+name: Capital loadsites study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -25,42 +31,23 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
       - name: Load seatplan
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-spaceport
+          name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Optical
+      - name: Support
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/panelCheck.mjs 2>&1|tee fittings.txt
-      - name: Print
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1|tee edition.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/supportSites.mjs seatplan/live.json 2>&1|tee supports.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: lanternroom
+          name: loadsites-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
