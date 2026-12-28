@@ -125,6 +125,7 @@ vec4 smoothBase(highp sampler2D map,vec2 at,float lod){
   float level=floor(lod);
   vec4 near=mix(mix(textureLod(map,to.xy,level),textureLod(map,to.zy,level),part.x),
     mix(textureLod(map,to.xw,level),textureLod(map,to.zw,level),part.x),part.y);
+  if(lod==level)return near;
   return mix(near,textureLod(map,at,level+1.),lod-level);
 }
 // Colour as light, with ice, and in \`lie\` height in km with the share of land. \`lean\`
@@ -257,13 +258,20 @@ vec3 seaLight(vec3 n,vec3 ray,float deepKm,vec3 bed,vec3 beam,vec3 sky,float wid
   float up=max(0.,dot(n,sun));
   vec3 light=(beam*up+sky)*(body*(1.-through)+bed*through*.55)*.318;
   vec3 view=-ray,h=normalize(view+sun);
-  // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
-  float gust=.4*around(at,60.,seen)+.3*around(at.zxy,17.,seen)+.18*around(at,5.,seen)+.12*around(at.yzx,1.3,seen);
-  float rough=.011+.034*smoothstep(.36,.64,gust);
   float c=max(.02,dot(n,h)),c2=c*c;
-  float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
-  float slant=sat(dot(n,view)),bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
-  light+=beam*spread*bounce/(4.*max(.12,slant))*smoothstep(0.,.06,up);
+  float slant=sat(dot(n,view));
+  // Waves of a fresh wind, all in one pixel (Cox and Munk, 1954).
+  // Even the roughest sea gives an exponent below -116 outside this
+  // cone. The highlight rounds to zero without reading the wind field.
+  vec3 shine=vec3(0.);
+  if(up>0.&&c>.4){
+    float gust=.4*around(at,60.,seen)+.3*around(at.zxy,17.,seen)+.18*around(at,5.,seen)+.12*around(at.yzx,1.3,seen);
+    float rough=.011+.034*smoothstep(.36,.64,gust);
+    float spread=exp((c2-1.)/(c2*rough))/(3.14159*rough*c2*c2);
+    float bounce=.02+.98*pow(1.-sat(dot(view,h)),5.);
+    shine=beam*spread*bounce/(4.*max(.12,slant))*smoothstep(0.,.06,up);
+  }
+  light+=shine;
   // The sky lies on the water at a flat angle.
   return light+sky*.32*(.02+.6*pow(1.-slant,5.));
 }
@@ -292,6 +300,10 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   vec4 look=landOf(n,wide,lie,lean,grain,coasts);
   vec3 g=onGlobe(n);
   vec2 edge;
+  // No coastline, no slope, beyond the last 60 m of shore relief and
+  // no ice. Neither channel of the detail field can affect this water.
+  if(lie.y==0.&&lie.x<=-.06&&look.a<=.02&&all(equal(lean,vec3(0.))))edge=vec2(0.);
+  else
   #ifdef REFINING_CHART
   if(coasts.x>0.)edge=mix(coast(g,wide,coasts.x,coasts.y),coast(g,wide,coasts.z,coasts.w),chartMix);
   else
@@ -324,7 +336,7 @@ vec3 groundLight(vec3 d,vec3 p,float t,float pixel,out vec3 n){
   // Linear coverage from the actual leases. At orbital scale their roofs
   // and streets survive the ground handoff. Keep the climate, cloud and
   // mountain shadows of the same place, including a seasonal snow coat.
-  vec3 city=streetsAt(g,onGlobe(sun),wide*planetKm)*dry;
+  vec3 city=dry>0.?streetsAt(g,onGlobe(sun),wide*planetKm)*dry:vec3(0.);
   if(city.x>0.){
     float density=clamp(city.y/max(city.x,.001),0.,1.);
     float winter=snowFade*smoothstep(.0,.54,h-snowFrom(g));
