@@ -2,6 +2,7 @@ import { interiorGLSL } from '../citykit/glazing/interior.ts'
 import { displayCorners, shopPitch } from '../citykit/fitout/openings.ts'
 import { joineryGLSL } from '../citykit/fitout/joinery.ts'
 import { displayGLSL } from '../citykit/fitout/shop.ts'
+import { screenGLSL } from '../citykit/fitout/screens.ts'
 
 // Windows of buildings. A ray through the pane meets the reveal of the frame,
 // the blind, and then a furnished room, all worked out in the shader from the
@@ -38,22 +39,32 @@ void paneBox(vec3 o,vec3 inv,vec3 lo,vec3 hi,vec3 paint,float shine,inout Inside
   }
 }
 ${joineryGLSL}
+${screenGLSL}
 // One work place of a row along x. The row's middle is at depth z.
-void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,float glowing,inout Inside h){
+void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,inout Inside h,inout vec4 panel){
   float r=paneHash(id+cell*3.7),q=paneHash(id+cell*5.1+9.),x=cell*wide,flip=q>.5?1.:-1.;
   vec3 dark=vec3(.022,.024,.027);
   if(r>.93)return;
   paneBox(o,inv,vec3(x+.04,.70,z-.36),vec3(x+wide-.04,.735,z+.36),wood,.3,h);
   paneBox(o,inv,vec3(x+.04,.0,z-.33),vec3(x+.075,.70,z+.33),wood*.7,.1,h);
-  // Drawers on one side.
-  if(q>.35)paneBox(o,inv,vec3(x+wide-.5,.06,z-.26),vec3(x+wide-.1,.62,z+.28),vec3(.42,.43,.43),.2,h);
-  // Screen on its foot, turned to the sitter.
-  float m=x+wide*(.36+.2*r),up=.86+.05*q;
+  // Return leg or a load-bearing drawer cabinet.
+  float leg=q>.35?.457:.053;
+  paneBox(o,inv,vec3(x+wide-leg-.051,.0,z-.317),vec3(x+wide-.051,.70,z+.316),wood*.77,.24,h);
+  // The screen faces the chair. Only the office side has an active
+  // display. The reverse view shows the cooling slots and upright.
+  float up=.855+.055*q;
   if(r<.78){
     float s=z-.12*flip;
-    paneBox(o,inv,vec3(m-.29,up,s-.016),vec3(m+.29,up+.345,s+.016),dark,flip>0.?glowing:.35,h);
-    paneBox(o,inv,vec3(m-.03,.735,s-.02),vec3(m+.03,up+.06,s+.02),dark,.3,h);
-    if(q>.55)paneBox(o,inv,vec3(m+.32,up,s-.016),vec3(m+.86,up+.33,s+.016),dark,flip>0.?glowing:.35,h);
+    bool twin=q>.78||(q>.17&&q<.41);
+    float m=x+wide*(twin?.264+.085*r:.393+.2*r);
+    for(int screen=0;screen<2;screen++){
+      if(screen==1&&!twin)break;
+      float a=m+float(screen)*.594,prior=h.t;
+      paneBox(o,inv,vec3(a-.287,up,s-.02),vec3(a+.287,up+.345,s+.02),dark,.9,h);
+      if(h.t<prior)panel=vec4(a,up+.1725,-.287*flip,paneHash(id+cell*17.03+float(screen)*9.113));
+      paneBox(o,inv,vec3(a-.03,.735,s-.023),vec3(a+.03,up+.047,s+.023),dark,.3,h);
+      paneBox(o,inv,vec3(a-.118,.735,s-.105),vec3(a+.118,.759,s+.105),dark,.28,h);
+    }
   }
   // Paper, a cup, a bag: small things break the empty top.
   paneBox(o,inv,vec3(x+.12,.735,z-.1),vec3(x+.12+.2+.1*q,.74+.09*r*r,z+.19),mix(vec3(.72,.71,.68),vec3(.3,.12,.08),step(.8,q)),.0,h);
@@ -61,8 +72,9 @@ void paneDesk(vec3 o,vec3 inv,float cell,float wide,float z,vec2 id,vec3 wood,fl
   float c=x+wide*(.32+.36*q),k=z+flip*(.58+.22*r);
   vec3 cloth=mix(vec3(.035,.037,.042),vec3(.05,.085,.12),step(.7,paneHash(id+2.2)));
   paneBox(o,inv,vec3(c-.24,.42,k-.23),vec3(c+.24,.5,k+.23),cloth,.0,h);
-  paneBox(o,inv,vec3(c-.22,.56,k+flip*.21-.03),vec3(c+.22,1.0+.08*r,k+flip*.21+.03),cloth,.0,h);
-  paneBox(o,inv,vec3(c-.03,.08,k-.03),vec3(c+.03,.42,k+.03),dark,.4,h);
+  paneBox(o,inv,vec3(c-.22,.474,k+flip*.21-.03),vec3(c+.22,1.0+.08*r,k+flip*.21+.03),cloth,.0,h);
+  paneBox(o,inv,vec3(c-.03,.054,k-.03),vec3(c+.03,.42,k+.03),dark,.4,h);
+  paneBox(o,inv,vec3(c-.239,0.,k-.206),vec3(c+.239,.065,k+.206),dark,.19,h);
 }
 // The colour of the room where a ray from the glass ends. 'sunward' points out
 // of the window (negative z), and 'sill' and 'top' bound the opening.
@@ -79,6 +91,7 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
   vec3 wood=mix(vec3(.62,.6,.56),mix(vec3(.34,.2,.11),vec3(.5,.36,.21),r1),step(.45,r2));
   vec3 wall=mix(vec3(.66,.64,.6),mix(vec3(.5,.53,.54),vec3(.63,.57,.47),r2),r4);
   float lamps=paneLoad(r3);
+  vec4 monitor=vec4(0.);
   // Looking up from the street the overhead services and the returning
   // edge of a shelf are often all that can be seen of an upper room.
   if(room.y>2.43&&r4>.47){
@@ -98,8 +111,8 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
       if(z+.9>room.z)break;
       float a=floor((o.x+d.x*(z-.8)*inv.z)/wide),b=floor((o.x+d.x*(z+.8)*inv.z)/wide);
       vec2 tag=id+float(k)*13.;
-      paneDesk(o,inv,a,wide,z,tag,use==3?vec3(.05,.055,.06):wood,.9,h);
-      if(b!=a)paneDesk(o,inv,b,wide,z,tag,use==3?vec3(.05,.055,.06):wood,.9,h);
+      paneDesk(o,inv,a,wide,z,tag,use==3?vec3(.05,.055,.06):wood,h,monitor);
+      if(b!=a)paneDesk(o,inv,b,wide,z,tag,use==3?vec3(.05,.055,.06):wood,h,monitor);
     }
     // Cabinets along the back wall.
     if(use==0&&r4>.3)paneBox(o,inv,vec3(room.x*.1,0.,room.z-.45),vec3(room.x*(.4+.4*r1),1.15+.9*step(.7,r1),room.z),mix(vec3(.5,.51,.5),wood,step(.6,r2)),.2,h);
@@ -119,6 +132,10 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
     }
     paneBox(o,inv,vec3(room.x-.07,1.,c.z-.75),vec3(room.x,1.85,c.z+.75),vec3(.02),.7,h);
     paneBox(o,inv,vec3(c.x-l*.7,room.y-.95,c.z-.06),vec3(c.x+l*.7,room.y-.88,c.z+.06),vec3(1.),2.,h);
+    for(int k=0;k<2;k++){
+      float x=c.x+(k==0?-l:l)*.56;
+      paneBox(o,inv,vec3(x-.011,room.y-.89,c.z-.011),vec3(x+.011,room.y,c.z+.011),vec3(.117),.18,h);
+    }
   }else if(use==2){
     float x=room.x*(.2+.25*r1),z=room.z*.45;
     vec3 cloth=mix(vec3(.24,.21,.17),mix(vec3(.05,.09,.11),vec3(.3,.09,.04),step(.6,r2)),r4);
@@ -127,6 +144,7 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
     paneBox(o,inv,vec3(x-.17,.1,z),vec3(x,.6,z+.87),cloth*.95,.0,h);
     paneBox(o,inv,vec3(x+1.9,.1,z),vec3(x+2.07,.6,z+.87),cloth*.95,.0,h);
     paneBox(o,inv,vec3(x+.35,.33,z-.95),vec3(x+1.4,.37,z-.4),wood,.4,h);
+    paneBox(o,inv,vec3(x+.516,0.,z-.87),vec3(x+1.235,.338,z-.48),wood*.49,.3,h);
     paneBox(o,inv,vec3(x+2.33,.0,z+.38),vec3(x+2.36,1.45,z+.41),vec3(.05),.5,h);
     paneBox(o,inv,vec3(x+2.22,1.44,z+.27),vec3(x+2.47,1.64,z+.52),vec3(1.,.8,.55),1.5,h);
     paneBox(o,inv,vec3(room.x*.7,.9,room.z-.05),vec3(room.x*.7+1.1,1.7,room.z),mix(vec3(.5,.42,.3),vec3(.08,.16,.2),r1),.1,h);
@@ -213,11 +231,7 @@ vec3 paneRoomDetail(vec3 o,vec3 d,vec3 room,vec2 id,vec2 sill,vec2 top,float bay
   }
   if(h.shine>1.4)glow=h.paint*warm*(h.shine>1.9?12.:3.);
   else if(h.shine>.85&&h.shine<.95&&h.n.z<-.5){
-    // The lit side of a computer screen.
-    // Lines of text on panels, some bright and some dark.
-    float row=floor(q.y*52.),panel=paneHash(vec2(floor(q.x*4.6),floor(q.y*5.3))+id);
-    float ink=step(fract(q.x*4.6),.25+.6*paneHash(vec2(row,panel*50.)))*step(.45,fract(q.y*52.));
-    glow=panel>.45?vec3(.62,.68,.74)*(1.-.45*ink):vec3(.03,.05,.08)+ink*vec3(.25,.42,.5);
+    glow=deskDisplay(q.xy,monitor,px,h.paint);
   }
   // Lamps above: tops are bright, sides less, undersides only see the floor.
   float down=h.n.y>.5?1.:h.n.y<-.5?.36:.6;
