@@ -149,6 +149,7 @@ void fixFace(inout Face s,vec2 m,vec2 size,float pitch,float fit,float age,float
   s.metal*=1.-.6*dirt;
 }
 
+#ifndef WALL_FABRIC
 // The same weather on parts with no sheet of their own, by place on the part,
 // y up. Cast walls also keep the print of their formwork and its tie holes.
 void fixBare(inout Face s,vec2 m,bool cast_,float age,float px){
@@ -180,4 +181,5 @@ void fixBare(inout Face s,vec2 m,bool cast_,float age,float px){
   }
   s.rough=clamp(s.rough+.13*dirt,.08,1.);s.metal*=1.-.5*dirt;
 }
+#endif
 `

@@ -1,7 +1,7 @@
 // From apps/web with a renderer-fixture release. See city-bound.md.
 // node scripts/flight-study/city-bound.mjs BUILD NEW_DIRECTORY --proofOnly
 // node scripts/flight-study/city-bound.mjs BUILD NEW_DIRECTORY --gpu --steps 32
-import {mkdirSync,writeFileSync} from 'node:fs'
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
@@ -18,6 +18,7 @@ const stats=a=>{
 }
 export function boundSummary(logs,trace){
   const errors=[...trace.errors],rows=[]
+  const fabric=trace.family==='WALL_FABRIC'
   if(!trace.programs.length||logs.length!==trace.arms.length||trace.pending||trace.disjoint)
     errors.push('Missing program, incomplete sequence or invalid timer')
   const time=new Map()
@@ -42,7 +43,7 @@ export function boundSummary(logs,trace){
       error('Different internal resolution')
     if(frames.some(({index,bound:b})=>!b||b.arm!==arm||b.index!==index||b.sequence!==i||
       !(b.calls>0&&b.indices>0&&b.copies>0)||
-      b.switched!==(['flat','lean'].includes(arm)?b.calls:0))){
+      b.switched!==(['flat','lean','general','candidate'].includes(arm)?b.calls:0))){
       error('Missing or incomplete family')
       continue
     }
@@ -50,9 +51,10 @@ export function boundSummary(logs,trace){
     if(arm==='proof'){
       const tests=trace.proof.filter(t=>t.mode===mode)
       if(tests.length!==3||!tests.some(t=>t.depth==='prior')||
-        !tests.some(t=>t.depth==='clear'&&t.flat.covered>0)||
+        !tests.some(t=>t.depth==='clear'&&(fabric?t.general:t.flat)?.covered>0)||
         tests.some(t=>t.calls!==log.frames[t.index]?.bound?.calls||
-          t.indices!==log.frames[t.index]?.bound?.indices||[t.flat,t.lean].some(r=>r.added||r.missing||r.depth)))
+          t.indices!==log.frames[t.index]?.bound?.indices||(fabric?[t.general,t.relinked]:[t.flat,t.lean]).some(
+            r=>!r||r.added||r.missing||r.depth||fabric&&(!r.changed||r.changed.length!==4||r.changed.some(n=>n!==0)))))
         error('Coverage or depth proof failed or empty')
       continue
     }
@@ -64,8 +66,9 @@ export function boundSummary(logs,trace){
       gpu:gpu?stats(q.map(a=>a.reduce((x,y)=>x+y,0))):undefined,issues:log.issues})
   }
   for(const row of rows){
-    if(row.arm==='stock')continue
-    const stock=rows.filter(r=>r.mode===row.mode&&r.arm==='stock')
+    const baseline=fabric?'general':'stock'
+    if(row.arm===baseline)continue
+    const stock=rows.filter(r=>r.mode===row.mode&&r.arm===baseline)
     const a=stock.findLast(r=>r.i<row.i),b=stock.find(r=>r.i>row.i)
     if(!a||!b){errors.push('Unbracketed '+row.arm);continue}
     const control=mean([a.meanMs,b.meanMs])
@@ -76,6 +79,24 @@ export function boundSummary(logs,trace){
     if(Math.abs(row.delta.indexRatio-1)>.05)errors.push('Family work differs by >5% at '+row.i)
   }
   const estimates=[]
+  if(fabric){
+    for(const mode of Object.keys(seen)){
+      const group=rows.filter(r=>r.mode===mode)
+      if(!group.length)continue
+      const general=group.filter(r=>r.arm==='general'),candidate=group.filter(r=>r.arm==='candidate')
+      if(general.length!==2||candidate.length!==2||candidate.some(c=>!c.delta)){
+        errors.push('Incomplete shader bracket for '+mode)
+        continue
+      }
+      const cost=(rows,read)=>mean(rows.map(read))
+      const saved=read=>cost(general,read)-cost(candidate,read)
+      estimates.push({mode,intervalMs:saved(r=>r.meanMs),
+        driftMs:Math.abs(general[0].meanMs-general[1].meanMs),
+        gpuMs:trace.timer&&group.every(r=>r.gpu)?saved(r=>r.gpu.mean):null})
+    }
+    return {family:trace.family,proof:trace.proof,errors,rows,estimates:errors.length?[]:estimates,
+      limits:'Identical draws, ordinary uniforms and uniform blocks. Compares deferred outputs and depth at sampled poses. Relinked programs affect scheduling. Use an independent uninstrumented run to assess game performance.'}
+  }
   if(!errors.length)for(const mode of Object.keys(seen)){
     const group=rows.filter(r=>r.mode===mode),stock=group.filter(r=>r.arm==='stock')
     const find=k=>group.find(r=>r.arm===k)
@@ -100,14 +121,14 @@ async function run(){
   const flag={type:'boolean'},string={type:'string'}
   const {values:v,positionals:[build,dir]}=parseArgs({allowPositionals:true,options:{
     width:string,channel:string,steps:string,rate:string,warm:string,modes:string,timeout:string,
-    software:flag,proofOnly:flag,lowStreet:flag,gpu:flag,reverse:flag,unsettled:flag,family:string,
+    software:flag,proofOnly:flag,lowStreet:flag,gpu:flag,reverse:flag,unsettled:flag,family:string,reference:string,
   }})
   const modes=(v.modes||'timed').split(','),family=v.family||'WALL_PANES'
-  if(!build||!dir||!['WALL_PANES','PROFILE_PANES','CITY_SHAPES'].includes(family)||
+  if(!build||!dir||!['WALL_PANES','PROFILE_PANES','CITY_SHAPES','WALL_FABRIC'].includes(family)||
     modes.some(k=>!['timed','zoom'].includes(k))||new Set(modes).size!==modes.length)
     throw Error('Use BUILD NEW_DIR [--modes timed,zoom] [--family WALL_PANES|PROFILE_PANES|CITY_SHAPES]')
   const steps=Number(v.steps??(v.proofOnly?4:32)),width=Number(v.width??1280)
-  const cuts=['stock','flat','lean','omit','stock']
+  const cuts=family==='WALL_FABRIC'?['general','candidate','candidate','general']:['stock','flat','lean','omit','stock']
   if(v.reverse)cuts.reverse()
   const blocks=modes.flatMap(mode=>(v.proofOnly?['proof']:['proof',...cuts]).map(arm=>({mode,arm})))
   const arms=blocks.map(r=>r.arm)
@@ -122,7 +143,16 @@ async function run(){
     browser=await chromium.launch({channel:v.channel||'chromium',args})
     const page=await browser.newPage({viewport:{width,height:Math.round(width*9/16)},deviceScaleFactor:1})
     save('host',{build,platform:platform(),browser:browser.version(),args,v,blocks})
-    await page.addInitScript(cityBound,{family,arms,timer:!!v.gpu})
+    let references=[]
+    if(v.reference){
+      const load=f=>JSON.parse(readFileSync(join(v.reference,f+'.json'),'utf8'))
+      const host=load('host'),trace=load('trace')
+      if(trace.family!==family||family!=='WALL_FABRIC'||host.browser!==browser.version()||
+         resolve(build)!==resolve(host.build)||trace.errors.length||!trace.proof.length)throw Error('Different or incomplete reference capture')
+      references=trace.programs.filter(p=>p.general&&p.fullVertex&&p.vs&&p.fs)
+      if(!references.length)throw Error('No full, paired vertex sources in reference')
+    }
+    await page.addInitScript(cityBound,{family,arms,timer:!!v.gpu,references})
     const logs=await runRoutes({page,url:'http://127.0.0.1:'+server.httpServer.address().port,
       site:'city',modes:blocks.map(b=>b.mode),steps,rate:Number(v.rate??steps/4),warm:Number(v.warm??12),
       lowStreet:!!v.lowStreet,timeout:Number(v.timeout??420)*1000,settle:!v.unsettled,
@@ -133,7 +163,7 @@ async function run(){
         console.log(log.sequence,log.mode,arms[log.sequence],log.errors.slice(0,2),trace.errors.slice(0,1),
           log.frames[1]?.bound,trace.proof.length,trace.programs.length)
         if(trace.errors.length||log.errors.length)throw Error('Failed observation. See trace and pass.')
-        if(arms[log.sequence]==='proof'&&(!trace.programs.length||!trace.proof.some(t=>t.mode===log.mode&&t.flat.covered)))
+        if(arms[log.sequence]==='proof'&&(!trace.programs.length||!trace.proof.some(t=>t.mode===log.mode&&(t.flat??t.general)?.covered)))
           throw Error('Missing family or no covered pixels')
       }})
     const trace=await page.evaluate(async()=>{

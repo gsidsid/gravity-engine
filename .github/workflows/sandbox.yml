@@ -1,5 +1,5 @@
 name: Flight and asset comparisons
-run-name: Compare real forest flights with and without resident geometry (${{ github.run_number }})
+run-name: Check deferred wall specialization against relinked general materials (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -18,13 +18,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [trial,base,staged,prior]
+        side: [trial]
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ (matrix.side == 'base' || matrix.side == 'staged') && env.BEFORE || github.sha }}
+          ref: ${{ matrix.side != 'trial' && env.BEFORE || github.sha }}
           persist-credentials: false
-      - if: (matrix.side == 'base' || matrix.side == 'staged')
+      - if: matrix.side != 'trial'
         uses: actions/checkout@v7
         with:
           path: .study
@@ -34,18 +34,8 @@ jobs:
             apps/web/src/sandbox/renderer
             apps/web/src/sandbox/light
             apps/web/src/sandbox/view
-      - if: (matrix.side == 'base' || matrix.side == 'staged')
+      - if: matrix.side != 'trial'
         run: cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-      - if: matrix.side == 'prior'
-        uses: actions/checkout@v7
-        with:
-          ref: 3c13aa7c08226410702bdf8a3708a73edcb3d7f8
-          path: .previous
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/src/sandbox/genesis
-      - if: matrix.side == 'prior'
-        run: cp .previous/apps/web/src/sandbox/genesis/{far.worker,woods}.ts apps/web/src/sandbox/genesis/
       - if: matrix.side == 'staged'
         run: node .study/apps/web/scripts/flight-study/stage-control.mjs
       - uses: actions/setup-node@v7
@@ -89,26 +79,19 @@ jobs:
           compression-level: 1
           if-no-files-found: error
 
-  flight:
+  measure:
     needs: build
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 71
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: macos-15
+    timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        include:
-          - {browser: chrome, os: macos-15, site: forest}
-          - {browser: packets, os: macos-15, site: forest}
-          - {browser: clock, os: macos-15, site: forest}
-          - {browser: pilot, os: macos-15, site: forest}
-          - {browser: chrome, os: macos-15, site: dune}
-          - {browser: chrome, os: macos-15, site: city}
-          - {browser: street, os: macos-15, site: city}
+        course: [high,street]
     env:
-      SITE: ${{ matrix.site }}
-      BROWSER: ${{ matrix.browser }}
-      LABEL: ${{ matrix.browser }}-${{ matrix.site }}
+      LABEL: masonry-${{ matrix.course }}
+      COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,82 +104,41 @@ jobs:
       - run: |
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
+
       - uses: actions/download-artifact@v8
         with:
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-base
-          path: built/base
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: built/staged
-      - if: matrix.browser == 'packets'
-        uses: actions/download-artifact@v8
-        with:
-          name: built-prior
-          path: built/prior
-      - name: Clean main, staged main and trial in independent browsers
+      - name: Measure actual foreground work
+        shell: bash
         working-directory: apps/web
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          node scripts/flight-study/device.mjs "$GITHUB_WORKSPACE/reports/device.json"
-          if [ "$BROWSER" = packets ]; then
-            out="$GITHUB_WORKSPACE/reports"
-            bad=0
-            for target in 1-prior 1-trial 2-trial 2-prior; do
-              echo "$target"
-              node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${target#*-}" forest "$out/$target" --plain --channel chrome --settle --timeout 390 || bad=1
-            done
-            node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/trial" forest "$out/counters" --wood --plain --channel chrome --settle --timeout 390 || bad=1
-            exit "$bad"
+          set -eu
+          out="$GITHUB_WORKSPACE/reports"
+          mkdir -p "$out"
+          node scripts/flight-study/device.mjs "$out/device.json"
+          dir="$GITHUB_WORKSPACE/built/trial"
+          node --test tests/wall-fabric.test.mjs scripts/flight-study/city-bound.test.mjs
+          bad=0
+          wall() {
+            echo "$1"
+            local target="$1"
+            shift
+            node scripts/flight-study/city-bound.mjs "$dir" "$out/$target" --channel chrome --family WALL_FABRIC --timeout 640 --warm 23 "$@" || bad=1
+          }
+          if [ "$COURSE" = high ]; then
+            wall high --steps 28 --gpu --modes timed,zoom
+            if [ ! -e "$out/high/bounds.json" ]; then wall again --steps 16 --gpu --modes timed;fi
           else
-            bash scripts/flight-study/flight-and-pilot.sh
+            wall ref --proofOnly --steps 6
+            if [ -e "$out/ref/trace.json" ]; then
+              wall street --lowStreet --reference "$out/ref" --steps 26 --gpu --modes timed,zoom
+            else
+              wall again --proofOnly --steps 6
+              wall street --lowStreet --reference "$out/again" --steps 26 --gpu --modes timed,zoom
+            fi
           fi
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: reports-${{ env.LABEL }}
-          path: reports
-          retention-days: 5
-          compression-level: 1
-          if-no-files-found: warn
-  screen:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 88
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        site: [forest]
-        side: [trial,base,repeat]
-    env:
-      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: |
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-${{ matrix.side == 'repeat' && 'base' || matrix.side }}
-          path: built
-      - name: Record every output frame, independent of the FPS study
-        working-directory: apps/web
-        run: |
-          extra=
-          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
-          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --plain --syncPhase --timeout 3010 $extra
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

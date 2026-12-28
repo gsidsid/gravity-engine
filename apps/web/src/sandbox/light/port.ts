@@ -1,6 +1,7 @@
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
 import { apron } from './apron'
+import { wear } from './wear'
 import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
 import './glass'
@@ -17,7 +18,7 @@ const list = (values: readonly number[]) => values.map((v) => v.toFixed(3)).join
 export const portDefinitions =
   surfaceOutputs +
   response +
-  apron +
+  '\n#ifdef WALL_FABRIC\n' + wear + '\n#else\n' + apron + '\n#endif\n' +
   fixings +
   stockDefinitions +
   String.raw`
@@ -81,7 +82,7 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  fleetGLSL
+  '\n#ifndef WALL_FABRIC\n' + fleetGLSL + '\n#endif\n'
 
 export const portVertex = {
   definitions: `varying vec3 lumenP,lumenN;`,
@@ -159,11 +160,16 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       else if(s==5){layer=${L.rubber};}
       else if(s==6){layer=${L.enamel};albedo=vec3(.02,.03,.035);rough=.06;kindOut=2.;}
       else{layer=${L.enamel};}
+      // Only extrapolated helper lanes can reach bare stock on a
+      // certified wall. Keep their layer, scale and kind intact for
+      // dFdx(N) below. fixBare never contributes to that normal.
+      #ifndef WALL_FABRIC
       if((s==0||s==1||s==2||s>6)&&abs(normalize(siteN).y)<.4&&abs(n.y)<.6){
         Face face=Face(albedo,rough,metal,1.,vec2(0.),0.);
         fixBare(face,vec2(abs(n.x)>abs(n.z)?lumenP.z:lumenP.x,lumenP.y),s==0,wearNoise(siteP.xz*.031+siteP.y*.05),max(1e-4,.5*(length(dpx)+length(dpy))));
         albedo=face.albedo;metal=face.metal;ao*=face.ao;worn=face.rough-rough;
       }
+      #endif
     }else if(vDiffuseUV.y< -3.5&&vDiffuseUV.y> -23.08){
       float band=-vDiffuseUV.y-4.,coatId=floor(.5*band+.025);
       vec2 q=vec2((vDiffuseUV.x-.018)/.192,band-2.*coatId),e=min(q,1.-q);

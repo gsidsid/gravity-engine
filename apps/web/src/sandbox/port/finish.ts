@@ -313,7 +313,7 @@ export class PortFinish extends MaterialPluginBase {
       material,
       kind === 'deck' ? 'PortDeck' : kind === 'street' ? 'PortStreet' : 'PortMetal',
       131,
-      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
+      { LUMEN: false, CITY_COVER:false, CITY_SHAPES:false, CITY_OPAQUE:false, WALL_FABRIC:false, PORT_FINISH: 0, PORT_STYLE: 0, MOTOR_TRACTION: false, PORT_ROUTES: false, PORT_FACE:false, SURVEYED_PARTS:false },
       true,
       true,
     )
@@ -360,6 +360,11 @@ export class PortFinish extends MaterialPluginBase {
       LUMEN: !!this.surfaces,
       CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
       CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,
+      // Only use the surveyed UVs on their original direct input channel.
+      WALL_FABRIC:!!this.surfaces && this.name==='PortMetal' && !!mesh.metadata?.daylight &&
+        mesh.metadata.wallFabric===true && !mesh.metadata.cityShapes && !!defines.WALL_PANES &&
+        !!defines.DIFFUSE && defines.DIFFUSEDIRECTUV===1 &&
+        mesh.isVerticesDataPresent('portFace') && !mesh.isVerticesDataPresent('motorPhase'),
       // A city assembled before control has no preview for its lifetime.
       // A live arrival always carries the entry object, including once its
       // share reaches one. Never switch programs in the middle of a fade.
@@ -604,7 +609,9 @@ export class PortFinish extends MaterialPluginBase {
           (regional ? 'color.rgb=baseColor.rgb*.66;\n' : 'color.rgb=baseColor.rgb;\n') +
           (this.name === 'PortMetal' ? chamber(site?.name) : '') +
           marks +
-          (regional ? feeder : vehicleFinish) +
+          // Negative UVs on tagged stock never consume vehicle paint. All
+          // other wall faces use positive atlas coordinates.
+          (regional ? feeder : '\n#ifndef WALL_FABRIC\n' + vehicleFinish + '\n#endif\n') +
           lampField(site),
         CUSTOM_FRAGMENT_MAIN_END: (regional ? portSurface(deck ? 'deck' : 'street')
           : roadSurface(portSurface('metal'))) + cityApply,
