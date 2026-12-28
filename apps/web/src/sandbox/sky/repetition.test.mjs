@@ -3,7 +3,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 // Remove the slowly varying weather, then compare the detail at every
-// translation on a 100 m grid. A rotated tile would pass an axes-only check.
+// fourth pixel. A rotated tile would pass an axes-only check.
 function contrast(pixels, width, height) {
   const step = 4
   const inset = 8
@@ -21,7 +21,7 @@ function contrast(pixels, width, height) {
   let peak = 0
   for (let dy = 0; dy <= height / 2; dy += step) {
     for (let dx = -width / 2; dx <= width / 2; dx += step) {
-      if (dx * dx + dy * dy < 40 ** 2) continue // compare at least a kilometre apart
+      if (dx * dx + dy * dy < 40 ** 2) continue // at least half the expected period
       let a = 0,
         b = 0,
         ab = 0
@@ -42,7 +42,7 @@ function contrast(pixels, width, height) {
 
 // node apps/web/src/sandbox/sky/repetition.test.mjs --gpu
 if (process.argv.includes('--gpu'))
-  test('rain over Forest has distinct sunlit heads across the visible middle bank', async () => {
+  test('rain over Forest has distinct sunlit heads in the low and middle banks', async () => {
     const { build } = await import('vite')
     const { chromium } = await import('playwright')
     const entry = fileURLToPath(new URL('./repetition-probe.ts', import.meta.url))
@@ -69,7 +69,7 @@ if (process.argv.includes('--gpu'))
     try {
       const page = await browser.newPage()
       await page.addScriptTag({ content: bundle.output[0].code })
-      const { pixels, w, h } = await page.evaluate(async () => {
+      const { middle, low, w, h } = await page.evaluate(async () => {
         const canvas = document.createElement('canvas')
         const engine = new deck.Engine(canvas, false)
         const weather = deck.createCloudscape(new deck.Scene(engine))
@@ -96,18 +96,27 @@ if (process.argv.includes('--gpu'))
           gl.VERTEX_SHADER,
           'void main(){gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.);}',
         )
-        // 25 m / pixel at nadir. Orthographic rays keep a 2 km period at
-        // exactly 80 pixels. The flight camera also adds perspective and jitter.
+        // Orthographic rays keep the 2 km middle and 7.3 km low periods
+        // at 80 pixels without the flight camera's perspective and jitter.
         add(
           gl.FRAGMENT_SHADER,
           'precision highp float;precision highp int;out vec4 pixel;\n' +
             deck.clouds +
             `
+          uniform bool under;
           void main(){
+            float distance_;
+            if(under){
+              vec3 p=vec3(-242.26,22.56,-1186.84);
+              p.xz+=(gl_FragCoord.xy-vec2(192.,128.))/(80.*.137);
+              vec4 cloud=cloudLight(p,vec3(0.,-1.,0.),95.,.5,vec3(1.),vec3(.7),
+                vec3(.2),normalize(vec3(-.179,.89,.419)),0.,24.,distance_);
+              pixel=vec4(cloud.rgb,1.);
+              return;
+            }
             vec3 eye=vec3(-242.26,9.66,-1186.84);
             eye.xz+=(gl_FragCoord.xy-vec2(192.,128.))*.025;
             int used=0;
-            float distance_;
             vec4 cloud=middleLight(eye,vec3(0.,-1.,0.),eye.yy-cloudMiddle.yx,used,.5,
               cloudMiddle.x,cloudMiddle.y,smoothstep(.12,.6,cloudMiddle.w),vec3(1.),vec3(.7),
               vec3(.2),normalize(vec3(.793,.603,.088)),0.,distance_);
@@ -123,6 +132,11 @@ if (process.argv.includes('--gpu'))
         gl.uniform1f(at('cloudCell'), 3.81)
         gl.uniform4f(at('cloudLook'), 0.61, 0, 1.9, 0.35)
         gl.uniform1f(at('cloudBend'), 0.0005)
+        gl.uniform4f(at('cloudBody'), 0.98, 7.98, 1, 0.6)
+        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, 43.81)
+        gl.uniform4f(at('cloudKind'), 0.103, 0, 0, 0)
+        gl.uniform2f(at('cloudLean'), 7.59, 3.61)
+        gl.uniform1f(at('cloudSteps'), 72)
         for (const [unit, key] of ['base', 'fine', 'map'].entries()) {
           const texture = weather[key].getInternalTexture()
           const target = texture.is3D ? gl.TEXTURE_3D : gl.TEXTURE_2D
@@ -132,16 +146,27 @@ if (process.argv.includes('--gpu'))
             gl.texParameteri(target, axis, gl.REPEAT)
           gl.uniform1i(at(['cloudBase', 'cloudFine', 'cloudMap'][unit]), unit)
         }
-        gl.drawArrays(gl.TRIANGLES, 0, 3)
         const rgba = new Uint8Array(w * h * 4)
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
-        if (gl.getError() !== gl.NO_ERROR) throw Error('Cloud readback failed')
+        function read(under) {
+          gl.uniform1i(at('under'), under)
+          gl.drawArrays(gl.TRIANGLES, 0, 3)
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba)
+          if (gl.getError() !== gl.NO_ERROR) throw Error('Cloud readback failed')
+          return Array.from(rgba.filter((_, i) => i % 4 === 0))
+        }
+        const middle = read(0)
+        const low = read(1)
         engine.dispose()
-        return { pixels: Array.from(rgba.filter((_, i) => i % 4 === 0)), w, h }
+        return { middle, low, w, h }
       })
-      const { peak, rms } = contrast(pixels, w, h)
-      assert.ok(rms > 2, `lost the sunlight relief: ${rms}`)
-      assert.ok(peak < 0.3, `coherent translated cloud detail: ${peak}`)
+      for (const [bank, pixels, relief, limit] of [
+        ['middle', middle, 2, 0.3],
+        ['low', low, 6, 0.2],
+      ]) {
+        const { peak, rms } = contrast(pixels, w, h)
+        assert.ok(rms > relief, `lost the ${bank} bank relief: ${rms}`)
+        assert.ok(peak < limit, `coherent translated ${bank} cloud detail: ${peak}`)
+      }
     } finally {
       await browser.close()
     }

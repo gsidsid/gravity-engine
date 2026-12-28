@@ -218,6 +218,12 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float heavy=smoothstep(.35,.7,cloudStyle.y),low=max(0.,.3-k);
   q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
   q=drawn(q,h,1.3);
+  // A high lens sees several repeats of the 7.3 km volume. Bend the
+  // billows along two longer, oblique waves in the advected chart.
+  // Their slope stays below .4 so neighbouring heads stay in order.
+  // The view and sunlight probes use this same continuous displacement.
+  vec2 swell=abs(fract(mat2(.044,.021,-.027,.046)*q.xz)-.5);
+  q.xz+=2.4*(smoothstep(0.,.5,swell)-.5);
   vec4 n=textureLod(cloudBase,q*vec3(.137,.173,.137),lod);
   // Small clouds have small heads, and those of a storm are kilometres wide.
   float small=1.-smoothstep(.3,.85,cloudStyle.y);
