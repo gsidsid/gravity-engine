@@ -1,62 +1,14 @@
-name: Flight and asset comparisons
-run-name: Test skyline geometry and residency against exact main view silhouettes (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Cross pixel and ray work in both orders in the foreground (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: 6bb80d42b4dbb2eca55e0f295c275ba07a7eff84
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node --import ./scripts/flight-study/sky-cost-build.mjs scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -64,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [street,city,street-reverse,city-reverse]
+        course: [dune-a,forest-a,street-a,dune-b,forest-b,street-b]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: joint-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -83,6 +35,8 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52305092782
           name: built-trial
           path: built/trial
       - name: Measure actual foreground work
@@ -94,13 +48,18 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{sky-cost,city-bound}.test.mjs
+          node --test scripts/flight-study/{optics-study,path-grid,frame-search}.test.mjs
+          site="${COURSE%-*}"
           extra=
-          case "$COURSE" in
-            street*) extra=--lowStreet;;
-          esac
-          if [[ "$COURSE" == *reverse ]];then extra="$extra --reverse";fi
-          node scripts/flight-study/sky-cost.mjs "$dir" "$out/bounds" --headed --channel chrome --steps 60 --warm 24 --modes timed,zoom $extra
+          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
+          bad=0
+          for mode in timed zoom;do
+            opt=
+            if [[ "$mode" == zoom ]];then opt=--zoom;fi
+            if [[ "$COURSE" == *-b ]];then opt="$opt --reverse";fi
+            node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/frame-search.mjs "$dir" "$site" "$out/$mode" --channel chrome --timed --steps 120 --warm 24 $extra $opt || bad=1
+          done
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
