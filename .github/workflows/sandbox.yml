@@ -1,4 +1,4 @@
-name: Capital kerbspinner study
+name: Capital kerbyoke study
 on:
   workflow_dispatch:
 permissions:
@@ -32,40 +32,37 @@ jobs:
           run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-spaceport
+          path: seatplan
+      - name: Illuminance
+        if: success() || failure()
+        shell: bash
+        run: |
+          MISSION=spaceport
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           STANDARDS=1 node tools/capital/dispatch/ringPools.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee response.txt
+      - name: Highways
+        if: success() || failure()
+        shell: bash
+        run: |
+          MISSION=spaceport
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           node tools/capital/dispatch/laneBeams.mjs >gates.txt 2>&1;tail -4 gates.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Rotor
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ]; then node tools/capital/dispatch/tenderRotor.mjs 2>&1|tee rotor.txt; fi
-      - name: Install
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ]; then apps/web/node_modules/.bin/playwright install chromium --only-shell; fi
-      - name: Airwise
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ]; then PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee airwise.txt; fi
-      - name: Lens
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ]; then PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbspinner
+          name: kerbyoke
           retention-days: 2
           path: |
             *.txt
