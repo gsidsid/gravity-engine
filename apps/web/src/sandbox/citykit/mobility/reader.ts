@@ -54,7 +54,7 @@ export function cassette(d:Yard,x:number,y:number){
       }
     }
     if(mid)for(const k of hands)
-      t.pipe(k>0?gum:d.lip,[u-5.938,7.263+k*.109,.476],[u+5.938,7.263+k*.109,.476],.137,7)
+      t.pipe(k>0?gum:d.lip,[u-5.938,7.263+k*.157,.476],[u+5.938,7.263+k*.157,.476],.137,7)
   }
   if(!mid)return
   const end=d.ice?1.181:d.dry?1.203:.993

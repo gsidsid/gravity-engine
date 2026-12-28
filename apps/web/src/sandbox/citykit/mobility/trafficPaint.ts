@@ -96,20 +96,20 @@ void coldChain(vec3 p,float unit,float aa,float side,inout vec3 panel){
   bool medical=mod(unit,3.)<1.;
   vec3 ink=medical?vec3(.103,.033,.057):vec3(.072,.064,.124);
   vec3 stamp=medical?vec3(.665,.459,.379):vec3(.539,.474,.709);
-  if(p.x>1.169&&p.z> -1.05&&p.z< -.205){
-    vec2 q=p.zy-vec2(-.614,2.031);
-    float plaque=roadRule(q.x,.331,aa)*roadRule(q.y,.151,aa);
-    float sig=freightSeal((q+vec2(.191,0.))/.236,medical,aa/.236);
-    float id=max(roadDie((q-vec2(.096,0.))/2.,int(floor(unit*.1)),aa*.5),
-                 roadDie((q-vec2(.221,0.))/2.,int(mod(unit,10.)),aa*.5));
+  if(abs(p.x-1.169)<.0025&&p.z> -1.05&&p.z< -.205){
+    vec2 q=vec2(-p.z-.614,p.y-2.031);
+    float plaque=roadRule(q.x,.29,aa)*roadRule(q.y,.067,aa);
+    float sig=freightSeal((q+vec2(.167,0.))/.127,medical,aa/.127);
+    float id=max(roadDie((q-vec2(.109,0.))/1.56,int(floor(unit*.1)),aa/1.56),
+                 roadDie((q-vec2(.203,0.))/1.56,int(mod(unit,10.)),aa/1.56));
     vec3 seal=mix(ink,stamp,max(sig,id));
     panel=mix(panel,seal,plaque*side);
   }
-  if(station>=0.&&station<(p.x>0.?3.:6.)&&abs(p.x)>1.133&&abs(p.x)<1.15){
+  if(station>=0.&&station<(p.x>0.?3.:6.)&&abs(abs(p.x)-1.118)<.0025){
     vec2 q=vec2(-(p.z+2.599-.489*station)*sign(p.x),p.y-1.466);
     float lock=roadRule(q.x,.166,aa)*roadRule(q.y,.044,aa);
     float barcode=1.-smoothstep(.142-aa,.142+aa,abs(q.x));
-    float check=step(.09,q.x)+roadRule(q.x+.085,.034,aa)+roadRule(q.x-.012,.009,aa);
+    float check=max(smoothstep(.09-aa,.09+aa,q.x),max(roadRule(q.x+.085,.034,aa),roadRule(q.x-.012,.009,aa)));
     panel=mix(panel,mix(ink,stamp,barcode*check),side*lock);
   }
 }

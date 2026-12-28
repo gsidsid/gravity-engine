@@ -93,6 +93,21 @@ export const portVertex = {
     #else
       vec3 lumenScale=vec3(1.);
     #endif
+    // A gantry can be 15 km from the port and 15 m from the eye.
+    // Rounding the distant translation separately in clip Z and W then
+    // loses centimetres of depth between its lettering and backplate.
+    // For a perspective camera derive both from the same eye depth.
+    // Preserve the projection, including TAA jitter, and leave custom
+    // oblique, orthographic and logarithmic projections untouched.
+    #if defined(WEBGL2) && !defined(LOGARITHMICDEPTH) && !defined(MULTIVIEW) && (defined(CITY_COVER) || defined(MOTOR_TRACTION))
+      #ifndef CITY_COVER
+        if(motorDemand.w<0.)
+      #endif
+      if(abs(projection[2].w)==1.&&projection[3].w==0.&&
+         projection[0].z==0.&&projection[1].z==0.){
+        gl_Position.z=(gl_Position.w*projection[2].w)*projection[2].z+projection[3].z;
+      }
+    #endif
     lumenP=positionUpdated*lumenScale;
     lumenN=normalUpdated/lumenScale;
     #if defined(THIN_INSTANCES) && defined(UV1) && defined(NORMAL) && defined(MOTOR_TRACTION)

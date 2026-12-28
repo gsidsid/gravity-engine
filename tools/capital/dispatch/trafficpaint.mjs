@@ -113,7 +113,7 @@ if(process.env.PAINT_GL==='1'){
           }
           if(row==11){
             n=vec3(1.,0.,0.);
-            lumenP=vec3(1.180,2.031,-.614);
+            lumenP=vec3(1.169,2.031,-.614);
           }
           if(row==4)fleetWear(original,lumenP,n,.002,true,albedo,rough,metal,ao);
           else {

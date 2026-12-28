@@ -2,8 +2,11 @@ import { type Yard, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { pad, slab, cast, weld, recess, beacon, lamp, intake } from '../../fabric/armour'
 import { inland, returnWall } from '../../harbours/reveal'
 import { hands, rim, steel, ochre } from '../section'
-import { gatepost, booth, saddle } from './booths'
-import { camera, splitter, heading, soffit } from './signals'
+import { gatepost, saddle } from './booths'
+import { splitter, heading, soffit } from './signals'
+import { inspection } from './inspection'
+import { innerPosts } from './inspectionPost'
+import { inspectionCabin } from './inspectionCabin'
 
 // Two independent scan gantries, each with a shutter roll housed above
 // truck height. No gate leaf occupies a live lane. Their side channels
@@ -13,6 +16,7 @@ function shutter(d:Yard,s:1|-1){
   pad(d,x,0,4.335,32.412,9.277,12.378,.634,d.lip,.193)
   pad(d,x,0,3.413,2.642,1.064,12.698,.433,d.service,.169)
   box(cast,x,8.542,0,2.922,1.936,26.019,.264)
+  innerPosts(d,s)
   for(const a of hands){
     gatepost(d,x,a,true)
     const z=7.2*a
@@ -20,7 +24,7 @@ function shutter(d:Yard,s:1|-1){
     for(const k of hands){
       const v=z+k*a*2.7
       soffit(d,x-.878*s,7.401,v)
-      camera(d,s,v,7.257,5.612)
+      inspection(d,s,v)
       // The scanner rails run up both sides of the open lane.
       if(!mid)continue
       box(ink,x,7.781,v,2.431,.783,4.714,.134)
@@ -155,7 +159,7 @@ function refuge(d:Yard,s:-1|1){
 export function security(d:Yard){
   for(const s of hands){
     saddle(d,s,true)
-    booth(d,s,0,true)
+    inspectionCabin(d,s)
     splitter(d,s,true)
     shutter(d,s)
     heading(d,s,true)

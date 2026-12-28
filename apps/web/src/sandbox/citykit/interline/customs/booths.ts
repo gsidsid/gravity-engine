@@ -4,6 +4,7 @@ import { inscription } from '../../../urban/estates/front'
 import { pad, slab, recess, cast, beacon, weld, intake } from '../../fabric/armour'
 import { inland, returnWall } from '../../harbours/reveal'
 import { hands, ochre, steel } from '../section'
+import { shoulder } from './inspectionPost'
 
 const unlit=metal.glass(0x19313a),mark=metal.ceramic(0xe0dcbd)
 const rescue=metal.enamel(0xa63624)
@@ -105,10 +106,13 @@ export function gatepost(d:Yard,x:number,s:1|-1,check:boolean){
   const y=top*.5+.214
   box(recess,x,y,12.863*s,w*.611,top-4.814,.471,.116)
   box(d.feature,x,y,12.594*s,w*.384,top-5.741,.173,.046)
-  const b=returnWall(d,x,z,s<0?1:-1)
-  const u=w*.5+.198
-  slab(b,[0,2.585,1.797,1.374,.147],u-.123,u+.118,cast,.046)
-  for(let j=-1;j<=1;j++)b.box(j===0?codes:mark,j*.484,2.576,u+.131,.234,.797,.11)
+  if(check)shoulder(d,x,s)
+  else {
+    const b=returnWall(d,x,z,s<0?1:-1)
+    const u=w*.5+.198
+    slab(b,[0,2.585,1.797,1.374,.147],u-.123,u+.118,cast,.046)
+    for(let j=-1;j<=1;j++)b.box(j===0?codes:mark,j*.484,2.576,u+.131,.234,.797,.11)
+  }
   if(!mid)return
   for(const a of hands){
     t.pipe(steel,[x+w*.34*a,2.832,12.97*s],[x+w*.34*a,top-2.441,12.97*s],.129,fine?10:6)
