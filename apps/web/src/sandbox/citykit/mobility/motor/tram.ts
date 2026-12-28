@@ -1,11 +1,13 @@
 import { headsign, stack, shuttleSill } from './pressworkTram'
+import { roll } from './pressingDie'
+import { windPost } from './pressingCoach'
 import { docking, shuttleSkid } from './curbTram'
 import { doorShoe, request, access } from './curbDoor'
 import { shuttleTrack } from './equipment'
 import { heatPump, conduit } from './rooftops'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, alloy } from '../../../urban/fleet/schedule'
-import { Z, X, Y, type V } from '../../../vessel/geometry'
+import type { V } from '../../../vessel/geometry'
 import { type Frame,monocoque } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
@@ -46,10 +48,10 @@ const posts:Post[]=[
 function cab(b:Car) {
   const {t,mid,fine}=b
   // The aperture under the windscreen hides the defroster plenum.
-  casting(b,1,b.ink,[
-    [.435,1.773,.911,.177,.071],[.266,1.943,.891,.162,.067],
-    [.109,1.807,.858,.145,.059],[.036,1.479,.83,.089,.034],
-  ])
+  roll(b,b.ink,[
+    [b.nose-.435,.8865,.0885,.071,0,.911],[b.nose-.266,.9715,.081,.067,0,.891],
+    [b.nose-.109,.9035,.0725,.059,0,.858],[b.nose-.036,.7395,.0445,.034,0,.83],
+  ],true)
   casting(b,1,black,[[.338,.783,.674,.186,.061],[.054,.718,.664,.142,.053]])
   if(mid) {
     casting(b,1,obsidian,[[.085,.514,.667,.097,.033],[.034,.471,.671,.068,.023]])
@@ -65,7 +67,8 @@ function cab(b:Car) {
     // Wrap-around impact posts overlap the vent window. The slim
     // survey camera retracts into a shield clear of the door leaves.
     const a:V=[s*.907,.932,2.494],c:V=[s*.809,2.171,2.087]
-    hem(b,b.ink,[[s*.966,.487,2.648],a,c,[s*.898,2.248,1.731]],.106,.129)
+    if(mid)windPost(b,s)
+    else hem(b,b.ink,[[s*.966,.487,2.648],a,c,[s*.898,2.248,1.731]],.106,.129)
     if(!mid)continue
     t.beam(iron,[s*.862,1.743,2.226],[s*1.004,1.794,2.133],.063,.071)
     t.box(black,[s*1.013,1.806,2.107],[.132,.164,.211],.039)
@@ -169,10 +172,10 @@ function roof(b:Car) {
   // sunken central trough for coolers and service access.
   for(const s of sides) {
     const z=s*1.202
-    t.loft(b.ink,[
+    roll(b,b.ink,[
       [z-.807,.561,.047,.031,0,2.347],[z-.58,.729,.136,.081,0,2.412],
       [z+.56,.729,.136,.081,0,2.412],[z+.761,.579,.069,.041,0,2.363],
-    ],[0,0,0],[Z,X,Y])
+    ],true)
     heatPump(b,z)
     if(!mid)continue
     for(const q of sides) {
