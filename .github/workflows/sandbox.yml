@@ -1,4 +1,4 @@
-name: Capital kerbribbon study
+name: Capital kerbpursuit study
 on:
   workflow_dispatch:
 permissions:
@@ -38,29 +38,30 @@ jobs:
           run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Docket
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Cut
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/docket.mjs 2>&1|tee docket.txt;fi
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/ribbonfit.mjs 2>&1 | tee cut.txt;fi
+      - name: Drive
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/railbatch.mjs seatplan/live.json seatplan/alternate.json > drive.txt 2>&1; tail -3 drive.txt
       - name: Exhibit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/exhibit.mjs 2>&1|tee view.txt
-      - name: Metal
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/civicproof.mjs 2>&1|tee metal.txt
-      - name: Print
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/printcase.mjs 2>&1|tee print.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -69,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbribbon-${{ matrix.mission }}
+          name: kerbpursuit-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

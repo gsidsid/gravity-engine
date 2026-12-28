@@ -8,6 +8,7 @@ import { skins } from '../terrace/skins.mjs'
 import { tri,contact } from '../infrastructure/contact.mjs'
 const {baseline:h}=await library('showrooms/survey.ts')
 const {drawing}=await library('showrooms/stock.ts')
+const {buildingWorks}=await library('fabric/surfaces.ts')
 const {windows}=await library('showrooms/glass.ts')
 const {casework}=await library('showrooms/frame.ts')
 const {housing}=await library('showrooms/housing.ts')
@@ -93,7 +94,7 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
   for(const lod of [0,1,2]){
     const proof=examine(hall,theme,lod,true),issues=new Set(proof.issues)
     const host=new Works(),g=host.g,finish=capture(host)
-    const d=drawing(host,theme,h,lod)
+    const d=drawing(buildingWorks(host,theme),theme,h,lod)
     housing(d,0);casework(d)
     const first=g.pos.length/3-proof.vertices
     const ops=finish()
@@ -102,6 +103,16 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
     const frame=active.filter(p=>p.fresh)
     const n=frame.reduce((a,b)=>a+b.faces.length,0)
     assert.equal(n,proof.triangles)
+    const expected=theme==='ice'?5:theme==='badlands'?6:4
+    let charted=0
+    for(let j=first*2;j<g.uv.length;j+=2){
+      const v=g.uv[j+1]
+      if(!Number.isFinite(v+g.uv[j]))issues.add('invalid UV')
+      if(v===-1)continue
+      if(Math.floor(v)!==expected)issues.add('wrong exposure zone '+v)
+      charted++
+    }
+    if(!charted)issues.add('blank cladding')
     for(const conflict of skins({idx,pos:g.pos},ops))if(conflict.includes('outer-'))issues.add(conflict)
     const loose=[]
     attachment(active,loose)
@@ -155,7 +166,7 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
       visible(external,v,'#107 ship')
       visible([5,202,221],v,'public face')
     }
-    console.log(theme,lod,{outer:n,parts:frame.length,glassGap:+gap.toFixed(3),covered,seen,
+    console.log(theme,lod,{outer:n,parts:frame.length,charted,glassGap:+gap.toFixed(3),covered,seen,
       top:proof.high[1],front:proof.high[2],flags:issues.size})
     jobs++
     if(issues.size){flags++;console.log([...issues].slice(0,32))}

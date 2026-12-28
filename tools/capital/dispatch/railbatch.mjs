@@ -40,6 +40,7 @@ function prove(section,theme,tag,measure){
     },
     request(part,d){
       checkHere(Number.isFinite(d)&&d>=0&&!part.retired,'request',part.key)
+      part.rank=d
       asks.push(part)
       return part.loaded
     },
@@ -75,6 +76,7 @@ function prove(section,theme,tag,measure){
   frame(start,'far')
   checkHere(asks.length===runs.length,'cold queue',asks.length)
   load()
+  checkHere(asks.every(p=>p.rank<8.001),'visible segment priority inversion',asks.map(p=>p.rank))
   const stale=asks[0]
   stale.retired=true
   queue.delete(stale.key)
@@ -92,6 +94,17 @@ function prove(section,theme,tag,measure){
     load()
     hidden=true
     frame(start,'full')
+    if(runs.length>1){
+      // A missing drawing behind the viewer must not hold up the road.
+      const rear=queue.get(key(1,1))
+      rear.loaded=false
+      frame(start,'full')
+      checkHere(rear.rank>=17,'offscreen bid ousted near rail')
+      hidden=false
+      frame(start,'far')
+      load()
+      frame(start,'full')
+    }
     hidden=false
   }
   if(!measure)return
