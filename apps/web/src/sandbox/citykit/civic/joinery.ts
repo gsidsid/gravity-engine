@@ -1,4 +1,6 @@
-import { outlines } from '../../frontage/sign'
+import { castText } from '../letterpress/cast.ts'
+import { standardOf } from '../letterpress/measure.ts'
+import { codeField } from '../surface.ts'
 import { metal } from '../../port/metalwork'
 import {
   type V, type Shell, type Coating, add, sub, mul, unit, cross, X, Y, Z,
@@ -34,19 +36,13 @@ export function fastener(g: Shell, at: V, r=.022, up=false) {
   g.turn(rubber,at,[[.638*r,.387*r],[.334*r,.279*r],[.334*r,0]],6,axes)
 }
 
-// A pressed label includes real edges returning into its mounting face.
-// Only the long edges of a stroke need returns. Sharing the short ones
-// would leave duplicate caps at each corner of the factory lettering.
+// Cast the outer edge and each counter in the actual mounting plane.
+// The extra quarter millimetre seats even a thin transfer into its bed.
 export function stamp(g: Shell,text:string,at:V,h:number,finish:Coating,right:V=X,up:V=Y,depth=.0026) {
   const n=unit(cross(right,up))
-  const point=(u:number,v:number)=>add(at,add(mul(right,u*h),mul(up,-v*h)))
-  for(const stroke of outlines(text).paths) {
-    const back=stroke.map(([u,v])=>point(u,v))
-    const front=back.map(p=>add(p,mul(n,depth)))
-    g.face(front,finish,n)
-    for(const [a,b,c] of [[0,1,3],[2,3,1]])
-      g.face([back[a],back[b],front[b],front[a]],finish,sub(back[a],back[c]))
-  }
+  castText(g,standardOf(g),text,codeField(text,h),h,finish,n,
+    (u,v,z)=>add(at,add(add(mul(right,u),mul(up,v)),mul(n,depth+z))),
+    depth+.00025,finish,true)
 }
 
 /** Rolled sheet over a set of stations. Each station has left/right ends

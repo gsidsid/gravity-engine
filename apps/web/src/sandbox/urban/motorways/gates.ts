@@ -1,6 +1,6 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
-import { type V } from '../../vessel/geometry'
+import { cross, sub, type V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { label, legend } from '../../port/legends'
 import { letters, outlines } from '../../frontage/sign'
@@ -77,11 +77,18 @@ function plate(g: Works, at: V, width: number, height: number, rear: number) {
   returns(g, [[x, y - h, z - d], [x, y + h, z - d], [x, y + h, z + d], [x, y - h, z + d]], rear)
 }
 
-function serial(g: Works, code: string, center: V, height: number, ink: number, hand: number, rear: number) {
+function serial(g: Works, theme: PortTheme, code: string, center: V, height: number, ink: number, hand: number, rear: number) {
   const [x, y, z] = center
-  letters(g, code, center, [0, 0, -hand], [0, -1, 0], height, ink, true)
-  for (const path of outlines(code).paths)
-    returns(g, path.map(([u, v]): V => [x, y - v * height, z - hand * u * height]), rear)
+  letters(g, code, center, [0, 0, -hand], [0, -1, 0], height, ink, true, theme)
+  // A single return per external or counter edge. Interior diagonals are
+  // not edges of the casting, even at a junction between three stems.
+  for (const ring of outlines(code, theme).contours) {
+    const front = ring.map(([u, v]): V => [x, y - v * height, z - hand * u * height])
+    for (let i = 0; i < front.length; i++) {
+      const a = front[i], b = front[(i + 1) % front.length]
+      g.g.face([a, b, [rear, b[1], b[2]], [rear, a[1], a[2]]], dark, cross(sub(b,a), [hand,0,0]))
+    }
+  }
 }
 
 /** Each side faces the drivers approaching the gate. The lower strip
@@ -255,7 +262,7 @@ export function gate(g: Works, theme: PortTheme, lod: number, lifting = false) {
       b.box(t.light, [21.356, 6.352, z], [16.821, 0.067, 0.177])
       if (lod > 1) {
         b.box(black, [door + 0.86, 4.534, z], [0.093, 0.503, 3.272])
-        serial(g, (a > 0 ? 'A' : 'B') + (i + 1), [door + .943, 4.55, z], .313, 0xffdf93, 1, door + .897)
+        serial(g, theme, (a > 0 ? 'A' : 'B') + (i + 1), [door + .943, 4.55, z], .313, 0xffdf93, 1, door + .897)
         b.box(black, [door + 1.338, .011, z], [.642, .061, 2.683])
         for (let j = -7; j <= 7; j++)
           b.box(steel, [door + 1.342, 0.045, z + j * 0.169], [0.498, 0.011, 0.082])

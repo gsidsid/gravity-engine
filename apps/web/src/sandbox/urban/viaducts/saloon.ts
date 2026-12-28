@@ -181,6 +181,7 @@ function shell(g: Works, s: Section, fine: boolean) {
       0.144,
       glow[0],
       true,
+      s.theme,
     )
     if (!fine) continue
     if (k === 1) {

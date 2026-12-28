@@ -44,7 +44,7 @@ function piece(spans:Span[],key:string,theme:PortTheme,origin:V){
       yield
     }
   }
-  return {spans,x,y,z,radius:r+21,range:Infinity,
+  return {spans,x,y,z,radius:r+21,range:Infinity,visible:false,
     midKey:key+'/1',fineKey:key+'/2',mid:model(1),fine:model(2)}
 }
 
@@ -59,9 +59,8 @@ function distance(eye:Eye,spans:Span[]){
   return Math.sqrt(best)
 }
 
-/** Keep a single permanent horizon drawing. Acquire a complete medium
- * replacement before hiding it, then independently upgrade visible
- * stretches around the eye. Never draw an overlay on an opaque model. */
+/** Each frame uses either one continuous horizon mesh or a complete
+ * set of visible short spans. Never cover the tar with a second skin. */
 export function railBatch(streets:Yard,theme:PortTheme,batch:Section,i:number,horizon:Prototype[]){
   const {x,y,z}=batch,origin:V=[x,y,z],key='Orbital '+i
   const distant=streets.part(key+'/0',g=>wearing(g,theme,batch.spans,origin,0))
@@ -77,24 +76,29 @@ export function railBatch(streets:Yard,theme:PortTheme,batch:Section,i:number,ho
     }
     if(nearest>=preview)return stand(distant)
 
-    // A request can evict and re-create an expired drawing. Reacquire
-    // by key on every survey. Include sections behind the camera in
-    // the medium set so a sudden turn cannot drop the entire crossing.
+    // An orbital is 2.56 km long. Don't withhold the rails under the
+    // tyres until a distant run behind the driver has uploaded. Still
+    // request those runs in case the driver turns around. Cap the spread
+    // of priorities for the visible set so its last member cannot starve
+    // behind an entire district of medium-distance street furniture.
     let complete=true
+    const spread=Math.min(125,8+nearest*.39)
     const decks:Prototype[]=[]
     for(const p of pieces){
       const deck=streets.part(p.midKey,p.mid,true)
-      const priority=nearest+Math.min(125,(p.range-nearest)*.18)
-      if(!streets.request(deck,priority))complete=false
+      p.visible=nearest<medium&&streets.visible(p.x,p.y,p.z,p.radius)
+      const offset=Math.max(0,p.range-nearest)
+      const priority=nearest+(p.visible?spread*offset/(offset+127):Math.min(125,17+offset*.18))
+      if(!streets.request(deck,priority)&&p.visible)complete=false
       decks.push(deck)
     }
     if(!complete||nearest>=medium)return stand(distant)
     for(let j=0;j<pieces.length;j++){
       const p=pieces[j]
-      if(!streets.visible(p.x,p.y,p.z,p.radius))continue
+      if(!p.visible)continue
       if(p.range<approach){
         const fine=streets.part(p.fineKey,p.fine,true)
-        if(streets.request(fine,p.range+17)&&p.range<near){
+        if(streets.request(fine,p.range+11)&&p.range<near){
           stand(fine)
           continue
         }

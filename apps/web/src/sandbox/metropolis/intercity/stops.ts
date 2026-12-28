@@ -1,3 +1,4 @@
+import { specify, standardOf } from '../../citykit/letterpress/measure'
 import { type Pose, slab, type Yard } from '../../port/fabrication'
 import type { Works } from '../../port/kit'
 import { metal as stock } from '../../port/metalwork'
@@ -108,8 +109,8 @@ function arrestors(g: Works, detail: boolean, shoe: number) {
       0.025,
       carbon,
     )
-    letters(g, s < 0 ? '01' : '02', [1.894, 0.914, c], [0, 0, -1], [0, -1, 0], 0.369, silver)
-    letters(g, 'AC', [1.042, 0.913, c], [0, 0, 1], [0, -1, 0], 0.246, silver)
+    letters(g, s < 0 ? '01' : '02', [1.894, 0.914, c], [0, 0, -1], [0, -1, 0], 0.369, silver, false, standardOf(g))
+    letters(g, 'AC', [1.042, 0.913, c], [0, 0, 1], [0, -1, 0], 0.246, silver, false, standardOf(g))
     for (const t of signs) {
       const z = c + t * 0.687
       for (let j = 0; j < 6; j++) r.box(alloy, 1.978, 0.371 + j * 0.083, z, 0.344, 0.028, 0.126)
@@ -133,5 +134,5 @@ export function terminals(yard: Yard, guides: Guide[], shoe: number) {
   if (!poses.length) return
   const key = 'Intercity • oil buffers'
   yard.order(key, (g) => arrestors(g, false, shoe), ...poses)
-  yard.detail(key, (g) => arrestors(g, true, shoe), 157)
+  yard.detail(key, (g) => arrestors(specify(g, standardOf(yard)), true, shoe), 157)
 }

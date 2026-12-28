@@ -1,4 +1,4 @@
-import type { Airframe, Surface } from '../../view/airframe'
+import type { Airframe, Plate, Surface } from '../../view/airframe'
 import { add, cross, dot, mul, sub, unit, type Coating, type V } from '../../vessel/geometry'
 import { flightPaint as paint } from '../../vessel/paint'
 
@@ -136,4 +136,86 @@ export function saloonReturns(
       }
     }
   }
+}
+
+// The pane and its pressure seal share an exact perimeter. A general hull
+// tile can have just one chord lengthwise, making its centre dive through
+// an independently tessellated backing. Keep the optical surface within
+// a few millimetres of the tool and put rolled edges on the clamp only.
+export function pressurePane(
+  g: Airframe, s: Surface, us: readonly number[], vs: readonly number[],
+  i: number, j: number, rake: (i: number, j: number) => number, coat: Coating,
+): Plate | undefined {
+  const bus = coat === flightGlass.saloon
+  const top = bus ? .028 : .022
+  if (!g.fine) return { coat, lift: top }
+
+  const along = (k: number, v: number) => us[k] + rake(k, j) * (1 - v) + rake(k, j + 1) * v
+  const x = (u: number, v: number) => along(i, v) * (1 - u) + along(i + 1, v) * u
+  const angle = (v: number) => vs[j] * (1 - v) + vs[j + 1] * v
+  const width = Math.max(.18, along(i + 1, .5) - along(i, .5))
+  const height = Math.max(.18, Math.hypot(...sub(
+    s.at(x(.5, 1), angle(1)), s.at(x(.5, 0), angle(0)),
+  )))
+  const nx = bus ? 3 : 5, ny = bus ? 4 : 6
+  const border: Joint[] = []
+  for (let a = 0; a < nx; a++) border.push([a, 0])
+  for (let b = 0; b < ny; b++) border.push([nx, b])
+  for (let a = nx; a > 0; a--) border.push([a, ny])
+  for (let b = ny; b > 0; b--) border.push([0, b])
+
+  // All pressure seals terminate inside their own bay. The narrowest panes
+  // above the pilots' feet can have less than a third of a metre of rise.
+  const gapX = Math.min(.18 * width, bus ? .073 : .053)
+  const gapY = Math.min(.18 * height, bus ? .069 : .052)
+  for (const side of [-1, 1]) {
+    const sample = (a: number, b: number, lip: number, rise: number) => {
+      let u = a / nx, v = b / ny
+      const clip = (a === 0 || a === nx) && (b === 0 || b === ny)
+        ? Math.min(.042 * Math.min(width, height), (bus ? .027 : .012) + lip * .21) : 0
+      u += (1 - 2 * u) * (gapX - lip + clip) / width
+      v += (1 - 2 * v) * (gapY - lip + clip) / height
+      const at = x(u, v), arc = side * angle(v), n = s.out(at, arc)
+      return { p: offset(s.at(at, arc), n, rise), n }
+    }
+    const mesh: { id: number; p: V; n: V }[][] = []
+    for (let a = 0; a <= nx; a++) {
+      const row = []
+      for (let b = 0; b <= ny; b++) {
+        const {p, n} = sample(a, b, 0, top)
+        row.push({p, n, id:g.vertex(p, n, coat, -2 - a / nx, b / ny)})
+      }
+      mesh.push(row)
+    }
+    type Point = typeof mesh[number][number]
+    const triangle = (a: Point, b: Point, c: Point) => {
+      const axis = cross(sub(b.p, a.p), sub(c.p, a.p))
+      if (dot(axis, a.n) > 0) g.idx.push(a.id, c.id, b.id)
+      else g.idx.push(a.id, b.id, c.id)
+    }
+    for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
+      const r = mesh[a], t = mesh[a + 1]
+      // Use the shorter diagonal across a raked or compound cell.
+      if (Math.hypot(...sub(t[b].p, r[b+1].p)) < Math.hypot(...sub(r[b].p, t[b+1].p))) {
+        triangle(r[b], t[b], r[b+1])
+        triangle(t[b], t[b+1], r[b+1])
+      } else {
+        triangle(r[b], t[b], t[b+1])
+        triangle(r[b], t[b+1], r[b+1])
+      }
+    }
+    const inner = border.map(([a, b]) => mesh[a][b])
+    const edge = border.map(([a, b]) => sample(a, b, .012, top + .007))
+    const clamp = border.map(([a, b]) => sample(a, b, .028, top - .002))
+    const foot = border.map(([a, b]) => sample(a, b, .028, -.031))
+    for (let a = 0; a < border.length; a++) {
+      const b = (a + 1) % border.length
+      const normal = add(inner[a].n, inner[b].n)
+      const away = add(sub(clamp[a].p, inner[a].p), sub(clamp[b].p, inner[b].p))
+      g.face([inner[a].p, inner[b].p, edge[b].p, edge[a].p], paint.rubber, normal)
+      g.face([edge[a].p, edge[b].p, clamp[b].p, clamp[a].p], bus ? paint.tungsten : paint.graphite, normal)
+      g.face([clamp[a].p, clamp[b].p, foot[b].p, foot[a].p], paint.carbon, away)
+    }
+  }
+  return undefined
 }

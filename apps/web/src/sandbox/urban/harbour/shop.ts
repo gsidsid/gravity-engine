@@ -68,7 +68,7 @@ export function glow(b:Wing,x:number,y:number,z:number,w:number,h:number,c=b.ink
 }
 
 export function idPlate(b:Wing,x:number,y:number,z:number,id:string,h:number) {
-  if(!b.detail)letters(b.g,id,[x,y,z],X,down,h,b.ink,true)
+  if(!b.detail)letters(b.g,id,[x,y,z],X,down,h,b.ink,true,b.theme)
 }
 
 // Each office floor has a pocket between a projected sill and a folded

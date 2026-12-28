@@ -3,7 +3,6 @@ import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
 import { captive, formedTube, metal, milled, press, type Lip } from '../port/metalwork'
 import { X, Y, Z, type Coating, type V } from '../vessel/geometry'
-import { outlines } from '../frontage/sign'
 import { inscription } from './estates/front'
 import { stock } from './terminal/profiles'
 import { foundryRails, railSocket, streetCabinet } from '../citykit/fitout/soffitMarquee.ts'
@@ -42,24 +41,11 @@ function lettering(
   width: number,
   height: number,
   paint: Coating,
-  rake = 0,
 ) {
-  const { t } = b
-  const first = t.pos.length
-  inscription(b.w, text, [x, y, b.fine ? typeZ : lens + 0.014], width, height, paint, b.fine)
-  if (rake) {
-    for (let i = first; i < t.pos.length; i += 3) {
-      t.pos[i] += rake * (t.pos[i + 1] - y)
-      // Transform die-cut edges by the inverse transpose of the shear.
-      const nx = t.norm[i],
-        ny = t.norm[i + 1] - rake * nx,
-        nz = t.norm[i + 2]
-      const k = 1 / Math.hypot(nx, ny, nz)
-      t.norm[i] = nx * k
-      t.norm[i + 1] = ny * k
-      t.norm[i + 2] = nz * k
-    }
-  }
+  // Lamp boxes and freestanding blades are civic fittings, even when
+  // the building behind them carries the port authority's markings.
+  inscription(b.w, text, [x, y, b.fine ? typeZ : lens + 0.014], width, height, paint,
+    b.fine, height >= .26, 0, b.theme)
 }
 
 // Build the complete double-sided case in one draw. Both faces return
@@ -497,7 +483,7 @@ function express(b: Drawing) {
       [0.364, 10.658],
       [0.527, 10.78],
     ])
-    lettering(b, 'STRATA', 0, 9.62, 1.403, 0.318, ink, 0.214)
+    lettering(b, 'STRATA', 0, 9.62, 1.403, 0.318, ink)
     lettering(b, 'NIGHT EXPRESS', 0, 9.257, 1.266, 0.15, white)
     // A folded perspective of the twin tracks; the lower pair opens
     // into the bevels on either side of the nacelle.
@@ -653,17 +639,8 @@ function foundry(b: Drawing) {
         false,
       )
     }
-    // Use the carrier's flightline die set for these two words.
-    for (const [i, word] of ['ARC', 'LIFT'].entries()) {
-      const { paths } = outlines(word)
-      const h = i ? 0.277 : 0.505
-      const at = ([x, y]: Point): Point => [x * h, (i ? 9.102 : 9.659) - y * h]
-      die(
-        b,
-        paths.map((path) => path.map(at)),
-        i ? white : ink,
-      )
-    }
+    lettering(b, 'ARC', 0, 9.659, 1.221, 0.505, ink)
+    lettering(b, 'LIFT', 0, 9.102, 1.051, 0.277, white)
     lettering(b, 'FOUNDRY', 0, 8.521, 1.134, 0.206, white)
     lettering(b, 'AIR CARGO', 0, 8.273, 1.184, 0.184, ink)
     legend(t, label.cargo, [0, 6.774, lens + 0.013], 1.191, 0.298, 0.525)
@@ -978,7 +955,7 @@ function distant(b: Drawing) {
     }
   }
   facePair(b, () => {
-    lettering(b, ['TRAM', 'STRATA', 'ARC', 'NACRE'][id], 0, 9.6, 1.549, 0.489, ink, id % 2 ? 0.202 : 0)
+    lettering(b, ['TRAM', 'STRATA', 'ARC', 'NACRE'][id], 0, 9.6, 1.41, 0.443, ink)
     stud(b, 0, id === 2 ? 10.626 : 11.003, id === 3 ? 0.19 : 0.29, id < 2 ? white : ink)
   })
 }

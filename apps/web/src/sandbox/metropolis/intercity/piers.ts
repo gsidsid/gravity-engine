@@ -1,3 +1,4 @@
+import { specify, standardOf } from '../../citykit/letterpress/measure'
 import { type Works } from '../../port/kit'
 import { course, type Pose, slab, type Yard } from '../../port/fabrication'
 import { Rig, alloy, carbon, gasket, graphite, metal, signs, steel, up } from '../../motorpool/shop'
@@ -225,8 +226,8 @@ function pod(g: Works) {
     0.046,
   )
   r.box(iron, 1.084, 1.941, 0.013, 0.043, 0.399, 0.578, 0.019)
-  letters(g, 'AC', [1.109, 2.008, 0.018], [0, 0, -1], [0, -1, 0], 0.115, silver)
-  letters(g, 'TR2', [1.109, 1.864, 0.018], [0, 0, -1], [0, -1, 0], 0.056, brass)
+  letters(g, 'AC', [1.109, 2.008, 0.018], [0, 0, -1], [0, -1, 0], 0.115, silver, false, standardOf(g))
+  letters(g, 'TR2', [1.109, 1.864, 0.018], [0, 0, -1], [0, -1, 0], 0.056, brass, false, standardOf(g))
   for (let j = 0; j < 6; j++) r.box(iron, 1.076, 1.169 + j * 0.043, 0.012, 0.032, 0.021, 0.528, 0.008)
   for (const side of signs) {
     r.screw([1.077, 1.077, 0.31 * side], [1, 0, 0])
@@ -293,7 +294,7 @@ export function viaduct(yard: Yard, supports: Bearing[][]) {
     bases,
     (g, detail) => {
       toe(g, detail)
-      if (detail) pod(g)
+      if (detail) pod(specify(g, standardOf(yard)))
     },
     137,
   )
