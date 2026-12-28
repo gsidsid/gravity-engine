@@ -101,7 +101,7 @@ export function passengerDesk(d:Yard, x:number, y:number, z:number, type:number,
   // Cast backs enter even the most deeply recessed sheet.
   flightLabel(g,service[type],[x+.19,y+y0,z+.718],w-5.29,1.586,tone,true,true,.018)
   at(seal,0,6.616,.704,w-.303,.091,.028)
-  at(d.light,0,6.637,.723,w-.419,.049,.021)
+  at(d.light,0,6.616,.723,w-.419,.049,.021)
   for(const s of sides) {
     const a=s*10.748
     at(rib,a,6.435,.434,.775,top,.341,.073)

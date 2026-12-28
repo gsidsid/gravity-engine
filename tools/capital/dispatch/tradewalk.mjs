@@ -283,5 +283,5 @@ for(const row of wards){
  if(done.size>=10||catalogue.size>=510)break
 }
 console.log({theme,checked:catalogue.size,visits,failures})
-writeFileSync('tradewalk.json',JSON.stringify(plans,null,2)+'\\n')
+writeFileSync('tradewalk.json',JSON.stringify(plans,null,2)+'\n')
 assert(plans.length>=4)

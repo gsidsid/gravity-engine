@@ -1,5 +1,6 @@
 // Hosted Node 24. THEMES=ice node tools/capital/dispatch/typewalk.mjs seatplan/live.json
-// PLAN=typewalk.json. A plain array of metric ASL camera records.
+// PLAN=typewalk.json or PLAN=typeagain.json. Plain arrays of metric ASL
+// poses. The latter checks two distances at each selected address.
 // Keep the original city, airfield and type masters. No scene or render.
 import {readFileSync,writeFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
@@ -34,6 +35,9 @@ const {address,building}=await library('../urban/chart.ts')
 const {addressModel}=await library('../urban/models.ts')
 const {clients,estateIndex}=await library('../urban/estates/ledger.ts')
 const {streetPlan}=await library('projectors/plan.ts')
+const {constructionPlan,isConstruction}=await library('buildsites/survey.ts')
+const {showroomPlan,hallFor}=await library('showrooms/survey.ts')
+const {commissionsForStreet}=await library('../urban/commons/commission.ts')
 const {flightYard}=await library('fabric/command.ts')
 const {harbours}=await library('harbours/index.ts')
 const {drawHarbour}=await library('../urban/admiralty/returns/index.ts')
@@ -46,7 +50,7 @@ const [gx,gz,gy,,gc,gs,code]=city.gate
 const theme=['alpine','badlands','ice'][code],town=['range','copper','frost'][code]
 if(process.env.THEMES)assert(process.env.THEMES.split(',').includes(theme),'seatplan climate mismatch')
 const gate=[gx,gz,0,0,gy,0,gc,gs]
-const plans=[],failures={},diagnostic=[]
+const plans=[],again=[],failures={},diagnostic=[]
 const {abs,min,max,hypot,tan,atan}=Math
 const round=p=>p.map(v=>+v.toFixed(5))
 const Y=[0,1,0], aspect=16/9
@@ -149,20 +153,28 @@ function view(key,model,target,owner,options={}){
   const sign=panel(target)
   const {center,n,u,w,h,cap,word,standard}=sign
   const {level,height=1.65,range=max(w*.96,h*1.4,2.65),tilt=.22,span=max(cap*5.31,w*.91,h*1.32,1.86),
-    ground=false,verify=()=>true,wait=86}=options
-  const mesh=ahead(model.g,sign,max(range*1.8,w,h))
+    ground=false,verify=()=>true,wait=86,out=plans,full=false,drop=.128}=options
+  const mesh=ahead(model.g,sign,max(range*1.9,w,h))
+  let points=sign.caps
+  if(full){
+    const vertices=new Map()
+    for(const l of target)for(let i=l.first;i<l.last;i++){
+      const p=vtx(model.g.pos,model.g.idx[i])
+      if(abs(dot(l.n,p)-l.d)<.00001)vertices.set(p.join(','),p)
+    }
+    points=target.flatMap(l=>l.caps).concat([...vertices.values()])
+  }
   // Each panel gets a modest off-axis first choice. Recede or change
   // shoulders only if a jamb, another shop or the actual housing blocks it.
   for(const [scale,slope] of [[1,tilt],[1,-tilt],[1.15,.035],[.79,.04],[1.36,-.17],[.76,-.33],[1.58,0]]){
     const z=scale*range
     const eye=add(add(center,mul(n,z)),mul(u,z*slope))
     eye[1]=ground?height:center[1]+span*(level??.145)
-    const aim=add(center,mul(Y,-min(.128*span,.85*cap)))
+    const aim=add(center,mul(Y,-min(drop*span,drop>.15?2.25*cap:.85*cap)))
     const from=world(owner,eye),at=world(owner,aim)
     const heading=unit(sub(aim,eye)),right=unit(cross(Y,heading)),up=cross(heading,right)
     const look=hypot(...sub(aim,eye))
     const fov=max(.453,min(1.17,2*atan(.5*span/look)))
-    const points=sign.caps
     const cover=cap*648/(2*tan(fov/2)*look)*min(1,hypot(heading[0],heading[2]))
     if(cover<22){failure(key+' small');continue}
     if(points.some(p=>{
@@ -172,10 +184,11 @@ function view(key,model,target,owner,options={}){
     if(hidden(mesh,eye,points)){failure(key+' covered');continue}
     if(!verify(from,points.map(p=>world(owner,p)),eye,points)){failure(key+' route');continue}
     const name=town+'-type-'+key
-    plans.push({name,from:round(from),at:round(at),fov:+fov.toFixed(5),metric:true,wait})
-    diagnostic.push({name,owner:model.id,word,standard,cap:+cap.toFixed(3),pixels:Math.floor(cover),
-      range:+look.toFixed(2),tested:points.length,blockingMesh:mesh.length,ground,eye:round(eye)})
-    console.log(JSON.stringify(diagnostic.at(-1)))
+    out.push({name,from:round(from),at:round(at),fov:+fov.toFixed(5),metric:true,wait})
+    const info={name,owner:model.id,word,standard,cap:+cap.toFixed(3),pixels:Math.floor(cover),
+      range:+look.toFixed(2),tested:points.length,blockingMesh:mesh.length,ground,eye:round(eye)}
+    if(out===plans){diagnostic.push(info);console.log(JSON.stringify(info))}
+    else out.at(-1).info=info
     return true
   }
   return false
@@ -231,7 +244,13 @@ function fixture(w,seat){
   const [x,y,z]=world(w,[seat.x,seat.y,seat.z])
   return {lot:[x,z,p.width*.5,p.depth*.5,y,p.height,c*a-s*b,c*b+s*a],piece:p,id:p.model??p.id}
 }
-const wards=[]
+// Reproduce the production award order, including addresses replaced
+// by building sites or concessions after the city survey was issued.
+// Casting a pristine model from the signed family alone would put the
+// Civic Exchange camera in front of a temporary fence at address 4338.
+const worksites=constructionPlan(city),halls=showroomPlan(city),select=commissionsForStreet()
+const wards=[],overrides=[]
+
 for(const [i,w]of street.wards.entries()){
   if(!w[9])continue
   const addresses=[]
@@ -239,15 +258,19 @@ for(const [i,w]of street.wards.entries()){
     const a=address(street,j)
     if(!a[4])continue
     const f=a[5],lot=building(w,a)
+    const style=halls.orders.get(j)??(worksites.has(j)?1:select(w,a))
+    const inUse=!isConstruction(f,style)&&!hallFor(f,style)
+    if(!inUse&&f>=102&&f<=113)overrides.push([j,f,style])
     const home=(f>=16&&f<46||f>=124)&&clients[estateIndex(f)]?.use===0
-    const civic=f>=102&&f<=113&&!(f===111&&a[6]===2)&&!(f===107&&a[6]===3)
+    const civic=f>=102&&f<=113&&inUse
     const title=home?clients[estateIndex(f)].name.toUpperCase():civic?precinctNames[f-102]:undefined
-    addresses.push({lot,f,style:a[6],id:'address '+j+' '+(title??f),title,home,civic})
+    addresses.push({lot,f,style,id:'address '+j+' '+(title??f)+' wall '+f+'/'+style+'/2',title,home,civic})
   }
   const stop=streetEntrance(w,street)
   const rank=min(w[9],16)*.62+min(210,w[2],w[3])*.051-min(15,hypot(w[0]-gx,w[1]-gz)/1620)
   wards.push({i,w,addresses,stop:stop&&!stop.hall?stop:undefined,rank})
 }
+console.log('Reserved concessions and worksites',overrides.length,JSON.stringify(overrides.slice(0,24)))
 wards.sort((a,b)=>b.rank-a.rank)
 const catalogue=new Map()
 function neighborhood(row){
@@ -257,7 +280,7 @@ function neighborhood(row){
   catalogue.set(row,data)
   return data
 }
-function streetLens(key,row,item){
+function streetLens(key,row,item,paired=false){
   const {w,i}=row,{piece,f,style,lot,title}=item
   const model=issued(item.id+' ward '+i,w=>{
     if(piece){piece.build(w,true);forecourt(w,theme,piece,true)}
@@ -277,6 +300,7 @@ function streetLens(key,row,item){
   if(piece?.id==='metro street lift')addWord('METRO')
   if(piece?.id.includes('arc-wheel'))addWord('ARC')
   if(piece?.id.includes('mote'))addWord('MOTE')
+  if(piece?.id.includes('wake'))addWord('WAKE')
   const singles=lines.filter(l=>l.word.length===1)
   if(['MOTE','WAKE'].includes(singles.map(l=>l.word).join('')))signs.push(singles)
   if(!signs.length)return failure(key+' missing plate')
@@ -292,7 +316,21 @@ function streetLens(key,row,item){
   }
   for(const row of signs){
     const sign=panel(row),span=max(2.06,sign.w*1.135,sign.cap*4.78,sign.h*1.75)
-    if(view(key,model,row,lot,{ground:true,verify,span,tilt:theme==='ice'?-.21:.193,
+    if(paired){
+      // The second frame must establish the same shop or residence,
+      // from the public paving, with the plate and its surroundings.
+      const out=[],opts={ground:true,verify,full:true,out,wait:136}
+      const hand=theme==='alpine'?1:-1
+      const approach=max(1.92,sign.w*.91,sign.h*1.311,(sign.center[1]-1.65)*1.39)
+      if(!view(key+'-detail',model,row,lot,{...opts,tilt:-hand*.26,drop:.031,
+        span:max(1.43,sign.w*.896,sign.h*1.59,sign.cap*3.42),range:approach}))continue
+      if(!view(key+'-street',model,row,lot,{...opts,tilt:hand*.369,drop:.186,
+        span:max(3.72,sign.w*1.699,sign.h*3.24,sign.cap*11.64),range:max(4.27,approach*1.854)}))continue
+      if(hypot(...sub(out[0].from,out[1].from))<1.061)continue
+      for(const {info,...pose}of out){again.push(pose);console.log('Retest',JSON.stringify(info))}
+      return true
+    }
+    if(view(key,model,row,lot,{ground:true,verify,full:true,span,tilt:theme==='ice'?-.21:.193,
       range:max(sign.w*1.059,2.29,(sign.center[1]-1.65)*1.54),wait:113}))return true
   }
   return false
@@ -324,18 +362,39 @@ for(const row of wards.filter(r=>r.stop)){
 const shops=[],used=new Set()
 for(const row of wards){
   if(row.w[10]<4)continue
-  for(const item of neighborhood(row).seats)if(/^shop-foundry-(arc-wheel-works|mote-nursery|wake-broth)$/.test(item.id))
+  for(const item of neighborhood(row).seats)if(/^shop-foundry-(arc-wheel-works|mote-nursery|wake-broth)$/.test(item.piece.id))
     shops.push({row,item})
   if(shops.length>=36||catalogue.size>360&&shops.length>=8)break
 }
 const preference=[['arc','mote'],['wake','arc','mote'],['mote','wake','arc']][code]
 for(const kind of preference){
   for(const {row,item}of shops){
-    if(!item.id.includes('-'+kind+'-')||used.has(kind))continue
+    if(!item.piece.id.includes('-'+kind+'-')||used.has(kind))continue
     if(!streetLens(kind,row,item))continue
     used.add(kind);streetJobs.add(kind);break
   }
   if(streetJobs.size>=(code===2?4:5))break
+}
+// Keep comparison pairs out of the ordinary flight itinerary. Try the
+// original #121 seats before another actual installation in the same city.
+for(const [kind,ward] of [['mote',code===2?605:625],['wake',592],['bridge-keep',223]]){
+  const wanted=p=>kind==='bridge-keep'?p.title==='BRIDGE KEEP':p.piece?.id.includes('-'+kind+'-')
+  const pool=kind==='bridge-keep'?
+    wards.flatMap(row=>row.addresses.filter(wanted).map(item=>({row,item}))):
+    shops.filter(({item})=>wanted(item))
+  pool.sort((a,b)=>Number(b.row.i===ward)-Number(a.row.i===ward))
+  let placed=pool.slice(0,15).some(({item,row})=>streetLens(kind,row,item,true))
+  if(!placed&&kind!=='bridge-keep'){
+    // A ward may have been re-let or construction may have moved a
+    // kiosk. Resolve the new tenant from furnish, never a guessed pose.
+    const tried=new Set(pool.map(p=>p.row.i))
+    outer:for(const row of wards.slice(0,385)){
+      if(row.w[10]<4||tried.has(row.i))continue
+      for(const item of neighborhood(row).seats.filter(wanted))
+        if(streetLens(kind,row,item,true)){placed=true;break outer}
+    }
+  }
+  if(!placed)console.log('No matched',kind,'pair',theme)
 }
 console.log('Wards',wards.length,'furnished',catalogue.size,'trade seats',shops.length,[...streetJobs])
 catalogue.clear()
@@ -424,6 +483,11 @@ if(theme==='ice'){
 console.log('Rejected lenses',failures)
 console.log(theme,'selected',plans.length,plans.map(p=>p.name).join(', '))
 writeFileSync('typewalk.json',JSON.stringify(plans,null,2)+'\n')
+const replacement=plans.find(p=>p.name===town+'-type-civic')
+assert(replacement,'missing installed civic plate')
+if(code===0)again.unshift(replacement)
+writeFileSync('typeagain.json',JSON.stringify(again,null,2)+'\n')
+console.log('Retest plan',again.length,again.map(p=>p.name).join(', '))
 assert(plans.length>=5&&plans.length<=9,'review incomplete type itinerary')
 assert(diagnostic.some(p=>p.standard===theme)&&diagnostic.some(p=>p.standard==='flight'),'missing standard')
 if(theme==='ice')for(const name of ['FLIGHT','FREIGHT','CRYO'])

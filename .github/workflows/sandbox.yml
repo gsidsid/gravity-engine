@@ -1,4 +1,4 @@
-name: Capital kerbcollect study
+name: Capital kerbaccess study
 on:
   workflow_dispatch:
 permissions:
@@ -75,25 +75,20 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           THEMES=$name node tools/capital/dispatch/tradewalk.mjs seatplan/live.json 2>&1|tee views.txt
-      - name: Merch
+      - name: Focus
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PHYSICAL=0 THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
-      - name: Measures
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
+          THEMES=$name node tools/capital/dispatch/typewalk.mjs seatplan/live.json 2>&1|tee focus.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcollect-${{ matrix.mission }}
+          name: kerbaccess-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             tradewalk.json
+            typewalk.json
+            typeagain.json
