@@ -100,7 +100,7 @@ function hotShelf(b:Bench) {
   line(shell,x,1.702,.769,4.244,.125,.658,.014)
   line(rail,x,1.757,.756,4.289,.039,.719,.006)
   line(warm,x,1.64,1.053,3.973,.032,.049)
-  line(steel,x,1.65,1.111,4.192,.03,.045)
+  line(steel,x,1.65,1.102,4.192,.03,.045)
   const stock=cold?tinLoaf:dry?rounds:loaf
   for(const side of pairs){
     const u=x+side*2.051
