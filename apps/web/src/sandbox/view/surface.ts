@@ -730,6 +730,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // assemble the destination. The first launch's builder has finished.
    const assemble=coming?.restart&&coming.stop?coming.stop.prepare:conceal.prepare
    return {weather,sounding,assemble,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+     raySite:active&&seen?port?.root:undefined,
      incoming:approachingPort?port?.root:undefined,
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,

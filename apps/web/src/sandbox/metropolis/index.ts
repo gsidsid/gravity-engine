@@ -2,6 +2,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import type { LandData } from '../land/field'
 import type { SitePlan } from '../simulation/sites'
+import { webOf } from '../light/web'
 import { raiseIntercity, type Eye, type Facilities } from './intercity/index'
 import { platforms } from './intercity/platforms'
 import { surveyTransitSteps } from './intercity/region'
@@ -20,6 +21,7 @@ export function* regionalTransit(
   const { network, access, stations } = region
   const root = new TransformNode('Regional transit', scene)
   root.parent = parent
+  webOf(scene)?.aboveSeaLevel(root)
   root.setEnabled(false)
   // The stations and the rolling stock share one pair of light batches,
   // one for static lamps and one for moving signals.
