@@ -1,4 +1,4 @@
-name: Capital kerbcase study
+name: Capital kerbalbum study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,46 +25,255 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 99 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52249807479
+          name: spaceport
+          path: plates/99
+      - name: Load flight 99 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Print
+          run-id: 52249807479
+          name: snowport
+          path: plates/99
+      - name: Load flight 99 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52249807479
+          name: dustport
+          path: plates/99
+      - name: Load flight 98 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52249807463
+          name: spaceport
+          path: plates/98
+      - name: Load flight 98 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52249807463
+          name: snowport
+          path: plates/98
+      - name: Load flight 98 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52249807463
+          name: dustport
+          path: plates/98
+      - name: Load flight 102 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251102685
+          name: spaceport
+          path: plates/102
+      - name: Load flight 102 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251102685
+          name: snowport
+          path: plates/102
+      - name: Load flight 102 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251102685
+          name: dustport
+          path: plates/102
+      - name: Load flight 101 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251101209
+          name: spaceport
+          path: plates/101
+      - name: Load flight 101 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251101209
+          name: snowport
+          path: plates/101
+      - name: Load flight 101 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52251101209
+          name: dustport
+          path: plates/101
+      - name: Load flight 103 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52253172239
+          name: spaceport
+          path: plates/103
+      - name: Load flight 103 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52253172239
+          name: snowport
+          path: plates/103
+      - name: Load flight 103 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52253172239
+          name: dustport
+          path: plates/103
+      - name: Load flight 93 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: spaceport
+          path: plates/93
+      - name: Load flight 93 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: snowport
+          path: plates/93
+      - name: Load flight 93 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52241911278
+          name: dustport
+          path: plates/93
+      - name: Load flight 107 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52260542882
+          name: spaceport
+          path: plates/107
+      - name: Load flight 107 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52260542882
+          name: snowport
+          path: plates/107
+      - name: Load flight 107 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52260542882
+          name: dustport
+          path: plates/107
+      - name: Load flight 95 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375588
+          name: spaceport
+          path: plates/95
+      - name: Load flight 95 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375588
+          name: snowport
+          path: plates/95
+      - name: Load flight 95 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375588
+          name: dustport
+          path: plates/95
+      - name: Load flight 96 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375654
+          name: spaceport
+          path: plates/96
+      - name: Load flight 96 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375654
+          name: snowport
+          path: plates/96
+      - name: Load flight 96 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52245375654
+          name: dustport
+          path: plates/96
+      - name: Load flight 92 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237679279
+          name: spaceport
+          path: plates/92
+      - name: Load flight 92 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237679279
+          name: snowport
+          path: plates/92
+      - name: Load flight 92 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52237679279
+          name: dustport
+          path: plates/92
+      - name: Load flight 106 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52259597801
+          name: spaceport
+          path: plates/106
+      - name: Load flight 106 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52259597801
+          name: snowport
+          path: plates/106
+      - name: Load flight 106 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52259597801
+          name: dustport
+          path: plates/106
+      - name: Load flight 104 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52256901090
+          name: spaceport
+          path: plates/104
+      - name: Test
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/printcase.mjs 2>&1|tee print.txt
-      - name: Word
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/gateType.mjs 2>&1|tee cut.txt;fi
-      - name: Plan
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/scrapbook.mjs industry 2>&1 | tee metadata.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcase-${{ matrix.mission }}
+          name: kerbalbum
           retention-days: 2
           path: |
-            *.txt
+            *.jpg
+            metadata.txt
