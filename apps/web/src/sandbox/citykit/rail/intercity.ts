@@ -3,11 +3,15 @@ import { type Rig, signs, gasket, steel, iron, glass, brake, diode } from '../..
 import { metal } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
 import { standardOf } from '../letterpress/measure'
-import { channel, grate, rail, soot } from './expressFixtures'
+import { channel, rail, soot } from './expressFixtures'
+import type { Pilot } from './pilot'
+import { weatherhead } from './pilotBrow'
+import { impact } from './pilotImpact'
+import { intake, receiver } from './pilotLamp'
+import { skirt } from './pilotSkirt'
 
 export type Enamel={cream:number; paint:number; line:number; glass:number}
 const bar=metal.satin(0x829190), rubber=metal.elastic(0x161b21), blank=metal.carbon(0x2e393e)
-const steelCoat=metal.grit(0x464c50)
 const lip=metal.turned(0x98a1a4),white=metal.optic(0xe4ebde)
 
 // Copper and Range both operate the R1, with their own civic plates.
@@ -104,37 +108,26 @@ export function intercityCab(r:Rig,l:Enamel,tail:boolean){
     [9.689,0,.717,4.118,2.358,.208],[11.447,0,.787,2.36,2.115,.141],
     [11.61,0,.982,2.197,1.957,.123],
   ])
-  pressing(r,whiteCar,[
-    [7.649,0,3.688,4.511,2.19,.162],[8.415,0,3.792,4.6,2.352,.209],
-    [9.323,0,3.908,4.533,2.266,.134],[9.963,0,3.943,4.217,2.183,.091],
-  ])
+  const p:Pilot={t,r,ice,sand:routeFace(r)==='badlands',line,body:nose,shell:whiteCar}
+  weatherhead(p)
   pressing(r,blank,[
     [10.693,0,.671,1.414,2.067,.11],[11.242,0,.592,1.428,2.198,.133],
     [11.648,0,.597,1.273,1.954,.109],
   ])
-  t.box(rubber,[0,1.678,11.624],[2.36,.293,.111])
-  t.box(line,[0,1.67,11.671],[1.967,.18,.063])
+  intake(p)
   t.box(blank,[0,1.666,11.701],[.903,.296,.102])
   castText(t,routeFace(r),ice?'F2':'R1',.569,.219,white,Z,
     (u,v,d)=>[u,1.666+v,11.784+d],.041,rail,true)
-  channel({t},rail,[0,1.067,11.595],Z,3.854,.211,.164,.044)
+  impact(p)
   t.beam(rail,[0,2.377,11.49],[0,4.023,9.844],.103,.118)
-  t.box(grate,[0,2.133,11.604],[1.619,.179,.072])
   for(const s of signs) {
     screen(r,l,s)
     const x=s*1.413
-    t.box(soot,[x,rise,11.506],[.883,.347,.365])
-    t.box(rubber,[x,rise,11.669],[.821,.274,.041])
-    for(const q of signs)
-      t.box(bar,[x+q*.336,rise+.037,11.687],[.031,.122,.043])
+    receiver(p,x,rise)
     r.strip([x-.34,rise+.037,11.694],[x+.34,rise+.037,11.694],Z,.091,tail?brake:diode)
     r.g.lamp([x,rise+.039,11.739],tail?0xea4f32:0xdceefd,tail?.89:1.18)
     r.g.lamp([s*2.54,3.929,7.299],l.line,.714)
-    const z=ice?10.09:10.28
-    // Suspension access behind a removable two-layer side cheek.
-    t.box(rubber,[s*2.28,1.44,z],[.251,.647,1.444])
-    t.box(whiteCar,[s*2.401,1.457,z],[.109,.548,1.321])
-    t.box(line,[s*2.458,1.591,z],[.023,.097,1.173])
+    skirt(p,s)
     // Fixed corner post and the driver quarter-light under its brow.
     t.box(blank,[s*2.346,3.071,9.069],[.091,1.859,1.153])
     t.box(whiteCar,[s*2.405,3.057,8.555],[.124,1.949,.166])
@@ -145,19 +138,7 @@ export function intercityCab(r:Rig,l:Enamel,tail:boolean){
     for(const u of [8.679,9.563]) t.box(rail,[s*2.39,3.105,u],[.099,1.611,.069])
     if(!r.near)continue
     t.box(bar,[s*2.401,2.359,9.113],[.073,.116,.917])
-    for(const u of [-.417,.417]) {
-      t.pipe(bar,[s*2.44,1.312,z+u],[s*2.491,1.312,z+u],.053,8)
-      t.pipe(blank,[s*2.481,1.312,z+u],[s*2.503,1.312,z+u],.026,6)
-    }
-    for(const q of signs)
-      t.box(bar,[x+q*.145,rise-.089,11.69],[.023,.069,.033])
     r.strip([x-.15,rise-.089,11.694],[x+.15,rise-.089,11.694],Z,.042,tail?brake:diode)
-    t.pipe(rail,[s*1.17,.794,11.598],[s*1.17,.794,11.73],.149,16)
-    t.pipe(blank,[s*1.17,.794,11.717],[s*1.17,.794,11.762],.102,14)
     t.box(lip,[s*.353,1.671,11.745],[.038,.164,.051])
-    for(let j=0;j<3;j++) {
-      const v=s*(.157+j*.247)
-      t.box(steelCoat,[v,1.064,11.692],[.072,.234,.169])
-    }
   }
 }
