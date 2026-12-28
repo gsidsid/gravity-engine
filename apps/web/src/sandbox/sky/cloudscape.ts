@@ -333,6 +333,21 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // At a steep angle the fast search can step across a whole bright
   // edge. Use shorter strides from above within the same step budget.
   float overhead=smoothstep(.28,.68,-e)*smoothstep(.9,3.5,y);
+  // From far above a deep deck the clear stride can exceed a kilometre.
+  // A short head near its base then disappears between two samples. Save
+  // that reach in the empty air above the tallest possible head instead.
+  // A spreading anvil has its own profile and can fill the whole layer.
+  float survey=overhead*smoothstep(8.,24.,start)*smoothstep(2.,4.,deep)
+    *smoothstep(.6,.9,cloudBody.z)*(1.-smoothstep(0.,.01,cloudKind.y));
+  float span=deep/max(.25,-e);
+  float pitch=max(.125,.025*span);
+  if(survey>0.){
+    // ground() caps tall at one and bodyAt() admits no water at k >= 1.2.
+    // The tangent descends at least as fast as the curved sightline.
+    float even=cloudBody.w*(1.-cloudKind.y);
+    float peak=mix(1.-exp(-1.15*cloudStyle.x),.9,smoothstep(.4,1.,even));
+    t=max(t,start+survey*span*max(0.,1.-1.2*max(.05,peak)));
+  }
   float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
@@ -364,6 +379,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     q.y=height;
     // The ice that a storm spreads is soft and wide, and hides nothing small.
     bool spread=g.z>0.&&h>.62;
+    // Give the foot of a possible head a finer search. Scale the return
+    // step too, or it can jump right back across the same thin edge.
+    float foot=survey*(1.-smoothstep(.27,.56,h))*smoothstep(.18,.32,g.x);
+    walk*=mix(1.,min(1.,1.5*pitch/stepSize),foot);
     // One stride back must stay short enough to be walked again in small steps.
     float back=walk*1.5;
     // Its thin edge keeps short strides, or it frays into rows of dots.
@@ -376,6 +395,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
       float stretch=max(stepSize,walk)*(open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
+      stretch=mix(stretch,min(stretch,pitch),foot);
       // The steps left must reach the end of the layer, or far clouds come and go
       // with the height of the lens.
       t+=slow>0?walk:max(stretch,(t+2.7)*log((finish+2.7)/(t+2.7))/float(most-i));
