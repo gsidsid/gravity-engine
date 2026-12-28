@@ -1,4 +1,4 @@
-name: Capital airlobbies study
+name: Capital forecourts study
 on:
   workflow_dispatch:
 permissions:
@@ -45,53 +45,26 @@ jobs:
           run-id: 52186002469
           name: aerodrome-${{ matrix.mission }}
           path: aerodrome
-      - name: Anchors
+      - name: Seating
         if: success() || failure()
         shell: bash
         run: |
-          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write |tee bearings.txt
-          cp apps/web/src/sandbox/urban/admiralty/anchorages.json seats.json
-      - name: Service
+          node tools/capital/dispatch/seatcheck.mjs aerodrome/live.json aerodrome/alternate.json 2>&1 |tee seatcheck.txt
+      - name: Optics
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
-          node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
-          node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1 || tail -12 airberths.txt
-      - name: Bridges
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -2 footway.txt
-      - name: Trains
-        if: success() || failure()
-        shell: bash
-        run: |
-          STRICT=0 node tools/capital/dispatch/railfleet.mjs aerodrome/live.json aerodrome/alternate.json >railfleet.txt 2>&1;tail -3 railfleet.txt
-      - name: Trips
-        if: success() || failure()
-        shell: bash
-        run: |
-          SAVE=1 node tools/capital/dispatch/commute.mjs aerodrome/live.json aerodrome/alternate.json >trips.txt 2>&1;tail -3 trips.txt
+          if [ "$MISSION" = snowport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1 |tee trafficpaint.txt;fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: AirGates
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          STRICT=0 node tools/capital/dispatch/airgates.mjs "$name" >airgates.txt 2>&1;tail -3 airgates.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: airlobbies-${{ matrix.mission }}
+          name: forecourts-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            seats.json
-            *-trip.json

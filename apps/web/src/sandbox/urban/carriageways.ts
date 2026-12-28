@@ -5,6 +5,7 @@ import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
 import { advance } from '../view/slices'
+import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
 import type { Capital } from './chart'
@@ -58,6 +59,7 @@ function* batch(
   if (web && shadow)
     mesh.onDisposeObservable.addOnce(web.follow(mesh, shadow, () => casts, portPaint(mesh)))
   const [radius, track] = rolling[id]
+  const lot = roadLot(theme,id)
   function submit({ p, number }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
@@ -67,7 +69,7 @@ function* batch(
     demand[i] = track
     demand[i + 1] = p.bend
     demand[i + 2] = p.signal
-    demand[i + 3] = number * 2 + p.brake
+    demand[i + 3] = roadDemand(lot, number, p.brake)
   }
   function cast({ p }: Passing) {
     if (shadow && casts < 12) seat(shadow,16*casts++,p)
