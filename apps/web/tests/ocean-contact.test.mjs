@@ -85,7 +85,7 @@ function water(t) {
     return count
   }
   t.after(() => { cover.bind(); pass.dispose(); scene.dispose(); engine.dispose() })
-  return { engine, scene, eye, sheet, patch, raw, ground, detail, cover, long, update, pass, draw, ordinary,
+  return { engine, scene, eye, sheet, patch, raw, ground, detail, cover, long, projection, update, pass, draw, ordinary,
     scans: () => scans }
 }
 
@@ -183,6 +183,70 @@ test('the closer sheet ring must enclose both the entire patch and the eye', t =
   f.eye.position.x = -256
   f.update()
   assert.equal(f.draw(), 6)
+})
+
+test('a trough over 8.5 m can cover the contact ring without approving a single ordinary tile', t => {
+  const f = water(t)
+  f.long[2] = 73 // 8.70 m with the swell and both spectral allowances
+  f.cover.reset()
+  assert.equal(f.draw(), 6)
+  f.update()
+  assert.equal(f.ordinary(), false)
+  assert.equal(f.draw(), 0)
+  assert.equal(f.scans(), 1)
+  f.raw(-40, 128)
+  assert.equal(f.draw(), 6)
+  f.raw(-40)
+  f.eye.position.y = 200 // The projected margin fails even inside the ring.
+  f.update()
+  assert.equal(f.draw(), 6)
+  f.eye.position.y = 8
+  f.long[2] = 70 // over 9 m
+  f.update()
+  assert.equal(f.draw(), 6)
+  f.long[2] = 73
+  f.sheet.subMeshes[0].effect.isReady = () => false
+  f.update()
+  assert.equal(f.draw(), 6)
+  f.sheet.subMeshes[0].effect.isReady = () => true
+  f.update()
+  assert.equal(f.draw(), 0)
+  assert.equal(f.ordinary(), false)
+  f.long[2] = 128
+  f.update()
+  assert.equal(f.ordinary(), true)
+})
+
+test('the extended trough requires every tilted near-plane corner to clear the crest', t => {
+  const f = water(t)
+  f.long[2] = 73
+  f.long[6] = 255
+  f.eye.rotation.set(.93, .61, -.48)
+  f.eye.position.y = -16.01 // 31.99 m above mean water, include high bytes.
+  f.update()
+  assert.equal(f.draw(), 6)
+  f.eye.position.y = -16
+  f.update()
+  assert.equal(f.draw(), 0)
+  // The centre still clears the crest, but the near-plane corners may not.
+  f.projection.copyFrom(Matrix.PerspectiveFovRH(2.04, 1, .97, 50000))
+  f.projection.addAtIndex(8, .033)
+  f.projection.addAtIndex(9, -.036)
+  f.update()
+  assert.equal(f.draw(), 6)
+  f.eye.position.y = -13
+  f.update()
+  assert.equal(f.draw(), 0)
+  assert.equal(f.ordinary(), false)
+  // A custom shear or clip translation is not the temporal lens jitter.
+  for (const i of [1, 4, 12, 13]) {
+    f.projection.addAtIndex(i, .125)
+    f.update()
+    assert.equal(f.draw(), 6)
+    f.projection.addAtIndex(i, -.125)
+  }
+  f.update()
+  assert.equal(f.draw(), 0)
 })
 
 test('contact follows the higher live atlas and reserves depth for the negative polygon offset', t => {
