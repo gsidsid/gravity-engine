@@ -1,4 +1,4 @@
-name: Capital kerbreturn study
+name: Capital kerbglyphs study
 on:
   workflow_dispatch:
 permissions:
@@ -62,23 +62,15 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name  node tools/capital/dispatch/sidewalk.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee street.txt
-      - name: Service
+      - name: Word
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name SHEET=1 node tools/capital/dispatch/serviceProof.mjs >service.txt 2>&1;tail -4 service.txt
-      - name: Shop
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           apps/web/node_modules/.bin/playwright install chromium --only-shell
-           RETURNS_GL=1 THEMES=$name node tools/capital/dispatch/returns.mjs >shop.txt 2>&1;tail -5 shop.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/gateType.mjs 2>&1|tee cut.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbreturn-${{ matrix.mission }}
+          name: kerbglyphs-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

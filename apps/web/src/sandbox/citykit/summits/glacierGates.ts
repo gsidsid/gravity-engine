@@ -1,5 +1,6 @@
 import { type Yard, sides } from '../../urban/admiralty/works'
-import { type Coating, type V, Z } from '../../vessel/geometry'
+import { castText } from '../letterpress/cast'
+import { type Coating, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { type Lane, slab } from './glacierPlan'
 import { basalt, marine, nickel, chalk, rescue, cold, sodium, trench, seal, coat, seat, web } from './section'
@@ -13,73 +14,14 @@ const frost=metal.optic(0xb5dfe5)
 const zinc=metal.satin(0x859599)
 const soot=metal.grit(0x3b4349)
 
-// Patterns for the gate foundry. Straight stems are 5½ m across on
-// the 28 m casting. The counters of R and O stay open at every distance.
-// Outside outlines run counterclockwise from the apron, holes clockwise.
 type Point = [x:number,y:number]
-const dies:Record<string,Point[][]>={
-  F:[[[0,0],[5.5,0],[5.5,11.5],[16.5,11.5],[16.5,17],[5.5,17],[5.5,22.5],[19,22.5],[19,28],[0,28]]],
-  L:[[[0,1.5],[1.5,0],[17,0],[17,5.5],[5.5,5.5],[5.5,28],[0,28]]],
-  I:[[[0,0],[6,0],[6,28],[0,28]]],
-  G:[[[0,5],[5,0],[18.5,0],[23,4.5],[23,16],[12,16],[12,11],[17.5,11],[17.5,7],
-    [16,5.5],[7.5,5.5],[5.5,7.5],[5.5,20.5],[7.5,22.5],[23,22.5],[23,24.5],[19.5,28],[5,28],[0,23]]],
-  H:[[[0,0],[5.5,0],[5.5,11.5],[16.5,11.5],[16.5,0],[22,0],[22,28],[16.5,28],
-    [16.5,17],[5.5,17],[5.5,28],[0,28]]],
-  T:[[[8.25,0],[13.75,0],[13.75,22.5],[22,22.5],[22,28],[0,28],[0,22.5],[8.25,22.5]]],
-  E:[[[0,0],[20,0],[20,5.5],[5.5,5.5],[5.5,11.5],[17,11.5],[17,17],[5.5,17],
-    [5.5,22.5],[20,22.5],[20,28],[0,28]]],
-  R:[[[0,0],[5.5,0],[5.5,10],[9,10],[19,0],[22,0],[22,4.5],[15,11.5],[18.5,11.5],
-    [22,15],[22,23.5],[17.5,28],[0,28]],[[5.5,16.5],[5.5,22.5],[15,22.5],[16.5,21],[16.5,18],[15,16.5]]],
-  C:[[[0,5],[5,0],[18,0],[22,4],[22,5.5],[7.5,5.5],[5.5,7.5],[5.5,20.5],[7.5,22.5],
-    [22,22.5],[22,24],[18,28],[5,28],[0,23]]],
-  Y:[[[8.25,0],[13.75,0],[13.75,10.25],[22,18.5],[22,28],[16.5,28],[16.5,20.5],[11,15],
-    [5.5,20.5],[5.5,28],[0,28],[0,18.5],[8.25,10.25]]],
-  O:[[[0,5],[5,0],[18,0],[23,5],[23,23],[18,28],[5,28],[0,23]],
-    [[5.5,7.5],[5.5,20.5],[7.5,22.5],[15.5,22.5],[17.5,20.5],[17.5,7.5],[15.5,5.5],[7.5,5.5]]],
-}
 
-// Split the diffuser at each change of section. A band crosses one or
-// more disjoint strokes. Only the outer contour and counters need a
-// zinc wall, so there are no coincident returns under the crossbars.
-function casting(d:Yard,paths:Point[][],x:number,y:number,z:number,k:number,raise:number,m:Coating){
-  const pt=(a:number,b:number,v=raise):V=>[x+a*k,y+(b-14)*k,z+v]
-  const edges=paths.flatMap(p=>p.map(([a,b],i)=>{
-    const [c,h]=p[(i+1)%p.length]
-    const n:V=[h-b,a-c,0]
-    const wall=(back:number,front:number,stock:Coating)=>
-      d.t.face([pt(a,b,back),pt(c,h,back),pt(c,h,front),pt(a,b,front)],stock,n)
-    if(d.mid)wall(-.19,.79,trench)
-    wall(d.mid?.79:-.19,raise,n[1]<0?soot:zinc)
-    return {b,h,at:(v:number)=>a+(v-b)*(c-a)/(h-b)}
-  }))
-  const levels=[...new Set(edges.map(e=>e.b))].sort((a,b)=>a-b)
-  for(let i=1;i<levels.length;i++){
-    const lo=levels[i-1],hi=levels[i],v=(lo+hi)/2
-    const spans=edges.filter(e=>(e.h>v)!==(e.b>v)).sort((a,b)=>a.at(v)-b.at(v))
-    for(let j=0;j<spans.length;j+=2){
-      const a=spans[j].at(lo),b=spans[j+1].at(lo)
-      const c=spans[j+1].at(hi),h=spans[j].at(hi)
-      const face=[pt(a,lo)]
-      if(a<b)face.push(pt(b,lo))
-      face.push(pt(c,hi))
-      if(c>h)face.push(pt(h,hi))
-      d.t.face(face,m,Z)
-    }
-  }
-}
-
-// z is the front of the black bed. Keep the full return at all three
-// detail levels. The flight register is read from well beyond 2 km.
+// The diffuser and its deep zinc returns follow the same master as the
+// apron identifiers. Keep the full profile even on the distant skyline.
 function plate(d:Yard,x:number,y:number,z:number,word:'FLIGHT'|'FREIGHT'|'CRYO',
-    k:number,raise:number,m:Coating) {
-  const gap=5.8
-  const letters=[...word].map(c=>({paths:dies[c],w:Math.max(...dies[c][0].map(p=>p[0]))}))
-  const span=k*letters.reduce((w,c)=>w+c.w+gap,-gap)
-  let a=x-span*.5
-  for(const letter of letters){
-    casting(d,letter.paths,a,y,z,k,raise,m)
-    a+=k*(letter.w+gap)
-  }
+  width:number,height:number,raise:number,ink:Coating){
+  castText(d.t,'flight',word,width,height,ink,Z,
+    (u,v,k)=>[x+u,y+v,z+raise+k],raise+.19,zinc,true)
 }
 
 // The freight board rides on the box girder. Long caps and two
@@ -88,7 +30,7 @@ function plate(d:Yard,x:number,y:number,z:number,word:'FLIGHT'|'FREIGHT'|'CRYO',
 function girderPlate(d:Yard,x:number,h:number,z:number,n:number){
   coat(d,oxide,[x-90.8,x+90.8,h-18.65,h+18.68,z+35.41,z+42.22],4.37)
   coat(d,seal,[x-89.15,x+89.15,h-17.12,h+17.13,z+41.58,z+44.34],3.31)
-  plate(d,x,h,z+44.34,'FREIGHT',.99,5.73,sodium)
+  plate(d,x,h,z+44.34,'FREIGHT',159.6,30.1,5.73,sodium)
   coat(d,tow,[x-93.43,x+93.43,h+16.51,h+20.11,z+36.87,z+53.92],1.32)
   coat(d,trench,[x-89.73,x+89.73,h-19.22,h-16.39,z+36.27,z+51.83],1.17)
   for(const s of sides){
@@ -120,7 +62,7 @@ function girderPlate(d:Yard,x:number,h:number,z:number,n:number){
 function register(d:Yard,x:number,h:number,z:number){
   coat(d,basalt,[x-82.14,x+82.14,h-18.78,h+18.91,z+39.63,z+44.29],4.16)
   coat(d,seal,[x-78.64,x+78.64,h-17.81,h+17.78,z+43.81,z+46.12],3.76)
-  plate(d,x,h,z+46.12,'FLIGHT',1.065,5.83,cold)
+  plate(d,x,h,z+46.12,'FLIGHT',139.84,31.4,5.83,cold)
   coat(d,marine,[x-116.65,x+116.65,h+17.43,h+21.93,z+33.26,z+56.39],1.85)
   coat(d,ice,[x-81.17,x+81.17,h-21.72,h-17.29,z+34.62,z+54.14],1.87)
   for(const s of sides){
@@ -152,7 +94,7 @@ function register(d:Yard,x:number,h:number,z:number){
 function coldTrap(d:Yard,x:number,h:number,z:number,n:number){
   coat(d,marine,[x-57.38,x+57.38,h-17.33,h+17.41,z+47.11,z+49.76],6.13)
   coat(d,seal,[x-54.89,x+54.89,h-15.77,h+15.79,z+49.32,z+51.38],3.92)
-  plate(d,x,h,z+51.38,'CRYO',.93,5.03,frost)
+  plate(d,x,h,z+51.38,'CRYO',98,27.4,5.03,frost)
   coat(d,ice,[x-70.83,x+70.83,h+15.42,h+20.47,z+42.53,z+57.17],2.16)
   coat(d,heat,[x-69.19,x+69.19,h-22.18,h-15.48,z+40.65,z+54.69],2.94)
   coat(d,tow,[x-25.16,x+25.16,h-24.72,h-19.41,z+43.45,z+55.19],1.83)

@@ -1,6 +1,6 @@
 import { type V, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
-import { type Patch, folded, ink, ivory, lime, mortar, ochre, paper, pulp, rear, sides } from './vergeKit.ts'
+import { type Patch, folded, ink, ivory, lime, mortar, ochre, paper, pulp, sides } from './vergeKit.ts'
 import { bundle, docket, tin } from './detritus.ts'
 
 const wet = metal.grit(0x5c503f), liner = metal.grit(0x958469)
@@ -43,23 +43,23 @@ function carton(p: Patch, x: number, z: number, a: number, size: number) {
   // Work directly in the two triangles. This keeps the air waybill
   // and the torn handling band wrapped to the crumpled faces.
   function on(u:number,v:number,off:number):V {
-    return floor[3].map((x,i)=>x+u*(rim[3][i]-x)+v*(rim[2][i]-x)+off*project(0,1)[i]) as V
+    return floor[2].map((x,i)=>x+u*(rim[2][i]-x)+v*(rim[3][i]-x)+off*project(0,1)[i]) as V
   }
   const normal=project(0,1)
-  t.face([on(.231,.049,0),on(.226,.406,.001),on(.504,.389,.001),on(.517,.055,0)],ivory,normal)
+  t.face([on(.231,.049,-.00023),on(.226,.406,.001),on(.504,.389,.001),on(.517,.055,-.00023)],ivory,normal)
   for(let i=0;i<18;i++) {
     const f=.079+i*.016,r=f+.004+.009*random(i+606)
-    t.face([on(.28,f,.00012),on(.28,r,.0019),on(.44,r,.0019),on(.44,f,.00012)],ink,normal)
+    t.face([on(.28,f,-.00032),on(.28,r,.0019),on(.44,r,.0019),on(.44,f,-.00032)],ink,normal)
   }
   const seal=(u:number,v:number,d:number):V=>rim[0].map((x,i)=>
-    x+u*(rim[1][i]-x)+v*(l[i]-x)+(i===1?d:0)) as V
+    x+u*(rim[1][i]-x)+v*(r[i]-x)+(i===1?d:0)) as V
   t.face([seal(.37,.062,-.002),seal(.457,.051,.002),seal(.458,.505,.002),seal(.371,.51,-.002)],tape,Y)
   for(const s of sides) {
     // Bent staples on the half with the less damaged hem.
     const v=-.051+s*.039
     t.pipe(mortar,pt(-.255,.094,v),pt(-.22,.094,v+.012),.003,5)
   }
-  t.face([pt(-.258,h*.4,-.142),pt(-.203,h*.411,-.143),pt(-.205,h*.697,-.151),pt(-.242,h*.696,-.151)],ink,rear)
+  t.face([seal(.033,.106,-.0002),seal(.205,.062,.0009),seal(.181,.357,.0008)],ink,Y)
 }
 
 // A cluster has a physical source. These occupy the narrow service

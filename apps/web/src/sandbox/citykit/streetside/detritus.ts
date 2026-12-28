@@ -25,7 +25,7 @@ export function tin(p: Patch, x: number, z: number, angle: number, size: number,
     [1.821,.824,0,edging], [1.897,.857,0,tab], [1.969,.853,0,sheet], [1.965,.743,0,edging],
   ]
   const ring = (u: number, r: number, press: number, i: number): V => {
-    const a = i*tau/n, s = Math.sin(a), c = Math.cos(a)
+    const a = i*tau/n - Math.PI*.5, s = Math.sin(a), c = Math.cos(a)
     const crush = press * (.25 + .75 * Math.max(0,s)) * (.69 + .27*random(seed + i))
     return pt(u + press*.156*c, r*c*(1 + crush*.291), r*s*(1 - crush) - crush*.47)
   }
@@ -34,7 +34,7 @@ export function tin(p: Patch, x: number, z: number, angle: number, size: number,
     const loop = Array.from({length:n},(_,i)=>ring(u,r,b,i))
     if (!last.length) t.face(loop,sheet,[-ca,0,-sa])
     else for (let i = 0; i < n; i++) {
-      const j = (i+1)%n, h = (i+.5)*tau/n
+      const j = (i+1)%n, h = (i+.5)*tau/n - Math.PI*.5
       const out: V = u > 1.96 && r < .8 ? axis : [-sa*Math.cos(h),Math.sin(h),ca*Math.cos(h)]
       const a = last[i], e = last[j]
       t.face([a,e,loop[j]],m,out)
@@ -102,10 +102,10 @@ export function docket(p: Patch, x: number, z: number, a: number, width: number,
     const k=point(.487,v+.073,h+.108*random(seed+i+17))
     paper(p,l,r,k,q,i===4&&!foilSide?lime:m,folded)
     if(fine && i===3){
-      const mid=(u:number,b:number,z:number):V=>l.map((x,index)=>x+(r[index]-x)*u+(q[index]-x)*b+(index===1?z:0)) as V
+      const mid=(u:number,b:number,z:number):V=>l.map((x,index)=>x+(k[index]-x)*u+(q[index]-x)*b+(index===1?z:0)) as V
       for(let j=0;j<6;j++) {
         const v=.084+j*.098, w=(.476+random(seed+j)*.431)*(1-v)
-        t.face([mid(.079,v,0),mid(w,v,.0009),mid(w,v+.035,.0009),mid(.079,v+.035,0)],foilSide?oxidized:ink,Y)
+        t.face([mid(.069,v,-.00019),mid(w,v,.00073),mid(w,v+.035,.00073),mid(.069,v+.035,-.00019)],foilSide?oxidized:ink,Y)
       }
     }
     l=q;r=k

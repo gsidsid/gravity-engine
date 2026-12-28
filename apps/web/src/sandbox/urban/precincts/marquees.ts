@@ -1,8 +1,7 @@
 import { type Coating, type V, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
-import { inscription } from '../estates/front'
 import { type Drawing, sides, zinc, seal } from './drawing'
-import { type, type Cut } from './lettering'
+import { nameplate } from './lettering'
 
 const walnut = metal.grit(0x734429)
 const bronze = metal.turned(0xb18752)
@@ -19,28 +18,26 @@ const navy = metal.enamel(0x182a3f)
 type Style = 'grove' | 'museum' | 'transit' | 'theatre' | 'civic' | 'hotel'
 type Sign = [
   style: Style,
-  cut: Cut,
   face: Coating,
   ink: Coating,
   span: number,
   depth: number,
   cap: number,
   offset: number,
-  tracking: number,
 ]
 const signs: Sign[] = [
-  ['grove', 'roman', metal.enamel(0x234a3c), milk, 17.8, 3.61, 0.611, 0.942, 3.8],
-  ['museum', 'round', pale, wine, 19.5, 2.22, 0.677, -2.22, 2.4],
-  ['transit', 'narrow', navy, ward, 20.13, 4.41, 0.813, -2.6, 2.75],
-  ['civic', 'roman', metal.enamel(0x373633), brass, 19.68, 3.13, 0.614, 0.942, 4.11],
-  ['grove', 'round', metal.enamel(0x1b5153), ward, 15.6, 3.09, 0.693, 1.26, 3.5],
-  ['hotel', 'roman', metal.enamel(0x403445), honey, 19.81, 4.68, 0.657, 0, 4.04],
-  ['theatre', 'roman', wine, milk, 18.66, 4.115, 0.78, 0.893, 4.16],
-  ['transit', 'narrow', metal.enamel(0x985037), pale, 18.66, 3.88, 0.812, 2.217, 2.01],
-  ['grove', 'round', metal.grit(0xc8ba98), shadow, 17.036, 3.65, 0.581, 1.217, 1.96],
-  ['civic', 'roman', shell, navy, 20.27, 3.237, 0.718, 0.36, 5.36],
-  ['museum', 'narrow', pale, shadow, 18.73, 2.95, 0.741, -1.913, 2.21],
-  ['hotel', 'roman', navy, ward, 18.047, 4.206, 0.797, 0, 6.1],
+  ['grove', metal.enamel(0x234a3c), milk, 17.8, 3.61, 0.611, 0.942],
+  ['museum', pale, wine, 19.5, 2.22, 0.677, -2.22],
+  ['transit', navy, ward, 20.13, 4.41, 0.813, -2.6],
+  ['civic', metal.enamel(0x373633), brass, 19.68, 3.13, 0.614, 0.942],
+  ['grove', metal.enamel(0x1b5153), ward, 15.6, 3.09, 0.693, 1.26],
+  ['hotel', metal.enamel(0x403445), honey, 19.81, 4.68, 0.657, 0],
+  ['theatre', wine, milk, 18.66, 4.115, 0.78, 0.893],
+  ['transit', metal.enamel(0x985037), pale, 18.66, 3.88, 0.812, 2.217],
+  ['grove', metal.grit(0xc8ba98), shadow, 17.036, 3.65, 0.581, 1.217],
+  ['civic', shell, navy, 20.27, 3.237, 0.718, 0.36],
+  ['museum', pale, shadow, 18.73, 2.95, 0.741, -1.913],
+  ['hotel', navy, ward, 18.047, 4.206, 0.797, 0],
 ]
 export const styleOf = (d: Drawing) => signs[d.id][0]
 
@@ -128,7 +125,7 @@ export function sealOf(
 
 export function marquee(d: Drawing, name: string, z: number) {
   const { t, g, box, fine, accent, p, id } = d
-  const [style, cut, face, ink, span, depth, cap, offset, tracking] = signs[id]
+  const [style, face, ink, span, depth, cap, offset] = signs[id]
   const hotel = style === 'hotel',
     museum = style === 'museum',
     transit = style === 'transit'
@@ -147,6 +144,9 @@ export function marquee(d: Drawing, name: string, z: number) {
   box(p.dark, 0, upper - rise + 0.046, end - 0.183, span + 0.022, 0.115, 0.479)
   const line = end + 0.047
   const badge = ink === pale || ink === navy || ink === shadow || ink === wine ? accent : brass
+  const margin = museum || transit ? 0.57 : 1.09
+  const width = span - 2 * (Math.abs(offset) + margin)
+  const lineWidth = nameplate(d, name, offset, y, line, width, Math.min(rise - 0.294, cap * 1.177), ink, transit)
   if (hotel) {
     sealOf(d, 0, upper + 0.551, z + 0.522, 0.442, honey, bronze)
     box(face, 0, upper + 0.548, z + 0.397, 1.141, 1.086, 0.24, 0.09)
@@ -154,11 +154,9 @@ export function marquee(d: Drawing, name: string, z: number) {
     const signX =
       museum || transit
         ? (offset < 0 ? 1 : -1) * (span * 0.5 - 1.353)
-        : offset - (name.length * (tracking + 7.9) * 0.05 * cap + 1.136)
+        : offset - (lineWidth * 0.5 + 0.984)
     sealOf(d, signX, y, line, 0.463, badge, ink)
   }
-  if (fine) type(d, name, offset, y, line, cap, ink, cut, tracking)
-  else inscription(g, name, [offset, y, line], span * 0.72, cap * 1.24, ink, false, transit)
   if (museum || transit) {
     const side = offset < 0 ? 1 : -1
     box(accent, side * (span * 0.5 - 0.193), y, line - 0.044, 0.389, rise - 0.136, 0.193)
