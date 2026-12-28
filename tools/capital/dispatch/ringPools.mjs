@@ -32,7 +32,7 @@ function assembly(theme,lod){
  for(let i=0;i<g.idx.length;i+=3){
    const [j,k,l]=g.idx.slice(i,i+3)
    const n=cross(sub(V(g,k),V(g,j)),sub(V(g,l),V(g,j)))
-   if(!(dot(n,g.norm.slice(3*j,3*j+3))<0))winding++
+   if(![j,k,l].every(i=>dot(n,g.norm.slice(3*i,3*i+3))<0))winding++
  }
  const issue=[limit,winding,faults.length,gaps.length]
  console.log('hardware',theme,lod,g.idx.length/3,'tri',issue,collar)

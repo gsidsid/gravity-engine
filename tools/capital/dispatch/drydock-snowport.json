@@ -1,0 +1,7 @@
+[
+  {"name":"frost-pelagos-pump","metric":true,"wait":55,"from":[4950.88325,872.708,-1520.30557],"at":[4952.69025,873.368,-1517.59142],"fov":1.086},
+  {"name":"frost-longarc-detector","metric":true,"wait":55,"from":[4141.59459,583.58,5410.17173],"at":[4138.98869,585.413,5410.96048],"fov":0.979},
+  {"name":"frost-solstice-manifold","metric":true,"wait":55,"from":[-5862.70063,502.58,833.75483],"at":[-5859.73051,504.526,834.17312],"fov":1.049},
+  {"name":"frost-pelagos-sampler","metric":true,"wait":55,"from":[4961.11344,869.58,-1520.51815],"at":[4959.11933,873.467,-1520.07624],"fov":1.001},
+  {"name":"frost-longarc-nozzle","metric":true,"wait":55,"from":[4159.89873,587.608,5428.25331],"at":[4155.76975,587.769,5428.73473],"fov":1.057}
+]
