@@ -1,7 +1,7 @@
 import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { passengerDesk } from './passengerDesk'
-import { legend, pad, slab, weld } from '../../fabric/armour'
+import { legend, slab, weld } from '../../fabric/armour'
 import { passengerCar, stationReturns } from '../../fitout/station'
 import { branch, cyan, destination, placard } from './airType'
 import { gateCase, standReader } from './gateCases'
@@ -111,8 +111,6 @@ export function gates(d:Yard,p:LocalPad,i:number,e:number){
   for(const s of sides){
     const q=x+s*29.6,z=e-48.94
     passengerDesk(d,q,y,z,i,s)
-    pad(d,q,z+2.17,15.639,3.471,y-.281,y+1.223,.551,d.alum,.138)
-    pad(d,q,z+2.17,15.736,3.496,y+1.138,y+1.33,.587,shade,.061)
   }
 }
 

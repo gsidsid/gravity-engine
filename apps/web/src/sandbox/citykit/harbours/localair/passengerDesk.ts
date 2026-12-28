@@ -74,7 +74,10 @@ export function passengerDesk(d:Yard, x:number, y:number, z:number, type:number,
         for(let j=0;j<4;j++) {
           const v=6.032+j*1.457
           at(coat,a,v,.843,.582,.11,.07)
-          for(const k of sides)stud(a+k*.193,v,.868)
+          for(const k of sides) {
+            at(rib,a+k*.229,v,.744,.031,.088,.193)
+            stud(a+k*.193,v,.868)
+          }
         }
       }
     }
@@ -128,9 +131,29 @@ export function passengerDesk(d:Yard, x:number, y:number, z:number, type:number,
       if(fine)for(const k of sides)stud(a+k*.437,6.001,.69)
     }
   }
-  // The output face of the printers is 1.1 m above the accessible deck.
-  // A low, continuous plinth keeps a dropped bag out of the cable chase.
-  for(let k=-1;k<=1;k++)serviceTerminal(d,x+4.778*k,y+1.33,z+1.63,type,ID*3+k-1)
+  // The public contact plane is at z+6.26. Bring each terminal up
+  // to it, flush with the walk. The printer tray ends 79 mm short.
+  // Keep an uninterrupted 1.8 m turning space in front of each unit.
+  for(let k=-1;k<=1;k++) {
+    const q=4.778*k
+    const r=ID*3+k-1
+    const active=k===0?paper:steel
+    at(seal,q,.035,6.52,3.112,.038,3.306,.009)
+    serviceTerminal(d,x+q,y+.054,z+5.625,type,r)
+    if(!mid)continue
+    // Drained access covers continue back to the cable service aisle.
+    at(rib,q,.037,2.906,.63,.058,4.49)
+    at(lip,q,.061,2.967,.509,.019,4.216)
+    for(const s of sides) {
+      at(active,q+s*.977,.055,6.883,.044,.008,2.213)
+      at(active,q+s*.813,.056,7.966,.299,.011,.047)
+      if(fine) {
+        at(steel,q+s*.16,.067,4.913,.131,.012,.056)
+        at(paper,q+s*.17,.056,7.513,.115,.009,.411)
+      }
+    }
+    if(fine)for(let j=0;j<4;j++)at(seal,q,.072,1.41+j*.997,.489,.008,.032)
+  }
 }
 
 function serviceTerminal(d:Yard,x:number,y:number,z:number,type:number,index:number) {
