@@ -2,6 +2,8 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { captive, formedTube, gland, metal, press } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
+import { signature } from '../merchants/lettering'
+import { merchant } from '../merchants/shops'
 import { castText } from '../letterpress/cast'
 
 const dark=metal.carbon(0x242c2f),seal=metal.elastic(0x171c21),tire=metal.elastic(0x2b3030)
@@ -74,11 +76,15 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
   face(tire,.144,.983,.294,.448,.13,.073,.035)
   t.pipe(brass,at(.301,.824,.228),at(.301,.824,.327),.068,12)
   t.pipe(stop,at(.301,.824,.314),at(.301,.824,.369),.045,12)
+  signature(g,merchant(theme,'CHARGE'),at(.035,1.803,.313),.611,.168,.012,fine?2:1,'seal',Z,dark)
+  // The price is the single instruction the operator needs. The lower
+  // reader has a contactless symbol and the upper row shows available
+  // current, one segment per phase.
+  label('24 C / KWH',.14,1.363,.355,.391,.057,light)
+  for(let i=0;i<9;i++)box(i<6?ready:steel,-.004+i*.037,1.479,.354,.027,.021,.007)
   if(fine){
-    label('CHARGE',.023,1.798,.305,.625,.101,dark)
-    label('TARIFF',.131,1.479,.355,.327,.044)
-    label('24 C / KWH',.14,1.363,.355,.391,.057,light)
-    label('TAP',.075,.986,.294,.116,.048)
+    box(dark,.013,.989,.296,.116,.077,.011,.014)
+    for(let j=0;j<3;j++)box(j===1?ready:lip,.011,.963+.022*j,.301,.065+.012*j,.008,.006)
     for(let j=0;j<3;j++)box(steel,.23+.028*j,.987,.296,.008,.031+j*.014,.007)
     for(const a of [-.329,.376])for(const b of [1.908,.581])captive(t,at(a,b,b>1?.299:.241),.032,false)
     for(let j=0;j<7;j++)

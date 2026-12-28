@@ -1,3 +1,4 @@
+import { botanicalStandard } from '../citykit/arboretum/finish.ts'
 import { streetWear } from '../urban/pavement/wear'
 
 // This fragment only runs on explicitly finished fittings. The coating
@@ -87,7 +88,10 @@ export const finishedStock = String.raw`
                     +irradiance+.077*glints+.039*macro*rain;
           }
         }
-        if(stock==74.)color.rgb*=1.+(.53*speck+.41*(pits-.5))*macro;
+        if(stock==74.){
+          ${botanicalStandard}
+          color.rgb*=1.+(.53*speck+.41*(pits-.5))*macro;
+        }
         if(stock>=76. && stock<=79. && n0.y>.76){
           int coat=int(stock);
           float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=rough;

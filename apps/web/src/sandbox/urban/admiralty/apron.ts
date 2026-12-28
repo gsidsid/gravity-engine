@@ -6,6 +6,7 @@ import { finishTerminalFloor } from '../../citykit/fabric/surfaces'
 import { receiving } from '../../citykit/receiving/index'
 import { response } from '../../citykit/response/index'
 import { quayGuard } from '../../citykit/tenants/quayguard'
+import { apronCoupling } from '../../citykit/garages/apronCoupling'
 import { surfaceSteps } from './apron/surface'
 import { edge } from './apron/edge'
 import { boarding } from './apron/boarding'
@@ -35,6 +36,8 @@ export function* royalApronSteps(g: Works, theme: PortTheme, lod: 0 | 1 | 2) {
   crosslights(d)
   yield
   service(d)
+  yield
+  apronCoupling(d)
   yield
   response(d)
   yield

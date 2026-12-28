@@ -4,8 +4,8 @@ import type { Coating } from '../../vessel/geometry'
 import type { ReturnLight } from './returnsPlan'
 import { cabinet } from './returnsJoinery'
 import { serviceWall } from '../fitout/serviceWall'
-import { folded, hanging, recuperator, towels } from './returnsLinen'
-import { cells, cutOff, handoff, recoil, urns } from './returnsTrade'
+import { bathing, laundry } from '../merchants/linen'
+import { cells, cutOff, handoff, recoil } from './returnsTrade'
 import { larder } from '../merchants/larder'
 
 // The public returns window uses the opposite face from the attended
@@ -16,16 +16,11 @@ export function serviceCase(g:Works,theme:PortTheme,lod:number,p:ReturnLight,tri
   serviceWall(g,theme,lod,p)
   switch(p.name){
     case 'STEAM PRESS':
-      recuperator(b[0])
-      hanging(b[1],0)
-      hanging(b[2],1)
+      laundry(b)
       handoff(b[3],'CLAIM')
-      folded(b[4],1)
-      folded(b[5],2)
       break
     case 'BATHS':
-      urns(b[0],true)
-      towels(b[1])
+      bathing(b)
       handoff(b[2],'LINEN')
       break
     case 'BROTH':

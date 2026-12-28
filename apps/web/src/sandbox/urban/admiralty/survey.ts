@@ -6,6 +6,7 @@ import foundations from './foundations.json' with { type: 'json' }
 import anchorages from './anchorages.json' with { type: 'json' }
 import headroom from './headroom.json' with { type: 'json' }
 import obstacles from './apron/clearance.json' with { type: 'json' }
+import { apronSeats, apronX, apronZ } from '../../citykit/garages/apronPlan.ts'
 
 /** Local +z faces the runway. Flight and drawing use the same exposed
  * deck, stepped command building and the same two open approach discs. */
@@ -63,6 +64,8 @@ export function* gateBoxes(gate:Gate,range?:Range){
     yield {box:point(a,b,u,v,low,high)}
   }
   for(const [a,b,u,v,h]of obstacles)yield {box:point(a,b,u,v,0,h)}
+  for(const [l,r,k,h,lo,hi] of apronSeats)
+    yield {box:point(apronX+(l+r)*.5,apronZ+(k+h)*.5,(r-l)*.5,(h-k)*.5,lo,hi)}
   for (const part of undercity(theme)) {
     for (const [a,b,u,v,low,high] of transferBounds(part)) {
       yield {box:point(a,b,u,v,low,high)}

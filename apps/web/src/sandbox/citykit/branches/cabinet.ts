@@ -2,6 +2,9 @@ import type { Works } from '../../port/kit'
 import { captive, metal, milled, press } from '../../port/metalwork'
 import { X, Y, Z, type V, type Coating } from '../../vessel/geometry'
 import type { Merchant } from '../merchants/shops'
+import { device } from '../merchants/marks'
+import { castText } from '../letterpress/cast'
+import { datum as orient } from '../merchants/paint'
 import { finishes } from '../merchants/paint'
 
 const chrome=metal.turned(0xafb1aa),cassette=metal.satin(0x555854),rubber=metal.elastic(0x20221f)
@@ -21,6 +24,39 @@ export function drawer(g:Works,m:Merchant,x:number,z:number,lod:number){
     const p=at(u,y,d-depth/2)
     if(r>0&&lod>1)milled(t,c,p,w,h,depth,r,Math.min(r*.45,.006,depth*.29),3)
     else t.box(c,p,[w,h,depth])
+  }
+  // Standby artwork is part of the screen, including while the case
+  // detailing streams. The clear centre remains the scanner datum.
+  function screen(){
+    const tint=darley?metal.optic(0xf3bb77):metal.optic(0x98d5cb)
+    const duo=darley?metal.enamel(0x865c34):metal.enamel(0x2c847a)
+    const face=at(darley?-.237:-.135,darley?1.392:1.492,1.394)
+    device(t,m.device,orient(face,Z),Z,0,darley?.193:.169,tint,duo,.011,lod>0)
+    if(darley){
+      rail(tint,.129,1.478,1.391,.318,.021,.011)
+      rail(duo,.102,1.432,1.392,.264,.012,.008)
+      rail(datum,.265,1.339,1.391,.139,.018,.011)
+      for(let j=0;j<4;j++){
+        const x=(j-1.5)*.198
+        rail(j===0?duo:carbon,x,1.234,1.39,.161,.052,.011)
+        rail(j===0?tint:leaf,x-.005,1.238,1.395,j===1?.044:.087,.009,.008)
+      }
+    }else{
+      for(let j=0;j<3;j++){
+        rail(j===1?datum:steelBlue,.143,1.567-j*.063,1.392,.17-j*.023,.018,.009)
+        rail(duo,.032,1.564-j*.063,1.393,.021,.025,.01)
+      }
+      rail(duo,0,1.251,1.389,.478,.114,.011)
+      rail(datum,-.043,1.279,1.395,.301,.012,.011)
+      for(let j=0;j<9;j++)rail(j===2?datum:carbon,(j-4)*.038,1.23,1.396,.013,.036,.01)
+    }
+    if(lod>1){
+      for(const a of both){
+        const u=darley?.414:.279
+        rail(cassette,u*a,1.333,1.39,.006,.303,.008)
+        for(let i=0;i<3;i++)rail(duo,(u-.011)*a,1.473-i*.049,1.392,.019,.005,.008)
+      }
+    }
   }
   if(!darley){
     // Lorca's machine is a top-loading night safe. A narrow portrait
@@ -69,17 +105,12 @@ export function drawer(g:Works,m:Merchant,x:number,z:number,lod:number){
       }
     }
     if(lod>1){
-      for(let i=0;i<5;i++){
-        rail(i===0?datum:steelBlue,-.08,1.624-.061*i,1.39,.302-.021*i,.012,.006)
-        rail(i===1?amber:leaf,.17,1.624-.061*i,1.39,.082,.025,.007)
-      }
-      rail(wall,0,1.231,1.393,.461,.052,.016,.008)
-      rail(datum,.141,1.231,1.396,.114,.018,.009)
       for(let j=-4;j<=4;j++)rail(j===1?datum:carbon,j*.152,2.23,1.587,.089,.017,.011)
       rail(ivory,-.521,1.179,1.412,.209,.164,.134,.025)
       rail(rubber,-.521,1.171,1.418,.146,.023,.016)
       for(let j=0;j<4;j++)rail(cassette,-.574+j*.035,1.201,1.424,.013,.018,.018)
     }
+    screen()
     return
   }
   rail(rubber,0,1.289,.942,2.53,2.578,.878)
@@ -119,6 +150,8 @@ export function drawer(g:Works,m:Merchant,x:number,z:number,lod:number){
   t.turn(deep,lens,[[-.012,0],[-.012,.086],[.014,.094],[.031,.088],[.031,0]],lod>1?24:12,[Z,X,Y])
   rail(field,0,1.96,1.537,1.736,.319,.351,.074)
   rail(rubber,0,1.938,1.557,1.273,.149,.032,.046)
+  screen()
+  for(const q of both)rail(datum,.641*q,1.787,1.246,.218,.022,.095)
   if(lod<2)return
   for(const q of both){
     const c=at(q*.381,1.94,1.557)
@@ -131,18 +164,17 @@ export function drawer(g:Works,m:Merchant,x:number,z:number,lod:number){
     rail(cassette,q*.406,.501,1.269,.317,.039,.05,.012)
     for(const e of both)for(const y of [.191,.624])captive(t,at(q*.404+e*.313,y,1.23),.026,false)
   }
-  // A sparse account view and four separate backlit soft keys. Dye rather
-  // than unattenuated white, so the display does not blow out the metal.
-  for(let j=0;j<3;j++){
-    rail(j===0?datum:leaf,-.226,1.468-.063*j,1.388,.268-.049*j,.014,.003)
-    rail(j===1?datum:cassette,.264,1.467-.064*j,1.388,.128,.023,.003)
-  }
-  for(let j=0;j<4;j++)
-    rail(j===0?datum:bead,(j-1.5)*.198,1.236,1.389,.159,.031,.004)
+  // Each key cap has an engraved numeral, a raised pip on five and
+  // a separate cancelling row. The bezel has clearance for gloves.
   for(let i=0;i<3;i++)for(let j=0;j<4;j++){
     const q=.664+.057*(i-1),y=1.441+.062*(1.5-j)
     rail(j===3?amber:chrome,q,y,1.247,.046,.054,.047,.008)
-    if(i===1&&j===1)rail(carbon,q,y,1.249,.021,.005,.003)
+    if(j<3||i===1){
+      const symbol=j===3?'0':String(3*j+i+1)
+      castText(t,m.theme,symbol,.021,.023,carbon,Z,
+        (a,b,c)=>at(q+a,y+.002+b,1.2485+c),.003,carbon,true)
+    }
+    if(i===1&&j===1)rail(datum,q,y-.016,1.25,.018,.004,.0045)
   }
   for(let i=0;i<7;i++)rail(carbon,(i-3)*.047,1.946,1.564,.022,.07,.013)
   const lip=at(-.372,1.108,1.283)

@@ -128,6 +128,26 @@ export function device(t:Shell,id:Device,at:Bed,n:V,center:number,size:number,
         patch(x,y,x+.137,y,x+.347,.434,x+.218,.434)
       }
       return
+    case 'arc':
+      // Slender V across the break in the two transformer rails.
+      for(const s of sides){
+        patch(s*.47,.427,s*.264,.427,s*.023,-.089,s*.023,-.466)
+        patch(s*.453,.077,s*.475,.077,s*.475,-.261,s*.31,-.261)
+      }
+      patch(-.007,.234,.051,.479,.141,.479,.019,.243)
+      return
+    case 'inductor': {
+      // Offset air gaps in two split toroids, open towards the bus.
+      for(const s of sides)for(let i=0;i<9;i++){
+        const a=-2.518+i*5.036/9+.019,b=a+5.036/9-.038
+        const x=(q:number,r:number)=>s*r*Math.cos(q)
+        const y=(q:number,r:number)=>s*r*Math.sin(q)
+        const inner=s>0?.352:.16,outer=inner+.132
+        patch(x(a,inner),y(a,inner),x(a,outer),y(a,outer),x(b,outer),y(b,outer),x(b,inner),y(b,inner))
+      }
+      patch(-.058,.055,.058,.119,.058,-.055,-.058,-.119)
+      return
+    }
     case 'cell':
       for(const i of sides){
         patch(i*.041,i*.488,i*.441,i*.488,i*.441,i*.318,i*.041,i*.318)

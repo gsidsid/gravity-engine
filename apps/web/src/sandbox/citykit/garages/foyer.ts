@@ -27,12 +27,17 @@ function pay(b:Yard,x:number,z:number){
   box(light,x,2.299,z+.352,1.363,.031,.12)
   const label=(word:string,a:number,y:number,q:number,w:number,h:number,ink=paper)=>
     castText(t,b.theme,word,w,h,ink,Z,(u,v)=>[x+a+u,y+v,z+q+.0021],0,ink,true)
-  label('PAY',0,2.076,.168,1.072,.292)
+  // The screen carries the hourly rate. The slot and reader are
+  // identified by the shapes of the ticket and the magnetic stripe.
+  label('P',-.321,2.069,.168,.32,.294,light)
+  for(const a of sides){
+    lid(iron,x+.027+a*.139,2.078,z+.174,.214,.264,.063,.019)
+    box(ochre,x+.031+a*.139,2.132,z+.176,.143,.031,.016)
+  }
+  label('3 C / H',-.141,1.513,.271,.513,.097,light)
   if(!fine)return
-  label('PARKING',-.139,1.514,.271,.492,.076,light)
-  label('TAP',.423,1.298,.294,.164,.047)
-  label('TICKET',-.42,.814,.216,.217,.046,iron)
-  label('HELP',.416,1.661,.216,.165,.043,iron)
+  for(let i=0;i<3;i++)box(steelFace,x+.421,1.271+.035*i,z+.294,.08+.032*i,.012,.005)
+  for(let i=0;i<6;i++)box(i===2?openLight:steel,x-.059+i*.047,1.216,z+.269,.033,.033,.013)
   // AC service key, punched speaker and the receipt trough sit on
   // separate removable plates. A warm line grazes the steel controls.
   for(const s of sides){
@@ -110,7 +115,7 @@ function counter(b:Yard,left:number,right:number,q:number){
 // The porch lies entirely inside the signed garage lot. There is a low
 // wheel stop on the service side and no plinth across the pedestrian side.
 export function foyer(b:Yard,right:number){
-  const {v,t,mid,fine,box,slab,g,sign,ice,dry}=b
+  const {v,t,mid,fine,box,slab,g,ice,dry}=b
   const left=3.398,back=v-4.198,rx=5.553
   const width=right-left,x=(left+right)*.5
   const pts:V[]=[[3.38,0,v],[right,0,v],[right,.044,v-.399],[3.38,.044,v-.399]]
@@ -133,7 +138,12 @@ export function foyer(b:Yard,right:number){
   counter(b,7.243,right-.543,back+.36)
   if(!mid)return
   box(steel,rx,2.749,back+.127,3.328,.684,.414)
-  sign('TICKETS',rx,2.796,back+.417,3.097,.522,paper,b.frame,true)
+  b.lid(b.frame,rx,2.788,back+.402,3.197,.561,.127,.037)
+  for(let j=0;j<9;j++){
+    const u=rx+(j-4)*.331
+    box(j===4?openLight:seal,u,2.795,back+.397,.294,.367,.072,.023)
+    if(fine&&j!==4)box(nickel,u,2.716,back+.417,.149,.061,.049)
+  }
   // Keep the public side open. The heated sill on the snow porch has
   // a deep two-stage air curtain. Desert shade projects over the controls.
   if(ice){

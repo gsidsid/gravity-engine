@@ -3,6 +3,7 @@ import { finish } from '../../../frontage/stock'
 import { type Yard, sides } from '../works'
 import { stone, bone, rubber, landing } from './landings'
 import boxes from './clearance.json' with { type: 'json' }
+import { apronMarkings, heatedApron } from '../../../citykit/garages/apronMarkings'
 
 // Work in rectangular parcels bounded by expansion joints. A van crosses
 // the main pedestrian routes only on the two striped half-road sections.
@@ -21,7 +22,7 @@ function sheet(d: Yard, s: number, x: number, z: number, a: number, b: number, c
     // Copper heat loops follow passengers, tugs, the two threshold bars
     // and the inboard hold-short mark. Keep the turn open in snow.
     const q=Math.abs(u)
-    return q<30||Math.abs(q-196)<33||Math.abs(v-191)<11||
+    return q<30||Math.abs(q-196)<33||Math.abs(v-191)<11||heatedApron(u,v)||
       (Math.abs(q-96)<6.5&&v<239)||(Math.abs(q-141.62)<13&&Math.abs(v-516.05)<10.8)
   }:undefined) }
 }
@@ -29,7 +30,7 @@ function sheet(d: Yard, s: number, x: number, z: number, a: number, b: number, c
 function receiving(d: Yard, s: number) {
   const p = stone(d),
     { mid, fine } = d
-  const { strip, line, lamp, draw } = sheet(d, s, 207, 199, 129, 39, p.field)
+  const { strip, line, lamp, draw, plate } = sheet(d, s, 207, 199, 129, 39, p.field)
   strip(207, 170, 258, 20, p.foot, finish.nonslip)
   strip(207, 191, 258, 20, p.road, finish.carrier)
   for (const z of [181.58, 200.41]) strip(207, z, 258, 0.54, bone)
@@ -90,6 +91,7 @@ function receiving(d: Yard, s: number) {
         strip(129 + i * 5.291, 179.609, 0.187, 0.39, p.plate, finish.machined)
     }
   }
+  if(s<0)apronMarkings(d,plate)
   draw()
 }
 

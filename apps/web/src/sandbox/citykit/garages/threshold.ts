@@ -4,6 +4,7 @@ import { castText } from '../letterpress/cast'
 import { rampHalf, rampX } from './plan'
 import { serviceBed } from './parcel'
 import { chargePost } from './charger'
+import { bayOperator, vacancy, locator, chargerMark } from './identity'
 import { foyer } from './foyer'
 import { intake } from './intake'
 import { type Yard, sides, iron, seal, steel, nickel, ochre, paper, red, openLight } from './yard'
@@ -48,7 +49,7 @@ function shutter(b:Yard,x:number,z:number,w:number,h:number){
 }
 
 function charging(b:Yard){
-  const {g,box,sign,fine,mid,theme,t,ev,v}=b
+  const {g,box,fine,mid,theme,t,ev,v}=b
   const h=rampX+rampHalf
   // Short vestibule into the adjacent passage, fully open between
   // the two jambs. No threshold panel or door floats across the approach.
@@ -61,11 +62,11 @@ function charging(b:Yard){
   box(b.paint,-6.907,4.509,v-.498,6.608,.847,.872)
   chargePost(g,theme,fine?2:mid?1:0,...ev.charger)
   if(!mid)return
-  sign('EV CHARGE',-6.878,4.527,v-.052,5.886,.739,openLight,iron,true)
+  chargerMark(b)
   box(b.frame,-6.916,1.72,v-10.876,5.907,2.884,.286)
   box(b.paint,-7.651,.761,v-10.679,4.205,.347,.181)
   box(seal,-7.442,.617,v-10.578,4.106,.18,.159)
-  sign('ALIGN',-7.481,2.218,v-10.602,2.681,.69,b.light)
+  locator(b)
   for(const s of sides){
     const x=-7.15+s*1.794
     box(steel,x,2.211,v-10.631,.244,.979,.224,.047)
@@ -88,7 +89,7 @@ function charging(b:Yard){
 }
 
 function inspection(b:Yard){
-  const {u,v,bed,box,t,mid,fine,family,sign}=b
+  const {u,v,bed,box,t,mid,fine}=b
   const z=v-5.425
   const w=u-7
   const lo=bed-4.092,hi=bed+4.092
@@ -130,8 +131,7 @@ function inspection(b:Yard){
   }
   if(!mid)return
   shutter(b,bed,v-.613,7.51,2.831)
-  sign(family===101?'AXLE TEST':family===100?'DIAGNOSTICS':'SERVICE',
-    bed,4.751,v-.083,7.371,.73,b.light,iron,true)
+  bayOperator(b)
   box(b.frame,bed,4.74,v-.407,w-.71,1.191,.374)
   for(const s of sides){
     const x=bed+s*3.125
@@ -156,7 +156,7 @@ function gate(b:Yard){
   box(b.paint,rampX,5.845,v-.328,w+.638,1.189,.369)
   shutter(b,rampX,v-.671,w-.324,4.131)
   if(!mid)return
-  sign('PARKING',rampX,5.887,v-.099,w+.239,1.036,b.light,iron,true)
+  vacancy(b,rampX)
   for(const hand of sides){
     const x=rampX+hand*1.723
     sign(hand>0?'IN':'OUT',x,4.763,v-.149,2.537,.641,hand>0?openLight:red,iron,true)

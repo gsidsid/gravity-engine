@@ -27,7 +27,7 @@ export function profile(p: Piece): StreetProfile | Case {
   if (id.startsWith('suspended-utility-')) return 'link'
   if (/^cafe /.test(id)) return 'table'
   if (/^counter /.test(id)) return 'counter'
-  if (/^shade bench/.test(id)) return 'shade'
+  if (/^shade bench/.test(id)) return id === 'shade bench 1' ? 'shade-fork' : 'shade'
   if (id.startsWith('garden-')) {
     if (/tree|orchard|rootball/.test(id)) return 'tree'
     if (/nursery|seed-exchange|pruning|orchid-walk/.test(id)) return 'nursery'

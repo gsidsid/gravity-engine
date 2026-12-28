@@ -4,7 +4,7 @@ import type { PortTheme } from '../../berths/reserve'
 // equipment, cash desk, sponsored products and power connection. These
 // are the trading names on the public side of those same thresholds.
 export type Letter = 'mill'|'book'|'fine'|'optic'|'press'|'hire'|'bus'|'coil'|'job'
-export type Device = 'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'cross'|
+export type Device = 'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'arc'|'inductor'|'cross'|
   'leaf'|'page'|'beam'|'press'|'pin'|'hall'|'dial'|'gate'|'kite'|'seal'
 export type Finish = 'lacquer'|'cement'|'ceramic'|'sheet'|'bronze'|'glass'|'canvas'
 type Stamp = [title:string,cut:Letter]
@@ -219,6 +219,7 @@ export function merchant(theme:PortTheme,lease:string,stock='deli'):Merchant {
   const [symbol,finish,ground,ink,edge,...names]=tenancy[business]
   const device=business==='galley'?(theme==='ice'?'rime':theme==='badlands'?'sunray':symbol):
     business==='loaf'?(theme==='ice'?'malt':theme==='badlands'?'seed':symbol):
+    business==='cells'?(theme==='ice'?'arc':theme==='badlands'?'inductor':symbol):
     business==='courier'?(theme==='ice'?'mast':theme==='badlands'?'portage':symbol):symbol
   const [name,cut]=independent[lease] ?? names[theme==='alpine'?0:theme==='ice'?1:2]
   const order=special[name]
