@@ -47,13 +47,12 @@ export type { OceanFrame } from './waves'
 // A single index buffer grows from centimetres at the contact point to
 // kilometre-scale rings beyond the haze. No clipmap cracks or moving seams.
 function sheet(scene: Scene, parent: TransformNode) {
-  const rings = 274,
-    segments = 224
+  const { rings, segments, inner, reach } = traced.sheet
   const positions = new Float32Array((1 + rings * segments) * 3)
   const indices = new Uint16Array((rings * 2 - 1) * segments * 3)
   let head = 0
   for (let r = 0; r < rings; r++) {
-    const radius = 8 * Math.expm1((Math.log1p(56000 / 8) * (r + 1)) / rings)
+    const radius = inner * Math.expm1((Math.log1p(reach / inner) * (r + 1)) / rings)
     const row = r * segments + 1
     for (let i = 0; i < segments; i++) {
       const theta = (Math.PI * 2 * i) / segments
