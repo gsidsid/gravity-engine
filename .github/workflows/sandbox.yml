@@ -1,4 +1,4 @@
-name: Capital kerbmedical study
+name: Capital kerbradio study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,38 +38,25 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Web
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Walls
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sign
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: Case
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/stalls.mjs 2>&1|tee stalls.txt
-      - name: Relief
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/relief.mjs 2>&1 |tee relief.txt
-      - name: Dry
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/railClip.mjs depth.png 2>&1 |tee depth.txt
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/wallCast.mjs seatplan/live.json > walls.txt 2>&1;tail -10 walls.txt;else echo "Copper only" > memo.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbmedical
+          name: kerbradio-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.png
+            rt2view.json
+            type-specimen.png
+            impressions.json
