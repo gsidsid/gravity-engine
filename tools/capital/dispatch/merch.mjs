@@ -3,11 +3,56 @@
 // pixels after shelf clipping and occlusion by the counter and returns.
 import {writeFileSync} from 'node:fs'
 import {chromium} from '../../../apps/web/node_modules/playwright/index.mjs'
-import {library} from '../terrace/load.mjs'
+import {Works,library} from '../terrace/load.mjs'
+import {capture} from '../terrace/check.mjs'
+import {skins} from '../terrace/skins.mjs'
+import {islands} from '../infrastructure/contact.mjs'
 const {glassGLSL,paneHash,roomLights}=await library('../light/rooms.ts')
 const {shopPitch}=await library('fitout/openings.ts')
 const scenes=(process.env.THEMES||'alpine,ice,badlands').split(',')
 const tags=scenes.map(v=>['alpine','ice','badlands'].indexOf(v))
+async function physical(){
+  const {address}=await library('../urban/fronts/site.ts')
+  const {buildingWorks}=await library('fabric/surfaces.ts')
+  const {display}=await library('../urban/fronts/fittings.ts')
+  const {cross,dot,sub}=await library('../vessel/geometry.ts')
+  const at=(a,i)=>a.slice(3*i,3*i+3)
+  const fmt=a=>a.map(v=>+v.toFixed(4)).join(',')
+  const ref=p=>p.method+'('+fmt(p.low.map((v,i)=>(v+p.high[i])*.5))+')'
+  const flags=new Set(),counts=new Map()
+  let windows=0,triangles=0,drawings=0
+  for(const theme of scenes)for(let id=0;id<12;id++)for(const hall of [false,true])for(const s of [-1,1]){
+    const kit=new Works(),record=capture(kit),b=address(buildingWorks(kit,theme),theme,id,2)
+    const [name,trade]=(hall?b.plan.hall:b.plan.street)[s<0?0:1]
+    const span=hall?b.front-b.back:b.edge-b.side,wide=Math.min(11.81,span*.396)
+    const x=-s*span*.174,y=trade==='ticket'?.973:trade==='cafe'?.769:.573
+    display(b,trade,x,wide,y)
+    const tag=theme+'/'+(90+id)+'/'+name,g=kit.g,parts=record()
+    const list=counts.get(trade)??[]
+    list.push(g.idx.length/3)
+    counts.set(trade,list)
+    windows++;triangles+=g.idx.length/3;drawings+=parts.length
+    if(!g.idx.length||![g.pos,g.norm,g.uv,g.finish,g.tint].every(v=>v.every(Number.isFinite)))flags.add(tag+' buffer')
+    for(const p of parts){
+      if(Math.max(x-p.low[0],p.high[0]-x)>wide/2||p.low[1]<y-.175||p.high[1]>3.384||
+        p.low[2]<-1.672||p.high[2]>.078)flags.add(tag+' outside '+ref(p)+' '+fmt(p.low)+' '+fmt(p.high))
+      if(p.high[1]>3.14&&p.high[2]>-.667)flags.add(tag+' header '+ref(p))
+    }
+    for(const hit of skins(g,parts))flags.add(tag+' overlap '+hit)
+    for(const group of islands(g,parts))flags.add(tag+' loose '+group.length+' '+group.slice(0,4).map(ref).join(' '))
+    for(let j=0;j<g.idx.length;j+=3){
+      const ids=g.idx.slice(j,j+3),[a,b,c]=ids.map(i=>at(g.pos,i))
+      const n=cross(sub(b,a),sub(c,a)),area=Math.hypot(...n)
+      if(!(area>1e-10)||ids.some(i=>dot(n,at(g.norm,i))>-.63*area))flags.add(tag+' winding '+fmt(a))
+    }
+  }
+  for(const [trade,n] of counts)console.log(trade,n.length,'triangles',Math.min(...n),Math.max(...n))
+  console.log({windows,triangles,drawings,flags:flags.size})
+  for(const item of [...flags].slice(0,+(process.env.LIMIT??150)))console.log(item)
+  if((flags.size||windows!==48*scenes.length)&&process.env.STRICT!=='0')process.exitCode=1
+}
+if(process.env.PHYSICAL!=='0')await physical()
+if(process.env.PHYSICAL==='only')process.exit(process.exitCode??0)
 const seats=[]
 for(let seed=1;seed<300;seed++){
   const at=seed*7%97

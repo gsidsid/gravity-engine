@@ -1,4 +1,4 @@
-name: Capital kerbshelf study
+name: Capital kerbstores study
 on:
   workflow_dispatch:
 permissions:
@@ -32,27 +32,26 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Bays
+        if: success() || failure()
+        shell: bash
+        run: |
+          PHYSICAL=only LIMIT=300 node tools/capital/dispatch/merch.mjs > bay.txt 2>&1;tail -4 bay.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Merch
+      - name: Signs
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
-      - name: Display
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt
+          node tools/capital/dispatch/shopSigns.mjs 2>&1|tee name.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshelf
+          name: kerbstores
           retention-days: 2
           path: |
             *.txt
