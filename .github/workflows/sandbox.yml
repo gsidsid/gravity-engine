@@ -1,4 +1,4 @@
-name: Capital kerbchutes study
+name: Capital kerbcaves study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,36 +32,30 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Boards
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web | tee types.txt
+      - name: Banks
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node tools/capital/dispatch/aircounter.mjs seatplan/live.json 2>&1 |tee aircounter.txt
-      - name: Chart
+          apps/web/node_modules/.bin/playwright install chromium
+          node tools/capital/dispatch/shaftproof.mjs 2>&1|tee banks.txt
+      - name: Residency
         if: success() || failure()
         shell: bash
         run: |
-          THEMES=$(case "$MISSION" in spaceport) echo alpine;; dustport) echo badlands;; snowport) echo ice;; esac) node tools/capital/dispatch/airchart.mjs 2>&1|tee -a aircounter.txt
+          cd apps/web
+          node --test src/sandbox/light/snow.test.mjs |tee ../../residency.txt
+          GRAVITY_BROWSER=chromium node tests/snow-light.test.mjs --gpu | tee ../../heat.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbchutes-${{ matrix.mission }}
+          name: kerbcaves
           retention-days: 2
           path: |
             *.txt
-            aircounter.json
             *.jpg
+            *proof.json
