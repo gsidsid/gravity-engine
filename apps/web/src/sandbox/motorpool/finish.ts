@@ -1,5 +1,6 @@
 import { frames, steerLock } from './chassis'
 import { belts } from './traction'
+import { expressPane, expressView } from '../citykit/rail/expressGlassShader'
 // Vehicle-specific optical finishes share the port's existing metal draw.
 // Negative V bands clamp base diffuse/specular to unmarked cell zero. Their
 // fractional coordinates are the panel's own UVs, so wear, layers and
@@ -16,6 +17,7 @@ export const finish = String.raw`
     float cabKey=(abs(vDiffuseUV.x)-.25)*32.;
     bool roadPane=coatId==3.&&cabKey>0.&&cabKey<8.;
     if(roadPane)q.x=(fract(cabKey)-.0625)/.875;
+    ${expressPane}
     vec2 edgeDist=min(q,1.-q);
     float seam=max(.0,min(edgeDist.x,edgeDist.y));
     float pixel=max(.00001,length(fwidth(q)));
@@ -140,6 +142,8 @@ export const finish = String.raw`
         float through=(1.-graze)*(1.-.63*seal);
         glazing=glazing*(1.-.52*through)+transmitted*(.91*through);
         roadWindow=vec4(transmitted*transmitted*through,1.-seal*closeSkin);
+      }else if(railCoach||railCab){
+        ${expressView}
       }else if(vDiffuseUV.x<0.){
         // Project two cabin depths through each real saloon window. Use
         // car-space metres across the mullions, so the seat backs and

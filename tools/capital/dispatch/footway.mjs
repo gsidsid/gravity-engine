@@ -15,7 +15,9 @@ const {corridors,carriageway,lane}=await library('../urban/carriageways/plan.ts'
 const {spec}=await library('../urban/fleet/schedule.ts')
 const {interchanges,location}=await library('mobility/interchanges.ts')
 const {blockPlan,mouth,relative}=await library('mobility/doorways.ts')
-const {bank,promenade,rail,divider,footway,seam,abutment}=await library('mobility/passage.ts')
+const {crossLink}=await library('mobility/footsteps.ts')
+const {bank,promenade,rail,divider,footway,seam,abutment,galleryPath,rackCentre,rackHalfGauge,rackHead}
+  =await library('mobility/passage.ts')
 const {dot,cross,sub}=await library('../vessel/geometry.ts')
 const themes=(process.env.THEMES??'alpine,badlands,ice').split(',')
 const details=[...(process.env.DETAIL??'012')].map(Number)
@@ -166,6 +168,16 @@ function stock(theme,fail,totals){
       const data=triangles(g,label,fail)
       totals.triangles+=data.length
       if(!cut&&paved&&lod)noses(data,label,fail)
+      if(mode===2){
+        const crowns=data.filter(({vertices:v,n})=>n[1]<0&&v.every(p=>Math.abs(p[1]-rackHead)<eps))
+        for(const side of sides)for(const offset of sides){
+          const x=side*rackCentre(width)+offset*rackHalfGauge
+          const expected=.13*(cut?50-cut*50*x/width:100)
+          const actual=crowns.reduce((sum,{vertices:p})=>
+            sum+area(clip(clip(p,v=>v[0]-x+.065),v=>x+.065-v[0])),0)
+          if(Math.abs(actual-expected)>1e-5)fail('rack crown',label,cut,fmt([x,actual,expected]))
+        }
+      }
       const bands=paved?[[-rail,-promenade],[-divider,divider],[promenade,rail]]:
         road?[[-4,4]]:[[-half,half]]
       const floor=data.filter(({vertices:v})=>v.every(p=>Math.abs(p[1])<eps))
@@ -183,10 +195,10 @@ function stock(theme,fail,totals){
       // Project every exposed face onto the deck. For the extruded
       // walls a constant-X rail envelope clipped to its actual gusset
       // gives a continuous conservative test over the complete span.
-      const bounds=new Map()
+      const bounds=new Map(),floorLimit=mode===2?.001:.047
       for(const {vertices:p} of data){
-        if(p.every(q=>q[1]<.047)||p.every(q=>q[1]>head))continue
-        const band=clip(clip(p,q=>q[1]-.047),q=>head-q[1])
+        if(p.every(q=>q[1]<floorLimit)||p.every(q=>q[1]>head))continue
+        const band=clip(clip(p,q=>q[1]-floorLimit),q=>head-q[1])
         if(!band.length)continue
         for(const q of band){
           const x=q[0]
@@ -246,11 +258,12 @@ function fixtures(city,network,theme,fail,totals){
     }
   }
   const endpoints=walks.map(row=>[byWard.get(planId(row[0],row[2])),byWard.get(planId(row[3],row[5]))])
-  const ties=walks.map(()=>[new Map(),new Map()])
+  const ties=walks.map(()=>[new Map(),new Map()]),registered=[]
   for(const [i,links] of network.links.entries()){
     const w=wards[i]
     if(!links.length)continue
     const block=rooms?blockPlan(city,i,furnish(w,city,kit),half*2):undefined
+    if(block)registered[i]={ward:i,w,sills:block.sills}
     for(const link of links){
       const k=link.walk
       if(k<0)continue
@@ -273,12 +286,24 @@ function fixtures(city,network,theme,fail,totals){
           fail('routing mismatch',k,i,side)
         if(side===-1&&room>=0&&expected?.room>=0&&room!==expected.room)
           fail('separate banks',k,i,room,expected.room)
+        if(mode===2&&block){
+          // The waiting bar is on the level ward paving. Both rack pairs
+          // have to be reachable without detouring through the rail bed.
+          const other=mouth(city,link.to,link),to=wards[link.to]
+          const forward=galleryPath(w,to,q,other,row[6],true)
+          const reverse=galleryPath(to,w,other,q,row[6],true)
+          for(const tip of [forward[0],reverse[2]]){
+            const [l,r]=relative(w,tip),wait=[inset[0]+l-x,inset[1]+r-z]
+            if(block.area.room(wait)!==room||!block.area.clear(inset,wait))
+              fail('waiting room',k,i,fmt(inset),fmt(wait))
+          }
+        }
         totals.wardTies++
         ties[k][index].set(side,{q,p})
       }
     }
   }
-  return {endpoints,ties}
+  return {endpoints,ties,registered}
 }
 
 function motorSurvey(city,masks){
@@ -319,7 +344,7 @@ function vehiclePaths(city,blocks,p,q){
 
 function audit(file,city,theme){
   const totals={bridges:0,skew:0,protected:0,wardTies:0,checks:0,active:0,profiles:0,
-    samples:0,triangles:0,proxyUnder:0}
+    samples:0,triangles:0,proxyUnder:0,routed:0,railSeats:0}
   const counts=new Map(),ranges=new Map()
   const failures=[]
   function fail(kind,...args){
@@ -334,7 +359,7 @@ function audit(file,city,theme){
   const {walks,wards}=city
   const axes=new Float32Array(walks.length*4),masks=sills(city,axes)
   const network=interchanges(city)
-  const {endpoints,ties}=fixtures(city,network,theme,fail,totals)
+  const {endpoints,ties,registered}=fixtures(city,network,theme,fail,totals)
   const cars=motorSurvey(city,masks)
   const mesh=stock(theme,fail,totals)
   const summary=new Map()
@@ -378,7 +403,7 @@ function audit(file,city,theme){
           const d=grade(first,second,width,v)
           const gap=Math.abs(d-v[1])
           measure('walking grade '+mode,gap,k,true)
-          if(!(gap<.05)&&mode!==2)fail('walking step',k,label,side,fmt(v),d)
+          if(!(gap<.05))fail('walking step',k,label,side,fmt(v),d)
         }
       }
     }
@@ -491,8 +516,49 @@ function audit(file,city,theme){
         match('side splice',k,mid,at(second??first,s*bank,t))
         paths.push([s,[left?.p??a,a,mid,b,right?.p??b]])
       }
-    }else if(mode!==0){
-      paths.push([1,[ties[k][0].get(1)?.p??p,p,q,ties[k][1].get(1)?.p??q]])
+      if(rooms&&ids.every(i=>registered[i])){
+        for(const j of [0,1]){
+          const link=network.links[ids[j]].find(l=>l.walk===k)
+          if(!link)continue
+          const trip=crossLink(city,registered[ids[j]],registered[ids[1-j]],link)
+          const leg=trip?.[0]
+          if(!leg||leg.mode!=='bridge'||leg.path.length!==5){
+            fail('missing routed crossing',k,j)
+            continue
+          }
+          const error=Math.min(...paths.map(([,path])=>
+            Math.max(...leg.path.map((p,i)=>dist(p,path[j?4-i:i])))))
+          if(!(error<tol))fail('reversed crossing',k,j,error,leg.path.map(fmt))
+          totals.routed++
+        }
+      }
+    }else if(mode!==0&&ids.every(i=>wards[i])){
+      const [a,b]=ids.map(i=>wards[i])
+      const gallery=galleryPath(a,b,p,q,width)
+      match('gallery splice',k,gallery[1],at(first,0,0))
+      match('gallery splice',k,gallery[1],at(second??first,0,0))
+      paths.push([1,[ties[k][0].get(1)?.p??p,...gallery,ties[k][1].get(1)?.p??q]])
+      for(const j of [0,1]){
+        const from=ids[j],to=ids[1-j]
+        const link=network.links[from].find(l=>l.walk===k)
+        if(!link||!rooms)continue
+        const trip=crossLink(city,registered[from],registered[to],link)
+        const ride=trip?.find(l=>l.mode===(mode===1?'bridge':'rack'))
+        if(ride?.path.length!==5){fail('gallery route',k,j);continue}
+        if(mode===1){
+          match('gallery line',k,ride.path[2],gallery[1])
+        }else{
+          const side=j?1:-1,x=side*rackCentre(width)
+          const z=-50*x/width,last=second??first
+          match('boarding',k,ride.path[1],at(j?last:first,x,50*side,rackHead))
+          match('rack splice',k,ride.path[2],at(first,x,z,rackHead))
+          match('rack splice',k,ride.path[2],at(last,x,z,rackHead))
+          match('alighting',k,ride.path[3],at(j?first:last,x,-50*side,rackHead))
+          if(ride.wait!==18)fail('lost dwell',k,j)
+          totals.railSeats+=2
+        }
+        totals.routed++
+      }
     }
     geometry(k,mode,width,false,false,first,second,p,q,paths,lanes)
   }

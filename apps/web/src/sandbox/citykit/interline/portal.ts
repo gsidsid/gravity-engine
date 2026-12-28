@@ -11,7 +11,10 @@ import { island, transfer } from './portalRail'
 export function portal(g:Works,theme:PortTheme,detail:number,depth:number){
   const d=yard(g,theme,detail)
   drop(d,depth)
-  transfer(d)
-  island(d)
+  // The covered tracks and boarding strips are protected from snowfall.
+  g.heatedFloor(()=>{
+    transfer(d)
+    island(d)
+  })
   crown(d)
 }

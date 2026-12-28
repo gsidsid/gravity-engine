@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { divider, promenade, rail, footway } from '../../citykit/mobility/passage'
+import { divider, promenade, rail, footway, rackCentre, rackHalfGauge, rackHead } from '../../citykit/mobility/passage'
 import type { Coating, V } from '../../vessel/geometry'
 
 // The roof pitch, reveal depth and sill line are part of the building code
@@ -300,6 +300,42 @@ function fins(g: Works, s: Section, detail: boolean) {
     }
 }
 
+// Leave a central service walk between the rack drives. Lay the warning
+// inlay in the slab itself. The track feet sit just beyond the inlay.
+function serviceStrip(w: number): Fold[] {
+  const stop = rackCentre(w) - rackHalfGauge - .16
+  return [
+    [0, 0, platform], [stop - .32, 0, edge], [stop - .266, 0, warning],
+    [stop - .084, 0, rubber], [stop, 0, asphalt],
+  ]
+}
+
+function racks(g: Works, s: Section, detail: boolean) {
+  const centre = rackCentre(s.w)
+  function close(points: Point[], m: Coating) {
+    for (const hand of [-1, 1]) for (const end of [-1, 1])
+      g.g.face(points.map(([x,y]): V => [hand*x,y,50*end]),m,[0,0,end])
+  }
+  for (const offset of [-rackHalfGauge, rackHalfGauge]) {
+    const x = centre + offset
+    roll(g, [
+      [x - .16, 0, web], [x - .065, .095, s.frame],
+      [x - .065, rackHead, edge], [x + .065, rackHead, s.frame],
+      [x + .065, .095, web], [x + .16, 0],
+    ])
+    close([[x-.16,0],[x-.065,.095],[x+.065,.095],[x+.16,0]],web)
+    close([[x-.065,.095],[x-.065,rackHead],[x+.065,rackHead],[x+.065,.095]],s.frame)
+  }
+  // The toothed rack seats between the wheel rails, below their crowns.
+  roll(g, [
+    [centre-.158,0,s.frame], [centre-.114,.079,web],
+    [centre+.114,.079,s.frame], [centre+.158,0],
+  ])
+  close([[centre-.158,0],[centre-.114,.079],[centre+.114,.079],[centre+.158,0]],web)
+  if (detail) for (const side of [-1, 1]) for (let j=0; j<160; j++)
+    g.g.box(edge,[side*centre,.101,(j+.5)*.625-50],[.188,.076,.233])
+}
+
 export function gallery(g: Works, s: Section, detail: boolean) {
   const { w, skin, frame, trim, pane, line, glow, base, lintel, step, crown, lip, kind } = s
   const incline = kind === 2
@@ -308,9 +344,11 @@ export function gallery(g: Works, s: Section, detail: boolean) {
     glass = w - 0.29 - lip,
     eave = w - step
   const slab: Fold[] = [
-    [0, 0, platform],
-    [inner - 0.46, 0, line],
-    [inner - 0.33, 0, platform],
+    ...(incline ? serviceStrip(w) : [
+      [0, 0, platform],
+      [inner - 0.46, 0, line],
+      [inner - 0.33, 0, platform],
+    ] as Fold[]),
     [w, 0, frame],
     [w, -0.39, skin],
     [w - 1, incline ? -0.78 : -0.96, frame],
@@ -380,21 +418,7 @@ export function gallery(g: Works, s: Section, detail: boolean) {
     frame,
   )
 
-  if (incline) {
-    // Twin rackways and a central service walk. Flanges carry an exposed
-    // polished head and share a foot with the traction return channel.
-    for (const offset of [-0.79, 0.79]) {
-      const x = w * 0.43 + offset
-      roll(g, [
-        [x - 0.16, 0, web],
-        [x - 0.065, 0.095, frame],
-        [x - 0.065, 0.205, edge],
-        [x + 0.065, 0.205, frame],
-        [x + 0.065, 0.095, web],
-        [x + 0.16, 0],
-      ])
-    }
-  }
+  if (incline) racks(g, s, detail)
   if (detail) {
     for (const side of [-1, 1]) {
       const x = side * (inner - 0.104),
@@ -457,10 +481,11 @@ export function silhouette(g: Works, s: Section) {
       kind === 2 ? 7.5 : 0,
     )
     roll(g, [
-      [0, 0, platform],
+      ...(kind === 2 ? serviceStrip(w) : [[0, 0, platform]] as Fold[]),
       [w, 0, frame],
       [w, -0.52, web],
       [0, -0.52],
     ])
+    if (kind === 2) racks(g, s, false)
   }
 }

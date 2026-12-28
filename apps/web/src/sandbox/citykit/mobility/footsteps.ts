@@ -3,7 +3,7 @@ import { centre, head, line } from '../../urban/viaducts/cableway.ts'
 import { connections } from '../connectors/survey.ts'
 import { location, type Link, type Position } from './interchanges.ts'
 import { mouth, type Block, type Landing } from './doorways.ts'
-import { seam } from './passage.ts'
+import { galleryPath, seam } from './passage.ts'
 import type { Mode } from './metro'
 
 /** The coordinate frame is the same one as capitalBoxes, in metres
@@ -84,11 +84,17 @@ export function crossLink(city:Capital,from:Block,to:Block,link:Link):Leg[]|unde
       const mid=seam([x,y,z],[u,h,v],backwards?b:a,backwards?a:b,1)
       add('bridge',[start,a,mid,b,end])
     }else if(mode===1){
-      add('bridge',[start,a,b,end])
+      add('bridge',[start,...galleryPath(from.w,to.w,a,b,row[6]),end])
     }else if(mode===2){
-      add('walk',[start,a])
-      add('rack',[a,b],3.2,18)
-      add('walk',[b,end])
+      // Change lanes on the level promenade behind the track ends.
+      // The inclined part remains a ride on the outbound rack, with
+      // the 205 mm boarding step taken during the station dwell.
+      const [first,mid,last]=galleryPath(from.w,to.w,a,b,row[6],true)
+      const near:Position=[first[0],a[1],first[2]]
+      const far:Position=[last[0],b[1],last[2]]
+      add('walk',[start,[start[0]+near[0]-a[0],start[1],start[2]+near[2]-a[2]],near])
+      add('rack',[near,first,mid,last,far],3.2,18)
+      add('walk',[far,[end[0]+far[0]-b[0],end[1],end[2]+far[2]-b[2]],end])
     }else if(mode===3){
       const run=Math.hypot(u-x,v-z)
       const f=Math.abs(y-h)>280?Math.min(.5,10/run):.5

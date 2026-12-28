@@ -1,4 +1,4 @@
-name: Capital rotors study
+name: Capital conveyors study
 on:
   workflow_dispatch:
 permissions:
@@ -45,11 +45,12 @@ jobs:
           run-id: 52186002469
           name: aerodrome-${{ matrix.mission }}
           path: aerodrome
-      - name: Air
+      - name: Anchors
         if: success() || failure()
         shell: bash
         run: |
-          SAVE=1 node tools/capital/dispatch/roofTaxi.mjs aerodrome/live.json aerodrome/alternate.json >taxi.txt 2>&1;tail -3 taxi.txt
+          node apps/web/src/sandbox/citykit/harbours/survey.mjs --write |tee bearings.txt
+          cp apps/web/src/sandbox/urban/admiralty/anchorages.json seats.json
       - name: Service
         if: success() || failure()
         shell: bash
@@ -58,6 +59,22 @@ jobs:
           node tools/capital/harbours/smith.mjs port "$name" > manufacture.txt 2>&1 || echo review-fit
           node tools/capital/harbours/junctions.mjs "$name" primary > joints.txt 2>&1 || echo review-joints
           node tools/capital/dispatch/airberths.mjs "$name" >airberths.txt 2>&1 || tail -12 airberths.txt
+      - name: Bridges
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name STRICT=0 node tools/capital/dispatch/footway.mjs aerodrome/live.json aerodrome/alternate.json >footway.txt 2>&1;tail -2 footway.txt
+      - name: Trains
+        if: success() || failure()
+        shell: bash
+        run: |
+          STRICT=0 node tools/capital/dispatch/railfleet.mjs aerodrome/live.json aerodrome/alternate.json >railfleet.txt 2>&1;tail -3 railfleet.txt
+      - name: Trips
+        if: success() || failure()
+        shell: bash
+        run: |
+          SAVE=1 node tools/capital/dispatch/commute.mjs aerodrome/live.json aerodrome/alternate.json >trips.txt 2>&1;tail -3 trips.txt
       - name: Web
         if: success() || failure()
         shell: bash
@@ -66,9 +83,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: rotors-${{ matrix.mission }}
+          name: conveyors-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *taxi*.json
-            *Taxi*.json
+            seats.json
+            *-trip.json

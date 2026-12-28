@@ -14,7 +14,7 @@ export function stationFrame(g:Works,x:number,y:number,z:number):Works {
   const t:typeof g.g=Object.create(g.g)
   t.face=(p,m,n,ns,tag)=>g.g.face(p.map(point),m,n,ns,tag)
   t.vertex=(p,n,m,u,v)=>g.g.vertex(point(p),n,m,u,v)
-  const frame:Works=Object.create(g,{g:{value:t}})
+  const frame:Works=Object.create(g,{g:{value:t},heatedFloor:{value:g.heatedFloor.bind(g)}})
   frame.sheet=(id,tint,p,n,row)=>g.sheet(id,tint,p.map(point),n,row)
   frame.lamp=(p,...rest)=>g.lamp(point(p),...rest)
   return frame
@@ -65,7 +65,9 @@ export function airportExpress(book:Book,theme:PortTheme) {
     head.push(interval(shield,end,edge-14.98,edge+14.98,y-2,y+10))
   }
   book('P1 city transfer',head,d=>{
-    for(const a of [32,96])interline(stationFrame(d.g,shield+a,y,z),theme,d.lod,4)
+    d.g.heatedFloor(()=>{
+      for(const a of [32,96])interline(stationFrame(d.g,shield+a,y,z),theme,d.lod,4)
+    })
     portal(stationFrame(d.g,shield,y,z),theme,d.lod,depth)
   })
 }

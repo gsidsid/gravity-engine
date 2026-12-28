@@ -2,7 +2,7 @@ import type { PortTheme } from '../../../berths/reserve'
 import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works'
 import { beacon, cast, intake, legend, pad, slab, weld } from '../../fabric/armour'
 import { interval, type Volume } from '../plan'
-import { paint } from '../sill'
+import { concourse, publicSurfaces } from './concourse'
 import { returnWall } from '../reveal'
 import { gallery } from '../lofts/fabric'
 import { lights } from '../rangespan/joinery'
@@ -18,11 +18,11 @@ const stations={
 // The older departure gallery and its metro lifts stay in place. The
 // boarding hall keys into the forward wall, above the next train level.
 export function hallSurvey(theme:PortTheme,pads:LocalPad[]) {
-  const {x,y}=pads[1], edge=threshold[theme], n=pads[2].x-x+74
-  const bounds:Volume[]=[interval(x-n,x+n,edge-85,edge,y-35,y+50)]
+  const x=pads[1].x, edge=threshold[theme], n=pads[2].x-x+74
+  const bounds:Volume[]=publicSurfaces(pads,edge,n)
   const {hinges,back}=stations[theme]
   for(const q of hinges)
-    bounds.push(interval(q-32,q+32,back,edge-49,y-26,y+22))
+    bounds.push(interval(q-32,q+32,back,edge-49,pads[1].y-26,pads[1].y+22))
   if(theme==='badlands')bounds.push(interval(1404,1824,-720,-672,55,106))
   return bounds
 }
@@ -153,13 +153,12 @@ export function terminal(d:Yard,pads:LocalPad[]) {
   if(d.dry)crossingEast(d)
   pad(d,x,edge-42,span-18,80,y-34,y-16,9.61,d.spine,1.74)
   pad(d,x,edge-39,span,77,y-19,y-6,7.72,d.service,1.02)
-  pad(d,x,edge-40,span-7,80,y-9,y,6,d.lip)
-  pad(d,x,edge-44.25,span-12,68.5,y-.94,y+28,8.53,d.spine,1.26)
+  d.g.heatedFloor(()=>pad(d,x,edge-40,span-7,80,y-9,y,6,d.lip))
+  concourse(d,pads,edge,span)
   pad(d,x,edge-43,span-1,78,y+27.2,y+32.21,9.71,d.hull,.91)
   for(const [i,p] of pads.entries()) {
     vestibule(d,p,i,edge-10)
     plant(d,p,edge,i)
-    paint(d,d.dry?d.feature:d.fire,p.x,y+.023,edge-2.16,11.45,1.29)
   }
   for (const s of sides) {
     const a=x+s*(pads[2].x-x)*.5

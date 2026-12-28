@@ -2,7 +2,7 @@ import { type Yard, ink, rib, sides, zinc } from '../../../urban/admiralty/works
 import { metal } from '../../../port/metalwork'
 import { cast, jamb, legend, slab, weld } from '../../fabric/armour'
 import { interval } from '../plan'
-import { returnWall } from '../reveal'
+import { inland, returnWall } from '../reveal'
 import { stationNumber } from '../rangespan/joinery'
 import { paint } from '../sill'
 import type { LocalPad } from './locations'
@@ -10,8 +10,8 @@ import type { LocalPad } from './locations'
 const white=metal.stripe(0xd6d5c2)
 const brass=metal.tactile(0xb08c48)
 const threshold=metal.footway(0x84837d)
-const closed=metal.optic(0xeaa352)
-const open=metal.optic(0x8fd4c7)
+const boarding=metal.optic(0xeaa352)
+const arrivals=metal.optic(0x8fd4c7)
 const mat=metal.elastic(0x2f393a)
 const seam=metal.grate(0x343e40)
 const drain=metal.satin(0x656e70)
@@ -19,32 +19,69 @@ const frost=metal.ceramic(0xb4c4c9)
 
 export function passageSurvey({x,y,z}:LocalPad,start:number) {
   return [
-    interval(x-13,x+13,start-10,z-53,y-9,y+.19),
+    interval(x-13,x+13,start-10,z-53,y-9,y+.18),
     interval(x-12,x+12,start-10,z-55,y+7.4,y+11.2),
     ...sides.map(s=>interval(x+s*9.42-2.52,x+s*9.42+2.52,start-10,z-55,y-.3,y+9.2)),
-    interval(x-14,x+14,start-10,start-3,y-1,y+18),
+    interval(x-14,x+14,start-10,start-3,y+5.08,y+18),
+    ...sides.map(s=>interval(x+s*8.5-5.5,x+s*8.5+5.5,start-10,start-3,y-1,y+8.64)),
   ]
 }
 
-// Public-side pressure doors. Stop strips and glazing sit inside a
-// polished reveal, with a non-lit centre gasket under the opening.
+// The hall slab already runs to the outside edge. Seat one heated
+// tread in its top, with a 38 mm lap onto the outboard walking plate.
+function sill(d:Yard,p:LocalPad,start:number){
+  const {x,y}=p,centre=start-5
+  d.g.heatedFloor(()=>{
+    d.box(threshold,x,y-.009,centre+.019,13.46,.082,10.038)
+    paint(d,d.dry?seam:mat,x,y+.048,centre,5.928,9.949)
+    paint(d,drain,x,y+.058,centre,.286,9.92)
+    paint(d,d.dry?d.feature:d.fire,x,y+.067,start-2.16,11.45,1.29)
+    for(const s of sides){
+      const a=x+s*2.682
+      paint(d,white,a,y+.079,centre,.125,9.88)
+      for(const t of sides){
+        const b=centre-1.02+t*1.548
+        if(s>0)paint(d,drain,x,y+.091,b,.143,1.124)
+        paint(d,brass,x+s*1.442,y+.089,b,2.544,.326)
+        if(d.mid)for(let j=0;j<9;j++)
+          paint(d,ink,x+s*(.289+j*.286),y+.106,b,.085,.254)
+      }
+    }
+  })
+}
+
+// Pressure doors parked in their side pockets. The lower returns of
+// both frames are buried under the tread. The unobstructed opening is
+// 6.12 m across with a second departure board facing the ticket hall.
 function door(d:Yard,p:LocalPad,start:number,i:number) {
   const {x,y}=p,z=start-7.3
   const {box,mid,fine}=d
-  const status=p.occupied ? closed : open
-  slab(d,[x,y+8.31,26.1,16.59,1.97],z-2.41,z+1.42,rib,.58,d.lip)
-  slab(d,[x,y+4.19,13.75,8.69,.78],z+.91,z+1.87,ink,.34)
-  jamb(d,[x,y+4.26,13.24,8.74,.87],z+1.53,1.27,.53,d.alum)
+  const status=p.occupied ? boarding : arrivals
+  const hall=inland(d,2*x,2*z)
+  sill(d,p,start)
+  slab(d,[x,y+11.88,26.1,9.45,[.61,.61,1.97,1.97]],z-2.616,z+1.42,rib,.58,d.lip)
+  jamb(d,[x,y+3.255,14.56,9,.937],start-10,4.336,.615,d.lip)
+  jamb(d,[x,y+3.086,13.24,9.37,.87],z+1.53,1.27,.53,d.alum)
+  box(cast,x,y+7.171,z+1.678,13.63,1.137,1.339,.145)
   for(const s of sides){
-    const q=x+s*2.981
-    slab(d,[q,y+3.87,5.81,7.27,.47],z+1.62,z+2.12,d.service,.14)
-    slab(d,[q,y+4.447,5.29,3.82,.37],z+2.034,z+2.31,d.glass,.11)
-    box(status,q,y+2.03,z+2.14,4.92,.229,.18)
+    const q=x+s*5.07
+    slab(d,[x+s*9.816,y+3.95,6.37,8.51,.372],z-2.651,z+1.31,rib,.31,d.lip)
+    slab(d,[q,y+3.578,3.84,7.234,.19],z+.49,z+2.12,d.service,.147)
+    slab(d,[q,y+4.447,2.754,3.82,.37],z+2.034,z+2.31,d.glass,.11)
+    box(status,q,y+2.03,z+2.14,2.47,.229,.18)
+    box(mat,x+s*3.159,y+3.54,z+1.287,.194,6.82,1.812)
+    slab(hall,[q,y+4.447,2.754,3.82,.37],z-.61,z-.314,d.glass,.087)
+    hall.box(status,q,y+2.03,z-.452,2.47,.229,.189)
     if(!mid)continue
     for(const h of sides) {
-      box(d.lip,q+1.63*h,y+4.41,z+2.34,.245,3.91,.154)
-      if(fine)box(zinc,q+h*1.942,y+1.123,z+2.16,1.41,.31,.28)
+      box(d.lip,q+.733*h,y+4.41,z+2.34,.145,3.91,.154)
+      hall.box(weld,q+.733*h,y+4.41,z-.301,.148,3.91,.149)
+      if(fine)box(zinc,q+h*.818,y+1.123,z+2.16,1.17,.31,.28)
     }
+    // Opposed dogs and the exposed stainless blade of the slide lock.
+    box(zinc,x+s*3.126,y+3.489,z+1.272,.119,6.6,.413)
+    for(const h of [.687,3.406,6.341])
+      box(weld,x+s*3.2,y+h,z+1.293,.257,.286,.764,.048)
     box(weld,x+s*7.68,y+4.292,z+1.63,1.33,7.48,1.62,.18)
     box(ink,x+s*7.68,y+2.19,z+2.42,.87,1.31,.481)
     box(status,x+s*7.68,y+2.39,z+2.669,.612,.537,.177)
@@ -66,9 +103,18 @@ function door(d:Yard,p:LocalPad,start:number,i:number) {
   stationNumber(d,i+1,x+2.736,y+5.963,front,1.112)
   if(mid)legend(d,p.occupied?'BOARD':'ARRIVAL',x-.908,y+5.953,front+.016,5.207,.912,d.fire)
   else box(d.fire,x-.9,y+5.927,front,4.21,.268,.132)
+  slab(hall,[x,y+6.02,9.614,1.413,.24],z-.621,z+.045,ink,.059,weld)
+  stationNumber(hall,i+1,x+2.941,y+6.02,z+.045,1.032)
+  if(mid)legend(hall,p.occupied?'BOARD':'ARRIVAL',x-.975,y+6.021,z+.061,5.641,.939,d.fire)
+  else hall.box(d.fire,x-.9,y+6.02,z+.039,4.105,.271,.116)
+  for(const s of sides){
+    const a=x+s*3.566
+    box(weld,a,y+6.818,z+.792,.196,1.276,.611)
+    if(mid)box(status,x+s*3.351,y+3.18,z+.389,.119,5.433,.277)
+  }
   if(!fine)return
   for(const s of sides) {
-    const a=x+s*1.082
+    const a=x+s*3.463
     box(weld,a,y+1.389,z+2.179,.123,1.12,.178)
     for(const k of sides)
       box(zinc,a,y+1.424+k*.397,z+2.241,.259,.097,.157)
@@ -83,7 +129,7 @@ function walkway(d:Yard,p:LocalPad,start:number,front:number,index:number){
   const len=front-start, a=(front+start)*.5
   const pitch=len/Math.max(4,Math.round(len/(d.ice?4.18:5.54)))
   const count=Math.round(len/pitch)
-  const colour=p.occupied ? closed : open
+  const colour=p.occupied ? boarding : arrivals
   d.g.heatedFloor(()=>{
     d.box(threshold,x,y-.32,a,18.92,.64,len)
     paint(d,d.dry?seam:mat,x,y+.023,a,5.928,len-.082)
@@ -177,8 +223,8 @@ export function passage(d:Yard,p:LocalPad,start:number,index:number) {
   door(d,p,start,index)
   box(cast,x,y-5.82,centre,23.8,5.66,length,.59)
   box(d.spine,x,y-1.99,centre,21.86,3.74,length-.22,.37)
-  // This flush strip starts at the edge of the departure floor and
-  // ends at the edge of the wear plate. None of the three overlap.
+  // The terminal tread laps the first 38 mm of the walking plate.
+  // The visible route strip begins just beyond its front edge.
   walkway(d,p,start,front,index)
   const b=front-2.14, span=b-back, a=(back+b)/2
   box(d.service,x,y+8.51,a,21.27,1.69,span,.58)
