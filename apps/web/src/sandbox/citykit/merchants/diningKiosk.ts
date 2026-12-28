@@ -21,35 +21,114 @@ export function kioskPlan(q:ReturnLight){
   return {ends,d,back,seat:(a+r)/2,width:r-a,door:(l+c)/2,pickup:(r+l)/2,tray:l-r}
 }
 
+// Same transfer module and grip centres, three different service doors.
+// Hoses warm the sill, a cleanable intake catches fine sand and the wet
+// climate cabinet drains condensate into a narrow bottom trough.
 function hatch(b:Bench,x:number,w:number,d:number,trim:Coating){
-  const {t,box,lod,fine,bolt,at,dry,ice}=b
+  const {t,box,pan,lod,fine,bolt,at,dry,ice}=b
   const y=1.242
-  const base=ice?steel:dry?ash:tea
-  box(base,x,.81,d-.239,w-.049,1.615,.421)
+  box(ice?steel:dry?ash:tea,x,.81,d-.239,w-.049,1.615,.421)
   box(soot,x,.121,d-.041,w-.019,.229,.058)
-  box(ice?chalk:dry?elm:olive,x,.498,d-.043,w-.083,.581,.142)
   box(nickel,x,1.641,d-.205,w-.033,.121,.514)
   box(seal,x,y,d-.014,w-.109,.519,.059)
   box(trim,x,y-.079,d+.016,w-.156,.281,.066)
   box(steel,x,y+.013,d+.039,w-.218,.117,.044)
-  // Surveyed grip is still 79.5 mm proud of the glass. Use two separate
-  // guide blocks so the drawer can open without hitting either jamb.
-  b.pan(nickel,x,y,d+.055,w-.297,.064,.049,.017)
-  for(const s of pair){
-    const a=x+s*(w*.5-.128)
-    box(steel,a,.556,d+.018,.045,.339,.043)
-    if(fine)bolt(a,.699,d+.0395,.008)
+  // Both guides are outside the drawer opening.
+  pan(nickel,x,y,d+.055,w-.297,.064,.049,.017)
+  const n=fine?12:7
+  if(ice){
+    pan(tea,x,.587,d-.038,w-.081,.831,.121,.088)
+    box(seal,x,.611,d+.017,w-.119,.494,.062)
+    box(zinc,x,.601,d+.046,w-.175,.329,.011)
+    // Compact antifreeze return. Its saddles bolt through the
+    // backing plate and stop clear of the extraction latch above.
+    for(const s of pair){
+      const u=x+s*(w*.5-.169)
+      box(nickel,u,.596,d+.052,.094,.526,.043)
+      t.pipe(brass,at(u,.243,d+.05),at(u,.819,d+.05),.033,n)
+      if(lod)for(const level of [.367,.696])
+        t.pipe(steel,at(u,level,d+.05),at(u,level+.056,d+.05),.039,n)
+      if(fine)bolt(u,.286,d+.084,.011)
+    }
+    const gap=w*.5-.147
+    for(const y0 of [.292,.807])t.pipe(brass,at(x-gap,y0,d+.051),at(x+gap,y0,d+.051),.032,n)
+    box(chalk,x,.935,d+.017,w-.162,.119,.073)
+    box(coal,x,1.438,d+.019,w-.166,.162,.097)
+    box(milk,x-.066,1.436,d+.065,w-.459,.026,.016)
+    box(jade,x+w*.5-.185,1.444,d+.068,.091,.089,.022)
+  }else if(dry){
+    box(ash,x,.611,d-.023,w-.081,.787,.11)
+    box(soot,x,.547,d+.023,w-.162,.498,.034)
+    const steps=fine?6:4
+    for(let j=0;j<steps;j++)box(j===1?steel:rust,x,.356+.38*j/(steps-1),d+.049,w-.239,.058,.066)
+    for(const s of pair){
+      const u=x+s*(w*.5-.114)
+      box(brass,u,.533,d+.038,.054,.594,.069)
+      if(lod)for(const y0 of [.329,.731])bolt(u,y0,d+.0725,.012)
+    }
+    box(trim,x,.909,d+.036,w-.118,.135,.068)
+    box(chalk,x-.137,.926,d+.071,.268,.071,.009)
+    box(coal,x,1.449,d+.028,w-.133,.126,.047)
+    for(const s of pair){
+      const u=x+s*.258
+      t.pipe(brass,at(u,1.443,d+.019),at(u,1.443,d+.066),.054,n)
+      t.pipe(s===1?warm:seal,at(u,1.443,d+.062),at(u,1.443,d+.073),.029,n)
+    }
+    b.wear(x,.961,d+.07,w-.22,.026,8,1.744)
+    if(lod)b.wear(x,1.686,d+.052,w-.216,.017,6,1.995)
+  }else{
+    box(olive,x,.583,d-.043,w-.088,.807,.139)
+    box(tea,x,.679,d+.031,w-.159,.484,.041)
+    box(elm,x,.353,d+.021,w-.053,.142,.092)
+    box(soot,x,.358,d+.056,w-.157,.083,.051)
+    box(nickel,x,.318,d+.064,w-.109,.039,.047)
+    if(lod)for(const s of pair){
+      const u=x+s*(w*.5-.158)
+      box(brass,u,.667,d+.048,.087,.392,.041)
+      bolt(u,.809,d+.0685,.011)
+    }
+    box(coal,x,y+.186,d+.019,w-.197,.127,.039)
+    box(chalk,x-.042,1.424,d+.042,.293,.061,.029)
+    t.pipe(brass,at(x+.26,1.422,d+.029),at(x+.26,1.422,d+.054),.059,n)
+    t.pipe(warm,at(x+.26,1.422,d+.051),at(x+.26,1.422,d+.069),.031,n)
+    if(fine)for(let i=0;i<4;i++)box(soot,x-.132+i*.026,1.426,d+.058,.008,.027,.009)
   }
-  box(coal,x,y+.164,d+.016,w-.177,.154,.029)
-  t.pipe(zinc,at(x-.178,y+.166,d+.018),at(x-.178,y+.166,d+.048),.071,lod?14:7)
-  t.pipe(ice?milk:warm,at(x-.178,y+.166,d+.043),at(x-.178,y+.166,d+.052),.046,lod?13:6)
-  box(dry?brass:zinc,x+.093,y+.155,d+.038,.229,.057,.024)
-  box(seal,x+.093,y+.151,d+.052,.197,.017,.012)
-  if(lod){
-    box(chalk,x+.077,y+.126,d+.059,.091,.055,.012)
-    if(fine)for(let i=0;i<4;i++)box(soot,x+.054+i*.014,y+.128,d+.065,.006,.021,.006)
-    for(let i=-2;i<=2;i++)box(seal,x+i*.071,.358,d+.029,.039,.131,.021)
-    b.wear(x,1.686,d+.052,w-.216,.017,6,1.995)
+}
+
+// All blades and heat exchangers are on the dry side of the existing
+// film. The visible shutter head can be removed from inside the stall.
+function screen(b:Bench,x:number,w:number,d:number,h:number,i:number){
+  const {t,box,lod,ice,dry,fine,at}=b
+  if(ice){
+    // Thermally broken casing above each heater, vertical inlet down
+    // one side of the dining bay next to the pickup hatch.
+    box(tea,x,h-.228,d-.117,w-.11,.151,.151)
+    box(nickel,x,h-.253,d-.057,w-.172,.047,.053)
+    if(i===0){
+      const u=x+w*.5-.135
+      box(coal,u,1.544,d-.084,.129,2.51,.092)
+      box(chalk,u,1.559,d-.043,.068,2.438,.044)
+      if(lod)for(const y of [.535,2.446])box(zinc,u,y,d-.027,.141,.117,.033)
+    }
+    if(lod)for(const s of pair)box(steel,x+s*(w*.5-.125),h-.232,d-.047,.074,.16,.041)
+  }else if(dry){
+    const reach=i===0?.531:i===1?.46:.318
+    for(const s of pair)box(ash,x+s*(w*.5-.079),h-reach*.5,d-.092,.067,reach+.035,.109)
+    const count=i===2?2:fine?5:3
+    for(let j=0;j<count;j++)
+      box(j===0?brass:elm,x,h-.229-(reach-.229)*j/(count-1),d-.106,w-.084,.043,.153)
+    if(i===0)box(coal,x,h-reach-.011,d-.051,w-.104,.064,.048)
+  }else{
+    const leg=i===0?.496:.289
+    box(tea,x,h-leg,d-.044,w-.068,.043,.064)
+    const n=i===0?5:i===1?3:4
+    for(let j=1;j<n;j++)box(elm,x+w*(j/n-.5),h-leg*.51,d-.042,.035,leg+.017,.052)
+    if(i===0&&lod){
+      for(const a of pair){
+        const u=x+a*(w*.5-.11)
+        t.beam(steel,at(u,h-leg,d-.056),at(u-a*(w/n-.11),h-leg+w/n-.11,d-.056),.028,.033)
+      }
+    }
   }
 }
 
@@ -96,13 +175,22 @@ export function diningKiosk(g:Works,theme:PortTheme,lod:number,q:ReturnLight,tri
     const v=(ends[j+1]+x)*.5,w=ends[j+1]-x
     box(steel,v,top+(j===2?.007:-.016),d-.028,w-.063,.077,.186)
     box(soot,v,top-.102,d-.125,w-.066,.127,.169)
-    box(warm,v,top-.163,d-.098,w-.194,.032,.073)
+    box(warm,v,top-.163,d-.206,w-.194,.032,.073)
+    screen(b,v,w,d,top,j)
     const low=paneBottom(q,j)
     if(j===1)hatch(b,pickup,tray,d,trim)
     else if(j===0){
       box(ice?tea:dry?clay:elm,v,.144,d-.063,w-.048,.271,.166)
-      box(nickel,v,low-.024,d-.032,w-.01,.072,.178)
-      if(lod)box(soot,v,.082,d+.02,w-.205,.099,.017)
+      box(ice?nickel:dry?brass:tea,v,low-.024,d-.032,w-.01,.072,.178)
+      if(ice){
+        box(steel,v,.118,d+.017,w-.113,.19,.056)
+        for(const sign of pair)box(seal,v,.113+.035*sign,d+.044,w-.224,.026,.019)
+      }else if(dry){
+        box(ash,v,.134,d+.021,w-.164,.114,.052)
+        box(chalk,v,.131,d+.046,w-.374,.043,.013)
+        if(fine)b.wear(v,.146,d+.0525,w-.454,.017,7,1.71)
+      }else if(lod)for(const sign of pair)
+        box(tea,v+sign*.236*w,.124,d+.024,w*.427,.149,.072)
     }else{
       box(coal,v,low-.073,d-.143,w-.022,.184,.338)
       box(steel,v,low-.029,d+.019,w-.047,.082,.091)
@@ -111,13 +199,23 @@ export function diningKiosk(g:Works,theme:PortTheme,lod:number,q:ReturnLight,tri
   }
   // The rightmost bay is deliberately open up to the transom. Leave the
   // original door width in the clear, including at the low-detail draw.
-  box(nickel,door,.024,d-.177,ends[3]-ends[2]-.119,.027,.438)
+  const entry=ends[3]-ends[2]
+  const inset=ice?.438:dry?.312:.249
+  box(dry?ash:ice?zinc:nickel,door,.024,d-inset*.5,entry-.119,.027,inset+.109)
+  if(lod)for(let i=0;i<(ice?5:2);i++)box(ice?seal:brass,door,.037,d-.057-.062*i,entry-.198,.014,.022)
   for(const s of pair){
-    const u=door+s*((ends[3]-ends[2])*.5-.079)
-    box(frame,u,1.181,d-.117,.069,2.36,.158)
-    if(lod){
-      box(steel,u,.984,d-.209,.061,.622,.049)
-      box(s===-1?warm:jade,u,1.842,d-.196,.043,.157,.021)
+    const u=door+s*(entry*.5-.079)
+    box(frame,u,1.181,d-inset*.5,.091,2.36,inset+.031)
+    if(ice){
+      box(tea,u,1.202,d-.368,.116,2.367,.139)
+      box(milk,u-s*.05,1.378,d-.362,.031,1.297,.053)
+    }else if(dry){
+      box(brass,u,.641,d-.083,.099,1.232,.165)
+      box(ash,u,1.554,d-.176,.114,.562,.201)
+      if(lod)t.pipe(steel,at(u,1.426,d-.276),at(u,1.426,d-.319),.053,9)
+    }else if(lod){
+      box(steel,u,.984,d-.209,.084,.622,.049)
+      box(s===-1?warm:jade,u,1.842,d-.248,.043,.157,.052)
     }
   }
   indoors(g,()=>{

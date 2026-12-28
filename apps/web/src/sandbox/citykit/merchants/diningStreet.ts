@@ -6,90 +6,12 @@ import { arcade } from './arcade'
 import { merchant } from './shops'
 import { diningRoom, type DiningRoom } from './diningPlan'
 import { kitchen } from './diningKitchen'
+import { streetWindows } from './diningJoinery'
 import { plenum, stations, waitingBench } from './diningStations'
 import {
-  ash, bar, brass, chalk, clay, coal, elm, flax, floor, jade, milk, nickel, olive,
+  ash, bar, brass, chalk, clay, coal, elm, flax, floor, nickel,
   pendant, rust, steel, table, tea, warm,
 } from './diningRoom'
-
-function windows(b:Bench,p:DiningRoom){
-  const {box,lod,ice,dry,fine,bolt}=b
-  const {side:s,panes,depth:d,scheme}=p
-  const frame=ice?steel:dry?clay:scheme===1?coal:ash
-  const ledge=ice?nickel:dry?elm:brass
-  const face=ice?jade:dry?flax:scheme===2?elm:olive
-  // Each lite is individually replaceable. Register the rebate to the
-  // optical edge and run the lower leg through the insulated curb.
-  for(const [i,leaf] of panes.entries()){
-    const {x,top,bottom,width}=leaf
-    const u=s*x
-    if(i!==1){
-      box(face,u,bottom*.5+.003,d-.078,width+.049,bottom+.005,.223)
-      box(soot,u,.076,d+.024,width-.013,.111,.049)
-      box(ledge,u,bottom-.035,d-.015,width+.031,.084,.228)
-      if(fine){
-        box(seal,u,bottom-.081,d+.043,width-.042,.013,.076)
-        if(ice)box(zinc,u,.156,d+.024,width-.161,.037,.048)
-      }
-    }else{
-      box(steel,u,2.361,d-.024,width+.053,.174,.229)
-      box(soot,u,2.339,d+.069,width-.097,.088,.062)
-      box(warm,u,2.339,d+.101,.297,.028,.011)
-    }
-    box(frame,u,top+.058,d-.034,width+.035,.133,.172)
-    box(coal,u,(top+3.304)*.5,d-.123,width+.052,3.261-top,.196)
-    if(i>=2){
-      if(ice||i===panes.length-1){
-        box(ledge,u,top+.201,d-.017,width-.076,.161,.165)
-        if(lod)for(let j=-1;j<=1;j++)box(soot,u,top+.201+j*.038,d+.069,width-.155,.018,.021)
-      }else if(dry){
-        for(let j=0;j<3;j++)box(j===0?ash:elm,u,top+.026+j*.079,d+.018,width-.021,.034,.191)
-      }
-    }
-    if(!lod)continue
-    for(const k of pair){
-      const v=top-.012-(top-bottom-.026)*(k===1?1:0)
-      box(seal,u,v,d,width+.023,.027,.063)
-    }
-    if(fine&&i!==1&&width>1.131){
-      const n=Math.max(2,Math.floor(width/.56))
-      for(let j=0;j<n;j++)bolt(u+width*((j+.5)/n-.5),bottom-.033,d+.099,.009)
-    }
-  }
-  for(let i=0;i<=panes.length;i++){
-    const a=i?panes[i-1].x+panes[i-1].panel.span*.5+.019:p.start
-    const u=s*a,heavy=i===0||i===1||i===2||i===panes.length
-    const width=heavy?.158:ice?.133:dry?.094:.083
-    box(frame,u,1.569,d, width,3.132,heavy?.189:.119)
-    if(!lod)continue
-    box(heavy?ledge:seal,u,1.563,d+(heavy?.091:.054),width*.58,3.044,.048)
-    if(fine&&heavy)for(const v of [.267,2.786])bolt(u,v,d+.115,.011)
-  }
-  indoors(b.g,()=>entrance(b,p))
-}
-
-function entrance(b:Bench,p:DiningRoom){
-  const {box,ice,dry,lod,t,at}=b
-  const {depth:d,door,side:s,scheme}=p
-  const doorX=s*door
-  const frame=ice?steel:dry?clay:scheme===1?coal:ash
-  const ledge=ice?nickel:dry?elm:brass
-  // The glazed vestibule is held open. Fold each sliding leaf into its
-  // pocket; neither the threshold plate nor a jamb crosses the path.
-  box(nickel,doorX,.024,d-.116,1.437,.03,.436)
-  for(const k of pair){
-    const u=doorX+.783*k
-    box(steel,u,1.193,d-.129,.107,2.381,.11)
-    box(frame,u,1.093,d-.188,.081,.702,.089)
-    if(lod){
-      // A clear knuckle behind each grip, with both standoffs returning
-      // through the channel rather than burying the pull in the cassette.
-      t.pipe(ledge,at(u,.861,d-.298),at(u,1.334,d-.298),.018,9)
-      for(const h of [.885,1.311])t.pipe(steel,at(u,h,d-.299),at(u,h,d-.209),.017,8)
-      box(k===1?warm:milk,u,2.106,d+.116,.039,.134,.027)
-    }
-  }
-}
 
 // Recessed crockery wash. Rail, caddy and utensil rinsing head form
 // one assembly behind the short end of an open kitchen, under its vent.
@@ -130,7 +52,7 @@ export function roomDrawing(b:Bench,p:DiningRoom){
     box(coal,u,1.603,d*.468,.171,3.189,d*.973)
     if(lod)box(ice?steel:dry?elm:flax,u,1.597,d*.533,.226,3.059,d*.866)
   }
-  windows(b,p)
+  streetWindows(b,p)
   indoors(b.g,()=>{
     kitchen(b,s*p.galley,scheme,height,2.506,p.word)
     if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
@@ -154,7 +76,7 @@ export function roomDrawing(b:Bench,p:DiningRoom){
     if(end-p.outer>5.667){
       // A sideboard behind the reeded pane leaves a turning space at
       // the last table and clean linen storage beside the hand basin.
-      const last=p.panes[p.panes.length-1]
+      const last=p.panes[p.bays-1]
       if(seats[seats.length-1].x!==last.x){
         const x=s*last.x
         box(rust,x,.464,d-.454,last.width-.256,.914,.622)
