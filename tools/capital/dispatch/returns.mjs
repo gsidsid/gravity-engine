@@ -8,6 +8,7 @@ const {pavilions}=await library('../urban/promenade/pavilions.ts')
 const {cityKit}=await library()
 const {serviceCase}=await library('tenants/returns.ts')
 const {packLights}=await library('tenants/returnsFilm.ts')
+const {paneBottom}=await library('tenants/returnsPlan.ts')
 const {metal}=await library('../port/metalwork.ts')
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const name=p=>p.method+' ['+p.low.map((v,i)=>.5*(v+p.high[i])).map(v=>v.toFixed(3)).join(',')+']'
@@ -45,9 +46,15 @@ function survey(w,q,issues){
   const view=[]
   for(let b=1;b<q.bars.length;b++){
     const samples=[]
+    const bottom=paneBottom(q,b-1)
+    if(b===q.hatch+1){
+      const middle=q.span*(.5-(q.bars[b]+q.bars[b-1])/2)
+      const pull=through(middle,q.sill+.426)
+      if(!(pull<-.051&&pull>-.093))issues.push('inaccessible pickup handle '+pull)
+    }
     for(let i=0;i<11;i++)for(let j=0;j<13;j++){
       const u=q.bars[b-1]+(q.bars[b]-q.bars[b-1])*(.069+.0862*i)
-      samples.push(through((.5-u)*q.span,q.sill+(.069+.0712*j)*(q.head-q.sill)))
+      samples.push(through((.5-u)*q.span,bottom+(.069+.0712*j)*(q.head-bottom)))
     }
     const lo=Math.min(...samples),hi=Math.max(...samples)
     const relief=samples.filter(d=>d<q.liner-q.glass-.012).length/samples.length
@@ -97,7 +104,7 @@ for(const theme of themes){
       const x=p[k]-3217,z=p[k+2]+1222
       const b=Math.floor(k/12)
       const ok=Math.abs(-x*.6+z*.8-uv[k]-q.span*(q.bars[b]-.5)-.019)<.00025&&
-        Math.abs(x*.8+z*.6-q.glass)<.00025&&Math.abs(p[k+1]-487-q.sill-.031-uv[k+1])<.00008&&
+        Math.abs(x*.8+z*.6-q.glass)<.00025&&Math.abs(p[k+1]-487-paneBottom(q,b)-uv[k+1])<.00008&&
         Math.abs(.8*axis[k]+.6*axis[k+2]+1)<1.e-6
       if(!ok)issues.push('glass registration '+k)
     }
@@ -108,3 +115,107 @@ for(const theme of themes){
 }
 console.log({jobs,flagged})
 if(flagged)process.exitCode=1
+
+// Optional hosted SwiftShader exercise, no scene launch. Compile the exact
+// Babylon material, check a real aperture from both sides and fade it out.
+// RETURNS_GL=1 THEMES=badlands node tools/capital/dispatch/returns.mjs
+if(process.env.RETURNS_GL==='1'){
+  const {default:assert}=await import('node:assert/strict')
+  const web='../../../apps/web/node_modules/'
+  const {NullEngine}=await import(web+'@babylonjs/core/Engines/nullEngine.js')
+  const {Scene}=await import(web+'@babylonjs/core/scene.js')
+  const {TransformNode}=await import(web+'@babylonjs/core/Meshes/transformNode.js')
+  const {chromium}=await import(web+'playwright/index.mjs')
+  const {returnPanes}=await library('tenants/returnsFilm.ts')
+  const engine=new NullEngine(),scene=new Scene(engine),root=new TransformNode('courtyard',scene)
+  const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
+  try{
+    const page=await browser.newPage()
+    for(const theme of themes){
+      const entries=new Map(cityKit.filter(item=>item.themes.includes(theme)).map(item=>[item.id,item]))
+      pavilions(theme,entries)
+      const q=entries.get('pavilion STEAM PRESS').window
+      const film=returnPanes(root,theme)
+      const counter=()=>film.set(q,0,0,-q.glass,1,0)
+      film.begin();film.publish()
+      assert.equal(scene.meshes.length,0)
+      film.begin();counter();film.publish()
+      film.update({x:0,y:1.65,z:-3},-.93)
+      const m=scene.meshes[0]
+      const expected=(q.bars.length-1)*6
+      assert.equal(m.getTotalIndices(),expected)
+      const kernel=m.material.shaderPath,first=m.getVertexBuffer('position')
+      film.begin();counter();film.publish()
+      assert.equal(first,m.getVertexBuffer('position'))
+      film.begin();counter();film.set(q,8,5,-6,0,1);film.publish()
+      assert.equal(m.getTotalIndices(),expected*2)
+      assert.equal(scene.meshes.length,1)
+      film.begin();film.publish()
+      assert.equal(m.isEnabled(),false)
+      film.begin();counter();film.publish()
+      assert(m.isEnabled())
+      assert.equal(m.getTotalIndices(),expected)
+      const fields=['position','axis','uv','spec'].map(k=>[k,[...m.getVerticesData(k)]])
+      const report=await page.evaluate(({kernel,fields,q,idx})=>{
+        const canvas=document.createElement('canvas')
+        canvas.width=240
+        canvas.height=64
+        const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,premultipliedAlpha:false,preserveDrawingBuffer:true})
+        if(!gl)throw Error('WebGL2 unavailable')
+        const p=gl.createProgram()
+        function bind(type,src){
+          const s=gl.createShader(type)
+          const head='#version 300 es\nprecision highp float;\n'
+          const define=type===gl.VERTEX_SHADER?'#define attribute in\n#define varying out\n':
+            '#define varying in\nout vec4 color;\n#define gl_FragColor color\n'
+          gl.shaderSource(s,head+define+src)
+          gl.compileShader(s)
+          if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s))
+          gl.attachShader(p,s)
+        }
+        bind(gl.VERTEX_SHADER,kernel.vertexSource)
+        bind(gl.FRAGMENT_SHADER,kernel.fragmentSource)
+        gl.linkProgram(p)
+        if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p))
+        gl.useProgram(p)
+        gl.disable(gl.DITHER)
+        for(const [attr,data] of fields){
+          const key=gl.getAttribLocation(p,attr)
+          gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+          gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW)
+          gl.vertexAttribPointer(key,attr==='spec'?4:3,gl.FLOAT,false,0,0)
+          gl.enableVertexAttribArray(key)
+        }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(idx),gl.STATIC_DRAW)
+        const uniform=n=>gl.getUniformLocation(p,n)
+        const identity=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]
+        for(const key of ['world','view'])gl.uniformMatrix4fv(uniform(key),false,identity)
+        const h=q.head-q.sill
+        gl.uniformMatrix4fv(uniform('projection'),false,[-2/q.span,0,0,0,0,2/h,0,0,0,0,0,0,0,-(q.head+q.sill)/h,0,1])
+        const shot=(x,z,night)=>{
+          gl.uniform3f(uniform('eye'),x,1.65,z)
+          gl.uniform4f(uniform('air'),0,night,.00013,1)
+          gl.clear(gl.COLOR_BUFFER_BIT)
+          gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_INT,0)
+          const data=new Uint8Array(240*64*4)
+          gl.readPixels(0,0,240,64,gl.RGBA,gl.UNSIGNED_BYTE,data)
+          if(gl.getError()!==gl.NO_ERROR)throw Error('optical WebGL error')
+          const i=(120+32*240)*4
+          let peak=0
+          for(let k=0;k<data.length;k+=4)peak=Math.max(peak,Math.max(data[k],data[k+1],data[k+2])*data[k+3]/255)
+          return {alpha:data[i+3],peak:+peak.toFixed(2)}
+        }
+        return {day:shot(0,-3,0),night:shot(0,-3,1),rake:shot(7,-1.7,1),back:shot(0,3,1),far:shot(0,-96,1)}
+      },{kernel,fields,q,idx:[...m.getIndices()]})
+      console.log('actual glazing',theme,report)
+      assert(report.day.alpha>11&&report.day.alpha<45&&report.night.peak<35)
+      assert(report.rake.alpha>report.night.alpha*2)
+      assert(report.back.alpha===0&&report.far.alpha===0)
+      film.dispose()
+      assert.equal(scene.meshes.length,0)
+    }
+  }finally{
+    await browser.close();scene.dispose();engine.dispose()
+  }
+}

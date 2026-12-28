@@ -121,7 +121,7 @@ export function folded(b:Bay,k:number) {
     }
     if(lod) {
       const u=x+w*.262
-      b.box(seal,u,level-.026,depth-.048,.178,.053,.029)
+      b.box(seal,u,level-.028,depth-.048,.178,.053,.029)
       b.box(linen,u-.024,level-.026,depth-.032,.079,.034,.009)
       b.box(row===k?tag:zinc,u+.06,level-.026,depth-.03,.041,.019,.015)
     }

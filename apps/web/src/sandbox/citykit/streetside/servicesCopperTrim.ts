@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { oilFeed, pumpFinish, receiverFinish } from './servicesBedrock.ts'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, ember, frame, gasket, hands, iron, paper,
   pilot, red, zinc } from './servicesKit.ts'
@@ -62,6 +63,7 @@ export function commutator(a:Shop){
   scuffs(station(a,0,0,.649+.019),.476,.291,0,1.41,47)
   scuffs(station(a,0,0,.7835),.269,1.956,0,2.549,713)
   punches(station(a,0,0,.4795),-.97,.246,0,.774,.121,3,2,oil)
+  oilFeed(a)
 }
 const oil=metal.enamel(0x554943)
 
@@ -110,6 +112,7 @@ export function pneumatics(a:Shop){
     box(zinc,x,.185,.361,.572,.023,.013)
   }
   scuffs(station(a,0,0,.7355),-.753,1.854,0,.613,598)
+  receiverFinish(a)
 }
 
 // The locking bar spans the front pocket. The pressure block vents
@@ -164,4 +167,5 @@ export function pressHead(a:Shop){
   scuffs(station(a,0,0,.6975),1.053,.291,0,.871,643)
   // Aggregate repair at the feed end.
   box(dust,.939,.103,.81,.536,.064,.077)
+  pumpFinish(a)
 }

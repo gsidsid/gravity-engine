@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { brineCabinet, fibreFinish, shutterFinish } from './servicesBrine.ts'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, ember, frame, gasket, hands, iron, paper,
   pilot, safety, zinc } from './servicesKit.ts'
@@ -56,6 +57,7 @@ export function exchanger(a:Shop){
     hatchback.plate(anode,.032,-.216+i*.079,.006,.604,.019,.033)
   scuffs(station(a,0,0,.7725),-.204,.233,0,1.192,449)
   scuffs(f,-.047,-.818,0,.993,723)
+  brineCabinet(a)
 }
 
 // The reader sill is divided from the two travelling shutter guides.
@@ -112,6 +114,7 @@ export function rollerTrim(a:Shop){
   for(const x of [-.783,.642])box(iron,x,2.387,-.759,.21,.089,.167)
   scuffs(drawer,0,-.156,0,1.049,310)
   scuffs(station(a,0,0,.644),-.018,.335,0,1.097,901)
+  shutterFinish(a)
 }
 
 // Pulp press, outdoor kit. A removable side jacket carries heat to
@@ -163,4 +166,5 @@ export function jacket(a:Shop){
   scuffs(station(a,0,0,.713),-.328,.082,0,1.071,18)
   box(safety,.737,.37,.391,.354,.059,.041)
   box(frost,.696,.139,.708,.423,.039,.038)
+  fibreFinish(a)
 }

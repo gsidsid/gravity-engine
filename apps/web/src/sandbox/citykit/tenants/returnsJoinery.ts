@@ -69,7 +69,7 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
       }else if(dry){
         for(const y of [sill+.117,head-.14])pan(zinc,x,y,d+.053,.041,.147,.027,.009)
       }else {
-        box(zinc,x-.006,mid,d+.053,.009,h-.115,.009)
+        box(zinc,x-.006,mid,d+.0542,.009,h-.115,.009)
         box(soot,x,sill+.079,d+.051,.032,.06,.027)
       }
       if(fine)for(const y of [sill+.124,head-.13])
@@ -106,7 +106,7 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
         // Tiny switch ends crimped around the tray, clear of the diffuser.
         for(const s of pair)box(soot,u+s*(rail*.5-.024),head-.032,d-.109,.039,.054,.099)
         if(!ice&&!dry)for(const s of pair)
-          box(zinc,u+s*(rail*.5-.089),head+.175,d+.079,.092,.061,.012)
+          box(zinc,u+s*(rail*.5-.089),head+.172,d+.079,.092,.058,.012)
         if(dry){
           const vent=rail/6
           for(let j=0;j<6;j++){

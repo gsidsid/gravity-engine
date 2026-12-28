@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { cartFinish, lockerFinish, weirFinish } from './servicesRiverside.ts'
 import { Y } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, ember, frame, gasket, hands, iron, paper,
   pilot, red, safety, zinc } from './servicesKit.ts'
@@ -61,6 +62,7 @@ export function conservator(a:Shop){
   }
   scuffs(station(a,0,0,.5985),-.233,.184,0,.733,622)
   scuffs(station(a,0,0,.672),-.911,.421,0,.753,742)
+  weirFinish(a)
 }
 
 // Grade code beside the parcel sign and a numbered tag on every latch.
@@ -107,6 +109,7 @@ export function pigeonholes(a:Shop){
   t.pipe(chrome,[-1.514,.205,.602],[-1.514,.307,.602],.079,10)
   scuffs(station(a,0,0,.7375),-.85,1.087,0,1.047,716)
   scuffs(station(a,0,0,.663),.762,.099,0,1.397,121)
+  lockerFinish(a)
 }
 
 export function sortingTrim(a:Shop){
@@ -141,4 +144,5 @@ export function sortingTrim(a:Shop){
   box(safety,0,1.452,.683,.091,.041,.026)
   box(steel,0,.481,.664,.063,.134,.079)
   bolt(0,.477,.7035,.019)
+  cartFinish(a)
 }

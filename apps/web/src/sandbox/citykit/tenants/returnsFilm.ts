@@ -4,7 +4,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../../berths/reserve'
 import { optics } from '../../urban/media/optics'
-import type { ReturnLight } from './returnsPlan'
+import { paneBottom, type ReturnLight } from './returnsPlan'
 
 // These sheets use the same altitude, curvature correction, optical depth
 // and transparency order as the gallery curtains. The backing and all
@@ -129,15 +129,16 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme) {
   const climate=theme==='ice'?1:theme==='badlands'?2:0
   let j=0
   for(let i=0;i<n;i++){
-    const {x,y,z,c,s,panel:{glass,span,bars,sill,head,name}}=seats[i]
+    const {x,y,z,c,s,panel:{glass,span,bars,head,name}}=seats[i]
     for(let b=1;b<bars.length;b++){
       const left=span*(bars[b-1]-.5)+.019,right=span*(bars[b]-.5)-.019
-      const w=right-left,h=head-sill-.055
+      const bottom=paneBottom(seats[i].panel,b-1)
+      const w=right-left,h=head-bottom-.024
       const ticket=(Math.floor(x*2+z*3+b*7)%23)/23
       for(let k=0;k<4;k++){
         const a=k===1||k===2?w:0,m=k<2?0:h
         const u=-(left+a),v=glass
-        p.set([x+c*u+s*v,y+sill+.031+m,z-s*u+c*v],(j+k)*3)
+        p.set([x+c*u+s*v,y+bottom+m,z-s*u+c*v],(j+k)*3)
         axis.set([-s,0,-c],(j+k)*3)
         uv.set([a,m,ticket],(j+k)*3)
         spec.set([w,h,climate,+(name==='BATHS')],(j+k)*4)

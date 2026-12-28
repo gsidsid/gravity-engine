@@ -4,7 +4,7 @@ import { type Patch, folded, ink, ivory, lime, mortar, ochre, paper, pulp, rear,
 import { bundle, docket, tin } from './detritus.ts'
 
 const wet = metal.grit(0x5c503f), liner = metal.grit(0x958469)
-const tape = metal.satin(0x8f7448), kraft = metal.grit(0xb09a73)
+const tape = metal.satin(0x8f7448)
 
 // Remains of a double-wall delivery carton. One long side has buckled,
 // and both severed leaves retain the tape split down the centre.

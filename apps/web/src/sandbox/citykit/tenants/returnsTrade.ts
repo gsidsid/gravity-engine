@@ -2,6 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Axes, Y } from '../../vessel/geometry'
 import { edge, linen, pair, seal, soot, zinc } from './workbench'
 import { type Bay, shelf } from './returnsJoinery'
+import { slotHeight } from './returnsPlan'
 
 const brick=metal.enamel(0x934f3a)
 const glaze=metal.ceramic(0x9ab5ac)
@@ -15,11 +16,19 @@ const idle=metal.optic(0x9d6133)
 
 // The handover hatch occupies the lower half of one clear leaf. A pickup
 // receipt, a pair of numbered indicators and a short grip sit at hand
-// height. The counter pieces all stay behind the shared pressure strip.
+// height. Side shoes tie the upper glass and lower drawer into one frame.
 export function handoff(b:Bay,text:string) {
   const {x,w,base,top,depth,box,pan,bolt,stamp,fine,trim,lod}=b
-  const d=depth-.132
+  const d=depth-.039
   const y=base+.371
+  const stop=base-.038+slotHeight
+  box(seal,x,(stop+base)*.5,depth-.071,w+.076,stop-base,.044)
+  box(zinc,x,stop-.026,depth-.023,w+.072,.074,.126)
+  box(seal,x,stop+.004,depth-.003,w+.032,.027,.025)
+  for(const s of pair){
+    box(trim,x+s*(w*.5+.014),y,depth-.034,.051,.827,.101)
+    if(fine)box(edge,x+s*(w*.5+.011),y+.004,depth+.018,.012,.683,.011)
+  }
   pan(soot,x,y,d*.5-.013,w-.016,.769,d+.026,.051)
   pan(trim,x,y,d+.016,w-.087,.688,.048,.042)
   box(seal,x,y+.067,d+.043,w-.2,.251,.031)
@@ -42,7 +51,7 @@ export function handoff(b:Bay,text:string) {
   if(lod)stamp(text,linen,x,title,.136,Math.min(.115,(w-.173)/(text.length*.888)))
   else box(linen,x,title,.136,w*.549,.066,.014)
   const stem=x-w*.322
-  const rest=base+.839
+  const rest=stop+.013
   shelf(b,rest)
   if(!lod)return
   // A tube carries tagged slips from the till up to the drive.
@@ -139,12 +148,12 @@ export function cutOff(b:Bay){
     t.band(zinc,seat,.144,.201,.371,.084,0,turns,view)
     t.band(seal,seat,.188,.231,.127,0,0,turns,view)
     t.band(b.accent,seat,.224,.256,.078,0,0,turns,view)
-    t.turn(belt,seat,[[.084,.443],[.227,.443],[.251,.422],[.251,.313],[.084,.313],[.084,.443]],
+    // turn caps both ends of a partial arc. Leave the repeated endpoint
+    // out of the profile, and close only the back of its annulus here.
+    t.turn(belt,seat,[[.084,.443],[.227,.443],[.251,.422],[.251,.313],[.084,.313]],
       turns,view,0,Math.PI)
-    for(const k of pair)t.face([
-      at(X+.443*k,h,.084),at(X+.443*k,h,.227),at(X+.422*k,h,.251),
-      at(X+.313*k,h,.251),at(X+.313*k,h,.084),
-    ],belt,[0,-1,0])
+    const rim=(i:number,r:number)=>at(X+r*Math.cos(i*Math.PI/turns),h+r*Math.sin(i*Math.PI/turns),.084)
+    for(let i=0;i<turns;i++)t.face([rim(i,.443),rim(i+1,.443),rim(i+1,.313),rim(i,.313)],belt,[0,0,1])
     if(!lod)continue
     for(const k of pair)box(rubber,X+k*.214,h+.452,.133,.065,.163,.071)
     box(soot,X,h+.524,.134,.487,.084,.103)
