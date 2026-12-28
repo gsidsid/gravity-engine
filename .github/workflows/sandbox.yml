@@ -1,12 +1,12 @@
 name: Flight and asset comparisons
-run-name: Measure cache changes on the same current main revision (${{ github.run_number }})
+run-name: Compare exact chart and crown work and retain actual launches (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  PRIOR: 399d10a351a4e741e719fb55a0cbebb496194475
-  BEFORE: 19bd7fb1f1a5cbde49b96eea1d4a0b65886b2ab4
+  PRIOR: af5e5a1e369f422bd2f91848b96043827efe3afe
+  BEFORE: bdc3d60be1b58659e00566542f4660d26c3edccf
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [trial,prior,street,staged]
+        side: [trial,prior,staged]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,9 +66,7 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          extra=
-          if [ "${{ matrix.side }}" = street ]; then extra="--import ./scripts/flight-study/street-cost-build.mjs"; fi
-          node $extra scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
+          node scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
       - uses: actions/upload-artifact@v7
         with:
@@ -103,7 +101,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [fast-forest,phase-street,play-dune,play-forest,play-street,census-dune,census-forest,census-street,fast-city]
+        course: [fast-forest,play-forest,main-dune,main-street,main-forest,first-city,all-forest,all-city,first-dune,first-forest,play-street]
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -128,11 +126,11 @@ jobs:
         with:
           name: built-prior
           path: built/prior
-      - if: startsWith(matrix.course, 'phase-')
+      - if: startsWith(matrix.course, 'main-') || startsWith(matrix.course, 'first-') || startsWith(matrix.course, 'all-')
         uses: actions/download-artifact@v8
         with:
-          name: built-street
-          path: built/street
+          name: built-staged
+          path: built/staged
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -142,30 +140,38 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{street-cost,worker-census,scene-cost,native-entry}.test.mjs
+          node --test scripts/flight-study/{native-entry,wall-live}.test.mjs src/sandbox/genesis/{swardChart,packedGrowth}.test.mjs tests/street-lamps.test.mjs
+          # Record only aggregate Chrome memory and VM counters. Do not capture argv.
+          memory(){
+            while :;do
+              now="$(date +%s)"
+              ps -axo rss=,comm= | awk -v t="$now" '/Google Chrome|Chromium/{n++;kb+=$1;if($1>peak)peak=$1}END{print t,n+0,kb+0,peak+0}'
+              vm_stat | awk -v t="$now" '/Pages free|Pages occupied by compressor|Swapins|Swapouts/{printf "%s ",$NF}END{print t}'
+              sleep 3
+            done
+          }
+          memory >"$out/host-memory.txt" &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
           bad=0
           site="${COURSE#*-}"
           opt=
           if [[ "$site" = street ]];then opt=--lowStreet;site=city;fi
           foreground(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
+          before=prior
           case "$COURSE" in
-            phase-*)
-              node scripts/flight-study/street-cost.mjs "$GITHUB_WORKSPACE/built/street" "$out/phases" --headed --channel chrome --lowStreet --modes timed,zoom --steps 60 --warm 24 || bad=1;;
-            census-*)
-              for tag in prior trial;do
-                foreground scripts/flight-study/worker-census.mjs "$GITHUB_WORKSPACE/built/$tag" "$site" "$out/$tag" --channel chrome --steps 60 --rate 30 --deep $opt || bad=1
-              done;;
-            *)
-              for k in 1-prior 1-trial 2-trial 2-prior;do
-                echo "$k"
-                path="$GITHUB_WORKSPACE/built/${k#*-}"
-                case "$COURSE" in
-                  fast-*) foreground scripts/flight-study/native-entry.mjs "$path" "$site" "$out/$k" --channel chrome --timeout 460000 || bad=1;;
-                  play-*) foreground scripts/flight-study/profile.mjs "$path" "$site" "$out/$k" --settle --plain --channel chrome --timeout 440 $opt || bad=1;;
-                  *) exit 2;;
-                esac
-              done;;
+            main*|first*|all*) before=staged;;
           esac
+          for k in "1-$before" 1-trial 2-trial "2-$before";do
+            echo "$k $(date +%s)" | tee -a "$out/launches.txt"
+            path="$GITHUB_WORKSPACE/built/${k#*-}"
+            case "$COURSE" in
+              fast-*|all-*) foreground scripts/flight-study/native-entry.mjs "$path" "$site" "$out/$k" --channel chrome --timeout 460000 || bad=1;;
+              first-*|live-*) foreground scripts/flight-study/wall-route.mjs "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 --channel chrome --timeout 440000 || bad=1;;
+              play-*|main-*) foreground scripts/flight-study/profile.mjs "$path" "$site" "$out/$k" --settle --plain --channel chrome --timeout 440 $opt || bad=1;;
+              *) exit 2;;
+            esac
+          done
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7

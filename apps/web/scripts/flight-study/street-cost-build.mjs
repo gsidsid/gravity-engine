@@ -54,7 +54,7 @@ export function streetSource(name,source){
       const meter=globalThis.__streetAccount
       if(meter?.active)meter.phase('rank')
     `)
-    before('order.sort((a,b)=>ranks[b/EMBER]-ranks[a/EMBER])',`
+    before(source.includes('strongest(order,ranks)')?'strongest(order,ranks)':'order.sort((a,b)=>ranks[b/EMBER]-ranks[a/EMBER])',`
       if(meter?.active){meter.lights(members.length/EMBER,order.length);meter.phase('sort')}
     `)
   }

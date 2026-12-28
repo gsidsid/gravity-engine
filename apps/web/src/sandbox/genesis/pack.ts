@@ -37,21 +37,19 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
   g.reach = s.genome.reach * o.fullness
   const most = o.leaves ?? 4096,
     kind = `${o.species} ${most}`
-  // Most leaves of a tree further off would be thrown away again. The guess
-  // changes only the time this takes: one that is too low is made again.
-  let sample = needles ? 1 : (shares.get(kind) ?? 1)
-  const raise = () => grow(g, key, { toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2], gravity: o.gravity ?? 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8 }, o.height, 9, 1, sample)
-  let plant = raise()
+  // Correct a low guess from the buds, before growing individual leaves.
+  const sample = needles ? 1 : (shares.get(kind) ?? 1)
+  const plant = grow(g, key, {
+    toLight: [0.12, 0.97, 0.2], light: 0.92, wind: [0.5, 0, 0.2],
+    gravity: o.gravity ?? 9.81, age: clamp(o.height / g.height_m - 0.3), vigour: 0.8,
+  }, o.height, 9, 1, sample, { room: most, bare: o.bare ?? 0, needles: !!needles })
   const fits = most / Math.max(1, plant.leaves.length + plant.skipped)
-  if (sample < 1 && fits > 0.95 * sample) {
-    sample = 1
-    plant = raise()
-  }
   if (!needles) shares.set(kind, Math.min(1, 1.5 * fits))
   const out = sheet(o.quads, o.height, o.slot),
     { data, put } = out
   const room = () => out.left() > 0
   function limb(x: Axis, sides: number, every: number, tone: number) {
+    if (!room()) return
     const ends = x.points.length - 1
     let pick = x.points.map((_, i) => i).filter((i) => (i % every === 0 && (i > 0 || x.order > 0)) || i === ends)
     // The lower trunk is seen from close by, so it bends in short steps.
@@ -75,6 +73,7 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
     let foot = 0,
       rows = plated
     pick.forEach((i, m) => {
+      if (!room()) return
       const along = unit(add(on(Math.min(ends, i + 1)), on(Math.max(0, i - 1)), -1))
       a = unit(add(a, along, -dot(a, along)))
       const b = cross(along, a)
@@ -109,10 +108,13 @@ export function pack(o: Order): Omit<Grown, 'ms'> {
   vines(out, { key, genome: g, height: o.height, axes: plant.axes, room: 0.16 * o.quads, fine: o.fine })
   // Needles bring the twigs that they stand on. Where a crown has more twigs than
   // there is room for, the thinnest are left to the leaves around them.
-  if (o.fine) {
+  if (o.fine && room()) {
     const twigs = plant.axes.filter((x) => x.order === 2).sort((x, y) => y.radii[0] - x.radii[0]),
       every = needles ? 6 : twigs.length > 420 ? 3 : 2
-    for (const x of twigs) limb(x, 3, every, 0.62)
+    for (const x of twigs) {
+      if (!room()) break
+      limb(x, 3, every, 0.62)
+    }
   }
   const leaves = leafage(plant, o.height, most, needles, o.bare)
   return { id: o.id, slot: o.slot, quads: out.quads(), data, reach: mix(out.reach, spread[o.species] * o.fullness, 0.35), leaves }

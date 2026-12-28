@@ -79,3 +79,43 @@ test('rank ties keep survey order through intervening rejects, switching sources
   dispose()
   assert.equal(pipe.lamps.size + pipe.haze.local.size, 0)
 })
+
+test('a moving street survey retains the exact stable prefix of all transformed lamps', () => {
+  const pipe = { lamps: new Set(), haze: { local: new Set() } }
+  const lighting = streetLighting({
+    getScene: () => ({ pipe }),
+    onDisposeObservable: { addOnce() {} },
+  })
+  const [active] = pipe.haze.local
+  const matrix = Float32Array.from(base)
+  const sources = new Float32Array(8200 * EMBER)
+  const road = { data: matrix, count: 16, sources }
+  for (const n of [479, 480, 481, 8192, 8193, 8200, 500, 0]) {
+    const eye = { x: 1, y: n % 7, z: 3 }
+    matrix[12] = n % 9
+    for (let j = 0; j < n; j++) {
+      const row = fitting(2, 21, 7, j + 1)
+      row[3] = n === 8192 ? j + 1 : n === 8193 ? n - j : 10 + j * 53 % 23
+      if (n === 8200) {
+        row[0] = j % 3 ? j % 231 : 380
+        row[8] = j % 5 - 2
+        row[3] *= 20
+      }
+      sources.set(row, j * EMBER)
+    }
+    road.sources = sources.subarray(0, n * EMBER)
+    const rows = [], ordered = []
+    placeEmbers(road.sources, matrix, 0, rows, { eye, radius2: 327 ** 2 })
+    for (let i = 0; i < rows.length; i += EMBER) {
+      const x = rows[i] - eye.x, y = rows[i+1] - eye.y, z = rows[i+2] - eye.z
+      const aimed = x * rows[i+8] + y * rows[i+9] + z * rows[i+10]
+      const score = rows[i+3] * (aimed > 1 ? .18 : 1) / (x*x + y*y + z*z + 28)
+      if (score >= .002) ordered.push({ score, i })
+    }
+    const full = ordered.sort((a,b) => b.score - a.score).slice(0, 480)
+    const expected = Float32Array.from(full.flatMap(({i}) => rows.slice(i, i + EMBER)))
+    lighting.survey([road], eye)
+    assert.equal(active.count, full.length)
+    assert.deepEqual(active.data.subarray(0, expected.length), expected)
+  }
+})

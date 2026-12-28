@@ -4,7 +4,6 @@ import {
   clamp,
   cos,
   exp,
-  fractal,
   mix,
   noise,
   pow,
@@ -15,9 +14,11 @@ import {
   type P,
 } from './exact.ts'
 import { bell, draw } from './swift.ts'
-import { flora, founder, individual, regional, thrives, type Genome, type Species } from './genome.ts'
+import { flora, founder, individual, regional, type Genome, type Species } from './genome.ts'
 import { founders } from './founders.ts'
 import { grow, palette, skin } from './grow.ts'
+import { chartAt } from './swardChart.ts'
+import { patches, patchNoise as fractal } from './swardPatch.ts'
 import type { Place } from './matter.ts'
 import type { Tone } from './world.ts'
 
@@ -240,39 +241,31 @@ const room = (s: Spot) =>
 function grassAt(t: Turf, s: Spot, x: number, z: number, held = damp(t, x, z)) {
   const gaps = rise(s.moist + 0.5 * held, -0.06, 0.3)
   let grassy = 0
-  const grass = t.grasses.map((q) => {
-    const fits = thrives(q.genome, s)
-    const v = fits && fits * exp(3.4 * patch(q.key, x, z, 1.9))
-    grassy += v
-    return v
-  })
+  const grass = patches(t.grasses, s, x, z, 1.9, 3.4)
+  for (const weight of grass) grassy += weight
   // What the place could bear, and what stands there now.
   const fit = clamp(1.25 * (1 - exp(-1.9 * grassy))) * room(s)
   // Where summers are short, thin sedge stands in wet hollows, and moss and
   // lichen have the rest.
-  const wet = s.moist + 0.7 * held + 0.35 * patch(child(t.key, 21), x, z, 3.1)
-  const sedge = mix(0.02 + 0.6 * rise(wet, 0.62, 1.05), 1, rise(s.kelvin, 273, 285))
+  const warm = rise(s.kelvin, 273, 285)
+  let sedge = 1
+  if (warm < 1 && fit > 0) {
+    const wet = s.moist + 0.7 * held + 0.35 * patch(child(t.key, 21), x, z, 3.1)
+    sedge = mix(0.02 + 0.6 * rise(wet, 0.62, 1.05), 1, warm)
+  }
   return { grass, grassy: fit * gaps * sedge, fit }
 }
 function herbAt(t: Turf, s: Spot, x: number, z: number, cover: number) {
   let herby = 0
-  const herb = t.herbs.map((q) => {
-    const fits = thrives(q.genome, s)
-    const v = fits && fits * exp(4 * patch(q.key, x, z, 1.1))
-    herby += v
-    return v
-  })
+  const herb = patches(t.herbs, s, x, z, 1.1, 4)
+  for (const weight of herb) herby += weight
   return { herb, herby: clamp(0.9 * herby) * room(s) * (0.3 + 0.7 * cover) }
 }
 function mossAt(t: Turf, s: Spot, x: number, z: number, cover: number) {
   let mossy = 0
   const wetter = { ...s, soil: Math.max(s.soil, 0.02), slope: s.slope * 0.4 }
-  const moss = t.mosses.map((q) => {
-    const fits = thrives(q.genome, wetter)
-    const v = fits && fits * exp(3 * patch(q.key, x, z, 0.7))
-    mossy += v
-    return v
-  })
+  const moss = patches(t.mosses, wetter, x, z, 0.7, 3)
+  for (const weight of moss) mossy += weight
   return {
     moss,
     // Moss takes what taller plants and litter leave open.
@@ -387,12 +380,17 @@ function mood(t: Turf, s: Spot, x: number, z: number, wet = damp(t, x, z)) {
   // A warm summer with little water leaves grass standing as straw. It shot up on
   // the rain of spring before, except where even that is missing.
   const sere = s.sere ?? 0
+  const change = 1.6 * sere * (1 - sere)
   const parched = clamp(
-    sere - 0.6 * wet + 1.6 * sere * (1 - sere) * fractal(child(t.key, 14), x / 9.3, 0, z / 9.3, 3),
+    sere - 0.6 * wet + (change ? change * fractal(child(t.key, 14), x / 9.3, 0, z / 9.3, 3) : 0),
   )
   // Where nothing grazes or treads it and the soil is deep, grass grows up to the
   // hip. It stands in drifts, with short turf between them.
-  const drift = rise(fractal(child(t.key, 15), x / 23, 0, z / 23, 3), -0.3, 0.12)
+  // The lowest soil, light or water band has no meadow term.
+  const drift =
+    s.soil <= 0.12 || s.moist <= 0.2 || s.light <= 0.3 || !season || s.stone >= 0.4 || s.worn >= 0.3
+      ? 0
+      : rise(fractal(child(t.key, 15), x / 23, 0, z / 23, 3), -0.3, 0.12)
   return {
     parched,
     meadow:
@@ -422,10 +420,15 @@ function mood(t: Turf, s: Spot, x: number, z: number, wet = damp(t, x, z)) {
     rich: 0.5 + 0.5 * noise(child(t.key, 7), x / 2.3, 0, z / 2.3),
   }
 }
-const lengthOf = (g: Genome, how: { vigour: number; tall: number; meadow: number }, s: Spot) =>
+const lengthOf = (
+  g: Pick<Genome, 'height_m'>,
+  how: { vigour: number; tall: number; meadow: number },
+  s: Spot,
+  top = tallest(s),
+) =>
   lowly(
     0.75 * how.tall * g.height_m * mix(0.22, 1, how.vigour * how.vigour) * (1 + 1.5 * how.meadow),
-    tallest(s),
+    top,
   )
 /** Share of a tuft that stands dead. Some kinds keep green for long, but not
  * through a whole dry summer. */
@@ -436,7 +439,7 @@ const deadOf = (dry: number, parched: number) => 0.08 + 0.42 * dry + 0.42 * parc
 const straw: P = [0.56, 0.44, 0.26]
 /** What is still alive in a dry summer has lost most of its green. */
 const pale: P = [0.36, 0.33, 0.13]
-const greens = (h: Hold, how: { rich: number; parched: number }): P => [
+const greens = (h: Pick<Hold, 'fresh'>, how: { rich: number; parched: number }): P => [
   mix(h.fresh[0] * mix(1.08, 0.7, how.rich), pale[0], 0.7 * how.parched),
   mix(h.fresh[1] * mix(1.16, 0.98, how.rich), pale[1], 0.7 * how.parched),
   mix(h.fresh[2] * mix(0.9, 1.1, how.rich), pale[2], 0.7 * how.parched),
@@ -470,38 +473,48 @@ export function canopy(
   const lay = (c: readonly number[], share: number) => {
     for (let k = 0; k < 3; k++) tone[k] = mix(tone[k], c[k], share)
   }
-  const season = summer(s),
-    turn = turning(t, x, z)
+  const season = summer(s)
+  const turn = season === 1 ? 0 : turning(t, x, z)
+  const place = chartAt(t, x, z)
   // Mean over the edge of a cushion, which `cushion` draws sharp.
   const moss = t.mosses.length ? rise(who.mossy * 1.25, 0.3, 0.72) : 0
   if (moss > 0)
     lay(
-      blend(t, t.mosses, who.moss, x, z, (h) =>
+      blend(place.moss, who.moss, (h) =>
         wan([h.fresh[0] * 0.78, h.fresh[1] * 0.72, h.fresh[2] * 0.5], season, turn),
       ),
       moss * 0.85,
     )
-  if (strew) tone.splice(0, 3, ...strew(tone))
+  if (strew) {
+    const over = strew(tone)
+    tone[0] = over[0]
+    tone[1] = over[1]
+    tone[2] = over[2]
+  }
   let height = 0,
     hides = 0,
     deep = 0.12 * moss
   if (how) {
     const { vigour } = how
+    const top = tallest(s), broad = broadest(s)
     let turned = 0,
       stems = 0,
       long = 0,
       wide = 0,
       sum = 1e-9
-    t.grasses.forEach((q, i) => {
-      if (!who.grass[i]) return
-      const g = local(t, q, x, z).g,
+    const green: P = [0, 0, 0]
+    for (let i = 0; i < who.grass.length; i++) {
+      if (!who.grass[i]) continue
+      const g = place.grass(i),
         w = who.grass[i]
       sum += w
       turned += w * g.turned
       stems += w * clamp(g.stems * (0.35 + 0.65 * vigour) * 0.95, 5, 34)
-      long += w * lengthOf(g, how, s)
-      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broadest(s))
-    })
+      long += w * lengthOf(g, how, s, top)
+      wide += w * clamp(2 * g.slim * g.leaf_m * mix(0.45, 0.85, vigour), 0.0013, broad)
+      const live = wan(greens(g, how), season, turn)
+      for (let k = 0; k < 3; k++) green[k] += live[k] * w
+    }
     turned /= sum
     stems /= sum
     long /= sum
@@ -520,9 +533,8 @@ export function canopy(
     lay([straw[0] * 0.55, straw[1] * 0.54, straw[2] * 0.52], flat)
     const leaves = 1 - exp(-who.grassy * stems * area * 0.85 * long * wide * 0.5)
     const dead = Math.min(0.96, deadOf(dry, how.parched) + 0.12 * dry)
-    const live = blend(t, t.grasses, who.grass, x, z, (h) => wan(greens(h, how), season, turn))
     lay(
-      [0, 1, 2].map((k) => mix(live[k], straw[k] * 0.85, dead)),
+      [0, 1, 2].map((k) => mix(green[k] / sum, straw[k] * 0.85, dead)),
       leaves,
     )
     height = long * 0.75 * who.grassy
@@ -535,7 +547,7 @@ export function canopy(
   }
   if (t.herbs.length)
     lay(
-      blend(t, t.herbs, who.herb, x, z, (h) => wan(h.fresh, season, turn)),
+      blend(place.herb, who.herb, (h) => wan(h.fresh, season, turn)),
       who.herby * 0.5 * 0.32,
     )
   // Blades shade each other and the soil. Traced patches give back this much
@@ -545,15 +557,15 @@ export function canopy(
   const shade: P = [1 - 0.64 * cast, 1 - 0.65 * cast, 1 - 0.76 * cast]
   return { tone, shade, hides: Math.max(hides, moss * 0.85), height, moss }
 }
-function blend(t: Turf, list: Species[], shares: number[], x: number, z: number, f: (h: Hold) => P): P {
+function blend(local: (i: number) => Pick<Hold, 'fresh'>, shares: number[], f: (h: Pick<Hold, 'fresh'>) => P): P {
   const out: P = [0, 0, 0]
   let sum = 1e-9
-  list.forEach((q, i) => {
-    if (!shares[i]) return
-    const c = f(local(t, q, x, z))
+  for (let i = 0; i < shares.length; i++) {
+    if (!shares[i]) continue
+    const c = f(local(i))
     sum += shares[i]
     for (let k = 0; k < 3; k++) out[k] += c[k] * shares[i]
-  })
+  }
   return [out[0] / sum, out[1] / sum, out[2] / sum]
 }
 

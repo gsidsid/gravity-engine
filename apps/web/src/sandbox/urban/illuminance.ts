@@ -70,6 +70,27 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
 
 type Point={x:number,y:number,z:number}
 const limit=480
+// Dense streets can have thousands of eligible lamps. Keep the worst of
+// the 480 winners at the root. On ties later survey addresses lose first,
+// exactly as in the complete stable sort, including at the cutoff itself.
+function strongest(order:number[],ranks:number[]){
+  const compare=(a:number,b:number)=>ranks[b/EMBER]-ranks[a/EMBER]||a-b
+  if(order.length>limit){
+    const sink=(i:number,item:number)=>{
+      for(let child=2*i+1;child<limit;child=2*i+1){
+        if(child+1<limit&&compare(order[child],order[child+1])<0)child++
+        if(compare(item,order[child])>=0)break
+        order[i]=order[child]
+        i=child
+      }
+      order[i]=item
+    }
+    for(let i=(limit>>1)-1;i>=0;i--)sink(i,order[i])
+    for(let i=limit;i<order.length;i++)if(compare(order[i],order[0])<0)sink(0,order[i])
+    order.length=limit
+  }
+  order.sort(compare)
+}
 /** A lamp or its wet reflection can remain visible past the edge of a wall. */
 export function nearLights(x:number,z:number,eye:Point){
   return Math.abs(x-eye.x)<=430&&Math.abs(z-eye.z)<=430
@@ -119,8 +140,8 @@ export function streetLighting(root:TransformNode){
       ranks[i/EMBER]=score
       order.push(i)
     }
-    order.sort((a,b)=>ranks[b/EMBER]-ranks[a/EMBER])
-    set.count=Math.min(limit,order.length)
+    strongest(order,ranks)
+    set.count=order.length
     for(let i=0;i<set.count;i++){
       const j=order[i]
       for(let k=0;k<EMBER;k++)set.data[i*EMBER+k]=members[j+k]
