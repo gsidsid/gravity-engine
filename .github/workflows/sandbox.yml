@@ -1,4 +1,4 @@
-name: Capital kerbboiler study
+name: Capital kerbprobeplate study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,31 +38,31 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Cabs
+      - name: Paint
         if: success() || failure()
         shell: bash
         run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/drawbarGlass.mjs cab.jpg > cab.txt 2>&1;tail -12 cab.txt
-      - name: Glass
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/pressfit.mjs 1 2 5 > fit.txt 2>&1;tail -5 fit.txt
+          THEMES=$name node tools/capital/dispatch/enamel.mjs seatplan/live.json 2>&1 |tee enamel.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbboiler
+          name: kerbprobeplate-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.jpg
-            *.png
-            depth.png
-            drawbar.png
+            enamel.jpg
+            enamel.json

@@ -15,6 +15,7 @@ import {pipelineOf,type Pipeline} from '../light/pipeline'
 import type {Built,Slices} from './slices'
 import {coarsen,gather} from '../light/coarse'
 import {substances} from '../light/substance'
+import { fleetRegistration } from '../citykit/letterpress/flank'
 import {craft as lit,craftAttributes,craftPaint,craftSamplers,craftUniforms,dress,stencils,plates} from '../light/craft'
 
 // The same bent normals, cavity visibility and single-bounce transfer
@@ -174,9 +175,7 @@ function registrations(scene:Scene,theme:Theme,lanes:AirLane[]){
  const canvas=document.createElement('canvas')
  canvas.width=384;canvas.height=12*128
  const c=canvas.getContext('2d',{willReadFrequently:true})!
- const letters=theme==='ice'?'FR':theme==='badlands'?'CP':'RG'
  lanes.slice(0,12).forEach(({seed,fleet},i)=>{
-    const code=String((seed>>>0)%8192).padStart(4,'0')
     const color=theme==='ice'?'#bd4d20':theme==='badlands'?'#f1ac50':'#88c3cb'
     c.save()
     c.translate(0,i*128)
@@ -187,12 +186,7 @@ function registrations(scene:Scene,theme:Theme,lanes:AirLane[]){
        c.save();c.translate(55+j*24,51);c.rotate(.38)
        c.fillRect(-6,-32,11,53-j*8);c.restore()
     }
-    c.fillStyle='#cbcbb6'
-    c.font='bold 54px monospace'
-    c.fillText(letters+' '+code,129,66,229)
-    c.fillStyle=color;c.fillRect(37,74,319,2)
-    c.font='bold 22px monospace'
-    c.fillText(fleet==='lighter'?'HEAVY LIFT':fleet==='ferry'?'REGIONAL':'SURVEY',37,103)
+    fleetRegistration(c,theme,{seed,fleet},0,'plate',color)
     c.fillStyle='#929585'
     for(let j=0;j<54;j++)c.fillRect(198+j*3,85,1+((seed>>j)&1),17)
     c.restore()
