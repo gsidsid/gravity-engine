@@ -187,8 +187,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // The light stage has its own glass.
  const pane=lumen?undefined:windscreen(scene,camera)
  const params=new URLSearchParams(location.search)
- const pacedProbes=params.get('flightProbes')==='paced'
- const radiance=createRadiance(scene,port.root,pacedProbes)
+ // The hybrid lighting pass can use a completed cube on the same draw.
+ // Forward materials bind earlier. Keep their original refresh schedule.
+ const probes=params.get('flightProbes')
+ const probeMode=probes==='paced'?'paced':!lumen||probes==='classic'?'classic':'fast'
+ const radiance=createRadiance(scene,port.root,probeMode)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
  let cockpit:Built<typeof createCockpit>|undefined
@@ -679,7 +682,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     following?eye.add(lens.view.nose.scale(lens.range)):
     planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined,
     flight&&planetScene?.ground&&air?clearance:0,
-    pacedProbes&&ready&&flight&&!!planetScene?.whole&&!!planetScene.ground&&!following&&
+    probeMode!=='classic'&&ready&&flight&&!!planetScene?.whole&&!!planetScene.ground&&!following&&
       !!world&&!world.port&&!world.town&&!planetScene.apron&&!planetScene.incoming&&
       !!air&&!air.landed&&!air.crashed&&Number.isFinite(air.ground_m)&&
       air.environment?.water===false&&air.environment.obstruction===false)

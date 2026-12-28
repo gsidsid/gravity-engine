@@ -22,6 +22,55 @@ const loader = registerHooks({
 const { createRadiance } = await import('../src/sandbox/view/radiance.ts')
 loader.deregister()
 
+test('a held flight draw retains the published target and the next draw captures into the other cube', t => {
+  for (const mode of ['fast', 'classic']) {
+    const engine = new NullEngine()
+    Object.defineProperty(engine, 'version', { value: 2 })
+    const scene = new Scene(engine)
+    scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+    const sky = CreateSphere('sky', { diameter: 1200 }, scene)
+    t.mock.method(sky, 'isReady', () => true)
+    const port = new TransformNode('port', scene)
+    const ground = new TransformNode('ground', scene)
+    const reflection = createRadiance(scene, port, mode)
+    t.after(() => { reflection.dispose(); scene.dispose(); engine.dispose() })
+    const step = (i, view = 'chase', safe = true) => {
+      ground.position.x = -535 * i / 8
+      const previous = scene.metadata.gravityRadiance
+      reflection.update(i / 8, true, view, ground, undefined, 150, safe)
+      const [target] = scene.customRenderTargets
+      assert.equal(scene.customRenderTargets.length, 1)
+      assert.ok(scene.metadata.gravityRadiance === previous)
+      if (!target._shouldRender()) return 'held'
+      assert.ok(target !== previous)
+      assert.equal(target.metadata.observation.instant, true)
+      target.onBeforeBindObservable.notifyObservers(target)
+      target.onAfterUnbindObservable.notifyObservers(target)
+      assert.ok(scene.metadata.gravityRadiance === target)
+      return 'captured'
+    }
+    assert.equal(step(0), 'captured')
+    assert.equal(step(1), 'captured')
+    assert.equal(step(2), mode === 'fast' ? 'held' : 'captured')
+    assert.equal(step(3), 'captured')
+    assert.equal(step(4, 'pilot'), 'captured')
+    assert.equal(step(5, 'pilot'), 'captured')
+    assert.equal(step(6, 'pilot', false), 'captured')
+    assert.equal(step(7, 'pilot'), 'captured')
+    assert.equal(step(8, 'pilot'), mode === 'fast' ? 'held' : 'captured')
+    reflection.update(1, false, 'map')
+    assert.equal(scene.customRenderTargets.length, 0)
+    assert.equal(step(9, 'pilot'), 'captured')
+    assert.equal(step(10, 'pilot'), 'captured')
+    // A not-yet-ready material re-arms the published target. Even a
+    // predictable stride must capture the current eye in the other cube.
+    scene.metadata.gravityRadiance.resetRefreshCounter()
+    assert.equal(step(11, 'pilot'), 'captured')
+    assert.equal(step(12, 'pilot'), 'captured')
+    assert.equal(step(13, 'pilot'), mode === 'fast' ? 'held' : 'captured')
+  }
+})
+
 test('all six reflected horizons follow the anchored eye and live sky without moving the main dome', t => {
   const engine = new NullEngine()
   Object.defineProperty(engine, 'version', { value: 2 })

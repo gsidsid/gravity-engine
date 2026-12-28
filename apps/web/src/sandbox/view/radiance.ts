@@ -14,7 +14,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 // Local radiance includes the actual sky, terrain and port. It has no ship,
 // HUD or particles, and no sampling of its own target. The covered mesh may
 // turn every frame while the world-space cube remains useful between updates.
-export function createRadiance(scene:Scene,station:TransformNode,paced=false){
+export function createRadiance(scene:Scene,station:TransformNode,mode:'classic'|'fast'|'paced'='fast'){
  const engine=scene.getEngine()
  if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
@@ -29,7 +29,7 @@ export function createRadiance(scene:Scene,station:TransformNode,paced=false){
  horizon.isVisible=false
  horizon.layerMask=0
  const seen=Vector3.Zero(),now=Vector3.Zero(),travel=probeTravel()
- const cadence=paced?probeCadence():undefined
+ const cadence=mode==='classic'?undefined:probeCadence(mode==='paced')
  const focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
@@ -112,7 +112,11 @@ export function createRadiance(scene:Scene,station:TransformNode,paced=false){
    const lumen=!!pipelineOf(scene)
    const moved=focus?Vector3.DistanceSquared(focusAt,focus)>(lumen?50*50:8*8):focusAt.lengthSquared()>0
    const pending=write.field.pending,due=Math.abs(time-last)>(ground?period:.8)
-   const action=cadence?.step({time,eye:now,clearance,safe,reset,jump:instant,moved,pending,due})
+   // Babylon re-arms a render-once target when a mesh isn't ready. A
+   // "hold" would still redraw it in place, using the old mesh list.
+   // Refresh into the back cube at the current eye on a long stride.
+   const retry=scene.metadata.gravityRadiance===write.rtt&&write.rtt.currentRefreshId===-1
+   const action=cadence?.step({time,eye:now,clearance,safe:safe&&!retry,reset,jump:instant,moved,pending,due})
    if(action? action==='wait' : !instant&&(pending||(!moved&&!due)))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()

@@ -5,8 +5,8 @@ import { probeTravel } from '../src/sandbox/renderer/probeTravel.ts'
 
 // Follow the live observer, including reuse of the chart eye and the interval
 // from the request. Signal actual publication separately from requesting it.
-function observer() {
-  const travel = probeTravel(), cadence = probeCadence()
+function observer(paceHover = false) {
+  const travel = probeTravel(), cadence = probeCadence(paceHover)
   const eye = { x: 0, y: 0, z: 0 }
   let last = -Infinity
   function step(time, x, { y = 0, z = 0, clearance = 150, safe = true,
@@ -59,6 +59,50 @@ test('late or missing publication cannot turn an old observation into a fresh on
   }
 })
 
+test('fast flight tolerates clock rounding but not a delayed pilot update', () => {
+  for (const [extra, action] of [[.0000005, 'wait'], [.000002, 'full'], [.075, 'full']]) {
+    const o = observer(), epoch = 25564.625
+    assert.equal(o.step(epoch, 0), 'full')
+    o.complete()
+    assert.equal(o.step(epoch + .125, stride), 'full')
+    o.complete()
+    assert.equal(o.step(epoch + .25 + extra, 2 * stride), action)
+  }
+})
+
+test('only sustained long steps shed captures at Kestrel speed', () => {
+  function route(intervals, paced) {
+    const o = observer(), travel = probeTravel()
+    let last = -Infinity, time = 0, x = 0, pending = 0, faces = 0
+    for (let i = 0; i <= 120; i++) {
+      const eye = { x, y: 0, z: 0 }
+      const { jump, period } = travel(time, eye, 150, !i)
+      const decision = paced ? o.step(time, x, { pending: pending > 0 })
+        : jump ? 'full' : pending || time - last <= period ? 'wait' : 'cycle'
+      if (decision !== 'wait') last = time
+      if (decision === 'full') {
+        pending = 0
+        if (i) faces += 6
+      } else {
+        if (decision === 'cycle') pending = 3
+        if (pending) {
+          pending--
+          faces += 2
+        }
+      }
+      if (!pending) o.complete()
+      const dt = intervals[i % intervals.length]
+      x += 535 * dt
+      time += dt
+    }
+    return faces
+  }
+  assert.equal(route([.125], false), 720)
+  assert.equal(route([.125], true), 360)
+  for (const pattern of [[1 / 60], [1 / 30], [.1], [.125, .1]])
+    assert.equal(route(pattern, true), route(pattern, false))
+})
+
 test('a seek, sharp turn, unsafe approach or pending cycle overrides the hold', () => {
   for (const [name, time, x, options] of [
     ['teleport', .25, 800],
@@ -88,8 +132,8 @@ test('predictable high flight keeps the existing capture interval and pending pa
 })
 
 test('only a hover measures from the last pair, even with duplicate completion notifications', () => {
-  function pairs(speed, safe) {
-    const o = observer(), draws = []
+  function pairs(speed, safe, paceHover = true) {
+    const o = observer(paceHover), draws = []
     let left = 0
     for (let i = 0; i <= 24; i++) {
       const action = o.step(i / 8, speed * i / 8, { clearance: 19, safe, pending: left > 0 })
@@ -109,6 +153,7 @@ test('only a hover measures from the last pair, even with duplicate completion n
   }
   const hover = [3, 4, 5, 8, 9, 10, 13, 14, 15, 18, 19, 20, 23, 24]
   assert.deepEqual(pairs(0, true), hover)
+  assert.equal(pairs(0, true, false).length, 22)
   assert.deepEqual(pairs(3, true), hover)
   assert.equal(pairs(6, true).length, 22)
   assert.equal(pairs(0, false).length, 22)
@@ -116,7 +161,7 @@ test('only a hover measures from the last pair, even with duplicate completion n
 
 test('a delayed hover refreshes immediately on loss of safety, focus or altitude', () => {
   for (const options of [{ safe: false }, { clearance: 0 }, { clearance: NaN }, { moved: true }, { reset: true }]) {
-    const o = observer()
+    const o = observer(true)
     o.step(0, 0)
     o.complete()
     assert.equal(o.step(.375, 0), 'cycle')
