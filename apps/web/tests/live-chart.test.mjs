@@ -11,6 +11,10 @@ import { receiving, stands } from '../src/sandbox/berths/operations.ts'
 import { wooded } from '../src/sandbox/land/groundwork.ts'
 import { globe, goTo } from '../src/sandbox/simulation/body.ts'
 import { ports } from '../src/sandbox/simulation/home.ts'
+import { placeShip } from '../src/sandbox/simulation/destinations.ts'
+import { startOffset } from '../src/sandbox/simulation/chartTransfer.ts'
+import { launchContact } from '../src/sandbox/simulation/launch.ts'
+import { prepareTerrain } from '../src/sandbox/view/reseat.ts'
 import { directionOn, offsetOn, reseat } from '../src/sandbox/simulation/stations.ts'
 import { emptySeat, seating } from '../src/sandbox/simulation/survey.ts'
 import { worldFor } from '../src/sandbox/simulation/worlds.ts'
@@ -48,10 +52,19 @@ function install() {
 const noop = () => {}
 export const substances = noop, substancesReady = () => true, pipelineOf = noop,
   reading = noop, highest_m = 0, liftsSand = 0, liftsSnow = noop, stir = noop,
-  toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = noop, createOcean = noop,
+  toneOf = () => [.5, .5, .5], seas = {}, inClimate = noop, shoreline = () => () => true,
   primeElevations = noop, portHalfExtents = () => [2000, 2000], valleyAir = noop, createFallout = noop
 
-let nextLand, terminalHeld, web
+let nextLand, terminalHeld, web, water
+export function createOcean(scene) {
+  const root = new TransformNode('Sea', scene)
+  water = {
+    root, anchor: root, drawn: true, update: noop,
+    setSeabed(d, sea, close) { this[close ? 'detail' : 'base'] = d },
+    dispose() { root.dispose() },
+  }
+  return water
+}
 const equipment = new Map()
 function track(name) {
   assert(!equipment.has(name), 'duplicate ' + name)
@@ -68,7 +81,8 @@ export function createLand(scene, data, ask, rubble, digs, gravel, work, settlem
   if (data.site) settlement.guide ??= track('guide')
   nextLand = {
     data, root, tiles: { shown: 20, focused: false, settled: true, covered: true },
-    plants: [], *plant() {}, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
+    plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
+    setDetail(d) { this.patch = d },
     warm(observer) { this.warmed = observer.clone() },
     dispose() { root.dispose() },
   }
@@ -125,7 +139,7 @@ class Landscape {
       case 'terrain':
         reply.part = part
         reply.data = { east: axis, south: axis, vertices: [], biomes: [], soils: [],
-          waves: [], sea: 0, wind: [1, 0], site: world.port && !part ? plan : undefined }
+          waves: this.waves ?? [], sea: 0, wind: [1, 0], site: world.port && !part ? plan : undefined }
         break
       case 'seat':
         Object.assign(reply, { from, strip }, emptySeat((end - from) * (strip?.[1] ?? seating.rows)))
@@ -151,7 +165,9 @@ async function flight(t) {
   const { openWeb } = await import('../src/sandbox/light/web.ts')
   const engine = new NullEngine(), scene = new Scene(engine)
   web = openWeb(scene)
-  const renderer = createSurface(scene, { fov: .8 }, assert.fail)
+  const renderer = createSurface(scene, {
+    fov: .8, viewport: { width: 1, height: 1 }, getDirectionToRef: (v, out) => out.copyFrom(v),
+  }, assert.fail)
   t.after(() => { renderer.dispose(); scene.dispose(); engine.dispose(); goTo() })
   let setup = { mission: 'entry', globe: true }
   goTo(setup)
@@ -293,4 +309,152 @@ test('re-entry warms the landing chart while the globe still hides the old, dist
   for (let n = 0; n < 4; n++) await over(falling)
   assert(nextLand !== old && nextLand.data.port, 'destination survey deferred until low flight')
   assert(Math.abs(nextLand.warmed.x - 116000) < .001, 'preparing tiles on the wrong chart')
+})
+
+test('weather and a nearby pad reuse Copper, a remote berth and a return seat the new contact', async t => {
+  const { renderer, scene, fly } = await flight(t)
+  const centres = [], detail = []
+  let hires = 0, planted = 0
+  // Sample a known continuous world at the actual worker strip addresses.
+  // Reusing the right bytes one row too far would put plants in a berth.
+  const height = ([x, z], row, col) => x + (col - seating.half) * seating.step +
+    997 * (z + (row - seating.half) * seating.step)
+  globalThis.Worker = class extends Landscape {
+    constructor() { super(); hires++; this.waves = [[0, 1]] }
+    postMessage(q) {
+      if (q.kind === 'roads') return
+      if (q.kind === 'terrain' && !q.part) centres.push(q.at)
+      if (q.kind === 'seat') {
+        const { kind, at, from, end, strip } = q
+        const [col, width] = strip ?? [0, seating.rows]
+        const data = { kind, from, strip, ...emptySeat((end - from) * width) }
+        for (let r = from; r < end; r++) for (let c = col; c < col + width; c++)
+          data.heights[(r - from) * width + c - col] = height(at, r, c)
+        planted += data.heights.length
+        return queueMicrotask(() => this.onmessage({ data }))
+      }
+      if (q.kind === 'detail') {
+        const axis = n => Float64Array.of(n - 128, n, n + 128)
+        const data = { east: axis(q.east), south: axis(q.south), sea: 0 }
+        detail.push(data)
+        return queueMicrotask(() => this.onmessage({ data: { kind: q.kind, to: q.to, data } }))
+      }
+      super.postMessage(q)
+    }
+  }
+  const setup = (stand, weather = 0) =>
+    placeShip({ place: copper.place, start: 'landed', height: 0, stand, weather, minutes: 420 + weather })
+  let sample, surface, frame, preparing = false
+  const live = { canReuse: next => renderer.canReuse(next, sample?.setup) }
+  function accept(next) {
+    const [x, z] = launchContact(next)
+    const tick = { ...fly(x, z, 220), setup: next }
+    renderer.restart(tick, sample?.setup)
+    sample = tick
+    surface = renderer.set(sample)
+  }
+  async function draw() {
+    await setImmediate()
+    assert.equal(renderer.set(sample), surface)
+    frame = surface.update(sample, 2, Vector3.Up(), 0, true, 20, 0, .04, Vector3.Zero(), 0)
+    web.update(Infinity)
+    if (preparing) frame.assemble()
+    else scene.onAfterRenderObservable.notifyObservers(scene)
+  }
+  async function finish() {
+    for (let i = 0; i < 64; i++) {
+      await draw()
+      nextLand.tiles.focused = true
+      if (frame?.whole && frame.detail && frame.ground === nextLand.root) break
+    }
+    assert.ok(frame.whole && frame.detail && frame.ground === nextLand.root)
+    const [x, z] = sample.air.environment.offset_m
+    assert.equal(surface.sounding.detail, nextLand.patch)
+    assert.ok(Math.hypot(nextLand.patch.east[1] - x, nextLand.patch.south[1] - z) < .001)
+    assert.ok(Math.hypot(nextLand.root.position.x + x, nextLand.root.position.z + z) < .001)
+    assert.equal(water.base, surface.sounding.base)
+    assert.equal(water.detail, nextLand.patch)
+    assert.deepEqual(nextLand.data.at, centres.at(-1))
+    const { rows } = seating
+    for (let row = 0; row < rows; row += 8) for (let col = 0; col < rows; col += 8)
+      assert.equal(nextLand.grid.heights[row * rows + col], height(nextLand.data.at, row, col))
+  }
+  const begin = next => { prepareTerrain(next, live); accept(next) }
+  begin(setup('P1'))
+  const opened = hires
+  await finish()
+  assert.equal(centres.length, 1)
+  assert.equal(planted, seating.rows ** 2)
+  assert.equal(live.canReuse({ ...sample.setup, day: 180 }), false)
+  assert.equal(live.canReuse(setup('P1', 95)), true)
+  const first = nextLand, terminal = equipment.get('terminal')
+  begin(setup('P1', 95))
+  await finish()
+  assert.equal(detail.length, 1, 'a clock change keeps the physical contact')
+  begin(setup('P2'))
+  assert.equal(surface.sounding.detail, undefined)
+  assert.equal(water.detail, undefined)
+  await finish()
+  assert.equal(detail.length, 2)
+  assert.equal(nextLand, first)
+  assert.equal(centres.length, 1)
+  assert.equal(hires, opened)
+
+  planted = 0
+  // A skipped hidden render must still spend its assembly turns on the
+  // new stand. Drive it solely through the launch panel's prepare hook.
+  const engine = scene.getEngine(), canvas = engine.getRenderingCanvas
+  try {
+    preparing = true
+    engine.getRenderingCanvas = () => ({ dataset: { launch: 'preparing', state: 'loading' } })
+    begin(setup('C4'))
+    assert.equal(live.canReuse(sample.setup), false, 'a survey is in flight')
+    await draw()
+    assert.equal(frame.whole, false, 'the previous survey is still on screen')
+    assert.equal(frame.detail, false, 'the old contact no longer covers the craft')
+    await finish()
+  } finally {
+    preparing = false
+    engine.getRenderingCanvas = canvas
+  }
+  assert.equal(centres.length, 2)
+  assert.ok(planted > 0 && planted < seating.rows ** 2, 'reused the overlap, including the first foreseen grid')
+  assert.equal(hires, opened)
+  assert.equal(equipment.get('terminal'), terminal)
+  assert.ok(first.root.isDisposed())
+  const nearShip = () => sample.air.environment.offset_m.every((v, i) => Math.abs(centres.at(-1)[i] - v) <= 64)
+  assert.ok(nearShip())
+
+  // Fly off, then return to exactly the same setup. The survey has moved
+  // even though the starting stand in the menu is unchanged.
+  sample = { ...fly(9000, 0, 220), setup: sample.setup }
+  await draw()
+  await finish()
+  assert.equal(centres.length, 3)
+  assert.ok(nearShip())
+  begin(setup('C4'))
+  await finish()
+  assert.equal(centres.length, 4)
+  assert.ok(nearShip())
+  assert.equal(hires, opened)
+
+  // A custom city location needs its own placement. The old renderer
+  // keeps drawing until physics accepts it without firing the new crew.
+  const [x, y, z] = directionOn(copper.place, 89000, -2400)
+  const place = [Math.asin(z), Math.atan2(y, x)].map(n => Math.round(n * 180e6 / Math.PI))
+  const custom = placeShip({ place, start: 'air', height: 40 })
+  assert.deepEqual(custom.startPlace, place)
+  prepareTerrain(custom, live)
+  const waiting = hires
+  assert.ok(waiting > opened)
+  await draw()
+  accept(custom)
+  await finish()
+  assert.equal(hires, waiting)
+  assert.equal(centres.length, 5)
+  assert.ok(nearShip())
+  assert.ok(startOffset(custom)[0] > 88000)
+  renderer.dispose()
+  assert.equal(workers.size, 0)
+  assert.equal(equipment.size, 0)
 })

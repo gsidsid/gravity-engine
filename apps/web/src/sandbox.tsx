@@ -21,12 +21,12 @@ import {HullEditor} from './sandbox/shipyard'
 import type {Camera,Display} from './sandbox/view/scene'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
-import {worldFor} from './sandbox/simulation/worlds'
+import {prepareTerrain} from './sandbox/view/reseat'
 import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
 import {EntryLab} from './sandbox/view/entryLab'
-import {checkpointSetup,launchContact,initialSurvey,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
+import {checkpointSetup,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
 import {airAt,canDepart,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
 import {clamp,mag,rendezvous,surfaceVelocity,zero} from './sandbox/simulation/frames'
 import {elapsed,stopped} from './sandbox/simulation/burn'
@@ -48,7 +48,7 @@ function prepare(setup:Setup){
  goTo(setup)
  // The globe map is sufficient until approach. Starting every worker for a
  // city under an orbit would finish long after the ship flew away from it.
- foresee(setup.start==='orbit'?undefined:worldFor(setup),initialSurvey(setup),launchContact(setup))
+ prepareTerrain(setup)
 }
 const direct=!address.problem&&(query.has('flight')||query.has('start')||query.has('camera'))
 if(direct)prepare(address.setup)
@@ -288,11 +288,9 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    ui.current?.navigate(stops.ship,true)
    setView('flight');expand(false);setCam('track');sas(true)
    fail('');signal(null);cinema(false)
-   const land=worldFor(s)
-   const newWorld=JSON.stringify(land)!==JSON.stringify(worldFor(setup))
    loaded.current=false;show(false)
    // The flight worker plans for seconds before it names the new world.
-   if(newWorld&&!prepared)foresee(s.start==='orbit'?undefined:land,initialSurvey(s),launchContact(s))
+   if(!prepared)prepareTerrain(s,ui.current)
    configure(s);edit(s);speed(1)
    adjust(onApproach(s)?100:65);restarting.current=true
    history.replaceState(history.state,'',flightAddress(location.href,s))
@@ -306,7 +304,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(!worker.current||error&&latest.current){location.replace(flightAddress(location.href,s));return}
    restarting.current=true;travel(true);explain('')
    pendingJump.current=()=>{wipe(s,true);pause(onApproach(s))}
-   foresee(s.start==='orbit'?undefined:worldFor(s),initialSurvey(s),launchContact(s))
+   prepareTerrain(s,ui.current)
    worker.current.send({kind:'reset',setup:s})
  }
  function sendDepart(){

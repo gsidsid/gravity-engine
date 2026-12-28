@@ -40,6 +40,7 @@ import {emptySeat,grain,seating,type Region,type Seat,type Spot,type SurveyReque
 import {worldFor,type Place,type WorldKey,type Theme} from '../simulation/worlds'
 import {felledOn,offsetOn,sameChart} from '../simulation/stations'
 import {spare,summon} from './crew'
+import {arrivalSurvey} from './reseat'
 import {initialSurvey} from '../simulation/launch'
 import {spread} from '../genesis/natives'
 import {keepTrees,treesOf} from '../simulation/trees'
@@ -100,7 +101,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  // from there, a second ground around the ship is made out of sight, with the
  // same plants wherever the two overlap, and takes the place of the first.
  let middle=start,grounds=0
- let coming:{at:Spot,id:number,world:WorldKey,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:()=>void,settlement?:{guide?:RawTexture}}|undefined
+ let coming:{at:Spot,id:number,world:WorldKey,restart?:boolean,data?:Region,land?:ReturnType<typeof createLand>,seat?:Seat,stop?:ReturnType<typeof reveal>,settlement?:{guide?:RawTexture}}|undefined
  /** The world on the chart that the ground lies on, and how often that changed. */
  let chart=world,turns=0
  /** Tiles made lately. A new ground asks for the same ones as the last. */
@@ -454,7 +455,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      land.unveil();tellTrees();old.dispose()
    }}],e=>onFailure(String(e)))
  }
- const moving=surveyMotion(),turn=surveyTurn()
+ let moving=surveyMotion(),turn=surveyTurn()
  /** Ask for the ground ahead once the ship is far from the middle of this one. */
  function advance({setup,craft,air}:Tick,east:number,south:number,velocity:Triple){
    const travel=moving(middle,east,south,velocity,craft.state.time_s)
@@ -488,6 +489,11 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  }
  const workers=summon(world,receive,onFailure,start)
  const send=(q:SurveyRequest)=>workers.ask(q)
+ function releaseDetail(){
+   focus=closeup=undefined;land?.setDetail()
+   if(sounding)sounding.detail=undefined
+   if(data)ocean?.setSeabed(undefined,data.sea,true)
+ }
  function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
@@ -588,11 +594,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        issued=craft.state.time_s
        working=true;send({world:chart,kind:'detail',east:x,south:z,to:turns})
      }
-     if(focus&&(!near&&clearance>224||delta>=contactReach)){
-       focus=closeup=undefined;land.setDetail()
-       if(sounding)sounding.detail=undefined
-       ocean?.setSeabed(undefined,data.sea,true)
-     }
+     if(focus&&(!near&&clearance>224||delta>=contactReach))releaseDetail()
    }
    if(land&&active){
       const lift=docked&&port?.receiving?.update(east,south,craft.altitude_m-180,nearBay?.handling??0)||0
@@ -724,14 +726,40 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const share=sketch?portShare:1
    if(active&&land&&a&&docked)approach?.update(sample,time,sun.y,panel,share)
    if(!active||ocean&&!land)standing=!!data
-   return {weather,sounding,assemble:conceal.prepare,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
+   // Under an opaque reset panel, turns that skip the draw should still
+   // assemble the destination. The first launch's builder has finished.
+   const assemble=coming?.restart&&coming.stop?coming.stop.prepare:conceal.prepare
+   return {weather,sounding,assemble,litPort:ported&&(!sketch||fieldSeen),portShare:share,ground:active?land?.root:undefined,apron:active&&chart.port?port?.root??(standing?wings:undefined):undefined,
      incoming:approachingPort?port?.root:undefined,
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
-     ready:standing&&!trial&&(ported||!close||!!sketch?.stands),whole,detail:!!focus}
+     ready:standing&&!trial&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
  }
  return {get world(){return chart},update,
+  /** An explicit reset must start on its own terrain. Normal flight can
+   * keep using a different chart while the next one is being assembled. */
+  canReuse(next:WorldKey){
+    return whole&&!!data&&!coming&&chart.theme===next.theme&&samePlanet(chart,next)&&sameChart(chart.place,next.place)&&
+      next.port===chart.port&&next.town===chart.town
+  },
+  restart(t:Tick){
+    // A jump isn't a turn or a bank. Drop that history and check the real
+    // flight pose, which can be kilometres from a saved launch position.
+    moving=surveyMotion();turn=surveyTurn()
+    issued=t.craft.state.time_s;turnaround=0
+    const offset=t.air?.environment?.offset_m
+    // The camera reads sounding before the next update. A patch at the
+    // old stand must not set the floor for the newly accepted position.
+    if(focus&&(!offset||Math.max(Math.abs(focus[0]-offset[0]),Math.abs(focus[1]-offset[1]))>=contactReach||
+      t.craft.altitude_m-(t.air?.ground_m??0)>224))releaseDetail()
+    const at=arrivalSurvey(chart,middle,offset,t)
+    if(at[0]===middle[0]&&at[1]===middle[1])return
+    // Keep the city, crews and chart-local meshes. A reset can only expose
+    // the new view once its plants and water window have actually arrived.
+    coming={at,id:++grounds,world:chart,restart:true}
+    workers.move(at,chart)
+  },
   /** Whether this ground still serves a flight, or can bring the next one. */
   serves(t:Tick){
     const next=worldFor(t.setup)
@@ -761,6 +789,21 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
 }
 export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void){
  let current:ReturnType<typeof region>|undefined
+ const dispose=()=>{current?.dispose();current=undefined}
+ const canReuse=(setup:Tick['setup'],previous?:Tick['setup'])=>{
+   if(!current||!previous||!sameChart(setup.place,previous.place)||
+     !sameChart(setup.startPlace,previous.startPlace))return false
+   const world=worldFor(setup)
+   return !!world&&current.canReuse(world)
+ }
+ const restart=(t:Tick,previous?:Tick['setup'])=>{
+   if(!current)return
+   if(!needsSurface(t)||!canReuse(t.setup,previous))return dispose()
+   // Only the accepted reset can release a speculative crew. During a
+   // pending jump the old flight may render many more frames.
+   spare(worldFor(t.setup))
+   current.restart(t)
+ }
  const set=(t:Tick)=>{
    if(!needsSurface(t)){
      // The orbital atlas already covers the whole body. Never queue a
@@ -769,18 +812,11 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
    }
    if(!current?.serves(t)){
      const world=worldFor(t.setup)
-     let at:Spot=initialSurvey(t.setup)
-     if(world?.globe&&t.air?.environment){
-       const [east,south]=t.air.environment.offset_m
-       if(Math.hypot(east-at[0],south-at[1])>1500){
-         at=nextSurvey(at,east,south,chartVelocity(world.place,t.craft.state),true,
-           t.craft.altitude_m-(t.air.ground_m??0),surveyReach(world.port))??at
-       }
-     }
-     current?.dispose();current=world?region(scene,camera,world,report,at):undefined
-   }else spare(worldFor(t.setup))
+     const at=world&&arrivalSurvey(world,initialSurvey(t.setup),t.air?.environment?.offset_m,t)
+     current?.dispose();current=world&&at?region(scene,camera,world,report,at):undefined
+   }
    return current
  }
- return {set,dispose(){current?.dispose();current=undefined}}
+ return {set,canReuse,restart,dispose}
 }
 

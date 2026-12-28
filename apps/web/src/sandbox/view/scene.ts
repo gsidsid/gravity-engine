@@ -832,16 +832,14 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  engine.runRenderLoop(render)
  return {
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
+  canReuse(setup:Tick['setup']){return surfaces.canReuse(setup,sample?.setup)},
   observe(t:Tick,restart=false){
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
-        // A deliberate jump owns a new first picture, even within the same
-        // climate. Never release its survey just because an old one is ready.
-        if(sample&&(!sameChart(t.setup.place,sample.setup.place)||
-          !sameChart(t.setup.startPlace,sample.setup.startPlace)))surfaces.dispose()
+        surfaces.restart(t,sample?.setup)
         canvas.dataset.launch='preparing';groundReady=false
       }
       forceFocus=true;lumen?.cut();glass?.cut()
