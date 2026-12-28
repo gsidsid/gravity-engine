@@ -66,12 +66,15 @@ export type Bench=ReturnType<typeof toolroom>
 
 // UV1 is spare on this stock. Keep material, wear and orientation in the
 // ordinary workshop draw. Only the laminating film needs a pane coordinate.
-export function laminate(b:Drawing,x:number,start:number) {
+export function laminate(b:Drawing,x:number,start:number,span:number) {
   const {pos,uv,tint}=b.g.g.content()
+  // Sixteen cabinet widths at a 30 mm pitch. Packing the slot in v
+  // keeps the remaining component a continuous measure of glass depth.
+  const width=Math.max(0,Math.min(15,Math.floor((span/2-.086-1.18)/.03)))
   for(let i=start;i<pos.length/3;i++){
     const u=pos[i*3]-x,v=pos[i*3+1],z=pos[i*3+2]-b.face
     uv[2*i]=-13+.125*u
-    uv[2*i+1]=21+Math.min(.99,Math.max(.001,1.122-z))
+    uv[2*i+1]=21+(width+.94*Math.min(.99,Math.max(.001,1.122-z)))/16
     // The back of the cabinet and the bed under its mount are occluded
     // even without contact shadows. Keep a bright edge at the rolled lip.
     const low=Math.min(1,Math.max(0,(1.54-v)*2.55))

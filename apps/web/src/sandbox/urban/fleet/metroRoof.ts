@@ -1,3 +1,4 @@
+import { coldBank, dustBank, rainBank } from '../../citykit/rail/expressFixturesRoof'
 import type { V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { type Metro, boot, brushed, coal, hands, nickel, safety, steel } from './metroStock'
@@ -15,10 +16,10 @@ function rain(m: Metro) {
     t.box(m.beamCoat,[0,4.633,s*2.079],[18.743,0.199,0.325],mid ? 0.067 : 0)
     t.box(glass,[0,5.133,s*0.609],[12.712,0.074,1.022],mid ? 0.032 : 0)
     t.box(steel,[s*8.113,4.91,0],[2.23,0.731,2.203],mid ? 0.172 : 0)
-    t.box(m.skin,[s*8.116,5.29,0],[2.118,0.293,1.973],mid ? 0.11 : 0)
+    if(s>0)t.box(m.skin,[s*8.116,5.29,0],[2.118,0.293,1.973],mid ? 0.11 : 0)
     if (!mid) continue
     t.box(boot,[0,4.725,s*2.076],[18.358,0.05,0.15])
-    for(let j=0;j<7;j++)
+    if(s>0)for(let j=0;j<7;j++)
       t.box(coal,[s*8.141-0.71+j*0.239,5.425,0],[0.137,0.072,1.666])
     if (fine) for(const x of [-8.92,-7.244,7.244,8.92])
       t.pipe(nickel,[x,4.579,s*1.712],[x,4.683,s*2.093],0.063,10)
@@ -91,7 +92,7 @@ function grit(m: Metro) {
 }
 
 export function roof(m: Metro) {
-  if (m.ice) cold(m)
-  else if (m.dry) grit(m)
-  else rain(m)
+  if (m.ice) { cold(m); coldBank(m) }
+  else if (m.dry) { grit(m); dustBank(m) }
+  else { rain(m); rainBank(m) }
 }

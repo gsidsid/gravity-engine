@@ -47,7 +47,8 @@ export function chiller(b:Bench){
       t.band(tall?pump:seal,handle,-.023,.009,.078,.061,.003,18,towards)
       for(let i=0;i<3;i++){
         const a=2*Math.PI*i/3
-        t.beam(blackOxide,at(x,v,.778),at(x+.071*Math.cos(a),v+.071*Math.sin(a),.778),.012,.011)
+        t.beam(blackOxide,at(x+.014*Math.cos(a),v+.014*Math.sin(a),.778),
+          at(x+.071*Math.cos(a),v+.071*Math.sin(a),.778),.012,.011)
       }
       stud(x,v,.786,.018)
     }

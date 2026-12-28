@@ -1,4 +1,5 @@
 import { shopPitch } from './openings.ts'
+import { rigFilm } from './rigPane.ts'
 import { cabinSurface } from './cabin.ts'
 
 // Insert in PortMetal's non-CITY_SHAPES, DIFFUSE path after readStock.
@@ -35,4 +36,5 @@ if (stock==71 && vDiffuseUV.y>7. && vDiffuseUV.y<13. &&
 }
 #endif
 ${cabinSurface}
+${rigFilm}
 `

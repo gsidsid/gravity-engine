@@ -1,3 +1,4 @@
+import { destination, headboard, pilot, threshold } from '../../citykit/rail/expressFixtures'
 import type { V } from '../../vessel/geometry'
 import { label } from '../../port/legends'
 import { plate } from './bodyworkShell'
@@ -105,7 +106,9 @@ function body(m: Metro) {
       t.box(m.stripe,[x,1.584,s*2.454],[w-.077,.047,.063])
       t.box(steel,[x,4.315,s*2.438],[w-.046,.186,.159])
       // The light chase is interrupted at each powered door header.
-      if(mid||x===0)t.box(m.lamp,[x,4.273,s*2.519],[w*(x===0?.428:.231),.029,.033])
+      threshold(m,x,s,w)
+      if(x===0)destination(m,s)
+      else if(mid)t.box(m.lamp,[x,4.273,s*2.519],[w*.231,.029,.033])
       if(!mid)continue
       const runs=x===0?4:2
       for(let i=0;i<runs;i++){
@@ -180,7 +183,7 @@ function drivingEnd(m: Metro) {
   cover(m,steel,[(face+10.146)*.5,4.141,0],4.263,.371,face-10.146,.112,true)
   cover(m,m.skin,[face-.046,4.32,0],4.047,.117,.217,.038,true)
   cover(m,boot,[face,4.114,0],2.711,.252,.083,.056,true)
-  plate(m,label.identity,[face+.053,4.111,0],.894,.184,.64,[0,0,-1])
+  headboard(m,face)
   for (const s of hands) {
     const z=s*1.584
     t.box(m.lamp,[face+.041,4.119,s*.92],[.032,.066,.731])
@@ -190,8 +193,8 @@ function drivingEnd(m: Metro) {
     cover(m,m.beamCoat,[10.314,3.007,s*2.056],.182,1.827,.35,.076,true)
     t.box(m.stripe,[10.494,3.117,s*2.051],[.036,1.308,.059])
     cover(m,coal,[10.413,1.915,z],0.861,0.426,0.264,0.088,true)
-    t.box(m.lamp,[10.554,1.981,z],[0.086,0.081,0.635])
-    t.box(safety,[10.563,1.865,z+s*0.204],[0.054,0.072,0.161])
+    if(!mid)t.box(m.lamp,[10.554,1.981,z],[0.086,0.081,0.635])
+    if(!mid)t.box(safety,[10.563,1.865,z+s*0.204],[0.054,0.072,0.161])
     if (ice) {
       // A two-piece slush deflector leaves the drawbar and the
       // full-width steering region of the leading truck unobstructed.
@@ -233,7 +236,7 @@ export function shell(m: Metro) {
   function pressureShell() {
     body(m)
     corridor(m,-1)
-    if (m.cab) drivingEnd(m)
+    if (m.cab) { drivingEnd(m); pilot(m) }
     else corridor(m,1)
   }
   // Frost's pressure seals, pilot and sill have electric trace heating.

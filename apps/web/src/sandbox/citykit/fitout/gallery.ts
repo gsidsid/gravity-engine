@@ -89,12 +89,12 @@ export function galleryFit(
   if(rig===0)flightMotor(b,x,near)
   else if(rig===1)coldLoop(b,x,near)
   else intake(b,x,near)
-  laminate(b,x,first)
+  laminate(b,x,first,a)
   // Compression gasket and opaque silk screen continue all around the
   // optical plane at +1.122. Do not add a transparent sheet to PortMetal.
   for(const s of sides){
     const q=s*(cap-.065)
-    block(blackOxide,q,2.244,.685,.112,2.368,.851,.012)
+    block(blackOxide,q,2.244,.676,.112,2.368,.851,.012)
     block(seal,q-s*.054,2.245,1.101,.056,2.358,.069,.009)
     block(tint,q,2.244,1.125,.09,2.337,.063,.012)
     if(!near)continue
