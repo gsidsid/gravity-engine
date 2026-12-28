@@ -1,4 +1,4 @@
-name: Capital kerbairbase study
+name: Capital kerbnightbook study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,63 +25,206 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 135 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52276763862
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52312492736
+          name: spaceport
+          path: plates/135
+      - name: Load flight 135 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Web
+          run-id: 52312492736
+          name: snowport
+          path: plates/135
+      - name: Load flight 135 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52312492736
+          name: dustport
+          path: plates/135
+      - name: Load flight 131 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52301566236
+          name: spaceport
+          path: plates/131
+      - name: Load flight 131 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52301566236
+          name: snowport
+          path: plates/131
+      - name: Load flight 131 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52301566236
+          name: dustport
+          path: plates/131
+      - name: Load flight 136 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271296
+          name: spaceport
+          path: plates/136
+      - name: Load flight 136 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271296
+          name: snowport
+          path: plates/136
+      - name: Load flight 136 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271296
+          name: dustport
+          path: plates/136
+      - name: Load flight 125 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52291609121
+          name: spaceport
+          path: plates/125
+      - name: Load flight 125 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52291609121
+          name: snowport
+          path: plates/125
+      - name: Load flight 125 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52291609121
+          name: dustport
+          path: plates/125
+      - name: Load flight 137 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271303
+          name: spaceport
+          path: plates/137
+      - name: Load flight 137 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271303
+          name: snowport
+          path: plates/137
+      - name: Load flight 137 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52315271303
+          name: dustport
+          path: plates/137
+      - name: Load flight 129 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52300429150
+          name: spaceport
+          path: plates/129
+      - name: Load flight 129 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52300429150
+          name: snowport
+          path: plates/129
+      - name: Load flight 129 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52300429150
+          name: dustport
+          path: plates/129
+      - name: Load flight 141 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52319547622
+          name: spaceport
+          path: plates/141
+      - name: Load flight 141 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52319547622
+          name: snowport
+          path: plates/141
+      - name: Load flight 141 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52319547622
+          name: dustport
+          path: plates/141
+      - name: Load flight 143 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52324365125
+          name: spaceport
+          path: plates/143
+      - name: Load flight 143 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52324365125
+          name: snowport
+          path: plates/143
+      - name: Load flight 143 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52324365125
+          name: dustport
+          path: plates/143
+      - name: Load flight 134 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52309314592
+          name: spaceport
+          path: plates/134
+      - name: Load flight 134 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52309314592
+          name: snowport
+          path: plates/134
+      - name: Load flight 134 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52309314592
+          name: dustport
+          path: plates/134
+      - name: Test
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Boards
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          THEMES=$name node tools/capital/dispatch/aircounter.mjs seatplan/live.json 2>&1 |tee aircounter.txt
-      - name: Chart
-        if: success() || failure()
-        shell: bash
-        run: |
-          THEMES=$(case "$MISSION" in spaceport) echo alpine;; dustport) echo badlands;; snowport) echo ice;; esac) node tools/capital/dispatch/airchart.mjs 2>&1|tee -a aircounter.txt
-      - name: Cowl
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then SHEET=1 node tools/capital/dispatch/cowl.mjs 2>&1 |tee cowl.txt;fi
-      - name: Pilot
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/pilot.mjs pilot.jpg 2>&1 |tee pilot.txt;fi
-      - name: Cab
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt;fi
-      - name: Optics
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/prism.mjs 2>&1|tee prism.txt;fi
+          node tools/capital/dispatch/scrapbook.mjs nightwork 2>&1 | tee metadata.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbairbase-${{ matrix.mission }}
+          name: kerbnightbook
           retention-days: 2
           path: |
-            *.txt
-            aircounter.json
             *.jpg
+            metadata.txt
