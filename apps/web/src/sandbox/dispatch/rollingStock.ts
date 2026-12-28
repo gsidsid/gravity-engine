@@ -1,3 +1,4 @@
+import { plugDoor } from '../citykit/fabric/plugDoor'
 import { indexRailGlass } from '../citykit/fabric/railGlass'
 import { trunkShell, intercityCab } from '../citykit/rail/intercity'
 import { trunkRoof } from '../citykit/rail/intercityRoof'
@@ -74,37 +75,11 @@ function drive(r: Rig, s: number, z: number) {
 
 function leaf(r: Rig, s: number, z: number, hand: number, l: Livery) {
   const v = z + hand * 0.612
-  r.cheek(
-    l.paint,
-    s,
-    s * 2.489,
-    [
-      [v - 0.604, 1.27],
-      [v - 0.604, 3.706],
-      [v - 0.454, 3.842],
-      [v + 0.468, 3.842],
-      [v + 0.604, 3.715],
-      [v + 0.604, 1.27],
-    ],
-    0.058,
-    0.014,
-    metal,
-    0.049,
-  )
+  plugDoor(r, s, v, l.paint, l.glass)
   // The drive roller remains engaged with the headstock even when
   // the leaf has traversed to the outer edge of its guide.
   r.box(iron, s * 2.432, 3.866, v + 0.154 * hand, 0.098, 0.187, 0.311, 0.021)
-  const pane: XY[] = [
-    [v - 0.411, 2.312],
-    [v - 0.411, 3.528],
-    [v + 0.405, 3.528],
-    [v + 0.405, 2.193],
-    [v - 0.271, 2.193],
-  ]
-  r.cheek(l.glass, s, s * 2.506, pane, 0.023, 0.004, glass, 0.087)
   if (!r.near) return
-  const rim = [...pane, pane[0]].map(([u, y]): V => [s * 2.515, y, u])
-  r.hose(gasket, rim, 0.038, 11)
   r.pipe(alloy, [s * 2.547, 1.974, v - 0.323], [s * 2.547, 1.974, v + 0.323], 0.023, 11)
   for (const t of signs) {
     r.screw([2.491 * s, 1.434, v + t * 0.428], [s, 0, 0], 0.022)

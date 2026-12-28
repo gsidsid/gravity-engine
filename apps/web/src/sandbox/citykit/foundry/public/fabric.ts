@@ -1,6 +1,6 @@
-import { outlines } from '../../../frontage/sign'
+import { castText } from '../../letterpress/cast'
 import { metal } from '../../../port/metalwork'
-import { add, cross, mul, sub, X, Y, Z, type Coating, type V } from '../../../vessel/geometry'
+import { add, cross, mul, X, Y, Z, type Coating, type V } from '../../../vessel/geometry'
 import { type Site } from './commons.ts'
 
 // The same aggregate changes tone slightly between castings. The variation
@@ -76,10 +76,14 @@ export function course(
   }
 }
 
-// A pierced municipal stencil. Geometry follows the port's letter profiles
-// and keeps the exposed return down to its mounting plane.
+// Nominal clear widths of the installed canopy boards, floor masks and
+// ticket windows. Fit a complete unwarped city die into each old recess.
+const opening:Record<string,number>={
+  R:.774,A:.771,B:.745,C:.735,0:.735,1:.521,2:.745,3:.746,L:.623,I:.163,F:.635,T:.710,
+}
+
 export function label(
-  { g }: Site,
+  { g, theme }: Site,
   name: string,
   at: V,
   h: number,
@@ -89,17 +93,11 @@ export function label(
   rise = 0.004,
 ) {
   const normal = cross(right, above)
-  for (const stroke of outlines(name).paths) {
-    const p = stroke.map(([u, v]) => add(at, add(mul(right, h * u), mul(above, -h * v))))
-    const face = p.map((a) => add(a, mul(normal, rise)))
-    g.face(face, stock, normal)
-    // The full stencil is stamped from one stock, including the inner return.
-    const orientation = cross(sub(p[1], p[0]), sub(p[2], p[0]))
-    for (let j = 0; j < p.length; j++) {
-      const k = (j + 1) % p.length
-      g.face([p[j], p[k], face[k], face[j]], stock, cross(sub(p[k], p[j]), orientation))
-    }
-  }
+  let span=-.153
+  for(const letter of name)span+=(opening[letter]??.75)+.153
+  const seat=(x:number,y:number,z:number)=>add(at,add(mul(right,x),add(mul(above,y),mul(normal,rise+z))))
+  castText(g,theme,name,h*span,h,stock,normal,seat,rise+.00018,
+    stock[2]===70?zinc:stock,true)
 }
 
 export function screw({ g }: Site, [x, y, z]: V, r = 0.018) {

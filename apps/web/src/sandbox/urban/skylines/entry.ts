@@ -6,56 +6,20 @@ import { tile } from '../../port/kit'
 import { facade } from '../../port/fabrication'
 import { metal, milled, press, captive } from '../../port/metalwork'
 import { type Site, sides, shadow, seal, alloy, canopy, rooms, lumen } from './stock'
+import { castText } from '../../citykit/letterpress/cast'
 
-// A small set of cut metal channel letters. A single tempering colour for
-// each institution. Joined mitres follow the same path as the lens face.
-type P=[number,number]
-const dies:Record<string,P[][]>={
-  A:[[[0,0],[2.4,9],[3.6,9],[6,0]],[[1.15,3.2],[4.85,3.2]]],
-  E:[[[6,9],[0,9],[0,0],[6,0]],[[0,4.5],[4.8,4.5]]],
-  I:[[[3,9],[3,0]]],
-  L:[[[0,9],[0,0],[6,0]]],
-  N:[[[0,0],[0,9],[6,0],[6,9]]],
-  O:[[[1.24,0],[0,1.24],[0,7.76],[1.24,9],[4.76,9],[6,7.76],[6,1.24],[4.76,0],[1.24,0]]],
-  R:[[[0,0],[0,9],[4.92,9],[6,7.92],[6,5.61],[4.92,4.53],[0,4.53]],[[3.2,4.53],[6.1,0]]],
-  S:[[[6,9],[1.13,9],[0,7.87],[0,5.63],[1.13,4.5],[4.87,4.5],[6,3.37],[6,1.13],[4.87,0],[0,0]]],
-  T:[[[0,9],[6,9]],[[3,9],[3,0]]],
-  V:[[[0,9],[2.4,0],[3.6,0],[6,9]]],
-  X:[[[0,9],[6,0]],[[0,0],[6,9]]],
-}
 const names=['ORA','AXIS','EON','VENT','VEIL']
-function left(a:P,b:P):P{
-  const dx=b[0]-a[0],dy=b[1]-a[1]
-  const q=1/Math.hypot(dx,dy)
-  return [-dy*q,dx*q]
-}
 export function letters(b:Site,x:number,y:number,z:number,height:number){
+  // The highrise shell stays in the scene beneath the extra detail mesh.
+  // Keep all returns with the shell so the counters never double up.
+  if(b.detail)return
   if(b.role===5){
-    if(!b.detail)corporateFace(b.g,3,[x,y,z],X,Z,height*6.2,height,b.lod)
+    corporateFace(b.g,3,[x,y,z],X,Z,height*6.2,height,b.lod)
     return
   }
-  const word=names[b.role],scale=height/10
-  for(let col=0;col<word.length;col++){
-    const ox=x+(col-(word.length-1)/2)*9.8*scale
-    for(const [row,stroke] of dies[word[col]].entries()){
-      const end=stroke.length-1
-      const closed=stroke[0][0]===stroke[end][0]&&stroke[0][1]===stroke[end][1]
-      const at=(i:number,side:number):V=>{
-        const p=stroke[i]
-        const u=i>0?left(stroke[i-1],p):closed?left(stroke[end-1],p):left(p,stroke[1])
-        const v=i<end?left(p,stroke[i+1]):closed?left(p,stroke[1]):u
-        const m=.59*side/(1+u[0]*v[0]+u[1]*v[1])
-        return [ox+scale*(p[0]-3+(u[0]+v[0])*m),y+scale*(p[1]-4.5+(u[1]+v[1])*m),z+.066+row*.031]
-      }
-      for(let i=0;i<end;i++){
-        const a=at(i,1),p=at(i+1,1),q=at(i+1,-1),d=at(i,-1)
-        if(!b.detail)b.g.sheet(tile.ice,b.ink,[a,p,q,d],Z)
-        else for(const [u,v] of [[a,p],[q,d]]){
-          b.g.g.face([u,v,[v[0],v[1],z-.027],[u[0],u[1],z-.027]],alloy,[u[1]-v[1],v[0]-u[0],0])
-        }
-      }
-    }
-  }
+  const word=names[b.role], stand=Math.min(.29,height*.061)
+  castText(b.g.g,b.theme,word,height*(word.length-.16),height,metal.optic(b.ink),Z,
+    (u,v,k)=>[x+u,y+v,z+stand+k],stand+.027,alloy,true)
 }
 
 function panel(b:Site,id:number,at:V,width:number,h:number,depth:number){

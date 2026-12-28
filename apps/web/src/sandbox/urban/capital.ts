@@ -1,3 +1,4 @@
+import { returnPanes } from '../citykit/tenants/returnsFilm'
 import { roofStudy } from './daylight/relief'
 import { elevations } from '../view/elevations'
 import type { Study } from './daylight/roofs'
@@ -163,7 +164,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const heat=exchangers(root,streets,theme)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
-  const streetLife=furnishings(streets,frontage,theme)
+  const glazing=returnPanes(root,theme)
+  const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
   const upper=levels(streets,city,theme,blocks,masks,roadsBelow)
   // These are the occupied street elevations, used in hundreds of
@@ -312,6 +314,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
     streetLife.draw(eye)
+    glazing.publish()
     signs.draw()
     for(const sector of vicinity){
       lower.draw(sector.galleries,eye,sector.whole)
@@ -348,6 +351,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       aerial.update(time,eye)
       walkers.update(time,eye)
       media.update(time,eye,sun)
+      glazing.update(eye,sun)
       signs.update(time,eye,sun)
     },
     dispose(){
@@ -361,6 +365,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       traffic.dispose()
       aerial.dispose()
       walkers.dispose()
+      glazing.dispose()
       media.dispose()
       signs.dispose()
     }

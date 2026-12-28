@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { balerOutline, dispatchOutline, rotorOutline } from './servicesMid.ts'
 import { X, Y, Z } from '../../vessel/geometry'
 import { commutator, pneumatics, pressHead } from './servicesCopperTrim.ts'
 import { type Shop, bronze, chrome, cutout, dial, ember, frame, gasket,
@@ -33,7 +34,7 @@ export function rotor(a:Shop){
   for(const x of [-.521,1.204])box(iron,x,1.169,-.666,.117,1.842,.165)
   box(sand,.276,2.036,-.02,2.766,.126,1.574)
   box(brick,.29,1.974,.723,2.831,.145,.121)
-  if(!fine)return
+  if(!fine)return rotorOutline(a)
   // Rib pack and through bolts on the motor casting.
   for(let i=0;i<9;i++){
     const x=.038+i*.117
@@ -116,7 +117,7 @@ export function dispatch(a:Shop){
     t.pipe(umber,[x,1.371,-.797],[x,1.371,-.866],.127,13)
     box(zinc,s*1.531,1.196,-.663,.121,1.473,.261)
   }
-  if(!fine)return
+  if(!fine)return dispatchOutline(a)
   box(ember,0,1.363,.6435,.191,.027,.018)
   for(const k of [-1,0,1])box(k?paper:red,.131*k,1.093,.625,.083,.067,.043)
   box(iron,0,1.607,.567,.363,.077,.051)
@@ -162,7 +163,7 @@ export function baler(a:Shop){
     box(umber,u,1.153,-.649,.136,1.492,.161)
   }
   box(cast,-.41,1.186,.555,1.965,.096,.413)
-  if(!fine)return
+  if(!fine)return balerOutline(a)
   for(let j=0;j<7;j++){
     const x=-1.139+j*.246
     box(iron,x,.788,.611,.113,.557,.128)

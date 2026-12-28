@@ -17,7 +17,7 @@ export const white=metal.optic(0xd1c8ab), pilot=metal.optic(0x7ab09e), ember=met
 // All exposed ends use the same local soil field, through the plinth into
 // the rivets. Fine pigment bleeds and film have no per-instance storage.
 export function shop(g:Works,theme:PortTheme,id:string,fine:boolean) {
-  const t:Shell=fine?usedStock(g.g,theme,id):g.g
+  const t:Shell=usedStock(g.g,theme,id,fine)
   const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number)=>{
     if(fine&&y===h*.5&&w>1.1&&d>1.1)
       return t.loft(m,[[0,d*.5-.012,w*.5-.012,.019],[.016,d*.5,w*.5,.019],
@@ -54,7 +54,17 @@ export function shop(g:Works,theme:PortTheme,id:string,fine:boolean) {
   // down, with an open shadow between blades and a separate back pan.
   const grille=(x:number,y:number,z:number,w:number,h:number,count:number,m=frame)=>{
     box(iron,x,y,z+.006,w,h,.035)
-    if(!fine)return
+    if(!fine){
+      // Preserve the sloped mouths of the largest air inlets even
+      // when the narrow pitch of the full cassette is subpixel.
+      const n=h>.41?4:3,s=(h-.021)/n,u=w*.5-.018
+      for(let i=0;i<n;i++){
+        const v=y+h*.5-.013-i*s
+        t.face([[x-u,v,z+.0235],[x+u,v,z+.0235],[x+u,v-.56*s,z+.061],
+          [x-u,v-.56*s,z+.061]],m,Z)
+      }
+      return
+    }
     const pitch=(h-.044)/count
     for(let j=0;j<count;j++){
       const a=y-.5*h+.022+(j+.5)*pitch
@@ -71,7 +81,10 @@ export type Shop=ReturnType<typeof shop>
 export function cutout(a:Shop,x:number,y:number,z:number){
   const {t,fine,box,bolt}=a
   t.pipe(iron,[x,y,z-.028],[x,y,z+.057],.124,fine?20:7)
-  if(!fine)return
+  if(!fine){
+    box(red,x,y-.027,z+.067,.061,.194,.064)
+    return
+  }
   t.turn(zinc,[x,y,z],[[.046,.129],[.067,.129],[.081,.115],[.081,.078],[.05,.078]],20,[Z,X,Y])
   t.pipe(gasket,[x,y,z+.039],[x,y,z+.113],.069,12)
   box(red,x,y-.027,z+.109,.057,.192,.061)
@@ -84,9 +97,9 @@ export function cutout(a:Shop,x:number,y:number,z:number){
 export function chute(a:Shop,x:number,y:number,z:number,w:number,h:number,m:Coating){
   const {t,box,fine}=a
   box(gasket,x,y,z+.011,w,h,.071)
-  if(!fine)return
   const high=y+h*.36
   box(m,x,high,z+.05,w-.031,h*.244,.078)
+  if(!fine)return
   t.pipe(zinc,[x-w*.449,high,z+.087],[x+w*.449,high,z+.087],.025,10)
   const u=w*.48
   box(frame,x,y-h*.072,z+.048,w-.137,h*.559,.028)

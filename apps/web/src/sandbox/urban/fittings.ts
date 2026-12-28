@@ -1,3 +1,5 @@
+import type { ReturnLight } from '../citykit/tenants/returnsPlan'
+import type { Collector } from '../citykit/tenants/returnsFilm'
 import { streetInventory, streetServices } from '../citykit/streetside/strip'
 import { entrance } from '../citykit/transfers'
 import { pedestrianTrail } from '../citykit/transfers/trail'
@@ -38,8 +40,11 @@ export type Piece = {
   /** Components sharing this measured foundation and clearance. */
   stock?: readonly string[]
   inspect?: boolean
+  /** A fitted distant model already contains the complete intermediate drawing. */
+  sameBody?: boolean
   /** Attended position inside a covered site, in customer-facing axes. */
   visitor?: readonly [x: number, z: number]
+  window?: ReturnLight
   floor?: boolean
   shop?: boolean
   id: string
@@ -578,7 +583,7 @@ type Visible = { x: number; y: number; z: number; c: number; s: number; d: numbe
 
 // Survey only nearby streets. The same local sockets drive the three
 // stages of the mast, the shop, and the close hardware on each machine.
-export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
+export function furnishings(streets: Streets, city: Capital, theme: PortTheme, glazing?: Collector) {
   const kit = inventory(theme)
   const catalogue = new Map<number, Seat[]>()
   const available: Visible[] = []
@@ -663,7 +668,9 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
             ? d < Math.min(114, 36 + span * 9.5)
             : d < 183
       if (active && budget > 0 && bodies++ < 43) {
-        const body = streets.part('fixture ' + (p.model??p.id), (g) => {
+        // Utility stations share a single permanent body between the
+        // skyline and the street. Avoid making the same drawing twice.
+        const body = p.sameBody && chosen ? chosen : streets.part('fixture ' + (p.model??p.id), (g) => {
           p.build(g, false)
           forecourt(g, theme, p, false)
         }, true)
@@ -682,7 +689,13 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
             p.build(g, true)
             forecourt(g, theme, p, true)
           }, true)
-          if (streets.request(detail, d + (p.floor && d < 9 ? 9 : 12))) {
+          // Give the two nearest objects at arm's length a place ahead
+          // of medium facades and distant street profiles. The budget and
+          // the four-object inspection limit still apply. A missing shell
+          // gets first priority when it is the only possible fallback.
+          const close = inspections <= 2 && d < 8
+          const order = close ? d - (chosen?.mesh ? 392 : 330) : d + (p.floor && d < 9 ? 9 : 12)
+          if (streets.request(detail, order)) {
             const cost = detail.mesh!.getTotalIndices() / 3
             if (cost <= hardware || (inspections === 1 && d < 8 && cost < budget * 0.61)) {
               chosen = detail
@@ -692,12 +705,18 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
         }
         if (chosen?.mesh) budget -= chosen.mesh.getTotalIndices() / 3
       }
-      if (chosen) streets.stand(chosen, x, y, z, c, s)
-      else if (outline) streets.stand(outline, x, y, z, c, s, p.width, p.height, p.depth)
+      if (chosen) {
+        const prior = chosen.count
+        streets.stand(chosen, x, y, z, c, s)
+        // A pending bake or a clipped host must never leave glass in the air.
+        if (p.window && chosen.count > prior && chosen.mesh && d < 94)
+          glazing?.set(p.window, x, y, z, c, s)
+      } else if (outline) streets.stand(outline, x, y, z, c, s, p.width, p.height, p.depth)
     }
   }
   return {
     begin: () => {
+      glazing?.begin()
       available.length = 0
     },
     visit,

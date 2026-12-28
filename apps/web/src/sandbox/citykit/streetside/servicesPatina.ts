@@ -8,12 +8,12 @@ const mix=(a:number,b:number,k:number)=>a+(b-a)*k
 // Equipment faces only. A four-vertex cabinet cannot carry a vertical
 // film break or oil at a joint. Resample the broad rectilinear sheets in
 // their own plane, preferentially around edges and just above the curb.
-export function usedStock(source:Shell,theme:PortTheme,id:string):Shell{
+export function usedStock(source:Shell,theme:PortTheme,id:string,fine:boolean):Shell{
   const t:Shell=Object.create(source),wash=exposure(theme,id)
   const hot=theme==='badlands',ice=theme==='ice'
   const phase=id.length*2.317+id.charCodeAt(0)
-  const crust=hot?[153,100,62]:ice?[179,184,180]:[82,71,49]
-  const oil=hot?[36,29,25]:ice?[61,69,71]:[32,46,40]
+  const crust=hot?[175,116,70]:ice?[187,202,199]:[102,85,58]
+  const oil=hot?[39,25,17]:ice?[48,62,68]:[25,41,34]
   const out:[number,number,number]=[0,0,0]
   function finish(m:Coating,p:V,n:V){
     const kind=m[2]
@@ -26,10 +26,16 @@ export function usedStock(source:Shell,theme:PortTheme,id:string):Shell{
     const dry=clamp((l-.36)*1.51)
     const vertical=1-Math.abs(n[1]),down=clamp(-n[1])
     const run=clamp((Math.sin(u*.428+.223*y)+Math.cos(u*.941-y*.27)-.786)*1.23)
-    const trail=(hot?.518:ice?.206:.324)*vertical*run*(.57+.43*dry)
-    const dirt=(hot?.57:ice?.381:.427)*clamp(dry*.397+.8*tide+.246*n[1]+down*.517)
+    // Warm oil below the heat source, pale oxidised edges on top.
+    // Retain the difference between light metal and dark insulation
+    // when the equipment is drawn in the shade of a tall building.
+    const bright=kind===65||kind===66,black=kind===67||kind===73
+    const trail=(hot?.638:ice?.247:.413)*vertical*run*(.42+.58*dry)
+    const dirt=(hot?.58:ice?.393:.447)*clamp(dry*.397+.8*tide+.246*n[1]+down*.517)
     const tone=clamp(trail+tide*(hot?.327:.244)+down*.241)
-    const channel=(b:number,j:number)=>Math.round(mix(mix(b,crust[j],dirt),oil[j],tone))
+    const lift=(bright?1.215:black?.831:kind===68?.943:1.099)+n[1]*(bright?.133:.102)
+    const channel=(b:number,j:number)=>Math.min(255,Math.round(lift*
+      mix(mix(b,crust[j],dirt*(black?.32:1)),oil[j],tone)))
     const rgb=a[0]
     out[0]=(channel(rgb>>>16,0)<<16)|(channel((rgb>>>8)&255,1)<<8)|channel(rgb&255,2)
     out[1]=Math.min(.911,Math.max(.157,a[1]+dirt*.097-trail*.214))
@@ -37,17 +43,23 @@ export function usedStock(source:Shell,theme:PortTheme,id:string):Shell{
     return out
   }
   t.vertex=(p,n,m,u,v,plate)=>source.vertex(p,n,finish(m,p,n),u,v,plate)
+  if(!fine)return t
   t.face=(v,m,out,ns,sheet)=>{
     const ordinary=()=>source.face.call(t,v,m,out,ns,sheet)
     if(v.length!==4||ns||m[2]===70||m[2]===71||sheet!==undefined)return ordinary()
     const axis=v.every(p=>p[2]===v[0][2])?0:v.every(p=>p[0]===v[0][0])?2:-1
     if(axis===-1)return ordinary()
+    // Reserve fine pigment gradients for outward-facing areas. Shelves,
+    // the back of a locker pressed into its bay and internal partitions
+    // already have corner tints and need no extra longitudinal cuts.
+    const face=axis===0?2:0
+    if(v[0][face]*Math.sign(out[face])<(face===2?.298:.651))return ordinary()
     const min=Math.min(...v.map(p=>p[axis])),max=Math.max(...v.map(p=>p[axis]))
     const low=Math.min(...v.map(p=>p[1])),high=Math.max(...v.map(p=>p[1]))
     const w=max-min,h=high-low
     if(w<.564||h<.122||(h<.324&&low>.435)||!v.every(p=>
         (p[axis]===min||p[axis]===max)&&(p[1]===low||p[1]===high)))return ordinary()
-    const n=Math.min(15,Math.ceil(w*(hot?9:6)))
+    const n=Math.min(15,Math.ceil(w*(hot?9:6)*(face===2&&out[2]>0?1:.72)))
     const point=(x:number,y:number):V=>axis===0?[x,y,v[0][2]]:[v[0][0],y,x]
     const row=h<.435?[low,low+h*.17,high-h*.12,high]:
       [low,low+.037,low+h*.32,high-.084,high]
