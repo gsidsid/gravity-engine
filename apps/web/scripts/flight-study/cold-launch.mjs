@@ -33,7 +33,7 @@ export function interval(log){
 async function main(){
   const arg={type:'string'},flag={type:'boolean'}
   const {values:v,positionals:[build,site,out]}=parseArgs({allowPositionals:true,options:{
-    mode:arg,width:arg,timeout:arg,post:arg,from:arg,to:arg,keep:arg,threshold:arg,software:flag,channel:arg,
+    mode:arg,width:arg,timeout:arg,post:arg,from:arg,to:arg,keep:arg,threshold:arg,software:flag,channel:arg,prune:flag,
   }})
   const options={mode:v.mode??'passive',from:['covered','whole'].includes(v.from)?v.from:Number(v.from??1),
     to:Number(v.to??1000000),post:Number(v.post??3),keep:Number(v.keep??16384),threshold:Number(v.threshold??1048576)}
@@ -70,7 +70,9 @@ async function main(){
       // Durable breadcrumbs for renderer exits, independent of the final page read.
       appendFileSync(join(out,'marks.jsonl'),JSON.stringify({wall:Date.now(),...row})+'\n')
     })
-    await page.addInitScript({content:'('+coldPage.toString()+')('+JSON.stringify(options)+','+gpuCheckpoint.toString()+')'})
+    log.prune=!!v.prune
+    const extra=v.prune?','+(await import('./terrain-prune.mjs')).pruneTerrain:''
+    await page.addInitScript({content:'('+coldPage.toString()+')('+JSON.stringify(options)+','+gpuCheckpoint.toString()+extra+')'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+query,
       {waitUntil:'domcontentloaded',timeout})
     await page.waitForFunction(()=>window.__cold?.status&&window.__cold.status!=='opening',null,{timeout,polling:100})
@@ -80,6 +82,11 @@ async function main(){
     await browser?.close()
     await server.close()
     if(log.trace){
+      if(v.prune){
+        const p=log.trace.prune
+        console.log('Terrain programs',JSON.stringify(p))
+        if(!p?.replaced||p.replaced!==p.eligible||p.errors.length)fail('No complete terrain transformation')
+      }
       log.summary=interval(log.trace)
       if(cube){
         log.cube=reflectedBurst(log.trace)

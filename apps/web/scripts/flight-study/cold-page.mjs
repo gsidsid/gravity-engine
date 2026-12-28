@@ -1,6 +1,6 @@
 // Inject into a renderer fixture before navigation. Passive uses only launch.ts's
 // own fences. Never call a last-issued command the culprit after an async loss.
-export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
+export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint,prune){
   let frame=1,turn=0,serial=0,op=0,retired=0,ready=0,covered=false,whole=false
   let gl,active=null,fbo=null,vao=null,scissor=false,rect=[],viewport=[],blend=false
   const log=window.__cold={status:'opening',origin:performance.timeOrigin,frames:[],programs:{},gates:[],slow:[],checkpoints:0,first:[],ring:[]}
@@ -101,6 +101,14 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
         .map(x=>x[1]+(x[2]?'='+x[2]:''))
       shaders.set(shader,{name,length:text.length,flags})
     })
+    if(prune){
+      const sendSource=gl.shaderSource
+      log.prune??={}
+      gl.shaderSource=function(shader,text){
+        // Feed the observer the source actually received by ANGLE.
+        return sendSource.call(this,shader,prune(text,log.prune))
+      }
+    }
     wrap('createProgram',(_,p)=>{
       if(p)programs.set(p,log.programs[id(p)]={id:id(p),created:frame,shaders:[]})
     })

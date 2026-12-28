@@ -2,6 +2,7 @@
 // vertex shader, attribute locations, textures and bound mesh VAO. Snapshot
 // ordinary uniforms in the warm-up only and feed both arms the same values.
 export function selectVariant(p,mode){
+  if(mode==='prune')return ['ALPINE_TILE','WARM_TILE','DUNE_TILE'].includes(p.variant)
   // WARM_TILE (also defined for DUNE_TILE) already fixes yearly to 277.5.
   // Count these pixels, but never credit an inactive cut with their work.
   if((p.variant==='WARM_TILE'||p.variant==='DUNE_TILE')&&
@@ -203,7 +204,7 @@ export function variantSource(s,mode,flags=[]){
   return s
 }
 
-export function installVariant(mode,target,selectVariant,variantSource){
+export function installVariant(mode,target,selectVariant,variantSource,pruneTerrain){
   const api=WebGL2RenderingContext.prototype,send=api.shaderSource,attach=api.attachShader
   const source=new WeakMap(),programs=new WeakMap()
   api.shaderSource=function(shader,text){
@@ -226,6 +227,7 @@ export function installVariant(mode,target,selectVariant,variantSource){
       programs:[],packets:[],calls:0,samples:[]}))
     if(trials.length===1)stats.shader=trials[0]
     else stats.shaders=trials
+    const translate=trials.some(t=>t.mode==='prune')&&gl.getExtension('WEBGL_debug_shaders')
     const pairs=new Map(),snapshots=[]
     const uniform=new Map([[gl.FLOAT,'1f'],[gl.FLOAT_VEC2,'2fv'],[gl.FLOAT_VEC3,'3fv'],[gl.FLOAT_VEC4,'4fv'],
       [gl.INT,'1i'],[gl.BOOL,'1i'],[gl.FLOAT_MAT3,'Matrix3fv'],[gl.FLOAT_MAT4,'Matrix4fv'],
@@ -240,8 +242,9 @@ export function installVariant(mode,target,selectVariant,variantSource){
         const {name}=gl.getActiveAttrib(stock,j)
         attrs.push([name,gl.getAttribLocation(stock,name)])
       }
-      function link(fragment){
+      function link(fragment,probe){
         const next=gl.createProgram()
+        let pending
         try{
           for(const [type,text] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fragment]]){
             const shader=gl.createShader(type)
@@ -250,7 +253,8 @@ export function installVariant(mode,target,selectVariant,variantSource){
               gl.compileShader(shader)
               need(gl.getShaderParameter(shader,gl.COMPILE_STATUS),gl.getShaderInfoLog(shader))
               attach.call(gl,next,shader)
-            }finally{gl.deleteShader(shader)}
+              if(probe&&translate&&type===gl.FRAGMENT_SHADER)pending=shader
+            }finally{if(shader!==pending)gl.deleteShader(shader)}
           }
           for(const [name,i] of attrs)if(i>=0)gl.bindAttribLocation(next,i,name)
           gl.linkProgram(next)
@@ -264,10 +268,23 @@ export function installVariant(mode,target,selectVariant,variantSource){
             const {name}=gl.getActiveUniform(next,i)
             need(gl.getUniformLocation(stock,name),'Unbound new uniform '+name)
           }
+          // Available only on some browsers. This is ANGLE's translation,
+          // not final Metal instructions. Never inspect a live game shader,
+          // a deleted handle, the cold launch, or a timed replay draw.
+          if(pending){
+            const at=performance.now()
+            try{
+              const translated=translate.getTranslatedShaderSource(pending)
+              if(translated)probe.bytes=new TextEncoder().encode(translated).byteLength
+            }catch(e){probe.error=String(e.message??e)}
+            probe.ms=performance.now()-at
+          }
           return next
         }catch(e){gl.deleteProgram(next);throw e}
+        finally{if(pending)gl.deleteShader(pending)}
       }
-      const copies=[link(fs)],bindings=[]
+      const baseline={bytes:null,ms:0}
+      const copies=[link(fs,baseline)],bindings=[]
       for(let j=0;j<gl.getProgramParameter(stock,gl.ACTIVE_UNIFORMS);j++){
         const {name,size,type}=gl.getActiveUniform(stock,j),kind=uniform.get(type)
         need(kind,'Unsupported uniform '+name)
@@ -279,14 +296,19 @@ export function installVariant(mode,target,selectVariant,variantSource){
           bindings.push({from,to,n,set,matrix:kind.startsWith('Matrix')})
         }
       }
-      const controlMs=performance.now()-start
+      const controlMs=performance.now()-start-baseline.ms
       function prepare(log){
         if(copies.length>1)return
-        const flags=[],alternate=variantSource(fs,log.mode,flags),then=performance.now()
+        const flags=[],alternate=log.mode==='prune'?pruneTerrain(fs,log.prune??={}):variantSource(fs,log.mode,flags)
+        if(log.mode==='prune')need(alternate!==fs&&!log.prune.errors.length,
+          'No verified climate replacement: '+JSON.stringify(log.prune.errors))
+        const then=performance.now()
         if(flags.length)log.flags=flags
-        copies.push(link(alternate))
+        const after=log.mode==='prune'?{bytes:null,ms:0}:undefined
+        copies.push(link(alternate,after))
+        if(after)log.prune.programs.at(-1).translation={before:baseline,after}
         for(const b of bindings)b.to[1]=gl.getUniformLocation(copies[1],b.n)
-        log.programs.push({bytes:fs.length,controlMs,linkMs:performance.now()-then,attrs,uniforms:bindings.length,
+        log.programs.push({bytes:fs.length,controlMs,linkMs:performance.now()-then-(after?.ms??0),attrs,uniforms:bindings.length,
           omitted:bindings.filter(b=>!b.to[1]).map(b=>b.n)})
       }
       return {stock,copies,bindings,prepare}

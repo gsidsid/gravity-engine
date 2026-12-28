@@ -8,6 +8,7 @@ import {source,estimate} from './hidden-cost.mjs'
 import {recordAlpine} from './terrain-alpine.mjs'
 import {packetRange,decodeMix,mixCoverage,terrainMix,contactQuads} from './terrain-mix-page.mjs'
 import {installVariant,selectVariant,variantSource} from './terrain-variant.mjs'
+import {pruneTerrain} from './terrain-prune.mjs'
 
 // ContactDepth.seed leaves the depth image populated and the four colour
 // attachments selected. Normalize only the latter to the replay's expected
@@ -68,7 +69,7 @@ async function main(){
   if(variants.length&&(variants.length>8||variants.length!==new Set(variants).size||
      !['all','ALPINE_TILE','ALPINE_CONTACT','DUNE_TILE','NO_DESERT_TILE','WARM_TILE','general'].includes(target)||
      variants.some(k=>!['census','frost-census','dry','near','far','mild','moss-sun','frost-bounds','clump-bounds','noise-packed','control',
-       'footing-3cm','no-meet','no-mounds','no-heath','no-silt',
+       'footing-3cm','no-meet','no-mounds','no-heath','no-silt','prune',
        'no-material','no-clumps','no-frost','no-chart','no-noise','no-hash','no-rock','no-roof'].includes(k))))
     throw Error('Unsupported --shader or --target')
   const valid=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
@@ -79,7 +80,8 @@ async function main(){
       'DUNE_TILE','WARM_TILE','NO_DESERT_TILE','mild','dry'].includes(k)))
     throw Error('Expected BUILD forest|city|dune NEW_DIR [--mode timed|zoom --at INDEX --omit contact,near,crossing,far]')
   const options={site,mode,query:query[site],steps,warm,rate:30,speed:160,lowStreet:!!v.lowStreet,settle:true}
-  const content=(v.shader?`(${installVariant})('${v.shader}','${target}',${selectVariant},${variantSource});\n`:'')+mixSource(options,at,omit,rounds)
+  const prune=variants.includes('prune')?','+pruneTerrain:''
+  const content=(v.shader?`(${installVariant})('${v.shader}','${target}',${selectVariant},${variantSource}${prune});\n`:'')+mixSource(options,at,omit,rounds)
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   mkdirSync(out)
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -128,7 +130,7 @@ async function main(){
     writeFileSync(join(out,'terrain-mix.json'),JSON.stringify(log,null,2))
     const m=log.report?.mix
     const result=t=>({mode:t.mode,target:t.target,winners:t.winners,exact:t.exact,restored:t.restored,
-      deltas:t.samples[0]?.[1]?.delta,counts:t.counts,savings:t.counts||t.error?undefined:t.savings,error:t.error})
+      deltas:t.samples[0]?.[1]?.delta,counts:t.counts,prune:t.prune,savings:t.counts||t.error?undefined:t.savings,error:t.error})
     console.log(JSON.stringify({site,mode,at,gpu:log.gpu,size:log.report?.size,covered:log.report?.covered,
       shader:m?.shader&&result(m.shader),shaders:m?.shaders?.map(result),
       ambiguous:m?.ambiguous,helpers:m?.packets.filter(p=>p.helpers).map(p=>p.helpers),
