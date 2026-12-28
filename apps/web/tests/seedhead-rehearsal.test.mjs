@@ -56,6 +56,10 @@ test('the real stock instance layout draws one degenerate triangle after terrain
   assert.equal(trial(), null)
   flags.shadows = 'ready'
   end()
+  assert.ok(!landing.isEnabled())
+  assert.equal(trial(), null)
+  end()
+  assert.ok(landing.isEnabled())
   landing.onBeforeDrawObservable.notifyObservers(landing)
   end()
   assert.equal(trial(), null)
