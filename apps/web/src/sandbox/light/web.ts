@@ -49,7 +49,7 @@ type Placement = {
   matrices: Float32Array
   count: () => number
   mesh?: AbstractMesh
-  aboveSea?: Float32Array
+  aboveSea?: boolean
 }
 type Job = { work: Slices<() => void>; enter?: () => void }
 
@@ -256,10 +256,7 @@ export class Web {
     solid?: Solid,
   ) {
     for (let node = mesh.parent; node; node = node.parent)
-      if (this.districts.has(node)) {
-        const local = new Float32Array(matrices.length)
-        return this.shape(mesh, paint, { matrices: local, aboveSea: matrices, count, mesh }, solid)
-      }
+      if (this.districts.has(node)) return this.shape(mesh, paint, { matrices, aboveSea: true, count, mesh }, solid)
     return this.shape(mesh, paint, { matrices, count, mesh }, solid)
   }
 
@@ -323,6 +320,13 @@ export class Web {
     }
     return first ? [first, 0] : undefined
   }
+  // Queries include actors beyond the GPU budget. Read the live draw pose
+  // even before a refit and round to exactly the height used by the tree.
+  private height(p: Placement, at: number) {
+    const y = p.matrices[at + 13]
+    return p.aboveSea ? Math.fround(y - this.deckHeight) : y
+  }
+
   /** Copy of a moving solid with at least `radius`, nearest to a site point. */
   nearestMover(x: number, y: number, z: number, radius: number, reach: number) {
     let best = reach,
@@ -336,7 +340,7 @@ export class Web {
       for (let i = 0; i < count; i++) {
         const m = p.matrices,
           o = i * 16
-        const d = Math.hypot(m[o + 12] - x, m[o + 13] - y, m[o + 14] - z) - size
+        const d = Math.hypot(m[o + 12] - x, this.height(p, o) - y, m[o + 14] - z) - size
         if (d < best) {
           best = d
           pick = { p, at: o }
@@ -349,15 +353,13 @@ export class Web {
     const low: [number, number] = [(s.low[0] + s.high[0] - span) / 2, (s.low[2] + s.high[2] - span) / 2]
     return {
       id: 'solid ' + pick.p.shape.id,
-      matrix: Array.from({ length: 16 }, (_, k) => pick!.p.matrices[pick!.at + k]),
+      matrix: Array.from({ length: 16 }, (_, k) => k === 13 ? this.height(pick!.p, pick!.at) : pick!.p.matrices[pick!.at + k]),
       coat: { roots: [s.root, 0] as [number, number], low, span },
     }
   }
 
-  private record(p: Placement, i: number, out: Float32Array, at: number, box: Float32Array, b: number) {
-    const m = p.matrices,
-      o = i * 16,
-      s = p.shape
+  private record(p: Placement, m: Float32Array, o: number, out: Float32Array, at: number, box: Float32Array, b: number) {
+    const s = p.shape
     // Rows of the inverse affine transform, then the shape's root.
     const a = m[o],
       c = m[o + 4],
@@ -430,7 +432,7 @@ export class Web {
       raw = new Float32Array(total * 16)
     let k = 0
     for (const p of this.still)
-      for (let i = 0; i < p.count(); i++, k++) this.record(p, i, raw, k * 16, box, k * 6)
+      for (let i = 0; i < p.count(); i++, k++) this.record(p, p.matrices, i * 16, raw, k * 16, box, k * 6)
     const top = buildTree(box, 1)
     const items = texels
     texels += total * 4
@@ -497,12 +499,6 @@ export class Web {
     for (const p of this.movers) {
       if (n === MOVERS) break
       const count = Math.min(p.count(), MOVERS - n)
-      if (count && p.aboveSea) {
-        // Preserve the draw buffer and adjust both the inverse transform
-        // and its bounds, including when a distant port sinks into the horizon.
-        p.matrices.set(p.aboveSea)
-        for (let k = 13; k < count * 16; k += 16) p.matrices[k] -= this.deckHeight
-      }
       for (let i = 0; i < count; i++, n++) {
         // Matrices are mutated in place. Compare the twelve affine elements
         // and the shape, even if the total actor count stayed the same.
@@ -511,14 +507,15 @@ export class Web {
         let dirty = packing || n >= this.moving || this.liveRaw[at + 12] !== p.shape.root || this.liveRaw[at + 13] !== p.shape.id
         for (let k = 0; k < 16; k++) {
           if ((k & 3) === 3) continue
-          const value = p.matrices[src + k]
-          if (value !== this.poses[at + k]) {
-            this.poses[at + k] = value
-            dirty = true
-          }
+          const value = k === 13 ? this.height(p, src) : p.matrices[src + k]
+          if (value !== this.poses[at + k]) dirty = true
+          // Preserve signed zero when another element triggers a refit.
+          this.poses[at + k] = value
         }
         if (!dirty) continue
-        this.record(p, i, this.liveRaw, at, this.liveBox, n * 6)
+        // The pose cache carries the same corrected translation for the
+        // transformed bounds and the inverse rows sent to the shader.
+        this.record(p, this.poses, at, this.liveRaw, at, this.liveBox, n * 6)
         changed = true
       }
     }

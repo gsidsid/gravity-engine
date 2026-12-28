@@ -86,3 +86,47 @@ test('Copper railway doors and road traffic cast at the visible height of a shif
   site.position.y = 180
   update()
 })
+
+test('a snow query sees current street poses beyond both a clipped row and a full tree', t => {
+  const engine = new NullEngine()
+  const scene = new Scene(engine)
+  const web = openWeb(scene)
+  t.after(() => { web.dispose(); scene.dispose(); engine.dispose() })
+  const district = new TransformNode('district', scene)
+  web.aboveSeaLevel(district)
+  function track(draw, count) {
+    const mesh = new TransformNode('fleet', scene)
+    mesh.parent = district
+    mesh.getVerticesData = () => [0, 0, 0, 12, 0, 0, 0, 2, 18]
+    mesh.getIndices = () => [0, 1, 2]
+    web.follow(mesh, draw, count, () => {})
+  }
+  let n = 2049
+  const cars = new Float32Array(n * 16)
+  for (let i = 0; i < n; ++i) Matrix.Translation(50 * i, 207, 0).copyToArray(cars, i * 16)
+  const train = Matrix.Translation(-81, 194, 10).m.slice()
+  track(cars, () => n)
+  track(train, () => 1)
+  web.deckHeight = 180
+  assert.ok(web.update(Infinity))
+  assert.equal(web.moving, 2048)
+  function check(draw, at) {
+    const x = draw[at + 12], z = draw[at + 14]
+    const expected = Math.fround(draw[at + 13] - web.deckHeight)
+    const query = web.nearestMover(x, expected, z, 1, 1)
+    assert.equal(query?.matrix[13], expected)
+    assert.equal(web.nearestMover(x, draw[at + 13], z, 1, 1), undefined)
+  }
+  check(cars, 2048 * 16)
+  check(train, 0)
+  web.deckHeight = 175.123
+  train[13] += 33
+  cars[13] += 25
+  check(cars, 0)
+  check(train, 0)
+  n = 1
+  assert.ok(web.update())
+  assert.equal(web.moving, 2)
+  check(train, 0)
+  assert.equal(web.liveBox[7], Math.fround(train[13] - web.deckHeight))
+})
