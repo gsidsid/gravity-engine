@@ -4,8 +4,9 @@ import type { Coating } from '../../vessel/geometry'
 import type { ReturnLight } from './returnsPlan'
 import { cabinet } from './returnsJoinery'
 import { serviceWall } from '../fitout/serviceWall'
-import { bathing, laundry } from '../merchants/linen'
-import { cells, cutOff, handoff, recoil } from './returnsTrade'
+import { bathing, laundry } from '../merchants/diningServiceLinen'
+import { repairBench, toolDock } from '../merchants/diningServiceTool'
+import { cutOff, handoff, recoil } from './returnsTrade'
 import { diningKiosk } from '../merchants/diningKiosk'
 
 // The public returns window uses the opposite face from the attended
@@ -26,10 +27,10 @@ export function serviceCase(g:Works,theme:PortTheme,lod:number,p:ReturnLight,tri
       break
     case 'TOOL HIRE':
       cutOff(b[0])
-      cells(b[1],0)
+      repairBench(b[1])
       handoff(b[2],'RETURN')
       recoil(b[3])
-      cells(b[4],2)
+      toolDock(b[4])
       break
   }
 }

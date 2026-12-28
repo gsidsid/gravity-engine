@@ -4,6 +4,7 @@ import type { Coating, V } from '../../vessel/geometry'
 import type { PortTheme } from '../../berths/reserve'
 import { type Bench, bench, seal, soot, zinc, linen, pair, edge } from './workbench'
 import type { ReturnLight } from './returnsPlan'
+import { serviceBase } from '../merchants/diningServiceBase'
 
 export type Bay = Bench & { x:number; w:number; base:number; top:number; depth:number; trim:Coating }
 const frost=metal.ceramic(0xb3bdbb)
@@ -50,6 +51,7 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
     }
   }
   box(soot,0,.386,d-.063,span+.078,.763,.096)
+  serviceBase(b,p,trim)
   box(trim,0,sill-.036,d-.028,span+.111,.119,.208)
   box(zinc,0,sill+.009,d+.053,span+.092,.039,.054)
   box(seal,0,sill+.029,d-.004,span+.036,.016,.024)
@@ -103,30 +105,16 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
     const [ll,lr]=diffuser(-1),[rl,rr]=diffuser(1)
     t.face([ll,lr,rr,rl],stock,[0,-1,.38])
     box(trim,u,head-.041,d-.036,rail-.022,.053,.016)
-    if(lod){
-      const door=i%2===0?b.stain:coat
-      pan(door,u,.422,d-.009,w-.046,.538,.035,.027)
-      box(seal,u,.611,d+.008,w-.19,.041,.018)
-      box(zinc,u,.623,d+.021,w-.252,.016,.021)
-      if(i%2!==0){
-        const length=(w-.224)/7
-        for(let j=-3;j<=3;j++)
-          box(seal,u+j*length,.284,d+.009,length*.52,.09,.009)
-      }else if(fine){
-        for(const s of pair)bolt(u+s*(w*.5-.072),.211,d+.0085,.011)
-        wear(u,.669,d+.0085,w-.123,.011,3,u)
-      }
-      if(fine){
-        // Tiny switch ends crimped around the tray, clear of the diffuser.
-        for(const s of pair)box(soot,u+s*(rail*.5-.024),head-.032,d-.109,.039,.054,.099)
-        if(!ice&&!dry)for(const s of pair)
-          box(zinc,u+s*(rail*.5-.089),head+.172,d+.079,.092,.058,.012)
-        if(dry){
-          const vent=rail/6
-          for(let j=0;j<6;j++){
-            t.loft(sand,[[0,.028,.019,.006],[vent-.068,.028,.019,.006]],
-              at(u-rail*.5+.034+j*vent,head+.131,d+.064),across)
-          }
+    if(fine){
+      // Tiny switch ends crimped around the tray, clear of the diffuser.
+      for(const s of pair)box(soot,u+s*(rail*.5-.024),head-.032,d-.109,.039,.054,.099)
+      if(!ice&&!dry)for(const s of pair)
+        box(zinc,u+s*(rail*.5-.089),head+.172,d+.079,.092,.058,.012)
+      if(dry){
+        const vent=rail/6
+        for(let j=0;j<6;j++){
+          t.loft(sand,[[0,.028,.019,.006],[vent-.068,.028,.019,.006]],
+            at(u-rail*.5+.034+j*vent,head+.131,d+.064),across)
         }
       }
     }
