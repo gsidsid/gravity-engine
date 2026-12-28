@@ -1,7 +1,9 @@
 import { type V, Y, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
-import { brass, carbon, fore, glass, joint, lip, pair, steel, type Vessel } from './exhibit'
-import { blanket, graphite, nickel, oxide, seam, soot, tool } from './yardTooling'
+import { brass, carbon, fore, glass, lip, pair, steel, type Vessel } from './exhibit'
+import { supplyPump } from './articlePump'
+import { sampler, knuckleJoint, throughKeel } from './articleSampler'
+import { graphite, nickel, oxide, seam, soot, tool } from './yardTooling'
 
 const blue=metal.enamel(0x384b51)
 const boot=metal.elastic(0x192426)
@@ -20,40 +22,11 @@ export function sounderDrive(p:Vessel,k:number){
   cheek.pad(blue,-1.366,.008,4.004,1.389,.053,.145,.196)
   cheek.pad(steel,-3.293,.013,.258,1.714,-.22,.221,.118)
   cheek.pad(p.accent,-3.296,.107,.134,.93,.198,.259)
-  cheek.pad(soot,-.107,-.019,.93,1.161,.114,.189,.149)
-  if(detail){
-    blanket(cheek,-2.168,.014,1.754,1.11,.141,5,3,p.theme==='badlands')
-    cheek.grille(-.107,.141,.707,.621,.184,5,oxide)
-    cheek.pad(alloy,-.113,-.404,.612,.157,.175,.218)
-    cheek.pad(lip,-.931,.033,.413,1.238,.121,.187,.105)
-    cheek.pad(boot,-.927,-.035,.251,.758,.167,.208)
-    cheek.pad(brass,-.93,.096,.157,.392,.199,.261)
-    for(const h of pair){
-      cheek.bolt(-.926,h*.526,.187)
-      cheek.bolt(-3.304,h*.691,.221)
-      cheek.pad(h<0?oxide:lip,-2.147,h*.626,1.699,.065,.125,.177)
-    }
-  }
+  supplyPump(cheek)
+  if(detail)for(const h of pair)cheek.bolt(-3.304,h*.691,.221)
   const knuckle=seam(p,[k*11.845,3.945,-18.47],[k*12.055,3.305,-11.23],[k,1,0],[k,-1,0])
   knuckle.pad(soot,-.129,.004,6.614,1.453,-.071,.069,.272)
-  for(let i=0;i<3;i++){
-    const z=-2.351+i*2.218
-    knuckle.pad(i===0?oxide:blue,z,.007,2.127,1.278,.043,.122,.151)
-    if(detail){
-      knuckle.pad(i?carbon:boot,z,.062,1.812,.794,.107,.161,.096)
-      const count=i===1?4:2
-      const step=1.648/count
-      for(let j=0;j<count;j++){
-        const u=z+(j-(count-1)*.5)*step
-        knuckle.pad(i===1?alloy:glass,u,.068,step-.049,.567,.137,.188,.077)
-        if(detail>1){
-          knuckle.pad(j===0?brass:joint,u,.09,step-.132,.132,.176,.217)
-          knuckle.bolt(u,.279,.188,.039)
-        }
-      }
-      knuckle.pad(lip,z,-.471,1.711,.056,.114,.159)
-    }
-  }
+  throughKeel(knuckle)
   // Staggered through-keel receiver feed. Above it the removable sensor
   // bank carries an external sapphire calibration standard and a duct.
   const side=tool(p,[k*12.77,5.813,0],Z,Y,n)
@@ -88,26 +61,11 @@ export function sounderDrive(p:Vessel,k:number){
 /** A detachable sampler hangs from a folded torque box. Its hardpoint
  * takes the torsion at a pair of lower webs, not just the coloured rail. */
 export function towBody(p:Vessel,k:number){
-  const {t,detail,theme}=p,x=16.194*k
+  const {t,detail}=p,x=16.194*k
   const n:V=[k,0,0]
   const skirt=seam(p,[16.9085*k,5.5645,-13.48],[16.9085*k,5.5645,-8.57],[k,1,0],[k,-1,0])
   skirt.pad(boot,.033,.004,4.643,1.119,-.053,.057,.121)
-  const runs=theme==='ice'?2:theme==='badlands'?4:3
-  const pitch=4.476/runs
-  for(let i=0;i<runs;i++){
-    const c=.031+pitch*(i-(runs-1)*.5)
-    skirt.pad(i?alloy:p.accent,c,.017,pitch-.052,.959,.037,.132,.151)
-    if(detail){
-      if(theme==='badlands')skirt.grille(c,.037,pitch-.198,.616,.128,5,oxide)
-      else if(theme==='ice')blanket(skirt,c,.024,pitch-.187,.768,.128,5,2)
-      else{
-        skirt.pad(boot,c,.023,pitch-.271,.587,.112,.163,.09)
-        skirt.pad(steel,c,-.057,pitch-.456,.199,.142,.19)
-        skirt.pad(glass,c,.133,pitch-.57,.101,.146,.201)
-      }
-      for(const q of pair)skirt.bolt(c+q*(pitch*.5-.161),-.354,.132,.037)
-    }
-  }
+  sampler(skirt)
   const tail=tool(p,[x,6.401,-15.45],[1,0,0],Y,[0,0,-1])
   t.loft(steel,[[-15.728,.4,.641,.202],[-15.371,.539,.775,.347]],[x,6.401,0],fore)
   tail.pad(boot,0,.012,.668,1.079,.252,.324,.129)
@@ -123,6 +81,7 @@ export function towBody(p:Vessel,k:number){
     t.beam(i?steel:blue,a,b,.433,.598,.098)
     t.beam(boot,[k*15.261,5.237,z+.27],[k*16.449,5.025,z],.304,.519,.077)
     t.beam(nickel,[k*15.83,5.044,z],[k*16.573,5.117,z],.133,.291)
+    knuckleJoint(p,k,z)
     if(detail)t.pipe(i?brass:lip,[k*12.097,4.756,z+1.361],[k*15.817,5.027,z],.094,8)
   }
   const flank=tool(p,[17.342*k,6.401,-11.02],Z,Y,n)

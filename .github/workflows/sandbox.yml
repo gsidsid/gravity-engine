@@ -1,4 +1,4 @@
-name: Capital kerbreel study
+name: Capital kerbware study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,38 +38,58 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Trade
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Gallery
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/shipworks.mjs 356 2>&1|tee ships.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Ink
+      - name: DryDock
         if: success() || failure()
         shell: bash
         run: |
+          node tools/capital/dispatch/drydock.mjs seatplan/live.json 2>&1|tee drydock.txt
+      - name: Measures
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
+      - name: Merch
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/retailPrint.mjs 2>&1|tee print-$THEME.txt;done
-      - name: Hatch
+          THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
+      - name: Display
         if: success() || failure()
         shell: bash
         run: |
-          RETURNS_GL=1 node tools/capital/dispatch/returns.mjs > hatch.txt 2>&1; tail -6 hatch.txt
-      - name: Type
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt;fi
+      - name: Signs
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/shopSigns.mjs 2>&1|tee name.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbreel
+          name: kerbware-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.png
+            *.jpg

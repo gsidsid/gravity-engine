@@ -1,6 +1,7 @@
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
-import { brass, carbon, ceramic, fore, glass, joint, lip, pair, steel, type Vessel } from './exhibit'
+import { brass, carbon, ceramic, fore, joint, lip, pair, steel, type Vessel } from './exhibit'
+import { detector } from './articleDetector'
 import { blanket, graphite, nickel, oxide, seam, soot, tool } from './yardTooling'
 
 const pearl=metal.ceramic(0xafa697)
@@ -104,20 +105,13 @@ export function cleanRoom(p:Vessel){
   chine.pad(p.hull,-3.974,.067,4.298,1.378,.136,.251,.207)
   chine.pad(graphiteFoil,1.185,.06,5.789,1.396,.128,.234,.17)
   chine.pad(oxide,5.121,.069,1.806,1.442,.126,.261,.172)
-  chine.pad(glass,1.126,.078,5.41,.852,.211,.344,.128)
+  detector(chine)
   if(detail){
     chine.grille(5.118,.103,1.539,.983,.25,6,pearl)
     chine.pad(graphite,-4.017,.17,3.633,.768,.219,.296,.112)
     chine.pad(steel,-3.721,.184,2.56,.394,.272,.331,.052)
     chine.pad(oxide,-5.379,.134,.304,.531,.281,.371)
-    for(let i=0;i<4;i++){
-      const x=-.796+i*1.246
-      chine.pad(i===0?plum:dark,x,.08,1.137,.82,.316,.373,.086)
-      chine.pad(i%2?nickel:brass,x,.082,.897,.286,.341,.42)
-      chine.pad(i===2?glass:garnet,x,.119,.769,.157,.398,.453)
-      for(const q of pair)chine.bolt(x+.421*q,-.186,.373,.041)
-    }
-    for(const s of pair)chine.pad(s===1?nickel:carbon,.982,s*.61,5.13,.064,.204,.293)
+    chine.pad(carbon,.982,-.61,5.13,.064,.204,.293)
   }
 
   const side=tool(p,[-16.044,5.52,0],Z,Y,outward)
