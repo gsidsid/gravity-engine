@@ -177,7 +177,8 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 }
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
-export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening) {
+export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
+    roof?:(b:Car,s:number)=>void) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -209,24 +210,27 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
         t.beam(steel,add(c,mul(dir,.027)),add(d,mul(dir,.027)),.011,.019)
       }
     }
-    const h=model===3?.128:model===4?.094:.078
-    // The metal roof rises from independently surveyed rain rails.
-    const rim=(i:number):V[]=>{
-      const [,z,x,y]=posts[i]
-      return [[s*x,y,z],[s*(x+.004),y+.018,z],[s*(x-.017),y+.039,z],
-        [s*(x-.069),y+h*.82,z],[s*x*.533,y+h,z],[0,y+h+.006,z]]
-    }
-    for(let j=1;j<=last;j++) {
-      const u=rim(j-1),v=rim(j)
-      for(let k=1;k<u.length;k++)
-        sheet(b,k===1?seal:k===2?edge:k===3?black:b.ink,u[k-1],v[k-1],v[k],u[k],k===1?[s,0,0]:Y)
-      const h0=head(j-1,s),h1=head(j,s)
-      sheet(b,black,h0,h1,[0,h1[1],h1[2]],[0,h0[1],h0[2]],[0,-1,0])
-    }
-    for(const k of [0,last]){
-      const u=rim(k)
-      const origin:V=[0,u[0][1],u[0][2]]
-      for(let j=1;j<u.length;j++) t.face([origin,u[j-1],u[j]],iron,[0,0,k?1:-1])
+    if(roof)roof(b,s)
+    else {
+      const h=model===3?.128:model===4?.094:.078
+      // The metal roof rises from independently surveyed rain rails.
+      const rim=(i:number):V[]=>{
+        const [,z,x,y]=posts[i]
+        return [[s*x,y,z],[s*(x+.004),y+.018,z],[s*(x-.017),y+.039,z],
+          [s*(x-.069),y+h*.82,z],[s*x*.533,y+h,z],[0,y+h+.006,z]]
+      }
+      for(let j=1;j<=last;j++) {
+        const u=rim(j-1),v=rim(j)
+        for(let k=1;k<u.length;k++)
+          sheet(b,k===1?seal:k===2?edge:k===3?black:b.ink,u[k-1],v[k-1],v[k],u[k],k===1?[s,0,0]:Y)
+        const h0=head(j-1,s),h1=head(j,s)
+        sheet(b,black,h0,h1,[0,h1[1],h1[2]],[0,h0[1],h0[2]],[0,-1,0])
+      }
+      for(const k of [0,last]){
+        const u=rim(k)
+        const origin:V=[0,u[0][1],u[0][2]]
+        for(let j=1;j<u.length;j++) t.face([origin,u[j-1],u[j]],iron,[0,0,k?1:-1])
+      }
     }
     if(mid){
       const stay=(q:V):V=>[q[0]-.015*s,q[1],q[2]]
