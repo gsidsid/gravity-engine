@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Isolate scene traversal and validate the actual temporal upscaler in motion (${{ github.run_number }})
+run-name: Verify whole-plot habitat bounds against live worker packets (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,16 +14,17 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 3
       matrix:
-        course: [cpu-street,cpu-forest,photo-dune,photo-forest,photo-street,cpu-dune,timing-dune,timing-forest,timing-street,retina-dune]
+        course: [dune,forest,city]
     env:
-      LABEL: lens-${{ matrix.course }}
+      LABEL: plots-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -43,34 +44,14 @@ jobs:
         shell: bash
         working-directory: apps/web
         run: |
-          set -eu
+          set -euo pipefail
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{route,visible-detail,optics-study}.test.mjs
-          site="${COURSE#*-}"
-          extra=
-          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
-          bad=0
-          case "$COURSE" in
-            cpu-*)
-              node scripts/flight-study/scene-cost.mjs "$dir" "$site" "$out/task" --channel chrome --steps 60 --rate 30 $extra || bad=1
-              ;;
-            *)
-              for mode in timed zoom;do
-                opt=
-                if [[ "$mode" == zoom ]];then opt="--zoom --reverse";fi
-                case "$COURSE" in
-                  timing-*) args="--timed --width 1280 --steps 80 --sizes 1280,1120,960,640";;
-                  retina-*) args="--width 1920 --steps 16 --sizes 1280,1120,960";;
-                  *) args="--width 1280 --steps 16 --sizes 1280,1120,960,640";;
-                esac
-                node scripts/flight-study/optics-study.mjs "$dir" "$site" "$out/$mode" --channel chrome $args $extra $opt || bad=1
-              done
-              ;;
-          esac
-          exit "$bad"
+          node --test src/sandbox/genesis/{bareGround,pasture}.test.mjs
+          git show HEAD^:apps/web/src/sandbox/genesis/pasture.ts > "$RUNNER_TEMP/stock.ts"
+          node src/sandbox/genesis/pasture-native.mjs "$dir" "$RUNNER_TEMP/stock.ts" "$RUNNER_TEMP/packets.jsonl" --site "$COURSE" --channel chrome --seconds 12 |tee "$out/replay.log"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
