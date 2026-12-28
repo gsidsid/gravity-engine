@@ -75,6 +75,36 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     lumenBase.a=mix(.157,.249,well);
     return;
   }
+  // Commissioned articles only. One UV band holds three measured banks.
+  // Keep lamps, glazed fixtures and the gallery floor on their own paths.
+  if(uv.y< -51.&&uv.y> -52.&&uv.x<-.5){
+    float bank=(-51.-uv.y)*3.;
+    float key=fract(bank);
+    vec3 illuminant=bank<1.?vec3(.803,1.,.964):(bank<2.?vec3(.972,.915,1.):vec3(1.,.838,.631));
+    vec3 pigment=lumenBase.rgb*lumenBase.rgb;
+    float metalness=clamp(lumenMeta.r,0.,1.);
+    float roughness=clamp(lumenBase.a,.046,.991);
+    float cavity=clamp(lumenMeta.b,0.,1.);
+    // The two overhead strip lights form an elongated reflection high
+    // on the shell. Use the actual reflected elevation, not the bearing
+    // of the city. Cut the return at the lip of a shadowed recess.
+    vec3 face=normalize(vNormalW);
+    vec3 reflected=reflect(-look,face);
+    float incidence=clamp(abs(dot(look,face)),0.,1.);
+    float width=.08+.27*roughness;
+    float image=1.-smoothstep(width*.24,width,abs(reflected.y-.772));
+    float rim=(1.-incidence)*(1.-incidence);
+    float polish=(1.-roughness)*(1.-roughness);
+    vec3 fresnel=mix(vec3(.036),pigment,metalness);
+    vec3 diffuse=pigment*(1.-.686*metalness)*(.016+key*(.132+.308*key));
+    vec3 spec=fresnel*polish*key*(.096+.216*rim+image*.731);
+    vec3 incident=illuminant*(diffuse+spec)*cavity;
+    // The deferred resolve scales emissive pixels by frame.kindled.
+    // Undo exactly that multiplier for this reflected contribution,
+    // leaving pre-existing dots and work lights at their own exposure.
+    radiance=pack(unpack(radiance)+incident/max(1.,citySun.w));
+    return;
+  }
   // Fixed gallery lights are evaluated against the article in its own
   // metric frame once, at assembly. Their irradiance stays on the
   // display at every instancing distance and on both sides of the glass.

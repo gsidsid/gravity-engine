@@ -4,6 +4,7 @@ import type { Coating } from '../../vessel/geometry'
 import { deck, rail, type Point } from '../transfer/folds.ts'
 import { both, seal, edge, iron, nickel, copper, lamp, type Drawing } from './stock.ts'
 import { layout } from './paving.ts'
+import { baffles } from './baffles.ts'
 
 const mint=metal.optic(0xb2dace),opal=metal.optic(0xd2cced),honey=metal.optic(0xefbd74)
 const ceramic=metal.ceramic(0xbcb4a2),dark=metal.carbon(0x202428)
@@ -152,6 +153,7 @@ export function exposure(d:Drawing,first:number,zone:'floor'|'structure'|'articl
   const {fixed,offset:distance,reach}=lampPlan(d)
   const code=pg?43:arc?44:45
   const article=zone==='article', wing=zone==='cutaway'||zone==='lounge',floor=zone==='floor'
+  const chamber=article?baffles(d,first,fixed,distance,reach):undefined
   const localX=wing?(zone==='lounge'?bay:-bay):0
   const localZ=wing?(zone==='lounge'?loungeZ:instrumentZ):0
   const wick=pg?-1.277:arc?3.868:-2.143
@@ -161,19 +163,26 @@ export function exposure(d:Drawing,first:number,zone:'floor'|'structure'|'articl
     const x=pos[j]-localX,y=pos[j+1]-h.floor,z=pos[j+2]-localZ
     const nx=norm[j],up=norm[j+1],nz=norm[j+2]
     const metric=uv[k+1]>4&&uv[k+1]<7
+    if(chamber){
+      if(metric&&m===68&&Math.abs(up)<.72)continue
+      // One negative-V slot, divided in thirds for the three lamp banks.
+      // Keep U and the authored pigmented stock and roughness intact.
+      const light=chamber(x,y,z,nx,up,nz,m)
+      uv[k+1]=-51-(code-43+.056+.906*light)/3
+      continue
+    }
     let key=.181,paint=1
-    if(article||wing){
-      const u=article&&pg?x:z,v=article&&pg?z:x
-      const nu=article&&pg?nx:nz,nv=article&&pg?nz:nx
-      const height=fixed-pos[j+1]-(wing?(zone==='lounge'?-.592:1.265):.301)
-      const end=wing?7.18:reach
+    if(wing){
+      const u=z,v=x,nu=nz,nv=nx
+      const height=fixed-pos[j+1]-(zone==='lounge'?-.592:1.265)
+      const end=7.18
       const dv=Math.max(-end,Math.min(v,end))-v
       let light=0
       for(const s of both){
-        const delta=(wing?(s<0?wick:-7.462):distance*s)-u
+        const delta=(s<0?wick:-7.462)-u
         const dot=(delta*nu+height*up+dv*nv)/Math.sqrt(Math.max(1,delta*delta+height*height+dv*dv))
         light+=Math.max(0,dot)*(s<0?.451:.529)
-        const arm=(wing?9.14:pg?15.286:15.981)*s-u
+        const arm=9.14*s-u
         const side=arm*nu+(1.191-y)*up+dv*nv
         const r=arm*arm+(1.191-y)*(1.191-y)+dv*dv
         light+=Math.max(0,side)*.53/Math.sqrt(Math.max(1,r))/(1+r/157)
@@ -207,8 +216,7 @@ export function exposure(d:Drawing,first:number,zone:'floor'|'structure'|'articl
     // Retain the authored metric grime, ribbing and grain coordinates on
     // the broad aisle beds, steel columns and vertical pressure hulls.
     // An entire flat always has the same coating and geometric normal.
-    if(metric&&(!article&&!wing&&(zone==='structure'||m===74||m===68)||
-      article&&m===68&&Math.abs(up)<.72))continue
+    if(metric&&!wing&&(zone==='structure'||m===74||m===68))continue
     uv[k+1]=-code-Math.max(.052,Math.min(.968,key))
   }
 }

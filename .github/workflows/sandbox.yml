@@ -1,4 +1,4 @@
-name: Capital kerbstreetlamps study
+name: Capital kerbbaffles study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,40 +38,40 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Ink
+      - name: Gallery
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/closeRead.mjs 2>&1|tee print-$THEME.txt;done
-      - name: Fixtures
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/shipworks.mjs 356 2>&1|tee ships.txt
+      - name: DryDock
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
-      - name: Cabinets
+          node tools/capital/dispatch/drydock.mjs seatplan/live.json 2>&1|tee drydock.txt
+      - name: Measures
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/cabinetLight.mjs 2>&1|tee cabinet.txt
-      - name: Wheels
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/articleFit.mjs 2>&1 | tee depth.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbstreetlamps
+          name: kerbbaffles-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            *.png
             *.jpg
