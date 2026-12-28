@@ -1,4 +1,4 @@
-name: Capital convection study
+name: Capital highways study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,36 +25,60 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 64 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52172284972
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load aerodrome
+          run-id: 52186347428
+          name: spaceport
+          path: plates/64
+      - name: Load flight 64 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52186002469
-          name: aerodrome-${{ matrix.mission }}
-          path: aerodrome
-      - name: Heat
+          run-id: 52186347428
+          name: snowport
+          path: plates/64
+      - name: Load flight 64 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52186347428
+          name: dustport
+          path: plates/64
+      - name: Load flight 68 / spaceport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52189835460
+          name: spaceport
+          path: plates/68
+      - name: Load flight 68 / snowport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52189835460
+          name: snowport
+          path: plates/68
+      - name: Load flight 68 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52189835460
+          name: dustport
+          path: plates/68
+      - name: Prepare drawing tools
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
+      - name: Layout
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=1 node tools/capital/dispatch/landing.mjs aerodrome/live.json aerodrome/alternate.json >landing.txt 2>&1;tail -4 landing.txt
-          THEMES=$name STRICT=1 node tools/capital/dispatch/atrium.mjs aerodrome/live.json aerodrome/alternate.json >atrium.txt 2>&1;tail -4 atrium.txt
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          python3 tools/capital/dispatch/highways.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: convection-${{ matrix.mission }}
+          name: highways
           retention-days: 2
           path: |
-            *.txt
+            trunk*.jpg
+            traffic*.jpg
