@@ -1,98 +1,14 @@
-name: Flight and asset comparisons
-run-name: Check registered views at rest, cruise and rapid flight (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Reproduce camera losses with matching survey controls (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: acb00cb236c4c8ade0fdb6b9307617ef4de7ed5c
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,staged]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
-          persist-credentials: false
-      - if: matrix.side == 'staged'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src/sandbox/sky
-            apps/web/src/sandbox/renderer
-            apps/web/src/sandbox/light
-            apps/web/src/sandbox/view
-      - if: matrix.side == 'staged'
-        run: |
-          mkdir -p apps/web/scripts/flight-study
-          cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
-          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-          if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,suite-film,geometry-budget,city-geometry,city-paired,native-entry}.test.mjs
-            node_modules/.bin/tsc --noEmit
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 3
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -100,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [sweep-dune,sweep-forest,sweep-dustport,sweep-spaceport,first-city,all-forest,all-city,first-dune,first-forest,sweep-ice,sweep-ocean,sweep-raise]
+        course: [forest-observe,forest-off,forest-hold,forest-light,dune-observe,spaceport-observe]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: event-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -119,13 +35,11 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52364637118
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: built/staged
-      - name: Compare real foreground workloads in both launch orders
+      - name: Compare long replays with a short camera sequence
         shell: bash
         working-directory: apps/web
         run: |
@@ -133,24 +47,25 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          site="${COURSE#*-}"
+          dir="$GITHUB_WORKSPACE/built/trial"
+          site="${COURSE%-*}"
+          mode="${COURSE#*-}"
+          export SURVEY_ROUTE=cell SURVEY_GL=1
+          if [ "$mode" = light ];then mode=observe; export SURVEY_GL=0;fi
+          export SURVEY_PRESSURE="$mode"
           bad=0
-          if [[ "$COURSE" = sweep-* ]];then
-            node scripts/flight-study/suite.mjs "$GITHUB_WORKSPACE/built/staged" "$site" "$out/views" \
-              --headed --channel chrome --steps 48 --warm 20 --timeout 400000 --trial "$GITHUB_WORKSPACE/built/trial" || bad=1
-            node scripts/flight-study/suite-report.mjs "$out/views" || bad=1
-          else
-            foreground(){ node --import ./scripts/flight-study/foreground.mjs "$@"; }
-            for k in 1-staged 1-trial 2-trial 2-staged;do
-              path="$GITHUB_WORKSPACE/built/${k#*-}"
-              case "$COURSE" in
-                all-city) foreground scripts/flight-study/native-entry.mjs "$path" city "$out/$k" --channel chrome --timeout 460000 --crosswind || bad=1;;
-                all-forest) foreground scripts/flight-study/native-entry.mjs "$path" forest "$out/$k" --channel chrome --timeout 460000 || bad=1;;
-                first-*) foreground scripts/flight-study/wall-route.mjs "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 --channel chrome --timeout 440000 || bad=1;;
-                *) exit 2;;
-              esac
-            done
-          fi
+          for k in short long;do
+            opt=
+            if [ "$k" = short ];then opt='--select low-follow-535,low-wide-535,low-zoom-535,low-close-535,low-far-535';fi
+            echo "$k $(date +%s)" |tee -a "$out/launches.txt"
+            (while :; do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
+            mem=$!
+            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs scripts/flight-study/suite.mjs "$dir" "$site" "$out/$k" \
+              --headed --channel chrome --steps 48 --warm 20 --timeout 400000 $opt 2>"$out/$k-browser.log" || bad=1
+            kill "$mem" || true
+            tail -6 "$out/$k-browser.log"|cut -c1-192
+          done
+          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' |grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory'|cut -c1-280|tail -180 > "$out/metal.log" || true
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
