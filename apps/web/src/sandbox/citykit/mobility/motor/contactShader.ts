@@ -1,0 +1,43 @@
+// A contact field is evaluated in road metres on one quad per vehicle.
+// Distance to the closest actual axle gives separate impressions for a
+// tractor's tandem bogie. Steering is the inverse of rotateDrive's swivel.
+export function contactFragment(lock: number) {
+  return String.raw`
+    precision highp float;
+    varying vec2 localPoint;
+    varying vec4 body;
+    varying vec4 steering;
+    varying float depth;
+    uniform float air;
+    void main(){
+      vec2 p=localPoint;
+      float track=body.z,r=body.w;
+      float spread=.202+.56*r;
+      vec2 edge=abs(p)-body.xy+vec2(.29,.502);
+      float outside=length(max(edge,vec2(0.)))+min(0.,max(edge.x,edge.y));
+      float low=.626*(1.-smoothstep(-.32,spread+.39,outside));
+      // A shallower penumbra on the two end overhangs.
+      low*=1.-.28*smoothstep(body.y-.93,body.y+.22,abs(p.y));
+      vec3 d=abs(steering.xyz-p.y);
+      float z=d.x<d.y?steering.x:steering.y;
+      if(d.z<min(d.x,d.y))z=steering.z;
+      vec2 centre=vec2(sign(p.x)*track,z);
+      vec2 q=p-centre;
+      float t=clamp(z*steering.w/max(.01,1.-centre.x*steering.w),
+        -${lock.toFixed(8)},${lock.toFixed(8)});
+      q=mat2(1.,t,-t,1.)*q*inversesqrt(1.+t*t);
+      // Flatten the contact patch across the tread. The rubber masks
+      // most of the umbra at a grazing angle. Keep the dark point at
+      // the tyre and feather the patch where the sidewall rises.
+      vec2 footprint=max(abs(q)-vec2(.226,.097)*r,vec2(.0));
+      float radius=length(footprint*vec2(1.,.79));
+      float pixel=min(.29,.61*length(fwidth(p)));
+      float rubber=1.-smoothstep(.011,.53*r+pixel,radius);
+      float wheel=1.-smoothstep(.02,.98*r+pixel,radius);
+      float tight=1.-smoothstep(.014,.277,pixel);
+      float amount=low+(1.-low)*(.398*wheel+.492*rubber*tight);
+      float fade=(1.-smoothstep(122.,226.,depth))*exp(-max(0.,air*depth));
+      gl_FragColor=vec4(.009,.012,.016,amount*fade);
+    }
+  `
+}

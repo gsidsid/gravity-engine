@@ -1,4 +1,4 @@
-name: Capital crossheads study
+name: Capital sentries study
 on:
   workflow_dispatch:
 permissions:
@@ -45,6 +45,11 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Customs
+        if: success() || failure()
+        shell: bash
+        run: |
+          STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
       - name: Kerbs
         if: success() || failure()
         shell: bash
@@ -84,10 +89,23 @@ jobs:
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
           PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs|tee paint.txt;fi
+      - name: Foot
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name MODES=0 STRICT=0 node tools/capital/dispatch/footway.mjs seatplan/live.json seatplan/alternate.json >footway.txt 2>&1;tail -2 footway.txt
+      - name: Shape
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then STATION=1 node tools/capital/dispatch/headworksShape.mjs 2>&1|tee silhouettes.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: crossheads-${{ matrix.mission }}
+          name: sentries-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
+            *border.json
+            a1-*.png

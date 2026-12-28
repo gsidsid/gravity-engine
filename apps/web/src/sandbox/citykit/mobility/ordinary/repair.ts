@@ -27,7 +27,7 @@ export function refuge(a:Shop){
   // Quick-release door, lock rod and protected emergency handset.
   die(boot,u,.832,12.067,.667,.301,.057,.029)
   t.box(mill,side(u,.836,12.053),[.613,.264,.049])
-  t.box(whiteMetal(a),side(u,.883,12.026),[.399,.061,.034])
+  t.box(ice?tape:edge,side(u,.883,12.026),[.399,.061,.034])
   for(const q of [-1,1]){
     const x=u+q*.397
     t.box(zinc,side(x,.329,12.067),[.094,.312,.069])
@@ -54,13 +54,20 @@ export function refuge(a:Shop){
       t.box(amber,nearby(x,.779,z),[.129,.067,.104],.014)
     }
   }
-  // Three cut arrows on an impact plate point back towards the lane.
+  // Three mitred arrows share their centre edge. The pressed return
+  // ends flush on the impact plate so the chevrons have no hidden cap.
   const x=-12*s
   die(mill,x,.773,12.306,2.933,.784,.323,.068)
   for(const j of [-1,0,1])for(const q of [-1,1]){
     const c=x+j*.672
-    t.beam(colour,side(c-.128*s,.773+.264*q,12.296),
-      side(c+.12*s,.773+.016*q,12.296),.107,.035)
+    const profile=(z:number)=>[
+      side(c+.058*s,.773,z), side(c+.209*s,.773,z),
+      side(c-.055*s,.773+.264*q,z), side(c-.206*s,.773+.264*q,z),
+    ]
+    const front=profile(12.279), back=profile(12.306)
+    t.face(front,colour,a.inside)
+    t.face([front[1],front[2],back[2],back[1]],colour,[s,q,0])
+    t.face([front[2],front[3],back[3],back[2]],colour,[0,q,0])
+    t.face([front[3],front[0],back[0],back[3]],colour,[-s,-q,0])
   }
 }
-const whiteMetal=(a:Shop)=>a.ice?tape:edge

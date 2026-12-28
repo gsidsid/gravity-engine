@@ -6,6 +6,7 @@ import { bayPlaten } from '../../citykit/interline/bay'
 import { roadDemand, roadLot } from '../../citykit/mobility/trafficPaint'
 import { doorDemand } from '../../citykit/rail/expressDoors'
 import type { Eye, Facilities } from '../../metropolis/intercity'
+import { rollingContact } from '../../citykit/mobility/motor/contact'
 import { webOf } from '../../light/web'
 import { advance } from '../../view/slices'
 import { Works } from '../../port/kit'
@@ -25,7 +26,7 @@ type Level = 0 | 1 | 2
 const tau = Math.PI*2
 
 function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
-  hardware: Facilities, model: number, level: Level) {
+  hardware: Facilities, model: number, level: Level, contact: ReturnType<typeof rollingContact>) {
   const g = new Works()
   const road = model<saloon
   const coach = model===cab || model===saloon
@@ -68,7 +69,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
   }
   bind()
-  function submit(line: Alignment, p: Run, opening=0) {
+  function submit(line: Alignment, p: Run, range: number, opening=0) {
     if (count===capacity) {
       // Density depends on the number of lines in view. Grow the pool
       // when required rather than cutting a consist off halfway.
@@ -87,6 +88,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     }
     orient(matrices,count*16,line,p)
     if (road) {
+      contact.place(matrices,count*16,model,0,range)
       const j=count*4
       phase[j]=phase[j+1]=(p.wheel/radius)%tau
       demand[j]=track
@@ -139,7 +141,8 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
     for (const lane of p.lanes) for (const model of lane.mix) needed.add(model)
     if(p.trains.length) {needed.add(cab); needed.add(saloon); needed.add(truck)}
   }
-  const build=(model:number,detail:Level) => prepare(garage,root,theme,hardware,model,detail)
+  const contact=rollingContact(root,'Regional')
+  const build=(model:number,detail:Level) => prepare(garage,root,theme,hardware,model,detail,contact)
   function accept(batch:Batch) {
     const choices=fleetByType[batch.model] ??= []
     choices[batch.level]=batch
@@ -183,7 +186,7 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
       }
     }
     const batch=choices[detail] ?? choices[1] ?? choices[0]
-    batch.submit(active,p,opening)
+    batch.submit(active,p,d,opening)
     if (d<186**2) lighting?.submit(active,p,d)
   }
   return {
@@ -221,10 +224,12 @@ export function* regionalFleet(root: TransformNode, theme: PortTheme, hardware: 
       }
       if(wanted>=0 && !pending) pending=commission(wanted,next)
       for (const batch of batches) batch.finish()
+      contact.commit()
       lighting?.finish()
     },
     dispose() {
       pending=undefined
+      contact.dispose()
       lighting?.dispose()
       garage.dispose(false,false)
       for(const batch of batches) batch.dispose()

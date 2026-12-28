@@ -19,18 +19,18 @@ function counterweights(d:Yard,b:Bay){
     const z=s*14.039
     const wall=s===1?d:inland(d,2*liftX,0)
     post(chalk,liftX,z,y,11.766,13.837,2.483,1.061)
-    post(d.service,liftX,z+s*1.209,y+.873,9.126,8.526,1.217,.551)
-    box(ink,liftX,(hi+lo)/2,s*15.762,6.341,h,.783)
+    post(d.service,liftX,z+s*.927,y+.873,9.126,8.526,1.217,.551)
+    box(ink,liftX,(hi+lo)/2,s*15.303,6.341,h,.783)
     for(const q of hands){
       const x=liftX+q*2.276
-      t.pipe(steel,[x,lo-.219,s*16.13],[x,hi+.459,s*16.13],.247,mid?10:6)
+      t.pipe(steel,[x,lo-.219,s*15.652],[x,hi+.459,s*15.652],.247,mid?10:6)
     }
     // One relief house on the uphill run, the reciprocal one a third
     // of a span higher. Access is from the ladder inside the hollow rib.
     const k=lo+h*(s<0?.381:.688)
-    slab(wall,[liftX,k,7.923,12.846,[2.037,2.037,.576,.576]],15.392,16.573,seal,.236,chalk)
-    watch(wall,liftX,k+2.122,16.573,6.519,2.091,4)
-    if(mid)for(let i=0;i<4;i++)wall.box(i===3?d.light:steel,liftX,k-3.57+i*.861,16.504,5.34,.52,.426)
+    slab(wall,[liftX,k,7.923,12.846,[2.037,2.037,.576,.576]],14.935,16.042,seal,.236,chalk)
+    watch(wall,liftX,k+2.122,16.042,6.519,2.091,4)
+    if(mid)for(let i=0;i<4;i++)wall.box(i===3?d.light:steel,liftX,k-3.57+i*.861,15.997,5.34,.52,.426)
 
     // Pairs of pin-ended outriggers transfer the narrow stair to the
     // broad lift head. There is no infill between inspection landings.
@@ -101,9 +101,9 @@ function crown(d:Yard){
     box(chalk,4.648,2.679,s*15.323,27.457,2.576,2.109)
     box(seal,16.124,3.501,s*15.596,3.018,8.96,2.157)
     for(const x of [3.944,16.108]){
-      const line=z+s*(x<8?-.374:.367)
+      const line=z+s*(x<8?-.246:.367)
       tendon(d,[-8.42,h-.75,line],[x,x<8?3.015:7.665,line],.237)
-      if(mid)box(steel,x,x<8?3.063:7.63,line,1.437,1.389,2.307)
+      if(mid)box(steel,x,x<8?3.063:7.63,line,1.437,1.389,x<8?.716:2.079)
     }
     if(!mid)continue
     if(s>0){

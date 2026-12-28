@@ -1,6 +1,8 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Eye } from '../../metropolis/intercity'
 import type { Streets } from '../../urban/batches'
+import { control } from '../interline/customs'
+import { approachPlan } from './approach'
 import { atrium } from '../interline/atrium'
 import { bay } from '../interline/bay'
 import { landing } from '../interline/landing'
@@ -26,6 +28,10 @@ export function junctions(path:Expressway,theme:PortTheme,streets:Streets,stock:
     sites.push({x,y,z,dx,dz,at:0,bottom:-18,top:20,radius:106,part})
   }
   for(const [i,line] of path.roads.entries()){
+    for(const {x,y,z,control:kind} of approachPlan(line).checks){
+      const part=stock('A1 '+kind,(g,l)=>control(g,theme,l,kind))
+      sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:-10,top:25,radius:33,part})
+    }
     for(const {x,y,z,route} of roadside(line)){
       const part=stock('A1 street lantern '+(route?'route':'mast'),(g,l)=>motorpost(g,theme,l,route))
       sites.push({x,y,z,dx:line.dx,dz:line.dz,at:0,bottom:1,top:22,radius:17,part})

@@ -110,7 +110,7 @@ export function* apronBoxes(gate:Gate,climate=0){
       yield socket(head,14.847,2.179,1.262,.311,18.491)
       // Cut the cable envelope back above the opposite kerb, leaving
       // the triangular opening over the light steel end support.
-      for(let j=0;j<6;j++)yield socket(head,-12.5+j*5,.548,2.69,9.41,11.31+j*1.242)
+      for(let j=0;j<6;j++)yield socket(head,-12.5+j*5,.935,2.69,9.41,11.31+j*1.242)
     }
     for(const s of [-1,1]){
       yield shape(gate,arm.s*head,s*14.864,1.391,.894,-1.52,8.81)

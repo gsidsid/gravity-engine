@@ -16,7 +16,6 @@ const green=metal.optic(0x70e8a6)
 const letters=metal.ceramic(0xe8ebdb)
 
 
-
 function aspect(d:Yard,base:V,dx:number,dz:number,go?:boolean){
   const {t,mid,fine}=d,[x,y,z]=base
   const axes:Axes=[[dz,0,-dx],Y,[dx,0,dz]]

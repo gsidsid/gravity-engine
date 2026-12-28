@@ -6,6 +6,7 @@ import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
 import { advance } from '../view/slices'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
+import { rollingContact } from '../citykit/mobility/motor/contact'
 import { webOf } from '../light/web'
 import { place, type Streets } from './batches'
 import type { Capital } from './chart'
@@ -37,6 +38,7 @@ function* batch(
   kit: Facilities,
   id: number,
   lod: number,
+  contact: ReturnType<typeof rollingContact>,
 ) {
   const g = new Works()
   fleet(g, theme, id, lod)
@@ -60,9 +62,10 @@ function* batch(
     mesh.onDisposeObservable.addOnce(web.follow(mesh, shadow, () => casts, portPaint(mesh)))
   const [radius, track] = rolling[id]
   const lot = roadLot(theme,id)
-  function submit({ p, number }: Passing) {
+  function submit({ p, number, range }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
+    contact.place(matrix, 16 * index, id, p.bend, range)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -113,8 +116,9 @@ export function* carriageways(
   const garage = new TransformNode('Urban • Vehicle assembly', root.getScene())
   garage.parent = root
   garage.setEnabled(false)
+  const contact = rollingContact(root, 'Urban')
   function* prepare(id: number, lod: number) {
-    return yield* batch(garage, root, theme, hardware, id, lod)
+    return yield* batch(garage, root, theme, hardware, id, lod, contact)
   }
   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
   const models: Batch[][] = []
@@ -175,11 +179,13 @@ export function* carriageways(
         }
       }
       for (const list of models) for (const part of list) part.commit()
+      contact.commit()
       glow?.update(visible)
     },
     dispose() {
       pending = undefined
       garage.dispose(false, false)
+      contact.dispose()
       glow?.dispose()
       posts.dispose()
       for (const list of models) for (const part of list) part.dispose()

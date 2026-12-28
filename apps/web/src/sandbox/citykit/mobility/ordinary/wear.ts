@@ -27,7 +27,7 @@ function stud(a:Shop,x:number,z:number,centre=false){
   const d=-.071
   t.box(centre?amber:white,p(d,y,.001),[.023,.019,.071])
   if(!fine)return
-  for(const q of [-1,1])t.box(edge,p(0,y-.001,q*.046),[.149,2*y+.006,.014])
+  for(const q of [-1,1])t.box(edge,p(0,y-.001,q*.046),[.149,2*y+.004,.014])
 }
 
 // Flush inlays share every edge with the wearing course. Complete

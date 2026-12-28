@@ -52,6 +52,7 @@ if(process.env.PAINT_GL==='1'){
   try{
     const page=await browser.newPage()
     await glazingProof(page)
+    await contactProof(page)
     const noise=port.slice(port.indexOf('float lumenHash('),port.indexOf('void lumenTap('))
     const start=port.indexOf('// Negative lots are')
     const end=port.indexOf('else fleetWear(',start)
@@ -217,4 +218,80 @@ async function glazingProof(page) {
       assert.ok(means[14]>means[2]*1.6,'light inside the night feeder')
     }
   }
+}
+
+// Submit the real colour-and-coverage shaders on the same four corners
+// used by the moving batches. Test tandem axles, steering and distance.
+async function contactProof(page) {
+  const {contactFragment}=await import(new URL('citykit/mobility/motor/contactShader.ts',source))
+  const lock=Number(text('motorpool/chassis.ts').match(/export const steerLock\s*=\s*([.\d]+)/)?.[1])
+  assert.ok(lock>0&&lock<1)
+  const field=text('citykit/mobility/motor/contact.ts')
+  const vertex=field.split('const vertexSource = String.raw'+String.fromCharCode(96))[1]
+    .split(String.fromCharCode(96))[0].replace('$'+'{bend()}','#define BEND 1.e-6')
+    .replace('$'+'{curve}','float fall(vec3 p){return dot(p.xz,p.xz)*BEND;}')
+  const contacts=await page.evaluate(({vertex,fragment})=>{
+    const canvas=document.createElement('canvas')
+    const w=canvas.width=192,h=canvas.height=320
+    const gl=canvas.getContext('webgl2',{antialias:false,preserveDrawingBuffer:true})
+    if(!gl)throw Error('no contact context')
+    gl.disable(gl.DITHER)
+    const program=gl.createProgram()
+    const compile=(type,code)=>{
+      const shader=gl.createShader(type)
+      gl.shaderSource(shader,'#version 300 es\n'+code)
+      gl.compileShader(shader)
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+      gl.attachShader(program,shader)
+    }
+    compile(gl.VERTEX_SHADER,vertex.replaceAll('attribute ','in ').replaceAll('varying ','out '))
+    compile(gl.FRAGMENT_SHADER,'out highp vec4 result;\n'+fragment.replaceAll('varying ','in ').replaceAll('gl_FragColor','result'))
+    gl.linkProgram(program)
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+    gl.useProgram(program)
+    gl.viewport(0,0,w,h)
+    function attr(name,n,data){
+      const j=gl.getAttribLocation(program,name)
+      gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW)
+      gl.vertexAttribPointer(j,n,gl.FLOAT,false,0,0)
+      gl.enableVertexAttribArray(j)
+    }
+    function matrix(name,m){
+      gl.uniformMatrix4fv(gl.getUniformLocation(program,name),false,new Float32Array(m))
+    }
+    const uv=[-1,-1,1,-1,-1,1,1,1]
+    attr('uv',2,uv)
+    matrix('world',[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])
+    gl.uniform1f(gl.getUniformLocation(program,'air'),.00012)
+    const list=[]
+    for(const [a,b,track,r,axle] of [
+      [.97,2.45,.714,.343,[-1.51,1.49]],
+      [1.2,3.22,.857,.477,[-2.23,-1.01,2.05]],
+      [1.35,3.68,.922,.548,[-2.525,-.94,2.335]],
+    ]){
+      const x=a+.68,z=b+.68
+      attr('position',3,[-x,0,-z,x,0,-z,-x,0,z,x,0,z])
+      matrix('projection',[1/x,0,0,0, 0,1/z,0,0, 0,0,.001,0, 0,0,0,1])
+      gl.vertexAttrib4f(gl.getAttribLocation(program,'car'),a,b,track,r)
+      for(const d of [13,240]){
+        matrix('view',[1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,-d,1])
+        gl.vertexAttrib4f(gl.getAttribLocation(program,'stations'),axle[0],axle[1],axle.at(-1),-.17)
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4)
+        const pixels=new Uint8Array(4*w*h)
+        gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+        const alpha=(u,v)=>pixels[4*(Math.floor((u/x+1)*w*.5)+w*Math.floor((v/z+1)*h*.5))+3]
+        const tyres=Math.min(...axle.flatMap(t=>[alpha(-track,t),alpha(track,t)]))
+        const chassis=alpha(0,0),edge=alpha(a,0),far=alpha(x-.018,0)
+        if(d===13){
+          if(tyres<220||chassis<144||edge>=chassis||edge<25||far>2)
+            throw Error('wheel field '+[tyres,chassis,edge,far])
+          list.push([tyres,chassis,edge,far])
+        }else if(tyres||chassis||edge||far)throw Error('contact beyond cut')
+      }
+    }
+    if(gl.getError()!==0)throw Error('contact GL error')
+    return list
+  },{vertex,fragment:contactFragment(Math.tan(lock))})
+  console.log('tyre/chassis/flank/perimeter alpha',contacts)
 }

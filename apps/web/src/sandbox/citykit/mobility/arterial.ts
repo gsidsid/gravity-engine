@@ -204,9 +204,7 @@ export function airport(city:Capital):Expressway{
     start=g.distance+approach
     y=g.y
   }
-  // The two passenger banks descend to the P1 street, above its foundations.
-  // The powered carriageways still begin on the upper apron at rail + 74 m.
-  const result={gates:gates.slice(0,roads.length),roads,depth:trunkEnds[names[city.gate![6]]].streetDepth}
+  const result={gates:gates.slice(0,roads.length),roads,depth:trunkEnds[names[city.gate![6]]].depth}
   saved.set(city.wards,result)
   return result
 }
