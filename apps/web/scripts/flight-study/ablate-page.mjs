@@ -200,11 +200,13 @@ export function recordCuts(arms) {
       isolate?.launch(log)
       stage=''
       row={arm,calls:0,indices:0,changed:0,work:0,bypasses:0,groups:{}}
+      window.__regions?.begin(log,row)
       if(freeze)Object.assign(row,{chartMs:0,suspended:0,updates:0})
       if(transfer){row.traffic={};row.gap=gap??{}}
     }
     finish=()=>{
       if(!row)return
+      window.__regions?.end()
       isolate?.submitted()
       if(pin)setBox(false)
       const saved=row
@@ -222,6 +224,7 @@ export function recordCuts(arms) {
   }
   function leave(f){
     if(!installed&&f.canvas.dataset.state==='ready')install(f)
+    if(installed)window.__regions?.observe(f,trace)
     const log=window.__routeLog,at=log?.frames?.length
     const saved=finish?.()
     const result=after?.(f)

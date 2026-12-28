@@ -15,7 +15,7 @@ import {summarizeSurface} from './surface-report.mjs'
 const flag={type:'boolean'},string={type:'string'}
 const {values:v,positionals:[build,site,dir]}=parseArgs({allowPositionals:true,options:{
   software:flag,channel:string,steps:string,rate:string,width:string,warm:string,modes:string,
-  arms:string,lowStreet:flag,timeout:string,reverse:flag,unsettled:flag,surface:flag,isolate:string,
+  arms:string,lowStreet:flag,timeout:string,reverse:flag,unsettled:flag,surface:flag,isolate:string,regions:flag,
 }})
 if(!dir||!v.arms)throw Error('Use BUILD SITE NEW_DIR --arms raw,stock,blank,stock,raw')
 const width=Number(v.width??1280),steps=Number(v.steps??60),warm=Number(v.warm??16)
@@ -23,6 +23,9 @@ const arms=v.arms.split(','),modes=(v.modes||'timed,zoom').split(',')
 if(v.reverse)arms.reverse()
 if(modes.some(x=>!['timed','zoom'].includes(x))||new Set(modes).size!==modes.length)throw Error('Invalid motion')
 const keys=modes.flatMap(()=>arms)
+if(v.regions&&(v.surface||v.isolate||v.unsettled||site!=='forest'))throw Error('Use --regions with settled forest passes')
+const study=v.regions?await import('./regions-report.mjs'):null
+const regions=study?keys.map(study.regionVariant):null
 const variants=v.surface?keys.map(choice):null
 mkdirSync(dir)
 const save=(name,data)=>writeFileSync(join(dir,name+'.json'),JSON.stringify(data))
@@ -42,7 +45,16 @@ try{
     const {retirement}=await import('./retirement-page.mjs')
     await page.addInitScript(retirement,v.isolate)
   }
-  if(variants){
+  if(regions){
+    const {regionBundle}=await import('./regions-source.mjs')
+    const {recordRegions}=await import('./regions-page.mjs')
+    const {file,source,extra}=regionBundle(build)
+    for(const {omit} of regions)if(extra[omit]===false)throw Error('No '+omit+' hook')
+    save('region-hooks',{file,extra,regions})
+    await page.route('**/assets/'+file,r=>r.fulfill({contentType:'text/javascript',body:source}))
+    await page.addInitScript(recordRegions,regions)
+    await page.addInitScript(recordCuts,regions.map(r=>r.draw))
+  }else if(variants){
     const arg={variants,inject:variants.some(x=>x.knob!==0)}
     await page.addInitScript({content:'('+surveySurface.toString()+')('+JSON.stringify(arg)+','+surfaceSource.toString()+')'})
   } else await page.addInitScript(recordCuts,keys)
@@ -69,7 +81,7 @@ try{
        d.frames.some(r=>!r.calls||!r.sent)||!['trace','read','drain'].includes(v.isolate)&&
        !d.frames.some(r=>r.skip||r.cuts?.length))process.exitCode=1
   }else{
-    const report=variants?summarizeSurface(logs,variants,trace):compareCuts(logs,keys,trace)
+    const report=regions?study.regionReport(logs,regions,trace):variants?summarizeSurface(logs,variants,trace):compareCuts(logs,keys,trace)
     save('cuts',report)
     console.log('Errors',report.errors.slice(0,8))
     if(report.errors.length)process.exitCode=1

@@ -2,7 +2,7 @@ import {matchRoutes} from './route.mjs'
 
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length
 const q=(a,p)=>a.slice().sort((x,y)=>x-y)[Math.ceil(p*a.length)-1]
-export function compareCuts(logs,keys,trace){
+export function compareCuts(logs,keys,trace,{bracket=true}={}){
   const errors=[...(trace?.errors??['No trace'])]
   const rows=[]
   const freeze=keys.some(k=>k.startsWith('frozen'))
@@ -62,6 +62,7 @@ export function compareCuts(logs,keys,trace){
     rows.push(row)
     if(!['stock','raw','traffic','frozen'].includes(arm)&&row.changed===0)error('No affected draw')
   }
+  if(!bracket)return {errors,rows}
   for(const r of rows){
     if(r.arm==='stock'||r.arm==='raw')continue
     const locals=rows.filter(x=>x.mode===r.mode&&x.arm==='stock')
