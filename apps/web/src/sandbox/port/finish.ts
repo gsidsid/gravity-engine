@@ -4,6 +4,7 @@ import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
 import { substances } from '../light/substance'
+import { holdLights } from '../citykit/letterpress/holdLights'
 import { portDefinitions, portSurface, portVertex, portDepth } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
 import airfields from '../berths/airfields.json' with { type:'json' }
@@ -591,6 +592,7 @@ export class PortFinish extends MaterialPluginBase {
       }
     const site = this.field?.site
     const regional = this.name !== 'PortMetal'
+    const stopBars = deck && site?.name === 'FROST' ? holdLights : ''
     const weather =
       site?.name === 'FROST' ? '#define GLACIAL' : site?.name === 'COPPER' ? '#define BADLANDS' : ''
     const roadCode = regional
@@ -616,7 +618,7 @@ export class PortFinish extends MaterialPluginBase {
           (this.name === 'PortMetal' ? chamber(site?.name) : '') +
           marks +
           (regional ? feeder : vehicleFinish) +
-          lampField(site),
+          lampField(site) + stopBars,
         CUSTOM_FRAGMENT_MAIN_END: (regional ? portSurface(deck ? 'deck' : 'street')
           : roadSurface(portSurface('metal'))) + cityApply,
       }
@@ -634,7 +636,7 @@ export class PortFinish extends MaterialPluginBase {
               (site?.wash ?? '') +
               fittedGlass + finishedStock + vehicleFinish) +
         (regional ? feeder : '') +
-        lightField(site) + illuminate + (site ? lockLight : '') +
+        lightField(site) + stopBars + illuminate + (site ? lockLight : '') +
         (deck || site ? '' : movingSpill),
       // Babylon asks for the names before this plugin knows its scene.
       CUSTOM_FRAGMENT_MAIN_END: '',

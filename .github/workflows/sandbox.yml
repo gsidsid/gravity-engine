@@ -1,4 +1,4 @@
-name: Capital kerbneighbour study
+name: Capital kerbdiopter study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,41 +32,22 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
+          MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Pintle
+      - name: Optics
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then SHEET=1 node tools/capital/dispatch/pintle.mjs 2>&1|tee pintle.txt;fi
-      - name: Apron
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/apronfit.mjs 2>&1|tee apronfit.txt;fi
-      - name: Plan
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/streetSurvey.mjs seatplan/live.json 2>&1 | tee neighbours.txt
+          node tools/capital/dispatch/prism.mjs 2>&1|tee prism.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbneighbour-${{ matrix.mission }}
+          name: kerbdiopter
           retention-days: 2
           path: |
             *.txt
-            records.json
-            near.json
-            flight.json
-            pintle.png
+            prism.jpg
