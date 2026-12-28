@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { pack } from '../../src/sandbox/genesis/far.ts'
+import { woodStrips } from '../../src/sandbox/genesis/woodStrips.ts'
+import { tile } from '../../src/sandbox/genesis/farview.ts'
 import { recordWood, woodSummary } from './wood-capture.mjs'
 import { cache, replay, reserve } from './wood-replay.mjs'
 
@@ -11,6 +13,31 @@ const row=(t,b,l)=>[t.id,t.tree.species,t.tree.x,t.tree.z,t.tree.height,t.tree.s
 const batch=(worker,start,rows)=>({world,worker,start:['zoom',1,false],end:['zoom',2,false],
   issued:start,received:start+1,rows,ms:1,bytes:rows.length*3848})
 const trace=(...batches)=>({version:1,batches,errors:[]})
+
+test('the probe accounts for every grouped slot including a skipped middle item',()=>{
+  class GL {texSubImage2D(){}}
+  class Worker {postMessage(){}}
+  const window={__routeLog:{mode:'zoom',frames:[{}]}}
+  runInNewContext('('+recordWood.toString()+')()',{window,Worker,WebGL2RenderingContext:GL})
+  const gl=new GL(),worker=new Worker(),trees=[make(1),make(2),make(3),make(4)]
+  const write=(data,x,y,w,h)=>gl.texSubImage2D(0,0,x,y,w,h,0,0,data)
+  const strips=woodStrips(24,tile,write,write)
+  worker.onmessage=({data})=>{
+    strips.begin()
+    strips.body.set([1,2,-1,3])
+    strips.limb.set([2,3,-1,4])
+    strips.write(data.grown)
+  }
+  worker.postMessage({world,measured:true,trees:[]})
+  worker.postMessage({world,trees})
+  const grown=trees.map(t=>pack(t.tree,world))
+  worker.onmessage({data:{ids:trees.map(t=>t.id),grown,ms:10}})
+  const log=JSON.parse(JSON.stringify(window.__woodEvidence))
+  assert.deepEqual(log.errors,[])
+  assert.deepEqual(log.batches[0].rows.map(r=>r.slice(-2)),[[1,2],[2,3],[-1,-1],[3,4]])
+  assert.equal(woodSummary(log).zoom.uploads,4)
+  assert.equal(woodSummary(log).zoom.atlas,3*(900+3072))
+})
 
 test('far worker probe counts only real writes made by the current far reply',()=>{
   class GL {texSubImage2D(){}}

@@ -234,8 +234,11 @@ export function createLand(
     (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
+  const depth = rays && ledger && data.globe && !data.port && !data.town &&
+    !dug?.length && data.theme === 'alpine' && charted && duff ? pipeline.contactDepth : undefined
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false, climate?: Climate) {
+    const prime = depth && !tiled
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -248,6 +251,7 @@ export function createLand(
       'homes',
       'numbers',
       'landed',
+      ...(prime ? ['contactDepthOnly'] : []),
       'strewnFrame',
       'pebbledFrame',
       'smallest',
@@ -267,6 +271,7 @@ export function createLand(
         defines: [
           ...defines,
           ...climateDefines(climate),
+          ...(prime ? ['#define PRIME_CONTACT'] : []),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -365,6 +370,7 @@ export function createLand(
   const local = climate ? geology('Contact ecology', false, false, climate) : undefined
   const accepts = forest ? alpineContact : sandContact
   const contacts = local ? [contact, local] : [contact]
+  depth?.track(patch, contacts)
   const surfaces = [...tileMaterials, ...contacts]
   let eligible = false
   function chooseContact() {

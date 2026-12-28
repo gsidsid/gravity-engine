@@ -60,7 +60,7 @@ export function tileWarm(scene: Scene, engine: Engine) {
     return release
   }
 
-  function begin(firstTile?: () => void) {
+  function begin() {
     const camera = scene.activeCamera, gl = engine._gl
     if (!camera || camera.cameraRigMode || scene.activeCameras?.length ||
         scene._viewHistoryIsReadOnly || engine.getRenderingCanvas()?.dataset.launch !== 'preparing') return
@@ -97,9 +97,6 @@ export function tileWarm(scene: Scene, engine: Engine) {
           draw.call(engine, mode, start, 3)
           trial = { layouts, program }
           busy.add(scene)
-          // Only a genuinely new, shortened terrain program can interrupt
-          // port assembly. Neither a blocked variant nor the ocean qualifies.
-          if (count > 3 && effect && /^#define TILED\s*$/m.test(effect.defines)) firstTile?.()
         } finally {
           if (count > 3) engine.disableScissor()
         }

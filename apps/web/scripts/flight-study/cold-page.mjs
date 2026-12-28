@@ -9,6 +9,25 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
   const ids=new WeakMap(),programs=new WeakMap(),shaders=new WeakMap(),faces=new WeakMap(),fences=new WeakMap()
   const id=v=>{if(!v)return 0;if(!ids.has(v))ids.set(v,++serial);return ids.get(v)}
   const opened=new Set(),buffers=new Map(),textures=new Map(),masks=new WeakMap()
+  const cubeStudy=mode==='cube-before'||mode==='cube-after'
+  let batch={draws:[],links:0,compiles:0},part,owner,watching=false
+  // Only in the two matched arms. Record Babylon material identities
+  // separately from programs. One material may select multiple programs.
+  function watch(scene){
+    if(!scene||watching)return
+    const mesh=scene.meshes.find(m=>m.getClassName()==='Mesh')
+    if(!mesh)return
+    const proto=Object.getPrototypeOf(mesh),draw=proto._draw
+    if(typeof draw!=='function')return
+    proto._draw=function(sub,...args){
+      const previous=part,lastOwner=owner
+      part=sub
+      owner=this
+      try{return draw.call(this,sub,...args)}
+      finally{part=previous;owner=lastOwner}
+    }
+    watching=true
+  }
   let unit=0,last=null,atStart=0,draws=0,bytes=0,checkpoint
   const end=(status,detail)=>{
     if(log.status!=='opening')return
@@ -21,6 +40,14 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
   window.__afterFlightFrame=f=>{
     if(log.status!=='opening')return
     const {canvas,planetScene:land,lumen}=f
+    if(cubeStudy){
+      if(!log.burst)watch(f.scene)
+      if(log.burst?.frame===frame){
+        log.burst.submitted=clock()
+        send('burst',{count:batch.draws.length,compiles:batch.compiles,links:batch.links})
+      }
+      batch={draws:[],links:0,compiles:0}
+    }
     covered||=!!land?.auditTiles?.covered
     whole||=!!land?.whole
     const item={frame,turn,ms:clock(),op,retired,draws,bytes,covered,whole,
@@ -115,7 +142,7 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
     })
     function gate(stage,row){
       const since=clock()
-      if(stage==='after')log.checkpoints++
+      if(stage==='after'||cubeStudy)log.checkpoints++
       try{
         checkpoint()
       }catch(e){
@@ -131,6 +158,15 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
       }
       return true
     }
+    function boundary(stage,row){
+      const at=clock(),prior=op
+      send('probe',{stage,row})
+      const passed=gate(stage,row)
+      const record={stage,through:prior,at,ms:clock()-at,passed}
+      log.burst.checks.push(record)
+      send('probe-result',record)
+      return passed
+    }
     const drawNames=['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','drawRangeElements']
     const operations=drawNames.concat(['compileShader','linkProgram','bufferData','bufferSubData','copyBufferSubData',
       'texImage2D','texSubImage2D','texStorage2D','texImage3D','texSubImage3D','texStorage3D',
@@ -143,7 +179,7 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
       gl[name]=function(...a){
         if(log.status!=='opening')return original.apply(this,a)
         const row={op:op+1,frame,turn,ms:clock(),name}
-        let candidate=false
+        let candidate=false,trigger=false
         if(draw){
           draws++
           const side=faces.get(fbo)
@@ -155,13 +191,36 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
           const key=[id(active),target,outputs,blend,small,name].join('/')
           Object.assign(row,{program:id(active),vao:id(vao),target,outputs,fbo:id(fbo),side,viewport,blend,count,copies,
             ...(scissor?{scissor:rect}:{}),first:!opened.has(key)})
+          if(cubeStudy&&(!log.burst||frame===log.burst.frame)){
+            const material=part?.getMaterial?.()??owner?.material
+            if(material){
+              row.material=material.uniqueId
+              row.paint=material.name
+            }
+            if(!log.burst&&target==='cube'&&count>0&&copies>0&&
+              programs.get(active)?.shaders.some(s=>s?.flags.includes('TILED'))){
+              // Never hunt for a later, friendlier sample if the actual
+              // first reflected terrain draw did not use this rehearsal.
+              log.burst={frame,mode,trigger:row,checks:[],batch,watching}
+              if(count!==3||copies!==1||!scissor||rect.join()!=='0,0,1,1'||!row.first){
+                end('failed','First reflected tile was not a scissored rehearsal')
+                return original.apply(this,a)
+              }
+              trigger=true
+            }
+            batch.draws.push(row)
+          }
           if(row.first){
             opened.add(key)
             candidate=true
           }
         }else if(name==='linkProgram'){
           row.program=id(a[0])
-        }else if(name==='compileShader')row.shader=shaders.get(a[0])
+          batch.links++
+        }else if(name==='compileShader'){
+          row.shader=shaders.get(a[0])
+          batch.compiles++
+        }
         else{
           row.args=a.map(v=>typeof v==='number'?v:v?.constructor?.name??null)
           const i=a.findIndex(v=>v!=null&&typeof v.byteLength==='number')
@@ -188,6 +247,14 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
           end('lost','context was already lost before '+name)
           return original.apply(this,a)
         }
+        if(trigger){
+          // Both arms drain earlier work. The sham spends its second drain
+          // before the triangle. Only the treatment separates first use
+          // of the cube layout from the city's first real material draws.
+          if(!boundary('prior',row)||mode==='cube-before'&&!boundary('before',row))
+            return original.apply(this,a)
+          row.issued=clock()
+        }
         if(probe){
           row.probed=true
           row.issued=clock()
@@ -203,6 +270,7 @@ export function coldPage({mode,from,to,post,threshold,keep},gpuCheckpoint){
         let result
         try{result=original.apply(this,a)}
         catch(e){end('failed',{name,error:String(e)});throw e}
+        if(trigger&&mode==='cube-after')boundary('after',row)
         if(probe)gate('after',row)
         if(gl.isContextLost())end('lost','during '+name)
         return result

@@ -3,6 +3,8 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { across, bladeBytes, block, span, survey, texels, thinning, tuftCell } from './pasture.ts'
@@ -16,11 +18,11 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { lawn, nearbyTrees, feet, crowns, shedders } = await import('./lawn.ts')
+const { lawn, nearbyTrees, feet, crowns, shedders, chartRank } = await import('./lawn.ts')
 const { lawned } = await import('../land/stands.ts')
 hooks.deregister()
 
-function meadow(t, cores = 4) {
+function meadow(t, cores = 4, seat = false) {
   const original = globalThis.Worker
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency')
   const workers = [], jobs = [], writes = []
@@ -45,6 +47,7 @@ function meadow(t, cores = 4) {
     axis: new Float64Array([-4096, 4096]),
     vertices: Float32Array.from(Array(4).fill([0, 0.47, 0.03, 288]).flat()),
   }
+  if (seat) data.seat = { step:16, heights:new Float32Array(129*129) }
   const common = { defines: [], uniforms: [], samplers: [] }
   const grass = lawn(root, data, new Float32Array(16), common, texture, 128, texture, true)
   t.after(() => {
@@ -276,4 +279,61 @@ test('lazy roots, crown cover and litter match the full survey across patch edge
       assert.equal(local.crowns(x, z), all[1](x, z))
       assert.deepEqual(local.shedders(x, z), all[2](x, z))
     }
+})
+
+test('roots and shed leaves reach across every local square edge up to their own limits', () => {
+  for (const axis of [0, 2]) for (const sign of [-1, 1]) for (const edge of [-128, 0, 128]) {
+    const at = off => {
+      const row = [12, 0, 12, 60, 0, 0, 0, 1]
+      row[axis] = edge + sign * off
+      return row
+    }
+    const inside = at(-.001), point = [inside[0], inside[2]]
+    const woods = [{ trees: Float32Array.from([7.99, 15.99, 16, 30, 190].flatMap(at)) }]
+    const local = nearbyTrees(woods)
+    assert.ok(local.feet(...point) > 0)
+    assert.equal(local.feet(...point), feet(woods)(...point))
+    assert.equal(local.crowns(...point), crowns(woods)(...point))
+    assert.deepEqual(local.shedders(...point), shedders(woods)(...point))
+    const outer = nearbyTrees([{ trees: Float32Array.from(at(15.99)) }])
+    assert.ok(outer.crowns(...point) > 0)
+    assert.equal(outer.feet(...point), 0)
+  }
+})
+
+test('the terrain colour queue prioritizes the actual view and preserves all three bands', () => {
+  const heights = new Float32Array(129*129)
+  const data = { at:[640,-1280], seat:{ step:16, heights } }
+  const eye = new Vector3(640,47,-1280)
+  // Horizontal camera facing +Z, both half-angles 45 degrees.
+  const edges = Float64Array.of(1,0,1, -1,0,1, 0,1,1, 0,-1,1)
+  const rank = (z,scale=0) => chartRank(data,edges,eye,eye.x,eye.z+z,scale,Math.abs(z))
+  assert.ok(rank(48) < rank(38) && rank(38) < rank(1))
+  assert.ok(rank(64,3) < rank(48,2))
+  assert.ok(rank(48) < rank(-48))
+  // Only one corner of a survey cell climbs into the picture.
+  heights[65*129+65] = 49
+  assert.ok(rank(1) < rank(38))
+  heights[65*129+65] = NaN
+  assert.equal(rank(1),3.35)
+  assert.equal(chartRank(data,undefined,eye,640,-1279,0,1),3.35)
+  assert.equal(chartRank({},edges,eye,640,-1279,0,1),3.35)
+  assert.equal(rank(2048),3+2048*.35)
+})
+
+test('a camera reversal reranks missing chart squares without cancelling active requests', t => {
+  const { scene, update, jobs, answer } = meadow(t,4,true)
+  const camera = scene.activeCamera = new FreeCamera('lens',new Vector3(0,80,0),scene)
+  camera.fov = .82
+  camera.setTarget(new Vector3(0,0,120))
+  update(0,80)
+  const front = jobs.map(job => job.task.survey).filter(Boolean)
+  assert.ok(front.length && front.every(({j}) => j >= 0))
+  const previous = jobs.slice()
+  camera.setTarget(new Vector3(0,0,-120))
+  update(0,80)
+  assert.deepEqual(jobs,previous)
+  answer()
+  const back = jobs.at(-1).task.survey
+  assert.ok(back && back.j < 0)
 })

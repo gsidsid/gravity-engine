@@ -1,0 +1,97 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {Script} from 'node:vm'
+import {mixSource} from './terrain-mix.mjs'
+import {packetRange,decodeMix,mixCoverage,terrainMix} from './terrain-mix-page.mjs'
+import {compareSurfaces} from './hidden-page.mjs'
+
+test('release camera probe and original packet inspection serialize together',()=>{
+  const source=mixSource({site:'forest',steps:120},60,['terrain'],1)
+  assert.match(source,/function inspect\(mesh,contact\)/)
+  assert.match(source,/function terrainMix\(/)
+  new Script(source)
+})
+
+test('recover unique final packet or flag depth ties, including material ties',()=>{
+  const labels=[[],[0],[1],[2],[3],[4],[0,4],[3,4],[0,-1]]
+  const read=(k,b)=>labels.map(a=>a.some(id=>k==='other'?id<0:id>=0&&
+    (k==='terrain'||!!(id&b)===(k==='one'))))
+  assert.deepEqual([...decodeMix(labels.length,5,read)],[0,1,2,3,4,5,-1,-1,-1])
+  assert.throws(()=>decodeMix(labels.length,5,(k,b)=>k==='zero'?[]:read(k,b)),/Inconsistent/)
+})
+
+test('whole extents include tile skirt, moving contact heights and curvature',()=>{
+  const m=[1,0,0,0,0,1,0,0,0,0,1,0,10,-2,-10,1],indices=[],position=[]
+  const grid={east:[-10],south:[10],indices,position,range:()=>({low:-50,high:30})}
+  grid.east[256]=10
+  grid.south[256]=40
+  const mesh={metadata:{contactRows:grid},getIndices:()=>indices,getVertexBuffer:()=>({getData:()=>position}),
+    getWorldMatrix:()=>({m}),getBoundingInfo:()=>({terrainFloor:-36,boundingBox:{
+      minimumWorld:{x:0,y:-300,z:0},maximumWorld:{x:20,y:10,z:30},minimum:{y:-8},maximum:{y:12}}})}
+  const eye={x:24,y:13,z:30}
+  const tile=packetRange(mesh,eye,false)
+  assert.equal(tile.nearest,5)
+  assert.equal(tile.farthest,Math.hypot(24,49,30))
+  const contact=packetRange(mesh,eye,true,'#define BEND 5e-7')
+  assert.equal(contact.nearest,4)
+  assert.ok(contact.farthest>Math.hypot(24,66,30))
+  grid.range=()=>undefined
+  assert.deepEqual(packetRange(mesh,eye,true,'#define BEND 5e-7'),{})
+  m[3]=1;m[4]=1
+  assert.deepEqual(packetRange(mesh,eye,false),{})
+})
+
+test('histograms use jittered rays while exclusions require whole-packet bounds',()=>{
+  const p=[{calls:1,variant:'general',band:'unknown',contact:true,charted:true,pool:null},
+    {calls:2,variant:'ALPINE_TILE',band:'far',charted:true,nearest:480,lowK:277.5,pool:5,woods:.9}]
+  const a=mixCoverage([1,0,2,-1],[0,1,.999,.4],p,4,1,[1,1,.75,0],[50,10000])
+  assert.equal(a.terrain,2)
+  assert.equal(a.ambiguous,1)
+  assert.equal(a.groups.contact.histogram[0],1)
+  assert.equal(a.groups.tile.histogram.at(-1),1)
+  assert.equal(a.groups['tile/without-chart'].winners,1)
+  assert.equal(a.groups['tile/without-ponds'].winners,1)
+  assert.equal(a.groups['contact/without-roof'],undefined)
+  assert.equal(a.groups['contact/without-ponds'],undefined)
+})
+
+// Four indistinguishable GL calls, a tied pixel, a foreground object, a
+// controller touching the contact prepass and one fully hidden submesh.
+function fixture(change){
+  const w=4,h=1
+  const frame=()=>[new Float32Array(16),...Array.from({length:4},()=>new Uint8Array(16))]
+  const original=frame(),next=frame(),colour=new Uint8Array(16),depth=new Float32Array([.1,.3,.5,.7])
+  new Float32Array(original[4].buffer).set(depth)
+  const labels=['TILED','CONTACT_GROUND','TILED','other'],writes=[[0,2],[1,2],[],[3]]
+  const gl={LEQUAL:3,drawElements(){for(const i of writes[index])colour[4*i+3]=1},
+    readBuffer(){},readPixels(...args){if(args[2]===4)args.at(-1).set(colour)}}
+  let index=0
+  const engine={_currentEffect:{}},scene={activeCamera:{minZ:.1,maxZ:100,globalPosition:{x:2,y:1,z:0}}}
+  const data=labels.map((name,id)=>{
+    const m={id}
+    return {getMesh:()=>m,render(){engine._currentEffect.defines='#define '+name
+      index=id;gl.drawElements(4,6,2,0)}}
+  })
+  const group={_opaqueSubMeshes:{data,length:data.length},_alphaTestSubMeshes:{data:[],length:0}}
+  const draw=()=>data.forEach(p=>p.render())
+  draw()
+  original[3].set(colour)
+  const report={}
+  const config={w,h,gl,engine,scene,group,report,draw,original,next,compareSurfaces,
+    lumen:{wide:true,lens:[1,1,0,0]},all:[1,2,3,4],clear(){colour.fill(0)},healthy(){},
+    read(into){into[3].set(colour);into[4].set(original[4]);if(change==='material')into[3][3]=0},
+    pack(out){out.set(original[4]);if(change==='depth')out[0]^=1},
+    state:()=>({program:{id:index,label:labels[index]},depth:3,write:true,enabled:true}),
+    signature:labels.map((_,i)=>['drawElements',i,3,true,true,true,4,6,2,0])}
+  terrainMix(config,()=>({}),decodeMix,mixCoverage,(mesh,contact)=>({id:mesh.id,contact}),['tiles'],1)
+  return report.mix
+}
+test('omissions retain depth oracle and full controls on held geometry',()=>{
+  const stats=fixture()
+  assert.equal(stats.ambiguous,1)
+  assert.equal(stats.terrain,2)
+  assert.deepEqual(stats.packets.map(p=>p.winners),[1,1,0])
+  assert.deepEqual(stats.ablations[0].samples[0].map(s=>s.calls),[4,2,2,4])
+  assert.throws(()=>fixture('depth'),/Final depth/)
+  assert.throws(()=>fixture('material'),/Primed stock/)
+})

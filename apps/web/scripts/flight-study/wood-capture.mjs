@@ -15,14 +15,25 @@ export function recordWood(){
   gl.texSubImage2D=function(target,level,x,y,w,h,format,type,data){
     const value=upload.apply(this,arguments)
     if(active){
-      if(w===18&&h===25&&data?.byteLength===900){
-        if(active[7]!==-1||x%18||y%25)fail('Wrong body slot')
-        active[7]=y/25*56+x/18
-      }else if(h===1&&(w===192||w===active[6])&&x===0&&data?.byteLength===16*w){
-        if(active[8]!==-1)fail('Duplicate limb upload')
-        active[8]=y
-        batch.width[item]=w
+      // A strip always ends at the last packet read by woodStrips.
+      // A rejected packet, a gap in slots or a row break ends the run.
+      if(w>=18&&w%18===0&&h===25&&data?.byteLength===w*h*2){
+        const n=w/18
+        if(x%18||y%25||x+w>56*18||item<n-1)fail('Wrong body strip')
+        else for(let i=0;i<n;i++){
+          const row=batch.rows[item+1-n+i]
+          if(row[7]!==-1)fail('Duplicate body slot')
+          row[7]=y/25*56+x/18+i
+        }
+      }else if(h>=1&&h<=24&&w<=192&&x===0&&data?.byteLength===16*w*h&&item>=h-1){
+        for(let i=0;i<h;i++){
+          const k=item+1-h+i,row=batch.rows[k]
+          if(row[8]!==-1||row[6]>w||(data[4*w*i+3]&65535)!==row[6])fail('Wrong limb strip')
+          row[8]=y+i
+          batch.width[k]=w
+        }
       }else fail('Unexpected atlas upload '+w+'x'+h)
+      batch.uploads++
     }
     return value
   }
@@ -45,6 +56,7 @@ export function recordWood(){
       b.bytes=0
       b.sizes=[]
       b.width=new Array(b.rows.length).fill(0)
+      b.uploads=0
       for(const [i,p] of packed.entries()){
         const row=b.rows[i]
         if(row[0]!==data.ids[i])fail('Reply address mismatch')
@@ -98,9 +110,10 @@ export function woodSummary(log){
     const [mode,index,done]=b.end
     const k=mode+(done?' after':index===0?' warm':'')
     const r=totals[k]??={trees:0,repeats:0,hits:0,workerMs:0,transfer:0,bodies:0,limbs:0,limbOnly:0,neither:0,
-      atlas:0,livePrefix:0}
+      atlas:0,livePrefix:0,uploads:0}
     r.workerMs+=b.ms
     r.transfer+=b.bytes
+    r.uploads+=b.uploads??b.rows.reduce((n,r)=>n+Number(r[7]>=0)+Number(r[8]>=0),0)
     for(const [j,[id,s,x,z,h,seed,n,body,limb]] of b.rows.entries()){
       const key=JSON.stringify([b.worker,b.world,id,s,x,z,h,seed])
       r.trees++

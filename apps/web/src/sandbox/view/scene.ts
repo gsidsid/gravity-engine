@@ -313,9 +313,6 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   previous=now
   tickFrame(dt)
   if(!sample)return
-  // A first virtual Metal tile draw can keep the graphics process busy
-  // for seconds. Service the clock and the ticket, before scene uploads.
-  if(!ready&&launch.defersAssembly(now)&&launch.pending())return
   // A saved rendezvous must enter the first light and reflection passes
   // with both hulls. Far launches can start on their terrain in parallel.
   const dockReady=port.prepare()
@@ -743,9 +740,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
-  let coldTile=false
-  const finishTiles=preparing&&flight&&low&&planetScene?.ground?
-    warmTiles?.begin(()=>{coldTile=true}):undefined
+  const finishTiles=preparing&&flight&&low&&planetScene?.ground?warmTiles?.begin():undefined
   let trial=false
   try {
     scene.render(!earlyCamera)
@@ -764,8 +759,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
   const complete=!!(!trial&&!ready&&dockReady&&prepared&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
-  const coldPortTile=trial&&coldTile&&!!world?.port
-  if(preparing?launch.submitted(complete,coldPortTile?performance.now():undefined):complete){
+  if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
     ready=true
@@ -774,7 +768,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // first use of these shaders can block even a terrain buffer upload
   // hundreds of milliseconds later. Drive the rehearsal only after real
   // draws, so the display textures and the pipeline have been exercised.
-  if(!coldPortTile&&!rehearsed&&flight&&!seated&&(departure||ready)){
+  if(!rehearsed&&flight&&!seated&&(departure||ready)){
     const slice=departure?9:2
     if(advance(rehearsal??=fitOut(),slice)){
       rehearsed=true

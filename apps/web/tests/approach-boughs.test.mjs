@@ -79,10 +79,17 @@ test('atlas recycling keeps both wrapped edges and never consumes a newly protec
   const tree = pack({ species: 1, x: 0, z: 121, height: 17, seed: .18 }, 4101)
   let first, x = 0
   const filled = []
-  engine.updateTextureData = (texture, bytes, x, y) => {
+  engine.updateTextureData = (texture, bytes, x, y, width, height) => {
     if (texture !== textures.get('bodies')) return
-    first ??= bytes.slice()
-    filled.push(x / tile.wide + (y / tile.high) * tile.across)
+    assert.equal(width % tile.wide, 0)
+    assert.equal(height, tile.high)
+    assert.equal(bytes.byteLength, width * height * 2)
+    assert.ok(x + width <= tile.wide * tile.across)
+    if (!first) {
+      first = new Uint8Array(tile.wide * tile.high * 2)
+      for (let j = 0; j < height; j++) first.set(bytes.subarray(j * width * 2, (j * width + tile.wide) * 2), j * tile.wide * 2)
+    }
+    for (let i = 0; i < width; i += tile.wide) filled.push((x + i) / tile.wide + (y / tile.high) * tile.across)
   }
   const order = jobs.get('order.worker.ts'), grow = jobs.get('far.worker.ts')
   function survey(ids) {

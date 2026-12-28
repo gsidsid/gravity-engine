@@ -1,24 +1,103 @@
-name: Matched rendering bounds
-run-name: Measure first-surface rejection and locate city update stalls (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Compare camera-based scheduling, atlas updates and contact depth (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 6deec4f0f4f44691cb58434924ccfc9f29ff28b8
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
-  measure:
+  build:
     if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: macos-15
-    timeout-minutes: 54
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        course: [forest,street,fabric,urban,dune]
+        side: [trial,depth,plots]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - if: matrix.side != 'trial'
+        uses: actions/checkout@v7
+        with:
+          ref: a18a433adc0d0674607aed5ddd850347e1434c56
+          path: .previous
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/src/sandbox/genesis
+            apps/web/src/sandbox/land
+            apps/web/src/sandbox/light
+      - if: matrix.side != 'trial'
+        run: |
+          p=apps/web/src/sandbox
+          cp ".previous/$p/genesis/woods.ts" "$p/genesis/"
+          if [ "${{ matrix.side }}" = depth ]; then
+            cp ".previous/$p/genesis/lawn.ts" "$p/genesis/"
+          else
+            cp ".previous/$p/land/index.ts" "$p/land/"
+            cp .previous/$p/light/{pipeline,ground}.ts "$p/light/"
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
+  measure:
+    needs: build
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        course: [combined,first,depth,grass,shared,plots,terrain]
     env:
-      LABEL: areas-${{ matrix.course }}
+      LABEL: matched-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -38,14 +117,29 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 52242712365
           name: built-trial
-          path: built/trial
-      - if: matrix.course == 'fabric'
+          path: built/prior
+      - if: matrix.course == 'first'
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52243257092
+          run-id: 52244321049
           name: built-trial
-          path: built/wall
+          path: built/cold
+      - if: matrix.course == 'combined' || matrix.course == 'grass'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-trial
+          path: built/trial
+      - if: matrix.course == 'depth'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-depth
+          path: built/depth
+      - if: matrix.course == 'plots' || matrix.course == 'grass'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-plots
+          path: built/plots
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -55,51 +149,97 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test tests/camera-intent.test.mjs scripts/flight-study/{urban-regions,hidden-cost,depth-pass,city-bound}.test.mjs
+          node --test scripts/flight-study/{cold-launch,terrain-mix,wood-scatter}.test.mjs tests/contact-depth.test.mjs
           bad=0
-          depth() {
-            local mode="$1" i="$2"
-            shift 2
-            node scripts/flight-study/hidden-cost.mjs "$dir" "$COURSE" "$out/$mode-$i" --mode "$mode" --at "$i" --settle --channel chrome --rounds 3 --prepass contact --timeout 405000 "$@" || bad=1
-          }
-          wall() {
-            local target="$1"
-            shift
-            node scripts/flight-study/city-bound.mjs "$GITHUB_WORKSPACE/built/wall" "$out/$target" --channel chrome --family WALL_FABRIC --timeout 650 --warm 23 "$@" || bad=1
-          }
           case "$COURSE" in
-            fabric)
-              wall ref --proofOnly --steps 8
-              if [ -e "$out/ref/trace.json" ]; then
-                wall street --lowStreet --reference "$out/ref" --steps 28 --gpu --modes timed,zoom
-              else
-                wall again --proofOnly --steps 8
-                wall street --lowStreet --reference "$out/again" --steps 28 --gpu --modes timed,zoom
-              fi
+            combined|depth|plots)
+              arm=$COURSE
+              if [ "$arm" = combined ];then arm=trial;fi
+              for trial in 1-prior "1-$arm" "2-$arm" 2-prior;do
+                echo "$trial"
+                node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/${trial#*-}" forest "$out/$trial" --settle --plain --channel chrome --timeout 385 || bad=1
+              done
               ;;
-            forest)
-              depth zoom 60
-              depth zoom 30
-              depth timed 60
-              depth timed 16
+            grass)
+              for trial in prior plots trial;do
+                echo "$trial"
+                node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built/$trial" forest "$out/$trial" --settle --plain --channel chrome --lawn --steps 60 --rate 15 --timeout 410 || bad=1
+              done
               ;;
-            dune)
-              depth timed 60
-              depth zoom 60
-              depth zoom 30
+            shared)
+              dir="$GITHUB_WORKSPACE/built/prior"
+              node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/proof" --channel chrome --verify --steps 12 --warm 12 --modes timed --arms scatter,pbo,queued || bad=1
+              for a in forward reverse;do
+                opt=
+                if [ "$a" = reverse ];then opt=--reverse;fi
+                node scripts/flight-study/wood-scatter.mjs "$dir" forest "$out/$a" --channel chrome --steps 60 --warm 24 --timeout 750 $opt || bad=1
+              done
               ;;
-            street|urban)
-              node scripts/flight-study/urban-regions-source.mjs "$dir"
-              low=
-              if [ "$COURSE" = street ];then low=--lowStreet;fi
-              for order in forward reverse;do
-                arms=stock,blank,boroughs-blank,selection-blank,stream-blank,land-blank,district-blank,blank,stock
-                if [ "$order" = reverse ];then arms=stock,blank,district-blank,land-blank,stream-blank,selection-blank,boroughs-blank,blank,stock;fi
-                node scripts/flight-study/urban-regions.mjs "$dir" "$out/$order" --channel chrome --timeout 730 --arms "$arms" $low || bad=1
+            first)
+              for k in 1-before 1-after 2-after 2-before;do
+                echo "$k"
+                DEBUG=pw:browser node scripts/flight-study/cold-launch.mjs "$GITHUB_WORKSPACE/built/cold" city "$out/$k" --channel chrome --mode "cube-${k#*-}" --timeout 410 2>"$RUNNER_TEMP/$k.err" || bad=1
+                grep -Ei 'GPU process|context lost|SIG[A-Z]+|^Error:|^TypeError:|^TimeoutError:|INVALID_|[Ee]rror:|CONTEXT_LOST|Fatal|Metal|ANGLE' "$RUNNER_TEMP/$k.err" |cut -c1-405 |tail -50 > "$out/$k.err" || true
+              done
+              node scripts/flight-study/cold-burst.mjs --verify "$out"/{1-before,1-after,2-after,2-before}/cold.json || bad=1
+              ;;
+            terrain)
+              for pose in timed-60 zoom-30 zoom-60; do
+                node scripts/flight-study/terrain-mix.mjs "$GITHUB_WORKSPACE/built/prior" forest "$out/$pose" --channel chrome --mode "${pose%-*}" --at "${pose#*-}" --omit contact,near,crossing,far,general --rounds 2 --timeout 485000 || bad=1
               done
               ;;
           esac
           exit "$bad"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ env.LABEL }}
+          path: reports
+          retention-days: 5
+          compression-level: 1
+          if-no-files-found: warn
+  screen:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 92
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        site: [forest]
+        side: [trial,base,repeat]
+    env:
+      LABEL: linux-${{ matrix.site }}-${{ matrix.side }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: |
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - if: matrix.side != 'trial'
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52242712365
+          name: built-trial
+          path: built
+      - if: matrix.side == 'trial'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-trial
+          path: built
+      - name: Record every output frame, independent of the FPS study
+        working-directory: apps/web
+        run: |
+          extra=
+          if [ "${{ matrix.site }}" = city ]; then extra=--lowStreet; fi
+          node scripts/flight-study/profile.mjs "$GITHUB_WORKSPACE/built" "${{ matrix.site }}" "$GITHUB_WORKSPACE/reports" --software --width 480 --warm 24 --steps 16 --rate 4 --modes pictures,zoomPictures --every 1 --plain --syncPhase --timeout 3010 $extra
       - if: always()
         uses: actions/upload-artifact@v7
         with:

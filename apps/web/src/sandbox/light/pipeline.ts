@@ -16,6 +16,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import { drawOrder } from '../renderer/order'
+import { ContactDepth } from '../renderer/contactDepth'
 import { RenderingGroup } from '@babylonjs/core/Rendering/renderingGroup'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
@@ -114,6 +115,7 @@ const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
+  readonly contactDepth = new ContactDepth()
   readonly web: Web
   /** Complement of the unresolved skyline, only during port reveal. */
   portShare = 1
@@ -472,6 +474,9 @@ export class Pipeline {
       this.drawing = true
       this.lit = false
       const group = scene.renderingManager.getRenderingGroup(0)
+      // Queue zero contains the opaque parts for this precise camera pass.
+      // Cold layout trials run one unmodified draw at a time during launch.
+      if (!launching) this.contactDepth.seed(scene, engine, group?._queues?.[0])
       if (group && !group.onBeforeTransparentRendering)
         group.onBeforeTransparentRendering = () => this.light()
     })

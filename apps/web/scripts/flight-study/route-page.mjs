@@ -200,6 +200,7 @@ export function recordRoute(options, planRoute, obstacleScan, lensGrid, photoWar
         clearance:f.elev-observer.ground[0],requiredMetres:required,
         whole:land?.whole,port:land?.auditPort,portShare:f.portShare,sketch:land?.auditSketch,
         tiles,rock:land?.auditRubble,grove:{...window.__grove},woods:{...window.__woods},
+        contactDraws:lumen.contactDepth?.draws,
         lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',lightReady:lumen.web.ready,
         rays:lumen.web.triangles,sun:lumen.frame.sunward.asArray(),cloud:land?.weather?.cloud,
         calls:planned.calls,totalCalls:engine._drawCalls?.current-planned.from,

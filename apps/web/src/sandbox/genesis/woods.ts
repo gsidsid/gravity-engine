@@ -8,9 +8,10 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
-import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
+import { few, firstHabits, fullness, levels, most, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { WoodPackets } from './woodPackets'
+import { woodStrips } from './woodStrips'
 import { across, bodyRoom, boughQuads, branchCell, bundles, grownBit, handover, mayShowWood, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchSurvey, type Selection, type Survey } from './branchSurvey'
 import { grown as firstGrown, natives, organs, spread, wooded } from './natives'
@@ -342,7 +343,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const asked = new Map<number, { tree: Tree; cached?: Far }>()
   const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
-    branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0 }
+    branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0,
+    atlasWrites: 0, atlasSlots: 0, atlasBytes: 0 }
   let clock = 1,
     cursor = 0,
     wanted: Uint32Array = new Uint32Array(),
@@ -394,23 +396,19 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     s.of.set(id, slot)
     return slot
   }
-  const padded = new Uint8Array(tile.wide * tile.high * 2)
-  const pairs = new Uint16Array(padded.buffer)
-  function keep(id: number, g: Far, close: boolean) {
+  const send = (atlas: RawTexture) =>
+    (data: Uint8Array | Uint32Array, x: number, y: number, width: number, height: number) => {
+      engine.updateTextureData(atlas.getInternalTexture()!, data, x, y, width, height)
+      stats.atlasWrites++
+      stats.atlasBytes += data.byteLength
+    }
+  const strips = woodStrips(batch, tile, send(bodies), send(limbs))
+  function keep(id: number, g: Far, close: boolean, index: number) {
     if (!all.of.has(id)) {
       const slot = take(all, id, 0)
       if (slot >= 0) {
-        // The two bytes of reach and cover move together, including
-        // the repeated first and last sides for bilinear filtering.
-        const source = new Uint16Array(g.body.buffer, g.body.byteOffset, levels * sides)
-        for (let l = 0; l < levels; l++) {
-          const from = l * sides, to = l * tile.wide
-          pairs[to] = source[from + sides - 1]
-          for (let a = 0; a < sides; a++) pairs[to + 1 + a] = source[from + a]
-          pairs[to + sides + 1] = source[from]
-        }
-        padded.set(g.body.subarray(levels * sides * 2), levels * tile.wide * 2)
-        engine.updateTextureData(bodies.getInternalTexture()!, padded, (slot % tile.across) * tile.wide, Math.floor(slot / tile.across) * tile.high, tile.wide, tile.high)
+        strips.body[index] = slot
+        stats.atlasSlots++
         mark(id, 0, slot + 1)
       }
     }
@@ -418,9 +416,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
       const slot = take(near, id, 1)
       if (slot >= 0) {
         const { r, k } = read(id)
-        // limb() reads texel zero, then only i < count or
-        // 1 + hash % (count - 1). An older slot's suffix is unreachable.
-        engine.updateTextureData(limbs.getInternalTexture()!, g.table, 0, slot, g.table.length / 4, 1)
+        strips.limb[index] = slot
+        stats.atlasSlots++
         for (let q = 0; q < 8; q++) table[((q >> 2) * limbRoom + slot) * 4 + (q & 3)] = r[k + q]
         table[(limbRoom + slot) * 4 + 3] += dry(r[k + 7], r[k], r[k + 2])
         table[(2 * limbRoom + slot) * 4] = fullness(r[k + 6])
@@ -464,6 +461,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     if (data.habits) common.update(data.habits)
     stats.grown += data.ids.length
     stats.ms += data.ms
+    strips.begin()
     data.ids.forEach((id, i) => {
       const job = asked.get(id)
       if (!job) return
@@ -478,10 +476,14 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
         return
       }
       if (sent) stats.packetBytes += sent.body.byteLength + sent.table.byteLength
-      else stats.reused++
+      else {
+        stats.reused++
+        data.grown[i] = packet
+      }
       packets.put(id, tree, packet)
-      keep(id, packet, branching.has(id))
+      keep(id, packet, branching.has(id), i)
     })
+    strips.write(data.grown)
     stats.cacheBytes = packets.bytes
     stats.bodies = all.of.size
     ask()

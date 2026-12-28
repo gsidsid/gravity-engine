@@ -105,8 +105,8 @@ function chart(t) {
   for (let i = 0; i <= 100; i++) trees.set([i, 0, 200, 14, 0, 0, .4, 8], i * 8)
   const mat = { setTexture(name, tex) { tex.getInternalTexture().label = name; return this } }
   const view = woods(scene, [{x: 0, z: 192, yMin: 0, yMax: 16, trees}], new Mesh('Trees', scene), mat, () => mat, world)
-  engine.updateTextureData = (tex, data, x, y, width) => {
-    if (tex.label === 'limbs' || tex.label === 'bodies') uploads.push({ kind: tex.label, data: data.slice(), width })
+  engine.updateTextureData = (tex, data, x, y, width, height) => {
+    if (tex.label === 'limbs' || tex.label === 'bodies') uploads.push({ kind: tex.label, data: data.slice(), x, y, width, height })
   }
   t.after(() => {
     view.dispose()
@@ -135,12 +135,20 @@ test('promotion is asynchronous, uploads only its missing live limb prefix and m
   assert.deepEqual(f.uploads.map(r => r.kind), ['bodies'])
   f.select([0, 1], 2)
   assert.deepEqual(f.pending[0].trees.map(e => !!e.cached), [true, false])
+  const second = pack(f.pending[0].trees[1].tree, world)
   assert.equal(f.uploads.length, 1)
   f.next()
   assert.equal(f.stats.reused, 1)
-  assert.deepEqual(f.uploads.map(r => r.kind), ['bodies', 'limbs', 'bodies', 'limbs'])
-  assert.equal(f.uploads[1].width, ref.count)
-  assert.deepEqual(f.uploads[1].data, ref.table.slice(0, 4 * ref.count))
+  assert.deepEqual(f.uploads.filter(r => r.kind === 'bodies').map(r => [r.x, r.y, r.width]), [[0,0,18],[18,0,18]])
+  const rows = f.uploads.filter(r => r.kind === 'limbs').flatMap(r =>
+    Array.from({length: r.height}, (_, i) => ({ slot: r.y + i, data: r.data.slice(i * r.width * 4, (i + 1) * r.width * 4) })))
+  assert.deepEqual(rows.map(r => r.slot), [0, 1])
+  for (const [index, packet] of [ref, second].entries()) {
+    assert.deepEqual(rows[index].data.slice(0, 4 * packet.count), packet.table.slice(0, 4 * packet.count))
+    assert.ok(!rows[index].data.slice(4 * packet.count).some(Boolean))
+  }
+  assert.equal(f.stats.atlasSlots, 4)
+  assert.equal(f.stats.atlasWrites, f.uploads.length)
   f.select([0, 1], 2)
   assert.equal(f.pending.length, 0)
 })

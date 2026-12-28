@@ -4,6 +4,8 @@
 // ... --mode cold                         first uses, large uploads
 // ... --mode strict --from 9 --to 10       all tracked commands, frame interval
 // ... --mode strict --from whole           start the frame after first whole
+// ... --mode cube-before                    sham drain before first TILED cube
+// ... --mode cube-after                     separate the triangle and the city
 // Intrusive drains can eliminate a scheduling-dependent failure. A lost
 // context with multiple pending operations must not be attributed to one.
 import { mkdirSync,writeFileSync,appendFileSync } from 'node:fs'
@@ -11,6 +13,7 @@ import { resolve,join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { coldPage,gpuCheckpoint } from './cold-page.mjs'
+import { reflectedBurst,checkBurst } from './cold-burst.mjs'
 
 export function interval(log){
   const {end,ring,programs}=log
@@ -36,10 +39,13 @@ async function main(){
     to:Number(v.to??1000000),post:Number(v.post??3),keep:Number(v.keep??16384),threshold:Number(v.threshold??1048576)}
   const width=Number(v.width??1280),timeout=Number(v.timeout??390)*1000
   const query={city:'spaceport',forest:'forest&day=7',dune:'dune'}[site]
-  if(!query||!out||!['passive','cold','strict'].includes(options.mode)||width>4096||options.keep>100000||
+  const cube=['cube-before','cube-after'].includes(options.mode)
+  if(cube&&(site!=='city'||v.from||v.to||v.threshold))
+    throw Error('Cube checkpoints require city and no frame or upload filters')
+  if(!query||!out||!cube&&!['passive','cold','strict'].includes(options.mode)||width>4096||options.keep>100000||
     (typeof options.from==='number'&&(!Number.isInteger(options.from)||options.from<1||options.from>options.to))||
     ![options.post,options.to,options.keep,options.threshold,width,timeout].every(n=>Number.isSafeInteger(n)&&n>0))
-    throw Error('Use BUILD forest|city|dune NEW_DIR [--channel chrome] [--mode passive|cold|strict] [--from 1|covered|whole] [--to 10]')
+    throw Error('Use BUILD forest|city|dune NEW_DIR [--channel chrome] [--mode passive|cold|strict|cube-before|cube-after] [--from 1|covered|whole] [--to 10]')
   const {chromium}=await import('playwright'),{preview}=await import('vite')
   mkdirSync(out)
   const args=['--enable-gpu','--mute-audio']
@@ -75,6 +81,13 @@ async function main(){
     await server.close()
     if(log.trace){
       log.summary=interval(log.trace)
+      if(cube){
+        log.cube=reflectedBurst(log.trace)
+        log.invalid=checkBurst(log.trace,options.mode)
+        for(const problem of log.invalid)fail(problem)
+        const b=log.cube
+        console.log('Cube',JSON.stringify({...b,programs:undefined}))
+      }
       log.trace.ring.sort((a,b)=>a.op-b.op)
       if(!v.software&&/swiftshader|llvmpipe/i.test(log.trace.renderer))fail('Unexpected software renderer')
     }

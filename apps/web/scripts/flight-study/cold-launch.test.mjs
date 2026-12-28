@@ -3,16 +3,18 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { coldPage } from './cold-page.mjs'
 import { interval } from './cold-launch.mjs'
+import { reflectedBurst,checkBurst,verifyPair } from './cold-burst.mjs'
 
 function scene(mode,from=1,keep=20){
   let lost=false,attempts=0,listener,loseDuring=false
   const operation=()=>{if(loseDuring)lost=true}
   const gl={
-    TEXTURE0:30,SCISSOR_TEST:50,COLOR_ATTACHMENT0:40,TIMEOUT_EXPIRED:1,CONDITION_SATISFIED:2,
+    TEXTURE0:30,SCISSOR_TEST:50,COLOR_ATTACHMENT0:40,TEXTURE_CUBE_MAP_POSITIVE_X:60,TIMEOUT_EXPIRED:1,CONDITION_SATISFIED:2,
     ALREADY_SIGNALED:3,WAIT_FAILED:4,getExtension:()=>null,getParameter:()=>null,isContextLost:()=>lost,
     shaderSource(){},attachShader(){},createProgram:()=>({}),linkProgram(){},useProgram(){},
     drawElements:operation,bufferData:operation,bufferSubData(){},bindBuffer(){},bindFramebuffer(){},
-    drawBuffers(){},enable(){},disable(){},scissor(){},fenceSync:()=>({}),clientWaitSync:(_t,v)=>v,
+    drawBuffers(){},enable(){},disable(){},scissor(){},viewport(){},framebufferTexture2D(){},
+    fenceSync:()=>({}),clientWaitSync:(_t,v)=>v,
   }
   class Canvas{
     id='space'
@@ -34,7 +36,7 @@ function scene(mode,from=1,keep=20){
   gl.bindFramebuffer(30,{})
   gl.drawBuffers([40,41,42,43])
   return {gl,report:window.__cold,draw:(count=6)=>gl.drawElements(4,count,2,0),
-    frame:(whole=false)=>window.__afterFlightFrame({canvas,planetScene:{whole}}),
+    frame:(whole=false,scene)=>window.__afterFlightFrame({canvas,planetScene:{whole},scene}),
     lose:()=>{lost=true},next:()=>{loseDuring=true},event:()=>listener({statusMessage:'lost'}),attempts:()=>attempts}
 }
 test('passive reports the full unretired queue, including uploads after the pending launch fence',()=>{
@@ -104,4 +106,89 @@ test('ring overflow records missing pending entries without identifying a spurio
   assert.equal(i.missing,1)
   assert.equal(i.firstPending,null)
   assert.equal(i.isolated,null)
+})
+
+function burst(mode,lose=false){
+  const s=scene(mode),{gl}=s
+  class Mesh{
+    getClassName(){return 'Mesh'}
+    _draw(sub,count){s.draw(count)}
+  }
+  const mesh=new Mesh()
+  const material=(name,uniqueId)=>({getMaterial:()=>({name,uniqueId})})
+  function program(flags){
+    const p=gl.createProgram(),shader={}
+    gl.shaderSource(shader,'#define SHADER_NAME fragment:Fixture\n'+flags.map(k=>'#define '+k+'\n').join(''))
+    gl.attachShader(p,shader)
+    gl.linkProgram(p)
+    return p
+  }
+  const tile=program(['GLOBE','TILED','SURVEY_AXIS'])
+  const a=program(['PORT_FINISH 1']),b=program(['CITY_INTERIOR']),c=program(['PORT_FINISH 3'])
+  gl.useProgram(a)
+  s.draw(3)
+  s.frame(false,{meshes:[mesh]})
+  gl.bindFramebuffer(30,{})
+  gl.framebufferTexture2D(30,40,60,{})
+  gl.viewport(0,0,128,128)
+  gl.scissor(0,0,1,1)
+  gl.enable(gl.SCISSOR_TEST)
+  gl.useProgram(tile)
+  if(lose)s.next()
+  mesh._draw(material('Ground',1),3)
+  if(!lose){
+    gl.bindFramebuffer(30,{})
+    gl.drawBuffers([40,41,42,43])
+    gl.disable(gl.SCISSOR_TEST)
+    for(const p of [a,b,c]){
+      gl.useProgram(p)
+      mesh._draw(material('Wall',p===c?3:2),300)
+    }
+    const ticket=gl.fenceSync()
+    s.frame()
+    gl.clientWaitSync(ticket,gl.CONDITION_SATISFIED)
+    s.report.status='ready'
+  }
+  return {options:{mode,post:3},trace:s.report,site:'city',viewport:{width:1280,height:720}}
+}
+test('both arms bracket exactly the same reflected first use, including the same wall sequence',()=>{
+  const a=burst('cube-before'),b=burst('cube-after')
+  assert.deepEqual(verifyPair(a,b),[])
+  for(const log of [a,b]){
+    const t=log.trace,summary=reflectedBurst(t)
+    assert.equal(t.checkpoints,2)
+    assert.equal(summary.checks[0].through,summary.op-1)
+    assert.equal(summary.checks[1].through,summary.op-Number(log===a))
+    assert.equal(summary.firstFull,3)
+    assert.equal(summary.newMrtPrograms,2)
+    assert.equal(summary.previouslyRehearsed,1)
+    assert.equal(summary.totalCityMaterials,2)
+    assert.equal(summary.totalCityPrograms,3)
+    assert.equal(summary.totalCityDraws,3)
+  }
+  b.trace.burst.batch.compiles=1
+  assert.match(verifyPair(a,b).join(),/concurrent/)
+})
+test('a failed isolated draw is distinct from missing or malformed probes',()=>{
+  const b=burst('cube-after',true)
+  assert.deepEqual(checkBurst(b.trace,b.options.mode),[])
+  assert.equal(interval(b.trace).isolated.target,'cube')
+  assert.equal(reflectedBurst(b.trace).failure.stage,'isolated')
+  assert.ok(checkBurst(b.trace,'cube-before').length)
+  b.trace.end.retired--
+  assert.match(checkBurst(b.trace,b.options.mode).join(),/isolated/)
+  assert.match(checkBurst(scene('passive').report,'cube-before').join(),/No recorded/)
+})
+test('equal first-use counts do not excuse changed rehearsal history or simultaneous loads',()=>{
+  const a=burst('cube-before'),b=burst('cube-after')
+  const t=b.trace
+  t.first[0].program=t.first.at(-1).program
+  assert.match(verifyPair(a,b).join(),/prior port rehearsals/)
+  t.burst.batch.draws.push(t.burst.batch.draws.at(-1))
+  assert.match(verifyPair(a,b).join(),/concurrent port workload/)
+  t.status='lost'
+  t.end={frame:t.burst.frame+1,ms:t.gates[0].completed+104}
+  assert.equal(reflectedBurst(t).failure.stage,'next-frame')
+  t.end.frame+=2
+  assert.equal(reflectedBurst(t).failure.stage,'later')
 })

@@ -53,6 +53,7 @@ import {
   type survey,
 } from './pasture'
 import { afar } from './afar'
+import { cameraEdges } from './sight'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
 import { bladesGLSL } from './kinds'
 import { grown, natives, organs } from './natives'
@@ -532,14 +533,24 @@ ${texels.map((v, l) => `  if(away<${f(0.43 * across * v)}&&sum.a<.999){
 }
 `
 
+const localSide = 128, leafReach = 16
+type LocalSquare = { x: number; z: number }
+// A square is queried only within its half-side. Keep every root in
+// the surrounding halo, including those exactly on the outer boundary.
+function outside(square: LocalSquare, trees: Float32Array, k: number, reach: number) {
+  const half = localSide / 2 + reach
+  return Math.abs(trees[k] - square.x) > half || Math.abs(trees[k + 2] - square.z) > half
+}
+
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
-export function feet(woods: readonly { trees: Float32Array }[]) {
+export function feet(woods: readonly { trees: Float32Array }[], square?: LocalSquare) {
   const side = 8,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
   for (const { trees } of woods)
     for (let k = 0; k < trees.length; k += 8) {
+      if (square && outside(square, trees, k, side)) continue
       const kind = trees[k + 7],
         tall = trees[k + 3]
       if (tall < 3 || (kind >= grown ? !natives[kind].tree : kind > 3)) continue
@@ -567,12 +578,13 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
 }
 
 /** Trees that drop their leaves on a place, each with how near it is, 0 to 1. */
-function above(woods: readonly { trees: Float32Array }[]) {
-  const side = 16,
+function above(woods: readonly { trees: Float32Array }[], square?: LocalSquare) {
+  const side = leafReach,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
   for (const { trees } of woods)
     for (let k = 0; k < trees.length; k += 8) {
+      if (square && outside(square, trees, k, side)) continue
       const kind = trees[k + 7],
         tall = trees[k + 3]
       const { tree, leaf } = natives[kind]
@@ -623,14 +635,15 @@ export function crowns(woods: readonly { trees: Float32Array }[], trees = above(
  * A whole survey can hold a million plants. Index the patches crossing a
  * queried square, retaining the 16 m halo and original tree order at seams. */
 export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Float32Array }[]) {
-  const side = 128
+  const side = localSide
   function index(i: number, j: number) {
     const x = (i + 0.5) * side, z = (j + 0.5) * side
-    const reach = side / 2 + 192 + 16
+    const reach = side / 2 + 192 + leafReach
     const near = woods.filter((p) => p.x === undefined || p.z === undefined ||
       (Math.abs(p.x - x) <= reach && Math.abs(p.z - z) <= reach))
-    const canopy = above(near)
-    return { foot: feet(near), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
+    const square = { x, z }
+    const canopy = above(near, square)
+    return { foot: feet(near, square), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
   }
   const held = new Map<number, ReturnType<typeof index>>()
   const at = (x: number, z: number) => {
@@ -771,6 +784,50 @@ type Held = {
 }
 
 type Answer = { plot?: Plot; strewn?: Strewn; chart?: ReturnType<typeof survey> }
+
+/** A moving eye can replace the smallest squares faster than the workers
+ * can paint them, even when the whole fine chart is below the picture.
+ * Rank likely contributors before the fringe and the rest of the chart.
+ * This only orders requests. A cliff, reflection or sudden reversal can
+ * still need any square, so keep every one in the normal arrival queue. */
+export function chartRank(
+  data: LandData, edges: Float64Array | undefined, eye: Vector3,
+  east: number, south: number, scale: number, off: number,
+) {
+  const rank = 3 + off * 0.35 - 2 * scale
+  if (!edges || !data.seat) return rank
+  const { heights, step } = data.seat
+  const n = Math.round(Math.sqrt(heights.length))
+  if (!(step > 0) || n < 2 || n * n !== heights.length) return rank
+  const texel = texels[scale], side = texel * block
+  const dx = east - eye.x, dz = south - eye.z
+  // Include bilinear neighbours, the ground shader's colour displacement
+  // and every vertex of the survey triangles crossing the expanded square.
+  const radius = side / 2 + texel + 6
+  const u = (east - (data.at?.[0] ?? 0)) / step + (n - 1) / 2
+  const v = (south - (data.at?.[1] ?? 0)) / step + (n - 1) / 2
+  const left = Math.floor(u - radius / step), right = Math.ceil(u + radius / step)
+  const first = Math.floor(v - radius / step), last = Math.ceil(v + radius / step)
+  if (left < 0 || first < 0 || right >= n || last >= n) return rank
+  let low = Infinity, high = -Infinity
+  for (let j = first; j <= last; j++) for (let i = left; i <= right; i++) {
+    const h = heights[j * n + i]
+    low = Math.min(low, h)
+    high = Math.max(high, h)
+  }
+  if (!Number.isFinite(low + high)) return rank
+  let core = true
+  for (let k = 0; k < 12; k += 3) {
+    const a = edges[k], b = edges[k + 1], c = edges[k + 2]
+    const support = a * dx + b * ((b < 0 ? low : high) - eye.y) + c * dz
+    const span = Math.abs(a) + Math.abs(c)
+    if (support + radius * span + 8 * Math.abs(b) < 0) return rank + 1000
+    if (support + (side / 2 + texel + 1) * span + 2 * Math.abs(b) < 0) core = false
+  }
+  // Compare chart squares in their own widths. A coarse square can
+  // supply more of the visible field than a much nearer fine square.
+  return core ? 7 + off / side : rank + 500
+}
 
 export function lawn(
   root: TransformNode,
@@ -1190,6 +1247,7 @@ export function lawn(
   const eye = new Vector3(),
     gaze = new Vector3(),
     forward = Vector3.Forward(true)
+  const edges = new Float64Array(12)
   /** `x`, `y`, `z`: the camera in site metres. */
   function update(x: number, y: number, z: number, pixel = 0) {
     const paved =
@@ -1353,6 +1411,8 @@ export function lawn(
     const surveying = !paved && above < 500
     chartAt.set(x, z, surveying ? 1 : 0, above)
     if (surveying) {
+      // Preserve close grass and litter priorities within three plots.
+      const view = above >= 3 * span && data.seat ? cameraEdges(lens, edges) : undefined
       let changed = false
       const wide = across / block
       texels.forEach((texel, scale) => {
@@ -1374,9 +1434,10 @@ export function lawn(
               riseAt(slot, 0)
               changed = true
             }
-            const off = Math.hypot((i + 0.5) * side - x, (j + 0.5) * side - z)
+            const east = (i + 0.5) * side, south = (j + 0.5) * side
+            const off = Math.hypot(east - x, south - z)
             wanted.push({
-              rank: 3 + off * 0.35 - 2 * scale,
+              rank: chartRank(data, view, eye, east, south, scale, off),
               go() {
                 squares[slot] = key
                 const id = turn++

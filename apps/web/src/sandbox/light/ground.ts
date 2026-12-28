@@ -26,6 +26,16 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       before('#ifdef CLOSE_GROWTH', '  if(glimpse.a<=0.){veil=vec3(0.);transmission=1.;return;}\n'),
     ]),
     fragmentSource: splice(fragmentSource, [
+      before('vec2 lots(ivec2 c){', '#ifdef PRIME_CONTACT\nuniform highp int contactDepthOnly;\n#endif\n'),
+      // This branch follows all coverage tests. No field is read from
+      // these outputs while colour writes are masked.
+      before('  sown=uint(landed);', `#ifdef PRIME_CONTACT
+  if(contactDepthOnly!=0){
+    lumenNormal=vec4(0.);lumenBase=vec4(0.);lumenMeta=vec4(0.);
+    gl_FragColor=vec4(0.);return;
+  }
+#endif
+`),
       before(
         'varying vec3 landPoint,eye;',
         surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
