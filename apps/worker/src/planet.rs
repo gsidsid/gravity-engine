@@ -684,12 +684,20 @@ impl World {
         }
         Ok(g)
     }
-    pub fn sensors(&self, r: Vec3, velocity: Vec3, seconds: f64, level: WeatherLevel) -> Result<Sensors, String> {
+    /// Return the exact ground and air samples behind the instrument readings
+    /// so the final contact and load reports don't have to sample them again.
+    pub fn readings(
+        &self,
+        r: Vec3,
+        velocity: Vec3,
+        seconds: f64,
+        level: WeatherLevel,
+    ) -> Result<(Ground, Air, Sensors), String> {
         let g = self.support(r, seconds)?;
         let (air, weather) = level.observe(self, r, (seconds * 1e6).round() as i64)?;
         let deck =
             Vec3::z().cross(&r) * self.planet.definition().spin_rad_s + r.normalize() * g.speed;
-        Ok(Sensors {
+        let sensors = Sensors {
             weather,
             water: g.water,
             obstruction: g.obstruction,
@@ -697,7 +705,8 @@ impl World {
             wave_speed_m_s: g.speed,
             speed_m_s: (velocity - deck).norm(),
             relative_air_m_s: (velocity - air.velocity_m_s).into(),
-        })
+        };
+        Ok((g, air, sensors))
     }
 }
 
@@ -1903,7 +1912,9 @@ mod tests {
                 g.offset,
                 h.offset
             );
-            let [p, q] = [&a, &b].map(|w| w.sensors(at, Vec3::zeros(), time, WeatherLevel::default()).unwrap());
+            let [(_, _, p), (_, _, q)] = [&a, &b].map(|w| {
+                w.readings(at, Vec3::zeros(), time, WeatherLevel::default()).unwrap()
+            });
             assert_eq!(p.relative_air_m_s, q.relative_air_m_s);
         }
     }
@@ -2004,7 +2015,8 @@ mod tests {
                 "reach_m":60000.,"span_s":2.});
             let out: Value = serde_json::from_str(&outlook(&ask.to_string()).unwrap()).unwrap();
             let storms = out["storms"].as_array().unwrap();
-            let here = w.sensors(at, Vec3::zeros(), time_s, WeatherLevel::default()).unwrap().weather;
+            let (_, _, sensors) = w.readings(at, Vec3::zeros(), time_s, WeatherLevel::default()).unwrap();
+            let here = sensors.weather;
             // A storm at this point is in the list and covers the point.
             if here.storm.is_some() {
                 stormy += 1;
