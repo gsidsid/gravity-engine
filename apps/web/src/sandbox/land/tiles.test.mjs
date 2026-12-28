@@ -633,6 +633,22 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-12500,400,64)
 })
 
+test('accelerating through a 2 m family keeps the supporting 4 m tiles under the lens', t => {
+  // A 150° heading at 77 m clearance crosses the southern half of
+  // (0,1) just as new speculative families crowd out its western edge.
+  const {eye,queue,draw,answer,check} =
+    coldCorner(t, [-24.28,257,-42.06], [.481,-.271,.834], Vector3.Zero(), 280, 20)
+  for (let frame = 0; frame <= 140; frame++) {
+    const u = Math.max(0, Math.min(1, (frame - 60) / 75))
+    const speed = 535 * u * u * (3 - 2 * u)
+    const velocity = new Vector3(speed / 2,0,speed * Math.sqrt(.75))
+    eye.addInPlace(velocity.scale(1 / 30))
+    for (const k of queue.slice()) answer(k)
+    draw(velocity, 40)
+    check(eye.x,eye.z,2)
+  }
+})
+
 test('the low chase view resolves the 4 m shoulder before banking across the departure course', t => {
   const {eye, draw, check} =
     coldCorner(t, [-689,211,-2440], [.963,-.271,0], new Vector3(3,-.6,0), 324)

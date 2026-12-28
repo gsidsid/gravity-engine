@@ -1065,6 +1065,11 @@ export function createTiles(
       else if (poised && nearLens && n.level < 0 && margin && ahead <= -.2)
         rank = -.16 + .04 * (ahead + .2)
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
+      // Before the fast stitch takes over, even one 8 m neighbour
+      // collapses the entire 2 m family at the eye. Keep its touching
+      // 4 m supports ahead of speculative work within the same budget.
+      if (!n.level && nearLens && speed <= cell * quads && crossing(n, quads * cell / 2, 0) === -.45)
+        rank = Math.min(rank, -.2)
       candidates.push({ n, rank: Math.min(planned, rank, viewRank(n, gap / reach, reach)), standby })
     }
     for (const n of base) if (!n.level) consider(n)
