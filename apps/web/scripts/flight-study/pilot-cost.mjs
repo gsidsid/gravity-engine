@@ -33,8 +33,11 @@ const hooks = registerHooks({
       return {shortCircuit:true,format:'module-typescript',source:readFileSync(process.env.PILOT_SOLID,'utf8')}
     if (url === gravity+'?pilot-cost') {
       const module = JSON.stringify(gravity)
-      const wrap = ['bump','bump_nearby','solid_rocks','descent','steer','sandbox','hardware','skin','outlook']
-        .map(name => 'export const '+name+' = globalThis.measurePilot("'+name+'", wasm.'+name+')')
+      const wrap = ['bump','bump_nearby','solid_rocks','descent','descent_forecast','steer','sandbox','hardware','skin','outlook']
+        .map(name => {
+          const real = name==='descent_forecast'&&process.env.PILOT_FULL_READINGS==='1'?'descent':name
+          return 'export const '+name+' = globalThis.measurePilot("'+real+'", wasm.'+real+')'
+        })
       return { shortCircuit:true, format:'module', source:[
         'import * as wasm from '+module, 'export * from '+module,
         'export { default } from '+module, ...wrap,
@@ -121,7 +124,7 @@ if (site==='forest') {
 const start = tick.craft.state.time_s
 const controls = { rate:1, assist:true, steering:false, throttle:1, manual:false }
 let plan
-if(entry&&process.env.PILOT_PLAN==='1'){
+if(process.env.PILOT_PLAN==='1'){
   const spec={scope:'local',dv:[0,0,0],delay:2.7,at:start+2.7,throttle:1,assist:controls.assist}
   times={}
   calls=[]

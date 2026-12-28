@@ -191,6 +191,14 @@ pub fn descent(input: &str) -> Result<String, String> {
     descent::run(input)
 }
 
+/// Same flight model for the prediction worker. Omit only the instantaneous
+/// lift and drag display readings on successful positive-duration intervals.
+#[cfg(all(feature = "trajectory", feature = "surface"))]
+#[wasm_bindgen]
+pub fn descent_forecast(input: &str) -> Result<String, String> {
+    descent::forecast(input)
+}
+
 /// Increment a browser-owned two-body state and predict its unpowered arc.
 /// Held retrograde brakes to inertial rest (within 1e-7 m/s), then expends
 /// propellant to balance gravity up to the commanded thrust. A weaker engine

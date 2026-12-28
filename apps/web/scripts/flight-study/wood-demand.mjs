@@ -2,6 +2,8 @@
 // Exercise the real woods allocator and survey in a NullEngine. No image,
 // GPU or timing claims. --service --backlog uses real immutable packets,
 // with a second pass through production when the live arm exists.
+// --express keeps the live priority, selection and retention and varies
+// only direct cache service under the same recorded and stressed budgets.
 import assert from 'node:assert/strict'
 import {existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -27,10 +29,12 @@ const [dir,out]=process.argv.slice(2)
 assert.ok(dir&&out)
 const read=name=>JSON.parse(readFileSync(join(dir,name+'.json')))
 const retention=process.argv.includes('--retention')
+const express=process.argv.includes('--express')
+assert.ok(!express||!retention&&!process.argv.includes('--backlog'))
 assert.ok(!retention||!process.argv.includes('--backlog'))
-const service=retention||process.argv.includes('--service')?await import('./wood-service.mjs'):null
+const service=retention||express||process.argv.includes('--service')?await import('./wood-service.mjs'):null
 const traffic=service&&!existsSync(join(dir,'wood.json'))?null:read('wood')
-const routes=(traffic||retention&&existsSync(join(dir,'timed.json'))?['timed','zoom']:['pictures','zoomPictures']).map(read)
+const routes=(traffic||(retention||express)&&existsSync(join(dir,'timed.json'))?['timed','zoom']:['pictures','zoomPictures']).map(read)
 if(traffic)assert.deepEqual(traffic.errors,[])
 for(const route of routes)assert.ok(route.query==='forest&day=7'&&route.frames.length===route.steps+1&&!route.errors.length)
 initSync({module:readFileSync('src/pkg/gravity_bg.wasm')})
@@ -44,7 +48,7 @@ const {patches}=scatter(land,grid(land).climate)
 assert.ok(patches.length)
 // Fail on drift. Instrument this process only. Retention tests slot eviction
 // and physical capacity separately from reordering and never widen a survey.
-let native=false,retained=false
+let native=false,retained=false,canPromote=false
 const hooks=registerHooks({
   resolve(name,context,next){
     if(context.parentURL?.includes('/src/sandbox/')){
@@ -58,6 +62,11 @@ const hooks=registerHooks({
     let code=readFileSync(new URL(url),'utf8')
     native=code.includes('approach.at(latest)')
     if(native)code=code.replace('approach.at(latest)','(globalThis.__woodDemand.live ? approach.at(latest) : undefined)')
+    canPromote=code.includes('function promote(')
+    if(canPromote){
+      assert.equal(code.split('promote(visible)').length,2)
+      code=code.replace('promote(visible)','globalThis.__woodDemand.promote(() => promote(visible))')
+    }
     const add=(text,extra)=>{
       assert.equal(code.split(text).length,2,text)
       code=code.replace(text,extra+text)
@@ -89,7 +98,7 @@ const hooks=registerHooks({
     add('const tree = treeOf(id), cached','if (!globalThis.__woodDemand.allow(id)) continue\n        ')
     add('wanted = selection.ids','globalThis.__woodDemand.survey(selection,eye)\n    ')
     if(service)add('ask()\n  }\n  const hidden',
-      'wanted = globalThis.__woodDemand.priority({wanted,latest,eye,branching,asked,near,packets,treeOf,read,keep,strips})\n    ')
+      'wanted = globalThis.__woodDemand.priority({wanted,latest,eye,branching,asked,near,all,packets,treeOf,read,keep,strips})\n    ')
     if(service)add('sorting = passage(now, requested)',
       'globalThis.__woodDemand.flight.post(now, requested, scene.activeCamera?.globalPosition)\n    ')
     add('meshes: rings.map','ledger: { all, near, branching, get shown(){return branches}, retry(){cursor=0;ask()} },\n    ')
@@ -105,11 +114,13 @@ function pose(f){
   const cone=Math.atan(Math.tan(fov/2)*Math.hypot(1,output[0]/output[1]))
   const gaze={x:-view[2],y:-view[6],z:-view[10]}
   // CI31 zoom 7 high-error 16×16 tile at (0,224) on the 480×270 picture.
+  // CI37 flight 3 and 4 both peak at (448,160) on the same raster.
   // Remap clip coordinates to that sub-frustum, independent of raster size.
+  const centreX=express?456:8,centreY=express?168:232
   const tile=matrix.clone(),m=tile.m
   for(let i=0;i<16;i+=4){
-    m[i]=(m[i]-(2*8/480-1)*m[i+3])*480/16
-    m[i+1]=(m[i+1]-(1-2*232/270)*m[i+3])*270/16
+    m[i]=(m[i]-(2*centreX/480-1)*m[i+3])*480/16
+    m[i+1]=(m[i+1]-(1-2*centreY/270)*m[i+3])*270/16
   }
   return {x,y,z,edges,cone,gaze,matrix,fov,height:output[1],corner:frameEdges(m),local:{x:f.eye[0],y:f.eye[1],z:f.eye[2]}}
 }
@@ -132,11 +143,12 @@ function possible(id,eye,lead,current=false){
 }
 const shape=pack({species:1,x:13,z:-71,seed:.37,height:9},4101)
 function trial(eyes,budgets,policy,baseline){
-  const priority=service?.experiment(retention?'live':policy)
+  const direct=policy==='direct'
+  const priority=service?.experiment(retention||direct?'live':policy)
   const engine=new NullEngine(),scene=new Scene(engine)
   engine.createRawTexture2DArray=(data,w,h,layers,...options)=>engine.createRawTexture(data,w,h,...options)
   const jobs=new Map(),pending=[],orders=[]
-  const events=[],details=[]
+  const events=[],details=[],identity=[]
   let query,eye,lead,selection,steady,index=0,posts=0,bodies=0,limbs=0,deferred=0
   scene.getFrameId=()=>index
   const camera={mode:0,get globalPosition(){return eye.local},getViewMatrix(){},getProjectionMatrix(){},getTransformationMatrix:()=>eye.matrix}
@@ -166,12 +178,27 @@ function trial(eyes,budgets,policy,baseline){
     terminate(){}
   }
   const denied=new Set()
+  let directMs=0
   globalThis.__woodDemand={
-    live:retention||policy==='live',
+    live:retention||express||policy==='live',
     capacity:policy==='candidate'?undefined:Number(policy.match(/^room(\d+)/)?.[1]??1536),
     hold:policy==='candidate'?undefined:Number(policy.match(/hold(\d+)/)?.[1]??0),
     flight:priority?.flight,
-    priority:ctx=>priority.admit(ctx,steady),
+    promote(run){
+      if(!direct)return
+      const start=performance.now()
+      run()
+      directMs+=performance.now()-start
+      priority.metrics.activeTurns++
+      priority.metrics.direct=view.stats.direct
+    },
+    priority(ctx){
+      if(direct)return ctx.wanted
+      const start=express?performance.now():0
+      const sorted=priority.admit(ctx,steady)
+      if(express)directMs+=performance.now()-start
+      return sorted
+    },
     survey(next,centre){
       selection=next
       denied.clear()
@@ -224,7 +251,10 @@ function trial(eyes,budgets,policy,baseline){
     for(const id of ledger.all.of.keys())if(possible(id,eye,null,true))present.push(id)
     const branches=[...ledger.shown].filter(id=>possible(id,eye,null,true))
     const sample={present,branches,...service?.coverage(patches,branches,eye)}
-    if(retention){
+    if(express&&(direct||policy==='express192')){
+      identity.push({slots:ledger.near.id.slice(),shown:Uint32Array.from(ledger.shown)})
+    }
+    if(retention||express){
       sample.corner=branches.filter(id=>{
         const a=patches[id>>>16].trees,i=(id&65535)*8,h=a[i+3]
         return !misses(eye.corner,a[i]-eye.x,a[i+1]+.5*h-eye.y,a[i+2]-eye.z,.75*h)
@@ -240,7 +270,7 @@ function trial(eyes,budgets,policy,baseline){
     }
     const comparison={body:count(prior.present,present,wanted),branch:count(prior.branches,branches,ledger.branching)}
     if(service)for(const key of ['core','close'])comparison[key]=count(prior[key],sample[key],ledger.branching)
-    if(retention)comparison.corner=count(prior.corner,sample.corner,ledger.branching)
+    if(retention||express)comparison.corner=count(prior.corner,sample.corner,ledger.branching)
     details.push(comparison)
   }
   try{
@@ -250,15 +280,20 @@ function trial(eyes,budgets,policy,baseline){
     posts=bodies=limbs=0
     const prior={...view.stats}
     for(index=1;index<eyes.length;index++){
+      const before=express?{...view.stats,direct:priority.metrics.direct}:null
+      directMs=0
       const previous=eye
       eye=eyes[index]
       steady=eye.x===previous.x&&eye.y===previous.y&&eye.z===previous.z&&eye.fov===previous.fov&&
         eye.edges.every((v,j)=>v===previous.edges[j])
       update()
       frame()
+      const shown=ledger.shown.size
       order()
       answer(service?budgets[index+1]??0:budgets?.[index]??Infinity)
       events.push({index,posts,bodies,limbs,deferred,pending:pending.length,
+        ...(express?{shown,triangles:view.stats.triangles,directMs,direct:priority.metrics.direct-before.direct,
+          bytes:view.stats.atlasBytes-before.atlasBytes,writes:view.stats.atlasWrites-before.atlasWrites}:{}),
         ...(retention?{shown:ledger.shown.size,triangles:view.stats.triangles,resident:ledger.near.of.size}:{})})
     }
     const last=posts,usage={}
@@ -268,12 +303,18 @@ function trial(eyes,budgets,policy,baseline){
     update();order();answer(Infinity);settled()
     const aggregate={policy,...events.at(-1),firstStopPosts:posts-last}
     if(service)Object.assign(aggregate,priority.metrics,usage)
-    if(baseline)for(const k of service?['body','branch','core','close',...(retention?['corner']:[])]:['body','branch']){
+    if(express){
+      const peak=k=>Math.max(...events.map(e=>e[k]))
+      const cpu=events.map(e=>e.directMs).sort((a,b)=>a-b)
+      Object.assign(aggregate,{peakDirect:peak('direct'),peakBytes:peak('bytes'),peakWrites:peak('writes'),
+        peakCpu:peak('directMs'),p95Cpu:cpu[Math.ceil(.95*cpu.length)-1]})
+    }
+    if(baseline)for(const k of service?['body','branch','core','close',...(retention||express?['corner']:[])]:['body','branch']){
       const sum={}
       for(const f of details)for(const [field,n] of Object.entries(f[k]))sum[field]=(sum[field]??0)+n
       aggregate[k]=sum
     }
-    return {aggregate,details,events}
+    return {aggregate,details,events,identity}
   }finally{
     view.dispose()
     delete scene.activeCamera
@@ -302,13 +343,24 @@ for(const {mode,steps,frames} of routes){
   for(const schedule of service?['recorded','paced']:['ideal','recorded']){
     const budget=schedule==='recorded'?batches:schedule==='paced'?batches.map(()=>2):null
     const stock=trial(eyes,budget,'stock')
-    const tests=(retention?['hold6','room1792','room2048','room1792hold6','room2048hold6']:
+    const tests=(express?service.express:retention?['hold6','room1792','room2048','room1792hold6','room2048hold6']:
       service?(process.argv.includes('--backlog')?service.backlog:service.policies):['guarded','swept'])
       .map(k=>trial(eyes,budget,k,stock.details))
     if(retention&&retained){
       const live=trial(eyes,budget,'candidate',stock.details)
       assert.deepEqual(live.events,tests.at(-1).events,'Different production admissions')
       assert.deepEqual(live.details,tests.at(-1).details,'Different production coverage')
+    }
+    if(express&&canPromote){
+      const live=trial(eyes,budget,'direct',stock.details)
+      const expected=tests.find(t=>t.aggregate.policy==='express192')
+      const stable=t=>t.events.map(({directMs,...event})=>event)
+      assert.deepEqual(stable(live),stable(expected),'Different direct admissions or atlas writes')
+      assert.deepEqual(live.details,expected.details,'Different direct coverage')
+      assert.deepEqual(live.identity,expected.identity,'Different direct slot occupants or submitted trees')
+      for(const k of ['firstStopPosts','farCalls','atlasWrites','atlasBytes','packetBytes','reused','grown','prioritized'])
+        assert.equal(live.aggregate[k],expected.aggregate[k],k)
+      tests.push(live)
     }
     if(service&&native&&process.argv.includes('--backlog')){
       const live=trial(eyes,budget,'live',stock.details)
@@ -317,6 +369,19 @@ for(const {mode,steps,frames} of routes){
       tests.push(live)
     }
     const summary=[stock,...tests].map(t=>t.aggregate)
+    if(express){
+      for(const t of summary)console.log(mode,schedule,t.policy,'direct/turn peak',t.peakDirect,
+        'atlas peak',t.peakBytes,t.peakWrites,'CPU p95/max',t.p95Cpu,t.peakCpu)
+      if(mode==='pictures')for(const i of [2,3,4,5,6,12]){
+        if(i>steps)continue
+        console.log(mode,schedule,i,'actual',frames[i].woods.branches,'replay',stock.events[i-1].shown,
+          tests.map(t=>{
+            const {core,close,corner}=t.details[i-1]
+            return t.aggregate.policy+' '+t.events[i-1].shown+' core +'+core.gained+'/-'+core.lost+
+              ' close +'+close.gained+'/-'+close.lost+' corner '+corner.stock+' +'+corner.gained+'/-'+corner.lost
+          }))
+      }
+    }
     if(retention&&mode==='zoomPictures')for(const i of [7,8,15,16]){
       console.log(schedule,i,'actual',frames[i].woods.branches,'replay',stock.events[i-1].shown,
         'shown, close +/- and corner +/-',tests.map(t=>{
@@ -326,10 +391,11 @@ for(const {mode,steps,frames} of routes){
     }
     if(service)for(const t of summary)console.log(mode,schedule,t.policy,t.posts,t.direct,t.atlasBytes,t.core,t.close)
     else console.log(JSON.stringify({mode,schedule,requests,hits,summary}))
-    results.push({mode,schedule,requests,hits,summary,...(retention?{candidateVerified:retained}:{}),events:[stock.events,...tests.map(t=>t.events)],
+    results.push({mode,schedule,requests,hits,summary,...(retention?{candidateVerified:retained}:{}),...(express?{directVerified:canPromote}:{}),events:[stock.events,...tests.map(t=>t.events)],
       comparisons:tests.map(t=>t.details)})
   }
 }
 writeFileSync(out,JSON.stringify({results,scope:service?service.methods+'Paced serves two batches per interval. The last pose has no further worker service before stop.'+
+  (express?' Stock keeps the live allocator, priority and 2048 slots. Direct uses cached resident-body branches only. Express uses the projected frame, prefix uses request order. Shown is at draw. Direct, bytes and writes count the following interval. CPU is only Node hook time, with no GL. Corner counts branch spheres of radius 0.75 height intersecting the CI37 flight 16x16 tile at 448,160 on a 480x270 image. It does not establish visibility through other trees.':'')+
   (retention?' Stock uses the live scheduler and 1536 slots. Room changes only physical branch slots. Hold6 deprioritizes victims shown up to six surveys ago. Corner counts branch spheres of radius 0.75 height intersecting the 16x16 tile at 0,224 in 480x270 coordinates. It cannot establish which tree covers any pixel.':''):
   'Real regenerated branch survey and logical allocator. Initial pose filled; immediate sort on command. Recorded uses observed far-worker reply counts per frame shifted to after current pose. Packet geometry, main-thread duration, GPU and upload time are not measured. Current visible sets use camera edge planes with conservative 2.5 heights plus 48m padding. Branch membership also requires actual show(). Lost counts are per-identifier per pose against paired stock, not lost pixels. The first stationary update releases all deferred work immediately; completeness checked after replies drain.'},null,2),{flag:'wx'})

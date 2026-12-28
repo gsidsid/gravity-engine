@@ -304,9 +304,12 @@ pub(crate) struct Loads {
     air_rad_s2: [f64; 3],
     /// Angle of attack and of slip. Both are zero nose first.
     angle_rad: [f64; 2],
-    /// Force across the flow, and against it.
-    lift_n: f64,
-    drag_n: f64,
+    /// Instantaneous force across the flow and against it. A pilot always
+    /// gets these readings. A private trajectory trial can omit them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lift_n: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drag_n: Option<f64>,
 }
 
 pub(crate) struct Airframe {
@@ -404,16 +407,19 @@ impl Airframe {
 
     /// `flow` is the velocity through the air and `torque` the mean in body
     /// axes.
-    pub fn loads(&self, elapsed: f64, flow: Vec3, force: Vec3, torque: Vec3) -> Loads {
-        let along = flow.try_normalize(1e-9).unwrap_or_else(Vec3::zeros);
-        let drag = -force.dot(&along);
+    pub fn loads(&self, elapsed: f64, flow: Vec3, force: Option<Vec3>, torque: Vec3) -> Loads {
+        let readings = force.map(|f| {
+            let along = flow.try_normalize(1e-9).unwrap_or_else(Vec3::zeros);
+            let drag = -f.dot(&along);
+            ((f + along * drag).norm(), drag)
+        });
         let v = self.attitude(elapsed).inverse_transform_vector(&flow);
         Loads {
             flaps_rad: self.flaps(elapsed),
             air_rad_s2: (torque / self.inertia).into(),
             angle_rad: [(-v.y).atan2(v.x), v.z.atan2(v.x)],
-            lift_n: (force + along * drag).norm(),
-            drag_n: drag,
+            lift_n: readings.map(|(lift, _)| lift),
+            drag_n: readings.map(|(_, drag)| drag),
         }
     }
 }

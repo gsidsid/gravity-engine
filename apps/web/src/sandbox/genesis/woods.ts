@@ -262,7 +262,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) survey(data, sorting)
+      if (sorting && covers(sorting)) survey(data, sorting, true)
       return
     }
     if (sorting && covers(sorting)) {
@@ -353,7 +353,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   const asked = new Map<number, { tree: Tree; cached?: Far }>()
   const { worker } = study
   const stats = { drawn: Math.min(1, total), sorting: false, grown: 0, ms: 0, bodies: 0, branches: 0, triangles: 0, waiting: 0,
-    branchDraws: 0, untrimmedTriangles: 0, reused: 0, packetBytes: 0, cacheBytes: 0,
+    branchDraws: 0, untrimmedTriangles: 0, reused: 0, direct: 0, packetBytes: 0, cacheBytes: 0,
     atlasWrites: 0, atlasSlots: 0, atlasBytes: 0, prioritized: 0, atlasTransfers: 0, limbRoom }
   let clock = 1,
     cursor = 0,
@@ -478,8 +478,8 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
         if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
         const tree = treeOf(id), cached = packets.get(id, tree)
         // A prior reply can evict this entry before the worker answers.
-        // Pin it only for the bounded in-flight list. Keep asynchronous
-        // order and batch size even if a whole camera turn is cached.
+        // Pin it only for the bounded in-flight list. Even cached work
+        // beyond the immediate promotion budget stays asynchronous.
         asked.set(id, { tree, cached })
         trees.push(cached ? { id, tree, cached: true } : { id, tree })
       }
@@ -523,8 +523,35 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
   }
   /** The nearest trees that are drawn as branches, as many as fit. */
   const branching = new Set<number>()
+  // A body can already be on screen while its branch promotion waits
+  // several turns for an empty worker acknowledgement. Reuse only exact
+  // packets after protecting the whole selection. Stable priority keeps
+  // these visible ids in their original survey order. Cold, in-flight and
+  // excess requests still use ask(), with its ordinary two-batch ceiling.
+  let served = false
+  function promote(visible: (id: number) => boolean) {
+    served = true
+    const ready: Far[] = []
+    let left = 8 * batch
+    for (const id of branching) {
+      if (near.of.has(id) || asked.has(id) || !all.of.has(id) || !visible(id)) continue
+      const tree = treeOf(id), packet = packets.get(id, tree)
+      if (!packet) continue
+      if (!ready.length) strips.begin()
+      packets.put(id, tree, packet)
+      keep(id, packet, true, ready.length)
+      ready.push(packet)
+      stats.direct++
+      if (ready.length === batch) {
+        strips.write(ready)
+        ready.length = 0
+      }
+      if (!--left) break
+    }
+    if (ready.length) strips.write(ready)
+  }
   let deferred: { selection: Selection; eye?: Eye } | undefined
-  function survey(selection: Selection, eye?: Eye) {
+  function survey(selection: Selection, eye?: Eye, reply = false) {
     deferred = undefined
     clock++
     wanted = selection.ids
@@ -550,18 +577,24 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     // A full batch still awaiting service can leave the nearest visible
     // branches behind the rim kept ready for a turn. Change only the order
     // of unserved branch requests, after protecting the complete selection.
-    const next = eye && eye === sorting && !source && asked.size >= batch ? approach.at(latest) : undefined
+    const next = eye && eye === sorting && !source ? approach.at(latest) : undefined
     const planes = latest.edges
     if (next && planes) {
       const pixel = grain()
-      const order = prioritize(wanted, branching, near.of, asked, id => {
+      const visible = (id: number) => {
         const { r, k } = read(id), h = r[k + 3]
         const a = r[k] - next.x, b = r[k + 1] - next.y, c = r[k + 2] - next.z
         const end = natives[r[k + 7]].form === 'boughs' ? branchEnd(h, pixel) : handover.open[1]
         return a * a + b * b + c * c < (end + 14) ** 2 && !misses(planes, a, b + .5 * h, c, .75 * h)
-      })
-      if (order !== wanted) stats.prioritized++
-      wanted = order
+      }
+      if (asked.size >= batch) {
+        const order = prioritize(wanted, branching, near.of, asked, visible)
+        if (order !== wanted) stats.prioritized++
+        wanted = order
+      }
+      // Only between updates. Deferred and sparse surveys can run after
+      // the atlas flush but before the corresponding links are published.
+      if (reply && !served && packets.bytes) promote(visible)
     }
     ask()
   }
@@ -697,6 +730,7 @@ export const growingWoods = assembling(function* (claim, scene: Scene, stands: r
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
       if (!source) stageReady()
       stage?.flush()
+      served = false
       const reveal = planting !== progress || elapsed !== since
       if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })

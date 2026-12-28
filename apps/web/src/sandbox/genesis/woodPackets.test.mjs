@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { WoodPackets, woodPool } from './woodPackets.ts'
@@ -116,6 +117,7 @@ function chart(t, dense=false) {
   }
   t.after(() => {
     view.dispose()
+    delete scene.activeCamera
     scene.dispose()
     engine.dispose()
     if (original === undefined) delete globalThis.Worker
@@ -123,14 +125,84 @@ function chart(t, dense=false) {
   })
   const order = jobs.get('order.worker.ts'), worker = jobs.get('far.worker.ts')
   let x = -60
-  function select(ids, branches) {
-    view.update(x += 60, 0, 0, { x: 0, y: 0, z: 1 }, .8)
+  function select(ids, branches, z) {
+    view.update(z === undefined ? x += 60 : 0, 0, z ?? 0, { x: 0, y: 0, z: 1 }, .8)
     order.onmessage({ data: { ids: Uint32Array.from(ids), candidates: ids.length, branches } })
     order.onmessage({ data: new Float32Array() })
   }
   function next() { worker.onmessage({ data: bake(pending.shift()) }) }
   return { select, next, uploads, pending, trees, stats: view.stats, engine, view, stands, scene, mat, goals, worker }
 }
+
+function flight(t) {
+  const f = chart(t)
+  const lens = Matrix.PerspectiveFovLH(.82, 16 / 9, .1, 10000)
+  const local = {x: 0, y: 20, z: -52}
+  const camera = {mode: 0, globalPosition: local, getViewMatrix() {}, getProjectionMatrix() {},
+    getTransformationMatrix: () => lens}
+  Object.defineProperty(f.scene, 'activeCamera', {configurable: true, get: () => camera})
+  return {...f, local}
+}
+
+test('forward flight installs only exact, resident, projected limbs without worker acknowledgements', t => {
+  const f = flight(t)
+  f.select([0, 1, 2, 100], 0, 100)
+  f.next()
+  f.uploads.length = 0
+  const before = f.stats.packetBytes
+  f.trees[14] = .875 // tree 1 changed identity since its body arrived
+  f.select([0, 1, 100, 3, 2], 4, 120)
+  assert.equal(f.stats.direct, 1)
+  assert.deepEqual(f.uploads.map(u => u.kind), ['limbs'])
+  const ref = pack({...tree, x: 0, seed: f.trees[6]}, world)
+  assert.deepEqual(f.uploads[0].data, ref.table.slice(0, 4 * ref.count))
+  assert.equal(f.stats.packetBytes, before)
+  assert.equal(f.stats.grown, 4)
+  // Changed tree, off-axis hit, cold request. Tree 2 is body-only.
+  assert.deepEqual(f.pending[0].trees.map(r => [r.id, !!r.cached]), [[1,false],[100,true],[3,false]])
+  f.select([0, 1, 100, 3, 2], 4, 140)
+  assert.equal(f.pending.length, 1)
+  assert.equal(f.stats.direct, 1)
+  assert.equal(f.stats.branches, 1)
+  f.next()
+  assert.equal(f.stats.waiting, 0)
+  assert.equal(f.stats.reused, 1)
+})
+
+test('a dolly or an outstanding job never becomes an immediate promotion', t => {
+  const f = flight(t)
+  f.select([0, 1], 0, 100)
+  f.next()
+  f.local.z += 3
+  f.select([0], 1, 120)
+  assert.equal(f.pending.length, 1)
+  assert.equal(f.stats.direct, 0)
+  f.select([0, 1], 2, 140)
+  assert.equal(f.stats.direct, 1)
+  assert.deepEqual(f.pending[0].trees.map(r => r.id), [0])
+  f.next()
+  assert.equal(f.stats.atlasSlots, 4)
+  assert.equal(f.stats.waiting, 0)
+})
+
+test('a burst promotes at most eight strips and preserves the pending and overflow limits', t => {
+  const f = flight(t)
+  const ids = Array.from({length: 245}, (_, i) => i)
+  for (const i of ids) f.trees.set([i / 16, 0, 200, 14, 0, 0, .4, 8], i * 8)
+  f.select(ids, 0, 100)
+  while (f.pending.length) f.next()
+  f.uploads.length = 0
+  f.select(ids, ids.length, 120)
+  assert.equal(f.stats.direct, 192)
+  assert.equal(f.stats.waiting, 48)
+  assert.deepEqual(f.pending.map(q => q.trees.length), [24, 24])
+  assert.equal(f.pending[0].trees[0].id, 192)
+  while (f.pending.length) f.next()
+  assert.equal(f.stats.reused, ids.length - 192)
+  assert.equal(f.stats.waiting, 0)
+  assert.ok(f.uploads.every(u => u.kind === 'limbs'))
+  assert.equal(f.uploads.reduce((n, u) => n + u.height, 0), ids.length)
+})
 
 // Only slots, not the tree generator, are under test. Reuse one immutable
 // limb packet for the synthetic stand. The shader roots are still per tree.

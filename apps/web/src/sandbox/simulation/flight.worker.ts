@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import {dispatch,flightActive,validSwitches,horizonPose,installed,observe,support,validInstrument,type Propulsion,type Nozzles} from '../flightdeck/regulation.ts'
 import {apronDatum,clearUpper,flightStands,selectedStand,standApproach,upperHeading} from '../berths/operations.ts'
-import init,{sandbox,steer,descent,hardware,skin,outlook,ground_ahead,ground_seat,landscape_share,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
+import init,{sandbox,steer,descent,descent_forecast,hardware,skin,outlook,ground_ahead,ground_seat,landscape_share,seek_haven,haven,lay_city,lay_roads,planned_roads,terrain_plan,site_plan} from '../../pkg/gravity.js'
 import {MISSIONS,PODS,dryOf,RADIUS,validSave,validHull,validStart,canDepart,type Aim,type Flight,type Reply,type Request,type Setup,type State,type Tick,type Pose,type Air,type Triple,type NodeSpec,type Hardware,type Hit,type Loosened,type Felled,mostFelled,type Skin,type Ground,type Haven} from './schema.ts'
 import {bodyOf,goTo,ringed} from './body.ts'
 import {knock,ringStep} from './ringed.ts'
@@ -51,8 +51,11 @@ const gone=(parts?:Hardware)=>parts?.parts?.flatMap((p,i)=>p.away?[i]:[])??[]
 const ASSIST=1/60
 /** Airspeed in m/s below which the wings carry the ship. */
 const ENTRY=900
-function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware){
- return JSON.parse(descent(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
+function atmosphere(setup:Setup,craft:State,nose:Triple,dt:number,power:number,prior?:Air,rig?:Rig,kit?:Propulsion,worn?:Hardware,preview=false){
+ // Private forecast ticks never reach the wing display. They use the
+ // accepted angular acceleration, hinge angles and flow angles only.
+ const read=preview&&rig&&dt>0?descent_forecast:descent
+ return JSON.parse(read(JSON.stringify({drive:driveFor(setup),state:craft,step_s:dt,throttle:power,support:kit,nose,dry_kg:dryOf(setup,worn),
   airframe:rig?{attitude_xyzw:rig.pose.attitude_xyzw,omega_rad_s:rig.pose.omega_rad_s,stick:rig.stick,
    lost:gone(worn),inertia_kg_m2:inertia(dryOf(setup,worn)+craft.fuel_kg),parts:airframeOf(setup.hull).parts,flaps_rad:rig.flaps_rad}:undefined,
   shield_kg:setup.shield??0,thermal:prior?.thermal,weather:setup.weather,world:worldFor(setup.place?setup:reseat(setup,craft,0)),pad:setup.mission==='landing'?[1,0,0]:undefined}))) as Air
@@ -697,7 +700,7 @@ function* pilot(t:Tick,command:Pilot,trialNose?:Triple,preview=false,departing=f
    const stick=!flying?undefined:trialNose?zero:surfaces(frame,q.axes,q.assist,previous,pressure,mass,begins?Infinity:dt,loads)
    // A flight that begins in the air begins with its surfaces already trimmed.
    const flaps_rad=begins?undefined:loads?.flaps_rad
-   let measured=atmosphere(setup,before,nose,dt,q.throttle,air,stick&&{pose:trialNose?middle:previous,stick,flaps_rad},kit,parts)
+   let measured=atmosphere(setup,before,nose,dt,q.throttle,air,stick&&{pose:trialNose?middle:previous,stick,flaps_rad},kit,parts,preview)
    const flown=stick&&measured.airframe?{...measured.airframe,stick,slope_m2:frame.slope_m2,rest_m2:frame.rest_m2}:undefined
    const terminal=measured.failed||measured.landed||measured.crashed
    if(turning){

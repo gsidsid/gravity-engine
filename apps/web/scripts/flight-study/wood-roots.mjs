@@ -1,4 +1,6 @@
 // Optional part of wood-lawn.mjs --trees. No browser or simulated worker.
+// Add --stock FILE for a true baseline from an untouched genesis/lawn.ts.
+// Always isolate the index size with the same source and identical requests.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
@@ -8,9 +10,11 @@ import { block, channels, steps, texels } from '../../src/sandbox/genesis/pastur
 
 const origin = new URL('../../src/sandbox/genesis/lawn.ts', import.meta.url)
 const text = readFileSync(origin, 'utf8')
-const guard = 'if (square && outside(square, trees, k, side)) continue'
-assert.equal(text.split(guard).length,3)
-assert.equal(text.split('held.size >= 16').length,2)
+const file = process.argv.indexOf('--stock')
+const stock = file === -1 ? undefined : readFileSync(process.argv[file + 1], 'utf8')
+const guard = 'held.size >= 128'
+assert.equal(text.split(guard).length, 2)
+if (stock !== undefined) assert.notEqual(stock, text)
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
@@ -20,28 +24,32 @@ const hooks = registerHooks({
     return next(name,context)
   },
   load(url, context, next) {
-    if (!url.startsWith(origin.href+'?')) return next(url,context)
-    const src = url.endsWith('?more') ? text.replace('held.size >= 16','held.size >= 96') : text.replaceAll(guard,'')
+    if (url !== origin.href+'?small' && url !== origin.href+'?stock') return next(url,context)
+    const src = url.endsWith('?stock') ? stock : text.replace(guard, 'held.size >= 16')
     return { format:'module', source:stripTypeScriptTypes(src), shortCircuit:true }
   },
 })
-const { nearbyTrees: halo, habitat } = await import(origin.href)
-const { nearbyTrees: stock } = await import(origin.href+'?stock')
-const { nearbyTrees: more } = await import(origin.href+'?more')
+const paths = {}
+if (stock !== undefined) paths.stock = await import(origin.href+'?stock')
+paths.index16 = await import(origin.href+'?small')
+paths.index128 = await import(origin.href)
 hooks.deregister()
 
 export async function bench(land, plans) {
   const { climate } = grid(land), { patches } = scatter(land, climate)
-  const top = (x,z) => elevation(land,x,z)
   function request(key) {
     const [scale,i,j] = key.split(' ').map(Number)
     const side = texels[scale]*block, n = Math.max(steps,side/16)
     return { x:i*side, z:j*side, step:side/n, n, length:channels*(n+1)**2 }
   }
   const jobs = Object.fromEntries(Object.entries(plans).map(([k,v]) => [k,v.map(request)]))
-  function run(fn, tasks) {
-    const local = fn(patches)
-    const sample = habitat(land,climate,top,local.feet,local.crowns)
+  function run(api, tasks) {
+    // reading() keys its fine woodland cache by seat identity.
+    const data = { ...land, seat: { ...land.seat } }
+    const started = performance.now()
+    const local = api.nearbyTrees(patches)
+    const sample = api.habitat(data,climate,(x,z) => elevation(data,x,z),local.feet,local.crowns)
+    const setup = performance.now()-started
     function read(tasks) {
       const data = new Float32Array(tasks.reduce((n,t) => n+t.length,0))
       let k = 0
@@ -57,6 +65,7 @@ export async function bench(land, plans) {
       return { ms, bytes:Buffer.from(data.buffer) }
     }
     const launch = read(jobs.launch), active = read(tasks)
+    launch.ms += setup
     return { launch, active }
   }
   const result = {}
@@ -64,11 +73,12 @@ export async function bench(land, plans) {
     if (key === 'launch' || key.endsWith('defer')) continue
     const measurements = {}
     let baseline
-    for (let round = 0; round < 3; round++) {
-      const names = ['stock','halo','more']
+    const variants = Object.keys(paths)
+    for (let round = 0; round < variants.length; round++) {
+      const names = variants.slice()
       names.push(...names.splice(0,round))
       for (const name of names) {
-        const { launch,active } = run({ stock,halo,more }[name],tasks)
+        const { launch,active } = run(paths[name],tasks)
         baseline ??= { launch,active }
         assert.equal(Buffer.compare(launch.bytes,baseline.launch.bytes),0)
         assert.equal(Buffer.compare(active.bytes,baseline.active.bytes),0)
@@ -80,5 +90,5 @@ export async function bench(land, plans) {
     console.log(key,tasks.length,measurements)
     result[key] = { jobs:tasks.length, bytes:baseline.active.bytes.length, measurements }
   }
-  return { result, limits:'Node CPU for habitat() on the launch seat and generated forest. Three rotations each with a fresh root cache and a synthetic all-chart warm sweep. Samples checked byte for byte. No workers, WebGL, blade delivery or game FPS.' }
+  return { result, limits:'Node elapsed time for grass inputs on the generated forest. Optional stock file, 16-square index and live 128-square index. Each variant runs first once with fresh caches. Launch includes setup and a synthetic all-chart sweep. Samples checked byte for byte. No workers, WebGL, blade delivery or game FPS.' }
 }

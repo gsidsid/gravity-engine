@@ -111,6 +111,10 @@ pub(crate) struct World {
     memo: RefCell<Memo>,
     /// Loose rock near recent tiles. It saves time and never changes a stone.
     nest: RefCell<Option<stones::Field>>,
+    /// Launch, force and touchdown checks often ask about the same point.
+    /// A survey owns its terrain, waves and buildings, even on a replacement
+    /// chart with the same key. Gear extension is applied by the caller.
+    last_support: std::cell::Cell<Option<([u64; 4], Ground)>>,
 }
 
 /// A drawing worker can cross between two stations during one flight.
@@ -485,6 +489,7 @@ impl WorldKey {
         let result = Rc::new(World {
             memo: RefCell::default(),
             nest: RefCell::default(),
+            last_support: std::cell::Cell::new(None),
             facilities,
             key: self,
             seat,
@@ -541,6 +546,7 @@ pub(crate) struct Sensors {
 
 pub use stones::{gravel, rocks, stones};
 
+#[derive(Clone, Copy)]
 pub(crate) struct Ground {
     pub height: f64,
     pub normal: Vec3,
@@ -625,6 +631,17 @@ impl World {
         self.facilities.roof(x, z, span, span) < low
     }
     pub fn support(&self, r: Vec3, seconds: f64) -> Result<Ground, String> {
+        let key = [r.x, r.y, r.z, seconds].map(f64::to_bits);
+        if let Some((saved, ground)) = self.last_support.get() {
+            if key == saved {
+                return Ok(ground);
+            }
+        }
+        let ground = self.sample_support(r, seconds)?;
+        self.last_support.set(Some((key, ground)));
+        Ok(ground)
+    }
+    fn sample_support(&self, r: Vec3, seconds: f64) -> Result<Ground, String> {
         let d = self.planet.definition();
         let rot = d.spin_rad_s * seconds;
         let body = rotate(r, -rot);
@@ -1891,6 +1908,59 @@ mod tests {
         assert!(most > 5., "{most}");
         assert!(world(true, true, None).resolve().is_err());
         assert!(world(false, true, None).resolve().is_err());
+    }
+
+    #[test]
+    fn support_reuses_only_the_exact_position_time_and_survey() {
+        let bits = |g: Ground| {
+            let [e, s] = g.offset;
+            let n = g.normal;
+            let values = [g.height, n.x, n.y, n.z, e, s, g.speed];
+            (values.map(f64::to_bits), g.water, g.obstruction)
+        };
+        for theme in [Theme::Alpine, Theme::Ocean] {
+            let key = WorldKey {
+                theme,
+                seed: 7,
+                port: false,
+                town: false,
+                place: None,
+                globe: false,
+                day: 0,
+            };
+            let w = key.resolve().unwrap();
+            let radius = w.planet.definition().radius_m;
+            let point = Vec3::new(radius + 100., 30., 45.);
+            let time = 1.;
+            let fresh = w.sample_support(point, time).unwrap();
+            assert_eq!(bits(w.support(point, time).unwrap()), bits(fresh));
+            let (saved, mut witness) = w.last_support.get().unwrap();
+            // Make a hit distinguishable even when a one-bit change to a
+            // coordinate rounds back to the same terrain sample.
+            witness.speed = 1e9;
+            for axis in 0..4 {
+                w.last_support.set(Some((saved, witness)));
+                assert_eq!(bits(w.support(point, time).unwrap()), bits(witness));
+                let mut next = [point.x, point.y, point.z, time];
+                next[axis] = f64::from_bits(next[axis].to_bits() + 1);
+                let [x, y, z, t] = next;
+                let p = Vec3::new(x, y, z);
+                assert_eq!(bits(w.support(p, t).unwrap()), bits(w.sample_support(p, t).unwrap()));
+            }
+            for t in [0., -0., 0.125, 0.25, 0.5] {
+                let reading = w.support(point, t).unwrap();
+                assert_eq!(bits(reading), bits(w.sample_support(point, t).unwrap()));
+                assert_eq!(w.last_support.get().unwrap().0[3], t.to_bits());
+            }
+            let outside = -Vec3::x() * radius;
+            assert!(w.support(outside, 0.).is_err());
+            assert!(w.support(outside, 0.).is_err());
+            LAST.take();
+            let replacement = key.resolve().unwrap();
+            assert!(!Rc::ptr_eq(&w, &replacement));
+            assert!(replacement.last_support.get().is_none());
+            assert_eq!(bits(replacement.support(point, time).unwrap()), bits(fresh));
+        }
     }
 
     #[test]

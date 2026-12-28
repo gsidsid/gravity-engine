@@ -10,6 +10,7 @@ import {forwardFlight,branchPriority} from '../../src/sandbox/genesis/woodPriori
 
 export const policies=['current','forward','cache24','current24','forward24','forward48']
 export const backlog=['busy','busy8','busy24','busy48']
+export const express=['express48','express96','express192','prefix96']
 export const methods= `Actual camera, branch selection, allocator, show(), and immutable pack buffers. The first pose is fully populated. Sort replies are immediate after each pose. No close-grown suppression, terrain occlusion, pixel readback, worker latency or GPU simulation. Each subsequent inter-frame interval serves up to the observed number of 24-tree replies (rounded up when only grown totals exist). Cached fast service is additional to this fixed reply budget. Full stop must fill the original selected goals. Stock intersections, losses and gains compare matching tree identities per pose. Core requires the crown centre between all four clip edges. Close core additionally requires a foot within 118 m. Neither count is visible pixels. `
 
 const resident=new Map()
@@ -38,10 +39,47 @@ export function experiment(policy){
   const fast=Number(policy.match(/\d+$/)?.[0]??0)
   const busy=policy.startsWith('busy'),flight=forwardFlight(),rank=branchPriority(1536)
   const metrics={direct:0,eligible:0,unchanged:0,promoted:0,farCalls:0,activeTurns:0}
+  // Run after the regular priority pass without moving any request. A
+  // selected tree with a resident body and a matching immutable packet
+  // only needs a branch upload. Do not wait for an empty worker reply.
+  function immediate(ctx,projected){
+    const {wanted,latest,branching,asked,near,all,packets,treeOf,read,keep,strips}=ctx
+    const pixel=grain(),ready=[]
+    let seen=0
+    metrics.activeTurns++
+    for(let i=0;i<wanted.length&&seen<branching.size&&ready.length<fast;i++){
+      const id=wanted[i]
+      if(!branching.has(id))continue
+      seen++
+      if(near.of.has(id)||asked.has(id)||!all.of.has(id))continue
+      if(!policy.startsWith('prefix')){
+        const {r,k}=read(id),h=r[k+3]
+        const x=r[k]-projected.x,y=r[k+1]-projected.y,z=r[k+2]-projected.z
+        const end=natives[r[k+7]].form==='boughs'?branchEnd(h,pixel):handover.open[1]
+        if(x*x+y*y+z*z>=(end+14)**2||misses(latest.edges,x,y+.5*h,z,.75*h))continue
+      }
+      metrics.eligible++
+      const tree=treeOf(id),p=packets.get(id,tree)
+      if(p)ready.push({id,tree,p})
+    }
+    for(let start=0;start<ready.length;start+=24){
+      const batch=ready.slice(start,start+24)
+      strips.begin()
+      batch.forEach(({id,p,tree},j)=>{
+        packets.put(id,tree,p)
+        keep(id,p,true,j)
+        assert.ok(near.of.has(id)&&all.of.has(id))
+      })
+      strips.write(batch.map(v=>v.p))
+    }
+    metrics.direct+=ready.length
+    return wanted
+  }
   function admit(ctx,steady){
     const {wanted,latest,eye,branching,asked,near,packets,treeOf,read,keep,strips}=ctx
     if(steady||policy==='stock'||policy==='live'||!latest.edges)return wanted
     const projected=flight.at(latest)
+    if(express.includes(policy))return projected&&eye?immediate(ctx,projected):wanted
     if(busy&&(!projected||asked.size<24))return wanted
     metrics.activeTurns++
     const forward=policy.startsWith('forward')&&eye?.edges

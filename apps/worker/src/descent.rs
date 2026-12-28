@@ -732,7 +732,7 @@ impl Descent<'_> {
         Ok((next, dt))
     }
 
-    fn run(&self, q: &Input) -> Result<Output, String> {
+    fn run(&self, q: &Input, forecast: bool) -> Result<Output, String> {
         let mut s = self.launch(q)?;
         for _ in 0..1024 {
             if s.elapsed >= q.step_s || self.ground(s)? || s.failed() {
@@ -797,11 +797,20 @@ impl Descent<'_> {
             .frame
             .as_ref()
             .map(|f| {
-                let (force, torque) = self.push(f, s.body, s.elapsed)?;
-                let mean = if s.elapsed > 0. {
-                    s.twist / s.elapsed
+                // Both integration pushes have already contributed to the
+                // motion and the accepted torque. Only a live load display
+                // needs a third five-probe reading at the exact endpoint.
+                // At rest the instantaneous torque initializes the assist.
+                let (force, mean) = if forecast && s.elapsed > 0. && !ground && !failed {
+                    (None, s.twist / s.elapsed)
                 } else {
-                    torque
+                    let (force, torque) = self.push(f, s.body, s.elapsed)?;
+                    let mean = if s.elapsed > 0. {
+                        s.twist / s.elapsed
+                    } else {
+                        torque
+                    };
+                    (Some(force), mean)
                 };
                 let flow = s.body.v_m_s - observed.velocity_m_s;
                 Ok::<_, String>(f.loads(s.elapsed, flow, force, mean))
@@ -900,6 +909,14 @@ fn advance_heat(
 }
 
 pub(super) fn run(input: &str) -> Result<String, String> {
+    evaluate(input, false)
+}
+
+pub(super) fn forecast(input: &str) -> Result<String, String> {
+    evaluate(input, true)
+}
+
+fn evaluate(input: &str, forecast: bool) -> Result<String, String> {
     if input.len() > 16_384 + airframe::PARTS_LIMIT {
         return Err("oversize descent input".into());
     }
@@ -945,7 +962,7 @@ pub(super) fn run(input: &str) -> Result<String, String> {
         epoch: q.state.time_s,
         site: q.pad.map(range::Site::new).transpose()?,
     }
-    .run(&q)
+    .run(&q, forecast)
     .and_then(|out| serde_json::to_string(&out).map_err(|e| e.to_string()))
 }
 
@@ -1079,8 +1096,7 @@ mod tests {
         q
     }
 
-    #[test]
-    fn forest_sensors_match_fresh_readings_at_the_accepted_state() {
+    fn forest_flight() -> (std::rc::Rc<World>, Value) {
         let key = json!({"theme":"alpine","seed":2026,"globe":true,
             "place":[49_076_400, -13_617_900],"day":7});
         let world = serde_json::from_value::<WorldKey>(key.clone()).unwrap().resolve().unwrap();
@@ -1095,6 +1111,12 @@ mod tests {
         q["world"] = key;
         q["state"]["position_m"] = json!(<[f64; 3]>::from(start));
         q["state"]["velocity_m_s"] = json!(<[f64; 3]>::from(velocity));
+        (world, q)
+    }
+
+    #[test]
+    fn forest_sensors_match_fresh_readings_at_the_accepted_state() {
+        let (world, mut q) = forest_flight();
         for dt in [1. / 60., 0., 0.014, 0.] {
             let out = tick(&mut q, dt, 0.);
             let s: State = serde_json::from_value(out["state"].clone()).unwrap();
@@ -1108,6 +1130,54 @@ mod tests {
             assert_eq!(out["dynamic_pressure_pa"], json!(air.density_kg_m3 * speed * speed / 2.));
             assert_eq!(out["ground_m"], json!(world.support(p, s.time_s).unwrap().height));
         }
+    }
+
+    #[test]
+    fn forecast_follows_the_pilot_through_coast_burn_and_trim() {
+        let (_, mut q) = forest_flight();
+        for i in 0..24 {
+            let dt = if i % 5 == 0 { 0. } else { 1. / 60. };
+            q["step_s"] = json!(dt);
+            q["throttle"] = json!(if (6..12).contains(&i) { 0.5 } else { 0. });
+            q["airframe"]["stick"][0] = json!(if i < 10 { 0.1 } else { -0.2 });
+            let input = q.to_string();
+            let pilot = crate::descent(&input).unwrap();
+            let forecast = crate::descent_forecast(&input).unwrap();
+            let mut expected: Value = serde_json::from_str(&pilot).unwrap();
+            let actual: Value = serde_json::from_str(&forecast).unwrap();
+            let loads = expected["airframe"].as_object_mut().unwrap();
+            assert!(loads["lift_n"].is_number() && loads["drag_n"].is_number());
+            if dt > 0. {
+                loads.remove("lift_n");
+                loads.remove("drag_n");
+            } else {
+                // A zero-step reading initializes assist from instantaneous torque.
+                assert_eq!(forecast, pilot);
+            }
+            // Compare every remaining field, including signed zeros, and feed
+            // the prediction back into the next step as previewPilot does.
+            assert_eq!(actual.to_string(), expected.to_string(), "step {i}");
+            q["state"] = actual["state"].clone();
+            q["thermal"] = actual["thermal"].clone();
+            q["airframe"]["flaps_rad"] = actual["airframe"]["flaps_rad"].clone();
+        }
+    }
+
+    #[test]
+    fn forecast_retains_contact_and_rejects_the_same_invalid_input() {
+        let mut q = winged([0.; 3], true);
+        q["state"]["position_m"] = json!([R + 0.05, 0., 0.]);
+        q["state"]["velocity_m_s"] = json!([-10., SPIN * R + 90., 0.]);
+        q["step_s"] = json!(0.02);
+        let input = q.to_string();
+        let pilot = run(&input).unwrap();
+        let impact: Value = serde_json::from_str(&pilot).unwrap();
+        assert_eq!(impact["crashed"], true);
+        assert!(impact["state"]["time_s"].as_f64().unwrap() > 0.);
+        assert_eq!(forecast(&input).unwrap(), pilot);
+        q["step_s"] = json!(-1.);
+        let bad = q.to_string();
+        assert_eq!(forecast(&bad).unwrap_err(), run(&bad).unwrap_err());
     }
 
     #[test]

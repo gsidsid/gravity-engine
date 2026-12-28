@@ -281,6 +281,29 @@ test('lazy roots, crown cover and litter match the full survey across patch edge
     }
 })
 
+test('a stem too short to affect grass is inspected once across chart evictions', () => {
+  const records = Float32Array.of(128, 0, 128, 20, 0, 0, 0, 1, 128, 0, 128, 1, 0, 0, 0, 1)
+  let inspected = 0
+  const trees = new Proxy(records, {
+    get(array, key) {
+      if (key === '11') inspected++
+      return Reflect.get(array, key, array)
+    },
+  })
+  const local = nearbyTrees([{ x: 192, z: 192, trees }])
+  local.feet(-2048, -2048)
+  assert.equal(inspected, 0)
+  for (let pass = 0; pass < 2; pass++) {
+    for (const x of [127.9, 128]) for (const z of [127.9, 128]) {
+      assert.ok(local.feet(x, z) > 0)
+      assert.ok(local.crowns(x, z) > 0)
+      assert.deepEqual(local.shedders(x, z), [1, 1])
+    }
+    for (let i = 0; i < 150; i++) local.feet(128 * (5 + i), -1)
+  }
+  assert.equal(inspected, 1)
+})
+
 test('roots and shed leaves reach across every local square edge up to their own limits', () => {
   for (const axis of [0, 2]) for (const sign of [-1, 1]) for (const edge of [-128, 0, 128]) {
     const at = off => {

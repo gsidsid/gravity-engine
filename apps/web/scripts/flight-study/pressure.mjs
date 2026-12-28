@@ -53,6 +53,24 @@ export function installPressure({arm,duration},gate){
   }
 }
 
+// The toplevel and DevTools streams can describe the same work as an
+// outer ThreadControllerImpl::RunTask and an inner RunTask. Nested
+// message loops do this even with one name. Count each clock tick once.
+export function outerTasks(events){
+  const last=new Map(),rows=[]
+  for(const e of events.filter(e=>/^(?:ThreadControllerImpl::)?RunTask$/.test(e.name)&&e.dur>0)
+    .sort((a,b)=>a.ts-b.ts||b.dur-a.dur)){
+    const key=e.pid+'/'+e.tid,end=last.get(key)??-Infinity
+    if(e.ts<end){
+      if(e.ts+e.dur>end+1)throw Error('Partial task overlap on '+key)
+      continue
+    }
+    last.set(key,e.ts+e.dur)
+    rows.push(e)
+  }
+  return rows
+}
+
 // A task can straddle a key or the right edge. Report its *bounds* and
 // count separately. Never bill an entire ~1 s forecast to a 10 ms slice.
 export function pressureSummary(events,start,duration){
@@ -74,8 +92,8 @@ export function pressureSummary(events,start,duration){
     }
   }
   if(labels.get(id(open))!=='CrRendererMain')throw Error('Wrong page thread')
-  for(const e of events){
-    if(!e.name.endsWith('RunTask')||e.ts>=end||!(e.ts+e.dur>start))continue
+  for(const e of outerTasks(events)){
+    if(e.ts>=end||!(e.ts+e.dur>start))continue
     const key=id(e),r=by.get(key)??{id:key,thread:labels.get(key)??'?',role:workers.get(key),
       main:key===id(open),page:e.pid===open.pid,n:0,boundary:0,noCpu:0,cpu:0,wall:0,uncertain:0}
     by.set(key,r)
@@ -84,7 +102,7 @@ export function pressureSummary(events,start,duration){
     r.n++
     if(!(e.tdur>=0)){r.noCpu++;r.uncertain+=inside/1000;continue}
     if(inside<e.dur)r.boundary++
-    const low=Math.max(0,e.tdur-(e.dur-inside))
+    const low=Math.max(0,Math.min(e.dur,e.tdur)-(e.dur-inside))
     r.cpu+=low/1000
     r.uncertain+=Math.max(0,Math.min(inside,e.tdur)-low)/1000
   }
