@@ -1,3 +1,4 @@
+import { registerWinterSeats } from '../citykit/access/frostSites'
 import type { ReturnLight } from '../citykit/tenants/returnsPlan'
 import { postAccess } from '../citykit/merchants/postAccess'
 import { circulation } from '../citykit/access/routes'
@@ -664,14 +665,19 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme, g
     )
   }
   const trail = pedestrianTrail(streets, city, theme)
-  function visit(i: number, eye: Eye) {
-    const ward = city.wards[i]
+  function placed(i: number) {
     let seats = catalogue.get(i)
     if (!seats) {
-      seats = furnish(ward, city, kit)
+      seats = furnish(city.wards[i], city, kit)
       catalogue.set(i, seats)
       if (catalogue.size > 176) catalogue.delete(catalogue.keys().next().value!)
     }
+    return seats
+  }
+  if (theme === 'ice') registerWinterSeats(streets, placed)
+  function visit(i: number, eye: Eye) {
+    const ward = city.wards[i]
+    const seats = placed(i)
     trail(i, eye, seats)
     const [x, z, , , y, , c, s] = ward
     for (const seat of seats) {

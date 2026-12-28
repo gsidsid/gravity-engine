@@ -138,7 +138,9 @@ export function roads(b:Yard){
   }
   if(!mid)return
   grate(rampX,bayFloor,v-1.656,rampHalf*2-.53)
-  grate(-6.87,bayFloor,v-1.439,5.73)
+  const crossing=()=>grate(-6.87,bayFloor,v-1.439,5.73)
+  if(b.ice)g.heatedFloor(crossing)
+  else crossing()
   grate(rampX,landing,end-.455,rampHalf*2-.17)
   const pitch=tables[1]-tables[0]
   for(let i=0;i<=tables.length;i++){

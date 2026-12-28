@@ -1,10 +1,11 @@
 import { leadIn } from '../../citykit/kerbs/approachWear'
+import { walkWidth } from '../../citykit/access/frostWalks'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import type { Prototype, Streets } from '../batches'
 import type { Capital } from '../chart'
 import { footprints, setback } from './survey'
-import { across, way, stop, hands, palette } from './surface'
+import { across, way, stop, hands, palette, strip } from './surface'
 import {
   apron,
   bank,
@@ -36,6 +37,9 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
   const mall = part('walk', (g) => promenade(g, p))
   const kit = hands.map((side) => ({
     side,
+    clear: theme === 'ice' ? part('winter walk ' + side, (g) =>
+      g.heatedFloor(() => strip(g, 0, 100, 0, 100 * side, p.paver, rgb => [rgb, .793, 78])),
+    ) : undefined,
     cover: part('terrace ' + side, (g) => forecourt(g, p, side)),
     path: part('passage ' + side, (g) => apron(g, p, side)),
     rear: part('wall ' + side, (g) => border(g, p, side)),
@@ -84,9 +88,24 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
       put(lane, start, 0, u - start - length, 100)
       if (length) put(lift[end], u - length, 0, 100, 100)
       put(mall, 0, way, 100, v - way)
-      for (const { side, cover, path, yard, rear, mitre } of kit) {
-        put(path, across, side * way, cross - across, v - way)
-        put(cover, cross, side * way, u - cross, street - way)
+      for (const { side, clear, cover, path, yard, rear, mitre } of kit) {
+        if (clear) {
+          // Match the two surveyed walking widths while the courtyard is
+          // in flight. Only this narrow strip is heated on the cheap model.
+          const edge = Math.max(way + .13, street - walkWidth)
+          const near = Math.max(across, cross - walkWidth)
+          if (near > across) {
+            put(path, across, side * way, near - across, edge - way)
+            put(path, across, side * street, near - across, v - street)
+            put(clear, across, side * edge, near - across, street - edge)
+          }
+          put(clear, near, side * way, cross - near, v - way)
+          put(cover, cross, side * way, u - cross, edge - way)
+          put(clear, cross, side * edge, u - cross, street - edge)
+        } else {
+          put(path, across, side * way, cross - across, v - way)
+          put(cover, cross, side * way, u - cross, street - way)
+        }
         put(yard[use], cross, side * street, u - cross, v - cutZ - street)
         put(rear, cross, side * (v - cutZ), u - cutX - cross, cutZ)
         put(mitre, u - cutX, side * (v - cutZ), cutX, cutZ)

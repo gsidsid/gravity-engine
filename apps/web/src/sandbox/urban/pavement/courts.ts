@@ -1,7 +1,8 @@
 import { thresholdsAt } from '../../citykit/access/thresholds'
+import { sweptWalks } from '../../citykit/access/frostWalks'
 import { apronJoints, kerb } from '../../citykit/kerbs/kerb'
 import { octagon } from '../../frontage/inlay'
-import { Lines as Inlay } from './lines'
+import { Lines as Inlay, heatedCells } from './lines'
 import { finish } from '../../frontage/stock'
 import type { Works } from '../../port/kit'
 import { way, across, hands, mix, type Paint, boundary, palette } from './surface'
@@ -226,7 +227,13 @@ function court(
   }
   const openings = thresholdsAt(d, p, lots, dx, dz)
   kerb(g, d, p, dx, dz, u, link, phase, openings)
-  lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
+  const draw = () => lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
+  if (theme !== 'ice') return draw()
+  const { warm, rest } = heatedCells(d, sweptWalks(lots, dx, dz, u, v, street, cross))
+  d.cells = warm
+  g.heatedFloor(draw)
+  d.cells = rest
+  draw()
 }
 
 function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[], theme: PortTheme) {
