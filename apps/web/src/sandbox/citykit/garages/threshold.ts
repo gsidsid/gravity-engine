@@ -3,6 +3,7 @@ import { formedTube, metal } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
 import { rampHalf, rampX } from './plan'
 import { serviceBed } from './parcel'
+import { fastCharge } from '../mobility/marques/registry'
 import { chargePost } from './charger'
 import { bayOperator, vacancy, locator, chargerMark } from './identity'
 import { foyer } from './foyer'
@@ -60,7 +61,7 @@ function charging(b:Yard){
   box(iron,-3.647,3.201,v-1.923,.519,.933,2.946)
   box(b.frame,-6.889,3.651,v-.411,6.65,.194,.643)
   box(b.paint,-6.907,4.509,v-.498,6.608,.847,.872)
-  chargePost(g,theme,fine?2:mid?1:0,...ev.charger)
+  chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family))
   if(!mid)return
   chargerMark(b)
   box(b.frame,-6.916,1.72,v-10.876,5.907,2.884,.286)
@@ -191,8 +192,8 @@ function gate(b:Yard){
   }
 }
 
-export function threshold(b:Yard){
+export function threshold(b:Yard,unit:(b:Yard)=>void=inspection){
   gate(b)
   charging(b)
-  inspection(b)
+  unit(b)
 }

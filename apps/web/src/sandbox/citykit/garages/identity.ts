@@ -1,6 +1,7 @@
 import { metal } from '../../port/metalwork'
 import { Z, type Coating } from '../../vessel/geometry'
 import { merchant } from '../merchants/shops'
+import { fastCharge, salesMark } from '../mobility/marques/registry'
 import { signature } from '../merchants/lettering'
 import { finishes } from '../merchants/paint'
 import { castText } from '../letterpress/cast'
@@ -8,19 +9,20 @@ import { iron, nickel, ochre, openLight, paper, seal, sides, steel, type Yard } 
 
 const glass=metal.glass(0x20303a),carbon=metal.carbon(0x1f2729)
 const tarnish=metal.turned(0x906646),umber=metal.grit(0x5b453b)
-const frost=metal.optic(0xa2d4de),amber=metal.optic(0xffb55a)
+const frost=metal.optic(0xacf1e4),amber=metal.optic(0xffb55a)
 
 // The independent repair tenant, utility operator and city share a
 // forecourt, but each owns only its own fascia and the equipment below.
 export function chargerMark(b:Yard){
   const {box,lid,t,g,fine,v,theme}=b
-  const m=merchant(theme,'CHARGE')
+  const owner=fastCharge(theme,b.family)
+  const m=salesMark(theme,owner)
   const {field,bead,letter,leaf}=finishes(m)
   const y=4.518,z=v-.068
   function logo(x:number,w:number,h:number,f:Coating){
     signature(g,m,[x,y,z+.043],w,h,.062,fine?2:1,'signature',Z,f)
   }
-  if(b.dry){
+  if(owner==='HARROW'){
     // A split, fired clay header with a permanently potted inductor seal.
     for(let j=0;j<7;j++){
       const x=-9.613+.898*j
@@ -29,7 +31,7 @@ export function chargerMark(b:Yard){
     }
     logo(-7.32,3.794,.467,letter)
     for(let j=0;j<6;j++)box(j===4?amber:tarnish,-5.061+.184*j,y,z+.02,.113,.467,.061)
-  }else if(b.ice){
+  }else if(owner==='SEN'){
     // Insulated enamel rail with the operating name reverse-lit
     // through a full opal window. Latches stay clear of the lettering.
     lid(steel,-6.847,y,v-.052,5.761,.796,.213,.118)

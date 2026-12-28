@@ -6,7 +6,7 @@ import { branchPlan } from '../branches/survey'
 import { beltWalk, postalPlan, postalPoint, postService, postTransfer, postWalk } from '../courtyards/postSurvey'
 import { garagePlot } from '../garages/plan'
 import { postAccess, type PostAction } from '../merchants/postAccess'
-import { merchant } from '../merchants/shops'
+import { fastCharge } from '../mobility/marques/registry'
 import { circulation, type Path } from './routes'
 
 export type ServicePoint={
@@ -62,7 +62,7 @@ export function servicesAt(city:Capital,w:Ward,theme:PortTheme,seats:readonly Se
     const station=point(ev.interaction)
     const edge=ev.interaction[2]+2.121
     const at=ev.interaction[0]
-    output.push({id:id+'/ev/'+i,kind:'ev',address:i,name:merchant(theme,'CHARGE').name,front,
+    output.push({id:id+'/ev/'+i,kind:'ev',address:i,name:fastCharge(theme,bay.family),front,
       points:[machine('connect',station,point(ev.connector))],
       walks:[[point([at,0,edge+bay.edge-7.68]),point([at,0,edge]),point([at,.038,edge-1.24]),station]],
       vehicle:{bay:point(ev.bay),charger:point(ev.charger),turnIn:ev.turnIn.map(point),turnOut:ev.turnOut.map(point)}})

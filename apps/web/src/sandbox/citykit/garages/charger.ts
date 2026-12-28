@@ -1,9 +1,10 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
-import { captive, formedTube, gland, metal, press } from '../../port/metalwork'
+import { formedTube, gland, metal, press } from '../../port/metalwork'
 import { type Coating, type V, X, Y, Z } from '../../vessel/geometry'
-import { signature } from '../merchants/lettering'
-import { merchant } from '../merchants/shops'
+import { distributor } from './distributor'
+import { dispenser } from './dispenser'
+import { salesMark, type Marque, fastCharge } from '../mobility/marques/registry'
 import { castText } from '../letterpress/cast'
 
 const dark=metal.carbon(0x242c2f),seal=metal.elastic(0x171c21),tire=metal.elastic(0x2b3030)
@@ -15,12 +16,14 @@ const stop=metal.amber(0xaf3921),brass=metal.amber(0xd39b49)
  * The plug seats on (-.256,1.151,.468), with 1.569 m to the stance.
  * An unoccupied head still has the connector captured by its lateral
  * catch. The input cabinet is behind it towards -Z, outside the wheel arc. */
-export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
+export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0,owner:Marque=fastCharge(theme)){
   const t=g.g,fine=level===2,mid=level>0
   const ice=theme==='ice',dry=theme==='badlands'
   const at=(u:number,v:number,w:number):V=>[x+u,y+v,z+w]
-  const body=metal.enamel(ice?0xcdcdc2:dry?0xa75935:0x385e58)
-  const dye=metal.ceramic(ice?0xd58536:dry?0xe2c692:0xc9cbbc)
+  const make=salesMark(theme,owner)
+  const body=metal.enamel(make.ground)
+  const trim=metal.satin(make.edge)
+  const dye=metal.ceramic(make.ink)
   const worn=metal.grit(ice?0x8a938e:dry?0x874828:0x5c5d53)
   const box=(m:Coating,a:number,b:number,c:number,w:number,h:number,d:number,r=0)=>
     t.box(m,at(a,b,c),[w,h,d],fine?r:0)
@@ -39,33 +42,24 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
   box(body,.733,1.274,-3.35,.595,2.074,2.027,.043)
   box(dye,.741,2.328,-3.349,.678,.12,2.158,.029)
   box(steel,.406,1.53,-.349,.191,2.959,.236,.029)
-  box(body,.033,1.151,-.105,.867,1.938,.585,.054)
-  face(dark,.033,1.261,.247,.819,1.485,.119,.064)
-  face(dye,.033,1.795,.305,.777,.294,.093,.054)
+  dispenser({g,fine,mid,make,at,box,face,body,trim})
+  distributor({g,fine,mid,make,at,box,face,body,trim})
   if(!mid){
-    box(steel,-.107,2.919,-.353,1.116,.184,.226)
-    box(steel,-.574,2.993,-1.353,.159,.155,2.166)
     box(dark,.147,1.33,.285,.482,.388,.139)
+    t.pipe(dye,at(-.256,1.151,.158),at(-.256,1.151,.468),.093,8)
     return
   }
-  box(steel,.031,.222,-.083,.953,.169,.694,.019)
-  box(seal,.026,.342,.177,.887,.127,.142,.022)
-  face(steel,.028,2.114,.307,.974,.079,.745,.035)
-  // Frost has a heated rain lip and insulated dry coupler. The quarry
-  // yard uses a deeper solar shade with a removable filter cassette.
+  // An insulated wiper keeps snow away from the connector. Shade the
+  // screen at the pit, with a longer brow than in the forest concession.
   if(ice){
-    box(dye,.025,2.209,.018,1.057,.132,.926,.025)
-    face(dark,.033,2.095,.461,.825,.058,.183,.024)
-    box(light,.017,2.059,.393,.631,.021,.066)
-    face(body,.012,.651,.28,.767,.371,.098,.036)
+    box(dye,.025,2.218,.018,1.057,.132,.926,.025)
+    face(dark,.033,2.135,.461,.825,.058,.183,.024)
+    box(light,.017,2.112,.393,.631,.021,.066)
+    box(trim,.029,2.146,-.156,.83,.17,.326,.019)
   }else if(dry){
-    t.beam(dye,at(.028,2.134,-.397),at(.028,2.294,.647),.075,1.11,.012)
+    t.beam(trim,at(.028,2.148,-.397),at(.028,2.312,.637),.075,1.11,.012)
     for(const side of [-1,1])
-      t.beam(steel,at(.028+side*.394,1.983,.081),at(.028+side*.394,2.233,.48),.041,.042)
-    face(stone,.032,.613,.286,.642,.239,.082,.026)
-  }else{
-    face(body,.031,.718,.269,.705,.353,.094,.036)
-    box(dye,-.413,1.516,-.097,.057,1.198,.502,.014)
+      t.beam(steel,at(.028+side*.394,1.983,.081),at(.028+side*.394,2.249,.48),.041,.042)
   }
   // The emergency cut-off sits away from the plug latch. A single
   // molded return on the reader shadows both the amount and the key.
@@ -76,7 +70,6 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
   face(tire,.144,.983,.294,.448,.13,.073,.035)
   t.pipe(brass,at(.301,.824,.228),at(.301,.824,.327),.068,12)
   t.pipe(stop,at(.301,.824,.314),at(.301,.824,.369),.045,12)
-  signature(g,merchant(theme,'CHARGE'),at(.035,1.803,.313),.611,.168,.012,fine?2:1,'seal',Z,dark)
   // The price is the single instruction the operator needs. The lower
   // reader has a contactless symbol and the upper row shows available
   // current, one segment per phase.
@@ -86,9 +79,6 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
     box(dark,.013,.989,.296,.116,.077,.011,.014)
     for(let j=0;j<3;j++)box(j===1?ready:lip,.011,.963+.022*j,.301,.065+.012*j,.008,.006)
     for(let j=0;j<3;j++)box(steel,.23+.028*j,.987,.296,.008,.031+j*.014,.007)
-    for(const a of [-.329,.376])for(const b of [1.908,.581])captive(t,at(a,b,b>1?.299:.241),.032,false)
-    for(let j=0;j<7;j++)
-      box(seal,-.057,.563+.027*j,.28,.335,.012,.022)
   }
   // The connector profile and its insulated grip share one plug axis.
   // The cable strain relief hooks below it and clears the reader slot.
@@ -103,22 +93,7 @@ export function chargePost(g:Works,theme:PortTheme,level:number,x=0,y=0,z=0){
     t.pipe(dark,at(-.257,.954,.498),at(-.374,.802,.511),.042,10,.034)
     gland(t,at(-.36,.818,.511),[.6,.8,0],.034,10)
   }
-  // Steel swing arm on a coaxial column. The cabin plug hangs from a
-  // separate guide, so the contact cable cannot foul the pivot.
-  t.pipe(dark,at(.41,2.741,-.348),at(.41,3.298,-.348),.159,12)
-  t.pipe(steel,at(.41,2.953,-.348),at(.41,3.147,-.348),.181,12)
-  t.beam(body,at(.407,3.043,-.349),at(-.569,3.043,-.583),.179,.137,.017)
-  t.pipe(lip,at(-.574,2.881,-.583),at(-.574,3.219,-.583),.128,12)
-  box(steel,-.574,3.012,-1.353,.165,.164,1.666,.027)
-  const drum=at(-.573,2.997,-2.227)
-  t.turn(dark,drum,[[-.174,0],[-.174,.244],[.173,.244],[.173,0]],fine?18:8)
   if(fine){
-    for(const s of [-1,1]){
-      t.pipe(dye,at(-.573+s*.128,2.997,-2.227),at(-.573+s*.192,2.997,-2.227),.265,20)
-      t.pipe(steel,at(-.573+s*.186,2.997,-2.227),at(-.573+s*.228,2.997,-2.227),.082,12)
-    }
-    box(dark,-.573,3.11,-1.342,.106,.051,.923,.014)
-    for(let j=0;j<3;j++)box(brass,-.576,3.125,-.987-j*.327,.143,.048,.039)
     formedTube(t,steel,[at(.429,1.823,-2.619),at(.435,1.832,-1.02),at(.435,2.603,-.986),
       at(.426,2.603,-.388)],.038,.154,9)
   }

@@ -2,7 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { captive, metal, milled } from '../../port/metalwork'
 import { X,Y,Z,type V,type Coating } from '../../vessel/geometry'
-import { merchant } from '../merchants/shops'
+import { fastCharge, salesMark } from '../mobility/marques/registry'
 import { signature } from '../merchants/lettering'
 
 export const both=[-1,1] as const
@@ -15,10 +15,10 @@ export const lamp=metal.optic(0xe8cf9b),cold=metal.optic(0x91cfd8)
 export function equipment(g:Works,theme:PortTheme,level:number){
   const t=g.g,fine=level>1,mid=level>0
   const ice=theme==='ice',dust=theme==='badlands'
-  const coat=metal.enamel(ice?0xb5c0c1:dust?0xa04c31:0x306359)
-  const dye=metal.enamel(ice?0x223f50:dust?0x533329:0x29463d)
-  const indicator=ice?cold:dust?lamp:running
-  const brand=merchant(theme,'CHARGE')
+  const brand=salesMark(theme,fastCharge(theme))
+  const coat=metal.enamel(ice?0xb5c0c1:dust?0x975335:0x685450)
+  const dye=metal.enamel(brand.ground)
+  const indicator=metal.optic(brand.ink)
   // Plates, presses and lenses facing the road are specified by the
   // finished front plane. Outside reveals get real chamfers at 45°.
   function box(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number,r=0){
