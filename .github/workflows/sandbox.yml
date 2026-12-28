@@ -1,4 +1,4 @@
-name: Capital kerbcheckout study
+name: Capital kerbregister study
 on:
   workflow_dispatch:
 permissions:
@@ -45,27 +45,17 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Merch
+      - name: Till
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PHYSICAL=0 THEMES=$name node --experimental-strip-types tools/capital/dispatch/merch.mjs merch.jpg 2>&1|tee merch.txt
-      - name: Display
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/counterLight.mjs counterLight.jpg 2>&1 | tee counterLight.txt;fi
+          THEMES=$name node tools/capital/dispatch/till.mjs 2>&1 | tee till.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcheckout-${{ matrix.mission }}
+          name: kerbregister-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
