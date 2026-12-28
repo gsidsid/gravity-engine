@@ -1,5 +1,7 @@
 # Why a slow forest flight requests so many WebGL draws
 
+For the follow-up with live WebGL region timings, repeated draw omissions, worker checks and matched gameplay pictures, see [Why slow WebGL flight can get slower](sandbox-performance.md).
+
 For measurements after trimming terrain and testing a different reflection schedule, see [Testing reflection cuts in WebGL 2](sandbox-reflections.md). The baseline here predates those changes.
 
 **Measure the reflection cube first in fast, low flight.** On a low forest replay at a nominal 8 Hz, the reflection system repeatedly treated normal forward travel as a jump. It requested another six views of terrain on 21 of 25 poses. That accounted for **10,677 of 15,131 draw calls** and **39.60 of 85.77 million triangles** across the route. This explains a source of extra work once the game is slow. It cannot establish what first pushed a Mac below 10 FPS or explain poor performance while stationary.
