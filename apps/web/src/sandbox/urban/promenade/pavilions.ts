@@ -9,7 +9,7 @@ import { drawCityPlacement, type CityTransform } from '../../citykit'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
-import { fascia } from '../../citykit/letterpress/fascia'
+import { workRoof } from '../../citykit/fitout/workRoof'
 import type { Piece } from '../fittings'
 import { stock } from '../terminal/profiles'
 
@@ -193,29 +193,7 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
       : bath
         ? metal.satin(0x466c66)
         : p.trim
-  // Cantilevered eaves return over the top of the illuminated frieze.
-  box(p.frame, 0, y + 0.124, 0, 2 * u - 0.14, 0.248, 2 * v - 0.16)
-  box(p.rib, 0, y + 0.373, 0, 2 * u - 0.28, 0.31, 2 * v - 0.34)
-  box(p.shell, 0, y + 0.579, 0, 2 * u - 0.08, 0.121, 2 * v - 0.04, lod ? 0.045 : 0)
-  const limit = Math.min(5.26, u * 1.38)
-  for (const s of hands) {
-    const x = s * (u - 0.336)
-    const front = v - 0.374
-    for (const z of [-front, front]) {
-      box(p.frame, x, y * 0.5, z, 0.162, y, 0.198)
-      if (!lod) continue
-      box(steel, x, 0.118, z, 0.236, 0.236, 0.274, 0.031)
-      box(trim, x, 1.069, z, 0.184, 0.349, 0.229)
-      box(p.rib, x, y - 0.215, z, 0.206, 0.394, 0.258)
-      t.beam(p.frame, [x, y - 0.739, z], [x - s * 0.42, y + 0.018, z], 0.067, 0.086)
-    }
-    box(trim, 0, y + 0.281, s * (v - 0.136), 2 * u - 0.12, 0.472, 0.188)
-    fascia(g, theme, s, name, ink, y + .273, v, u, limit, lod)
-    if (lod) {
-      box(p.dark, x, y - 0.064, 0, 0.249, 0.162, 2 * v - 0.612)
-      box(ink, x, y - 0.143, 0, 0.088, 0.032, 2 * v - 1.04)
-    }
-  }
+  workRoof(g, theme, stall, lod, trim)
   if (window) serviceCase(g, theme, lod, window, trim)
   if (meal) {
     // A 506 mm riser exits the hood through the weathering course.
@@ -280,7 +258,6 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
     }
     return
   }
-  g.lamp([-0.13, y - 0.117, v - 0.476], letter, 1.71)
   if (lod === 2) {
     // Rain chain, copper collars and a dark splash boot at each return.
     for (const s of hands) {
@@ -290,8 +267,6 @@ function coffer(g: Works, theme: PortTheme, stall: Stall, lod: number, window?: 
       for (const h of [0.379, 1.963, 3.276])
         t.pipe(trim, [x, h, -v + 0.299], [x, h + 0.052, -v + 0.299], 0.065, 8)
     }
-    box(p.frame, 0, y + 0.673, -0.71, 1.329, 0.084, 0.682)
-    for (let i = 0; i < 8; i++) box(steel, -0.521 + i * 0.148, y + 0.718, -0.71, 0.072, 0.016, 0.614)
   }
 }
 
