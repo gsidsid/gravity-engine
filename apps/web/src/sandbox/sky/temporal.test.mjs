@@ -85,7 +85,7 @@ if (process.argv.includes('--gpu'))
             gl.activeTexture(gl.TEXTURE0 + unit)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-            const values = new Uint8Array(pixels.flatMap(([r, a]) => [r, 0, 0, a]))
+            const values = new Uint8Array(pixels.flatMap(([r, a, b = 0]) => [r, 0, b, a]))
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, pixels.length, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, values)
           }
           const depths = (step) => draw(step, false).filter((_, i) => !(i % 2))
@@ -162,6 +162,23 @@ if (process.argv.includes('--gpu'))
           const falling = cross(bank, clear, -81)
           const sideways = cross(clear, bank, -12, 221)
           const exit = cross(sideways, clear, -20, 92)
+          // Two neighbouring rays straddle a distant cloud. Either old
+          // sample still fits their range, even after a rapid climb.
+          function between(metres, opening = false) {
+            const air = [0, 255], thick = [128, 0]
+            const near = [0, 0], deep = [224, 255, 224]
+            row(0, ...(opening ? [thick, air] : [air, thick]))
+            row(1, opening ? thick : air)
+            row(2, ...(opening ? [deep, near] : [near, deep]))
+            row(3, opening ? deep : near)
+            gl.uniform3f(at('went'), 0, metres / 1000, 0)
+            gl.drawArrays(gl.TRIANGLES, 0, 3)
+            const pixel = new Uint8Array(4)
+            gl.readBuffer(gl.COLOR_ATTACHMENT0)
+            gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+            if (gl.getError() !== gl.NO_ERROR) throw Error('Cloud edge read failed')
+            return 255 - pixel[3]
+          }
           return {
             sideways,
             exit,
@@ -177,11 +194,19 @@ if (process.argv.includes('--gpu'))
             slow: cross(bank, clear, -6),
             jump: cross(bank, clear, -350),
             far: cross([bank[0], [48, 0, 28, 112]], clear, -81),
+            closing: [0, 12, 25, 48].map((metres) => between(metres)),
+            opening: between(-48, true),
           }
         },
         { shader: keepShader, side: cloudBlock },
       )
       assert.deepEqual(rows.sideClear, rows.after)
+      const [stationary, cruise, brisk, rush] = rows.closing
+      assert.equal(stationary, 0)
+      assert.equal(cruise, stationary)
+      assert.ok(cruise < brisk && brisk < rush)
+      assert.ok(rush >= 50 && rush <= 90)
+      assert.ok(Math.abs(rows.opening + rush - 255) <= 2)
       const [still, slow, fast] = rows.distances
       for (const [i, v] of fast.entries()) {
         assert.equal(v, i % 2 ? 12 : 18)

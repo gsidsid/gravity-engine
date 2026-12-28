@@ -833,6 +833,11 @@ void reconstruct(){
   // How far away the ice is, is not known. It is soft enough to do without the past
   // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
   float travel=length(went);
+  // A clear ray can be inside the colour range of a growing cloud
+  // for all eight frames until its turn. As the local lens crosses
+  // 15–35 m per frame, give every ray the same short exposure. Keep
+  // the first chart blend and the orbital view on their own clocks.
+  if(veiled>.5&&known>.5)share=mix(share,.25,smoothstep(.015,.035,travel));
   float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
