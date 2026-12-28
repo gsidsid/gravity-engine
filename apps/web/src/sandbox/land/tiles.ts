@@ -620,7 +620,7 @@ export function createTiles(
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
-  function dispatch() {
+  function dispatch(slow = false) {
     while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
       // The panel may have cleared between two replies. The next pose
@@ -628,16 +628,10 @@ export function createTiles(
       // the now obsolete opening view before that first update.
       if ((poised || !horizon) && stale && !survey?.port && runway?.length && !departureMissing &&
           engine.getRenderingCanvas()?.dataset?.launch !== 'preparing') return
-      // A parked pilot can set off in any direction. Even before the
-      // final contact reply, leave one family free when the next job
-      // is speculative 2/4 m ground. A low launch can point straight
-      // out of the old view and cross a whole family before eight stale
-      // packets return. At zero velocity viewRank is inactive, so the
-      // regular background survey can still take the full batch.
-      // A stationary chase camera can still carry a small launch velocity.
-      // Once its lens is ready, one speculative packet per ordinary worker
-      // keeps all three busy. Keep the remaining slots open for the pilot's
-      // first measured bearing, which may be behind the launch camera.
+      // Leave four slots open for the first measured bearing. Limit
+      // speculative 2/4 m work first. Once the lens is ready, also limit
+      // distant work on a slow queue. A parked crew that can deliver a
+      // full family per update can still build the whole background.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
       if (!survey?.port && !horizon && (handover || runway?.length && !departureMissing) && waiting >= 2) return
       // The last visible siblings are already in flight. Leave the
@@ -645,7 +639,7 @@ export function createTiles(
       if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
       if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
-        if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
+        if (!survey?.port && next && (next.n.level < 0 || lensReady && (horizon === 1 || slow))) return
       }
       // A late frame can exhaust a full batch while the workers are
       // still receiving results. Allow one more only on the swept path
@@ -1223,6 +1217,8 @@ export function createTiles(
     const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
     approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > 1 && speed < cell * quads / 2
     frame++
+    // Issued includes jobs carried over from the previous update.
+    const completed = issued - waiting
     issued = waiting
     demand = active = 0
     priorityCount = wanted.length = approaching.length = plan.length = later.length = 0
@@ -1423,7 +1419,7 @@ export function createTiles(
     }
     poised = !moved && !!reach && clearance < reach.two && speed < cell*quads/2
     stale = false
-    dispatch()
+    dispatch(completed < 4)
     // Old empty requests must never evict a finished tile.
     if (nodes.size > keep / 2)
       for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
