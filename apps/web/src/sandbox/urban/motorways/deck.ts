@@ -103,5 +103,17 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
       b.pipe(rail, [j * 0.29, -11.421, a * 9.12], [j * 0.29, -11.421, a * 9.176], 0.077, 6)
     }
   }
-  if (curve) finish(g,curve,first)
+  if (curve) {
+    finish(g,curve,first)
+    // Mast shoes sit on the *surveyed* centre, fixed through level
+    // changes. Where the rolled median bows away, expose the inner
+    // steel rebate under the shoe. Both ends disappear into the coping.
+    const hand=-curve.sign
+    const lip=(m:Coating,z:number,y:number,v:number,h:number,side:number,up:number)=>
+      strip(g,undefined,m,-17.984,17.984,hand*z,y,hand*v,h,[0,up,hand*side])
+    lip(rail,.082,1.045,.219,1.045,0,1)
+    lip(t.frame,.219,1.045,.219,1.002,1,0)
+    lip(t.dark,.219,1.002,.175,.958,1,-1)
+    lip(t.dark,.175,.958,.082,.958,0,-1)
+  }
 }

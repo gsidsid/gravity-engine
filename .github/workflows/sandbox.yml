@@ -1,4 +1,4 @@
-name: Capital chambers study
+name: Capital louvres study
 on:
   workflow_dispatch:
 permissions:
@@ -45,40 +45,33 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Glass
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/fitoutGlass.mjs 2>&1|tee fitoutGlass.txt
       - name: Camber
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/camber.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee camber.txt
-      - name: Hull
+      - name: Moon
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/tenderfit.mjs 2>&1|tee tenderfit.txt
-      - name: Cabins
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then
+          if [ "$MISSION" = spaceport ]; then
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/cabinlens.mjs 2>&1|tee cabin.txt
+          node tools/capital/dispatch/moonlight.mjs 2>&1 | tee moon.txt
           fi
-      - name: Routes
+      - name: Seating
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/roadfit.mjs deck gantry orbit 2>&1|tee roadfit.txt
-          node tools/capital/dispatch/guideproof.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee guideproof.txt
-      - name: Doors
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           for i in streetLifts gatehall airgates fitoutLights streetentries curbs airberths;do
-           THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || tail -10 $i.txt
+           for i in streetLifts gatehall airgates fitoutLights;do
+           THEMES=$name HOMES=all node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || { tail -10 $i.txt;exit 1; }
            tail -1 $i.txt
           done
       - name: Web
@@ -89,8 +82,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: chambers-${{ matrix.mission }}
+          name: louvres-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
-            tender-*.json

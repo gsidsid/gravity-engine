@@ -23,7 +23,7 @@ const fragment=`#version 300 es
 #define WEBGL2
 precision highp float;
 precision highp int;
-uniform vec3 sun,climate,direction,rightward,upward;
+uniform vec3 sun,climate,direction,rightward,upward,advection;
 uniform vec4 opticalColumn,cloudDeck;
 uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;

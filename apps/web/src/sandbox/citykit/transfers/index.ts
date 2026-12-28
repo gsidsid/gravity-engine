@@ -11,7 +11,9 @@ const upper=[commuter,academy,medical,gardens,commuter,mine,cooperative,foundry]
 // Outer station plot, 84 × 46 m. +Z is the public front. The district
 // supplies the level pavement below the ticket hall and both approaches.
 export function transfer(g:Works,theme:PortTheme,detail:number,purpose:number) {
-  const d=commandYard(g,theme,detail)
+  // Street-facing retail and public rooms in the transfer building use
+  // the same surveyed ribbon glass as the surrounding urban storefronts.
+  const d=commandYard(g,theme,detail,true)
   const use=upper[purpose]?purpose:4
   terminal(d,use)
   upper[use](d)

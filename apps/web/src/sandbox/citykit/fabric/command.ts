@@ -6,8 +6,11 @@ import { buildingWorks } from './surfaces.ts'
 
 /** Structural coatings. Keep bay markings and colour-coded apron lamps
  * separate from the weathered steel on the terminal itself. */
-export function commandYard(w:Works, theme:PortTheme, lod:number): Yard {
-  const d = yard(buildingWorks(w,theme),theme,lod)
+export function commandYard(w:Works, theme:PortTheme, lod:number, displayGlass=false): Yard {
+  // A raw glass panel on a vehicle, rail or elevated bridge is a windscreen.
+  // Occupied port rooms use surveyed sheets. Only street buildings with
+  // uncharted architectural windows request the extra display treatment.
+  const d = yard(buildingWorks(w,theme,displayGlass),theme,lod)
   if (d.dry) {
     // Copper district. Rammed basalt piers, nickel drip edges and
     // manganese conversion coat. Oxide enamel is the replaceable skin.

@@ -67,7 +67,7 @@ export function finishTerminalFloor(w: Works, theme: PortTheme, first: number) {
  *
  * The existing UV buffer is enough. No per-instance material or extra draw.
  */
-export function buildingWorks(w: Works, theme: PortTheme): Works {
+export function buildingWorks(w: Works, theme: PortTheme, displayGlass = true): Works {
   const source = w.g
   const g: typeof source = Object.create(source)
   const zone = theme === 'ice' ? 5 : theme === 'badlands' ? 6 : 4
@@ -112,7 +112,7 @@ export function buildingWorks(w: Works, theme: PortTheme): Works {
   g.face = function(points, paint, out, normals, decal) {
     const stock = paint[2]
     const panel = (stock === 74 || stock === 72 || stock === 68 || stock === 64 ||
-      stock === 65 || stock === 69 || stock === 71) && !normals && (decal ?? -1) < 0
+      stock === 65 || stock === 69 || (displayGlass && stock === 71)) && !normals && (decal ?? -1) < 0
     if (!panel) return source.face.call(this,points,paint,out,normals,decal)
     // The winding hint on a loft points roughly outwards. Use the actual
     // face normal computed by Shell so bevels get perpendicular mill axes.
