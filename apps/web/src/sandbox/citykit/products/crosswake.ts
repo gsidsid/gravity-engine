@@ -1,9 +1,11 @@
+import { sounderDrive, towBody } from './yardSounder'
+import { coldDrive } from './yardColdDrives'
 import { clad, crown, shoulders, wraparound, foil } from './plating'
 import { corporateFace } from '../companies/face'
 import { type V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import {
-  type Vessel, fore, seal, saddle, cassette, objective, bell, louvre, pair,
+  type Vessel, fore, seal, saddle, cassette, objective, louvre, pair,
   steel, lip, joint, glass, dark, carbon, ceramic, brass,
 } from './exhibit'
 
@@ -89,6 +91,8 @@ export function crosswake(p:Vessel) {
       t.box(lip,[k*1.991,8.357,-11.277],[.254,.745,1.019])
     }
     outboard(p,k)
+    sounderDrive(p,k)
+    towBody(p,k)
   }
 }
 
@@ -99,7 +103,7 @@ function hullSide(p:Vessel,a:V,k:number){
   t.loft(dark,[[-18.47,2.64,2.42,1.21,.46*k,.39],[-11.23,3.42,2.78,1.43],
     [5.66,3.42,2.78,1.43],[13.4,2.8,2.37,1.26,-.57*k,.03],
     [19.2,1.75,1.57,.87,-.91*k,.21],[20.15,1.18,1.06,.54,-.98*k,.27]],a,fore)
-  bell(p,[x+.46*k,5.76,-18.43],2.154)
+  coldDrive(p,[x+.46*k,5.76,-18.43],2.154,3)
   clad(p,hull,[[-18.85,2.16,1.37,1.05,.54*k,2],[-15.7,3.08,2.05,1.59,.39*k,2.057],
     [-12.06,3.31,1.68,.991,.06*k,1.57],[-11.18,3.12,1.403,.96,0,1.26]],a,fore,[
     {on:wraparound,cuts:[.39]},{on:wraparound,cuts:[.58],dogs:shoulders},{on:crown},

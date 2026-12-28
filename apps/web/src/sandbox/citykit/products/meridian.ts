@@ -1,9 +1,11 @@
+import { delayLine, scanHead, cleanRoom } from './yardInterferometer'
+import { coldDrive } from './yardColdDrives'
 import { clad, crown, shoulders, flanks, wraparound, foil, ridge } from './plating'
 import { corporateFace } from '../companies/face'
 import type { Axes, V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import {
-  type Vessel, fore, seal, saddle, cassette, objective, bell, louvre, pair,
+  type Vessel, fore, seal, saddle, cassette, objective, louvre, pair,
   steel, lip, joint, dark, carbon, brass, ceramic,
 } from './exhibit'
 
@@ -25,7 +27,7 @@ export function meridian(p:Vessel) {
     {on:[3,4,6,7],cuts:[.35]}, {on:[4,6],cuts:[.61]}, {on:[4,6]},
   ])
   for(const z of [-9.38,4.13])saddle(p,-3,z,2.86)
-  bell(p,[-3,5.92,-17.99],2.923)
+  coldDrive(p,[-3,5.92,-17.99],2.923,5)
   // Recessed dark panes and pale overlaid wind deflectors give the command
   // bridge its stepped profile. The pressure keel tapers below the cabin.
   clad(p,hull,[[-13.11,4.03,.88,.591,0,2.531],[-7.39,4.79,1.18,.845,0,2.61],
@@ -91,6 +93,9 @@ export function meridian(p:Vessel) {
   }
   surveyWing(p)
   laboratory(p)
+  delayLine(p)
+  cleanRoom(p)
+  scanHead(p)
 }
 
 function surveyWing(p:Vessel){
@@ -173,7 +178,7 @@ function laboratory(p:Vessel){
     {on:[0,2,3,4,6,7],cuts:[.32,.71]}, {on:[0,2,3,4,6,7],cuts:[.148,.376,.73,.92],dogs:shoulders},
     {on:wraparound,cuts:[.297,.681],dogs:flanks}, {on:wraparound,cuts:[.683]},
   ])
-  bell(p,[-13.114,5.51,-9.227],1.714)
+  coldDrive(p,[-13.114,5.51,-9.227],1.714,5)
   saddle(p,-13.114,2.71,3)
   clad(p,hull,[[-6.817,1.93,.732,.497],[-4.582,2.197,.958,.704],
     [6.248,2.197,.958,.704],[9.43,1.608,.763,.541]],[at[0],7.456,0],fore,[
