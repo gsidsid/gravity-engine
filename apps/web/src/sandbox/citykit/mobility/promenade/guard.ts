@@ -58,7 +58,7 @@ export function parapet(a:Side){
     // slots. The rail set keeps the clear gaps below 105 mm high.
     if(ice){
       bar(9.494,.48,.113,.463,skin)
-      bar(9.417,.652,.106,.045,trim)
+      bar(9.3845,.652,.106,.045,trim)
       bar(9.333,.796,.136,.056,zinc)
       bar(9.333,.906,.136,.054,steel)
     }else if(dry){

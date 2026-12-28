@@ -188,6 +188,8 @@ function inspect(city,label,theme){
   let n=0,nLow=0,skew=0,work=0,matched=0,traffic=0,gap=0,dark=0
   let clearance=Infinity,smallest=Infinity,below=Infinity
   const row=[],wrench=[]
+  let view,best=Infinity
+  const [gx,gz,gy,,gc,gs,region]=city.gate
   for(const [road,groups] of schedule){
     const path=route(city,road),seats=groups.flat()
     const lamps=seats.map(q=>placed(any[+q.low],q))
@@ -205,6 +207,12 @@ function inspect(city,label,theme){
         const at=path.intervals[i-1]+len*(j+.5)/cuts
         const k=seats.findIndex(q=>q.repair===side&&Math.abs(q.station-at)<.06)
         if(k>=0)matched++
+        const mast=seats[k]
+        if(mast&&!mast.low&&mast.stretch>.9999&&len>180){
+          const distance=Math.hypot(mast.x-gx,mast.z-gz)
+          const cost=Math.abs(distance-4770)+Math.max(0,70-Math.min(at-path.intervals[i-1],path.intervals[i]-at))*20
+          if(cost<best){best=cost;view=mast}
+        }
         for(const d of [-12,-4,0,10]){
           const loc=position(path,at+side*d*len/(36*cuts),side,side*12.197)
           const v=lamps.reduce((sum,bank,j)=>Math.abs(seats[j].station-at)<104?
@@ -265,6 +273,19 @@ function inspect(city,label,theme){
   if(!n||!traffic||rendered.size!==n||2*n!==boxes.length)fail(label+' no survey',{n,traffic})
   console.log(label,{n,nLow,skew,traffic,clearance,smallest,gap,work,matched,dark,below,
     'paired lx min-p5-p50-p95-max':summary(row),'work lx':summary(wrench)})
+  if(view&&label.endsWith('live.json')){
+    const {x,y,z,c,s,repair:r}=view
+    const p=(u,h,v)=>{
+      const a=x+r*(u*c+v*s)-gx,b=z+r*(v*c-u*s)-gz
+      return [a*gc-b*gs,y+h-gy,a*gs+b*gc].map(v=>+v.toFixed(5))
+    }
+    const tag=['range','copper','frost'][region]
+    console.log('lanternViews',JSON.stringify([
+      [tag+'-gantry',p(-26,2.87,6.22),p(1,9.18,1.1),.93],
+      [tag+'-crew',p(-16.42,2.25,9.75),p(-5.54,.972,11.57),.777],
+      [tag+'-crown',p(-20,25,-19),p(.3,13.21,1.8),.889],
+    ]))
+  }
 }
 let plans=0
 for(const path of process.argv.slice(2).filter(p=>p.endsWith('.json'))){

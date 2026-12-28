@@ -97,7 +97,7 @@ function airlock(d:Yard){
     const z=14.976*s
     box(d.spine,79.743,5.791,z,26.533,10.771,1.639)
     const wall=s>0?d:inland(d,159.486,0)
-    watch(wall,79.743,6.031,15.7955,21.832,3.619,9)
+    watch(wall,79.743,6.031,15.7955,21.832,3.341,9)
     for(const x of [66,75.051,84.102,92.579]){
       box(icebox,x,6.492,z,2.139,12.278,2.272,.378)
       if(mid)box(d.feature,x,5.717,s*16.003,1.071,7.339,.425)

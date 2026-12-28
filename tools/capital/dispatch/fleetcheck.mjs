@@ -28,6 +28,9 @@ for (const theme of themes) for (const id of ids) for (const mode of process.env
   const name = [theme,id,mode].join('/')
   const bad = new Set(), issues = new Set()
   const low = [Infinity,Infinity,Infinity], high = low.map(x => -x)
+  // The moving models are one opaque draw. Order 75 needs its own
+  // draw order and cannot be embedded in this batch.
+  if(g.finish.some((x,i)=>i%2===1&&x===75))issues.add('mixed translucent lens')
   const glass = [], lenses = [[],[],[]]
   if (!p.length || !idx.length || n.length !== p.length || uv.length*3 !== p.length*2 ||
       [p,n,uv,g.tint,g.finish].some(v => !v.every(Number.isFinite))) issues.add('invalid geometry streams')

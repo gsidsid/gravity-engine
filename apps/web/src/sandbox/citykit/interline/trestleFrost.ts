@@ -1,4 +1,4 @@
-import { type Yard, ink } from '../../urban/admiralty/works'
+import type { Yard } from '../../urban/admiralty/works'
 import { cast, intake, pad, slab, up } from '../fabric/armour'
 import { inland, returnWall } from '../harbours/reveal'
 import { basalt, fluorine, icebox } from './headworksStock'
@@ -9,8 +9,8 @@ import { hands, steel } from './section'
 function hatch(d:Yard,y:number){
   slab(d,[0,y+2.692,5.24,5.179,.774],-.441,.508,basalt,.177)
   slab(d,[0,y+2.497,3.726,4.231,.524],.438,.793,d.service,.131)
-  d.box(steel,0,y+5.121,.718,6.264,.536,1.802)
-  d.box(d.light,0,y+4.922,1.564,3.419,.213,.247)
+  d.box(steel,0,y+5.121,.539,6.264,.536,1.388)
+  d.box(d.light,0,y+4.922,1.151,3.419,.213,.247)
   if(!d.fine)return
   d.box(cast,0,y+2.51,.807,.153,3.761,.151)
   for(const s of hands){
