@@ -403,6 +403,10 @@ void main(){
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
   if(${ownWeather})return;
+  // The heated bit on a road instance is the indoor display contract.
+  // Static heated pavement can still get wet. A roof vehicle and a
+  // parked roadside car retain the normal exposed material codes.
+  if(code==${restless*8+heatedFloorKind})return;
   // Ice in the airstream belongs exclusively to the moving hull.
   // Preserve the original attributes of every other dry fragment.
   if(code/8!=1&&fall.z<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.)return;

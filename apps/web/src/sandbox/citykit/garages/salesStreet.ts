@@ -3,6 +3,7 @@ import { mainDoor } from './salesPlan'
 import { sill, top, salesPanes } from './salesGlass'
 import type { Gallery } from './salesKit'
 import { seal, iron, nickel, sides, steel } from './yard'
+import { shopFront } from './salesFace'
 
 // Roll the glazing edge behind a continuous sill. Independent compression
 // shoes at the ends allow the long sheets to move as the weather changes.
@@ -55,8 +56,10 @@ function entrance(b:Gallery){
   const {v,box,lid,fine,mid,ice,dry,field,trim,task}=b
   const x=mainDoor
   const z=v-.458
-  box(field,11.097,1.808,z,.871,3.599,.619)
-  box(b.frame,x,3.239,z,3.178,1.003,.687)
+  // The door motor sits behind its shoe. The fascia occupies the space
+  // above, so no beam can run forward through a tenant's enamel ground.
+  box(field,11.097,1.545,z,.871,3.073,.619)
+  box(b.frame,x,2.938,z,3.178,.401,.614)
   for(const s of sides){
     const u=x+s*1.341
     box(iron,u,1.463,z,.233,2.893,.658,.021)
@@ -96,80 +99,8 @@ function entrance(b:Gallery){
   b.lamp(x,2.682,z,1.982)
 }
 
-// Different front sections are tied into the existing 1 m-deep parking
-// fascia. No banner or projecting canopy crosses the property line.
-function salon(b:Gallery){
-  const {u,v,box,slab,field,trim,mark,mid,fine}=b
-  const l=7.695,r=u-.568,x=(l+r)*.5,w=r-l
-  slab(field,l,r,v-.531,v-.191,3.037,4.977)
-  box(iron,x,3.074,v-.299,w+.202,.107,.361)
-  box(trim,x,4.959,v-.183,w+.121,.141,.126)
-  mark(x,4.118,v-.073,w*.71,.903,.147)
-  if(!mid)return
-  box(trim,x,3.169,v-.176,w-.144,.053,.091)
-  box(b.task,x,3.085,v-.104,w-.238,.024,.059)
-  // Fine brass reveals, mill-scaled sides and discrete hanging canisters.
-  for(const s of sides){
-    const a=x+s*(w*.5-.22)
-    box(trim,a,4.014,v-.172,.112,1.698,.191,.015)
-    if(fine)for(let i=0;i<10;i++){
-      const q=a-s*(.216+.107*i)
-      box(i%3===0?trim:b.fieldLight,q,4.048,v-.173,.039,1.568-.058*i,.057)
-    }
-    box(seal,a,4.477,v-.082,.083,.339,.049)
-    box(b.task,a,4.48,v-.055,.046,.261,.032)
-  }
-}
-
-function studio(b:Gallery){
-  const {u,v,box,lid,field,ink,trim,mid,mark}=b
-  const x=11.382,right=u-.483
-  // Glazed ceramic return with a separate corner cartouche on the door.
-  box(field,(right+13.939)*.5,3.808,v-.386,right-13.939,1.631,.362)
-  box(ink,(right+14)*.5,4.733,v-.396,right-14.072,.443,.41)
-  lid(trim,x,4.017,v-.161,6.824,2.031,.486,.613)
-  lid(field,x,4.017,v-.127,6.656,1.889,.121,.559)
-  mark(x,4.031,v-.047,5.852,1.028,.097)
-  if(!mid)return
-  const l=14.854
-  for(const q of salesPanes(b.family)){
-    const a=Math.max(l,q.x-.5*q.width),c=q.x+.5*q.width,h=(a+c)*.5
-    box(b.fieldLight,h,3.596,v-.22,c-a-.093,.922,.142,.036)
-    box(trim,h,3.993,v-.134,c-a-.153,.084,.077)
-    box(b.task,h,3.167,v-.147,c-a-.181,.033,.061)
-  }
-  if(b.fine)for(let j=0;j<9;j++)box(steel,15.27+j*.202,4.699,v-.194,.123,.273,.064,.011)
-}
-
-function works(b:Gallery){
-  const {u,v,box,slab,field,trim,mid,fine}=b
-  const l=7.662,r=u-.596,x=(l+r)*.5
-  slab(b.wall,l,r,v-.575,v-.266,3.029,4.993)
-  for(const y of [3.217,4.91]){
-    box(iron,x,y,v-.262,r-l+.236,.284,.274)
-    if(mid)box(steel,x,y+.086,v-.131,r-l+.076,.051,.069)
-  }
-  const k=13.366
-  box(field,k,4.056,v-.195,10.721,1.568,.182)
-  b.mark(k,4.033,v-.037,9.823,.922,.091)
-  if(!mid)return
-  for(const q of b.cars){
-    const l=q.x+q.u+.091
-    box(trim,l,4.041,v-.23,.357,1.838,.287,.029)
-    box(b.fieldLight,l,4.151,v-.147,.414,.622,.168,.022)
-    if(fine)for(const s of sides)b.t.pipe(nickel,[l,4.164+s*.185,v-.08],[l,4.164+s*.185,v-.044],.043,8)
-  }
-  for(let i=0;i<4;i++){
-    const a=8.23+i*3.35
-    box(trim,a,3.292,v-.122,.419,.173,.127,.014)
-    box(steel,a,3.288,v-.064,.212,.085,.068)
-  }
-}
-
 export function displayWall(b:Gallery){
   screens(b)
   entrance(b)
-  if(b.salon)salon(b)
-  else if(b.atelier)studio(b)
-  else works(b)
+  shopFront(b)
 }

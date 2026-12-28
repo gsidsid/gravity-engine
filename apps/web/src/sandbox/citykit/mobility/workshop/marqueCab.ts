@@ -1,13 +1,13 @@
-import { type V, type Coating, Y, X, Z, add, sub } from '../../../vessel/geometry'
+import { type V, Y, X, Z, add, sub } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { type Car, sides, fibre, seal, steel, iron } from '../../../urban/fleet/schedule'
+import { openTrim } from './marqueTrim'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
 import { type Body, cast, chalk, silver, teal } from './marqueShell'
 
 type Hole=[V,V,V,V]
-const linen=metal.cord(0x827663)
 const leather=metal.cord(0x63392b)
 const wool=metal.cord(0x345559)
 
@@ -62,23 +62,6 @@ export function canopy(b:Car,id:number,body:Body){
   glasshouse(id===11?{...b,ink:chalk}:b,body.frame,body.posts,body.blind,opening)
 }
 
-function chair(b:Car,x:number,z:number,m:Coating){
-  const {t,fine}=b
-  const at=(u:number,v:number,d:number):V=>[x+u,v,z+d]
-  // Thin sprung side bolsters wrap the lateral edges of each squab.
-  // The centre line remains the shader's calibrated chair position.
-  for(const s of sides){
-    t.beam(m,at(s*.194,.809,-.182),at(s*.191,.863,.179),.071,.068,fine?.014:0)
-    t.beam(m,at(s*.182,.876,-.108),at(s*.156,1.152,-.174),.081,.082,fine?.018:0)
-    if(fine)t.beam(linen,at(s*.139,.86,-.082),at(s*.139,1.131,-.137),.009,.017)
-  }
-  if(!fine)return
-  for(let j=0;j<4;j++){
-    const y=.896+j*.076
-    t.beam(wool,at(-.129,y,-.075-.016*j),at(.129,y,-.075-.016*j),.029,.031,.006)
-  }
-}
-
 // Add visible trim where there is a physical opening. Closed vehicles
 // use the in-glass ray intersection and retain the same seat datums.
 export function lining(b:Car,id:number){
@@ -86,20 +69,14 @@ export function lining(b:Car,id:number){
   const {t,mid,fine}=b
   if(!mid){
     t.box(fibre,[0,.826,.853],[1.126,.447,.269])
-    for(const s of sides)t.box(wool,[s*.337,.945,-.077],[.416,.737,.144],.031)
+    for(const s of sides){
+      t.box(wool,[s*.337,.915,-.077],[.416,.621,.144],.031)
+      t.box(iron,[s*.337,1.245,-.094],[.139,.067,.071])
+      t.box(wool,[s*.337,1.338,-.09],[.265,.151,.122],.029)
+    }
     return
   }
-  for(const s of sides){
-    chair(b,s*.337,.111,s<0?wool:leather)
-    const x=.759*s
-    t.box(wool,[x,.796,.285],[.154,.231,.865],.024)
-    t.beam(iron,[s*.691,.877,.116],[s*.682,.788,.437],.048,.046)
-    t.beam(linen,[s*.695,.801,.133],[s*.695,.815,.394],.067,.07,.013)
-    if(fine){
-      t.pipe(steel,[s*.641,.931,.748],[s*.644,.927,.682],.037,12)
-      t.pipe(iron,[s*.644,.927,.716],[s*.644,.927,.671],.021,12)
-    }
-  }
+  openTrim(b)
   // A folding binnacle with a tactile shortcut bank and a driver-side
   // defroster strip. No always-on illumination on the exposed fascia.
   t.box(teal,[.173,.983,.727],[.345,.178,.082],.017)

@@ -329,6 +329,13 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
             const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
             if(dist<Math.min(954,396+2.4*h)&&near(j,dist,ward))continue
+            // Even the resident shell contains the complete display stages.
+            // Use their ordinary fleet while both new walls are in flight.
+            // A successful near() above has already offered the lot once.
+            if(dist<203&&salesFloor(type>>2,type&3)){
+              parking.offer(stakes,j,type>>2,2)
+              if(dist<132)salesGlass(glazing,stakes,j,type>>2)
+            }
           }
           stand(mass[type],j*16)
         }
