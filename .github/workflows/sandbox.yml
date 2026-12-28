@@ -1,67 +1,14 @@
-name: Flight and asset comparisons
-run-name: Verify the original fast-flight schedule and full-rate surface experiments (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Trace graphics loss and isolate live terrain and worker costs (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  ORIGINAL: 41ffa3b9ff13820ed5d509a8dbd0655f40d182c5
-  PRIOR: 502af1837355c612e35b47b7208455a23c00ceab
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,original,prior,warm]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'original' && env.ORIGINAL || matrix.side == 'prior' && env.PRIOR || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          options=
-          case "${{ matrix.side }}" in
-            original) export GRAVITY_PACKAGE_ROADS=0; options=--timings;;
-            prior|warm) options=--stages;;
-          esac
-          node scripts/renderer-fixture.mjs --root . --out "$GITHUB_WORKSPACE/built" $options
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -69,9 +16,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [ref-work,full-dune,city-launch,full-forest,ref-plain,street-proof,packed-dune,ref-pictures,packed-forest,city-repeat,pilot-forest,pilot-dune,ref-dense,ref-faster]
+        course: [link-main,lanes-first,seed-tiles,link-original,lanes-reverse,seed-dune,link-native,seed-zoom,link-reverse,seed-forest]
     env:
-      LABEL: resolve-${{ matrix.course }}
+      LABEL: event-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -86,33 +33,12 @@ jobs:
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
 
-      - if: startsWith(matrix.course, 'ref-')
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.ORIGINAL }}
-          path: reference
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-            apps/web/src
-      - if: startsWith(matrix.course, 'ref-')
-        run: |
-          cp reference/apps/web/scripts/*.mjs apps/web/scripts/
-          cp -R reference/apps/web/src/. apps/web/src/
       - uses: actions/download-artifact@v8
         with:
-          name: ${{ startsWith(matrix.course, 'ref-') && 'built-original' || 'built-trial' }}
-          path: ${{ startsWith(matrix.course, 'ref-') && 'built/original' || 'built/trial' }}
-      - if: startsWith(matrix.course, 'city-')
-        uses: actions/download-artifact@v8
-        with:
-          name: built-warm
-          path: built/warm
-      - if: startsWith(matrix.course, 'city-')
-        uses: actions/download-artifact@v8
-        with:
-          name: built-prior
-          path: built/prior
+          github-token: ${{ github.token }}
+          run-id: 52342954087
+          name: ${{ matrix.course == 'link-original' && 'built-original' || 'built-trial' }}
+          path: built/trial
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -123,60 +49,38 @@ jobs:
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
           bad=0
-          if [[ "$COURSE" = ref-* ]];then
-            export GRAVITY_BROWSER=chrome GRAVITY_PACKAGE_ROADS=0
-            width=1280;dpr=1;rate=8
-            cmd=(--telemetry --workload --gpu)
-            case "$COURSE" in
-              ref-plain) cmd=(--telemetry);;
-              ref-dense) width=1440;dpr=2;;
-              ref-faster) rate=30;;
-              ref-pictures) width=1152; cmd=(--plates $(seq 0 24|paste -sd, -) --no-depth --noFilm);;
-            esac
-            run_reflection(){
-              side="$1"; no="$2"; site=forest
-              if [ "$side" = classic ];then site='forest&flightProbes=classic';fi
-              echo "$side-$no $width $rate"
-              node --import ./scripts/flight-study/foreground.mjs scripts/renderer-motion.mjs --dist "$GITHUB_WORKSPACE/built/original" --out "$out/$side-$no" --width "$width" --dpr "$dpr" --camera chase --speed 535 --steps 24 --rate "$rate" --seed 68341 "${cmd[@]}" "$site" || bad=1
-            }
-            if [ "$COURSE" = ref-pictures ];then
-              run_reflection classic 1;run_reflection fast 1;run_reflection classic 2
-              node scripts/renderer-plate-diff.mjs "$out/classic-1"/*/frames.json "$out/fast-1"/*/frames.json >"$out/diff.txt" || bad=1
-              node scripts/renderer-plate-diff.mjs "$out/classic-1"/*/frames.json "$out/classic-2"/*/frames.json >"$out/repeat.txt" || bad=1
-            else
-              pairs='1 2'
-              if [ "$COURSE" = ref-work ];then pairs='1 2 3 4';fi
-              for i in $pairs;do
-                case "$i" in
-                  1|4) order="classic fast";;
-                  2|3) order="fast classic";;
-                esac
-                for side in $order;do run_reflection "$side" "$i";done
-              done
-            fi
-            exit "$bad"
-          fi
           case "$COURSE" in
-            full-*|packed-*)
-              opt=
-              if [[ "$COURSE" = packed-* ]];then opt=--packed;fi
-              node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/terrain-resolve.mjs "$dir" "${COURSE#*-}" "$out/contact" --mode timed --at 60 --rounds 4 --timeout 580000 --channel chrome $opt || bad=1;;
-            city-*)
-              order="1-prior 1-warm 2-warm 2-prior"
-              if [ "$COURSE" = city-repeat ];then order="1-warm 1-prior 2-prior 2-warm";fi
+            link-*)
+              site=city; options=
+              order='1-trace 1-split 2-split 2-trace'
+              if [ "$COURSE" = link-reverse ]; then order='1-split 1-trace 2-trace 2-split'; fi
+              if [ "$COURSE" = link-original ]; then site=forest; options='--launch --headed'; fi
+              if [ "$COURSE" = link-main ]; then options=--headed; fi
               for k in $order; do
                 echo "$k $(date +%s)" |tee -a "$out/launches.txt"
-                node scripts/flight-study/launch-service.mjs "$GITHUB_WORKSPACE/built/${k#*-}" city "$out/$k" --headed --channel chrome --timeout 390 || bad=1
+                (while :; do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2; done) >"$out/$k-host.txt" &
+                mem=$!
+                DEBUG=pw:browser node scripts/flight-study/gpu-fault.mjs "$dir" "$site" "$out/$k" --arm "${k#*-}" --channel chrome $options 2>"$out/$k-browser.log" || bad=1
+                kill "$mem" || true
+                tail -6 "$out/$k-browser.log" |cut -c1-213
+              done
+              /usr/bin/log show --style compact --last 35m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"'|grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory' |cut -c1-300 |tail -160 > "$out/metal.log" || true
+              ;;
+            lanes-*)
+              order='1-stock 1-split 1-single 1-own 2-stock'
+              if [ "$COURSE" = lanes-reverse ]; then order='1-stock 1-own 1-single 1-split 2-stock'; fi
+              for k in $order; do
+                echo "$k $(date +%s)" |tee -a "$out/launches.txt"
+                node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/scenery.mjs "$dir" "$out/$k" --arm "${k#*-}" --channel chrome || bad=1
               done;;
-            street-proof)
-              node scripts/flight-study/street-pass.mjs "$dir" "$out/compare" --lowStreet --headed --timeout 560 --channel chrome --proof --steps 32 --rate 8 --at 16 --warm 18 --rounds 2 || bad=1;;
-            pilot-*)
-              site="${COURSE#*-}"
-              opt=
-              if [ "$site" = forest ];then opt=--entry;fi
-              for arm in stock two;do
-                node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/cadence.mjs "$dir" "$site" "$out/$arm" --arm "$arm" --channel chrome --timeout 460000 --trace $opt || bad=1
-              done;;
+            seed-*)
+              mode=timed;opt=;site=dune
+              case "$COURSE" in
+                seed-tiles) opt=--tiles;;
+                seed-zoom) mode=zoom;;
+                seed-forest) site=forest; opt=--tiles;;
+              esac
+              node --import ./scripts/flight-study/foreground.mjs scripts/flight-study/terrain-seed.mjs "$dir" "$site" "$out/primary" --channel chrome --mode "$mode" --at 60 --rounds 5 $opt || bad=1;;
           esac
           exit "$bad"
       - if: always()
