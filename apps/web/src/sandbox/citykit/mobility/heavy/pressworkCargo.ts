@@ -30,8 +30,8 @@ export function coldSpine(b:Car){
   }
   // Distinct two-colour diagonal band marks the cryogenic disconnect.
   for(const z of [-1.992,-1.874]){
-    t.beam(b.accent,[-1.155,1.763,z],[-1.155,2.247,z+.222],.049,.081)
-    if(fine)t.beam(iron,[-1.18,1.812,z+.02],[-1.18,2.201,z+.201],.016,.019)
+    t.beam(b.accent,[-1.155,1.763,z],[-1.155,2.247,z+.222],.049,.063)
+    if(fine)t.beam(iron,[-1.187,1.812,z+.02],[-1.187,2.201,z+.201],.016,.019)
   }
   castText(t,theme,'COLD',.734,.171,iron,[-1,0,0],
     (u,v,d)=>[-1.161-d,2.088+v,-1.196+u],.009,hydraulic,true)
@@ -125,7 +125,7 @@ export function tractorRack(b:Car){
     [1.033,1.544,2.547],[.95,1.463,2.702]],.049,.061)
   insert(b,obsidian,[.712,1.939,1.039],front,.276,.053,.014,.138,.005)
   insert(b,amber,[.712,1.939,1.044],front,.213,.031,.009,.03)
-  if(fine)for(const y of [1.38,1.847])pin(b,[.946,y,.763],f,.021)
+  if(fine)for(const y of [1.38,1.847])pin(b,[y<1.5?.964:.946,y,.763],f,.021)
 }
 
 // Clamshell compression toggles. Their linkage bears on the folded
