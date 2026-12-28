@@ -1,5 +1,5 @@
 import {settlements} from './settlements'
-import {firstGlobe,firstWidth} from './first.ts'
+import {firstGlobe,firstWeather,firstWidth,weatherWidth,weatherSpan} from './first.ts'
 import {chartChange} from './chartChange.ts'
 import firstPlan from './firstPlan.ts'
 import {Constants} from '@babylonjs/core/Engines/constants'
@@ -23,9 +23,6 @@ import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,
 /** Widths of the chart of the whole planet, one after the other. */
 const widths=[firstWidth,1024,2048]
 const swath=32
-const weatherWidth=512
-/** Seconds of the flight after which the weather is looked up again. */
-const spell=1500
 /** Below this height in metres the low sky and the ground fill the picture. It is
  * the same on a planet of any size. */
 const under=3600
@@ -89,7 +86,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const change=chartChange<RawTexture>()
  const received=new Set<number>()
  const retried=new Set<number>()
- let cancelFirst:(()=>void)|undefined
+ let cancelFirst:(()=>void)|undefined,cancelWeather:(()=>void)|undefined
  // texSubImage3D consumes the source on return, so all tile uploads
  // can use the same pair of arrays. Whole charts own their backing data.
  const tile=chartBuffer(side*side)
@@ -131,15 +128,28 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    h.worker.postMessage(q)
   }
  }
- function start(next:WorldKey,key:string){
+ function start(next:WorldKey,key:string,seconds:number){
   cancelFirst?.()
+  cancelWeather?.()
   change.clear()
   world=next;name=key;turn++
   face=-1;top=undefined;levels.fill(undefined);held=held.map(()=>Array(span*span))
   arrived.length=0;asked.clear();weather=undefined;fresh=NaN;faulty=0
   // Charts from the previous world must not authorize an early handover.
+  if(shown){sky.dispose();sky=chart(plain(0,0,0,0),4,byte,false);show()}
   shown=from=to=undefined;mixed=1;bankFade=firstChart(false,0)
   stage=issued=0;retried.clear();queue=[];survey()
+  // Read both charts while the flight is being assembled, including
+  // low starts. A pilot can pull out to orbit faster than a sky survey.
+  cancelWeather=firstWeather(next,firstPlan,seconds,pixels=>{
+   if(closed||key!==name||shown)return
+   cancelWeather=undefined
+   queue=queue.filter(q=>q.kind!=='sky')
+   weather=undefined
+   from=to=pixels;mixed=1;fresh=0
+   overcast()
+   hand()
+  })
   // Read the small release map during the low flight. If a flight starts
   // high, the live worker strips can still finish first on a slow network.
   cancelFirst=firstGlobe(next,firstPlan,pixels=>{
@@ -199,6 +209,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    weather.next.set(pixels,ask.from*ask.width*4)
    weather.left-=ask.end-ask.from
    if(!weather.left){
+    cancelWeather?.();cancelWeather=undefined
     from=shown??weather.next;to=weather.next;mixed=shown?0:1
     weather=undefined
     overcast()
@@ -252,13 +263,14 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  return {
   /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
    * those of the planet, and `below` is the place under the eye. */
-  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now,prime=false}:{flight?:WorldKey,prime?:boolean,frame:readonly [Triple,Triple,Triple],
+  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now,prime=false,preparing=false}:{flight?:WorldKey,prime?:boolean,preparing?:boolean,frame:readonly [Triple,Triple,Triple],
     below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
    const idle=height*RADIUS<under
-   if(key!==name)start(next,key)
+   if(key!==name)start(next,key,seconds)
+   if(cancelWeather&&!(seconds>=0&&seconds<weatherSpan)){cancelWeather();cancelWeather=undefined}
    if(idle)change.clear()
    else change.update(now)
    // In a non-default season there is no packaged map. As soon as
@@ -307,7 +319,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     // First a rough planet and its weather, then what is close, then the rest.
     const first=others.filter(q=>q.kind==='sky'||q.kind==='whole'&&q.width<widths[2])
     queue=[...first,...tiles,...others.filter(q=>!first.includes(q))]
-    if(!weather&&!(Math.abs(seconds-fresh)<spell)){
+    if(!weather&&!(Math.abs(seconds-fresh)<weatherSpan)){
      fresh=seconds
      weather={next:new Uint8Array(weatherWidth**2*2),left:weatherWidth/2,seconds:Math.max(0,seconds),received:new Set()}
      // The first weather strips can run alongside the rough map. Do not
@@ -322,7 +334,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    if(mixed<1){mixed=Math.min(1,mixed+.05);overcast()}
    // The first chart arrives all at once. Fade the finished light and
    // shadow without uploading a new 512 x 256 map every frame.
-   bankFade=firstChart(!!shown,now)
+   bankFade=firstChart(!!shown,now,preparing)
    // How much of each piece shows.
    let changed=false
    for(let i=0;i<layers;i++){
@@ -365,6 +377,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   /** The complete first map can take over from local terrain while its
    * finer levels, weather and off-screen neighbours are still arriving. */
   get available(){return current&&stage>0&&base.isReady()&&heights.isReady()},
+  get forecast(){return !!shown&&bankFade===1&&sky.isReady()},
   /** For tests and pictures: whether all that is wanted now is on screen. */
   get settled(){
    return resting||stage>=2&&!change.prior&&bankFade>=1&&mixed>=1&&!arrived.length&&!queue.some(q=>q.kind!=='whole')&&hands.every(h=>!h.busy||stage<widths.length)&&!asked.size
@@ -375,6 +388,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   dispose(){
    closed=true
    cancelFirst?.()
+   cancelWeather?.()
    change.clear()
    cities.dispose()
    for(const h of hands)h.worker.terminate()

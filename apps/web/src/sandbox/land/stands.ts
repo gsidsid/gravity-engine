@@ -645,7 +645,7 @@ export const stands = assembling(function* (
   }
   yield
   const groundLayer =
-    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
+    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends, !!shelf) : undefined
   const brush: ReturnType<typeof fallback>[] = []
   if (groundLayer) {
     for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {

@@ -6,6 +6,7 @@ import type { Shading } from './company.ts'
 import { overtopping } from './crownLight.ts'
 import { frost, frostTest } from './frost.ts'
 import { reading } from './reading.ts'
+import { plotBounds } from './shorePlants.ts'
 import { retained, type Ranks, type Standing } from './standing.ts'
 import { drying } from './sere.ts'
 import {
@@ -595,6 +596,9 @@ export function undergrowth(data: LandData, dead = true, grassy = true) {
   const low = floor && grassy ? banks(data) : undefined
   return (i: number, j: number) => {
     const list: number[] = []
+    // A bank drifts <1.48 m. The ellipses below reach at most 2.798 m.
+    const bounds = plotBounds(data, i * bedSide, j * bedSide, bedSide, 3)
+    if (bounds?.submerged) return list
     low?.(i, j, list)
     if (!read.go((i + 0.5) * bedSide, (j + 0.5) * bedSide) || read.pool() > 0.6) return list
     const rand = lot(seed + 11, i, j, 0)

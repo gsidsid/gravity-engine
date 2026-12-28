@@ -3,14 +3,14 @@ import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'no
 import {dirname, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {Plugin} from 'vite'
-import {firstWidth} from '../src/sandbox/aloft/first.ts'
+import {firstWidth, weatherWidth} from '../src/sandbox/aloft/first.ts'
 import {grain} from '../src/sandbox/aloft/tiles.ts'
 import {homeSeed} from '../src/sandbox/simulation/home.ts'
 
 const digest = (pixels: Uint8Array) => createHash('sha256').update(pixels).digest('hex')
 
-/** Bake the first complete orbital chart with the release's own generator.
- * A development server can serve a matching bake without ever waiting on it. */
+/** Bake the home globe and its first weather with the same generator as
+ * flight. Development can serve a matching bake without waiting on it. */
 export function releaseGlobe(): Plugin {
   let build = false
   return {
@@ -27,41 +27,46 @@ export function releaseGlobe(): Plugin {
       if (!existsSync(js) || !existsSync(wasm)) return
       const module = readFileSync(wasm)
       const key = JSON.stringify({theme:'meadow', seed:homeSeed, port:false, globe:true})
-      const revision = createHash('sha256').update(key).update(String(firstWidth))
+      const revision = createHash('sha256').update(key).update([firstWidth, weatherWidth].join(','))
         .update(readFileSync(js)).update(module).digest('hex')
       const dir = resolve(root, 'artifacts/globe')
-      const file = resolve(dir, 'first.bin'), book = resolve(dir, 'first.json')
-      let pixels: Uint8Array | undefined
+      const file = resolve(dir, 'first.bin'), sky = resolve(dir, 'weather.bin'), book = resolve(dir, 'first.json')
+      const landBytes = firstWidth ** 2 / 2 * grain, skyBytes = weatherWidth ** 2 * 2
+      let pixels: Uint8Array | undefined, weather: Uint8Array | undefined
       try {
         const record = JSON.parse(readFileSync(book, 'utf8'))
         if (record.revision === revision) {
-          const bytes = readFileSync(file)
-          if (bytes.length === firstWidth ** 2 / 2 * grain && digest(bytes) === record.digest) pixels = bytes
+          const land = readFileSync(file), clouds = readFileSync(sky)
+          if (land.length === landBytes && digest(land) === record.digest) pixels = land
+          if (clouds.length === skyBytes && digest(clouds) === record.weather) weather = clouds
         }
       } catch {
         // The local cache may not exist yet.
       }
-      if (!pixels) {
+      if (!pixels || !weather) {
         if (!build) return
         const api = await import(pathToFileURL(js).href + '?' + revision) as typeof import('../src/pkg/gravity.js')
         api.initSync({module})
-        pixels = api.planet_rows(key, firstWidth, 0, firstWidth / 2)
-        if (pixels.length !== firstWidth ** 2 / 2 * grain) throw Error('Incomplete home planet chart')
+        pixels ??= api.planet_rows(key, firstWidth, 0, firstWidth / 2)
+        weather ??= api.planet_sky(key, weatherWidth, 0, weatherWidth / 2, 0)
+        if (pixels.length !== landBytes || weather.length !== skyBytes) throw Error('Incomplete home planet chart')
         try {
           mkdirSync(dir, {recursive:true})
-          for (const [name, data] of [[file, pixels], [book, JSON.stringify({revision, digest:digest(pixels)})]] as const) {
+          const record = JSON.stringify({revision, digest:digest(pixels), weather:digest(weather)})
+          for (const [name, data] of [[file, pixels], [sky, weather], [book, record]] as const) {
             const temp = name + '.' + randomUUID()
             writeFileSync(temp, data)
             renameSync(temp, name)
           }
         } catch {
-          // Read-only builds can still emit the asset.
+          // Read-only builds can still emit the assets.
         }
       }
-      const url = build
-        ? 'import.meta.ROLLUP_FILE_URL_' + this.emitFile({type:'asset', name:'globe.bin', source:pixels})
-        : JSON.stringify('/artifacts/globe/first.bin?v=' + revision)
-      return `export default {seed:${homeSeed},width:${firstWidth},url:${url}}`
+      const url = (name: string, source: Uint8Array, path: string) => build
+        ? 'import.meta.ROLLUP_FILE_URL_' + this.emitFile({type:'asset', name, source})
+        : JSON.stringify('/artifacts/globe/' + path + '?v=' + revision)
+      const relief = url('globe.bin', pixels, 'first.bin'), clouds = url('weather.bin', weather, 'weather.bin')
+      return `export default {seed:${homeSeed},width:${firstWidth},url:${relief},sky:{width:${weatherWidth},url:${clouds}}}`
     },
   }
 }
