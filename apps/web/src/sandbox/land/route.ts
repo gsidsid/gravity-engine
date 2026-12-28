@@ -102,7 +102,7 @@ export function nextContact(
   const [x,,z] = velocity
   const needs = (seconds: number, reach: number) => !held ||
     Math.max(Math.abs(east + seconds*x - held[0]), Math.abs(south + seconds*z - held[1])) > reach
-  let advance = threshold - 3, urgent = false
+  let advance = threshold - 3, horizon = delay, urgent = false
   // After a reset, a large change of course (over half a grid snap in one
   // step), or a worker more than three steps behind, keep the short lead.
   if (previous && threshold > 6 && step > 0 && step <= .12 &&
@@ -112,15 +112,22 @@ export function nextContact(
     const stride = rate*step
     // The outer 18% of the 128 m radius is feathered. Even on a full
     // stop, leave room for the worker to snap the centre by up to 2 m.
-    const ahead = Math.min(102, rate*delay, advance + stride)
     const edge = contactReach - 4
+    // At ordinary cruise, centre on the slower recent delivery plus half
+    // a frame. Limit the added distance to one recentering interval, and
+    // reserve three full steps for a reversal while the worker is busy.
+    const reserve = rate*Math.max(0, priorDelay - delay) + .5*stride
+    const centre = Math.min(102, rate*.12, rate*delay + Math.min(advance, reserve))
+    const room = stride <= threshold && centre + 3*stride <= edge
+    const ahead = room ? centre : Math.min(102, rate*delay, advance + stride)
     // A single quick reply after a stall is not proof of sustained service.
     if (rate*Math.max(delay, priorDelay) - ahead + stride <= edge) {
       advance = Math.max(advance, ahead)
-      // Waiting another frame would take the ship off this patch before
-      // its successor arrives. Keep just the one ordinary request in flight.
-      urgent = needs(delay + step, edge)
+      if (room && rate > 0) horizon = Math.max(delay, ahead / rate)
+      // With that room, budget both observed intervals before waiting
+      // another frame. Still keep only one request in flight.
+      urgent = needs(delay + step + (room ? priorDelay : 0), edge)
     }
   }
-  if (urgent || needs(0, threshold)) return contactTarget(east, south, velocity, threshold, delay, limit, advance)
+  if (urgent || needs(0, threshold)) return contactTarget(east, south, velocity, threshold, horizon, limit, advance)
 }

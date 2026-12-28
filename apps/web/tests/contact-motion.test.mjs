@@ -39,7 +39,7 @@ test('a late arrival during braking does not replace better contact under the sh
 function simulate(speed, ticks, turn, trial, threshold = 21) {
   let x = 0, z = 0, last, flight
   let focus = [0, 0], delay = 0, prior = 0
-  let covered = 0, centered = 0, uploads = 0, pulses = 0, run = 0
+  let covered = 0, centered = 0, uploads = 0, pulses = 0, run = 0, sent = 0
   for (let i = 0; i < 300; i++) {
     const phase = i % 60
     const rate = turn === 'brake' ? speed * Math.max(0, Math.min(1, (30 - phase) / 10))
@@ -49,7 +49,7 @@ function simulate(speed, ticks, turn, trial, threshold = 21) {
     if (i) { x += v[0] * dt; z += v[2] * dt }
     if (flight && flight.due === i) {
       prior = delay
-      delay = ticks * dt
+      delay = flight.duration * dt
       const accepted = usefulContact(flight.patch, x, z, trial ? focus : undefined, threshold)
       if (accepted) { focus = accepted; uploads++ }
       flight = undefined
@@ -58,7 +58,10 @@ function simulate(speed, ticks, turn, trial, threshold = 21) {
     if (!flight) {
       const at = trial ? nextContact(x, z, v, threshold, delay, 100000, focus, dt, last, prior)
         : distance > threshold ? contactTarget(x, z, v, threshold, delay, 100000) : undefined
-      if (at) flight = { patch: packet(at.map(snap)), due: i + ticks }
+      if (at) {
+        const duration = Array.isArray(ticks) ? ticks[sent++ % ticks.length] : ticks
+        flight = { patch: packet(at.map(snap)), due: i + duration, duration }
+      }
     }
     if (distance >= contactReach) focus = undefined
     if (focus) {
@@ -73,6 +76,22 @@ function simulate(speed, ticks, turn, trial, threshold = 21) {
   }
   return { covered, centered, uploads, pulses }
 }
+
+test('ordinary cruise keeps a patch through an eight-tick stall after two three-tick replies', () => {
+  // Observed forest flight. Repeat the actual worker cadence on a straight
+  // leg with a fixed height so no chart transition can hide a coverage gap.
+  const service = [
+    3,2,2,2,2,2,3,3,3,3,3,3,2,3,2,2,2,2,3,3,3,3,5,2,3,3,3,4,2,3,
+    3,2,5,2,3,4,2,4,3,2,2,4,2,3,3,8,4,4,3,3,3,2,2,2,2,2,3,2,2,2,
+    3,2,2,2,3,2,2,3,3,3,3,3,1,2,3,3,3,3,3,3,3,2,1,2,2,2,2,3,3,3,3,
+  ]
+  const before = simulate(535, service, 'straight', false)
+  const after = simulate(535, service, 'straight', true)
+  assert.equal(after.covered, 300)
+  assert.equal(after.pulses, 0)
+  assert.ok(after.centered > before.centered)
+  assert.ok(after.uploads <= before.uploads)
+})
 
 test('delayed turns, opposite banks and stops do not trade coverage for isolated frames', () => {
   for (const speed of [135, 535, 1070, 1605, 2140])
