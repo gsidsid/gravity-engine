@@ -183,8 +183,22 @@ export const deskTrim = String.raw`
               inside=mix(shell*1.17,steel*.563,crown*.52);
               inside+=steel*(.337*gloss+.276*rim*crown+.332*latch*faceOn);
               inside*=faceShade*(1.-.475*notch-.739*duct*slots*faceOn*crisp);
-              inside+=lamp*(.271*stripe*crown+.198*latch*index);
-              inside+=relay*.217*step(.0,-panelNormal.z)*(1.-notch);
+              // Front and top see the remote side of the instrument.
+              // A small recess for the removable filter, its shoulder,
+              // and a stamped inspection catch read even on high passes.
+              float panel=max(max(.137-padX,p.z-.116),p.z-padX+.057);
+              float port=1.-smoothstep(-aa,aa,panel);
+              float seam=1.-smoothstep(.004,.016+aa,abs(panel));
+              float lip=1.-smoothstep(.006,.019+aa,abs(panel-.026));
+              float crest=1.-smoothstep(.008,.021+aa,abs(localHit.z+.031));
+              float key=1.-smoothstep(.009,.024+aa,max(abs(localHit.x+.069*heading)-.064,p.z-.017));
+              float filterSlots=(.709+.291*crisp*slots)*port;
+              vec3 top=inside*(1.-.438*filterSlots-.349*seam)+steel*.231*lip;
+              top+=index*steel*.388*crest*port+(1.-index)*binding*.247*key;
+              top*=1.+.18*scuff*crisp;
+              inside=mix(inside,top,crown);
+              inside+=lamp*(.166*stripe*crown+.144*latch*index);
+              inside+=relay*.217*max(.0,-panelNormal.z)*(1.-notch);
             }else if(fixture==16){
               // Replaceable braking handle and smaller map holder.
               float grip=smoothstep(.019,.047,localHit.y+.038*index);

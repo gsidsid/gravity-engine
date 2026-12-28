@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {chromium} from '../../../apps/web/node_modules/playwright/index.mjs'
 import {library,root,Works} from '../terrace/load.mjs'
-const {carriage}=await library('../dispatch/rollingStock.ts')
+const {carriage,doors}=await library('../dispatch/rollingStock.ts')
 const {specify}=await library('letterpress/measure.ts')
 const read=p=>readFileSync(new URL(p,root),'utf8')
 const emit=read('light/port.ts'),plugin=read('port/finish.ts')
@@ -31,6 +31,23 @@ for(const pose of poses){
   const g=specify(new Works(),civic)
   carriage(g,civic==='ice',['cab','saloon','reverse'][role],true)
   const {idx,pos,uv}=g.g
+  if(key==='door'){
+    // Actual coach-door captures are from the reverse carriage. Convert
+    // the separately posed door from service.ts into that local frame.
+    // The two running cases shut, the stationary Frost case fully open.
+    assert.equal(role,2)
+    for(const hand of [-1,1]){
+      const door=new Works()
+      doors(door,civic==='ice',hand,true)
+      const n=pos.length/3,h=door.g
+      const open=civic==='ice'
+      for(let i=0;i<h.pos.length;i+=3){
+        pos.push(-h.pos[i]-(open?.176:0),h.pos[i+1],-h.pos[i+2]-(open?1.128*hand:0))
+      }
+      for(const x of h.uv)uv.push(x)
+      for(const id of h.idx)idx.push(n+id)
+    }
+  }
   const stream=[]
   let pane=0,word=0
   for(let k=0;k<idx.length;k+=3){
@@ -78,6 +95,7 @@ const results=await page.evaluate(({gate,cam,selected,where})=>{
   const vertex=`
     precision highp float;precision highp int;
     layout(location=0) in vec4 point;
+    layout(location=1) in float clipW;
     uniform mat4 world,instance,viewProjection,projection;
     uniform vec4 motorDemand;
     uniform float curvature;
@@ -88,7 +106,7 @@ const results=await page.evaluate(({gate,cam,selected,where})=>{
       worldPos.y-=dot(worldPos.xz,worldPos.xz)*curvature;
       gl_Position=viewProjection*worldPos;
       #ifdef REFERENCE
-        gl_Position=vec4(point.xyz,1.);
+        gl_Position=vec4(point.xyz,clipW);
       #endif
       raw=gl_Position;
       ${gate}
@@ -210,24 +228,36 @@ const results=await page.evaluate(({gate,cam,selected,where})=>{
   }
   const mul=(m,x,y,z)=>[0,1,2,3].map(i=>m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12])
   function oraclePoints(pose,data,m){
-    const result=new Float32Array(data.length)
+    // Keep W until clipping. A long rail car seen from the side can
+    // span both sides of the eye plane on the same skin triangle.
+    const result=new Float32Array(5*data.length/4)
     for(let j=0;j<data.length;j+=4){
       const place=mul(pose.m,...data.subarray(j,j+3))
       const q=mul(pose.w,...place)
       q[1]-=(q[0]*q[0]+q[2]*q[2])*.5/pose.r
       const [x,y,,w]=mul(pose.v,...q)
-      result.set([x/w,y/w,w>.0?m[10]*m[11]+m[14]/w:-2,data[j+3]],j)
+      result.set([x,y,m[10]*m[11]*w+m[14],data[j+3],w],5*j/4)
     }
     return result
   }
   const draw=(p,pose,m,data)=>{
     setup(p,pose,m)
+    const size=p===oracle?5:4
     gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW)
+    gl.vertexAttribPointer(0,4,gl.FLOAT,false,4*size,0)
+    if(size===5){
+      gl.enableVertexAttribArray(1)
+      gl.vertexAttribPointer(1,1,gl.FLOAT,false,20,16)
+    }
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.clearColor(0,0,0,0)
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
-    gl.drawArrays(gl.TRIANGLES,0,data.length/4)
+    gl.drawArrays(gl.TRIANGLES,0,data.length/size)
+    if(size===5){
+      gl.disableVertexAttribArray(1)
+      gl.vertexAttribPointer(0,4,gl.FLOAT,false,16,0)
+    }
     const b=new Uint8Array(W*H*4)
     gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,b)
     fail(gl.getError()===0,'mask readback')
@@ -276,7 +306,7 @@ console.table(results.pixels)
 if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(results.png,'base64'))
 for(const x of results.summary){
   assert(x.n>30&&x.relative<1.5e-7)
-  if(x.frame==='cab')assert(x.glass>3000)
+  if(x.frame==='cab'||x.frame==='door')assert(x.glass>3000)
   if(x.frame==='glass')assert(x.glyphs>40)
   assert(x.current<=Math.max(4,.0007*(x.glass+x.glyphs)),'residual occultation '+JSON.stringify(x))
 }

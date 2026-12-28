@@ -1,4 +1,4 @@
-name: Capital kerbclinic study
+name: Capital kerbprojection study
 on:
   workflow_dispatch:
 permissions:
@@ -38,26 +38,39 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sign
+      - name: Depth
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: Case
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/railClip.mjs depth.png 2>&1|tee depth.txt
+      - name: Relay
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/stalls.mjs 2>&1|tee stalls.txt
-      - name: Relief
+          node tools/capital/dispatch/relay.mjs 2>&1|tee relay.txt
+      - name: Desk
         if: success() || failure()
         shell: bash
         run: |
-          SHEET=1 node tools/capital/dispatch/relief.mjs 2>&1 |tee relief.txt
+          node tools/capital/dispatch/desk.mjs desk.jpg 2>&1|tee desk.txt
+      - name: Verify
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
+      - name: Fit
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/trunkfit.mjs 2>&1|tee trunkfit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbclinic
+          name: kerbprojection
           retention-days: 2
           path: |
             *.txt
+            *.jpg
             *.png
+            depth.png
