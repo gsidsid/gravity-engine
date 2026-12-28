@@ -25,7 +25,7 @@ export function publicSurfaces(pads:LocalPad[],edge:number,n:number):Volume[]{
   const rows=[
     interval(l,r,edge-85,edge,y-35,y+.18),
     interval(l,r,edge-85,edge,y+4.93,y+50),
-    interval(l,r,edge-85,edge-42.9,y,y+6),
+    interval(l,r,edge-85,edge-42.68,y,y+6),
     interval(l,l+21,edge-44,edge-10,y,y+6),
     interval(r-21,r,edge-44,edge-10,y,y+6),
   ]
@@ -154,7 +154,7 @@ export function concourse(d:Yard,pads:LocalPad[],edge:number,span:number){
   const {x,y}=pads[1],width=span-12
   const end=width*.5
   // An actual service mezzanine above a two-storey public room.
-  pad(d,x,edge-44.25,width,68.5,y+17.44,y+28,8.53,d.spine,1.26)
+  pad(d,x,edge-44.503,width,68.52,y+17.44,y+28,8.53,d.spine,1.26)
   pad(d,x,edge-63.91,width-.84,29.18,y-.94,y+18.71,5.62,d.service)
   for(const s of sides)d.box(d.spine,x+s*(end-5.092),y+8.41,edge-35.53,9.62,19.14,43.38,.88)
   let a=x-end+8.95

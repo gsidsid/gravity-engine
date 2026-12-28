@@ -1,16 +1,12 @@
-import type { CityAsset } from '../../asset'
 import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { label } from '../../../port/legends'
 import { intake, jamb, legend, pad, slab, weld } from '../../fabric/armour'
-import { furniture } from '../../furniture'
-import { kiosks } from '../../foundry/kiosks'
 import { board, lift, wayfinding } from '../../interline/portalFixtures'
-import { stationFrame } from '../expressway'
 import { stationNumber } from '../rangespan/joinery'
 import { inland } from '../reveal'
 import { paint } from '../sill'
-import type { LocalPad } from './locations'
+import { roomOffset, type LocalPad } from './locations'
 
 const track=metal.turned(0x939b99)
 const chalk=metal.ceramic(0xc7c5b8)
@@ -21,17 +17,6 @@ const focus=metal.optic(0xf3c88a)
 const tread=metal.grate(0x34393e)
 const aid=metal.enamel(0x973328)
 const gold=metal.stripe(0xc9ab68)
-
-// Reset round-stock origins as well as vertices. A floor-mounted
-// catalogue assembly has its own metre frame inside the larger drawing.
-function seat(d:Yard,item:CityAsset,x:number,y:number,z:number){
-  const t=d.t,start=t.rounds.length
-  item.draw(stationFrame(d.g,x,y,z),d.theme,d.fine)
-  for(let i=start;i<t.rounds.length;i++){
-    const p=t.rounds[i].at
-    t.rounds[i].at=[p[0]+x,p[1]+y,p[2]+z]
-  }
-}
 
 function firePoint(d:Yard,x:number,y:number,z:number){
   const {mid,fine,t,box}=d
@@ -94,7 +79,7 @@ function doorBack(d:Yard,p:LocalPad,edge:number,i:number){
   const q=inland(d,p.x,edge-14.89),y=p.y
   const {mid,box}=q
   for(const s of sides){
-    box(d.lip,s*7.948,y+5.81,.456,2.216,11.747,1.237,.247)
+    box(d.lip,s*7.948,y+5.81,.456,2.122,11.747,1.237,.247)
     box(ink,s*7.46,y+3.73,1.052,.628,7.555,.697)
     box(guide,s*7.413,y+3.67,1.423,.146,6.653,.176)
     if(mid){
@@ -105,7 +90,10 @@ function doorBack(d:Yard,p:LocalPad,edge:number,i:number){
   }
   box(d.hull,0,y+9.076,.34,18.619,3.477,1.919,.284)
   board(q,'STAND '+p.id,0,y+9.01,1.409,15.436,2.057)
-  if(mid)stationNumber(q,i+1,-11.84,y+7.151,.16,3.367)
+  if(mid){
+    q.box(ink,-11.84,y+7.151,.081,5.371,4.621,.323,.115)
+    stationNumber(q,i+1,-11.84,y+7.151,.16,3.367)
+  }
   // Side blades are readable along the concourse in both directions.
   for(const s of sides){
     const x=p.x+s*17.7
@@ -163,14 +151,7 @@ export function gateRooms(d:Yard,pads:LocalPad[],edge:number){
       d.box(d.lip,q,y+5.03,z+1.642,7.251,.143,.153)
     }
     board(d,s<0?'CLEAN BAY':'BAG REPAIR',a,y+10.703,z+.769,18.126,1.883)
-    const v=edge-44.585
-    d.box(tread,a,y+.057,v,22.618,.056,4.096)
-    if(d.mid){
-      seat(d,kiosks[s<0?1:0],a,y+.085,v)
-      for(const hand of sides)seat(d,furniture[0],a+hand*6.828,y+.085,v)
-    }else{
-      d.box(d.hull,a,y+1.261,v,2.448,2.42,1.917,.235)
-      for(const hand of sides)d.box(d.lip,a+hand*6.828,y+.526,v,1.102,.919,.841,.128)
-    }
+    const v=edge-roomOffset
+    d.box(tread,a,y+.057,v,22.618,.056,3.799)
   }
 }

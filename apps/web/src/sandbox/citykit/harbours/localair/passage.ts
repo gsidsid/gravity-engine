@@ -132,6 +132,10 @@ function walkway(d:Yard,p:LocalPad,start:number,front:number,index:number){
   const colour=p.occupied ? boarding : arrivals
   d.g.heatedFloor(()=>{
     d.box(threshold,x,y-.32,a,18.92,.64,len)
+    // The apron wear plate starts with a 183 mm bevel. Bridge the
+    // full bevel with a heated expansion joint seated on both slabs.
+    d.box(weld,x,y-.085,front+.129,18.46,.208,.326)
+    d.box(mat,x,y+.009,front+.119,18.21,.058,.119)
     paint(d,d.dry?seam:mat,x,y+.023,a,5.928,len-.082)
     paint(d,drain,x,y+.029,a,.286,len-.11)
     for(const s of sides) {

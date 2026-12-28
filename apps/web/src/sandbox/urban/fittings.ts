@@ -1,4 +1,5 @@
 import { entrance } from '../citykit/transfers'
+import { boardingFixtures } from '../citykit/harbours/localair/locations'
 import { streetEntrance } from '../citykit/mobility/interchanges'
 import { reserves } from '../citykit/mobility/survey'
 import { forecourt } from '../citykit/layers/forecourt'
@@ -567,6 +568,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
   const kit = inventory(theme)
   const catalogue = new Map<number, Seat[]>()
   const available: Visible[] = []
+  const hall = city.gate ? boardingFixtures(theme) : []
   const remote = new Map<Piece, Prototype>()
   for (const p of [kit.lighting, kit.lobby, ...kit.shelters, ...kit.flags]) {
     if (p.far) remote.set(p, streets.part('civic silhouette ' + p.id, p.far))
@@ -612,7 +614,20 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
     }
     return seats
   }
-  function draw() {
+  function draw(eye?: Eye) {
+    // The elevated terminal is not part of any ward. Use its bearings
+    // but let the same distance, instancing and inspection limits apply.
+    if (eye && city.gate) {
+      const [x, z, y, , c, s] = city.gate
+      for (const q of hall) {
+        const p = kit.entries.get(q.id)
+        if (!p) continue
+        const a = x + q.x * c + q.z * s, b = z - q.x * s + q.z * c, h = y + q.y
+        const d = Math.hypot(a - eye.x, b - eye.z, h - eye.y + p.height * .5)
+        if (d <= p.radius && streets.visible(a, h + p.height * .5, b, Math.max(p.width, p.height, p.depth)))
+          available.push({ x:a, y:h, z:b, c, s, d, p })
+      }
+    }
     available.sort((a, b) => a.d - b.d)
     let budget = 265000,
       hardware = 96000

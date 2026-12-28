@@ -46,7 +46,7 @@ function boarding(m: Metro, x: number, s: number) {
   cover(m,m.skin,at(0,4.161,2.494),2.384,.274,.299,.076)
   t.box(steel,at(0,4.109,2.637),[1.892,.11,.055])
   t.box(m.lamp,at(0,4.103,2.664),[1.773,.041,.033])
-  plate(m,label.door,at(-s*.524,1.951,2.637),.508,.126,.074,[s,0,0])
+  plate(m,label.warning,at(-s*.524,1.951,2.637),.508,.126,.074,[s,0,0])
   if (!mid) return
   plate(m,label.release,at(s*.524,1.95,2.637),.493,.121,.041,[s,0,0])
   // Anti-slip inserts stay below the tread datum of the surveyed sill.
@@ -131,7 +131,7 @@ function body(m: Metro) {
     for (const q of hands) {
       const x=q*7.972
       cover(m,coal,[x,1.839,s*2.438],1.368,0.317,0.091,0.061)
-      plate(m,cab && q>0 ? label.interlock : label.transit,[x,1.843,s*2.49],1.075,0.246,0.24,[s,0,0])
+      plate(m,cab && q>0 ? label.interlock : label.identity,[x,1.843,s*2.49],1.075,0.246,0.24,[s,0,0])
       if (!mid) continue
       t.box(steel,[q*9.732,3.008,s*2.317],[0.089,2.064,0.281],fine?.024:0)
       for (const y of [2.066,3.98])
@@ -194,7 +194,7 @@ function drivingEnd(m: Metro) {
   cover(m,steel,[(face+10.146)*.5,4.141,0],4.263,.371,face-10.146,.112,true)
   cover(m,m.skin,[face-.046,4.32,0],4.047,.117,.217,.038,true)
   cover(m,boot,[face,4.114,0],2.711,.252,.083,.056,true)
-  plate(m,label.transit,[face+.053,4.111,0],.894,.184,.64,[0,0,-1])
+  plate(m,label.identity,[face+.053,4.111,0],.894,.184,.64,[0,0,-1])
   for (const s of hands) {
     const z=s*1.584
     t.box(m.lamp,[face+.041,4.119,s*.92],[.032,.066,.731])

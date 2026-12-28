@@ -311,7 +311,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       const w=wards[i],end=w[8]+w[9],plaza=plazas.at.get(w)
       for(let j=w[8];j<end;j++)if(!plaza||!retired(plaza,j))horizon[templates[j]]?.set(j,true)
     })
-    streetLife.draw()
+    streetLife.draw(eye)
     signs.draw()
     for(const sector of vicinity){
       lower.draw(sector.galleries,eye,sector.whole)

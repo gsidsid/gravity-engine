@@ -1,4 +1,4 @@
-name: Capital conveyors study
+name: Capital airlobbies study
 on:
   workflow_dispatch:
 permissions:
@@ -80,10 +80,16 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: AirGates
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          STRICT=0 node tools/capital/dispatch/airgates.mjs "$name" >airgates.txt 2>&1;tail -3 airgates.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: conveyors-${{ matrix.mission }}
+          name: airlobbies-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
