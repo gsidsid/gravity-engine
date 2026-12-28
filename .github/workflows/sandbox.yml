@@ -1,4 +1,4 @@
-name: Capital kerbcontact study
+name: Capital kerbfilament study
 on:
   workflow_dispatch:
 permissions:
@@ -44,10 +44,15 @@ jobs:
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
           for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/closeRead.mjs 2>&1|tee print-$THEME.txt;done
+      - name: Fixtures
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcontact
+          name: kerbfilament
           retention-days: 2
           path: |
             *.txt
