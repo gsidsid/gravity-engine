@@ -53,7 +53,7 @@ export function flightArc() {
     }
     return Infinity
   }
-  return { follow, entry, get drop() { return drop } }
+  return { follow, entry, get rate() { return rate }, get drop() { return drop } }
 }
 
 /** The 257 × 257 contact window spans 128 m on each side. Its outer
