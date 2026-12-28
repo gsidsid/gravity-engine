@@ -33,7 +33,7 @@ export function coachbody(car:Car,id:number){
   const b={...car,ink,accent,sill:id===12?.261:car.sill}
   monocoque(b,frame)
   coachPanels(b,id)
-  salon(b)
+  if(id!==11||b.theme!=='alpine')salon(b)
   lining(b,id)
   if(id===10)wheels(b)
   else roadWheels(b,id===12)

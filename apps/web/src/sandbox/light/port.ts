@@ -413,7 +413,17 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
             bool fixedCap=stock==64&&fitted.x>109.5&&fitted.x<112.5;
             roadBody=roadBody&&(stock<=64||stock==72)&&!fixedCap;
           #endif
+          vec3 paintBeforeFilm=albedo;
           float deposits=cityCoat(lot,lumenP,n,pitch,roadBody,albedo,rough,metal,ao);
+          if(motorLights.x>3.5){
+            // Preserve the launch lacquer. Keep the
+            // fine manufactured grain and gloss in roadPress below.
+            #if defined(PORT_FACE) && defined(DIFFUSE)
+            if(fitted.x>109.5&&fitted.x<112.5||!roadBody)
+              albedo=mix(paintBeforeFilm,albedo,.075);
+            #endif
+            deposits*=.075;
+          }
           #if defined(PORT_FACE) && defined(DIFFUSE)
             if(stock>=64&&stock<=73&&stock!=70&&stock!=71&&vDiffuseUV.y<0.)
               roadPress(lot,lumenP,n,pitch,stock,deposits,fitted.xw,albedo,bump,rough,metal,ao);
@@ -486,6 +496,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   if(deiced&&kindOut==1.)kindOut=${heatedFloorKind}.;
   // Vehicles are many copies of one mesh that report no motion of their own.
   #ifdef MOTOR_TRACTION
+    // A presentation car occupies a climate-controlled display stage.
+    // This combination is unused on the road. Preserve the glass's final
+    // roughness and Fresnel response without another material or draw.
+    if(motorLights.x>3.5&&motorLights.y<0.)kindOut=${heatedFloorKind}.;
     lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);
   #else
     // A moving train has no motorPhase. Its windshield still needs the

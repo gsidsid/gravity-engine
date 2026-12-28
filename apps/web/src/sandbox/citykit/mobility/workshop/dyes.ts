@@ -29,7 +29,7 @@ export function registerDye(g:Works,id:number){
   if(!batch)return
   const lead=batch[0]
   const r=(lead>>>16)/255,green=((lead>>>8)&255)/255,b=(lead&255)/255
-  const {tint}=g.g.content()
+  const {tint,uv}=g.g.content()
   const wheels=g.uniforms.filter(([,,k])=>k< -23.5&&k> -43)
   const previous=g.chartStock
   g.chartStock=(points,face)=>{
@@ -38,6 +38,11 @@ export function registerDye(g:Works,id:number){
     for(let j=0;j<face.length;j+=4){
       while(next<wheels.length&&j>=4*wheels[next][1])next++
       if(next<wheels.length&&j>=4*wheels[next][0])continue
+      // The laminate already encodes the running chassis in U. A
+      // separate aperture register lets bodies with the same wheelbase
+      // carry different jambs. It never changes the glass UV or stock.
+      const u=Math.abs(uv[j/2]),v=uv[j/2+1]
+      if(v< -9.95&&v> -11.95&&u>.25&&u<.5&&face[j+1]===0)face[j+1]=id
       if(face[j]!==0)continue
       // The passenger chassis also serves the taxi and estate. Mark
       // ceramic heater caps separately so their ivory enamel never
@@ -67,3 +72,4 @@ export const coachDye=String.raw`
   }
 #endif
 `
+

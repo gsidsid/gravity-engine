@@ -97,9 +97,9 @@ function* batch(
     phase[i+2]=roadDye(id,number,car.showroom===true)
     demand[i]=track
     demand[i+1]=0
-    // Traffic signal is signed and at most one. Three opens the parked
-    // lighting circuit without spending an extra per-instance attribute.
-    demand[i+2]=3
+    // Signed signals occupy [-1,1]. Both parked values extinguish the
+    // running lights. Only vehicles seated inside the showroom are dry.
+    demand[i+2]=car.showroom?4:3
     demand[i+3]=roadDemand(lot,number,0)
     standing++
   }
