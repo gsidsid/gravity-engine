@@ -1,6 +1,8 @@
 import {landingPending} from '../renderer/landing'
 import {tileWarm} from '../renderer/tileWarm'
 import {launchFence} from './launch'
+import {preflight} from './preflight'
+import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
 import {chartPresentation,supportsLighting} from '../presentation'
@@ -58,6 +60,7 @@ import {calm} from './reader'
 import {bindNavigation,navigation,smooth,updateFlightCamera,type Band,type Camera} from './navigation'
 import {trackside} from './trackside'
 import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
+import {orbitArc} from './orbitalZoom'
 import {trajectory,type Cue} from './trajectory'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
@@ -149,7 +152,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    movement.speed=settled?1/(1-inertia):1
  }
  const host=canvas.parentElement!
- const route=navigation()
+ const route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
  const ribbon=trajectory(document.querySelector<HTMLCanvasElement>('#wake')??document.createElement('canvas'))
  const sun=new DirectionalLight('Sun',new V(-.63,-.54,.62),scene)
@@ -274,7 +277,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }[view]
    const [alpha,beta,radius,fov,roll]=lens
    exterior={alpha,beta,radius,roll,fov}
-   if(forceFocus){globe=mapLens();aimed=false}
+   if(forceFocus){globe=mapLens();aimed=false;arc.reset()}
    mapInput=route.band==='orbit'&&view!=='hangar'&&view!=='entry'
    enter(mapInput?globe:exterior)
    camera.bank=roll
@@ -299,9 +302,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
- const restored=()=>{launch.reset();ready=false;forceFocus=true}
+ const restored=()=>{launch.reset();preflightDraw.reset();ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
- let touched=NaN,rested=0,lastPreparation=-Infinity,hiddenTurns=0
+ const clock=localTime()
+ const preflightDraw=preflight()
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
   if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost())return
@@ -316,7 +320,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   settle()
-  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches)
+  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
@@ -331,7 +335,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-  if(t!==touched){touched=t;rested=0}else if(air?.landed||downed(sample))rested+=dt
+  const animated=clock.read(t,dt,!!air?.landed||downed(sample),inFlight&&ready)
   if(running||hangar&&!still.matches)elapsed+=dt
   const site=sample.setup.mission==='landing'
   const surface=surfaces.set(sample),world=surface?.world
@@ -351,9 +355,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        active.alpha=camera.alpha
        active.beta=clamp(camera.beta,.025,Math.PI-.025)
      }
-     if(map&&!aimed){
+     // Pick the target before interpolation begins. Waiting for the
+     // input band to change re-aimed a lens already most of the way there.
+     if(!aimed&&route.wantsMap){
        globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed),craft.state.time_s))
-       aimed=true;enter(globe)
+       aimed=true
+       if(mapInput)enter(globe)
      }
      if(mapInput!==map){
        mapInput=map
@@ -411,7 +418,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const amongRings=sample.setup.mission==='rings'
   // Low over the ring, so that the planet stands over it.
   if(amongRings)track={...track,beta:Math.min(track.beta+.31,3)}
-  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined)
+  const lens=dolly(level,track,globe,horizon,pose,altitude,clearance+foot,stationView?offset:V.Zero(),w/h,!!sample.systems?.active&&sample.systems.switches.level&&!ctrl.steering,landBehind,amongRings?outOfRings:undefined,arc)
   // Fixed viewpoints for picture tests, in metres from the ship.
   const fixed=import.meta.env.DEV?(window as {__lens?:{eye:Triple,at:Triple,fov?:number,/** The sky and the planet follow the eye, too. */aloft?:boolean}}).__lens:undefined
   if(fixed){
@@ -424,10 +431,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     lens.view={nose,roof:V.Cross(right,nose),eye};lens.fov=fixed.fov??.8
   }
   const following=roadside.apply(lens,exterior,surface?.fleet,seat,
-     altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
+     altitude+foot,animated,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   // Prepare and retire ground on opposite sides of the overlap. At the
   // old 7.5 km boundary a single frame replaced the entire visible world.
-  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})
+  const land=handover({height:altitude,range:lens.range,standing:inFlight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})
   const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
@@ -551,7 +558,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const eye=V.TransformCoordinates(V.Zero(),camera.getWorldMatrix())
   const center=inFlight?lens.center:new V(0,-1-altitude/RADIUS,0).subtract(eye.scale(1/RADIUS))
   const phi=lab?entry?.angle??0:Math.atan2(craft.state.position_m[1],craft.state.position_m[0])
-  const time=lab?entry?.time??0:t+rested
+  const time=lab?entry?.time??0:animated
   const light=hangar?0:lab?1:mixed*mixed*(3-2*mixed)
   const night=nightWatch&&sample.setup.noon===undefined&&world?.port&&inFlight&&!lab&&!hangar
   const sunDir=night?new V(.591,-.273,-.779).normalize():daylight(horizon,lab||hangar?undefined:world,light,craft.state.time_s)
@@ -575,7 +582,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   // atmosphere. Keep one program and reach vacuum through its density.
   scene.fogMode=Scene.FOGMODE_EXP2
   scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated)
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt)
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
@@ -594,39 +601,25 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     c.set(c.r+(.045-c.r)*dark,c.g+(.079-c.g)*dark,c.b+(.118-c.b)*dark)
     d.set(d.r+(.38-d.r)*dark,d.g+(.51-d.g)*dark,d.b+(.76-d.b)*dark)
   }
-  // Longitude below the ship.
-  const meridian=phi-time*spin
+  // Inertial position and spin must use the same instant, including at rest.
+  const meridian=phi-(lab?time:t)*spin
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   groundReady=!!planetScene?.ready
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined,land.reach,route.wantsMap)
   const preparing=canvas.dataset.launch==='preparing'
-  if(preparing&&launch.pending()){
-    // Keep worker queues and residency advancing without stacking up
-    // expensive full-screen commands behind the last hidden draw.
-    if(planetScene&&!planetScene.whole){
-      planetScene.assemble()
-      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
-    }
-    return
-  }
-  if(preparing&&flight&&low&&planetScene&&!planetScene.whole){
-    // The initial panel is opaque. Service the camera, streaming queues
-    // and shader compiler on every turn, without shading hundreds of
-    // invisible full-screen images while geometry is being assembled.
-    // A settlement already shown to the hidden camera is expensive to
-    // shade. Spend those turns on the next neighbourhood and its BVHs.
-    const interval=world?.port?(planetScene.litPort?224:128):65
-    // A slow first-use draw can consume the entire interval by itself.
-    // Still give the builder three turns without another frame submission.
-    const service=world?.port&&lastPreparation>=0&&++hiddenTurns<4
-    if(service||now-lastPreparation<interval){
-      planetScene.assemble()
-      if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+  if(preparing){
+    // The fence always wins. Once assembled, never throttle the turns that
+    // warm the real lighting history, contact shaders and reflection passes.
+    const assembling=planetScene&&!planetScene.whole
+    if(launch.pending()||assembling&&flight&&low&&
+       !preflightDraw.draw(now,!!world?.port,!!planetScene.litPort,rehearsed)){
+      if(assembling){
+        planetScene.assemble()
+        if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+      }
       return
     }
-    lastPreparation=now
-    hiddenTurns=0
   }
   const toGlass=seated&&level<=1.345
   const localMap=flight&&band==='maneuver'&&!!ctrl.local
@@ -852,17 +845,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  return {
   get targetBand(){return route.targetBand},
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
+  canReuse(setup:Tick['setup']){return surfaces.canReuse(setup,sample?.setup)},
   observe(t:Tick,restart=false){
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      launch.reset();ready=false;canvas.dataset.state='loading'
+      launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
-        // A deliberate jump owns a new first picture, even within the same
-        // climate. Never release its survey just because an old one is ready.
-        if(sample&&(!sameChart(t.setup.place,sample.setup.place)||
-          !sameChart(t.setup.startPlace,sample.setup.startPlace)))surfaces.dispose()
-        canvas.dataset.launch='preparing';groundReady=false;rested=0
+        surfaces.restart(t,sample?.setup)
+        canvas.dataset.launch='preparing';groundReady=false
       }
       forceFocus=true;lumen?.cut();glass?.cut()
     }

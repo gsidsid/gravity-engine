@@ -1,0 +1,197 @@
+// Exercise the actual final resolve on signed RGBA16F history, without a game,
+// server or art pack. Run node scripts/history-shore.mjs from apps/web.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { chromium } from 'playwright'
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    const parent = context.parentURL
+    if (parent?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+      if (/^\.\.?\//.test(name) && !/\.(ts|js)$/.test(name))
+        name += existsSync(new URL(name + '.ts', parent)) ? '.ts' : '/index.ts'
+    }
+    return next(name, context)
+  },
+})
+const { resolveShader } = await import('../src/sandbox/light/passes.ts').finally(() => hooks.deregister())
+
+function probe(source) {
+  const gl = document.createElement('canvas').getContext('webgl2', { antialias: false })
+  if (!gl?.getExtension('EXT_color_buffer_float')) throw Error('Requires float render targets')
+  const program = gl.createProgram()
+  function attach(type, code) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, '#version 300 es\n' + code)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+    gl.attachShader(program, shader)
+  }
+  attach(gl.VERTEX_SHADER, `out vec2 vUV;
+    void main() {
+      vUV = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      gl_Position = vec4(vUV * 2. - 1., 0., 1.);
+    }`)
+  attach(gl.FRAGMENT_SHADER, source)
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+  gl.useProgram(program)
+  const u = name => gl.getUniformLocation(program, name)
+  const groups = [
+    // The sign distinguishes a moving hull from the ground. Sky has no depth.
+    ['shore', 5, 16, 95], ['wet snow', 4, 64, 0], ['leaves', 3, 24, 96],
+    ['hull', 8, -16, 16], ['sky', 0, 0, 35],
+  ]
+  const edges = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
+  const size = 8, width = size * edges.length, height = size * groups.length
+  const near = .125, far = 8192
+  const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  gl.uniformMatrix4fv(u('observer'), false, one)
+  gl.uniform2f(u('clip'), near, far)
+  gl.uniform2f(u('target'), width, height)
+  gl.uniform1f(u('gale'), 5)
+  const target = gl.TEXTURE_2D
+  const textures = Array.from({ length: 5 }, () => gl.createTexture())
+  function texture(index, name, w, h, format, pixels) {
+    gl.activeTexture(gl.TEXTURE0 + index)
+    gl.bindTexture(target, textures[index])
+    const filter = name === 'past' ? gl.LINEAR : gl.NEAREST
+    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter)
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter)
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(target, 0, format, w, h, 0, format === gl.R32F ? gl.RED : gl.RGBA,
+      format === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, pixels)
+    if (name) gl.uniform1i(u(name), index)
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer())
+  texture(4, '', width, height, gl.RGBA16F, null)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, textures[4], 0)
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete image')
+  gl.viewport(0, 0, width, height)
+
+  // Each 8x8 patch has a distinct edge orientation and material. Both
+  // histories have the same depth and centre colour. Change ONLY the
+  // old light beyond the edge. The current view is identical in every pair.
+  function grid(n, set) {
+    for (let y = 0; y < groups.length * n; y++) for (let x = 0; x < edges.length * n; x++) {
+      const [dx, dy] = edges[Math.floor(x / n)]
+      set(y * edges.length * n + x, groups[Math.floor(y / n)],
+        dx * (x % n - n / 2) + dy * (y % n - n / 2), Math.abs(dx) + Math.abs(dy))
+    }
+  }
+  function current(n, oldGlint) {
+    const w = edges.length * n, h = groups.length * n
+    const lit = new Float32Array(w * h * 4), depth = new Float32Array(w * h), meta = new Uint8Array(lit.length)
+    grid(n, (p, [, code, z, other], side, reach) => {
+      // One prior frame actually drawn by the resolve. Account for its
+      // 3x3 nearest-depth dilation, so the centre keeps its own tag and
+      // light. The moving glint can affect only the other surface.
+      const past = oldGlint !== undefined
+      const across = past && side > (z ? -reach : reach)
+      const metres = across ? (z < 0 ? 48 : other) : Math.abs(z)
+      const bright = past ? oldGlint && side > reach : side > 0
+      lit.set(bright ? (past ? [12, 10, 8, 1] : [.88, .67, .6, 1]) : [.16, .19, .23, 1], 4 * p)
+      meta[4 * p + 3] = across ? 5 : code
+      depth[p] = metres ? (1 - near / metres) / (1 - near / far) : 1
+    })
+    gl.uniform2f(u('full'), w, h)
+    texture(0, 'lit', w, h, gl.RGBA16F, lit)
+    texture(1, 'depthMap', w, h, gl.R32F, depth)
+    texture(2, 'surfaceMeta', w, h, gl.RGBA8, meta)
+  }
+  function resolve(pixels) {
+    texture(3, 'past', width, height, gl.RGBA16F, pixels)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    const out = new Float32Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, out)
+    if (gl.getError() || !out.every(Number.isFinite)) throw Error('Invalid resolve')
+    return out
+  }
+  gl.uniform1f(u('age'), 0)
+  gl.uniform4f(u('lens'), 1, 1, 0, 0)
+  const first = [false, true].map(glint => {
+    current(size, glint)
+    return resolve(null)
+  })
+  function draw(mode, bright) {
+    if (mode === 'two frames') return resolve(first[Number(bright)])
+    const pixels = new Float32Array(width * height * 4)
+    grid(size, (p, [, , here, other], side) => {
+      const across = side > 0
+      let z = here
+      if (mode === 'wrong centre' || (mode === 'foreign' && across)) z = other
+      // A continuous plane at a grazing angle, 25 pixels from its horizon.
+      if (mode === 'slope') z *= 25 / (25 + side)
+      if (mode === 'parallel' && p % size > size / 2) z = other
+      pixels.set(across && bright ? [2.2, 1.9, 1.4, z] : [.16, .19, .23, z], 4 * p)
+    })
+    return resolve(pixels)
+  }
+  const report = {}
+  for (const n of [size, 6]) {
+    current(n)
+    for (const [sx, sy, jx, jy, zoom = 1] of [
+      [.42, 0, 0, 0], [0, -.35, -.25, .17], [-.2, .39, .31, -.42], [.37, .48, -.18, -.31],
+      [.03, .29, .17, -.05], [.07, -.15, -.1, .08, 1.01], [0, 0, .125, -.25],
+    ]) {
+      const before = [zoom, 0, 0, 0, 0, zoom, 0, 0, -2 * sx / width, -2 * sy / height, -1, -1, 0, 0, 0, 0]
+      gl.uniformMatrix4fv(u('siteBefore'), false, before)
+      gl.uniformMatrix4fv(u('shipBefore'), false, before)
+      gl.uniform4f(u('lens'), 1, 1, -2 * jx / (n * edges.length), -2 * jy / (n * groups.length))
+      gl.uniform2f(u('jitter'), jx, jy)
+      const moving = !!(sx || sy)
+      gl.uniform1f(u('moving'), Number(moving))
+      const modes = moving ? ['foreign', 'same layer', 'slope', 'wrong centre', 'reset', 'two frames'] : ['still']
+      if (sx === 0 && sy !== 0) modes.push('parallel')
+      for (const mode of modes) {
+        gl.uniform1f(u('age'), mode === 'reset' ? 0 : mode === 'two frames' ? 1 : 8)
+        const a = mode === 'parallel' ? draw('same layer', true) : draw(mode, false)
+        const b = draw(mode, true)
+        const out = report[mode] ??= { count: 0, changed: 0, peak: 0, bySurface: {}, rgb: [] }
+        for (const [i, [name, , z]] of groups.entries()) for (let j = 0; j < edges.length; j++) {
+          const p = 4 * ((i * size + size / 2) * width + j * size + size / 2)
+          if (a[p + 3] !== z || b[p + 3] !== z) throw Error('Incorrect signed depth for ' + name)
+          if (mode === 'two frames' && (first[0][p + 3] !== z ||
+            [0, 1, 2, 3].some(c => first[0][p + c] !== first[1][p + c])))
+            throw Error('The first frame did not isolate ' + name)
+          const delta = Math.max(...[0, 1, 2].map(c => Math.abs(a[p + c] - b[p + c])))
+          out.rgb.push(...a.subarray(p, p + 3), ...b.subarray(p, p + 3))
+          out.count++
+          out.changed += Number(delta > .001)
+          out.peak = Math.max(out.peak, delta)
+          out.bySurface[name] = Math.max(out.bySurface[name] ?? 0, delta)
+        }
+      }
+    }
+  }
+  return report
+}
+
+const browser = await chromium.launch({
+  channel: process.env.GRAVITY_BROWSER,
+  args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 96, height: 64 } })
+  const result = await page.evaluate(probe, resolveShader)
+  for (const row of Object.values(result)) {
+    row.hash = createHash('sha256').update(new Float32Array(row.rgb)).digest('hex')
+    delete row.rgb
+  }
+  console.log(JSON.stringify(result, null, 2))
+  assert.equal(result.reset.changed, 0)
+  assert.equal(result.still.changed, 0)
+  assert.equal(result['wrong centre'].changed, 0)
+  assert(result['same layer'].peak > .05, 'A valid moving glint lost its history')
+  assert.equal(result.slope.hash, result['same layer'].hash, 'A grazing surface lost useful history')
+  assert.equal(result.parallel.changed, 0, 'Motion along an edge lost valid interpolation')
+  assert.equal(result.foreign.changed, 0, 'A reflection from a different depth leaked into the next frame')
+  assert.equal(result['two frames'].changed, 0, 'Previous-frame glint contaminated a moving silhouette')
+} finally {
+  await browser.close()
+}

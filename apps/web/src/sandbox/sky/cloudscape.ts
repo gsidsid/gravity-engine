@@ -251,12 +251,44 @@ float densityAt(vec3 q,float h,vec3 g,float lod,float t){
   return clamp(d*mix(5.5,3.2,smoothstep(1.,12.,t))*mix(.2,1.5,cloudLook.x),0.,1.);
 }
 float lobeOf(float c,float g){return (1.-g*g)*pow(1.+g*g-2.*g*c,-1.5);}
-// Where the ray crosses a height, on a round world.
+// Along a ray the height above a round world is y + e*t + a*t*t.
+// On the rising side of the ray, avoid subtracting nearly equal
+// numbers when looking down from the roof of a bank.
+float rising(float rise,float e,float a){
+  float s=sqrt(max(0.,e*e+4.*a*rise));
+  return e<0.?(s-e)/max(2.*a,1e-9):2.*rise/max(1e-5,e+s);
+}
+// First forward crossing of a height, or -1 if the ray misses.
 float crossing(float y,float e,float H,float a){
-  float rise=H-y,s=e*e+4.*a*rise;
-  if(s<0.)return -1.;
-  s=sqrt(s);
-  return rise>=0.?2.*rise/max(1e-5,e+s):e<0.?-2.*rise/max(1e-5,s-e):-1.;
+  float rise=H-y;
+  if(rise>0.)return rising(rise,e,a);
+  if(rise==0.)return 0.;
+  float s=e*e+4.*a*rise;
+  return e<0.&&s>=0.?-2.*rise/max(1e-5,sqrt(max(0.,s))-e):-1.;
+}
+// A grazing ray can leave the bank, cross clear air below it and
+// meet it again. Keep both intervals, xy then zw, clipped to sight.
+vec4 intervals(float y,float e,float a,float bottom,float top,float limit){
+  bool blocked=e<0.&&e*e>=4.*a*y;
+  if(y<=bottom&&blocked)return vec4(limit);
+  float start=y<=bottom?rising(bottom-y,e,a):y>top?crossing(y,e,top,a):0.;
+  if(start<0.||start>=limit)return vec4(limit);
+  float end=min(limit,rising(top-y,e,a));
+  if(y>bottom&&e<0.){
+    float down=crossing(y,e,bottom,a);
+    if(down>=0.&&down<end){
+      // The two crossings of the base add up to -e/a. There is
+      // no return through the solid planet or on a vertical ray.
+      float back=blocked?end:-e/max(a,1e-9)-down;
+      return vec4(start,down,min(back,end),end);
+    }
+  }
+  return vec4(start,end,end,end);
+}
+// At tangency the two crossings coincide. Trace that as one continuous
+// bank until at least 30% of the path to the second one is clear air.
+float separation(vec4 layer){
+  return layer.z<layer.w?1.-smoothstep(0.,.7,layer.y/max(.001,layer.z)):0.;
 }
 // What the clouds alone let through, without the air that veils far ones.
 float cloudGap=1.;
@@ -269,9 +301,6 @@ vec3 settled(vec3 light,vec3 skyC){
   float most=max(light.r,max(light.g,light.b));
   return light*mix(1.,.97*(1.-exp(-pow(most/.95,1.45)))/max(most,1e-4),smoothstep(.02,.2,skyC.g));
 }
-// Below a layer the ray may curve back through its base. The other
-// crossing lies at -e/a-down. Avoid a division by zero for vertical rays.
-bool leaves(float down,float e,float a,float reach){return down>=0.&&-e>a*(down+reach);}
 // Light that the clouds send to the lens, already dimmed, and the share of what
 // lies behind that still comes through. \`away\` is their mean distance.
 vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float rain,float sight,out float away){
@@ -279,17 +308,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
   cloudGap=1.;cloudFront=1e3;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
-  float start=0.,finish;
-  float down=crossing(y,e,bottom,a);
-  if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=leaves(down,e,a,55.)?down:crossing(y,e,top,a);
-  else{
-    start=crossing(y,e,top,a);
-    if(start<0.)return vec4(0.,0.,0.,1.);
-    finish=leaves(down,e,a,start+55.)?down:(-e+sqrt(max(0.,e*e-4.*a*(y-top))))/(2.*a);
-  }
-  finish=min(min(finish,limit),min(start+55.,95.));
-  if(start<0.||finish<=start)return vec4(0.,0.,0.,1.);
+  vec4 layer=intervals(y,e,a,bottom,top,min(limit,95.));
+  float start=layer.x,separated=separation(layer);
+  float finish=min(layer.z<layer.w?layer.w:layer.y,start+55.+(layer.z-layer.y)*separated);
+  if(finish<=start)return vec4(0.,0.,0.,1.);
   // Drops scatter every colour alike, and light from all around evens them out.
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),mix(.5,1.,cloudBody.w*cloudBody.z));
   float cosine=dot(d,toSun);
@@ -311,6 +333,16 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float stride=1.+.6*smoothstep(3.,8.,deep);
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
+    if(separated>0.&&t>=layer.y){
+      // Skip clear air once. The far interval keeps the remaining
+      // sample budget, accumulated light and transmittance.
+      float jump=layer.z,farStart=smoothstep(0.,.24,jump);
+      start=mix(start,jump,separated);
+      distantStart=mix(distantStart,farStart,separated);
+      t=mix(t,jump+(.05+.014*jump)*shift*1.6*farStart,separated);
+      slow=0;separated=0.;
+      if(t>=finish)break;
+    }
     // A storm is so deep that a ray needs longer strides to leave it.
     float stepSize=(.036+.0135*t)*stride,walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
@@ -463,23 +495,17 @@ vec4 sheetLight(float water,float sunside,float thick,float heapy,float cosine,v
 }
 // The middle layer near the lens, with room inside: heaps have crowns and hollow
 // feet, a sheet has a soft top and hangs in folds. A ship can sink into it.
-vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float top,float heapy,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float fade,out float away){
-  float y=origin.y,e=d.y,a=(1.-e*e)*cloudBend,deep=top-bottom,start=0.,finish,down=crossing(y,e,bottom,a);
-  away=limit;
+vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,float bottom,float top,float heapy,vec3 sunC,vec3 skyC,vec3 floorC,vec3 toSun,float fade,out float away){
+  float y=origin.y,e=d.y,a=(1.-e*e)*cloudBend,deep=top-bottom;
+  float start=interval.x,finish=min(interval.y,start+20.);
+  away=0.;
   vec4 none=vec4(0.,0.,0.,1.);
-  if(y<bottom){start=down;finish=crossing(y,e,top,a);}
-  else if(y<=top)finish=leaves(down,e,a,20.)?down:crossing(y,e,top,a);
-  else{
-    start=crossing(y,e,top,a);
-    finish=leaves(down,e,a,start+20.)?down:start+20.;
-  }
-  if(start<0.||start>min(limit,34.))return none;
-  if(finish<0.)finish=start+20.;
-  finish=min(min(finish,start+20.),limit);
-  if(finish<=start)return none;
-  const float count=18.;
+  // A few centimetres next to the lens must not spend half the walk
+  // before it reaches the far bank. Keep a sample every 12.5 m here.
+  float count=clamp((finish-start)*80.,1.,18.);
   // Close to the lens the steps are short, and each is longer than the last.
   float grow=pow((finish+.25)/(start+.25),1./count);
+  if(grow<=1.)return none;
   float thick=mix(5.5,2.6,heapy)*1.9/deep,cosine=dot(d,toSun),wide=1.-heapy;
   // In an unbroken deck, billows can change the density but should not
   // concentrate all the water into a few metres. Its underside receives
@@ -491,9 +517,9 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
   float ahead=(start+.25)*grow*grow*grow-.25;
   Middle place,here=placeAt(origin.xz+d.xz*start),next=placeAt(origin.xz+d.xz*ahead);
   float trans=1.,mean=0.,from=start,begin=start,idle=9.;
-  cloudFront=1e3;
   vec3 sum=vec3(0.);
-  for(int i=0;i<44&&from<finish;i++){
+  for(int i=0;used<44&&from<finish;i++){
+    used++;
     if(from>=ahead){
       here=next;begin=ahead;
       ahead=(ahead+.25)*grow*grow*grow-.25;
@@ -501,7 +527,7 @@ vec4 middleLight(vec3 origin,vec3 d,float limit,float shift,float bottom,float t
     }
     // Long steps look for a heap, short ones go through it. A long one that lands
     // in a heap is taken again, or the heap would show the steps as a comb.
-    float walk=(from+.25)*(grow-1.),near_=.07+.035*from;
+    float walk=min(finish-from,(from+.25)*(grow-1.)),near_=.07+.035*from;
     bool close=idle<3.&&i<32;
     if(close)walk=min(walk,near_);
     float t=from+walk*mix(shift,.5,.8*smoothstep(4.,14.,from));
@@ -580,43 +606,85 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   float a=(1.-d.y*d.y)*cloudBend,fade=.012+.2/sight,cosine=dot(d,toSun);
   float heapy=smoothstep(.12,.6,cloudMiddle.w),bottom=cloudMiddle.x,top=max(cloudMiddle.y,bottom+max(.3,min(.8,.62*cloudCell)*heapy));
   float H=mix(bottom,top,.4),t=crossing(origin.y,d.y,H,a);
-  // The middle plane can be behind the eye, or on the far side of the
-  // planet, while the eye is inside the cloud. The near face determines
-  // whether to trace a volume. Only distant rays use the flat sheet.
-  float enter=origin.y<bottom?crossing(origin.y,d.y,bottom,a):origin.y>top?crossing(origin.y,d.y,top,a):0.;
-  float flat_=enter<0.?1.:smoothstep(16.,28.,enter);
   fade=mix(fade,.004,smoothstep(4.,11.,origin.y));
-  vec4 full=vec4(0.,0.,0.,1.);
-  float at=0.,front=cloudFront;
-  cloudFront=1e3;
-  if(middling&&flat_<1.&&(low.a>.004||origin.y>bottom))full=middleLight(origin,d,limit,shift,bottom,top,heapy,mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7),skyC,floorC,toSun,fade,at);
+  float front=cloudFront,mean=0.;
+  vec4 mid=vec4(0.,0.,0.,1.);
+  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
+  vec2 way=toSun.xz/max(.18,toSun.y);
+  if(middling&&(low.a>.004||origin.y>bottom)){
+    // A distant sheet can still be visible through clear air below a
+    // nearby heap. Each keeps its own entry distance and the two walks
+    // together use at most 44 steps.
+    vec4 layer=intervals(origin.y,d.y,a,bottom,top,min(limit,240.));
+    float second=separation(layer);
+    if(layer.z<layer.w){
+      // As the two banks meet, extend the first walk through the gap.
+      // Do not charge the same water to both walks.
+      layer.y=mix(layer.y,layer.w,smoothstep(.5,1.,layer.y/max(.001,layer.z)));
+      layer.z=max(layer.z,min(layer.y,layer.x+20.));
+    }
+    int used=0;
+    for(int pass=0;pass<2;pass++){
+      vec2 interval=pass==0?layer.xy:layer.zw;
+      if(interval.x>=interval.y||mid.a<.02||(pass>0&&second<=0.))break;
+      float flat_=smoothstep(16.,28.,interval.x),at=0.;
+      vec4 part=vec4(0.,0.,0.,1.);
+      cloudFront=1e3;
+      if(flat_<1.)part=middleLight(origin,d,interval,used,shift,bottom,top,heapy,sunC,skyC,floorC,toSun,fade,at);
+      float mark=pass==0?t:rising(H-origin.y,d.y,a);
+      // A distant deck has thickness. At a tangent to its mean height
+      // the usual square root would swing the sample across kilometres
+      // of cloud and then drop the whole sheet. Over the vertical depth
+      // H-bottom on either side, continue the root along its tangent.
+      // As the ray clips less of the deck, sample nearer the crown.
+      // Both the value and slope still match at full coverage.
+      float coverage=1.;
+      if(flat_>0.&&pass==0&&origin.y>top&&d.y<0.){
+        float penetration=d.y*d.y+4.*a*(H-origin.y),width=4.*a*(H-bottom);
+        if(penetration<width){
+          float visible=smoothstep(-width,width,penetration);
+          mark=(-d.y-.5*(penetration+width)/sqrt(width)*(2.-visible))/(2.*a);
+          // Where the sheet falls away, keep the nearby crowns that
+          // the volume still sees. Ease them out before its 28 km limit.
+          coverage=visible+(1.-visible)*(1.-smoothstep(20.,28.,interval.x));
+          flat_*=visible/max(1e-5,coverage);
+        }
+      }
+      if(flat_>0.&&mark>0.&&mark<min(limit,240.)){
+        vec2 q=origin.xz+d.xz*mark;
+        float lod=clamp(log2(max(.001,mark)*.0022/max(.1,cloudCell)*56.),0.,7.);
+        float deep=max(.06,.35*(top-bottom));
+        float w=middleAt(q,lod);
+        // Seen flat, the far heaps hide the gaps between them.
+        w=mix(w,max(w,middleAt(q+d.xz*deep*.5/max(.12,abs(d.y)),lod)),.5);
+        float s=middleAt(q+way*max(deep,.22*cloudCell),lod);
+        vec4 sheet=sheetLight(w,s,mix(5.5,2.2,heapy),heapy,cosine,sunC,skyC,floorC,mark,fade);
+        at=part.a<1.?mix(at,mark,flat_):mark;
+        part=mix(part,sheet,flat_);
+      }
+      if(coverage<1.)part=mix(vec4(0.,0.,0.,1.),part,coverage);
+      if(pass>0||origin.y<=bottom){
+        // Fade the returning bank just before the horizon cuts it off.
+        float rim=4.*cloudBend*max(origin.y,0.);
+        float horizon=smoothstep(0.,.003,d.y+sqrt(rim/(1.+rim)));
+        part=mix(vec4(0.,0.,0.,1.),part,horizon*(pass>0?second:1.));
+      }
+      part=mix(part,vec4(0.,0.,0.,1.),smoothstep(190.,240.,at));
+      if(part.a<.97)front=min(front,min(cloudFront,at));
+      mean+=mid.a*(1.-part.a)*at;
+      mid=vec4(mid.rgb+mid.a*part.rgb,mid.a*part.a);
+    }
+  }
   // A thin stationary wave has a finite thickness, too. The portion
   // ahead of the lens changes continuously as we fly through its centre.
   float side=d.y<0.?origin.y-H:H-origin.y;
   float wave=standing?smoothstep(-.22,.22,side):0.;
   if(t<0.||t>min(limit,240.)){
     if(abs(origin.y-H)>=.22)wave=0.;
-    if(full.a>=1.&&wave<=0.){cloudFront=front;return low;}
-    t=full.a<1.?at:0.;
-    flat_=0.;
+    t=0.;
   }
   float plate=side<0.&&abs(origin.y-H)<.22?0.:t;
-  sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
-  vec2 q=origin.xz+d.xz*t,way=toSun.xz/max(.18,toSun.y);
-  float lod=clamp(log2(max(.001,t)*.0022/max(.1,cloudCell)*56.),0.,7.);
-  vec4 mid=vec4(0.,0.,0.,1.);
-  if(middling&&flat_>0.&&(low.a>.004||origin.y>H)){
-    float deep=max(.06,.35*(top-bottom));
-    float w=middleAt(q,lod);
-    // Seen flat, the far heaps hide the gaps between them.
-    w=mix(w,max(w,middleAt(q+d.xz*deep*.5/max(.12,abs(d.y)),lod)),.5);
-    float s=middleAt(q+way*max(deep,.22*cloudCell),lod);
-    mid=sheetLight(w,s,mix(5.5,2.2,heapy),heapy,cosine,sunC,skyC,floorC,t,fade);
-  }
-  if(flat_<1.){
-    if(full.a<1.)t=mix(at,t,flat_);
-    mid=mix(full,mid,flat_);
-  }
+  t=mean/max(1e-4,1.-mid.a);
   // Stationary lenses are small beside the land seen from high above.
   float lensShare=(1.-smoothstep(18.,40.,plate))*(1.-smoothstep(.1,1.4,origin.y-H));
   if(wave>0.&&lensShare>0.){
@@ -626,14 +694,11 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     w*=lensShare*(.86+.14*sin(26.*w+2.));
     vec4 lens=sheetLight(w,s,5.*wave,.6,cosine,sunC,skyC,floorC,plate,fade);
     float opaque=1.-lens.a,behind=lens.a*(1.-mid.a);
-    if(opaque>.03)cloudFront=min(cloudFront,plate);
+    if(opaque>.03)front=min(front,plate);
     t=(plate*opaque+t*behind)/max(1e-4,opaque+behind);
     mid=vec4(lens.rgb+lens.a*mid.rgb,lens.a*mid.a);
   }
-  // Fade a grazing ray before the 240 km limit even when the air is clear.
-  mid=mix(mid,vec4(0.,0.,0.,1.),smoothstep(190.,240.,t));
   cloudGap*=mid.a;
-  if(mid.a<.97)front=min(front,flat_<1.?min(cloudFront,t):t);
   cloudFront=front;
   // Order by where the light came from. Crossing an arbitrary height
   // inside a bank must not exchange two whole layers at once.

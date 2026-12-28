@@ -61,8 +61,17 @@ export function navigation(initial:number=stops.ship){
  function scroll(pixels:number){
    if(!Number.isFinite(pixels)||Math.abs(pixels)<.001)return
    const kind=at(destination)
-   if(latch&&idle>0||kind!==band)return
    const q=clamp(pixels,-174,174)
+   // A detent blocks repeated impulses in the same direction. The
+   // opposite gesture can always leave a pending or moving map.
+   if((kind==='orbit'&&band==='ship'||kind==='ship'&&band==='orbit')&&
+      (destination-level)*q<0&&Math.abs(q)>2.5){
+     speed=0
+     if(kind==='orbit')go(level>=lenses.far?lenses.far:clamp(level+q/speedScale.ship,lenses.close,lenses.far))
+     else go(level<=lenses.nearOrbit?lenses.nearOrbit:clamp(level+q/speedScale.orbit,lenses.nearOrbit,lenses.farOrbit))
+     return
+   }
+   if(latch&&idle>0||kind!==band)return
    const min=kind==='ship'?lenses.close:kind==='orbit'?lenses.nearOrbit:stops[kind]
    const max=kind==='ship'?lenses.far:kind==='orbit'?lenses.farOrbit:stops[kind]
    if(q*pressure<0)pressure=0
@@ -89,27 +98,38 @@ export function navigation(initial:number=stops.ship){
    latch=true
    idle=.21
  }
- function step(seconds:number,still=false){
-   const dt=Number.isFinite(seconds)?clamp(seconds,0,.075):0
+ function step(seconds:number,still=false,charted=true){
+   const dt=Number.isFinite(seconds)?clamp(seconds,0,.095):0
    idle=Math.max(0,idle-dt)
    if(idle===0){pressure=0;latch=false}
-   if(still){level=destination;speed=0}
+   // Keep the last exterior view on a cold first map. The request is
+   // still live, so its survey can run and a reversal takes effect now.
+   const next=!charted&&level<=lenses.far?Math.min(lenses.far,destination):destination
+   if(still){level=next;speed=0}
    const pieces=Math.ceil(dt*120)
    const h=dt/pieces
    for(let i=0;i<pieces;i++){
-     const k=level>3.02?8.8:11.5
-     const gap=destination-level
+     const k=level>3.7?21:level>3.02?15.8:level>=2&&next===stops.ship?14.8:11.5
+     const gap=next-level
      const accel=k*k*gap-2*k*speed
-     const max=lerp(3.45,1.4,smooth(2.96,3.48,level))
+     // The first tenth of the map transition spans the entire change
+     // from local terrain to the globe. Pace the lens in that interval
+     // so a wheel detent or a key press cannot skip all of its frames.
+     const wide=lerp(3.45,1.68,smooth(2.05,2.46,level))
+     const cross=lerp(wide,.19,smooth(2.70,2.99,level))
+     const orbit=lerp(.9,1.85,smooth(3.56,3.8,level))
+     const max=lerp(cross,orbit,smooth(3.125,3.305,level))
      speed=clamp(speed+accel*h,-max,max)
      const delta=speed*h
-     if(delta*gap>=gap*gap||Math.abs(gap)<.00025&&Math.abs(speed)<.004){level=destination;speed=0;break}
+     if(delta*gap>=gap*gap||Math.abs(gap)<.00025&&Math.abs(speed)<.004){level=next;speed=0;break}
      level=limit(level+delta)
    }
    band=at(level)
    return {level,band,destination,pressure:pressure/detent}
  }
- return {go,scroll,step,get level(){return level},get band(){return band},get destination(){return destination},get targetBand(){return at(destination)}}
+ return {go,scroll,step,get level(){return level},get band(){return band},get destination(){return destination},
+   get targetBand(){return at(destination)},
+   get wantsMap(){return destination>lenses.far||level>lenses.far}}
 }
 
 export type Navigation=ReturnType<typeof navigation>

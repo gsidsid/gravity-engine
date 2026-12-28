@@ -65,6 +65,9 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
  let carry:(()=>boolean)|undefined
  let copying:{seat:Seat,at?:Spot}|undefined
  let unseated=seat.heights.length,moved=false,closed=false,bare=4,covered=false
+ // Foresee and summon can deserialize the same opening world separately.
+ // Only its exact chart may copy sample rows or reuse them in tile work.
+ const sameSurvey=(other:WorldKey)=>other===world||!moved&&JSON.stringify(other)===JSON.stringify(world)
 
  // A moving launch can replace a third of its initial footprint before
  // the first quiet frame. Empty queues still release the extra workers.
@@ -164,10 +167,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
        if(job.tile.level<=0)h.short++
      }
      h.busy++;h.paints=job.kind==='paint'
-     // The opening survey can be built by foresee() from an equivalent
-     // world object. A chart change may reuse the same tile addresses.
-     if(job.kind==='tile'&&job.tile.level===1&&
-       (job.world===world||!moved&&JSON.stringify(job.world)===JSON.stringify(world))){
+     if(job.kind==='tile'&&job.tile.level===1&&sameSurvey(job.world)){
        const planting=plantingAt(seat,centre,job.tile)??(copying&&plantingAt(copying.seat,copying.at,job.tile))
        if(planting){
          h.worker.postMessage({...job,planting},[planting.buffer])
@@ -432,7 +432,7 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
       if(job.kind==='tile'&&early.has(nameOf(job.tile)))queue.splice(i,1)
     }
     early.clear()
-    let previous=world===chart?seat:undefined
+    let previous=sameSurvey(chart)?seat:undefined
     if(land&&chart.theme!=='ocean'&&world.theme!==chart.theme){
       // Duff is a material input, not part of the static geometry. Do
       // not carry a missing woodland atlas from a dry port into a forest.
