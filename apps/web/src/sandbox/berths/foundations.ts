@@ -173,6 +173,16 @@ export function excavate({vertices,indices}:Grid,all:Cut[]){
 // Cut these before upload, never by walking the scene. Streamed grids already
 // cut their own holes before packing attributes and may have no CPU positions.
 type Authored = Record<'position'|'normal'|'climate'|'grass'|'mineral'|'earth'|'state'|'burnt'|'uv',Float32Array>
+// A whole window often has no lava and no arid cover. Only the last
+// upload tells us what is in the buffer, since refine refills its CPU copy
+// in place. Check the bits so even a -0 or the smallest weight is retained.
+const emptyCover=new WeakSet<object>()
+function empty(data:Float32Array){
+  const words=new Uint32Array(data.buffer,data.byteOffset,data.length)
+  for(let i=0;i<words.length;i+=4)
+    if(words[i]|words[i+1]|words[i+2]|words[i+3])return false
+  return true
+}
 export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[],moving=false){
   const four=(data:Float32Array)=>({data,width:4})
   const vertices={
@@ -194,12 +204,33 @@ export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cu
   if(dynamic&&geometry&&!geometry.onGeometryUpdated&&mesh.getIndices()===source.indices&&mesh.isVertexBufferUpdatable('position')){
     // Mesh.updateVerticesData invalidates the layout of every attribute.
     // Here all layouts are identical; just replace the underlying samples.
-    for(const [kind,{data}] of Object.entries(vertices))mesh.getVertexBuffer(kind)!.update(data)
+    for(const [kind,{data}] of Object.entries(vertices)){
+      const buffer=mesh.getVertexBuffer(kind)!
+      if(kind==='burnt'||kind==='arid'||kind==='pasture'){
+        if(empty(data)){
+          if(emptyCover.has(buffer)&&buffer.getData()===data)continue
+          emptyCover.add(buffer)
+        }else emptyCover.delete(buffer)
+      }
+      buffer.update(data)
+    }
     geometry._resetPointsArrayCache()
-    mesh.refreshBoundingInfo()
-    const box=mesh.getBoundingInfo().boundingBox
-    geometry.extend.minimum.copyFrom(box.minimum)
-    geometry.extend.maximum.copyFrom(box.maximum)
+    if(!geometry.boundingBias&&!mesh.getBoundingInfo().isLocked){
+      // The two horizontal axes increase. The raw or feathered Y values
+      // may have their extremes anywhere, including at the outside rim.
+      let low=p[1],high=p[1]
+      for(let k=4;k<p.length;k+=3){
+        low=Math.min(low,p[k]);high=Math.max(high,p[k])
+      }
+      geometry.extend.minimum.set(p[0],low,p[2])
+      geometry.extend.maximum.set(p[end],high,p[end+2])
+      mesh._refreshBoundingInfoDirect(geometry.extend)
+    }else{
+      mesh.refreshBoundingInfo()
+      const box=mesh.getBoundingInfo().boundingBox
+      geometry.extend.minimum.copyFrom(box.minimum)
+      geometry.extend.maximum.copyFrom(box.maximum)
+    }
     return
   }
   for(const [kind,{data,width}] of Object.entries(vertices))

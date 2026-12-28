@@ -17,7 +17,7 @@ import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
-import { refine, type LandDetail } from './detail'
+import { refine, spareDetail, type LandDetail } from './detail'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -220,6 +220,7 @@ export function createLand(
   /** Centre, width in metres, and one once the map is there. */
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
+  let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
   let contactShare = 0
   const aperture = new Vector4()
@@ -439,6 +440,7 @@ export function createLand(
   function lay(input?: LandDetail) {
     if (!input) {
       ledger?.placeWater()
+      spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
       growth?.place()
@@ -446,7 +448,8 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height, fine))
+    const high = (fine = refine(data, geometry, input, tiles?.height, fine ?? spare))
+    spare = undefined
     const { east, south } = input
     const end = east.length - 1
     if (ledger) {
