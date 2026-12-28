@@ -43,7 +43,7 @@ export function r2Ride(line:Route,back:boolean):Leg[]{
     const grade=line.level[far?1:0]+rise
     const x=leave?along:arrive
     const lift=platform.lifts[1]
-    const upper=(a:number,z:number,h=level)=>at(far?length-a:a,z,h)
+    const upper=(a:number,z:number,h:number=level)=>at(far?length-a:a,z,h)
     const lower=(a:number,z:number):Position=>{
       const [u,,v]=upper(a,z)
       return [u,grade,v]

@@ -12,6 +12,7 @@ import { transfer } from '../transfers'
 import { lines, localPoint, pointOn } from './lines'
 import { airport } from './arterial'
 import { junctions } from './highway'
+import { galleryCentre, r2Platform } from './r2Art'
 import { sections } from './survey'
 
 export type Stock=(distance:number)=>Prototype
@@ -55,7 +56,8 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
         forecourt(g,theme,l,line.purpose,mode,end)
       })
       const shaft=stock('exchange '+mode+'/'+height,(g,l)=>bay(g,theme,l,mode,height))
-      return {x,y,z,hx,hz,w,hall,shaft,height,sign}
+      const apron=mode===2?stock('regional platforms', (g,l)=>r2Platform(g,theme,l)):undefined
+      return {x,y,z,hx,hz,w,hall,shaft,height,sign,apron}
     })
     const supports=line.feet.map(([i,seat])=>{
       const [x,y,z]=pointOn(line,length*i/(profile.length-1))
@@ -74,6 +76,11 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
       if((x+nearest*dx-eye.x)**2+(z+nearest*dz-eye.z)**2>28500**2)continue
       for(const t of terminals){
         const {x,y,z,hx,hz,w,shaft,hall,height,sign}=t
+        if(t.apron){
+          const a=x+dx*sign*galleryCentre,b=z+dz*sign*galleryCentre
+          if(streets.visible(a,y-11,b,36))
+            streets.stand(t.apron(Math.hypot(a-eye.x,y-11-eye.y,b-eye.z)),a,y,b,sign*dx,-sign*dz)
+        }
         if(streets.visible(x,y-height*.5,z,height*.5+50)){
           const distance=Math.hypot(x-eye.x,z-eye.z,Math.max(0,eye.y-y,w[4]-eye.y))
           streets.stand(shaft(distance),x,y,z,sign*dx,-sign*dz)
