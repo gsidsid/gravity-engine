@@ -114,4 +114,25 @@ if (process.argv.includes('--gpu')) {
       }
       assert.equal(Math.max(...down), 0)
     })
+
+  test('an approaching horizon first reveals a fraction of the distant middle deck', async () => {
+    const rows = await strip(browser, clouds + `
+      float covered(float y){
+        // Tangent to the 2.4 km sheet, then a small tilt in either direction.
+        float z=.002*(y-2.4),e=-sqrt(z/(1.+z))+(floor(gl_FragCoord.x)-128.)*.00007;
+        vec3 eye=vec3(0.,y,0.),d=vec3(sqrt(1.-e*e),e,0.);
+        float away;
+        vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+        return 1.-bank.a;
+      }
+      void main(){pixel=vec4(covered(5.),covered(10.),covered(15.),1.);}`, true)
+    for (let channel = 0; channel < 3; channel++) {
+      const line = rows.filter((_, i) => i % 4 === channel)
+      assert.ok(line[0] > 75)
+      assert.equal(line.at(-1), 0)
+      assert.ok(line[128] > 20 && line[128] < line[0] - 20)
+      for (let i = 1; i < line.length; i++)
+        assert.ok(Math.abs(line[i] - line[i - 1]) <= 6, `horizon jumped at sample ${i}`)
+    }
+  })
 }

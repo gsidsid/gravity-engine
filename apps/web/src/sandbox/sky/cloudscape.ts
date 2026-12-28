@@ -632,6 +632,24 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
       cloudFront=1e3;
       if(flat_<1.)part=middleLight(origin,d,interval,used,shift,bottom,top,heapy,sunC,skyC,floorC,toSun,fade,at);
       float mark=pass==0?t:rising(H-origin.y,d.y,a);
+      // A distant deck has thickness. At a tangent to its mean height
+      // the usual square root would swing the sample across kilometres
+      // of cloud and then drop the whole sheet. Over the vertical depth
+      // H-bottom on either side, continue the root along its tangent.
+      // As the ray clips less of the deck, sample nearer the crown.
+      // Both the value and slope still match at full coverage.
+      float coverage=1.;
+      if(flat_>0.&&pass==0&&origin.y>top&&d.y<0.){
+        float penetration=d.y*d.y+4.*a*(H-origin.y),width=4.*a*(H-bottom);
+        if(penetration<width){
+          float visible=smoothstep(-width,width,penetration);
+          mark=(-d.y-.5*(penetration+width)/sqrt(width)*(2.-visible))/(2.*a);
+          // Where the sheet falls away, keep the nearby crowns that
+          // the volume still sees. Ease them out before its 28 km limit.
+          coverage=visible+(1.-visible)*(1.-smoothstep(20.,28.,interval.x));
+          flat_*=visible/max(1e-5,coverage);
+        }
+      }
       if(flat_>0.&&mark>0.&&mark<min(limit,240.)){
         vec2 q=origin.xz+d.xz*mark;
         float lod=clamp(log2(max(.001,mark)*.0022/max(.1,cloudCell)*56.),0.,7.);
@@ -644,6 +662,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
         at=part.a<1.?mix(at,mark,flat_):mark;
         part=mix(part,sheet,flat_);
       }
+      if(coverage<1.)part=mix(vec4(0.,0.,0.,1.),part,coverage);
       if(pass>0||origin.y<=bottom){
         // Fade the returning bank just before the horizon cuts it off.
         float rim=4.*cloudBend*max(origin.y,0.);
