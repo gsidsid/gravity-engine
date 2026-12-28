@@ -125,7 +125,7 @@ try{
       fill('#25333c',left-1,top-1,sw*3+2,104)
       desk.drawImage(paint,left,top,sw*3,102)
     }
-    const proof=watch.toDataURL('image/png').split(',')[1]
+    const inkStrip=watch.toDataURL('image/png').split(',')[1]
     // Integrate both actual atlas plates with the production finite-area
     // source. Only the scene's local-light set is provided by this fixture.
     const {afterglow}=await import('/citykit/companies/afterglow')
@@ -294,7 +294,7 @@ try{
       }
       report.push([mean(front),mean(alt),mean(front,alt),mean(front,move),mean(vertical,portrait),mean(neon,strip)])
     }
-    return {proof,total,meter,report,apertures,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
+    return {proof:inkStrip,total,meter,report,apertures,image:page.toDataURL('image/jpeg',.94).split(',')[1]}
   },{ad:screenFragment,films:[[monumentVertex,monumentFragment],[monumentLineVertex,monumentLineFragment]],theme:process.env.THEME??'alpine'})
   if(process.argv[2])writeFileSync(process.argv[2],Buffer.from(result.image,'base64'))
   writeFileSync('print-'+process.env.THEME+'.png',Buffer.from(result.proof,'base64'))

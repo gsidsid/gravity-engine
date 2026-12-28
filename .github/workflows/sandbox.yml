@@ -1,4 +1,4 @@
-name: Capital kerbprinter study
+name: Capital kerbplates study
 on:
   workflow_dispatch:
 permissions:
@@ -59,35 +59,10 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
-      - name: Rolling
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
-      - name: Focus
-        if: success() || failure()
-        shell: bash
-        run: |
-          PAINT_GL=1 node tools/capital/dispatch/surfaceFinish.mjs 2>&1|tee surface.txt
-      - name: Bending
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/coachvisibility.mjs 2>&1|tee visibility.txt
-      - name: Wheels
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
-      - name: Bumpers
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbprinter
+          name: kerbplates
           retention-days: 2
           path: |
             *.txt
