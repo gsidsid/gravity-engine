@@ -6,6 +6,7 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { installIllumination } from '../src/sandbox/illumination/index.ts'
@@ -171,4 +172,61 @@ test('covered assembly leaves the first complete reflection for the finished ter
   canvas.dataset.scenery = 'loading'
   radiance.update(10 / 60, true, 'polar', ground)
   assert.equal(targets.length, 1)
+})
+
+test('each reflected terrain program gets a separate turn before the first complete cube', t => {
+  const engine = new NullEngine()
+  Object.defineProperty(engine, 'version', { value: 2 })
+  const scene = new Scene(engine)
+  const canvas = { dataset: { launch: 'preparing', scenery: 'whole' } }
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const port = new TransformNode('terminal', scene)
+  const ground = new TransformNode('basin', scene)
+  const sky = new Mesh('sky', scene)
+  sky.material = new StandardMaterial('sky light', scene)
+  sky.isReady = () => true
+  const radiance = createRadiance(scene, port)
+  t.after(() => {
+    radiance.dispose()
+    scene.dispose()
+    engine.dispose()
+  })
+  const layers = ['TILED', 'TILED', 'CONTACT_GROUND'].map((kind, i) => {
+    const mesh = new Mesh('surface '+i, scene)
+    mesh.parent = ground
+    mesh.material = new ShaderMaterial('terrain '+i, scene, 'ground', { defines: ['#define '+kind] })
+    return mesh
+  })
+  const lamp = new Mesh('beacon', scene)
+  lamp.parent = ground
+  lamp.material = new StandardMaterial('beacon', scene)
+  function step() {
+    radiance.update(0, true, 'fixed', ground)
+    const [target] = scene.customRenderTargets
+    assert.ok(target.metadata.observation.instant)
+    target.onBeforeBindObservable.notifyObservers(target)
+    target.onAfterUnbindObservable.notifyObservers(target)
+    return target
+  }
+  for (const mesh of layers.slice(0,2)) {
+    const target = step()
+    assert.deepEqual(target.renderList, [mesh])
+    assert.equal(radiance.staging, true)
+    assert.equal(scene.metadata.gravityRadiance, undefined)
+  }
+  const complete = step()
+  assert.equal(radiance.staging, false)
+  assert.equal(scene.metadata.gravityRadiance, complete)
+  for (const m of [...layers, lamp]) assert.ok(complete.renderList.includes(m))
+  // No stages survive an interruption. After release, even a new chart
+  // or device recovery uses the normal complete, immediate observation.
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert.deepEqual(step().renderList, [layers[0]])
+  radiance.update(0, false, 'fixed', ground)
+  assert.equal(radiance.staging, false)
+  delete canvas.dataset.launch
+  const back = step()
+  assert.equal(scene.metadata.gravityRadiance, back)
+  for (const m of [...layers, lamp]) assert.ok(back.renderList.includes(m))
 })
