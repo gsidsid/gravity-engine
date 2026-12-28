@@ -64,7 +64,8 @@ export async function comparePictures(a,b,{readShot=source}={}){
       const delta=pictureDelta(left,right,w,h,prior?.index===index-1?prior:null)
       if(delta.controlMotion===0||delta.trialMotion===0)errors.push('Repeated picture during motion at '+index)
       frames.push({index,...delta,phase:[f.phase,g.phase],render:[f.render,g.render],
-        ...(a.syncPhase?{count:[f.count,g.count],historyAge:[f.historyAge,g.historyAge]}:{}),
+        ...(a.syncPhase?{count:[f.count,g.count],film:[f.filmFrame??f.count,g.filmFrame??g.count],
+          historyAge:[f.historyAge,g.historyAge]}:{}),
         sun:[f.sun,g.sun],issues:[f.issues,g.issues]})
       prior={index,a:left,b:right}
     }
@@ -77,7 +78,7 @@ export async function comparePictures(a,b,{readShot=source}={}){
   if(a.syncPhase){
     summary.historyAgeMismatch=frames.filter(f=>f.historyAge[0]!==f.historyAge[1]).length
     // Film grain uses a different period than the Halton camera jitter.
-    summary.grainPhaseMismatch=frames.filter(f=>f.count[0]%61!==f.count[1]%61).length
+    summary.grainPhaseMismatch=frames.filter(f=>f.film[0]%61!==f.film[1]%61).length
   }
   for(const key of ['mae','hot','dark','worstTile','temporal','worstTemporalTile','controlMotion','trialMotion']){
     const sorted=frames.filter(f=>Number.isFinite(f[key])).sort((a,b)=>a[key]-b[key])

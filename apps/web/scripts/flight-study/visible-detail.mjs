@@ -52,7 +52,8 @@ export function poseDetail(frames,forest) {
   for(const name of ['phase','historyAge','projection','render','output','sun']){
     if(a[name]==null||!same(b[name],a[name])||!same(t[name],a[name]))issues.push(name)
   }
-  if(!frames.every(f=>Number.isSafeInteger(f.count)&&f.count%61===a.count%61))issues.push('grain')
+  const grain=f=>f.filmFrame??f.count
+  if(!frames.every(f=>Number.isSafeInteger(grain(f))&&grain(f)%61===grain(a)%61))issues.push('grain')
   if(!frames.every(f=>f.tiles?.covered===true&&f.tiles.lensReady===true))issues.push('terrain')
   const result={index:a.index,issues}
   if(!forest)return result

@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Verify the primary ground and each reflected view separately (${{ github.run_number }})
+run-name: Isolate scene traversal and validate the actual temporal upscaler in motion (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,11 +14,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 5
       matrix:
-        course: [dune,forest]
+        course: [cpu-street,cpu-forest,photo-dune,photo-forest,photo-street,cpu-dune,timing-dune,timing-forest,timing-street,retina-dune]
     env:
-      LABEL: rates-${{ matrix.course }}
+      LABEL: lens-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -48,16 +48,28 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/terrain-rate.test.mjs
+          node --test scripts/flight-study/{route,visible-detail,optics-study}.test.mjs
+          site="${COURSE#*-}"
+          extra=
+          if [[ "$site" == street ]];then site=city;extra=--lowStreet;fi
           bad=0
-          for pose in primary down across;do
-            extra=
-            case "$pose" in
-              down) extra="--cube --face 2 --brief";;
-              across) extra="--cube --face 0 --brief";;
-            esac
-            node scripts/flight-study/terrain-rate.mjs "$dir" "$COURSE" "$out/$pose" --channel chrome --mode timed --steps 120 --at 60 --rounds 3 $extra || bad=1
-          done
+          case "$COURSE" in
+            cpu-*)
+              node scripts/flight-study/scene-cost.mjs "$dir" "$site" "$out/task" --channel chrome --steps 60 --rate 30 $extra || bad=1
+              ;;
+            *)
+              for mode in timed zoom;do
+                opt=
+                if [[ "$mode" == zoom ]];then opt="--zoom --reverse";fi
+                case "$COURSE" in
+                  timing-*) args="--timed --width 1280 --steps 80 --sizes 1280,1120,960,640";;
+                  retina-*) args="--width 1920 --steps 16 --sizes 1280,1120,960";;
+                  *) args="--width 1280 --steps 16 --sizes 1280,1120,960,640";;
+                esac
+                node scripts/flight-study/optics-study.mjs "$dir" "$site" "$out/$mode" --channel chrome $args $extra $opt || bad=1
+              done
+              ;;
+          esac
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
