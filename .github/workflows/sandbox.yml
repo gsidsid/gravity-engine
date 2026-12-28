@@ -1,4 +1,4 @@
-name: Capital sentries study
+name: Capital processplant study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -31,81 +25,38 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
+      - name: Load flight 69 / spaceport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Load seatplan
+          run-id: 52190168755
+          name: spaceport
+          path: plates/69
+      - name: Load flight 69 / snowport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Customs
+          run-id: 52190168755
+          name: snowport
+          path: plates/69
+      - name: Load flight 69 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52190168755
+          name: dustport
+          path: plates/69
+      - name: Prepare drawing tools
+        run: "python3 -m pip install --user --only-binary=:all: pillow --break-system-packages"
+      - name: Layout
         if: success() || failure()
         shell: bash
         run: |
-          STRICT=0 node tools/capital/dispatch/border.mjs seatplan/live.json seatplan/alternate.json >border.txt 2>&1;tail -4 border.txt
-      - name: Kerbs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          THEMES=$name STRICT=0 node tools/capital/dispatch/curbs.mjs >curbs.txt 2>&1 || echo review-curbs;tail -3 curbs.txt
-          THEMES=$name STRICT=0 node tools/capital/dispatch/roadbench.mjs >roadbench.txt 2>&1;tail -2 roadbench.txt
-      - name: Structures
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs seatplan/live.json seatplan/alternate.json >stay.txt 2>&1;tail -3 stay.txt
-          THEMES=$name STRICT=0 node tools/capital/dispatch/stay.mjs >limits.txt 2>&1;tail -1 limits.txt
-      - name: Tower
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in atrium landing interlock rampSurface; do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -4 $i.txt;done
-      - name: Heads
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Masks
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs|tee paint.txt;fi
-      - name: Foot
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name MODES=0 STRICT=0 node tools/capital/dispatch/footway.mjs seatplan/live.json seatplan/alternate.json >footway.txt 2>&1;tail -2 footway.txt
-      - name: Shape
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then STATION=1 node tools/capital/dispatch/headworksShape.mjs 2>&1|tee silhouettes.txt;fi
+          python3 tools/capital/dispatch/servicesboard.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sentries-${{ matrix.mission }}
+          name: processplant
           retention-days: 2
           path: |
-            *.txt
-            *border.json
-            a1-*.png
+            engineering*.jpg
