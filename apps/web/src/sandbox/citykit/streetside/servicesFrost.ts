@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { exchanger, jacket, rollerTrim } from './servicesFrostTrim.ts'
 import { X, Y, Z } from '../../vessel/geometry'
 import { type Shop, bronze, chrome, chute, cutout, dial, ember, frame, gasket,
   hands, hose, iron, pilot, safety, shoe, slate, zinc } from './servicesKit.ts'
@@ -25,7 +26,7 @@ export function glycol(a:Shop){
   box(soot,.731,1.537,.432,.783,2.072,.289)
   box(redLead,.782,2.429,.537,.763,.297,.267)
   grille(.774,2.763,.4215,.58,.353,6,zinc)
-  label('HEAT 9',-.415,2.086,.595,.963,.213)
+  label('600 V',-.635,2.091,.595,.411,.116)
   cutout(a,-.632,1.476,.595)
   grille(-.377,.835,.595,1.136,.379,6,marine)
   if(!fine)return
@@ -62,6 +63,7 @@ export function glycol(a:Shop){
   }
   box(marine,-.058,.223,.733,2.146,.118,.079)
   for(const x of [-.931,-.494,.403,.938])bolt(x,.223,.7725,.021)
+  exchanger(a)
 }
 
 // Cold room with a spring-loaded receiving drawer under a segmented
@@ -81,7 +83,7 @@ export function mailbox(a:Shop){
   box(marine,.309,2.054,.664,1.327,.085,.201)
   box(ivory,-.024,2.577,-.014,2.114,.243,1.572)
   box(zinc,-.027,2.722,-.029,2.014,.113,1.462)
-  label('POST',.317,2.27,.716,1.079,.247)
+  label('POST',.136,2.255,.716,.446,.133)
   box(safety,-.673,1.994,.637,.492,.161,.049)
   cover(iron,-.659,1.389,.697,.449,.786,.111,.045)
   const n=fine?10:3
@@ -112,6 +114,7 @@ export function mailbox(a:Shop){
   for(let j=0;j<4;j++)box(enamel,-.683,.938+.336*j,-.708,.471,.302,.092)
   box(soot,.252,1.809,-.764,.899,.808,.089)
   for(let i=0;i<7;i++)box(zinc,.248,1.574+.073*i,-.805,.757,.034,.058)
+  rollerTrim(a)
 }
 
 // Insulated fibre pulper. Hoop straps clamp a replaceable vessel to
@@ -129,7 +132,7 @@ export function pulper(a:Shop){
   t.pipe(iron,[x,2.301,z],[x,2.452,z],.382,fine?24:10)
   cover(enamel,x,1.294,.682,1.14,.911,.412,.094)
   chute(a,x,1.154,.682,.924,.302,zinc)
-  label('PAPER',x,1.559,.682,.886,.193)
+  label('PAPER',x,1.559,.682,.472,.115)
   box(redLead,.729,1.441,.417,.529,.283,.111)
   grille(.73,.791,.395,.433,.545,9,zinc)
   if(!fine)return
@@ -156,5 +159,6 @@ export function pulper(a:Shop){
     formedTube(t,hose,[[q,2.018,u],[q,2.309,u],[-.017,2.309,u]],.038,.112,8)
     t.pipe(bronze,[q,2.049,u],[q,2.117,u],.056,9)
   }
+  jacket(a)
 }
 

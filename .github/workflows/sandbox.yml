@@ -1,4 +1,4 @@
-name: Capital relaydeck study
+name: Capital loomwork study
 on:
   workflow_dispatch:
 permissions:
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: relaydeck-${{ matrix.mission }}
+          name: loomwork-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

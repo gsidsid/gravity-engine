@@ -9,11 +9,17 @@ const {setLine}=await library('letterpress/measure.ts')
 const {cross,dot,sub}=await library('../vessel/geometry.ts')
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const expected={
-  'weir-transformer':['GRID 21'],'wharf-parcels':['PARCELS'],'sorting-carts':['GLASS','METAL'],
-  'glycol-rectifier':['HEAT 9'],'roller-post':['POST'],'fibre-pulper':['PAPER'],
+  'weir-transformer':['11 KV'],'wharf-parcels':['PARCELS'],'sorting-carts':['GLASS','METAL'],
+  'glycol-rectifier':['600 V'],'roller-post':['POST'],'fibre-pulper':['PAPER'],
   'rotary-converter':['480 V'],'dispatch-rack':['POST','SEND','TAKE'],'scrap-baler':['SCRAP'],
 }
 const secondary={
+  'glycol-rectifier':['RC-09','LOCK OUT','HOT'],
+  'roller-post':['OR-12','TAP CARD','PULL'],
+  'fibre-pulper':['DRY ONLY','P-41'],
+  'weir-transformer':['HV-21','HIGH VOLTAGE'],
+  'wharf-parcels':['QR-17','TAP','R-03',...Array.from({length:10},(_,i)=>String(i+1))],
+  'sorting-carts':['G-9','M-5','RINSE','EMPTY'],
   'rotary-converter':['C-419','ISOLATE'],'dispatch-rack':['PT-07','SCAN','10 KG','PULL'],
   'scrap-baler':['HANDS CLEAR','CP-36'],
 }

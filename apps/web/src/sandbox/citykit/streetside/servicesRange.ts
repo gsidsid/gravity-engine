@@ -1,4 +1,5 @@
 import { formedTube, metal } from '../../port/metalwork'
+import { conservator, pigeonholes, sortingTrim } from './servicesRangeTrim.ts'
 import { type Shop, bronze, chrome, chute, cutout, dial, frame, gasket, hands, hose,
   iron, paper, pilot, safety, shoe, slate, white, zinc } from './servicesKit.ts'
 
@@ -18,7 +19,7 @@ export function weir(a:Shop) {
   box(frame,-.957,1.128,-.026,1.192,1.761,1.261)
   box(zinc,-.958,2.025,-.012,1.267,.122,1.367)
   cover(paper,-.952,1.149,.672,1.112,1.614,.102,.055)
-  label('GRID 21',-.956,1.692,.672,.817,.227)
+  label('11 KV',-1.142,1.758,.672,.471,.118)
   cutout(a,-1.146,1.138,.672)
   grille(-.933,.643,.672,.823,.277,6,zinc)
   for(const y of [.491,1.606])box(bottle,.62,y,.511,1.751,.173,.277)
@@ -65,6 +66,7 @@ export function weir(a:Shop) {
     box(frame,.611+(i-4)*.196,1.081,-.661,.121,1.362,.112)
   box(iron,-.97,1.089,-.653,.953,1.309,.079)
   for(const y of [.647,1.517])box(steelBand,-.966,y,-.704,.987,.057,.046)
+  conservator(a)
 }
 const steelBand=metal.satin(0x717a70)
 
@@ -81,7 +83,7 @@ export function wharf(a:Shop) {
   box(paper,0,2.115,.031,3.146,.22,1.459)
   box(pine,0,2.281,.007,3.322,.154,1.664)
   box(bottle,-.648,2.14,.762,1.781,.238,.091)
-  label('PARCELS',-.652,2.142,.8075,1.483,.205)
+  label('PARCELS',-.849,2.137,.8075,.772,.133)
   box(brick,-.847,.642,.37,1.091,.757,.077)
   const cols=fine?2:1,rows=fine?5:3
   for(let k=0;k<cols;k++)for(let j=0;j<rows;j++){
@@ -121,6 +123,7 @@ export function wharf(a:Shop) {
   box(gasket,.579,1.102,-.682,1.58,1.597,.076)
   for(let j=0;j<4;j++)box(pine,.607,.497+j*.391,-.723,1.443,.361,.031)
   box(wet,-.819,.714,-.713,1.1,.598,.049)
+  pigeonholes(a)
 }
 
 // A pair of pull-out sorting cars. The lockable rear beam bridges
@@ -138,7 +141,7 @@ export function sorting(a:Shop) {
     box(paint,x,1.482,-.015,1.477,.461,1.299)
     box(iron,x,1.038,.567,1.26,.329,.054)
     chute(a,x,1.336,.6345,1.003,.199,zinc)
-    label(s<0?'GLASS':'METAL',x,1.595,.6345,.923,.169)
+    label(s<0?'GLASS':'METAL',x,1.595,.6345,.549,.116)
     for(const side of hands){
       const u=x+side*.573
       t.pipe(gasket,[u-.066,.235,.432],[u+.066,.235,.432],.128,fine?12:6)
@@ -164,5 +167,6 @@ export function sorting(a:Shop) {
   box(bronze,0,1.063,.648,.073,.801,.044)
   box(iron,0,1.764,.708,3.361,.043,.048)
   for(const x of [-1.588,1.588])box(hose,x,1.371,-.439,.118,.699,.218)
+  sortingTrim(a)
 }
 
