@@ -59,6 +59,21 @@ for(const theme of themes){
     check(key,theme+(complete?' ARC':' cabinet')+d,w,parts.slice(0,end),[[-2.1,2.1],[0,complete?12.7:2.25],[-1.08,1.08]],complete?625:510)
     console.log(key,'full',w.g.idx.length/3)
   }
+  for(const d of [1,2]){
+    const w=new Works(),done=capture(w),key=theme+'/socket '+d
+    marquee(w,theme,2,d)
+    const parts=done()
+    let legs=0
+    for(const [i,p] of parts.entries()){
+      if(p.method!=='loft'||!close(p.low[1],.146)||!close(p.high[1],12.381))continue
+      let end=i+1
+      while(end<parts.length&&parts[end].method!=='beam')end++
+      legs++
+      check(key+'/'+legs,theme+' socket'+d,w,parts.slice(i,end),
+        [[-.446,.446],[.146,12.381],[-1.08,1.08]],d===1?288:688)
+    }
+    if(legs!==2)issues.add(key+' legs '+legs)
+  }
   for(const [i,lease] of clients.entries()){
     if(!lease.use)continue
     const w=new Works(),done=capture(w),key=theme+'/'+lease.name

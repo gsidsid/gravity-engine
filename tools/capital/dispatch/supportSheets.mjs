@@ -44,14 +44,28 @@ async function plate({g,eye,target,fov}){
   const z=new Float32Array(w*h),rgb=new Float32Array(w*h*3)
   const vertices=[]
   for(let i=0;i<g.pos.length/3;i++){
-    const p=sub(at(g.pos,i),eye),v=1/dot(p,f)
-    vertices.push([w*.5-dot(r,p)*v*k,h*.5-dot(up,p)*v*k,v])
+    const p=sub(at(g.pos,i),eye)
+    vertices.push([-dot(r,p),-dot(up,p),dot(p,f)])
   }
   const sun=unit([-.498,.783,.532])
   for(let i=0;i<g.idx.length;i+=3){
     const j=g.idx[i],m=g.idx[i+1],n=g.idx[i+2]
-    const a=vertices[j],b=vertices[m],c=vertices[n]
-    if(Math.min(a[2],b[2],c[2])<=0)continue
+    const triangle=[vertices[j],vertices[m],vertices[n]],near=.12
+    if(triangle.every(q=>q[2]<near))continue
+    const polygon=[]
+    for(let u=0;u<3;u++){
+      const a=triangle[u],b=triangle[(u+1)%3]
+      if(a[2]>=near)polygon.push(a)
+      if((a[2]>=near)!==(b[2]>=near)){
+        const t=(near-a[2])/(b[2]-a[2])
+        polygon.push(a.map((x,k)=>x+t*(b[k]-x)))
+      }
+    }
+    // Long lintels can extend past the eye. Clip them at the camera
+    // instead of dropping a complete building-wide triangle.
+    const corners=polygon.map(([x,y,d])=>[w*.5+k*x/d,h*.5+k*y/d,1/d])
+    for(let ix=2;ix<corners.length;ix++){
+    const a=corners[0],b=corners[ix-1],c=corners[ix]
     const p=sub(b,a),q=sub(c,a),d=p[0]*q[1]-p[1]*q[0]
     if(d<.000001)continue
     const l=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),u=Math.min(w,Math.ceil(Math.max(a[0],b[0],c[0])))
@@ -69,6 +83,7 @@ async function plate({g,eye,target,fov}){
       if(z[index]>=depth)continue
       z[index]=depth
       for(let k=0;k<3;k++)rgb[3*index+k]=colour[0][k]*(1-i-j)+colour[1][k]*i+colour[2][k]*j
+    }
     }
   }
   const pixels=Buffer.alloc(w*h*3,214)

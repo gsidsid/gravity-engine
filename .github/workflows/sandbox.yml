@@ -1,4 +1,4 @@
-name: Capital kerbheaders study
+name: Capital kerbwalk study
 on:
   workflow_dispatch:
 permissions:
@@ -80,10 +80,29 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
            THEMES=$name node tools/capital/dispatch/supportSheets.mjs 2>&1 | tee plates.txt
+      - name: Ground
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/curves.mjs seatplan/live.json seatplan/alternate.json >curves.txt 2>&1;tail -2 curves.txt
+      - name: Sight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/wayleave.mjs 2>&1|tee margins.txt
+      - name: Fleet
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/pressfit.mjs 2>&1|tee fit.txt
+          THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleet.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbheaders-${{ matrix.mission }}
+          name: kerbwalk-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

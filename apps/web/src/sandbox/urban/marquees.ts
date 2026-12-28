@@ -6,7 +6,7 @@ import { X, Y, Z, type Coating, type V } from '../vessel/geometry'
 import { outlines } from '../frontage/sign'
 import { inscription } from './estates/front'
 import { stock } from './terminal/profiles'
-import { foundryRails, streetCabinet } from '../citykit/fitout/soffitMarquee.ts'
+import { foundryRails, railSocket, streetCabinet } from '../citykit/fitout/soffitMarquee.ts'
 
 // The two spill sources are at [±.56, 9.6, 0] in street coordinates.
 // Work in the sign painter's plane, front +Z, then face both carriageways.
@@ -565,6 +565,7 @@ function foundry(b: Drawing) {
       [0, 0, 0],
       [Y, X, Z],
     )
+    railSocket(b, s, fine)
     for (const k of [2.997, 5.091]) {
       t.beam(p.frame, [0.912 * s, k, 0], [0.008 * s, k - 0.944, 0], 0.131, 0.195)
     }

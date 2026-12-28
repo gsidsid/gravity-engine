@@ -18,7 +18,7 @@ const reflector=metal.amber(0xc5822a),oxide=metal.enamel(0x85482d)
 
 // Folded arrows are distinct from the smooth, through-cut digit plates.
 type Station=[number,number,number,number]
-function tape(d:Yard,x:number,y:number,z:number,scale:number,sections:Station[],m:Coating){
+function tape(d:Yard,x:number,y:number,z:number,scale:number,sections:Station[],m:Coating,head=false){
   const point=(u:number,v:number,w:number):V=>[x+scale*u,y+scale*v,z+w]
   const side=(p:V,q:V)=>{
     const [u,v]=p,[a,b]=q
@@ -37,7 +37,18 @@ function tape(d:Yard,x:number,y:number,z:number,scale:number,sections:Station[],
     p=a
     q=b
   }
-  if(!loop)side(p,q)
+  if(head){
+    // Continue the return along the two wings. Splitting the head at
+    // both shaft corners keeps the face flush, even from the outer lane.
+    const v=(p[0]+q[0])*.5
+    const tip:V=[v,p[1]+.506,p[2]]
+    const a:V=[v+.505,p[1],p[2]], b:V=[v-.505,q[1],q[2]]
+    for (const [start,end] of [[b,q],[q,p],[p,a]])d.t.face([start,end,tip],m,front)
+    side(p,a)
+    side(a,tip)
+    side(tip,b)
+    side(b,q)
+  }else if(!loop)side(p,q)
 }
 
 function chevron(d:Yard,x:number,y:number,z:number,scale:number,turn:Hand) {
@@ -55,19 +66,9 @@ function reverseCurve(d:Yard,x:number,y:number,z:number,turn:Hand){
   const path:Station[]=[
     [-.224,-1.028,-.53,-1.028],[-.224,-.849,-.53,-.705],
     [.679,-.298,.367,-.141],[.679,.092,.367,-.071],
-    [-.294,.562,-.608,.388],[-.294,.727,-.608,.727],
+    [-.294,.562,-.608,.388],[-.294,.648,-.608,.648],
   ]
-  tape(d,x,y,z,1,path.map(([a,b,c,e]):Station=>turn>0?[a,b,c,e]:[-c,e,-a,b]),sodium)
-  // Solid arrowhead with a buried root and rolled edges. Keep the
-  // cap separate from the stem so neither end produces a thin face.
-  const u=x-.451*turn
-  const ring:V[]=[[u-.505,y+.648,z+.106],[u+.505,y+.648,z+.106],[u,y+1.154,z+.106]]
-  d.t.face(ring,sodium,front)
-  for(let i=0;i<3;i++){
-    const a=ring[i],b=ring[(i+1)%3]
-    d.t.face([a,b,[b[0],b[1],z-.019],[a[0],a[1],z-.019]],weld,
-      [b[1]-a[1],a[0]-b[0],0])
-  }
+  tape(d,x,y,z,1,path.map(([a,b,c,e]):Station=>turn>0?[a,b,c,e]:[-c,e,-a,b]),sodium,true)
 }
 
 function foot(d:Yard,small:boolean){
@@ -230,16 +231,21 @@ export function turnSign(g:Works,theme:PortTheme,lod:number,{text,arrow:turn,rev
   }
   lightbox(d,[x,8.374,6.271,2.954,.168],.432,z,speed?ink:text==='PORT'?ocean:sea,
     speed?'advisory':text==='PORT'?'port':'way')
+  // Measure to the light guide, not the outer casting. Keep the point of
+  // the second chevron and the end numerals comfortably inside the frame.
   if(speed){
-    inscription(d.g,text,[x-1.413*turn,8.35,z+.016],2.984,1.962,ivory,true,true,.064)
-    if(reverse)reverseCurve(d,x+turn*1.649,8.376,z-.011,turn)
-    else for(const j of ends)chevron(d,x+turn*1.607+.546*j,8.4,z-.011,1.789,turn)
+    inscription(d.g,text,[x-1.371*turn,8.373,z+.016],2.641,1.832,ivory,true,true,.064)
+    if(reverse)reverseCurve(d,x+turn*1.546,8.317,z-.011,turn)
+    else for(const j of ends)chevron(d,x+turn*1.433+.484*j,8.373,z-.011,1.629,turn)
   }else{
-    inscription(d.g,text,[x-turn*.995,8.324,z+.014],3.835,1.342,ivory,true,true,.112)
-    arrow(d,x+turn*1.993,8.331,z-.007,1.643,turn>0?1:3,ivory)
-    if(text==='PORT'){
-      lightbox(d,[x,9.839,2.068,1.164,.169],.234,.814,d.service,'route')
-      a1(d,x,9.837,.829,.761,ivory)
+    const port=text==='PORT',h=port?8.158:8.371
+    inscription(d.g,text,[x-turn*.934,h,z+.014],3.462,1.294,ivory,true,true,.112)
+    arrow(d,x+turn*1.978,h,z-.007,1.436,turn>0?1:3,ivory)
+    if(port){
+      // The previous route tab passed through the heated cover on Frost.
+      // Its clear lower edge stays above the tallest route-name cap.
+      lightbox(d,[x,9.489,1.868,.968,.119],.234,.814,d.service,'route')
+      a1(d,x,9.489,.829,.663,ivory)
     }
   }
   if(!mid)return

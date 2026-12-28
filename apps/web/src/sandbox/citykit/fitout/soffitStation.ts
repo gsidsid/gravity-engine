@@ -113,7 +113,8 @@ export function stationBay(b:District,s:number,k:number,start:number,w:number,z:
     for(const d of hands){
       const q=mid+d*(clear*.5-.074)
       box(p.frame,q,5.47,.891,.636,.89,.894)
-      box(dry?b.accent:band,q,bandY,.277,.347,high+.26,.618)
+      // End each drive jamb inside the header. Its foot stays at 5.50 m.
+      box(dry?b.accent:band,q,bandY-.082,.277,.347,high+.096,.618)
       if(!fine)continue
       box(gun,q,5.437,1.331,.454,.583,.159)
       t.pipe(steel,at(q,5.483,1.368),at(q,5.483,1.478),.157,9)

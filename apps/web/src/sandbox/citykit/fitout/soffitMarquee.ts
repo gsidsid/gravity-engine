@@ -81,3 +81,50 @@ export function foundryRails(b:Mast){
   t.box(orange,[0,12.309,0],[2.106,.467,.84])
 }
 
+// The narrow edge faces the pavement after the final quarter-turn.
+// Carry the lower sockets into both closer drawings. The bolt heads
+// stop inside the same 1080 mm half-depth used by the street survey.
+export function railSocket(b:Mast,s:number,fine:boolean){
+  const {t,p,theme}=b
+  const frost=theme==='ice',desert=theme==='badlands'
+  const rail=desert?brass:frost?p.flank:p.rib
+  const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number)=>
+    t.box(m,[s*x,y,z],[w,h,d])
+  const pin=(m:Coating,x:number,y:number,z:number,r:number)=>
+    t.pipe(m,[s*(x-.009),y,z],[s*(x+.013),y,z],r,6)
+  box(iron,.791,.357,0,.458,.294,.873)
+  box(frost?p.rib:gun,.868,1.161,0,.311,1.574,.81)
+  box(orange,.956,1.941,0,.133,.183,.831)
+  box(rail,.986,1.152,0,.109,1.163,.58)
+  box(seal,1.023,1.15,0,.069,.788,.467)
+  box(rail,.975,3.921,0,.097,3.929,.267)
+  if(frost){
+    box(p.shell,.955,2.694,0,.167,1.267,.622)
+    box(gun,1.026,2.742,0,.064,.611,.471)
+    if(fine){
+      box(steel,1.022,3.109,0,.081,.139,.541)
+      for(let i=-2;i<=2;i++)box(nickel,1.059,2.755+i*.092,0,.028,.042,.394)
+    }
+  }else{
+    for(const y of [2.872,4.667])box(iron,1.009,y,0,.085,.139,.477)
+    if(fine){
+      t.pipe(desert?brass:steel,[s*1.014,2.01,s*.164],[s*1.014,4.696,s*.164],.033,8)
+      for(const y of [2.874,4.668]){
+        box(steel,1.044,y,s*.164,.037,.086,.138)
+        pin(nickel,1.049,y,-s*.156,.038)
+      }
+    }
+  }
+  if(!fine)return
+  box(gun,1.049,1.162,0,.024,.713,.419)
+  box(nickel,1.058,1.381,0,.027,.121,.339)
+  box(iron,1.061,1.176,0,.019,.109,.304)
+  for(let i=-2;i<=2;i++)box(i===2?rail:steel,1.061,.956+i*.044,0,.025,.021,.327)
+  for(const q of hands){
+    pin(nickel,1.035,1.653,q*.202,.034)
+    pin(steel,1.034,.684,q*.205,.037)
+    box(steel,1.005,.434,q*.331,.058,.197,.121)
+    pin(nickel,1.031,.426,q*.33,.036)
+  }
+}
+
