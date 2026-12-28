@@ -1,0 +1,68 @@
+import type { PortTheme } from '../../berths/reserve'
+import { transfer } from './transfer'
+
+// These luminous windows sit immediately over service hatches. Their
+// neighbours still sell ad space. The two short lines below are printed in
+// the existing 40 px calibration band, clear of the lamp sample at x1640.
+// At street distance the working width is 147–165 texels per pane.
+type Offer = [line: string, next: string, seal?: string]
+const orders: Record<PortTheme, Record<number, Offer>> = {
+  alpine: {
+    7: ['BARLEY', 'LEEK BROTH'],
+    10: ['SHOWERS', 'DRY ROOMS'],
+    1: ['RAIN SHELLS', 'SEAM REPAIR', 'WASH / DRY'],
+  },
+  ice: {
+    6: ['HOT STOCK', 'ROOT STEW'],
+    11: ['BOOT THAW', 'HOT BATHS'],
+    4: ['SUIT LINERS', 'HEAT REPAIR', 'HOT DRY'],
+  },
+  badlands: {
+    9: ['RED LENTIL', 'FLATBREAD'],
+    0: ['DUST RINSE', 'TOWELS'],
+    2: ['FILTER WASH', 'SEAL CARE', 'DUST OUT'],
+  },
+}
+
+export function counterRoll(c: CanvasRenderingContext2D, theme: PortTheme, row: number,
+  reverse: boolean, lit = '#fff', spot = '#ccc') {
+  const order = orders[theme][row]
+  if (!order) return
+  const [line,next,seal] = order
+  c.save()
+  c.fillStyle = reverse ? '#000' : '#121a1b'
+  c.fillRect(1674,207,374,49)
+  // The indicator and the service word change together. Keep a clear
+  // gutter on either side of the joint on the wide laundry installation.
+  c.fillStyle = lit
+  transfer(c,reverse ? next : line,1954,230,128,21,'middle',true,theme)
+  for(const s of [-1,1]){
+    c.fillStyle = spot
+    c.fillRect(1954+s*68-1,222,2,16)
+    c.fillStyle = lit
+    c.fillRect(1954+s*68-1,reverse ? 232 : 222,2,6)
+  }
+  if(seal) {
+    // Press plate, three escaping steam lines and a horizontal bar.
+    // This side remains steady throughout both illuminated states.
+    c.strokeStyle = spot
+    c.lineWidth = 1.85
+    const u=1704
+    c.beginPath()
+    for(const x of [u-6,u,u+6]) {
+      c.moveTo(x,219)
+      c.bezierCurveTo(x-5,223,x+4,225,x,229)
+    }
+    c.moveTo(u-11,232)
+    c.lineTo(u+10,232)
+    c.lineTo(u+10,236)
+    c.lineTo(u-8,236)
+    c.closePath()
+    c.moveTo(u-11,240)
+    c.lineTo(u+10,240)
+    c.stroke()
+    c.fillStyle = lit
+    transfer(c,seal,1784,230,114,22,'middle',true,theme)
+  }
+  c.restore()
+}

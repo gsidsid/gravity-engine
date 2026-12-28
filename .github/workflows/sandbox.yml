@@ -1,4 +1,4 @@
-name: Capital kerbletter study
+name: Capital kerbprinter study
 on:
   workflow_dispatch:
 permissions:
@@ -32,42 +32,33 @@ jobs:
           run-id: 52276763862
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Wheels
+      - name: Trade
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
-      - name: Bumpers
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
-      - name: Interiors
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
+          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Photometry
+      - name: Ink
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
-          fi
-      - name: Optics
+          for THEME in alpine ice badlands;do THEME=$THEME node tools/capital/dispatch/retailPrint.mjs 2>&1|tee print-$THEME.txt;done
+      - name: Hatch
         if: success() || failure()
         shell: bash
         run: |
-          PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt
-          PAINT_GL=1 node tools/capital/dispatch/surfaceAirwise.mjs 2>&1|tee glass.txt
+          RETURNS_GL=1 node tools/capital/dispatch/returns.mjs > hatch.txt 2>&1; tail -6 hatch.txt
+      - name: Type
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
       - name: Rolling
         if: success() || failure()
         shell: bash
@@ -83,20 +74,21 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/coachvisibility.mjs 2>&1|tee visibility.txt
-      - name: Trade
+      - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/authority.mjs 2>&1|tee retail.txt
-      - name: Type
+          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
+      - name: Bumpers
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/ribbonfit.mjs 2>&1|tee signs.txt
+          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbletter
+          name: kerbprinter
           retention-days: 2
           path: |
             *.txt
+            *.png

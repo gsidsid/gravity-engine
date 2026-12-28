@@ -1,3 +1,5 @@
+import type { PortTheme } from '../../berths/reserve'
+import { counterRoll } from '../letterpress/counterRoll'
 import { capital, type Letter } from './caps'
 import { house } from './houses'
 import { lockup } from './layout'
@@ -344,8 +346,9 @@ export function secondPlate(g:Pen,row:number) {
 
 // The RGB atlas has already been read for illumination. Reuse the row
 // canvas. Only this byte plane is added, with no upload or sampler change.
-export function expose(g:Pen,row:number,rgb:Uint8ClampedArray) {
+export function expose(g:Pen,row:number,rgb:Uint8ClampedArray,theme:PortTheme) {
   secondPlate(g,row)
+  counterRoll(g,theme,row,true)
   const mask=g.getImageData(0,0,g.canvas.width,256).data
   for(let i=0;i<rgb.length;i+=4)rgb[i+3]=mask[i]
 }

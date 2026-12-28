@@ -61,7 +61,7 @@ const pair = [-1, 1]
 // dispatch cabin wall (12 mm change of depth) and the tram windscreen's
 // 37.5 mm proud crossbar. The image and its dark border are uninterrupted.
 function display(
-  g: Works, theme: PortTheme, lod: number, mount: Mount, bezel: number,
+  g: Works, theme: PortTheme, lod: number, mount: Mount, bezel: number, counter = false,
 ) {
   const [side, c, width, height, alpine, ice, badlands] = mount
   const [u, n] = axes[side]
@@ -125,7 +125,7 @@ function display(
     t.face([at(-w,s*h,back), at(w,s*h,back), at(w,s*h,front), at(-w,s*h,front)],
       gasket, [0,s,0])
   }
-  adPane(g, row, at(0, 0, glass), u, n, width, height)
+  adPane(g, row, at(0, 0, glass), u, n, width, height, counter)
   if (!lod) return
 
   const box = (m: Coating, x: number, y: number, z: number, a: number, b: number, d: number) =>
@@ -195,7 +195,10 @@ export function streetPosters(g: Works, theme: PortTheme, id: string, lod: numbe
   if (id.startsWith('shelter ')) {
     for (const mount of shelters[Number(id.slice(8))] ?? []) display(g, theme, lod, mount, 0.059)
   } else if (id.startsWith('pavilion ')) {
-    for (const mount of pavilions[id.slice(9)] ?? []) display(g, theme, lod, mount, 0.054)
+    // Rear carriers are over the actual collection windows. Reserve
+    // the freestanding return wall for the commercial campaign.
+    for (const mount of pavilions[id.slice(9)] ?? [])
+      display(g, theme, lod, mount, 0.054, mount[0] === 'rear')
   } else if (shops[id]) display(g, theme, lod, shops[id], 0.044)
 }
 

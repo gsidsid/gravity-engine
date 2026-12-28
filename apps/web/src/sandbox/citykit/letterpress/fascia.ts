@@ -46,7 +46,9 @@ export function fascia(
   const centre = (station+outer)*.5
   box(graphite,0,0,-.086,w+.071,.425,.111,.006)
   box(frost ? mica : gasket,0,0,-.036,w,.384,.021,.004)
-  const z = fine ? -.007 : -.018
+  // Same optical face on both reduced drawings. At the taller vehicle
+  // bays an inset face disappears behind the drain when seen from below.
+  const z = -.007
   castText(t,theme,name,limit,cap,ink,[0,0,s],(x,v,d)=>point(x,v,z+d),
     fine ? .023 : 0, frost ? zinc : rail, true)
 
