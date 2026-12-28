@@ -3,7 +3,9 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
-import { terrainBusy } from './tileWarm.ts'
+import { openingTurn, terrainBusy } from './tileWarm.ts'
+import type { Engine } from '@babylonjs/core/Engines/engine'
+import { drawContactDepth } from './contactDepth.ts'
 
 // ANGLE can defer compiling native pipelines until the first draw against
 // each attachment layout. A ready WebGL program alone does not cover the
@@ -100,11 +102,39 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
   mesh.setIndices(new Uint32Array([0,1,2]))
   const trial = { mesh, main: false, reflected: false }
   trials.set(root, trial)
+  // With colour writes masked, ANGLE Metal needs a third native pipeline.
+  // Its first use otherwise occurs on the first new forest survey. Reuse
+  // this zero-area triangle and the existing launch fence between the
+  // colour and reflected draws. Never prepare a new shader for this.
+  const engine = scene.getEngine() as Engine
+  const depth = material.options.defines.includes('#define PRIME_CONTACT') &&
+    engine.version === 2 && /ANGLE Metal Renderer/i.test(engine.getGlInfo().renderer)
+  let pendingDepth = depth
+  const prime = depth && scene.onBeforeRenderingGroupObservable.add(info => {
+    if (!pendingDepth || !trial.main || trial.reflected || canvas.dataset.launch !== 'preparing' ||
+        scene.metadata?.portCapture || scene._viewHistoryIsReadOnly || !mesh.isEnabled() ||
+        info.camera !== scene.activeCamera || info.renderingManager !== scene.renderingManager ||
+        engine.currentRenderPassId !== scene.activeCamera?.renderPassId) return
+    const part = mesh.subMeshes[0], current = mesh.material as ShaderMaterial
+    if (!engine.getColorWrite() || !part || part.indexCount !== 3 || !part.effect?.isReady() ||
+        !current.options.defines.includes('#define PRIME_CONTACT') || current.disableDepthWrite) {
+      pendingDepth = false
+      return
+    }
+    if (!openingTurn(scene)) return
+    pendingDepth = false
+    drawContactDepth(scene, engine, part, current)
+  }, 1)
   mesh.onBeforeDrawObservable.add(() => {
     if (terrainBusy(scene)) return
     if (mesh.material === alternate && !matches(mesh.subMeshes[0]?.effect)) valid = false
     if (scene.metadata?.portCapture) trial.reflected = true
-    else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
+    else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) {
+      // An optional warm-up cannot hold the launch if the group callback
+      // is unavailable. A second ordinary main draw releases the latch.
+      if (trial.main) pendingDepth = false
+      trial.main = true
+    }
   })
   const end = scene.onAfterRenderObservable.add(() => {
     if (!valid && mesh.material === alternate) {
@@ -123,6 +153,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
           // The launch fence retires the general program before the next
           // main pass. Keep one zero-area mesh and retry the actual cube.
           trial.main = trial.reflected = false
+          pendingDepth = depth
           mesh.metadata.skipRadiance = true
           mesh.material = alternate
           return
@@ -137,13 +168,14 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
     // retires that view before the trial and again before its reflection.
     if (canvas.dataset.scenery === 'whole' && canvas.dataset.shadows === 'ready') {
       if (!mesh.isEnabled(false)) mesh.setEnabled(true)
-      if (trial.main) mesh.metadata.skipRadiance = false
+      if (trial.main && !pendingDepth) mesh.metadata.skipRadiance = false
     }
   })
   mesh.onDisposeObservable.addOnce(() => {
     // Removing the current observer immediately skips the next launch
     // stage in Babylon's live observer list.
     end.remove(true)
+    if (prime) prime.remove()
     trials.delete(root)
   })
 }
@@ -153,7 +185,8 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
 // camera change, or create an observation when reflections are inactive.
 export function needsLandingCapture(root: TransformNode | undefined) {
   const trial = root && trials.get(root)
-  return !!trial && trial.main && !trial.reflected && trial.mesh.isEnabled() && trial.mesh.isReady(true)
+  return !!trial && trial.main && !trial.reflected && !trial.mesh.metadata.skipRadiance &&
+    trial.mesh.isEnabled() && trial.mesh.isReady(true)
 }
 
 // Distant seed heads can make their first real draw only after takeoff.

@@ -6,6 +6,25 @@ import type { Scene } from '@babylonjs/core/scene'
 
 type Queue = { length: number; data: SubMesh[] }
 
+/** The launch triangle and the actual patch must exercise the same mask,
+ * uniforms and render state. Both callers require colour writes on entry. */
+export function drawContactDepth(scene: Scene, engine: Engine, part: SubMesh, material: ShaderMaterial) {
+  scene.resetCachedMaterial()
+  try {
+    material.setInt('contactDepthOnly', 1)
+    engine.setColorWrite(false)
+    engine.applyStates()
+    part.render(false)
+  } finally {
+    material.setInt('contactDepthOnly', 0)
+    engine.setColorWrite(true)
+    engine.applyStates()
+    // Force a normal bind even when the next part uses this effect.
+    scene.resetCachedMaterial()
+    engine.wipeCaches(true)
+  }
+}
+
 /** Seed the main depth buffer with the live contact mesh. One draw hides
  * the overlapping parent grid and the vegetation behind a rise. Use the
  * same vertex program, height ledger, offsets, aperture and stream as the
@@ -30,21 +49,8 @@ export class ContactDepth {
       if (!materials || !part.indexCount) continue
       const material = part.getMaterial() as ShaderMaterial | null
       if (!material || !materials.includes(material) || material.disableDepthWrite) continue
-      scene.resetCachedMaterial()
-      try {
-        material.setInt('contactDepthOnly', 1)
-        engine.setColorWrite(false)
-        engine.applyStates()
-        part.render(false)
-        this.draws++
-      } finally {
-        material.setInt('contactDepthOnly', 0)
-        engine.setColorWrite(true)
-        engine.applyStates()
-        // Force a normal bind even when the next part uses this effect.
-        scene.resetCachedMaterial()
-        engine.wipeCaches(true)
-      }
+      drawContactDepth(scene, engine, part, material)
+      this.draws++
     }
   }
 }
