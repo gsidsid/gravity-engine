@@ -2,7 +2,26 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {runInNewContext} from 'node:vm'
-import {stoneProbe} from './suite-progress.mjs'
+import {stoneProbe,openingProbe} from './suite-progress.mjs'
+
+test('opening isolates only named cold light draws behind the cover',()=>{
+  for(const mode of ['observe','split','stagger','defer']){
+    const order=[],work={omitted:0},gl={canvas:{dataset:{launch:'preparing'}},
+      fenceSync(){return 1},flush(){order.push('flush')},deleteSync(){}}
+    const check=runInNewContext('('+openingProbe.toString()+')')(mode,()=>{})
+    const shade=name=>({shaders:[{name:'fragment:Light • '+name}]})
+    const paths=shade('paths'),film=shade('film')
+    const issue=(p,i)=>check(gl,p,i,work,()=>order.push(i))
+    issue(shade('sun map'),0)
+    for(let i=0;i<3;i++){issue(paths,i);issue(film,i)}
+    delete gl.canvas.dataset.launch
+    issue(paths,0)
+    assert.deepEqual(order,mode==='split'?[0,0,'flush',0,'flush',1,1,2,2,0]:
+      mode==='stagger'?[0,1,2,2,0]:mode==='defer'?[0,1,1,2,2,0]:[0,0,0,1,1,2,2,0])
+    assert.equal(work.opening.seen,6)
+    assert.equal(work.omitted,mode==='stagger'?3:mode==='defer'?2:0)
+  }
+})
 
 const rubble=readFileSync(new URL('../../src/sandbox/land/rubble.glsl.ts',import.meta.url),'utf8')
 function fixture(mode,delay=3){

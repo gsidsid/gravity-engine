@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Reverse which build takes the cold graphics launch on each host (${{ github.run_number }})
+run-name: Separate cold Metal layouts from the first city draw and terrain handoff (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -16,14 +16,13 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [1,2,4,5,6,7,8,11]
+        course: [split,stagger,early,stone,rock]
     env:
-      LABEL: reverse-${{ matrix.course }}
+      LABEL: separate-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: b82a184d883b1570b263f0d8ebe9fb620b0b1de8
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -37,16 +36,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52380445428
+          run-id: 52386191457
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52380445428
-          name: built-staged
-          path: built/staged
-      - name: Preserve exact renderer and workload, trial first
+      - name: Collect the last completed operation before each context loss
         shell: bash
         working-directory: apps/web
         run: |
@@ -54,9 +47,36 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          node scripts/flight-study/suite-grid.mjs run "$GITHUB_WORKSPACE/built/staged" all "$out/grid" \
-            --trial "$GITHUB_WORKSPACE/built/trial" --channel chrome --headed --steps 64 --warm 24 --suite smoke \
-            --reverse --lane "$COURSE/12" --timeout 410000
+          node --test scripts/flight-study/suite-progress.test.mjs
+          export SURVEY_GL=0 SURVEY_ROUTE=native SURVEY_PRESSURE=observe SUITE_PROGRESS=observe SUITE_CUT=none
+          site=spaceport
+          opt="--steps 16 --warm 16 --suite smoke --select launch-native-0,low-follow-100"
+          case "$COURSE" in
+            split) order="1-split 1-observe 2-observe 2-split";;
+            stagger) order="1-stagger 1-observe 2-observe 2-stagger";;
+            early) order="1-observe 1-defer 2-defer 2-observe";;
+            stone|rock)
+              test="$([[ "$COURSE" = stone ]] && echo shade || echo both)"
+              order="1-observe 1-$test 2-$test 2-observe"
+              opt="--steps 64 --warm 24 --passes 2 --suite full --select low-cockpit-535,low-wide-535,low-far-535,low-zoom-535";;
+          esac
+          bad=0
+          for k in $order;do
+            echo "$k $(date +%s)" |tee -a "$out/launches.txt"
+            if [[ "$COURSE" = stone || "$COURSE" = rock ]]; then
+              export SUITE_STONE="${k#*-}" SUITE_STONE_DELAY=48
+            else
+              export SUITE_OPEN="${k#*-}"
+            fi
+            (while :;do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
+            mem=$!
+            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs --import ./scripts/flight-study/suite-progress.mjs scripts/flight-study/suite.mjs "$GITHUB_WORKSPACE/built/trial" "$site" "$out/$k" \
+              --channel chrome --headed --timeout 490000 $opt 2>"$out/$k-browser.log" || bad=1
+            kill "$mem" || true
+            tail -5 "$out/$k-browser.log"|cut -c1-194
+          done
+          /usr/bin/log show --style compact --last 53m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' |grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory'|cut -c1-280|tail -180 > "$out/metal.log" || true
+          exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
         with:

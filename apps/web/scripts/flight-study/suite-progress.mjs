@@ -27,7 +27,48 @@ if(process.env.SUITE_STONE){
     throw Error('Use the stone probe with full GL tracing and no other submission cuts')
   options.stone={mode,delay}
 }
+if(process.env.SUITE_OPEN){
+  const mode=process.env.SUITE_OPEN
+  if(!['observe','split','defer','stagger'].includes(mode)||!options.detail||
+      options.stone||arm!=='observe'||cut!=='none'||options.only.length)
+    throw Error('Use SUITE_OPEN=observe|split|defer|stagger with unmodified GPU observation')
+  options.opening=mode
+}
 const summaryNote='A fence bounds completion of all prior work. Its first timeout and first successful poll are observations on the browser thread, not GPU timings. CPU spans include driver waits. Zero removes draw counts only, and preserves clears, copies, shader preparation and uploads.'
+
+// Cold first lighting and the first survey upload can be queued together.
+// Try a driver submission boundary after each new light pass, and two
+// diagnostic omissions. Never skip an atlas generation draw. The two
+// omission arms have invalid history and cannot provide pictures or FPS.
+export function openingProbe(mode,emit) {
+  const seen=new WeakSet()
+  return (gl,p,frame,work,draw)=>{
+    if(!p||frame>=3||gl.canvas?.dataset.launch!=='preparing')return draw()
+    const name=p.shaders.find(s=>s?.name?.startsWith('fragment:Light • '))?.name.slice(17).trim()
+    if(!name||!['rain on surfaces','paths','history','wavelet','shading','supersampling',
+        'hot air','hot air over the frame','glare down','glare up','exposure','film'].includes(name))return draw()
+    const group=['rain on surfaces','paths','history','wavelet'].includes(name)?1:2
+    const hold=mode==='defer'&&frame===0||mode==='stagger'&&frame<group
+    const first=!seen.has(p)
+    work.opening??={seen:0,submitted:0,skipped:0,flushed:0}
+    const n=work.opening
+    n.seen++
+    if(hold){n.skipped++;work.omitted++;return}
+    const value=draw()
+    n.submitted++
+    if(first){
+      seen.add(p)
+      if(mode==='split'){
+        const marker=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0)
+        gl.flush()
+        if(marker)gl.deleteSync(marker)
+        n.flushed++
+      }
+      emit('openingFirst',{id:p.id,name,group,mode})
+    }
+    return value
+  }
+}
 
 // Runs only in a disposable study page. A length match alone can report
 // an unexpected candidate, never exclude its draw. Match both shader stages
@@ -104,13 +145,14 @@ export function stoneProbe({mode,delay},emit){
   return {watch,source,attach,link,attempt}
 }
 
-function progressPage({arm,cut,detail,only,tag,stone},stoneProbe){
+function progressPage({arm,cut,detail,only,tag,stone,opening},stoneProbe,openingProbe){
   const now=()=>performance.now(),round=n=>Math.round(n*10)/10
   let gl,frame=0,active,omit=false,lost=false,previous,latestBeat=now(),printed=0
   const queue=[]
   const where=()=>({frame,phase:window.__matrix?.phase,cell:window.__matrix?.completed,i:active?.i})
   const emit=(event,fields={})=>console.debug(tag+JSON.stringify({event,ms:round(now()),...where(),...fields}))
   const rocks=stone&&stoneProbe(stone,emit)
+  const openingDraw=opening&&openingProbe(opening,emit)
   function loss(reason,status){
     if(lost)return
     lost=true
@@ -283,7 +325,9 @@ function progressPage({arm,cut,detail,only,tag,stone},stoneProbe){
           work.omitted++
           return
         }
-        const begin=now(),v=fn(...a)
+        const begin=now(),held=work.omitted
+        const v=openingDraw&&!active&&count?openingDraw(gl,program,frame,work,()=>fn(...a)):fn(...a)
+        if(work.omitted!==held)return v
         watch(name,begin,()=>({count,omitted:omit||exclude,program:program?.id,framebuffer:obj(target)}))
         if(program&&a[at]){
           const key=name+'/'+obj(target)
@@ -354,7 +398,7 @@ function progressPage({arm,cut,detail,only,tag,stone},stoneProbe){
     clearInterval(timer)
     emit('end',{lost,unretired:queue.length,attached:!!gl})
   }
-  emit('start',{origin:performance.timeOrigin,wall:Date.now(),arm,detail,only,cut,stone})
+  emit('start',{origin:performance.timeOrigin,wall:Date.now(),arm,detail,only,cut,stone,opening})
 }
 
 function attach(page,out,o) {
@@ -405,7 +449,8 @@ function attach(page,out,o) {
     if(row.event==='loss'||row.event==='end'||row.event==='frame'&&row.frame%80===0)save()
   })
   page.once('close',()=>{clearInterval(ticker);save()})
-  return '('+progressPage.toString()+')('+JSON.stringify(options)+(options.stone?','+stoneProbe.toString():'')+')'
+  return '('+progressPage.toString()+')('+JSON.stringify(options)+
+    (options.stone?','+stoneProbe.toString():options.opening?',null,'+openingProbe.toString():'')+')'
 }
 
 globalThis[Symbol.for('flight.progress')]=attach
