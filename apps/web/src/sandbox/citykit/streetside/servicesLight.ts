@@ -23,7 +23,10 @@ export const serviceCircuits:Record<string,Task[]>={
   // Range. The desk and its lower return are separated by a solid
   // shelf. A small second light lives in the rolled edge below it.
   'weir-transformer':[
-    hood(-.958,1.974,.819,1.032,.6715,1.54,1.35),
+    hood(-.958,1.974,.819,1.032,.6715,1.54,1.19),
+    // Separate low strip over the fin cassette. Its rear return
+    // bolts to the existing .4945 m header, clear of the oil loop.
+    hood(.625,1.766,.811,1.349,.4945,1.589,.783),
   ],
   'wharf-parcels':[
     hood(-.612,2.264,.871,1.566,.839,1.57,.96),
@@ -57,7 +60,9 @@ export const serviceCircuits:Record<string,Task[]>={
   // their load limits out of the pneumatic shutter's shadow.
   'rotary-converter':[
     hood(-1.049,1.791,.785,.982,.533,1.46,1.44),
-    hood(.544,1.925,.829,1.19,.7835,1.773,.772),
+    // The rotator's ribs are set far inside the end shields. Give
+    // them a wider caged strip and enough throw to catch the tie rod.
+    hood(.544,1.925,.829,1.517,.7835,1.925,1.223),
   ],
   'dispatch-rack':[
     hood(0,1.704,.783,.421,.572,1.166,1.22),
