@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Reproduce camera losses with matching survey controls (${{ github.run_number }})
+run-name: Localize first failing render after terrain replacement (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [forest-observe,forest-off,forest-hold,forest-light,dune-observe,spaceport-observe]
+        course: [dune-reflection,forest-contact,dune-tiled,forest-retain,dune-primary,forest-reflection,dune-contact,dune-retain,spaceport-reflection,forest-tiled]
     env:
       LABEL: event-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -50,17 +50,18 @@ jobs:
           dir="$GITHUB_WORKSPACE/built/trial"
           site="${COURSE%-*}"
           mode="${COURSE#*-}"
-          export SURVEY_ROUTE=cell SURVEY_GL=1
-          if [ "$mode" = light ];then mode=observe; export SURVEY_GL=0;fi
-          export SURVEY_PRESSURE="$mode"
+          export SURVEY_ROUTE=cell SURVEY_GL=0 SURVEY_PRESSURE=observe SUITE_PROGRESS=observe
+          order="1-none 1-$mode 2-$mode 2-none"
+          if [[ "$COURSE" == forest-* ]];then order="1-$mode 1-none 2-none 2-$mode";fi
           bad=0
-          for k in short long;do
-            opt=
-            if [ "$k" = short ];then opt='--select low-follow-535,low-wide-535,low-zoom-535,low-close-535,low-far-535';fi
+          for k in $order;do
+            export SUITE_CUT="${k#*-}"
+            opt='--select low-follow-535,low-wide-535,low-zoom-535,low-close-535,low-far-535'
+            if [[ "$k" == 2-* ]];then opt="$opt --passes 2";fi
             echo "$k $(date +%s)" |tee -a "$out/launches.txt"
             (while :; do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
             mem=$!
-            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs scripts/flight-study/suite.mjs "$dir" "$site" "$out/$k" \
+            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs --import ./scripts/flight-study/suite-progress.mjs scripts/flight-study/suite.mjs "$dir" "$site" "$out/$k" \
               --headed --channel chrome --steps 48 --warm 20 --timeout 400000 $opt 2>"$out/$k-browser.log" || bad=1
             kill "$mem" || true
             tail -6 "$out/$k-browser.log"|cut -c1-192
