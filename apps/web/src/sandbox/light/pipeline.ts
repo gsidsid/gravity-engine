@@ -9,6 +9,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
+import type { WebGLRenderTargetWrapper } from '@babylonjs/core/Engines/WebGL/webGLRenderTargetWrapper'
 import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
@@ -36,7 +37,7 @@ import {
   traceShader,
 } from './passes'
 import { deepest, fittedCoat, mantle, uncovered } from './climate'
-import { calmWeather, roofShader, soakShader, type Weather } from './rain'
+import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherTile, weatherVertex, type Weather } from './rain'
 import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
@@ -79,6 +80,8 @@ export type LightFrame = {
   cabin: number
   bloom: number
   weather: Weather
+  /** A draw hint only, based on physical support below the ship. */
+  overWater?: boolean
   /** Whatever falls or blows around the lens. */
   airborne: Airborne
   /** Air around the ship, and the temperature of its parts from nose to drive. */
@@ -157,6 +160,8 @@ export class Pipeline {
   private sunPlane?: SunPlane
   private sunTile = 0
   private soaked = false
+  private tiledTarget?: WebGLFramebuffer
+  private tiledDisabled = false
   private buried = uncovered
   /** Only this draw's weather can retire the terrain underneath it. */
   get mantle() {
@@ -226,10 +231,11 @@ export class Pipeline {
       char: 0,
       ice: 0,
     }
-    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
+    const stage = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[], vertexShader?: string) =>
       new EffectWrapper({
         engine: this.engine,
         name: 'Light • ' + name,
+        ...(vertexShader && { vertexShader, attributeNames: [] }),
         // The declared outputs replace the default one.
         fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
         uniformNames,
@@ -256,8 +262,9 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain'],
+        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
+        weatherVertex,
       ),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
@@ -498,6 +505,8 @@ export class Pipeline {
       this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
     })
     const restored = engine.onContextRestoredObservable.add(() => {
+      this.tiledTarget = undefined
+      this.tiledDisabled = false
       this.projected = 0
       this.departureAt = 1
       this.reset = true
@@ -693,8 +702,12 @@ export class Pipeline {
     )
   }
   private drawn_ = { name: '', target: null as RenderTargetWrapper | null }
-  private draw() {
-    this.quad.draw()
+  private submit(points: number) {
+    if (points) this.engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
+    else this.quad.draw()
+  }
+  private draw(points = 0) {
+    this.submit(points)
     const { stage, times } = this.extra
     if (stage !== this.drawn_.name || !this.drawn_.target) return
     // Tiled hardware skips a draw that the next one covers, so each copy
@@ -707,7 +720,7 @@ export class Pipeline {
       this.engine.bindFramebuffer(this.drawn_.target)
       this.quad.setViewport()
       this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
-      this.quad.draw()
+      this.submit(points)
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
@@ -758,6 +771,38 @@ export class Pipeline {
     effect.setFloat4('pile', most ? snowDepth / most : 0, most ? Math.min(1, high / most) : 0, from, full)
     effect.setFloat3('tide', ...tide, 0.5 / RADIUS)
     effect._bindTexture('roof', (this.frame.site && this.roof?.texture) ?? this.engine.emptyTexture)
+  }
+  /** The raw and weathered targets are distinct, single-sampled RGBA8 groups.
+   * The viewport is in target pixels, unrelated to the canvas' CSS extent.
+   * A clipped blit can leave an MRT attachment unwritten on ANGLE. */
+  private wetSquares(effect: Effect, points: number) {
+    const { engine } = this, gl = engine._gl as WebGL2RenderingContext
+    const { main, soak, w, h } = this.targets!
+    const source = (main as WebGLRenderTargetWrapper)._framebuffer
+    const target = (soak as WebGLRenderTargetWrapper)._framebuffer
+    const v = engine.currentViewport
+    if (!source || !target || source === target || main.samples !== 1 || soak!.samples !== 1 ||
+        !v || v.x !== 0 || v.y !== 0 || v.width !== 1 || v.height !== 1 ||
+        gl.isContextLost() || gl.isEnabled(gl.SCISSOR_TEST)) return false
+    const first = target !== this.tiledTarget
+    if (first) {
+      const range = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as Float32Array | null
+      if (!range || range[0] > weatherTile || range[1] < weatherTile) {
+        this.tiledDisabled = true
+        return false
+      }
+    }
+    copyWeather(gl, source, target, w, h)
+    effect.setFloat('weatherTiles', 1)
+    this.draw(points)
+    // Probe the actual attachment combination once, including after a resize
+    // or context restoration. On failure redraw this very frame conventionally.
+    if (first && gl.getError() !== gl.NO_ERROR) {
+      this.tiledDisabled = true
+      return false
+    }
+    this.tiledTarget = target
+    return true
   }
   private rain() {
     const { engine, web } = this
@@ -864,6 +909,13 @@ export class Pipeline {
     effect.setFloat('ice', ice)
     effect.setFloat('yard', yard)
     effect.setFloat('portShare', this.portShare)
+    const points = weathered && !survey && !this.frame.raySite && !this.tiledDisabled
+      ? rainPoints(weather, !!this.frame.overWater, t.w, t.h) : 0
+    if (points && this.wetSquares(effect, points)) {
+      this.soaked = true
+      return
+    }
+    effect.setFloat('weatherTiles', 0)
     if (!weathered) {
       engine.enableScissor(0, 0, 2, 2)
       this.draw()

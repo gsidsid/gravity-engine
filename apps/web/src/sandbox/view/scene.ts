@@ -697,6 +697,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const coats=sample.skin?.frost
     climate(frame.weather,time,kept,air?.environment,sample.ground,coats?[coats[skinNames.indexOf('roof')]]:[],clearance,-altitude-foot)
     frame.weather.yard=!frame.site?-1:frozen?1:0
+    frame.overWater=air?.environment?.water===true
     if(world)frame.weather.blow=prevailing({theme:world.theme,wind:world.globe?planetScene?.sounding?.base.wind:undefined})
     if(trial){
       Object.assign(frame.weather,trial)
