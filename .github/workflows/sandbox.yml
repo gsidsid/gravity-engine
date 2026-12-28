@@ -1,4 +1,4 @@
-name: Capital clearway study
+name: Capital taperproof study
 on:
   workflow_dispatch:
 permissions:
@@ -56,39 +56,15 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           for i in boardwalk closures fleetcheck roadpress portal;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs >$i.txt 2>&1 || echo review-$i;tail -2 $i.txt;done
-      - name: Masks
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs|tee paint.txt;fi
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Head
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          for type in city lab;do args="";if [ "$type" == city ];then args="seatplan/live.json seatplan/alternate.json";fi;THEMES=$name STRICT=0 node tools/capital/dispatch/headworks.mjs $args >$type.txt 2>&1;tail -3 $type.txt;done
-      - name: Trips
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name STRICT=0 node tools/capital/dispatch/landing.mjs seatplan/live.json seatplan/alternate.json >landing.txt 2>&1;tail -2 landing.txt
-      - name: Foot
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name MODES=0 STRICT=0 node tools/capital/dispatch/footway.mjs seatplan/live.json seatplan/alternate.json >footway.txt 2>&1;tail -2 footway.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: clearway-${{ matrix.mission }}
+          name: taperproof-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -3,7 +3,7 @@ import type { PortTheme } from '../../berths/reserve'
 import { metal } from '../../port/metalwork'
 import { type Yard, ink, rib, yard, zinc } from '../../urban/admiralty/works'
 import { arrow } from '../transfers/approachMarks'
-import { beacon, pad, slab, cast, recess, weld } from '../fabric/armour'
+import { beacon, pad, slab, cast, recess, weld, up } from '../fabric/armour'
 import { returnWall } from '../harbours/reveal'
 import { ash, hands, rim, steel } from './section'
 
@@ -19,10 +19,11 @@ function cone(d:Yard,x:number,z:number,h:number){
   const r=(u:number)=>.211-u*.159
   let a=.051
   for(const [b,m] of [[.34,pvc],[.5,ash],[.642,pvc],[.81,ash],[.997,pvc]] as const){
-    t.pipe(m,[x,h*a,z],[x,h*b,z],r(a),n,r(b))
+    t.turn(m,[x,0,z],[[h*a,r(a)],[h*b,r(b)]],n,up)
     a=b
   }
-  if(mid)t.pipe(ink,[x,h*.968,z],[x,h,z],.035,n)
+  t.turn(pvc,[x,0,z],[[h*a,r(a)],[h*.999,.036]],n,up)
+  t.turn(ink,[x,0,z],[[h*.999,.036],[h*.863,.033],[h*.863,0]],n,up)
 }
 
 // A replaceable deformable nose, with a hydraulic damper behind the

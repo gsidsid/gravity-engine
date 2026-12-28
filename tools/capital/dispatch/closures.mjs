@@ -13,7 +13,6 @@ for(const size of [51,64,76])cases.push(['works'+size,(w,t,l)=>{
   interline(w,t,l,1,1)
   const i=w.g.pos.length
   maintenance(w,t,l)
-  for(let j=i;j<w.g.pos.length;j+=3)w.g.pos[j]*=64/size
   return i/3
 },[-32,-8,-16],[32,2.4,16]])
 const key=(p)=>p.map(x=>+x.toFixed(5)).join(',')
@@ -28,6 +27,9 @@ for(const theme of themes)for(const [name,draw,min,max] of cases) {
   const w=new Works(),record=capture(w)
   const newPart=draw(w,theme,+level)
   const parts=record(),g=w.g,{pos,idx,norm}=g
+  const scale=64/Number(name.slice(5))
+  for(let j=newPart*3;j<pos.length;j+=3)pos[j]*=scale
+  for(const p of parts)if(p.start>=newPart){p.low[0]*=scale;p.high[0]*=scale}
   const hits=new Set(),seen=new Set()
   const low=min.map(()=>Infinity),high=low.map(()=>-Infinity)
   if(!idx.length||![pos,norm,g.tint,g.finish,g.uv].every(a=>a.every(Number.isFinite))) hits.add('invalid mesh')
