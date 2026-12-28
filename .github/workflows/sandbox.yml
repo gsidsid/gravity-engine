@@ -1,4 +1,4 @@
-name: Capital forged study
+name: Capital towncar study
 on:
   workflow_dispatch:
 permissions:
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: forged
+          name: towncar
           retention-days: 2
           path: |
             *.txt

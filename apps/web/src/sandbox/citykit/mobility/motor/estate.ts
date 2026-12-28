@@ -1,7 +1,7 @@
 import { estateRig } from './equipment'
-import { expedition } from './rooftops'
+import { landau, prow } from './pressworkEstate'
 import { reversing } from './screenKit'
-import { type Car, sides, iron, steel, alloy, seal } from '../../../urban/fleet/schedule'
+import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { Z, X, Y } from '../../../vessel/geometry'
 import { label } from '../../../port/legends'
 import { plate } from '../../../urban/fleet/bodyworkShell'
@@ -10,11 +10,10 @@ import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
 import { doorPress, returnWing } from './closures'
 import { signature } from './signature'
-import { black, bronze, casting, ceramic, cheek, duct, edge, hem, mirror, orange, panel, red, rubber, white } from './die'
+import { black, casting, cheek, duct, edge, hem, mirror, panel, red, rubber } from './die'
 
-// Survey wagon. A very short utility bow and an upright clamshell put
-// most of the available length behind the driver's seat. The load rail
-// doubles as a branch guard over the inset backlight.
+// Four-seat longroof. The swept rear pillars rise from a high haunch
+// and the windscreen lands well behind the transverse front axle.
 export const estateFrame:Frame={
   rear:-2.103,front:1.385,arch:.391,welt:.039,
   ribs:[
@@ -41,9 +40,7 @@ const posts:Post[]=[
 ]
 
 function bow(b:Car) {
-  const {t,fine,mid}=b
-  // The winch drum is behind a slot in the double crash beam. Towing
-  // loads bypass the power cell and terminate at the frame stringers.
+  const {t}=b
   casting(b,1,b.ink,[
     [.398,1.643,.847,.147,.045],[.249,1.779,.823,.154,.053],
     [.138,1.701,.792,.105,.04],[.079,1.582,.778,.056,.024],
@@ -53,16 +50,6 @@ function bow(b:Car) {
     [.374,1.688,.377,.179,.052],[.137,1.786,.364,.148,.057],
     [.056,1.495,.354,.117,.044],
   ])
-  casting(b,1,black,[[.193,.698,.354,.127,.045],[.028,.584,.35,.107,.038]])
-  if(mid) {
-    t.box(seal,[0,.352,2.427],[.396,.045,.016],.006)
-    for(const q of sides) {
-      t.pipe(alloy,[-.193,.35+q*.031,2.42],[.193,.35+q*.031,2.42],.012,10)
-      t.box(bronze,[q*.447,.352,2.387],[.096,.149,.102],.031)
-      t.pipe(rubber,[q*.447,.354,2.402],[q*.447,.354,2.443],.031,10)
-      t.pipe(steel,[q*.447,.354,2.439],[q*.447,.354,2.447],.017,6)
-    }
-  }
   for(const q of sides) {
     returnWing(b,1,q)
   }
@@ -75,22 +62,7 @@ function bow(b:Car) {
     [1.921,.71,.061,.041,0,.923],[2.141,.638,.047,.033,0,.862],
     [2.267,.511,.031,.019,0,.839],
   ],[0,0,0],[Z,X,Y])
-  if(!mid)return
-  // Interchangeable pre-cleaner. Badlands has a pair of raised dust
-  // labyrinths. Frost seals the scoop and diverts water to an ice lip.
-  const desert=b.theme==='badlands', ice=b.theme==='ice'
-  for(const q of sides) {
-    const u=q*.439, h=desert?1.041:ice?1.011:1.022
-    t.loft(desert?b.accent:iron,[
-      [1.482,.117,.019,.011,u,.996],[1.583,.138,(h-.972)*.5,.017,u,(h+.972)*.5],
-      [1.922,.138,(h-.972)*.5,.017,u,(h+.972)*.5-.019],[2.02,.099,.019,.011,u,.943],
-    ],[0,0,0],[Z,X,Y])
-    if(fine)for(let i=0;i<(ice?2:6);i++){
-      if(ice)t.beam(ceramic,[u-.072+.144*i,h,1.571],[u-.072+.144*i,h-.02,1.905],.027,.051,.007)
-      else t.beam(desert?edge:steel,[u-.099,h+.001-i*.003,1.621+i*.048],
-        [u+.099,h+.001-i*.003,1.621+i*.048],desert?.032:.019,.027,.004)
-    }
-  }
+  prow(b)
 }
 
 function hatch(b:Car) {
@@ -145,67 +117,13 @@ function hatch(b:Car) {
   }
 }
 
-function module(b:Car) {
-  const { t,mid,fine }=b
-  // Load rails enter cast pedestals over the B and rear cargo pillars.
-  // An insulated pack sits between the runners, never on glass.
-  for(const s of sides) {
-    const x=s*.563
-    for(const [z,y] of [[-1.423,1.714],[-.374,1.763],[.403,1.728]])
-      t.loft(iron,[
-        [z-.119,.053,.026,.013,x,y-.042],[z-.057,.073,.076,.024,x,y],
-        [z+.052,.07,.073,.023,x,y],[z+.13,.05,.024,.014,x,y-.039],
-      ],[0,0,0],[Z,X,Y])
-    t.loft(panel,[
-      [-1.667,.048,.035,.019,x,1.728],[-1.439,.057,.057,.031,x,1.811],
-      [.407,.057,.057,.031,x,1.811],[.588,.049,.027,.014,x,1.735],
-    ],[0,0,0],[Z,X,Y])
-  }
-  for(const z of [-1.278,.222]) t.box(steel,[0,1.814,z],[1.084,.054,.089],.011)
-  t.box(b.accent,[0,1.797,-.556],[.881,.169,1.407],.062)
-  t.box(black,[0,1.858,-.517],[.702,.05,1.221],.023)
-  if(mid) {
-    t.box(iron,[0,1.779,.524],[.791,.093,.146],.021)
-    t.box(white,[0,1.781,.589],[.673,.039,.029],.009)
-  }
-  if(!fine)return
-  for(let i=0;i<6;i++)t.box(panel,[0,1.882,-.956+i*.171],[.596,.009,.063])
-  for(const s of sides) {
-    // Cargo rail lock jaws carry the transverse rack. The insulator
-    // boot and cross-screw remain visible even with the pack installed.
-    for(const z of [-1.278,.222]){
-      t.box(black,[s*.562,1.811,z],[.143,.147,.137],.023)
-      t.pipe(steel,[s*.622,1.819,z],[s*.65,1.819,z],.026,12)
-      t.pipe(iron,[s*.645,1.819,z],[s*.654,1.819,z],.012,6)
-    }
-    t.beam(black,[s*.613,1.819,-1.391],[s*.613,1.819,.378],.021,.018)
-  }
-}
-
 function flank(b:Car,s:number) {
-  const {t,mid,fine}=b
-  cheek(b,s,.934,iron,[[-1.028,.312],[-.906,.434],[.854,.434],[.947,.341],[.947,.259],[-.977,.259]],.108,.014)
-  t.box(panel,[s*.871,.242,-.052],[.172,.077,1.811],.023)
+  const {t,mid}=b
   if(!mid)return
-  cheek(b,s,.932,b.ink,[[-.915,.546],[-.834,.627],[.788,.627],[.861,.551],[.752,.485],[-.915,.485]],.116,.015)
+  cheek(b,s,.932,b.ink,[[-.915,.496],[-.738,.535],[.756,.588],[.861,.551],[.752,.485],[-.847,.463]],.116,.015)
   mirror(b,s,[s*.828,1.091,.887],.17)
   t.beam(iron,[s*.811,.892,.897],[s*.825,1.109,.888],.051,.061,.012)
   doorPress(b,estateFrame,s)
-  // Tall folded rear quarter, with a replaceable radiating panel and
-  // protected shouldered hatch. No false window in the cargo locker.
-  cheek(b,s,.823,panel,[[-1.974,1.076],[-1.721,1.506],[-1.418,1.506],[-1.402,1.072]],.142,.014)
-  if(fine) {
-    for(let j=0;j<5;j++){
-      const y=1.126+.072*j, z=-1.883+.042*j
-      cheek(b,s,.836,black,[[z,y],[z+.018,y+.029],[-1.462,y+.029],[-1.462,y]],.027,.005)
-      t.beam(edge,[s*.834,y+.024,z+.023],[s*.834,y+.024,-1.48],.009,.017)
-    }
-    for(const z of [-1.711,-1.441]) for(const y of [1.103,1.479])
-      t.pipe(steel,[s*.806,y,z],[s*.833,y,z],.012,6)
-    for(let j=0;j<9;j++)
-      t.box(rubber,[s*.941,.257,-.787+.187*j],[.048,.037,.116])
-    t.box(orange,[s*.939,.353,.756],[.021,.042,.139],.007)
-  }
 }
 
 export function estate(b:Car) {
@@ -218,7 +136,6 @@ export function estate(b:Car) {
   }
   bow(b)
   hatch(b)
-  module(b)
-  expedition(b)
+  landau(b)
   estateRig(b)
 }

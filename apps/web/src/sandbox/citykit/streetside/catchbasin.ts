@@ -45,7 +45,31 @@ export function catchbasin(p: Patch) {
       .107, .056, ink, Y, (a, b, d) => [tap + a, .0357 + d, -b], .002, lead, true)
     const n = Math.round(run / (dry ? .109 : ice ? .078 : .05))
     const pitch = run / n
-    for (let j = 0; j < n; j++) {
+    if (edition === 2) {
+      // Retrofit blocks use individual, lift-out iron baskets. Leave
+      // sectors open between the strainer ribs down to the wet pan.
+      const count = dry ? 2 : 3, r = (depth - .186) * .5
+      const blades = dry ? 11 : ice ? 10 : 7
+      const loops = fine ? 32 : 14
+      for (let i = 0; i < count; i++) {
+        const x = strainer + (i - (count - 1) * .5) * run / count
+        const radius = Math.min(r, run / (2 * count) - .014)
+        t.turn(rail, [x, 0, 0], [[.024, radius], [.037, radius], [.04, radius - .006], [.04, radius - .021],
+          [.032, radius - .023], [.024, radius - .023]], loops, [Y, Z, X])
+        t.turn(dial, [x, 0, 0], [[.02, 0], [.02, .035], [.037, .035], [.041, .03], [.041, 0]], fine ? 18 : 7, [Y, Z, X])
+        for (let k = 0; k < blades; k++) {
+          const a = 2 * Math.PI * k / blades
+          const b = a + (ice ? .064 : dry ? .417 : .261)
+          t.beam(lead, [x + Math.sin(a) * .024, .032, Math.cos(a) * .024],
+            [x + Math.sin(b) * (radius - .014), .032, Math.cos(b) * (radius - .014)], .009, .01)
+        }
+        if (fine) {
+          contact(x, 0, .041)
+          for (const s of sides) contact(x + (radius - .014) * s, 0, .04)
+        }
+      }
+    }
+    for (let j = 0; j < n && edition !== 2; j++) {
       const x = strainer + (j - (n - 1) * .5) * pitch
       if (ice) {
         // Heating cable runs visibly under the slots, isolated from the
@@ -61,6 +85,13 @@ export function catchbasin(p: Patch) {
           [.5 * depth - .067, .005, pitch * .322, 0]], [x, .033, 0],
           [Z, [-.113, .993595, 0], [.993595, .113, 0]])
         if (fine) box(bronze, x - pitch * .29, .037, 0, .006, .005, depth - .172)
+      } else if (edition === 1) {
+        // Drop-in fishbone strainer for leaf-heavy avenues. Both runs
+        // discharge to the central rib, away from the inspection cap.
+        for (const s of sides) {
+          t.beam(j % 3 ? sheet : lead, [x - pitch * .34, .031, .005 * s],
+            [x + .34 * pitch, .031, (v - .08) * s], .011, pitch * .46)
+        }
       } else {
         box(sheet, x, .031, 0, pitch * .51, .011, depth - .162)
         if (fine) for (const s of sides) box(lead, x + s * .005, .0361, 0, .002, .002, depth - .187)
@@ -68,7 +99,7 @@ export function catchbasin(p: Patch) {
     }
     if (ice) {
       for (const s of sides) box(coil, strainer, .0278, s * .047, run, .0029, .01)
-    } else if (!dry) {
+    } else if (!dry && edition !== 2) {
       box(black, strainer, .032, 0, run, .008, .023)
     }
     if (!fine) return
