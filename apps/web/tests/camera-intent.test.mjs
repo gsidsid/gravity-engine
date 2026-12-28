@@ -79,9 +79,19 @@ test('double C keeps chase on either side of the cockpit crossing at slow and fa
 
 test('a reversal before crossing into another mode never visits the cancelled mode', () => {
   for (const [target, boundary] of [['cockpit', 1.48], ['orbit', 3.54]]) {
+    // The terrain-to-globe ramp deliberately spends more than two seconds
+    // approaching orbit. Reverse on the very last ship frame in each direction.
+    const uninterrupted = navigation()
+    uninterrupted.go(stops[target])
+    let crossing = 0
+    while (uninterrupted.band === 'ship' && crossing < 3 * 120) {
+      uninterrupted.step(1 / 120)
+      crossing++
+    }
+    assert.equal(uninterrupted.band, target)
     const rig = navigation()
     rig.go(stops[target])
-    for (let i = 0; i < 240 && Math.abs(rig.level - boundary) > 0.024; i++) rig.step(1 / 120)
+    for (let i = 1; i < crossing; i++) assert.equal(rig.step(1 / 120).band, 'ship')
     assert.ok(Math.abs(rig.level - boundary) <= 0.024)
     assert.equal(rig.band, 'ship')
     assert.equal(rig.targetBand, target)
