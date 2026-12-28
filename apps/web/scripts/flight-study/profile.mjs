@@ -13,12 +13,15 @@ const flag={type:'boolean'}, string={type:'string'}
 const {values,positionals:[build,site,directory]}=parseArgs({allowPositionals:true,options:{
   cpu:flag,noise:flag,skip:string,native:flag,webkit:flag,plain:flag,steps:string,modes:string,monitor:flag,probe:flag,queues:flag,lowStreet:flag,syncPhase:flag,
   width:string,warm:string,rate:string,speed:string,timeout:string,every:string,software:flag,targets:string,radiance:flag,channel:string,
-  submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,
+  submit:string,frontend:flag,settle:flag,openGL:flag,axis:flag,alpine:flag,urbanOcc:flag,reflection:string,families:flag,
 }})
 if(values.submit&&(!['flush','queued','layouts'].includes(values.submit)||!values.plain||values.probe||values.queues||values.monitor))
   throw Error('Use --plain --submit flush|queued|layouts without GL observers')
 if(values.frontend&&(!values.plain||values.probe||values.cpu))throw Error('Use --plain --frontend without other probes')
 if(values.alpine&&values.probe)throw Error('Two sample queries cannot overlap')
+if(values.urbanOcc&&(!values.plain||site!=='city'))throw Error('Use a plain city view for the occlusion study')
+if(values.reflection&&!['stock','freeze','split'].includes(values.reflection))throw Error('Unknown reflection experiment')
+if(values.families&&(values.plain||values.probe))throw Error('Use --families without other GPU instrumentation')
 if(!directory)throw Error('Expected BUILD SITE NEW_DIR')
 if(values.webkit&&(values.cpu||values.monitor||values.channel||values.software||values.openGL))
   throw Error('WebKit cannot use Chromium launch options')
@@ -49,7 +52,9 @@ try{
   if(values.frontend)await page.addInitScript((await import('./frontend.mjs')).recordFrontend)
   if(values.axis)await page.addInitScript((await import('./axis-study.mjs')).recordAxis)
   if(values.alpine)await page.addInitScript((await import('./terrain-alpine.mjs')).recordAlpine)
-  if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip})
+  if(values.urbanOcc)await page.addInitScript((await import('./urban-occ.mjs')).recordUrbanOcclusion,{sample:4})
+  if(values.reflection)await page.addInitScript((await import('./reflection-page.mjs')).recordReflection,values.reflection)
+  if(!values.plain)await page.addInitScript(recordProfile,{skip:values.skip,families:values.families})
   if(values.probe)await page.addInitScript((await import('./probe-page.mjs')).recordProbe)
   if(values.queues)await page.addInitScript((await import('./urban-queues.mjs')).recordQueues)
   if(values.noise)await page.addInitScript((await import('./terrain-noise.mjs')).terrainNoise)
@@ -99,6 +104,13 @@ try{
   }
   if(values.frontend)save('frontend',await page.evaluate(()=>window.__flightFrontend))
   if(values.axis)save('axis',await page.evaluate(()=>window.__axisStudy))
+  if(values.reflection)save('reflection',await page.evaluate(()=>window.__reflectionStudy))
+  if(values.urbanOcc){
+    const occ=await page.evaluate(()=>window.__urbanOcclusion)
+    save('occlusion',occ)
+    console.log(JSON.stringify((await import('./urban-occ.mjs')).summarizeUrbanOcclusion(occ)))
+    if(occ.errors.length)process.exitCode=1
+  }
   if(session){
     const result=await session.send('Profiler.stop').catch(()=>undefined)
     if(result)save('cpu',result.profile)
@@ -110,7 +122,7 @@ try{
   }
   const trace=await page.evaluate(async()=>{
     const deadline=performance.now()+30000
-    for(let i=0;i<3||(window.__terrainAlpine?.pending&&performance.now()<deadline);i++){
+    for(let i=0;i<3||((window.__terrainAlpine?.pending||window.__flightStudy?.byFamily&&window.__flightStudy.pending)&&performance.now()<deadline);i++){
       await new Promise(r=>requestAnimationFrame(r))
       window.__studyPoll?.()
       window.__probePoll?.()
@@ -121,6 +133,8 @@ try{
     return {...window.__flightStudy,noise:window.__terrainNoise,targets:window.__terrainTargets,radiance:window.__terrainRadiance,probe:window.__flightProbe,assets}
   }).catch(e=>({failure:String(e)}))
   save('trace',trace)
+  if(values.families&&(!trace.timer||trace.disjoint||trace.pending||!trace.gpu?.length||!trace.frames?.some(f=>f.scheme==='family')))
+    process.exitCode=1
   if(values.alpine){
     const terrain=await page.evaluate(()=>window.__terrainAlpine)
     save('alpine',terrain)
