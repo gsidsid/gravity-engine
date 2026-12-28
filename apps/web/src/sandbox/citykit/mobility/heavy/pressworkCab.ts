@@ -3,6 +3,7 @@ import { type V, X,Y,Z } from '../../../vessel/geometry'
 import { amber, flank, front, grit, hydraulic, insert, oil, pin, shell, top } from './form'
 import { hem, lens } from '../motor/die'
 import { rainBrow } from './pressingReefer'
+import { head } from './drawbarShield'
 
 type Cell={
   x:number; w:number; z:number; nose:number; floor:number; roof:number; cut:number; rake:number
@@ -39,7 +40,8 @@ export function cantrail(b:Car,c:Cell,low:number,high:number,narrow:number) {
   if(clean){
     // Replaceable impact shade carries the scanner independently of
     // the glass aperture. Turned-up ends channel spray past the seals.
-    shell(b,b.ink,[
+    if(mid)head(b)
+    else shell(b,b.ink,[
       [1.213,.814,2.054,2.168,.026,.041,x],
       [1.47,.916,2.033,2.194,.032,.048,x],
       [screen+.052,.948,2.011,2.158,.048,.057,x],
@@ -58,7 +60,8 @@ export function cantrail(b:Car,c:Cell,low:number,high:number,narrow:number) {
   } else if(tug){
     // Horns of the reinforced brow return down the offset driver's
     // side. No full-width fascia over the heat exchanger or hose deck.
-    shell(b,iron,[
+    if(mid)head(b)
+    else shell(b,iron,[
       [screen-.618,.511,1.983,2.064,.021,.036,x],
       [screen-.272,.656,1.968,2.107,.051,.047,x],
       [screen-.087,.682,1.967,2.111,.039,.042,x],

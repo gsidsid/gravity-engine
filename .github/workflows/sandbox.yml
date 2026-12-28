@@ -1,4 +1,4 @@
-name: Capital kerbinlet study
+name: Capital kerbderrick study
 on:
   workflow_dispatch:
 permissions:
@@ -38,40 +38,25 @@ jobs:
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Sections
+        if: success() || failure()
+        shell: bash
+        run: |
+          SHEET=1 node tools/capital/dispatch/drawbar.mjs >drawbar.txt 2>&1;tail -5 drawbar.txt
       - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/fleetcheck.mjs 3 4 5 2>&1|tee fleetcheck.txt
+          node tools/capital/dispatch/fleetcheck.mjs 1 2 5 2>&1|tee fleetcheck.txt
       - name: Bumpers
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/roadpress.mjs 3 4 5 2>&1|tee roadpress.txt
-      - name: Interiors
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
-      - name: Rolling
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
-      - name: Press
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/pressing.mjs 2>&1|tee pressing.txt
-      - name: Fits
-        if: success() || failure()
-        shell: bash
-        run: |
-          SHEET=1 node tools/capital/dispatch/coachfit.mjs 2>&1|tee coachfit.txt
+          node tools/capital/dispatch/roadpress.mjs 1 2 2>&1|tee roadpress.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbinlet
+          name: kerbderrick
           retention-days: 2
           path: |
             *.txt
