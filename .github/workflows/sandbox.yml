@@ -1,4 +1,4 @@
-name: Capital hardshoulders study
+name: Capital taxiline study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -43,24 +37,27 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
+          name: seatplan-spaceport
           path: seatplan
-      - name: Signs
+      - name: Parking
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          
-          for i in localarms curves;do THEMES=$name STRICT=0 node tools/capital/dispatch/$i.mjs seatplan/live.json seatplan/alternate.json >$i.txt 2>&1;tail -1 $i.txt;done
+          THEMES=alpine,ice,badlands node tools/capital/dispatch/parked.mjs >parking.txt 2>&1;tail -6 parking.txt
+      - name: Transfer
+        if: success() || failure()
+        shell: bash
+        run: |
+          PURPOSES=16 STRICT=0 node tools/capital/dispatch/forecourt.mjs >transfer.txt 2>&1;tail -3 transfer.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+          apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hardshoulders-${{ matrix.mission }}
+          name: taxiline
           retention-days: 2
           path: |
             *.txt

@@ -8,6 +8,7 @@ import type { V } from '../../vessel/geometry'
 import { commandYard } from '../fabric/command'
 import { inland } from '../harbours/reveal'
 import { linkHeight } from '../mobility/connector'
+import { atRest } from '../mobility/motor/parked'
 import { shore } from '../mobility/shore'
 import { tug } from '../mobility/tug'
 import { finishedWorks } from '../surface'
@@ -23,12 +24,22 @@ function park(g:Works,x:number,z:number,heading:number,draw:(w:Works)=>void) {
   const t:typeof g.g=Object.create(g.g)
   const at=([u,y,v]:V):V=>[x+heading*u,y,z+heading*v]
   const normal=([u,y,v]:V):V=>[heading*u,y,heading*v]
-  t.vertex=(p,n,m,u,v)=>g.g.vertex(at(p),normal(n),m,u,v)
+  // Curved windscreens write continuous normals after the face is
+  // indexed. Rotate the complete field just once, after that fairing.
+  t.vertex=(p,n,m,u,v)=>g.g.vertex(at(p),n,m,u,v)
   const w:Works=Object.create(g,{g:{value:t},uniforms:{value:[]}})
-  w.sheet=(id,m,p,n,row)=>g.sheet(id,m,p.map(at),normal(n),row)
   w.lamp=(p,...args)=>g.lamp(at(p),...args)
-  const start=t.rounds.length
+  const start=t.rounds.length,first=t.norm.length,face=g.faces.length
   draw(w)
+  if(heading<0)for(let k=first;k<t.norm.length;k+=3){
+    t.norm[k]=-t.norm[k]
+    t.norm[k+2]=-t.norm[k+2]
+  }
+  for(let k=face;k<g.faces.length;k++){
+    const f=g.faces[k]
+    f.p=f.p.map(at)
+    f.normal=normal(f.normal)
+  }
   for(let k=start;k<t.rounds.length;k++)t.rounds[k].at=at(t.rounds[k].at)
 }
 
@@ -129,9 +140,10 @@ export function forecourt(g:Works,theme:PortTheme,detail:number,purpose:number,m
 
   const truckZ=use===1&&!city?-34.98:city?-35.94:use===5?-35.28:-33.64
   park(g,stall[truck],truckZ,city&&use!==2?1:-1,w=>{
-    const v=finishedWorks(w,theme,'terminal-service')
-    if(model<6)fleet(v,theme,model,detail)
-    else campFleet(v,theme,model-6,detail)
+    atRest(finishedWorks(w,theme,'terminal-service'),v=>{
+      if(model<6)fleet(v,theme,model,detail)
+      else campFleet(v,theme,model-6,detail)
+    })
   })
   if(use===6){
     // The bench opens on the right-hand side of the workshop carrier.
@@ -156,7 +168,8 @@ export function forecourt(g:Works,theme:PortTheme,detail:number,purpose:number,m
       d.box(strike,a,.197,-30.863,.634,.064,.429,.021)
     }
     if(!city&&use===1||city&&use===6)
-      park(g,x,-35.892,1,w=>fleet(finishedWorks(w,theme,'terminal-pool'),theme,city?0:3,d.mid?1:0))
+      park(g,x,-35.892,1,w=>atRest(finishedWorks(w,theme,'terminal-pool'),
+        v=>fleet(v,theme,city?0:3,detail)))
     else item('shore',x,-29.55)
   }
 }

@@ -5,7 +5,7 @@ import { Inlay, octagon, type Plan } from '../frontage/inlay'
 import { write, letters } from '../frontage/sign'
 import { finish, stock } from '../frontage/stock'
 import { skin, limbs, seam, warm, cool, zinc, loom, concrete, web } from '../headhouses/section'
-import { taxi } from '../metropolis/concourse/taxi'
+import { parkedCab } from '../citykit/mobility/motor/parked'
 import type { Pose, Yard } from '../port/fabrication'
 import type { Works } from '../port/kit'
 import { metal, formedTube, milled } from '../port/metalwork'
@@ -428,8 +428,8 @@ export function turnaround(
   if (stand || id % 3 === 1) {
     const side = stand || id % 2 === 0 ? 1 : -1,
       paint = (id >>> 1) % 2
-    const vehicle = 'Street end • local taxi ' + paint
-    yard.order(vehicle, (g) => taxi(g, paint, false), place(16.082 * side, bay, side > 0 ? 0 : 2))
-    yard.detail(vehicle, (g) => taxi(g, paint, true), 57)
+    const vehicle = name + 'local taxi ' + paint
+    yard.order(vehicle, (g) => parkedCab(g, paint, false, theme), place(16.082 * side, bay, side > 0 ? 0 : 2))
+    yard.detail(vehicle, (g) => parkedCab(g, paint, true, theme), 57)
   }
 }
