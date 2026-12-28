@@ -1,3 +1,4 @@
+import { exchangeRoof } from '../../citykit/crowns/exchange'
 import { core, windows } from '../../headhouses/section'
 import { tile } from '../../port/kit'
 import {
@@ -16,7 +17,7 @@ import {
   intake,
   rail,
 } from './shop'
-import { lift, lattice, plant, loggia } from './plant'
+import { lift, lattice, loggia } from './plant'
 
 // Air traffic exchange, 444 m across. Two interchange levels cross the
 // same banks of lifts. The transverse halls bear on the two unbroken
@@ -128,8 +129,7 @@ export function exchange(b: District) {
   gallery(b, -38, 64, 116, distance - 64, 474, 504, line)
   code(b, 'CA', 125, 464, 119.08, 8.21)
   strip(b, -53, 461, 119.07, 204, 0.67, b.glow)
-  plant(b, 133, 474, 26, 5)
-  plant(b, -76, 504, 78, 4)
+  exchangeRoof(b)
   loggia(b, -18, 533, -12, 147, 37, 1, tile.glazing)
   code(b, 'CA', -34, 583, -18.946, 13.33, b.light)
   if (mid) {
@@ -144,7 +144,8 @@ export function exchange(b: District) {
           t.pipe(steel, [a, 421, 118.91], [a, 452, 118.91], 0.236, 8)
         }
       }
-      rail(b, [s * 167, 474, 98], [s * 167, 474, -62])
+      const edgeX = s > 0 ? 185 : -167
+      rail(b, [edgeX, 474, 98], [edgeX, 474, -62])
       intake(b, s * 173, 249, -52, 13, 7, -1)
     }
     lattice(b, [-76, 349, 8], [58, 349, 8], 18, 9, 1.76, steel)

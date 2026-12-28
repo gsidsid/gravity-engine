@@ -21,6 +21,10 @@ import {
   scan,
 } from './shop'
 import { tag, cameraHead } from './cab'
+import { pintle, transom } from '../citykit/mobility/heavy/pintleTug'
+import { leadTray } from '../citykit/mobility/heavy/pintleLines'
+import { auxiliary } from '../citykit/mobility/heavy/pintlePlant'
+import { hatch, port, scuttles } from '../citykit/mobility/heavy/pintlePlow'
 
 // Precision fluid and power couplings. Axial lock ring, bored plug,
 // actuator collar, retaining dogs and a colour-coded pressure connection.
@@ -553,7 +557,6 @@ export function service(r: Rig) {
 
 export function tug(r: Rig) {
   // Articulated twin rails capture a landing gear pin in the open throat.
-  const x = -0.732
   r.pod(
     steel,
     [
@@ -619,41 +622,11 @@ export function tug(r: Rig) {
     )
     r.strip([s * 1.489, 1.379, 2.569], [s * 1.489, 1.205, 2.814], [s, 0, 0], 0.041, scan)
   }
-  r.cover(
-    r.trim,
-    1.631,
-    [
-      [x - 0.436, -2.59],
-      [x + 0.297, -2.586],
-      [x + 0.51, -2.084],
-      [x + 0.487, 1.159],
-      [x - 0.212, 1.639],
-      [x - 0.461, 1.238],
-    ],
-    0.319,
-    0.044,
-  )
-  r.g.roof(tile.grating, x, 1.643, -0.465, 0.714, 2.833, alloy)
-  flange(r, [0, 1.618, -2.331], up, 0.488, r.accent)
-  r.pipe(steel, [0, 1.683, -2.34], [0, 2.214, -2.34], 0.134, 16)
-  r.pipe(r.paint, [0, 2.089, -2.34], [0, 2.221, -2.34], 0.271, 16)
+  transom(r)
+  leadTray(r)
+  auxiliary(r)
+  pintle(r)
   if (!r.near) return
-  for (let j = 0; j < 3; j++) {
-    const q = x - 0.251 + j * 0.202
-    r.hose(
-      j === 2 ? brass : graphite,
-      [
-        [q, 1.55, -2.36],
-        [q, 1.74, -1.883],
-        [q, 1.787, -1.741],
-        [q, 1.781, 0.971],
-        [q, 1.612, 1.243],
-      ],
-      0.066,
-    )
-    for (const z of [-1.631, -0.321, 0.979])
-      r.pipe(chrome, [q, 1.784, z], [q, 1.784, z + 0.124], 0.081, 10)
-  }
   r.end(tile.checker, chrome, 0, 0.66, 3.322, 0.429, 0.104)
 }
 
@@ -766,6 +739,7 @@ export function plow(r: Rig) {
     ],
     0.61,
   )
+  if (r.frost) hatch(r)
   for (const s of signs) {
     const x = s * 1.246
     r.pod(
@@ -779,7 +753,8 @@ export function plow(r: Rig) {
       0.736,
     )
     tag(r, s, s * 1.533, 2.074, -2.27, 1.611)
-    flange(r, [x, 1.79, -4.292], [0, 0, -1], 0.347, iron)
+    if (r.frost) port(r, s)
+    else flange(r, [x, 1.79, -4.292], [0, 0, -1], 0.347, iron)
     if (!r.near) continue
     for (let j = 0; j < 6; j++) {
       const z = -3.783 + j * 0.339
@@ -814,7 +789,8 @@ export function plow(r: Rig) {
   r.g.roof(tile.grating, 0, 2.834, -2.664, 1.013, 2.257, chrome)
   const issue = r.id % 4
   if (issue === 0) {
-    if (r.near) for (const z of [-3.181, -2.149]) flange(r, [0, 2.843, z], up, 0.421, steel)
+    if (r.frost) scuttles(r)
+    else if (r.near) for (const z of [-3.181, -2.149]) flange(r, [0, 2.843, z], up, 0.421, steel)
   } else if (issue === 3) {
     // Glare-ice clearance rig. A gimballed scanner faces the newly
     // cleared surface behind the blade and moves with the rigid deck.

@@ -1,3 +1,4 @@
+import { slipRoof } from '../../citykit/crowns/slip'
 import { core, web } from '../../headhouses/section'
 import { tile } from '../../port/kit'
 import { type V, X, Y, Z } from '../../vessel/geometry'
@@ -23,7 +24,7 @@ import {
   rail,
   pipe,
 } from './shop'
-import { lift, loggia, plant, lattice } from './plant'
+import { lift, loggia, lattice } from './plant'
 
 const vermilion = metal.enamel(0xb34c24)
 
@@ -251,8 +252,7 @@ export function slip(b: District) {
   loggia(b,0,379,-98,241,23,-1,tile.transit)
   loggia(b,0,379,-20,216,21,1,tile.offices)
   passage(b, [-148, 214, -6], [151, 228, -6], 6.51, true)
-  plant(b, 87, 348, 27, 7)
-  plant(b, -93, 348, 27, 6)
+  slipRoof(b)
   if (mid) {
     rail(b, [-134, 151, 93], [134, 151, 93])
     for (let i = 0; i < 12; i++) {
