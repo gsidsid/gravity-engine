@@ -1,3 +1,4 @@
+import { passageLight } from '../citykit/fabric/passage'
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
 import { millFinish } from '../citykit/fitout/rigWorksGlass'
@@ -457,6 +458,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   vec3 nx=dFdx(N),ny=dFdy(N);
   float spread=min(.18,.25*(dot(nx,nx)+dot(ny,ny)));
   rough=sqrt(sqrt(clamp(pow(rough,4.)+(kindOut<1.5?spread:0.),0.,1.)));
+  ${kind === 'metal' ? passageLight : ''}
   glow+=albedo*lumenLamps;
   gl_FragColor=vec4(pack(glow),0.);
   // Even worn black paint returns a few percent. Keep its hue.
