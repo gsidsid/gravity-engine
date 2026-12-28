@@ -79,7 +79,7 @@ export function haunch(b:Car,s:number){
   // Three folded channels stand off the panel and drain into the
   // sill. The badge remains on a replaceable plate between the cheeks.
   cheek(b,s,.94,b.accent,[[-.893,.524],[-.81,.654],[-.289,.654],
-    [-.211,.587],[-.249,.507],[-.815,.469]],.148,.014)
+    [-.211,.587],[-.249,.507],[-.815,.469]],.139,.014)
   cheek(b,s,.932,b.ink,[[-.124,.498],[.718,.668],[.827,.679],
     [.862,.563],[.758,.458],[-.119,.429]],.109,.009)
   t.beam(black,point(.919,.466,-.109),point(.943,.517,.776),.027,.018)

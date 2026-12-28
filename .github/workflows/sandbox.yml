@@ -1,4 +1,4 @@
-name: Capital railcoat study
+name: Capital stampedfleet study
 on:
   workflow_dispatch:
 permissions:
@@ -32,33 +32,40 @@ jobs:
           run-id: 52196012508
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Pane
+      - name: Wheels
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/railglass.mjs railglass.jpg 2>&1|tee railglass.txt
-          fi
-      - name: Traffic
+          node tools/capital/dispatch/fleetcheck.mjs 2>&1|tee fleetcheck.txt
+      - name: Bumpers
         if: success() || failure()
         shell: bash
         run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee traffic.txt
-          fi
+          node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
+      - name: Interiors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Photometry
+        if: success() || failure()
+        shell: bash
+        run: |
+          MISSION=spaceport
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: railcoat
+          name: stampedfleet
           retention-days: 2
           path: |
             *.txt

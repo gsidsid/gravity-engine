@@ -86,7 +86,7 @@ export function shuttleSill(b:Car,s:number){
   t.box(black,pt(1.066,.266,0),[.064,.056,1.526],.014)
   t.box(orange,pt(1.098,.274,0),[.012,.019,1.421],.004)
   if(fine)for(const q of sides){
-    t.box(steel,pt(1.088,.269,q*.63),[.029,.057,.184],.009)
+    t.box(steel,pt(1.088,.266,q*.63),[.029,.057,.184],.009)
     t.box(panel,pt(1.101,.265,q*.629),[.013,.036,.124],.004)
   }
   t.loft(iron,[

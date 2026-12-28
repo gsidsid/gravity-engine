@@ -1,3 +1,4 @@
+import { airDam, coldSpine } from './pressworkCargo'
 import { reeferSteps } from './service'
 import { reeferRack } from './depot'
 import { reversing } from '../motor/screenKit'
@@ -95,8 +96,8 @@ function refrigeratedBox(b:Car){
         if(fine)pin(b,[1.1645,y,-1.148],f,.014)
       }
     }
-    const n=s>0?3:6
-    for(let j=0;j<n;j++){
+    // The left shore has one cargo door between two end ribs.
+    for(const j of s>0?[0,1,2]:[0,5]){
       const z=-2.599+j*.489
       insert(b,j===1?b.ink:b.livery,[s*1.118,1.912,z],f,.405,1.067,.056,.057,.012)
       if(mid){
@@ -189,6 +190,8 @@ export function coldChain(b:Car){
   refrigeratedBox(b)
   plant(b)
   reeferRack(b)
+  coldSpine(b)
+  airDam(b)
   for(const s of sides){
     reeferSteps(b,s)
     // Each chill circuit has its own compressor, battery and disconnect.
