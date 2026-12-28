@@ -1,6 +1,6 @@
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { type Coating, type V, type Shell, Z, sub, cross } from '../../vessel/geometry'
+import { type Coating, type V, type Shell, Z, sub, cross, unit } from '../../vessel/geometry'
 import { setLine, standardOf, type Standard } from './measure'
 
 type Bed = (x: number, y: number, depth: number) => V
@@ -16,6 +16,13 @@ export function castText(
 ) {
   const { sorts, scale, baseline } = setLine(standard, words, width, height, bold)
   if (!(scale > 0)) return
+  // A large painted letter can span several floors. A planar lid is
+  // one continuous finish. Explicit normals keep the wall mapper from
+  // installing a separate panel seam around every cap triangle.
+  const n = unit(normal)
+  const cap = [n, n, n]
+  const rear: V = [-n[0], -n[1], -n[2]]
+  const under = closeBack ? [rear, rear, rear] : undefined
   for (const { x, form: [, xy, ends, lid] } of sorts) {
     const face: V[] = [], back: V[] = []
     for (let i = 0; i < xy.length; i += 2) {
@@ -24,12 +31,11 @@ export function castText(
       if (depth) back.push(at(u, v, -depth))
     }
     for (let i = 0; i < lid.length; i += 3)
-      t.face([face[lid[i]], face[lid[i + 1]], face[lid[i + 2]]], ink, normal)
+      t.face([face[lid[i]], face[lid[i + 1]], face[lid[i + 2]]], ink, normal, cap)
     if (!depth) continue
     if (closeBack) {
-      const n: V = [-normal[0], -normal[1], -normal[2]]
       for (let i = 0; i < lid.length; i += 3)
-        t.face([back[lid[i + 2]], back[lid[i + 1]], back[lid[i]]], side, n)
+        t.face([back[lid[i + 2]], back[lid[i + 1]], back[lid[i]]], side, rear, under)
     }
     let start = 0
     for (const end of ends) {

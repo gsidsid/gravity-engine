@@ -249,6 +249,13 @@ function survey(d,labels,H,line,end,lod,posts,tags) {
     if(abs(lo[0]-face)<.0001)arrows[n].push(a,b,c,mul(add(a,add(b,c)),1/3))
   })
   assert(arrows.every(q=>q.length>=20),id+' missing lane arrow '+arrows.map(q=>q.length))
+  for(const mark of labels)for(let i=mark.first;i<mark.last;i+=3){
+    const points=d.g.idx.slice(i,i+3)
+    if(points.every(j=>abs(dot(at(d.g.pos,j),mark.n)-dot(mark.n,mark.center))<.0001)){
+      assert(points.every(j=>d.g.uv[2*j]===-1&&d.g.uv[2*j+1]===-1),
+        'architectural panel on letter '+mark.word)
+    }
+  }
   const targets=labels.map(q=>({name:q.word,p:q.p})).concat(arrows.map((p,i)=>({name:'arrow'+i,p})))
   const scene=tree(items)
   const fails=new Map()
