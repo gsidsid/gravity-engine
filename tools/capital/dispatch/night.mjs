@@ -131,13 +131,15 @@ const report=await page.evaluate(async({identity,air})=>{
      peak=Math.max(peak,d[i]);sum+=d[i];if(y<37)low+=d[i];if(y>=46)above+=d[i]
      if(d[i]>1e-7)n++
    }
-   return {low,above,sum,n,peak}
+   return {low,above,sum,n,peak,centre:d[(31*64+31)*4]}
  }
  const {lamp:gain,ground}=haze.adaptation(air)
- function light(program,range){
+ function light(program,range,bridge=false){
    draw(program)
    const z=(1-1/range)/(1-1/1000)
-   texture(2,256,256,new Float32Array(256*256*4).fill(z))
+   const depth=new Float32Array(256*256*4).fill(z)
+   if(bridge)for(const row of [133,153])depth.fill((1-1/16.6)/(1-1/1000),row*1024,(row+12)*1024)
+   texture(2,256,256,depth)
    for(const [k,v] of [['embers',0],['phaseSums',1],['depthMap',2]])gl.uniform1i(u(k),v)
    gl.uniform2f(u('clip'),1,1000);gl.uniform4f(u('lens'),1,1,0,0)
    gl.uniform2f(u('full'),256,256)
@@ -155,10 +157,11 @@ const report=await page.evaluate(async({identity,air})=>{
    gl.uniform3f(u('target'),0,0,-d)
    return measure().peak
  }
- return {pool:light(pool,18),air:light(halo,90),block:light(halo,1.1),near:veil(1),far:veil(6200),day:veil(6200,0),storm:veil(6200,1,300)}
+ return {pool:light(pool,18),shield:light(pool,18,true),air:light(halo,90),block:light(halo,1.1),near:veil(1),far:veil(6200),day:veil(6200,0),storm:veil(6200,1,300)}
 },{identity,air:clear})
 console.log('WebGL2 light response',report)
 assert(report.air.low>0&&report.air.n>36&&report.air.sum>30*report.block.sum&&report.air.above<.001*report.air.sum)
+assert(report.pool.centre>.1&&report.shield.centre<report.pool.centre*.05)
 assert(report.pool.low>0&&report.pool.n>36&&report.pool.above<.001*report.pool.sum)
 assert(report.far>report.near&&report.near>0&&report.day===0&&report.storm<report.far*.1)
 }finally{await browser.close();await srv.close()}

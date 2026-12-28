@@ -72,10 +72,35 @@ export function sources(mesh:Mesh, fittings:readonly Fitting[]){
 }
 
 type Point={x:number,y:number,z:number}
-const limit=480
-/** A lamp or its wet reflection can remain visible past the edge of a wall. */
-export function nearLights(x:number,z:number,eye:Point){
-  return Math.abs(x-eye.x)<=430&&Math.abs(z-eye.z)<=430
+const limit=480,reach=327
+type Extents={x:number,y:number,z:number,u:number,v:number,w:number}
+const fittings=new WeakMap<Float32Array,Extents>()
+/** Most city fittings use one compact, repeated prototype. Terminal
+ * concourses, bridge sections and ring roads may instead share an
+ * origin several kilometres outside the camera's light survey. Test
+ * the actual fitting envelope before the individual 3D radius test. */
+export function nearLights(x:number,z:number,eye:Point,lamps?:Float32Array,m?:Float32Array,i=0){
+  if(Math.abs(x-eye.x)<=430&&Math.abs(z-eye.z)<=430)return true
+  if(!lamps||!m||!lamps.length)return false
+  let b=fittings.get(lamps)
+  if(!b){
+    let l=Infinity,r=-Infinity,d=Infinity,h=-Infinity,a=Infinity,f=-Infinity
+    for(let j=0;j<lamps.length;j+=EMBER){
+      l=Math.min(l,lamps[j]);r=Math.max(r,lamps[j])
+      d=Math.min(d,lamps[j+1]);h=Math.max(h,lamps[j+1])
+      a=Math.min(a,lamps[j+2]);f=Math.max(f,lamps[j+2])
+    }
+    b={x:(l+r)*.5,y:(d+h)*.5,z:(a+f)*.5,u:(r-l)*.5,v:(h-d)*.5,w:(f-a)*.5}
+    fittings.set(lamps,b)
+  }
+  // Project the local box through the instance transform. Include
+  // non-uniform scale and grade so distant outriggers are never lost.
+  const dx=x-eye.x+b.x*m[i]+b.y*m[i+4]+b.z*m[i+8]
+  const dz=z-eye.z+b.x*m[i+2]+b.y*m[i+6]+b.z*m[i+10]
+  if(Math.abs(dx)>reach+b.u*Math.abs(m[i])+b.v*Math.abs(m[i+4])+b.w*Math.abs(m[i+8])||
+     Math.abs(dz)>reach+b.u*Math.abs(m[i+2])+b.v*Math.abs(m[i+6])+b.w*Math.abs(m[i+10]))return false
+  return Math.abs(m[i+13]-eye.y+b.x*m[i+1]+b.y*m[i+5]+b.z*m[i+9])<=
+    reach+b.u*Math.abs(m[i+1])+b.v*Math.abs(m[i+5])+b.w*Math.abs(m[i+9])
 }
 export function streetLighting(root:TransformNode){
  const pipe=pipelineOf(root.getScene())
@@ -96,7 +121,7 @@ export function streetLighting(root:TransformNode){
  const pooled=pipe.haze
  function survey(models:Iterable<Prototype>,eye:Point){
     members.length=0;order.length=0
-    const within={eye,radius2:327*327}
+    const within={eye,radius2:reach*reach}
     for(const {sources:emit,data,count,lightPlacements:lamps} of models){
       if(!emit)continue
       if(lamps){
@@ -104,7 +129,7 @@ export function streetLighting(root:TransformNode){
         continue
       }
       for(let i=0;i<count;i+=16){
-        if(!nearLights(data[i+12],data[i+14],eye))continue
+        if(!nearLights(data[i+12],data[i+14],eye,emit,data,i))continue
         placeEmbers(emit,data,i,members,within)
       }
     }
@@ -154,6 +179,7 @@ export function streetLighting(root:TransformNode){
         lamp.from.set(x*m[0]+z*m[8]+m[12],f[k+1]+m[13],x*m[2]+z*m[10]+m[14])
         lamp.to.copyFrom(lamp.from)
         const down=f[k+9]<-.91&&f[k+7]<.54
+        lamp.shielded=down
         const axis=Math.hypot(f[k+8],f[k+10])
         // A long installed lens should reflect as a strip on the damp
         // road. Its horizontal beam direction preserves the mounting

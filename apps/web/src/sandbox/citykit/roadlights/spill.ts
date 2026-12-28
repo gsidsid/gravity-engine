@@ -66,6 +66,7 @@ export function lanePools(){
       const p=x+dx*(b.hi+edge),q=z+dz*(b.hi+edge)
       lamp.from.set(u,y-curve*(u*u+v*v),v)
       lamp.to.set(p,y-curve*(p*p+q*q),q)
+      lamp.shielded=true
       lamp.radius=Math.max(.27,b.radius*.73)
       lamp.reach=Math.min(54,11.5+.123*Math.sqrt(b.power))
       lamp.color[0]=scale*b.r

@@ -308,7 +308,7 @@ void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 to=e.at-observer[3].xyz,v=to*mat3(observer);
   float reach=min(sqrt(e.power/.12),90.);
-  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.radius,reach);
+  vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;vSpan=vec2(e.beat<0.?-e.radius:e.radius,reach);
   gl_Position=vec4(2.,2.,2.,1.);
   if(reach<.6||v.z>reach)return;
   vec2 x=seenFrom(v.x,-v.z,reach),y=seenFrom(v.y,-v.z,reach);
@@ -337,6 +337,28 @@ void main(){
   L/=max(d,1e-3);
   float window=1.-pow(d/vSpan.y,4.);
   float lobe=max(0.,-dot(vAxis,L))+.25*(1.-length(vAxis));
+  if(vSpan.x<0.){
+    // A full-cutoff lens does not illuminate the sky. Check two
+    // intermediate depths across the bright core, where a flyover
+    // or an enclosed loading bay can occlude the road below.
+    lobe*=smoothstep(.19,.69,-dot(vAxis,L));
+    if(lobe<.0001)discard;
+    if(d>6.&&d<46.){
+      mat3 axis=transpose(mat3(observer));
+      for(int j=0;j<2;j++){
+        vec3 v=axis*((P-observer[3].xyz)+L*d*(.28+.421*float(j)));
+        if(v.z>=-clip.x)continue;
+        vec2 uv=(v.xy/-v.z/lens.xy-lens.zw)*.5+.5;
+        if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))continue;
+        float depth=metres(texelFetch(depthMap,ivec2(uv*full),0).r);
+        float gap=-v.z-depth;
+        // An unrelated foreground object cannot block the lamp.
+        float hit=smoothstep(.053+.0014*depth,.31+.0014*depth,gap)
+          *(1.-smoothstep(.19*d+1.,.31*d+2.,gap));
+        lobe*=1.-.91*hit;
+      }
+    }
+  }
   vec3 sent=vLight*(lobe*window*window/(d2+vSpan.x*vSpan.x+.3));
   float bright=dot(sent,vec3(.2126,.7152,.0722));
   outColor=vec4(sent,1.);outWay=vec4(L*bright,bright);

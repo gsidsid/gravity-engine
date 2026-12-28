@@ -57,10 +57,12 @@ export const moonPath = String.raw`
     // the beam when its caster stands behind the observer.
     bool cover=depth<360.&&!aboard(code)&&nearby(P+N*lift,lunar.xyz,
       clamp(.18*depth,4.,54.),clamp(.023*depth,.24,3.5),9,stratum(gl_FragCoord.xy,5.).y);
-    if(!cover&&depth<1450.)cover=blocked(from,lunar.xyz*turn_(),1600.);
-    if(!cover){
+    float visibility=cover?smoothstep(255.,360.,depth):1.;
+    if(visibility>0.&&depth<1450.&&blocked(from,lunar.xyz*turn_(),1600.))
+      visibility*=smoothstep(1100.,1450.,depth);
+    if(visibility>0.){
       vec3 iceLight=mix(vec3(1.04,.925,.808),vec3(.727,.871,1.09),smoothstep(.03,.42,lunar.y));
-      light+=iceLight*(lunar.w*.31831*cosL);
+      light+=iceLight*(lunar.w*.31831*cosL*visibility);
     }
   }
 `
