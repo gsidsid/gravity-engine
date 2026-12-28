@@ -14,6 +14,7 @@ type Counter =
   | 'watch' | 'pressure' | 'transfer' | 'ignition'
   | 'terminal' | 'relay' | 'arrivals' | 'exchange' | 'throat'
   | 'sunforge' | 'mill' | 'driver' | 'spur' | 'bay' | 'concourse' | 'cargo'
+  | 'boarding' | 'induction' | 'derrick' | 'booster' | 'tower' | 'manifest'
 
 // Distance to bearing steel from the old sign plane, including a short
 // lap into the host. Long galleries stand off on cross members.
@@ -21,7 +22,8 @@ const bearing: Record<Counter,number> = {
   trolley:1.78, terrace:.31, wing:1.152, riser:1.54,
   watch:4.39, pressure:1.782, transfer:.177, ignition:.274,
   terminal:2.17, relay:2.17, arrivals:.375, exchange:.209, throat:.143,
-  sunforge:.67, mill:2.49, driver:.326, spur:3.33, bay:.36, concourse:.331, cargo:.331,
+  sunforge:.67, mill:2.49, driver:.326, spur:3.33, bay:.823, concourse:.331, cargo:.331,
+  boarding:.266, induction:.425, derrick:.436, booster:.075, tower:.467, manifest:.287,
 }
 const iron = metal.carbon(0x232b31)
 const seal = metal.elastic(0x151a1d)
@@ -65,11 +67,12 @@ export function airport(
   // to single precision in an unscaled, kilometre-wide shell.
   const print=(text:string,l:number,q:number,span:number,rise:number,m:Coating,depth=0,
       standard:Standard=authority)=>{
-    const ret=Math.min(.107,.022+rise*.014)
+    const ret=job==='booster'?.006:Math.min(.107,.022+rise*.014)
     castText(t,standard,text,span,rise,m,n,(v,j,k)=>p(l+v,q+j,depth+ret+k),ret+.019,iron,true)
   }
-  const north=theme==='ice'||job==='watch'||job==='pressure'||job==='ignition'||job==='transfer'||job==='driver'||job==='spur'
-  const company=job==='sunforge'||job==='mill'
+  const north=theme==='ice'||job==='watch'||job==='pressure'||job==='ignition'||job==='transfer'||
+    job==='driver'||job==='spur'||job==='boarding'||job==='induction'
+  const company=job==='sunforge'||job==='mill'||job==='derrick'
   const copper=theme==='badlands'||job==='terminal'||job==='relay'||job==='arrivals'||job==='exchange'||job==='throat'
   const black=company?metal.enamel(0x2c2c29):copper?metal.carbon(0x211e1d):north?metal.enamel(0x142838):metal.grit(0x182529)
   // An individual lightbox retains the warm and cold sides of the
@@ -79,6 +82,16 @@ export function airport(
     sheet(iron,0,0,w-.21,h-.16,-.071,.042)
     sheet(serial.warm?brass:silver,0,-.414*h,.76*w,.036*h,.017,.098)
     print(serial.code,0,.03*h,.837*w,.765*h,serial.warm?ember:opal,.042)
+    return
+  }
+
+  if(job==='booster'){
+    // Enamel on the unpowered cargo stack. Keep the original orange
+    // vertical band and the two lines of the flight operations mark.
+    sheet(metal.enamel(0x363c3e),0,0,w,h,-rear,0)
+    sheet(metal.enamel(0xbd542c),-.388*w,.082*h,.093*w,.524*h,-.007,.009)
+    print('RANGE',.072*w,.094*h,.717*w,.423*h,metal.ceramic(0xe1ddcb))
+    print('FLIGHT OPERATIONS',.072*w,-.202*h,.709*w,.136*h,metal.ceramic(0xd4cebf))
     return
   }
 
@@ -103,9 +116,9 @@ export function airport(
     // side. On the shed the same lock-up sits between two return grilles.
     const fired=metal.enamel(0xa44821)
     const k=Math.min(h*.68/103,w/482)
-    const group=Math.min(5.73*h,w-4.812*fringe)
+    const group=Math.min(5.73*h,w-4*fringe-15*k)
     const start=-group*.5
-    sheet(fired,-w*.5+fringe*1.79,0,7*k,.832*h,-.052,.102)
+    sheet(fired,-w*.5+fringe*1.22+3.5*k,0,7*k,.832*h,-.052,.102)
     for(let i=0;i<3;i++){
       const x=start+(8+12*i)*k,y=51.5*k
       const contour=[[x,y],[x+6*k,y],[x-2*k,-y],[x-8*k,-y]]
@@ -130,7 +143,7 @@ export function airport(
     return
   }
 
-  if(job==='cargo'){
+  if(job==='cargo'||job==='tower'||job==='manifest'){
     // The industrial quay uses the district's bonded D 17 code. Other
     // ports retain the amber cargo underline and the ten position ticks.
     print(copper?'D 17':'CARGO',0,.074*h,w*.82,h*.542,chalk)
@@ -177,26 +190,65 @@ export function airport(
     // Flush frost-resistant cabinets have a heated toe, stainless
     // cassette cheeks, and red replaceable inspection tabs. Leave the
     // centre clear in front of the arrival office and platform doors.
-    const spare=Math.min(.419*h,.051*w)
+    const spare=job==='pressure'?Math.min(.148*w,.59*h):job==='bay'?.144*h:
+      job==='watch'?.377*h:Math.min(.419*h,.051*w)
     for(const s of flags){
       const l=s*(w*.5-1.46*fringe-spare*.5)
-      sheet(silver,l,0,spare,h*.746,-.047,.031)
-      sheet(iron,l,.049*h,spare*.668,h*.562,.015,.077)
-      sheet(metal.enamel(0x9c4d32),l,.225*h,spare*.478,.112*h,.061,.128)
-      for(let j=0;j<3;j++)
-        sheet(j===2?opal:zinc,l,(.057-j*.112)*h,spare*.446,.049*h,.057,.132+j*.011)
+      if(job==='pressure'){
+        // The two large filled lintels exhaust defrost air through
+        // independently replaceable banks. Drip trays catch the melt.
+        sheet(seal,l,0,spare,.789*h,-.067,.039)
+        for(const end of flags){
+          sheet(zinc,l+end*.476*spare,0,.036*spare,.811*h,.013,.208)
+          const x=l+end*.227*spare
+          sheet(iron,x,-.005*h,.424*spare,.656*h,.018,.067)
+          for(let i=-5;i<=5;i++){
+            const y=i*.054*h
+            sheet(i===-5?brass:silver,x,y,.411*spare,.015*h,.049,.362-i*.009)
+          }
+          sheet(end===s?ochre:zinc,x,.352*h,.416*spare,.034*h,.008,.163)
+        }
+        sheet(aluminium,l,-.357*h,.906*spare,.022*h,.016,.421)
+      }else if(job==='watch'){
+        // Tall slim shielded rails on the observation gallery. The
+        // near side is matte to avoid lighting the windows behind it.
+        sheet(iron,l,0,spare,.796*h,-.052,.044)
+        for(let i=-2;i<=2;i++){
+          const x=l+i*.181*spare
+          sheet(i===s*2?zinc:metal.carbon(0x435562),x,0,.094*spare,.735*h,.019,.297-.039*s*i)
+        }
+        for(const end of flags)
+          sheet(end===1?silver:brass,l,end*.233*h,.981*spare,.043*h,.021,.429)
+      }else if(job==='bay'){
+        // Door-side access needs a glove-operated isolation handle,
+        // with a reflective striker strip above the latch.
+        sheet(iron,l,0,spare,.81*h,-.037,.024)
+        sheet(zinc,l,.239*h,spare*.659,.221*h,.018,.056)
+        sheet(ochre,l,-.212*h,spare*.674,.319*h,.011,.053)
+        for(const end of flags)
+          sheet(aluminium,l,-.194*h+end*.099*h,.337*spare,.029*h,.042,.153)
+        sheet(seal,l,-.194*h,.22*spare,.213*h,.119,.193)
+      }else{
+        sheet(silver,l,0,spare,h*.746,-.047,.031)
+        sheet(iron,l,.049*h,spare*.668,h*.562,.015,.077)
+        sheet(metal.enamel(0x9c4d32),l,.225*h,spare*.478,.112*h,.061,.128)
+        for(let j=0;j<3;j++)
+          sheet(j===2?opal:zinc,l,(.057-j*.112)*h,spare*.446,.049*h,.057,.132+j*.011)
+      }
     }
+    const division=job==='induction'?'INDUCTION DIVISION':'POLAR TERMINAL'
+    const subInk=job==='induction'?ember:chalk
     const span=w-3.67*fringe-2*spare
     const large=span/h>5
     if(large){
       const left=span*.417
       const marker=-span*.5+left
-      print('FROST',(left-span)*.5,0,left*.937,.719*h,opal,0,authority)
+      print('FROST',(left-span)*.5,0,left*.937,.719*h,opal)
       sheet(zinc,marker,0,fringe*.843,.668*h,-.046,.121)
-      print('POLAR TERMINAL',left*.5,0,(span-left)*.918,.379*h,chalk,0,authority)
+      print(division,left*.5,0,(span-left)*.918,.379*h,subInk)
     }else{
-      print('FROST',0,.143*h,span*.957,.474*h,opal,0,authority)
-      print('POLAR TERMINAL',0,-.236*h,span*.958,.175*h,chalk,0,authority)
+      print('FROST',0,.143*h,span*.957,.474*h,opal)
+      print(division,0,-.236*h,span*.958,.175*h,subInk)
     }
     sheet(metal.satin(0x957766),0,-h*.389,span-.081,.023*h,-.021,.07)
     return

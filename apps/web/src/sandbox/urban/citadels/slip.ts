@@ -1,3 +1,4 @@
+import { pierhead } from '../../citykit/crowns/pierhead'
 import { clamp, type Fairing } from '../../citykit/crowns/quayside'
 import { slipRoof } from '../../citykit/crowns/slip'
 import { core, web } from '../../headhouses/section'
@@ -240,7 +241,7 @@ export function slip(b: District) {
   ])
   strip(b,0,292,92.1,287,1.41,b.glow)
   gallery(b,0,18,151,58,314,348,rib,tile.offices)
-  gallery(b,0,-59,154,34,414,h-2,shell,tile.ribbon)
+  pierhead(b)
   beacons(b,0,h,-59,111)
   loggia(b,0,379,-98,241,23,-1,tile.transit)
   loggia(b,0,379,-20,216,21,1,tile.offices)
