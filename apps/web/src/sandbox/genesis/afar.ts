@@ -79,7 +79,6 @@ type Land = {
   world: number
   /** What it is like at a place, see `habitat` in lawn.ts. */
   sample: (x: number, z: number, out: Float32Array, at: number) => void
-  empty?: (x: number, z: number, side: number) => object | null | undefined
   height: (x: number, z: number) => number
   /** Metres to the next road or pad. */
   room: (x: number, z: number) => number
@@ -93,7 +92,7 @@ type Send = (task: Omit<Expanse, 'id'>, done: (plot: Plot) => void) => void
 /** Samples along one side of a plot, less one: 4 m apart, further off wider. */
 const samples = (side: number) => Math.min(16, Math.max(4, side / 8))
 
-export function afar({ root, material, world, sample, empty, height, room, grid, chart }: Land) {
+export function afar({ root, material, world, sample, height, room, grid, chart }: Land) {
   const scene = root.getScene(),
     engine = scene.getEngine()
   const entries = 2048
@@ -297,7 +296,7 @@ export function afar({ root, material, world, sample, empty, height, room, grid,
               v = (j + 0.5) * side - z
             const ahead = u * gaze.x + v * gaze.z - above * gaze.y
             if (!inSight(cone, ahead, u * u + v * v + above * above, side + 2)) continue
-            p = { ring, i, j, near: 0, low: 0, high: 0, asked: !!empty?.(i * side, j * side, side), arrived: 0, tallest: longest, each: 1 }
+            p = { ring, i, j, near: 0, low: 0, high: 0, asked: false, arrived: 0, tallest: longest, each: 1 }
             fields.set(key, p)
           }
           // The drawn terrain can differ from the survey. Use the same

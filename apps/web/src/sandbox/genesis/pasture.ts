@@ -203,14 +203,9 @@ export function bareGround(turf: sward.Turf, ground: Float32Array, chart: boolea
     (!possible(turf.herbs, soil) && !possible(turf.mosses, Math.max(soil, 0.02))))
 }
 
-/** The main thread can prove a whole survey cell empty before reading
- * individual plots. Use the worker's exact species, including local variants. */
-export const barren = (world: number, ground: Float32Array, chart: boolean) =>
-  bareGround(flora(world).turf, ground, chart)
-
 const byte = (v: number) => Math.round(clamp(v) * 255)
 const within = (v: number, [low, high]: readonly [number, number]) => byte((v - low) / (high - low))
-export const ink = (v: number) => byte(Math.sqrt(clamp(v)))
+const ink = (v: number) => byte(Math.sqrt(clamp(v)))
 const flat = () => 0
 const word = (v: number) => Math.round(clamp(v) * 65535)
 // Feet stand up to a stride outside the plot, so places are kept with a margin.

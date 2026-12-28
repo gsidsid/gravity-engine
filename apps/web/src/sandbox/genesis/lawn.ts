@@ -53,7 +53,6 @@ import {
   type survey,
 } from './pasture'
 import { afar } from './afar'
-import { bareCells, soilOf } from './bareCell'
 import { cameraEdges } from './sight'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
 import { bladesGLSL } from './kinds'
@@ -669,8 +668,7 @@ export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Flo
   // small global index directly, preserving its place among bounded stands.
   if (woods.some((p) => p.x === undefined || p.z === undefined)) {
     const canopy = above(woods)
-    return { feet: feet(woods), crowns: crowns(woods, canopy), shedders: shedders(woods, canopy),
-      roots: () => true }
+    return { feet: feet(woods), crowns: crowns(woods, canopy), shedders: shedders(woods, canopy) }
   }
   let ready = false
   function prepare() {
@@ -697,7 +695,7 @@ export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Flo
     }
     const square = { x: (i + 0.5) * side, z: (j + 0.5) * side }
     const canopy = above(near, square)
-    return { foot: feet(near, square), cover: crowns(near, canopy), leaves: shedders(near, canopy), occupied: !!near.length }
+    return { foot: feet(near, square), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
   }
   const held = new Map<number, ReturnType<typeof index>>()
   const at = (x: number, z: number) => {
@@ -713,9 +711,6 @@ export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Flo
     feet: (x: number, z: number) => at(x, z).foot(x, z),
     crowns: (x: number, z: number) => at(x, z).cover(x, z),
     shedders: (x: number, z: number) => at(x, z).leaves(x, z),
-    roots: (x: number, z: number, width: number) =>
-      width > side || at(x, z).occupied || at(x + width, z).occupied ||
-      at(x, z + width).occupied || at(x + width, z + width).occupied,
   }
 }
 
@@ -739,7 +734,13 @@ export function habitat(
     ground = reading(data),
     strawy = drying(data),
     frosted = hold(data)
-  const soils = soilOf(theme)
+  const bare = { alpine: 0, meadow: 0, marsh: 0, dune: 1, badlands: 2, ice: 3 }[theme]
+  const soils = [
+    [0.13, 0.09, 0.055],
+    [0.42, 0.28, 0.16],
+    [0.3, 0.15, 0.085],
+    [0.18, 0.18, 0.18],
+  ][bare]
   const c = (v: number) => Math.min(1, Math.max(0, v))
   return (x: number, z: number, out: Float32Array, at: number) => {
     x = Math.min(axis[n - 1], Math.max(axis[0], x))
@@ -750,7 +751,7 @@ export function habitat(
       wood = c(ground.trees(climate)),
       kelvin = ground.kelvin()
     const snow = share(6),
-      dry = biomes ? c(share(5) + 0.6 * share(4)) : theme === 'dune' || theme === 'badlands' ? 0.8 : 0
+      dry = biomes ? c(share(5) + 0.6 * share(4)) : bare === 1 || bare === 2 ? 0.8 : 0
     // Where the survey sees no cover, the ground is drawn bare.
     const living = biomes
       ? c((share(0) + share(1) + share(2) + 0.6 * share(3) + 0.35 * share(4) - 0.05) / 0.4)
@@ -901,7 +902,6 @@ export function lawn(
     mounded = mounds(data)
   const level = (x: number, z: number) => drawn.height?.(x, z) ?? elevation(data, x, z)
   const local = nearbyTrees(woods)
-  const empty = bareCells(data, local.roots)
   const at = habitat(data, climate, level, local.feet, local.crowns)
   const trees = local.shedders
   const world = sowing(data) >>> 0
@@ -985,7 +985,6 @@ export function lawn(
       ).setFloat('sown', 1),
     world,
     sample: at,
-    empty,
     height: level,
     room: (x, z) => clearance(data, x, z, true),
     grid: [axis, down],
@@ -1020,8 +1019,6 @@ export function lawn(
   const chartAt = new Vector4()
   const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
   const revisions = new Uint32Array(squares.length)
-  const painted: (Uint8Array | undefined)[] = []
-  const flat = new Float32Array(riseSide * riseSide)
   // The bottom rows of the same sampler hold mean height and readiness.
   // One small write a frame covers all arrivals and evictions, including a
   // jump across the entire wrapping texture. The colour bytes stay immutable.
@@ -1116,7 +1113,6 @@ export function lawn(
   /** What is missing, most wanted first. The worker is kept busy between
    * frames too, so a slow frame does not slow the sowing. */
   let wanted: { rank: number; go: () => void }[] = []
-  let immediate = 0
   function pump() {
     while (waiting.size < flying && wanted.length) wanted.shift()!.go()
   }
@@ -1316,9 +1312,6 @@ export function lawn(
     lens?.getDirectionToRef(forward, gaze)
     const cone = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
     wanted = []
-    // Bound direct work on a jump. The ordinary asynchronous route remains
-    // available for all other squares, irrespective of orientation or lens.
-    immediate = 40
     const stretch = stretchFor(pixel, projects(tallestTuft, forms.grass.forms[0].until)),
       far = lawnReach(stretch)
     // Start sowing before any blade can be seen on approach. In particular
@@ -1396,14 +1389,6 @@ export function lawn(
             wanted.push({
               rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
               go() {
-                if (immediate && held.asked === 99 && empty?.(i * span, j * span, span)) {
-                  // A certificate covers every level. Keep height tracking:
-                  // litter and clods can still be present on grassless soil.
-                  immediate--
-                  held.asked = held.level = 0
-                  settle(held)
-                  return
-                }
                 held.asked = to
                 const ground = sample(i * span, j * span, span)
                 settle(held)
@@ -1509,14 +1494,6 @@ export function lawn(
                 squares[slot] = key
                 const id = turn++
                 revisions[slot] = id
-                const pixels = immediate && empty?.(i * side, j * side, side)?.pixels
-                if (pixels) {
-                  immediate--
-                  if (painted[slot] !== pixels) draw(u, v + scale * wide, pixels)
-                  painted[slot] = pixels
-                  arriving.set(slot, { heights: flat, progress: 0 })
-                  return
-                }
                 // Samples no more than 16 m apart, or woods would lose their edge.
                 const n = Math.max(steps, side / 16)
                 ask(
@@ -1526,7 +1503,6 @@ export function lawn(
                   id,
                   (r) => {
                     if (squares[slot] !== key || revisions[slot] !== id) return
-                    painted[slot] = undefined
                     draw(u, v + scale * wide, r.chart!.pixels)
                     arriving.set(slot, { heights: r.chart!.heights, progress: 0 })
                   },
