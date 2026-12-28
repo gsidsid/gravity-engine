@@ -77,7 +77,8 @@ export function sash(r:Rig,c:ApronCell){
     t.beam(enamel,[post,sill-.039,z+.039],[post,head+.041,z-rise-.041],.129,.113)
     t.box(frame,at(mid,back+.023,.004),[.09,rise+.076,.109])
     const joint=back+span*.333
-    t.box(bed,at(mid,joint,.002),[.056,rise+.064,.103])
+    // The post's rubber return tucks 13 mm under the upper seal.
+    t.box(bed,at(mid,joint,.002),[.056,rise+.038,.103])
     t.box(enamel,at(mid,joint,.023),[.066,rise+.022,.071])
     t.box(nickel,at(sill,back+span*.497,.013),[.079,.078,span+.042])
     t.box(bed,at(head-.005,(back+visor)*.5,-.004),[.073,.074,visor-back+.083])

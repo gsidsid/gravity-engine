@@ -1,4 +1,4 @@
-name: Capital hazmat study
+name: Capital seals study
 on:
   workflow_dispatch:
 permissions:
@@ -39,15 +39,6 @@ jobs:
           run-id: 52196012508
           name: seatplan-spaceport
           path: seatplan
-      - name: Paint
-        if: success() || failure()
-        shell: bash
-        run: |
-          MISSION=spaceport
-          if [ "$MISSION" = spaceport ];then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
-          fi
       - name: Web
         if: success() || failure()
         shell: bash
@@ -59,17 +50,21 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/responsefit.mjs 2>&1 | tee response.txt
-      - name: Print
+      - name: Frost
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/edition.mjs edition.jpg 2>&1|tee edition.txt
+          THEMES=ice SHEET=1 PITCH=630 STRICT=1 node tools/capital/dispatch/serviceProof.mjs 2>&1|tee service.txt
+      - name: Apron
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/apronfit.mjs 2>&1|tee apron.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: hazmat
+          name: seals
           retention-days: 2
           path: |
             *.txt
-            edition.jpg
+            service-ice.png
