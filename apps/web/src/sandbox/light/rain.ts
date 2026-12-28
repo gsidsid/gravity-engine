@@ -407,6 +407,9 @@ void main(){
   // Static heated pavement can still get wet. A roof vehicle and a
   // parked roadside car retain the normal exposed material codes.
   if(code==${restless*8+heatedFloorKind})return;
+  // The low bit on static heated stock distinguishes a dry room from
+  // an open, snow-melted approach. Keep its original specular response.
+  if(code==${heatedFloorKind}&&(int(meta.r*255.+.5)&1)!=0)return;
   // Ice in the airstream belongs exclusively to the moving hull.
   // Preserve the original attributes of every other dry fragment.
   if(code/8!=1&&fall.z<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.)return;

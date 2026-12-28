@@ -1,3 +1,4 @@
+import { indoors } from './shelter'
 import type { Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
 import type { Coating, V } from '../../vessel/geometry'
@@ -58,11 +59,13 @@ export function diningKiosk(g:Works,theme:PortTheme,lod:number,q:ReturnLight,tri
   const {d,seat,width,door,tray,pickup,ends}=kioskPlan(q)
   const top=q.head
   const frame=dry?ash:ice?nickel:tea
-  const style=ice?3:dry?2:0
+  const style=3
   const h=top+.089
   // The thin perimeter liner no longer cuts through the work volume.
-  floor(b,0,4.282,d-.066,h,dry?flax:ice?steel:elm)
-  kitchen(b,-.68,style,h)
+  indoors(g,()=>{
+    floor(b,0,4.282,d-.066,h,dry?flax:ice?steel:elm)
+    kitchen(b,-.68,style,h,2.506,'BROTH')
+  })
   deliveryFace(g,theme,lod,back+.012)
   // A round takeoff in a fitted rectangular chase. The retained duct
   // terminates inside the very same rooftop exhaust boot.
@@ -117,25 +120,27 @@ export function diningKiosk(g:Works,theme:PortTheme,lod:number,q:ReturnLight,tri
       box(s===-1?warm:jade,u,1.842,d-.196,.043,.157,.021)
     }
   }
-  // The two ledge seats use the lowered sill. Copper's width instead
-  // fits a pair of opposite chairs with room for two covers.
-  if(dry)table(b,seat,width-.098,d-.569,4,1)
-  else bar(b,seat,width-.043,d-.309,style,2)
-  pendant(b,seat,2.12,d-.694,h,style)
-  // The fixed wash stand is on the back wall beyond the working aisle.
-  const u=1.344
-  box(ice?jade:dry?clay:olive,u,.484,.311,1.243,.938,.584)
-  box(nickel,u,.958,.341,1.288,.087,.641)
-  box(soot,u,1.004,.354,.777,.024,.383)
-  t.pipe(brass,at(u-.243,.929,.201),at(u-.243,1.519,.201),.044,lod?12:7)
-  t.pipe(steel,at(u-.243,1.494,.192),at(u-.243,1.494,.528),.031,8)
-  t.pipe(nickel,at(u-.243,1.416,.483),at(u-.243,1.506,.483),.042,8)
-  box(ash,u,2.043,.238,1.25,.596,.459)
-  box(trim,u,2.119,.469,1.111,.328,.053)
-  box(ice?milk:warm,u,1.736,.391,.964,.044,.106)
-  if(lod){
-    for(const s of pair)box(steel,u+.083*s,2.037,.487,.043,.226,.052)
-    box(steel,u,.517,.601,1.06,.533,.038)
-    box(soot,u,.691,.619,.907,.061,.033)
-  }
+  indoors(g,()=>{
+    // The two ledge seats use the lowered sill. Copper's width instead
+    // fits a pair of opposite chairs with room for two covers.
+    if(dry)table(b,seat,width-.098,d-.569,4,1)
+    else bar(b,seat,width-.043,d-.309,style,2)
+    pendant(b,seat,2.12,d-.694,h,style)
+    // The fixed wash stand is on the back wall beyond the working aisle.
+    const u=1.344
+    box(ice?jade:dry?clay:olive,u,.484,.311,1.243,.938,.584)
+    box(nickel,u,.958,.341,1.288,.087,.641)
+    box(soot,u,1.004,.354,.777,.024,.383)
+    t.pipe(brass,at(u-.243,.929,.201),at(u-.243,1.519,.201),.044,lod?12:7)
+    t.pipe(steel,at(u-.243,1.494,.192),at(u-.243,1.494,.528),.031,8)
+    t.pipe(nickel,at(u-.243,1.416,.483),at(u-.243,1.506,.483),.042,8)
+    box(ash,u,2.043,.238,1.25,.596,.459)
+    box(trim,u,2.119,.469,1.111,.328,.053)
+    box(ice?milk:warm,u,1.736,.391,.964,.044,.106)
+    if(lod){
+      for(const s of pair)box(steel,u+.083*s,2.037,.487,.043,.226,.052)
+      box(steel,u,.517,.601,1.06,.533,.038)
+      box(soot,u,.691,.619,.907,.061,.033)
+    }
+  })
 }

@@ -51,6 +51,9 @@ for(const family of [99,100,101]){
  }
 }
 console.log('Cold, warm and settled draws with exactly one fleet and glazed volume',layouts.length)
+const protect=port.slice(port.indexOf('if(deiced&&(kindOut'),port.indexOf('// Vehicles are many copies'))
+  .replace('$'+'{heatedFloorKind}',heatedFloorKind)
+assert.ok(protect.includes('enclosed?1.:0.'))
 const vs='#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==2?3.:-1.,gl_VertexID==1?3.:-1.,0.,1.);}'
 const fragment=['#version 300 es','precision highp float;precision highp int;',
  'layout(location=0) out vec4 water;',surfaceOutputs,
@@ -60,13 +63,16 @@ const fragment=['#version 300 es','precision highp float;precision highp int;',
  'vec2 motorLights=vec2(j==0?-.8:j==1?1.:j==2?3.:4.,j==4?1.2:-17.);',
  'vec3 N=vec3(0.,1.,0.),albedo=vec3(.36,.125,.074);',
  'float rough=i%2==1?.069:.275,metal=.38,sunlit=.61,ao=.761;',
- hand,'classify(lumenMeta);}',
+ 'if(i<10){',hand,'}else{',
+ 'bool deiced=i<18,enclosed=i>=14;', 'metal=j==5||j==7?0.:1.;',
+ protect,'lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,0.);}',
+ 'classify(lumenMeta);}',
 ].join('\n')
 const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
 try{
  const page=await browser.newPage()
  const result=await page.evaluate(({vs,fragment})=>{
-   const canvas=document.createElement('canvas');canvas.width=10;canvas.height=1
+   const canvas=document.createElement('canvas');canvas.width=20;canvas.height=1
    const gl=canvas.getContext('webgl2',{alpha:false,antialias:false})
    const compile=(type,src)=>{
      const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s)
@@ -82,15 +88,15 @@ try{
    const buffers=[]
    for(let i=0;i<4;i++){
      const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture)
-     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,10,1)
+     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,20,1)
      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,texture,0)
      buffers.push(gl.COLOR_ATTACHMENT0+i)
    }
    gl.drawBuffers(buffers)
    gl.drawArrays(gl.TRIANGLES,0,3)
    const out=buffers.map(q=>{
-     gl.readBuffer(q);const data=new Uint8Array(40)
-     gl.readPixels(0,0,10,1,gl.RGBA,gl.UNSIGNED_BYTE,data)
+     gl.readBuffer(q);const data=new Uint8Array(80)
+     gl.readPixels(0,0,20,1,gl.RGBA,gl.UNSIGNED_BYTE,data)
      return [...data]
    })
    if(gl.getError())throw new Error('GL')
@@ -102,6 +108,13 @@ try{
    assert.equal(result[3][4*i+3],sheltered?255:249+i%2)
    assert.deepEqual(result[1].slice(4*i,4*i+4),result[1].slice(0,4))
    assert.deepEqual(result[2].slice(4*i,4*i+4),result[2].slice(i%2*4,i%2*4+4))
+ }
+ for(let i=10;i<20;i++){
+   const sealed=i>=14&&i<18
+   const hot=i<14&&i%2===0
+   assert.equal(result[0][4*i],sealed?0:255)
+   assert.equal(result[3][4*i+3],sealed||hot?7:1+i%2)
+   assert.ok(Math.abs(result[3][4*i]-([10,11,14,15].includes(i)?0:255))<=1)
  }
  console.log('Display protection and unaffected active, roadside, roof and apron controls',result[3].filter((_,i)=>i%4===3))
 }finally{await browser.close()}

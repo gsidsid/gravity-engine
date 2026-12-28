@@ -65,8 +65,35 @@ function crockery(b:Bench,x:number,y:number,z:number,i:number){
 // Light falls between the two seats. Closed steel shades on the coast,
 // heat-safe opal sleeves in Frost, vented copper shades in Copper.
 export function pendant(b:Bench,x:number,y:number,z:number,high:number,style:number){
-  const {at,t,lod,fine,dry,ice}=b
+  const {at,t,lod,fine,dry,ice,box}=b
   const n=fine?16:lod?10:6
+  if(style===0){
+    // A pleated tea lantern in bronze retaining rings.
+    t.pipe(steel,at(x,y+.121,z),at(x,high,z),.013,7)
+    t.turn(ice?milk:warm,at(x,y,z),[[-.109,0],[-.109,.083],[-.058,.133],
+      [.151,.133],[.189,.078],[.189,0]],n,vertical)
+    for(const k of [-.098,.173])t.pipe(brass,at(x,y+k-.014,z),at(x,y+k+.017,z),.122,n)
+    if(fine)for(const s of pair)box(ash,x+s*.118,y+.032,z+.05,.02,.269,.028)
+    return
+  }
+  if(style===1){
+    // A short opal strip spans the coffee rail.
+    // A crossbar shares the central roof beam on the courtyard leases.
+    box(steel,x,high-.082,z-.027,.531,.092,.094)
+    for(const s of pair)t.pipe(coal,at(x+.211*s,y+.031,z),at(x+.211*s,high-.054,z),.011,6)
+    box(dry?brass:steel,x,y+.05,z,.573,.091,.138)
+    box(milk,x,y-.009,z,.518,.056,.081)
+    return
+  }
+  if(style===3){
+    // Canteen cages are compact to protect the bulb above the pass.
+    t.pipe(seal,at(x,y+.071,z),at(x,high,z),.018,7)
+    t.pipe(ice?nickel:tea,at(x,y+.027,z),at(x,y+.117,z),.123,n)
+    t.pipe(warm,at(x,y-.124,z),at(x,y+.036,z),.087,n)
+    for(const s of pair)box(steel,x+.083*s,y-.051,z+.028,.021,.191,.031)
+    t.pipe(steel,at(x,y-.143,z),at(x,y-.118,z),.109,n)
+    return
+  }
   if(!lod){
     b.box(soot,x,(y+high)*.5,z,.029,high-y,.033)
     b.pan(dry?brass:ice?steel:tea,x,y,z,.297,.177,.164,.033)
@@ -90,8 +117,8 @@ export function table(b:Bench,x:number,w:number,z:number,style:number,index:numb
   const {at,t,box,pan,dry,ice,lod,fine}=b
   const width=Math.min(w-.136,2.117)
   const seat=width*.322,slab=width*.424
-  const dark=ice?navy:dry?gold:style===0?olive:wine
-  const deck=dry?flax:ice?chalk:style===0?tea:elm
+  const dark=style===0?olive:style===1?navy:style===3?tea:style===4?wine:dry?gold:flax
+  const deck=style===0?tea:style===4?elm:style===3?jade:dry?flax:ice?chalk:ash
   const height=.767
   box(iron,x,.046,z,.381,.062,.423)
   if(lod){
@@ -105,7 +132,7 @@ export function table(b:Bench,x:number,w:number,z:number,style:number,index:numb
     const v=z+((index+1)%3===0&&s===-1?.051:0)
     const back=u+s*width*.108
     const widthSeat=width*.246
-    if(ice||style===3||style===4){
+    if(style===3||style===4||ice&&style===2){
       pan(iron,u,.216,v,widthSeat-.046,.407,.587,.033)
       pan(dark,u,.443,v,widthSeat,.131,.627,.041)
       pan(dark,back,.624,v,.114,.841,.609,.046)

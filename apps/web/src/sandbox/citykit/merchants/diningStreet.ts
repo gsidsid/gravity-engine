@@ -1,3 +1,4 @@
+import { indoors } from './shelter'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { type Bench, bench, pair, seal, soot, zinc } from '../tenants/workbench'
@@ -12,12 +13,11 @@ import {
 } from './diningRoom'
 
 function windows(b:Bench,p:DiningRoom){
-  const {box,lod,ice,dry,fine,t,at,bolt}=b
-  const {side:s,panes,depth:d,door,scheme}=p
+  const {box,lod,ice,dry,fine,bolt}=b
+  const {side:s,panes,depth:d,scheme}=p
   const frame=ice?steel:dry?clay:scheme===1?coal:ash
   const ledge=ice?nickel:dry?elm:brass
   const face=ice?jade:dry?flax:scheme===2?elm:olive
-  const doorX=s*door
   // Each lite is individually replaceable. Register the rebate to the
   // optical edge and run the lower leg through the insulated curb.
   for(const [i,leaf] of panes.entries()){
@@ -65,6 +65,15 @@ function windows(b:Bench,p:DiningRoom){
     box(heavy?ledge:seal,u,1.563,d+(heavy?.091:.054),width*.58,3.044,.048)
     if(fine&&heavy)for(const v of [.267,2.786])bolt(u,v,d+.115,.011)
   }
+  indoors(b.g,()=>entrance(b,p))
+}
+
+function entrance(b:Bench,p:DiningRoom){
+  const {box,ice,dry,lod,t,at}=b
+  const {depth:d,door,side:s,scheme}=p
+  const doorX=s*door
+  const frame=ice?steel:dry?clay:scheme===1?coal:ash
+  const ledge=ice?nickel:dry?elm:brass
   // The glazed vestibule is held open. Fold each sliding leaf into its
   // pocket; neither the threshold plate nor a jamb crosses the path.
   box(nickel,doorX,.024,d-.116,1.437,.03,.436)
@@ -109,7 +118,9 @@ export function roomDrawing(b:Bench,p:DiningRoom){
   const {box,ice,dry,lod}=b
   const {width:w,start,end,side:s,depth:d,scheme}=p
   const height=3.183,centre=(start+end)*.5*s
-  floor(b,centre,w,d,height,dry?elm:ice?steel:ash)
+  indoors(b.g,()=>{
+    floor(b,centre,w,d,height,dry?elm:ice?steel:ash)
+  })
   const top=3.277
   box(ice?steel:dry?clay:ash,centre,(top+5.993)*.5,.091,w-.023,6.023-top,.238)
   box(coal,centre,3.239,d*.5,w+.026,.115,d+.099)
@@ -120,37 +131,39 @@ export function roomDrawing(b:Bench,p:DiningRoom){
     if(lod)box(ice?steel:dry?elm:flax,u,1.597,d*.533,.226,3.059,d*.866)
   }
   windows(b,p)
-  kitchen(b,s*p.galley,scheme,height)
-  if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
-  const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
-  stations(b,lo,end,s,scheme,p.index)
-  plenum(b,start+p.sign,end,s,scheme)
-  const seats=p.seats
-  for(const [j,q] of seats.entries()){
-    const u=s*q.x,wide=q.w>1.907
-    const wait=seats.length>5&&j>0&&(j===Math.round(seats.length*.45)||
-      seats.length>12&&j===seats.length-3)
-    const rail=scheme===1?j%4!==1:scheme===3?j%3===1:scheme===2?j%4===2:scheme===4&&j%5===3
-    if(wait)waitingBench(b,u,q.w-.119,d,scheme)
-    else if(!wide||rail){
-      const count=q.w>2.748?3:q.w>1.631?2:1
-      bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0)
-    }else table(b,u,q.w-.117,d-.553,scheme,j)
-    if(!j||!wait&&(j%3===1||scheme===0&&j%2===0))
-      pendant(b,u,ice?2.113:2.044,d-.643,height,scheme)
-  }
-  if(end-p.outer>5.667){
-    // A sideboard behind the reeded pane leaves a turning space at
-    // the last table and clean linen storage beside the hand basin.
-    const last=p.panes[p.panes.length-1]
-    if(seats[seats.length-1].x!==last.x){
-      const x=s*last.x
-      box(rust,x,.464,d-.454,last.width-.256,.914,.622)
-      box(chalk,x,.924,d-.411,last.width-.197,.093,.724)
-      box(coal,x,1.122,d-.416,.476,.319,.381)
-      if(lod)box(nickel,x,1.236,d-.214,.418,.038,.066)
+  indoors(b.g,()=>{
+    kitchen(b,s*p.galley,scheme,height,2.506,p.word)
+    if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
+    const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
+    stations(b,lo,end,s,scheme,p.index)
+    plenum(b,start+p.sign,end,s,scheme)
+    const seats=p.seats
+    for(const [j,q] of seats.entries()){
+      const u=s*q.x,wide=q.w>1.907
+      const wait=seats.length>5&&j>0&&(j===Math.round(seats.length*.45)||
+        seats.length>12&&j===seats.length-3)
+      const rail=scheme===1?j%4!==1:scheme===3?j%3===1:scheme===2?j%4===2:scheme===4&&j%5===3
+      if(wait)waitingBench(b,u,q.w-.119,d,scheme)
+      else if(!wide||rail){
+        const count=q.w>2.748?3:q.w>1.631?2:1
+        bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0)
+      }else table(b,u,q.w-.117,d-.553,scheme,j)
+      if(!j||!wait&&(j%3===1||scheme===0&&j%2===0))
+        pendant(b,u,ice?2.113:2.044,d-.643,height,scheme)
     }
-  }
+    if(end-p.outer>5.667){
+      // A sideboard behind the reeded pane leaves a turning space at
+      // the last table and clean linen storage beside the hand basin.
+      const last=p.panes[p.panes.length-1]
+      if(seats[seats.length-1].x!==last.x){
+        const x=s*last.x
+        box(rust,x,.464,d-.454,last.width-.256,.914,.622)
+        box(chalk,x,.924,d-.411,last.width-.197,.093,.724)
+        box(coal,x,1.122,d-.416,.476,.319,.381)
+        if(lod)box(nickel,x,1.236,d-.214,.418,.038,.066)
+      }
+    }
+  })
 }
 
 export function restaurant(g:Works,theme:PortTheme,index:number,side:number,lod:number){

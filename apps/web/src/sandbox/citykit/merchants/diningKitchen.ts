@@ -1,56 +1,39 @@
 import { formedTube } from '../../port/metalwork'
+import type { PortTheme } from '../../berths/reserve'
 import { type Bench, edge, pair, seal, soot, zinc } from '../tenants/workbench'
 import { ash, brass, chalk, clay, coal, elm, jade, milk, nickel, olive,
   paper, rust, steel, tea, vertical, warm } from './diningRoom'
+import { extraction, type Line } from './diningExtraction'
+import { griddle, kettleBar, proofer, saute, stockpot } from './diningBurners'
+import { merchant } from './shops'
 
-// A working hot line, 2.50 m wide. Keep everything clear of the cook's
-// standing line at z=.75. The cassette can also sit in a courtyard bay.
-export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
+// Side streets and arcades use the same merchant assignment as the main
+// dining survey. Climate determines construction and insulation only.
+export function cuisine(theme:PortTheme,word:string){
+  const b=merchant(theme,word).business
+  return b==='tea'?0:b==='coffee'?1:b==='loaf'||b==='mill'?2:b==='galley'?3:4
+}
+export function equipment(scheme:number,word:string):Line{
+  if(scheme===0)return 'tea'
+  if(scheme===1)return 'espresso'
+  if(scheme===2)return 'oven'
+  if(scheme===3)return word==='BROTH'?'cauldron':'stockpot'
+  return /^(DINER|GRILL|PANTRY|BLUE OAK|DINING)$/.test(word)?'griddle':'saute'
+}
+
+export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506,word=''){
   const {t,at,lod,fine,dry,ice,box,pan,bolt,view}=b
-  const metal=dry?brass:ice?steel:scheme===2?ash:tea
-  const skin=dry?clay:ice?chalk:scheme===2?elm:olive
+  const line=equipment(scheme,word),a=width*.5
+  extraction(b,x,a,h,line)
+  if(line==='tea')return kettleBar(b,x,a)
+  if(line==='griddle')return griddle(b,x,a)
+  if(line==='saute')return saute(b,x,a)
+  if(line==='stockpot')return stockpot(b,x,a)
+  const metal=dry?brass:ice?steel:line==='oven'?ash:tea
+  const skin=dry?clay:ice?chalk:line==='oven'?elm:olive
   const n=fine?16:lod?10:7
-  const a=width*.5
-  box(soot,x,.106,.336,width-.094,.198,.509)
-  box(metal,x,.493,.306,width,.741,.576)
-  box(steel,x,.883,.34,width+.037,.092,.615)
-  box(ash,x,.818,.617,width-.029,.061,.041)
-  const ovens=scheme===2||dry
-  const hot=ice||scheme===3
-  // Keep a clear line from the service rail to the window. The duct
-  // is tied into the wall chase and terminates in a sloped filter bank.
-  pan(steel,x,2.192,.378,width+.026,.227,.712,.053)
-  t.loft(metal,[[2.253,a-.022,.328,.019],[2.376,a-.109,.266,.027],
-    [2.518,a*.57,.172,.036]],at(x,0,.353),vertical)
-  box(steel,x,(2.449+h)*.5,.304,a*.674,h-2.423,.345)
-  box(soot,x,2.18,.726,width-.113,.162,.037)
-  box(nickel,x,2.061,.619,width-.066,.066,.193)
-  box(warm,x,2.03,.613,width-.223,.028,.123)
-  box(steel,x,1.499,.111,width-.047,1.19,.099)
-  if(lod){
-    const slots=fine?14:7
-    for(let i=0;i<slots;i++){
-      const u=x+(i-(slots-1)*.5)*(width-.251)/slots
-      box(i%3===0?zinc:steel,u,2.191,.745,(width-.347)/slots-.021,.104,.018)
-      if(fine)box(coal,u,2.186,.751,(width-.407)/slots-.044,.016,.012)
-    }
-    box(brass,x,2.311,.53,width*.642,.041,.076)
-    b.wear(x,.914,.6475,width-.282,.017,7,scheme)
-  }
-  // Dishes and hot holding share the rail but have independent doors.
-  for(const s of pair){
-    const u=x+s*a*.491
-    pan(skin,u,.478,.593,a-.058,.586,.063,.029)
-    box(seal,u,.643,.628,a-.206,.107,.049)
-    box(nickel,u,.649,.665,a-.284,.041,.066)
-    if(lod){
-      box(soot,u,.362,.631,a-.183,.247,.024)
-      if(fine)for(let j=-1;j<=1;j++)box(steel,u,.357+j*.053,.643,a-.261,.024,.009)
-      bolt(u-a*.337,.736,.6245,.014)
-    }
-  }
   const z=x-a*.386
-  if(ovens){
+  if(line==='oven'){
     // The refractory lining is visible between the two raised loading
     // lips. Retain a dark opening instead of glowing retail bulbs.
     pan(ash,z,1.331,.355,a+.043,.818,.516,.082)
@@ -65,7 +48,8 @@ export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
       for(const s of pair)t.pipe(brass,at(z+a*.306*s,1.061,.594),at(z+a*.306*s,1.061,.688),.054,n)
       if(fine)for(let j=-3;j<=3;j++)box(ash,z+.091*j,1.356,.689,.054,.016,.008)
     }
-  }else if(hot){
+    return proofer(b,x,a)
+  }else if(line==='cauldron'){
     // Copper jacket and split lid. Both valve seats meet the supply
     // riser, leaving enough space underneath for a serving bowl.
     const u=z-.036
@@ -79,6 +63,15 @@ export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
       at(u+.481,1.218,.408)],.026,.082,n)
     t.pipe(coal,at(u+.481,1.298,.408),at(u+.481,1.193,.408),.053,n)
     t.turn(chalk,at(u+.481,.922,.406),[[0,0],[0,.071],[.132,.109],[.139,.082],[.022,.069],[.022,0]],n,vertical)
+    const a0=x+a*.606
+    box(ice?steel:ash,a0,.975,.432,.536,.116,.374)
+    box(metal,a0,1.357,.329,.319,.68,.216)
+    box(soot,a0,1.424,.436,.244,.319,.048)
+    box(milk,a0,1.492,.46,.133,.044,.023)
+    const v=at(a0,1.032,.485)
+    t.turn(chalk,v,[[0,0],[0,.069],[.17,.134],[.177,.121],[.034,.058],[.021,0]],n,vertical)
+    if(lod)t.pipe(brass,at(a0,1.322,.446),at(a0,1.326,.6),.036,n)
+    return
   }else{
     // Two group heads, a removable tray and an offset bean hopper.
     pan(metal,z,1.333,.29,a-.047,.809,.407,.061)
@@ -96,6 +89,7 @@ export function kitchen(b:Bench,x:number,scheme:number,h:number,width=2.506){
     }
     if(lod)for(let j=-3;j<=3;j++)box(soot,z+.084*j,.988,.63,.051,.02,.017)
   }
+  // Only the coffee counter leases a bean grinder.
   const q=x+a*.606
   box(steel,q,1.26,.277,.429,.672,.409)
   box(skin,q,1.483,.38,.497,.281,.344)
