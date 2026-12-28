@@ -191,10 +191,16 @@ export function createTiles(
     easing = !preparing
   }
   const byMesh = new Map<unknown, Node>()
-  const bind = (mesh: unknown) => {
+  let generalPass: number | undefined, alternatePass: number | undefined, outerPass: number | undefined
+  const bind = (selected: Material) => (mesh: unknown) => {
     const n = byMesh.get(mesh)
-    const effect = (n?.mesh?.material ?? material).getEffect()
+    const effect = selected.getEffect()
     if (!effect) return
+    if (outerPass === undefined && alternate && n && !scene.metadata?.portCapture &&
+        scene.activeCamera?.renderPassId === engine.currentRenderPassId) {
+      if (selected === material) generalPass = engine.currentRenderPassId
+      else alternatePass = engine.currentRenderPassId
+    }
     const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
     if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
@@ -202,10 +208,23 @@ export function createTiles(
     effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
     effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
   }
-  let bound = material.onBindObservable.add(bind)
-  let seasonal = alternate?.material.onBindObservable.add(bind)
-  function surface(n: Node) {
-    return alternate && n.climate === alternate.climate ? alternate.material : material
+  let bound = material.onBindObservable.add(bind(material))
+  let seasonal = alternate?.material.onBindObservable.add(bind(alternate.material))
+  function surface(n: Node, mesh: Mesh) {
+    const local = alternate && n.climate === alternate.climate ? alternate.material : undefined
+    // The base material controls the draw order. Keep overlapping skirts
+    // in that order, and leave the shadow and reflection queues alone.
+    mesh.material = local && n.level < 4 ? local : material
+    if (local && n.level >= 4 && outerPass !== undefined && !mesh.getMaterialForRenderPass(outerPass))
+      mesh.setMaterialForRenderPass(outerPass, local)
+  }
+  function clearOuter(n: Node) {
+    if (outerPass !== undefined && alternate && n.mesh?.getMaterialForRenderPass(outerPass) === alternate.material)
+      n.mesh.setMaterialForRenderPass(outerPass, undefined)
+  }
+  function resetOuter() {
+    if (outerPass !== undefined) for (const n of nodes.values()) clearOuter(n)
+    outerPass = generalPass = alternatePass = undefined
   }
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
@@ -393,11 +412,11 @@ export function createTiles(
       const far = coarsened(n, own, parent)
       fields(far)
       // An early child cannot speak for a parent that has not arrived.
-      // Keep the outer bands on the general shader throughout the flight.
-      if (parent && n.level < 4 && alternate?.available() && permits(alternate.climate, own, far))
+      // The exact cover bytes, including skirts, govern every tile size.
+      if (parent && alternate?.available() && permits(alternate.climate, own, far))
         n.climate = alternate.climate
       else n.climate = undefined
-      mesh.material = surface(n)
+      surface(n, mesh)
     }
     // Excavated vertices use the interpolated attributes above.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
@@ -446,6 +465,7 @@ export function createTiles(
   function drop(n: Node) {
     gpuBytes -= n.bytes ?? 0
     if (n.mesh && !n.provisional) resident--
+    clearOuter(n)
     byMesh.delete(n.mesh)
     n.mesh?.dispose()
     if (n.drawn) ledger?.release(n.drawn)
@@ -1168,6 +1188,15 @@ export function createTiles(
   /** `eye` in site metres, `velocity` in site metres per second. */
   function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
     if (disposed) return
+    // Keep both programs in the launch draws. Only after both have bound,
+    // and outside the draw loop, switch proven outer tiles too.
+    const pass = scene.activeCamera?.renderPassId
+    if (outerPass !== undefined && outerPass !== pass) resetOuter()
+    if (outerPass === undefined && pass !== undefined && pass === generalPass && pass === alternatePass && alternate?.available()) {
+      outerPass = pass
+      for (const n of nodes.values())
+        if (n.level >= 4 && n.mesh && n.climate === alternate.climate) surface(n, n.mesh)
+    }
     ease(eye)
     if (!gaze) {
       scene.activeCamera?.getDirectionToRef(forward, direction)
@@ -1462,6 +1491,7 @@ export function createTiles(
   // Babylon restores raw CPU indices itself. For setIndexBuffer it rebuilds
   // an empty placeholder, so replace it with one shared grid on restoration.
   const restored = engine.onContextRestoredObservable.add(() => {
+    resetOuter()
     grid?.restore()
     ledger?.restoreAxis?.()
     const lost = index
@@ -1486,20 +1516,21 @@ export function createTiles(
     // slots, and every request in flight. Only the light survey moved.
     recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid, local?: typeof alternate) {
       if (!ledger?.axis || disposed || provisional.size) throw Error('Cannot reparent this terrain')
+      resetOuter()
       material.onBindObservable.remove(bound)
       root = next
       material = slopes
       seasonal?.remove()
       alternate = local
-      seasonal = alternate?.material.onBindObservable.add(bind)
-      bound = material.onBindObservable.add(bind)
+      seasonal = alternate?.material.onBindObservable.add(bind(alternate.material))
+      bound = material.onBindObservable.add(bind(material))
       survey = window
       geometry = field
       preview = surveyPreview<Node>(window)
       for (const n of nodes.values()) {
         if (!n.mesh) continue
         n.mesh.parent = root
-        n.mesh.material = surface(n)
+        surface(n, n.mesh)
       }
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
