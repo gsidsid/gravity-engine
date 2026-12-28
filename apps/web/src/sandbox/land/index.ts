@@ -406,6 +406,13 @@ export function createLand(
   }
   /** The latest piece around the craft, and the one that is drawn. */
   let latest: LandDetail | undefined, laid: LandDetail | undefined
+  if (tiles) patch.metadata = {
+    ...patch.metadata,
+    get probeBelow() {
+      return laid && terrain?.owner === root && patch.material === contact &&
+        contactShare >= 0 && contactShare <= 1 ? tiles.offshore : undefined
+    },
+  }
   /** Whether the finest tiles stand below a piece. Its rim takes their heights,
    * and only they sink away below it. A coarser tile would cover it. */
   const carried = ({ east, south }: LandDetail) =>
