@@ -106,9 +106,7 @@ function schedule(city:Capital, road:Road, seats:Seat[][], stations:Float64Array
     targets.unshift({distance:a+edge,repair:0})
   if(b-edge-targets[targets.length-1].distance>=29)
     targets.push({distance:b-edge,repair:0})
-  let chord=first+1
-  function place(distance:number,repair:number){
-    while(chord<last&&stations[chord]<distance)chord++
+  function seat(chord:number,distance:number,repair:number):Seat|undefined{
     const lo=stations[chord-1],hi=stations[chord],span=hi-lo
     if(span<4.5)return
     // Seat parallel to the actual median. The deck is sheared on a
@@ -121,7 +119,28 @@ function schedule(city:Capital, road:Road, seats:Seat[][], stations:Float64Array
     const x=p[0]+c*(at-lo),z=p[2]-s*(at-lo),y=road[0][1]
     const room=crossing(index,road,x,y,z)
     if(room<low+.27)return
-    seats[chord].push({x,y,z,station:at,c,s,stretch,repair,low:room<high+.82})
+    return {x,y,z,station:at,c,s,stretch,repair,low:room<high+.82}
+  }
+  let chord=first+1,previousChord=chord
+  let previous:Seat|undefined
+  function place(distance:number,repair:number){
+    while(chord<last&&stations[chord]<distance)chord++
+    const next=seat(chord,distance,repair)
+    if(!next)return
+    // A low pair casts a much shorter pool. Infill only between two
+    // underpass heads on the same support interval. Keep the opening
+    // through a sign gantry free and re-survey the actual middle chord.
+    if(next.low&&previous?.low&&next.station-previous.station>30){
+      const middle=(previous.station+next.station)*.5
+      let k=previousChord
+      while(k<chord&&stations[k]<middle)k++
+      const extra=seat(k,middle,0)
+      if(extra&&extra.station-previous.station>=12&&next.station-extra.station>=12)
+        seats[k].push({...extra,low:true})
+    }
+    seats[chord].push(next)
+    previous=next
+    previousChord=chord
   }
   for(let j=0;j<targets.length;j++){
     const {distance,repair}=targets[j]

@@ -187,6 +187,7 @@ function inspect(city,label,theme){
   },key=>()=>key)
   let n=0,nLow=0,skew=0,work=0,matched=0,traffic=0,gap=0,dark=0
   let clearance=Infinity,smallest=Infinity,below=Infinity
+  let tunnelGap=0,tunnel=0,tunnelLux=Infinity
   const row=[],wrench=[]
   let view,best=Infinity
   const [gx,gz,gy,,gc,gs,region]=city.gate
@@ -258,11 +259,18 @@ function inspect(city,label,theme){
         const prev=seats[k-1],w=station-prev.station
         gap=Math.max(gap,w)
         smallest=Math.min(smallest,w)
+        if(w<12-eps)fail(label+' nested poles',[q,prev])
         const car=position(path,station-w*.5,side,offset)
         const luxAt=lux(lamps[k-1],car.x,path.y,car.z)+lux(lamps[k],car.x,path.y,car.z)
         row.push(luxAt)
         if(luxAt<1)dark++
         if(w<57)below=Math.min(below,luxAt)
+        if(q.low&&prev.low&&!road.some((v,i)=>v[4]&&path.intervals[i]>prev.station&&path.intervals[i]<station)){
+          tunnel++
+          tunnelLux=Math.min(tunnelLux,luxAt)
+          tunnelGap=Math.max(tunnelGap,w)
+          if(w>31)fail(label+' long low pair',[q,prev])
+        }
       }
     }
   }
@@ -272,6 +280,7 @@ function inspect(city,label,theme){
   }
   if(!n||!traffic||rendered.size!==n||2*n!==boxes.length)fail(label+' no survey',{n,traffic})
   console.log(label,{n,nLow,skew,traffic,clearance,smallest,gap,work,matched,dark,below,
+    tunnel,tunnelGap,tunnelLux,
     'paired lx min-p5-p50-p95-max':summary(row),'work lx':summary(wrench)})
   if(view&&label.endsWith('live.json')){
     const {x,y,z,c,s,repair:r}=view
