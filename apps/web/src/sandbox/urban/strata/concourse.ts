@@ -1,3 +1,4 @@
+import { slipWorks } from '../../citykit/cladding/broadcastSlip'
 import { flank } from '../flanks'
 import { concourseBays, freight, jambOffset } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
@@ -217,7 +218,8 @@ export function concourse(b: District) {
   t.face(wall(-x, x, crown, y, lip), b.concrete, Z)
   g.sheet(tile.ribbon, 0xd0d8d7, wall(-x, x, h + 0.696, crown, gallery), Z)
   rearLane(g, b.theme, b.lod, b.name, x, z0, 5.693)
-  g.sheet(tile.rib, 0x91857b, wall(x, -x, 5.693, y, z0), rear)
+  const exchange = slipWorks(b, x, z0)
+  if (!exchange) g.sheet(tile.rib, 0x91857b, wall(x, -x, 5.693, y, z0), rear)
   const { gate, bays, width } = concourseBays(x)
   g.sheet(tile.glazing, 0xffffff, wall(-gate, gate, 0, h, z), Z)
   for (const s of signs) {
@@ -237,7 +239,7 @@ export function concourse(b: District) {
       apron(b, s, step, width, k, z, h)
       const a = s * (step + width * 0.57)
       t.box(p.rib, [a, (crown + h + 0.687) / 2, gallery + 0.119], [0.574, crown - h - 0.164, 0.914])
-      t.face(wall(a + 0.91, a - 0.91, 5.694, y * 0.827, z0 - 0.009), p.frame, rear)
+      if (!exchange) t.face(wall(a + 0.91, a - 0.91, 5.694, y * 0.827, z0 - 0.009), p.frame, rear)
     }
   }
   transit(b, z, h)
