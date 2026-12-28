@@ -1,3 +1,4 @@
+import {overhead} from './orbitalZoom'
 import {avoidTerrain} from './terrainCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
@@ -86,28 +87,36 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    level<=lenses.nearOrbit?logLerp(far,closest,(level-3)/(lenses.nearOrbit-3)):
    level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
    mapRange*Math.exp(4.1*(level-4))
- if(ground&&level>1.2&&level<=3&&alt<8500)avoidTerrain(near,range,ground)
+ // Continue the last safe bearing into the overhead arc. Dropping
+ // terrain clearance at exactly level three can swing behind a ridge.
+ if(ground&&level>1.2&&level<3.18&&alt<8500)avoidTerrain(near,Math.min(far,range),ground)
  const upright=orientation(near,V.Up(),levelHorizon||tip?0:track.roll)
  const away=tip?tip.multiply(upright):upright
- const outer=outward(globe)
- const eciBack:Triple=[outer.z,outer.x,outer.y]
- const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
  const fov=lerp(depth,globe.fov,smooth(3,3.75,level))
- const towardEarth=smooth(closest*.072,closest*.992,range)
- const rotation=Q.Slerp(Q.Slerp(inner,away,path),scope,smooth(3.015,lenses.nearOrbit,level))
- const axes=frame(rotation)
  const radial=RADIUS+alt
- const base=new V(0,-radial*towardEarth,0).add(target.scale(station))
+ let rotation:Q,base:V
+ if(level>3){
+   const outer=outward(globe)
+   const eciBack:Triple=[outer.z,outer.x,outer.y]
+   const scope=orientation(v(h.project(eciBack)),v(h.project([0,0,1])))
+   const arc=overhead(level,range,radial,closest,far,away,scope)
+   rotation=arc.rotation
+   base=arc.base
+ }else{
+   rotation=Q.Slerp(inner,away,path)
+   base=target.scale(station)
+ }
+ const axes=frame(rotation)
  const outside=axes.nose.scale(-range).add(base)
  const eye=V.Lerp(exit,outside,smooth(1.26,lenses.close,level))
  // A shallow exterior orbit can point under a mountain. Keep the lens out
  // of the apron and constrain the long dolly to an above-ground arc.
  const floor=level<2.5?clearance:Math.min(clearance,alt)
- if(level>1.2&&eye.y < 1-floor&&range<2.2*RADIUS){
+ if(level>1.2&&level<3.18&&eye.y < 1-floor&&range<2.2*RADIUS){
    const limit=Math.sqrt(Math.max(0,(RADIUS+Math.max(0,alt-floor)+1)**2-eye.x*eye.x-eye.z*eye.z))
    if(limit>0)eye.y=Math.max(eye.y,limit-radial)
  }
- if(level>1.2&&level<=3){
+ if(level>1.2&&range<14500){
    const h=ground?.(eye.x,eye.z)??NaN
    if(eye.y<h+1)eye.y=h+1
  }

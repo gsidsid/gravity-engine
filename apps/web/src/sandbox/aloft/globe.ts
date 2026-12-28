@@ -233,14 +233,18 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  return {
   /** Call it in every frame. `east`, `up` and `south` are the axes of the picture in
    * those of the planet, and `below` is the place under the eye. */
-  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now}:{flight?:WorldKey,frame:readonly [Triple,Triple,Triple],
+  update({flight,frame:[east,up,south],below,height,pixel,look,cone,seconds,now,prime=false}:{flight?:WorldKey,prime?:boolean,frame:readonly [Triple,Triple,Triple],
     below:Triple,height:number,pixel:number,look?:Triple,cone?:number,seconds:number,now:number}){
    const next=whole(flight),key=JSON.stringify(next)
    cities.update(!!next.globe&&next.seed===homeSeed,!!flight?.port||height*RADIUS>800,now,below,height*RADIUS,RADIUS,pixel)
    // Close to the ground nothing of this shows, and its workers need the time.
-   const idle=resting=height*RADIUS<under
+   const idle=height*RADIUS<under
    if(key!==name)start(next,key)
-   if(!idle){
+   // In a non-default season there is no packaged map. As soon as
+   // a pilot asks for orbit, fill its first chart in parallel with
+   // camera travel. Detailed rings and weather still wait for height.
+   resting=idle&&(!prime||stage>0)
+   if(!resting){
     if(!hands.length)hire()
     if(!rows)survey()
    }

@@ -314,7 +314,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   settle()
-  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches)
+  const {level,band,pressure}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
   const w=canvas.clientWidth,h=Math.max(1,canvas.clientHeight)
@@ -347,9 +347,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        active.alpha=camera.alpha
        active.beta=clamp(camera.beta,.025,Math.PI-.025)
      }
-     if(map&&!aimed){
+     // Pick the target before interpolation begins. Waiting for the
+     // input band to change re-aimed a lens already most of the way there.
+     if(!aimed&&route.wantsMap){
        globe=daylitLens(horizon,daylight(horizon,world,mixed*mixed*(3-2*mixed),craft.state.time_s))
-       aimed=true;enter(globe)
+       aimed=true
+       if(mapInput)enter(globe)
      }
      if(mapInput!==map){
        mapInput=map
@@ -423,7 +426,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      altitude+foot,t,dt,level,flight&&cam==='track'&&!ctrl.local&&!ctrl.power&&!ctrl.steering)
   // Prepare and retire ground on opposite sides of the overlap. At the
   // old 7.5 km boundary a single frame replaced the entire visible world.
-  const land=handover({height:lens.height,range:lens.range,standing:flight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})
+  const land=handover({height:altitude,range:lens.range,standing:inFlight&&(site||groundReady),mapped,seconds:dt,preparing:canvas.dataset.launch==='preparing'})
   const seated=flight&&lens.seat>0,low=flight&&land.ground
   const factor=inFlight?lens.factor:1
   const near=inFlight&&lens.range<6900
@@ -595,7 +598,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
   groundReady=!!planetScene?.ready
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
-   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined)
+   {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined,land.reach,route.wantsMap)
   const preparing=canvas.dataset.launch==='preparing'
   if(preparing&&launch.pending()){
     // Keep worker queues and residency advancing without stacking up
