@@ -151,7 +151,7 @@ void main(){
         float body=1.-near.a;
         both=body<.004?color:pack(toneCurve(unpack(mix(adopt(color),adopt(sqrt(near.rgb/body)),body))));
       }
-      color=mix(color,both,low);
+      color=betweenSkies(color,both,low,climate.y);
     }
     visibility=ground?0.:dot(behind,vec3(.2,.6,.2));
     vec4 moonlit=visibility>0.&&mode<.5?moonLook(d,sun,pixel):vec4(0.);

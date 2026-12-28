@@ -1,4 +1,5 @@
 import { bankShift } from './phase.ts'
+import { cloudExposure } from './handoff.ts'
 
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
@@ -14,6 +15,7 @@ uniform vec2 cloudOrigin;
 uniform vec3 groundHaze;
 // How far away the clouds of the last look are on average, km.
 float bankAway;
+${cloudExposure}
 vec4 bankAt(vec3 d,float shift){
   float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
   float day=smoothstep(-.14,.15,sun.y);
@@ -25,7 +27,8 @@ vec4 bankAt(vec3 d,float shift){
   vec3 above=mix(vec3(.0034,.0048,.0085),mix(vec3(.21,.3,.43),vec3(.2,.215,.235),wet),day)+warm*.12;
   vec3 below=groundHaze*groundHaze*.13*day;
   vec3 still=vec3(cloudOrigin.x,altitude,cloudOrigin.y);
-  return allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
+  vec4 bank=allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
+  return cloudTop(bank,altitude,cloudDeck.x+cloudDeck.y,sun.y,rain);
 }
 ${bankShift}
 `

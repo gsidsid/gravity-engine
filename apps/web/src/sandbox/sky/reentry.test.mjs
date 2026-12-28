@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test, { after, before } from 'node:test'
+import { cloudExposure } from './handoff.ts'
 import { cloudGround } from './shade.ts'
 
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
@@ -95,6 +96,70 @@ if (process.argv.includes('--gpu')) {
   })
   const { clouds } = await import('./cloudscape.ts')
   loader.deregister()
+
+  test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
+    const rows = await strip(browser, cloudExposure + `
+      void main(){
+        float km=8.+floor(gl_FragCoord.x)*.16;
+        vec4 full=cloudTop(vec4(.4,.4,.4,0.),km,9.,.8,.76);
+        vec4 edge=cloudTop(vec4(.1,.1,.1,.75),km,9.,.8,.76);
+        vec4 tall=cloudTop(vec4(.4,.4,.4,0.),km,19.,.8,.76);
+        pixel=vec4(full.r,edge.r*4.,tall.r,edge.a);
+      }`)
+    let prior = 102
+    for (let x = 0; x < 256; x++) {
+      const [full, edge, tall, transmission] = rows.slice(x * 4, x * 4 + 4)
+      assert.equal(transmission, 191)
+      assert.equal(edge, full)
+      if (8 + x * 0.16 <= 12) assert.equal(full, 102)
+      if (8 + x * 0.16 <= 19) assert.equal(tall, 102)
+      assert.ok(tall <= full && full >= prior && full <= prior + 2)
+      prior = full
+    }
+    assert.ok(prior > 145 && prior < 155)
+  })
+
+  test('zoom across a wet sunlit sky spreads the exposure change without darkening twilight', async () => {
+    // The same wet bank at the lens heights of a rapid island ascent.
+    // At noon the nearby top is about 165/255, the globe about 230/255.
+    // Fading the two display values directly gave a 35/255 step.
+    const rows = await strip(browser, cloudExposure + `
+      void main(){
+        const float path[7]=float[7](11.25,14.36,18.15,22.82,28.62,35.47,43.40);
+        float km=path[min(6,int(gl_FragCoord.x))],share=1.-smoothstep(28.,44.,km);
+        vec4 cloud=vec4(vec3((165./255.)*(165./255.)),0.);
+        vec3 top=sqrt(cloudTop(cloud,km,9.,.89,.76).rgb);
+        vec3 noon=betweenSkies(vec3(230./255.),top,share,.76);
+        vec3 dry=cloudTop(cloud,km,9.,.89,0.).rgb;
+        vec3 dusk=cloudTop(cloud,km,9.,0.,.76).rgb;
+        vec3 both=betweenSkies(vec3(.15),vec3(.65),.5,.76);
+        pixel=vec4(noon.r,sqrt(dry.r),sqrt(dusk.r),both.r);
+      }`)
+    let prior = 165
+    for (let x = 0; x < 7; x++) {
+      const [noon, dry, dusk, mix] = rows.slice(x * 4, x * 4 + 4)
+      assert.equal(dry, 165)
+      assert.equal(dusk, 165)
+      assert.ok(Math.abs(mix - 120) <= 1)
+      assert.ok(noon >= prior && noon <= prior + 22, `noon jumped from ${prior} to ${noon}`)
+      prior = noon
+    }
+    assert.equal(prior, 230)
+  })
+
+  test('light rain keeps the dry exposure and a storm sets in continuously', async () => {
+    const rows = await strip(browser, cloudExposure + `
+      void main(){
+        float rain=floor(gl_FragCoord.x)/255.;
+        vec3 top=cloudTop(vec4(.4,.4,.4,0.),32.,9.,.8,rain).rgb;
+        vec3 mixLight=betweenSkies(vec3(.15),vec3(.65),.5,rain);
+        pixel=vec4(top.r,mixLight.r,0.,1.);
+      }`)
+    for (let x = 0; x < 256; x++) for (let i = x * 4; i <= x * 4 + 1; i++) {
+      if (x < 64) assert.equal(rows[i], 102)
+      else assert.ok(rows[i] >= rows[i - 4] && rows[i] <= rows[i - 4] + 2)
+    }
+  })
 
   test('zooming above a rainy deck keeps short cloud heads and real gaps distinct', async () => {
     // From 27 to 38 km only the distance to this vertical column changes.
