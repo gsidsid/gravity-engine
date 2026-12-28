@@ -1,4 +1,4 @@
-name: Capital kerbsettled study
+name: Capital kerbcassettes study
 on:
   workflow_dispatch:
 permissions:
@@ -25,47 +25,17 @@ jobs:
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52276763862
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Web
+      - name: Foundry
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/tsc --noEmit -p apps/web | tee types.txt
-      - name: Datum
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/sag.mjs 2>&1 |tee sag.txt
-      - name: Banks
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium
-          node tools/capital/dispatch/shaftproof.mjs 2>&1|tee banks.txt
-      - name: Residency
-        if: success() || failure()
-        shell: bash
-        run: |
-          cd apps/web
-          node --test src/sandbox/light/snow.test.mjs |tee ../../residency.txt
-          GRAVITY_BROWSER=chromium node tests/snow-light.test.mjs --gpu | tee ../../heat.txt
-      - name: Proof
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/breath.mjs breath.jpg 2>&1|tee breath.txt
+          python3 -m pip install --user --only-binary=:all: --break-system-packages fonttools==4.59.2 shapely==2.1.2 uharfbuzz==0.51.0
+          python3 tools/capital/dispatch/cassettes.py 2>&1 | tee stamp.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsettled
+          name: kerbcassettes
           retention-days: 2
           path: |
-            *.txt
-            *.jpg
-            *proof.json
+            cassettes
+            stamp.txt
