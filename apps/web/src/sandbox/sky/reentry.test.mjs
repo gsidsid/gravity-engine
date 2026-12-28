@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { registerHooks } from 'node:module'
+import test, { after, before } from 'node:test'
 import { cloudGround } from './shade.ts'
 
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-async function strip(fragment) {
-  const { chromium } = await import('playwright')
-  const browser = await chromium.launch()
+async function strip(browser, fragment, middle = false) {
+  const page = await browser.newPage()
   try {
-    const page = await browser.newPage()
-    return await page.evaluate((fragment) => {
+    return await page.evaluate(({ fragment, middle }) => {
       const width = 256
       const gl = new OffscreenCanvas(width, 1).getContext('webgl2', { antialias: false })
       gl.disable(gl.DITHER)
@@ -28,25 +27,40 @@ async function strip(fragment) {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
       gl.useProgram(program)
       const at = (name) => gl.getUniformLocation(program, name)
-      gl.uniform4f(at('cloudBody'), 2, 3, 0.95, 0.9)
+      gl.uniform4f(at('cloudBody'), 2, 3, middle ? 0 : 0.95, 0.9)
       gl.uniform4f(at('cloudStyle'), 1.1, 0.85, 0, 20)
+      gl.uniform4f(at('cloudLook'), 1, 0, 1, 0.35)
+      gl.uniform4f(at('cloudMiddle'), 2, 3, middle ? 1 : 0, 0)
+      gl.uniform1f(at('cloudCell'), 1)
+      gl.uniform1f(at('cloudSteps'), 72)
+      gl.uniform1f(at('cloudBend'), 0.0005) // home planet, radius 1000 km
       const texel = new Uint8Array(4).fill(189)
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_3D, gl.createTexture())
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
+      gl.uniform1i(at('cloudBase'), 1)
+      gl.uniform1i(at('cloudFine'), 1)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       const values = new Uint8Array(width * 4)
       gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, values)
       if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL readback failed')
       return Array.from(values)
-    }, fragment)
+    }, { fragment, middle })
   } finally {
-    await browser.close()
+    await page.close()
   }
 }
 
-if (process.argv.includes('--gpu'))
+if (process.argv.includes('--gpu')) {
+  const { chromium } = await import('playwright')
+  let browser
+  before(async () => { browser = await chromium.launch() })
+  after(async () => browser?.close())
+
   test('the direct beam crosses the base with the craft and recovers through the bank', async () => {
-    const rows = await strip(cloudGround + `
+    const rows = await strip(browser, cloudGround + `
       void main(){
         vec3 p=vec3(0.,2.+(floor(gl_FragCoord.x)-16.)*.005,0.);
         pixel=vec4(cloudShade(p,vec3(.6,.8,0.)),cloudShade(p,vec3(0.,1.,0.)),
@@ -63,3 +77,41 @@ if (process.argv.includes('--gpu'))
       prior = beam
     }
   })
+
+  const loader = registerHooks({
+    resolve(name, context, next) {
+      if (context.parentURL?.endsWith('/sky/cloudscape.ts')) {
+        if (name.startsWith('@babylonjs/core/')) name += '.js'
+        if (name === './shade') name += '.ts'
+      }
+      return next(name, context)
+    },
+  })
+  const { clouds } = await import('./cloudscape.ts')
+  loader.deregister()
+
+  for (const middle of [false, true])
+    test(`a grazing ray keeps the ${middle ? 'middle' : 'low'} bank through its base and top`, async () => {
+      const rows = await strip(browser, clouds + `
+        float opacity(float y,float e){
+          float away;
+          vec3 eye=vec3(0.,y,0.),d=vec3(sqrt(1.-e*e),e,0.);
+          vec4 bank=allClouds(eye,eye,d,1e3,.5,vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+          return 1.-bank.a;
+        }
+        void main(){
+          float dy=(floor(gl_FragCoord.x)-128.)*.00001;
+          pixel=vec4(opacity(2.+dy,-.032),opacity(3.+dy,-.032),opacity(2.+dy,-1.),1.);
+        }`, middle)
+      // The shallow ray meets the rising bank about 64 km ahead when
+      // right at its foot. A ray into the ground sees no second bank.
+      const base = rows.filter((_, i) => i % 4 === 0)
+      const roof = rows.filter((_, i) => i % 4 === 1)
+      const down = rows.filter((_, i) => i % 4 === 2)
+      for (const line of [base, roof]) {
+        assert.ok(Math.min(...line) > 15, `bank vanished at sample ${line.indexOf(Math.min(...line))}`)
+        assert.ok(Math.max(...line) - Math.min(...line) <= 5)
+      }
+      assert.equal(Math.max(...down), 0)
+    })
+}
