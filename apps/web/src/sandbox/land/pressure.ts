@@ -24,6 +24,7 @@ export function flightPressure(
   turn: number, drop: number, ground: (x: number, z: number) => number,
   request: (level: number, x: number, z: number, rank: number) => void,
   lookup?: (level: number, x: number, z: number) => { mesh?: object, asked: boolean } | undefined,
+  relief?: (level: number, x: number, z: number) => number,
 ) {
   const speed = Math.hypot(course.x, course.z)
   if (!(speed > 2 * side)) return
@@ -31,7 +32,7 @@ export function flightPressure(
   // speed crosses more than one 512 m tile while those packets arrive.
   // Beyond the close sweep only predict the broad support for a turn.
   const horizon = Math.min(2.4, 12 * side / speed)
-  const near = 1.35
+  const near = 1.35, interval = .42
   const stride = 100 / speed
   const families = new Map<number, Family>()
   function include(t: number, x: number, z: number, first: number, weight: number) {
@@ -73,7 +74,8 @@ export function flightPressure(
   // Extend the narrow strip only when flight and view stay within half
   // an 8 m family's width of one another over the close forecast.
   const steady = !turn && !!lookup
-  const aligned = steady && flat > 0 && dx * course.x + dz * course.z > 0 &&
+  const forwardSpeed = flat ? dx * course.x + dz * course.z : 0
+  const aligned = steady && forwardSpeed > 0 &&
     Math.abs(dx * course.z - dz * course.x) * near < side
   let checked = -1, supplied = false
   let n = 0
@@ -111,6 +113,16 @@ export function flightPressure(
         include(t + near / 2, x + (i ? span : -span), z + (j ? span : -span), 4, 0)
     }
 
+    // Looking back within 60 degrees of the tail, both sides of a
+    // crossing stay in view. At a 4 m approach near a 64 m parent
+    // boundary the adjacent block must split as well. Give it the next
+    // delivery interval, after the direct corridor, on either axis.
+    if (forwardSpeed < -.5 * speed && clearance < reach.four) {
+      const i = Math.floor(x / side) & 7, j = Math.floor(z / side) & 7
+      if (i === 0 || i === 7) include(t + interval, x + (i ? side : -side), z, 3, 0)
+      if (j === 0 || j === 7) include(t + interval, x, z + (j ? side : -side), 3, 0)
+    }
+
     // Sample a small cone at most once per 300 m. Weight the centre of
     // the view and give a fraction of each vote to supporting ancestors.
     if (n++ % 3 || t > .9 || pitch < -.35) continue
@@ -138,7 +150,6 @@ export function flightPressure(
     // last sibling behind the aircraft. Advance one family interval.
     const ready = steady && direct < Infinity && (level === 0 || aligned && level === 1) &&
       (direct > near || provisioned(level, x, z))
-    const interval = .42
     const path = direct - .02 * level + (level <= 0 ? interval - .04 * level : 0)
       - (ready ? interval : 0)
     const votes = 3 * weight / 8
@@ -153,6 +164,11 @@ export function flightPressure(
       const across = Math.abs((x + .5 - eye.x / span) * dz - (z + .5 - eye.z / span) * dx)
       shoulder += .25 * Math.max(0, across - .5) - (level >= 3 ? .1 : 0)
     }
+    // When the view trails the ship, the next broad ridge can enter
+    // the picture long before the direct path crosses it. Advance only
+    // a surveyed family with visible relief and repeated lens votes.
+    if (forwardSpeed < 0 && level === 4 && view < Infinity && relief && relief(level, x, z) > 12)
+      shoulder -= .7
     request(level, x, z, -1.7 + .19 * Math.min(path, shoulder))
   }
 }

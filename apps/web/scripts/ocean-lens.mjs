@@ -7,6 +7,8 @@ import { chromium } from 'playwright'
 import { createCascade, packPatches } from '../src/sandbox/ocean/cascades.ts'
 import { createPattern, patternSize } from '../src/sandbox/ocean/pattern.ts'
 import { seas } from '../src/sandbox/ocean/liquids.ts'
+import { below, span } from '../src/sandbox/land/footing.ts'
+import { top } from '../src/sandbox/land/tile.ts'
 import { tileSize } from '../src/sandbox/ocean/waves.ts'
 
 async function waterSource() {
@@ -26,7 +28,7 @@ async function waterSource() {
   }
 }
 
-export async function probeOcean() {
+export async function probeOcean({ chart = false, kelp = false } = {}) {
   const fragment = await waterSource()
   const browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER || 'chromium',
@@ -44,13 +46,14 @@ export async function probeOcean() {
     })
     return await page.evaluate(renderSea, {
       fragment, water, sea, patchAt, tileSize, patternSize, pattern: [...createPattern()],
+      chart, kelp, below, span, top,
     })
   } finally {
     await browser.close()
   }
 }
 
-function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, pattern }) {
+function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, pattern, chart, kelp, below, span, top }) {
   const width = 256, height = 144
   const gl = new OffscreenCanvas(width, height).getContext('webgl2', { antialias: false })
   if (!gl) throw Error('WebGL2 unavailable')
@@ -165,6 +168,73 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     gl.uniform4f(at('body'), ...variance, sea.index)
     gl.uniform4f(at('seaState'), 0, 17, Math.hypot(...wind), 0)
     gl.uniform2fv(at('airflow'), wind)
+    if (kelp) {
+      // On a square field of value noise, edges line up halfway between
+      // knots. Measure energy on those rows and columns on an otherwise
+      // featureless shelf. Use linear light before temporal reconstruction.
+      const beds = [1, 2, 3, 4, 6, 8.5, 12, 16, 23].map(pixel => {
+        const { luma } = draw(pixel)
+        let mean = 0, square = 0
+        for (const y of luma) { mean += y; square += y * y }
+        mean /= luma.length
+        const spread = Math.sqrt(Math.max(0, square / luma.length - mean * mean))
+        function grid(stride, length, lines) {
+          let power = 0, re = 0, im = 0
+          for (let i = 1; i < length; i++) {
+            let energy = 0
+            for (let j = 0; j < lines; j++) {
+              const k = i * stride + j * (stride === 1 ? width : 1)
+              energy += (luma[k] - luma[k - stride]) ** 2
+            }
+            const phase = 2 * Math.PI * .0061 * pixel / .6 * (i - length / 2)
+            re += Math.cos(phase) * energy
+            im += Math.sin(phase) * energy
+            power += energy
+          }
+          return Math.hypot(re, im) / power
+        }
+        let xx = 0, zz = 0, xz = 0
+        for (let y = 1; y < height-1; y++) for (let x = 1; x < width-1; x++) {
+          const i = y * width + x, dx = luma[i+1] - luma[i-1], dz = luma[i+width] - luma[i-width]
+          xx += dx*dx
+          zz += dz*dz
+          xz += dx*dz
+        }
+        const axis = Math.hypot(xx-zz, 2*xz) / (xx+zz)
+        return { pixel, mean, spread, axis, rows: grid(width, height, width), columns: grid(1, width, height) }
+      })
+      results.push({ wind, beds })
+      continue
+    }
+    if (chart) {
+      // Move the left edge across a column of pixel centres, holding
+      // the camera, sampled triangle, waves and light fixed. The small
+      // atlas has one flat root tile repeated over the four quadrants.
+      gl.uniform1f(at('seaLevel'), 12)
+      const crossings = []
+      const atlas = new Float32Array(4 * span * (below + span))
+      for (const bed of [0, 6]) {
+        atlas.fill(bed, 0, 4 * span * below)
+        atlas.fill(1 + (top << 10), 4 * span * below)
+        texture(3, 'terrain', span, below + span, atlas)
+        for (const metres of [2, 20, 80]) {
+          const pass = offset => {
+            gl.uniform4f(at('shelfBox'), .5 * metres + offset, -20480, 1 / 40960, 64)
+            return draw(.6 * metres).luma
+          }
+          const inside = pass(-.125), outside = pass(.125)
+          let change = 0, mean = 0
+          for (let y = 0; y < height; y++) {
+            const i = y * width + width / 2
+            change += Math.abs(inside[i] - outside[i])
+            mean += outside[i]
+          }
+          crossings.push({ metres, bed, change: change / height, mean: mean / height })
+        }
+      }
+      results.push({ wind, crossings })
+      continue
+    }
     const joins = [.4, .7, .9, 6, 40].map(pixel => {
       const a = draw(pixel, -.001 * pixel, true), b = draw(pixel, .001 * pixel, true)
       let change = 0, direction = 0, count = 0

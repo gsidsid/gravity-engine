@@ -4,6 +4,7 @@ import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
 import { footing } from '../land/footing'
 import { bathymetrySource } from './bathymetry'
+import { openWater } from './coast.ts'
 import { iceGLSL, iceLook } from './ice'
 import { lakeCount, lakeEdge } from './lake'
 import { heightRange, patches, slopeRange } from './cascades'
@@ -45,9 +46,14 @@ uniform float seaLevel;    // height of the still water on the site, metres
 // Depth to the ground as it is drawn. The survey behind it is coarser, and its
 // shore would lie metres away from the one that is seen.
 float shoreDepth(vec2 at){
+  vec2 p=at+shoreOrigin;
+  // The height atlas covers more of the globe than the coast survey.
+  // Keep following the submitted triangles across its rim. In unmapped
+  // open ocean the bed rests at the planet's zero-height datum.
+  if(shelfBox.w>0.&&edgeDistance(p,shelfBox)<=0.)
+    return seaLevel-drawnGround(p,seaLevel>0.?0.:seaLevel-100.);
   float base=bedDepth(at);
   if(base>30.)return base;
-  vec2 p=at+shoreOrigin;
   // Close to the ship its contact mesh covers the tiles.
   if(shallowsBox.w>0.&&edgeDistance(p,shallowsBox)>.045)return base;
   return seaLevel-drawnGround(p,seaLevel-base);
@@ -163,7 +169,9 @@ vec4 opened(ivec2 i){vec4 c=texelFetch(coast,i,0);return vec4(c.xyz,floor(c.w));
 float openTo(ivec2 i){return fract(texelFetch(coast,i,0).w);}
 Shore shoreAt(vec2 at){
   vec2 p=at+shoreOrigin;
-  if(shelfBox.w==0.||edgeDistance(p,shelfBox)<=0.)return Shore(1e4,vec2(0.),1e6,surf.y);
+  if(shelfBox.w==0.)return Shore(1e4,vec2(0.),1e6,surf.y);
+  float rim=edgeDistance(p,shelfBox);
+  if(rim<=0.)return Shore(1e4,vec2(0.),${openWater}.,0.);
   float n=shelfBox.w;
   vec2 a=clamp((p-shelfBox.xy)*shelfBox.z,0.,.999999)*4096.;
   vec2 x=fetchBed(shelf,axisCell(floor(a.x),n),n).xy,z=fetchBed(shelf,axisCell(floor(a.y),n),n).zw;
@@ -172,7 +180,12 @@ Shore shoreAt(vec2 at){
   vec4 c=mix(mix(opened(i),opened(i+ivec2(1,0)),f.x),mix(opened(i+ivec2(0,1)),opened(i+ivec2(1)),f.x),f.y);
   float open=mix(mix(openTo(i),openTo(i+ivec2(1,0)),f.x),mix(openTo(i+ivec2(0,1)),openTo(i+ivec2(1)),f.x),f.y);
   // Waves of the wind here and swell from far away arrive as one surf.
-  return Shore(c.x,c.yz,c.w,swayed(at)*length(vec2(surf.y*min(1.,.18+sqrt(c.w/9000.)),roller*open)));
+  // Wind waves continue past the last surveyed cell. Release the
+  // shelter of the coast and its measured breakers together. Keep the
+  // measured travel time until the last crest has no amplitude.
+  float measured=smoothstep(0.,.04,rim);
+  float tall=swayed(at)*length(vec2(surf.y*min(1.,.18+sqrt(c.w/9000.)),roller*open));
+  return Shore(c.x,c.yz*measured,mix(${openWater}.,c.w,measured),tall*measured);
 }
 // Length of the longest wave this wind has raised over this fetch
 // (JONSWAP, Hasselmann et al. 1973).
@@ -667,10 +680,21 @@ void main(){
     if(below>.3&&mineral<1.){
       vec3 keep=1.-smoothstep(vec3(1.8,.5,.18),vec3(8.,2.7,.9),vec3(pixel));
       vec3 part=vec3(.5,.3,.2);
-      float weed=.5+.35*(grains(b*.0061+3.,pixel*.0061)-.5);
+      // Broad beds follow two oblique currents. Bend the finer runs
+      // with the slower one, so the last visible spots cannot line up
+      // on the chart axes. Its footprint includes this displacement.
+      // The runs finish before the bending field starts to blur.
+      float bank=grains(mat2(.00145,-.00182,.00068,.00354)*b+vec2(17.3,4.8),pixel*.0042)-.5;
+      float run=grains(mat2(.0032,.0057,-.00786,.0035)*b+vec2(1.1,-.9)*bank+9.7,pixel*.021)-.5;
+      // Retain mean coverage after reducing the variance at the threshold.
+      float weed=.5045+.016*keep.x+.154*bank+.096*run;
       if(keep.x>0.){
-        vec2 weedy=b*.035+1.7*vec2(value(b*.019),value(b*.019+7.));
-        weed+=.5*keep.x*(value(weedy)-.5);
+        // Each smaller stand has its own direction. Bend them with
+        // the larger beds, then reuse their shape in the finest fronds.
+        vec2 stand=mat2(.017,.009,-.011,.015)*b+vec2(2.1*run,1.7*bank);
+        float leaf=value(stand)-.5;
+        vec2 weedy=mat2(.026,-.023,.020,.019)*b+vec2(1.4*leaf-2.1*run,1.7*bank+1.1*leaf);
+        weed+=keep.x*(.23*leaf+.36*(value(weedy)-.5));
         if(keep.y>0.)weed+=.3*keep.y*(value(b*.13+3.*weedy)-.5);
         if(keep.z>0.)weed+=.2*keep.z*(value(b*.61)-.5);
       }

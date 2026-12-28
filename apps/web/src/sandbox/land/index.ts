@@ -41,7 +41,7 @@ import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
-import type { Climate } from './climate.ts'
+import { climateDefines, launchClimate, type Climate } from './climate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
@@ -262,7 +262,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...(climate ? ['#define ' + climate] : []),
+          ...climateDefines(climate),
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -333,14 +333,12 @@ export function createLand(
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
   // At most one shorter version of the tiled shader per chart. The
-  // central climate only chooses which one to compile. The complete
+  // survey only chooses which one to compile. The complete
   // vertex arrays, including parent covers, decide where it is safe.
   let program = reuse?.program
   if (!reuse && rays && ask && data.globe && data.soils &&
       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
-    const middle = 4 * Math.floor(geometry.state.length / 8)
-    const warm = geometry.state[middle + 3] >= 155 / 255 && geometry.mineral[middle + 2] === 0
-    program = { climate: warm ? 'WARM_TILE' : 'NO_DESERT_TILE', used: false }
+    program = { climate: launchClimate(geometry), used: false }
   }
   const variant = program
   const alternate = variant && {
@@ -702,7 +700,16 @@ export function createLand(
     above: tiles?.above,
     seabed: ledger && tiles && rays && data.globe && data.theme !== 'ice' &&
       data.sea !== undefined && !data.port && !data.town && !dug?.length
-      ? { root, level: data.sea, below: tiles.below, showing: tiles.showing } : undefined,
+      ? {
+          root, level: data.sea, below: tiles.below, showing: tiles.showing,
+          bottom: tiles.bottom, offshore: tiles.offshore,
+          // A replacement survey can reach the water before this grid
+          // has its supporting tiles. Only the currently laid grid counts.
+          showingDetail: (mesh: Mesh, survey: LandDetail) =>
+            terrain?.owner === root && mesh === patch && patch.material === contact &&
+            laid === survey && contactShare >= 0 && contactShare <= 1 &&
+            patch.position.x === 0 && patch.position.y === 0 && patch.position.z === 0,
+        } : undefined,
     handoff: tiles?.handoff,
     get contactShare() { return contactShare },
     get tiles() {

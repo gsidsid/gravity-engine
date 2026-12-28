@@ -307,12 +307,15 @@ impl Globe {
         ]
     }
 
-    /// How much sand a dry place could gather.
-    pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V) -> f64 {
+    /// How much sand a place could gather where the land is open and dry.
+    pub(super) fn sandy(self, seed: u32, radius_m: f64, field: V, exposed: f64) -> f64 {
+        if exposed == 0. {
+            return exposed;
+        }
         let at = wave_value(seed, 14, field, 0.17 * radius_m)
             + 0.45 * wave_value(seed, 15, field, 0.055 * radius_m)
             + 0.14 * wave_value(seed, 36, field, 0.016 * radius_m);
-        fade((at + 1.4 * self.sand - 0.38) / 0.26)
+        exposed * fade((at + 1.4 * self.sand - 0.38) / 0.26)
     }
 
     /// Where dry land drains to, 0 to 1. Salt and clay end there.
@@ -325,9 +328,13 @@ impl Globe {
 
     /// How much of the rock lies in soft red beds.
     pub(super) fn bedded(self, seed: u32, radius_m: f64, field: V, moist: f64) -> f64 {
+        let dry = 1. - fade((moist - 0.3) / 0.2);
+        if dry == 0. {
+            return dry;
+        }
         let at = wave_value(seed, 18, field, 0.08 * radius_m)
             + 0.4 * wave_value(seed, 19, field, 0.027 * radius_m);
-        fade((at - 0.02) / 0.3) * (1. - fade((moist - 0.3) / 0.2))
+        fade((at - 0.02) / 0.3) * dry
     }
 
     /// How much hard rock lies below a place, 0 to 1. Most have little of it.
@@ -429,6 +436,32 @@ impl Globe {
             desert,
             snow,
             stone,
+        }
+    }
+}
+
+#[test]
+fn dry_terrain_weights_keep_the_same_bits_at_and_around_zero() {
+    let globe = Globe::default();
+    for seed in [0, 2026, u32::MAX] {
+        for i in 0..128 {
+            let p = super::landform::spread_of(seed, i).map(|v| v * RADIUS_M);
+            let field = |salt, span| wave(seed, salt, p, span * RADIUS_M).v;
+            let beds = field(18, 0.08) + 0.4 * field(19, 0.027);
+            let sand = field(14, 0.17) + 0.45 * field(15, 0.055) + 0.14 * field(36, 0.016);
+            for moist in [0., 0.3, 0.42, 0.49999999, 0.5, 1.] {
+                let dry = 1. - fade((moist - 0.3) / 0.2);
+                let expected = fade((beds - 0.02) / 0.3) * dry;
+                assert_eq!(
+                    globe.bedded(seed, RADIUS_M, p, moist).to_bits(),
+                    expected.to_bits()
+                );
+                let expected = dry * fade((sand + 1.4 * globe.sand - 0.38) / 0.26);
+                assert_eq!(
+                    globe.sandy(seed, RADIUS_M, p, dry).to_bits(),
+                    expected.to_bits()
+                );
+            }
         }
     }
 }

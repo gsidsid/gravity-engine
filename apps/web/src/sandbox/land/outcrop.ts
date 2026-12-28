@@ -28,51 +28,73 @@ export function outcrop(seed: number, size: number) {
       cells[k + 5] = depth < 1 ? 0.6 + 0.6 * loose : 0.15 + 1.2 * loose * loose
       cells[k + 6] = draw()
     }
-    return { nx, ny, cells }
+    // Each column owns the pixel centres in [column, column + 1).
+    // Test the actual coordinate, including when a centre lies on an edge.
+    const axis = Float64Array.from({ length: size }, (_, i) => ((i + 0.5) / size) * nx)
+    const edge = new Uint32Array(nx + 1)
+    let i = 0
+    for (let c = 1; c <= nx; c++) {
+      while (i < size && axis[i] < c) i++
+      edge[c] = i
+    }
+    return { nx, ny, cells, axis, edge, breadth: Math.sqrt(nx * ny) }
   })
   const height = new Float32Array(size * size),
     shade = new Float32Array(size * size)
-  for (let j = 0; j < size; j++)
-    for (let i = 0; i < size; i++) {
-      let sum = 0,
-        tone = 0,
-        share = 1,
-        open = 0
-      for (const { nx, ny, cells } of levels) {
-        // Joints lean a little, each set its own way.
-        const x = ((i + 0.5) / size) * nx,
-          y = ((j + 0.5) / size) * ny,
-          cx = Math.floor(x),
-          cy = Math.floor(y)
-        let first = -9,
-          second = -9,
-          at = 0
-        for (let v = cy - 1; v <= cy + 1; v++)
-          for (let u = cx - 1; u <= cx + 1; u++) {
-            const k = 7 * (((u + nx) % nx) + nx * ((v + ny) % ny))
-            const a = x - u - cells[k],
-              b = y - v - cells[k + 1]
-            // Every block is a blunt wedge with flat sides. The one that
-            // stands out most is seen, so two blocks meet along an edge.
-            const far = Math.max(Math.abs(a + 0.35 * b), Math.abs(b - 0.3 * a), 0.8 * Math.abs(a - b))
-            const out = cells[k + 4] + cells[k + 2] * a + cells[k + 3] * b - 1.1 * Math.max(0, far - 0.3) - 5 * Math.max(0, far - 0.72)
-            if (out > first) {
-              second = first
-              first = out
-              at = k
-            } else if (out > second) second = out
+  // Sweep one row at a time. Keep the accumulators at full number precision
+  // until the finished height and shade are written to their float maps.
+  const sum = new Float64Array(size), tone = new Float64Array(size),
+    share = new Float64Array(size), open = new Float64Array(size)
+  const first = new Float64Array(size), second = new Float64Array(size), best = new Uint32Array(size)
+  for (let j = 0; j < size; j++) {
+    sum.fill(0)
+    tone.fill(0)
+    share.fill(1)
+    open.fill(0)
+    for (const { nx, ny, cells, axis, edge, breadth } of levels) {
+      first.fill(-9)
+      second.fill(-9)
+      best.fill(0)
+      const y = ((j + 0.5) / size) * ny, cy = Math.floor(y)
+      // Each wedge reaches its own column and the two beside it. Visit
+      // them left to right, so every pixel sees the same nine candidates
+      // in order, even at a tie or across the wrapped edge of the rock.
+      for (let v = cy - 1; v <= cy + 1; v++) {
+        const row = nx * ((v + ny) % ny)
+        for (let u = -1; u <= nx; u++) {
+          const k = 7 * (row + (u + nx) % nx)
+          const left = edge[Math.max(0, u - 1)], right = edge[Math.min(nx, u + 2)]
+          const b = y - v - cells[k + 1], lean = 0.35 * b
+          const centre = cells[k], angle = cells[k + 2], rise = cells[k + 3] * b, base = cells[k + 4]
+          for (let i = left; i < right; i++) {
+            const a = axis[i] - u - centre
+            const far = Math.max(Math.abs(a + lean), Math.abs(b - 0.3 * a), 0.8 * Math.abs(a - b))
+            let out = base + angle * a + rise
+            if (far > 0.3) out -= 1.1 * (far - 0.3)
+            if (far > 0.72) out -= 5 * (far - 0.72)
+            if (out > first[i]) {
+              second[i] = first[i]
+              first[i] = out
+              best[i] = k
+            } else if (out > second[i]) second[i] = out
           }
-        const scale = share / Math.sqrt(nx * ny)
-        // Some joints have opened.
-        const groove = cells[at + 6] > 0.55 ? Math.max(0, 1 - (first - second) * 7) : 0
-        sum += scale * (0.75 * first - 0.12 * groove)
-        open += share * groove * 0.3
-        tone += share * (cells[at + 6] - 0.5)
-        share *= cells[at + 5]
+        }
       }
-      height[j * size + i] = sum
-      shade[j * size + i] = tone - open
+      for (let i = 0; i < size; i++) {
+        const at = best[i], scale = share[i] / breadth
+        // Some joints have opened.
+        const groove = cells[at + 6] > 0.55 ? Math.max(0, 1 - (first[i] - second[i]) * 7) : 0
+        sum[i] += scale * (0.75 * first[i] - 0.12 * groove)
+        open[i] += share[i] * groove * 0.3
+        tone[i] += share[i] * (cells[at + 6] - 0.5)
+        share[i] *= cells[at + 5]
+      }
     }
+    for (let i = 0; i < size; i++) {
+      height[j * size + i] = sum[i]
+      shade[j * size + i] = tone[i] - open[i]
+    }
+  }
   const out = new Uint8Array(size * size * 4)
   const at = (x: number, y: number) => height[(x & (size - 1)) + size * (y & (size - 1))]
   const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v)))

@@ -77,11 +77,12 @@ function track(name) {
   return device
 }
 export function createLand(scene, data, ask, rubble, digs, gravel, work, settlement) {
-  assert.equal(work.paint.wooded, wooded(data.theme), 'reused a different surface material')
+  assert.deepEqual(work.paint.veins, [data.seed])
+  assert.deepEqual(work.paint.soil?.surface, wooded(data.theme) ? [data.seed] : undefined)
   const root = new TransformNode('Ground', scene)
   if (data.site) settlement.guide ??= track('guide')
   nextLand = {
-    data, root, tiles: { shown: 20, focused: false, settled: true, covered: true },
+    data, root, paint: work.paint, tiles: { shown: 20, focused: false, settled: true, covered: true },
     plants: [], *plant(seat) { this.grid = seat }, unveil: noop, follow: noop, update: noop, fell: noop, receiveRocks: noop,
     setDetail(d) { this.patch = d },
     warm(observer) { this.warmed = observer.clone() },
@@ -132,7 +133,7 @@ const workers = new Set()
 class Landscape {
   constructor() { workers.add(this) }
   terminate() { workers.delete(this) }
-  postMessage({ kind, world, part, tile, to, from, end, strip }) {
+  postMessage({ kind, world, part, tile, to, from, end, strip, soilOnly }) {
     const reply = { kind }
     const axis = Float64Array.of(-131072, 131072)
     switch (kind) {
@@ -145,7 +146,15 @@ class Landscape {
       case 'seat':
         Object.assign(reply, { from, strip }, emptySeat((end - from) * (strip?.[1] ?? seating.rows)))
         break
-      case 'paint': reply.paint = { wooded: wooded(world.theme) }; break
+      case 'paint': {
+        // Tag the shared map and optional woodland floor with their seed.
+        const soil = wooded(world.theme) ? { surface: [world.seed] } : undefined
+        if (soilOnly) {
+          assert(soil)
+          reply.soil = soil
+        } else reply.paint = { veins: [world.seed], soil }
+        break
+      }
       case 'tile': Object.assign(reply, { tile, to, data: {} }); break
       case 'ground': Object.assign(reply, { geometry: {}, nearby: world.town ? plan : undefined }); break
       case 'rocks': reply.rocks = []; break
@@ -236,12 +245,15 @@ test('carry live ground into Copper, operate its bay and release the whole city 
   await until(() => frame.whole)
   // Turn back through the outer threshold before the port survey has
   // enough visible tiles. A late reply must never take over the screen.
-  const first = frame.ground
+  const first = frame.ground, meadow = nextLand.paint
   sample = fly(116000)
   await draw()
   await setImmediate()
   const aborted = nextLand.root
   assert(equipment.has('guide') && !aborted.isEnabled())
+  assert.equal(nextLand.paint.veins, meadow.veins)
+  assert.equal(nextLand.paint.soil, undefined)
+  assert(meadow.soil, 'preparing Copper stripped the visible woodland floor')
   sample = fly(132000)
   await draw()
   assert(frame.ground === first && aborted.isDisposed())
@@ -264,6 +276,7 @@ test('carry live ground into Copper, operate its bay and release the whole city 
 
   await transfer(126500)
   assert(surface.world.town && !surface.world.port && terminal.root.isEnabled())
+  assert.equal(nextLand.paint.soil, meadow.soil)
   assert.equal(surface.fleet, undefined)
   await transfer(142000)
   await transfer(158000)

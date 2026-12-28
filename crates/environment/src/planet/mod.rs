@@ -954,8 +954,12 @@ impl Planet {
         let off = at - near;
         let [x, y, z] = [off.x, off.y, off.z].map(share);
         let mut sum = 0.;
-        for (i, v) in all.iter().enumerate() {
-            sum += x[i % 3] * y[i / 3 % 3] * z[i / 9] * v;
+        for k in 0..3 {
+            for j in 0..3 {
+                for i in 0..3 {
+                    sum += x[i] * y[j] * z[k] * all[9 * k + 3 * j + i];
+                }
+            }
         }
         sum
     }
@@ -1601,7 +1605,7 @@ impl Planet {
                     let need = Globe::need(plain_k);
                     let arid = 1. - fade((rain - need + 0.4) / 0.12);
                     [
-                        open * arid * g.sandy(d.seed, d.radius_m, at),
+                        g.sandy(d.seed, d.radius_m, at, open * arid),
                         g.bedded(d.seed, d.radius_m, at, rain),
                         arid * fade((plain_k - 279.) / 6.),
                         // Water that never thaws is ice, not a pool.
@@ -1822,7 +1826,7 @@ impl Planet {
             if flood > 0. {
                 let runs = Crust {
                     lava: 1.,
-                    age: (fire.age + 0.5 * globe::wave(d.seed, 31, field.into(), 6100.).v)
+                    age: (fire.age + 0.5 * globe::wave_value(d.seed, 31, field.into(), 6100.))
                         .clamp(0., 1.),
                     rough: 0.1 + 0.8 * landform::Plains::blocks(d.seed, field.into()).v,
                     ..Crust::default()
@@ -1831,7 +1835,7 @@ impl Planet {
             }
             pan *= 1. - ash;
             // Steam finds its way out in single places.
-            let patch = globe::wave(d.seed, 32, field.into(), 640.).v;
+            let patch = globe::wave_value(d.seed, 32, field.into(), 640.);
             crust.heat *= fade((broken + 0.7 * patch - 0.36) / 0.5);
         }
         // Water runs away through cinders and the cracks of a fresh flow.
