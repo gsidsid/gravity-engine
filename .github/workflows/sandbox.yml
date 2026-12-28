@@ -1,107 +1,24 @@
-name: Flight and asset comparisons
-run-name: Isolate Metal launch bursts and trace visible ground inside reflections (${{ github.run_number }})
+name: Matched rendering bounds
+run-name: Verify the primary ground and each reflected view separately (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
-  BEFORE: cf3f4478334c05429d8445ec991ec8a697eeb5d4
-  GRAVITY_PACKAGE_ROADS: '1'
-  GRAVITY_WASM_PROFILE: release
-  RUSTUP_TOOLCHAIN: 1.90.0
-  CARGO_INCREMENTAL: 0
+  GRAVITY_BROWSER: chrome
 jobs:
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,bulk,serial]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - if: matrix.side == 'bulk'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.BEFORE }}
-          path: .bulk
-          persist-credentials: false
-          sparse-checkout: apps/web/src/sandbox/sky
-      - if: matrix.side == 'bulk'
-        run: cp .bulk/apps/web/src/sandbox/sky/cloudscape.ts apps/web/src/sandbox/sky/
-      - if: matrix.side == 'serial'
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          file=Path("apps/web/src/sandbox/view/scene.ts")
-          text=file.read_text()
-          before="takeTurns(engine,()=>canvas.dataset.state==='ready')"
-          assert text.count(before)==1
-          file.write_text(text.replace(before,"takeTurns(engine,()=>true)"))
-          PY
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - uses: actions/cache@v6
-        id: wasm
-        with:
-          path: apps/web/src/pkg
-          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
-      - if: steps.wasm.outputs.cache-hit != 'true'
-        run: |
-          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
-          mkdir -p .local
-          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
-          tools/wasm.sh
-      - run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          cd apps/web
-          node scripts/renderer-fixture.mjs --maps --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: built-${{ matrix.side }}
-          path: built
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 3
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        uses: actions/upload-artifact@v7
-        with:
-          name: visual-inputs
-          path: |
-            apps/web/src/pkg
-            apps/web/artifacts/port-packages
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
-
   measure:
-    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        course: [cold-forest,cold-city,rate-dune,rate-forest,grid-forest]
+        course: [dune,forest]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: rates-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -118,16 +35,10 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          github-token: ${{ github.token }}
+          run-id: 52298448763
           name: built-trial
           path: built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-bulk
-          path: built/bulk
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-serial
-          path: built/serial
       - name: Measure actual foreground work
         shell: bash
         working-directory: apps/web
@@ -137,36 +48,16 @@ jobs:
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
-          node --test scripts/flight-study/{cold-launch,terrain-rate,matrix}.test.mjs src/sandbox/sky/cloudBake.test.mjs
+          node --test scripts/flight-study/terrain-rate.test.mjs
           bad=0
-          site="${COURSE#*-}"
-          case "$COURSE" in
-            cold-*)
-              for k in 1-bulk 1-trial 1-serial 2-serial 2-trial 2-bulk 3-trial 3-bulk 3-serial 4-serial 4-bulk 4-trial;do
-                echo "$k"
-                node scripts/flight-study/cold-launch.mjs "$GITHUB_WORKSPACE/built/${k#*-}" "$site" "$out/$k" --channel chrome --mode passive --timeout 355 || bad=1
-              done
-              ;;
-            rate-*)
-              for pose in primary down across;do
-                extra=()
-                case "$pose" in
-                  down) extra=(--cube --face 2 --brief);;
-                  across) extra=(--cube --face 0 --brief);;
-                esac
-                node scripts/flight-study/terrain-rate.mjs "$dir" "$site" "$out/$pose" --channel chrome --mode timed --steps 120 --at 60 --rounds 3 "${extra[@]}" || bad=1
-              done
-              ;;
-            grid-*)
-              for order in forward reverse; do
-                extra=
-                if [[ "$order" == reverse ]];then extra=--reverse;fi
-                node scripts/flight-study/matrix.mjs "$dir" "$site" "$out/$order" --channel chrome --steps 60 --warm 28 --mode timed $extra || bad=1
-              done
-              ;;
-            *)
-              exit 2;;
-          esac
+          for pose in primary down across;do
+            extra=
+            case "$pose" in
+              down) extra="--cube --face 2 --brief";;
+              across) extra="--cube --face 0 --brief";;
+            esac
+            node scripts/flight-study/terrain-rate.mjs "$dir" "$COURSE" "$out/$pose" --channel chrome --mode timed --steps 120 --at 60 --rounds 3 $extra || bad=1
+          done
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
