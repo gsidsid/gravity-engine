@@ -1,7 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
-import { type Coating, type V, Z } from '../../vessel/geometry'
+import { type Coating, type V } from '../../vessel/geometry'
 import { stock } from '../../urban/terminal/profiles'
 import { inscription } from '../letterpress/cast'
 import { postalFinish } from '../merchants/postal'
@@ -24,11 +24,10 @@ export function hall(g:Works,theme:PortTheme,level:number){
   const span=(m:Coating,a:number,b:number,l:number,h:number,r:number,f:number)=>
     box(m,(a+b)*.5,(l+h)*.5,(r+f)*.5,b-a,h-l,f-r)
   const front=(m:Coating,x:number,y:number,z:number,w:number,h:number)=>{
-    const q=w*.5,r=h*.5
-    t.face([[x-q,y-r,z],[x+q,y-r,z],[x+q,y+r,z],[x-q,y+r,z]],m,Z)
+    box(m,x,y,z-.012,w,h,.024)
   }
   const text=(words:string,x:number,y:number,z:number,w:number,h:number,m:Coating=ink)=>
-    inscription(g,words,[x,y,z],w,h,m,fine,true,fine?.011:0,theme)
+    inscription(g,words,[x,y,z],w,h,m,true,true,fine?.011:.007,theme)
   const strip=(x:number,y:number,z:number,w:number,spill:number)=>{
     box(casework,x,y,z,w,.121,.317)
     box(light,x,y-.061,z,w-.18,.037,.196)

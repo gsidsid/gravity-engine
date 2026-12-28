@@ -249,10 +249,8 @@ for(const theme of (process.env.THEMES??'alpine,ice,badlands').split(',')){
       const host=kit.entries.get('pavilion '+name),tag=theme+'/'+name+'/'+level
       fit(tag+'/roof',w=>workRoof(w,theme,{name,width,depth,soffit,letter},level,metal.enamel()))
       if(row<4)fit(tag+'/return',w=>{
-        if(!row){
-          workRoof(w,theme,{name,width,depth,soffit,letter},level,metal.enamel())
-          serviceCase(w,theme,level,host.window,metal.enamel())
-        }else w.g.box(metal.satin(),[0,4,-depth*.5+.213],[width-.599,1.4,.104])
+        workRoof(w,theme,{name,width,depth,soffit,letter},level,metal.enamel())
+        serviceCase(w,theme,level,host.window,metal.enamel())
         serviceHead(w,theme,name,level)
       })
       const g=sight(theme,tag,w=>level?host.build(w,level===2):host.far(w),!row?(level?4:2)+(theme==='badlands'?1:0):row===4?1:2)

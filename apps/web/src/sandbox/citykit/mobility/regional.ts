@@ -17,6 +17,7 @@ import { airport } from './arterial'
 import { junctions } from './highway'
 import { galleryCentre, r2Platform } from './r2Art'
 import { approachPlan } from './approach'
+import { gateCut } from '../garages/portPlan'
 
 export type Stock=(distance:number)=>Prototype
 type Draw=(g:Works,detail:number)=>void
@@ -57,10 +58,12 @@ export function regionals(city:Capital,theme:PortTheme,streets:Streets) {
     const path=approachPlan(line).course.map(p=>{
       // Dedicated reader plates, tolls, speed bars and work zones remain
       // on their surveyed seats. Retire the old four repeating skid cuts.
-      const available=!p.works&&!p.control&&p.wearing<5
+      const gap=gateCut(line,p.at,p.length)
+      const available=!gap&&!p.works&&!p.control&&p.wearing<5
       const worn=available?incident(theme,key,p.at,p.length,line.purpose,mode):undefined
       const wear=mode===3||available?0:p.wearing
-      const deck=stock('chord '+mode+'/'+wear,(g,l)=>interline(g,theme,l,mode,wear))
+      const part=gap?' entry '+p.index:''
+      const deck=stock('chord '+mode+'/'+wear+part,(g,l)=>interline(g,theme,l,mode,wear,undefined,gap))
       return {...p,deck,worn}
     })
     const terminals=line.from<0?[]:[0,1].map(end=>{

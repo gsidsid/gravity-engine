@@ -26,13 +26,19 @@ export function cabinet(g:Works,theme:PortTheme,lod:number,p:ReturnLight,trim:Co
   const width=span+.292
   // Keep the cabinet load pads between the roof post shoes. The
   // outer ends of the case clear their backs and the upper flanges.
-  const toe=p.name==='BROTH'?.026:0
+  const toe=.026
   box(coat,0,(sill+toe)*.5,(a+r)*.5,width,sill-toe,r-a)
-  if(toe)box(soot,0,.03,(a+r)*.5,span-.034,.06,r-a-.037)
+  box(soot,0,.03,(a+r)*.5,span-.034,.06,r-a-.037)
   // Clear the folding shade arms, then bridge the glazing stop to its rebate.
   const upper=dry&&p.name==='BROTH'?r-.132:r
-  box(coat,0,(height+head-toe)*.5,(a+upper)*.5,width,height-head-toe,upper-a)
-  if(toe)box(seal,0,height-.031,(a+upper)*.5,span-.034,.062,upper-a-.032)
+  // The transom is supplied by the tenant. Leave the structural plinth
+  // in municipal stock but bed cloth, enamel, salt and heat separately.
+  const face=p.name==='BROTH'?(dry?metal.grit(0x7c482e):ice?frost:metal.enamel(0x2e3228)):
+    p.name==='BATHS'?(dry?metal.grit(0xad7850):ice?metal.ceramic(0x92abaa):metal.ceramic(0x1f4039)):
+    p.name==='STEAM PRESS'?(dry?metal.grit(0x693b2a):ice?metal.ceramic(0xc2b8a0):metal.enamel(0x362531)):
+    dry?metal.grit(0x665242):ice?metal.satin(0x54626c):metal.carbon(0x283943)
+  box(face,0,(height+head-toe)*.5,(a+upper)*.5,width,height-head-toe,upper-a)
+  box(seal,0,height-.031,(a+upper)*.5,span-.034,.062,upper-a-.032)
   if(upper!==r)box(trim,0,head+.093,.104,width-.194,.201,.118)
   box(linerCoat,0,mid,a*.5,width,h,-a)
   for(const s of pair) {

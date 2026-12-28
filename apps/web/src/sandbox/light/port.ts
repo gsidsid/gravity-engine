@@ -460,6 +460,13 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   float spread=min(.18,.25*(dot(nx,nx)+dot(ny,ny)));
   rough=sqrt(sqrt(clamp(pow(rough,4.)+(kindOut<1.5?spread:0.),0.,1.)));
   ${kind === 'metal' ? passageLight : ''}
+  #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
+    // A registered car can be parked. The running lights, dash and
+    // saloon are switched off, the same lenses still reflect street light.
+    if(motorLights.x>2.5 && motorLights.y<0. &&
+      (fitted.z==70. || (vDiffuseUV.y< -11.99 && vDiffuseUV.y> -23.5) ||
+       (vDiffuseUV.y< -3.32 && vDiffuseUV.y> -3.45)))glow=vec3(0.);
+  #endif
   glow+=albedo*lumenLamps;
   gl_FragColor=vec4(pack(glow),0.);
   // Even worn black paint returns a few percent. Keep its hue.

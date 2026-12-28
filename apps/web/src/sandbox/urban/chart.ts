@@ -7,6 +7,9 @@ import { section } from './galleries/section.ts'
 import { connectorBoxes } from '../citykit/connectors/survey.ts'
 import { plazaPlan } from '../citykit/projectors/survey.ts'
 import { plazaBoxes, retired } from '../citykit/projectors/plan.ts'
+import { garagePlot } from '../citykit/garages/plan.ts'
+import { garageBoxes } from '../citykit/garages/contacts.ts'
+import { postalPlan, postalBoxes } from '../citykit/courtyards/postSurvey.ts'
 import basins from './basins.json' with {type:'json'}
 import commissions from './commissions.json' with {type:'json'}
 import {clients, estateIndex, familyLimit, firstAddition} from './estates/ledger.ts'
@@ -172,11 +175,20 @@ export function* capitalBoxes(city:Capital,perimeter=false,range?:Range,grouped=
     if(plaza)yield* plazaBoxes(plaza)
     // Distant clusters stay legible on the radar without rasterizing every house.
     const far=!plaza&&range&&!range.exact&&Math.max(Math.abs(range.x-x),Math.abs(range.z-z))>5000
+    const garage=!far&&!plaza?garagePlot(city,w):undefined
     let peak=0
     for(let i=first;i<first+count;i++){
       if(plaza&&retired(plaza,i))continue
       const h=address(city,i)
+      const branch=!far&&h[5]===86?postalPlan(city).get(i):undefined
       if(far&&h[4]<135)peak=Math.max(peak,h[4])
+      else if(branch){
+        for(const box of postalBoxes(branch))yield {box}
+      }
+      else if(i===garage?.i){
+        const lot=building(w,h)
+        yield* garageBoxes(lot,!!range&&Math.hypot(range.x-lot[0],range.z-lot[1])<290)
+      }
       else yield {box:building(w,h)}
     }
     if(peak)yield {box:[x,z,u,v,y,peak,c,s]}

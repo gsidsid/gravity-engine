@@ -6,7 +6,13 @@ import {islands} from '../infrastructure/contact.mjs'
 import {registerHooks} from 'node:module'
 import assert from 'node:assert/strict'
 const postal=new URL('citykit/merchants/postal.ts',root).href
+const access=new URL('citykit/merchants/dropAccess.ts',root).href
 let active
+globalThis.binpunch=(issue,args)=>{
+  const d=args[0],g=d.t,first=g.idx.length
+  issue(...args)
+  if(active&&g.idx.length>first)active.push([first,g.idx.length,d.theme,d.lod,'bin '+args[1]])
+}
 globalThis.punch=(issue,args)=>{
   const g=args[0].g,first=g.idx.length
   issue(...args)
@@ -14,6 +20,12 @@ globalThis.punch=(issue,args)=>{
 }
 const hooks=registerHooks({load(url,c,next){
   const f=next(url,c)
+  if(url===access){
+    const src=typeof f.source==='string'?f.source:new TextDecoder().decode(f.source)
+    const text=src.replace('export function binNumber(','function issueBin(')
+    assert.notEqual(text,src)
+    return {...f,source:text+'\nexport function binNumber(...args){return globalThis.binpunch(issueBin,args)}\n'}
+  }
   if(url!==postal)return f
   const src=typeof f.source==='string'?f.source:new TextDecoder().decode(f.source)
   const text=src.replace('export function cityPost(','function issuePost(')
@@ -112,8 +124,12 @@ const ref=p=>p.method+'('+fmt(p.low.map((q,i)=>(q+p.high[i])/2))+')'
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 let jobs=0,flagged=0
 const profiles=new Set()
-function optical(g,batches,theme,issues){
-  if(batches.length!==(theme==='badlands'?2:1))issues.push('wrong seal count')
+function optical(g,batches,theme,issues,level){
+  const tags=batches.filter(q=>q[4]?.startsWith('bin ')).map(q=>q[4])
+  const want=level===0?0:theme==='ice'?7:theme==='alpine'?3:4
+  if(tags.length!==want||!Array.from({length:want},(_,i)=>tags.includes('bin '+(i+1))).every(Boolean))
+    issues.push('non-consecutive lockers '+tags.join('/'))
+  if(batches.length-tags.length!==(theme==='badlands'?2:1))issues.push('wrong seal count')
   let rays=0
   for(const [a,b,climate,,mark] of batches){
     if(climate!==theme)issues.push('issue '+climate)
@@ -195,7 +211,7 @@ for(const theme of themes){
     if(w.lamps.length!==1)issues.push('unexpected task lighting')
     for(const hit of skins(g,parts))issues.push('overlap '+hit)
     for(const group of islands(g,parts))issues.push('loose '+group.length+' '+group.slice(0,3).map(ref).join(' '))
-    const check=path(g,issues),rays=optical(g,ink,theme,issues)
+    const check=path(g,issues),rays=optical(g,ink,theme,issues,level)
     console.log(theme,level,out.triangles,'triangles',out.materials,'stocks',rays,'rays',check,issues.length,'issues')
     if(issues.length){flagged++;for(const issue of issues.slice(0,44))console.log(' -',issue)}
     jobs++

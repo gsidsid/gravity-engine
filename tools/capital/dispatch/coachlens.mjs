@@ -303,7 +303,7 @@ function convoy(cam,time,observed,express,spec,eye,loading,preparing,root,locati
     const tally=global.__bodyMeshes??{}
     const committed=names.map((_,id)=>[0,1,2].map(lod=>{
       const mesh=tally[id+'/'+lod]
-      return mesh?.isVisible?mesh.thinInstanceCount:0
+      return mesh?.isVisible?mesh.thinInstanceCount-(mesh.metadata?.parked??0):0
     }))
     const counted=counts.every((c,i)=>[c.far,c.mid,c.near].every((n,j)=>n===committed[i][j]))
     const center=[p.x,p.y,p.z]

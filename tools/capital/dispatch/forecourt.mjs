@@ -10,6 +10,10 @@ const {spec,axles,rolling}=await library('../urban/fleet/schedule.ts')
 const {forecourt}=await library('courtyards/walk.ts')
 const {courtParking,courtEntries,courtDrive}=await library('courtyards/parcels.ts')
 const {entrance}=await library('courtyards/approach.ts')
+const {equipment}=await library('courtyards/goods.ts')
+const {goodsSeats}=await library('courtyards/goodsPlan.ts')
+const {station}=await library('fabric/local.ts')
+let accepted=0,rejected=0
 let tag,vehicles=0,contacts=0,doors=0,maxRun=0,clearances=0
 let errors=new Set(),cost=[[],[],[]],profiles=0,furthest=''
 const error=s=>errors.add(tag+' '+s)
@@ -130,12 +134,18 @@ for(let f=82;f<=89;f++)for(let k=0;k<4;k++)for(const theme of ['alpine','ice','b
     cost[lod].push(t.idx.length/3)
     if(!lod)continue
     if(theme==='ice'&&!w.heated?.length)error('unheated')
-    const whole=new Works()
-    commons(whole,theme,f-82,lod,k)
-    inspect(whole.g,d,f,k,u,v,courtParking(f,k))
+    for(const motor of (courtDrive(f,k)?[true,false]:[false])){
+      tag=theme+'/'+d.plan.name+'/'+lod+'/'+(motor?'drive':'delivery')
+      const whole=new Works()
+      commons(whole,theme,f-82,lod,k)
+      for(const q of goodsSeats(theme,f,k,motor))
+        station(whole,q.x,q.y,q.z,0,()=>equipment(whole,theme,lod,q.kind))
+      inspect(whole.g,d,f,k,u,v,motor?courtParking(f,k):[])
+      if(courtDrive(f,k))motor?accepted++:rejected++
+    }
   }
 }
-console.log({profiles,doors,clearances,vehicles,contacts,maxRun,furthest,cost:cost.map(a=>[Math.min(...a),Math.floor(a.reduce((s,n)=>s+n)/a.length),Math.max(...a)]),errors:errors.size})
+console.log({profiles,accepted,rejected,doors,clearances,vehicles,contacts,maxRun,furthest,cost:cost.map(a=>[Math.min(...a),Math.floor(a.reduce((s,n)=>s+n)/a.length),Math.max(...a)]),errors:errors.size})
 for(const e of [...errors].slice(0,100))console.log(e)
 assert.equal(errors.size,0)
-assert(contacts>520&&doors>640)
+assert(contacts>520&&doors>640&&accepted===108&&rejected===108)

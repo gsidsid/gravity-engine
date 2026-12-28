@@ -5,6 +5,7 @@ import { radialGates, type Gate } from './interlock.ts'
 import { type PortRail, portRail, trunkEnds } from './portway.ts'
 import { approachPlan } from './approach.ts'
 import { type Route, localPoint, pointOn } from './lines.ts'
+import { clearLamp, levelEnd } from '../garages/portPlan.ts'
 
 export type MotorLink=Route & {start:number, atrium:boolean}
 export type Expressway={gates:Gate[],roads:MotorLink[],depth:number}
@@ -115,7 +116,7 @@ function span(p:PortRail,path:Site[],start:number,end:number,low:number,high:num
     }
   }
   const half=Math.ceil(23/step)
-  if(atrium)level(0,Math.ceil(63/step))
+  if(atrium)level(0,Math.ceil(levelEnd/step))
   for(let i=0;i<seats.length;i++){
     const a=seats[i].index
     level(!i&&!atrium?0:a-half,i+1===seats.length?n:a+half)
@@ -162,7 +163,7 @@ export function towers(line:MotorLink) {
  * direction boards outside the cable fans and lamps between the two
  * carriageways. Skip a station if its mast would land in a gantry. */
 export function roadside(line:MotorLink){
-  const result:{x:number,y:number,z:number,route:boolean,approach:boolean}[]=[]
+  const result:{x:number,y:number,z:number,route:boolean,approach:boolean,opening?:boolean}[]=[]
   const masts=towers(line).filter(t=>!t.station)
   const {checks,course}=approachPlan(line)
   const closures=course.filter(q=>q.works)
@@ -176,8 +177,9 @@ export function roadside(line:MotorLink){
   if(last>first) {
     const bays=Math.ceil((last-first)/12.8)
     for(let j=0;j<=bays;j++){
-      const [x,y,z]=pointOn(line,first+(last-first)*j/bays)
-      result.push({x,y,z,route:false,approach:true})
+      const d=first+(last-first)*j/bays
+      const [x,y,z]=pointOn(line,d)
+      result.push({x,y,z,route:false,approach:true,opening:clearLamp(d)})
     }
   }
   const n=Math.max(2,Math.round(line.length/61))

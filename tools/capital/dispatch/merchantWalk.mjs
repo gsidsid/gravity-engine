@@ -159,9 +159,10 @@ function view(key,model,target,owner,options={}){
   // shoulders only if a jamb, another shop or the actual housing blocks it.
   for(const [scale,slope] of [[1,tilt],[1,-tilt],[1.15,.035],[.79,.04],[1.36,-.17],[.76,-.33],[1.58,0]]){
     const z=scale*range
-    const eye=add(add(center,mul(n,z)),mul(u,z*slope))
+    const focus=add(center,mul(u,options.shift??0))
+    const eye=add(add(focus,mul(n,z)),mul(u,z*slope))
     eye[1]=ground?height:center[1]+span*(level??.145)
-    const aim=add(center,mul(Y,(options.aim??-.189)*span))
+    const aim=add(focus,mul(Y,(options.aim??-.189)*span))
     const from=world(owner,eye),at=world(owner,aim)
     const heading=unit(sub(aim,eye)),right=unit(cross(Y,heading)),up=cross(heading,right)
     const look=hypot(...sub(aim,eye))
@@ -242,13 +243,20 @@ function streetLens(key,row,item){
     }
     return true
   }
-  for(const line of signs){
-    const row=[line],sign=panel(row)
-    const menu=key==='menu'
-    const site=key==='street'||key==='arcade'
-    const span=menu?.961:site?max(4.18,sign.w*1.103):max(3.08,sign.w*1.074,sign.cap*7.61,sign.center[1]*.849)
-    if(view(key,model,row,lot,{ground:true,verify,span,tilt:theme==='ice'?-.211:.183,
-      range:menu?2.087:max(sign.w*1.031,3.143,(sign.center[1]-1.65)*1.553),wait:121,aim:menu?-.053:-.201}))return true
+  // Include the machinery that carries the mark. On a cabinet with
+  // asymmetric signage, a centred cap alone can crop off the entire
+  // counter. Check both menu slips and both pieces of a split fascia.
+  const counter=['galley','press','baths','hire'].includes(key)
+  const menu=key==='menu',site=key==='street'||key==='arcade'
+  for(const row of counter||menu?[signs]:signs.map(s=>[s])){
+    const sign=panel(row)
+    const span=menu?.882:site?max(4.18,sign.w*1.103):counter?max(3.91,piece.width*.684):
+      max(3.08,sign.w*1.074,sign.cap*7.61,sign.center[1]*.849)
+    const shift=counter?-.911*dot(sign.center,sign.u):0
+    const range=menu?1.963:counter?max(4.49,piece.width*.68):
+      max(sign.w*1.031,3.143,(sign.center[1]-1.65)*1.553)
+    if(view(key,model,row,lot,{ground:true,verify,span,shift,range,wait:121,
+      tilt:theme==='ice'?-.211:.183,aim:menu?-.021:counter?-.216:-.201}))return true
   }
   return false
 }

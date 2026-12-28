@@ -8,15 +8,17 @@ import { motorpostBoxes } from '../interline/motorpostSurvey.ts'
 import { airport, roadside, towers, type MotorLink } from './arterial.ts'
 import { approachPlan, controlBoxes } from './approach.ts'
 import { viaductBoxes } from './survey.ts'
+import { portBoxes } from '../garages/portContacts.ts'
 
 type Row={box:StationBox}
 const profiles=new WeakMap<MotorLink,Row[]>()
 
 function intervals(road:MotorLink,railDepth:number,theme:PortTheme) {
   const result=viaductBoxes(road)
+  for(const seat of portBoxes(road,theme))result.push(seat)
   for(const q of approachPlan(road).checks)result.push(...controlBoxes(road,q))
-  for(const {x,y,z,route,approach} of roadside(road))
-    result.push(...motorpostBoxes(x,y,z,road.dx,road.dz,route,approach))
+  for(const {x,y,z,route,approach,opening} of roadside(road))
+    result.push(...motorpostBoxes(x,y,z,road.dx,road.dz,route,approach,opening))
   for(const {x,y,z,dx,dz,depth,station,span,rise} of towers(road)){
     result.push(...atriumBoxes(x,y,z,dx,dz,depth,!station))
     if(station)result.push(...landingBoxes(x,y-depth-74,z,dx,dz,railDepth))

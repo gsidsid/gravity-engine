@@ -1,3 +1,4 @@
+import { agency } from '../merchants/agency'
 import { formedTube, metal } from '../../port/metalwork'
 import { balerOutline, dispatchOutline, rotorOutline } from './servicesMid.ts'
 import { X, Y, Z } from '../../vessel/geometry'
@@ -84,7 +85,7 @@ export function dispatch(a:Shop){
   box(dial,0,1.318,.623,.412,.238,.041)
   box(sand,0,1.952,-.077,3.494,.139,1.496)
   box(brick,0,1.881,.668,3.414,.137,.135)
-  label('POST',0,1.876,.7355,.441,.116)
+  agency(a)
   for(const s of hands){
     const x=s*.974
     t.pipe(iron,[x,.445,-.042],[x,1.968,-.042],.487,fine?24:9)
@@ -94,7 +95,14 @@ export function dispatch(a:Shop){
     box(zinc,x,1.032,.447,.893,.091,.618)
     box(gasket,x,1.381,.444,.713,.653,.183)
     box(s===1?salt:sand,x,1.641,.544,.806,.178,.122)
-    if(!fine)continue
+    if(!fine){
+      // Fold a continuous transfer shoe over the bed. The front roll
+      // stays at the actual 1.123 m loading height, including at range.
+      const lo=x-.386,hi=x+.386
+      t.face([[lo,1.068,.64],[hi,1.068,.64],[hi,1.124,.752],[lo,1.124,.752]],oil,[0,-1,.5])
+      t.face([[lo,1.124,.752],[hi,1.124,.752],[hi,1.071,.514],[lo,1.071,.514]],zinc,[0,1,-.223])
+      continue
+    }
     label(s<0?'SEND':'TAKE',x,1.643,.605,.373,.101)
     for(const k of hands){
       const u=x+k*.403

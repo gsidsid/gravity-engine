@@ -73,8 +73,26 @@ export function courtEntries(family:number,edition:number):readonly CourtEntry[]
     const [a,b]=points[front], [l,r]=points[(front+1)%points.length]
     const c=Math.sign(l-a),s=Math.sign(b-r)
     if(c&&s)continue
-    if(c?v-b*c>4.81:u-a*s>4.81)continue
-    entries.push({x:c?(a+l)*.5:s*u,z:c?c*v:(b+r)*.5,c,s,half:1.94,kind:'door'})
+    const run=c?v-b*c:u-a*s
+    if(run>11.01)continue
+    const q:CourtEntry={x:c?(a+l)*.5:s*u,z:c?c*v:(b+r)*.5,c,s,half:1.94,kind:'door'}
+    // A shop on the opposite side of a long hall gets its own direct
+    // walk instead of a return via the main gate. Do not cut through
+    // an adjacent tenant, garden aisle, drive or an existing threshold.
+    if(entries.some(e=>c===e.c&&s===e.s&&
+      Math.abs((q.x-e.x)*c-(q.z-e.z)*s)<q.half+e.half+.51))continue
+    if(run>0){
+      const m=q.x-run*s*.5,n=q.z-run*c*.5
+      const hx=c?q.half:run*.5,hz=c?run*.5:q.half
+      if(houses.some(([,base,,outline])=>{
+        if(base||outline===points)return false
+        const xs=outline.map(v=>v[0]),zs=outline.map(v=>v[1])
+        return m+hx>Math.min(...xs)&&m-hx<Math.max(...xs)&&
+          n+hz>Math.min(...zs)&&n-hz<Math.max(...zs)
+      }))continue
+      if(courts.some(([x,z,r])=>Math.abs(m-x)<hx+r*.862&&Math.abs(n-z)<hz+r*.825))continue
+    }
+    entries.push(q)
   }
   return entries
 }

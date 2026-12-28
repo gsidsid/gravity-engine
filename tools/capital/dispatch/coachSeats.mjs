@@ -18,6 +18,15 @@ const { interchange }=await library('orbits/interchange.ts')
 const { ramps }=await library('../urban/fleet/ramp.ts')
 const files=process.argv.slice(2).filter(f=>f.endsWith('.json'))
 const themes=(process.env.THEMES??'alpine,badlands,ice').split(',')
+const standing=process.env.STANDING==='1'
+const {forecourt,spaces}=standing?await library('garages/parking.ts'):{}
+const {garagePlot}=standing?await library('garages/plan.ts'):{}
+const {address,building}=standing?await library('../urban/chart.ts'):{}
+const {commissionsForStreet}=standing?await library('../urban/commons/commission.ts'):{}
+const {plazaPlan}=standing?await library('projectors/survey.ts'):{}
+const {postalVans}=standing?await library('courtyards/postSurvey.ts'):{}
+const {goodsDraw}=standing?await library('courtyards/goodsDraw.ts'):{}
+const {driveReady,circulation}=standing?await library('access/routes.ts'):{}
 const read=file=>readFileSync(new URL(file,root),'utf8')
 const src=read('urban/carriageways.ts'),placement=read('urban/batches.ts')
 const worker=src.slice(src.indexOf('const limits =')).replace('export function* carriageways','function* carriageways')
@@ -26,6 +35,8 @@ if(!worker.includes('const index = count++')||!projection)throw Error('batch anc
 // Camera augmentation must also be parsable on the exact reviewed source.
 stripTypeScriptTypes(fleetSource(src))
 const recording=worker.replace('const index = count++','const index = count++; sample(mesh,p,index,id,lod)')
+  .replace('const k=count++','const k=count++; bay(mesh,car,k,id,lod)')
+if(standing&&!recording.includes('bay(mesh,car,k,id,lod)'))throw Error('park anchor moved')
 const compiled=stripTypeScriptTypes(projection+'\n'+recording)
 const names=['hire','sweeper','tractor','shuttle','estate','reefer',...coachworks]
 const visible={visible:()=>true}
@@ -35,6 +46,8 @@ const fail=new Set()
 let cases=0,total=0,events=0
 function observe(city,theme){
   const draws=[],meshes=[],contacts=[],clips=new Map()
+  const parked=[],locations=new Map(),lots=standing?forecourt(city):undefined
+  const stakes=standing?new Float32Array(16*(city.houses.length+(city.frontage?.length??0))):null
   const failAt=reason=>fail.add(theme+'/'+reason)
   let batch,express
   const deps={
@@ -47,6 +60,7 @@ function observe(city,theme){
       commit(){},dispose(){},
     }),
     sample:(mesh,p,index,id,lod)=>draws.push({mesh,p,index,id,lod}),
+    bay:(mesh,p,index,id,lod)=>parked.push({mesh,p,index,id,lod}),
     dispatch:function*(...args){
       const submit=yield* dispatch(...args)
       return (...args)=>batch=submit(...args)
@@ -70,14 +84,14 @@ function observe(city,theme){
   const service=ramps(city,chunks,links)
   if(!service)failAt('missing A1')
   const slots=counts().map(()=>[0,0,0]),sample=counts().map(()=>null),street=counts(),arterial=counts()
-  const tick=(eye,time,survey=false)=>{
-    draws.length=contacts.length=0
+  const tick=(eye,time,survey=false,waiting)=>{
+    draws.length=contacts.length=parked.length=0
     express=[]
     if(service){
       circulate(service.through,visible,time,eye,express,links)
       service.update(time,eye,visible,express)
     }
-    flow.update(time,eye,express)
+    flow.update(time,eye,express,waiting)
     const highway=new Set(express),seen=new Set()
     const caps=[0,0,0]
     for(const [i,{mesh,p,index,id,lod}] of draws.entries()){
@@ -109,8 +123,30 @@ function observe(city,theme){
         }
       }
     }
-    if(contacts.length!==draws.length||caps[0]>242||caps[1]>35||caps[2]>5)failAt('batch cap')
-    if(meshes.reduce((n,m)=>n+(m.isVisible?m.thinInstanceCount:0),0)!==draws.length)failAt('commit')
+    if(contacts.length!==draws.length+parked.length||caps[0]>242||caps[1]>35||caps[2]>5)failAt('batch cap')
+    if(meshes.reduce((n,m)=>n+(m.isVisible?m.thinInstanceCount:0),0)!==draws.length+parked.length)failAt('commit')
+    if(standing){
+      const spaces=new Set(),used=[0,0,0]
+      for(const [j,{mesh,p,index,id,lod}] of parked.entries()){
+        const c=contacts[draws.length+j],gauge=chassis(id)
+        const {matrix:m,motorDemand:demand,motorPhase:phase}=mesh.buffers,k=4*index
+        const key=id+'/'+lod
+        if(c.m!==m||c.k!==index*16||c.id!==gauge||c.bend!==0||p.id!==id||c.range!==p.range||
+          !mesh.isVisible||mesh.name!=='Urban • traffic '+key||p.range>=195**2||seen.has(p)||
+          index<mesh.thinInstanceCount-mesh.metadata.parked||index>=mesh.thinInstanceCount)
+          failAt('stationary batch '+key)
+        if(m[k*4]!==Math.fround(p.c)||m[k*4+8]!==Math.fround(p.s)||
+          ![p.x,p.y,p.z].every((v,h)=>m[k*4+12+h]===Math.fround(v))||
+          demand[k+2]!==3||demand[k+1]!==0||phase[k]!==0||phase[k+1]!==0||
+          !almost(demand[k+3],roadDemand(roadLot(theme,gauge),p.number,0),.00008))
+          failAt('stationary optics or seat '+key)
+        seen.add(p);spaces.add(p);used[lod]++
+      }
+      if(used[0]>18||used[1]>7||used[2]>2||spaces.size!==parked.length||
+        meshes.reduce((n,m)=>n+(m.metadata?.parked??0),0)!==parked.length)failAt('stationary budget')
+      if(waiting&&waiting.length<=18&&waiting.some(p=>spaces.has(p)!==(p.range<195**2)))
+        failAt('missing address')
+    }
     return draws
   }
   // Read full corridors of each land use on both the live and alternate
@@ -154,6 +190,85 @@ function observe(city,theme){
   console.log('submissions per mesh',slots.map(v=>v.join('/')).join(' '))
   console.log('same trip thresholds',crossings.join(' | '))
   console.log('loaded banks',clips.size,meshes.length,'triangles',meshes.reduce((n,m)=>n+m.triangles,0))
+  if(standing){
+    const select=commissionsForStreet(),plazas=plazaPlan(city),vans=postalVans(city)
+    const templates=new Uint16Array(stakes.length/16)
+    const handling={motor:0,walk:0,post:0}
+    let checking=0
+    const fittings=goodsDraw({
+      part:name=>({name}),request:()=>true,
+      stand:(mesh,x,y,z)=>{
+        if(!Number.isFinite(x+y+z))failAt('handling matrix')
+        if(checking===0)failAt('unexpected postal gear')
+        const road=/charging|wheel-stop/.test(mesh.name)
+        if(road!==(checking===1))failAt('handling mismatch '+mesh.name)
+      }
+    },theme,templates)
+    for(const w of city.wards){
+      if(plazas.at.has(w))continue
+      const garage=garagePlot(city,w)
+      for(let i=w[8];i<w[8]+w[9];i++){
+        const a=address(city,i),f=a[5]
+        if(i!==garage?.i&&(f<82||f>89))continue
+        const k=i===garage?.i?1:select(w,a)
+        const van=vans.get(i),slot=van?'postal '+i:f
+        if(van&&(f!==86||k!==3||van.id!==6))failAt('postal plot '+i)
+        if(!(van||spaces(f,k).length))continue
+        if(locations.has(slot)&&f>=99)continue
+        const [x,z,,,y,,c,s]=building(w,a)
+        const j=16*i
+        stakes[j]=stakes[j+10]=c;stakes[j+2]=-s;stakes[j+8]=s
+        stakes[j+5]=stakes[j+15]=1;stakes[j+12]=x;stakes[j+13]=y;stakes[j+14]=z
+        templates[i]=f*4+k
+        if(f>=82&&f<=89){
+          const ready=driveReady(city,w,i)
+          const drives=circulation(city,w).paths.filter(p=>p.address===i&&p.kind==='drive')
+          if(van&&(ready||!drives.some(p=>p.source==='post')))failAt('postal drive '+i)
+          if(ready&&(a[7]%2||!drives.some(p=>p.source==='commons')))failAt('sidewalk traffic '+i)
+          checking=van?0:ready?1:2
+          const parks=fittings(i,stakes,62,2,ready)
+          if(parks!==!!(van||ready))failAt('goods permissions '+i)
+          if(parks!==fittings(i,stakes,168,1,ready))failAt('goods LOD '+i)
+          if(van)handling.post++
+          else if(ready)handling.motor++
+          else handling.walk++
+          if(!parks||locations.has(slot))continue
+        }
+        locations.set(slot,{x,y,z,c,s,i,f,k,van})
+      }
+    }
+    const submitted=counts(),levels=[0,0,0]
+    for(const {x,y,z,i,f,k,van,c,s} of locations.values()){
+      lots.begin();lots.offer(stakes,i,f,k)
+      const [p]=lots.visible({x,y,z})
+      if(!p){failAt('hidden bay '+i);continue}
+      if(van&&(p.id!==6||Math.hypot(x+c*van.x+s*van.z-p.x,y+van.y-p.y,z-s*van.x+c*van.z-p.z)>.006))
+        failAt('postal registration '+i)
+      const keys=new Set()
+      for(const h of [2,30.97,31.03,86.97,87.03,194.97,195.03,11]){
+        const eye={x:p.x,y:p.y+h,z:p.z},waiting=lots.visible(eye)
+        const level=h<31?2:h<87?1:h<195?0:-1
+        let ok=false
+        for(let j=0;j<128;j++){
+          tick(eye,735,false,waiting)
+          const hit=parked.find(q=>q.p===p)
+          if((hit?.lod??-1)===level){ok=true;break}
+        }
+        if(!ok)failAt('parked threshold '+[f,k,p.id,h,level])
+        for(const {p,id,lod} of parked){
+          submitted[id]++;levels[lod]++;keys.add(p.number)
+        }
+      }
+      if(keys.size!==spaces(f,k).length+(van?1:0))failAt('lost parked body '+f)
+      lots.begin()
+      tick({x,y,z},735,false,lots.visible({x,y,z}))
+      if(parked.length)failAt('orphaned car after lease removal')
+    }
+    console.log('standing families',Array.from(locations.keys()),'submissions',submitted,'levels',levels,'handling',handling)
+    if(!handling.motor||!handling.walk||handling.post!==vans.size)failAt('incomplete delivery coverage')
+    if(![99,100,101].every(f=>locations.has(f))||!levels.every(Boolean))failAt('missing parking fixture')
+    if(vans.size!==3||![...vans.keys()].every(i=>locations.has('postal '+i)))failAt('missing postal van')
+  }
   flow.dispose()
 }
 for(const file of files){
