@@ -22,7 +22,7 @@ import { liveEvidence, observePilot, pilotEvidence } from './wall-live.mjs'
 
 // Both live CLIs use these host-side stamps, outside the browser measurements.
 // Older standalone runner copies may lack the paired scorer or a built fixture.
-const sources=['native-entry.mjs','native-rate.mjs','suite-capacity.mjs','suite-pressure.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
+const sources=['native-entry.mjs','native-rate.mjs','suite-capacity.mjs','suite-pressure.mjs','suite-reference.mjs','wall-route.mjs','wall-live.mjs','wall-clock.mjs',
   'suite-live.mjs','suite-identity.mjs','route-page.mjs','route-plan.mjs','route.mjs','route-street.mjs','../flight-paths.mjs']
 export function liveScorerIdentity(){
   const hash=createHash('sha256')
@@ -388,5 +388,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
       wall:log.wall,observerMs:log.observerMs,plans:log.planSummary}))
     if(log.errors.length)process.exitCode=1
-  }finally{try{await browser?.close();await server.close()}finally{await finish?.()}}
+  }finally{try{await finish?.freeze(browser);await browser?.close();await server.close()}finally{await finish?.()}}
 }

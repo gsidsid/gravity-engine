@@ -5,6 +5,7 @@ import {setTimeout as pause} from 'node:timers/promises'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {watchPressure} from './suite-pressure.mjs'
+import {browserReference} from './suite-reference.mjs'
 
 export const version='cpu-v1'
 const elapsed=()=>performance.now()
@@ -81,13 +82,27 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
   }catch{item.issue='Missing preflight calibration or host observer'}
   item.begin=Date.now()
   record()
-  return async()=>{
-    item.end=Date.now()
+  const finish=async()=>{
     try{
-      item.watch=await watch.stop()
+      if(!item.watch)await finish.freeze()
       item.after=await calibrate()
     }catch{item.issue='Missing final CPU observation'}
     record()
     return item
   }
+  // Sample the game counters while the browser still owns the game page.
+  // Teardown removes whole processes from the last delta. A calibration
+  // page can run after all measured pages have closed and never before.
+  finish.freeze=async browser=>{
+    item.end=Date.now()
+    try{
+      item.watch=await watch.stop()
+      record()
+      if(browser?.isConnected()){
+        for(const ctx of browser.contexts())await ctx.close()
+        item.reference=await browserReference(browser)
+      }
+    }catch{item.witnessIssue='Incomplete final process sample or browser reference'}
+  }
+  return finish
 }

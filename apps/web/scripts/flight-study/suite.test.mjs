@@ -118,10 +118,10 @@ function goodCell(){
   const frames=Array.from({length:9},(_,i)=>({
     i,ms:i*33,dt:i?33:null,cpu:5,turn:i,seconds:0,time:0,requested:2,level:2,band:'ship',position:[1160000,0,0],
     eye:[0,0,60],sun:[1,0,0],range:60,fov:.72,view:Array(16).fill(1),projection:Array(16).fill(1).with(5,1/Math.tan(.36)),
-    mapped:true,mapInView:true,seat:0,orbit:0,
+    mapped:true,mapInView:true,seat:0,orbit:0,mainCamera:true,skyPath:1,
     output:[1280,720],render:[1280,720],jitter:[0,0],phase:i,calls:50,ready:true,
   }))
-  return {o,c,run,cell:{...c,warm:{frames:16,ms:30,ready:true},frames}}
+  return {o,c,run,cell:{...c,viewProof:1,warm:{frames:16,ms:30,ready:true},frames}}
 }
 test('never compare different clocks, lenses, resolutions, poses or incomplete diagnostics',()=>{
   const {o,c,run,cell}=goodCell()

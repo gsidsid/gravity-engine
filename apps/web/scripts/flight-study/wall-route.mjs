@@ -68,4 +68,4 @@ try{
     const {runLive}=await import('./wall-live.mjs')
     report(await runLive({page:await fresh(),site,url,warm,timeout,duration:seconds*1000,probe:v.probe,terminal:v.terminal}))
   }
-}finally{try{await browser?.close();await server.close()}finally{await finish?.()}}
+}finally{try{await finish?.freeze(browser);await browser?.close();await server.close()}finally{await finish?.()}}

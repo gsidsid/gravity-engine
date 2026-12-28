@@ -32,11 +32,12 @@ function space(view){
       seat,orbit,range,fov,trackRadius:60,bodyRadius:RADIUS,altitude,position:[RADIUS+altitude,0,0],
       eye:v.eye.asArray(),view:Array.from(Matrix.LookAtRH(v.eye,v.eye.add(v.nose),v.roof).m),
       projection:Array.from(Matrix.PerspectiveFovRH(fov,aspect,.1,52000).m),
-      mapped:true,mapInView:true,globeShare:1,sun:[1,0,0],output:[1280,720],render:[1280,720],
+      mapped:true,mapInView:true,globeShare:1,mainCamera:true,skyPath:2,cabinDrawn:seat>0,
+      sun:[1,0,0],output:[1280,720],render:[1280,720],
       jitter:[0,0],phase:i,ready:true,calls:41}
   })
-  const cell={...c,frames,warm:{ready:true,frames:o.warm,ms:400}}
-  return {frames,score:()=>scoreCell(o,c,cell,run)}
+  const cell={...c,viewProof:1,frames,warm:{ready:true,frames:o.warm,ms:400}}
+  return {cell,frames,score:()=>scoreCell(o,c,cell,run)}
 }
 
 test('real dolly across both body scales, partial seats and the full orbital span',()=>{
@@ -55,12 +56,30 @@ test('reject matched but wrong orbit scale, missing body evidence and unmapped f
   for(const change of [
     f=>f.range=5*RADIUS,f=>f.bodyRadius=undefined,f=>f.bodyRadius+=10,
     f=>f.fov=.72,f=>f.projection[5]*=.97,f=>f.orbit=.8,f=>f.deck='flight',
-    f=>{f.mapped=false;f.mapInView=false},
+    f=>{f.mapped=false;f.mapInView=false},f=>f.skyPath=0,f=>f.mainCamera=false,f=>f.view[12]+=200,
   ]){
     const {frames,score}=space('at4640')
     change(frames[5])
     assert(!score().eligible,String(change))
   }
+})
+
+test('active seat and planet submission cannot be certified by old rehearsal or map flags',()=>{
+  const seat=space('cockpit')
+  delete seat.frames[4].cockpit
+  assert(seat.score().eligible)
+  seat.frames[5].cabinDrawn=false
+  assert.equal(seat.score().examples.missingCabin,5)
+  for(const name of ['orbit','cockpit','native']){
+    const s=space(name)
+    delete s.cell.viewProof
+    assert.equal(s.score().eligible,name==='native')
+  }
+  const orbit=space('orbit')
+  orbit.frames[1].skyPath=1
+  assert(orbit.score().eligible)
+  orbit.cell.warm.globe={expired:true}
+  assert(!orbit.score().eligible)
 })
 
 test('chase uses the actual ship profile and keeps a bounded port clearance override',()=>{

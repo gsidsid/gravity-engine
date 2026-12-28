@@ -72,6 +72,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     }
   }catch(e){fail(e)}finally{
     if(page&&!page.isClosed())log=await page.evaluate(()=>window.__matrix).catch(fail)
+    await finish?.freeze(browser)
     await browser?.close().catch(fail)
     await server?.close().catch(fail)
     await finish?.()

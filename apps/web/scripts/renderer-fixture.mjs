@@ -32,7 +32,11 @@ const sceneHook = raw`
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
       share:typeof land!=='undefined'?land?.share:undefined, mapped:typeof mapped!=='undefined'?mapped:undefined,
-      ${values.matrix?"trackRadius:track.radius,mapInView:sample.setup.mission==='raise'?planet.auditMap(camera):undefined,":''}
+      ${values.matrix?`
+      trackRadius:track.radius,mainCamera:scene.activeCamera===camera,
+      cabinDrawn:seated?!!(frame.cabin&&cockpit?.auditCabin()):undefined,
+      mapInView:sample.setup.mission==='raise'||lens.range>=14100?planet.auditMap(camera):undefined,
+      skyPath:planet.auditSky(camera),`:''}
       focus:[chartE,chartS], distance:lens.range, sunDir,
       describe: () => ({
         time, t, mission:sample.setup.mission, world:world?.theme, seed:world?.seed,
@@ -162,12 +166,30 @@ const fixture = {
         }
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditPlants:land?.plants,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
+      case 'cockpit/index.ts':
+        if(!values.matrix)return
+        // The first mesh is the actual pressure frame and console. The
+        // second is glass, which also draws during the hidden rehearsal.
+        code=replace(code,'let disposed = false',`
+          let auditDeck=false
+          meshes[0].onBeforeDrawObservable.add(()=>{
+            if(scene.activeCamera===camera&&!scene.metadata?.portCapture)auditDeck=true
+          })
+          let disposed = false`)
+        code=replace(code,'    update,','    update, resetAudit:()=>{auditDeck=false}, auditCabin:()=>auditDeck&&root.isEnabled(),')
+        break
       case 'view/planet.ts':
         if(!values.matrix)return
-        // Repeat the planet's launch visibility test for space views only.
-        // No ground map is required when looking away into empty sky.
+        // A valid planet can be drawn either in advance or directly.
+        code=replace(code,'let whole: Camera | undefined',
+          'let auditCamera: Camera | undefined, auditSky=0, whole: Camera | undefined')
+        const here='const wholeHere = !!whole && !scene.metadata?.portCapture && whole === scene.activeCamera'
+        code=replace(code,here,here+'\n      if(effect && !scene.metadata?.portCapture && scene.activeCamera===auditCamera)auditSky=wholeHere?2:1')
         code=replace(code,'return Object.assign(update, { ready: () => ready })',
-          'return Object.assign(update, { ready: () => ready, auditMap:(camera:Camera)=>planetary && aloft >= edge && sees(camera,9500) })')
+          `return Object.assign(update, { ready: () => ready,
+            beginAudit:(camera:Camera)=>{auditCamera=camera;auditSky=0},
+            auditSky:(camera:Camera)=>camera===auditCamera?auditSky:0,
+            auditMap:(camera:Camera)=>planetary && aloft >= edge && sees(camera,9500) })`)
         break
       case 'view/scene.ts':
         if(values.sharpness){
@@ -196,6 +218,7 @@ const fixture = {
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
+          ${values.matrix?'planet.beginAudit(camera);cockpit?.resetAudit()':''}
           ${draw}
         `)
         // The previous hook ran before the ready latch, omitting the

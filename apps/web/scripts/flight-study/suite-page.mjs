@@ -20,7 +20,7 @@ export function matrixPage(o,a) {
     c=o.schedule[run.completed]
     if(!c){run.done=true;window.__holdFlight=true;return}
     run.phase=c.id;step=-o.warm;extra=0
-    flight={...c,frames:[],warm:{frames:0,started:performance.now()}}
+    flight={...c,viewProof:1,frames:[],warm:{frames:0,started:performance.now()}}
   }
   // A replay drives the game's real lens, horizon orientation and terrain
   // stream. Flight controls and physics are verified in a separate live run.
@@ -100,6 +100,8 @@ export function matrixPage(o,a) {
     const {observer:eye,sampleLand,focus,chart,active,survey}=f
     observer={eye,chart,survey,active,ground:eye?sampleLand(...focus):null,below:eye?sampleLand(eye[0],eye[2]):null}
   }
+  const needsMap=f=>f.lens.orbit===1||(o.mission.space||f.lens.range>=14100)&&f.mapInView!==false
+  const planetReady=f=>f.mapped===true&&(f.skyPath===1||f.skyPath===2)
   function settle(f) {
     const {planetScene:land,lumen,canvas}=f
     // view/handover.ts transfers the whole picture at 14.1 km. The
@@ -107,8 +109,9 @@ export function matrixPage(o,a) {
     // Instant navigation skips the normal wait for a first map. A space
     // camera can face empty sky, but a full orbital lens aims at the body.
     const shell=canvas.dataset.state==='ready'&&!!lumen.targets
-    if(o.mission.space)return shell&&(f.mapped===true||f.mapInView===false&&f.lens.orbit<1)
-    if(f.lens.range>=14100)return shell&&f.low===false&&f.mapped===true
+    if(f.mainCamera!==true||f.lens.seat>0&&f.cabinDrawn!==true||needsMap(f)&&!planetReady(f))return false
+    if(o.mission.space)return shell
+    if(f.lens.range>=14100)return shell&&f.low===false
     if(!f.low||f.lens.range>5800&&f.share!==0&&f.mapped!==true)return false
     const tiles=land?.auditTiles
     return !!(land?.whole&&land.auditActive&&tiles?.covered&&tiles.lensReady&&tiles.focused&&lumen.web.usable&&
@@ -188,12 +191,25 @@ export function matrixPage(o,a) {
         warm.slowestMs=Math.max(warm.slowestMs??0,ms-(warm.lastMs??warm.started))
         warm.lastMs=ms
         warm.stable=settled?(warm.stable??0)+1:0
+        // On a seasonal planet the first map is worker-built on demand.
+        // Match the eight-second launch allowance in aloft/first.ts. Never
+        // pause a measured sweep, or turn expiry into synthetic readiness.
+        if(needsMap(f)){
+          const g=warm.globe??={began,waitMs:0,misses:0}
+          if(!g.ready&&!g.expired){
+            g.waitMs=ms-g.began
+            if(!planetReady(f))g.misses++
+            if(g.misses&&g.waitMs>=8000)g.expired=true
+            else if(planetReady(f))g.ready=true
+            else if(step===-1)return
+          }
+        }
         // Warm-up costs and misses are results, never billed to the next
         // case or silently turned into fast incomplete frames.
         const align=o.film&&(lumen.count%32!==31||lumen.historyAge<24)
-        if(step===-1&&(warm.stable<4||align)&&extra++<(o.film?128:64))return
+        if(step===-1&&((!warm.globe?.expired&&warm.stable<4)||align)&&extra++<(o.film?128:64))return
         if(++step===0){
-          warm.ms=ms-warm.started;warm.ready=warm.stable>=4;warm.focus=f.focus
+          warm.ms=ms-warm.started;warm.ready=warm.stable>=4&&!warm.globe?.expired;warm.focus=f.focus
           warm.phase=lumen.count%32;warm.history=lumen.historyAge
           if(align)throw Error('Unaligned initial photo frame in '+c.id)
         }
@@ -206,7 +222,8 @@ export function matrixPage(o,a) {
         seconds,pose:p&&[p.east,p.altitude,p.south],speed:p?.speed,airSpeed:f.sample.air?.airspeed_m_s,
         requested:view.level,level:route.level,band:route.band,
         range:lens.range,fov:camera.fov,seat:lens.seat,orbit:lens.orbit,bodyRadius,trackRadius:f.trackRadius,
-        mapped:f.mapped,mapInView:f.mapInView,globeShare:f.share,
+        mapped:f.mapped,mapInView:f.mapInView,globeShare:f.share,mainCamera:f.mainCamera,
+        skyPath:f.skyPath,cabinDrawn:f.cabinDrawn,
         eye:lens.view.eye.asArray(),view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m),
         position:Array.from(f.sample.craft.state.position_m),focus:[...f.focus],altitude:f.elev,
         chart:observer?.chart,observer:observer?.eye,active:observer?.active,

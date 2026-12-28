@@ -21,7 +21,7 @@ const {dolly,frameAbove,mapLens}=await import('../../src/sandbox/view/dolly.ts')
 const {orbitArc}=await import('../../src/sandbox/view/orbitalZoom.ts')
 hooks.deregister()
 
-async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
+async function replay(id,{late=false,freeze=false,lost=false,levels=[],mapDelay=0,miss}={}){
   const o=programme('spaceport',{select:[id],suite:'full',steps:48,warm:4,levels})
   const chase=id.includes('-chase')
   const ctrl={running:false,view:'flight',camera:'track'}
@@ -42,10 +42,12 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
       frame:{sunward:Vector3.Up()}},portShare:1,low:true}
   const worldPath=()=>({low:{yaw:0,pitch:.62,length:3200,points:Array.from({length:161},(_,i)=>
     ({east:i*20,south:0,altitude:713,ground:300}))}})
-  const install=new Function('window','document','addEventListener','o','a','('+matrixPage+')(o,a)')
-  install(window,{visibilityState:'visible'},()=>{},o,{framing,matrixPoint,worldPath})
+  let now=1000
+  const install=new Function('window','document','addEventListener','o','a','performance','('+matrixPage+')(o,a)')
+  install(window,{visibilityState:'visible'},()=>{},o,{framing,matrixPoint,worldPath},{now:()=>now})
   for(let n=0;n<6;n++)window.__afterFlightFrame(f)
-  for(let i=-o.warm;i<=o.steps;i++){
+  for(let i=-o.warm;i<=o.steps+450;i++){
+    now+=20
     // Reproduce the old one-render lag in the sandbox's React orders.
     ctrl.camera=late&&i===13?'pilot':'track'
     ctrl.view=late&&i===14?'map':'flight'
@@ -60,6 +62,9 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
       713,413,Vector3.Zero(),16/9,false,undefined,undefined,arc)
     first??=actual
     const lens=freeze?first:actual
+    f.mapped=(i+o.warm)*20>=mapDelay&&i!==miss
+    f.skyPath=1;f.mainCamera=true;f.cabinDrawn=lens.seat>0
+    f.mapInView=lens.range>=14100
     f.share=lens.range>=14100?1:0
     f.low=f.planetScene.auditActive=lens.range<14100
     const shift=(ctrl.camera==='track'?.048:.045)*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
@@ -74,7 +79,7 @@ async function replay(id,{late=false,freeze=false,lost=false,levels=[]}={}){
     if(lost&&i===13)engine._gl.isContextLost=()=>true
     window.__afterFlightFrame(f)
     assert.deepEqual(ctrl,original,'injected controls escaped submission at '+i)
-    if(window.__matrix.done)break
+    if(window.__matrix.done||flight)break
   }
   await new Promise(resolve=>setImmediate(resolve))
   assert.ok(window.__matrix.done)
@@ -92,6 +97,21 @@ test('braking, settling and both camera transitions move the real dolly',async()
       assert.deepEqual(flight.frames[24].pose,flight.frames.at(-1).pose)
     }
   }
+})
+
+test('first orbit allows a cold map by elapsed warm time, never by delaying timed samples',async()=>{
+  const cold=await replay('low-orbit-0',{mapDelay:3400})
+  assert(cold.flight.warm.ready)
+  assert.equal(cold.flight.warm.globe.waitMs,3400)
+  assert.equal(cold.flight.warm.stable,4)
+  assert(cold.flight.frames.every(f=>f.ready))
+  const lost=await replay('low-orbit-0',{miss:7})
+  assert.equal(lost.flight.frames[7].ready,false)
+  assert.equal(lost.flight.frames[7].dt,20)
+  const expired=await replay('low-orbit-0',{mapDelay:8020})
+  assert.equal(expired.flight.warm.globe.waitMs,8000)
+  assert(expired.flight.warm.globe.expired)
+  assert.equal(expired.flight.warm.ready,false)
 })
 
 test('chase and chase zoom select the ship-relative camera and restore UI controls',async()=>{

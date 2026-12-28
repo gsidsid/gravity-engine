@@ -94,6 +94,16 @@ function optics(o,f,l,chase){
   return at(f.range,range,.02)&&at(f.fov,fov,.0001)&&at(f.projection?.[5],1/Math.tan(fov/2),.0001)&&
     at(f.seat,1-smooth(1.04,1.38),.00001)&&at(f.orbit,smooth(3.22,3.74),.00001)
 }
+// A full orbit is centred on the body, even though the recorded view
+// uses compressed metres. Allow one output pixel of framing tolerance.
+function centred(o,f){
+  const m=f.view
+  if(!vector(m,16)||!finite(f.projection?.[5]))return false
+  const scale=Math.min(1,14500/f.range),y=-(f.bodyRadius+f.altitude)*scale
+  const x=m[4]*y+m[12],up=m[5]*y+m[13],depth=-(m[6]*y+m[14])
+  const pixel=2*depth/(o.height*f.projection[5])
+  return depth>0&&Math.hypot(x,up,depth-f.range*scale)<=pixel
+}
 export function scoreCell(o,c,cell,run) {
   const errors=[],notes={},examples={},work=[]
   const fail=s=>{if(!errors.includes(s)&&errors.length<16)errors.push(s)}
@@ -103,6 +113,7 @@ export function scoreCell(o,c,cell,run) {
   const chase=c.view==='chase'||c.view==='chasezoom'
   if(!Array.isArray(frames)||frames.length!==o.steps+1)return {errors:['Incomplete frame sequence'],notes,work}
   if(!cell.warm?.ready||!(cell.warm.frames>=o.warm&&cell.warm.ms>0))fail('Incomplete warm-up')
+  if(cell.warm?.globe?.expired)fail('First map timed out')
   if(o.aligned&&(cell.warm.phase!==31||cell.warm.history<24))fail('Unaligned visual warm-up')
   for(const issue of cell.camera?.errors??[])fail(issue)
   for(const key of ['speed','view','route','pass','id'])if(cell[key]!==c[key])fail('Wrong scenario')
@@ -131,7 +142,11 @@ export function scoreCell(o,c,cell,run) {
     if(f.band!==(spec.level<1.48?'cockpit':spec.level>=3.54?'orbit':'ship'))fail('Wrong camera band')
     const mode=chase?'chase':f.band==='cockpit'?'pilot':'track',deck=f.band==='orbit'?'map':'flight'
     if((chase||f.mode!==undefined||f.deck!==undefined)&&(f.mode!==mode||f.deck!==deck))fail('Wrong camera controls')
-    if(spec.level===1&&(!at(f.seat,1)||f.cockpit!=='ready'))fail('Cabin missing')
+    if(cell.viewProof===1){
+      if(f.mainCamera!==true)fail('Wrong active camera')
+      if(f.seat>0&&f.cabinDrawn!==true)flag('missingCabin',i)
+    }else if(spec.level<1.38||spec.level>3)fail('Missing camera evidence. Recapture this route')
+    if(spec.level>=3.74&&!centred(o,f))fail('Off-centre orbit')
     if(!optics(o,f,spec.level,chase))fail('Unexpected lens scaling')
     // A ready globe does not require the dormant street and terrain list.
     // During the handover, keep checking the local view until it really
@@ -139,12 +154,13 @@ export function scoreCell(o,c,cell,run) {
     if(f.ready!==true)flag('pending',i)
     // Instant go() can leap past the unmapped navigation stop. A healthy
     // canvas alone cannot demonstrate that a visible planet had a map.
-    if(o.mission.space){
-      if(f.mapped!==true&&!(f.mapInView===false&&spec.level<3.74))flag('unmapped',i)
-    }else if(f.range>=14100){
+    if(spec.level>=3.74||(o.mission.space||f.range>=14100)&&f.mapInView!==false){
       if(f.mapped!==true)flag('unmapped',i)
+      if(cell.viewProof===1&&f.skyPath!==1&&f.skyPath!==2)flag('missingSky',i)
+    }
+    if(!o.mission.space&&f.range>=14100){
       if(f.low!==false||f.globeShare!==1)flag('handover',i)
-    }else if(f.range>5800){
+    }else if(!o.mission.space&&f.range>5800){
       if(!(finite(f.globeShare)&&f.globeShare>=0&&f.globeShare<=1))flag('handover',i)
       if(f.globeShare!==0&&f.mapped!==true)flag('unmapped',i)
     }
@@ -167,7 +183,7 @@ export function scoreCell(o,c,cell,run) {
   const ok=!errors.length&&!Object.keys(notes).some(k=>k!=='streaming')
   return {id:c.id,pass:c.pass,errors,notes,examples,eligible:ok,warm:cell.warm?.ms,work,costs,
     // The opening submission is the clock anchor, not a timed interval.
-    recovery:timing?recovery(frames):undefined,camera:cell.camera,
+    recovery:timing?recovery(frames):undefined,camera:cell.camera,globe:cell.warm?.globe,
     // Preserve the actual lens and command interval at each step. A
     // transition can stall at a single zoom and still average under 33 ms.
     profile:costs&&!errors.length?frames.slice(1).map(f=>[f.level,f.range,f.fov,f.dt,f.cpu,f.calls]):undefined,
