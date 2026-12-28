@@ -64,7 +64,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
   let cx = Infinity, cz = Infinity, known = 0, uniform = NaN
   let contact: { data: Elevations; level: number; deep?: boolean } | undefined
   let x = 0, z = 0, swell = Infinity, checked = -1, radius = 0
-  let innerOnly = false, high = false, low = false, wide = false
+  let innerOnly = false, high = false, wide = false
   const coast: HighCoast = { x: 0, z: 0, surface: 0, near: 0, ceiling: 0, surveyed: Infinity }
   let floor = 0, highest = 0, eyeX = 0, eyeY = 0, eyeZ = 0, margin = 0
 
@@ -96,11 +96,13 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
   function update(frame: OceanFrame, surf: number, roller: number, ice: Vector4, wash: number) {
     reset()
     high = frame.clearance >= 1200 && frame.clearance < 12500 && !contact && !!ground?.offshore
-    low = frame.clearance < 400
-    wide = frame.clearance < 1200 && !!ground?.offshore && !!ground.bottom
+    // The ordinary chase lens gains little outside the existing 800 m
+    // square. Only pay for the longer crossing test once the camera has
+    // pulled back enough to use a near plane of at least one metre.
+    wide = frame.clearance < 1200 && (scene.activeCamera?.minZ ?? 0) >= 1 && !!ground?.offshore && !!ground.bottom
     if (!ground || !shelf || level !== ground.level || level !== uniform || frame.contact ||
       wash || ice.x || ice.y || ice.z || frame.ice?.[3] ||
-      !(frame.clearance > 10 && (high || low || wide) && Math.hypot(surf, roller) <= 1.5)) return
+      !(frame.clearance > 10 && (high || wide || frame.clearance < 400) && Math.hypot(surf, roller) <= 1.5)) return
     x = frame.offset[0]
     z = frame.offset[1]
     // max((1-.72 f)(1+.85 f)) < 1.01. The crest and run-up only add
@@ -127,13 +129,13 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     const p = scene.getProjectionMatrix().m, eye = camera.globalPosition, up = eye.y - sea[13]
     if (!(up > 20 && (high || wide || up < 400) && p[11] === -1 && !p[15] && !p[2] && !p[3] && !p[6] && !p[7] &&
       p[0] > .5 && p[5] > .5 && p[10] <= -1 &&
-      -p[14] >= .2 && -p[14] < (wide ? 4 : 2) && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
-    let measured
-    if ((high || wide) && land[0] === 1 && land[5] === 1 && land[10] === 1 &&
-      !land[1] && !land[2] && !land[4] && !land[6] && !land[8] && !land[9] &&
-      !water.zOffset && !water.zOffsetUnits && !water.disableColorWrite &&
-      up > (high ? 1200 : 48) && up < 12500 && swell < 3.2 && p[1] === 0 && p[4] === 0 &&
-      p[12] === 0 && p[13] === 0 && Math.hypot(eye.x, eye.z) < (high ? 512 : 2400)) {
+      -p[14] >= (wide ? 2 : .2) && -p[14] < (wide ? 4 : 2) && Math.abs(p[8]) + Math.abs(p[9]) < .1)) return 0
+    if (high || wide) {
+      if (land[0] !== 1 || land[5] !== 1 || land[10] !== 1 ||
+        land[1] || land[2] || land[4] || land[6] || land[8] || land[9] ||
+        water.zOffset || water.zOffsetUnits || water.disableColorWrite ||
+        !(up > (high ? 1200 : 48) && up < 12500 && swell < 3.2 && p[1] === 0 && p[4] === 0 &&
+          p[12] === 0 && p[13] === 0 && Math.hypot(eye.x, eye.z) < (high ? 512 : 2400))) return 0
       coast.x = x
       coast.z = z
       coast.surface = sea[13]
@@ -151,7 +153,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       // actual trough once. The chord then costs <.2 m. At 128 m the
       // triangles are clear of the chop ending at 86 m. Even a 32 m crest
       // stays below every near-plane corner (eye >48 m, near <2 m).
-      measured = swell + lift(long, patches[0].metres, false) + 1.4 * lift(middle, patches[1].metres, false)
+      const measured = swell + lift(long, patches[0].metres, false) + 1.4 * lift(middle, patches[1].metres, false)
       let from = measured < 9 ? 128 : 1200
       // An independent contact survey can override even deep atlas
       // samples. Exclude its entire square and interpolation apron.
@@ -163,8 +165,8 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
       }
       coast.band = { from, trough: from >= 1200 ? 6.2 : Math.max(6.2, measured + .2),
         peak: coast.ceiling, ceiling: coast.ceiling }
+      return 48000
     }
-    if (!(low && up < 400 && -p[14] < 2)) return 0
     // A cached dry or shallow coast can rule out a whole frame without
     // looking at any live tiles. Shrink by the distance travelled.
     let moved = Math.max(Math.abs(x - cx), Math.abs(z - cz))
@@ -195,7 +197,7 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     // with every blue byte at 255 the two layers add < 17.5 m, plus
     // < 9 m of swell and 3.12 * 1.5 m of run-up.
     const both = up < 32
-    const trough = measured ?? swell + lift(long, patches[0].metres, both) + 1.4 * lift(middle, patches[1].metres, both)
+    const trough = swell + lift(long, patches[0].metres, both) + 1.4 * lift(middle, patches[1].metres, both)
     if (!(trough < 9)) return 0
     innerOnly = trough >= 8.5
     if (innerOnly) {
@@ -228,17 +230,17 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     if (!box && (!contact || !ground?.showingDetail(tile, contact.data))) return false
     const { minimumWorld: a, maximumWorld: b } = (box ?? tile.getBoundingInfo()).boundingBox
     const far = Math.max(-a.x, b.x, -a.z, b.z)
-    if (high) {
+    if (high || wide) {
       if (!box || tile.material?.zOffset || tile.material?.zOffsetUnits ||
-        !(box.boundingBox.maximum.y < level - depth)) return false
-    } else if (!wide && far >= extent - inset) return false
+        (high && !(box.boundingBox.maximum.y < level - depth))) return false
+    } else if (far >= extent - inset) return false
     const id = scene.getRenderId()
     if (checked !== id) {
       checked = id
       radius = measure()
     }
-    if (high || (coast.band && far >= radius && far > coast.band.from)) {
-      if ((high && !(far < radius)) || !box || tile.material?.zOffset || tile.material?.zOffsetUnits ||
+    if (high || wide) {
+      if (!(far < radius && far > (coast.band?.from ?? 0)) || !box ||
         !ground?.offshore || !ground.bottom || !ground.showing(tile)) return false
       if (coast.band) coast.band.peak = coast.ceiling
       const low = ground.bottom(tile, coast.ceiling, coast.band)

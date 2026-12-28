@@ -256,6 +256,8 @@ test('a wide view only skips submerged terrain with clear water over the entire 
 test('coastal flight tests the actual crossing outside the deep square, never the adjacent mountain', () => {
   function coast() {
     const f = flight()
+    f.camera.minZ = 1.4
+    f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
     f.ground.bottom = (mesh, ceiling) => ceiling === 2 ? -108 : NaN
     f.ground.offshore = (west, north, east, south, ceiling) =>
       west > 128 && north > 128 && east > 1152 && south > 896 && ceiling === 2
@@ -285,6 +287,7 @@ test('coastal flight tests the actual crossing outside the deep square, never th
     q => q.ground.bottom = () => 3,
     q => q.camera.globalPosition.y = -85,
     q => q.camera.globalPosition.x = 2400,
+    q => q.camera.minZ = .12,
     q => q.frame.contact = { time: 0, speed: 140 },
     q => q.frame.waves[0][2] = 3.2,
     q => q.water.zOffset = 1,
@@ -305,6 +308,7 @@ test('a raised chase camera can see the coast from well outside the contact squa
   const f = flight()
   const passes = []
   f.camera.globalPosition.set(-1060, 845, 470)
+  f.camera.minZ = 1.4
   f.frame.clearance = 875
   f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
   f.ground.bottom = (_, ceiling, pass) => {
