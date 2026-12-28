@@ -1,5 +1,6 @@
 import { hireValance } from './equipment'
 import { hail, haunch, windChannel } from './pressworkHire'
+import { bonnet } from './bonnet'
 import { reversing } from './screenKit'
 import { type Car, sides, iron, steel } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
@@ -76,11 +77,11 @@ function nose(b:Car) {
     [1.714,.653,.042,.023,0,.795],[2.013,.589,.041,.026,0,.758],
     [2.172,.47,.031,.017,0,.753],[2.277,.341,.026,.019,0,.732],
   ],[0,0,0],[Z,X,Y])
-  t.loft(b.ink,[
+  bonnet(b,[
     [1.247,.646,.021,.013,0,.837],[1.337,.674,.046,.027,0,.835],
     [1.707,.634,.052,.033,0,.814],[2.007,.567,.047,.031,0,.78],
     [2.183,.452,.032,.021,0,.766],[2.298,.314,.022,.016,0,.736],
-  ],[0,0,0],[Z,X,Y])
+  ])
   for(const s of sides) {
     t.loft(b.ink,[
       [1.169,.021,.014,.009,s*.643,.828],[1.34,.087,.044,.026,s*.589,.854],

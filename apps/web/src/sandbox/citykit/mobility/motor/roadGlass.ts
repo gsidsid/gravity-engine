@@ -559,9 +559,27 @@ export const roadGlass = String.raw`
         float skyLine=exp(-203.*lineOfSky*lineOfSky);
         film+=vec3(.085,.087,.078)*skyLine*roadDay*(.381+.619*cloud);
         transmitted*=1.-fresnelStrip;
+        // The apparent depth of two leaves of laminated glass grows
+        // towards the pillars. Keep the printed border on its outer leaf.
+        float frontCos=clamp(abs(dot(normalW,viewDirectionW)),0.,1.);
+        float path=inversesqrt(.566+.434*frontCos*frontCos);
+        vec3 absorption=flank?vec3(.171,.082,.109):vec3(.073,.041,.055);
+        vec3 tintGlass=exp2(-absorption*path);
         float through=(1.-graze)*(1.-.63*seal);
         glazing*=mix(vec3(.257,.306,.351),vec3(1.),roadDay);
-        transmitted*=mix(vec3(.81,.935,.96),vec3(.99),roadDay*.37);
+        transmitted*=mix(vec3(.911,.96,.969),vec3(1.),roadDay)*tintGlass;
+        // Retain the two reflected edges of the narrow demister bus.
+        // Their separation moves with the eye, like the instruments.
+        float shift=.0053+.0098*(1.-frontCos);
+        float trace=(1.-smoothstep(.0014,.0039+pixel,abs(seam-.032-shift)))
+          *min(1.,.0051/max(pixel,.0001))*closeSkin;
+        #if defined(LUMEN) && defined(MOTOR_TRACTION)
+          // Lumen returns the actual environment on the outside. A second
+          // opaque cyan sky here buries the seats in bright overcast.
+          if(motorLights.y<0.)film*=mix(.61,.34,roadDay)*(1.-.47*graze);
+        #endif
+        film+=vec3(.071,.066,.05)*trace*(.18+.82*roadDay);
+        glazing*=tintGlass;
         glazing=glazing*(1.-.61*through)+transmitted*(.93*through);
         vec3 inside=transmitted*transmitted*through;
         vec3 coating=film*film*sheen*(.284+.576*graze);

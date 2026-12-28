@@ -1,4 +1,4 @@
-name: Capital kerbaxle study
+name: Capital kerbcast study
 on:
   workflow_dispatch:
 permissions:
@@ -42,16 +42,41 @@ jobs:
         shell: bash
         run: |
           node tools/capital/dispatch/roadpress.mjs 2>&1|tee roadpress.txt
+      - name: Interiors
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/hardseats.mjs 2>&1|tee hardseats.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           MISSION=spaceport
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Photometry
+        if: success() || failure()
+        shell: bash
+        run: |
+          MISSION=spaceport
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          PAINT_GL=1 node tools/capital/dispatch/trafficpaint.mjs 2>&1|tee paint.txt
+          fi
+      - name: Optics
+        if: success() || failure()
+        shell: bash
+        run: |
+          PAINT_GL=1 node tools/capital/dispatch/airglass.mjs 2>&1|tee cabin.txt
+          PAINT_GL=1 node tools/capital/dispatch/airwise.mjs 2>&1|tee glass.txt
+      - name: Rolling
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/axle.mjs > spin.txt 2>&1;tail -4 spin.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbaxle
+          name: kerbcast
           retention-days: 2
           path: |
             *.txt
