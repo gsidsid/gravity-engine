@@ -1,4 +1,4 @@
-name: Capital kerbgalley study
+name: Capital kerbmeal study
 on:
   workflow_dispatch:
 permissions:
@@ -45,6 +45,11 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Signs
         if: success() || failure()
         shell: bash
@@ -77,7 +82,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbgalley-${{ matrix.mission }}
+          name: kerbmeal-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
