@@ -1,3 +1,4 @@
+import { counterGLSL } from '../../citykit/letterpress/reader'
 import { transmission } from '../../citykit/companies/transmission'
 import { posterHeight, posterWidth } from '../../citykit/companies/aperture'
 import { spillDefinitions } from '../media/spill'
@@ -17,6 +18,7 @@ ${nightWindows}
 
 #ifdef DIFFUSE
 ${transmission}
+${counterGLSL}
 // Keep the spill recorded on the roof plan in step with the window
 // circuit below it. A small pool of light in a dark tar gutter and a
 // bay of frosted glass must not both read as luminous panels.
@@ -97,7 +99,9 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
     vec2 ground=vec2(dot(normal.xz,cityFrame.xy),dot(normal.xz,cityFrame.zw));
     float phase=fract(dot(ground,at)*.0114+.179*row+.257*portClimate);
     vec3 led;
-    if(sheet.x>1536.){
+    if(sheet.x>1536.&&sheet.y>208.){
+      led=counterPrint(sheet,plate,row,phase,portTime,span,night);
+    }else if(sheet.x>1536.){
       float sub=step(104.,sheet.y);
       vec2 p=(sheet-vec2(1544.,8.+104.*sub))/vec2(496.,88.);
       led=neonType(plate,p,row,sub,phase,portTime,span,night);
