@@ -21,6 +21,16 @@ export function landingReady(material: ShaderMaterial) {
   return ready.has(material)
 }
 
+/** The survey being replaced may be the last owner of an already drawn
+ * tile or general contact shader, even when the patch uses a local variant.
+ * Ask Babylon for the incoming material's own effect before retiring the
+ * old one. No submesh is required. The terrain can be out of view during
+ * the swap. Babylon matches every define, and releases this reference on
+ * material disposal. A cold or pending material keeps its normal checks. */
+export function inheritLanding(material: ShaderMaterial, patch: Mesh) {
+  material.isReady(patch, false)
+}
+
 type LandingRequest = { needed(): boolean; reset(): void }
 export function prepareLanding(root: TransformNode, material: ShaderMaterial, alternate?: ShaderMaterial, request?: LandingRequest) {
   const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()

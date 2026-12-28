@@ -1,14 +1,99 @@
-name: Matched rendering bounds
-run-name: Localize first failing render after terrain replacement (${{ github.run_number }})
+name: Flight and asset comparisons
+run-name: Keep terrain programs through handoff and compare all 12 courses (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 63306100898020598d3ff3d140831cc29ccf9bcb
+  CONTROL: 25d4e25ea2b32fb42eeb92892c8851a0ed0cac47
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,staged,control]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'staged' && env.BEFORE || matrix.side == 'control' && env.CONTROL || github.sha }}
+          persist-credentials: false
+      - if: matrix.side == 'staged'
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src/sandbox/sky
+            apps/web/src/sandbox/renderer
+            apps/web/src/sandbox/light
+            apps/web/src/sandbox/view
+      - if: matrix.side == 'staged'
+        run: |
+          mkdir -p apps/web/scripts/flight-study
+          cp .study/apps/web/scripts/renderer-fixture.mjs apps/web/scripts/
+          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+          if [[ "${{ matrix.side }}" = trial ]]; then
+            node --test scripts/flight-study/{suite,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,renderer-reflections}.test.mjs
+            node_modules/.bin/tsc --noEmit
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.side }}
+          path: apps/web/src/pkg
+          retention-days: 3
+          if-no-files-found: error
+      - if: matrix.side == 'trial'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-inputs
+          path: |
+            apps/web/src/pkg
+            apps/web/artifacts/port-packages
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+
   measure:
+    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -16,9 +101,9 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        course: [dune-reflection,forest-contact,dune-tiled,forest-retain,dune-primary,forest-reflection,dune-contact,dune-retain,spaceport-reflection,forest-tiled]
+        course: [event-forest,event-dune,event-spaceport,grid-1,grid-2,grid-3,grid-4,grid-5,grid-6,grid-7,grid-8,grid-9,grid-10,grid-11,grid-12]
     env:
-      LABEL: event-${{ matrix.course }}
+      LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -35,11 +120,18 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52364637118
           name: built-trial
           path: built/trial
-      - name: Compare long replays with a short camera sequence
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built/staged
+      - if: startsWith(matrix.course, 'event-')
+        uses: actions/download-artifact@v8
+        with:
+          name: built-control
+          path: built/control
+      - name: Compare complete runs on the same computer
         shell: bash
         working-directory: apps/web
         run: |
@@ -47,22 +139,25 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           node scripts/flight-study/device.mjs "$out/device.json"
-          dir="$GITHUB_WORKSPACE/built/trial"
-          site="${COURSE%-*}"
-          mode="${COURSE#*-}"
-          export SURVEY_ROUTE=cell SURVEY_GL=0 SURVEY_PRESSURE=observe SUITE_PROGRESS=observe
-          order="1-none 1-$mode 2-$mode 2-none"
-          if [[ "$COURSE" == forest-* ]];then order="1-$mode 1-none 2-none 2-$mode";fi
+          site="${COURSE#*-}"
+          if [[ "$COURSE" = grid-* ]];then
+            node scripts/flight-study/suite-grid.mjs run "$GITHUB_WORKSPACE/built/staged" all "$out/grid" \
+              --trial "$GITHUB_WORKSPACE/built/trial" --channel chrome --headed --steps 64 --warm 24 --suite smoke --lane "$site/12" --timeout 410000
+            exit 0
+          fi
+          export SURVEY_ROUTE=cell SURVEY_GL=0 SURVEY_PRESSURE=observe SUITE_PROGRESS=observe SUITE_CUT=none
+          order="1-control 1-trial 2-trial 2-control"
+          if [[ "$site" == forest ]];then order="1-trial 1-control 2-control 2-trial";fi
           bad=0
           for k in $order;do
-            export SUITE_CUT="${k#*-}"
+            dir="$GITHUB_WORKSPACE/built/${k#*-}"
             opt='--select low-follow-535,low-wide-535,low-zoom-535,low-close-535,low-far-535'
             if [[ "$k" == 2-* ]];then opt="$opt --passes 2";fi
             echo "$k $(date +%s)" |tee -a "$out/launches.txt"
             (while :; do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
             mem=$!
             DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs --import ./scripts/flight-study/suite-progress.mjs scripts/flight-study/suite.mjs "$dir" "$site" "$out/$k" \
-              --headed --channel chrome --steps 48 --warm 20 --timeout 400000 $opt 2>"$out/$k-browser.log" || bad=1
+              --headed --channel chrome --steps 48 --warm 20 --timeout 400000 $opt 2>"$out/$k-browser.log" || { if [[ "$k" == *-trial ]];then bad=1;fi; }
             kill "$mem" || true
             tail -6 "$out/$k-browser.log"|cut -c1-192
           done
@@ -75,4 +170,31 @@ jobs:
           path: reports
           retention-days: 5
           compression-level: 1
+          if-no-files-found: warn
+  comparison:
+    needs: [build,measure]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: reports-grid-*
+          path: lanes
+      - working-directory: apps/web
+        run: |
+          npm ci
+          node scripts/flight-study/suite-grid.mjs report "$GITHUB_WORKSPACE"/lanes/reports-grid-*/grid --out "$GITHUB_WORKSPACE/overview"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-overview
+          path: overview
+          retention-days: 7
           if-no-files-found: warn

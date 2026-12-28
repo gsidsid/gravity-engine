@@ -1,4 +1,4 @@
-import { landingReady, prepareLanding } from '../renderer/landing'
+import { inheritLanding, landingReady, prepareLanding } from '../renderer/landing'
 import { cloudCoverOf } from '../sky/cloudscape'
 import type { Felled } from '../simulation/schema'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -78,6 +78,7 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
 
 type Terrain = {
   owner: TransformNode
+  generalUsed?: boolean
   program?: { climate: Climate; used: boolean }
   ledger: ReturnType<typeof footings>
   tiles: ReturnType<typeof createTiles>
@@ -360,6 +361,7 @@ export function createLand(
   if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
   const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
   const contact = geology('Contact ecology')
+  const replacing = !!(previous && ledger && rays)
   // At most one alternate, owned by this initial chart. A recentered
   // survey may borrow the tile ledger but never a contact certificate.
   const first = ledger && rays && !previous && data.globe && data.biomes && !data.port && !dug?.length &&
@@ -407,8 +409,14 @@ export function createLand(
   const tiles = reuse?.tiles ?? (ask &&
     createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain, alternate))
   const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger, program } : undefined)
+  if (terrain && !terrain.generalUsed)
+    slopes.onBindObservable.addOnce(() => { terrain.generalUsed = true })
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
+    // Reassigning mesh.material in recenter can release the final submesh
+    // using one of these programs. Preserve only layouts drawn on this chart.
+    if (rays && terrain.generalUsed) inheritLanding(slopes, surface)
+    if (rays && alternate && variant?.used) inheritLanding(alternate.material, surface)
     terrain.tiles.recenter(root, slopes, data, geometry, alternate)
     root.metadata = { ...root.metadata, inheritedTileRoot: terrain.owner.uniqueId }
     terrain.owner = root
@@ -653,6 +661,7 @@ export function createLand(
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
     }
+    if (replacing) inheritLanding(contact, patch)
   }
   let asked = '',
     waiting = false
