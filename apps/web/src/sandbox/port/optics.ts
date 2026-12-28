@@ -1,4 +1,5 @@
 import type { Pose } from './fabrication'
+import { bend, curve } from '../land/curve'
 import { vent, type Outlet } from './vapour'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -39,7 +40,7 @@ export function lighting(
 
 // A satellite neighbourhood shares the photometry of the terminal.
 // It has no launch exhaust or ground blast simulation of its own.
-export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works){
+export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works,chart=false){
   const glowing = new ShaderMaterial(
     'Apron • approach optics',
     scene,
@@ -48,12 +49,16 @@ export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works
       precision highp float;
       attribute vec3 position,color;
       attribute vec4 uv;
-      uniform mat4 worldView,projection;
+      ${chart ? bend() + curve + 'uniform mat4 world,view,projection;' : 'uniform mat4 worldView,projection;'}
       uniform float t;
       varying vec2 q;
       varying vec3 flux;
       void main(){
-        vec4 p=worldView*vec4(position,1.);
+        ${chart ? String.raw`
+          vec4 w=world*vec4(position,1.);
+          w.y-=fall(w.xyz);
+          vec4 p=view*w;
+        ` : 'vec4 p=worldView*vec4(position,1.);'}
         float mode=uv.w;
         float level=mode<0.?.046:1.;
         if(mode>2.5){
@@ -82,7 +87,7 @@ export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works
     },
     {
       attributes: ['position', 'color', 'uv'],
-      uniforms: ['worldView', 'projection', 't'],
+      uniforms: chart ? ['world', 'view', 'projection', 't'] : ['worldView', 'projection', 't'],
       needAlphaBlending: true,
     },
   )
@@ -114,6 +119,9 @@ export function signals(scene:Scene,root:TransformNode,works:Works,moving?:Works
     lamps.setVerticesData('uv', new Float32Array(uv), false, 4)
     lamps.setIndices(ix)
     lamps.material = glowing
+    // Haze reads the unmodified point buffer. It must apply the same
+    // world-space fall after site placement, including moving optics.
+    if (chart) lamps.metadata = { ...lamps.metadata, chartLamps: true }
     lamps.parent = root
     lamps.isPickable = false
     return () => {

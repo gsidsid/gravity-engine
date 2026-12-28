@@ -9,6 +9,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { camera, response } from './glsl'
+import { RADIUS } from '../simulation/body'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
@@ -95,6 +96,7 @@ export function adaptation(air: Air) {
 const sources = String.raw`
 uniform highp sampler2D embers;
 uniform mat4 siteToWorld;
+uniform float chartCurve;
 uniform vec4 beam;       // extinction per metre, forward share, scene units per candela, faintest halo
 uniform float clock;
 struct Ember{vec3 at;float power;vec3 color;float radius;vec3 axis;float beat;};
@@ -104,7 +106,10 @@ Ember emberAt(int i){
   vec4 a=texelFetch(embers,p,0),b=texelFetch(embers,p+ivec2(1,0),0),c=texelFetch(embers,p+ivec2(2,0),0);
   Ember e;
   e.at=(siteToWorld*vec4(a.xyz,1.)).xyz;e.power=a.w*beam.z;
-  e.color=b.rgb;e.radius=b.a;e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
+  // Chart lamps carry the radius sign through both the static light
+  // tree and the moving table. Street lamps already arrive in world space.
+  if(b.a<0.)e.at.y-=dot(e.at.xz,e.at.xz)*chartCurve;
+  e.color=b.rgb;e.radius=abs(b.a);e.axis=mat3(siteToWorld)*c.xyz;e.beat=c.w;
   // The same beat as the lamps on the ground.
   float level=1.;
   if(e.beat>2.5)level=.72+1.02*pow(max(0.,cos((e.beat-3.)*18.84956+clock*9.)),9.);
@@ -499,7 +504,7 @@ export class Haze {
         { attributes: [], uniformsNames, uniformBuffersNames: [], samplers: ['depthMap', 'embers', 'phaseSums'], defines: '', fallbacks: null, onCompiled: null, onError: (_e: Effect, message: string) => console.error('Haze', message) } as never,
         engine,
       )
-    const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock']
+    const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock', 'chartCurve']
     this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir']), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
@@ -570,13 +575,14 @@ export class Haze {
     const p = mesh.getVerticesData('position'), rgb = mesh.getVerticesData('color'), uv = mesh.getVerticesData('uv')
     if (!p || !rgb || !uv) return
     const at = new Vector3()
+    const radius = mesh.metadata?.chartLamps === true ? -0.12 : 0.12
     for (let i = 0; i < p.length / 3; i += 4) {
       Vector3.TransformCoordinatesFromFloatsToRef(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], toSite, at)
       const [r, g, b] = [0, 1, 2].map((j) => Math.pow(rgb[i * 3 + j], 2.2)), k = 1 / Math.max(1e-3, 0.2126 * r + 0.7152 * g + 0.0722 * b)
       // Red warning lights on towers and cranes have 2000 candela at most.
       const power = Math.min(candelaOf(uv[i * 4 + 2]), g + b < 0.25 * r ? 2000 : Infinity)
       // Four times the candela: a source without an axis sends a quarter each way.
-      add([at.x, at.y, at.z, 4 * power, r * k, g * k, b * k, 0.12, 0, 0, 0, uv[i * 4 + 3]])
+      add([at.x, at.y, at.z, 4 * power, r * k, g * k, b * k, radius, 0, 0, 0, uv[i * 4 + 3]])
     }
   }
   /** District walls say in their finish which of them have windows. About a
@@ -684,6 +690,7 @@ export class Haze {
     effect._bindTexture('depthMap', depth)
     effect.setFloat2('full', full[0], full[1])
     effect.setMatrix('siteToWorld', this.site)
+    effect.setFloat('chartCurve', 0.5 / RADIUS)
     const { lamp, ground, glare } = adaptation(now)
     effect.setFloat4('beam', 3.912 / Math.max(5, now.sight_m), now.forward, share * (kind === 'pool' ? lamp * ground : lamp), this.threshold)
     effect.setFloat('clock', time % (2 * Math.PI))

@@ -125,7 +125,9 @@ export function* raiseIntercity(
     yield* worksMesh(span, materials.material, root, 'Intercity • dual rail')
   }
   const standing = yield* raise(yard, root, materials)
-  const lights = signals(scene, root, work, yard.movingLights)
+  // Lamps on the civil guide follow the curved chart, just as the
+  // dual rail, station roofs and moving vehicle skins do.
+  const lights = signals(scene, root, work, yard.movingLights, true)
   return {
     root,
     stations: plan.stations,
