@@ -1,5 +1,5 @@
 name: Matched rendering bounds
-run-name: Separate dominant ground and wall costs within the same frame (${{ github.run_number }})
+run-name: Measure all visible terrain layers through the entire zoom range (${{ github.run_number }})
 on:
   workflow_dispatch:
 permissions:
@@ -14,11 +14,11 @@ jobs:
     timeout-minutes: 54
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        course: [street,forest,city]
+        course: [forest]
     env:
-      LABEL: layers-${{ matrix.course }}
+      LABEL: coverage-${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -49,20 +49,11 @@ jobs:
           node scripts/flight-study/device.mjs "$out/device.json"
           dir="$GITHUB_WORKSPACE/built/trial"
           bad=0
-          case "$COURSE" in
-            street|city)
-              level=
-              if [ "$COURSE" = street ]; then level=--lowStreet; fi
-              for pose in timed-60 zoom-30 timed-100; do
-                node scripts/flight-study/hidden-cost.mjs "$dir" city "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" $level --wallMaterial all,stock,panes,skin,grain,fabric,lighting,finish --settle --channel chrome --rounds 3 --timeout 720000 || bad=1
-              done
-              ;;
-            forest)
-              for pose in timed-60 zoom-30 timed-100; do
-                node scripts/flight-study/terrain-mix.mjs "$dir" forest "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" --target ALPINE_CONTACT --shader control,no-clumps,clump-bounds,moss-sun,census,no-frost,no-chart,no-material --rounds 3 --channel chrome --timeout 665000 || bad=1
-              done
-              ;;
-          esac
+          for pose in zoom-30 timed-60 zoom-60 ;do
+            shaders=control,no-material,no-frost,no-noise,no-roof,no-chart
+            if [ "$pose" = zoom-30 ];then shaders=control,no-material,far,no-roof,no-frost,no-noise;fi
+            node scripts/flight-study/terrain-mix.mjs "$dir" "$COURSE" "$out/$pose" --mode "${pose%-*}" --at "${pose#*-}" --target all --shader "$shaders" --rounds 4 --channel chrome --timeout 720000 || bad=1
+          done
           exit "$bad"
       - if: always()
         uses: actions/upload-artifact@v7
