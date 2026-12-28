@@ -24,32 +24,32 @@ const sites: Partial<Record<number, Room[]>> = {
   // Willow Mews. Stepped allotments fed by the collector above the pantry.
   0: [
     ['rill', 2, -2, 14.2, 4],
-    ['arbor', 3, -11.7, 3.7, 3.23],
+    ['arbor', 3, -6.7, 7.9, 3.23],
   ],
   3: [
-    ['sluice', 1, -6.06, 5.3, 8],
-    ['rill', 3, -6.5, 6, 3.21],
+    ['sluice', 1, -4.54, 4.42, 7.4],
+    ['rill', 3, -4.64, 4.44, 3.21],
   ],
-  4: [['rill', 2, -5.46, 9.5, 4]],
+  4: [['rill', 2, -5.46, 9.5, 2.65]],
   // Lantern Steps. Two folding lookouts and the late dining terrace.
   10: [
     ['bar', 0, -12, 6.4, 3.16],
     ['stands', 1, -9.6, 6.8, 3.9],
   ],
-  11: [['saloon', 2, -15.2, 9.8, 7.1]],
+  11: [['saloon', 2, -15.2, 9.8, 5.06]],
   13: [
-    ['saloon', 1, -12.25, 3.46, 8.2],
-    ['bar', 0, -14, 10, 4],
-    ['stands', 2, -4.3, 15, 3.26],
+    ['saloon', 1, -8.24, 6.46, 7.7],
+    ['bar', 0, -14, 10, 2.97],
+    ['stands', 2, -4.3, 15, 3.01],
   ],
   15: [['bar', 2, -6.23, 10.5, 2.25]],
-  16: [['rill', 1, -6.88, -1.92, 3.2]],
+  16: [['rill', 1, -6.88, -1.92, 1.92]],
   // Rill House. Two high collectors drain towards the cider works.
   21: [
-    ['sluice', 1, -3.6, 11, 5.3],
-    ['rill', 2, -7.52, 8.75, 4],
+    ['sluice', 1, -5.93, 6.2, 5.3],
+    ['rill', 2, -7.52, 8.75, 2.11],
   ],
-  22: [['stands', 0, -6.51, 4, 4]],
+  22: [['stands', 0, -6.51, 4, 2.51]],
   24: [['bar', 2, -12, 15.1, 2.23]],
   26: [
     ['sluice', 2, -11.47, 1.3, 5.31],
@@ -58,19 +58,19 @@ const sites: Partial<Record<number, Room[]>> = {
   // Spinners. Full-width drying frames and a sheltered reading stair.
   30: [
     ['weave', 1, -4.5, 6.8, 6.1],
-    ['weave', 2, 5.9, 21, 4],
+    ['weave', 2, 5.9, 21, 3.91],
     ['bar', 0, -19, 16.2, 2.2],
   ],
   31: [
-    ['weave', 1, -1.75, 5.1, 8.1],
-    ['stands', 3, -9.1, 7.2, 2.2],
+    ['weave', 1, -1.75, 5.1, 4.53],
+    ['stands', 3, -4.72, 7.2, 2.2],
   ],
   32: [
-    ['arbor', 3, -8.57, 8.59, 6.15],
-    ['rill', 2, -15.5, 2, 4],
+    ['arbor', 3, -8.57, 8.59, 3.29],
+    ['rill', 2, -10.5, 5.2, 4],
   ],
   34: [['weave', 3, -5, 8.7, 8.1]],
-  35: [['bar', 0, -6, 11.98, 4]],
+  35: [['bar', 0, -6, 11.98, 2.47]],
   // Alder Terrace. Trellised coffee gardens and a shaded long table.
   40: [
     ['arbor', 1, -13.5, -0.7, 7],
@@ -84,26 +84,26 @@ const sites: Partial<Record<number, Room[]>> = {
   46: [['bar', 2, -2.4, 7.6, 1.63]],
   // Hearthside. Hot and cold baths, rest galleries and the school steps.
   50: [
-    ['soak', 0, -18.9, 14, 8.2],
-    ['stands', 1, -16, -3, 4],
-    ['soak', 2, -25.1, -4.7, 7.1],
+    ['soak', 0, -18.9, 14, 5.21],
+    ['stands', 1, -10.98, -3, 4],
+    ['soak', 2, -25.1, -4.7, 5.21],
   ],
   52: [
-    ['sluice', 2, -29, -11, 4],
-    ['bar', 1, 3.75, 8, 3.2],
+    ['sluice', 2, -24.45, -8.4, 4],
+    ['bar', 1, 1.72, 6.97, 3.2],
   ],
   53: [
-    ['arbor', 3, -13.21, 13.5, 8.1],
+    ['arbor', 3, -11, 13.5, 8.1],
     ['soak', 2, -14.2, 5, 8.15],
-    ['rill', 0, -18.22, 14, 4],
+    ['rill', 0, -15.62, 14, 4],
   ],
   54: [
     ['stands', 0, -18.8, 11, 4],
     ['arbor', 2, -18, -3.7, 5.3],
   ],
   55: [
-    ['saloon', 0, -8, 6.2, 8],
-    ['soak', 2, -6.3, 13.1, 7.1],
+    ['saloon', 0, -8, 6.2, 6.39],
+    ['soak', 2, -6.3, 13.1, 6.1],
   ],
   // Watermill. Twin recovery wheels at the tank house and kitchen.
   60: [
@@ -121,7 +121,7 @@ const sites: Partial<Record<number, Room[]>> = {
   ],
   65: [
     ['bar', 0, -12.86, 7, 4],
-    ['saloon', 3, -10.25, 10.78, 8.15],
+    ['saloon', 3, -9.53, 8.14, 7.49],
   ],
   // Bell Foundry. Tuned instruments and a raked gallery above the music hall.
   70: [
@@ -130,22 +130,22 @@ const sites: Partial<Record<number, Room[]>> = {
     ['bar', 0, -5.7, 14, 3.15],
   ],
   72: [
-    ['weave', 1, -11.6, 13.1, 8],
-    ['bells', 2, -27.7, -3.61, 5.3],
+    ['weave', 1, -11.6, 11.75, 8],
+    ['bells', 2, -24.97, -3.61, 5.3],
     ['stands', 0, -27.75, -5, 3.15],
   ],
   73: [
     ['arbor', 0, -31.7, -9.7, 5.25],
     ['rill', 0, -7.7, 13.8, 4],
-    ['arbor', 2, 1, 24.6, 7.2],
+    ['arbor', 2, 1, 24.6, 6.13],
     ['bar', 2, -17.92, -1.1, 3.3],
   ],
   74: [
-    ['bells', 2, -9, 8.5, 6.2],
-    ['stands', 0, -12, 6.3, 7.11],
+    ['bells', 2, -9, 8.5, 3.28],
+    ['stands', 0, -12, 6.3, 3.18],
   ],
   76: [
-    ['bells', 1, -5.8, 0.6, 6],
+    ['bells', 1, -5.8, 0.6, 2.66],
     ['bar', 2, -6.65, 7.21, 1.6],
   ],
 }
@@ -1193,8 +1193,8 @@ const rooms = { rill, saloon, bar, sluice, weave, arbor, soak, wheel, bells, sta
 // Ice requires extra headroom above the bridge under the Arbour.
 // That moves its roof cabin and turns the longer trellis east.
 const winterArbour: Room[] = [
-  ['arbor', 1, -12.81, 3.2, 7.16],
-  ['rill', 0, -15.4, 10.53, 4.07],
+  ['arbor', 1, -9.82, 4.2, 3.36],
+  ['rill', 0, -10.4, 5.83, 4.07],
 ]
 
 // Preserve the silhouette from the approach without carrying individual

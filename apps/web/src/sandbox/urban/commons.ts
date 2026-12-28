@@ -5,6 +5,7 @@ import { street } from './commons/street'
 import { elevation } from './commons/loggias'
 import { roof } from './commons/roof'
 import { garden } from './commons/garden'
+import { approach } from '../citykit/courtyards/approach'
 
 // Each level replaces the complete block, including the lanes shared by
 // adjacent homes. The survey origin is the centre of the signed parcel.
@@ -21,5 +22,6 @@ export function commons(g: Works, theme: PortTheme, role: number, lod: number, e
     }
     roof(b)
   }
-  if (d.mid) for (const c of d.plan.courts) garden(d, c)
+  for (const c of d.plan.courts) garden(d, c)
+  approach(d)
 }

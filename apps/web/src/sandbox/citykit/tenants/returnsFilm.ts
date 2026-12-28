@@ -100,12 +100,34 @@ void main(){
   // collected silt. The changing corridor uses a ribbed lower privacy ply.
   float rib=abs(fract((q.x+f)/.041)-.5)*.041;
   float haze=family==1.?(1.-smoothstep(.093,.81,bed))*(.136+.096*line(rib,.003,stepUV.x)):0.;
+  // Only the steam cabinet has a cooled outer skin over the hot bath.
+  // Quartz traces clear a viewing strip across the two tap heads. The
+  // haze gathers above each kettle, ending at the actual gasket.
+  float dew=0.;
+  if(ice&&family==2.){
+    float tap=abs(origin.x)-.462;
+    float mist=smoothstep(.32,1.29,bed+.039*streak);
+    float boil=(1.-smoothstep(.13,.52,abs(tap)+.042*grain))*(1.-smoothstep(1.59,2.36,bed));
+    float clearBand=1.-smoothstep(.16,.49,abs(bed-.812)+.033*streak);
+    float condensation=mist*(.14+.21*boil)+margin*.27+.082*weep;
+    dew=clamp(condensation*(1.-.82*clearBand)+.035*grain+.041*streak,.0,.59);
+    if(detail>.04){
+      vec2 drops=q*vec2(61.,47.)+offset;
+      vec2 cell=floor(drops);
+      vec2 p=fract(drops)-vec2(.35+.29*grit(cell+13.),.4+.17*grit(cell));
+      float isolated=smoothstep(.64,.95,grit(cell+9.17));
+      float bead=length(p*vec2(1.07,.93));
+      dew+=isolated*(1.-smoothstep(.07,.24,bead))*(p.y>0.?-.155:.24)*condensation*detail;
+    }
+    haze+=max(0.,dew);
+  }
   float frit=ice?line(edge-.049,.00235,px):0.;
   if(dry)frit+=.56*line(height-.061,.00285,stepUV.y);
   float shield=clamp(.023+.31*dirt+haze+frit*.42+.54*rim,0.,.85);
   float through=max(.061,1.-r-g);
   vec3 veil=ice?vec3(.448,.511,.527):dry?vec3(.371,.259,.169):vec3(.246,.312,.292);
   veil=mix(veil,vec3(.026,.031,.032),rim);
+  if(dew>.0)veil=mix(veil,vec3(.749,.591,.432),min(1.,dew*1.67));
   vec3 power=env*(r+g)+veil*shield*through*(1.-.75*night);
   float opacity=min(.948,r+g+through*shield);
   gl_FragColor=vec4(power/max(.001,opacity),opacity*attenuation*smoothstep(.005,.11,v.z));
@@ -141,7 +163,7 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme) {
         p.set([x+c*u+s*v,y+bottom+m,z-s*u+c*v],(j+k)*3)
         axis.set([-s,0,-c],(j+k)*3)
         uv.set([a,m,ticket],(j+k)*3)
-        spec.set([w,h,climate,+(name==='BATHS')],(j+k)*4)
+        spec.set([w,h,climate,name==='BROTH'&&climate===1&&b===3?2:+(name==='BATHS')],(j+k)*4)
       }
       index.set([j,j+2,j+1,j,j+3,j+2],j*1.5)
       j+=4

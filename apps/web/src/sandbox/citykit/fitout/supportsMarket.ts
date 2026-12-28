@@ -3,6 +3,9 @@ import type { Yard } from '../../urban/admiralty/works'
 import { metal } from '../../port/metalwork'
 import { inscription } from '../letterpress/cast.ts'
 import { setLine } from '../letterpress/measure.ts'
+import { merchant,publicOffice } from '../merchants/shops'
+import { signature, impression, type Treatment } from '../merchants/lettering'
+import { finishes } from '../merchants/paint'
 import { warm } from '../transfers/lockwork.ts'
 import { marketRail } from './supportsMarketMount.ts'
 import { brass, felt, gun, hands, iron, nickel, porcelain, seal, steel } from './supportsKit.ts'
@@ -30,10 +33,14 @@ export function marketBay(theme:PortTheme,s:number,u:number,word:string){
   const y=(theme==='ice'?4.057:theme==='badlands'?3.938:3.979)+lift
   const z=(theme==='ice'?2.414:theme==='badlands'?2.531:2.36)+stand
   const cap=h-.317
-  const span=setLine(theme,word,w-1.569,cap,true).width
+  const civic=publicOffice(word)
+  const maker=merchant(theme,word,role)
+  const cut:Treatment=word==='PARCELS'||word==='FLORA'||word==='ROOT'?'seal':
+    maker.device==='cross'||maker.device==='grain'||role==='supply'?'signature':'name'
+  const span=(civic?setLine(theme,word,w-1.569,cap,true):impression(maker,w-1.569,cap,cut)).width
   const length=Math.min(w-.741,Math.max(span+.949,w*portion))
   const q=x+s*bias*(w-.637-length)*.5
-  return {role,start,end,x,w,q,y,z,h,s,word,length,cap}
+  return {role,start,end,x,w,q,y,z,h,s,word,length,cap,maker,cut,civic}
 }
 const cuts:Record<Use,[number,number,number,number,number]>={
   post:[-.008,.799,.416,.953,.076],
@@ -53,12 +60,16 @@ export function marketCase(d:Yard,b:Bay){
   const {q,y,z,h,length:w,role,word,cap}=b
   const {box}=d
   marketRail(d,b)
-  const color=paint[role]
+  const {maker,cut,civic}=b
+  const tint=finishes(maker)
+  const color=civic?paint[role]:tint.field
   const frame=role==='deli'||role==='post'?porcelain:role==='mill'?brass:role==='supply'?brick:d.lip
   // A dark glassless bed, pressed outside trim and fully seated type.
-  box(frame,q,y,z-.243,w,h,.347)
-  box(color,q,y,z-.067,w-.124,h-.117,.134)
-  inscription(d.g,word,[q,y,z+.028],w-.842,cap,warm,true,true)
+  const folded=role==='mill'||role==='nursery'||role==='deli'
+  box(folded?tint.wall:frame,q,y,z-.243,w,folded?h-.156:h,.347)
+  box(color,q,y,z-.067,w-(folded?.191:.124),h-(folded?.041:.117),.134)
+  if(civic)inscription(d.g,word,[q,y,z+.028],w-.842,cap,warm,true,true)
+  else signature(d.g,maker,[q,y,z+.028],w-.842,cap,.034,d.fine?2:1,cut)
   if(role==='post')postal(d,b)
   else if(role==='deli')counter(d,b)
   else if(role==='nursery')garden(d,b)

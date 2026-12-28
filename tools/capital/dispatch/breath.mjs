@@ -8,7 +8,7 @@ const {drawStreet}=await library('../view/streetModels.ts')
 const {finish}=await library('../view/slices.ts')
 const {prepareWorks}=await library('../port/prepared.ts')
 const {selection,slots,climate}=await library('effluent/selection.ts')
-const {terminals}=await library('effluent/ports.ts')
+const {terminals,outlet}=await library('effluent/ports.ts')
 const {column}=await library('../streetscape/emissions.ts')
 const {exchangers}=await library('../urban/exchangers.ts')
 const {place,Streets}=await library('../urban/batches.ts')
@@ -66,16 +66,23 @@ function fits(g,port,label){
   if(rim>(label.includes('/78/')?26:2.32*r))faults.push([label,'rim missing',port,rim])
 }
 
+const {firstAddition,familyLimit}=await library('../urban/estates/ledger.ts')
+const selected=[16,17,18,19,20,21,22,23,28,32,40,42,45,55,63,65,78]
+if(process.env.BREATH_LEASES==='1'){
+  for(let f=16;f<46;f++)if(!selected.includes(f))selected.push(f)
+  for(let f=firstAddition;f<familyLimit;f++)selected.push(f)
+  console.log('Full estate crown schedule',{firstAddition,familyLimit,total:selected.length})
+}
 const witness=[]
 for(const theme of themes){
   const homes=new Set(),works=new Set(),counts=[0,0,0],details=[]
-  for(const family of [16,17,18,19,20,21,22,23,28,32,40,42,45,55,63,65,78]){
+  for(const family of selected){
     const rows=[]
     for(const level of [0,1,2]){
       const g=new Works(),spec={theme,family,variant:0,level}
       drawStreet(g,spec)
-      const data=terminals(g.g.pos)?.outlets??[]
-      assert.equal(terminals(g.g.pos),undefined,'stale binding')
+      const data=terminals(g.g.pos,g.g.idx)?.outlets??[]
+      assert.equal(terminals(g.g.pos,g.g.idx),undefined,'stale binding')
       for(const port of data){
         fits(g.g,port,theme+'/'+family+'/'+level)
         taps++;counts[port[4]]++
@@ -104,7 +111,15 @@ const wet={temperature:260,humidity:.97,precipitation:.7,cloud:.91,visibility_m:
 const dry={temperature:302,humidity:.23,precipitation:0,cloud:.05,visibility_m:60000}
 assert.ok(climate('ice',wet)[0]>climate('alpine',wet)[0]&&climate('alpine',wet)[0]>climate('alpine',dry)[0])
 assert.ok(climate('badlands',dry)[0]>climate('badlands',wet)[0])
-assert.deepEqual(terminals({}),undefined)
+assert.deepEqual(terminals([],[]),undefined)
+// A thin sign misses the centreline but intersects the edge of the bore.
+// Keep a second clear outlet on the very same roof, plus the low obstruction.
+for (const [x,level,open] of [[.94,18,false],[1.02,18,true],[.94,9,true],[-.15,18,false]]) {
+  const p=[x,level,-6, x,level,6, x+7,level,0]
+  outlet(p,[0,10,0],1,1)
+  outlet(p,[-7,10,0],1,1)
+  assert.deepEqual(terminals(p,[0,1,2])?.outlets.map(([x])=>x),open?[0,-7]:[-7])
+}
 
 for(const {spec,data} of witness){
   const {theme}=spec
@@ -180,7 +195,7 @@ function fixture(theme){
   for(const family of theme==='ice'?[23,16,21,22,17]:theme==='badlands'?[55,65]:[45,32]){
     const b=new Works()
     drawStreet(b,{theme,family,level:2,variant:0})
-    const ports=terminals(b.g.pos)?.outlets
+    const ports=terminals(b.g.pos,b.g.idx)?.outlets
     if(!ports?.length)continue
     const p=ports.slice().sort((a,b)=>b[1]-a[1])[0]
     const g=b.g,mesh=[]
