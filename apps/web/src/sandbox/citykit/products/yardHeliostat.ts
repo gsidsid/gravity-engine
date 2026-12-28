@@ -1,6 +1,7 @@
 import { type V, type Axes, Y, Z, unit } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { brass, carbon, ceramic, fore, glass, joint, lip, pair, steel, type Vessel } from './exhibit'
+import { headers } from './articleHeaders'
 import { blanket, graphite, nickel, oxide, soot, tool } from './yardTooling'
 
 const alumina=metal.ceramic(0xb7a783)
@@ -69,26 +70,7 @@ export function heliostat(p:Vessel,k:number) {
   const vent=surface(16.631,0,0)
   vent.pad(oxide,.066,-.041,1.084,.856,-.056,.45,.146)
   vent.grille(.061,-.041,.911,.664,.446,6)
-  // A corrugated heat-pipe manifold under the broad revolving leaf.
-  // Its long ceramic shoe doubles as a discontinuity in the tile field.
-  const service=surface(11.652,-3.197,.364)
-  service.pad(graphite,0,0,3.6,1.587,-.073,.119,.126)
-  service.pad(iridium,0,.033,3.384,1.361,.104,.158,.131)
-  service.pad(soot,0,.044,3.138,1.147,.136,.187,.149)
-  if(detail){
-    const cols=p.theme==='ice'?7:p.theme==='badlands'?12:9
-    for(let i=0;i<cols;i++){
-      const step=2.864/cols
-      const q=step*(i-(cols-1)*.5)
-      service.pad(i===0||i===cols-1?brassOxide:char,q,.029,step-.029,.969,.172,.206)
-      service.pad(i%4?alumina:iridium,q,.111,step-.074,.671,.199,.253)
-    }
-    for(const v of pair){
-      service.pad(nickel,.093,.612*v,2.763,.043,.146,.197)
-      service.pad(oxide,-1.562,v*.346,.398,.212,.117,.249,.052)
-      service.bolt(-1.513,v*.346,.249)
-    }
-  }
+  headers(surface(11.652,-3.197,.364))
   if(k<0){
     const monitor=surface(7.073,2.872,.402)
     monitor.pad(char,0,0,2.83,2.197,-.123,.091,.227)
