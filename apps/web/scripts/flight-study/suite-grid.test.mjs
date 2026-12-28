@@ -3,10 +3,31 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,mkdirSync,rmSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {split,design,layout,missing,readGrid,coverage,publish} from './suite-grid.mjs'
+import {split,design,layout,missing,readGrid,coverage,publish,availability} from './suite-grid.mjs'
 import {plan} from './suite.mjs'
 import {scorerIdentity} from './suite-identity.mjs'
 const grid=(world='all',v={})=>plan('a',world,'preview',{suite:'full',passes:2,trial:'b',levels:'2.286,2.916',...v})
+test('standalone targets keep repeated launches and withhold incomplete or duplicated comparisons',()=>{
+  const arm='B'
+  const repeat=()=>({arm,eligible:true,errors:[],costs:{n:64,fps:40,p95:32,max:96,at30:{fractionLate:.12}}})
+  const data={launches:[1,2].map(i=>({arm,ready:2000*i,errors:[]})),
+    rows:[{status:'isolated',pass:0,id:'low-wide-535',blocks:[repeat(),repeat()]}]}
+  const result=()=>availability(data,arm,2)
+  assert.equal(result().at30,1)
+  assert.equal(result().at60,0)
+  assert.equal(result().cases[0].repeats.length,2)
+  for(const status of ['review','faster','baseline','invalid','diagnostic'])
+    assert.equal(availability({...data,rows:[{...data.rows[0],status}]},arm,2).measured,0)
+  data.rows[0].blocks[1].costs.max=101
+  assert.equal(result().at30,0)
+  data.rows[0].blocks.pop()
+  assert.equal(result().measured,0)
+  data.rows[0].blocks.push(repeat())
+  data.launches[0].errors=['WebGL: CONTEXT_LOST_WEBGL','Context lost']
+  assert.equal(result().failedContexts,1)
+  assert.equal(result().complete,1)
+  assert.equal(result().measured,0)
+})
 test('one world per page by default and deterministic, lossless speed groups in split runs',()=>{
   for(const suite of ['smoke','core','full']){
     const p=grid('all',{suite})

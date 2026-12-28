@@ -11,9 +11,11 @@ function tally(list){
   for(const key of list)counts[key]=(counts[key]??0)+1
   return counts
 }
-export function suiteReport(root) {
+export function suiteReport(root,{isolate}={}) {
   const manifest=read(root,'manifest')
   const {entries,opts,arms,rounds}=manifest
+  if(isolate!==undefined&&(!['A','B'].includes(isolate)||!arms.includes(isolate)||manifest.schema!==2))
+    throw Error('Expected a recorded schema 2 arm')
   if(![1,2].includes(manifest.schema)||!['A','ABBA','BAAB'].includes(arms.join(''))||!Number.isSafeInteger(rounds)||rounds<=0||!opts.length||
     new Set(opts.map(o=>o.site)).size!==opts.length||
     opts.some(o=>!/^[a-z0-9-]+$/.test(o.site)||!o.schedule?.length||
@@ -30,7 +32,7 @@ export function suiteReport(root) {
     if(!batch.length||batch.length!==rounds*arms.length||batch.some((e,i)=>e.index!==i%arms.length||
       e.round!==Math.floor(i/arms.length)||e.arm!==arms[e.index]||e.key!==[e.site,e.round,e.index,e.arm].join('-')))
       throw Error('Unbalanced schedule for '+o.site)
-    const info=batch.map(e=>{
+    const all=batch.map(e=>{
       const dir=join(root,e.key)
       try{
         const host=read(dir,'host'),run=read(dir,'run')
@@ -57,6 +59,9 @@ export function suiteReport(root) {
         return {...e,errors,dir}
       }
     })
+    // Keep each arm's own launch history and pose checks, even when the
+    // other build failed. An isolated analysis never generates a ratio.
+    const info=isolate?all.filter(e=>e.arm===isolate):all
     const first=info[0]
     const mismatches=[]
     for(const [i,b] of info.entries()) {
@@ -88,6 +93,7 @@ export function suiteReport(root) {
       if(errors.length)status='invalid'
       else if(o.film||o.work)status='diagnostic'
       else if(!blocks.every(v=>v.eligible))status='review'
+      else if(isolate)status='isolated'
       else if(arms.length>1){
         comparison=crossover(blocks)
         // Same build in both slots is a calibration, even if a noisy
@@ -107,7 +113,8 @@ export function suiteReport(root) {
   // never disappear into a headline. All types of timing require valid data.
   const complete=eligible.length>0&&eligible.length===rows.length&&eligible.every(r=>r.status!=='control'&&!r.comparison.noisy)
   const ratio=complete?Math.exp(mean(opts.map(o=>mean(rows.filter(r=>r.site===o.site).map(r=>Math.log(r.comparison.ratio)))))):null
-  return {schema:manifest.schema,runId:manifest.runId,scorerId:manifest.scorerId,builds,root,counts,complete,ratio,launches,rows}
+  return {schema:manifest.schema,runId:manifest.runId,scorerId:manifest.scorerId,builds,root,counts,complete,ratio,
+    launches:isolate?launches.filter(l=>l.arm===isolate):launches,rows}
 }
 
 const fmt=n=>Number.isFinite(n)?Number(n.toFixed(2)):'—'

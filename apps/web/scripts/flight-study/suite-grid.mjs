@@ -138,7 +138,7 @@ export function readGrid(roots){
   }
   for(const g of groups){
     const root=sources.get(g.lane)
-    let result,fault
+    let result,fault,byBuild
     try{
       need(root,'Missing lane '+g.lane)
       const path=join(root,g.key)
@@ -151,14 +151,39 @@ export function readGrid(roots){
       ids.add(m.runId)
       const actual=suiteReport(path)
       need(actual.launches.every(l=>!l.buildId||l.buildId===builds[l.arm]),'Changed build in group')
+      byBuild=[...new Set(grid.arms)].map(arm=>availability(suiteReport(path,{isolate:arm}),arm,
+        grid.arms.filter(a=>a===arm).length*grid.rounds))
       result=actual
     }catch(e){
       fault=String(e.message).split('\n')[0].slice(0,180)
       result=missing(g,fault)
     }
-    pages.push({group:g.key,lane:g.lane,fault,result})
+    pages.push({group:g.key,lane:g.lane,fault,result,byBuild})
   }
   return {grid,builds,scorerId,reader:scorerIdentity(),pages}
+}
+
+// A broken reference launch must veto its whole comparison. The trial
+// still has a measurable failure rate and an absolute performance target.
+// Report every scheduled repeat or none. Do not compute an improvement
+// from these independent numbers, even if both arms completed.
+export function availability(score,arm,expected){
+  const {launches,rows}=score
+  const ok=launches.length===expected&&launches.every(l=>l.arm===arm&&!l.errors.length)
+  const cases=rows.map(r=>{
+    const metrics=ok&&r.status==='isolated'&&r.blocks.length===expected&&r.blocks.every(b=>
+      b.eligible&&b.arm===arm&&!b.errors.length&&b.costs?.n>0&&Number.isFinite(b.costs.fps)&&
+      b.costs.fps>0&&Number.isFinite(b.costs.p95)&&b.costs.p95>0&&
+      Number.isFinite(b.costs.max)&&b.costs.max>=b.costs.p95)
+    const repeats=metrics?r.blocks.map(({costs:c})=>({fps:c.fps,p95:c.p95,max:c.max,late:c.at30.fractionLate})):[]
+    return {id:r.id,pass:r.pass,status:metrics?'measured':ok?r.status==='isolated'?'invalid':r.status:'unavailable',repeats}
+  })
+  const complete=launches.filter(l=>!l.errors.length)
+  return {arm,expected,complete:complete.length,readyMs:complete.map(l=>l.ready),
+    failedContexts:launches.filter(l=>l.errors.some(e=>/context lost|context_lost_webgl/i.test(e))).length,
+    measured:cases.filter(x=>x.repeats.length).length,
+    at30:cases.filter(x=>x.repeats.length&&x.repeats.every(r=>r.p95<=1000/30&&r.max<=100)).length,
+    at60:cases.filter(x=>x.repeats.length&&x.repeats.every(r=>r.p95<=1000/60&&r.max<=100)).length,cases}
 }
 
 export function coverage(pages){
@@ -183,7 +208,8 @@ export function coverage(pages){
 
 export function publish(data,out){
   const {pages,grid,builds,reader,scorerId}=data
-  const report={grid,builds,reader,scorerId,coverage:coverage(pages)}
+  const report={grid,builds,reader,scorerId,coverage:coverage(pages),
+    availability:pages.map(({group,byBuild})=>({group,byBuild}))}
   const totals=report.coverage
   mkdirSync(out)
   save(out,'coverage',report)
@@ -195,6 +221,22 @@ export function publish(data,out){
     'These are submissions on fixed paths. A timing signal still needs repeated visual qualification and live controls. Jobs on different hosts are kept separate.','',
     '| Job | Lane | World and group | Cases | Launches | Withheld or failed |','|---:|---:|---|---:|---:|---:|']
   for(const [i,g] of totals.groups.entries())lines.push('| '+[i+1,g.lane,g.group,g.surveyed,g.launches,(g.counts.invalid??0)+(g.counts.review??0)].join(' | ')+' |')
+  for(const arm of new Set(grid.arms)){
+    const planned=grid.rounds*grid.arms.filter(a=>a===arm).length
+    const list=pages.map(p=>p.byBuild?.find(r=>r.arm===arm))
+    const sum=key=>list.reduce((n,x)=>n+(x?.[key]??0),0)
+    const times=values=>values.map(x=>x.toFixed(1)).join(' / ')||'—'
+    lines.push('','## '+arm+' alone · '+builds[arm].slice(0,12),'',
+      sum('complete')+' of '+planned*pages.length+' launches completed cleanly. '+sum('failedContexts')+' recorded graphics losses. '+
+      sum('measured')+' cases have every repeat ready. '+sum('at30')+' meet 30 Hz and '+sum('at60')+' meet 60 Hz.','',
+      'These figures describe this build alone. Only the paired screen can compare builds. Each group lists time to control for clean launches. A failed launch withholds every case in that group.','',
+      '| Group | Clean launches | Ready seconds | Measured cases | 30 Hz | 60 Hz |','|---|---:|---|---:|---:|---:|')
+    for(const [i,a] of list.entries())lines.push('| '+[pages[i].group,(a?.complete??0)+' / '+planned,
+      a?times(a.readyMs.map(n=>n/1000)):'—',a?.measured??0,a?.at30??0,a?.at60??0].join(' | ')+' |')
+    lines.push('','| Group | Case | Pass | FPS in order | p95 ms | Worst ms |','|---|---|---:|---|---|---|')
+    for(const [i,a] of list.entries())if(a)for(const c of a.cases)if(c.repeats.length)
+      lines.push('| '+[pages[i].group,c.id,c.pass+1,...['fps','p95','max'].map(k=>times(c.repeats.map(r=>r[k])))].join(' | ')+' |')
+  }
   if(reader!==scorerId)lines.push('','Scoring code differs from the recorded version. This is a historical reanalysis.')
   writeFileSync(join(out,'coverage.md'),lines.join('\n')+'\n')
   return report
