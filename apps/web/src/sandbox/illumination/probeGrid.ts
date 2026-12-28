@@ -1,4 +1,4 @@
-import { quads, tileIndices } from '../land/tile.ts'
+import { quads, tileIndices, tileLattice } from '../land/tile.ts'
 
 // The reflection is a 90-degree camera, usually 128 pixels wide. Keep
 // every survey vertex along seams (including skirts). Only thin interior
@@ -62,4 +62,53 @@ export function probeGrid(step:2|4|8) {
   out.set(data)
   out.set(skirt,data.length)
   return out
+}
+
+// A horizontal cube face clips a square tile along a diagonal. Coarse
+// grids have fans at the rim, so the full grid's quad cuts don't apply.
+// Cache a few conservative subsets per orientation, in the original
+// triangle order. The same index buffer serves all tiles and all views.
+export function probeRanges(offset: number) {
+  const lattice = tileLattice()
+  const grids = { 2: probeGrid(2), 4: probeGrid(4), 8: probeGrid(8) }
+  const bands = 6 // quarter-tile steps, then fall back to the whole grid
+  const size = grids[2].length + grids[4].length + grids[8].length
+  const data = new Uint16Array(offset + (1 + 4 * bands) * size)
+  let cursor = offset
+  function ranges(indices: Uint16Array) {
+    const whole = { start: cursor, count: indices.length }
+    data.set(indices, cursor)
+    cursor += indices.length
+    const cuts = []
+    const distance = new Uint8Array(lattice.length / 3)
+    for (let corner = 0; corner < 4; corner++) {
+      for (let i = 0; i < distance.length; i++) {
+        const x = lattice[3*i], z = lattice[3*i+2]
+        distance[i] = (corner & 1 ? quads - x : x) + (corner & 2 ? quads - z : z)
+      }
+      for (let band = 1; band <= bands; band++) {
+        const start = cursor, edge = band * quads / 4
+        for (let i = 0; i < indices.length; i += 3) {
+          const a = indices[i], b = indices[i+1], c = indices[i+2]
+          // Reject only if all three vertices lie beyond the same plane.
+          if (distance[a] > edge && distance[b] > edge && distance[c] > edge) continue
+          data[cursor++] = a
+          data[cursor++] = b
+          data[cursor++] = c
+        }
+        cuts.push({ start, count: cursor - start })
+      }
+    }
+    return { whole, cuts }
+  }
+  const sets = { 2: ranges(grids[2]), 4: ranges(grids[4]), 8: ranges(grids[8]) }
+  return {
+    indices: data.subarray(0, cursor),
+    select(stride: 2 | 4 | 8, positiveX: boolean, positiveZ: boolean, reach: number) {
+      const set = sets[stride]
+      const band = Math.max(1, Math.ceil(reach * 4))
+      const corner = (positiveX ? 1 : 0) + (positiveZ ? 2 : 0)
+      return band <= bands ? set.cuts[corner * bands + band - 1] : set.whole
+    },
+  }
 }

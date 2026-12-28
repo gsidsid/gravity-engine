@@ -11,8 +11,9 @@ import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
 import { GroundBounds } from '../land/bounds.ts'
 import { fall } from '../land/curve.ts'
-import { probeGrid, reflectedStride } from './probeGrid.ts'
+import { probeRanges, reflectedStride } from './probeGrid.ts'
 import { translated } from './bounds.ts'
+import { contactRange, contactRanges } from './contact.ts'
 
 const full = 6 * (quads * quads + 4 * quads)
 const band = (center: number) => Math.round(center / 6)
@@ -22,16 +23,7 @@ const band = (center: number) => Math.round(center / 6)
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
 function diagonals(engine: ThinEngine) {
   const source = tileIndices()
-  const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
-  const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
-  ordered.set(double, 2 * full)
-  ordered.set(quarter, 2 * full + double.length)
-  ordered.set(eighth, ordered.length - eighth.length)
-  const ranges = {
-    8: { start: ordered.length - eighth.length, count: eighth.length },
-    2: { start: 2 * full, count: double.length },
-    4: { start: 2 * full + double.length, count: quarter.length },
-  }
+  const { indices: ordered, select: ranges } = probeRanges(2 * full)
   const rank = new Uint8Array(full / 6)
   const bins = band(2 * quads) + 2
   const cuts = [new Uint16Array(bins), new Uint16Array(bins)]
@@ -61,7 +53,8 @@ function diagonals(engine: ThinEngine) {
 // Preserve the original bindings for full draws and shadow passes.
 function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
   const sub = mesh.subMeshes[0],
-    geometry = mesh.geometry!
+    geometry = mesh.geometry!,
+    position = mesh.getVertexBuffer('position')
   let vao: WebGLVertexArrayObject | undefined, program: Effect | undefined
   const binding = mesh.onBeforeDrawObservable.add(() => {
     if (!draw.count) return
@@ -79,12 +72,13 @@ function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
   const draw = {
     sub,
     geometry,
+    position,
     count: 0,
     start: 0,
     restore() {
       draw.count = 0
       sub.indexStart = 0
-      sub.indexCount = full
+      sub.indexCount = mesh.getTotalIndices()
     },
     dispose(lost = false) {
       if (draw.count) draw.restore()
@@ -101,6 +95,7 @@ export function tiles(scene: Scene, camera: Camera) {
     return
   const engine = driver
   let grid: ReturnType<typeof diagonals> | undefined
+  let contact: ReturnType<typeof contactRanges> | undefined
   const slots = new Map<AbstractMesh, ReturnType<typeof slot>>()
   const active: (ReturnType<typeof slot> | SubMesh | undefined)[] = []
   let used = 0
@@ -118,7 +113,9 @@ export function tiles(scene: Scene, camera: Camera) {
     for (const draw of slots.values()) draw.dispose(lost)
     slots.clear()
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
+    if (contact && !lost) engine._releaseBuffer(contact.buffer)
     grid = undefined
+    contact = undefined
   }
   function eligible(mesh: Mesh) {
     const sub = mesh.subMeshes?.[0]
@@ -162,7 +159,8 @@ export function tiles(scene: Scene, camera: Camera) {
   }
   function submit(mesh:Mesh, sub:SubMesh, buffer:DataBuffer, start:number, count:number) {
     let draw = slots.get(mesh)
-    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry) {
+    if (!draw || draw.sub !== sub || draw.geometry !== mesh.geometry ||
+        draw.position !== mesh.getVertexBuffer('position')) {
       draw?.dispose()
       draw = slot(engine, mesh, buffer)
       slots.set(mesh, draw)
@@ -206,11 +204,28 @@ export function tiles(scene: Scene, camera: Camera) {
   return {
     draw(source: AbstractMesh, face: number, origin: Vector3, pixels = 0) {
       const mesh = source as Mesh
+      if (mesh.name === 'Contact surface') {
+        if (contactRange(mesh, face, origin)) {
+          contact ??= contactRanges(engine)
+          const { start, count } = contact.ranges[face]
+          submit(mesh, mesh.subMeshes[0], contact.buffer, start, count)
+        }
+        return true
+      }
       if (!eligible(mesh)) return true
       const info = mesh.getBoundingInfo()
       const { centerWorld: c, extendSize: half, minimumWorld:a, maximumWorld:b } = info.boundingBox
       const width = half.x * 2
       if (!(width > 0) || half.z !== half.x) return true
+      const x = c.x - origin.x, z = c.z - origin.z
+      // A horizontal face needs forward >= |side|. Clip against the
+      // nearer seam only. Curvature and elevation move vertices in Y.
+      const positiveX = face < 2 ? face === 0 : x <= 0
+      const positiveZ = face < 2 ? z <= 0 : face === 5
+      const distance = (positiveX ? x : -x) + (positiveZ ? z : -z) + 1 // one metre of overlap
+      const vertical = face === 2 || face === 3
+      if (!vertical && distance < -width) return false
+      const reach = vertical ? 2 : 1 + distance / width
       // Do not change any camera, shadow, excavated or arbitrary mesh.
       // Measure cube depth to the nearest possible part of this tile,
       // including terrain curvature, its skirt and the contact depression.
@@ -233,21 +248,20 @@ export function tiles(scene: Scene, camera: Camera) {
         const stride=reflectedStride(pixels,width,nearest,b.y-floor,stable,fall(1))
         if (stride!==1) {
           grid ??= diagonals(engine)
-          const {start,count}=grid.ranges[stride]
+          // The shore shader can move a vertex farther down a ray from
+          // the active camera. Its origin may differ from this cube's.
+          // Require both signed distances to reject the same triangle.
+          const eye = scene.activeCamera?.globalPosition
+          const eyeReach = eye && !vertical ? 1 + (
+            (positiveX ? c.x - eye.x : eye.x - c.x) +
+            (positiveZ ? c.z - eye.z : eye.z - c.z) + 1
+          ) / width : 2
+          const {start,count}=grid.ranges(stride,positiveX,positiveZ,Math.max(reach,eyeReach))
           submit(mesh,mesh.subMeshes[0],grid.buffer,start,count)
           return true
         }
       }
-      if (face === 2 || face === 3) return true
-      const x = c.x - origin.x,
-        z = c.z - origin.z
-      // A horizontal face needs forward >= |side|. Clip against the
-      // nearer seam only. Curvature and elevation move vertices in Y.
-      const positiveX = face < 2 ? face === 0 : x <= 0
-      const positiveZ = face < 2 ? z <= 0 : face === 5
-      const distance = (positiveX ? x : -x) + (positiveZ ? z : -z) + 1 // one metre of overlap
-      if (distance < -width) return false
-      select(mesh, positiveX, positiveZ, 1 + distance / width)
+      if (!vertical) select(mesh, positiveX, positiveZ, reach)
       return true
     },
     restore,

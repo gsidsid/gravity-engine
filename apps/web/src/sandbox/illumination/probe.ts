@@ -141,7 +141,8 @@ export function capture(
     const pixels = target.getSize?.().width ?? 0
     let n = 0
     for (const mesh of bucket) {
-      if (streamed && mesh.name.startsWith('Ground ') && !streamed.draw(mesh, face, origin, pixels)) continue
+      if (streamed && (mesh.name.startsWith('Ground ') || mesh.name === 'Contact surface') &&
+          !streamed.draw(mesh, face, origin, pixels)) continue
       const visible = land && mesh === lastGround ? land.draw(face, origin) : prefix.draw(mesh, clip)
       if (visible) bucket[n++] = mesh
     }
