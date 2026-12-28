@@ -1,3 +1,4 @@
+import { platformTrail } from '../transfers/trailMarks'
 import { type Yard, ink, rib, zinc } from '../../urban/admiralty/works'
 import { label } from '../../port/legends'
 import { cast, pad } from '../fabric/armour'
@@ -45,6 +46,7 @@ export function island(d:Yard){
       box(j>0?d.light:d.fire,a,3.192,j*2.671,3.17,.148,.162)
     }
   }
+  platformTrail(d.g,true)
   waiting(d)
   canopy(d)
   for(const x of [14,64,114]){

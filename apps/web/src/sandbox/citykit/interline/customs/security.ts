@@ -1,6 +1,5 @@
 import { type Yard, ink, rib, zinc } from '../../../urban/admiralty/works'
-import { inscription } from '../../../urban/estates/front'
-import { pad, slab, cast, weld, recess, beacon, lamp } from '../../fabric/armour'
+import { pad, slab, cast, weld, recess, beacon, lamp, intake } from '../../fabric/armour'
 import { inland, returnWall } from '../../harbours/reveal'
 import { hands, rim, steel, ochre } from '../section'
 import { gatepost, booth, saddle } from './booths'
@@ -58,8 +57,10 @@ function watch(d:Yard){
       r.box(weld,x,15.46,5.603,.371,4.317,.548,mid?.071:0)
       if(mid)r.box(steel,x,15.358,5.898,.163,3.966,.153,.033)
     }
-    slab(r,[0,15.437,8.736,4.611,.614],5.411,6.328,cast,.169)
-    inscription(r.g,'PORT',[0,15.661,6.318],7.371,2.132,d.fire,true,true,.074)
+    // The pressure return occupies the blind corner over the median.
+    // The station name sits on the free half of the outer gantry.
+    slab(r,[0,15.437,4.013,4.611,.614],5.411,6.328,cast,.169)
+    intake(r,0,15.518,6.326,3.109,3.011,6)
     box(rib,0,8.918,8.127*s,3.492,.988,10.043,.147)
     for(const a of hands){
       const v=7.2*s+a*2.7
@@ -157,7 +158,7 @@ export function security(d:Yard){
     booth(d,s,0,true)
     splitter(d,s,true)
     shutter(d,s)
-    heading(d,s,true,13.746)
+    heading(d,s,true)
     refuge(d,s)
   }
   if(d.ice)lock(d)

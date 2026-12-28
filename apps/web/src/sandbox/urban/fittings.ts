@@ -1,4 +1,5 @@
 import { entrance } from '../citykit/transfers'
+import { pedestrianTrail } from '../citykit/transfers/trail'
 import { bookRepair, repairStock } from '../citykit/kerbs/closure'
 import { boardingFixtures } from '../citykit/harbours/localair/locations'
 import { streetEntrance } from '../citykit/mobility/interchanges'
@@ -598,6 +599,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
       streets.part('street outline ' + key, (g) => silhouette(g, theme, key)),
     )
   }
+  const trail = pedestrianTrail(streets, city, theme)
   function visit(i: number, eye: Eye) {
     const ward = city.wards[i]
     let seats = catalogue.get(i)
@@ -606,6 +608,7 @@ export function furnishings(streets: Streets, city: Capital, theme: PortTheme) {
       catalogue.set(i, seats)
       if (catalogue.size > 176) catalogue.delete(catalogue.keys().next().value!)
     }
+    trail(i, eye, seats)
     const [x, z, , , y, , c, s] = ward
     for (const seat of seats) {
       const p = seat.piece

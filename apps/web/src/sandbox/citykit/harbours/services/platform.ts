@@ -1,3 +1,4 @@
+import { platformTrail } from '../../transfers/trailMarks'
 import type { V } from '../../../vessel/geometry'
 import { type Yard, ink, rib, sides, zinc, up } from '../../../urban/admiralty/works'
 import { legend, slab, weld } from '../../fabric/armour'
@@ -51,6 +52,7 @@ function platform(d:Yard,p:Stop,s:number) {
   const {x,y,z,base,seat,edge}=p
   const at=(u:number)=>z+s*u
   const a=x+centre
+  if(s===1)platformTrail(d.g,false,x,y,z)
   const broom= d.ice?trace:d.dry?basalt:d.spine
   box(d.hull,a,y+(base+sill)/2,at((lip+shoulder)/2),run,sill-base,shoulder-lip)
   // Set the lower bearing back from the edge of the old track slab.

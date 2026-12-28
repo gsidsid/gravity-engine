@@ -1,12 +1,12 @@
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { formedTube } from '../../../port/metalwork'
 import { type Car, sides, iron, alloy, steel, seal } from '../../../urban/fleet/schedule'
-import { amber, copper, end, flank, front, grit, hydraulic, insert, pin, rivet, shell, top, vent } from './form'
+import { amber, copper, end, flank, front, grit, hydraulic, insert, oil, pin, rivet, shell, top, vent } from './form'
 
 // Two independent cheek forgings lead a kingpin into the central
 // recess. A shouldered locking pin turns below the skid surfaces.
 function hitch(b:Car) {
-  const {t,mid}=b
+  const {t,mid,fine}=b
   const z=-1.57
   shell(b,iron,[
     [-2.458,.56,.906,1.068,.056,.035],
@@ -33,7 +33,39 @@ function hitch(b:Car) {
       for(const d of [-.061,.082])pin(b,[s*.544,1.411,z+d],top,.024)
     }
   }
-  if(mid)t.box(iron,[0,1.327,z+.391],[.214,.103,.189],.018)
+  if(!mid)return
+  t.box(iron,[0,1.327,z+.391],[.214,.103,.189],.018)
+  // Open throat of the fifth wheel. A replaceable horseshoe in
+  // hard steel surrounds the pin but leaves the approach from -Z clear.
+  const shoe=(profile:[number,number][],start:number,end:number)=>{
+    t.turn(hydraulic,[0,0,z],[...profile,profile[0]],fine?24:12,[Y,Z,X],start,end)
+    for(const q of sides) {
+      const a=q>0?end:start
+      t.face(profile.map(([y,r])=>[r*Math.sin(a),y,z+r*Math.cos(a)]),grit,
+        [q*Math.cos(a),0,-q*Math.sin(a)])
+    }
+  }
+  shoe([[1.305,.168],[1.379,.168],[1.393,.151],[1.393,.107],
+    [1.363,.089],[1.301,.095]],-2.16,2.16)
+  for(const s of sides) {
+    t.beam(iron,[s*.116,1.376,z-.096],[s*.242,1.325,z-.535],.045,.041,.006)
+    // Lines of lubricant on the sliding cheeks join the replaceable
+    // semicircular rub plates over the heavy slew bearing.
+    shoe([[1.401,.454],[1.416,.446],[1.416,.279],[1.402,.271]],
+      s*1.397-.893,s*1.397+.893)
+    t.pipe(hydraulic,[s*.587,1.279,z],[s*.812,1.279,z],.061,mid?12:8)
+    t.pipe(rivet,[s*.789,1.279,z],[s*.827,1.279,z],.039,6)
+    if(!fine)continue
+    for(const d of [.021,.244,.451]){
+      t.beam(oil,[s*.274,1.414,z+d*.59-.137],[s*.489,1.411,z+d-.211],.008,.014)
+    }
+    // Fore-aft arrest rack, individual dogs engage the hitch carriage.
+    t.box(hydraulic,[s*.471,1.143,z],[.095,.062,1.204],.008)
+    for(let j=-3;j<=3;j++)
+      t.box(steel,[s*.467,1.174,z+j*.156],[.135,.041,.083],.006)
+    t.beam(steel,[s*.328,1.257,z-.217],[s*.766,1.261,z-.367],.034,.042,.007)
+    t.pipe(amber,[s*.732,1.261,z-.356],[s*.848,1.261,z-.396],.039,10)
+  }
 }
 
 // A raised auxiliary engine beside the operator cell leaves an actual
@@ -78,7 +110,21 @@ function lines(b:Car){
     t.beam(iron,[x,.892,.303],[x,1.091,-.161],.084,.11)
     formedTube(t,s>0?amber:seal,path,.039,.093,mid?12:7)
     t.pipe(copper,[x,1.157,-.118],[x,1.267,-.118],.063,mid?14:8)
-    if(mid)for(let i=0;i<5;i++){
+    if(!mid)continue
+    // Coupler covers at the rear of a sprung connection rack. A
+    // spare electric lead returns to the bulkhead below each air hose.
+    t.box(grit,[x,1.203,.529],[.193,.245,.101],.022)
+    t.pipe(rivet,[x,1.209,.509],[x,1.209,.427],.057,14)
+    t.pipe(oil,[x,1.209,.435],[x,1.209,.391],.043,14)
+    formedTube(t,seal,[[x,1.209,.402],[s*.299,1.209,.321],
+      [s*.174,1.295,.26],[s*.174,1.342,-.036],
+      [s*.229,1.296,-.123],[s*.231,1.159,-.124]],.021,.044,9)
+    if(fine) {
+      t.pipe(hydraulic,[x,1.076,-.171],[x,1.076,-.248],.07,14)
+      t.pipe(s<0?amber:copper,[x,1.076,-.227],[x,1.076,-.274],.044,10)
+      t.box(iron,[s*.342,1.139,-.231],[.11,.036,.097],.006)
+    }
+    for(let i=0;i<5;i++){
       const z=.117+i*.046
       t.pipe(iron,[s*.451,1.508,z],[s*.451,1.508,z+.016],.044,fine?12:8)
     }
@@ -110,6 +156,10 @@ export function tractor(b:Car){
         insert(b,steel,[s*1.113,.608,z],f,.062,.307,.012,.038,.005)
         if(fine)for(const u of sides)pin(b,[s*1.113,.608+.109*u,z],f,.012)
       }
+      insert(b,oil,[s*1.116,.644,.414],f,.389,.186,.027,.03,.008)
+      insert(b,b.accent,[s*1.123,.656,.417],f,.34,.139,.022,.018,.006)
+      for(const z of [.298,.537])pin(b,[s*1.123,.675,z],f,.015)
+      insert(b,amber,[s*1.119,.662,.804],f,.082,.151,.016,.047,.007)
       for(const z of [-2.233,-1.013]){
         t.box(iron,[s*.894,1.052,z],[.213,.051,.321],.011)
         t.box(b.livery,[s*.92,1.079,z],[.104,.019,.229])

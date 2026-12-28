@@ -1,6 +1,6 @@
 import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
-import { black, casting, cheek, edge, hem, orange, panel, rubber } from './die'
+import { black, casting, cheek, edge, orange, panel, rubber } from './die'
 import { type Frame, rib } from './monocoque'
 
 // The metal seam returns over the rolled shoulder and terminates at
@@ -18,8 +18,9 @@ export function doorPress(b:Car,f:Frame,s:number) {
     const dz=i===0?-.086:i===2?.07:0
     const [,,,w,h]=rib(f,z+dz)
     const [,,,x,v,u,k]=rib(f,p)
-    hem(b,seal,[at(wagon?.932:.919,y,z),at(w+.002,h-.026,z+dz),
-      at(x+.003,v,p),at(x-.019,v+.024,p),at(u,k+.002,p)],.010,.012)
+    const lip=[at(wagon?.932:.919,y,z),at(w+.002,h-.026,z+dz),
+      at(x+.003,v,p),at(x-.019,v+.024,p),at(u,k+.002,p)]
+    for(let j=1;j<lip.length;j++)t.beam(seal,lip[j-1],lip[j],.01,.012,.0016)
   }
   for(let j=0;j<2;j++){
     const l=feet[j],r=feet[j+1]

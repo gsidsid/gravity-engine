@@ -87,7 +87,7 @@ export function toll(d:Yard){
     splitter(d,s,false)
     if(d.dry)separators(d,s)
     else if(!d.ice)openFrame(d,s)
-    heading(d,s,false,7.495)
+    heading(d,s,false)
     const x=6.942*s
     pad(d,x,0,2.693,2.111,1.646,11.832,.37,d.service,.204)
     pad(d,x,0,3.342,31.414,9.351,11.631,.513,d.lip,.228)

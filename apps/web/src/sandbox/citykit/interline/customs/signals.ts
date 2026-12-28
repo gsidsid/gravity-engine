@@ -6,6 +6,7 @@ import { slab, cast, recess, weld, pad } from '../../fabric/armour'
 import { returnWall } from '../../harbours/reveal'
 import { cartridge } from '../../roadlights/heads'
 import { hands, steel } from '../section'
+import { carrier } from './racks'
 
 const led=metal.optic(0xb7e4d8),amber=metal.optic(0xedab54)
 const olive=metal.enamel(0x233e3e),blue=metal.enamel(0x1d303d)
@@ -14,8 +15,8 @@ const tungsten=metal.turned(0x9a8b73)
 
 // One double-depth reading per direction, with the arrows centred on
 // the actual axle paths. ReturnWall orients the glyphs into traffic.
-export function heading(d:Yard,s:-1|1,check:boolean,x:number){
-  const r=returnWall(d,-x*s,7.2*s,s<0?1:-1)
+export function heading(d:Yard,s:-1|1,check:boolean){
+  const r=carrier(d,s,check)
   const {box,mid,fine}=r
   const label=check?s<0?'SECURITY':'DEPART':'TOLL'
   slab(r,[0,11.246,13.801,4.171,[.343,.43,.732,.337]],-.883,.434,cast,.172)

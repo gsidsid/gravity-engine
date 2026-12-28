@@ -70,6 +70,22 @@ function cab(b:Car) {
     t.box(black,[s*1.013,1.806,2.107],[.132,.164,.211],.039)
     t.pipe(obsidian,[s*1.016,1.803,2.033],[s*1.016,1.803,1.993],.044,12)
   }
+  if(mid) {
+    // A drainage trough and defogging duct occupy the space between
+    // the wiper spindles and nose. Each side has its own removable end.
+    casting(b,1,black,[[.411,1.669,.949,.095,.037],[.254,1.751,.949,.068,.026],
+      [.171,1.663,.923,.045,.018]])
+    for(const s of sides) {
+      t.beam(edge,[s*.066,.934,2.723],[s*.768,.934,2.723],.013,.017)
+      if(!fine)continue
+      t.box(panel,[s*.854,2.045,2.131],[.102,.118,.136],.018)
+      t.box(orange,[s*.891,2.049,2.165],[.048,.036,.061],.009)
+      for(let j=0;j<5;j++) {
+        const x=s*(.111+j*.144)
+        t.beam(iron,[x,.979,2.588],[x+s*.044,.966,2.656],.038,.023,.005)
+      }
+    }
+  }
   // Destination blind, with a dedicated rain visor proud of the glass.
   t.box(iron,[0,2.103,2.127],[1.403,.223,.174],mid?.031:0)
   t.box(black,[0,2.106,2.219],[1.32,.163,.055],mid?.017:0)
@@ -118,10 +134,35 @@ function sliding(b:Car,s:number) {
     cheek(b,s,1.067,b.ink,[[q*.031,.269],[q*.717,.269],[q*.812,.364],
       [q*.812,.916],[q*.031,.916]],.048,.009)
     hem(b,iron,[pos(.821,.296,.064),pos(.821,.939,.064),pos(.845,2.246,.149)],.058,.067)
-    t.box(black,pos(.453,.635,.046),[.037,.353,.529],.012)
+    // Formed, replaceable kick shoes with a separate leading pinch
+    // strip. The two leaves meet on the rubber centre stile.
+    cheek(b,s,1.081,iron,[[q*.082,.409],[q*.136,.355],[q*.654,.355],
+      [q*.757,.458],[q*.757,.533],[q*.716,.574],[q*.082,.574]],.043,.009)
     if(mid) {
-      t.box(obsidian,pos(.453,.636,.029),[.029,.318,.489],.011)
+      cheek(b,s,1.09,panel,[[q*.123,.43],[q*.157,.396],[q*.646,.396],
+        [q*.704,.454],[q*.704,.531],[q*.123,.531]],.024,.008)
+      t.beam(edge,pos(.138,.544,.027),pos(.705,.544,.027),.019,.013)
       t.box(steel,pos(.441,.351,.038),[.016,.021,.607])
+      // Tangential roller shoes run behind the pressure seal under the
+      // header. Passengers can see both the warning edge and call reader.
+      t.beam(orange,pos(.054,.311,.041),pos(.054,.847,.041),.016,.013)
+      t.box(black,pos(.729,.748,.051),[.046,.216,.136],.013)
+      t.box(iron,pos(.151,.767,.038),[.05,.222,.134],.016)
+      t.box(obsidian,pos(.151,.802,.012),[.012,.103,.11],.004)
+      t.box(cool,pos(.15,.725,.014),[.015,.012,.069])
+      t.box(panel,pos(.473,2.299,.046),[.047,.094,.484],.016)
+      if(fine) {
+        for(const z of [.304,.648]) {
+          t.pipe(black,pos(z,2.31,.056),pos(z,2.31,.018),.029,12)
+          t.pipe(edge,pos(z,2.31,.023),pos(z,2.31,.012),.012,6)
+        }
+        for(let j=0;j<3;j++){
+          const z=.221+j*.147
+          t.beam(iron,pos(z,.426,.022),pos(z+.038,.503,.022),.027,.012,.003)
+        }
+        t.box(black,pos(.496,.79,.047),[.028,.078,.189],.007)
+        t.box(b.livery,pos(.498,.792,.033),[.008,.034,.128])
+      }
       t.pipe(iron,pos(.724,.746,.072),pos(.724,.746,.016),.054,14)
       t.pipe(orange,pos(.724,.746,.021),pos(.724,.746,.009),.032,14)
       t.beam(edge,pos(.062,.959,.095),pos(.062,1.923,.14),.041,.039)
@@ -132,7 +173,8 @@ function sliding(b:Car,s:number) {
   if(mid) {
     t.box(black,[x(.044),.595,0],[.049,.683,.069],.014)
     t.box(iron,[x(.113),2.272,0],[.142,.126,2.088],.023)
-    t.box(white,[x(.048),2.249,0],[.029,.031,1.749],.009)
+    t.box(white,[x(.048),2.232,0],[.029,.024,1.749],.009)
+    t.beam(black,[x(.043),2.203,-.912],[x(.043),2.203,.912],.029,.028,.006)
     if(fine) for(let i=-5;i<=5;i++)
       t.box(black,[x(.007),.221,.143*i],[.013,.031,.093])
   }
@@ -156,6 +198,15 @@ function roof(b:Car) {
         t.box(iron,[u,2.591,z-.254+j*.123],[.335,.018,.048])
     }
     if(!mid)continue
+    for(const q of sides) {
+      const x=q*.704
+      t.box(black,[x,2.42,z],[.059,.133,.98],.018)
+      const rows=fine?6:3
+      for(let j=0;j<rows;j++) {
+        const u=z-.373+j*.746/(rows-1)
+        t.beam(steel,[x+q*.019,2.378,u],[x+q*.036,2.461,u+.047],.044,.022,.004)
+      }
+    }
     hem(b,edge,[[s*.787,2.311,-1.709],[s*.813,2.419,-1.573],[s*.813,2.419,1.509],[s*.78,2.297,1.63]],.053,.066)
     if(fine) for(const z of [-1.273,-.237,.338,1.238])
       t.box(ceramic,[s*.808,2.386,z],[.089,.143,.092],.018)
