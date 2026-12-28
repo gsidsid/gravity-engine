@@ -793,6 +793,9 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(e.code==='F2'&&!e.repeat&&panel!=='ports'){
      e.preventDefault();cinema(false);popup('world');return
    }
+   // The window listener bypasses the inert HUD. Match its lock through
+   // device loss and the replacement scene, keeping World and keyup live.
+   if(!loaded.current||!ready||error)return
    if(e.key!=='Escape'&&e.target instanceof HTMLElement&&
       (e.target.isContentEditable||e.target.matches('textarea, select, input:not([type=range])')))return
    if(e.code==='Space'&&!(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')))e.preventDefault()

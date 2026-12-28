@@ -55,7 +55,14 @@ if (process.argv.includes('--gpu'))
       await page.waitForSelector('main[data-status=Paused] .hud[inert]')
       assert.equal(await restart.count(), 0)
       const held = await data()
-      if (!paused) {
+      if (paused) {
+        await page.keyboard.press('a')
+        await page.keyboard.press('z')
+        await page.keyboard.press('c')
+        const locked = await data()
+        assert.equal(locked.throttle, held.throttle)
+        assert.equal(locked.camera, held.camera)
+      } else {
         await restart.waitFor({ timeout: 18_000 })
         assert.equal((await data()).clock, held.clock)
       }
@@ -67,6 +74,8 @@ if (process.argv.includes('--gpu'))
       assert.equal(await restart.count(), 0)
       assert.equal((await data()).mission, held.mission)
       if (paused) {
+        assert.equal((await data()).throttle, held.throttle)
+        assert.equal((await data()).camera, held.camera)
         assert.equal((await data()).status, 'Paused')
         assert.equal((await data()).clock, held.clock)
         await page.keyboard.press('p')
