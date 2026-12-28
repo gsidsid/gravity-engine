@@ -1,0 +1,393 @@
+// Node 24. Retain the measured frame rate. A correction is diagnostic,
+// requires a separate placebo campaign and cannot change a timing verdict.
+// node scripts/flight-study/suite-workload.mjs DIR [--control AAAA] --out NEW
+// or ... --live A1 B1 B2 A2 --out NEW
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {parseArgs,isDeepStrictEqual as same} from 'node:util'
+import {pathToFileURL} from 'node:url'
+import {suiteReport} from './suite-report.mjs'
+import {scorerIdentity} from './suite-identity.mjs'
+import {version} from './suite-capacity.mjs'
+import {median,mean} from './suite-score.mjs'
+
+const need=(v,m)=>{if(!v)throw Error(m)}
+const read=(dir,key)=>JSON.parse(readFileSync(join(dir,key+'.json'),'utf8'))
+const finite=Number.isFinite
+const positive=x=>finite(x)&&x>0
+const fmt=(v,d=2)=>finite(v)?v.toFixed(d):'—'
+const ratio=(a,b)=>Math.max(a,b)/Math.min(a,b)
+const span=a=>[Math.min(...a),Math.max(...a)]
+const pct=x=>finite(x)?fmt(x*100,1)+'%':'—'
+const geo=a=>Math.exp(mean(a.map(x=>Math.log(x))))
+const high=x=>Math.max(...x)
+const needsCPU='Uncalibrated or invalid CPU reference'
+
+// Use deltas only for matching, visible process identities. A measurement
+// narrower than a sample gets its overlap weight, never an invented value
+// for a missing counter. Integrated process times can exceed a frame's wall
+// time because many threads and cores contribute. Not a GPU time estimate.
+export function observed(watch,from,to,n){
+  if(!watch?.samples?.length||!positive(to-from)||!positive(n))return null
+  let covered=0,runner=0,outside=0,checked=0,knownBusy=0,knownMs=0,turnover=0,border=0,quality=true
+  let last=-Infinity
+  for(const s of watch.samples){
+    const {fromEpochMs:a,toEpochMs:b,elapsedMs:dt,runnerCpuMs:r,externalCpuMs:e,system,coverage:c}=s
+    if(!finite(a)||!finite(b)||!positive(b-a)||a<last||!positive(dt)||Math.abs(b-a-dt)>Math.max(8,.03*dt))return null
+    last=b
+    const overlap=Math.min(to,b)-Math.max(from,a)
+    if(overlap<=0)continue
+    const weight=overlap/(b-a)
+    if(weight<1)border+=overlap
+    const total=system?.busyMs+system?.idleMs
+    if(positive(system?.cpus)&&finite(total)&&system.busyMs>=0&&system.idleMs>=0&&
+        Math.abs(total/(dt*system.cpus)-1)<=.25){
+      knownMs+=overlap
+      knownBusy+=system.busyMs*weight
+    }
+    if(!finite(r)||r<0||!finite(e)||e<0||!c||c.runner<2||!c.external||
+       !c.rootSeen?.every(Boolean)||!positive(c.quantumMs)||c.quantumMs>20||
+       c.resets||c.malformed?.some(Boolean)||s.warnings?.some(Boolean)||high(s.probeMs??[])>.25*dt){
+      quality=false;continue
+    }
+    turnover+=c.joins+c.exits+c.reparents+c.unassigned
+    checked++
+    covered+=overlap
+    runner+=r*weight
+    outside+=e*weight
+  }
+  const partial=covered/(to-from)<.95||!quality
+  return {checked,partial,coverage:covered/(to-from),boundaryFraction:border/(to-from),turnover,
+    sampleCores:covered?{runner:runner/covered,other:outside/covered}:null,
+    busyCores:knownMs>=.95*(to-from)?knownBusy/knownMs:null,
+    runnerCores:partial?null:runner/covered,otherCores:partial?null:outside/covered,
+    processMsPerFrame:partial?null:runner/n}
+}
+
+function anchor(x,n){
+  const p=x?.points
+  if(!Array.isArray(p)||p.length!==7||!p.every(q=>positive(q.wallMs)&&positive(q.threadMs))||
+      !positive(x.rate)||!positive(x.scheduledRate)||x.cores!==n||!positive(x.schedulingRatio)||
+      !positive(x.ms)||x.end<x.start||Math.abs(x.end-x.start-x.ms)>15)return null
+  const sorted=p.map(q=>q.wallMs).toSorted((a,b)=>a-b)
+  if(Math.abs(x.rate*mean(sorted.slice(1,-1))-1000)>1e-3)return null
+  const v=x.available
+  if(!v||!finite(v.busyFraction)||v.busyFraction<0||v.busyFraction>1||
+     Math.abs(v.otherCores/n-v.busyFraction)>1e-5||!finite(v.otherCores)||!positive(v.coverage))return null
+  return {busy:v.busyFraction,rate:x.rate,scheduledRate:x.scheduledRate,scheduling:x.schedulingRatio}
+}
+export function browserSignal(v,checksum,renderer){
+  if(v?.status!=='ok'||v.closeIssue||v.cpu?.checksum!==checksum||v.cpu?.status!=='ok'||
+      v.gpu?.status!=='ok'||!renderer||v.gpu.renderer!==renderer||
+      v.cpu.visibility!=='visible'||v.gpu.visibility!=='visible'||v.version!=='browser-v1')return null
+  const points=v.cpu.points,g=v.gpu
+  if(!Array.isArray(points)||points.length!==7||!points.every(p=>positive(p.wallMs))||
+     !Array.isArray(g.points)||g.width!==640||g.height!==384||g.passes!==8||g.rounds!==48||g.grid!==128)return null
+  const ref={cpu:median(points.map(p=>p.wallMs))}
+  for(const kind of ['light','fragment','vertex']){
+    const subset=g.points.filter(p=>p.kind===kind)
+    if(subset.length!==6||!subset.every(p=>positive(p.wallMs)&&!p.error&&!p.actual))return null
+    ref[kind]=median(subset.map(p=>p.wallMs))
+  }
+  return ref
+}
+export function capture(x,host,from,to,n,renderer){
+  const cores=host.cpus??host.cores
+  need(x?.version===version&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
+    x.scorerId===host.scorerId&&x.entry===(host.started??host.startedAt)&&!x.issue&&positive(cores),needsCPU)
+  const before=anchor(x.before,cores),after=anchor(x.after,cores)
+  need(before&&after&&x.before.checksum===x.after.checksum&&same(x.before,x.attempts?.at(-1))&&
+    x.entry<=x.before.start&&x.before.end<=x.begin&&x.begin<=from+2&&from<to&&to<=x.end+2&&x.end<=x.after.start,needsCPU)
+  const during=observed(x.watch,from,to,n)
+  return {node:x.node,cores,checksum:x.before.checksum,retries:x.attempts.length-1,
+    before,after,during,waitMs:x.begin-x.entry,durationMs:to-from,
+    drift:ratio(before.rate,after.rate)-1,loadShift:Math.abs(before.busy-after.busy),
+    overhead:x.watch?.overhead,reference:browserSignal(x.reference,x.before.checksum,renderer),
+    referenceStatus:x.reference?.status??'absent'}
+}
+
+// Predeclare both predictors. Positive means more load. Never fit against
+// the build difference, game CPU consumption or concurrent frame times.
+// Negative responses can arise from a scheduler putting the independent
+// probe on an efficiency core. They are not evidence for a correction.
+const predictors={
+  baseline:{x:v=>v.before.busy,minSpan:.08,limit:3},
+  probe:{x:v=>Math.log(1000/v.before.rate),minSpan:Math.log(1.08),limit:1}
+}
+function fit(rows,predictor){
+  const {x,minSpan,limit}=predictors[predictor]
+  const input=rows.map(r=>x(r.load))
+  const [lo,hi]=span(input)
+  if(!input.every(finite)||hi-lo<minSpan)return null
+  const slopes=[]
+  for(let i=0;i<rows.length;i++)for(let j=0;j<i;j++){
+    const dx=input[i]-input[j]
+    if(Math.abs(dx)<minSpan/2)continue
+    slopes.push(Math.log(rows[i].ms/rows[j].ms)/dx)
+  }
+  if(slopes.length<4)return null
+  const beta=Math.min(limit,Math.max(0,median(slopes)))
+  if(!(beta>0))return null
+  return {predictor,beta,center:median(input),lo,hi}
+}
+function adjust(row,model,inside=true){
+  const x=predictors[model.predictor].x(row.load)
+  if(inside&&(x<model.lo-1e-8||x>model.hi+1e-8))return null
+  return row.ms*Math.exp(model.beta*(model.center-x))
+}
+const errors=values=>values.flatMap((t,i)=>i%2?[Math.abs(Math.log(t/values[i-1]))]:[])
+const spread=list=>({medianGap:Math.expm1(median(list)),worstGap:Math.expm1(high(list))})
+
+// Whole quartets stay together. Predict each untouched quartet with models
+// trained on all the other quartets. Nothing can earn a promotion here.
+export function calibrateModel(rows){
+  if(rows.length<12||rows.length%4||new Set(rows.map(r=>r.key)).size!==rows.length||
+      rows.some(r=>!r.load||!positive(r.ms))||new Set(rows.map(r=>r.buildId)).size!==1)
+    return {reason:'Need at least three complete independent rounds of one build'}
+  const values=rows.map(r=>r.ms)
+  const raw=errors(values)
+  const naive=errors(rows.map(r=>r.ms*r.load.before.rate))
+  const results=[]
+  for(const key of Object.keys(predictors)){
+    const train=fit(rows,key)
+    const corrected=[],folds=[]
+    for(let start=0;start<rows.length;start+=4){
+      const fold=fit(rows.filter((_,i)=>i<start||i>=start+4),key)
+      if(!fold)break
+      const test=rows.slice(start,start+4)
+      // Keep extrapolation in the test error, forbid it on actual A/B data.
+      const err=errors(test.map(r=>adjust(r,fold,false)))
+      folds.push({start,beta:fold.beta,before:raw.slice(start/2,start/2+2),after:err})
+      corrected.push(...err)
+    }
+    const complete=train&&corrected.length===raw.length
+    const pass=!!complete&&median(corrected)<.8*median(raw)&&high(corrected)<=high(raw)&&
+      folds.every(f=>mean(f.after)<=mean(f.before))&&corrected.every((v,i)=>v<=raw[i]+Math.log(1.02))
+    results.push({key,model:train,folds,pass,heldOut:complete?spread(corrected):null})
+  }
+  const result=results.find(t=>t.pass)
+  return {raw:spread(raw),naive:spread(naive),results,model:result?.model??null,
+    reason:result?'Passed held-out control rule':'No predictor reliably reduced held-out error'}
+}
+
+// The primary normalized number uses each adjacent reference as 100. Equal
+// weight per order avoids bias from a slow machine contributing more seconds.
+// Keep the distribution of launch loads and every failed case in the report.
+export function compareLoads(rows,calibration=null){
+  const pairs=[]
+  for(let i=0;i<rows.length;i+=2){
+    const group=rows.slice(i,i+2)
+    const a=group.find(x=>x.arm==='A'),b=group.find(x=>x.arm==='B')
+    need(a&&b&&positive(a.ms)&&positive(b.ms),'Missing ordered pair')
+    const x=a.load,y=b.load
+    const delta=(f)=>x&&y?f(y)-f(x):null
+    const before=delta(v=>v.before.busy),after=delta(v=>v.after.busy)
+    const outside=x?.during&&y?.during&&[x.during.otherCores,y.during.otherCores].every(finite)?
+      (y.during.otherCores/y.cores-x.during.otherCores/x.cores):null
+    const matched=[before,after,outside].every(v=>finite(v)&&Math.abs(v)<=.10)&&
+      [x,y].every(v=>v.loadShift<=.15&&v.before.busy<.35&&v.after.busy<.35&&
+        v.before.scheduling>=.9&&v.after.scheduling>=.9&&v.during.otherCores/v.cores<.35)
+    const model=calibration?.model
+    const m=model&&x&&y?adjust(a,model):null,n=model&&x&&y?adjust(b,model):null
+    pairs.push({first:group[0].arm,before,after,outside,matched,raw:b.ms/a.ms,
+      moving:positive(a.moving)&&positive(b.moving)?a.moving/b.moving:null,
+      adjusted:m&&n?n/m:null,baselineMs:m,trialMs:n,changeMs:b.ms-a.ms})
+  }
+  const balanced=pairs.length>=2&&pairs.length%2===0&&pairs.every((p,i)=>p.first!==pairs[i^1].first)
+  const paired=balanced&&pressureRounds(rows).every(g=>!g.reasons.length)
+  const adjusted=balanced&&pairs.every(p=>positive(p.adjusted))
+  return {pairs,balanced,paired,
+    relative:balanced?geo(pairs.map(p=>p.raw)):null,
+    movement:balanced&&pairs.every(p=>positive(p.moving))?geo(pairs.map(p=>p.moving)):null,
+    adjusted:adjusted?geo(pairs.map(p=>p.adjusted)):null,
+    referenceMs:adjusted?mean(pairs.map(p=>p.baselineMs)):null,trialMs:adjusted?mean(pairs.map(p=>p.trialMs)):null,
+    note:paired?'Comparable observed load':'Unmatched or incomplete pressure measurements'}
+}
+
+const working=v=>['control','inconclusive','mixed','slower','faster'].includes(v)
+// Decide before looking at elapsed times, FPS or which arm won. Discarding
+// just one order would make a warm second launch look like an improvement.
+// The raw observations, including every failed or slower launch, are kept.
+export function pressureGate(loads){
+  if(loads.length!==4||loads.some(v=>!v?.before||!v.after||!v.during||
+     !positive(v.cores)||v.during.partial||!finite(v.during.otherCores)))
+    return ['missing pressure sample']
+  const reasons=[]
+  const s=loads.flatMap(v=>[v.before,v.after])
+  if(s.some(v=>!finite(v.busy)||v.busy<0||!positive(v.scheduling)||!positive(v.rate)))
+    return ['invalid CPU baseline']
+  if(s.some(v=>v.busy>=.35)||loads.some(v=>v.during.otherCores/v.cores>=.35))
+    reasons.push('high competing load')
+  if(s.some(v=>v.scheduling<.9))reasons.push('CPU probe descheduled')
+  if(loads.some(v=>Math.abs(v.before.busy-v.after.busy)>.15))reasons.push('load changed within launch')
+  for(const field of ['before','after']){
+    const rates=loads.map(v=>v[field].rate)
+    if(ratio(...span(rates))>1.5)reasons.push('different '+field+' CPU rates')
+  }
+  for(const get of [v=>v.before.busy,v=>v.after.busy,v=>v.during.otherCores/v.cores]){
+    const x=loads.map(get)
+    if(Math.abs(x[0]-x[1])>.1||Math.abs(x[2]-x[3])>.1){
+      reasons.push('different load in paired orders');break
+    }
+  }
+  return reasons
+}
+export function pressureRounds(rows){
+  const rounds=[]
+  for(let i=0;i<rows.length;i+=4){
+    const batch=rows.slice(i,i+4)
+    const order=batch.map(r=>r.arm).join('')
+    const reasons=['ABBA','BAAB'].includes(order)?pressureGate(batch.map(r=>r.load)):['incomplete order']
+    rounds.push({index:i/4,order,reasons})
+  }
+  return rounds
+}
+function matched(rows){
+  const rounds=pressureRounds(rows)
+  const kept=rounds.filter(r=>!r.reasons.length).flatMap(r=>rows.slice(r.index*4,r.index*4+4))
+  if(!kept.length)return {rounds}
+  const rate=arm=>1000/mean(kept.filter(r=>r.arm===arm).map(r=>r.ms))
+  const gap=spread(errors(kept.map(r=>r.ms)))
+  return {rounds,pairs:kept.length/2,referenceFps:rate('A'),trialFps:rate('B'),
+    relative:compareLoads(kept).relative,gap}
+}
+function matrix(dir){
+  const s=suiteReport(dir),manifest=read(dir,'manifest')
+  need(manifest.capacity&&manifest.schema===2&&manifest.arms.length===4,'Record paired timing with --capacity')
+  need(manifest.opts.every(o=>!o.film&&!o.work),'Timing recordings only')
+  const hosts=new Map()
+  for(const launch of s.launches){
+    if(launch.errors.length)continue
+    const path=join(dir,launch.key)
+    try{
+      const host=read(path,'host'),log=read(path,'run'),x=read(path,'capacity')
+      const validation=host.capacity&&x.end<=log.end&&x.after.end<=log.end+2
+      need(validation,'Incomplete CPU measurement protocol')
+      hosts.set(launch.key,{path,host,log,x,profile:launch.identity})
+    }catch{}
+  }
+  const cells=s.rows.map(c=>{
+    const {site,id,status,pass}=c
+    const opt=manifest.opts.find(o=>o.site===site)
+    const rows=c.blocks.map(b=>{
+      const {key,arm}=b,g=hosts.get(key)
+      const raw={key,arm,ms:b.costs?.ms,fps:b.costs?.fps,p95:b.costs?.p95,eligible:b.eligible,calls:b.meanCalls,cpu:b.meanCpuMs}
+      if(!g||!b.costs)return raw
+      try{
+        const {path,host,log,x}=g
+        const {frames}=read(path,id+'-'+pass)
+        const from=log.origin+frames[0].ms,to=log.origin+frames.at(-1).ms
+        const load=capture(x,host,from,to,b.costs.n,log.device?.renderer)
+        return {...raw,buildId:host.buildId,load}
+      }catch{return raw}
+    })
+    const info={site,id,status,pass,rows,profile:hosts.get(rows[0]?.key)?.profile,
+      schedule:opt,score:s.scorerId,runId:s.runId,errors:c.errors}
+    return info
+  })
+  return {current:s.scorerId===scorerIdentity(),cells}
+}
+
+function compatible(a,b){
+  if(!b||b.status!=='control'||a.score!==b.score||a.runId===b.runId||!same(a.schedule,b.schedule)||
+    !a.profile||!same(a.profile,b.profile)||a.pass!==b.pass||a.site!==b.site||a.id!==b.id)return false
+  const id=b.rows[0]?.buildId
+  if(!id||!b.rows[0]?.load||!a.rows.some(r=>r.buildId===id))return false
+  return [...a.rows,...b.rows].every(r=>r.load&&r.load.node===b.rows[0].load.node&&
+    r.load.checksum===b.rows[0].load.checksum)
+}
+export function workload(dir,control){
+  const target=matrix(dir),model=control?matrix(control):null
+  const current=target.current&&(!model||model.current)
+  const cells=target.cells.map(c=>{
+    const {site,id,pass,status,rows,errors}=c
+    const out={site,id,pass,status,rows,errors}
+    if(!working(status)||!rows.every(r=>r.eligible))return {...out,withheld:'Original readiness or validity gate'}
+    const base=model?.cells.find(x=>x.site===site&&x.id===id&&x.pass===pass)
+    const chosen=compatible(c,base)?base:c.status==='control'?c:null
+    const calibration=current&&chosen?calibrateModel(chosen.rows):{reason:!current?'Historical scorer':
+      model?'Different or unavailable reference control':'No independent placebo run'}
+    return {...out,calibration,pairing:compareLoads(rows,chosen===c?null:calibration),matched:matched(rows)}
+  })
+  return {kind:'replay',current,device:target.cells.find(v=>v.profile)?.profile,cells}
+}
+
+export async function liveWorkload(paths){
+  const {reportLive}=await import('./suite-live.mjs')
+  const m=reportLive(paths)
+  const status=m.result.status
+  const current=!!m.result.provenance
+  const rows=m.rows.map((r,i)=>{
+    const arm='ABBA'[i],key=arm+(i<2?1:2)
+    if(!r.summary)return {key,arm,error:r.failure?.slice(0,160)}
+    const {submissionsPerSecond:fps,movingPerSecond:moving,pace,p95Ms:p95}=r.summary
+    const row={key,arm,ms:1000/fps,fps,moving,pace,p95}
+    try{
+      const dir=paths[i],host=read(dir,'host')
+      const log=read(dir,existsSync(join(dir,'entry.json'))?'entry':'live')
+      need(host.options.capacity,'No CPU record requested')
+      const load=capture(read(dir,'capacity'),host,log.origin+log.start,log.origin+log.start+log.duration,r.summary.updates,log.gpu)
+      return {...row,load}
+    }catch{return row}
+  })
+  const complete=current&&rows.every(r=>positive(r.ms))&&
+    !['trajectory mismatch','near-stationary','incomplete zoom return'].includes(status)
+  const d=m.rows.find(r=>r.device)?.device
+  return {kind:'live',current,device:d&&[d.platform,null,null,d.cpu,d.cores,d.ram,d.version,d.args,true,false,d.gpu],
+    cells:[{site:m.rows.find(r=>r.launchKey)?.launchKey.site??'unavailable',id:'live',pass:0,status,rows,
+      pairing:complete?compareLoads(rows):null,matched:complete?matched(rows):null,
+      withheld:!complete?'Original live integrity gate':undefined}]}
+}
+
+export function report(data){
+  const d=data.device
+  const lines=['# Flight time and CPU load','',d?d[3]+' · '+d[4]+' logical CPUs · '+fmt(d[5]/2**30,1)+' GiB · '+d[6]+' · '+d[10]:'Missing device','',
+    'Frame time index sets each adjacent reference to 100. Below 100 is faster. A 90 means 10% less time per submission. Pairs in the two launch orders receive equal weight. Submitted FPS and p95 stay raw. No model can promote a result or exclude a slow run.','',
+    'Load before and after excludes the Node process. During play, Other counts CPU cores used by other visible processes. Runner uses the browser and test process tree. CPU ms/frame sums their work across cores. Overlapping samples are weighted by time. Short windows, process turnover, other virtual machines and GPU contention limit attribution. A dash means incomplete observation.','',
+    'Comparable load requires both orders, no missing observations, at most 10 percentage points of difference at each checkpoint, at most 15 points of drift within a launch, load below 35%, at least 90% scheduling of each CPU probe and at most a 1.5× range in preflight and postflight CPU probe rates across all four launches. These thresholds are diagnostic. Every scheduled run remains in the table.','']
+  if(!data.current)lines.push('Historical or incomplete recording. No modeled timing claim.','')
+  for(const c of data.cells){
+    const {pairing:p,calibration:k}=c
+    lines.push('## '+c.site+' / '+c.id+' / pass '+(c.pass+1),'',c.status+' · '+(c.withheld??p.note)+
+      (p?' · Submission index '+fmt(p.relative*100,1):'')+(p?.movement?' · Motion interval index '+fmt(p.movement*100,1):'')+
+      (p?.adjusted?' · Adjusted index '+fmt(p.adjusted*100,1):''),'')
+    if(c.matched){
+      const a=c.matched
+      if(a.pairs)lines.push('Load-matched screen across '+a.pairs+' adjacent pairs, both orders. '+fmt(a.referenceFps)+
+        ' → '+fmt(a.trialFps)+' FPS. Submission index '+fmt(a.relative*100,1)+'.','')
+      else lines.push('No complete four-run block passed the load check.','')
+      for(const g of a.rounds)if(g.reasons.length)lines.push('Block '+(g.index+1)+' kept in raw totals only ('+g.reasons.join(', ')+').','')
+    }
+    if(k?.raw)lines.push('Identical builds had a median paired gap of '+pct(k.raw.medianGap)+
+      ' and a worst gap of '+pct(k.raw.worstGap)+'. Scaling solely by the CPU probe would give a median of '+pct(k.naive.medianGap)+'. '+k.reason+'.','')
+    if(k?.raw&&c.status==='control'&&c.matched?.gap)lines.push('Matched controls had a median gap of '+pct(c.matched.gap.medianGap)+' and a worst gap of '+pct(c.matched.gap.worstGap)+'.','')
+    if(k&&!k.raw)lines.push(k.reason+'.','')
+    if(p?.adjusted)lines.push('Diagnostic only. The '+k.model.predictor+' control estimates '+fmt(p.referenceMs)+' → '+
+      fmt(p.trialMs)+' ms at the median reference load.','')
+    lines.push('| Run | FPS | Moving/s | p95 ms | Before | After | Probe/s | Other cores | Runner cores | CPU ms/frame |',
+      '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
+    for(const r of c.rows){
+      const l=r.load,y=l?.during
+      lines.push('| '+[r.key,fmt(r.fps),fmt(r.moving),fmt(r.p95,1),pct(l?.before.busy),pct(l?.after.busy),
+        fmt(l?.before.rate,1),fmt(y?.otherCores),fmt(y?.runnerCores),fmt(y?.processMsPerFrame,1)].join(' | ')+' |')
+    }
+    if(c.rows.some(r=>r.load?.reference)){
+      lines.push('','Browser work after closing the game. Each column gives the median time in ms for a fixed batch. GPU batches include a pixel check and driver waits.','',
+        '| Run | Browser CPU | Light | Fragment | Vertex |','|---|---:|---:|---:|---:|')
+      for(const r of c.rows)lines.push('| '+r.key+' | '+['cpu','light','fragment','vertex'].map(k=>fmt(r.load?.reference?.[k])).join(' | ')+' |')
+    }
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  const {values:v,positionals:p}=parseArgs({allowPositionals:true,options:{live:{type:'boolean'},out:{type:'string'},control:{type:'string'}}})
+  need(v.out&&(v.live?p.length===4&&!v.control:p.length===1),'Use TIMING [--control AAAA] --out NEW or --live A1 B1 B2 A2 --out NEW')
+  const result=v.live?await liveWorkload(p):workload(p[0],v.control)
+  mkdirSync(v.out)
+  writeFileSync(join(v.out,'load.json'),JSON.stringify(result,null,2))
+  writeFileSync(join(v.out,'load.md'),report(result))
+  console.log(JSON.stringify(result.cells.map(c=>[c.id,c.status,c.pairing?.note??c.withheld,c.calibration?.reason])))
+  if(!result.current||result.cells.some(c=>c.withheld||!c.rows.length||c.rows.some(x=>!x.load)))process.exitCode=1
+}

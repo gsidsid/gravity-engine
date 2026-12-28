@@ -1,14 +1,94 @@
-name: Matched rendering bounds
-run-name: Separate cold Metal layouts from the first city draw and terrain handoff (${{ github.run_number }})
+name: Flight workload validation
+run-name: Flight timing and host pressure · ${{ inputs.campaign || 'live' }} · ${{ github.run_number }}
 on:
   workflow_dispatch:
+    inputs:
+      campaign:
+        description: One lane per machine with fixed trial and main revisions
+        default: live
+        type: choice
+        options:
+          - live
+          - camera
+          - control
+          - sweep
 permissions:
   contents: read
-  actions: read
 env:
-  GRAVITY_BROWSER: chrome
+  BEFORE: 84ffd28f2f5d2123aa276fea7430aa138a37ae06
+  GRAVITY_PACKAGE_ROADS: '1'
+  GRAVITY_WASM_PROFILE: release
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
 jobs:
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [trial,staged]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.side == 'staged' && env.BEFORE || github.sha }}
+          persist-credentials: false
+      - if: matrix.side == 'staged'
+        uses: actions/checkout@v7
+        with:
+          path: .study
+          persist-credentials: false
+          sparse-checkout: |
+            apps/web/scripts
+      - if: matrix.side == 'staged'
+        run: |
+          mkdir -p apps/web/scripts/flight-study
+          cp .study/apps/web/scripts/{renderer-fixture,flight-passes}.mjs apps/web/scripts/
+          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: wasm
+        with:
+          path: apps/web/src/pkg
+          key: study-wasm-release-1.90.0-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - if: steps.wasm.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          tools/wasm.sh
+      - run: |
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          cd apps/web
+          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
+          du -sh "$GITHUB_WORKSPACE/built"
+          if [[ "${{ matrix.side }}" = trial ]]; then
+            node --test scripts/flight-study/{suite,suite-pressure,suite-workload,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node_modules/.bin/tsc --noEmit
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.side }}
+          path: built
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.side }}
+          path: apps/web/src/pkg
+          retention-days: 3
+          if-no-files-found: error
+
   measure:
+    needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
     timeout-minutes: 54
@@ -16,9 +96,9 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [split,stagger,early,stone,rock]
+        course: ${{ fromJSON(inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
     env:
-      LABEL: separate-${{ matrix.course }}
+      LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
     steps:
       - uses: actions/checkout@v7
@@ -35,48 +115,66 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          github-token: ${{ github.token }}
-          run-id: 52386191457
           name: built-trial
           path: built/trial
-      - name: Collect the last completed operation before each context loss
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-staged
+          path: built/staged
+      - name: Record submissions, CPU load and hardware identity
         shell: bash
         working-directory: apps/web
         run: |
           set -eu
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
-          node scripts/flight-study/device.mjs "$out/device.json"
-          node --test scripts/flight-study/suite-progress.test.mjs
-          export SURVEY_GL=0 SURVEY_ROUTE=native SURVEY_PRESSURE=observe SUITE_PROGRESS=observe SUITE_CUT=none
-          site=spaceport
-          opt="--steps 16 --warm 16 --suite smoke --select launch-native-0,low-follow-100"
-          case "$COURSE" in
-            split) order="1-split 1-observe 2-observe 2-split";;
-            stagger) order="1-stagger 1-observe 2-observe 2-stagger";;
-            early) order="1-observe 1-defer 2-defer 2-observe";;
-            stone|rock)
-              test="$([[ "$COURSE" = stone ]] && echo shade || echo both)"
-              order="1-observe 1-$test 2-$test 2-observe"
-              opt="--steps 64 --warm 24 --passes 2 --suite full --select low-cockpit-535,low-wide-535,low-far-535,low-zoom-535";;
-          esac
+          study=scripts/flight-study
+          node "$study/device.mjs" "$out/device.json"
+          printf 'A %s\nB %s\n' "$BEFORE" "$GITHUB_SHA" > "$out/builds.txt"
+          site="${COURSE#*-}"
           bad=0
-          for k in $order;do
-            echo "$k $(date +%s)" |tee -a "$out/launches.txt"
-            if [[ "$COURSE" = stone || "$COURSE" = rock ]]; then
-              export SUITE_STONE="${k#*-}" SUITE_STONE_DELAY=48
-            else
-              export SUITE_OPEN="${k#*-}"
-            fi
-            (while :;do date +%s; ps -Ao rss=,comm=|awk '/Chrome/{rss+=$1} END {print "Chrome RSS KB",rss}'; sysctl vm.swapusage; sleep 2;done) >"$out/$k-host.txt" &
-            mem=$!
-            DEBUG=pw:browser node --import ./scripts/flight-study/survey-pressure.mjs --import ./scripts/flight-study/suite-progress.mjs scripts/flight-study/suite.mjs "$GITHUB_WORKSPACE/built/trial" "$site" "$out/$k" \
-              --channel chrome --headed --timeout 490000 $opt 2>"$out/$k-browser.log" || bad=1
-            kill "$mem" || true
-            tail -5 "$out/$k-browser.log"|cut -c1-194
-          done
-          /usr/bin/log show --style compact --last 53m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' |grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory'|cut -c1-280|tail -180 > "$out/metal.log" || true
+          base="$GITHUB_WORKSPACE/built/staged"
+          trial="$GITHUB_WORKSPACE/built/trial"
+          case "$COURSE" in
+            same-*|views-*|smoke-*)
+              settings=(--suite full --steps 48 --warm 22 --extra 1)
+              case "$COURSE" in
+                same-*)
+                  base="$trial"
+                  settings+=(--rounds 2 --select low-follow-0,low-follow-100,low-zoom-100,low-wide-535,low-zoom-535)
+                  ;;
+                views-*)
+                  settings+=(--rounds 1 --levels 2.187,2.931 --select low-follow-0,low-wide-535,low-zoom-535,low-zoom-100,low-close-535,low-chasezoom-100,low-chase-535,low-seam-100,low-aloft-100,low-drag-100,low-switch-100,high-zoom-535,low-at2187-100,low-at2931-100)
+                  ;;
+                smoke-*) settings=(--suite smoke --steps 48 --warm 22 --rounds 1 --extra 0);;
+              esac
+              node "$study/suite-repeat.mjs" "$base" "$site" "$out/replay" --trial "$trial" \
+                --channel chrome --headed --timeout 440000 "${settings[@]}" || bad=1
+              ;;
+            fast-*|start-*)
+              foreground(){ node --import "./$study/foreground.mjs" "$@"; }
+              for k in 1-staged 2-trial 3-trial 4-staged;do
+                path="$GITHUB_WORKSPACE/built/${k#*-}"
+                opts=(--capacity --channel chrome --timeout 440000)
+                case "$COURSE" in
+                  fast-city) foreground "$study/native-entry.mjs" "$path" city "$out/$k" --crosswind "${opts[@]}" || bad=1;;
+                  fast-forest) foreground "$study/native-entry.mjs" "$path" forest "$out/$k" "${opts[@]}" || bad=1;;
+                  start-*) foreground "$study/wall-route.mjs" "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 "${opts[@]}" || bad=1;;
+                  *) exit 2;;
+                esac
+              done
+              dirs=("$out/1-staged" "$out/2-trial" "$out/3-trial" "$out/4-staged")
+              node "$study/suite-live.mjs" "$out/measure.json" "${dirs[@]}" || bad=1
+              node "$study/suite-workload.mjs" --live "${dirs[@]}" --out "$out/pressure" || bad=1
+              ;;
+            *) exit 2;;
+          esac
           exit "$bad"
+      - if: always()
+        name: Retain hardware errors alongside incomplete sessions
+        run: |
+          mkdir -p reports
+          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory' | cut -c1-280 | tail -180 > reports/metal.log || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:
