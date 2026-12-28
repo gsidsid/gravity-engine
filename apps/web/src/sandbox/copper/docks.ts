@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { Works, tile, steel, aluminium, oxide, carbon, glass } from '../port/kit'
 import {
   course,
@@ -46,7 +47,8 @@ function dispatch(g: Works) {
     for (let i = 0; i < 11; i++) {
       const z = (i - 5) * 21.25
       g.face(tile.glazing, -1 + s * 46.2, 50, z, 21.25, 11.64, s, 0xbcc8ca)
-      g.face(tile.ribbon, -3 + 52.1 * s, 40.4, z, 20.7, 1.92, s)
+      if (s > 0 || Math.abs(z) > 31)
+        g.face(tile.ribbon, -3 + 52.1 * s, 40.4, z, 20.7, 1.92, s)
       for (let j = 0; j < 3; j++) {
         const zz = z - 10 + j * 7.1
         g.beam(
@@ -92,7 +94,7 @@ function dispatch(g: Works) {
     facade(g, tile.glazing, [1, 78, 1 + s * 39.6], 41, 6.9, 'z', s)
   }
   slab(g, porcelain, [1, 84, 1], [68, 4, 85], 9)
-  g.face(tile.terminal, -55.21, 42, 0, 62, 4.3, -1)
+  airport(g, 'arrivals', [-55.21, 42, 0], 'x', -1, 62, 4.3)
   g.face(tile.company, -30, 78, 0, 22, 6, -1)
   aerial(g, [21, 86, 17], 15)
   g.lamp([21, 101, 17], marker, 4, 1)
