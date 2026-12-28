@@ -7,7 +7,7 @@ import type { Elevations } from '../simulation/relief.ts'
 import type { OceanFrame } from '../ocean/waves.ts'
 import { heightRange, patches } from '../ocean/cascades.ts'
 
-// Only visibility/tiles' camera pass looks here. Keep every slot, shadow,
+// Only the main camera's terrain pass looks here. Keep every slot, shadow,
 // collision sample, cube face and subsurface view at its ordinary resolution.
 const extent = 800, inset = 8, depth = 10
 
@@ -15,10 +15,13 @@ export type Seabed = {
   root: TransformNode
   level: number
   showing(mesh: Mesh): boolean
+  showingDetail(mesh: Mesh, survey: Elevations): boolean
   below(x: number, z: number, reach: number, ceiling: number): number
 }
-const sheets = new WeakMap<object, (tile: Mesh, box: GroundBounds) => boolean>()
-export function submerged(mesh: Mesh, box: GroundBounds) {
+const sheets = new WeakMap<object, (tile: Mesh, box?: GroundBounds) => boolean>()
+// Regular tiles provide their expanded stitch bounds. The moving contact
+// grid instead has a physical position buffer and a matching survey.
+export function submerged(mesh: Mesh, box?: GroundBounds) {
   return mesh.parent && sheets.get(mesh.parent)?.(mesh, box)
 }
 
@@ -162,9 +165,10 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     return inside
   }
 
-  function hides(tile: Mesh, box: GroundBounds) {
+  function hides(tile: Mesh, box?: GroundBounds) {
     if (!Number.isFinite(swell)) return false
-    const { minimumWorld: a, maximumWorld: b } = box.boundingBox
+    if (!box && (!contact || !ground?.showingDetail(tile, contact.data))) return false
+    const { minimumWorld: a, maximumWorld: b } = (box ?? tile.getBoundingInfo()).boundingBox
     const far = Math.max(-a.x, b.x, -a.z, b.z)
     if (far >= extent - inset) return false
     const id = scene.getRenderId()
@@ -176,13 +180,26 @@ export function seaCover(mesh: Mesh, water: ShaderMaterial, long: Uint8Array, mi
     // through the entire depth of the bed. For any given horizontal
     // distance a shallower bed has the smallest projected separation.
     // Bound that distance by the farthest corner and reserve 1e-6 in z.
-    if (!(far < radius) || !ground?.showing(tile)) return false
+    if (!(far < radius)) return false
     // below() also proved the submitted vertices of any whole tile in
     // this square, even when its conservative stitch bounds were wider.
-    const top = Math.min(b.y + .05, highest)
+    if (box && !ground?.showing(tile)) return false
+    // At the contact rim the shader blends measured heights with the
+    // live atlas. Both fall below highest but the atlas can rise above
+    // the contact mesh's raw bounds. Reserve another 1e-6 in D32F depth
+    // for its two units of polygon offset towards the eye.
+    if (!box && !(b.y <= highest)) return false
+    const top = box ? Math.min(b.y + .05, highest) : highest
+    const reserve = box ? margin : 2 * margin
+    // The eye and the contact grid usually fit in the 256 m half-square.
+    // A complete sheet ring at 366 m encloses it, beyond all lateral chop.
+    // Its bend is < .08 m. Allow .2 m here instead of 1.1 m, retaining
+    // the larger distance when calculating the depth precision reserve.
+    const inner = !box && Math.max(far, Math.abs(eyeX), Math.abs(eyeZ)) < 256
+    const lower = inner ? floor + .9 : floor
     const dx = Math.max(eyeX - a.x, b.x - eyeX), dz = Math.max(eyeZ - a.z, b.z - eyeZ)
     const dy = eyeY - top
-    return floor > top && (floor - top) ** 2 > margin ** 2 * (dx * dx + dy * dy + dz * dz)
+    return lower > top && (lower - top) ** 2 > reserve ** 2 * (dx * dx + dy * dy + dz * dz)
   }
   return { bind, survey, update, reset }
 }

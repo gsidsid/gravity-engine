@@ -9,6 +9,7 @@ import type { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { corners, quads, tileIndices } from '../land/tile.ts'
 import { coverage } from '../visibility/tiles.ts'
+import { submerged } from '../visibility/seabed.ts'
 import { GroundBounds } from '../land/bounds.ts'
 import { fall } from '../land/curve.ts'
 import { probeGrid, reflectedStride } from './probeGrid.ts'
@@ -120,14 +121,15 @@ export function tiles(scene: Scene, camera: Camera) {
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
     grid = undefined
   }
-  function eligible(mesh: Mesh) {
+  function eligible(mesh: Mesh, contact = false) {
     const sub = mesh.subMeshes?.[0]
     return (
       sub &&
       mesh.subMeshes.length === 1 &&
       !sub.indexStart &&
       sub.indexCount === mesh.getTotalIndices() &&
-      mesh.material?.name === 'Mountain ecology' &&
+      mesh.material?.name === (contact ? 'Contact ecology' : 'Mountain ecology') &&
+      (!contact || mesh.material.zOffset === 0 && mesh.material.zOffsetUnits === -2) &&
       mesh.material.fillMode === 0 &&
       !scene.forceWireframe &&
       !scene.forcePointsCloud &&
@@ -137,7 +139,7 @@ export function tiles(scene: Scene, camera: Camera) {
       !mesh.hasThinInstances &&
       translated(mesh.getWorldMatrix().m) &&
       !!mesh.geometry &&
-      !mesh.isVertexBufferUpdatable('position')
+      mesh.isVertexBufferUpdatable('position') === contact
     )
   }
   function select(mesh: Mesh, positiveX: boolean, positiveZ: boolean, reach: number) {
@@ -192,8 +194,10 @@ export function tiles(scene: Scene, camera: Camera) {
     if (!planes) return
     for (let i = 0; i < list.length; i++) {
       const mesh = list.data[i] as Mesh
-      if (!mesh.name.startsWith('Ground ') || mesh.renderingGroupId !== 0 || !eligible(mesh)) continue
-      const reach = coverage(mesh, planes, corner)
+      const contact = mesh.name === 'Contact surface'
+      if ((!contact && !mesh.name.startsWith('Ground ')) || mesh.renderingGroupId !== 0 || !eligible(mesh, contact)) continue
+      if (contact && !submerged(mesh)) continue
+      const reach = contact ? -1 : coverage(mesh, planes, corner)
       if (reach < 0) {
         const sub = mesh.subMeshes[0]
         active[used++] = sub
