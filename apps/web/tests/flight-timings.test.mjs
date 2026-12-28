@@ -69,3 +69,13 @@ test('a missing fixture or changed pass order cannot silently report wrong costs
   clock.begin()
   assert.throws(() => clock.mark('shade'), /Unexpected flight stage/)
 })
+
+test('pair gaps with the right submissions, including the first interval after warmup', () => {
+  const t = timingSummary([
+    { at: -1, ms: 10 },
+    { at: 0, ms: 110, frameBeganMs: 90, stages: { opaque: {wallMs: 15}, finish: {wallMs: 5} } },
+    { at: 1, ms: 190, frameBeganMs: 115 },
+  ])
+  assert.deepEqual(t.gap, { samples: 2, p50Ms: 5, p95Ms: 80 })
+  assert.deepEqual(t.worst, { at: 0, intervalMs: 100, gapMs: 80, wallMs: 20, largestStage: 'opaque', largestStageMs: 15 })
+})

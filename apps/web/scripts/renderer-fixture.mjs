@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, rays: flag, stages: flag, fullTrace: flag, timings: flag,
+  'flat-ground': flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -116,6 +117,9 @@ const fixture = {
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
+        if(values.timings)code=replace(code,'engine._features.forceBitmapOverHTMLImageElement=true',
+          'engine._features.forceBitmapOverHTMLImageElement=true\n globalThis.__flightContext?.(engine,Mesh)')
+        if(values['flat-ground'])code='globalThis.__flatGround=true\n'+code
         if(values.sharpness){
           const scale=Number(values.sharpness)
           assert(Number.isFinite(scale)&&scale>=.1&&scale<=4)
@@ -150,6 +154,31 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'view/radiance.ts': {
+        if(!values.timings)return
+        // Keep the completed front cube. Remove the back target, including
+        // any pending pair, only after the recorder starts its route.
+        const marker='if(!warmed&&sky.isReady(true))'
+        code=replace(code,marker,`
+          if(globalThis.__freezeFlightProbe && scene.metadata.gravityRadiance){
+            off()
+            globalThis.__telemetry.frozenFrames++
+            return
+          }
+          ${marker}`)
+        break
+      }
+      case 'light/ground.ts': {
+        if(!values['flat-ground'])return
+        // Leave CUT, depth, vertex deformation and the reflection branch
+        // intact. The diagnostic changes the surface seen by later passes.
+        const marker='if(glimpse.a>0.&&transmission<=0.)'
+        const flat='if(glimpse.a<=0.){'+
+          'lumenSurface(normalize(mat3(world)*n),vec3(.18),.9,0.,illumination.r,illumination.g,1.,0.);'+
+          'gl_FragColor=vec4(0.);return;}'
+        code=replace(code,marker,flat+marker)
+        break
+      }
       case 'light/pipeline.ts':
         if(values.timings){
           // Boundaries in submission order. No extra passes, fences or readbacks.
@@ -178,3 +207,4 @@ const fixture = {
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
+if(values['flat-ground'])assert(seen.has('light/ground.ts'))

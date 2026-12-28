@@ -66,11 +66,28 @@ export function timingSummary(frames) {
       draws: stats(complete.map(f => f.stages[name].draws), ''),
     }
   }
+  // Pair timestamps from adjacent submissions before computing quantiles.
+  // Between them the HUD, browser, pilot and driver can all do work.
+  // Elapsed GPU queries can overlap both parts of this interval.
+  const gaps = []
+  let worst
+  for (let i = 1; i < frames.length; i++) {
+    const f = frames[i], previous = frames[i-1].ms
+    if (!(f.at >= 0 && previous <= f.frameBeganMs && f.frameBeganMs <= f.ms)) continue
+    const gapMs = f.frameBeganMs - previous, intervalMs = f.ms - previous
+    gaps.push(gapMs)
+    if (!worst || intervalMs > worst.intervalMs) {
+      const [largest] = Object.entries(f.stages ?? {}).sort((a,b) => b[1].wallMs - a[1].wallMs)
+      worst = { at: f.at, intervalMs, gapMs, wallMs: f.ms - f.frameBeganMs,
+        largestStage: largest?.[0], largestStageMs: largest?.[1].wallMs }
+    }
+  }
   return {
     incomplete: route.length - complete.length,
     output: [...new Set(route.map(f => f.outputWidth + 'x' + f.output))],
     internal: [...new Set(route.map(f => f.width + 'x' + f.internalHeight))],
     wall: stats(route.map(f => f.ms - f.frameBeganMs)),
+    gap: stats(gaps), worst,
     gpu: stats(route.map(f => f.gpuMs)),
     stages,
   }
