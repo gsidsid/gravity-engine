@@ -1,9 +1,8 @@
-import { formedTube, metal } from '../../../port/metalwork'
+import { metal } from '../../../port/metalwork'
 import { add, Z, type V } from '../../../vessel/geometry'
 import { bezier, strand, socketHead, tau } from '../../foundry/form.ts'
 import { black, brass, front, up, sides, type Shop } from '../joinery.ts'
-import { jade, milk, ember, dry, tin, copper, presswork, rivet, numerals } from '../bench.ts'
-import { word } from '../signs.ts'
+import { jade, milk, ember, tin, copper, presswork } from '../bench.ts'
 import { lacquer } from './service.ts'
 
 type Mark = [number, number]
@@ -269,44 +268,5 @@ export function railLight(s: Shop, x: number, y: number, z: number) {
     g.band(brass, c, 0.249 + k * 0.023, 0.256 + k * 0.023, 0.049, 0.042, 0.001, n, up)
 }
 
-// Menu mounted on a hinged return at the head of the counter. It stays clear
-// of both seated reach and the centre of the order lane.
-export function menu(s: Shop, at: V) {
-  const { g, m, fine, w } = s
-  const p = (x: number, y: number, z: number) => add(at, [x, y, z])
-  presswork(s, m.frame, at, front, 0.528, 0.859, 0.098, 0.048, 0.009, tin)
-  presswork(s, dry, p(0, 0, 0.052), front, 0.464, 0.789, 0.042, 0.035, 0.006)
-  presswork(s, m.glass, p(0, 0, 0.073), front, 0.431, 0.761, 0.014, 0.019, 0.004)
-  word(w, 'WAKE', p(0, 0.276, 0.08), 0.056, m.glow, false)
-  for (let i = 0; i < 4; i++) {
-    const y = 0.142 - i * 0.119
-    g.box(i === 2 ? m.signal : m.glow, p(-0.084, y, 0.08), [0.145 - 0.016 * i, 0.012, 0.006])
-    if (fine) {
-      numerals(
-        s,
-        ['12', '17', '09', '04'][i],
-        p(0.131, y - 0.012, 0.08),
-        0.037,
-        i === 2 ? m.signal : m.glow,
-      )
-      g.box(tin, p(-0.066, y - 0.024, 0.079), [0.174, 0.005, 0.011])
-      g.box(tin, p(-0.093, y - 0.038, 0.079), [0.12, 0.004, 0.011])
-    }
-  }
-  if (fine) {
-    for (const a of sides) for (const b of sides) rivet(s, p(a * 0.226, b * 0.385, 0.049), front, 0.008)
-    formedTube(
-      g,
-      copper,
-      [
-        p(-0.188, -0.441, -0.013),
-        p(-0.188, -0.491, -0.013),
-        p(0.188, -0.491, -0.013),
-        p(0.188, -0.419, -0.013),
-      ],
-      0.012,
-      0.03,
-      10,
-    )
-  }
-}
+// The three branch drawings already survey their individual terminals.
+export { orderStation as menu } from '../../merchants/diningWake'

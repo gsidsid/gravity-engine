@@ -4,6 +4,7 @@ import type { Coating, V } from '../../vessel/geometry'
 import { bench, type Bench, pair, seal, soot, zinc } from '../tenants/workbench'
 import { type ReturnLight, paneBottom } from '../tenants/returnsPlan'
 import { kitchen } from './diningKitchen'
+import { deliveryFace } from './diningService'
 import { ash, bar, brass, chalk, clay, coal, elm, flax, floor, jade, milk, nickel,
   olive, pendant, rust, steel, table, tea, warm } from './diningRoom'
 
@@ -62,6 +63,7 @@ export function diningKiosk(g:Works,theme:PortTheme,lod:number,q:ReturnLight,tri
   // The thin perimeter liner no longer cuts through the work volume.
   floor(b,0,4.282,d-.066,h,dry?flax:ice?steel:elm)
   kitchen(b,-.68,style,h)
+  deliveryFace(g,theme,lod,back+.012)
   // A round takeoff in a fitted rectangular chase. The retained duct
   // terminates inside the very same rooftop exhaust boot.
   t.pipe(steel,at(-.68,h-.097,.314),at(-.68,4.117,.314),.167,fine?18:9)

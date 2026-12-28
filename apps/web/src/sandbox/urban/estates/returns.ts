@@ -1,3 +1,4 @@
+import { marketReturn } from '../../citykit/merchants/diningDirectory'
 import type { PortTheme } from '../../berths/reserve'
 import { tile, type Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -237,18 +238,7 @@ function directory(u: Room, s: number, end: number, inner: number) {
   ]
   const width = Math.min(u.garden ? 0.788 : u.role === 'hall' ? 1.173 : 1.737, w * 0.482)
   t.box(p.frame, a(0, 1.531, 0.055), [width, h, 0.138], 0, [along, Y, normal])
-  if (u.market) {
-    // A chalk menu with a brass header and a separate column of prices.
-    t.face(panel(0, 1.548, 0.131, width - 0.13, h - 0.171), seal, normal)
-    t.face(panel(0, 2.15, 0.139, width - 0.32, 0.131), brass, normal)
-    for (let j = 0; j < 6; j++) {
-      const y = 1.963 - j * 0.174
-      const w = width * [0.41, 0.313, 0.47][j % 3]
-      t.face(panel(0.15 - width * 0.5 + w * 0.5, y, 0.14, w, 0.046), j === 0 ? warm : ivory, normal)
-      t.face(panel(width * 0.334, y, 0.14, width * 0.129, 0.048), ivory, normal)
-    }
-    return
-  }
+  if (u.market) return marketReturn(u, a(0,0,.124), normal, width)
   if (u.garden || u.role === 'gallery') {
     // The two halves of the mark describe a growing leaf or a swept wing.
     const garden = u.garden
