@@ -1,4 +1,4 @@
-name: Capital quarters study
+name: Capital jetway study
 on:
   workflow_dispatch:
 permissions:
@@ -45,33 +45,32 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Cabins
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          node tools/capital/dispatch/cabinlens.mjs 2>&1|tee cabin.txt
+          fi
+      - name: Doors
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+           THEMES=$name node tools/capital/dispatch/fitoutLights.mjs 2>&1|tee doors.txt
       - name: Berths
         if: success() || failure()
         shell: bash
         run: |
           node tools/capital/dispatch/pierlight.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee piers.txt
-      - name: Beams
+      - name: Zoning
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-           THEMES=$name node tools/capital/dispatch/laneBeams.mjs 2>&1 | tee lanes.txt
-      - name: Light
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/night.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee night.txt
-          fi
-      - name: Moon
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ]; then
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-          node tools/capital/dispatch/moonlight.mjs 2>&1 | tee moon.txt
-          fi
+           for i in gatehall airgates airberths; do
+          node tools/capital/dispatch/$i.mjs "$name" >$i.txt 2>&1||tail -12 $i.txt;tail -4 $i.txt;done
       - name: Web
         if: success() || failure()
         shell: bash
@@ -80,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: quarters-${{ matrix.mission }}
+          name: jetway-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

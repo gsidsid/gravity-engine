@@ -7,6 +7,7 @@ import type { LocalPad } from './locations'
 
 const ice=metal.ceramic(0xc4cdcc),deep=metal.enamel(0x254954)
 const shell=metal.enamel(0x5f7a83),heat=metal.optic(0xe59b53)
+const frost=metal.ceramic(0x84969a),graze=metal.optic(0x809da1)
 
 // Recessed heated alcoves. Each row sits beneath its own sealed
 // air curtain. The pressure manifold has two accessible shutoffs.
@@ -73,19 +74,30 @@ export function hallFrost(d:Yard,pads:LocalPad[],e:number,w:number){
     box(amber,x,y+9.553+lift,z+s*8.434,w-.413,.314,.789)
     if(mid)t.pipe(weld,[x-w*.5,y+9.53+lift,z+s*12.81],[x+w*.5,y+9.53+lift,z+s*12.81],.527,fine?12:7)
   }
-  // Short bays form a polygonal ceiling over the central route. Wide
-  // diffusers alternate with the removable radiant heater panels.
+  // Separate the radiant cassettes from the recessed strips. Only the
+  // slots between the folded blades should be luminous from the lifts.
   for(let i=0;i<n;i++){
     const u=x+(i+.5-n*.5)*step
     box(ice,u,y+12.386,z,step-.196,1.417,6.779)
     box(ink,u,y+11.683,z,step-.786,.368,5.923)
-    box(i%3===0?heat:amber,u,y+11.479,z,step*.829,.175,3.737)
+    box(i%3===0?shell:frost,u,y+11.479,z,step*.829,.175,3.737)
     for(const s of hands){
+      box(i%3===0?heat:graze,u,y+11.377,z+1.109*s,step*.774,.101,.298)
       t.beam(ice,[u,y+8.729,z+s*6.867],[u,y+12.412,z+s*3.184],1.341,step-.178)
-      if(!mid)continue
       t.beam(deep,[u,y+8.197,z+s*6.437],[u,y+11.758,z+s*2.876],.553,step*.747)
-      t.beam(cyan,[u,y+8.167,z+s*6.046],[u,y+11.511,z+s*2.702],.128,step*.583)
+      t.beam(frost,[u,y+8.167,z+s*6.046],[u,y+11.511,z+s*2.702],.128,step*.583)
+      // The slot follows the actual 45 degree return. Heat exchangers
+      // have a separate amber bar at the service end of their cassette.
+      for(const k of [0,1,2,3]){
+        const a=y+8.384+k*.923,b=z+s*(5.690-k*.923)
+        t.beam(i%3===0&&k===0?heat:graze,[u,a,b],[u,a+.132,b-s*.132],.146,step*.537)
+        if(mid)t.beam(shell,[u,a+.178,b-s*.277],[u,a+.283,b-s*.382],.317,step*.636)
+      }
+      if(fine)for(const k of hands){
+        const q=u+k*step*.302
+        t.beam(rib,[q,y+8.144,z+s*6.005],[q,y+11.291,z+s*2.858],.211,.172)
+      }
     }
-    if(fine)for(let j=-2;j<=2;j++)box(weld,u+j*step*.146,y+11.377,z,.142,.19,4.243)
+    if(fine)for(let j=-2;j<=2;j++)box(weld,u+j*step*.146,y+11.348,z,.142,.19,4.243)
   }
 }

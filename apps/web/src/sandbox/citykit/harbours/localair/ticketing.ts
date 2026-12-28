@@ -1,7 +1,7 @@
 import { type Yard, sides, ink, rib, zinc } from '../../../urban/admiralty/works'
 import { metal } from '../../../port/metalwork'
 import { jamb, legend, pad, slab, weld } from '../../fabric/armour'
-import { lift } from '../../interline/portalFixtures'
+import { passengerCar, stationReturns } from '../../fitout/station'
 import { branch, cyan, destination, placard } from './airType'
 import { gateCase, standReader } from './gateCases'
 import { dressing } from './dressing'
@@ -53,7 +53,7 @@ function elevator(d:Yard,x:number,y:number,e:number,i:number) {
   box(ink,x,y+3.178,z+1.346,18.673,5.933,.294)
   for(const s of [-1,0,1]){
     const q=x+5.493*s
-    lift(d,q,y+.041,z+1.479,(i+s)%2===0,'DOWN')
+    passengerCar(d,q,y+.041,z+1.479,(i+s)%2===0)
     box(d.hull,q,y+4.317,z+1.506,4.31,.765,.287)
     box(s===0?guide:d.light,q,y+4.352,z+1.656,3.228,.083,.117)
     if(mid){
@@ -65,6 +65,7 @@ function elevator(d:Yard,x:number,y:number,e:number,i:number) {
       }
     }
   }
+  stationReturns(d,x,y,z)
   gateCase(d,'P1',x,y,z)
   destination(d,'P1',x+13.25,y+2.641,z+.681,5.126,1.359)
   if(mid)placard(d,'LIFTS',x+13.248,y+1.499,z+.69,3.624,.742,cyan)

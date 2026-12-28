@@ -1,4 +1,5 @@
 import { shopPitch } from './openings.ts'
+import { cabinSurface } from './cabin.ts'
 
 // Insert in PortMetal's non-CITY_SHAPES, DIFFUSE path after readStock.
 // The normal, derivatives and sun are those of this actual installed sheet.
@@ -33,4 +34,5 @@ if (stock==71 && vDiffuseUV.y>7. && vDiffuseUV.y<13. &&
   N=normalize(paneAcross*p.normal.x+paneUp*p.normal.y+N*p.normal.z);
 }
 #endif
+${cabinSurface}
 `
