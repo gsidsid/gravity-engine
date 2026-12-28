@@ -457,7 +457,14 @@ async function flight(site,n){
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
-    const report=await page.evaluate(()=>window.__telemetry)
+    const report=await page.evaluate(timings=>{
+      const data=window.__telemetry
+      if(timings&&data&&!data.done){
+        const canvas=document.querySelector('#space')
+        if(canvas)data.lastCanvas={width:canvas.width,height:canvas.height,...canvas.dataset}
+      }
+      return data
+    },timings)
     assert(report)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
@@ -520,13 +527,20 @@ async function flight(site,n){
       // when the detailed reports are redirected to a file.
       const log=new Console(process.stderr)
       const ms=n=>Number.isFinite(n)?n.toFixed(2):'—'
-      log.log(site,report.gpu?.renderer, 'output',t.output.join(', '),'scene',t.internal.join(', '))
-      log.log(ms(stats?.rawFps),'submissions/s, p95 interval',ms(stats?.p95Ms),'ms, incomplete timings',t.incomplete)
-      if(stats?.incomplete)log.log('Scene warnings on',stats.incomplete,'of',stats.frames,'frames',Object.keys(stats.problems))
-      log.table(Object.fromEntries(Object.entries({frame:t,...t.stages}).map(([name,s])=>[name,{
-        'wall p50 ms':ms(s.wall.p50Ms),'wall p95 ms':ms(s.wall.p95Ms),'GPU p50 ms':ms(s.gpu.p50Ms),
-        'GPU p95 ms':ms(s.gpu.p95Ms),'GPU samples':s.gpu.samples,'draws p50':s.draws?.p50??'—',
-      }])))
+      if(report.lastCanvas){
+        t.lastCanvas=report.lastCanvas
+        log.log(site,'last canvas state',t.lastCanvas)
+      }
+      if(errors.length)log.error(site,errors)
+      if(t.output.length){
+        log.log(site,report.gpu?.renderer, 'output',t.output.join(', '),'scene',t.internal.join(', '))
+        log.log(ms(stats?.rawFps),'submissions/s, p95 interval',ms(stats?.p95Ms),'ms, incomplete timings',t.incomplete)
+        if(stats?.incomplete)log.log('Scene warnings on',stats.incomplete,'of',stats.frames,'frames',Object.keys(stats.problems))
+        log.table(Object.fromEntries(Object.entries({frame:t,...t.stages}).map(([name,s])=>[name,{
+          'wall p50 ms':ms(s.wall.p50Ms),'wall p95 ms':ms(s.wall.p95Ms),'GPU p50 ms':ms(s.gpu.p50Ms),
+          'GPU p95 ms':ms(s.gpu.p95Ms),'GPU samples':s.gpu.samples,'draws p50':s.draws?.p50??'—',
+        }])))
+      }
     }
     console.log(JSON.stringify(summary))
     for(const still of stills){

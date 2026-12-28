@@ -20,6 +20,8 @@ During flight press **F2** or select **World** to jump. **Use ship position** se
 
 ### Repeat a playtest
 
+For a slow high-DPI flight, append `&flightPixels=921600` to a saved flight URL and reload. This caps the 3D picture at the pixel count of 720p. It can soften distant detail and cockpit readouts. Remove the parameter to restore the normal limit. See [M1 profiling and WebGPU evaluation](sandbox-webgpu.md) to compare the same flight at both resolutions.
+
 | Start | Location |
 | --- | --- |
 | [Rainy island approach](http://127.0.0.1:5188/sandbox.html?start=air&at=-0.8,1.88,133&heading=278&time=09:00) | The natural coast, 133 m above the waves facing west. The first shore is about 1.4 km away. |
