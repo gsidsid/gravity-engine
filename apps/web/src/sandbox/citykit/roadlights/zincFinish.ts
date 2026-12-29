@@ -13,8 +13,14 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
   float fine=1.-smoothstep(.0016,.011,pixel);
   float exposure=lumenPick(siteP.xz*.196+vec2(.13,.739)*siteP.y);
   float wet=snow?.87:sand?.58:1.;
-  float sheet=lumenPick(p*vec2(7.1,4.6)+exposure*.29);
-  float drip=lumenPick(p*vec2(69.3,5.7)+sheet*.61);
+  vec2 offset=vec2(.317*part-.28*n.z,.11*float(stock)+.96*n.x);
+  float sheet=lumenPick(p*vec2(7.1,4.6)+exposure*.29+offset);
+  float rain=lumenPick(p*vec2(69.3,5.7)+sheet*.61+offset);
+  // Only wetted areas carry long wash lines. The drier patches
+  // and upper flats have a shorter, broken grain.
+  float bloom=lumenPick(mat2(22.2,8.73,-9.13,27.2)*p+sheet*.93+offset);
+  float streaks=onTop?.14:.204+.512*smoothstep(.288,.734,sheet);
+  float drip=mix(bloom,rain,streaks);
   float dirt=0.,rust=0.,rub=0.,paintMark=0.,indent=0.;
   vec3 mark=sand?vec3(.61,.54,.315):snow?vec3(.737,.252,.037):vec3(.751,.455,.069);
   vec2 slope=vec2(0.);
@@ -24,14 +30,18 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
   // of differently oriented crystals. Retain the substrate texture,
   // the original plate colour and the broad rolled grain.
   float fleck=skin.height-.5;
-  if(fine>.001){
-    vec2 q=mat2(.84,.532,-.532,.84)*p*vec2(67.,92.)+sheet*2.6;
-    float facet=lumenHash(floor(q)+step(1.,fract(q.x)+fract(q.y))*17.73)-.5;
-    fleck+=facet*(stock==65||stock==66?.93:.46)*fine;
+  if(pixel<.0066){
+    // The spangle has a diffuse core and a narrower reflective
+    // edge. Disturb the crystal fronts and filter out distant cells.
+    vec2 q=mat2(.84,.532,-.532,.84)*p*vec2(151.,184.)+vec2(bloom,rain)*2.26;
+    float crystal=lumenPick(q+offset);
+    float spangle=mix(crystal,smoothstep(.381,.593,crystal),.41)-.5;
+    float polish=stock==65?.817:stock==66?.646:.275;
+    fleck+=spangle*polish*(1.-smoothstep(.0011,.0066,pixel));
   }
   float oxide=smoothstep(.473,.732,drip*.39+sheet*.29+skin.height*.32);
   float bare=smoothstep(.22,.74,.24*sheet+.57*drip+.19*skin.height);
-  float sparkle=fleck*.48+(drip-.5)*.17+(exposure-.5)*.237;
+  float sparkle=fleck*.518+(drip-.5)*.124+(exposure-.5)*.237;
 
   if(part>=5.){
     // The polygonal head has a rolled edge, a dark forming annulus,
@@ -46,15 +56,21 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
     float seat=1.-smoothstep(.015,.069+aa,abs(rim-.704));
     float centre=1.-smoothstep(.052,.145+aa,r);
     float arc=1.-smoothstep(.009,.061+aa,abs(r-.29));
-    float score=arc*smoothstep(.05,.17,abs(q.y+.297*q.x));
+    // Bolt tool marks follow individual tightening angles. The
+    // short witness strokes are confined to signed-off fasteners.
+    float angle=dot(p-.032*q,vec2(7.73,14.95))+exposure*12.6;
+    vec2 axis=vec2(cos(angle),sin(angle));
+    vec2 rotated=mat2(axis.x,axis.y,-axis.y,axis.x)*q;
+    float score=arc*smoothstep(.05,.17,abs(rotated.y+.297*rotated.x));
     join=.54*seat+.722*centre+.51*score;
     indent=(centre+.63*score)*fine;
     slope+=radial*(.42*lip-.113*centre-.135*seat)*(.44+.56*fine);
-    float checkLine=abs(q.x+.391*q.y-.177);
-    float witness=(1.-smoothstep(.044,.115+aa,checkLine))*smoothstep(.12,.42,q.y);
-    paintMark=witness*(.84+.16*bare)*smoothstep(.168,.425,exposure);
-    rub=lip*(.548+.437*bare)+.225*bare;
-    flash=lip*(.64+.34*bare);
+    float checkLine=abs(rotated.x+.176*rotated.y-.096);
+    float witness=(1.-smoothstep(.044,.115+aa,checkLine))*smoothstep(.12,.42,rotated.y);
+    paintMark=witness*(.79+.21*bare)*smoothstep(-.139,.272,2.*axis.x*axis.y);
+    float nick=smoothstep(.695,.842,abs(rotated.x-.156*rotated.y));
+    rub=lip*(.51+.419*bare+.275*nick)+.142*bare;
+    flash=lip*(.51+.35*bare+.26*nick);
     dirt=.156+.345*(1.-bare)+.18*seat;
     rust=oxide*(.32+.499*seat);
   }else{
@@ -99,6 +115,22 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
         if(latch)wipe=(1.-smoothstep(.026,.125,pull))*(.37+.63*bare);
         float line=head-y;
         dirt+=.476*(1.-smoothstep(.015,.18,line))*(.32+drip);
+        // Sand catches in the inner concentric seal and at the six
+        // transverse dogs. A service wrench has polished the outer land.
+        if(sand&&n.z*sx>.97){
+          vec2 disc=door-vec2(-.149,.119);
+          float r=length(disc);
+          if(r<.279){
+            vec2 pin=abs(disc.x)>.1425?vec2(.19,0.):vec2(.095,.16454483);
+            delta=disc-sign(disc)*pin;
+            radius=.021;
+            run=.096;
+            join+=.513*(1.-smoothstep(.0,.034,abs(r-.151)));
+            bite+=.73*(1.-smoothstep(.0,.016+pixel,abs(r-.208)));
+            wipe+=.21*(1.-smoothstep(.008,.054,abs(r-.172)))*bare;
+            dirt+=.265*(1.-smoothstep(.002,.064,abs(r-.23)));
+          }
+        }
         // Small hand-drawn grease-pencil inspection tick, with a
         // trailing registration line below the intake/service door.
         vec2 chalk=door-vec2(.071,-.5*(head-1.631)+.104);
@@ -107,7 +139,16 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
           float a=abs(h-.698*abs(chalk.x+.016)+.017);
           float b=abs(h-.095*chalk.x+.027);
           float tick=min(max(a,abs(chalk.x+.012)-.051),max(b,abs(chalk.x-.031)-.078));
-          paintMark=(1.-smoothstep(.001,.004+pixel,tick))*(.26+.57*bare)*fine;
+          if(sand){
+            float ringCut=abs(length(vec2(chalk.x+.037,h*.88))-.022);
+            float dash=max(abs(chalk.x-.021)-.036,abs(h-.234*chalk.x));
+            tick=min(ringCut,dash);
+          }else if(snow){
+            float checkA=abs(h-.971*abs(chalk.x+.036)+.029);
+            float checkB=abs(h-.697*abs(chalk.x-.013)+.021);
+            tick=min(max(checkA,abs(chalk.x+.032)-.031),max(checkB,abs(chalk.x-.026)-.036));
+          }
+          paintMark=(1.-smoothstep(.001,.004+pixel,tick))*(.246+.517*bare)*fine;
           mark=vec3(.732,.696,.55);
         }
       }
@@ -122,24 +163,51 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
       join=.446*(1.-smoothstep(.0,.093,fold));
       float joint=abs(abs(u)-(sand?.919:snow?.745:.811));
       dirt+=.269*(1.-smoothstep(.01,.133,joint))+.182*(1.-smoothstep(1.112,1.372,y));
+      // The inboard lug sits between two vertical ribs. A wiped
+      // border and punched inspection arc share the plate datum,
+      // clear of the two existing retaining screws and stamped margin.
+      if(abs(u)<.178&&abs(y-1.318)<.082&&z>.102&&n.z*sx>.84){
+        vec2 gauge=vec2(u*sx,y-1.318);
+        delta=vec2(abs(u)-.142,y-1.303);
+        radius=.028;
+        float cut=min(.1745-abs(u),.064-abs(gauge.y));
+        float key=length(gauge-vec2(.062,.002));
+        float rim=1.-smoothstep(.001,.0042+pixel,abs(cut-.009));
+        float punch=1.-smoothstep(.001,.004+pixel,abs(key-.035));
+        float indexCut=max(abs(gauge.y+.023),abs(gauge.x+.038)-.061);
+        float slot=1.-smoothstep(.001,.004+pixel,indexCut);
+        wipe=.82*(rim+.32*bare)*fine;
+        indent+=(punch+.54*slot)*fine;
+        join+=(.57*punch+.73*slot)*fine;
+        float witness=abs(gauge.x-.064+gauge.y*.419);
+        paintMark=(1.-smoothstep(.002,.007+pixel,witness))*
+          (1.-smoothstep(.03,.04,key))*(.41+.42*bare)*fine;
+      }
       if(onTop&&y<1.22){
         float foot=length(vec2(abs(u)-1.101,z-.119));
         join+=.652*(1.-smoothstep(.075,.121,foot));
         rust+=.53*(1.-smoothstep(.079,.121,foot))*(.328+.672*oxide);
       }
     }else if(part<3.5){
-      // Both faces of the crush rail. Locate the THROUGH attachment
+      // Both faces of the crush rail. Locate the through attachment
       // first. A lap or retaining dog supersedes it on the same web.
       float station=u-4.*floor(u*.25+.5);
       float side=abs(station);
       if(part<2.5){
         float pin=y>.932?1.077:y>.664?.75:.578;
-        float offset=pin>1.?u-8.*floor(u*.125+.5):station;
-        delta=vec2(offset,y-pin);
-        float lap=abs(u)-(abs(u)<11.143?7.143:15.143);
-        if(abs(lap)<.201){
+        float shiftX=pin>1.?u-8.*floor(u*.125+.5):station;
+        delta=vec2(shiftX,y-pin);
+        float lap=u-sign(u)*(abs(u)<11.143?7.143:15.143);
+        if(abs(lap)<.201&&abs(u)>6.8&&y<.924){
           delta=vec2(lap-(y>.663?.054:-.054),y-(y>.663?(sand?.877:.751):(sand?.54:.56)));
+          radius=.023;
           join=.345*(1.-smoothstep(.004,.07,abs(lap)));
+        }else if(pin>1.&&abs(shiftX)>.131&&abs(shiftX)<.384){
+          delta=vec2(abs(shiftX)-(snow?.274:sand?.208:.248),y-1.143);
+          radius=.022;
+        }else if(y<.844&&y>.508&&abs(abs(u)-9.)<.663){
+          delta=vec2(abs(abs(u)-9.)-(snow?.547:sand?.401:.473),y-.672);
+          radius=.02;
         }
         // Wiped ridge of a folded section, with long tyre transfer
         // and short exposed scratches in its wake. No new stripes.
@@ -156,7 +224,8 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
           float brace=abs(u-12.*floor(u/12.+.5))-1.147;
           if(abs(brace)<.302&&y>.38)delta=vec2(brace,y-.692);
         }else if(sand){
-          if(y>.674)delta=vec2(side-.269,y-.786);
+          float shield=abs(4.*floor(u*.25)+2.);
+          if(y>.674&&(shield==14.||shield==6.))delta=vec2(side-.269,y-.786);
         }else{
           if(y>.595){
             float span=abs(4.*floor(u*.25)+2.);
@@ -166,6 +235,19 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
         }
         dirt+=.246*(1.-smoothstep(.056,.285,side));
         join+=.315*(1.-smoothstep(.0,.085,abs(y-1.164)));
+      }
+      // The two independent straps on a handrail joint have
+      // different widths and fastening pitches.
+      if(y>1.145){
+        float seam=u-(u<0.?(u< -9.?-12.61:-5.17):(u<9.?5.36:13.28));
+        float strap=part<2.5?(snow?.496:sand?.338:.414):(snow?.478:sand?.372:.394);
+        if(abs(seam)<.35){
+          float cut=abs(abs(seam)-strap*.5);
+          delta=vec2(abs(seam)-strap*(part<2.5?.291:.317),y-(part<2.5?1.245:1.269));
+          radius=.028;
+          join+=.461*(1.-smoothstep(.008,.042,cut));
+          bite+=.703*(1.-smoothstep(.003,.013+pixel,cut));
+        }
       }
       // Shadow of the top shoe and the drip at the lower return.
       float top=abs(y-1.085);
@@ -204,13 +286,13 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
       float wash=1.-smoothstep(.0,.081,rim);
       join+=.591*seal;
       float t=max(-delta.y/run,0.);
-      float shift=(.014+.019*t)*(drip-.43);
+      float shift=(.014+.019*t)*(rain-.43);
       float wisp=abs(delta.x+shift);
       float print=(1.-smoothstep(.005,.014+radius*(1.-t)+pixel,wisp));
       float trail=print*smoothstep(.0,.033,-delta.y)*(1.-smoothstep(.34,1.,t));
       float burn=1.-smoothstep(.003,.012+pixel,abs(rim-.006));
       rust+=(.186*seal+.298*wash+.71*trail)*(.357+.666*oxide);
-      dirt+=.291*wash+.647*trail*(.341+.58*drip);
+      dirt+=.291*wash+.647*trail*(.341+.58*rain);
       slope+=delta/max(.012,d)*burn*.159*fine;
       bite+=burn*bare;
     }
@@ -244,7 +326,7 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
   rough=mix(rough,clamp(mix(tooth,.748,chalk),.142,.962),rangeFade);
   metal=mix(metal,clamp(mix(metal,.9,exposed)*(1.-attack*.718-.178*loaded)*coat,0.,1.),rangeFade);
   ao*=1.-rangeFade*clamp(.412*join+.209*indent+.088*loaded,0.,.627);
-  slope+=vec2(fleck+.25*(sheet-.5),.568*fleck+drip-.5)*(.072+.078*steel)*fine;
+  slope+=vec2(fleck+.25*(sheet-.5),.568*fleck+drip-.5)*(.061+.064*steel)*fine;
   vec3 localSlope=onTop?vec3(slope.x,0.,slope.y):w.z>w.x?vec3(slope,0.):vec3(0.,slope.y,slope.x);
   bump+=(localSlope-n*dot(n,localSlope))*rangeFade;
 }
