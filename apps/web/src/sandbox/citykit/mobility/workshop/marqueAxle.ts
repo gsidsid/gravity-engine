@@ -6,6 +6,7 @@ import { sheet } from '../motor/die'
 import { end } from '../heavy/form'
 import { cast, flint, ochre, silver, teal } from './marqueShell'
 import { coal, stove } from './shop'
+import { namiWheels } from './namiWheels'
 
 // The same reduction can be installed aft on the tailgate. This is a
 // fixed fifth wheel, not another animated wheel group or contact point.
@@ -95,6 +96,7 @@ export function D7Spare(b:Car){
 // Retain the driven wheel centres, half shafts and articulation tags.
 // Body selection acts before the wheels are built, never after upload.
 export function roadWheels(b:Car,trail:boolean){
+  if(!trail)return namiWheels(b)
   const {t,g,r,halfTyre:d}=b
   for(const s of sides)for(const z of b.axles){
     const q=rotor(b,s,z,trail),x=s*b.track

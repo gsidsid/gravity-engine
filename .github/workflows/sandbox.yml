@@ -1,4 +1,4 @@
-name: Capital kerbfilmreturn study
+name: Capital kerbgatecrown study
 on:
   workflow_dispatch:
 permissions:
@@ -48,27 +48,70 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: roadpress
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 2>&1 | tee roadpress.txt
+      - name: fleetcheck
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
+      - name: ordoFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoFit.mjs 2>&1 | tee ordoFit.txt
+      - name: ordoBrow
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoBrow.mjs 2>&1 | tee ordoBrow.txt
+      - name: rimBench
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/rimBench.mjs 2>&1 | tee rimBench.txt
+      - name: coupe
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+      - name: soleSight
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/soleSight.mjs 2>&1 | tee soleSight.txt;fi
+      - name: radial
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/radial.mjs 2>&1 | tee radial.txt
       - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 11 12 2>&1 | tee coachbodies.txt
-      - name: vesperFit
+      - name: namiFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
-      - name: Sky
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiFit.mjs 2>&1 | tee namiFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbfilmreturn-${{ matrix.mission }}
+          name: kerbgatecrown-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
