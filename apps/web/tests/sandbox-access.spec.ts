@@ -2,6 +2,7 @@
 // contrast, a forced palette, reduced motion and no sound.
 import { readFileSync } from 'node:fs'
 import { expect as base, test, type Page } from 'playwright/test'
+import { bodyOf } from '../src/sandbox/simulation/body.ts'
 import { faint, largeText, moving, unreachable } from './reader'
 
 const url = (process.env.GRAVITY_WEB_URL ?? 'http://127.0.0.1:5195') + '/sandbox.html'
@@ -226,6 +227,8 @@ test('a burn that comes too soon warns before automatic execution', async ({ pag
 
 type Saved = {
   complete: boolean
+  mission: string
+  globe?: true
   craft: { position_m: number[]; velocity_m_s: number[] }
   station: { position_m: number[]; velocity_m_s: number[] }
 }
@@ -256,10 +259,12 @@ test('reaching the goal shows as well as sounds', async ({ page }) => {
 
 test('entering the atmosphere shows as well as sounds', async ({ page }) => {
   await open(page, 'entry')
-  await resume(page, ({ craft }) => {
+  await resume(page, (save) => {
+    const { craft } = save
     const r = Math.hypot(...craft.position_m)
-    // Falling at 700 m/s, two seconds above the edge.
-    craft.position_m = craft.position_m.map((v) => (v * (6371000 + 122000)) / r)
+    // Keep the entry velocity and start 2 km above this planet's atmosphere.
+    const start = bodyOf(save).radius_m + 122_000
+    craft.position_m = craft.position_m.map((v) => (v * start) / r)
   })
   await button(page, 'Resume flight').click()
   await noticed(page).toEqual(['Atmosphere'])
@@ -267,6 +272,12 @@ test('entering the atmosphere shows as well as sounds', async ({ page }) => {
 
 test('an impact shows as well as sounds', async ({ page }) => {
   await open(page, 'landing')
+  // The Kestrel normally arrests the descent with its ventral jets.
+  const main = page.locator('main')
+  await expect(main).toHaveAttribute('data-flight', 'active')
+  await expect(main).toHaveAttribute('data-hold', 'true')
+  await page.keyboard.press('j')
+  await expect(main).toHaveAttribute('data-flight', 'off')
   await button(page, 'Resume flight').click()
   await expect(page.getByRole('status', { name: 'Impact' })).toBeVisible({ timeout: 60000 })
 })
