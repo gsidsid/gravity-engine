@@ -21,6 +21,14 @@ export function cameraMotion(camera: ArcRotateCamera) {
       return
     }
     if (!(x || y || zoom || rotation.x || rotation.y || movement.zoomAccumulatedPixels)) return
+    // Discard the blocked part before adding a reversal. Radius decreases
+    // on a positive wheel delta, while elevation follows the drag sign.
+    const { radius, lowerRadiusLimit, upperRadiusLimit, beta, lowerBetaLimit, upperBetaLimit } = camera
+    if (lowerRadiusLimit != null && radius <= lowerRadiusLimit && zoom > 0 ||
+        upperRadiusLimit != null && radius >= upperRadiusLimit && zoom < 0) zoom = 0
+    const rise = camera.invertRotation ? -y : y
+    if (lowerBetaLimit != null && beta <= lowerBetaLimit && rise < 0 ||
+        upperBetaLimit != null && beta >= upperBetaLimit && rise > 0) y = 0
     x += rotation.x
     y += rotation.y
     zoom += movement.zoomAccumulatedPixels

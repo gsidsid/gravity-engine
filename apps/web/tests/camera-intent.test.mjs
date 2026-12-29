@@ -156,3 +156,38 @@ test('a drag and wheel have the same destination across stalls, rapid frames and
     for (let i = 0; i < 3; ++i) assert.ok(Math.abs(reference[i] - result[i]) < 1e-6, String(result))
   }
 })
+
+test('small reversals leave both zoom and tilt limits on the next input frame', () => {
+  const engine = new NullEngine()
+  try {
+    engine.getDeltaTime = () => 1000 / 60
+    const scene = new Scene(engine)
+    const eye = new ArcRotateCamera('bounded', 2, 1, 45, Vector3.Zero(), scene)
+    eye.lowerRadiusLimit = 20
+    eye.upperRadiusLimit = 147
+    eye.lowerBetaLimit = .1
+    eye.upperBetaLimit = 3
+    const motion = cameraMotion(eye)
+    for (const sign of [-1, 1]) {
+      motion.reset()
+      const radius = sign < 0 ? 20 : 147, beta = sign < 0 ? .1 : 3
+      eye.radius = radius - sign
+      eye.beta = beta - sign * .01
+      for (const scale of [1, -.125]) {
+        eye.movement.zoomAccumulatedPixels = -8 * sign * scale
+        eye.movement.rotationAccumulatedPixels.y = sign * .2 * scale
+        motion.step(false)
+        updateFlightCamera(eye)
+        if (scale > 0) {
+          assert.equal(eye.radius, radius)
+          assert.equal(eye.beta, beta)
+        } else {
+          assert.ok((radius - eye.radius) * sign > .9)
+          assert.ok((beta - eye.beta) * sign > .02)
+        }
+      }
+    }
+  } finally {
+    engine.dispose()
+  }
+})
