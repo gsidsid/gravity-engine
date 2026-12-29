@@ -156,7 +156,11 @@ float roadLustre(vec2 site, vec3 N, float rough, float nv, float pitch){
   return clamp(body+breaks+bank*.22*(facing-.5)*(1.-nv),.204,1.61);
 }
 
-float streetContact(ivec2 q,vec3 N,float depth){
+float streetContact(ivec2 q,vec3 N,float depth,int receiver,highp sampler2D surfaces){
+  // Only the presentation cars carry motion frame 31 together with
+  // the heated bit. All three display stands have a heated deck.
+  // Ordinary street taps do not need another material lookup.
+  bool stand=receiver==7&&N.y>.78;
   vec3 origin=viewRay((vec2(q)+.5)/full)*depth;
   vec3 n=transpose(mat3(observer))*N;
   float pitch=2.*lens.y*depth/full.y;
@@ -186,10 +190,19 @@ float streetContact(ivec2 q,vec3 N,float depth){
       float r2=dot(d,d);
       float facing=dot(n,d)-max(.0012,pitch*.118);
       float side=max(0.,facing*inversesqrt(r2+1.e-7)-.107);
-      // Only the innermost tap can make a tight, black contact.
-      // The broader lobe fades with separation and carries lower weight.
-      if(j==0)rim=side*(1.-smoothstep(.0016,.066,r2));
       float dist=1.-smoothstep(.007,.205+.292*nearField,r2);
+      if(stand&&side>0.&&dist>0.){
+        // A parked vehicle already casts a continuous analytic shadow
+        // from the tray and all four loaded tyres. Repeating its sharp
+        // silhouette at each screen-space horizon paints a second
+        // bumper onto the floor. Keep a short contact for the loaded
+        // rubber itself. The broader penumbra follows the actual axles.
+        if(texelFetch(surfaces,tap,0).a>254.5/255.){
+          float foot=(1.-smoothstep(.017,.053,facing))*(1.-smoothstep(.0025,.014,r2));
+          side*=.011+.61*foot;
+        }
+      }
+      if(j==0)rim=side*(1.-smoothstep(.0016,.066,r2));
       cover=max(cover,side*dist*(j==2?.69*nearField:1.));
     }
     fine+=rim;
@@ -198,5 +211,10 @@ float streetContact(ivec2 q,vec3 N,float depth){
   }
   float reduction=.258*broad+.157*fine*nearField;
   return 1.-min(.817,reduction);
+}
+
+// A depth-only survey has no independently drawn traffic shadow.
+float streetContact(ivec2 q,vec3 N,float depth){
+  return streetContact(q,N,depth,0,depthMap);
 }
 `
