@@ -42,6 +42,10 @@ test('every previous guide projects to its own texel centre, including edge pixe
           assert.ok(Math.abs(guide - (p + .5)) < .0002)
           assert.equal(Math.floor(guide), p)
         }
+        // Trace clamps off-screen projections to 0 or 1 and reads only
+        // strictly interior guides. No phase can bring an edge inside.
+        assert.ok(Math.floor(Math.fround(offset)) <= 0)
+        assert.ok(Math.floor(Math.fround(size / 2 + offset)) >= size / 2 - 1)
       }
     }
   }
