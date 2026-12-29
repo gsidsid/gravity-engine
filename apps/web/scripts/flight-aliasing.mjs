@@ -88,10 +88,10 @@ function capture({site,frames,size,film}) {
       return
     }
     if(i<0)return
-    const {position,eye,view:camera,projection,output,render,sun,weather,jitter,ship,whole,ground,air,sky,webReady}=f.describe()
+    const {position,eye,view:camera,projection,output,render,sun,radiance,weather,jitter,ship,whole,ground,air,sky,webReady}=f.describe()
     const region=[Math.floor(output[0]*site.x),Math.floor(output[1]*site.y),...size]
     if(region[0]+size[0]>output[0]||region[1]+size[1]>output[1])throw Error('Crop outside the image')
-    const control={i,position,eye,camera,projection,output,sun,ship,region,fov:f.camera.fov,grain:f.detailGrain,
+    const control={i,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
     info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady})
     if(film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
@@ -177,6 +177,42 @@ async function analyse(folder,oracle,[first,last]){
   }
 }
 
+// A noisy pixel can score as extra detail on any one frame. Compare the
+// gradients of two 32-frame averages at a fixed pose too. Report the
+// aligned component and correlation alongside total edge contrast.
+async function fixedDetail(folder,oracle){
+  const [w,h]=size, n=w*h, [from,to]=phases.still, count=to-from+1
+  const sum=new Float64Array(n), ref=new Float64Array(n), square=new Float64Array(n)
+  for(let frame=from;frame<=to;frame++){
+    const image=await shot(folder,frame)
+    const target=folder===oracle?image:await shot(oracle,frame)
+    for(let p=0;p<n;p++){
+      sum[p]+=image[p]
+      square[p]+=image[p]*image[p]
+      ref[p]+=target[p]
+    }
+  }
+  let a=0,b=0,c=0,noise=0,difference=0,edges=0
+  function pair(i,j){
+    const g=sum[i]-sum[j], t=ref[i]-ref[j]
+    edges+=Math.abs(g)
+    a+=g*g
+    b+=t*t
+    c+=g*t
+  }
+  for(let p=0;p<n;p++){
+    noise+=Math.max(0,square[p]/count-(sum[p]/count)**2)
+    difference+=Math.abs(sum[p]-ref[p])
+    if(p%w)pair(p,p-1)
+    if(p>=w)pair(p,p-w)
+  }
+  const round=x=>+x.toFixed(5)
+  return {meanEdge:round(edges/(count*((w-1)*h+w*(h-1)))),
+    meanError:round(difference/(n*count)),deviation:round(Math.sqrt(noise/n)),
+    correlation:round(c/Math.max(.001,Math.sqrt(a*b))),
+    alignedContrast:round(c/Math.max(.001,b))}
+}
+
 function urlFor(site){
   const query=new URLSearchParams({start:site.ground?'landed':'air',at:site.at,heading:site.heading,time:'12:45',weather:site.weather})
   if(site.stand)query.set('stand',site.stand)
@@ -231,6 +267,7 @@ async function score(name){
     validate(run,ref,arm)
     const result=summary[arm]={render:run.frames[0].render,output:run.frames[0].control.output}
     for(const [label,times] of Object.entries(phases))result[label]=await analyse(folder,oracle,times)
+    if(oracle&&!run.route.animate)result.fixed=await fixedDetail(folder,oracle)
   }
   writeFileSync(join(base,'summary.json'),JSON.stringify({name,dpr,viewport,summary},null,2))
   for(const [arm,r] of Object.entries(summary))console.log(name,arm,r.still.edge,r.still.spikePercent,r.turn.mae,r.slow.changeError,r.turn.changeError)
