@@ -502,6 +502,11 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // and service optics, including lights in the same drawing, unchanged.
     if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&
       (stock==67||stock==68||stock==73))minimumPaint=.0055;
+    // Preserve the absorption of a registered base coat in shadow.
+    // A 2.5% minimum under a dark varnish flattens the swage, even
+    // with a good reflection. The wheel and optical charts are separate.
+    if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&stock==69&&
+      fitted.x>9.5&&fitted.x<17.5&&abs(fitted.x-16.)>.5)minimumPaint=.0062;
     // Black carbon restores the distinction between the rubbed shoulder
     // and mould land. The unmarked sidewall is darker than painted stock.
     if(motorLights.y<0.&&vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.&&

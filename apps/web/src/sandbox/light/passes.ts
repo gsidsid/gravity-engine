@@ -760,7 +760,15 @@ void main(){
     // its own spectrum, with a soft limit in a crowded loading bay.
     vec3 floorLight=max(light,pool);
     float share=.74*urbanNight.x/(1.+.21*luminance(pool));
-    light=floorLight+share*min(light,pool);
+    // The only covered moving stock with this finish is the display
+    // lacquer. Its resolved fixture return belongs on top of the room
+    // irradiance. Taking a maximum loses it on the illuminated side
+    // of a door. Exclude laminate, optics, seals, alloy and tyres.
+    if(code==255&&rough<.31&&(abs(metal-.058)<.003||abs(metal-.124)<.003)){
+      vec3 fixture=unpack(drawn.rgb)*kindled;
+      vec3 direct=max(vec3(0.),light-fixture);
+      light=fixture+max(direct,pool)+share*min(direct,pool);
+    }else light=floorLight+share*min(light,pool);
     ${returnReceiver}
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5)

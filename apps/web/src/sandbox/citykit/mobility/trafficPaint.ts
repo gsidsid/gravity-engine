@@ -1,5 +1,30 @@
 import type { PortTheme } from '../../berths/reserve'
 
+import { salesStages } from '../garages/salesStages.ts'
+import sizes from '../../urban/fronts/sizes.json' with { type: 'json' }
+
+// Generate static reflection geometry from the layout the mesh uses.
+// The launch finish supplies the model key. No lookup sampler, scene
+// traversal or new material variants are needed at draw time.
+function displayBays(){
+  const stages=new Map<number,string>()
+  const tuple=(...xs:number[])=>'vec'+xs.length+'('+xs.map(x=>x.toFixed(7)).join(',')+')'
+  for(const family of [99,100,101]){
+    const u=sizes[family-90][0]
+    for(const programme of [false,true]){
+      const {cars,mullions}=salesStages(family,programme,u)
+      cars.forEach(({id,x,d,y,c,s,u:half,v},i)=>{
+        if(id<10||stages.has(id))return
+        const axis=tuple(c,-s,s,c).replace('vec4','mat2')
+        const run=tuple(half,v,mullions[i]-x,mullions[i+1]-x)
+        stages.set(id,'if(id=='+id+'){basis='+axis+';platform='+run+
+          ';datum='+tuple(x,y,d,u)+';}')
+      })
+    }
+  }
+  return [...stages.values()].join('\n  else ')
+}
+
 // Reserve negative lots for public-road models. The port keeps every
 // non-negative lot, including the bit assigning a separate trailer coat.
 // The existing brake decoder y-2*floor(.5*y+.25) still returns brake.
@@ -405,8 +430,18 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     float lip=roadRule(p.y-(saloon?.794:.911),.063,clamp(px,.001,.072));
     press.y+=lip*.013*w.x;
     press.y+=.006*wash;
+    if(topcoat&&saloon){
+      // Tension below the belt and the rolled hem. Keep the central
+      // panel nearly planar. The normal changes at both drawn edges,
+      // where actual stamped skins leave the flat tool.
+      float shoulder=lacquer.x>16.5?.724:lacquer.x<10.5?.721:.784;
+      float roll=smoothstep(shoulder-.162,shoulder+.026,p.y);
+      float lower=1.-smoothstep(.239,.382,p.y);
+      float flank=smoothstep(.69,.942,w.x)*(1.-smoothstep(.82,1.83,abs(p.z)));
+      press.y+=flank*clean*(.076*roll-.056*lower+.017*(p.y-.457));
+    }
     press-=n*dot(n,press);
-    slope+=press*(cargo?.19:enamel?1.:.47)*read;
+    slope+=press*(cargo?.19:enamel||topcoat?1.:.47)*read;
   }
 }
 
@@ -599,6 +634,79 @@ float showSourceHeight(int id){
   return id==10?3.101:id==13?3.099:id==12?2.845:id==15?2.988:id==14?3.084:3.061;
 }
 
+// Local, first-bounce room return. Only for a visible, close display
+// panel below the ceiling reflection. Trace in the surveyed bay rather
+// than assuming a horizon or projecting a stripe across the entire door.
+vec3 displayReturn(int id,vec3 p,vec3 ray,float rough,float px){
+  // Datum: distance from the side wall, tyre rise, frontage depth,
+  // lease width. Platform: half extents and signed glazing jambs.
+  vec4 datum=vec4(0.),platform=vec4(0.);
+  mat2 basis=mat2(1.);
+  ${displayBays()}
+  else return vec3(0.);
+  vec2 origin=basis*p.xz,dir=basis*ray.xz;
+  float y=p.y+datum.y;
+  bool bridge=id==12||id==15;
+  bool atelier=id==11||id==14||id==17;
+  bool roundTable=id==10;
+  vec3 lamp=atelier?vec3(.804,.924,.823):bridge?vec3(1.,.851,.592):vec3(1.,.689,.411);
+  float cone=.012+.97*rough*rough;
+  float footprint=.013+min(.083,1.75*px);
+  vec3 room=vec3(0.);
+  // First hit on the raised wheel stage. Its edge moves across the
+  // reflected floor as the viewer moves. Harrow uses a car-aligned
+  // treadway. The other stages are fixed in the room coordinate frame.
+  if(ray.y<-.025){
+    float down=-ray.y,t=p.y/down;
+    vec2 q=origin+t*dir;
+    float bevel=atelier?(id==14?.424:1.209):.012;
+    vec2 e=abs(q)-platform.xy+bevel;
+    float land=roundTable?length(q)-platform.x:
+      length(max(e,vec2(0.)))+min(max(e.x,e.y),0.)-bevel;
+    if(bridge){
+      e=abs(p.xz+t*ray.xz)-vec2(1.2415,id==12?2.788:2.939);
+      land=max(e.x,e.y);
+    }
+    float width=min(.87,footprint+cone*t/max(.19,down));
+    float stage=1.-smoothstep(-width,width,land);
+    float range=(y-.039)/down;
+    vec2 tile=origin+dir*range+vec2(datum.x,-datum.z);
+    float inside=min(min(tile.x-3.38,datum.w-1.014-tile.x),min(-.674-tile.y,14.826+tile.y));
+    float floorHit=smoothstep(-width,width,inside);
+    // The two brass thresholds and the less reflective field around
+    // the dais are resolved only while the cone can distinguish them.
+    float brass=min(abs(tile.x-7.998),abs(tile.x-10.655));
+    float strip=smoothstep(-width,width,.023-brass)-smoothstep(-width,width,-.023-brass);
+    vec3 stone=lamp*.092+vec3(.21,.149,.086)*strip;
+    float shade=smoothstep(.94,1.872,length((p.xz+t*ray.xz)*vec2(1.,.54)));
+    vec3 deck=lamp*(bridge?.122:atelier?.422:.298)*(.29+.71*shade);
+    room=mix(stone*floorHit,deck,stage)*smoothstep(.025,.135,down);
+  }
+  if(abs(dir.y)>.17){
+    bool street=dir.y>0.;
+    float reach=(datum.z-origin.y-(street?.461:13.299))/dir.y;
+    if(reach>.07){
+      float x=origin.x+dir.x*reach,h=y+ray.y*reach;
+      float width=clamp(footprint+cone*reach/max(.29,abs(dir.y)),.035,.961);
+      float span=1.-smoothstep(platform.x-.19-width,platform.x-.19+width,abs(x));
+      if(street){
+        // A pane is open to the street. The opaque mullion and the
+        // frit and sill at the foot interrupt the reflected street sky.
+        float jamb=min(x-platform.z,platform.w-x);
+        float pane=smoothstep(-width,width,min(jamb-.071,min(h-.193,2.954-h)));
+        float s=clamp((h-.193)/2.761,0.,1.);
+        room+=vec3(.112,.172,.183)*pane*(.45+.55*s);
+      }else{
+        // 67 mm grazing luminaire at the back, blurred in solid angle.
+        float a=abs(h-3.312);
+        float slit=smoothstep(-width,width,.0335-a)-smoothstep(-width,width,-.0335-a);
+        room+=lamp*4.87*slit*span;
+      }
+    }
+  }
+  return room;
+}
+
 void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacquer,
     inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao,
     vec3 toEye,inout vec3 reflected,float gain){
@@ -648,8 +756,15 @@ void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec
   float flop=smoothstep(.12,.79,normal.y+.51*eye.y);
   vec3 core=mix(vec3(.516,.491,.555),vec3(.871,.939,.993),flop);
   colour*=mix(vec3(1.),core*(.827+.173*faceLight),close);
+  if(nv<.018)return;
   vec3 ray=reflect(-eye,normal);
-  if(ray.y<.11||nv<.018)return;
+  if(abs(normal.y)<.825&&ray.y<.765){
+    float f=.039+.751*pow(1.-nv,5.);
+    float window=(1.-smoothstep(.65,.825,abs(normal.y)))*(1.-smoothstep(.57,.765,ray.y));
+    vec3 room=displayReturn(id,p,ray,rough,px);
+    reflected+=room*min(.247,f)*close*window*(.29+.71*ao)/max(1.,gain);
+  }
+  if(ray.y<.11)return;
   float height=showSourceHeight(id);
   float d=(height-p.y)/ray.y;
   if(d<.074||d>8.2)return;
