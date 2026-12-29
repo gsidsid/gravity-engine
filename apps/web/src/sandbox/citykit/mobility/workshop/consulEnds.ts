@@ -85,44 +85,119 @@ function bank(b:Car,s:number,q:number){
   if(fine)for(const v of [-1,1])pin(b,at(.972,y+.052*v,2.818),f,.006,steel)
 }
 
-// Active lower intake, a deep black surround, and a recessed bank of
-// cooling shutters. The central grille falls back below the badge.
-function nose(b:Car){
-  const {t,mid,fine}=b
-  const f=end(1)
-  insert(b,flint,[0,.611,2.791],f,.789,.392,.051,.216,.014)
-  insert(b,coal,[0,.61,2.808],f,.738,.353,.042,.079,.008)
-  insert(b,seal,[0,.339,2.816],f,1.285,.13,.039,.137,.012)
+// A single narrow stainless bezel follows the crest over the top of
+// the radiator and draws in at the chin. Its broad return is graphite.
+// Start and stop at the centreline so the two hands share the same edge.
+function grille(b:Car,q:number){
+  const {mid,fine,t}=b
+  const rim=[
+    [0,.807,2.88,0,1],[.177,.804,2.879,.052,.999],[.24,.795,2.877,.234,.972],
+    [.322,.773,2.875,.393,.92],[.351,.752,2.871,.818,.575],
+    [.361,.724,2.865,1,.086],[.349,.53,2.845,.989,-.143],
+    [.335,.486,2.847,.912,-.411],[.307,.461,2.849,.514,-.858],
+    [.269,.449,2.852,.142,-.99],[.077,.433,2.861,.037,-1],[0,.433,2.862,0,-1],
+  ]
+  // The shoulder at .177 is also the top corner of the badge reveal.
+  // Keep it on the traffic body so no chord passes across the socket.
+  const rows=(mid?rim:[rim[0],rim[1],rim[3],rim[5],rim[7],rim[9],rim[11]]).map(([x,y,z,dx,dy])=>{
+    const p=(u:number,d:number):V=>[q*(x+u*dx),y+u*dy,z+d]
+    if(!mid)return [p(-.013,-.069),p(-.008,0),p(.012,-.007),p(.016,-.084)]
+    return [p(-.019,-.086),p(-.017,-.014),p(-.012,-.002),p(-.008,.001),
+      p(.002,0),p(.007,-.003),p(.014,-.017),p(.016,-.092)]
+  })
   if(!mid){
-    insert(b,steel,[0,.554,2.821],f,.593,.159,.016,.046)
+    press(b,flint,rows,q,0,1)
+    press(b,b.accent,rows,q,1,2)
+    press(b,cast,rows,q,2,3)
     return
   }
-  for(const q of sides){
-    // Each vane is a folded blade with two different reflections.
-    const n=fine?10:6
-    for(let j=0;j<n;j++){
-      const x=q*(j+.475)*.328/n
-      const y=Math.abs(x)>.191?.747:.667
-      const lo=.459+.024*(x*x)
-      const reach=2.839-.147*x*x
-      const a:V=[x-q*.01,lo,2.794],c:V=[x,lo+.013,reach],
-        e:V=[x,y-.019,reach],r:V=[x-q*.01,y,2.794],d:V=[x+q*.007,lo+.004,2.796],
-        u:V=[x+q*.007,y,2.796]
-      const toe=(v:V,k:number):V=>[v[0]+q*k,v[1],v[2]]
-      const w=fine?.0026:.0043
-      sheet(b,j%3===0?steel:flint,a,toe(c,-w),toe(e,-w),r,[-q,0,.45])
-      sheet(b,silver,toe(c,-w),toe(c,w),toe(e,w),toe(e,-w),[0,0,1])
-      sheet(b,cast,toe(c,w),d,u,toe(e,w),[q,0,.39])
+  press(b,cast,rows,q,0,2)
+  press(b,b.accent,rows,q,2,3)
+  press(b,silver,rows,q,3,5)
+  press(b,iron,rows,q,5,7)
+  // The radial sweep fades under the long badge cassette. The broad
+  // vanes have a machined leading edge, with a black pressure side.
+  const n=fine?8:6
+  for(let i=0;i<n;i++){
+    const k=(i+.55)/n,x=.327*k
+    const h=x>.191?.748-.018*k:.675
+    const lo=.438+.034*k*k
+    const profile=(v:number,reach:number)=>{
+      const u=x*(.915+.123*v),z=2.845-.021*k*k+reach
+      const p=(w:number,d:number):V=>[q*(u+w),lo+(h-lo)*v,z+d]
+      return [p(-.012,-.061),p(-.006,-.004),p(-.003,0),p(.004,-.001),p(.009,-.058)]
     }
-    edge(b,[q*.803,.421,2.79],f,coal,.263,.108,.115,.026)
-    for(const y of [.397,.434]){
-      t.beam(flint,[q*.714,y,2.794],[q*.884,y+.007,2.795],.012,.034)
-    }
-    if(fine)pin(b,[q*.717,.505,2.765],f,.021,iron)
+    const blade=[profile(0,-.019),profile(.113,-.006),profile(.46,.002),profile(.891,-.003),profile(1,-.016)]
+    press(b,i===0?steel:flint,blade,-q,0,1)
+    press(b,silver,blade,-q,1,3)
+    press(b,cast,blade,-q,3,4)
   }
-  for(const h of [.321,.357])t.beam(cast,[-.573,h,2.819],[.573,h,2.819],.014,.029)
-  if(fine)for(const q of sides)for(const u of [.274,.521]){
-    t.beam(steel,[q*u,.295,2.813],[q*u,.384,2.813],.022,.024)
+  if(fine)for(const v of [.516,.615]){
+    t.beam(iron,[q*.002,v,2.808],[q*.345,v+.004,2.808],.013,.03)
+  }
+}
+
+// A continuous lower intake set back between two cheek inlets. Its
+// folded lip carries the little deflector at the mouth of each duct.
+function intake(b:Car,q:number){
+  const {mid,fine}=b
+  const f=end(1)
+  if(!mid)return
+  const edgeLine=[
+    [0,.283,2.856],[.39,.284,2.847],[.548,.287,2.835],[.601,.297,2.827],
+    [.624,.311,2.823],[.647,.367,2.811],[.677,.391,2.799],[.73,.399,2.791],
+    [.869,.402,2.789],[.931,.399,2.778],[.977,.389,2.747],[1.014,.38,2.697],
+  ]
+  const rail=edgeLine.map(([x,y,z])=>{
+    const p=(h:number,d:number):V=>[q*x,y+h,z+d]
+    return [p(-.018,-.082),p(-.017,-.004),p(-.005,.003),
+      p(.005,.003),p(.011,-.006),p(.012,-.055)]
+  })
+  press(b,cast,rail,q,0,2)
+  press(b,b.accent,rail,q,2,4)
+  press(b,iron,rail,q,4,5)
+  const duct=(m:Coating,x:number,y:number,z:number,w:number,h:number,c:number,d:number)=>
+    insert(b,m,[q*x,y,z],f,w,h,c,d,.004)
+  duct(iron,.793,.44,2.785,.295,.114,.039,.097)
+  duct(seal,.797,.443,2.792,.235,.078,.021,.032)
+  for(const y of [.431,.457]){
+    const rows=[.685,.701,.836,.894,.907].map((x,i)=>{
+      const z=2.79+[.001,.016,.018,.014,.001][i]
+      const p=(d:number,h:number):V=>[q*x,y+h,z+d]
+      return [p(-.017,-.005),p(-.002,-.005),p(.001,.003),p(-.018,.011)]
+    })
+    press(b,flint,rows,q,0,2)
+    press(b,cast,rows,q,2,3)
+  }
+  // Each side of the pressure plenum takes its own sweep of curved
+  // shutters. The centre edge is uncut, including at middle distance.
+  for(const h of [.331,.369]){
+    const plate=[[0,2.834],[.197,2.831],[.451,2.827],[.54,2.819],[.581,2.799]].map(([x,z])=>{
+      const p=(u:number,v:number):V=>[q*x,h+v,z+u]
+      return [p(-.049,-.011),p(-.005,-.009),p(0,-.003),p(.001,.003),p(-.005,.007),p(-.048,.017)]
+    })
+    press(b,coal,plate,q,0,2)
+    press(b,flint,plate,q,2,4)
+    press(b,iron,plate,q,4,5)
+  }
+  if(fine){
+    for(const x of [.224,.477])b.t.beam(iron,[q*x,.296,2.809],[q*(x+.026),.391,2.802],.019,.029)
+    pin(b,[q*.717,.505,2.765],f,.021,iron)
+    // Two flush parking transducers below the shield.
+    duct(iron,.441,.452,2.778,.054,.051,.022,.045)
+    b.t.band(orbit,[q*.441,.452,2.776],-.005,.006,.017,0,.002,12,f)
+  }
+}
+
+function nose(b:Car){
+  const f=end(1)
+  insert(b,flint,[0,.611,2.792],f,.751,.387,.059,.211,.018)
+  insert(b,coal,[0,.607,2.808],f,.706,.349,.057,.079,.008)
+  insert(b,seal,[0,.341,2.814],f,1.246,.116,.038,.135,.013)
+  if(!b.mid)insert(b,cast,[0,.549,2.82],f,.591,.161,.028,.046)
+  for(const q of sides){
+    grille(b,q)
+    intake(b,q)
   }
 }
 
@@ -296,7 +371,8 @@ export function consulEnds(b:Car){
   for(const s of sides){
     const rear=s<0,lip=rear?.089:0,axis=end(s)
     roll(b,b.ink,[
-      [s*2.468,1.019,.289,.073,0,.579+lip*.251],
+      [s*2.392,.957,.247,.067,0,.574+lip*.251],
+      [s*2.474,1.006,.289,.073,0,.579+lip*.251],
       [s*2.592,1.024,.288,.061,0,.578+lip*.265],
       [s*2.723,.994,.261,.057,0,.579+lip*.361],
       [s*2.765,.973,.245,.049,0,.586+lip*.405],
@@ -337,7 +413,8 @@ export function consulEnds(b:Car){
       returnLip(b,s,q)
       if(!b.mid)continue
       roll(b,b.ink,[
-        [s*2.549,.063,.159,.034,q*.95,.47],[s*2.661,.066,.157,.031,q*.973,.471],
+        [s*2.426,.037,.112,.023,q*.921,.482],[s*2.542,.062,.151,.032,q*.957,.47],
+        [s*2.661,.066,.157,.031,q*.973,.471],
         [s*2.738,.061,.147,.026,q*.962,.478],[s*2.777,.045,.112,.024,q*.936,.461],
       ],true)
       b.t.beam(b.accent,[q*.502,.289,s*2.793],[q*.884,.297,s*2.748],.014,.037)
