@@ -2,6 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Coating, type Shell, type V, Y } from '../../vessel/geometry'
 import { mix } from '../../urban/pavement/surface'
 import type { Site } from '../../urban/fronts/site'
+import { serviceSump } from './serviceSump'
 import { hands } from './supportsKit'
 
 // The original ward walk is continuous at Y=0. A brass-bound topping
@@ -60,6 +61,11 @@ function flank(r:Bed,s:number,z:number,d:number,a:number,u:number,row:number){
   run(chipped?dark:threshold,.065,.211)
   run(dark,.211,.225)
   run(chipped?old:worn,.225,.277)
+  if(s<0&&row===12){
+    band(floor(row,2+s),s,z,d,a+.277,3.225,u+.277,3.225)
+    serviceSump(r.b,3.225,z,d,threshold)
+    return
+  }
   band(floor(row,2+s),s,z,d,a+.277,3.574,u+.277,3.574)
   band(mastic,s,z,d,3.574,3.592)
   band(threshold,s,z,d,3.592,3.881)
