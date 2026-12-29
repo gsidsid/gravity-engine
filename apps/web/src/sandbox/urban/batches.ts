@@ -12,6 +12,7 @@ import { shellBaked } from '../vessel/upload'
 import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { copyPlacement,place,type Placements,type Source } from './placements'
+import type { PanelRun } from './panelRun'
 import { grain } from '../view/detail'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -71,6 +72,30 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
 }
 
 export { place }
+
+// Equivalent to consecutive put() calls. A capacity change still follows
+// the scalar growth path. Leave identical rows (including signed zeros)
+// untouched until the first different row makes the buffer dirty.
+function putStrip(part:Prototype,rows:Float32Array){
+  const start=part.count,end=start+rows.length
+  if(end>part.data.length){
+    for(let i=0;i<rows.length;i+=16)put(part,rows,i)
+    return
+  }
+  part.count=end
+  if(part.built&&!part.dirty){
+    let i=0
+    while(i<rows.length&&part.data[start+i]===rows[i])i++
+    if(i===rows.length)return
+    part.dirty=true
+    i-=i%16
+    if(i){
+      part.data.set(rows.subarray(i),start+i)
+      return
+    }
+  }
+  part.data.set(rows,start)
+}
 
 export function incline(out:Float32Array,index:number,pose:Pose){
   const [x,y,z,a=0,u=1,h=1,v=1,,,]=pose
@@ -310,6 +335,31 @@ export class Streets {
     }
     if(part.bounds&&this.singleView&&!this.inFrame(part.bounds,matrix,row))return
     put(part,matrix,row)
+  }
+  /** Prove every centre in a truss passes both visible() and inFrame()
+   * with the actual lens. Neither of those can reject a centre inside
+   * every plane. Any doubt, including an approaching LOD, uses the original
+   * per-chord tests. No visibility decision survives into the next view. */
+  tryPanel(run:PanelRun,eye:Eye){
+    if(!this.planes)return false
+    const {x,y,z,u,v,w}=run
+    const dx=Math.max(0,Math.abs(x-eye.x)-u)
+    const dy=Math.max(0,Math.abs(y-eye.y)-v)
+    const dz=Math.max(0,Math.abs(z-eye.z)-w)
+    if(!(dx*dx+dy*dy+dz*dz>1051**2))return false
+    const a=x*this.xx+z*this.zx+this.ox,c=x*this.xz+z*this.zz+this.oz
+    const b=y+this.oy-this.curve*(a*a+c*c)
+    const h=Math.abs(this.xx)*u+Math.abs(this.zx)*w
+    const k=Math.abs(this.xz)*u+Math.abs(this.zz)*w
+    const bend=Math.abs(this.curve)*(h*(2*Math.abs(a)+h)+k*(2*Math.abs(c)+k))
+    for(const plane of this.planes){
+      const n=plane.normal
+      const extent=Math.abs(n.x)*h+Math.abs(n.y)*(v+bend)+Math.abs(n.z)*k
+      if(!(n.x*a+n.y*b+n.z*c+plane.d>extent+1))return false
+    }
+    for(const strip of run.strips)if(strip.part.bounds!==strip.bounds)return false
+    for(const strip of run.strips)if(strip.rows.length)putStrip(strip.part,strip.rows)
+    return true
   }
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)

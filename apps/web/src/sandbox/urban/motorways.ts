@@ -4,6 +4,7 @@ import type { Eye, Facilities } from '../metropolis/intercity'
 import { Works } from '../port/kit'
 import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
+import { PanelRun } from './panelRun'
 import type { Capital } from './chart'
 import { fall, footing, spring } from './motorways/section'
 import { route, departures, type Route } from './motorways/timetable'
@@ -26,6 +27,7 @@ type Model = (g: Works, theme: PortTheme, lod: number) => void
  * stays parallel to the common transverse cut, even through the weave. */
 function structures(paths: Route[], city: Capital, theme: PortTheme, streets: Streets) {
   const matrix = new Float32Array(16)
+  const trusses = new WeakMap<Route['panels'][number], PanelRun>()
   function stock(key: string, make: Model) {
     const get = (lod: number) =>
       streets.part('Expressway ' + key + '/' + lod, (g) => make(g, theme, lod))
@@ -162,6 +164,16 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const distant = !panel.drop && d > len * 0.5 + 1070
         const cuts = mouth && paving(mouth,len,distant)
         const n = cuts?.length ?? (distant ? 1 : Math.max(1, Math.round(len / 36)))
+        // A deep truss retains its chord count even across the city.
+        // Record the exact placement words the first time we draw it at
+        // distance. Orbital joins can change shape on a later view.
+        let record: PanelRun | undefined
+        if (!cut && panel.drop && n >= 4 && d > len * .5 + 1051 && typeof streets.tryPanel === 'function') {
+          const run = trusses.get(panel)
+          if (run) {
+            if (streets.tryPanel(run, eye)) continue
+          } else record = new PanelRun(n, girder(Infinity), tension(Infinity), strut(Infinity))
+        }
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
           // pair of lift shafts. Keep both cuts even on a single far chord.
@@ -173,14 +185,17 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           const span = len*(hi-lo)
           const centre = (lo+hi)*.5 + (cutStart-cutEnd)*.5/len
           const xx = a + (x-a)*centre, zz = b + (z-b)*centre
-          if (n > 1 && !streets.visible(xx, y - 16, zz, Math.max(38,span*.5+22))) continue
+          const visible = n === 1 || streets.visible(xx, y - 16, zz, Math.max(38,span*.5+22))
+          if (!visible && !record) continue
+          record?.station(xx, y, zz)
           const range = n === 1 ? d : Math.hypot(xx - eye.x, zz - eye.z, dy)
           place(matrix, 0, xx, y, zz, c, s)
           const scale = (1 - (cutStart+cutEnd)/span)/36
           matrix[0] = east * scale
           matrix[2] = south * scale
           const module = mouth && cuts?.[k].open ? (mouth.hand>0?plus:minus) : girder
-          streets.add(module(range),matrix)
+          record?.record(0,matrix)
+          if (visible) streets.add(module(range),matrix)
           if (!panel.drop) continue
           // Only the wearing deck is cut. The two deep chords run
           // inside the wells, continuously between crossheads.
@@ -196,13 +211,16 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           // faces. Each web connects to its centre splice at true depth.
           matrix[1] = (start - end) / 36
           matrix[13] = y - 12.55 - depth
-          streets.add(tension(range), matrix)
+          record?.record(1,matrix)
+          if (visible) streets.add(tension(range), matrix)
           if (depth < 1.32) continue
           matrix[1] = 0
           matrix[5] = depth / 16
           matrix[13] = y - 12.55
-          streets.add(strut(range), matrix)
+          record?.record(2,matrix)
+          if (visible) streets.add(strut(range), matrix)
         }
+        if (record) trusses.set(panel,record.finish())
       }
     }
   }
