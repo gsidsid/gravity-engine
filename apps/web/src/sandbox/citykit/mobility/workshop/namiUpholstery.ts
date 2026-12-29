@@ -41,28 +41,43 @@ export const namiCover=String.raw`
                 // Cocoa waxed hide over a charcoal tub, oatmeal and
                 // blue-grey wool in cold service, oiled oxhide with
                 // darker binding around the outer shoulder in the dust.
-                vec3 leatherEdge=lotCode>=42.?vec3(.527,.278,.157):
-                  lotCode>=21.?vec3(.368,.399,.402):vec3(.472,.313,.219);
-                vec3 wool=lotCode>=42.?vec3(.332,.304,.248):
-                  lotCode>=21.?vec3(.204,.268,.313):vec3(.211,.286,.268);
+                vec3 leatherEdge=lotCode>=42.?vec3(.456,.253,.151):
+                  lotCode>=21.?vec3(.368,.399,.402):vec3(.423,.284,.189);
+                vec3 wool=lotCode>=42.?vec3(.309,.275,.217):
+                  lotCode>=21.?vec3(.204,.268,.313):vec3(.192,.249,.235);
                 vec3 shell=vec3(.086,.092,.101);
                 float y=r.y+size.y;
                 float end=abs(r.x)-size.x*.673+(rest?.174:.403)*max(.0,r.y-size.y+.132);
                 float bound=rest?abs(r.y)-.041:end;
-                float cover=max(bound,-r.z+(rest?.023:.017));
+                float cover=max(bound,-r.z+(rest?.019:.016));
                 float panel=1.-smoothstep(-.014-aa,.013+aa,cover);
                 float band=abs(r.z-(rest?-.027:-.019)+.028*max(.0,r.y));
                 float lip=1.-smoothstep(-.003-aa,.005+aa,r.z+(rest?.027:.019));
                 float edgeLine=1.-smoothstep(.001,.006+aa,band);
                 float rollStitch=1.-smoothstep(.001,.005+aa,abs(cover-.004));
                 vec3 facing=mix(leatherEdge,rest?leatherEdge*.77:wool,panel);
-                if(!rest){
+                if(rest){
+                  // The welt is stitched down to the lower front edge
+                  // on each pad. The spring-return rear squab is lower.
+                  float seam=abs(r.y+.033-.148*abs(r.x));
+                  float edge=1.-smoothstep(.001,.006+aa,seam);
+                  facing*=1.-.183*edge;
+                  facing+=vec3(.117,.098,.071)*(1.-smoothstep(.001,.005+aa,abs(seam-.008)));
+                }else{
                   float rib=abs(fract((r.y+.358*abs(r.x))*(second?12.:15.)+.5)-.5);
                   float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
                   facing*=1.-panel*(.17*pinch+.142*smoothstep(-.059,.001,cover));
-                  float yoke=abs(y-(second?.311:.346)+abs(r.x)*.136);
-                  float saddle=1.-smoothstep(.009,.027+aa,yoke);
-                  facing=mix(facing,leatherEdge*.72,saddle);
+                  // Sew the yoke down over each outer bolster. The
+                  // weave turns up toward the shoulder, while the low
+                  // carrier and side bolster meet in a welt over foam.
+                  float yoke=y-(second?.334:.349)+abs(r.x)*.182+.461*r.z;
+                  float ridge=1.-smoothstep(.001,.005+aa,abs(yoke));
+                  float toe=y-(second?.226:.176)-.55*r.z;
+                  float lower=1.-smoothstep(-.006-aa,.005+aa,toe);
+                  facing=mix(facing,leatherEdge*.892,smoothstep(.0,.021+aa,yoke));
+                  facing=mix(facing,vec3(.17,.146,.128),lower*(1.-panel));
+                  facing*=1.-.347*ridge;
+                  facing+=vec3(.122,.097,.073)*(1.-smoothstep(.002,.006+aa,abs(toe-.008)));
                   // A folded map pocket and a satin grip on the rear
                   // carrier. A spring catch sits at the seat hinge.
                   float seamY=r.y+.012-.142*abs(r.x);
@@ -71,9 +86,11 @@ export const namiCover=String.raw`
                   float grip=abs(length(vec2(max(0.,abs(r.x)-.079),r.y-.136))-.017);
                   shell+=.067*(1.-smoothstep(-aa,aa,pocket))+.076*edgeBack;
                   shell+=vec3(.138,.122,.108)*(1.-smoothstep(.001,.006+aa,grip));
-                  float tab=max(abs(r.z-.017)-.026,abs(y-.329)-.013);
-                  float strap=1.-smoothstep(-aa,aa,tab);
-                  facing=mix(facing,vec3(.602,.543,.394),strap);
+                  if(!second&&r.x*sign(x)>.159){
+                    float tab=max(abs(r.z-.01)-.017,abs(y-.297-.179*r.z)-.007);
+                    float loop=1.-smoothstep(-aa,aa,tab);
+                    facing=mix(facing,vec3(.512,.463,.347),loop);
+                  }
                 }
                 upholstery=mix(facing,shell,lip);
                 upholstery+=vec3(.191,.148,.094)*(edgeLine+.658*rollStitch);
@@ -162,5 +179,39 @@ export const namiHoop=String.raw`
                   if(turn<.017)closest=t;
                 }
               }
+            }
+`
+
+// The little range instrument carries a narrow state-of-charge arc,
+// a reserve point and four discrete cells. The face still takes
+// ambient light with the ignition off.
+export const namiMeter=String.raw`
+              if(senTrim){
+                if(v.z<-.046){
+                  vec2 g=v.xy-vec2(-.073,0.);
+                  float sweep=1.-smoothstep(.0015,.005+aa,abs(length(g)-.044));
+                  float charge=smoothstep(-.033,-.028+aa,g.y)*
+                    (1.-smoothstep(.026,.031+aa,g.x));
+                  float pin=1.-smoothstep(.003,.008+aa,length(g+vec2(.031,.031)));
+                  float mask=max(abs(v.x-.059)-.055,abs(v.y-.009)-.012);
+                  float cell=abs(fract((v.x-.004)/.0275)-.5);
+                  float cells=(1.-smoothstep(.315,.431+aa*8.,cell))*(1.-smoothstep(-aa,aa,mask));
+                  float level=1.-smoothstep(.084,.088+aa,v.x);
+                  float power=motorLights.x>2.5?0.:.41+.31*roadDay;
+                  cabin+=power*face*(phosphor*(.86*charge*sweep+.534*level*cells)+vec3(.52,.223,.076)*pin);
+                  cabin+=fill*(.043*sweep+.051*cells);
+                }
+              }else
+`
+
+// The Alpine driver's sash only rises through the lower part of the
+// opening. Show the same physical seat across its upper edge. The 319
+// tag guarantees that the near film was submitted. Rays on the fixed
+// quarter and all three intact sides keep the full cabin calculation.
+export const namiSash=String.raw`
+            if(cabinID==11&&lotCode<21.&&flank&&P.x<0.&&D.x>.0&&abs(fitted.x-319.)<.25){
+              float post=-.184-.05204*(P.y-.888);
+              float latch=.944-.58646*(P.y-.895);
+              if(P.z>post&&P.z<latch)discard;
             }
 `
