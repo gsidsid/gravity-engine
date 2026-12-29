@@ -19,6 +19,7 @@ import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
 import { contactInset } from './contactRim'
+import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -224,6 +225,7 @@ export function createLand(
   let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
   let inset = 0
+  let faces: ReturnType<typeof contactFaces> | undefined
   let contactShare = 0
   const aperture = new Vector4()
   // The lit ocean has the full survey, even when its wide outer strips
@@ -448,7 +450,7 @@ export function createLand(
     lay((laid = next))
     return true
   }
-  function rim(high: ReturnType<typeof refine>, moved = false) {
+  function clipped(high: ReturnType<typeof refine>) {
     const { east, south } = high
     let start = 0
     if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
@@ -457,7 +459,19 @@ export function createLand(
         start = contactInset(high, tiles.finestVisible)
       if (start && !contactBand && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
     }
+    return start
+  }
+  function upload(high: ReturnType<typeof refine>, changed: boolean) {
+    const shared = changed && patch.getIndices() === high.indices
+    bindSurface(patch, high, dug, true)
+    // The shared CPU array already contains the updated faces for context
+    // restoration. Do not clone or replace it when refreshing the GPU.
+    if (shared) patch.updateIndices(high.indices, 0, true)
+  }
+  function rim(high: ReturnType<typeof refine>, moved = false, start = clipped(high)) {
     if (!moved && start === inset) return
+    if (!moved && faces?.restore(high)) upload(high, true)
+    const { east, south } = high
     inset = start
     const end = east.length - 1 - start
     const width = east[east.length - 1] - east[0]
@@ -491,9 +505,13 @@ export function createLand(
       // The vertex shader combines raw Y with the currently visible base.
       for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
     }
-    bindSurface(patch, high, dug, true)
+    // The dry-shelf guard needs freshly bound mesh bounds. Only the
+    // live coast path can choose the narrower aperture before binding.
+    const start = contactBand ? clipped(high) : undefined
+    if (start === 12) faces ??= contactFaces()
+    upload(high, faces?.write(high, start === 12 ? data.sea : undefined) ?? false)
     growth?.place(high)
-    rim(high, true)
+    rim(high, true, start)
     patch.setEnabled(true)
   }
 
@@ -541,6 +559,10 @@ export function createLand(
       const u = (x - east[i]) / (east[i + 1] - east[i])
       const v = (z - south[j]) / (south[j + 1] - south[j])
       if (tiles && ledger) {
+        if (faces?.active) {
+          const y = faceHeight(fine, i, j, u, v, tiles.displayedHeight, limits, contactShare)
+          if (y !== undefined) return y
+        }
         const [west, north, right, bottom] = limits
         const a = rimWidth * (right - west),
           b = rimWidth * (bottom - north)
