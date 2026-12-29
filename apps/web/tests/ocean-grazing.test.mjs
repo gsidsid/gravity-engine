@@ -40,18 +40,13 @@ if (process.argv.includes('--gpu'))
     await withGPUPage(async page => {
       const cases = [...crossings()]
       const { samples, heights } = await page.evaluate(async cases => {
-        const { scene, fragment, Matrix, RawTexture, Constants } = window.fixture
+        const { engine, scene, fragment, Matrix, VertexBuffer, RawTexture, Constants } = window.fixture
         const { vertexSource, fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
         const { surfaceOutputs } = await import('/src/sandbox/light/glsl.ts')
         const samplers = ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
-        // Send all four corners of a 1x1 receiver through the same wave at
-        // the selected chart point. Capture mesh height and reflected slope
-        // before rain, lighting and foam, with zero derivative of the phase.
-        const vertexShader = vertexSource
-          .replace('attribute vec3 position;', 'attribute vec2 position;\nuniform vec2 at;')
-          .replace('vec2 plane=position.xz;', 'vec2 plane=at;')
-          .replace('void main(){', 'void oceanVertex(){') +
-          '\nvoid main(){oceanVertex();gl_Position=vec4(position,0.,1.);}'
+        // Preserve the exact flight vertex shader and its XYZ input. The
+        // receiver matrix projects a single chart point to the pixel centre.
+        const position = new VertexBuffer(engine, new Float32Array(3), 'position', true, false, 3)
         const source = fragmentSource.slice(0, fragmentSource.indexOf('void main()')).replace(surfaceOutputs, '') + `
           uniform vec2 at;
           layout(location=0) out vec4 result;
@@ -61,7 +56,7 @@ if (process.argv.includes('--gpu'))
             result=vec4(h,slope,location.y);
           }`
         const fx = await fragment({
-          name: 'Swell and contact', vertexShader, source, samplers,
+          name: 'Swell and contact', vertexShader: vertexSource, source, samplers,
           defines: ['#define BEND 5.0e-7'], outputs: ['rgba32float'],
           uniforms: ['at', 'world', 'worldViewProjection', 'swells', 'shoreOrigin', 'impact', 'surf', 'seaState'],
         })
@@ -71,13 +66,15 @@ if (process.argv.includes('--gpu'))
         const world = Matrix.Identity(), receiver = Matrix.FromArray([...Array(15).fill(0), 1])
         async function draw(p, packed, offset, clearance, hit = 0) {
           const wind = clearance !== undefined
+          position.updateDirectly(Float32Array.of(p[0], 0, p[1]), 0)
           fx.draw(e => {
+            engine.bindBuffers({ position }, null, e)
             e.setMatrix('world', world).setMatrix('worldViewProjection', receiver)
             e.setFloat2('at', ...p).setFloat2('shoreOrigin', ...offset).setArray4('swells', packed)
             e.setFloat4('surf', 8, wind ? 1 : .2, 9.81, 4.5)
             e.setFloat4('seaState', 0, 0, wind ? 25 : 0, 0).setFloat4('impact', .3, hit, 2, clearance ?? 0)
             for (const name of samplers) e.setTexture(name, wind && name === 'long_' ? crest : calm)
-          })
+          }, { points: 1, clear: [0, 0, 0, 0] })
           return [...await fx.read()]
         }
         const samples = []
@@ -97,6 +94,7 @@ if (process.argv.includes('--gpu'))
             latched: await height(0, 1), latchedAbove: await height(80, 1),
           })
         }
+        position.dispose()
         calm.dispose()
         crest.dispose()
         fx.dispose()
