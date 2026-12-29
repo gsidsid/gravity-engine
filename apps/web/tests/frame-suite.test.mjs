@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { frameCases } from '../scripts/frame-cases.mjs'
+import { measurement, pair, runSuite } from '../scripts/frame-suite.mjs'
+import { zoomPlan } from '../scripts/renderer-webgpu.mjs'
+
+const jobs = frameCases()
+const forest = jobs.find(j => j.id === 'low-forest')
+const port = jobs.find(j => j.id === 'live-dustport')
+const host = { cpu: 'Apple M1 (Virtual)', cores: 3, memory: 7 * 2 ** 30, browser: '159', load: [10] }
+const device = () => ({ devices: [{ vendor: 'apple', fallback: false }], losses: [], errors: [] })
+
+function replay() {
+  const { speed, rate, seed, profile, steps, margin, site } = forest
+  const path = Array.from({ length: steps + 1 }, (_, i) => ({ east: i * speed / rate, south: 0, up: 0, seconds: i / rate }))
+  const zoomStops = zoomPlan(forest.zoom)
+  const frames = [{ at: -1, ms: 100, frame: 0 }]
+  const submissions = [{ t: 50, size: '300x150' }]
+  for (const [i, at] of [0, 75, 150, 225, 300].entries()) {
+    const zoomLeg = Math.min(3, i), level = zoomStops[zoomLeg].level
+    const t = 100 + (i + 1) * 2000
+    frames.push({ frame: i + 1, at, frameBeganMs: t - 20, ms: t - 10, fov: .73, level, zoomTarget: level,
+      zoomLeg, distance: 50, width: 1280, internalHeight: 720, outputWidth: 1280, output: 720 })
+    submissions.push({ t, size: '1280x720' })
+  }
+  return { site, host, path, frames, submissions, viewport: [1280, 720], baselineCpuPercent: 3, flightCpuPercent: 82,
+    params: { speed, rate, seed, profile, steps, margin, zoomStops, cameraMode: 'chase', pixels: false, realtime: true, dpr: 1 },
+    start: { backend: 'webgpu', mission: forest.mission }, device: device(),
+    summary: { errors: [], canvas: { fps: 999 }, delivery: { problems: {} } } }
+}
+
+function launch() {
+  return { duration: port.ms, host, results: [{ flight: port.site, errors: [], gpu: device(),
+    start: { graphics: 'webgpu', mission: port.mission, output: [1280, 720] },
+    loading: { times: { ready: 9876, whole: 10234 } }, reload: { ready: 3456 },
+    animationCallbacks: { fps: 140 }, frames: { fps: 100 },
+    sample: { setup: 'webgpu', submitted: 4, sizes: { '1280x720': 4 }, elapsed: 5000,
+      intervals: [30, 45, 4000], begin: 1, end: 6, status: 'Flying' } }] }
+}
+
+test('counts canvas submissions inside the route and retains missed zoom and quality evidence', () => {
+  const d = replay()
+  const row = measurement(forest, d)
+  assert.equal(row.status, 'measured')
+  assert.equal(row.adapter, 'hardware')
+  assert.equal(row.cadence.fps, .5)
+  assert.equal(row.cadence.p95Ms, 2000)
+  assert.equal(row.zoom.length, 4)
+  assert.equal(row.host.cores, 3)
+  assert.equal(row.speedMps, forest.speed)
+  d.frames[3].level = 1.85
+  d.summary.delivery.problems['coarse terrain'] = { frames: 2 }
+  const degraded = measurement(forest, d)
+  assert.equal(degraded.status, 'degraded')
+  assert.equal(degraded.zoom[2].reachedAt, null)
+  assert.deepEqual(degraded.warnings, ['coarse terrain', 'zoom 3 close interrupted'])
+  d.submissions.splice(2, 1)
+  assert.equal(measurement(forest, d).status, 'unqualified')
+})
+
+test('live samples retain first load, reload, slow clock, actual submitted sizes and device loss', () => {
+  const d = launch(), r = d.results[0]
+  const row = measurement(port, d)
+  assert.equal(row.status, 'measured')
+  assert.equal(row.cadence.fps, .8)
+  assert.equal(row.cadence.p95Ms, 4000)
+  assert.equal(row.loading.whole, 10234)
+  assert.equal(row.reload.ready, 3456)
+  r.sample.sizes = { '640x360': 4 }
+  r.sample.end = 3
+  assert.equal(measurement(port, d).status, 'degraded')
+  r.gpu.losses.push({ message: 'reset' })
+  assert.equal(measurement(port, d).status, 'unqualified')
+})
+
+test('pixel captures never qualify as timing and cannot reuse a timing recording', () => {
+  const d = launch(), r = d.results[0]
+  assert.equal(measurement(port, d, true).status, 'unqualified')
+  delete r.sample
+  r.pictures = { settled: {}, yaw7: {} }
+  const row = measurement(port, d, true)
+  assert.equal(row.status, 'captured')
+  assert.equal(row.cadence, undefined)
+  assert.equal(measurement(port, d).status, 'unqualified')
+})
+
+test('pairs exclude software, changed paths and CPU drift without adjusting FPS', () => {
+  const a = measurement(forest, replay()), d = replay()
+  const b = measurement(forest, d)
+  assert.equal(pair(a, b).fpsPercent, 0)
+  b.baselineCpuPercent = 25
+  assert.match(pair(a, b).excluded, /CPU/)
+  d.path[3].up++
+  assert.match(pair(a, measurement(forest, d)).excluded, /route/)
+  d.device.devices[0].fallback = true
+  const software = measurement(forest, d)
+  assert.equal(software.adapter, 'software')
+  assert.match(pair(a, software).excluded, /hardware/)
+  assert.equal(a.cadence.fps, .5)
+})
+
+test('serial jobs retain failures, resume only completed recordings, and refuse stale builds', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'frame-suite-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fixture = join(dir, 'fixture'), dist = join(dir, 'dist'), out = join(dir, 'out')
+  for (const path of [fixture, dist]) {
+    mkdirSync(path)
+    writeFileSync(join(path, 'sandbox.html'), path)
+  }
+  const opts = { fixture, dist, out, only: 'low-forest,live-dustport', suite: 'smoke', timeout: '35' }
+  const calls = []
+  const record = async (args, path, timeout) => {
+    assert.equal(timeout, 35)
+    calls.push(args[4])
+    if (calls.length === 1) return 'Timeout after 35s'
+    if (args[4] === dist) writeFileSync(join(path, 'measurements.json'), JSON.stringify(launch()))
+    else {
+      mkdirSync(join(path, 'case'))
+      writeFileSync(join(path, 'case', 'frames.json'), JSON.stringify(replay()))
+    }
+  }
+  const first = await runSuite(opts, record)
+  assert.deepEqual(calls, [fixture, dist])
+  assert.equal(first.results[forest.id].status, 'failed')
+  assert.match(first.results[forest.id].errors[0], /Timeout/)
+  const next = await runSuite({ ...opts, resume: true }, record)
+  assert.deepEqual(calls, [fixture, dist, fixture])
+  assert.equal(next.results[forest.id].status, 'measured')
+  assert.notEqual(first.results[forest.id].directory, next.results[forest.id].directory)
+  const saved = JSON.parse(readFileSync(join(out, 'report.json'), 'utf8'))
+  assert.equal(saved.results[port.id].cadence.fps, .8)
+  writeFileSync(join(fixture, 'sandbox.html'), 'changed')
+  await assert.rejects(runSuite({ ...opts, resume: true }, record), /fresh/)
+})

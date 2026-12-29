@@ -1,0 +1,233 @@
+// From apps/web, reuse dist and a separate renderer-fixture.mjs build.
+// node scripts/frame-suite.mjs --fixture /tmp/fixture --out /tmp/trial --only low-forest,live-dustport
+// Add --resume after interruption. Use a fresh --out for --visual or a changed build.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createHash, hash } from 'node:crypto'
+import { closeSync, existsSync, globSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { availableParallelism, cpus, hostname, platform, totalmem } from 'node:os'
+import { join, relative } from 'node:path'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
+import { frameCases, uiCoverage } from './frame-cases.mjs'
+import { routeRate, zoomEvidence, zoomPlan } from './renderer-webgpu.mjs'
+
+const digest = data => hash('sha256', JSON.stringify(data))
+const read = file => JSON.parse(readFileSync(file, 'utf8'))
+const positive = n => Number.isFinite(n) && n > 0
+const complete = row => ['measured', 'degraded', 'captured'].includes(row?.status)
+
+function motion(job, d, row, visual) {
+  const { frames, params, path, summary, submissions } = d
+  const stops = zoomPlan(job.zoom)
+  assert(d.site === job.site && d.start?.mission === job.mission && d.start.backend === 'webgpu', 'Wrong flight')
+  assert.deepEqual(d.viewport, [job.width, job.height])
+  assert.deepEqual(params.zoomStops, stops)
+  assert(params.cameraMode === job.camera && params.pixels === visual && params.realtime === !visual &&
+    params.dpr === 1 && !params.timeGPU && !params.warm && (job.profile === 'hold' || params.speed === job.speed) &&
+    ['steps', 'profile', 'rate', 'seed', 'margin'].every(k => job[k] === params[k]), 'Wrong replay settings')
+  assert(path?.length === job.steps + 1 && frames.at(-1)?.at === job.steps, 'Incomplete route')
+  row.route = digest([d.start.place, d.start.seed, d.start.stand, path])
+  row.durationSeconds = path.at(-1).seconds
+  row.speedMps = path.slice(1).reduce((metres, p, i) => metres +
+    Math.hypot(p.east - path[i].east, p.south - path[i].south, p.up - path[i].up), 0) / row.durationSeconds
+  assert(Number.isFinite(row.speedMps), 'Missing waypoint coordinates')
+  row.events = summary.events
+  row.problems = summary.delivery.problems
+  row.warnings.push(...Object.keys(row.problems))
+  const moving = frames.filter(f => f.at >= 0)
+  if (visual) {
+    assert(moving.length === path.length && d.plates?.length &&
+      d.plates.map(p => p.at).join(',') === job.args[job.args.indexOf('--plates') + 1] &&
+      d.plates.every(p => p.name), 'Incomplete picture sequence')
+    row.plates = d.plates.map(p => p.name)
+  } else {
+    row.cadence = routeRate(frames, submissions)
+    assert(row.cadence?.count >= 2 && !row.cadence.missing && moving.every(f =>
+      Number.isFinite(f.frameBeganMs) && f.submittedIntervalMs >= 0 && stops[f.zoomLeg]), 'Incomplete submissions')
+  }
+  row.zoom = zoomEvidence(stops, moving)
+  for (const [i, z] of row.zoom.entries()) {
+    if (z.reachedAt == null) row.warnings.push('zoom ' + (i + 1) + ' ' + z.name + (z.skipped ? ' skipped' : ' interrupted'))
+  }
+  row.sizes = {}
+  for (const f of moving) {
+    assert(f.outputWidth === job.width && f.output === job.height, 'Output changed during flight')
+    const size = f.width + 'x' + f.internalHeight
+    row.sizes[size] = (row.sizes[size] ?? 0) + 1
+  }
+}
+
+function live(job, r, row, visual) {
+  assert(r.flight === job.site && r.start?.mission === job.mission && r.start.graphics === 'webgpu', 'Wrong launch')
+  assert.deepEqual(r.start.output, [job.width, job.height])
+  row.loading = r.loading.times
+  row.reload = r.reload
+  row.route = digest([r.start.stand, r.start.seed])
+  if (visual) {
+    assert(r.pictures?.settled && r.pictures.yaw7 && !r.sample, 'Incomplete picture sweep')
+    row.pictures = r.pictures
+    return
+  }
+  const { submitted, elapsed, intervals, sizes, setup, begin, end, status } = r.sample
+  assert(setup === 'webgpu' && end > begin && status !== 'Ended' && row.loading.ready && row.reload?.ready, 'Incomplete live flight')
+  assert(submitted >= 2 && elapsed >= job.ms && submitted === intervals.length + 1 &&
+    Object.values(sizes).reduce((sum, n) => sum + n, 0) === submitted &&
+    intervals.every(t => Number.isFinite(t) && t >= 0), 'Incomplete submissions')
+  const sorted = intervals.toSorted((a, b) => a - b)
+  const q = fraction => sorted[Math.ceil(fraction * sorted.length) - 1]
+  row.cadence = { count: submitted, elapsed, fps: 1000 * submitted / elapsed, p50Ms: q(.5), p95Ms: q(.95), worstMs: q(1) }
+  row.clockRate = (end - begin) * 1000 / elapsed
+  row.sizes = sizes
+  if (Math.abs(row.clockRate - 1) > .05) row.warnings.push('simulation clock drift exceeds 5%')
+}
+
+// Cadence counts submitted canvas images, never animation callbacks or
+// compositor presents. An incomplete route can still carry useful diagnostics.
+export function measurement(job, data, visual = false) {
+  const isLive = job.kind === 'live'
+  const r = isLive ? data.results?.[0] : data
+  const device = isLive ? r?.gpu : r?.device
+  const gpu = device?.devices?.at(-1)
+  const software = gpu?.fallback || /swiftshader|llvmpipe|lavapipe/i.test(JSON.stringify(gpu))
+  const adapter = software ? 'software' : gpu?.fallback === false ? 'hardware' : 'unknown'
+  const errors = [...(r?.summary?.errors ?? r?.errors ?? []), ...(device?.errors ?? [])]
+  if (r?.failure) errors.push(r.failure)
+  if (device?.losses?.length || r?.graphicsLosses?.length) errors.push('WebGPU device lost')
+  const row = { job, adapter, gpu, host: data.host, baselineCpuPercent: r?.baselineCpuPercent,
+    flightCpuPercent: r?.flightCpuPercent, errors, warnings: [] }
+  try {
+    if (isLive) {
+      assert(data.results.length === 1 && data.duration === job.ms, 'Wrong live sample')
+      live(job, r, row, visual)
+    } else motion(job, r, row, visual)
+    if (!visual) assert(positive(row.cadence.fps), 'Missing cadence')
+    if (Object.keys(row.sizes ?? {}).some(size => size !== job.width + 'x' + job.height))
+      row.warnings.push('scaled internal resolution')
+    assert(adapter !== 'unknown' && data.host?.cores && data.host.browser, 'Missing hardware metadata')
+  } catch (error) { errors.push(error.message) }
+  row.status = errors.length ? 'unqualified' : row.warnings.length ? 'degraded' : visual ? 'captured' : 'measured'
+  return row
+}
+
+// Paired differences are observations, never a CPU correction or a claim
+// of significance. The caller also checks the runner identity and mode.
+export function pair(before, after) {
+  if (!before) return { excluded: 'no baseline' }
+  if ([before, after].some(r => r.status !== 'measured' || r.adapter !== 'hardware'))
+    return { excluded: 'requires two clean hardware timings' }
+  const key = ({ job, gpu, host: { load, ...machine }, route }) => ({ job, gpu, machine, route })
+  if (!isDeepStrictEqual(key(before), key(after))) return { excluded: 'different device, case settings or route' }
+  const drift = after.baselineCpuPercent - before.baselineCpuPercent
+  if (![before, after].every(r => Number.isFinite(r.baselineCpuPercent)) || Math.abs(drift) > 5)
+    return { excluded: 'missing baseline CPU or drift above 5 percentage points' }
+  return { baselineFps: before.cadence.fps, fpsPercent: (after.cadence.fps / before.cadence.fps - 1) * 100,
+    p95DeltaMs: after.cadence.p95Ms - before.cadence.p95Ms, cpuDriftPoints: drift }
+}
+
+function execute(args, dir, timeout) {
+  const fd = openSync(join(dir, 'recorder.log'), 'w')
+  const child = spawn(process.execPath, args, { stdio: ['ignore', fd, fd] })
+  closeSync(fd)
+  return new Promise(resolve => {
+    let error, kill
+    const timer = setTimeout(() => {
+      error = 'Timeout after ' + timeout + 's'
+      child.kill('SIGTERM') // allow Playwright to tear down Chromium
+      kill = setTimeout(() => child.kill('SIGKILL'), 5000)
+    }, timeout * 1000)
+    child.on('error', e => { error = e.message })
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      clearTimeout(kill)
+      resolve(error ?? (code === 0 ? null : 'Recorder exited ' + (signal ?? code)))
+    })
+  })
+}
+
+function fingerprint(path) {
+  assert(path && existsSync(join(path, 'sandbox.html')), 'Supply a built --dist (live) or --fixture (motion)')
+  const sum = createHash('sha256')
+  const entries = readdirSync(path, { recursive: true, withFileTypes: true })
+  for (const file of entries.filter(f => f.isFile()).map(f => join(f.parentPath, f.name)).sort())
+    sum.update(relative(path, file)).update(hash('sha256', readFileSync(file)))
+  return sum.digest('hex')
+}
+
+function print(row) {
+  const { job, adapter, gpu, host, cadence, zoom, baselineCpuPercent, flightCpuPercent, comparison } = row
+  const view = zoom?.map(z => z.name + (z.reachedAt == null ? '?' : '')).join('→')
+  console.log([job.id, row.status, job.width + 'x' + job.height, job.camera ?? 'live',
+    view, row.speedMps != null && row.speedMps.toFixed(1) + ' m/s',
+    cadence && cadence.fps?.toFixed(2) + ' submitted FPS, p95 ' + cadence.p95Ms?.toFixed(1) + ' ms',
+    row.loading && 'ready ' + row.loading.ready + ' ms', row.reload && 'reload ' + row.reload.ready + ' ms',
+    host && [host.cpu, host.cores + ' CPUs', (host.memory / 2 ** 30).toFixed(1) + ' GiB', host.platform, host.browser].join(' '),
+    baselineCpuPercent != null && 'CPU ' + baselineCpuPercent + '%→' + (flightCpuPercent ?? '?') + '%',
+    adapter, gpu?.vendor, gpu?.architecture, gpu?.description,
+    comparison && (comparison.excluded ?? comparison.fpsPercent.toFixed(1) + '% vs baseline'),
+    ...row.warnings, ...row.errors].filter(Boolean).join(' | '))
+}
+
+export async function runSuite(options, invoke = execute) {
+  const { out, only, visual = false, suite = only ? 'full' : 'smoke', resume, baseline } = options
+  const timeout = Number(options.timeout ?? 420), shard = Number(options.shard ?? 0), shards = Number(options.shards ?? 1)
+  assert(out && Number.isInteger(timeout) && timeout > 0 && timeout <= 86400, 'Set --out and a timeout in seconds')
+  const ids = only?.split(',')
+  const jobs = frameCases({ visual, suite, shard, shards }).filter(job => !ids || ids.includes(job.id))
+  assert(jobs.length && (!ids || jobs.length === ids.length), 'Empty selection or unknown, duplicate or off-shard --only id')
+  const dirs = { motion: options.fixture, live: options.dist ?? 'dist' }
+  const builds = {}
+  for (const { kind } of jobs) builds[kind] ??= fingerprint(dirs[kind])
+  const cpu = cpus()
+  const runner = { node: digest(hostname()), platform: platform(), cores: cpu.length, cpu: cpu[0]?.model,
+    availableCPUs: availableParallelism(), memory: totalmem(), browser: process.env.GRAVITY_BROWSER ?? null,
+    headed: !!process.env.GRAVITY_HEADED, software: process.env.GRAVITY_SOFTWARE === '1' }
+  const key = digest([runner, builds, visual, jobs])
+  const file = join(out, 'report.json')
+  const prior = existsSync(file) && read(file)
+  assert(!prior || (resume && key === prior.key), 'Use a fresh --out or --resume with the same runner, builds and cases')
+  const base = baseline && read(baseline)
+  const report = { key, runner, builds, visual, suite, shard, shards, jobs, uiCoverage,
+    baseline: base?.key,
+    metric: visual ? 'visual evidence only' : 'submitted flight canvas images per wall second',
+    results: prior?.results ?? {} }
+  mkdirSync(out, { recursive: true })
+  function save() {
+    writeFileSync(file + '.tmp', JSON.stringify(report, null, 2) + '\n')
+    renameSync(file + '.tmp', file)
+  }
+  save()
+  for (const job of jobs) {
+    const old = report.results[job.id]
+    const reuse = complete(old) && existsSync(join(out, old.artifact))
+    const dir = reuse ? join(out, old.directory) : mkdtempSync(join(out, job.id + '-'))
+    const args = [job.script, '--out', dir, '--dist', dirs[job.kind], ...job.args]
+    let row = { job, warnings: [], errors: [] }, failure
+    try {
+      if (!reuse) failure = await invoke(args, dir, timeout)
+      const files = globSync(job.kind === 'live' ? 'measurements.json' : '*/frames.json', { cwd: dir })
+      assert(files.length === 1, 'Expected one raw recording')
+      row = measurement(job, read(join(dir, files[0])), visual)
+      row.artifact = join(relative(out, dir), files[0])
+    } catch (e) { failure = [failure, e.message].filter(Boolean).join(', ') }
+    row.directory = relative(out, dir)
+    if (failure) {
+      row.status = 'failed'
+      row.errors.push(failure)
+    }
+    if (!reuse) writeFileSync(join(dir, 'result.json'), JSON.stringify(row, null, 2) + '\n')
+    if (base) row.comparison = !isDeepStrictEqual(base.runner, runner) || base.visual !== visual ?
+      { excluded: 'different runner or mode' } : pair(base.results[job.id], row)
+    report.results[job.id] = row
+    save()
+    print(row)
+  }
+  return report
+}
+
+if (import.meta.main) {
+  const s = { type: 'string' }, flag = { type: 'boolean' }
+  const { values } = parseArgs({ options: { out: s, dist: s, fixture: s, only: s, suite: s, shard: s,
+    shards: s, timeout: s, resume: flag, visual: flag, baseline: s } })
+  const report = await runSuite(values)
+  if (Object.values(report.results).some(r => !complete(r))) process.exitCode = 1
+}
