@@ -61,17 +61,55 @@ function survey(theme:PortTheme,index:number,side:number):Shop|undefined{
       sill:sill-.031,head:lintel+.024,height:lintel-sill,reed,hatch:-1,bars:[0,1]}
     bays.push({l,r,sill,lintel,pane})
   }
-  const n=Math.max(2,Math.round(width/(span[use]*(theme==='ice'?.842:1))))
   let prev=left
-  for(let j=1;j<=n;j++){
-    const shift=j===n?0:use==='instrument'&&j===1?.28:use==='cloth'&&j===2?.31:0
-    const q=left+width*j/n+shift
-    const sill=use==='audio'?.454:use==='florist'?.114:use==='instrument'?.81:
-      use==='cloth'?.197:use==='grocer'?.529:use==='repair'?.74:use==='press'?.322:.694
-    const lintel=use==='audio'?2.567:use==='instrument'?2.291:
-      theme==='badlands'?2.578:use==='cloth'||use==='florist'?2.987:2.747
-    opening(prev,q,sill,lintel,use==='dispatch'||use==='cloth'&&j===n||use==='instrument'&&j!==1)
-    prev=q
+  if(use==='repair'||use==='instrument'){
+    // The central bay of a clock shop frames the *whole* regulator.
+    // On a narrow lease the two smaller lights cover the inspection desk
+    // and the service side. Keep the posted frame and film on this schedule.
+    const panes:number[]=[]
+    if(use==='instrument'){
+      const hero=Math.min(width-2.147,m.business==='keys'?2.516:3.031)
+      const flank=(width-hero)*.5
+      if(flank<2.917)panes.push(flank,hero,flank)
+      else{
+        const end=Math.min(flank-1.113,2.047)
+        panes.push(end,flank-end,hero,flank-end,end)
+      }
+    }else{
+      // Reserve a full machine bay at the far end. Partition only at
+      // the edges of the bench and the extractor, never down the lathe.
+      const end=3.112
+      const counter=Math.min(2.634,width-end)
+      const stores=width-end-counter
+      if(stores<1.221)panes.push(width-end,end)
+      else if(stores<3.84)panes.push(counter,stores,end)
+      else{
+        const split=theme==='alpine'?stores*.5:stores*.5+.359*hand
+        panes.push(counter,split,stores-split,end)
+      }
+      if(hand<0)panes.reverse()
+    }
+    const instrument=use==='instrument'
+    for(const [i,size] of panes.entries()){
+      const q=i===panes.length-1?right:prev+size
+      const centre=instrument&&i===(panes.length-1)*.5
+      const sill=instrument?(centre?.528:.722):.546
+      const head=instrument?(centre?2.791:2.559):theme==='badlands'?2.578:2.747
+      opening(prev,q,sill,head,instrument&&!centre)
+      prev=q
+    }
+  }else{
+    const n=Math.max(2,Math.round(width/(span[use]*(theme==='ice'?.842:1))))
+    for(let j=1;j<=n;j++){
+      const shift=j===n?0:use==='cloth'&&j===2?.31:0
+      const q=left+width*j/n+shift
+      const sill=use==='audio'?.454:use==='florist'?.114:
+        use==='cloth'?.197:use==='grocer'?.529:use==='press'?.322:.694
+      const lintel=use==='audio'?2.567:
+        theme==='badlands'?2.578:use==='cloth'||use==='florist'?2.987:2.747
+      opening(prev,q,sill,lintel,use==='dispatch'||use==='cloth'&&j===n)
+      prev=q
+    }
   }
   return {theme,index,side,word,m,use,start,end,front,w,depth,door,left,right,bays,entry,hand,scheme}
 }

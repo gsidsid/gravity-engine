@@ -1,13 +1,13 @@
+import { aluminium, cream, pool, taskLamp } from './watchTask'
+import { charging } from './watchCell'
 import { benchKit } from './stockOptic'
-import { formedTube, metal } from '../../../port/metalwork'
+import { metal } from '../../../port/metalwork'
 import {
-  type Rig, ahead, bench, bronze, chalk, ebony, edge, ember, glass, gun, jade,
-  linen, milk, nickel, oak, oil, pair, pearl, putty, seal, soot, steel, up, warm, zinc,
+  type Rig, ahead, bench, bronze, chalk, ebony, edge, ember, glass, gun, linen, milk, nickel, oak, oil, pair, pearl, putty, seal, soot, steel, up, warm, zinc,
 } from './kit'
 
 const inlay=metal.ceramic(0xe7d9b8),blue=metal.enamel(0x203348),bakelite=metal.carbon(0x302022)
-const copper=metal.turned(0xb36e4c),lacquer=metal.enamel(0x713e33),blueGlass=metal.glass(0x204675)
-const green=metal.optic(0x9deca6),rubber=metal.elastic(0x1c2123)
+const lacquer=metal.enamel(0x713e33),blueGlass=metal.glass(0x204675)
 const tau=Math.PI*2
 
 // Three neighbouring workshops share a narrow sales window. At the
@@ -25,7 +25,6 @@ function inspection(b:Rig,x:number,z:number){
   const y=1.505,v=x-.017
   t.band(ice?nickel:bronze,at(v,y,z-.012),-.025,.027,.121,.089,fine?.005:0,fine?18:10,up)
   rod(glass,[v,y-.005,z-.012],[v,y+.008,z-.012],.092,16)
-  if(!fine)return
   t.band(milk,at(v,y,z-.012),-.031,-.019,.114,.097,0,16,up)
   // Open case for the part under inspection, hinge and latch on opposite edges.
   box(bakelite,v,.996,z,.286,.049,.218,.018)
@@ -34,13 +33,14 @@ function inspection(b:Rig,x:number,z:number){
   box(bronze,v,1.004,z+.109,.054,.021,.014)
   t.band(nickel,at(v,1.019,z+.014),-.005,.024,.078,.056,0,19,up)
   rod(blueGlass,[v,1.018,z+.014],[v,1.039,z+.014],.057,17)
+  if(!fine)return
   for(const s of pair){
     box(chalk,x+.331+s*.033,.984,z-.01,.018,.027,.254,.004)
     rod(steel,[x+.331+s*.033,.983,z+.096],[x+.331+s*.01,.977,z+.173],.009,8,.003)
   }
 }
 
-function wheel(b:Rig,x:number,y:number,z:number,r:number){
+function wheel(b:Rig,x:number,y:number,z:number,r:number,count:number,phase:number){
   const {t,at,rod,fine}=b
   rod(gun,[x,y,.143],[x,y,z+.027],r*.195,9)
   t.band(bronze,at(x,y,z),-.016,.014,r,r*.883,.002,fine?24:12,ahead)
@@ -51,10 +51,10 @@ function wheel(b:Rig,x:number,y:number,z:number,r:number){
   }
   if(!fine)return
   rod(nickel,[x,y,z+.016],[x,y,z+.047],r*.113,7)
-  for(let i=0;i<21;i++){
-    const a=tau*i/21+.031
+  for(let i=0;i<count;i++){
+    const a=phase+tau*i/count
     const radial=(k:number)=>at(x+r*k*Math.cos(a),y+r*k*Math.sin(a),z)
-    t.beam(bronze,radial(.971),radial(1.058),r*.109,.023)
+    t.beam(bronze,radial(.971),radial(1+.018/r),.022,.023)
   }
 }
 
@@ -63,7 +63,7 @@ function wheel(b:Rig,x:number,y:number,z:number,r:number){
 function regulator(b:Rig){
   const {mid:x,t,at,rod,plate,box,fine,ice,dry,p}=b
   const face=ice?blue:dry?bakelite:ebony,trim=ice?nickel:bronze
-  const y=2.163
+  const y=2.072
   plate(face,x,1.539,.217,1.617,2.519,.246,.132)
   plate(gun,x,.834,.35,.986,1.068,.069,.048)
   for(const s of pair){
@@ -75,8 +75,11 @@ function regulator(b:Rig){
   rod(trim,[x,1.188,.493],[q,.672,.549],.025,7,.016)
   rod(trim,[q,.621,.487],[q,.621,.602],.172,19,.141)
   rod(steel,[q,.621,.594],[q,.621,.64],.047,8)
-  wheel(b,x-.298,1.244,.482,.264)
-  wheel(b,x+.185,1.132,.428,.208)
+  // Matching tooth pitch with one gear retarded by half a tooth.
+  // Both rims turn in one plane behind the pendulum's pivot.
+  const line=Math.atan2(-.108,.479)
+  wheel(b,x-.304,1.128,.454,.266,26,line)
+  wheel(b,x+.175,1.02,.454,.202,20,line+Math.PI/20)
   const n=fine?48:21,c=at(x,y,.523)
   rod(soot,[x,y,.309],[x,y,.539],.663,n)
   t.band(trim,c,-.139,.087,.689,.599,fine?.011:0,n,ahead)
@@ -105,7 +108,7 @@ function regulator(b:Rig){
 // finder has its own two collars, sitting above the optical tube.
 function optics(b:Rig){
   const {mid:x,rod,at,t,fine,box,dry,ice}=b
-  const material=dry?bronze:ice?steel:blue
+  const material=dry?lacquer:ice?aluminium:blue
   box(steel,x,.074,.439,1.409,.119,.638,.017)
   for(const d of pair)rod(gun,[x+.596*d,.121,.415],[x-.161,1.217,.416],.081,10,.061)
   box(steel,x-.168,1.183,.429,.418,.215,.408,.041)
@@ -117,6 +120,22 @@ function optics(b:Rig){
   }
   rod(steel,[x,y,.152],[x,y,.778],.117,13)
   rod(bronze,[x,y,.753],[x,y,.796],.083,11)
+  // Graduated elevation drum and the two opposing trim screws.
+  rod(cream,[x,y,.789],[x,y,.804],.066,14)
+  rod(gun,[x,y,.793],[x,y,.826],.024,8)
+  if(fine){
+    for(let j=-2;j<=2;j++){
+      const theta=j*.61
+      const a=(r:number)=>at(x+r*Math.sin(theta),y+r*Math.cos(theta),.804)
+      t.beam(blue,a(.042),a(.059),.006,.005)
+    }
+    box(steel,x-.169,1.188,.644,.227,.112,.041,.014)
+    for(const s of pair){
+      const u=x-.17+.061*s
+      rod(bronze,[u,1.194,.657],[u,1.194,.703],.04,12)
+      rod(gun,[u,1.194,.697],[u,1.194,.721],.026,8)
+    }
+  }
   // All changes in finish are cut back from the next collar.
   const atTube=(d:number,lift=0)=>at(x+.911*d-.412*lift,y+.412*d+.911*lift,z)
   const n=fine?22:10
@@ -154,63 +173,25 @@ function optics(b:Rig){
   }
 }
 
-// Two isolated prismatic cells fed by an open, split-rail charger. The
-// high-current straps run to different polarities on the ceramic tops.
-function charging(b:Rig){
-  const {box,rod,t,at,mid:x,ice,dry,fine,plate}=b
-  const skin=ice?putty:dry?lacquer:jade
-  bench(b,x,.459,2.873,.846,.694,steel)
-  plate(blue,x,1.492,.227,2.612,1.752,.253,.096)
-  plate(steel,x,2.183,.386,2.413,.264,.183,.034)
-  plate(soot,x,2.18,.477,2.069,.179,.024,.028)
-  for(const s of pair){
-    const u=x+.561*s
-    box(gun,u,.938,.568,.916,.193,.448,.022)
-    box(skin,u,1.282,.559,.781,.614,.423,.032)
-    plate(iron,u,1.263,.772,.653,.527,.045,.035)
-    for(const k of pair){
-      const v=u+.206*k
-      box(steel,v,1.568,.563,.183,.131,.342,.018)
-      rod(linen,[v,1.596,.526],[v,1.71,.526],.078,10,.049)
-      rod(copper,[v,1.678,.526],[v,1.756,.526],.036,9)
-      formedTube(t,k===s?rubber:dry?bronze:copper,[at(v,1.744,.526),
-        at(v,1.834+.022*k,.526),at(v+.122*k,1.889,.357),at(v+.122*k,2.153,.357)],.017,.044,fine?9:6)
-      if(!fine)continue
-      const c=u+.354*k
-      box(steel,c,1.292,.772,.033,.519,.037)
-      for(const y of [1.103,1.517])b.bolt(c,y,.7905)
-    }
-    for(let j=0;j<(fine?9:4);j++)box(oil,u,1.094+j*(fine?.044:.087),.797,.49,.021,.019)
-    box(s===1?green:warm,u,2.184,.493,s===1?.529:.307,.056,.013)
-  }
-  if(fine){
-    box(steel,x,.557,.42,1.762,.514,.658,.025)
-    box(soot,x,.566,.744,1.706,.461,.059)
-    for(let j=0;j<16;j++)box(zinc,x-.713+.094*j,.572,.778,.029,.394,.035)
-  }
-}
-const iron=metal.carbon(0x454c52)
-
 export function instrument(b:Rig){
-  const {box,mid,p,span,ice}=b
+  const {t,mid,p,span}=b
+  const start=t.pos.length/3
   const lab=p.m.business==='optics',cell=p.m.business==='cells'
   if(lab)optics(b)
   else if(cell)charging(b)
   else regulator(b)
+  taskLamp(b,start,mid,cell?2.533:2.974,cell?2.523:lab?2.89:1.93)
+  // Seat the loupe in the service window. Its arm must stay away from
+  // the outer jamb on a narrow frontage, and out of the public landing.
   const first=p.bays[p.hand===1?0:p.bays.length-1]
-  const q=p.hand===1?first.l+.865:first.r-.865
+  const q=p.hand===1?first.l+.743:first.r-.743
+  const desk=t.pos.length/3
   inspection(b,q,p.depth-.489)
-  const width=Math.min(span-.881,4.818)
-  box(steel,mid,2.924,.351,width,.079,.531,.014)
-  box(ice?pearl:milk,mid,2.873,.491,width-.266,.033,.154)
-  for(const k of pair){
-    const v=mid+k*(width*.5-.127)
-    box(steel,v,2.942,.19,.063,.234,.182)
-  }
-  // On longer leases, a second bench carries a service cell or a set of
-  // removable optical filters. Small leases leave room to unpack cases.
+  pool(b,desk,q-.017,1.479,p.depth-.432,.228)
   if(span<6.413)return
-  const u=mid+(span*.5-1.138)*(cell?-1:p.hand)
-  bench(b,u,.446,1.649,.931,.611,cell?steel:lab?blue:oak)
+  const u=mid+(span*.5-1.138)*p.hand
+  const spare=t.pos.length/3
+  bench(b,u,.446,1.649,.931,.611,cell?aluminium:lab?blue:oak)
   benchKit(b,u,lab,cell)
+  pool(b,spare,u,1.957,.614,1.14)
 }
