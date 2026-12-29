@@ -84,12 +84,12 @@ const vane=metal.satin(0x444e53)
 function gill(b:Car,q:number,fit:Seat){
   const rise=tangent(atZ(1.004))-spring
   const cuts=b.fine?[
-    [.028,.986,1.032],[.089,.961,1.049],[.18,.951,1.058],
-    [.327,.954,1.064],[.494,.965,1.069],[.594,.976,1.065],
-    [.659,.984,1.052],[.685,.991,1.036],
+    [.048,.97,1.036],[.058,.956,1.051],[.089,.949,1.058],
+    [.327,.949,1.066],[.494,.949,1.069],[.594,.951,1.066],
+    [.641,.963,1.052],[.652,.971,1.042],
   ]:[
-    [.028,.986,1.032],[.167,.952,1.057],[.357,.954,1.064],
-    [.49,.966,1.068],[.59,.978,1.063],[.68,.991,1.036],
+    [.048,.97,1.038],[.081,.949,1.054],[.357,.949,1.066],
+    [.49,.949,1.068],[.59,.951,1.062],[.652,.969,1.041],
   ]
   // Support the flexible lining on both diagonals of the lower
   // stamping. A single chord from the side wall to the centreline
@@ -118,7 +118,7 @@ function gill(b:Car,q:number,fit:Seat){
     const blade=[z,1.004,1.052].map((v,i)=>{
       // Both roots disappear into the offset wall. The two turned
       // edges leave a thin catchlight even in the showroom shade.
-      const y=h+(v-z)*.196,depth=i===1?.021:i?.013:.007
+      const y=h+(v-z)*.064,depth=i===1?.021:i?.013:.007
       return [fit(v,y-.009,-.005),fit(v,y,depth-.002),
         fit(v,y+.0035,depth),fit(v,y+.008,-.005)]
     })

@@ -4,7 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { type Landing, press } from '../motor/pressingDie'
 import { sheet, black } from '../motor/die'
 import { doorStock } from './gtJoint'
-import { atZ, archRadius, ease, footing, lowerX, sideRow, spring, stations } from './gtPlan'
+import { atZ, archRadius, ease, footing, fluteLand, lowerX, sideRow, spring, stations } from './gtPlan'
 
 const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
 // The first row sits under the folded sill. Spend the intervening
@@ -23,7 +23,16 @@ function heel(b:Car,z:number,y:number){
 }
 function bottom(b:Car,p:Landing,s:number){
   const z=p[0],body=lowerLevels(b)
-  const row=body.map(y=>footing(atZ(heel(b,z,y)),y,s))
+  const weight=fluteLand(z)
+  // A low, hemmed step under the shut line feeds the rear brake inlet.
+  // The outer land returns through the kick at 265 mm. Its top touches
+  // the upper stamping exactly at the spring-line station.
+  const land=b.fine?[0,.843,.853,.821,.812]:b.mid?[0,.853,.812]:[0,.812]
+  const row=body.map((y,i)=>{
+    const pt=footing(atZ(heel(b,z,y)),y,s)
+    if(i>0&&weight)pt[0]+=weight*(s*(land[i]+.47*(p[1]-.89))-pt[0])
+    return pt
+  })
   // Hem the sill back into the tray rather than stitch a square strip
   // over the bottom of the door. The outer return carries the curb shoe.
   const x=s*row[0][0],u=row[0][2]
