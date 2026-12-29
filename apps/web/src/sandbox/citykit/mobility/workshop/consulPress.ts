@@ -16,12 +16,14 @@ function crown(b:Car,s:number,r:Rib,sink=0){
   const swage=(1-dz*dz)**2
   const x=w+swage*(z<0?.023:.026)
   const p=(a:number,v:number,k=1):V=>[s*(a-k*sink),v,z]
-  const land=p(x-.002,y-.024)
-  if(!b.mid)return [p(x-.002,y-.017),p(x+.004,y-.006),p(x-.021,y+.028),p(rail,h,0)]
+  // The long pontoon crease carries a single folded, anodised fillet.
+  // Its vertical section stays fixed over the shoulders of both wheels.
+  const land=p(x-.002,y-.042)
+  if(!b.mid)return [p(x-.002,y-.039),p(x+.004,y-.009),p(x-.014,y+.043),p(rail,h,0)]
   const tip=(u:number,v:number)=>p(x+u,y+v)
-  return [land,tip(.002,-.018),tip(.004,-.015),tip(.004,-.008),
-    tip(.001,-.005),tip(-.003,.009),tip(-.012,.022),tip(-.03,.032),
-    p(rail+(x-rail)*.387,h-.005,.61),p(rail+.014,h-.003,.32),p(rail,h,0)]
+  return [land,tip(.002,-.04),tip(.005,-.038),tip(.006,-.009),
+    tip(.001,-.006),tip(.002,.021),tip(-.003,.038),tip(-.016,.047),
+    p(rail+(x-rail)*.387,h-.006,.61),p(rail+.014,h-.003,.32),p(rail,h,0)]
 }
 
 function lap(b:Car,s:number,rows:V[][]){
