@@ -443,38 +443,58 @@ test('chase grid uses the active chart under the lens independently of contact u
   assert.equal(surfaceClearance(600, 550), 50)
 })
 
-test('flight GPU timer follows the original frame, bounds its queue and discards disjoint samples', () => {
-  let available = false, disjoint = false, active, disposed = 0
-  const ext = {TIME_ELAPSED_EXT:1, GPU_DISJOINT_EXT:2}
-  const gl = {
-    QUERY_RESULT_AVAILABLE:3, QUERY_RESULT:4, getExtension:()=>ext,
-    createQuery:()=>({}), deleteQuery:()=>disposed++,
-    beginQuery:(_,q)=>{assert.ok(!active); active=q},
-    endQuery:()=>{assert.ok(active); active=null},
-    getParameter:()=>disjoint,
-    getQueryParameter:(_,key)=>{
-      if(key===3)return available
-      assert.equal(key,4)
-      assert.ok(available && !disjoint)
-      return 3750000
+test('WebGPU timestamps follow submitted frames, bound backlog and reject reversed stamps', async () => {
+  const open = Function('GPUBufferUsage','GPUMapMode','return (' + flightTimer.toString() + ')')(
+    {QUERY_RESOLVE:1,COPY_SRC:2,MAP_READ:4,COPY_DST:8}, {READ:1})
+  let disposed = 0, submitted = false, reversed = false
+  const after = [], boundaries = []
+  const device = {
+    features: new Set(['timestamp-query']),
+    createQuerySet: () => ({destroy(){disposed++}}),
+    createBuffer: () => ({
+      async mapAsync(){assert(submitted)},
+      getMappedRange(){return new BigUint64Array([5000000n,reversed?0n:8750000n]).buffer},
+      unmap(){},destroy(){disposed++},
+    }),
+  }
+  const engine = {
+    _device:device, _endCurrentRenderPass(){},
+    onEndFrameObservable:{addOnce(fn){after.push(fn)}},
+    _renderEncoder:{
+      beginComputePass({timestampWrites}){
+        boundaries.push(timestampWrites.beginningOfPassWriteIndex??timestampWrites.endOfPassWriteIndex)
+        return {end(){}}
+      },
+      resolveQuerySet(){},copyBufferToBuffer(){},
     },
   }
+  const submit = async () => {
+    submitted = true
+    for(const fn of after.splice(0))fn()
+    await new Promise(resolve => setImmediate(resolve))
+    submitted = false
+  }
   const report={}, first={}, second={}, third={}
-  const timer=flightTimer(gl,report,1)
+  const timer=open(engine,report,1)
   timer.begin();timer.end(first)
   timer.begin();timer.end(second)
   assert.equal(report.skipped,1)
   assert.equal(first.gpuMs,undefined)
-  available=true;timer.begin();timer.end(third)
+  assert.equal(report.outstanding,1)
+  await submit()
   assert.equal(first.gpuMs,3.75)
   assert.equal(second.gpuMs,undefined)
-  disjoint=true;timer.begin();timer.end({})
+  reversed=true
+  timer.begin();timer.end(third)
+  const closed=timer.close()
+  await submit()
+  await closed
   assert.equal(third.gpuMs,undefined)
-  disjoint=available=false;timer.close()
-  assert.equal(disposed,2)
-  assert.deepEqual(report,{supported:true,measured:1,invalid:1,outstanding:1,skipped:1})
+  assert.deepEqual(boundaries,[0,1,0,1])
+  assert.equal(disposed,3)
+  assert.deepEqual(report,{supported:true,measured:1,invalid:1,outstanding:0,skipped:1})
   const missing={}
-  assert.equal(flightTimer({getExtension:()=>null},missing),undefined)
+  assert.equal(flightTimer({_device:{features:new Set()}},missing),undefined)
   assert.equal(missing.supported,false)
 })
 
