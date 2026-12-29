@@ -150,11 +150,7 @@ vec4 patchSample(vec2 d,vec2 cell,vec2 dx,vec2 dy){
   mat2 m=rotate*(.843+.328*fract(r.y*71.21));
   vec2 local=vec2(d.x+.5*d.y,.8660254*d.y);
   vec2 uv=m*local+r.xy;
-#ifdef WEBGL2
   vec4 a=textureGrad(early,uv,m*dx,m*dy),b=textureGrad(late,uv,m*dx,m*dy);
-#else
-  vec4 a=texture2D(early,uv),b=texture2D(late,uv);
-#endif
   vec4 wave=mix(a,b,seaState.y)-vec4(.5019607843);
   wave.rg=wave.rg*rotate;
   return wave;
@@ -183,11 +179,7 @@ vec4 rippleBand(vec2 uv){
   vec2 dx=dFdx(uv),dy=dFdy(uv);
   float footprint=dot(dx,dx)+dot(dy,dy);
   if(footprint>.18)return vec4(0.);
-#ifdef WEBGL2
   vec4 a=textureGrad(early,uv,dx,dy),b=textureGrad(late,uv,dx,dy);
-#else
-  vec4 a=texture2D(early,uv),b=texture2D(late,uv);
-#endif
   return (mix(a,b,seaState.y)-vec4(.5019607843))*(1.-smoothstep(.032,.18,footprint));
 }
 float smith(float n,float k){return n/(n*(1.-k)+k);}
