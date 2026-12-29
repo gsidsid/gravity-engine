@@ -354,9 +354,6 @@ export class PortFinish extends MaterialPluginBase {
       )
     }
     Object.assign(defines, {
-      // Only WebGPU reads this. Here it makes the same shader twice, once for
-      // meshes with long indices.
-      VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
       CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
       CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,

@@ -1,6 +1,5 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device.ts'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
@@ -847,7 +846,7 @@ type Answer = { plot?: Plot; strewn?: Strewn; chart?: ReturnType<typeof survey> 
 
 // A gap between plots releases the last submesh's program even though the
 // lawn is still in view. Hold one cache reference per actual shader until
-// the last survey on this terrain retires. Meshes, VAOs and all material
+// the last survey on this terrain retires. Meshes, vertex streams and all material
 // bindings still belong to the individual plots and surveys.
 const lawnPrograms = sharedSurvey((scene: Scene) => {
   const held = new Set<Effect>()
@@ -1188,7 +1187,7 @@ export function lawn(
     if (!moved || !texture) return
     const u = ((p.i % wrap) + wrap) % wrap,
       v = ((p.j % wrap) + wrap) % wrap
-    ;(engine as Engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+    ;gpu(engine).updateTextureData(texture, slot, u * each, v * each, each, each)
   }
   let next = 0
   const drop = (part?: Part) => {
@@ -1567,7 +1566,7 @@ export function lawn(
       }
       const texture = changed && chart.getInternalTexture()
       if (texture)
-        (engine as Engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
+        gpu(engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
     }
     wanted.sort((a, b) => a.rank - b.rank)
     // Never submit optional jobs while even one current plot or chart
@@ -1587,7 +1586,7 @@ export function lawn(
   function draw(u: number, v: number, square: Uint8Array) {
     const texture = chart.getInternalTexture()
     if (texture)
-      (engine as Engine).updateTextureData(texture, square, u * block, v * block, block, block)
+      gpu(engine).updateTextureData(texture, square, u * block, v * block, block, block)
   }
   if (import.meta.env?.DEV)
     Object.assign(globalThis, {

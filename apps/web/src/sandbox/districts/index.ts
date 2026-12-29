@@ -484,7 +484,6 @@ export function* buildDistricts(
         // the fallback plate as well causes severe flicker from the cockpit.
         if (
           guide &&
-          scene.getEngine().version > 1 &&
           batch.family === 'equipment' &&
           parts[batch.alt] === fittings.pad
         ) {

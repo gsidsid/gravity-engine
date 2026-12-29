@@ -5,8 +5,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
+import { gpu } from '../../gpu/device.ts'
 import { corners, piece, wide } from './leafage'
 import { sprigmap } from './sprigmap'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -191,7 +190,7 @@ export function grove(scene: Scene, mesh: Mesh, material: ShaderMaterial, slots:
 
 /** The lists of leaves of a grove, in one table and one draw. */
 function crowns(scene: Scene, { mesh, material, room, most }: Foliage, slots: number, roots: RawTexture) {
-  const engine = scene.getEngine() as Engine
+  const engine = gpu(scene.getEngine())
   const rows = Math.ceil(room / wide)
   // A slot becomes drawable only after its leaves have been uploaded.
   const table = new RawTexture(null, wide, rows * slots, Constants.TEXTUREFORMAT_RGBA_INTEGER, scene, false, false, Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_INTEGER)

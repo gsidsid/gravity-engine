@@ -1,4 +1,4 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import { gpu } from '../../gpu/device.ts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -22,14 +22,12 @@ function outside(planes: Plane[], x: number, y: number, z: number, r: number) {
 
 export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const scene = mesh.getScene(),
-    engine = scene.getEngine()
+    engine = gpu(scene.getEngine())
   const sub = mesh.subMeshes?.[0]
   const placement = mesh._thinInstanceDataStorage
   const matrices = placement.matrixData
   const sphere = mesh.rawBoundingInfo?.boundingSphere
   if (
-    !(engine instanceof ThinEngine) ||
-    !engine.getCaps().vertexArrayObject ||
     !sphere ||
     !matrices ||
     !sub ||

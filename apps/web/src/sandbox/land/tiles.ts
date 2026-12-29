@@ -1,4 +1,3 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
@@ -372,12 +371,13 @@ export function createTiles(
     function fields(columns: Record<string, Uint8Array | Int8Array>) {
       const values = Object.values(columns)
       const bytes = packedFields(values, count)
-      const stream = new Buffer(engine, bytes, false, 4, false, false, true)
+      const stride = 4 * values.length
+      const stream = new Buffer(engine, bytes, false, stride, false, false, true)
       Object.keys(columns).forEach((kind, i) => {
         shape.setVerticesBuffer(
           new VertexBuffer(engine, stream, kind, {
             size: 4, type: values[i] instanceof Int8Array ? VertexBuffer.BYTE : VertexBuffer.UNSIGNED_BYTE,
-            normalized: true, useBytes: true, offset: 4 * count * i, stride: 4,
+            normalized: true, useBytes: true, offset: 4 * i, stride,
             takeBufferOwnership: i === 0,
           }),
           count,

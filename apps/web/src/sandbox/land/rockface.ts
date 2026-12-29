@@ -1,4 +1,5 @@
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device.ts'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -35,32 +36,33 @@ export function facingStone(stones: Float32Array, k: number, eye: readonly numbe
 
 /** Keeps the shared texture of rock faces for tiles of loose stones. */
 // The shared worker descriptor includes mineral families and climate.
-// Keep tile IDs and GL patch tables distinct across both windows.
+// Keep tile IDs and GPU patch tables distinct across both windows.
 const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => {
-  const engine = scene.getEngine() as Engine,
-    gl = engine._gl as WebGL2RenderingContext
-  const cache = rockCache(gl, {
+  const engine = gpu(scene.getEngine())
+  const cache = rockCache(engine, {
     rocks: rocks.names.map((name) => ({ make: known[name] ?? plain, air: rocks.air })),
     seed,
   })
-  const wrap = (texture: WebGLTexture, mode: number, wide: number, high: number) =>
-    new BaseTexture(scene, engine.wrapWebGLTexture(texture, false, mode, wide, high))
-  const [wide, high] = cache.size
-  const tone = wrap(cache.tone, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, wide, high),
-    form = wrap(cache.form, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, wide, high)
-  engine.wipeCaches(true)
+  // The cache owns the native textures and their single, non-mipped levels.
+  // Sampling the sRGB tone view already returns linear-light values.
+  const wrap = (texture: GPUTexture, mode: number) => {
+    const internal = engine.wrapWebGPUTexture(texture, false)
+    internal.format = Constants.TEXTUREFORMAT_RGBA
+    internal.type = texture.format === 'rgba32float' ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE
+    internal.samplingMode = mode
+    const result = new BaseTexture(scene, internal)
+    result.gammaSpace = false
+    result.wrapU = result.wrapV = Texture.CLAMP_ADDRESSMODE
+    return result
+  }
+  const tone = wrap(cache.tone, Constants.TEXTURE_BILINEAR_SAMPLINGMODE),
+    form = wrap(cache.form, Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
   let last = 0
-  const raw = (b: DataBuffer | null) => b!.underlyingResource as WebGLBuffer
+  const raw = (b: DataBuffer) => b.underlyingResource as GPUBuffer
   return {
     tone,
     form,
-    rehearse(rock: number) {
-      try {
-        return cache.rehearse(rock)
-      } finally {
-        engine.wipeCaches(true)
-      }
-    },
+    rehearse: cache.rehearse,
     /** `rows` is the table on the graphics card, `stones` the same numbers. */
     add(
       stones: Float32Array,
@@ -80,11 +82,11 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
       const patches = cache.add(id, {
         vertices: raw(vertices),
         indices: raw(indices),
-        table: rows.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture,
+        indexFormat: indices.is32Bits ? 'uint32' : 'uint16',
+        table: rows.getInternalTexture()!._hardwareTexture!.underlyingResource as GPUTexture,
         stones: list,
       })
-      const texture = wrap(patches, Constants.TEXTURE_NEAREST_SAMPLINGMODE, 1, count)
-      engine.wipeCaches(true)
+      const texture = wrap(patches, Constants.TEXTURE_NEAREST_SAMPLINGMODE)
       return {
         id,
         texture,
@@ -118,9 +120,7 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
     },
     /** Draw a share of the faces that are missing. */
     frame(seen: readonly Seen[]) {
-      const drawn = cache.frame(seen)
-      engine.wipeCaches(true)
-      return drawn
+      return cache.frame(seen)
     },
     dispose() {
       cache.dispose()

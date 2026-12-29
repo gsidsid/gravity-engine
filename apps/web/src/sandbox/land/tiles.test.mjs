@@ -24,22 +24,30 @@ import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.t
 function field(mesh, kind) {
   const vertex = mesh.getVertexBuffer(kind), data = vertex.getData()
   const signed = kind === 'normal' || kind === 'farNormal'
-  assert.equal(vertex.byteStride, 4)
+  assert.ok(vertex.byteStride >= 4 && vertex.byteStride % 4 === 0)
+  assert.ok(vertex.byteOffset + 4 <= vertex.byteStride)
   assert.equal(vertex.type, signed ? 5120 : 5121)
   assert.equal(vertex.normalized, true)
   const Column = signed ? Int8Array : Uint8Array
-  return new Column(data.buffer, data.byteOffset + vertex.byteOffset, mesh.getTotalVertices()*4)
+  const out = new Column(mesh.getTotalVertices() * 4)
+  for (let i = 0; i < mesh.getTotalVertices(); i++) {
+    const offset = data.byteOffset + vertex.byteOffset + i * vertex.byteStride
+    out.set(new Column(data.buffer, offset, 4), 4 * i)
+  }
+  return out
 }
 
 test('worker views reach the GPU in one packet and old or clipped views preserve signs', () => {
   const bytes = new ArrayBuffer(19)
   const a = new Int8Array(bytes, 2, 8), b = new Uint8Array(bytes, 10, 8)
   a[0] = -127
+  a[4] = -128
+  b[0] = 253
   b[7] = 248
   const raw = packedFields([a,b], 2)
-  assert.equal(raw.buffer, bytes)
-  assert.equal(raw.byteOffset, 2)
-  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248))
+  assert.notEqual(raw.buffer, bytes)
+  assert.equal(raw.byteOffset, 0)
+  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,253,0,0,0,128,0,0,0,0,0,0,248))
   assert.deepEqual(packedFields([a,b.slice()], 2), raw)
   assert.throws(() => packedFields([a,b], 1))
 })

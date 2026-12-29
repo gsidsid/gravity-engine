@@ -118,7 +118,7 @@ export class Streets {
       this.cancel()
       this.terminal.dispose()
     })
-    // A partial WebGL update does not keep a recoverable copy in Babylon's
+    // A partial buffer update does not keep a recoverable copy in Babylon's
     // vertex buffer. The complete matrix arrays still live on the survey.
     const restored=root.getScene().getEngine().onContextRestoredObservable
     const observer=restored.add(()=>{

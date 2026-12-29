@@ -26,7 +26,7 @@ export function facades(
   stakes: Source, slots: Uint32Array, horizon: (Placements | undefined)[],
 ) {
   const scene = root.getScene(), engine = scene.getEngine(), caps = engine.getCaps()
-  if (engine.version !== 2 || engine.isWebGPU || !caps.textureFloat || !caps.maxVertexTextureImageUnits ||
+  if (!caps.textureFloat || !caps.maxVertexTextureImageUnits ||
       !material?.pluginManager?.getPlugin('PortMetal')) return
   const groups = new Map<number, Group>()
   const parts: Prepared[] = [], rows: number[] = []

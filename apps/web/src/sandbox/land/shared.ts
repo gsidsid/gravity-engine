@@ -1,8 +1,8 @@
 /** During a handoff, the old and incoming terrain packets point at the
  * same worker-owned climate/paint description. Their mutable tile tables,
  * shadows and placements are never shared. Scope GPU allocations to that
- * identity, the actual scene and the seed to avoid crossing worlds or GL
- * contexts. Drop the allocation as soon as the last window retires. */
+ * identity, the actual scene and the seed to avoid crossing worlds or GPU
+ * devices. Drop the allocation as soon as the last window retires. */
 export function sharedSurvey<S extends object, K extends object, T extends { dispose(): void }>(
   build: (scene:S, input:K, seed:number) => T,
 ) {

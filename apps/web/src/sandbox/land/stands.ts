@@ -94,7 +94,6 @@ export function lawned(scene: Scene, climate: Float32Array, theme: LandData['the
   const engine = scene.getEngine()
   const caps = engine.getCaps()
   return (
-    engine.version >= 2 &&
     caps.textureFloat &&
     typeof Worker !== 'undefined' &&
     caps.maxVertexTextureImageUnits >= 7 &&

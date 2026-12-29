@@ -1,7 +1,5 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
-import type { Engine } from '@babylonjs/core/Engines/engine'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -87,7 +85,7 @@ export function createBoulders(
   const icy = data ? iceFields(data) : undefined
   const scene = root.getScene(),
     engine = scene.getEngine()
-  const attributes = ['position', 'stone', 'normal', 'chart', 'paint'],
+  const attributes = ['position', 'normal', 'paint'],
     options = {
       ...common,
       attributes,
@@ -297,10 +295,10 @@ export function createBoulders(
         }),
         d.vertices.length / stride,
       )
-    part('position', 0, 3, VertexBuffer.SHORT, true)
-    part('stone', 6, 1, VertexBuffer.UNSIGNED_SHORT, false)
-    part('normal', 8, 3, VertexBuffer.BYTE, true)
-    part('chart', 11, 1, VertexBuffer.UNSIGNED_BYTE, false)
+    // WebGPU has no scalar byte/short attributes. Read the id and chart
+    // through the fourth lane, retaining the worker's 16-byte vertex.
+    part('position', 0, 4, VertexBuffer.UNSIGNED_SHORT, true)
+    part('normal', 8, 4, VertexBuffer.UNSIGNED_BYTE, true)
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
     // Rows are widest first. A tower can overhang even an entire fine tile.
@@ -691,8 +689,7 @@ export function createBoulders(
     /** Once the rocks are known, near stones get their full surface. */
     setRocks(rocks: Rocks, seed: number) {
       // Lost graphics are followed by a new scene with its own rocks.
-      if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
-        return
+      if (faces) return
       faces = createFaces(scene, rocks, seed)
       if (data?.theme === 'badlands' && engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
         const sandstone = rocks.names.indexOf('sandstone')

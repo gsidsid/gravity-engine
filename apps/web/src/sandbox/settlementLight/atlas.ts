@@ -60,7 +60,7 @@ export function settlementAtlas(districts: readonly District[], roadTexels = 0) 
     tiles.push({ district: d, index, frame: 0, edge, sky, height })
   }
   // Reserve one extra depth plane for the nearest airfield neighbourhood.
-  // Keep the entire guide below WebGL 2's minimum 2048-row limit, even
+  // Keep the entire guide below 2048 rows, even
   // for expanded editions. Complex road surveys take precedence.
   const texelLimit = bins * (2048 - bins) - roadTexels
   const spare = texelLimit - records - tiles.length * record

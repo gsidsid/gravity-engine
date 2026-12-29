@@ -1,15 +1,17 @@
-// The worker writes contiguous columns. Excavation, an early parent,
-// provisional grids and older persistent packets can have independent
-// arrays. Pack only those cases, without interpreting signed bytes.
+// Worker packets are column-major. A single WebGPU vertex binding must
+// contain all its attributes within one stride. Interleave the four-byte
+// lanes verbatim, keeping signed normal bits and arbitrary packet offsets.
 export function packedFields(columns: readonly (Uint8Array | Int8Array)[], count: number) {
   const length = 4 * count
-  const first = columns[0]
-  if (!first || columns.some(column => column.byteLength !== length))
+  if (!columns.length || columns.some(column => column.byteLength !== length))
     throw new Error('Invalid terrain field length')
-  if (columns.every((column,i) =>
-    column.buffer === first.buffer && column.byteOffset === first.byteOffset + i * length))
-    return new Uint8Array(first.buffer, first.byteOffset, columns.length * length)
-  const out = new Uint8Array(columns.length * length)
-  for (let i = 0; i < columns.length; i++) out.set(columns[i], length * i)
-  return out
+  const stride = columns.length
+  const out = new Uint32Array(stride * count)
+  for (let c = 0; c < stride; c++) {
+    const column = columns[c]
+    const source = column.byteOffset % 4 === 0 ? column : column.slice()
+    const words = new Uint32Array(source.buffer, source.byteOffset, count)
+    for (let i = 0, j = c; i < count; i++, j += stride) out[j] = words[i]
+  }
+  return new Uint8Array(out.buffer)
 }

@@ -3,8 +3,8 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 
-// ANGLE can defer compiling native pipelines until the first draw against
-// each attachment layout. A ready WebGL program alone does not cover the
+// WebGPU needs a native pipeline for the first draw against
+// each attachment layout. A translated shader module alone does not cover the
 // four surface outputs and a single reflected face. A high launch may not
 // have *any* landing geometry until several minutes into play.
 type Trial = { mesh: Mesh; main: boolean; reflected: boolean }
@@ -124,8 +124,8 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
   })
 }
 
-/** A rock face has its own framebuffer pipeline. Give the last geometry
- * trial an entire launch submission before issuing these raw GL draws. */
+/** A rock face uses its own atlas pipeline. Give the last geometry
+ * trial an entire launch submission before checking pipeline readiness. */
 export function prepareRockFace(root: TransformNode, bake: () => boolean) {
   const scene = root.getScene(), flags = scene.getEngine().getRenderingCanvas()?.dataset
   if (flags?.launch !== 'preparing' || rockFaces.has(root)) return

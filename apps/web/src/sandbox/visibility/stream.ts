@@ -1,76 +1,58 @@
 import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
-import type { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Effect } from '@babylonjs/core/Materials/effect'
+import { submissionPool } from './submission.ts'
 
-// Only the main view gets this compact instance stream. The yard, probes,
-// shadow maps and intersection tests retain their original buffers and order.
-// Reuse the mesh's vertex and index buffers, material and shader unchanged.
-export function cameraStream(mesh: Mesh, engine: ThinEngine, attributes: string[]) {
+// A compact stream for each distinct camera, light and probe view in a frame.
+// The geometry and the permanent instance stream stay intact for other views.
+export function cameraStream(mesh: Mesh, engine: WebGPUEngine, attributes: string[]) {
   const stride = attributes.length * 4
-  const override: Record<string, VertexBuffer> = {}
-  let buffer: Buffer | undefined
   let packed = new Float32Array()
-  let vao: WebGLVertexArrayObject | undefined
-  let program: Effect | undefined
-  let indices = mesh.geometry?.getIndexBuffer()
   let queued = false
   let base = 0,
     total = 0
+  const pool = submissionPool(() => {
+    const buffer = new Buffer(engine, packed, true, stride, false, true)
+    const override: Record<string, VertexBuffer> = {}
+    attributes.forEach(
+      (kind, j) => (override[kind] = buffer.createVertexBuffer(kind, j * 4, 4, stride, true)),
+    )
+    return { buffer, override }
+  }, ({ buffer }) => buffer.dispose())
 
-  // Lost WebGL handles belong to the old context. Dropping references
-  // releases the wrappers without issuing deletes on a different context.
-  function forget() {
-    vao = undefined
-    program = undefined
-    indices = undefined
-    buffer = undefined
+  function reset() {
+    pool.clear()
     queued = false
   }
-  function reset() {
-    if (vao) engine.releaseVertexArrayObject(vao)
-    buffer?.dispose()
-    forget()
-  }
-
   const binding = mesh.onBeforeDrawObservable.add(() => {
-    if (!queued) return
+    const stream = pool.current
+    if (!queued || !stream) return
     const sub = mesh.subMeshes[0]
     const geometry = mesh.geometry!
     const effect = sub.effect ?? mesh.material!.getEffect()!
-    const index = geometry.getIndexBuffer()
-    if (!vao || program !== effect || index !== indices) {
-      if (vao) engine.releaseVertexArrayObject(vao)
-      indices = index
-      program = effect
-      vao = engine.recordVertexArrayObject(geometry.getVertexBuffers()!, index, effect, override)
-    }
-    engine.bindVertexArrayObject(vao, index)
-    // Draw the shared silhouette once for every placement. Babylon issues
-    // the remaining detail only for the near prefix, with this same binding.
+    engine.bindBuffers(geometry.getVertexBuffers()!, geometry.getIndexBuffer(), effect, stream.override)
+    // Draw the shared silhouette for every placement. Babylon issues the
+    // remaining detail only for the near prefix, with this same binding.
     if (base) {
       engine.drawElementsType(0, 0, base, total)
       mesh.getScene().totalActiveIndicesPerfCounter.addCount(base * total, false)
     }
   })
-  const context = engine.onContextRestoredObservable.add(forget)
+  const context = engine.onContextRestoredObservable.add(reset)
   return {
     get ready() {
-      return !!buffer
+      return !!pool.current
     },
     reserve(capacity: number) {
-      if (!buffer || capacity * stride > packed.length) {
+      if (capacity * stride > packed.length) {
         reset()
         packed = new Float32Array(capacity * stride)
-        buffer = new Buffer(engine, packed, true, stride, false, true)
-        attributes.forEach(
-          (kind, j) => (override[kind] = buffer!.createVertexBuffer(kind, j * 4, 4, stride, true)),
-        )
       }
       return packed
     },
     bind(count: number, changed: boolean, shared = 0) {
-      if (changed) buffer!.updateDirectly(packed, 0, count)
+      const stream = pool.take(engine.frameId, changed)
+      if (changed) stream.buffer.updateDirectly(packed, 0, count)
       total = count
       base = shared
       queued = true
