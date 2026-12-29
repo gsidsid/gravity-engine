@@ -4,6 +4,7 @@
 import { build } from 'vite'
 import { coverImages, coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
+import { iceControl, recordIce, marker as iceMarker } from './ice-control.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +13,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
+  'ice-control': flag,
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
@@ -75,6 +77,11 @@ const fixture = {
     // count still controls the ping-pong buffers and all readiness gates.
     const paired=values.cloudSamples||sampling
     switch(name){
+      case 'ocean/surface.ts':
+      case 'ocean/index.ts':
+        if(!values['ice-control'])return
+        code=name==='ocean/surface.ts'?iceControl(code):recordIce(code)
+        break
       case 'view/planet.ts':
         if(!paired)return
         code=replace(code,"shader.setFloat('tick', (count = (count + 1) % 1024))",
@@ -239,6 +246,12 @@ const fixture = {
 }
 const built = await build({ root, logLevel:'error', plugins:[fixture],
   build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
+if(values['ice-control']){
+  for(const name of ['ocean/surface.ts','ocean/index.ts'])assert(seen.has(name),name)
+  assert([built].flat().some(bundle => bundle.output.some(chunk => chunk.code?.includes(iceMarker))),
+    'Built fixture lacks the frozen ocean control')
+  console.warn('Diagnostic only. Frozen sea shading disabled.')
+}
 if(values.cover || sampling){
   if(values.cover)assert(seen.has('light/images.ts'))
   for(const name of ['light/temporal.wgsl.ts','light/temporal.ts'])assert(seen.has(name),name)
