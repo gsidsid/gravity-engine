@@ -1,3 +1,5 @@
+import { acoustic,heater } from './billSeats'
+import { proscenium } from './billArch'
 import type { Site } from '../../urban/fronts/site'
 import { type Coating, type V } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
@@ -9,7 +11,7 @@ import { black, boot, copper, enamel, eye, flex, grey, oxide } from './skylineRi
 const ruby=metal.optic(0xff164d),indigo=metal.optic(0x715aff)
 const cyan=metal.optic(0x11ccff),white=metal.optic(0xffe3c3),pink=metal.optic(0xff418d)
 const shell=metal.enamel(0x48142a),bronze=metal.satin(0x8d654a)
-const night=metal.satin(0x241820),ceramic=metal.ceramic(0xadb8ac)
+const ceramic=metal.ceramic(0xadb8ac)
 const edge=metal.optic(0xff6528)
 
 // The blade stands on the unoccupied deck in front of the upper
@@ -20,15 +22,19 @@ export function eveningBill(b:Site){
   const [name,trade]=b.plan.street[0]
   const owner=merchant(ice?'ice':dry?'badlands':'alpine',name,trade)
   const x=5.76,z=b.v-2.166,foot=base+.328
-  const y=foot+3.424
+  const y=foot+3.424,roof=y+3.511
   const skin=dry?oxide:ice?enamel:shell
   const n=fine?22:11
   for(const k of hands){
     const v=z+k*1.675
     box(black,x,base+.049,v,1.22,.126,.642)
     box(steel,x,base+.149,v,1.041,.131,.494)
-    box(skin,x,y-.091,v,.355,6.976,.238)
-    box(nickel,x,y+3.316,v,.403,.185,.31)
+    // A full-height inboard leg takes the two wall ties. The open
+    // bearing at the street end stops under the sprung arch or skirt.
+    const crown=y+(k<0?3.397:dry?1.462:ice?2.307:2.894)
+    const low=base+.173
+    box(skin,x,(low+crown)*.5,v,.355,crown-low,.238)
+    box(nickel,x,crown-.081,v,.403,.185,.31)
     if(fine){
       for(const j of hands){
         const u=x+.392*j
@@ -36,13 +42,9 @@ export function eveningBill(b:Site){
         t.pipe(brass,[u,base+.229,v],[u,base+.302,v],.074,6)
         t.beam(grey,[u,base+.212,v],[x+j*.107,foot+.695,v],.132,.117)
       }
-      box(bronze,x,y+2.467,v+.119*k,.21,.338,.068)
+      box(bronze,x,crown-.406,v+.119*k,.21,.338,.068)
     }
   }
-  const roof=y+3.511
-  box(grey,x,roof-.135,z,.474,.153,3.943)
-  box(seal,x,roof-.061,z,.51,.041,3.821)
-  box(skin,x,roof+.058,z,.591,.201,4.037)
   box(black,x,foot+.184,z,.432,.34,3.742)
   box(steel,x,foot+.38,z,.356,.097,3.676)
   // Upper and lower sockets share the full-height inboard post.
@@ -60,18 +62,18 @@ export function eveningBill(b:Site){
     box(black,x,foot+.702,m,.332,.646,.361)
     box(bronze,x,foot+.834,m+.191,.24,.212,.109)
     flex(b,[x-.043,foot+.806,m+.206],[x+.041,foot+.359,z-.443],.306,.036,copper)
-    flex(b,[x,roof-.792,17.52],[x,roof-.148,z-.617],.627,.047,boot)
-    box(seal,x,roof-.21,z-.61,.216,.192,.213)
+    // A return lead under the inner wall cleat clears the daylight
+    // aperture in the arch. No exposed cable crosses the image.
+    flex(b,[x,roof-.811,17.52],[x,roof-1.269,z-1.723],.239,.036,boot)
   }
   // Cold halls have a sealed, opal-faced case. The foundry district
   // keeps the hot side open between ceramic letter supports. The music
   // hall has a black acoustic grille behind a drawn ruby-glass spiral.
-  const field=ice?enamel:dry?black:night
-  box(field,x,y+.865,z,.206,4.644,3.168)
+  if(dry)proscenium(b,x,y,z)
+  else if(ice)heater(b,x,y,z)
+  else acoustic(b,x,y,z)
   box(skin,x,y-2.218,z,.296,1.407,3.191)
   box(steel,x,y-1.477,z,.348,.099,3.294)
-  if(fine&&!ice)for(let i=0;i<12;i++)
-    box(dry?bronze:grey,x,y-1.333+i*.395,z,.241,.042,3.177)
 
   for(const s of hands){
     const at=(u:number,v:number,d:number):V=>[x+s*d,y+v,z-s*u]
@@ -117,7 +119,14 @@ export function eveningBill(b:Site){
         arc(m,0,1.397,r,.107,0,Math.PI)
         for(const k of hands){
           const leg=2.257-.223*i+.275*k
-          stroke(m,k*r,1.397-leg/2,.173,leg,.213)
+          // Same dark flanges and same lit crown as the upper arc.
+          // The four stations agree exactly at the spring line.
+          const rail=(v:number)=>[at(k*r-.107,v,.092),at(k*r-.08988,v,.213),
+            at(k*r+.08988,v,.213),at(k*r+.107,v,.092)]
+          const a=rail(1.397),c=rail(1.397-leg)
+          for(let j=0;j<3;j++)
+            t.face([a[j],a[j+1],c[j+1],c[j]],j===1?m:j?grey:boot,j===1?out:[0,0,s*(1-j)])
+          t.face(c,seal,[0,-1,0])
           if(fine)stroke(bronze,k*r,1.34-leg,.23,.114,.179)
         }
       }
