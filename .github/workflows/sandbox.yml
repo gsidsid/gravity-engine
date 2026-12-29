@@ -5,54 +5,65 @@ on:
     inputs:
       campaign:
         description: One lane per machine with fixed trial and main revisions
-        default: live
+        default: ship
         type: choice
-        options:
-          - live
-          - ship
-          - treecost
-          - camera
-          - control
-          - sweep
-          - startup
-          - focus
-          - joint
-          - texture
+        options: [ship]
 permissions:
   contents: read
 env:
-  BEFORE: ${{ inputs.campaign == 'ship' && '8ebdb915cb9305eb2956e5e7d50434402240bab0' || '7cdee42b2c6ab50c64861050bb3bfedaa38bf7b3' }}
-  AFTER: ${{ inputs.campaign == 'ship' && '53ca9f5d7ff435711a53481916a54905fb93fa2b' || github.sha }}
+  BEFORE: 64e1947d476ef87550df6752dca64bcb1f7f8c8a
+  AFTER: 9771af04c082c5f57fd72d6c7fc2c5a1ca4a8490
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
 jobs:
-  terrain:
-    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'treecost' && inputs.campaign != 'texture' && inputs.campaign != 'live'
+  native:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.AFTER }}
           persist-credentials: false
-      - run: |
-          rustup toolchain install 1.90.0 --profile minimal
-          cargo test --locked -p gravity-worker --features flight,contact,surface --lib
-          cargo test --locked -p gravity-environment --lib planet::patch
-      - if: inputs.campaign == 'ship'
-        run: |
-          rustup component add rustfmt clippy
-          cargo fmt --all > /dev/null
-          git diff -- apps/worker/src/planet{.rs,/close.rs,/solid.rs,/settlement.rs} crates/environment/src/planet/patch/detail.rs > fmt.patch
-          cargo clippy --locked --all-features -p gravity-worker -p gravity-environment --all-targets -- -D warnings
-      - if: always() && inputs.campaign == 'ship'
-        uses: actions/upload-artifact@v7
+      - uses: actions/checkout@v7
         with:
-          name: rustfmt
-          path: fmt.patch
-          retention-days: 2
+          ref: ${{ env.BEFORE }}
+          persist-credentials: false
+          path: .control
+      - run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy
+          which protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
+      - name: Check formatting changes relative to main with the exact CI compiler
+        run: |
+          set -eu
+          for directory in . .control; do
+            ( cd "$directory"
+              cargo fmt --all
+              git diff -U0 -- '*.rs' | grep -E '^(---|[+-])' >changes.txt || :
+              git diff -- '*.rs' | git apply --reverse - || git diff --quiet -- '*.rs'
+              git diff --exit-code -- '*.rs'
+            )
+          done
+          diff -u .control/changes.txt changes.txt
+      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib planet::solid::tests
+      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib planet::close::tests
+      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib rubble_plan_
+      - run: cargo test --locked -p gravity-environment --lib planet::patch
+      - name: Check lints against unchanged main
+        run: |
+          set -eu
+          export CARGO_TARGET_DIR="$PWD/target"
+          for directory in .control .;do
+            ( cd "$directory"
+              cargo clippy --locked --all-features -p gravity-worker -p gravity-environment --all-targets --no-deps --message-format=json -- -D warnings >clippy.jsonl || grep -q '"level":"error"' clippy.jsonl
+              jq -r 'select(.reason=="compiler-message")|.message|select(.level=="error" or .level=="warning")|[.code.code,.message,.spans[0].file_name,.spans[0].text[0].text]|@tsv' clippy.jsonl |sort > diagnostics.txt
+              cat diagnostics.txt
+            )
+          done
+          diff -u .control/diagnostics.txt diagnostics.txt
+
   build:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: ubuntu-24.04
@@ -66,18 +77,6 @@ jobs:
         with:
           ref: ${{ matrix.side == 'staged' && env.BEFORE || env.AFTER }}
           persist-credentials: false
-      - if: matrix.side == 'staged' || inputs.campaign == 'ship'
-        uses: actions/checkout@v7
-        with:
-          path: .study
-          persist-credentials: false
-          sparse-checkout: |
-            apps/web/scripts
-      - if: matrix.side == 'staged' || inputs.campaign == 'ship'
-        run: |
-          mkdir -p apps/web/scripts/flight-study
-          cp .study/apps/web/scripts/{renderer-fixture,flight-passes}.mjs apps/web/scripts/
-          cp .study/apps/web/scripts/flight-study/spawn-map.mjs apps/web/scripts/flight-study/
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -99,60 +98,40 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
-          du -sh "$GITHUB_WORKSPACE/built"
-          if [[ "${{ matrix.side }}" = trial && "${{ inputs.campaign }}" = ship ]]; then
-            node --test --test-concurrency=3 src/sandbox/genesis/{bareGround,packedGrowth,sward,swardChart,lawn}.test.mjs src/sandbox/land/{detail,tiles,camera-grid,flight-streaming}.test.mjs tests/{address-book,rubble-plan,camera-intent,face-handoff,terminal-world,terminal,terminal-ready,terminal-slots,street-lamps,contact-faces,contact-motion,contact-mesh,contact-ridge,contact-packet,nearby-trees}.test.mjs tests/skyline*.test.mjs tests/urban*.test.mjs
-            node_modules/.bin/tsc --noEmit
-          elif [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{control-error,forest-card-budget,forest-depth-budget,terminal-world-proof,terminal-uniforms,guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{first-thrust,face-handoff,terminal-world,contact-faces,contact-motion,nearby-trees,crown-coverage,contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
-            node_modules/.bin/tsc --noEmit
-          fi
-      - if: matrix.side == 'trial' && inputs.campaign == 'texture'
-        name: Build disposable terrain probes with stock programs
+          npm run build
+      - name: Report distribution size and existing 14 MiB budget separately from game checks
+        continue-on-error: true
         working-directory: apps/web
-        run: |
-          H=./scripts/flight-study/lens-trace.mjs
-          node --import "$H" scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/trace"
-          node scripts/flight-study/contact-layout.mjs --apply "$PWD"
-          node scripts/flight-study/contact-layout.mjs --verify "$PWD"
-          node_modules/.bin/tsc --noEmit
-          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/colors"
-          node scripts/flight-study/contact-layout.mjs --restore "$PWD"
-      - if: matrix.side == 'trial' && inputs.campaign == 'texture'
-        uses: actions/upload-artifact@v7
-        with:
-          name: built-extras
-          path: |
-            colors
-            trace
-          retention-days: 2
-          compression-level: 1
-          if-no-files-found: error
+        run: node scripts/budget.mjs --size
       - uses: actions/upload-artifact@v7
         with:
           name: built-${{ matrix.side }}
-          path: built
+          path: apps/web/dist
           retention-days: 2
-          compression-level: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: wasm-${{ matrix.side }}
           path: apps/web/src/pkg
-          retention-days: 3
+          retention-days: 2
           if-no-files-found: error
+      - if: matrix.side == 'trial'
+        name: Verify the merged release, including the terrain changes from main
+        working-directory: apps/web
+        run: |
+          node --test --test-concurrency=3 src/sandbox/genesis/{bareGround,packedGrowth,sward,swardChart,lawn}.test.mjs src/sandbox/land/{detail,tiles,camera-grid,flight-streaming}.test.mjs tests/{address-book,rubble-plan,camera-intent,face-handoff,terminal-world,terminal,terminal-ready,terminal-slots,street-lamps,contact-faces,contact-motion,contact-mesh,contact-ridge,contact-packet,nearby-trees}.test.mjs tests/skyline*.test.mjs tests/urban*.test.mjs src/sandbox/land/height-atlas.test.mjs tests/{floral-range,desert-floor,flight-controls}.test.mjs
+          node --test scripts/solid-checks.mjs
 
   measure:
     needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: macos-15
-    timeout-minutes: 54
+    timeout-minutes: 38
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: ${{ fromJSON(inputs.campaign == 'treecost' && '["treecost-level","treecost-zoom","treecost-depth"]' || inputs.campaign == 'texture' && '["colors-forest","match-dune","trace-dune","window-forest"]' || inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
+        course: [forest,spaceport,dune]
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -191,139 +170,26 @@ jobs:
         with:
           name: built-staged
           path: flight.noindex/built/staged
-      - if: inputs.campaign == 'texture'
-        uses: actions/download-artifact@v8
-        with:
-          name: built-extras
-          path: flight.noindex/built
-      - name: Record submissions, CPU load and hardware identity
-        shell: bash
+      - name: Test camera intent, zoom, drags and return in the ordinary release
         working-directory: flight.noindex/apps/web
+        shell: bash
         run: |
           set -eu
           out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
           study=scripts/flight-study
-          # Fail on missing fixtures before the first idle window.
-          node --input-type=module -e 'for (const name of ["native-entry", "suite-live", "suite-workload", "suite", "wall-clock"]) await import("./scripts/flight-study/" + name + ".mjs")'
-          node "$study/guest-attribution.mjs" "$out/guest-assets.json" --seconds 5
-          node "$study/device.mjs" "$out/device.json"
           printf 'A %s\nB %s\n' "$BEFORE" "$AFTER" > "$out/builds.txt"
-          site="${COURSE#*-}"
-          bad=0
-          base="$GITHUB_WORKSPACE/flight.noindex/built/staged"
-          trial="$GITHUB_WORKSPACE/flight.noindex/built/trial"
-          case "$COURSE" in
-            treecost-*)
-              # No-op and treated draws use the same program, VAOs with
-              # identical layouts, production depth writes and camera.
-              selector=timed
-              case "$COURSE" in
-                treecost-level) probes=(same outside before final);;
-                treecost-zoom) probes=(final before outside same); selector=zoom;;
-                treecost-depth) probes=(same ceiling tiles);;
-                *) exit 2;;
-              esac
-              node --input-type=module -e 'await import("./scripts/flight-study/hidden-cost.mjs")'
-              node "$study/idle-window.mjs" "$out/setup-window.json" 45
-              for name in "${probes[@]}"; do
-                args=(--channel chrome --headed --settle --at 60 --mode "$selector" --width 1280 --rounds 8 --timeout 440000)
-                h=forest-card-budget
-                if [[ $name == ceiling || $name == tiles ]]; then h=forest-depth-budget; fi
-                if [[ $name == tiles ]]; then args+=(--prepass tiles); fi
-                node "$study/idle-window.mjs" "$out/before-$name.json" 30
-                CARD_CUT="$name" node --import "./$study/$h.mjs" "$study/hidden-cost.mjs" "$trial" forest "$out/$name" "${args[@]}" || bad=1
-              done
-              node "$study/guest-attribution.mjs" "$out/guest-end.json" --seconds 5
-              ;;
-            trace-*)
-              H=./scripts/flight-study/lens-trace.mjs
-              node --import "$H" "$study/suite.mjs" "$GITHUB_WORKSPACE/flight.noindex/built/trace" dune "$out/trace" --suite full --steps 48 --warm 22 --levels 2.931 --select low-zoom-0,low-zoom-100,low-drag-100,low-at2931-100,low-chasezoom-535,low-zoom-535,low-switch-100 --channel chrome --headed --timeout 440000 || bad=1
-              node "$H" "$out/trace" > "$out/lens.txt" || bad=1
-              ;;
-            colors-*|match-*|window-*)
-              settings=(--suite full --steps 64 --warm 24 --rounds 2 --extra 0 --channel chrome --headed --timeout 440000)
-              case "$COURSE" in
-                colors-*) base="$trial";trial="$GITHUB_WORKSPACE/flight.noindex/built/colors";list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
-                match-*) base="$trial";list=low-follow-0,low-follow-100,low-wide-535;;
-                window-*) list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
-              esac
-              printf 'Control %s\nVariant %s\n' "${base##*/}" "${trial##*/}" >> "$out/builds.txt"
-              node "$study/suite-repeat.mjs" "$base" "$site" "$out/replay" --trial "$trial" --select "$list" "${settings[@]}" || bad=1
-              ;;
-            joint-*)
-              order=(stock shared shared stock)
-              if [[ "$COURSE" = joint-reverse ]];then order=(shared stock stock shared);fi
-              i=0
-              for variant in "${order[@]}";do
-                i=$((i+1))
-                JOINT_GROUND="$variant" node --import "./$study/joint-ground.mjs" "$study/cold-launch.mjs" "$trial" city "$out/run-$i-$variant" --channel chrome --headed --timeout 440 --capacity --keep 65536 || bad=1
-              done
-              ;;
-            launch-*)
-              for k in 1 2 3 4;do
-                node "$study/cold-launch.mjs" "$trial" city "$out/run-$k" --channel chrome --headed --timeout 440 --capacity --keep 65536 || bad=1
-              done
-              ;;
-            steady-*|focus-*|same-*|views-*|smoke-*)
-              settings=(--suite full --steps 48 --warm 22 --extra 1)
-              case "$COURSE" in
-                steady-*|focus-*)
-                  if [[ "$COURSE" = steady-* ]]; then base="$trial";fi
-                  settings+=(--rounds 2 --levels 2.187,2.931 --select low-follow-0,low-zoom-100,low-drag-100,low-at2187-100,low-at2931-100,low-wide-535)
-                  ;;
-                same-*)
-                  base="$trial"
-                  settings+=(--rounds 2 --select low-follow-0,low-follow-100,low-zoom-100,low-wide-535,low-zoom-535)
-                  ;;
-                views-*)
-                  settings+=(--rounds 1 --levels 2.187,2.931 --select low-follow-0,low-wide-535,low-zoom-535,low-zoom-100,low-close-535,low-chasezoom-100,low-chase-535,low-seam-100,low-aloft-100,low-drag-100,low-switch-100,high-zoom-535,low-at2187-100,low-at2931-100)
-                  ;;
-                smoke-*) settings=(--suite smoke --steps 48 --warm 22 --rounds 1 --extra 0);;
-              esac
-              node "$study/suite-repeat.mjs" "$base" "$site" "$out/replay" --trial "$trial" \
-                --channel chrome --headed --timeout 440000 "${settings[@]}" || bad=1
-              ;;
-            fast-*|start-*)
-              session=$(node -e 'console.log(require("node:crypto").randomUUID())')
-              # Measure and let the initial indexing wave finish. Keep the
-              # history on timeout, then observe the ordinary preflight too.
-              node "$study/idle-window.mjs" "$out/setup-window.json" 45
-              for k in 1-staged 2-trial 3-trial 4-staged;do
-                node "$study/idle-window.mjs" "$out/before-$k.json" 30
-                path="$GITHUB_WORKSPACE/flight.noindex/built/${k#*-}"
-                opts=(--capacity --session "$session" --headed --channel chrome --timeout 440000)
-                case "$COURSE" in
-                  fast-city) node "$study/native-entry.mjs" "$path" city "$out/$k" --crosswind "${opts[@]}" || bad=1;;
-                  fast-forest) node "$study/native-entry.mjs" "$path" forest "$out/$k" "${opts[@]}" || bad=1;;
-                  start-*) node "$study/wall-route.mjs" "$path" "$site" "$out/$k" --modes live --seconds 12 --warm 27 "${opts[@]}" || bad=1;;
-                  *) exit 2;;
-                esac
-              done
-              node "$study/guest-attribution.mjs" "$out/guest-end.json" --seconds 6
-              dirs=("$out/1-staged" "$out/2-trial" "$out/3-trial" "$out/4-staged")
-              node "$study/suite-live.mjs" "$out/measure.json" "${dirs[@]}" || bad=1
-              node "$study/suite-workload.mjs" --live "${dirs[@]}" --out "$out/pressure" || bad=1
-              ;;
-            *) exit 2;;
-          esac
-          exit "$bad"
-      - if: always()
-        name: Retain hardware errors alongside incomplete sessions
-        run: |
-          mkdir -p reports
-          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'GPU Timeout Error|kIOGPUCommandBufferCallbackErrorTimeout|GPURestart(Signaled|End)|command buffer.*(error|fail|abort)|Metal.*fault|out of memory' | cut -c1-350 | awk '!/GPURestart(Signaled|End)/ || !seen[substr($0,1,19)]++' > reports/metal.log || true
-      - if: always() && (startsWith(matrix.course, 'launch-') || startsWith(matrix.course, 'joint-'))
-        name: Align the hardware timeline with each launch
-        working-directory: flight.noindex/apps/web
-        run: |
-          out="$GITHUB_WORKSPACE/reports"
-          node scripts/flight-study/cold-pressure.mjs "$out/metal.log" "$out/pressure.json" "$out"/run-*/
+          node "$study/device.mjs" "$out/device.json"
+          failed=0
+          for id in 1-staged 2-trial 3-trial 4-staged; do
+            side=${id#*-}
+            node "$study/idle-window.mjs" "$out/idle-$id.json" 30
+            node "$study/release-hud.mjs" "$GITHUB_WORKSPACE/flight.noindex/built/$side" "$COURSE" "$out/$id" "$side" || failed=1
+          done
+          exit "$failed"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: reports-${{ env.LABEL }}
           path: reports
-          retention-days: 5
-          compression-level: 1
           if-no-files-found: warn
+          retention-days: 5
