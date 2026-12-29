@@ -187,11 +187,29 @@ export function bearer(a:Shop,x:number){
   }
 }
 
+// Removable clean-out lips above the drain rack. The lower flange
+// returns into a deep black rebate. Two visible dogs on the taller
+// face can be undone without reaching through the impact beam.
+function catchPlate(a:Shop,x:number){
+  const {ice,dry}=a
+  const y=ice?.249:dry?.198:.224,w=ice?.383:dry?.294:.341
+  const k=ice?1.292:dry?.71:1.093
+  const cheek=ice?shale:dry?scale:manganese
+  const lip=ice?wick:dry?staple:zinc
+  length(a,x-w,x+w,[12.44,y-.049*k],[
+    [12.404,y-.044*k,cheek],[12.397,y-.033*k,lip],
+    [12.415,y-.026*k,mill],[12.415,y-.006*k,seal],
+    [12.372,y,cast],[12.372,y+.037*k,cheek],
+    [12.388,y+.046*k,ice?heat:lip],[12.44,y+.051*k,cheek],
+  ],true)
+  for(const q of [-1,1])a.bolt(x+q*(w-.047),y+.018*k,12.372,dry?.0118:.015)
+}
+
 // Guard strips lap on the traffic side, well clear of the cones, access
 // hatch and impact bays. The polar drains are higher to keep road slush
 // off the heater line. Each plate follows its particular steel profile.
 export function lap(a:Shop,x:number){
-  const {fine,ice,dry,side,t}=a
+  const {fine,dry}=a
   if(!fine)return
   const root=dry?12.573:12.592
   const plate=(y:number)=>length(a,x-.132,x+.132,[root,y],[
@@ -208,7 +226,5 @@ export function lap(a:Shop,x:number){
   for(const [v,h] of [[-.054,dry?.54:.56],[.054,dry?.877:.751]]){
     a.bolt(x+v,h,dry?12.441:12.439,.018)
   }
-  const y=ice?.256:dry?.177:.217
-  t.box(boot,side(x,y,12.416),[.711,.083,.049])
-  for(const j of [-1,0,1])t.box(mill,side(x+.186*j,y,12.387),[.022,.074,.028])
+  catchPlate(a,x)
 }
