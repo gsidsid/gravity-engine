@@ -1,6 +1,6 @@
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
-import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { gather, lump, paintOf } from '../light/coarse'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { gather, lump, paintOf } from '../light/coarse.ts'
 import type { Slices } from '../view/slices'
 
 // What a whole object of the yards becomes when it covers few pixels. A few
