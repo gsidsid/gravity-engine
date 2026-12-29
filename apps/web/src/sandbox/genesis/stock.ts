@@ -59,6 +59,7 @@ export function seedHeadTriangle(mesh: Mesh) {
 // The next gather can be 1.5 m away. Ask ahead and don't release a
 // layer until all pixels in that interval belong to its replacement.
 const margin = 1.5, fineLimit = 17, bedLimit = 38, reedLimit = 53
+export const stockReach = Math.max(reedLimit, bedLimit) + margin
 const close = sizes[0].to, distant = sizes[1].to
 const leavesUntil = forms.herb.forms[0].until
 // Include the whole fade of a 30 cm herb. Quantize the prefetch range

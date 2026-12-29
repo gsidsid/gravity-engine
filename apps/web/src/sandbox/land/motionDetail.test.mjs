@@ -31,6 +31,24 @@ test('only omit a high, passing field when its last visible texel misses the len
   }
 })
 
+test('contact work follows the actual nursery sphere independently of close tree height', () => {
+  const out = (height, offset = 0, rise = 0, reach = 54.5) => {
+    const data = level()
+    data.seat.heights[32 * 65 + 32 + offset] = rise
+    const gate = passingGround(data, .48 * 128)
+    gate.course({ x: 0, y: 0, z: 535 })
+    gate.move(0, height, -34, forward)
+    gate.move(0, height, 0, forward)
+    return gate.outside(reach)
+  }
+  assert.equal(out(56), true)
+  assert.equal(out(56, 0, 0, 57), false)
+  assert.equal(out(56, 0, 2), false)
+  assert.equal(out(56, 6, 4), true, 'a high root too far to enter the sphere')
+  assert.equal(out(56, 6, 10), false, 'a ridge can put the shadow receiver in view')
+  assert.equal(out(54.5), false)
+})
+
 test('a hillside, missing survey, turn, braking, cut or zoom keeps ordinary detail', () => {
   for (const h of [22, NaN]) {
     const ground = level()

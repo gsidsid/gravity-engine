@@ -47,7 +47,8 @@ export function passingGround(data: LandData, radius: number) {
         dx * east + dz * south > 0.94 * step * speed)) return
       field = edges
       reserve = 2 + 24 * Math.max(0, (360 - speed) / 240)
-      descent = Math.max(0, -2 * dy, -vertical / 10)
+      // Keep two steps of descent, even before a dive reaches the camera.
+      descent = Math.max(0, -2 * dy, -0.15 * vertical)
       // At least the full lead of the branch worker, plus room for a
       // reply and the six-frame handover under a slower display cadence.
       const lead = Math.max(136, 0.3 * speed, 8 * step) / step
@@ -55,16 +56,23 @@ export function passingGround(data: LandData, radius: number) {
         sweep[k / 3] = Math.max(0, -lead * (edges[k] * dx + edges[k + 1] * dy + edges[k + 2] * dz))
       return needed
     },
-    /** The highest point anywhere under this snapped field must clear
-     * both the largest close stock (53 m plus gather margin) and the
-     * last close tree foot (55 m plus 4 m of vertical snap). */
-    outside() {
+    /** Skip ground contacts only when the complete receiver misses the
+     * lens and no root can enter the nursery's 3D selection sphere.
+     * Trees have their own positions and are selected separately. */
+    outside(stockReach = 54.5) {
       if (!field) return false
       const a = Math.round(lastX / 8) * 8, b = Math.round(lastZ / 8) * 8
       const square = plotBounds(data, a - 72, b - 72, 144)
       if (!square) return false
       const clearance = lastY - square.high - descent
-      if (!(clearance > 59)) return false
+      if (clearance <= 0) return false
+      if (clearance <= stockReach) {
+        // A high point at the outer edge cannot put a stem at the eye.
+        // Include the adjacent survey cell at a terrain transition.
+        const r = Math.sqrt(stockReach * stockReach - clearance * clearance) + data.seat!.step
+        const near = plotBounds(data, lastX - r, lastZ - r, 2 * r)
+        if (!near || lastY - near.high - descent <= stockReach) return false
+      }
       // A vertical cylinder against the four clip planes. Leave a rim
       // for motion relative to sampled roots. Never shorten the actual
       // radius, including when fully at speed.

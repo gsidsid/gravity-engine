@@ -24,7 +24,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
-import { herbRange, seedHeadTriangle, stock, stocked } from '../genesis/stock'
+import { herbRange, seedHeadTriangle, stock, stocked, stockReach } from '../genesis/stock'
 import { prepareSeedHeads } from '../renderer/landing'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
@@ -496,7 +496,7 @@ export function* stands(
         }
       }
       wild?.hide(down.keys())
-      if (focus.w) groves(...last)
+      if (groveKey) groves(...last)
     }
     const poses = new Map<number, [number, number, number]>()
     for (const [id, d] of down) {
@@ -508,6 +508,7 @@ export function* stands(
     for (const plot of [close20, close55]) if (plot) plot.lean(poses)
   }
   const last: [number, number, number, number | null] = [0, 0, 0, null]
+  let groveKey = ''
   let planted = new Map<number, number>()
   if (hire) (window as unknown as { __grove: unknown }).__grove = hire.stats
   // Trees that arrive together are taken up together.
@@ -517,10 +518,8 @@ export function* stands(
       if (due) return
       due = window.setTimeout(() => {
         due = 0
-        if (focus.w) {
-          groves(...last)
-          gather(crowd.x, crowd.y, crowd.z, true)
-        }
+        if (groveKey) groves(...last)
+        if (focus.w) gather(crowd.x, crowd.y, crowd.z, true)
       }, 60)
     }
   function groves(x: number, y: number, z: number, angle: number | null) {
@@ -673,7 +672,9 @@ export function* stands(
     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
     passing = !!needed
     wild?.forecast(needed)
-    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size && passage.outside()
+    const c = Math.round(y / 8) * 8
+    const low = Math.abs(c - h) < 52
+    const passed = above > stockReach && above <= 87 && !low && !!turf && !!shelf && passage.outside(stockReach)
     // The outer seed heads, tall grass, tree crowns and shrubs keep
     // their own selection and continue even when the inner disk misses.
     const range = shelf ? herbRange() : 0
@@ -687,13 +688,22 @@ export function* stands(
     here.y = y
     here.z = z
     distant(x, z, above, range)
-    if (above > 87 || passed) {
-      if (close) {
-        blades?.([])
-        leaves?.([])
-        mantle?.([])
-        flowers?.([])
-        reeds?.([])
+    if (close && (above > 87 || passed)) {
+      blades?.([])
+      leaves?.([])
+      mantle?.([])
+      flowers?.([])
+      reeds?.([])
+      crowd.plants = []
+      crowd.reeds.clear()
+      gather(x, y, z, true)
+      for (const { draw } of brush) draw([])
+      close = ''
+      planting = undefined
+      focus.w = 0
+    }
+    if (above > 87) {
+      if (groveKey) {
         for (const draw of timber) draw([])
         close20?.show([])
         close55?.show([])
@@ -701,13 +711,7 @@ export function* stands(
         planted.clear()
         herb10?.show([])
         herb40?.show([])
-        crowd.plants = []
-        crowd.reeds.clear()
-        gather(x, y, z, true)
-        for (const { draw } of brush) draw([])
-        close = ''
-        planting = undefined
-        focus.w = 0
+        groveKey = ''
       }
       return
     }
@@ -718,11 +722,17 @@ export function* stands(
     const cull =
       Math.abs(gaze.y) < 0.49 && camera.fov < 0.91 && scene.getEngine().getAspectRatio(camera) < 2.15
     const angle = cull ? Math.round(Math.atan2(gaze.z, gaze.x) * 4) : null
-    const c = Math.round(y / 8) * 8
     const key = a + ' ' + b + ' ' + angle + ' ' + c
+    // These roots already exist. A fast camera can cross the entire close
+    // ring while the nursery is still growing an earlier contact patch.
+    if (key !== groveKey) {
+      groves(a, c, b, angle)
+      groveKey = key
+    }
+    if (passed) return
     if (!planting && (key !== close || lightDirty)) {
       lightDirty = false
-      planting = plant(a, b, c, angle, Math.abs(c - h) < 52)
+      planting = plant(a, b, c, angle, low)
       close = key
     }
     // More time the further the camera is from what stands there now.
@@ -782,8 +792,6 @@ export function* stands(
       flowers?.([visible(plants.flowers, 39)])
       reeds?.([visible(plants.reeds, 60)])
     }
-    yield
-    groves(a, c, b, angle)
   }
   return {
     materials,
@@ -868,7 +876,7 @@ export function* stands(
         if (arrival < 1) arrival = Math.min(1, (frame - site.shown) / settling)
         if (elapsed < settling) elapsed = Math.min(settling, frame - (site.sampled ?? frame))
         progress.set(arrival, elapsed)
-        if (arrival === 1 && elapsed === settling && focus.w) groves(...last)
+        if (arrival === 1 && elapsed === settling && groveKey) groves(...last)
       }
       const cone = Math.atan(Math.tan(lens.fov / 2) * Math.hypot(1, scene.getEngine().getAspectRatio(lens)))
       const low = () => {
