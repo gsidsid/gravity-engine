@@ -10,13 +10,14 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
+const sampling = values.sample && (await import('./alias-sampling.mjs')).aliasSampling(values.sample,values.native)
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
@@ -61,6 +62,10 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
+    if(sampling && (name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
+      code=sampling(name,code)
+      if(name!=='light/pipeline.ts'){seen.add(name);return code}
+    }
     switch(name){
       case 'view/reveal.ts':
         if(!values.stages)return
@@ -160,7 +165,7 @@ const fixture = {
         break
       case 'light/pipeline.ts':
         if (values.passes) code = markSections(code)
-        if(values.native && code.includes('this.budget.update('))
+        if(values.native && !sampling && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
@@ -175,4 +180,5 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
