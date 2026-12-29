@@ -1,3 +1,4 @@
+import { kilnCanopy } from '../../citykit/fitout/kilnCanopy.ts'
 import { tile } from '../../port/kit'
 import { Y, Z, X } from '../../vessel/geometry'
 import {
@@ -27,6 +28,7 @@ import { skyline } from '../../citykit/fitout/skyline.ts'
 function hall(b: Site, front: number, back: number) {
   const { side, t, box, p, fine, v } = b
   traverse(b, front, back)
+  if (b.id === 9 && (b.ice || b.dry)) kilnCanopy(b)
   porch(b)
   for (const s of sides) {
     const d = s > 0 ? v - 0.415 : -v + 0.396
