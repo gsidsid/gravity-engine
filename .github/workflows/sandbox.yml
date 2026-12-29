@@ -1,4 +1,4 @@
-name: Capital kerbtheatresd29 study
+name: Capital kerbradiusd29 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,45 +45,44 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: courtFocus
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/courtFocus.mjs seatplan/live.json 2>&1 | tee courtFocus.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: actLens
+      - name: senRail
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 AIM=1 THEMES=$name node tools/capital/dispatch/actLens.mjs seatplan/live.json 2>&1 | tee actLens.txt
-      - name: apricotHigh
+          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
+      - name: coachlinegtProfile
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 INDIRECT=1 THEMES=$name node tools/capital/dispatch/apricotHigh.mjs 2>&1 | tee apricotHigh.txt
-      - name: slipStreet
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachlinegtProfile.mjs 2>&1 | tee coachlinegtProfile.txt
+      - name: taillineFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/slipStreet.mjs 2>&1 | tee slipStreet.txt
-      - name: lanternChest
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineFit.mjs 2>&1 | tee taillineFit.txt
+      - name: senSpill
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lanternChest.mjs 2>&1 | tee lanternChest.txt
-      - name: collar
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/collar.mjs seatplan/live.json 2>&1 | tee collar.txt
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbtheatresd29-${{ matrix.mission }}
+          name: kerbradiusd29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
