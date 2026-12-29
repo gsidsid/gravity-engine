@@ -299,7 +299,7 @@ export class Pipeline {
         'supersampling',
         resolveShader,
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
       ),
       shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
@@ -1315,6 +1315,7 @@ export class Pipeline {
     this.see(effect)
     effect._bindTexture('lit', lit.texture!)
     effect._bindTexture('past', t.image[1 - now].texture!)
+    effect._bindTexture('emission', t.main.textures![0])
     effect._bindTexture('surfaceMeta', t.main.textures![3])
     effect._bindTexture('depthMap', t.depth)
     effect.setMatrix('siteBefore', this.siteBefore)

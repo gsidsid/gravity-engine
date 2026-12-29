@@ -60,7 +60,7 @@ function probe(source) {
   gl.uniform2f(u('target'), width, height)
   gl.uniform1f(u('gale'), 5)
   const target = gl.TEXTURE_2D
-  const textures = Array.from({ length: 5 }, () => gl.createTexture())
+  const textures = Array.from({ length: 6 }, () => gl.createTexture())
   function texture(index, name, w, h, format, pixels) {
     gl.activeTexture(gl.TEXTURE0 + index)
     gl.bindTexture(target, textures[index])
@@ -76,6 +76,7 @@ function probe(source) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer())
   texture(4, '', width, height, gl.RGBA16F, null)
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, textures[4], 0)
+  texture(5, 'emission', width, height, gl.RGBA16F, null)
   if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete image')
   gl.viewport(0, 0, width, height)
 
@@ -230,6 +231,79 @@ function probe(source) {
     }
   }
   report.foliage = foliage
+  // Move a bright sky past a dark ridge and back during the cabin zoom.
+  // Start each pair with a real, flat history. Change only its brightness.
+  // The first eight FP32 values below clear used to share the sky's tag.
+  const ridge = { count: 0, mistagged: 0, leaked: 0, retained: 0, rgb: [] }
+  gl.uniform2f(u('clip'), .035, 52000)
+  gl.uniform1f(u('moving'), 1)
+  for (const start of [1, 6]) {
+    function horizon(n, sky, bright) {
+      const w = edges.length * n, h = groups.length * n
+      const lit = new Float32Array(w*h*4), depth = new Float32Array(w*h), meta = new Uint8Array(w*h*4)
+      grid(n, (p, group, side, reach) => {
+        const previous = bright !== undefined
+        // Leave a full 3x3 opening for the newly visible sky. A stale
+        // surface tag at clear depth can remain behind a legacy backdrop.
+        const open = previous ? sky : side > (sky ? -reach - 1 : 0)
+        if (previous ? bright : side > 0) lit.set([2.2, 1.9, 1.5, 1], 4*p)
+        else lit.set([.09, .11, .12, 1], 4*p)
+        const row = groups.indexOf(group)
+        depth[p] = open ? 1 : 1 - (start + row) * 2 ** -24
+        meta[4*p+3] = open && row % 2 ? 0 : 1
+      })
+      gl.uniform2f(u('full'), w, h)
+      texture(0, 'lit', w, h, gl.RGBA16F, lit)
+      texture(1, 'depthMap', w, h, gl.R32F, depth)
+      texture(2, 'surfaceMeta', w, h, gl.RGBA8, meta)
+    }
+    gl.uniform1f(u('age'), 0)
+    const layers = [false, true].map(sky => [false, true].map(bright => {
+      horizon(size, sky, bright)
+      return resolve(null)
+    }))
+    gl.uniform1f(u('age'), 6)
+    for (const n of [size, 6]) for (const zoom of [.99, 1.01]) for (const sky of [false, true]) {
+      horizon(n, sky)
+      gl.uniform2f(u('jitter'), .19, -.31)
+      gl.uniform4f(u('lens'), 1, 1, -.38/(n*edges.length), .62/(n*groups.length))
+      gl.uniformMatrix4fv(u('siteBefore'), false, [zoom,0,0,0,0,zoom,0,0,-.42/width,.18/height,-1,-1,0,0,0,0])
+      for (const [layer, history] of layers.entries()) {
+        const [a,b] = history.map(resolve)
+        for (let y = size/2; y < height; y += size) for (let x = size/2; x < width; x += size) {
+          const p = 4 * (y*width+x)
+          const delta = Math.max(...[0,1,2].map(c => Math.abs(a[p+c]-b[p+c])))
+          ridge.count++
+          ridge.rgb.push(...a.subarray(p,p+4), ...b.subarray(p,p+4))
+          if (a[p+3] !== b[p+3] || (sky ? a[p+3] !== 0 : a[p+3] <= 0)) ridge.mistagged++
+          if (!!layer !== sky) ridge.leaked += Number(delta > 0)
+          else ridge.retained += Number(delta > .01)
+        }
+      }
+    }
+  }
+  report.ridge = ridge
+  // Two slopes at the same quantised Z still have distinct clip W. Vary
+  // only the emission mark, including ordinary and pre-lit surfaces.
+  const range = { rgb: [], tags: [] }
+  gl.uniform1f(u('age'), 0)
+  gl.uniform2f(u('full'), width, height)
+  const depth = new Float32Array(width * height).fill(1 - 8 * 2 ** -24)
+  const marks = new Float32Array(width * height * 4)
+  const meta = new Uint8Array(marks.length).fill(1)
+  texture(0, 'lit', width, height, gl.RGBA16F, new Float32Array(marks.length).fill(.5))
+  texture(1, 'depthMap', width, height, gl.R32F, depth)
+  texture(2, 'surfaceMeta', width, height, gl.RGBA8, meta)
+  for (const mark of [0, 1, -30000 / 16, -31008 / 16, -98304 / 16]) {
+    for (let i = 3; i < marks.length; i += 4) marks[i] = mark
+    texture(5, 'emission', width, height, gl.RGBA16F, marks)
+    const pixels = resolve(null)
+    range.tags.push(pixels[3])
+    range.rgb.push(...pixels.subarray(0, 4))
+    for (let i = 3; i < pixels.length; i += 4)
+      if (pixels[i] !== pixels[3]) throw Error('Nonuniform range on a uniform slope')
+  }
+  report.range = range
   return report
 }
 
@@ -256,6 +330,13 @@ try {
   assert.equal(result.parallel.changed, 0, 'Motion along an edge lost valid interpolation')
   assert.equal(result.foreign.changed, 0, 'A reflection from a different depth leaked into the next frame')
   assert.equal(result['two frames'].changed, 0, 'Previous-frame glint contaminated a moving silhouette')
+  assert.equal(result.ridge.mistagged, 0, 'A ridge and open sky must retain distinct depth tags')
+  assert.equal(result.ridge.leaked, 0, 'Light crossed a revealed horizon during zoom')
+  assert(result.ridge.retained > 0, 'A moving horizon rejected all same-layer history')
+  const [normal, legacy, first, second, veryFar] = result.range.tags
+  assert.equal(legacy, normal)
+  assert.deepEqual([first, second], [30000, 31008])
+  assert(Math.abs(veryFar - 65000) < 32, 'The history tag must stay within finite half-float range')
 } finally {
   await browser.close()
 }

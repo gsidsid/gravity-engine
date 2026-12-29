@@ -21,11 +21,18 @@ precision highp int;
 in vec2 vUV;
 `
 export const buffers = String.raw`
-uniform highp sampler2D depthMap;
-uniform sampler2D emission,surfaceNormal,surfaceBase,surfaceMeta;
+uniform highp sampler2D depthMap,emission;
+uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
 uniform vec2 full;       // main target in pixels
 // The surface belongs to the ship. Higher numbers are other moving bodies.
 bool aboard(int code){return code/8==1;}
+`
+
+// The emission target is RGBA16F. Tiled land reserves negative alpha
+// for forward metres divided by 16 (see groundMark). Zero is an ordinary
+// surface and positive alpha still belongs to pre-lit materials.
+const surfaceDepth = `
+float surfaceDepth(float z,float mark){return mark<0.?-16.*mark:metres(z);}
 `
 
 /** One stochastic path for a quarter of the pixels: sun, bounce, reflection. */
@@ -46,6 +53,7 @@ layout(location=1) out vec4 mirror;
 layout(location=2) out vec4 guide;` +
   buffers +
   camera +
+  surfaceDepth +
   sampling +
   response +
   viewTraversal +
@@ -164,8 +172,12 @@ void main(){
   vec4 meta=texelFetch(surfaceMeta,q,0);
   int code=int(meta.a*255.+.5),kind=code&7;
   bounce=vec4(0.);mirror=vec4(0.);guide=vec4(0.);
-  if(z>=.9999995||kind==0||texelFetch(emission,q,0).a>.5)return;
-  float depth=metres(z);
+  // The backdrop leaves depth at the clear value. With a 35 mm near
+  // plane the last eight floats below one still cover 30–50 km ridges.
+  if(z>=1.||kind==0)return;
+  float mark=texelFetch(emission,q,0).a;
+  if(mark>.5)return;
+  float depth=surfaceDepth(z,mark);
   vec2 uv=(vec2(q)+.5)/full;
   vec3 eye=observer[3].xyz,P=worldAt(uv,depth),V=normalize(eye-P);
   vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
@@ -389,6 +401,7 @@ export const shadeShader = (
   `layout(location=0) out vec4 outColor;` +
   buffers +
   camera +
+  surfaceDepth +
   response +
   hotSkin +
   lampsGLSL +
@@ -549,7 +562,7 @@ void main(){
   int code=int(meta.a*255.+.5),kind=code&7;
   // Materials from before this pipeline draw finished light over the target
   // and leave the surface behind them in the other three.
-  float far=texelFetch(depthMap,q,0).r,depth=metres(far);
+  float far=texelFetch(depthMap,q,0).r,depth=surfaceDepth(far,drawn.a);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
   vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);
   if(kind==0||drawn.a>.5){
@@ -801,10 +814,11 @@ export const resolveShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   camera +
+  surfaceDepth +
   reproject +
   String.raw`
 uniform sampler2D lit,surfaceMeta;
-uniform highp sampler2D depthMap,past;
+uniform highp sampler2D depthMap,past,emission;
 uniform vec2 full,target,jitter;
 uniform float age,moving,shipDepth,gale,bodies,cloudy;
 uniform sampler2D cloudLight,cloudAway;
@@ -916,9 +930,12 @@ void main(){
   // samples instead of nine, preserving the envelope on fine branches.
   if(samples<.0001){mean=now;square=now*now;samples=1.;}
   mean/=samples;square=1.15*sqrt(max(vec3(0.),square/samples-mean*mean));
-  float depth=metres(nearest);
+  float mark=nearest>.999996&&nearest<1.?texelFetch(emission,front,0).a:0.;
+  float depth=surfaceDepth(nearest,mark);
   int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
-  bool sky=nearest>=.9999995,ship=!sky&&(code/8==1||depth<shipDepth);
+  // Follow the nearest written tap through the same range as the rays.
+  // At clear depth an old material tag can survive behind the backdrop.
+  bool sky=nearest>=1.,ship=!sky&&(code/8==1||depth<shipDepth);
   int body=code/8-2;
   // Resolve ground through thin clouds and follow the nearer bank only
   // when it contributes most. Empty sky only rotates.
