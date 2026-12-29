@@ -2,6 +2,7 @@
 // Direct moonlight goes through the same occlusion tests as the sun.
 // The atmosphere sees a wider, softer emitter over the occupied districts.
 export const terms = String.raw`
+uniform vec2 streetLens;  // active capital, water retained after rainfall
 uniform vec4 lunar;       // topocentric direction and phase-corrected flux
 uniform vec4 urbanNight;  // exposed city, extinction per metre, cloud, rain
 `
@@ -68,11 +69,14 @@ export const moonPath = String.raw`
 `
 
 export const reflectionPath = String.raw`
-    // City instances stream independently of the site acceleration
-    // structure. Use a single contact ray only on close glossy pixels
-    // and retain the existing traced result for missing/off-screen hits.
-    if(urbanNight.x>.01&&kind!=5&&depth<165.&&rough<.365&&!aboard(code)){
-      float weight=urbanNight.x*(1.-smoothstep(.18,.365,rough))*(1.-smoothstep(82.,165.,depth));
+    // The contact ray brings streams of new buildings, signs and vehicles
+    // into the mirror even though the static acceleration structure has no
+    // matching triangles. Daytime clear coat sees its surroundings too.
+    bool vehicle=code>=249&&code<=255&&depth<38.;
+    bool wetRoad=code<8&&(kind==1||kind==7)&&N.y>.84&&streetLens.y>.095;
+    float amount=max(urbanNight.x,streetLens.x*(vehicle?1.:(wetRoad?.93:0.)));
+    if(amount>.01&&kind!=5&&depth<165.&&rough<.393&&!aboard(code)){
+      float weight=amount*(1.-smoothstep(.186,.393,rough))*(1.-smoothstep(82.,165.,depth));
       if(weight>.002){
         vec4 facade=vec4(0.);
         // A stationary car under a display gantry is the only combination
@@ -131,12 +135,19 @@ export const reflectionPath = String.raw`
             facade=vec4(reflected,smoothstep(0.,.075,min(rim.x,rim.y))*(1.-smoothstep(5.,7.,hit)));
             break;
           }
+        }else if(vehicle||wetRoad){
+          vec3 specular=reflect(-V,N);
+          // Rough film broadens a reflection. Its stability comes from
+          // the measured slope and the scene depth, not a different
+          // reflected pixel every frame on parked bodywork.
+          vec3 lobe=normalize(mix(specular,r,vehicle?.146:.31));
+          facade=localReturn(P+N*lift,lobe,depth,rough,wetRoad);
         }else{
           facade=mirrored_(P+N*lift,r,min(93.,13.+depth*1.96),
             stratum(gl_FragCoord.xy,7.).x,sparing>.5?12:16,1.);
         }
         float useful=smoothstep(.003,.088,luminance(facade.rgb));
-        seen=mix(seen,facade.rgb,facade.a*weight*(.42+.56*useful));
+        seen=mix(seen,facade.rgb,facade.a*weight*((vehicle||wetRoad)?.94:(.42+.56*useful)));
       }
     }
 `

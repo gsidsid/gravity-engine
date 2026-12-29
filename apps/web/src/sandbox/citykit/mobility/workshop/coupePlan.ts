@@ -9,8 +9,8 @@ export const coupeBadge=(s:number)=>s>0?.582:.654
 // Lower door slot Z/Y/X, cant rail Z/Y/X. The fenestration shader
 // and the formed glass are fitted to this same section drawing.
 export const coupeRails:[number,number,number,number,number,number][]=[
-  [-1.678,.908,.746, -1.012,1.209,.573],
-  [-1.185,.842,.771, -.847,1.237,.599],
-  [-.514,.779,.774, -.474,1.265,.632],
-  [1.228,.799,.766, .398,1.209,.596],
+  [-1.743,.931,.722, -1.044,1.185,.545],
+  [-1.143,.862,.765, -.747,1.249,.599],
+  [-.527,.799,.780, -.508,1.272,.614],
+  [1.144,.785,.748, .276,1.209,.566],
 ]

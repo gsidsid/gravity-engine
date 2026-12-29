@@ -286,7 +286,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'streetLens', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -304,7 +304,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -1145,6 +1145,8 @@ export class Pipeline {
     this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
     this.evening.bind(effect,true)
+    const streetLens = (settlement?.amount ?? 0) * this.portShare
+    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.towardSun(effect)
     effect.setFloat('portShare', this.portShare)
     effect.setFloat('sunMapped', flag(this.mapped))
@@ -1227,6 +1229,7 @@ export class Pipeline {
 
     effect = this.bind('shade', t.lit)
     this.evening.bind(effect)
+    effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.surfaces(effect)
     this.see(effect)
     bindAll(['bounceMap', 'mirrorMap'], from)

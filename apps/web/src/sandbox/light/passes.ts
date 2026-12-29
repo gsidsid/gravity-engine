@@ -12,6 +12,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
 import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
 import { inversion } from '../citykit/glazing/inversion'
 import { iceLight } from '../sky/approach'
@@ -106,6 +107,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   }
   return outgoing+m.glow*kindled;
 }
+${streetMirror}
 #define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
 bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
@@ -558,6 +560,7 @@ vec3 lobe(vec3 f0,float rough,float nv){
   vec2 k=vec2(-1.04,1.04)*a+r.zw;
   return f0*k.x+k.y;
 }
+${streetRelief}
 int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
@@ -647,6 +650,19 @@ void main(){
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=clamp(dot(N,sunward),0.,1.);
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
+  float contact=1.;
+  if(streetLens.x>.01&&depth<59.&&!aboard(code)&&kind!=3&&kind!=5&&kind!=6){
+    contact=mix(1.,streetContact(q,N,depth),streetLens.x*(1.-smoothstep(33.,59.,depth)));
+    ao*=contact;
+    // References from the diffuse hemisphere replace unresolved sharp
+    // return paths on rubber, seals and textured carbon. Keep the sharp
+    // lobe on glass, lacquer, metal edges and standing water.
+    if(code>=249){
+      float coarse=smoothstep(.215,.497,rough);
+      vec3 broad=max(vec3(0.),b.rgb*.92);
+      m.rgb=mix(m.rgb,broad,coarse*(1.-.48*metal));
+    }
+  }
   float open_=b.a;
   if(open_>0.)open_*=cloudShade(cloudLens+(P-eye)*.001,sunward);
   float sun=open_*meta.g;
@@ -696,8 +712,10 @@ void main(){
     vec3 way=ways.xyz/max(ways.w,1e-6);
     float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
     // The eye gets used to the colour of lamps, so snow under them still looks white.
-    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,.3+.46*urbanNight.x);
+    float chroma=mix(.3+.46*urbanNight.x,.96,urbanNight.x*streetLens.x*(kind==4?.14:1.));
+    sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,chroma);
     vec3 pool=sum/w*facing*body*.3183*mix(1.,ao,.5);
+    pool*=mix(1.,contact,.76);
     // Preserve baked apron fronts. A pool on lit paving still adds
     // its own spectrum, with a soft limit in a crowded loading bay.
     vec3 floorLight=max(light,pool);

@@ -1,0 +1,126 @@
+import { type Car, iron, seal } from '../../../urban/fleet/schedule'
+import type { V } from '../../../vessel/geometry'
+import { type Landing, press } from '../motor/pressingDie'
+import { sheet, black } from '../motor/die'
+import { atZ, archRadius, ease, footing, lowerX, sideRow, spring, stations } from './gtPlan'
+
+const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
+const lowerLevels=(b:Car)=>b.fine?[.143,.154,.188,.264,.31,.343]:b.mid?[.143,.179,.265,.343]:[.143,.343]
+
+// Tangent at the axle height and tucked in below. Die, rolled return
+// and tub all use this offset so the arch never has a vertical heel or
+// an isolated mudguard at its lower end.
+function heel(b:Car,z:number,y:number){
+  if(y>=spring)return z
+  const a=z<0?b.axles[0]:b.axles[1]
+  const k=ease(1-(Math.abs(z-a)-archRadius)/.132)
+  return z-.8*(spring-y)**2*Math.sign(z-a)*k
+}
+function bottom(b:Car,p:Landing,s:number){
+  const z=p[0],body=lowerLevels(b)
+  const row=body.map(y=>footing(atZ(heel(b,z,y)),y,s))
+  // Hem the sill back into the tray rather than stitch a square strip
+  // over the bottom of the door. The outer return carries the curb shoe.
+  const x=s*row[0][0],u=row[0][2]
+  row.unshift([s*(x-.026),.14,u])
+  const a:V=[s*wellX(b),.147,u]
+  row.unshift(a)
+  return row
+}
+
+// The tyre sees a rolled hem, then a dark liner. The arch and the
+// tangent flanks share a silhouette in every view. The lower ends are
+// formed on the same die, with a short return at the foot of each lip.
+function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
+  const {mid,fine}=b
+  const levels=lowerLevels(b).slice(0,-1)
+  const cuts:[number,number,number][]=[]
+  for(const y of levels)cuts.push([-1,0,y])
+  for(const u of stops){
+    if(Math.abs(u-z)>archRadius+1e-8)continue
+    const a=Math.abs(u-z)>=archRadius-1e-8?Math.sign(u-z):(u-z)/archRadius
+    cuts.push([a,Math.sqrt(Math.max(0,1-a*a)),spring])
+  }
+  for(const y of [...levels].reverse())cuts.push([1,0,y])
+  const rows=cuts.map(([a,c,k])=>{
+    const j=z+a*archRadius,y=k+c*archRadius
+    const p=footing(atZ(heel(b,j,y)),y,s)
+    const bias=p[2]-j,x=s*p[0],f=ease((y-.147)/.18)
+    const at=(r:number,w:number):V=>[s*(x+w),k+r*c,z+r*a+bias]
+    const rim=.381
+    const row=[p]
+    if(fine)row.push(at(.398,.0023+.0018*f))
+    if(fine)row.push(at(.39,.0036+.0029*f))
+    if(mid)row.push(at(.383,.002+.002*f))
+    if(mid)row.push(at(rim,-.004))
+    row.push(at(rim,-.017))
+    row.push([s*wellX(b),k+rim*c,z+rim*a+bias])
+    return row
+  })
+  const edge=rows[0].length-2
+  press(b,b.ink,rows,s,0,edge)
+  press(b,black,rows,s,edge,edge+1)
+  // A fuel/traction pack separates the two deep tubs. Leave the inside
+  // bearing face on the fixed chassis, not on the interchangeable skin.
+  if(!panelsOnly){
+    const wall=rows.map(r=>r[edge+1])
+    b.t.face(wall,iron,[s,0,0])
+  }
+  for(const i of [0,rows.length-1]){
+    const row=rows[i],r=row[0]
+    const j:V=[s*(s*r[0]-.026),.14,r[2]]
+    for(let k=1;k<=edge+1;k++)b.t.face([j,row[k-1],row[k]],black,[0,-1,0])
+    b.t.face([j,row[edge+1],[s*wellX(b),.147,r[2]]],black,[0,-1,0])
+  }
+}
+
+function floor(b:Car,s:number,stops:number[]){
+  const w=s*wellX(b),start=stops[0],end=stops.at(-1)!
+  sheet(b,black,[0,.147,start],[w,.147,start],[w,.147,end],[0,.147,end],[0,-1,0])
+}
+
+export function flanks(b:Car,s:number,panelsOnly:boolean){
+  const stops=stations(b)
+  const rows=stops.map(z=>{
+    const d=Math.min(...b.axles.map(a=>Math.abs(z-a)))
+    const y=spring+(d>=archRadius-1e-8?0:Math.sqrt(archRadius*archRadius-d*d))
+    return sideRow(b,atZ(z),s,y)
+  })
+  press(b,b.ink,rows,-s)
+  for(const z of b.axles)wing(b,s,z,stops,panelsOnly)
+  const [a,c]=b.axles
+  const runs=[[stops[0],a-archRadius],[a+archRadius,c-archRadius],[c+archRadius,stops.at(-1)!]]
+  for(const [left,right] of runs){
+    const cut=stops.filter(z=>z>=left-1e-8&&z<=right+1e-8)
+    const section=cut.map(z=>bottom(b,atZ(z),s))
+    press(b,black,section,-s,0,2)
+    press(b,b.ink,section,-s,2)
+    if(b.mid&&left<0&&right>0){
+      // Rocker extrusion. Its air fence rises under the outgoing door
+      // skin, ending flush at the two splayed wheel openings.
+      const land=cut.map(z=>{
+        const p=atZ(z),x=lowerX(p,.147),k=(z-left)/(right-left)
+        const f=Math.sin(Math.PI*k)
+        const point=(u:number,y:number):V=>[s*(x+u),y,heel(b,z,y)]
+        const height=.194+f*(.043-.072*k)
+        const width=.016+f*(.082-.049*k)
+        const row=[point(-.029,.15),point(width-.012,.139),point(width,.146)]
+        if(b.mid)row.push(point(width-.004,height-.016))
+        row.push(point(.011,height-.004),point(-.017,height))
+        return row
+      })
+      press(b,black,land,-s,0,2)
+      press(b,b.mid?iron:black,land,-s,2,land[0].length-2)
+      press(b,seal,land,-s,land[0].length-2)
+      for(const i of [0,land.length-1]){
+        const v=land[i]
+        for(let k=2;k<v.length;k++)b.t.face([v[0],v[k-1],v[k]],black,[0,0,i?1:-1])
+      }
+    }
+  }
+  if(!panelsOnly)floor(b,s,stops)
+  return {
+    back:[...bottom(b,atZ(stops[0]),s).slice(0,-1),...rows[0]],
+    front:[...bottom(b,atZ(stops.at(-1)!),s).slice(0,-1),...rows.at(-1)!],
+  }
+}
