@@ -245,4 +245,3 @@ export function lap(a:Shop,x:number){
   t.box(boot,side(x,y,12.416),[.711,.083,.049])
   for(const j of [-1,0,1])t.box(mill,side(x+.186*j,y,12.387),[.022,.074,.028])
 }
-
