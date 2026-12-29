@@ -877,6 +877,12 @@ export function createTiles(
       }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
+    // At a high hover, finish visible 16 m and coarser families before
+    // guessing a departure route. A missing ridge parent can prevent
+    // finer terrain already in memory from being drawn.
+    if (!horizon && departure && lensReady && resolution && !survey?.port &&
+        Math.abs(course.y) <= 1 && n.level >= 2 && inView(n, .74, .71))
+      return ringRank(.5 * relative)
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides

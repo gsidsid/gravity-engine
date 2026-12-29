@@ -679,6 +679,22 @@ function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
   return {eye, queue, answer, draw, check}
 }
 
+test('a high hover fills the visible ridge before the guessed departure route', t => {
+  const still = Vector3.Zero()
+  const {queue, answer, draw, check} =
+    coldCorner(t, [48,835,14], [-.907,-.332,-.26], still, 96)
+  // Match the first Badlands sweep with at most eight replies per turn.
+  // Only count the families that can actually be drawn together.
+  for (let turn = 0; turn < 16; turn++) {
+    for (let i = 0; i < 8 && queue.length; i++) answer(queue[0])
+    draw(still, 45)
+  }
+  check(-850,-200,8)
+  check(-2250,-900,16)
+  check(-6600,-1900,32)
+  check(-10000,-2800,64)
+})
+
 test('a close turn around a coarse corner keeps the opposite 8 m bank visible', t => {
   const {eye, queue, answer, draw, check} =
     coldCorner(t, [-1799,641,100], [-.017,-.217,.976], new Vector3(94,-6,-8), 212)
