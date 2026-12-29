@@ -1,17 +1,18 @@
-import { type Mast, dark, edge, mill, salt, steel } from './mastShop'
+import { type Mast, dark, mill, salt, steel } from './mastShop'
+import { seat } from './mastSeat'
+import { switchgear } from './mastCabinet'
 
 // The two hold-downs share a single recessed median shoe. Everything
 // below the crosshead fits within the 440 mm coping before skew.
 export function tower(a:Mast){
   const {t,p,h,near,lod,underpass,ice,dry,pillar,cover,pin,band}=a
-  pillar(p.frame,0,1.039,1.526,2.371,.429,.077)
+  seat(a)
   if(!lod){
     if(ice)pillar(p.rib,0,1.407,h-1.144,1.381,.298,.042)
     else for(const s of [-1,1])pillar(p.frame,s*.688,1.401,h-1.154,.477,.303,.047)
     pillar(p.rib,0,1.432,3.011,1.94,.358,.071)
     return
   }
-  t.box(steel,[0,1.488,0],[2.407,.113,.433],.02)
   if(ice){
     // A closed twin-wall service spine. The dark central relief
     // houses the non-freezing return from both heating manifolds.
@@ -54,19 +55,5 @@ export function tower(a:Mast){
       if((j&1)===0)cover(band,s,0,y,.21,.424,.117,.037,.032)
     }
   }
-  // Driver cabinet below the service ties. Both approaches see
-  // a clipped hazard panel and the diverging feed protectors.
-  pillar(mill,0,1.508,2.911,1.906,.362,.059)
-  for(const s of [-1,1]){
-    cover(p.rib,s,0,2.218,.198,1.756,1.249,.044,.129)
-    cover(dark,s,.235*s,2.186,.209,.914,.787,.034,.074)
-    t.box(band,[.519*s,2.654,.196*s],[.487,.087,.038])
-    if(!near)continue
-    for(const i of [-1,0,1])
-      t.beam(band,[s*(i*.216+.129),2.036,s*.208],
-        [s*(i*.216+.34),2.247,s*.208],.084,.017,.006)
-    for(const x of [-.722,.722])for(const y of [1.772,2.739])pin(x,y,.198,.036,s)
-    for(let i=0;i<5;i++)t.box(steel,[-.478*s,1.98+i*.12,s*.198],[.341,.055,.03])
-    for(const x of [-1.056,1.056])t.pipe(edge,[x,1.518,.127*s],[x,1.599,.127*s],.057,6)
-  }
+  switchgear(a)
 }
