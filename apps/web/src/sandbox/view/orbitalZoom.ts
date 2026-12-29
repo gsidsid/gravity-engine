@@ -5,12 +5,14 @@ import {lenses, logLerp, smooth} from './navigation.ts'
 // short arc afresh between both endpoints can swap paths by 180 degrees
 // under a small drag, or even when only the local horizon is moving.
 export function orbitArc(){
- let previous:{a:Q,b:Q,t:number,view:Q}|undefined
+ let previous:{a:Q,b:Q,t:number,view:Q,span:'map'|'chase'}|undefined
  return {
    reset(){previous=undefined},
-   turn(a:Q,b:Q,t:number){
+   turn(a:Q,b:Q,t:number,span:'map'|'chase'='map'){
      let view:Q
-     if(!previous)view=Q.Slerp(a,b,t)
+     // A direct cockpit-to-map jump can skip the ordinary reset in
+     // between. Never transport a pose between those two frames.
+     if(!previous||previous.span!==span)view=Q.Slerp(a,b,t)
      else{
        const p=previous
        // Follow input at both ends before advancing along the part
@@ -22,7 +24,7 @@ export function orbitArc(){
        view=t>p.t?Q.Slerp(advanced,b,(t-p.t)/(1-p.t)):
          t<p.t?Q.Slerp(advanced,a,(p.t-t)/p.t):advanced
      }
-     previous={a,b,t,view}
+     previous={a,b,t,view,span}
      return view
    }
  }

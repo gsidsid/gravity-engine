@@ -47,7 +47,8 @@ export function frameAbove(view:{eye:V,nose:V,roof:V},fov:number,fraction:number
 // a new flight sample or a change in time acceleration cannot turn the globe.
 export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:number,clearance:number,target:V,aspect:number,
  levelHorizon=false, ground?:(x:number,z:number)=>number, tip?:Q,arc?:OrbitArc) {
- if(level<=3.18||level>=lenses.nearOrbit)arc?.reset()
+ const swinging=level>1.125&&level<lenses.close
+ if(!swinging&&(level<=3.18||level>=lenses.nearOrbit))arc?.reset()
  const panel=1-smooth(.025,1,level)
  const seat=1-smooth(1.04,1.38,level)
  const reveal=smooth(1.225,1.405,level)
@@ -106,7 +107,9 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
    rotation=view.rotation
    base=view.base
  }else{
-   rotation=Q.Slerp(inner,away,path)
+   // A roll through inverted flight or a drag across the bow can
+   // exchange the two shortest turns while the pilot is between views.
+   rotation=swinging&&arc?arc.turn(inner,away,path,'chase'):Q.Slerp(inner,away,path)
    base=target.scale(station)
  }
  const axes=frame(rotation)
