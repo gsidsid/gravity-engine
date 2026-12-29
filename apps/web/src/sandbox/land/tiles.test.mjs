@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -70,6 +71,12 @@ test('stones refill between frames and a high pan preserves the previous close m
   const engine = new NullEngine()
   const scene = new Scene(engine)
   const root = new TransformNode('Ground', scene)
+  const read = VertexBuffer.prototype.getFloatData
+  let expanded = 0
+  t.mock.method(VertexBuffer.prototype, 'getFloatData', function (...args) {
+    if (this.getKind() === 'position' && this.type === VertexBuffer.UNSIGNED_SHORT) expanded++
+    return read.apply(this, args)
+  })
   const allocated = new Set()
   const create = engine.createVertexBuffer.bind(engine)
   engine.createVertexBuffer = (...args) => {
@@ -134,6 +141,11 @@ test('stones refill between frames and a high pan preserves the previous close m
   assert.equal(pending.length, 3)
   assert.equal(rocks.stats.waiting, 3)
   fill()
+  assert.equal(expanded, 0, 'packed positions must stay packed when fitting bounds')
+  for (const mesh of active()) {
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.getBoundingInfo().maximum.y, 121)
+  }
   assert.equal(active().length, 0)
   fine = true
   update()
@@ -255,6 +267,8 @@ test('streamed heights survive clipped, legacy and shared meshes and retain the 
     const key=queue.find(k=>k.level===top&&k.x===0&&k.z===0)
     answer(key)
     const mesh=scene.getMeshByName('Ground '+id(key)),packet=packets.get(id(key))
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.geometry._boundingInfo, mesh.getBoundingInfo())
     if (cut) assert.ok(mesh.getTotalVertices()>corners)
     if (!ledger&&!cut) assert.deepEqual(mesh.getVerticesData('position'),sample(key).position)
     if (ledger&&!cut) {

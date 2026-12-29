@@ -30,6 +30,7 @@ import { createFaces, type Faces, type Rocks } from './rockface'
 import { prepareRockFace } from '../renderer/landing.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
+import { surveyBounds } from './bounds.ts'
 import { rubbleShader, shadeShader } from './rubble.glsl'
 import { stones } from '../light/stones'
 import { pipelineOf } from '../light/pipeline'
@@ -281,6 +282,12 @@ export function createBoulders(
     )
     const name = `${n.level}:${n.x}:${n.z}`
     const shape = new Geometry('Stones ' + name, scene)
+    // Rows are widest first. A tower can overhang even an entire fine tile.
+    const pad = Math.max(n.size * 0.02 + 3, d.stones[11])
+    const bounds = surveyBounds(shape, new BoundingInfo(
+      new Vector3(n.x * n.size - pad, d.low - deepest(), n.z * n.size - pad),
+      new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
+    ))
     const buffer = new Buffer(engine, d.vertices, false, stride, false, false, true)
     const part = (kind: string, offset: number, size: number, type: number, normalized: boolean) =>
       shape.setVerticesBuffer(
@@ -301,12 +308,6 @@ export function createBoulders(
     part('normal', 8, 4, VertexBuffer.UNSIGNED_BYTE, true)
     part('paint', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
     shape.setIndices(d.indices)
-    // Rows are widest first. A tower can overhang even an entire fine tile.
-    const pad = Math.max(n.size * 0.02 + 3, d.stones[11])
-    const bounds = new BoundingInfo(
-      new Vector3(n.x * n.size - pad, d.low - deepest(), n.z * n.size - pad),
-      new Vector3((n.x + 1) * n.size + pad, d.high, (n.z + 1) * n.size + pad),
-    )
     n.meshes = materials.map((material) => {
       const mesh = new Mesh(material.name + ' ' + name, scene)
       mesh.parent = root
