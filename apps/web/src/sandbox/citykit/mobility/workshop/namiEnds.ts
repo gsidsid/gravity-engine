@@ -95,78 +95,51 @@ function die(b:Car,f:number){
   tool(b.ink,19,ribs[0].length-1)
 }
 
-// On the Nami, the transparent lower door rides between removable
-// vertical cassettes. Their outside ends turn into the deep load cheek.
-// X, distance aft, outer normal X, top blade centre, shoulder,
-// lower guide centre and half-height. The liftback seal at .612 runs
-// all the way through both blades and the rolled service cover.
-type Corner=[number,number,number,number,number,number,number]
+// A matched pair of service cassettes sharing the lid seam at x=.612.
+// X, distance aft, outward normal X. Both optical guides run level
+// through the corner and continue onto the quarter as a side marker.
+// Keep the four production sockets and their active areas at z=-2.445.
+type Corner=[x:number,z:number,normal:number]
 const glazing:Corner[]=[
-  [.218,2.35,  0,    .668,.762,.594,.005],
-  [.249,2.394, 0,    .668,.768,.594,.005],
-  [.268,2.421, 0,    .67, .777,.594,.006],
-  [.28, 2.431, 0,    .673,.787,.594,.006],
-  [.294,2.437, 0,    .675,.793,.594,.008],
-  [.312,2.441, 0,    .677,.797,.594,.011],
-  [.342,2.443, 0,    .679,.802,.594,.012],
-  [.411,2.443, 0,    .682,.804,.594,.013],
-  [.484,2.443, 0,    .685,.806,.594,.015],
-  [.593,2.443, 0,    .69, .804,.594,.018],
-  [.612,2.443, 0,    .691,.803,.594,.019],
-  [.618,2.443, 0,    .692,.802,.594,.019],
-  [.688,2.443, 0,    .698,.798,.594,.022],
-  [.706,2.443, 0,    .7,  .796,.594,.022],
-  [.717,2.443, 0,    .702,.796,.594,.031],
-  [.755,2.442, .041, .704,.794,.594,.034],
-  [.778,2.439, .181, .703,.792,.597,.029],
-  [.803,2.432, .371, .7,  .79, .605,.022],
-  [.827,2.42,  .591, .694,.788,.618,.016],
-  [.849,2.4,   .793, .685,.783,.631,.011],
-  [.867,2.374, .889, .68, .776,.639,.008],
-  [.88, 2.341, .961, .676,.756,.643,.006],
-  [.888,2.305, .996, .674,.742,.645,.005],
-  [.887,2.278, 1,    .672,.727,.646,.004],
-  [.873,2.253, 1,    .671,.718,.646,.004],
-  [.85, 2.234, 1,    .67, .714,.646,.004],
+  [.238,2.358,0],[.26,2.394,0],[.271,2.424,0],[.28,2.434,0],
+  [.294,2.44,0],[.312,2.443,0],[.342,2.443,0],[.411,2.443,0],
+  [.484,2.443,0],[.589,2.443,0],[.612,2.443,0],[.618,2.443,0],
+  [.688,2.443,0],[.706,2.443,0],[.731,2.443,0],[.755,2.443,.022],
+  [.778,2.441,.126],[.803,2.436,.305],[.831,2.424,.529],
+  [.856,2.405,.712],[.874,2.384,.844],[.886,2.357,.937],
+  [.892,2.328,.993],[.893,2.279,1],[.892,2.236,1],[.885,2.216,1],[.88,2.205,1],
 ]
 export function liftback(b:Car,s:number){
-  const line=glazing.filter((_,i)=>b.fine||!(b.mid?[1,5,8,9,17,21,24]:
-    [1,3,5,7,8,9,10,11,14,17,18,20,22,24]).includes(i))
-  return line.map(([x,z,u,h,cap,y,half])=>{
+  const line=glazing.filter((_,i)=>!(b.fine?[9,14]:b.mid?[1,3,7,9,14,17,21,25]:
+    [1,2,5,7,8,9,10,11,14,17,19,21,23,25]).includes(i))
+  return line.map(([x,z,u])=>{
     const v=Math.sqrt(1-u*u)
-    // The top post lands inside the same seam at the base of the
-    // glass. The lower edge pitches up to meet the load threshold.
-    const corner=Math.max(0,Math.min(1,(x-.6)/.28))
-    const rim=Math.max(.431,.45+.049*corner-.013*(1-u))
-    const toe=y-half,lip=y+half
-    const top=h+.029-.013*u
-    const low=toe-.035+.018*u
-    const p=(height:number,d:number):V=>[s*(x-u*d),height,-z+v*d]
+    const bury=Math.max(0,(2.236-z)*.714)
+    const shoulder=Math.max(0,(.304-x)/.066)
+    const h=.683,y=.594,half=.014
+    const low=.548,top=.716,rim=.451,cap=.798-.017*shoulder-.022*u
+    const p=(height:number,d:number):V=>[s*(x-u*(d+bury)),height,-z+v*d]
     const lamp=(height:number):V=>x>=.312&&x<=.755?
       [s*x,height,-2.445]:p(height,-.0015)
-    return {x,h,cap,y,half,rim,toe,lip,top,low,p,lamp}
+    return {x,h,cap,y,half,rim,toe:y-half,lip:y+half,top,low,p,lamp}
   })
 }
 
-// The nickel sill is continuous across the tail, rises around the
-// optics and then runs out flush with the rear wheel arch. The flange
-// underneath is folded into a two-piece thermoplastic corner shoe.
+// Shut all the way from the loading lip to the viewing slot. The lens
+// rests deep in the return, with an opaque well behind the reversing
+// louvres. The service split crosses paint, rubber and light guides.
 function casework(b:Car,s:number) {
   const course=liftback(b,s)
   const rows=course.map(({x,cap,rim,top,low,p})=>{
-    const turn=Math.min(1,Math.max(0,(x-.741)/.115))
-    const mute=x===.612||x===.618?.004:0
-    const depth=.015-.008*turn
-    const toe=rim+(low-rim)*.42
-    const ridge=top+(cap-top)*.65
+    const joint=x===.612||x===.618?.003:0
     return [
-      p(rim-.038,.092),p(rim-.03,.06),p(rim-.022,.031),
-      p(rim-.012,.02),p(rim-.006,.019),p(rim,.025),
-      p(toe,.033),p(low-.014,depth),p(low-.008,.007),
-      p(low-.005,.008),p(low,.012+mute),p(low+.002,.024+mute),
-      p(top-.002,.022+mute),p(top,.011+mute),p(top+.006,.007),
-      p(top+.009,.007),p(ridge,.015),p(cap-.012,.027),
-      p(cap,.046),p(cap+.009,.092),
+      p(rim-.052,.092),p(rim-.035,.044),p(rim-.027,.026),
+      p(rim-.016,.018),p(rim-.009,.018),p(rim,.024),
+      p(rim+.013,.024),p(low-.034,.012),p(low-.019,.007),
+      p(low-.009,.007),p(low-.005,.013+joint),p(low+.003,.027+joint),
+      p(top-.002,.025+joint),p(top+.001,.011+joint),p(top+.006,.006),
+      p(top+.013,.006),p(top+.018,.01),p(cap-.021,.013),
+      p(cap,.035),p(cap+.017,.094),
     ]
   })
   const divide=course.findIndex(k=>k.x===.612)
@@ -177,16 +150,16 @@ function casework(b:Car,s:number) {
     press(b,m,rows.slice(divide+1),-s,i,j)
   }
   if(!b.mid){
-    const draw=rows.map(r=>[r[0],r[3],r[8],r[10],r[13],r[15],r[19]])
-    press(b,cast,draw,-s,0,1)
-    press(b,b.ink,draw,-s,1,3)
-    press(b,orbit,draw,-s,3,4)
-    press(b,b.ink,draw,-s,4)
+    const draw=rows.map(r=>[r[0],r[3],r[6],r[8],r[11],r[12],r[15],r[19]])
+    press(b,cast,draw,-s,0,2)
+    press(b,b.ink,draw,-s,2,3)
+    press(b,orbit,draw,-s,3,6)
+    press(b,b.ink,draw,-s,6)
     return
   }
   stamp(coal,0,3);stamp(flint,3,4)
-  stamp(b.ink,4,7);stamp(b.ink,7,9)
-  stamp(seal,9,11);stamp(orbit,11,12)
+  stamp(seal,4,6);stamp(b.ink,6,9)
+  stamp(coal,9,11);stamp(orbit,11,12)
   stamp(seal,12,14);stamp(flint,14,15)
   stamp(b.ink,15,18);stamp(b.ink,18,19)
 }

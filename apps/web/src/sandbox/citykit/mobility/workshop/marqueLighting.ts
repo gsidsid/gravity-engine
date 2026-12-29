@@ -191,24 +191,22 @@ function delivery(b:Car,s:number) {
 function hatch(b:Car,s:number,q:number){
   if(s<0)return delivery(b,q)
   const {fine,mid,t}=b
-  const {at,f,cell:guide,optic}=chamber(b,s,q)
-  const cell=(rim:Rim,turn=false)=>guide(rim,turn,0,turn?cast:orbit)
-  // A drawn pocket in the same fender as the charge door. The low
-  // edge follows the three barrel mounts. The top edge picks up the
-  // shoulder that turns into the front wing, outside the amber lens.
+  const {at,f,cell:guide}=chamber(b,s,q)
+  // The two guides and the charge aperture share the same horizontal
+  // datum. The pocket turns into the wing in plan, not in elevation.
   const gauge:Rim=[
-    [.305,.587],[.313,.552],[.339,.522],[.382,.505],[.468,.499],
-    [.618,.502],[.691,.512],[.752,.533],[.785,.56],[.797,.591],
-    [.797,.662],[.789,.693],[.77,.706],[.731,.709],[.401,.695],
-    [.351,.688],[.321,.671],[.308,.644],
+    [.299,.553],[.302,.532],[.322,.512],[.34,.509],
+    [.745,.509],[.763,.512],[.787,.536],[.79,.554],
+    [.79,.665],[.787,.682],[.774,.695],[.757,.697],
+    [.337,.697],[.321,.695],[.302,.676],[.299,.658],
   ]
-  const drawing=gauge.filter((_,i)=>fine||!(mid?[1,4,6,8,11,13,15]:[1,3,5,6,8,10,13,14,17]).includes(i))
+  const drawing=gauge.filter((_,i)=>fine||i%2===1)
   const pocket=drawing.map(([x,y])=>{
-    const turn=Math.max(0,(x-.697)*10)**2
-    const p=(scale:number,z:number,tuck:number)=>at(.552+(x-.552)*scale,
-      .604+(y-.604)*scale,z-turn*tuck)
-    return [p(1.135,2.373,.048),p(1.103,2.411,.015),p(1.049,2.421,.006),
-      p(1.013,2.428,.003),p(.983,2.43,.001),p(.964,2.429,0),p(.922,2.417,0)]
+    const turn=Math.max(0,(x-.719)*13)**2
+    const p=(scale:number,z:number,tuck:number)=>at(.548+(x-.548)*scale,
+      .603+(y-.603)*scale,z-turn*tuck)
+    return [p(1.135,2.359,.045),p(1.093,2.41,.019),p(1.051,2.422,.009),
+      p(1.016,2.429,.004),p(.986,2.43,.001),p(.964,2.429,0),p(.922,2.417,0)]
   })
   const closed=pocket.concat([pocket[0]])
   if(fine){
@@ -216,39 +214,47 @@ function hatch(b:Car,s:number,q:number){
     press(b,coal,closed,q,3,4)
     press(b,flint,closed,q,4,5)
     press(b,seal,closed,q,5,6)
-  }else if(mid){
-    const edge=closed.map(r=>[r[0],r[2],r[3],r[5],r[6]])
-    press(b,b.ink,edge,q,0,2)
-    press(b,cast,edge,q,2,3)
-    press(b,seal,edge,q,3,4)
   }else{
     const edge=closed.map(r=>[r[0],r[3],r[6]])
     press(b,b.ink,edge,q,0,1)
     press(b,seal,edge,q,1,2)
   }
   t.face(pocket.map(r=>r[6]),orbit,f[0])
-  cell([[.504,.579],[.687,.58],[.677,.609],[.521,.607]])
-  cell([[.703,.56],[.733,.563],[.755,.581],[.761,.634],[.717,.623]],true)
-  cell([[.356,.649],[.734,.662],[.759,.684],[.395,.671]])
-  optic(.423,.574,.054)
+  const cell=(a:number,v:number,c:number,w:number,turn=false)=>
+    guide([[a,v],[c,v],[c,w],[a,w]],turn,0,turn?cast:orbit)
+  cell(.335,.65,.748,.667)
+  cell(.503,.584,.683,.604)
+  cell(.706,.558,.756,.607,true)
   if(!mid)return
-  optic(.616,.543,.025)
-  optic(.547,.543,.025)
-  // Separate collector below the eyebrow. Its four flutes return to
-  // the socket and leave the view into the two smaller projectors open.
-  const shelf=[[.344,.625],[.382,.631],[.656,.641],[.738,.646],[.764,.645]]
-    .map(([x,y])=>[at(x,y-.007,2.411),at(x,y-.006,2.434),
-      at(x,y-.002,2.437),at(x,y,2.436),at(x,y+.002,2.409)])
+  // Two compact, recessed projection cells. A machined lip sits above
+  // the dark field, with the apertures on a common folded carrier.
+  for(const x of [.376,.453]){
+    const p=at(x,.579,2.418)
+    t.loft(flint,[[-.011,.034,.033,.004],[.013,.034,.033,.005],[.015,.03,.029,.005]],p,f)
+    t.loft(coal,[[.012,.027,.026,.004],[.017,.027,.026,.004]],p,f)
+    if(fine){
+      t.loft(fog,[[.016,.023,.022,.006],[.022,.022,.021,.006],[.024,.019,.019,.007]],p,f)
+      t.beam(steel,at(x-.016,.592,2.441),at(x+.016,.592,2.441),.003,.004)
+      t.beam(orbit,at(x-.015,.569,2.441),at(x+.015,.569,2.441),.005,.004)
+    }
+  }
+  const shelf=[.324,.44,.687,.768].map(x=>[at(x,.619,2.412),at(x,.62,2.431),
+    at(x,.622,2.435),at(x,.626,2.435),at(x,.628,2.412)])
   press(b,orbit,shelf,q,0,1)
   press(b,flint,shelf,q,1,2)
   press(b,steel,shelf,q,2,3)
   press(b,seal,shelf,q,3,4)
   t.face(shelf[0],orbit,[-q,0,0])
-  t.face(shelf[shelf.length-1],orbit,[q,0,0])
-  t.beam(iron,at(.487,.521,2.411),at(.498,.633,2.418),.009,.029)
-  if(fine)for(let j=0;j<4;j++){
-    const x=.51+j*.046
-    t.beam(flint,at(x,.611,2.412),at(x+.013,.633+j*.002,2.431),.006,.011)
+  t.face(shelf.at(-1)!,orbit,[q,0,0])
+  t.beam(iron,at(.494,.528,2.415),at(.494,.622,2.427),.009,.028)
+  if(fine){
+    // Service baffle for the driver board. The side walls terminate
+    // just beneath the fixed guide so the lens can slide out endwise.
+    for(let i=0;i<6;i++){
+      const x=.515+.031*i
+      t.beam(steel,at(x,.539,2.414),at(x,.56,2.43),.005,.009)
+    }
+    t.beam(flint,at(.507,.571,2.415),at(.679,.571,2.415),.009,.025)
   }
 }
 

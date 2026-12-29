@@ -117,22 +117,26 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
     press(b,black,section,-s,0,2)
     stock.stamp(section,2)
     if(b.mid&&left<0&&right>0){
-      // Rocker extrusion. Its air fence rises under the outgoing door
-      // skin, ending flush at the two splayed wheel openings.
+      // A replaceable carbon runner between the two wheel lips. The
+      // ground edge, the brushed return and the drilled door threshold
+      // have independent longitudinal folds. Keep the height of all
+      // three fixed and tuck only the ends into the fender pressings.
       const land=cut.map(z=>{
-        const p=atZ(z),x=lowerX(p,.147),k=(z-left)/(right-left)
-        const f=Math.sin(Math.PI*k)
-        const point=(u:number,y:number):V=>[s*(x+u),y,heel(b,z,y)]
-        const height=.194+f*(.043-.072*k)
-        const width=.016+f*(.082-.049*k)
-        const row=[point(-.029,.15),point(width-.012,.139),point(width,.146)]
-        if(b.mid)row.push(point(width-.004,height-.016))
-        row.push(point(.011,height-.004),point(-.017,height))
-        return row
+        const p=atZ(z),x=lowerX(p,.147)
+        const end=ease(Math.min(z-left,right-z)/.178)
+        const ledge=Math.max(x+.016,.896)*end+(x+.016)*(1-end)
+        const point=(u:number,y:number):V=>[s*u,y,heel(b,z,y)]
+        return [
+          point(x-.029,.15),point(ledge-.01,.139),point(ledge,.149),
+          point(ledge-.001,.166),point(ledge-.007,.172),
+          point(ledge-.01,.194),point(ledge-.019,.2),point(x-.016,.2),
+        ]
       })
       press(b,black,land,-s,0,2)
-      press(b,b.mid?iron:black,land,-s,2,land[0].length-2)
-      press(b,seal,land,-s,land[0].length-2)
+      press(b,iron,land,-s,2,3)
+      press(b,seal,land,-s,3,4)
+      press(b,b.ink,land,-s,4,6)
+      press(b,seal,land,-s,6)
       for(const i of [0,land.length-1]){
         const v=land[i]
         for(let k=2;k<v.length;k++)b.t.face([v[0],v[k-1],v[k]],black,[0,0,i?1:-1])
