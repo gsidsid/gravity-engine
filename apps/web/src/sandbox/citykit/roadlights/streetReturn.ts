@@ -12,24 +12,31 @@ export const wetFinish = String.raw`
         float grain=mix(.5,stone,1.-smoothstep(.012,.076,px));
         // Fractured margins and a relatively narrow, smoother centre.
         // A drain or expansion joint still keeps its embossed normal.
-        float bed=.42*low+.24*(1.-broadBed)+.19*grit+.15*grain;
-        float threshold=.704-.261*smoothstep(.24,.98,wetness);
-        float deposit=smoothstep(threshold-.102,threshold+.075,bed);
+        float bed=.353*low+.227*(1.-broadBed)+.194*grit+.125*grain+.101*fine;
+        float threshold=.722-.215*smoothstep(.24,.98,wetness);
+        float deposit=smoothstep(threshold-.058,threshold+.051,bed);
         float glaze=level*ward.x*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
           *smoothstep(.17,.81,wetness)*min(1.,damp*1.4);
-        float tongue=smoothstep(.34,.69,grit*.541+fine*.248+grain*.211);
-        float clear=mix(.273,.133,deposit)*mix(.81,1.16,tongue);
+        // The finest chips disappear at a grazing angle before the
+        // shallow banks disappear. This term changes both the base
+        // pigment and the breadth of the reflected image.
+        float pitch=px*inversesqrt(max(.101,abs(dot(N,V))));
+        float range=1.-smoothstep(.008,.042,pitch);
+        float flake=range*(value(uv*29.6+vec2(-17.,5.))-.5);
+        float stoneTop=smoothstep(.379,.681,grain*.48+grit*.283+.237*fine+.209*flake);
+        float clear=mix(.232,.104,deposit)*(.81+.392*stoneTop);
         rough=mix(rough,min(rough,clear),glaze);
-        // Water softens the steepest small facets but does not erase the
-        // chiselled edge of a kerb. It also makes the variation in height
-        // visible in long neon reflections.
+        float porousEdge=(1.-.748*deposit)*glaze;
+        albedo*=1.+porousEdge*(.58*(stoneTop-.34)+.328*flake);
+        // Keep the salt, wheel-polish and ironwork relief in the thin
+        // film. Only the centre of a standing puddle levels it entirely.
         float press=smoothstep(.921,.995,n.y)*glaze;
-        vec2 distortion=vec2(grain-.5,grit-.5)*(.037-.026*deposit);
-        vec3 restored=normalize(mix(n,vec3(0.,1.,0.),press*(.30+.54*deposit))+
+        vec2 distortion=vec2(grain-.5,grit-.5)*(.048-.034*deposit);
+        distortion+=vec2(flake,fine-.5)*(.026-.018*deposit);
+        vec3 restored=normalize(mix(n,vec3(0.,1.,0.),press*(.17+.598*deposit))+
             vec3(distortion.x,0.,distortion.y)*press);
         N=normalize(restored*turn);
-        // Standing water is patchier than the film and dries sooner.
-        float standing=smoothstep(threshold+.139,threshold+.204,bed);
+        float standing=smoothstep(threshold+.065,threshold+.158,bed);
         pool=mix(pool,standing*glaze,level);
       }
 `
@@ -120,6 +127,35 @@ vec4 localReturn(vec3 origin,vec3 ray,float distanceM,float rough,bool road){
 // to retain millimetres far out on the chart. No contact from the sky
 // or from a foreground silhouette several metres closer to the eye.
 export const streetRelief = String.raw`
+
+// The filtered paths describe the energy crossing a patch of road.
+// Aggregate peaks pierce the film in that patch. Recover the distribution
+// at the receiving pixel with the same site normal and water roughness
+// as the physical ray. Fade below two samples per piece of grit.
+float roadLustre(vec2 site, vec3 N, float rough, float nv, float pitch){
+  float close=1.-smoothstep(.024,.071,pitch);
+  float tiny=1.-smoothstep(.005,.017,pitch);
+  float fraction=smoothstep(.104,.259,rough);
+  float peak=1.-smoothstep(.068,.146,rough);
+  float wear=.5;
+  if(close>.0){
+    vec2 u=mat2(.81,.5864,-.5864,.81)*site;
+    float coarse=value(u*10.53+3.6);
+    float stone=value(site*24.6+vec2(0.,7.13));
+    float chip=0.;
+    if(tiny>.0)chip=(value(u*51.84+vec2(3.,9.))-.5)*tiny;
+    wear+=close*(.47*(coarse-.5)+.67*(stone-.5)+.52*chip);
+  }
+  float grit=smoothstep(.367,.706,wear);
+  float bank=smoothstep(.078,.193,rough)*(1.-smoothstep(.335,.438,rough));
+  float facing=1.-smoothstep(.002,.041,length(N.xz));
+  // Keep the continuous highlights in pools. Raised, porous shoulders
+  // favour the diffuse lobe even at near-grazing angles.
+  float body=mix(.79,1.41,peak)-.337*fraction;
+  float breaks=(grit-.426)*(.878*bank+.112*peak)*close;
+  return clamp(body+breaks+bank*.22*(facing-.5)*(1.-nv),.204,1.61);
+}
+
 float streetContact(ivec2 q,vec3 N,float depth){
   vec3 origin=viewRay((vec2(q)+.5)/full)*depth;
   vec3 n=transpose(mat3(observer))*N;

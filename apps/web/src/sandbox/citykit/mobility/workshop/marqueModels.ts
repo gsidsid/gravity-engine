@@ -1,7 +1,8 @@
 import type { Car } from '../../../urban/fleet/schedule'
 import { monocoque } from '../motor/monocoque'
 import { canopy, lining } from './marqueCab'
-import { wheels } from '../motor/wheels'
+import { vesperWheels } from './vesperWheels'
+import { vesperLights } from './vesperLights'
 import { roadWheels } from './marqueAxle'
 import { salon } from '../motor/salon'
 import { chassis } from './identity'
@@ -32,7 +33,8 @@ export function coachPanels(car:Car,id:number){
   const b={...car,ink,accent}
   canopy(b,id,model)
   model.paintwork(b)
-  coachLamps(b,id)
+  if(id===10)vesperLights(b)
+  else coachLamps(b,id)
   mounting(b,id)
 }
 
@@ -50,6 +52,6 @@ export function coachbody(car:Car,id:number){
   coachPanels(b,id)
   if(id!==11||b.theme!=='alpine')salon(b)
   lining(b,id)
-  if(id===10)wheels(b)
+  if(id===10)vesperWheels(b)
   else roadWheels(b,id===12)
 }

@@ -773,6 +773,13 @@ void main(){
     float slope=.7071*rough*rough;
     mirrored=f0+(1.-f0)*pow(1.-nv,5.*exp(-2.69*slope))/(1.+22.7*pow(slope,1.5));
   }
+  if(streetLens.x>.01&&streetLens.y>.11&&(code==7||code==1)&&N.y>.924&&rough<.362&&depth<68.){
+    float pitch=2.*lens.y*depth/full.y*inversesqrt(max(.09,nv));
+    float bank=streetLens.x*smoothstep(.19,.73,streetLens.y)*smoothstep(.924,.998,N.y)
+      *(1.-smoothstep(.289,.362,rough))*(1.-smoothstep(31.,68.,depth));
+    vec2 site=(toSite*vec4(P,1.)).xz;
+    mirrored*=mix(1.,roadLustre(site,N,rough,nv,pitch),bank);
+  }
   light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45*ao:1.);
   vec3 seen=pack(light);
   if(view>.5){

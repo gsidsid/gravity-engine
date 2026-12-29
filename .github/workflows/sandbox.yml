@@ -1,4 +1,4 @@
-name: Capital kerbpassageframe study
+name: Capital kerbfilmreturn study
 on:
   workflow_dispatch:
 permissions:
@@ -48,59 +48,27 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Seats
+      - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          if [ "$name" = ice ]; then export VIEWS="LINEN,KEYS,SILK,DYES,COATS,LOCKERS,PRESS,BINDING,PHARMACY,EDIT,STILL LAB,VALVES,BLUE RUN,SAMPLES,CHAIN FERRY,TOOLS,FREIGHT,FITTING";fi
-          PLATES=1 LIMIT=500 THEMES=$name node tools/capital/dispatch/refectory.mjs 2>&1 | tee layout.txt
-      - name: Lamp
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 11 12 2>&1 | tee coachbodies.txt
+      - name: vesperFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lampbench.mjs 2>&1 | tee rimlight.txt
-      - name: passageLights
+          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
+      - name: Sky
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/passageLights.mjs 2>&1 | tee passageLights.txt
-      - name: curbs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/curbs.mjs 2>&1 | tee curbs.txt
-      - name: carrierwayCamber
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/carrierwayCamber.mjs 2>&1 | tee carrierwayCamber.txt
-      - name: scuffs
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/scuffs.mjs 2>&1 | tee scuffs.txt
-      - name: jambLight
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/jambLight.mjs 2>&1 | tee jambLight.txt
-      - name: carrierway
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/carrierway.mjs 2>&1 | tee carrierway.txt
+          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpassageframe-${{ matrix.mission }}
+          name: kerbfilmreturn-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
