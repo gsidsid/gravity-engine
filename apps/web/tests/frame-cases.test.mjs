@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { parseArgs } from 'node:util'
+import home from '../../../worlds/home.json' with { type: 'json' }
+import { course } from '../scripts/flight-paths.mjs'
+import { frameCases } from '../scripts/frame-cases.mjs'
+import { zoomPlan } from '../scripts/renderer-webgpu.mjs'
+import { equipment } from '../src/sandbox/avionics/vehicle.ts'
+import { destinations } from '../src/sandbox/simulation/destinations.ts'
+import { launchParameters } from '../src/sandbox/simulation/launch.ts'
+import { heightRange, MISSIONS, validStart } from '../src/sandbox/simulation/schema.ts'
+import { chartSun, localMinutes } from '../src/sandbox/simulation/sun.ts'
+import { siteCount, siteFor, validWorld } from '../src/sandbox/simulation/worlds.ts'
+
+const full = frameCases({ suite: 'full' })
+const query = ({ site }) => site.startsWith('?') ? site : '?flight=' + site
+const launch = job => launchParameters(query(job), 'kestrel')
+const motion = full.filter(job => job.kind === 'motion')
+const fast = equipment('kestrel').airControl.disengageAboveMps
+
+test('smoke preserves the established low routes and the entire plan shards without duplication', () => {
+  const smoke = frameCases()
+  assert.ok(smoke.length <= 8)
+  assert.deepEqual(full.slice(0, smoke.length), smoke)
+  assert.deepEqual(smoke.slice(0, 3).map(j => j.site),
+    ['forest', '?start=air&at=25.8012,36.3046,500&heading=205&time=12:45&weather=15&stand=C4', 'dune'])
+  for (const j of smoke.slice(0, 3))
+    assert.deepEqual([j.profile, j.margin, j.speed, j.steps, j.seed, j.zoom],
+      ['contour', 45, fast, 300, 68341, 'ship,distant,close,ship'])
+  assert.equal(new Set(full.map(j => j.id)).size, full.length)
+  for (const shard of [0, 1, 2, 3, 4])
+    assert.deepEqual(frameCases({ suite: 'full', shard, shards: 5 }), full.filter((_, i) => i % 5 === shard))
+  for (const options of [{ suite: 'all' }, { shards: 0 }, { shard: -1 }, { shard: 1 }, { shards: 1.5 }])
+    assert.throws(() => frameCases(options), RangeError)
+})
+
+test('speed and zoom controls cover the same ground in the same order', () => {
+  for (const control of frameCases().slice(0, 3)) {
+    const base = course(control)
+    const passes = motion.filter(j => j.id.startsWith(control.id))
+    assert.equal(new Set(passes.map(j => [j.speed, j.zoom].join('/'))).size, 4)
+    for (const job of passes) {
+      const path = course(job)
+      assert.equal(job.site, control.site)
+      assert.equal(path.length, base.length)
+      assert.ok(path.every((p, i) => Math.hypot(p.east - base[i].east, p.south - base[i].south) < 1e-8))
+    }
+  }
+})
+
+test('every declared mission, World bookmark, authored land site, lot and listed stand actually resolves', () => {
+  const live = full.filter(j => j.kind === 'live')
+  assert.deepEqual(live.filter(j => !launch(j).setup.start).map(j => j.mission).sort(), Object.keys(MISSIONS).sort())
+  assert.deepEqual(live.map(j => launch(j).setup).filter(s => s.start === 'orbit').map(s => s.height), heightRange.orbit)
+  assert.deepEqual(new Set(live.map(j => launch(j).band)), new Set(['cockpit', 'maneuver', 'ship', 'orbit']))
+  for (const job of full) {
+    const { setup, problem } = launch(job)
+    const params = new URLSearchParams(query(job))
+    assert.equal(problem, undefined, job.id)
+    assert.equal(setup.mission, job.mission, job.id)
+    assert.ok(validStart(setup) && validWorld(setup), job.id)
+    if (params.has('stand')) assert.equal(setup.stand, params.get('stand'), job.id)
+    if (params.has('weather')) assert.equal(setup.weather, Number(params.get('weather')), job.id)
+    if (params.has('at')) assert.equal(setup.height, Number(params.get('at').split(',')[2]), job.id)
+    if (job.kind === 'live') assert.equal(job.site.split('&')[0], setup.mission)
+    else assert.ok(setup.globe && setup.place, job.id)
+  }
+  // A World launch near a port uses that port's survey and retains the
+  // requested coordinates separately. Test the actual starting position.
+  const locations = new Set(motion.map(j => {
+    const { setup } = launch(j)
+    return String(setup.startPlace ?? setup.place)
+  }))
+  for (const p of home.places)
+    assert.ok(locations.has(String(p.at.map(v => Math.round(v * 1e6)))), p.id)
+  for (const d of destinations) {
+    const rows = motion.filter(j => j.destination === d.id).map(j => launch(j).setup)
+    const lots = d.kind === 'Terrain' ? siteCount(d.mission) : 1
+    assert.equal(rows.length, Math.max(8, lots, d.stands?.length ?? 0))
+    const places = new Set(rows.map(r => String(r.place)))
+    assert.equal(places.size, lots)
+    assert.ok(places.has(String(d.place)), d.id)
+    for (let i = 0; i < lots && d.kind === 'Terrain'; i++)
+      assert.ok(places.has(String(siteFor(d.mission, i).place)), d.id)
+    for (const s of d.stands ?? []) assert.ok(rows.some(r => r.stand === s.id), d.id + '-' + s.id)
+  }
+})
+
+test('all seven binary factors cover every pair twice per bookmark, including actual polar sun direction', () => {
+  for (const d of destinations) {
+    const rows = motion.filter(j => j.destination === d.id).slice(0, 8).map(j => {
+      const { setup: s } = launch(j)
+      const minutes = localMinutes(s.place, s.noon)
+      assert.equal(chartSun(s.place, s.noon, s.day)[1] > 0, minutes === 720, j.id)
+      assert.ok([160, fast].includes(j.speed))
+      return [j.width, j.margin, j.speed, j.profile, j.zoom, minutes, s.weather]
+    })
+    for (let i = 0; i < 7; i++) for (let k = 0; k < i; k++) {
+      const counts = new Map()
+      for (const row of rows) {
+        const key = JSON.stringify([row[i], row[k]])
+        counts.set(key, (counts.get(key) ?? 0) + 1)
+      }
+      assert.deepEqual([...counts.values()], [2, 2, 2, 2], d.id + ' factors ' + i + '/' + k)
+    }
+  }
+})
+
+test('timing and picture jobs have separate CLI flags and replay the same requested course and camera', () => {
+  const s = { type: 'string' }, flag = { type: 'boolean' }
+  const liveArgs = { width:s, height:s, ms:s, capture:flag, inspect:flag, reload:flag }
+  const motionArgs = { width:s, profile:s, speed:s, margin:s, seed:s, steps:s, rate:s, camera:s, zoom:s,
+    noFilm:flag, plates:s, realtime:flag, telemetry:flag }
+  const pictures = frameCases({ suite: 'full', visual: true })
+  const stops = new Set()
+  for (const [i, job] of full.entries()) {
+    const { args, ...control } = job, { args: shots, ...photo } = pictures[i]
+    assert.deepEqual(photo, control)
+    const live = job.kind === 'live'
+    const options = live ? liveArgs : motionArgs
+    assert.equal(job.script, live ? 'scripts/renderer.mjs' : 'scripts/renderer-motion.mjs')
+    const parse = args => {
+      const { values, positionals } = parseArgs({ args, options, allowPositionals: true })
+      assert.deepEqual(positionals, [job.site])
+      assert.equal(Number(values.width), job.width)
+      return values
+    }
+    const { reload, realtime, telemetry, ...timed } = parse(args)
+    const { capture, inspect, noFilm, plates, ...visual } = parse(shots)
+    assert.deepEqual(timed, visual)
+    if (live) {
+      assert.ok(reload && capture && inspect)
+      assert.equal(Number(timed.height), job.height)
+      continue
+    }
+    assert.ok(realtime && telemetry && noFilm)
+    const { profile, camera, zoom } = timed
+    assert.ok(['default', 'chase'].includes(camera))
+    for (const stop of zoomPlan(zoom)) stops.add(stop.name)
+    const steps = Number(timed.steps), speed = Number(timed.speed)
+    const path = course({ seed: Number(timed.seed), profile, steps, speed, rate: Number(timed.rate) })
+    assert.equal(Number(timed.rate), job.rate)
+    assert.ok(speed > 0 && path.every((p, i) => !i || p.seconds > path[i - 1].seconds))
+    if (profile === 'hold') assert.ok(!job.speed && path.every(p => !p.east && !p.south && !p.up))
+    else assert.equal(speed, job.speed)
+    assert.ok(plates.split(',').every(index => path[index]))
+  }
+  assert.deepEqual(stops, new Set(['cockpit', 'ship', 'close', 'distant', 'orbit', 'farOrbit']))
+  assert.deepEqual(new Set(motion.map(j => j.profile)),
+    new Set(['contour', 'sweep', 'hold', 'climb', 'cloud', 'return', 'entry', 'orbit']))
+})
