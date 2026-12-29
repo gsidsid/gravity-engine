@@ -64,7 +64,7 @@ import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
 import { Survey, SurveyBudget } from './survey.ts'
-import { SurveyMaps } from './sunmap.ts'
+import { SurveyMaps, sunSpread } from './sunmap.ts'
 import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
 import { COARSE, Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
@@ -882,7 +882,7 @@ export class Pipeline {
     this.roof = maps.roof
     this.sunlight = maps.sun
     if (this.roof !== previous) this.reset = true
-    return maps.pending
+    return maps.pending && !maps.refreshing
   }
   get mapped() { return !!this.sunlight }
   /** Runs between the opaque and the blended meshes. */
@@ -923,7 +923,7 @@ export class Pipeline {
       observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
       lens: this.lens, clip: [camera.minZ, camera.maxZ], full: [t.w, t.h], pathGrid: [x, y, dx, dy],
       frame: this.count, moving: flag(this.moving), sparing: flag(!reset), reset: flag(reset),
-      sunward: frame.sunward.asArray(), sunLight: frame.sun.asArray(), sunSpread: .0068,
+      sunward: frame.sunward.asArray(), sunLight: frame.sun.asArray(), sunSpread,
       kindled: frame.kindled, skyMips, shown: frame.shown, grounded: 1,
       rays: sceneRays(this.web, this.toSolids, plan, this.portShare, this.sunlight?.plane),
     }

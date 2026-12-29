@@ -47,18 +47,27 @@ uniform vec4 sunBox;
 `
 type MapImage = { image: RenderTargetWrapper; sweep: Sweep }
 type Source = { root: number; revision: number; texture: InternalTexture }
-const aligned = (a: SunPlane, b: Vector3) =>
-  a.toward[0] * b.x + a.toward[1] * b.y + a.toward[2] * b.z >= .999999
+type Solar = MapImage & { plane: SunPlane }
 
-/** One texture per physical map. A changed static revision invalidates both
- * before the first replacement write. Moving solids can relocate the tree
- * without changing either map. Consumers only get a complete image. */
+// The edge of a projected shadow already covers the apparent solar disc.
+// Start replacing it at half a radius and retain the last complete map
+// only while its own direction remains inside that disc. A new survey
+// must still meet the tighter original tolerance before publication.
+export const sunSpread = .0068
+const refresh = Math.cos(sunSpread * .5), expire = Math.cos(sunSpread)
+const aligned = (a: SunPlane, b: Vector3, minimum = .999999) =>
+  a.toward[0] * b.x + a.toward[1] * b.y + a.toward[2] * b.z >= minimum
+
+/** A changed static revision invalidates both maps before the first
+ * replacement write. A moving sun can instead use a second target during
+ * the sweep. Consumers always get an image with its own projection. */
 export class SurveyMaps {
   private readonly engine: WebGPUEngine
   private readonly survey: SurveyWriter
   private revision = -1
   private roofs?: MapImage
-  private solar?: MapImage & { plane: SunPlane }
+  private solar?: Solar
+  private held?: Solar
   private previous?: Vector3
 
   constructor(engine: WebGPUEngine, survey: SurveyWriter) {
@@ -67,7 +76,12 @@ export class SurveyMaps {
   }
 
   get roof() { return this.roofs?.sweep.complete ? this.roofs.image : undefined }
-  get sun() { return this.solar?.sweep.complete ? this.solar : undefined }
+  get sun() { return this.solar?.sweep.complete ? this.solar : this.held }
+  get refreshing() { return !!this.held }
+  private releaseHeld() {
+    this.held?.image.dispose()
+    this.held = undefined
+  }
   get pending() { return !!(this.roofs?.sweep.pending || this.solar?.sweep.pending) }
 
   private image(label: string, width: number, height: number) {
@@ -92,6 +106,7 @@ export class SurveyMaps {
         this.survey.write(texture, roofs.image.texture!, { kind: 'roof', root, plan }, 0, y, roofSize, h)
       }, grant)
 
+    if (this.held && (changed || sun.y < .05 || !aligned(this.held.plane, sun, expire))) this.releaseHeld()
     if (sun.y < .05) {
       this.solar?.image.dispose()
       this.previous = this.solar = undefined
@@ -100,7 +115,13 @@ export class SurveyMaps {
     const [width, height] = sunMapSize
     const previous = this.previous
     this.previous = sun
-    if (!changed && this.solar?.sweep.complete && aligned(this.solar.plane, sun)) return
+    if (!changed && this.solar?.sweep.complete) {
+      if (aligned(this.solar.plane, sun, refresh)) return
+      if (aligned(this.solar.plane, sun, expire)) {
+        this.held = this.solar
+        this.solar = undefined
+      }
+    }
     // Aim at the expected direction at publication, never chase the
     // current angle stripe by stripe. A jump or a wrong prediction must
     // still pass the original direction check on the final stripe.
@@ -122,10 +143,14 @@ export class SurveyMaps {
     budget.advance('sun', solar.sweep, 1, (y, h) => {
       this.survey.write(texture, solar.image.texture!, { kind: 'sun', root, plane: solar.plane }, 0, y, width, h)
     }, stop - budget.used)
-    if (solar.sweep.complete && !aligned(solar.plane, sun)) solar.sweep = new Sweep(width, height)
+    if (solar.sweep.complete) {
+      if (aligned(solar.plane, sun)) this.releaseHeld()
+      else solar.sweep = new Sweep(width, height)
+    }
   }
 
   clear() {
+    this.releaseHeld()
     this.roofs?.image.dispose()
     this.solar?.image.dispose()
     this.previous = this.roofs = this.solar = undefined

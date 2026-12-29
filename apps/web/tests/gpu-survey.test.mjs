@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Sweep } from '../src/gpu/work.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { SurveyBudget } from '../src/sandbox/light/survey.ts'
-import { SurveyMaps } from '../src/sandbox/light/sunmap.ts'
+import { SurveyMaps, sunSpread } from '../src/sandbox/light/sunmap.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
 test('a rejected encode consumes no rows, stale requests can be superseded', () => {
@@ -66,7 +66,7 @@ function mapsFixture() {
     budget.begin(launching)
     maps.update(web, sun, [-1600, -1500, 3300, 3000], budget, budget.limit)
     assert(budget.used <= budget.limit)
-    if (maps.sun) assert(Vector3.Dot(Vector3.FromArray(maps.sun.plane.toward), sun) >= .999999)
+    if (maps.sun) assert(Vector3.Dot(Vector3.FromArray(maps.sun.plane.toward), sun) >= Math.cos(sunSpread))
     return budget
   }
   return { maps, calls, releases, web, step }
@@ -98,6 +98,42 @@ test('only complete maps are published and a repack uses the newest root without
   assert.equal(step(Math.PI).used, 0)
   maps.clear()
   assert.deepEqual(releases, ['sun map', 'roofs'])
+})
+
+test('small angular movement keeps the published solar image until a replacement is complete', () => {
+  const { maps, step, calls, releases } = mapsFixture()
+  for (let i = 0; i < 12; i++) step()
+  const first = maps.sun
+  assert(first)
+  const count = calls.length
+  for (const a of [.0014, .0019, .0005, -.003]) assert.equal(step(a).used, 0)
+  assert.equal(calls.length, count)
+  for (let i = 0; i < 15; i++) {
+    step(.0038, false)
+    assert(maps.pending && maps.refreshing)
+    assert.equal(maps.sun, first)
+    assert.equal(releases.length, 0)
+  }
+  step(.0038, false)
+  assert(!maps.pending && !maps.refreshing)
+  assert.notEqual(maps.sun.image, first.image)
+  assert(Math.abs(maps.sun.plane.toward[0] - Math.sin(.0038)) < 1e-8)
+  assert.deepEqual(releases, ['sun map'])
+})
+
+test('a held shadow never outlives a change of site, a sun jump, sunset or disposal', () => {
+  for (const cut of ['site', 'turn', 'night', 'dispose']) {
+    const { maps, step, releases, web } = mapsFixture()
+    for (let i = 0; i < 12; i++) step()
+    step(.004)
+    assert(maps.refreshing)
+    if (cut === 'site') web.revision++
+    if (cut === 'dispose') maps.clear()
+    else step(cut === 'turn' ? .012 : cut === 'night' ? Math.PI : .004)
+    assert(!maps.sun && !maps.refreshing)
+    maps.clear()
+    assert.equal(releases.filter(label => label === 'sun map').length, 2)
+  }
 })
 
 test('the moving sun finishes in bounded turns without publishing an obsolete plane', () => {

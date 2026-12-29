@@ -377,7 +377,7 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
       detail:canvas.dataset.detail,whole:!!scene?.whole,
       survey,active:scene?.auditActive,port:scene?.auditPort,sketch:scene?.auditSketch,chart:scene?.auditChart,coming:scene?.auditComing,
       width:lumen.targets?.w,internalHeight:lumen.targets?.h,tiles,mesh:f.scene.meshes.length,draws:f.scene.getEngine()._drawCalls?.current,
-      rays:lumen.web.triangles,shadow:lumen.mapped,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
+      rays:lumen.web.triangles,shadow:lumen.mapped,shadowRefresh:lumen.maps.refreshing,cloud:scene?.weather?.cloud,eye:camera.globalPosition.asArray(),
       view:Array.from(camera.getViewMatrix().m),projection:Array.from(camera.getProjectionMatrix().m)})
     if(at>=0&&(submitted?.r.at??-1)<0&&corridor&&!telemetry.obstacles.forecastDuringStartup)r.obstacleForecastMs=telemetry.obstacles.forecastMs
     const roof=corridor?.segments[leg]
