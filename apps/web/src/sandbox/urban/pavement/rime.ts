@@ -48,21 +48,35 @@ void trackedSnow(inout Snow o,inout float heat,vec4 walk,float height,
   float draft=value(siteAt*.71+vec2(.25,-.18)*clods.z);
   float fine=1.-smoothstep(.017,.063,px);
   float grit=.5;
-  if(fine>0.)grit=mix(.5,value(walk.xy*vec2(14.4,24.)+clods.xy*.27+draft*2.),fine);
-  float thaw=.52*draft+.34*clods.z+.14*grit;
-  float bleed=.048+.46*smoothstep(.18,.87,thaw)+.177*(grit-.5);
+  if(fine>0.){
+    vec2 gritAt=mat2(14.7,-8.2,9.8,18.6)*walk.xy;
+    grit=mix(.5,value(gritAt+clods.xy*.54+vec2(draft,clods.z)*1.73),fine);
+  }
+  // The 57 mm expansion drain in kerbs/kerb.apronJoints runs 57% up
+  // the cant from the heel of the kerb. Runoff catches here in pockets
+  // and fans towards the gutter. Vary both the side and the reach of
+  // the overflow with the site, including opposing bays on one street.
+  float chase=walk.y-mix(6.199,walk.z,.57);
+  float flow=value(vec2(walk.x*.337-chase*.195,chase*.17)+siteAt*.093);
+  float run=.69*flow+.15*draft+.16*clods.z;
+  float throat=abs(chase+.14*(clods.z-.5)+.04*(grit-.5));
+  float cut=(1.-smoothstep(.022,.19+.27*flow,throat))*smoothstep(.41,.74,run);
+  float wash=smoothstep(.586,.826,run+.15*(grit-.5));
+  float thaw=.48*draft+.34*clods.z+.18*grit;
+  float bleed=.069+.43*smoothstep(.18,.87,thaw)+.156*(grit-.5)+.37*wash;
   float margin=smoothstep(bleed,bleed+.145+px*1.78,gap);
   // Broad streaks eroded by passing feet. Avoid an uninterrupted row
   // of prints: the wandering track comes and goes under fresh powder.
-  float trail=sill-2.42+(value(vec2(walk.x*.34,walk.z))-.5)*.98;
+  float trail=sill-2.42+(flow-.5)*.92;
   float traffic=smoothstep(.22,.72,draft+.18*(grit-.5));
   float track=0.;
   if(abs(trail)<.31&&fine>0.&&traffic>.02)
-    track=bootScuff(walk.x,trail,grit,px)*fine*traffic;
+    track=bootScuff(walk.x+.38*flow,trail,grit,px)*fine*traffic;
   float rub=(1.-smoothstep(.04,.41,abs(trail)))*traffic;
   float scatter=smoothstep(.56,.86,thaw+.13*rub);
-  float pressed=clamp(.82*track+.47*rub+.38*scatter,0.,1.);
-  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub);
+  float slush=min(1.,.84*cut+.67*wash);
+  float pressed=clamp(.82*track+.47*rub+.38*scatter+.31*slush,0.,1.);
+  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub)*(1.-slush);
   float loss=(1.-hold)*fade;
   heat=max(heat,loss);
   o.cover*=1.-loss;
