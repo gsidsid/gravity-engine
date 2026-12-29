@@ -326,8 +326,9 @@ const details = ['cracks', 'pebbles', 'plates', 'blades'] as const
 function create(scene: Scene, list: (Recipe | undefined)[], ground = 0) {
   const size = 1024
   const engine = gpu(scene.getEngine())
-  const compute = (import.meta.env?.DEV || import.meta.env?.MODE === 'test') &&
-    new URLSearchParams(globalThis.location?.search).get('lightMaterials') === 'compute'
+  const experiments = import.meta.env?.DEV || import.meta.env?.MODE === 'test'
+    ? new URLSearchParams(globalThis.location?.search) : undefined
+  const compute = experiments?.get('lightMaterials') !== 'fragment'
   const status = engine.getRenderingCanvas()?.dataset
   if (status) status.lightMaterials = compute ? 'compute' : 'fragment'
   const { maps, generator } = library(scene, list, ground, size, compute)
