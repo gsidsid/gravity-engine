@@ -4,6 +4,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { coordinateIndex, type Elevations } from '../simulation/relief'
 
 // Each texel packs a pair of triangles. Append the inverse nonuniform axis
@@ -51,9 +52,10 @@ function seabed(scene: Scene, surface: Elevations, mean: number) {
   return { texture, window: new Vector4(east[0], south[0], 1 / width, n) }
 }
 
-export function bathymetry(scene: Scene, water: ShaderMaterial) {
+export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformNode) {
   const empty = RawTexture.CreateRGBATexture(new Uint8Array([0, 0, 0, 0]), 1, 1, scene, false, false)
   let coast: ReturnType<typeof seabed> | undefined, near: typeof coast
+  let pending: { base: Elevations; mean: number } | undefined
   const none = new Vector4()
   function set(name: string, map?: ReturnType<typeof seabed>) {
     water.setTexture(name, map?.texture ?? empty)
@@ -61,20 +63,34 @@ export function bathymetry(scene: Scene, water: ShaderMaterial) {
   }
   set('shelf')
   set('shallows')
+  function detailAt(base: Elevations | undefined, mean: number) {
+    pending = undefined
+    const next = base?.east.length ? seabed(scene, base, mean) : undefined
+    set('shallows', next)
+    near?.texture.dispose()
+    near = next
+  }
+  // The water is disabled between coasts, but the moving terrain still
+  // sends full surveys. Bind the latest one synchronously on enable, before
+  // any camera can draw the sheet. A release cancels the pending survey.
+  const wake = root.onEnabledStateChangedObservable.add(enabled => {
+    if (enabled && pending) detailAt(pending.base, pending.mean)
+  })
   return {
     set(base: Elevations | undefined, mean: number, detail = false) {
-      const next = base?.east.length ? seabed(scene, base, mean) : undefined
       if (detail) {
-        set('shallows', next)
-        near?.texture.dispose()
-        near = next
+        if (base?.east.length && !root.isEnabled(false)) pending = { base, mean }
+        else detailAt(base, mean)
       } else {
+        const next = base?.east.length ? seabed(scene, base, mean) : undefined
         set('shelf', next)
         coast?.texture.dispose()
         coast = next
       }
     },
     dispose() {
+      wake.remove()
+      pending = undefined
       empty.dispose()
       near?.texture.dispose()
       coast?.texture.dispose()

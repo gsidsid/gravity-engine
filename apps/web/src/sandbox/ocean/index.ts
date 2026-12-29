@@ -425,7 +425,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const submission = rays ? submitWater(mesh, water, indices, RADIUS) : undefined
   const spray = createSpray(scene, root)
   const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
-  const coast = bathymetry(scene, water)
+  const coast = bathymetry(scene, water, root)
   const noBand = new Vector4()
   if (rays) water.setVector4('contactBand', noBand)
   const shoreOrigin = new Vector2()
