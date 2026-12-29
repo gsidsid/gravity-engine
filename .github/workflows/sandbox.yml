@@ -1,4 +1,4 @@
-name: Capital kerbpigments study
+name: Capital kerbpolar study
 on:
   workflow_dispatch:
 permissions:
@@ -38,38 +38,46 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: pigmentField
+      - name: skylineLook
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/pigmentField.mjs 2>&1 | tee pigmentField.txt
-      - name: registrationRange
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylineLook.mjs 2>&1 | tee skylineLook.txt
+      - name: skylineRise
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/registrationRange.mjs 2>&1 | tee lacquer.txt
-      - name: stripLight
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylineRise.mjs 2>&1 | tee skylineRise.txt
+      - name: skylinePrint
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee stripLight.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylinePrint.mjs 2>&1 | tee skylinePrint.txt
+      - name: saddle
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/saddle.mjs seatplan/live.json 2>&1 | tee saddle.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpigments-${{ matrix.mission }}
+          name: kerbpolar-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
