@@ -66,13 +66,19 @@ export async function withGPUPage(run, {
     // A terminal compiler error can leave whenCompiledAsync pending while
     // Babylon waits for a replacement variant. Fail on the original error.
     const failure = Promise.withResolvers()
-    let stage = 'navigation'
+    let stage = 'navigation', started = performance.now()
+    const phases = []
+    const elapsed = () => Math.round(performance.now() - started) + 'ms'
+    const location = () => [stage, ...phases, elapsed()].join(' → ')
     const error = message => {
       if (errors.length < 8) errors.push(String(message).slice(0, 3000))
-      failure.reject(Error(stage + '\n' + errors[0]))
+      failure.reject(Error(location() + '\n' + errors[0]))
     }
     const progress = name => {
+      if (phases.length) console.log(location())
       stage = name
+      phases.length = 0
+      started = performance.now()
       if (stallMs) {
         clearTimeout(stall)
         stall = setTimeout(() => error('GPU fixture stopped making progress'), stallMs)
@@ -82,7 +88,12 @@ export async function withGPUPage(run, {
     page.on('crash', () => error('GPU fixture page crashed'))
     page.on('console', entry => {
       if (entry.type() === 'error') error(entry.text())
-      if (entry.type() === 'debug' && entry.text().startsWith('WebGPU probe ')) progress(entry.text())
+      if (entry.type() !== 'debug') return
+      const text = entry.text()
+      if (text.startsWith('WebGPU probe ')) progress(text)
+      // A phase identifies the pending operation without extending the
+      // probe's deadline. The watchdog must run outside the GPU process.
+      if (text.startsWith('WebGPU phase ')) phases.push(elapsed() + ' ' + text.slice('WebGPU phase '.length))
     })
     const start = async () => {
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port + fixture)
@@ -106,7 +117,7 @@ export async function withGPUPage(run, {
       return result
     }
     return await Promise.race([start(), failure.promise, new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('GPU fixture timeout during ' + stage)), timeout)
+      timer = setTimeout(() => reject(Error('GPU fixture timeout during ' + location())), timeout)
     })])
   } catch (cause) {
     if (errors.length && !String(cause).includes(errors[0])) throw Error(String(cause) + '\n' + errors.join('\n'), { cause })

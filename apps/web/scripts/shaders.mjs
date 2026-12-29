@@ -1,19 +1,25 @@
 // Compile both stages with the flight compiler and validate the linked
-// WebGPU pipelines. No world, workers or art pack are needed for this sweep.
+// WebGPU pipelines. No world, simulation worker or art pack is needed.
+import assert from 'node:assert/strict'
 import { softwareWebGPU } from './gpu-observer.mjs'
 import { withGPU } from '../tests/gpu-fixture.mjs'
 
-const checks = await withGPU(async () => {
+async function sweep({ first, size }) {
   const { device, engine, EffectWrapper } = window.fixture
-  const L = '/src/sandbox/light/'
-  const drifts = await import(L + 'drifts.ts'), snow = await import(L + 'snow.ts')
-  const { weatherVertex, soakShader, ...rain } = await import(L + 'rain.ts')
-  const passes = await import(L + 'passes.ts')
-  const { bend } = await import('/src/sandbox/land/curve.ts')
-  const lawn = await import('/src/sandbox/genesis/lawn.ts')
+  const phase = name => console.debug('WebGPU phase ' + name)
+  const load = path => {
+    phase(path)
+    return import('/src/sandbox/' + path + '.ts')
+  }
+  const drifts = await load('light/drifts'), snow = await load('light/snow')
+  const { weatherVertex, soakShader, ...rain } = await load('light/rain')
+  const passes = await load('light/passes')
+  const { bend } = await load('land/curve')
+  const lawn = await load('genesis/lawn')
   const low = [], sharedPlants = new Set()
   {
-    const growth = await import(L + 'growth.ts')
+    const growth = await load('light/growth')
+    phase('land plant sources')
     const [cards, plants, trees, floor] = await Promise.all(['foliage', 'botany', 'tree', 'bracken'].map((n) => import(`/src/sandbox/land/${n}.ts`)))
     for (const [name, change, vertexSource, fragmentSource] of [
       ['tufts', growth.cards, cards.vertexSource, cards.fragmentSource],
@@ -27,6 +33,7 @@ const checks = await withGPU(async () => {
     }
     // Verify the actual grown forms. A missed shader edit can still return
     // a valid shader with no sway, leaves or snow.
+    phase('grown plant sources')
     const [far, spray, leaf, meadow] = await Promise.all(['farview', 'spray', 'leafview', 'stock'].map((n) => import(`/src/sandbox/genesis/${n}.ts`)))
     const wood = far.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
     const forest = [
@@ -37,7 +44,7 @@ const checks = await withGPU(async () => {
       ['meadow plants', meadow.stocked(spray.barkless(wood)), 'meadowLayer'],
       ['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource })), 'stemLean('],
     ]
-    const { species } = await import('/src/sandbox/genesis/kinds.ts')
+    const { species } = await load('genesis/kinds')
     if (species.data.byteLength > device.limits.maxUniformBufferBindingSize) throw Error('Oversized plant table')
     for (const [name, made, entry] of forest) {
       if (!made.vertexSource.includes(entry) || !made.fragmentSource.includes('snowPlant(ladenAt')) throw Error('Missing growth in ' + name)
@@ -48,10 +55,10 @@ const checks = await withGPU(async () => {
       low.push([name, made])
     }
   }
-  const lit = (await import(L + 'ground.ts')).ground(await import('/src/sandbox/land/ground.ts'))
-  const { rubbleShader, shadeShader } = await import('/src/sandbox/land/rubble.glsl.ts')
-  const water = await import('/src/sandbox/ocean/surface.ts')
-  const rock = (await import(L + 'stones.ts')).stones(rubbleShader)
+  const lit = (await load('light/ground')).ground(await load('land/ground'))
+  const { rubbleShader, shadeShader } = await load('land/rubble.glsl')
+  const water = await load('ocean/surface')
+  const rock = (await load('light/stones')).stones(rubbleShader)
   if (/kindBlade|shedKinds/.test(lawn.chartGLSL)) throw Error('Ground indexes the full plant table')
   for (const traced of [false, true]) sharedPlants.add('litter ' + traced)
   const jobs = [
@@ -74,11 +81,13 @@ const checks = await withGPU(async () => {
   ]
 
   async function link(name, effect) {
+    phase('effect compilation')
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
     if (sharedPlants.has(name) && !shaderProcessingContext.availableBuffers.PlantKinds) throw Error('Missing PlantKinds binding')
-    for (const stage of [stages.vertexStage, stages.fragmentStage]) {
-      const info = await stage.module.getCompilationInfo()
+    for (const stage of ['vertexStage', 'fragmentStage']) {
+      phase(stage + ' compilation info')
+      const info = await stages[stage].module.getCompilationInfo()
       const errors = info.messages.filter(m => m.type === 'error')
       if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'))
     }
@@ -97,6 +106,7 @@ const checks = await withGPU(async () => {
     const output = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\b/g
     const count = Math.max(0, ...Array.from(sources.fragment.matchAll(output), m => Number(m[1]))) + 1
     const targets = Array.from({ length: count }, () => ({ format: 'rgba8unorm' }))
+    phase('pipeline creation')
     await device.createRenderPipelineAsync({
       label: name, layout: 'auto',
       vertex: { ...stages.vertexStage, buffers }, fragment: { ...stages.fragmentStage, targets },
@@ -105,12 +115,14 @@ const checks = await withGPU(async () => {
   }
 
   const results = []
-  for (const [name, { vertexSource, fragmentSource }, ...flags] of jobs) {
+  for (const [name, { vertexSource, fragmentSource }, ...flags] of jobs.slice(first, first + size)) {
     let wrapper
     console.debug('WebGPU probe ' + name)
     const result = { name }
+    phase('open validation scope')
     device.pushErrorScope('validation')
     try {
+      phase('prepare wrapper')
       wrapper = new EffectWrapper({
         name, engine, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
         defines: [bend(), ...flags.map(flag => '#define ' + flag)],
@@ -119,22 +131,38 @@ const checks = await withGPU(async () => {
     } catch (error) {
       result.error = String(error)
     } finally {
-      const validation = await device.popErrorScope()
-      if (validation) result.error ??= validation.message
-      wrapper?.dispose()
+      try {
+        phase('pop validation scope')
+        const validation = await device.popErrorScope()
+        if (validation) result.error ??= validation.message
+      } finally {
+        phase('dispose wrapper')
+        wrapper?.dispose()
+      }
     }
     results.push(result)
   }
-  return results
-}, undefined, softwareWebGPU
-  // A full software sweep can exceed three minutes. A single stuck
-  // pipeline still fails independently of the aggregate deadline.
-  ? { timeout: 480000, stallMs: 120000 }
-  : { timeout: 180000 })
-
-for (const { name, attributes, targets, error } of checks) {
-  if (error) {
-    console.error('FAIL', name, error)
-    process.exitCode = 1
-  } else console.log('ok', name, attributes, 'attributes', targets, 'outputs')
+  return { names: jobs.map(([name]) => name), results }
 }
+
+// Start a fresh software GPU process, device and pair of compiler heaps
+// every six links. Each job runs once, still under one sweep deadline.
+const size = softwareWebGPU ? 6 : Number.MAX_SAFE_INTEGER
+const deadline = performance.now() + (softwareWebGPU ? 480000 : 180000)
+let manifest, first = 0
+do {
+  const timeout = deadline - performance.now()
+  assert.ok(timeout > 0, 'Shader sweep deadline exceeded')
+  const { names, results } = await withGPU(sweep, { first, size }, { timeout, stallMs: 120000 })
+  manifest ??= names
+  assert.deepEqual(names, manifest, 'Shader list changed between batches')
+  assert.ok(names.length >= 38 && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
+  assert.deepEqual(results.map(r => r.name), names.slice(first, first + size), 'Incomplete shader batch')
+  for (const { name, attributes, targets, error } of results) {
+    if (error) {
+      console.error('FAIL', name, error)
+      process.exitCode = 1
+    } else console.log('ok', name, attributes, 'attributes', targets, 'outputs')
+  }
+  first += results.length
+} while (first < manifest.length)
