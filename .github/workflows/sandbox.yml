@@ -1,4 +1,4 @@
-name: Capital kerbdoublerail study
+name: Capital kerbshortmeter study
 on:
   workflow_dispatch:
 permissions:
@@ -43,45 +43,27 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: jambFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee coupe.txt
-      - name: Signal
+          SHEET=1 THEMES=$name node tools/capital/dispatch/jambFit.mjs 2>&1 | tee jambFit.txt
+      - name: wellFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/wellFit.mjs 2>&1 | tee wellFit.txt
+      - name: senSpill
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
-      - name: coachbodies
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 11 2>&1 | tee coachbodies.txt
-      - name: shutFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
-      - name: arcPress
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/arcPress.mjs 2>&1 | tee arcPress.txt
-      - name: lineEdges
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lineEdges.mjs 2>&1 | tee lineEdges.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdoublerail-${{ matrix.mission }}
+          name: kerbshortmeter-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

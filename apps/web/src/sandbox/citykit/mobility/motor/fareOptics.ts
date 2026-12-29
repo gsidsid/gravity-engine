@@ -1,126 +1,158 @@
 import { type Car, sides, steel, iron, seal } from '../../../urban/fleet/schedule'
-import { type V, type Coating } from '../../../vessel/geometry'
+import type { V, Coating } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { press } from './pressingDie'
-import { brake, diode } from '../../../motorpool/shop'
+import { diode } from '../../../motorpool/shop'
 import { black, lens, obsidian, orange, red, sheet } from './die'
+import { rivaSignal } from './rivaSignal'
 
 const trim=metal.turned(0xbab1a0),warm=metal.satin(0x746356)
-const mask=metal.carbon(0x1c2226),dome=metal.glass(0x201d21)
+const mask=metal.carbon(0x1c2226),dome=metal.glass(0x301c1f)
+const quartz=metal.glass(0xb6b7ac)
+type Point=(x:number,y:number,d:number)=>V
 
-// One smoked housing runs across the whole bank. The rolled front
-// edge protects the emitter strips, except for the last four mm of
-// clear lens. Recede around the central ranging/reversing camera.
+// The cast carrier follows four constant tool heights until it reaches
+// the turn of the wing. The smoked back lies 31 mm behind the guides.
+// Only the saddle around the eye in the centre needs a deeper back.
 function glassBand(b:Car,s:number){
   const head=s>0
-  const x: [number,number,number][]=[
-    [0,.055,.006],[.099,.055,.005],[.128,.021,.002],[.214,.016,0],
-    [.624,.014,.001],[.747,.015,.002],[.769,.019,.004],[.794,.037,.008],
-    [.836,.082,.012],[.882,.148,.019],[.903,.205,.023],
+  const x=[
+    [0,.064,0],[.087,.064,0],[.105,.053,0],[.132,.037,0],[.219,.036,0],
+    [.697,.036,0],[.764,.036,0],[.781,.037,.001],[.794,.046,.002],
+    [.831,.079,.004],[.881,.142,.006],[.918,.217,.009],
+    [.937,.287,.013],[.915,.346,.018],[.881,.371,.027],
   ]
-  const half=b.mid?x:[x[0],x[2],x[5],x[7],x[9]]
+  const half=x.filter((_,i)=>b.fine||!(b.mid?[2,4,5]:[2,3,5,7,9,11,13]).includes(i))
   const course=([w,d,c]:number[],q:number)=>{
-    const lo=(head?.544:.559)+c,hi=(head?.691:.708)-c
+    const lo=(head?.544:.558)+c,hi=(head?.695:.711)-c
     const p=(h:number,k:number):V=>[q*w,h,s*(b.nose-k)]
-    const D=d+Math.max(.039,.101-d*.37)
-    return [p(lo-.002,D),p(lo,d+.013),p(lo+.007,d-.005),
-            p(lo+.013,d-.005),p(lo+.019,d),
-            p(hi-.02,d),p(hi-.014,d-.006),p(hi-.007,d-.006),
-            p(hi,d+.008),p(hi+.002,D)]
+    const end=Math.max(0,(d-.131)*.235)
+    const D=d+Math.max(.029,.098-d*.35)
+    return [p(lo-.004,D),p(lo,d+.016),p(lo+.004,d),
+      p(lo+.009,d-.008),p(lo+.014,d-.008),p(lo+.018,d-.002),
+      p(lo+.021,d),p(hi-.017,d),p(hi-.015,d-.016+end*.24),
+      p(hi-.011,d-.021+end*.24),p(hi-.006,d-.021+end*.24),
+      p(hi+.002,d-.012+end*.24),p(hi+.004,d+.017),
+      p(hi+.005,D)]
   }
   const rows=[...half.slice(1).reverse().map(r=>course(r,-1)),...half.map(r=>course(r,1))]
   if(!b.mid){
-    const section=rows.map(r=>[r[0],r[2],r[7],r[9]])
+    const section=rows.map(r=>[r[0],r[3],r[9],r[13]])
     press(b,black,section,s)
     return
   }
-  press(b,black,rows,s,0,2)
-  press(b,b.fine?warm:iron,rows,s,2,3)
-  press(b,head?obsidian:dome,rows,s,3,6)
-  press(b,trim,rows,s,6,7)
+  press(b,black,rows,s,0,3)
+  press(b,b.fine?warm:iron,rows,s,3,4)
+  press(b,mask,rows,s,4,6)
+  press(b,head?obsidian:dome,rows,s,6,7)
   press(b,black,rows,s,7,9)
+  press(b,trim,rows,s,9,10)
+  press(b,seal,rows,s,10,13)
 }
 
-// The whole shoulder, including the light shelf, comes out of one die.
-// These are removable optics. The acrylic guides have metal return walls
-// with their fixing face let through the smoked sheet at every detail.
+// A formed recessed bezel. A corner land and a rolled edge are cast
+// continuously around each pair of projectors or fluted reversing glass.
+function binnacle(b:Car,p:Point,x:number,y:number,w:number,h:number,hand:number){
+  const frame=(d:number,u:number,k:number)=>{
+    const a=w-u,l=h-u
+    const r=[p(x-a+k,y-l,d),p(x+a-k,y-l,d),p(x+a,y-l+k,d),
+      p(x+a,y+l-k,d),p(x+a-k,y+l,d),p(x-a+k,y+l,d),
+      p(x-a,y+l-k,d),p(x-a,y-l+k,d)]
+    r.push(r[0])
+    return r
+  }
+  const rings=[frame(.058,0,.011),frame(.019,0,.011),frame(.013,.003,.011),
+    frame(.013,.006,.009),frame(.017,.009,.008),frame(.031,.01,.007)]
+  press(b,black,rings.slice(0,3),-hand)
+  press(b,warm,rings.slice(2,4),-hand)
+  press(b,mask,rings.slice(3),-hand)
+}
+
+function projector(b:Car,p:Point,s:number,q:number){
+  const {t,fine,mid}=b
+  const tube=(m:Coating,x:number,y:number,a:number,c:number,r:number,n:number,r2=r)=>
+    t.pipe(m,p(x,y,a),p(x,y,c),r,n,r2)
+  if(mid)binnacle(b,p,.502,.587,.153,.033,s*q)
+  for(const x of [.432,.572]){
+    const y=.587
+    if(mid){
+      const n=fine?16:9
+      tube(black,x,y,.052,.026,.026,n)
+      tube(trim,x,y,.029,.012,.024,n,.022)
+      tube(lens,x,y,.021,.009,.019,n,.017)
+      if(fine){
+        tube(obsidian,x,y,.013,.007,.012,n,.011)
+        tube(quartz,x-.007,y+.008,.013,.006,.0034,8)
+        for(const sign of [-1,1]){
+          const a=x+sign*.041
+          t.beam(iron,p(a-.006,.569,.028),p(a+.006,.604,.028),.022,.005)
+        }
+      }
+    }
+    // The arc source is under the horizontal cutoff, behind the upper
+    // guide. Both sides share the same replaceable two-lamp unit.
+    const w=mid?.01:.039
+    const aperture=(d:number)=>[p(x-w,y-.004,d),p(x+w,y-.004,d),
+      p(x+w,y+.004,d),p(x-w,y+.004,d)]
+    const front=aperture(.005),back=aperture(mid?.017:.028)
+    b.rig.skin(0xe5eff9,front,[0,0,1],diode)
+    const wall:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
+    for(let j=0;j<4;j++){
+      const k=(j+1)%4
+      sheet(b,lens,front[j],front[k],back[k],back[j],wall[j])
+    }
+    if(!mid)t.beam(lens,p(x-w,y,.023),p(x+w,y,.023),.038,.024)
+  }
+  if(!mid)return
+  // Two short cooling slots beside the centre camera. The rear edges
+  // key into an open fold in the aluminium frame.
+  for(let j=0;j<2;j++){
+    const y=.588+j*.035
+    t.beam(black,p(.126,y,.034),p(.237,y,.034),.02,.041,.004)
+    t.beam(warm,p(.126,y+.009,.013),p(.237,y+.009,.013),.004,.007)
+  }
+}
+
+function reversing(b:Car,p:Point,s:number,q:number){
+  const {t,fine,mid}=b
+  if(!mid)return
+  binnacle(b,p,.275,.617,.102,.034,s*q)
+  t.beam(quartz,p(.181,.617,.029),p(.369,.617,.029),.044,.023,.004)
+  if(!fine)return
+  for(let i=0;i<7;i++){
+    const x=.192+i*.027
+    t.beam(lens,p(x,.597,.022),p(x,.637,.022),.015,.005)
+  }
+  // Alternating optical pitches break up a single dark red reflector.
+  // The seal is continuous between the bright upper and lower returns.
+  for(let i=0;i<6;i++){
+    const x=.42+i*.038
+    t.beam(i%2?red:dome,p(x,.635,.028),p(x+.027,.661,.028),.021,.012,.003)
+  }
+}
+
 export function lampBank(b:Car,s:number){
   const {mid,fine,t,nose}=b
   const front=s>0
-  const face:V=[0,0,s]
   glassBand(b,s)
   for(const q of sides){
-    const at=(x:number,y:number,d:number):V=>[q*x,y,s*(nose-d)]
-    const tube=(m:Coating,x:number,y:number,a:number,c:number,r:number,n:number,r2=r)=>
-      t.pipe(m,at(x,y,a),at(x,y,c),r,n,r2)
-    const guide=(x:number,y:number,u:number,v:number,h:number,turn=false)=>{
-      const card=(d:number):V[]=>[
-        at(x,y,d),at(u,v,d),at(u,v+h,d),at(x,y+h,d),
-      ]
-      const lo=card(u>.746?.141:u>.61?.112:.096)
-      const hi=card(.005)
-      b.rig.skin(turn?0xfba53a:front?0xe4f3ff:0xff2817,hi,face,turn?9:front?diode:brake)
-      const side:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
-      for(let j=0;j<4;j++){
-        const k=(j+1)%4
-        sheet(b,j===2?trim:front?mask:red,hi[j],lo[j],lo[k],hi[k],side[j])
-      }
-    }
-    if(front){
-      guide(.257,.619,.686,.626,.018)
-      guide(.705,.62,.759,.62,.023,true)
-      guide(.713,.564,.759,.571,.024,true)
-      // Drive-light cavities are below the day blade. Each projector
-      // has a smoke collar, concave silver reflector and glass eye.
-      const lamps=mid?[.489,.569,.649]:[.472,.633]
-      for(const x of lamps){
-        const y=.584
-        if(mid){
-          const n=fine?14:8
-          tube(black,x,y,.109,.035,.036,n,.034)
-          tube(trim,x,y,.038,.012,.032,n,.03)
-          tube(lens,x,y,.027,.009,.026,n,.022)
-          if(fine){
-            tube(obsidian,x,y,.016,.007,.015,n,.013)
-            tube(steel,x-.01,y+.011,.013,.006,.0036,7)
-          }
-        }
-        guide(x-(mid?.014:.058),y-.0045,x+(mid?.014:.058),y-.0045,.009)
-      }
-      if(mid){
-        t.beam(black,at(.296,.581,.037),at(.441,.581,.039),.043,.05,.006)
-        t.beam(warm,at(.297,.591,.012),at(.439,.591,.014),.007,.007)
-      }
-    }else{
-      // A broad stop bar and a second, optically separate lower row.
-      // Keep the centre free for the reversing camera and die.
-      guide(.139,.661,.694,.669,.017)
-      const n=fine?5:mid?3:2
-      for(let i=0;i<n;i++){
-        const x=.399+i*.288/n
-        guide(x,.588+i*.021/n,x+.288/n-.008,.588+(i+1)*.021/n,.037)
-      }
-      guide(.704,.608,.763,.613,.038,true)
-      if(mid){
-        t.beam(dome,at(.156,.607,.039),at(.362,.621,.036),.05,.053,.006)
-        t.beam(trim,at(.174,.601,.013),at(.343,.609,.011),.006,.008)
-      }
-    }
+    const p:Point=(x,y,d)=>[q*x,y,s*(nose-d)]
+    rivaSignal(b,s,q)
+    if(front)projector(b,p,s,q)
+    else reversing(b,p,s,q)
     if(!mid)continue
-    // The short outboard repeater sits around the tangency of the
-    // corner. Leave a band of dark gasket between it and the main lens.
-    const y=front?.607:.643
-    t.beam(seal,at(.909,y,.186),at(.931,y,.295),.047,.049,.007)
-    t.beam(front?orange:red,at(.929,y,.198),at(.951,y,.281),.02,.017,.003)
-    if(fine){
-      if(front)for(let i=0;i<4;i++)
-        t.beam(steel,at(.365-.023*i,.561,.023),at(.374-.023*i,.581,.021),.005,.023)
-      // Two service pins hold the removable front to the cold side.
-      for(const x of [.213,.79]){
-        const d=x>.7?.028:.011
-        tube(iron,x,y,d+.068,d,.012,10)
-        tube(steel,x,y,d+.003,d-.002,.007,8)
-      }
+    // Short side marker on a recessed socket directly over the kerb
+    // shoe. The amber guide still faces the oncoming carriageway.
+    const y=front?.612:.639
+    t.beam(seal,p(.91,y,.184),p(.94,y,.306),.054,.051,.007)
+    t.beam(front?orange:red,p(.933,y,.193),p(.957,y,.277),.019,.017,.003)
+    if(!fine)continue
+    t.beam(warm,p(.927,y+.015,.189),p(.953,y+.015,.282),.006,.016,.002)
+    for(const x of [.255,.787]){
+      const h=x>.7?y:front?.652:.571
+      const d=x>.7?.037:.019
+      t.pipe(iron,p(x,h,d+.038),p(x,h,d),.009,10)
+      t.pipe(steel,p(x,h,d+.003),p(x,h,d-.002),.005,8)
     }
   }
   if(!mid||!front)return
