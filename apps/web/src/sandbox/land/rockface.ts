@@ -8,7 +8,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { rockCache, type Tile } from '../genesis/rockcache.ts'
 import type { Seen } from '../genesis/patches.ts'
 import { known, plain, type Air } from '../genesis/skin.ts'
-import { row } from './rubble.ts'
+import { facingStone, row } from './rubble.ts'
 import { sharedSurvey } from './shared.ts'
 
 /** The rocks of a place, and what the climate does to them. */
@@ -19,21 +19,6 @@ export type Rocks = { names: string[]; air: Air }
 const narrow = 40
 /** Ice towers have no rock face. seracs.rs gives them this number. */
 const ice = 4
-
-/** The camera in the frame of stone `k`, and its distance from the middle. */
-export function facingStone(stones: Float32Array, k: number, eye: readonly number[]) {
-  const s = k * row
-  const [x, y, z] = [0, 1, 2].map((a) => eye[a] - stones[s + a])
-  // The other way round, so the vector part changes sign.
-  const [a, b, c, w] = [-stones[s + 4], -stones[s + 5], -stones[s + 6], stones[s + 7]]
-  const u = b * z - c * y + w * x,
-    v = c * x - a * z + w * y,
-    t = a * y - b * x + w * z
-  return {
-    far: Math.hypot(x, y, z),
-    eye: [x + 2 * (b * t - c * v), y + 2 * (c * u - a * t), z + 2 * (a * v - b * u)] as const,
-  }
-}
 
 /** Keeps the shared texture of rock faces for tiles of loose stones. */
 // The shared worker descriptor includes mineral families and climate.
