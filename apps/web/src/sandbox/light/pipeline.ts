@@ -10,7 +10,7 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
-import { gpu } from '../../gpu/device'
+import { gpu } from '../../gpu/device.ts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'

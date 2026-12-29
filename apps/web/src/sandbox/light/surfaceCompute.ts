@@ -1,7 +1,7 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgpuHardwareTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
-import { compile } from '../../gpu/shader'
+import { compile } from '../../gpu/shader.ts'
 import { DispatchSlots } from './dispatch'
 import type { Recipe } from './recipes'
 

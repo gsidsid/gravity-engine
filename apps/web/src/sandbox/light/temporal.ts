@@ -3,7 +3,7 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { CloudView } from '../sky/cloudscape'
-import { compile } from '../../gpu/shader'
+import { compile } from '../../gpu/shader.ts'
 import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
 import { bodyLimit } from './motion'
 import { resolveCompute } from './passes'

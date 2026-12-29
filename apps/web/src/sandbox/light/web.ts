@@ -1,7 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import { gpu } from '../../gpu/device'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -318,7 +318,10 @@ export class Web {
     // Small mover sets usually touch a few texels on each of two rows.
     const start = rows === 1 ? from : first * WIDTH
     const width = rows === 1 ? texels : WIDTH
-    gpu(this.scene.getEngine()).updateTextureData(
+    // The pipeline checked the backend at startup. Babylon also exposes
+    // this exact typed upload API to the headless geometry tests.
+    const engine = this.scene.getEngine() as WebGPUEngine
+    engine.updateTextureData(
       this.texture!.getInternalTexture()!,
       this.data.subarray(start * 4, (start + rows * width) * 4),
       start - first * WIDTH,

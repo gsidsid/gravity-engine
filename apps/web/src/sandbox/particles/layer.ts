@@ -1,6 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
-import { gpu } from '../../gpu/device'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
@@ -278,9 +277,11 @@ export const layerShaders = { stepShader, seeShader, overShader }
 export type Lighting = { sky: Vector3; tint: Vector3 }
 
 export function createLayer(scene: Scene) {
-  const pipeline = pipelineOf(scene)
-  if (!pipeline) return
-  const engine = gpu(scene.getEngine())
+  const pipeline = pipelineOf(scene), engine = scene.getEngine()
+  // The live pipeline requires WebGPU. CPU-only simulations still run
+  // individual particles without a renderable half-float dust field.
+  if (!pipeline || typeof engine.createMultipleRenderTarget !== 'function' ||
+      !engine.getCaps().textureHalfFloatRender || !engine.getCaps().textureHalfFloatLinearFiltering) return
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
