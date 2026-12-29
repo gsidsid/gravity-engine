@@ -2,6 +2,7 @@ import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -105,12 +106,14 @@ export function createBoulders(
       ],
       samplers: [...common.samplers, 'stones', 'cover', 'grit', 'rock_tone', 'rock_form'],
     }
+  const lit = !!pipelineOf(scene)
   const rock = new ShaderMaterial(
     'Loose rock',
     scene,
-    pipelineOf(scene) ? stones(rubbleShader) : rubbleShader,
+    lit ? stones(rubbleShader) : rubbleShader,
     options,
   )
+  if (lit) surfaceMaterial(rock, 'cutout')
   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
     ...options,
     needAlphaBlending: true,

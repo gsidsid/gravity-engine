@@ -10,6 +10,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -914,7 +915,7 @@ export function lawn(
     vertexSource: string,
     fragmentSource: string,
     attributes: string[],
-    air: boolean,
+    kind: 'blades' | 'litter',
   ) => {
     const m = new ShaderMaterial(
       name,
@@ -931,11 +932,12 @@ export function lawn(
           'site',
           'plotScale',
           ...canopyUniforms,
-          ...(air ? ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', ...airUniforms] : []),
+          ...(kind === 'blades' ? ['sown', 'ring', 'ringNext', 'grid', 'detailGrain', ...airUniforms] : []),
         ],
         samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'table'],
       },
     )
+    if (traced) surfaceMaterial(m, kind === 'blades' ? 'solid' : 'cutout')
     m.backFaceCulling = false
     m.setTexture('cover', cover)
       .setTexture('table', table)
@@ -950,7 +952,7 @@ export function lawn(
       bladeVertex,
       blades,
       ['position', 'place', 'turn', 'form', 'rest'],
-      true,
+      'blades',
     ).setFloat('sown', shareAt(l.from)),
   )
   const litter = make(
@@ -958,7 +960,7 @@ export function lawn(
     stillVertex,
     stillFragment(traced),
     ['place', 'facing', 'ink', 'trim'],
-    false,
+    'litter',
   )
   bindPlantKinds(litter)
   const fields = afar({
@@ -969,7 +971,7 @@ export function lawn(
         farVertex,
         blades,
         ['position', 'place', 'turn', 'form', 'rest'],
-        true,
+        'blades',
       ).setFloat('sown', 1),
     world,
     sample: at,

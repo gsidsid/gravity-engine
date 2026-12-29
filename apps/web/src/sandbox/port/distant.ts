@@ -1,5 +1,6 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -85,6 +86,7 @@ function finish(scene: Scene, lit: boolean, curved = false) {
       uniforms: ['world', 'viewProjection', 'lower', 'upper', 'curve', 'restore'],
     },
   )
+  surfaceMaterial(paint, 'cutout')
   return paint
     .setFloat('lower', 0)
     .setFloat('upper', 1)

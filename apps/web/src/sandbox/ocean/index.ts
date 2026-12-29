@@ -1,5 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -260,6 +261,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       ],
     },
   )
+  surfaceMaterial(water, 'water')
   // A linked shader can still compile its first Metal pipeline on draw.
   // Track the sheet itself, so worker progress cannot complete the trial.
   let drawn = false

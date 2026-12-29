@@ -2,7 +2,7 @@ import { reflectedSurface } from './glsl'
 import { chartGLSL } from '../genesis/lawn'
 import { heldSlope } from './climate'
 import { leafGLSL } from './leaf'
-import { before, finish, splice, spliced, surface } from './splice'
+import { before, finish, splice, surface, surfaceShader } from './splice'
 
 // The light stage takes the light of everything far away from one small picture
 // of the surroundings. The ground has to be lit in there: half of what falls on
@@ -64,7 +64,7 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
 `
 
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
-export const ground = spliced(({ vertexSource, fragmentSource }) => {
+export const ground = surfaceShader('terrain', ({ vertexSource, fragmentSource }) => {
   return {
     // Only the cube consumes the vertex fog integral. Primary terrain
     // gets its atmosphere from actual depth after lighting. Both keep

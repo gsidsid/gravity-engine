@@ -2,6 +2,8 @@ import {bakeShell,shellMesh} from '../vessel/upload'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {Texture} from '@babylonjs/core/Materials/Textures/texture'
 import {ShaderMaterial} from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
+import { warmPortMaterial } from '../light/portOpening.ts'
 import {TransformNode} from '@babylonjs/core/Meshes/transformNode'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {Scene} from '@babylonjs/core/scene'
@@ -251,6 +253,8 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
  const paint=new ShaderMaterial('Port • lift craft',scene,lit,{
    attributes:craftAttributes,samplers:[...craftSamplers],uniforms:craftUniforms,
  })
+ surfaceMaterial(paint,'solid')
+ warmPortMaterial(paint)
  paint.setTexture('inkMap',labels.map).setTexture('inkFar',labels.small)
    .setVector4('inkGrid',Vector4.FromArray(labels.grid)).setVector4('inkPlace',Vector4.FromArray(labels.place))
  paint.setTexture('grainMap',grain).setTexture('finishMap',finish)

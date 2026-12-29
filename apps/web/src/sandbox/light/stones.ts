@@ -1,8 +1,8 @@
-import { before, finish, spliced, splice, surface } from './splice.ts'
+import { before, finish, splice, surface, surfaceShader } from './splice.ts'
 
 /** Hands loose rock to the light stage, so that a stone has the same sun, sky
  * and shade as the ground it lies on. */
-export const stones = spliced(({ vertexSource, fragmentSource }) => ({
+export const stones = surfaceShader('loose rock', ({ vertexSource, fragmentSource }) => ({
   vertexSource,
   fragmentSource: splice(fragmentSource, [
     before('uniform sampler2D cover,grit;', surface),

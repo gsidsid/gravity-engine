@@ -5,6 +5,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
@@ -283,18 +284,19 @@ export function* stands(
     mesh.alwaysSelectAsActiveMesh = true
     mesh.isVisible = false
     mesh.metadata = { skipRadiance: true }
-    const [drawn, lit] =
+    const [drawn, lit, phase] =
       index >= 9
-        ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth] as const)
+        ? ([{ vertexSource: floorVertex, fragmentSource: floorFragment }, growth.undergrowth, 'cutout'] as const)
         : index === 6 || index === 6.5
-          ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs] as const)
+          ? ([{ vertexSource: treeVertex, fragmentSource: treeFragment }, growth.boughs, 'cutout'] as const)
           : traits
-            ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
-            : ([{ vertexSource, fragmentSource }, growth.cards] as const)
-    const plain = pipelineOf(scene) ? lit(drawn) : drawn
+            ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades, 'solid'] as const)
+            : ([{ vertexSource, fragmentSource }, growth.cards, 'cutout'] as const)
+    const shaded = !!pipelineOf(scene)
+    const plain = shaded ? lit(drawn) : drawn
     const own = index === 0 && hire
     const airy = !own && (index >= 9 || !!traits)
-    const snowed = index > 0 && !!pipelineOf(scene)
+    const snowed = index > 0 && shaded
     const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
     const mat = new ShaderMaterial(name, scene, shader, {
       ...common,
@@ -307,6 +309,7 @@ export function* stands(
       uniforms: [...common.uniforms, 'layer', 'planting', 'bounds', 'extent', 'nested', 'focus', ...(own || index >= 9 ? ['detailGrain'] : []), ...(own ? ['plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms] : airy ? airUniforms : []), ...(snowed ? canopyUniforms : [])],
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
+    if (shaded) surfaceMaterial(mat, phase)
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) {
       bindPlantKinds(mat)
@@ -438,6 +441,7 @@ export function* stands(
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
+    surfaceMaterial(mat, 'cutout')
     bindPlantKinds(mat)
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)

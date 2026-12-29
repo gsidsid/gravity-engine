@@ -12,6 +12,7 @@ import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { environment, environmentUniforms } from './environment'
 
 // One mipmapped sheet for both structures. R stores powder-coat grain, G a
@@ -631,6 +632,7 @@ export function hardware(
   station = false,
   labels?: Marking,
 ) {
+  const lit = !!pipelineOf(scene)
   const m = new ShaderMaterial(
     name,
     scene,
@@ -648,9 +650,10 @@ export function hardware(
       ],
       uniforms: [...environmentUniforms, 'power', 'beacon', 'hullReveal', 'linerHeat', 'inkGrid', 'inkPlace', ...(station ? [] : [...scarUniforms, ...foldUniforms])],
       samplers: ['marks', ...(labels ? ['inkMap', 'inkFar'] : [])],
-      defines: [...(station ? ['STATION'] : []), ...(pipelineOf(scene) ? ['LUMEN'] : [])],
+      defines: [...(station ? ['STATION'] : []), ...(lit ? ['LUMEN'] : [])],
     },
   )
+  if (lit) surfaceMaterial(m, station ? 'solid' : 'cutout')
   const marks = RawTexture.CreateRGBATexture(
     detailSheet(pixels, station),
     1024,

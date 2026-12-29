@@ -1,9 +1,14 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import type { Material } from '@babylonjs/core/Materials/material'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 
-const finishes = new Set(['Industrial finishes', 'Port • lift craft', 'City • letter lights'])
+const finishes = new WeakSet<Material>()
 const single = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+
+export function warmPortMaterial(material: Material) {
+  finishes.add(material)
+}
 
 /** A compiled shader can still stall the graphics process on its first
  * draw with the real vertex layout, attachment formats and blend state.
@@ -18,15 +23,12 @@ export function portOpening(scene: Scene, engine: WebGPUEngine) {
       if (cursor >= meshes.length) cursor = 0
       const mesh = meshes[cursor++] as Mesh
       const paint = mesh.material
-      if (!paint || !mesh.subMeshes?.length || mesh.isDisposed()) continue
+      if (!paint || !finishes.has(paint) || !mesh.subMeshes?.length || mesh.isDisposed()) continue
       for (const part of mesh.subMeshes) {
         if (part.indexCount < 3) continue
         const effect = part.effect ?? paint.getEffect()
         const program = effect?.getPipelineContext()
         if (!effect || !program || opened.has(program)) continue
-        // PortMetal, PortStreet and PortDeck use the same plugin. Each
-        // landing field has its own material name.
-        if (!finishes.has(paint.name) && !effect.defines.includes('#define PORT_FINISH ')) continue
         if (!effect.isReady()) continue
         const copies = !!mesh._thinInstanceDataStorage?.matrixBuffer
         const street = mesh.metadata?.streetInstances

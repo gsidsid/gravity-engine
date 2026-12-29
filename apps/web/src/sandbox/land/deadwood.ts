@@ -1,6 +1,7 @@
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
@@ -14,7 +15,7 @@ import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { sameChart } from '../simulation/stations.ts'
-import { before, finish, splice, spliced, surface } from '../light/splice.ts'
+import { before, finish, splice, surface, surfaceShader } from '../light/splice.ts'
 
 // Dead wood that stands and lies in still water: knees that swamp trees push
 // up for air, stumps, broken trunks and sunken logs. Water keeps it from
@@ -278,7 +279,7 @@ void main(){
 }
 `,
 }
-const lit = spliced(({ vertexSource, fragmentSource }) => ({
+const lit = surfaceShader('dead wood', ({ vertexSource, fragmentSource }) => ({
   vertexSource,
   fragmentSource: splice(fragmentSource, [
     before('uniform sampler2D grit;', surface),
@@ -377,6 +378,7 @@ export function* createDeadwood(
     uniforms: [...common.uniforms, 'detailGrain', 'woodPixel', 'woodFrame'],
     samplers: [...common.samplers, 'grit'],
   })
+  if (traced) surfaceMaterial(material, 'cutout')
   material.backFaceCulling = false
   material.setTexture('grit', grit)
   const build = (mesh: Mesh) => {

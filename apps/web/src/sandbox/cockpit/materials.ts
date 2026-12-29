@@ -6,6 +6,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
@@ -437,6 +438,7 @@ export function coatings(scene: Scene, camera: Camera, root: TransformNode) {
     'bent',
     'transfer',
   ])
+  if (pipeline) surfaceMaterial(shell, 'solid')
   const pane = make('laminated glass', paneVertex, paneFragment(!!pipeline), ['position', 'normal', 'uv'], true)
   const surfaces = [shell, pane]
   const harden = pipeline?.soften(pane)

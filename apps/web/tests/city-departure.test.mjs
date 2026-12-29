@@ -6,7 +6,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { portOpening } from '../src/sandbox/light/portOpening.ts'
+import { portOpening, warmPortMaterial } from '../src/sandbox/light/portOpening.ts'
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -41,12 +41,12 @@ function rig(t) {
     getAlphaMode: () => alpha, setAlphaMode(value) { alpha = value },
     getDepthWrite: () => depth, setDepthWrite(value) { depth = value },
   })
-  function create(name, shader, metadata = {}) {
+  function create(name, shader, metadata = {}, warm = true) {
     const mesh = new Mesh('Hidden', scene)
     mesh.setVerticesData('position', [0,0,0, 1,0,0, 1,0,1, 0,0,1])
     mesh.setIndices([0,1,2, 2,3,0])
     mesh.material = new StandardMaterial(name, scene)
-    if (name === shell || name.startsWith('Apron')) shader.defines += '\n#define PORT_FINISH 3'
+    if (warm) warmPortMaterial(mesh.material)
     mesh.material.getEffect = () => shader
     mesh.material.needAlphaBlendingForMesh = () => name === 'City • letter lights'
     mesh.metadata = metadata
@@ -89,7 +89,8 @@ test('one ready program per frame, including dormant traffic, signs and restored
   const { create, draws, frame } = rig(t)
   const delayed = effect()
   delayed.ready = false
-  create('Unrelated', effect())
+  create('Industrial finishes', effect(), {}, false)
+  create('Unrelated', { ...effect(), defines: '#define PORT_FINISH 3' }, {}, false)
   create('Apron • reinforced pavement', delayed)
   create('Port • lift craft', delayed)
   const letters = effect()

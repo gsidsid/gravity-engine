@@ -1,4 +1,4 @@
-import { before, finish, position, splice, spliced, surface } from './splice'
+import { before, finish, position, splice, spliced, surface, surfaceShader } from './splice'
 import { buriedGLSL, canopyGLSL, plantSnowGLSL } from './canopy'
 import { crownReach, portrait } from './trees'
 
@@ -91,7 +91,7 @@ void pose(){
 const deferred = '#define DEFER_AIR\n'
 
 /** Distant crowns, boughs and tussocks. */
-export const cards = spliced(({ vertexSource, fragmentSource }) => {
+export const cards = surfaceShader('foliage cards', ({ vertexSource, fragmentSource }) => {
   return {
     vertexSource:
       splice(deferred + vertexSource, [
@@ -158,7 +158,7 @@ export const cards = spliced(({ vertexSource, fragmentSource }) => {
 })
 
 /** Grass blades, flowers and reeds. */
-export const blades = spliced(({ vertexSource, fragmentSource }) => {
+export const blades = surfaceShader('grass blades', ({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', 'varying vec3 bladeN;varying vec2 bladeL;\n'),
@@ -183,7 +183,7 @@ export const blades = spliced(({ vertexSource, fragmentSource }) => {
 })
 
 /** The woodland floor: litter, roots, fallen timber, heath. */
-export const undergrowth = spliced(({ vertexSource, fragmentSource }) => {
+export const undergrowth = surfaceShader('undergrowth', ({ vertexSource, fragmentSource }) => {
   return {
     vertexSource,
     fragmentSource: splice(fragmentSource, [
@@ -201,7 +201,7 @@ export const undergrowth = spliced(({ vertexSource, fragmentSource }) => {
 })
 
 /** Trees near the camera, with real limbs and sprays. */
-export const boughs = spliced(({ vertexSource, fragmentSource }) => {
+export const boughs = surfaceShader('tree boughs', ({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(deferred + vertexSource, [
       before('void main(){', crown + 'varying vec2 bough;varying vec3 bulge;varying float shown;\n'),

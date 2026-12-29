@@ -15,11 +15,18 @@ export function splice(source: string, edits: readonly (readonly [find: string, 
   }
   return source
 }
-/**
- * Wraps a function that edits another module's shader. When that shader has
- * changed and an edit no longer fits, the fault is logged and the shader is
- * drawn unedited. It looks wrong, but the game goes on.
- */
+/** A surface writer must never compile an unedited, colour-only fragment. */
+export function surfaceShader(label: string, edit: (source: Source) => Source) {
+  return (source: Source): Source => {
+    try {
+      return edit(source)
+    } catch (cause) {
+      throw Error(`Cannot compose ${label} surface shader: ${String(cause)}`, { cause })
+    }
+  }
+}
+
+/** Optional edits preserve the input shader's outputs on failure. */
 export const spliced =
   (edit: (source: Source) => Source) =>
   (source: Source): Source => {

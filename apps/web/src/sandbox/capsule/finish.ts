@@ -7,6 +7,7 @@ import { pipelineOf } from '../light/pipeline'
 import { coverageGLSL } from '../vessel/reveal'
 import type { Scene } from '@babylonjs/core/scene'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
@@ -210,6 +211,7 @@ export function finish(scene: Scene) {
   c.fillText('RV 04', 3, 66)
   for (let j = 0; j < 15; j++) c.fillRect(240 + j * 9, 15, j % 3 === 0 ? 6 : 3, 52)
   const decal = inkTextures(scene, marking)
+  const lit = !!pipelineOf(scene)
   const m = new ShaderMaterial(
     'Return article • thermal skin',
     scene,
@@ -236,9 +238,10 @@ export function finish(scene: Scene) {
         'inkPlace',
       ],
       samplers: ['inkMap', 'inkFar'],
-      defines: pipelineOf(scene) ? ['LUMEN'] : [],
+      defines: lit ? ['LUMEN'] : [],
     },
   )
+  if (lit) surfaceMaterial(m, 'cutout')
   m.setTexture('inkMap', decal.map)
     .setTexture('inkFar', decal.small)
     .setVector4('inkGrid', Vector4.FromArray(decal.grid))

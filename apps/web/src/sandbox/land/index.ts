@@ -8,6 +8,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -307,6 +308,7 @@ export function createLand(
         ],
       },
     )
+    if (rays) surfaceMaterial(slopes, 'ground')
     if (site) {
       const [x, z, width, depth] = site.apron
       slopes

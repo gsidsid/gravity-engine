@@ -12,6 +12,8 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
+import { warmPortMaterial } from '../light/portOpening.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -407,10 +409,11 @@ export function* buildDistricts(
   // Borrow the route survey bound to this chart only. The land renderer
   // retains ownership and the district still works as a standalone module.
   const guide = scene.textures.find((t) => t.name === routeMapName && t.metadata?.districts === plan)
+  const light = pipelineOf(scene)
   const material = new ShaderMaterial(
     'Industrial finishes',
     scene,
-    pipelineOf(scene)
+    light
       ? settlements({ vertexSource: vertex, fragmentSource: fragment })
       : { vertexSource: vertex, fragmentSource: fragment },
     {
@@ -426,7 +429,7 @@ export function* buildDistricts(
         'uv',
         'uv2',
         'stamp',
-        ...(pipelineOf(scene) ? ['wallSpan', 'wallAt'] : []),
+        ...(light ? ['wallSpan', 'wallAt'] : []),
       ],
       uniforms: [
         'world',
@@ -444,8 +447,11 @@ export function* buildDistricts(
       samplers: ['contact', ...(guide ? ['guideways'] : [])],
     },
   )
-  const light = pipelineOf(scene)
-  if (light) material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
+  if (light) {
+    surfaceMaterial(material, 'cutout')
+    warmPortMaterial(material)
+    material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
+  }
   const finishMaterials = districtFinish(scene, material, plan)
   const relight = castBuildings(guide, plan)
   const unregister =

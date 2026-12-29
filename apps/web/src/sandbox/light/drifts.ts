@@ -1,5 +1,6 @@
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -180,6 +181,7 @@ export class Drifts {
         samplers: ['nearBed', 'wideBed', 'snowGrain'],
       },
     )
+    surfaceMaterial(this.material, 'cutout')
     this.material.backFaceCulling = false
     this.material.onBindObservable.add(() => {
       const effect = this.material.getEffect()
