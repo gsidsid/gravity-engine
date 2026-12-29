@@ -1,4 +1,4 @@
-import { namiForm, namiBolster, namiCover, namiGuides, namiHoop } from '../workshop/namiUpholstery.ts'
+import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { coupeRails } from '../workshop/coupePlan.ts'
@@ -799,7 +799,7 @@ const controls = String.raw`
                 float lip=1.-smoothstep(.002,.008+aa,abs(v.z+.031));
                 cabin=vec3(.054,.063,.072)*fill+.134*lip*fill;
               }
-              cabin+=phosphor*(v.z<(senTrim?-.046:-.048)?.27+.34*row:.064)*face;
+              ${namiMeter}cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
               if((job==1&&!mica)||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
               closest=t;
             }
@@ -916,6 +916,7 @@ export const roadGlass = String.raw`
             }
           }
           #if defined(LUMEN) && defined(THIN_INSTANCES) && defined(PORT_FACE) && !defined(CITY_SHAPES)
+            ${namiSash}
             // Keep the actual depth and illumination of every seat,
             // upright and instrument. Only a clear ray exiting the far
             // leaf admits the street, sky or a passing car behind it.
