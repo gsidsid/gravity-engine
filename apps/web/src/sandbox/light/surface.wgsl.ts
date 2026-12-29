@@ -3,13 +3,13 @@
 export const surfaceShader = /* wgsl */ `
 override ground: bool;
 struct Material {
+  strip: vec4f,                 // first row, exclusive end, layer, size
   layer: f32, size: f32, seed: f32, range: f32,
   bands: array<vec4f, 9>,        // gain, skew, slope, hue
   pigments: array<vec4f, 12>,   // RGB ramp, gloss
   rough: vec3f, follow: f32,
-  axis: vec3f, sheet: f32,
+  axis: vec3f,
   cracks: vec4f, pebbles: vec4f, plates: vec4f, blades: vec4f,
-  strip: vec4f,
 }
 struct Surface {
   height: f32, tint: vec3f, rough: f32, metal: f32,
@@ -392,7 +392,7 @@ fn paint(@builtin(workgroup_id) group: vec3u,
          @builtin(local_invocation_index) lane: u32) {
   let own = vec2i(local.xy);
   let start = vec2i(group.xy) * 16 + vec2i(0, i32(m.strip.x));
-  let end = vec2i(i32(m.size), i32(m.strip.x + m.strip.y));
+  let end = vec2i(i32(m.size), i32(m.strip.y));
   var s: Surface;
   // Evaluate the 32 border taps first, then every centre at one call site.
   for (var i = i32(lane) + select(0, 256, lane < 32u); i >= 0; i -= 256) {
@@ -414,7 +414,7 @@ fn paint(@builtin(workgroup_id) group: vec3u,
   let grain = vec4f(clamp(tint, vec3f(0.), vec3f(1.)), clamp(s.height, 0., 1.));
   let finish = vec4f(clamp(tilt / m.range * .5 + .5, vec2f(0.), vec2f(1.)),
                      clamp(s.rough, .02, 1.), clamp(s.metal, 0., 1.));
-  textureStore(grainMap, pixel, i32(m.sheet), grain);
-  textureStore(finishMap, pixel, i32(m.sheet), finish);
+  textureStore(grainMap, pixel, i32(m.strip.z), grain);
+  textureStore(finishMap, pixel, i32(m.strip.z), finish);
 }
 `

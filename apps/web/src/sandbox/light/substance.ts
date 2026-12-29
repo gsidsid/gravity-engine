@@ -346,63 +346,131 @@ const wrapTexture = (scene: Scene, internal: InternalTexture, name: string) => {
   t.name = name
   return t
 }
-const libraries = new WeakMap<Scene, ReturnType<typeof create>>()
-/** Whether every library that something asked for is drawn. */
-export const substancesReady = (scene: Scene) => libraries.get(scene)?.ready ?? true
-/** Generated on the graphics card, a strip in each frame. No files to load. */
-export function substances(scene: Scene) {
-  let library = libraries.get(scene)
-  if (!library) libraries.set(scene, (library = create(scene, portPaint)))
-  return library
-}
-/** Rock, soil, grass, snow, sand and so on. Colour is stored as the square
- * root of linear light, the rest as in `substances`. */
-export function groundSubstances(scene: Scene, seed = 0) {
-  return create(scene, grounds.map((k) => recipes[k]), seed + 1)
-}
 const details = ['cracks', 'pebbles', 'plates', 'blades'] as const
-function create(scene: Scene, list: (Recipe | undefined)[], ground = 0) {
-  const size = 1024
-  const engine = gpu(scene.getEngine())
+const size = 1024
+type Surfaces = { grain: BaseTexture; finish: BaseTexture; ready: boolean }
+type Job = {
+  ground: number; row: number; end: number; surfaces: Surfaces
+  generator: ReturnType<typeof library>['generator']
+}
+type Strip = {
+  frame: number; ground: number; layer: number; from: number; rows: number
+  dispatches: number; workgroups: number
+}
+type Schedule = {
+  sets: Map<number, Surfaces>; queue: Job[]; remove?: () => void
+  rows: number; pending: number; completedRows: number; totalRows: number
+  dispatches: number; workgroups: number; last?: Strip
+}
+const schedules = new WeakMap<Scene, Schedule>()
+const painted = new WeakMap<object, number>()
+
+/** All requested libraries have been submitted, including their smallest mips. */
+export const substancesReady = (scene: Scene) => !schedules.get(scene)?.pending
+export function substanceProgress(scene: Scene) {
+  const s = schedules.get(scene)
+  return {
+    ready: !s?.pending, pending: s?.pending ?? 0,
+    completedRows: s?.completedRows ?? 0, totalRows: s?.totalRows ?? 0,
+    dispatches: s?.dispatches ?? 0, workgroups: s?.workgroups ?? 0, last: s?.last && { ...s.last },
+  }
+}
+
+export function substances(scene: Scene) {
+  return request(scene, 0)
+}
+/** Natural surfaces store the square root of linear colour. */
+export function groundSubstances(scene: Scene, seed = 0) {
+  // Reserve zero for port paint without aliasing a signed planet seed.
+  return request(scene, seed < 0 ? seed : seed + 1)
+}
+
+function schedule(scene: Scene): Schedule {
+  const s: Schedule = {
+    sets: new Map(), queue: [], rows: 256, pending: 0, completedRows: 0, totalRows: 0,
+    dispatches: 0, workgroups: 0,
+  }
+  schedules.set(scene, s)
+  scene.onDisposeObservable.addOnce(() => {
+    s.remove?.()
+    for (const job of s.queue) job.generator.dispose()
+    for (const { grain, finish } of s.sets.values()) {
+      grain.dispose()
+      finish.dispose()
+    }
+    schedules.delete(scene)
+  })
+  return s
+}
+
+function request(scene: Scene, ground: number): Readonly<Surfaces> {
+  const s = schedules.get(scene) ?? schedule(scene)
+  const cached = s.sets.get(ground)
+  if (cached) return cached
+  const list = ground ? grounds.map(k => recipes[k]) : portPaint
   const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
   const compute = !controls || new URLSearchParams(globalThis.location?.search).get('lightMaterials') !== 'fragment'
-  const status = engine.getRenderingCanvas()?.dataset
+  const status = scene.getEngine().getRenderingCanvas()?.dataset
   if (status) status.lightMaterials = compute ? 'compute' : 'fragment'
   const { maps, generator } = library(scene, list, ground, size, compute)
-  let ready = false
-  // All at once this takes the card longer than many frames. A recipe costs
-  // far more than a layer drawn by hand.
-  const strips = list.flatMap((recipe, layer) => {
-    const parts = recipe ? 16 : 2
-    return Array.from({ length: parts }, (_, k) => ({ layer, from: (size * k) / parts, rows: size / parts }))
-  })
-  const draw = scene.onBeforeRenderObservable.add(() => {
-    if (!generator.ready()) return
-    const { layer, from, rows: first } = strips.shift()!
-    // An opaque initial panel needs no interleaving with visible frames.
-    // Render a whole layer with the identical pixel coordinates in one
-    // pass. Once flying retain the normal bounded strip workload.
-    let rows = first
-    if (engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
-      while (strips[0]?.layer === layer) rows += strips.shift()!.rows
-    }
-    generator.draw(layer, from, rows, !strips.length)
-    if (strips.length) return
-    draw.remove()
-    generator.dispose()
-    ready = true
-  })
-  scene.onDisposeObservable.addOnce(() => {
-    if (!ready) generator.dispose()
-    maps.forEach((t) => t.dispose())
-  })
-  return {
-    grain: maps[0],
-    finish: maps[1],
-    get ready() {
-      return ready
-    },
+  const surfaces = { grain: maps[0], finish: maps[1], ready: false }
+  s.sets.set(ground, surfaces)
+  if (!s.queue.length) {
+    // The launch loop gives materials their own fenced turns. A second
+    // camera, probe or normal scene draw must not spend that budget again.
+    const draw = scene.onBeforeRenderObservable.add(() => {
+      if (status?.launch !== 'preparing') advanceSubstances(scene)
+    })
+    s.remove = () => draw.remove()
   }
+  const end = size * list.length
+  s.queue.push({ ground, row: 0, end, surfaces, generator })
+  s.totalRows += end
+  s.pending++
+  return surfaces
+}
+
+/** At most one strip per engine frame. Only isolated, full-sized launch
+ * strips inform the next budget. Queue latency includes work ahead of us,
+ * so keep a wide dead band around the 30 Hz loading target. */
+export function advanceSubstances(scene: Scene, previousMs?: number): boolean {
+  const s = schedules.get(scene)
+  if (!s?.queue.length) return false
+  const engine = gpu(scene.getEngine())
+  const frame = engine.frameId
+  if (painted.get(engine) === frame) return false
+  const index = s.queue.findIndex(job => job.generator.ready())
+  if (index < 0) return false
+  const job = s.queue[index]
+  const launch = engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+  if (launch && previousMs !== undefined && previousMs > 0 && s.last?.rows === s.rows) {
+    if (previousMs < 1000 / 60) s.rows = Math.min(512, s.rows * 2)
+    if (previousMs > 1000 / 15) s.rows = Math.max(128, s.rows / 2)
+  }
+  const layer = Math.floor(job.row / size), from = job.row % size
+  const rows = Math.min(size - from, launch ? s.rows : 128)
+  const final = job.row + rows === job.end
+  const { dispatches, workgroups } = job.generator.draw(layer, from, rows, final)
+  painted.set(engine, frame)
+  s.last = { frame, ground: job.ground, layer, from, rows, dispatches, workgroups }
+  s.dispatches += dispatches
+  s.workgroups += workgroups
+  s.completedRows += rows
+  job.row += rows
+  s.queue.splice(index, 1)
+  if (!final) s.queue.push(job)
+  else {
+    job.generator.dispose()
+    engine.onEndFrameObservable.addOnce(() => {
+      job.surfaces.ready = true
+      s.pending--
+    })
+  }
+  if (!s.queue.length) {
+    s.remove?.()
+    s.remove = undefined
+  }
+  return true
 }
 
 /** Isolated comparison without other scene draws or loading-screen timing. */
@@ -491,6 +559,7 @@ function library(scene: Scene, list: (Recipe | undefined)[], ground: number, siz
     engine.unBindFramebuffer(target, !last)
     engine.setDepthWrite(true)
     engine.wipeCaches(true)
+    return { dispatches: 0, workgroups: 0 }
   }
   function dispose() {
     target.dispose(true)

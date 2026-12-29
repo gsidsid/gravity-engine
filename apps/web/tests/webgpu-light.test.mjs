@@ -808,7 +808,7 @@ if (process.argv.includes('--gpu'))
       if (surface) {
         const { n, levels } = surface
         assert.equal(recorded.compute.beginComputePass, n)
-        assert.equal(recorded.compute.dispatchWorkgroups, n + levels - 1)
+        assert.equal(recorded.compute.dispatchWorkgroups, n * levels)
         assert.equal(recorded.raster.beginRenderPass, n + n * (levels - 1) * 2)
       } else {
         assert.equal(recorded.compute.beginComputePass, 1)
