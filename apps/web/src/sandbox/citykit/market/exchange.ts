@@ -8,6 +8,7 @@ import { harness, haze, linen, mesh, mill, oxide, patch, pewter, runoff, scale, 
 import { flaps, punch, shoe } from './machinery.ts'
 import { arch } from './architecture.ts'
 import { letters } from './signs.ts'
+import { pressHead, striker } from './printRoom.ts'
 import { wheel } from './editions.ts'
 
 const amber=metal.glass(0x573c2a), green=metal.glass(0x2b4a3b),grey=metal.glass(0x3b4347)
@@ -114,7 +115,7 @@ function seal(b:Bench){
 function crush(b:Bench){
   const {g,m,n,fine}=b
   shoe(b,0,-.048,1.086,.778,.143,aged(scale,.747))
-  g.box(aged(m.panel,.578),[0,.424,-.071],[.877,.626,.645],.027)
+  g.box(aged(m.panel,.898),[0,.424,-.071],[.877,.626,.645],.027)
   g.box(aged(iron,.861),[0,.784,-.059],[1.023,.154,.683],.019)
   vent(b,[-.149,.447,.2515],.398,.332,mill,5)
   g.box(mill,[.218,.455,.257],[.274,.41,.069],.019)
@@ -125,21 +126,23 @@ function crush(b:Bench){
   arch(b,m.trim,path.slice(1,-1),.034,.102,.045)
   g.box(ash,[0,1.151,-.261],[.619,.67,.178],.011)
   const ram:V=[.012,0,-.016]
-  g.band(aged(m.trim,.782),ram,1.416,1.799,.176,0,.017,n,upright)
-  g.band(pewter,ram,1.277,1.691,.103,0,.009,n,upright)
-  g.band(iron,ram,1.218,1.307,.181,.051,.008,n,upright)
+  pressHead(b,ram)
+  g.band(aged(m.panel,1.077),ram,1.416,1.799,.176,0,.017,n,upright)
+  g.band(metal.turned(0xaca89b),ram,1.277,1.691,.103,0,.009,n,upright)
+  g.band(nickel,ram,1.218,1.307,.181,.051,.008,n,upright)
   g.band(aged(m.inlay,.678),ram,1.716,1.783,.193,.135,.006,n,upright)
   g.box(iron,[.009,.897,-.022],[.464,.081,.344],.013)
   empty(b,[.017,.937,-.016],pewter)
-  g.pipe(aged(m.frame,.641),[.317,1.477,-.084],[.596,1.477,-.084],.077,n)
-  g.beam(m.trim,[.512,1.474,-.084],[.515,1.279,.347],.069,.038,.007)
-  g.pipe(iron,[.479,1.291,.344],[.517,1.184,.488],.037,10)
+  g.pipe(aged(iron,1.08),[.317,1.477,-.084],[.596,1.477,-.084],.077,fine?24:n)
+  g.beam(aged(nickel,1.143),[.512,1.474,-.084],[.515,1.279,.347],.069,.038,.007)
+  g.pipe(iron,[.479,1.291,.344],[.517,1.184,.488],.037,fine?20:10)
   bolt(b,[.596,1.477,-.084],.047,X)
-  mesh(b,[.01,1.199,.244],Z,.782,.549,.093,aged(iron,.614))
+  mesh(b,[.01,1.199,.244],Z,.782,.549,.093,aged(nickel,1.124))
   g.box(aged(m.inlay,.811),[-.141,1.462,.24],[.41,.128,.099],.016)
   label(b,[-.141,1.46,.2895],.339,.081,'KEEP OUT',linen,tar)
   g.box(blueing,[-.377,1.236,.082],[.154,.598,.348],.012)
   latch(b,[-.303,1.184,.263])
+  striker(b)
   harness(b,[-.321,.777,-.31],[.163,1.574,-.241],.138,oxide,2,.022)
   if(fine){
     g.box(ash,[0,.784,.279],[.942,.113,.04],.007)

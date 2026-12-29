@@ -19,14 +19,21 @@ function clock(r:Room,x:number){
   t.pipe(chalk,at(x,1.954,.108),at(x,1.954,.161),.197,16)
   for(let j=0;j<12;j++){
     const a=Math.PI*j/6,c=Math.cos(a),s=Math.sin(a)
-    t.beam(gun,at(x+.143*c,1.954+.143*s,.162),at(x+.173*c,1.954+.173*s,.162),.008,.013)
+    const tick=(d:number,h:number,z:number)=>at(x+d*c-h*s,1.954+d*s+h*c,z)
+    const d=j%3?.147:.126
+    t.face([tick(d,-.006,.1606),tick(d,.006,.1606),
+      tick(.176,.006,.1631),tick(.176,-.006,.1631)],gun,Z)
   }
   t.beam(coal,at(x-.109,2.004,.165),at(x+.014,1.947,.165),.019,.012)
   t.beam(coal,at(x-.009,1.949,.174),at(x+.085,2.057,.174),.01,.012)
   t.pipe(rust,at(x,1.954,.154),at(x,1.954,.192),.018,7)
-  box(gun,x,2.415,.243,1.547,.077,.324)
-  box(opal,x,2.377,.347,1.145,.029,.071)
-  r.light(x,2.354,.451,.816,.981)
+  // Heat-safe enamel curb and folded cap behind the returns clock.
+  // The lower edge remains clear of the service door on its left.
+  box(walnut,x,1.936,.11,1.299,1.081,.031)
+  box(gun,x,2.448,.243,1.483,.086,.324)
+  box(opal,x,2.401,.321,1.187,.029,.079)
+  for(const s of pair)box(steel,x+s*.639,1.908,.124,.039,.997,.064)
+  r.light(x,2.379,.39,.84,1.146,false,.37)
 }
 
 // Two copper green-bean dispensers with closed upper inspection lids,
