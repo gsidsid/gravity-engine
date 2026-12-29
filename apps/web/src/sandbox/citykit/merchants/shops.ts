@@ -4,7 +4,7 @@ import type { PortTheme } from '../../berths/reserve'
 // equipment, cash desk, sponsored products and power connection. These
 // are the trading names on the public side of those same thresholds.
 export type Letter = 'mill'|'book'|'fine'|'optic'|'press'|'hire'|'bus'|'coil'|'job'
-export type Device = 'escapement'|'tidal'|'clevis'|'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'arc'|'inductor'|'cross'|
+export type Device = 'fan'|'floe'|'heartwood'|'ember'|'split'|'crescent'|'escapement'|'tidal'|'clevis'|'grain'|'malt'|'seed'|'water'|'mast'|'portage'|'quay'|'rime'|'sunray'|'kiln'|'fold'|'warp'|'forge'|'comb'|'cell'|'arc'|'inductor'|'cross'|
   'leaf'|'page'|'beam'|'press'|'pin'|'hall'|'dial'|'gate'|'kite'|'seal'
 export type Finish = 'lacquer'|'cement'|'ceramic'|'sheet'|'bronze'|'glass'|'canvas'
 type Stamp = [title:string,cut:Letter]
@@ -17,7 +17,7 @@ const tenancy = {
   galley:['kiln','lacquer',0x812f1f,0xffd8a1,0xc48848,['Matsu','job'],['Yori','fine'],['Sael','mill']],
   dining:['kiln','bronze',0x472e2a,0xf5bf85,0xc58452,['Moran','mill'],['ENN','press'],['Carola','book']],
   coffee:['press','ceramic',0x37453b,0xf6e2b4,0xad9664,['Idris','job'],['FJELL','hire'],['Niva','optic']],
-  tea:['press','canvas',0x3a4840,0xffeaca,0xb3965f,['Memel','book'],['Eira','fine'],['Soko','mill']],
+  tea:['fan','canvas',0x3a4840,0xffeaca,0xb3965f,['Memel','book'],['Eira','fine'],['Soko','mill']],
   spa:['fold','ceramic',0x2a5458,0xaeebdf,0x8bb5a9,['Aven','optic'],['KIVI','coil'],['Tala','book']],
   textile:['warp','bronze',0x452637,0xffce93,0xc4895a,['Mirel','book'],['Yrsa','mill'],['Seijo','fine']],
   loom:['warp','canvas',0x353e58,0xf1dbc2,0x9f7867,['Sorin','fine'],['Strand','job'],['Risco','book']],
@@ -213,11 +213,40 @@ export function bankMerchant(theme:PortTheme,owner:'Darley'|'Lorca'):Merchant{
   }
   return {name:owner,theme,business:'bank',device,cut:'job',finish,ground,ink,edge}
 }
+// Lease codes buy equipment. Neighbourhood dining rooms also have an
+// operator. A bistro needn't carry the truck-stop griddle's name, or its
+// manufacturer's stamping. Keep devices and ink in the same lookup as
+// every other appearance of the operator, including the little side flag.
+type House=[string,Letter,Device,Finish,number,number,number]
+const tables:House[]=[
+  ['Arden','book','fold','bronze',0x243b34,0xffe8bd,0x97734b],
+  ['Vaasa','fine','rime','glass',0x213248,0xe0dabc,0xa88858],
+  ['Orza','mill','sunray','lacquer',0x273640,0xffbd7e,0xc26c3c],
+]
+const late:House[]=[
+  ['BECK','press','gate','sheet',0x343635,0xf2b972,0xb26232],
+  ['Norra','job','beam','ceramic',0x314346,0xcfead9,0x628383],
+  ['Favre','optic','arc','bronze',0x492720,0xf0bd93,0xab6441],
+]
+const millers:House[]=[
+  ['Senna','optic','seed','ceramic',0x323b32,0xe1e1ad,0xaa8a59],
+  ['KASK','bus','malt','sheet',0x293c46,0xe3b980,0xa37450],
+  ['Mina','book','grain','canvas',0x5f3325,0xffdc9e,0xba6638],
+]
+const houses:Record<string,House[]>={BISTRO:tables,SALT:tables,PLATES:tables,SUPPER:tables,
+  SIDECAR:late,TERRACE:late,SOUTH:late,ROAST:late,BAKE:millers,BAKEHOUSE:millers}
 export function merchant(theme:PortTheme,lease:string,stock='deli'):Merchant {
   const business=trades[lease] || defaults[stock] || 'supply'
   if(business==='bank')return bankMerchant(theme,theme==='badlands'?'Lorca':'Darley')
+  const local=houses[lease]
+  if(local){
+    const [name,cut,device,finish,ground,ink,edge]=local[theme==='ice'?1:theme==='badlands'?2:0]
+    return {theme,business,device,name,cut,finish,ground,ink,edge}
+  }
   const [symbol,finish,ground,ink,edge,...names]=tenancy[business]
-  const device=business==='galley'?(theme==='ice'?'rime':theme==='badlands'?'sunray':symbol):
+  const device=business==='tea'?(theme==='ice'?'floe':theme==='badlands'?'heartwood':symbol):
+    business==='dining'?(theme==='ice'?'split':theme==='badlands'?'crescent':'ember'):
+    business==='galley'?(theme==='ice'?'rime':theme==='badlands'?'sunray':symbol):
     business==='loaf'?(theme==='ice'?'malt':theme==='badlands'?'seed':symbol):
     business==='cells'?(theme==='ice'?'arc':theme==='badlands'?'inductor':symbol):
     business==='courier'?(theme==='ice'?'mast':theme==='badlands'?'portage':symbol):symbol

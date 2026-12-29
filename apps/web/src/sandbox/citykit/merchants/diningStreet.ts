@@ -2,7 +2,7 @@ import { indoors } from './shelter'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { type Bench, bench, pair, seal, soot, zinc } from '../tenants/workbench'
-import { arcade } from './arcade'
+import { diningSign } from './diningSign'
 import { merchant } from './shops'
 import { diningRoom, type DiningRoom } from './diningPlan'
 import { kitchen } from './diningKitchen'
@@ -126,6 +126,6 @@ export function restaurant(g:Works,theme:PortTheme,index:number,side:number,lod:
   if(!p)return false
   const b=bench(g,theme,lod,[0,0,p.front],[0,0,1])
   roomDrawing(b,p)
-  arcade(g,merchant(theme,p.word),[side*(p.start+p.sign*.5),0,p.front],p.sign,side,lod===2?2:0)
+  diningSign(g,p,merchant(theme,p.word),lod)
   return true
 }

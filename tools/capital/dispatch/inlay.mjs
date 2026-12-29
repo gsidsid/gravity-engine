@@ -97,6 +97,9 @@ function image(g,from,target,focal,width,height){
   }
   for(let j=0;j<g.idx.length;j+=3){
     const ids=g.idx.slice(j,j+3),[a,b,c]=ids.map(i=>projected[i])
+    // Skip sign triangles behind this diagnostic lens. Surface measurements
+    // use the independent positive-Z depth survey above.
+    if(min(a[2],b[2],c[2])<=0)continue
     const u=sub(b,a),v=sub(c,a),D=u[0]*v[1]-u[1]*v[0]
     if(D<.00001)continue
     const left=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),rightmost=Math.min(width,Math.ceil(Math.max(a[0],b[0],c[0])))
