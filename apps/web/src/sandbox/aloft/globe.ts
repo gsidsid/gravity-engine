@@ -22,7 +22,6 @@ import {cellOf,corners,faceOf,faces,layers,layerShare,levelFor,onFace,side,span,
 
 /** Widths of the chart of the whole planet, one after the other. */
 const widths=[firstWidth,1024,2048]
-const swath=32
 /** Below this height in metres the low sky and the ground fill the picture. It is
  * the same on a planet of any size. */
 const under=3600
@@ -119,6 +118,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // behind several seconds of calculation.
    if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===widths[2])return
    const first=stage===1&&issued<earlyTiles&&queue[0]?.kind==='whole'?queue.findIndex(t=>t.kind==='tile'):-1
+   // Keep fast cache hits and the first corners pipelined. A detailed
+   // chart strip can take seconds. Do not bury the next view behind two.
+   if(deep&&first<=0&&queue[0]?.kind==='whole'&&queue[0].width>firstWidth)return
    const q=first>0?queue.splice(first,1)[0]:queue.shift()
    if(!q)return
    h.busy++
@@ -164,6 +166,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(!width||!world)return
   rows=chartBuffer(width*width/2);left=width/2;received.clear()
   const bands:AloftRequest[]=[]
+  // The first map is needed as soon as possible. Allow workers on
+  // its detailed successors to pause between smaller complete strips.
+  const swath=width===firstWidth?32:8
   for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
   // Don't let a backlog of tiles delay the first detailed chart until
   // the next quarter-second view check. The finest pass can wait.
@@ -265,6 +270,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // camera travel. Detailed rings and weather still wait for height.
    resting=idle&&(!prime||stage>0)
    if(rows&&!left&&!change.prior)spread(widths[stage])
+   // A later wheel gesture can start the crew while the camera is
+   // still travelling. Wait for the correct view before issuing work.
+   if(prime&&resting&&!hands.length&&queue.length)hire()
    if(!resting){
     if(!hands.length)hire()
     if(!rows)survey()
@@ -372,6 +380,12 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   get level(){return top??0},
   /** For the clouds, which have a pass of their own. */
   get weather(){return {axes:turned.flatMap(v=>v.asArray()),sky,bankFade}},
+  // Messages carry the only copy of a partially completed chart. Keep
+  // every in-flight request until it has replied, even far below orbit.
+  rest(){
+   if(!resting||!hands.length||hands.some(h=>h.busy))return
+   for(const h of hands.splice(0))h.worker.terminate()
+  },
   dispose(){
    closed=true
    cancelFirst?.()

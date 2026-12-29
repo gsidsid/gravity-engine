@@ -965,11 +965,22 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   // forward motion. The latter matters at the focus of an approach.
   float speed=length(shift*target),foliage=0.;
   if(code==3&&!ship&&!sky&&speed<.7&&abs(c.w-depth)<.005+.001*depth){
+    // A still eye sees subpixel blades trade places even if the old
+    // nearest sample lies far behind today's front blade. Extend the
+    // test only towards a depth that this footprint still contains.
+    // At the centre of a zoom even a large translation can project to
+    // zero pixels, so test the axial displacement independently.
+    float range=max(.5,depth),rear=metres(farthest);
+    float still=(1.-smoothstep(.008,.055,speed))*
+                (1.-smoothstep(.00008,.0004,abs(c.w-depth)/range));
     float gap=abs(c.w-prior.a)/max(.5,c.w);
-    foliage=(1.-smoothstep(.1,.7,speed))*(1.-smoothstep(.16,.4,gap));
-    // A single opaque layer exposing a new depth is a real disocclusion.
-    // A mixed footprint can trade which of its blades is seen first.
-    float layers=smoothstep(.005,.035,(metres(farthest)-depth)/max(.5,depth));
+    float overlap=(1.-smoothstep(.02,.12,(prior.a-rear)/range))*
+                  (1.-smoothstep(.5,.85,gap))*step(c.w,prior.a);
+    float trust=max(1.-smoothstep(.16,.4,gap),still*overlap);
+    foliage=(1.-smoothstep(.1,.7,speed))*trust;
+    // A flat surface revealing a new depth must reject its history.
+    float span=(rear-depth)/range;
+    float layers=mix(smoothstep(.005,.035,span),smoothstep(.0006,.007,span),still);
     error*=1.-foliage*layers;
   }
   if(error>=2.)return;

@@ -178,9 +178,15 @@ async function probe() {
     jitter = [0, 0]
     moving = true
     gale = 20
-    for (const [name, accept, code, prior, speed, forward] of [
+    for (const [name, accept, code, prior, speed, forward, rear = 27] of [
       ['still', true, 3, 26.5, 0, 0], ['slow', true, 3, 26.5, .15, 0],
       ['flat', false, 3, 26.5, 0, 0], ['revealed', false, 3, 80, 0, 0],
+      // A near blade covers the distant one at this sampling phase.
+      // A pan or a dolly through the same footprint is a real reveal.
+      ['overlap', true, 3, 34, 0, 0, 35], ['separated', false, 3, 35, 0, 0, 27],
+      ['behind', false, 3, 16, 0, 0, 35], ['far', false, 3, 70, 0, 0, 90],
+      ['zoom', false, 3, 34, 0, .018, 35], ['drift', false, 3, 34, .06, 0, 35],
+      ['stone', false, 1, 34, 0, 0, 35], ['lake', false, 5, 34, 0, 0, 35],
       ['water', false, 5, 26.5, 0, 0], ['rock', false, 1, 26.5, 0, 0],
       ['vehicle', false, 19, 26.5, 0, 0], ['moving', false, 251, 26.5, 0, 0],
       ['approach', false, 3, 26.5, 0, .15], ['pan', false, 3, 26.5, .8, 0],
@@ -193,7 +199,7 @@ async function probe() {
       const meta = new Uint8Array(lit.length)
       const history = new Float32Array(lit.length)
       grid(size, (p, _, side) => {
-        const z = name !== 'flat' && side > 0 ? 27 : 24
+        const z = name !== 'flat' && side > 0 ? rear : 24
         lit.set(side > 0 ? [.32,.5,.22,1] : [.1,.18,.09,1], 4*p)
         depth[p] = (1 - near/z) / (1 - near/far)
         meta[4*p+3] = code
@@ -232,7 +238,8 @@ for (const [name, result] of Object.entries(await withGPU(probe))) {
     delete row.rgb
   }
   console.log(name, JSON.stringify(result, null, 2))
-  assert.equal(result.foliage.accepted, 16)
+  assert.equal(result.foliage.count, 160)
+  assert.equal(result.foliage.accepted, 24)
   assert.equal(result.foliage.leaked, 0)
   assert.equal(result.reset.changed, 0)
   assert.equal(result.still.changed, 0)

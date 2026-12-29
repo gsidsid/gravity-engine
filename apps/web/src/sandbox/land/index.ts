@@ -45,6 +45,7 @@ import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
 import * as groundSource from './ground'
 import { climateDefines, launchClimate, type Climate } from './climate.ts'
+import { contactProgram } from './contactClimate.ts'
 import { pipelineOf } from '../light/pipeline'
 import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
@@ -79,7 +80,7 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
 
 type Terrain = {
   owner: TransformNode
-  program?: { climate: Climate; used: boolean }
+  program?: { climate: Climate; used: boolean; contact?: ReturnType<typeof contactProgram> }
   ledger: ReturnType<typeof footings>
   tiles: ReturnType<typeof createTiles>
 }
@@ -241,7 +242,7 @@ export function createLand(
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
-  function geology(name: string, tiled = false, cut = false, climate?: Climate) {
+  function geology(name: string, tiled = false, cut = false, extra: string[] = []) {
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -272,7 +273,7 @@ export function createLand(
         ...common,
         defines: [
           ...defines,
-          ...climateDefines(climate),
+          ...extra,
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -356,24 +357,67 @@ export function createLand(
   const variant = program
   const alternate = variant && {
     climate: variant.climate,
-    material: geology('Mountain ecology', true, false, variant.climate),
+    material: geology('Mountain ecology', true, false, climateDefines(variant.climate)),
     // Never ask for an unseen shader after control has been released.
     available: () => variant.used || scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing',
   }
   if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
   const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
-  const contact = geology('Contact ecology')
+  const complete = geology('Contact ecology')
+  // The contact mesh never interpolates toward parent cover. Prepare one
+  // alternate only where its exact layout can follow the current chart.
+  // Excavation can introduce new vertices after the proof, so exclude it.
+  const eligible = rays && ledger && data.globe && data.soils && !site && !dug?.length
+  const signature = JSON.stringify([defines, charted, !!duff, !!guide])
+  if (eligible && variant && !reuse)
+    variant.contact = contactProgram(variant.climate === 'NO_DESERT_TILE' ? 'temperate' : 'warm', signature)
+  const recipe = eligible && variant?.contact?.signature === signature ? variant.contact : undefined
+  const local = recipe && geology('Contact ecology', false, false, recipe.defines)
+  const contacts = local ? [complete, local] : [complete]
+  let contact = complete
+  function chooseContact(next: ShaderMaterial) {
+    if (contact === next) return
+    contact = next
+    contact.setFloat('contactShare', contactShare)
+    patch.material = next
+  }
+  if (local && recipe && !recipe.ready) {
+    // Binding or linking proves neither pipeline ran. A patch outside
+    // the frustum may have been seen only in the vessel's reflection.
+    const flags = scene.getEngine().getRenderingCanvas()?.dataset
+    const draw = patch.onBeforeDrawObservable.add(() => {
+      if (contact !== local || flags?.launch !== 'preparing') return
+      if (scene.metadata?.portCapture) recipe.used('cube')
+      else if (pipeline?.opaquePixels) recipe.used('main')
+    })
+    const finish = () => {
+      draw.remove(true)
+      frame.remove(true)
+      dispose.remove(true)
+    }
+    const frame = scene.onBeforeRenderObservable.add(() => {
+      if (!recipe.ready && flags?.launch === 'preparing') return
+      // Selection can predate the launch fence even if a survey never
+      // changes again. Fall back before a new pass can see that choice.
+      if (!recipe.ready) chooseContact(complete)
+      finish()
+    })
+    const dispose = patch.onDisposeObservable.addOnce(finish)
+  }
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
-  contact.zOffsetUnits = -2
+  for (const material of contacts) {
+    material.zOffsetUnits = -2
+    material.setVector4('aperture', new Vector4())
+  }
   for (const material of tileMaterials) {
     material.setVector4('aperture', aperture)
     material.metadata = { ...material.metadata, aperture }
   }
-  contact.setVector4('aperture', new Vector4())
   surface.material = slopes
-  patch.material = contact
-  if (ledger && rays) prepareLanding(root, contact)
+  patch.material = complete
+  // Always rehearse the unrestricted fallback, even on a warm launch.
+  if (ledger && rays) prepareLanding(root, complete)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
@@ -471,6 +515,10 @@ export function createLand(
     // The dry-ridge stitch borrows border vertices and edits all their
     // attributes. A constant-field proof covers only an unmodified grid.
     if (faces?.active) moving?.invalidate(high)
+    if (local && recipe) {
+      const preparing = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
+      chooseContact(recipe.permits(high, preparing) ? local : complete)
+    }
     bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
     // The shared CPU array already contains the updated faces for context
     // restoration. Do not clone or replace it when refreshing the GPU.
@@ -487,7 +535,8 @@ export function createLand(
     if (ledger) {
       limits = [east[start], south[start], east[end], south[end]]
       ledger.placeWater(east[start], south[start])
-      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+      const bounds = Vector4.FromArray(limits)
+      for (const material of contacts) material.setVector4('contactBounds', bounds)
     }
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[start + 1] - east[start]) * 0.5)
@@ -535,7 +584,7 @@ export function createLand(
     if (forestFloor) material.setTexture('crownLight', open).setVector4('crownFrame', new Vector4())
   }
   for (const material of tileMaterials) light(material)
-  light(contact)
+  for (const material of contacts) light(material)
   boulders?.materials.forEach(light)
   // The moving contact window first arrives high above the ground. Bring
   // its relief up from the same drawn triangles, with full survey heights
@@ -626,13 +675,13 @@ export function createLand(
     if (!growth) return
     for (const mesh of hidden) mesh.isVisible = true
     hidden = []
-    for (const material of [...tileMaterials, contact]) {
+    for (const material of [...tileMaterials, ...contacts]) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
       if (growth.turf)
         material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
-    for (const material of [...tileMaterials, contact, ...(boulders?.materials ?? [])]) {
+    for (const material of [...tileMaterials, ...contacts, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)
       if (growth.fastLight)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -642,7 +691,7 @@ export function createLand(
     waiting = false
   /** Ask for the gravel around the camera, again after every 48 m. */
   function pebble(eye: Vector3) {
-    if (boulders) for (const m of [...tileMaterials, contact]) m.setFloat('smallest', boulders.smallest)
+    if (boulders) for (const m of [...tileMaterials, ...contacts]) m.setFloat('smallest', boulders.smallest)
     const step = 16 * mapMetres
     const x = Math.round(eye.x / step) * 16,
       z = Math.round(eye.z / step) * 16

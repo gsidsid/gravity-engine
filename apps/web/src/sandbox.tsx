@@ -25,6 +25,7 @@ import {prepareTerrain} from './sandbox/view/reseat'
 import {goTo} from './sandbox/simulation/body'
 import {simulator} from './sandbox/simulation/client'
 import {instrument} from './sandbox/view/navball'
+import {externalDial} from './sandbox/view/panel-paint'
 import {EntryLab} from './sandbox/view/entryLab'
 import {checkpointSetup,launchParameters,flightAddress,nextSetup,onApproach} from './sandbox/simulation/launch'
 import {airAt,canDepart,clock,pretty,rangeLabel,saveFrame,validSave,type Setup,type Tick,type View,type Forecast,type Triple,type NodeSpec} from './sandbox/simulation/schema'
@@ -541,7 +542,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
    let present=true
-   const paint=instrument(ball.current!)
+   const dial=externalDial(instrument(ball.current!))
    const frameLoads=airframe()
    sound.current=startingSound.current??cabin()
    startingSound.current=null
@@ -660,7 +661,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      const stamp=performance.now(),time=elapsed(live)
      const gauge=c.coupled||c.program?.node.course?delivered:c.throttle
      if(c.view==='flight'&&(stamp-dialTime>=34||lastPower!==gauge)){
-       paint(live,gauge,ambient?'surface':'orbit',guide(live,c.program))
+       dial.sample(live,gauge,ambient?'surface':'orbit',guide(live,c.program))
        lastPower=gauge;dialTime=stamp
      }
      if(checking.current!==undefined){
@@ -722,7 +723,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        if(pulse.window){signal('window');sound.current?.cue('lock')}
      }
      if(sim.send(pulse.request))step=0
-    },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly)
+    },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly,dial.present)
     // Rebuild all device-owned tiles and render targets together. Simulation,
     // camera and latched controls stay alive across device replacement.
     let losses=0,lastLoss=-Infinity

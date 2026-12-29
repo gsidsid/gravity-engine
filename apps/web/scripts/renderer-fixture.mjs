@@ -29,6 +29,7 @@ const sceneHook = raw`
     globalThis.__afterFlightFrame({
       canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
       level, band, zoomTarget:route.destination,
+      animated:typeof animated==='number'?animated:undefined,
       detailGrain:auditGrain(),
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
@@ -120,6 +121,10 @@ const fixture = {
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
+        // Advancing the same weather and blade phase lets two independent
+        // builds compare real motion even when their wall clocks differ.
+        if(code.includes('const animated=clock.read('))
+          code=replace(code,'const animated=clock.read(', 'const animated=globalThis.__flightAnimation??clock.read(')
         if(values.sharpness){
           const scale=Number(values.sharpness)
           assert(Number.isFinite(scale)&&scale>=.1&&scale<=4)
