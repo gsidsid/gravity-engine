@@ -3,6 +3,7 @@ import { chariot } from './chariot'
 import { estate } from './estate'
 import { tram } from './tram'
 import { wheels } from './wheels'
+import { longroofAxles } from './longroofAxle'
 import { fareWheels } from './fareWheels'
 
 /** +Z front. The schedule owns gauge, wheelbase, lamps and operating
@@ -13,5 +14,6 @@ export function passengerBody(b: Car) {
   else if (b.model === 3) tram(b)
   else throw Error('Unsupported passenger vehicle ' + b.model)
   if (b.model === 0) fareWheels(b)
+  else if (b.model === 4) longroofAxles(b)
   else wheels(b)
 }

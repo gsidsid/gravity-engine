@@ -1,8 +1,7 @@
 import { type Car, seal, iron, steel, alloy } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { label } from '../../../port/legends'
-import { plate } from '../../../urban/fleet/bodyworkShell'
+import { label, legend } from '../../../port/legends'
 import { type Frame, rib } from './monocoque'
 import { press } from './pressingDie'
 import { black, mirror, obsidian, panel } from './die'
@@ -10,102 +9,160 @@ import { black, mirror, obsidian, panel } from './die'
 const redBrass=metal.turned(0xb89869)
 const shoe=metal.elastic(0x24272b)
 
-// Recessed cills and deep outer doors. Share the drawing across both
-// dies but let the aft die continue up the quarter, across the front
-// tangency of the rear wheel. Do not emboss a stripe: the traffic coat
-// carries the two depot lines on these enamel faces at 599 and 696 mm.
-function outer(b:Car,s:number,f:Frame,aft:boolean){
-  const {t,mid,fine}=b
-  const z0=aft?-1.013:-.16,z1=aft?-.171:1.004
-  const top0=aft?-1.312:-.16,top1=aft?-.171:1.213
-  const from=(a:number,u:number,k:number)=>a+(u-a)*k
-  const section=(k:number,gap=0)=>{
-    const foot=from(z0,z1,k)
-    const post=from(top0,top1,k)
-    const [,,,edge,h,w,y]=rib(f,post)
-    const toe=.902-.046*Math.pow(foot,4)
-    const base=.914-.029*Math.pow(foot,4)
-    const flank=.925-.009*foot*foot
-    const p=(x:number,y:number,u=0):V=>[s*(x-gap),y,from(foot,post,u)]
-    const below=p(toe-.074,.304)
-    // The aft ceramic reader is let into a true flat on the door,
-    // well below the dark depot stripe. Leading swage dies into the
-    // shoulder under compression at both ends of the long door.
-    const face=aft?.93:.927-.008*foot*foot
-    const high=p(w-.006,y-.009,1)
-    return [
-      below,p(toe,.315),p(base,.335),
-      p(base+.003,.363),p(base-.013,.377),
-      p(base-.015,.419),p(flank-.011,.437),
-      p(face,.467),p(face,.567,.039),
-      p(flank,.59,.093),p(flank+.002,.679,.334),
-      p(edge+.011,h-.023,.975),p(edge+.005,h-.004,1),
-      p(edge-.017,h+.019,1),high,
-    ]
+const chamfer=metal.satin(0x757975), nick=metal.turned(0xc6c7c0)
+const polymer=metal.elastic(0x2a3033)
+type Row=V[]
+
+// Physical edges of the two doors, in metres. Each return has a
+// separately rolled painted edge, 5 mm rebate and a painted receiving
+// wing. Never expose a black full-thickness end plate to oncoming traffic.
+const column=-.169
+function die(s:number,f:Frame,aft:boolean,k:number):Row{
+  const a=aft?k:1-k
+  const v=1-a
+  const foot=column+v*((aft?-1.013:1.004)-column)
+  const post=column+v*((aft?-1.312:1.213)-column)
+  const [,,,edge,h,w,y]=rib(f,post)
+  const p=(x:number,h:number,u=0):V=>[s*x,h,foot+u*(post-foot)]
+  const taper=Math.max(0,Math.min(1,(Math.abs(foot)-.809)/.203))
+  const bowl=taper*taper*(3-2*taper)
+  const toe=.906-.043*bowl-.008*foot*foot
+  const base=.914-.046*bowl-.005*foot*foot
+  const knee=.93-.023*bowl
+  const radius=.926-.006*foot*foot
+  // The rear door is pressed flat across the transit glass. The
+  // forward door has a narrower shoulder and a shallow hollow below.
+  const face=knee-(aft?0:.0035*v)
+  return [
+    p(toe-.063,.304),p(toe,.315),p(base,.335),
+    p(base+.004,.356),p(base-.007,.369),p(base-.011,.402),
+    p(face-.01,.439),p(face,.467),p(face,.567,.039),
+    p(radius-.003*bowl,.59,.093),p(radius+.002-.004*bowl,.679,.334),
+    p(edge+.009,h-.023,.975),p(edge+.005,h-.002,1),
+    p(edge-.013,h+.024,1),p(w+.008,y+.002,1),p(w-.011,y-.004,1),
+  ]
+}
+
+const offset=(rail:Row,s:number,t:number,d:number)=>rail.map(([x,h,z]):V=>[x-s*d,h,z+t])
+function painted(b:Car,s:number,rows:Row[]){
+  press(b,shoe,rows,-s,0,2)
+  press(b,iron,rows,-s,2,4)
+  press(b,b.ink,rows,-s,4,7)
+  press(b,b.ink,rows,-s,7,11)
+  press(b,b.ink,rows,-s,11,13)
+  press(b,b.ink,rows,-s,13,14)
+  press(b,seal,rows,-s,14,15)
+}
+
+function jamb(b:Car,s:number,rail:Row,hand:number,centre=false){
+  const curve=(z:number,d:number)=>offset(rail,s,z*hand,d)
+  const face=(rows:Row[],gum=false)=>{
+    const rings=hand>0?rows:rows.reverse()
+    if(gum)press(b,polymer,rings,-s)
+    else painted(b,s,rings)
   }
-  const course=fine?[0,.027,.114,.315,.509,.684,.871,.961,1]:
-    mid?[0,.057,.276,.622,.938,1]:[0,.502,1]
-  const skin=course.map(k=>section(k))
-  // Beyond a city block merge only the narrow hem and grip channels.
-  if(!mid){
+  // Bend the metal inwards before the edge of the seal. At the B
+  // post the two doors share a single narrow run of rubber.
+  const a=curve(0,0),c=curve(.0021,.0019),e=curve(.0072,.0019),f=curve(.0093,0)
+  face([a,curve(.0015,.00045),c])
+  face([c,curve(.0028,.0033),curve(.0065,.0033),e],true)
+  face([e,curve(.0078,.00045),f])
+  if(centre)return
+  // Return in body colour and run into the wing below the outer skin.
+  // The largest relief is in the hollow below the latch. The top of
+  // the shoulder and the lower toe are both nearly tangent already.
+  const arms=[.014,.018,.026,.025,.024,.022,.041,.043,.038,.035,.031,.024,.018,.016,.014,.015]
+  const run=(k:number,d:number)=>rail.map(([x,h,z],i):V=>
+    [x-s*arms[i]*d,h,z+hand*(.0093+(.061-.015*(i>11?1:0))*k)])
+  face([f,run(.307,.052),run(.592,.276),run(.852,.708),run(1,1)])
+}
+
+function outer(b:Car,s:number,f:Frame,aft:boolean){
+  const levels=b.fine?[0,.032,.086,.166,.299,.51,.691,.827,.914,.974,1]:
+    b.mid?[0,.059,.163,.311,.637,.842,.93,1]:[0,.502,1]
+  const skin=levels.map(k=>die(s,f,aft,k))
+  if(!b.mid){
     const rails=skin.map(row=>[row[0],row[2],row[6],row[8],row[11],row[13],row[14]])
     press(b,iron,rails,-s,0,1)
     press(b,b.ink,rails,-s,1,6)
     return
   }
-  // Hem the metal around the two end flanges. The visible gap stays
-  // black on approach and spans only 11 mm at the execution drawing.
-  const land=[section(0,.049),section(1,.049)]
-  for(const i of [0,1]){
-    const row=skin[i?skin.length-1:0]
-    press(b,seal,i?[row,land[i]]:[land[i],row],-s)
-  }
-  press(b,shoe,skin,-s,0,2)
-  press(b,iron,skin,-s,2,4)
-  press(b,b.ink,skin,-s,4,7)
-  press(b,b.ink,skin,-s,7,11)
-  press(b,b.ink,skin,-s,11,13)
-  press(b,black,skin,-s,13,14)
-  const p=(x:number,y:number,z:number):V=>[s*x,y,z]
-  const z=aft?-.749:.064
-  // Short palm release with a separate spring clevis and a finger
-  // undercut. One visible key lock on the driver's entry.
-  const y=aft?.727:.718
-  const at=(x:number,h:number,v:number)=>p(x,y+h,z+v)
-  const grip=[-.111,-.093,-.068,.061,.091,.112].map((v,i)=>{
-    const d=i===2||i===3?.962:i===1||i===4?.953:.941
-    return [at(.929,-.005,v),at(d-.003,-.007,v),at(d,.006,v),
-      at(d-.005,.015,v),at(.923,.014,v)]
-  })
-  t.beam(black,at(.912,0,-.126),at(.913,0,.129),.058,.053,.012)
-  press(b,fine?alloy:steel,grip,-s)
-  if(aft){
-    // Public identification retains the public route artwork, but the
-    // shallow flush holder terminates as a folded metal edge.
-    plate(b,label.transit,p(.933,.518,-.55),.411,.081,.195,[0,0,-s])
-    t.box(iron,p(.922,.517,-.278),[.034,.087,.084],.011)
-    t.box(obsidian,p(.938,.517,-.277),[.013,.067,.058],.005)
-    if(fine){
-      t.pipe(redBrass,p(.938,.518,-.277),p(.946,.518,-.277),.017,14)
-      t.pipe(black,p(.945,.518,-.277),p(.949,.518,-.277),.011,14)
-    }
-  }
-  if(!fine)return
-  if(!aft&&s<0){
-    t.pipe(steel,at(.919,0,.111),at(.948,0,.111),.011,10)
-    t.pipe(black,at(.947,0,.111),at(.951,0,.111),.006,8)
-  }
-  // Contrasting contact line underneath the gripping edge and a bright
-  // face only on the short end that takes the load of the spring.
-  t.beam(panel,at(.935,-.014,-.068),at(.935,-.014,.068),.007,.022)
-  t.beam(steel,at(.946,.002,-.092),at(.936,.002,-.081),.021,.013)
+  const at=aft?skin.length-1:0
+  skin[at]=offset(skin[at],s,aft?-.00465:.00465,0)
+  if(aft)jamb(b,s,skin[at],1,true)
+  jamb(b,s,aft?skin[0]:skin.at(-1)!,aft?-1:1)
+  painted(b,s,skin)
 }
 
-export function hireSide(b:Car,s:number,f:Frame){
-  const {t,mid,fine}=b
+// Sleeve around an actual aperture. The transit print sits in the
+// throat and touches the rubber undercut on all four sides. The first
+// opaque surface behind the display is now 15.5 mm inside its face.
+function reader(b:Car,s:number){
+  const {t,fine}=b
+  const p=(x:number,z:number,v:number):V=>[s*x,.518+v,-.55+z]
+  const loop=(x:number,w:number,h:number,k:number)=>{
+    const r=[p(x,-w+k,-h),p(x,w-k,-h),p(x,w,-h+k),p(x,w,h-k),
+      p(x,w-k,h),p(x,-w+k,h),p(x,-w,h-k),p(x,-w,-h+k)]
+    r.push(r[0])
+    return r
+  }
+  const groups=[
+    loop(.918,.219,.051,.009),loop(.939,.219,.051,.009),
+    loop(.946,.216,.049,.007),loop(.949,.212,.046,.005),
+    loop(.947,.208,.043,.004),loop(.943,.205,.039,.003),
+  ]
+  press(b,black,groups.slice(0,3),s)
+  press(b,fine?chamfer:iron,groups.slice(2,4),s)
+  press(b,seal,groups.slice(3),s)
+  legend(t,label.transit,p(.9455,0,0),.414,.082,.195,[0,0,-s])
+  // Thumb pad is protected on all sides, including the ticket reader's
+  // leading edge. Bronze trim marks the contact, not an extra lamp.
+  const eye=(x:number)=>p(x,.273,-.001)
+  t.box(iron,eye(.922),[.034,.087,.084],.011)
+  t.box(obsidian,eye(.938),[.013,.067,.058],.005)
+  if(fine){
+    t.pipe(redBrass,eye(.938),eye(.946),.017,14)
+    t.pipe(black,eye(.945),eye(.949),.011,14)
+  }
+}
+
+// Finger clearance behind a bowed satin palm release. Press the recess
+// to a thin perimeter that dies into the metal beneath the handle.
+function handle(b:Car,s:number,aft:boolean){
+  const {t,fine}=b,z=aft?-.749:.064,y=aft?.727:.718
+  const at=(x:number,h:number,v:number):V=>[s*x,y+h,z+v]
+  const ferrule=[[-.12,.007,.927],[-.11,.021,.933],[-.088,.024,.934],
+    [.086,.024,.934],[.11,.021,.933],[.12,.008,.928]].map(([v,h,x])=>
+      [at(.899,-h*.8,v),at(x-.003,-h,v),at(x,-h*.83,v),at(x,h*.731,v),
+       at(x-.003,h*.863,v),at(.899,h*.78,v)])
+  press(b,polymer,ferrule,-s,0,2)
+  press(b,black,ferrule,-s,2,3)
+  press(b,b.ink,ferrule,-s,3,5)
+  const grip=[-.11,-.098,-.079,-.056,.056,.078,.098,.11].map((v,i)=>{
+    const j=Math.min(i,7-i)
+    const d=[.935,.945,.958,.965][j]
+    const x=j<=1?.925:d-.018
+    return [at(x,-.004,v),at(d-.005,-.008,v),at(d,-.004,v),
+      at(d,.006,v),at(d-.006,.011,v),at(x,.008,v),at(x,-.004,v)]
+  })
+  press(b,iron,grip,-s,0,1)
+  press(b,fine?alloy:steel,grip,-s,1,3)
+  press(b,nick,grip,-s,3,4)
+  press(b,iron,grip,-s,4,6)
+  for(const k of [0,7])t.face(grip[k].slice(0,-1),iron,[0,0,k?1:-1])
+  if(!aft&&s<0&&fine){
+    t.pipe(steel,at(.919,0,.089),at(.956,0,.089),.009,10)
+    t.pipe(black,at(.955,0,.089),at(.959,0,.089),.004,8)
+  }
+}
+
+// Two sacrificial stainless shoes at the jacking points. Expose just
+// the lower one to road spray. Small heel cassettes bear directly on
+// the folded sill, clear of the front and rear steer envelopes.
+function footrail(b:Car,s:number){
   const pt=(x:number,y:number,z:number):V=>[s*x,y,z]
-  const sill=(mid?[-1.09,-.995,-.822,-.424,.452,.766,.964,1.074]:[-1.09,-.805,.788,1.072])
-    .map(z=>{
+  const sill=(b.mid?[-1.09,-.995,-.914,-.822,-.653,-.424,.452,.648,.766,.894,.964,1.074]:
+    [-1.09,-.805,.788,1.072]).map(z=>{
       const k=Math.max(0,(Math.abs(z)-.74)/.35)
       const toe=.915-.068*k*k
       const h=.169+.04*k*k
@@ -115,17 +172,40 @@ export function hireSide(b:Car,s:number,f:Frame){
   press(b,shoe,sill,-s,0,2)
   press(b,b.ink,sill,-s,2,5)
   press(b,seal,sill,-s,5,6)
-  for(const aft of [true,false])outer(b,s,f,aft)
-  if(!mid)return
-  t.beam(seal,pt(.923,.346,-.163),pt(.923,.713,-.165),.012,.054)
-  mirror(b,s,pt(.748,.934,.937),.145)
-  if(!fine)return
-  // Stainless service pads at the front and rear jacking stations,
-  // hemmed over the lower seam with a rubbed sacrificial edge.
-  t.beam(iron,pt(.909,.238,-.877),pt(.909,.239,.846),.035,.025,.006)
+  if(!b.mid)return
+  const rib=[[-.927,.885,.203],[-.872,.912,.231],[-.719,.922,.241],
+    [-.582,.924,.243],[.621,.924,.243],[.765,.922,.24],
+    [.833,.914,.232],[.915,.893,.214]].map(([z,x,y])=>[
+      pt(x-.034,y-.012,z),pt(x-.003,y-.016,z),pt(x+.003,y-.008,z),
+      pt(x+.002,y+.008,z),pt(x-.006,y+.012,z),pt(x-.033,y+.009,z),
+    ])
+  press(b,shoe,rib,-s,0,2)
+  press(b,iron,rib,-s,2,3)
+  press(b,chamfer,rib,-s,3,5)
+  if(!b.fine)return
   for(const z of [-.727,.709]){
-    t.beam(steel,pt(.915,.228,z-.087),pt(.915,.228,z+.087),.017,.025,.004)
-    for(const h of [-.058,.058])
-      t.pipe(panel,pt(.92,.228,z+h),pt(.929,.228,z+h),.005,6)
+    const shoe=[-.099,-.09,-.062,.061,.089,.098].map((v,i)=>{
+      const k=i===0||i===5?.006:i===1||i===4?.014:.016
+      return [pt(.892,.231-k,z+v),pt(.924,.226-k,z+v),
+        pt(.931,.23-k,z+v),pt(.929,.23+k,z+v),pt(.904,.232+k,z+v)]
+    })
+    press(b,panel,shoe,-s,0,2)
+    press(b,steel,shoe,-s,2,3)
+    press(b,chamfer,shoe,-s,3,4)
+    for(const h of [-.058,.058]){
+      b.t.pipe(iron,pt(.92,.229,z+h),pt(.934,.229,z+h),.007,8)
+      b.t.pipe(nick,pt(.932,.229,z+h),pt(.935,.229,z+h),.004,6)
+    }
   }
+}
+
+export function hireSide(b:Car,s:number,f:Frame){
+  footrail(b,s)
+  for(const aft of [true,false]){
+    outer(b,s,f,aft)
+    if(!b.mid)continue
+    handle(b,s,aft)
+    if(aft)reader(b,s)
+  }
+  if(b.mid)mirror(b,s,[s*.748,.934,.937],.145)
 }
