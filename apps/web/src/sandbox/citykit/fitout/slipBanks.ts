@@ -1,3 +1,4 @@
+import { glazeRun, tradeStamp, weighPiece } from './kilnSlip'
 import { formedTube, metal } from '../../port/metalwork'
 import type { Site } from '../../urban/fronts/site'
 import { type Coating, Z } from '../../vessel/geometry'
@@ -44,7 +45,7 @@ function station(b: Site, left: number, right: number, cold: boolean) {
   }
   return {...kit, cold, half:(right-left)*.5, lenses, lamp}
 }
-type Bank = ReturnType<typeof station>
+export type Bank = ReturnType<typeof station>
 
 // Warm light falls across the weigh pan and glazing samples. Across the
 // hall cool light picks out parcels under the hatch. Evaluate the long
@@ -119,8 +120,7 @@ function scale(r: Bank) {
   t.pipe(steel,at(x,1.174,.496),at(x,1.305,.496),.085,10)
   t.turn(nickel,at(x,1.281,.496),[[-.023,0],[-.021,.144],[.017,.261],
     [.108,.287],[.117,.276],[.038,.235],[.034,0]],14,vertical)
-  t.loft(clay,[[0,.174,.159,.048],[.104,.211,.121,.065],
-    [.162,.152,.115,.042],[.185,.092,.083,.025]],at(x-.022,1.314,.501),vertical)
+  weighPiece(r,x)
   box(cast,x,1.438,.207,.118,.691,.125)
   t.turn(iron,at(x,1.831,.28),[[-.11,0],[-.074,.211],[-.048,.261],
     [.058,.269],[.078,.243],[.079,0]],18,r.view)
@@ -187,22 +187,17 @@ function hopper(r: Bank) {
 }
 const kilnSlurry=metal.grit(0x80533f)
 
-// Small actual test pieces. A sawn unglazed lower edge survives on each
-// hanging tile. The two brushes and the rib below carry that same slip.
+// A divided rack of trial firings hangs over the trimming batt.
+// Fired specimens retain their unglazed heels and pooled edge.
 function samples(r: Bank) {
   const {box,t,at} = r
-  const x = -2.336
-  box(ash,x,1.971,.116,1.756,.184,.184)
-  t.pipe(iron,at(x-.803,1.985,.211),at(x+.803,1.985,.211),.031,7)
-  const samples:[Coating,number,number][] = [[jade,.23,.326],[tea,.18,.257],
-    [ochre,.246,.413],[clay,.176,.303],[chalk,.251,.381]]
-  for(const [i,[m,w,h]] of samples.entries()) {
-    const a=x+(i-2)*.302, z=.226+(i%2)*.027
-    t.beam(steel,at(a,1.997,.201),at(a,1.851,z),.022,.019)
-    box(biscuit,a,1.887-h*.5,z,w,h,.038)
-    box(m,a,1.886-h*.443,z+.022,w-.013,h*.858,.012)
-    t.pipe(iron,at(a,1.848,z+.012),at(a,1.848,z+.036),.017,6)
-  }
+  const x=-2.336
+  glazeRun(r)
+  box(iron,x,2.115,.129,1.282,.211,.219)
+  box(indigo,x,2.118,.241,1.193,.191,.029)
+  tradeStamp(r,x-.169,2.119,.2555,.742,.132,r.dry?ochre:bone)
+  for(const y of [2.076,2.125,2.174])
+    box(brass,x+.39,y,.256,.252,.019,.021)
   const u=x-.511
   t.turn(tea,at(u,0,.513),[[.958,0],[.969,.098],[1.149,.136],
     [1.204,.128],[1.204,.115],[.988,.081],[.988,0]],10,vertical)
@@ -211,13 +206,6 @@ function samples(r: Bank) {
     t.beam(elm,at(u+s*.018,.975,.51),at(a,1.409,.491),.024,.041)
     t.beam(brass,at(a-.024*s,1.358,.496),at(a+.018*s,1.421,.491),.043,.054)
     t.beam(s>0 ? ash : linen,at(a+.017*s,1.42,.491),at(a+.043*s,1.492,.491),.034,.046)
-  }
-  const z=.477
-  for (const [a,w,d,y,m] of [
-    [-2.163,.756,.486,1.003,ash],[-2.151,.694,.378,1.073,fireclay],
-    [-2.186,.646,.393,1.145,biscuit],[-2.144,.66,.337,1.216,clay],
-  ] as const) {
-    t.loft(m,[[-.042,w/2,d/2,.026],[.035,w/2-.006,d/2-.008,.024]],at(a,y,z),vertical)
   }
   // A hardwood rib and loop tool hang from sprung clips. The wire
   // returns into the handle instead of ending on the tiles.
@@ -411,12 +399,13 @@ function printer(r: Bank) {
   box(moss,a,1.339,.577,.283,.145,.021)
   box(bone,a-.032,1.355,.589,.144,.026,.009)
   box(steel,a,1.232,.579,.191,.036,.031)
-  // Two wall-mounted ticket clips. The counter underneath the row of
-  // out-slips is deliberately left free of loose stock.
+  // One dispatch docket and an interlocked return for sealed toll
+  // tags. The copper station has a folded dust shutter and lateral
+  // extraction across the waybill, below the lamp.
   box(indigo,2.359,1.967,.072,1.921,1.613,.098)
   box(jade,2.34,2.019,.117,1.832,1.381,.034)
   box(iron,2.342,2.477,.144,1.672,.062,.055)
-  for (const [u,h,w] of [[1.867,.46,.485],[2.755,.648,.659]]) {
+  for (const [u,h,w] of (r.dry?[[1.867,.46,.485]]:[[1.867,.46,.485],[2.755,.648,.659]])) {
     box(ash,u,2.431-h*.5,.168,w,h,.081)
     box(bone,u,2.373-h*.434,.211,w-.091,h-.097,.016)
     box(brass,u,2.405,.217,.231,.059,.037)
@@ -434,6 +423,37 @@ function printer(r: Bank) {
         box(soot,u+.084+i*.026,1.998,.219,.008+i*.001,.092,.004)
       box(ash,u+.152,1.927,.22,.153,.016,.009)
     }
+  }
+  if(r.dry){
+    const ux=2.753
+    box(ash,ux,2.142,.276,.991,.717,.311)
+    box(soot,ux,2.284,.429,.957,.316,.053)
+    box(brass,ux-.012,2.114,.44,.932,.046,.102)
+    tradeStamp(r,ux-.017,2.287,.4555,.831,.17,metal.ceramic(0xe6de9e))
+    box(iron,ux,1.955,.438,.891,.279,.104)
+    box(seal,ux-.013,1.975,.488,.789,.134,.042)
+    for(const s of pair){
+      box(nickel,ux+s*.423,1.954,.492,.051,.24,.078)
+      box(rust,ux+s*.42,1.874,.532,.06,.059,.035)
+    }
+    t.pipe(steel,at(ux-.361,1.998,.507),at(ux+.333,1.998,.507),.025,9)
+    box(ash,ux,1.89,.511,.76,.031,.192)
+    box(biscuit,ux-.136,1.916,.567,.184,.025,.308)
+    for(let i=0;i<4;i++){
+      const d=ux-.154+.038*i
+      box(iron,d,1.93,.668,.012,.006,.055)
+    }
+    box(soot,1.861,1.779,.206,.641,.267,.178)
+    for(let i=0;i<5;i++)
+      box(i===0?brass:steel,1.864,1.679+i*.049,.29,.538,.024,.079)
+    // Fold over the back of a single stepped treadle and catch both
+    // ends of the belt on the right-hand case.
+    box(iron,3.229,1.605,.251,.105,.689,.338)
+    t.pipe(brass,at(3.231,1.545,.392),at(3.231,1.545,.513),.047,9)
+    t.turn(elm,at(3.231,1.545,.483),[[0,.139],[0,.172],[.034,.172],
+      [.044,.147],[.03,.139],[0,.139]],15,r.view)
+    for(const s of pair)box(steel,3.231+s*.078,1.545,.496,.149,.031,.023)
+    box(rust,3.351,1.545,.551,.056,.06,.149)
   }
   for (const u of [1.593,3.066]) box(steel,u,2.802,.332,.083,.091,.616)
   lamp(2.323,2.665,.538,1.697,1.405)
