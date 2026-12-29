@@ -42,10 +42,35 @@ function fixture(t, data) {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('Ground', scene)
   const tex = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
-  const wood = finish(createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, [], true))
+  const growing = createDeadwood(root, data, { defines: [], uniforms: [], samplers: [] }, tex, [], true)
+  let wood
+  for (;;) {
+    const previous = scene.meshes.length
+    const r = growing.next()
+    assert.ok(scene.meshes.length - previous <= 1)
+    if (r.done) { wood = r.value; break }
+  }
   t.after(() => { wood.dispose(); scene.dispose(); engine.dispose() })
   return { engine, scene, wood, far: scene.getMeshByName('Distant dead wood') }
 }
+
+test('wet surveys share the sixteen CPU shapes while each owns its GPU buffers and instances', (t) => {
+  const first = fixture(t, marsh(6)), next = fixture(t, marsh(7))
+  const near = scene => scene.meshes.filter(m => m.name.startsWith('Dead wood '))
+  const a = near(first.scene), b = near(next.scene)
+  assert.equal(a.length, 16)
+  assert.equal(b.length, a.length)
+  for (const [i, mesh] of a.entries()) {
+    for (const key of ['position', 'normal', 'uv']) {
+      const left = mesh.getVertexBuffer(key), right = b[i].getVertexBuffer(key)
+      assert.equal(left.getData(), right.getData())
+      assert.notEqual(left.getBuffer(), right.getBuffer())
+    }
+  }
+  first.wood.update({ x: 0, y: 2, z: 0 })
+  assert.ok(first.far.isEnabled())
+  assert.equal(next.far.isEnabled(), false)
+})
 
 test('wet strips reject dry, frozen and deep water, retaining interpolated shorelines', () => {
   const data = marsh(6), { cover } = data.seat

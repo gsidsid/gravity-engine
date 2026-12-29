@@ -78,7 +78,7 @@ test('dedicated lawn and nursery replace only their own floor geometry, preservi
   assert.deepEqual(layers(true, true), [debris])
 })
 
-test('empty woody patches skip tree cards but retain flowers, grasses, ground shade and logs', (t) => {
+test('empty woody patches retain flowers, grasses and ground shade without dry-bed meshes', (t) => {
   const { scene, root, data, source } = fixture(t)
   const texture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
   const common = { defines: [], uniforms: [], samplers: [] }
@@ -90,16 +90,9 @@ test('empty woody patches skip tree cards but retain flowers, grasses, ground sh
   for (const name of ['Sward', 'Grass blades', 'Wildflower colonies']) assert.ok(scene.getMeshByName(name))
   plants.cover.update = () => assert.fail('empty shade must not upload again')
   plants.shade(0, 1, 0)
-  const growing = createDeadwood(root, data, common, texture, [x => x, z => z], false)
-  let previous = scene.meshes.length, count = 0
-  for (;;) {
-    const r = growing.next()
-    const delta = scene.meshes.length - previous
-    assert.ok(delta <= 1)
-    count += delta
-    previous += delta
-    if (r.done) { r.value.dispose(); break }
-  }
-  assert.equal(count, 16)
+  const meshes = scene.meshes.length, materials = scene.materials.length
+  assert.equal(finish(createDeadwood(root, data, common, texture, [x => x, z => z], false)), undefined)
+  assert.equal(scene.meshes.length, meshes)
+  assert.equal(scene.materials.length, materials)
   plants.dispose()
 })

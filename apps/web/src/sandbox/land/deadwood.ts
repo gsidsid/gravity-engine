@@ -361,6 +361,25 @@ function woodSize(at: number[]) {
   return span
 }
 
+// Every survey uses the same sixteen shapes. Keep their immutable CPU data
+// independent of the scene, instance lists and GPU buffers.
+const templates: { shape: VertexData; form: Form }[] = []
+function template(i: number, v: number) {
+  const id = i * variants + v
+  if (templates[id]) return templates[id]
+  const kind = kinds[i]
+  const { at, uv, index, sticks } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
+  const normals: number[] = []
+  VertexData.ComputeNormals(at, index, normals)
+  const shape = new VertexData()
+  shape.positions = Float32Array.from(at)
+  shape.normals = Float32Array.from(normals)
+  shape.uvs = Float32Array.from(uv)
+  shape.indices = index
+  const form = { size: woodSize(at), sticks, trunks: kind === 'log' ? 2 : kind === 'knees' ? sticks.length : 1 }
+  return templates[id] = { shape, form }
+}
+
 /** Keeps the dead wood around the camera. */
 export function* createDeadwood(
   root: TransformNode,
@@ -371,6 +390,20 @@ export function* createDeadwood(
   traced: boolean,
   terrain?: { owner: TransformNode },
 ) {
+  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+  let transfer: Seat | undefined
+  const areas = yield* beds(data, threaded ? (start, stop) => {
+    // The original survey stays under the craft. Copy only wet strips
+    // during setup to avoid a blocking 10 MB clone on the first draw.
+    const seat = data.seat!
+    transfer ??= emptySeat(seat.heights.length)
+    transfer.heights.set(seat.heights.subarray(start, stop), start)
+    transfer.cover.set(seat.cover!.subarray(start * channels, stop * channels), start * channels)
+  } : undefined)
+  const rolling = terrain && !data.port && !data.town && !data.districts?.length && !data.roads?.length
+  let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
+  if (prior && !sameBeds(data, prior.data)) prior = undefined
+  if (!areas.length && !prior) return
   const scene = root.getScene()
   const material = new ShaderMaterial('Dead wood', scene, traced ? lit(shader) : shader, {
     ...common,
@@ -391,38 +424,16 @@ export function* createDeadwood(
     return drawing(mesh)
   }
   const near: ReturnType<typeof drawing>[] = [], formsAt: Form[] = []
-  const threaded = typeof Worker !== 'undefined' && (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
-  let transfer: Seat | undefined
-  const survey = beds(data, threaded ? (start, stop) => {
-    // The original survey stays under the craft. Copy only wet strips
-    // during setup to avoid a blocking 10 MB clone on the first draw.
-    const seat = data.seat!
-    transfer ??= emptySeat(seat.heights.length)
-    transfer.heights.set(seat.heights.subarray(start, stop), start)
-    transfer.cover.set(seat.cover!.subarray(start * channels, stop * channels), start * channels)
-  } : undefined)
-  let strip = survey.next()
   for (const [i, kind] of kinds.entries()) {
     for (let v = 0; v < variants; v++) {
       yield
-      if (!strip.done) strip = survey.next()
-      const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene),
-        shape = new VertexData(),
-        { at, uv, index, sticks } = deadwood(kind, 7919 * (i + 1) + 104729 * v)
-      const normals: number[] = []
-      VertexData.ComputeNormals(at, index, normals)
-      Object.assign(shape, { positions: at, normals, uvs: uv, indices: index })
+      const { shape, form } = template(i, v)
+      const mesh = new Mesh('Dead wood ' + kind + ' ' + v, scene)
       shape.applyToMesh(mesh)
       near.push(build(mesh))
-      formsAt.push({ size: woodSize(at), sticks, trunks: kind === 'log' ? 2 : kind === 'knees' ? sticks.length : 1 })
+      formsAt.push(form)
     }
   }
-  while (!strip.done) { yield; strip = survey.next() }
-  const areas = strip.value
-  const rolling = terrain && !data.port && !data.town && !data.districts?.length && !data.roads?.length
-  let prior = rolling && terrain.owner !== root ? standing.get(terrain.owner) : undefined
-  if (prior && !sameBeds(data, prior.data)) prior = undefined
-  if (!areas.length && !prior) return { material, update() {}, dispose() {} }
   yield
   // A single quad, instanced once for each visible length of wood.
   const flat = new Mesh('Distant dead wood', scene)
