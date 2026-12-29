@@ -9,7 +9,7 @@ import { row } from './rubble.ts'
 // Six texels are the original worker record. The seventh is the address
 // of its painted faces, written by rockCache once a side is ready.
 type Gap = { first: number; count: number }
-type Page = { texture: RawTexture; free: Gap[]; written: number }
+type Page = { texture: RawTexture; free: Gap[]; written: number; retired: Gap[]; frame: number }
 const pages = new WeakMap<Scene, Page[]>()
 const columns = row / 4
 const height = 2048 // 224 KiB at seven RGBA32F texels per row
@@ -24,6 +24,16 @@ function release({ free }: Page, first: number, count: number) {
   else free.splice(i, 0, { first, count })
 }
 
+// Queue writes precede pending draws on the same encoder. Babylon advances
+// frameId after submitting it. Collect on both acquire and retire, since an
+// eviction can be the first activity on a page after a long pause.
+function collect(page: Page, frame: number) {
+  if (frame === page.frame) return
+  for (const old of page.retired) release(page, old.first, old.count)
+  page.retired.length = 0
+  page.frame = frame
+}
+
 export function stoneRows(scene: Scene, stones: Float32Array) {
   const engine = scene.getEngine()
   const count = stones.length / row
@@ -32,11 +42,14 @@ export function stoneRows(scene: Scene, stones: Float32Array) {
   // Best fit. The number of gaps cannot exceed the number of resident
   // tiles plus the number of pages, and neighbours coalesce on release.
   let page: Page | undefined, index = 0
-  for (const t of tables) for (let i = 0; i < t.free.length; ++i) {
-    const size = t.free[i].count
-    if (size >= count && (!page || size < page.free[index].count)) {
-      page = t
-      index = i
+  for (const t of tables) {
+    collect(t, engine.frameId)
+    for (let i = 0; i < t.free.length; ++i) {
+      const size = t.free[i].count
+      if (size >= count && (!page || size < page.free[index].count)) {
+        page = t
+        index = i
+      }
     }
   }
   if (!page) {
@@ -45,7 +58,7 @@ export function stoneRows(scene: Scene, stones: Float32Array) {
       false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT,
       Constants.TEXTURE_CREATIONFLAG_SAMPLED_DATA_ONLY)
     texture.name = 'Stone rows'
-    page = { texture, free: [{ first: 0, count: capacity }], written: 0 }
+    page = { texture, free: [{ first: 0, count: capacity }], written: 0, retired: [], frame: engine.frameId }
     tables.push(page)
   }
   const slot = page.free[index], { first } = slot
@@ -71,9 +84,8 @@ export function stoneRows(scene: Scene, stones: Float32Array) {
     dispose() {
       if (!live) return
       live = false
-      // WebGPU queue writes precede pending draws on the same encoder.
-      // Reuse starts after Babylon has submitted that encoder.
-      engine.onEndFrameObservable.addOnce(() => release(owner, first, count))
+      collect(owner, engine.frameId)
+      owner.retired.push({ first, count })
     },
   }
 }

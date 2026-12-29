@@ -39,6 +39,8 @@ if (process.argv.includes('--gpu')) test('stone streaming reuses bindings withou
     const data = new Float32Array(row * 11).fill(19)
     const old = stoneRows(scene, data)
     mark(old)
+    engine.endFrame()
+    engine.beginFrame()
     draw(old)
     old.dispose()
     old.dispose()
@@ -47,6 +49,15 @@ if (process.argv.includes('--gpu')) test('stone streaming reuses bindings withou
     neighbour.dispose()
     engine.endFrame()
     check(await fx.read(), 0, data, paint)
+    engine.beginFrame()
+    const capacity = old.texture.getSize().height
+    const whole = stoneRows(scene, new Float32Array(capacity * row))
+    if (whole.texture !== old.texture || whole.first !== 0) throw Error('Released ranges did not merge')
+    const spill = stoneRows(scene, data)
+    if (spill.texture === whole.texture) throw Error('Reused a full page')
+    whole.dispose()
+    spill.dispose()
+    engine.endFrame()
 
     // Exercise the flight selector, 6-job dispatch limit, packed mesh creation
     // and actual LRU evictions. Script worker replies, with known float lanes

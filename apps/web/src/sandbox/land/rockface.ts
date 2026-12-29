@@ -32,21 +32,21 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
   })
   // The cache owns the native textures and their single, non-mipped levels.
   // Sampling the sRGB tone view already returns linear-light values.
-  const wrap = (texture: GPUTexture, mode: number) => {
+  const wrap = (texture: GPUTexture) => {
     const internal = engine.wrapWebGPUTexture(texture, false)
     // Babylon wraps an external texture without creating a sampling view.
     const hardware = internal._hardwareTexture as WebGPUHardwareTexture
     hardware.createView()
     internal.format = Constants.TEXTUREFORMAT_RGBA
-    internal.type = texture.format === 'rgba32float' ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE
-    internal.samplingMode = mode
+    internal.type = Constants.TEXTURETYPE_UNSIGNED_BYTE
+    internal.samplingMode = Constants.TEXTURE_BILINEAR_SAMPLINGMODE
     const result = new BaseTexture(scene, internal)
     result.gammaSpace = false
     result.wrapU = result.wrapV = Texture.CLAMP_ADDRESSMODE
     return result
   }
-  const tone = wrap(cache.tone, Constants.TEXTURE_BILINEAR_SAMPLINGMODE),
-    form = wrap(cache.form, Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
+  const tone = wrap(cache.tone),
+    form = wrap(cache.form)
   let last = 0
   const raw = (b: DataBuffer) => b.underlyingResource as GPUBuffer
   return {
