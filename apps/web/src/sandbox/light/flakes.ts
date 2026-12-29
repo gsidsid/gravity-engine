@@ -2,6 +2,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.alpha'
+import { cityWeatherShader, cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { airflowGLSL, airUniforms } from '../particles/airflow'
 import { camera, opening, response } from './glsl'
 import { lampLimit } from './lamps'
@@ -48,6 +49,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 ` +
+  cityWeatherShader +
   airflowGLSL +
   opening +
   String.raw`
@@ -91,6 +93,7 @@ void main(){
   }
   vec3 p=mod(w-at[shell]+.5*cube,cube)-.5*cube;
   vec3 eye=observer[3].xyz;
+  bool onRoad=false;
   if(mapped>.5){
     vec3 site=(toSite*vec4(eye+p,1.)).xyz;
     vec2 uv=(site.xz-plan.xy)/plan.zw;
@@ -101,11 +104,24 @@ void main(){
       if(low){
         // Most grains travel within a hand's breadth of the ground.
         float hop=.03-.22*log(max(.004,seat.y))*(.4+other);
+        onRoad=true;
         p.y+=top+hop*(.6+.4*sin(seconds*whole(2.+3.*other,6.2831853)+other*50.))-site.y;
       }else if(top>site.y+.3)return;
     }
   }
   p=airAside(eye+p)-eye;
+  if(localCeiling.w>0.){
+    // Wind-carried grit has a bed. Without a surveyed surface, do not
+    // turn sand or tyre spray into a second full-height blizzard.
+    vec2 street=streetWeather(eye+p);
+    if(low&&!onRoad){
+      if(street.y < -1.4 || street.y > 9.)return;
+      float rise=.031-.143*log(max(.003,seat.y))*(.5+other);
+      p.y+=rise*(.64+.36*sin(seconds*whole(2.+3.*other,6.2831853)+other*50.))-street.y;
+      street=streetWeather(eye+p);
+    }
+    if(street.x<dice(s+23u))return;
+  }
   float d=length(p);
   if(d<max(.8,cabin)||d>.5*cube)return;
   vec4 air=airAt(eye+p);
@@ -189,7 +205,7 @@ export class Flakes {
         attributes: [],
         uniformsNames: [
           'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
-          'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
+          'loose', 'plan', ...cityWeatherUniforms, 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
           'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
         ],
         uniformBuffersNames: [],

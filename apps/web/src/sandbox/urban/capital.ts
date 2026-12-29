@@ -283,6 +283,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       for(const model of distantModels)model?.clear()
       lower.clear()
     }
+    column.canopy.begin(eye)
     freight.begin()
     streetLife.begin()
     parking.begin()
@@ -319,6 +320,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(previous[i]===2)horizonBase.set(i,false)
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
+        if (distance<132) column.canopy.pavement(distance,x,y,z,c,s,u,v)
         deck(i,use,distance,eye)
         if(use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
@@ -342,6 +344,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
             const dx=Math.max(0,Math.abs(stakes[p+3]*a-stakes[p+4]*b)-u)
             const dz=Math.max(0,Math.abs(stakes[p+4]*a+stakes[p+3]*b)-v)
             const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
+            if(dist<110 && type>=90*4 && type<102*4)
+              column.canopy.address(dist,type,stakes[p],stakes[p+1],stakes[p+2],stakes[p+3],stakes[p+4],u,v)
             if(dist<Math.min(954,396+2.4*h)&&near(j,dist,ward))continue
             // Even the resident shell contains the complete display stages.
             // Use their ordinary fleet while both new walls are in flight.

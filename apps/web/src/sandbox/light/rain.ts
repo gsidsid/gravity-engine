@@ -1,3 +1,4 @@
+import { cityWeatherShader } from '../citykit/glazing/rainShadow'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { restless } from './motion'
@@ -196,6 +197,7 @@ export const soakShader =
 layout(location=1) out vec4 outBase;
 layout(location=2) out vec4 outMeta;` +
   camera +
+  cityWeatherShader +
   shelter +
   snowNoise +
   snowRead +
@@ -567,6 +569,11 @@ void main(){
     shade*=smoothstep(.05,.5,open_);
   }
   float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
+  // A dry bay stays dry even when the berth atlas has ended. Do not
+  // extrapolate one flat level to another in a stack of streets.
+  vec2 ward=(!ship&&distanceM<124.)?streetWeather(P):vec2(1.,-2000.);
+  ward.x=mix(ward.x,1.,smoothstep(72.,124.,distanceM));
+  reach*=ward.x;
   float wetness=ship?chill.z:fall.x;
   // The wash keeps a ragged band above the water wet, whatever the weather.
   float above=P.y+fallen(P)-tide.x;
@@ -673,7 +680,7 @@ void main(){
 
   Snow o;o.cover=0.;o.sun=1.;o.ao=1.;o.deep=0.;o.crust=0.;o.n=g;o.at=at.xz;
   float share=ship?chill.y/max(fall.z,.001):max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
-  share*=shade;
+  share*=shade*ward.x;
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
     bool groundOnly=(sheet==0||(below||vague)&&!low)&&!ship;

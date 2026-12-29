@@ -1,5 +1,6 @@
 import { frameBudget } from '../optics/budget'
 import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
+import { cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { activeColumn } from '../citykit/glazing/air'
 import { RADIUS } from '../simulation/body'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -198,6 +199,7 @@ export class Pipeline {
   private readonly jitter = [0, 0]
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
+  private readonly toWard = Matrix.Identity()
   private readonly toSite = Matrix.Identity()
   /** World to solid coordinates. Shared by ray queries and their moving actors. */
   readonly toSolids = Matrix.Identity()
@@ -272,7 +274,7 @@ export class Pipeline {
       soak: stage(
         'rain on surfaces',
         soakShader,
-        [...eye, 'full', ...above, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
+        [...eye, 'full', ...above, ...cityWeatherUniforms, 'tide', 'toShip', 'toCoat', 'stream', 'ice', 'chill', 'yard', 'portShare', 'liquid', 'sunward', 'most', 'shipSheet', 'coatSheet', 'nearTiles', 'wideTiles', 'deposit', 'snowWind', 'snowShare', 'detailGrain', 'weatherTiles'],
         ['depthMap', 'surfaceNormal', 'surfaceBase', 'surfaceMeta', 'roof', 'nearHeights', 'nearBed', 'wideHeights', 'wideBed', 'shipHeights', 'shipBed', 'coatHeights', 'coatBed', 'snowGrain', 'frostFern'],
         weatherVertex,
       ),
@@ -771,7 +773,23 @@ export class Pipeline {
     const t = this.targets!
     return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
   }
+  /** The city chart has its own centre and a pre-curvature elevation.
+   * Do not use the port origin or yesterday's roof map across a flight. */
+  private bindShelter(effect: Effect) {
+    const ward = activeColumn(this.scene)
+    const region = ward?.canopy
+    if (!ward || !region || !(region.roofs + region.streets)) {
+      effect.setFloat4('localCeiling', 0, 0, 0, 0)
+      return
+    }
+    ward.root.computeWorldMatrix().invertToRef(this.toWard)
+    effect.setMatrix('localMap', this.toWard)
+    effect.setFloat4('localCeiling', region.roofs, region.streets, .5 / RADIUS, ward.amount)
+    effect.setFloatArray4('localSection', region.rows)
+  }
+
   private weather(effect: Effect) {
+    this.bindShelter(effect)
     const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
     effect.setMatrix('toSite', this.toSite)
     effect.setFloat4('plan', ...plan)
@@ -1434,6 +1452,7 @@ export class Pipeline {
       effect.setFloat('shutter', 1 / 110)
       effect.setFloat('exposure', this.exposure)
       effect.setFloat('cabin', frame.cabin)
+      this.bindShelter(effect)
       effect.setFloat('mapped', this.roof && frame.site ? 1 : 0)
       effect.setFloat4('plan', ...plan)
       effect.setVector3('sunward', frame.sunward)
