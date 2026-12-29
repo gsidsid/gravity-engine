@@ -226,6 +226,9 @@ export function createLand(
   let inset = 0
   let contactShare = 0
   const aperture = new Vector4()
+  // The lit ocean has the full survey, even when its wide outer strips
+  // have given way to a settled, finer grid. Share the live footprint.
+  const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
   const charted = lawned(scene, geometry.climate, data.theme)
   const around = homes(data.place, data.at ?? [0, 0])
   const stations = Array.from(
@@ -428,6 +431,7 @@ export function createLand(
     fit()
     if (fine && share !== undefined) {
       contactShare = share
+      if (contactBand) contactBand.w = share
       contact.setFloat('contactShare', contactShare)
     }
   }
@@ -448,15 +452,16 @@ export function createLand(
     const { east, south } = high
     let start = 0
     if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
-      // The ocean keeps a separate full-size contact survey. Leave its
-      // shoreline alone unless both surfaces clear the dry-shelf margin.
-      const dry = data.sea === undefined || patch.getBoundingInfo().boundingBox.minimum.y > data.sea + 40
-      if (dry) start = contactInset(high, tiles.finestVisible)
-      if (start && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
+      // Without the live depth path, retain the dry-shelf guard.
+      if (contactBand || data.sea === undefined || patch.getBoundingInfo().boundingBox.minimum.y > data.sea + 40)
+        start = contactInset(high, tiles.finestVisible)
+      if (start && !contactBand && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
     }
     if (!moved && start === inset) return
     inset = start
     const end = east.length - 1 - start
+    const width = east[east.length - 1] - east[0]
+    contactBand?.set(east[0], south[0], high.nested ? width / (east[end] - east[start]) : 0, contactShare)
     if (ledger) {
       limits = [east[start], south[start], east[end], south[end]]
       ledger.placeWater(east[start], south[start])
@@ -473,6 +478,7 @@ export function createLand(
       spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
+      contactBand?.setAll(0)
       growth?.place()
       patch.setEnabled(false)
       aperture.setAll(0)
@@ -521,6 +527,7 @@ export function createLand(
     const clearance = -root.position.y - ground
     const weight = 1 - smooth((clearance - 22) / (185 - 22))
     contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
+    if (contactBand) contactBand.w = contactShare
     contact.setFloat('contactShare', contactShare)
   }
   // Refined patches feather into the resident triangles along their
@@ -738,7 +745,7 @@ export function createLand(
       data.sea !== undefined && !data.port && !data.town && !dug?.length
       ? {
           root, level: data.sea, below: tiles.below, showing: tiles.showing,
-          bottom: tiles.bottom, offshore: tiles.offshore,
+          bottom: tiles.bottom, offshore: tiles.offshore, contactBand,
           // A replacement survey can reach the water before this grid
           // has its supporting tiles. Only the currently laid grid counts.
           showingDetail: (mesh: Mesh, survey: LandDetail) =>

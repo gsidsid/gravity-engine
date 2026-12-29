@@ -401,6 +401,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'mirrorAmount',
         'shelfBox',
         'shallowsBox',
+        ...(rays ? ['contactBand'] : []),
         'shoreOrigin',
         'hullAxis',
         ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'detailGrain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
@@ -425,6 +426,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const spray = createSpray(scene, root)
   const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
   const coast = bathymetry(scene, water)
+  const noBand = new Vector4()
+  if (rays) water.setVector4('contactBand', noBand)
   const shoreOrigin = new Vector2()
   const bands = rays ? undefined : spectrumPair(scene, water)
   const winds = rays ? windSea(scene, water, sea) : undefined
@@ -610,10 +613,10 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       dry()
     },
     /** Heights of the ground tiles that are drawn, from `land/footings.ts`. */
-    setGround(heights: BaseTexture, higher?: typeof above, seabed?: Seabed) {
+    setGround(heights: BaseTexture, higher?: typeof above, seabed?: Seabed & { contactBand?: Vector4 }) {
       above = higher
       cover?.bind(seabed)
-      if (rays) water.setTexture('terrain', heights)
+      if (rays) water.setTexture('terrain', heights).setVector4('contactBand', seabed?.contactBand ?? noBand)
     },
     setSeabed(base: (Elevations & { fire?: Fire }) | undefined, mean: number, detail = false, place?: Place) {
       coast.set(base, mean, detail)
