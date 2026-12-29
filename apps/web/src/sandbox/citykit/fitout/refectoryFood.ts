@@ -1,8 +1,8 @@
-import { type Coating, Z } from '../../vessel/geometry'
+import type { Coating } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { pair, seal } from '../tenants/workbench'
 import { cuisine, kitchen } from '../merchants/diningKitchen'
-import { ash, brass, chalk, clay, coal, elm, flax, jade, nickel, olive,
+import { ash, brass, chalk, clay, coal, elm, flax, nickel,
   pendant, rust, steel, table, tea, vertical, wine } from '../merchants/diningRoom'
 import { settle } from '../merchants/diningSeams'
 import { stations } from '../merchants/diningStations'
@@ -13,44 +13,16 @@ import { service } from './refectoryTrades'
 import { scullery, passShelf } from './hotplateWash'
 import { coldEnd, sideScreens } from './hotplateWing'
 import { hearthLine } from './galleyRange'
+import { crossing, intake } from './ennPanels'
+import { twoTop, windowSettle } from './ennSeats'
 import { windowRail, nook } from './galleyTables'
 
 const apricot=metal.ceramic(0xd89756),cream=metal.grit(0xd6bb88),crust=metal.grit(0x9a5429)
 const espresso=metal.grit(0x49352b), obsidian=metal.ceramic(0x294544)
 
-// A panel of hand-inlaid veneers, cut as continuous striations. Foreground
-// grain, sun and far ridge sit in three separate rebates. Frost gets the
-// lower fjord horizon, Copper the terraced pans and Range the high divide.
 function relief(r:Room,x:number,w:number){
-  const {t,box,at,ice,dry,bead}=r
-  box(ash,x,1.727,.135,w,1.808,.081)
-  box(obsidian,x,1.712,.179,w-.117,1.669,.029)
-  const moon=x+(dry?.219:ice?-.17:.147)*w
-  t.pipe(ice?chalk:dry?apricot:brass,at(moon,2.076,.179),at(moon,2.076,.201),.244,19)
-  const cut=ice?[.21,.65,.89,.37,.22,.31,.12,.33,.209,.711,.76]:
-    dry?[.62,.74,.69,.371,.213,.29,.45,.533,.41,.33,.198]:
-      [.292,.521,.44,.962,.818,.423,.341,.636,.842,.389,.24]
-  const u=(i:number)=>x+(i/30-.5)*(w-.151)
-  for(let j=0;j<3;j++){
-    const lip=.203+j*.011,y=1.208-j*.148
-    const height=(i:number)=>{
-      const k=Math.floor(i/3)+3*j,v=i%3/3
-      const profile=cut[k%cut.length]*(1-v)+v*cut[(k+1)%cut.length]
-      return y+profile*(j===0?.925:j===1?.615:.269)+.041*Math.sin(i*7.71+j*3.37)
-    }
-    const m=j===2?(dry?espresso:slate):j===1?(ice?jade:dry?rust:olive):ice?chalk:dry?flax:plaster
-    for(let i=0;i<30;i++){
-      const p=at(u(i),height(i),lip),q=at(u(i+1),height(i+1),lip)
-      t.face([p,q,at(u(i+1),.916,lip),at(u(i),.916,lip)],m,Z)
-      t.face([at(u(i),height(i),.184),at(u(i+1),height(i+1),.184),q,p],bead,[0,1,0])
-    }
-  }
-  for(const [j,h] of [.157,.174,.251,.137,.264,.211,.456,.148,.208,.156,.112,.284,.211,.083].entries()){
-    const a=x-.281*w+.183*j
-    box(j%3?espresso:ash,a,1.046+h*.5,.232,.171,h,.097)
-    if(h>.212)box(brass,a-.031,1.017+h,.287,.036,.052,.023)
-  }
-  box(bead,x,.915,.209,w-.119,.048,.072)
+  const {box}=r
+  crossing(r,x,w)
   box(gun,x,2.624,.277,w+.042,.104,.378)
   box(opal,x,2.566,.385,w-.238,.031,.081)
   r.light(x,2.551,.453,w*.484,.887)
@@ -158,7 +130,8 @@ function pantryBar(r:Room,x:number,z:number,w:number){
     }
     box(brass,x,.156,z+.334,w-.19,.031,.049)
     r.wear(x,.167,z+.3585,w-.33,.018,13,11)
-  }else box(wall,x,.447,z+.322,w-.271,.537,.056)
+  }else if(r.name==='DINING')intake(r,x,z,w)
+  else box(wall,x,.447,z+.322,w-.271,.537,.056)
   box(opal,x,.852,z+.337,w-.295,.031,.041)
   const end=x+w*.327
   box(gun,end,1.093,z-.031,.288,.186,.176)
@@ -204,12 +177,14 @@ export function pantry(r:Room){
   }
   const seat=(x:number,z:number,code:number,styleNo:number,padded=false)=>{
     if(home)nook(r,x,z)
+    else if(dinner)twoTop(r,x,z,code)
     else table(r,x,2.326,z,styleNo,code,padded)
     pendant(b,x,1.997,z-.064,soffit,styleNo)
     r.light(x,1.941,z-.034,.994,1.349)
   }
   const lounge=(x:number,z:number,styleNo:number)=>{
-    settle(b,x,2.594,z,styleNo,r.b.id+2,styleNo===0?'tea':styleNo===1?'coffee':'bistro')
+    if(dinner)windowSettle(r,x,z)
+    else settle(b,x,2.594,z,styleNo,r.b.id+2,styleNo===0?'tea':styleNo===1?'coffee':'bistro')
     pendant(b,x,2.06,z-.77,soffit,styleNo)
     r.light(x,2.004,z-.773,1.137,1.22)
   }
