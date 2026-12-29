@@ -5,6 +5,7 @@ import { fixtureLight } from '../merchants/fixtureLight'
 import { indoors } from '../merchants/shelter'
 import { bench, hands, nickel, steel, brass, iron, gun, seal, oxide, shell } from './supportsKit'
 import { courtService } from './courtService'
+import { returnPlan, washShadow } from './passReturn'
 import { courtDispatch } from './courtDispatch'
 
 type Light={x:number,y:number,z:number,w:number,power:number}
@@ -73,6 +74,7 @@ function exposure(r:Bay,first:number){
   const {b,lights,cold,origin}=r
   const {pos,norm,finish}=b.t.content()
   const gain=fixtureLight(b.g,first)
+  const wash=cold?undefined:returnPlan(b)
   for(let i=first,k=3*i;k<pos.length;i++,k+=3){
     if(finish[2*i+1]===70)continue
     let flux=0
@@ -86,7 +88,8 @@ function exposure(r:Bay,first:number){
       const dark=pos[k+1]<(cold?.978:.95)
       const direct=(dark?.054:1)*Math.max(0,dot)/Math.sqrt(.074+dist+v*v)
       const bounce=.082+.104*Math.max(0,norm[k+2])
-      flux+=p.power*(direct+bounce)/((.813+.216*v*v)*(1+1.221*dist+.204*dist*dist))
+      const visible=wash&&p.x<0?washShadow(wash,pos[k]-origin,pos[k+1],pos[k+2],x,v,d):1
+      flux+=p.power*(direct*visible+bounce)/((.813+.216*v*v)*(1+1.221*dist+.204*dist*dist))
     }
     gain[i-first]=(cold?1:-1)*Math.min(115,Math.round(142*flux/(.862+.423*flux)))
   }

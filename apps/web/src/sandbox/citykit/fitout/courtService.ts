@@ -1,5 +1,6 @@
 import { metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
+import { washReturn, extractor, rinseCenter } from './passReturn'
 import { hotCounter } from './passCounter'
 import { hands, brass, nickel, seal, steel, oxide, gun, iron } from './supportsKit'
 import type { Bay } from './courtBay'
@@ -47,15 +48,14 @@ function canopy(r:Bay){
 // a splash baffle and a raised shutter in two insulated guides.
 function scullery(r:Bay){
   const {box,t,at,b}=r
-  const x=-3.63
+  const x=rinseCenter
   box(gun,-2.99,.724,-.482,6.172,.574,1.051)
   box(iron,-3.044,.936,-.413,6.152,.095,1.299)
   box(steel,-3.131,.99,-.387,5.934,.073,1.369)
   box(b.dry?oxide:gun,-3.039,2.663,-.486,6.134,1.248,1.234)
   box(b.dry?brass:steel,-3.215,2.106,.115,5.693,.121,.104)
   box(seal,x,2.589,.113,3.356,.612,.083)
-  for(let j=0;j<(b.dry?6:4);j++)
-    box(b.ice?nickel:steel,x,2.339+j*(b.dry?.094:.153),.152,3.188,.057,.067)
+  extractor(r,x)
   for(const s of hands){
     const u=x+s*1.614
     box(steel,u,1.517,-.387,.201,1.182,1.14)
@@ -63,24 +63,7 @@ function scullery(r:Bay){
     box(gun,u+s*(s<0?.434:.707),1.507,-.412,s<0?.741:1.282,1.203,1.037)
   }
   box(seal,x,1.058,-.403,2.863,.082,1.343)
-  for(let i=0;i<8;i++){
-    const z=.166-i*.153
-    box(i%3?steel:nickel,x,1.097,z,2.723,.067,.094)
-  }
-  for(const s of hands)box(iron,x+s*1.417,1.12,-.376,.103,.171,1.311)
-  // A split splash curtain seals the tunnel under the sliding gate.
-  // The centre strips have a shorter hem to pass a loaded tray.
-  box(iron,x,1.566,-1.074,2.837,.991,.113)
-  for(let i=0;i<9;i++){
-    const a=x-1.406+i*.312
-    const y=i>1&&i<7?1.324+.017*(i%3):1.157
-    const z=-.933-.012*(i%2)
-    t.face([at(a,2.014,-1.034),at(a+.296,2.014,-1.034),
-      at(a+.296,y,z),at(a,y,z)],i%3?seal:gun,Z)
-  }
-  box(gun,x-.37,1.155,-.376,.758,.076,.491)
-  box(steel,x-.374,1.195,-.392,.721,.025,.423)
-  box(brass,x-.593,1.224,-.381,.077,.051,.363)
+  washReturn(r)
   // Separated from the clean counter by a raised tile bulkhead and
   // a long damper arm. The rail keeps dish carts off the kick plate.
   box(walnut,-.594,1.803,-.452,1.322,2.733,1.19)
