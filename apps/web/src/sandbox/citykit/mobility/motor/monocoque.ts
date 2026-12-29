@@ -160,6 +160,27 @@ function span(b:Car,f:Frame,s:number,lo:number,hi:number,first:boolean,last:bool
   }
 }
 
+// The axle spine stops below the top of the wheel arch. A return
+// pressed into that spine closes the uncovered crescent behind the
+// steering envelope. Share the real chord endpoints with the liner,
+// so the fit holds on the wide draw as well as the close-up shell.
+function wellBack(b:Car,s:number,radius:number,wall:number,height:number){
+  const n=b.fine?32:b.mid?16:10
+  for(const axle of b.axles){
+    const rim=(i:number):V=>{
+      const turn=Math.PI*i/n
+      return [s*wall,b.r+radius*Math.sin(turn),axle-radius*Math.cos(turn)]
+    }
+    const back:V=[s*(wall-.044),height-.117,axle]
+    let a=rim(0)
+    for(let j=1;j<=n;j++){
+      const c=rim(j)
+      if(Math.max(a[1],c[1])>height-.033)b.t.face([a,c,back],rubber,[s,0,0])
+      a=c
+    }
+  }
+}
+
 export function monocoque(b:Car,f:Frame) {
   const {t,sill,axles,model}=b
   const [rear,front]=axles
@@ -179,6 +200,7 @@ export function monocoque(b:Car,f:Frame) {
       wing(b,f,s,front)
       span(b,f,s,front+k,end,false,true)
     }
+    if(model===0||model===4)wellBack(b,s,f.arch,wall,height)
     // Rails key into the axles and end impact cassettes. Their narrow
     // section leaves real daylight under the rockers and corner shields.
     t.box(black,[s*wall*.692,bottom+.067,0],[.157,.117,end-start+.114],b.mid?.027:0)

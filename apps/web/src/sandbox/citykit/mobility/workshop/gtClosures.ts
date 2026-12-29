@@ -1,10 +1,11 @@
 import { type V, add } from '../../../vessel/geometry'
+import { metal } from '../../../port/metalwork'
 import { type Car, iron, seal, steel, alloy } from '../../../urban/fleet/schedule'
 import { press } from '../motor/pressingDie'
 import { mix, black } from '../motor/die'
 import { flint, fog, orbit } from './marqueShell'
 import { nickel, signal } from './shop'
-import { ease, lerp } from './gtPlan'
+import { atZ, tangent, spring, lerp } from './gtPlan'
 import type { Seat } from './gtJoint'
 
 // Folded mirror foot, hydroformed cap and a recessed rear optic. Its
@@ -75,26 +76,46 @@ function handle(b:Car,q:number,fit:Seat){
   }
 }
 
-// A slim air extractor just aft of the front wheel. A polished leading
-// edge catches light, then rolls away before it reaches the moving door.
+// The opening follows the die both over the 26 mm draw and around
+// its trailing return. One narrow turned leading edge, exposed steel
+// on the lip and three swept, closed airfoils in the dark exit.
+const duct=metal.elastic(0x090d11)
+const vane=metal.satin(0x444e53)
 function gill(b:Car,q:number,fit:Seat){
-  const n=b.fine?12:6
-  const rows:V[][]=[]
-  for(let i=0;i<=n;i++){
-    const u=i/n,w=ease(u*7)*ease((1-u)*6)
-    const z=.981+.027*u-.021*Math.sin(u*Math.PI)
-    const h=.35+u*.223
-    const at=(r:number,d:number)=>fit(z+r*(.009+w*.039),h,d)
-    rows.push([at(-1,-.009),at(-.93,.006),at(.379,.006),at(.451,.012),
-      at(.622,.014),at(1,-.005)])
-  }
-  press(b,black,rows,q,0,2)
-  press(b,flint,rows,q,2,3)
-  press(b,steel,rows,q,3,4)
-  press(b,b.ink,rows,q,4,5)
-  if(b.fine)for(let i=2;i<n-1;i+=2){
-    const [a,c,d]=rows[i]
-    b.t.beam(iron,mix(a,c,.57),add(d,[q*.002,.009,0]),.0035,.006)
+  const rise=tangent(atZ(1.004))-spring
+  const cuts=b.fine?[
+    [.011,.986,1.032],[.089,.961,1.049],[.18,.951,1.058],
+    [.327,.954,1.064],[.494,.965,1.069],[.594,.976,1.065],
+    [.659,.984,1.052],[.685,.991,1.036],
+  ]:[
+    [.011,.986,1.032],[.167,.952,1.057],[.357,.954,1.064],
+    [.49,.966,1.068],[.59,.978,1.063],[.68,.991,1.036],
+  ]
+  const rows=cuts.map(([u,a,c],i)=>{
+    const h=spring+rise*u,end=i===0||i===cuts.length-1
+    const at=(z:number,d:number)=>fit(z,h,end?-.006:d)
+    return [at(a-.005,-.006),at(a,.004),at(1.004,.004),
+      at(c-.018,.004),at(c-.011,.013),at(c-.006,.0145),
+      at(c+.002,.009),at(c+.011,-.006)]
+  })
+  press(b,black,rows,q,0,1)
+  press(b,duct,rows,q,1,3)
+  press(b,flint,rows,q,3,4)
+  press(b,steel,rows,q,4,5)
+  press(b,b.ink,rows,q,5,7)
+
+  for(const [h,z] of (b.fine?[[.401,.958],[.459,.956],[.524,.965]]:[[.422,.957],[.504,.963]])){
+    const blade=[z,1.004,1.052].map((v,i)=>{
+      // Both roots disappear into the offset wall. The two turned
+      // edges leave a thin catchlight even in the showroom shade.
+      const y=h+(v-z)*.196,depth=i===1?.021:i?.013:.007
+      return [fit(v,y-.009,-.005),fit(v,y,depth-.002),
+        fit(v,y+.0035,depth),fit(v,y+.008,-.005)]
+    })
+    press(b,black,blade,-q,0,1)
+    press(b,flint,blade,-q,1,2)
+    press(b,vane,blade,-q,2,3)
+    for(const i of [0,2])b.t.face(blade[i],iron,[0,0,i?1:-1])
   }
 }
 
