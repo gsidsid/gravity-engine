@@ -10,6 +10,7 @@ import { course } from '../../citykit/fabric/boundary'
 import { parapet } from '../../citykit/fabric/cap'
 import { rooftop } from './rooftops'
 import { publicCourt } from '../../citykit/fabric/court'
+import { avenueTerrace } from '../../citykit/fitout/avenueTerrace'
 import { tile } from '../../port/kit'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import { type Drawing, corner, roofline } from './drawing'
@@ -161,6 +162,7 @@ export function court(site: Drawing, u: number, front: number, rear: number) {
   for (let i = 0; i <= n; i++) {
     t.box(hot ? lining : site.concrete, [x * ((2 * i) / n - 1), 6.736, z], [0.181, 0.797, 0.174])
   }
+  if (near && hot && site.lease.name === 'Havel') avenueTerrace(site, x, z, 2*x/n)
   const floor: Wing = [-u, u, rear, front, 0, 6, 'hall']
   const plot = clear(site, floor, 0, 6, 4.747)
   if (plot) publicCourt(site, fabrication(site, plot, 6))

@@ -3,6 +3,7 @@ import { tile } from '../../port/kit'
 import { X, Y, Z } from '../../vessel/geometry'
 import { bench, brass, felt, gun, hands, iron, nickel, seal, steel } from './supportsKit.ts'
 import { type Wing as Beam, relief } from './traversePorchWing.ts'
+import { aisleWorks } from './avenueService.ts'
 
 // Join the seats built by arcade(). The inner and outer saddles have
 // different setbacks, but share a single transverse girder. Its driving
@@ -63,6 +64,7 @@ export function passageBeam(b:Site,s:number){
     else if(dry)sunbox(job,q,i)
     else trough(job,q,i)
   }
+  if(fine&&b.id===4&&s<0&&!ice)aisleWorks(job,.5*length)
 }
 
 // The loading lane is in the return of the same building. The drip

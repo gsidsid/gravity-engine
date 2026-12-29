@@ -1,6 +1,7 @@
 import { tile } from '../../port/kit'
 import { horizonWeir } from '../../citykit/fitout/horizonWeir'
 import { horizonExchange } from '../../citykit/fitout/horizonExchange'
+import { avenueRiser } from '../../citykit/fitout/avenueRiser'
 import { type Coating, type V } from '../../vessel/geometry'
 import { type Wall, plane, level, left, down, signs, Z, X, Y, zinc, oak } from './district'
 
@@ -35,7 +36,9 @@ function opening(e: Wall) {
   t.face(plane(-w, w, sill, low, 0), belt, Z)
   t.face(plane(-w, w, high, top, 0), main, Z)
   t.face(plane(-w, a, low, high, 0), main, Z)
-  t.face(plane(c, w, low, high, 0), b.bridge ? p.flank : main, Z)
+  if (d.fine && d.dry && d.role === 0 && d.edition === 1 && b.index === 1 && e.main)
+    avenueRiser(e,c,low,high)
+  else t.face(plane(c, w, low, high, 0), b.bridge ? p.flank : main, Z)
   t.face(level(a, c, low, z, 0), d.deck, Y)
   t.face(level(a, c, high, z, 0), d.iron, down)
   const cheek = (x: number, h: number, k: number): V[] => [
