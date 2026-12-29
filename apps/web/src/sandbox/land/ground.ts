@@ -355,7 +355,7 @@ void main(){
   Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(NO_GROUND_SNOW)
   const float packedSnow=0.;
 #else
   float packedSnow=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
@@ -599,7 +599,7 @@ void main(){
   // and on the side that sees little sun. Crests are blown bare and steep
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(NO_GROUND_SNOW)
   const float supply=0.;
 #else
   float supply=dry.z;
