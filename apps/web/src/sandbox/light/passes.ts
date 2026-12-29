@@ -34,13 +34,9 @@ uniform mat4 siteBefore,shipBefore;
 vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
 `
 
-// The mirror and its guide belong to the same pixel in a 2x2 square.
-// Looking up the material on a fixed diagonal misses thin shores on turns 2 and 3.
+// Current corner in full pixels, previous projection shift in guide pixels.
 const pathPixel = String.raw`
-ivec2 pathOffset(float sequence){
-  int k=int(mod(sequence,4.));
-  return k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
-}
+uniform vec4 pathGrid;
 `
 
 export const traceShader =
@@ -161,7 +157,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
-  ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathGrid.xy),ivec2(full)-1);
   traceStatic=roots.x>=0.&&commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
@@ -199,7 +195,7 @@ void main(){
     vec4 c=before(P,aboard(code));
     ivec2 size=textureSize(guidePast,0);
     vec2 past=c.w>0.?c.xy/c.w*.5+.5:vec2(0.);
-    ivec2 t=ivec2(floor(clamp(past,0.,1.)*vec2(size)));
+    ivec2 t=ivec2(floor(clamp(past,0.,1.)*vec2(size)+pathGrid.zw));
     if(c.w>0.&&t.x>0&&t.y>0&&t.x<size.x-1&&t.y<size.y-1){
       vec4 old=texelFetch(guidePast,t,0);
       rest=old.z!=0.&&(old.z<0.)==aboard(code)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
@@ -252,7 +248,7 @@ layout(location=2) out vec4 guide;` +
   String.raw`
 uniform sampler2D bounceNow,mirrorNow,guideNow,bouncePast,mirrorPast,guidePast,surfaceBase;
 uniform vec2 full;
-uniform float frame,reset,moving;
+uniform float reset,moving;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec4 g=texelFetch(guideNow,p,0),b=texelFetch(bounceNow,p,0),m=texelFetch(mirrorNow,p,0);
@@ -260,8 +256,7 @@ void main(){
   guide=g;bounce=vec4(b.rgb,1.);mirror=m;
   if(g.z==0.)return;
   vec4 lentB=vec4(0.),lentM=vec4(0.);
-  ivec2 o=pathOffset(frame);
-  ivec2 q=min(p*2+o,ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathGrid.xy),ivec2(full)-1);
   float rough=texelFetch(surfaceBase,q,0).a;
   vec3 P=worldAt((vec2(q)+.5)/full,abs(g.z)),N=octDecode(g.xy);
   vec4 c=before(P,g.z<0.);
@@ -285,7 +280,7 @@ void main(){
   }
   vec4 sumB=vec4(0.),sumM=vec4(0.);float sumS=0.,w=0.;
   if(reset<.5&&c.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
-    vec2 at=uv*size-.5-(vec2(o)-.5)*.5,f=fract(at);
+    vec2 at=uv*size+pathGrid.zw-.5,f=fract(at);
     ivec2 i=ivec2(floor(at));
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),ivec2(size)-1);
@@ -324,11 +319,10 @@ export const smoothShader =
   `layout(location=0) out vec4 bounce;
 layout(location=1) out vec4 mirror;` +
   camera +
-  pathPixel +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
-uniform vec2 full;
-uniform float stride,level,frame;
+uniform vec2 full,pathCorner;
+uniform float stride,level;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(guideMap,0);
@@ -339,7 +333,7 @@ void main(){
   if(g.z==0.)return;
   float count=texelFetch(countMap,p,0).a;
   vec3 N=octDecode(g.xy);
-  ivec2 o=pathOffset(frame);
+  ivec2 o=ivec2(pathCorner);
   float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2+o,ivec2(full)-1),0).a;
   float pixel=depth*lens.y*4./full.y;
   float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));

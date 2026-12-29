@@ -23,6 +23,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
+import { pathGrid } from './pathGrid'
 import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
@@ -106,15 +107,6 @@ export type LightFrame = {
 const plan = [-1600, -1500, 3300, 3000] as const
 const HALF = Constants.TEXTURETYPE_HALF_FLOAT,
   BYTE = Constants.TEXTURETYPE_UNSIGNED_BYTE
-const halton = (i: number, b: number) => {
-  let f = 1,
-    r = 0
-  for (; i > 0; i = Math.floor(i / b)) {
-    f /= b
-    r += f * (i % b)
-  }
-  return r
-}
 const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
@@ -190,7 +182,7 @@ export class Pipeline {
   private drawing = false
   private wide = false
   private lit = false
-  private readonly jitter = [0, 0]
+  private grid = pathGrid(0)
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
   private readonly toSite = Matrix.Identity()
@@ -279,19 +271,19 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
         'history',
         gatherShader,
-        [...eye, 'siteBefore', 'shipBefore', 'full', 'frame', 'reset', 'moving'],
+        [...eye, 'siteBefore', 'shipBefore', 'full', 'pathGrid', 'reset', 'moving'],
         ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
       ),
       smooth: stage(
         'wavelet',
         smoothShader,
-        [...eye, 'full', 'stride', 'level', 'frame'],
+        [...eye, 'full', 'stride', 'level', 'pathCorner'],
         ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
       ),
       shade: stage(
@@ -647,10 +639,7 @@ export class Pipeline {
       }
     }
     const { w, h } = this.targets
-    this.count++
-    const step = 1 + (this.count % 32)
-    this.jitter[0] = halton(step, 2) - 0.5
-    this.jitter[1] = halton(step, 3) - 0.5
+    this.grid = pathGrid(++this.count)
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
@@ -680,8 +669,8 @@ export class Pipeline {
     this.drawn.copyFrom(straight)
     this.drawn.setRowFromFloats(
       2,
-      straight.m[8] - (2 * this.jitter[0]) / w,
-      straight.m[9] - (2 * this.jitter[1]) / h,
+      straight.m[8] - (2 * this.grid.jx) / w,
+      straight.m[9] - (2 * this.grid.jy) / h,
       straight.m[10],
       straight.m[11],
     )
@@ -1127,6 +1116,8 @@ export class Pipeline {
     this.surfaces(effect)
     this.see(effect)
     effect.setFloat('frame', this.count)
+    const { x, y, dx, dy } = this.grid
+    effect.setFloat4('pathGrid', x, y, dx, dy)
     effect.setFloat('shown', frame.shown)
     // A ship over open terrain still has a packed static root, but both
     // of its children are empty leaves. Only moving solids can be hit.
@@ -1165,7 +1156,7 @@ export class Pipeline {
     effect.setMatrix('siteBefore', this.siteBefore)
     effect.setMatrix('shipBefore', this.shipBefore)
     effect.setFloat2('full', t.w, t.h)
-    effect.setFloat('frame', this.count)
+    effect.setFloat4('pathGrid', x, y, dx, dy)
     effect.setFloat('reset', flag(this.reset || this.freshPaths))
     effect.setFloat('moving', flag(this.moving))
     this.draw()
@@ -1180,7 +1171,7 @@ export class Pipeline {
       effect._bindTexture('countMap', t.past[now].textures![0])
       effect._bindTexture('surfaceBase', this.skin(2))
       effect.setFloat2('full', t.w, t.h)
-      effect.setFloat('frame', this.count)
+      effect.setFloat2('pathCorner', x, y)
       effect.setFloat('stride', 1 << level)
       effect.setFloat('level', level)
       this.draw()
@@ -1325,7 +1316,7 @@ export class Pipeline {
     effect.setMatrix('shipBefore', this.shipBefore)
     effect.setFloat2('full', t.w, t.h)
     effect.setFloat2('target', t.width, t.height)
-    effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
+    effect.setFloat2('jitter', this.grid.jx, this.grid.jy)
     if (this.reset) this.historyAge = 0
     effect.setFloat('age', this.historyAge)
     this.historyAge = Math.min(this.historyAge + 1, 24)
