@@ -5,7 +5,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { landingPending, prepareRockFace } from '../src/sandbox/renderer/landing.ts'
 import { rockCache } from '../src/sandbox/genesis/rockcache.ts'
-import { known } from '../src/sandbox/genesis/skin.ts'
+import { known, sub, weather } from '../src/sandbox/genesis/skin.ts'
 
 test('a launch bake waits for scenery, shadows, a separate submission and compilation, then retires', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
@@ -51,7 +51,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     globalThis[name] = values
     t.after(() => { delete globalThis[name] })
   }
-  const draws = [], copies = [], writes = [], pipelines = [], releases = [], textures = [], sources = []
+  const draws = [], copies = [], writes = [], pipelines = [], releases = [], textures = [], recipes = []
   const addresses = [], bases = []
   let submissions = 0
   const device = {
@@ -60,7 +60,15 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
       textures.push(label)
       return { format, createView: () => label, destroy() { releases.push(label) } }
     },
-    createBuffer({ label }) { return { destroy() { releases.push(label) } } },
+    createBuffer({ label, mappedAtCreation, size, usage }) {
+      const bytes = new ArrayBuffer(size)
+      if (mappedAtCreation) {
+        assert.equal(usage, GPUBufferUsage.UNIFORM)
+        assert.equal(label, 'Rock recipes')
+        recipes.push(bytes)
+      }
+      return { getMappedRange: () => bytes, unmap() {}, destroy() { releases.push(label) } }
+    },
     createBindGroupLayout: o => o,
     createBindGroup: o => o,
     createPipelineLayout: o => o,
@@ -94,7 +102,10 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
             setPipeline(pipeline) { record.label = pipeline.label },
             setViewport(...args) { record.viewport = args },
             setScissorRect(...args) { record.scissor = args },
-            setBindGroup(_group, _resources, [offset]) { record.offset = offset },
+            setBindGroup(_group, resources, [offset, recipe]) {
+              assert.equal(resources.entries[2].resource.size, 240)
+              Object.assign(record, { offset, recipe })
+            },
             setVertexBuffer(_slot, source) { record.vertices = source },
             setIndexBuffer(source, format) { record.indices = source; record.format = format },
             drawIndexed(...args) { record.indexed = args },
@@ -106,7 +117,11 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
       }
     },
     queue: {
-      writeTexture(to, data) { writes.push(data.slice()); addresses.push(to.origin) },
+      writeTexture(to, data) {
+        if (data[3]) assert.ok(submissions > 0)
+        writes.push(data.slice())
+        addresses.push(to.origin)
+      },
       writeBuffer(_buffer, _offset, values, start, bytes) {
         assert.equal(start, 0)
         assert.equal(bytes % 256, 0)
@@ -119,25 +134,40 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   const air = { pressure_pa: 100840, oxygen: 1, liquid_m_y: .065, dust: .46,
     dust_tone: [.48, .28, .17], life: .225, bare_ky: 12, flakes: .3 }
   const rocks = [known.limestone, known.sandstone].map(make => ({ make, air }))
-  const cache = rockCache({ _device: device }, { rocks, seed: 2026, texels: 1 },
-    async (_engine, source, stage) => { sources.push({ source, stage }); return 'recorded' })
-  assert.equal(pipelines.length, 2)
-  assert.ok(!cache.rehearse(1))
-  await Promise.resolve()
-  assert.equal(pipelines.length, 4)
-  assert.ok(sources.some(({ source, stage }) => stage === 'fragment' && source.includes('2018584550u')))
+  const cache = rockCache({ _device: device }, { rocks, seed: 2026, texels: 1 })
+  const neighbour = rockCache({ _device: device }, { rocks: rocks.slice(0, 1), seed: 0x81234567 })
+  assert.equal(pipelines.length, 3)
+  assert.equal(recipes.length, 2)
+  assert.equal(recipes[0].byteLength, 512)
+  assert.equal(new Uint32Array(recipes[1])[55], sub(0x81234567, 0))
+  for (const [i, { make }] of rocks.entries()) {
+    const row = new Float32Array(recipes[0], 256 * i, 60)
+    assert.equal(row[0], Math.fround(make.minerals[0].tone[0]))
+    assert.equal(row[32], Math.fround(make.grain_m))
+    assert.equal(row[41], Math.fround(weather(air, make).rind))
+    assert.equal(new Uint32Array(row.buffer, row.byteOffset)[55], sub(2026, i))
+    assert.equal(row[56], Math.fround(air.dust_tone[0]))
+  }
+  const skin = pipelines.find(p => p.label === 'Rock skin')
+  assert.equal(skin.fragment.entryPoint, 'shade')
+  assert.ok(!skin.fragment.module.code.includes('2018584550u'))
   assert.ok(!cache.rehearse(1))
   assert.equal(submissions, 0)
-  for (const p of pipelines) if (p.label !== 'Rock skin 1') p.ready()
+  for (const p of pipelines) if (p !== skin) p.ready()
   await new Promise(setImmediate)
   assert.ok(!cache.rehearse(1))
-  assert.ok(cache.rehearse(0))
+  assert.ok(!neighbour.ready())
+  skin.ready()
+  await new Promise(setImmediate)
+  assert.ok(cache.ready() && neighbour.ready())
+  neighbour.dispose()
   const vertices = {}, indices = {}
   cache.add(5, { vertices, indices, table: { createView: () => 'Rows' }, indexFormat: 'uint16',
     stones: [{ first: 6, count: 21, rock: 0, box: [1, 1, 1] }] })
   const visible = [{ tile: 5, stone: 0, pixels: 90, eye: [4, 3, 1] }]
   assert.equal(cache.frame(visible), 32)
-  assert.deepEqual(draws.map(d => d.label), ['Stone depth', 'Rock skin 0'])
+  assert.deepEqual(draws.map(d => d.label), ['Stone depth', 'Rock skin'])
+  assert.equal(draws[1].recipe, 0)
   assert.deepEqual(draws[1].scissor, [0, 0, 32, 1])
   assert.deepEqual(draws[1].indexed, [21, 1, 6])
   assert.equal(draws[1].format, 'uint16')
@@ -146,9 +176,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   assert.equal(draws[1].attachment.colorAttachments[0].loadOp, 'clear')
   const before = structuredClone(cache.plan.held)
   const published = writes.length
-  pipelines.find(p => p.label === 'Rock skin 1').ready()
-  await new Promise(setImmediate)
-  assert.ok(cache.rehearse(1))
+  assert.ok(cache.rehearse(0))
   assert.ok(cache.rehearse(1))
   assert.deepEqual(cache.plan.held, before)
   assert.equal(submissions, 1)
@@ -181,12 +209,15 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   const table = { createView() { views++; return 'Shared' } }
   for (const firstRow of [41, 72]) {
     assert.equal(cache.add(firstRow, { vertices, indices, table, firstRow, indexFormat: 'uint16',
-      stones: [{ first: 6, count: 21, rock: 0, box: [1, 1, 1] }] }), table)
+      stones: [{ first: 6, count: 21, rock: firstRow === 41 ? 0 : 1, box: [1, 1, 1] }] }), table)
   }
   assert.equal(views, 1)
-  addresses.length = bases.length = 0
+  addresses.length = bases.length = draws.length = 0
   assert.ok(cache.frame([41, 72].map(tile => ({ ...visible[0], tile }))) > 0)
   assert.deepEqual(new Set(bases), new Set([41, 72]))
+  const skins = draws.filter(d => d.label === 'Rock skin')
+  assert.deepEqual(new Set(skins.map(d => d.recipe)), new Set([0, 256]))
+  for (const d of skins) assert.equal(d.recipe, bases[d.offset / 256] === 41 ? 0 : 256)
   assert.ok(addresses.every(p => p.x === 6))
   assert.deepEqual(new Set(addresses.map(p => p.y)), new Set([41, 72]))
   const count = writes.length
@@ -194,5 +225,6 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   cache.drop(72)
   assert.equal(writes.length, count, 'a submitted side can still be visible until endFrame')
   cache.dispose()
-  assert.deepEqual(releases.sort(), [...textures, 'Rock side parameters'].sort())
+  const owned = ['Rock side parameters', 'Rock recipes']
+  assert.deepEqual(releases.sort(), [...textures, ...owned, ...owned].sort())
 })

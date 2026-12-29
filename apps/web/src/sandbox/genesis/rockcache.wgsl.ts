@@ -1,5 +1,6 @@
-// One aligned parameter record per side. The first eight bytes also match
-// the skin fragment's std140 block. Texels are addressed from the top left.
+import { stoneSkin } from './skin.wgsl.ts'
+
+// One aligned parameter record per side for all three stages.
 const params = /* wgsl */ `
 struct Params {
   side: i32,
@@ -11,12 +12,7 @@ struct Params {
 @group(0) @binding(0) var<uniform> params: Params;
 `
 
-// The worker's 16-byte vertices are shared with the scene. The fourth
-// 16-bit and 8-bit lanes hold an unsigned row and chart, respectively.
-export const placeSide = params + /* wgsl */ `
-@group(0) @binding(1) var stones: texture_2d<f32>;
-struct Face {
-  @builtin(position) @invariant clip: vec4f,
+const faceInputs = /* wgsl */ `
   @location(0) local: vec3f,
   @location(1) normal: vec3f,
   @location(2) @interpolate(flat) turn: vec4f,
@@ -24,6 +20,15 @@ struct Face {
   @location(4) @interpolate(flat) box: vec4f,
   @location(5) @interpolate(flat) radius: f32,
   @location(6) @interpolate(flat) height: f32,
+`
+
+// The worker's 16-byte vertices are shared with the scene. The fourth
+// 16-bit and 8-bit lanes hold an unsigned row and chart, respectively.
+export const placeSide = params + /* wgsl */ `
+@group(0) @binding(1) var stones: texture_2d<f32>;
+struct Face {
+  @builtin(position) @invariant clip: vec4f,
+${faceInputs}
 }
 @vertex fn place(@location(0) vertex: vec4u, @location(1) facing: vec4u) -> Face {
   let row = params.firstRow + i32(vertex.w);
@@ -46,6 +51,35 @@ struct Face {
   f.clip = select(vec4f(2., 2., 2., 1.), vec4f(uv, 0.5 - 0.45 * outward, 1.),
                   i32(facing.w) == params.side);
   return f;
+}
+`
+
+// Bake a dry stone face. The scene adds fresh snow, dust and wetness later.
+export const shadeSide = params + stoneSkin + /* wgsl */ `
+struct Side { ${faceInputs} }
+struct Surface {
+  @location(0) tone: vec4f,
+  @location(1) form: vec4f,
+}
+fn spin(q: vec4f, v: vec3f) -> vec3f {
+  return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+@fragment fn shade(side: Side) -> Surface {
+  let name = u32(side.name.x) | (u32(side.name.y) << 16u);
+  let normal = normalize(side.normal);
+  let world = spin(side.turn, normal);
+  let p = side.local * side.box.xyz;
+  let a = params.side >> 1u;
+  let fine = 2. * max(side.box[(a + 1) % 3], side.box[(a + 2) % 3]) / (params.cell - 2.);
+  let origin = piece(name);
+  let up = side.height + spin(side.turn, p).y;
+  let open = (.35 + .65 * rise(world.y, -.7, .6)) * (.4 + .6 * rise(up, 0., .25));
+  let dust = .002 * (1. - rise(up, 0., .4));
+  let coarse = clamp(.16 * side.radius, .01, 1.1);
+  let at = Place(origin, p, p.y + f32(origin.y), world, open, 25., .2, bare(name, normal), 0., dust, coarse, fine);
+  let f = form(at);
+  let h = u32(saturate((f.h + .064) / .128) * 65535.);
+  return Surface(paint(at, f), vec4f(f32(h >> 8u) / 255., f32(h & 255u) / 255., f.pit, 1.));
 }
 `
 
