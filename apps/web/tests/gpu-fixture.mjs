@@ -34,15 +34,24 @@ export async function withGPUPage(run, {
   flight = true, width = 256, height = 256, timeout = 120000, executablePath, autoOpen = true,
 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
+  const fixture = '/__gpu_fixture.html'
   const server = await createServer({
     root, cacheDir: 'node_modules/.vite-gpu-fixture',
     configFile: false, logLevel: 'error',
-    // Scene imports include HUD styles. Vite's style injector imports its
-    // WebSocket client even with HMR disabled. These canvas-only probes need
-    // the module graph, without mounting the HUD in the fixture document.
-    resolve: { alias: [{ find: /\.css$/, replacement: '.css?inline' }] },
+    // A synthetic navigation response has no loopback address in Chromium.
+    // Serve the document from the same socket as Vite's modules and workers.
+    plugins: [{
+      name: 'gpu-fixture',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url !== fixture) return next()
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.end('<!doctype html><meta charset="UTF-8"><link rel="icon" href="data:,"><canvas></canvas>')
+        })
+      },
+    }],
     optimizeDeps: { noDiscovery: true, include: babylonModules() },
-    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, ws: false },
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
   })
   const env = process.env
   let browser, timer
@@ -58,11 +67,8 @@ export async function withGPUPage(run, {
     page.on('pageerror', e => error(e.stack || e.message))
     page.on('crash', () => error('GPU fixture page crashed'))
     page.on('console', entry => { if (entry.type() === 'error') error(entry.text()) })
-    await page.route('**/__gpu_fixture.html', route => route.fulfill({
-      contentType: 'text/html', body: '<!doctype html><meta charset="UTF-8"><link rel="icon" href="data:,"><canvas></canvas>',
-    }))
     const start = async () => {
-      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/__gpu_fixture.html')
+      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + fixture)
       if (autoOpen) await page.evaluate(async options => {
         const { open } = await import('/tests/gpu-fixture-browser.mjs')
         window.fixture = await open(options)
