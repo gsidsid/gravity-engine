@@ -15,4 +15,3 @@ export function chartHouse(b:Stall){
   compass(b)
   editions(b)
 }
-

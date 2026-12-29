@@ -47,4 +47,3 @@ export function planting(b:Stall){
   packing(b)
   potting(b)
 }
-
