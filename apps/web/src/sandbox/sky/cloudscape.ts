@@ -767,7 +767,7 @@ void reconstruct(){
   // with it, or the rim would break off in blocks.
   float body=1.-light.a-veiled*beside.g,closer=0.;
   vec4 low=light,high=light,soft=vec4(0.);
-  float all=0.;
+  float totalWeight=0.;
   ivec2 middle=ivec2(floor(at*vec2(size)));
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
@@ -775,7 +775,7 @@ void reconstruct(){
     low=min(low,v);high=max(high,v);
     vec2 off=vec2(q)+.5-at*vec2(size);
     float k=exp(-.9*dot(off,off));
-    soft+=k*v;all+=k;
+    soft+=k*v;totalWeight+=k;
     // No distance fetch for a clear corner. Ice cannot raise the body share.
     if(v.a<.98){
       vec3 n=texelFetch(newBeside,q,0).rgb;
@@ -793,7 +793,7 @@ void reconstruct(){
   vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
   float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
   // The mean of the points around them hides the pattern in which rays are taken.
-  soft/=all;
+  soft/=totalWeight;
   rush=smoothstep(7.,28.,rush)*step(.002,body);
   light=mix(light,soft,rush);
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);

@@ -1,4 +1,22 @@
+import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+let includes
+
+// The source module under test is imported from a Playwright callback, outside
+// Vite's scan. Prebundle its Babylon imports in the same graph as the scene.
+// Late discovery otherwise invalidates the page's in-flight imports with 504.
+function babylonModules() {
+  if (includes) return includes
+  const modules = new Set()
+  const sources = ['src/sandbox/**/*.ts', 'src/gpu/**/*.ts', 'tests/gpu-fixture-browser.mjs']
+  for (const path of globSync(sources, { cwd: root })) {
+    const source = readFileSync(root + path, 'utf8')
+    for (const [, name] of source.matchAll(/['"](@babylonjs\/core\/[\w./-]+)['"]/g)) modules.add(name)
+  }
+  return includes = [...modules].sort()
+}
 
 /**
  * Run a Playwright function on a fresh Babylon WebGPU scene. Pass serializable
@@ -8,9 +26,9 @@ import { fileURLToPath } from 'node:url'
 export async function withGPU(run, input, { flight = true, width = 256, height = 256, timeout = 120000 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
   const server = await createServer({
-    root: fileURLToPath(new URL('../', import.meta.url)),
+    root, cacheDir: 'node_modules/.vite-gpu-fixture',
     configFile: false, logLevel: 'error',
-    optimizeDeps: { entries: ['tests/gpu-fixture-browser.mjs'] },
+    optimizeDeps: { noDiscovery: true, include: babylonModules() },
     server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
   })
   const env = process.env
