@@ -88,3 +88,14 @@ test('unmount cancels retry, adapter wait and startup, disposing any late replac
     assert.equal(disposed, opens)
   }
 })
+
+test('the device is released once if unmount races the handoff microtask', async () => {
+  const lifetime = new AbortController(), device = Promise.withResolvers()
+  let disposed = 0
+  const result = recoverGraphics(lifetime.signal, () => device.promise, async () => ({}))
+  await setImmediate()
+  device.resolve({ dispose() { disposed++ } })
+  queueMicrotask(() => lifetime.abort())
+  await assert.rejects(result, { name: 'AbortError' })
+  assert.equal(disposed, 1)
+})

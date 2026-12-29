@@ -4,11 +4,14 @@
 const noAdapter = 'Could not retrieve a WebGPU adapter (adapter is null or undefined).'
 const backoff = [0, 100, 250, 500, 1000, 1500, 2000, 2000, 2000]
 
-function pending<T>(task: Promise<T>, signal: AbortSignal) {
+function pending<T>(task: Promise<T>, signal: AbortSignal, discard?: (value: T) => void) {
   return new Promise<T>((resolve, reject) => {
     const cancel = () => reject(signal.reason)
     signal.addEventListener('abort', cancel, { once: true })
-    task.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+    task.then(value => {
+      if (signal.aborted) discard?.(value)
+      else resolve(value)
+    }).catch(reject).finally(() => signal.removeEventListener('abort', cancel))
     if (signal.aborted) cancel()
   })
 }
@@ -29,15 +32,19 @@ export async function recoverGraphics<T extends { dispose(): void }>(
     for (const delay of backoff) {
       waiting.throwIfAborted()
       if (delay) await pending(new Promise<void>(done => { timer = setTimeout(done, delay) }), waiting)
+      waiting.throwIfAborted()
       if (await pending(probe(), waiting) === null) continue
       waiting.throwIfAborted()
       try {
         // requestDevice cannot be canceled. Release any result arriving
         // after unmount, even when the caller has already stopped waiting.
-        return await pending(open().then(engine => {
-          if (signal.aborted) engine.dispose()
-          return engine
-        }), signal)
+        const engine = await pending(open(), signal, late => late.dispose())
+        // The abort may also have run between fulfillment and this turn.
+        if (signal.aborted) {
+          engine.dispose()
+          signal.throwIfAborted()
+        }
+        return engine
       } catch (error) {
         if (error !== noAdapter) throw error
       }
