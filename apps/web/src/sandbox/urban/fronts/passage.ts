@@ -21,6 +21,7 @@ import { porch } from '../../citykit/fitout/traversePorch.ts'
 import { headrail } from '../../citykit/fitout/traverseHeader.ts'
 import { courtWalk } from '../../citykit/fitout/courtWalk.ts'
 import { slipStreet } from '../../citykit/fitout/slipStreet.ts'
+import { arcadeWall, arcadeStock } from '../../citykit/fitout/arcadeStock'
 import { skyline } from '../../citykit/fitout/skyline.ts'
 
 function hall(b: Site, front: number, back: number) {
@@ -69,6 +70,7 @@ export function passage(b: Site) {
     }
     return
   }
+  const lined = fine && (b.id === 2 || b.id === 9)
   const gap = base - ceiling
   for (const s of sides) {
     const j = s < 0 ? 0 : 1
@@ -78,7 +80,9 @@ export function passage(b: Site) {
       inner = plan.hall[j]
     turn(b, s * midX, front, 1, 0, () => shop(b, width, s, entry))
     turn(b, s * midX, back, -1, 0, () => service(b, width, -s, false))
+    const lining = t.flats.length
     turn(b, s * side, midZ, 0, -s, () => shop(b, length, s, inner, true))
+    if (lined) arcadeWall(b, lining)
     turn(b, s * edge, midZ, 0, s, () => service(b, length, s, true))
     arcade(b, s, true)
     arcade(b, s, false)
@@ -91,7 +95,11 @@ export function passage(b: Site) {
     box(p.frame, s * midX, h, r + 0.044, width + 0.437, 0.231, 0.249)
   }
   hall(b, front, back)
-  if (fine && b.id === 9) slipStreet(b)
-  if (fine && b.id === 2) courtWalk(b)
+  if (lined) {
+    const paving = t.flats.length
+    if (b.id === 9) slipStreet(b)
+    else courtWalk(b)
+    arcadeStock(b, paving)
+  }
   skyline(b)
 }

@@ -9,13 +9,13 @@ import { coupeRails } from './coupePlan'
 export const frontZ=2.047, backZ=-2.059, spring=.343, archRadius=.404
 const rear=coupeRails[0],front=coupeRails[3]
 const shape:Landing[]=[
-  [backZ,.879,.9,.691,.885,.009],
-  [-1.952,.899,.923,.703,.923,.006],
-  [rear[0],.931,.946,rear[2],rear[1],.002],
-  [-1.481,.932,.923,.75,.917,.004],
-  [-1.11,.923,.882,.769,.858,.01],
-  [-.888,.901,.84,.777,.827,.017],
-  [-.665,.892,.822,.78,.814,.018],
+  [backZ,.879,.917,.691,.908,.009],
+  [-1.952,.899,.932,.703,.923,.006],
+  [rear[0],.931,.94,rear[2],rear[1],.002],
+  [-1.481,.932,.925,.75,.917,.004],
+  [-1.11,.923,.878,.769,.858,.01],
+  [-.888,.901,.848,.777,.827,.017],
+  [-.665,.892,.826,.78,.814,.018],
   [-.281,.89,.819,.778,.791,.018],
   [.278,.89,.817,.762,.788,.018],
   [.709,.891,.815,.757,.786,.017],
@@ -81,6 +81,10 @@ export function stations(b:Car){
   }
   for(const z of [backZ,-1.963,frontZ,1.942,...coupeRails.map(c=>c[0])])a.push(z)
   if(b.mid)a.push(-2.012,-1.924,1.915,2.003)
+  // The low mesh otherwise joins the axle return directly to the
+  // centre door, skipping the trough and rolling the shoulder upward.
+  // Carry that transition even when the narrow door seal drops away.
+  else a.push(-2.012,-.888,-.768)
   if(b.fine)a.push(-2.038,-1.991,1.968,2.026)
   const count=b.fine?21:b.mid?11:5
   for(let i=1;i<count;i++){
@@ -97,13 +101,20 @@ export function rolled(p:Landing,q:number,u:number):V{
   // broad, gently crowned pressing. Do not dome the entire fender.
   const a=ease(u/.393),tail=ease((u-.324)/.676)
   const span=w-s,k=Math.min(.036,span*.41)
-  const x=w-k*ease((u-.036)/.382)-(span-k)*tail
-  const y=tangent(p)+(h-tangent(p))*a+(d-h)*tail
+  // Carry the light across the long rear wing in one tangent curve.
+  // The quadratic leaves the side vertically and lies horizontal on
+  // the shoulder before the land drops to the exact glass flange.
+  const wing=ease((-z-.691)/.517),t=Math.min(1,u/.42)
+  const x=w-k*lerp(ease((u-.036)/.382),t*t,wing)-(span-k)*tail
+  const y=tangent(p)+(h-tangent(p))*lerp(a,t*(2-t),wing)+(d-h)*tail
   return [q*x,y,z]
 }
 
+export const shoulderCuts=(b:Car)=>b.fine?[.132,.265,.42,.619,.823,1]:
+  b.mid?[.218,.426,.71,1]:[.19,.42,1]
+
 export function sideRow(b:Car,p:Landing,q:number,lo:number){
   const f=b.fine?[0,.18,.327,.494,.659,.814,.928,1]:b.mid?[0,.357,.59,.839,1]:[0,.525,1]
-  const c=b.fine?[.132,.265,.42,.619,.823,1]:b.mid?[.218,.426,.71,1]:[.361,1]
+  const c=shoulderCuts(b)
   return [...f.map(t=>footing(p,lerp(lo,tangent(p),t),q)),...c.map(u=>rolled(p,q,u))]
 }
