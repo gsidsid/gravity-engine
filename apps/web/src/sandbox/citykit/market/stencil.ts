@@ -7,7 +7,7 @@ import { aged, ash, blueing, bolt, boltSet, brass, iron, label, nickel, scuffs, 
 import { cutout, harness, haze, linen, mesh, mill, oxide, pewter, runoff, tar } from './salvage.ts'
 import { cheek, flaps, push, shoe } from './machinery.ts'
 import { bins, jobs, signCase, sill } from './trade.ts'
-import { dustHood, endWheel, printCabinet, inkLine } from './printRoom.ts'
+import { dustHood, endWheel, journal, printCabinet, inkLine } from './printRoom.ts'
 import { cashbox } from './cashbox.ts'
 import { encoder } from './radio.ts'
 import { cup, glaze } from './pottery.ts'
@@ -166,14 +166,19 @@ function pattern(b:Bench){
   const c:V=[-.921,1.239,.052]
   for(const s of sides){
     const x=-.921+s*.391
-    cheek(b,aged(m.panel,1.079),x,.124,[[.122,-.379],[.124,.428],[1.371,.221],[1.464,-.256]])
+    journal(b,c,s)
     g.pipe(aged(iron,.696),[x-.123,c[1],c[2]],[x+.117,c[1],c[2]],.107,n)
     endWheel(b,c,s)
     g.box(aged(m.trim,.731),[x,.198,.004],[.164,.164,.87],.011)
   }
   dustHood(b)
   g.band(aged(brass,.818),c,-.277,.273,.426,0,.021,n*2)
-  for(let j=-3;j<=3;j++)g.band(aged(oxide,.721),c,j*.069-.023,j*.069+.023,.431,.397,.009,n*2)
+  // The winding already supplies the hub. Turn the exposed ridges only;
+  // the inside and side faces of a closed annulus would be buried.
+  for(let j=-3;j<=3;j++){
+    const x=j*.069
+    g.turn(aged(oxide,.721),c,[[x-.023,.422],[x-.014,.431],[x+.014,.431],[x+.023,.422]],n*2)
+  }
   web(b,aged(linen,.691),-.918,.307,.011,[[1.508,.355],[1.409,.464],[1.309,.503],[1.167,.506],[1.046,.458],[.956,.403],[.881,.315],[.826,.238],[.703,.155]])
   g.box(ash,[.493,.494,-.053],[1.861,.737,.951],.019)
   g.box(aged(m.inlay,.687),[.567,.461,.406],[1.561,.593,.209],.029)

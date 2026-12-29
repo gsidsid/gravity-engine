@@ -12,12 +12,46 @@ import { aged, brass, foil, iron, nickel, silt, scuffs } from './fabrication.ts'
 const linen=metal.enamel(0xb7a886), casting=metal.enamel(0x86513b)
 const zinc=metal.satin(0xaaa498), oxide=metal.grit(0x72442f)
 
+// The cheek rises to a level machining bed. Its outside returns and two
+// load ribs terminate at the pressed-in bearing, clear of the feed.
+export function journal(b:Bench,c:V,s:number){
+  const {g,fine}=b
+  const side:Axes=[[s,0,0],Y,[0,0,s]]
+  const x=c[0]+s*.391
+  const outline:[number,number][]=[[.122,-.379],[.124,.428],[1.381,.218],[1.449,.15],[1.449,-.213],[1.405,-.257]]
+  const castingRing=(d:number,k:number)=>outline.map(([y,z]):V=>[
+    x+s*d,y+(y<.2?k:-k),z+(z<0?k:-k),
+  ])
+  const back=castingRing(-.062,.006),lip=castingRing(-.055,0)
+  const front=castingRing(.051,0),bed=castingRing(.062,.009)
+  const enamel=aged(b.m.panel,1.026)
+  g.face(back,enamel,[-s,0,0])
+  g.face(bed,enamel,[s,0,0])
+  for(let i=0;i<outline.length;i++){
+    const j=(i+1)%outline.length
+    const hint=(d:number):V=>[d*s,front[i][1]+front[j][1]-1.9,front[i][2]+front[j][2]]
+    g.face([back[i],back[j],lip[j],lip[i]],enamel,hint(-.7))
+    g.face([lip[i],lip[j],front[j],front[i]],enamel,hint(0))
+    g.face([front[i],front[j],bed[j],bed[i]],aged(linen,.747),hint(.7))
+  }
+  const ribX=x+s*.069
+  cheek(b,casting,ribX,.031,[[.765,-.257],[.765,-.207],[1.143,-.023],[1.186,-.079]])
+  cheek(b,casting,ribX,.033,[[.77,.194],[.77,.249],[1.176,.16],[1.139,.117]])
+  g.turn(aged(iron,.958),c,[[.447,.137],[.452,.156],[.464,.156],[.473,.146],[.473,.106]],
+    fine?28:14,side)
+  g.turn(brass,[x,0,.052],[[1.438,.025],[1.459,.025],[1.459,.012],[1.477,.012],[1.479,0]],
+    6,upright,0,Math.PI*2,true)
+  if(!fine)return
+  g.turn(iron,[x,0,.052],[[1.471,.007],[1.471,.013],[1.476,.016],[1.487,.014],[1.487,0]],10,upright)
+  runoff(b,[x+s*.062,1.082,.054],[s,0,0],.097,.177,aged(casting,.687),13+5*s,6)
+}
+
 // Split spool. A rolled lip retains the outer winding and leaves the
 // cross section of the web visible between the five radial spokes.
 export function endWheel(b:Bench,c:V,s:number){
   const {g,fine,n}=b
   const side:Axes=[[s,0,0],Y,[0,0,s]]
-  const steps=fine?32:20
+  const steps=fine?40:20
   g.turn(zinc,c,[[.259,.411],[.263,.493],[.273,.503],[.298,.503],[.308,.493],[.308,.453],
     [.291,.438],[.259,.411]],steps,side)
   g.turn(iron,c,[[.251,.105],[.254,.173],[.29,.173],[.307,.156],[.315,.091]],n,side)
@@ -29,7 +63,7 @@ export function endWheel(b:Bench,c:V,s:number){
   // Raised journal on the outside of the cast cheek. Its shoulder
   // keys into the old spindle, with the fixing sunk below the flange.
   g.turn(aged(brass,1.093),c,[[.443,.096],[.447,.139],[.467,.139],[.486,.115],
-    [.503,.115],[.515,.104],[.515,.059],[.501,.049]],n,side)
+    [.503,.115],[.515,.104],[.515,.059],[.501,.049]],fine?28:n,side)
   g.turn(tin,c,[[.496,.047],[.531,.047],[.535,.041],[.535,0]],6,side,0,Math.PI*2,true)
   if(!fine)return
   g.turn(oxide,c,[[.306,.468],[.31,.47],[.31,.478],[.306,.48]],steps,side)
@@ -111,6 +145,32 @@ export function printCabinet(b:Bench){
   g.box(foil,[1.209,1.373,-.228],[.011,.018,.139])
 }
 
+// The latch side faces the queue. A removable striker bridges the
+// retaining post to the gate. Keep the latch itself separate from its
+// stop so that the thumb lever and the exclusion plate are legible.
+export function striker(b:Bench){
+  const {g,fine}=b
+  const side:V=[-1,0,0]
+  const {block,nut,nosing}=station(g,[-.454,0,.082],side)
+  block(aged(iron,.813),-.002,.292,.972,1.483,-.008,.011)
+  block(aged(silt,.877),-.018,.237,.997,1.462,.007,.018)
+  block(aged(iron,.821),-.019,.075,1.065,1.377,.016,.023)
+  block(nickel,-.021,.046,1.086,1.357,.019,.036)
+  for(const y of [1.025,1.433]){
+    for(const u of [-.107,.073])nut(iron,u,y,.018,.011,.007)
+  }
+  nosing(aged(casting,1.166),-.018,1.204,.271,.014,.054,1)
+  const face=station(g,[0,0,.256],Z)
+  face.block(aged(zinc,.906),-.421,.061,.98,1.495,-.019,.012)
+  face.block(aged(iron,.808),-.397,.095,1.112,1.254,.007,.027)
+  face.block(aged(casting,1.03),-.393,.092,1.142,1.225,.024,.038)
+  face.nut(tin,-.415,1.183,.038,.016,.01)
+  if(!fine)return
+  for(const y of [1.042,1.366,1.465])face.nut(iron,-.421,y,.012,.009,.005)
+  runoff(b,[-.472,1.151,.047],side,.116,.11,aged(oxide,.882),193,4)
+  scuffs(b,[-.408,1.193,.294],X,Z,.056,.006,11,steel,3)
+}
+
 // The four tension studs carry cap loads to the lower flange. Piston
 // rod and can remain visible behind the replaceable galvanized screen.
 export function pressHead(b:Bench,ram:V){
@@ -140,11 +200,11 @@ export function pressHead(b:Bench,ram:V){
   // Twin retaining shoulders on the lever trunnion. The blackened
   // steel nose and felt seal leave the inspection screw accessible.
   g.turn(aged(steel,.91),[0,1.477,-.084],[[.462,.067],[.467,.086],[.476,.092],
-    [.483,.092],[.489,.079],[.534,.079],[.54,.092],[.558,.092],[.565,.082],[.566,.068]],n)
+    [.483,.092],[.489,.079],[.534,.079],[.54,.092],[.558,.092],[.565,.082],[.566,.068]],fine?24:n)
   const a:V=[.479,1.291,.344],axis=along(a,[.517,1.184,.488])
-  g.turn(aged(iron,1.157),a,[[.138,.033],[.145,.04],[.171,.04],[.173,.034]],n,axis)
+  g.turn(aged(iron,1.157),a,[[.138,.033],[.145,.04],[.171,.04],[.173,.034]],fine?20:n,axis)
   if(!fine)return
-  g.turn(tin,a,[[.019,.032],[.023,.039],[.036,.039],[.04,.033]],10,axis)
+  g.turn(tin,a,[[.019,.032],[.023,.039],[.036,.039],[.04,.033]],20,axis)
   g.turn(coal,[0,1.477,-.084],[[.573,.072],[.578,.08],[.587,.08],[.593,.072]],n)
   g.pipe(iron,[.584,1.477,-.084],[.584,1.48,.008],.019,8)
   g.pipe(foil,[.584,1.48,-.002],[.584,1.48,.038],.013,8)
