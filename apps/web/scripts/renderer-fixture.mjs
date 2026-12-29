@@ -146,6 +146,10 @@ const fixture = {
         code=replace(code, 'return {weather,sounding,', 'return {weather,sounding,auditTiles:land?.tiles,auditGrid:land?.handoff?.shown,auditContact:land?.auditContact,auditRubble:land?.rubble,auditActive:active,auditChart:chart.place,auditSurvey:current,auditCentre:typeof middle!=="undefined"?middle:undefined,auditPort:ported,auditSketch:sketch?.root.isEnabled(),auditComing:coming?.id,auditNext:coming?.at,auditStage:coming?(coming.stop?3:coming.land?2:1):0,')
         break
       case 'view/scene.ts':
+        // Failures can precede both the first delivered frame and recorder setup.
+        if(code.includes('const lumen=new Pipeline(scene,bay)'))code=replace(code,
+          'const lumen=new Pipeline(scene,bay)',
+          'const lumen=new Pipeline(scene,bay);if(globalThis.__commandTrace)globalThis.__light=lumen')
         // Advancing the same weather and blade phase lets two independent
         // builds compare real motion even when their wall clocks differ.
         if(code.includes('const animated=clock.read('))

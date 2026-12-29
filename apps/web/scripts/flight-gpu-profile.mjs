@@ -6,7 +6,31 @@ export function installGpuProfile(history = false) {
   // The optional rolling record starts before the first presentation, when
   // the in-game profiler does not exist yet. Queue callbacks include CPU
   // dispatch latency and can resolve on device loss. Never call them GPU time.
-  const log = history && (window.__commandTrace = { submitted: 0, recent: [] })
+  const log = history && (window.__commandTrace = { mode: String(history), submitted: 0, recent: [], pipelines: [] })
+  // Diagnostics alone may override a draw. Keep the requested work in the
+  // trace and mark every override. Never qualify these runs as benchmarks.
+  const omit = typeof history === 'string' && history.startsWith('omit:') && history.slice(5)
+  function recordDraw(pass, args) {
+    const l = window.__light, m = l?.scene?._cachedMaterial, effect = l?.engine?._currentEffect
+    const material = m?.name ?? ''
+    const shader = typeof effect?.name === 'string' ? effect.name : effect?.name?.fragment ?? ''
+    const count = args[0], instances = args[1] ?? 1
+    const key = material + ' / ' + String(shader).slice(0, 64)
+    const records = pass.materials ??= {}
+    const row = records[key] ??= { draws: 0, elements: 0 }
+    row.draws++
+    row.elements += count * instances
+    const surface = pass.target?.includes('_surfaces-Texture0_')
+    if (history === 'triangles' && surface) {
+      args[0] = Math.min(count, 3)
+      args[1] = Math.min(instances, 1)
+      row.reduced = true
+    }
+    const skip = history === 'no-surfaces' && surface || history === 'no-mips' && pass.level > 0 ||
+      omit && surface && key.includes(omit)
+    if (skip) row.omitted = true
+    return skip
+  }
   let current, device
   function note(queue, commands) {
     const l = window.__light, web = l?.web, weather = l?.frame?.weather
@@ -15,6 +39,7 @@ export function installGpuProfile(history = false) {
       state: document.querySelector('canvas')?.dataset.launch, film: l?.filmSubmissions,
       revision: web?.staticRevision, usable: web?.usable, hasStatic: web?.hasStatic,
       roof: l?.roofed, sunTile: l?.sunTile, mapped: l?.mapped, sheets: !!l?.snow,
+      survey: l?.surveyBudget && structuredClone(l.surveyBudget),
       snow: weather?.snowDepth, hoar: weather?.hoar, ice: l?.frame?.ice, shipSnow: weather?.shipSnow,
       buffers: Array.isArray(commands) ? commands.map(b => ({ label: b.label, passes: refs.get(b) })) : undefined,
     }
@@ -61,6 +86,20 @@ export function installGpuProfile(history = false) {
     })
   }
   if (history) {
+    for (const kind of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync']) {
+      if (!GPUDevice.prototype[kind]) continue
+      wrap(GPUDevice, kind, create => function (desc) {
+        const at = performance.now()
+        const pipeline = create.call(this, desc)
+        const event = { kind, at, label: desc.label, ms: performance.now() - at, submission: log.submitted,
+          state: document.querySelector('canvas')?.dataset.launch,
+          module: (desc.fragment ?? desc.compute)?.module?.label }
+        if (log.pipelines.length === 1024) log.pipelines.shift()
+        log.pipelines.push(event)
+        pipeline.then?.(() => { event.settled = performance.now() - at }, () => { event.failed = true })
+        return pipeline
+      })
+    }
     wrap(GPURenderPassEncoder, 'setScissorRect', call => function (x, y, w, h) {
       const pass = refs.get(this)
       if (pass) {
@@ -75,9 +114,10 @@ export function installGpuProfile(history = false) {
     for (const name of ['setPipeline', ...metrics]) {
       if (!type.prototype[name]) continue
       wrap(type, name, call => function (...args) {
-        const value = call.apply(this, args)
         if (type === GPURenderBundleEncoder && !refs.has(this)) refs.set(this, {})
         const pass = refs.get(this)
+        const skip = history && pass && (name === 'draw' || name === 'drawIndexed') && recordDraw(pass, args)
+        const value = skip ? undefined : call.apply(this, args)
         if (pass) {
           if (name === 'setPipeline') {
             pass.pipeline ||= args[0].label

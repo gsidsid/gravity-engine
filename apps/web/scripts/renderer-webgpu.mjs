@@ -121,7 +121,7 @@ export async function watchRenderer(page, report) {
     if (message.type() === 'error' || /GPUValidationError|device lost|shader module is invalid/i.test(s)) report(s)
   })
   await page.addInitScript(observeGPU)
-  if (process.env.GRAVITY_GPU_TRACE) await page.addInitScript(installGpuProfile, true)
+  if (process.env.GRAVITY_GPU_TRACE) await page.addInitScript(installGpuProfile, process.env.GRAVITY_GPU_TRACE)
 }
 
 export async function rendererDevice(page, errors) {
