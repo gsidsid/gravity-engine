@@ -6,7 +6,7 @@ const half = Constants.TEXTURETYPE_HALF_FLOAT
 const byte = Constants.TEXTURETYPE_UNSIGNED_BYTE
 const storage = Constants.TEXTURE_CREATIONFLAG_STORAGE
 type Size = { width: number; height: number }
-type Filters = { denoise: boolean; resolve: boolean; glare: boolean; compareDenoise: boolean; compareResolve: boolean }
+type Filters = { direct?: boolean; denoise: boolean; resolve: boolean; glare: boolean; compareDenoise: boolean; compareResolve: boolean }
 
 /** A set of images that are invalidated together. Only the owner releases
  * them, including targets requested for the first time mid-flight. */
@@ -71,15 +71,18 @@ function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
   const lit = bank.single('lit', size)
   // Once gathering has read the raw radiances, those two planes become
   // the second filter destination. Only the separate guide remains live.
-  const paths = bank.group('paths', halfSize, [half, half, half], false, true)
+  const paths = filters.direct
+    ? bank.single('visibility', halfSize, true)
+    : bank.group('paths', halfSize, [half, half, half], false, true)
   const wave = () => bank.group('wavelet', halfSize, [half, half], false, filters.denoise)
   let air: Target | undefined, other: Target | undefined, wet: Target | undefined
   let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined
   return {
     w, h, main, lit, depth: main.depthStencilTexture!,
     paths,
-    past: [0, 1].map(() => bank.group('path history', halfSize, [half, half, half], false, true)),
-    wave: [wave(), filters.denoise ? paths : wave()],
+    get guide() { return filters.direct ? paths.texture! : paths.textures![2] },
+    past: filters.direct ? [] : [0, 1].map(() => bank.group('path history', halfSize, [half, half, half], false, true)),
+    wave: filters.direct ? [] : [wave(), filters.denoise ? paths : wave()],
     reference: filters.compareDenoise ? bank.group('wavelet reference', halfSize, [half, half]) : undefined,
     // Optional producers allocate on first use. Never bind a texture that
     // is still the destination of the current pass.

@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   'ice-control': flag,
-  'path-control': string,
+  'path-control': string, 'path-light': flag,
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
@@ -226,6 +226,9 @@ const fixture = {
         break
       case 'light/pipeline.ts': {
         const tiled=code.includes('this.paths.run(')
+        if(values['path-light'] || paths || values.fullTrace || values.rays)
+          code=replace(code, "const traced = controls && (!!filter || experiments?.get('light') === 'paths')",
+            "const traced = true")
         if(values.cover)code=coverPipeline(code)
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',

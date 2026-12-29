@@ -402,7 +402,91 @@ float skyPath(float up){return 1.35*exp(-max(0.,(observer[3].y-airMass.w)*.00074
 `
 
 /** Shade the frame. Older materials pass through with their drawn colour. */
-export const shadeShader = (
+const pathLighting = String.raw`
+  // Joint upsampling from the quarter-resolution paths.
+  ivec2 size=textureSize(guideMap,0);
+  vec2 at=(vec2(q)+.5)*.5-.5,f=fract(at);
+  ivec2 i=ivec2(floor(at));
+  vec4 b=vec4(0.),m=vec4(0.);float w=0.;
+  vec4 nb=vec4(0.),nm=vec4(0.);float least=1e9;
+  for(int j=0;j<4;j++){
+    ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
+    vec4 g=texelFetch(guideMap,t,0);
+    if(g.z==0.||(g.z<0.)!=aboard(code))continue;
+    float gap=abs(abs(g.z)-depth)/depth+.4*(1.-clamp(dot(octDecode(g.xy),N),0.,1.));
+    vec4 bb=texelFetch(bounceMap,t,0),mm=texelFetch(mirrorMap,t,0);
+    float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.02)*exp(-gap*60.);
+    // What the mud beside water mirrors would shine as a pale rim around it.
+    if(kind==5&&(kindAt(t*2)!=5||kindAt(t*2+1)!=5)){k*=.01;gap+=1.;}
+    b+=bb*k;m+=mm*k;w+=k;
+    if(gap<least){least=gap;nb=bb;nm=mm;}
+  }
+  if(w>1e-4){b/=w;m/=w;}
+  else if(least<.3){b=nb;m=nm;}
+  else{
+    // Thin silhouettes have no matching sample in some 2x2 phases.
+    // Give them their own probe light until one is available.
+    vec3 ambient=vec3(.13,.16,.20)*shown;
+    if(skyMips>0.)ambient=unpack(adopt(textureLod(sky,N*vec3(1.,-1.,-1.),max(0.,skyMips-1.)).rgb));
+    b=vec4(2.9*ambient,1.);m=vec4(ambient,1.);
+  }
+  // The paths are few and shared between neighbours, which wears the relief of
+  // the ground away. What the sky and the land send to this very slope, against
+  // the plain one below it, brings part of it back. Far away the steps of the
+  // depth are larger than a pixel, so there the plain slope is the mean of the
+  // slopes around.
+  if(kind==1&&!aboard(code)&&skyMips>0.){
+    if(dot(plain,V)<0.)plain=-plain;
+    if(depth>600.){
+      vec3 mean=N;
+      for(int j=0;j<10;j++){
+        // Two rings of five, 6 and 15 pixels wide at 900 lines.
+        float turn=float(j)*1.2566+(j<5?0.:.628),reach=(j<5?6.:15.)*full.y/900.;
+        ivec2 t=clamp(q+ivec2(round(reach*vec2(cos(turn),sin(turn)))),ivec2(0),ivec2(full)-1);
+        int c=int(texelFetch(surfaceMeta,t,0).a*255.+.5);
+        if((c&7)==1&&!aboard(c)&&abs(metres(texelFetch(depthMap,t,0).r)-depth)<.1*depth)
+          mean+=normalOf(texelFetch(surfaceNormal,t,0));
+      }
+      plain=normalize(mix(plain,normalize(mean),smoothstep(600.,1200.,depth)));
+    }
+    float gain=(brightness(N)+.02)/(brightness(plain)+.02);
+    if(dot(plain,N)>.3)b.rgb*=clamp(pow(gain,.9),.42,1.9);
+  }
+`
+const environment = String.raw`
+// Use the environment already captured for the hull. Diffuse light has a
+// wide footprint. Preserve the sharpest mips for glass, water and polished
+// metal. Normal detail is evaluated here, once, at the actual pixel.
+vec3 probeLight(vec3 direction,float level){
+  if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
+  vec3 c=textureLod(sky,direction*vec3(1.,-1.,-1.),max(0.,level)).rgb;
+  if(broken(c))return vec3(.13,.16,.2)*shown;
+  return min(unpack(adopt(c)),vec3(5.));
+}
+`
+const probeLighting = String.raw`
+  // Reject a neighbour across the silhouette of the ship, the coast or
+  // a distant ridge. A missing guide must never cast a shadow.
+  vec4 vis=textureLod(guideMap,(vec2(q)+.5)/full,0.);
+  float share=(vis.z<0.)==aboard(code)?1.-smoothstep(.014,.08,abs(abs(vis.z)-depth)/max(.05,depth)):0.;
+  float openness=mix(1.,vis.x*vis.y,share);
+  float skyward=clamp(.5+.5*N.y,0.,1.);
+  vec3 wide=probeLight(normalize(N+vec3(0.,.32,0.)),skyMips-1.25);
+  // Vertical surfaces get less open sky and some warmer ground light.
+  vec3 ground=mix(vec3(.8,.69,.60),vec3(1.),skyward);
+  vec3 diffuse=wide*(1.65+1.18*skyward)*ground*openness;
+  vec4 b=vec4(min(diffuse,vec3(6.)),mix(1.,vis.w,share));
+  vec3 shine=diffuse;
+  if(rough<.55||metal>.12||kind==2||kind==5){
+    vec3 R=reflect(-V,N);
+    vec3 sharp=probeLight(R,skyMips*rough*.82)*1.25;
+    float amount=kind==2||kind==5?1.:max(1.-smoothstep(.26,.55,rough),smoothstep(.12,.55,metal));
+    shine=mix(shine,sharp*mix(1.,openness,.65),amount);
+  }
+  vec4 m=vec4(shine,1.);
+`
+
+export const shadeShader = (traced: boolean) => (
   head +
   `layout(location=0) out vec4 outColor;` +
   buffers +
@@ -416,7 +500,8 @@ export const shadeShader = (
   cloudGround +
   haze +
   String.raw`
-uniform sampler2D bounceMap,mirrorMap,guideMap;
+uniform sampler2D guideMap;
+${traced ? 'uniform sampler2D bounceMap,mirrorMap;' : ''}
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
 uniform sampler2D pools,poolWays;
@@ -437,6 +522,7 @@ vec3 fogLight(vec3 ray){
   vec3 open=min(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.).rgb)),vec3(4.));
   return mix(open,painted,smoothstep(4.,20.,airMass.z));
 }
+${traced ? '' : environment}
 float brightness(vec3 d){
   return luminance(unpack(adopt(textureLod(sky,d*vec3(1.,-1.,-1.),skyMips-1.5).rgb)));
 }
@@ -570,7 +656,7 @@ void main(){
   // and leave the surface behind them in the other three.
   float far=texelFetch(depthMap,q,0).r,depth=surfaceDepth(far,drawn.a);
   vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
-  vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);
+  ${traced ? 'vec3 plain=normalize(cross(dFdx(P),dFdy(P))+1e-9);' : ''}
   if(kind==0||drawn.a>.5){
     vec3 light=adopt(drawn.rgb);
     // Heavy snow, rain or dust also hides the sky. In clear air it has its haze.
@@ -590,56 +676,7 @@ void main(){
   vec4 base=texelFetch(surfaceBase,q,0);
   vec3 albedo=base.rgb*base.rgb;
   float rough=max(.03,base.a),metal=meta.r,ao=meta.b;
-  // Joint upsampling from the quarter-resolution paths.
-  ivec2 size=textureSize(guideMap,0);
-  vec2 at=(vec2(q)+.5)*.5-.5,f=fract(at);
-  ivec2 i=ivec2(floor(at));
-  vec4 b=vec4(0.),m=vec4(0.);float w=0.;
-  vec4 nb=vec4(0.),nm=vec4(0.);float least=1e9;
-  for(int j=0;j<4;j++){
-    ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),size-1);
-    vec4 g=texelFetch(guideMap,t,0);
-    if(g.z==0.||(g.z<0.)!=aboard(code))continue;
-    float gap=abs(abs(g.z)-depth)/depth+.4*(1.-clamp(dot(octDecode(g.xy),N),0.,1.));
-    vec4 bb=texelFetch(bounceMap,t,0),mm=texelFetch(mirrorMap,t,0);
-    float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.02)*exp(-gap*60.);
-    // What the mud beside water mirrors would shine as a pale rim around it.
-    if(kind==5&&(kindAt(t*2)!=5||kindAt(t*2+1)!=5)){k*=.01;gap+=1.;}
-    b+=bb*k;m+=mm*k;w+=k;
-    if(gap<least){least=gap;nb=bb;nm=mm;}
-  }
-  if(w>1e-4){b/=w;m/=w;}
-  else if(least<.3){b=nb;m=nm;}
-  else{
-    // Thin silhouettes have no matching sample in some 2x2 phases.
-    // Give them their own probe light until one is available.
-    vec3 ambient=vec3(.13,.16,.20)*shown;
-    if(skyMips>0.)ambient=unpack(adopt(textureLod(sky,N*vec3(1.,-1.,-1.),max(0.,skyMips-1.)).rgb));
-    b=vec4(2.9*ambient,1.);m=vec4(ambient,1.);
-  }
-  // The paths are few and shared between neighbours, which wears the relief of
-  // the ground away. What the sky and the land send to this very slope, against
-  // the plain one below it, brings part of it back. Far away the steps of the
-  // depth are larger than a pixel, so there the plain slope is the mean of the
-  // slopes around.
-  if(kind==1&&!aboard(code)&&skyMips>0.){
-    if(dot(plain,V)<0.)plain=-plain;
-    if(depth>600.){
-      vec3 mean=N;
-      for(int j=0;j<10;j++){
-        // Two rings of five, 6 and 15 pixels wide at 900 lines.
-        float turn=float(j)*1.2566+(j<5?0.:.628),reach=(j<5?6.:15.)*full.y/900.;
-        ivec2 t=clamp(q+ivec2(round(reach*vec2(cos(turn),sin(turn)))),ivec2(0),ivec2(full)-1);
-        int c=int(texelFetch(surfaceMeta,t,0).a*255.+.5);
-        if((c&7)==1&&!aboard(c)&&abs(metres(texelFetch(depthMap,t,0).r)-depth)<.1*depth)
-          mean+=normalOf(texelFetch(surfaceNormal,t,0));
-      }
-      plain=normalize(mix(plain,normalize(mean),smoothstep(600.,1200.,depth)));
-    }
-    float gain=(brightness(N)+.02)/(brightness(plain)+.02);
-    if(dot(plain,N)>.3)b.rgb*=clamp(pow(gain,.9),.42,1.9);
-  }
-  // Leaves of a crown, a fern or a tuft point every way, so no view of them
+${traced ? pathLighting : probeLighting}  // Leaves of a crown, a fern or a tuft point every way, so no view of them
   // is a glancing one.
   float nv=clamp(dot(N,V),kind==3?.5:.02,1.),nl=clamp(dot(N,sunward),0.,1.);
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);

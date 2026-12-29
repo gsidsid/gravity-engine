@@ -31,6 +31,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
 import { Paths } from './paths.ts'
+import { Visibility } from './visibility.ts'
 import { sceneRays } from './rays.ts'
 import { WaveletCheck } from './waveletCheck'
 import { ViewImages } from './images'
@@ -156,7 +157,8 @@ export class Pipeline {
   private readonly scene: Scene
   private readonly engine: ReturnType<typeof gpu>
   private readonly quad: EffectRenderer
-  private readonly paths: Paths
+  private readonly paths?: Paths
+  private readonly visibility?: Visibility
   private readonly denoise: boolean
   private readonly waveletCheck?: WaveletCheck
   private readonly bloom?: Bloom
@@ -232,19 +234,23 @@ export class Pipeline {
     const experiments = controls ? new URLSearchParams(globalThis.location?.search) : undefined
     const filter = experiments?.get('lightFilter')
     this.denoise = filter !== 'fragment'
-    this.paths = new Paths(this.engine, this.denoise)
+    // The full stochastic integrator remains available to the laboratory.
+    // Flight uses the current camera, cached surveys and the sky probe.
+    const traced = controls && (!!filter || experiments?.get('light') === 'paths')
+    if (traced) this.paths = new Paths(this.engine, this.denoise)
+    else this.visibility = new Visibility(this.engine)
     if (controls && filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
     if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
     const resolve = experiments?.get('lightResolve')
     if (resolve !== 'fragment') this.temporal = new Temporal(this.engine)
     if (controls && resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
     this.images = new ViewImages(this.engine, {
-      denoise: this.denoise, glare: !!this.bloom, resolve: !!this.temporal,
+      direct: !traced, denoise: this.denoise, glare: !!this.bloom, resolve: !!this.temporal,
       compareDenoise: !!this.waveletCheck, compareResolve: !!this.temporalCheck,
     }, COARSE)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {
-      status.lightFilter = this.waveletCheck ? 'compare' : this.denoise ? 'compute' : 'fragment'
+      status.lightFilter = !traced ? 'probe' : this.waveletCheck ? 'compare' : this.denoise ? 'compute' : 'fragment'
       status.lightBloom = this.bloom ? 'compute' : 'fragment'
       status.lightResolve = this.temporalCheck ? 'compare' : this.temporal ? 'compute' : 'fragment'
     }
@@ -315,9 +321,9 @@ export class Pipeline {
       ),
       shade: stage(
         'shading',
-        shadeShader,
+        shadeShader(traced),
         [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
+        [...main, ...(traced ? ['bounceMap', 'mirrorMap'] : []), 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: !controls || (this.temporal && !this.temporalCheck) ? undefined : stage(
         'supersampling',
@@ -349,7 +355,7 @@ export class Pipeline {
   }
   /** Surfaces of this frame at half the size: z is the depth along the view axis. */
   get guide() {
-    return this.targets?.paths.textures![2]
+    return this.targets?.guide
   }
 
   /** Learn the shape of the ship again after its parts changed. */
@@ -491,7 +497,7 @@ export class Pipeline {
   }
 
   ready() {
-    return this.paths.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
+    return (this.visibility ?? this.paths)!.ready() && this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
       (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
@@ -904,27 +910,34 @@ export class Pipeline {
     const camera = this.scene.activeCamera!
     const reset = this.reset || this.freshPaths
     const controls = !!this.waveletCheck || !this.denoise
-    let from = this.paths.run({
+    const view = {
       observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
       lens: this.lens, clip: [camera.minZ, camera.maxZ], full: [t.w, t.h], pathGrid: [x, y, dx, dy],
       frame: this.count, moving: flag(this.moving), sparing: flag(!reset), reset: flag(reset),
       sunward: frame.sunward.asArray(), sunLight: frame.sun.asArray(), sunSpread: .0068,
       kindled: frame.kindled, skyMips, shown: frame.shown, grounded: 1,
       rays: sceneRays(this.web, this.toSolids, plan, this.portShare, this.sunlight?.plane),
-    }, {
-      depth: t.depth, emission: t.main.textures![0], normal: this.skin(1), base: this.skin(2), meta: this.skin(3),
-      web: this.web.texture?.getInternalTexture() ?? engine.emptyTexture,
+    }
+    const inputs = {
+      depth: t.depth, emission: t.main.textures![0], normal: this.skin(1), meta: this.skin(3),
       roof: (frame.site && this.roof?.texture) ?? engine.emptyTexture,
       sun: this.sunlight?.image.texture ?? engine.emptyTexture,
-      sky: sky?.getInternalTexture() ?? engine.emptyCubeTexture,
-      previous: t.past[1 - now], history: t.past[now], paths: t.paths, wave: t.wave,
-      compare: controls,
-    }, this.extra)
-
-    let effect: Effect
+    }
+    let effect: Effect, from: RenderTargetWrapper | undefined
+    if (this.visibility) {
+      const repeats = this.extra.stage === 'paths' ? 1 + this.extra.times : 1
+      for (let i = 0; i < repeats; i++) this.visibility.run(view, inputs, t.guide)
+    } else if (this.paths) {
+      from = this.paths.run(view, {
+        ...inputs, base: this.skin(2), web: this.web.texture?.getInternalTexture() ?? engine.emptyTexture,
+        sky: sky?.getInternalTexture() ?? engine.emptyCubeTexture,
+        previous: t.past[1 - now], history: t.past[now], paths: t.paths, wave: t.wave,
+        compare: controls,
+      }, this.extra)
+    }
     const bindAll = (names: string[], source: RenderTargetWrapper) =>
       names.forEach((n, i) => effect._bindTexture(n, source.textures![i]))
-    if (controls) {
+    if (controls && from) {
       // The dense reference has a separate destination. Only the
       // intermediate scratch pair can be reused after the tiled dispatch.
       let dense = t.past[now]
@@ -961,8 +974,8 @@ export class Pipeline {
     effect = this.bind('shade', t.lit)
     this.surfaces(effect)
     this.see(effect)
-    bindAll(['bounceMap', 'mirrorMap'], from)
-    effect._bindTexture('guideMap', t.past[now].textures![2])
+    if (from) bindAll(['bounceMap', 'mirrorMap'], from)
+    effect._bindTexture('guideMap', from ? t.past[now].textures![2] : t.guide)
     effect.setVector3('sunward', frame.sunward)
     effect.setColor3('sunLight', frame.sun)
     effect.setColor3('fogTint', withoutDust(this.scene.fogColor, this.fogTint))
@@ -1243,7 +1256,8 @@ export class Pipeline {
     this.creepGrain?.dispose()
     this.creepMap?.dispose()
     this.haze.dispose()
-    this.paths.dispose()
+    this.visibility?.dispose()
+    this.paths?.dispose()
     this.waveletCheck?.dispose()
     this.bloom?.dispose()
     this.temporal?.dispose()

@@ -7,14 +7,13 @@ export const sections = [
 ]
 
 export function markSections(source) {
-  // Classification, traversal, accumulation and four wavelet levels
-  // share one compute pass. Insert timer passes only outside it.
-  const paths = source.includes('this.paths.run(') ? '    let from = this.paths.run({' : "    let effect = this.bind('trace', t.paths)"
+  // Both the probe and the laboratory integrator share one visibility
+  // boundary. Mark it once, outside of any compute pass.
   const markers = [
     ['      order.begin()', 'prepare'],
     ['      this.drawing = true', 'opaque'],
     ['    this.drawing = false', 'maps'],
-    [paths, 'paths'],
+    ['    const view = {\n      observer: camera.getWorldMatrix()', 'paths'],
     ['    const pooled = this.haze.active', 'shade'],
     ['    this.depthTest(true)\n    engine.depthCullingState.depthTest = true', 'blend'],
     ['    if (controls && (!this.temporal || t.resolveReference)) {', 'resolve'],

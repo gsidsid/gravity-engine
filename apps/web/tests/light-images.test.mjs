@@ -76,3 +76,15 @@ test('internal size changes keep both display histories, while a new lens retire
   assert.equal(view.current, undefined)
   assert.ok(images.every(t => !t.live))
 })
+
+test('probe lighting retains only one writable guide without stochastic path buffers', () => {
+  const { view, images } = camera({ direct: true })
+  const t = view.resize(1920, 1080, { width: 1280, height: 720 })
+  assert.equal(t.past.length + t.wave.length, 0)
+  assert.equal(t.paths.label, 'visibility')
+  assert.equal(t.paths.width, 640)
+  assert.equal(t.paths.height, 360)
+  assert.ok(t.paths.options.creationFlags)
+  assert.ok(images.every(({ label }) => !['paths', 'wavelet', 'path history'].includes(label)))
+  view.dispose()
+})
