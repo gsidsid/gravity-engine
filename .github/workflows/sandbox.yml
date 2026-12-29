@@ -1,4 +1,4 @@
-name: Capital kerbsunpath study
+name: Capital kerbseatedfoil study
 on:
   workflow_dispatch:
 permissions:
@@ -38,36 +38,70 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Floor
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
-      - name: Contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Presentation
+      - name: purlinPaths
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee spectrum.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/purlinPaths.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee purlinPaths.txt
+      - name: purlin
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/purlin.mjs seatplan/live.json 2>&1 | tee purlin.txt
+      - name: deiceApproach
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/deiceApproach.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee deiceApproach.txt
+      - name: vanesFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/vanesFit.mjs 2>&1 | tee vanesFit.txt
+      - name: coachlinegtFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachlinegtFit.mjs 2>&1 | tee coachlinegtFit.txt
+      - name: coupe
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+      - name: outletFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/outletFit.mjs 2>&1 | tee outletFit.txt
+      - name: quayLook
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/quayLook.mjs 2>&1 | tee quayLook.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsunpath-${{ matrix.mission }}
+          name: kerbseatedfoil-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -9,7 +9,8 @@ import { cast, fog, orbit } from './marqueShell'
 import { coal } from './shop'
 
 const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
-const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0xb4b5a6)
+const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
+const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 
 // A full-width undertray rolls up into the crash beam. The exhaust
 // between each pair of strakes rises clear of the road plane, reducing
@@ -22,7 +23,7 @@ function floor(b:Car,q:number){
     [.375,2.198,0,1,.001],[.476,2.198,0,.942,0],
     [.557,2.197,0,.53,0],[.606,2.196,0,.11,.001],[.665,2.195,0,0,.002],
   ]
-  const arc=fine?7:mid?5:3
+  const arc=fine?7:mid?4:3
   for(let j=1;j<=arc;j++){
     const k=j/arc,a=k*Math.PI*.5
     sections.push([.665+.209*Math.sin(a),1.986+.209*Math.cos(a),a,0,.002+.028*k*k])
@@ -38,11 +39,11 @@ function floor(b:Car,q:number){
   })
   if(mid){
     press(b,black,rows,-q,0,4)
-    press(b,hard,rows,-q,4,6)
+    press(b,rim,rows,-q,4,6)
     press(b,coal,rows,-q,6,8)
     press(b,black,rows,-q,8,10)
     press(b,cast,rows,-q,10,12)
-    press(b,iron,rows,-q,12,13)
+    press(b,nickel,rows,-q,12,13)
     press(b,b.ink,rows,-q,13,15)
   }else{
     const shape=rows.map(v=>[v[0],v[2],v[5],v[9],v[12],v[15]])
@@ -58,7 +59,7 @@ function floor(b:Car,q:number){
   // Broad roots enter the underside. Only the last 60 mm of the thin
   // rolled edge pierce the exit plane. No grille is cut into the floor.
   for(const outer of [false,true]){
-    const rail=outer?.578:.166
+    const rail=outer?.611:.231
     const points=[
       [.142,2.04],[.134,2.087],[.135,2.13],[.149,2.16],[.174,2.185],
       [.203,2.198],[.235,2.197],[.267,2.186],[.313,2.159],[.295,2.088],
@@ -66,7 +67,7 @@ function floor(b:Car,q:number){
     const ends=points.filter((_,i)=>mid?i!==1:![1,3,6,9].includes(i))
     const side=(r:number,inset:number)=>{
       const path=ends.map(([h,z]):V=>{
-        const x=rail+(z-2.161)*(outer?.244:.102)+r
+        const x=rail+(z-2.161)*(outer?.427:.256)+r
         return [q*x,.217+(h-.217)*inset,-2.124-(z-2.124)*inset]
       })
       path.push(path[0])
@@ -77,7 +78,7 @@ function floor(b:Car,q:number){
     press(b,hard,v,-q)
     for(const i of [0,v.length-1]){
       const edge=v[i],norm:V=[i?q:-q,0,0]
-      const center:V=[q*(rail-.037*(outer?.244:.102)+(i?.006:-.006)),.217,-2.124]
+      const center:V=[q*(rail-.037*(outer?.427:.256)+(i?.006:-.006)),.217,-2.124]
       for(let j=1;j<edge.length;j++)t.face([center,edge[j-1],edge[j]],coal,norm)
     }
   }
@@ -88,25 +89,25 @@ function floor(b:Car,q:number){
 // the sill and upper heel, rather than hanging off individual grilles.
 function outlet(b:Car,q:number){
   const {mid,fine,t}=b
-  const n=fine?9:mid?7:4
+  const n=fine?9:mid?6:4
   const at=(u:number,v:number,k:number):V=>{
-    const f=u*u,h=.33+.014*u+.023*f,r=.176-.058*f
-    return [q*(.234+.569*u+.018*v-.014*f*f),h+r*v,-2.164+.015*f+.027*f*f-k]
+    const f=u*u,h=.311+.006*u+.051*f*f,r=.188+.028*u-.063*f*f
+    return [q*(.246+.495*u+.049*v-.016*f*f),h+r*v,-2.158+.004*f+.021*f*f-k]
   }
   const span=Array.from({length:n+1},(_,j)=>j/n)
   const slots=span.map(u=>[
-    at(u,-.126,-.057),at(u,-.053,.011),at(u,-.026,.021),
-    at(u,.009,.023),at(u,.051,.015),at(u,.105,0),at(u,.934,0),
-    at(u,.965,.017),at(u,.997,.026),at(u,1.029,.024),
-    at(u,1.119,.006),at(u,1.324,-.071),
+    at(u,-.126,-.057),at(u,-.053,.013),at(u,-.026,.031),
+    at(u,.009,.033),at(u,.051,.021),at(u,.105,0),at(u,.934,0),
+    at(u,.963,.028),at(u,.997,.038),at(u,1.029,.036),
+    at(u,1.121,.016),at(u,1.317,-.084),
   ])
   if(mid){
     press(b,b.ink,slots,-q,0,3)
-    press(b,iron,slots,-q,3,4)
+    press(b,rim,slots,-q,3,4)
     press(b,coal,slots,-q,4,5)
     press(b,seal,slots,-q,5,6)
     press(b,iron,slots,-q,6,8)
-    press(b,hard,slots,-q,8,9)
+    press(b,cast,slots,-q,8,9)
     press(b,b.ink,slots,-q,9,11)
   }else{
     const low=slots.map(v=>[v[0],v[3],v[5],v[6],v[8],v[11]])
@@ -122,27 +123,38 @@ function outlet(b:Car,q:number){
     for(const [a,c,d] of cap)t.face([p[a],p[c],p[d]],iron,side)
   }
   if(!mid)return
-  for(const v of [.315,.646]){
+  for(const v of [.239,.758]){
     // Both foil ends are inset from the side webs. The rear heel
     // enters the plenum directly so the caps share no metal with it.
     const rows=span.map(f=>{
-      const u=.016+.968*f,k=v+.018*(u-.5),r=.022-.006*u*u
+      const u=.016+.968*f,k=v+.008*(u-.5),r=.028-.005*u*u
       return [at(u,k-.083,-.01),at(u,k-.017,r),at(u,k+.007,r+.002),
         at(u,k+.027,r+.001),at(u,k+.063,-.008)]
     })
     press(b,coal,rows,-q,0,1)
-    press(b,hard,rows,-q,1,3)
+    press(b,v>.5?rim:burnish,rows,-q,1,2)
+    press(b,v>.5?hard:nickel,rows,-q,2,3)
     press(b,iron,rows,-q,3,4)
     for(const i of [0,n])t.face(rows[i],iron,[i?q:-q,0,0])
   }
-  const count=fine?13:7
-  for(let j=1;j<=count;j++){
-    const u=j/(count+1)
-    const p=(v:number)=>[at(u-.012,v,-.005),at(u-.006,v,.009),at(u,v,.01),at(u+.008,v,-.004)]
+  // The two banks have replaceable angled fins on independent
+  // anti-vibration shoes. Leave a broad break at the service clip.
+  const set=fine?[.061,.156,.251,.346,.555,.65,.745,.84,.935]:[.089,.259,.57,.744,.916]
+  for(const u of set){
+    const p=(v:number)=>{
+      const x=u+.091*(v-.5)
+      return [at(x-.032,v,-.005),at(x-.011,v,.013),at(x+.001,v,.014),at(x+.008,v,-.004)]
+    }
     const rows=[p(.071),p(.952)]
     press(b,seal,rows,q,0,1)
-    press(b,j%5?coal:iron,rows,q,1,2)
+    press(b,u<.33?hard:rim,rows,q,1,2)
     press(b,seal,rows,q,2,3)
+  }
+  const stay=(v:number)=>[at(.411,v,-.008),at(.423,v,.016),at(.477,v,.017),at(.489,v,-.006)]
+  press(b,hard,[stay(.064),stay(.965)],q)
+  if(fine){
+    const axis=end(-1)
+    for(const v of [.369,.641])pin(b,at(.45,v,.0172),axis,.007,nickel)
   }
 }
 
@@ -185,16 +197,18 @@ function register(b:Car){
   const {theme,mid,fine,t}=b
   const axis=end(-1)
   const at=(x:number,y:number,z:number):V=>[x,y,-z]
-  insert(b,plate,at(0,.452,2.176),axis,.403,.133,.006,.027,mid?.002:0)
+  // The dark bracket carries one retroreflective die coupon, not a
+  // white surround around either cast tab. Preserve the live mask.
+  insert(b,plate,at(0,.452,2.176),axis,.142,.111,.006,.027,mid?.002:0)
   if(!mid)return
   const range=theme==='alpine',frost=theme==='ice'
-  const metalInk=metal.satin(range?0x1a4140:frost?0x23374e:0x54271b)
+  const metalInk=metal.satin(range?0x1b322f:frost?0x1c2934:0x392420)
   for(const q of sides){
     // A separate jurisdiction stamp and use-class tab, with no ink
     // across the fleet counter. Both tabs use the local civic punches.
     const x=q*.133
-    const field=q>0?metalInk:hard
-    insert(b,field,at(x,.452,2.1794),axis,.119,.109,.003,.011)
+    const field=q>0?metalInk:coal
+    insert(b,field,at(x,.452,2.1794),axis,.119,.109,.003,.022)
     castText(t,theme,q>0?range?'RNG':frost?'FST':'COP':'GT',.106,.06,
       zinc,[0,0,-1],(u,v,h)=>[x-u,.452+v,-2.1819-h],.0033,hard,true)
     // The lamps are recessed into the underside of the equipment rail,
