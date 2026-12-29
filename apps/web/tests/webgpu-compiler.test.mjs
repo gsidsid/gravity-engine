@@ -13,7 +13,7 @@ function setup(t) {
   }
   const compiler = new MaterialCompiler(worker)
   t.after(() => compiler.close(Error('end of test')))
-  worker.finish(0, { code: '' })
+  worker.onmessage({ data: { ready: true } })
   return { worker, compiler, sent }
 }
 
@@ -61,12 +61,27 @@ test('a failed worker wakes every waiter and releases both WASM heaps', async t 
   assert.equal(worker.stopped, true)
 })
 
+test('startup failure rejects early requests before any shader can be sent', async () => {
+  const worker = { terminate() { this.stopped = true }, postMessage() { assert.fail('worker is still starting') } }
+  const compiler = new MaterialCompiler(worker)
+  const early = compiler.translate('pending', 'vertex')
+  worker.onmessage({ data: { failed: 'WASM missing' } })
+  await assert.rejects(compiler.ready, /WASM missing/)
+  await assert.rejects(early, /WASM missing/)
+  assert.equal(worker.stopped, true)
+})
+
 if (process.argv.includes('--gpu'))
   test('one worker serves the flight device, preserves MRT sources and outputs, and skips superseded or retired contexts', async () => {
     const report = await withGPUPage(async page => {
       const workers = page.workers()
       assert.equal(workers.length, 1)
       assert.equal(await workers[0].evaluate(() => typeof self.glslang + '/' + typeof self.twgsl), 'function/function')
+      await page.evaluate(async () => {
+        const { prepareMaterials } = await import('/src/gpu/shader.ts')
+        await prepareMaterials(window.fixture.engine)
+      })
+      assert.equal(page.workers().length, 1)
       return page.evaluate(async () => {
         const { engine, fragment } = window.fixture
         const source = `

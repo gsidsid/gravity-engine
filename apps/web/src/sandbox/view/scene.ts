@@ -751,7 +751,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     frame.bloom=.035+.02*lens.seat
   }
   // Wait for the lighting targets before drawing materials with four outputs.
-  if(!lumen.ready())return
+  if(preparing&&!lumen.ready())return
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions
   scene.render(!earlyCamera)

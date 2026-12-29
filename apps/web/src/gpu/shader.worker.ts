@@ -37,5 +37,5 @@ void load().then(translate => {
       reply({ id, error: stage + ' shader translation failed: ' + String(error) })
     }
   }
-  reply({ id: 0, code: '' })
-}, error => reply({ id: 0, error: 'Flight shader compiler failed to start: ' + String(error) }))
+  reply({ ready: true })
+}, error => reply({ failed: 'Flight shader compiler failed to start: ' + String(error) }))
