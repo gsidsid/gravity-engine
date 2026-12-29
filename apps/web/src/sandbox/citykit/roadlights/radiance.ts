@@ -49,7 +49,12 @@ vec3 cityVeil(vec3 P,vec3 eye,bool open){
   // integrated district power so an open or rural sky stays dark.
   float humid=.41*urbanNight.z+.59*urbanNight.w;
   float layer=p*(1.-smoothstep(.06,.46,p))*(1.-smoothstep(.18,.93,abs(v.y)));
-  float glow=(min(1.5,p)+layer*(.47+.81*humid))*afterglow.w;
+  // Near-horizontal sightlines through the first blocks collect
+  // return from the wet streets as well as the distant cloud bank.
+  // Tie the local term to occupied air and roll it off through
+  // the district, well before the long-range flight contribution.
+  float canyon=layer*(1.-smoothstep(.042,.19,p));
+  float glow=(min(1.5,p)+layer*(.47+.81*humid)+canyon*(.69+2.04*humid))*afterglow.w;
   vec3 tone=mix(afterglow.rgb,vec3(.86,.92,1.04),.24*urbanNight.w);
   return tone*glow;
 }
