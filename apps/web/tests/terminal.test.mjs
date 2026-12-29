@@ -14,6 +14,8 @@ import { finish } from '../src/sandbox/view/slices.ts'
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name === '../light/substance' && context.parentURL.endsWith('/port/finish.ts'))
+        return { shortCircuit: true, url: 'data:text/javascript,export const substances=()=>({})' }
       if (name.endsWith('/light/pipeline') && /\/(urban\/(illuminance|daylight)|citykit\/companies\/afterglow|port\/finish)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
@@ -28,6 +30,8 @@ const { daylight } = await import('../src/sandbox/urban/daylight.ts')
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
 const { PortFinish } = await import('../src/sandbox/port/finish.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
+const { Works } = await import('../src/sandbox/port/kit.ts')
+const { uploadWorks } = await import('../src/sandbox/port/upload.ts')
 hooks.deregister()
 
 function district(t) {
@@ -140,6 +144,34 @@ test('unseen utility lights retain their near placements through dusk and contex
   assert.equal([...scene.pipe.haze.local][0].count, 1)
   scene.activeCameras = [camera]
   assert.deepEqual(submit(), [-64, -900, 460])
+})
+
+test('only the forward terminal bakes contact heights and declares its own light rig', t => {
+  const { scene, root } = district(t)
+  for (const forward of [false, true]) {
+    if (forward) delete scene.pipe
+    const material = new StandardMaterial('wall', scene, true)
+    const plugin = new PortFinish(material, 'metal', { time: 0, climate: 1 })
+    const wall = new Works()
+    wall.box(0x918888, [0, 1, 0], [1, 2, .2])
+    wall.relief = { width: 2, height: 2, top: 1, bottom: -1 }
+    const mesh = uploadWorks(wall, material, root, 'machined')
+    assert.equal(reliefs.has(mesh), forward)
+    const program = plugin.getCustomCode('fragment').CUSTOM_FRAGMENT_DEFINITIONS
+    assert.equal(program.includes('portHeights'), forward)
+    const uniforms = plugin.getUniforms().ubo.map(u => u.name)
+    for (const name of ['partSpan', 'portStar', 'lampBase0', 'apronEye', 'lockLens'])
+      assert.equal(uniforms.includes(name), forward, name)
+    for (const name of ['citySun', 'projectionA', 'terminalOrigin', 'canopyNear'])
+      assert.equal(uniforms.includes(name), !forward, name)
+    // A surface draw of geometry that already has a preview map must
+    // still use the ordinary surface program.
+    if (!forward) reliefs.set(mesh, {})
+    const defines = {}
+    plugin.prepareDefines(defines, scene, mesh)
+    assert.equal(defines.SURVEYED_PARTS, forward)
+    mesh.dispose()
+  }
 })
 
 test('the material pass keeps survey and weather inputs, while the forward draw owns its own lamps and probe', () => {

@@ -564,9 +564,10 @@ export function architecture(scene: Scene, flux: Flux) {
 /** The same, piece by piece. */
 export function* fitting(scene: Scene, flux: Flux) {
   const { map, lights, finish, marking } = yield* sheets(scene, flux.site)
-  const relief = yield* rolledSteel(scene)
+  const forward = !pipelineOf(scene)
+  const relief = forward ? yield* rolledSteel(scene) : null
   const create = (name: string, layer = 0) => {
-    const m = portMaterial(name, scene, !layer && !!pipelineOf(scene))
+    const m = portMaterial(name, scene, !layer && !forward)
     new PortFinish(m, layer ? 'street' : 'metal', flux)
     m.diffuseTexture = map
     new InkPaint(m, scene, marking, 1, [marking.ink.bounds[2], marking.ink.bounds[3]])
@@ -575,7 +576,7 @@ export function* fitting(scene: Scene, flux: Flux) {
     m.useGlossinessFromSpecularMapAlpha = true
     m.specularPower = 102
     m.detailMap.texture = relief
-    m.detailMap.isEnabled = !pipelineOf(scene)
+    m.detailMap.isEnabled = forward
     m.detailMap.diffuseBlendLevel = layer ? 0.72 : 0.34
     m.detailMap.bumpLevel = layer ? 0.45 : 0.24
     if (layer) {
@@ -593,6 +594,7 @@ export function* fitting(scene: Scene, flux: Flux) {
     material: m,
     apron,
     street,
+    forward,
     dispose() {
       m.dispose()
       apron.dispose()
@@ -600,7 +602,7 @@ export function* fitting(scene: Scene, flux: Flux) {
       map.dispose()
       lights.dispose()
       finish.dispose()
-      relief.dispose()
+      relief?.dispose()
     },
   }
 }

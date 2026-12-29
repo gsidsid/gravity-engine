@@ -13,7 +13,7 @@ const common = ['diffuseSampler', 'emissiveSampler', 'inkMap', 'inkFar', 'portFl
 const marked = [...common, 'legendMap', 'legendFar']
 const city = [...marked, 'citySurvey', 'cityRoofs', 'cityPosters']
 
-test('only the deferred shell aligns optional legends after shared terrain textures', async () => {
+test('the surface program shares stable material units and omits forward-only inputs', async () => {
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.includes('/src/sandbox/')) {
@@ -34,14 +34,12 @@ test('only the deferred shell aligns optional legends after shared terrain textu
     return units
   }
   const forward = ['portFlux', 'portScene', 'legendMap', 'legendFar', 'portHeights']
-  const before = [...forward, 'grainMap', 'finishMap', 'citySurvey', 'cityRoofs', 'cityPosters', 'cityShapes']
-  const aligned = list('PortMetal', {})
-  assert.deepEqual([...aligned].sort(), [...before].sort())
-  assert.deepEqual(aligned.filter(s => city.includes(s)), city.slice(4))
+  const surface = [...city.slice(4), 'cityShapes']
+  assert.deepEqual(list('PortMetal', {}), surface)
   assert.deepEqual(list('PortMetal'), forward)
   for (const name of ['PortDeck', 'PortStreet']) {
     assert.deepEqual(list(name), [...forward, 'guideways'])
-    assert.deepEqual(list(name, {}), [...before, 'guideways'])
+    assert.deepEqual(list(name, {}), [...surface, 'guideways'])
   }
 })
 

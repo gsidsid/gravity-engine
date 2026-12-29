@@ -349,6 +349,9 @@ export class PortFinish extends MaterialPluginBase {
   private readonly style: number
   private guide?: BaseTexture
   private print?: ReturnType<typeof plates>
+  // A forward preview shades machined seams and nearby fixtures here.
+  // Flight records the surfaces for the shared lighting pass instead.
+  get forward() { return !this.surfaces }
   override getAttributes(attributes: string[], _scene: Scene, mesh: AbstractMesh) {
     if (mesh.isVerticesDataPresent('portFace')) attributes.push('portFace')
     if (mesh.metadata?.cityShapes) attributes.push('cityDrawing')
@@ -374,7 +377,7 @@ export class PortFinish extends MaterialPluginBase {
       // A live arrival always carries the entry object, including once its
       // share reaches one. Never switch programs in the middle of a fade.
       CITY_OPAQUE:!!this.surfaces&&!!mesh.metadata?.daylight&&!!mesh.metadata?.streetInstances&&!mesh.metadata.cityEntry,
-      SURVEYED_PARTS:reliefs.has(mesh),
+      SURVEYED_PARTS:!this.surfaces && reliefs.has(mesh),
       PORT_FACE: mesh.isVerticesDataPresent('portFace'),
       PORT_ROUTES: Boolean(this.guide),
       PORT_FINISH: this.name === 'PortDeck' ? 1 : this.name === 'PortStreet' ? 2 : 3,
@@ -383,32 +386,28 @@ export class PortFinish extends MaterialPluginBase {
     })
   }
   override getSamplers(samplers: string[]) {
-    if (this.surfaces && this.name === 'PortMetal') {
-      // A shell without a legend can now leave the optional pair bound.
-      // Keep the shared units in the same order in both programs.
-      samplers.push('portFlux','portScene','portHeights','grainMap','finishMap','legendMap','legendFar',
+    // The surface program always shares its first three units. Optional
+    // markings and survey pages follow those stable bindings.
+    if (this.surfaces)
+      samplers.push('portFlux','grainMap','finishMap','legendMap','legendFar',
         'citySurvey','cityRoofs','cityPosters','cityShapes')
-      return
-    }
-    samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
-    if (this.surfaces) samplers.push('grainMap', 'finishMap','citySurvey','cityRoofs','cityPosters','cityShapes')
+    else samplers.push('portFlux','portScene','legendMap','legendFar','portHeights')
     if (this.name !== 'PortMetal') samplers.push('guideways')
   }
   override getUniforms() {
+    const fragment = ['legendGrid','legendPlace','portDust']
+    if (this.surfaces) fragment.push('citySun','terminalOrigin','canopyNear','canopyMid','canopyFar',
+      'projectionA','projectionB','projectionC')
+    else fragment.push('portFocus','portStar','partSpan','apronEye','lockLens','lockAngle','lockBay',...lampUniforms)
     return {
       ubo: [
-        ...['cityEye','partSpan','apronEye','lockLens','lockAngle','lockBay','citySun','terminalOrigin','canopyNear','canopyMid','canopyFar','projectionA','projectionB','projectionC',...lampUniforms].map(name=>({name,type:'vec4',size:4})),
-        { name: 'legendGrid', type:'vec4',size:4 },
-        { name: 'legendPlace', type:'vec4',size:4 },
-        { name: 'portFocus', type:'vec4',size:4 },
-        { name: 'portStar', type:'vec4',size:4 },
-        { name: 'portDust', type:'vec4',size:4 },
+        ...['cityEye', ...fragment].map(name=>({name,type:'vec4',size:4})),
         { name: 'portTime', type: 'float', size: 1 },
         { name: 'portClimate', type: 'float', size: 1 },
         { name: 'portShare', type: 'float', size: 1 },
       ],
       vertex: 'uniform float portTime; uniform vec4 cityEye;',
-      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 legendGrid, legendPlace, portFocus, portStar, portDust, partSpan, apronEye, lockLens, lockAngle, lockBay, citySun, terminalOrigin, canopyNear, canopyMid, canopyFar, projectionA, projectionB, projectionC, '+lampUniforms.join(', ')+';',
+      fragment: 'uniform float portTime, portClimate, portShare; uniform vec4 '+fragment.join(', ')+';',
     }
   }
   // The forward material shades its own lamps, relief and reflections.

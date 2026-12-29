@@ -472,9 +472,9 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   surface.zOffset = -0.68
   surface.zOffsetUnits = -1
   yield
-  const grit = concrete(scene)
+  const grit = pipelineOf(scene) ? null : concrete(scene)
   surface.detailMap.texture = grit
-  surface.detailMap.isEnabled = !pipelineOf(scene)
+  surface.detailMap.isEnabled = !!grit
   surface.detailMap.diffuseBlendLevel = 0.694
   surface.detailMap.bumpLevel = 0.43
   const positions: number[] = [],
@@ -520,6 +520,6 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   return () => {
     surface.dispose()
     diffuse.dispose()
-    grit.dispose()
+    grit?.dispose()
   }
 }

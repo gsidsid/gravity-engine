@@ -38,7 +38,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
   const guidance = lighting(scene, root, works, vents, yard.movingLights)
   yield
   const lights = yield* bakingSite(scene, works.lamps)
-  const nearby=practicals(flux,root,works.lamps,yard.movingLights.lamps)
+  const nearby = facilities.forward ? practicals(flux, root, works.lamps, yard.movingLights.lamps) : undefined
   flux.texture = lights
   yield
   const range = yield* worksMesh(works, facilities.material, root, 'Range')
@@ -59,7 +59,7 @@ export function* createPort(scene: Scene, theme = 'alpine', parent: TransformNod
       }
       // Camera proximity still changes during a paused replay.
       standing.update(time, true)
-      nearby()
+      nearby?.()
       guidance.update(...args)
     },
     dispose() {
