@@ -325,7 +325,7 @@ export const smoothShader =
   `layout(location=0) out vec4 bounce;
 layout(location=1) out vec4 mirror;` +
   camera +
-  String.raw`
+  `
 uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
 uniform vec2 full,pathCorner;
 uniform float stride,level;
@@ -1020,7 +1020,7 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
-export const resolveShader = head + camera + reproject + String.raw`
+export const resolveShader = head + camera + reproject + `
 layout(location=0) out vec4 resolved;
 uniform sampler2D lit,surfaceMeta;
 uniform highp sampler2D depthMap,past;
@@ -1103,7 +1103,7 @@ export const shrinkShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
-  String.raw`
+  `
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
@@ -1131,7 +1131,7 @@ void main(){
 export const growShader =
   head +
   `layout(location=0) out vec4 outColor;` +
-  String.raw`
+  `
 uniform sampler2D source,below;
 uniform vec2 pitch;
 uniform float spread;
@@ -1144,7 +1144,7 @@ void main(){
 
 // The 16 metering samples are identical for every display pixel, flake
 // and raindrop. Keep the result on the GPU and evaluate it once per frame.
-export const meterShader = head + String.raw`
+export const meterShader = head + `
 layout(location=0) out vec4 outColor;
 uniform sampler2D glare;
 uniform float open;

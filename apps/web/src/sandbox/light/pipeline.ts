@@ -213,15 +213,17 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
-    const experiments = import.meta.env?.DEV || import.meta.env?.MODE === 'test'
-      ? new URLSearchParams(globalThis.location?.search) : undefined
+    // Keep these Vite constants directly visible to the bundler. A normal
+    // build needs neither the control shaders nor their comparison kernels.
+    const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
+    const experiments = controls ? new URLSearchParams(globalThis.location?.search) : undefined
     const filter = experiments?.get('lightFilter')
     if (filter !== 'fragment') this.wavelet = new Wavelet(this.engine)
-    if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
+    if (controls && filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
     if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
     const resolve = experiments?.get('lightResolve')
     if (resolve !== 'fragment') this.temporal = new Temporal(this.engine)
-    if (resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
+    if (controls && resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {
       status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
@@ -304,7 +306,7 @@ export class Pipeline {
         ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
       ),
       // Compile the reference shaders only during an explicit development comparison.
-      smooth: this.wavelet && !this.waveletCheck ? undefined : stage(
+      smooth: !controls || (this.wavelet && !this.waveletCheck) ? undefined : stage(
         'wavelet',
         smoothShader,
         [...eye, 'full', 'stride', 'level', 'pathCorner'],
@@ -316,15 +318,15 @@ export class Pipeline {
         [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
-      resolve: this.temporal && !this.temporalCheck ? undefined : stage(
+      resolve: !controls || (this.temporal && !this.temporalCheck) ? undefined : stage(
         'supersampling',
         resolveShader,
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
         ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
-      shrink: this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
-      grow: this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: this.bloom ? undefined : stage('exposure', meterShader, ['open'], ['glare']),
+      shrink: !controls || this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
+      grow: !controls || this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
+      meter: !controls || this.bloom ? undefined : stage('exposure', meterShader, ['open'], ['glare']),
       film: stage(
         'film',
         filmShader,
@@ -1150,7 +1152,8 @@ export class Pipeline {
     this.draw()
 
     let from = t.past[now]
-    if (!this.wavelet || t.reference) {
+    const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
+    if (controls && (!this.wavelet || t.reference)) {
       for (let level = 0; level < 4; level++) {
         const to = level === 3 && t.reference ? t.reference : t.wave[level & 1]
         effect = this.bind('smooth', to)
@@ -1173,7 +1176,7 @@ export class Pipeline {
       for (let i = 0; i < repeats; i++) {
         from = this.wavelet.run(t.past[now], this.skin(2), t.wave, observer, this.lens, x, y)
       }
-      if (t.reference) this.waveletCheck!.run(from, t.reference)
+      if (controls && t.reference) this.waveletCheck!.run(from, t.reference)
     }
 
     // Light of every lamp on what stands around it, before the surfaces are shaded.
@@ -1313,7 +1316,8 @@ export class Pipeline {
     const camera = this.scene.activeCamera!, gale = Math.hypot(...frame.weather.wind)
     const aloft = this.view ? undefined : cloudCoverOf(this.scene),
       clouds = aloft?.view?.camera === camera ? aloft.view : undefined
-    if (!this.temporal || t.resolveReference) {
+    const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
+    if (controls && (!this.temporal || t.resolveReference)) {
       effect = this.bind('resolve', t.resolveReference ?? t.image[now])
       this.see(effect)
       effect._bindTexture('lit', lit.texture!)
@@ -1352,7 +1356,7 @@ export class Pipeline {
         jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,
         bodies: this.motion.used, transforms: this.bodiesBefore,
       }, this.extra.stage === 'resolve' ? 1 + this.extra.times : 1)
-      if (t.resolveReference) this.temporalCheck!.run(t.image[now], t.resolveReference)
+      if (controls && t.resolveReference) this.temporalCheck!.run(t.image[now], t.resolveReference)
     }
     this.historyAge = Math.min(this.historyAge + 1, 24)
 
@@ -1364,7 +1368,7 @@ export class Pipeline {
     const lamps = this.haze.active && !this.view
     if (this.bloom) {
       source = this.bloom.run(source, t, lamps, this.open, this.extra)
-    } else {
+    } else if (controls) {
       t.glow.forEach((target, i) => {
         effect = this.bind('shrink', target)
         effect._bindTexture('source', source.texture!)

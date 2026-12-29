@@ -1,7 +1,28 @@
 // node tests/webgpu-light.test.mjs --gpu [--resolve] [--materials] [--bench]
+// node tests/webgpu-light.test.mjs --dist /path/to/production/build
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
+
+if (process.argv.includes('--dist'))
+  test('the production build contains compute lighting and strips comparison shaders', () => {
+    const assets = join(process.argv[process.argv.indexOf('--dist') + 1], 'assets')
+    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'Surface recipes'])
+    const controls = [
+      'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
+      'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
+      'uniform float layer,size,seed,range;', 'atomicAdd(&errors[8]',
+    ]
+    for (const file of readdirSync(assets, { recursive: true })) {
+      if (!file.endsWith('.js')) continue
+      const source = readFileSync(join(assets, file), 'utf8')
+      for (const marker of present) if (source.includes(marker)) present.delete(marker)
+      for (const marker of controls) assert(!source.includes(marker), file + ' contains ' + marker)
+    }
+    assert.deepEqual([...present], [], 'expected compute shaders missing from production assets')
+  })
 
 if (process.argv.includes('--gpu'))
   test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {

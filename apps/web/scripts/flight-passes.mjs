@@ -12,7 +12,7 @@ export function markSections(source) {
     ['      this.drawing = true', 'opaque'],
     ['    this.drawing = false', 'maps'],
     ['    this.depthTest(true)\n    engine.depthCullingState.depthTest = true', 'blend'],
-    ['    if (!this.temporal || t.resolveReference) {', 'resolve'],
+    ['    if (controls && (!this.temporal || t.resolveReference)) {', 'resolve'],
     ['    if (this.bloom) {', 'glare'],
   ]
   const mark = value => 'globalThis.__flightPass?.(' + value + ')'

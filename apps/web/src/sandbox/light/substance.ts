@@ -326,9 +326,8 @@ const details = ['cracks', 'pebbles', 'plates', 'blades'] as const
 function create(scene: Scene, list: (Recipe | undefined)[], ground = 0) {
   const size = 1024
   const engine = gpu(scene.getEngine())
-  const experiments = import.meta.env?.DEV || import.meta.env?.MODE === 'test'
-    ? new URLSearchParams(globalThis.location?.search) : undefined
-  const compute = experiments?.get('lightMaterials') !== 'fragment'
+  const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
+  const compute = !controls || new URLSearchParams(globalThis.location?.search).get('lightMaterials') !== 'fragment'
   const status = engine.getRenderingCanvas()?.dataset
   if (status) status.lightMaterials = compute ? 'compute' : 'fragment'
   const { maps, generator } = library(scene, list, ground, size, compute)
@@ -397,7 +396,8 @@ function library(scene: Scene, list: (Recipe | undefined)[], ground: number, siz
     return t
   })
   const textures = maps.map(t => t.getInternalTexture()!)
-  if (compute) {
+  // Make the entire fragment control (MRT, shader and setters) removable.
+  if ((import.meta.env.PROD && import.meta.env.MODE !== 'test') || compute) {
     const spec = list.map((recipe, i) => ({
       recipe, range: ground ? 1 : slopeRange[i],
       forms: details.map(kind => ground ? forms[grounds[i]]?.[kind] : undefined),
