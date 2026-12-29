@@ -82,6 +82,11 @@ test('reject unidentified and incomplete runs or hardware changes',()=>{
   assert.equal(o.mission.actual,'meadow')
   assert(auditLaunch(o,{options:o},{launch:{mission:'ocean'}}).includes('Unexpected mission, location or display'))
   assert(auditLaunch(o,{options:o},{launch:{mission:'ocean'}}).includes('Timing requires a foreground GPU'))
+  for(const field of ['lensDiagnostic','landingDiagnostic']){
+    const issue='Instrumented terrain run, ineligible for timing'
+    assert(auditLaunch(o,{options:o},{[field]:true}).includes(issue))
+    assert(!auditLaunch({...o,film:8},{options:o},{[field]:true}).includes(issue))
+  }
   assert.throws(()=>intervals([16,0]))
   for(const screen of [true,false]){
     const p=programme('forest',{screen,passes:2})

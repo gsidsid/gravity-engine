@@ -19,14 +19,14 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: 0d90cb2aee17654dfd13ac2859248dce676b85ba
+  BEFORE: 7cfd736d306324223c6de52f7574550c6e1e1846
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
 jobs:
   terrain:
-    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'texture'
+    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'texture' && inputs.campaign != 'live'
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -86,7 +86,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - if: matrix.side == 'trial' && inputs.campaign == 'texture'
@@ -146,6 +146,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - name: Observe guest before dependency installation
+        run: |
+          mkdir -p reports
+          node apps/web/scripts/flight-study/guest-attribution.mjs reports/guest-setup.json --seconds 5
       - run: |
           npm ci --prefix apps/web
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
@@ -171,6 +175,7 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           study=scripts/flight-study
+          node "$study/guest-attribution.mjs" "$out/guest-assets.json" --seconds 5
           node "$study/device.mjs" "$out/device.json"
           printf 'A %s\nB %s\n' "$BEFORE" "$GITHUB_SHA" > "$out/builds.txt"
           site="${COURSE#*-}"
@@ -229,6 +234,7 @@ jobs:
             fast-*|start-*)
               session=$(node -e 'console.log(require("node:crypto").randomUUID())')
               for k in 1-staged 2-trial 3-trial 4-staged;do
+                node "$study/idle-window.mjs" "$out/before-$k.json" 15
                 path="$GITHUB_WORKSPACE/built/${k#*-}"
                 opts=(--capacity --session "$session" --headed --channel chrome --timeout 440000)
                 case "$COURSE" in
@@ -238,6 +244,7 @@ jobs:
                   *) exit 2;;
                 esac
               done
+              node "$study/guest-attribution.mjs" "$out/guest-end.json" --seconds 6
               dirs=("$out/1-staged" "$out/2-trial" "$out/3-trial" "$out/4-staged")
               node "$study/suite-live.mjs" "$out/measure.json" "${dirs[@]}" || bad=1
               node "$study/suite-workload.mjs" --live "${dirs[@]}" --out "$out/pressure" || bad=1

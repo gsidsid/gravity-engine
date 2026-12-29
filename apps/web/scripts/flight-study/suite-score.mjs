@@ -63,6 +63,8 @@ export function recovery(frames){
 export function auditLaunch(o,host,run){
   const r=run.launch,issues=[...run.errors??[],...run.issues??[]]
   if(host.surveyDiagnostic||host.progressDiagnostic)issues.push('Driver isolation run, ineligible for scoring')
+  if((run.lensDiagnostic||run.landingDiagnostic)&&!o.work&&!o.film)
+    issues.push('Instrumented terrain run, ineligible for timing')
   if(!run.done||o.schedule.length!==run.completed||!equal(run.files,o.schedule.map(c=>c.id+'-'+c.pass)))issues.push('Incomplete case set')
   if(!equal(host.options,o)||!host.cpu||!host.browser||!host.platform||!host.cpus||!(host.ram>0)||!run.device?.renderer||!(run.device.threads>0))
     issues.push('Missing or changed host')
