@@ -49,6 +49,11 @@ function probe(source) {
   const edges = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
   const size = 8, width = size * edges.length, height = size * groups.length
   const near = .125, far = 8192
+  // Projection to R32F and back puts 24 m just below 24 (23.999907).
+  // Storing that result in RGBA16F can give the lower neighbour on
+  // Metal or exactly 24 on a round-to-nearest path. Other test depths
+  // are exact on both. Changing colour must never change either result.
+  const tagged = (value, z) => value === z || (z === 24 && value === 24 - 2 ** -6)
   const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   gl.uniformMatrix4fv(u('observer'), false, one)
   gl.uniform2f(u('clip'), near, far)
@@ -155,8 +160,8 @@ function probe(source) {
         const out = report[mode] ??= { count: 0, changed: 0, peak: 0, bySurface: {}, rgb: [] }
         for (const [i, [name, , z]] of groups.entries()) for (let j = 0; j < edges.length; j++) {
           const p = 4 * ((i * size + size / 2) * width + j * size + size / 2)
-          if (a[p + 3] !== z || b[p + 3] !== z) throw Error('Incorrect signed depth for ' + name)
-          if (mode === 'two frames' && (first[0][p + 3] !== z ||
+          if (a[p + 3] !== b[p + 3] || !tagged(a[p + 3], z)) throw Error('Incorrect signed depth for ' + name)
+          if (mode === 'two frames' && (!tagged(first[0][p + 3], z) ||
             [0, 1, 2, 3].some(c => first[0][p + c] !== first[1][p + c])))
             throw Error('The first frame did not isolate ' + name)
           const delta = Math.max(...[0, 1, 2].map(c => Math.abs(a[p + c] - b[p + c])))
@@ -209,7 +214,7 @@ function probe(source) {
       // Centre of each patch on the middle row keeps the forward
       // translation inside one pixel even at the sides of this grid.
       const p = 4 * ((2*size + size/2)*width + j*size + size/2)
-      if (a[p+3] !== 24 || b[p+3] !== 24) throw Error('Bad test depth in ' + name)
+      if (a[p+3] !== b[p+3] || !tagged(a[p+3], 24)) throw Error('Bad test depth in ' + name)
       const response = Math.abs(a[p+1]-b[p+1])
       foliage.rgb.push(a[p+1], b[p+1])
       foliage.count++
