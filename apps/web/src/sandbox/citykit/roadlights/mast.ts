@@ -3,6 +3,7 @@ import type { Works } from '../../port/kit'
 import { cartridge } from './heads'
 import { crosshead } from './mastArm'
 import { tower } from './mastTower'
+import { zincChart } from './zincChart'
 import { type Mast, dark, edge, steel, works } from './mastShop'
 
 // The six optical faces are always complete downward quads. The
@@ -10,7 +11,9 @@ import { type Mast, dark, edge, steel, works } from './mastShop'
 // and withdraws their real sources from the atmosphere at dawn.
 export function spanLight(g: Works, theme: PortTheme, lod: number, underpass: boolean) {
   const a=works(g,theme,lod,underpass)
+  const first=g.g.pos.length/3,flat=g.g.flats.length
   tower(a)
+  if(lod)zincChart(g,theme,true,first,flat)
   crosshead(a)
   for(const s of [-1,1])for(let i=0;i<3;i++)bank(a,s,i)
 }
