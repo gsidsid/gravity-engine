@@ -26,7 +26,7 @@ function trace(p, web = { root: 64, usable: true, moving: 1, hasStatic: false })
   Object.assign(p, {
     drawing: true, lit: false, count: 0, engine: { getRenderingCanvas: noop },
     web, grid: pathGrid(0),
-    targets: { past: [{}, { textures: [] }] },
+    images: { current: { past: [{}, { textures: [] }] } },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(name) { assert.equal(name, 'trace'); return effect },
     draw() { throw done },

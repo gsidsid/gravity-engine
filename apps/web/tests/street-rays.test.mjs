@@ -56,7 +56,7 @@ function trace(web) {
   }
   const pipeline = Object.assign(Object.create(Pipeline.prototype), {
     drawing: true, lit: false, count: 0, frame: {}, web, grid: { x: 0, y: 0, dx: 1, dy: 1 },
-    targets: { past: [{}, { textures: [] }] }, engine: { getRenderingCanvas: noop },
+    images: { current: { past: [{}, { textures: [] }] } }, engine: { getRenderingCanvas: noop },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(k) { assert.equal(k, 'trace'); return effect },
     draw() { throw stop },
