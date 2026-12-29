@@ -1,9 +1,12 @@
+import { arcadeChart, arcadePatina } from '../fitout/arcadePatina'
+
 // PortMetal uses one shared program for structures, marked pavement,
-// vehicles and equipment. Only terminalFloor and buildingWorks supply the
-// two charts below. Use the actual inlay coordinates and the grain sample
+// vehicles and equipment. Preserve the charts from terminalFloor and
+// buildingWorks alongside the fitted arcade surfaces. Use the actual inlay coordinates and the grain sample
 // already fetched by PortMetal. No extra material or texture per building.
 export const buildingFinish = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)
+${arcadeChart}
 if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDiffuseUV.y> -38.5 && n.y>.7) {
   // Station survey in metres. Each load frame sits in a 236 m square
   // parcel, with an access lane either side of the boarding spine.
@@ -177,16 +180,16 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
       vec3(.57,-.103,.583)*(.31*grain+.107*shale*fine*stone+.16*scour)+
       vec3(.345,.591,.914)*(.129*ripple+.074*scour)*frost;
   }
-}else if (vDiffuseUV.y>4. && vDiffuseUV.y<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
+}else if (arcadeBase>4. && arcadeBase<7. && vDiffuseUV.x<-.5 && stockRough>=0.) {
   vec3 ca,cb;
   lumenFrame(dpx,dpy,duv*vec2(-1.25,1.25),duw*vec2(-1.25,1.25),ca,cb);
   vec2 axes=max(vec2(.05),vec2(length(ca),length(cb)));
   vec2 extent=min(axes,vec2(800.));
-  vec2 mm=vec2((fract(-vDiffuseUV.x+.5)-.1)*1.25,(fract(vDiffuseUV.y)-.1)*1.25)*extent;
+  vec2 mm=vec2((fract(-vDiffuseUV.x+.5)-.1)*1.25,(fract(arcadeBase)-.1)*1.25)*extent;
   vec2 sampleM=max(vec2(.00001),(abs(duv)+abs(duw))*1.25*extent);
   float px=min(sampleM.x,sampleM.y);
   if (px<7.5) {
-    float family=floor(vDiffuseUV.y)-4.;
+    float family=floor(arcadeBase)-4.;
     bool frozen=family==1., arid=family==2.;
     bool roof=n.y>.69, soffit=n.y<-.68, poured=stock==74;
     bool press=!poured && (stock==65 || stock==72 || stock==69);
@@ -346,5 +349,6 @@ if (fitted.y< -7.5 && fitted.y> -10.5 && stock>=64 && vDiffuseUV.y< -23.5 && vDi
     }
   }
 }
+${arcadePatina}
 #endif
 `

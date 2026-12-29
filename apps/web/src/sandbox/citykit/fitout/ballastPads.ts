@@ -1,3 +1,4 @@
+import { toe } from '../kerbs/settling'
 import type { Bearing } from './supports'
 import { hands } from './supportsKit'
 import { type Station, station, drain, mesh, scale, shoe, slag, tar, zinc } from './ballastKit'
@@ -78,6 +79,12 @@ function spill(a:Bearing,p:Station,seat:boolean,s:number){
 // the open pedestrian line or under the lit call panel.
 export function arcadeFoot(a:Bearing){
   const {b,hand,at,corner,t}=a
+  // The ticket arcade has two deep storm shoes on either side of
+  // the public opening. Use the street face, clear of the side traps.
+  if(a.fine && !corner && b.id===4){
+    const edge=b.dry?.6545:.6115
+    toe(t,(u,y,d)=>at(u,y,edge+d),b.dry,hand<0)
+  }
   const width=b.dry?.526:.6135
   const active=b.dry?(a.flip?hand:-hand):-hand
   for(const s of hands){
