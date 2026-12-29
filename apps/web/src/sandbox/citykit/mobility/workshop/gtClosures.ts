@@ -54,9 +54,9 @@ function mirror(b:Car,q:number){
 // No bolt-on grab bar: the dark strip is a shadow return around a
 // low pull which sits just out of the metal when unlocked.
 function handle(b:Car,q:number,fit:Seat){
-  const cuts=[[-.519,.01],[-.508,.025],[-.483,.029],[-.338,.021],[-.292,.013],[-.286,.006]]
+  const cuts=[[-.519,.016],[-.514,.023],[-.507,.026],[-.298,.026],[-.291,.023],[-.286,.016]]
   const rows=cuts.map(([z,r])=>{
-    const h=.694-(z+.526)*.044
+    const h=.692
     const pt=(u:number,d:number)=>fit(z,h+u*r,d)
     return [pt(-1,-.008),pt(-.915,.005),pt(-.236,.004),pt(.045,.011),
       pt(.71,.009),pt(.811,.005),pt(1,.004),pt(1,-.01)]
