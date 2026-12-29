@@ -35,11 +35,14 @@ try {
     if (fault && !said.has(fault)) console.log(fault.slice(0, 600))
     said.add(fault)
   })
-  page.on('pageerror', (e) => console.log(e.message.slice(0, 800)))
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${query}`)
-  await page.waitForFunction(() => window.shoot, undefined, { timeout: 60000 })
+  const failure = new Promise((_, reject) => {
+    page.on('pageerror', reject)
+    page.on('crash', () => reject(Error('GPU page crashed')))
+  })
+  await Promise.race([failure, page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${query}`)])
+  await Promise.race([failure, page.waitForFunction(() => window.shoot, undefined, { timeout: 60000 })])
   for (const [i, shot] of JSON.parse(list).entries()) {
-    const { png, info } = await page.evaluate((s) => window.shoot(s), shot)
+    const { png, info } = await Promise.race([failure, page.evaluate((s) => window.shoot(s), shot)])
     const file = `target/genesis/${name}${shot.name ?? i}.png`
     writeFileSync(repo + file, Buffer.from(png.slice(22), 'base64'))
     console.log(file, JSON.stringify(info))

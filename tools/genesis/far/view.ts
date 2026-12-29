@@ -25,6 +25,10 @@ import { castCrowns, coverExtent } from '../../../apps/web/src/sandbox/land/scat
 import { treeFragment, treeVertex } from '../../../apps/web/src/sandbox/land/tree'
 import { boughs, cards } from '../../../apps/web/src/sandbox/light/growth'
 import { surfaceOutputs } from '../../../apps/web/src/sandbox/light/glsl'
+import { scarLimit } from '../../../apps/web/src/sandbox/light/wash'
+import { grain, look, seen } from '../../../apps/web/src/sandbox/view/detail'
+import { plantFrames } from '../../../apps/web/src/sandbox/genesis/kinds'
+import { settling } from '../../../apps/web/src/sandbox/land/standing'
 
 // The shaders of the game with a plain sun, sky and haze in place of the light
 // stage, so isolated forms can be compared on the same WebGPU device.
@@ -148,7 +152,7 @@ castCrowns(patches as never, shade, size, sun.x, sun.y, sun.z)
 if (plain) shade.fill(0)
 const cover = new RawTexture(shade, size, size, Constants.TEXTUREFORMAT_RGBA, scene, true, false, 3)
 const defines = [bend(), '#define WOODLAND']
-const uniforms = ['sprigCover', 'lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
+const uniforms = ['detailGrain', 'plantFrame', 'treeDensity', 'planting', 'sprigCover', 'lens', 'lensAt', 'frame_', 'world', 'worldViewProjection', 'cameraPosition', 'sun', 'mist', 'direction', 'prevailing', 'tick', 'climateAir', 'viewDistance', 'crownFrame', 'layer', 'bounds', 'extent', 'nested', 'focus', 'only', 'laden', 'ladenPlace', 'ladenTone', 'ladenScars', ...airUniforms]
 const samplers = ['exposure', 'crownLight', 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shadows', 'roots', 'leafage', 'sprigs', 'limbs', 'bodies', 'habits', 'records', 'plots']
 
 const lit = String.raw`
@@ -200,7 +204,8 @@ function material(name: string, source: Source, attributes: string[]) {
   for (const s of ['exposure', 'relief']) m.setTexture(s, white)
   for (const s of ['crownLight', 'atlas', 'shadows']) m.setTexture(s, black)
   m.setTexture('cover', cover).setVector3('extent', new Vector3(0, 0, coverExtent)).setVector4('bounds', slope ? new Vector4(-32, -32, 32, 32) : new Vector4()).setFloat('nested', 0)
-  m.setFloat('sprigCover', 0).setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
+  m.setVector2('planting', new Vector2(1, settling)).setFloat('treeDensity', 1.2).setFloat('sprigCover', 0)
+  m.setVector4('crownFrame', new Vector4()).setVector3('mist', new Vector3(0.6, 0.7, 0.75)).setFloat('viewDistance', 20000)
   materials.push(m)
   return m
 }
@@ -263,13 +268,15 @@ async function shoot(s: Shot) {
 }
 
 async function render(s: Shot) {
-  await drawn()
+  if (!await drawn()) throw Error('Missing leaf and needle sheets')
   camera.unfreezeProjectionMatrix()
   const eye = Vector3.FromArray(s.eye),
     at = Vector3.FromArray(s.at)
   camera.position.copyFrom(eye)
   camera.setTarget(at)
   camera.fov = s.fov ?? 0.8
+  // Keep CPU selection and GPU handovers on the same output lens as flight.
+  look(camera.fov, canvas.height)
   camera.computeWorldMatrix(true)
   scene.updateTransformMatrix(true)
   floor.setEnabled(!s.bare)
@@ -307,7 +314,11 @@ async function render(s: Shot) {
   const sum = new Float32Array(w * h * 4),
     frames = s.frames ?? 12
   const waited = performance.now() - t
+  // These shots compare settled forms. Let newly loaded branches finish
+  // their transition before integrating the first visibility sample.
+  const settled = scene.getFrameId() + plantFrames
   for (const m of materials) {
+    if (m !== earth) m.setFloat('detailGrain', grain()).setFloat('plantFrame', settled)
     const mesh = m === painted ? canopy : m === earth ? floor : m === nearMaterial ? nearMesh : m === leafMaterial ? leafMesh : far.meshes[0]
     if (!m.isReady(mesh, mesh.hasThinInstances)) await m.forceCompilationAsync(mesh, { useInstances: mesh.hasThinInstances })
   }
@@ -324,7 +335,7 @@ async function render(s: Shot) {
       m.setMatrix('lens', scene.getTransformMatrix()).setVector3('lensAt', camera.globalPosition).setVector2('frame_', new Vector2(engine.getRenderWidth(), engine.getRenderHeight()))
       m.setVector3('sun', sun).setVector4('prevailing', wind).setFloat('tick', f % 64).setVector2('direction', direction).setVector3('climateAir', climate).setVector3('only', alone)
       air.bind(m as never)
-      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(16).fill(0))
+      m.setVector4('laden', new Vector4(s.laden ?? 0, 0, 0.2, 0)).setVector4('ladenPlace', new Vector4()).setVector4('ladenTone', new Vector4(0.86, 0.885, 0.92, 0.82)).setArray4('ladenScars', new Array(4 * scarLimit).fill(0))
     }
     engine.beginFrame()
     scene.render()
@@ -395,6 +406,6 @@ async function render(s: Shot) {
   flat.width = w
   flat.height = h
   flat.getContext('2d')!.putImageData(image, 0, 0)
-  return { png: flat.toDataURL('image/png'), info: { area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length, leaves: close.leaves() } }
+  return { png: flat.toDataURL('image/png'), info: { lens: seen(), output: [w, h], frames, area: Math.round(area), tone: tone.map((v) => +(v / Math.max(1, area)).toFixed(4)), trees: total, waited: Math.round(waited), total: Math.round(performance.now() - t), cost, ...far.stats, near: near.length, leaves: close.leaves() } }
 }
 Object.assign(window, { shoot, far })
