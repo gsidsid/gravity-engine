@@ -1,7 +1,9 @@
 // Playwright injection for the production port tests. The probes watch commands
 // actually submitted to the GPU, including reused render bundles. They never
 // change a shader, a bind group, or any data passed into the application.
-export function observeFlightGPU(berth = false) {
+export function observeFlightGPU(mode = false) {
+  const berth = mode === true
+  const contact = mode === 'contact' && (window.contactProof = { launch: {}, live: {}, losses: 0, errors: [] })
   if (!navigator.gpu) throw Error('WebGPU unavailable')
   const modules = new WeakMap(), pipelines = new WeakMap(), recording = new WeakMap()
   const encoders = new WeakMap(), commands = new WeakMap(), groups = new WeakMap(), bytes = new WeakMap()
@@ -98,11 +100,16 @@ export function observeFlightGPU(berth = false) {
   }
   observe(GPUAdapter.prototype, 'requestDevice', (_, result) => result.then(device => {
     const info = device.adapterInfo
-    const stats = berth ? window.berthProbe : window.portDraws
+    const stats = contact || (berth ? window.berthProbe : window.portDraws)
     stats.adapter = { vendor: info.vendor, architecture: info.architecture, software: info.isFallbackAdapter }
-    device.addEventListener('uncapturederror', e => console.error('WebGPU validation', e.error.message))
+    device.addEventListener('uncapturederror', e => {
+      if (contact && contact.errors.length < 10) contact.errors.push(e.error.message)
+      console.error('WebGPU validation', e.error.message)
+    })
     device.lost.then(info => {
-      if (info.reason !== 'destroyed') console.error('WebGPU device lost', info.message)
+      if (info.reason === 'destroyed') return
+      if (contact) contact.losses++
+      console.error('WebGPU device lost', info.message)
     })
   }, () => {}))
   if (berth) {
@@ -115,7 +122,25 @@ export function observeFlightGPU(berth = false) {
     })
   }
   observe(GPUDevice.prototype, 'createShaderModule', (_, module, { code }) => {
-    if (berth) {
+    if (contact) {
+      // Defines have been consumed. Inspect the two climate functions in
+      // the translated pipeline, independent of the selected destination.
+      if (code.includes('@vertex')) {
+        if (/\bcontactBounds\w*\s*:/.test(code) && /\bcontactShare\w*\s*:/.test(code))
+          modules.set(module, 'contact')
+      } else if (code.includes('@fragment') && code.includes('glacial')) {
+        const annual = /\bfn\s+yearly\w*\s*\([^{}]*\{([^}]*)\}/.exec(code)?.[1]
+        const ice = /\bfn\s+glacial\w*\s*\([^{}]*\{([^}]*)\}/.exec(code)?.[1]
+        if (annual && ice) {
+          const warm = /\b277\.5/.test(annual)
+          const bare = /\breturn\s+0(?:\.0*)?f?\s*;/.test(ice)
+          const kind = warm && bare ? 'warm' : !warm && bare ? 'temperate' :
+            !warm && ice.includes('smoothstep') ? 'general' : 'undecoded'
+          modules.set(module, kind)
+          if (kind === 'undecoded') contact.climate = { annual, ice }
+        }
+      }
+    } else if (berth) {
       // Skip all stages which cannot use one of the measured effects.
       if (/(\broom|\bbearing|\bairJets|\bcreepAt)(?:_\d+)?\s*:/.test(code))
         modules.set(module, uniformBlocks(code))
@@ -127,7 +152,12 @@ export function observeFlightGPU(berth = false) {
   })
   function linked(pipeline, { vertex, fragment }) {
     const a = modules.get(vertex.module), b = modules.get(fragment?.module)
-    if (berth) {
+    if (contact) {
+      if (a === 'contact' && fragment?.targets.length) {
+        const key = (b ?? 'undecoded') + (fragment.targets[3] ? ' camera' : ' cube')
+        pipelines.set(pipeline, key)
+      }
+    } else if (berth) {
       const blocks = [...a ?? [], ...b ?? []]
       if (blocks.length) pipelines.set(pipeline, blocks)
     } else if (a?.port) {
@@ -170,7 +200,9 @@ export function observeFlightGPU(berth = false) {
     for (const name of ['draw', 'drawIndexed']) observe(proto, name, (pass, _, count, instances = 1) => {
       if (!count || !instances) return
       const { encoder, pipeline, bound } = state(pass)
-      if (!berth) list(encoder).push(pipeline)
+      if (contact) {
+        if (pipeline && name === 'drawIndexed' && count > 3) list(encoder).push(pipeline)
+      } else if (!berth) list(encoder).push(pipeline)
       else if (pipeline) list(encoder).push({ pipeline, bound: bound.slice() })
     })
   }
@@ -181,7 +213,10 @@ export function observeFlightGPU(berth = false) {
     observe(proto, 'finish', (encoder, result) => commands.set(result, list(encoder)))
   observe(GPUQueue.prototype, 'submit', (_, __, submitted) => {
     for (const cmd of submitted) for (const item of commands.get(cmd) ?? []) {
-      if (!berth) {
+      if (contact) {
+        const counters = document.querySelector('#space')?.dataset.state === 'ready' ? contact.live : contact.launch
+        counters[item] = (counters[item] ?? 0) + 1
+      } else if (!berth) {
         const stats = window.portDraws
         stats.issued++
         if (item) stats[item]++
