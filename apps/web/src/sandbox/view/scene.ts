@@ -28,7 +28,7 @@ import {Vector3,Quaternion,Matrix} from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
-import {createStation,prepareStation} from '../station'
+import {createStation,stationRange} from '../station'
 import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
@@ -134,7 +134,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  const scene=new Scene(engine)
  const launch=launchFence(device(engine).queue,done=>engine.onEndFrameObservable.addOnce(done),
    previousMs=>advanceSubstances(scene,previousMs))
- const station=prepareStation()
  scene.useRightHandedSystem=true
  scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
@@ -168,7 +167,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  sharpen(flightSharpness)
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
  if(import.meta.env.MODE==='flight-proof')Object.assign(window,{__scene:scene,__light:lumen})
- const vessel=ship.vessel(scene),port=createStation(scene,station),floor=grid(scene)
+ const vessel=ship.vessel(scene),port=createStation(scene),floor=grid(scene)
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
  const effects=createEffects(scene,vessel.root)
@@ -299,10 +298,8 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   previous=now
   tickFrame(dt)
   if(!sample)return
-  // A saved rendezvous must enter the first light and reflection passes
-  // with both hulls. Far launches can start on their terrain in parallel.
-  const dockReady=port.prepare()
-  if(!dockReady&&sample.range<22000)return
+  if(!port.prepare(sample.range,sample.relativeSpeed))return
+  const atStation=sample.range<stationRange
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
   const {level,band,pressure}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
@@ -329,7 +326,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const altitude=lab?entry?.altitude??115000:craft.altitude_m
   const clearance=altitude-(air?.ground_m??0)
   const mixed=clamp((200000-altitude)/80000)
-  const stationView=inFlight&&cam==='station'&&sample.range<22000
+  const stationView=inFlight&&cam==='station'&&atStation
   const horizon=local(craft.state.position_m),axis=body(sample.pose)
   const pose=Quaternion.RotationQuaternionFromAxis(from(horizon.project(axis.nose)),from(horizon.project(axis.roof)),from(horizon.project(axis.right)))
   const target=rendezvous(sample)
@@ -473,7 +470,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   port.root.position.copyFrom(offset).scaleInPlace(factor)
   port.root.scaling.setAll(factor)
   port.root.rotation.set(.18,-.38,.21)
-  port.root.setEnabled(flight&&sample.range<22000&&lens.range<300000)
+  port.root.setEnabled(flight&&atStation&&lens.range<300000)
   if(seated){
     cockpit??=finish(fitting??=createCockpit(scene,camera))
     rehearsed=true
@@ -752,7 +749,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!ready&&dockReady&&prepared&&substancesReady(scene)&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  const complete=!!(!ready&&prepared&&substancesReady(scene)&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
@@ -779,7 +776,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }else if(oldMap)plot.reset()
   oldMap=map
   ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight&&hudVisible(host))
-  const mark=flight&&!localMap&&sample.setup.mission==='station'&&sample.range<22000&&lens.range<85000
+  const mark=flight&&!localMap&&sample.setup.mission==='station'&&atStation&&lens.range<85000
   pin.hidden=!mark
   if(mark){
     const p=project(stationView&&lens.station>.5?vessel.root.position:port.root.position)

@@ -18,7 +18,7 @@ function resolve(name, context, next) {
   return next(name, context)
 }
 const hooks = registerHooks({ resolve })
-const { prepareStation, createStation } = await import('../src/sandbox/station/index.ts')
+const { createStation, stationRange } = await import('../src/sandbox/station/index.ts')
 hooks.deregister()
 
 const bridge = new URL('data:text/javascript,' + encodeURIComponent(`
@@ -36,7 +36,7 @@ function rig(t, Worker) {
   const engine = new NullEngine(), scene = new Scene(engine)
   const material = new ShaderMaterial('porcelain', scene, { vertex: '', fragment: '' }, {})
   scene.metadata = { finish: { material, update() {}, dispose() {} } }
-  const order = prepareStation(), station = createStation(scene, order)
+  const station = createStation(scene)
   const casters = station.root.getChildMeshes().filter(m => m.name.endsWith('.hull'))
   t.after(() => {
     if (old === undefined) delete globalThis.Worker
@@ -45,8 +45,28 @@ function rig(t, Worker) {
     scene.dispose()
     engine.dispose()
   })
-  return { scene, material, station, casters, order }
+  return { scene, material, station, casters }
 }
+
+test('distant launches skip the station and a fast approach starts one order before visibility', t => {
+  let requests = 0
+  const { scene, station, casters } = rig(t, class {
+    constructor() { requests++ }
+    terminate() {}
+  })
+  Object.defineProperty(scene.metadata, 'finish', { get() { assert.fail('Premature station atlas') } })
+  for (const [range, speed] of [[1e6, 5200], [60_000, 2000], [25_000, 120]]) {
+    assert.equal(station.prepare(range, speed), true)
+    station.update(10)
+    assert.equal(requests, 0)
+  }
+  assert.equal(station.prepare(25_000, 1000), true)
+  assert.equal(station.prepare(stationRange, 1000), true)
+  assert.equal(station.prepare(stationRange - 1, 1000), false)
+  assert.equal(requests, 1)
+  assert.equal(station.root.getChildMeshes().length, 2)
+  assert.ok(casters.every(mesh => !mesh.geometry && !mesh.material))
+})
 
 test('a saved rendezvous and repeated approaches use the original two shadow casters with every channel intact',
   { timeout: 30_000 }, async t => {
@@ -62,13 +82,16 @@ test('a saved rendezvous and repeated approaches use the original two shadow cas
       }
       terminate() { active--; void this.thread.terminate() }
     })
+    assert.equal(active, 0)
+    assert.equal(station.prepare(42, 1), false)
     assert.equal(active, 1)
-    assert.equal(station.prepare(), false)
     assert.equal(casters.length, 2)
     await posted.promise
     assert.equal(active, 0)
-    assert.equal(station.prepare(), true)
+    assert.equal(station.prepare(42, 1), true)
     const direct = createStation(scene)
+    t.mock.getter(navigator, 'hardwareConcurrency', () => 2)
+    assert.equal(direct.prepare(42, 1), true)
     const reference = direct.root.getChildMeshes().filter(m => m.name.endsWith('.hull'))
     for (const [i, mesh] of casters.entries()) {
       assert.equal(mesh.material, material)
@@ -85,7 +108,7 @@ test('a saved rendezvous and repeated approaches use the original two shadow cas
     for (const [seconds, range, lens] of [[0, 42, 120], [1, 22_100, 240], [1.2, 21_672, 340],
       [2, 15, 1e6], [2.1, 15, 60], [350, 1e6, 1e6], [4, 1200, 120]]) {
       station.root.setEnabled(range < 22000 && lens < 300000)
-      assert.equal(station.prepare(), true)
+      assert.equal(station.prepare(range, 100), true)
       station.update(seconds)
       assert.equal(rotor.rotation.z, .18 + seconds * (2 * Math.PI) / 52)
       casters.forEach((mesh, i) => {
@@ -105,22 +128,24 @@ test('a stalled worker falls back only after the renderer can receive the order'
     terminate() { this.stopped = true }
   })
   t.mock.timers.tick(3000)
-  assert.equal(station.prepare(), false)
+  assert.equal(worker, undefined)
+  assert.equal(station.prepare(0, 0), false)
   t.mock.timers.tick(2000)
   assert.equal(worker.stopped, true)
   worker.onmessage({ data: {} })
-  assert.equal(station.prepare(), true)
+  assert.equal(station.prepare(0, 0), true)
   assert.ok(casters.every(mesh => mesh.getTotalVertices() > 40_000))
 })
 
 test('losing the scene closes the order and ignores late station buffers', t => {
   let worker
-  const { station, order } = rig(t, class {
+  const { station, casters } = rig(t, class {
     constructor() { worker = this }
     terminate() { this.stopped = true }
   })
+  assert.equal(station.prepare(0, 0), false)
   station.dispose()
   assert.equal(worker.stopped, true)
   worker.onmessage({ data: {} })
-  assert.equal(order.take(), undefined)
+  assert.ok(casters.every(mesh => mesh.isDisposed()))
 })
