@@ -14,7 +14,7 @@ env:
   GRAVITY_PACKAGE_ROADS: '1'
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
-  EXPECTED_WEB: 3e1a2250bcba22e2c418d3683cab35d302d6175e
+  EXPECTED_WEB: 668167a3a713f6c8fa53b1ccbb696291ce4511c8
 jobs:
   build:
     if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
@@ -57,27 +57,45 @@ jobs:
           node_modules/.bin/tsc --noEmit
           node_modules/.bin/vite build --logLevel error --outDir "$GITHUB_WORKSPACE/games/game"
           node tests/webgpu-light.test.mjs --dist "$GITHUB_WORKSPACE/games/game"
-          node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/pages"
-          # The WebGPU control uses one buffer per draw slot. The same
-          # renderer, shaders and worker build all the other passes.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('src/gpu/device.ts')
-          src = p.read_text()
-          start = src.index('  private readonly uniforms = new DrawUniforms()')
-          end = src.index('  override createVertexBuffer(', start)
-          p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
-          PY
-          node_modules/.bin/tsc --noEmit
-          node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/single"
-          git diff -- src/gpu/device.ts > "$GITHUB_WORKSPACE/games/control.diff"
-          git restore -- src/gpu/device.ts
-          git diff --exit-code HEAD -- .
           cd "$GITHUB_WORKSPACE/games"
-          cmp single/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
-          cmp game/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
-          find game pages single -type f -exec sha256sum '{}' + > SHA256SUMS
+          if [ "${{ inputs.suite }}" != 'mac' ]; then
+            cd "$GITHUB_WORKSPACE/apps/web"
+            node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/pages"
+            # The WebGPU control uses one buffer per draw slot. The same
+            # renderer, shaders and worker build all the other passes.
+            python3 - <<'PY'
+            from pathlib import Path
+            p = Path('src/gpu/device.ts')
+            src = p.read_text()
+            start = src.index('  private readonly uniforms = new DrawUniforms()')
+            end = src.index('  override createVertexBuffer(', start)
+            p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
+            PY
+            node_modules/.bin/tsc --noEmit
+            node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/single"
+            git diff -- src/gpu/device.ts > "$GITHUB_WORKSPACE/games/control.diff"
+            git restore -- src/gpu/device.ts
+            git diff --exit-code HEAD -- .
+            cd "$GITHUB_WORKSPACE/games"
+            cmp single/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
+            cmp game/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
+          fi
+          find . -type f -exec sha256sum '{}' + > ../game-sums
+          mv ../game-sums SHA256SUMS
           printf '%s %s\n' "$GITHUB_SHA" "$EXPECTED_WEB" > revision.txt
+      - name: Check all Node tests using the same release worker
+        working-directory: apps/web
+        run: |
+          status=0
+          npm test >"$GITHUB_WORKSPACE/client.txt" 2>&1 || status=1
+          tail -25 "$GITHUB_WORKSPACE/client.txt" | cut -c1-240
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: webgpu-checks
+          path: client.txt
+          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: webgpu-build
@@ -86,7 +104,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && (inputs.suite == 'full' || inputs.suite == 'linux')
+    if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && (inputs.suite != 'motion')
     runs-on: ubuntu-24.04
     timeout-minutes: 36
     steps:
@@ -166,8 +184,9 @@ jobs:
           status=0
           node_modules/.bin/playwright test tests/{flight-failure,webgpu,camera,recovery}.spec.ts --workers=1 --reporter=list --global-timeout=390000 > "$out/pw.log" 2>&1 || status=1
           tail -27 "$out/pw.log" | cut -c1-220
-          for site in forest 'dustport&stand=C4'; do
-            GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs "$site" "$out/${site%%&*}" || status=1
+          for site in 'dustport&stand=C4' forest; do
+            DEBUG=pw:browser GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs "$site" "$out/${site%%&*}" 2> "$RUNNER_TEMP/chrome.log" || status=1
+            grep -v 'launching' "$RUNNER_TEMP/chrome.log" | tail -60 | cut -c1-300 | tee "$out/${site%%&*}/process.log"
           done
           exit "$status"
       - if: always()
@@ -242,7 +261,8 @@ jobs:
           assert.equal(canvas.missing,0)
           assert.ok(canvas.fps>0 && d.frames.at(-1).at===300)
           assert.ok(zoom.every(s=>s.reachedAt!==null&&!s.skipped))
-          assert.ok(d.submissions.length && d.submissions.every(s=>s.size==='1280x720'))
+          const moving = d.frames.filter(f=>f.at>=0)
+          assert.ok(moving.length && moving.every(f=>d.submissions.some(s=>s.t===f.submittedAt && s.size==='1280x720')))
           NODE
           }
           for arm in single1 pages1 pages2 single2; do

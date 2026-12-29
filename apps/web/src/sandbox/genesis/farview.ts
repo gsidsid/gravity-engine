@@ -479,8 +479,13 @@ vec3 heaps(float turn_,float h){
 float turnOf(vec3 p){return atan(p.z,p.x)*.159154943;}
 // How thin the boughs are spread, 0 to 1.
 float thin(vec2 found){return clamp(1.15-.24*found.y/max(.02,found.x),0.,1.);}
-// Clumps of leaves at the ends of boughs, with the sky between them, -1 to 1.
-float sprays(vec3 p){return 1.7*lumps3(p*vec3(12.,14.,12.),crownKey+401u)+.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u);}
+// Keep the larger gaps between boughs after their individual leaves
+// stop resolving. Both scales use the same tree and branch coordinates.
+vec2 sprays(vec3 p){
+  float bough=1.7*lumps3(p*vec3(12.,14.,12.),crownKey+401u);
+  float leaf=crownFine>0.?.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u):0.;
+  return vec2(bough,leaf);
+}
 vec3 crownSpot(vec3 q,vec3 dir,float t){vec3 p=q+dir*t;p.xz-=axisAt(p.y);return p;}
 void pose(){
   float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
@@ -489,11 +494,13 @@ void pose(){
     crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(crownForm.z*(${handover.far[0]}./${handover.far[1]}.),crownForm.z,crownAt.z);
   float passed=(1.-visible_)*(crownKind.y<-.5?1.:1.-sprigCover);
   passed*=crownTree-1.;
+  // Measure the footprint while every lane of the card is still present.
+  vec2 dx_=dFdx(crownAt.xy),dy_=dFdy(crownAt.xy);
   if(branchGrain(grain,passed,vec2(crownForm.w,crownOwn.y>1.5?0.:crownAt.z))<passed)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
   crownKey=uint(crownForm.w+.5)*40503u;
-  crownFoot=max(1e-6,max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy))));
+  crownFoot=max(1e-6,max(length(dx_),length(dy_)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
   crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.02,.05,crownFoot);
@@ -528,7 +535,8 @@ void pose(){
   vec3 heap=vec3(0.);
   // Heaps and sprays are looked up once for a pixel, at the rim or where the
   // line of sight enters.
-  bool leafy=!told&&!conifer&&!cone,heaped=false,sprayed=false;float spray=0.;
+  bool leafy=!told&&!conifer&&!cone,heaped=false,sprayed=false;
+  vec2 spray=vec2(0.);
   vec2 found=crownAtSide(side_,here.y);
   float best=found.x-least;
   if(crownFine>0.&&abs(best)<.3*found.x+.06){
@@ -538,11 +546,30 @@ void pose(){
     best=found.x-least+(knot-.12*crownFine)*min(.06,.5*found.x);
   }
   if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);heaped=true;best+=found.x*.42*(heap.z-.55*crownMass);}
-  if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.3*thin(found)*crownFine*found.x*(.5-.5*spray);}
+  // Only fill in the weight lost by the fine scale. A large spray is
+  // about 1/14 of the tree height. Fade it before it falls below a pixel.
+  float bough=(1.-crownFine)*(1.-smoothstep(.052,.071,crownFoot));
+  if(leafy&&crownFine+bough>0.&&abs(best)<.6*found.x&&thin(found)>0.){
+    spray=sprays(here);sprayed=true;
+    best-=.3*thin(found)*found.x*(crownFine*(.5-.5*(spray.x+spray.y))+bough*(.5-.5*spray.x));
+  }
   bool in_=best>0.;
   // The bare stem shows below and between the branches.
   float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
-  bool stem=(!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+  bool stem=false;
+  if((!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot){
+    if(2.*trunk<crownFoot&&crownAt.z>=${handover.far[0]}.&&level_>.5){
+      // Subpixel wood. Sample the actual strip once. Applying its width
+      // again to the edge coverage loses whole sections of the trunk.
+      // Both sides of a row share a sample. Stagger the next row and
+      // visit all 64 offsets once per cycle, also when the lens rolls.
+      float row_=abs(dx_.x)>abs(dy_.x)?gl_FragCoord.y:gl_FragCoord.x;
+      float tap_=fract((27.*row_+25.*tick+crownForm.w)/64.)-.5;
+      stem=abs(dot(aside,right.xz)+tap_*crownFoot)<trunk;
+    }else{
+      stem=other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+    }
+  }
   // The entry search refines the branch surface, but never changes best.
   // Fullness comes from normalized bytes and gaps and bare twigs can only
   // reduce cover. Skip the search if even a solid crown would miss.
@@ -568,8 +595,8 @@ void pose(){
   if(!stem){
     float cover=limit_*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     // Few boughs that reach far leave gaps to see through.
-    if(sparse>0.&&crownFine>0.&&!sprayed)spray=sprays(here);
-    if(sparse>0.)cover*=1.-min(.97,1.6*sparse)*(1.-smoothstep(-.1,.1,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.8-.5*sparse));
+    if(sparse>0.&&crownFine+bough>0.&&!sprayed)spray=sprays(here);
+    if(sparse>0.)cover*=1.-min(.97,1.6*sparse)*(1.-smoothstep(-.1,.1,crownFine*(spray.x+spray.y)+bough*spray.x+.35*knot+.3*(heap.z-.45*crownMass)+.8-.5*sparse));
     // Bare twigs let most of the sky through, least where they are many.
     cover*=1.-crownBare*mix(.72,.5,min(1.,best/max(.02,.6*found.x)));
     if(cover<=third*.98+.01)discard;

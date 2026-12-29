@@ -51,6 +51,14 @@ test('only the guarded six-face filter may exceed baseline, never its device gra
   assert.match(layoutIssues(observe(['unknown']))[0], /Unknown WebGPU color target format/)
 })
 
+test('a wide device cannot certify nonportable or unmeasured layouts', () => {
+  const report = observe(['rgba8unorm'])
+  const beyond = { ...report, exceedsBaseline: ['maxInterStageShaderVariables'] }
+  assert.match(layoutIssues(beyond)[0], /maxInterStageShaderVariables exceeds the core/)
+  assert.match(layoutIssues({ ...report, unknownInterfaces: 1 })[0], /Unmeasured stage/)
+  assert.match(layoutIssues({ ...report, unknownGroups: 1 })[0], /Unmeasured bind/)
+})
+
 if (process.argv.includes('--gpu')) {
   test('layout peaks include vertex location gaps, interface slots and per-stage resources across groups', async () => {
     const result = await withGPUPage(async page => {

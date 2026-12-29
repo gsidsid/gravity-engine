@@ -581,7 +581,14 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      if(reply.kind!=='tick')return
      if(pendingJump.current){
        const accepted=pendingJump.current
-       pendingJump.current=undefined;travel(false);accepted()
+       pendingJump.current=undefined;travel(false)
+       // Graphics can fail while physics checks the destination. A reset
+       // clears the fault but cannot restart a stopped renderer.
+       if(canvas.current?.dataset.state==='failed'){
+         location.replace(flightAddress(location.href,reply.tick.setup))
+         return
+       }
+       accepted()
      }
      if(lifting.current&&!reply.tick.air?.landed){
        lifting.current=false;waitingToLift(false);pause(false)

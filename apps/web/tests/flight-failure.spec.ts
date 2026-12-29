@@ -2,6 +2,47 @@ import { expect, test } from 'playwright/test'
 
 const flight = 'http://127.0.0.1:5195/sandbox.html?flight=station'
 
+test('a World jump accepted after WebGPU fails reopens the chosen destination', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.addInitScript(() => {
+    if (new URLSearchParams(location.search).get('start') === 'orbit') {
+      // Distinguish a fresh launch from merely rewriting the URL.
+      Object.defineProperty(navigator, 'gpu', { value: undefined })
+      return
+    }
+    const adapter = Promise.withResolvers<null>()
+    navigator.gpu.requestAdapter = () => adapter.promise
+    const send = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (job: unknown) {
+      const request = job as { kind?: string, setup?: { start?: string } }
+      if (request?.kind === 'reset' && request.setup?.start === 'orbit') {
+        // Keep the real placement check behind the terminal launch fault.
+        Worker.prototype.postMessage = send
+        Object.assign(window, { sendJump: () => this.postMessage(job) })
+        adapter.resolve(null)
+        return
+      }
+      return Reflect.apply(send, this, arguments)
+    }
+  })
+  await page.goto(flight)
+  const canvas = page.locator('#space')
+  await expect(canvas).toHaveAttribute('data-state', 'loading', { timeout: 20_000 })
+  await page.locator('.loading').getByRole('button', { name: 'World' }).click()
+  const world = page.getByRole('dialog', { name: 'World' })
+  await world.getByLabel('Destination').selectOption('forest')
+  await world.getByRole('button', { name: 'Orbit', exact: true }).click()
+  await world.getByRole('button', { name: 'Jump to location' }).click()
+  await expect(world.getByText('Checking location…')).toBeVisible()
+  await expect(canvas).toHaveAttribute('data-state', 'failed', { timeout: 25_000 })
+  await page.evaluate(() => (window as Window & { sendJump(): void }).sendJump())
+  await expect(page.locator('.fault')).toContainText('WebGPU requires', { timeout: 25_000 })
+  const destination = new URL(page.url()).searchParams
+  expect(destination.get('flight')).toBe('forest')
+  expect(destination.get('start')).toBe('orbit')
+  await expect(page.locator('.loading')).toHaveCount(0)
+})
+
 for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
   test('flight reports launch failure for ' + failure, async ({ page }) => {
     test.setTimeout(120_000)
