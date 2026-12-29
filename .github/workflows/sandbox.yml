@@ -1,4 +1,4 @@
-name: Capital kerbbaypans study
+name: Capital kerbedition study
 on:
   workflow_dispatch:
 permissions:
@@ -38,38 +38,33 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: keelFit
+      - name: skylineLook
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/keelFit.mjs 2>&1 | tee keelFit.txt
-      - name: sole
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylineLook.mjs 2>&1 | tee skylineLook.txt
+      - name: skylineRise
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sole.mjs 2>&1 | tee sole.txt
-      - name: soleSight
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylineRise.mjs 2>&1 | tee skylineRise.txt
+      - name: skylinePrint
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/soleSight.mjs 2>&1 | tee soleSight.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylinePrint.mjs 2>&1 | tee skylinePrint.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbaypans-${{ matrix.mission }}
+          name: kerbedition-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

@@ -45,15 +45,164 @@ function screen(g:Works,c:V,n:V,fine:boolean) {
   return {g,t,n,at,basis,z,plate,oval,stroke,fine}
 }
 
-// A local screen-print for the train feature at the cinema. The brand
-// and cab must both read in the sheltered left half of the sheet when
-// seen past the post. The vanishing point is out beyond the right edge.
+type Poster=ReturnType<typeof screen>
+
+// Sund • The sounding station. Cut the lee slopes out of the aurora,
+// then turn a single dish towards it. The stays meet at the feed horn.
+function sund(p:Poster) {
+  const {fine,plate,stroke,oval}=p
+  const night=metal.enamel(0x182736),veil=metal.enamel(0x346b75)
+  const dusk=metal.optic(0x6298b2),blush=metal.optic(0xfa91a1)
+  plate(night,0,[-1.348,-.529],[1.33,-.537],[1.339,.678],[-1.342,.693])
+  plate(veil,1,[-.438,.082],[.336,.72],[.59,.697],[.035,-.106])
+  plate(sea,2,[-.33,.149],[.366,.687],[.457,.695],[-.012,.094])
+  plate(blue,3,[-.105,.075],[.571,.675],[1.332,.301],[.558,-.081])
+  stroke(dusk,4,-.086,.566,.086,.582,.05)
+  stroke(dusk,4,.574,1.312,.571,.253,.048)
+  plate(ice,5,[.02,.183],[.546,.566],[.427,.433])
+  if(fine){
+    stroke(ice,3,-.221,.054,.341,.631,.011)
+    stroke(sea,5,.605,.984,.498,.286,.018)
+    stroke(haze,5,.551,.854,.456,.238,.024)
+    stroke(blush,2,-1.302,-1.229,.215,.214,.018)
+    stroke(sea,2,-1.183,-.876,.217,.222,.015)
+  }
+  // Polar star with four unequal points above the second ridge.
+  plate(pale,4,[1.048,.388],[1.031,.541],[1.056,.666],[1.076,.538])
+  plate(snow,5,[.947,.527],[1.046,.552],[1.159,.541],[1.049,.515])
+  plate(haze,6,[-1.295,-.271],[-.343,.122],[.586,-.213])
+  plate(blue,7,[-.562,-.245],[.589,.306],[1.322,-.088],[1.338,-.342])
+  plate(snow,8,[-.255,-.109],[.587,.31],[.404,.106])
+  plate(steel,8,[.606,.289],[.963,.088],[.908,.026])
+  plate(ink,9,[.053,-.31],[.397,.062],[1.302,-.153],[1.274,-.464])
+  plate(ice,9.5,[-1.315,-.495],[.222,-.32],[1.24,-.491],[.313,-.586])
+  plate(veil,11,[-1.046,-.531],[-.687,-.422],[.956,-.456],[.309,-.558])
+  // Warm service cabin with the wind mast and a yellow sock.
+  plate(ink,10,[-.548,-.427],[-.477,-.24],[.059,-.193],[.193,-.403])
+  stroke(oxide,11,-.473,.109,-.387,-.356,.12)
+  stroke(warm,12,-.399,.058,-.332,-.31,.047)
+  stroke(steel,12,-.056,-.038,-.242,-.237,.411)
+  stroke(blush,13,-.044,.173,.144,.096,.041)
+  if(fine){
+    stroke(black,13,-.222,-.197,-.366,-.372,.12)
+    stroke(black,13,-.115,-.093,-.364,-.369,.118)
+    stroke(steel,11,.693,1.013,-.192,-.152,.024)
+  }
+  // The parabolic back and tilted ellipse share a centre and an optical
+  // axis. Keep the publisher's line clear above the top edge of the rim.
+  const pt=(u:number,v:number):Point=>[-.813+.854*u+.52*v,-.087-.52*u+.854*v]
+  const dish=(ink:Coating,layer:number,...q:Point[])=>plate(ink,layer,...q.map(([u,v])=>pt(u,v)))
+  const rim=(ink:Coating,layer:number,u:number,v:number)=>{
+    const count=fine?20:12
+    dish(ink,layer,...Array.from({length:count},(_,j):Point=>{
+      const t=2*Math.PI*j/count
+      return [u*Math.cos(t),v*Math.sin(t)]
+    }))
+  }
+  plate(ink,12,[-1.176,-.477],[-1.027,-.217],[-.938,-.203],[-.844,-.459])
+  plate(nickel,13,[-1.129,-.462],[-1.042,-.341],[-1.018,-.453])
+  stroke(ember,14,-1.192,-.802,-.511,-.478,.048)
+  dish(steel,13,[-.474,.013],[-.335,-.133],[-.107,-.218],[.149,-.211],[.331,-.121],[.469,.013])
+  dish(snow,14,[-.467,.002],[-.338,-.122],[-.179,-.177],[-.223,-.024])
+  rim(ice,15,.477,.106)
+  rim(night,16,.419,.069)
+  dish(nickel,17,[-.361,-.009],[-.003,.324],[.009,.289],[-.303,-.032])
+  dish(snow,17,[.034,.28],[.056,.3],[.354,.017],[.288,.009])
+  dish(pale,18,[-.027,-.041],[.017,-.048],[.04,.296],[.001,.326])
+  dish(blush,19,[-.05,.279],[.072,.27],[.079,.34],[-.043,.35])
+  if(fine){
+    oval(amber,15,-.965,-.34,.041,.041,9)
+    stroke(ice,14,-1.282,-1.179,-.554,-.537,.016)
+    stroke(pale,12,-.421,.112,-.512,-.48,.011)
+  }
+}
+
+// Sola • Shipyard dispatch. The winch under the crane lowers a
+// cryogenic vessel into the two bolsters of a multi-axle transporter.
+// Behind them the tower and gantry read against a burnished sky.
+function sola(p:Poster) {
+  const {plate,oval,stroke,fine}=p
+  const charcoal=metal.enamel(0x241d2b),rust=metal.enamel(0x9e3822)
+  const orange=metal.optic(0xfa833c),paper=metal.optic(0xffdc9b)
+  plate(charcoal,0,[-1.337,-.603],[1.346,-.588],[1.339,.696],[-1.338,.689])
+  plate(rust,1,[-1.237,-.21],[.083,.426],[1.314,.663],[1.302,-.47])
+  plate(ember,2,[-1.316,-.356],[.401,.349],[1.267,.477],[1.304,-.387])
+  plate(orange,3,[-1.277,-.391],[.694,.164],[1.26,.199],[1.244,-.407])
+  // An upright on pad and a ladder of short gantry bridges.
+  plate(charcoal,4,[.665,-.347],[.703,.435],[.805,.437],[.878,-.334])
+  plate(paper,5,[.723,-.138],[.735,.429],[.757,.423],[.761,-.166])
+  plate(snow,5,[.919,-.302],[.946,.293],[.998,.554],[1.058,.315],[1.087,-.267])
+  plate(blue,6,[1.011,-.26],[1.015,.481],[1.054,.315],[1.089,-.29])
+  plate(ink,7,[.89,-.277],[.93,.109],[1.071,.099],[1.136,-.251])
+  stroke(iron,7,.773,.982,.272,.246,.048)
+  if(fine){
+    stroke(warm,7,.649,.835,.432,.438,.026)
+    stroke(iron,6,.702,.716,.413,.414,.174)
+    stroke(ink,8,.839,1.095,.017,.033,.033)
+    stroke(black,8,.773,1.036,.173,.163,.029)
+    stroke(warm,4,-1.251,-1.039,.211,.214,.026)
+    stroke(orange,4,-1.256,-.595,.168,.173,.019)
+  }
+  // Resolve the truss at the operator's end only. The wire rope
+  // returns to the second sheave out beyond the runner.
+  plate(ink,6,[.135,-.35],[.262,.548],[.43,.561],[.489,-.341])
+  plate(ember,7,[.184,-.123],[.322,.415],[.359,.422],[.305,-.193])
+  plate(iron,8,[-.28,.26],[.285,.598],[.56,.579],[-.174,.253])
+  stroke(vermilion,9,-.263,.309,.285,.612,.026)
+  stroke(steel,9,.311,.59,.607,.578,.025)
+  stroke(warm,7,-.264,-.237,.115,.118,.159)
+  stroke(ink,8,-.177,-.159,.085,.087,.165)
+  plate(black,9,[-.324,.155],[-.203,.159],[-.138,.095],[-.24,.056])
+  if(fine){
+    stroke(copper,9,.253,.403,.091,.23,.038)
+    stroke(copper,9,.25,.387,.277,.403,.032)
+    oval(scarlet,10,.288,.66,.032,.025,8)
+    stroke(ice,5,-.071,.225,.467,.644,.016)
+  }
+  // Flatten the apron under all six wheelsets and leave a slash of
+  // sunlight visible under the belly between the separated bogies.
+  plate(ink,10,[-1.322,-.593],[-1.307,-.484],[1.321,-.185],[1.312,-.595])
+  stroke(pale,11,.152,1.254,-.479,-.237,.041)
+  stroke(oxide,11,-1.31,.006,-.583,-.496,.049)
+  plate(steel,11,[-.928,-.306],[.184,-.18],[.297,-.214],[-.892,-.369])
+  plate(ink,12,[-1.267,-.405],[-1.145,-.12],[-.853,-.078],[-.826,-.383])
+  plate(orange,13,[-1.248,-.339],[-1.129,-.108],[-.872,-.063],[-.897,-.293])
+  plate(ink,14,[-1.192,-.221],[-1.108,-.122],[-.913,-.089],[-.911,-.178])
+  stroke(ice,15,-1.146,-1.003,-.194,-.161,.037)
+  stroke(snow,14,-1.215,-1.071,-.303,-.289,.028)
+  stroke(amber,14,-.861,.218,-.315,-.213,.039)
+  // A cold blue tank, detached from the bed by the lifting slings.
+  plate(blue,12,[-.809,-.231],[-.779,.021],[-.054,.107],[.012,-.123])
+  oval(sea,13,-.769,-.103,.095,.137,fine?16:9)
+  oval(ink,14,-.777,-.103,.056,.099,10)
+  plate(snow,13,[-.661,-.08],[-.647,.028],[-.046,.102],[-.021,.008])
+  stroke(steel,14,-.636,-.138,-.171,-.11,.044)
+  plate(oxide,15,[-.631,-.206],[-.589,.061],[-.539,.053],[-.572,-.191])
+  plate(carmine,15,[-.243,-.173],[-.269,.085],[-.214,.093],[-.19,-.15])
+  stroke(black,16,-.612,-.272,.039,.143,.022)
+  stroke(ink,16,-.203,-.029,.115,.071,.018)
+  for(const u of [-1.142,-.94,-.661,-.455,-.127,.071]){
+    const v=-.441+(u+1.142)*.108
+    oval(ink,17,u,v,.087,.089,fine?12:8)
+    oval(u<-.8?amber:steel,18,u,v,.041,.044,8)
+  }
+}
+
+// Programme covers share the measured publisher lockup on the inboard
+// edge of the case. Keep the story's subject below it and in view of
+// pedestrians approaching from beyond the support column.
 export function programme(b:Site,x:number,y:number,z:number) {
-  const {plate,oval,stroke,at,n}=screen(b.g,[x-.148,y,z],[-1,0,0],b.fine)
+  const sheet=screen(b.g,[x-.148,y,z],[-1,0,0],b.fine)
+  const {plate,oval,stroke,at,n}=sheet
   const [name,stock]=b.plan.street[1]
   const owner=merchant(b.ice?'ice':b.dry?'badlands':'alpine',name,stock)
-  const sky=b.ice?rose:b.dry?sea:vermilion
-  const stripe=b.ice?sea:b.dry?vermilion:amber
+  if(b.ice||b.dry){
+    if(b.ice)sund(sheet)
+    else sola(sheet)
+    signature(b.g,owner,at(-.724,.472,.032),1.073,.407,.044,0,'name',n,snow)
+    return
+  }
+  const sky=vermilion,stripe=amber
   // Cut over the dawn disc with a distant ridge and two silhouettes
   // of the lift towers. The small left slit is the publisher's key.
   oval(sky,1,.237,.149,.532,.532,b.fine?32:16)
