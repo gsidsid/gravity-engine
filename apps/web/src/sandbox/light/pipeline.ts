@@ -10,6 +10,9 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { gpu } from '../../gpu/device.ts'
+import { geometryPass, submission } from '../../gpu/commands.ts'
+import { Geometry } from '../../gpu/draw.ts'
+import { prepareDistricts } from '../port/districts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -113,6 +116,8 @@ const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
+  readonly geometry: Geometry
+  private readonly viewProjection = new Float32Array(16)
   readonly web: Web
   /** Complement of the unresolved skyline, only during port reveal. */
   portShare = 1
@@ -210,6 +215,8 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
+    this.geometry = new Geometry(this.engine._device)
+    prepareDistricts(this.geometry)
     // Keep these Vite constants directly visible to the bundler. A normal
     // build needs neither the control shaders nor their comparison kernels.
     const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
@@ -402,6 +409,7 @@ export class Pipeline {
     const camera = () => scene.activeCamera!
     const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
+      this.geometry.submitted(submission(engine))
       order.begin()
       if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
@@ -441,6 +449,10 @@ export class Pipeline {
       if (launching) engine.warmup.begin(t.main)
       this.drawing = true
       this.lit = false
+      if (this.geometry.visible) {
+        this.viewProjection.set(scene.getTransformMatrix().m)
+        this.geometry.draw(geometryPass(engine), this.viewProjection, t.w, t.h, submission(engine))
+      }
       const group = scene.renderingManager.getRenderingGroup(0)
       if (group && !group.onBeforeTransparentRendering)
         group.onBeforeTransparentRendering = () => this.light()
@@ -496,7 +508,7 @@ export class Pipeline {
   }
 
   ready() {
-    return (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+    return this.geometry.ready() && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 
@@ -1339,6 +1351,7 @@ export class Pipeline {
     this.temporal?.dispose()
     this.temporalCheck?.dispose()
     for (const undo of this.release) undo()
+    this.geometry.dispose()
     this.images.dispose()
     for (const s of Object.values(this.stages)) s?.dispose()
     this.roof?.dispose()

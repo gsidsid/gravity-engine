@@ -11,6 +11,12 @@ export function afterDraws(engine: WebGPUEngine): GPUCommandEncoder {
   return engine._renderEncoder
 }
 
+/** Share the already-cleared geometry pass. The previous and following
+ * publishers each bind a complete draw state on entry. */
+export function geometryPass(engine: WebGPUEngine): GPURenderPassEncoder {
+  return engine._getCurrentRenderPass()
+}
+
 export function compute(
   engine: WebGPUEngine, descriptor: GPUComputePassDescriptor, dispatch: (pass: GPUComputePassEncoder) => void,
   phase: 'graphics' | 'upload' = 'graphics',
