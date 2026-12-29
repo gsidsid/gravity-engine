@@ -3,7 +3,8 @@ import { resurface } from '../abrasion/course'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { first,pitch } from '../../../urban/motorways/timetable'
-import { type Shop, amber, boot, edge, mill, tape, white, zinc } from './steel'
+import { type Shop, amber, edge, mill, tape, white, zinc } from './steel'
+import { receivers } from './throat'
 
 const tar=metal.asphalt(0x383d40)
 const path=metal.wheelpath(0x34393c)
@@ -11,7 +12,6 @@ const newTar=metal.asphalt(0x2d3134)
 const coal=metal.elastic(0x26292a)
 const straw=metal.stripe(0xc99438)
 const bone=metal.stripe(0xe3ded1)
-const grate=metal.grate(0x434742)
 
 // A raised ceramic lens, flanked by two tapered snowplough skids.
 // The lens is passive retroreflective stock. Daylight never switches
@@ -35,7 +35,7 @@ function stud(a:Shop,x:number,z:number,centre=false){
 // Flush inlays share every edge with the wearing course. Complete
 // transverse thermal joints align when a chord is stretched or sheared.
 export function wearing(a:Shop,merge:boolean,repair:boolean){
-  const {t,s,mid,fine,ice,dry,side}=a
+  const {t,s,mid,fine,dry,side}=a
   let edge=.44
   const field=(to:number,paint:Coating)=>{
     a.line(paint,edge,0,to,0)
@@ -113,22 +113,10 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
       }
       put(18,tar)
     })
-    // A recessed collection channel, with climate-specific intervals
-    // between heated drains, open basket slots or bonded dust traps.
-    pieces(12.301,put=>{
-      const n=fine?(ice?2:dry?4:7):1
-      const span=ice?1.42:dry?.876:1.12
-      for(const x of [-16,-8,0,8,16]){
-        const lo=x-span*.5,step=span/n
-        put(lo,coal)
-        for(let i=0;i<n;i++){
-          put(lo+step*(i+.173),zinc)
-          put(lo+step*(i+.826),ice?grate:boot)
-          put(lo+step*(i+1),mill)
-        }
-      }
-      put(18,coal)
-    })
+    // The sealed invert carries the traffic load. Slotted grates
+    // share its heat trace, but the upper parapet remains exposed.
+    field(12.301,coal)
+    receivers(a)
     if(fine)for(const x of [-12,0,12]){
       stud(a,x,.519,true)
       t.box(tape,side(x,.004,11.984),[.178,.016,.092])

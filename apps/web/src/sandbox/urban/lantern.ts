@@ -217,9 +217,68 @@ function footway(g: Works, theme: PortTheme, lod: number, y: number) {
   }
 }
 
+// The light cartridge slides out lengthwise below the hanger. Separate
+// storm lips, insulated chases and sand screens close its two long sides.
+// Keep the service hardware clear of the optical aperture and retain
+// the exact lens centre and throw through every level change.
+function cheeks(g: Works, theme: PortTheme, lod: number, x: number, y: number, z: number, a: number, c: number) {
+  const t = g.g
+  const polar = theme === 'ice', dry = theme === 'badlands'
+  const casing = polar ? stem.ice : dry ? graphite : stem.alpine
+  const face = polar ? fillet.ice : dry ? bronze : fillet.alpine
+  const high = lod === 2
+  const web = polar ? .061 : dry ? .052 : .044
+  for (const s of sides) {
+    const u = x + s * (a - .008)
+    if (polar) {
+      // Jacket over an insulated heater line. The folded eave runs
+      // past the seam, so meltwater falls clear of the lens seal.
+      const seat = (v: number, h: number) => [u + s * v, y + h, z] as V
+      t.box(casing, seat(.001,.091), [.069, .101, c*1.625])
+      t.box(face, seat(.011,.133), [web, .036, c*1.703])
+      if (high) {
+        t.box(graphite, seat(.034,.084), [.019, .038, c*1.458])
+        t.box(bronze, seat(.043,.087), [.009, .009, c*1.302])
+        for (const d of sides) {
+          const v = z + d*c*.752
+          t.box(alloy,[u+s*.035,y+.084,v],[.027,.079,.041])
+          t.pipe(graphite,[u+s*.043,y+.086,v],[u+s*.059,y+.086,v],.013,6)
+        }
+      }
+    } else if (dry) {
+      // Two open cavities in a removable abrasion guard. The long
+      // head is clamped to the support, the footway one is captive.
+      t.box(casing,[u,y+.078,z],[web,.086,c*1.67])
+      for (const d of sides) {
+        const v = z+d*c*.387
+        t.box(face,[u+s*.022,y+.118,v],[.047,.029,c*.694])
+        if (high) {
+          t.box(metal.grate(0x403934),[u+s*.026,y+.077,v],[.017,.057,c*.637])
+          for (const j of [-1,0,1])
+            t.box(alloy,[u+s*.034,y+.073,v+j*c*.215],[.023,.056,.028])
+        }
+      }
+    } else {
+      // Folded drip visor with an open underside and a turned hem.
+      const point = (v: number,h: number,b: number): V => [u+s*v,y+h,z+b*c]
+      const profile = (b: number) => [
+        point(-.032,.117,b),point(.022,.117,b),
+        point(web,.095,b),point(web,.047,b),
+        point(.025,.047,b),point(-.032,.079,b),
+      ]
+      sweep(g,[profile(-.773),profile(.773)], [casing,face,face,graphite,casing,casing],casing)
+      if (high) {
+        t.box(alloy,[u+s*.044,y+.048,z],[.023,.017,c*1.607])
+        for (const d of sides) t.pipe(graphite,
+          [u+s*.037,y+.077,z+d*c*.629],[u+s*.053,y+.077,z+d*c*.629],.013,8)
+      }
+    }
+  }
+}
+
 // An indexed emitting quad is the photometric aperture. The bezel, shield
 // and baffles below it scatter light but are not additional light sources.
-function head(g: Works, lod: number, shell: Coating, m: Coating, axis: number, [x, d, z, w, l]: Head) {
+function head(g: Works, theme: PortTheme, lod: number, shell: Coating, m: Coating, axis: number, [x, d, z, w, l]: Head) {
   const t = g.g,
     y = axis - d,
     a = w * 0.5,
@@ -278,17 +337,20 @@ function head(g: Works, lod: number, shell: Coating, m: Coating, axis: number, [
     skirt(rim, step, alloy)
     skirt(step, shoulder, shell)
     skirt(shoulder, cap, shell)
-  } else skirt(rim, cap, shell)
+  } else {
+    const ledge = row(y + .084, .967, .976, 0)
+    skirt(rim, ledge, fillet[theme])
+    skirt(ledge, cap, shell)
+  }
   t.face(cap, shell, Y)
-  if (!lod) return
+  if (lod) cheeks(g,theme,lod,x,y,z,a,c)
   // The rail bears on two shoes on the heat spreader. Withdrawal bolts
   // face outward, leaving room to slide the sealed cassette from below.
-  for (const s of sides) {
+  if (lod) for (const s of sides) {
     const q = z + s * c * 0.484
     t.box(alloy, [x * 0.55, axis - 0.038, q], [w * 0.59, 0.112, 0.078], lod === 2 ? 0.015 : 0)
   }
-  if (lod !== 2) return
-  for (const s of sides) {
+  if (lod === 2) for (const s of sides) {
     t.box(graphite, [x + s * (a - 0.025), y - 0.042, z], [0.037, 0.081, l * 0.838], 0.009)
     for (const j of sides) {
       const q = z + j * c * 0.702
@@ -305,7 +367,7 @@ function head(g: Works, lod: number, shell: Coating, m: Coating, axis: number, [
     }
   }
   const pitch = z < 0 ? -0.014 : z > 3 ? 0.012 : 0.004
-  const count = z < 0 ? 4 : 6
+  const count = lod === 2 ? (z < 0 ? 4 : 6) : lod ? (z < 0 ? 2 : 3) : 2
   for (let i = 0; i < count; i++) {
     const q = z + ((i - (count - 1) * 0.5) * l * 0.786) / count
     const fold = (s: number): V[] => {
@@ -582,6 +644,49 @@ function crown(g: Works, theme: PortTheme, lod: number, h: number) {
   }
 }
 
+// A service chase is visible in profile from the street. It is on
+// the side of the boot, clear of the kerb lock and rear supply door.
+function distribution(g: Works, theme: PortTheme, lod: number) {
+  const t = g.g, p = stock[theme]
+  const dry = theme === 'badlands', ice = theme === 'ice'
+  for (const hand of sides) {
+    const at = (x: number, y: number, z: number): V => [hand*x,y,z]
+    const back = ice ? p.frame : dry ? graphite : p.dark
+    t.box(back,at(.252,.686,.009),[.052,.546,.29])
+    if (!lod) continue
+    if (ice) {
+      // Insulated riser with a recessed heat strip behind guard fins.
+      t.box(fillet.ice,at(.277,.717,-.056),[.066,.525,.107])
+      t.box(p.flank,at(.271,.697,.112),[.049,.482,.047])
+      t.box(bronze,at(.282,.704,.049),[.014,.408,.044])
+      for (const y of [.504,.884]) {
+        t.box(graphite,at(.299,y,.013),[.052,.066,.293])
+        if (lod===2) for (const z of [-.076,.098])
+          t.pipe(nickel,at(.319,y,z),at(.338,y,z),.014,6)
+      }
+    } else if (dry) {
+      // Removable sediment jar drawer with an overhanging catch.
+      t.box(p.rib,at(.292,.601,.01),[.084,.371,.253])
+      t.box(bronze,at(.316,.784,.008),[.082,.054,.272])
+      t.box(p.dark,at(.339,.642,.018),[.025,.082,.162])
+      t.box(alloy,at(.359,.65,.014),[.022,.036,.156])
+      if (lod===2) for (const z of [-.089,.101]) {
+        t.box(graphite,at(.331,.522,z),[.028,.185,.044])
+        t.pipe(nickel,at(.34,.471,z),at(.358,.471,z),.019,8)
+      }
+    } else {
+      // Wet-climate shroud drains over the lower side of the casting.
+      t.box(stem.alpine,at(.278,.707,.009),[.038,.39,.241])
+      const steps=lod===2?6:3
+      for (let i=0;i<steps;i++) {
+        const y=.574+.292*i/steps
+        t.beam(fillet.alpine,at(.293,y,-.092),at(.299,y+.039,.11),lod===2?.027:.042,.055)
+      }
+      t.box(p.flank,at(.305,.887,.014),[.08,.051,.275])
+    }
+  }
+}
+
 export function lantern(g: Works, theme: PortTheme, lod: number) {
   const t = g.g,
     p = stock[theme],
@@ -597,8 +702,9 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
     const rear = lamp[2] < 0
     head(
       g,
+      theme,
       lod,
-      ice ? p.trim : dry ? p.flank : p.frame,
+      ice ? stem.ice : dry ? p.flank : p.frame,
       metal.optic(rear ? path : street),
       rear ? y : h,
       lamp,
@@ -610,11 +716,11 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
   t.loft(
     pole,
     [
-      [0, 0.38, 0.36, lod ? 0.107 : 0],
-      [0.19, 0.38, 0.36, lod ? 0.107 : 0],
-      [0.33, 0.27, 0.277, lod ? 0.08 : 0],
-      [1.09, 0.237, 0.258, lod ? 0.071 : 0],
-      [1.24, 0.181, 0.19, lod ? 0.05 : 0],
+      [0, 0.38, 0.36, 0.107],
+      [0.19, 0.38, 0.36, 0.107],
+      [0.33, 0.27, 0.277, 0.08],
+      [1.09, 0.237, 0.258, 0.071],
+      [1.24, 0.181, 0.19, 0.05],
     ],
     [0, 0, 0],
     [Y, X, Z],
@@ -628,18 +734,25 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
     [0, 0, 0],
     [Y, X, Z],
   )
+  distribution(g,theme,lod)
   const sign = ice ? 2.73 : dry ? 2.38 : 2.57
   if (!lod) {
+    // Carry the actual wayfinding aperture on the resident model.
+    // A bare solid stripe here reads as an unlit hazard beacon.
     t.loft(
-      p.trim,
+      graphite,
       [
-        [sign - 0.174, 0.168, 0.23, 0],
-        [sign - 0.09, 0.244, 0.397, 0],
-        [sign + 0.131, 0.244, 0.397, 0],
+        [sign - .238, .153, .188, 0],
+        [sign - .146, .203, .409, 0],
+        [sign + .151, .203, .409, 0],
+        [sign + .214, .152, .181, 0],
       ],
-      [0, 0, 0],
-      [Y, X, Z],
+      [0,0,0],
+      [Y,X,Z],
     )
+    for (const s of sides) wayfinding(g,p.trim,sign,s)
+    t.box(p.dark,[0,.672,.262],[.303,.553,.075])
+    t.box(graphite,[0,.709,-.262],[.374,.603,.069])
     return
   }
   // A two-sided direction finder hangs in a tapering die casting. The

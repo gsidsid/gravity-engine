@@ -78,7 +78,9 @@ function guard(b:Car){
 
 function bed(b:Car){
   const {t,fine,mid}=b
-  edge(b,[0,.803,-1.35],top,stove,1.704,1.987,.082,.047)
+  // Keep the ribbed upper deck on its existing freight datum. The
+  // bottom skin clears the 734 mm rear wheelhouse by six millimetres.
+  edge(b,[0,.803,-1.35],top,stove,1.704,1.987,.063,.047)
   t.box(iron,[0,.813,-.439],[1.617,.374,.122],mid?.026:0)
   if(mid)for(let i=-6;i<=6;i++){
     const x=i*.114
