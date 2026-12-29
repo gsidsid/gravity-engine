@@ -1,3 +1,4 @@
+import { arcadeFoot } from './ballastPads.ts'
 import type { Site } from '../../urban/fronts/site'
 import { bench } from './supportsKit.ts'
 import { suspension } from './supportsRange.ts'
@@ -19,6 +20,7 @@ export function arcade(b:Site,s:number,corner:boolean){
   if(b.ice)exchanger(frame)
   else if(b.dry)girder(frame)
   else suspension(frame)
+  if(!b.ice)arcadeFoot(frame)
 }
 export type Bearing=ReturnType<typeof bench>&{
   b:Site;hand:number;h:number;corner:boolean;flip:boolean

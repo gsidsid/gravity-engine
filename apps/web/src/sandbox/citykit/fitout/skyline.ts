@@ -1,4 +1,5 @@
 import type { Site } from '../../urban/fronts/site'
+import { service, telltale } from './skylinePrint'
 import { iron, brass, hands, nickel, steel } from './supportsKit'
 import { layout } from './traversePlan'
 import {
@@ -54,6 +55,7 @@ function rig(b:Site){
     flex(b,[end,datum-.292,q],[-side*.362,datum,q],Math.min(.493,h-5),.035,boot)
     box(skin,-side*.367,datum,q,.156,.326,.331)
     safety(b,-side*1.855,datum-.097,q)
+    if(b.id===2||b.id===9)telltale(b,side,datum-.513,q)
   }
   if(!hanging)return
   // A deep rectangular spine bears two thin removable sign panels. The
@@ -77,7 +79,8 @@ function rig(b:Site){
     }
     const f=q+k*.134
     box(black,x,y,q+k*.108,w-.074,d-.114,.031)
-    print(b,true,side,[x,y,f],[0,0,k],w-.238,d-.253,'signature',face,accent)
+    if(b.id===2&&k<0)service(b,side,x,y,q)
+    else print(b,true,side,[x,y,f],[0,0,k],w-.238,d-.253,'signature',face,accent)
   }
   box(skin,band,y,q,.241,d+.136,.307)
   box(carmine,band,y+.043,q,.257,.391,.376)
