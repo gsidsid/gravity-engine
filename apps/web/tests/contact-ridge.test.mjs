@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ground_tile, initSync, landscape } from '../src/pkg/gravity.js'
-import { contactInset, contactWeight } from '../src/sandbox/land/contactRim.ts'
+import { contactInset, contactView, contactWeight } from '../src/sandbox/land/contactRim.ts'
 import { smooth } from '../src/sandbox/land/field.ts'
 import { patchHeight } from '../src/sandbox/land/morph.ts'
 import { finest, gridTile, quads, spacing } from '../src/sandbox/land/tile.ts'
@@ -34,6 +34,30 @@ test('zooming back into level flight admits the newly visible relief progressive
   }
   assert.equal(share, 1 - smooth((clearance - 22) / (185 - 22)))
   assert.equal(contactWeight(share, clearance, 0), share)
+})
+
+test('a wide camera hands the last contact square back to the tiles before the ship leaves it', () => {
+  // The old north-east anchors stayed inside the last contact survey
+  // until a moving ship exhausted its 120 m reach at a 5.8 km camera range.
+  const distances = [577, 816, 1040, 1354, 1742, 2241, 2711, 3076, 3267, 3634, 3902, 4100, 4800, 5400, 5786]
+  for (const [from, to, initial] of [
+    [499.63251, 496.80686, .945975], // Alpine frame 127
+    [407.56168, 405.08630, .947201], // Ice frame 175
+  ]) {
+    assert.ok(from - to > 2)
+    let share = initial
+    const height = f => to + (from - to) * f / initial
+    for (const distance of distances) {
+      const next = contactWeight(share, 45, 0, contactView(distance))
+      assert.ok(Math.abs(height(next) - height(share)) < .31)
+      share = next
+    }
+    assert.equal(share, 0)
+    assert.equal(height(share), to)
+    assert.equal(contactWeight(share, 45, 0, contactView(50)), .1)
+    assert.equal(contactWeight(share, 22, 0, contactView(780)), 1)
+    assert.equal(contactWeight(.9, 22, 0, contactView(5800)), .8)
+  }
 })
 
 test('contact keeps the landing reserve over steep approaches and carries the previous share', () => {

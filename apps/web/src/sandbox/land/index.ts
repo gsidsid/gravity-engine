@@ -20,7 +20,7 @@ import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
 import { contactFeed } from './contactGPU'
-import { contactInset, contactWeight } from './contactRim'
+import { contactInset, contactView, contactWeight } from './contactRim'
 import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -416,8 +416,8 @@ export function createLand(
   }
   /** Draw the latest piece as soon as its tiles stand, and none without them.
    * Tells whether that changed the drawn one. */
-  function fit() {
-    const next = [latest, latest && laid].find((piece) => piece && carried(piece))
+  function fit(retire = false) {
+    const next = retire ? undefined : [latest, latest && laid].find((piece) => piece && carried(piece))
     if (next === laid) {
       // Restore the full survey if backing recedes. Never shrink a
       // stationary patch merely because a later tile became available.
@@ -509,7 +509,7 @@ export function createLand(
   // its relief up from the same drawn triangles, with full survey heights
   // by landing distance, even on a late packet. Keep the same share when
   // the window advances so an overlapping patch never starts from zero.
-  function followDetail(verticalSpeed = 0) {
+  function followDetail(view: number, verticalSpeed = 0) {
     if (!ledger || !tiles || !fine) return
     const x = -root.position.x, z = -root.position.z
     const ground = tiles.height(x, z) ?? elevation(data, x, z)
@@ -519,7 +519,7 @@ export function createLand(
       ? -verticalSpeed * scene.getEngine().getDeltaTime() / 1000
       : lastClearance - clearance
     lastClearance = clearance
-    contactShare = contactWeight(contactShare, clearance, drop)
+    contactShare = contactWeight(contactShare, clearance, drop, view)
     if (contactBand) contactBand.w = contactShare
     contact.setFloat('contactShare', contactShare)
   }
@@ -708,8 +708,13 @@ export function createLand(
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
       growth?.course(velocity)
-      const relaid = fit()
-      followDetail(velocity?.y)
+      // Chart rebasing puts the craft at -root.position. Only the visual
+      // patch retires. Keep the raw survey for sounding and a quick return.
+      const origin = root.position
+      const view = latest && ledger
+        ? contactView(Math.hypot(eye.x + origin.x, eye.y + origin.y, eye.z + origin.z)) : 1
+      const relaid = fit(view === 0 && contactShare === 0)
+      followDetail(view, velocity?.y)
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
