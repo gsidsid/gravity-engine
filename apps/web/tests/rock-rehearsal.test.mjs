@@ -52,6 +52,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     t.after(() => { delete globalThis[name] })
   }
   const draws = [], copies = [], writes = [], pipelines = [], releases = [], textures = [], sources = []
+  const addresses = [], bases = []
   let submissions = 0
   const device = {
     limits: { minUniformBufferOffsetAlignment: 256 },
@@ -105,11 +106,12 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
       }
     },
     queue: {
-      writeTexture(_to, data) { writes.push(data.slice()) },
+      writeTexture(to, data) { writes.push(data.slice()); addresses.push(to.origin) },
       writeBuffer(_buffer, _offset, values, start, bytes) {
         assert.equal(start, 0)
         assert.equal(bytes % 256, 0)
         assert.ok(bytes <= values.byteLength)
+        for (let i = 0; i < bytes; i += 256) bases.push(new Int32Array(values, i, 7)[6])
       },
       submit() { submissions++ },
     },
@@ -169,6 +171,28 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     assert.ok(copies[index].origin.every(n => n >= 0))
   }
   assert.ok(writes.some(row => row[3] !== 0))
+  assert.ok(bases.every(i => i === 0))
+  assert.ok(addresses.every(p => p.x === 0 && p.y === 0))
+  cache.drop(5)
+
+  // Two flight tiles share the table view and address the same local stone
+  // at different row offsets. Neither owns or clears the other's data.
+  let views = 0
+  const table = { createView() { views++; return 'Shared' } }
+  for (const firstRow of [41, 72]) {
+    assert.equal(cache.add(firstRow, { vertices, indices, table, firstRow, indexFormat: 'uint16',
+      stones: [{ first: 6, count: 21, rock: 0, box: [1, 1, 1] }] }), table)
+  }
+  assert.equal(views, 1)
+  addresses.length = bases.length = 0
+  assert.ok(cache.frame([41, 72].map(tile => ({ ...visible[0], tile }))) > 0)
+  assert.deepEqual(new Set(bases), new Set([41, 72]))
+  assert.ok(addresses.every(p => p.x === 6))
+  assert.deepEqual(new Set(addresses.map(p => p.y)), new Set([41, 72]))
+  const count = writes.length
+  cache.drop(41)
+  cache.drop(72)
+  assert.equal(writes.length, count, 'a submitted side can still be visible until endFrame')
   cache.dispose()
   assert.deepEqual(releases.sort(), [...textures, 'Rock side parameters'].sort())
 })

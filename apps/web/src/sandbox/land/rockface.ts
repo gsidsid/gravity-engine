@@ -9,6 +9,7 @@ import { rockCache, type Tile } from '../genesis/rockcache.ts'
 import type { Seen } from '../genesis/patches.ts'
 import { known, plain, type Air } from '../genesis/skin.ts'
 import { facingStone, row } from './rubble.ts'
+import type { StoneRows } from './stoneRows.ts'
 import { sharedSurvey } from './shared.ts'
 
 /** The rocks of a place, and what the climate does to them. */
@@ -58,7 +59,7 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
       ranges: Uint32Array,
       vertices: DataBuffer,
       indices: DataBuffer,
-      rows: BaseTexture,
+      rows: StoneRows,
     ) {
       const id = ++last,
         count = stones.length / row
@@ -68,17 +69,16 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
         rock: stones[k * row + 10],
         box: [stones[k * row + 20], stones[k * row + 21], stones[k * row + 22]],
       }))
-      const patches = cache.add(id, {
+      cache.add(id, {
         vertices: raw(vertices),
         indices: raw(indices),
         indexFormat: indices.is32Bits ? 'uint32' : 'uint16',
-        table: rows.getInternalTexture()!._hardwareTexture!.underlyingResource as GPUTexture,
+        table: rows.texture.getInternalTexture()!._hardwareTexture!.underlyingResource as GPUTexture,
+        firstRow: rows.first,
         stones: list,
       })
-      const texture = wrap(patches, Constants.TEXTURE_NEAREST_SAMPLINGMODE)
       return {
         id,
-        texture,
         /** Stones of this tile that are in view and wide enough. `eye` from the
          * origin of the tile, `gap` the least distance to the tile, `inside`
          * tells whether a ball from that origin is in view. */
@@ -103,7 +103,6 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
         },
         drop() {
           cache.drop(id)
-          texture.dispose()
         },
       }
     },

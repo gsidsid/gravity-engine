@@ -6,6 +6,7 @@ struct Params {
   cell: f32,
   origin: vec2i,
   stepM: vec2f,
+  firstRow: i32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 `
@@ -25,7 +26,7 @@ struct Face {
   @location(6) @interpolate(flat) height: f32,
 }
 @vertex fn place(@location(0) vertex: vec4u, @location(1) facing: vec4u) -> Face {
-  let row = i32(vertex.w);
+  let row = params.firstRow + i32(vertex.w);
   let centre = textureLoad(stones, vec2i(0, row), 0);
   let ground = textureLoad(stones, vec2i(3, row), 0);
   var f: Face;

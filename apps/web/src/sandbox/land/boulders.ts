@@ -1,7 +1,7 @@
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { stoneRows, type StoneRows } from './stoneRows.ts'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
@@ -62,7 +62,7 @@ type Node = RubbleKey & {
   selected: number
   submitted: number
   meshes: Mesh[]
-  rows?: RawTexture
+  rows?: StoneRows
   data?: RubbleData
   face?: ReturnType<Faces['add']>
   triangles: number
@@ -103,7 +103,7 @@ export function createBoulders(
         'extent',
         'faced',
       ],
-      samplers: [...common.samplers, 'stones', 'cover', 'grit', 'patches', 'rock_tone', 'rock_form'],
+      samplers: [...common.samplers, 'stones', 'cover', 'grit', 'rock_tone', 'rock_form'],
     }
   const rock = new ShaderMaterial(
     'Loose rock',
@@ -163,19 +163,16 @@ export function createBoulders(
 
   for (const material of materials)
     material.onBindObservable.add((mesh) => {
-      const n = mesh.metadata as { rows: RawTexture; origin: Vector3 }
+      const { rows, origin, node: tile } = mesh.metadata as { rows: StoneRows; origin: Vector3; node: Node }
       const effect = material.getEffect()
-      effect.setTexture('stones', n.rows)
-      effect.setVector3('origin', n.origin)
-      const tile = (mesh.metadata as { node: Node }).node
+      effect.setTexture('stones', rows.texture)
+      effect.setFloat4('origin', origin.x, origin.y, origin.z, rows.first)
       effect.setFloat('twoForms', tile.data?.far ? 1 : 0)
       effect.setFloat2('entering', tile.from, tile.growth)
       if (material === shade) return
-      const face = tile.face
-      effect.setFloat('faced', face ? 1 : 0)
-      effect.setTexture('patches', face?.texture ?? n.rows)
-      effect.setTexture('rock_tone', faces?.tone ?? n.rows)
-      effect.setTexture('rock_form', faces?.form ?? n.rows)
+      effect.setFloat('faced', tile.face ? 1 : 0)
+      effect.setTexture('rock_tone', faces?.tone ?? rows.texture)
+      effect.setTexture('rock_form', faces?.form ?? rows.texture)
     })
 
   function node(level: number, x: number, z: number) {
@@ -270,16 +267,7 @@ export function createBoulders(
       d.stones[k * row + 18] = coordinate[0](d.origin[0] + d.stones[k * row])
       d.stones[k * row + 19] = coordinate[1](d.origin[2] + d.stones[k * row + 2])
     }
-    n.rows = RawTexture.CreateRGBATexture(
-      d.stones,
-      row / 4,
-      count,
-      scene,
-      false,
-      false,
-      Constants.TEXTURE_NEAREST_SAMPLINGMODE,
-      Constants.TEXTURETYPE_FLOAT,
-    )
+    n.rows = stoneRows(scene, d.stones)
     const name = `${n.level}:${n.x}:${n.z}`
     const shape = new Geometry('Stones ' + name, scene)
     // Rows are widest first. A tower can overhang even an entire fine tile.

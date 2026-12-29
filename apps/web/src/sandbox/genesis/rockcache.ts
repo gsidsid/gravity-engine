@@ -16,12 +16,14 @@ export type Stone = {
   rock: number
   box: readonly [number, number, number]
 }
-/** Stones sharing the scene's buffers and six-column RGBA32F table. */
+/** Six worker texels per stone. Flight appends a seventh texel for
+ * the patch address and packs multiple tiles into the same page. */
 export type Tile = {
   vertices: GPUBuffer
   indices: GPUBuffer
   indexFormat?: GPUIndexFormat
   table: GPUTexture
+  firstRow?: number
   stones: readonly Stone[]
 }
 export type RockCache = ReturnType<typeof rockCache>
@@ -147,6 +149,7 @@ export function rockCache(
     })))
   })
   type Kept = Tile & { patches: GPUTexture; group: GPUBindGroup }
+  const groups = new WeakMap<GPUTexture, GPUBindGroup>()
   const tiles = new Map<number, Kept>()
   const boxes: Tiles = new Map()
   const row = new Float32Array(4)
@@ -155,7 +158,8 @@ export function rockCache(
     if (!t) return
     const p = h.shown
     row.set(p ? [p.x, p.y, p.s, p.ready] : [0, 0, 0, 0])
-    device.queue.writeTexture({ texture: t.patches, origin: { y: h.stone } }, row, {}, [1, 1])
+    const x = t.firstRow === undefined ? 0 : 6
+    device.queue.writeTexture({ texture: t.patches, origin: { x, y: (t.firstRow ?? 0) + h.stone } }, row, {}, [1, 1])
   })
 
   function bake(
@@ -186,14 +190,20 @@ export function rockCache(
     rehearse(rock: number) {
       return !skins[rock] || !!(shape() && skins[rock]() && finish())
     },
-    /** Return this tile's patch table, one RGBA32F row per stone. */
+    /** Standalone six-column tables own a separate patch texture. The
+     * flight scene supplies a shared page for both records and patches. */
     add(id: number, tile: Tile) {
       if (tiles.has(id)) this.drop(id)
-      const patches = texture('Rock patch addresses', 'rgba32float', TEXTURE_BINDING | COPY_DST, 1, Math.max(1, tile.stones.length))
-      const group = device.createBindGroup({
-        layout: placeLayout,
-        entries: [paramsBinding, { binding: 1, resource: tile.table.createView() }],
-      })
+      const patches = tile.firstRow === undefined ?
+        texture('Rock patch addresses', 'rgba32float', TEXTURE_BINDING | COPY_DST, 1, Math.max(1, tile.stones.length)) : tile.table
+      let group = groups.get(tile.table)
+      if (!group) {
+        group = device.createBindGroup({
+          layout: placeLayout,
+          entries: [paramsBinding, { binding: 1, resource: tile.table.createView() }],
+        })
+        groups.set(tile.table, group)
+      }
       tiles.set(id, { ...tile, patches, group })
       boxes.set(id, tile.stones)
       return patches
@@ -202,10 +212,12 @@ export function rockCache(
     drop(id: number) {
       const t = tiles.get(id)
       if (!t) return
-      work.drop(id)
+      // A retired row may still have a pending draw. Omit the planner's
+      // final clear, the new tenant clears its address after submission.
       tiles.delete(id)
+      work.drop(id)
       boxes.delete(id)
-      t.patches.destroy()
+      if (t.firstRow === undefined) t.patches.destroy()
     },
     frame(seen: readonly Seen[]) {
       work.look(seen)
@@ -235,6 +247,7 @@ export function rockCache(
         ints[k + 3] = y
         floats[k + 4] = (2 * stone.box[(a + 1) % 3]) / (s - 2)
         floats[k + 5] = (2 * stone.box[(a + 2) % 3]) / (s - 2)
+        ints[k + 6] = t.firstRow ?? 0
         if (!line) {
           // Compute depth once and keep it across all the strips.
           const pass = encoder.beginRenderPass({
