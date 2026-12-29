@@ -87,14 +87,16 @@ function gauge({shaders,step}){
      gpu:renderer?gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL):'unavailable'}
    // Discard the disjoint flag from any earlier shader compilation.
    gl.getParameter(ext.GPU_DISJOINT_EXT)
-   const passes=3
+   // One draw per timer. Do not divide repeated overwrites on a
+   // tile GPU, where an earlier draw can disappear before the store.
+   report.drawsPerTimer=1
    function drawSet(prog,group,arm,round){
      bind.call(gl,prog)
      let query
      if(round>=0){
        query=gl.createQuery();gl.beginQuery(ext.TIME_ELAPSED_EXT,query)
      }
-     for(let i=0;i<(query?passes:1);i++)draw.apply(gl,args)
+     draw.apply(gl,args)
      if(query){
        gl.endQuery(ext.TIME_ELAPSED_EXT)
        const entry={group,arm,round}
@@ -102,7 +104,7 @@ function gauge({shaders,step}){
      }
    }
    for(const mode of modes){drawSet(variants[mode],mode,'trial',-1);drawSet(p,mode,'stock',-1)}
-   for(let round=0;round<8;round++)for(const key of (round%2?[...modes].reverse():modes)){
+   for(let round=0;round<16;round++)for(const key of (round%2?[...modes].reverse():modes)){
      const stock=()=>drawSet(p,key,'stock',round),trial=()=>drawSet(variants[key],key,'trial',round)
      if(round%2){trial();stock()}else {stock();trial()}
    }
@@ -113,7 +115,7 @@ function gauge({shaders,step}){
      if(gl.isContextLost()){report.error='context loss';return}
      if(records.some(r=>!gl.getQueryParameter(r.query,gl.QUERY_RESULT_AVAILABLE))){setTimeout(get,12);return}
      report.disjoint=gl.getParameter(ext.GPU_DISJOINT_EXT)
-     for(const {query,entry} of records){entry.ms=gl.getQueryParameter(query,gl.QUERY_RESULT)/passes/1e6;gl.deleteQuery(query)}
+     for(const {query,entry} of records){entry.ms=gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6;gl.deleteQuery(query)}
      report.done=true;delete report.records
    }
    setTimeout(get,0)
@@ -170,12 +172,12 @@ try {
      for(const key of r.modes){
        const ms=k=>r.pairs.filter(s=>s.group===key&&s.arm===k).map(s=>s.ms)
        const a=ms('stock'),b=ms('trial')
-       assert.equal(a.length,8)
-       assert.equal(b.length,8)
+       assert.equal(a.length,16)
+       assert.equal(b.length,16)
        // Retain every reading for review. Some virtualized GPU counters
-       // return zero for an entire group. Exclude both sides in that case.
+       // return zero for a draw. Exclude both sides in that case.
        const ids=a.flatMap((v,i)=>v>0&&b[i]>0?[i]:[])
-       assert(ids.length>=5,'Too few valid pairs for '+key)
+       assert(ids.length>=10,'Too few valid pairs for '+key)
        const mid=fn=>+median(ids.map(fn)).toFixed(5)
        const summary={pairs:ids.length,temporal:mid(i=>a[i]),trial:mid(i=>b[i]),pairedDelta:mid(i=>b[i]-a[i])}
        result.medians[key]=summary
