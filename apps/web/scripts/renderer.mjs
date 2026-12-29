@@ -238,7 +238,7 @@ try{
   if(opt.compare)await serve('base',opt.compare)
   await serve('current',opt.dist??'dist')
   const args=webGPUArgs()
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args})
+  browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args})
   report.browser=browser.version()
   report.host=machine(browser)
   for(let i=1;i<=rounds;i++)for(const flight of flights)
