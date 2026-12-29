@@ -18,6 +18,7 @@ import {
   fieldCount,
   lawnReach,
   longest,
+  pairedRings,
   ringEnd,
   ringStart,
   rings,
@@ -34,24 +35,6 @@ import {
  * milliseconds of it. */
 const patience = 0.05,
   most = 1.5
-/** Low turf hides its ground with a second blade for each record, up to this
- * ring. Tall grass does without. */
-const dense = 2
-/** What of a plot's blades decides how much is drawn: the height of the tallest,
- * and how much its turf needs second blades, 0 to 1. */
-function stature(blades: ArrayBuffer, count: number) {
-  const bytes = new Uint8Array(blades),
-    many = new Uint32Array(256)
-  // The root of the height is the fifth byte, see `turn` in lawn.ts.
-  for (let k = 0; k < count; k++) many[bytes[k * bladeBytes + 4]]++
-  const size = (v: number) => (v / 255) ** 2 * longest
-  let tall = 255,
-    upper = 255
-  while (tall && !many[tall]) tall--
-  for (let above = many[upper]; upper && above < count / 4; ) above += many[--upper]
-  const t = Math.min(1, Math.max(0, (0.32 - size(upper)) / 0.14))
-  return { tallest: size(tall), thin: t * t * (3 - 2 * t) }
-}
 /** Metres to a road below which the space between samples is read more finely. */
 const finer = 4
 
@@ -130,10 +113,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     clear(p)
     p.count = plot.count
     p.sight = plot.sight
-    if (!plot.count) return
-    const { tallest, thin } = stature(plot.blades, plot.count)
+    if (!plot.count || !plot.sight) return
+    const { tallest, thin } = plot.sight
     p.tallest = tallest
-    p.each = thin > 0.02 && p.ring < dense ? 2 : 1
+    p.each = thin > 0.02 && p.ring < pairedRings ? 2 : 1
     // The last number is the blade's own, and behind its point `thin`.
     const mates = p.each > 1 ? [0, 1 + 0.9 * thin] : [0]
     const { side } = rings[p.ring]
@@ -273,7 +256,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       m.setVector4('ring', reaches[ring]).setVector2('ringNext', next[ring]).setFloat('detailGrain', grain())
       snow.bind(m)
       air.bind(m)
-      const margin = 0.5 + (ring < dense ? side / 128 : 0)
+      const margin = 0.5 + (ring < pairedRings ? side / 128 : 0)
       const wide = Math.sqrt(Math.max(0, reach * reach - above * above)) + margin
       for (let j = Math.floor((z - wide) / side); j <= Math.floor((z + wide) / side); j++)
         for (let i = Math.floor((x - wide) / side); i <= Math.floor((x + wide) / side); i++) {

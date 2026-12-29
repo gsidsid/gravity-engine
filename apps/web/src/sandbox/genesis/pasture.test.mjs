@@ -13,6 +13,8 @@ import {
   fieldCount,
   lawnReach,
   levels,
+  longest,
+  pairedRings,
   ringEnd,
   ringStart,
   rings,
@@ -268,13 +270,28 @@ test('one field buffer keeps every drawable blade through a descent, turn and zo
   const records = ({ blades, count }) => {
     const b = Buffer.from(blades)
     return Array.from({ length: count }, (_, i) =>
-      b.toString('hex', i * bladeBytes, (i + 1) * bladeBytes)).sort()
+      b.toString('hex', i * bladeBytes, (i + 1) * bladeBytes))
   }
   let tested = 0
   for (const [ring, { side }] of rings.entries()) {
     const p = sowFar(expanse({ ring, minimum }))
-    assert.deepEqual(records(p), records(sowFar(expanse({ ring }))))
-    const bytes = new Uint8Array(p.blades), words = new Uint16Array(p.blades)
+    const all = sowFar(expanse({ ring }))
+    const fullRows = records(all), sent = records(p)
+    const index = new Map(sent.map((v, i) => [v, i]))
+    // The unbounded survey is rank-sorted. Removing the tail must not
+    // change a single surviving byte or the inner fields' second blade.
+    assert.deepEqual(sent.sort(), fullRows.slice(0, p.count).sort())
+    assert.ok(p.count < all.count * (ring === 1 ? .9 : .75))
+    assert.equal(p.blades.byteLength, p.count * bladeBytes)
+    assert.ok(p.sight.counts.every(n => n <= p.count))
+    const bytes = new Uint8Array(all.blades), words = new Uint16Array(all.blades)
+    if (ring < pairedRings) {
+      const heights = fullRows.map((_, i) => (bytes[i * bladeBytes + 4] / 255) ** 2 * longest)
+      heights.sort((a, b) => b - a)
+      const t = Math.min(1, Math.max(0, (.32 - heights[Math.ceil(all.count / 4) - 1]) / .14))
+      assert.equal(p.sight.thin, t * t * (3 - 2 * t))
+      assert.equal(p.sight.tallest, heights[0])
+    }
     const at = (k) => (words[k] / 65535) * (side + 1) - 0.5
     // The output lens may change after sowing. Exercise the moving ramp
     // between the first two fields on both sides of the terrain.
@@ -289,14 +306,14 @@ test('one field buffer keeps every drawable blade through a descent, turn and zo
       const edge = (x) => Math.max(0, -0.5 - x, x - side - 0.5)
       const near = Math.hypot(edge(x), y, edge(z))
       const count = fieldCount(p.sight, ring, near, pitch)
-      for (let i = 0; i < p.count; i++) {
+      for (let i = 0; i < all.count; i++) {
         const d = Math.hypot(at(8 * i) - x, y, at(8 * i + 1) - z)
         const share = Math.min(1, (start / d) ** 2) * smooth(start, full, d) * (1 - smooth(next, end, d))
         const rank = bytes[i * bladeBytes + 12] / 255
         const height = (bytes[i * bladeBytes + 4] / 255) ** 2 * tallestTuft
         if (rank >= share || height <= d * pitch) continue
         tested++
-        if (i >= count) assert.fail(`ring ${ring}, pose ${k}, missing blade ${i} at ${d} m`)
+        if (!(index.get(fullRows[i]) < count)) assert.fail(`ring ${ring}, pose ${k}, missing blade ${i} at ${d} m`)
       }
     }
   }

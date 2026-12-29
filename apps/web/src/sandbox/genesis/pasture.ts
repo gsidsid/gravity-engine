@@ -278,6 +278,9 @@ export const rings = [16, 32, 64, 128, 256].map((side, k) => ({
   full: (k ? 1.25 * 0.6 : 1) * thinning.reach * 2 ** k,
 }))
 export const ringEnd = (k: number) => rings[k + 1]?.full ?? 2.5 * rings[k].from
+/** These rings draw paired blades in low turf. Preserve the full height
+ * distribution there to keep both the pairing and its opacity stable. */
+export const pairedRings = 2
 /** The incoming ramp is the inverse of bladeRange over the lawn's final
  * fade. The next ring waits until that ramp has finished on a long lens. */
 export const ringStart = (k: number, stretch: number) =>
@@ -325,7 +328,7 @@ export function sowFar(o: Expanse): Plot {
   }
   const list = bareGround(turf, o.ground, false) ? [] : [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
-      share: 1,
+      share: o.minimum && o.ring >= pairedRings ? visibleShare[o.ring] : 1,
       cell: side / 32,
       thatch: 0,
       apart,
@@ -341,7 +344,7 @@ export function sowFar(o: Expanse): Plot {
 // the rest several times over. Order by the last distance at which *both*
 // height and rank could pass. One immutable buffer and one draw per field.
 const bands = 64
-type Sight = { minimum: number; counts: Uint32Array }
+type Sight = { minimum: number; counts: Uint32Array; tallest: number; thin: number }
 const lastByRank = rings.map(({ from, full }, ring) => {
   // The incoming ramp smoothstep(a,b,d) * (a/d)^2 peaks where
   // (b-a)t² = 3a(1-t), t=(d-a)/(b-a). For the first ring stretching the
@@ -366,26 +369,45 @@ const lastByRank = rings.map(({ from, full }, ring) => {
     return hi
   })
 })
+// Conservatively round up to the first byte no lens can show. The final
+// packing pass uses the actual byte, and needs no camera-specific cutoff.
+const visibleShare = lastByRank.map((cuts) => {
+  const first = cuts.findIndex((d) => d < 0)
+  return first < 0 ? 1 : first / 255
+})
 function bySight(plot: Plot, minimum: number): Plot {
   const { count, level, blades } = plot
   const cuts = lastByRank[level], bytes = new Uint8Array(blades)
   const bucket = new Uint8Array(count), counts = new Uint32Array(bands + 1)
-  const per = bands / ringEnd(level)
+  const many = new Uint32Array(256), per = bands / ringEnd(level)
+  let tall = 0
   for (let i = 0; i < count; i++) {
     const k = i * bladeBytes
-    const height = (bytes[k + 4] / 255) ** 2 * tallestTuft
+    const length = bytes[k + 4]
+    many[length]++
+    tall = Math.max(tall, length)
+    const height = (length / 255) ** 2 * tallestTuft
     const last = Math.min(cuts[bytes[k + 12]], (height * 1.001) / minimum)
     const band = last < 0 ? bands : Math.max(0, bands - 1 - Math.floor(per * last))
     counts[band]++
     bucket[i] = band
   }
   for (let i = 1; i <= bands; i++) counts[i] += counts[i - 1]
-  const at = counts.slice(), from = new Uint32Array(blades), to = new Uint32Array(from.length)
+  // Pairing uses the original upper quartile, including the hidden tail.
+  let upper = tall
+  for (let above = many[upper]; upper && above < count / 4;) above += many[--upper]
+  const t = clamp((0.32 - (upper / 255) ** 2 * longest) / 0.14)
+  const sight = { minimum, counts, tallest: (tall / 255) ** 2 * longest, thin: t * t * (3 - 2 * t) }
+  const visible = counts[bands - 1]
+  counts[bands] = visible
+  const at = counts.slice(), from = new Uint32Array(blades), to = new Uint32Array(visible * 4)
   for (let i = count - 1; i >= 0; i--) {
+    if (bucket[i] === bands) continue
     const j = --at[bucket[i]] * 4
     for (let k = 0; k < 4; k++) to[j + k] = from[i * 4 + k]
   }
-  return { ...plot, blades: to.buffer, sight: { minimum, counts } }
+  for (let i = 0; i < plot.ranks.length; i++) plot.ranks[i] = Math.min(visible, plot.ranks[i])
+  return { ...plot, count: visible, blades: to.buffer, sight }
 }
 
 export function fieldCount(sight: Sight, ring: number, near: number, minimum: number) {
