@@ -29,6 +29,20 @@ export function orbitArc(){
 }
 export type OrbitArc=ReturnType<typeof orbitArc>
 
+/** A landmark's scale depends on height above the surface. Interpolate
+ * log height from rest at closest orbit to the speed of the distant map.
+ * A parked map must not follow the altitude of the ship underneath it. */
+export function orbitRange(level:number,closest:number,mapRange:number,radius:number){
+ const pull=4.1
+ if(level>=4)return mapRange*Math.exp(pull*(level-4))
+ const width=4-lenses.nearOrbit
+ const t=(level-lenses.nearOrbit)/width
+ const near=closest-radius,high=mapRange-radius
+ const leave=width*pull*mapRange/high
+ const rise=t*t*((3-2*t)*Math.log(high/near)-(1-t)*leave)
+ return radius+near*Math.exp(rise)
+}
+
 /**
  * Leave the local frame looking down. Then move the focus and the view
  * around the sphere on the same arc. Interpolating two eye positions on
@@ -58,7 +72,11 @@ export function overhead(level:number,range:number,radial:number,closest:number,
  // Move the aim towards the centre with zero initial slope, preserving
  // the speed of the eye at the join. Near a high ship the map can
  // actually be closer to sea level than its launch position.
- const travel=room>0?gained*room/(room+radial*gained/span):room*smooth(0,span,gained)
+ // Ease the last half of the rising arm to the same zero radial speed
+ // as a descending one. Only the altitude changes, never the bearing.
+ const settle=Math.max(0,2*gained/span-1)
+ const lifted=gained+(span-gained)*settle*settle
+ const travel=room>0?lifted*room/(room+radial*lifted/span):room*smooth(0,span,gained)
  const arm=Math.max(0,radial+travel-gained)
  const base=centre.add(new V(0,0,arm).applyRotationQuaternion(rotation))
  return {rotation,base}
