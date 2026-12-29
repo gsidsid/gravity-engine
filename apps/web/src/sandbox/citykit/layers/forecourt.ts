@@ -1,14 +1,33 @@
+import { spent } from '../kerbs/settling'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Piece } from '../../urban/fittings'
-import { type V, type Coating, Y } from '../../vessel/geometry'
+import { type V, type Coating, X, Y, Z } from '../../vessel/geometry'
 
 // Formed thresholds belong to the walk around a standalone tenant. The
 // clearance is an operating aisle, so nothing projects above a kerb lip.
 // Do not attach these to the same counter inside a prefabricated pavilion.
 export function forecourt(g: Works, theme: PortTheme, p: Piece, near: boolean) {
   const [side, , front] = p.clear
+  if(near && theme==='badlands' && p.floor && !p.stock){
+    // This credit machine is too compact to require a landing plate.
+    if(p.id==='kiosk-flask-credit')spent(g.g,p)
+    // The stencil press has an open feed and no public landing. The
+    // die carrier drops its offcuts into a short removable side pan.
+    if(p.id==='shopfront-stencil-trade' && p.shop && side>.34 && p.depth>1.42 && p.depth<1.5){
+      const x=p.width*.5+.134
+      const t=g.g
+      t.loft(metal.grate(0x4b4740),[
+        [0,.123,.337,.023],[.011,.106,.323,.016]
+      ],[x,0,-.133],[Y,X,Z])
+      for(const s of [-1,1]){
+        t.box(metal.carbon(0x403a34),[x,.013,-.133+.309*s],[.181,.015,.021])
+        t.box(metal.satin(0x867362),[x+s*.095,.012,-.134],[.009,.009,.612])
+      }
+      spent(t,p)
+    }
+  }
   if (!p.floor || (!p.shop && !p.id.startsWith('kiosk-')) || p.stock ||
       p.width < 1.25 || p.depth < 1.5 || p.height < .94 || side < .1 || front < .44) return
   const ice = theme === 'ice', hot = theme === 'badlands'
@@ -82,4 +101,5 @@ export function forecourt(g: Works, theme: PortTheme, p: Piece, near: boolean) {
   }
   if (ice) g.heatedFloor(landing)
   else landing()
+  if(near && hot && p.id==='shopfront-stencil-trade')spent(g.g,p)
 }

@@ -1,4 +1,4 @@
-name: Capital kerbapronlightsd29 study
+name: Capital kerbticketsd29 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,61 +45,45 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: actReveal
+      - name: gully
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 AIM=1 THEMES=$name node tools/capital/dispatch/actReveal.mjs seatplan/live.json 2>&1 | tee actReveal.txt
-      - name: senRail
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
+      - name: gullyMarks
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
-      - name: sumiRails
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ticketMarks.mjs seatplan/live.json 2>&1 | tee gullyMarks.txt
+      - name: sumpGauge
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
-      - name: sumiCrown
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sumpGauge.mjs seatplan/live.json 2>&1 | tee sumpGauge.txt
+      - name: ballast
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiCrown.mjs 2>&1 | tee sumiCrown.txt
-      - name: scotiaFit
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ballast.mjs seatplan/live.json 2>&1 | tee ballast.txt
+      - name: settling
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/scotiaFit.mjs 2>&1 | tee scotiaFit.txt
-      - name: plasterGL
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/plasterGL.mjs 2>&1 | tee plasterGL.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/torn.mjs seatplan/live.json 2>&1 | tee settling.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbapronlightsd29-${{ matrix.mission }}
+          name: kerbticketsd29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
