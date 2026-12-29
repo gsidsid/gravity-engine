@@ -1,5 +1,4 @@
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import { gpu } from '../../gpu/device.ts'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -10,7 +9,7 @@ import { visibleWater } from './sheet.ts'
  * other pass, including an offscreen draw on the very same frame. */
 export function submitWater(mesh: Mesh, water: ShaderMaterial, indices: Uint16Array, radius: number) {
   const scene = mesh.getScene(),
-    engine = gpu(scene.getEngine())
+    engine = scene.getEngine()
   const part = mesh.subMeshes[0],
     geometry = mesh.geometry
   if (

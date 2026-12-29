@@ -1,8 +1,7 @@
 import { Camera } from '@babylonjs/core/Cameras/camera.js'
 import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
-import { gpu } from '../../gpu/device.ts'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -14,7 +13,7 @@ import { selection, type Terrain } from './window.ts'
 // the separate contact patch. Swap only the active camera draw binding. The
 // geographic shader interprets position.w - 1 as a visual height correction,
 // faded out around the eye. A regular vec3 vertex has an implicit w of one.
-function prepare(mesh: Mesh, camera: Camera, engine: WebGPUEngine) {
+function prepare(mesh: Mesh, camera: Camera, engine: AbstractEngine) {
   const scene = mesh.getScene()
   const sub = mesh.subMeshes?.[0],
     material = mesh.material,
@@ -156,7 +155,7 @@ function prepare(mesh: Mesh, camera: Camera, engine: WebGPUEngine) {
 
 export function installRidges(scene: Scene, camera: Camera) {
   if (typeof Worker === 'undefined') return { dispose() {} }
-  const engine = gpu(scene.getEngine())
+  const engine = scene.getEngine()
   const batches = new Map<Mesh, NonNullable<ReturnType<typeof prepare>>>()
   const add = (mesh: unknown) => {
     if (

@@ -1,5 +1,4 @@
-import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
-import { gpu } from '../../gpu/device.ts'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -22,7 +21,7 @@ const band = (center: number) => Math.round(center / 6)
 // Group six diagonals at a time, so adjacent rows reuse their shared edges
 // even with a 16-vertex cache. A single prefix or suffix covers
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
-function diagonals(engine: WebGPUEngine) {
+function diagonals(engine: AbstractEngine) {
   const source = tileIndices()
   const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
   const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
@@ -61,7 +60,7 @@ function diagonals(engine: WebGPUEngine) {
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
 // Preserve the original bindings for full draws and shadow passes.
-function slot(engine: WebGPUEngine, mesh: Mesh, indices: DataBuffer) {
+function slot(engine: AbstractEngine, mesh: Mesh, indices: DataBuffer) {
   const sub = mesh.subMeshes[0],
     geometry = mesh.geometry!
   const binding = mesh.onBeforeDrawObservable.add(() => {
@@ -92,7 +91,7 @@ function slot(engine: WebGPUEngine, mesh: Mesh, indices: DataBuffer) {
 }
 
 export function tiles(scene: Scene, camera: Camera) {
-  const engine = gpu(scene.getEngine())
+  const engine = scene.getEngine()
   let grid: ReturnType<typeof diagonals> | undefined
   // One bounded staging area for all partially submerged primary draws.
   // The ordinary diagonal cuts stay available even if this fills.

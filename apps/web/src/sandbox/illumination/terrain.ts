@@ -1,4 +1,3 @@
-import { gpu } from '../../gpu/device.ts'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -20,7 +19,7 @@ export function terrain(source: AbstractMesh) {
   const mesh = source as Mesh
   if (mesh.material?.name !== 'Mountain ecology') return
   const scene = mesh.getScene(),
-    engine = gpu(scene.getEngine())
+    engine = scene.getEngine()
   const sub = mesh.subMeshes?.[0],
     material = mesh.material
   if (
