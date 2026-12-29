@@ -27,12 +27,12 @@ export function badgeHeight(id:number,s:number){
 }
 export function mounting(b:Car,id:number){
   for(const s of sides){
-    // The Vesper carries its front emblem directly on the stamped
-    // bridge between the two headlights. Keep the rear latch carrier.
-    if(id===10&&s>0)continue
+    // The Nami has press-formed seats in the charge door and liftgate.
+    // Vesper retains only the back carrier. The lower plate stays common.
+    if(id===11||(id===10&&s>0))continue
     const y=badgeHeight(id,s),axis=end(s)
     const surround=id===12?flint:b.ink
-    const wide=id===10?.377:id===11?.359:.388
+    const wide=id===10?.377:.388
     insert(b,surround,[0,y,s*2.408],axis,wide,.125,.019,.212,b.mid?.005:0)
     insert(b,id===12?coal:b.ink,[0,y,s*2.412],axis,.331,.104,.009,.022,b.mid?.003:0)
     if(b.fine&&id===12)for(const q of sides)pin(b,[q*.175,y,s*2.408],axis,.007,steel)
