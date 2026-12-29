@@ -16,7 +16,7 @@ const smoke=metal.glass(0x231f24),amber=metal.glass(0x49332a),keel=metal.satin(0
 // the angular arc at the body corner changes the optical centreline.
 function returnLight(b:Car,q:number){
   const {mid,fine,t}=b
-  const turnX=.789,radius=.106,d=-coupeLamps[3]
+  const turnX=.789,radius=.074,d=-coupeLamps[3]
   const section=(x:number,z:number,angle:number,lo:number,hi:number,h:number,k:number,w:number,bed:number)=>{
     const r=Math.sin(angle),c=Math.cos(angle)
     const at=(y:number,inset:number):V=>[q*(x-r*inset),y,-z+c*inset]
@@ -25,32 +25,37 @@ function returnLight(b:Car,q:number){
   const cuts=[
     section(0,d,0,.578,.769,.709,.605,.019,.027),
     section(.118,d,0,.578,.769,.709,.605,.019,.027),
-    section(.173,d,0,.568,.769,.709,.605,.019,.045),
-    section(.257,d,0,.563,.769,.709,.605,.019,.054),
-    section(.359,d,0,.563,.769,.709,.605,.019,.056),
-    section(.654,d,0,.563,.769,.709,.605,.019,.056),
-    section(.681,d,0,.563,.769,.709,.605,.019,.051),
-    section(turnX,d,0,.563,.769,.709,.605,.019,.042),
+    section(.173,d,0,.568,.769,.709,.605,.019,.023),
+    section(.257,d,0,.563,.769,.709,.605,.019,.021),
+    section(.359,d,0,.563,.769,.709,.605,.019,.018),
+    section(.654,d,0,.563,.769,.709,.605,.019,.018),
+    section(.681,d,0,.563,.769,.709,.605,.019,.019),
+    section(turnX,d,0,.563,.769,.709,.605,.019,.021),
   ]
-  // The short radii either side of the diagonal are confined to the
-  // pressure skin. A deeper radius inside the extrusion would cross
-  // the plenum and pinch the folds at the inside corner.
+  // The front of the guide is flush with the hem. The silver
+  // reflector sits just 18 mm behind it. A closed bend at the end
+  // carries the lens rebate back to the seam in the quarter.
   const n=fine?8:mid?4:3
   for(let i=1;i<=n;i++){
     const a=i/n*Math.PI*.5
-    const s=Math.sin(a),c=Math.cos(a),k=.39+.61/(s+c)
+    const s=Math.sin(a),c=Math.cos(a),k=.68+.32/(s+c)
     cuts.push(section(turnX+radius*k*s,d-radius+radius*k*c,a,
-      .563,.769,.709,.605,.019,.042-.025*(1-c)))
+      .563,.769,.709,.605,.019,.021-.006*(1-c)))
   }
   const z=d-radius
-  cuts.push(section(.895,z-.046,Math.PI*.5,.563,.769,.709,.605,.019,.014))
-  cuts.push(section(.893,z-.087,Math.PI*.5,.563,.769,.709,.605,.019,.012))
-  cuts.push(section(.878,z-.112,Math.PI*.5,.563,.769,.709,.605,.019,.01))
-  const rows=cuts.map(({at,lo,hi,bed})=>[
-    at(lo-.018,.147),at(lo-.013,.024),at(lo-.006,.003),
-    at(lo+.003,.002),at(lo+.019,bed),at(hi-.016,bed),
-    at(hi-.007,.007),at(hi-.003,.002),at(hi+.006,.004),at(hi+.024,.136),
-  ])
+  cuts.push(section(.864,z-.026,Math.PI*.5,.563,.769,.709,.605,.019,.013))
+  cuts.push(section(.861,z-.047,Math.PI*.5,.563,.769,.709,.605,.019,.011))
+  cuts.push(section(.848,z-.064,Math.PI*.5,.563,.769,.709,.605,.019,.01))
+  const rows=cuts.map(({at,lo,hi,bed},i)=>{
+    // Stop the flange short of the inside radius. Carrying the full
+    // draw of the centre panel through the bend inverts its back edge.
+    const k=i<5?1:i===5?.76:i===6?.42:0
+    return [
+      at(lo-.024,.057+.087*k),at(lo-.013,.016),at(lo-.006,.002),
+      at(lo+.003,.0012),at(lo+.019,bed),at(hi-.016,bed),
+      at(hi-.007,.006),at(hi-.003,.0014),at(hi+.006,.003),at(hi+.019,.053+.072*k),
+    ]
+  })
   const panel=(m:Coating,a:number,c:number)=>press(b,m,rows,-q,a,c)
   if(mid){
     panel(b.ink,0,2)
@@ -132,7 +137,7 @@ function returnLight(b:Car,q:number){
   // Two silvered facets refract against a shadow cut behind the lens.
   const reverse=[.173,.18,.317,.324].map(x=>{
     const p=(h:number,z:number):V=>[q*x,.605+h,-d+z]
-    return [p(-.016,.059),p(-.012,.019),p(.012,.019),p(.016,.059)]
+    return [p(-.016,.029),p(-.012,.006),p(.012,.006),p(.016,.029)]
   })
   press(b,iron,reverse,-q,0,1)
   press(b,fog,reverse,-q,1,2)
@@ -149,7 +154,7 @@ function returnLight(b:Car,q:number){
         const step=(i:number,face:boolean,t:number):V=>{
           const point=(k:number)=>{
             const s=cuts[7+j+k]
-            return s.at(y,face?.009:s.bed+.003)
+            return s.at(y,face?.004:s.bed+.003)
           }
           const v=point(0),m=point(i)
           return [v[0]+(m[0]-v[0])*t,y,v[2]+(m[2]-v[2])*t]

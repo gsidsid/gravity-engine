@@ -22,22 +22,28 @@ function cap(b:Car,q:number,s:number,edge:V[]){
       const f=ease((y-.374)/(c-.374))
       const height=y+(shelf-c)*f
       const d=front?2.108+.047*ease((height-.395)/.126)-.025*ease((height-.518)/.091):
-        2.112+.029*ease((height-.412)/.079)-.05*ease((height-.493)/.085)
+        2.112+.023*ease((height-.403)/.097)+.019*ease((height-.502)/.052)-.025*ease((height-.554)/.068)
       return [q*(j===1?.405:.436),height,s*d] as V
     }
     const t=roll[j-tangent-1]
     const d=front?2.13+.048*(1-(1-t)**2)+.002*t:
-      2.101+.103*ease(t/.263)-.049*t*t
+      2.129+.072*ease(t/.228)-.036*t*t
     const h=front?.638+.02*(1-(1-t)**2.35)+.0016*t*(1-t):
       .756+.118*(1-(1-t)**2)+.021*Math.sin(Math.PI*t)
     return [q*lerp(.436,.415,t),h,s*d] as V
   })
   const rings:V[][]=[]
   for(let i=0;i<=n;i++){
-    const angle=(1-i/n)*Math.PI*.5,f=Math.cos(angle),d=Math.sin(angle)
+    // The liftback uses a near-square outer return to follow the
+    // back of the lens. Keep the full-width transverse fold level
+    // before it turns into the wing, at every tessellation.
+    const u=i/n,angle=(1-u)*Math.PI*.5
+    const f=front?Math.cos(angle):1-(1-u)**2.62
+    const d=front?Math.sin(angle):1-u**2.87
     const row=edge.map(([x,y,z],j):V=>{
       const [a,h,k]=corner[j]
-      return [lerp(a,x,f),lerp(h,y,f),lerp(z,k,d)]
+      const shoulder=front?f:f*f
+      return [lerp(a,x,f),lerp(h,y,shoulder),lerp(z,k,d)]
     })
     rings.push(row)
   }
