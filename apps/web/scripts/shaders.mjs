@@ -109,7 +109,6 @@ const checks = await withGPU(async () => {
     try {
       wrapper = new EffectWrapper({
         name, engine, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
-        uniformBuffers: sharedPlants.has(name) ? ['PlantKinds'] : [],
         defines: [bend(), ...flags.map(flag => '#define ' + flag)],
       })
       Object.assign(result, await link(name, wrapper.effect))

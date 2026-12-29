@@ -54,7 +54,7 @@ test('all procedural plant kinds fit one baseline WebGPU uniform block with exac
 
 if (process.argv.includes('--gpu')) test('the flight vertex compiler reads every shared plant value exactly', async () => {
   const result = await withGPU(async ({ count, columns }) => {
-    const { scene, device, fragment } = window.fixture
+    const { scene, engine, device, fragment } = window.fixture
     const { plantKinds } = await import('/src/sandbox/genesis/species.ts')
     const { species } = await import('/src/sandbox/genesis/kinds.ts')
     const table = plantKinds(scene), width = columns.length * count
@@ -64,7 +64,7 @@ if (process.argv.includes('--gpu')) test('the flight vertex compiler reads every
       return 'if(column==' + i + ') tint=' + (size === 3 ? 'vec4(' + term + ',0.)' : term) + ';'
     }).join('\n')
     const fx = await fragment({
-      name: 'Plant kind readback', width, outputs: ['rgba32float'], uniformBuffers: [species.name], attributeNames: [],
+      name: 'Plant kind readback', width, outputs: ['rgba32float'], attributeNames: [],
       vertexShader: `precision highp float;
         ${species.declaration}
         varying vec4 tint;
@@ -77,7 +77,9 @@ if (process.argv.includes('--gpu')) test('the flight vertex compiler reads every
       source: 'precision highp float;\nvarying vec4 tint;\nvoid main(){gl_FragColor=tint;}',
     })
     const buffer = table.getBuffer()
-    fx.draw(effect => effect.bindUniformBuffer(buffer, species.name), { points: width, clear: [-1, -1, -1, -1] })
+    // EffectWrapper's source-string path omits the UBO names from Effect.
+    // Bind to the WebGPU draw context as ShaderMaterial does after lookup.
+    fx.draw(() => engine.bindUniformBufferBase(buffer, 0, species.name), { points: width, clear: [-1, -1, -1, -1] })
     const values = await fx.read()
     fx.dispose()
     return { values: [...values], bytes: buffer.capacity, limit: device.limits.maxUniformBufferBindingSize }
