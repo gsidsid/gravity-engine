@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -23,7 +24,7 @@ function trace(p, web = { root: 64, usable: true, moving: 1, hasStatic: false })
     setFloat: noop, setVector3: noop, setColor3: noop, _bindTexture: noop,
   }
   Object.assign(p, {
-    drawing: true, lit: false, count: 0, engine: { getRenderingCanvas: noop },
+    drawing: true, lit: false, count: 0, grid: pathGrid(0), engine: { getRenderingCanvas: noop },
     web,
     targets: { past: [{}, { textures: [] }] },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
