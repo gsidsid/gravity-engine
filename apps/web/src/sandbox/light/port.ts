@@ -493,7 +493,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   ${kind === 'metal' ? fixtureSurface : ''}
   ${kind === 'metal' ? lineReflection : ''}
   glow+=albedo*lumenLamps;
-  gl_FragColor=vec4(pack(glow),0.);
+  gl_FragColor=vec4(pack(glow),${kind === 'metal' ? 'fixtureRay' : '0.'});
   // Even worn black paint returns a few percent. Keep its hue.
   float minimumPaint=.025;
   #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
