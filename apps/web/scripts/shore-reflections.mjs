@@ -3,6 +3,7 @@
 // Run with node scripts/shore-reflections.mjs from apps/web.
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const server = await createServer({
   configFile: false,
@@ -16,7 +17,7 @@ const browser = await chromium.launch({
 })
 try {
   const page = await browser.newPage()
-  const count = await page.evaluate((source) => {
+  const count = await page.evaluate(({ source, phases }) => {
     const gl = document.createElement('canvas').getContext('webgl2')
     const { TEXTURE_2D: target, FRAMEBUFFER: fb, COLOR_ATTACHMENT0: a } = gl
     const program = gl.createProgram()
@@ -76,7 +77,7 @@ void main(){
       for (const full of [width * 2, width * 2 - 1]) {
         gl.uniform2f(uniform('full'), full, full)
         for (const [turn, [dx, dy]] of [[0,0], [1,1], [1,0], [0,1]].entries()) {
-          gl.uniform1f(uniform('frame'), turn)
+          gl.uniform2f(uniform('pathCorner'), phases[turn].x, phases[turn].y)
           function draw(roughness) {
             texture(0, full, (x, y) => [0, 0, 0, roughness(x, y)])
             gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -98,7 +99,7 @@ void main(){
       }
     }
     return checks
-  }, smoothShader)
+  }, { source: smoothShader, phases: [0, 1, 2, 3].map(pathGrid) })
   console.log('ok', count, 'shoreline reflection footprints')
 } finally {
   await browser.close()
