@@ -1,3 +1,4 @@
+import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { d2Rails } from '../workshop/d2Plan.ts'
 import { micaRails } from '../workshop/micaPlan.ts'
 import { micaLoad } from '../workshop/micaCargo.ts'
@@ -40,7 +41,7 @@ const stations:Rail[][]=[
     [-.111,.928,.839, -.173,1.653,.762],
     [.998,.94991,.83668, .721,1.641,.746],
     [1.307,.968,.839, .903,1.606,.702],
-  ], consulRails, micaRails, d2Rails,
+  ], consulRails, micaRails, d2Rails, h82Rails,
 ]
 const vector=(...values:number[])=>'vec'+values.length+'('+values.map(x=>x.toFixed(6)).join(',')+')'
 const plans=stations.map((rails,i)=>{
@@ -124,13 +125,14 @@ const aperture = String.raw`
           #if defined(PORT_FACE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
             // Fitted Y is unoccupied on negative-lot road glass.
             // Do not decode dimensions from an atlas or an apron vehicle.
-            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<15.5)
+            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<16.5)
               cabinID=int(floor(fitted.y+.5));
           #endif
           // The rescue truck has a sealed rear bulkhead immediately
           // behind the second seat row and a removable pump skid.
           bool rescue=cabinID==15;
-          bool enclosed=vDiffuseUV.y< -11.03125||rescue;
+          bool hauler=cabinID==16;
+          bool enclosed=vDiffuseUV.y< -11.03125||rescue||hauler;
           bool pickup=enclosed&&job==4;
           // The licensed saloon runs on the 3.76 m gauge, with a low
           // scuttle and two forward-facing rows instead of a bus cabin.
@@ -183,12 +185,14 @@ const aperture = String.raw`
               sash=vec4(.915,1.657,.838,.108);
             }
           }
+          if(hauler){drive=vec4(-.136,1.782,1.44,2.394);offsetX=${h82X.toFixed(6)};}
           if(rescue){drive=vec4(-.438,.756,1.339,1.278);floorY=.711;}
           if(mica){drive=vec4(-.344,.178,1.036,.832);floorY=.584;}
           if(saloon){drive=vec4(-.413,.442,.991,.886);floorY=.484;}
           if(single||job>=6)floorY=sash.x-.071;
           vec4 screenY=vec4(0.),screenX=vec4(0.);
           if(cabinID!=0){${plans}}
+          if(hauler)floorY=1.113;
           float spanY=sash.y-sash.x;
           // Both derivative frames are centred on the vehicle. A
           // centimetre-wide pixel must resolve the same headrest when
@@ -247,6 +251,7 @@ const aperture = String.raw`
           if(cabinID==10)stripTint=vec3(.901,.692,.514);
           if(cabinID==11)stripTint=vec3(.519,.764,.741);
           if(cabinID==12)stripTint=vec3(.811,.667,.468);
+          if(hauler)stripTint=vec3(.806,.708,.535);
           if(rescue)stripTint=vec3(.872,.667,.482);
           if(mica)stripTint=vec3(.682,.872,.815);
           if(saloon)stripTint=vec3(.921,.766,.591);
@@ -357,7 +362,7 @@ const aperture = String.raw`
             if(coach)outside+=vec3(.037,.032,.024)*night;
             ${outsidePlant}
             cabin=mix(cabin,outside,aperture);
-            ${insulation}
+            if(!hauler){${insulation}}
             if(enclosed&&!side&&D.z<0.){
               // Ribbed, felt-lined partition and a pair of restraint
               // rails. Only the pickup has a dark, guarded backlight.
@@ -387,6 +392,7 @@ const aperture = String.raw`
 const chairs = String.raw`
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
+          if(hauler){seatBottom=1.29;seatTop=1.893;}
           if(rescue){seatBottom=1.021;seatTop=1.693;}
           if(mica){seatBottom=.728;seatTop=1.237;}
           if(saloon){seatBottom=.698;seatTop=1.203;}
@@ -396,6 +402,7 @@ const chairs = String.raw`
           if(cabinID==10)leather=vec3(.281,.164,.109);
           if(cabinID==11)leather=vec3(.114,.208,.219);
           if(cabinID==12)leather=vec3(.136,.151,.143);
+          if(hauler)leather=vec3(.201,.167,.128);
           if(rescue)leather=vec3(.172,.165,.14);
           if(mica)leather=vec3(.121,.178,.184);
           if(saloon)leather=vec3(.299,.151,.093);

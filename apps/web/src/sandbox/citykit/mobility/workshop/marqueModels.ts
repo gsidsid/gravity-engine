@@ -10,6 +10,7 @@ import { coachLamps } from './marqueLighting'
 import { vesper } from './marqueVesper'
 import { nami } from './marqueNami'
 import { d7 } from './marqueD7'
+import { h82 } from './h82'
 import { d2 } from './d2'
 import { mica } from './mica'
 import { consul } from './consul'
@@ -19,6 +20,7 @@ const range=[vesper,nami,d7]
 // Kept separable for the tyre sweep probe. Lights and glazing are still
 // the same physical gauge as the running chassis, independent of body.
 export function coachPanels(car:Car,id:number){
+  if(id===16)return h82(car,true)
   if(id===15)return d2(car,true)
   if(id===14)return mica(car,true)
   if(id===13)return consul(car,true)
@@ -33,6 +35,7 @@ export function coachPanels(car:Car,id:number){
 }
 
 export function coachbody(car:Car,id:number){
+  if(id===16)return h82(car)
   if(id===15)return d2(car)
   if(id===14)return mica(car)
   if(id===13)return consul(car)
