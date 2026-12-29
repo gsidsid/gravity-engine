@@ -33,6 +33,7 @@ const speed=+(o.speed||equipment('kestrel').airControl.disengageAboveMps)
 const rate=+(o.rate||30),steps=+(o.steps||300)
 const profile=o.profile||'sweep'
 const margin=+(o.margin??(profile==='hold'?0:150))
+assert(profile!=='contour'||margin>0,'A contour route requires a positive clearance')
 // Report-only preserves the historical survey-only route for comparisons
 // and deliberate collision probes. A zero margin still means raw motion.
 const obstacles=o.obstacles??(margin?'avoid':'report')
@@ -74,13 +75,13 @@ assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&r
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
 assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
-assert(['sweep','climb','entry','orbit','hold','cloud','return'].includes(profile))
+assert(['sweep','contour','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
 const W=256,H=144
 
-function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
+function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0,zoomLeg
   if(track){
@@ -178,7 +179,7 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zo
             preflight=undefined
           }else audit.status='missing fixture readers'
         }
-        path=fit(path,survey,origin.altitude,speed,margin,audit.accounted?corridor.roofs:undefined)
+        path=fit(path,survey,origin.altitude,speed,margin,audit.accounted?corridor.roofs:undefined,profile==='contour')
         for(const p of path)p.ground=survey(p.east,p.south)
         if(corridor){
           let minimum=Infinity
@@ -192,6 +193,7 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zo
           audit.shortfall=audit.accounted&&minimum<margin-1e-5
         }
       }
+      if(profile==='contour'&&(!sounding||path.some(p=>!Number.isFinite(p.ground))))throw Error('Incomplete survey on low flight')
       telemetry.path=path
     }
     const elapsed=(performance.now()-clock)/1000
@@ -479,7 +481,7 @@ async function flight(site,n){
     page.evaluate(()=>{if(window.__telemetry)window.__telemetry.done=true}).catch(()=>{})
   })
   try{
-    const args=JSON.stringify({cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+

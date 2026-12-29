@@ -25,6 +25,8 @@ export function course({seed,steps,speed,profile,rate=30}){
       climb=change/distance
     }else if(profile==='sweep'){
       climb=.32*Math.sin(u*Math.PI*4)+.05*Math.sin(u*8*Math.PI)
+    }else if(profile==='contour'){
+      climb=0
     }else if(profile==='hold'){
       distance=climb=0
     }
@@ -253,7 +255,7 @@ export function routeObstacles(path, offset, site, readers, radius = 64) {
  * errors we want to find. Keep the path and real clearance in the evidence.
  * A course can still intersect a sub-grid peak. Report those separately.
  */
-export function followSurvey(path,ground,height,speed,margin,roofs){
+export function followSurvey(path,ground,height,speed,margin,roofs,contour=false){
   if(!margin)return path
   let distance=0
   const metric=path.map((p,i)=>{
@@ -277,7 +279,11 @@ export function followSurvey(path,ground,height,speed,margin,roofs){
   for(let i=0;i<path.length;i++){
     const p=path[i],a=plan[i-1],m=metric[i]
     // No teleport at the beginning of a recording, even at low altitude.
-    const up=Math.max(p.up,Math.min(.72*m.distance,m.floor))
+    // On a low pass approach the measured corridor from above as well
+    // as below. A high arrival or the vertical arcs of a sweep otherwise
+    // put the entire course hundreds of metres above the requested floor.
+    const low=contour&&Number.isFinite(m.floor)?-.58*m.distance:p.up
+    const up=Math.max(low,Math.min(.72*m.distance,m.floor))
     const length=i?Math.hypot(up-a.up,p.east-a.east,p.south-a.south):0
     plan.push({...p,up,seconds:i?a.seconds+(length?length/speed:p.seconds-path[i-1].seconds):0})
   }

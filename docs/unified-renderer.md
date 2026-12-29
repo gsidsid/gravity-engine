@@ -137,3 +137,15 @@ record_flight --speed 2140 --steps 390 --out .local/rush forest marsh
 Open each output's `index.html` and inspect the affected interval and both neighbours. The preview is 256 × 144. Use the original PNGs for clarity. A strict run exits nonzero if any required interval fails. Keep its `frames.json` and review the missed probes even when the average rate looks good. Change `--seed` and add `--roam 4` for seeded locations, or use `--profile entry`, `--profile cloud` or `--profile orbit` to cross altitude bands. Verify clock time and distance for each path before comparing speeds.
 
 To isolate capture overhead, repeat a real-time pass with `--telemetry` in place of `--buffered --strict`. This omits pixel readback. A strict run needs the pictures to validate delivery. For a zoom reversal add `--zoom ship,distant,ship,close,ship` to both commands and compare actual lens and camera positions as well as the requested stops. Keep the adapter, output size, path, speed and seed fixed.
+
+For low flight, a sweep only sets a minimum clearance and can stay high above the landscape. A contour pass descends from the actual arrival and follows the surveyed surface, including mapped roof obstacles. The requested clearance can differ from actual ground clearance near a building, at launch or when the local survey changes.
+
+```sh
+node apps/web/scripts/renderer-motion.mjs --dist .local/survey-probe \
+  --profile contour --speed 535 --margin 45 --steps 300 --seed 68341 \
+  --width 1280 --camera chase --zoom ship,distant,close,ship \
+  --telemetry --realtime --out .local/low forest \
+  '?start=air&at=25.8012,36.3046,500&heading=205&time=12:45&weather=15&stand=C4' dune
+```
+
+Compare the recorded path, actual clearance, view changes and render sizes before comparing rates. In telemetry mode `summary.canvas` counts distinct game canvas submissions per wall second from the last ready picture, including any wait for the first moving frame. A missing submission invalidates the run. The operating system can present fewer pictures. Check `summary.zoom` for skipped or unfinished stops and use a separate picture run to check image quality.

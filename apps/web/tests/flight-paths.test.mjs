@@ -64,6 +64,26 @@ test('the vertical routes reach their advertised altitude at the requested speed
   for (const p of hold) close(length(p, hold[0]), 0)
 })
 
+test('a low pass descends from a high arrival to the measured surface while keeping the start, speed and roof clearance', () => {
+  for (const speed of [160, 535]) {
+    const profile = 'contour'
+    const path = course({ seed: 68341, speed, rate: 30, steps: 300, profile })
+    assert.ok(path.every(p => p.up === 0))
+    const ground = () => 115
+    const roofs = path.map((_, i) => i === 190 ? 206 : -Infinity)
+    const planned = followSurvey(path, ground, 545, speed, 45, roofs, true)
+    close(planned[0].up, 0)
+    close(545 + planned[190].up - roofs[190], 45)
+    close(545 + planned.at(-1).up - ground(), 45)
+    for (let i = 1; i < planned.length; i++) {
+      const a=planned[i-1], b=planned[i]
+      close(length(a, b), speed * (b.seconds - a.seconds))
+      assert.ok(545 + b.up >= ground() + 45 - 1e-6)
+      assert.ok(Math.abs(b.up - a.up) <= .58 * speed / 30 + 1e-6)
+    }
+  }
+})
+
 test('followSurvey raises both sides of a ridge once, keeping time and the first pose', () => {
   const path = Array.from({ length: 25 }, (_, i) => ({ east: i * 10, south: 0, up: 0, seconds: i }))
   let calls = 0
