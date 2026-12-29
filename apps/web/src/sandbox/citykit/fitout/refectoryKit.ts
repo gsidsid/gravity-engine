@@ -1,7 +1,7 @@
 import type { Site } from '../../urban/fronts/site'
 import type { Stall } from '../../urban/fronts/plans'
 import { metal } from '../../port/metalwork'
-import { type Coating, Y, Z } from '../../vessel/geometry'
+import { type Coating, type V, Y, Z } from '../../vessel/geometry'
 import { bench, pair, seal, soot } from '../tenants/workbench'
 import { finishes } from '../merchants/paint'
 import { merchant } from '../merchants/shops'
@@ -32,16 +32,16 @@ export const gun=metal.carbon(0x383b3a), kiln=metal.grit(0x6f4934)
 const stone=metal.grit(0x988572),linoleum=metal.grit(0x727c75)
 const soda=metal.ceramic(0xaaa586),milk=metal.grit(0xc2b299),cinder=metal.grit(0x56514b)
 const smoked=metal.grit(0x3c302a),blue=metal.grit(0x514f51),salmon=metal.grit(0xb4664a)
-type Pool={u:number,v:number,w:number,gain:number,width:number,cold:boolean}
+type Pool={u:number,v:number,w:number,gain:number,width:number,cold:boolean,reach:number}
 
 function chamber(b:Site,x:number,w:number,name:string,trade:Stall){
   const d=shopDepth(name,trade),theme=b.ice?'ice':b.dry?'badlands':'alpine'
   const kit=bench(b.g,theme,2,[x,0,-d],Z)
   const owner=merchant(theme,name,trade)
   const lights:Pool[]=[]
-  const light=(a:number,y:number,z:number,width:number,gain=1,cold=false)=>{
+  const light=(a:number,y:number,z:number,width:number,gain=1,cold=false,reach=0)=>{
     const [u,v,w]=kit.at(a,y,z)
-    lights.push({u,v,w,gain,width:1/(width*width),cold})
+    lights.push({u,v,w,gain,width:1/(width*width),cold,reach})
   }
   // The city builds its lamp inventory from the fitted triangle stock.
   // Shutter the back, folded end returns and top of a recessed diffuser.
@@ -74,19 +74,72 @@ function bounce(r:Room,first:number){
   for(let j=first,k=first*3;k<pos.length;j++,k+=3){
     const kind=finish[j*2+1]
     if(kind===70||kind===71)continue
-    let net=0
+    let warm=0,cool=0
     for(const p of r.lights){
-      const a=p.u-pos[k],h=p.v-pos[k+1],z=p.w-pos[k+2]
+      const delta=p.u-pos[k],h=p.v-pos[k+1],z=p.w-pos[k+2]
       if(h<-.067)continue
+      // An elongated diffuser has a continuous bright core. Use the
+      // nearest point of that core instead of doubling the light count.
+      const a=delta>p.reach?delta-p.reach:delta< -p.reach?delta+p.reach:0
       const l=a*a+z*z,dist=l*p.width
       if(dist>6.1)continue
       const dot=a*norm[k]+h*norm[k+1]+z*norm[k+2]
-      if(dot<=0)continue
-      const incident=dot/Math.sqrt(l+h*h+.047)
-      net+=(p.cold?1:-1)*p.gain*incident/((.695+.136*h*h)*(1+.77*dist+.37*dist*dist))
+      // Only a small return from the lit work surface reaches upright
+      // faces in shade. Keep the underside of the bench in its shadow.
+      const bounce=.065*(1-Math.abs(norm[k+1]))
+      const incident=Math.max(0,dot)/Math.sqrt(l+h*h+.047)
+      const energy=p.gain*(incident+bounce)/((.695+.136*h*h)*(1+.77*dist+.37*dist*dist))
+      if(p.cold)cool+=energy
+      else warm+=energy
     }
-    gain[j-first]=Math.round(Math.max(-121,Math.min(121,net*127)))
+    // The chart stores colour temperature as a sign. Light from two
+    // fixtures adds even where a warm pool crosses a cooler one.
+    const total=warm+cool
+    gain[j-first]=(warm>cool?-1:1)*Math.min(121,Math.round(127*total/(.88+.281*total)))
   }
+  // Group consecutive triangles with shared vertex ranges. Every flat
+  // and every smooth band of a turned part owns one range. The signed
+  // chart must not interpolate through black across a ring, either.
+  if(!r.lights.some(p=>p.cold)||!r.lights.some(p=>!p.cold))return
+  const {idx}=r.t
+  for(let k=idx.length-3;k>=0&&idx[k]>=first;){
+    let i=Math.min(idx[k],idx[k+1],idx[k+2])
+    let end=Math.max(idx[k],idx[k+1],idx[k+2])+1
+    k-=3
+    while(k>=0&&Math.max(idx[k],idx[k+1],idx[k+2])>=i){
+      // Closed tube ends stitch their final edge back to vertex zero.
+      end=Math.max(end,idx[k]+1,idx[k+1]+1,idx[k+2]+1)
+      i=Math.min(i,idx[k],idx[k+1],idx[k+2])
+      k-=3
+    }
+    let total=0,high=0,low=0
+    for(let j=i-first;j<end-first;j++){
+      const v=gain[j]
+      total+=v
+      if(v>high)high=v
+      if(v<low)low=v
+    }
+    if(low<0&&high>0){
+      const sign=total<0?-1:1
+      for(let j=i-first;j<end-first;j++)gain[j]=sign*Math.abs(gain[j])
+    }
+  }
+}
+
+// Lamps are evaluated at the real vertices of the lining. Carry their
+// pools across a few intermediate samples instead of stretching the dark
+// four corners over an entire six-metre wall. The exposed skin runs into
+// the skirting, corner returns and head rail. No panel seams or new UVs.
+function liningFace(r:Room,stock:Coating,side:number){
+  const {at,t,w,d}=r
+  const n=side?4:Math.ceil(w/1.114),m=side?4:5
+  const normal:V=side?[-side,0,0]:Z
+  const corner=(i:number,j:number)=>side
+    ?at(side*(w*.5-.124),.731+2.264*j/m,.096+(d-.27)*i/n)
+    :at((i/n-.5)*(w-.134),.141+3.161*j/m,.111)
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++)
+    t.face([corner(i,j),corner(i+1,j),corner(i+1,j+1),corner(i,j+1)],
+      stock,normal,[normal,normal,normal,normal])
 }
 
 function fabric(r:Room){
@@ -113,26 +166,28 @@ function fabric(r:Room){
   const hem=upstand(name,trade),a=w*.5
   // Sink the plinth into the slab, then tessellate just its walking face
   // for the transverse pools of light and the warm edge at the service line.
-  box(grout,0,.0095,d*.5,w-.016,.019,d-.021)
+  box(grout,0,.0095,d*.5-.009,w-.016,.019,d-.039)
   const n=Math.ceil((w-.154)/(food?1.21:1.57)),m=food?5:4
   const point=(i:number,j:number)=>at((w-.066)*(i/n-.5),.021,.043+(d-.097)*j/m)
   for(let i=0;i<n;i++)for(let j=0;j<m;j++){
     const stock=(i===0||i===n-1)&&food?steelwork:finish
     t.face([point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],stock,Y,[Y,Y,Y,Y])
   }
-  box(lining,0,1.676,.057,w-.022,3.343,.108)
-  box(coal,0,3.329,d*.5,w-.031,.107,d-.015)
+  box(lining,0,1.676,.055,w-.022,3.343,.104)
+  liningFace(r,lining,0)
+  box(coal,0,3.329,d*.5-.009,w-.031,.107,d-.033)
   box(soot,0,.106,.116,w-.103,.187,.061)
   for(const side of pair){
     const u=side*(a-.049)
     box(forge?gun:field,u,1.683,d*.5-.001,.094,3.349,d-.047)
-    box(lining,side*(a-.101),1.861,d*.492,.046,2.268,d-.323)
+    box(lining,side*(a-.099),1.861,d*.492,.042,2.268,d-.323)
+    liningFace(r,lining,side)
     box(wall,side*(a-.108),.381,d*.488,.057,.726,d-.277)
     box(trim,side*(a-.126),.731,d*.486,.047,.037,d-.262)
     box(steel,side*(a-.138),1.697,d-.164,.083,3.236,.109)
   }
   // Glazing channel and breastwork stop inside the existing metal sill.
-  box(field,0,hem*.5,d-.071,w-.168,hem-.014,.129)
+  box(field,0,hem*.5,d-.081,w-.168,hem-.014,.111)
   box(seal,0,hem-.015,d-.149,w-.217,.033,.058)
   box(ice?nickel:bead,0,3.228,d-.104,w-.186,.129,.16)
   box(soot,0,3.172,d-.143,w-.233,.051,.124)
@@ -172,7 +227,7 @@ export function taskbar(r:Room,x:number,z:number,w:number,y=2.328,cold=true){
   box(r.ice?nickel:r.dry?brass:gun,x,y+.031,z,w,.072,.161)
   box(seal,x,y-.016,z+.002,w-.057,.041,.127)
   box(cold?task:opal,x,y-.039,z+.004,w-.108,.024,.08)
-  r.light(x,y-.052,z,w*.481+.54,1.216,cold)
+  r.light(x,y-.052,z,w*.322+.54,1.216,cold,w*.244)
 }
 
 export function stool(r:Room,x:number,z:number,tone:Coating=leather){

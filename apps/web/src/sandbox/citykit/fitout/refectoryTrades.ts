@@ -1,10 +1,13 @@
 import { type Coating } from '../../vessel/geometry'
 import { pair, seal, soot } from '../tenants/workbench'
-import { ash, brass, chalk, coal, elm, jade, nickel, paper,
+import { ash, brass, chalk, coal, jade, nickel, paper,
   rust, steel, tea, vertical } from '../merchants/diningRoom'
 import { type Room, gun, opal, pearl, slate, soffit, stool, task, taskbar, trestle } from './refectoryKit'
 import { dyeJigger, fairlead, pillarDrill, staffRack, valveTest } from './refectoryWorkshop'
 import { rollStore } from './refectoryPrint'
+import { crimper, offcuts, toolChest, washstand } from './benchroomMetal'
+import { matching, proofStand } from './benchroomPress'
+import { pumpCart } from './benchroomGauge'
 
 // Operators' return door in a solid raised frame. Its sprung push plate
 // and high porthole stay visible between the machines in the foreground.
@@ -103,7 +106,7 @@ export function drawing(r:Room,x:number,z:number,colour:Coating,loupe:boolean){
 
 export function backshop(r:Room,s:number,x:number){
   const {w,d,b,t,box,at,name}=r
-  const film=b.id===8,paperShop=b.id===6,liquid=b.id===3
+  const film=b.id===8,paperShop=b.id===6
   const z=d-1.192
   const a=s*(w*.5-1.196)
   service(r,a)
@@ -118,8 +121,17 @@ export function backshop(r:Room,s:number,x:number){
   else if(name==='FITTING')staffRack(r,u)
   else if(name==='TOOLS')pillarDrill(r,u)
   else instrument(r,u,film)
-  drawing(r,-x,z,paperShop?elm:film?gun:pearl,film||b.id===10)
-  taskbar(r,-x,z,1.843,2.182,film||liquid)
+  if(name==='TOOLS')toolChest(r,-x,z)
+  else if(name==='FITTING')offcuts(r,-x,z)
+  else if(name==='CHAIN FERRY')crimper(r,-x,z)
+  else if(name==='DYES')matching(r,-x,z)
+  else if(name==='BLUE RUN')washstand(r,-x,z)
+  else if(name==='VALVES')pumpCart(r,-x,z)
+  else if(paperShop)proofStand(r,-x,z)
+  else{
+    drawing(r,-x,z,film?gun:pearl,true)
+    taskbar(r,-x,z,1.843,2.182,film)
+  }
   if(name==='TOOLS'){
     const p=d-.969
     box(tea,x,.998,p,1.797,.384,.581)

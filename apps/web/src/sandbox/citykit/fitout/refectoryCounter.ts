@@ -5,6 +5,8 @@ import { type Room, gun, leather, opal, pearl, slate, soffit, stool, task, taskb
 import { drawing, service } from './refectoryTrades'
 import { wrapping, freight, receiver } from './refectoryPacking'
 import { cloakroom, weaving, bathBench, locksmith } from './refectoryCloak'
+import { apothecary, wicketLight } from './benchroomGauge'
+import { sewing } from './benchroomPress'
 
 function lockerBank(r:Room,x:number){
   const {box,field,bead}=r
@@ -197,16 +199,22 @@ export function counter(r:Room){
   box(slate,u+.679,1.318,front-.051,.467,.244,.022)
   box(pearl,u+.571,1.324,front-.031,.124,.104,.021)
   box(wet?task:opal,u+.763,1.274,front-.032,.142,.023,.017)
-  box(clay,u-.47,1.014,front-.036,.682,.024,.477)
-  box(paper,u-.412,1.031,front-.052,.387,.016,.283)
-  taskbar(r,u,front-.097,1.733,2.158,wet)
+  if(!(linen||name==='PHARMACY')){
+    box(clay,u-.47,1.014,front-.036,.682,.024,.477)
+    box(paper,u-.412,1.031,front-.052,.387,.016,.283)
+  }
+  if(linen||secure||name==='PHARMACY'||name==='FREIGHT')wicketLight(r,u,front)
+  else taskbar(r,u,front-.097,1.733,2.158,wet)
   stool(r,u-.287,front-.893,linen?wine:navy)
   if(name==='FREIGHT'){
     receiver(r,x-.181,front+.063)
   }else if(name==='ORDERS'){
     packageTable(r,x-.228*side,front-.024)
-  }else if(linen||name==='PHARMACY'||name==='KEYS'){
-    drawing(r,x-.17*side,front-.123,linen?flax:steel,wet||!linen)
-    taskbar(r,x,front-.019,1.429,2.361,wet)
+  }else if(linen){
+    sewing(r,x-.17,front-.164)
+  }else if(name==='PHARMACY'){
+    apothecary(r,x-.183,front-.152)
+  }else if(name==='KEYS'){
+    drawing(r,x+.17,front-.123,steel,true)
   }
 }
