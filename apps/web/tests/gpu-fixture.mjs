@@ -63,23 +63,43 @@ export async function withGPUPage(run, {
       args: webGPUArgs(),
     })
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
-    const error = message => { if (errors.length < 8) errors.push(String(message).slice(0, 3000)) }
+    // A terminal compiler error can leave whenCompiledAsync pending while
+    // Babylon waits for a replacement variant. Fail on the original error.
+    const failure = Promise.withResolvers()
+    let stage = 'navigation'
+    const error = message => {
+      if (errors.length < 8) errors.push(String(message).slice(0, 3000))
+      failure.reject(Error(stage + '\n' + errors[0]))
+    }
     page.on('pageerror', e => error(e.stack || e.message))
     page.on('crash', () => error('GPU fixture page crashed'))
-    page.on('console', entry => { if (entry.type() === 'error') error(entry.text()) })
+    page.on('console', entry => {
+      if (entry.type() === 'error') error(entry.text())
+      if (entry.type() === 'debug' && entry.text().startsWith('WebGPU probe ')) stage = entry.text()
+    })
     const start = async () => {
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port + fixture)
+      stage = 'device initialization'
       if (autoOpen) await page.evaluate(async options => {
         const { open } = await import('/tests/gpu-fixture-browser.mjs')
         window.fixture = await open(options)
+        const { engine, device } = window.fixture
+        engine.onEffectErrorObservable.add(({ effect, errors }) => {
+          if (!effect.isDisposed && effect.allFallbacksProcessed() && !effect.isReady()) console.error(errors)
+        })
+        void device.lost.then(info => {
+          if (!engine.isDisposed) console.error('WebGPU device lost', info.message)
+        })
       }, { flight, width, height })
+      stage = 'probe execution'
       const result = await run(page)
+      stage = 'queue completion'
       if (autoOpen) await page.evaluate(() => window.fixture.finish())
       if (errors.length) throw Error(errors.join('\n'))
       return result
     }
-    return await Promise.race([start(), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('GPU fixture timeout\n' + errors.join('\n'))), timeout)
+    return await Promise.race([start(), failure.promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('GPU fixture timeout during ' + stage)), timeout)
     })])
   } catch (cause) {
     if (errors.length && !String(cause).includes(errors[0])) throw Error(String(cause) + '\n' + errors.join('\n'), { cause })

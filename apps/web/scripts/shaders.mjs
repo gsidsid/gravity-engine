@@ -106,6 +106,7 @@ const checks = await withGPU(async () => {
   const results = []
   for (const [name, { vertexSource, fragmentSource }, ...flags] of jobs) {
     let wrapper
+    console.debug('WebGPU probe ' + name)
     const result = { name }
     device.pushErrorScope('validation')
     try {
