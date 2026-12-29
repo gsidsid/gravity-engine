@@ -17,6 +17,7 @@ const hooks=registerHooks({
   },
 })
 const { Works, tile }=await import('../src/sandbox/port/kit.ts')
+const { skin }=await import('../src/sandbox/port/arcticSkin.ts')
 const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
@@ -98,6 +99,21 @@ test('distant spans follow the actual parabola through bends and reverse without
       }
     }
   }
+})
+
+test('straight extrusions need no intermediate rings except at paint seams or changes in shape',()=>{
+  const shape=[[-1,-1,1],[-1,1,2],[1,1,3],[1,-1,4]]
+  function build(f, profile=shape) {
+    const g=new Works()
+    skin(g,f,profile,96,false)
+    return g.g
+  }
+  const line=(t,x,y)=>[480*t,x,y], straight=build(line)
+  assert.equal(straight.idx.length,12*4*6)
+  assert.ok(straight.pos.includes(480))
+  assert.equal(build((t,x,y)=>[480*t,x,y+t*t]).idx.length,96*4*6)
+  assert.equal(build((t,x,y)=>[480*t,x*(1+t),y]).idx.length,96*4*6)
+  assert.equal(build(line,shape.map(p=>[...p,tile.windows])).idx.length,96*4*6)
 })
 
 test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{
