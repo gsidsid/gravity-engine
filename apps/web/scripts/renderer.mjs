@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { parseArgs } from 'node:util'
 import { loadavg } from 'node:os'
-import { machine, observeCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
+import { cpuBusy, cpuMeter, machine, observeCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -64,7 +64,13 @@ function sample(ms) {
   const canvas = document.querySelector('#space'), root = document.querySelector('main')
   const sizes={}, callbacks=[], frames=window.__canvasFrames
   if (!frames) throw Error('WebGPU submission observer missing')
-  let start, last, begin, offset
+  let start, last, begin, offset, pulse
+  const ticks=[], tasks=[]
+  // Browser presentation can stop while JS is still servicing timers.
+  // Store raw time intervals on the same monotonic clock as submissions.
+  const long = PerformanceObserver.supportedEntryTypes.includes('longtask')
+  const record = entries => { for (const e of entries) tasks.push([e.startTime,e.duration]) }
+  const observer = long && new PerformanceObserver(list => record(list.getEntries()))
   return new Promise(done=>{
     function measure() {
       const t=performance.now()
@@ -72,15 +78,23 @@ function sample(ms) {
         begin=Number(root.dataset.clock)
         start=last=t
         offset=frames.length
+        if (long) observer.observe({type:'longtask'})
+        pulse=setInterval(()=>ticks.push(performance.now()),75)
       } else {
         callbacks.push(t-last)
         last=t
       }
       if (t-start<ms) return requestAnimationFrame(measure)
+      clearInterval(pulse)
+      if (long) {
+        record(observer.takeRecords())
+        observer.disconnect()
+      }
       const pictures=frames.slice(offset)
       for(const {size} of pictures) sizes[size]=(sizes[size]??0)+1
       const intervals=pictures.slice(1).map(({t},i)=>t-pictures[i].t)
-      done({intervals,callbacks,submitted:pictures.length,sizes,begin,end:Number(root.dataset.clock),
+      done({intervals,callbacks,start,firstSubmission:pictures[0]?.t,ticks,tasks:long?tasks:null,
+        submitted:pictures.length,sizes,begin,end:Number(root.dataset.clock),
         status:root.dataset.status,elapsed:t-start,setup:canvas.dataset.graphics})
     }
     requestAnimationFrame(measure)
@@ -136,6 +150,11 @@ async function run(build, flight, round) {
     await watchRenderer(page,error)
     await page.addInitScript(observeCanvas)
     await page.addInitScript(observe)
+    if (!opt.capture) {
+      const before=cpuMeter()
+      await page.waitForTimeout(400)
+      result.baselineCpuPercent=cpuBusy(before)
+    }
     await page.goto(build.url+flight,{waitUntil:'domcontentloaded'})
     await until(()=>window.loading.times.ready)
     if(opt.capture){
@@ -187,7 +206,9 @@ async function run(build, flight, round) {
       if(flight.includes('stand='))await page.getByRole('button',{name:'Auto-land',exact:true}).click()
       else if(result.start.status==='Paused')await page.keyboard.press('KeyP')
       await until(()=>Number(document.querySelector('main').dataset.clock)>.5)
+      const before=cpuMeter()
       result.sample=await page.evaluate(sample,duration)
+      result.flightCpuPercent=cpuBusy(before)
       const {submitted,intervals,callbacks}=result.sample
       assert(submitted>=2,'Insufficient submitted WebGPU game frames')
       assert.equal(result.sample.setup,'webgpu')

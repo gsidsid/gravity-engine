@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
-import { imageDifference, observeCanvas, pairedCosts, readCanvas, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
+import { cpuBusy, cpuMeter, imageDifference, observeCanvas, pairedCosts, readCanvas, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
+
+test('host CPU occupancy includes all cores and rejects a reset or empty sample', () => {
+  const read=(idle,user)=>({times:{idle,user,sys:90,irq:15,nice:5}})
+  const old=cpuMeter([read(100,40),read(20,50)])
+  const next=cpuMeter([read(160,80),read(50,120)])
+  assert.equal(cpuBusy(old,next),55)
+  assert.equal(cpuBusy(old,old),null)
+  assert.equal(cpuBusy(next,old),null)
+  assert.equal(cpuBusy(old,cpuMeter([read(500,600)])),null)
+  assert.equal(cpuBusy(cpuMeter([]),cpuMeter([])),null)
+})
 
 test('zoom evidence separates reached stops, reversals and missed requests', () => {
   const plan=zoomPlan('ship,distant,close,cockpit')

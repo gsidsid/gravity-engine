@@ -13,6 +13,24 @@ export function machine(browser) {
   }
 }
 
+// Compare before-flight pressure with the same host during the sample.
+// A VM cannot report contention from another guest or the physical GPU.
+// Keep the observed rate intact even when the host was busy.
+export function cpuMeter(cores = cpus()) {
+  let idle = 0, total = 0
+  for (const { times } of cores) {
+    idle += times.idle
+    total += times.user + times.nice + times.sys + times.irq + times.idle
+  }
+  return { count: cores.length, idle, total }
+}
+
+export function cpuBusy(start, end = cpuMeter()) {
+  const elapsed = end.total - start.total, idle = end.idle - start.idle
+  if (start.count !== end.count || !(elapsed > 0 && idle >= 0 && idle <= elapsed)) return null
+  return Math.round(1000 * (1 - idle / elapsed)) / 10
+}
+
 // Equal-duration legs. Store requested stops separately from actual dolly
 // positions. A short reversal can legitimately interrupt a transition.
 export function zoomPlan(spec) {
