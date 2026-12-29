@@ -11,7 +11,7 @@ const stoneOf = `${curve}${detailGLSL}
 ${footing}
 #endif
 attribute vec4 position,normal;
-float stone,chart;
+float stone,sideCode;
 vec3 pointInStone,stoneNormal;
 vec3 signedLanes(vec3 bits,float signBit){
   return max((bits-step(vec3(signBit),bits)*(2.*signBit))/(signBit-1.),vec3(-1.));
@@ -30,7 +30,7 @@ Stone read(){
   vec4 xyzRow=round(position*65535.),xyzSide=round(normal*255.);
   pointInStone=signedLanes(xyzRow.xyz,32768.);
   stoneNormal=signedLanes(xyzSide.xyz,128.);
-  stone=xyzRow.w;chart=xyzSide.w;
+  stone=xyzRow.w;sideCode=xyzSide.w;
   int k=int(stone);
   s.box=texelFetch(stones,ivec2(0,k),0);
   s.turn=texelFetch(stones,ivec2(1,k),0);
@@ -62,7 +62,7 @@ Stone read(){
   if(smallest>detailGrain*${fading.to.toFixed(1)}*1.001)
     show=min(show,smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01)));
   float full=twoForms>.5?holds(s.name.w,far,${forms.stone.forms[0].until.toFixed(1)}):1.;
-  stoneShare=chart>127.?vec2(full,show):vec2(0.,min(full,show));
+  stoneShare=sideCode>127.?vec2(full,show):vec2(0.,min(full,show));
   // Keep inherited stones still while late arrivals emerge at their feet.
   s.size=stoneShare.y>stoneShare.x?max(step(entering.x,s.name.w),smoothstep(0.,1.,entering.y)):0.;
   return s;
@@ -97,14 +97,14 @@ void main(){
   facing=turned(s.turn,stoneNormal);
   local=p;skin=paint;frozen=step(3.5,s.name.z);lava=step(2.5,s.name.z)-frozen;
   // The flat picture of the side that this triangle belongs to.
-  int axis=(int(chart+.5)&127)>>1,u=(axis+1)%3,v=(axis+2)%3;
+  int axis=(int(sideCode+.5)&127)>>1,u=(axis+1)%3,v=(axis+2)%3;
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
   along=turned(s.turn,a);across=turned(s.turn,b);
-  side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
+  side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+sideCode*.381966)*7.;
   // The stone's own picture in the shared texture, if it has one.
-  if(chart>127.)side=p.xz+p.y*vec2(.49,-.37);
-  sheet=faced>.5&&chart<128.?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
-  inBox=pointInStone;own=stoneNormal;turnOf=s.turn;sides=s.sides;face=chart;
+  if(sideCode>127.)side=p.xz+p.y*vec2(.49,-.37);
+  sheet=faced>.5&&sideCode<128.?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
+  inBox=pointInStone;own=stoneNormal;turnOf=s.turn;sides=s.sides;face=sideCode;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
   // No water wets a tower of ice. How level it stands takes that place.

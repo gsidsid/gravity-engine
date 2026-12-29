@@ -69,7 +69,7 @@ Block blocksAt(vec2 q,vec2 way,float size,float pull,float px){
 Rift riftAt(Home home,vec2 down,vec3 v,vec3 n,float pull,float px){
   Rift r=Rift(0.,vec3(0.),vec2(0.),1.,1.,0.);
   if(pull<.03)return r;
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   vec2 q=home.p,way=flowing(q,down);
   pull*=smoothstep(4.,40.,home.edge);
   Block b;vec2 lean=vec2(0.);
@@ -111,12 +111,12 @@ Rift riftAt(Home home,vec2 down,vec3 v,vec3 n,float pull,float px){
     float room=dot(sun.xz,across)*s<0.?gap:0.;
     r.lit=mix(1.,smoothstep(-.15,.15,room*climb-z)+.25*exp(-z/(1.+3.*half_)),r.share);
   }
-  sown=chart;
+  sown=savedSeed;
   return r;
 }
 // Dust and grit that summer has melted out. The flow has drawn it into bands.
 float grime(vec2 q,vec2 way,float px){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   vec2 side_=vec2(-way.y,way.x);float all=0.;
   for(int l=0;l<3;l++){
     float size=l==0?140.:l==1?41.:11.,seen=1.-smoothstep(.04,.16,px/size);
@@ -134,7 +134,7 @@ float grime(vec2 q,vec2 way,float px){
   }
   vec4 spot=swell(q/.83),hand=swell(oblique*q/.19+spot.xy);
   float close_=1.-smoothstep(.08,.4,px);
-  sown=chart;
+  sown=savedSeed;
   return all+close_*(.55*spot.x+.4*hand.x);
 }
 `
