@@ -1,4 +1,4 @@
-import {overhead,type OrbitArc} from './orbitalZoom'
+import {orbitRange,overhead,type OrbitArc} from './orbitalZoom'
 import {avoidTerrain} from './terrainCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
@@ -83,8 +83,7 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  const range=level<=2?logLerp(close,track.radius,clamp((level-lenses.close)/(2-lenses.close))):
    level<=3?logLerp(track.radius,far,level-2):
    level<=lenses.nearOrbit?logLerp(far,closest,(level-3)/(lenses.nearOrbit-3)):
-   level<=4?logLerp(closest,mapRange,(level-lenses.nearOrbit)/(4-lenses.nearOrbit)):
-   mapRange*Math.exp(4.1*(level-4))
+   orbitRange(level,closest,mapRange,RADIUS)
  // A view from beneath the hull would hit level ground almost
  // vertically. Round that corner ahead of the final clearance check.
  const margin=3.06+Math.min(36,.023*range)

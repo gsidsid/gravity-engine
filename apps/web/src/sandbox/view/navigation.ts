@@ -99,7 +99,8 @@ export function navigation(initial:number=stops.ship){
    idle=.21
  }
  function step(seconds:number,still=false,charted=true){
-   const dt=Number.isFinite(seconds)?clamp(seconds,0,.095):0
+   // Preserve real time through 10 Hz, then limit any single stalled draw.
+   const dt=Number.isFinite(seconds)?clamp(seconds,0,.1):0
    idle=Math.max(0,idle-dt)
    if(idle===0){pressure=0;latch=false}
    // Keep the last exterior view on a cold first map. The request is
@@ -117,7 +118,10 @@ export function navigation(initial:number=stops.ship){
      // so a wheel detent or a key press cannot skip all of its frames.
      const wide=lerp(3.45,1.68,smooth(2.05,2.46,level))
      const cross=lerp(wide,.19,smooth(2.70,2.99,level))
-     const orbit=lerp(.9,1.85,smooth(3.56,3.8,level))
+     // Allow more frames where log height changes fastest on the way
+     // to the full map. The derivative of smoothstep is 6t(1-t).
+     const t=clamp((level-lenses.nearOrbit)/(stops.orbit-lenses.nearOrbit))
+     const orbit=lerp(.9,1.85,smooth(3.56,3.8,level))/(1+6*t*(1-t))
      const max=lerp(cross,orbit,smooth(3.125,3.305,level))
      speed=clamp(speed+accel*h,-max,max)
      const delta=speed*h
