@@ -1,4 +1,5 @@
 import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
+import { orbitalRest } from '../aloft/dormant'
 import { initialMaps } from '../aloft/first.ts'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
 import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
@@ -414,6 +415,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     })
   }
   const localWeather = arrival()
+  const resting = orbitalRest()
   let cloudReady = 0
   const scape = scene.getEngine().version > 1 ? createCloudscape(scene) : undefined
   if (scape) {
@@ -725,6 +727,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     themed = !!weather
     // Below, the low sky fills the whole picture.
     planetary = mode < 1.5 && !(themed && mode < 0.5 && height < edge)
+    if (resting(!planetary && low && !prime && !preparing, now, scene.getFrameId())) globe.rest()
     middleOf.copyFrom(center)
     if (cover) cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
     sky.position.copyFrom(eye)
