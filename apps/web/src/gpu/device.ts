@@ -6,6 +6,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
 import { compile, prepareMaterials } from './shader.ts'
 import { MaterialWarmup } from './warmup.ts'
+import { DrawRange, DrawUniforms } from './uniforms.ts'
 import { reserveVertices } from './vertices.ts'
 
 // Effects keep their original language for preprocessing and binding layout.
@@ -16,6 +17,48 @@ class Renderer extends WebGPUEngine {
   readonly warmup = new MaterialWarmup()
   private readonly materials = new MaterialProcessor()
   private readonly preparing = new WeakMap<WebGPUPipelineContext, symbol>()
+
+  private readonly uniforms = new DrawUniforms()
+
+  override createUniformBuffer(...args: Parameters<WebGPUEngine['createUniformBuffer']>) {
+    // Only pool the per-draw expansions of an active procedural material.
+    // Clear quads, named blocks and the first slot stay independent.
+    const [data] = args
+    const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext | null
+    if (pipeline?.shaderProcessingContext instanceof TranslatedMaterial && data instanceof Float32Array &&
+        pipeline.uniformBuffer?.getData() === data && pipeline.uniformBuffer._numBuffers > 0)
+      return this.uniforms.allocate(this, pipeline, data)
+    return super.createUniformBuffer(...args)
+  }
+
+  override updateUniformBuffer(...args: Parameters<WebGPUEngine['updateUniformBuffer']>) {
+    const [buffer, data, offset, count] = args
+    if (buffer instanceof DrawRange)
+      return this.uniforms.write(buffer, data instanceof Float32Array ? data : new Float32Array(data), offset, count)
+    super.updateUniformBuffer(...args)
+  }
+
+  override bindUniformBufferBase(...args: Parameters<WebGPUEngine['bindUniformBufferBase']>) {
+    const [buffer, , name] = args
+    if (name === 'LeftOver') {
+      const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext
+      if (pipeline?.shaderProcessingContext instanceof TranslatedMaterial)
+        this.uniforms.bind(pipeline, buffer instanceof DrawRange ? buffer.offset : 0)
+    }
+    super.bindUniformBufferBase(...args)
+  }
+
+  override flushFramebuffer(fromEndFrame?: boolean) {
+    this.uniforms.flush(this._device.queue)
+    super.flushFramebuffer(fromEndFrame)
+  }
+
+  override _releaseBuffer(buffer: Parameters<WebGPUEngine['_releaseBuffer']>[0]) {
+    if (!(buffer instanceof DrawRange)) return super._releaseBuffer(buffer)
+    if (--buffer.references) return false
+    if (!--buffer.page.live) this._bufferManager.releaseBuffer(buffer.page.buffer)
+    return true
+  }
 
   override createVertexBuffer(...args: Parameters<WebGPUEngine['createVertexBuffer']>) {
     return typeof args[0] === 'number' ? reserveVertices(this, args[0], args[2]) : super.createVertexBuffer(...args)
