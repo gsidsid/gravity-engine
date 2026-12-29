@@ -21,16 +21,33 @@ function floor(b:Car,q:number){
     [0,2.191,0,0,0],[.09,2.191,0,0,0],[.156,2.192,0,.09,.001],
     [.201,2.194,0,.44,.002],[.279,2.197,0,.826,.002],
     [.375,2.198,0,1,.001],[.476,2.198,0,.942,0],
-    [.557,2.197,0,.53,0],[.606,2.196,0,.11,.001],[.665,2.195,0,0,.002],
+    [.557,2.197,0,.53,0],[.606,2.196,0,.11,.001],[.694,2.195,0,0,.002],
   ]
-  const arc=fine?7:mid?4:3
+  // The tail presses almost square around the beam. A circular sweep
+  // cuts across the body twice and leaves the nickel lip as a sliver
+  // sticking out of the paint. Carry the heel round a shallower ellipse,
+  // then run parallel to the quarter before turning the end into the tub.
+  const arc=fine?10:mid?6:4
   for(let j=1;j<=arc;j++){
-    const k=j/arc,a=k*Math.PI*.5
-    sections.push([.665+.209*Math.sin(a),1.986+.209*Math.cos(a),a,0,.002+.006*k*k])
+    const a=j/arc*Math.PI*.5,u=Math.sin(a)
+    sections.push([.694+.204*u,2.061+.134*Math.cos(a),a,0,.002+.006*u*u])
   }
+  const tangent=Math.PI*.5
+  if(mid)sections.push([.899,2.002,tangent,0,.009])
+  if(fine)sections.push([.898,1.984,tangent,0,.01])
+  sections.push([.895,1.973,tangent,0,.011])
+  if(mid)sections.push([.891,1.968,tangent,0,.012])
   const rings=sections.filter((_,i)=>i>9||!(fine?[1,4]:mid?[1,4,6]:[1,3,4,6,7]).includes(i))
   const rows=rings.map(([x,d,a,r,dh])=>{
-    const p=(h:number,s:number):V=>[q*(x-s*Math.sin(a)),h+dh,s*Math.cos(a)-d]
+    // Keep the exposed radii of both beads. Shallow the pressure channel
+    // on the side so its back clears the shell at the crest of the bend.
+    // Only the broad hidden flanges sink past the body of the car.
+    const sn=Math.sin(a),cs=Math.cos(a)
+    const p=(h:number,s:number):V=>{
+      const side=Math.min(1,sn*1.29)
+      const recess=s-side*(.64*Math.max(0,s-.012)-.331*Math.max(0,s-.052))
+      return [q*(x-recess*sn),h+dh,recess*cs-d]
+    }
     return [p(.146,.159),p(.138,.094),p(.14,.062),p(.149+.031*r,.027),
       p(.16+.039*r,.008),p(.168+.041*r,.002),p(.176+.042*r,.004),
       p(.184+.041*r,.022),p(.199+.037*r,.043),p(.248+.026*r,.047),
@@ -51,6 +68,8 @@ function floor(b:Car,q:number){
     press(b,coal,shape,-q,2,4)
     press(b,b.ink,shape,-q,4,5)
   }
+  // Close on the end of the actual cross-section, including the two
+  // undercuts. No cap runs below the splitter or across a bright edge.
   const p=rows.at(-1)!
   const pairs=mid?[[0,1,8],[0,8,15],[1,2,8],[2,3,8],[3,7,8],[3,4,7],[4,5,6],
     [4,6,7],[8,9,15],[9,14,15],[9,10,14],[10,13,14],[10,11,12],[10,12,13]]:
