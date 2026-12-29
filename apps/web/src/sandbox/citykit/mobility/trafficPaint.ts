@@ -438,7 +438,8 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       // Only the segregated particles widen the air interface appreciably.
       colour=mix(colour,dye,seal*(.918-.64*haze));
       slope*=1.-seal*(.957-.273*haze);
-      float spread=.677*lacquer.y+.015+.012*variation+.01*wash-.064*damp;
+      float spread=.637*lacquer.y+.012+.012*variation+.01*wash-.064*damp;
+      if(lacquer.x>12.5&&lacquer.x<14.5)spread+=.026;
       rough=mix(rough,clamp(spread+spray*(yard==0?.407:.589),.147,.695),read);
       // Dark finishes keep an almost dielectric surface. Orient the
       // bright flake in a lighter base without tinting the clear highlight
@@ -453,10 +454,43 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       float rail=coupe?.721:lacquer.x<10.5?.727:lacquer.x<12.5?.79:.91;
       float hip=smoothstep(rail-.298,rail-.044,p.y)*(1.-smoothstep(rail+.025,rail+.175,p.y));
       float door=smoothstep(.75,.947,w.x)*(1.-smoothstep(.81,1.721,abs(p.z)));
-      slope.y+=door*hip*seal*(coupe?.163:saloon?.088:.107);
+      slope.y+=door*hip*seal*(coupe?.176:saloon?.096:.118);
     }
     #endif
   }
+  #if defined(VERTEXCOLOR) && defined(THIN_INSTANCES) && defined(PORT_FACE) && defined(DIFFUSE)
+  // Passenger enamel. Ordo shares its chassis and paint schedule with
+  // the service pickup. Only the raw pressed skins carry this width.
+  // Preserve the existing fleet colour and every stamped registration.
+  if(enamel&&saloon&&lot<0.&&motorLights.x<=3.5&&read>0.&&abs(lacquer.x-(220.+float(job)))<.5){
+    bool hire=job==0;
+    float aa=clamp(px*.74,.001,.064);
+    float number=max(abs(p.x)-.273,abs(p.y-(hire?.452:.558))-.148);
+    float skin=p.z< -1.87?smoothstep(0.,.037,number):1.;
+    float band=hire?min(abs(p.y-.696)-.027,abs(p.y-.599)-.011):abs(p.y-.321)-.009;
+    if(w.x>.75)skin*=smoothstep(aa,aa+.019,band);
+    float weight=skin*read;
+    float grit=smoothstep(.028,.214,film);
+    float spray=clamp(.93*film+.111*grit,0.,.88);
+    // The private wagon uses a baked aluminium base and a polished
+    // top layer. The hire car's harder wearing fleet finish has a
+    // broader highlight, especially after repeated machine washes.
+    float value=dot(colour,vec3(.235,.692,.073));
+    float flake=smoothstep(.027,.231,value);
+    float gauge=(hire?.19:.156)+.017*variation+.012*wash-.072*damp;
+    float satin=hire?.068+.07*flake:.087+.169*flake;
+    rough=mix(rough,clamp(gauge+spray*(yard==0?.332:.517),.146,.716),weight);
+    metal=mix(metal,satin*(1.-spray),weight);
+    colour*=1.-weight*(.069*wash+(hire?.053:.092)*(1.-smoothstep(-.23,.77,n.y)));
+    slope*=1.-weight*((hire?.921:.966)-.28*grit);
+    // Resolve the broad pressure face between the swage and the sill.
+    // Stop the crown on the metal wing before the opening to the wheel.
+    float door=smoothstep(.74,.96,w.x)*(1.-smoothstep(.856,1.408,abs(p.z)));
+    float cut=hire?.559:.676;
+    float rise=smoothstep(cut-.137,cut+.041,p.y)*(1.-smoothstep(cut+.076,cut+.191,p.y));
+    slope.y+=door*rise*weight*(hire?.093:.163);
+  }
+  #endif
   if(read>0.){
     float topBend=saloon?.038:.017;
     vec3 press=vec3(clamp(p.x,-1.,1.)*topBend,
