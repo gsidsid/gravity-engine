@@ -12,10 +12,10 @@ async function renderSea({ chart, kelp }) {
   const { scene, fragment, RawTexture, Constants } = window.fixture
   // Generate spectral maps in the renderer so no image arrays cross Playwright.
   const { fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
-  const { createCascade, packPatches } = await import('/src/sandbox/ocean/cascades.ts')
+  const { packPatches } = await import('/src/sandbox/ocean/cascades.ts')
+  const { WaveMaps } = await import('/src/sandbox/ocean/mipmaps.ts')
   const { createPattern, patternSize } = await import('/src/sandbox/ocean/pattern.ts')
   const { seas } = await import('/src/sandbox/ocean/liquids.ts')
-  const { tileSize } = await import('/src/sandbox/ocean/waves.ts')
   const { below, span } = await import('/src/sandbox/land/footing.ts')
   const { top } = await import('/src/sandbox/land/tile.ts')
   const sea = seas.ocean
@@ -49,6 +49,8 @@ async function renderSea({ chart, kelp }) {
       'metres', 'delta', 'cameraPosition', 'body', 'seaState', 'airflow', 'seaLevel'],
   })
   const textures = {}
+  const waves = new WaveMaps(scene, sea)
+  for (const { name, texture } of waves.layers) textures[name] = texture
   function texture(name, w, h, bytes) {
     const raw = bytes instanceof Float32Array
     textures[name]?.dispose()
@@ -106,10 +108,12 @@ async function renderSea({ chart, kelp }) {
   }
   const results = []
   for (wind of [[22, 8], [3, 1]]) {
-    const layers = [0, 1, 2].map(i => createCascade(sea, i))
-    for (const layer of layers) layer.step(0, ...wind)
-    variance = layers.map(layer => layer.variance)
-    layers.forEach((layer, i) => texture(['long_', 'middle_', 'fine_'][i], tileSize, tileSize, layer.pixels))
+    for (const { cascade } of waves.layers) {
+      cascade.reset()
+      cascade.step(0, ...wind)
+    }
+    variance = waves.layers.map(({ cascade }) => cascade.variance)
+    waves.upload()
     if (kelp) {
       // On a square field of value noise, edges line up halfway between
       // knots. Measure energy on those rows and columns on an otherwise
@@ -206,6 +210,8 @@ async function renderSea({ chart, kelp }) {
     results.push({ wind, joins, zoom })
   }
   fx.dispose()
+  for (const { name } of waves.layers) delete textures[name]
+  waves.dispose()
   for (const map of Object.values(textures)) map.dispose()
   return results
 }

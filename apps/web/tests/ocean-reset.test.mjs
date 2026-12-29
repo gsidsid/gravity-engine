@@ -28,6 +28,7 @@ const hooks = registerHooks({
   },
 })
 const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
+const { WaveMaps } = await import('../src/sandbox/ocean/mipmaps.ts')
 
 const frame = (time, wind, power = 0) => ({
   time, wind, power, offset: [0, 0], clearance: 5, waves: [[1, 0, 1.4, 74, .3]], sun: Vector3.Up(),
@@ -42,6 +43,11 @@ for (const key of ['ocean', 'estuary']) test('a weather change at the same secon
   scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
   const pixels = new Map()
   let uploads = 0
+  // Capture the three CPU payloads at the dispatch boundary. The GPU
+  // test in ocean/mipmaps.test.mjs checks every byte of the mip chains.
+  t.mock.method(WaveMaps.prototype, 'upload', function () {
+    for (const { texture, cascade } of this.layers) texture.update(cascade.pixels)
+  })
   const put = RawTexture.prototype.update
   t.mock.method(RawTexture.prototype, 'update', function (data) {
     uploads++

@@ -1,7 +1,10 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
-import type { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
+import type { Scene } from '@babylonjs/core/scene.js'
 import { gpu } from '../../gpu/device.ts'
-import type { Cascade } from './cascades.ts'
+import { createCascade, patches, type Cascade } from './cascades.ts'
+import type { Sea } from './liquids.ts'
 import { tileSize } from './waves.ts'
 
 // Three equal-sized bands, all at the same instant. Filter each level from
@@ -26,18 +29,29 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
   textureStore(fineOut, id.xy, textureSampleLevel(fineWave, linearClamp, uv, 0.));
 }`
 
-type Band = { texture: RawTexture; cascade: Cascade }
+type Band = { name: string; texture: RawTexture; cascade: Cascade }
+const pipelines = new WeakMap<GPUDevice, GPUComputePipeline>()
 
-export function waveUpload(base: AbstractEngine, layers: Band[]) {
+function waveUpload(base: AbstractEngine, layers: Band[]) {
   const engine = gpu(base), device = engine._device
+  // Fits the WebGPU minima. Keep one view per level, never all seven
+  // write targets live in the shader at once.
+  const { limits } = device
+  if (limits.maxStorageTexturesPerShaderStage < 3 || limits.maxSampledTexturesPerShaderStage < 3 ||
+      limits.maxComputeInvocationsPerWorkgroup < 64 || limits.maxComputeWorkgroupSizeX < 8 ||
+      limits.maxComputeWorkgroupSizeY < 8 || limits.maxComputeWorkgroupsPerDimension < Math.ceil(tileSize / 16))
+    throw Error('Insufficient WebGPU limits for wind sea reduction')
   const maps = layers.map(({ texture }) => texture.getInternalTexture()!)
   const fields = maps.map(map => map._hardwareTexture?.underlyingResource as GPUTexture)
-  if (fields.length !== 3 || fields.some(t => !t || t.mipLevelCount !== 1 + Math.log2(tileSize)))
+  if (fields.length !== 3 || fields.some(t => !t || t.width !== tileSize || t.height !== tileSize ||
+      !(t.usage & GPUTextureUsage.STORAGE_BINDING) || t.format !== 'rgba8unorm' ||
+      t.mipLevelCount !== 1 + Math.log2(tileSize)))
     throw Error('Expected three complete wind sea pyramids')
-  const pipeline = device.createComputePipeline({
+  const pipeline = pipelines.get(device) ?? device.createComputePipeline({
     label: 'Wind sea mips', layout: 'auto',
     compute: { module: device.createShaderModule({ code: reduce }), entryPoint: 'reduce' },
   })
+  pipelines.set(device, pipeline)
   const layout = pipeline.getBindGroupLayout(0)
   const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
   const views = (baseMipLevel: number) => fields.map(t => t.createView({ baseMipLevel, mipLevelCount: 1 }))
@@ -62,5 +76,37 @@ export function waveUpload(base: AbstractEngine, layers: Band[]) {
       pass.dispatchWorkgroups(width, width)
     }
     pass.end()
+  }
+}
+
+/** Keep all three simulation buffers and their sampled maps for the sea's
+ * lifetime. A hidden sea needs no bind groups or upload commands. */
+export class WaveMaps {
+  readonly layers: Band[]
+  private engine: AbstractEngine
+  private encode?: () => void
+
+  constructor(scene: Scene, sea: Sea) {
+    this.engine = scene.getEngine()
+    this.layers = patches.map((_, i) => {
+      const texture = new RawTexture(null, tileSize, tileSize, Constants.TEXTUREFORMAT_RGBA, scene,
+        true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE,
+        Constants.TEXTURE_CREATIONFLAG_STORAGE)
+      texture.wrapU = texture.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+      texture.anisotropicFilteringLevel = 4
+      return { name: ['long_', 'middle_', 'fine_'][i], texture, cascade: createCascade(sea, i) }
+    })
+  }
+
+  upload() {
+    if (!this.layers.length) throw Error('Cannot update a disposed wind sea')
+    this.encode ??= waveUpload(this.engine, this.layers)
+    this.encode()
+  }
+
+  dispose() {
+    this.encode = undefined
+    for (const { texture } of this.layers) texture.dispose()
+    this.layers.length = 0
   }
 }

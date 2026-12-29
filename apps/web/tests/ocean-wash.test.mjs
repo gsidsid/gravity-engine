@@ -218,7 +218,7 @@ test('Fine ripples preserve chart phase at remote sites and through periodic wra
   for (let i = 0; i < a.length; i++) close(a[i], b[i], 1e-8)
 })
 
-test('liquid surfaces and spray consume the spray history after lift cuts, including observed frames', async () => {
+test('liquid surfaces and spray consume the spray history after lift cuts, including observed frames', async t => {
   const { registerHooks } = await import('node:module')
   const { readFileSync } = await import('node:fs')
   const { NullEngine } = await import('@babylonjs/core/Engines/nullEngine.js')
@@ -248,6 +248,9 @@ test('liquid surfaces and spray consume the spray history after lift cuts, inclu
     },
   })
   const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
+  const { WaveMaps } = await import('../src/sandbox/ocean/mipmaps.ts')
+  // The wash map has its own upload, independent of the spectral mips.
+  t.mock.method(WaveMaps.prototype, 'upload', () => {})
   for (const sea of [seas.ocean, seas.estuary]) {
     const engine = new NullEngine()
     const scene = new Scene(engine)

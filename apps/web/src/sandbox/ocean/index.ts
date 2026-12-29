@@ -12,7 +12,7 @@ import { observedAt } from '../transmission/observation.ts'
 import { bathymetry } from './bathymetry'
 import { dryShelf, seaReach } from './inView'
 import { vertexSource, fragmentSource } from './surface'
-import { packWaves, swellCount, rippleCurrent, tileSize, type OceanFrame } from './waves'
+import { packWaves, swellCount, rippleCurrent, type OceanFrame } from './waves'
 import { createSpray } from './spray'
 import { airflowOf, airUniforms } from '../particles/airflow'
 import { pipelineOf } from '../light/pipeline'
@@ -20,7 +20,8 @@ import { oceanGrid } from './sheet.ts'
 import { submitWater } from './submission.ts'
 import { seaDepth } from '../renderer/ocean-depth.ts'
 import { bend } from '../land/curve'
-import { createCascade, packPatches, patches } from './cascades'
+import { packPatches, patches } from './cascades'
+import { WaveMaps } from './mipmaps.ts'
 import { createPattern, patternSize } from './pattern'
 import type { CoastRequest, CoastResult } from './coast.worker'
 import { likeEarth, seas, type Sea } from './liquids'
@@ -51,27 +52,13 @@ function sheet(scene: Scene, parent: TransformNode) {
 
 // Patches of wind sea, their foam, and the pattern of foam and light.
 function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
-  const image = (pixels: Uint8Array, edge: number, name: string) => {
-    const texture = new RawTexture(
-      pixels,
-      edge,
-      edge,
-      Constants.TEXTUREFORMAT_RGBA,
-      scene,
-      true,
-      false,
-      Texture.TRILINEAR_SAMPLINGMODE,
-    )
-    texture.wrapU = texture.wrapV = Texture.WRAP_ADDRESSMODE
-    texture.anisotropicFilteringLevel = 4
-    water.setTexture(name, texture)
-    return texture
-  }
-  const pattern = image(createPattern(), patternSize, 'pattern')
-  const layers = patches.map((_, i) => {
-    const cascade = createCascade(sea, i)
-    return { cascade, texture: image(cascade.pixels, tileSize, ['long_', 'middle_', 'fine_'][i]) }
-  })
+  const pattern = RawTexture.CreateRGBATexture(createPattern(), patternSize, patternSize, scene,
+    true, false, Texture.TRILINEAR_SAMPLINGMODE)
+  pattern.wrapU = pattern.wrapV = Texture.WRAP_ADDRESSMODE
+  pattern.anisotropicFilteringLevel = 4
+  water.setTexture('pattern', pattern)
+  const waves = new WaveMaps(scene, sea), { layers } = waves
+  for (const { name, texture } of layers) water.setTexture(name, texture)
   const place = Array<number>(patches.length * 4).fill(0),
     body = new Vector4()
   let prepared = NaN, shown = NaN
@@ -84,21 +71,19 @@ function windSea(scene: Scene, water: ShaderMaterial, sea: Sea) {
     },
     update(time: number, wind: OceanFrame['wind'], offset: OceanFrame['offset'], visible: boolean) {
       if ((visible ? shown : prepared) !== time) {
-        for (const { cascade, texture } of layers) {
-          cascade.step(time, wind[0], wind[2], visible)
-          if (visible) texture.update(cascade.pixels)
-        }
+        for (const { cascade } of layers) cascade.step(time, wind[0], wind[2], visible)
+        if (visible) waves.upload()
         prepared = time
         shown = visible ? time : NaN
       }
       packPatches(place, offset)
       water.setArray4('patchAt', place)
-      const [a, b, c] = layers.map(({ cascade }) => cascade.variance)
-      water.setVector4('body', body.set(a, b, c, sea.index))
+      water.setVector4('body', body.set(layers[0].cascade.variance, layers[1].cascade.variance,
+        layers[2].cascade.variance, sea.index))
     },
     dispose() {
       pattern.dispose()
-      for (const { texture } of layers) texture.dispose()
+      waves.dispose()
     },
   }
 }

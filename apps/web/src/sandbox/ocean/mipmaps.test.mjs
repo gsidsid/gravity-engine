@@ -7,19 +7,18 @@ if (process.argv.includes('--gpu'))
   test('the three wind seas preserve every channel and mip level across frames and a weather jump', async t => {
     const result = await withGPU(async bench => {
       const { engine, scene, device, RawTexture, Constants, read } = window.fixture
-      const { waveUpload } = await import('/src/sandbox/ocean/mipmaps.ts')
-      const { createCascade, patches } = await import('/src/sandbox/ocean/cascades.ts')
+      const { WaveMaps } = await import('/src/sandbox/ocean/mipmaps.ts')
       const { seas } = await import('/src/sandbox/ocean/liquids.ts')
       const { tileSize } = await import('/src/sandbox/ocean/waves.ts')
-      function band(flags = 0) {
-        return new RawTexture(null, tileSize, tileSize, Constants.TEXTUREFORMAT_RGBA, scene,
-          true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE, flags)
-      }
-      const layers = patches.map((_, i) => ({
-        cascade: createCascade(seas.ocean, i), reference: band(), texture: band(Constants.TEXTURE_CREATIONFLAG_STORAGE),
+      const initial = scene.textures.length
+      const waves = new WaveMaps(scene, seas.ocean)
+      const layers = waves.layers.map(layer => ({
+        ...layer,
+        reference: new RawTexture(null, tileSize, tileSize, Constants.TEXTUREFORMAT_RGBA, scene,
+          true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_UNSIGNED_BYTE),
       }))
       const reference = () => { for (const layer of layers) layer.reference.update(layer.cascade.pixels) }
-      const compute = waveUpload(engine, layers)
+      const compute = () => waves.upload()
       const differences = []
       let bytes = 0, changed = 0
       for (const [time, east, south] of [[0, 2, 1], [.03, 2, 1], [30, 22, -8]]) {
@@ -65,8 +64,17 @@ if (process.argv.includes('--gpu'))
           if (i >= 0) pairs.push(pair)
         }
       }
-      for (const layer of layers) { layer.reference.dispose(); layer.texture.dispose() }
-      return { bytes, changed, differences, pairs }
+      for (const layer of layers) layer.reference.dispose()
+      waves.dispose()
+      // A survey retires between update and render. Its commands must still
+      // be valid until the engine drains the frame, and no map stays live.
+      const retiring = new WaveMaps(scene, seas.estuary)
+      retiring.upload()
+      retiring.dispose()
+      retiring.dispose()
+      engine.flushFramebuffer()
+      await device.queue.onSubmittedWorkDone()
+      return { bytes, changed, differences, pairs, retained: scene.textures.length - initial }
     }, process.argv.includes('--bench'))
     t.diagnostic('Compared ' + result.bytes + ' bytes. Changed ' + result.changed)
     if (result.pairs.length) {
@@ -78,5 +86,6 @@ if (process.argv.includes('--gpu'))
       }
     }
     assert.equal(result.bytes, 786420) // 3 frames × 3 patches × 4 channels × (128² + … + 1²)
+    assert.equal(result.retained, 0)
     assert.deepEqual(result.differences, [])
   })
