@@ -33,7 +33,7 @@ function design(family:number,programme:boolean){
     set(10,15.513,5.631,.219,-44,3.128,3.128,1.69)
     set(programme?13:4,22.287,5.774,.133,23,2.752,3.207,programme?2.6:2.03)
   }else if(family===100){
-    set(11,15.089,5.447,.152,-31,2.783,3.077,2.03)
+    set(programme?17:11,15.089,5.447,.152,-31,2.783,3.077,2.03)
     set(programme?14:6,21.467,5.521,.091,0,2.164,2.756,2.48)
     set(8,28.517,6.338,.102,11,2.657,3.725,2.71)
   }else{
@@ -56,7 +56,8 @@ function design(family:number,programme:boolean){
   // nameplates stay within the same signed volume as their vehicles.
   const inspection=cars.map(q=>{
     const hand=q.id===10?-1:1
-    const x=q.x+hand*(q.u-(q.id===11?.804:.546)),nose=q.z+q.v
+    const lead=family===100&&q===cars[0]
+    const x=q.x+hand*(q.u-(lead?.804:.546)),nose=q.z+q.v
     const rise=.4,run=Math.sqrt(1-rise*rise)
     const point:V=[x,1.083,nose-.139],normal:V=[0,rise,run]
     const anchor:V=[x,(family===101||q.id===10)?salesGrade:q.y,nose-.313]

@@ -5,6 +5,8 @@ import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
 import { lamps } from '../fleet/schedule'
+import { coachSlot } from '../../citykit/mobility/workshop/identity'
+import { coupeLamps } from '../../citykit/mobility/workshop/coupePlan'
 import { lampPair } from '../fleet/rampLamp.ts'
 import type { Passing } from './dispatch'
 
@@ -43,7 +45,8 @@ export function spill(root: TransformNode) {
     for (let i = 0; i < Math.min(limit, cars.length); i++) {
       const { p, id, range } = cars[i]
       if (range > 156 ** 2) break
-      const [gap, h, front, back] = lamps[id]
+      const short = id===0 && !cars[i].local && coachSlot(id,cars[i].number,true)===17
+      const [gap, h, front, back] = short ? coupeLamps : lamps[id]
       const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
       for (let end = 0; end < 2; end++) {
         const sign = end ? -1 : 1

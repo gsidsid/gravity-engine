@@ -77,7 +77,7 @@ function* batch(
   function submit({ p, number, range }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
-    contact.place(matrix, 16 * index, gauge, p.bend, range)
+    contact.place(matrix, 16 * index, gauge, p.bend, range, id)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
@@ -94,7 +94,7 @@ function* batch(
     const {x,y,z,c,s,number,range}=car
     const k=count++
     place(matrix,k*16,x,y,z,c,s)
-    patch.place(matrix,k*16,gauge,0,range)
+    patch.place(matrix,k*16,gauge,0,range,id)
     const i=k*4
     phase[i]=phase[i+1]=0
     phase[i+2]=roadDye(id,number,car.showroom===true)
