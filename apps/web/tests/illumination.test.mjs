@@ -15,6 +15,7 @@ function block(parent, x, scale = 0.01) {
   const size = new Vector3(scale, scale, scale)
   const center = Vector3.Zero()
   return {
+    name: 'Bay wall',
     parent,
     isVisible: true,
     isEnabled: () => true,

@@ -16,8 +16,12 @@ if (process.argv.includes('--gpu'))
       })
       // Hold all fields dense so any accidental hole at the boundary is measurable.
       const texel = new Uint8Array(4).fill(220)
-      const field = data => RawTexture.CreateRGBATexture(data, data.length / 4, 1, scene,
-        false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE)
+      const field = data => {
+        const texture = RawTexture.CreateRGBATexture(data, data.length / 4, 1, scene,
+          false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE)
+        texture.wrapU = texture.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+        return texture
+      }
       const base = new RawTexture3D(texel, 1, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false)
       let map = field(texel), sky
       const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1]
@@ -134,8 +138,9 @@ if (process.argv.includes('--gpu'))
       assert.ok(bank.cloud > 240, `lost local cloud ${JSON.stringify(bank)}`)
       assert.ok(bank.shadow > 180, `lost local shadow ${JSON.stringify(bank)}`)
     }
-    for (const sky of [samples.gap, samples.distant, samples.left]) {
-      assert.equal(sky.cloud, 0)
-      assert.equal(sky.shadow, 0)
+    for (const name of ['gap', 'distant', 'left']) {
+      const sky = samples[name]
+      assert.equal(sky.cloud, 0, name + ' ' + JSON.stringify(samples))
+      assert.equal(sky.shadow, 0, name + ' ' + JSON.stringify(samples))
     }
   })

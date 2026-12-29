@@ -228,7 +228,7 @@ test('the extended trough requires every tilted near-plane corner to clear the c
   f.update()
   assert.equal(f.draw(), 0)
   // The centre still clears the crest, but the near-plane corners may not.
-  f.projection.copyFrom(Matrix.PerspectiveFovRH(2.04, 1, .97, 50000))
+  f.projection.copyFrom(Matrix.PerspectiveFovRH(2.04, 1, .97, 50000, true))
   f.projection.addAtIndex(8, .033)
   f.projection.addAtIndex(9, -.036)
   f.update()
