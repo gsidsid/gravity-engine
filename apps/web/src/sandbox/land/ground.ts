@@ -783,7 +783,9 @@ void main(){
 #ifndef NO_CLAY
   pan=lasting.x>.02?smoothstep(.25,.6,lasting.x+ragged_*4.*lasting.x*(1.-lasting.x)):0.;
 #endif
-  float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.12,lasting.z);
+  // Even a thin sand deposit can lie on a slope. Let the rock show
+  // through until the same sand share buries it in planet/stones.rs.
+  float blown=smoothstep(.2,.6,lasting.z+.5*(broad.w-.5)+ragged_+3.*lasting.z*smoothstep(.004,.02,grade))*smoothstep(0.,.35,lasting.z);
 #else
   float blown;pan=panned(parting,grade,crest,broad.z);blown=drifted(parting,pan,broad.w);
 #endif
@@ -805,8 +807,9 @@ void main(){
   living*=1.-raw;
   floor_=smoothstep(.1,.6,parting)*(1.-raw)*(1.-pan)*(1.-blown)*(1.-smoothstep(.03,.12,grade));
 #ifdef GLOBE
-  // Where the wind heaps up sand, a slope is a dune and buries every stone.
-  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.02,.2,lasting.z)*smoothstep(.004,.02,grade));
+  // Wait for a heap before stripping the remaining pavement from a
+  // slope. Otherwise a thin deposit hides the same stones twice.
+  floor_*=smoothstep(.1,.6,gritty)*(1.-heaped)*(1.-smoothstep(.12,.35,lasting.z)*smoothstep(.004,.02,grade));
 #endif
   if(floor_>.02){
     vec2 left_;
