@@ -1,6 +1,7 @@
 // Draw slots live in the municipal traffic bank alone. The dispatcher,
 // grade, wheel, contact and optical tables all use the carriage gauge.
 // In particular, the depot vehicles own optical channels 6 and 7.
+export const expressPlates = 230
 export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7', 'consul', 'mica', 'd2', 'h82', 'sumi'] as const
 
 export function chassis(slot:number){
