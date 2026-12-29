@@ -16,14 +16,42 @@ export const coupeForm=String.raw`
               }
 `
 
-// Narrow the upper carrier, roll the shoulder and pinch the lower
-// upholstery into a thoracic support. Reuse the bounded chair walk.
+// Give the integral front shell one continuous load-bearing face
+// under its upholstery. At grazing incidence a split down the centre
+// left separate strips floating in front of the carrier. Clip to the
+// shallowest taper crossed by the ray, then follow the tangent of the
+// rounded shoulder within the existing five steps. Keep the narrower
+// second-row pads and the distant cabin unchanged.
 export const coupeRoll=String.raw`
                   if(rotTrim&&!rest){
+                    bool sideHit=!second&&abs(chairD.x)>.5;
+                    if(sideHit&&distanceToPad==0.){
+                      float span=leave-t;
+                      float lowY=r.y+min(0.,span*chairD.y);
+                      float rise=clamp(lowY-.002,0.,.163);
+                      float depth=size.z-.119*rise;
+                      float sideGap=abs(r.x)+.579*rise-size.x;
+                      float advance=max(0.,sideGap)/abs(chairD.x);
+                      if(r.z>depth){
+                        advance=max(advance,(r.z-depth)/max(.0001,-chairD.z));
+                      }else if(r.z<.033-depth){
+                        advance=max(advance,(.033-depth-r.z)/max(.0001,chairD.z));
+                      }
+                      advance=min(advance,span);
+                      t+=advance;
+                      r+=chairD*advance;
+                    }
                     float sweep=second?max(r.y-.046,0.):clamp(r.y-.002,0.,.163);
-                    float margin=r.z>.0?.311*max(.0,.147-abs(r.x)):.033;
+                    float margin=r.z>.0?(second?.311*max(.0,.147-abs(r.x)):0.):.033;
                     boxCore.xz=max(vec2(.001),size.xz-radius-
                       vec2(second?.266:.579,.119)*sweep-vec2(0.,margin));
+                    if(sideHit){
+                      vec3 n=r-clamp(r,-boxCore,boxCore);
+                      float reach=length(n);
+                      if(sweep>0.&&sweep<.163)n.y+=.579*abs(n.x)+.119*abs(n.z);
+                      float approach=max(-dot(n,chairD),max(.0001,.143*reach));
+                      stepLength=.987*reach/approach;
+                    }
                   }
 `
 
@@ -59,7 +87,12 @@ export const coupeCarrier=String.raw`
                   vec3 n=paddingNormal;
                   if((second?r.y>.046:r.y>.002&&r.y<.165))n.y+=
                     (second?.266:.579)*abs(n.x)+.119*abs(n.z);
-                  if(r.z>0.&&u<.147)n.x-=.311*sign(r.x)*abs(n.z);
+                  // The split suede insert is pressed into the hide. Keep
+                  // its shallow roll in the pile, clear of the silhouette.
+                  if(r.z>0.&&u<.147){
+                    float fold=second?.311:.117*smoothstep(.051,.11,u);
+                    n.x-=fold*sign(r.x)*abs(n.z);
+                  }
                   paddingNormal=normalize(n);
                   float flange=1.-smoothstep(.002,.009+aa,abs(u+.42*rise-.088));
                   float crest=1.-smoothstep(.001,.006+aa,abs(waist));
