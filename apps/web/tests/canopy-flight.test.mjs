@@ -291,18 +291,30 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   assert.equal(sorter.sent.length, 0, 'a settled camera should need no more sorting')
 })
 
+// The CPU fixture supplies Babylon buffer handles. The native allocation,
+// exact index ordering and rendered quads are checked in grove-storage.
+function reserveSlots(engine, vertexBytes, indexBytes) {
+  return {
+    vertex: engine.createVertexBuffer(new Uint8Array(vertexBytes)),
+    index: engine.createIndexBuffer(new Uint32Array(indexBytes / 4), true),
+  }
+}
+
 test('near slots change with the draw list, skipping obsolete replies and sharing one root upload', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)
   const pending = []
   const plot = grove(scene, mesh, material, 2, 4, false, world, {
-    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 })) },
-  })
+    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(o.quads * 4 * 28), quads: 1, reach: 0.2 })) },
+  }, undefined, undefined, reserveSlots)
   t.after(() => plot.dispose())
   assert.equal(mesh.getTotalVertices(), 2 * 4 * 4)
   assert.equal(mesh.subMeshes[0].verticesCount, 2 * 4 * 4)
   let roots = 0, writes = 0
   texture.get('roots').update = () => roots++
-  engine.updateDynamicVertexBuffer = () => writes++
+  engine.updateDynamicVertexBuffer = (_buffer, data, offset) => {
+    assert.equal(data.byteLength, 4 * 28)
+    assert.equal(offset, writes++ * 4 * 4 * 28)
+  }
   const show = (...ids) => {
     plot.want(ids.map((id) => ({ id, record: record(id), at: 0, far: id })))
     plot.show(ids)
@@ -335,7 +347,7 @@ test('a small shrub keeps its full card until live branches share the same arriv
   let ready
   const plot = grove(scene, branches, material, 2, 4, false, world, {
     ask(o, done) { ready = () => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 }) },
-  })
+  }, undefined, undefined, reserveSlots)
   t.after(() => {
     cards.dispose()
     plot.dispose()
