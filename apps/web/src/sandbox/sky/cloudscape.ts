@@ -9,6 +9,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
+import { drawSkyPass } from './target.ts'
 import { region, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
 
 export { createCloudscape, type Cloudscape } from './noise.ts'
@@ -922,7 +923,8 @@ export function createCloudPicture(
     fromScreen = new Matrix(),
     before = new Matrix(),
     aside = new Matrix(),
-    turned = new Float32Array(9)
+    turned = new Float32Array(9),
+    went = [0, 0, 0]
   const target = (width: number, height: number) =>
     engine.createMultipleRenderTarget(
       { width, height },
@@ -937,7 +939,16 @@ export function createCloudPicture(
       },
       false,
     )
-  const release = () => [part, ...whole].forEach((t) => t?.dispose())
+  function release() {
+    // The render targets own their attachments. Detach the two sampled
+    // aliases before resizing or releasing the history pair.
+    texture._texture = away._texture = null
+    part?.dispose()
+    for (const t of whole) t.dispose()
+    part = undefined
+    whole = []
+    seen = undefined
+  }
   const axis = (place: CloudPlace, i: number, k: number) => place.axes?.[i][k] ?? (i === k ? 1 : 0)
   return {
     texture,
@@ -950,7 +961,6 @@ export function createCloudPicture(
         release()
         part = target(w, h)
         whole = [0, 1].map(() => target(block * w, block * h))
-        seen = undefined
       }
       const frame = scene.getFrameId()
       const old = seen?.camera === camera && frame - seen.frame <= 2 ? seen.place : undefined
@@ -978,9 +988,7 @@ export function createCloudPicture(
           m[i + 3],
         )
       aside.invertToRef(fromScreen)
-      const [last, next] = drawn++ & 1 ? whole : [whole[1], whole[0]]
-      const bound = engine._currentRenderTarget
-      const layout = engine._mrtAttachments
+      const last = whole[1 - (drawn & 1)], next = whole[drawn & 1]
       const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
         engine.bindFramebuffer(to)
         engine.bindAttachments(attachments)
@@ -988,47 +996,48 @@ export function createCloudPicture(
         quad.applyEffectWrapper(by)
         return by.effect
       }
-      quad.saveStates()
-      let effect = into(part, wrapper)
-      set(effect)
-      effect.setMatrix('fromScreen', fromScreen)
-      quad.draw()
-      effect = into(next, keeper)
-      toScreen.invertToRef(fromScreen)
-      effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
-      const went = [0, 0, 0]
-      if (old)
-        for (let i = 0; i < 3; i++) {
-          for (let j = 0; j < 3; j++)
-            turned[3 * j + i] = [0, 1, 2].reduce((sum, k) => sum + axis(old, k, i) * axis(place, k, j), 0)
-          for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
-        }
-      effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
-      // The first weather chart changes every pixel at once. Keep half
-      // the previous colour at every phase while it arrives, or adjacent
-      // rows carry different amounts of cloud for up to nine frames.
-      const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
-      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
-      effect._bindTexture('newLight', part.textures![0])
-      effect._bindTexture('newBeside', part.textures![1])
-      effect._bindTexture('oldLight', last.textures![0])
-      effect._bindTexture('oldBeside', last.textures![1])
-      quad.draw()
-      quad.restoreStates()
+      // Publish the new history slot only after both stages have drawn.
+      seen = undefined
+      drawSkyPass(engine, scene, camera, quad, () => {
+        let effect = into(part!, wrapper)
+        set(effect)
+        effect.setMatrix('fromScreen', fromScreen)
+        quad.draw()
+        effect = into(next, keeper)
+        toScreen.invertToRef(fromScreen)
+        effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
+        went.fill(0)
+        if (old)
+          for (let i = 0; i < 3; i++) {
+            for (let j = 0; j < 3; j++) {
+              let dot = 0
+              for (let k = 0; k < 3; k++) dot += axis(old, k, i) * axis(place, k, j)
+              turned[3 * j + i] = dot
+            }
+            for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
+          }
+        effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
+        // The first weather chart changes every pixel at once. Keep half
+        // the previous colour at every phase while it arrives, or adjacent
+        // rows carry different amounts of cloud for up to nine frames.
+        const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
+        effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
+        effect._bindTexture('newLight', part.textures![0])
+        effect._bindTexture('newBeside', part.textures![1])
+        effect._bindTexture('oldLight', last.textures![0])
+        effect._bindTexture('oldBeside', last.textures![1])
+        quad.draw()
+      })
+      drawn++
       texture._texture = next.textures![0]
       away._texture = next.textures![1]
       seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens], clear: place.clear } }
-      if (bound) {
-        engine.bindFramebuffer(bound)
-        if (bound.isMulti) engine.bindAttachments(layout)
-      }
-      else engine.restoreDefaultFramebuffer()
-      engine.setViewport(camera.viewport)
-      scene.resetCachedMaterial()
       return true
     },
     dispose() {
       release()
+      texture.dispose()
+      away.dispose()
       wrapper.dispose()
       keeper.dispose()
       quad.dispose()

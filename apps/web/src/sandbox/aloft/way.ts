@@ -8,6 +8,7 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Matrix} from '@babylonjs/core/Maths/math.vector'
 import type {Scene} from '@babylonjs/core/scene'
 import {heightView} from './shader.ts'
+import {drawSkyPass} from '../sky/target.ts'
 
 /** Pixels of the frame along one of this small picture. */
 const block=4
@@ -61,8 +62,10 @@ export function createWay(scene:Scene,samplers:string[]){
   /** World directions to the picture. */toScreen,
   draw(camera:Camera,set:(effect:Effect)=>void){
    if(!wrapper.effect.isReady())return false
-   const [w,h]=[engine.getRenderWidth(true),engine.getRenderHeight(true)].map(v=>Math.max(4,Math.ceil(v/block)))
+   const w=Math.max(4,Math.ceil(engine.getRenderWidth(true)/block))
+   const h=Math.max(4,Math.ceil(engine.getRenderHeight(true)/block))
    if(target?.width!==w||target.height!==h){
+    texture._texture=null
     target?.dispose()
     target=engine.createRenderTargetTexture({width:w,height:h},{generateDepthBuffer:false,generateMipMaps:false,
      type:Constants.TEXTURETYPE_HALF_FLOAT,format:Constants.TEXTUREFORMAT_R,samplingMode:Constants.TEXTURE_NEAREST_SAMPLINGMODE,label:'way to the land'})
@@ -71,23 +74,24 @@ export function createWay(scene:Scene,samplers:string[]){
    camera.getViewMatrix().getRotationMatrixToRef(toScreen)
    toScreen.multiplyToRef(camera.getProjectionMatrix(),toScreen)
    toScreen.invertToRef(fromScreen)
-   const before=engine._currentRenderTarget
-   const layout=engine._mrtAttachments
-   engine.bindFramebuffer(target)
-   quad.saveStates();quad.setViewport();quad.applyEffectWrapper(wrapper)
-   set(wrapper.effect)
-   wrapper.effect.setMatrix('fromScreen',fromScreen)
-   wrapper.effect.setFloat('pixel',2*Math.tan(camera.fov/2)/engine.getRenderHeight(true))
-   quad.draw();quad.restoreStates()
-   if(before){
-    engine.bindFramebuffer(before)
-    if(before.isMulti)engine.bindAttachments(layout)
-   }
-   else engine.restoreDefaultFramebuffer()
-   engine.setViewport(camera.viewport)
-   scene.resetCachedMaterial()
+   drawSkyPass(engine,scene,camera,quad,()=>{
+    engine.bindFramebuffer(target!)
+    quad.setViewport()
+    quad.applyEffectWrapper(wrapper)
+    set(wrapper.effect)
+    wrapper.effect.setMatrix('fromScreen',fromScreen)
+    wrapper.effect.setFloat('pixel',2*Math.tan(camera.fov/2)/engine.getRenderHeight(true))
+    quad.draw()
+   })
    return true
   },
-  dispose(){target?.dispose();wrapper.dispose();quad.dispose()},
+  dispose(){
+   // The target owns the attachment. The sampled alias owns no GPU memory.
+   texture._texture=null
+   texture.dispose()
+   target?.dispose()
+   wrapper.dispose()
+   quad.dispose()
+  },
  }
 }
