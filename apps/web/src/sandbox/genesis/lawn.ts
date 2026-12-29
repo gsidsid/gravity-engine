@@ -4,7 +4,7 @@ import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
-import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { SubMesh } from '@babylonjs/core/Meshes/subMesh'
@@ -29,8 +29,6 @@ import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
 import {
-  across,
-  block,
   bladeBytes,
   bladeRange,
   bladeShare,
@@ -41,24 +39,22 @@ import {
   litterReach,
   longest,
   ranges,
+  ringEnd,
+  rings,
   shareAt,
   span,
   steps,
   stretchFor,
   tallestTuft,
-  texels,
   thinning,
-  tuftCell,
-  tuftTop,
   vertexBytes,
   widest,
   type Plot,
   type Strewn,
-  type survey,
 } from './pasture'
 import { afar } from './afar'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
-import { bladeShape, fallenGLSL, species } from './kinds'
+import { bladeShape, species } from './kinds'
 import { bindPlantKinds } from './species'
 import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
@@ -396,147 +392,6 @@ void main(){
 }
 `
 
-const chartRows = across * texels.length
-const riseAcross = across / tuftCell
-const riseSide = block / tuftCell
-const riseRows = riseAcross * texels.length
-
-/** For the ground's own shader: colour of the cover that is too small to draw,
- * with its weight. */
-export const chartGLSL =
-  bladeShape +
-  String.raw`
-uniform highp sampler2D chart;
-uniform vec4 chartAt;
-// Where single blades are drawn they bring their own light, and the ground
-// between them is the dark foot of the grass.
-float chartDeep,chartHeight;
-vec4 chartTexel(ivec2 c,int l,out float height){
-  c=((c%${across})+${across})%${across};
-  c.y+=l*${across};
-  vec4 t=texelFetch(chart,c,0);
-  vec2 turf=texelFetch(chart,c/${tuftCell}+ivec2(0,${chartRows}),0).rg;
-  height=turf.r*${f(tuftTop)}*turf.g;
-  return vec4(t.rgb*t.rgb*(1.-chartDeep*(t.a*2.-1.)),1.)*turf.g;
-}
-vec4 chartLevel(vec2 p,int l,float texel,out float height){
-  vec2 off=abs(p-chartAt.xy)/(texel*${f(across)});
-  float inside=1.-smoothstep(.33,.43,max(off.x,off.y));
-  height=0.;
-  if(inside<=0.)return vec4(0.);
-  vec2 q=p/texel-.5,i=floor(q);
-  q-=i;
-  ivec2 c=ivec2(i);
-  float a,b,d,e;
-  vec4 colour=mix(mix(chartTexel(c,l,a),chartTexel(c+ivec2(1,0),l,b),q.x),mix(chartTexel(c+ivec2(0,1),l,d),chartTexel(c+1,l,e),q.x),q.y);
-  height=inside*mix(mix(a,b,q.x),mix(d,e,q.x),q.y);
-  return inside*colour;
-}
-// Tufts smaller than a texel, light tips and dark gaps. They come from the
-// place itself, so they never repeat, and end where a pixel holds several.
-float tuftHash(ivec2 c){
-  uvec2 q=uvec2(c)*uvec2(1597334673u,3812015801u);
-  uint h=(q.x^q.y)*1597334673u;
-  return float((h^(h>>16))&65535u)/65535.;
-}
-float tuftNoise(vec2 p){
-  vec2 i=floor(p),f=p-i;
-  f*=f*(3.-2.*f);
-  ivec2 c=ivec2(i);
-  return mix(mix(tuftHash(c),tuftHash(c+ivec2(1,0)),f.x),mix(tuftHash(c+ivec2(0,1)),tuftHash(c+1),f.x),f.y)-.5;
-}
-float tufts(vec2 p,float footprint){
-  float sum=0.;
-  vec2 q=mat2(.8,.6,-.6,.8)*p;
-  if(footprint<.6)sum+=.9*tuftNoise(p/.62)*(1.-smoothstep(.2,.6,footprint));
-  if(footprint<.17)sum+=1.*tuftNoise(q/.17+7.)*(1.-smoothstep(.06,.17,footprint));
-  if(footprint<.05)sum+=.8*tuftNoise(p/.052+3.)*(1.-smoothstep(.018,.05,footprint));
-  // Crumbs of soil and scraps, for an eye at walking height.
-  if(footprint<.018)sum+=.75*tuftNoise(q/.019+13.)*(1.-smoothstep(.006,.018,footprint));
-  if(footprint<.0075)sum+=.6*tuftNoise(p/.0075+17.)*(1.-smoothstep(.0025,.0075,footprint));
-  return max(.25,1.+sum);
-}
-// Grass past the drawn blades still stands up. The line of sight enters it at
-// the tips and goes down through a few layers until it meets a leaf.
-float upright(vec2 p,vec3 v,float tall,float footprint){
-  float small=1.-smoothstep(.02,.055,footprint),large=1.-smoothstep(.06,.16,footprint);
-  if(tall<.01||large<=0.)return 1.;
-  vec2 lean=v.xz/max(v.y,.07)*tall;
-  float seen=.5;
-  for(int k=0;k<5;k++){
-    float h=.95-.2*float(k);
-    vec2 q=p+lean*h;
-    float leaf=1.5*tuftNoise(q/.034)*small+1.1*tuftNoise(mat2(.8,.6,-.6,.8)*q/.12+3.)+.9*tuftNoise(q/.7+7.);
-    if(leaf>1.15*h-.5){seen=.55+.95*h;break;}
-  }
-  return mix(1.,seen,large*sat(tall/.06));
-}
-// What fell from the trees and lies about, each leaf cut as its kind is. Three
-// layers lie over each other. Where a pixel holds several leaves, their mean.
-${fallenGLSL}
-vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolved){
-  vec2 q=mat2(.8,.6,-.6,.8)*p;
-  float litterCoverage=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
-  float wet=mix(1.,.5,smoothstep(.3,.85,moist));
-  float seen=resolved.x;
-  vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
-  vec3 far=mix(below,mix(low,high,.35),litterCoverage);
-  if(seen<=0.||litterCoverage<=0.)return far;
-  // From the top down, until something hides what lies below.
-  vec3 near=vec3(0.);
-  float open=1.;
-  // One kind of tree stands over a patch, with a few strays from others.
-  int own=int(3.99*sat(.5+1.5*tuftNoise(q/9.)));
-  if(moist>.6+.4*tuftNoise(p/13.))own=4;
-  for(int l=2;l>=0&&open>.02;l--){
-    float size=l==0?.075:l==1?.1:.085;
-    vec2 u=(l==1?q:p)/size+31.*float(l),base=floor(u-.5);
-    for(int k=3;k>=0&&open>.02;k--){
-      vec2 cell=base+vec2(k&1,k>>1);
-      ivec2 c=ivec2(cell)*4;
-      if(tuftHash(c+ivec2(0,1))>1.15*litterCoverage)continue;
-      vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),0.,0.);
-      vec2 d=u-cell-r.xy;
-      if(dot(d,d)>.27)continue;
-      r.zw=vec2(tuftHash(c+ivec2(2,0)),tuftHash(c+ivec2(3,0)));
-      vec2 t=vec2(tuftHash(c+ivec2(1,1)),tuftHash(c+ivec2(2,1)));
-      float turn=6.2832*r.z,len=.72+.28*r.w;
-      vec2 way=vec2(cos(turn),sin(turn));
-      float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
-      if(a<=0.||a>=1.)continue;
-      vec4 cut=fallenShape(t.x>.8?int(19.99*(t.x-.8)):own);
-      float side=w>0.?1.:-1.,b=(a-.14)/.86;
-      w=abs(w);
-      float fine=footprint/(size*len)+.01,half_=max(bladeHalf(b,side,cut,r),.014);
-      float on=sat(.5+(half_-w)/fine);
-      if(on<=0.)continue;
-      float shows=1.-smoothstep(.03,.14,fine);
-      vec3 dye=mix(low,high,t.y*t.y+.12)*(.7+.15*float(l));
-      dye*=1.+shows*(.35*(1.-smoothstep(.008,.03,w))+.12*cos((b-w*.75)*44.)-.25*smoothstep(.6,1.,w/half_));
-      near+=open*on*dye;
-      open*=1.-on;
-    }
-  }
-  return mix(far,near+open*mix(below,low,.6*litterCoverage),seen);
-}
-vec4 chartOf(vec2 p){
-  vec4 sum=vec4(0.);
-  chartHeight=0.;
-  if(chartAt.z<=0.)return sum;
-  // Squares that end nearer than this have nothing to give.
-  vec2 off=abs(p-chartAt.xy);
-  float away=max(off.x,off.y);
-  chartDeep=.5*(1.-smoothstep(${f(thinning.reach * 0.08)},${f(thinning.reach * 0.4)},length(vec3(p-chartAt.xy,chartAt.w))));
-${texels.map((v, l) => `  if(away<${f(0.43 * across * v)}&&sum.a<.999){
-    float height,w=1.-sum.a;
-    sum+=w*chartLevel(p,${l},${f(v)},height);
-    chartHeight+=w*height;
-  }`).join('\n')}
-  chartHeight/=max(sum.a,.001);
-  return vec4(sum.rgb/max(sum.a,.001),sum.a);
-}
-`
-
 const localSide = 128, leafReach = 16
 type LocalSquare = { x: number; z: number }
 type Stand = { trees: Float32Array; offsets?: number[] }
@@ -666,8 +521,7 @@ function splitPatch(trees: Float32Array) {
   return squares
 }
 
-/** The coarse chart touches 9 × 9 squares, with extra squares on approach.
- * Keep patch order across worker bands. It determines leaf sums at seams. */
+/** Keep patch order across worker bands. It determines leaf sums at seams. */
 export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Float32Array }[]) {
   const side = localSide
   const patches = new Map<number, Patch[]>()
@@ -844,7 +698,7 @@ type Held = {
   still?: Part & { tris: number }
 }
 
-type Answer = { plot?: Plot; strewn?: Strewn; chart?: ReturnType<typeof survey> }
+type Answer = { plot?: Plot; strewn?: Strewn }
 
 // A gap between plots releases the last submesh's program even though the
 // lawn is still in view. Hold one cache reference per actual shader until
@@ -999,41 +853,9 @@ export function lawn(
     positions.push(0, 1, rows)
     return { positions, indices }
   })
-  const pixels = new Uint8Array(across * (chartRows + riseRows) * 4)
-  const chart = RawTexture.CreateRGBATexture(
-    pixels,
-    across,
-    chartRows + riseRows,
-    scene,
-    false,
-    false,
-    Texture.NEAREST_SAMPLINGMODE,
-  )
-  chart.name = 'Lawn • chart'
-  const chartAt = new Vector4()
-  const squares: (string | undefined)[] = new Array((across / block) ** 2 * texels.length)
-  const revisions = new Uint32Array(squares.length)
-  // The bottom rows of the same sampler hold mean height and readiness.
-  // One small write a frame covers all arrivals and evictions, including a
-  // jump across the entire wrapping texture. The colour bytes stay immutable.
-  const rises = new Uint8Array(riseAcross * riseRows * 4)
-  const arriving = new Map<number, { heights: Float32Array; progress: number }>()
-  const riseAt = (slot: number, share: number, heights?: Float32Array) => {
-    const row = across / block
-    const x = (slot % row) * riseSide,
-      y = Math.floor(slot / row) * riseSide
-    for (let j = 0; j < riseSide; j++)
-      for (let i = 0; i < riseSide; i++) {
-        const k = ((y + j) * riseAcross + x + i) * 4
-        rises[k] = heights ? Math.round(Math.min(1, heights[j * riseSide + i] / tuftTop) * 255) : 0
-        rises[k + 1] = Math.round(255 * share)
-      }
-  }
-
-  // Skip only when the entire coarsest chart (including its last square)
-  // and every nearby plot are inside the uninterrupted apron.
+  // Even the outer ring must fit inside the uninterrupted apron.
   const port = !traced && data.port ? portSite(data.theme) : undefined
-  const margin = Math.max(lawnReach(1.5) + 3 * span, Math.max(...texels) * (across / 2 + block))
+  const margin = Math.max(lawnReach(1.5) + 3 * span, ringEnd(rings.length - 1) + 2)
   let worker: Worker | undefined
   let helper: Worker | undefined, helping = 0, started = Infinity
   let rest: ReturnType<typeof setTimeout> | undefined
@@ -1101,7 +923,7 @@ export function lawn(
     stats.sown++
     stats.ms += data.ms
     stats.worst = Math.max(stats.worst, data.ms)
-    const id = (data.plot ?? data.strewn ?? data.chart)!.id
+    const id = (data.plot ?? data.strewn)!.id
     const done = waiting.get(id)
     waiting.delete(id)
     done?.(data)
@@ -1113,11 +935,11 @@ export function lawn(
   function pump() {
     while (waiting.size < flying && wanted.length) wanted.shift()!.go()
   }
-  const sample = (x0: number, z0: number, side: number, n = steps) => {
-    const g = new Float32Array((n + 1) ** 2 * channels)
-    for (let j = 0; j <= n; j++)
-      for (let i = 0; i <= n; i++)
-        at(x0 + (i * side) / n, z0 + (j * side) / n, g, (j * (n + 1) + i) * channels)
+  const sample = (x0: number, z0: number) => {
+    const g = new Float32Array(each * each * channels)
+    for (let j = 0; j <= steps; j++)
+      for (let i = 0; i <= steps; i++)
+        at(x0 + (i * span) / steps, z0 + (j * span) / steps, g, (j * each + i) * channels)
     return g
   }
 
@@ -1135,7 +957,7 @@ export function lawn(
     p.reserved = to
     const { i, j } = p
     const id = turn++
-    const ground = sample(i * span, j * span, span)
+    const ground = sample(i * span, j * span)
     ask({ sow: { id, world, i, j, level: to, ground } }, id, ({ plot }) => {
       preparing--
       p.reserved = undefined
@@ -1413,7 +1235,7 @@ export function lawn(
               go() {
                 held.strewn = true
                 const id = turn++
-                const ground = sample(i * span, j * span, span)
+                const ground = sample(i * span, j * span)
                 ask(
                   {
                     strew: {
@@ -1444,7 +1266,7 @@ export function lawn(
               rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
               go() {
                 held.asked = to
-                const ground = sample(i * span, j * span, span)
+                const ground = sample(i * span, j * span)
                 settle(held)
                 const id = turn++
                 ask(
@@ -1513,67 +1335,8 @@ export function lawn(
     stats.blades += fields.stats.blades
     stats.triangles += fields.stats.blades
     stats.bytes += fields.stats.bytes
-    // The chart follows in whole squares, and wraps round in its texture.
-    const surveying = !paved && above < 500
-    chartAt.set(x, z, surveying ? 1 : 0, above)
-    if (surveying) {
-      let changed = false
-      const wide = across / block
-      texels.forEach((texel, scale) => {
-        const side = texel * block
-        const a = Math.floor(x / side) - wide / 2 + (x / side - Math.floor(x / side) > 0.5 ? 1 : 0),
-          b = Math.floor(z / side) - wide / 2 + (z / side - Math.floor(z / side) > 0.5 ? 1 : 0)
-        for (let j = b; j < b + wide; j++)
-          for (let i = a; i < a + wide; i++) {
-            const u = ((i % wide) + wide) % wide,
-              v = ((j % wide) + wide) % wide
-            const slot = (scale * wide + v) * wide + u,
-              key = i + ' ' + j
-            if (squares[slot] === key) continue
-            if (squares[slot] !== undefined) {
-              // Hide expired data now, even if the next owner is still
-              // waiting behind closer plots in the worker queue.
-              squares[slot] = undefined
-              arriving.delete(slot)
-              riseAt(slot, 0)
-              changed = true
-            }
-            const off = Math.hypot((i + 0.5) * side - x, (j + 0.5) * side - z)
-            wanted.push({
-              rank: 3 + off * 0.35 - 2 * scale,
-              go() {
-                squares[slot] = key
-                const id = turn++
-                revisions[slot] = id
-                // Samples no more than 16 m apart, or woods would lose their edge.
-                const n = Math.max(steps, side / 16)
-                ask(
-                  {
-                    survey: { id, world, scale, i, j, n, ground: sample(i * side, j * side, side, n) },
-                  },
-                  id,
-                  (r) => {
-                    if (squares[slot] !== key || revisions[slot] !== id) return
-                    draw(u, v + scale * wide, r.chart!.pixels)
-                    arriving.set(slot, { heights: r.chart!.heights, progress: 0 })
-                  },
-                )
-              },
-            })
-          }
-      })
-      for (const [slot, tile] of arriving) {
-        tile.progress = Math.min(1, tile.progress + advance)
-        riseAt(slot, eased(tile.progress), tile.heights)
-        if (tile.progress === 1) arriving.delete(slot)
-        changed = true
-      }
-      const texture = changed && chart.getInternalTexture()
-      if (texture)
-        engine.updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
-    }
     wanted.sort((a, b) => a.rank - b.rank)
-    // Never submit optional jobs while even one current plot or chart
+    // Never submit optional jobs while even one current plot
     // is queued. Keep half the flight slots free for a change of mind.
     if (!waitingForReserve && !wanted.length && waiting.size === preparing && spare.length) {
       spare.sort((a, b) => a.distance - b.distance)
@@ -1585,12 +1348,7 @@ export function lawn(
     pump()
     stats.plots = plots.size
     stats.waiting = wanted.length
-    stats.whole = !waitingForReserve && !wanted.length && waiting.size === preparing && fields.stats.whole && (!surveying || !arriving.size)
-  }
-  function draw(u: number, v: number, square: Uint8Array) {
-    const texture = chart.getInternalTexture()
-    if (texture)
-      engine.updateTextureData(texture, square, u * block, v * block, block, block)
+    stats.whole = !waitingForReserve && !wanted.length && waiting.size === preparing && fields.stats.whole
   }
   if (import.meta.env?.DEV)
     Object.assign(globalThis, {
@@ -1599,8 +1357,6 @@ export function lawn(
   return {
     materials,
     drawn,
-    chart,
-    chartAt,
     stats,
     update,
     dispose() {
@@ -1613,7 +1369,6 @@ export function lawn(
       for (const p of plots.values()) clear(p)
       plots.clear()
       fields.dispose()
-      chart.dispose()
       table.dispose()
       for (const m of nearMaterials) m.dispose()
       root.onDisposeObservable.remove(retire)
