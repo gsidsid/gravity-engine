@@ -535,22 +535,27 @@ ${texels.map((v, l) => `  if(away<${f(0.43 * across * v)}&&sum.a<.999){
 }
 `
 
+type TreeWindow = (x: number, z: number) => boolean
+const rootCell = 8, crownCell = 16
+
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
-export function feet(woods: readonly { trees: Float32Array }[]) {
-  const side = 8,
+export function feet(woods: readonly { trees: Float32Array }[], inside?: TreeWindow) {
+  const side = rootCell,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
   for (const { trees } of woods)
     for (let k = 0; k < trees.length; k += 8) {
-      const kind = trees[k + 7],
-        tall = trees[k + 3]
-      if (tall < 3 || (kind >= grown ? !natives[kind].tree : kind > 3)) continue
+      const tall = trees[k + 3]
+      if (tall < 3 || (inside && !inside(trees[k], trees[k + 2]))) continue
+      const kind = trees[k + 7]
+      if (kind >= grown ? !natives[kind].tree : kind > 3) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
       if (held) held.push(trees[k], trees[k + 2], tall)
       else cells.set(key, [trees[k], trees[k + 2], tall])
     }
+  if (!cells.size) return () => 0
   return (x: number, z: number) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
@@ -570,21 +575,23 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
 }
 
 /** Trees that drop their leaves on a place, each with how near it is, 0 to 1. */
-function above(woods: readonly { trees: Float32Array }[]) {
-  const side = 16,
+function above(woods: readonly { trees: Float32Array }[], inside?: TreeWindow) {
+  const side = crownCell,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
   for (const { trees } of woods)
     for (let k = 0; k < trees.length; k += 8) {
-      const kind = trees[k + 7],
-        tall = trees[k + 3]
+      const tall = trees[k + 3]
+      if (tall < 3 || (inside && !inside(trees[k], trees[k + 2]))) continue
+      const kind = trees[k + 7]
       const { tree, leaf } = natives[kind]
-      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      if (!tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
       if (held) held.push(trees[k], trees[k + 2], tall, kind)
       else cells.set(key, [trees[k], trees[k + 2], tall, kind])
     }
+  if (!cells.size) return () => {}
   return (x: number, z: number, each: (near: number, tall: number, kind: number) => void) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
@@ -626,14 +633,19 @@ export function crowns(woods: readonly { trees: Float32Array }[], trees = above(
  * A whole survey can hold a million plants. Index the patches crossing a
  * queried square, retaining the 16 m halo and original tree order at seams. */
 export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Float32Array }[]) {
-  const side = 128
+  const side = 128, halo = Math.max(rootCell, crownCell)
   function index(i: number, j: number) {
     const x = (i + 0.5) * side, z = (j + 0.5) * side
-    const reach = side / 2 + 192 + 16
+    const reach = side / 2 + 192 + halo
     const near = woods.filter((p) => p.x === undefined || p.z === undefined ||
       (Math.abs(p.x - x) <= reach && Math.abs(p.z - z) <= reach))
-    const canopy = above(near)
-    return { foot: feet(near), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
+    // Both grids divide the square evenly and read only adjacent cells.
+    // Keep one cell beyond each edge, in the original patch and stem order.
+    const west = i * side - halo, east = (i + 1) * side + halo
+    const north = j * side - halo, south = (j + 1) * side + halo
+    const inside = (x: number, z: number) => x >= west && x < east && z >= north && z < south
+    const canopy = above(near, inside)
+    return { foot: feet(near, inside), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
   }
   const held = new Map<number, ReturnType<typeof index>>()
   const at = (x: number, z: number) => {
