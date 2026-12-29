@@ -1,7 +1,8 @@
 import { metal } from '../../port/metalwork'
 import { type Axes, Y } from '../../vessel/geometry'
 import { pair, seal, soot } from '../tenants/workbench'
-import { ash, brass, coal, elm, nickel, steel, tea } from '../merchants/diningRoom'
+import { acoustic } from './ennPanels'
+import { ash, brass, coal, nickel, steel, tea } from '../merchants/diningRoom'
 import { type Room, gun, opal, slate } from './refectoryKit'
 
 const copper=metal.turned(0x795136),blue=metal.satin(0x393b3b)
@@ -86,17 +87,11 @@ export function coldEnd(r:Room){
 // Narrow lit wing screens cast patterned highlights onto the adjoining
 // upholstery. They face across the dining room, not onto the pavement.
 export function sideScreens(r:Room){
-  const {w,box,t,at,ice}=r
+  const {w,box}=r
   for(const s of pair){
     const u=s*(w*.5-.166)
     for(const q of s>0?[1.398,3.698]:[2.01]){
-      box(ash,u,1.896,q,.163,1.644,.847)
-      box(ice?tea:elm,u-s*.083,1.903,q,.071,1.531,.738)
-      box(brass,u-s*.118,1.881,q,.044,1.389,.096)
-      for(const end of pair){
-        const v=q+end*.269
-        t.beam(brass,at(u-.126*s,1.957,v),at(u-.133*s,1.408,q),.034,.034)
-      }
+      acoustic(r,u,q,s)
       box(gun,u-s*.187,2.479,q,.216,.112,.511)
       box(opal,u-s*.208,2.412,q,.137,.061,.388)
       r.light(u-s*.256,2.351,q,.931,1.097)
