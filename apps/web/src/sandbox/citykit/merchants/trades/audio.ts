@@ -1,3 +1,6 @@
+import { runa } from './listeningRuna'
+import { adar } from './listeningAdar'
+import { pase } from './listeningPase'
 import { programme } from './matineeFilm'
 import { mounting, masking } from './matineeStage'
 import { demonstration } from './matineeMachine'
@@ -5,11 +8,11 @@ import { projection } from './stockSound'
 import { cabinet, matinee } from './stockTheatre'
 import { metal } from '../../../port/metalwork'
 import {
-  type Rig, ahead, bench, berry, bronze, ebony, edge, ember, flax, glass, gun,
-  jade, milk, nickel, oak, oil, pair, pearl, seal, soot, steel, up, warm,
+  type Rig, ahead, bench, berry, bronze, ebony, edge, ember, glass, gun,
+  jade, nickel, oak, oil, pair, seal, soot, steel, up, warm,
 } from './kit'
 
-const graphite=metal.carbon(0x1b191d),copper=metal.turned(0xbd7954),felt=metal.cord(0x382e38)
+const graphite=metal.carbon(0x1b191d),copper=metal.turned(0xbd7954)
 const silk=metal.cord(0x802c43),paper=metal.grit(0xd7cbac),dusk=metal.enamel(0x30354c)
 const needle=metal.optic(0xf28c56),pulse=metal.optic(0x62caca)
 
@@ -17,8 +20,8 @@ const needle=metal.optic(0xf28c56),pulse=metal.optic(0x62caca)
 // horn. The lip of the driver sits proud of the front baffle, so light
 // still catches the suspension when the store is viewed very obliquely.
 function monitor(b:Rig,x:number,s:number){
-  const {rod,t,plate,box,at,fine,ice,dry,bolt}=b
-  const frame=dry?oak:ice?steel:ebony
+  const {rod,t,plate,box,at,fine,bolt}=b
+  const frame=ebony
   box(steel,x,.051,.443,.73,.071,.584,.017)
   box(frame,x,.956,.392,.693,1.767,.524,.026)
   plate(oil,x,.971,.657,.659,1.676,.06,.027)
@@ -26,16 +29,16 @@ function monitor(b:Rig,x:number,s:number){
   for(const y of [1.013,.448]){
     const a=at(x,y,.684)
     t.band(gun,a,-.007,.048,.27,.215,fine?.006:0,n,ahead)
-    t.turn(ice?graphite:seal,a,[[-.002,0],[.074,.196],[.064,.224],[.019,.24]],n,ahead)
-    t.turn(dry?flax:ice?felt:paper,a,[[.075,.199],[.017,.078],[-.001,0]],n,ahead)
-    rod(dry?graphite:bronze,[x,y,.68],[x,y,.782],.081,13,.039)
+    t.turn(seal,a,[[-.002,0],[.074,.196],[.064,.224],[.019,.24]],n,ahead)
+    t.turn(paper,a,[[.075,.199],[.017,.078],[-.001,0]],n,ahead)
+    rod(bronze,[x,y,.68],[x,y,.782],.081,13,.039)
     if(fine)for(let j=0;j<8;j++){
       const a=j*Math.PI*.25
       bolt(x+.254*Math.sin(a),y+.254*Math.cos(a),.732,.009)
     }
   }
   const horn=at(x,1.54,.68)
-  t.loft(dry?copper:bronze,[[.002,.094,.054,.014],[.079,.292,.166,.027]],horn,ahead)
+  t.loft(bronze,[[.002,.094,.054,.014],[.079,.292,.166,.027]],horn,ahead)
   t.loft(graphite,[[.073,.263,.14,.019],[.081,.27,.145,.022]],horn,ahead)
   rod(nickel,[x,1.54,.749],[x,1.54,.791],.044,13,.027)
   box(gun,x,1.297,.671,.49,.042,.071)
@@ -51,8 +54,8 @@ function monitor(b:Rig,x:number,s:number){
 // Tangential transport on a damped table. Cue lever, anti-skate weight
 // and stylus are offset from the spindle, even on the mirrored lease.
 function pickup(b:Rig,x:number,z:number,w:number){
-  const {rod,t,at,plate,box,ice,fine}=b
-  bench(b,x,z,w,.893,.5,ice?steel:oak)
+  const {rod,t,at,plate,box,fine}=b
+  bench(b,x,z,w,.893,.5,oak)
   const u=x-.169
   box(gun,x,.938,z,.896,.098,.44,.018)
   box(nickel,x,.989,z,.877,.022,.419,.008)
@@ -100,13 +103,12 @@ function spool(b:Rig,x:number,y:number,z:number,r:number,s:number){
   }
 }
 
-function recorder(b:Rig){
-  const {box,plate,rod,fine,mid:x,span,ice,dry}=b
-  const w=Math.min(3.817,span-2.452)
-  bench(b,x,.444,w,.814,.643,dry?oak:steel,ebony)
-  plate(ice?graphite:ebony,x,1.442,.369,1.683,1.279,.444,.094)
-  plate(ice?steel:jade,x,1.453,.593,1.567,1.202,.029,.033)
-  plate(dry?bronze:edge,x,1.642,.617,1.455,.821,.048,.039)
+function recorder(b:Rig,x:number,w:number){
+  const {box,plate,rod,fine}=b
+  bench(b,x,.444,w,.814,.643,steel,ebony)
+  plate(ebony,x,1.442,.369,1.683,1.279,.444,.094)
+  plate(jade,x,1.453,.593,1.567,1.202,.029,.033)
+  plate(edge,x,1.642,.617,1.455,.821,.048,.039)
   plate(soot,x,1.042,.621,1.446,.293,.062,.029)
   for(const s of pair){
     const u=x+s*.356
@@ -124,7 +126,7 @@ function recorder(b:Rig){
   }
   box(graphite,x,1.304,.682,.566,.038,.054)
   plate(steel,x,1.285,.719,.378,.117,.094,.019)
-  if(span>5.97)for(const s of pair){
+  if(w>2.436)for(const s of pair){
     const q=x+s*(w*.25+.423)
     const width=w*.5-.904
     box(graphite,q,.979,.426,width,.336,.567,.011)
@@ -133,43 +135,6 @@ function recorder(b:Rig){
       const f=q+width*((j+.5)/(fine?6:3)-.5)
       box(soot,f,.992,.728,.024,.225,.012)
       box(j===2?ember:nickel,f,.948+.036*((j+1)%3),.746,.058,.034,.044)
-    }
-  }
-}
-
-function listening(b:Rig){
-  const {box,rod,span,mid,p,ice,dry,fine}=b
-  for(const s of pair)monitor(b,mid+s*(span*.5-.732),s)
-  recorder(b)
-  // Slotted oak diffusion screen with nonuniform wells, never a wall
-  // of multicoloured stock. The suspended wash grazes its lower edge.
-  const count=ice?11:fine?19:9
-  const width=Math.min(span-1.47,5.186)
-  const step=width/count
-  for(let j=0;j<count;j++){
-    const u=mid+(j+.5-count*.5)*step
-    const d=.08+.029*(j*j%7)
-    box(ice?felt:dry?oak:ebony,u,2.567,.103+d*.5,step-.021,.744,d,.018)
-  }
-  box(gun,mid,2.103,.226,width+.061,.069,.248)
-  box(ice?pearl:milk,mid,2.082,.332,width-.187,.036,.079)
-  const left=p.bays[0],right=p.bays[p.bays.length-1]
-  const z=p.depth-.477
-  pickup(b,(left.l+left.r)*.5,z,Math.min(left.r-left.l-.364,1.788))
-  const q=(right.r+right.l)*.5
-  // An upholstered two-seat audition bench with narrow headrests.
-  for(const s of pair){
-    const u=q+s*.39
-    const pad=dry?flax:ice?oil:berry
-    rod(steel,[u,.015,z],[u,.491,z],.057)
-    rod(soot,[u,.013,z],[u,.068,z],.224,11)
-    box(ebony,u,.391,z,.722,.117,.435,.032)
-    box(pad,u,.477,z,.746,.111,.462,.043)
-    box(pad,u,.753,z+.172,.712,.691,.138,.062)
-    if(fine){
-      box(steel,u,.979,z+.235,.461,.077,.044)
-      box(gun,u,1.132,z+.187,.341,.136,.135,.038)
-      box(felt,u,1.152,z+.139,.328,.116,.109,.033)
     }
   }
 }
@@ -214,5 +179,7 @@ function theatre(b:Rig){
 
 export function audio(b:Rig){
   if(b.p.m.business==='theatre')theatre(b)
-  else listening(b)
+  else if(b.ice)runa(b)
+  else if(b.dry)adar(b)
+  else pase(b,monitor,pickup,recorder)
 }

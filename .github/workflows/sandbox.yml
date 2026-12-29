@@ -1,4 +1,4 @@
-name: Capital kerblevel study
+name: Capital kerblistening study
 on:
   workflow_dispatch:
 permissions:
@@ -45,25 +45,38 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Camera
+      - name: Proof
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/crossing.mjs seatplan/live.json 2>&1 |tee visit.txt
-      - name: Survey
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/listening.mjs 2>&1 |tee listening.txt
+      - name: Rooms
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/survey.mjs $MISSION
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          TRADES=audio THEMES=$name node tools/capital/dispatch/tradeform.mjs 2>&1 |tee fits.txt
+      - name: Face
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node --no-opt tools/capital/dispatch/marquee.mjs 2>&1 |tee plate.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerblevel-${{ matrix.mission }}
+          name: kerblistening-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
