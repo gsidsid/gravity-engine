@@ -8,6 +8,7 @@ import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D.js'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js'
 import { Matrix, Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
+import { Color4 } from '@babylonjs/core/Maths/math.color.js'
 import { startGPU, device as getDevice } from '../src/gpu/device.ts'
 
 function format(name) {
@@ -87,18 +88,22 @@ export async function open({ flight, width, height }) {
     const textures = rt.textures.map(internal => new BaseTexture(scene, internal))
     return {
       textures, effect: wrapper.effect,
-      draw(bind = () => {}) {
+      draw(bind = () => {}, { clear, alphaMode } = {}) {
         const previous = engine._currentRenderTarget, previousLayout = engine._mrtAttachments
+        const priorAlpha = engine.getAlphaMode()
         quad.saveStates()
         engine.bindFramebuffer(rt)
         if (rt.isMulti) engine.bindAttachments(layout)
         try {
           quad.setViewport()
+          if (clear) engine.clear(new Color4(...clear), true, false, false)
           quad.applyEffectWrapper(wrapper)
+          if (alphaMode !== undefined) engine.setAlphaMode(alphaMode)
           bind(wrapper.effect)
           if (attributeNames.length) quad.draw()
           else engine.drawArraysType(Constants.MATERIAL_TriangleFillMode, 0, 3)
         } finally {
+          if (alphaMode !== undefined) engine.setAlphaMode(priorAlpha)
           quad.restoreStates()
           engine.unBindFramebuffer(rt)
           if (previous) {
