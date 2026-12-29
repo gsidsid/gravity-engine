@@ -763,6 +763,10 @@ void main(){
   }
   float occluded=clamp(pow(nv+ao,exp2(-16.*rough-1.))-1.+ao,0.,1.);
   vec3 mirrored=min(lobe(f0,rough,nv),max(f0,vec3(edge)));
+  // AR-coated glass. Preserve the very oblique return at the edge.
+  // The fine light from a ceiling strip is carried by the glass itself.
+  if((code==250||code==255)&&metal<.002&&abs(rough-.069)<.004)
+    mirrored*=mix(1.,code==255?.31:.59,smoothstep(.09,.52,nv));
   if(kind==5){
     // Waves show the eye the faces that lean towards it, so a rough sea stays a
     // better mirror at a glancing view than a rough plate (Bruneton 2010).
