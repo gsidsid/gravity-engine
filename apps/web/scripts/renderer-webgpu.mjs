@@ -171,9 +171,13 @@ export function observeCanvas() {
 // Exact swap image of the selected pose, before returning control to the
 // browser. This proof runs only on picture runs. It needs no additional
 // render, waits for the engine to submit, and preserves top-down rows.
-export async function readCanvas(engine) {
+export async function readCanvas(engine, region) {
   const image = engine._context.getCurrentTexture()
-  const { width, height, format } = image
+  const { format } = image
+  const { x = 0, y = 0, width, height } = region ?? image
+  if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 1 || height < 1 ||
+      x + width > image.width || y + height > image.height)
+    throw RangeError('Readback outside the WebGPU canvas')
   if (!['bgra8unorm', 'rgba8unorm'].includes(format) || !(image.usage & GPUTextureUsage.COPY_SRC))
     throw Error('Expected a copyable 8-bit WebGPU flight canvas, got ' + format)
   const stride = Math.ceil(width / 64) * 256
@@ -182,7 +186,7 @@ export async function readCanvas(engine) {
   })
   try {
     engine._endCurrentRenderPass()
-    engine._renderEncoder.copyTextureToBuffer({texture:image}, {buffer, bytesPerRow:stride}, [width,height])
+    engine._renderEncoder.copyTextureToBuffer({texture:image, origin:{x,y}}, {buffer, bytesPerRow:stride}, [width,height])
     await new Promise(done => engine.onEndFrameObservable.addOnce(done))
     await buffer.mapAsync(GPUMapMode.READ)
     const src = new Uint8Array(buffer.getMappedRange())

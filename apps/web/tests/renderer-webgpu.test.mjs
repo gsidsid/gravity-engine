@@ -112,8 +112,9 @@ if (process.argv.includes('--gpu'))
       pass.draw(3)
       pass.end()
       const picture=capture(engine)
+      const crop=capture(engine,{x:5,y:3,width:7,height:5})
       engine.endFrame()
-      const {png,width,height}=await picture
+      const [{png,width,height},patch]=await Promise.all([picture,crop])
       const image=new Image()
       image.src='data:image/png;base64,'+png
       await image.decode()
@@ -123,10 +124,15 @@ if (process.argv.includes('--gpu'))
       const pen=surface.getContext('2d')
       pen.drawImage(image,0,0)
       const rgb=(x,y)=>Array.from(pen.getImageData(x,y,1,1).data)
-      return {width,height,first:rgb(0,0),last:rgb(width-1,height-1),count:window.__canvasFrames.length}
+      const first=rgb(0,0), last=rgb(width-1,height-1)
+      image.src='data:image/png;base64,'+patch.png
+      await image.decode()
+      pen.drawImage(image,0,0)
+      return {width,height,first,last,patch:[image.width,image.height,rgb(0,0)],count:window.__canvasFrames.length}
     },{watch:observeCanvas.toString(),read:readCanvas.toString()},{width:37,height:9})
     assert.equal(result.count,1)
     assert.deepEqual([result.width,result.height],[37,9])
+    assert.deepEqual(result.patch,[7,5,result.last])
     assert.deepEqual(result.first,[255,128,0,255])
     assert.deepEqual(result.last,[0,64,255,255])
   })
