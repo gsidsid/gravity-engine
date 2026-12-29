@@ -214,6 +214,12 @@ export function watchLayouts(verbose = false, page = window) {
 
 export function layoutIssues(report) {
   const issues = report.exceedsDevice.map(key => key + ' exceeds the granted device limit')
+  for (const key of report.exceedsBaseline) {
+    if (key !== 'maxColorAttachmentBytesPerSample' && !report.exceedsDevice.includes(key))
+      issues.push(key + ' exceeds the core WebGPU limit')
+  }
+  if (report.unknownInterfaces) issues.push('Unmeasured stage interfaces: ' + report.unknownInterfaces)
+  if (report.unknownGroups) issues.push('Unmeasured bind groups: ' + report.unknownGroups)
   for (const format of report.unknownFormats) issues.push('Unknown WebGPU color target format ' + format)
   for (const { label, bytes, formats } of report.aboveBaselineTargets) {
     // probeLevels selects two groups of three on 32-byte devices. The wide
