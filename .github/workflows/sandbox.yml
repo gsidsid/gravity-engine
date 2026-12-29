@@ -1,4 +1,4 @@
-name: Capital kerbmica study
+name: Capital kerbcasements study
 on:
   workflow_dispatch:
 permissions:
@@ -45,44 +45,39 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Mica
+      - name: Rooms
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/mica.mjs 2>&1 | tee mica.txt
-      - name: Pane
+          THEMES=$name node tools/capital/dispatch/tradeform.mjs 2>&1 |tee fits.txt
+      - name: Cover
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/micaPane.mjs 2>&1 | tee glass.txt
-      - name: Fleet
+          RETAIL=1 THEMES=$name node tools/capital/dispatch/coveredRooms.mjs 2>&1|tee cover.txt
+      - name: Entrance
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name STANDING=1 node tools/capital/dispatch/micaFleet.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee fleet.txt
-      - name: Paint
+          WIDE=1 THEMES=$name node tools/capital/dispatch/tradeRooms.mjs seatplan/live.json 2>&1|tee leases.txt
+      - name: Plate
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/micaPaint.mjs 2>&1 | tee lacquer.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/storeProof.mjs 2>&1 |tee plate.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbmica-${{ matrix.mission }}
+          name: kerbcasements-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
