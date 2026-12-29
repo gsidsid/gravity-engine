@@ -1,26 +1,67 @@
-// node rockcache.mjs [OUT.png] [SIZE]: a few stones with the shared rock texture beside
-// the full skin on every pixel. Prints the difference, how many frames the texture
-// takes to fill and what a texel costs. CHROME=/path/to/browser picks a browser.
-import { createRequire, stripTypeScriptTypes } from 'node:module'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-const S = new URL('../../apps/web/src/sandbox/genesis/', import.meta.url)
-const load = () => { for (const at of [import.meta.url, new URL('../../apps/web/package.json', import.meta.url)]) try { return createRequire(at)('playwright') } catch {} ; return createRequire(import.meta.url)(process.env.NODE_PATH + '/playwright') }
-const { chromium } = load()
+// node tools/genesis/rockcache.mjs [OUT.png] [SIZE]
+// Three views of identical stones. Compare the game cache with the full
+// procedural skin per pixel. The first panel shows just the geometry.
+// Use the application's local WASM compilers and WebGPU startup policy.
+import { createRequire } from 'node:module'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const root = fileURLToPath(new URL('../../apps/web/', import.meta.url))
+const require = createRequire(new URL('../../apps/web/package.json', import.meta.url))
+const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
+const { chromium } = require('playwright')
 const out = process.argv[2], size = Number(process.argv[3] ?? 480)
-const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-angle=' + (process.platform === 'darwin' ? 'metal' : 'default'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
-const page = await browser.newPage()
-page.on('pageerror', (e) => console.error('page:', e.message))
-await page.route('http://rock.test/**', (r) => {
-  const name = new URL(r.request().url()).pathname.slice(1)
-  if (!name) return r.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' })
-  return r.fulfill({ contentType: 'text/javascript', body: stripTypeScriptTypes(readFileSync(fileURLToPath(new URL(name, S)), 'utf8')) })
+if (!Number.isSafeInteger(size) || size <= 0) throw Error('Expected integer picture size')
+const server = await createServer({
+  root, configFile: false, logLevel: 'error',
+  server: { host: '127.0.0.1', port: 0, hmr: false },
+  plugins: [{
+    name: 'stone-comparison',
+    configureServer(vite) {
+      vite.middlewares.use('/compare', (_req, res) => {
+        res.setHeader('Content-Type', 'text/html')
+        res.end('<canvas></canvas>')
+      })
+    },
+  }],
 })
-await page.goto('http://rock.test/')
-const got = await page.evaluate(async ({ size }) => {
-  const [{ rockCache, rock_patch_glsl }, s, { skin_glsl, constants }] = await Promise.all([import('/rockcache.ts'), import('/skin.ts'), import('/skin.glsl.ts')])
-  const canvas = document.querySelector('canvas'); canvas.width = size * 3; canvas.height = size
-  const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false })
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch({
+    channel: 'chromium',
+    ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}),
+    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
+  })
+  const page = await browser.newPage()
+  page.on('pageerror', (e) => console.error('page:', e.message))
+  await page.goto(server.resolvedUrls.local[0] + 'compare')
+  const got = await page.evaluate(compare, { size })
+  if (out) writeFileSync(out, Buffer.from(got.png.split(',')[1], 'base64'))
+  delete got.png
+  console.log(got)
+  if (got.empty > 0.001 || !got.pixelsCompared) throw Error('Rock cache is empty or contains holes')
+} finally {
+  await browser?.close()
+  await server.close()
+}
+
+async function compare({ size }) {
+  const [{ rockCache, rock_patch_glsl }, s, { skin_glsl, constants }, { startGPU }, { compile }] =
+    await Promise.all([
+      import('/src/sandbox/genesis/rockcache.ts'),
+      import('/src/sandbox/genesis/skin.ts'),
+      import('/src/sandbox/genesis/skin.glsl.ts'),
+      import('/src/gpu/device.ts'),
+      import('/src/gpu/shader.ts'),
+    ])
+  const canvas = document.querySelector('canvas')
+  canvas.width = canvas.height = size
+  const engine = await startGPU(canvas, { flight: true })
+  const device = engine._device
+  const errors = []
+  device.addEventListener('uncapturederror', e => errors.push(e.error.message))
+  device.pushErrorScope('validation')
   const earth = { pressure_pa: 101325, oxygen: 1, liquid_m_y: 0.6, dust: 0.1, dust_tone: [0.36, 0.28, 0.19], life: 1, bare_ky: 12, flakes: 0.5 }
   const rocks = ['granite', 'limestone', 'sandstone'].map((n) => ({ make: s.known[n], air: earth }))
   // Boulders split along random planes, for want of the real ones here.
@@ -46,14 +87,25 @@ const got = await page.evaluate(async ({ size }) => {
   })
   const data = new DataView(new ArrayBuffer(v.length * 16))
   v.forEach(([q, k, side], i) => { const l = Math.hypot(...q.n); q.p.forEach((c, a) => data.setInt16(i * 16 + a * 2, Math.round(c * 32767), true)); data.setUint16(i * 16 + 6, k, true); q.n.forEach((c, a) => data.setInt8(i * 16 + 8 + a, Math.round((c / l) * 127))); data.setUint8(i * 16 + 11, side) })
-  const vertices = gl.createBuffer(), indices = gl.createBuffer(), t = gl.createTexture()
-  gl.bindBuffer(gl.ARRAY_BUFFER, vertices); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW)
-  gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 6, spots.length, 0, gl.RGBA, gl.FLOAT, table); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-  const cache = rockCache(gl, { rocks, seed: 5 })
-  const patches = cache.add(1, { vertices, indices, table: t, stones })
+  const upload = (bytes, usage) => {
+    const buffer = device.createBuffer({ size: bytes.byteLength, usage: usage | GPUBufferUsage.COPY_DST })
+    device.queue.writeBuffer(buffer, 0, bytes)
+    return buffer
+  }
+  const vertices = upload(data, GPUBufferUsage.VERTEX)
+  const indices = upload(new Uint32Array(idx), GPUBufferUsage.INDEX)
+  const t = device.createTexture({
+    size: [6, spots.length], format: 'rgba32float',
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  })
+  device.queue.writeTexture({ texture: t }, table, { bytesPerRow: 6 * 16 }, [6, spots.length])
   const from = performance.now()
-  while (!cache.ready()) await new Promise((r) => setTimeout(r, 20))
+  const cache = rockCache(engine, { rocks, seed: 5 })
+  const patches = cache.add(1, { vertices, indices, table: t, stones })
+  while (!cache.ready()) {
+    if (performance.now() - from > 90000) throw Error('Timed out compiling stone pipelines')
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
   const compiled = performance.now() - from
   // Camera
   const sub = (a, b) => a.map((c, i) => c - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => a.map((c) => c / Math.hypot(...a))
@@ -61,25 +113,109 @@ const got = await page.evaluate(async ({ size }) => {
   const unspin = (q, w) => { const u = [-q[0], -q[1], -q[2]], c = cross(u, w), d = cross(u, c.map((x, i) => x + q[3] * w[i])); return w.map((x, i) => x + 2 * d[i]) }
   const seen = stones.map((o, k) => { const d = sub(o.centre, eye); return { tile: 1, stone: k, pixels: (2 * Math.max(...o.box) * f * size) / 2 / dot(d, fw), eye: unspin(o.turn, sub(eye, o.centre)) } })
   // Fill
-  let frames = 0, texels = 0, first = 0; const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), t0 = performance.now()
+  let frames = 0, texels = 0, first = 0
+  const t0 = performance.now()
   for (;;) { const n = cache.frame(seen); if (!n) break; frames++; texels += n; if (!first && [...cache.plan.held.values()].every((h) => h.shown && !(h.faces & ~h.shown.ready))) first = frames; if (frames > 2000) throw new Error('never full') }
-  sync(); const fill = performance.now() - t0
-  // Pictures
-  const view = [...rt.map((c) => c * f), 0, 0], basis = `const vec3 eye = vec3(${eye.map((c) => c.toFixed(4))}), fw = vec3(${fw.map((c) => c.toFixed(6))}), rt = vec3(${rt.map((c) => c.toFixed(6))}), up = vec3(${up.map((c) => c.toFixed(6))});`
-  const vs = `#version 300 es
-precision highp float; precision highp int;
-layout(location=0) in vec3 place; layout(location=1) in uint stone; layout(location=2) in vec3 normal; layout(location=3) in uint chart;
-uniform highp sampler2D table, patches; ${basis}
-out vec3 v_at, v_n, v_w; flat out int v_side; flat out vec4 v_patch, v_box, v_turn, v_name, v_c;
-vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-void main() { int r = int(stone); v_c = texelFetch(table, ivec2(0, r), 0); v_turn = texelFetch(table, ivec2(1, r), 0); v_name = texelFetch(table, ivec2(2, r), 0); v_box = texelFetch(table, ivec2(5, r), 0); v_patch = texelFetch(patches, ivec2(0, r), 0);
- v_at = place; v_n = normal; v_side = int(chart); v_w = v_c.xyz + spin(v_turn, place * v_box.xyz); vec3 d = v_w - eye; float z = dot(d, fw); gl_Position = vec4(dot(d, rt) * ${f.toFixed(5)}, dot(d, up) * ${f.toFixed(5)}, z * 1.002 - 0.2, z); }`
+  await device.queue.onSubmittedWorkDone()
+  const fill = performance.now() - t0
+  // The three views share the camera, packed data, depth test and tone map.
+  const vec = values => 'vec3f(' + values.map(v => v.toFixed(7)).join(', ') + ')'
+  const vertex = device.createShaderModule({ code: `
+@group(0) @binding(0) var stones: texture_2d<f32>;
+@group(0) @binding(1) var patches: texture_2d<f32>;
+struct Corner {
+  @builtin(position) position: vec4f,
+  @location(0) local: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) world: vec3f,
+  @location(3) @interpolate(flat) side: i32,
+  @location(4) @interpolate(flat) sheet: vec4f,
+  @location(5) @interpolate(flat) box: vec4f,
+  @location(6) @interpolate(flat) turn: vec4f,
+  @location(7) @interpolate(flat) name: vec4f,
+  @location(8) @interpolate(flat) centre: vec4f,
+}
+fn spin(q: vec4f, v: vec3f) -> vec3f {
+  return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+@vertex fn place(@location(0) point: vec4u, @location(1) facing: vec4u) -> Corner {
+  var v: Corner;
+  let row = i32(point.w);
+  v.centre = textureLoad(stones, vec2i(0, row), 0);
+  v.turn = textureLoad(stones, vec2i(1, row), 0);
+  v.name = textureLoad(stones, vec2i(2, row), 0);
+  v.box = textureLoad(stones, vec2i(5, row), 0);
+  v.sheet = textureLoad(patches, vec2i(0, row), 0);
+  v.local = max(vec3f(vec3i(point.xyz << vec3u(16u)) >> vec3u(16u)) / 32767., vec3f(-1.));
+  v.normal = max(vec3f(vec3i(facing.xyz << vec3u(24u)) >> vec3u(24u)) / 127., vec3f(-1.));
+  v.side = i32(facing.w);
+  v.world = v.centre.xyz + spin(v.turn, v.local * v.box.xyz);
+  let delta = v.world - ${vec(eye)};
+  let z = dot(delta, ${vec(fw)});
+  let xy = vec2f(dot(delta, ${vec(rt)}), dot(delta, ${vec(up)})) * ${f.toFixed(6)};
+  v.position = vec4f(xy, z * 1.001 - 0.1, z);
+  return v;
+}` })
+  const groupLayout = device.createBindGroupLayout({ entries: [
+    ...[0, 1].map(binding => ({
+      binding, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'unfilterable-float' },
+    })),
+    ...[2, 3].map(binding => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: {} })),
+    { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+  ] })
+  const group = device.createBindGroup({ layout: groupLayout, entries: [
+    ...[t, patches, cache.tone, cache.form].map((texture, binding) => ({
+      binding, resource: texture.createView(),
+    })),
+    { binding: 4, resource: device.createSampler({ minFilter: 'linear', magFilter: 'linear' }) },
+  ] })
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [groupLayout] })
+  const colour = device.createTexture({
+    size: [size, size], format: 'rgba8unorm',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+  })
+  const depth = device.createTexture({
+    size: [size, size], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT,
+  })
   const light = `vec3 light(vec3 t, float rough, vec3 n) { vec3 s = normalize(vec3(-0.5, 0.6, -0.55)); vec3 c = t * (max(dot(n, s), 0.) * vec3(3.1, 2.8, 2.35) + (0.6 + 0.4 * n.y) * vec3(0.4, 0.5, 0.68)) * 0.5; return pow(clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0., 1.), vec3(1. / 2.2)); }
 vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }`
-  const io = `in vec3 v_at, v_n, v_w; flat in int v_side; flat in vec4 v_patch, v_box, v_turn, v_name, v_c; out vec4 o;`
-  const program = (fs) => { const p = gl.createProgram(); for (const [y, x] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, '#version 300 es\n' + fs]]) { const h = gl.createShader(y); gl.shaderSource(h, x); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h) } gl.linkProgram(p); return p }
-  const cached = program(`precision highp float; precision highp int; uniform sampler2D tone, form; ${io} ${light} ${rock_patch_glsl}
-void main() { vec3 n = normalize(v_n); if (!rock_has(v_patch, v_side)) { o = vec4(1, 0, 1, 1); return; } RockPatch r = rock_patch(tone, form, v_at, n, v_side, v_box.xyz, v_patch); o = vec4(light(r.tone, r.rough, spin(v_turn, r.normal)), 1); }`)
+  const io = `
+layout(location=0) in vec3 v_at;
+layout(location=1) in vec3 v_n;
+layout(location=2) in vec3 v_w;
+layout(location=3) flat in int v_side;
+layout(location=4) flat in vec4 v_patch;
+layout(location=5) flat in vec4 v_box;
+layout(location=6) flat in vec4 v_turn;
+layout(location=7) flat in vec4 v_name;
+layout(location=8) flat in vec4 v_c;
+layout(location=0) out vec4 o;
+`
+  const program = fs => {
+    const code = compile(engine, '#version 450\n' + fs, 'fragment')
+    return device.createRenderPipelineAsync({
+      layout,
+      vertex: { module: vertex, buffers: [{ arrayStride: 16, attributes: [
+        { shaderLocation: 0, offset: 0, format: 'uint16x4' },
+        { shaderLocation: 1, offset: 8, format: 'uint8x4' },
+      ] }] },
+      fragment: { module: device.createShaderModule({ code }), targets: [{ format: colour.format }] },
+      depthStencil: { format: depth.format, depthCompare: 'less', depthWriteEnabled: true },
+    })
+  }
+  const cached = program(`
+layout(set=0,binding=2) uniform texture2D cachedTone;
+layout(set=0,binding=3) uniform texture2D cachedForm;
+layout(set=0,binding=4) uniform sampler surfaceSampler;
+#define rock_tone sampler2D(cachedTone, surfaceSampler)
+#define rock_form sampler2D(cachedForm, surfaceSampler)
+${io} ${light} ${rock_patch_glsl}
+void main() {
+  vec3 n = normalize(v_n);
+  if (!rock_has(v_patch, v_side)) { o = vec4(1, 0, 1, 1); return; }
+  RockPatch r = rock_patch(v_at, n, v_side, v_box.xyz, v_patch);
+  o = vec4(light(r.tone, r.rough, spin(v_turn, r.normal)), 1);
+}`)
   // The full skin, with the inputs that rockcache.ts uses.
   const full = rocks.map(({ make, air }, i) => program(skin_glsl + constants(make, s.weather(air, make)) + io + light + `
 void main() { vec3 n = normalize(v_n), w = spin(v_turn, n), p = v_at * v_box.xyz; uint name = uint(v_name.x) | uint(v_name.y) << 16; ivec3 org = piece(name); float upw = v_w.y;
@@ -89,18 +225,75 @@ void main() { vec3 n = normalize(v_n), w = spin(v_turn, n), p = v_at * v_box.xyz
  Form f = form(k, rock, weather, at); Place e = at; e.p += u * fine; e.bed += u.y * fine; float a = form(k, rock, weather, e).h; e = at; e.p += v * fine; e.bed += v.y * fine; float b = form(k, rock, weather, e).h;
  vec4 c = paint(k, rock, weather, at, f); o = vec4(light(c.rgb, c.a, spin(v_turn, normalize(n - u * (a - f.h) / fine - v * (b - f.h) / fine))), 1); }`))
   const smooth = program(`precision highp float; ${io} ${light} void main() { o = vec4(light(vec3(0.3), 1., spin(v_turn, normalize(v_n))), 1); }`)
-  const vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vertices); gl.vertexAttribPointer(0, 3, gl.SHORT, true, 16, 0); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 16, 6); gl.vertexAttribPointer(2, 3, gl.BYTE, true, 16, 8); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 16, 11); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
-  gl.enable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0.62, 0.72, 0.84, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-  ;[t, patches, cache.tone, cache.form].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x) })
-  const times = [smooth, cached, full].map((p, i) => { gl.viewport(i * size, 0, size, size); const a = performance.now(); stones.forEach((o) => { const q = Array.isArray(p) ? p[o.rock] : p; gl.useProgram(q); ['table', 'patches', 'tone', 'form'].forEach((x, j) => gl.uniform1i(gl.getUniformLocation(q, x), j)); gl.drawElements(gl.TRIANGLES, o.count, gl.UNSIGNED_INT, o.first * 4) }); sync(); return performance.now() - a })
-  const read = (i) => { const b = new Uint8Array(size * size * 4); gl.readPixels(i * size, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, b); return b }
-  const [A, B] = [read(1), read(2)]; let sum = 0, bias = 0, count = 0, holes = 0
-  for (let i = 0; i < A.length; i += 4) { if (A[i] === 255 && !A[i + 1]) holes++; if (B[i] === 158 && B[i + 2] === 214) continue; for (let c = 0; c < 3; c++) { sum += Math.abs(A[i + c] - B[i + c]); bias += A[i + c] - B[i + c]; count++ } }
-  const e = gl.getExtension('WEBGL_debug_renderer_info')
-  return { card: e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '', error: gl.getError(), compiled, cells: [...cache.plan.held.values()].map((h) => h.shown?.s), pixels: seen.map((x) => Math.round(x.pixels)), first, frames, texels, fill, times, off: sum / count, bias: bias / count, empty: holes / (count / 3), png: canvas.toDataURL('image/png') }
-}, { size })
-await browser.close()
-if (out) writeFileSync(out, Buffer.from(got.png.split(',')[1], 'base64'))
-delete got.png
-console.log(got)
-if (got.error || got.empty > 0.001) { console.error('the texture has holes or WebGL complained'); process.exit(1) }
+  const sets = await Promise.all([smooth, cached, Promise.all(full)])
+  const bytesPerRow = Math.ceil(size * 4 / 256) * 256
+  const read = device.createBuffer({
+    size: bytesPerRow * size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  })
+  const result = document.createElement('canvas')
+  result.width = size * sets.length
+  result.height = size
+  const ctx = result.getContext('2d')
+  const pictures = [], times = []
+  for (const pipeline of sets) {
+    const start = performance.now()
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: colour.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0.62, 0.72, 0.84, 0],
+      }],
+      depthStencilAttachment: {
+        view: depth.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 1,
+      },
+    })
+    pass.setVertexBuffer(0, vertices)
+    pass.setIndexBuffer(indices, 'uint32')
+    pass.setBindGroup(0, group)
+    for (const o of stones) {
+      pass.setPipeline(Array.isArray(pipeline) ? pipeline[o.rock] : pipeline)
+      pass.drawIndexed(o.count, 1, o.first)
+    }
+    pass.end()
+    device.queue.submit([encoder.finish()])
+    await device.queue.onSubmittedWorkDone()
+    times.push(performance.now() - start)
+    const copy = device.createCommandEncoder()
+    copy.copyTextureToBuffer({ texture: colour }, { buffer: read, bytesPerRow }, [size, size])
+    device.queue.submit([copy.finish()])
+    await read.mapAsync(GPUMapMode.READ)
+    const bytes = new Uint8Array(read.getMappedRange())
+    const image = ctx.createImageData(size, size)
+    for (let y = 0; y < size; y++) {
+      image.data.set(bytes.subarray(y * bytesPerRow, y * bytesPerRow + size * 4), y * size * 4)
+    }
+    read.unmap()
+    pictures.push(image.data.slice())
+    for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255
+    ctx.putImageData(image, (pictures.length - 1) * size, 0)
+  }
+  const failed = await device.popErrorScope()
+  if (failed) errors.push(failed.message)
+  if (errors.length) throw Error(errors.join('\n'))
+  const [, A, B] = pictures
+  let sum = 0, bias = 0, count = 0, holes = 0
+  for (let i = 0; i < A.length; i += 4) {
+    if (!B[i + 3] && !A[i + 3]) continue
+    if (A[i + 3] !== B[i + 3] || (A[i] === 255 && !A[i + 1] && A[i + 2] === 255)) holes++
+    for (let c = 0; c < 3; c++) {
+      sum += Math.abs(A[i + c] - B[i + c])
+      bias += A[i + c] - B[i + c]
+      count++
+    }
+  }
+  const cells = [...cache.plan.held.values()].map(h => h.shown?.s)
+  const info = device.adapterInfo
+  const card = info ? [info.vendor, info.architecture, info.description].filter(Boolean).join(' ') : ''
+  cache.dispose()
+  for (const resource of [vertices, indices, t, depth, colour, read]) resource.destroy()
+  engine.dispose()
+  return {
+    card, compiled, cells, pixels: seen.map(x => Math.round(x.pixels)), first, frames, texels, fill,
+    times, pixelsCompared: count / 3, off: sum / count, bias: bias / count, empty: holes / (count / 3),
+    png: result.toDataURL('image/png'),
+  }
+}
