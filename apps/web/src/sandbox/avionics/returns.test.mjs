@@ -74,6 +74,41 @@ function image(view, map) {
   return createHash('sha256').update(rgba).update(new Uint8Array(depth.buffer)).digest('hex')
 }
 
+const empty = { east: new Float64Array(), south: new Float64Array(), vertices: new Float32Array() }
+
+test('fully enclosed returns match all four walls at every bearing and inclination', () => {
+  const site = { version: 2, base: 0, central: [], districts: [], roads: [] }
+  for (const rotation of [0, 0.29]) {
+    const c = Math.cos(rotation), s = Math.sin(rotation)
+    const map = { base: empty, site: { ...site, services: [[0, 0, 12, 8, -3, 13, c, s]] } }
+    for (const az of [-2.08, -0.385, 0.21, 0.78, 2.17]) for (const el of [0.015, 0.5, 1.42]) {
+      const view = {
+        origin: [0, 0, 0], az, el, radius: 100, x: 63.72, y: 47.39,
+        width: 128, height: 96, factor: 2.89, interval: contourInterval(2.89),
+      }
+      // Move only the scanner. The far corner goes beyond the 88%
+      // inside guard, while still inside the untapered 8/9 region.
+      const distance = Math.sqrt(.884 * view.radius ** 2 - 8 ** 2) - 12
+      const observer = [distance * c, 0, -distance * s]
+      assert.equal(image(view, map), image({ ...view, observer }, map), [az, el, rotation].join('/'))
+    }
+  }
+})
+
+test('a compact radar scan reads the projected contact knots without surveying the whole packet', () => {
+  const east = Float64Array.from({ length: 257 }, (_, i) => i - 128)
+  const vertices = Float32Array.from({ length: 4 * 257 ** 2 }, (_, i) => Math.sin(i / 27) * 26)
+  const patch = { east, south: east, vertices }
+  let reads = 0
+  const detail = { ...patch, vertices: new Proxy(vertices, { get(data, k) { reads++; return data[k] } }) }
+  const view = {
+    origin: [0, 0, 0], x: 103.47, y: 91.1, az: -.385, el: .5,
+    width: 210, height: 180, radius: 3210, factor: .023, interval: contourInterval(.023),
+  }
+  assert.equal(image(view, { base: empty, detail }), image(view, { base: patch }))
+  assert.ok(reads > 0 && reads <= 16 * 16 * 4, reads)
+})
+
 test('cached city returns keep every colour and depth sample in the original structure order', () => {
   const map = survey(), site = map.site
   const origin = [0.3, 8, -12.6]

@@ -367,7 +367,10 @@ export function renderSurvey(
     const pitch = (width < 640 ? 3 : 2.25) * metres
     const columns = tiles(east, pitch)
     const rows = tiles(south, pitch)
-    const extents = bounds(source)
+    // A new landing patch can arrive on every scan. Its 257² samples
+    // collapse to a handful of knots on a flight display. Project those
+    // directly instead of reading the whole patch just to reject rows.
+    const extents = source === map.detail ? undefined : bounds(source)
     function soil(a: Vertex, b: Vertex, q: Vertex, dx: number, dz: number) {
       if (
         (a.x < 0 && b.x < 0 && q.x < 0) ||
@@ -399,15 +402,14 @@ export function renderSurvey(
     // Keep the preceding strip only until both triangles of the next
     // strip have read its corners.
     const lines = [Array.from({ length: block + 1 }, vertex), Array.from({ length: block + 1 }, vertex)]
-    let k = 0
+    let k = -2
     for (const group of rows) {
       const z0 = south[group[0]],
         z1 = south[group[group.length - 1]]
       const v = (z1 - z0) * 0.5,
         z = z0 + v - cz
       for (const cols of columns) {
-        const low = extents[k++],
-          high = extents[k++]
+        k += 2
         const x0 = east[cols[0]],
           x1 = east[cols[cols.length - 1]]
         const u = (x1 - x0) * 0.5,
@@ -420,9 +422,13 @@ export function renderSurvey(
         const left = view.x + factor * (c * x - s * z)
         const half = factor * (absC * u + absS * v)
         if (left < -half || left > width + half) continue
-        const top = view.y + factor * (rise * (s * x + c * z) - down * ((low + high) * 0.5 - cy))
-        const pad = factor * (rise * (absS * u + absC * v) + down * (high - low) * 0.5)
-        if (top < -pad - 2 || top > height + pad + 2) continue
+        if (half < .5 && Math.ceil(left - half - .500001) + .5 > left + half + .000001) continue
+        if (extents) {
+          const low = extents[k], high = extents[k + 1]
+          const top = view.y + factor * (rise * (s * x + c * z) - down * ((low + high) * 0.5 - cy))
+          const pad = factor * (rise * (absS * u + absC * v) + down * (high - low) * 0.5)
+          if (top < -pad - 2 || top > height + pad + 2) continue
+        }
         cut = undefined
         if (finer) {
           const maxX = finer.east[finer.east.length - 1],
@@ -539,12 +545,21 @@ export function renderSurvey(
       else triangle(roof[0], roof[i], roof[i + 1], face)
     }
     if (top === base) return
+    // In an intact convex return, the roof and nearer walls hide every
+    // rear wall. Keep the back when the scanner cuts the prism open or a
+    // very thin face might be rejected by the triangle area guard.
+    const closed = face === 'roof' && !bevel && top > base &&
+      roof[0].inside && roof[1].inside && roof[2].inside && roof[3].inside &&
+      4 * u * v * rise * factor * factor > .00002 &&
+      Math.min(Math.abs(roof[1].x - roof[0].x), Math.abs(roof[2].x - roof[1].x)) *
+        (top - base) * down * factor > .00002
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count
       // A vertical edge projects to a single x. Both triangles of this
       // wall therefore span the very same columns.
       const left = roof[i].x,
         right = roof[j].x
+      if (closed && left < right) continue
       if (Math.ceil(Math.min(left, right) - 0.500001) + 0.5 > Math.max(left, right) + 1e-6) continue
       structure(feet[i], feet[j], roof[i], colors.wall)
       structure(roof[i], feet[j], roof[j], colors.wall)
