@@ -27,12 +27,11 @@ export function badgeHeight(id:number,s:number){
 }
 export function mounting(b:Car,id:number){
   for(const s of sides){
-    // The Nami has press-formed seats in the charge door and liftgate.
-    // Vesper retains only the back carrier. The lower plate stays common.
-    if(id===11||(id===10&&s>0))continue
+    // The Vesper and Nami both seat their badges on the pressing.
+    if(id===11||id===10)continue
     const y=badgeHeight(id,s),axis=end(s)
     const surround=id===12?flint:b.ink
-    const wide=id===10?.377:.388
+    const wide=.388
     insert(b,surround,[0,y,s*2.408],axis,wide,.125,.019,.212,b.mid?.005:0)
     insert(b,id===12?coal:b.ink,[0,y,s*2.412],axis,.331,.104,.009,.022,b.mid?.003:0)
     if(b.fine&&id===12)for(const q of sides)pin(b,[q*.175,y,s*2.408],axis,.007,steel)
@@ -40,7 +39,7 @@ export function mounting(b:Car,id:number){
   // A painted stock 72 front to the plate under the rear badge. The
   // plate's two digits are assigned by the existing mobile lot shader.
   const h=id===10?.452:.558,axis=end(-1)
-  insert(b,seal,[0,h,-2.404],axis,.519,.218,.019,.218,b.mid?.007:0)
+  insert(b,seal,[0,h,-2.404],axis,.519,.218,.019,id===10?.034:.218,b.mid?.007:0)
   insert(b,metal.enamel(0xcec9b5),[0,h,-2.413],axis,.456,.17,.008,.027,b.mid?.003:0)
   if(!b.mid)return
   for(const s of sides){
