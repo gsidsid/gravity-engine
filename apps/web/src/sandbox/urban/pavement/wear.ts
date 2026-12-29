@@ -27,6 +27,25 @@ export const streetWear = String.raw`
       if(span<.064)fines=mix(.5,siteNoise(at*24.8+stone*.56),1.-smoothstep(.013,.064,span));
       pitting=(1.-smoothstep(.159,.346,fines*.61+stone*.39))*closeRange;
       grit=closeRange*((stone-.5)*.277+(fines-.5)*.226)-.292*pitting;
+      // The inserted roller strips are 570 mm wide, spanning all axle
+      // paths plus braking allowance. The polished contact is narrower.
+      // Roll off its tint AND roughness before the edge, so a light raking
+      // across loose sand never reveals a pair of unbroken ruler lines.
+      if(wheel>.5&&outside>.5){
+        float distanceToRoller=abs(abs(abs(at.y)-2.35)-.849);
+        float offset=(bank-.5)*.065+(scuff-.5)*.092;
+        float cuff=.119+offset+(stone-.5)*.085+(fines-.5)*.067;
+        float width=max(.024,cuff);
+        // Wide braking marks, lift platforms and off-axis wheels retain
+        // their survey away from the two longitudinal wear corridors.
+        float blend=(1.-smoothstep(.289,.492,distanceToRoller))*closeRange;
+        float margin=smoothstep(width,min(width+.146,.281),distanceToRoller)*blend;
+        wheel=1.-margin;
+        surface+=margin*.208;
+        // Original insert is 32% pale track stone. Match the adjoining
+        // binder before windblown mineral and the final wet coat apply.
+        brightness*=1.-margin*mix(.166,.145,dry);
+      }
       if(grainRange>0.){
         vec2 lattice=mat2(38.24,-17.28,17.28,38.24)*at;
         float key=siteHash(floor(lattice));
@@ -205,8 +224,9 @@ export const streetWear = String.raw`
         brightness*=1.-closeRange*(.322*gasket+.306*lip-.154*gasket*grip);
         surface-=.094*gasket*closeRange;
         slope+=.178*sign(st)*lip*vec2(step(hood.y,hood.x),step(hood.x,hood.y))*closeRange;
-      }else if(weather>.689){
-        // A fractured corner, interrupted by its chipped lip.
+      }else if(weather>.689&&st.x*(grain-.5)>0.&&st.y*(weather-.833)>0.){
+        // Only the corner under load carries a shear crack. Keep the
+        // other three arrises in the same slab intact.
         float cleave=dot(joint,vec2(.748,.553))-.456*grain+.111*(stone-.5)+.038*(fines-.5);
         float split=closeRange*min(1.,.018/width)*(1.-smoothstep(.003,.012+width,abs(cleave)));
         brightness*=1.-.462*split;

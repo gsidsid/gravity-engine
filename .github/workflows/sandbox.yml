@@ -1,4 +1,4 @@
-name: Capital kerbtwinprism study
+name: Capital kerbspentgrain study
 on:
   workflow_dispatch:
 permissions:
@@ -55,60 +55,24 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Salon
+      - name: Asphalt
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/salon.mjs 2>&1 | tee salon.txt
-      - name: Paint
+          PLATES=1 THEMES=$name node tools/capital/dispatch/macadam.mjs 2>&1 |tee macadam.txt
+      - name: Skin
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee lacquer.txt
-      - name: Pane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee glass.txt
-      - name: Body
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: Geometry
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/finishlineFit.mjs 2>&1 | tee edges.txt
-      - name: Clearcoat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/finishlinePaint.mjs 2>&1 | tee spectrum.txt
-      - name: Check taillineFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineFit.mjs 2>&1 | tee taillineFit.txt
-      - name: Check taillineSwitch
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineSwitch.mjs 2>&1 | tee taillineSwitch.txt
+          PLATES=1 TILE=1024 THEMES=$name node tools/capital/dispatch/macadamSkin.mjs 2>&1 |tee macadamSkin.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbtwinprism-${{ matrix.mission }}
+          name: kerbspentgrain-${{ matrix.mission }}
           retention-days: 2
           path: |
-            *.txt
-            *.jpg
             *.json
+            *.jpg
+            *.txt
