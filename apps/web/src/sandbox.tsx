@@ -11,7 +11,7 @@ import { finalApproach } from './sandbox/berths/final'
 import { createDeparture } from './sandbox/berths/departure'
 import { access, dockTime } from './sandbox/berths/operations'
 import { createRoot } from 'react-dom/client'
-import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react'
+import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode,type RefObject } from 'react'
 import { Aperture,ArrowDown,ArrowUp,Box,Globe2,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -54,12 +54,17 @@ const direct=!address.problem&&(query.has('flight')||query.has('start')||query.h
 if(direct)prepare(address.setup)
 function Sandbox(){
  const [initial,start]=useState<Setup|undefined>(direct?address.setup:undefined)
- if(initial)return <App initial={initial} firstView={direct?address.band:'ship'}/>
+ const startingSound=useRef<ReturnType<typeof cabin>|null>(null)
+ // The flight owns the mixer once mounted. Close an abandoned launch here.
+ useEffect(()=>()=>startingSound.current?.close(),[])
+ if(initial)return <App initial={initial} firstView={direct?address.band:'ship'} startingSound={startingSound}/>
  return <main className="sandbox">
    <WorldPanel setup={address.setup} problem={address.problem} jump={s=>{
       const selected={...s,vehicle:deck.vehicle}
       history.replaceState(history.state,'',flightAddress(location.href,selected))
       prepare(selected)
+      startingSound.current??=cabin()
+      startingSound.current.prime()
       start(selected)
    }}/>
  </main>
@@ -106,7 +111,7 @@ function GraphicsInterrupted({world}:{world:()=>void}){
  </div>
 }
 
-function App({initial,firstView}:{initial:Setup,firstView:Band}){
+function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,startingSound:RefObject<ReturnType<typeof cabin>|null>}){
  const pendingJump=useRef<(()=>void)|undefined>(undefined)
  const lifting=useRef(false)
  const [departure]=useState(createDeparture)
@@ -535,7 +540,8 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    let unhook=()=>{},present=true
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
-   sound.current=cabin()
+   sound.current=startingSound.current??cabin()
+   startingSound.current=null
    const letGo=()=>{abandonCheck();release();sound.current?.reset()}
    const freeze=()=>{pause(true);letGo()}
    const hidden=()=>{if(document.hidden)freeze()}
@@ -872,7 +878,10 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    data-rcs={tick?.pose.rcs_kg.toFixed(5)} data-attitude={tick?.pose.attitude_xyzw.map(v=>v.toFixed(6)).join(',')}
    data-alignment={offset.toFixed(4)} data-temperature={air?.thermal.skin_k.toFixed(3)} data-throttle={coupled?Math.round(power*100):throttle} data-burn={power} data-clearance={clearance.toFixed(3)} data-remaining={remaining.toFixed(6)}
    data-program={program?issued?'auto':'manual':'none'} data-path={course?'active':spec.path?'path':'impulse'} data-epoch={spec.at} data-rate={actualRate} data-dv={spec.dv.join(',')}
-   onPointerDownCapture={e=>{unlock();if((e.target as Element).closest('button'))sound.current?.click()}}
+   onPointerDownCapture={e=>{
+     if(!loaded.current||!ready||error)return
+     unlock();if((e.target as Element).closest('button'))sound.current?.click()
+   }}
    onClickCapture={e=>{if(e.detail>0)(e.target as HTMLElement).closest('button')?.blur()}}>
   <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
     e.preventDefault()
