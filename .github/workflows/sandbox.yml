@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: 7cfd736d306324223c6de52f7574550c6e1e1846
+  BEFORE: 081d1ea72687fccda8e3f7b05a5daa43055e8ba7
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
@@ -86,7 +86,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{terminal-world-proof,terminal-uniforms,guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{terminal-world,contact-faces,contact-motion,nearby-trees,crown-coverage,contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - if: matrix.side == 'trial' && inputs.campaign == 'texture'
@@ -143,6 +143,8 @@ jobs:
           persist-credentials: false
           path: flight.noindex
           sparse-checkout: |
+            worlds
+            examples/surface/entry.json
             apps/web/scripts
             apps/web/src
             apps/web/package.json
@@ -183,6 +185,8 @@ jobs:
           out="$GITHUB_WORKSPACE/reports"
           mkdir -p "$out"
           study=scripts/flight-study
+          # Fail on missing fixtures before the first idle window.
+          node --input-type=module -e 'for (const name of ["native-entry", "suite-live", "suite-workload", "suite", "wall-clock"]) await import("./scripts/flight-study/" + name + ".mjs")'
           node "$study/guest-attribution.mjs" "$out/guest-assets.json" --seconds 5
           node "$study/device.mjs" "$out/device.json"
           printf 'A %s\nB %s\n' "$BEFORE" "$GITHUB_SHA" > "$out/builds.txt"
@@ -241,8 +245,11 @@ jobs:
               ;;
             fast-*|start-*)
               session=$(node -e 'console.log(require("node:crypto").randomUUID())')
+              # Measure and let the initial indexing wave finish. Keep the
+              # history on timeout, then observe the ordinary preflight too.
+              node "$study/idle-window.mjs" "$out/setup-window.json" 45
               for k in 1-staged 2-trial 3-trial 4-staged;do
-                node "$study/idle-window.mjs" "$out/before-$k.json" 15
+                node "$study/idle-window.mjs" "$out/before-$k.json" 30
                 path="$GITHUB_WORKSPACE/flight.noindex/built/${k#*-}"
                 opts=(--capacity --session "$session" --headed --channel chrome --timeout 440000)
                 case "$COURSE" in
