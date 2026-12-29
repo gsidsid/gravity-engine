@@ -1,0 +1,197 @@
+// Playwright injection for the production port tests. The probes watch commands
+// actually submitted to the GPU, including reused render bundles. They never
+// change a shader, a bind group, or any data passed into the application.
+export function observeFlightGPU(berth = false) {
+  if (!navigator.gpu) throw Error('WebGPU unavailable')
+  const modules = new WeakMap(), pipelines = new WeakMap(), recording = new WeakMap()
+  const encoders = new WeakMap(), commands = new WeakMap(), groups = new WeakMap(), bytes = new WeakMap()
+  const watched = new Set(['room', 'inside', 'airflow', 'jets', 'settling', 'thrust', 'drift', 'warning',
+    'bearing', 'beam', 'airJets', 'airWakeFlow', 'airWind', 'creepAt'])
+  const round = (n, stride) => Math.ceil(n / stride) * stride
+  // WGSL layout in four-byte units. Babylon compiles these parameters into
+  // named uniform blocks. Respect explicit padding from the shader compiler.
+  function uniformBlocks(source) {
+    const structs = new Map(), layouts = new Map()
+    for (const [, name, body] of source.matchAll(/\bstruct\s+(\w+)\s*\{([^}]*)\}/g)) structs.set(name, body)
+    function layout(type) {
+      const scalar = /^(?:f32|u32|i32)$/.test(type)
+      if (scalar) return { align: 1, size: 1 }
+      const vector = /^vec([234])(?:[fui]|<[fui]32>)$/.exec(type)
+      if (vector) return { align: +vector[1] === 3 ? 4 : +vector[1], size: +vector[1] }
+      const matrix = /^mat([234])x([234])(?:f|<f32>)$/.exec(type)
+      if (matrix) {
+        const align = +matrix[2] === 2 ? 2 : 4
+        return { align, size: +matrix[1] * align }
+      }
+      const array = /^array<(.+),(\d+)u?>$/.exec(type)
+      if (array) {
+        const item = layout(array[1])
+        return item && { align: item.align, size: +array[2] * round(item.size, item.align) }
+      }
+      if (layouts.has(type)) return layouts.get(type)
+      const body = structs.get(type)
+      if (!body) return
+      let start = 0, depth = 0, size = 0, align = 1
+      const fields = []
+      for (let i = 0; i <= body.length; i++) {
+        if (body[i] === '<') depth++
+        if (body[i] === '>') depth--
+        if (depth || (i < body.length && body[i] !== ',')) continue
+        const item = body.slice(start, i).trim()
+        start = i + 1
+        if (!item) continue
+        const match = /(\w+)\s*:\s*([^:]+)$/.exec(item)
+        if (!match) return
+        const nested = layout(match[2].replace(/\s/g, ''))
+        if (!nested) return
+        const alignment = Number(/@align\((\d+)/.exec(item)?.[1]) / 4 || nested.align
+        const length = Number(/@size\((\d+)/.exec(item)?.[1]) / 4 || nested.size
+        align = Math.max(align, alignment)
+        size = round(size, alignment)
+        const key = match[1].replace(/_\d+$/, '')
+        if (watched.has(key)) fields.push({ key, offset: size, size: nested.size })
+        if (nested.fields) for (const f of nested.fields) fields.push({ ...f, offset: f.offset + size })
+        size += length
+      }
+      const result = { align, size: round(size, align), fields }
+      layouts.set(type, result)
+      return result
+    }
+    const blocks = []
+    const resource = /((?:@\w+\(\s*\d+u?\s*\)\s*)+)var\s*<\s*uniform\s*>\s*\w+\s*:\s*(\w+)/g
+    for (const [, attrs, type] of source.matchAll(resource)) {
+      const fields = layout(type)?.fields
+      if (!fields?.length) continue
+      const group = +/@group\(\s*(\d+)/.exec(attrs)?.[1], binding = +/@binding\(\s*(\d+)/.exec(attrs)?.[1]
+      if (Number.isInteger(group) && Number.isInteger(binding)) blocks.push({ group, binding, fields })
+    }
+    return blocks
+  }
+
+  // Obtain bytes from the exact range issued to the queue. Offsets are in
+  // elements for typed arrays, in bytes for ArrayBuffer and DataView.
+  function upload(buffer, offset, data, at = 0, count) {
+    const step = data.BYTES_PER_ELEMENT ?? 1
+    const start = at * step, length = count === undefined ? data.byteLength - start : count * step
+    if (!length || length % 4) return
+    const source = new Uint8Array(data.buffer ?? data, (data.byteOffset ?? 0) + start, length)
+    if ((buffer.usage & GPUBufferUsage.VERTEX) && length <= 65536 && !(length % 64) && !(source.byteOffset % 4))
+      window.berthPoses(new Float32Array(source.buffer, source.byteOffset, length / 4))
+    if (!(buffer.usage & GPUBufferUsage.UNIFORM) || buffer.size > (1 << 20)) return
+    let copy = bytes.get(buffer)
+    if (!copy) bytes.set(buffer, copy = new Uint8Array(buffer.size))
+    copy.set(source, offset)
+  }
+  function observe(proto, name, inspect) {
+    const original = proto[name]
+    proto[name] = function (...args) {
+      const result = original.apply(this, args)
+      inspect(this, result, ...args)
+      return result
+    }
+  }
+  observe(GPUAdapter.prototype, 'requestDevice', (_, result) => result.then(device => {
+    const info = device.adapterInfo
+    const stats = berth ? window.berthProbe : window.portDraws
+    stats.adapter = { vendor: info.vendor, architecture: info.architecture, software: info.isFallbackAdapter }
+    device.addEventListener('uncapturederror', e => console.error('WebGPU validation', e.error.message))
+    device.lost.then(info => {
+      if (info.reason !== 'destroyed') console.error('WebGPU device lost', info.message)
+    })
+  }, () => {}))
+  if (berth) {
+    observe(GPUQueue.prototype, 'writeBuffer', (_, __, ...args) => upload(...args))
+    observe(GPUDevice.prototype, 'createBindGroup', (_, group, { entries }) => {
+      const refs = new Map()
+      for (const { binding, resource } of entries) if (resource.buffer?.usage & GPUBufferUsage.UNIFORM)
+        refs.set(binding, { buffer: resource.buffer, offset: resource.offset ?? 0 })
+      if (refs.size) groups.set(group, refs)
+    })
+  }
+  observe(GPUDevice.prototype, 'createShaderModule', (_, module, { code }) => {
+    if (berth) {
+      // Skip all stages which cannot use one of the measured effects.
+      if (/(\broom|\bbearing|\bairJets|\bcreepAt)(?:_\d+)?\s*:/.test(code))
+        modules.set(module, uniformBlocks(code))
+    } else {
+      // PORT_FACE adds the portFace attribute. CITY_COVER adds the rooftop
+      // survey samplers. Shader preprocessor defines are gone by this stage.
+      modules.set(module, { port: /\bportFace\b|\bportFace_\d+\b/.test(code), city: /\bcity(?:Roofs|Survey)Texture/.test(code) })
+    }
+  })
+  function linked(pipeline, { vertex, fragment }) {
+    const a = modules.get(vertex.module), b = modules.get(fragment?.module)
+    if (berth) {
+      const blocks = [...a ?? [], ...b ?? []]
+      if (blocks.length) pipelines.set(pipeline, blocks)
+    } else if (a?.port) {
+      pipelines.set(pipeline, b?.city ? 'daylight' : 'ports')
+      window.portDraws.linked++
+    }
+  }
+  observe(GPUDevice.prototype, 'createRenderPipeline', (_, result, description) => linked(result, description))
+  observe(GPUDevice.prototype, 'createRenderPipelineAsync', (_, promise, description) =>
+    promise.then(result => linked(result, description), () => {}))
+
+  function list(encoder) {
+    let entries = encoders.get(encoder)
+    if (!entries) encoders.set(encoder, entries = [])
+    return entries
+  }
+  function state(pass) {
+    let value = recording.get(pass)
+    if (!value) recording.set(pass, value = { encoder: pass, bound: [] })
+    return value
+  }
+  observe(GPUCommandEncoder.prototype, 'beginRenderPass', (encoder, pass) => { state(pass).encoder = encoder })
+  for (const proto of [GPURenderPassEncoder.prototype, GPURenderBundleEncoder.prototype]) {
+    observe(proto, 'setPipeline', (pass, _, pipeline) => { state(pass).pipeline = pipelines.get(pipeline) })
+    if (berth) observe(proto, 'setBindGroup', (pass, _, index, group, offsets, start = 0, count) => {
+      const entries = groups.get(group)
+      if (!entries || !offsets?.length) {
+        state(pass).bound[index] = entries
+        return
+      }
+      // Dynamic uniform buffer offsets are supplied in binding-number order.
+      const moved = new Map(entries)
+      const keys = [...entries.keys()].sort((a, b) => a - b)
+      keys.slice(0, count ?? offsets.length).forEach((key, j) => {
+        const r = entries.get(key)
+        moved.set(key, { buffer: r.buffer, offset: r.offset + offsets[start + j] })
+      })
+      state(pass).bound[index] = moved
+    })
+    for (const name of ['draw', 'drawIndexed']) observe(proto, name, (pass, _, count, instances = 1) => {
+      if (!count || !instances) return
+      const { encoder, pipeline, bound } = state(pass)
+      if (!berth) list(encoder).push(pipeline)
+      else if (pipeline) list(encoder).push({ pipeline, bound: bound.slice() })
+    })
+  }
+  observe(GPURenderPassEncoder.prototype, 'executeBundles', (pass, _, bundles) => {
+    for (const bundle of bundles) for (const entry of commands.get(bundle) ?? []) list(state(pass).encoder).push(entry)
+  })
+  for (const proto of [GPUCommandEncoder.prototype, GPURenderBundleEncoder.prototype])
+    observe(proto, 'finish', (encoder, result) => commands.set(result, list(encoder)))
+  observe(GPUQueue.prototype, 'submit', (_, __, submitted) => {
+    for (const cmd of submitted) for (const item of commands.get(cmd) ?? []) {
+      if (!berth) {
+        const stats = window.portDraws
+        stats.issued++
+        if (item) stats[item]++
+      } else if (window.berthProbe.started) {
+        const values = {}
+        for (const block of item.pipeline) {
+          const ref = item.bound[block.group]?.get(block.binding)
+          const data = ref && bytes.get(ref.buffer)
+          if (!data) continue
+          for (const { key, offset, size } of block.fields) {
+            const at = ref.offset + offset * 4
+            if (at + size * 4 <= data.byteLength) values[key] = new Float32Array(data.buffer, at, size)
+          }
+        }
+        window.berthDraw(values)
+      }
+    }
+  })
+}
