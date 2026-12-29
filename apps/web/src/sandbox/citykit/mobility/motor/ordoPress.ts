@@ -1,0 +1,246 @@
+import type { V } from '../../../vessel/geometry'
+import { type Car, iron, seal, sides } from '../../../urban/fleet/schedule'
+import { metal } from '../../../port/metalwork'
+import { type Frame, rib } from './monocoque'
+import { press } from './pressingDie'
+import { black, obsidian, rubber, panel } from './die'
+
+const alloy=metal.satin(0x746e64),nickel=metal.turned(0xb6ab97)
+const clamp=(v:number)=>Math.max(0,Math.min(1,v))
+
+// One transverse index for the whole lid and the upper bumper edge.
+// Keep the actual cut and both folded shoulders even at middle range.
+// The last four stations turn back under the standing wheelhouse.
+const near=[0,.09,.148,.184,.247,.371,.459,.544,.581,.611,.667,.696,.733,.775,
+  .792,.811,.815,.82,.825,.833,.861,.887,.913,.932,.945,.956,.968,.979,.988,.995,1]
+const mid=[0,.148,.184,.371,.544,.581,.611,.667,.696,.775,.811,.82,.825,.861,.887,.913,.945,.968,.979,.988,1]
+const far=[0,.148,.184,.371,.544,.611,.696,.811,.861,.913,.956,.979,.988,1]
+const stations=(b:Car)=>b.fine?near:b.mid?mid:far
+const join=(w:number,h:number,u:number)=>h+w*(1-u*u)*(.97+.08*u*u)
+const lip=(u:number,formed:boolean):V=>[
+  .864*u+(formed?.055:.052)*clamp((u-.825)/.175)**1.55,
+  .81-(formed?.028:.03)*u*u,2.412-.234*u**12,
+]
+// Keep the two longitudinal shut lines straight in plan even where
+// the rail narrows over the leading edge of the arch. The outboard
+// steel takes the change in width. Both dies share a 4.3 mm gap.
+const gap=.864*.005
+function shutIndex(u:number,z:number,w:number) {
+  const k=clamp((z-1.385)/1)
+  const seam=.665+(.864*.82-.665)*k
+  if(u<=.82)return u/.82*seam
+  if(u<=.825)return seam+gap*(u-.82)/.005
+  return seam+gap+(w-seam-gap)*(u-.825)/.175
+}
+
+function mirror(row:V[]) {
+  return [...row.slice(1).reverse().map(([x,y,z]):V=>[-x,y,z]),...row]
+}
+
+// A single gently crowned press closes the whole foredeck. Its outside
+// rail shares the sampled points of the wheel arch, not a straight chord
+// across them. A 4 mm shut and its captive gasket divide bonnet and wing.
+export function frontLid(b:Car,f:Frame){
+  const {mid,fine}=b
+  const cuts=stations(b),n=fine?32:mid?16:10
+  const ribs=[f.front]
+  for(let i=0;i<=n;i++){
+    const z=b.axles[1]-(f.arch+f.welt)*Math.cos(Math.PI*i/n)
+    if(z>f.front)ribs.push(z)
+  }
+  for(const [z] of f.ribs)if(z>ribs.at(-1)!+.0001)ribs.push(z)
+  const slot=(u:number)=>!mid?0:u===.82?.0031:u===.815?.0019:0
+  const rows=ribs.map(z=>{
+    const [,,,,,w,y]=rib(f,z)
+    const fwd=clamp((z-f.front)/.143)
+    const peak=.017+.009*fwd+.004*clamp((z-1.98)/.195)
+    return cuts.map((u):V=>{
+      const x=shutIndex(u,z,w)
+      return [x,join(peak,y,x/w)-slot(u),z]
+    })
+  })
+  const start=rows.at(-1)!
+  // Turn the leading edge around the wheel in plan. The shut closes
+  // ahead of the bonnet stop. No separate stacked shoulder flares.
+  for(const v of fine?[.235,.473,.675,.821,.929,1]:mid?[.427,.781,1]:[.63,1]){
+    rows.push(start.map(([x,y,z],i):V=>{
+      const u=cuts[i],a=lip(u,mid)
+      return [x+(a[0]-x)*v,y+(a[1]-y)*v+v*(1-v)*(.017-.017*u**5),z+(a[2]-z)*v]
+    }))
+  }
+  // The return sits behind the washer blade, under the glass bond.
+  rows.unshift(rows[0].map(([x,y,z]):V=>[x,y-.042,z-.012]))
+  const body=rows.map(mirror),half=cuts.length-1,j=cuts.indexOf(.82)
+  if(!mid){press(b,b.ink,body,1);return}
+  press(b,b.ink,body,1,0,half-j-1)
+  press(b,seal,body,1,half-j-1,half-j)
+  press(b,b.ink,body,1,half-j,half+j)
+  press(b,seal,body,1,half+j,half+j+1)
+  press(b,b.ink,body,1,half+j+1,2*half)
+  rainTray(b)
+}
+
+// The rain tray is drawn into the base of the screen. The ends hem
+// under the painted sheet. A pair of squat washer jets and exchange
+// ribs sit on the tray, within 11 mm of the surrounding steel.
+function rainTray(b:Car){
+  const {t,fine}=b
+  const ink=metal.carbon(0x292f31)
+  const n=fine?17:7
+  for(const q of sides){
+    const carline=(x:number,z:number,h:number):V=>[
+      x*q,join(.017+.009*(z-1.385)/.143,.944+.003*(z-1.385)/.105,x/.837)+h,z,
+    ]
+    const limit=.537
+    const jaw=(x:number,k:number)=>{
+      const p=(z:number,h:number)=>carline(x,1.386+k*z,h)
+      return [p(.004,-.005),p(.012,.003),p(.045,.003),p(.055,.001),p(.061,-.006)]
+    }
+    const ribs=[jaw(.033,.3),jaw(.064,.9)]
+    for(let i=0;i<n;i++)ribs.push(jaw(.077+.406*i/(n-1),1))
+    ribs.push(jaw(.512,.91),jaw(limit,.35))
+    press(b,ink,ribs,-q,0,1)
+    press(b,seal,ribs,-q,1,3)
+    press(b,black,ribs,-q,3,4)
+    for(const row of [ribs[0],ribs.at(-1)!])t.face(row,ink,[q*(row[0][0]*q<.04?-1:1),0,0])
+    if(!fine)continue
+    for(let j=0;j<n;j++){
+      const x=.083+.37*j/(n-1)
+      t.beam(ink,carline(x,1.397,.003),carline(x+.008,1.433,.004),.006,.009)
+    }
+    t.box(iron,carline(.481,1.41,.005),[.044,.011,.03],.0027)
+    t.pipe(alloy,carline(.481,1.402,.006),carline(.481,1.393,.008),.0043,10)
+  }
+}
+
+
+// Each transverse sweep goes from the skid shoe up to the bonnet.
+// The condenser and wheel air passages are formed INTO the pressing.
+// The lamp rail stays on one datum through the entire front elevation.
+export function impactBar(b:Car){
+  const cuts=stations(b)
+  const half=cuts.map((u)=>{
+    const turn=clamp((u-.949)/.051),out=clamp((u-.775)/.225)
+    const set=.012*u*u+.196*u**17+.071*turn*turn
+    const x=.966*u
+    const p=(h:number,d:number,k=0):V=>{
+      const trim=.168-.067*clamp((h-.382)/.316)
+      return [x-turn**5*trim-k*u,h,b.nose-set-d*(1-.834*turn)]
+    }
+    const rise=.018*u*u
+    const core=1-clamp((u-.544)/.067)
+    const air=clamp((u-.667)/.029)*clamp((.861-u)/.05)
+    const well=.118*core+.077*air
+    const lamp=clamp((u-.148)/.036)
+    const top=lip(u,b.mid)
+    const bend=(k:number,y:number):V=>[top[0]+k*(x-.107*turn**5-top[0]),y,top[2]+k*(b.nose-set-.015-top[2])]
+    return [
+      p(.277+rise,.345,.153),
+      p(.216+rise,.116,.062),
+      p(.21+rise,.047,.041),
+      p(.224+rise,.026,.034),
+      p(.252+rise,.023,.031),
+      p(.267+rise,.028,.028),
+      p(.276+rise,.049,.026),
+      p(.291+rise,.045,.022),
+      p(.314+rise,.033,.018),
+      p(.326+rise,.047+.529*well,.017),
+      p(.341+rise,.048+well,.016),
+      p(.436+rise,.045+well,.013),
+      p(.457+rise,.042+.616*well,.011),
+      p(.471+rise,.028,.008),
+      p(.493+rise,.022,.007),
+      p(.505+.009*out,.026,.006),
+      p(.522,.037,.006),
+      p(.538,.026+.058*lamp,.005),
+      p(.685,.025+.059*lamp,.001),
+      p(.705,.034+.022*lamp),
+      p(.721,.023),
+      p(.735,.016),
+      bend(.968,.753),
+      bend(.796,.771),
+      bend(.481,.788-.013*u*u),
+      top,
+    ]
+  })
+  const whole=[...half.slice(1).reverse().map(row=>row.map(([x,y,z]):V=>[-x,y,z])),...half]
+  const order=b.mid?null:[0,2,4,7,8,10,11,13,15,17,18,20,22,24,25]
+  const shell=order?whole.map(q=>order.map(i=>q[i])):whole
+  const bar=(m:typeof panel,a:number,c:number)=>press(b,m,shell,1,a,c)
+  const openings=(start:number,end:number)=>{
+    const d=cuts.length-1
+    const c=cuts.indexOf(b.mid?.581:.544),l=cuts.indexOf(b.mid?.667:.611),r=cuts.indexOf(.861)
+    press(b,seal,shell.slice(d-c,d+c+1),1,start,end)
+    for(const s of sides){
+      const skin=(m:typeof panel,x:number,z:number)=>press(b,m,shell.slice(d+(s<0?-z:x),d+(s<0?-x:z)+1),1,start,end)
+      skin(b.ink,c,l)
+      skin(black,l,r)
+      skin(b.ink,r,d)
+    }
+  }
+  if(!b.mid){
+    bar(rubber,0,2)
+    bar(b.ink,2,4)
+    openings(4,7)
+    bar(b.ink,7,9)
+    bar(black,9,11)
+    bar(b.ink,11,14)
+  }else{
+    bar(rubber,0,3)
+    bar(alloy,3,4)
+    bar(black,4,6)
+    bar(b.ink,6,8)
+    openings(8,13)
+    bar(b.ink,13,16)
+    bar(black,16,19)
+    bar(seal,19,20)
+    bar(b.ink,20,25)
+  }
+  condenser(b)
+}
+
+// Reinforced blades sit behind the impact beam. Ice closes more of
+// the grille in winter, while Copper has a tighter stone screen.
+function condenser(b:Car){
+  const {t,mid,fine}=b
+  const ice=b.theme==='ice',dust=b.theme==='badlands'
+  const n=!mid?2:ice?2:dust?5:3
+  const at=(x:number,y:number,d:number):V=>[x,y,b.nose-d]
+  for(let j=0;j<n;j++){
+    const y=.334+.125*(j+.5)/n,h=!mid?.012:ice?.018:dust?.005:.009
+    const row=[-.524,-.351,0,.351,.524].map(x=>{
+      const d=.071+.063*x*x
+      return [at(x,y-h,.171),at(x,y-h,d+.016),at(x,y-h+.003,d),
+        at(x,y+h,d-.003),at(x,y+h+.001,d+.016),at(x,y+h,.17)]
+    })
+    press(b,black,row,1,0,2)
+    press(b,mid?alloy:panel,row,1,2,3)
+    press(b,iron,row,1,3,5)
+  }
+  if(!mid)return
+  for(const q of sides){
+    const p=(x:number,y:number,d:number)=>at(x*q,y,d)
+    t.box(iron,p(.388,.395,.124),[.014,.146,.106])
+    const fin=[.703,.739,.769]
+    for(const x of fin){
+      const v=(x-.703)*.58
+      const section=(y:number)=>[p(x-.021,y,.137+v),p(x-.004,y,.072+v),
+        p(x+.004,y,.068+v),p(x+.008,y,.076+v),p(x+.019,y,.144+v)]
+      const rows=[section(.336),section(.459)]
+      press(b,obsidian,rows,-q,0,1)
+      press(b,x===fin[0]?alloy:panel,rows,-q,1,3)
+      press(b,iron,rows,-q,3,4)
+    }
+    if(!fine)continue
+    for(const [x,d] of [[.616,.011],[.85,.031]]){
+      t.pipe(iron,p(x,.49,d+.039),p(x,.49,d+.012),.011,12)
+      t.pipe(nickel,p(x,.49,d+.016),p(x,.49,d+.01),.007,8)
+    }
+    for(let i=0;i<(dust?13:7);i++){
+      const x=.033+i*(dust?.039:.071)
+      if(Math.abs(x-.388)<.013)continue
+      t.box(panel,p(x,.393,.151),[.006,.124,.041])
+    }
+    t.beam(black,p(.109,.231,.066),p(.176,.225,.211),.021,.07)
+  }
+}
