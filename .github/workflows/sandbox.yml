@@ -1,4 +1,4 @@
-name: Capital kerbbaypans study
+name: Capital kerbpigments study
 on:
   workflow_dispatch:
 permissions:
@@ -48,28 +48,28 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: keelFit
+      - name: pigmentField
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/keelFit.mjs 2>&1 | tee keelFit.txt
-      - name: sole
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pigmentField.mjs 2>&1 | tee pigmentField.txt
+      - name: registrationRange
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sole.mjs 2>&1 | tee sole.txt
-      - name: soleSight
+          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/registrationRange.mjs 2>&1 | tee lacquer.txt
+      - name: stripLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/soleSight.mjs 2>&1 | tee soleSight.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee stripLight.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbbaypans-${{ matrix.mission }}
+          name: kerbpigments-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

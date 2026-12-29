@@ -484,7 +484,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // A registered car can be parked. The running lights, dash and
     // saloon are switched off, the same lenses still reflect street light.
     if(motorLights.x>2.5 && motorLights.y<0. &&
-      (fitted.z==70. || (vDiffuseUV.y< -11.99 && vDiffuseUV.y> -23.5) ||
+      (stock==70 || (vDiffuseUV.y< -11.99 && vDiffuseUV.y> -23.5) ||
        (vDiffuseUV.y< -3.32 && vDiffuseUV.y> -3.45)))glow=vec3(0.);
   #endif
   ${kind === 'metal' ? fixtureSurface : ''}
@@ -493,10 +493,13 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
   // Even worn black paint returns a few percent. Keep its hue.
   float minimumPaint=.025;
   #if defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(DIFFUSE)
+    // Use the decoded material id. Even equal per-vertex ids become
+    // fractional after perspective interpolation, making a black sill
+    // alternate between the paint and rubber limits in a single draw.
     // Only deep, non-rotating seals and castings. Keep the fleet's tyre
     // and service optics, including lights in the same drawing, unchanged.
     if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&
-      (fitted.z==67.||fitted.z==68.||fitted.z==73.))minimumPaint=.0055;
+      (stock==67||stock==68||stock==73))minimumPaint=.0055;
     // Black carbon restores the distinction between the rubbed shoulder
     // and mould land. The unmarked sidewall is darker than painted stock.
     if(motorLights.y<0.&&vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.&&
