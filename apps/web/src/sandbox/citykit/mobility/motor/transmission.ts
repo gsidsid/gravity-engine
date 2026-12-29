@@ -1,3 +1,5 @@
+import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -63,12 +65,14 @@ void main() {
 
 export const throughFragment = String.raw`
 precision highp float;
+uniform mat4 view;
 varying vec3 look, facing;
+uniform vec3 sun;
 varying vec2 pane;
 void main() {
   float d = max(.001, length(look));
   vec3 v = look / d, n = normalize(facing);
-  float front = dot(n, v);
+  float front = clamp(dot(n, v),0.,1.);
   vec2 q = vec2(abs(pane.x)-2., pane.y);
   vec2 size = clamp(fwidth(q),vec2(.0001),vec2(.25));
   // Only the near leaf is drawn. The far leaf's loss is included
@@ -85,8 +89,21 @@ void main() {
   float transmission = exp2(-(side?1.47:1.13)*path);
   transmission *= (1.-fresnel)*(1.-fresnel);
   transmission *= 1.-.31*header-.36*bond;
-  vec3 ink = mix(vec3(.055,.077,.086),vec3(.039,.046,.049),bond);
-  ink += vec3(.088,.116,.119)*fresnel;
+  // Reconstruct the outgoing direction in the same frame as the scene
+  // sun. The pigment follows the light outside rather than turning a
+  // dark street bright blue. At grazing angles show the upper horizon.
+  vec3 r = reflect(-v,n) * mat3(view);
+  float altitude = r.y - (side?.051:.113) * ((q.y-.5)*1.6+.334*abs(2.*q.x-1.));
+  float daylight = smoothstep(-.109,.183,sun.y);
+  float sky = smoothstep(-.09,.41,altitude);
+  float glint = max(0., dot(r,sun));
+  float scatter = .78 * pow(glint,112.) + .19 * pow(glint,13.);
+  float edge = exp(-168.*altitude*altitude);
+  vec3 pigment = mix(vec3(.034,.046,.049),vec3(.019,.027,.031),bond);
+  vec3 field = mix(vec3(.076,.068,.066),vec3(.259,.329,.405),sky);
+  field += vec3(1.,.91,.77) * (scatter + .091*edge);
+  vec3 ink = pigment * (.43+.57*daylight) +
+    mix(vec3(.022,.031,.047),field,daylight)*(.184+.73*fresnel);
   gl_FragColor = vec4(ink,1.-clamp(transmission,.018,.56));
 }
 `
@@ -96,12 +113,10 @@ export function trafficFilm(root: TransformNode) {
   const mesh = new Mesh('Urban • through light',scene)
   const coat = new ShaderMaterial('Urban • laminated side glass',scene,
     { vertexSource: throughVertex, fragmentSource: throughFragment },
-    { attributes: ['position','normal','uv'], uniforms: ['world','view','projection'],
+    { attributes: ['position','normal','uv'], uniforms: ['world','view','projection','sun'],
       needAlphaBlending: true })
-  // Babylon can keep the effect on the submesh. Readiness follows a
-  // successful bind, independently of how materials store their effects.
-  let bound = false
-  coat.onBindObservable.add(() => { bound = true })
+  const sun = new Vector3(0,1,0)
+  coat.setVector3('sun',sun)
   coat.disableDepthWrite = true
   coat.backFaceCulling = false
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
@@ -127,6 +142,12 @@ export function trafficFilm(root: TransformNode) {
     mesh.setVerticesData('uv',t,true)
     mesh.setIndices(Array.from({ length: size }, (_,i)=>i))
   }
+  // Compile while the first vehicle meshes are still being prepared.
+  // The renderer stores this effect on the actual indexed submesh. On
+  // growth or context loss use the closed, tinted path until it is ready.
+  grow(3)
+  const ready = () => coat.isReady(mesh,false,mesh.subMeshes[0])
+  ready()
   // The parked and moving models supply their final pitched, banked
   // transform. No independent clock, camera culling or road sampling.
   function place(sheet: Float32Array | undefined, m: Float32Array, k: number, r2: number) {
@@ -144,11 +165,13 @@ export function trafficFilm(root: TransformNode) {
     }
     // Keep the original opaque optical path through shader warm-up and
     // context recovery. A failed material must never open a clear hole.
-    return bound && mesh.isReady() ? 1 : 0
+    return ready() ? 1 : 0
   }
   function commit() {
     mesh.isVisible = count > 0
     if (count) {
+      const d = (scene.getLightByName('Sun') as DirectionalLight | null)?.direction
+      if (d) sun.copyFrom(d).normalize().scaleInPlace(-1)
       mesh.updateVerticesData('position',position)
       mesh.updateVerticesData('normal',normal)
       mesh.updateVerticesData('uv',uv)

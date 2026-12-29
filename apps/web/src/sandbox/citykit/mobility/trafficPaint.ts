@@ -237,12 +237,26 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
   // The production clear coat is registered on the bare panel. Preserve
   // its measured gloss while applying normal yard film and washing.
   bool topcoat=stock==69&&lacquer.x>9.5&&lacquer.x<17.5&&abs(lacquer.x-16.)>.5;
-  if(topcoat)target=lacquer.y;
+  bool demonstration=false;
+  #ifdef DEALER_FLOOR
+    demonstration=motorLights.x>3.5&&motorLights.y<0.;
+  #endif
+  if(topcoat){
+    // The measured die includes the pigmented base. Resolve the much
+    // smoother air/varnish interface across clean close panels only.
+    // A municipal body keeps its powder coat. Show cars use the calibrated
+    // gallery response and a vehicle rolling into the distance converges
+    // to its original (filtered) scatter width.
+    target=lacquer.y;
+    if(saloon&&!demonstration)target*=1.-.275*clean*read;
+  }
   float cover=clamp(film*1.85,0.,.84);
   float wash=0.;
   if(read>0.)wash=read*(lumenPick(uv*vec2(2.16,4.71)+slot)-.5);
   target+=.061*wash+specularAge-damp*.33*clean;
-  rough=clamp(mix(target,rough,.12+.56*cover),.181,.795);
+  float clearFilm=topcoat&&saloon&&!demonstration?clean*read:0.;
+  rough=clamp(mix(target,rough,(.12-.063*clearFilm)+.56*cover),
+    .181-.041*clearFilm,.795);
   metal=mix(metal,(saloon&&enamel?.046:.006)*clean,.94);
   float low=1.-smoothstep(.18,.64,p.y);
   colour*=1.-.113*low-.069*cover+.104*wash;
@@ -256,7 +270,15 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     float flow=clamp(.61*w.y+.29*w.x+.1*exposed,0.,1.);
     vec3 pigment=mix(vec3(.87,.86,.87),vec3(1.053,1.073,1.081),flow);
     colour*=mix(vec3(1.),pigment,clean*read);
-    metal=mix(metal,.073+.026*flow,clean);
+    // Flake alignment rolls from the hood to the flanks. A drip cuts
+    // the reflection but never has a bright specular edge on the tread.
+    metal=mix(metal,.073+.026*flow+clearFilm*(.072+.037*flow),clean);
+    float fall=clearFilm*(1.-flow);
+    colour*=1.-.154*fall;
+    if(grain>.0&&clearFilm>.0){
+      float pearl=lumenPick(uv*vec2(227.,143.)+unit)-.5;
+      colour*=1.+.046*pearl*grain*clearFilm;
+    }
   }
   if(read>0.){
     float topBend=saloon?.038:.017;
@@ -354,10 +376,14 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
       float tray=roadRule(q.x,.219,aa)*roadRule(q.y,.084,aa);
       float stamp=roadRule(q.x,.202,aa)*roadRule(q.y,.058,aa);
       vec3 plate=mix(dark,vec3(.477,.467,.389),stamp);
-      if(px<.014&&stamp>0.){
-        float glyph=roadDie(vec2(q.x+.03,q.y),int(floor(unit*.1)),aa);
-        glyph=max(glyph,roadDie(vec2(q.x-.03,q.y),int(mod(unit,10.)),aa));
-        plate=mix(plate,dark,glyph*(1.-smoothstep(.004,.014,px)));
+      if(px<.021&&stamp>0.){
+        // Keep the negative spaces of the number die at street distance.
+        // Up close, the same 7.6 mm metal strokes carry the photograph.
+        float magnify=1.+.158*smoothstep(.004,.011,px);
+        float pixelDie=aa/magnify;
+        float glyph=roadDie(vec2(q.x+.03,q.y)/magnify,int(floor(unit*.1)),pixelDie);
+        glyph=max(glyph,roadDie(vec2(q.x-.03,q.y)/magnify,int(mod(unit,10.)),pixelDie));
+        plate=mix(plate,dark,glyph*(1.-smoothstep(.009,.021,px)));
       }
       panel=mix(panel,plate,tray*tail*(1.-smoothstep(.031,.058,px)));
     }
@@ -391,16 +417,23 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
   float stripe=running*smoothstep(.44,.873,drops)*(.25+.75*seam);
   float saltLine=roadRule(p.y-.374-.08*(seam-.5),.027,aa)*running;
   float wash=low*(.31+.33*seam+.27*flecks)+.19*tail+.12*max(n.y,0.)*seam;
-  float roadFilm=clamp(dirt*(wash+.21*stripe+.58*fan),0.,.62);
+  // Coalesced spray follows the trailing edge of the actual wheel.
+  // Stretch the drainage down the doors, break the drying tide mark
+  // once per panel and lose individual specks before they shimmer.
+  float hood=1.-smoothstep(.48,.98,p.y);
+  float tide=hood*running*(.11+.89*fan);
+  float grit=readable*tide*(.19+.34*stripe+.71*flecks);
+  float roadFilm=clamp(dirt*(wash+.21*stripe+.58*fan+grit),0.,.62);
   vec3 deposit=yard==0?vec3(.054,.053,.043):yard==1?vec3(.159,.163,.162):vec3(.161,.089,.046);
   if(yard==1){
     roadFilm*=.64;
     roadFilm+=.17*duty*readable*saltLine*(flecks+.36*drops);
   }
-  if(yard==2)roadFilm+=dirt*.096*max(0.,n.y)*(.66+drops);
+  if(yard==2)roadFilm+=dirt*(.096*max(0.,n.y)*(.66+drops)+
+    low*(.32*saltLine+.21*seam)*running*readable);
   if(yard==0)roadFilm+=dirt*.24*stripe*low;
   // Keep the black gasket black and the edge of a turned lip legible.
-  roadFilm*=painted?1.:.54;
+  roadFilm=clamp(roadFilm,0.,.78)*(painted?1.:.54);
   colour=mix(colour,deposit,roadFilm);
   rough=mix(rough,yard==0?.631:.872,roadFilm);
   metal*=1.-.71*roadFilm;

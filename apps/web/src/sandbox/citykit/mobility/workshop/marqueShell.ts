@@ -27,6 +27,9 @@ export function badgeHeight(id:number,s:number){
 }
 export function mounting(b:Car,id:number){
   for(const s of sides){
+    // The Vesper carries its front emblem directly on the stamped
+    // bridge between the two headlights. Keep the rear latch carrier.
+    if(id===10&&s>0)continue
     const y=badgeHeight(id,s),axis=end(s)
     const surround=id===12?flint:b.ink
     const wide=id===10?.377:id===11?.359:.388
