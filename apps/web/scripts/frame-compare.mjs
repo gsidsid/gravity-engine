@@ -48,19 +48,21 @@ function recording({ role, root, report }, id) {
   const file = realpathSync(join(root, row.artifact))
   assert(file.startsWith(root + sep), 'Recording outside report directory')
   const raw = readFileSync(file)
-  const d = JSON.parse(raw)
-  const result = measurement(row.job, d, true)
+  const source = JSON.parse(raw), live = !!row.job.cameras
+  const result = measurement(row.job, source, true)
   assert(!result.errors.length, role + ' ' + result.errors.join(', '))
+  const d = live ? source.results[0].camera : source
+  if (live) assert(/^[-\w]+$/.test(d.directory) && d.directory === source.results[0].key + '-camera', 'Wrong camera directory')
   assert(row.route && row.route === result.route && same(row.plates, result.plates), role + ' stale report')
-  assert(report.builds.motion && d.done && d.origin && d.start.world && d.start.seed != null, role + ' incomplete flight')
+  assert(report.builds[row.job.kind] && d.done && (live || (d.origin && d.start.world && d.start.seed != null)), role + ' incomplete flight')
   const frames = d.frames.filter(f => f.at >= 0)
-  assert(frames.every((f, i) => f.at === i && d.frames[f.frame] === f && f.sim === d.path[i].seconds &&
+  assert(frames.every((f, i) => f.at === i && d.frames[f.frame] === f && (live || f.sim === d.path[i].seconds) &&
     !f.imageMissing && [f.mean, f.detail, f.hard].every(Number.isFinite)), role + ' missing frame or preview')
   const plates = new Map()
   for (const p of d.plates) {
     assert(p.name === 'waypoint-' + p.at + '.png' && frames[p.at]?.frame === p.frame && !plates.has(p.at),
       role + ' incorrect plate reference')
-    plates.set(p.at, join(dirname(file), p.name))
+    plates.set(p.at, join(dirname(file), live ? d.directory : '', p.name))
   }
   const { load, ...host } = result.host
   const { world, seed, place, stand, ship, time, position, weather, air, radiance, haze } = d.start
@@ -76,7 +78,7 @@ function poseError(frames) {
   for (const [key, length] of Object.entries(vectors))
     if (first[key]?.length !== length || !first[key].every(Number.isFinite)) return 'missing ' + key
   for (const key of numbers) if (!Number.isFinite(first[key])) return 'missing ' + key
-  for (const key of [...numbers, ...Object.keys(vectors), 'focus', 'cloud', 'band'])
+  for (const key of [...numbers, ...Object.keys(vectors), 'focus', 'cloud', 'band', 'controller', 'jitter'])
     if (frames.some(f => !same(first[key], f[key]))) return 'different ' + key
 }
 
@@ -133,10 +135,10 @@ async function inspect(runs, id, output, row) {
   const [base] = inputs
   assert(inputs.every(Boolean), 'Missing job result')
   assert(inputs.every(r => r.job.id === id && same(r.job, base.job)), 'Different case or requested camera')
-  assert(base.job.kind === 'motion', 'Live screenshots lack per-image pose and simulation time')
+  assert(base.job.kind === 'motion' || base.job.cameras, 'Live screenshots lack per-image pose and simulation time')
   const { camera, zoom, speed, width, height } = base.job
   row.flight = { camera, zoom, speed, width, height, route: base.route }
-  if (runs[2]) assert(runs[2].report.builds.motion === runs[0].report.builds.motion, 'Repeat uses a different build')
+  if (runs[2]) assert(runs[2].report.builds[base.job.kind] === runs[0].report.builds[base.job.kind], 'Repeat uses a different build')
   const records = runs.map(run => recording(run, id))
   const [first] = records
   assert(new Set(records.map(r => r.digest)).size === runs.length, 'Duplicate recording')
@@ -180,7 +182,8 @@ async function inspect(runs, id, output, row) {
       }
       images.diff = output.prefix + '-' + at + '-diff.png'
       await sharp(diff, { raw: { width, height, channels: 3 } }).png().toFile(join(output.out, images.diff))
-      row.plates.push({ at, sim, level, distance, fov, metrics, flags, images })
+      const action = first.scene.params.legs?.[frames[0].zoomLeg]?.name
+      row.plates.push({ at, action, sim, level, distance, fov, metrics, flags, images })
       previousPlate = rgb
     } catch (e) {
       row.excluded.push({ at, error: e.message })
@@ -217,9 +220,9 @@ Preview thresholds <code>${JSON.stringify(preview)}</code>. See comparison.json 
     }
     parts.push(`<hr><details><summary><b>${escape(row.id)} · ${row.status}</b> · ${row.plates.length}/${row.expected ?? '–'} images ·
 ${row.excluded.length} exclusions · ${row.changes.length} preview changes</summary><p>${notes.map(escape).join('<br>')}</p>`)
-    for (const { at, level, distance, flags, metrics, images } of row.plates) {
+    for (const { at, action, level, distance, flags, metrics, images } of row.plates) {
       const { x, y, meanAbsolute } = metrics.candidate.worstTile
-      parts.push(`<p>Waypoint ${at} · zoom ${level.toFixed(2)} · ${distance.toFixed(1)} m · worst tile (${x}, ${y}) mean ${meanAbsolute.toFixed(2)}
+      parts.push(`<p>Waypoint ${at} ${escape(action ?? '')} · zoom ${level.toFixed(2)} · ${distance.toFixed(1)} m · worst tile (${x}, ${y}) mean ${meanAbsolute.toFixed(2)}
  · ${flags.join(', ')}</p><article>`)
       for (const [label, file] of Object.entries(images))
         parts.push(`<a href="${file}">${label}<img loading="lazy" alt="${label}" src="${file}"></a>`)

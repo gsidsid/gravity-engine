@@ -1,6 +1,7 @@
 // From apps/web, reuse dist and a separate renderer-fixture.mjs build.
 // node scripts/frame-suite.mjs --fixture /tmp/fixture --out /tmp/trial --only low-forest,live-dustport
 // Add --resume after interruption. Use a fresh --out for --visual or a changed build.
+// --visual --cameras records real camera controls on live cases using --fixture.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, hash } from 'node:crypto'
@@ -9,12 +10,23 @@ import { availableParallelism, cpus, hostname, platform, totalmem } from 'node:o
 import { join, relative } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { frameCases, uiCoverage } from './frame-cases.mjs'
+import { cameraProof } from './flight-camera.mjs'
 import { routeRate, zoomEvidence, zoomPlan } from './renderer-webgpu.mjs'
 
 const digest = data => hash('sha256', JSON.stringify(data))
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const positive = n => Number.isFinite(n) && n > 0
 const complete = row => ['measured', 'degraded', 'captured'].includes(row?.status)
+
+function pictureSizes(job, frames) {
+  const sizes = {}
+  for (const f of frames) {
+    assert(f.outputWidth === job.width && f.output === job.height, 'Output changed during flight')
+    const size = f.width + 'x' + f.internalHeight
+    sizes[size] = (sizes[size] ?? 0) + 1
+  }
+  return sizes
+}
 
 function motion(job, d, row, visual) {
   const { frames, params, path, summary, submissions } = d
@@ -50,12 +62,7 @@ function motion(job, d, row, visual) {
   for (const [i, z] of row.zoom.entries()) {
     if (z.reachedAt == null) row.warnings.push('zoom ' + (i + 1) + ' ' + z.name + (z.skipped ? ' skipped' : ' interrupted'))
   }
-  row.sizes = {}
-  for (const f of moving) {
-    assert(f.outputWidth === job.width && f.output === job.height, 'Output changed during flight')
-    const size = f.width + 'x' + f.internalHeight
-    row.sizes[size] = (row.sizes[size] ?? 0) + 1
-  }
+  row.sizes = pictureSizes(job, moving)
 }
 
 function live(job, r, row, visual) {
@@ -65,7 +72,12 @@ function live(job, r, row, visual) {
   row.reload = r.reload
   row.route = digest([r.start.stand, r.start.seed])
   if (visual) {
-    assert(r.pictures?.settled && r.pictures.yaw7 && !r.sample, 'Incomplete picture sweep')
+    assert(r.pictures?.settled && (job.cameras || r.pictures.yaw7) && !r.sample, 'Incomplete picture sweep')
+    if (job.cameras) {
+      row.plates = cameraProof(job, r.camera)
+      row.warnings.push(...new Set(r.camera.faults.flatMap(f => f.reasons)))
+      row.sizes = pictureSizes(job, r.camera.frames)
+    }
     row.pictures = r.pictures
     return
   }
@@ -173,9 +185,12 @@ export async function runSuite(options, invoke = execute) {
   const timeout = Number(options.timeout ?? 420), shard = Number(options.shard ?? 0), shards = Number(options.shards ?? 1)
   assert(out && Number.isInteger(timeout) && timeout > 0 && timeout <= 86400, 'Set --out and a timeout in seconds')
   const ids = only?.split(',')
-  const jobs = frameCases({ visual, suite, shard, shards }).filter(job => !ids || ids.includes(job.id))
+  assert(!options.cameras || (visual && options.fixture), 'Use --cameras with --visual and --fixture')
+  const jobs = frameCases({ visual, suite, shard, shards })
+    .filter(job => (!ids || ids.includes(job.id)) && (!options.cameras || job.kind === 'live'))
+    .map(job => options.cameras ? { ...job, cameras: true, args: job.args.map(arg => arg === '--inspect' ? '--cameras' : arg) } : job)
   assert(jobs.length && (!ids || jobs.length === ids.length), 'Empty selection or unknown, duplicate or off-shard --only id')
-  const dirs = { motion: options.fixture, live: options.dist ?? 'dist' }
+  const dirs = { motion: options.fixture, live: options.cameras ? options.fixture : options.dist ?? 'dist' }
   const builds = {}
   for (const { kind } of jobs) builds[kind] ??= fingerprint(dirs[kind])
   const cpu = cpus()
@@ -228,7 +243,7 @@ export async function runSuite(options, invoke = execute) {
 if (import.meta.main) {
   const s = { type: 'string' }, flag = { type: 'boolean' }
   const { values } = parseArgs({ options: { out: s, dist: s, fixture: s, only: s, suite: s, shard: s,
-    shards: s, timeout: s, resume: flag, visual: flag, baseline: s } })
+    shards: s, timeout: s, resume: flag, visual: flag, cameras: flag, baseline: s } })
   const report = await runSuite(values)
   if (Object.values(report.results).some(r => !complete(r))) process.exitCode = 1
 }

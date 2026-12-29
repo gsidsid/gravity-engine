@@ -1,6 +1,7 @@
 // Run from apps/web against a production build. One fresh context per flight.
 // Time the WebGPU submissions that target the game canvas. Keep RAF as a separate diagnostic.
 import { webGPUArgs } from './gpu-observer.mjs'
+import { cameraFilm } from './flight-camera.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { parseArgs } from 'node:util'
@@ -13,8 +14,9 @@ import sharp from 'sharp'
 
 const s = { type: 'string' }, flag = { type: 'boolean' }
 const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: {
-  dist:s, out:s, compare:s, width:s, height:s, frames:s, rounds:s, ms:s, warm:s, capture:flag, inspect:flag, reload:flag,
+  dist:s, out:s, compare:s, width:s, height:s, frames:s, rounds:s, ms:s, warm:s, capture:flag, inspect:flag, reload:flag, cameras:flag,
 } })
+assert(!opt.cameras || (opt.capture && !opt.inspect && !opt.reload), 'Use --cameras with --capture and a renderer fixture')
 const width = Number(opt.width ?? 1920), height = Number(opt.height ?? 1080)
 const rounds = Number(opt.rounds ?? 1), duration = Number(opt.ms ?? 5000), warm = Number(opt.warm ?? 2100)
 for (const v of [width,height,rounds,duration,warm]) assert(Number.isInteger(v) && v>0)
@@ -191,6 +193,7 @@ async function run(build, flight, round) {
     assert.equal(result.start.mission,flight.split('&')[0])
     if(opt.capture){
       await capture('settled')
+      if(opt.cameras)result.camera=await cameraFilm(page,out,key)
       if(opt.inspect){
         const x=width*.49,y=height*.45
         await page.mouse.move(x,y)
