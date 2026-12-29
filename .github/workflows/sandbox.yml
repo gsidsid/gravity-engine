@@ -1,4 +1,4 @@
-name: Capital kerbdamper study
+name: Capital kerbgrease study
 on:
   workflow_dispatch:
 permissions:
@@ -50,39 +50,21 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: refectory
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PLATES=1 VIEWS=DINING,PANTRY THEMES=$name node tools/capital/dispatch/refectory.mjs 2>&1 | tee refectory.txt
-      - name: lampbench
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lampbench.mjs 2>&1 | tee lampbench.txt
-      - name: ennAngles
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/ennAngles.mjs 2>&1 | tee ennAngles.txt
-      - name: galleyAngles
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PLATES=1 VIEWS=DINING,PANTRY THEMES=$name node tools/capital/dispatch/galleyAngles.mjs 2>&1 | tee galleyAngles.txt
       - name: rigFit
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = dustport ];then SHEET=1 THEMES=badlands node tools/capital/dispatch/rigDrive.mjs seatplan/live.json 2>&1 | tee point.txt;fi
+      - name: Cornice
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) exit 0;; esac
+          AIM=1 THEMES=$name node tools/capital/dispatch/corniceSites.mjs seatplan/live.json 2>&1 | tee cornice.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdamper-${{ matrix.mission }}
+          name: kerbgrease-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

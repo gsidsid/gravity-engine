@@ -8,7 +8,7 @@ import { harness, haze, linen, mesh, mill, oxide, patch, pewter, runoff, scale, 
 import { flaps, punch, shoe } from './machinery.ts'
 import { arch } from './architecture.ts'
 import { letters } from './signs.ts'
-import { pressHead } from './printRoom.ts'
+import { pressHead, striker } from './printRoom.ts'
 import { wheel } from './editions.ts'
 
 const amber=metal.glass(0x573c2a), green=metal.glass(0x2b4a3b),grey=metal.glass(0x3b4347)
@@ -133,15 +133,16 @@ function crush(b:Bench){
   g.band(aged(m.inlay,.678),ram,1.716,1.783,.193,.135,.006,n,upright)
   g.box(iron,[.009,.897,-.022],[.464,.081,.344],.013)
   empty(b,[.017,.937,-.016],pewter)
-  g.pipe(aged(iron,1.08),[.317,1.477,-.084],[.596,1.477,-.084],.077,n)
+  g.pipe(aged(iron,1.08),[.317,1.477,-.084],[.596,1.477,-.084],.077,fine?24:n)
   g.beam(aged(nickel,1.143),[.512,1.474,-.084],[.515,1.279,.347],.069,.038,.007)
-  g.pipe(iron,[.479,1.291,.344],[.517,1.184,.488],.037,10)
+  g.pipe(iron,[.479,1.291,.344],[.517,1.184,.488],.037,fine?20:10)
   bolt(b,[.596,1.477,-.084],.047,X)
   mesh(b,[.01,1.199,.244],Z,.782,.549,.093,aged(nickel,1.124))
   g.box(aged(m.inlay,.811),[-.141,1.462,.24],[.41,.128,.099],.016)
   label(b,[-.141,1.46,.2895],.339,.081,'KEEP OUT',linen,tar)
   g.box(blueing,[-.377,1.236,.082],[.154,.598,.348],.012)
   latch(b,[-.303,1.184,.263])
+  striker(b)
   harness(b,[-.321,.777,-.31],[.163,1.574,-.241],.138,oxide,2,.022)
   if(fine){
     g.box(ash,[0,.784,.279],[.942,.113,.04],.007)
