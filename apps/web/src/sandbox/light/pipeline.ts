@@ -1147,8 +1147,11 @@ export class Pipeline {
     this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
     this.evening.bind(effect,true)
-    const field = settlement?.faces
-    if (settlement && field?.count && this.portShare > .01) {
+    const railCount = this.portShare > .01 ? settlement?.rails.count ?? 0 : 0
+    effect.setFloat('railCount', railCount)
+    if (settlement && (settlement.faces.count || railCount) && this.portShare > .01) {
+      const field = settlement.faces
+      if (railCount) effect.setFloatArray4('railRow', settlement.rails.rows)
       settlement.root.computeWorldMatrix().invertToRef(this.toWard)
       effect.setMatrix('blockFrame', this.toWard)
       effect.setFloatArray4('blockRow', field.rows)

@@ -1,3 +1,4 @@
+import { deckMirror } from './deckReturn'
 import type { StreetOutlook } from '../tenants/returnsOutlook'
 
 const capacity = 14
@@ -61,7 +62,7 @@ export class StreetFaces {
   }
 }
 
-export const facadeInputs = ['blockFrame','blockField','blockRow']
+export const facadeInputs = ['blockFrame','blockField','blockRow','railCount','railRow']
 
 // Unbend the receiver before changing from the render origin into the
 // capital survey. A viewer under an arcade is already inside that lease's
@@ -121,12 +122,16 @@ vec4 reflectedWall(vec3 survey,vec3 ray,float rough,float limit,out vec3 normal,
 export const streetFacing = String.raw`
 ${reflectionSurvey}
 uniform mat4 blockFrame;
+${deckMirror}
 vec4 streetElevation(vec3 world,vec3 reflection,float rough,float limit){
   vec3 survey=(blockFrame*vec4(world+vec3(0.,dot(world.xz,world.xz)*blockField.y,0.),1.)).xyz;
   vec3 normal;
   float nearest;
-  vec4 data=reflectedWall(survey,mat3(blockFrame)*reflection,rough,limit,normal,nearest);
-  if(data.w<=0.)return vec4(0.);
+  vec3 dir=mat3(blockFrame)*reflection;
+  vec4 data=reflectedWall(survey,dir,rough,limit,normal,nearest);
+  vec4 road=vec4(0.);
+  if(railCount>.5)road=deckImage(survey,dir,rough,nearest);
+  if(data.w<=0.||road.w>.999)return road;
   normal=normal*mat3(blockFrame);
   float glass=data.x,pane=data.y,variety=data.z;
   vec3 metal=mix(vec3(.178,.201,.219),vec3(.246,.101,.061),blockField.z*(.49+.51*variety));
@@ -137,6 +142,9 @@ vec4 streetElevation(vec3 world,vec3 reflection,float rough,float limit){
   float angle=1.-clamp(dot(-normal,reflection),0.,1.);
   incoming+=glass*(.063+.141*angle*angle)*skyward(reflect(reflection,normal),rough*skyMips+.6);
   incoming+=urbanNight.x*glass*pane*mix(vec3(.586,.313,.149),vec3(.244,.397,.482),variety);
-  return vec4(incoming,data.w);
+  // Metal seen through the louvres is still backed by the opposing
+  // wall. Both terms are coverage, not a second coat of lighting.
+  float wallAlpha=data.w*(1.-road.w),alpha=road.w+wallAlpha;
+  return vec4((incoming*wallAlpha+road.rgb*road.w)/max(alpha,.00001),alpha);
 }
 `
