@@ -13,15 +13,29 @@ on:
           - control
           - sweep
           - startup
+          - focus
+          - joint
 permissions:
   contents: read
 env:
-  BEFORE: 84ffd28f2f5d2123aa276fea7430aa138a37ae06
+  BEFORE: 0d90cb2aee17654dfd13ac2859248dce676b85ba
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
 jobs:
+  terrain:
+    if: github.ref == 'refs/heads/work/flight-362-fps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.90.0 --profile minimal
+          cargo test --locked -p gravity-worker --features flight,contact,surface --lib planet::
+          cargo test --locked -p gravity-environment --lib planet::patch
   build:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: ubuntu-24.04
@@ -71,7 +85,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{suite,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - uses: actions/upload-artifact@v7
@@ -97,7 +111,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: ${{ fromJSON(inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
+        course: ${{ fromJSON(inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -137,14 +151,27 @@ jobs:
           base="$GITHUB_WORKSPACE/built/staged"
           trial="$GITHUB_WORKSPACE/built/trial"
           case "$COURSE" in
+            joint-*)
+              order=(stock shared shared stock)
+              if [[ "$COURSE" = joint-reverse ]];then order=(shared stock stock shared);fi
+              i=0
+              for variant in "${order[@]}";do
+                i=$((i+1))
+                JOINT_GROUND="$variant" node --import "./$study/joint-ground.mjs" "$study/cold-launch.mjs" "$trial" city "$out/run-$i-$variant" --channel chrome --headed --timeout 440 --capacity --keep 65536 || bad=1
+              done
+              ;;
             launch-*)
               for k in 1 2 3 4;do
                 node "$study/cold-launch.mjs" "$trial" city "$out/run-$k" --channel chrome --headed --timeout 440 --capacity --keep 65536 || bad=1
               done
               ;;
-            same-*|views-*|smoke-*)
+            steady-*|focus-*|same-*|views-*|smoke-*)
               settings=(--suite full --steps 48 --warm 22 --extra 1)
               case "$COURSE" in
+                steady-*|focus-*)
+                  if [[ "$COURSE" = steady-* ]]; then base="$trial";fi
+                  settings+=(--rounds 2 --levels 2.187,2.931 --select low-follow-0,low-zoom-100,low-drag-100,low-at2187-100,low-at2931-100,low-wide-535)
+                  ;;
                 same-*)
                   base="$trial"
                   settings+=(--rounds 2 --select low-follow-0,low-follow-100,low-zoom-100,low-wide-535,low-zoom-535)
@@ -180,8 +207,8 @@ jobs:
         name: Retain hardware errors alongside incomplete sessions
         run: |
           mkdir -p reports
-          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'error|fail|reset|timeout|restart|fault|out of memory' | cut -c1-280 | tail -180 > reports/metal.log || true
-      - if: always() && startsWith(matrix.course, 'launch-')
+          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'GPU Timeout Error|kIOGPUCommandBufferCallbackErrorTimeout|GPURestart(Signaled|End)|command buffer.*(error|fail|abort)|Metal.*fault|out of memory' | cut -c1-350 | awk '!/GPURestart(Signaled|End)/ || !seen[substr($0,1,19)]++' > reports/metal.log || true
+      - if: always() && (startsWith(matrix.course, 'launch-') || startsWith(matrix.course, 'joint-'))
         name: Align the hardware timeline with each launch
         working-directory: apps/web
         run: |
