@@ -1,5 +1,6 @@
 import { formedTube, metal } from '../../port/metalwork'
 import { tile } from '../../port/kit'
+import { boothWindow } from './regulator'
 import { type V, Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
 import { indoors } from '../merchants/shelter'
@@ -99,8 +100,9 @@ function counter(b:Yard,left:number,right:number,q:number){
       }
     }else{
       const low=ice?1.112:1.208,high=ice?2.622:2.749,z=q+.101
-      g.sheet(ice?tile.equipment:tile.workshop,ice?0x5a6870:0x566866,
-        [[a-gap*.461,low,z],[a+gap*.461,low,z],[a+gap*.461,high,z],[a-gap*.461,high,z]],Z)
+      if(ice)g.sheet(tile.equipment,0x5a6870,[[a-gap*.461,high,z],[a+gap*.461,high,z],
+        [a+gap*.461,low,z],[a-gap*.461,low,z]],Z)
+      else boothWindow(b,a,low,high,z,.922*gap,i===0,i)
       box(steel,a-gap*.5,1.989,q+.174,.094,1.933,.268)
       if(fine)box(b.frame,a,.529,q+(ice?.246:.326),gap-.056,.788,.109,.023)
     }

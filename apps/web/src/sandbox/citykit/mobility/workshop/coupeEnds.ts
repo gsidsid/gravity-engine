@@ -1,12 +1,11 @@
-import { type Car, seal, iron, steel, sides, alloy } from '../../../urban/fleet/schedule'
+import { type Car, seal, iron, steel, sides } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { end, front as longitudinal, insert, pin } from '../heavy/form'
 import { press } from '../motor/pressingDie'
 import { black } from '../motor/die'
-import { flint, orbit, cast } from './marqueShell'
+import { orbit, cast } from './marqueShell'
 import { coal } from './shop'
-import { coupeBadge } from './coupePlan'
+import { valance } from './gtValance'
 import { optics } from './coupeOptics'
 import { lid } from './coupeReturns'
 import { ease } from './gtPlan'
@@ -212,101 +211,12 @@ function splitter(b:Car,q:number){
   for(const i of [0,4])b.t.face(fence[i],seal,[0,0,i?-1:1])
 }
 
-function floorEdge(b:Car,q:number,s:number){
-  if(s>0)return splitter(b,q)
-  const cuts=[
-    [0,2.194,.164],[.213,2.192,.16],[.47,2.182,.152],
-    [.656,2.159,.151],[.762,2.128,.152],[.814,2.093,.157],
-    [.842,2.049,.161],[.848,1.973,.179],
-  ]
-  if(!b.mid)cuts.splice(4,1)
-  const rows=cuts.map(([x,z,y])=>{
-    const at=(r:number,h:number,c:number):V=>[q*(x+r),y+h,s*(z-c*(1-.83*ease((2.097-z)/.127)))]
-    return [at(0,-.012,.158),at(x*.031,-.016,.011),
-      at(x*.044,-.007,.001),at(x*.046,.018,.004),
-      at(x*.039,.026,.016),at(-x*.051,.054,.148)]
-  })
-  press(b,black,rows,q*s,0,3)
-  press(b,flint,rows,q*s,3,4)
-  press(b,iron,rows,q*s,4,5)
-  const v=rows.at(-1)!
-  for(let j=1;j+1<v.length;j++)b.t.face([v[0],v[j],v[j+1]],black,[0,0,-s])
-  if(b.mid){
-    for(const x of [.253,.508,.712]){
-      const h=x>.65?.084:.072
-      b.t.loft(flint,[[-2.182,.009,h*.521,.004,q*x,.2],[-2.151,.014,h,.005,q*x,.212],
-        [-2.031,.013,h*.886,.006,q*x,.215],[-1.981,.009,h*.671,.003,q*x,.207]],[0,0,0],longitudinal)
-    }
-  }
-}
-
-// The exit plenums between the tail lamps and diffuser share a fine
-// rolled perimeter. The hot side and cold side each carry an open bank
-// of vanes. The deck-mounted lamps hard mount to the lip above them.
-function tail(b:Car,q:number){
-  const at=(u:number,v:number,d:number):V=>{
-    const t=u*u
-    return [q*(.272+u*.519+.032*v),.319+.019*t+v*(.157-.041*t),-2.143+t*t*.037-d]
-  }
-  const cuts=b.fine?9:b.mid?6:3
-  const rows=Array.from({length:cuts+1},(_,i)=>{
-    const u=i/cuts
-    return [at(u,-.081,-.065),at(u,-.034,.043),at(u,.041,.046),
-      at(u,.094,.005),at(u,.93,.005),at(u,.973,.037),
-      at(u,1.051,.043),at(u,1.142,-.057)]
-  })
-  press(b,b.ink,rows,-q,0,1)
-  press(b,black,rows,-q,1,3)
-  press(b,coal,rows,-q,3,4)
-  press(b,iron,rows,-q,4,5)
-  press(b,flint,rows,-q,5,6)
-  press(b,b.ink,rows,-q,6,7)
-  for(const i of [0,cuts]){
-    const v=rows[i],n:V=[i?q:-q,0,0]
-    for(const [j,h,k] of [[0,1,3],[1,2,3],[0,3,7],[3,4,7],[4,5,7],[5,6,7]])
-      b.t.face([v[j],v[h],v[k]],iron,n)
-  }
-  if(!b.mid)return
-  const count=b.fine?19:9
-  for(let i=1;i<=count;i++){
-    const u=i/(count+1)
-    const row=(v:number)=>{
-      const w=u+.027*v
-      return [at(w-.009,v,-.011),at(w-.006,v,.026),at(w+.002,v,.029),at(w+.009,v,-.004)]
-    }
-    const blade=[row(.017),row(.969)]
-    press(b,black,blade,q,0,1)
-    press(b,i%4?iron:flint,blade,q,1,2)
-    press(b,black,blade,q,2,3)
-  }
-}
-
-function fascia(b:Car,s:number){
-  const {mid,fine,t}=b,front=s>0,axis=end(s)
-  const p=(x:number,y:number,d:number):V=>[x,y,d*s]
-  if(!front){
-    insert(b,seal,p(0,.452,2.167),axis,.517,.209,.024,.117,mid?.009:0)
-    insert(b,metal.enamel(0xd4d0bb),p(0,.452,2.176),axis,.456,.17,.009,.029,mid?.004:0)
-    if(mid)for(const q of sides){
-      insert(b,iron,p(q*.147,.551,2.184),axis,.078,.023,.005,.044)
-      if(fine)pin(b,p(q*.241,.473,2.169),axis,.008,alloy)
-    }
-    if(fine){
-      insert(b,cast,p(0,.564,2.187),axis,.073,.042,.011,.049,.005)
-      t.pipe(orbit,p(0,.564,2.184),p(0,.564,2.195),.011,12)
-    }
-  }
-  // The front badge seats directly in the continuous lamp pressing.
-  if(!front)insert(b,coal,p(0,coupeBadge(s),2.178),axis,.337,.129,.016,.113,mid?.008:0)
-}
-
 export function coupeEnds(b:Car,q:number,shell:{back:V[],front:V[]}){
   for(const s of sides){
     lid(b,q,s,s>0?shell.front:shell.back)
-    if(q>0)fascia(b,s)
-    floorEdge(b,q,s)
+    if(s>0)splitter(b,q)
     optics(b,s,q)
   }
   mouth(b,q)
-  tail(b,q)
+  valance(b,q)
 }

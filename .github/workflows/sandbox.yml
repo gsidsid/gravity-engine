@@ -1,4 +1,4 @@
-name: Capital kerbrefectory study
+name: Capital kerbaperturebank study
 on:
   workflow_dispatch:
 permissions:
@@ -38,33 +38,57 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Seats
+      - name: Body
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          if [ "$name" = ice ]; then export VIEWS="LINEN,KEYS,SILK,DYES,COATS,LOCKERS,PRESS,BINDING,PHARMACY,EDIT,STILL LAB,VALVES,BLUE RUN,SAMPLES,CHAIN FERRY,TOOLS,FREIGHT,FITTING";fi
-          PLATES=1 LIMIT=500 THEMES=$name node tools/capital/dispatch/refectory.mjs 2>&1 | tee layout.txt
-      - name: Windows
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+      - name: New
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PHYSICAL=0 THEMES=$name node tools/capital/dispatch/merch.mjs merch-$name.jpg 2>&1 | tee glass.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachlinegtProfile.mjs 2>&1 | tee edges.txt
+      - name: Door
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachlinegtFit.mjs 2>&1 | tee seam.txt
+      - name: Louver
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineFit.mjs 2>&1 | tee taillineFit.txt
+      - name: Turn
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sternFit.mjs 2>&1 | tee rear.txt
+      - name: Public
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          LIMIT=70 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee lanes.txt
+      - name: Showroom
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          LIMIT=70 CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 | tee stands.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrefectory-${{ matrix.mission }}
+          name: kerbaperturebank-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
