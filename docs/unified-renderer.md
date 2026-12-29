@@ -1,6 +1,6 @@
 # Flight renderer and motion checks
 
-Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. Use a fresh production build to compare revisions. The sandbox has one WebGL 2 renderer. Old lighting query strings and saved preferences cannot select a different path. The separate lab has its own graphics controls.
+Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. The sandbox and orbital lab both use [WebGPU](../apps/web/README.md#graphics-requirements). Use fresh production builds on the same adapter for comparisons. The studies below retain the renderer, revisions and hardware used for each original capture.
 
 ## What changed at the marsh
 
@@ -87,7 +87,7 @@ For an offline replay, call `goTo(world)` from [body.ts](../apps/web/src/sandbox
 
 ## Reproduce
 
-Use the repository root and a client with a release worker and prepared ports. Install Chromium for the pinned Playwright if needed. Keep the output directories distinct across builds. The checks are manual.
+Use the repository root and a client with a release worker and prepared ports. Install Chromium for the pinned Playwright if needed. Keep the output directories distinct across builds. These manual checks now use WebGPU. For a single scene, the [startup probe](../apps/web/README.md#flight-checks) records device limits, pipeline counts and shader failures.
 
 ```sh
 GRAVITY_WASM_PROFILE=release tools/wasm.sh
@@ -135,3 +135,5 @@ record_flight --speed 2140 --steps 390 --out .local/rush forest marsh
 ```
 
 Open each output's `index.html` and inspect the affected interval and both neighbours. The preview is 256 × 144. Use the original PNGs for clarity. A strict run exits nonzero if any required interval fails. Keep its `frames.json` and review the missed probes even when the average rate looks good. Change `--seed` and add `--roam 4` for seeded locations, or use `--profile entry`, `--profile cloud` or `--profile orbit` to cross altitude bands. Verify clock time and distance for each path before comparing speeds.
+
+To isolate capture overhead, repeat a real-time pass with `--telemetry` in place of `--buffered --strict`. This omits pixel readback. A strict run needs the pictures to validate delivery. For a zoom reversal add `--zoom ship,distant,ship,close,ship` to both commands and compare actual lens and camera positions as well as the requested stops. Keep the adapter, output size, path, speed and seed fixed.

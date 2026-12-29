@@ -27,13 +27,13 @@ cargo fetch --locked
 
 - **Protocol and transport:** `apt-get install protobuf-compiler`.
 - **Database tests:** `apt-get install postgresql-16`, and put `/usr/lib/postgresql/16/bin` on `PATH`. PostgreSQL does not start as root. Use a non-root account for database tests.
-- **Browser:** Node 24, `npm ci --prefix apps/host`, `npm ci --prefix apps/web` and `cargo install wasm-bindgen-cli --locked --version 0.2.105`. Set `GRAVITY_BROWSER=chromium` to use Playwright's Chromium.
+- **Browser** checks use Node 24, `npm ci --prefix apps/host`, `npm ci --prefix apps/web` and `cargo install wasm-bindgen-cli --locked --version 0.2.105`. On Linux, run `apps/web/node_modules/.bin/playwright install --with-deps chromium` and set `GRAVITY_BROWSER=chromium`. The [renderer requires WebGPU](../apps/web/README.md#graphics-requirements).
 
 ## Check your work
 
 1. While you work, test only what you changed: `cargo test --locked -p PACKAGE`. `./gravity check --affected PATH` lists what depends on it.
 2. Choose the smallest checks that cover your change and its consumers. For broader changes, `tools/ci.sh changed` compares your branch with `origin/main`. To compare against a different branch, run `tools/ci.sh changed origin/work/graphics`.
-3. Before you merge a branch that joins several parts, run `npm run smoke` in `apps/web`. It flies the sandbox in a browser: into the cockpit and out, a climb, lost graphics and the start of an automatic landing. It does not wait for the touchdown: `node --test tests/port-operations.test.mjs` flies those to the ground in the flight worker. It fails on any page or shader error. It needs the web app's built engine package and takes about three minutes without a graphics card. `GRAVITY_CHROME` can name a Chromium to use.
+3. Before merging a branch that joins several parts, build the worker with `GRAVITY_WASM_PROFILE=release tools/wasm.sh`, then run `npm run smoke --prefix apps/web`. It checks cockpit changes, climb, WebGPU device loss and recovery, and the start of automatic landing. For touchdown, run `node --test apps/web/tests/port-operations.test.mjs` in the flight worker. On GPU-less Linux, set `GRAVITY_SOFTWARE=1` for the smoke run or the smaller `npm run test:webgpu --prefix apps/web` fixtures. These use SwiftShader for functional checks. `GRAVITY_CHROME` selects a browser executable for smoke independently of that setting.
 4. Record what ran, the results, and what you could not check. A push or pull request does not start a GitHub Actions run.
 
 A new package or profile also needs a place in the coverage map and in `tools/validation/suite.py`. `python3 tools/repository.py` names what is missing. After a change to dependencies, run `python3 -m tools.notices --write`.
@@ -54,7 +54,7 @@ The full checks in `ci.yml` take about an hour. Reserve them for an occasional e
 
 ### Pictures
 
-The sandbox needs a graphics card, which Linux machines in the cloud usually lack. GitHub can fly it on a Mac and keep the pictures:
+The full production sandbox check needs hardware WebGPU to meet its time limits. The manual Mac workflow saves the pictures for inspection.
 
 ```sh
 gh workflow run sandbox.yml --ref work/TASK

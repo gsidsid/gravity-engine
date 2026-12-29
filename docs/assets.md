@@ -11,7 +11,7 @@ npm run --silent assets --prefix apps/web -- schema
 npm run --silent assets --prefix apps/web -- migrate examples/assets/legacy.json
 npm run --silent assets --prefix apps/web -- inspect examples/assets/relay.json
 npm run --silent assets --prefix apps/web -- pack examples/assets/relay.json --out .local/asset-pack
-npm test --prefix apps/web
+(cd apps/web && node --test tests/assets.test.mjs)
 ```
 
 `migrate` prints a new document and leaves the source alone. Recipe 1 used `file` with an implicit glTF basis. Recipe 2 uses `source` and explicitly declares the basis and metre unit. Ambiguous predecessors, unknown fields and unsupported versions fail. The original orbital-lab generator and its older panel-count migration remain independent.
@@ -22,8 +22,8 @@ For an atomic material edit, change the second asset's `colors[0].rgba` in [the 
 | --- | --- |
 | `npm run assets:workshop --prefix apps/web` | Builds the locked Rust compiler, applies a revision patch, packs and reopens a restricted workshop document, then compares the original, replacement and absent-art assemblies. `-- --prebuilt` explicitly reuses an existing release binary and records its hash. |
 | `npm run assets:bench --prefix apps/web` | Saves 50 distinct recipe edits in isolation. Reads the new GLB material with glTF Transform, checks the unchanged sibling is reused and tests five invalid names with repairs. |
-| `npm run presentation --prefix apps/web` | Builds a Vite test entry, creates a fresh catalog, runs Playwright on a temporary loopback port and records the fixture, assertions, timings, backend, source revision and image digest. The installed Chrome channel is required. |
-| `npm run visual --prefix apps/web` | Uses the existing worker build, host JS dependencies and port 5195. Runs the original approved screenshots and a worker startup failure and retry. Setup is in the [browser guide](../apps/web/README.md). |
+| `npm run presentation --prefix apps/web` | Builds a Vite test entry, creates a fresh catalog and runs Playwright on a temporary loopback port. Records the fixture, assertions, timings, WebGPU device, source revision and image digest. Use installed Chrome or set `GRAVITY_BROWSER=chromium` for Playwright's Chromium. |
+| `npm run visual --prefix apps/web` | Uses the existing worker build, host JS dependencies and port 5195. Checks the original screenshots, worker startup failure and WebGPU device recovery. Setup is in the [browser guide](../apps/web/README.md). |
 
 The presentation command prints a unique output directory under `apps/web/artifacts/presentation/`. It writes `report.json` and `frame.png` on success. Browser failures leave a trace, screenshot and failing assertion. No command approves visual baseline changes.
 

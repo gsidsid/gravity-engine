@@ -80,19 +80,26 @@ jobs:
           path: old
           persist-credentials: false
       - id: main
-        run: echo "commit=$(git -C old rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "commit=$(git -C old rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if test -f old/apps/web/src/gpu/device.ts; then
+            echo "webgpu=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No WebGPU tour baseline exists on main yet. Only the branch tour will be captured."
+          fi
       - id: taken
+        if: steps.main.outputs.webgpu == 'true'
         uses: actions/cache@v6
         with:
           path: apps/web/artifacts/tour
-          key: tour-${{ steps.main.outputs.commit }}-${{ hashFiles('apps/web/scripts/tour.*') }}
-      - if: steps.taken.outputs.cache-hit != 'true'
+          key: tour-webgpu-${{ steps.main.outputs.commit }}-${{ hashFiles('apps/web/scripts/tour.*', 'apps/web/scripts/gpu-observer.mjs') }}
+      - if: steps.main.outputs.webgpu == 'true' && steps.taken.outputs.cache-hit != 'true'
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - if: steps.taken.outputs.cache-hit != 'true'
+      - if: steps.main.outputs.webgpu == 'true' && steps.taken.outputs.cache-hit != 'true'
         name: Build main and take the views
         run: |
           rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
@@ -104,8 +111,9 @@ jobs:
           mkdir -p old/.local
           curl -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C old/.local
           GRAVITY_WASM_PROFILE=release old/tools/wasm.sh
-          cd apps/web && node scripts/tour.mjs artifacts/tour --tree ../../old || true
+          cd apps/web && node scripts/tour.mjs artifacts/tour --tree ../../old
       - uses: actions/upload-artifact@v7
+        if: always() && steps.main.outputs.webgpu == 'true'
         with:
           name: tour-before
           path: apps/web/artifacts/tour
