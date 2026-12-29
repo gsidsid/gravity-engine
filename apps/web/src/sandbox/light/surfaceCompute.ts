@@ -111,6 +111,7 @@ export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], s
 
   function mips(pass: GPUComputePassEncoder, pipeline: GPUComputePipeline) {
     const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
+    const layout = pipeline.getBindGroupLayout(0)
     const view = (map: WebGPUHardwareTexture, baseMipLevel: number) =>
       map.underlyingResource!.createView({ dimension: '2d-array', baseMipLevel, mipLevelCount: 1 })
     let a = grain.viewForWriting!, b = finish.viewForWriting!
@@ -118,7 +119,7 @@ export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], s
     for (let level = 1; level < grain.underlyingResource!.mipLevelCount; level++) {
       const nextA = view(grain, level), nextB = view(finish, level)
       pass.setBindGroup(0, device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
+        layout,
         entries: [sampler, a, b, nextA, nextB].map((resource, binding) => ({ binding, resource })),
       }))
       const groups = Math.ceil((size >> level) / 8)

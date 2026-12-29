@@ -16,7 +16,7 @@ const shader = /* wgsl */ `
 struct Camera {
   observer: mat4x4f,
   lens: vec4f,
-  tile: vec4f, // x,y path corner, z tap spacing
+  tile: vec4f, // x,y path corner
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var bounceMap: texture_2d<f32>;
@@ -44,10 +44,14 @@ fn lum(rgb: vec3f) -> f32 {
 
 @compute @workgroup_size(16,8)
 fn denoise(@builtin(workgroup_id) group: vec3u,
+           @builtin(num_workgroups) groups: vec3u,
            @builtin(local_invocation_id) local: vec3u,
            @builtin(local_invocation_index) lane: u32) {
-  let jump = u32(camera.tile.z);
-  let phase = vec2u(group.z % jump, group.z / jump);
+  // z enumerates the 1, 4, 16 or 64 phases. Read the power-of-two
+  // spacing directly from the dispatch, sharing one camera across levels.
+  let level = firstLeadingBit(groups.z) >> 1u;
+  let jump = 1u << level;
+  let phase = vec2u(group.z & (jump - 1u), group.z >> level);
   let origin = group.xy * vec2u(16,8) * jump + phase;
   let dims = textureDimensions(guideMap);
   let full = textureDimensions(surfaceBase);
@@ -140,34 +144,37 @@ const stages = [1, 2, 4, 8] as const
 const floats = 24
 export class Wavelet {
   private readonly program: GPUComputePipeline
+  private readonly layout: GPUBindGroupLayout
   private readonly slots: DispatchSlots<GPUBindGroup[]>
   private readonly engine: WebGPUEngine
 
   constructor(engine: WebGPUEngine) {
     this.engine = engine
     const device = engine._device
-    this.slots = new DispatchSlots(engine, 'Light • filter camera', floats, stages.length)
+    this.slots = new DispatchSlots(engine, 'Light • filter camera', floats, 1)
     const module = device.createShaderModule({ label: 'Light • wavelet', code: shader })
     this.program = device.createComputePipeline({
       label: 'Light • wavelet', layout: 'auto', compute: { module, entryPoint: 'denoise' },
     })
+    this.layout = this.program.getBindGroupLayout(0)
   }
 
   private bindings(slot: DispatchSlot<GPUBindGroup[]>, history: RenderTargetWrapper, base: InternalTexture, wave: RenderTargetWrapper[]) {
     return this.slots.find(slot, history, base, () => {
-      const layout = this.program.getBindGroupLayout(0), maps = history.textures!
-      return stages.map((stride, level) => {
-        const input = level ? wave[(level - 1) & 1].textures! : maps
-        const output = wave[level & 1].textures!
+      const maps = history.textures!
+      const pair = (input: InternalTexture[], output: InternalTexture[]) => {
         const images = [input[0], input[1], maps[2], maps[0], base, output[0], output[1]]
         return this.engine._device.createBindGroup({
-          label: 'Light • stride ' + stride, layout,
+          label: 'Light • wavelet inputs', layout: this.layout,
           entries: [
-            { binding: 0, resource: { buffer: slot.uniforms, offset: level * this.slots.pitch, size: floats * 4 } },
+            { binding: 0, resource: { buffer: slot.uniforms } },
             ...images.map((image, index) => ({ binding: index + 1, resource: lightView(image) })),
           ],
         })
-      })
+      }
+      const a = wave[0].textures!, b = wave[1].textures!
+      const forward = pair(a, b)
+      return [pair(maps, a), forward, pair(b, a), forward]
     })
   }
 
@@ -175,14 +182,10 @@ export class Wavelet {
       observer: Matrix, lens: number[], cornerX: number, cornerY: number) {
     const slot = this.slots.next(), { engine } = this
     const groups = this.bindings(slot, history, base, wave)
-    for (let i = 0; i < stages.length; i++) {
-      const offset = i * this.slots.pitch / 4
-      slot.data.set(observer.m, offset)
-      slot.data.set(lens, offset + 16)
-      slot.data[offset + 20] = cornerX
-      slot.data[offset + 21] = cornerY
-      slot.data[offset + 22] = stages[i]
-    }
+    slot.data.set(observer.m)
+    slot.data.set(lens, 16)
+    slot.data[20] = cornerX
+    slot.data[21] = cornerY
     engine._device.queue.writeBuffer(slot.uniforms, 0, slot.data.buffer)
     // History must be stored before it becomes a compute input. Each
     // dispatch has its own WebGPU usage scope, so the next can read the

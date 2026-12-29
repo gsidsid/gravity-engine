@@ -129,6 +129,7 @@ if (process.argv.includes('--gpu'))
       })
       await reference.effect.whenCompiledAsync()
       const reports = [], glare = [], times = []
+      const bindings = {}
 
       // Observe actual WebGPU commands for one untimed invocation. Restore
       // every method before measuring or recording any additional work.
@@ -136,6 +137,7 @@ if (process.argv.includes('--gpu'))
         const counters = {}, undo = []
         try {
           for (const [type, names] of [
+            [GPUDevice, ['createBindGroup']],
             [GPUCommandEncoder, ['beginComputePass', 'beginRenderPass', 'copyTextureToTexture',
               'copyTextureToBuffer', 'copyBufferToTexture', 'copyBufferToBuffer']],
             [GPUComputePassEncoder, ['dispatchWorkgroups']],
@@ -145,6 +147,10 @@ if (process.argv.includes('--gpu'))
             const original = type.prototype[name]
             type.prototype[name] = function (...args) {
               counters[name] = (counters[name] ?? 0) + 1
+              if (name === 'createBindGroup' && args[0].label?.startsWith('Light • '))
+                counters.groups = (counters.groups ?? 0) + 1
+              if (name === 'writeBuffer' && ['Light • filter camera', 'Light • glare parameters'].includes(args[0].label))
+                counters.uniformBytes = (counters.uniformBytes ?? 0) + (args[4] ?? args[2].byteLength)
               return original.apply(this, args)
             }
             undo.push(() => { type.prototype[name] = original })
@@ -266,6 +272,10 @@ if (process.argv.includes('--gpu'))
           view = Matrix.RotationYawPitchRoll(.4, .13 * phase, .11)
           cornerX = phase & 1
           cornerY = phase >> 1
+          if (width === 145 && !phase) {
+            bindings.wavelet = commands(compute)
+            bindings.reused = commands(compute)
+          }
           engine.beginFrame()
           const ref = raster(), out = compute()
           check.run(out, ref)
@@ -369,6 +379,19 @@ if (process.argv.includes('--gpu'))
           engine.unBindFramebuffer(ref.meter)
         }
         const compute = () => bloom.run(image, actual, lamps, open, { stage: '', times: 0 })
+        if (width === 137) {
+          bindings.bloom = commands(compute)
+          bindings.stable = commands(compute)
+          bindings.exposure = commands(() => bloom.run(image, actual, lamps, 0, { stage: '', times: 0 }))
+          const blank = single(width, height)
+          bindings.flip = commands(() => bloom.run(blank, actual, false, 0, { stage: '', times: 0 }))
+          const dark = await read(actual.wide[0].texture)
+          if (!dark.every((value, i) => value === Number((i & 3) === 3))) throw Error('Stale bloom input or lamp state')
+          if ((await read(actual.meter.texture))[0] !== 1) throw Error('Stale auto-exposure')
+          bindings.resized = commands(() => bloom.run(image, { ...actual, core: blank }, lamps, open, { stage: '', times: 0 }))
+          await device.queue.onSubmittedWorkDone()
+          blank.dispose()
+        }
         engine.beginFrame()
         raster()
         compute()
@@ -628,11 +651,22 @@ if (process.argv.includes('--gpu'))
         await studyMaterials(17, 128, false)
         if (bench) await studyMaterials(0, 1024, true)
       }
-      return { reports, last, glare, surfaces, temporal, times }
+      return { reports, last, glare, surfaces, temporal, times, bindings }
     }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials'),
       resolve: process.argv.includes('--resolve') },
     { timeout: 240000 })
     t.diagnostic(JSON.stringify(report))
+    const { wavelet, reused, bloom, stable, exposure, flip, resized } = report.bindings
+    assert.equal(wavelet.groups, 3, 'both forward passes share one bind group')
+    assert.equal(reused.groups ?? 0, 0)
+    assert.equal(reused.uniformBytes, 96)
+    assert.equal(bloom.groups, 12)
+    assert.equal(stable.groups ?? 0, 0)
+    assert.equal(stable.uniformBytes ?? 0, 0)
+    assert.equal(exposure.uniformBytes, 16)
+    assert.equal(flip.groups, 1, 'history swap only changes the first binding')
+    assert.equal(resized.groups, 1, 'inner resolution only changes the first binding')
+    assert.ok(flip.uniformBytes <= 272 && resized.uniformBytes <= 272)
     for (const item of report.reports) {
       const { width, height, invalid, active, changed, max, rms, skyMismatch } = item
       assert.equal(invalid, 0)

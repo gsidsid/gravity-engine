@@ -30,7 +30,9 @@ export class DispatchSlots<T> {
     this.label = label
     const alignment = engine._device.limits.minUniformBufferOffsetAlignment
     this.pitch = Math.ceil(floats * 4 / alignment) * alignment
-    this.size = this.pitch * count
+    // Alignment applies to *offsets*. Standalone uniforms and the last
+    // record in a chain need no trailing padding on uploads or on the GPU.
+    this.size = this.pitch * (count - 1) + floats * 4
   }
 
   next() {

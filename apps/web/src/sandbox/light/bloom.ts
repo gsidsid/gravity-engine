@@ -121,6 +121,7 @@ fn bloom(@builtin(global_invocation_id) id: vec3u,
 type Pass = {
   kind: 'shrink' | 'grow' | 'meter'
   group: GPUBindGroup
+  offset: number
   x: number
   y: number
   exact: boolean
@@ -136,6 +137,7 @@ type Pyramid = {
 export class Bloom {
   private readonly engine: WebGPUEngine
   private readonly program: GPUComputePipeline
+  private readonly layout: GPUBindGroupLayout
   private readonly sampler: GPUSampler
   private readonly slots: DispatchSlots<Pass[]>
 
@@ -147,17 +149,17 @@ export class Bloom {
     this.program = device.createComputePipeline({
       label: 'Light • bloom', layout: 'auto', compute: { module, entryPoint: 'bloom' },
     })
+    this.layout = this.program.getBindGroupLayout(0)
     this.sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
   }
 
   private chain(slot: DispatchSlot<Pass[]>, image: RenderTargetWrapper, t: Pyramid): Pass[] {
-    const layout = this.program.getBindGroupLayout(0)
-    const passes: Pass[] = []
-    const add = (kind: Pass['kind'], src: RenderTargetWrapper, aux: RenderTargetWrapper, out: RenderTargetWrapper) => {
+    const bind = (index: number, kind: Pass['kind'], src: RenderTargetWrapper, aux: RenderTargetWrapper, out: RenderTargetWrapper) => {
+      const offset = index * this.slots.pitch
       const group = this.engine._device.createBindGroup({
-        layout, label: 'Light • ' + kind,
+        layout: this.layout, label: 'Light • ' + kind,
         entries: [
-          { binding: 0, resource: { buffer: slot.uniforms, size: 16, offset: passes.length * this.slots.pitch } },
+          { binding: 0, resource: { buffer: slot.uniforms, size: 16, offset } },
           { binding: 1, resource: lightView(src.texture!) },
           { binding: 2, resource: lightView(aux.texture!) },
           { binding: 3, resource: this.sampler },
@@ -167,34 +169,49 @@ export class Bloom {
       const exact = kind === 'grow'
         ? aux.width * 2 === out.width && aux.height * 2 === out.height
         : out.width * 2 === src.width && out.height * 2 === src.height
-      passes.push({ kind, group, x: Math.ceil(out.width / 16), y: Math.ceil(out.height / 8), exact })
+      return { kind, group, offset: offset / 4, x: Math.ceil(out.width / 16), y: Math.ceil(out.height / 8), exact }
     }
-    let source = image
-    for (const out of t.glow) {
-      add('shrink', source, t.core, out)
-      source = out
-    }
-    const last = source
-    for (let i = t.wide.length - 1; i >= 0; i--) {
-      add('grow', t.glow[i], source, t.wide[i])
-      source = t.wide[i]
-    }
-    add('meter', last, last, t.meter)
-    return passes
+    // Only the first stage reads the alternating history and the lamps.
+    // Keep the eleven display-size bindings even if the inner size changes.
+    const tail = this.slots.find(slot, t.glow, t.meter, () => {
+      const passes: Pass[] = []
+      let source = t.glow[0]
+      for (let i = 1; i < t.glow.length; i++) {
+        passes.push(bind(passes.length + 2, 'shrink', source, source, t.glow[i]))
+        source = t.glow[i]
+      }
+      const last = source
+      for (let i = t.wide.length - 1; i >= 0; i--) {
+        passes.push(bind(passes.length + 2, 'grow', t.glow[i], source, t.wide[i]))
+        source = t.wide[i]
+      }
+      passes.push(bind(0, 'meter', last, last, t.meter))
+      return passes
+    })
+    return [bind(1, 'shrink', image, t.core, t.glow[0]), ...tail]
   }
 
   run(image: RenderTargetWrapper, t: Pyramid, lamps: boolean, open: number, extra: { stage: string; times: number }) {
     const slot = this.slots.next()
-    const passes = this.slots.find(slot, image, t.core, () => this.chain(slot, image, t))
+    const passes = this.slots.find(slot, image, t, () => this.chain(slot, image, t))
+    // The first two aligned records are exposure and lamp response. Once
+    // initialized the remaining ten only change on display resize.
+    let words = 0
+    const { data } = slot
     for (let i = 0; i < passes.length; i++) {
-      const offset = i * this.slots.pitch / 4, { kind, exact } = passes[i]
-      slot.data[offset] = kind === 'shrink' ? 0 : kind === 'grow' ? 1 : 2
-      slot.data[offset + 1] = i ? 0 : lamps ? 2 : 1
-      slot.data[offset + 2] = open
-      slot.data[offset + 3] = exact ? 1 : 0
+      const { offset, kind, exact } = passes[i]
+      const mode = kind === 'shrink' ? 0 : kind === 'grow' ? 1 : 2
+      const first = i ? 0 : lamps ? 2 : 1, gain = kind === 'meter' ? Math.fround(open) : 0
+      if (data[offset] === mode && data[offset + 1] === first &&
+          data[offset + 2] === gain && data[offset + 3] === Number(exact)) continue
+      data[offset] = mode
+      data[offset + 1] = first
+      data[offset + 2] = gain
+      data[offset + 3] = Number(exact)
+      words = Math.max(words, offset + 4)
     }
     const { engine } = this
-    engine._device.queue.writeBuffer(slot.uniforms, 0, slot.data.buffer)
+    if (words) engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, words * 4)
     engine._endCurrentRenderPass()
     const compute = engine._renderEncoder.beginComputePass({ label: 'Light • bloom and exposure' })
     compute.setPipeline(this.program)
