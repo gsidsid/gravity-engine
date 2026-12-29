@@ -6,12 +6,14 @@ import { type Room, gun, opal, pearl, slate, task } from './refectoryKit'
 
 const glass = metal.ceramic(0x72918b),honey = metal.ceramic(0xdca45f)
 const cloth = metal.cord(0xe0ccaa),bronze=metal.turned(0x916245)
+const glaze=metal.ceramic(0x7e877f),salt=metal.ceramic(0x948c79)
+const hickory=metal.grit(0x55392a),claret=metal.enamel(0x4e332d)
 
 // Worktop is open over a deep drawn sink. Its sides are folded into the
 // return below the drainboard, with a pillar mixer over the empty bowl.
 export function scullery(r:Room,x:number,house:boolean){
   const {box,t,at,dry,ice}=r
-  const m=house?(ice?rust:dry?tea:olive):r.field,pipe=dry?brass:nickel
+  const m=house?(ice?metal.satin(0x455556):dry?claret:olive):r.field,pipe=dry?brass:nickel
   box(soot,x,.121,.39,1.231,.216,.541)
   box(steel,x,.439,.411,1.341,.581,.668)
   box(slate,x,.717,.443,1.4,.081,.672)
@@ -37,7 +39,7 @@ export function scullery(r:Room,x:number,house:boolean){
   const columns=house?5:3
   for(let j=0;j<columns;j++)for(let i=0;i<3;i++){
     const u=x+(j-(columns-1)*.5)*1.36/columns
-    box(house&&(i+j*2)%5===0?jade:house?chalk:glass,u,1.093+i*.237,.189,1.36/columns-.012,.226,.033)
+    box(house&&(i+j*2)%5===0?glaze:house?salt:glass,u,1.093+i*.237,.189,1.36/columns-.012,.226,.033)
   }
   formedTube(t,pipe,[at(a,.944,.253),at(a,1.479,.253),
     at(a,1.479,.534),at(a,1.312,.534)],.022,.081,7)
@@ -55,7 +57,7 @@ export function scullery(r:Room,x:number,house:boolean){
   box(nickel,u-.044,1.231,.302,.142,.031,.033)
   // Shallow drying cupboard and open rail. The lamp is recessed in the
   // pan directly above the spout, with a visible lower lip.
-  box(ash,x,2.058,.267,1.366,.734,.429)
+  box(house?gun:ash,x,2.058,.267,1.366,.734,.429)
   box(m,x,2.182,.459,1.393,.422,.141)
   box(coal,x,1.842,.446,1.334,.253,.103)
   for(const s of pair){
@@ -68,9 +70,12 @@ export function scullery(r:Room,x:number,house:boolean){
   if(!house)return
   // Slotted tray runner, one nested pair of bowls, and a short towel.
   box(pipe,x,1.798,.52,1.244,.041,.157)
+  // Abrasion is concentrated at the catches, not across both doors.
+  for(const s of pair)r.wear(x+.137*s,2.171,.559,.131,.036,6,s)
   for(const s of pair){
     const v=x-.361+.111*s
-    t.pipe(s===1?pearl:jade,at(v,1.891,.477),at(v,1.891,.58),.088,9)
+    t.turn(s===1?pearl:glaze,at(v,1.895,.447),[[0,0],[.001,.038],[.082,.093],
+      [.093,.09],[.085,.083],[.023,.031],[.023,0]],11,r.view)
   }
   box(flax,x+.245,1.856,.502,.403,.081,.099)
   t.pipe(steel,at(x+.147,.799,.829),at(x+.627,.799,.829),.029,7)
@@ -106,15 +111,24 @@ export function passShelf(r:Room,x:number,z:number,house:boolean){
     [.043,.099],[.04,0]],12,vertical)
   t.pipe(honey,at(b,1.041,z+.051),at(b,1.076,z+.051),.094,9)
   const q=a-.317
-  t.turn(r.ice?chalk:jade,at(q,1.004,z+.074),[[0,0],[0,.074],
+  if(!house)t.turn(r.ice?chalk:jade,at(q,1.004,z+.074),[[0,0],[0,.074],
     [.157,.095],[.234,.046],[.249,.042],[.251,0]],10,vertical)
   if(!house)return
   const u=x+.483
-  box(ash,u,1.039,z+.057,.466,.082,.317)
-  box(coal,u,1.086,z+.047,.434,.051,.296)
-  box(cloth,u+.034,1.131,z+.072,.279,.086,.157)
-  t.pipe(nickel,at(u-.134,1.062,z+.024),at(u-.106,1.312,z+.033),.025,7)
-  t.pipe(steel,at(u+.174,1.083,z+.013),at(u+.157,1.279,z+.024),.019,6)
+  // Dented pourer with a black bakelite loop; the pass is only stocked
+  // over one end so a serving tray can be handed across the opening.
+  t.turn(steel,at(q,1.007,z+.074),[[0,0],[0,.074],[.159,.082],
+    [.19,.056],[.195,.047],[.135,.046],[.128,0]],9,vertical)
+  t.beam(gun,at(q-.068,1.153,z+.082),at(q-.121,1.17,z+.082),.026,.024)
+  t.beam(hickory,at(q-.116,1.164,z+.082),at(q-.103,1.058,z+.082),.021,.022)
+  box(hickory,u,1.028,z+.057,.452,.048,.289)
+  box(coal,u,1.056,z+.047,.434,.027,.251)
+  for(const [j,v] of [-.132,-.009,.124].entries()){
+    box(hickory,u+v,1.101,z+.063,.107,.082,.186)
+    box(j===2?claret:j===1?steel:gun,u+v+.006,1.176,z+.05,.067,j===2?.216:.164,.076)
+    if(j<2)box(nickel,u+v+.006,1.251,z+.048,.071,.029,.078)
+  }
+  box(cloth,u-.004,1.149,z+.167,.142,.112,.031)
   // Leave part of the rail empty for collection. A hinge and cash
   // drawer key the card reader at the opposite end.
   box(m,x+.998,1.009,z-.026,.456,.034,.277)
