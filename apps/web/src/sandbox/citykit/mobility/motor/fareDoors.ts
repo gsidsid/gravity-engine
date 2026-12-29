@@ -129,7 +129,7 @@ function reader(b:Car,s:number){
 // Finger clearance behind a bowed satin palm release. Press the recess
 // to a thin perimeter that dies into the metal beneath the handle.
 function handle(b:Car,s:number,aft:boolean){
-  const {t,fine}=b,z=aft?-.749:.064,y=aft?.727:.718
+  const {t,fine}=b,z=aft?-.749:.064,y=.738
   const at=(x:number,h:number,v:number):V=>[s*x,y+h,z+v]
   const ferrule=[[-.12,.007,.927],[-.11,.021,.933],[-.088,.024,.934],
     [.086,.024,.934],[.11,.021,.933],[.12,.008,.928]].map(([v,h,x])=>
@@ -150,6 +150,12 @@ function handle(b:Car,s:number,aft:boolean){
   press(b,nick,grip,-s,3,4)
   press(b,iron,grip,-s,4,6)
   for(const k of [0,7])t.face(grip[k].slice(0,-1),iron,[0,0,k?1:-1])
+  if(fine){
+    // One rubber insert identifies the fixed pivot. The separate
+    // thumb key is machined through the long stainless pull.
+    t.beam(shoe,at(.964,.001,-.043),at(.964,.001,.029),.008,.006,.002)
+    t.pipe(redBrass,at(.959,.001,.043),at(.968,.001,.043),.005,8)
+  }
   if(!aft&&s<0&&fine){
     t.pipe(steel,at(.919,0,.089),at(.956,0,.089),.009,10)
     t.pipe(black,at(.955,0,.089),at(.959,0,.089),.004,8)
@@ -161,23 +167,34 @@ function handle(b:Car,s:number,aft:boolean){
 // the folded sill, clear of the front and rear steer envelopes.
 function footrail(b:Car,s:number){
   const pt=(x:number,y:number,z:number):V=>[s*x,y,z]
-  const sill=(b.mid?[-1.09,-.995,-.914,-.822,-.653,-.424,.452,.648,.766,.894,.964,1.074]:
-    [-1.09,-.805,.788,1.072]).map(z=>{
-      const k=Math.max(0,(Math.abs(z)-.74)/.35)
-      const toe=.915-.068*k*k
-      const h=.169+.04*k*k
-      return [pt(.726,h+.064,z),pt(toe-.033,h,z),pt(toe-.007,h+.015,z),
-        pt(toe+.004,h+.036,z),pt(toe,.29,z),pt(toe-.007,.312,z),pt(.806,.331,z)]
+  const sill=(b.mid?[-1.09,-1.048,-1.016,-.969,-.929,-.877,-.649,.619,.868,.911,.948,.991,1.032,1.074]:
+    [-1.09,-.989,-.901,.883,.978,1.074]).map(z=>{
+      // The door rub and the shoe share a level datum. Turn them
+      // inwards at each end, instead of arching the whole sill.
+      const k=Math.max(0,(Math.abs(z)-.877)/.214)
+      const toe=.916-.078*k*k
+      const h=.173+.014*k*k
+      return [pt(.726,h+.064,z),pt(toe-.057,h,z),pt(toe-.021,h,z),
+        pt(toe-.005,h+.011,z),pt(toe-.002,.206,z),pt(toe+.002,.21,z),
+        pt(toe+.003,.258,z),pt(toe,.265,z),pt(toe-.008,.269,z),
+        pt(toe-.003,.303,z),pt(toe-.014,.321,z),pt(.806,.337,z)]
     })
-  press(b,shoe,sill,-s,0,2)
-  press(b,b.ink,sill,-s,2,5)
-  press(b,seal,sill,-s,5,6)
-  if(!b.mid)return
-  const rib=[[-.927,.885,.203],[-.872,.912,.231],[-.719,.922,.241],
-    [-.582,.924,.243],[.621,.924,.243],[.765,.922,.24],
-    [.833,.914,.232],[.915,.893,.214]].map(([z,x,y])=>[
-      pt(x-.034,y-.012,z),pt(x-.003,y-.016,z),pt(x+.003,y-.008,z),
-      pt(x+.002,y+.008,z),pt(x-.006,y+.012,z),pt(x-.033,y+.009,z),
+  if(!b.mid){
+    const rows=sill.map(r=>[r[0],r[2],r[4],r[6],r[9],r[11]])
+    press(b,shoe,rows,-s,0,2)
+    press(b,b.ink,rows,-s,2,5)
+    return
+  }
+  press(b,shoe,sill,-s,0,4)
+  press(b,chamfer,sill,-s,4,5)
+  press(b,b.ink,sill,-s,5,7)
+  press(b,iron,sill,-s,7,8)
+  press(b,b.ink,sill,-s,8,10)
+  press(b,seal,sill,-s,10,11)
+  const rib=[[-.956,.89],[-.93,.914],[-.873,.923],[-.719,.924],[.717,.924],
+    [.856,.923],[.913,.914],[.951,.89]].map(([z,x])=>[
+      pt(x-.024,.223,z),pt(x-.003,.218,z),pt(x+.003,.224,z),
+      pt(x+.002,.24,z),pt(x-.004,.246,z),pt(x-.027,.247,z),
     ])
   press(b,shoe,rib,-s,0,2)
   press(b,iron,rib,-s,2,3)
@@ -199,6 +216,28 @@ function footrail(b:Car,s:number){
   }
 }
 
+// A sprung bright strip above the waist catches the edge of the
+// sliding glass. Separate it at every door opening. On the short
+// quarter the top of the extrusion follows the boot shoulder.
+function wipe(b:Car,s:number,f:Frame){
+  const stations=[[-1.951,-1.318],[-1.306,-.176],[-.162,1.202]]
+  for(const [left,right] of stations){
+    const rows=[left,left+.025,(left+right)*.5,right-.025,right].map((z,j)=>{
+      const [,,,,,x,h]=rib(f,z)
+      const span=j===0||j===4?.6:1
+      const p=(a:number,k:number):V=>[s*(x+a*span),h+k,z]
+      return [p(-.016,-.023),p(.014,-.026),p(.026,-.023),
+        p(.027,-.017),p(.023,-.013),p(.011,-.009),
+        p(.009,.003),p(-.007,.002),p(-.024,-.016)]
+    })
+    press(b,black,rows,-s,0,2)
+    press(b,chamfer,rows,-s,2,3)
+    press(b,nick,rows,-s,3,5)
+    press(b,seal,rows,-s,5,8)
+    for(const j of [0,4])b.t.face(rows[j],polymer,[0,0,j?1:-1])
+  }
+}
+
 export function hireSide(b:Car,s:number,f:Frame){
   footrail(b,s)
   for(const aft of [true,false]){
@@ -207,5 +246,19 @@ export function hireSide(b:Car,s:number,f:Frame){
     handle(b,s,aft)
     if(aft)reader(b,s)
   }
-  if(b.mid)mirror(b,s,[s*.748,.934,.937],.145)
+  if(!b.mid)return
+  wipe(b,s,f)
+  // Breakaway stalk and vulcanised sail share the leading sash.
+  const root:V=[s*.779,.934,1.082]
+  mirror(b,s,root,.158)
+  const boot=[
+    [.81,.835,1.186,.049],[.803,.86,1.156,.052],
+    [.786,.927,1.083,.043],[.779,.947,1.063,.025],
+  ].map(([x,h,z,w])=>{
+    const p=(a:number,k:number):V=>[s*(x+a),h,z+w*k]
+    return [p(-.036,-1),p(.009,-.94),p(.021,-.463),p(.018,.385),
+      p(.007,.978),p(-.038,.734)]
+  })
+  press(b,black,boot,s)
+  if(b.fine)b.t.pipe(steel,[s*.797,.886,1.121],[s*.819,.886,1.121],.007,8)
 }
