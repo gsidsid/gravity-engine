@@ -1,4 +1,4 @@
-name: Capital kerbticketsd29 study
+name: Capital kerbpassd29 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,52 +38,21 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: gully
+      - name: passFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
-      - name: gullyMarks
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ticketMarks.mjs seatplan/live.json 2>&1 | tee gullyMarks.txt
-      - name: sumpGauge
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumpGauge.mjs seatplan/live.json 2>&1 | tee sumpGauge.txt
-      - name: ballast
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ballast.mjs seatplan/live.json 2>&1 | tee ballast.txt
-      - name: settling
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/torn.mjs seatplan/live.json 2>&1 | tee settling.txt
+          PLATES=1 INDIRECT=1 THEMES=$name node tools/capital/dispatch/passFit.mjs 2>&1 | tee passFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbticketsd29-${{ matrix.mission }}
+          name: kerbpassd29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

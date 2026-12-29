@@ -1,37 +1,12 @@
 import { metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
-import { vertical } from '../merchants/diningRoom'
-import { hands, brass, porcelain, nickel, seal, steel, oxide, gun, iron } from './supportsKit'
+import { hotCounter } from './passCounter'
+import { hands, brass, nickel, seal, steel, oxide, gun, iron } from './supportsKit'
 import type { Bay } from './courtBay'
 
 const salt=metal.ceramic(0xd3bd99),ironstone=metal.ceramic(0xb8b296)
 const walnut=metal.grit(0x624237),celadon=metal.enamel(0x506550)
 const burnt=metal.turned(0x9e5636),char=metal.grit(0x373629)
-
-// Reheated entrees wait below a vacuum rail. The spun crown sits
-// in a stainless warming bed. Plates are nested in a slotted cradle.
-function supper(r:Bay){
-  const {box,t,at}=r
-  box(gun,3.594,1.041,-.416,1.834,.106,.857)
-  box(nickel,3.579,1.093,-.422,1.706,.024,.793)
-  box(seal,3.571,1.106,-.417,1.587,.014,.732)
-  t.turn(burnt,at(3.866,1.108,-.359),
-    [[0,.291],[.014,.314],[.048,.314],[.147,.269],[.212,.163],[.229,0]],14,vertical)
-  t.pipe(iron,at(3.866,1.313,-.359),at(3.866,1.392,-.359),.038,8,.066)
-  box(steel,3.097,1.156,-.404,.48,.115,.593)
-  box(iron,3.093,1.202,-.406,.405,.042,.542)
-  // Folded handles land on the pan ends, leaving the grip open.
-  for(const s of hands)box(brass,3.097+s*.241,1.19,-.398,.059,.024,.167)
-  const u=1.249
-  box(walnut,u,1.017,-.177,.519,.048,.619)
-  for(const s of hands)box(brass,u+s*.195,1.102,-.199,.034,.201,.373)
-  t.turn(salt,at(u,1.032,-.186),[
-    [0,.111],[.051,.18],[.058,.155],[.096,.179],[.105,.154],
-    [.144,.182],[.153,.173],[.138,.121],[.137,0]],11,vertical)
-  box(walnut,1.679,1.077,-.261,.248,.192,.38)
-  box(ironstone,1.657,1.185,-.26,.161,.069,.316)
-  box(gun,1.705,1.199,-.113,.104,.073,.06)
-}
 
 function canopy(r:Bay){
   const {t,at,box,b}=r
@@ -65,14 +40,7 @@ function canopy(r:Bay){
   box(nickel,3.073,.974,.363,5.57,.042,.032)
   box(walnut,3.123,.949,.396,5.458,.101,.061)
   for(const u of [.673,2.426,5.526])box(iron,u,.882,.231,.086,.15,.384)
-  // Rail-mounted hanging tickets are folds of bleached paper, with
-  // no legible labels or repeated two-line menu glyphs.
-  box(steel,3.997,1.965,-.986,2.249,.085,.242)
-  for(const [a,h] of [[3.212,.194],[3.396,.258],[4.024,.178],[4.296,.222]]){
-    box(porcelain,a,1.972-.5*h,-.86,.136,h,.014)
-    box(gun,a-.004,1.956,-.847,.058,.064,.021)
-  }
-  supper(r)
+  hotCounter(r)
 }
 
 // The narrow run to the left is a dish return, with a roller landing,
