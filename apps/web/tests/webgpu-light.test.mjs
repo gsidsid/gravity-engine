@@ -27,6 +27,91 @@ if (process.argv.includes('--dist'))
   })
 
 if (process.argv.includes('--gpu'))
+  test('GPU table updates preserve every float across district, lamp and dust changes', async t => {
+    const report = await withGPU(async () => {
+      const { engine, scene, read, Matrix, Vector3, RawTexture, Constants } = window.fixture
+      const { Web } = await import('/src/sandbox/light/web.ts')
+      const { Haze } = await import('/src/sandbox/light/haze.ts')
+      const { Plots } = await import('/src/sandbox/particles/plots.ts')
+      const web = new Web(scene)
+      const original = engine.updateTextureData
+      const uploads = []
+      engine.updateTextureData = function (texture, data, ...args) {
+        uploads.push(data.byteLength)
+        return original.call(this, texture, data, ...args)
+      }
+      async function verify(texture, source) {
+        const actual = await read(texture)
+        if (actual.length !== source.length) throw Error('Wrong table size')
+        const at = actual.findIndex((x, i) => !Object.is(x, source[i]))
+        if (at !== -1) throw Error(texture.name + '[' + at + '] = ' + actual[at] + ', expected ' + source[at])
+        return uploads.splice(0)
+      }
+      const shape = n => ({
+        getVerticesData: () => [0, 0, 0, 12, 0, 0, 0, 0, 18],
+        getIndices: () => Uint32Array.from({ length: n * 3 }, (_, i) => i % 3),
+        onDisposeObservable: scene.onDisposeObservable,
+      })
+      const matte = (_, __, paint) => { paint.r = paint.g = paint.b = .6 }
+      web.fix(shape(26000), Matrix.Identity().m, matte)
+      web.update(Infinity)
+      const capacity = web.data.byteLength
+      const geometry = await verify(web.texture, web.data)
+      web.fix(shape(24), Matrix.Translation(2, 1, 0).m, matte)
+      web.update(Infinity)
+      const district = await verify(web.texture, web.data)
+
+      const haze = new Haze(scene, engine, web)
+      await Promise.all(Object.values(haze.effects).map(f => f.effect.whenCompiledAsync()))
+      const site = { uniqueId: 17, isEnabled: () => true, computeWorldMatrix: () => Matrix.Identity() }
+      const moving = { root: site, data: Float32Array.from({ length: 257 * 12 }, (_, i) => i + .25), count: 1 }
+      haze.local.add(moving)
+      for (let i = 0; i < 20 && !haze.active; i++) haze.prepare(site, Vector3.Zero())
+      if (haze.live.count !== 1) throw Error('Missing lamp')
+      const lamp = await verify(haze.live.texture, haze.live.data)
+      moving.count = 257
+      haze.prepare(site, Vector3.Zero())
+      const lamps = await verify(haze.live.texture, haze.live.data)
+      haze.dispose()
+      web.dispose()
+
+      const field = new Plots(80 * 80)
+      const map = new RawTexture(null, 80, 80, Constants.TEXTUREFORMAT_RGBA,
+        scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+      for (let k = 0; k < 6400; k++) field.set(k, k, .1, 2, 3)
+      field.flush(map)
+      const initial = await verify(map, field.data)
+      for (let k = 400; k < 800; k++) field.set(k, k, .1 + 1e-12, 2, 3)
+      field.flush(map)
+      const stable = await verify(map, field.data)
+      for (let k = 400; k < 800; k++) field.set(k, k, .11, 2, 3)
+      field.flush(map)
+      const rows = await verify(map, field.data)
+      field.set(610, -1, .2, 4, 5)
+      field.flush(map)
+      const cell = await verify(map, field.data)
+      field.set(6399, -2, .5, 6, 7)
+      field.set(0, -3, .6, 7, 8)
+      field.flush(map)
+      await verify(map, field.data)
+      map.dispose()
+      engine.updateTextureData = original
+      return { capacity, geometry, district, lamp, lamps, initial, stable, rows, cell }
+    })
+    t.diagnostic(JSON.stringify(report))
+    assert.equal(report.geometry.length, 1)
+    assert.ok(report.geometry[0] < .9 * report.capacity)
+    assert.equal(report.district.length, 1)
+    assert.ok(report.district[0] < .1 * report.capacity)
+    assert.deepEqual(report.lamp, [12 * 4])
+    assert.deepEqual(report.lamps, [2 * 256 * 12 * 4])
+    assert.deepEqual(report.initial, [80 * 80 * 16])
+    assert.deepEqual(report.stable, [])
+    assert.deepEqual(report.rows, [5 * 80 * 16])
+    assert.deepEqual(report.cell, [16])
+  })
+
+if (process.argv.includes('--gpu'))
   test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
     const report = await withGPU(async ({ bench, materials, resolve }) => {
       const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture

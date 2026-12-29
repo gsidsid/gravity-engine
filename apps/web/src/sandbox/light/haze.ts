@@ -11,6 +11,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { camera, response } from './glsl'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
+import { writeTexels } from './upload.ts'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
 import { daylight as shares } from '../sky/daylight'
@@ -436,7 +437,8 @@ export class Haze {
     this.sums.name = 'Light • scattering'
     const table = (name: string, limit: number): Table => {
       const data = new Float32Array(limit * EMBER)
-      const texture = new RawTexture(data, WIDE * 3, limit / WIDE, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
+      const texture = new RawTexture(engine.doNotHandleContextLost ? null : data, WIDE * 3, limit / WIDE,
+        Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
       texture.name = name
       return { texture, data, count: 0, limit, from: new Vector3(Infinity, 0, 0) }
     }
@@ -560,7 +562,7 @@ export class Haze {
       if (t.from.x !== Infinity && (this.tick % 8 !== turn || Vector3.DistanceSquared(at, t.from) < 4)) continue
       t.from.copyFrom(at)
       t.count = this.hearth!.pick([at.x, at.y, at.z], fine, t.data, t.limit)
-      t.texture.update(t.data)
+      writeTexels(t.texture, t.data, 0, t.count * EMBER / 4)
     }
     let n = 0
     for (const { mesh, toSite } of this.moving)
@@ -580,7 +582,8 @@ export class Haze {
       }
     }
     this.live.count = n
-    if (n) this.live.texture.update(this.live.data)
+    // Three RGBA texels per instance. A draw cannot index past its count.
+    writeTexels(this.live.texture, this.live.data, 0, n * EMBER / 4)
   }
   active = false
 

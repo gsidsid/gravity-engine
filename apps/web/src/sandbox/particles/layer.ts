@@ -14,6 +14,7 @@ import { water, type Ground } from './ground'
 import { prepareIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
+import { Plots } from './plots.ts'
 import type { Flame } from './puffs'
 
 // Dust and snow that exhaust tears off the ground, as one continuous layer over
@@ -293,11 +294,12 @@ export function createLayer(scene: Scene) {
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'surfaceGuide', 'eddies'])
 
   let maps: RenderTargetWrapper[] | undefined, cloud: RenderTargetWrapper | undefined, now = 0
-  const land = new Float32Array(plots * plots * 4), tone = new Float32Array(plots * plots * 4)
+  const land = new Plots(plots * plots), tone = new Plots(plots * plots)
   /** Which place on the site each plot was last read for. */
   const known = new Int32Array(plots * plots * 2).fill(1 << 30)
-  const sheet = (data: Float32Array) => {
-    const t = new RawTexture(data, plots, plots, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  const sheet = ({ data }: Plots) => {
+    const t = new RawTexture(engine.doNotHandleContextLost ? null : data, plots, plots, Constants.TEXTUREFORMAT_RGBA,
+      scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
     t.wrapU = t.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
     return t
   }
@@ -331,7 +333,6 @@ export function createLayer(scene: Scene) {
   function survey(heightAt: (e: number, s: number) => number, groundAt: (e: number, s: number) => Ground) {
     const ci = Math.round(middle[0] / plot), cj = Math.round(middle[1] / plot), n = plots / 2
     row = (row + 5) % plots
-    let changed = false
     for (let b = -n; b < n; b++)
       for (let a = -n; a < n; a++) {
         const i = ci + a, j = cj + b
@@ -340,29 +341,22 @@ export function createLayer(scene: Scene) {
         if (known[k * 2] === i && known[k * 2 + 1] === j && !turnOf) continue
         known[k * 2] = i
         known[k * 2 + 1] = j
-        changed = true
-        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s), o = k * 4
+        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s)
         const solid = Number.isFinite(y)
-        land[o] = solid ? y : heightless
         // The sea throws up its own spray.
-        land[o + 1] = solid && g !== water ? g.dust : 0
-        land[o + 2] = g.lifts_m_s
-        land[o + 3] = g.stock === undefined ? 0 : g.stock * 2.8
-        tone[o] = g.tone[0]
-        tone[o + 1] = g.tone[1]
-        tone[o + 2] = g.tone[2]
+        land.set(k, solid ? y : heightless, solid && g !== water ? g.dust : 0,
+          g.lifts_m_s, g.stock === undefined ? 0 : g.stock * 2.8)
         // Snow is so light that all of a drift goes up at once.
-        tone[o + 3] = g.thick * (g.stock === undefined ? 3 : 1)
+        tone.set(k, g.tone[0], g.tone[1], g.tone[2], g.thick * (g.stock === undefined ? 3 : 1))
       }
-    if (!changed) return
-    landMap.update(land)
-    toneMap.update(tone)
+    tone.flush(toneMap)
+    if (!land.flush(landMap)) return
     low = Infinity
     high = -Infinity
-    for (let o = 0; o < land.length; o += 4) {
-      if (land[o] === heightless) continue
-      low = Math.min(low, land[o])
-      high = Math.max(high, land[o])
+    for (let o = 0; o < land.data.length; o += 4) {
+      if (land.data[o] === heightless) continue
+      low = Math.min(low, land.data[o])
+      high = Math.max(high, land.data[o])
     }
   }
 
