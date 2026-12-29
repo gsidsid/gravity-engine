@@ -1,108 +1,86 @@
 import { metal } from '../../port/metalwork'
-import type { V } from '../../vessel/geometry'
-import { pair, seal } from '../tenants/workbench'
-import { ash, brass, chalk, coal, elm, flax, jade, nickel, olive, paper,
-  rust, steel, tea } from '../merchants/diningRoom'
-import { type Room, gun, opal, pearl, slate, soffit } from './refectoryKit'
+import { type Axes, Y } from '../../vessel/geometry'
+import { pair, seal, soot } from '../tenants/workbench'
+import { ash, brass, coal, elm, nickel, steel, tea } from '../merchants/diningRoom'
+import { type Room, gun, opal, slate } from './refectoryKit'
 
-const copper=metal.turned(0xa4663d),mica=metal.ceramic(0xc9b38e)
-const shore=metal.grit(0x75503d),snow=metal.grit(0xc7c6af),sea=metal.enamel(0x45686b)
+const copper=metal.turned(0x795136),blue=metal.satin(0x393b3b)
+const smoked=metal.ceramic(0x373f3e),timber=metal.grit(0x614730)
 
-// Layered wall prints on the public side of the counter. A bevelled
-// wooden frame holds each cut landscape. Each crest returns into the
-// body of the print so the strata read in silhouette at a grazing view.
-function print(r:Room,s:number,z:number,y:number,length:number){
-  const {w,box,t,at,dry,ice}=r
-  const a=(inset:number)=>s*(w*.5-inset),height=length*.632
-  const sky=dry?rust:ice?sea:olive
-  box(ash,a(.149),y,z,.086,height+.116,length+.137)
-  box(mica,a(.192),y,z,.036,height+.053,length+.075)
-  const still=length<1.4
-  box(still?slate:sky,a(.211),y,z,.028,height,length)
-  box(elm,a(.247),y-height*.483,z,.081,.069,length+.04)
-  box(brass,a(.264),y+height*.54,z,.331,.062,length*.679)
-  box(opal,a(.383),y+height*.54-.032,z,.087,.024,length*.601)
-  r.light(a(.403),y+height*.54-.061,z,length*.576,.847)
-  if(still){
-    // Enamelled still life. A narrow-necked carafe with a brass band
-    // stands behind the cut orange and its folded leaf.
-    const profile=[[-.32,.119],[-.226,.207],[-.038,.219],[.103,.081],[.204,.07],[.233,.104]]
-    const p=(i:number,k:number,d=.24):V=>at(a(d),y+profile[i][0],z-.11+k*profile[i][1])
-    for(let i=0;i<profile.length-1;i++){
-      t.face([p(i,-1),p(i,1),p(i+1,1),p(i+1,-1)],ice?chalk:jade,[-s,0,0])
-      for(const k of pair)t.face([p(i,k,.216),p(i,k),p(i+1,k),p(i+1,k,.216)],brass,[0,0,k])
-    }
-    box(brass,a(.25),y-.109,z-.11,.028,.043,.427)
-    t.pipe(dry?paper:rust,at(a(.217),y-.181,z+.197),
-      at(a(.273),y-.181,z+.197),.145,10)
-    t.beam(olive,at(a(.219),y-.087,z+.192),at(a(.257),y+.067,z+.361),.067,.054)
-    return
+// The iron and beaten copper pans open towards the doorway.
+// Leave a shoulder inside each lip. Contact at
+// the ferrule keeps the handles clear of the hot side of the pans.
+function pans(r:Room,a:number){
+  const {t,at,box}=r
+  const rack=a-.389
+  box(gun,a-.159,1.998,2.629,.139,1.522,2.659)
+  box(slate,a-.225,1.874,2.633,.023,1.207,2.593)
+  box(steel,a-.251,1.254,2.62,.194,.089,2.684)
+  for(const q of [1.511,3.743])box(steel,a-.294,2.414,q,.313,.121,.087)
+  t.pipe(nickel,at(rack,2.437,1.417),at(rack,2.437,3.865),.019,7)
+  // The mouth tips towards the aisle to clear the tiled return.
+  for(const [i,q] of [2.18,2.721].entries()){
+    const rad=i?.193:.237,y=i?1.923:1.832
+    const c=Math.cos(.309),s=Math.sin(.309)
+    const axes:Axes=[[-c,0,s],Y,[-s,0,-c]]
+    const p=at(rack-.016,y,q)
+    const m=i?copper:blue
+    // Burnished lip, darkened base and a shallow inner dish. The smaller
+    // pan has a straighter, higher skirt than the shallow skillet.
+    t.turn(m,p,[[0,0],[0,rad*.719],[.014,rad*.815],
+      [.065,rad*(i?.964:1)],[.078,rad],[.082,rad-.012],
+      [.022,rad*.742],[.019,0]],14,axes)
+    t.turn(i?steel:soot,p,[[.017,rad*.723],[.023,rad*.69],[.023,0]],12,axes)
+    t.beam(nickel,at(rack-.047,y+rad*.829,q+.011),at(rack-.034,y+rad+.063,q+.006),.057,.043)
+    t.beam(i?timber:coal,at(rack-.034,y+rad+.037,q+.006),
+      at(rack-.017,2.374,q),.047,.049)
+    box(steel,rack-.012,2.394,q,.044,.119,.033)
+    box(seal,rack-.007,2.351,q,.067,.026,.055)
   }
-  const moon=z+(ice?-.218:.243)*length
-  t.pipe(dry?paper:chalk,at(a(.218),y+.21*height,moon),
-    at(a(.237),y+.21*height,moon),.119*length,12)
-  const ledge=height*.453
-  const ridge=ice?[.227,.38,.636,.361,.416,.237,.231,.509,.481]:
-    dry?[.279,.283,.617,.607,.479,.536,.611,.241,.34]:
-      [.338,.591,.45,.762,.473,.614,.334,.421,.625]
-  for(let k=0;k<2;k++){
-    const stock=k===0?(ice?snow:dry?shore:flax):(ice?slate:dry?mica:sea)
-    const normal:V=[-s,0,0]
-    const u=(j:number)=>z+length*.941*(j/8-.5)
-    const p=(j:number,bottom:boolean):V=>at(a(.244+k*.013),
-      y-ledge+(bottom?0:ridge[(k*4+j)%9]*height*(k?.474:1)),u(j))
-    for(let j=0;j<8;j++){
-      const q=p(j,false),v=p(j+1,false)
-      t.face([q,v,p(j+1,true),p(j,true)],stock,normal)
-      t.face([q,v,at(a(.216),v[1],u(j+1)),at(a(.216),q[1],u(j))],stock,[0,1,0])
-    }
-  }
+  // Offset spatula, brass skimmer and bare end of the rail.
+  t.beam(ash,at(rack-.01,2.446,3.097),at(rack-.013,2.05,3.121),.03,.033)
+  t.beam(nickel,at(rack-.016,2.084,3.121),at(rack-.044,1.879,3.157),.047,.029)
+  box(steel,rack-.048,1.815,3.168,.024,.172,.139)
+  for(const k of pair)box(gun,rack-.06,1.806,3.171+.027*k,.009,.103,.012)
+  t.beam(brass,at(rack,2.446,3.367),at(rack-.042,1.972,3.402),.031,.026)
+  t.turn(copper,at(rack-.032,1.903,3.402),[
+    [-.019,0],[.025,.105],[.039,.104],[-.004,0]],10,[[-1,0,0],Y,[0,0,-1]])
+  box(steel,a-.291,2.68,2.67,.431,.124,2.721)
+  box(opal,a-.419,2.613,2.693,.125,.054,2.477)
+  r.light(a-.436,2.589,2.715,1.118,1.297)
 }
 
-// Compressor and shelf at the cold end of the griddle. The service
-// wall, refrigeration door and pan rail are on three different planes.
-export function coldEnd(r:Room){
-  const {t,at,box,d,ice,dry}=r
-  const h=r.w*.5
-  print(r,-1,1.699,1.842,1.657)
-  print(r,-1,3.456,1.671,1.244)
-  const a=h-.508,z=1.289
-  const m=ice?jade:dry?rust:olive
-  box(gun,a,.128,z,.709,.222,.751)
-  box(steel,a,1.07,z,.749,1.727,.873)
-  box(seal,a,1.146,z+.42,.718,1.436,.109)
-  r.pan(m,a,1.152,z+.468,.671,1.382,.077,.058)
-  box(coal,a-.217,1.163,z+.504,.084,.743,.041)
-  box(nickel,a-.212,1.173,z+.531,.048,.683,.053)
-  for(const side of pair){
-    box(nickel,a+.349,1.143+side*.513,z+.439,.061,.189,.092)
-    box(m,a-.38,1.166+side*.466,z,.047,.712,.667)
+// Bracketed side light and transom over the banquette. Three recessed
+// panes in a worn dark surround pick up the upper rail. A blind is
+// rolled back partway over just the inner pair.
+function clerestory(r:Room,x:number){
+  const {t,at,box}=r
+  box(ash,x+.173,1.77,3.125,.128,1.367,2.959)
+  box(soot,x+.217,1.765,3.123,.067,1.252,2.848)
+  for(const k of [-1,0,1]){
+    const q=3.121+k*.926
+    box(k===-1?tea:smoked,x+.252,1.768,q,.035,1.115,.882)
+    box(timber,x+.283,1.798,q,.065,.034,.913)
+    box(steel,x+.272,1.772,q-.454,.052,1.19,.041)
   }
-  box(slate,a,.314,z+.431,.594,.167,.054)
-  for(let j=0;j<3;j++)box(nickel,a,.256+j*.054,z+.457,.531,.014,.031)
-  box(m,a,2.054,z,.772,.319,.916)
-  box(coal,a-.091,2.047,z+.46,.464,.196,.032)
-  for(const s of pair)t.pipe(s===1?rust:pearl,at(a-.093+s*.103,2.041,z+.436),
-    at(a-.093+s*.103,2.041,z+.505),.067,8)
-  box(steel,a+.207,2.052,z+.461,.098,.187,.091)
-  box(opal,a+.207,2.104,z+.504,.053,.038,.018)
+  box(timber,x+.246,1.116,3.119,.231,.083,3.028)
+  box(steel,x+.263,2.364,3.089,.322,.112,3.012)
+  box(r.ice?slate:timber,x+.316,2.196,2.617,.039,.344,1.869)
+  box(nickel,x+.331,2.039,2.608,.064,.038,1.91)
+  t.pipe(coal,at(x+.371,2.299,1.617),at(x+.371,2.299,3.611),.046,8)
+  // Drop brackets support the opal trough from two sturdy end straps.
   for(const s of pair){
-    const q=a+.127*s
-    t.pipe(s===-1?gun:copper,at(q,2.151,z-.177),at(q,soffit,z-.177),.059,8)
-    t.pipe(nickel,at(q,2.54,z-.177),at(q,2.644,z-.177),.083,8)
+    const z=3.137+s*1.234
+    t.beam(brass,at(x+.159,2.617,z),at(x+.491,2.352,z),.037,.041)
   }
-  const rail=h-.249
-  for(const q of [2.121,d-1.223])box(gun,h-.184,2.431,q,.231,.124,.093)
-  t.pipe(nickel,at(rail,2.432,2.006),at(rail,2.432,d-1.099),.025,8)
-  for(const [i,q] of [2.457,3.017,3.528].entries()){
-    const rad=[.201,.214,.139][i],y=[1.784,1.918,1.677][i]
-    t.pipe(ash,at(rail,2.441,q),at(rail,y+.083,q),.037,7)
-    t.pipe(i===1?gun:copper,at(rail+.045,y,q),at(rail-.043,y,q),rad,14)
-    t.pipe(i===2?steel:coal,at(rail-.039,y,q),at(rail-.054,y,q),rad*.824,12)
-  }
-  box(steel,h-.242,2.68,2.963,.341,.124,1.931)
-  box(opal,h-.333,2.613,2.991,.108,.054,1.754)
-  r.light(h-.384,2.589,3.016,1.118,1.297)
+  box(gun,x+.439,2.366,3.121,.174,.083,2.813)
+  box(opal,x+.47,2.324,3.127,.084,.043,2.698)
+  r.light(x+.468,2.301,3.12,1.474,1.081)
+}
+
+export function coldEnd(r:Room){
+  pans(r,r.w*.5)
+  clerestory(r,-r.w*.5)
 }
 
 // Narrow lit wing screens cast patterned highlights onto the adjoining
