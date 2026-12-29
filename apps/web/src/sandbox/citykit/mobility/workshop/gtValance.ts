@@ -213,4 +213,3 @@ export function valance(b:Car,q:number){
   recess(b,q)
   if(q>0)register(b)
 }
-
