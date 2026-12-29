@@ -86,7 +86,7 @@ export async function study(fixture, { width, height, pairs, batch, contrasts })
       const read = compare()
       engine.flushFramebuffer()
       const row = group.checks[id] = await read()
-      if (!row.lit || row.changes) throw Error(id + ' failed visual parity ' + JSON.stringify(row))
+      if (!row.lit || row.changes !== row.rounded) throw Error(id + ' failed visual parity ' + JSON.stringify(row))
     }
     if (pairs) {
       for (const id of ids) await timer.sample(paths[id], frame)

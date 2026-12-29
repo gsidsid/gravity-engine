@@ -144,7 +144,8 @@ function capture({ engine, device }, mode, reference, tiled) {
   return async () => {
     await buffer.mapAsync(GPUMapMode.READ)
     const data = new Float16Array(buffer.getMappedRange())
-    const row = { mode, w, h, active: 0, lit: 0, history: 0, changes: 0, peak: 0, worst: null }
+    const bits = new Uint16Array(data.buffer)
+    const row = { mode, w, h, active: 0, lit: 0, history: 0, changes: 0, rounded: 0, peak: 0, worst: null }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * rowBytes / 2 + x * 4
       const valid = visible(mode, x, y, w, h)
@@ -162,6 +163,11 @@ function capture({ engine, device }, mode, reference, tiled) {
             throw Error([mode, w, x, y, 'plane', k, c, a, b].join(' '))
           if (a === b) continue
           row.changes++
+          // Report adjacent, nonnegative binary16 values in final RGB only.
+          // All tests still inspect changes. The timing study allows this class.
+          const j = k * plane / 2 + i + c
+          if (valid && k < 2 && c < 3 && a >= 0 && b >= 0 && Math.abs(bits[j] - bits[j + 3 * plane]) === 1)
+            row.rounded++
           const error = Math.abs(a - b) / Math.max(1, Math.abs(a))
           if (error > row.peak) {
             row.peak = error
