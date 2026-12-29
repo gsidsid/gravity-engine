@@ -1,5 +1,5 @@
 import { metal } from '../../port/metalwork'
-import { X, Y, Z, type Coating } from '../../vessel/geometry'
+import { X, Y, Z, type Coating, type V } from '../../vessel/geometry'
 import { brass, gun, hands, iron, nickel, oxide, seal, steel } from './supportsKit'
 import type { Bay } from './courtBay'
 
@@ -103,16 +103,41 @@ function rack(k:Safe){
   }
 }
 
-// A captive bow and cut blade presented under the insulated jaws.
-// Profile of the bow remains open around the stationary spindle.
+// The same sealed tag is held upright by the steel spindle in the
+// retrieval machine and lies flat on its back at the handoff. The
+// ceramic toe, lock bar and chisel nose can all be distinguished from
+// the darker moulded grip. The blade runs down the local -V axis.
+function accessKey(k:Safe,x:number,y:number,z:number,flat:boolean){
+  const {r:{t,at,b},trim}=k
+  const u:V=flat?[0,0,-1]:X,v:V=flat?[-1,0,0]:Y,d=flat?Y:Z
+  const p=(a:number,h:number,q:number)=>flat?at(x-h,y+q,z-a):at(x+a,y+h,z+q)
+  const metalwork=b.ice?alloy:b.dry?gold:brass
+  const facing=b.ice?ceramic:b.dry?flame:crest
+  t.loft(metalwork,[[-.018,.092,.074,.023],[.015,.092,.074,.023],
+    [.023,.082,.064,.018]],p(0,0,0),[d,v,u])
+  t.loft(alloy,[[-.234,.013,.006,0],[-.214,.031,.01,0],
+    [-.084,.031,.01,0]],p(0,0,0),[v,u,d])
+  t.turn(ink,p(0,.046,.02),[[-.001,.027],[.007,.024],[.007,0]],8,[d,u,v])
+  // Recessed release bar and a high-contrast ceramic tab, both keyed
+  // into the stepped face. A fine spring strip runs along the blade.
+  const lip=(m:Coating,w:number,a:number,h:number,l:number,q:number)=>{
+    t.face([p(a-w,h-l,q+.006),p(a+w,h-l,q+.006),
+      p(a+w,h+l,q-.001),p(a-w,h+l,q-.001)],m,d)
+  }
+  lip(clamp,.067,0,-.027,.037,.021)
+  lip(facing,.043,.004,-.014,.011,.022)
+  lip(trim,.032,.001,-.055,.006,.024)
+  lip(ink,.006,-.014,-.143,.056,.009)
+  for(const q of [.115,.138,.17,.198])lip(ink,.009,.018,-q,.005,.009)
+}
+
 function token(k:Safe,x:number,y:number,z:number){
-  const {r:{t,at,box},ridge}=k
-  const p=at(x,y,z)
-  t.turn(gold,p,[[0,.089],[.023,.085],[.024,.041],[.001,.041]],12,[Z,X,Y])
-  t.turn(nickel,at(x,y+.015,z),[[-.049,.028],[.03,.03],[.036,0]],8,[Z,X,Y])
-  box(gold,x-.005,y-.182,z+.009,.048,.215,.019)
-  for(const [q,w] of [[.128,.076],[.169,.093],[.241,.066],[.275,.083]])
-    ridge(brass,x+.005+w*.22,y-q,z+.0185,w*.533,.026,.008)
+  const {r:{t,at},front,ridge}=k
+  const a=x+.011,h=y-.03,d=z+.035
+  front(slate,x,1.797,.162,.116,.099,.068)
+  ridge(ink,x+.014,1.799,.162,.059,.055)
+  accessKey(k,a,h,d,false)
+  t.turn(nickel,at(a,h+.046,d-.059),[[0,.016],[.088,.016],[.092,0]],9,[Z,X,Y])
 }
 
 // Lift body and roller carriages. The dark recess behind the tool
@@ -163,9 +188,9 @@ function bow(k:Safe,x:number,y:number,z:number){
   }
   for(let i=0;i<15;i++)t.face([edge(i,false),edge(i,true),
     edge(i+1,true),edge(i+1,false)],crest,Z)
-  ridge(crest,x+.27,y-.013,z,.307,.041,.009)
+  ridge(crest,x+.261,y-.013,z,.334,.041,.009)
   for(const [u,h] of [[.296,.058],[.349,.039],[.402,.082]])
-    ridge(crest,x+u,y-.033-h*.5,z,.037,h,.008)
+    ridge(crest,x+u,y-.006-h*.5,z,.037,h,.008)
 }
 
 export function pickup(k:Safe,x:number){
@@ -193,14 +218,9 @@ export function pickup(k:Safe,x:number){
 // assigned key slides toward the customer. The rest of the queue
 // remains behind the steel leaf.
 export function collection(k:Safe,x:number){
-  const {r:{box,t,at},accent}=k
-  const u=x-.423
+  const {r:{box},ridge}=k
+  const u=x-.381
   box(slate,x-.317,1.134,.103,.62,.032,.329)
-  box(accent,u-.072,1.157,.129,.149,.028,.203)
-  box(ink,u-.031,1.171,.13,.029,.011,.159)
-  box(gold,u+.104,1.155,.134,.24,.018,.054)
-  for(const [x0,z] of [[.131,.023],[.183,.047],[.211,.033]]){
-    t.face([at(u+x0-.011,1.158,.156),at(u+x0+.009,1.158,.156),
-      at(u+x0+.009,1.164,.16+z),at(u+x0-.011,1.164,.16+z)],gold,Y)
-  }
+  accessKey(k,u,1.167,.136,true)
+  ridge(nickel,x-.326,1.136,.2675,.476,.017,.012)
 }

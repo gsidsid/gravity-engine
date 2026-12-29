@@ -36,7 +36,8 @@ function saddle(a:Shop,x:number,heel:number){
   t.face(r,sole,[1,0,0])
   if(fine){
     // The flush tie below the upper nut locks this foot to the web.
-    a.captive(dry?copper:edge,x,heel-.018,13.089,13.112,.019)
+    // The higher polar kerb leaves a shorter land under the taper.
+    a.captive(dry?copper:edge,x,heel-(ice?.024:.018),13.089,13.112,.019)
     if(x%8===0)t.box(felt,side(x,heel+top+.004,12.717),[b*1.641,.023,.286])
   }
 }
