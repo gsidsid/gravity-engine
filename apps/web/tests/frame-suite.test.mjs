@@ -52,6 +52,10 @@ test('counts canvas submissions inside the route and retains missed zoom and qua
   assert.equal(row.zoom.length, 4)
   assert.equal(row.host.cores, 3)
   assert.equal(row.speedMps, forest.speed)
+  const traced = measurement(forest, { ...d, device: { ...d.device, uploads: { instrumented: true } } })
+  assert.deepEqual(traced.warnings, ['instrumented upload trace'])
+  assert.equal(traced.status, 'degraded')
+  assert(pair(row, traced).excluded)
   assert.equal(measurement(forest, { ...d, diagnostic: { mode: 'gpu' } }).status, 'unqualified')
   d.frames[3].level = 1.85
   d.summary.delivery.problems['coarse terrain'] = { frames: 2 }

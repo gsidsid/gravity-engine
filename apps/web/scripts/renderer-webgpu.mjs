@@ -2,6 +2,7 @@
 // Keep timing and pixel proofs separate. Do not query a second adapter.
 import { arch, availableParallelism, cpus, loadavg, platform, release, totalmem } from 'node:os'
 import { installGpuProfile } from './flight-gpu-profile.mjs'
+import { installUploads } from './flight-uploads.mjs'
 import { observeGPU } from './flight-controls.mjs'
 import { lenses, stops } from '../src/sandbox/view/navigation.ts'
 
@@ -122,6 +123,7 @@ export async function watchRenderer(page, report) {
     if (message.type() === 'error' || /GPUValidationError|device lost|shader module is invalid/i.test(s)) report(s)
   })
   await page.addInitScript(observeGPU)
+  if (process.env.GRAVITY_UPLOAD_TRACE === '1') await page.addInitScript(installUploads)
   if (process.env.GRAVITY_GPU_TRACE) await page.addInitScript(installGpuProfile, process.env.GRAVITY_GPU_TRACE)
 }
 
@@ -129,6 +131,7 @@ export async function rendererDevice(page, errors) {
   const gpu = await page.evaluate(() => {
     const summary = window.__flightGPU
     if (summary && window.__commandTrace) summary.trace = window.__commandTrace
+    if (summary && window.__flightUploads) summary.uploads = window.__flightUploads
     return summary
   }).catch(() => undefined)
   if (!gpu?.devices?.length) errors.push('No flight WebGPU device observed')
@@ -239,6 +242,7 @@ export function observeCanvas() {
       submitted.add(image)
       const t = performance.now(), c = document.querySelector('#space')
       frames.push({ t, size: c.dataset.renderSize ?? c.width + 'x' + c.height })
+      window.__recordUploads?.(t, c.dataset.state)
     }
   }
 }

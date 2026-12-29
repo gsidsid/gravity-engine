@@ -122,6 +122,7 @@ export function measurement(job, data, visual = false) {
     flightCpuPercent: r?.flightCpuPercent, errors, warnings: [] }
   try {
     if (device?.trace) row.warnings.push('instrumented command trace')
+    if (device?.uploads) row.warnings.push('instrumented upload trace')
     if (isLive) {
       assert(data.results.length === 1 && data.duration === job.ms, 'Wrong live sample')
       live(job, r, row, visual)
@@ -213,6 +214,7 @@ export async function runSuite(options, invoke = execute) {
   const runner = { node: digest(hostname()), platform: platform(), cores: cpu.length, cpu: cpu[0]?.model,
     availableCPUs: availableParallelism(), memory: totalmem(), browser: process.env.GRAVITY_BROWSER ?? null,
     headed: !!process.env.GRAVITY_HEADED, software: process.env.GRAVITY_SOFTWARE === '1' }
+  if (process.env.GRAVITY_UPLOAD_TRACE === '1') runner.uploads = true
   const key = digest([runner, builds, visual, jobs])
   const file = join(out, 'report.json')
   const prior = existsSync(file) && read(file)
