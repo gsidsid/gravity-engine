@@ -3,9 +3,11 @@
 export const softwareWebGPU = process.env.GRAVITY_SOFTWARE === '1'
 
 export function webGPUArgs() {
-  return softwareWebGPU
-    ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-    : ['--enable-gpu']
+  if (!softwareWebGPU) return ['--enable-gpu']
+  // Chromium needs compatible backing for the WebGPU canvas and compositor.
+  // Buffer-only probes can succeed even when the first canvas submit fails.
+  return ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--use-angle=swiftshader',
+    '--enable-features=Vulkan', '--enable-unsafe-swiftshader']
 }
 
 /**
