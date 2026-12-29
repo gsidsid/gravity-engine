@@ -1,3 +1,4 @@
+import { crewSills } from '../../citykit/access/crewSills'
 import { thresholdsAt } from '../../citykit/access/thresholds'
 import { sweptWalks } from '../../citykit/access/frostWalks'
 import { apronJoints, kerb } from '../../citykit/kerbs/kerb'
@@ -231,6 +232,7 @@ function court(
     d.stroke([start - .145, 7.299], [start + .318, 7.299], .52, p.trim, course.stud)
     d.stroke([start, 8.766], [u, 8.766], .183, p.seam, finish.drainage)
   }
+  if (theme === 'ice') crewSills(d, p, lots, dx, dz)
   const openings = thresholdsAt(d, p, lots, dx, dz)
   const start = g.g.pos.length / 3
   kerb(g, d, p, dx, dz, u, link, phase, openings, street, seed)

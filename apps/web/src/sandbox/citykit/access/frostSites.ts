@@ -1,3 +1,4 @@
+import { arcadeLinks } from './frostArches'
 import type { Streets } from '../../urban/batches'
 import type { Capital } from '../../urban/chart'
 import type { Seat } from '../../urban/fittings'
@@ -8,6 +9,7 @@ import { garageAxis, garagePlot } from '../garages/plan'
 import { postAccess } from '../merchants/postAccess'
 import type { GroundLot, Rect } from './routes'
 import type { WinterLot } from './frostWalks'
+import { crewLinks } from './frostCrews'
 
 // A new court can be requested before the first furniture draw. Share
 // the live catalogue, including the final plaza and placement decisions.
@@ -22,8 +24,9 @@ export function registerWinterSeats(streets: Streets, seats: Inventory) {
 const cos = [1, 0, -1, 0], sin = [0, 1, 0, -1]
 
 function landings(city: Capital, i: number, lots: readonly GroundLot[], seats: readonly Seat[]) {
-  const w = city.wards[i], pads: Rect[] = []
+  const w = city.wards[i], pads: Rect[] = [...crewLinks(city, i)]
   const { street, cross } = setback(lots)
+  pads.push(...arcadeLinks(city, i, street, lots))
   const bank = branchPlan(city).get(w)
   if (bank) {
     // The lease stops at the soffit. The walking surface continues all

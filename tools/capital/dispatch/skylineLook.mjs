@@ -25,6 +25,8 @@ async function plate({g,eye,target,fov,start,end,key}){
   const f=unit(sub(target,eye)),r=unit(cross(Y,f)),up=cross(f,r)
   const z=new Float32Array(w*h),rgb=new Float32Array(w*h*3)
   const visible=new Uint8Array(w*h)
+  const center=(h>>1)*w+(w>>1)
+  let through
   const vertices=[]
   for(let i=0;i<g.pos.length/3;i++){
     const p=sub(at(g.pos,i),eye)
@@ -66,6 +68,7 @@ async function plate({g,eye,target,fov,start,end,key}){
       const depth=a[2]+p[2]*i+q[2]*j,index=y*w+x
       if(z[index]>=depth)continue
       z[index]=depth
+      if(index===center)through=[fitted?'sign':'host',fmt(eye.map((p,k)=>p+f[k]/depth)),fmt(at(g.pos,j))]
       visible[index]=fitted?1:0
       for(let k=0;k<3;k++)rgb[3*index+k]=colour[0][k]*(1-i-j)+colour[1][k]*i+colour[2][k]*j
     }
@@ -82,7 +85,7 @@ async function plate({g,eye,target,fov,start,end,key}){
     for(let k=0;k<3;k++)pixels[i*3+k]=Math.max(0,Math.min(255,Math.round((1-ao)*rgb[3*i+k])))
   }
   const area=visible.reduce((a,b)=>a+b,0)/(ss*ss)
-  console.log(key,'unoccluded rig pixels',area)
+  console.log(key,'unoccluded rig pixels',area,'from',fmt(eye),'target',fmt(target),'hit',through)
   if(area<width*height*.001)flags.add(key+' hidden '+area)
   return sharp(pixels,{raw:{width:w,height:h,channels:3}}).resize(width,height).png().toBuffer()
 }
@@ -125,7 +128,7 @@ for(const theme of themes){
     const {x,y,z}=id===4?blade(b):{x:sling(b).cx,y:sling(b).y,z:sling(b).z-.314}
     const shots=id===4?[
       ['cinema',[-15.11,1.65,25.71],[5.35,4.17,25.44],1.018],
-      ['theatre',[x-6.04,1.659,z+1.813],[x,y-.361,z],.737]
+      ['theatre',[x+6.73,1.659,z+.884],[x,y-.244,z],.801]
     ]:id===2?[
       ['main',[1.21,1.661,-16.67],[-1.76,2.822,8.94],1.04],
       ['tram',[1.42,1.635,z-5.1],[x,y+.04,z],.804]

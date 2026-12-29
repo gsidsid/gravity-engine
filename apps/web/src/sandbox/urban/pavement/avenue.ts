@@ -1,3 +1,5 @@
+import { arcadeLinks } from '../../citykit/access/frostArches'
+import { crewLinks } from '../../citykit/access/frostCrews'
 import { leadIn } from '../../citykit/kerbs/approachWear'
 import { accessLots } from '../../citykit/access/routes'
 import { curbWalk, sweptWalks, walkWidth } from '../../citykit/access/frostWalks'
@@ -55,7 +57,7 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
   // The interim model represents each serviced frontage as one
   // ploughed run. Keep snow beyond the last entrance. The on-demand
   // inlay later resolves the individual warm door and tyre paths.
-  const close = new Map<number, [front: number, flank: number]>()
+  const close = new Map<number, [front: number, flank: number, liftStart: number, liftEnd: number, outer: number]>()
   const limits = new Float32Array(city.wards.length * 2)
   return function draw(i: number, mask: number, distance: number) {
     const w = city.wards[i]
@@ -99,6 +101,7 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
       if (length) put(lift[end], u - length, 0, 100, 100)
       put(mall, 0, way, 100, v - way)
       for (const { side, clear, curb, cover, path, yard, rear, mitre } of kit) {
+        let back = street
         if (clear && curb) {
           // Partition the two warm strips and the snow catchment without
           // stacking faces. Rotate the lease walk for its return so the
@@ -113,15 +116,39 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
             if (!end) {
               // The raw lease routes are already cached for the worker.
               // Do not request furniture during first-frame streaming.
-              end = [cross, street]
-              for (const [l, r, b, f] of sweptWalks(accessLots(city, w), hand, hand * side, u, v, street, cross)) {
+              end = [cross, street, u, street, 0]
+              const lots = accessLots(city, w)
+              for (const [l, r, b, f] of sweptWalks(lots, hand, hand * side, u, v, street, cross)) {
                 if (l < u && b < edge && f > lip) end[0] = Math.max(end[0], Math.min(r, u))
                 if (b < v && l < near && r > across) end[1] = Math.max(end[1], Math.min(f, v))
+              }
+              // The portal is a separate expressway drawing and has
+              // no building lot. Serve only the signed terminal with
+              // that installation. Stop the snow at this block's end.
+              const lifts = crewLinks(city, i)
+              const returns = arcadeLinks(city, i, street, lots)
+              for (const pad of [...lifts, ...returns]) {
+                const a = hand * pad.x, z = hand * side * pad.z
+                if (a < cross || z < lip) continue
+                const outer = 'crew' in pad ? u : Math.min(u, a + pad.u)
+                end[4] = Math.max(end[4], outer)
+                end[0] = u
+                end[2] = Math.min(end[2], Math.max(cross, a - pad.u))
+                end[3] = Math.max(end[3], Math.min(v - cutZ, z + pad.v))
               }
               if (close.size >= 64) close.delete(close.keys().next().value!)
               close.set(key, end)
             }
-            const [front, flank] = end
+            const [front, flank, start, stop, outer] = end
+            // Split the low edge of the yard once. The cold flank and
+            // hot landing share one exact edge with the original bank.
+            if (start < outer && stop > street) {
+              if (start > cross) put(cover, cross, side * street, start - cross, stop - street)
+              put(landing, start, side * (street + stop) * .5,
+                100 * (outer - start) / 48, 100 * (stop - street) / 6.48)
+              if (outer < u - .000001) put(cover, outer, side * street, u - outer, stop - street)
+              back = stop
+            }
             // The transverse run and its corner share a single plate.
             // Width is measured along the outward normal of each street.
             if (near > across) {
@@ -156,7 +183,7 @@ export function avenues(streets: Streets, theme: PortTheme, city: Capital) {
           put(path, across, side * way, cross - across, v - way)
           put(cover, cross, side * way, u - cross, street - way)
         }
-        put(yard[use], cross, side * street, u - cross, v - cutZ - street)
+        put(yard[use], cross, side * back, u - cross, v - cutZ - back)
         put(rear, cross, side * (v - cutZ), u - cutX - cross, cutZ)
         put(mitre, u - cutX, side * (v - cutZ), cutX, cutZ)
       }

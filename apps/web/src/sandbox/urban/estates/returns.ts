@@ -301,26 +301,32 @@ export function reveal(u: Room) {
   } else g.sheet(sheet, hot ? 0xb7b4a7 : 0xf0ede5, pane(l, r, sill, cap, z), Z)
   const sa = a + ((l - a) * 0.28) / -z,
     sc = c + ((r - c) * 0.28) / -z
-  t.face(
-    [
-      [a, sill, 0],
-      [c, sill, 0],
-      [sc, sill, -0.28],
-      [sa, sill, -0.28],
-    ],
-    p.rib,
-    Y,
-  )
-  t.face(
-    [
-      [sa, sill, -0.28],
-      [sc, sill, -0.28],
-      [r, sill, z],
-      [l, sill, z],
-    ],
-    floor,
-    Y,
-  )
+  // Both surfaces are sheltered beneath the same six-metre lobby
+  // slab. Carry pavement heating over the 44 mm step to the seal.
+  const threshold = () => {
+    t.face(
+      [
+        [a, sill, 0],
+        [c, sill, 0],
+        [sc, sill, -0.28],
+        [sa, sill, -0.28],
+      ],
+      p.rib,
+      Y,
+    )
+    t.face(
+      [
+        [sa, sill, -0.28],
+        [sc, sill, -0.28],
+        [r, sill, z],
+        [l, sill, z],
+      ],
+      floor,
+      Y,
+    )
+  }
+  if (ice) g.heatedFloor(threshold)
+  else threshold()
   t.face(pane(a, c, 0, sill, 0), deep, Z)
   t.face(
     [

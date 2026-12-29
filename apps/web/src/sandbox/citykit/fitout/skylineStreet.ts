@@ -16,11 +16,13 @@ export function blade(b:Site){
   const length=edge-.706-side-.821
   const count=Math.max(3,Math.round(length/(b.ice?5.516:b.dry?6.142:6.783)))
   const reach=plan.porch
+  // The first purlin at the cinema clears the outboard bracket
+  // along the street. Pull the lettering back from the street edge.
   const x=s*(side+.821+length/count)
-  const z=front+reach*(tall?.639:.554)
+  const z=front+reach*(id===4?.458:tall?.639:.554)
   const top=h-(b.ice?.829:.76)
-  const w=tall?1.026:reach*.706
-  const d=Math.min(top-4.184,tall?1.852:high?1.371:.827)
+  const w=tall?1.026:reach*(id===4?.686:.706)
+  const d=Math.min(top-4.184,tall?1.852:id===4?1.768:high?1.371:.827)
   const y=top-.5*d
   return {x,y,z,w,d,top,h,s,tall,high,track:front+reach*.664-.056}
 }
