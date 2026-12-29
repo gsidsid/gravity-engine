@@ -11,44 +11,19 @@ import {
   sides,
   left,
   rear,
-  nickel,
   rubber,
   bronze,
 } from './site'
 import { shop, service } from './shop'
 import { arcade } from '../../citykit/fitout/supports.ts'
 import { passageBeam, sideReturn } from '../../citykit/fitout/soffitPassage.ts'
+import { traverse } from '../../citykit/fitout/traverse.ts'
+import { porch } from '../../citykit/fitout/traversePorch.ts'
 
 function hall(b: Site, front: number, back: number) {
-  const { side, ceiling, t, box, p, g, ice, light, ink, fine, v, id } = b
-  const length = front - back
-  const count = 2 + Math.ceil(length / 12)
-  const beam = ice ? p.flank : id >= 9 ? p.frame : b.woodwork
-  for (const s of sides) {
-    const x = s * 2.738
-    box(p.dark, x, ceiling - 0.091, (front + back) * 0.5, 0.461, 0.196, length)
-    if (fine) {
-      const a = s * 3.413
-      t.pipe(nickel, [a, ceiling - 0.143, back], [a, ceiling - 0.143, front], 0.117, 8)
-      for (let k = 0; k < 2; k++) {
-        const q = s * (2.163 + k * 0.221)
-        t.pipe(k ? p.trim : p.rib, [q, ceiling - 0.102, back], [q, ceiling - 0.102, front], 0.056, 6)
-      }
-    }
-  }
-  for (let j = 0; j <= count; j++) {
-    const z = back + (j / count) * length
-    box(beam, 0, ceiling - 0.134, z, side * 2 + 0.13, 0.317, 0.268)
-    if (!fine && j !== 0 && j !== count) continue
-    const x = j % 2 ? -1.114 : 1.114
-    box(light, x, ceiling - 0.298, z, 2.528, 0.057, 0.153)
-    if (j % 2 && fine) g.lamp([x, ceiling - 0.396, z], light[0], 1.851, -1)
-    if (!fine) continue
-    for (const s of sides) {
-      box(nickel, s * 3.413, ceiling - 0.121, z, 0.411, 0.35, 0.177)
-      box(p.rib, s * 3.901, ceiling - 0.133, z, 0.336, 0.379, 0.35)
-    }
-  }
+  const { side, ceiling, t, box, p, light, ink, fine, v, id } = b
+  traverse(b, front, back)
+  porch(b)
   for (const s of sides) {
     const d = s > 0 ? v - 0.415 : -v + 0.396
     // The sign is on the outward face of the header, above the walk.
