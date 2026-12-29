@@ -92,6 +92,10 @@ export class Streets {
   private turn=new Float64Array(21)
   private lens=new Float64Array(21)
   private last={x:Infinity,y:Infinity,z:Infinity}
+  private previous={x:Infinity,y:Infinity,z:Infinity}
+  private allowance=streetMotion
+  private sheltered=false
+  private camera?:number
   private tick=0
   private crossing=false
   private singleView=false
@@ -245,6 +249,7 @@ export class Streets {
   /** Queue prototypes lazily. A prototype ordered midflight can finish on
    * a subsequent tick without rendering the proxy and full model together. */
   request(part:Prototype,distance=0){
+    if(this.allowance>streetMotion)this.approach(distance)
     if(part.mesh)return true
     if(part.used!==this.tick){
       this.backlog.push(part)
@@ -255,9 +260,10 @@ export class Streets {
   }
   add(part:Prototype,source:Float32Array,offset=0){
     // Unlike houses these draw lists double as the local survey of lights.
-    if(part.bounds&&this.singleView&&
-      !(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last))&&
-      !this.inFrame(part.bounds,source,offset))return
+    if(part.bounds&&this.singleView){
+      if(part.bounds.fixtures&&nearLights(source[offset+12],source[offset+14],this.last))this.allowance=streetMotion
+      else if(!this.inFrame(part.bounds,source,offset))return
+    }
     put(part,source,offset)
   }
   /** A visible ward may straddle the frustum or reach behind the camera.
@@ -269,6 +275,7 @@ export class Streets {
     if(typeof stakes==='function')stakes(matrix,row,offset)
     const x=matrix[row+12],z=matrix[row+14]
     if(part.sources&&nearLights(x,z,this.last)){
+      this.allowance=streetMotion
       // Keep the original survey order, even for a lamp just behind the
       // observer. Stakes are immutable for the lifetime of this district.
       const lamps=part.lightPlacements??={stakes,offsets:[]}
@@ -280,6 +287,12 @@ export class Streets {
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
     place(this.placeOne,0,x,y,z,c,s,sx,sy,sz,grade)
     this.add(part,this.placeOne)
+  }
+  // Keep a static list for at most one extra moving view. Its entire
+  // margin is reserved up front, and can only shrink as the query finds
+  // nearer pieces. Limit travel to an eighth of the remaining distance.
+  private approach(distance:number){
+    this.allowance=Math.max(streetMotion,Math.min(this.allowance,distance/8))
   }
   // The sphere of a tall building can reach well beyond the edge of a
   // street. Test its actual footprint and vertical span. Rows may also
@@ -298,9 +311,12 @@ export class Streets {
     const ez=Math.abs(m[i+2])*u+Math.abs(m[i+6])*v+Math.abs(m[i+10])*w
     const radius=Math.sqrt(ex*ex+ez*ez)
     const bend=this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius)
+    if(this.allowance>streetMotion&&range<radius+ey+8*this.allowance){
+      this.approach(Math.max(Math.abs(dx)-ex,Math.abs(dy)-ey,Math.abs(dz)-ez))
+    }
     // Keep the entire pan and motion allowance until the next survey,
     // including the far corner of an offset or very large piece.
-    const margin=12+(this.crossing ? .015 : .055)*(range+radius+ey)
+    const margin=6+this.allowance+(this.crossing ? .015 : .055)*(range+radius+ey)
     for(const plane of this.planes!){
       const n=plane.normal
       const distance=n.x*a+n.y*b+n.z*c+plane.d
@@ -310,7 +326,7 @@ export class Streets {
     }
     return true
   }
-  begin(eye:Eye,dockVisible=false){
+  begin(eye:Eye,dockVisible=false,sheltered=false){
     const scene=this.root.getScene()
     const camera=scene.activeCamera
     if(!camera)return false
@@ -328,8 +344,12 @@ export class Streets {
     camera.getProjectionMatrix()
     const clip=camera.getTransformationMatrix()
     const motion=Math.hypot(eye.x-this.last.x,eye.y-this.last.y,eye.z-this.last.z)
+    const travel=Math.hypot(eye.x-this.previous.x,eye.y-this.previous.y,eye.z-this.previous.z)
+    this.previous.x=eye.x;this.previous.y=eye.y;this.previous.z=eye.z
     const singleView=!camera.cameraRigMode&&!scene.activeCameras?.length
-    let change=rotated||singleView!==this.singleView||dockVisible!==this.dockVisible||Math.abs(grain()-this.pixel)>.05*this.pixel||motion>streetMotion
+    let change=rotated||camera.uniqueId!==this.camera||singleView!==this.singleView||
+      dockVisible!==this.dockVisible||sheltered!==this.sheltered||
+      Math.abs(grain()-this.pixel)>.05*this.pixel||motion>this.allowance
     // Moving traffic also queries the current lens between surveys.
     const halfZ=scene.getEngine().isNDCHalfZRange
     if(!this.planes)this.planes=Frustum.GetPlanes(clip,halfZ)
@@ -358,10 +378,20 @@ export class Streets {
     }
     if(Math.abs(a[20]-b[20])>1)change=true
     this.changed=this.refresh||change
-    if(!this.changed)return false
+    if(!this.changed){
+      this.allowance=streetMotion
+      return false
+    }
     this.refresh=false
     this.singleView=singleView
     this.crossing=singleView&&motion>streetMotion&&Number.isFinite(motion)
+    // Expand only on a translating view. Keep the ordinary six metres
+    // inside a bay, after a cut and while approaching a stop. Even at the
+    // cap, the 430 m light collection still covers every 327 m emitter.
+    this.allowance=this.crossing&&!sheltered&&!this.cut&&travel>2*streetMotion
+      ? Math.min(72,1.5*travel) : streetMotion
+    this.camera=camera.uniqueId
+    this.sheltered=sheltered
     this.dockVisible=dockVisible
     this.curve=fall(1)
     this.pixel=grain()
@@ -406,7 +436,7 @@ export class Streets {
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
     const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
-    const margin=radius+35+.055*range
+    const margin=radius+Math.max(35,6+this.allowance)+.055*range
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false

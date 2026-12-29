@@ -321,9 +321,10 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       sky?.update(eye)
       const scene=root.getScene()
       const installed=dock&&!dock.isDisposed()&&dock.isEnabled()&&!scene.activeCameras?.length&&!scene.activeCamera?.cameraRigMode
-      if(streets.begin(eye,installed)){
+      const cover=installed?bayCover(theme,dock.position.y,eye):undefined
+      if(streets.begin(eye,installed,!!cover)){
         heat.begin(eye)
-        populate(eye,installed?bayCover(theme,dock.position.y,eye):undefined)
+        populate(eye,cover)
         heat.publish()
         streets.end()
       }

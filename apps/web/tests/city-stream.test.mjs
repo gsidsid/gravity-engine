@@ -266,6 +266,48 @@ test('angular reuse keeps approaching streets inside the original field-of-view 
   }
 })
 
+test('a fast city pass reuses one guarded view, with immediate survey on a stop, turn, switch or arrival', t => {
+  const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 }), scene = new Scene(engine)
+  const root = new TransformNode('capital', scene)
+  const camera = scene.activeCamera = new FreeCamera('flight', Vector3.Zero(), scene)
+  const streets = new Streets(root, { material: new StandardMaterial('port', scene) })
+  t.after(() => { scene.dispose(); engine.dispose() })
+  function begin(x, bay = false) {
+    root.position.x = -x
+    return streets.begin({ x, y: 0, z: 0 }, true, bay)
+  }
+  const shell = streets.part('wall', () => {})
+  shell.bounds = { x: 0, y: 0, z: 0, u: 1, v: 1, w: 1, fixtures: false }
+  assert(begin(0))
+  assert(begin(32))
+  // Place a facade at the right edge of the next translated view.
+  const x = 64 + 600 * Math.tan(camera.fov / 2) * (1280 / 720)
+  streets.stand(shell, x, 0, 600, 1, 0)
+  assert.equal(shell.count, 16)
+  assert.equal(begin(64), false)
+  assert(begin(64), 'braking resolves the held view')
+  assert(begin(96))
+  assert.equal(begin(128), false)
+  assert(begin(160), 'at most one moving view is reused')
+  camera.rotation.y = .04
+  assert(begin(192), 'turn')
+  camera.fov += .1
+  assert(begin(224), 'zoom')
+  const second = scene.activeCamera = new FreeCamera('free', Vector3.Zero(), scene)
+  second.rotation.copyFrom(camera.rotation)
+  second.fov = camera.fov
+  assert(begin(256), 'different camera with identical projection')
+  assert(begin(288, true), 'entering a bay')
+  assert(begin(320, true), 'a bay panel assumes the ordinary six metres')
+  assert(begin(352), 'leaving a bay')
+  streets.stand(shell, 352, 0, 40, 1, 0)
+  assert(begin(384), 'close geometry')
+  streets.request(shell, 52)
+  assert(begin(416), 'near prototype in preparation')
+  assert(begin(12000), 'camera cut')
+  assert(begin(12032), 'a cut cannot predict subsequent motion')
+})
+
 test('a changing field of view uploads newly visible instances and reuses unchanged placements', t => {
   const engine = new NullEngine(), scene = new Scene(engine)
   const root = new TransformNode('capital', scene)
