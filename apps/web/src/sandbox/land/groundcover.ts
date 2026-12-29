@@ -19,6 +19,7 @@ import { locate } from './detail.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
 import { plotBounds } from './shorePlants.ts'
+import type { HerbBeds } from './herbBeds.ts'
 import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
 
@@ -253,7 +254,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   // The outer ring keeps only one cell in eight. It must never hold up
   // contact shadows or the first full plants below a descending craft.
   let outer = new Map<string, ReturnType<typeof sow>>()
-  function* horizon(x: number, z: number, reach: number): Slices<Groundcover> {
+  function* horizon(x: number, z: number, reach: number,
+    send?: (i: number, j: number, flowers: Float32Array, reeds: Float32Array) => void,
+  ): Slices<Groundcover> {
     const next = new Map<string, ReturnType<typeof sow>>()
     const flowers: Float32Array[] = [], reeds: Float32Array[] = []
     const r = reach + 2 * span
@@ -267,6 +270,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
           const key = col + ' ' + row, known = outer.get(key)
           const bed = known ?? sow(col, row, true)
           next.set(key, bed)
+          send?.(col, row, bed.flowers, bed.reeds)
           if (bed.flowers.length) flowers.push(bed.flowers)
           if (bed.reeds.length) reeds.push(bed.reeds)
           if (!known) yield
@@ -277,7 +281,30 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
     outer = next
     return { grasses: [], flowers, reeds }
   }
-  return Object.assign(nearby, { horizon, sow })
+  // The shader remembers a clump's first frame by its array identity.
+  // Keep residents through both worker replies and a return to local
+  // generation. Copy new clumps so old beds cannot pin whole packets.
+  const empty = new Float32Array()
+  function receive({ cells }: HerbBeds): Groundcover {
+    const next = new Map<string, ReturnType<typeof sow>>()
+    const flowers: Float32Array[] = [], reeds: Float32Array[] = []
+    for (let k = 0; k < cells.length;) {
+      const key = cells[k] + ' ' + cells[k + 1], n = cells[k + 2], m = cells[k + 3]
+      k += 4
+      const bed = outer.get(key) ?? {
+        flowers: n ? cells.slice(k, k + n) : empty,
+        reeds: m ? cells.slice(k + n, k + n + m) : empty,
+        grasses: empty,
+      }
+      k += n + m
+      if (n) flowers.push(bed.flowers)
+      if (m) reeds.push(bed.reeds)
+      next.set(key, bed)
+    }
+    outer = next
+    return { flowers, reeds, grasses: [] }
+  }
+  return Object.assign(nearby, { horizon, receive, sow })
 }
 export type Groundcover = { grasses: Float32Array[]; flowers: Float32Array[]; reeds: Float32Array[] }
 // A shift of one 8 m planting cell moves the contact field exactly 48
