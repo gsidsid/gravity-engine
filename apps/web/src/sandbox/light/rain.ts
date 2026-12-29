@@ -318,51 +318,51 @@ vec3 broad(ivec2 p,vec3 N,float px,int code){
   return normalize(sum);
 }
 // Share of open sky a few steps around a place with something above it, 0 to 1.
-float beside(highp sampler2D heights,vec2 t,float y,float texel,bool wraps,float turn_,float above){
+${['coatHeights', 'nearHeights', 'wideHeights'].map((map) => String.raw`float ${map}Beside(vec2 t,float y,float texel,bool wraps,float turn_,float above){
   // The higher the roof, the further in it snows.
-  float under=0.,wide=clamp(above*.6,1.,6.);ivec2 size=textureSize(heights,0);
+  float under=0.,wide=clamp(above*.6,1.,6.);ivec2 size=textureSize(${map},0);
   for(int i=0;i<9;i++){
     float a=turn_+2.4*float(i),far=(.3+2.5*float(i)/9.)*wide/texel;
     ivec2 k=ivec2(floor(t+far*vec2(cos(a),sin(a))));
     k=wraps?k&(size-1):clamp(k,ivec2(0),size-1);
-    under+=texelFetch(heights,k,0).r>y+.6?1.:0.;
+    under+=texelFetch(${map},k,0).r>y+.6?1.:0.;
   }
   return 1.-under/9.;
-}
+}`).join('\n')}
 // The height near a place that fits a surface best. At a rim the nearest texel
 // can already belong to what lies below it.
-float fitting(highp sampler2D heights,vec2 t,float y){
-  ivec2 k=ivec2(floor(t)),size=textureSize(heights,0)-1;
-  float best=texelFetch(heights,clamp(k,ivec2(0),size),0).r;
+${['shipHeights', 'coatHeights'].map((map) => String.raw`float ${map}Fitting(vec2 t,float y){
+  ivec2 k=ivec2(floor(t)),size=textureSize(${map},0)-1;
+  float best=texelFetch(${map},clamp(k,ivec2(0),size),0).r;
   for(int i=0;i<4;i++){
     ivec2 d=i==0?ivec2(1,0):i==1?ivec2(-1,0):i==2?ivec2(0,1):ivec2(0,-1);
-    float h=texelFetch(heights,clamp(k+d,ivec2(0),size),0).r;
+    float h=texelFetch(${map},clamp(k+d,ivec2(0),size),0).r;
     if(abs(h-y)<abs(best-y))best=h;
   }
   return best;
-}
+}`).join('\n')}
 // How far clods may shift an edge on a hull: by the change of its slope over a
 // step, so that tight curves tear and flat plates keep or lose their snow whole.
 // Then how steep it is there, across the facets of its mesh. s: its own slope.
-vec2 hangOn(highp sampler2D bed_,vec2 uv,float e,vec2 s){
-  vec2 a=textureLod(bed_,uv+vec2(e,0.),0.).ba,b=textureLod(bed_,uv-vec2(e,0.),0.).ba;
-  vec2 c=textureLod(bed_,uv+vec2(0.,e),0.).ba,d=textureLod(bed_,uv-vec2(0.,e),0.).ba;
+${['shipBed', 'coatBed'].map((map) => String.raw`vec2 ${map}HangOn(vec2 uv,float e,vec2 s){
+  vec2 a=textureLod(${map},uv+vec2(e,0.),0.).ba,b=textureLod(${map},uv-vec2(e,0.),0.).ba;
+  vec2 c=textureLod(${map},uv+vec2(0.,e),0.).ba,d=textureLod(${map},uv-vec2(0.,e),0.).ba;
   vec2 mean=.25*(a+b+c+d);
   float same=1.-smoothstep(.25,.6,length(mean-s));
   return vec2(clamp(.25+1.1*max(length(a-b),length(c-d)),.3,1.5),length(mix(s,mean,same)));
-}
+}`).join('\n')}
 // The same for the site, from its heights five metres either way. Where these
 // jump, a wall or an eave is near, and the surface speaks for itself.
-vec2 hangOver(highp sampler2D heights,vec2 at,float texel,vec2 s){
+${['nearHeights', 'wideHeights'].map((map) => String.raw`vec2 ${map}HangOver(vec2 at,float texel,vec2 s){
   if(dot(s,s)<.02)return vec2(.3,length(s));
   int r=int(5./texel+.5);
-  ivec2 t=ivec2(floor(at/texel)),m=textureSize(heights,0)-1;
-  float c=texelFetch(heights,t&m,0).r,run=float(r)*texel;
-  vec2 up=(vec2(texelFetch(heights,(t+ivec2(r,0))&m,0).r,texelFetch(heights,(t+ivec2(0,r))&m,0).r)-c)/run;
-  vec2 down=(c-vec2(texelFetch(heights,(t-ivec2(r,0))&m,0).r,texelFetch(heights,(t-ivec2(0,r))&m,0).r))/run;
+  ivec2 t=ivec2(floor(at/texel)),m=textureSize(${map},0)-1;
+  float c=texelFetch(${map},t&m,0).r,run=float(r)*texel;
+  vec2 up=(vec2(texelFetch(${map},(t+ivec2(r,0))&m,0).r,texelFetch(${map},(t+ivec2(0,r))&m,0).r)-c)/run;
+  vec2 down=(c-vec2(texelFetch(${map},(t-ivec2(r,0))&m,0).r,texelFetch(${map},(t-ivec2(0,r))&m,0).r))/run;
   up=mix(up,s,smoothstep(.4,.8,abs(up-s)));down=mix(down,s,smoothstep(.4,.8,abs(down-s)));
   return vec2(.3,length(.5*(up+down)));
-}
+}`).join('\n')}
 // The frost apron and its coarse approach mesh share a single heat
 // footprint. Heat diffuses beyond the copper loops. The last few metres
 // are broken by world-fixed patches of packed snow and meltwater.
@@ -470,7 +470,7 @@ void main(){
       at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
       if(shipSheet.w>.5){
         vec2 uv=(at.xz-shipSheet.xy)/shipSheet.z;
-        skyline=fitting(shipHeights,uv*vec2(textureSize(shipHeights,0)),at.y);
+        skyline=shipHeightsFitting(uv*vec2(textureSize(shipHeights,0)),at.y);
         sheet=1;
       }
     }else{
@@ -478,11 +478,11 @@ void main(){
         vec3 q=(toCoat*vec4(P,1.)).xyz;
         vec2 uv=(q.xz-coatSheet.xy)/coatSheet.z;
         if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
-          float h=fitting(coatHeights,uv*vec2(textureSize(coatHeights,0)),q.y);
+          float h=coatHeightsFitting(uv*vec2(textureSize(coatHeights,0)),q.y);
           if(h>-150.&&q.y>-1.&&q.y>h-1.){at=q;axes=mat3(toCoat);skyline=h;sheet=2;}
           else if(h>-150.&&q.y>-3.){
             // Ground under its wings: flakes drift in from the side, but not far.
-            shade=beside(coatHeights,uv*vec2(textureSize(coatHeights,0)),q.y,coatSheet.z/float(textureSize(coatHeights,0).x),false,6.2831853*hash(site.xz),h-q.y);
+            shade=coatHeightsBeside(uv*vec2(textureSize(coatHeights,0)),q.y,coatSheet.z/float(textureSize(coatHeights,0).x),false,6.2831853*hash(site.xz),h-q.y);
             shade=smoothstep(.05,.5,shade);
           }
         }
@@ -541,8 +541,8 @@ void main(){
   // One wide texel cannot tell a pipe from the ground beneath it.
   bool vague=sheet==4&&!blind&&abs(gap)>.3+.6*length(g.xz)/max(g.y,.3);
   if(below&&settled){
-    float open_=sheet==3?beside(nearHeights,site.xz/${sheets.near.texel},site.y,${sheets.near.texel},true,6.2831853*hash(site.xz),-gap):
-      beside(wideHeights,site.xz/${sheets.wide.texel},site.y,${sheets.wide.texel},true,6.2831853*hash(site.xz),-gap);
+    float open_=sheet==3?nearHeightsBeside(site.xz/${sheets.near.texel},site.y,${sheets.near.texel},true,6.2831853*hash(site.xz),-gap):
+      wideHeightsBeside(site.xz/${sheets.wide.texel},site.y,${sheets.wide.texel},true,6.2831853*hash(site.xz),-gap);
     // Oblique rays admit drifts along the drip line. A deep wide sheet
     // still needs the overhead shelter test below, even far from the lens.
     shade*=smoothstep(.05,.5,open_);
@@ -695,14 +695,14 @@ void main(){
     if(g.y>.3&&!rides&&(abs(gap)<=slack||blind||low)){
       vec2 lean=-form.xz/max(form.y,.25);
       const vec4 TOP=vec4(1.,0.,0.,0.);vec4 pick=low?vec4(0.,0.,0.,1.):TOP;
-      if(sheet==1)layer(shipBed,TOP,hangOn(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z,lean),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
-      else if(sheet==2)layer(coatBed,TOP,hangOn(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z,lean),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
+      if(sheet==1)shipBedLayer(TOP,shipBedHangOn((at.xz-shipSheet.xy)/shipSheet.z,.6/shipSheet.z,lean),share,shipSheet.xy,shipSheet.z,at,form,v,l,px,most*share,o);
+      else if(sheet==2)coatBedLayer(TOP,coatBedHangOn((at.xz-coatSheet.xy)/coatSheet.z,.6/coatSheet.z,lean),1.,coatSheet.xy,coatSheet.z,at,form,v,l,px,most,o);
       else{
         // Resolve both resolutions only in the narrow transition band.
         Snow fine=o;
-        if(sheet==3)layer(nearBed,pick,hangOver(nearHeights,at.xz,${sheets.near.texel},lean),share,vec2(0.),NEAR,at,form,v,l,px,most*share,fine);
+        if(sheet==3)nearBedLayer(pick,nearHeightsHangOver(at.xz,${sheets.near.texel},lean),share,vec2(0.),NEAR,at,form,v,l,px,most*share,fine);
         if(sheet==4||(fineMix<1.&&holdsSnow(wideTiles,site.xz,WIDEPIECE,max(6.,2.+.6*px)))){
-          layer(wideBed,pick,hangOver(wideHeights,at.xz,${sheets.wide.texel},lean),share,vec2(0.),WIDE,at,form,v,l,px,most,o);
+          wideBedLayer(pick,wideHeightsHangOver(at.xz,${sheets.wide.texel},lean),share,vec2(0.),WIDE,at,form,v,l,px,most,o);
           if(sheet==3)o=mergeSnow(o,fine,fineMix);
         }else o=fine;
         if(blind)o.cover*=smoothstep(.2,.7,open(site+n*.3));
