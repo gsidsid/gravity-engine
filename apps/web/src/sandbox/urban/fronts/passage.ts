@@ -1,5 +1,4 @@
 import { tile } from '../../port/kit'
-import { label, legend } from '../../port/legends'
 import { Y, Z, X } from '../../vessel/geometry'
 import {
   type Site,
@@ -19,28 +18,16 @@ import { arcade } from '../../citykit/fitout/supports.ts'
 import { passageBeam, sideReturn } from '../../citykit/fitout/soffitPassage.ts'
 import { traverse } from '../../citykit/fitout/traverse.ts'
 import { porch } from '../../citykit/fitout/traversePorch.ts'
+import { headrail } from '../../citykit/fitout/traverseHeader.ts'
 
 function hall(b: Site, front: number, back: number) {
-  const { side, ceiling, t, box, p, light, ink, fine, v, id } = b
+  const { side, t, box, p, fine, v } = b
   traverse(b, front, back)
   porch(b)
   for (const s of sides) {
     const d = s > 0 ? v - 0.415 : -v + 0.396
     // The sign is on the outward face of the header, above the walk.
-    turn(b, 0, d, s, 0, () => {
-      const y = ceiling + 0.183
-      box(ink, 0, y, 0, 8.431, 0.973, 0.426)
-      box(p.dark, 0, y, 0.212, 7.282, 0.729, 0.163)
-      legend(
-        t,
-        s > 0 ? (id >= 9 ? label.cargo : label.transit) : label.wayOut,
-        [0, y, 0.307],
-        2.437,
-        0.56,
-        0.222,
-      )
-      for (const k of sides) box(light, 2.703 * k, y, 0.313, 1.561, 0.067, 0.074)
-    })
+    turn(b, 0, d, s, 0, () => headrail(b, s))
   }
   if (!fine) return
   // Recessed hold bars at the approaches, clear of both the glass

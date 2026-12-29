@@ -1,4 +1,4 @@
-name: Capital kerbpierface study
+name: Capital kerbheadframe study
 on:
   workflow_dispatch:
 permissions:
@@ -50,39 +50,45 @@ jobs:
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Seat
+      - name: Span
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/pierSeats.mjs 2>&1 |tee pierSeats.txt
-      - name: Piers
+          PLATES=1 THEMES=$name node tools/capital/dispatch/traverse.mjs 2>&1 |tee traverse.txt
+      - name: Check soffits
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/pierSites.mjs seatplan/live.json 2>&1 |tee piers.txt
-      - name: Porch
+          PLATES=1 THEMES=$name node tools/capital/dispatch/soffits.mjs 2>&1 |tee soffits.txt
+      - name: Check shopSigns
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/shopSigns.mjs 2>&1 |tee shopSigns.txt
+      - name: Check traversePorch
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           PLATES=1 THEMES=$name node tools/capital/dispatch/traversePorch.mjs 2>&1 |tee traversePorch.txt
-      - name: Walk
+      - name: Web
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: header
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/pierWalk.mjs pierSites.json 2>&1 |tee walk.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/headrail.mjs 2>&1 |tee headrail.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpierface-${{ matrix.mission }}
+          name: kerbheadframe-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
