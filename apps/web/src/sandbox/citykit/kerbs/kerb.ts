@@ -28,6 +28,7 @@ export function kerb(
   openings: readonly Driveway[] = [],
   street = 13,
   seed = 0,
+  bank?: (x: number) => boolean,
 ) {
   // Clear the entire lay-by and the widening of any through street. The
   // straight stretch of road before the lift is also needed for turning.
@@ -139,6 +140,7 @@ export function kerb(
     }
   }
   const main = choose(focus)
+  const braced = main.j >= 0 && bank?.(main.x)
   const second = end > 125 && main.j >= 0
     ? choose(end*(main.x < end*.5 ? .779 : .223), main.j, main.x)
     : {j:-1,x:0}
@@ -205,11 +207,28 @@ export function kerb(
       const l = at-half, r = at+half
       // A replaceable clamping strip on each end separates the ductile
       // iron casting from the adjacent aggregate. No overlaid faces.
+      // The removable street screen and its keeper are heavier than
+      // the standard lid. Bear the frame on two keyed iron shoes with
+      // a replaceable gasket, all within the 1.77 m seating allowance.
+      if (wide && braced) {
+        press(l-.875, lift, surface)
+        press(l-.711, lift, ferrule, .008)
+        press(l-.4, lift, [side,lip,clamp,back], .003)
+        press(l-.22, lift, ferrule)
+        press(l-.174, lift-.009, gasket)
+        press(l-.141, lift, ferrule)
+      }
       press(l-.041, lift, surface)
       press(l, lift, ferrule)
       catchment(g, d, p, dx, dz, l, r, lift, seed, wide ? street-gutter : 0)
       a = profile(r, lift)
       press(r+.041, lift, ferrule)
+      if (wide && braced) {
+        press(r+.126, lift-.007, gasket)
+        press(r+.212, lift, ferrule)
+        press(r+.592, lift, [side,clamp,lip,back], .002)
+        press(r+.687, lift, ferrule)
+      }
     } else if (straight && span > 5.24 && (x < 48 || (sleeves < 2 && seed % 5 === 0))) {
       if (x >= 48) sleeves++
       const joint = x - span * (.38 + .019 * ((seed >>> 4) % 13))

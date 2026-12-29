@@ -1,4 +1,4 @@
-name: Capital kerbshoulderd29 study
+name: Capital kerbrainbankd29 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,26 +38,34 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: gully
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee coupe.txt
-      - name: Signal
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
+      - name: gullyMarks
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gullyMarks.mjs seatplan/live.json 2>&1 | tee gullyMarks.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshoulderd29-${{ matrix.mission }}
+          name: kerbrainbankd29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
