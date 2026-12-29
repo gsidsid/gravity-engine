@@ -50,7 +50,12 @@ test('speed and zoom controls cover the same ground in the same order', () => {
 
 test('every declared mission, World bookmark, authored land site, lot and listed stand actually resolves', () => {
   const live = full.filter(j => j.kind === 'live')
-  assert.deepEqual(live.filter(j => !launch(j).setup.start).map(j => j.mission).sort(), Object.keys(MISSIONS).sort())
+  assert.deepEqual(live.filter(j => !j.plot && !launch(j).setup.start).map(j => j.mission).sort(), Object.keys(MISSIONS).sort())
+  assert.equal(launch(live.find(j => j.id === 'live-raise')).band, 'ship')
+  assert.deepEqual(live.filter(j => j.plot), [full.at(-1)])
+  assert.equal(full.at(-1).id, 'live-raise-plot')
+  assert.equal(launch(full.at(-1)).band, 'maneuver')
+  assert.equal(full.at(-2).id, 'canopy-light')
   assert.deepEqual(live.map(j => launch(j).setup).filter(s => s.start === 'orbit').map(s => s.height), heightRange.orbit)
   assert.deepEqual(new Set(live.map(j => launch(j).band)), new Set(['cockpit', 'maneuver', 'ship', 'orbit']))
   for (const job of full) {

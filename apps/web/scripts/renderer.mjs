@@ -62,10 +62,27 @@ function observe(){
   }
   requestAnimationFrame(update)
 }
+// The expanded maneuver chart is a visible 2D canvas. radar.draw sets
+// data-relief after each completed full plot. Count one notification per
+// drawing turn, independently of requestAnimationFrame and GPU submissions.
+function watchPlot() {
+  const chart = document.querySelector('#radar[data-focus]')
+  const host = document.querySelector('#space').parentElement
+  if (!host.hasAttribute('data-direct-plot') || !chart?.width || !chart.height)
+    throw Error('Maneuver chart did not take over the display')
+  const frames = window.__plotFrames = []
+  const observer = new MutationObserver(records => {
+    if (records.some(r => r.attributeName === 'data-relief')) frames.push(performance.now())
+  })
+  observer.observe(chart, { attributes: true, attributeFilter: ['data-relief'] })
+}
 function sample(ms) {
   const canvas = document.querySelector('#space'), root = document.querySelector('main')
   const sizes={}, callbacks=[], frames=window.__canvasFrames
   if (!frames) throw Error('WebGPU submission observer missing')
+  const plot = window.__plotFrames
+  const radar = plot && document.querySelector('#radar')
+  let chartStart, interrupted = false
   let start, last, begin, offset, pulse
   const ticks=[], tasks=[]
   // Browser presentation can stop while JS is still servicing timers.
@@ -80,12 +97,15 @@ function sample(ms) {
         begin=Number(root.dataset.clock)
         start=last=t
         offset=frames.length
+        chartStart=plot?.length
         if (long) observer.observe({type:'longtask'})
         pulse=setInterval(()=>ticks.push(performance.now()),75)
       } else {
         callbacks.push(t-last)
         last=t
       }
+      if (plot && (!canvas.parentElement.hasAttribute('data-direct-plot') ||
+        !radar.isConnected || !radar.hasAttribute('data-focus') || !radar.width || !radar.height)) interrupted=true
       if (t-start<ms) return requestAnimationFrame(measure)
       clearInterval(pulse)
       if (long) {
@@ -96,6 +116,7 @@ function sample(ms) {
       for(const {size} of pictures) sizes[size]=(sizes[size]??0)+1
       const intervals=pictures.slice(1).map(({t},i)=>t-pictures[i].t)
       done({intervals,callbacks,start,firstSubmission:pictures[0]?.t,ticks,tasks:long?tasks:null,
+        plot:plot && { completed:plot.slice(chartStart), interrupted, size:[radar.width,radar.height] },
         submitted:pictures.length,sizes,begin,end:Number(root.dataset.clock),
         status:root.dataset.status,elapsed:t-start,setup:canvas.dataset.graphics})
     }
@@ -133,6 +154,7 @@ async function run(build, flight, round) {
   const errors=[]
   const key=[build.label,flight.replace(/[^\w-]+/g,'_'),round].join('-')
   const result={key,flight,round,build:build.label,errors,load:loadavg(),pictures:{}}
+  const plot=new URLSearchParams(flight).get('camera')==='maneuver'&&!opt.cameras
   results.push(result)
   let signal
   const failed=new Promise(done=>signal=done)
@@ -161,7 +183,7 @@ async function run(build, flight, round) {
     await until(()=>window.loading.times.ready)
     if(opt.capture){
       await page.mouse.move(1,1)
-      await page.keyboard.press('KeyH')
+      if(!plot)await page.keyboard.press('KeyH')
       await capture('first')
     }
     const ready=()=>window.loading.times.ready&&(!document.querySelector('#space').dataset.scenery||window.loading.times.whole)
@@ -177,11 +199,15 @@ async function run(build, flight, round) {
       await until(ready)
       result.reload=await page.evaluate(()=>window.loading.times)
     }
+    if(plot){
+      await until(()=>document.querySelector('#space').parentElement.hasAttribute('data-direct-plot'))
+      await page.evaluate(watchPlot)
+    }
     if(opt.frames){
       const n = Number(opt.frames)
       assert(Number.isSafeInteger(n)&&n>0,'Set a positive number of warm-up frames')
-      const count = await page.evaluate(()=>window.__canvasFrames.length)
-      await page.waitForFunction(end=>window.__canvasFrames.length>=end,count+n)
+      const count = await page.evaluate(()=>(window.__plotFrames??window.__canvasFrames).length)
+      await page.waitForFunction(end=>(window.__plotFrames??window.__canvasFrames).length>=end,count+n)
     }
     await page.waitForTimeout(warm)
     result.steady=await page.evaluate(()=>window.loading.times)
@@ -213,14 +239,22 @@ async function run(build, flight, round) {
       result.sample=await page.evaluate(sample,duration)
       result.flightCpuPercent=cpuBusy(before)
       const {submitted,intervals,callbacks}=result.sample
-      assert(submitted>=2,'Insufficient submitted WebGPU game frames')
       assert.equal(result.sample.setup,'webgpu')
-      result.frames={...summary(intervals),fps:+(1000*submitted/result.sample.elapsed).toFixed(2),
-        metric:'submitted flight canvas images per wall second'}
+      if(plot){
+        const {completed,interrupted}=result.sample.plot
+        assert(!interrupted&&completed.length>=2,'Insufficient direct chart redraws')
+        assert.equal(submitted,0,'WebGPU drew underneath the direct maneuver chart')
+        result.chart={redraws:completed.length,hz:1000*completed.length/result.sample.elapsed,
+          metric:'completed maneuver chart draws per wall second'}
+      }else{
+        assert(submitted>=2,'Insufficient submitted WebGPU game frames')
+        result.frames={...summary(intervals),fps:+(1000*submitted/result.sample.elapsed).toFixed(2),
+          metric:'submitted flight canvas images per wall second'}
+      }
       result.animationCallbacks=summary(callbacks)
       const {begin,end,elapsed}=result.sample
       result.clockRate=+((end-begin)*1000/elapsed).toFixed(3)
-      console.log(key,result.frames,result.sample.sizes,'clock',result.clockRate)
+      console.log(key,result.chart??result.frames,result.sample.sizes,'clock',result.clockRate)
       assert(end>begin,'Simulation did not advance')
       assert.notEqual(result.sample.status,'Ended','Flight ended before sample finished')
     }

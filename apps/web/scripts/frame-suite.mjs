@@ -18,7 +18,7 @@ import { routeRate, zoomEvidence, zoomPlan } from './renderer-webgpu.mjs'
 const digest = data => hash('sha256', JSON.stringify(data))
 const read = file => JSON.parse(readFileSync(file, 'utf8'))
 const positive = n => Number.isFinite(n) && n > 0
-const complete = row => ['measured', 'degraded', 'captured'].includes(row?.status)
+const complete = row => ['measured', 'degraded', 'captured', 'checked'].includes(row?.status)
 
 function pictureSizes(job, frames) {
   const sizes = {}
@@ -95,15 +95,28 @@ function live(job, r, row, visual) {
   }
   const { submitted, elapsed, intervals, sizes, setup, begin, end, status } = r.sample
   assert(setup === 'webgpu' && end > begin && status !== 'Ended' && row.loading.ready && row.reload?.ready, 'Incomplete live flight')
+  row.clockRate = (end - begin) * 1000 / elapsed
+  if (Math.abs(row.clockRate - 1) > .05) row.warnings.push('simulation clock drift exceeds 5%')
+  if (job.plot) {
+    const { completed, interrupted, size } = r.sample.plot ?? {}
+    const { start } = r.sample
+    assert(submitted === 0 && !intervals.length && !Object.keys(sizes).length, 'Unexpected hidden 3D submissions')
+    assert(interrupted === false && size?.length === 2 && size.every(positive) && elapsed >= job.ms &&
+      Number.isFinite(start) && Number.isFinite(elapsed) && completed?.length >= 2 &&
+      completed.every((t, i) => t >= start && t <= start + elapsed && (!i || t > completed[i - 1])),
+      'Incomplete direct maneuver chart')
+    const gaps = completed.slice(1).map((t, i) => t - completed[i]).sort((a, b) => a - b)
+    row.plot = { size, elapsed, submitted, redraws: completed.length, hz: 1000 * completed.length / elapsed,
+      p95Ms: gaps[Math.ceil(.95 * gaps.length) - 1], worstMs: gaps.at(-1) }
+    return
+  }
   assert(submitted >= 2 && elapsed >= job.ms && submitted === intervals.length + 1 &&
     Object.values(sizes).reduce((sum, n) => sum + n, 0) === submitted &&
     intervals.every(t => Number.isFinite(t) && t >= 0), 'Incomplete submissions')
   const sorted = intervals.toSorted((a, b) => a - b)
   const q = fraction => sorted[Math.ceil(fraction * sorted.length) - 1]
   row.cadence = { count: submitted, elapsed, fps: 1000 * submitted / elapsed, p50Ms: q(.5), p95Ms: q(.95), worstMs: q(1) }
-  row.clockRate = (end - begin) * 1000 / elapsed
   row.sizes = sizes
-  if (Math.abs(row.clockRate - 1) > .05) row.warnings.push('simulation clock drift exceeds 5%')
 }
 
 // Cadence counts submitted canvas images, never animation callbacks or
@@ -128,19 +141,21 @@ export function measurement(job, data, visual = false) {
       live(job, r, row, visual)
     } else motion(job, r, row, visual)
     if (visual && (!isLive || job.cameras)) row.alerts = visualAlerts(isLive ? r.camera.frames : r.frames)
-    if (!visual) assert(positive(row.cadence.fps), 'Missing cadence')
+    if (!visual && !row.plot) assert(positive(row.cadence.fps), 'Missing cadence')
     if (Object.keys(row.sizes ?? {}).some(size => size !== job.width + 'x' + job.height))
       row.warnings.push('scaled internal resolution')
     assert(adapter !== 'unknown' && data.host?.cores && data.host.browser, 'Missing hardware metadata')
   } catch (error) { errors.push(error.message) }
-  row.status = errors.length ? 'unqualified' : row.warnings.length ? 'degraded' : visual ? 'captured' : 'measured'
+  row.status = errors.length ? 'unqualified' : row.warnings.length ? 'degraded' : visual ? 'captured' : row.plot ? 'checked' : 'measured'
   return row
 }
 
 // Paired differences are observations, never a CPU correction or a claim
 // of significance. The caller also checks the runner identity and mode.
 export function pair(before, after) {
+  if (after.job.plot || before?.job.plot) return { excluded: 'direct maneuver chart only' }
   if (!before) return { excluded: 'no baseline' }
+  if (before.job.site !== after.job.site && after.job.change) return { excluded: after.job.change }
   if ([before, after].some(r => r.status !== 'measured' || r.adapter !== 'hardware'))
     return { excluded: 'requires two clean hardware timings' }
   const key = ({ job, gpu, host: { load, ...machine }, route }) => ({ job, gpu, machine, route })
@@ -187,6 +202,8 @@ function print(row) {
   console.log([job.id, row.status, job.width + 'x' + job.height, job.camera ?? 'live',
     view, row.speedMps != null && row.speedMps.toFixed(1) + ' m/s',
     cadence && cadence.fps?.toFixed(2) + ' submitted FPS, p95 ' + cadence.p95Ms?.toFixed(1) + ' ms',
+    row.plot && row.plot.hz.toFixed(2) + ' chart redraws/s, p95 ' + row.plot.p95Ms.toFixed(1) + ' ms',
+    job.change !== comparison?.excluded && job.change,
     row.loading && 'ready ' + row.loading.ready + ' ms', row.reload && 'reload ' + row.reload.ready + ' ms',
     row.phaseWait != null && 'aligned after ' + row.phaseWait + ' frames',
     host && [host.cpu, host.cores + ' CPUs', (host.memory / 2 ** 30).toFixed(1) + ' GiB', host.platform, host.browser].join(' '),
@@ -223,6 +240,7 @@ export async function runSuite(options, invoke = execute) {
   const report = { key, runner, builds, visual, suite, shard, shards, jobs, uiCoverage,
     baseline: base?.key,
     metric: visual ? 'visual evidence only' : 'submitted flight canvas images per wall second',
+    plotMetric: !visual && jobs.some(job => job.plot) ? 'completed maneuver chart draws per wall second' : undefined,
     results: prior?.results ?? {} }
   mkdirSync(out, { recursive: true })
   function save() {

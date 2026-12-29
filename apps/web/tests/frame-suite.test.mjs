@@ -82,6 +82,40 @@ test('live samples retain first load, reload, slow clock, actual submitted sizes
   assert.equal(measurement(port, d).status, 'unqualified')
 })
 
+test('only a visible direct chart with completed draws qualifies for the separate UI check', () => {
+  const all = frameCases({ suite: 'full' })
+  const ship = all.find(j => j.id === 'live-raise')
+  const chart = all.find(j => j.id === 'live-raise-plot')
+  const d = launch(), r = d.results[0]
+  r.start.mission = 'raise'
+  r.flight = chart.site
+  const { sample } = r
+  Object.assign(sample, { submitted: 0, sizes: {}, intervals: [], start: 100,
+    plot: { completed: [120, 155, 198], interrupted: false, size: [1280, 720] } })
+  const checked = measurement(chart, d)
+  assert.equal(checked.status, 'checked')
+  assert.equal(checked.cadence, undefined)
+  assert.equal(checked.plot.hz, .6)
+  assert.equal(checked.plot.p95Ms, 43)
+  assert.ok(pair(checked, checked).excluded)
+  for (const update of [{ completed: [] }, { completed: [0, 150] }, { completed: [150, 150] },
+    { completed: [150, 5101] }, { interrupted: true }, { size: [0, 0] }]) {
+    const data = structuredClone(d)
+    Object.assign(data.results[0].sample.plot, update)
+    assert.equal(measurement(chart, data).status, 'unqualified')
+  }
+  sample.submitted = 1
+  assert.equal(measurement(chart, d).status, 'unqualified')
+  sample.submitted = 0
+  r.flight = ship.site
+  assert.equal(measurement(ship, d).status, 'unqualified')
+  r.sample = launch().results[0].sample
+  const row = measurement(ship, d)
+  assert.equal(row.status, 'measured')
+  assert.equal(row.cadence.fps, .8)
+  assert.match(pair({ job: { id: 'live-raise', site: chart.site } }, row).excluded, /bFull11/)
+})
+
 test('pixel captures never qualify as timing and cannot reuse a timing recording', () => {
   const d = launch(), r = d.results[0]
   assert.equal(measurement(port, d, true).status, 'unqualified')

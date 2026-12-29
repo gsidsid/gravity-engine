@@ -22,7 +22,7 @@ const coordinates = mission => degrees(siteFor(mission).place)
 // redirected to the island bookmark, whose actual mission is meadow.
 const launches = {
   dustport: '&stand=C4', spaceport: '&stand=P1', snowport: '&stand=F1',
-  station: '&camera=orbit', entry: '&camera=cockpit', raise: '&camera=maneuver',
+  station: '&camera=orbit', entry: '&camera=cockpit', raise: '&camera=ship',
   ocean: '&globe=0',
 }
 function live(mission, orbit) {
@@ -91,8 +91,13 @@ function* cases(suite) {
     yield slow
     for (const pass of [job, slow]) yield { ...pass, id: pass.id + '-fixed', zoom: 'ship' }
   }
-  for (const mission of Object.keys(MISSIONS))
-    if (!controls.some(job => job.kind === 'live' && job.mission === mission)) yield live(mission)
+  for (const mission of Object.keys(MISSIONS)) {
+    if (controls.some(job => job.kind === 'live' && job.mission === mission)) continue
+    const job = live(mission)
+    yield mission === 'raise'
+      ? { ...job, camera: 'ship', change: 'bFull11 used the maneuver chart. This case measures the 3D ship view.' }
+      : job
+  }
   yield live('dustport', heightRange.orbit[0])
   yield live('ice', heightRange.orbit[1])
   for (const d of destinations) yield* survey(d)
@@ -115,6 +120,9 @@ function* cases(suite) {
   // camera enters the cloud deck. Hold a clear intermediate view too.
   yield motion('canopy-light', '?start=air&at=' + coordinates('forest') + ',100&heading=205&time=12:45&weather=0',
     { speed: cruise, zoom: 'ship,overlook,distant,overlook,close,ship', steps: 360 })
+  // Append after all original jobs so every other case retains its shard.
+  yield { ...live('raise'), id: 'live-raise-plot', site: 'raise&camera=maneuver', camera: 'maneuver', plot: true,
+    change: 'The bFull11 maneuver view now has a separate chart redraw check.' }
 }
 
 // Pixel readbacks change the cadence. Keep the same route and case id,
