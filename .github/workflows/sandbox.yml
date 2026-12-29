@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - live
+          - treecost
           - camera
           - control
           - sweep
@@ -19,14 +20,14 @@ on:
 permissions:
   contents: read
 env:
-  BEFORE: 081d1ea72687fccda8e3f7b05a5daa43055e8ba7
+  BEFORE: 7cdee42b2c6ab50c64861050bb3bfedaa38bf7b3
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
 jobs:
   terrain:
-    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'texture' && inputs.campaign != 'live'
+    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'treecost' && inputs.campaign != 'texture' && inputs.campaign != 'live'
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -86,7 +87,7 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{terminal-world-proof,terminal-uniforms,guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{terminal-world,contact-faces,contact-motion,nearby-trees,crown-coverage,contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{control-error,forest-card-budget,forest-depth-budget,terminal-world-proof,terminal-uniforms,guest-attribution,idle-window,suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs src/sandbox/land/detail.test.mjs src/sandbox/ocean/bathymetry.test.mjs tests/{first-thrust,face-handoff,terminal-world,contact-faces,contact-motion,nearby-trees,crown-coverage,contact-layers,contact-coast,contact-ridge,contact-packet,panel-run,seedhead-rehearsal,landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
       - if: matrix.side == 'trial' && inputs.campaign == 'texture'
@@ -133,7 +134,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: ${{ fromJSON(inputs.campaign == 'texture' && '["colors-forest","match-dune","trace-dune","window-forest"]' || inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
+        course: ${{ fromJSON(inputs.campaign == 'treecost' && '["treecost-level","treecost-zoom","treecost-depth"]' || inputs.campaign == 'texture' && '["colors-forest","match-dune","trace-dune","window-forest"]' || inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -195,6 +196,28 @@ jobs:
           base="$GITHUB_WORKSPACE/flight.noindex/built/staged"
           trial="$GITHUB_WORKSPACE/flight.noindex/built/trial"
           case "$COURSE" in
+            treecost-*)
+              # No-op and treated draws use the same program, VAOs with
+              # identical layouts, production depth writes and camera.
+              selector=timed
+              case "$COURSE" in
+                treecost-level) probes=(same outside before final);;
+                treecost-zoom) probes=(final before outside same); selector=zoom;;
+                treecost-depth) probes=(same ceiling tiles);;
+                *) exit 2;;
+              esac
+              node --input-type=module -e 'await import("./scripts/flight-study/hidden-cost.mjs")'
+              node "$study/idle-window.mjs" "$out/setup-window.json" 45
+              for name in "${probes[@]}"; do
+                args=(--channel chrome --headed --settle --at 60 --mode "$selector" --width 1280 --rounds 8 --timeout 440000)
+                h=forest-card-budget
+                if [[ $name == ceiling || $name == tiles ]]; then h=forest-depth-budget; fi
+                if [[ $name == tiles ]]; then args+=(--prepass tiles); fi
+                node "$study/idle-window.mjs" "$out/before-$name.json" 30
+                CARD_CUT="$name" node --import "./$study/$h.mjs" "$study/hidden-cost.mjs" "$trial" forest "$out/$name" "${args[@]}" || bad=1
+              done
+              node "$study/guest-attribution.mjs" "$out/guest-end.json" --seconds 5
+              ;;
             trace-*)
               H=./scripts/flight-study/lens-trace.mjs
               node --import "$H" "$study/suite.mjs" "$GITHUB_WORKSPACE/flight.noindex/built/trace" dune "$out/trace" --suite full --steps 48 --warm 22 --levels 2.931 --select low-zoom-0,low-zoom-100,low-drag-100,low-at2931-100,low-chasezoom-535,low-zoom-535,low-switch-100 --channel chrome --headed --timeout 440000 || bad=1
