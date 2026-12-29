@@ -12,6 +12,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { streetFacing } from '../citykit/roadlights/streetscape'
 import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
 import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
 import { inversion } from '../citykit/glazing/inversion'
@@ -104,6 +105,7 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
   return outgoing+m.glow*kindled;
 }
 ${streetMirror}
+${streetFacing}
 #define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
 bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
