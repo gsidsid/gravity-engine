@@ -100,6 +100,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
     mesh.setVerticesData(name, array, true, width)
   }
   mesh.setIndices(new Uint32Array([0,1,2]))
+  let litViewSubmitted = false
   const trial = { mesh, main: false, reflected: false }
   trials.set(root, trial)
   // With colour writes masked, ANGLE Metal needs a third native pipeline.
@@ -163,13 +164,19 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial, al
       mesh.dispose()
       return
     }
-    // Stage against actual work, not a frame count. One complete view
-    // with scenery and sun precedes the primary trial. The launch fence
-    // retires that view before the trial and again before its reflection.
-    if (canvas.dataset.scenery === 'whole' && canvas.dataset.shadows === 'ready') {
-      if (!mesh.isEnabled(false)) mesh.setEnabled(true)
-      if (trial.main && !pendingDepth) mesh.metadata.skipRadiance = false
+    // The first ready sun map can trigger new pipelines (especially
+    // settling snow) on the *next* view. Let that view clear the launch
+    // fence before asking Metal for the four-output contact pipeline.
+    if (!root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') {
+      litViewSubmitted = false
+      return
     }
+    if (!litViewSubmitted) {
+      litViewSubmitted = true
+      return
+    }
+    if (!mesh.isEnabled(false)) mesh.setEnabled(true)
+    if (trial.main && !pendingDepth) mesh.metadata.skipRadiance = false
   })
   mesh.onDisposeObservable.addOnce(() => {
     // Removing the current observer immediately skips the next launch
@@ -262,13 +269,13 @@ export function prepareRockFace(root: TransformNode, bake: () => boolean) {
 // vessel do not need a reflected draw and must never block departure.
 export function landingPending(root: TransformNode | undefined) {
   const seed = root && seedHeads.get(root)
-  if (root && ((seed && !seed.finished) || rockFaces.has(root)) && root.isEnabled()) {
-    // Also cover the frame between the last reflection and installation
-    // of the main-only trial, before the final launch fence can start.
+  const trial = root && trials.get(root)
+  if (root && root.isEnabled() && ((trial && !trial.main) || (seed && !seed.finished) || rockFaces.has(root))) {
+    // A disabled trial can still be waiting for the first lit view or
+    // the previous geometry stage. Keep the final fence behind it.
     const flags = root.getScene().getEngine().getRenderingCanvas()?.dataset
     if (flags?.launch === 'preparing' && flags.scenery === 'whole' && flags.shadows === 'ready') return true
   }
-  const trial = root && trials.get(root)
   if (!trial?.mesh.isEnabled()) return false
   return !trial.main || (!trial.reflected && trial.mesh.getScene().metadata?.gravityRadianceTarget === 'vessel')
 }

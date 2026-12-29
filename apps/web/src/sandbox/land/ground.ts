@@ -68,11 +68,14 @@ void main(){
     vertex.y=texelFetch(terrain,ivec2(surfaceAt+position.xz),0).r+position.y*(tileAt.z/${quads}.0);
   }
 #elif defined(CONTACT_GROUND)
+  // Collapse any coarser strips onto the shared boundary. The coincident
+  // vertices read the same drawn height, leaving zero-area triangles.
+  vertex.xz=clamp(position.xz,contactBounds.xy,contactBounds.zw);
   // Keep the 25 cm landing footprint untouched, even when the outer edge
   // follows a base tile that is still moving towards its survey.
-  vec2 rim=min(position.xz-contactBounds.xy,contactBounds.zw-position.xz)/(contactBounds.zw-contactBounds.xy);
+  vec2 rim=min(vertex.xz-contactBounds.xy,contactBounds.zw-vertex.xz)/(contactBounds.zw-contactBounds.xy);
   float share=contactShare*smoothstep(0.,${rimWidth},min(rim.x,rim.y));
-  if(share<1.)vertex.y=mix(drawnGround(position.xz,position.y),position.y,share);
+  if(share<1.)vertex.y=mix(drawnGround(vertex.xz,position.y),position.y,share);
 #endif
 #ifdef SURVEY_AXIS
   vec2 localGrid=vertex.xz-surveyGrid.xy;

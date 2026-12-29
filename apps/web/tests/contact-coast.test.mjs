@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { initSync, landscape } from '../src/pkg/gravity.js'
+import { grid } from '../src/sandbox/land/field.ts'
+import { groundOf } from '../src/sandbox/land/groundwork.ts'
+import { goTo } from '../src/sandbox/simulation/body.ts'
+import { unpack } from '../src/sandbox/simulation/survey.ts'
+
+// Exercise the real handoff and ShaderMaterial uniforms without a canvas.
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
+    }
+    if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+    return next(name, context)
+  },
+  load(url, context, next) {
+    if (url.endsWith('/sandbox/light/pipeline.ts'))
+      return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = s => s.metadata?.light' }
+    if (/\/sandbox\/(land|ocean)\/index\.ts$/.test(url))
+      return { format: 'module-typescript', shortCircuit: true, source: 'import.meta.env = {DEV:false}\n' + readFileSync(new URL(url), 'utf8') }
+    return next(url, context)
+  },
+})
+const { createLand } = await import('../src/sandbox/land/index.ts')
+const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
+
+test('the coast follows the displayed contact width through a late survey, loss of support and rebind', t => {
+  initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
+  const site = { theme: 'meadow', seed: 2026, port: false, place: [-800000, 1880000], globe: true }
+  goTo(site)
+  const key = JSON.stringify(site), data = groundOf(site, unpack(landscape(key, false, 0, 0)), [0, 0])
+  const a = unpack(landscape(key, true, -3568, -500)), b = unpack(landscape(key, true, -3744, -528))
+  const engine = new NullEngine(), scene = new Scene(engine)
+  scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
+  engine.updateTextureData = () => {}
+  engine.createRawTexture2DArray = (pixels, w, h, layers, ...args) => engine.createRawTexture(pixels, w, h, ...args)
+  const pixels = new Uint8Array(16)
+  const paint = { skin: pixels, crags: pixels, veins: pixels, gravel: pixels, roof: pixels, climates: pixels }
+  const land = createLand(scene, data, () => {}, undefined, undefined, undefined, { geometry: grid(data), paint })
+  const ocean = createOcean(scene)
+  t.after(() => { ocean.dispose(); land.dispose(); scene.dispose(); engine.dispose() })
+  const ground = scene.getMaterialByName('Contact ecology')
+  const water = scene.getMaterialByName('Swell and whitecaps')
+  const bind = () => ocean.setGround(land.heights, land.above, land.seabed)
+  bind()
+  const band = water._vectors4.contactBand
+  assert.ok(band.asArray().every(x => x === 0))
+  let ready = false, settled = true
+  const heights = new Float32Array(65 * 65).fill(12)
+  const tile = { heights, drawn: { heights } }
+  const tiles = land.terrain.tiles
+  t.mock.method(tiles, 'fine', x => ready || x >= a.east[0])
+  t.mock.method(tiles, 'finestVisible', () => settled ? tile : undefined)
+  const check = (survey, width, share) => {
+    assert.equal(water._vectors4.contactBand, band)
+    assert.deepEqual(band.asArray(), [survey.east[0], survey.south[0], 256 / width, share])
+    assert.equal(ground._vectors4.contactBounds.z - ground._vectors4.contactBounds.x, width)
+    assert.equal(ground._floats.contactShare, share)
+  }
+  ocean.setSeabed(a, data.sea, true)
+  land.setDetail(a, 1)
+  check(a, 160, 1)
+  assert.equal(land.displayedHeight(-3568, -500), a.vertices[4 * (128 * 257 + 128)])
+  ocean.setSeabed(b, data.sea, true)
+  land.setDetail(b)
+  check(a, 160, 1)
+  assert.notEqual(water._vectors4.shallowsBox.x, band.x)
+  ready = true
+  land.setDetail(b, .65)
+  check(b, 160, .65)
+  assert.equal(water._vectors4.shallowsBox.x, band.x)
+  settled = false
+  land.setDetail(b)
+  check(b, 256, .65)
+  settled = true
+  land.setDetail(b, 1)
+  check(b, 256, 1) // No late shrinking on a stationary lens.
+  ocean.setGround(land.heights)
+  assert.equal(water._vectors4.contactBand.z, 0)
+  bind()
+  check(b, 256, 1)
+  land.setDetail()
+  assert.ok(band.asArray().every(x => x === 0))
+})

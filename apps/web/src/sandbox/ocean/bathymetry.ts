@@ -4,18 +4,22 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { coordinateIndex, type Elevations } from '../simulation/relief'
 
 // Each texel packs a pair of triangles. Append the inverse nonuniform axis
 // lookup to the same texture. No readback, per-frame resampling or extra
 // camera. Heights are depths relative to chart datum, positive underwater.
 const intervals = 4096
-function seabed(scene: Scene, surface: Elevations, mean: number) {
+type Chart = { texture: RawTexture; window: Vector4; cells: Float32Array }
+
+function seabed(scene: Scene, surface: Elevations, mean: number, previous?: Chart): Chart {
   const { east, south, vertices } = surface,
     n = east.length
   const width = east[n - 1] - east[0],
     height = south[n - 1] - south[0]
-  const cells = new Float32Array(4 * n * (n + Math.ceil(intervals / n)))
+  const reuse = previous?.window.w === n
+  const cells = reuse ? previous.cells : new Float32Array(4 * n * (n + Math.ceil(intervals / n)))
   for (let j = 0; j < n - 1; j++)
     for (let i = 0; i < n - 1; i++) {
       const k = (i + j * n) * 4
@@ -36,6 +40,14 @@ function seabed(scene: Scene, surface: Elevations, mean: number) {
     cells[k + 1] = x
     cells[k + 3] = z
   }
+  // Moving contacts refill the same cells and inverse-axis lookup. The
+  // unused final row and column of cells stay zero. RawTexture.update
+  // keeps the latest buffer available for a graphics context restore.
+  if (reuse) {
+    previous.window.set(east[0], south[0], 1 / width, n)
+    previous.texture.update(cells)
+    return previous
+  }
   const texture = RawTexture.CreateRGBATexture(
     cells,
     n,
@@ -48,34 +60,38 @@ function seabed(scene: Scene, surface: Elevations, mean: number) {
   )
   texture.name = 'Submerged terrain'
   texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE
-  return { texture, window: new Vector4(east[0], south[0], 1 / width, n) }
+  return { texture, cells, window: new Vector4(east[0], south[0], 1 / width, n) }
 }
 
-export function bathymetry(scene: Scene, water: ShaderMaterial) {
+export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformNode) {
   const empty = RawTexture.CreateRGBATexture(new Uint8Array([0, 0, 0, 0]), 1, 1, scene, false, false)
-  let coast: ReturnType<typeof seabed> | undefined, near: typeof coast
+  let coast: Chart | undefined, near: typeof coast
   let pending: { base: Elevations; mean: number } | undefined
   const none = new Vector4()
-  function set(name: string, map?: ReturnType<typeof seabed>) {
+  function set(name: string, map?: Chart) {
     water.setTexture(name, map?.texture ?? empty)
     water.setVector4(name + 'Box', map?.window ?? none)
   }
   set('shelf')
   set('shallows')
-  function shallows(base: Elevations | undefined, mean: number) {
-    const next = base?.east.length ? seabed(scene, base, mean) : undefined
-    set('shallows', next)
-    near?.texture.dispose()
-    near = next
+  function detailAt(base: Elevations | undefined, mean: number) {
     pending = undefined
+    const next = base?.east.length ? seabed(scene, base, mean, near) : undefined
+    set('shallows', next)
+    if (near !== next) near?.texture.dispose()
+    near = next
   }
+  // The water is disabled between coasts, but the moving terrain still
+  // sends full surveys. Bind the latest one synchronously on enable, before
+  // any camera can draw the sheet. A release cancels the pending survey.
+  const wake = root.onEnabledStateChangedObservable.add(enabled => {
+    if (enabled && pending) detailAt(pending.base, pending.mean)
+  })
   return {
-    set(base: Elevations | undefined, mean: number, detail = false, disabled = false) {
+    set(base: Elevations | undefined, mean: number, detail = false) {
       if (detail) {
-        // The water sheet is the only user of this texture. While disabled,
-        // coalesce immutable contact packets. A release cancels immediately.
-        if (disabled && base?.east.length) pending = { base, mean }
-        else shallows(base, mean)
+        if (base?.east.length && !root.isEnabled(false)) pending = { base, mean }
+        else detailAt(base, mean)
       } else {
         const next = base?.east.length ? seabed(scene, base, mean) : undefined
         set('shelf', next)
@@ -83,10 +99,8 @@ export function bathymetry(scene: Scene, water: ShaderMaterial) {
         coast = next
       }
     },
-    flush() {
-      if (pending) shallows(pending.base, pending.mean)
-    },
     dispose() {
+      wake.remove()
       pending = undefined
       empty.dispose()
       near?.texture.dispose()

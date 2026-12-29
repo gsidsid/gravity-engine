@@ -20,6 +20,7 @@ import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandDat
 import { refine, spareDetail, type LandDetail } from './detail'
 import { contactWindow } from './contact'
 import { alpineContact, sandContact } from './contactClimate'
+import { contactInset } from './contactRim'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -226,8 +227,12 @@ export function createLand(
   let fine: ReturnType<typeof refine> | undefined
   let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
+  let inset = 0
   let contactShare = 0
   const aperture = new Vector4()
+  // The lit ocean has the full survey, even when its wide outer strips
+  // have given way to a settled, finer grid. Share the live footprint.
+  const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
   const charted = lawned(scene, geometry.climate, data.theme)
   const around = homes(data.place, data.at ?? [0, 0])
   const stations = Array.from(
@@ -470,6 +475,7 @@ export function createLand(
     fit()
     if (fine && share !== undefined) {
       contactShare = share
+      if (contactBand) contactBand.w = share
       for (const material of contacts) material.setFloat('contactShare', contactShare)
     }
   }
@@ -477,9 +483,39 @@ export function createLand(
    * Tells whether that changed the drawn one. */
   function fit() {
     const next = [latest, latest && laid].find((piece) => piece && carried(piece))
-    if (next === laid) return false
+    if (next === laid) {
+      // Restore the full survey if backing recedes. Never shrink a
+      // stationary patch merely because a later tile became available.
+      if (fine && inset) rim(fine)
+      return false
+    }
     lay((laid = next))
     return true
+  }
+  function rim(high: ReturnType<typeof refine>, moved = false) {
+    const { east, south } = high
+    let start = 0
+    if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
+      // Without the live depth path, retain the dry-shelf guard.
+      if (contactBand || data.sea === undefined || patch.getBoundingInfo().boundingBox.minimum.y > data.sea + 40)
+        start = contactInset(high, tiles.finestVisible)
+      if (start && !contactBand && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
+    }
+    if (!moved && start === inset) return
+    inset = start
+    const end = east.length - 1 - start
+    const width = east[east.length - 1] - east[0]
+    contactBand?.set(east[0], south[0], high.nested ? width / (east[end] - east[start]) : 0, contactShare)
+    if (ledger) {
+      limits = [east[start], south[start], east[end], south[end]]
+      ledger.placeWater(east[start], south[start])
+      const bounds = Vector4.FromArray(limits)
+      for (const material of contacts) material.setVector4('contactBounds', bounds)
+    }
+    // Retain only a narrow overlap at the shared, undisplaced edge.
+    const overlap = Math.min(0.19, (east[start + 1] - east[start]) * 0.5)
+    aperture.set(east[start] + overlap, south[start] + overlap, east[end] - overlap, south[end] - overlap)
+    growth?.footprint.set(east[start], south[start], east[end], south[end])
   }
   function lay(input?: LandDetail) {
     if (!input) {
@@ -490,6 +526,7 @@ export function createLand(
       spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
+      contactBand?.setAll(0)
       growth?.place()
       patch.setEnabled(false)
       aperture.setAll(0)
@@ -499,14 +536,6 @@ export function createLand(
     spare = undefined
     const { east, south } = input
     const end = east.length - 1
-    if (ledger) {
-      // Keep the precomputed normals, plant heights and collision records.
-      // The vertex shader combines raw Y with the currently visible base.
-      limits = [east[0], south[0], east[end], south[end]]
-      ledger.placeWater(east[0], south[0])
-      const bounds = Vector4.FromArray(limits)
-      for (const material of contacts) material.setVector4('contactBounds', bounds)
-    }
     bindSurface(patch, high, dug, true, moving?.keep)
     // A cut or a replacement topology must retain its complete draw.
     patch.metadata ??= {}
@@ -521,9 +550,7 @@ export function createLand(
       accepts(high, moving?.keep))
     chooseContact()
     growth?.place(high)
-    // Retain only a narrow overlap at the shared, undisplaced edge.
-    const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
-    aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap)
+    rim(high, true)
     patch.setEnabled(true)
   }
 
@@ -556,6 +583,7 @@ export function createLand(
     const clearance = -root.position.y - ground
     const weight = 1 - smooth((clearance - 22) / (185 - 22))
     contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
+    if (contactBand) contactBand.w = contactShare
     for (const material of contacts) material.setFloat('contactShare', contactShare)
     // Launch or context recovery may finish without another packet.
     chooseContact()
@@ -632,6 +660,7 @@ export function createLand(
     growth.materials.forEach(light)
     if (sunken) light(sunken.material)
     growth.place(fine)
+    if (fine && inset) growth.footprint.set(limits[0], limits[1], limits[2], limits[3])
     if (growth.fastLight)
       for (const material of growth.materials)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -787,7 +816,7 @@ export function createLand(
       data.sea !== undefined && !data.port && !data.town && !dug?.length
       ? {
           root, level: data.sea, below: tiles.below, showing: tiles.showing,
-          bottom: tiles.bottom, offshore: tiles.offshore,
+          bottom: tiles.bottom, offshore: tiles.offshore, contactBand,
           // A replacement survey can reach the water before this grid
           // has its supporting tiles. Only the currently laid grid counts.
           showingDetail: (mesh: Mesh, survey: LandDetail) =>

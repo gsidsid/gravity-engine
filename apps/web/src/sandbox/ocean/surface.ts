@@ -3,6 +3,7 @@ import { surfaceOutputs } from '../light/glsl'
 import { curve } from '../land/curve'
 import { airflowGLSL } from '../particles/airflow'
 import { footing } from '../land/footing'
+import { rimWidth } from '../land/morph'
 import { bathymetrySource } from './bathymetry'
 import { openWater } from './coast.ts'
 import { iceGLSL, iceLook } from './ice'
@@ -41,20 +42,32 @@ uniform highp sampler2D coast;
 ${bathymetrySource}
 ${footing}
 uniform float seaLevel;    // height of the still water on the site, metres
+uniform vec4 contactBand;  // full survey origin, full/visible width (zero if absent), contact weight
 // Depth to the ground as it is drawn. The survey behind it is coarser, and its
 // shore would lie metres away from the one that is seen.
 float shoreDepth(vec2 at){
   vec2 p=at+shoreOrigin;
-  // The height atlas covers more of the globe than the coast survey.
-  // Keep following the submitted triangles across its rim. In unmapped
-  // open ocean the bed rests at the planet's zero-height datum.
-  if(shelfBox.w>0.&&edgeDistance(p,shelfBox)<=0.)
-    return seaLevel-drawnGround(p,seaLevel>0.?0.:seaLevel-100.);
-  float base=bedDepth(at);
-  if(base>30.)return base;
-  // Close to the ship its contact mesh covers the tiles.
-  if(shallowsBox.w>0.&&edgeDistance(p,shallowsBox)>.045)return base;
-  return seaLevel-drawnGround(p,seaLevel-base);
+  if(shelfBox.w==0.)return 100.;
+  // The atlas extends beyond the shelf. When both run out the seabed
+  // rests at the zero-height datum in open water.
+  float base=seaLevel>0.?seaLevel:100.,share=0.;
+  if(edgeDistance(p,shelfBox)>0.){
+    float rim=edgeDistance(p,shallowsBox);
+    bool close=shallowsBox.w>0.&&rim>0.;
+    float detail=close?depthHere(shallows,p,shallowsBox):0.;
+    // A new survey can arrive before its supporting tiles. Use the
+    // ground mesh's actual feather only when both origins agree.
+    if(close&&contactBand.z>0.&&all(equal(shallowsBox.xy,contactBand.xy))){
+      share=contactBand.w*smoothstep(0.,${rimWidth},.5-(.5-rim)*contactBand.z);
+      base=detail;
+    }else{
+      base=depthHere(shelf,p,shelfBox);
+      if(close)base=mix(base,detail,smoothstep(0.,.09,rim));
+      if(base>30.||(close&&rim>.045))return base;
+    }
+  }
+  if(share>=1.)return base;
+  return mix(seaLevel-drawnGround(p,seaLevel-base),base,share);
 }
 varying vec3 location;
 varying vec3 worldPoint;

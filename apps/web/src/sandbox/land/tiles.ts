@@ -1577,6 +1577,10 @@ export function createTiles(
     height,
     contactSampler,
     fine,
+    finestVisible(x: number, z: number) {
+      const n = lookup(finest, x, z)
+      if (n?.drawn?.source && !n.provisional && shown.has(n)) return n
+    },
     showing(mesh: Mesh) {
       const n = byMesh.get(mesh)
       return !!n && shown.has(n) && n.mesh === mesh && !!n.drawn?.source &&
