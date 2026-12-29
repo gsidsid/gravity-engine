@@ -5,6 +5,7 @@ import { lock, lettering, riser, stage } from './rigging'
 import { intake } from './inlets'
 import { wall, core, aluminium, basalt, graphite, packing } from './coldFrame'
 import { condenser } from './coldPlant'
+import { horizonStore } from '../../citykit/fitout/horizonStore'
 
 // Sealed stores on either side of the return channel. The pressure
 // chamber on the east rises above its cooling plant. The low range to
@@ -131,6 +132,7 @@ export function cold(b: Site) {
   dispatch(b)
   condenser(b)
   receiver(b)
+  if (mid) horizonStore(b)
   core(b,b.retaining,-33.93,34.212,12.437,34,0,24,1.721)
   const face=wall(b,0,34)
   // A dark, sheltered operations room looks over the central air lock.

@@ -162,7 +162,7 @@ const aperture = String.raw`
             sash=vec4(.955,2.274,1.008,.061);floorY=.491;
             ends=vec4(-2.519,2.561,-2.173,2.055);drive=vec4(-.506,1.695,1.352,2.144);
           }else if(job==4){
-            sash=vec4(.901,1.661,.841,.109);floorY=.624;
+            sash=vec4(.901,1.566,.841,.109);floorY=.624;
             ends=vec4(-2.103,1.385,-1.766,.763);drive=vec4(-.337,.111,.988,.647);
           }else if(job==5){
             sash=vec4(1.32,2.16,1.021,.064);
@@ -349,7 +349,7 @@ const aperture = String.raw`
                   post=min(post,abs(hit.z-mix(-1.258,-1.272,t)));
                   if(hit.z< -1.258){
                     float u=clamp((hit.z+2.103)/.845,0.,1.);
-                    cut=max(cut,max(mix(.978,.953,u)+.061-hit.y,hit.y-mix(1.562,1.643,u)+.069));
+                    cut=max(cut,max(mix(.978,.953,u)+.061-hit.y,hit.y-mix(1.481,1.543,u)+.069));
                   }
                 }else {
                   post=min(post,abs(hit.z-mix(-1.312,-.814,t)));
@@ -422,7 +422,8 @@ const chairs = String.raw`
           if(mica){seatBottom=.728;seatTop=1.237;}
           if(saloon){seatBottom=.698;seatTop=1.203;}
           if(sumi){seatBottom=.661;seatTop=1.009;}
-          bool passengerTrim=sumi||(cabinID==0&&compact&&!enclosed);
+          bool coachBuilt=cabinID>=10&&cabinID<=12;
+          bool passengerTrim=sumi||coachBuilt||(cabinID==0&&compact&&!enclosed);
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
@@ -619,7 +620,7 @@ const chairs = String.raw`
                 upholstery+=.078*piping;
               }
               if(passengerTrim){
-                if(!sumi){
+                if(!sumi&&!coachBuilt){
                   // Dark contract cloth with a double lapped bolster.
                   // The estate has a stitched suede cap on the crown.
                   float welt=abs(r.x)-(rest?.74:.708)*size.x+.043*r.y;
@@ -646,7 +647,29 @@ const chairs = String.raw`
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
-            if(!single && abs(D.z)>.06) {
+            if(passengerTrim){
+              // Round uprights through the shoulder. A single planar
+              // strip disappears when a seat is seen directly in profile.
+              float drop=sumi&&second?.096:0.;
+              float rise=seatRise-drop;
+              float rail=mix(-.062,.062,step(.0,chairP.x));
+              float direction=max(1.e-5,dot(chairD.xz,chairD.xz));
+              for(int rod=0;rod<2;rod++){
+                vec2 o=chairP.xz-vec2(rod==0?rail:-rail,0.);
+                float t=-dot(o,chairD.xz)/direction;
+                if(t<.0||t>closest+.016)continue;
+                vec2 c=o+chairD.xz*t;
+                float cut=.0105*.0105-dot(c,c);
+                if(cut<=.0)continue;
+                t-=sqrt(cut/direction);
+                float k=chairP.y+chairD.y*t-rise;
+                if(k< -.036||k>.053||t<=.0||t>=closest)continue;
+                vec2 n=normalize(o+chairD.xz*t+1.e-8);
+                float glint=pow(max(0.,dot(n,vec2(.558,.829))),6.);
+                cabin=(vec3(.126,.146,.159)+.35*glint)*fill;
+                closest=t;
+              }
+            }else if(!single && abs(D.z)>.06) {
               float neck=(z-.208*front-P.z)/D.z;
               vec2 a=P.xy+D.xy*neck-vec2(x,seatTop-(sumi&&second?.096:0.));
               if(neck>0.&&neck<closest&&abs(a.y-.026)<.043&&abs(abs(a.x)-.057)<.012){
