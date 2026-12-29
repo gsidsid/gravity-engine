@@ -51,10 +51,22 @@ function design(family:number,programme:boolean){
   const through=[foot(0,sideDoor),lobby]
   const payment=[foot(0,1.536),foot(5.553,1.536),pay]
   const viewing=cars.map(car=>[...threshold,foot(car.x,1.536)])
+  // A visitor does not have to climb onto a tyre rack, or thread the
+  // narrow joint between two podiums. Front-corner sample books and
+  // nameplates stay within the same signed volume as their vehicles.
+  const inspection=cars.map(q=>{
+    const hand=q.id===10?-1:1
+    const x=q.x+hand*(q.u-(q.id===11?.804:.546)),nose=q.z+q.v
+    const rise=.4,run=Math.sqrt(1-rise*rise)
+    const point:V=[x,1.083,nose-.139],normal:V=[0,rise,run]
+    const anchor:V=[x,(family===101||q.id===10)?salesGrade:q.y,nose-.313]
+    const stop:V=[x,salesGrade,nose+.498]
+    return {point,normal,anchor,path:[...threshold,foot(x,1.536),stop]}
+  })
   const positions:Parked[]=[cars[0],...cells.slice(1),...cars.slice(1)]
   const mullions=[11.577,...cars.slice(1).map((next,i)=>
     (cars[i].x+cars[i].u+next.x-next.u)*.5),u-1.418]
-  return {u,v,owner,programme,cars,positions,gate,desk,reader,pay,ticket,customer,through,payment,viewing,mullions}
+  return {u,v,owner,programme,cars,positions,gate,desk,reader,pay,ticket,customer,through,payment,viewing,mullions,inspection}
 }
 export function salesLayout(family:number,edition=2){
   const k=family*4+edition
@@ -66,6 +78,7 @@ export type SalesLayout=ReturnType<typeof salesLayout>
 
 export type SalesSite=GaragePlot&{
   ward:number, owner:Marque, front:V, threshold:V, walk:V[], reader:V, displays:V[],
+  inspection:{point:V,path:V[]}[],
 }
 type GarageSurvey=(city:Capital,w:Ward)=>GaragePlot|undefined
 const records=new WeakMap<Capital['wards'],ReadonlyMap<number,SalesSite>>()
@@ -98,7 +111,8 @@ export function salesSites(city:Capital,garage:GarageSurvey):ReadonlyMap<number,
     const at=([u,h,v]:V):V=>[x+u*c+v*s,y+h,z-u*s+v*c]
     offers.push({...g,variant:2,ward:j,owner:p.owner,front:[s,0,c],threshold:at(p.customer[0]),
       walk:[at([mainDoor,0,p.v+edge-7.63]),...p.customer.map(at)],reader:at(p.reader),
-      displays:p.cars.map(q=>at([q.x,q.y,q.z]))})
+      displays:p.cars.map(q=>at([q.x,q.y,q.z])),
+      inspection:p.inspection.map(q=>({point:at(q.point),path:q.path.map(at)}))})
   }
   const span=(a:V,b:V)=>Math.hypot(a[0]-b[0],a[2]-b[2])
   for(let n=0;n<5;n++)for(const family of [99,100,101]){
