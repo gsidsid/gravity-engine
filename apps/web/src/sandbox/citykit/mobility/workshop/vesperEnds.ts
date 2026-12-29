@@ -15,32 +15,35 @@ import { coal, edge, garnet } from './shop'
 // X, Z, normal X, aperture heel, head, shoulder, underbody lift,
 // collector lower and upper folds, return X, Z, rise.
 type RailEnd=[number,number,number,number,number,number,number,number,number,number,number,number]
+// The cassette is carried between parallel decks. Turn it in plan
+// with a square cut at both ends. The cooler below uses its own lip
+// and aft support, with the same clear height through every station.
 const rearDie:RailEnd[]=[
-  [0,    2.412,0,    .583,.646,.804,0,   .322,.563,0,   2.125,.858],
-  [.114, 2.412,0,    .582,.645,.804,0,   .321,.563,.09, 2.123,.858],
-  [.173, 2.414,.007, .58, .64, .801,.001,.32, .563,.146,2.122,.857],
-  [.229, 2.426,.026, .575,.634,.796,.002,.319,.564,.19, 2.121,.857],
-  [.254, 2.435,.018, .571,.631,.792,.003,.317,.562,.216,2.12, .856],
-  [.264, 2.438,.008, .563,.631,.79, .004,.317,.537,.228,2.118,.856],
-  [.281, 2.441,0,    .555,.634,.788,.005,.324,.508,.234,2.117,.855],
-  [.31,  2.443,0,    .542,.636,.782,.006,.331,.475,.264,2.117,.854],
-  [.356, 2.443,0,    .528,.639,.779,.006,.344,.451,.31, 2.116,.853],
-  [.417, 2.443,0,    .514,.642,.775,.004,.354,.44, .367,2.115,.852],
-  [.554, 2.443,0,    .502,.647,.769,.002,.361,.435,.479,2.112,.848],
-  [.671, 2.443,0,    .504,.649,.766,.004,.364,.442,.561,2.11, .844],
-  [.693, 2.443,0,    .507,.65, .763,.006,.365,.448,.583,2.109,.842],
-  [.712, 2.443,0,    .512,.65, .761,.008,.367,.452,.598,2.107,.84],
-  [.768, 2.44, .115, .53, .65, .758,.012,.384,.456,.642,2.103,.836],
-  [.793, 2.433,.322, .543,.646,.758,.013,.401,.454,.668,2.1,  .831],
-  [.824, 2.415,.571, .554,.642,.76, .017,.411,.46, .694,2.096,.826],
-  [.853, 2.388,.765, .567,.636,.762,.02, .412,.479,.717,2.091,.821],
-  [.875, 2.352,.889, .581,.629,.766,.024,.399,.49, .739,2.087,.817],
-  [.892, 2.31, .951, .59, .624,.771,.027,.388,.511,.752,2.081,.813],
-  [.905, 2.265,.986, .594,.622,.778,.029,.383,.526,.766,2.075,.811],
-  [.912, 2.211,.999, .596,.619,.793,.031,.381,.532,.778,2.063,.806],
-  [.911, 2.161,1,    .596,.617,.809,.032,.38, .54, .785,2.048,.804],
-  [.897, 2.098,1,    .595,.619,.821,.034,.374,.547,.791,2.033,.801],
-  [.855, 2.038,1,    .593,.62, .835,.038,.369,.541,.797,2.018,.798],
+  [0,    2.412,0,    .583,.646,.797,0, .322,.563,0,   2.125,.858],
+  [.114, 2.412,0,    .582,.645,.797,0, .321,.563,.09, 2.123,.858],
+  [.173, 2.414,.007, .58, .64, .797,0, .32, .563,.146,2.122,.857],
+  [.229, 2.426,.026, .565,.645,.797,0, .329,.537,.19, 2.121,.857],
+  [.254, 2.435,.018, .532,.655,.797,0, .338,.474,.216,2.12, .856],
+  [.264, 2.438,.008, .532,.655,.797,0, .342,.461,.228,2.118,.856],
+  [.281, 2.441,0,    .532,.655,.797,0, .342,.461,.234,2.117,.856],
+  [.31,  2.443,0,    .532,.655,.797,0, .342,.461,.264,2.117,.856],
+  [.356, 2.443,0,    .532,.655,.797,0, .342,.461,.31, 2.116,.856],
+  [.417, 2.443,0,    .532,.655,.797,0, .342,.461,.367,2.115,.856],
+  [.554, 2.443,0,    .532,.655,.797,0, .342,.461,.479,2.112,.856],
+  [.671, 2.443,0,    .532,.655,.797,0, .342,.461,.561,2.11, .855],
+  [.693, 2.443,0,    .532,.655,.797,0, .342,.461,.583,2.109,.854],
+  [.712, 2.443,0,    .532,.655,.797,0, .342,.461,.598,2.107,.853],
+  [.768, 2.44, .115, .532,.655,.797,0, .342,.461,.642,2.103,.848],
+  [.793, 2.433,.322, .532,.655,.797,0, .342,.461,.668,2.1,  .844],
+  [.824, 2.415,.571, .532,.655,.797,0, .342,.461,.694,2.096,.839],
+  [.853, 2.388,.765, .532,.655,.797,0, .342,.461,.717,2.091,.835],
+  [.875, 2.352,.889, .532,.655,.797,0, .342,.461,.739,2.087,.83],
+  [.892, 2.31, .951, .532,.655,.797,0, .342,.461,.752,2.081,.826],
+  [.905, 2.265,.986, .532,.655,.797,0, .342,.461,.766,2.075,.824],
+  [.912, 2.211,.999, .532,.655,.797,0, .342,.461,.778,2.063,.821],
+  [.911, 2.161,1,    .532,.655,.802,0, .342,.461,.785,2.048,.819],
+  [.897, 2.098,1,    .532,.655,.812,0, .342,.461,.791,2.033,.814],
+  [.855, 2.038,1,    .532,.655,.821,0, .342,.461,.797,2.018,.808],
 ]
 const rearRoute=(b:Car)=>rearDie.filter((_,j)=>b.fine||
   !(b.mid?[5,9,17,20,23]:[3,5,8,9,11,15,17,18,20,22,23]).includes(j))
@@ -62,7 +65,7 @@ export function tailWindow(b:Car,s:number){
 }
 
 // Fold the bumper end against the flank from the actual wing dies. In
-// profile the diagonal crease in the collector becomes a thin swage
+// profile the collector fold becomes a straight swage
 // before it dies into the wheel arch. The last roll is tucked inboard.
 const saturate=(x:number)=>Math.max(0,Math.min(1,x))
 function flank(b:Car,f:Frame,z:number,y:number){
@@ -97,7 +100,7 @@ function tailPress(b:Car,f:Frame){
     const root=(y:number):V=>[s*inside,y,-back]
     const pan=x<=.254
     const cheek=x>=.264&&x<.905
-    const rim=.194+l+.024*saturate((x-.68)/.19)
+    const rim=.201+l+.023*u
     const outside=Math.min(1,Math.max(0,(x-.765)/.14))
     const edge=.024-.015*outside
     const tray=pan?z-2.387:.021
@@ -106,7 +109,7 @@ function tailPress(b:Car,f:Frame){
     const floor=pan?z-2.386:.046+.044*(1-outside)
     const vent=x>=.281&&x<=.824
     const screen=vent?floor:pan?floor:.027
-    const well=cheek?.025+.019*(1-outside):.008
+    const well=cheek?.038+.007*(1-outside):.008
     const metal=pan?z-2.412:edge
     const seal=.007-.003*outside
     const lamp=x>=.254&&x<=.892
@@ -135,7 +138,7 @@ function tailPress(b:Car,f:Frame){
         const point=rows[i],y=point[1]
         const under=.028*saturate((.283-y)/.035)
         const fold=.016*saturate((y-h+.025)/.025)
-        const feature=.005*saturate(1-Math.abs(y-.548)/.082)
+        const feature=.005*saturate(1-Math.abs(y-.556)/.052)
         const lift=.006*saturate((y-.426)/.31)
         const wing=flank(b,f,point[2],y)
         const target=z<2.1?wing-.014:wing+.012+lift+feature-under-fold
@@ -199,7 +202,7 @@ function tailPress(b:Car,f:Frame){
   }
 }
 
-// Both lamps share a die with the outer wing and the lower air box.
+// Both lamps key to a ruled die with the outer wing and the lower air box.
 // The guide itself is on the surveyed plane. Its return bends into a
 // 55 mm deep pocket, cut into the pressing rather than added onto it.
 // X, Z, plan normal, bottom and top of lens, crown, sill lift,
@@ -208,39 +211,67 @@ type Rail=[number,number,number,number,number,number,number,number,number,number
 const rails:Rail[]=[
   [0,    2.406, 0,1,       .527,.611,.737, 0,   .168, 0,   2.106,.737],
   [.172, 2.405, 0,1,       .542,.617,.735, .001,.171, .15, 2.106,.736],
-  [.211, 2.422, 0,1,       .567,.617,.728, .001,.183, .186,2.105,.735],
-  [.232, 2.431, 0,1,       .542,.624,.725, .001,.19,  .207,2.104,.735],
-  [.273, 2.436, 0,1,       .517,.632,.721, .001,.192, .24, 2.104,.734],
-  [.379, 2.439, .002,1,    .501,.643,.717, .003,.195, .335,2.101,.733],
-  [.506, 2.438, .009,1,    .497,.651,.711, .005,.191, .446,2.097,.732],
-  [.543, 2.437, .013,1,    .496,.652,.709, .006,.169, .478,2.096,.731],
-  [.573, 2.436, .017,1,    .496,.654,.708, .007,.062, .505,2.095,.73],
-  [.602, 2.435, .021,1,    .497,.655,.707, .008,.034, .531,2.094,.73],
-  [.628, 2.434, .026,1,    .498,.656,.706, .009,.039, .554,2.093,.729],
-  [.671, 2.433, .035,.999, .501,.657,.706, .011,.148, .591,2.092,.728],
-  [.739, 2.433, .098,.995, .514,.658,.707, .014,.143, .651,2.088,.726],
-  [.771, 2.428, .224,.974, .523,.658,.708, .016,.056, .679,2.086,.724],
-  [.799, 2.417, .395,.919, .532,.657,.71,  .018,.031, .699,2.083,.723],
-  [.831, 2.396, .608,.794, .546,.655,.711, .021,.026, .72, 2.08, .721],
-  [.858, 2.368, .81,.586,  .561,.652,.713, .024,.026, .741,2.074,.718],
-  [.88,  2.328, .935,.354, .579,.647,.715, .027,.027, .758,2.068,.714],
-  [.895, 2.269, .988,.148, .592,.637,.718, .03, .028, .77, 2.058,.711],
-  [.894, 2.224, .994,-.11, .594,.629,.722, .032,.029, .777,2.051,.707],
-  [.882, 2.165, .969,-.249,.596,.624,.726, .034,.028, .783,2.038,.704],
-  [.863, 2.107, .918,-.397,.597,.623,.731, .035,.027, .783,2.028,.702],
-  [.837, 2.057, .834,-.55, .593,.627,.736, .036,.025, .777,2.013,.701],
-  [.804, 2.027, .565,-.825,.585,.633,.733, .037,.021, .767,1.993,.698],
+  [.211, 2.422, 0,1, .508,.639,.728, .001,.183, .186,2.105,.735],
+  [.232, 2.431, 0,1, .508,.639,.725, .001,.19,  .207,2.104,.735],
+  [.273, 2.436, 0,1, .508,.639,.721, .001,.192, .24, 2.104,.734],
+  [.379, 2.439, .002,1, .508,.639,.717, .003,.195, .335,2.101,.733],
+  [.506, 2.438, .009,1, .508,.639,.711, .005,.191, .446,2.097,.732],
+  [.543, 2.437, .013,1, .508,.639,.709, .006,.169, .478,2.096,.731],
+  [.573, 2.436, .017,1, .508,.639,.708, .007,.062, .505,2.095,.73],
+  [.602, 2.435, .021,1, .508,.639,.707, .008,.034, .531,2.094,.73],
+  [.628, 2.434, .026,1, .508,.639,.706, .009,.039, .554,2.093,.729],
+  [.671, 2.433, .035,.999, .508,.639,.706, .011,.148, .591,2.092,.728],
+  [.739, 2.433, .098,.995, .508,.639,.707, .014,.143, .651,2.088,.726],
+  [.771, 2.428, .224,.974, .508,.639,.708, .016,.056, .679,2.086,.724],
+  [.799, 2.417, .395,.919, .508,.639,.71,  .018,.031, .699,2.083,.723],
+  [.831, 2.396, .608,.794, .508,.639,.711, .021,.026, .72, 2.08, .721],
+  [.858, 2.368, .81,.586, .508,.639,.713, .024,.026, .741,2.074,.718],
+  [.88,  2.328, .935,.354, .508,.639,.715, .027,.027, .758,2.068,.714],
+  [.895, 2.269, .988,.148, .508,.639,.718, .03, .028, .77, 2.058,.711],
+  [.894, 2.224, .994,-.11, .508,.639,.722, .032,.029, .777,2.051,.707],
+  [.882, 2.165, .969,-.249,.508,.639,.726, .034,.028, .783,2.038,.704],
+  [.863, 2.107, .918,-.397,.508,.639,.731, .035,.027, .783,2.028,.702],
+  [.837, 2.057, .834,-.55, .508,.639,.736, .036,.025, .777,2.013,.701],
+  [.804, 2.027, .565,-.825,.508,.639,.733, .037,.021, .767,1.993,.698],
 ]
 
-// Follow the exact cut of the corner as it disappears down the flank.
+// Return the two edges horizontally round the fender.
 // Only the leading turn guide carries the scheduled emission.
 export function wingGuide(b:Car,s:number){
   if(!b.mid)return
-  const arc=[[.764,2.443,.094,.995,.522,.658],[.775,2.436,.327,.945,.526,.658],
+  const arc=[[.764,2.443,.094,.995,.508,.639],[.775,2.436,.327,.945,.508,.639],
     ...rails.slice(14,20)]
-  const rows=arc.map(([x,z,u,v,lo,hi],i)=>{
-    const k=i/(arc.length-1),y=.596+.016*k
-    const h=Math.min(.008,.42*(hi-y),.42*(y-lo))*(1-.42*k*k)
+  // Carry the horizontal blade in a smoked wraparound end cap. The
+  // guide is 18 mm tall but its carrier fills the full 131 mm opening.
+  // Return the cap against the steel rebates, including the outboard
+  // side where the projector plate lies much further inboard.
+  const bed=[...arc.slice(2),[.889,2.201,.987,-.159]]
+  const carrier=bed.map(([x,z,u,v])=>{
+    const p=(h:number,d:number):V=>[s*(x-u*d),h,z-v*d]
+    return [
+      p(.506,.029),p(.514,.01),p(.519,.008),
+      p(.562,.011),p(.578,.006),p(.614,.006),
+      p(.625,.009),p(.632,.011),p(.64,.033),
+    ]
+  })
+  press(b,coal,carrier,s,0,1)
+  press(b,flint,carrier,s,1,2)
+  press(b,orbit,carrier,s,2,4)
+  press(b,cast,carrier,s,4,5)
+  press(b,orbit,carrier,s,5,7)
+  press(b,seal,carrier,s,7,8)
+  for(const i of [0,carrier.length-1]){
+    const [x,z,u,v]=bed[i]
+    const n:V=i?[s*v,0,-u]:[-s*v,0,u]
+    const back=(p:V):V=>[s*(x-.049*u),p[1],z-.049*v]
+    const edge=carrier[i]
+    for(let j=1;j<edge.length;j++){
+      const a=edge[j-1],c=edge[j]
+      sheet(b,seal,a,c,back(c),back(a),n)
+    }
+  }
+  const rows=arc.map(([x,z,u,v],i)=>{
+    const y=.594,h=.009
     const p=(a:number,d:number):V=>[s*(x-u*d),y+h*a,z-v*d]
     const depth=i===arc.length-1?.029:.051
     return [p(-1.31,depth),p(-1,.003),p(-.7,.0007),p(.7,.0007),p(1,.003),p(1.31,depth)]
@@ -314,7 +345,7 @@ function frontPress(b:Car){
     // below sit further back. Fade the step to a straight ruling at
     // both jambs to leave a single continuous face on the painted wing.
     const bottom=a[19][1],height=a[20][1]-bottom
-    const edge=.578+.008*Math.max(0,Math.min(1,(x-.39)/.28))
+    const edge=.578
     const y=Math.max(bottom+.24*height,Math.min(bottom+.66*height,edge))
     const lift=Math.min(aperture,Math.max(0,(z-2.341)/.084))
     const ridge=x>.76?.01:.002
@@ -470,7 +501,7 @@ function cooling(b:Car,s:number){
 // The wake is attached at the bottom of the hatch, above a full-width
 // stone shield. Three vertical diffuser fences bolt to the undertray.
 // Air drawn over the aft transaxle exits below the optical return.
-// The two downward sloping vanes sit deeper than both bumper edges.
+// Level vanes sit deeper than both bumper edges.
 // In the end cells their feet are taken behind the return stringer.
 function returnAir(b:Car,s:number){
   if(!b.mid)return
@@ -495,9 +526,9 @@ function returnAir(b:Car,s:number){
   }
   if(fine){
     for(let j=0;j<11;j++){
-      const x=.327+j*.0381,y=.39+.02*(x-.327)
-      const z=2.376+.014*(x-.327)
-      t.beam(iron,p(x,y-.047,z),p(x+.024,y+.05,z+.004),.053,.006)
+      const x=.327+j*.0381,y=.401
+      const z=2.376+.006*(x-.327)
+      t.beam(iron,p(x,y-.067,z),p(x+.012,y+.068,z+.004),.053,.006)
     }
     pin(b,p(.273,.304,2.394),end(-1),.007,alloy)
   }
@@ -582,11 +613,11 @@ function lids(b:Car){
   // A split seam under the top return lets the pressure lip stow
   // back into the luggage lid. The outer tips tie into the sails.
   const crown=[
-    [0,2.387,.796,.864,.905],[.173,2.384,.794,.863,.904],
-    [.362,2.378,.789,.858,.899],[.526,2.37,.782,.854,.896],
-    [.622,2.353,.779,.85,.893],[.703,2.322,.775,.848,.889],
-    [.757,2.284,.773,.846,.884],[.797,2.221,.774,.844,.876],
-    [.826,2.165,.781,.84,.865],
+    [0,2.387,.799,.865,.905],[.173,2.384,.799,.865,.905],
+    [.362,2.378,.799,.865,.905],[.526,2.37,.799,.865,.905],
+    [.622,2.353,.799,.865,.905],[.703,2.322,.799,.865,.904],
+    [.757,2.284,.799,.865,.899],[.797,2.221,.799,.865,.893],
+    [.826,2.165,.799,.863,.884],
   ].filter((_,i)=>b.fine||!(b.mid?[2]:[1,3,5,7]).includes(i))
   for(const s of sides){
     const lid=crown.map(([x,z,h,v,c])=>{
@@ -607,8 +638,7 @@ function lids(b:Car){
     }
     // Each half of the foil tapers into the same rolled rear stand.
     const foil=crown.slice(0,-1).map(([x,z,h,v])=>{
-      const tap=Math.max(0,Math.min(1,(x-.52)/.281))
-      const root=v-.027-.017*tap,tip=root+.013-.005*tap
+      const root=v-.028,tip=root+.014
       const p=(d:number,y:number):V=>[s*x,y,-z+d]
       return [p(.131,h),p(.017,root-.017),p(-.008,root-.004),
         p(-.014,root),p(-.014,tip-.005),p(-.009,tip),p(.039,tip+.011),
@@ -620,7 +650,7 @@ function lids(b:Car){
       press(b,silver,foil,-s,5,6)
       press(b,b.ink,foil,-s,6)
     }else press(b,cast,foil.map(r=>[r[0],r[3],r[6],r[9]]),-s)
-    if(b.fine)pin(b,[s*.524,.855,-2.285],top,.007)
+    if(b.fine)pin(b,[s*.524,.867,-2.285],top,.007)
   }
   edge(b,[0,.839,-2.404],end(-1),garnet,.462,.012,.038,.005)
 }

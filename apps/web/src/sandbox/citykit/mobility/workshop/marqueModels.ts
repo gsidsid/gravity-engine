@@ -4,6 +4,7 @@ import { canopy, lining } from './marqueCab'
 import { vesperWheels } from './vesperWheels'
 import { vesperLights } from './vesperLights'
 import { roadWheels } from './marqueAxle'
+import { vesperTub } from './vesperTub'
 import { salon } from '../motor/salon'
 import { chassis } from './identity'
 import { mounting } from './marqueShell'
@@ -50,7 +51,8 @@ export function coachbody(car:Car,id:number){
   const b={...car,ink,accent,sill:id===12?.261:car.sill}
   monocoque(b,frame)
   coachPanels(b,id)
-  if(id!==11)salon(b)
+  if(id===10)vesperTub(b)
+  else if(id!==11)salon(b)
   lining(b,id)
   if(id===10)vesperWheels(b)
   else roadWheels(b,id===12)
