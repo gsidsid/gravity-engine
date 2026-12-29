@@ -44,21 +44,22 @@ export function rockCache(
   const wide = across * 3 * LARGEST,
     high = down * 2 * LARGEST
   let texels = o.texels ?? 39000
-  const texture = (label: string, format: GPUTextureFormat, width = LARGEST, height = LARGEST) =>
-    device.createTexture({
-      label, format, size: [width, height],
-      usage: format === 'rgba32float'
-        ? GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-        : GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-    })
-  const tone = texture('Rock tone', 'rgba8unorm-srgb', wide, high)
-  const form = texture('Rock slope', 'rgba8unorm', wide, high)
-  const rawTone = texture('Stone colour', 'rgba8unorm-srgb')
-  const rawForm = texture('Stone height', 'rgba8unorm')
-  const depth = texture('Stone surface', 'depth24plus')
+  const { TEXTURE_BINDING, COPY_SRC, COPY_DST, STORAGE_BINDING, RENDER_ATTACHMENT } = GPUTextureUsage
+  const texture = (
+    label: string, format: GPUTextureFormat, usage: GPUTextureUsageFlags,
+    width = LARGEST, height = LARGEST, viewFormats?: GPUTextureFormat[],
+  ) => device.createTexture({ label, format, size: [width, height], usage, viewFormats })
+  const tone = texture('Rock tone', 'rgba8unorm-srgb', TEXTURE_BINDING | COPY_DST, wide, high)
+  const form = texture('Rock slope', 'rgba8unorm', TEXTURE_BINDING | STORAGE_BINDING, wide, high)
+  const scratchUsage = RENDER_ATTACHMENT | TEXTURE_BINDING
+  const rawTone = texture('Stone colour', 'rgba8unorm-srgb', scratchUsage, LARGEST, LARGEST, ['rgba8unorm'])
+  const rawForm = texture('Stone height', 'rgba8unorm', scratchUsage)
+  const depth = texture('Stone surface', 'depth24plus', RENDER_ATTACHMENT)
   const scratch = [rawTone.createView(), rawForm.createView()]
-  const atlas = [tone.createView(), form.createView()]
   const depthView = depth.createView()
+  // sRGB is a sampled format. Move its encoded bytes through an ordinary
+  // unorm storage view and a compatible copy, without a second gamma pass.
+  const rim = texture('Stone colour rim', 'rgba8unorm', STORAGE_BINDING | COPY_SRC)
 
   // A separate dynamic offset for each side. Queue writes to one shared
   // address would change every previously encoded draw in this submission.
@@ -80,30 +81,43 @@ export function rockCache(
       binding: 1, visibility: GPUShaderStage.VERTEX, texture: { sampleType: 'unfilterable-float' },
     }],
   })
+  const visibility = GPUShaderStage.COMPUTE
   const finishLayout = device.createBindGroupLayout({
-    entries: [uniform, ...[1, 2].map(binding => ({
-      binding, visibility: GPUShaderStage.FRAGMENT, texture: {},
-    }))],
+    entries: [
+      { ...uniform, visibility },
+      { binding: 1, visibility, texture: {} },
+      { binding: 2, visibility, texture: {} },
+      { binding: 3, visibility, storageTexture: { format: 'rgba8unorm' } },
+      { binding: 4, visibility, storageTexture: { format: 'rgba8unorm' } },
+    ],
   })
   const finishGroup = device.createBindGroup({
     layout: finishLayout,
-    entries: [paramsBinding, { binding: 1, resource: scratch[0] }, { binding: 2, resource: scratch[1] }],
+    entries: [
+      paramsBinding,
+      { binding: 1, resource: rawTone.createView({ format: 'rgba8unorm' }) },
+      { binding: 2, resource: scratch[1] },
+      { binding: 3, resource: rim.createView() },
+      { binding: 4, resource: form.createView() },
+    ],
   })
 
   // Wait for complete native pipelines with their real vertex and target
   // formats. This includes backend compilation, without dummy submissions.
-  const build = (descriptor: GPURenderPipelineDescriptor) => {
-    let pipeline: GPURenderPipeline | undefined
+  function waitFor<T>(label: string, pending: Promise<T>) {
+    let pipeline: T | undefined
     let failure: Error | undefined
-    void device.createRenderPipelineAsync(descriptor).then(
+    void pending.then(
       value => { pipeline = value },
-      error => { failure = new Error(descriptor.label + ': ' + String(error)) },
+      error => { failure = new Error(label + ': ' + String(error)) },
     )
     return () => {
       if (failure) throw failure
       return pipeline
     }
   }
+  const build = (descriptor: GPURenderPipelineDescriptor) =>
+    waitFor(descriptor.label ?? 'Stone surface', device.createRenderPipelineAsync(descriptor))
   const vertex: GPUVertexState = {
     module: device.createShaderModule({ label: 'Place stone side', code: placeSide }),
     entryPoint: 'place',
@@ -119,11 +133,10 @@ export function rockCache(
     depthStencil: { format: depth.format, depthWriteEnabled: true, depthCompare: 'less' },
   })
   const finishModule = device.createShaderModule({ label: 'Rock rim and gradient', code: finishSide })
-  const finish = build({
+  const finish = waitFor('Rock atlas', device.createComputePipelineAsync({
     label: 'Rock atlas', layout: device.createPipelineLayout({ bindGroupLayouts: [finishLayout] }),
-    vertex: { module: finishModule, entryPoint: 'screen' },
-    fragment: { module: finishModule, entryPoint: 'finish', targets },
-  })
+    compute: { module: finishModule, entryPoint: 'finish' },
+  }))
   const skins = o.rocks.map(({ make, air }, i) => {
     const source = '#version 450\n' + skin_glsl + constants(make, weather(air, make)) + skin_side(sub(o.seed, i))
     const label = 'Rock skin ' + i
@@ -177,7 +190,7 @@ export function rockCache(
     /** Return this tile's patch table, one RGBA32F row per stone. */
     add(id: number, tile: Tile) {
       if (tiles.has(id)) this.drop(id)
-      const patches = texture('Rock patch addresses', 'rgba32float', 1, Math.max(1, tile.stones.length))
+      const patches = texture('Rock patch addresses', 'rgba32float', TEXTURE_BINDING | COPY_DST, 1, Math.max(1, tile.stones.length))
       const group = device.createBindGroup({
         layout: placeLayout,
         entries: [paramsBinding, { binding: 1, resource: tile.table.createView() }],
@@ -242,12 +255,12 @@ export function rockCache(
         spent += lines * s
         going.line += lines
         if (going.line < s) break
-        const slope = encoder.beginRenderPass({ colorAttachments: atlas.map(view => target(view)) })
+        const slope = encoder.beginComputePass({ label: 'Finish stone side' })
         slope.setPipeline(resolve)
-        slope.setViewport(x, y, s, s, 0, 1)
         slope.setBindGroup(0, finishGroup, [offset])
-        slope.draw(3)
+        slope.dispatchWorkgroups(Math.ceil(s / 8), Math.ceil(s / 8))
         slope.end()
+        encoder.copyTextureToTexture({ texture: rim }, { texture: tone, origin: [x, y] }, [s, s])
         work.drawn(cell)
         going = null
       }
@@ -259,7 +272,7 @@ export function rockCache(
     },
     dispose() {
       for (const id of [...tiles.keys()]) this.drop(id)
-      for (const t of [tone, form, rawTone, rawForm, depth]) t.destroy()
+      for (const t of [tone, form, rawTone, rawForm, depth, rim]) t.destroy()
       params.destroy()
     },
   }

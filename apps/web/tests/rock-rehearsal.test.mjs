@@ -42,16 +42,16 @@ test('a launch bake waits for scenery, shadows, a separate submission and compil
 
 test('native pipeline readiness leaves a partial stone intact and each submitted side uses its own parameters', async t => {
   const flags = {
-    GPUShaderStage: { VERTEX: 1, FRAGMENT: 2 },
+    GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
     GPUBufferUsage: { UNIFORM: 64, COPY_DST: 8 },
-    GPUTextureUsage: { TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16, COPY_DST: 2 },
+    GPUTextureUsage: { TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16, COPY_DST: 2, COPY_SRC: 1, STORAGE_BINDING: 8 },
   }
   for (const [name, values] of Object.entries(flags)) {
     if (name in globalThis) continue
     globalThis[name] = values
     t.after(() => { delete globalThis[name] })
   }
-  const draws = [], writes = [], pipelines = [], releases = [], textures = [], sources = []
+  const draws = [], copies = [], writes = [], pipelines = [], releases = [], textures = [], sources = []
   let submissions = 0
   const device = {
     limits: { minUniformBufferOffsetAlignment: 256 },
@@ -67,8 +67,26 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     createRenderPipelineAsync(o) {
       return new Promise(resolve => pipelines.push({ ...o, ready: () => resolve(o) }))
     },
+    createComputePipelineAsync(o) {
+      assert.equal(o.compute.entryPoint, 'finish')
+      return new Promise(resolve => pipelines.push({ ...o, ready: () => resolve(o) }))
+    },
     createCommandEncoder() {
       return {
+        beginComputePass() {
+          const record = {}
+          return {
+            setPipeline(pipeline) { record.label = pipeline.label },
+            setBindGroup(_group, _resources, [offset]) { record.offset = offset },
+            dispatchWorkgroups(...groups) { record.groups = groups },
+            end() { draws.push(record) },
+          }
+        },
+        copyTextureToTexture(source, target, size) {
+          assert.equal(source.texture.format, 'rgba8unorm')
+          assert.equal(target.texture.format, 'rgba8unorm-srgb')
+          copies.push({ origin: target.origin, size })
+        },
         beginRenderPass(attachment) {
           const record = { attachment }
           return {
@@ -141,7 +159,12 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   assert.ok(cache.frame(visible) > 0)
   const sides = draws.filter(d => d.label === 'Rock atlas')
   assert.ok(sides.length >= 2)
-  assert.ok(sides.every((d, index) => d.offset === index * 256 && d.count === 3))
+  assert.equal(copies.length, sides.length)
+  for (const [index, d] of sides.entries()) {
+    assert.equal(d.offset, index * 256)
+    assert.deepEqual(d.groups.map(n => n * 8), copies[index].size)
+    assert.ok(copies[index].origin.every(n => n >= 0))
+  }
   assert.ok(writes.some(row => row[3] !== 0))
   cache.dispose()
   assert.deepEqual(releases.sort(), [...textures, 'Rock side parameters'].sort())

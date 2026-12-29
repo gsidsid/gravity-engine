@@ -49,17 +49,12 @@ struct Face {
 `
 
 // Expand the rim by the nearest covered texel and differentiate in metres.
-// Both colour attachments retain the material encoding used by rock_patch.
+// Operate only on the completed patch. Keep all other atlas texels untouched.
 export const finishSide = params + /* wgsl */ `
 @group(0) @binding(1) var tone: texture_2d<f32>;
 @group(0) @binding(2) var form: texture_2d<f32>;
-struct Surface {
-  @location(0) tone: vec4f,
-  @location(1) form: vec4f,
-}
-@vertex fn screen(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
-  return vec4f(vec2f(f32(index & 1u), f32(index >> 1u)) * 4. - 1., 0., 1.);
-}
+@group(0) @binding(3) var filled: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(4) var atlas: texture_storage_2d<rgba8unorm, write>;
 fn limit(p: vec2i) -> vec2i {
   return clamp(p, vec2i(0), vec2i(i32(params.cell) - 1));
 }
@@ -74,8 +69,11 @@ fn slope(p: vec2i, d: vec2i, mid: f32, metres: f32) -> f32 {
   let right = select(mid, height(b), b.a > 0.5);
   return (right - left) / (metres * select(1., 2., a.a > 0.5 && b.a > 0.5));
 }
-@fragment fn finish(@builtin(position) at: vec4f) -> Surface {
-  var p = vec2i(at.xy) - params.origin;
+@compute @workgroup_size(8, 8)
+fn finish(@builtin(global_invocation_id) at: vec3u) {
+  if (any(at.xy >= vec2u(u32(params.cell)))) { return; }
+  let pixel = vec2i(at.xy);
+  var p = pixel;
   if (sampleForm(p).a < 0.5) {
     var best = p;
     var least = 99;
@@ -95,6 +93,7 @@ fn slope(p: vec2i, d: vec2i, mid: f32, metres: f32) -> f32 {
   let g = vec2f(slope(p, vec2i(1, 0), h, params.stepM.x),
                 slope(p, vec2i(0, 1), h, params.stepM.y));
   let xy = 0.5 + 0.5 * sign(g) * sqrt(min(abs(g) * 0.5, vec2f(1.)));
-  return Surface(textureLoad(tone, p, 0), vec4f(xy, clamp(0.5 + h / 0.064, 0., 1.), f.b));
+  textureStore(filled, pixel, textureLoad(tone, p, 0));
+  textureStore(atlas, pixel + params.origin, vec4f(xy, clamp(0.5 + h / 0.064, 0., 1.), f.b));
 }
 `
