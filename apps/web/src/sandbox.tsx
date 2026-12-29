@@ -19,6 +19,7 @@ import './sandbox.css'
 import './sandbox/flightdeck/flightdeck.css'
 import {HullEditor} from './sandbox/shipyard'
 import type {Camera,Display} from './sandbox/view/scene'
+import {recoverGraphics} from './sandbox/view/recovery'
 import {cabin} from './sandbox/view/sound'
 import {foresee} from './sandbox/view/crew'
 import {prepareTerrain} from './sandbox/view/reseat'
@@ -542,6 +543,8 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
    let present=true
+   const lifetime=new AbortController()
+   let savedView:ReturnType<Display['checkpoint']>|undefined,initialBand:Band|undefined
    const dial=externalDial(instrument(ball.current!))
    const frameLoads=airframe()
    sound.current=startingSound.current??cabin()
@@ -598,11 +601,16 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        configure(s.setup);edit(s.setup);setTick(s)
        history.replaceState(history.state,'',flightAddress(location.href,s.setup))
      }
-     if(!prior){frameLoads.reset();lastSample=elapsed(s);invalidate();step=0}
+     if(!prior){
+       // A reset accepted while graphics are down supersedes the old flight.
+       savedView=undefined;initialBand=undefined
+       frameLoads.reset();lastSample=elapsed(s);invalidate();step=0
+     }
      if(opening){
        opening=false
        if(firstView!=='ship'){
-         ui.current?.navigate(stops[firstView],true)
+         if(ui.current)ui.current.navigate(stops[firstView],true)
+         else initialBand=firstView
          changeBand(firstView)
        }
      }
@@ -612,7 +620,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
        cancel()
        if(stopped(s)){
          freeze()
-         if(c.planning){ui.current?.navigate(stops.ship);invalidate()}
+         if(c.planning){
+           if(ui.current)ui.current.navigate(stops.ship)
+           else savedView?.route.go(stops.ship)
+           invalidate()
+         }
        }
      }else if(c.program&&prior&&elapsed(s)>elapsed(prior)){
        const next=advanceProgram(c.program,prior,s)
@@ -644,11 +656,13 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     import('./sandbox/view/scene').then(({display,flightEngine})=>{
     if(!present)return
     const screen=canvas.current!
-    const mount=(engine:Awaited<ReturnType<typeof flightEngine>>)=>display(engine,screen,fail,dt=>{
+    const mount=(engine:Awaited<ReturnType<typeof flightEngine>>)=>display(engine,screen,message=>{
+     if(present&&!engine.isDisposed)fail(message)
+    },dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
      if(!sim||!live||restarting.current)return
-     const active=c.active&&!stopped(live)
+     const active=loaded.current&&c.active&&!stopped(live)
      sound.current?.warn(active?sounding(monitor.current()):undefined)
      const jets=active?live.pose.jets:zero,ambient=airAt(live)
      const delivered=active?live.craft.thrust_n/engines(live.setup).mainN:0
@@ -727,42 +741,57 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
     // Rebuild all device-owned tiles and render targets together. Simulation,
     // camera and latched controls stay alive across device replacement.
     let losses=0,lastLoss=-Infinity
+    const failed=(error:unknown)=>{
+      if(!present)return
+      screen.dataset.state='failed'
+      graphicsLost(false)
+      fail(error instanceof Error?error.message:String(error))
+    }
     async function start(recovering=false){
-      screen.dataset.state='loading'
-      const engine=await flightEngine(screen)
+      const open=()=>flightEngine(screen)
+      const engine=recovering?await recoverGraphics(lifetime.signal,open):await open()
       if(!present){engine.dispose();return}
+      screen.dataset.state='loading'
       try{
         const next=ui.current=mount(engine)
+        // Read the current orders and worker tick only after the device is
+        // ready. An in-flight reply may have completed during the outage.
         if(orders.current)next.control(orders.current)
         if(latest.current)next.observe(latest.current)
-        if(recovering){
-          const c=control.current
-          const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
-          if(level!==stops.ship)next.navigate(level,true)
-          graphicsLost(false)
-        }
+        if(savedView)next.resume(savedView)
+        else if(initialBand)next.navigate(stops[initialBand],true)
+        savedView=undefined;initialBand=undefined
+        if(recovering)graphicsLost(false)
         engine._device.lost.then(info=>{
           if(!present||ui.current!==next||info.reason==='destroyed')return
+          savedView=next.checkpoint()
           const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
-          letGo();loaded.current=false;show(false);graphicsLost(true)
+          step=0;letGo();loaded.current=false;show(false);graphicsLost(true)
           if(burning){held.current.add('EngineSwitch');firing()}
           if(aimed)point(true)
           ui.current=null
-          next.dispose()
           screen.dataset.state='lost'
+          next.dispose()
           const now=performance.now()
           if(now-lastLoss>120_000)losses=0
           lastLoss=now
           if(++losses>3)throw Error('Graphics were interrupted several times')
           return start(true)
-        }).catch(e=>{if(present){graphicsLost(false);fail(String(e))}})
-      }catch(e){engine.dispose();throw e}
+        }).catch(failed)
+      }catch(e){
+        const failedView=ui.current
+        ui.current=null
+        if(failedView)failedView.dispose()
+        else engine.dispose()
+        throw e
+      }
     }
-    return start()
+    screen.dataset.state='loading'
+    return start().catch(failed)
     }).catch(e=>{if(present)fail(String(e))})
    }catch(e){fail(String(e))}
    return ()=>{
-    present=false;departure.cancel()
+    present=false;lifetime.abort();departure.cancel()
     document.removeEventListener('fullscreenchange',onFull);document.removeEventListener('visibilitychange',hidden)
     window.removeEventListener('blur',freeze)
     worker.current?.dispose();trials.current?.dispose();ui.current?.dispose();sound.current?.close()
