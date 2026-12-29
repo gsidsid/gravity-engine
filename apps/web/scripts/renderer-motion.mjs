@@ -27,7 +27,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,
+  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
@@ -68,6 +68,8 @@ assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Nu
 // Optional diagnostic. Replay the same waypoint once after a survey
 // replacement. Never use the held poses or synchronous PNGs for timing.
 const handoffs=!!o.handoffs
+const align=!!o['align-phase']
+assert(!align||(!timeGPU&&!realtime&&pixels&&!bank&&!handoffs&&!warm),'Use --align-phase only for fixed visual routes')
 assert(!handoffs||(!realtime&&depth&&!buffered),'Use --handoffs only with fixed picture runs and depth')
 // Entries are [last waypoint on old ground, east, south] from a prior
 // recording. Drawing the old ground while waiting for workers is diagnostic
@@ -81,7 +83,7 @@ const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
 const zoomStops=zoomPlan(o.zoom)
 assert(zoomStops.length<=steps,'Use at least one waypoint per zoom request')
-const settings={bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -92,7 +94,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
-function record({bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
+function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0,zoomLeg
   if(track){
@@ -161,6 +163,7 @@ function record({bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,pr
     // diagnostic envelope scan once behind the initial cover. Its elapsed
     // time stays in startup. Never give its results to the game scheduler.
     if(!started){
+      if(align)window.__flightAnimation=0
       if(!preflight&&sounding?.site&&readers&&Object.values(readers).every(x=>typeof x==='function')){
         const offset=offsetOn(sample.setup.place,sample.craft.state)
         const begin=performance.now()
@@ -221,6 +224,10 @@ function record({bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,pr
     if(track)window.__surveyAt=at
     leg=next?.leg??Math.max(1,at)
     const p=next?.point??path[at]
+    if(align){
+      window.__flightAnimation=p.seconds
+      window.__flightPhase=33+at
+    }
     if(bank){
       window.__flightPhase=34+at
       window.__flightAnimation=22+p.seconds
@@ -273,12 +280,19 @@ function record({bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,pr
     const engine=f.scene.getEngine()
     watch(engine._device)
     if(canvas.dataset.state!=='ready')return frameTimer?.end()
+    // Wait for the actual 32-frame sampling cycle, never reset the renderer's
+    // counter or history. Frame 0 is the stationary lead-in, waypoint 0 next.
+    if(align&&!started&&lumen.count%32){
+      telemetry.phaseWait=(telemetry.phaseWait??0)+1
+      return
+    }
     if(timer&&!telemetry.gpu){
       const t=timer(engine,telemetry.gpu={})
       frameTimer=passTimer?passTimer(t,sections,window,telemetry.gpu):t
     }
     if(profileTimer&&!telemetry.diagnostic)frameTimer=profileTimer(engine,telemetry.diagnostic={})
     const r={}
+    if(align)Object.assign(r,{jitter:[...lumen.jitter],phase:lumen.count%32,film:lumen.filmSubmissions,animation:f.animated})
     frameTimer?.end(r)
     if(bank&&at>=0){
       // Queue the cloud copy before submission. The camera can move again
@@ -523,7 +537,7 @@ async function flight(site,n){
   })
   try{
     const cpu=frameProfile==='cpu'&&await startCpuProfile(page,o.dist,out)
-    const args=JSON.stringify({bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+

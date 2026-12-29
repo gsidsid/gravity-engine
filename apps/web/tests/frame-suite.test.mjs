@@ -6,6 +6,7 @@ import test from 'node:test'
 import { frameCases } from '../scripts/frame-cases.mjs'
 import { measurement, pair, runSuite } from '../scripts/frame-suite.mjs'
 import { zoomPlan } from '../scripts/renderer-webgpu.mjs'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const jobs = frameCases()
 const forest = jobs.find(j => j.id === 'low-forest')
@@ -135,4 +136,25 @@ test('serial jobs retain failures, resume only completed recordings, and refuse 
   assert.equal(saved.results[port.id].cadence.fps, .8)
   writeFileSync(join(fixture, 'sandbox.html'), 'changed')
   await assert.rejects(runSuite({ ...opts, resume: true }, record), /fresh/)
+})
+
+test('visual flight aligns the Halton cycle and catches a wrong sample between two full-size plates', () => {
+  const job = frameCases({ visual: true }).find(j => j.id === forest.id)
+  assert(job.args.includes('--align-phase') && !forest.args.includes('--align-phase'))
+  const d = replay()
+  Object.assign(d.params, { pixels: true, realtime: false, align: true })
+  d.frames = Array.from({ length: job.steps + 2 }, (_, i) => {
+    const { jx, jy } = pathGrid(i)
+    const at = i - 1, sim = d.path[at]?.seconds ?? 0
+    return { ...d.frames[1 + Math.min(3, Math.floor(i / 75))], frame: i, at, sim, animation: sim,
+      phase: i % 32, film: 64 + i, jitter: [jx, jy] }
+  })
+  Object.assign(d.start, { count: 64, film: 64, jitter: d.frames[0].jitter })
+  d.plates = job.args[job.args.indexOf('--plates') + 1].split(',').map(at => ({ at: +at, name: 'waypoint-' + at + '.png' }))
+  assert.equal(measurement(job, d, true).status, 'captured')
+  d.start.count++
+  assert.match(measurement(job, d, true).errors[0], /starting sample/)
+  d.start.count--
+  d.frames[13].jitter = d.frames[14].jitter
+  assert.match(measurement(job, d, true).errors[0], /drift at frame 13/)
 })

@@ -110,7 +110,7 @@ test('timing and picture jobs have separate CLI flags and replay the same reques
   const s = { type: 'string' }, flag = { type: 'boolean' }
   const liveArgs = { width:s, height:s, ms:s, capture:flag, inspect:flag, reload:flag }
   const motionArgs = { width:s, profile:s, speed:s, margin:s, seed:s, steps:s, rate:s, camera:s, zoom:s,
-    noFilm:flag, plates:s, realtime:flag, telemetry:flag }
+    noFilm:flag, 'align-phase':flag, plates:s, realtime:flag, telemetry:flag }
   const pictures = frameCases({ suite: 'full', visual: true })
   const stops = new Set()
   for (const [i, job] of full.entries()) {
@@ -126,14 +126,14 @@ test('timing and picture jobs have separate CLI flags and replay the same reques
       return values
     }
     const { reload, realtime, telemetry, ...timed } = parse(args)
-    const { capture, inspect, noFilm, plates, ...visual } = parse(shots)
+    const { capture, inspect, noFilm, plates, 'align-phase': align, ...visual } = parse(shots)
     assert.deepEqual(timed, visual)
     if (live) {
       assert.ok(reload && capture && inspect)
       assert.equal(Number(timed.height), job.height)
       continue
     }
-    assert.ok(realtime && telemetry && noFilm)
+    assert.ok(realtime && telemetry && noFilm && align)
     const { profile, camera, zoom } = timed
     assert.ok(['default', 'chase'].includes(camera))
     for (const stop of zoomPlan(zoom)) stops.add(stop.name)

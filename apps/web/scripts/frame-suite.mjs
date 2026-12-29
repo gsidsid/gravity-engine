@@ -11,6 +11,7 @@ import { join, relative } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { frameCases, uiCoverage } from './frame-cases.mjs'
 import { cameraProof } from './flight-camera.mjs'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 import { routeRate, zoomEvidence, zoomPlan } from './renderer-webgpu.mjs'
 
 const digest = data => hash('sha256', JSON.stringify(data))
@@ -49,6 +50,16 @@ function motion(job, d, row, visual) {
   row.warnings.push(...Object.keys(row.problems))
   const moving = frames.filter(f => f.at >= 0)
   if (visual) {
+    if (job.args.includes('--align-phase')) {
+      assert(params.align && d.start.count % 32 === 0 && isDeepStrictEqual(d.start.jitter, frames[0]?.jitter),
+        'Wrong starting sample phase')
+      for (const [i, f] of frames.entries()) {
+        const { jx, jy } = pathGrid(i)
+        assert(f.at === i - 1 && f.phase === i % 32 && f.film === d.start.film + i &&
+          f.animation === (i ? f.sim : 0) && isDeepStrictEqual(f.jitter, [jx, jy]), 'Sample drift at frame ' + i)
+      }
+      row.phaseWait = d.phaseWait ?? 0
+    }
     assert(moving.length === path.length && d.plates?.length &&
       d.plates.map(p => p.at).join(',') === job.args[job.args.indexOf('--plates') + 1] &&
       d.plates.every(p => p.name), 'Incomplete picture sequence')
@@ -173,6 +184,7 @@ function print(row) {
     view, row.speedMps != null && row.speedMps.toFixed(1) + ' m/s',
     cadence && cadence.fps?.toFixed(2) + ' submitted FPS, p95 ' + cadence.p95Ms?.toFixed(1) + ' ms',
     row.loading && 'ready ' + row.loading.ready + ' ms', row.reload && 'reload ' + row.reload.ready + ' ms',
+    row.phaseWait != null && 'aligned after ' + row.phaseWait + ' frames',
     host && [host.cpu, host.cores + ' CPUs', (host.memory / 2 ** 30).toFixed(1) + ' GiB', host.platform, host.browser].join(' '),
     baselineCpuPercent != null && 'CPU ' + baselineCpuPercent + '%→' + (flightCpuPercent ?? '?') + '%',
     adapter, gpu?.vendor, gpu?.architecture, gpu?.description,

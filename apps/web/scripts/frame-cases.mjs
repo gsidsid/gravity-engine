@@ -125,7 +125,7 @@ function command(job, visual) {
   // The hold profile is stationary and the CLI requires a positive speed.
   args.push('--profile', profile, '--speed', String(speed || cruise), '--margin', String(margin),
     '--steps', String(steps), '--rate', String(rate), '--seed', String(seed), '--camera', camera, '--zoom', zoom)
-  if (visual) args.push('--noFilm', '--plates', Array.from({ length: 13 }, (_, i) => Math.round(i * steps / 12)).join(','))
+  if (visual) args.push('--align-phase', '--noFilm', '--plates', Array.from({ length: 13 }, (_, i) => Math.round(i * steps / 12)).join(','))
   else args.push('--realtime', '--telemetry')
   return { ...job, script: 'scripts/renderer-motion.mjs', args: [...args, site] }
 }
