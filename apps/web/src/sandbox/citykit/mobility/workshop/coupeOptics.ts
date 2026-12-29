@@ -1,16 +1,14 @@
 import { type Car, alloy, steel, seal, iron } from '../../../urban/fleet/schedule'
-import { type Coating, type V, mul } from '../../../vessel/geometry'
+import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { brake, diode } from '../../../motorpool/shop'
 import { end } from '../heavy/form'
-import { sheet } from '../motor/die'
 import { press } from '../motor/pressingDie'
 import { flint, fog, orbit } from './marqueShell'
 import { garnet, nickel } from './shop'
 import { coupeLamps } from './coupePlan'
 
 const red=metal.glass(0x451e1c),gold=metal.glass(0x845029)
-type Rim=[x:number,y:number][]
 
 // The tail moulding has one optical datum across the rear and around
 // the corner. Each channel follows a common draw, including the emitter,
@@ -49,13 +47,20 @@ function returnLight(b:Car,q:number){
     at(hi-.011,.006),at(hi-.004,.007),at(hi,.015),at(hi-.002,.108),
   ])
   const panel=(m:Coating,a:number,c:number)=>press(b,m,rows,-q,a,c)
-  panel(b.ink,0,2)
-  panel(seal,2,3)
-  panel(iron,3,4)
-  panel(red,4,5)
-  panel(iron,5,6)
-  panel(seal,6,7)
-  panel(b.ink,7,9)
+  if(mid){
+    panel(b.ink,0,2)
+    panel(seal,2,3)
+    panel(iron,3,4)
+    panel(red,4,5)
+    panel(iron,5,6)
+    panel(seal,6,7)
+    panel(b.ink,7,9)
+  }else{
+    const stock=rows.map(a=>[a[0],a[2],a[4],a[5],a[7],a[9]])
+    press(b,b.ink,stock,-q,0,1)
+    press(b,red,stock,-q,1,4)
+    press(b,b.ink,stock,-q,4,5)
+  }
   for(const i of [0,rows.length-1]){
     const v=rows[i],out:V=i?[0,0,1]:[-q,0,0]
     // The lip folds back against the lens. Close the wings separately
@@ -70,8 +75,13 @@ function returnLight(b:Car,q:number){
       return [at(y-r*1.22,.029),at(y-r,.0028),at(y-r*.82,0),
         at(y+r*.82,0),at(y+r,.0028),at(y+r*1.22,.029)]
     })
-    press(b,m,track,-q,0,2)
-    press(b,m,track,-q,3,5)
+    if(fine){
+      press(b,m,track,-q,0,2)
+      press(b,m,track,-q,3,5)
+    }else{
+      press(b,m,track.map(a=>[a[0],a[2]]),-q)
+      press(b,m,track.map(a=>[a[3],a[5]]),-q)
+    }
     // Register one optical chart per light pipe. Resetting U on each
     // bend facet would duplicate twelve diode sectors on every chord,
     // including the seal at the ends. The lens and its normal instead
@@ -111,60 +121,107 @@ function returnLight(b:Car,q:number){
   }
 }
 
-// The nose has two separate projectors under the running light.
+// A deep projector well below a continuous daytime guide. The circuit
+// breaks only at the boundary between the white light and the turn lens.
+// In the corner the guide dives into the outer wing above the brake duct.
 export function optics(b:Car,s:number,q:number){
   if(s<0)return returnLight(b,q)
-  const {t,fine,mid}=b
-  const axis=end(s), at=(x:number,y:number,z:number):V=>[q*x,y,s*z]
-  const d=coupeLamps[2]
-  const outline:Rim=[[.173,.591],[.349,.525],[.421,.509],[.65,.508],[.754,.531],
-    [.836,.586],[.816,.629],[.757,.663],[.491,.644],[.207,.613]]
-  const x=.548,y=.579
-  const row=(k:number,z:number,corner:number)=>
-    outline.map(([u,v])=>at(x+k*(u-x),y+k*(v-y),z-corner*u*u))
-  const skin=(a:V[],c:V[],m:Coating,inside=false,flat=false)=>{
-    for(let i=0;i<a.length;i++){
-      const j=(i+1)%a.length
-      const normal:V=[q*(a[j][1]-a[i][1]),q*(a[i][0]-a[j][0]),0]
-      sheet(b,m,a[i],a[j],c[j],c[i],flat?axis[0]:inside?mul(normal,-1):normal)
-    }
+  const {t,fine,mid}=b,d=coupeLamps[2]
+  const cut=(x:number,z:number,a:number,lo:number,hi:number,h:number,w:number)=>{
+    const l=Math.sin(a),k=Math.cos(a)
+    return {lo,hi,h,w,out:[q*l,0,k] as V,at:(v:number,u:number):V=>[q*(x-l*u),v,z-k*u]}
   }
-  let last=row(1.251,2.051,.108)
-  const step=(k:number,z:number,corner:number,m:Coating,inside=false,flat=false)=>{
-    const next=row(k,z,corner)
-    skin(last,next,m,inside,flat)
-    last=next
+  const cuts=[
+    cut(.153,d,0,.575,.617,.594,.002),
+    cut(.241,d,0,.55,.622,.592,.006),
+    cut(.363,d,0,.524,.631,.589,.01),
+    cut(.47,d,0,.511,.639,.59,.012),
+    cut(.552,d,0,.507,.645,.594,.012),
+    cut(.656,d,0,.513,.654,.602,.012),
+    cut(.679,d,0,.516,.656,.605,.0115),
+    cut(.739,d,0,.534,.665,.614,.011),
+  ]
+  const sweep=fine?12:mid?6:4
+  for(let i=1;i<=sweep;i++){
+    const u=i/sweep,a=u*Math.PI*.5
+    cuts.push(cut(.739+.129*Math.sin(a),d-.129*(1-Math.cos(a)),a,
+      .534+.061*u,.665+.014*u,.614+.027*u,.011-.003*u))
   }
-  if(mid)step(1.21,2.161,.051,b.ink)
-  step(1.12,2.191,.017,b.ink)
-  if(fine)step(1.093,2.201,.009,flint)
-  step(1.008,2.202,.006,seal,false,true)
-  step(.971,2.193,.002,steel,true)
-  if(mid)step(.932,2.169,0,iron,true)
-  t.face(last,orbit,axis[0])
+  cuts.push(cut(.868,2.028,Math.PI*.5,.617,.683,.65,.006),
+    cut(.868,1.987,Math.PI*.5,.636,.684,.658,.004),
+    cut(.867,1.963,Math.PI*.5,.638,.686,.665,.002))
+  const profile=cuts.map(({at,lo,hi})=>[
+    at(lo+.004,.13),at(lo-.003,.027),at(lo+.004,.009),
+    at(lo+.012,.007),at(lo+.02,.037),at(hi-.016,.037),
+    at(hi-.009,.006),at(hi-.004,.007),at(hi+.002,.025),at(hi-.009,.122),
+  ])
+  const band=(m:Coating,a:number,c:number)=>press(b,m,profile,q,a,c)
+  if(mid){
+    band(b.ink,0,2)
+    band(seal,2,3)
+    band(flint,3,4)
+    band(orbit,4,5)
+    band(iron,5,6)
+    band(seal,6,7)
+    band(b.ink,7,9)
+  }else{
+    const stock=profile.map(a=>[a[0],a[2],a[4],a[5],a[7],a[9]])
+    press(b,b.ink,stock,q,0,1)
+    press(b,orbit,stock,q,1,4)
+    press(b,b.ink,stock,q,4,5)
+  }
+  for(const i of [0,profile.length-1]){
+    const v=profile[i],out:V=i?[0,0,-1]:[-q,0,0]
+    for(const [a,r,c] of [[0,1,9],[1,4,9],[4,5,9],[5,8,9],[5,6,7],[5,7,8],[1,2,3],[1,3,4]])
+      t.face([v[a],v[r],v[c]],seal,out)
+  }
 
-  const segment=(a:number,h:number,c:number,k:number,w:number,turn=false)=>{
-    const rim=[[a,h-w],[c,k-w],[c,k+w],[a,h+w]]
-    const face=rim.map(([u,v])=>at(u,v,d))
-    const base=rim.map(([u,v])=>at(u,v,mid?2.156:2.171))
-    b.rig.skin(turn?0xffac29:0xdbf5ff,face,axis[0],turn?9:diode)
-    skin(base,face,turn?gold:fog)
+  const guide=(start:number,stop:number,turn:boolean)=>{
+    const rows=cuts.slice(start,stop+1).map(({at,h,w})=>[
+      at(h-w*1.05,.041),at(h-w,.005),at(h-w*.81,0),
+      at(h+w*.81,0),at(h+w,.005),at(h+w*1.05,.041),
+    ])
+    const m=turn?gold:fog,uv=t.content().uv
+    if(fine){
+      press(b,m,rows,q,0,2)
+      press(b,m,rows,q,3,5)
+    }else{
+      press(b,m,rows.map(a=>[a[0],a[2]]),q)
+      press(b,m,rows.map(a=>[a[3],a[5]]),q)
+    }
+    const dist=[0]
+    for(let j=1;j<rows.length;j++){
+      const v=rows[j-1][2],p=rows[j][2]
+      dist.push(dist[j-1]+Math.hypot(v[0]-p[0],v[1]-p[1],v[2]-p[2]))
+    }
+    for(let j=1;j<rows.length;j++){
+      const v=rows[j-1],p=rows[j],first=uv.length
+      b.rig.skin(turn?0xffb041:0xe1f4ff,[v[2],p[2],p[3],v[3]],cuts[start+j-1].out,turn?9:diode)
+      for(let k=0;k<4;k++){
+        const u=first+2*k,i=j-(k===0||k===3?1:0)
+        uv[u]=.018+.192*dist[i]/dist.at(-1)!
+        const out=cuts[start+i].out
+        for(let l=0;l<3;l++)t.norm[1.5*u+l]=out[l]
+      }
+    }
+    t.face(rows[0],m,[-q,0,0])
+    t.face(rows.at(-1)!,m,turn?[0,0,-1]:[q,0,0])
   }
-  segment(.303,.589,.702,.605,.0125)
-  segment(.73,.611,.779,.604,.013,true)
-  segment(.398,.557,.477,.55,.008)
+  guide(1,5,false)
+  guide(6,cuts.length-2,true)
   if(!mid)return
-  for(const x of [.536,.614,.685]){
-    const y=x>.66?.56:.551
-    const r=x>.66?.022:.027
-    const o=at(x,y,2.171),n=fine?16:10
-    t.turn(iron,o,[[-.023,0],[-.023,r],[.016,r],[.018,r*.789],[.018,0]],n,axis)
-    t.turn(alloy,o,[[.014,.953*r],[.022,.954*r],[.024,.844*r],[.022,.787*r]],n,axis)
-    t.pipe(fog,at(x,y,2.185),at(x,y,2.199),.773*r,n,.563*r)
-    if(fine)t.pipe(orbit,at(x,y,2.197),at(x,y,2.201),.317*r,11,.185*r)
+  const trim=cuts.slice(2,-2).map(({at,hi})=>[at(hi-.016,.02),at(hi-.009,.005),at(hi-.006,.007)])
+  press(b,nickel,trim,q)
+  const axis=end(1)
+  for(const x of [.48,.552,.624]){
+    const y=.548+(x-.552)*.035,v:V=[q*x,y,2.167],n=fine?14:8
+    t.turn(iron,v,[[-.014,0],[-.014,.027],[.018,.027],[.02,.021],[.02,0]],n,axis)
+    t.turn(alloy,v,[[.016,.026],[.022,.026],[.024,.022],[.018,.019]],n,axis)
+    t.turn(fog,v,[[.017,.021],[.023,.019],[.03,.012],[.032,0]],n,axis)
+    if(fine)t.pipe(orbit,[q*x,y,2.196],[q*x,y,2.201],.0084,9,.0048)
   }
-  if(fine)for(let i=0;i<6;i++){
-    const x=.508+.036*i
-    t.beam(steel,at(x,.619,2.164),at(x+.021,.628,2.184),.003,.007)
+  if(fine)for(let i=0;i<8;i++){
+    const x=.433+.033*i
+    t.beam(steel,[q*x,.61,2.166],[q*(x+.014),.62,2.176],.0028,.0047)
   }
 }

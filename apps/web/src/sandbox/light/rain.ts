@@ -1,3 +1,4 @@
+import { wetFinish } from '../citykit/roadlights/streetReturn'
 import { cityWeatherShader } from '../citykit/glazing/rainShadow'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
@@ -654,7 +655,7 @@ void main(){
       bool built=all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
       float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
       float pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness);
-      if(pool>0.){
+${wetFinish}      if(pool>0.){
         // Wind keeps open water from being a perfect mirror.
         vec2 w=at.xz*3.1+fall.w*vec2(.9,.5);
         float near=1.-smoothstep(.02,.12,px);
@@ -671,7 +672,7 @@ void main(){
           }
           film+=.016*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
         }
-        N=normalize(normalize(mix(n,flat_,pool))*turn);
+        N=normalize(mix(N,flat_*turn,pool));
         rough=mix(rough,film,pool);
         albedo*=mix(1.,.62,pool);
       }
