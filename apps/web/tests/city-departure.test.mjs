@@ -47,7 +47,7 @@ function rig(t) {
     mesh.setIndices([0,1,2, 2,3,0])
     mesh.material = new StandardMaterial(name, scene)
     if (warm) warmPortMaterial(mesh.material)
-    mesh.material.getEffect = () => shader
+    Object.defineProperty(mesh.subMeshes[0], 'effect', { value: shader, writable: true })
     mesh.material.needAlphaBlendingForMesh = () => name === 'City • letter lights'
     mesh.metadata = metadata
     mesh.isVisible = false
@@ -58,7 +58,7 @@ function rig(t) {
       assert.deepEqual(scissor, [0,0,1,1])
       assert.equal(part.indexCount, 3)
       assert.equal(mesh.isVisible || mesh.isEnabled(), false)
-      if (shader.defines.includes('THIN_INSTANCES')) {
+      if (part.effect.defines.includes('THIN_INSTANCES')) {
         assert(mesh._thinInstanceDataStorage.matrixBuffer)
         assert.equal(mesh.forcedInstanceCount, 1)
       }
@@ -137,6 +137,25 @@ test('a failed draw restores state and does not count as a successful first use'
   mesh.render = draw
   frame()
   assert.deepEqual(draws, [['Port • lift craft', false]])
+})
+
+test('a missing pass effect never borrows the last bind and a replacement is counted once', t => {
+  const { create, draws, frame } = rig(t)
+  const stale = effect(), ready = effect()
+  const mesh = create('New shell name', null)
+  mesh.material.getEffect = () => stale
+  frame()
+  assert.equal(draws.length, 0)
+  mesh.material.getEffect = () => undefined
+  const part = mesh.subMeshes[0], draw = mesh.render
+  part.effect = stale
+  mesh.render = (...args) => {
+    part.effect = ready
+    draw(...args)
+  }
+  frame()
+  frame()
+  assert.deepEqual(draws, [['New shell name', false]])
 })
 
 test('publishing once preserves every ray texel, including moving and late city placements', t => {

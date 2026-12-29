@@ -1,6 +1,13 @@
 // node tests/gpu-surfaces.test.mjs --gpu
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase.js'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import '@babylonjs/core/Meshes/thinInstanceMesh.js'
+import { Scene } from '@babylonjs/core/scene.js'
 import { selectSurfaceOutputs, surfaceMaterial, surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { splice, surfaceShader } from '../src/sandbox/light/splice.ts'
 import { withGPU } from './gpu-fixture.mjs'
@@ -31,6 +38,42 @@ test('the active effect keeps its own phase across compilation, view and plugin 
   assert.equal(surfaceOrder({ ...cut, effect: null }), phases[4])
   assert.equal(surfaceOrder(authored('solid')()), phases[0])
   assert.equal(surfaceOrder(authored('cutout')()), phases[1])
+})
+
+test('Babylon reports both instanced plugin variants and cache hits before any material bind', async t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  t.after(() => { scene.dispose(); engine.dispose() })
+  class Finish extends MaterialPluginBase {
+    constructor(material) { super(material, 'Finish', 131, { CITY_OPAQUE: false }, true, true) }
+    prepareDefines(defines, _, mesh) { defines.CITY_OPAQUE = mesh.metadata.opaque }
+  }
+  const material = new StandardMaterial('port finish', scene)
+  new Finish(material)
+  const observed = []
+  surfaceMaterial(material, part => {
+    observed.push(part)
+    return part.materialDefines.CITY_OPAQUE ? 'solid' : 'cutout'
+  })
+  function prepare(opaque) {
+    const mesh = new Mesh('block', scene)
+    mesh.material = material
+    mesh.metadata = { opaque }
+    mesh.setVerticesData('position', [-1,-1,0, 1,-1,0, 0,1,0])
+    mesh.setIndices([0,1,2])
+    mesh.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
+    const part = mesh.subMeshes[0]
+    material.isReadyForSubMesh(mesh, part, true)
+    return part
+  }
+  const first = prepare(true), fading = prepare(false), cached = prepare(true)
+  assert.equal(observed.length, 3)
+  assert.equal(observed[2], cached)
+  assert.equal(cached.effect, first.effect)
+  assert.notEqual(fading.effect, first.effect)
+  assert.ok(cached.materialDefines.THIN_INSTANCES)
+  assert.ok(!material.getEffect())
+  assert.ok(surfaceOrder(cached) < surfaceOrder(fading))
+  await Promise.all([first, fading].map(part => part.effect.whenCompiledAsync()))
 })
 
 test('clears, restored views and resized targets select the actual layout for each draw', () => {

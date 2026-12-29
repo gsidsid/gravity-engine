@@ -26,7 +26,9 @@ export function portOpening(scene: Scene, engine: WebGPUEngine) {
       if (!paint || !finishes.has(paint) || !mesh.subMeshes?.length || mesh.isDisposed()) continue
       for (const part of mesh.subMeshes) {
         if (part.indexCount < 3) continue
-        const effect = part.effect ?? paint.getEffect()
+        // A push material's getEffect() reports its last bind, possibly a
+        // different submesh, view or instancing variant. Rehearse this pass.
+        const effect = part.effect
         const program = effect?.getPipelineContext()
         if (!effect || !program || opened.has(program)) continue
         if (!effect.isReady()) continue
@@ -53,7 +55,10 @@ export function portOpening(scene: Scene, engine: WebGPUEngine) {
             // Supplying the mesh as its own replacement draws a disabled
             // mesh without touching visibility, transforms or its parents.
             mesh.render(part, blended, mesh)
-            opened.add(program)
+            // Readiness may have installed a replacement during render().
+            const active = part.effect
+            const drawn = active?.isReady() && active.getPipelineContext()
+            if (drawn) opened.add(drawn)
           } finally {
             part.indexCount = count
             mesh.forcedInstanceCount = forced
