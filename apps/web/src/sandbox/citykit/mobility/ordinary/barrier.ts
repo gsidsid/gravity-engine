@@ -1,6 +1,7 @@
 import { roll } from '../abrasion/places'
 import { mill as rework } from '../abrasion/pressing'
-import { type Shop, amber, boot, edge, mill, tape, zinc } from './steel'
+import { type Shop, boot, edge, mill, zinc } from './steel'
+import { toe, railJoints, reflector } from './throat'
 
 import { bearer, lap } from './carrierway'
 export { median } from './carrierway'
@@ -104,10 +105,11 @@ function screen(a:Shop) {
 // The toe begins at the same 12.38 m offset as the road surface.
 // The 1.34 m handrail meets the original lift and ramp end ferrules.
 export function shoulder(a:Shop){
-  const {p,mid,fine,ice,dry,press,t,side,die}=a
+  const {p,mid,ice,dry,press}=a
   const heel=dry?.299:ice?.401:.368
   const steel=ice?p.frame:dry?mill:zinc
-  press([12.38,0],[[12.38,.119,p.frame],[12.421,.16,p.rib],
+  if(mid)toe(a,heel)
+  else press([12.38,0],[[12.38,.119,p.frame],[12.421,.16,p.rib],
     [12.421,heel-.062,p.rib],[12.483,heel,p.flank],[13.04,heel,p.frame]])
   press([12.65,1.34],[[13.04,1.34,steel],[13.04,1.214,p.rib],
     [12.99,1.164,mill],[12.648,1.164,mill],[12.614,1.198,steel],
@@ -120,11 +122,9 @@ export function shoulder(a:Shop){
     for(const x of [-16,-8,0,8,16])bearer(a,x)
     for(const x of [-15.143,-7.143,7.143,15.143])lap(a,x)
   }
-  if(mid)for(const x of [-9,9]){
-    die(boot,x,.654,12.455,1.394,.238,.089,.047)
-    die(ice?amber:tape,x,.656,12.436,1.189,.102,.039,.023)
-    t.box(zinc,side(x,1.238,12.608),[1.451,.056,.032])
-    if(fine)for(const d of [-1,1])a.bolt(x+d*.63,.641,12.455,.018)
+  if(mid){
+    railJoints(a)
+    for(const x of [-9,9])reflector(a,x)
   }
   return heel
 }

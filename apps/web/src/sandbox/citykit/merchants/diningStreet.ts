@@ -10,6 +10,9 @@ import { streetWindows } from './diningJoinery'
 import { lightfall,welcome } from './diningLightfall'
 import { settle } from './diningSeams'
 import { portrait } from './diningPortrait'
+import { estateIndex } from '../../urban/estates/ledger'
+import { brothLine } from './coleBack'
+import { mealRail, packingBench, cage } from './coleWindow'
 import { dresser, waitingRail } from './diningVeneer'
 import { plenum, stations, waitingBench } from './diningStations'
 import {
@@ -79,13 +82,17 @@ export function roomDrawing(b:Bench,p:DiningRoom){
   indoors(b.g,()=>{
     welcome(b,s*p.door,1.966,scheme===0?tea:scheme===2?elm:ice?steel:flax,dry?brass:steel)
     portrait(b,p)
-    const first=b.t.pos.length/3
-    kitchen(b,s*p.galley,scheme,height,2.506,p.word)
-    lightfall(b,first,s*p.galley,2.062,.646,1.062)
-    if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
-    const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
-    stations(b,lo,end,s,scheme,p.index)
-    plenum(b,start+p.sign,end,s,scheme)
+    const cole=p.word==='CORNER'&&s===-1&&p.index===estateIndex(127)
+    if(cole)brothLine(b,p)
+    else{
+      const first=b.t.pos.length/3
+      kitchen(b,s*p.galley,scheme,height,2.506,p.word)
+      lightfall(b,first,s*p.galley,2.062,.646,1.062)
+      if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
+      const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
+      stations(b,lo,end,s,scheme,p.index)
+      plenum(b,start+p.sign,end,s,scheme)
+    }
     const seats=p.seats
     for(const [j,q] of seats.entries()){
       const u=s*q.x,fit=cover(p,j),seed=p.index*7+j
@@ -97,12 +104,14 @@ export function roomDrawing(b:Bench,p:DiningRoom){
         waitingRail(b,u,q.w-.119,d,p.sash)
       }else if(fit==='rail'){
         const count=q.w>2.748?3:q.w>1.631?2:1
-        bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0,seed)
+        if(cole)mealRail(b,u,q.w-.173,d,count,j>0)
+        else bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0,seed)
       }else if(fit==='settle')settle(b,u,q.w-.119,d,scheme,seed,p.sash)
       else table(b,u,q.w-.117,d-.553,scheme,seed,fit==='booth')
       if(lit){
         lightfall(b,start,u,high,lamp,scheme===1?.984:.817)
-        pendant(b,u,high,lamp,height,scheme)
+        if(cole)cage(b,u,high,lamp,j===0)
+        else pendant(b,u,high,lamp,height,scheme)
       }
     }
     if(end-p.outer>5.667){
@@ -111,6 +120,7 @@ export function roomDrawing(b:Bench,p:DiningRoom){
       const last=p.panes[p.bays-1]
       if(seats[seats.length-1].x!==last.x){
         const x=s*last.x
+        if(cole)return packingBench(b,x,d,last.width)
         box(rust,x,.464,d-.454,last.width-.256,.914,.622)
         box(chalk,x,.924,d-.411,last.width-.197,.093,.724)
         box(coal,x,1.122,d-.416,.476,.319,.381)
