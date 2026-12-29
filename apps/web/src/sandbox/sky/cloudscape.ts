@@ -1,4 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { gpu } from '../../gpu/device.ts'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -10,117 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { region, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
 
-// Noise that repeats without a seam, drawn once by the graphics processor.
-const noise = `
-precision highp float;precision highp int;
-varying vec2 vUV;
-uniform float slice,kind;
-uvec3 mixed(uvec3 v){
-  v=v*1664525u+1013904223u;
-  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;
-  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;
-}
-vec3 chance(vec3 c,float n){return vec3(mixed(uvec3(mod(c,n))+uvec3(uint(n)*7u,3u,11u))>>8u)/16777216.;}
-// One at the middle of a cell, zero half way to the next.
-float cells(vec3 p,float n){
-  p*=n;vec3 c=floor(p),f=p-c;float near=9.;
-  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec3 o=vec3(x,y,z),d=o+chance(c+o,n)-f;near=min(near,dot(d,d));
-  }
-  return 1.-min(1.,sqrt(near));
-}
-float slope(vec3 c,vec3 f,vec3 o,float n){return dot(chance(c+o,n)*2.-1.,f-o);}
-float waves(vec3 p,float n){
-  p*=n;vec3 c=floor(p),f=p-c,u=f*f*f*(f*(f*6.-15.)+10.);vec2 k=vec2(0.,1.);
-  return mix(mix(mix(slope(c,f,k.xxx,n),slope(c,f,k.yxx,n),u.x),mix(slope(c,f,k.xyx,n),slope(c,f,k.yyx,n),u.x),u.y),
-             mix(mix(slope(c,f,k.xxy,n),slope(c,f,k.yxy,n),u.x),mix(slope(c,f,k.xyy,n),slope(c,f,k.yyy,n),u.x),u.y),u.z);
-}
-float puffs(vec3 p,float n){return .6*cells(p,n)+.27*cells(p+.31,n*2.)+.13*cells(p+.67,n*4.);}
-float swirl(vec3 p,float n){
-  float s=0.,a=.55;
-  for(int i=0;i<4;i++){s+=a*waves(p+.17*float(i),n);n*=2.;a*=.5;}
-  return clamp(.5+.72*s,0.,1.);
-}
-void main(){
-  vec3 p=vec3(vUV,slice);
-  if(kind<.5){
-    // Rounded heads on a turbulent body, then two finer sets of heads.
-    float body=swirl(p,4.),head=puffs(p,4.);
-    gl_FragColor=vec4(clamp(.62*head+.62*body-.02,0.,1.),puffs(p+.2,9.),puffs(p+.4,20.),swirl(p+.6,8.));
-  }else if(kind<1.5){
-    gl_FragColor=vec4(puffs(p,5.),swirl(p,6.),puffs(p+.5,12.),1.);
-  }else{
-    p.z=.37;
-    // Where clouds stand: clusters, wide clearings, tall ones, single heads.
-    vec3 bend=vec3(swirl(p+.1,5.),swirl(p+.7,5.),0.)*.09;
-    gl_FragColor=vec4(puffs(p+bend,9.),swirl(p,3.),cells(p+bend+.21,6.),puffs(p+bend*.4+.5,23.));
-  }
-}`
-
-/** The three textures that every cloud is made of. */
-export type Cloudscape = { base: BaseTexture; fine: BaseTexture; map: BaseTexture; ready: boolean }
-
-export function createCloudscape(scene: Scene): Cloudscape {
-  const engine = gpu(scene.getEngine())
-  const quad = new EffectRenderer(engine)
-  const wrapper = new EffectWrapper({
-    engine,
-    name: 'cloud noise',
-    fragmentShader: noise,
-    uniformNames: ['slice', 'kind'],
-    samplerNames: [],
-    useShaderStore: false,
-  })
-  const target = (size: number, depth: number) =>
-    engine.createRenderTargetTexture(depth ? { width: size, height: size, depth } : size, {
-      generateDepthBuffer: false,
-      // Rebinding a layer resolves the previous one. Allocate the pyramid
-      // now, but build it only after every slice of the volume is drawn.
-      createMipMaps: true,
-      generateMipMaps: false,
-      type: Constants.TEXTURETYPE_UNSIGNED_BYTE,
-      format: Constants.TEXTUREFORMAT_RGBA,
-      samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
-      label: 'clouds',
-    })
-  const targets: [RenderTargetWrapper, number][] = [
-    [target(128, 128), 128],
-    [target(64, 64), 64],
-    [target(512, 0), 0],
-  ]
-  const [base, fine, map] = targets.map(([t]) => {
-    const texture = new BaseTexture(scene, t.texture)
-    texture.wrapU = texture.wrapV = texture.wrapR = Constants.TEXTURE_WRAP_ADDRESSMODE
-    return texture
-  })
-  const made: Cloudscape = { base, fine, map, ready: false }
-  wrapper.effect.executeWhenCompiled(() => {
-    const bound = engine._currentRenderTarget, layout = engine._mrtAttachments
-    quad.saveStates()
-    targets.forEach(([t, depth], kind) => {
-      for (let i = 0; i < Math.max(1, depth); i++) {
-        engine.bindFramebuffer(t, 0, undefined, undefined, true, 0, i)
-        quad.setViewport()
-        quad.applyEffectWrapper(wrapper)
-        wrapper.effect.setFloat('slice', depth ? (i + 0.5) / depth : 0)
-        wrapper.effect.setFloat('kind', kind)
-        quad.draw()
-      }
-      t.texture!.generateMipMaps = true
-      engine.unBindFramebuffer(t)
-    })
-    quad.restoreStates()
-    if (bound) {
-      engine.bindFramebuffer(bound)
-      if (bound.isMulti) engine.bindAttachments(layout)
-    } else engine.restoreDefaultFramebuffer()
-    quad.dispose()
-    wrapper.dispose()
-    scene.resetCachedMaterial()
-    made.ready = true
-  })
-  return made
-}
+export { createCloudscape, type Cloudscape } from './noise.ts'
 
 export const cloudUniforms = [
   'cloudBody',

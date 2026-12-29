@@ -1,4 +1,5 @@
 import { Scene } from '@babylonjs/core/scene.js'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture.js'
