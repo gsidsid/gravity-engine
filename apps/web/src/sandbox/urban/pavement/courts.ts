@@ -105,6 +105,7 @@ function court(
   use: number,
   phase: number,
   theme: PortTheme,
+  seed: number,
 ) {
   const cutX = u / 28,
     cutZ = v / 17
@@ -232,7 +233,7 @@ function court(
   }
   const openings = thresholdsAt(d, p, lots, dx, dz)
   const start = g.g.pos.length / 3
-  kerb(g, d, p, dx, dz, u, link, phase, openings)
+  kerb(g, d, p, dx, dz, u, link, phase, openings, street, seed)
   const last = g.g.pos.length / 3
   if (theme === 'ice' && last > start) {
     // The de-icing cable wraps the entire 129 mm casting. Both steep
@@ -338,6 +339,7 @@ export function paving(
         use,
         !!(seed & 8) === hand * side > 0 ? 1 : 0,
         theme,
+        seed,
       )
   }
 }
