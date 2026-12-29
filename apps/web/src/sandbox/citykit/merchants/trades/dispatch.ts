@@ -1,3 +1,4 @@
+import { consignment, mailer, packing } from './airfreightPress'
 import { transfer } from './wicketTransfer'
 import { scale } from './wicketReader'
 import { pool, taskLamp } from './watchTask'
@@ -107,10 +108,11 @@ function sorting(b:Rig,x:number){
   box(milk,u-.097,1.899,.807,.252,.026,.008)
   box(ember,u+.192,1.859,.808,.056,.032,.009)
   const large=p.scheme===1?-1:1
-  parcel(b,x+.998*large,plane,.443,.739,.461,.398,dry?hide:kraft)
-  parcel(b,x-.997*large,plane,.439,.533,.282,.348,ice?linen:flax)
+  const [incoming,outgoing]=packing(p)
+  consignment(b,incoming,x+.998*large,plane,.443,1)
+  consignment(b,outgoing,x-.997*large,plane,.439,.747)
+  mailer(b,u,plane,.459)
   if(fine){
-    parcel(b,u,plane,.459,.391,.212,.255,kraft)
     for(const s of pair){
       box(steel,x+s*1.37,.621,.611,.248,.104,.116)
       bolt(x+s*1.298,.772,.7725,.012)
@@ -402,7 +404,7 @@ function intake(b:Rig,x:number,w:number,bank:boolean,bags:boolean,washBay:boolea
     box(steel,u,h+.039,z,.978,.087,.452,.014)
     box(seal,u,h+.098,z,.886,.042,.393)
     if(bags)luggage(b,u,h+.119,z,.556,.496,ice?oil:dry?hide:marine)
-    else parcel(b,u,h+.119,z,.588,.271,.326,ice?linen:dry?canvas:kraft)
+    else consignment(b,packing(p)[2],u,h+.119,z,.793)
     plate(glass,u,h+.048,z+.231,.261,.072,.016,.006)
     box(pearl,u+.022,h+.053,z+.239,.109,.014,.007)
   }
