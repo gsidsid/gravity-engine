@@ -111,6 +111,10 @@ function* cases(suite) {
   yield motion('orbit-dune', 'dune', { profile: 'orbit', speed: orbital, zoom: 'ship,orbit,farOrbit,orbit,ship' })
   yield motion('return-marsh', 'marsh', { profile: 'return', zoom: 'ship' })
   yield motion('climb-alpine', 'alpine', { profile: 'climb', camera: 'default', speed: cruise })
+  // The storm in the fast forest control hides the canopy when the
+  // camera enters the cloud deck. Hold a clear intermediate view too.
+  yield motion('canopy-light', '?start=air&at=' + coordinates('forest') + ',100&heading=205&time=12:45&weather=0',
+    { speed: cruise, zoom: 'ship,overlook,distant,overlook,close,ship', steps: 360 })
 }
 
 // Pixel readbacks change the cadence. Keep the same route and case id,

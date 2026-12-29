@@ -82,6 +82,7 @@ export function zoomPlan(spec) {
   if (spec === undefined) return []
   const byName = {
     cockpit: stops.cockpit, close: lenses.close, ship: stops.ship,
+    overlook: (stops.ship + stops.distant) / 2,
     distant: stops.distant, orbit: stops.orbit, farOrbit: lenses.farOrbit,
   }
   const names = spec.split(',')

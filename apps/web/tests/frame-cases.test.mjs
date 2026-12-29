@@ -145,7 +145,16 @@ test('timing and picture jobs have separate CLI flags and replay the same reques
     else assert.equal(speed, job.speed)
     assert.ok(plates.split(',').every(index => path[index]))
   }
-  assert.deepEqual(stops, new Set(['cockpit', 'ship', 'close', 'distant', 'orbit', 'farOrbit']))
+  assert.deepEqual(stops, new Set(['cockpit', 'ship', 'close', 'overlook', 'distant', 'orbit', 'farOrbit']))
   assert.deepEqual(new Set(motion.map(j => j.profile)),
     new Set(['contour', 'sweep', 'hold', 'climb', 'cloud', 'return', 'entry', 'orbit']))
+})
+
+test('clear forest inspects both directions through the midrange', () => {
+  const job = motion.find(j => j.id === 'canopy-light')
+  const { setup } = launch(job)
+  assert.equal(setup.weather, 0)
+  const [ship, mid, far, returning] = zoomPlan(job.zoom)
+  assert.ok(ship.level < mid.level && mid.level < far.level)
+  assert.equal(mid.level, returning.level)
 })
