@@ -19,6 +19,7 @@ import {cpuBusy,cpuMeter,machine,observeCanvas,readCanvas,routeCpu,routeRate,ren
 import { coverSamples } from './flight-cover.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
+import { installGeometryAudit } from './geometry-audit.mjs'
 import { flightCapture } from './flight-capture.mjs'
 import { exposure, saveStrips } from './flight-exposure.mjs'
 import { compareDepth, depthSummary } from './flight-depth.mjs'
@@ -29,13 +30,14 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
+  geometry:{type:'boolean'},bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const dpr=+(o.dpr??1),timeGPU=!!(o.gpu||o.passes)
 const frameProfile=o['profile-frame']
 const tileCounts=!!o['tile-counts']
+assert(!o.geometry||(o.telemetry&&!o.strict&&!timeGPU&&!frameProfile),'Run --geometry separately with --telemetry')
 assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
 assert(frameProfile===undefined||(['cpu','gpu'].includes(frameProfile)&&!timeGPU&&!o.strict),
   'Run --profile-frame cpu or gpu separately from --gpu, --passes and --strict')
@@ -88,7 +90,7 @@ const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
 const zoomStops=zoomPlan(o.zoom)
 assert(zoomStops.length<=steps,'Use at least one waypoint per zoom request')
-const settings={align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={geometry:o.geometry,align,bank,cameraMode,zoomStops,handoffs,track,dpr,timeGPU,frameProfile,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -99,7 +101,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
-function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
+function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0,zoomLeg
   if(track){
@@ -282,6 +284,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     if(telemetry.done||finished)return
     const {canvas,planetScene:scene,lumen,focus,low,elev,camera}=f
     const engine=f.scene.getEngine()
+    const geometrySample=geometry?.(f)
     watch(engine._device)
     if(canvas.dataset.state!=='ready')return frameTimer?.end()
     // Wait for the actual 32-frame sampling cycle, never reset the renderer's
@@ -296,6 +299,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     }
     if(profileTimer&&!telemetry.diagnostic)frameTimer=profileTimer(engine,telemetry.diagnostic={})
     const r={}
+    if(geometrySample)r.geometry=geometrySample
     if(pixels&&!realtime&&f.sample.setup.mission!=='rings')r.planet=f.lens.center.asArray()
     if(align)Object.assign(r,{jitter:[...lumen.jitter],phase:lumen.count%32,film:lumen.filmSubmissions,animation:f.animated})
     frameTimer?.end(r)
@@ -531,7 +535,7 @@ async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
   const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
-    (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')
+    (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')+(o.geometry?'-geometry':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
@@ -548,7 +552,7 @@ async function flight(site,n){
   try{
     const cpu=frameProfile==='cpu'&&await startCpuProfile(page,o.dist,out)
     const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
-    const hooks=(bank?',opacity:'+cloudSample.toString():'')+
+    const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
@@ -631,6 +635,12 @@ async function flight(site,n){
     if(report.plates.length!==new Set(plates).size)errors.push('Missing requested waypoints')
     if (frames.at(-1)?.at !== path.length-1 || (!realtime && frames.filter(f=>f.at>=0&&!f.hold&&f.handoff!=='after').length !== path.length))
       errors.push('Flight ended before covering the complete route')
+    if(o.geometry){
+      const samples=frames.filter(f=>f.geometry).length
+      report.diagnostic={mode:'geometry',instrumented:true,samples,
+        scope:'Babylon indexed main mesh draws, top 40. Areas from local vertices before shader deformation, without occlusion.'}
+      if(!samples)errors.push('No indexed main mesh draws captured')
+    }
     if(o.passes){
       if(!report.gpu?.supported)errors.push('GPU timing unavailable')
       else if(!report.gpu.boundaries)errors.push('No pass markers observed. Build the fixture with --passes.')
