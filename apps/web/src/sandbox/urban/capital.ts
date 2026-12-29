@@ -17,7 +17,8 @@ import { windowGlass } from '../citykit/fitout/windowPlan'
 import { passageGlass } from '../citykit/glazing/passageCase'
 import { diningGlass } from '../citykit/merchants/diningPlan'
 import { salesFloor } from '../citykit/garages/salesPlan'
-import { driveReady } from '../citykit/access/routes'
+import { accessLots, driveReady } from '../citykit/access/routes'
+import { setback } from './pavement/survey'
 import { goodsDraw } from '../citykit/courtyards/goodsDraw'
 import { mailDraw } from '../citykit/courtyards/postDraw'
 import {command} from './admiralty/mount'
@@ -88,6 +89,9 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const project=projectorDraw(streets,theme,plazas.sites)
   const frontage=streetPlan(city)
   const {wards,houses,walks}=city
+  // Each paving job already uses this survey. Cache just the inner sill
+  // distance for local weather, only on occupied Frost terraces.
+  const sills=theme==='ice'?new WeakMap<Ward,number>():undefined
   const terminal=city.gate&&command(root,city.gate,theme,streets)
   const berths=docks(streets,city.basins,theme,archived?.docks)
   const sectors=districts()
@@ -325,7 +329,17 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(previous[i]===2)horizonBase.set(i,false)
         const a=eye.x-x,b=eye.z-z,c=ward[6],s=ward[7],use=ward[10]
         const distance=r2<2400**2?Math.hypot(Math.max(0,Math.abs(a*c-b*s)-u),Math.max(0,Math.abs(a*s+b*c)-v), Math.max(0,eye.y-y,y-d-eye.y)):Math.sqrt(r2)
-        if (distance<132) column.canopy.pavement(distance,x,y,z,c,s,u,v)
+        if (distance<132) {
+          let street=0
+          if(sills&&use>=4&&use<12&&distance<124&&eye.y>=y-4&&eye.y<=y+112){
+            street=sills.get(ward)??0
+            if(!street){
+              street=setback(accessLots(city,ward)).street
+              sills.set(ward,street)
+            }
+          }
+          column.canopy.pavement(distance,x,y,z,c,s,u,v,street)
+        }
         deck(i,use,distance,eye)
         if(use>=4&&distance<530&&eye.y>=y-48){
           const seats=streetLife.visit(i,eye)
