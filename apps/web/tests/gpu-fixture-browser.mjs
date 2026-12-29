@@ -29,11 +29,16 @@ export async function open({ flight, width, height }) {
   canvas.width = width
   canvas.height = height
   const engine = await startGPU(canvas, { flight })
+  return attach({ canvas, engine })
+}
+
+/** Give a production scene the fixture's validation scope and teardown. */
+export function attach({ canvas, engine, scene }) {
   const device = getDevice(engine)
   const failures = []
   device.addEventListener('uncapturederror', event => failures.push(event.error.message))
   device.pushErrorScope('validation')
-  const scene = new Scene(engine)
+  scene ??= new Scene(engine)
   const quad = new EffectRenderer(engine)
 
   async function read(source, { x = 0, y = 0, z = 0, width, height, level = 0 } = {}) {

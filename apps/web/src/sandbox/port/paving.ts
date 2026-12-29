@@ -2,8 +2,7 @@ import { webOf } from '../light/web'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { pipelineOf } from '../light/pipeline'
 import type { Flux } from './irradiance'
-import { PortFinish } from './finish'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { PortFinish, portMaterial } from './finish'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
@@ -464,7 +463,7 @@ export function* paving(scene: Scene, root: TransformNode, flux: Flux) {
   diffuse.name = 'Apron • runway, threshold and cradle'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 8
-  const surface = new StandardMaterial('Apron • reinforced pavement', scene)
+  const surface = portMaterial('Apron • reinforced pavement', scene)
   new PortFinish(surface, 'deck', flux)
   surface.diffuseTexture = diffuse
   new InkPaint(surface, scene, marking)

@@ -1,10 +1,9 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { InkPaint, Marking } from '../light/marks'
-import { PortFinish } from '../port/finish'
+import { PortFinish, portMaterial } from '../port/finish'
 import { pressing } from '../berths/pressing'
 import { Shoulder } from '../berths/shoulder'
 import type { SurfacePrint } from '../port/mount'
@@ -499,7 +498,7 @@ export const copperSheet: SurfacePrint = function* (scene, root, flux) {
   diffuse.name = 'Copper • blast paint and lane markings'
   diffuse.wrapU = diffuse.wrapV = Texture.CLAMP_ADDRESSMODE
   diffuse.anisotropicFilteringLevel = 12
-  const stone = new StandardMaterial('Copper • pressure tiles', scene)
+  const stone = portMaterial('Copper • pressure tiles', scene)
   new Shoulder(stone)
   new PortFinish(stone, 'deck', flux)
   stone.diffuseTexture = diffuse

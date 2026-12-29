@@ -3,6 +3,8 @@ import { bend, curve } from '../land/curve'
 import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
+import { Glazing } from '../light/glass'
+import { TerminalMaterial } from '../renderer/terminal'
 import { substances } from '../light/substance'
 import { portDefinitions, portSurface, portVertex } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
@@ -28,7 +30,7 @@ import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { halls, storage } from './layout'
 
 // Object-space lighting keeps the reflection capture and camera-relative
@@ -303,6 +305,15 @@ const lockLight = String.raw`
     }
   }
 `
+
+// Babylon chooses the uniform layout before plugins attach. Select GLSL
+// source here for the flight compiler, leaving other materials on native WGSL.
+export function portMaterial(name: string, scene: Scene, terminal = false) {
+  const Surface = terminal ? TerminalMaterial : StandardMaterial
+  const material = new Surface(name, scene, true)
+  if (terminal) new Glazing(material)
+  return material
+}
 
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux

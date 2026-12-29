@@ -57,7 +57,8 @@ class Kind {
     Object.assign(data, { positions, normals, indices })
     data.applyToMesh(mesh)
     mesh.setVerticesBuffer(new VertexBuffer(scene.getEngine(), wearPart, 'wearPart', { stride: 4 }))
-    const material = new PBRMaterial(`hull ${id}`, scene)
+    // Only the hull needs the local compiler for Wear's GLSL injections.
+    const material = new PBRMaterial(`hull ${id}`, scene, true)
     material.metallic = 0.12
     material.roughness = 0.48
     material.albedoColor = Color3.White()

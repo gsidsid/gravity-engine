@@ -11,7 +11,8 @@ let includes
 function babylonModules() {
   if (includes) return includes
   const modules = new Set()
-  const sources = ['src/sandbox/**/*.ts', 'src/gpu/**/*.ts', 'tests/gpu-fixture-browser.mjs']
+  const sources = ['src/sandbox/**/*.ts', 'src/gpu/**/*.ts', 'src/fleet/**/*.ts',
+    'src/presentation/babylon.ts', 'tests/*-browser.mjs']
   for (const path of globSync(sources, { cwd: root })) {
     const source = readFileSync(root + path, 'utf8')
     for (const [, name] of source.matchAll(/['"](@babylonjs\/core\/[\w./-]+)['"]/g)) modules.add(name)
@@ -28,9 +29,9 @@ export function withGPU(run, input, options) {
   return withGPUPage(page => page.evaluate(run, input), options)
 }
 
-/** Reuse a device across a sequence of related shader probes. */
+/** Reuse a device across shader probes, or let a multi-engine probe own its devices. */
 export async function withGPUPage(run, {
-  flight = true, width = 256, height = 256, timeout = 120000, executablePath,
+  flight = true, width = 256, height = 256, timeout = 120000, executablePath, autoOpen = true,
 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
   const server = await createServer({
@@ -58,12 +59,12 @@ export async function withGPUPage(run, {
     }))
     const start = async () => {
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/__gpu_fixture.html')
-      await page.evaluate(async options => {
+      if (autoOpen) await page.evaluate(async options => {
         const { open } = await import('/tests/gpu-fixture-browser.mjs')
         window.fixture = await open(options)
       }, { flight, width, height })
       const result = await run(page)
-      await page.evaluate(() => window.fixture.finish())
+      if (autoOpen) await page.evaluate(() => window.fixture.finish())
       if (errors.length) throw Error(errors.join('\n'))
       return result
     }

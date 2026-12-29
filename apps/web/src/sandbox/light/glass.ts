@@ -1,6 +1,5 @@
 import type { Material } from '@babylonjs/core/Materials/material'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import { RegisterMaterialPlugin } from '@babylonjs/core/Materials/materialPluginManager'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -78,7 +77,7 @@ const instanceSeed = (x: number, y: number, z: number) => {
 const glazed = 'Terminal • shell and glazing'
 
 /** Gives a port material the sun, the weather and the size of its windows. */
-class Glazing extends MaterialPluginBase {
+export class Glazing extends MaterialPluginBase {
   constructor(material: Material) {
     super(material, 'Glazing', 130, { PANES: false, PROFILE_PANES: false }, true, true)
   }
@@ -122,6 +121,3 @@ class Glazing extends MaterialPluginBase {
     }
   }
 }
-RegisterMaterialPlugin('Glazing', (material) =>
-  material.name === glazed && pipelineOf(material.getScene()) ? new Glazing(material) : null,
-)

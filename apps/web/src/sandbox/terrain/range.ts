@@ -1,8 +1,7 @@
 import type { Scene } from '@babylonjs/core/scene'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { PortFinish } from '../port/finish'
+import { PortFinish, portMaterial } from '../port/finish'
 import type { Flux } from '../port/irradiance'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -110,7 +109,7 @@ export function range(scene: Scene, root: TransformNode, flux: Flux) {
   earth.setVerticesData('color', colors)
   earth.setIndices(tri)
   earth.setVerticesData('uv', uv)
-  const ground = new StandardMaterial('Range • iron-rich soil', scene)
+  const ground = portMaterial('Range • iron-rich soil', scene)
   const basalt = scatterBasalt()
   const mask = occlusion(basalt.anchors)
   const contacts = RawTexture.CreateRGBATexture(mask.pixels, mask.n, mask.n, scene, true, false)

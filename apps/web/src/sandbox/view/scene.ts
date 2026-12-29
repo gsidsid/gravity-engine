@@ -13,7 +13,6 @@ import {drawable} from './reveal'
 import {flightSharpness,look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { device, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
@@ -114,9 +113,6 @@ function grid(scene:Scene){
 }
 const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
 export async function flightEngine(canvas: HTMLCanvasElement) {
- // Surface plugins generate procedural material variants with the bundled
- // compiler. The resulting pipeline modules are all WGSL.
- StandardMaterial.ForceGLSL=true
  return startGPU(canvas,{flight:true})
 }
 

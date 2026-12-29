@@ -2,7 +2,6 @@
 //   cargo run --release -p gravity-universe --features physical --example skirmish -- DIRECTORY
 //   node scripts/fleet.mjs DIRECTORY
 import { startGPU } from '../../src/gpu/device.ts'
-import { PBRBaseMaterial } from '@babylonjs/core/Materials/PBR/pbrBaseMaterial.js'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -24,9 +23,6 @@ import type { Body } from '../../src/fleet/bodies'
 
 const canvas = document.querySelector('canvas')!
 const engine = await startGPU(canvas, { flight: true })
-// The fleet's wear plugin contributes GLSL to Babylon's PBR source.
-// Use the same local WebGPU shader translator as the flight materials.
-PBRBaseMaterial.ForceGLSL = true
 engine._device.addEventListener('uncapturederror', event => console.error(event.error.message))
 void engine._device.lost.then(info => {
   if (info.reason !== 'destroyed') console.error('Fleet WebGPU device lost', info.message)
