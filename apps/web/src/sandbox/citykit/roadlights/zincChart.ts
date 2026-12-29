@@ -45,13 +45,22 @@ export function zincChart(g:Works,theme:PortTheme,tower:boolean,first:number,fla
         let end=i+4
         while(end<b&&same(c,end+k))end+=2
         const sides=(end-i)/2-1
-        if(sides>=6&&sides<=10&&metal(id)&&same(r,end-1-k)&&raw(i,end,id)){
+        if(sides>=6&&(sides<=10||sides===16)&&metal(id)&&same(r,end-1-k)&&raw(i,end,id)){
           const x=p[3*c],y=p[3*c+1],z=p[3*c+2]
           const top=Math.abs(norm[3*c+1])>.97
           if((top||Math.abs(norm[3*c+2])>.97)&&piece(y,Math.abs(z))>=0){
             const v=top?2:1
             const radius=Math.hypot(p[3*r]-x,p[3*r+v]-p[3*c+v])
-            if(radius>=.011&&radius<.081){
+            // The large Copper separator flange has a machined land
+            // between the six pins and the inner elastomer seal. Its
+            // disk is a cabinet face. Only the six pins are fasteners.
+            if(tower&&!top&&theme==='badlands'&&(sides===9||sides===16)&&
+              Math.abs(radius-.221)<.00002&&Math.abs(Math.abs(x)-.149)<.0001){
+              for(let j=i;j<end;j++){
+                f[4*j]=datum+.32*(p[3*j+1]-y)/radius
+                f[4*j+1]=p[3*j]-64
+              }
+            }else if(sides<=10&&radius>=.011&&radius<.081){
               const id=datum+(top?7:sides===6?5:6)
               for(let j=i;j<end;j++){
                 f[4*j]=id+.32*(p[3*j+v]-p[3*c+v])/radius
