@@ -11,6 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { pipelineOf } from '../light/pipeline'
 import { airflowGLSL, airUniforms, type Airflow, type Triple } from './airflow'
 import { water, type Ground } from './ground'
+import { prepareIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
 import type { Flame } from './puffs'
@@ -384,6 +385,7 @@ export function createLayer(scene: Scene) {
   // Over the ground and its halos, under flames, sparks and smoke.
   mesh.alphaIndex = 1e6
   mesh.setEnabled(false)
+  prepareIgnition(mesh, material)
   const bound = material.onBindObservable.add(() => {
     if (cloud) material.getEffect()?._bindTexture('cloud', cloud.texture!)
   })

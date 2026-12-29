@@ -7,6 +7,7 @@ import { softEdge } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import { registerReveal } from '../vessel/reveal'
 import type { V } from '../vessel/geometry'
+import { prepareIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
 import { expand, type Engine } from './nozzle'
@@ -298,6 +299,7 @@ export function createExhaust(
   // The vertices are placed by the shader.
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)
+  prepareIgnition(mesh, material)
   const box = new Vector4(), gas = new Vector4(), air = new Vector4(), command = new Vector3()
   let frame = 0
   return {
