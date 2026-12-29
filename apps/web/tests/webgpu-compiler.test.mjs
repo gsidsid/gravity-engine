@@ -1,7 +1,7 @@
 // node tests/webgpu-compiler.test.mjs --gpu
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MaterialCompiler } from '../src/gpu/shader.ts'
+import { MaterialCompiler, prepareMaterials } from '../src/gpu/shader.ts'
 import { withGPUPage } from './gpu-fixture.mjs'
 
 function setup(t) {
@@ -69,6 +69,23 @@ test('startup failure rejects early requests before any shader can be sent', asy
   await assert.rejects(compiler.ready, /WASM missing/)
   await assert.rejects(early, /WASM missing/)
   assert.equal(worker.stopped, true)
+})
+
+test('a startup device loss preserves the driver reason and terminates the worker once', async t => {
+  const original = globalThis.Worker
+  let dispose, terminations = 0
+  globalThis.Worker = class { terminate() { terminations++ } }
+  t.after(() => {
+    if (original === undefined) delete globalThis.Worker
+    else globalThis.Worker = original
+  })
+  const loss = Promise.withResolvers()
+  const engine = { _device: { lost: loss.promise }, onDisposeObservable: { addOnce(fn) { dispose = fn } } }
+  const pending = prepareMaterials(engine)
+  loss.resolve({ reason: 'unknown', message: 'GPU process exited' })
+  await assert.rejects(pending, /WebGPU device lost .*unknown.*GPU process exited/)
+  dispose()
+  assert.equal(terminations, 1)
 })
 
 if (process.argv.includes('--gpu'))

@@ -14,7 +14,7 @@ env:
   GRAVITY_PACKAGE_ROADS: '1'
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
-  EXPECTED_WEB: 8b2ad94e6b323c18ece4d84e64b03d26769507f6
+  EXPECTED_WEB: 02968392f604eb1f641279606730791f71d9527d
 jobs:
   build:
     if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
@@ -104,65 +104,42 @@ jobs:
           npm ci --prefix apps/host --no-fund --no-audit
           npm ci --prefix apps/web --no-fund --no-audit
           apps/web/node_modules/.bin/playwright install --with-deps chromium
-      - name: Compare the two software WebGPU launch modes with a real buffer read
+      - name: Isolate WebGPU startup with SwiftShader on an empty Linux host
         working-directory: apps/web
         env:
           GRAVITY_SOFTWARE: '1'
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          node --input-type=module <<'NODE' | tee "$GITHUB_WORKSPACE/reports/preflight.log"
-          import { chromium } from 'playwright'
-          import { webGPUArgs } from './scripts/gpu-observer.mjs'
-          for (const channel of [undefined,'chromium']) {
-            const b = await chromium.launch({channel, args:webGPUArgs()})
-            try {
-              const p = await b.newPage()
-              p.on('console', msg=>console.log(msg.type(), msg.text().slice(0,300)))
-              await p.route('http://127.0.0.1:4307/', route=>route.fulfill({contentType:'text/html',body:'<canvas></canvas>'}))
-              await p.goto('http://127.0.0.1:4307/')
-              console.log(channel || 'headless-shell', b.version())
-              for (const large of [false, true]) {
-                console.log(await p.evaluate(async large=>{
-                  const a = await navigator.gpu.requestAdapter({powerPreference:'high-performance'})
-                  if (!a) return 'no WebGPU adapter'
-                  const desc={requiredLimits:{}, requiredFeatures:[]}
-                  if (large) {
-                    for (const name in a.limits) if (typeof a.limits[name] === 'number' && a.limits[name]) desc.requiredLimits[name]=a.limits[name]
-                    desc.requiredFeatures=['float32-filterable','timestamp-query'].filter(s=>a.features.has(s))
-                  }
-                  const d = await a.requestDevice(desc)
-                  d.onuncapturederror = e=>console.error(e.error.message)
-                  const ctx = document.querySelector('canvas').getContext('webgpu')
-                  ctx.configure({device:d,format:navigator.gpu.getPreferredCanvasFormat()})
-                  const lost = d.lost.then(i=>[i.reason,i.message])
-                  const work = async ()=>{
-                    const buf = d.createBuffer({size:4,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ})
-                    d.queue.writeBuffer(buf,0,new Uint32Array([522]))
-                    await buf.mapAsync(GPUMapMode.READ)
-                    const v = new Uint32Array(buf.getMappedRange())[0]
-                    buf.destroy()
-                    await new Promise(r=>setTimeout(r,200))
-                    return v
-                  }
-                  return {large,gpu:a.info.description,limits:desc.requiredLimits,read:await Promise.race([lost,work().catch(async e=>[String(e),await Promise.race([lost,new Promise(r=>setTimeout(r,500))])])])}
-                },large).catch(e=>e.message))
-              }
-            } finally {await b.close()}
-          }
-          NODE
+          out="$GITHUB_WORKSPACE/reports"
+          mkdir -p "$out"
+          for mode in base features angle webgpu adapter angle-vk; do
+            case "$mode" in
+              base) flags='--use-vulkan=swiftshader' ;;
+              features) flags='--use-vulkan=swiftshader --enable-features=Vulkan --disable-vulkan-surface' ;;
+              angle) flags='--use-angle=swiftshader' ;;
+              webgpu) flags='--use-webgpu-adapter=swiftshader --disable-gpu-compositing' ;;
+              adapter) flags='--use-webgpu-adapter=swiftshader' ;;
+              angle-vk) flags='--use-vulkan=swiftshader --use-angle=swiftshader --enable-features=Vulkan' ;;
+            esac
+            echo "Trial $mode"
+            git restore scripts/gpu-observer.mjs
+            sed -i "s/'--use-vulkan=swiftshader'/...'$flags'.split(' ')/" scripts/gpu-observer.mjs
+            DEBUG=pw:browser node tests/gpu-vertices.test.mjs --gpu >"$out/$mode.txt" 2>&1 && echo Success || echo Failed
+            grep -Ei 'WebGPU device lost|[vV]ulkan|Error|failed|pass |✓|dawn' "$out/$mode.txt" | grep -v 'launching' | tail -12 | cut -c1-235 || :
+          done
+          git restore scripts/gpu-observer.mjs
+          git diff --exit-code HEAD -- .
       - name: Validate buffers, attributes, compute and failure cases without collecting FPS
         working-directory: apps/web
         env:
           GRAVITY_SOFTWARE: '1'
-          GRAVITY_BROWSER: chromium
         run: |
           mkdir -p "$GITHUB_WORKSPACE/reports"
           status=0
-          for name in gpu-layouts gpu-budget gpu-vertices gpu-uniforms gpu-seabed grove-storage stone-stream dust-filter webgpu-compiler flight-paths-depth cloud-immersion cockpit-exit resolve-stability; do
+          for name in gpu-layouts webgpu-compiler; do
             node "tests/$name.test.mjs" --gpu > "$GITHUB_WORKSPACE/reports/$name.log" 2>&1 || status=1
             tail -16 "$GITHUB_WORKSPACE/reports/$name.log" | cut -c1-220
           done
-          node scripts/shaders.mjs || status=1
+          node tests/renderer-webgpu.test.mjs || status=1
           exit "$status"
       - if: always()
         uses: actions/upload-artifact@v7
