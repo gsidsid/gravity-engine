@@ -7,7 +7,7 @@ on:
         description: One lane per machine with fixed trial and main revisions
         default: ship
         type: choice
-        options: [ship]
+        options: [ship, native]
 permissions:
   contents: read
 env:
@@ -47,25 +47,26 @@ jobs:
             )
           done
           diff -u .control/changes.txt changes.txt
-      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib planet::solid::tests
-      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib planet::close::tests
-      - run: cargo test --locked -p gravity-worker --features flight,contact,surface --lib rubble_plan_
-      - run: cargo test --locked -p gravity-environment --lib planet::patch
       - name: Check lints against unchanged main
         run: |
           set -eu
           export CARGO_TARGET_DIR="$PWD/target"
           for directory in .control .;do
             ( cd "$directory"
-              cargo clippy --locked --all-features -p gravity-worker -p gravity-environment --all-targets --no-deps --message-format=json -- -D warnings >clippy.jsonl || grep -q '"level":"error"' clippy.jsonl
+              cargo clippy --locked --all-features -p gravity-worker -p gravity-environment --all-targets --no-deps --message-format=json -- -W warnings >clippy.jsonl
               jq -r 'select(.reason=="compiler-message")|.message|select(.level=="error" or .level=="warning")|[.code.code,.message,.spans[0].file_name,.spans[0].text[0].text]|@tsv' clippy.jsonl |sort > diagnostics.txt
               cat diagnostics.txt
             )
           done
-          diff -u .control/diagnostics.txt diagnostics.txt
+          comm -13 .control/diagnostics.txt diagnostics.txt > new.txt
+          cat new.txt
+          test ! -s new.txt
+      - name: Run all environment and surface worker tests, including integrations
+        if: always()
+        run: cargo test --locked --release --no-fail-fast -p gravity-environment -p gravity-worker --features flight,contact,surface
 
   build:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
+    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign == 'ship'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
