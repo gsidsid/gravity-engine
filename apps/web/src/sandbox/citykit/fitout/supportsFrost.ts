@@ -1,4 +1,5 @@
 import type { Bearing } from './supports'
+import { warmer } from './pierThermal'
 import { brass,felt,gun,hands,iron,nickel,porcelain,seal,shell,steel } from './supportsKit.ts'
 
 // The heated dry vestibule has two steel box sections wrapped round an
@@ -22,6 +23,7 @@ export function exchanger(a:Bearing){
     box(porcelain,x,(high+.571)*.5,.164,.328,high-.492,.758)
     box(b.p.rib,k*(w*.5-.375),h-.541,.211,.294,.812,.712)
   }
+  warmer(a,width,high)
   if(!fine)return
   shoe(steel,0,-.071,width+.021,1.304,.614,.808,.086)
   shoe(seal,0,-.063,width-.039,1.21,.778,.917,.091)
