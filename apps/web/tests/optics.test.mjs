@@ -45,6 +45,19 @@ test('responds to sustained missed presents, ignores load spikes and recovers sl
   assert.equal(budget.size.height,1080)
 })
 
+test('long GPU waits cannot indefinitely restart the resolution controller',()=>{
+  for (const cadence of [() => 290, i => i % 11 === 10 ? 260 : 55]) {
+    const budget=frameBudget()
+    for (let i=0;i<64;i++)budget.update(1920,1080,cadence(i),true)
+    assert.deepEqual(budget.size,{width:1280,height:720})
+  }
+  const budget=frameBudget()
+  budget.update(1920,1080,0,true)
+  const initial={...budget.size}
+  for (let i=0;i<32;i++)budget.update(1920,1080,i===29?1300:16.67,true)
+  assert.deepEqual(budget.size,initial)
+})
+
 test('a burst that has recovered before the decision keeps the current detail',()=>{
   const budget=frameBudget()
   const tick=(ms)=>budget.update(1920,1080,ms,true)
