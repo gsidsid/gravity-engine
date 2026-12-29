@@ -1,3 +1,4 @@
+import { compute } from '../../gpu/commands.ts'
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
@@ -69,13 +70,13 @@ function waveUpload(base: AbstractEngine, layers: Band[]) {
     // draw. The base level stays on the CPU for conservative seabed tests.
     for (let i = 0; i < maps.length; i++)
       engine.updateTextureData(maps[i], layers[i].cascade.pixels, 0, 0, tileSize, tileSize)
-    const pass = engine._uploadEncoder.beginComputePass({ label: 'Wind sea mips' })
-    pass.setPipeline(pipeline)
-    for (const { group, width } of levels) {
-      pass.setBindGroup(0, group)
-      pass.dispatchWorkgroups(width, width)
-    }
-    pass.end()
+    compute(engine, 'Wind sea mips', pass => {
+      pass.setPipeline(pipeline)
+      for (const { group, width } of levels) {
+        pass.setBindGroup(0, group)
+        pass.dispatchWorkgroups(width, width)
+      }
+    }, 'upload')
   }
 }
 

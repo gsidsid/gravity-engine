@@ -1,3 +1,4 @@
+import { compute } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
@@ -212,15 +213,14 @@ export class Bloom {
     }
     const { engine } = this
     if (words) engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, words * 4)
-    engine._endCurrentRenderPass()
-    const compute = engine._renderEncoder.beginComputePass({ label: 'Light • bloom and exposure' })
-    compute.setPipeline(this.program)
-    for (const { group, kind, x, y } of passes) {
-      compute.setBindGroup(0, group)
-      const draws = extra.stage === kind ? 1 + extra.times : 1
-      for (let i = 0; i < draws; i++) compute.dispatchWorkgroups(x, y)
-    }
-    compute.end()
+    compute(engine, 'Light • bloom and exposure', pass => {
+      pass.setPipeline(this.program)
+      for (const { group, kind, x, y } of passes) {
+        pass.setBindGroup(0, group)
+        const draws = extra.stage === kind ? 1 + extra.times : 1
+        for (let i = 0; i < draws; i++) pass.dispatchWorkgroups(x, y)
+      }
+    })
     return t.wide[0]
   }
 

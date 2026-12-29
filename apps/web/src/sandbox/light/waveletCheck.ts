@@ -1,3 +1,4 @@
+import { afterDraws } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { lightView } from './dispatch'
@@ -89,7 +90,7 @@ export class WaveletCheck {
         { binding: 4, resource: { buffer: summary } },
       ],
     })
-    const encoder = engine._renderEncoder
+    const encoder = afterDraws(engine)
     encoder.clearBuffer(summary)
     const pass = encoder.beginComputePass({ label: program.label })
     pass.setPipeline(program)

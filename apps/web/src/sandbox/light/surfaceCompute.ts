@@ -1,3 +1,4 @@
+import { compute } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgpuHardwareTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
@@ -149,13 +150,12 @@ export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], s
       slot.data[28 * 4] = from
       slot.data[28 * 4 + 1] = rows
       device.queue.writeBuffer(slot.uniforms, 0, slot.data)
-      engine._endCurrentRenderPass()
-      const pass = engine._renderEncoder.beginComputePass({ label: 'Surfaces • generator' })
-      pass.setPipeline(paint)
-      pass.setBindGroup(0, bindings)
-      pass.dispatchWorkgroups(Math.ceil(size / 16), Math.ceil(rows / 16))
-      if (last) mips(pass, reduce)
-      pass.end()
+      compute(engine, 'Surfaces • generator', pass => {
+        pass.setPipeline(paint)
+        pass.setBindGroup(0, bindings)
+        pass.dispatchWorkgroups(Math.ceil(size / 16), Math.ceil(rows / 16))
+        if (last) mips(pass, reduce)
+      })
     },
     dispose() {
       // The last dispatch may still be waiting for endFrame's submission.

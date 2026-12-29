@@ -1,3 +1,4 @@
+import { afterDraws } from '../../gpu/commands.ts'
 import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
@@ -55,7 +56,7 @@ export function observationProbe(scene: Scene, size: number) {
     if (complete && filter && engine) {
       const cube = complete
       complete = undefined
-      field.mipPasses = filter(cube, engine._renderEncoder)
+      field.mipPasses = filter(cube, afterDraws(engine))
     }
   })
   return { probe, rtt, field }

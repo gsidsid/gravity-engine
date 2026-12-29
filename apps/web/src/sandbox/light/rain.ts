@@ -1,3 +1,4 @@
+import { afterDraws } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
@@ -163,11 +164,11 @@ void main(){
  * Use the render encoder because an independent queue submission would
  * run before this frame's opaque draws. Babylon opens the next pass lazily. */
 export function copyWeather(engine: WebGPUEngine, source: RenderTargetWrapper, target: RenderTargetWrapper, w: number, h: number) {
-  engine._endCurrentRenderPass()
+  const encoder = afterDraws(engine)
   for (let i = 0; i < 3; i++) {
     const from = source.textures![1 + i]._hardwareTexture!.underlyingResource as GPUTexture
     const to = target.textures![i]._hardwareTexture!.underlyingResource as GPUTexture
-    engine._renderEncoder.copyTextureToTexture({ texture: from }, { texture: to }, [w, h, 1])
+    encoder.copyTextureToTexture({ texture: from }, { texture: to }, [w, h, 1])
   }
 }
 

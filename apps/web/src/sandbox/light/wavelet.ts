@@ -1,3 +1,4 @@
+import { compute } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
@@ -190,15 +191,14 @@ export class Wavelet {
     // History must be stored before it becomes a compute input. Each
     // dispatch has its own WebGPU usage scope, so the next can read the
     // preceding dispatch's storage writes without a render pass boundary.
-    engine._endCurrentRenderPass()
-    const pass = engine._renderEncoder.beginComputePass({ label: 'Light • denoise paths' })
-    pass.setPipeline(this.program)
-    for (let i = 0; i < stages.length; i++) {
-      const stride = stages[i]
-      pass.setBindGroup(0, groups[i])
-      pass.dispatchWorkgroups(Math.ceil(history.width / (16 * stride)), Math.ceil(history.height / (8 * stride)), stride * stride)
-    }
-    pass.end()
+    compute(engine, 'Light • denoise paths', pass => {
+      pass.setPipeline(this.program)
+      for (let i = 0; i < stages.length; i++) {
+        const stride = stages[i]
+        pass.setBindGroup(0, groups[i])
+        pass.dispatchWorkgroups(Math.ceil(history.width / (16 * stride)), Math.ceil(history.height / (8 * stride)), stride * stride)
+      }
+    })
     return wave[1]
   }
 

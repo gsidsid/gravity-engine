@@ -1,3 +1,4 @@
+import { submission } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgpuHardwareTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
@@ -22,7 +23,7 @@ export class DispatchSlots<T> {
   private readonly label: string
   private readonly size: number
   private readonly slots: DispatchSlot<T>[] = []
-  private frame = -1
+  private submitted = -1
   private invocation = 0
 
   constructor(engine: WebGPUEngine, label: string, floats: number, count: number) {
@@ -36,8 +37,9 @@ export class DispatchSlots<T> {
   }
 
   next() {
-    if (this.frame !== this.engine.frameId) {
-      this.frame = this.engine.frameId
+    const serial = submission(this.engine)
+    if (this.submitted !== serial) {
+      this.submitted = serial
       this.invocation = 0
     }
     const at = this.invocation++
