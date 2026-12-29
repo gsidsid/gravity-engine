@@ -31,7 +31,7 @@ export function withGPU(run, input, options) {
 
 /** Reuse a device across shader probes, or let a multi-engine probe own its devices. */
 export async function withGPUPage(run, {
-  flight = true, width = 256, height = 256, timeout = 120000, stallMs, executablePath, autoOpen = true,
+  flight = true, width = 256, height = 256, timeout = 120000, stallMs, executablePath, autoOpen = true, plugins = [],
 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
   const fixture = '/__gpu_fixture.html'
@@ -40,7 +40,7 @@ export async function withGPUPage(run, {
     configFile: false, logLevel: 'error',
     // A synthetic navigation response has no loopback address in Chromium.
     // Serve the document from the same socket as Vite's modules and workers.
-    plugins: [{
+    plugins: [...plugins, {
       name: 'gpu-fixture',
       configureServer(server) {
         server.middlewares.use((req, res, next) => {

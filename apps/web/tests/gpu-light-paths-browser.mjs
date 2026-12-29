@@ -42,13 +42,14 @@ async function dense({ device, engine }) {
 
 function visible(mode, x, y, w, h) {
   if (mode === 'empty') return false
+  if (mode === 'mixed') return y >= h * (.46 + .08 * Math.sin(14 * x / w))
   if (mode === 'islands') return (x < 18 && y < 10) || (x >= w - 2 && y >= h - 3) || (x === (w >> 1) && y === (h >> 1))
   if (mode === 'shift') return (x > w - 16 && y < 9) || (x < 4 && y >= h - 5)
   if (mode === 'turn') return x >= w / 2 || (x + 3 * y) % 19 === 0
   return true
 }
 
-function scene(fixture, web, full, secondary) {
+export function scene(fixture, web, full, secondary) {
   const { engine, device, Constants, Matrix } = fixture
   const [w, h] = full.map(n => Math.ceil(n / 2))
   const maps = surfaces(fixture, full)
@@ -81,7 +82,7 @@ function scene(fixture, web, full, secondary) {
   const meta = new Uint8Array(full[0] * full[1] * 4)
   const emission = new Float32Array(meta.length)
   return {
-    render(paths, baseline, mode, frame) {
+    prepare(mode, frame) {
       const view = camera(fixture, web, frame + (secondary ? 11 : 0), 'town')
       view.full = full
       view.reset = Number(!frame || mode === 'turn')
@@ -109,9 +110,13 @@ function scene(fixture, web, full, secondary) {
       maps.surfaceMeta.update(meta)
       maps.emission.update(emission)
       for (const images of [reference, tiled]) [images.previous, images.history] = [images.history, images.previous]
-      baseline.run(view, reference, uniforms)
-      if (paths.run(view, tiled) !== tiled.paths) throw Error('Denoising must finish in the raw paths target')
-      return () => capture(fixture, mode, reference, tiled)
+      return { view, reference, tiled, compare: () => capture(fixture, mode, reference, tiled) }
+    },
+    render(paths, baseline, mode, frame) {
+      const f = this.prepare(mode, frame)
+      baseline.run(f.view, f.reference, uniforms)
+      if (paths.run(f.view, f.tiled) !== f.tiled.paths) throw Error('Denoising must finish in the raw paths target')
+      return f.compare
     },
     dispose() {
       uniforms.destroy()
