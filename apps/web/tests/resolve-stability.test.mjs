@@ -90,9 +90,9 @@ async function checkProgram({ source, phases }) {
   // A grey checker keeps the matched previous sample inside the current
   // variance interval. Check the two reconstruction widths analytically on
   // interior pixels where both phases see the full neighbourhood.
-  function target(x, y, jx, jy, trust) {
+  function target(x, y, jx, jy, trust, left = 0) {
     const ax=(x+.5)*w/W, ay=(y+.5)*h/H
-    const X=Math.floor(ax), Y=Math.floor(ay)
+    const X=Math.floor(ax)-left, Y=Math.floor(ay)
     let sum=0, focus=0, weight=0, support=0, close=0
     for(let j=Y-1;j<=Y+1;j++)for(let i=X-1;i<=X+1;i++){
       const c=(i+j)%2 ? .625 : .25, packed=c/(1+c)
@@ -105,6 +105,21 @@ async function checkProgram({ source, phases }) {
     const k=sharp ? close**2 : close
     const result=trust===0 ? now : (9*.375/1.375+now*k)/(9+k)
     return result/(1-result)
+  }
+  // The film compresses HDR before clipping. On the first lit frame
+  // black is clamped within .0018 of the new luma, then blended with
+  // at most 1.8 frames of inertia. Work out the actual lamp response
+  // rather than treating accepted and rejected history as identical.
+  function lamp(x, y, jx, jy, channel) {
+    const u=(x+.5)*w/W+jx, v=(y+.5)*h/H+jy
+    const k=Math.exp(-2.4*((u-Math.floor(u)-.5)**2+(v-Math.floor(v)-.5)**2))
+    const a=(1.8-1.5)/(5-1.5), stable=a*a*(3-2*a)
+    const near=k*(1+(k-1)*stable)
+    const luma=(2+2*1+.25)/12
+    const fraction=1-(.0018/luma)*1.8/(1.8+near)
+    const response=fraction/(3-2*fraction)
+    if (response<.985) throw Error('Excessive attenuation of a new light')
+    return [2,1,.25][channel]*response
   }
   let runs = 0
   function check(label, age, tag, expected = ink) {
@@ -121,9 +136,17 @@ async function checkProgram({ source, phases }) {
         const channel = i%4
         const x = Math.floor(i/4)%W, y = Math.floor(i/4/W)
         if(typeof expected==='number' && (x<3||y<3||x>=W-3||y>=H-3)) continue
-        const value = channel===3 ? tag : typeof expected==='number' ? target(x,y,jx,jy,expected) : expected[channel]
+        const value = channel===3 ? tag :
+          typeof expected==='number' ? target(x,y,jx,jy,expected) :
+          typeof expected==='function' ? expected(x,y,jx,jy,channel) : expected[channel]
         const tolerance = channel === 3 ? .025 : .003
-        if (!(Math.abs(output[i] - value) <= tolerance)) throw Error(
+        if (Math.abs(output[i] - value) <= tolerance) continue
+        // At 6.5 and 19.5 the interpolated vUV * 16 is exactly on
+        // a source boundary. A GPU can round to either neighbouring
+        // footprint. Evaluate both exact kernels only at that tie.
+        if (typeof expected==='number' && channel!==3 && Number.isInteger((x+.5)*w/W) &&
+            Math.abs(output[i]-target(x,y,jx,jy,expected,1))<=tolerance) continue
+        throw Error(
           label+' sample '+runs+' channel '+i+' got '+output[i]+' expected '+value)
       }
       runs++
@@ -167,7 +190,7 @@ async function checkProgram({ source, phases }) {
   surface()
   put('lit', [2,1,.25,1])
   put('past', [0,0,0,10])
-  check('lamp on', 24, 10, [2,1,.25])
+  check('lamp on', 24, 10, lamp)
   return { runs }
 }
 

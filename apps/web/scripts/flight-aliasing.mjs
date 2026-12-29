@@ -122,7 +122,13 @@ function validate(run,ref,arm) {
     assert.equal(row.control.canopy,(34+i)%64,'vegetation phase at '+i)
     assert.deepEqual(row.render,frame0.render)
     if(ref){
-      assert.deepEqual(row.control,ref.frames[i].control,arm+' pose or light at '+i)
+      // In the orbit view the target is on the optical axis. Taking
+      // its dot product with camera right can leave round-off instead
+      // of zero. Only admit this at the origin and in that one entry.
+      const controls=({camera,...rest})=>({
+        ...rest,camera:camera.map((x,j)=>j===12&&Math.abs(x)<1e-12?0:x),
+      })
+      assert.deepEqual(controls(row.control),controls(ref.frames[i].control),arm+' pose or light at '+i)
       if(!['ssaa','native'].includes(arm))assert.deepEqual(row.render,ref.frames[i].render)
     }
     if(row.whole===false||row.coverage===false)throw Error('Incomplete ground at '+i)

@@ -817,8 +817,10 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
     const int x=${i % 3 - 1},y=${Math.floor(i / 3) - 1};
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
     vec4 there=texelFetch(lit,t,0);
-    // Invalid taps must never vote for either colour or front depth.
-    if(!any(isnan(there))&&!any(isinf(there))){
+    float z=texelFetch(depthMap,t,0).r;
+    // Issue the independent reads together. An ordered comparison to the
+    // RGBA16F limit rejects both NaN and infinity before either gets a vote.
+    if(all(lessThanEqual(abs(there),vec4(65504.)))){
       float tap=wx[x+1]*wy[y+1];
       samples+=tap;
       vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
@@ -827,7 +829,6 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
       sum+=c*k;w+=k;close=max(close,k);
       focus+=c*(k*k);support+=k*k;
       mean+=tap*c;square+=tap*c*c;
-      float z=texelFetch(depthMap,t,0).r;
       front=z<nearest?t:front;
       nearest=min(nearest,z);farthest=max(farthest,z);
     }
@@ -1043,7 +1044,7 @@ void main(){
   // Spend that history on sharper ridges, snow, markings and instruments.
   // A turn, a lighting change or a moving leaf still needs wider support.
   float stable=smoothstep(1.5,5.,hold)*(1.-smoothstep(1.,8.,speed));
-  stable*=1.-max(swaying,foliage);
+  stable*=1.-swaying;
   if(sky||(code&7)==5)stable=0.;
   vec3 focused=support>1.e-6?focus/support:now;
   now=mix(now,focused,.87*stable);
