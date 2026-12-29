@@ -154,7 +154,7 @@ export class Bloom {
     this.sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
   }
 
-  private chain(slot: DispatchSlot<Pass[]>, image: RenderTargetWrapper, t: Pyramid): Pass[] {
+  private chain(slot: DispatchSlot<Pass[]>, image: RenderTargetWrapper, t: Pyramid, lights: RenderTargetWrapper): Pass[] {
     const bind = (index: number, kind: Pass['kind'], src: RenderTargetWrapper, aux: RenderTargetWrapper, out: RenderTargetWrapper) => {
       const offset = index * this.slots.pitch
       const group = this.engine._device.createBindGroup({
@@ -189,12 +189,15 @@ export class Bloom {
       passes.push(bind(0, 'meter', last, last, t.meter))
       return passes
     })
-    return [bind(1, 'shrink', image, t.core, t.glow[0]), ...tail]
+    return [bind(1, 'shrink', image, lights, t.glow[0]), ...tail]
   }
 
   run(image: RenderTargetWrapper, t: Pyramid, lamps: boolean, open: number, extra: { stage: string; times: number }) {
     const slot = this.slots.next()
-    const passes = this.slots.find(slot, image, t, () => this.chain(slot, image, t))
+    // No lamp image is allocated on a view without lamps. The shader's
+    // auxiliary binding then points at its ordinary read-only source.
+    const lights = lamps ? t.core : image
+    const passes = this.slots.find(slot, image, lamps ? lights : t.meter, () => this.chain(slot, image, t, lights))
     // The first two aligned records are exposure and lamp response. Once
     // initialized the remaining ten only change on display resize.
     let words = 0

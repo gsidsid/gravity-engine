@@ -1,0 +1,128 @@
+import { Constants } from '@babylonjs/core/Engines/constants.js'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { RenderTargetWrapper as Target } from '@babylonjs/core/Engines/renderTargetWrapper.js'
+
+const half = Constants.TEXTURETYPE_HALF_FLOAT
+const byte = Constants.TEXTURETYPE_UNSIGNED_BYTE
+const storage = Constants.TEXTURE_CREATIONFLAG_STORAGE
+type Size = { width: number; height: number }
+type Filters = { denoise: boolean; resolve: boolean; glare: boolean; compareDenoise: boolean; compareResolve: boolean }
+
+/** A set of images that are invalidated together. Only the owner releases
+ * them, including targets requested for the first time mid-flight. */
+class Images {
+  private readonly engine: WebGPUEngine
+  private readonly owned: Target[] = []
+
+  constructor(engine: WebGPUEngine) { this.engine = engine }
+
+  single(label: string, size: Size, writable = false, samplingMode = 2) {
+    const t = this.engine.createRenderTargetTexture(size, {
+      label, type: half, format: Constants.TEXTUREFORMAT_RGBA, samplingMode,
+      creationFlags: writable ? storage : 0, generateDepthBuffer: false, generateMipMaps: false,
+    })
+    this.owned.push(t)
+    return t
+  }
+
+  group(label: string, size: Size, types: number[], depth = false, writable = false) {
+    const t = this.engine.createMultipleRenderTarget(size, {
+      label, types, textureCount: types.length,
+      samplingModes: types.map(() => Constants.TEXTURE_NEAREST_SAMPLINGMODE),
+      creationFlags: writable ? types.map(() => storage) : undefined,
+      formats: types.map(() => Constants.TEXTUREFORMAT_RGBA),
+      generateDepthBuffer: depth, generateDepthTexture: depth,
+      depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT, generateMipMaps: false,
+    }, true)
+    this.owned.push(t)
+    return t
+  }
+
+  dispose() {
+    for (const target of this.owned) target.dispose()
+    this.owned.length = 0
+  }
+}
+
+// The output lens, exposure and temporal history do not follow the dynamic
+// internal resolution. Both histories must remain intact across a size step.
+function display(bank: Images, size: Size, filters: Filters) {
+  const glow: Target[] = [], wide: Target[] = []
+  let { width, height } = size
+  for (let i = 0; i < 6; i++) {
+    width = Math.max(2, width >> 1)
+    height = Math.max(2, height >> 1)
+    glow.push(bank.single('glare', { width, height }, filters.glare))
+    if (i < 5) wide.push(bank.single('glare spread', { width, height }, filters.glare))
+  }
+  return {
+    ...size, glow, wide,
+    meter: bank.single('exposure', { width: 1, height: 1 }, filters.glare),
+    image: [0, 1].map(() => bank.single('supersampled', size, filters.resolve)),
+    resolveReference: filters.compareResolve ? bank.single('temporal reference', size) : undefined,
+  }
+}
+
+function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
+  const { width: w, height: h } = size
+  const halfSize = { width: w / 2, height: h / 2 }
+  const low = { width: Math.ceil(w / coarse), height: Math.ceil(h / coarse) }
+  const main = bank.group('surfaces', size, [half, byte, byte, byte], true)
+  const lit = bank.single('lit', size)
+  let air: Target | undefined, other: Target | undefined, wet: Target | undefined
+  let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined
+  return {
+    w, h, main, lit, depth: main.depthStencilTexture!,
+    paths: bank.group('paths', halfSize, [half, half, half]),
+    past: [0, 1].map(() => bank.group('path history', halfSize, [half, half, half])),
+    wave: [0, 1].map(() => bank.group('wavelet', halfSize, [half, half], false, filters.denoise)),
+    reference: filters.compareDenoise ? bank.group('wavelet reference', halfSize, [half, half]) : undefined,
+    // Optional producers allocate on first use. Never bind a texture that
+    // is still the destination of the current pass.
+    weather: () => wet ??= bank.group('weathered surfaces', size, [byte, byte, byte]),
+    hasWeather: () => !!wet,
+    pools: () => pool ??= bank.group('lamp light', low, [half, half]),
+    halos: () => halo ??= bank.single('halos', low),
+    get core() { return lamps ??= bank.single('lamps', size) },
+    shroud: () => air ??= bank.single('hot air', size, false, 1),
+    after: (source: Target) => source === lit ? (other ??= bank.single('hazy', size)) : lit,
+  }
+}
+
+/** One display and one internal view per camera. Invalidating the latter
+ * retires path histories. Invalidating the former retires film history. */
+export class ViewImages {
+  private readonly scene: Images
+  private readonly output: Images
+  private readonly filters: Filters
+  private readonly coarse: number
+  private screen?: ReturnType<typeof display>
+  current?: ReturnType<typeof display> & ReturnType<typeof surfaces>
+
+  constructor(engine: WebGPUEngine, filters: Filters, coarse: number) {
+    this.scene = new Images(engine)
+    this.output = new Images(engine)
+    this.filters = filters
+    this.coarse = coarse
+  }
+
+  resize(width: number, height: number, internal: Size) {
+    const w = Math.max(2, Math.round(internal.width / 2) * 2)
+    const h = Math.max(2, Math.round(internal.height / 2) * 2)
+    if (this.current?.width === width && this.current.height === height &&
+        this.current.w === w && this.current.h === h) return this.current
+    if (!this.screen || this.screen.width !== width || this.screen.height !== height) {
+      this.output.dispose()
+      this.screen = display(this.output, { width, height }, this.filters)
+    }
+    this.scene.dispose()
+    const view = surfaces(this.scene, { width: w, height: h }, this.coarse, this.filters)
+    return this.current = Object.assign(view, this.screen)
+  }
+
+  dispose() {
+    this.scene.dispose()
+    this.output.dispose()
+    this.current = this.screen = undefined
+  }
+}

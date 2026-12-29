@@ -24,6 +24,7 @@ import { surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
 import { Wavelet } from './wavelet'
 import { WaveletCheck } from './waveletCheck'
+import { ViewImages } from './images'
 import { Bloom } from './bloom'
 import { Temporal } from './temporal'
 import { portOpening } from './portOpening'
@@ -107,8 +108,7 @@ export type LightFrame = {
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
-const HALF = Constants.TEXTURETYPE_HALF_FLOAT,
-  BYTE = Constants.TEXTURETYPE_UNSIGNED_BYTE
+const HALF = Constants.TEXTURETYPE_HALF_FLOAT
 const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
@@ -156,7 +156,8 @@ export class Pipeline {
     'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper | undefined
   >
-  private targets?: ReturnType<Pipeline['allocate']>
+  private readonly images: ViewImages
+  private get targets() { return this.images.current }
   private count = 0
   /** Roof heights of the current site, renewed when its solids change. */
   private roof?: RenderTargetWrapper
@@ -220,6 +221,10 @@ export class Pipeline {
     const resolve = experiments?.get('lightResolve')
     if (resolve !== 'fragment') this.temporal = new Temporal(this.engine)
     if (controls && resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
+    this.images = new ViewImages(this.engine, {
+      denoise: !!this.wavelet, glare: !!this.bloom, resolve: !!this.temporal,
+      compareDenoise: !!this.waveletCheck, compareResolve: !!this.temporalCheck,
+    }, COARSE)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {
       status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
@@ -495,98 +500,6 @@ export class Pipeline {
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 
-  private allocate(width: number, height: number, output?: {
-    meter: RenderTargetWrapper, image: RenderTargetWrapper[], glow: RenderTargetWrapper[], wide: RenderTargetWrapper[],
-  }) {
-    const { engine } = this
-    const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
-    const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
-    const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, storage = false) =>
-      engine.createMultipleRenderTarget(
-        size,
-        {
-          label,
-          textureCount: types.length,
-          types,
-          samplingModes: types.map(() => Constants.TEXTURE_NEAREST_SAMPLINGMODE),
-          creationFlags: storage ? types.map(() => Constants.TEXTURE_CREATIONFLAG_STORAGE) : undefined,
-          formats: types.map(() => Constants.TEXTUREFORMAT_RGBA),
-          generateDepthBuffer: depth,
-          generateDepthTexture: depth,
-          depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT,
-          generateMipMaps: false,
-        },
-        true,
-      )
-    const single = (label: string, size: { width: number; height: number }, storage = false) =>
-      engine.createRenderTargetTexture(size, {
-        label,
-        type: HALF,
-        creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
-        format: Constants.TEXTUREFORMAT_RGBA,
-        samplingMode: 2,
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      })
-    const size = { width: w, height: h },
-      half = { width: w / 2, height: h / 2 }
-    const main = many('surfaces', size, [HALF, BYTE, BYTE, BYTE], true)
-    const depth = main.depthStencilTexture!
-    // Resolution feedback only resizes the surface and light buffers.
-    // Resolve history, the exposure meter and both glare chains use
-    // physical output pixels, independent of this frame's inner size.
-    const glow: RenderTargetWrapper[] = output?.glow ?? [],
-      wide: RenderTargetWrapper[] = output?.wide ?? []
-    let gw = width,
-      gh = height
-    if (!output) for (let i = 0; i < 6; i++) {
-      gw = Math.max(2, gw >> 1)
-      gh = Math.max(2, gh >> 1)
-      glow.push(single('glare', { width: gw, height: gh }, !!this.bloom))
-      if (i < 5) wide.push(single('glare spread', { width: gw, height: gh }, !!this.bloom))
-    }
-    return {
-      width,
-      height,
-      w,
-      h,
-      main,
-      depth,
-      soak: undefined as RenderTargetWrapper | undefined,
-      air: undefined as RenderTargetWrapper | undefined,
-      meter: output?.meter ?? single('exposure', { width: 1, height: 1 }, !!this.bloom),
-      lit: single('lit', size),
-      hazy: single('hazy', size),
-      halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
-      core: single('lamps', size),
-      pool: many('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }, [HALF, HALF]),
-      paths: many('paths', half, [HALF, HALF, HALF]),
-      past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
-      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF], false, !!this.wavelet)),
-      reference: this.waveletCheck ? many('wavelet reference', half, [HALF, HALF]) : undefined,
-      image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height }, !!this.temporal)),
-      resolveReference: this.temporalCheck ? single('temporal reference', { width, height }) : undefined,
-      glow,
-      wide,
-    }
-  }
-  private free(width = 0, height = 0) {
-    const t = this.targets
-    if (!t) return
-    t.soak?.dispose()
-    t.air?.dispose()
-    t.reference?.dispose()
-    t.resolveReference?.dispose()
-    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
-      x.dispose()
-    this.targets = undefined
-    this.freshPaths = true
-    const {meter, image, glow, wide} = t
-    if (width === t.width && height === t.height) return {meter, image, glow, wide}
-    for (const x of [meter, ...image, ...glow, ...wide]) x.dispose()
-    this.reset = true
-  }
-
   private prepare(camera: Camera) {
     const { engine, scene, frame, last } = this
     this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
@@ -597,15 +510,18 @@ export class Pipeline {
     // that the GPU should draw fewer pixels. Measure sustained flight instead.
     const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
     const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
-    if (changed || this.targets?.width !== width || this.targets.height !== height) {
-      const output = this.free(width, height)
-      this.targets = this.allocate(width, height, output)
+    const previous = this.targets
+    const t = changed || previous?.width !== width || previous.height !== height
+      ? this.images.resize(width, height, this.budget.size) : previous
+    const { w, h } = t
+    if (t !== previous) {
+      this.freshPaths = true
+      if (t.image !== previous?.image) this.reset = true
       if (canvas) {
-        canvas.dataset.renderSize = this.targets.w + 'x' + this.targets.h
+        canvas.dataset.renderSize = w + 'x' + h
         canvas.dataset.optics = 'temporal'
       }
     }
-    const { w, h } = this.targets
     this.grid = pathGrid(++this.count)
     this.jitter[0] = this.grid.jx
     this.jitter[1] = this.grid.jy
@@ -713,7 +629,7 @@ export class Pipeline {
    * and kind (3), after the weather. The weather may leave the last one out. */
   private skin(i: 1 | 2 | 3) {
     const t = this.targets!
-    return (this.soaked && t.soak!.textures![i - 1]) || t.main.textures![i]
+    return (this.soaked && t.weather().textures![i - 1]) || t.main.textures![i]
   }
   private weather(effect: Effect) {
     const { wet, rain, snowDepth, pack, time, tide } = this.frame.weather
@@ -730,8 +646,9 @@ export class Pipeline {
    * Copy and draw in the same command encoder to preserve this frame's order. */
   private wetSquares(effect: Effect, points: number) {
     const { engine } = this
-    const { main, soak, w, h } = this.targets!
-    if (!soak || main.samples !== 1 || soak.samples !== 1) return false
+    const { main, w, h, weather } = this.targets!
+    const soak = weather()
+    if (main.samples !== 1 || soak.samples !== 1) return false
     // Native copies ignore rasterizer clipping. Preserve untouched pixels
     // with the normal fragment path during a partial pass. Babylon exposes
     // the cached viewport but has no public getter for the scissor switch.
@@ -790,22 +707,9 @@ export class Pipeline {
     // On a dry departure the first patch of cold air can be seconds
     // away. Exercise the actual driver variant under the launch cover
     // without replacing even one pixel of the dry g-buffer.
-    const preparing = !t.soak && this.frame.haze[0] > 0 &&
+    const preparing = !t.hasWeather() && this.frame.haze[0] > 0 &&
       engine.getRenderingCanvas()?.dataset.launch === 'preparing'
     if (!weathered && !preparing) return
-    t.soak ??= engine.createMultipleRenderTarget(
-      { width: t.w, height: t.h },
-      {
-        label: 'weathered surfaces',
-        textureCount: 3,
-        types: [BYTE, BYTE, BYTE],
-        samplingModes: [1, 1, 1],
-        formats: [Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_RGBA],
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      },
-      true,
-    )
     const snow = (this.snow ??= new SnowSheets(engine))
     const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
@@ -829,7 +733,7 @@ export class Pipeline {
         weather.blow,
       )
     }
-    const effect = this.bind('soak', t.soak)
+    const effect = this.bind('soak', t.weather())
     effect._bindTexture('depthMap', t.depth)
     effect._bindTexture('surfaceNormal', t.main.textures![1])
     effect._bindTexture('surfaceBase', t.main.textures![2])
@@ -1138,7 +1042,7 @@ export class Pipeline {
     if (pooled) {
       const times = this.extra.stage === 'pool' ? 1 + this.extra.times : 1
       for (let i = 0; i < times; i++) {
-        engine.bindFramebuffer(t.pool)
+        engine.bindFramebuffer(t.pools())
         this.quad.setViewport()
         this.haze.draw('pool', frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
@@ -1155,7 +1059,7 @@ export class Pipeline {
     effect.setFloat('skyMips', skyMips)
     effect.setFloat('shown', frame.shown)
     effect.setFloat('pooled', flag(pooled))
-    for (const [i, name] of ['pools', 'poolWays'].entries()) effect._bindTexture(name, pooled ? t.pool.textures![i] : engine.emptyTexture)
+    for (const [i, name] of ['pools', 'poolWays'].entries()) effect._bindTexture(name, pooled ? t.pools().textures![i] : engine.emptyTexture)
     effect.setFloat('kindled', frame.kindled)
     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
     effect.setFloat('fogDensity', this.scene.fogMode ? this.scene.fogDensity : 0)
@@ -1225,11 +1129,8 @@ export class Pipeline {
     this.depthTest(false)
     const { flow } = frame
     if (this.hull && (flow.shock > 0.002 || flow.vapour > 0.002) && frame.ship.isEnabled() && !this.view) {
-      t.air ??= this.engine.createRenderTargetTexture(
-        { width: t.w, height: t.h },
-        { type: HALF, samplingMode: 1, generateDepthBuffer: false, generateMipMaps: false, label: 'hot air' },
-      )
-      effect = this.bind('shroud', t.air)
+      const air = t.shroud()
+      effect = this.bind('shroud', air)
       engine.clear({ r: 0, g: 0, b: 0, a: 1 }, true, false, false)
       this.see(effect)
       effect._bindTexture('depthMap', t.depth)
@@ -1243,26 +1144,26 @@ export class Pipeline {
       effect.setFloat4('air', flow.mach, flow.shock, flow.vapour, flow.time % 600)
       effect.setFloat('frame', this.count)
       this.draw()
-      effect = this.bind('mingle', t.hazy)
+      const mixed = t.after(lit)
+      effect = this.bind('mingle', mixed)
       effect._bindTexture('lit', lit.texture!)
-      effect._bindTexture('air', t.air.texture!)
+      effect._bindTexture('air', air.texture!)
       this.draw()
-      // The mixed frame takes the place of the lit one for this frame.
-      ;[t.lit, t.hazy] = [t.hazy, t.lit]
-      lit = t.lit
+      lit = mixed
     }
     if (this.veil?.active() && this.veil.wrapper.effect.isReady() && !this.view) {
-      engine.bindFramebuffer(t.hazy)
+      const veiled = t.after(lit)
+      engine.bindFramebuffer(veiled)
       this.quad.setViewport()
       engine.setAlphaMode(Constants.ALPHA_DISABLE)
       this.quad.applyEffectWrapper(this.veil.wrapper)
       engine.setDepthWrite(false)
       effect = this.veil.wrapper.effect
-      effect._bindTexture('textureSampler', t.lit.texture!)
+      effect._bindTexture('textureSampler', lit.texture!)
       effect._bindTexture('sceneDepth', t.depth)
       this.veil.apply(effect)
       this.draw()
-      lit = t.hazy
+      lit = veiled
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)
     const now = this.count & 1
@@ -1408,7 +1309,7 @@ export class Pipeline {
   private airlight(lit: RenderTargetWrapper) {
     const { engine, frame, haze } = this
     const t = this.targets!
-    for (const [kind, target] of [['halo', t.halo], ['core', t.core]] as const) {
+    for (const [kind, target] of [['halo', t.halos()], ['core', t.core]] as const) {
       const times = this.extra.stage === kind ? 1 + this.extra.times : 1
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
@@ -1416,12 +1317,12 @@ export class Pipeline {
         haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
       }
     }
-    const to = lit === t.hazy ? t.lit : t.hazy
+    const to = t.after(lit)
     const effect = this.bind('mist', to)
     this.see(effect)
     effect.setFloat2('full', t.w, t.h)
     effect._bindTexture('lit', lit.texture!)
-    effect._bindTexture('halo', t.halo.texture!)
+    effect._bindTexture('halo', t.halos().texture!)
     effect._bindTexture('core', t.core.texture!)
     effect._bindTexture('depthMap', t.depth)
     this.draw()
@@ -1438,7 +1339,7 @@ export class Pipeline {
     this.temporal?.dispose()
     this.temporalCheck?.dispose()
     for (const undo of this.release) undo()
-    this.free()
+    this.images.dispose()
     for (const s of Object.values(this.stages)) s?.dispose()
     this.roof?.dispose()
     this.snow?.dispose()

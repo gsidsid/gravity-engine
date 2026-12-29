@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { ViewImages } from '../src/sandbox/light/images.ts'
+
+function camera(options = {}) {
+  const images = []
+  function allocate({ width, height }, { label, textureCount = 1, types, generateDepthTexture, ...options }) {
+    let live = true
+    const target = { label, width, height, options, textureCount, depthStencilTexture: generateDepthTexture && {},
+      get live() { return live },
+      dispose() { assert.ok(live, 'double release of ' + label); live = false } }
+    images.push(target)
+    return target
+  }
+  const engine = { createRenderTargetTexture: allocate, createMultipleRenderTarget: allocate }
+  const view = new ViewImages(engine, { denoise: true, resolve: true, glare: true, ...options }, 4)
+  return { images, view }
+}
+
+test('an unlit view pays for its visible surfaces, history and display only', () => {
+  const { images, view } = camera()
+  const t = view.resize(1280, 720, { width: 1280, height: 720 })
+  const labels = images.map(t => t.label)
+  assert.deepEqual([...new Set(labels)].sort(), [
+    'exposure', 'glare', 'glare spread', 'lit', 'path history', 'paths', 'supersampled', 'surfaces', 'wavelet',
+  ])
+  assert.equal(t.main.textureCount, 4)
+  assert.ok(t.depth)
+  assert.equal(t.hasWeather(), false)
+  assert.equal(t.reference, undefined)
+  assert.equal(t.resolveReference, undefined)
+  const n = images.length
+  const lit = t.lit
+  for (let i = 0; i < 3; i++) {
+    assert.equal(t.weather().textureCount, 3)
+    assert.equal(t.hasWeather(), true)
+    assert.equal(t.halos().width, 320)
+    assert.equal(t.pools().textureCount, 2)
+    assert.equal(t.core.height, 720)
+    assert.equal(t.shroud().width, 1280)
+    const mixed = t.after(lit)
+    assert.notEqual(mixed, lit)
+    assert.equal(t.after(mixed), lit)
+    assert.equal(t.lit, lit)
+    assert.equal(images.length, n + 6)
+  }
+  view.dispose()
+  view.dispose()
+  assert.ok(images.every(i => !i.live))
+})
+
+test('internal size changes keep both display histories, while a new lens retires the complete view', () => {
+  const { images, view } = camera({ compareDenoise: true, compareResolve: true })
+  const a = view.resize(1451, 807, { width: 1451, height: 807 })
+  assert.equal(a.w, 1452)
+  assert.equal(a.h, 808)
+  assert.ok(a.reference && a.resolveReference)
+  const lamps = a.core, weather = a.weather()
+  assert.equal(view.resize(1451, 807, { width: 1452, height: 808 }), a)
+  const b = view.resize(1451, 807, { width: 1024, height: 600 })
+  assert.ok(!lamps.live && !weather.live && !a.main.live && !a.reference.live)
+  assert.ok(a.past.every(t => !t.live))
+  for (const group of ['image', 'glow', 'wide', 'meter', 'resolveReference']) assert.equal(a[group], b[group])
+  assert.ok(b.image.every(t => t.live))
+  assert.ok(!b.hasWeather())
+  const c = view.resize(1650, 1000, { width: 1024, height: 600 })
+  assert.notEqual(c.image, b.image)
+  assert.ok(b.image.every(t => !t.live))
+  assert.ok(!b.meter.live && !b.resolveReference.live)
+  view.dispose()
+  assert.equal(view.current, undefined)
+  assert.ok(images.every(t => !t.live))
+})
