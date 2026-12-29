@@ -37,6 +37,120 @@ float roadDie(vec2 p,int digit,float aa,float bias){
 float roadDie(vec2 p,int digit,float aa){
   return roadDie(p,digit,aa,0.);
 }
+// The two depot numbers keep their original seats. The surrounding
+// letters identify the issuing office, vehicle class and series. Draw a
+// continuous outline in millimetres, with round tool ends at the joins.
+// This is evaluated only inside the rear registration pan.
+float pressStroke(vec2 v,vec2 a,vec2 b){
+  vec2 e=b-a;
+  return length(v-a-e*clamp(dot(v-a,e)/dot(e,e),0.,1.));
+}
+float pressLetter(vec2 q,int key){
+  vec2 A=vec2(-17.,34.),B=vec2(17.,34.),C=vec2(17.,-34.),D=vec2(-17.,-34.);
+  vec2 E=vec2(-17.,1.),G=vec2(17.,1.);
+  float stem=pressStroke(q,A,D);
+  float cap=pressStroke(q,A,B);
+  if(key==0||key==1){ // R / P
+    float arc=q.x< -17.?length(vec2(q.x+17.,abs(q.y-17.5)-16.5)):
+                abs(length(vec2(max(q.x-1.,0.),q.y-17.5))-16.5);
+    float foot=pressStroke(q,vec2(-6.,1.),C);
+    return min(stem,min(arc,key==0?foot:99.));
+  }
+  if(key==2)return min(stem,min(cap,pressStroke(q,E,vec2(11.,1.)))); // F
+  if(key==3)return min(stem,pressStroke(q,C,D)); // L
+  if(key==4)return min(cap,pressStroke(q,vec2(0.,34.),vec2(0.,-34.))); // T
+  if(key==5){ // C
+    vec2 p=vec2(q.x,max(0.,abs(q.y)-17.));
+    float bowl=abs(length(p)-17.);
+    return q.x>0.&&abs(q.y)<23.?length(vec2(q.x-15.9,abs(q.y)-23.)):bowl;
+  }
+  if(key==6)return min(stem,min(pressStroke(q,E,B),pressStroke(q,vec2(-8.,10.),C))); // K
+  if(key==7)return min(pressStroke(q,A,C),min(stem,pressStroke(q,B,C))); // N
+  if(key==8)return min(stem,min(pressStroke(q,E,G),pressStroke(q,B,C))); // H
+  if(key==9)return min(pressStroke(q,B,D),min(cap,pressStroke(q,C,D))); // Z
+  if(key==10){ // U
+    if(q.y>34.)return length(vec2(abs(q.x)-17.,q.y-34.));
+    return abs(length(vec2(q.x,min(q.y+17.,0.)))-17.);
+  }
+  return min(pressStroke(vec2(abs(q.x),q.y),vec2(17.,-34.),vec2(0.,34.)),
+             pressStroke(q,vec2(-10.,-9.),vec2(10.,-9.))); // A
+}
+float pressNumeral(vec2 p,int d){
+  // The shoulder and base of a zero follow a single rolled bolster.
+  if(d==0)return abs(length(vec2(p.x,max(0.,abs(p.y)-17.)))-17.);
+  if(d==1){
+    // Narrow digits have more side bearing at full inscription size.
+    return min(pressStroke(p,vec2(16.,34.),vec2(16.,-34.)),
+               pressStroke(p,vec2(16.,34.),vec2(4.,21.)));
+  }
+  // A 6.8 mm forming radius joins the straight runs. The middle
+  // crossbar meets the spines tangentially where both continue.
+  vec2 r=abs(p);
+  if(r.x>10.2&&r.y>27.2){
+    bool corner=p.y>0.?(p.x>0.?d!=4&&d!=5&&d!=6:d==5||d==6||d==8||d==9):
+      (p.x>0.?d==3||d==5||d==6||d==8||d==9:d==2||d==6||d==8);
+    if(corner)return abs(length(r-vec2(10.2,27.2))-6.8);
+  }
+  int die=d==2?91:d==3?79:d==4?102:d==5?109:d==6?125:d==7?7:d==8?127:111;
+  vec2 a=abs(p);
+  int upright=p.y>0.?(p.x>0.?2:32):(p.x>0.?4:16);
+  int level=a.y<17.?64:(p.y>0.?1:8);
+  float spine=length(vec2(a.x-17.,max(a.y-34.,0.)));
+  float crossbar=length(vec2(max(a.x-17.,0.),min(a.y,abs(a.y-34.))));
+  return min((die&upright)!=0?spine:99.,(die&level)!=0?crossbar:99.);
+}
+vec3 registrationInk(vec2 point,float px,int yard,int job,float unit,out float gleam){
+  vec2 q=1000.*point;
+  vec2 edge=abs(q);
+  float width=clamp(px*681.,.49,18.);
+  vec3 ink=vec3(.009,.014,.018);
+  vec3 backing=yard==2?vec3(.531,.405,.236):yard==1?vec3(.504,.544,.535):vec3(.526,.491,.381);
+  vec3 enamel=yard==2?vec3(.368,.059,.019):yard==1?vec3(.034,.132,.227):vec3(.024,.152,.122);
+  float seat=min(207.-edge.x,67.-edge.y);
+  float sheet=smoothstep(-width,width,seat);
+  vec3 result=mix(vec3(.026,.032,.039),backing,sheet);
+  float rim=1.-smoothstep(1.-width,1.+width,abs(seat-4.5));
+  float stamp=1.-smoothstep(7.-width,7.+width,abs(q.x+192.));
+  result=mix(result,ink,.57*rim*sheet);
+  result=mix(result,enamel,stamp*sheet);
+  // Six characters, nominal 8 mm stroke and 68 mm cap height. Compute
+  // a single nearest punch at each pixel and filter across its edge.
+  float press;
+  if(edge.x<60.){
+    int number=int(q.x<0.?floor(unit*.1):mod(unit,10.));
+    press=pressNumeral(vec2(q.x<0.?q.x+30.:q.x-30.,q.y),number);
+  }else{
+    bool outer=edge.x>=121.;
+    int depot=yard==0?0:yard==1?2:5;
+    int serial=int(mod(3.*unit+float(job)+7.*float(yard),12.));
+    int key=q.x<0.?(outer?depot:(job==0?11:job==4?3:job==3?4:job==5?2:7)):
+                   (outer?serial:int(mod(7.*unit+float(job*3)+2.,12.)));
+    press=pressLetter(vec2(q.x-sign(q.x)*(outer?150.:92.),q.y),key);
+  }
+  float halfStroke=4.37+3.53*smoothstep(.004,.012,px);
+  float relief=1.-smoothstep(halfStroke-width,halfStroke+width,press);
+  float clarity=1.-smoothstep(.012,.026,px);
+  float border=1.-smoothstep(halfStroke+.8-width,halfStroke+.8+width,press);
+  result=mix(result,backing*1.75,max(0.,border-relief)*clarity);
+  result=mix(result,ink,relief*clarity);
+  // Swaged-in bushes, validation strip, registration foil and locating
+  // slots remain outside the characters' live area.
+  if(px<.013){
+    float d=length(vec2(edge.x-169.,edge.y-53.));
+    float pin=smoothstep(5.7+width,6.8+width,d);
+    float boss=smoothstep(2.3-width,4.6+width,d);
+    vec3 bush=mix(ink,vec3(.247,.256,.251),boss);
+    result=mix(result,bush,(1.-pin)*clarity);
+    float tag=roadRule(q.x-190.,7.,width)*roadRule(q.y-27.,15.,width);
+    float proof=roadRule(q.x+192.,4.7,width)*roadRule(q.y-29.,6.,width);
+    result=mix(result,enamel,.94*tag);
+    result=mix(result,backing,proof);
+    float rule=roadRule(q.y+51.,1.67,width)*roadRule(q.x,59.,width);
+    result=mix(result,enamel,.78*rule*clarity);
+  }
+  gleam=sheet*(1.-relief*clarity);
+  return result;
+}
 // UV is the articulated axle (radius * .25, -32 - station). Evaluate
 // in wheel coordinates before steering so the sidewall cures, bead and
 // deposits stay with the metal on tight bends and during wheelspin.
@@ -377,19 +491,13 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
     if(tail>.2&&p.z< -1.87&&abs(p.x)<.273&&px<.059){
       vec2 q=vec2(-p.x,p.y-(field?.621:estate?.558:cab?.452:.498));
       float tray=roadRule(q.x,.219,aa)*roadRule(q.y,.084,aa);
-      float stamp=roadRule(q.x,.202,aa)*roadRule(q.y,.058,aa);
-      vec3 plate=mix(dark,vec3(.477,.467,.389),stamp);
-      if(px<.021&&stamp>0.){
-        // Keep the negative spaces of the number die at street distance.
-        // Up close, the same 7.6 mm metal strokes carry the photograph.
-        // Broaden the stroke around its centre only when it falls
-        // below a pixel. Moving the baselines would blur the crossbars.
-        float bias=.0036*smoothstep(.005,.011,px);
-        float glyph=roadDie(vec2(q.x+.03,q.y),int(floor(unit*.1)),aa,bias);
-        glyph=max(glyph,roadDie(vec2(q.x-.03,q.y),int(mod(unit,10.)),aa,bias));
-        plate=mix(plate,dark,glyph*(1.-smoothstep(.009,.021,px)));
-      }
-      panel=mix(panel,plate,tray*tail*(1.-smoothstep(.031,.058,px)));
+      float bright;
+      vec3 plate=registrationInk(q,px,yard,job,unit,bright);
+      float imprint=tray*tail*(1.-smoothstep(.031,.058,px));
+      // The clear protective film breaks at the raised numerals. Keep
+      // its sheen restrained even beneath a dealer's transverse lights.
+      rough=mix(rough,.462-.14*bright,imprint);
+      panel=mix(panel,plate,imprint);
     }
     if(cold&&p.y>1.387&&p.y<2.473&&p.z<.259&&sides>.01&&px<.043)
       coldChain(p,unit,aa,sides*(1.-smoothstep(.014,.042,px)),panel);
