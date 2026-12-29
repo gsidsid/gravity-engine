@@ -9,7 +9,6 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
-import { cameraDrawsComplete } from '../../gpu/warmup.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -45,11 +44,10 @@ import { maskExtent } from './groundcover'
 import { bedSize } from './duff'
 import { prepare, reliefSize, wooded, type Groundwork } from './groundwork'
 import { sharedSurvey } from './shared'
-import * as groundSource from './ground'
-import { climateDefines, launchClimate, type Climate } from './climate.ts'
-import { contactProgram } from './contactClimate.ts'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { vertexSource } from './surface.wgsl.ts'
+import { fragmentSource } from './appearance.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
-import { ground } from '../light/ground'
 import { homes, numberOf } from '../simulation/stations'
 
 export type { LandDetail } from './detail'
@@ -82,7 +80,6 @@ function typical(values: Float32Array, position: Float32Array, wide: number) {
 
 type Terrain = {
   owner: TransformNode
-  program?: { climate: Climate; used: boolean; contact?: ReturnType<typeof contactProgram> }
   ledger: ReturnType<typeof footings>
   tiles: ReturnType<typeof createTiles>
 }
@@ -244,7 +241,7 @@ export function createLand(
   ).flat()
   const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
-  function geology(name: string, tiled = false, cut = false, extra: string[] = []) {
+  function geology(name: string, tiled = false, cut = false) {
     const uniforms = [
       ...common.uniforms,
       'extent',
@@ -252,6 +249,7 @@ export function createLand(
       'focus',
       'detailGrain',
       'mantle',
+      'shoreLevel',
       'lay',
       'season',
       'homes',
@@ -268,14 +266,12 @@ export function createLand(
     const slopes = new ShaderMaterial(
       name,
       scene,
-      rays
-        ? ground(groundSource)
-        : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
+      { vertexSource, fragmentSource },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         ...common,
         defines: [
           ...defines,
-          ...extra,
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
@@ -309,7 +305,8 @@ export function createLand(
         ],
       },
     )
-    if (rays) surfaceMaterial(slopes, 'ground')
+    surfaceMaterial(slopes, 'ground')
+    slopes.setFloat('shoreLevel', data.sea ?? 0)
     if (site) {
       const [x, z, width, depth] = site.apron
       slopes
@@ -349,69 +346,9 @@ export function createLand(
     return follow(slopes, () => scene.metadata?.reflectionGrain || grain())
   }
   const slopes = geology('Mountain ecology', !!ask, !ask)
-  // At most one shorter version of the tiled shader per chart. The
-  // survey only chooses which one to compile. The complete
-  // vertex arrays, including parent covers, decide where it is safe.
-  let program = reuse?.program
-  if (!reuse && rays && ask && data.globe && data.soils &&
-      scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
-    program = { climate: launchClimate(geometry), used: false }
-  }
-  const variant = program
-  const alternate = variant && {
-    climate: variant.climate,
-    material: geology('Mountain ecology', true, false, climateDefines(variant.climate)),
-    // Never ask for an unseen shader after control has been released.
-    available: () => variant.used || scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing',
-  }
-  if (alternate && variant) alternate.material.onBindObservable.addOnce(() => { variant.used = true })
-  const tileMaterials = alternate ? [slopes, alternate.material] : [slopes]
-  const complete = geology('Contact ecology')
-  // The contact mesh never interpolates toward parent cover. Prepare one
-  // alternate only where its exact layout can follow the current chart.
-  // Excavation can introduce new vertices after the proof, so exclude it.
-  const eligible = rays && ledger && data.globe && data.soils && !site && !dug?.length
-  const signature = JSON.stringify([defines, charted, !!duff, !!guide])
-  if (eligible && variant && !reuse)
-    variant.contact = contactProgram(variant.climate === 'NO_DESERT_TILE' ? 'temperate' : 'warm', signature)
-  const recipe = eligible && variant?.contact?.signature === signature ? variant.contact : undefined
-  const local = recipe && geology('Contact ecology', false, false, recipe.defines)
-  const contacts = local ? [complete, local] : [complete]
-  let contact = complete
-  function chooseContact(next: ShaderMaterial) {
-    if (contact === next) return
-    contact = next
-    contact.setFloat('contactShare', contactShare)
-    patch.material = next
-  }
-  if (local && recipe && !recipe.ready) {
-    // Binding or linking proves neither pipeline ran. A patch outside
-    // the frustum may have been seen only in the vessel's reflection.
-    const engine = scene.getEngine(), flags = engine.getRenderingCanvas()?.dataset
-    let primary = -1
-    const draw = patch.onBeforeDrawObservable.add(() => {
-      if (contact !== local || flags?.launch !== 'preparing') return
-      if (scene.metadata?.portCapture) recipe.used('cube')
-      else if (pipeline?.opaquePixels) primary = engine.frameId
-    })
-    const end = scene.onAfterRenderObservable.add(() => {
-      if (primary === engine.frameId && cameraDrawsComplete(engine)) recipe.used('main')
-    })
-    const finish = () => {
-      draw.remove(true)
-      end.remove(true)
-      frame.remove(true)
-      dispose.remove(true)
-    }
-    const frame = scene.onBeforeRenderObservable.add(() => {
-      if (!recipe.ready && flags?.launch === 'preparing') return
-      // Selection can predate the launch fence even if a survey never
-      // changes again. Fall back before a new pass can see that choice.
-      if (!recipe.ready) chooseContact(complete)
-      finish()
-    })
-    const dispose = patch.onDisposeObservable.addOnce(finish)
-  }
+  const contact = geology('Contact ecology')
+  const tileMaterials = [slopes]
+  const contacts = [contact]
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   for (const material of contacts) {
@@ -423,9 +360,9 @@ export function createLand(
     material.metadata = { ...material.metadata, aperture }
   }
   surface.material = slopes
-  patch.material = complete
-  // Always rehearse the unrestricted fallback, even on a warm launch.
-  if (ledger && rays) prepareLanding(root, complete)
+  patch.material = contact
+  // Prime the moving grid even while above the sampling ceiling.
+  if (ledger && rays) prepareLanding(root, contact)
   /** Where the survey's own pictures hold a coordinate of one of its axes. */
   const along = (axis: Float64Array) => (v: number) => {
     const i = locate(axis, v)
@@ -433,11 +370,11 @@ export function createLand(
   }
   const coordinate = [along(data.axis), along(data.south ?? data.axis)] as const
   const tiles = reuse?.tiles ?? (ask &&
-    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain, alternate))
-  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger, program } : undefined)
+    createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain))
+  const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger } : undefined)
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
-    terrain.tiles.recenter(root, slopes, data, geometry, alternate)
+    terrain.tiles.recenter(root, slopes, data, geometry)
     root.metadata = { ...root.metadata, inheritedTileRoot: terrain.owner.uniqueId }
     terrain.owner = root
     if (growth) terrain.tiles.settled(growth.settle)
@@ -520,10 +457,6 @@ export function createLand(
     return start
   }
   function upload(high: ReturnType<typeof refine>, changed: boolean) {
-    if (local && recipe) {
-      const preparing = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
-      chooseContact(recipe.permits(geometry, preparing, high) ? local : complete)
-    }
     feed!.upload(high, changed, faces?.splits)
   }
   function rim(high: ReturnType<typeof refine>, moved = false, start = clipped(high)) {
