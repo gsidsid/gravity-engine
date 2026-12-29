@@ -2,10 +2,11 @@ import { metal } from '../../port/metalwork'
 import type { Axes, Coating } from '../../vessel/geometry'
 import { type Bench, pair, seal, zinc } from '../tenants/workbench'
 import { atRail } from './diningServiceware'
+import { cloth, ladder, seatEdge } from './diningVeneer'
+import type { DiningRoom } from './diningPlan'
 
 const steel=metal.satin(0x414543),nickel=metal.turned(0xafad98),button=metal.turned(0xc49854)
 const ash=metal.grit(0x533826),elm=metal.grit(0xaa7654),cane=metal.cord(0xb89769)
-const ginger=metal.cord(0xb66543),indigo=metal.cord(0x384d61),sap=metal.cord(0x32554c)
 const up:Axes=[[0,1,0],[1,0,0],[0,0,-1]]
 
 // Loose chairs use two continuous runners. A bent lower strap takes the
@@ -67,6 +68,7 @@ export function banquette(b:Bench,x:number,z:number,w:number,back:number,cloth:C
     [top-.048,.074,.296,.036],[top,.054,.26,.025]],at(back-.034*s,0,z),up)
   box(dry?button:elm,back-.014*s,top-.003,z,.104,.029,.558)
   box(seal,x,.107,z+.269,w-.087,.075,.037)
+  seatEdge(b,x,z,w,back,code)
   if(fine){
     box(cane,x,.414,z+.308,w-.096,.012,.013)
     box(zinc,back-.033*s,.609,z+.301,.101,.029,.019)
@@ -77,9 +79,9 @@ export function banquette(b:Bench,x:number,z:number,w:number,back:number,cloth:C
 // At the tea window alternate two-tops with a settee and a single
 // cantilevered tray. The knee rail returns into the seat supports. Its
 // entire footprint stays on the window side of the continuous aisle.
-export function settle(b:Bench,x:number,w:number,d:number,style:number,seed:number){
+export function settle(b:Bench,x:number,w:number,d:number,style:number,seed:number,sash:DiningRoom['sash']){
   const {box,lod,t,at,ice,dry,fine}=b
-  const fabric=style===0?(ice?ginger:sap):indigo
+  const fabric=cloth(b,sash,seed)
   const trim=dry?elm:ice?nickel:ash
   const width=Math.min(w-.19,2.634),z=d-.341
   for(const s of pair){
@@ -89,8 +91,8 @@ export function settle(b:Bench,x:number,w:number,d:number,style:number,seed:numb
   }
   box(ash,x,.393,z,width-.072,.114,.422)
   box(fabric,x,.479,z-.021,width-.044,.137,.453)
-  box(trim,x,.842,z+.183,width-.035,.776,.054)
   const n=width>2.04?3:2
+  ladder(b,x,z,width,n,sash,trim)
   for(let j=0;j<n;j++){
     const u=x+width*((j+.5)/n-.5)
     b.pan(fabric,u,.787,z+.13,width/n-.042,.537,.122,.056)

@@ -9,6 +9,8 @@ import { kitchen } from './diningKitchen'
 import { streetWindows } from './diningJoinery'
 import { lightfall,welcome } from './diningLightfall'
 import { settle } from './diningSeams'
+import { portrait } from './diningPortrait'
+import { dresser, waitingRail } from './diningVeneer'
 import { plenum, stations, waitingBench } from './diningStations'
 import {
   ash, bar, brass, chalk, clay, coal, elm, flax, floor, nickel,
@@ -76,6 +78,7 @@ export function roomDrawing(b:Bench,p:DiningRoom){
   streetWindows(b,p)
   indoors(b.g,()=>{
     welcome(b,s*p.door,1.966,scheme===0?tea:scheme===2?elm:ice?steel:flax,dry?brass:steel)
+    portrait(b,p)
     const first=b.t.pos.length/3
     kitchen(b,s*p.galley,scheme,height,2.506,p.word)
     lightfall(b,first,s*p.galley,2.062,.646,1.062)
@@ -89,11 +92,13 @@ export function roomDrawing(b:Bench,p:DiningRoom){
       const high=ice?2.113:2.044,lamp=d-.643
       const lit=j===0||fit!=='wait'&&(j%3===1||scheme===0&&j%2===0)
       const start=b.t.pos.length/3
-      if(fit==='wait')waitingBench(b,u,q.w-.119,d,scheme)
-      else if(fit==='rail'){
+      if(fit==='wait'){
+        waitingBench(b,u,q.w-.119,d,scheme)
+        waitingRail(b,u,q.w-.119,d,p.sash)
+      }else if(fit==='rail'){
         const count=q.w>2.748?3:q.w>1.631?2:1
         bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0,seed)
-      }else if(fit==='settle')settle(b,u,q.w-.119,d,scheme,seed)
+      }else if(fit==='settle')settle(b,u,q.w-.119,d,scheme,seed,p.sash)
       else table(b,u,q.w-.117,d-.553,scheme,seed,fit==='booth')
       if(lit){
         lightfall(b,start,u,high,lamp,scheme===1?.984:.817)
@@ -110,6 +115,7 @@ export function roomDrawing(b:Bench,p:DiningRoom){
         box(chalk,x,.924,d-.411,last.width-.197,.093,.724)
         box(coal,x,1.122,d-.416,.476,.319,.381)
         if(lod)box(nickel,x,1.236,d-.214,.418,.038,.066)
+        dresser(b,p,x,last.width)
       }
     }
   })
