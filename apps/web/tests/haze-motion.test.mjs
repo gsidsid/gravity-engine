@@ -27,10 +27,11 @@ function rig(t) {
   const scene = new Scene(engine)
   // Exercise the same survey, grouping, source selection and texture uploads
   // as a moving flight. Only the final GPU draw is absent.
-  const compile = t.mock.method(EffectWrapper.prototype, 'updateEffect', () => {})
+  const compile = t.mock.method(EffectWrapper.prototype, 'updateEffect', function () {
+    this.effect = { getEngine: () => engine, isReady: () => true, dispose() {} }
+  })
   const haze = new Haze(scene, engine, { ready: true, usable: true, staticRevision: 1, root: 1, *glowing() {} })
   compile.mock.restore()
-  Object.defineProperty(haze, 'ready', { value: true })
   const material = new StandardMaterial('Apron • approach optics', scene)
   t.after(() => {
     haze.dispose()

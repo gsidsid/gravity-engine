@@ -163,7 +163,10 @@ test('cuts reject late lists and never load the whole forest while waiting for s
     else globalThis.Worker = original
   })
   const cards = [], streams = []
-  engine.updateDynamicVertexBuffer = (_, data) => (data instanceof Float32Array ? cards : streams).push([...data])
+  // Both lists now have four-byte instance strides. Identify the card stream
+  // by its actual binding so branch plot IDs remain independently checked.
+  const picks = mesh.getVertexBuffer('pick').getBuffer()
+  engine.updateDynamicVertexBuffer = (buffer, data) => (buffer === picks ? cards : streams).push([...data])
   let roots = 0, plots = 0
   const flags = new Uint16Array(across * 2)
   engine.updateTextureData = (tex, data, x, y) => {
