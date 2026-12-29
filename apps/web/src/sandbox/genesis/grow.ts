@@ -128,9 +128,24 @@ export const rankOf = (leaf: Key) => draw(leaf, 92)
 /** `orders`: how far growth is followed. `keep`: share of leaves grown, each
  * then larger by the root of what is left out, so the crown keeps its cover.
  * `sample`: only leaves of a lower `rankOf` are listed, the others are counted. */
-export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 9, keep = 1, sample = 1): Plant {
+export function grow(
+  g: Genome,
+  key: Key,
+  at: Setting,
+  height: number,
+  orders = 9,
+  keep = 1,
+  sample = 1,
+  /** Only for the packed crown. Omitted points and leaves do not contribute to its radius. */
+  crown?: { room: number; bare: number; needles: boolean },
+): Plant {
   const out: Plant = { axes: [], leaves: [], skipped: 0, height, radius: 0, genome: g }
+  const buds: (() => void)[] = []
+  let population = 0
+  const tapers: number[][] = []
   const levels = Math.min(orders, Math.floor(g.orders + 0.5))
+  if (crown && (levels !== 3 || g.orders !== 3 || g.bloom !== 0 || keep !== 1))
+    throw new Error('Unexpected packed crown')
   const pull = at.gravity / 9.81
   const windy = size(at.wind)
   const larger = Math.min(3.4, Math.sqrt(1 / keep))
@@ -192,6 +207,11 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       order === 0
         ? Math.max(2, Math.round(g.units))
         : parts(g, order, length / (height * g.reach))
+    // The last shoot of a conifer is one ribbon from foot to tip.
+    // Walk every bend but only store the two points that form the chord.
+    const ribbon = crown?.needles && order === levels && order === 3 && !g.leaves && !g.bloom
+    const taper = !crown || juicy || pads ? undefined :
+      (tapers[steps] ??= Array.from({ length: steps }, (_, i) => pow(1 - (i + 1) / (steps + 0.25), g.taper)))
     const points: P[] = [base],
       radii = [juicy || pads ? girth(g, order, 0, radius, length) : radius]
     let d = along,
@@ -233,17 +253,17 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
       next = add(next, at.wind, 0.05 * rate * (1.2 - 0.6 * g.wood))
       d = unit(next)
       p = add(p, d, s)
+      if (ribbon && i + 1 < steps) continue
       points.push(p)
-      radii.push(
-        juicy || pads
-          ? girth(g, order, (i + 1) / steps, radius, length)
-          : radius * pow(1 - (i + 1) / (steps + 0.25), g.taper),
-      )
+      radii.push(juicy || pads
+        ? girth(g, order, (i + 1) / steps, radius, length)
+        : radius * (taper ? taper[i] : pow(1 - (i + 1) / (steps + 0.25), g.taper)))
       out.radius = Math.max(out.radius, Math.sqrt(p[0] * p[0] + p[2] * p[2]))
     }
     const self: Axis = { order, key: k, points, radii, vigour, along, stem, share }
     if (g.flatten > 0.2) self.face = plane
     out.axes.push(self)
+    if (ribbon) return
     // Each piece of the axis is straight, so its direction, and a direction at
     // a right angle to it, are worked out once for all that sits on it.
     const pieces: { d: P; e: P }[] = []
@@ -355,6 +375,14 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     // Leaves sit on the last two orders, denser towards the light.
     const last = order >= Math.min(levels, Math.floor(g.orders + 0.5) - (g.orders > 1.5 ? 1 : 0))
     if (last && g.leaves > 0.12) {
+      if (crown) {
+        // Packed trees only bear leaves on orders two and three. Their
+        // bud keys give an exact count before any geometry is made.
+        emit(true)
+        buds.push(emit)
+      } else emit()
+    }
+    function emit(countOnly = false) {
       // Stalks of leaves twist until the blades lie flat to the sky.
       const level = tree && g.slim > 0.15 && g.leaflets < 2
       const share = order === Math.floor(g.orders + 0.5) ? 1 : 0.45
@@ -367,6 +395,17 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
           const kl = child(kn, 10 + j)
           if (keep < 1 && draw(kl, 60) > keep) continue
           spin += g.spiral
+          const tufts = Math.max(1, Math.round(g.tuft * more * (0.8 + 0.4 * draw(kl, 5)) * (keep < 1 ? Math.sqrt(keep) : 1)))
+          if (countOnly) {
+            population += tufts
+            continue
+          }
+          let first = 0
+          if (crown && sample < 1) {
+            while (first < tufts && rankOf(child(kl, 70 + first)) >= sample) first++
+            out.skipped += first
+            if (first === tufts) continue
+          }
           let t = clamp((i + (j + draw(kl, 1)) / Math.max(1, many)) / spots, 0.03, 1)
           if (g.joint > 0.3) t = Math.max(1, Math.round(t * steps)) / steps - 1e-4
           const young = t
@@ -384,10 +423,6 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
                   0.5 * (1 - at.vigour),
               )
           const e = turn(here.e, here.d, spin + 0.3 * bell(kl, 4))
-          const tufts = Math.max(
-            1,
-            Math.round(g.tuft * more * (0.8 + 0.4 * draw(kl, 5)) * (keep < 1 ? Math.sqrt(keep) : 1)),
-          )
           const ripe = mix(0.8, 1.05, 1 - age),
             set = 0.72 + 0.4 * sin(Math.min(1, 0.2 + t) * 2.6),
             open = dead
@@ -402,9 +437,9 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
           const [dx, dy, dz] = here.d
           // This runs once for every leaf of a plant, up to half a million
           // times, so it is written out in plain numbers.
-          for (let q = 0; q < tufts; q++) {
+          for (let q = first; q < tufts; q++) {
             const kq = child(kl, 70 + q)
-            if (sample < 1 && rankOf(kq) >= sample) {
+            if (sample < 1 && (!crown || q > first) && rankOf(kq) >= sample) {
               out.skipped++
               continue
             }
@@ -701,6 +736,23 @@ export function grow(g: Genome, key: Key, at: Setting, height: number, orders = 
     ]
     const long = height * (stems > 1 ? mix(1.05, 0.62, far) * (1 + 0.13 * bell(k, 3)) : 1)
     axis(0, k, foot, way, long, long * g.stout * mix(0.9, 1.25, at.age), 1, beside(way))
+  }
+  if (crown && population) {
+    const fits = crown.room / population
+    // Same full sample as the original retry, without growing the wood twice.
+    const target = sample < 1 && fits > 0.95 * sample ? 1 : sample
+    // A bare tree counts fallen and skipped leaves differently. Otherwise
+    // the first room leaves suffice, provided we never split a tied rank
+    // in leafage's 20-bit sort. The margin only reduces the chance of a retry.
+    const bucket = 1048576
+    const limit = Math.ceil(bucket * 1.14 * fits) / bucket
+    sample = crown.bare > 0 || population >= bucket ? target : Math.min(target, limit)
+    for (const emit of buds) emit()
+    if (sample < target && out.leaves.length <= crown.room) {
+      sample = target
+      out.leaves.length = out.skipped = 0
+      for (const emit of buds) emit()
+    }
   }
   return out
 }
@@ -1333,8 +1385,8 @@ function thorn(
   out.part.push(kind, tone * 1.15, 0, 0)
 }
 
-/** Linear colours of leaf, old leaf, bark and petal, from the genes. */
-export function palette(g: Genome, key: Key) {
+/** A chart of the ground needs just the leaves of the local plants. */
+export function leafColour(g: Pick<Genome, 'dark' | 'pigment' | 'green' | 'hairy'>, key: Key) {
   const v = 1 + 0.09 * bell(key, 80)
   const light = mix(1.25, 0.42, g.dark) * v
   // Green plants leave green light over. Under another star, or with other
@@ -1351,7 +1403,12 @@ export function palette(g: Genome, key: Key) {
     (c) => mix(c * light, 0.33, g.hairy * 0.55),
   ) as P
   const tint = (i: number) => (i ? other[i] : green)
-  const leaf = green.map((_, q) => mix(tint(j)[q], tint(j + 1)[q], smooth(w - j))) as P
+  return green.map((_, q) => mix(tint(j)[q], tint(j + 1)[q], smooth(w - j))) as P
+}
+
+/** Linear colours of leaf, old leaf, bark and petal, from the genes. */
+export function palette(g: Genome, key: Key) {
+  const leaf = leafColour(g, key)
   const old = [mix(0.42, 0.33, g.turned), mix(0.3, 0.12, g.turned), 0.045] as P
   const bark = [mix(0.16, 0.13, g.bark), mix(0.14, 0.075, g.bark), mix(0.122, 0.045, g.bark)].map(
     (c, q) => mix(c * mix(0.6, 2.6, g.pale * g.pale), [0.6, 0.57, 0.52][q], smooth(g.pale * 5 - 4)),
