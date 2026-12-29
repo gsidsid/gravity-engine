@@ -18,6 +18,8 @@ export type ReturnLight = {
   hatch: number
   /** A reeded lower light in a dining room. Absent on ordinary lites. */
   reed?: boolean
+  /** Deep, fixed shop windows. Distinct from opening hatches and sales rooms. */
+  display?: 'warm' | 'work' | 'ribbed'
   // Normalised station coordinates of each glazing bar and the end shoes.
   bars: readonly number[]
 }

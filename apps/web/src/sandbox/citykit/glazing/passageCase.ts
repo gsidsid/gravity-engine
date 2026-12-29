@@ -36,7 +36,8 @@ function casement([name, trade]: Unit, width: number, low: number): ReturnLight 
   const base = low + .011
   return { name, wall: 0, glass: 0, back: 0, liner: 0,
     span, sill: base - .031, head: 3.218, height: 3.194 - base,
-    hatch: -1, bars, reed: trade === 'counter' || name === 'COFFEE' }
+    hatch: -1, bars, display: trade === 'counter' || name === 'COFFEE' ? 'ribbed' :
+      lowWindow || name === 'PANTRY' ? 'warm' : 'work' }
 }
 
 function survey(id: number) {
