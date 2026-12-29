@@ -192,10 +192,61 @@ function head(b:Bench,p:DiningRoom,leaf:Light,i:number){
   }else if(lod)box(sash==='bread'?bronze:steel,x,y+.122,d+.078,w-.039,.067,.125)
 }
 
+// One glazed leaf parks against the outboard light. Its toe shoe, pivot
+// pins and carrier protect the real transparent pane. The grip is on the
+// exposed stile; the opposing jamb receives only a recessed keeper.
+function pocket(b:Bench,p:DiningRoom,x:number,y:number,powered:boolean){
+  const {box,t,at,lod,fine,ice}=b
+  const {side:s,depth:d,sash}=p
+  const material=stock(b,p),rail=ice?nickel:bronze
+  const outside=x-s*.7365,stile=outside-s*.118
+  const bottom=p.panes[0].bottom
+  if(powered){
+    // Paired infrared receivers and the manual release under the
+    // protected upper track. Leave the light curtain itself invisible.
+    const spindle=x-s*.772
+    box(iron,spindle,1.044,d+.149,.131,.297,.039)
+    box(rail,spindle,1.031,d+.167,.101,.144,.037)
+    box(coal,x,y-.142,d+.104,.27,.056,.082)
+    box(ice?milk:warm,x+.065,y-.149,d+.148,.047,.024,.018)
+    if(lod){
+      box(material,stile,1.326,d+.027,.064,1.833,.099)
+      box(seal,stile,1.322,d+.073,.029,1.769,.037)
+      for(const h of [.778,1.396])box(rail,stile,h,d+.081,.067,.062,.043)
+    }
+    return
+  }
+  const opening=y-.209-bottom
+  const mid=bottom+opening*.5
+  box(sash==='bistro'?bronze:material,stile,mid,d+.047,.097,opening+.061,.133)
+  box(seal,stile-s*.048,mid,d+.053,.017,opening+.021,.084)
+  const pull=stile-s*.037,lo=sash==='bistro'?.664:.839
+  const hi=sash==='steam'?1.589:sash==='bistro'?1.577:1.408
+  t.pipe(rail,at(pull,lo,d+.174),at(pull,hi,d+.174),.022,fine?11:7)
+  for(const h of [lo+.042,hi-.042]){
+    t.pipe(iron,at(pull,h,d+.089),at(pull,h,d+.177),.018,7)
+    if(fine)t.pipe(rail,at(pull,h,d+.103),at(pull,h,d+.129),.034,10)
+  }
+  if(!lod)return
+  const hinge=stile-s*.557
+  box(rail,hinge,mid,d+.021,.041,opening+.028,.091)
+  for(const h of [bottom+.052,y-.24]){
+    box(iron,(stile+hinge)*.5,h,d+.038,.658,.049,.085)
+    t.pipe(rail,at(hinge,h-.079,d+.077),at(hinge,h+.077,d+.077),.027,fine?10:7)
+    if(fine)t.pipe(steel,at(hinge,h-.014,d+.077),at(hinge,h+.012,d+.077),.03,9)
+  }
+  box(rail,x+s*.767,1.092,d+.098,.087,.163,.062)
+  box(seal,x+s*.779,1.107,d+.127,.033,.087,.019)
+  if(fine){
+    box(iron,stile,1.084,d+.118,.081,.112,.028)
+    t.pipe(nickel,at(stile,1.086,d+.122),at(stile,1.086,d+.151),.024,10)
+  }
+}
+
 // The pockets of the open doors remain behind the outer mullions.
 // Pulls, readers and recessed lights stay outside the 1.27 m passage.
 function entrance(b:Bench,p:DiningRoom){
-  const {box,t,at,lod,fine,ice}=b
+  const {box,lod,ice}=b
   const {sash,depth:d}=p
   const x=p.side*p.door,y=p.panes[1].bottom
   const k=stock(b,p),deep=sash==='bistro',powered=sash==='coffee'||sash==='grill'
@@ -230,14 +281,9 @@ function entrance(b:Bench,p:DiningRoom){
       box(ice?milk:warm,q-.033*a,1.219,d+.164,.023,.107,.019)
     }else{
       box(sash==='bread'?elm:k,q,1.128,d-.192,.194,1.556,.228)
-      if(lod){
-        const z=d-.371,lo=sash==='bread'?.837:.711,hi=sash==='steam'?1.63:1.321
-        t.pipe(sash==='bread'?brass:nickel,at(q,lo,z),at(q,hi,z),.027,fine?10:6)
-        for(const y0 of [lo+.031,hi-.031])
-          t.pipe(iron,at(q,y0,d-.266),at(q,y0,z-.008),.024,7)
-      }
     }
   }
+  pocket(b,p,x,y,powered)
 }
 
 export function streetWindows(b:Bench,p:DiningRoom){

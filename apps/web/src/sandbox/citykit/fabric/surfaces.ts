@@ -142,7 +142,15 @@ export function buildingWorks(w: Works, theme: PortTheme, displayGlass = true): 
     }
     return source.vertex(p,n,paint,u,v)
   }
-  // The upload reads heated ranges on the owning Works. Inherited
-  // methods would otherwise create a private list on this drawing.
-  return specify(Object.create(w,{g:{value:g},heatedFloor:{value:w.heatedFloor.bind(w)}}),theme)
+  // Upload and the roof survey both use the owning Works. Forward through
+  // the same owner even if fitOut or a shop takes a second view of this one.
+  // All stock writers (including siblings) must see the latest callback.
+  return specify(Object.create(w,{
+    g:{value:g},
+    heatedFloor:{value:w.heatedFloor.bind(w)},
+    chartStock:{
+      get:()=>w.chartStock,
+      set:(write:Works['chartStock'])=>{w.chartStock=write},
+    },
+  }),theme)
 }

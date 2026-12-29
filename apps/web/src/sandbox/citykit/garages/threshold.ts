@@ -1,6 +1,7 @@
-import { Y } from '../../vessel/geometry'
+import { X, Y, Z } from '../../vessel/geometry'
 import { formedTube, metal } from '../../port/metalwork'
 import { castText } from '../letterpress/cast'
+import { indoors } from '../merchants/shelter'
 import { rampHalf, rampX } from './plan'
 import { serviceBed } from './parcel'
 import { fastCharge } from '../mobility/marques/registry'
@@ -53,7 +54,17 @@ function shutter(b:Yard,x:number,z:number,w:number,h:number){
 function charging(b:Yard){
   const {g,box,fine,mid,theme,t,ev,v}=b
   chargeArchitecture(b)
-  chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family))
+  // Only this installation (including the two guard sockets) is beneath
+  // the parking deck. The apron and motorway share the same dispenser.
+  indoors(g,()=>{
+    chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family))
+    if(mid)return
+    // The simplified dispenser has no guards. Keep the same anchored
+    // posts and visible concrete shoulders here as on the near drawing.
+    const [x,y,z]=ev.charger
+    for(const s of sides)t.turn(paper,[x+s*.675,y,z+(s<0?.227:.519)],
+      [[0,0],[0,.137],[.144,.137],[.144,.089],[.829,.089],[.829,0]],6,[Y,Z,X])
+  })
   if(!mid)return
   chargerMark(b)
   locator(b)
@@ -71,12 +82,11 @@ function charging(b:Yard){
 }
 
 function inspection(b:Yard){
-  const {u,v,bed,box,t,mid,fine}=b
-  const z=v-5.425
+  const {u,v,bed,box,mid,fine}=b
   const w=u-7
   const lo=bed-4.092,hi=bed+4.092
   b.slab(b.earth,3.38,u-.341,-v+.376,v-10.26,0,3.665)
-  b.slab(b.asphalt,3.38,u-.345,v-10.26,v-.399,0,.044)
+  indoors(b.g,()=>b.slab(b.asphalt,3.38,u-.345,v-10.26,v-.399,0,.044))
   foyer(b,lo)
   {
     const a=hi,c=u-.382
@@ -93,6 +103,18 @@ function inspection(b:Yard){
       }
     }
   }
+  // Keep the external shutter, fascia and sign on the outdoor chart.
+  indoors(b.g,()=>cradle(b))
+  if(!mid)return
+  shutter(b,bed,v-.613,7.51,2.831)
+  bayOperator(b)
+  box(b.frame,bed,4.74,v-.407,w-.71,1.191,.374)
+  indoors(b.g,()=>serviceTools(b))
+}
+
+function cradle(b:Yard){
+  const {v,bed,box,t,mid,fine}=b
+  const z=v-5.425
   // The lower service cradle is captive between four lifting screws.
   // Wheel contact lies on the two inboard platforms, not on the beams.
   box(iron,bed,.147,z,3.813,.236,7.446,.068)
@@ -111,10 +133,11 @@ function inspection(b:Yard){
       }
     }
   }
-  if(!mid)return
-  shutter(b,bed,v-.613,7.51,2.831)
-  bayOperator(b)
-  box(b.frame,bed,4.74,v-.407,w-.71,1.191,.374)
+}
+
+function serviceTools(b:Yard){
+  const {v,bed,box,t,fine}=b
+  const z=v-5.425
   for(const s of sides){
     const x=bed+s*3.125
     box(iron,x,3.486,z,.496,.359,8.859,.026)
