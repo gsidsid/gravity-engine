@@ -137,15 +137,25 @@ export function firstView(
     // takeoff, then lead both bands once we have a course.
     const span = level > 0 ? .87 * detail * size + (level === 1 && !stopped ? lead : 0)
       : level === 0 ? lead || 1.3 * fine : .5 * fine
-    for (const turn of level === 1 ? [0, -.625, .625] : [0, -2/3, 2/3, -1/3, 1/3]) {
+    const turns = level === 1 ? [0, -.625, .625] : [0, -2/3, 2/3, -1/3, 1/3]
+    // A side bearing sometimes already supplies the centre family.
+    // In that case keep the original forward slot for the first turn.
+    const shared = stopped && level === 1 && lead > 0 && turns.some(turn => {
+      if (!turn) return false
       const r = span / Math.hypot(1, turn)
+      return Math.floor((eye.x + (dx + turn * dz) * r) / size) === Math.floor((eye.x + dx * span) / size)
+        && Math.floor((eye.z + (dz - turn * dx) * r) / size) === Math.floor((eye.z + dz * span) / size)
+    })
+    for (const turn of turns) {
+      const target = shared && !turn ? span + lead : span
+      const r = target / Math.hypot(1, turn)
       const u = (dx + turn * dz) * r, v = (dz - turn * dx) * r
       const east = eye.x + u, south = eye.z + v
       const x = Math.floor(east / size), z = Math.floor(south / size)
       if (!supported(level, x, z, false) || plan.some(p => p.level === level && p.x === x && p.z === z)) continue
       const h = ground(east, south) - eye.y
       if (u * gaze.x + v * gaze.z + h * gaze.y < .72 * Math.hypot(u, v, h)) continue
-      plan.push({ level, x, z, rank: span })
+      plan.push({ level, x, z, rank: target })
       if (plan.length === 10) return plan
     }
   }

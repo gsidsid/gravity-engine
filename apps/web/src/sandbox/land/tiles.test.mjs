@@ -741,6 +741,17 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-12500,400,64)
 })
 
+test('a shared 8 m shoulder at rest leaves a complete family ahead of the first turn', () => {
+  const eye = {x:1, y:397, z:1}
+  const gaze = new Vector3(0, -.28, -.96)
+  const families = stopped => firstView(eye, gaze, 217, 512, () => 180, false, stopped)
+    .filter(n => n.level === 1).map(n => [n.x, n.z])
+  // The left bearing already covers the centre here. Use the remaining
+  // slot along the original course, within the same three-family limit.
+  assert.deepEqual(families(true), [[0,-3],[0,-2],[-1,-2]])
+  assert.deepEqual(families(false), [[0,-3],[1,-3],[-2,-3]])
+})
+
 test('a stopped chase covers the 8 m crossing before launch and the flank as it turns', t => {
   const {eye, queue, answer, draw, check} =
     coldCorner(t, [-42,397,-24], [.832,-.28,.48], Vector3.Zero(), 232)
