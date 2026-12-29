@@ -1,4 +1,5 @@
 import { aluminium, cream, pool, taskLamp } from './watchTask'
+import { circuitFeed } from './circuitFeed'
 import { charging } from './watchCell'
 import { benchKit } from './stockOptic'
 import { metal } from '../../../port/metalwork'
@@ -181,6 +182,7 @@ export function instrument(b:Rig){
   else if(cell)charging(b)
   else regulator(b)
   taskLamp(b,start,mid,cell?2.533:2.974,cell?2.523:lab?2.89:1.93)
+  if(cell)circuitFeed(b)
   // Seat the loupe in the service window. Its arm must stay away from
   // the outer jamb on a narrow frontage, and out of the public landing.
   const first=p.bays[p.hand===1?0:p.bays.length-1]
