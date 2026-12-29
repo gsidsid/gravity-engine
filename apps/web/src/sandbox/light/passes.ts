@@ -14,6 +14,7 @@ import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { returnLight, returnTap, returnReceiver } from '../citykit/roadlights/returnLight'
 import { streetFacing } from '../citykit/roadlights/streetscape'
+import { lineShade } from '../citykit/merchants/lineShade'
 import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
 import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
 import { inversion } from '../citykit/glazing/inversion'
@@ -590,6 +591,7 @@ vec3 lobe(vec3 f0,float rough,float nv){
   return f0*k.x+k.y;
 }
 ${streetRelief}
+${lineShade}
 int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
 void main(){
   ivec2 q=ivec2(gl_FragCoord.xy);
@@ -708,6 +710,8 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(max(0.,1.-vh),5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
+  if(drawn.a<=-1.&&drawn.a> -8.&&(code==1||code==7)&&depth<18.&&streetLens.x>.01)
+    light*=mix(1.,lineVisibility(q,N,depth,-drawn.a),streetLens.x);
   // Fixed room lights are folded into the G-buffer with luminous trim.
   // The light striking a shelf still has to reach the space under it.
   // Only attenuate the reflected part on static opaque stock. Retain
