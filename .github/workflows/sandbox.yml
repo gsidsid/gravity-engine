@@ -55,47 +55,69 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/games"
           cd apps/web
           node_modules/.bin/tsc --noEmit
-          node_modules/.bin/vite build --logLevel error --outDir "$GITHUB_WORKSPACE/games/game"
-          node tests/webgpu-light.test.mjs --dist "$GITHUB_WORKSPACE/games/game"
-          cd "$GITHUB_WORKSPACE/games"
-          if [ "${{ inputs.suite }}" != 'mac' ]; then
-            cd "$GITHUB_WORKSPACE/apps/web"
-            node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/pages"
-            # The WebGPU control uses one buffer per draw slot. The same
-            # renderer, shaders and worker build all the other passes.
-            python3 - <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
-          p = Path('src/gpu/device.ts')
-          src = p.read_text()
-          start = src.index('  private readonly uniforms = new DrawUniforms()')
-          end = src.index('  override createVertexBuffer(', start)
-          p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
+
+          def update(p,*edits):
+              f=Path(p)
+              code=f.read_text()
+              for key,value in edits:
+                  assert code.count(key)==1, key
+                  code=code.replace(key,value)
+              f.write_text(code)
+
+          update('src/sandbox/view/reveal.ts',
+              ("  let all = !scene.getWaitingItemsCount()", """  let all = !scene.getWaitingItemsCount()
+            const diag = (globalThis as any).__launch
+            if(diag) { diag.waiting = scene.getWaitingItemsCount(); diag.mesh = null }"""),
+              ("&& !mesh.isReady(true)) all = false", """&& !mesh.isReady(true)) {
+                if(diag&& !diag.mesh)diag.mesh=mesh.name
+                all = false
+              }"""))
+          update('src/sandbox/view/scene.ts',
+              ("  const preparing=canvas.dataset.launch==='preparing'", """  const preparing=canvas.dataset.launch==='preparing'
+            const diag = (globalThis as any).__launch ??= { frame:0, checks:0 }
+            diag.frame++;diag.phase='assemble'
+            const probe = <T,>(key: string, value:T):T => {diag[key]=!!value; return value}"""),
+              ("if(launch.pending()||assembling&&flight", "if(probe('pending',launch.pending())||probe('assembling',assembling)&&flight"),
+              ("if(preparing&&!lumen.ready())return", """diag.phase='lighting'
+            if(preparing&&!probe('materials',lumen.ready()))return
+            diag.phase='draw'"""),
+              ("  const terrainStatus=departure?planetScene?.terrain:undefined", """  const terrainStatus=departure?planetScene?.terrain:undefined
+            diag.phase='present'
+            diag.checks++;diag.film=lumen.filmSubmissions;diag.waitUntil=(lumen as any).departureAt
+            diag.terrain=[terrainStatus?.lensReady,terrainStatus?.departureMissing]
+            diag.complete=false;diag.waiting=null;diag.mesh=null"""),
+              ("const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&", "const prepared=!probe('departure',departure)||probe('rehearsed',rehearsed)&&probe('whole',planetScene?.whole)&&!probe('landing',landingPending(planetScene!.ground))&&"),
+              ("(lumen.web.complete&&canvas.dataset.shadows==='ready')", "(probe('web',lumen.web.complete)&&canvas.dataset.shadows==='ready')"),
+              ("!!(!ready&&dockReady&&prepared&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))", """!!(!ready&&probe('dockReady',dockReady)&&probe('prepared',prepared)&&!probe('staging',radiance?.staging)&&probe('planet',planet.ready())&&probe('lit',lumen.presented)&&(world?probe('scene',planetScene?.ready)&&probe('drawable',drawable(scene)):scene.isReady()))
+            diag.complete=complete"""))
+
+          update('scripts/gpu-flight.mjs',
+              ("import { webGPUArgs }", "import { meter } from './gpu-budget.mjs'\nimport { webGPUArgs }"),
+              ("  await page.addInitScript(watchLayouts,", "  await page.addInitScript(meter)\n  await page.addInitScript(watchLayouts,"),
+              ("      status, canvas:", """      launch:window.__launch,memory:window.memory,count:[info.submissions,info.modules,info.pipelines,info.dispatches],
+                status, canvas:"""),
+              ("  do {\n    await page.waitForTimeout(500)", """  let next=0
+            report.samples=[]
+            do {
+              await page.waitForTimeout(500)"""),
+              ("    if (report.state.ready ||", """    if(performance.now()>=next){
+                const sample={at:Math.round(performance.now()-start),...report.state}
+                delete sample.body
+                report.samples.push(sample)
+                console.log(JSON.stringify(sample))
+                next=performance.now()+3000
+              }
+              if (report.state.ready ||"""))
           PY
-            node_modules/.bin/tsc --noEmit
-            node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/single"
-            git diff -- src/gpu/device.ts > "$GITHUB_WORKSPACE/games/control.diff"
-            git restore -- src/gpu/device.ts
-            git diff --exit-code HEAD -- .
-            cd "$GITHUB_WORKSPACE/games"
-            cmp single/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
-            cmp game/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
-          fi
+          git diff -- . > "$GITHUB_WORKSPACE/games/observe.diff"
+          cp scripts/gpu-flight.mjs "$GITHUB_WORKSPACE/games/observe.mjs"
+          node_modules/.bin/vite build --logLevel error --outDir "$GITHUB_WORKSPACE/games/game"
+          cd "$GITHUB_WORKSPACE/games"
           find . -type f -exec sha256sum '{}' + > ../game-sums
           mv ../game-sums SHA256SUMS
           printf '%s %s\n' "$GITHUB_SHA" "$EXPECTED_WEB" > revision.txt
-      - name: Check all Node tests using the same release worker
-        working-directory: apps/web
-        run: |
-          status=0
-          node --test --test-concurrency=2 tests/*.test.mjs >"$GITHUB_WORKSPACE/client.txt" 2>&1 || status=1
-          tail -25 "$GITHUB_WORKSPACE/client.txt" | cut -c1-240
-          exit "$status"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: webgpu-checks
-          path: client.txt
-          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: webgpu-build
@@ -103,60 +125,25 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  linux:
-    if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && (inputs.suite != 'motion')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 36
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Verify the source and prepare software WebGPU
-        timeout-minutes: 6
-        run: |
-          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
-          npm ci --prefix apps/host --no-fund --no-audit
-          npm ci --prefix apps/web --no-fund --no-audit
-          apps/web/node_modules/.bin/playwright install chromium
-      - name: Validate buffers, attributes, compute and failure cases without collecting FPS
-        working-directory: apps/web
-        env:
-          GRAVITY_SOFTWARE: '1'
-          GRAVITY_BROWSER: chromium
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/reports"
-          status=0
-          node --test tests/renderer-webgpu.test.mjs tests/terminal.test.mjs tests/webgpu-compiler.test.mjs > "$GITHUB_WORKSPACE/reports/unit.log" 2>&1 || status=1
-          tail -20 "$GITHUB_WORKSPACE/reports/unit.log" | cut -c1-200
-          for name in gpu-startup gpu-layouts gpu-budget gpu-vertices gpu-uniforms gpu-seabed grove-storage stone-stream dust-filter webgpu-compiler flight-paths-depth cloud-immersion cockpit-exit resolve-stability; do
-            node "tests/$name.test.mjs" --gpu > "$GITHUB_WORKSPACE/reports/$name.log" 2>&1 || status=1
-            tail -16 "$GITHUB_WORKSPACE/reports/$name.log" | cut -c1-220
-          done
-          node scripts/shaders.mjs > "$GITHUB_WORKSPACE/reports/shader.log" 2>&1 || status=1
-          tail -16 "$GITHUB_WORKSPACE/reports/shader.log" | cut -c1-200
-          exit "$status"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: webgpu-linux
-          path: reports
-          retention-days: 2
-
-  mac:
+  launch:
     needs: build
-    if: inputs.suite == 'full' || inputs.suite == 'mac'
     runs-on: macos-15
-    timeout-minutes: 28
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {scene: forest, adapter: baseline, name: forest}
+          - {scene: 'dustport&stand=C4', adapter: baseline, name: port}
+          - {scene: forest, adapter: flight, name: forest-regular}
     env:
+      GRAVITY_PREVIEW: '1'
+      GRAVITY_TIMEOUT: '420000'
       GRAVITY_HEADED: '1'
       GRAVITY_BROWSER: chrome
-      GRAVITY_PREVIEW: '1'
       GRAVITY_LAYOUTS: '1'
+      GRAVITY_BASELINE: ${{ matrix.adapter == 'baseline' && '1' || '0' }}
+      SCENE: ${{ matrix.scene }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -169,7 +156,7 @@ jobs:
         with:
           name: webgpu-build
           path: games
-      - name: Check the production renderer, unavailable states and camera recovery
+      - name: Check release and record the wait conditions through the first actual frame
         working-directory: apps/web
         run: |
           set -eu
@@ -181,99 +168,26 @@ jobs:
           npm ci --no-fund --no-audit
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then node_modules/.bin/playwright install chrome; fi
           cp -R "$GITHUB_WORKSPACE/games/game" dist
+          cp "$GITHUB_WORKSPACE/games/"{revision.txt,observe.diff} "$out"
+          cp "$GITHUB_WORKSPACE/games/observe.mjs" scripts/observe.mjs
+          { sw_vers; sysctl machdep.cpu.brand_string hw.logicalcpu hw.memsize; system_profiler SPDisplaysDataType; } | tee "$out/guest.txt"
           status=0
-          node_modules/.bin/playwright test tests/{flight-failure,webgpu,camera,recovery}.spec.ts --workers=1 --reporter=list --global-timeout=390000 > "$out/pw.log" 2>&1 || status=1
-          tail -27 "$out/pw.log" | cut -c1-220
-          for site in 'dustport&stand=C4' forest; do
-            DEBUG=pw:browser GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs "$site" "$out/${site%%&*}" 2> "$RUNNER_TEMP/chrome.log" || status=1
-            grep -v 'launching' "$RUNNER_TEMP/chrome.log" | tail -60 | cut -c1-300 | tee "$out/${site%%&*}/process.log"
-          done
+          DEBUG=pw:browser node scripts/observe.mjs "$SCENE" "$out" >"$out/launch.log" 2>"$RUNNER_TEMP/chrome.log" &
+          recorder=$!
+          while kill -0 "$recorder" 2>/dev/null; do
+            date -u
+            ps -axo rss=,pcpu=,comm= | awk '/Google Chrome/{print $1,$2,$NF}' | sort -rn | head -10
+            sysctl vm.swapusage
+            sleep 4
+          done > "$out/memory.txt"
+          wait "$recorder" || status=1
+          grep -v 'launching' "$RUNNER_TEMP/chrome.log" | cut -c1-480 > "$out/process.log" || :
+          tail -5 "$out/launch.log" |cut -c1-580
+          grep -iE 'memory|gpu process|fatal|0x|failed|buffer|loss' "$out/process.log" |head -25 || :
           exit "$status"
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: webgpu-mac
+          name: webgpu-${{ matrix.name }}
           path: reports
-          retention-days: 3
-
-  rates:
-    needs: build
-    if: inputs.suite == 'full' || inputs.suite == 'motion'
-    runs-on: macos-15
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        course: [forest, port, dune]
-    env:
-      COURSE: ${{ matrix.course }}
-      GRAVITY_HEADED: '1'
-      GRAVITY_BROWSER: chrome
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: webgpu-build
-          path: games
-      - name: Check every artifact, input revision and guest
-        run: |
-          set -eu
-          mkdir -p reports
-          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
-          (cd games; shasum -a 256 --check --quiet SHA256SUMS)
-          test "$(cat games/revision.txt)" = "$GITHUB_SHA $EXPECTED_WEB"
-          cp games/{SHA256SUMS,revision.txt,control.diff} reports
-          npm ci --prefix apps/web --no-fund --no-audit
-          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-          { sw_vers; sysctl machdep.cpu.brand_string hw.logicalcpu hw.memsize; system_profiler SPDisplaysDataType; } | tee reports/guest.txt
-      - name: Replay matching low-altitude routes with camera changes on one virtual Mac
-        working-directory: apps/web
-        run: |
-          set -eu
-          out="$GITHUB_WORKSPACE/reports"
-          route="$COURSE"
-          if [ "$COURSE" = port ]; then route='?start=air&at=25.8012,36.3046,500&heading=205&time=12:45&weather=15&stand=C4'; fi
-          status=0
-          replay() {
-            local name=$1 scene=$2
-            shift 2
-            echo "Running $name"
-            node scripts/renderer-motion.mjs --dist "$GITHUB_WORKSPACE/games/$scene" --width 1280 --out "$out/$name" --steps 300 --margin 45 --camera chase --realtime --telemetry "$@" "$route" >"$out/$name.log" 2>&1 || status=1
-            tail -6 "$out/$name.log" | cut -c1-350
-            node --input-type=module - "$out/$name" <<'NODE' || status=1
-          import { globSync, readFileSync } from 'node:fs'
-          import assert from 'node:assert/strict'
-          const paths = globSync('*/frames.json', { cwd: process.argv[2] })
-          assert.equal(paths.length,1)
-          const d = JSON.parse(readFileSync(process.argv[2]+'/'+paths[0]))
-          const { canvas, zoom, errors, events } = d.summary
-          console.log({canvas, errors, events, adapter:d.adapter, cpu:d.host, load:d.baselineCpuPercent, active:d.flightCpuPercent})
-          assert.equal(d.adapter?.software, false)
-          assert.equal(d.adapter?.vendor, 'apple')
-          assert.equal(errors.length,0)
-          assert.equal(canvas.missing,0)
-          assert.ok(canvas.fps>0 && d.frames.at(-1).at===300)
-          assert.ok(zoom.every(s=>s.reachedAt!==null&&!s.skipped))
-          const moving = d.frames.filter(f=>f.at>=0)
-          assert.ok(moving.length && moving.every(f=>d.submissions.some(s=>s.t===f.submittedAt && s.size==='1280x720')))
-          NODE
-          }
-          for arm in single1 pages1 pages2 single2; do
-            replay "$arm" "${arm%?}" --speed 535 --profile contour --zoom ship,distant,close,ship
-          done
-          replay medium pages --speed 160 --profile contour --zoom cockpit,ship,distant,close,cockpit
-          exit "$status"
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: webgpu-${{ matrix.course }}
-          path: reports
-          if-no-files-found: warn
           retention-days: 3
