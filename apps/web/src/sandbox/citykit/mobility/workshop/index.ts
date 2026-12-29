@@ -29,7 +29,9 @@ export function coachwork(b:Car){
     for(const s of sides)impact(b,s)
   }else{
     monocoque(b,b.model===3?tramFrame:estateFrame)
-    for(const s of sides)signature(b,s)
+    // The airport shuttle has its own front projectors in staff().
+    // It keeps the same rear optical carrier as the stop-equipped bus.
+    for(const s of sides)if(b.model!==3||s<0)signature(b,s)
   }
   bodywork(b)
   // The work pickup is ordered with the fleet five-spoke wheel,

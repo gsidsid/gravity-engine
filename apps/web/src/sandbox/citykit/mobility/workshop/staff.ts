@@ -2,24 +2,26 @@ import { type V, Z } from '../../../vessel/geometry'
 import { type Car, sides, seal, steel, iron } from '../../../urban/fleet/schedule'
 import { end, flank, pin, top, vent } from '../heavy/form'
 import { roll } from '../motor/pressingDie'
-import { coal, dish, edge, garnet, glass, hinge, insertMetal, latch, nickel, scrub, signal, stove, type } from './shop'
+import { coal, dish, edge, garnet, hinge, insertMetal, latch, nickel, scrub, signal, stove, type } from './shop'
 import { sash } from './sash'
+import { sojiFront } from './sojiFront'
+import { coachPost, crewMarker, entryHardware } from './sojiCab'
 
 // An airport crew bus has a raised full-height equipment bay behind
 // the passenger cell. Its curving roof spans a low panoramic screen.
 // Only the kerbside opens; the far side has a fixed bench and lockers.
 function ends(b:Car){
   const {t,mid,fine}=b
-  for(const s of sides){
-    const f=end(s)
+  sojiFront(b)
+  {
+    const s=-1,f=end(s)
     // Separate crush tube under the two signal signatures. The
     // centre stops short of the beam line for two steel tow bosses.
     roll(b,iron,[
       [s*2.493,.865,.111,.063,0,.404],[s*2.662,.983,.109,.064,0,.397],
       [s*2.778,.928,.093,.052,0,.392],[s*2.848,.842,.071,.046,0,.389]])
     edge(b,[0,.605,s*2.813],f,coal,.861,.508,.33,.071)
-    if(s>0)vent(b,[0,.618,2.837],f,.679,.251,5,stove)
-    else dish(b,[0,.54,-2.838],f,steel,.568,.204,.061,.027,b.ink,.009)
+    dish(b,[0,.54,-2.838],f,steel,.568,.204,.061,.027,b.ink,.009)
     for(const q of sides){
       const x=.895*q
       t.box(b.accent,[x,.643,2.589*s],[.166,.634,.327],mid?.047:0)
@@ -30,8 +32,6 @@ function ends(b:Car){
     }
     if(fine)scrub(b,[0,.763,s*2.813],f,.534,.022,64+s)
   }
-  roll(b,b.ink,[[2.427,.936,.136,.059,0,.886],[2.582,.953,.146,.077,0,.877],
-    [2.764,.934,.092,.054,0,.847],[2.828,.81,.054,.037,0,.832]],true)
   roll(b,b.accent,[[-2.532,.891,.161,.063,0,.889],[-2.667,.956,.139,.058,0,.908],
     [-2.811,.918,.081,.052,0,.878],[-2.849,.797,.047,.031,0,.866]])
 }
@@ -60,9 +60,11 @@ function hold(b:Car){
     const x=.878*s
     edge(b,[x,1.609,-2.742],f,coal,.112,1.048,.217,.04)
     edge(b,[x,1.877,-2.768],f,garnet,.068,.455,.079,.023)
+    // Keep the luggage hatch knuckle at every range. Its outer
+    // tangent sets the silhouette of the high equipment door.
+    t.pipe(iron,[s*.358,2.176,-2.789],[s*.646,2.176,-2.789],.044,fine?14:mid?7:6)
     if(mid){
       latch(b,[s*.474,1.245,-2.796],f)
-      t.pipe(iron,[s*.358,2.176,-2.789],[s*.646,2.176,-2.789],.044,fine?14:7)
       t.pipe(steel,[s*.428,2.176,-2.787],[s*.561,2.176,-2.787],.049,12)
       for(let j=0;j<3;j++)edge(b,[x,1.199+.13*j,-2.771],f,signal,.064,.087,.049,.022)
     }
@@ -139,8 +141,7 @@ function glasshouse(b:Car){
       sash(b,[hi(a),hi(c),lo(c),lo(a)],n)
     }
     sash(b,[hi(1.554),headSide,toeSide,lo(1.554)],n)
-    t.face([head(s),headSide,toeSide,toe(s)],b.ink,[s,0,1])
-    t.beam(b.accent,head(s),toe(s),.089,.108,mid?.022:0)
+    coachPost(b,s,head(s),headSide,toeSide,toe(s))
     const x=.959*s
     t.box(b.ink,[x,1.088,.011],[.113,.335,3.661],mid?.029:0)
     t.beam(b.ink,[x,1.096,1.569],[x,.953,2.476],.174,.174,mid?.039:0)
@@ -160,10 +161,6 @@ function glasshouse(b:Car){
         if(fine)for(const u of sides)pin(b,[-1.022,1.141,.024+q*1.23+u*.203],flank(s),.014)
       }
     }
-    // Curb camera and low-mounted convex mirror on the armoured post.
-    t.beam(iron,[s*.883,1.711,2.226],[s*1.034,1.761,2.132],.057,.069)
-    edge(b,[s*1.032,1.79,2.231],end(1),stove,.137,.236,.186,.045)
-    edge(b,[s*1.031,1.799,2.037],end(-1),glass,.116,.169,.048,.031)
   }
 }
 
@@ -172,9 +169,7 @@ function duct(b:Car){
   roll(b,b.livery,[[-2.673,.859,.092,.064,0,2.277],[-2.497,.993,.121,.104,0,2.308],
     [-1.672,1.001,.138,.109,0,2.336],[1.71,.999,.142,.114,0,2.34],
     [2.049,.925,.131,.089,0,2.316],[2.211,.808,.077,.048,0,2.289]])
-  const front=end(1)
-  edge(b,[0,2.326,2.236],front,coal,1.297,.177,.137,.044)
-  type(b,[0,2.326,2.236],front,'CREW',.623,.119)
+  crewMarker(b)
   // Visible from an overpass, the removable egress hatch has its
   // own flange, two emergency hand releases and visible hinge pins.
   dish(b,[0,2.521,-.109],top,steel,.84,1.146,.117,.038,coal,.021)
@@ -204,7 +199,6 @@ function duct(b:Car){
     if(!mid)continue
     const n=b.theme==='badlands'?3:2
     for(let j=0;j<n;j++)vent(b,[x,2.572,-1.519+2.441*j/(n-1)],top,.285,.574,8,iron)
-    edge(b,[s*.511,2.329,2.249],front,signal,.122,.041,.037,.014)
     if(fine)for(let j=0;j<4;j++)
       t.box(nickel,[x,2.57,-1.143+.591*j],[.374,.038,.026],.008)
   }
@@ -215,5 +209,6 @@ export function staff(b:Car){
   hold(b)
   glasshouse(b)
   doors(b)
+  entryHardware(b)
   duct(b)
 }
