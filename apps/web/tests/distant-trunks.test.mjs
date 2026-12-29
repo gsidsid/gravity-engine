@@ -79,3 +79,38 @@ test('the Meadow thorntree stays sampled along the visible trunk during a latera
   assert.ok(Math.abs(accepted / expected - 1) < .01)
   assert.ok(longest <= 2)
 })
+
+test('sparse branches keep their resolved gaps through the last broad spray, with no extra fine sample', () => {
+  const fine = shader.indexOf('floatleaf=crownFine>0.?.5*lumps3(p*vec3(21.,24.,21.),crownKey+433u):0.;')
+  const fade = shader.indexOf('floatbough=(1.-crownFine)*(1.-smoothstep(.052,.071,crownFoot));')
+  const edge = shader.indexOf('if(leafy&&crownFine+bough>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;')
+  const gate = shader.indexOf('if(!stem&&limit_<=third*.98+.01)discard;')
+  const inner = shader.indexOf('if(sparse>0.&&crownFine+bough>0.&&!sprayed)spray=sprays(here);')
+  assert.ok(fine > 0 && fine < fade && fade < edge && edge < gate && gate < inner)
+  assert.ok(shader.includes('crownFine*(.5-.5*(spray.x+spray.y))+bough*(.5-.5*spray.x)'))
+  assert.ok(shader.includes('crownFine*(spray.x+spray.y)+bough*spray.x'))
+  assert.equal(shader.split('sprays(here)').length, 3)
+
+  const smooth = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  const weights = x => {
+    const fine = 1 - smooth(.012, .04, x)
+    const bough = (1 - fine) * (1 - smooth(.052, .071, x))
+    return [fine, bough]
+  }
+  // In this Meadow view the old cutoff made sparse crowns opaque even
+  // while the broadest clusters were still about 1.5 source pixels wide.
+  assert.deepEqual(weights(.04888), [0, 1])
+  let prev = 1
+  for (let i = 0; i <= 1000; i++) {
+    const x = i / 10000, [fine, bough] = weights(x)
+    if (x <= .012 || x >= 1 / 14) assert.equal(bough, 0)
+    if (x <= .052) assert.equal(fine + bough, 1)
+    if (x >= .04) assert.equal(fine, 0)
+    assert.ok(fine + bough >= 0 && fine + bough <= prev)
+    assert.ok(Math.abs(fine + bough - prev) < .01)
+    prev = fine + bough
+  }
+})
