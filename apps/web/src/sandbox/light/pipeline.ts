@@ -152,7 +152,7 @@ export class Pipeline {
   private readonly bloom?: Bloom
   private readonly stages: Record<
     'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
-    EffectWrapper
+    EffectWrapper | undefined
   >
   private targets?: ReturnType<Pipeline['allocate']>
   private count = 0
@@ -215,7 +215,7 @@ export class Pipeline {
     const filter = experiments?.get('lightFilter')
     if (filter !== 'fragment') this.wavelet = new Wavelet(this.engine)
     if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
-    if (experiments?.get('lightBloom') === 'compute') this.bloom = new Bloom(this.engine)
+    if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {
       status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
@@ -296,7 +296,8 @@ export class Pipeline {
         [...eye, 'siteBefore', 'shipBefore', 'full', 'pathGrid', 'reset', 'moving'],
         ['bounceNow', 'mirrorNow', 'guideNow', 'bouncePast', 'mirrorPast', 'guidePast', 'surfaceBase'],
       ),
-      smooth: stage(
+      // Compile the reference shaders only during an explicit development comparison.
+      smooth: this.wavelet && !this.waveletCheck ? undefined : stage(
         'wavelet',
         smoothShader,
         [...eye, 'full', 'stride', 'level', 'pathCorner'],
@@ -314,9 +315,9 @@ export class Pipeline {
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
         ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
-      shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
-      grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: stage('exposure', meterShader, ['open'], ['glare']),
+      shrink: this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
+      grow: this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
+      meter: this.bloom ? undefined : stage('exposure', meterShader, ['open'], ['glare']),
       film: stage(
         'film',
         filmShader,
@@ -528,7 +529,7 @@ export class Pipeline {
   }
 
   ready() {
-    return this.haze.ready && Object.values(this.stages).every((s) => s.effect.isReady())
+    return this.haze.ready && Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 
   private allocate(width: number, height: number, output?: {
@@ -708,13 +709,14 @@ export class Pipeline {
     for (let i = 0; i < times; i++) {
       this.engine.bindFramebuffer(this.drawn_.target)
       this.quad.setViewport()
-      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
+      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']]!.effect)
       this.submit(points)
     }
   }
   private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
     const { engine, quad } = this,
       wrapper = this.stages[name]
+    if (!wrapper) throw new Error(`Inactive light stage: ${name}`)
     this.drawn_.name = name
     this.drawn_.target = target
     if (target) engine.bindFramebuffer(target)
@@ -1453,7 +1455,7 @@ export class Pipeline {
     this.bloom?.dispose()
     for (const undo of this.release) undo()
     this.free()
-    for (const s of Object.values(this.stages)) s.dispose()
+    for (const s of Object.values(this.stages)) s?.dispose()
     this.roof?.dispose()
     this.snow?.dispose()
     this.drifts?.dispose()
