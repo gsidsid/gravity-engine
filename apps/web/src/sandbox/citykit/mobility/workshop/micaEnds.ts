@@ -1,21 +1,22 @@
-import { type Car,iron,seal,sides,steel,alloy } from '../../../urban/fleet/schedule'
+import { type Car,iron,seal,sides,steel } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { brake,diode } from '../../../motorpool/shop'
+import { brake } from '../../../motorpool/shop'
 import { end,insert,pin } from '../heavy/form'
 import { press,roll } from '../motor/pressingDie'
 import { sheet } from '../motor/die'
 import { cast,flint,fog,orbit,silver } from './marqueShell'
 import { coal,garnet,scrub,type } from './shop'
 import { micaBadge } from './micaPlan'
+import { micaBonnet } from './micaBonnet'
+import { micaLights } from './micaLights'
 
-const resin=metal.glass(0xbf652d),white=metal.cord(0xb0b9b4)
+const white=metal.cord(0xb0b9b4)
 
-// An optical cassette leaves the side of the car through a separate
-// pressed cheek. The old marker stuck out beyond the wing. The light
-// guide now turns with the fender and sits below the rubbed guard.
-function cheek(b:Car,s:number,q:number){
-  const rear=s<0
+// The rear light guide follows the corner of the painted wing and
+// sits between the ribbed seal and the belt over the wheel opening.
+function cheek(b:Car,q:number){
+  const s=-1
   const rows=[
     [1.705,.887,.228,.183,.19],[1.774,.896,.225,.197,.77],
     [1.849,.893,.218,.222,.99],[1.912,.877,.207,.231,1],
@@ -24,8 +25,8 @@ function cheek(b:Car,s:number,q:number){
   ]
   const keys=b.fine?rows:b.mid?rows.filter((_,j)=>j!==2):[rows[0],rows[2],rows[4],rows[6],rows[7]]
   const metal=keys.map(([z,x,lower,upper,k])=>{
-    const h=(rear?.624:.621)-.016*(z-1.705)
-    const top=upper+(rear?.093:0)
+    const h=.624-.016*(z-1.705)
+    const top=upper+.093
     const a=(y:number,d:number):V=>[q*(x+d),h+y,z*s]
     if(!b.mid)return [a(-lower,-.094),a(-lower*.84,0),a(-.021*k,.009),
       a(.022*k,.009),a(top*.78,.001),a(top,-.072)]
@@ -37,7 +38,7 @@ function cheek(b:Car,s:number,q:number){
       a(top*.832,-.006),a(top*.944,-.028),a(top,-.084),
     ]
   })
-  const hand=-s*q,guide=rear?garnet:resin
+  const hand=-s*q,guide=garnet
   if(b.mid){
     press(b,b.ink,metal,hand,0,3)
     press(b,cast,metal,hand,3,5)
@@ -58,11 +59,10 @@ function cheek(b:Car,s:number,q:number){
   }
 }
 
-// Both fibre strips sit on the stock stop and turn datum in Z. The
-// front guides fold into low asymmetric steps. The hatch markers are
-// much taller because vans are usually seen behind another vehicle.
-function lamp(b:Car,s:number,q:number){
-  const {t,fine,mid}=b,back=s<0
+// The stop bar climbs the side of the hatch above the turn and
+// reversing lights. Keep clear of the folding cargo step.
+function lamp(b:Car,q:number){
+  const {fine,mid}=b,s=-1
   const p=(x:number,y:number,z:number):V=>[q*x,y,s*z]
   const axis=end(s)
   const guide=(x:number,y:number,w:number,h:number,turn=false)=>{
@@ -71,16 +71,14 @@ function lamp(b:Car,s:number,q:number){
     const lens=corners(2.065,0),seat=corners(2.017,.005)
     const lip=mid?corners(2.057,.004):seat
     const n:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
-    b.rig.skin(turn?0xffad35:back?0xff3122:0xd8f6f7,lens,axis[0],turn?9:back?brake:diode)
+    b.rig.skin(turn?0xffad35:0xff3122,lens,axis[0],turn?9:brake)
     for(let i=0;i<4;i++){
       const j=(i+1)%4
-      sheet(b,turn?resin:back?garnet:flint,lens[i],lens[j],lip[j],lip[i],n[i])
+      sheet(b,turn?amber:garnet,lens[i],lens[j],lip[j],lip[i],n[i])
       if(mid)sheet(b,coal,lip[i],lip[j],seat[j],seat[i],n[i])
     }
   }
-  const height=back?.704:.664
-  const material=back?garnet:orbit
-  const cheek=back?.272:.209
+  const height=.704,material=garnet,cheek=.272
   roll(b,b.ink,[
     [s*1.784,.181,cheek-.038,.041,q*.681,height],
     [s*1.931,.18,cheek+.007,.049,q*.68,height],
@@ -89,7 +87,7 @@ function lamp(b:Car,s:number,q:number){
   ],true)
   // The upper folded lip covers the pegs of the cassette. Its outer
   // edge meets the cheek, continuous with the painted cowl above.
-  const deck=back?.957:.846
+  const deck=.957
   roll(b,b.ink,[
     [s*1.772,.209,.058,.021,q*.602,deck-.014],
     [s*1.944,.208,.061,.029,q*.636,deck],
@@ -98,69 +96,17 @@ function lamp(b:Car,s:number,q:number){
   ],true)
   insert(b,cast,p(.66,height,2.049),axis,.287,2*cheek-.047,.032,.119,.008)
   insert(b,material,p(.661,height,2.053),axis,.256,2*cheek-.069,.024,.101,.006)
-  if(back){
-    guide(.719,.548,.033,.111)
-    guide(.719,.672,.033,.219)
-    guide(.564,.491,.18,.028)
-    guide(.566,.598,.089,.027,true)
-    if(mid){
-      insert(b,fog,p(.619,.726,2.057),axis,.117,.118,.015,.034,.004)
-      for(const y of [.682,.712,.742,.772])
-        b.t.beam(flint,p(.571,y,2.058),p(.667,y,2.058),.01,.008)
-      if(fine)pin(b,p(.617,.863,2.055),axis,.015,garnet)
-    }
-  }else{
-    guide(.575,.527,.022,.204)
-    guide(.58,.759,.157,.021)
-    guide(.661,.533,.089,.025,true)
-    const c=p(.696,.66,2.017)
-    t.turn(iron,c,[[-.048,0],[-.048,.071],[.039,.069],[.042,.058],[.031,.051],[.031,0]],fine?22:mid?12:8,axis)
-    t.turn(fog,c,[[.024,0],[.024,.05],[.038,.041],[.044,.015],[.044,0]],fine?20:mid?10:8,axis)
-    if(fine){
-      t.band(steel,c,.036,.04,.063,.057,.002,18,axis)
-      t.beam(alloy,p(.669,.673,2.058),p(.717,.673,2.061),.004,.004)
-    }
-  }
+  guide(.719,.548,.033,.111)
+  guide(.719,.672,.033,.219)
+  guide(.564,.491,.18,.028)
+  guide(.566,.598,.089,.027,true)
   if(!mid)return
+  insert(b,fog,p(.619,.726,2.057),axis,.117,.118,.015,.034,.004)
+  for(const y of [.682,.712,.742,.772])
+    b.t.beam(flint,p(.571,y,2.058),p(.667,y,2.058),.01,.008)
+  if(fine)pin(b,p(.617,.863,2.055),axis,.015,garnet)
   if(fine)for(const d of [-1,1])
     pin(b,p(.782,height+d*(cheek-.077),2.053),axis,.006,steel)
-}
-
-// Shallow clamshell over the cowl. A sealed charge flap takes the
-// place of an upper grille. The traction cooling intake is below it.
-function nose(b:Car){
-  const {t,mid,fine}=b,axis=end(1)
-  roll(b,b.ink,[
-    [1.443,.786,.038,.021,0,.944],[1.559,.812,.057,.031,0,.931],
-    [1.699,.823,.067,.039,0,.893],[1.856,.812,.078,.047,0,.832],
-    [1.933,.781,.082,.046,0,.796],[1.996,.672,.071,.038,0,.764],
-    [2.014,.491,.053,.027,0,.751],
-  ],true)
-  roll(b,b.ink,[
-    [1.765,.689,.211,.037,0,.606],[1.94,.628,.201,.053,0,.611],
-    [2.007,.543,.191,.044,0,.604],[2.029,.501,.162,.026,0,.593],
-  ],true)
-  insert(b,coal,[0,.457,2.038],axis,.963,.142,.032,.151,.011)
-  insert(b,seal,[0,.456,2.042],axis,.912,.104,.023,.071,.004)
-  if(!mid)return
-  insert(b,b.accent,[0,.612,2.034],axis,.32,.139,.027,.077,.007)
-  insert(b,b.ink,[0,.611,2.038],axis,.293,.119,.02,.066,.005)
-  t.beam(iron,[-.047,.646,2.037],[.045,.646,2.037],.019,.012)
-  for(const q of sides){
-    t.beam(iron,[q*.311,.859,1.924],[q*.36,.978,1.588],.012,.012)
-    for(const y of [.429,.457,.485])t.beam(flint,[q*.009,y,2.045],[q*.422,y,2.045],.011,.021)
-    if(fine){
-      for(let i=0;i<4;i++){
-        const x=q*(.088+i*.093)
-        t.beam(cast,[x,.41,2.043],[x,.502,2.047],.012,.017)
-      }
-      pin(b,[q*.333,.591,2.029],axis,.02,flint)
-      for(let j=0;j<3;j++){
-        const x=q*(.336+.065*j)
-        t.beam(iron,[x,.985,1.523],[x,.968,1.645],.017,.018)
-      }
-    }
-  }
 }
 
 // The lower gate folds onto a loading step. Its rear sill has two
@@ -200,11 +146,59 @@ function hatch(b:Car){
   }
 }
 
+// The two ends of the rear step carry a scuff cap. Leave the folding
+// leaf between them clear for the hinge pivots and the licence tray.
+function loadingStep(b:Car,q:number){
+  const {t,fine}=b
+  const sections=[
+    [.44,2.039,.373],[.493,2.057,.396],[.604,2.06,.418],
+    [.724,2.053,.425],[.816,2.011,.436],[.86,1.95,.444],
+    [.89,1.871,.449],[.897,1.762,.45],
+  ]
+  const rows=sections.map(([x,z,h])=>{
+    const p=(u:number,d:number):V=>[q*x,.228+(h-.228)*u,-z-d]
+    return [
+      p(0,-.077),p(.053,-.026),p(.176,-.007),p(.257,-.004),
+      p(.303,-.017),p(.39,-.021),p(.5,-.005),p(.643,0),p(.773,-.002),
+      p(.841,-.006),p(.917,-.015),p(.967,-.036),p(1,-.091),
+    ]
+  })
+  press(b,iron,rows,-q,0,3)
+  press(b,seal,rows,-q,3,6)
+  press(b,cast,rows,-q,6,10)
+  press(b,coal,rows,-q,10,12)
+  for(const j of [0,rows.length-1]){
+    const a=rows[j],back=(v:V):V=>[v[0],v[1],a[0][2]+.037]
+    for(let i=1;i<a.length;i++)
+      sheet(b,iron,a[i-1],a[i],back(a[i]),back(a[i-1]),[j?q:-q,0,0])
+  }
+  const guard=(x:number,y:number,z:number):V=>[q*x,y,-z]
+  const skid=[.004,.248,.401,.481].map(x=>{
+    const p=(y:number,d:number)=>guard(x,y+.041*x*x,2.049+d)
+    return [p(.211,-.124),p(.226,-.031),p(.25,.004),p(.263,.009),
+      p(.278,.008),p(.293,0),p(.32,-.012),p(.325,-.053)]
+  })
+  press(b,iron,skid,-q,0,2)
+  press(b,flint,skid,-q,2,5)
+  press(b,seal,skid,-q,5,7)
+  t.face(skid[0],coal,[-q,0,0])
+  t.face(skid.at(-1)!,coal,[q,0,0])
+  if(!fine)return
+  for(let j=0;j<5;j++){
+    const x=.634+.036*j
+    t.beam(iron,guard(x,.414,2.027),guard(x,.434,1.952),.011,.018)
+  }
+  pin(b,guard(.609,.364,2.059),end(-1),.014,seal)
+  pin(b,guard(.609,.364,2.062),end(-1),.007,steel)
+  for(const x of [.113,.372])pin(b,guard(x,.265+.041*x*x,2.058),end(-1),.008,steel)
+}
+
 export function micaEnds(b:Car){
-  nose(b)
+  micaBonnet(b)
+  micaLights(b)
   hatch(b)
   for(const s of sides){
-    roll(b,iron,[
+    if(s<0)roll(b,iron,[
       [s*1.746,.804,.086,.029,0,.342],[s*1.84,.85,.102,.052,0,.336],
       [s*1.968,.803,.102,.046,0,.338],[s*2.029,.741,.071,.032,0,.341],
       [s*2.05,.639,.041,.018,0,.34],
@@ -212,38 +206,55 @@ export function micaEnds(b:Car){
     const h=micaBadge(s)
     insert(b,b.accent,[0,h,s*2.036],end(s),.293,.133,.027,.117,.009)
     insert(b,orbit,[0,h,s*2.04],end(s),.236,.113,.021,.069,.004)
-    for(const q of sides){
-      lamp(b,s,q)
-      cheek(b,s,q)
-      if(b.mid){
-        const p=(x:number,y:number,d:number):V=>[q*x,y,s*d]
-        b.t.beam(seal,p(.524,.355,2.025),p(.82,.336,1.918),.075,.057)
-        b.t.beam(b.theme==='badlands'?flint:cast,p(.538,.356,2.041),p(.774,.34,1.953),.038,.042)
-        if(b.fine)pin(b,p(.606,.335,2.05),end(s),.015,seal)
-      }
+    if(s<0)for(const q of sides){
+      lamp(b,q)
+      cheek(b,q)
+      if(b.mid)loadingStep(b,q)
     }
   }
 }
 
-// Narrow silicon camera heads leave enough room for both curbside
-// mirrors on the shared charging cradle. Both run through one stalk.
+const blackBase=metal.elastic(0x212525),amber=metal.glass(0xbf652d)
+
+// Short breakaway neck at the corner glass, with a weather boot
+// wrapped into the belt and a folding detent under the camera housing.
 export function micaMirror(b:Car,s:number){
   const {t,mid,fine}=b
   const p=(x:number,y:number,z:number):V=>[s*x,y,z]
-  const root=p(.857,.953,1.161),arm=p(.943,1.071,1.115)
-  t.beam(iron,root,arm,.041,.048,mid?.009:0)
-  t.beam(blackBase,p(.835,.924,1.23),p(.903,.963,1.111),.06,.065,mid?.011:0)
-  roll(b,b.accent,[
-    [1.016,.061,.031,.016,s*.95,1.093],[1.054,.072,.041,.026,s*.949,1.097],
-    [1.134,.063,.042,.019,s*.941,1.102],[1.169,.043,.027,.013,s*.937,1.106],
+  roll(b,blackBase,[
+    [1.018,.022,.017,.007,s*.894,.952],[1.092,.048,.023,.011,s*.884,.961],
+    [1.176,.054,.025,.013,s*.875,.958],[1.236,.025,.016,.008,s*.862,.949],
   ],true)
-  insert(b,orbit,p(.948,1.093,1.009),end(-1),.097,.051,.014,.038,.004)
+  t.beam(iron,p(.885,.958,1.143),p(.942,1.059,1.081),.042,.049,mid?.009:0)
+  t.pipe(blackBase,p(.941,1.024,1.082),p(.941,1.086,1.082),.032,mid?12:7)
+  const c=(a:number,h:number,y:number)=>p(.96+a,1.104+h,1.064+y)
+  if(mid){
+    t.beam(cast,p(.889,.955,1.154),p(.908,.995,1.119),.061,.066,.008)
+    t.pipe(flint,p(.941,1.036,1.082),p(.941,1.049,1.082),.035,12)
+  }
+  // A tapered cap sits over a distinct electrochromic insert. The
+  // front element is a downward-looking proximity camera for the sill.
+  roll(b,cast,[
+    [.972,.063,.039,.013,s*.957,1.091],[.984,.074,.047,.018,s*.958,1.093],
+    [1.037,.076,.046,.022,s*.957,1.094],[1.125,.062,.036,.017,s*.951,1.104],
+    [1.168,.041,.027,.013,s*.946,1.109],
+  ],true)
+  roll(b,b.accent,[
+    [.991,.063,.025,.014,s*.959,1.117],[1.02,.073,.03,.017,s*.958,1.123],
+    [1.098,.071,.029,.019,s*.954,1.127],[1.147,.061,.025,.012,s*.949,1.126],
+    [1.173,.04,.016,.009,s*.946,1.123],
+  ],true)
+  insert(b,seal,p(.958,1.092,.968),end(-1),.123,.074,.014,.029,mid?.004:0)
+  insert(b,fog,p(.958,1.092,.966),end(-1),.111,.062,.011,.021,mid?.003:0)
   if(!mid)return
-  const at=p(.964,1.093,1.028)
-  t.turn(fog,at,[[-.012,0],[-.012,.018],[.025,.019],[.03,.011],[.031,0]],fine?12:8,end(-1))
+  const at=c(-.014,-.002,.086)
+  t.turn(iron,at,[[0,0],[0,.022],[.026,.022],[.03,.018],[.03,0]],fine?15:9,end(1))
+  t.turn(orbit,at,[[.024,0],[.025,.014],[.032,.013],[.034,0]],fine?12:8,end(1))
+  t.beam(iron,c(.07,-.003,-.064),c(.061,.001,.072),.018,.014,.003)
+  t.beam(amber,c(.075,-.004,-.057),c(.067,.002,.061),.008,.011,.002)
   if(fine){
-    t.band(silver,at,.017,.025,.021,.017,.002,12,end(-1))
-    t.beam(steel,p(.997,1.086,1.16),p(1.018,1.087,1.083),.007,.009)
+    t.band(silver,at,.028,.032,.017,.013,.001,14,end(1))
+    t.beam(steel,c(.016,.035,-.071),c(-.047,.035,-.071),.005,.01)
+    t.pipe(orbit,c(-.014,-.046,.019),c(-.014,-.059,.019),.013,9)
   }
 }
-const blackBase=metal.elastic(0x212525)

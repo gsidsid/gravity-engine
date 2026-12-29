@@ -12,6 +12,7 @@ import { micaRails,micaInk } from './micaPlan'
 import { micaRoof, micaCell } from './micaRack'
 import { micaEnds, micaMirror } from './micaEnds'
 import { micaMotors } from './micaMotors'
+import { micaArch, micaBelt, micaDoor } from './micaFlank'
 
 // Narrow passenger cell between the flared front and rear wheel
 // towers. The lower track of the curbside slider finishes ahead of
@@ -121,15 +122,7 @@ function doors(b:Car,s:number){
     t.beam(flint,at(-.075,.022,.011),at(.083,.018,.013),.017,.026,.003)
     if(fine)pin(b,at(.038,.02,.026),side,.007,silver)
   }
-  // Small removable sill shield with a deep struck lower return.
-  const crease=[[-.481,.911],[-.401,.919],[-.107,.903],[.292,.909],[.538,.923]]
-  const folds=crease.map(([z,x])=>[w(x-.038,.57,z),w(x+.015,.543,z),w(x+.017,.493,z),w(x-.047,.471,z)])
-  press(b,cast,folds,s)
-  for(const j of [0,folds.length-1])t.face(folds[j],iron,[0,0,j?1:-1])
-  if(fine){
-    for(const z of [-.41,.469])pin(b,w(.935,.516,z),side,.008,flint)
-    t.beam(iron,w(.918,.512,-.396),w(.921,.511,.455),.009,.016)
-  }
+  micaDoor(b,frame,s)
 }
 
 // The two front and rear wheelhouses are pressings over the base
@@ -166,7 +159,11 @@ export function mica(car:Car,panelsOnly=false){
   glasshouse(b,frame,posts,1,undefined,micaRoof)
   micaEnds(b)
   for(const s of sides){
-    for(const z of b.axles)liner(b,s,z)
+    for(const z of b.axles){
+      liner(b,s,z)
+      micaArch(b,frame,s,z)
+    }
+    micaBelt(b,frame,s)
     rocker(b,s)
     micaMirror(b,s)
     micaCell(b,s)

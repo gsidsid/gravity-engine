@@ -2,49 +2,99 @@ import { type Axes,type Coating,type V,Y,tau } from '../../../vessel/geometry'
 import { type Car,alloy,iron,seal,sides,steel,tyre } from '../../../urban/fleet/schedule'
 import type { Wheel } from '../motor/axle'
 import { casing } from '../motor/axleTyre'
-import { sheet } from '../motor/die'
+import { press } from '../motor/pressingDie'
 import { cast,flint,paint } from './marqueShell'
 
-// Powder-coated motor bell behind the ventilated five-pocket rim.
-// The exposed cap carries the harmonic balancer in the rear pair,
-// while the front hubs are dished to admit the steering bearing.
-const motor=paint(0x929589,.413)
+// Split forged web, narrow outer bead and a sprung motor cover. The
+// arm section is measured normal to each radial plane, so the back and
+// return meet the same land even where the split flares into the rim.
+const powder=paint(0x697270,.38),enamel=paint(0x33615a,.341)
+function spoke(w:Wheel,angle:number,branch:number){
+  const {at,b,s,fine}=w
+  // Radius, face offset, sweep, half-width across the blade (radius units).
+  const stations=fine?[
+    [.173,.725,.119,.027],[.216,.831,.145,.039],[.29,.883,.142,.034],
+    [.364,.938,.172,.029],[.455,.977,.238,.022],
+    [.496,.98,.277,.027],[.525,.971,.291,.04],[.567,.891,.299,.049],
+  ]:[
+    [.174,.738,.13,.027],[.276,.879,.146,.038],
+    [.458,.978,.236,.025],[.556,.924,.302,.046],
+  ]
+  const rows=stations.map(([r,x,a,d])=>{
+    const theta=angle+branch*a+s*(r-.264)*.256
+    const u=Math.sin(theta),v=s*Math.cos(theta)
+    const p=(k:number,l:number):V=>{
+      const point=at(x+k,r,theta)
+      point[1]-=u*d*w.r*l
+      point[2]+=v*d*w.r*l
+      return point
+    }
+    return fine?[
+      p(-.284,-.868),p(-.087,-1),p(-.028,-.944),p(-.002,-.736),
+      p(.021,-.383),p(.039,.449),p(.027,.696),p(-.018,.974),
+      p(-.104,.999),p(-.262,.813),
+    ]:[p(-.266,-.917),p(-.039,-1),p(.019,-.63),p(.032,.611),
+      p(-.035,1),p(-.267,.834)]
+  })
+  if(fine){
+    press(b,cast,rows,1,0,2)
+    press(b,steel,rows,1,2,4)
+    press(b,alloy,rows,1,4,6)
+    press(b,powder,rows,1,6,8)
+    press(b,iron,rows,1,8,9)
+  }else{
+    press(b,iron,rows,1,0,2)
+    press(b,alloy,rows,1,2,4)
+    press(b,cast,rows,1,4,5)
+  }
+  press(b,iron,rows.map(r=>[r.at(-1)!,r[0]]),1)
+  for(const i of [0,rows.length-1]){
+    const q=angle+branch*stations[i][2]+s*(stations[i][0]-.264)*.256,h=i?1:-1
+    b.t.face(rows[i],cast,[0,h*Math.cos(q),s*h*Math.sin(q)])
+  }
+}
+
 function motorEnd(w:Wheel){
-  const {axis,b,turn,seat,at,fine,z}=w
+  const {b,turn,seat,at,fine,z}=w
   if(!b.mid){
-    turn(iron,[[.937,seat],[1,.514],[.744,.491]])
-    turn(motor,[[.744,.491],[.893,.31],[.978,0]])
+    turn(flint,[[.937,seat],[1.008,.555],[.584,.491]])
+    turn(powder,[[.584,.491],[.733,.274],[.902,0]])
     return
   }
-  turn(flint,[[.937,seat],[1.012,seat-.026],[.972,.555],[.819,.516]])
-  turn(iron,[[.819,.516],[.283,.47],[.261,.33],[.552,.292],[.589,.245],[.602,0]])
-  turn(steel,[[.283,.47],[.349,.454],[.493,.45],[.507,.391],[.332,.372]])
-  turn(motor,[[.589,.245],[.862,.317],[.954,.293],[.968,.227]])
-  turn(seal,[[.968,.227],[.927,.203],[.926,.167]])
-  turn(cast,[[.926,.167],[1.024,.142],[1.029,0]])
-  const direction=(a:number,e:number):V=>[0,-e*Math.sin(a),e*w.s*Math.cos(a)]
+  // The pressed hoop rolls out over the bead. An inward-facing return
+  // around the spoke roots leaves a clear gap over the rotor bell.
+  turn(cast,[[.937,seat],[1.019,.594],[1.033,.561]])
+  turn(alloy,[[1.033,.561],[1.018,.541],[.963,.534]])
+  turn(iron,[[.963,.534],[.711,.52],[.204,.486],[.132,.413],[.111,0]])
+  if(fine){
+    turn(seal,[[.938,.536],[.909,.518],[.843,.511],[.816,.527]])
+    turn(flint,[[.148,.468],[.239,.456],[.258,.438],[.233,.281],[.19,.211]])
+    turn(steel,[[.252,.408],[.264,.391],[.245,.339]])
+  }else turn(flint,[[.144,.442],[.254,.422],[.237,.292]])
+  turn(cast,[[.164,.31],[.415,.286],[.732,.238],[.816,.212]])
+  turn(powder,[[.816,.212],[.852,.177],[.84,.098],[.702,.063]])
+  turn(steel,[[.792,.118],[.894,.11],[.913,.094]])
+  turn(z<0?enamel:seal,[[.913,.094],[.924,.07],[.926,0]])
   for(let k=0;k<5;k++){
-    const a=k*tau/5+.198
-    const p=at(.916,.292,a-.535),r=at(1.001,.554,a-.343)
-    const q=at(.916,.292,a+.535),s=at(1.001,.554,a+.343)
-    const v=at(.683,.461,a-.43),u=at(.683,.461,a+.43)
-    sheet(b,motor,p,q,s,r,axis[0])
-    sheet(b,iron,p,r,v,at(.661,.281,a-.52),direction(a,-1))
-    sheet(b,iron,q,s,u,at(.661,.281,a+.52),direction(a,1))
-    sheet(b,flint,v,r,s,u,[0,Math.cos(a),w.s*Math.sin(a)])
+    const a=k*tau/5+.071
+    spoke(w,a,-1)
+    spoke(w,a,1)
+    const c=at(.829,.156,a+tau*.1)
     if(fine){
-      const c=at(.921,.19,a)
-      turn(iron,[[-.093,.037],[.084,.031],[.089,0]],10,c)
-      turn(alloy,[[.077,.019],[.129,.017],[.129,0]],6,c,true)
-      const b0=at(.95,.335,a-.177),b1=at(.95,.335,a+.177)
-      const b2=at(1.009,.501,a+.112),b3=at(1.009,.501,a-.112)
-      sheet(b,steel,b0,b1,b2,b3,axis[0])
-      sheet(b,flint,b1,b2,at(.827,.513,a+.107),at(.811,.333,a+.159),direction(a,1))
-      sheet(b,flint,b0,b3,at(.827,.513,a-.107),at(.811,.333,a-.159),direction(a,-1))
-    }
+      turn(seal,[[-.081,.039],[.042,.038],[.045,.025],[.028,0]],10,c)
+      turn(steel,[[.014,.021],[.102,.019],[.105,.012],[.105,0]],6,c,true)
+    }else turn(iron,[[-.021,.031],[.065,.028],[.065,0]],6,c,true)
   }
-  if(z<0)turn(flint,[[1.02,.109],[1.069,.087],[1.069,.044],[1.024,.037]])
-  else turn(steel,[[1.008,.096],[1.043,.072],[1.022,0]])
+  if(!fine)return
+  // Small balancing tab and rubber tyre valve ride with their own rim.
+  // The centre drive key is blind on the front axle.
+  const k=at(.928,.521,1.901)
+  turn(seal,[[-.104,.021],[.062,.014],[.062,0]],8,k)
+  turn(flint,[[.056,.015],[.121,.014],[.121,0]],6,k,true)
+  const hub=at(.917,0,0)
+  turn(z<0?alloy:flint,[[-.023,.053],[.046,.049],[.055,.031],[.03,.024]],8,hub,true)
+  turn(iron,[[.024,.027],[.042,.021],[.042,0]],8,hub,true)
+  turn(steel,[[-.09,.021],[.011,.023],[.018,0]],8,at(1.027,.567,-1.067))
 }
 
 export function micaMotors(b:Car){

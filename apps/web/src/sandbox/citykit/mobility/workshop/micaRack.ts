@@ -11,6 +11,53 @@ import { micaHeight,micaRails } from './micaPlan'
 const bare=paint(0xccc8ba,.351),smoke=paint(0x676f70,.414)
 const mesh=metal.carbon(0x242c2a),canvas=metal.cord(0x625948)
 
+// A section swept between the measured points of the corner windscreen
+// pillar. The outer gutter only spans the bonded edge of the screen. A
+// lower foot blends the rectangular hinge plate into the raised bonnet.
+function pillars(b:Car,s:number){
+  const {t,fine}=b
+  const stations=fine?[0,.047,.135,.338,.712,.895,.963,1]:[0,.135,.875,1]
+  const row=(i:number,v:number)=>{
+    const [z,y,x,q,h,w]=micaRails[i]
+    return (u:number,d:number):V=>[s*(x+v*(w-x)+u),y+v*(h-y),z+v*(q-z)+d]
+  }
+  const front=stations.map(v=>{
+    const p=row(3,v),toe=Math.max(0,1-v*7.14)
+    return [p(-.042,-.011),p(-.036,.014),p(-.028,.021),
+      p(-.02,.025),p(.003,.025),p(.017,.021),p(.026,.009),
+      p(.03+.023*toe,-.006),p(.029+.019*toe,-.026),
+      p(.02+.012*toe,-.044-.024*toe),p(-.009,-.046-.045*toe)]
+  })
+  press(b,seal,front,-s,0,2)
+  press(b,flint,front,-s,2,3)
+  press(b,b.ink,front,-s,3,8)
+  press(b,coal,front,-s,8,10)
+  const centre=stations.map(v=>{
+    const p=row(1,v)
+    return [p(-.013,.047),p(.021,.046),p(.037,.035),p(.042,.022),
+      p(.043,.013),p(.037,.008),p(.038,-.003),p(.044,-.008),
+      p(.043,-.025),p(.038,-.04),p(.014,-.047),p(-.017,-.047)]
+  })
+  press(b,mesh,centre,-s,0,4)
+  press(b,seal,centre,-s,4,7)
+  press(b,cast,centre,-s,7,10)
+  press(b,coal,centre,-s,10,11)
+  for(const j of [0,stations.length-1]){
+    const n:V=[0,j?1:-1,0]
+    for(const strip of [front[j],centre[j]]){
+      const last=strip.length-1
+      const root=mix(strip[0],strip[last],.5)
+      for(let k=1;k<=last;k++)t.face([root,strip[k-1],strip[k]],iron,n)
+    }
+  }
+  if(fine){
+    const p=row(1,.064)
+    // Exposed stop shoe holds the lower run of the rain seal.
+    insert(b,coal,p(.051,-.011),flank(s),.089,.044,.008,.027,.004)
+    insert(b,steel,p(.055,-.014),flank(s),.058,.018,.004,.008,.002)
+  }
+}
+
 // One folded strip over the transverse beams, without a separate
 // floating roof rack. Form the cargo tie grooves in the pressing.
 // The two embosses die out ahead of the hinged tailgate on one end
@@ -96,6 +143,7 @@ export function micaRoof(b:Car,s:number){
 // Bilinear placement follows the real fore and aft post tapers.
 export function micaCell(b:Car,s:number){
   const {t,mid,fine,theme}=b
+  if(mid)pillars(b,s)
   const cold=theme==='ice',dry=theme==='badlands'
   const glass=(i:number,v:number):V=>{
     const [z,y,x,p,h,w]=micaRails[i]
@@ -163,7 +211,7 @@ export function micaCell(b:Car,s:number){
       return [w(-.018,-.013),w(.002,.007),w(.013,k),w(.035,k-.002),w(.046,-.011)]
     })
     press(b,finish,groove,-s*o,0,3)
-    press(b,dry?flint:finish,groove,-s*o,3,4)
+    press(b,dry?flint:smoke,groove,-s*o,3,4)
   }
   part(.221,1)
   part(.761,-1)
