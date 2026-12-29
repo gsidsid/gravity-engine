@@ -809,6 +809,29 @@ void main(){
   outColor=vec4(colour/alpha,alpha);
 }`
 
+// The input is the finished inner frame, including the veil, lamp haze and
+// shock layer. Compress highlights before spatial filtering. Valid luma is
+// nonnegative, so a negative value can exclude a bad tap from *both* colour
+// and depth votes without borrowing alpha from the blowing snow signal.
+const temporalColour = String.raw`
+vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
+vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
+vec4 bounded(vec4 c){
+  if(!all(lessThanEqual(abs(c),vec4(65504.))))return vec4(-1.,0.,0.,1.);
+  return vec4(toY(calm(clamp(c.rgb,vec3(0.),vec3(64.)))),c.a);
+}
+`
+
+export const colourShader = head + temporalColour + String.raw`
+layout(location=0) out vec4 outColor;
+uniform highp sampler2D lit;
+void main(){
+  outColor=bounded(texelFetch(lit,ivec2(gl_FragCoord.xy),0));
+}`
+
+const preparedTap = 'texelFetch(lit,t,0)'
+const directTap = `bounded(${preparedTap})`
+
 // Emit constant indices once, at shader construction. Variable indexing of
 // the three axis weights can serialize the nine taps on mobile GPUs. Keep
 // row order for the tie-break between surfaces at exactly equal depth.
@@ -816,14 +839,12 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
   {
     const int x=${i % 3 - 1},y=${Math.floor(i / 3) - 1};
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
-    vec4 there=texelFetch(lit,t,0);
+    vec4 there=${directTap};
     float z=texelFetch(depthMap,t,0).r;
-    // Issue the independent reads together. An ordered comparison to the
-    // RGBA16F limit rejects both NaN and infinity before either gets a vote.
-    if(all(lessThanEqual(abs(there),vec4(65504.)))){
+    if(there.r>=0.){
       float tap=wx[x+1]*wy[y+1];
       samples+=tap;
-      vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
+      vec3 c=there.rgb;
       blown=max(blown,1.-there.a);
       float k=bx[x+1]*by[y+1];
       sum+=c*k;w+=k;close=max(close,k);
@@ -841,8 +862,10 @@ export const resolveShader =
   camera +
   surfaceDepth +
   reproject +
+  temporalColour +
   String.raw`
-uniform sampler2D lit,surfaceMeta;
+uniform highp sampler2D lit;
+uniform sampler2D surfaceMeta;
 uniform highp sampler2D depthMap,past,emission;
 uniform vec2 full,target,jitter;
 uniform float age,moving,shipDepth,gale,bodies,cloudy;
@@ -850,9 +873,7 @@ uniform sampler2D cloudLight,cloudAway;
 uniform mat4 cloudView;
 uniform vec4 planet;
 uniform mat4 bodyBefore[${bodyLimit}];
-vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
-vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
@@ -1054,6 +1075,22 @@ void main(){
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
+// Standalone reconstruction accepts the raw lit image. In the pipeline all
+// nine taps can share the conversion already done once per source pixel.
+export const preparedResolveShader = resolveShader.replaceAll(directTap, preparedTap)
+
+// A partial four-pixel block at the right or top edge is padded by the
+// texture clamp. The film and exposure meter crop that padding on the way out.
+export function glareSizes(width: number, height: number) {
+  let w = Math.max(2, Math.ceil(width / 4)), h = Math.max(2, Math.ceil(height / 4))
+  return Array.from({ length: 5 }, () => {
+    const size = { width: w, height: h }
+    w = Math.max(2, w >> 1)
+    h = Math.max(2, h >> 1)
+    return size
+  })
+}
+
 export const shrinkShader =
   head +
   `layout(location=0) out vec4 outColor;` +
@@ -1062,21 +1099,31 @@ export const shrinkShader =
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
-vec3 at(vec2 d){
-  vec2 p=vUV+d*pitch;
+vec3 glare(vec2 d){
+  // Each bilinear fetch sits over four source pixels. Using normalized
+  // destination UVs here would drift across texel centres at odd sizes,
+  // making a narrow moving light pulse or disappear every other pixel.
+  vec2 p=(gl_FragCoord.xy*4.+d)*pitch;
   vec3 c=textureLod(source,p,0.).rgb;
-  if(first>.5){
-    // Glints are held back so that they do not sparkle. A lamp keeps all of
-    // its light, or a floodlight would glare no more than a white wall.
-    c=unpack(c);c/=1.+.12*luminance(c);
-    if(first>1.5){
-      vec3 l=textureLod(lamps,p,0.).rgb;
-      if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
-    }
+  // Glints are held back so that they do not sparkle. A lamp keeps all of
+  // its light, or a floodlight would glare no more than a white wall.
+  c=unpack(c);c/=1.+.12*luminance(c);
+  if(first>1.5){
+    vec3 l=textureLod(lamps,p,0.).rgb;
+    if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
   }
   return c;
 }
+vec3 band(float y){
+  return glare(vec2(-3.,y))+glare(vec2(3.,y))+3.*(glare(vec2(-1.,y))+glare(vec2(1.,y)));
+}
+vec3 at(vec2 d){return textureLod(source,vUV+d*pitch,0.).rgb;}
 void main(){
+  if(first>.5){
+    // Separable 1:3:3:1, normalized across both axes, straight to quarter size.
+    outColor=vec4((band(-3.)+band(3.)+3.*(band(-1.)+band(1.)))/64.,1.);
+    return;
+  }
   vec3 e=at(vec2(0.));
   vec3 inner=at(vec2(-1.,-1.))+at(vec2(1.,-1.))+at(vec2(-1.,1.))+at(vec2(1.,1.));
   vec3 cross_=at(vec2(-2.,0.))+at(vec2(2.,0.))+at(vec2(0.,-2.))+at(vec2(0.,2.));
@@ -1102,12 +1149,13 @@ void main(){
 export const meterShader = head + String.raw`
 layout(location=0) out vec4 outColor;
 uniform sampler2D glare;
+uniform vec2 glareScale;
 uniform float open;
 void main(){
   float sum=0.;
   if(open>.001){
     for(int y=0;y<4;y++)for(int x=0;x<4;x++){
-      vec3 c=textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb;
+      vec3 c=textureLod(glare,(vec2(x,y)+.5)*.25*glareScale,0.).rgb;
       sum+=log(max(.004,dot(c,vec3(.2126,.7152,.0722))+.004));
     }
   }
@@ -1122,7 +1170,7 @@ export const filmShader =
   opening +
   String.raw`
 uniform sampler2D source,glow;
-uniform vec2 pitch;
+uniform vec2 pitch,glareScale;
 uniform float bloom,frame,exposure,raw;
 float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 void main(){
@@ -1134,7 +1182,7 @@ void main(){
   vec3 lo=min(e,min(min(n,s),min(a,b))),hi=max(e,max(max(n,s),max(a,b)));
   e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
   vec3 light=unpack(e);
-  light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
+  light=mix(light,textureLod(glow,vUV*glareScale,0.).rgb,bloom);
   vec2 c=vUV-.5;
   light*=exposure*opened()*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.
