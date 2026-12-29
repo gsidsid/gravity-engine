@@ -20,8 +20,12 @@ const server = await createServer({
 })
 await server.listen()
 const browser = await chromium.launch({
+  headless: !process.env.GRAVITY_HEADED,
+  channel: process.env.GRAVITY_CHROME ? undefined : process.env.GRAVITY_BROWSER,
   ...(process.env.GRAVITY_CHROME && { executablePath: process.env.GRAVITY_CHROME }),
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: process.env.GRAVITY_SOFTWARE
+    ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--enable-gpu'],
 })
 try {
   const page = await browser.newPage({ viewport: { width, height } })
