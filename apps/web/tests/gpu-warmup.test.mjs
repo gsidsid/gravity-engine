@@ -29,3 +29,34 @@ test('no waiting or omitted draws on a live frame or one-shot capture', () => {
   assert.equal(cameraReady(engine), true)
   assert.equal(finishCamera(engine), true)
 })
+
+if (process.argv.includes('--gpu')) {
+  const { withGPU } = await import('./gpu-fixture.mjs')
+  test('only a complete, queue-confirmed camera frame can reveal the launch', async () => {
+    const result = await withGPU(async () => {
+      const { exercise } = await import('/tests/gpu-warmup-browser.mjs')
+      return exercise(window.fixture)
+    }, undefined, { width: 64, height: 64 })
+    const { first, pending, grouped, complete, ready, published, live, untouched, layouts } = result
+    const diagnostic = JSON.stringify(result)
+    assert.equal(untouched, true, diagnostic)
+    const formats = ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm']
+    assert.deepEqual(layouts.sort((a,b) => (b.formats.length - a.formats.length) || a.instances - b.instances), [
+      { formats, blended: false, instances: false, depth: 'depth32float' },
+      { formats, blended: false, instances: true, depth: 'depth32float' },
+      { formats: ['rgba16float'], blended: true, instances: false, depth: 'depth32float' },
+    ], diagnostic)
+    for (const frame of [first, pending, grouped]) {
+      assert.equal(frame.film, 0, diagnostic)
+      assert.equal(frame.ready || frame.publish, false, diagnostic)
+    }
+    assert.deepEqual([complete, ready, published, live].map(f => [f.film, f.ready, f.publish]), [
+      [1, false, false], [2, true, false], [3, true, true], [4, true, false],
+    ], diagnostic)
+    for (const frame of [complete, ready, published, live]) {
+      assert.deepEqual(frame.left, [1, 0, 0], diagnostic)
+      assert.deepEqual(frame.right, [0, 1, 0], diagnostic)
+      assert.deepEqual(frame.sign, [0, 0, 1], diagnostic)
+    }
+  })
+}
