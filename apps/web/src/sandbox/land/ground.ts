@@ -32,10 +32,10 @@ export const vertexSource =
   curve +
   `
 attribute vec3 position;
-attribute vec4 normal;
 #ifndef SURVEY_AXIS
 attribute vec2 uv;
 #endif
+attribute vec4 normal;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 shape;

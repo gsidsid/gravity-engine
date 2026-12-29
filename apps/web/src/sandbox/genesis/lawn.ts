@@ -377,9 +377,9 @@ void main(){
     float w=abs(leafAt.y),side=leafAt.y>0.?1.:-1.,u=(leafAt.x-.13)/.87;
     float fine=max(fwidth(leafAt.y),1e-4),half_=u>0.?max(bladeHalf(u,side,leafCut,r),.012):.012;
     vec2 hole=vec2(u-.2-.6*r.y,leafAt.y-leafCut.x*(r.z-.5));
-    float cover=sat(.5+(half_-w)/fine);
-    if(r.w>.72)cover=min(cover,sat(.5+(length(hole)-.03-.07*r.x)/fine));
-    if(cover<=.04+.92*fract(grain+.37))discard;
+    float bladeCoverage=sat(.5+(half_-w)/fine);
+    if(r.w>.72)bladeCoverage=min(bladeCoverage,sat(.5+(length(hole)-.03-.07*r.x)/fine));
+    if(bladeCoverage<=.04+.92*fract(grain+.37))discard;
     float near=1.-smoothstep(.02,.12,fine);
     float rib=1.-smoothstep(.008,.03,w),vein=.5+.5*cos((u-w*.75)*44.);
     tint*=1.+near*(.35*rib+.16*(vein-.5)-.3*smoothstep(.55,1.,w/half_)*r.x);
@@ -474,12 +474,12 @@ float upright(vec2 p,vec3 v,float tall,float footprint){
 const int shedKinds[5]=int[5](${['aspen', 'maple', 'oak', 'birch', 'willow'].map((id) => natives.findIndex((s) => s.id === id)).join()});
 vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolved){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
-  float cover=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
+  float litterCoverage=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
   float wet=mix(1.,.5,smoothstep(.3,.85,moist));
   float seen=resolved.x;
   vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
-  vec3 far=mix(below,mix(low,high,.35),cover);
-  if(seen<=0.||cover<=0.)return far;
+  vec3 far=mix(below,mix(low,high,.35),litterCoverage);
+  if(seen<=0.||litterCoverage<=0.)return far;
   // From the top down, until something hides what lies below.
   vec3 near=vec3(0.);
   float open=1.;
@@ -492,7 +492,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
     for(int k=3;k>=0&&open>.02;k--){
       vec2 cell=base+vec2(k&1,k>>1);
       ivec2 c=ivec2(cell)*4;
-      if(tuftHash(c+ivec2(0,1))>1.15*cover)continue;
+      if(tuftHash(c+ivec2(0,1))>1.15*litterCoverage)continue;
       vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),0.,0.);
       vec2 d=u-cell-r.xy;
       if(dot(d,d)>.27)continue;
@@ -515,7 +515,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
       open*=1.-on;
     }
   }
-  return mix(far,near+open*mix(below,low,.6*cover),seen);
+  return mix(far,near+open*mix(below,low,.6*litterCoverage),seen);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);

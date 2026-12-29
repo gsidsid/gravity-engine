@@ -76,11 +76,11 @@ export const fittings = `
      // Radio reader and its small status light beneath the screen.
      vec2 pad=vec2(abs(local.x)-1.868,profile.x-1.271);
      if(abs(local.z-.3815)<.002&&localN.z<-.9&&abs(pad.x)<.094&&abs(pad.y)<.075){
-       vec2 contact=vec2(pad.x+.028,pad.y);
-       float curves=thin(length(contact)-.025,.0028,aa)+thin(length(contact)-.043,.0028,aa);
-       curves+=thin(length(contact)-.061,.0028,aa);
-       float glyph=sat(curves)*step(abs(contact.y),contact.x);
-       glyph+=thin(length(contact)-.006,.006,aa);
+       vec2 pinCentre=vec2(pad.x+.028,pad.y);
+       float curves=thin(length(pinCentre)-.025,.0028,aa)+thin(length(pinCentre)-.043,.0028,aa);
+       curves+=thin(length(pinCentre)-.061,.0028,aa);
+       float glyph=sat(curves)*step(abs(pinCentre.y),pinCentre.x);
+       glyph+=thin(length(pinCentre)-.006,.006,aa);
        base=mix(vec3(.041,.065,.072),vec3(.78,.839,.774),sat(glyph));
        glow+=vec3(.231,.391,.322)*sat(glyph);
        rough=.261+.129*grit;
@@ -157,10 +157,10 @@ export const fittings = `
        vec2 machine=local.xz-(transfer?vec2(kiosk,-.63):vec2(4.81,1.261));
        vec2 halfSize=transfer?vec2(.461,.371):vec2(1.615,.437);
        float stem=rect(machine,halfSize,.14);
-       float contact=sat(.371*seat+.398*foot+.742*stem);
-       occlusion*=1.-contact;
-       diff*=1.-contact;
-       base*=1.-.324*contact;
+       float seatShade=sat(.371*seat+.398*foot+.742*stem);
+       occlusion*=1.-seatShade;
+       diff*=1.-seatShade;
+       base*=1.-.324*seatShade;
      }
    }else if(inverter||transformer){
      vec3 pivot=inverter?vec3(sign(local.x)*4.82+.307,-.757,.699):vec3(2.93,-1.497,-5.644);
@@ -278,10 +278,10 @@ export const fittings = `
      if(piece>7.5){
        vec2 under=local.xz-vec2(3.44,-2.31);
        vec2 tyre=abs(under)-vec2(1.65,.939);
-       float contact=rect(tyre,vec2(.141,.183),.138);
+       float tyrePatch=rect(tyre,vec2(.141,.183),.138);
        float chassis=rect(under,vec2(2.581,.987),.441);
-       float blocking=.861*chassis+.132*contact;
-       base*=1.-.35*chassis-.41*contact;
+       float blocking=.861*chassis+.132*tyrePatch;
+       base*=1.-.35*chassis-.41*tyrePatch;
        occlusion*=1.-blocking;
        diff*=1.-blocking;
        float throwM=-under.x-2.59;

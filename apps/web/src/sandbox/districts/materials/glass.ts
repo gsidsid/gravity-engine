@@ -15,19 +15,19 @@ vec3 pressureGlass(vec2 p,vec2 ext,vec3 v,vec3 n,vec4 grainMap,vec4 rust,float s
   float near=1.-smoothstep(.029,.092,aa);
   vec2 gap=ext-abs(p);
   float rim=min(min(gap.x,gap.y),abs(p.x)-.036);
-  float contact=max(0.,min(gap.x,gap.y));
+  float edgeDistance=max(0.,min(gap.x,gap.y));
   float dirt=smoothstep(.54,.951,rust.b+.36*(grainMap.a-.5));
   float humidity=.31+.68*season.x;
   // The seal insulates less well than the centre, and snow collects
   // along the bottom gasket. Salt, dust and minute runnels share exposure.
   float radius=.004+.068*humidity*rust.a+.031*season.y*dirt;
   radius+=.14*season.x*smoothstep(.52,.87,rust.a+.23*dirt)*step(p.y,-.36);
-  float rime=(1.-smoothstep(radius*.38,radius+.017+aa,contact))*near*(.761+.423*grainMap.a);
+  float rime=(1.-smoothstep(radius*.38,radius+.017+aa,edgeDistance))*near*(.761+.423*grainMap.a);
   float dirtMask=sat(.106*dirt+.039*rust.a+.18*season.y*dirt+.79*rime)*near;
   vec2 warp=.002*(grainMap.xy-.5)+.0024*(rust.xy-.5);
   // The two laminate leaves bow independently between the stiles.
   warp+=vec2(sign(p.x)*.65-p.x,-p.y)*(.0019+.0067*seed);
-  warp+=.021*sign(p)*(1.-smoothstep(.002,.041,contact))*near;
+  warp+=.021*sign(p)*(1.-smoothstep(.002,.041,edgeDistance))*near;
   vec3 norm=normalize(n+toWorld*vec3(warp,0.));
   float nv=sat(dot(v,norm)),rough=.094+.032*seed+.31*dirtMask;
   vec3 R=reflect(-v,norm);
