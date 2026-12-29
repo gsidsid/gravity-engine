@@ -185,6 +185,9 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
         )
         const mesh = uploadShell(shell, 'bay', district.root, scene, material)
         mesh.metadata = { skipRadiance: true }
+        // A single isolated pane has no building bounds enclosing the
+        // curvature drop. Keep it in the draw list for the finish probe.
+        mesh.alwaysSelectAsActiveMesh = true
         mesh.thinInstanceSetBuffer('matrix', new Float32Array(Matrix.Identity().m), 16, true)
         mesh.thinInstanceSetBuffer('stamp', new Float32Array([0, 0, 0.832, -4]), 4, true)
         const cube = new RawCubeTexture(

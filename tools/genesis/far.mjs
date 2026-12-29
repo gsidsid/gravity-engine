@@ -20,6 +20,7 @@ const server = await createServer({
     name: 'forest-comparison',
     configureServer(vite) {
       const page = readFileSync(repo + 'tools/genesis/far/index.html', 'utf8')
+        .replace('<title>', '<link rel="icon" href="data:,"><title>')
         .replace('./view.ts', '/@fs/' + repo + 'tools/genesis/far/view.ts')
       vite.middlewares.use('/forest', (_request, response) => {
         response.setHeader('Content-Type', 'text/html')
