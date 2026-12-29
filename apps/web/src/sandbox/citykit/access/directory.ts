@@ -4,19 +4,20 @@ import type { Seat } from '../../urban/fittings'
 import type { V } from '../../vessel/geometry'
 import { branchPlan } from '../branches/survey'
 import { beltWalk, postalPlan, postalPoint, postService, postTransfer, postWalk } from '../courtyards/postSurvey'
-import { garagePlot } from '../garages/plan'
+import { garagePlot, salesPlan } from '../garages/plan'
+import { salesLayout } from '../garages/salesPlan'
 import { postAccess, type PostAction } from '../merchants/postAccess'
 import { fastCharge } from '../mobility/marques/registry'
 import { circulation, type Path } from './routes'
 
 export type ServicePoint={
-  action:PostAction|'weigh'|'door'|'account'|'safe'|'drawer'|'connect'|'transfer'
+  action:PostAction|'weigh'|'door'|'account'|'safe'|'drawer'|'connect'|'transfer'|'enquire'
   at:V
   target:V
 }
 export type Service={
   id:string
-  kind:'bank'|'postal'|'deposit'|'cabinet'|'courier'|'ev'
+  kind:'bank'|'postal'|'deposit'|'cabinet'|'courier'|'ev'|'showroom'
   name:string
   address?:number
   /** A horizontal unit vector pointing from the service to the street. */
@@ -26,6 +27,10 @@ export type Service={
   walks:V[][]
   cargo?:{loading:V[],transfer:V[],sorter:V[]}
   vehicle?:{bay:V,charger:V,turnIn:V[],turnOut:V[]}
+  /** Customer-side paths end outside the display turntables. The car
+   * coordinates and heading are for looking at the exhibit, never a
+   * destination for a character controller or a place to park. */
+  exhibits?:{slot:number,model:string,at:V,front:V,approach:V[]}[]
 }
 
 type Transform=(p:V)=>V
@@ -66,6 +71,21 @@ export function servicesAt(city:Capital,w:Ward,theme:PortTheme,seats:readonly Se
       points:[machine('connect',station,point(ev.connector))],
       walks:[[point([at,0,edge+bay.edge-7.68]),point([at,0,edge]),point([at,.038,edge-1.24]),station]],
       vehicle:{bay:point(ev.bay),charger:point(ev.charger),turnIn:ev.turnIn.map(point),turnOut:ev.turnOut.map(point)}})
+    // The charger and the dealer have separate approaches. The latter
+    // starts at the second kerb gap, clear of both the fee lane and the
+    // moving vehicles. Use the same approved site and poses as parking.
+    const site=salesPlan(city).get(i)
+    if(site){
+      const plan=salesLayout(site.family)
+      const exhibits=plan.cars.map((q,j)=>({
+        slot:q.id,model:q.model,at:site.displays[j],
+        front:[q.s*front[2]+q.c*front[0],0,q.c*front[2]-q.s*front[0]] as V,
+        approach:[site.walk[0],...plan.viewing[j].map(point)],
+      }))
+      output.push({id:id+'/showroom/'+i,kind:'showroom',name:site.owner,address:i,front,
+        points:[machine('enquire',point(plan.desk),site.reader)],
+        walks:[site.walk,...exhibits.map(q=>q.approach)],exhibits})
+    }
   }
   const bank=branchPlan(city).get(w)
   if(bank){

@@ -1,4 +1,4 @@
-name: Capital kerbwalkshops study
+name: Capital kerbwindowmaps study
 on:
   workflow_dispatch:
 permissions:
@@ -45,28 +45,40 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Survey
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/publicHalls.mjs 2>&1|tee survey.txt
-      - name: Bazaar
+      - name: Glass
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/arcadeSight.mjs hall-live.json hall-alternate.json 2>&1 | tee proof.txt
+          THEMES=$name node tools/capital/dispatch/glassWalk.mjs seatplan/live.json 2>&1|tee glass.txt
+      - name: Original
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          RETURNS_GL=1 THEMES=$name node tools/capital/dispatch/diningHot.mjs 012 2>&1|tee original.txt
+      - name: Survey
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/serviceSheet.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee stops.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwalkshops-${{ matrix.mission }}
+          name: kerbwindowmaps-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
+            *.png
