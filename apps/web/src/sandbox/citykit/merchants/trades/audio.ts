@@ -1,3 +1,6 @@
+import { programme } from './matineeFilm'
+import { mounting, masking } from './matineeStage'
+import { demonstration } from './matineeMachine'
 import { projection } from './stockSound'
 import { cabinet, matinee } from './stockTheatre'
 import { metal } from '../../../port/metalwork'
@@ -181,37 +184,32 @@ function theatre(b:Rig){
   box(steel,x,.619,.422,w+.444,1.216,.613,.032)
   box(ebony,x,1.24,.443,w+.588,.112,.692,.027)
   cabinet(b,x,w)
-  for(const s of pair){
-    const u=x+s*(w*.5+.416)
-    box(gun,u,1.555,.217,.669,3.034,.282)
-    for(let j=0;j<(fine?5:3);j++){
-      const v=u+(j-((fine?5:3)-1)*.5)*(fine?.137:.217)
-      const r=fine?.095:.139
-      rod(cloth,[v,.025+j*.0027,.378],[v,2.983-j*.003,.378],r,11,r*.828)
-    }
-  }
+  const [mask,device]=mounting(b,programme(p))
+  masking(b,x,w,cloth,mask)
   const side=p.hand===1?0:p.bays.length-1
   const bay=p.bays[side],z=p.depth-.458,u=(bay.l+bay.r)*.5
-  // Restored portable projector at the window, reels raised above
-  // a machined intermittent gate. The lens points toward the screen.
-  bench(b,u,z,1.359,.829,.484,ebony)
-  box(steel,u,.887,z,.816,.137,.402,.024)
-  plate(graphite,u,1.177,z-.013,.693,.523,.287,.075)
-  for(const s of pair){
-    rod(steel,[u+.187*s,1.372,z-.049],[u+.281*s,1.686,z-.049],.027)
-    spool(b,u+.281*s,1.686,z+.084,.236,s)
-  }
-  rod(steel,[u-.146,1.174,z-.102],[u-.146,1.174,z-.217],.118,12)
-  rod(glass,[u-.146,1.174,z-.198],[u-.146,1.174,z-.241],.094,15)
-  plate(steel,u,1.199,z+.133,.571,.368,.034,.029)
-  if(fine){
-    for(let j=0;j<7;j++)box(gun,u+.098,1.058+j*.034,z+.154,.239,.016,.01)
-    rod(copper,[u-.16,1.189,z+.138],[u-.16,1.189,z+.195],.085,13)
-    box(ember,u-.163,1.308,z+.156,.095,.024,.019)
-  }
+  if(device==='gate'){
+    // Restored portable projector at the window, reels raised above
+    // a machined intermittent gate. The lens points toward the screen.
+    bench(b,u,z,1.359,.829,.484,ebony)
+    box(steel,u,.887,z,.816,.137,.402,.024)
+    plate(graphite,u,1.177,z-.013,.693,.523,.287,.075)
+    for(const s of pair){
+      rod(steel,[u+.187*s,1.372,z-.049],[u+.281*s,1.686,z-.049],.027)
+      spool(b,u+.281*s,1.686,z+.084,.236,s)
+    }
+    rod(steel,[u-.146,1.174,z-.102],[u-.146,1.174,z-.217],.118,12)
+    rod(glass,[u-.146,1.174,z-.198],[u-.146,1.174,z-.241],.094,15)
+    plate(steel,u,1.199,z+.133,.571,.368,.034,.029)
+    if(fine){
+      for(let j=0;j<7;j++)box(gun,u+.098,1.058+j*.034,z+.154,.239,.016,.01)
+      rod(copper,[u-.16,1.189,z+.138],[u-.16,1.189,z+.195],.085,13)
+      box(ember,u-.163,1.308,z+.156,.095,.024,.019)
+    }
+  }else demonstration(b,u,z,device)
   const opposite=p.bays[p.bays.length-1-side]
   const lip=(opposite.l+opposite.r)*.5
-  projection(b,x,w,z,u,lip,cloth)
+  projection(b,x,w,z,u,lip,cloth,device==='gate')
 }
 
 export function audio(b:Rig){

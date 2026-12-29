@@ -127,10 +127,10 @@ function seats(b:Rig,x:number,z:number,cloth:Coating){
   }
 }
 
-export function projection(b:Rig,x:number,width:number,z:number,u:number,benchX:number,cloth:Coating){
+export function projection(b:Rig,x:number,width:number,z:number,u:number,benchX:number,cloth:Coating,gate=true){
   const {box,span,fine,p,ice,rod}=b
   seats(b,benchX,z,cloth)
-  reels(b,u,z)
+  if(gate)reels(b,u,z)
   for(const s of pair){
     speaker(b,x+s*(width*.5+.109),s)
     const v=x+s*(width*.5+.327)

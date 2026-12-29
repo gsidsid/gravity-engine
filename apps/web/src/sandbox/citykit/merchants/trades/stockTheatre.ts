@@ -1,72 +1,17 @@
-import { metal } from '../../../port/metalwork'
-import type { Coating } from '../../../vessel/geometry'
-import { type Rig, bronze, ebony, gun, milk, nickel, oak, oil, pair, pearl,
-  seal, steel, warm, zinc } from './kit'
+import { credit, printFilm } from './matineeFilm'
+import { expose } from './matineeReels'
+import { type Rig, bronze, ebony, gun, nickel, oak, oil, pair, seal, steel, zinc } from './kit'
 
-const fog=metal.grit(0xb99475),blue=metal.grit(0x617985)
-const rust=metal.grit(0x823d29),slate=metal.grit(0x32424d),silk=metal.grit(0x1c2027)
-const shale=metal.grit(0x776963),limestone=metal.grit(0x94aaa0)
-
-// A still on the backprojection screen. The cotton field is lit from
-// behind. A layered etched view of an intercity crossing replaces the
-// vastly brighter bare diffuser. The gantry lights are the only lamps
-// on the image. Angles of the stays vary with their true anchor points.
+// Screw-fixed masks clear both the film edge and the adjacent speakers.
 export function matinee(b:Rig,x:number,width:number){
-  const {box,plate,ice,dry,fine,t,at,p}=b
-  const m=dry?rust:slate,w=width-.226
+  const {plate,box,ice,dry}=b
   plate(oil,x,1.864,.207,width,1.719,.057,.024)
-  const begin=t.pos.length/3
-  box(ice?blue:fog,x,1.984,.234,w,1.242,.029)
-  const {pos,tint}=t.content()
-  for(let j=begin;j<pos.length/3;j++){
-    const h=Math.max(0,(pos[j*3+1]-1.362)/1.243)
-    const v=1-h*h
-    for(let k=0;k<3;k++)tint[4*j+k]+=(1-tint[4*j+k])*v*(ice?.68:k===2?.34:.588)
-  }
-  // The upper edge of each cut dies back into the screen. No free
-  // standing triangles, coplanar silhouettes or always-on luminous sky.
-  function skyline(c:Coating,z:number,y:number[],u:number){
-    const point=(j:number,h:number,d:number)=>at(x+w*u*(j/(y.length-1)-.5),h,d)
-    for(let i=1;i<y.length;i++){
-      const l=i-1,foot=1.362+u*.017
-      t.face([point(l,foot,z),point(i,foot,z),point(i,y[i],z),point(l,y[l],z)],c,[0,0,1])
-      t.face([point(l,y[l],z),point(i,y[i],z),point(i,y[i],.242),point(l,y[l],.242)],c,[0,1,0])
-    }
-  }
-  const range=ice?[2.177,2.219,2.12,1.812,1.914,1.779,2.017,2.343,2.089]:
-    dry?[2.258,2.352,2.241,1.956,1.899,1.867,1.872,2.176,2.269]:
-    [1.843,2.024,2.221,2.106,1.846,1.959,2.124,2.089,2.243]
-  skyline(ice?limestone:shale,.251,range,.997)
-  skyline(ice?blue:slate,.256,[2.083,2.094,1.813,1.74,1.622,1.656,1.744,1.941],.989)
-  const gap=w*.22
-  box(silk,x,1.901,.25,w*.971,.071,.023)
-  box(m,x,1.947,.254,w*.945,.026,.03)
-  for(const s of pair){
-    const v=x+s*gap
-    const top=s<0?2.414:2.292
-    box(silk,v,(top+1.412)*.5,.256,w*.038,top-1.412,.039)
-    box(m,v,top-.03,.264,w*.06,.068,.037)
-    box(ice?pearl:warm,v,top+.014,.264,.035,.033,.035)
-    for(let j=0;j<(fine?3:2);j++){
-      const pitch=gap*(.928-j*.299)
-      for(const k of pair){
-        t.beam(silk,at(v,top-.061-j*.032,.267),at(v+k*pitch,1.944,.262),.012,.012)
-      }
-    }
-    if(fine){
-      const d=x+gap*s*.39
-      box(silk,d,1.986,.256,.272,.061,.032)
-      box(milk,d,1.991,.267,.163,.012,.019)
-    }
-  }
-  skyline(silk,.284,[1.754,1.681,1.534,1.527,1.43,1.619,1.759,1.714],.984)
-  // A top masking strip is screwed into the two guide stiles.
+  const film=printFilm(b)
+  expose(film)
+  credit(b,film)
+  const w=film.w
   for(const s of pair)box(gun,x+s*(w*.5+.013),1.977,.246,.044,1.39,.079)
-  box(ebony,x,2.635,.251,w+.087,.079,.058)
-  if(fine)for(let j=0;j<3;j++){
-    const a=x+(.11+j*.104)*w*p.hand
-    box(ice?milk:warm,a,1.918,.259,.024,.013,.021)
-  }
+  box(dry?bronze:ice?zinc:ebony,x,2.635,.251,w+.087,.079,.058)
 }
 
 // Access drawers for the lamp and shutter mechanism. Leave one carrier
