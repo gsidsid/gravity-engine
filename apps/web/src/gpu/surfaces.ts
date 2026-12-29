@@ -31,7 +31,8 @@ export function surfaceOrder(part: SubMesh) {
 }
 
 const reserved = new WeakMap<Effect, Set<string>>()
-const waiting = new WeakMap<Scene, Map<SubMesh, Effect>>()
+const opaque = new WeakMap<Scene, Map<SubMesh, Effect>>()
+const transparent = new WeakMap<Scene, Map<SubMesh, Effect>>()
 
 // Streets install their first address only once it enters a view. Give
 // the launch draw the identical matrix and optional form layout without
@@ -70,9 +71,10 @@ function surfaceLayout(mesh: Mesh, effect: Effect) {
   return key
 }
 
-export const surfacesPending = (scene: Scene) => waiting.has(scene)
+export const transparencyPending = (scene: Scene) => transparent.has(scene)
+export const surfacesPending = (scene: Scene) => opaque.has(scene) || transparencyPending(scene)
 
-/** Keep one representative per opaque layout as the builder checks each mesh. */
+/** Keep one representative per layout as the builder checks each mesh. */
 export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
   if (!mesh.subMeshes?.length || mesh.isDisposed()) return
   for (const part of mesh.subMeshes) {
@@ -82,9 +84,12 @@ export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
     if (phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
     const source = part.getRenderingMesh()
     const copies = !!source._thinInstanceDataStorage?.matrixBuffer || !!source.metadata?.streetInstances
-    if (source !== mesh || !source.material || source.material.needAlphaBlendingForMesh(source) ||
+    if (source !== mesh || !source.material ||
         effect.defines.includes('#define THIN_INSTANCES') !== copies) continue
-    const layout = surfaceLayout(source, effect)
+    const material = source.material
+    const blend = material.needAlphaBlendingForMesh(source)
+    const waiting = blend ? transparent : opaque
+    const layout = (blend ? material.alphaMode + '/' : '-') + surfaceLayout(source, effect)
     let layouts = reserved.get(effect)
     if (!layouts) reserved.set(effect, layouts = new Set())
     if (layouts.has(layout)) continue
@@ -98,7 +103,8 @@ export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
 /** A compiled module can still incur a long driver stall at its first
  * submitted draw. Spread those draws over covered frames before clearing
  * the real camera target. No other pass, parent or visibility changes. */
-export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
+export function prepareSurfaces(scene: Scene, engine: WebGPUEngine, blend = false) {
+  const waiting = blend ? transparent : opaque
   const queue = waiting.get(scene)
   if (!queue) return
   let budget = Math.min(queue.size, 6)
@@ -107,10 +113,10 @@ export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
     queue.delete(part)
     const mesh = part.getRenderingMesh()
     if (mesh.isDisposed() || !mesh.material || part.indexCount < 3 || !effect.isReady() ||
-        scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh)) continue
+        scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh) !== blend) continue
     const count = part.indexCount, forced = mesh.forcedInstanceCount
     const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
-    const async = engine.asynchronousPipelineCreation
+    const linking = engine.asynchronousPipelineCreation
     const matrix = mesh._thinInstanceDataStorage?.matrixBuffer
     const binding = !matrix && mesh.metadata?.streetInstances
       ? mesh.onBeforeDrawObservable.add(() => {
@@ -124,14 +130,14 @@ export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
       engine.setDepthWrite(true)
       if (matrix || binding) mesh.forcedInstanceCount = 1
       part.indexCount = 3
-      mesh.render(part, false, mesh)
+      mesh.render(part, blend, mesh)
       // The asynchronous linker omits the first draw and holds all passes
       // of its owner for one further frame. Retry until actually submitted.
       const owner = mesh._internalAbstractMeshDataInfo
       if ((owner._pipelineWaitOwner ?? owner)._pipelinePendingFrameId >= engine.frameId - 1) queue.set(part, effect)
     } finally {
       binding?.remove()
-      engine.asynchronousPipelineCreation = async
+      engine.asynchronousPipelineCreation = linking
       part.indexCount = count
       mesh.forcedInstanceCount = forced
       engine.disableScissor()

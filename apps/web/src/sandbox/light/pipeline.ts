@@ -30,7 +30,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { prepareSurfaces, surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
+import { prepareSurfaces, surfaceOrder, surfaceTarget, transparencyPending } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
 import { Paths } from './paths.ts'
 import { Visibility } from './visibility.ts'
@@ -427,6 +427,12 @@ export class Pipeline {
       this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!
       const { all, colour, materials } = surfaceTarget(engine, t.main)
+      // Glass uses the lit target and the shared depth attachment. Finish
+      // its hidden draws before clearing either target for the real view.
+      if (launching && transparencyPending(scene)) {
+        this.depthTest(true)
+        try { prepareSurfaces(scene, engine, true) } finally { this.depthTest(false) }
+      }
       engine.bindFramebuffer(t.main)
       engine.bindAttachments(all)
       if (launching) prepareSurfaces(scene, engine)

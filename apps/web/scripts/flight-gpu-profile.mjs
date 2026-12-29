@@ -217,6 +217,7 @@ export function installGpuProfile(history = false, tileCounts = false) {
             ...Array.from(b.attributes, a => a.shaderLocation + ':' + a.format + '@' + a.offset),
           ]),
           primitive: desc.primitive, depth: desc.depthStencil, masks: Array.from(desc.fragment?.targets ?? [], t => t?.writeMask),
+          blend: desc.fragment?.targets?.[0]?.blend,
         }
         if (log.pipelines.length === 1024) log.pipelines.shift()
         log.pipelines.push(event)

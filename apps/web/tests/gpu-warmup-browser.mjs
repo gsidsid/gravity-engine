@@ -188,7 +188,7 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
 }
 
 export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix, read }) {
-  installGpuProfile(true)
+  installGpuProfile('timeline')
   const trace = window.__commandTrace
   Object.assign(canvas.dataset, { launch: 'preparing', state: 'loading' })
   scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -2), scene)
@@ -196,7 +196,10 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   const root = new TransformNode('district', scene)
   root.setEnabled(false)
   const shell = panel(scene, false), copies = panel(scene, 'stamp'), street = panel(scene, true)
-  shell.parent = copies.parent = street.parent = root
+  const glass = panel(scene, false, true)
+  surfaceMaterial(glass.material, 'cutout')
+  glass.material.name = 'hidden glass'
+  shell.parent = copies.parent = street.parent = glass.parent = root
   shell.material.name = 'hidden shell'
   copies.material.name = 'hidden copies'
   street.material.name = 'hidden street'
@@ -207,7 +210,7 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   const stream = cameraStream(copies, engine, ['world0','world1','world2','world3'], ['stamp'])
   let shown = false, failure, padded
   const stop = reveal(scene, () => true, () => false, [{
-    *work() {}, meshes: () => [shell, copies, street], *trial() { throw Error('Visible trial during launch') },
+    *work() {}, meshes: () => [shell, copies, street, glass], *trial() { throw Error('Visible trial during launch') },
     show() {},
   }, {
     // A second library arrives after the first snapshot, sharing the
@@ -225,7 +228,8 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     },
     show() { shown = true },
   }], error => { failure = error })
-  const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden ')).map(p => [p.material, p.id, p.first?.pass, p.kind])
+  const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden '))
+    .map(p => [p.material, p.id, p.first?.pass, p.kind, !!p.layout.blend, p.layout.depth.depthWriteEnabled])
   async function draw() {
     engine.beginFrame()
     scene.render()
@@ -261,7 +265,8 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     await draw()
     const t = pipe.targets
     const pixel = await read(t.main.textures[0], { x: t.w * .75, y: t.h / 2, width: 1, height: 1 })
-    return { shown, covered, untouched, live: records(), compacted: [...pixel.slice(0,3)] }
+    const pane = await read(t.lit.texture, { x: t.w * .25, y: t.h / 2, width: 1, height: 1 })
+    return { shown, covered, untouched, live: records(), compacted: [...pixel.slice(0,3)], glass: [...pane.slice(0,3)] }
   } finally {
     stream.dispose()
     stop()

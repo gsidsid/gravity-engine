@@ -40,10 +40,14 @@ if (process.argv.includes('--gpu')) {
     const diagnostic = JSON.stringify(result)
     assert.ok(result.shown && result.untouched, diagnostic)
     assert.deepEqual(result.compacted, [0,1,0], diagnostic)
+    assert.deepEqual(result.glass, [0,0,1], diagnostic)
     assert.deepEqual(result.covered.map(([name]) => name).sort(),
-      ['hidden copies', 'hidden shell', 'hidden shell', 'hidden street'], diagnostic)
-    for (const [, , pass, kind] of result.covered) {
-      assert.match(pass, /surfaces/, diagnostic)
+      ['hidden copies', 'hidden glass', 'hidden shell', 'hidden shell', 'hidden street'], diagnostic)
+    for (const [name, , pass, kind, blend, depthWrite] of result.covered) {
+      const glass = name === 'hidden glass'
+      assert.match(pass, glass ? /lit/ : /surfaces/, diagnostic)
+      assert.equal(blend, glass, diagnostic)
+      assert.equal(depthWrite, !glass, diagnostic)
       assert.equal(kind, 'createRenderPipelineAsync', diagnostic)
     }
     assert.deepEqual(result.live, result.covered, diagnostic)
