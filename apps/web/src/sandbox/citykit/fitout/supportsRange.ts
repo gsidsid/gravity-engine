@@ -1,4 +1,5 @@
 import type { Bearing } from './supports'
+import { collector } from './pierCollector'
 import { brass,green,gun,hands,iron,nickel,seal,steel,basalt } from './supportsKit.ts'
 
 // Two plumb bearing blocks leave the drainage path visible between
@@ -19,6 +20,7 @@ export function suspension(a:Bearing){
     box(gun,q,h-(fine?.716:.619),-.052,.68,fine?.174:.376,.911)
   }
   box(b.p.frame,0,h-.217,-.094,bearing,.502,1.169)
+  collector(a,knee)
   if(!fine)return
   shoe(gun,0,-.026,1.113,1.114,.343,.533,.135)
   shoe(steel,0,-.058,.977,1.033,.518,.636,.084)

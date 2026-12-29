@@ -1,4 +1,4 @@
-name: Capital kerbrainline study
+name: Capital kerbpierface study
 on:
   workflow_dispatch:
 permissions:
@@ -38,6 +38,13 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -48,15 +55,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Sky
+      - name: Seat
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/pierSeats.mjs 2>&1 |tee pierSeats.txt
+      - name: Piers
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/pierSites.mjs seatplan/live.json 2>&1 |tee piers.txt
+      - name: Porch
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/traversePorch.mjs 2>&1 |tee traversePorch.txt
+      - name: Walk
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/pierWalk.mjs pierSites.json 2>&1 |tee walk.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrainline-${{ matrix.mission }}
+          name: kerbpierface-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

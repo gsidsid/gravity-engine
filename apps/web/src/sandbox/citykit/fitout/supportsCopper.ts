@@ -1,4 +1,5 @@
 import type { Bearing } from './supports'
+import { annunciator } from './pierAnnunciator'
 import { brass,gun,hands,iron,nickel,oxide,seal,steel } from './supportsKit.ts'
 
 // Twin rolled sections with an open cable gap. The suspension cleats,
@@ -23,6 +24,7 @@ export function girder(a:Bearing){
   }
   box(iron,0,cap-.034,-.056,.964,.386,1.036)
   box(b.p.rib,0,h-.398,-.119,w,.842,1.066)
+  annunciator(a,q,cap)
   if(!fine)return
   for(const s of hands){
     const u=s*q
