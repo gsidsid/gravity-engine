@@ -5,14 +5,16 @@ import {preflight} from './preflight'
 import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
-import {chartPresentation,supportsLighting} from '../presentation'
+import {chartPresentation} from '../presentation'
 import '../presentation/plot.css'
 import {delivered} from '../optics/nozzles'
 import type {Vibration} from '../transmission'
 import {drawable} from './reveal'
 import {flightSharpness,look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
-import {Engine} from '@babylonjs/core/Engines/engine'
+import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { device, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
 import {ArcRotateCamera} from '@babylonjs/core/Cameras/arcRotateCamera'
@@ -26,7 +28,6 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation,prepareStation} from '../station'
-import {takeTurns} from './compile'
 import {askForCopies,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
 import {Mesh} from '@babylonjs/core/Meshes/mesh'
@@ -36,11 +37,10 @@ import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
 import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
-import {lensLight,sceneVisibility} from './lensLight'
+import {sceneVisibility} from './lensLight'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {fogOf,sightWithout,withoutDust} from '../light/dust'
-import {windscreen} from '../canopy'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
@@ -52,7 +52,6 @@ import {createSurface,surfaceLens} from './surface'
 import {createHandover,localDaylight} from './handover'
 import {createTerrain} from '../terrain'
 import {createCapsule} from '../capsule'
-import {createShadows} from './shadows'
 import {createPlanet} from './planet'
 import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
@@ -113,21 +112,26 @@ function grid(scene:Scene){
  return mesh
 }
 const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
-export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly){
+export async function flightEngine(canvas: HTMLCanvasElement) {
+ // Surface plugins generate procedural material variants with the bundled
+ // compiler. The resulting pipeline modules are all WGSL.
+ StandardMaterial.ForceGLSL=true
+ return startGPU(canvas,{flight:true})
+}
+
+export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly){
  const {ship, cockpit:deck}=assembly
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
- const engine=new Engine(canvas,false,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
  // Pictures are unpacked on another thread. The map of the planet held the page
  // for over a second otherwise.
  engine._features.forceBitmapOverHTMLImageElement=true
  // Only the initial opaque launch panel covers this work. Never enter
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
- const launch=launchFence(engine._gl)
- const resetCadence=()=>flightCadence.reset(engine.getGlInfo().renderer)
+ const launch=launchFence(device(engine).queue,done=>engine.onEndFrameObservable.addOnce(done))
+ const resetCadence=()=>flightCadence.reset(engine.getInfo().renderer)
  resetCadence()
  document.addEventListener('visibilitychange',flightCadence.interrupt)
- takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  const station=prepareStation()
  scene.useRightHandedSystem=true
@@ -169,27 +173,22 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // Materials ask for the pipeline while they are created. It needs the
  // ship's pose, which this empty node carries until the ship exists.
  const bay=new TransformNode('bay',scene)
- // One flight renderer. Only devices that cannot allocate its attachments
- // need the existing direct presentation fallback.
- const lumen=supportsLighting(engine.version,engine.getCaps())?new Pipeline(scene,bay):undefined
- canvas.dataset.lighting=lumen?'hybrid':'compatibility'
+ const lumen=new Pipeline(scene,bay)
+ canvas.dataset.lighting='hybrid'
  // The display and every surface worker use one projected-size rule.
  sharpen(flightSharpness)
  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
+ if(import.meta.env.MODE==='flight-proof')Object.assign(window,{__scene:scene,__light:lumen})
  const vessel=ship.vessel(scene),port=createStation(scene,station),floor=grid(scene)
  const thrusters=ship.thrusters(scene,vessel.root),heat=ship.heat(scene,vessel.root)
  // Dust, spray, smoke and sparks, and the air that moves all loose things.
- const effects=lumen?createEffects(scene,vessel.root):undefined
- const wreckage=effects&&createWreckage(effects,vessel.root)
+ const effects=createEffects(scene,vessel.root)
+ const wreckage=createWreckage(effects,vessel.root)
  let sounding:Sounding|undefined
  const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
- const shadows=createShadows(scene,sun,vessel.root,port.root)
  const surfaces=createSurface(scene,camera,fault)
- if(lumen)lumen.frame.ship=vessel.root
- const releaseVisibility=lumen?sceneVisibility(scene,camera,true):undefined
- const glass=lumen?undefined:lensLight(scene,camera)
- // The light stage has its own glass.
- const pane=lumen?undefined:windscreen(scene,camera)
+ lumen.frame.ship=vessel.root
+ const releaseVisibility=sceneVisibility(scene,camera,true)
  const radiance=createRadiance(scene,port.root)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined
@@ -230,9 +229,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let flown=0
  /** Sparks and dust where a piece tears off. */
  const shed=(at:Triple,velocity:Triple,size_m:number)=>{
-  effects?.sparks(at,velocity,Math.round(14+30*size_m),{spread:3+5*size_m})
-  effects?.sparks(at,velocity,Math.round(10+20*size_m),{spread:4,hot_k:0,size_m:.05})
-  if(sample?.air?.environment)effects?.smoke(at,velocity.map(v=>v*.7) as Triple,{size_m:.5+.5*size_m,life_s:5})
+  effects.sparks(at,velocity,Math.round(14+30*size_m),{spread:3+5*size_m})
+  effects.sparks(at,velocity,Math.round(10+20*size_m),{spread:4,hot_k:0,size_m:.05})
+  if(sample?.air?.environment)effects.smoke(at,velocity.map(v=>v*.7) as Triple,{size_m:.5+.5*size_m,life_s:5})
  }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
@@ -304,14 +303,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    engine.setHardwareScalingLevel(1/dpr);engine.resize()
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
- const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
- const restored=()=>{resetCadence();launch.reset();preflightDraw.reset();ready=false;forceFocus=true}
- canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
  const clock=localTime()
  const preflightDraw=preflight()
  const render=()=>{
-  // The event for lost graphics comes later than the loss itself.
-  if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost()){flightCadence.interrupt();return}
+  if(ctrl.worldPanel||document.hidden){flightCadence.interrupt();return}
   const now=performance.now(),dt=Math.min(.125,(now-previous)/1000)
   previous=now
   tickFrame(dt)
@@ -519,8 +514,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     flex:.08*clamp((sample.air?.airframe?.lift_n??0)/560000)*Math.sign(sample.air?.airframe?.angle_rad[0]??0),
   }
   flown=t
-  if(effects){
-    const deep=lumen!.frame.weather.snowDepth,wet=lumen!.frame.weather.wet,{bare,tone}=lumen!.frame.dust
+  {
+    const deep=lumen.frame.weather.snowDepth,wet=lumen.frame.weather.wet,{bare,tone}=lumen.frame.dust
     const engineSet=engines(sample.setup)
     const mass=dryOf(sample.setup,sample.hardware)+(air?.thermal.coating_kg??sample.setup.shield??0)+craft.state.fuel_kg
     const soil=bare===undefined?undefined:{bare,tone}
@@ -537,15 +532,15 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
         const ground=lay(theme,{deck:site?Math.hypot(e,s)<44:!!relief?.port&&paved(e,s),deep,wet,soil,
           sea:relief?.sea!==undefined&&!(soundingAt(relief,e,s)>relief.sea+.05)})
         // Scour each footprint separately so the bare centre can have a snowy rim.
-        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen!.bared(e,s))}:ground
+        return deep>.02&&!ground.wet?{...ground,dust:ground.dust*(1-lumen.bared(e,s))}:ground
       },
     })
   }
   const wounds=!flight?undefined:(import.meta.env.DEV?(window as {__wounds?:Wounds}).__wounds:undefined)??sample
-  if(exposed&&air?.environment)wreckage?.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
+  if(exposed&&air?.environment)wreckage.update(dt,wounds?.hardware?.marks,air.environment.speed_m_s,vessel.carrier)
   thrusters.update(elapsed,flight&&running?sample.pose.jets.map(v=>Math.abs(v)<.0001?0:v) as Triple:zero)
   if(flight)propulsionFor(scene)?.observe(sample,power)
-  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,!lumen)
+  heat.update(t,flight?(import.meta.env.DEV?(window as {__air?:{shock?:number}}).__air?.shock:undefined)??intensity:0,flight?skin:295,(hangar?ctrl.shield:air?.thermal.coating_kg??sample.setup.shield??0)/500,flight&&!!air?.failed,from(horizon.project(unit(air?.environment?.relative_air_m_s??surfaceVelocity(craft.state)))),flight?lens.seat:0,false)
   if(lab){
    capsule??=createCapsule(scene)
    capsule.root.rotation.z=entry?.pitch??-.09
@@ -620,7 +615,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
        !preflightDraw.draw(now,!!world?.port,!!planetScene.litPort,rehearsed)){
       if(assembling){
         planetScene.assemble()
-        if(planetScene.litPort)lumen?.web.stageForLaunch(8)
+        if(planetScene.litPort)lumen.web.stageForLaunch(8)
       }
       return
     }
@@ -639,8 +634,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const direct=presentation.present(chartDirty,ready&&canvas.dataset.state==='ready')
   if(direct!==covered){
     covered=direct
-    lumen?.cut()
-    glass?.cut()
+    lumen.cut()
     if(!direct)painted=-Infinity
   }else if(direct&&(!world||planetScene?.whole)){
     flightCadence.interrupt()
@@ -683,8 +677,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined,
     flight&&planetScene?.ground&&air?clearance:0)
   captureHorizon(scene,center,sunDir,meridian,sky,latitude)
-  const portSpan=world?.theme==='ice'?7750:world?.theme==='badlands'?6930:6490
-  if(lumen){
+  {
     const frame=lumen.frame
     lumen.portShare=planetScene?.portShare??1
     frame.apronLevel=planetScene?.apronLevel
@@ -747,11 +740,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     if(test){Object.assign(frame.flow,test);if(test.skin)frame.skin=test.skin}
     frame.bloom=.035+.02*lens.seat
   }
-  else shadows.update(planetScene?.apron??terrain?.root,planetScene?.apron?portSpan:0,gearStroke)
-  glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
-  effects?.draw(near&&!stationView)
-  pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
-  const film=lumen?.filmSubmissions
+  effects.draw(near&&!stationView)
+  const film=lumen.filmSubmissions
   scene.render(!earlyCamera)
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
@@ -761,8 +751,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   const terrainStatus=departure?planetScene?.terrain:undefined
   const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
-    (!lumen||lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!ready&&dockReady&&prepared&&!radiance?.staging&&planet.ready()&&(!lumen||lumen.presented)&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+    (lumen.web.complete&&canvas.dataset.shadows==='ready')
+  const complete=!!(!ready&&dockReady&&prepared&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
@@ -814,7 +804,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     drift.style.width=clamp(9+mag(target.slip)*12,10,40)+'px'
   }
   if(!inFlight||preparing||direct||!ready)flightCadence.interrupt()
-  else if(!lumen||film!==lumen.filmSubmissions){
+  else if(film!==lumen.filmSubmissions){
     flightCadence.resolution(canvas.width,canvas.height,canvas.dataset.renderSize)
     flightCadence.submit(now,performance.now(),planetScene?.terrain,canvas.dataset.scenery==='loading')
   }
@@ -862,13 +852,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
       resetCadence();launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
-        lumen?.restartWeather()
-        effects?.restart()
-        wreckage?.restart()
+        lumen.restartWeather()
+        effects.restart()
+        wreckage.restart()
         surfaces.restart(t,sample?.setup)
         canvas.dataset.launch='preparing';groundReady=false
       }
-      forceFocus=true;lumen?.cut();glass?.cut()
+      forceFocus=true;lumen.cut()
     }
     if(t.setup.stand!==sample?.setup.stand&&t.craft.state.time_s===0)forceFocus=true
     sample=t
@@ -891,12 +881,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    roadside.dispose();unbind();canvas.removeEventListener('pointermove',hover);radar.dispose();computers?.dispose();screen?.dispose();cockpit?.dispose()
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
    canvas.removeEventListener('pointercancel',cancelPress)
-   canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    faces?.dispose()
    presentation.dispose()
    document.removeEventListener('visibilitychange',flightCadence.interrupt)
    engine.stopRenderLoop();launch.reset();observer.disconnect()
-   pane?.dispose();glass?.dispose();releaseVisibility?.();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
+   releaseVisibility();lumen.dispose();radiance?.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
 }

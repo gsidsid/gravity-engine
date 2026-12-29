@@ -95,8 +95,7 @@ class Guard extends Component<{children:ReactNode,failed?:()=>void,fallback?:Rea
  render(){return this.state.broken?this.props.fallback??null:this.props.children}
 }
 
-// A browser can restore a device late or leave it lost indefinitely. Keep
-// listening even after offering a restart. Never reload a flight on a timer.
+// A replacement device may take time to start. Never discard a flight on a timer.
 function GraphicsInterrupted({world}:{world:()=>void}){
  const [delayed,offerRestart]=useState(false)
  useEffect(()=>{
@@ -541,7 +540,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
 
  useEffect(()=>{
    let step=0,reported=0,dialTime=0,lastPower=-1,lastSample=-Infinity,opening=true
-   let unhook=()=>{},present=true
+   let present=true
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
    sound.current=startingSound.current??cabin()
@@ -641,9 +640,10 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }
     },true)
     worker.current.send({kind:'reset',setup:initial})
-    import('./sandbox/view/scene').then(({display})=>{
+    import('./sandbox/view/scene').then(({display,flightEngine})=>{
     if(!present)return
-    const mount=()=>display(canvas.current!,fail,dt=>{
+    const screen=canvas.current!
+    const mount=(engine:Awaited<ReturnType<typeof flightEngine>>)=>display(engine,screen,fail,dt=>{
      if(!loaded.current&&!restarting.current&&canvas.current?.dataset.state==='ready'){loaded.current=true;show(true)}
      const c=control.current,live=latest.current,sim=worker.current,predictor=trials.current
      if(!sim||!live||restarting.current)return
@@ -723,55 +723,47 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
      }
      if(sim.send(pulse.request))step=0
     },()=>setCam(k=>k==='station'?'track':'station'),retime,changeBand,deck.assembly)
-    // Lost graphics take painted textures and ground tiles with them, and most
-    // of those are not kept elsewhere. So the scene is built again, while the
-    // flight waits. It then goes on by itself, unless the pilot had paused it.
-    // This listener comes before the engine's own.
-    const screen=canvas.current!
+    // Rebuild all device-owned tiles and render targets together. Simulation,
+    // camera and latched controls stay alive across device replacement.
     let losses=0,lastLoss=-Infinity
-    const lost=(e:Event)=>{
-     // Without this the browser would not give the graphics back.
-     e.preventDefault()
-     // Keys are let go. What the pilot switched on stays on, because the flight
-     // goes on by itself once the scene is back.
-     const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
-     letGo();loaded.current=false;show(false);graphicsLost(true)
-     if(burning){held.current.add('EngineSwitch');firing()}
-     if(aimed)point(true)
-     // Ground and plants keep arriving, and nothing can be made of them now.
-     const last=ui.current;ui.current=null
-     try{last?.dispose()}catch(e){fail(String(e))}
-     screen.dataset.state='lost'
-    }
-    const regain=(e:Event)=>{
-     e.stopImmediatePropagation()
-     graphicsLost(false)
-     // Only losses in quick succession are a loop that has to end.
-     const now=performance.now()
-     if(now-lastLoss>120_000)losses=0
-     lastLoss=now
-     if(++losses>3){fail('Graphics were interrupted several times');return}
-     try{
+    async function start(recovering=false){
       screen.dataset.state='loading'
-      const next=ui.current=mount()
-      if(orders.current)next.control(orders.current)
-      if(latest.current)next.observe(latest.current)
-      const c=control.current
-      const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
-      if(level!==stops.ship)next.navigate(level,true)
-     }catch(e){fail(String(e))}
+      const engine=await flightEngine(screen)
+      if(!present){engine.dispose();return}
+      try{
+        const next=ui.current=mount(engine)
+        if(orders.current)next.control(orders.current)
+        if(latest.current)next.observe(latest.current)
+        if(recovering){
+          const c=control.current
+          const level=c.local?stops.maneuver:c.view==='map'?stops.orbit:c.cam==='pilot'?stops.cockpit:stops.ship
+          if(level!==stops.ship)next.navigate(level,true)
+          graphicsLost(false)
+        }
+        engine._device.lost.then(info=>{
+          if(!present||ui.current!==next||info.reason==='destroyed')return
+          const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
+          letGo();loaded.current=false;show(false);graphicsLost(true)
+          if(burning){held.current.add('EngineSwitch');firing()}
+          if(aimed)point(true)
+          ui.current=null
+          next.dispose()
+          screen.dataset.state='lost'
+          const now=performance.now()
+          if(now-lastLoss>120_000)losses=0
+          lastLoss=now
+          if(++losses>3)throw Error('Graphics were interrupted several times')
+          return start(true)
+        }).catch(e=>{if(present){graphicsLost(false);fail(String(e))}})
+      }catch(e){engine.dispose();throw e}
     }
-    screen.addEventListener('webglcontextlost',lost);screen.addEventListener('webglcontextrestored',regain)
-    unhook=()=>{screen.removeEventListener('webglcontextlost',lost);screen.removeEventListener('webglcontextrestored',regain)}
-    const next=ui.current=mount()
-    if(orders.current)next.control(orders.current)
-    if(latest.current)next.observe(latest.current)
+    return start()
     }).catch(e=>{if(present)fail(String(e))})
    }catch(e){fail(String(e))}
    return ()=>{
     present=false;departure.cancel()
     document.removeEventListener('fullscreenchange',onFull);document.removeEventListener('visibilitychange',hidden)
-    window.removeEventListener('blur',freeze);unhook()
+    window.removeEventListener('blur',freeze)
     worker.current?.dispose();trials.current?.dispose();ui.current?.dispose();sound.current?.close()
    }
  },[])

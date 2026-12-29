@@ -1,41 +1,32 @@
-// A draw submitted to the browser can still have seconds of work in the
-// GPU queue. Check one fence per animation turn during the opaque launch.
-// There is no readback, blocking wait or per-frame fence in flight.
-export function launchFence(gl: WebGL2RenderingContext) {
-  let ticket: WebGLSync | null = null
-  let final = false
-  function reset() {
-    if (ticket) gl.deleteSync(ticket)
-    ticket = null
-    final = false
-  }
+/**
+ * During launch wait for a complete picture, then present it again with
+ * controls exposed. Babylon submits at endFrame, after the render callback.
+ * No waits or readbacks are scheduled during ordinary flight.
+ */
+export function launchFence(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>, afterFrame: (callback: () => void) => void) {
+  let generation = 0
+  let pending = false
+  let ready = false
   return {
-    reset,
-    pending() {
-      if (!ticket) return false
-      const state = gl.clientWaitSync(ticket, 0, 0)
-      if (state === gl.TIMEOUT_EXPIRED) return true
-      gl.deleteSync(ticket)
-      ticket = null
-      if (state === gl.WAIT_FAILED) final = false
-      return false
+    reset() {
+      generation++
+      pending = ready = false
     },
-    /** A completed, fully assembled picture must precede controls. Render
-     * the exposed picture again because WebGL may discard the back buffer
-     * at the end of the animation turn. */
+    pending: () => pending,
     submitted(complete: boolean) {
-      if (ticket) return false
-      if (complete && final) return true
-      final = complete
-      if (!gl.fenceSync) return complete
-      ticket = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-      if (!ticket) {
-        final = false
-        return false
-      }
-      // A subsequent animation turn normally flushes WebGL. Explicitly
-      // submit the last one so releasing the controls never needs a draw.
-      if (final) gl.flush()
+      if (pending) return false
+      if (complete && ready) return true
+      const token = generation
+      pending = true
+      afterFrame(() => {
+        if (token !== generation) return
+        const finish = (success: boolean) => {
+          if (token !== generation) return
+          pending = false
+          ready = complete && success
+        }
+        queue.onSubmittedWorkDone().then(() => finish(true), () => finish(false))
+      })
       return false
     },
   }

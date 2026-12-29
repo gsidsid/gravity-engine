@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chartPresentation, supportsLighting } from '../src/sandbox/presentation/index.ts'
-
-test('lighting needs WebGL 2, HDR attachments and filterable half floats', () => {
-  const caps = { depthTextureExtension: true, textureHalfFloatRender: true,
-    textureHalfFloatLinearFiltering: true, drawBuffersExtension: true }
-  assert.equal(supportsLighting(2, caps), true)
-  assert.equal(supportsLighting(1, caps), false)
-  for (const capability of Object.keys(caps))
-    assert.equal(supportsLighting(2, { ...caps, [capability]: false }), false)
-})
+import { chartPresentation } from '../src/sandbox/presentation/index.ts'
 
 test('the full-size chart requires a fresh, unobscured instrument and restores the 3D camera', () => {
   const attributes = new Set()

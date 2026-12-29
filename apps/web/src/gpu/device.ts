@@ -1,0 +1,98 @@
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
+import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { MaterialProcessor } from './materials.ts'
+import { materialCompilers } from './shader.ts'
+
+class Renderer extends WebGPUEngine {
+  private readonly materials = new MaterialProcessor()
+
+  // Visibility can shorten a batch after Babylon has prepared its draw.
+  // Avoid building or binding a pipeline when no primitive survived.
+  override drawElementsType(mode: number, start: number, count: number, instances?: number) {
+    if (count) super.drawElementsType(mode, start, count, instances)
+  }
+
+  override drawArraysType(mode: number, start: number, count: number, instances?: number) {
+    if (count) super.drawArraysType(mode, start, count, instances)
+  }
+
+  override _getShaderProcessor(language: ShaderLanguage) {
+    return language === ShaderLanguage.GLSL ? this.materials : super._getShaderProcessor(language)
+  }
+}
+
+/** Keep Babylon's device access and backend check at the engine boundary. */
+export function gpu(engine: AbstractEngine): WebGPUEngine {
+  if (!(engine instanceof WebGPUEngine)) throw Error('This renderer requires WebGPU')
+  return engine
+}
+
+export function device(engine: AbstractEngine): GPUDevice {
+  return gpu(engine)._device
+}
+
+export interface GPUOptions {
+  /** Load the procedural material compilers and let flight rebuild its own GPU state on loss. */
+  flight?: boolean
+  startMs?: number
+}
+
+async function open(canvas: HTMLCanvasElement, flight: boolean) {
+  if (!window.isSecureContext || !navigator.gpu) {
+    throw Error('WebGPU requires a supported browser on HTTPS or localhost')
+  }
+  const engine = new Renderer(canvas, {
+    antialias: !flight,
+    stencil: false,
+    doNotHandleContextLost: flight,
+    powerPreference: 'high-performance',
+    setMaximumLimits: true,
+    enableAllFeatures: false,
+    deviceDescriptor: {
+      requiredFeatures: [
+        'float32-filterable', 'float32-blendable', 'depth32float-stencil8',
+        'rg11b10ufloat-renderable', 'timestamp-query',
+      ],
+    },
+  })
+  try {
+    const tools = flight ? await materialCompilers(engine) : undefined
+    // Empty URLs prevent implicit CDN loads in native WGSL scenes.
+    const local = { jsPath: '', wasmPath: '' }
+    await engine.initAsync(
+      tools ? { glslang: Promise.resolve(tools.glslang) } : local,
+      tools ? { twgsl: tools.twgsl } : local,
+    )
+    // Keep input latency bounded when a flight frame costs more than one
+    // display interval. The engine resumes as soon as a queue slot opens.
+    engine.maxFramesInFlight = 2
+    if (tools) await engine.prepareGlslangAndTintAsync()
+    return engine
+  } catch (error) {
+    engine.dispose()
+    throw error
+  }
+}
+
+export async function startGPU(canvas: HTMLCanvasElement, { flight = false, startMs = 30000 }: GPUOptions = {}) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let expired = false
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      expired = true
+      reject(Error(`WebGPU did not start within ${startMs / 1000} seconds`))
+    }, startMs)
+  })
+  const start = open(canvas, flight).then(engine => {
+    if (expired) engine.dispose()
+    return engine
+  })
+  try {
+    const engine = await Promise.race([start, timeout])
+    canvas.dataset.graphics = 'webgpu'
+    return engine
+  } finally {
+    clearTimeout(timer)
+  }
+}

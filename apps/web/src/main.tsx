@@ -39,8 +39,6 @@ import './style.css'
 const Relay = lazy(() => import('./Relay'))
 const query = new URLSearchParams(location.search)
 const initialActor = query.get('online')
-// Opt in with ?graphics=webgpu. WebGL 2 is the tested default.
-const webGPU = query.get('graphics') === 'webgpu'
 const validActor = (value: string | null): value is Actor =>
   value === 'alpha' || value === 'beta' || value === 'observer'
 const initialLayers = { path: true, labels: true, stars: true, reduced: false }
@@ -257,7 +255,7 @@ function App() {
     ))
     session.configure(preset.plan, Number(preset.at_us))
     const labels = Array.from(c.parentElement!.querySelectorAll<HTMLElement>('.anchor'))
-    display(c, labels, select, setGraphics, webGPU)
+    display(c, labels, select, setGraphics)
       .then((view) => {
         if (disposed) {
           view.dispose()
@@ -273,7 +271,7 @@ function App() {
       })
       .catch((error) => {
         console.error(error)
-        setGraphics('WebGL unavailable · telemetry only')
+        setGraphics('WebGPU unavailable · telemetry only')
       })
     const onFull = () => setFull(Boolean(document.fullscreenElement))
     const onHide = () => {
@@ -430,7 +428,6 @@ function App() {
       )}
       <article
         onPointerDown={(e) => {
-          // Not the ref: a failed WebGPU start replaces the canvas.
           if (e.target instanceof HTMLCanvasElement) {
             setMenu('')
             // Leave a field, but keep the canvas focused: Babylon ends a drag when it loses focus.

@@ -1,4 +1,4 @@
-import { Engine } from '@babylonjs/core/Engines/engine'
+import { startGPU } from './gpu/device'
 import { Scene } from '@babylonjs/core/scene'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -12,7 +12,7 @@ import assets from './assets.json'
 const canvas = document.querySelector('canvas')!
 const input = document.querySelector('input')!
 const out = document.querySelector('output')!
-const engine = new Engine(canvas, true, { preserveDrawingBuffer: true })
+const engine = await startGPU(canvas)
 const scene = new Scene(engine)
 scene.useRightHandedSystem = true
 scene.clearColor = new Color4(0.01, 0.03, 0.07, 1)

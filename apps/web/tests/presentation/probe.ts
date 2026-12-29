@@ -30,18 +30,8 @@ const manifest = new URL(
   document.querySelector<HTMLMetaElement>('meta[name=assets]')!.content,
   location.href,
 )
-const { canvas, engine, scene, failure } = await displayBackend(original, {
-  webGPU: true,
-  initialize: async (c) => {
-    c.getContext('2d')
-    throw Error('fixture backend failure')
-  },
-})
-const gl = canvas.getContext('webgl2')!
-const renderer = gl.getExtension('WEBGL_debug_renderer_info')
-const device = renderer
-  ? gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL)
-  : gl.getParameter(gl.RENDERER)
+const { canvas, engine, scene } = await displayBackend(original)
+const device = engine.getInfo().renderer
 const camera = new ArcRotateCamera(
   'camera',
   fixture.camera.alpha,
@@ -155,8 +145,8 @@ function anchor() {
     socket: socket.getAbsolutePosition().subtract(location).asArray(),
     telemetry: out.textContent,
     selected: visual.selection?.id,
-    width: gl.drawingBufferWidth,
-    height: gl.drawingBufferHeight,
+    width: engine.getRenderWidth(),
+    height: engine.getRenderHeight(),
   }
 }
 
@@ -345,9 +335,8 @@ Object.assign(window, {
   probe: {
     info: () => ({
       device,
-      failure,
       canvasReplaced: canvas !== original,
-      webgl: gl.getParameter(gl.VERSION),
+      graphics: canvas.dataset.graphics,
     }),
     anchor,
     precision,
@@ -384,10 +373,9 @@ Object.assign(window, {
 async function nativeGPU() {
   const c = document.createElement('canvas')
   c.width = c.height = 256
-  const backend = await displayBackend(c, { webGPU: true })
+  const backend = await displayBackend(c)
   const { scene: world, engine: device } = backend
   try {
-    if (!device.isWebGPU) return { native: false, failure: backend.failure }
     new ArcRotateCamera('webgpu', 1.25, 0.86, 15, Vector3.Zero(), world)
     new HemisphericLight('sun', new Vector3(0.4, 1, 0.55), world)
     const lib = await AssetLibrary.open(world, manifest)

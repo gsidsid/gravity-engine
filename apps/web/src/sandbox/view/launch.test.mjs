@@ -2,51 +2,54 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { launchFence } from './launch.ts'
 
-function gpu(){
-  let issued=0, flushes=0
-  const freed=[]
-  const gl={
-    TIMEOUT_EXPIRED:1, CONDITION_SATISFIED:2, WAIT_FAILED:3, SYNC_GPU_COMMANDS_COMPLETE:4,
-    state:1, fenceSync(type,flags){assert.equal(type,4);assert.equal(flags,0);return ++issued},
-    clientWaitSync(id,flags,ns){assert.equal(flags,0);assert.equal(ns,0);return this.state},
-    deleteSync(id){freed.push(id)},flush(){flushes++},
-  }
-  return {gl,gate:launchFence(gl),stats:()=>[issued,flushes,freed]}
+function fixture() {
+  const queue = []
+  const end = []
+  const gate = launchFence({
+    onSubmittedWorkDone() {
+      const ticket = Promise.withResolvers()
+      queue.push(ticket)
+      return ticket.promise
+    },
+  }, done => end.push(done))
+  return { gate, queue, submit: () => end.shift()() }
 }
-test('a blocked GPU queues one hidden picture and keeps controls locked',()=>{
-  const {gl,gate,stats}=gpu()
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(false),false)
-  for(let i=0;i<150;i++){
-    assert.equal(gate.pending(),true)
-    assert.equal(gate.submitted(true),false)
-  }
-  assert.deepEqual(stats(),[1,0,[]])
-  gl.state=gl.CONDITION_SATISFIED
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(true),false)
-  assert.deepEqual(stats(),[2,1,[1]])
-  gl.state=gl.TIMEOUT_EXPIRED
-  assert.equal(gate.pending(),true)
-  gl.state=gl.CONDITION_SATISFIED
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(true),true)
-  assert.deepEqual(stats(),[2,1,[1,2]])
+
+test('one hidden picture at a time, and only a completed picture can release flight', async () => {
+  const { gate, queue, submit } = fixture()
+  assert.equal(gate.submitted(false), false)
+  assert.equal(gate.pending(), true)
+  assert.equal(gate.submitted(true), false)
+  assert.equal(queue.length, 0, 'submission runs after rendering returns')
+  submit()
+  assert.equal(queue.length, 1)
+  queue.shift().resolve()
+  await Promise.resolve()
+  assert.equal(gate.pending(), false)
+  assert.equal(gate.submitted(true), false)
+  submit()
+  queue.shift().resolve()
+  await Promise.resolve()
+  assert.equal(gate.submitted(true), true)
+  assert.equal(queue.length, 0)
 })
-test('a reset or a failed fence cannot approve stale contents',()=>{
-  const {gl,gate,stats}=gpu()
+
+test('teleports cancel both unsubmitted and in-flight work without releasing a new launch', async () => {
+  const { gate, queue, submit } = fixture()
   gate.submitted(true)
   gate.reset()
-  assert.equal(gate.submitted(true),false)
-  gl.state=gl.WAIT_FAILED
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(true),false)
-  gl.state=gl.CONDITION_SATISFIED
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(false),false)
-  assert.equal(gate.pending(),false)
-  assert.equal(gate.submitted(true),false)
+  submit()
+  assert.equal(queue.length, 0)
+  gate.submitted(true)
+  submit()
   gate.reset()
-  gate.reset()
-  assert.deepEqual(stats(),[5,4,[1,2,3,4,5]])
+  gate.submitted(true)
+  submit()
+  queue.shift().resolve()
+  await Promise.resolve()
+  assert.equal(gate.pending(), true)
+  queue.shift().reject(Error('lost'))
+  await Promise.resolve()
+  assert.equal(gate.pending(), false)
+  assert.equal(gate.submitted(true), false)
 })

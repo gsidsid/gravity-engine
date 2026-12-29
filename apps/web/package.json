@@ -37,6 +37,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
+    "@webgpu/types": "0.1.74",
     "ajv": "8.20.0",
     "gltf-validator": "2.0.0-dev.3.10",
     "playwright": "1.66.1",

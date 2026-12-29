@@ -30,12 +30,8 @@ export async function display(
   labels: HTMLElement[],
   onSelect: (mode: CameraMode) => void,
   onStatus: (message: string) => void,
-  webGPU = false,
 ) {
-  // A failed WebGPU start replaces the canvas, so use only the returned one.
-  const { engine, scene, canvas, failure } = await displayBackend(target, { webGPU })
-  canvas.dataset.graphics = engine.isWebGPU ? 'webgpu' : 'webgl2'
-  if (failure) console.info('WebGPU did not start, using WebGL 2.', failure)
+  const { engine, scene, canvas } = await displayBackend(target)
   let current: Observation | undefined,
     loaded = false,
     stale = false

@@ -1,5 +1,4 @@
-import { Engine } from '@babylonjs/core/Engines/engine'
-import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
+import { startGPU } from '../gpu/device'
 import { Scene } from '@babylonjs/core/scene'
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -10,77 +9,11 @@ import { locate, type Policy, toAssetRotation } from './space.ts'
 import type { Entity, Frame, Tool } from './views.ts'
 import { type Arc, paths } from './path.ts'
 
-async function nativeGPU(canvas: HTMLCanvasElement) {
-  const { WebGPUEngine } = await import('@babylonjs/core/Engines/webgpuEngine')
-  if (!(await WebGPUEngine.IsSupportedAsync)) throw Error('WebGPU adapter unavailable')
-  // Native WGSL only. A deployment using GLSL translation needs separately
-  // pinned local compilers. Empty paths prevent Babylon's CDN defaults.
-  const local = { jsPath: '', wasmPath: '' }
-  const engine = new WebGPUEngine(canvas, { glslangOptions: local, twgslOptions: local })
-  try {
-    await engine.initAsync(local, local)
-    return engine
-  } catch (error) {
-    engine.dispose()
-    throw error
-  }
-}
-
-/** Limit the wait for a start that may never answer. An engine that comes too late is disposed. */
-async function within(ms: number, start: Promise<AbstractEngine>) {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let late = false
-  start.then(
-    (engine) => {
-      if (late) engine.dispose()
-    },
-    () => {},
-  )
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      late = true
-      reject(Error(`WebGPU gave no answer in ${ms / 1000} s`))
-    }, ms)
-  })
-  try {
-    return await Promise.race([start, limit])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-export async function displayBackend(
-  canvas: HTMLCanvasElement,
-  options: {
-    webGPU?: boolean
-    /** Longest wait for WebGPU before WebGL 2 takes over. */
-    startMs?: number
-    initialize?: (canvas: HTMLCanvasElement) => Promise<AbstractEngine>
-  } = {},
-) {
-  let failure: string | undefined, engine: AbstractEngine | undefined
-  if (options.webGPU) {
-    try {
-      engine = await within(options.startMs ?? 5000, (options.initialize ?? nativeGPU)(canvas))
-    } catch (error) {
-      failure = String(error)
-      // An attempted backend may already have consumed this canvas's context.
-      const other = canvas.cloneNode(false) as HTMLCanvasElement
-      canvas.replaceWith(other)
-      canvas = other
-    }
-  }
-  if (!engine) {
-    const gl = new Engine(canvas, true, { stencil: false })
-    if (gl.webGLVersion < 2) {
-      gl.dispose()
-      throw Error('WebGL 2 unavailable')
-    }
-    engine = gl
-  }
+export async function displayBackend(canvas: HTMLCanvasElement) {
+  const engine = await startGPU(canvas)
   const scene = new Scene(engine)
   scene.useRightHandedSystem = true
-  return { engine, scene, canvas, failure }
+  return { engine, scene, canvas }
 }
 
 export type SpatialHost = {
