@@ -75,6 +75,10 @@ test('live flight overlaps only requested tiles and still services contact, turn
     for (let x = -3; x < 0; x++) ask(x, 0)
     assert.deepEqual(depths(), [1, 2, 2, 2])
     team.ask({ world, kind: 'detail', east: -640, south: -2440, to: 0 })
+    // The first tile's reply cannot have reached the page yet. Both jobs
+    // are already with the same worker. The other queues are unchanged.
+    assert.deepEqual(depths(), [2, 2, 2, 2])
+    assert.deepEqual(workers[0].sent.slice(before).map(q => q.kind), ['tile', 'detail'])
     team.move([-768, -3072])
     ask(-1, 1)
     await drain()
@@ -101,4 +105,24 @@ test('live flight overlaps only requested tiles and still services contact, turn
     assert.deepEqual(depths(), [1, 1, 1, 1])
     await drain()
     assert.equal(replies.filter(q => q.kind === 'tile').length, 23)
+
+    // Let the first worker keep its normal queue outside fast flight.
+    const request = () => team.ask({ world, kind: 'detail', east: -640, south: -2600, to: 1 })
+    ask(10, 1)
+    request()
+    assert.deepEqual(depths(), [1, 0, 0, 0])
+    await drain()
+    now += 500
+    team.travel(535)
+    ask(11, 1, 2)
+    request()
+    assert.deepEqual(depths(), [1, 0, 0, 0], 'a distant tile is not short')
+    await drain()
+    assert.equal(replies.filter(q => q.kind === 'detail').length, 4)
+    // A contact does not need other workers or a tile backlog.
+    ask(12, 1)
+    request()
+    assert.deepEqual(depths(), [2, 0, 0, 0])
+    await drain()
+    assert.equal(replies.filter(q => q.kind === 'detail').length, 5)
   })

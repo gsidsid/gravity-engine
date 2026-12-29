@@ -21,6 +21,7 @@ import { refine, spareDetail, type LandDetail } from './detail'
 import { contactWindow } from './contact'
 import { alpineContact, sandContact } from './contactClimate'
 import { contactInset } from './contactRim'
+import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -228,6 +229,7 @@ export function createLand(
   let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
   let inset = 0
+  let faces: ReturnType<typeof contactFaces> | undefined
   let contactShare = 0
   const aperture = new Vector4()
   // The lit ocean has the full survey, even when its wide outer strips
@@ -492,7 +494,7 @@ export function createLand(
     lay((laid = next))
     return true
   }
-  function rim(high: ReturnType<typeof refine>, moved = false) {
+  function clipped(high: ReturnType<typeof refine>) {
     const { east, south } = high
     let start = 0
     if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
@@ -501,7 +503,22 @@ export function createLand(
         start = contactInset(high, tiles.finestVisible)
       if (start && !contactBand && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
     }
+    return start
+  }
+  function upload(high: ReturnType<typeof refine>, changed: boolean) {
+    const shared = changed && patch.getIndices() === high.indices
+    // The dry-ridge stitch borrows border vertices and edits all their
+    // attributes. A constant-field proof covers only an unmodified grid.
+    if (faces?.active) moving?.invalidate(high)
+    bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
+    // The shared CPU array already contains the updated faces for context
+    // restoration. Do not clone or replace it when refreshing the GPU.
+    if (shared) patch.updateIndices(high.indices, 0, true)
+  }
+  function rim(high: ReturnType<typeof refine>, moved = false, start = clipped(high)) {
     if (!moved && start === inset) return
+    if (!moved && faces?.restore(high)) upload(high, true)
+    const { east, south } = high
     inset = start
     const end = east.length - 1 - start
     const width = east[east.length - 1] - east[0]
@@ -534,12 +551,16 @@ export function createLand(
     }
     const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? spare, moving))
     spare = undefined
+    // The dry-shelf guard needs freshly bound mesh bounds. Only the
+    // live coast path can choose the narrower aperture before binding.
+    const start = contactBand ? clipped(high) : undefined
+    if (start === 12) faces ??= contactFaces()
+    upload(high, faces?.write(high, start === 12 ? data.sea : undefined) ?? false)
     const { east, south } = input
     const end = east.length - 1
-    bindSurface(patch, high, dug, true, moving?.keep)
     // A cut or a replacement topology must retain its complete draw.
     patch.metadata ??= {}
-    if (ledger && high.nested && east[end]-east[0] === 256 && south[end]-south[0] === 256 &&
+    if (ledger && !faces?.active && high.nested && east[end]-east[0] === 256 && south[end]-south[0] === 256 &&
         patch.getIndices() === high.indices && patch.isVertexBufferUpdatable('position')) {
       patch.metadata.contactRows = { east, south, position: high.position, indices: high.indices,
         shore: data.sea !== undefined, range: (x: number, z: number) =>
@@ -550,7 +571,7 @@ export function createLand(
       accepts(high, moving?.keep))
     chooseContact()
     growth?.place(high)
-    rim(high, true)
+    rim(high, true, start)
     patch.setEnabled(true)
   }
 
@@ -599,6 +620,10 @@ export function createLand(
       const u = (x - east[i]) / (east[i + 1] - east[i])
       const v = (z - south[j]) / (south[j + 1] - south[j])
       if (tiles && ledger) {
+        if (faces?.active) {
+          const y = faceHeight(fine, i, j, u, v, tiles.displayedHeight, limits, contactShare)
+          if (y !== undefined) return y
+        }
         const [west, north, right, bottom] = limits
         const a = rimWidth * (right - west),
           b = rimWidth * (bottom - north)

@@ -85,8 +85,8 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
    if(idle!==undefined){clearTimeout(idle);idle=undefined}
    // A worker can finish a close tile during a single scene upload.
    // First use every free hand, then let each take ONE more requested
-   // tile from the same eight already in flight. Keep the contact hand
-   // immediately redirectable once controls open.
+   // tile from the same eight already in flight. The contact hand
+   // accepts only an actual contact request behind a short tile.
    const now=performance.now(),flying=now<flightUntil
    const launching=opening&&covered&&!first.port&&!passing&&!moved
    // No fine tile can be shown before its opening ancestors. Don't let
@@ -101,7 +101,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      if(!blind&&!departing&&h.busy){
        // Keep a single unassigned request easy to redirect. A short
        // tile (2–8 m) will normally finish before a distant one.
-       if(!i||flying&&queue.length<2)return
+       if(!i){
+         // The short tile often finishes while the main thread is drawing.
+         // Post the requested window now so it can start without a round
+         // trip through the next frame. Never prefetch another tile here.
+         if(!flying||h.short!==1||now>=contactUntil)return
+       }else if(flying&&queue.length<2)return
        if(!h.short&&hands.some((w,j)=>j&&w.busy===1&&w.short))return
      }
      // One worker keeps the ground around the ship, so that a new window near
@@ -156,8 +161,12 @@ export function crew(first:WorldKey,receive:(reply:SurveyResult)=>void,fail:(mes
      // it. Continually filling the reserve would otherwise starve it.
      if(!blind&&h.busy){
        const next=queue[best]
-       if(next.kind!=='tile')return
-       if(!departing&&(!current(next)||!next.to&&early.has(nameOf(next.tile))))return
+       if(!i&&!departing){
+         if(next.kind!=='detail'||!sameSurvey(next.world))return
+       }else{
+         if(next.kind!=='tile')return
+         if(!departing&&(!current(next)||!next.to&&early.has(nameOf(next.tile))))return
+       }
      }
      const [job]=queue.splice(best,1)
      if(i===2)stones=job.kind==='rubble'||job.kind==='rocks'||job.kind==='gravel'?stones+1:0

@@ -76,5 +76,12 @@ export function contactWindow() {
   // Invalid coverage or height can abort a refill part-way through.
   // Only the finished object may carry a certificate into the next one.
   function done(out: Covers) { if (verified) known.set(out, verified) }
-  return { xs, zs, keep, check, done }
+  // External edits to a completed grid invalidate both the upload
+  // shortcuts and the next packet's permission to reuse this storage.
+  function invalidate(out: Covers) {
+    known.delete(out)
+    verified = 0
+    keep.pasture = keep.arid = keep.earth = keep.burnt = false
+  }
+  return { xs, zs, keep, check, done, invalidate }
 }

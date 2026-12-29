@@ -61,10 +61,18 @@ export function flightArc() {
  * has already left the useful part, or the window has faded completely. */
 export const contactReach = 120
 
-export function usefulContact(data: Pick<Region, 'east'|'south'>, east: number, south: number) {
+export function usefulContact(
+  data: Pick<Region, 'east'|'south'>, east: number, south: number,
+  held?: Spot, threshold = 0,
+) {
   const i = data.east.length >> 1
   const x = data.east[i], z = data.south[i]
-  if (Math.max(Math.abs(east-x), Math.abs(south-z)) < contactReach) return [x,z] as [number,number]
+  const distance = Math.max(Math.abs(east-x), Math.abs(south-z))
+  // After a turn or braking, the old window can be the closer one. Keep
+  // it if it still centres the craft and the incoming one no longer does.
+  if (held && threshold > 6 && distance > threshold &&
+    Math.max(Math.abs(east-held[0]), Math.abs(south-held[1])) <= threshold) return
+  if (distance < contactReach) return [x,z] as [number,number]
 }
 
 /** Estimate where this contact window will be used from the previous
@@ -72,13 +80,54 @@ export function usefulContact(data: Pick<Region, 'east'|'south'>, east: number, 
  * keep its central 25 cm samples directly beneath the ship. */
 export function contactTarget(
   east: number, south: number, velocity: Triple, threshold: number, delay: number, limit: number,
+  advance = threshold - 3,
 ): Spot {
   const [x,,z] = velocity
   const seconds = threshold <= 6 ? 0 :
-    Math.max(0, Math.min(.12, delay, (threshold-3) / Math.max(1, Math.abs(x), Math.abs(z))))
+    Math.max(0, Math.min(.12, delay, advance / Math.max(1, Math.abs(x), Math.abs(z))))
   // The worker snaps the centre to the nearest 4 m, then samples 128 m
   // farther out. Keep the last full window while a new chart is arriving.
   const bound = 4 * Math.floor(limit / 4)
   const target = (v: number, rate: number) => Math.max(-bound, Math.min(bound, v + seconds*rate))
   return [target(east,x),target(south,z)]
+}
+
+/** An extra frame of lead is useful only if the ship has kept its course
+ * and the worker can deliver a window that lasts beyond the arrival frame.
+ * Use simulation time throughout, including a time warp or a pause. */
+export function nextContact(
+  east: number, south: number, velocity: Triple, threshold: number, delay: number, limit: number,
+  held: Spot | undefined, step: number, previous: Triple | undefined, priorDelay: number,
+): Spot | undefined {
+  const [x,,z] = velocity
+  const needs = (seconds: number, reach: number) => !held ||
+    Math.max(Math.abs(east + seconds*x - held[0]), Math.abs(south + seconds*z - held[1])) > reach
+  let advance = threshold - 3, horizon = delay, urgent = false
+  // After a reset, a large change of course (over half a grid snap in one
+  // step), or a worker more than three steps behind, keep the short lead.
+  if (previous && threshold > 6 && step > 0 && step <= .12 &&
+    delay > 0 && priorDelay > 0 && delay <= .12 && delay <= 3*step + 1e-6 &&
+    Math.max(Math.abs(x-previous[0]), Math.abs(z-previous[2]))*step <= 2) {
+    const rate = Math.max(Math.abs(x), Math.abs(z))
+    const stride = rate*step
+    // The outer 18% of the 128 m radius is feathered. Even on a full
+    // stop, leave room for the worker to snap the centre by up to 2 m.
+    const edge = contactReach - 4
+    // At ordinary cruise, centre on the slower recent delivery plus half
+    // a frame. Limit the added distance to one recentering interval, and
+    // reserve three full steps for a reversal while the worker is busy.
+    const reserve = rate*Math.max(0, priorDelay - delay) + .5*stride
+    const centre = Math.min(102, rate*.12, rate*delay + Math.min(advance, reserve))
+    const room = stride <= threshold && centre + 3*stride <= edge
+    const ahead = room ? centre : Math.min(102, rate*delay, advance + stride)
+    // A single quick reply after a stall is not proof of sustained service.
+    if (rate*Math.max(delay, priorDelay) - ahead + stride <= edge) {
+      advance = Math.max(advance, ahead)
+      if (room && rate > 0) horizon = Math.max(delay, ahead / rate)
+      // With that room, budget both observed intervals before waiting
+      // another frame. Still keep only one request in flight.
+      urgent = needs(delay + step + (room ? priorDelay : 0), edge)
+    }
+  }
+  if (urgent || needs(0, threshold)) return contactTarget(east, south, velocity, threshold, horizon, limit, advance)
 }

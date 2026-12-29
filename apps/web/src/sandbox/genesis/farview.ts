@@ -574,6 +574,14 @@ void pose(){
   if(crownMass>0.&&abs(best)<.3*found.x+.02){heap=heaps(side_,here.y);heaped=true;best+=found.x*.42*(heap.z-.55*crownMass);}
   if(leafy&&crownFine>0.&&abs(best)<.6*found.x&&thin(found)>0.){spray=sprays(here);sprayed=true;best-=.3*thin(found)*crownFine*found.x*(.5-.5*spray);}
   bool in_=best>0.;
+  // The bare stem shows below and between the branches.
+  float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
+  bool stem=(!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+  // The entry search refines the branch surface, but never changes best.
+  // Fullness comes from normalized bytes and gaps and bare twigs can only
+  // reduce cover. Skip the search if even a solid crown would miss.
+  float limit_=smoothstep(-.6*crownFoot,.6*crownFoot,best);
+  if(!stem&&limit_<=third*.98+.01)discard;
   if(in_){
     // Where the line of sight enters: first as if the crown were a cylinder,
     // then along a straight line between outside and inside.
@@ -591,11 +599,8 @@ void pose(){
     if(crownMass>0.&&!heaped)heap=heaps(turnOf(here),here.y);
   }
   float sparse=leafy?thin(found):0.;
-  // The bare stem shows below and between the branches.
-  float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
-  bool stem=(!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
   if(!stem){
-    float cover=smoothstep(-.6*crownFoot,.6*crownFoot,best)*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
+    float cover=limit_*(told?found.y:mix(.72,1.,min(1.,found.y*2.)));
     // Few boughs that reach far leave gaps to see through.
     if(sparse>0.&&crownFine>0.&&!sprayed)spray=sprays(here);
     if(sparse>0.)cover*=1.-min(.97,1.6*sparse)*(1.-smoothstep(-.1,.1,crownFine*spray+.35*knot+.3*(heap.z-.45*crownMass)+.8-.5*sparse));

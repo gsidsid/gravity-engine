@@ -565,6 +565,7 @@ export function feet(woods: readonly Stand[], square?: LocalSquare) {
       if (held) held.push(trees[k], trees[k + 2], radius)
       else cells.set(key, [trees[k], trees[k + 2], radius])
     }
+  if (!cells.size) return () => 0
   return (x: number, z: number) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
@@ -595,13 +596,15 @@ function above(woods: readonly Stand[], square?: LocalSquare) {
       if (square && outside(square, trees, k, side)) continue
       const kind = trees[k + 7],
         tall = trees[k + 3]
+      if (tall < 3) continue
       const { tree, leaf } = natives[kind]
-      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      if (!tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
       if (held) held.push(trees[k], trees[k + 2], tall, kind)
       else cells.set(key, [trees[k], trees[k + 2], tall, kind])
     }
+  if (!cells.size) return () => {}
   return (x: number, z: number, each: (near: number, tall: number, kind: number) => void) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
