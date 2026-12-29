@@ -2,11 +2,13 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import type { Material } from '@babylonjs/core/Materials/material.js'
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
+import type { Scene } from '@babylonjs/core/scene.js'
 
 // Occluders first. Ground and water cover most of the chart, so give
 // nearer objects a chance to reject their fragments before shading.
-const order = { solid: 0, cutout: 1, ground: 2, water: 3, colour: 4, sky: 5 }
+const order = { solid: 0, cutout: 1, skyline: 2, ground: 3, water: 4, colour: 5, sky: 6 }
 type Surface = Exclude<keyof typeof order, 'colour' | 'sky'>
 const writers = new WeakMap<Effect, Surface>()
 
@@ -24,6 +26,63 @@ export function surfaceOrder(part: SubMesh) {
   if (!material || !effect) return order.colour
   if (material.disableDepthWrite) return order.sky
   return order[writers.get(effect) ?? 'colour']
+}
+
+const reserved = new WeakSet<Effect>()
+const waiting = new WeakMap<Scene, Map<Effect, SubMesh>>()
+
+/** The builder already checks each finished mesh. Keep one representative
+ * of each opaque program for the camera. Never fabricate instance buffers
+ * for a street that has no addresses yet. */
+export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
+  if (!mesh.subMeshes?.length || mesh.isDisposed()) return
+  for (const part of mesh.subMeshes) {
+    const effect = part.effect
+    if (!effect || reserved.has(effect) || part.indexCount < 3) continue
+    const phase = writers.get(effect)
+    if (phase !== 'solid' && phase !== 'cutout') continue
+    const source = part.getRenderingMesh()
+    if (source !== mesh || !source.material || source.material.needAlphaBlendingForMesh(source) ||
+        effect.defines.includes('#define THIN_INSTANCES') !== !!source._thinInstanceDataStorage?.matrixBuffer) continue
+    let queue = waiting.get(scene)
+    if (!queue) waiting.set(scene, queue = new Map())
+    queue.set(effect, part)
+    reserved.add(effect)
+  }
+}
+
+/** A compiled module can still incur a long driver stall at its first
+ * submitted draw. Spread those draws over covered frames before clearing
+ * the real camera target. No other pass, parent or visibility changes. */
+export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
+  const queue = waiting.get(scene)
+  if (!queue) return
+  let budget = 2
+  for (const [effect, part] of queue) {
+    queue.delete(effect)
+    const mesh = part.getRenderingMesh()
+    if (mesh.isDisposed() || !mesh.material || part.indexCount < 3 || !effect.isReady() ||
+        scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh)) continue
+    const count = part.indexCount, forced = mesh.forcedInstanceCount
+    const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
+    engine.enableScissor(0, 0, 1, 1)
+    try {
+      engine.setAlphaMode(0)
+      engine.setDepthWrite(true)
+      if (mesh._thinInstanceDataStorage?.matrixBuffer) mesh.forcedInstanceCount = 1
+      part.indexCount = 3
+      mesh.render(part, false, mesh)
+    } finally {
+      part.indexCount = count
+      mesh.forcedInstanceCount = forced
+      engine.disableScissor()
+      engine.setAlphaMode(alpha)
+      engine.setDepthWrite(depth)
+      scene.resetCachedMaterial()
+    }
+    if (!--budget) break
+  }
+  if (!queue.size) waiting.delete(scene)
 }
 
 type Masks = { all: number[]; colour: number[]; materials: number[] }

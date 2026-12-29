@@ -5,6 +5,7 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { surfaceMaterial } from '../src/gpu/surfaces.ts'
 import { Pipeline } from '../src/sandbox/light/pipeline.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
+import { reveal } from '../src/sandbox/view/reveal.ts'
 import { createRadiance } from '../src/sandbox/view/radiance.ts'
 import { landingPending, prepareLanding } from '../src/sandbox/renderer/landing.ts'
 import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
@@ -179,6 +180,55 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
     return { published, covered, live: [...new Set(used)] }
   } finally {
     cube.dispose()
+    pipe.dispose()
+  }
+}
+
+export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix }) {
+  installGpuProfile(true)
+  const trace = window.__commandTrace
+  Object.assign(canvas.dataset, { launch: 'preparing', state: 'loading' })
+  scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -2), scene)
+  const pipe = window.__light = new Pipeline(scene, new TransformNode('hull', scene))
+  const root = new TransformNode('district', scene)
+  root.setEnabled(false)
+  const shell = panel(scene, false), copies = panel(scene, true)
+  shell.parent = copies.parent = root
+  shell.material.name = 'hidden shell'
+  copies.material.name = 'hidden copies'
+  copies.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
+  copies.thinInstanceSetBuffer('cityDrawing', Float32Array.of(1), 1)
+  copies.thinInstanceCount = 0
+  let shown = false, failure
+  const stop = reveal(scene, () => true, () => false, [{
+    *work() {}, meshes: () => [shell, copies], *trial() { throw Error('Visible trial during launch') },
+    show() { shown = true },
+  }], error => { failure = error })
+  const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden ')).map(p => [p.material, p.id, p.first?.pass])
+  async function draw() {
+    engine.beginFrame()
+    scene.render()
+    engine.endFrame()
+    await device.queue.onSubmittedWorkDone()
+    await new Promise(done => setTimeout(done, 5))
+    if (failure) throw failure
+  }
+  try {
+    while (!pipe.ready()) await new Promise(done => setTimeout(done, 10))
+    for (let i = 0; i < 120 && !shown; i++) await draw()
+    await draw()
+    await draw()
+    const covered = records()
+    const untouched = !root.isEnabled() && copies.thinInstanceCount === 0 && copies.forcedInstanceCount === 0 &&
+      copies.subMeshes[0].indexCount === 6 && shell.subMeshes[0].indexCount === 6
+    delete canvas.dataset.launch
+    root.setEnabled(true)
+    copies.thinInstanceCount = 1
+    await scene.whenReadyAsync()
+    await draw()
+    return { shown, covered, untouched, live: records() }
+  } finally {
+    stop()
     pipe.dispose()
   }
 }

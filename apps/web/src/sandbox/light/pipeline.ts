@@ -28,7 +28,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
+import { prepareSurfaces, surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
 import { Paths } from './paths.ts'
 import { Visibility } from './visibility.ts'
@@ -424,6 +424,7 @@ export class Pipeline {
       const { all, colour, materials } = surfaceTarget(engine, t.main)
       engine.bindFramebuffer(t.main)
       engine.bindAttachments(all)
+      if (launching) prepareSurfaces(scene, engine)
       engine.setColorWrite(true)
       engine.setDepthWrite(true)
       const c = scene.clearColor

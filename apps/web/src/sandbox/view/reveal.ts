@@ -1,6 +1,7 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
+import { reserveSurfaces } from '../../gpu/surfaces.ts'
 import { substancesReady } from '../light/substance'
 import { drawsCopies, readyAsCopies } from './rehearse'
 import { advance, wait, type Slices } from './slices'
@@ -51,7 +52,7 @@ function ready(mesh: AbstractMesh) {
 
 /** Start every shader, then poll only those still compiling. A successful
  * sweep must cover the entire finished part, never an in-progress build. */
-function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: Set<string>): Slices<void> {
+function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: Set<string>, trial: boolean): Slices<void> {
   const preflight = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
   const meshes = snapshot()
   // Walking a large settlement subtree counts against this same turn.
@@ -65,7 +66,10 @@ function* check(scene: Scene, snapshot: () => readonly AbstractMesh[], shaders: 
       // Bound new shader compilations across preparation and final validation.
       // Poll only unfinished meshes. Starts for the same instancing variant share a slot.
       while (shaders.size >= (preflight ? 16 : simultaneous)) yield wait
-      if (ready(mesh)) continue
+      if (ready(mesh)) {
+        if (preflight && trial) reserveSurfaces(scene, mesh)
+        continue
+      }
       shaders.add(variant(mesh))
       // A terminal compile error must reach the caller rather than strand the
       // loading screen or force a partial reveal on an arbitrary timeout.
@@ -159,7 +163,7 @@ export function reveal(
     }
     const left = until - performance.now()
     if (left <= 0) return
-    checking ??= check(scene, head.snapshot, shaders)
+    checking ??= check(scene, head.snapshot, shaders, !!head.part.trial)
     if (!advance(checking, left) || stopped) return
     checking = undefined
     if (seen && !tried && head.part.trial) {
