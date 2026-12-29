@@ -43,7 +43,7 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   assert.equal(a.work.incoming, undefined)
   assert.deepEqual(b.work.incoming.lawn, { replies: 1, workerMs: 19 })
   assert.deepEqual(b.work.draw.stands, [{ above: 20 }])
-  assert.deepEqual(b.work.draw.candidates, [{ resident: 3000, enabled: 500 }, { resident: 3000, enabled: 501 }])
+  assert.deepEqual(b.work.draw.candidates, [{ resident: 3000, eligible: 500 }, { resident: 3000, eligible: 501 }])
   assert.equal(trace.tail.spans.submit.self, 1)
   const summary = workSummary([{ at: -1 }, a, b])
   assert.equal(summary.frames, 2)

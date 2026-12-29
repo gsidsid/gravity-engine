@@ -146,7 +146,13 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
     let count = 0
     for (let i = 0; i < length; i++) {
       const mesh = data[i]
-      if (mesh.isEnabled()) candidates.data[count++] = mesh
+      if (!mesh.isEnabled()) continue
+      // Port and street publishers hide empty placement tiers explicitly.
+      // Only their next update can make one drawable. Keep Babylon instance
+      // sources and intersection participants active even when invisible.
+      if (!mesh.isVisible && mesh.metadata?.gravityMobile &&
+          !mesh.hasInstances && !mesh.isAnInstance && !mesh.actionManager) continue
+      candidates.data[count++] = mesh
     }
     candidates.length = candidates.data.length = count
     return candidates

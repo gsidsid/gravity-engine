@@ -6,6 +6,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import '@babylonjs/core/Meshes/instancedMesh.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 
 const hooks = registerHooks({
@@ -97,6 +98,43 @@ test('active candidates honor live ancestors, visibility, scene order and same-f
     draw(['block', 'instance source'])
     renderer.dispose()
     assert.equal(scene.getActiveMeshCandidates, original)
+  } finally {
+    renderer.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('only dormant published batches leave camera candidates, with no extra frame on wakeup', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const probe = new FreeCamera('probe', Vector3.Zero(), scene)
+  scene.activeCamera = camera
+  const { mesh } = batch(scene)
+  const renderer = installVisibility(scene, camera)
+  const selected = () => scene.getActiveMeshCandidates().data.includes(mesh)
+  try {
+    assert.ok(selected())
+    mesh.isVisible = false
+    assert.ok(!selected(), 'a hidden tier may retain its previous matrices')
+    assert.ok(mesh.isEnabled())
+    assert.equal(scene.getMeshByName(mesh.name), mesh)
+    mesh.thinInstanceCount = 0
+    assert.ok(!selected())
+    scene.activeCamera = probe
+    mesh.thinInstanceCount = 1
+    mesh.isVisible = true
+    assert.ok(selected())
+    mesh.isVisible = false
+    mesh.actionManager = {}
+    assert.ok(selected(), 'intersection manager')
+    mesh.actionManager = null
+    const instance = mesh.createInstance('independent copy')
+    assert.ok(selected(), 'regular instances need the source even if it is hidden')
+    instance.dispose()
+    assert.ok(!selected())
+    renderer.dispose()
+    assert.ok(selected())
   } finally {
     renderer.dispose()
     scene.dispose()
