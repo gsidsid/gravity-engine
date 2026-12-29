@@ -6,6 +6,7 @@ import type { Site } from '../../urban/fronts/site'
 import { type Coating, Z } from '../../vessel/geometry'
 import { bench, pair, seal, soot } from '../tenants/workbench'
 import { fixtureLight } from '../merchants/fixtureLight'
+import { lineSource } from '../merchants/lineSource'
 import { indoors } from '../merchants/shelter'
 import { ash, brass, chalk, clay, coal, elm, flax, jade, nickel, paper, rust,
   steel, tea, vertical } from '../merchants/diningRoom'
@@ -56,6 +57,7 @@ export type Bank = ReturnType<typeof station>
 function exposure(r: Bank, first: number) {
   const {pos, norm, finish} = r.t.content()
   const gain = fixtureLight(r.g, first)
+  lineSource(r.t, first, r.lenses.map(p => ({ ...p, half:p.reach/.884 })))
   const top = r.cold ? 1.014 : .966
   for (let j=first, k=3*j; k<pos.length; j++, k+=3) {
     if (finish[j*2+1] === 70 || finish[j*2+1] === 71) continue
