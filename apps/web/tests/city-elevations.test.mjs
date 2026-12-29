@@ -21,6 +21,7 @@ const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
 const { profileError, streetLens }=await import('../src/sandbox/urban/profileError.ts')
+const { distantChords, fall, trusses }=await import('../src/sandbox/urban/motorways/section.ts')
 const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
 const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
 const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
@@ -58,6 +59,45 @@ test('ordinary street transitions account for measured roof displacement and pre
   assert.notEqual(lens(60,good,101,false),near)
   look(.4,1080)
   assert.ok(streetLens()(60,good,100,false)>1.8*near,'zoom restores detailed walls')
+})
+
+test('well-fitted walls hand over by projected error without losing the near building', t=>{
+  const original=seen()
+  t.after(()=>adopt(original))
+  look(.8,720)
+  sharpen(2/3)
+  const lens=streetLens()
+  for (const size of [24, 60, 100, 216]) {
+    const near=Math.min(954,396+2.4*size)+1.25*size
+    const range=lens(size,1.7,9,true)
+    assert.ok(range>=near && range<1640)
+    assert.ok(lens(size,1.7,9,false)>range)
+    assert.ok(lens(size,Infinity,9,true)>=1640)
+  }
+  look(.24,720)
+  assert.ok(streetLens()(60,1.7,9,true)>2*lens(60,1.7,9,true))
+})
+
+test('distant spans follow the actual parabola through bends and reverse without alternating levels',()=>{
+  const choose=distantChords()
+  const {panels}=trusses([[0,0,0,1,1],[690,0,0,0,0],[900,0,130,2,1]])
+  const span=panels[1]
+  assert.equal(choose(span,4.5),0)
+  const first=choose(span,4.7)
+  assert.ok(first>0 && first<Math.round(690/36)/4)
+  assert.equal(choose(span,4.5),first)
+  assert.equal(choose(span,3.9),0)
+  assert.equal(fall(span,1),fall(panels[2],0))
+  for (const panel of panels.slice(1)) {
+    for (const px of [4.7, 5, 6, 9, 13, 20, 15, 10, 7, 5, 4.1]) {
+      const n=choose(panel,px)
+      assert.ok(n>0)
+      for(let i=0;i<n;i++) {
+        const average=(fall(panel,i/n)+fall(panel,(i+1)/n))/2
+        assert.ok(Math.abs(fall(panel,(i+.5)/n)-average)<=.6*px+1e-9)
+      }
+    }
+  }
 })
 
 test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{

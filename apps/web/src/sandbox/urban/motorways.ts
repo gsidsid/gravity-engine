@@ -5,7 +5,8 @@ import { Works } from '../port/kit'
 import { worksMesh } from '../port/upload'
 import { place, type Streets, type Prototype } from './batches'
 import type { Capital } from './chart'
-import { fall, footing, spring } from './motorways/section'
+import { distantChords, fall, footing, spring } from './motorways/section'
+import { grain } from '../view/detail'
 import { route, departures, type Route } from './motorways/timetable'
 import { cap, fork, intake, pier, tower } from './motorways/bearings'
 import { deck } from './motorways/deck'
@@ -59,8 +60,10 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
   const strut = stock('diagonal web', web)
   const open = stock('transfer arch', (g, t, lod) => haunch(g, t, false, lod))
   const closed = stock('crew crossing', (g, t, lod) => haunch(g, t, true, lod))
+  const chords = distantChords()
 
   function draw(eye: Eye) {
+    const pixel = grain()
     orbital.draw(eye)
     for (const p of paths) {
       const { road, c, s, x: cx, y, z: cz, half, width } = p
@@ -161,7 +164,11 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
         const mouth = cut && orbital.openings.has(cut) ? cut : undefined
         const distant = !panel.drop && d > len * 0.5 + 1070
         const cuts = mouth && paving(mouth,len,distant)
-        const n = cuts?.length ?? (distant ? 1 : Math.max(1, Math.round(len / 36)))
+        // Measure from the nearest steel, even high above a sagging span.
+        // The orbital mouth has custom openings and keeps its exact cuts.
+        const nearest = d - len * .5 - 40
+        const remote = panel.drop && !cuts ? chords(panel, nearest > 1070 ? nearest * pixel : 0) : 0
+        const n = cuts?.length ?? (distant ? 1 : remote || Math.max(1, Math.round(len / 36)))
         for (let k = 0; k < n; k++) {
           // The terminal owns its first 12.8 metres, with a genuine
           // pair of lift shafts. Keep both cuts even on a single far chord.
@@ -197,7 +204,7 @@ function structures(paths: Route[], city: Capital, theme: PortTheme, streets: St
           matrix[1] = (start - end) / 36
           matrix[13] = y - 12.55 - depth
           streets.add(tension(range), matrix)
-          if (depth < 1.32) continue
+          if (remote || depth < 1.32) continue
           matrix[1] = 0
           matrix[5] = depth / 16
           matrix[13] = y - 12.55

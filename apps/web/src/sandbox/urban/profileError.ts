@@ -57,7 +57,14 @@ export function streetLens() {
   return (size: number, error: number, address: number, surveyed: boolean) => {
     const limit = Math.max(1640, size * full)
     const phase = (Math.imul(address, 0x9e3779b1) >>> 0) / 4294967296
-    const start = Math.max(1640, size + focus * error)
+    // Well-fitted elevations already carry windows, paint and roof shadows.
+    // Their mean outline can move by 1½ detail pixels. Preserve the earlier
+    // limit for distinctive setbacks and every unmeasured design.
+    const fitted = error <= .1 * size
+    // The near builder measures from the closest point on the building.
+    // Our distance is from its foot, so include the entire bounding radius.
+    const close = Math.min(954, 396 + 2.4 * size) + 1.25 * size
+    const start = fitted ? Math.max(close, size + focus * error / 1.5) : Math.max(1640, size + focus * error)
     return Math.min(limit, start * (1 + phase * .2 + (surveyed ? 0 : .06)))
   }
 }

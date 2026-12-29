@@ -44,6 +44,28 @@ export function fall(panel: Panel, t: number) {
   return 4 * f * (1 - f) * panel.drop
 }
 
+/** Keep both ends of every bend. Once the 71 cm diagonal braces are
+ * thinner than a quarter of a detail pixel, only the continuous deck
+ * and sagging lower chords define the outline. A linear chord on this
+ * parabola misses the midpoint by exactly drop × (step / count)².
+ * Zero selects the full truss, including all joints and steelwork. */
+export function distantChords() {
+  const counts = new WeakMap<Panel, number>()
+  return (panel: Panel, metresPerPixel: number) => {
+    const last = counts.get(panel) ?? 0
+    if (!(metresPerPixel > (last ? 4 : 4.6))) {
+      if (last) counts.delete(panel)
+      return 0
+    }
+    const sag = panel.drop * panel.step ** 2 / metresPerPixel
+    // Target half a pixel, with hysteresis on both sides of each change.
+    if (last && sag <= .6 * last ** 2 && sag > .4 * (last - 1) ** 2) return last
+    const count = Math.max(1, Math.ceil(Math.sqrt(2 * sag)))
+    counts.set(panel, count)
+    return count
+  }
+}
+
 // Above an ordinary road the double column forms an open lancet.
 // The centre stays free for the local street and its crossing hardware.
 export const spring = (rise: number) => (rise < 82 ? 0 : Math.min(68, 26 + (rise - 82) * 0.21))
