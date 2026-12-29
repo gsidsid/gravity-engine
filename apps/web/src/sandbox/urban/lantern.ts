@@ -1,3 +1,4 @@
+import { bootWeather } from '../citykit/roadlights/bootWeather'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
@@ -735,6 +736,7 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
     [Y, X, Z],
   )
   distribution(g,theme,lod)
+  if(theme==='alpine' && lod) bootWeather(g,lod)
   const sign = ice ? 2.73 : dry ? 2.38 : 2.57
   if (!lod) {
     // Carry the actual wayfinding aperture on the resident model.

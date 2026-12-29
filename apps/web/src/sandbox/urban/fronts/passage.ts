@@ -19,6 +19,7 @@ import { passageBeam, sideReturn } from '../../citykit/fitout/soffitPassage.ts'
 import { traverse } from '../../citykit/fitout/traverse.ts'
 import { porch } from '../../citykit/fitout/traversePorch.ts'
 import { headrail } from '../../citykit/fitout/traverseHeader.ts'
+import { courtWalk } from '../../citykit/fitout/courtWalk.ts'
 import { slipStreet } from '../../citykit/fitout/slipStreet.ts'
 import { skyline } from '../../citykit/fitout/skyline.ts'
 
@@ -91,5 +92,6 @@ export function passage(b: Site) {
   }
   hall(b, front, back)
   if (fine && b.id === 9) slipStreet(b)
+  if (fine && b.id === 2) courtWalk(b)
   skyline(b)
 }
