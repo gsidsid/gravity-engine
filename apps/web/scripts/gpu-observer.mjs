@@ -1,3 +1,13 @@
+// Only opt in to Chromium's software WebGPU adapter for trusted local fixtures.
+// Never retry a failed hardware run with different browser settings.
+export const softwareWebGPU = process.env.GRAVITY_SOFTWARE === '1'
+
+export function webGPUArgs() {
+  return softwareWebGPU
+    ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--enable-gpu']
+}
+
 /**
  * Install with page.addInitScript. Keep device ownership in the renderer.
  * A test can destroy the real device and hold its replacement at requestDevice.

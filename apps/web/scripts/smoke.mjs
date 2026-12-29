@@ -3,10 +3,10 @@
 // takes too long without a graphics card: tests/port-operations.test.mjs does.
 // Run it before you merge a branch that joins several parts:
 //   npm run smoke
-// It fails on any page, shader or console error, a lost graphics context, and
-// a clock or height that stands still. The view is tiny, so that it also runs
-// without a graphics card. It says nothing about looks or speed.
-import { observeGPU } from './gpu-observer.mjs'
+// It fails on page, shader or console errors, unexpected WebGPU device loss,
+// and a clock or height that stands still. GRAVITY_SOFTWARE=1 selects
+// SwiftShader for this small functional check. Do not time it for performance.
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -41,7 +41,7 @@ try {
   browser = await chromium.launch({
     ...(executablePath ? { executablePath } : { channel: channel ?? 'chrome' }),
     headless: !process.env.GRAVITY_HEADED,
-    args: ['--mute-audio', '--enable-gpu'],
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   const page = await browser.newPage({ viewport: { width: 160, height: 90 } })
   page.on('crash', () => errors.push('The page crashed'))

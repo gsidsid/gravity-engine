@@ -1,4 +1,4 @@
-import { observeGPU } from './gpu-observer.mjs'
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { createServer, preview } from 'vite'
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
@@ -59,6 +59,7 @@ export async function runBrowser(
     browser = await chromium.launch({
       channel: process.env.GRAVITY_BROWSER ?? 'chrome',
       headless: !process.env.GRAVITY_HEADED,
+      args: webGPUArgs(),
     })
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 })
     const page = await context.newPage()

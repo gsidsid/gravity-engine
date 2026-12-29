@@ -62,7 +62,11 @@ jobs:
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           apps/web/node_modules/.bin/playwright install --with-deps chromium
-      - run: node apps/web/scripts/shaders.mjs
+      - name: Validate weather pipelines on WebGPU with SwiftShader
+        env:
+          GRAVITY_BROWSER: chromium
+          GRAVITY_SOFTWARE: '1'
+        run: node apps/web/scripts/shaders.mjs
       # The package for hosts is not built here, so its import may stay open.
       - run: |
           apps/web/node_modules/.bin/tsc --noEmit -p apps/web > types.txt || true
