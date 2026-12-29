@@ -16,6 +16,7 @@ uniform went: vec3f;
 uniform turn: vec2i;
 uniform known: f32;
 uniform layer: i32;
+uniform continuity: f32;
 const localBank = ${skyLayer.local};
 const planet = ${skyLayer.planet};
 var newLightSampler: sampler;
@@ -201,7 +202,10 @@ fn expose(ray: Ray, uv: vec2f) -> Ray {
   let body = max(0., 1. - ray.light.a - select(0., ray.info.g, local));
   r.info.a = body;
   let path = length(uniforms.went);
-  if (!local || uniforms.known < 1. || path <= .006 || path >= .33 || ray.info.g > .001) {
+  // A jump still cuts immediately. Only consecutive, similar translations
+  // can extend exposure through a bank near the moving eye.
+  let shutter = 1. - smoothstep(.25, .33, path) * (1. - uniforms.continuity);
+  if (!local || uniforms.known < 1. || path <= .006 || shutter <= 0. || ray.info.g > .001) {
     return r;
   }
   let previous = uniforms.before * vec4f(direction(uv), 0.);
@@ -215,7 +219,7 @@ fn expose(ray: Ray, uv: vec2f) -> Ray {
   let change = min(abs(body - there.a), abs(body - was));
   let front = select(there.b / was, ray.info.b / max(.001, body), body > there.a);
   let exposure = .5 * smoothstep(.03, .16, change) * (1. - smoothstep(.015, .06, front))
-    * smoothstep(.006, .017, path) * (1. - smoothstep(.25, .33, path))
+    * smoothstep(.006, .017, path) * shutter
     * (1. - smoothstep(.008, .025, swing));
   let scale = there.a / was;
   r.light = mix(ray.light, vec4f(scale * old.rgb, 1. - there.a), exposure);

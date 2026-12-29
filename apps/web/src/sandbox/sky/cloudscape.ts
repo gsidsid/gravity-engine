@@ -12,7 +12,7 @@ import { cloudHistory, skyLayer } from './history.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { drawSkyPass } from './target.ts'
-import { region, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
+import { region, cloudBlock, cloudContinuity, cloudGrid, cloudTurns } from './handoff.ts'
 
 export { createCloudscape, type Cloudscape } from './noise.ts'
 
@@ -785,7 +785,7 @@ export function createCloudPicture(
     name: `${name}, kept`,
     fragmentShader: history,
     shaderLanguage: ShaderLanguage.WGSL,
-    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'layer'],
+    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'layer', 'continuity'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
     useShaderStore: true,
   })
@@ -805,7 +805,8 @@ export function createCloudPicture(
     before = new Matrix(),
     aside = new Matrix(),
     turned = new Float32Array(9),
-    went = [0, 0, 0]
+    went = [0, 0, 0],
+    previous = new Float64Array(3)
   const target = (width: number, height: number) =>
     engine.createMultipleRenderTarget(
       { width, height },
@@ -903,6 +904,13 @@ export function createCloudPicture(
         // rows carry different amounts of cloud for up to nine frames.
         const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
         effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setInt('layer', skyLayer[layer])
+        if (veiled && known === 1 && !old?.clear) {
+          effect.setFloat('continuity', cloudContinuity(went, previous))
+          previous.set(went)
+        } else {
+          effect.setFloat('continuity', 0)
+          previous.fill(0)
+        }
         effect._bindTexture('newLight', sample.textures![0])
         effect._bindTexture('newBeside', sample.textures![1])
         effect._bindTexture('oldLight', last.textures![0])

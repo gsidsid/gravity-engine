@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrival, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
+import { arrival, cloudBlock, cloudContinuity, cloudGrid, cloudTurns } from './handoff.ts'
+
+test('continuous zoom uses scale-free camera motion and rejects stops, cuts and reversals', () => {
+  const pull = [-.374, .293, -.036]
+  const step = [-.370, .288, -.036]
+  assert.equal(cloudContinuity(pull, pull), 1)
+  assert.ok(cloudContinuity(step, pull) > .99)
+  for (const scale of [.01, .5, 1, 4, 1000]) {
+    const motion = k => pull.map(x => x * scale * k)
+    const previous = motion(1)
+    const gradual = cloudContinuity(motion(1.25), previous)
+    assert.ok(gradual > .5 && gradual < 1)
+    for (const k of [0, .5, 2, -1]) assert.equal(cloudContinuity(motion(k), previous), 0)
+    assert.equal(cloudContinuity(previous, motion(0)), 0)
+    assert.equal(cloudContinuity(previous, [-previous[1], previous[0], previous[2]]), 0)
+  }
+})
 
 test('weather starts clear on arrival and survives late, repeated and interrupted frames', () => {
   const fade = arrival()

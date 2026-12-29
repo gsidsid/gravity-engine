@@ -72,6 +72,20 @@ float bankSamples(float seen,float slant){
 }
 `
 
+/** A smooth zoom can cross hundreds of metres between frames. Permit an
+ * extended shutter only when the last two displacements agree. A change
+ * of half the shorter step, a stop or a reversal has no support. */
+export function cloudContinuity(current: ArrayLike<number>, previous: ArrayLike<number>) {
+  let delta = 0, a = 0, b = 0
+  for (let i = 0; i < 3; i++) {
+    delta += (current[i] - previous[i]) ** 2
+    a += current[i] ** 2
+    b += previous[i] ** 2
+  }
+  const shorter = Math.min(a, b)
+  return shorter > 0 ? Math.max(0, 1 - 4 * delta / shorter) ** 2 : 0
+}
+
 /** A point every third pixel along each axis. At 1080p this traces the
  * same number of rays as every fourth pixel, with nine frames between
  * direct samples of a point instead of sixteen. The planet itself uses

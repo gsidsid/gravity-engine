@@ -20,7 +20,10 @@ if (process.argv.includes('--gpu'))
         uniform float brightness;
         layout(location=0) out vec4 light;
         layout(location=1) out vec4 beside;
-        void main(){light=vec4(brightness,.25,.5,.75);beside=vec4(.3,0.,.1,.25);}
+        void main(){
+          light=vec4(brightness,0.,0.,1.-brightness);
+          beside=vec4(.011,0.,.011,1.)*brightness;
+        }
       `, ['brightness'], [], layer)
       const picture = make('local'), bank = make('banks')
       const histories = () => Object.keys(engine._compiledEffects).filter(k => k.includes('+gravityCloudHistory@'))
@@ -73,10 +76,19 @@ if (process.argv.includes('--gpu'))
       bank.dispose()
       if (histories().length !== 1) throw Error('Prematurely retired a shared cloud history effect')
       const [red] = await read(picture.texture, { x: 2, y: 2, width: 1, height: 1 })
+      // Consecutive 470 m displacements occur during smooth zoom. The
+      // crossing should last one exposure. A reversal is a fresh picture.
+      const zoom = []
+      for (const [km, opacity] of [[1,0],[1.47,0],[1.94,.5],[2.41,0],[2.88,0],[2.41,.5]]) {
+        const ready = picture.draw(camera, { lens: [0, 0, -km] }, e => e.setFloat('brightness', opacity))
+        if (!ready) throw Error('A complete history was unavailable during zoom')
+        const [value] = await read(picture.texture, { x: 2, y: 2, width: 1, height: 1 })
+        zoom.push(value)
+      }
       way.dispose()
       picture.dispose()
       main.dispose()
-      return { red, other, histories: histories().length, retained: scene.textures.length - previous }
+      return { red, other, zoom, histories: histories().length, retained: scene.textures.length - previous }
     })
-    assert.deepEqual(result, { red: .75, other: .25, histories: 0, retained: 0 })
+    assert.deepEqual(result, { red: .75, other: .25, zoom: [0, 0, .25, .25, 0, .5], histories: 0, retained: 0 })
   })
