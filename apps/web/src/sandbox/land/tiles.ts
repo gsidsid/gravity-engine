@@ -877,10 +877,10 @@ export function createTiles(
       }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
-    // At a high hover, finish visible 16 m and coarser families before
-    // guessing a departure route. A missing ridge parent can prevent
-    // finer terrain already in memory from being drawn.
-    if (!horizon && departure && lensReady && resolution && !survey?.port &&
+    // A visible ridge can block the finer grids already below it. At
+    // a high hover, finish these families before guessing a departure.
+    // Keep the 2/4 m departure reserves first on a low, fast takeoff.
+    if (!horizon && departure && lensReady && metres >= cell && !survey?.port &&
         Math.abs(course.y) <= 1 && n.level >= 2 && inView(n, .74, .71))
       return ringRank(.5 * relative)
     if (!resolution || horizon < 1 || relative > 1.5 ||
