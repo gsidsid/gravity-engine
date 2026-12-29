@@ -1,5 +1,6 @@
 // Compile both stages with the flight compiler and validate the linked
 // WebGPU pipelines. No world, workers or art pack are needed for this sweep.
+import { softwareWebGPU } from './gpu-observer.mjs'
 import { withGPU } from '../tests/gpu-fixture.mjs'
 
 const checks = await withGPU(async () => {
@@ -125,7 +126,11 @@ const checks = await withGPU(async () => {
     results.push(result)
   }
   return results
-}, undefined, { timeout: 180000 })
+}, undefined, softwareWebGPU
+  // A full software sweep can exceed three minutes. A single stuck
+  // pipeline still fails independently of the aggregate deadline.
+  ? { timeout: 480000, stallMs: 120000 }
+  : { timeout: 180000 })
 
 for (const { name, attributes, targets, error } of checks) {
   if (error) {

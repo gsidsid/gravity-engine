@@ -31,7 +31,7 @@ export function withGPU(run, input, options) {
 
 /** Reuse a device across shader probes, or let a multi-engine probe own its devices. */
 export async function withGPUPage(run, {
-  flight = true, width = 256, height = 256, timeout = 120000, executablePath, autoOpen = true,
+  flight = true, width = 256, height = 256, timeout = 120000, stallMs, executablePath, autoOpen = true,
 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
   const fixture = '/__gpu_fixture.html'
@@ -54,7 +54,7 @@ export async function withGPUPage(run, {
     server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
   })
   const env = process.env
-  let browser, timer
+  let browser, timer, stall
   const errors = []
   try {
     await server.listen()
@@ -71,15 +71,22 @@ export async function withGPUPage(run, {
       if (errors.length < 8) errors.push(String(message).slice(0, 3000))
       failure.reject(Error(stage + '\n' + errors[0]))
     }
+    const progress = name => {
+      stage = name
+      if (stallMs) {
+        clearTimeout(stall)
+        stall = setTimeout(() => error('GPU fixture stopped making progress'), stallMs)
+      }
+    }
     page.on('pageerror', e => error(e.stack || e.message))
     page.on('crash', () => error('GPU fixture page crashed'))
     page.on('console', entry => {
       if (entry.type() === 'error') error(entry.text())
-      if (entry.type() === 'debug' && entry.text().startsWith('WebGPU probe ')) stage = entry.text()
+      if (entry.type() === 'debug' && entry.text().startsWith('WebGPU probe ')) progress(entry.text())
     })
     const start = async () => {
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port + fixture)
-      stage = 'device initialization'
+      progress('device initialization')
       if (autoOpen) await page.evaluate(async options => {
         const { open } = await import('/tests/gpu-fixture-browser.mjs')
         window.fixture = await open(options)
@@ -91,9 +98,9 @@ export async function withGPUPage(run, {
           if (!engine.isDisposed) console.error('WebGPU device lost', info.message)
         })
       }, { flight, width, height })
-      stage = 'probe execution'
+      progress('probe execution')
       const result = await run(page)
-      stage = 'queue completion'
+      progress('queue completion')
       if (autoOpen) await page.evaluate(() => window.fixture.finish())
       if (errors.length) throw Error(errors.join('\n'))
       return result
@@ -106,6 +113,7 @@ export async function withGPUPage(run, {
     throw cause
   } finally {
     clearTimeout(timer)
+    clearTimeout(stall)
     try { await browser?.close() } finally { await server.close() }
   }
 }
