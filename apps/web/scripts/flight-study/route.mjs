@@ -173,7 +173,7 @@ export async function runRoutes({page,url,site,modes=['timed','zoom'],steps=120,
     })
     await page.addInitScript({content:'('+recordRoute.toString()+')('+JSON.stringify(options)+','+
       (lowStreet?planStreet:planRoute).toString()+','+routeObstacles.toString()+','+lensGrid.toString()+','+photoWarm.toString()+','+terrainWarm.toString()+')'})
-    await page.goto(new URL('/sandbox.html?flight='+options.query,url).href,{waitUntil:'domcontentloaded',timeout})
+    await page.goto(new URL('/sandbox.html?'+(process.env.RENDER_LAB?'renderLab='+encodeURIComponent(process.env.RENDER_LAB)+'&':'')+'flight='+options.query,url).href,{waitUntil:'domcontentloaded',timeout})
   } catch(e){fail(e)}
   let failed=false
   for(const [sequence,mode] of modes.entries()){

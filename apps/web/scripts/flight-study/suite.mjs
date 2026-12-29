@@ -45,6 +45,10 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     page=await browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:1})
     if(finish)await page.exposeFunction('__matrixBoundary',()=>finish.boundary())
     page.on('pageerror',fail)
+    if(o.lab)page.on('console',m=>{
+      if(m.type()==='error'||/GL_INVALID|shader failed/i.test(m.text()))
+        console.warn('lab',m.type(),m.text().slice(-560))
+    })
     page.on('crash',()=>fail('Renderer crash'))
     page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer|shader failed/i.test(m.text()))fail(m.text())})
     await page.exposeFunction('__matrixShot',(id,pass,index,png)=>{
@@ -65,8 +69,12 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
       const elapsed=cell.frames.at(-1).ms-cell.frames[0].ms
       console.log(o.site,file,'warm',Math.round(cell.warm.ms),'ms',o.work||o.film?'diagnostic':(elapsed/o.steps).toFixed(2)+' ms')
     })
+    if(o.profile||o.durations){
+      const {inspect}=await import('../flight-lab/inspect.mjs')
+      await inspect({o,page,out,browser,save})
+    }
     await page.addInitScript({content:inject(o)})
-    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query,{waitUntil:'domcontentloaded',timeout})
+    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query+(o.lab&&o.lab!=='stock'?'&renderLab='+encodeURIComponent(o.lab):''),{waitUntil:'domcontentloaded',timeout})
     await page.bringToFront()
     await finish?.align(page)
     // Bound each individual scene, even for very long combinations.
@@ -74,6 +82,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
       await page.waitForFunction(n=>window.__matrix?.done||window.__matrix?.completed>n,n,{timeout,polling:200})
       if(await page.evaluate(()=>window.__matrix.done))break
     }
+    if(o.profile)await page.stopInspection?.()
   }catch(e){fail(e)}finally{
     if(page&&!page.isClosed())log=await page.evaluate(()=>window.__matrix).catch(fail)
     await finish?.freeze(browser)
@@ -113,7 +122,9 @@ export async function record({opts,arms,rounds,build,trial,out,headed,channel,so
   let bad=false
   for(const entry of entries){
     const o=opts.find(plan=>plan.site===entry.site)
-    const r=await collect({build:entry.arm==='A'?build:trial,o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout,capacity})
+    const variant=entry.arm==='B'?process.env.LAB_TRIAL:process.env.LAB_CONTROL
+    const lab=variant||process.env.RENDER_LAB
+    const r=await collect({build:entry.arm==='A'?build:trial,o:lab?{...o,lab,profile:process.env.LAB_PROFILE==="1",durations:process.env.LAB_CLOCK==="1"}:o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout,capacity})
     if(r.errors?.length||r.issues.length)bad=true
   }
   return !bad

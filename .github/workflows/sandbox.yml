@@ -1,83 +1,45 @@
 name: Flight workload validation
-run-name: Flight release checks · ${{ inputs.campaign || 'live' }} · ${{ github.run_number }}
+run-name: Rendering experiments · ${{ inputs.campaign }} · ${{ github.run_number }}
 on:
   workflow_dispatch:
     inputs:
       campaign:
-        description: One lane per machine with fixed trial and main revisions
-        default: ship
+        description: Timings, GPU photographs or live flight
+        default: timing
         type: choice
-        options: [ship, native]
+        options: [timing,strict,live,photos,fixtures,inspect]
 permissions:
   contents: read
 env:
-  BEFORE: 64e1947d476ef87550df6752dca64bcb1f7f8c8a
-  AFTER: 9771af04c082c5f57fd72d6c7fc2c5a1ca4a8490
+  REVISION: c386ab254196858ab9e0dccc1f9701578aafa6f9
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
 jobs:
-  native:
+  build:
     if: github.ref == 'refs/heads/work/flight-362-fps'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.AFTER }}
+          ref: ${{ env.REVISION }}
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.BEFORE }}
+          path: .lab
           persist-credentials: false
-          path: .control
-      - run: |
-          rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy
-          which protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
-      - name: Check formatting changes relative to main with the exact CI compiler
+          sparse-checkout: apps/web/scripts
+      - name: Verify the source and apply the published experiment
         run: |
           set -eu
-          for directory in . .control; do
-            ( cd "$directory"
-              cargo fmt --all
-              git diff -U0 -- '*.rs' | grep -E '^(---|[+-])' >changes.txt || :
-              git diff -- '*.rs' | git apply --reverse - || git diff --quiet -- '*.rs'
-              git diff --exit-code -- '*.rs'
-            )
-          done
-          diff -u .control/changes.txt changes.txt
-      - name: Check lints against unchanged main
-        run: |
-          set -eu
-          export CARGO_TARGET_DIR="$PWD/target"
-          for directory in .control .;do
-            ( cd "$directory"
-              cargo clippy --locked --all-features -p gravity-worker -p gravity-environment --all-targets --no-deps --message-format=json -- -W warnings >clippy.jsonl
-              jq -r 'select(.reason=="compiler-message")|.message|select(.level=="error" or .level=="warning")|[.code.code,.message,.spans[0].file_name,.spans[0].text[0].text]|@tsv' clippy.jsonl |sort > diagnostics.txt
-              cat diagnostics.txt
-            )
-          done
-          comm -13 .control/diagnostics.txt diagnostics.txt > new.txt
-          cat new.txt
-          test ! -s new.txt
-      - name: Run all environment and surface worker tests, including integrations
-        if: always()
-        run: cargo test --locked --release --no-fail-fast -p gravity-environment -p gravity-worker --features flight,contact,surface
-
-  build:
-    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign == 'ship'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [trial,staged]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.side == 'staged' && env.BEFORE || env.AFTER }}
-          persist-credentials: false
+          scripts=.lab/apps/web/scripts
+          test "$(git rev-parse HEAD)" = "$(head -1 "$scripts/flight-lab/revisions.txt")"
+          git apply --index "$scripts/flight-lab/trial.patch"
+          git diff --cached --stat
+          git diff --cached --check
+          cp -r "$scripts"/{renderer-fixture.mjs,flight-passes.mjs,flight-lab,flight-study} apps/web/scripts/
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -95,47 +57,40 @@ jobs:
           mkdir -p .local
           curl --retry 3 -fsSL "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
           tools/wasm.sh
-      - run: |
+      - name: Typecheck and build the production flight fixture
+        run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
           cd apps/web
-          npm run build
-      - name: Report distribution size and existing 14 MiB budget separately from game checks
-        continue-on-error: true
-        working-directory: apps/web
-        run: node scripts/budget.mjs --size
+          node_modules/.bin/tsc --noEmit
+          if [ "${{ inputs.campaign }}" = inspect ]; then opts=--maps; else opts=;fi
+          node scripts/renderer-fixture.mjs --root . --matrix $opts --out "$GITHUB_WORKSPACE/built"
       - uses: actions/upload-artifact@v7
         with:
-          name: built-${{ matrix.side }}
-          path: apps/web/dist
+          name: built
+          path: built
           retention-days: 2
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm-${{ matrix.side }}
-          path: apps/web/src/pkg
-          retention-days: 2
-          if-no-files-found: error
-      - if: matrix.side == 'trial'
-        name: Verify the merged release, including the terrain changes from main
+      - name: Verify the candidate source before timing
         working-directory: apps/web
         run: |
-          node --test --test-concurrency=3 src/sandbox/genesis/{bareGround,packedGrowth,sward,swardChart,lawn}.test.mjs src/sandbox/land/{detail,tiles,camera-grid,flight-streaming}.test.mjs tests/{address-book,rubble-plan,camera-intent,face-handoff,terminal-world,terminal,terminal-ready,terminal-slots,street-lamps,contact-faces,contact-motion,contact-mesh,contact-ridge,contact-packet,nearby-trees}.test.mjs tests/skyline*.test.mjs tests/urban*.test.mjs src/sandbox/land/height-atlas.test.mjs tests/{floral-range,desert-floor,flight-controls}.test.mjs
-          node --test scripts/solid-checks.mjs
-
+          node --test --test-concurrency=2 src/sandbox/light/illuminationLab.test.mjs src/sandbox/renderer/reprojection.test.mjs tests/terminal*.test.mjs tests/port-fixed-bounds.test.mjs src/sandbox/view/rehearse.test.mjs tests/{flight-passes,ocean-walk,street-rays}.test.mjs
   measure:
     needs: build
-    if: github.ref == 'refs/heads/work/flight-362-fps'
+    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'fixtures'
     runs-on: macos-15
-    timeout-minutes: 38
+    timeout-minutes: 44
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         course: [forest,spaceport,dune]
+        probe: [light,reprojection]
     env:
-      LABEL: ${{ matrix.course }}
+      LABEL: ${{ matrix.course }}-${{ matrix.probe }}
       COURSE: ${{ matrix.course }}
+      PROBE: ${{ matrix.probe }}
+      MODE: ${{ inputs.campaign }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -162,31 +117,65 @@ jobs:
           cd flight.noindex
           npm ci --prefix apps/web --cache "$PWD/npm-cache" --no-audit --no-fund
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
-
       - uses: actions/download-artifact@v8
         with:
-          name: built-trial
-          path: flight.noindex/built/trial
-      - uses: actions/download-artifact@v8
-        with:
-          name: built-staged
-          path: flight.noindex/built/staged
-      - name: Test camera intent, zoom, drags and return in the ordinary release
+          name: built
+          path: flight.noindex/built
+      - name: Compare identical cameras on one foreground Metal device
         working-directory: flight.noindex/apps/web
         shell: bash
         run: |
           set -eu
           out="$GITHUB_WORKSPACE/reports"
+          game="$GITHUB_WORKSPACE/flight.noindex/built"
           study=scripts/flight-study
-          printf 'A %s\nB %s\n' "$BEFORE" "$AFTER" > "$out/builds.txt"
+          cp scripts/flight-lab/revisions.txt "$out/"
           node "$study/device.mjs" "$out/device.json"
-          failed=0
-          for id in 1-staged 2-trial 3-trial 4-staged; do
-            side=${id#*-}
-            node "$study/idle-window.mjs" "$out/idle-$id.json" 30
-            node "$study/release-hud.mjs" "$GITHUB_WORKSPACE/flight.noindex/built/$side" "$COURSE" "$out/$id" "$side" || failed=1
-          done
-          exit "$failed"
+          node "$study/idle-window.mjs" "$out/setup-window.json" 24
+          views=low-follow-0,low-follow-100,low-zoom-100,low-follow-535,low-zoom-535,low-wide-535
+          if [ "$COURSE" = spaceport ]; then views=low-follow-100,low-zoom-100,low-follow-535,low-zoom-535,street-follow-100,street-zoom-100;fi
+          args=(--suite full --headed --channel chrome --timeout 310000 --warm 26)
+          if [ "$MODE" = photos ];then
+            LAB_CONTROL=stock LAB_TRIAL="$PROBE" node "$study/suite.mjs" "$game" "$COURSE" "$out/film" --trial "$game" "${args[@]}" --steps 24 --film 6 --select "$views"
+            node "$study/suite-film.mjs" "$out/film"
+          elif [ "$MODE" = inspect ];then
+            RENDER_LAB="$PROBE" LAB_PROFILE=1 node "$study/suite.mjs" "$game" "$COURSE" "$out/profile" "${args[@]}" --steps 72 --select "$views"
+            node scripts/flight-lab/inspect.mjs "$game" "$out/profile"
+          elif [ "$MODE" = live ];then
+            session=$(node -e 'console.log(require("node:crypto").randomUUID())')
+            k=0
+            for arm in stock trial trial stock;do
+              k=$((k+1))
+              export RENDER_LAB=stock
+              if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
+              dest="$out/$k-$RENDER_LAB"
+              opts=(--session "$session" --headed --channel chrome --capacity --timeout 330000)
+              case "$COURSE" in
+                spaceport) node "$study/native-entry.mjs" "$game" city "$dest" --crosswind "${opts[@]}";;
+                forest) node "$study/native-entry.mjs" "$game" forest "$dest" "${opts[@]}";;
+                dune) node "$study/wall-route.mjs" "$game" dune "$dest" --modes live --seconds 12 --warm 27 "${opts[@]}";;
+                *) exit 2;;
+              esac
+            done
+          elif [ "$MODE" = strict ];then
+            LAB_CONTROL=stock LAB_TRIAL="$PROBE" node "$study/suite.mjs" "$game" "$COURSE" "$out/paired" --trial "$game" "${args[@]}" --steps 96 --capacity --select "$views" --rounds 2
+          else
+            k=0;bad=0
+            for arm in stock trial trial stock;do
+              k=$((k+1)); export RENDER_LAB=stock
+              if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
+              dest="$out/$k-$RENDER_LAB"
+              node "$study/suite.mjs" "$game" "$COURSE" "$dest" "${args[@]}" --capacity --steps 48 --select "$views" || bad=1
+              node scripts/flight-lab/summary.mjs "$dest" || bad=1
+            done
+            exit "$bad"
+          fi
+      - if: always()
+        name: Retain hardware errors alongside incomplete sessions
+        run: |
+          mkdir -p reports
+          /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'GPU Timeout Error|kIOGPUCommandBufferCallbackErrorTimeout|GPURestart(Signaled|End)|command buffer.*(error|fail|abort)|Metal.*fault|out of memory' | cut -c1-350 | awk '!/GPURestart(Signaled|End)/ || !seen[substr($0,1,19)]++' > reports/metal.log || true
+
       - if: always()
         uses: actions/upload-artifact@v7
         with:

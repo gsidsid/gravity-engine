@@ -242,6 +242,15 @@ export function matrixPage(o,a) {
         cockpit:canvas.dataset.cockpit,cloud:land?.weather?.cloud,sun:lumen.frame.sunward.asArray(),
         calls:engine._drawCalls?.current-from,meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,
         cards:window.__woods?.drawn,branches:window.__woods?.branches,draw:shot?draw:undefined}
+      if(o.lab){
+        const {dataset:d}=canvas
+        row.lab={light:d.labLight,flight:d.labFlight,retained:d.labRetained,mode:d.labReprojection,
+          frame:d.labReprojectionFrame,reason:d.labReprojectionReason,full:d.labReprojectionFull,reused:d.labReprojectionReused,
+          stats:scene.metadata?.labRetained?{...scene.metadata.labRetained}:undefined,
+          motion:scene.metadata?.labMotion?{...scene.metadata.labMotion}:undefined,
+          busy:scene.metadata?.labBusy?{...scene.metadata.labBusy}:undefined}
+        if(globalThis.__labTiming)row.lap=globalThis.__labTiming()
+      }
       flight.frames.push(row)
       step++
       if(last||shot&&(o.work||o.film)){

@@ -331,7 +331,7 @@ export async function runEntry(page,url,site,warm,timeout,restoreOnly,{onArmed,o
   try{
     await page.addInitScript({content:'('+observe+')('+JSON.stringify({site,warm,duration})+','+planRoute+','+
       routeObstacles+','+terrainWarm+');('+observePilot+')();('+observePlans+')()'})
-    await page.goto(url+'/sandbox.html?flight='+query,{waitUntil:'domcontentloaded',timeout})
+    await page.goto(url+'/sandbox.html?'+(process.env.RENDER_LAB?'renderLab='+encodeURIComponent(process.env.RENDER_LAB)+'&':'')+'flight='+query,{waitUntil:'domcontentloaded',timeout})
     await until('route')
     await click('Instruments')
     await click('Save checkpoint')

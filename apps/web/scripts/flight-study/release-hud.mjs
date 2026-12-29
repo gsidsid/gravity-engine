@@ -36,7 +36,7 @@ try {
     for(const event of ['keydown','wheel','pointerdown','pointerup','webglcontextlost','webglcontextrestored','visibilitychange'])
       addEventListener(event,e=>result.events.push({...read(),event,key:e.code,wheel:e.deltaY,trusted:e.isTrusted,visible:document.visibilityState}),true)
   })
-  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site+(site==='forest'?'&day=7':''),{waitUntil:'domcontentloaded',timeout:90000})
+  await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?'+(process.env.RENDER_LAB?'renderLab='+encodeURIComponent(process.env.RENDER_LAB)+'&':'')+'flight='+site+(site==='forest'?'&day=7':''),{waitUntil:'domcontentloaded',timeout:90000})
   await page.waitForFunction(()=>window.__handoffReadout.readyAt!==null,null,{timeout:360000,polling:200})
   log.ready=await page.evaluate(()=>{
     const canvas=document.querySelector('#space'),gl=canvas.getContext('webgl2'),ext=gl.getExtension('WEBGL_debug_renderer_info')

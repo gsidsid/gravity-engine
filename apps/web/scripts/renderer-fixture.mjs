@@ -209,7 +209,9 @@ const fixture = {
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
         const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
-        code=replace(code,'  '+draw,`
+        const tag='  // Inspect the current presentation'
+        const markerDraw=code.includes(tag)?tag:'  '+draw
+        code=replace(code,markerDraw,`
           // The after-render builder can already have adopted a new survey
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
@@ -220,7 +222,7 @@ const fixture = {
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
           ${values.matrix?'planet.beginAudit(camera);cockpit?.resetAudit();if(lumen) (lumen as any).auditSun=undefined':''}
-          ${draw}
+          ${markerDraw}
         `)
         // The previous hook ran before the ready latch, omitting the
         // first exposed frame. Include overlays and the release turn.
@@ -232,7 +234,7 @@ const fixture = {
         break
       case 'light/pipeline.ts':
         if(values.matrix){
-          const trace="effect._bindTexture('guidePast', t.past[1 - now].textures![2])\n    this.draw()"
+          const trace="effect._bindTexture('guidePast', t.past[1 - now].textures![2])"
           code=replace(code,trace,trace+'\n    ;(this as any).auditSun={enabled,static:this.web.hasStatic,site:!!frame.site,plane:!!this.sunPlane,tile:this.sunTile,mapped:this.mapped,root:this.web.root}')
         }
         if(values.intervene){
