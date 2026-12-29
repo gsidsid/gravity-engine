@@ -85,7 +85,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
 }
 `
 
-function settlement({ Matrix, scene }) {
+export function settlement({ Matrix, scene }) {
   const web = openWeb(scene)
   const city = new TransformNode('town', scene)
   web.aboveSeaLevel(city, 180)
