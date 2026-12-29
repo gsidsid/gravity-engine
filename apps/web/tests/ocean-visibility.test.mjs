@@ -6,7 +6,7 @@ import { dryShelf, seaReach } from '../src/sandbox/ocean/inView.ts'
 import { seas } from '../src/sandbox/ocean/liquids.ts'
 
 test('only a fully downward view has a bounded dry footprint, including rolled corners', () => {
-  const project = Matrix.PerspectiveFovRH(0.9, 16 / 9, 0.3, 100_000)
+  const project = Matrix.PerspectiveFovRH(0.9, 16 / 9, 0.3, 100_000, true)
   const rays = (target, up) => Matrix.LookAtRH(Vector3.Zero(), target, up).multiply(project).invert().m
   const down = rays(Vector3.Down(), new Vector3(3, 0, 4))
   const radius = seaReach(down, 574)

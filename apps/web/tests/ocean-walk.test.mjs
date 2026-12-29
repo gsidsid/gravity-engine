@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -24,13 +25,15 @@ function trace(p, web = { root: 64, usable: true, moving: 1, hasStatic: false })
   }
   Object.assign(p, {
     drawing: true, lit: false, count: 0, engine: { getRenderingCanvas: noop },
-    web,
+    web, grid: pathGrid(0),
     targets: { past: [{}, { textures: [] }] },
     rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
     bind(name) { assert.equal(name, 'trace'); return effect },
     draw() { throw done },
   })
   assert.throws(() => p.light(), error => error === done)
+  const { x, y, dx, dy } = pathGrid(0)
+  assert.deepEqual(uniforms.pathGrid, [x, y, dx, dy])
   return uniforms
 }
 
