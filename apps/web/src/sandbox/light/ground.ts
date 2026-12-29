@@ -13,6 +13,17 @@ vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
   return vec4(haze(reflectedTone(gTone,max(0.,dot(n,sun))*gSun,(.6+.4*n.y)*gAo)),1.);
 }
+vec4 groundMark(){
+#ifdef TILED
+  // Forward depth becomes coarse through the cabin glass. The reciprocal
+  // clip W still distinguishes neighbouring slopes. Keep forward depth
+  // in 16 m units, with the opposite sign to pre-lit colour. Even at
+  // 1,000 km this stays within the half-float range of the attachment.
+  if(gl_FragCoord.z>.999996)
+    return vec4(0.,0.,0.,-.0625/max(gl_FragCoord.w,1e-6));
+#endif
+  return vec4(0.);
+}
 `
 
 const waterSurface = `// Water is one surface, whatever the ground under it is like.
@@ -22,7 +33,7 @@ const waterSurface = `// Water is one surface, whatever the ground under it is l
     if(mere.raft<.5){
       // Between two leaves the water is as smooth as anywhere.
       lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
-      gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      gl_FragColor=glimpse.a>0.?seenAround():groundMark();
       return;
     }
     // Leaves are never a mirror, or their rims would show a bright sky that the
@@ -44,7 +55,7 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
       vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,canopy.y);
       gSun=sunshine(shaded,smoothstep(60.,450.,range),dapple(p,sun,shade),roots.x,1.-.042*woodShade);
       ${waterSurface}
-      grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();
       return;
     }
   }
@@ -89,7 +100,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     buried=full*(1.-stays(.79,range))*(1.-smoothstep(.14,${heldSlope.toFixed(4)},steep));
     if(buried>=1.){
       gN=bankNormal;gTone=vec3(.69,.71,.735);
-      grow();gl_FragColor=vec4(0.);
+      grow();gl_FragColor=groundMark();
       return;
     }
   }
@@ -175,7 +186,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     ${waterSurface}
   }
   if(buried>0.)gN=normalize(mix(gN,bankNormal,buried));
-  grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,
+  grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();`,
       ],
     ]),
   }

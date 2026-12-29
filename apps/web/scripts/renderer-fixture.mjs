@@ -11,13 +11,14 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
+const sampling = values.sample && (await import('./alias-sampling.mjs')).aliasSampling(values.sample,values.native)
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
@@ -64,7 +65,26 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
+    if(sampling && (name==='light/temporal.ts' || name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
+      code=sampling(name,code)
+      if(name!=='light/pipeline.ts'){seen.add(name);return code}
+    }
+    // Align stochastic sample positions in paired experiments. The real
+    // count still controls the ping-pong buffers and all readiness gates.
+    const paired=values.cloudSamples||sampling
     switch(name){
+      case 'view/planet.ts':
+        if(!paired)return
+        code=replace(code,"shader.setFloat('tick', (count = (count + 1) % 1024))",
+          "shader.setFloat('tick', (count = globalThis.__flightPhase ?? (count + 1) % 1024))")
+        break
+      case 'sky/cloudscape.ts':
+        if(!paired)return
+        code=replace(code,'const phase = count++','const phase = globalThis.__flightPhase ?? count++')
+        if(!values.cloudSamples)break
+        code=replace(code,"effect._bindTexture('newLight', sample.textures![0])",
+          "if(veiled)globalThis.__localCloud={part:sample,phase,known,went:[...went]}\n        effect._bindTexture('newLight', sample.textures![0])")
+        break
       case 'view/reveal.ts':
         if(!values.stages)return
         // Profile the actual production schedule without adding telemetry
@@ -136,7 +156,7 @@ const fixture = {
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
           '  let auditLensSeconds\n  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt,'+
-          'zoom:(to,seconds)=>{if(route.destination!==to)route.go(to);auditLensSeconds=seconds}'+
+          'navigate:route.go,zoom:(to,seconds)=>{if(route.destination!==to)route.go(to);auditLensSeconds=seconds}'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
         // Preserve inertia, orbit readiness, reversal and the normal lens
@@ -174,8 +194,14 @@ const fixture = {
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
           '$&\n    globalThis.__repeatFlightStage?.(stage,times)')
+        if(paired){
+          code=replace(code,'this.grid = pathGrid(++this.count)',
+            '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
+          assert.equal(code.split("setFloat('frame', this.count)").length,4)
+          code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
+        }
         if (values.passes) code = markSections(code)
-        if(values.native && code.includes('this.budget.update('))
+        if(values.native && !sampling && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
@@ -190,4 +216,6 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts'])assert(seen.has(name),name)
+if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

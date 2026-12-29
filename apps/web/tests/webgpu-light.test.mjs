@@ -434,7 +434,7 @@ if (process.argv.includes('--gpu'))
         const control = make(resolveShader, [
           'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving',
           'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
-        ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'])
+        ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'])
         await Promise.all([control.effect.whenCompiledAsync(), program.prepared])
         async function studyResolve(w, h, width, height, timing) {
           const texture = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
@@ -482,7 +482,8 @@ if (process.argv.includes('--gpu'))
           const clouds = { light: field([.1, .2, .3, .3]), away: field([.65, .12, .25, 1]), toScreen: projection(.001) }
           const transforms = new Float32Array(bodyLimit * 16)
           transforms.set(projection(-.02).m)
-          const f = { lit, depth, meta, previous, output, near, far, lens, jitter: [.2, -.3],
+          const emission = texture(w, h)
+          const f = { lit, depth, meta, emission: emission.texture, previous, output, near, far, lens, jitter: [.2, -.3],
             observer: Matrix.Identity(), siteBefore: projection(0), shipBefore: projection(.005), cabin: 2,
             transforms, bodies: 1, age: 0, moving: false, gale: 12, planet: new Vector4(0, -6371280, 0, 280) }
           function raster() {
@@ -512,6 +513,7 @@ if (process.argv.includes('--gpu'))
             e.setTexture('cloudAway', clouds.away)
             e._bindTexture('lit', lit.texture)
             e._bindTexture('past', previous.texture)
+            e._bindTexture('emission', emission.texture)
             e._bindTexture('surfaceMeta', meta)
             e._bindTexture('depthMap', depth)
             quad.draw()
@@ -581,7 +583,7 @@ if (process.argv.includes('--gpu'))
             throw Error('The second camera changed the first temporal resolve')
           again.dispose()
           if (timing) await measure(w + 'x' + h + ' temporal to ' + width + 'x' + height, compute, raster)
-          for (const t of [lit, previous, output, ref, depth, meta, clouds.light, clouds.away]) t.dispose()
+          for (const t of [lit, previous, output, ref, depth, meta, emission, clouds.light, clouds.away]) t.dispose()
         }
         await studyResolve(146, 84, 145, 83, false)
         await studyResolve(88, 54, 145, 83, false)

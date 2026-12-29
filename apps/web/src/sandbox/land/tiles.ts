@@ -878,6 +878,12 @@ export function createTiles(
       }
       if (relative < .92 && inView(n, .8, .45)) return -.21 + .015 * relative
     }
+    // A visible ridge can block the finer grids already below it. At
+    // a high hover, finish these families before guessing a departure.
+    // Keep the 2/4 m departure reserves first on a low, fast takeoff.
+    if (!horizon && departure && lensReady && metres >= cell && !survey?.port &&
+        Math.abs(course.y) <= 1 && n.level >= 2 && inView(n, .74, .71))
+      return ringRank(.5 * relative)
     if (!resolution || horizon < 1 || relative > 1.5 ||
         (fast ? n.level < 2 || n.level > 4 : n.level > 3)) return Infinity
     // At rest the next bearing is unknown. Support turns on both sides

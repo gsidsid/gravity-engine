@@ -16,6 +16,7 @@ import { flightCapture } from './flight-capture.mjs'
 import { compareDepth, depthSummary } from './flight-depth.mjs'
 import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
+import { launchParameters } from '../src/sandbox/simulation/launch.ts'
 import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
@@ -448,10 +449,23 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zo
     prev2=prev;prev=snap;last={probes:anchors,r}
   }
 }
+// A copied World query follows the player launch parser, including local
+// time, weather, stand and cockpit. Never fall back to an unrelated flight
+// when a requested World position is invalid. Retain old recording names.
+function launch(site){
+  if(!site.startsWith('?'))return {query:'?flight='+site,port:!!portOf(site.split('&')[0])}
+  const params=new URLSearchParams(site)
+  assert(params.has('start')&&params.has('at')&&!site.includes('#'),'Use a World query beginning with ?start= and include at=')
+  const {setup,problem}=launchParameters(site)
+  assert(!problem,problem)
+  assert(setup.start && setup.place,'Missing World position')
+  return {query:site,port:!!portOf(setup.mission)}
+}
 async function flight(site,n){
+  const {query,port}=launch(site)
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
+  const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
     (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
@@ -464,14 +478,13 @@ async function flight(site,n){
     page.evaluate(()=>{if(window.__telemetry)window.__telemetry.done=true}).catch(()=>{})
   })
   try{
-    const port=!!portOf(site.split('&')[0])
     const args=JSON.stringify({cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
-    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+site,{waitUntil:'domcontentloaded'})
+    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html'+query,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
@@ -557,7 +570,11 @@ async function flight(site,n){
 try{
   const roam=+(o.roam??0)
   assert(Number.isInteger(roam)&&roam>=0&&roam<=1000)
-  const sites=[...positionals,...locations(roam,settings.seed)]
+  const points=locations(roam,settings.seed).map(site=>{
+    const position=new URLSearchParams(site.slice(site.indexOf('&')+1))
+    return '?start=air&at='+position.get('at')+'&day='+position.get('day')
+  })
+  const sites=[...positionals,...points]
   if(!sites.length)sites.push('badlands','ice','forest','snowport&stand=F1','dustport&stand=C4')
   for(let i=0;i<repeat;i++)for(const site of sites)await flight(site,i)
 }finally{

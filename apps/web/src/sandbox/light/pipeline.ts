@@ -321,7 +321,7 @@ export class Pipeline {
         'supersampling',
         resolveShader,
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
-        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
+        ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'],
       ),
       shrink: !controls || this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: !controls || this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
@@ -1329,6 +1329,7 @@ export class Pipeline {
       this.see(effect)
       effect._bindTexture('lit', lit.texture!)
       effect._bindTexture('past', t.image[1 - now].texture!)
+      effect._bindTexture('emission', t.main.textures![0])
       effect._bindTexture('surfaceMeta', t.main.textures![3])
       effect._bindTexture('depthMap', t.depth)
       effect.setMatrix('siteBefore', this.siteBefore)
@@ -1357,7 +1358,8 @@ export class Pipeline {
     }
     if (this.temporal) {
       this.temporal.run({
-        lit, depth: t.depth, meta: t.main.textures![3], previous: t.image[1 - now], output: t.image[now],
+        lit, depth: t.depth, meta: t.main.textures![3], emission: t.main.textures![0],
+        previous: t.image[1 - now], output: t.image[now],
         observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
         clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
         jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,

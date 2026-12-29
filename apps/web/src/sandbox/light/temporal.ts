@@ -12,6 +12,7 @@ type Frame = {
   lit: RenderTargetWrapper
   depth: InternalTexture
   meta: InternalTexture
+  emission: InternalTexture
   previous: RenderTargetWrapper
   output: RenderTargetWrapper
   observer: Matrix
@@ -66,6 +67,7 @@ export class Temporal {
       { binding: 7, visibility, texture: {} },
       { binding: 8, visibility, texture: {} },
       { binding: 9, visibility, storageTexture: { format: 'rgba16float' } },
+      { binding: 10, visibility, texture: {} },
     ] })
     const label = 'Light • temporal resolve'
     this.prepared = compile(engine, resolveCompute(), 'compute')
@@ -83,14 +85,14 @@ export class Temporal {
   }
 
   private bind(slot: DispatchSlot<Bindings>, f: Frame) {
-    // Changing render size replaces lit, depth and meta together. The two
+    // Changing render size replaces lit, depth, meta and emission together. The two
     // display history images are also paired. Clouds alternate independently.
     const cache = this.slots.find(slot, f.output, f.lit, () => new WeakMap())
     const cloud = f.clouds?.light.getInternalTexture() ?? this.engine.emptyTexture
     const away = f.clouds?.away.getInternalTexture() ?? this.engine.emptyTexture
     const known = cache.get(cloud)
     if (known?.away === away) return known.group
-    const maps = [f.lit.texture!, f.depth, f.meta, f.previous.texture!, cloud, away, f.output.texture!]
+    const maps = [f.lit.texture!, f.depth, f.meta, f.previous.texture!, cloud, away, f.output.texture!, f.emission]
     const group = this.engine._device.createBindGroup({
       label: 'Light • temporal inputs', layout: this.layout,
       entries: [

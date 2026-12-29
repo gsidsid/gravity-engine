@@ -24,7 +24,7 @@ async function probe() {
   const fx = await fragment({
     name: 'Shore resolve', source: resolveShader.replace('in vec2 vUV', 'varying vec2 vUV'),
     width, height, outputs: ['rgba16float'],
-    samplers: ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
+    samplers: ['lit', 'past', 'surfaceMeta', 'depthMap', 'emission', 'cloudLight', 'cloudAway'],
     uniforms: ['observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter',
       'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
   })
@@ -44,11 +44,13 @@ async function probe() {
     scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT)
   previous.wrapU = previous.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
   let inputs
-  function upload(w, h, lit, depth, meta) {
-    // Current colour, scene depth and material tags always arrive together.
+  function upload(w, h, lit, depth, meta, marks = new Float32Array(lit.length)) {
+    // Current colour, depth, emission and material tags always arrive together.
     if (inputs) for (const resource of Object.values(inputs)) resource.dispose()
     inputs = {
       lit: RawTexture.CreateRGBATexture(half(lit), w, h, scene, false, false,
+        Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT),
+      emission: RawTexture.CreateRGBATexture(half(marks), w, h, scene, false, false,
         Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT),
       depthMap: new RawTexture(depth, w, h, Constants.TEXTUREFORMAT_R, scene, false, false,
         Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT),
@@ -87,7 +89,7 @@ async function probe() {
   async function study(compute) {
     const observer = Matrix.Identity()
     let lens = [1, 1, 0, 0], jitter = [0, 0], age = 0, moving = false, gale = 5
-    let siteBefore = observer, shipBefore = observer
+    let siteBefore = observer, shipBefore = observer, clipNear = near, clipFar = far
     async function resolve(pixels) {
       previous.update(half(pixels ?? new Float32Array(width * height * 4)))
       const size = inputs.lit.getSize()
@@ -96,13 +98,14 @@ async function probe() {
         temporal.run({
           lit: { width: size.width, height: size.height, texture: inputs.lit.getInternalTexture() },
           depth: inputs.depthMap.getInternalTexture(), meta: inputs.surfaceMeta.getInternalTexture(),
+          emission: inputs.emission.getInternalTexture(),
           previous: { texture: previous.getInternalTexture() }, output, observer, siteBefore, shipBefore,
-          lens, near, far, jitter, age, moving, gale, cabin: 0, bodies: 0,
+          lens, near: clipNear, far: clipFar, jitter, age, moving, gale, cabin: 0, bodies: 0,
         })
       } else {
         fx.draw(e => {
           e.setMatrix('observer', observer).setMatrix('siteBefore', siteBefore).setMatrix('shipBefore', shipBefore)
-          e.setFloat4('lens', ...lens).setFloat2('jitter', ...jitter).setFloat2('clip', near, far)
+          e.setFloat4('lens', ...lens).setFloat2('jitter', ...jitter).setFloat2('clip', clipNear, clipFar)
           e.setFloat2('target', width, height).setFloat2('full', size.width, size.height)
           e.setFloat('age', age).setFloat('moving', Number(moving)).setFloat('gale', gale)
           e.setFloat('shipDepth', 0).setFloat('bodies', 0).setFloat('cloudy', 0)
@@ -226,6 +229,79 @@ async function probe() {
       }
     }
     report.foliage = foliage
+    // Move a bright sky past a dark ridge and back during the cabin zoom.
+    // Start each pair with a real, flat history. Change only its brightness.
+    // The first eight FP32 values below clear used to share the sky's tag.
+    const ridge = { count: 0, mistagged: 0, leaked: 0, retained: 0, rgb: [] }
+    clipNear = .035
+    clipFar = 52000
+    moving = true
+    for (const start of [1, 6]) {
+      function horizon(n, sky, bright) {
+        const w = edges.length * n, h = groups.length * n
+        const lit = new Float32Array(w*h*4), depth = new Float32Array(w*h), meta = new Uint8Array(w*h*4)
+        grid(n, (p, group, side, reach) => {
+          const previous = bright !== undefined
+          // Leave a full 3x3 opening for the newly visible sky. A stale
+          // surface tag at clear depth can remain behind a legacy backdrop.
+          const open = previous ? sky : side > (sky ? -reach - 1 : 0)
+          if (previous ? bright : side > 0) lit.set([2.2, 1.9, 1.5, 1], 4*p)
+          else lit.set([.09, .11, .12, 1], 4*p)
+          const row = groups.indexOf(group)
+          depth[p] = open ? 1 : 1 - (start + row) * 2 ** -24
+          meta[4*p+3] = open && row % 2 ? 0 : 1
+        })
+        upload(w, h, lit, depth, meta)
+      }
+      age = 0
+      const layers = []
+      for (const sky of [false, true]) {
+        const pair = []
+        for (const bright of [false, true]) {
+          horizon(size, sky, bright)
+          pair.push(await resolve(null))
+        }
+        layers.push(pair)
+      }
+      age = 6
+      for (const n of [size, 6]) for (const zoom of [.99, 1.01]) for (const sky of [false, true]) {
+        horizon(n, sky)
+        jitter = [.19, -.31]
+        lens = [1, 1, -.38/(n*edges.length), .62/(n*groups.length)]
+        siteBefore = Matrix.FromArray([zoom,0,0,0,0,zoom,0,0,-.42/width,.18/height,-1,-1,0,0,0,0])
+        for (const [layer, history] of layers.entries()) {
+          const a = await resolve(history[0]), b = await resolve(history[1])
+          for (let y = size/2; y < height; y += size) for (let x = size/2; x < width; x += size) {
+            const p = 4 * (y*width+x)
+            const delta = Math.max(...[0,1,2].map(c => Math.abs(a[p+c]-b[p+c])))
+            ridge.count++
+            ridge.rgb.push(...a.subarray(p,p+4), ...b.subarray(p,p+4))
+            if (a[p+3] !== b[p+3] || (sky ? a[p+3] !== 0 : a[p+3] <= 0)) ridge.mistagged++
+            if (!!layer !== sky) ridge.leaked += Number(delta > 0)
+            else ridge.retained += Number(delta > .01)
+          }
+        }
+      }
+    }
+    report.ridge = ridge
+    // Two slopes at the same quantised Z still have distinct clip W. Vary
+    // only the emission mark, including ordinary and pre-lit surfaces.
+    const range = { rgb: [], tags: [] }
+    age = 0
+    const depth = new Float32Array(width * height).fill(1 - 8 * 2 ** -24)
+    const marks = new Float32Array(width * height * 4)
+    const meta = new Uint8Array(marks.length).fill(1)
+    const lit = new Float32Array(marks.length).fill(.5)
+    for (const mark of [0, 1, -30000 / 16, -31008 / 16, -98304 / 16]) {
+      for (let i = 3; i < marks.length; i += 4) marks[i] = mark
+      upload(width, height, lit, depth, meta, marks)
+      const pixels = await resolve(null)
+      range.tags.push(pixels[3])
+      range.rgb.push(...pixels.subarray(0, 4))
+      for (let i = 3; i < pixels.length; i += 4)
+        if (pixels[i] !== pixels[3]) throw Error('Nonuniform range on a uniform slope')
+    }
+    report.range = range
     return report
   }
   const results = { fragment: await study(false), compute: await study(true) }
@@ -250,4 +326,11 @@ for (const [name, result] of Object.entries(await withGPU(probe))) {
   assert.equal(result.parallel.changed, 0, 'Motion along an edge lost valid interpolation')
   assert.equal(result.foreign.changed, 0, 'A reflection from a different depth leaked into the next frame')
   assert.equal(result['two frames'].changed, 0, 'Previous-frame glint contaminated a moving silhouette')
+  assert.equal(result.ridge.mistagged, 0, 'A ridge and open sky must retain distinct depth tags')
+  assert.equal(result.ridge.leaked, 0, 'Light crossed a revealed horizon during zoom')
+  assert(result.ridge.retained > 0, 'A moving horizon rejected all same-layer history')
+  const [normal, legacy, first, second, veryFar] = result.range.tags
+  assert.equal(legacy, normal)
+  assert.deepEqual([first, second], [30000, 31008])
+  assert(Math.abs(veryFar - 65000) < 32, 'The history tag must stay within finite half-float range')
 }

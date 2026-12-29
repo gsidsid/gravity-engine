@@ -701,6 +701,37 @@ function coldCorner(t, start, bearing, velocity, budget, spare = 0) {
   return {eye, queue, answer, draw, check}
 }
 
+test('a high hover fills the visible ridge before the guessed departure route', t => {
+  const still = Vector3.Zero()
+  const {queue, answer, draw, check} =
+    coldCorner(t, [48,835,14], [-.907,-.332,-.26], still, 96)
+  // Match the first Badlands sweep with at most eight replies per turn.
+  // Only count the families that can actually be drawn together.
+  for (let turn = 0; turn < 16; turn++) {
+    for (let i = 0; i < 8 && queue.length; i++) answer(queue[0])
+    draw(still, 45)
+  }
+  check(-850,-200,8)
+  check(-2250,-900,16)
+  check(-6600,-1900,32)
+  check(-10000,-2800,64)
+})
+
+test('a lower hover keeps the 4 m reserve for a sudden cross-track launch', t => {
+  const still = Vector3.Zero()
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [48,555,14], [-.907,-.332,-.26], still, 224)
+  // One reply per frame as the ship accelerates to 4x across several
+  // parent grids, perpendicular to the original view.
+  const side = new Vector3(590,0,-2057)
+  for (let frame = -8; frame < 30; frame++) {
+    if (queue.length) answer(queue[0])
+    if (frame >= 0) eye.addInPlace(side.scale(.03))
+    draw(frame < 0 ? still : side, 30)
+    check(eye.x, eye.z, 4)
+  }
+})
+
 test('a close turn around a coarse corner keeps the opposite 8 m bank visible', t => {
   const {eye, queue, answer, draw, check} =
     coldCorner(t, [-1799,641,100], [-.017,-.217,.976], new Vector3(94,-6,-8), 212)
