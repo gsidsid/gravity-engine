@@ -4,7 +4,7 @@ import { metal } from '../../../port/metalwork'
 import { type Landing, press } from '../motor/pressingDie'
 import { sheet, black } from '../motor/die'
 import { doorStock } from './gtJoint'
-import { atZ, archRadius, ease, footing, lowerX, sideRow, spring, stations } from './gtPlan'
+import { atZ, archRadius, ease, footing, fluteLand, lowerX, sideRow, spring, stations } from './gtPlan'
 
 const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
 // The first row sits under the folded sill. Spend the intervening
@@ -23,7 +23,16 @@ function heel(b:Car,z:number,y:number){
 }
 function bottom(b:Car,p:Landing,s:number){
   const z=p[0],body=lowerLevels(b)
-  const row=body.map(y=>footing(atZ(heel(b,z,y)),y,s))
+  const weight=fluteLand(z)
+  // A low, hemmed step under the shut line feeds the rear brake inlet.
+  // The outer land returns through the kick at 265 mm. Its top touches
+  // the upper stamping exactly at the spring-line station.
+  const land=b.fine?[0,.843,.853,.821,.812]:b.mid?[0,.853,.812]:[0,.812]
+  const row=body.map((y,i)=>{
+    const pt=footing(atZ(heel(b,z,y)),y,s)
+    if(i>0&&weight)pt[0]+=weight*(s*(land[i]+.47*(p[1]-.89))-pt[0])
+    return pt
+  })
   // Hem the sill back into the tray rather than stitch a square strip
   // over the bottom of the door. The outer return carries the curb shoe.
   const x=s*row[0][0],u=row[0][2]
@@ -107,13 +116,40 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
     return row
   })
   const stock=doorStock(b,s)
-  stock.stamp(rows)
+  if(b.mid)stock.stamp(rows)
+  else{
+    // Keep the exit of the return above the crease even at distance.
+    // Use one extra longitudinal strip only between the wheel flanges.
+    // At each end the new point divides the original straight edge.
+    const first=stops.findIndex(z=>z>=b.axles[0]+archRadius-1e-8)
+    const last=stops.findIndex(z=>z>=b.axles[1]-archRadius-1e-8)
+    const middle=rows.slice(first,last+1).map(r=>{
+      const a=r[1],c=r[2],z=a[2],w=fluteLand(z)
+      const h=.642*w+(a[1]+.31*(c[1]-a[1]))*(1-w)
+      const k=(h-a[1])/(c[1]-a[1])
+      const x=a[0]+k*(c[0]-a[0])
+      const step:V=[x+w*(s*(.875+.47*(atZ(z)[1]-.89))-x),h,z]
+      return [r[0],a,step,...r.slice(2)]
+    })
+    stock.stamp(rows.slice(0,first+1))
+    stock.stamp(middle)
+    stock.stamp(rows.slice(last))
+  }
   for(const z of b.axles)wing(b,s,z,stops,panelsOnly)
   const [a,c]=b.axles
   const runs=[[stops[0],a-archRadius],[a+archRadius,c-archRadius],[c+archRadius,stops.at(-1)!]]
   for(const [left,right] of runs){
     const cut=stops.filter(z=>z>=left-1e-8&&z<=right+1e-8)
-    const section=cut.map(z=>bottom(b,atZ(z),s))
+    const section=cut.map(z=>{
+      const p=atZ(z),section=bottom(b,p,s)
+      if(!b.mid&&left<0&&right>0){
+        const a=section[2],c=section[3],w=fluteLand(z)
+        const u=(.265-a[1])/(c[1]-a[1])
+        const x=a[0]+u*(c[0]-a[0])
+        section.splice(3,0,[x+w*(s*(.853+.47*(p[1]-.89))-x),.265,a[2]+u*(c[2]-a[2])])
+      }
+      return section
+    })
     press(b,black,section,-s,0,2)
     stock.stamp(section,2)
     if(b.mid&&left<0&&right>0){
