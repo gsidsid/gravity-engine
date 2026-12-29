@@ -119,7 +119,7 @@ function validate(run,ref,arm) {
   else assert.equal(new Set(run.frames.map(f=>f.jitter.join(','))).size,32)
   for(const [i,row] of run.frames.entries()){
     assert.equal(row.control.i,i)
-    if(row.control.canopy!=null)assert.equal(row.control.canopy,(34+i)%64,'vegetation phase at '+i)
+    assert.equal(row.control.canopy,(34+i)%64,'vegetation phase at '+i)
     assert.deepEqual(row.render,frame0.render)
     if(ref){
       assert.deepEqual(row.control,ref.frames[i].control,arm+' pose or light at '+i)
