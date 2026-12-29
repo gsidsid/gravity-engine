@@ -118,3 +118,78 @@ if (process.argv.includes('--gpu')) test('stone streaming reuses bindings withou
   assert.ok(groups[0] > 0)
   assert.equal(groups.at(-1), groups[0], 'the same draws must reuse their bind groups after warm-up')
 })
+
+if (process.argv.includes('--gpu')) test('a packed stone bakes identical colour and relief at different page offsets', async t => {
+  const result = await withGPU(async () => {
+    const { engine, scene, fragment, read } = window.fixture
+    const { createFaces } = await import('/src/sandbox/land/rockface.ts')
+    const { stoneRows } = await import('/src/sandbox/land/stoneRows.ts')
+    const air = { pressure_pa: 100840, oxygen: 1, liquid_m_y: .065, dust: .46,
+      dust_tone: [.48, .28, .17], life: .225, bare_ky: 12, flakes: .3 }
+    const faces = createFaces(scene, { names: ['limestone'], air }, 2026)
+    // A +X face of local stone 1, using the worker's 16-byte packed layout.
+    const corners = new Uint8Array(64)
+    for (let k = 0; k < 4; k++) {
+      new Int16Array(corners.buffer, k * 16, 4).set([32767, k & 1 ? 32767 : -32767, k & 2 ? 32767 : -32767, 1])
+      corners[k * 16 + 8] = 127
+    }
+    const vertices = engine.createVertexBuffer(corners)
+    const indices = engine.createIndexBuffer(Uint16Array.of(0, 1, 2, 2, 1, 3))
+    const seen = []
+    const tiles = [517, 931, 517].map(key => {
+      // Row zero intentionally has no geometry. Reading row 1 without its
+      // page offset would paint all three tiles with the first stone's seed.
+      const stones = new Float32Array(48)
+      stones.set([0, 0, 0, 1, 0, 0, 0, 1, key, 27, 0, 2,
+        0, 0, -1, 0, 0, 0, 0, 0, 1, 1, 1, 0], 24)
+      const rows = stoneRows(scene, stones)
+      const tile = faces.add(stones, Uint32Array.of(0, 0, 0, 6), vertices, indices, rows)
+      seen.push({ tile: tile.id, stone: 1, pixels: 41, eye: [4, 0, 0] })
+      return { tile, rows }
+    })
+    while (!faces.rehearse(0)) await new Promise(resolve => setTimeout(resolve, 10))
+    const texels = faces.frame(seen)
+    const fx = await fragment({
+      width: 64, height: 32, outputs: ['rgba32float'],
+      source: `precision highp float;
+        uniform sampler2D rock_tone,rock_form;
+        uniform vec2 startAt;
+        void main() {
+          ivec2 p=ivec2(gl_FragCoord.xy),q=ivec2(startAt)+ivec2(p.x%32,p.y);
+          gl_FragColor=p.x<32?texelFetch(rock_tone,q,0):texelFetch(rock_form,q,0);
+        }`,
+      samplers: ['rock_tone', 'rock_form'], uniforms: ['startAt'],
+    })
+    const pixels = [], addresses = []
+    for (const { rows } of tiles) {
+      const state = await read(rows.texture, { x: 6, y: rows.first, width: 1, height: 2 })
+      if (state.subarray(0, 4).some(n => n !== 0)) throw Error('Wrote a patch to the wrong local stone')
+      const [x, y, size, ready] = state.subarray(4)
+      if (size !== 32 || !(ready & 1)) throw Error('Missing painted face ' + state)
+      addresses.push([x, y])
+      fx.draw(e => {
+        e.setFloat2('startAt', x, y)
+        e.setTexture('rock_tone', faces.tone)
+        e.setTexture('rock_form', faces.form)
+      })
+      pixels.push(await fx.read())
+    }
+    let mismatches = 0, distinctColour = 0, distinctRelief = 0
+    for (let i = 0; i < pixels[0].length; i++) {
+      if (pixels[0][i] !== pixels[2][i]) mismatches++
+      if (pixels[0][i] === pixels[1][i]) continue
+      if ((i >> 2) % 64 < 32) distinctColour++
+      else distinctRelief++
+    }
+    fx.dispose()
+    for (const { tile, rows } of tiles) { tile.drop(); rows.dispose() }
+    faces.dispose()
+    engine._releaseBuffer(vertices)
+    engine._releaseBuffer(indices)
+    return { texels, addresses, mismatches, distinctColour, distinctRelief }
+  })
+  t.diagnostic(JSON.stringify(result))
+  assert.equal(new Set(result.addresses.map(p => p.join(','))).size, 3)
+  assert.equal(result.mismatches, 0)
+  assert.ok(result.distinctColour > 100 && result.distinctRelief > 100)
+})
