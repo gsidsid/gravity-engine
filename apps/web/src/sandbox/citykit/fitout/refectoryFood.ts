@@ -2,7 +2,7 @@ import { type Coating, Z } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { pair, seal } from '../tenants/workbench'
 import { cuisine, kitchen } from '../merchants/diningKitchen'
-import { ash, bar, brass, chalk, clay, coal, elm, flax, jade, nickel, olive,
+import { ash, brass, chalk, clay, coal, elm, flax, jade, nickel, olive,
   pendant, rust, steel, table, tea, vertical, wine } from '../merchants/diningRoom'
 import { settle } from '../merchants/diningSeams'
 import { stations } from '../merchants/diningStations'
@@ -12,6 +12,8 @@ import { furnishings } from './refectoryService'
 import { service } from './refectoryTrades'
 import { scullery, passShelf } from './hotplateWash'
 import { coldEnd, sideScreens } from './hotplateWing'
+import { hearthLine } from './galleyRange'
+import { windowRail, nook } from './galleyTables'
 
 const apricot=metal.ceramic(0xd89756),cream=metal.grit(0xd6bb88),crust=metal.grit(0x9a5429)
 const espresso=metal.grit(0x49352b), obsidian=metal.ceramic(0x294544)
@@ -133,11 +135,30 @@ function roast(r:Room,x:number){
 
 function pantryBar(r:Room,x:number,z:number,w:number){
   const {box,field,bead,wall,ice,dry}=r
+  const home=r.name==='PANTRY'
+  const slush=metal.satin(0x646762),lacquer=metal.enamel(0x394241)
   box(coal,x,.104,z,w-.241,.191,.527)
-  box(field,x,.527,z,w-.107,.778,.651)
-  box(ice?chalk:dry?clay:elm,x,.95,z,w,.122,.788)
-  box(bead,x,.791,z+.313,w-.187,.044,.088)
-  box(wall,x,.447,z+.322,w-.271,.537,.056)
+  box(home?lacquer:field,x,.527,z,w-.107,.778,.651)
+  box(home?slush:ice?chalk:dry?clay:elm,x,.95,z,w,.122,.788)
+  box(home?steel:bead,x,.791,z+.313,w-.187,.044,.088)
+  if(home){
+    // Sheeted pedestal, split at the dishwasher access door. A dented
+    // brass toe strip below the overhang protects the enamel below.
+    box(seal,x,.889,z+.377,w-.081,.061,.046)
+    box(nickel,x,.989,z+.396,w-.013,.02,.019)
+    for(const [i,u] of [-.932,.016,.967].entries()){
+      box(gun,x+u,.453,z+.321,.913,.562,.037)
+      if(i===0){
+        box(seal,x+u,.474,z+.343,.791,.338,.024)
+        for(let j=0;j<6;j++)box(slush,x+u,.334+j*.052,z+.357,.799,.023,.022)
+      }else{
+        box(i===1?lacquer:slush,x+u,.448,z+.343,.883,.534,.016)
+        box(nickel,x+u-.245,.629,z+.352,.288,.034,.022)
+      }
+    }
+    box(brass,x,.156,z+.334,w-.19,.031,.049)
+    r.wear(x,.167,z+.3585,w-.33,.018,13,11)
+  }else box(wall,x,.447,z+.322,w-.271,.537,.056)
   box(opal,x,.852,z+.337,w-.295,.031,.041)
   const end=x+w*.327
   box(gun,end,1.093,z-.031,.288,.186,.176)
@@ -159,8 +180,9 @@ export function pantry(r:Room){
   const news=name==='DAILIES',coffee=name==='COFFEE',teaRoom=name==='SPRING'
   const late=name==='INTERVAL'
   const s=home||coffee||news||late?1:-1
-  const galley=s*(half-1.662)
-  kitchen(home?r:b,galley,style,soffit,2.506,name)
+  const galley=s*(half-(home?2.464:1.662))
+  if(home)hearthLine(r,galley)
+  else kitchen(b,galley,style,soffit,2.506,name)
   r.light(galley,2.041,.673,1.189,1.382)
   const back=(x:number,w:number)=>{
     if(teaRoom||coffee||late)return service(r,x)
@@ -171,17 +193,18 @@ export function pantry(r:Room){
     back(-half+1.438,2.216)
     feature(r,news?-.316:-1.164,w-(news?5.838:7.292))
   }else{
-    const well=galley-s*2.318
+    const well=galley-s*(home?1.941:2.318)
     if(home||dinner)scullery(r,well,home)
     else wash(r,well,1.438,style===0?tea:r.field)
     const opposite=-s*(half-1.331)
-    back(opposite,2.093)
+    if(!home)back(opposite,2.093)
     const span=w-7.224
     if(dinner)relief(r,-s*1.293,span)
-    else feature(r,-s*1.293,span)
+    else feature(r,home?-1.794:-s*1.293,span)
   }
   const seat=(x:number,z:number,code:number,styleNo:number,padded=false)=>{
-    table(r,x,2.326,z,styleNo,code,padded)
+    if(home)nook(r,x,z)
+    else table(r,x,2.326,z,styleNo,code,padded)
     pendant(b,x,1.997,z-.064,soffit,styleNo)
     r.light(x,1.941,z-.034,.994,1.349)
   }
@@ -191,18 +214,17 @@ export function pantry(r:Room){
     r.light(x,2.004,z-.773,1.137,1.22)
   }
   const rail=(x:number,z:number,length:number,n:number)=>{
-    bar(b,x,length,z,style,n,true,2+r.b.id)
+    windowRail(r,x,z,length,n)
     taskbar(r,x,z-.127,length*.777,2.28,false)
   }
   furnishings(r)
   if(home){
-    // Cooks face the griddle. The cutlery landing has a clear return at
-    // one end. Two individual oak chairs are nearest the street.
+    // The front of the warmed landing leaves 970 mm behind it for the cook.
     coldEnd(r)
-    pantryBar(r,galley-.333,2.226,3.052)
-    taskbar(r,galley-.36,2.34,2.293,2.317,false)
-    seat(-half+1.626,d-.791,5,4)
-    rail(half-1.964,d-.527,3.064,3)
+    pantryBar(r,galley+.354,2.308,3.052)
+    taskbar(r,galley+.327,2.338,2.293,2.317,false)
+    seat(-half+1.353,d-1.026,5,4)
+    rail(half-1.964,d-.512,3.064,3)
   }else if(dinner){
     sideScreens(r)
     pantryBar(r,-half+1.662,2.067,2.356)

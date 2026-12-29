@@ -10,27 +10,48 @@ const silver=metal.turned(0xbfc6c0),berry=metal.ceramic(0x8e3b30)
 const crumb=metal.grit(0xd5a060),sugar=metal.ceramic(0xebe0c8),sponge=metal.grit(0xbe8546)
 const sage=metal.cord(0x69734a),pecan=metal.grit(0x62422c)
 
-// Light catering trolley. The rear wheels lead the handle and a removable
-// tray sits inside the rails, above a lower bus tub.
-function trolley(r:Room,x:number,z:number){
-  const {box,t,at}=r
-  for(const s of pair){
-    const u=x+.392*s
-    for(const k of pair){
-      const v=z+.213*k
-      t.pipe(soot,at(u-.038,.102,v),at(u+.042,.102,v),.088,9)
-      box(nickel,u,.507,v,.044,.814,.041)
-    }
-    box(steel,u,.906,z,.051,.048,.462)
+// A return to the back kitchen, with a sprung push door. Keep the
+// diagonal path between the street tables and this threshold clear.
+function serviceDoor(r:Room){
+  const {box,t,at}=r,x=-r.w*.5+.861
+  const fire=metal.grit(r.dry?0x63443d:r.ice?0x3a4b4b:0x444730)
+  box(soot,x,1.163,.149,1.168,2.297,.136)
+  box(fire,x,1.14,.204,1.023,2.188,.071)
+  box(steel,x,.293,.242,1.011,.459,.018)
+  const wipe=metal.grit(0x656561)
+  for(let i=0;i<17;i++){
+    const u=x-.267+.218*Math.cos(i*7.103),v=.114+.191*(.5+.5*Math.sin(2.68*i))
+    t.face([at(u,v,.2508),at(u+.177+.067*Math.sin(2.29*i),v+.008,.2522),
+      at(u+.039,v+.006,.2524)],i%4?wipe:silver,[0,0,1])
   }
-  for(const y of [.236,.819])box(ash,x,y,z,.856,.061,.504)
-  r.pan(slate,x,.396,z,.651,.262,.426,.046)
-  box(steel,x,.862,z,.717,.034,.407)
-  box(tea,x-.196,.976,z-.03,.174,.217,.197)
-  box(chalk,x-.179,1.125,z-.025,.138,.092,.076)
-  t.turn(rust,at(x+.138,.878,z+.009),[[0,0],[0,.091],[.134,.113],[.281,.049],
-    [.29,.046],[.291,0]],11,vertical)
-  t.pipe(nickel,at(x+.138,1.159,z+.01),at(x+.138,1.253,z+.01),.046,8)
+  box(nickel,x+.373,1.12,.24,.122,.464,.047)
+  box(steel,x-.047,1.61,.237,.434,.486,.054)
+  box(seal,x-.047,1.61,.266,.391,.439,.027)
+  box(tea,x-.047,1.61,.282,.355,.401,.011)
+  for(const s of pair){
+    box(silver,x-.038+s*.077,1.614,.288,.01,.381,.008)
+    box(gun,x+.497,1.153+s*.819,.247,.047,.164,.074)
+  }
+  box(nickel,x-.269,2.129,.258,.336,.092,.091)
+  t.beam(gun,at(x-.376,2.166,.293),at(x-.045,2.188,.416),.036,.031)
+  t.beam(steel,at(x-.064,2.2,.415),at(x+.135,2.269,.209),.033,.032)
+  // Hard-worn landing for the returns, with two slide-in bus tubs,
+  // a loose tea towel and an open runner below the steel drainboard.
+  const a=-1.799
+  box(slate,a,.451,.138,1.479,.861,.089)
+  for(const s of pair)box(steel,a+s*.718,.451,.602,.044,.872,.062)
+  box(gun,a,.233,.385,1.504,.051,.529)
+  box(steel,a,.789,.396,1.517,.048,.528)
+  for(const s of pair){
+    const q=a+s*.334
+    box(s<0?sage:gun,q,.375,.412,.608,.261,.427)
+    box(steel,q,.504,.418,.641,.039,.455)
+  }
+  box(silver,a,.866,.395,1.543,.121,.598)
+  box(pecan,a-.22,.938,.491,.62,.048,.327)
+  box(sage,a+.159,.945,.552,.261,.043,.355)
+  box(sage,a+.162,.792,.709,.256,.319,.034)
+  box(ash,a+.158,.678,.724,.258,.022,.018)
 }
 
 // Planetary mixer on a steel table. A spun bowl is cradled in a stirrup
@@ -168,7 +189,7 @@ function hearth(r:Room,x:number,z:number){
 
 export function furnishings(r:Room){
   switch(r.name){
-    case 'PANTRY':return trolley(r,-.873,r.d-1.358)
+    case 'PANTRY':return serviceDoor(r)
     case 'BAKEHOUSE':return mixer(r,-.176,r.d-1.169)
     case 'COFFEE':return smallTable(r,.042,r.d-1.482,false)
     case 'APRICOT':return patisserie(r,-.221,r.d-1.022)

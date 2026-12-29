@@ -12,20 +12,21 @@ const gauze=metal.cord(0xe6d1ac),petal=metal.grit(0xe0a16c)
 
 function clock(r:Room,x:number){
   const {t,at,box}=r
-  box(r.wall,x,1.568,.127,.943,2.064,.132)
-  t.turn(brass,at(x,1.953,.169),[[0,.33],[.091,.399],[.132,.383],[.147,.336],
-    [.098,.32]],21,r.view)
-  t.pipe(chalk,at(x,1.953,.183),at(x,1.953,.28),.342,20)
+  box(gun,x,1.103,.122,1.53,.412,.068)
+  box(steel,x,1.289,.159,1.528,.047,.068)
+  t.turn(gun,at(x,1.954,.089),[[0,.193],[.052,.216],[.09,.214],[.095,.19],
+    [.063,.188]],16,r.view)
+  t.pipe(chalk,at(x,1.954,.108),at(x,1.954,.161),.197,16)
   for(let j=0;j<12;j++){
     const a=Math.PI*j/6,c=Math.cos(a),s=Math.sin(a)
-    t.beam(gun,at(x+.247*c,1.953+.247*s,.284),at(x+.303*c,1.953+.303*s,.284),.016,.021)
+    t.beam(gun,at(x+.143*c,1.954+.143*s,.162),at(x+.173*c,1.954+.173*s,.162),.008,.013)
   }
-  t.beam(coal,at(x-.199,2.044,.289),at(x+.021,1.941,.289),.027,.021)
-  t.beam(coal,at(x-.011,1.939,.306),at(x+.16,2.133,.306),.016,.017)
-  t.pipe(rust,at(x,1.953,.257),at(x,1.953,.333),.033,8)
-  box(gun,x,2.562,.227,.997,.11,.317)
-  box(opal,x,2.503,.331,.689,.029,.071)
-  r.light(x,2.481,.491,.733,.981)
+  t.beam(coal,at(x-.109,2.004,.165),at(x+.014,1.947,.165),.019,.012)
+  t.beam(coal,at(x-.009,1.949,.174),at(x+.085,2.057,.174),.01,.012)
+  t.pipe(rust,at(x,1.954,.154),at(x,1.954,.192),.018,7)
+  box(gun,x,2.415,.243,1.547,.077,.324)
+  box(opal,x,2.377,.347,1.145,.029,.071)
+  r.light(x,2.354,.451,.816,.981)
 }
 
 // Two copper green-bean dispensers with closed upper inspection lids,
