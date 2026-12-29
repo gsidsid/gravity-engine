@@ -187,12 +187,14 @@ export async function display(
     if (stale) return
     if (mode === 'Vehicle') camera.target.copyFrom(craft.position)
     orbit?.setEnabled(layers.path && mode === 'Orbit')
+    // Scale the marker and place the sky with the camera for this draw.
+    motion.step(calm.matches)
+    camera.update()
     const d = Vector3.Distance(craft.position, camera.position)
     // Symbolic map marker. All telemetry and path vertices remain in SI.
     craft.scaling.setAll(mode === 'Vehicle' ? 0.023 : Math.min(0.075, 0.006 * d))
     planet.update(camera.position, layers.stars)
-    motion.step(calm.matches)
-    scene.render()
+    scene.render(false)
     if (!current || !path.length) return
     const show = layers.labels && mode === 'Orbit'
     const ship = project(craft.position, labels[0], show)

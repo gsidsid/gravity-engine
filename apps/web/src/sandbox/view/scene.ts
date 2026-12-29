@@ -315,7 +315,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(mode()!==previousView||forceFocus)focus()
   // The lens, terrain requests and draw must agree on this frame's pose.
   motion.step(still.matches)
-  const earlyCamera=ready&&inFlight&&updateFlightCamera(camera)
+  const earlyCamera=ready&&updateFlightCamera(camera)
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
