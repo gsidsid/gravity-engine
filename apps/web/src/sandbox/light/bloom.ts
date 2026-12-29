@@ -213,7 +213,7 @@ export class Bloom {
     }
     const { engine } = this
     if (words) engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, words * 4)
-    compute(engine, 'Light • bloom and exposure', pass => {
+    compute(engine, { label: 'Light • bloom and exposure' }, pass => {
       pass.setPipeline(this.program)
       for (const { group, kind, x, y } of passes) {
         pass.setBindGroup(0, group)

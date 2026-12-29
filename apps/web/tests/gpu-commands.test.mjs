@@ -15,12 +15,12 @@ test('simulation uploads precede every view, graphics computations and copies ob
     _uploadEncoder: encoder('uploads'), _renderEncoder: encoder('views'),
     _endCurrentRenderPass() { events.push('store draws') },
   }
-  compute(engine, 'waves', () => events.push('mips'), 'upload')
-  compute(engine, 'lighting', () => events.push('resolve'))
+  compute(engine, { label: 'waves' }, () => events.push('mips'), 'upload')
+  compute(engine, { label: 'lighting' }, () => events.push('resolve'))
   // A flush may replace the encoder while the frame id stays constant.
   const next = engine._renderEncoder = encoder('display')
   assert.equal(afterDraws(engine), next)
-  assert.throws(() => compute(engine, 'exposure', () => { throw Error('bad extent') }), /bad extent/)
+  assert.throws(() => compute(engine, { label: 'exposure' }, () => { throw Error('bad extent') }), /bad extent/)
   assert.deepEqual(events, ['uploads','waves','mips','end','store draws','views','lighting','resolve','end',
     'store draws','store draws','display','exposure','end'])
 })

@@ -12,11 +12,11 @@ export function afterDraws(engine: WebGPUEngine): GPUCommandEncoder {
 }
 
 export function compute(
-  engine: WebGPUEngine, label: string, dispatch: (pass: GPUComputePassEncoder) => void,
+  engine: WebGPUEngine, descriptor: GPUComputePassDescriptor, dispatch: (pass: GPUComputePassEncoder) => void,
   phase: 'graphics' | 'upload' = 'graphics',
 ) {
   const encoder = phase === 'upload' ? engine._uploadEncoder : afterDraws(engine)
-  const pass = encoder.beginComputePass({ label })
+  const pass = encoder.beginComputePass(descriptor)
   try {
     dispatch(pass)
   } finally {

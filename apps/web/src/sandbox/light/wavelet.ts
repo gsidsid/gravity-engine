@@ -191,7 +191,7 @@ export class Wavelet {
     // History must be stored before it becomes a compute input. Each
     // dispatch has its own WebGPU usage scope, so the next can read the
     // preceding dispatch's storage writes without a render pass boundary.
-    compute(engine, 'Light • denoise paths', pass => {
+    compute(engine, { label: 'Light • denoise paths' }, pass => {
       pass.setPipeline(this.program)
       for (let i = 0; i < stages.length; i++) {
         const stride = stages[i]

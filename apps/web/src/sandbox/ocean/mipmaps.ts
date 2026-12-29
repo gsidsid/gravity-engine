@@ -70,7 +70,7 @@ function waveUpload(base: AbstractEngine, layers: Band[]) {
     // draw. The base level stays on the CPU for conservative seabed tests.
     for (let i = 0; i < maps.length; i++)
       engine.updateTextureData(maps[i], layers[i].cascade.pixels, 0, 0, tileSize, tileSize)
-    compute(engine, 'Wind sea mips', pass => {
+    compute(engine, { label: 'Wind sea mips' }, pass => {
       pass.setPipeline(pipeline)
       for (const { group, width } of levels) {
         pass.setBindGroup(0, group)

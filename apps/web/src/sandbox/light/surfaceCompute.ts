@@ -150,7 +150,7 @@ export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], s
       slot.data[28 * 4] = from
       slot.data[28 * 4 + 1] = rows
       device.queue.writeBuffer(slot.uniforms, 0, slot.data)
-      compute(engine, 'Surfaces • generator', pass => {
+      compute(engine, { label: 'Surfaces • generator' }, pass => {
         pass.setPipeline(paint)
         pass.setBindGroup(0, bindings)
         pass.dispatchWorkgroups(Math.ceil(size / 16), Math.ceil(rows / 16))
