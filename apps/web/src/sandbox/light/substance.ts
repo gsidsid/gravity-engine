@@ -1,7 +1,8 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.rawTexture'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -310,8 +311,7 @@ export function groundSubstances(scene: Scene, seed = 0) {
 }
 function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1024) {
   const COUNT = list.length
-  const engine = scene.getEngine() as Engine
-  const gl = engine._gl as WebGL2RenderingContext
+  const engine = gpu(scene.getEngine())
   const maps = [0, 1].map((i) => {
     const internal = engine.createRawTexture2DArray(
       null,
@@ -330,6 +330,14 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     return t
   })
   const [grain, finish] = maps
+  // One persistent MRT directs the shader's outputs into the requested
+  // array slices. Keep Raw2DArray ownership so WebGPU builds all layers'
+  // mips together, once the last strip is complete.
+  const target = engine.createMultipleRenderTarget({ width: size, height: size }, {
+    label: 'Surfaces • layers', textureCount: maps.length, generateDepthBuffer: false,
+    dontCreateTextures: true,
+  }, true)
+  target.setTextures(maps.map((t) => t.getInternalTexture()!))
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
@@ -356,14 +364,9 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     if (engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
       while (strips[0]?.layer === i) rows += strips.shift()!.rows
     }
-    const frame = gl.createFramebuffer()
-    const handle = (t: BaseTexture) => t.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture
-    engine._bindUnboundFramebuffer(frame)
-    gl.viewport(0, 0, size, size)
-    maps.forEach((t, k) =>
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, handle(t), 0, i),
-    )
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+    target.setLayerAndFaceIndices([i, i], [0, 0])
+    engine.bindFramebuffer(target)
+    quad.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     quad.applyEffectWrapper(wrapper)
     const recipe = list[i],
@@ -389,23 +392,24 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     quad.draw()
     engine.disableScissor()
     const last = !strips.length
-    if (last)
-      for (const t of maps) {
-        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, t.getInternalTexture(), true)
-        gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
-        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
-      }
-    engine._bindUnboundFramebuffer(null)
-    gl.deleteFramebuffer(frame)
+    engine.unBindFramebuffer(target, !last)
     engine.setDepthWrite(true)
     engine.wipeCaches(true)
     if (!last) return
     draw.remove()
+    target.dispose(true)
     quad.dispose()
     wrapper.dispose()
     ready = true
   })
-  scene.onDisposeObservable.addOnce(() => maps.forEach((t) => t.dispose()))
+  scene.onDisposeObservable.addOnce(() => {
+    if (!ready) {
+      target.dispose(true)
+      quad.dispose()
+      wrapper.dispose()
+    }
+    maps.forEach((t) => t.dispose())
+  })
   return {
     grain,
     finish,

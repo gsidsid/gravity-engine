@@ -1,7 +1,8 @@
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.alpha'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.alpha'
 import { airflowGLSL, airUniforms } from '../particles/airflow'
 import { camera, opening, response } from './glsl'
 import { lampLimit } from './lamps'
@@ -43,7 +44,7 @@ const clump = [1, 1.7, 2.8], gains = { flake: [13, 10, 8], drop: [12, 9, 8], gra
 const triple = (v: number[]) => `vec3(${v.map((x) => x.toFixed(2)).join()})`
 
 const vertex =
-  `#version 300 es
+  `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -62,10 +63,10 @@ uniform vec4 lampFrom[${lampLimit}],lampTo[${lampLimit}];
 uniform vec3 lampColor[${lampLimit}];
 uniform float lamps;
 uniform sampler2D roof;
-out vec2 spot;
-out vec4 tint;
-out float away;
-flat out float stretch;
+varying vec2 spot;
+varying vec4 tint;
+varying float away;
+flat varying float stretch;
 float dice(uint n){n=(n<<13u)^n;n=n*(n*n*15731u+789221u)+1376312589u;return float(n&0x7fffffffu)/2147483647.;}
 // Nearest rate that comes round exactly once the clock wraps.
 float whole(float rate,float unit){return max(1.,floor(rate*period/unit+.5))*unit/period;}
@@ -153,14 +154,14 @@ void main(){
 }`
 
 const fragment =
-  `#version 300 es
+  `
 precision highp float;
 precision highp int;
 layout(location=0) out vec4 outColor;
-in vec2 spot;
-in vec4 tint;
-in float away;
-flat in float stretch;
+varying vec2 spot;
+varying vec4 tint;
+varying float away;
+flat varying float stretch;
 uniform highp sampler2D depthMap;
 uniform vec2 screen;
 uniform float exposure;
@@ -179,37 +180,28 @@ void main(){
 }`
 
 export class Flakes {
-  private readonly effect: Effect
-  private readonly engine: Engine
-  constructor(engine: Engine) {
+  private readonly wrapper: EffectWrapper
+  private readonly engine: WebGPUEngine
+  constructor(engine: WebGPUEngine) {
     this.engine = engine
-    this.effect = engine.createEffect(
-      { vertexSource: vertex, fragmentSource: fragment },
-      {
-        attributes: [],
-        uniformsNames: [
-          'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
-          'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
-          'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
-        ],
-        uniformBuffersNames: [],
-        samplers: ['roof', 'depthMap', 'meter'],
-        defines: '',
-        fallbacks: null,
-        onCompiled: null,
-        onError: (_: Effect, errors: string) => console.error('Light • flakes: ' + errors),
-        indexParameters: null,
-      },
-      engine,
-    )
+    this.wrapper = new EffectWrapper({
+      name: 'Light • flakes', engine, vertexShader: vertex, fragmentShader: fragment, attributeNames: [],
+      uniformNames: [
+        'view', 'projection', 'toSite', 'observer', 'at', 'past', 'sunward', 'sunLight', 'skyLight', 'blend', 'fallen',
+        'loose', 'plan', 'seconds', 'period', 'shutter', 'pixel', 'mapped', 'cabin', 'dropFall', 'lampFrom', 'lampTo',
+        'lampColor', 'lamps', 'clip', 'screen', 'exposure', ...airUniforms,
+      ],
+      samplerNames: ['roof', 'depthMap', 'meter'],
+      onError: (_, errors) => console.error('Light • flakes: ' + errors),
+    })
   }
 
   /** Draw over whatever is bound. `set` fills in the camera and the light. */
   draw(sky: Airborne, set: (effect: Effect) => void) {
-    const { engine, effect } = this
+    const { engine, wrapper } = this, effect = wrapper.effect
     const count = share(sky)
     if (!count || !effect.isReady()) return
-    engine.enableEffect(effect)
+    engine.enableEffect(wrapper.drawWrapper)
     engine.setState(false)
     engine.setDepthBuffer(false)
     engine.setDepthWrite(false)
@@ -228,6 +220,6 @@ export class Flakes {
     engine.setDepthWrite(true)
   }
   dispose() {
-    this.effect.dispose()
+    this.wrapper.dispose()
   }
 }

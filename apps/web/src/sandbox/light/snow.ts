@@ -1,9 +1,9 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import { bankLimit, Ledger, sheets, slotOf, type Piece, type Sheet } from './ledger'
 import { bankReach, bedClearance, windSize } from './rings'
 import { detailGLSL, grain } from '../view/detail.ts'
@@ -554,7 +554,7 @@ export type Placed = { coat: Coat; id: string }
 const CLAMP = false,
   REPEAT = true
 export class SnowSheets {
-  private readonly engine: Engine
+  private readonly engine: WebGPUEngine
   private readonly pairs: Record<'near' | 'wide', { h?: RenderTargetWrapper; bed?: RenderTargetWrapper; ledger: Ledger }>
   private readonly coats = new Map<string, { h: RenderTargetWrapper; bed: RenderTargetWrapper; coat: Coat; bedKey: number }>()
   private grain?: RenderTargetWrapper
@@ -571,7 +571,7 @@ export class SnowSheets {
   private readonly share = { near: 0, wide: 0 }
   private matter?: Deposit
   readonly scars: number[] = new Array(24).fill(0)
-  constructor(engine: Engine) {
+  constructor(engine: WebGPUEngine) {
     this.engine = engine
     const pair = (s: Sheet) => ({ ledger: new Ledger(s) })
     this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
@@ -625,13 +625,11 @@ export class SnowSheets {
     if (!this.grain) {
       this.grain = this.target(512, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'snow grain', true)
       this.fern = this.target(1024, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'frost feathers', true)
-      const gl = engine._gl as WebGL2RenderingContext
       for (const [name, tile] of [['grain', this.grain], ['fern', this.fern]] as const) {
         stage(name, tile)
         draw()
-        engine._bindTextureDirectly(gl.TEXTURE_2D, tile.texture!, true)
-        gl.generateMipmap(gl.TEXTURE_2D)
-        engine._bindTextureDirectly(gl.TEXTURE_2D, null)
+        // Closing the render pass generates the requested mip chain once.
+        engine.unBindFramebuffer(tile)
       }
     }
   }

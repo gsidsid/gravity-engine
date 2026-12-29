@@ -1,5 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
+import { gpu } from '../../gpu/device'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
@@ -277,11 +278,9 @@ export const layerShaders = { stepShader, seeShader, overShader }
 export type Lighting = { sky: Vector3; tint: Vector3 }
 
 export function createLayer(scene: Scene) {
-  const pipeline = pipelineOf(scene), engine = scene.getEngine() as Engine
-  // Exhaust still has its ordinary particles on engines without the
-  // three simultaneous half-float maps (including the headless engine).
-  if (!pipeline || typeof engine.createMultipleRenderTarget !== 'function' ||
-      !engine.getCaps().textureHalfFloatRender || !engine.getCaps().textureHalfFloatLinearFiltering) return
+  const pipeline = pipelineOf(scene)
+  if (!pipeline) return
+  const engine = gpu(scene.getEngine())
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
@@ -309,10 +308,6 @@ export function createLayer(scene: Scene) {
 
   function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void) {
     engine.bindFramebuffer(target)
-    if (target.isMulti) {
-      const gl = engine._gl as WebGL2RenderingContext
-      gl.drawBuffers(target.textures!.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    }
     quad.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     engine.depthCullingState.depthTest = false
@@ -387,7 +382,7 @@ export function createLayer(scene: Scene) {
   mesh.setEnabled(false)
   prepareIgnition(mesh, material)
   const bound = material.onBindObservable.add(() => {
-    if (cloud) material.getEffect()?._bindTexture('cloud', cloud.texture!)
+    material.getEffect()?._bindTexture('cloud', cloud?.texture ?? engine.emptyTexture)
   })
   // Surfaces are shaded by now, so their depth is known. Trace the layer at half
   // the size, then go on with the picture.
@@ -426,7 +421,7 @@ export function createLayer(scene: Scene) {
         const t = engine.createMultipleRenderTarget({ width: cells, height: cells }, {
           label: 'dust layer ' + i, textureCount: 3, types: [half, half, half], samplingModes: [2, 2, 2],
           formats: [5, 5, 5], generateDepthBuffer: false, generateDepthTexture: false, generateMipMaps: false,
-        }, false)
+        }, true)
         for (const x of t.textures!) engine.updateTextureWrappingMode(x, Constants.TEXTURE_WRAP_ADDRESSMODE, Constants.TEXTURE_WRAP_ADDRESSMODE)
         return t
       })

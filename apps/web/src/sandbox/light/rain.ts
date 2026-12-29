@@ -1,3 +1,5 @@
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
@@ -121,10 +123,9 @@ float rained(vec3 site,vec3 n){
  * need not keep a driver from running that shader under an empty mask.
  *
  * Test the current material byte of every pixel of a small square in its
- * vertex instead. Mixed squares, even a single pixel of hull, run the same
+ * instanced quad instead. Mixed squares, even a single pixel of hull, run the same
  * weather shader as a full draw. It uses gl_FragCoord and explicit LODs, never
- * derivatives over a primitive edge. The last squares overlap so their
- * centres stay in clip space on non-multiple target sizes. */
+ * derivatives over a primitive edge. Clip the outer quads to the target. */
 export const weatherTile = 8
 const ownWeather = `kind==0||(kind>3&&kind!=${heatedFloorKind})`
 export const weatherVertex = `
@@ -136,44 +137,38 @@ uniform float weatherTiles;
 varying vec2 vUV;
 void main(){
   int i=gl_VertexID;
-  if(weatherTiles<.5){
-    gl_PointSize=1.;
-    // Same four corners and winding as EffectRenderer's indexed quad.
-    vUV=vec2(i==0||i==3?1.:0.,i<2?1.:0.);
-    gl_Position=vec4(vUV*2.-1.,0.,1.);
-    return;
-  }
-  const int side=${weatherTile};
-  ivec2 size=ivec2(full);
-  int wide=(size.x+side-1)/side;
-  ivec2 origin=min(ivec2(i%wide,i/wide)*side,size-side);
-  bool draw=false;
-  for(int y=0;y<side&&!draw;y++){
-    for(int x=0;x<side;x++){
-      int kind=int(texelFetch(surfaceMeta,origin+ivec2(x,y),0).a*255.+.5)&7;
-      if(!(${ownWeather})){draw=true;break;}
+  // Same four corners and winding as EffectRenderer's indexed quad.
+  vUV=vec2(i==0||i==3?1.:0.,i<2?1.:0.);
+  bool draw=true;
+  if(weatherTiles>.5){
+    const int side=${weatherTile};
+    ivec2 size=ivec2(full);
+    int tile=gl_InstanceID,wide=(size.x+side-1)/side;
+    ivec2 origin=ivec2(tile%wide,tile/wide)*side;
+    ivec2 span=min(ivec2(side),size-origin);
+    draw=false;
+    for(int y=0;y<span.y&&!draw;y++){
+      for(int x=0;x<span.x;x++){
+        int kind=int(texelFetch(surfaceMeta,origin+ivec2(x,y),0).a*255.+.5)&7;
+        if(!(${ownWeather})){draw=true;break;}
+      }
     }
+    vUV=(vec2(origin)+vUV*vec2(span))/full;
   }
-  gl_PointSize=float(side);
-  vUV=(vec2(origin)+.5*float(side))/full;
   gl_Position=draw?vec4(vUV*2.-1.,0.,1.):vec4(4.,4.,0.,1.);
 }
 `
 
 /** Copy the three raw RGBA8 attachments before overwriting exposed squares.
- * The target is already bound for drawing. Keep the source sampler-only at
- * draw time and restore both framebuffer bindings and attachment selections. */
-export function copyWeather(gl: WebGL2RenderingContext, source: WebGLFramebuffer, target: WebGLFramebuffer, w: number, h: number) {
-  const a = gl.COLOR_ATTACHMENT0
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
+ * Use the render encoder because an independent queue submission would
+ * run before this frame's opaque draws. Babylon opens the next pass lazily. */
+export function copyWeather(engine: WebGPUEngine, source: RenderTargetWrapper, target: RenderTargetWrapper, w: number, h: number) {
+  engine._endCurrentRenderPass()
   for (let i = 0; i < 3; i++) {
-    gl.readBuffer(a + 1 + i)
-    gl.drawBuffers([i === 0 ? a : gl.NONE, i === 1 ? a + 1 : gl.NONE, i === 2 ? a + 2 : gl.NONE])
-    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    const from = source.textures![1 + i]._hardwareTexture!.underlyingResource as GPUTexture
+    const to = target.textures![i]._hardwareTexture!.underlyingResource as GPUTexture
+    engine._renderEncoder.copyTextureToTexture({ texture: from }, { texture: to }, [w, h, 1])
   }
-  gl.readBuffer(a)
-  gl.drawBuffers([a, a + 1, a + 2])
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target)
 }
 
 /** Only select a cheaper way to submit the exact same receiver fragments.

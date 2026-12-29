@@ -1,7 +1,7 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -318,7 +318,7 @@ export class Web {
     // Small mover sets usually touch a few texels on each of two rows.
     const start = rows === 1 ? from : first * WIDTH
     const width = rows === 1 ? texels : WIDTH
-    ;(this.scene.getEngine() as Engine).updateTextureData(
+    gpu(this.scene.getEngine()).updateTextureData(
       this.texture!.getInternalTexture()!,
       this.data.subarray(start * 4, (start + rows * width) * 4),
       start - first * WIDTH,
@@ -601,7 +601,7 @@ export class Web {
     batch.clear()
   }
   /** Hidden construction turns can finish CPU trees without changing
-   * placement identities, publishing a partial roof or touching WebGL. */
+   * placement identities, publishing a partial roof or touching the GPU. */
   stageForLaunch(budget: number, late = budget) {
     if (!this.waiting.size && !this.late.size) return
     const start = performance.now()
