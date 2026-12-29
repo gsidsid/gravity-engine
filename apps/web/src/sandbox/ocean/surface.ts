@@ -340,6 +340,7 @@ export const fragmentSource =
   detailGLSL +
   `
 uniform vec3 cameraPosition,sun;
+uniform float interiorDepth;
 uniform vec3 absorbs,scatters,bed;
 uniform vec3 lakeAbsorbs[${lakeCount}],lakeScatters[${lakeCount}],lakeBed[${lakeCount}];
 uniform vec2 gustOrigin;
@@ -431,6 +432,14 @@ void main(){
 
   Shore s=shoreAt(p);
   float still=shoreDepth(p),across=px.x*py.y-px.y*py.x;
+  // The depth pass draws only the opaque interior. Above 1.5 m of still
+  // water there are no shoreline lumps. Over .06 m of actual water the
+  // last-centimetre dither cannot expose ground even without foam or ice.
+  if(interiorDepth>0.){
+    if(!(still>1.75&&still+location.y>.25))discard;
+    gl_FragColor=vec4(0.);
+    return;
+  }
   vec2 fall_=vec2(dFdx(still),dFdy(still));
   // How steeply the ground goes down here, metres per metre.
   float slant=clamp(length(vec2(fall_.x*py.y-fall_.y*px.y,fall_.y*px.x-fall_.x*py.x))/max(1e-9,abs(across)),.004,1.);

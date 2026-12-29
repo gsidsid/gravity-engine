@@ -31,6 +31,7 @@ import { pipelineOf } from '../light/pipeline'
 import * as traced from './surface'
 import { oceanGrid } from './sheet.ts'
 import { submitWater } from './submission.ts'
+import { seaDepth } from '../renderer/ocean-depth.ts'
 import { bend } from '../land/curve'
 import { createCascade, packPatches, patches } from './cascades'
 import { createPattern, patternSize } from './pattern'
@@ -401,7 +402,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         'mirrorAmount',
         'shelfBox',
         'shallowsBox',
-        ...(rays ? ['contactBand'] : []),
+        ...(rays ? ['contactBand', 'interiorDepth'] : []),
         'shoreOrigin',
         'hullAxis',
         ...(rays ? ['surf', 'roller', 'patchAt', 'absorbs', 'scatters', 'bed', 'body', 'rain', 'detailGrain', 'ice', 'seaLevel', 'lake', 'lakeAbsorbs', 'lakeScatters', 'lakeBed'] : []),
@@ -427,8 +428,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
   const coast = bathymetry(scene, water, root)
   const noBand = new Vector4()
-  if (rays) water.setVector4('contactBand', noBand)
+  if (rays) water.setVector4('contactBand', noBand).setFloat('interiorDepth', 0)
   const shoreOrigin = new Vector2()
+  const depth = light && submission && seaDepth(mesh, water, light, shoreOrigin, () => drawn)
   const bands = rays ? undefined : spectrumPair(scene, water)
   const winds = rays ? windSea(scene, water, sea) : undefined
   let shelf: Elevations | undefined, level = 0, detailActive = false
@@ -626,6 +628,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
         detailActive = !!base
         return
       }
+      depth?.survey(base, mean)
       shelf = base
       level = mean
       ashore = !!base?.east.length
@@ -642,6 +645,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       winds?.dispose()
       shore?.dispose()
       spray.dispose()
+      depth?.dispose()
       submission?.dispose()
       spindrift.dispose()
       water.dispose()

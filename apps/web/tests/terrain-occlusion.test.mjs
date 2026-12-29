@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { Scene } from '@babylonjs/core/scene.js'
+import { broadWater, seaDepth } from '../src/sandbox/renderer/ocean-depth.ts'
+
+const loader = registerHooks({
+  resolve(name, context, next) {
+    if (context.parentURL?.includes('/src/sandbox/')) {
+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
+      if (name.startsWith('.') && !/\.[a-z]+$/.test(name)) name += '.ts'
+    }
+    if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
+    return next(name, context)
+  },
+})
+const waterSource = await import('../src/sandbox/ocean/surface.ts')
+loader.deregister()
+
+function grid(scale = 1) {
+  return {
+    east: Float64Array.of(-18, -6, 6, 18).map(x => x * scale), south: Float64Array.of(-16, 0, 16).map(z => z * scale),
+    vertices: new Float32Array(4 * 12),
+  }
+}
+const down = Matrix.FromValues(1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1)
+
+test('only a substantial patch of open water merits a second sheet draw', () => {
+  const sample = grid()
+  const wet = (x = 0, m = down.m) => broadWater(sample, 2, x, 0, 24, m)
+  assert.equal(wet(), false) // Exactly two metres is still too shallow.
+  for (let i = 0; i < 4; i++) {
+    sample.vertices[i*4] = -1
+    assert.equal(wet(), i === 3)
+  }
+  assert.equal(wet(1000), false) // No extrapolation past the survey.
+  assert.equal(wet(0, Matrix.Identity().m), false)
+  const up = down.clone()
+  up.m[9] = -1
+  assert.equal(wet(0, up.m), false)
+})
+
+test('the depth draw accepts only the fully opaque interior of the live wave', () => {
+  const { vertexSource, fragmentSource } = waterSource
+  // A separate program with invariant qualifiers changed Metal vertex depths.
+  assert.doesNotMatch(vertexSource, /\binvariant\b/)
+  assert.ok(fragmentSource.includes('drawnGround('))
+  assert.equal(fragmentSource.match(/float still=shoreDepth\(p\)/g).length, 1)
+  assert.match(fragmentSource, /if\(interiorDepth>0\.\)\{\s*if\(!\(still>1.75&&still\+location.y>.25\)\)discard;/)
+  assert.match(fragmentSource, /if\(still<1.5\)\{[^}]+}\s*float depth=still\+location.y;/)
+  assert.match(fragmentSource, /float film2=smoothstep\(0\.,\.06,depth\);/)
+  assert.equal(fragmentSource.match(/\bdiscard;/g).length, 2)
+  assert.match(fragmentSource, /dither=fract\([^;]+;\s*if\(shelfBox.w>0.&&max\(film2,veil\*step\(\.0,depth\)\)<=dither\)discard;/)
+})
+
+// Keep the real camera group, material, observer and cleanup paths. A device
+// stand-in lets us interrupt a submission exactly after the index cut.
+function flight(t) {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const light = { opaquePixels: 960 * 540 }
+  const camera = {
+    globalPosition: { x: 0, y: 128, z: 0 }, mode: 0, layerMask: 1,
+    renderPassId: engine.currentRenderPassId, getViewMatrix: () => Matrix.Identity(),
+    getProjectionMatrix: () => down,
+  }
+  const state = { seen: true, interior: 0, lost: false, ready: true, linked: true, drawn: 0, binding: [], error: false }
+  Object.defineProperty(engine, 'version', { value: 2 })
+  engine._gl = { LEQUAL: 515, isContextLost: () => state.lost }
+  engine.getDepthFunction = () => 515
+  engine.applyStates = () => {}
+  scene.activeCamera = camera
+  const water = new ShaderMaterial('Swell and whitecaps', scene, waterSource, { attributes: ['position'] })
+  water.backFaceCulling = false
+  water.isReadyForSubMesh = () => state.ready
+  const program = { getUniform: name => name === 'interiorDepth', isReady: () => state.linked }
+  water.setFloat = (name, v) => { if (name === 'interiorDepth') state.interior = v }
+  const part = { indexCount: 36, indexStart: 0, effect: program, getMaterial: () => water }
+  const tile = { indexCount: 36, getMesh: () => ({ name: 'Ground 2' }) }
+  const mesh = {
+    geometry: { getIndexBuffer: () => ({}), getVertexBuffers: () => ({}) },
+    material: water, isVisible: true, visibility: 1, layerMask: 1, subMeshes: [part],
+    isEnabled: () => true, getScene: () => scene, getTotalIndices: () => 36,
+    getWorldMatrix: () => Matrix.Identity(),
+  }
+  part.render = alpha => {
+    part.indexCount = 12
+    engine.setColorWrite(!water.disableColorWrite)
+    engine.setZOffsetUnits(water.zOffsetUnits)
+    state.binding.push([alpha, state.interior, engine.getColorWrite(), engine.getZOffsetUnits()])
+    if (state.error) throw Error('interrupted')
+    state.drawn++
+  }
+  const queue = scene.renderingManager.getRenderingGroup(0)._opaqueSubMeshes
+  queue.push(tile)
+  queue.push(part)
+  const trial = seaDepth(mesh, water, light, { x: 0, y: 0 }, () => state.seen)
+  trial.survey(grid(36), 4)
+  function draw() {
+    const before = state.drawn, bias = water.zOffsetUnits, disabled = water.disableColorWrite
+    scene.onBeforeRenderingGroupObservable.notifyObservers({ renderingManager: scene.renderingManager, camera }, 1)
+    assert.equal(engine.getColorWrite(), true)
+    assert.equal(engine.getZOffsetUnits(), 0)
+    assert.equal(water.zOffsetUnits, bias)
+    assert.equal(water.disableColorWrite, disabled)
+    assert.equal(state.interior, 0)
+    assert.equal(part.indexCount, 36)
+    return state.drawn > before
+  }
+  t.after(() => {
+    scene.activeCamera = null
+    engine._gl = undefined
+    scene.dispose()
+    engine.dispose()
+  })
+  return { state, trial, scene, engine, mesh, tile, light, camera, water, queue, draw }
+}
+
+test('a hidden, clipped, culled, unready or off-camera sheet cannot hide the ground', t => {
+  const { state, trial, scene, engine, mesh, tile, light, camera, water, queue, draw } = flight(t)
+  // Opening from orbit, then descending into a live, drawn sheet. These
+  // eligibility transitions must never allocate a second shader.
+  const materials = scene.materials.length
+  state.seen = false
+  assert.equal(draw(), false)
+  state.seen = true
+  for (const height of [31000, 800, 799, 100, 99, 100, 99, 100, 800, 128]) {
+    camera.globalPosition.y = height
+    assert.equal(draw(), height >= 100 && height < 800)
+  }
+  assert.equal(scene.materials.length, materials)
+  for (const [owner, key, value] of [
+    [state, 'lost', true], [state, 'linked', false], [state, 'ready', false],
+    [mesh, 'visibility', .8], [mesh, 'isVisible', false], [mesh, 'isEnabled', () => false],
+    [mesh, 'occlusionType', 1], [mesh, 'hasThinInstances', true], [mesh, 'layerMask', 2],
+    [scene, 'clipPlane2', {}], [water, 'clipPlane6', {}], [scene, 'metadata', { portCapture: true }],
+    [water, 'zOffsetUnits', 4], [water, 'disableColorWrite', true], [engine.stencilState, 'stencilTest', true],
+    [water, 'disableDepthWrite', true], [water, 'backFaceCulling', true], [camera, 'renderPassId', 7],
+    [light, 'opaquePixels', 640*360], [tile, 'indexCount', 0], [tile, 'indexCount', 35], [queue, 'length', 1],
+    [mesh.subMeshes[0].effect, 'getUniform', () => null], [camera.globalPosition, 'y', 12], [camera.globalPosition, 'y', 800],
+  ]) {
+    const original = owner[key]
+    owner[key] = value
+    assert.equal(draw(), false, key)
+    owner[key] = original
+  }
+  trial.survey(undefined, 4)
+  assert.equal(draw(), false)
+  trial.survey(grid(36), 4)
+  assert.equal(draw(), true)
+  trial.dispose()
+  assert.equal(draw(), false)
+})
+
+test('interruption restores the ring, masks and regular effect and stays off through the lost context', t => {
+  const { state, engine, trial, draw } = flight(t)
+  assert.equal(draw(), true)
+  state.error = true
+  assert.equal(draw(), false)
+  state.error = false
+  assert.equal(draw(), false)
+  engine.onContextRestoredObservable.notifyObservers(engine)
+  assert.equal(draw(), true)
+  assert.deepEqual(state.binding, Array(3).fill([false, 1, false, 8]))
+  trial.dispose()
+})

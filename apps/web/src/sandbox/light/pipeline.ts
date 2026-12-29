@@ -135,6 +135,11 @@ export class Pipeline {
   private departureAt = 1
   /** Count completed lighting passes, never elapsed time under the panel. */
   get presented() { return this.projected >= this.departureAt }
+  /** Only the main opaque phase, after the jittered projection and clear. */
+  get opaquePixels() {
+    const t = this.targets
+    return this.drawing && t && this.engine._currentRenderTarget === t.main ? t.w * t.h : 0
+  }
   /** Development: draw one stage this many extra times to learn its cost. */
   extra: { stage: string; times: number } = { stage: '', times: 0 }
   readonly frame: LightFrame
