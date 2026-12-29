@@ -170,15 +170,14 @@ float inLake(vec2 chart,int i){
 }
 // Share of the swell that is here. None gets into a crater, but around the ship
 // the water stays where the solver has it.
-float swayed(vec2 p){
-  float w=0.;
-  for(int i=0;i<${lakeCount};i++)w=max(w,inLake(p+shoreOrigin,i));
-  return 1.-.94*w*smoothstep(14.,70.,length(p));
+float swayed(vec2 p,float lakeShare){
+  return 1.-.94*lakeShare*smoothstep(14.,70.,length(p));
 }
 struct Shore{float seconds;vec2 toward;float fetch_,tall;};
-vec4 opened(ivec2 i){vec4 c=texelFetch(coast,i,0);return vec4(c.xyz,floor(c.w));}
-float openTo(ivec2 i){return fract(texelFetch(coast,i,0).w);}
-Shore shoreAt(vec2 at){
+float bilinear(vec4 corners,vec2 f){
+  return mix(mix(corners.x,corners.y,f.x),mix(corners.z,corners.w,f.x),f.y);
+}
+Shore shoreAt(vec2 at,float sway){
   vec2 p=at+shoreOrigin;
   if(shelfBox.w==0.)return Shore(1e4,vec2(0.),1e6,surf.y);
   float rim=edgeDistance(p,shelfBox);
@@ -188,15 +187,20 @@ Shore shoreAt(vec2 at){
   vec2 x=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.x),n)).xy,z=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.y),n)).zw;
   vec2 g=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
   ivec2 i=ivec2(floor(g));vec2 f=fract(g);
-  vec4 c=mix(mix(opened(i),opened(i+ivec2(1,0)),f.x),mix(opened(i+ivec2(0,1)),opened(i+ivec2(1)),f.x),f.y);
-  float open=mix(mix(openTo(i),openTo(i+ivec2(1,0)),f.x),mix(openTo(i+ivec2(0,1)),openTo(i+ivec2(1)),f.x),f.y);
+  // Each corner packs metres of fetch and fractional exposure in one float.
+  // Split them before interpolation, and read each corner just once.
+  vec4 nw=texelFetch(coast,i,0),ne=texelFetch(coast,i+ivec2(1,0),0);
+  vec4 sw=texelFetch(coast,i+ivec2(0,1),0),se=texelFetch(coast,i+ivec2(1),0);
+  vec4 corners=vec4(nw.w,ne.w,sw.w,se.w);
+  vec3 c=mix(mix(nw.xyz,ne.xyz,f.x),mix(sw.xyz,se.xyz,f.x),f.y);
+  float reach=bilinear(floor(corners),f),open=bilinear(fract(corners),f);
   // Waves of the wind here and swell from far away arrive as one surf.
   // Wind waves continue past the last surveyed cell. Release the
   // shelter of the coast and its measured breakers together. Keep the
   // measured travel time until the last crest has no amplitude.
   float measured=smoothstep(0.,.04,rim);
-  float tall=swayed(at)*length(vec2(surf.y*min(1.,.18+sqrt(c.w/9000.)),roller*open));
-  return Shore(c.x,c.yz*measured,mix(${openWater}.,c.w,measured),tall*measured);
+  float tall=sway*length(vec2(surf.y*min(1.,.18+sqrt(reach/9000.)),roller*open));
+  return Shore(c.x,c.yz*measured,mix(${openWater}.,reach,measured),tall*measured);
 }
 // Length of the longest wave this wind has raised over this fetch
 // (JONSWAP, Hasselmann et al. 1973).
@@ -282,13 +286,15 @@ void main(){
   if(outOfView(plane,r))return;
   float y=0.;
   vec2 curl=vec2(0.);
-  float far=smoothstep(60.,420.,r),sway=swayed(plane);
+  float mineral=0.;
+  for(int i=0;i<${lakeCount};i++)mineral=max(mineral,inLake(plane+shoreOrigin,i));
+  float far=smoothstep(60.,420.,r),sway=swayed(plane,mineral);
   vec2 set=groups(plane);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    if(fade>0.){
+    if(fade>0.&&w.z!=0.){
       w.z*=sway*grouped(set,i,far);
       float angle=crestPhase(w,plane);
       y+=fade*w.z*sin(angle);
@@ -298,7 +304,7 @@ void main(){
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
   float longAway=away+(1.-away)*clearOfHull();
-  Shore s=shoreAt(plane);
+  Shore s=shoreAt(plane,sway);
   float depth=shoreDepth(plane);
   float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
@@ -348,15 +354,17 @@ uniform vec2 gustOrigin;
 uniform vec4 body;         // slope variance of the three patches, relative index into the liquid
 uniform float rain;
 uniform sampler2D pattern;
-float swell(vec2 p,out vec2 slope,out float crowd,out float before){
+float swell(vec2 p,float sway,out vec2 slope,out float crowd,out float before){
   float height=0.;slope=vec2(0.);crowd=0.;before=0.;
-  float far=smoothstep(60.,420.,length(p)),sway=swayed(p);
+  float far=smoothstep(60.,420.,length(p));
   vec2 set=groups(p);
   for(int i=0;i<${swellCount};i++){
     vec4 w=swells[i];
-    w.z*=sway*grouped(set,i,far);
+    if(w.z==0.)continue;
     float angle=crestPhase(w,p),k=length(w.xy);
     float footprint=fwidth(angle),fade=exp(-.35*footprint*footprint);
+    if(fade==0.)continue;
+    w.z*=sway*grouped(set,i,far);
     float y=w.z*sin(angle)*fade;
     height+=y;slope+=w.z*cos(angle)*w.xy*fade;crowd+=y*k;
     // The same place 1.8 seconds ago: foam stays when its crest moves on.
@@ -411,6 +419,15 @@ void main(){
   float dist=max(length(toEye),.001);
   vec3 v=toEye/dist;
   vec2 p=location.xz,chart=p+shoreOrigin;
+  float still=shoreDepth(p);
+  // Depth seeding needs only the opaque shelf interior. Above 1.5 m of
+  // still water there are no shoreline lumps. Above .06 m of actual water
+  // the last-centimetre dither cannot expose ground even without foam or ice.
+  if(interiorDepth>0.){
+    if(!(still>1.75&&still+location.y>.25))discard;
+    gl_FragColor=vec4(0.);
+    return;
+  }
   float t=seaState.x,wind=seaState.z;
   // What the water here takes from light and sends back. The sea keeps its own.
   vec3 takes=absorbs,sends=scatters,floor_=bed;
@@ -431,16 +448,8 @@ void main(){
   // Trilinear filtering with four taps along the longer side of the pixel.
   pixel=max(.6*min(length(px),length(py)),pixel*.3);
 
-  Shore s=shoreAt(p);
-  float still=shoreDepth(p),across=px.x*py.y-px.y*py.x;
-  // The depth pass draws only the opaque interior. Above 1.5 m of still
-  // water there are no shoreline lumps. Over .06 m of actual water the
-  // last-centimetre dither cannot expose ground even without foam or ice.
-  if(interiorDepth>0.){
-    if(!(still>1.75&&still+location.y>.25))discard;
-    gl_FragColor=vec4(0.);
-    return;
-  }
+  float sway=swayed(p,mineral),across=px.x*py.y-px.y*py.x;
+  Shore s=shoreAt(p,sway);
   vec2 fall_=vec2(dFdx(still),dFdy(still));
   // How steeply the ground goes down here, metres per metre.
   float slant=clamp(length(vec2(fall_.x*py.y-fall_.y*px.y,fall_.y*px.x-fall_.x*py.x))/max(1e-9,abs(across)),.004,1.);
@@ -473,7 +482,7 @@ void main(){
   float ruffle=rough_*(1.-.72*film*(1.-puff))*(1.+1.5*puff);
 
   vec2 slope;float crowd,before;
-  float level=swell(p,slope,crowd,before);
+  float level=swell(p,sway,slope,crowd,before);
   float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
   vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
   if(pixel<40.)w0=patchwork(long_Texture,long_Sampler,0,${patches[0].metres}.,p,px,py,seaFilter(axes,${patches[0].metres}.))*vec4(a0,a0,a0,1.);

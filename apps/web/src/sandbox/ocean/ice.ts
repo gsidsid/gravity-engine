@@ -35,7 +35,9 @@ vec2 torn(vec2 p){
 }
 // Wind and currents tear the edge of the pack into tongues and lone fields.
 float density(vec2 p){
-  float x=iced(p),far=value(p*.00031+vec2(value(p*.00083),value(p*.00083+31.))*1.4)-.5;
+  float x=iced(p);
+  if(x>=1.||x<=0.)return x;
+  float far=value(p*.00031+vec2(value(p*.00083),value(p*.00083+31.))*1.4)-.5;
   return saturate(x+(1.5*far+.5*(value(p*.0031)-.5))*(1.-x)*4.*x);
 }
 // The large plates. Close pack is pressed at some borders and open at others.
@@ -59,10 +61,13 @@ float pressed(vec2 p,Floe o,float dense){
 // 2 and more are the broken pieces that crowd a lead.
 vec2 iceAt(vec2 p,Floe plate,float dense){
   vec2 a=vec2(plate.depth-plate.gap,plate.id);
+  bool split=a.y>mix(.42,.93,smoothstep(.75,.97,dense));
+  // Intact plates need neither a finer fracture nor the brash in a lead.
+  if(!split&&(a.x>=0.||dense<=.08))return a;
   vec2 bent=torn(p);
   float gap=mix(16.,.35,sqrt(dense));
   // Some plates are whole, others have broken up into pieces of any size.
-  if(a.y>mix(.42,.93,smoothstep(.75,.97,dense))){
+  if(split){
     Floe b=floeAt(bent,a.y>.75?27.:58.,0.);
     float e=b.depth-(a.y>.75?gap*.7:gap),k=max(.01,(a.y>.75?16.:34.)*worn_),m=max(k-abs(a.x-e),0.);
     a=vec2(min(a.x,e)-.25*m*m/k,b.id);
@@ -129,8 +134,12 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
   worn_=.42*(1.-smoothstep(.35,.9,dense));
   Floe plate=plateAt(chart,dense);
   float force=pressed(chart,plate,dense);
+  // Derive the rim slope while both sides of the ridge are still active.
+  // Otherwise a neighbouring pixel that hit a slab may have returned.
+  vec2 at=chart+v.xz*board/up,floe=iceAt(at,plate,dense);
+  vec2 ax=dFdx(at),ay=dFdy(at),inward=vec2(ay.y*dFdx(floe.x)-ax.y*dFdy(floe.x),ax.x*dFdy(floe.x)-ay.x*dFdx(floe.x))/max(1e-9,abs(ax.x*ay.y-ax.y*ay.x))*sign(ax.x*ay.y-ax.y*ay.x);
+  inward/=max(1.,length(inward));
   // Ridges first: slabs stand up to two metres above the ice beside them.
-  vec2 at=chart+v.xz*board/up;
   if(force>.02&&pixel<2.5){
     float d=plate.depth,along=dot(v.xz,plate.inward)/up,top=min(1.9*force+.1,2.);
     if(d<9.+top*abs(along)){
@@ -167,10 +176,7 @@ Pack seeIce(vec2 chart,vec3 v,vec3 toSun,vec2 down,float pixel){
       }
     }
   }
-  vec2 floe=iceAt(at,plate,dense),foot=iceAt(chart,plate,dense);
-  // How the depth grows on the surface, from the pixels beside this one.
-  vec2 ax=dFdx(at),ay=dFdy(at),inward=vec2(ay.y*dFdx(floe.x)-ax.y*dFdy(floe.x),ax.x*dFdy(floe.x)-ay.x*dFdx(floe.x))/max(1e-9,abs(ax.x*ay.y-ax.y*ay.x))*sign(ax.x*ay.y-ax.y*ay.x);
-  inward/=max(1.,length(inward));
+  vec2 foot=iceAt(chart,plate,dense);
   float soft=max(.02,.7*pixel),on=smoothstep(-soft,soft,floe.x),wall=smoothstep(-soft,soft,foot.x)*(1.-on);
   o.under=saturate(1.+foot.x/min(1.2*ice.w+.2,1.2));
   bool small=floe.y>1.5;

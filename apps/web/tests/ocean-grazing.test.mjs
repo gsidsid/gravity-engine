@@ -52,7 +52,7 @@ if (process.argv.includes('--gpu'))
           layout(location=0) out vec4 result;
           void main(){
             vec2 slope;float crowd,before;
-            float h=swell(at,slope,crowd,before);
+            float h=swell(at,swayed(at,0.),slope,crowd,before);
             result=vec4(h,slope,location.y);
           }`
         const fx = await fragment({
