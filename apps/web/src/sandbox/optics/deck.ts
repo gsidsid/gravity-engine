@@ -3,8 +3,6 @@ import type { Effect } from '@babylonjs/core/Materials/effect'
 
 export const liftUniforms = [
   'inverseProjection',
-  'packedFlow',
-  'phaseShift',
   'cameraToLift',
   'eye',
   'jets',
@@ -28,8 +26,7 @@ export const liftUniforms = [
   'warning',
 ]
 
-// In deferred light the camera post-process chain is bypassed. Feed the
-// same moving room into the depth-aware atmosphere before reconstruction.
+// Integrate the moving room into the atmosphere before reconstruction.
 type Deck = { active: () => boolean; apply: (effect: Effect) => void }
 const receivers = new WeakMap<Scene, Deck>()
 export function registerDeck(scene: Scene, deck: Deck) {

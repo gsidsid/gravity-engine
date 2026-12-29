@@ -27,7 +27,6 @@ import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from '
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
-import { ApronVisibility } from '../view/apronLight'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { halls, storage } from './layout'
@@ -323,7 +322,7 @@ export class PortFinish extends MaterialPluginBase {
       this.surfaces = substances(scene)
       material.disableLighting = true
       material.fogEnabled = false
-    } else new ApronVisibility(material)
+    }
     let style = 0
     if (field.site) {
       const { code, name, extent, wash, deck, roof } = field.site

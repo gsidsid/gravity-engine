@@ -37,7 +37,7 @@ import {createWreckage} from '../particles/wreckage'
 import {airColumn} from '../particles/airflow'
 import {lay,paved} from '../particles/ground'
 import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
-import {sceneVisibility} from './lensLight'
+import {sceneVisibility} from './visibility'
 import {Pipeline} from '../light/pipeline'
 import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
 import {fogOf,sightWithout,withoutDust} from '../light/dust'
@@ -188,7 +188,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
  const surfaces=createSurface(scene,camera,fault)
  lumen.frame.ship=vessel.root
- const releaseVisibility=sceneVisibility(scene,camera,true)
+ const releaseVisibility=sceneVisibility(scene,camera)
  const radiance=createRadiance(scene,port.root)
  const sunlight=V.Zero()
  let terrain:ReturnType<typeof createTerrain>|undefined,capsule:ReturnType<typeof createCapsule>|undefined

@@ -134,7 +134,6 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
   const origin = new Vector3(),
     place = new Vector3(),
     air = new Vector2(),
-    phase = new Vector4(),
     stir = new Vector4()
   let last = NaN,
     lastX = NaN,
@@ -169,20 +168,6 @@ export function createSpindrift(scene: Scene, root: TransformNode, water: Shader
           .setVector3('origin', origin.set(x - wake.originX, time - wake.start, z - wake.originZ))
           .setVector2('air', air.set(wake.airX, wake.airZ))
           .setVector3('sun', sun)
-      if (wake.active) {
-        const u = x - wake.east + wake.slideX
-        const v = z - wake.south + wake.slideZ
-        const t = time - wake.start
-        water.setVector4(
-          'washPhase',
-          phase.set(
-            (u / span) % 2,
-            (v / span) % 2,
-            (u * 1.21 + v * 0.87 - 3.82 * t) % (Math.PI * 2),
-            (v * 1.65 - u * 0.57 - 4.14 * t) % (Math.PI * 2),
-          ),
-        )
-      }
       water.setVector4('stir', stir.set(...(wake.stir as [number, number, number, number])))
       water.setVector3('washOrigin', place.set(x - wake.east, z - wake.south, 1 / span))
       return wake.active ? 1 : 0
