@@ -130,7 +130,10 @@ const fixture = {
           '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
-        code=replace(code,'  scene.render()',`
+        // Keep the production camera-update argument. Replaying without it
+        // would apply inertia twice and move the view after the land probe.
+        const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
+        code=replace(code,'  '+draw,`
           // The after-render builder can already have adopted a new survey
           // by the time the canvas is read. Record heights submitted now.
           globalThis.__probeLand?.({
@@ -140,13 +143,13 @@ const fixture = {
             active:planetScene?.auditActive, survey:planetScene?.auditSurvey,
             sampleLand:(x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)]
           })
-          scene.render()
+          ${draw}
         `)
         // The previous hook ran before the ready latch, omitting the
         // first exposed frame. Include overlays and the release turn.
         const marker='  // Populate the flight deck'
         if(code.includes(marker))code=replace(code,marker,sceneHook+'\n'+marker)
-        else code=replace(code,'          scene.render()','          scene.render()'+sceneHook)
+        else code=replace(code,'          '+draw,'          '+draw+sceneHook)
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
