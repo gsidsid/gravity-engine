@@ -21,9 +21,9 @@ const shape:Landing[]=[
   [.709,.891,.815,.757,.786,.017],
   [front[0],.902,.818,front[2],front[1],.008],
   [1.468,.918,.825,.678,.773,.004],
-  [1.705,.912,.81,.642,.736,.006],
-  [1.892,.884,.773,.596,.682,.009],
-  [frontZ,.838,.721,.537,.658,.012],
+  [1.705,.912,.793,.642,.758,.006],
+  [1.892,.884,.744,.596,.719,.009],
+  [frontZ,.838,.691,.537,.679,.012],
 ]
 
 export const lerp=(a:number,c:number,t:number)=>a+(c-a)*t
@@ -49,9 +49,10 @@ export function atZ(z:number):Landing{
   return r
 }
 
-// Form a taut door between fixed axle returns. The upper bevel catches
-// a short strip of sky. A broad shadow travels across the pressed waist.
-// Both ends of the panel land on the same sill along its full length.
+// The central stamp has two level returns. Neither follows the crown
+// of the wheel arches. Feather only the last span of the tool into
+// the original upper wing and wheel flange.
+export const fluteLand=(z:number)=>ease((z+1.034)/.334)*ease((.994-z)/.236)
 export const tangent=(p:Landing)=>p[2]-.047
 export function sectionX(p:Landing,y:number){
   const t=(y-spring)/(tangent(p)-spring),u=1-t
@@ -115,6 +116,23 @@ export const shoulderCuts=(b:Car)=>b.fine?[.132,.265,.42,.619,.823,1]:
 
 export function sideRow(b:Car,p:Landing,q:number,lo:number){
   const f=b.fine?[0,.18,.327,.494,.659,.814,.928,1]:b.mid?[0,.357,.59,.839,1]:[0,.525,1]
+  // A nearly vertical lower door turns out to a tight ridge before
+  // the thumb recess. The narrow upward-facing land reflects the sky,
+  // then blends back under the lock. Measure from the road, not the
+  // window sill, so the highlight stays straight across the door gap.
+  const form=b.fine?
+    [[spring,.812],[.394,.815],[.539,.856],[.589,.884],[.601,.888],[.619,.878],[.677,.875]]:
+    b.mid?[[spring,.812],[.531,.853],[.6,.888],[.629,.876]]:[[spring,.812],[.599,.888]]
+  const weight=fluteLand(p[0])
+  const skin=f.map((t,i)=>{
+    const y=lerp(lo,tangent(p),t)
+    const x=footing(p,y,q)
+    if(!weight||i>=form.length)return x
+    const [datum,land]=form[i]
+    x[0]=lerp(x[0],q*(land+.47*(p[1]-.89)),weight)
+    x[1]=lerp(x[1],datum,weight)
+    return x
+  })
   const c=shoulderCuts(b)
-  return [...f.map(t=>footing(p,lerp(lo,tangent(p),t),q)),...c.map(u=>rolled(p,q,u))]
+  return [...skin,...c.map(u=>rolled(p,q,u))]
 }

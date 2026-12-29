@@ -26,10 +26,13 @@ function cap(b:Car,q:number,s:number,edge:V[]){
       return [q*(j===1?.405:.436),height,s*d] as V
     }
     const t=roll[j-tangent-1]
-    const d=front?2.13+.048*(1-(1-t)**2)+.002*t:
-      2.129+.072*ease(t/.228)-.036*t*t
-    const h=front?.638+.02*(1-(1-t)**2.35)+.0016*t*(1-t):
-      .756+.139*(1-(1-t)**2.83)+.007*Math.sin(Math.PI*t)**2
+    // On the nose the lid sits just above the headlamp frame.
+    // At the tail the face is a near-vertical land with a kicked lip.
+    // The fender should never inflate into a round tube at either end.
+    const h=front?.638+.041*(1-(1-t)**2):
+      .756+.124*ease(t/.673)+.013*ease((t-.618)/.291)
+    const d=front?2.13+.061*ease(t/.79)-.009*t**4:
+      2.129+.037*ease(t/.25)+.008*t+.023*ease((t-.394)/.261)-.011*ease((t-.766)/.234)
     return [q*lerp(.436,.415,t),h,s*d] as V
   })
   const rings:V[][]=[]
@@ -42,7 +45,13 @@ function cap(b:Car,q:number,s:number,edge:V[]){
     const d=front?Math.sin(angle):1-u**2.54
     const row=edge.map(([x,y,z],j):V=>{
       const [a,h,k]=corner[j]
-      if(front)return [lerp(a,x,f),lerp(h,y,f),lerp(z,k,d)]
+      if(front){
+        const w=ease((y-.415)/.196)
+        // The sensor beam and folded leading edge sit on a common
+        // transverse line until the last turn into the wing.
+        const r=lerp(f,1-(1-u)**2.18,w),v=lerp(d,1-u**2.43,w)
+        return [lerp(a,x,r),lerp(h,y,1-v),lerp(z,k,v)]
+      }
       // The terminal enters an inclined wing. Match that longitudinal
       // tangent instead of drawing the transverse arc to a hard stop.
       // Rise with depth, keeping the long fold behind the lens level.
@@ -55,7 +64,13 @@ function cap(b:Car,q:number,s:number,edge:V[]){
   }
   for(const u of (b.fine&&front?[.5,0]:[0]))rings.unshift(corner.map(([x,y,z]):V=>[u*x,y,z]))
   press(b,black,rings,q*s,0,2)
-  press(b,b.ink,rings,q*s,2)
+  if(front)press(b,b.ink,rings,q*s,2)
+  else{
+    // Split the normal at the folded hem. All strips share positions.
+    const lip=tangent+(b.fine?4:b.mid?3:2)
+    press(b,b.ink,rings,q*s,2,lip)
+    press(b,b.ink,rings,q*s,lip)
+  }
   const low=rings.map(v=>v[0])
   for(let i=1;i<low.length;i++)b.t.face([[0,.147,edge[0][2]],low[i-1],low[i]],black,[0,-1,0])
   return rings.slice(b.fine&&front?2:1).reverse().map(row=>row.at(-1)!)
@@ -77,16 +92,16 @@ export function lid(b:Car,q:number,s:number,edge:V[]){
   const sections=path.map(([w,y,z])=>{
     const x=q*w,p=(u:number,v:number):V=>[q*u,y+v,z]
     const t=(z-z0)/(tip.at(-1)![2]-z0)
-    const f=ease(t/.357)*(1-ease((t-.663)/.337))
-    const h=.023*f
+    const f=ease(t/.248)*(1-ease((t-.644)/.298))
+    const h=.012*f
     const row=[p(0,h),p(.122,h)]
-    if(!b.mid)return [...row,p(.665*x,-.003*f),p(.823*x,.013*f),p(x,0)]
+    if(!b.mid)return [...row,p(.665*x,-.003*f),p(.823*x,.009*f),p(x,0)]
     if(b.fine)row.push(p(.45*x,h*.91),p(.56*x,h*.715))
     else row.push(p(.521*x,h*.738))
     row.push(p(.661*x,-.003*f),p(.714*x,-.002*f))
-    if(b.fine)row.push(p(.752*x,.003*f),p(.793*x,.011*f))
-    row.push(p(.823*x,.013*f))
-    if(b.fine)row.push(p(.868*x,.01*f),p(x-.036,.002*f))
+    if(b.fine)row.push(p(.752*x,.003*f),p(.793*x,.004*f))
+    row.push(p(.823*x,.009*f))
+    if(b.fine)row.push(p(.868*x,.008*f),p(x-.036,.002*f))
     row.push(p(x-.017,0),p(x-.012,-.0036),p(x-.008,-.0021),p(x,0))
     return row
   })
