@@ -19,6 +19,7 @@ import { coverSamples } from './flight-cover.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
+import { exposure } from './flight-exposure.mjs'
 import { compareDepth, depthSummary } from './flight-depth.mjs'
 import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
@@ -94,7 +95,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
-function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
+function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,profileTimer,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait,exposure}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0,zoomLeg
   if(track){
@@ -292,6 +293,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     }
     if(profileTimer&&!telemetry.diagnostic)frameTimer=profileTimer(engine,telemetry.diagnostic={})
     const r={}
+    if(pixels&&f.sample.setup.mission!=='rings')r.planet=f.lens.center.asArray()
     if(align)Object.assign(r,{jitter:[...lumen.jitter],phase:lumen.count%32,film:lumen.filmSubmissions,animation:f.animated})
     frameTimer?.end(r)
     if(bank&&at>=0){
@@ -468,6 +470,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     }
     const rank=(r.blacks??0)*30+(r.hard??0)*150+(r.changed??0)*30+Math.min(80,r.rise??0)+(reasons.length?4:0)
     const snap={frame:r.frame,mean:r.mean,gray}
+    if(pixels)snap.r=r
     if(depth){
       const begin=performance.now()
       snap.depth=heights
@@ -484,6 +487,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
       }
       r.depth={...evidence,ms:performance.now()-begin+readMs}
     }
+    if(pixels&&(r.blacks||last?.r.flash))exposure(prev,prev2,snap,W,H)
     if(reasons.length)faults.push({frame:r.frame,at,reasons,rank})
     if(pixels&&prev){
       for(const a of stills)if(a.frame===r.frame-1)a.after=image.toDataURL('image/jpeg',.96)
@@ -541,7 +545,7 @@ async function flight(site,n){
     const hooks=(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
-      (pixels?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
+      (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')()':'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'+(cpu?'\n//# sourceURL=flight-recorder.js\n':'')})

@@ -7,6 +7,7 @@ import { dirname, join, sep } from 'node:path'
 import { isDeepStrictEqual as same, parseArgs } from 'node:util'
 import sharp from 'sharp'
 import { analyse } from './flight-paths.mjs'
+import { describeAlert } from './flight-exposure.mjs'
 import { measurement } from './frame-suite.mjs'
 import { imageDifference } from './renderer-webgpu.mjs'
 
@@ -130,6 +131,29 @@ function temporal(frames, previous) {
   if (flags.length) return { at: frames[0].at, candidate, repeat, flags }
 }
 
+// An event observed at the same waypoint is not necessarily a repeat.
+// Require the same poses and sampling phases through the entire event.
+function occurrences(records) {
+  const all = new Map()
+  for (const { role, result } of records) for (const event of result.alerts) {
+    const key = event.kind + event.at
+    if (!all.has(key)) all.set(key, { at: event.at, kind: event.kind, observed: {} })
+    all.get(key).observed[role] = event
+  }
+  for (const event of all.values()) {
+    const offsets = event.kind === 'one-frame flash' ? [-1, 0, 1] : [-1, 0]
+    event.matched = offsets.every(offset => {
+      const frames = records.map(r => r.frames[event.at + offset])
+      return frames.every(f => f?.jitter?.length === 2) && !poseError(frames)
+    })
+    const { candidate, baseline, repeat } = event.observed
+    event.pattern = !event.matched ? 'unverified alignment' : !candidate ? 'controls only' :
+      !baseline && !repeat ? (records.length === 3 ? 'candidate only' : 'candidate only, single control') :
+      baseline && repeat ? 'all runs' : 'candidate and one control'
+  }
+  return Array.from(all.values()).sort((a, b) => a.at - b.at)
+}
+
 async function inspect(runs, id, output, row) {
   const inputs = runs.map(r => r.report.results[id])
   const [base] = inputs
@@ -154,6 +178,7 @@ async function inspect(runs, id, output, row) {
     if (!same(r.jitter, first.jitter)) row.notes.push(r.role + ' changed starting jitter')
     if (r.result.adapter === 'software') row.notes.push(r.role + ' software rendering')
   }
+  row.alerts = occurrences(records)
   row.expected = first.plates.size
   row.waypoints = first.frames.length
   let previous, previousPlate
@@ -209,6 +234,8 @@ Tile coordinates start at the top left. A repeat samples natural variation. Exce
 two controls on each channel of each pixel. Bright differences can saturate in the amplified picture.</p>
 <p>Each waypoint has a preview check. Full-size images sample only selected waypoints.
 Steps compare signed errors at adjacent captures and can include motion. No row proves perceptual equivalence.</p>
+<p>Alert context preserves every warning. Local rebound measures how much of the mean excursion reverses at the
+same pixels. Depth changes can expose sky, cloud or foreground. Repetition alone cannot rule out a defect.</p>
 <p>Review above these limits in RGB code values or channel fraction <code>${JSON.stringify(limits)}</code>.
 Preview thresholds <code>${JSON.stringify(preview)}</code>. See comparison.json for full metrics and recorder faults.</p>`]
   for (const row of rows) {
@@ -218,6 +245,8 @@ Preview thresholds <code>${JSON.stringify(preview)}</code>. See comparison.json 
       if (s.flashes?.length) notes.push(role + ' flash at ' + s.flashes.join(', '))
       if (s.warnings?.length) notes.push(role + ' ' + s.warnings.join(', '))
     }
+    for (const { pattern, observed } of row.alerts ?? [])
+      for (const [role, event] of Object.entries(observed)) notes.push(pattern + ' · ' + role + ' · ' + describeAlert(event))
     parts.push(`<hr><details><summary><b>${escape(row.id)} · ${row.status}</b> · ${row.plates.length}/${row.expected ?? '–'} images ·
 ${row.excluded.length} exclusions · ${row.changes.length} preview changes</summary><p>${notes.map(escape).join('<br>')}</p>`)
     for (const { at, action, level, distance, flags, metrics, images } of row.plates) {
@@ -273,6 +302,7 @@ if (import.meta.main) {
       if (s.errors?.length || s.flashes?.length) console.log(' ', role, s.errors, 'flashes at', s.flashes)
     }
     if (r.excluded.length) console.log(' ', r.excluded.length, 'excluded, first', r.excluded[0])
+    for (const a of r.alerts ?? []) console.log(' ', a.kind, a.at, a.pattern)
   }
   if (rows.some(r => r.status !== 'within-limits')) process.exitCode = 1
 }

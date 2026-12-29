@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { describeAlert, exposure, visualAlerts } from '../scripts/flight-exposure.mjs'
+import { analyse } from '../scripts/flight-paths.mjs'
+
+const w = 64, h = 40
+const view = Array.from({ length: 16 }, (_, i) => Number(i % 5 === 0))
+const projection = view.with(0, 2).with(5, 2).with(11, -1)
+function picture(mean, z = 0) {
+  return { r: { planet: [0, 0, -1.2], view, projection, mean },
+    gray: new Uint8Array(w * h).fill(mean), depth: new Float32Array(w * h).fill(z) }
+}
+
+test('every black tile survives the top-five jump limit, with depth and actual limb crossing required', () => {
+  const before = picture(170), now = picture(0)
+  Object.assign(now.r, analyse(before.gray, now.gray, w, h))
+  const blocks = now.r.blacks, count = blocks * 64
+  assert(blocks > 5 && now.r.blackTiles.length === blocks)
+  exposure(before, null, now, w, h)
+  assert.equal(now.r.blackExposure.space, 0, 'Darkness at an unchanged pose is not evidence of space')
+  now.r.planet = [20, 0, -5]
+  exposure(before, null, now, w, h)
+  assert.equal(now.r.blackExposure.space, count)
+  now.depth[8 * w + 8] = -3
+  now.depth[8 * w + 9] = 10
+  exposure(before, null, now, w, h)
+  assert.deepEqual(now.r.blackExposure, { space: count - 2, ship: 1, surface: 1, otherSky: 0, unknown: 0 })
+  delete now.depth
+  exposure(before, null, now, w, h)
+  assert.equal(now.r.blackExposure.unknown, count)
+  assert.equal(now.r.blacks, blocks)
+})
+
+test('a flash supported by foreground, cloud, surface or missing depth keeps its raw event', () => {
+  const prior = picture(100, 50), middle = picture(138), next = picture(100, 50)
+  middle.r.flash = true
+  function pulse() {
+    exposure(middle, prior, next, w, h)
+    assert(middle.r.flash)
+    return middle.r.flashExposure.pulse
+  }
+  assert.equal(pulse().skyEdge, 1)
+  middle.surface = prior.depth
+  assert.equal(pulse().cloudEdge, 1)
+  middle.depth.fill(-1)
+  assert.equal(pulse().shipEdge, 1)
+  middle.depth.fill(50)
+  assert.equal(pulse().surface, 1)
+  assert.equal(middle.r.flashExposure.rebound, 1)
+  delete middle.depth
+  assert.equal(pulse().unknown, 1)
+})
+
+test('an edge moving monotonically across the image can change the mean without a local brightness reversal', () => {
+  const prior = picture(100), middle = picture(120), next = picture(100)
+  prior.gray.fill(140, 0, w * h / 2)
+  prior.gray.fill(60, w * h / 2)
+  next.gray.fill(60, 0, w * h / 2)
+  next.gray.fill(140, w * h / 2)
+  middle.r.flash = true
+  exposure(middle, prior, next, w, h)
+  assert.equal(middle.r.flashExposure.rebound, 0)
+  assert.equal(middle.r.flashExposure.pulse.sky, 1)
+})
+
+test('a nearby return supplies context, never a pose match or a cleared alert', () => {
+  const frames = [95, 110, 140, 155, 110.3].map((distance, at) => ({
+    at, distance, fov: .7, view, eye: [0, distance, 0], t: 0, controller: 'chase',
+    zoomLeg: at < 3 ? 1 : 2, mean: at === 1 ? 109 : 100, detail: 2, flash: at === 1,
+  }))
+  const [event] = visualAlerts(frames)
+  assert.equal(event.revisit.at, 4)
+  assert.equal(event.kind, 'one-frame flash')
+  assert.match(describeAlert(event), /return at 4/)
+  frames[4].t++
+  assert.equal(visualAlerts(frames)[0].revisit, undefined)
+})

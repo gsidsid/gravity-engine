@@ -11,6 +11,7 @@ import { join, relative } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { frameCases, uiCoverage } from './frame-cases.mjs'
 import { cameraProof } from './flight-camera.mjs'
+import { describeAlert, visualAlerts } from './flight-exposure.mjs'
 import { pathGrid } from '../src/sandbox/light/pathGrid.ts'
 import { routeRate, zoomEvidence, zoomPlan } from './renderer-webgpu.mjs'
 
@@ -124,6 +125,7 @@ export function measurement(job, data, visual = false) {
       assert(data.results.length === 1 && data.duration === job.ms, 'Wrong live sample')
       live(job, r, row, visual)
     } else motion(job, r, row, visual)
+    if (visual && (!isLive || job.cameras)) row.alerts = visualAlerts(isLive ? r.camera.frames : r.frames)
     if (!visual) assert(positive(row.cadence.fps), 'Missing cadence')
     if (Object.keys(row.sizes ?? {}).some(size => size !== job.width + 'x' + job.height))
       row.warnings.push('scaled internal resolution')
@@ -190,6 +192,7 @@ function print(row) {
     adapter, gpu?.vendor, gpu?.architecture, gpu?.description,
     comparison && (comparison.excluded ?? comparison.fpsPercent.toFixed(1) + '% vs baseline'),
     ...row.warnings, ...row.errors].filter(Boolean).join(' | '))
+  for (const alert of row.alerts ?? []) console.log(' ', describeAlert(alert))
 }
 
 export async function runSuite(options, invoke = execute) {

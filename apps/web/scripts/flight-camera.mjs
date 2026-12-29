@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { analyse } from './flight-paths.mjs'
 import { flightCapture } from './flight-capture.mjs'
+import { exposure } from './flight-exposure.mjs'
 import { readCanvas } from './renderer-webgpu.mjs'
 
 export const cameraPlan = { rate: 20, legs: [
@@ -21,24 +22,27 @@ export const cameraPlan = { rate: 20, legs: [
 
 // Serialized into the fixture page after loading. Use both readbacks from
 // one command stream, retaining preview evidence even between full plates.
-function install(plan, capture, plate, score) {
+function install(plan, capture, plate, score, exposure) {
   const state = window.__cameraReplay = { ready: false }
   const frames = [], plates = [], faults = [], encodes = []
   const movie = state.movie = { params: plan, frames, plates, faults }
-  let probe, previous, controller, leg = -1, step
+  let probe, previous, older, controller, leg = -1, step
   const fail = error => { state.error = String(error); window.__holdFlight = true }
-  function accept({ r }, pixels) {
+  function accept({ r }, pixels, depth) {
     const gray = new Uint8Array(256 * 144)
     for (let i = 0, p = 0; i < gray.length; i++, p += 4)
       gray[i] = (54 * pixels[p] + 183 * pixels[p + 1] + 19 * pixels[p + 2]) >> 8
-    Object.assign(r, score(previous ?? gray, gray, 256, 144))
+    Object.assign(r, score(previous?.gray ?? gray, gray, 256, 144))
     const last = frames[r.at - 1], prior = frames[r.at - 2]
     if (r.blacks) faults.push({ at: r.at, reasons: ['black block'] })
     if (prior && r.hard > .01 && Math.abs(r.mean - prior.mean) < 2 && Math.abs(r.mean - last.mean) > 6) {
       last.flash = true
       faults.push({ at: last.at, reasons: ['one-frame flash'] })
     }
-    previous = gray
+    const snapshot = { r, gray, depth }
+    if (r.blacks || last?.flash) exposure(previous, older, snapshot, 256, 144)
+    older = previous
+    previous = snapshot
   }
   state.advance = () => {
     state.ready = false
@@ -70,6 +74,7 @@ function install(plan, capture, plate, score) {
     const r = { at, frame: at, ms: performance.now(), t, sim: d.time, alt: f.elev, eye, view, projection,
       fov, sun, level, distance, band, film, jitter, controller, zoomTarget: f.zoomTarget, zoomLeg: leg,
       outputWidth: d.output[0], output: d.output[1], width: d.render[0], internalHeight: d.render[1] }
+    if (d.mission !== 'rings') r.planet = f.lens.center.asArray()
     frames.push(r)
     if (action.plates.includes(++step)) {
       const shot = { at, frame: at }
@@ -77,7 +82,8 @@ function install(plan, capture, plate, score) {
       encodes.push(plate(engine).then(({ png }) => { shot.png = png }).catch(fail))
     }
     probe ??= capture(engine, 256, 144, accept, fail, 1)
-    probe.enqueue({ r })
+    // Same diagnostic dispatch, buffer and fence as the luma preview.
+    probe.enqueue({ r }, f.lumen.targets?.image?.[f.lumen.count & 1])
     if (step < action.frames) return
     window.__holdFlight = true
     if (leg + 1 < plan.legs.length) state.ready = true
@@ -100,7 +106,7 @@ export async function cameraFilm(page, out, key) {
     await page.waitForFunction(() => document.querySelector('main').dataset.view === 'flight')
   }
   await page.keyboard.press('Digit1')
-  await page.evaluate('(' + install + ')(' + [JSON.stringify(cameraPlan), flightCapture, readCanvas, analyse].join(',') + ')')
+  await page.evaluate('(' + install + ')(' + [JSON.stringify(cameraPlan), flightCapture, readCanvas, analyse, exposure].join(',') + ')')
   await wait()
   const { width, height } = page.viewportSize()
   let down = false

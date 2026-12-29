@@ -92,6 +92,7 @@ test('a failed capture stays failed with diagnostic pictures and between-plate f
   const { rows: [row] } = await compare(options)
   assert.equal(row.status, 'failed')
   assert.deepEqual(row.sources.candidate.flashes, [1])
+  assert.equal(row.alerts[0].pattern, 'unverified alignment')
   assert.deepEqual(row.changes.map(c => c.at), [1, 2])
   assert.equal(row.plates.length, 2)
 })
@@ -126,4 +127,16 @@ test('unchanged filenames cannot hide a substituted full-resolution image', asyn
   const { rows: [row] } = await compare(options)
   assert.equal(row.status, 'incomparable')
   assert.match(row.excluded[0].error, /preview/)
+})
+
+test('aligned controls distinguish recurring alerts from newly flagged ones without clearing either', async t => {
+  const options = await fixture(t, ({ role, data, row }) => {
+    for (const f of data.frames) f.jitter = [.125, -.25]
+    data.frames[1].flash = true
+    if (role === 'candidate') data.frames[2].blacks = 2
+    row.status = 'failed'
+  })
+  const { rows: [row] } = await compare(options)
+  assert.equal(row.status, 'failed')
+  assert.deepEqual(row.alerts.map(a => a.pattern), ['all runs', 'candidate only'])
 })

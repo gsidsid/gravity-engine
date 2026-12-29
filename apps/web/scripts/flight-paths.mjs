@@ -83,6 +83,7 @@ export function analyse(previous,current,width,height,before,now){
   }
   const result={mean:sum/total,detail:energy/(total*128),blacks,hard:hard/total,
     changed:high/total,worst,peak,jumps:jumps.sort((a,b)=>b.best-a.best).slice(0,5)}
+  if(blacks)result.blackTiles=jumps.filter(j=>j.gone).map(({x,y})=>[x,y])
   // Keep the original score. On a possible jump, test a second hypothesis
   // using the measured camera and a plane through the surveyed ground.
   // No correspondence can excuse a black block or a whole-frame flash.

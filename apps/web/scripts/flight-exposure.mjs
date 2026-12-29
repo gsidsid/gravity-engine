@@ -1,0 +1,101 @@
+// Serialized beside the recorder. Only visit pixels when its existing
+// detector fires. Zero signed depth includes sky, planet and opaque cloud,
+// negative means ship, positive a visible surface. None proves identity.
+export function exposure(before, prior, now, width, height) {
+  if (!before) return
+  // lens.center is measured from the eye in planet radii. Unproject
+  // straight through each preview sample, as in compareDepth.
+  function clearance({ planet: c, view: v, projection: p }, x, y) {
+    if (!c || !v || p?.[11] !== -1) return NaN
+    const u = (2 * (x + .5) / width - 1 + p[8]) / p[0], d = (1 - 2 * (y + .5) / height + p[9]) / p[5]
+    const X = v[0] * u + v[1] * d - v[2], Y = v[4] * u + v[5] * d - v[6], Z = v[8] * u + v[9] * d - v[10]
+    const along = Math.max(0, X * c[0] + Y * c[1] + Z * c[2])
+    return c[0] ** 2 + c[1] ** 2 + c[2] ** 2 - along * along / (X * X + Y * Y + Z * Z)
+  }
+  if (now.r.blacks) {
+    const counts = { space: 0, surface: 0, ship: 0, otherSky: 0, unknown: 0 }
+    for (const [x, y] of now.r.blackTiles) for (let dy = 0; dy < 8; dy++) for (let dx = 0; dx < 8; dx++) {
+      const i = (y + dy) * width + x + dx
+      if (now.gray[i] >= 6) continue
+      const z = now.depth?.[i]
+      if (!Number.isFinite(z)) counts.unknown++
+      else if (z !== 0) counts[z < 0 ? 'ship' : 'surface']++
+      // Require an actual limb crossing, a bright predecessor and clearance
+      // of the 75 km outer shell on this 1,000 km planet. Static black sky
+      // and missing depth are never evidence of newly exposed space.
+      else if (before.gray[i] > 34 && clearance(before.r, x + dx, y + dy) <= 1 &&
+        clearance(now.r, x + dx, y + dy) > 1.075 ** 2) counts.space++
+      else counts.otherSky++
+    }
+    now.r.blackExposure = counts
+  }
+  if (!before.r.flash || !prior) return
+  // Attribute only the luma excursion in the direction of this alert.
+  // A moving edge can change the frame mean without any pixel rebounding.
+  const sign = Math.sign(before.r.mean - (prior.r.mean + now.r.mean) / 2)
+  const pulse = { shipEdge: 0, skyEdge: 0, cloudEdge: 0, ship: 0, surface: 0, sky: 0, unknown: 0 }
+  let total = 0, rebound = 0
+  for (let y = 8; y < height - 8; y++) for (let x = 8; x < width - 8; x++) {
+    const i = y * width + x
+    const left = sign * (before.gray[i] - prior.gray[i]), right = sign * (before.gray[i] - now.gray[i])
+    const weight = (left + right) / 2
+    if (!(weight > 0)) continue
+    total += weight
+    rebound += Math.max(0, Math.min(left, right))
+    const a = Math.sign(prior.depth?.[i]), b = Math.sign(before.depth?.[i]), c = Math.sign(now.depth?.[i])
+    let kind
+    if (!Number.isFinite(a + b + c)) kind = 'unknown'
+    else if (a === b && b === c) kind = b === 0 ? 'sky' : b < 0 ? 'ship' : 'surface'
+    else if (a < 0 || b < 0 || c < 0) kind = 'shipEdge'
+    else if ((!a && prior.surface?.[i] > 0) || (!b && before.surface?.[i] > 0) || (!c && now.surface?.[i] > 0)) kind = 'cloudEdge'
+    else kind = 'skyEdge'
+    pulse[kind] += weight
+  }
+  for (const key in pulse) pulse[key] /= total || 1
+  before.r.flashExposure = { sign, rebound: rebound / (total || 1), pulse }
+}
+
+// This approximate revisit describes a lens reversal within one recording.
+// Never use it to admit an image pair or dismiss an alert.
+function revisit(frames, i) {
+  const b = frames[i], direction = b.distance - frames[i - 1]?.distance
+  if (!direction || !b.controller) return
+  const other = frames.find((f, j) => f.zoomLeg !== b.zoomLeg && Math.abs(j - i) >= 3 && f.t === b.t &&
+    (f.distance - frames[j - 1]?.distance) * direction < 0 && Math.abs(f.distance / b.distance - 1) < .005 &&
+    Math.abs(f.fov - b.fov) < .001 && f.view.slice(0, 12).every((x, k) => Math.abs(x - b.view[k]) < .004) &&
+    Math.hypot(...f.eye.map((x, k) => x - b.eye[k])) < .005 * Math.hypot(...b.eye))
+  if (other) return { at: other.at, meanDelta: other.mean - b.mean, detailDelta: other.detail - b.detail }
+}
+
+export function visualAlerts(frames) {
+  const alerts = []
+  for (const [i, b] of frames.entries()) {
+    if (b.blacks) alerts.push({ at: b.at, kind: 'black block', blocks: b.blacks, darkPixels: b.blackExposure })
+    if (!b.flash) continue
+    const left = b.depth?.backward, right = frames[i + 1]?.depth?.forward
+    const aligned = [left, right].every(s => s?.overlap >= 1000 && s.overlap >= .6 * s.surface)
+    alerts.push({ at: b.at, kind: 'one-frame flash', ...b.flashExposure, revisit: revisit(frames, i),
+      mean: frames.slice(Math.max(0, i - 1), i + 2).map(f => f.mean),
+      surfaceBias: aligned ? [left.bias, right.bias] : undefined })
+  }
+  return alerts
+}
+
+export function describeAlert(event) {
+  const parts = [event.kind + ' at ' + event.at]
+  const { darkPixels, pulse, surfaceBias, revisit } = event
+  if (darkPixels) {
+    const sum = Object.values(darkPixels).reduce((n, count) => n + count, 0)
+    parts.push(darkPixels.space + '/' + sum + ' dark samples crossed the limb into space',
+      darkPixels.surface + ' on surfaces', darkPixels.ship + ' on ship', darkPixels.unknown + ' without depth')
+  }
+  if (pulse) {
+    const fraction = x => Math.round(x * 100) + '%'
+    const edges = pulse.skyEdge + pulse.shipEdge + pulse.cloudEdge
+    parts.push(fraction(event.rebound) + ' local rebound', fraction(edges) + ' on depth class changes',
+      fraction(pulse.sky) + ' sky or cloud throughout', fraction(pulse.unknown) + ' without depth')
+  }
+  if (surfaceBias) parts.push('surface bias after reprojection ' + surfaceBias.map(x => x.toFixed(1)).join(' / '))
+  if (revisit) parts.push('nearby return at ' + revisit.at + ' with mean change ' + revisit.meanDelta.toFixed(1))
+  return parts.join(', ')
+}
