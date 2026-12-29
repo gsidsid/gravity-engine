@@ -14,7 +14,7 @@ env:
   GRAVITY_PACKAGE_ROADS: '1'
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
-  EXPECTED_WEB: 561b28f6909f582162854edecb13231000401e84
+  EXPECTED_WEB: 3e1a2250bcba22e2c418d3683cab35d302d6175e
 jobs:
   build:
     if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
@@ -99,48 +99,28 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - name: Verify the source and prepare software WebGPU
-        timeout-minutes: 5
+        timeout-minutes: 6
         run: |
           test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
           npm ci --prefix apps/host --no-fund --no-audit
           npm ci --prefix apps/web --no-fund --no-audit
-          apps/web/node_modules/.bin/playwright install --only-shell chromium
-      - name: Isolate WebGPU startup with SwiftShader on an empty Linux host
-        working-directory: apps/web
-        env:
-          GRAVITY_SOFTWARE: '1'
-        run: |
-          out="$GITHUB_WORKSPACE/reports"
-          mkdir -p "$out"
-          for mode in base features angle webgpu adapter angle-vk; do
-            case "$mode" in
-              base) flags='--use-vulkan=swiftshader' ;;
-              features) flags='--use-vulkan=swiftshader --enable-features=Vulkan --disable-vulkan-surface' ;;
-              angle) flags='--use-angle=swiftshader' ;;
-              webgpu) flags='--use-webgpu-adapter=swiftshader --disable-gpu-compositing' ;;
-              adapter) flags='--use-webgpu-adapter=swiftshader' ;;
-              angle-vk) flags='--use-vulkan=swiftshader --use-angle=swiftshader --enable-features=Vulkan' ;;
-            esac
-            echo "Trial $mode"
-            git restore scripts/gpu-observer.mjs
-            sed -i "s/'--use-vulkan=swiftshader'/...'$flags'.split(' ')/" scripts/gpu-observer.mjs
-            DEBUG=pw:browser node tests/gpu-vertices.test.mjs --gpu >"$out/$mode.txt" 2>&1 && echo Success || echo Failed
-            grep -Ei 'WebGPU device lost|[vV]ulkan|Error|failed|pass |✓|dawn' "$out/$mode.txt" | grep -v 'launching' | tail -12 | cut -c1-235 || :
-          done
-          git restore scripts/gpu-observer.mjs
-          git diff --exit-code HEAD -- .
+          apps/web/node_modules/.bin/playwright install chromium
       - name: Validate buffers, attributes, compute and failure cases without collecting FPS
         working-directory: apps/web
         env:
           GRAVITY_SOFTWARE: '1'
+          GRAVITY_BROWSER: chromium
         run: |
           mkdir -p "$GITHUB_WORKSPACE/reports"
           status=0
-          for name in gpu-layouts gpu-startup webgpu-compiler; do
+          node --test tests/renderer-webgpu.test.mjs tests/terminal.test.mjs tests/webgpu-compiler.test.mjs > "$GITHUB_WORKSPACE/reports/unit.log" 2>&1 || status=1
+          tail -20 "$GITHUB_WORKSPACE/reports/unit.log" | cut -c1-200
+          for name in gpu-startup gpu-layouts gpu-budget gpu-vertices gpu-uniforms gpu-seabed grove-storage stone-stream dust-filter webgpu-compiler flight-paths-depth cloud-immersion cockpit-exit resolve-stability; do
             node "tests/$name.test.mjs" --gpu > "$GITHUB_WORKSPACE/reports/$name.log" 2>&1 || status=1
             tail -16 "$GITHUB_WORKSPACE/reports/$name.log" | cut -c1-220
           done
-          node tests/renderer-webgpu.test.mjs || status=1
+          node scripts/shaders.mjs > "$GITHUB_WORKSPACE/reports/shader.log" 2>&1 || status=1
+          tail -16 "$GITHUB_WORKSPACE/reports/shader.log" | cut -c1-200
           exit "$status"
       - if: always()
         uses: actions/upload-artifact@v7

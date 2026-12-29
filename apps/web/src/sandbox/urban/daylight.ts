@@ -76,7 +76,10 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       if(g)ubo.updateFloat4('terminalOrigin',g[0],g[2],g[1],g[5])
       else ubo.updateFloat4('terminalOrigin',0,0,0,0)
       ubo.setTexture('citySurvey',texture)
+      // A hidden draw can warm the city pipeline while the survey is
+      // still being painted. Every declared WebGPU binding must exist.
       if(roofs)ubo.setTexture('cityRoofs',roofs)
+      else ubo.bindTexture('cityRoofs',engine.emptyTexture)
       ubo.setTexture('cityPosters',printing.get(city)??texture)
       for(let i=0;i<steps.length;i++){
         const f=fields[i]
