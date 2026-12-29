@@ -1,4 +1,4 @@
-name: Capital kerbplayhoused29 study
+name: Capital kerbtureend29 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,50 +45,27 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: actReveal
+      - name: passFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/actReveal.mjs 2>&1 | tee actReveal.txt
-      - name: billProof
+          PLATES=1 INDIRECT=1 THEMES=$name node tools/capital/dispatch/passFit.mjs 2>&1 | tee passFit.txt
+      - name: rinseClear
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/billProof.mjs 2>&1 | tee billProof.txt
-      - name: strainer
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/strainer.mjs seatplan/live.json 2>&1 | tee strainer.txt;fi
-      - name: zincLight
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/zincLight.mjs 2>&1 | tee zincLight.txt
-      - name: zincFaces
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/zincFaces.mjs 2>&1 | tee zincFaces.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/rinseClear.mjs seatplan/live.json 2>&1 | tee rinseClear.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbplayhoused29-${{ matrix.mission }}
+          name: kerbtureend29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
