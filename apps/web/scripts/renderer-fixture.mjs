@@ -201,6 +201,9 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'light/paths.ts':
+        code=replace(code,'extra.times + 1', '1 + (globalThis.__repeatFlightStage?.(stage,extra.times) ?? extra.times)')
+        break
       case 'light/bloom.ts':
         // Count repeats only inside the branch that dispatches them.
         // A weather-dependent pass may disappear on a clear day.
@@ -218,7 +221,8 @@ const fixture = {
         if(!values.cover)return
         code=coverImages(code)
         break
-      case 'light/pipeline.ts':
+      case 'light/pipeline.ts': {
+        const tiled=code.includes('this.paths.run(')
         if(values.cover)code=coverPipeline(code)
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
@@ -226,7 +230,8 @@ const fixture = {
         if(paired){
           code=replace(code,'this.grid = pathGrid(++this.count)',
             '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
-          assert.equal(code.split("setFloat('frame', this.count)").length,4)
+          if(tiled)code=replace(code,'frame: this.count, moving:', 'frame: globalThis.__flightPhase ?? this.count, moving:')
+          assert.equal(code.split("setFloat('frame', this.count)").length,tiled?3:4)
           code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
         }
         if (values.passes) code = markSections(code)
@@ -235,9 +240,15 @@ const fixture = {
         // Same world, material passes and path resolution. Trace every
         // scheduled bounce and use a ray for the direct sun, even when
         // a cached answer would pass the ordinary validity checks.
-        if(values.fullTrace) code=replace(code,"effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))","effect.setFloat('sparing', 0)")
-        if(values.rays||values.fullTrace) code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
+        if(tiled){
+          if(values.fullTrace)code=replace(code,'sparing: flag(!reset)','sparing: 0')
+          if(values.rays||values.fullTrace)code=replace(code,'this.portShare, this.sunlight?.plane)','this.portShare, undefined)')
+        }else{
+          if(values.fullTrace)code=replace(code,"effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))","effect.setFloat('sparing', 0)")
+          if(values.rays||values.fullTrace)code=replace(code,"effect.setFloat('sunMapped', flag(this.mapped))","effect.setFloat('sunMapped', 0)")
+        }
         break
+      }
       default:return
     }
     seen.add(name)

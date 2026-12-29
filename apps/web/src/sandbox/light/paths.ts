@@ -183,11 +183,11 @@ export class Paths {
       pass.setBindGroup(0, b.classify)
       tiles.publish(pass, k.classify.pipeline, w, h)
       pass.setBindGroup(0, b.trace)
-      for (let j = 0; j < repeats('trace'); j++) tiles.dispatch(pass, k.trace.pipeline)
+      for (let j = 0, n = repeats('trace'); j < n; j++) tiles.dispatch(pass, k.trace.pipeline)
       pass.setBindGroup(0, b.gather)
-      for (let j = 0; j < repeats('gather'); j++) tiles.dispatch(pass, k.gather.pipeline)
+      for (let j = 0, n = repeats('gather'); j < n; j++) tiles.dispatch(pass, k.gather.pipeline)
       if (k.denoise) {
-        for (let j = 0; j < repeats('smooth'); j++) {
+        for (let j = 0, n = repeats('smooth'); j < n; j++) {
           for (let i = 0; i < b.filters.length; i++) {
             pass.setBindGroup(0, b.filters[i])
             tiles.dispatch(pass, k.denoise.pipeline, i)
