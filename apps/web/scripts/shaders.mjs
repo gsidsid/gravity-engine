@@ -55,7 +55,11 @@ async function sweep({ first, size, streetsOnly }) {
       low.push([name, made])
     }
   }
-  const lit = (await load('light/ground')).ground(await load('land/ground'))
+  const lit = {
+    vertexSource: (await load('land/surface.wgsl')).vertexSource,
+    fragmentSource: (await load('land/appearance.wgsl')).fragmentSource,
+    shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+  }
   const { rubbleShader, shadeShader } = await load('land/rubble.glsl')
   const water = await load('ocean/surface')
   const rock = (await load('light/stones')).stones(rubbleShader)
@@ -90,15 +94,16 @@ async function sweep({ first, size, streetsOnly }) {
   street('light spill', road.spreadVertex, road.spreadFragment, ...instances, 'POSTER')
   street('tread shadow', road.contactVertex, road.contactFragment, ...instances)
   street('boarding guide', projectionVertex, projectionFragment, ...instances)
-  if (/kindBlade|shedKinds/.test(lawn.chartGLSL)) throw Error('Ground indexes the full plant table')
   for (const traced of [false, true]) sharedPlants.add('litter ' + traced)
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
     ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader }],
     ['drifts', drifts],
-    ['ground of mountains', lit, 'TILED', 'WOODLAND'],
+    ['ground of mountains', lit, 'TILED', 'GLOBE', 'SURVEY_AXIS', 'WOODLAND', 'FOREST_FLOOR'],
+    ['ground of streets', lit, 'TILED', 'GLOBE', 'STREETS', 'GRADED_SITE', 'ROUNDED_APRON', 'SHORE 0.'],
     ['ground of ice', lit, 'TILED', 'GLACIAL', 'GRADED_SITE'],
-    ['contact terrain', lit, 'CONTACT_GROUND'],
+    ['contact terrain', lit, 'CONTACT_GROUND', 'GLOBE', 'STREETS'],
+    ['cut terrain', lit, 'CUT'],
     ['grounded stone', rock, 'DRAWN_GROUND'],
     ['grounded stone shade', shadeShader, 'DRAWN_GROUND'],
     ...low.map(([name, material]) => [name, material, 'TILED']),
@@ -106,13 +111,15 @@ async function sweep({ first, size, streetsOnly }) {
       ['grass ' + traced, { vertexSource: lawn.bladeVertex, fragmentSource: lawn.bladeFragment(traced) }, 'TILED'],
       ['litter ' + traced, { vertexSource: lawn.stillVertex, fragmentSource: lawn.stillFragment(traced) }, 'TILED'],
     ]),
+    ['probe lighting', { fragmentSource: passes.shadeShader(false) }],
+    ['path lighting', { fragmentSource: passes.shadeShader(true) }],
     ...Object.entries({ ...snow, ...rain, ...passes })
       .filter(([, source]) => typeof source === 'string' && /void main/.test(source))
       .map(([name, fragmentSource]) => [name, { fragmentSource }]),
     ...streets,
   ]
 
-  async function link(name, effect) {
+  async function link(name, effect, native) {
     phase('effect compilation')
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
@@ -130,17 +137,21 @@ async function sweep({ first, size, streetsOnly }) {
     // varyings make the original source an unreliable description of a pass.
     const attributes = []
     let arrayStride = 0
+    const locations = (source, type) => source.split('struct ' + type + ' {')[1].split('}')[0]
+    const nativeInput = /@location\((\d+)\)\s+\w+\s*:\s*(f32|vec[234])f?,/g
     const input = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*in\s+(float|vec[234])\s+\w+\s*;/g
-    for (const [, location, type] of sources.vertex.matchAll(input)) {
-      const n = type === 'float' ? 1 : Number(type.at(-1))
+    for (const [, location, type] of native ? locations(sources.vertex,'VertexInputs').matchAll(nativeInput) : sources.vertex.matchAll(input)) {
+      const n = type === 'float' || type === 'f32' ? 1 : Number(type.at(-1))
       attributes.push({ shaderLocation: Number(location), offset: arrayStride, format: n === 1 ? 'float32' : 'float32x' + n })
       arrayStride += 4 * n
     }
     if (attributes.length !== shaderProcessingContext.orderedAttributes.length) throw Error('Unaccounted vertex input')
     const buffers = arrayStride ? [{ arrayStride, attributes }] : []
     const output = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\b/g
-    const count = Math.max(0, ...Array.from(sources.fragment.matchAll(output), m => Number(m[1]))) + 1
-    const targets = Array.from({ length: count }, () => ({ format: 'rgba8unorm' }))
+    const outputs = native ? locations(sources.fragment,'FragmentOutputs').matchAll(/@location\((\d+)\)/g) : sources.fragment.matchAll(output)
+    const count = Math.max(0, ...Array.from(outputs, m => Number(m[1]))) + 1
+    if (native && count !== 4) throw Error('Incomplete terrain attachments')
+    const targets = Array.from({ length: count }, (_, i) => ({ format: native && !i ? 'rgba16float' : 'rgba8unorm' }))
     phase('pipeline creation')
     await device.createRenderPipelineAsync({
       label: name, layout: 'auto',
@@ -150,7 +161,7 @@ async function sweep({ first, size, streetsOnly }) {
   }
 
   const results = []
-  for (const [name, { vertexSource, fragmentSource }, ...flags] of jobs.slice(first, first + size)) {
+  for (const [name, { vertexSource, fragmentSource, shaderLanguage }, ...flags] of jobs.slice(first, first + size)) {
     let wrapper
     console.debug('WebGPU probe ' + name)
     const result = { name }
@@ -159,10 +170,10 @@ async function sweep({ first, size, streetsOnly }) {
     try {
       phase('prepare wrapper')
       wrapper = new EffectWrapper({
-        name, engine, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
-        defines: [...(streetSamplers.has(name) ? [] : [bend()]), ...flags.map(flag => '#define ' + flag)],
+        name, engine, shaderLanguage, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
+        defines: [...(shaderLanguage || streetSamplers.has(name) ? [] : [bend()]), ...flags.map(flag => '#define ' + flag)],
       })
-      Object.assign(result, await link(name, wrapper.effect))
+      Object.assign(result, await link(name, wrapper.effect, shaderLanguage))
     } catch (error) {
       result.error = String(error)
     } finally {

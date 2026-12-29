@@ -137,7 +137,7 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
     const sx = east / cell,
       sz = south / cell
     const slope = Math.sqrt(sx * sx + sz * sz)
-    // The ground turns to rock and scree where `land/ground.ts` draws them.
+    // The ground turns to rock and scree where `land/appearance.wgsl.ts` draws them.
     const grade = 1 - 1 / Math.sqrt(1 + slope * slope)
     const held = (1 - rise(grade, 0.13, 0.25)) * (1 - rise(grade, 0.075, 0.16) * rise(v[4], 0.1, 0.32))
     return {

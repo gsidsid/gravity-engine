@@ -6,7 +6,7 @@ import { row } from './rubble.ts'
 
 /** Texels and metres along one side of the picture before it repeats. */
 export const bedTexels = 512
-const bedMetres = 3.4
+export const bedMetres = 3.4
 /** The same for the map of litter around the camera. */
 export const litterTexels = 512
 export const litterMetres = 96

@@ -36,7 +36,7 @@ import { bindSurface, type Cut } from '../berths/foundations'
 import { surveyAxis } from './footing'
 import { footings } from './footings'
 import { cell, quads, tileUV, type TileData, type TileKey } from './tile'
-import { lawned, stands } from './stands'
+import { stands } from './stands'
 import type { Built } from '../view/slices'
 import { coverExtent, type Patch } from './scatter'
 import { seasonOf } from './sere'
@@ -48,7 +48,6 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { vertexSource } from './surface.wgsl.ts'
 import { fragmentSource } from './appearance.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
-import { homes, numberOf } from '../simulation/stations'
 
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
@@ -234,13 +233,6 @@ export function createLand(
   // The lit ocean has the full survey, even when its wide outer strips
   // have given way to a settled, finer grid. Share the live footprint.
   const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
-  const charted = lawned(scene, geometry.climate, data.theme)
-  const around = homes(data.place, data.at ?? [0, 0])
-  const stations = Array.from(
-    { length: 8 },
-    (_, i) => around[i]?.slice(0, 4) ?? [1e9, 1e9, 1, 0],
-  ).flat()
-  const numbers = Array.from({ length: 8 }, (_, i) => around[i]?.[4] ?? 0)
   /** `cut`: leaves a hole for the finer piece around the craft. Tiles sink there. */
   function geology(name: string, tiled = false, cut = false) {
     const uniforms = [
@@ -253,15 +245,11 @@ export function createLand(
       'shoreLevel',
       'lay',
       'season',
-      'homes',
-      'numbers',
-      'landed',
       'strewnFrame',
       'pebbledFrame',
       'smallest',
       ...(tiled ? ['tileAt', 'eased', 'surfaceAt'] : ledger ? ['contactBounds', 'contactShare'] : []),
       ...(tiled && axis ? ['surveyGrid'] : []),
-      ...(charted ? ['chartAt'] : []),
     ]
     if (site) uniforms.push('apronBounds', 'apronCorner')
     const slopes = new ShaderMaterial(
@@ -276,7 +264,6 @@ export function createLand(
           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
           ...(cut ? ['#define CUT'] : []),
-          ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
           ...(duff ? ['#define FOREST_FLOOR'] : []),
           ...(guide ? ['#define STREETS'] : []),
         ],
@@ -293,7 +280,6 @@ export function createLand(
           ...(ledger ? ['terrain'] : []),
           'skin',
           'crags',
-          ...(charted ? ['chart'] : []),
           'cover',
           'forest',
           'forestKinds',
@@ -321,8 +307,6 @@ export function createLand(
     slopes.backFaceCulling = false
     slopes.setVector2('lay', new Vector2(...prevailing(data)))
     slopes.setVector2('season', new Vector2(...seasonOf(data)))
-    slopes.setArray4('homes', stations).setArray4('numbers', numbers)
-    slopes.setInt('landed', numberOf(data.place))
     slopes.setTexture('crags', crags)
     slopes.setTexture('skin', skinMap).setTexture('cover', open).setVector3('extent', sheet)
     slopes.setTexture('forest', crowns).setTexture('forestKinds', kinds)
@@ -335,8 +319,6 @@ export function createLand(
       .setTexture('pebbled', pebbled)
       .setVector4('pebbledFrame', pebbledFrame)
       .setFloat('smallest', 0.015)
-    // No cover is charted until the plants are there.
-    if (charted) slopes.setTexture('chart', open).setVector4('chartAt', Vector4.Zero())
     if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
     // A cube texel spans many display pixels. The relief search must
     // follow the lens drawing this surface without moving any live LOD.
@@ -619,8 +601,6 @@ export function createLand(
     for (const material of [...tileMaterials, ...contacts]) {
       material.setTexture('shadows', growth.shadows)
       material.setVector4('focus', growth.focus)
-      if (growth.turf)
-        material.setTexture('chart', growth.turf.chart).setVector4('chartAt', growth.turf.chartAt)
     }
     for (const material of [...tileMaterials, ...contacts, ...(boulders?.materials ?? [])]) {
       material.setTexture('cover', growth.cover)

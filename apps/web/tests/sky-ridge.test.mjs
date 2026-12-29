@@ -8,7 +8,7 @@ import { pilotDepth } from '../src/sandbox/view/pilotDepth.ts'
 // Read the two actual GLSL cutoffs so a test of projected depths cannot
 // keep passing after either shader reintroduces an epsilon.
 const passes = readFileSync(new URL('../src/sandbox/light/passes.ts', import.meta.url), 'utf8')
-const ground = readFileSync(new URL('../src/sandbox/light/ground.ts', import.meta.url), 'utf8')
+const ground = readFileSync(new URL('../src/sandbox/land/appearance.wgsl.ts', import.meta.url), 'utf8')
 const f = Math.fround
 const trace = f(passes.match(/if\(z>=([\d.]+)\|\|kind==0\)return;/)[1])
 const resolve = f(passes.match(/bool sky=nearest>=([\d.]+),ship=/)[1])
@@ -61,7 +61,7 @@ test('A pilot at 535 m/s retains distant land through a cabin exit and return', 
 
 test('The emitter and the resolve agree across the range where adjacent slopes share a depth step', () => {
   const [, cutoff, encode, lower] = ground.match(
-    /if\(gl_FragCoord\.z>([\d.]+)\)\s*return vec4\(0\.,0\.,0\.,-([\d.]+)\/max\(gl_FragCoord\.w,([\de.-]+)\)\);/,
+    /if \(fragmentInputs\.position\.z > ([\d.]+)\) \{ mark\.a = -([\d.]+) \/ max\(fragmentInputs\.position\.w,([\de.-]+)\);/,
   )
   const [, at] = passes.match(/float mark=nearest>([\d.]+)&&nearest<1\.\?texelFetch\(emission,front,0\)\.a:0\.;/)
   const [, decode] = passes.match(/return mark<0\.\?-([\d.]+)\*mark:metres\(z\);/)

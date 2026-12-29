@@ -1,4 +1,5 @@
 import { roofSize, roofTexel, tints } from '../genesis/forest.ts'
+import { relief } from './relief.wgsl.ts'
 import { pool, terrainInputs } from './surface.wgsl.ts'
 
 const paint = /* wgsl */ `
@@ -8,6 +9,7 @@ uniform viewDistance: f32;
 uniform detailGrain: f32;
 uniform extent: vec3f;
 uniform lay: vec2f;
+uniform season: vec2f;
 
 var skin: texture_2d<f32>;
 var skinSampler: sampler;
@@ -86,11 +88,26 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
   let relief = ((big.xy - .5) * .1 + (mid.xy - .5) * .36 + (fine.xy - .5) * .31) *
     mix(.42,1.36,rock) * stony;
   var slope = vec3f(relief.x,0.,relief.y);
-  let ripple = sand * stony * (1. - smoothstep(.037,.16,footprint));
-  if (ripple > 0.) {
-    let wave = dot(p.xz,uniforms.lay) + .15 * mid.z + .04 * fine.w;
-    let lean = ripple * (.081 * sin(22. * wave) + .031 * sin(44. * wave));
-    slope += vec3f(uniforms.lay.x,0.,uniforms.lay.y) * lean;
+  // Each scale dissolves before it can alias. Avoid procedural grain in
+  // the distance while leaving the long leeward folds on the horizon.
+  let drift = sand * stony * (1. - smoothstep(1.2,4.6,footprint));
+  if (drift > 0.) {
+    let axis = uniforms.lay;
+    let run = dot(p.xz,axis);
+    let bend = run + 1.7 * (mid.z - .5) + .12 * (fine.w - .5);
+    let layers = vec3f(
+      (run + 19. * (big.w - .5)) * .57,
+      bend * 4.83,
+      (bend + .028 * fine.z) * 44.88
+    );
+    let cover = vec3f(smoothstep(.33,.7,big.w),
+      smoothstep(.35,.73,mid.w + .45 * (big.w - .5)) * (1. - smoothstep(.14,.52,footprint)),
+      1. - smoothstep(.014,.058,footprint));
+    let weight = drift * cover * vec3f(.046,.119,.18);
+    let wave = sin(layers);
+    let lean = dot(weight,wave + .23 * sin(layers*2.));
+    slope += vec3f(axis.x,0.,axis.y) * lean;
+    tone *= 1. + dot(weight,cos(layers)) * .63;
   }
   let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) * saturate(.95 + .34 * grain);
   return Surface(tone * (1. - .28 * wet), slope, mix(.84, .34, max(ice * (1. - snow), wet * .66)),
@@ -99,48 +116,80 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
 `
 
 const canopy = /* wgsl */ `
-// The same crown field stores height, two slopes and occupancy. Sample
-// once for parallax, once at the displaced position and once toward the
-// sun. No marching, jittered silhouettes or growth work behind the horizon.
-fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4f, surface: ptr<function, Surface>) {
+// A single sample costs the same at every area of a forest. Close to
+// the ground the crown shadows belong to individual trees. As the trees
+// get small the relief becomes a distribution of stands and glades.
+fn forestColour(place: vec2f, row: f32) -> vec4f {
+  let uv = vec2f((place.x + row) / 6.,place.y);
+  let kind = textureSampleLevel(forestKinds,forestKindsSampler,uv,0.);
+  return vec4f(kind.rgb * kind.rgb,kind.a);
+}
+
+fn forestLight(p: vec2f, n: vec3f, view: vec3f, range: f32, span: f32, big: vec4f, depth: f32, surface: ptr<function, Surface>) -> f32 {
   let climate = fragmentInputs.biome;
   let ground = uniforms.extent;
   let cell = (p - ground.xy) / ground.z;
   let under = 1. - smoothstep(.455,.5,max(abs(cell.x),abs(cell.y)));
   if (under > 0. && range < 5400.) {
     let coverMap = textureSampleLevel(cover, coverSampler, cell + .5,log2(1. + range * .0011));
-    let shade = saturate(coverMap.r + .72 * coverMap.g) * under * (1. - smoothstep(2370.,5390.,range));
+    let light = receiver(p,coverMap.rg);
+    let shade = saturate(light.r + .72 * light.g) * under * (1. - smoothstep(2370.,5390.,range));
     (*surface).sun *= 1. - .86 * shade;
     (*surface).sky *= 1. - .54 * shade;
   }
-  let woods = climate.w * smoothstep(260.,1050.,range);
-  if (woods <= .01) { return; }
-  let at = (p + 48. * (big.zw - .5)) / ${roofSize * roofTexel}.;
-  let lod = max(0., log2(max(.001,span) / ${roofTexel}));
-  let stand = textureSampleLevel(forest, forestSampler, at * .107, lod - 3.);
-  let fill = saturate(woods * 1.24 + (.69 * (stand.r - .42) + .36 * (big.w - .5)) * smoothstep(0.,.35,woods));
-  let blur = mix(.074,.49,smoothstep(.75,7.,span));
-  let place = clamp(vec2f(climate.x, (climate.z - 236.) / 88.), vec2f(${.5/tints}), vec2f(${1-.5/tints}));
-  let light = textureSampleLevel(forestKinds,forestKindsSampler,vec2f(place.x / 6.,place.y),0.);
-  let dark = textureSampleLevel(forestKinds,forestKindsSampler,vec2f((place.x + 1.) / 6.,place.y),0.);
-  let kind = mix(light,dark,smoothstep(.28,.78,stand.a + .6 * (big.z - .5)));
-  let tall = kind.a * 40. * (.7 + .66 * stand.r);
-  let top = textureSampleLevel(forest, forestSampler, at, lod);
-  let toward = view.xz * (.48 * tall / ${roofSize * roofTexel}.) / max(.42,dot(n,view));
-  let uv = at + toward * (top.r + .15);
+  // A distant lake must remain open when the trees give way to relief.
+  let shore = 1. - smoothstep(-.04,.18,depth);
+  let woods = climate.w * shore * smoothstep(270.,1010.,range);
+  if (woods <= .008) { return 0.; }
+  let at = (p + 34. * (big.zw - .5)) / ${roofSize * roofTexel}.;
+  let lod = max(0.,log2(span / ${roofTexel}));
+  let across = mat2x2f(.8,.6,-.6,.8);
+  let stand = textureSampleLevel(forest,forestSampler,across * at * .107,lod - 3.2);
+  let fill = saturate(woods * 1.24 + (.81 * (stand.r - .42) + .36 * (big.w - .5)) * smoothstep(0.,.31,woods));
+  if (fill < .008) { return 0.; }
+  let blur = smoothstep(.88,6.4,span);
+  let change = mix(.062,.47,blur);
+  let season = fragmentInputs.lasting.w;
+  let annual = select(200. + 127.5 * season,climate.z,season < .004);
+  let mild = climate.z - .5 * max(0.,climate.z - annual - 8.);
+  let place = clamp(vec2f(climate.x, (mild - 236.) / 88.), vec2f(${.5/tints}), vec2f(${1-.5/tints}));
+  let other = smoothstep(.32,.74,stand.a + .67 * (big.z - .5));
+  let kind = mix(forestColour(place,0.),forestColour(place,1.),other);
+  let tall = kind.a * 40. * (.68 + .65 * stand.r) * (.6 + .4 * fill);
+  // Look towards the camera through the continuous height field. A
+  // second scale holds the groups' slope when a pixel spans whole trees.
+  let top = textureSampleLevel(forest,forestSampler,at,lod);
+  let toward = view.xz * (tall / ${roofSize * roofTexel}.) / max(.34,dot(n,view));
+  let uv = at + toward * mix(top.r,.48,.5 + .5 * blur);
   let crown = textureSampleLevel(forest,forestSampler,uv,lod);
-  let ranked = smoothstep(crown.a - blur,crown.a + blur,fill);
-  let opacity = mix(ranked,fill,smoothstep(.85,5.,span)) * smoothstep(0.,.21,fill);
+  let ranked = smoothstep(crown.a - change,crown.a + change,fill);
+  var opacity = mix(ranked,fill,blur) * smoothstep(.008,.22,fill);
   let sun = uniforms.sun;
-  let ahead = uv + sun.xz * (.22 * tall / ${roofSize * roofTexel}.) / max(.25,sun.y);
+  let ahead = uv + sun.xz * (.27 * tall / ${roofSize * roofTexel}.) / max(.25,sun.y);
   let shadow = textureSampleLevel(forest,forestSampler,ahead,lod);
-  let shade = smoothstep(.04,.31,shadow.r - crown.r) * smoothstep(shadow.a - blur,shadow.a + blur,fill);
-  let tint = kind.rgb * kind.rgb * (.89 + .54 * crown.r + .47 * (stand.r - .42));
-  let lean = (crown.gb - .5) * (-.126 * tall);
-  (*surface).tone = mix((*surface).tone,tint,opacity);
+  let shade = smoothstep(.04,.31,shadow.r - crown.r) * smoothstep(shadow.a - change,shadow.a + change,fill);
+  let edge = smoothstep(.06,.83,crown.r);
+  var tint = kind.rgb;
+  let now = mix(annual,climate.z,uniforms.season.y);
+  let autumn = smoothstep(0.,9.,282. - now) * smoothstep(0.,6.,climate.z - now);
+  if (autumn > .01) {
+    let bare = smoothstep(.37,.94,autumn);
+    let falling = mix(forestColour(place,2.),forestColour(place,3.),other);
+    let winter = mix(forestColour(place,4.),forestColour(place,5.),other);
+    tint = mix(mix(tint,falling.rgb,smoothstep(.02,.48,autumn)),winter.rgb,bare);
+    opacity *= mix(1.,winter.a,bare);
+  }
+  tint *= vec3f(.75,.88,.81) * (.31 + .96 * edge) * (.59 + .89 * stand.r) * (.79 + .4 * stand.a);
+  let snow = smoothstep(.17,.65,fragmentInputs.dry.z) * (1. - smoothstep(272.,279.,climate.z));
+  tint = mix(tint,vec3f(.65,.74,.83),.49 * snow * edge);
+  let group = (stand.gb - .5) * across;
+  let lean = mix((crown.gb - .5) * (-.29 * tall),-1.84 * group,blur);
+  let litter = mix(vec3f(1.),vec3f(.68,.72,.52),woods * (1. - snow));
+  (*surface).tone = mix((*surface).tone * litter,tint,opacity);
   (*surface).slope = mix((*surface).slope,vec3f(lean.x,0.,lean.y),opacity);
-  (*surface).sun = mix((*surface).sun, fragmentInputs.illumination.x * (1. - .69 * shade), opacity);
-  (*surface).sky = mix((*surface).sky, fragmentInputs.illumination.y * (.59 + .5 * crown.r), opacity);
+  (*surface).sun = mix((*surface).sun, fragmentInputs.illumination.x * (1. - .73 * shade), opacity);
+  (*surface).sky = mix((*surface).sky, fragmentInputs.illumination.y * (.48 + .64 * edge), opacity);
+  return opacity;
 }
 `
 const paving = /* wgsl */ `
@@ -195,6 +244,7 @@ export const fragmentSource = /* wgsl */ `
 ${terrainInputs}
 ${pool}
 ${paint}
+${relief}
 ${canopy}
 ${paving}
 
@@ -238,21 +288,24 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (all(p.xz > uniforms.aperture.xy) && all(p.xz < uniforms.aperture.zw)) { discard; }
 #endif
   var surface = ground(p,n,footprint,big,mid,fine);
-  forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,&surface);
-#ifdef STREETS
-  street(p.xz,span,mid.z,&surface);
-#endif
 #ifdef CONTACT_GROUND
   let pooled = waterDepth(p.xz);
 #else
   let pooled = fragmentInputs.site.w;
 #endif
+  floorDetail(p,n,range,footprint,span,mid,&surface);
+  let crowns = forestLight(p.xz,n,view,range,sqrt(span * max(.001,narrow)),big,pooled,&surface);
+#ifdef STREETS
+  street(p.xz,span,mid.z,&surface);
+#endif
   if (pooled > -.09) {
-    let water = smoothstep(-.09,.08,pooled);
+    let water = smoothstep(-.09,.08,pooled) * (1. - crowns);
     let lid = 1. - smoothstep(272.,274.,fragmentInputs.biome.z);
-    let tint = mix(vec3f(.024,.036,.022),vec3f(.318,.43,.5),lid);
+    let shallow = 1. - smoothstep(.012,.39,pooled);
+    let marsh = mix(vec3f(.017,.036,.035),vec3f(.046,.052,.025) * (.66 + .77 * mid.w),shallow);
+    let tint = mix(marsh,vec3f(.318,.43,.5),lid);
     surface.tone = mix(surface.tone,tint,water);
-    surface.roughness = mix(surface.roughness,mix(.07,.28,lid),water);
+    surface.roughness = mix(surface.roughness,mix(.09 + .17 * shallow,.28,lid),water);
     surface.slope = mix(surface.slope,vec3f(.032 * (fine.x - .5),0.,.032 * (fine.y - .5)),water);
     surface.water = water * (1. - lid);
   }
