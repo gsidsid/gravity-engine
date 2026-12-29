@@ -1,10 +1,12 @@
 import { Scene } from '@babylonjs/core/scene.js'
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
+import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js'
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray.js'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D.js'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js'
@@ -134,5 +136,6 @@ export async function open({ flight, width, height }) {
     if (failures.length) throw Error(failures.join('\n'))
   }
   return { engine, scene, device, canvas, fragment, read, finish, Matrix, Vector2, Vector3, Vector4,
-    EffectRenderer, EffectWrapper, RawTexture, RawTexture3D, RawTexture2DArray, Texture, Constants, BaseTexture, VertexBuffer }
+    FreeCamera, EffectRenderer, EffectWrapper, RawCubeTexture, RawTexture, RawTexture3D, RawTexture2DArray,
+    Texture, Constants, BaseTexture, VertexBuffer }
 }
