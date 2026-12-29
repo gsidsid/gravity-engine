@@ -4,7 +4,7 @@ import { skin } from '../src/sandbox/genesis/bark.ts'
 import { child, smooth } from '../src/sandbox/genesis/exact.ts'
 import { falls } from '../src/sandbox/genesis/fall.ts'
 import { palette } from '../src/sandbox/genesis/grow.ts'
-import { kindsGLSL, species } from '../src/sandbox/genesis/kinds.ts'
+import { fallenGLSL, kindsGLSL, species } from '../src/sandbox/genesis/kinds.ts'
 import { edgeOf, leafletOf, outline, wilts } from '../src/sandbox/genesis/leaf.ts'
 import { needleOf } from '../src/sandbox/genesis/leafage.ts'
 import { natives, organs, spread } from '../src/sandbox/genesis/natives.ts'
@@ -50,6 +50,13 @@ test('all procedural plant kinds fit one baseline WebGPU uniform block with exac
   assert.equal(species.declaration, 'uniform PlantKinds {\n' + declaration + '};\n')
   assert.ok(kindsGLSL.includes(species.declaration))
   assert.doesNotMatch(kindsGLSL, /const\s+\w+\s+kind\w+\s*\[/)
+})
+
+test('fallen leaves retain all five exact silhouettes without dynamic array indexing', () => {
+  const rows = [...fallenGLSL.matchAll(/return vec4\(([^)]+)\)/g)].map(([, row]) => row.split(',').map(Number))
+  const profiles = ['aspen', 'maple', 'oak', 'birch', 'willow'].map(id => before[natives.findIndex(s => s.id === id)].kindBlade.map(Number))
+  assert.deepEqual(rows, profiles)
+  assert.doesNotMatch(fallenGLSL, /\[/)
 })
 
 if (process.argv.includes('--gpu')) test('the flight vertex compiler reads every shared plant value exactly', async () => {

@@ -1,5 +1,5 @@
 import { splice, spliced } from '../light/splice.ts'
-import { bladesGLSL, kindsGLSL } from './kinds.ts'
+import { bladeShape, kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
@@ -600,7 +600,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.25);
   ${skinned}`,
       ],
-      ['void main(){', bladesGLSL + organs + cuts + rind + 'void main(){'],
+      ['void main(){', bladeShape + organs + cuts + rind + 'void main(){'],
       // The procedural replacement below evaluates each leaf directly.
       // Remove the old atlas binding from the WebGPU pipeline as well.
       ['uniform sampler2D shoots;', ''],

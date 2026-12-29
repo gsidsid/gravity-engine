@@ -51,6 +51,8 @@ const checks = await withGPU(async () => {
   const { rubbleShader, shadeShader } = await import('/src/sandbox/land/rubble.glsl.ts')
   const water = await import('/src/sandbox/ocean/surface.ts')
   const rock = (await import(L + 'stones.ts')).stones(rubbleShader)
+  if (/kindBlade|shedKinds/.test(lawn.chartGLSL)) throw Error('Ground indexes the full plant table')
+  for (const traced of [false, true]) sharedPlants.add('litter ' + traced)
   const jobs = [
     ['rain on water', water],
     ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader }],

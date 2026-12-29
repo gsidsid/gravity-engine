@@ -31,15 +31,13 @@ export const plantFrames = 10
 export const shrubReach = (species: number, height: number) =>
   Math.min(47, Math.max(16, height * Math.max(1, 2 * spread[species]) *
     Math.max(45, 1 / (branchPixels * grain()))))
-const array = (type: string, name: string, rows: number[][]) =>
-  `const ${type} ${name}[${rows.length}]=${type}[${rows.length}](${rows.map((r) => (r.length > 1 ? `${type}(${r.map(float).join(',')})` : float(r[0]))).join(',')});\n`
 const inks = natives.map((s) => palette(s.genome, child(s.key, 998)))
 const col = (pick: (i: (typeof inks)[number]) => P) => inks.map(pick)
 
 /** Half width per length of a leaf on one side at a share `u` of its length.
  * `cut` is a row of `kindBlade`, `r` belongs to the leaf. */
 const blades = natives.map((s) => outline(s.genome))
-const bladeShape = `float bladeHalf(float u,float side,vec4 cut,vec4 r){
+export const bladeShape = `float bladeHalf(float u,float side,vec4 cut,vec4 r){
   if(u<=0.||u>=1.)return 0.;
   float x=u<cut.w?u/cut.w:(1.-u)/(1.-cut.w);
   float h=pow(1.-(1.-x)*(1.-x),u<cut.w?.5+.25*r.x:.6+.35*r.y);
@@ -52,9 +50,14 @@ const bladeShape = `float bladeHalf(float u,float side,vec4 cut,vec4 r){
 }
 `
 
-// Standalone lawn shaders address a single blade profile. The tree and
-// shrub shaders below use the same values from their shared uniform block.
-export const bladesGLSL = array('vec4', 'kindBlade', blades) + bladeShape
+// The ground shader chooses among five species. Return those exact
+// profiles directly inside its litter loop, without indexing all plants.
+const fallen = ['aspen', 'maple', 'oak', 'birch', 'willow']
+export const fallenGLSL = 'vec4 fallenShape(int pick){\n' + fallen.map((id, index) => {
+  const profile = blades[natives.findIndex(s => s.id === id)]
+  const branch = index === fallen.length - 1 ? '' : 'if(pick==' + index + ')'
+  return branch + 'return vec4(' + profile.map(float).join(',') + ');\n'
+}).join('') + '}\n'
 
 // Every column has std140 array stride 16. vec3 and vec4 have this same
 // stride in WGSL. Keep the packed scalars in a vec3 for that reason.

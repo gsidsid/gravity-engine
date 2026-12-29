@@ -57,7 +57,8 @@ import {
 } from './pasture'
 import { afar } from './afar'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
-import { bladesGLSL } from './kinds'
+import { bladeShape, fallenGLSL, species } from './kinds'
+import { bindPlantKinds } from './species'
 import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
 
@@ -323,7 +324,7 @@ void main(){
 `
 export const stillVertex =
   shared +
-  bladesGLSL +
+  species.declaration +
   canopyGLSL +
   buriedGLSL +
   String.raw`
@@ -359,7 +360,7 @@ void main(){
 export const stillFragment = (traced: boolean) =>
   air +
   (traced ? surface : forward) +
-  bladesGLSL +
+  bladeShape +
   String.raw`
 uniform vec4 prevailing;
 flat varying vec4 leafCut;varying vec3 leafAt;
@@ -402,7 +403,7 @@ const riseRows = riseAcross * texels.length
 /** For the ground's own shader: colour of the cover that is too small to draw,
  * with its weight. */
 export const chartGLSL =
-  bladesGLSL +
+  bladeShape +
   String.raw`
 uniform highp sampler2D chart;
 uniform vec4 chartAt;
@@ -471,7 +472,7 @@ float upright(vec2 p,vec3 v,float tall,float footprint){
 }
 // What fell from the trees and lies about, each leaf cut as its kind is. Three
 // layers lie over each other. Where a pixel holds several leaves, their mean.
-const int shedKinds[5]=int[5](${['aspen', 'maple', 'oak', 'birch', 'willow'].map((id) => natives.findIndex((s) => s.id === id)).join()});
+${fallenGLSL}
 vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolved){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
   float litterCoverage=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
@@ -502,7 +503,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
       vec2 way=vec2(cos(turn),sin(turn));
       float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
       if(a<=0.||a>=1.)continue;
-      vec4 cut=kindBlade[shedKinds[t.x>.8?int(19.99*(t.x-.8)):own]];
+      vec4 cut=fallenShape(t.x>.8?int(19.99*(t.x-.8)):own);
       float side=w>0.?1.:-1.,b=(a-.14)/.86;
       w=abs(w);
       float fine=footprint/(size*len)+.01,half_=max(bladeHalf(b,side,cut,r),.014);
@@ -959,6 +960,7 @@ export function lawn(
     ['place', 'facing', 'ink', 'trim'],
     false,
   )
+  bindPlantKinds(litter)
   const fields = afar({
     root,
     material: (k) =>
