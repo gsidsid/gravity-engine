@@ -1,0 +1,56 @@
+import { fileURLToPath } from 'node:url'
+
+/**
+ * Run a Playwright function on a fresh Babylon WebGPU scene. Pass serializable
+ * data as the second argument and use window.fixture inside the callback.
+ * Sources under /src are served by Vite, including the local flight compilers.
+ */
+export async function withGPU(run, input, { flight = true, width = 256, height = 256, timeout = 120000 } = {}) {
+  const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
+  const server = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    configFile: false, logLevel: 'error',
+    optimizeDeps: { entries: ['tests/gpu-fixture-browser.mjs'] },
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
+  })
+  const env = process.env
+  let browser, timer
+  const errors = []
+  try {
+    await server.listen()
+    browser = await chromium.launch({
+      headless: !env.GRAVITY_HEADED, channel: env.GRAVITY_BROWSER,
+      args: env.GRAVITY_SOFTWARE
+        ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
+        : ['--enable-gpu'],
+    })
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
+    const error = message => { if (errors.length < 8) errors.push(String(message).slice(0, 3000)) }
+    page.on('pageerror', e => error(e.stack || e.message))
+    page.on('crash', () => error('GPU fixture page crashed'))
+    page.on('console', entry => { if (entry.type() === 'error') error(entry.text()) })
+    await page.route('**/__gpu_fixture.html', route => route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><meta charset="UTF-8"><link rel="icon" href="data:,"><canvas></canvas>',
+    }))
+    const start = async () => {
+      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/__gpu_fixture.html')
+      await page.evaluate(async options => {
+        const { open } = await import('/tests/gpu-fixture-browser.mjs')
+        window.fixture = await open(options)
+      }, { flight, width, height })
+      const result = await page.evaluate(run, input)
+      await page.evaluate(() => window.fixture.finish())
+      if (errors.length) throw Error(errors.join('\n'))
+      return result
+    }
+    return await Promise.race([start(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('GPU fixture timeout\n' + errors.join('\n'))), timeout)
+    })])
+  } catch (cause) {
+    if (errors.length && !String(cause).includes(errors[0])) throw Error(String(cause) + '\n' + errors.join('\n'), { cause })
+    throw cause
+  } finally {
+    clearTimeout(timer)
+    try { await browser?.close() } finally { await server.close() }
+  }
+}
