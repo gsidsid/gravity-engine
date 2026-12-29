@@ -8,9 +8,9 @@ import { natives } from '../src/sandbox/genesis/natives.ts'
 // Draw actual worker-grown geometry twice. The reference uses complete CPU
 // arrays with full capacity in every slot and independently built indices.
 export async function compareGrove() {
-  const { scene, engine, Vector3, FreeCamera, Color4 } = window.fixture
+  const { scene, engine, Vector3, FreeCamera } = window.fixture
   scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -3), scene)
-  scene.clearColor = new Color4(0, 0, 0, 1)
+  scene.clearColor.set(0, 0, 0, 1)
   const writes = []
   const write = GPUQueue.prototype.writeBuffer
   GPUQueue.prototype.writeBuffer = function (buffer, offset, data, start = 0, length) {
