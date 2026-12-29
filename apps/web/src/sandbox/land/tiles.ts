@@ -988,9 +988,20 @@ export function createTiles(
   // complete families only, with a small allowance for the ground ahead.
   // Old meshes stay visible throughout a retreat or a missed prediction.
   let resolution = 0, metres = 0, four = 0, two = 0, lensReady = false
-  function refine(base: Node[], eye: Vector3) {
+  function refine(base: Node[], eye: Vector3, strict: boolean) {
     if (!(resolution > 0)) return base
     const { four, two } = nearby(resolution)
+    // A short lens can put the next 8 m tile outside the 4 m radius,
+    // even diagonally beside the 2 m family under the eye. stepped()
+    // would then withdraw that family forever. Only its four touching
+    // 8 m parents need a split, including its own. At speed the stitched
+    // shoulder already permits this step.
+    const side = quads * spacing(-1)
+    const x = Math.floor(eye.x / side), z = Math.floor(eye.z / side)
+    const centre = strict ? nodes.get(nameOf(-1, x, z)) : undefined
+    const close = centre?.mesh && distance(centre, eye) <= two && supported(-1, x, z, !!survey?.port)
+    const supports = (n: Node) => close && !n.level &&
+      n.x >= (x - 1) >> 1 && n.x <= (x + 1) >> 1 && n.z >= (z - 1) >> 1 && n.z <= (z + 1) >> 1
     const capacity = resident + Math.floor((budget - gpuBytes) / tileBytes)
     // Reserve the live retreat as well as the target. A 4× turn can
     // otherwise fill the atlas with several kilometres of hidden detail
@@ -1039,7 +1050,7 @@ export function createTiles(
       const gap = distance(n, eye)
       // A moving observer approaches a new family before all four
       // packets can arrive. Use the same bounded sweep as the base.
-      const arrival = gap > reach ? predict?.(n, reach) ?? Infinity : 0
+      const arrival = gap > reach && !supports(n) ? predict?.(n, reach) ?? Infinity : 0
       // Start before the transition, not at the projected split. A low,
       // fast launch can cross both fine families during a single long
       // frame. Reserve only the direct corridor, within the existing cap.
@@ -1065,6 +1076,13 @@ export function createTiles(
       else if (poised && nearLens && n.level < 0 && margin && ahead <= -.2)
         rank = -.16 + .04 * (ahead + .2)
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
+      // At street height stepped() can withdraw a complete 2 m family
+      // for a missing diagonal 4 m neighbour. Rank both by when the eye
+      // needs that family. Only reorder candidates already in this pass.
+      if (portSweep && strict && eye.y - n.high < reach) {
+        const at = n.level === 0 ? crossing(n, cell * quads / 2) : direct
+        if (at <= -.2) rank = Math.min(rank, at + .01)
+      }
       // Before the fast stitch takes over, even one 8 m neighbour
       // collapses the entire 2 m family at the eye. Keep its touching
       // 4 m supports ahead of speculative work within the same budget.
@@ -1101,7 +1119,8 @@ export function createTiles(
       // Dispatch the next family in parallel, but do not draw it until
       // all four parents are resident. A late parent supplies its covers.
       // A standby family stays hidden until its actual split.
-      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
+      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four && !supports(n)))
+        split.set(n, children)
       if (!n.level) for (const child of children)
         if (complete || descent || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
     }
@@ -1123,6 +1142,7 @@ export function createTiles(
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
   let lowPass = false
+  let portSweep = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
@@ -1249,6 +1269,8 @@ export function createTiles(
     // extends well beyond the footprint of the aircraft.
     lowPass = !!reach && !survey?.port && !poised && horizon === 1 &&
       speed > cell * quads / 2 && clearance < .75 * reach.four
+    portSweep = !!reach && !!survey?.port && horizon === 1 && clearance < reach.two &&
+      Math.hypot(speed, course.y) <= cell * quads / 2
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
@@ -1260,7 +1282,9 @@ export function createTiles(
     // otherwise fill the queue with neighbours several levels out before
     // its centre has even reached the first complete contact family.
     shoulder = 2 * cell * quads
-    if (focused && stationary && reach && clearance < reach.four)
+    // The same diagonal dependency recurs at every coarser split. Keep
+    // the existing 256 m shoulder along the sweep, including after launch.
+    if (focused && (stationary || portSweep) && reach && clearance < reach.four)
       shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
     predict = approach(eye, velocity, altitude)
     // One second spans a contact tile on a steep 1× Kestrel descent.
@@ -1296,10 +1320,11 @@ export function createTiles(
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads
     // The orbital backdrop must never be replaced by a partial world.
-    const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
+    const stitched = arriving || sprint || horizon > 1
+    const out = covered ? stepped(refine(found, eye, !stitched && !fast), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving || sprint || horizon > 1, fast) : []
+    }, top, stitched, fast) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
@@ -1480,6 +1505,18 @@ export function createTiles(
     if (!n?.heights) return
     return within(n, n.heights, x, z)
   }
+  /** Used synchronously by one contact refill. A run along the rim stays
+   * in the same level-zero tile for many samples. Never retain the lookup
+   * across refills, which can straddle evictions and chart transfers. */
+  function contactSampler() {
+    const size = quads * cell
+    let last: Node | undefined
+    return (x: number, z: number) => {
+      const i = Math.floor(x / size), j = Math.floor(z / size)
+      if (!last || last.x !== i || last.z !== j) last = nodes.get(nameOf(0, i, j))
+      if (last?.heights) return within(last, last.heights, x, z)
+    }
+  }
   /** Pass on the contact heights of every finest tile that is here. */
   function settled(
     use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void,
@@ -1538,6 +1575,7 @@ export function createTiles(
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
+    contactSampler,
     fine,
     finestVisible(x: number, z: number) {
       const n = lookup(finest, x, z)
