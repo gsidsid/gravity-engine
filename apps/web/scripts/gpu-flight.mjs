@@ -3,6 +3,8 @@ import { chromium } from 'playwright'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { machine } from './renderer-webgpu.mjs'
+import { watchLayouts } from './gpu-layouts.mjs'
 
 // Exercise the real application, including its asset and simulation workers.
 // This harness is for validation. Enabling shader diagnostics perturbs timing.
@@ -29,6 +31,7 @@ try {
     args: software ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu'],
   })
   report.browser = browser.version()
+  report.machine = machine(browser)
   const page = await browser.newPage({ viewport: { width: 1024, height: 576 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(timeout)
   const problem = text => {
@@ -49,6 +52,7 @@ try {
     if (message.type() === 'error' || /unhandled GLSL|must only be called from uniform|^line:\d+:/.test(text)) problem(text)
     if (message.type() === 'warning' && report.warnings.length < 40) report.warnings.push(text.slice(0, 500))
   })
+  await page.addInitScript(watchLayouts, Boolean(env.GRAVITY_LAYOUTS))
   await page.addInitScript(() => {
     const stats = window.gpuReport = {
       contexts: 0, devices: [], pipelines: 0, excess: [], errors: [], failures: [], modules: 0, submissions: 0, dispatches: 0,
@@ -125,6 +129,8 @@ try {
   await page.waitForTimeout(Number(env.GRAVITY_HOLD ?? 1400))
   report.state = await state()
   report.gpu = await page.evaluate(() => window.gpuReport)
+  report.layouts = await page.evaluate(() => window.layoutReport)
+  for (const key of report.layouts.exceedsDevice) problem(key + ' exceeds the granted device limit')
   for (const [i, failure] of report.gpu.failures.entries()) {
     await writeFile(join(out, 'shader-' + i + '.wgsl'), failure.code)
     delete failure.code
@@ -137,7 +143,8 @@ try {
   if (report.errors.length) process.exitCode = 1
   console.log(JSON.stringify({ readyMs: report.readyMs, state: report.state.status,
     gpu: report.gpu.devices, modules: report.gpu.modules, submissions: report.gpu.submissions,
-    dispatches: report.gpu.dispatches, errors: report.errors.length }))
+    dispatches: report.gpu.dispatches, errors: report.errors.length,
+    limits: report.layouts.peaks, aboveBaseline: report.layouts.exceedsBaseline }))
 } catch (e) {
   report.errors.push(String(e))
   console.error(e)
