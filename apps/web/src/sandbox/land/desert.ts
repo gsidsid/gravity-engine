@@ -235,6 +235,21 @@ Bed pavedAt(vec2 p,float close_,float footing,vec3 v,vec3 sun,out vec2 left_){
   if(footing<1.5)many+=.8*(1.-smoothstep(.3,1.5,footing))*swell(p/9.7+7.3).x;
   if(footing<.6)many+=.8*(1.-smoothstep(.2,.6,footing))*swell(p/1.3+2.9).x;
   many=close_*sat(many);
+  // The largest stone cell spans .26 m. Past .34 of that, strewPieces
+  // only mixes the mean cover into the free ground. Keep the six mixes
+  // in order, including their rounding, without setting up individual rays.
+  if(footing>=.09){
+    for(int k=0;k<6;k++){
+      float share=shapes[k].y*many;
+      if(o.whole<=.99&&share>0.){
+        float w=(1.-o.whole)*share*(.13+.3*share),all=o.whole+w;
+        o.tone=mix(o.tone,vec3(.8),w/all);
+        o.lit=mix(o.lit,left_.x,w/all);o.open=mix(o.open,left_.y,w/all);
+        o.whole=all;
+      }
+    }
+    return o;
+  }
   strew(p,floorOfStones,many,3u+sown,footing,v,sun,o,left_);
   return o;
 }

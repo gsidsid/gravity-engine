@@ -6,7 +6,7 @@ import type { Engine } from '@babylonjs/core/Engines/engine'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
-import { axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slotting, width, type Shown } from './footing'
+import { across, axisColumn, axisWidth, type surveyAxis, below, chart, corner, insetColumn, insets, insetStride, insetWidth, slots, slotting, width, type Shown } from './footing'
 import { quads, surveyLevel } from './tile'
 
 /** A tile with its heights, row by row. */
@@ -35,6 +35,44 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
+  // Adjacent complete tiles can share a WebGL transfer. Keep the spring
+  // and the slot allocator synchronous, with at most one tile row of scratch.
+  const pending = new Array<Float32Array | undefined>(slots)
+  let firstSlot = slots, after = 0, scratch: Float32Array | undefined
+  function queue(slot: number, data: Float32Array) {
+    pending[slot] = data
+    firstSlot = Math.min(firstSlot, slot)
+    after = Math.max(after, slot + 1)
+  }
+  function finishHeights() {
+    if (!after) return
+    try {
+      for (let start = firstSlot; start < after;) {
+        const first = pending[start]
+        if (!first) { start++; continue }
+        const [x, y] = corner(start)
+        let end = start + 1
+        while (end < after && end % across && pending[end]) end++
+        if (end === start + 1) write(first, x, y, side)
+        else {
+          const stride = (end - start) * side
+          const pixels = scratch ??= new Float32Array(width * side)
+          for (let slot = start; slot < end; slot++) {
+            const tile = pending[slot]!
+            let source = 0
+            for (let j = 0, offset = (slot - start) * side; j < side; j++, offset += stride)
+              for (let i = 0; i < side; i++) pixels[offset + i] = tile[source++]
+          }
+          write(pixels.subarray(0, stride * side), x, y, stride, side)
+        }
+        start = end
+      }
+    } finally {
+      pending.fill(undefined, firstSlot, after)
+      firstSlot = slots
+      after = 0
+    }
+  }
   const water = contactWater(write)
   const restoreAxis = () => {
     water.restore()
@@ -46,8 +84,11 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     texture,
     axis,
     restoreAxis,
+    finishHeights,
     placeWater: water.place,
     release(tile: Drawn) {
+      const slot = held.of.get(tile)
+      if (slot !== undefined) pending[slot] = undefined
       if (tile.source && tile.level >= 0) {
         const x = (tile.x << tile.level) + span / 2, z = (tile.z << tile.level) + span / 2
         // Releasing a live slot (including context loss) requires a full
@@ -59,9 +100,11 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
     },
     /** A moving tile keeps its slot. On a sparse step the spring supplies
      * every vertex that can move, in increasing row-major order. */
-    refresh(tile: Drawn, sparse?: Uint16Array) {
+    refresh(tile: Drawn, sparse?: Uint16Array, group = false) {
       const slot = held.of.get(tile)
       if (slot === undefined) return
+      if (group && (!sparse || pending[slot])) return queue(slot, tile.heights)
+      if (!group && after) finishHeights()
       const [x, y] = corner(slot)
       if (!sparse) return write(tile.heights, x, y, side)
       if (!sparse.length) return
@@ -78,16 +121,18 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
           return write(column.subarray(0, end - first), x + i, y + first, 1, end - first)
         }
       }
-      if (!first && end === side) return write(tile.heights, x, y, side)
+      if (!first && end === side) return group ? queue(slot, tile.heights) : write(tile.heights, x, y, side)
       write(tile.heights.subarray(first * side, end * side), x, y + first, side, end - first)
     },
     /** Says which tiles are drawn from now on. */
     show(tiles: readonly Drawn[]) {
       water.show(tiles)
       for (const t of held.take(tiles)) {
-        t.source = corner(held.of.get(t)!)
-        write(t.heights, ...t.source, side)
+        const slot = held.of.get(t)!
+        t.source = corner(slot)
+        queue(slot, t.heights)
       }
+      finishHeights()
       // A complete dyadic cover assigns one level and slot to every cell.
       // The first cell identifies its entire aligned square. Only changed
       // squares need relabelling. Upload their enclosing rows directly

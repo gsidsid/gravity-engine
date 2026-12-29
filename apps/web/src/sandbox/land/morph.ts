@@ -430,11 +430,23 @@ export function transitions<T extends Block>(limit = top) {
     }
     return peak > metresPerFrame ? dt * Math.max(0.03, metresPerFrame / peak) : dt
   }
-  function advance(seconds: number, x?: number, z?: number) {
-    if (!(seconds > 0) || !moving.size) return
+  let previousStep: number | undefined
+  function advance(seconds: number, x?: number, z?: number, distanceStep = 0) {
+    if (!(seconds > 0 || distanceStep > 0) || !moving.size) {
+      previousStep = undefined
+      return
+    }
     // Exact critically damped step. A reversal carries velocity along with
     // position. The same linear filter on both sides preserves a shared edge.
-    const raw = Math.min(seconds, 0.05)
+    // A long worker turn otherwise moves an entire ridge in one frame.
+    // Share each capped interval equally with the next frame. At most
+    // 25 ms can be outstanding, independent of flight duration.
+    const span = Math.min(seconds, 0.05)
+    const elapsed = (span + (previousStep ?? Math.min(span, 1 / 60))) / 2
+    previousStep = span
+    // The retirement distance bounds live geometry at high speed. Apply
+    // it after filtering so a sudden acceleration cannot extend the trail.
+    const raw = Math.max(elapsed, Math.min(distanceStep, 0.05))
     let dt = raw
     if (x !== undefined && z !== undefined) {
       dt = stride(raw, x, z)
@@ -530,6 +542,7 @@ export function transitions<T extends Block>(limit = top) {
       shown.clear()
       goals.clear()
       moving.clear()
+      previousStep = undefined
       changed.clear()
     },
   }

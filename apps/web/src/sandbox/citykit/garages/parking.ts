@@ -26,9 +26,9 @@ export function forecourt(city?:Capital){
   let count=0
   return {
     begin(){count=0},
-    offer(stakes:Float32Array,i:number,f:number,k:number){
+    offer(stakes:Float32Array,i:number,f:number,k:number,offset=i*16){
       if(!isGarage(f,k)&&(f<82||f>89))return
-      const a=i*16,c=stakes[a],s=stakes[a+8]
+      const a=offset,c=stakes[a],s=stakes[a+8]
       const cells=spaces(f,k)
       const van=city&&f===86&&k===3?postalVans(city).get(i):undefined
       for(let j=0;j<cells.length+(van?1:0);j++){

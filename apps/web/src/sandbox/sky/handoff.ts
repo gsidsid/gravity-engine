@@ -1,14 +1,15 @@
-/** Bring a newly available weather map into the picture once. The first
- * frame starts at zero even if loading blocked the previous frame. Later
- * weather changes already interpolate the map itself. */
+/** A first chart behind the opaque launch cover can light the very
+ * first flight frame. In an exposed flight ease it in, even after a
+ * stall. Later weather changes already interpolate the map itself. */
 export function arrival() {
   let last: number | undefined, progress = 0
-  return (available: boolean, seconds: number) => {
+  return (available: boolean, seconds: number, preparing = false) => {
     if (!available) {
       last = undefined
       return (progress = 0)
     }
-    if (last !== undefined) progress = Math.min(1, progress + Math.max(0, Math.min(0.1, (seconds - last) / 0.45)))
+    if (preparing) progress = 1
+    else if (last !== undefined) progress = Math.min(1, progress + Math.max(0, Math.min(0.1, (seconds - last) / 0.45)))
     last = seconds
     return progress * progress * (3 - 2 * progress)
   }
@@ -17,6 +18,38 @@ export function arrival() {
 /** Cloud layers use the same ray length in kilometres on both sides of
  * the change from local weather to the planet chart. */
 export const region = 'float localCloud(float t){return 1.-smoothstep(40.,60.,t);}'
+
+/** The orbital camera meters the sunlit cloud tops. Its view of the
+ * column must still match the light and shadow seen below the deck. */
+export const cloudExposure = `
+// Follow the rain thresholds used for storm formation in the planet view.
+// Retain the original exposure in dry air and light rain.
+float stormExposure(float rain){return smoothstep(.25,.75,rain);}
+vec4 cloudTop(vec4 bank,float altitude,float roof,float up,float rain){
+  // Rain in the pilot's column cuts up to 70% of direct light in
+  // cloudLight. Ease out that loss in the upper camera's exposure,
+  // leaving the physical light, density and transmission alone.
+  float above=altitude-max(12.,roof);
+  float open=.7*rain*stormExposure(rain)*smoothstep(0.,18.,above)*smoothstep(0.,.3,up);
+  if(open>0.){
+    // The shoulder is on the cloud colour, before coverage. Highlights
+    // stay in range. Leave traces that round to clear in half precision
+    // untouched up to the planet's .004 threshold for a visible bank.
+    float body=1.-bank.a;
+    vec3 value=clamp(bank.rgb/max(.001,body),0.,1.);
+    bank.rgb/=1.-open*smoothstep(.001,.004,body)*(1.-value);
+  }
+  return bank;
+}
+vec3 betweenSkies(vec3 globe,vec3 local,float share,float rain){
+  // Both skies are display colours. Crossfade their intensities to
+  // avoid artificially darkening an overcast sky at twilight.
+  vec3 color=mix(globe,local,share);
+  if(share>=1.||rain<=.25)return color;
+  vec3 exposed=sqrt(mix(globe*globe,local*local,share));
+  return mix(color,exposed,stormExposure(rain));
+}
+`
 
 /** Vary the length of a stride continuously, including when an extra
  * sample enters at the far end of the ray. */

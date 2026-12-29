@@ -10,6 +10,10 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { bedSide, castingCrowns, undergrowth, coverExtent, type Patch } from './scatter'
 import { established, resolved, settling, standing } from './standing'
 import { sow, type Sun } from './sowing'
+import { cameraEdges } from '../genesis/sight'
+import { passingGround } from './motionDetail'
+import { seedAhead, type Ahead } from './seedAhead'
+import { betterBeds, staleBeds } from './herbBeds'
 import { canopy, shootMap } from './canopy'
 import { opacity, crownSize, crownProjection } from './crownLight'
 import { clumpReach, vertexSource, fragmentSource } from './foliage'
@@ -112,6 +116,9 @@ export function* stands(
   const scene = root.getScene()
   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
   const lively = !!pipelineOf(scene) && forest
+  let ready: Ahead | undefined
+  const forecast = lively && data.globe && !data.town && !data.port &&
+    (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
   let source = standing(inherited, (scene.activeCamera?.globalPosition.x ?? 0) - root.position.x,
     (scene.activeCamera?.globalPosition.z ?? 0) - root.position.z, scene.getFrameId())
   const crop = yield* sow(
@@ -124,6 +131,10 @@ export function* stands(
     forest && !sprayPixels ? phyllo : 0,
     lively ? () => { void drawSprigs() } : undefined,
     source,
+    forecast ? worker => {
+      ready = seedAhead(worker)
+      root.onDisposeObservable.addOnce(ready.dispose)
+    } : undefined,
   )
   const { patches, shade, size } = crop
   const site = established(patches, data, source?.window)
@@ -250,6 +261,10 @@ export function* stands(
       ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
       : undefined
   if (turf) materials.push(...turf.materials)
+  if (ready && !turf) {
+    ready.dispose()
+    ready = undefined
+  }
   yield
   const streams = new Set<Buffer>()
   let arrival = hire && site && patches.some((p) => p.added !== undefined) ? 0 : 1
@@ -612,7 +627,7 @@ export function* stands(
   }
   yield
   const groundLayer =
-    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends) : undefined
+    floored(data) ? thickets(data, patches, hire && ((kind) => wooded(kind, 9)), friends, !!shelf, ready) : undefined
   const brush: typeof timber = []
   if (groundLayer) {
     for (const name of ['Turf and leaves', 'Grassy banks', 'Ferns', 'Root systems', 'Fallen wood', 'Heath', 'Bilberry shoots']) {
@@ -621,33 +636,50 @@ export function* stands(
     }
   }
   yield
-  const local = nursery(data, friends, !turf)
-  let outer: ReturnType<typeof extend> | undefined, lastBed = ''
+  const local = nursery(data, friends, !turf, ready)
+  let outer: ReturnType<typeof extend> | undefined
+  let goal = { x: 0, z: 0, range: 0 }
+  let centreX = Infinity, centreZ = Infinity, centreRange = 0
   function* extend(x: number, z: number, range: number) {
     horizon = yield* local.horizon(x, z, range)
+    centreX = x
+    centreZ = z
+    centreRange = range
     crowd.x = Infinity
   }
-  function distant(x: number, z: number, height: number) {
+  function distant(x: number, z: number, height: number, range: number) {
     if (!shelf) return
-    const range = herbRange()
+    const next = ready?.arrivals()
     // Start preparing while still above their longest approach, before
     // nearby roots and contact shadows ask for time on the same frame.
     if (height > range + 64) {
       if (horizon) {
         horizon = undefined
+        centreRange = 0
         gather(x, here.y, z, true)
       }
-      lastBed = ''
       outer = undefined
       return
     }
     const a = Math.round(x / 16) * 16, b = Math.round(z / 16) * 16
-    const key = a + ' ' + b + ' ' + range
-    if (!outer && key !== lastBed) {
+    // Discard stale replies on turns or a zoom. A completed patch replaces
+    // only a more distant one. The local generator can still finish if the
+    // worker is late, a packet fills up or the camera comes to a stop.
+    if (next && betterBeds(next, x, z, range, centreX, centreZ, centreRange)) {
+      outer = undefined
+      horizon = local.receive(next)
+      centreX = next.x
+      centreZ = next.z
+      centreRange = range
+      crowd.x = Infinity
+      return
+    }
+    if (outer && staleBeds(goal, x, z, range, centreX, centreZ, centreRange)) outer = undefined
+    if (!outer && (a !== centreX || b !== centreZ || range !== centreRange)) {
       // On a cold start publish the central beds first. The next survey
       // keeps these exact objects and adds the rest as time permits.
-      outer = extend(a, b, horizon ? range : 64)
-      lastBed = horizon ? key : ''
+      goal = { x: a, z: b, range: horizon ? range : 64 }
+      outer = extend(a, b, goal.range)
     }
     if (outer && advance(outer, 0.55)) outer = undefined
   }
@@ -658,17 +690,32 @@ export function* stands(
     below = false,
     lightDirty = !!initial
   yield
-  const clumps = trees ? inView(undergrowth(data, !hire, !turf), bedSide, clumpReach) : undefined
+  const growBed = trees ? undergrowth(data, !hire, !turf) : undefined
+  const clumps = growBed ? inView((i, j) => ready?.clumps(i, j) ?? growBed(i, j), bedSide, clumpReach) : undefined
   /** Plants that are on their way, and where the camera is meanwhile. */
   let planting: ReturnType<typeof plant> | undefined
   const here = { x: 0, y: 0, z: 0 }
+  const passage = passingGround(data, 0.48 * maskExtent), edges = new Float64Array(12)
   function ground(x: number, y: number, z: number) {
     const h = heightOf(data, x, z)
+    const above = Math.abs(y - h)
+    const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+    wild?.forecast(needed)
+    const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size && passage.outside()
+    // The outer seed heads, tall grass, tree crowns and shrubs keep
+    // their own selection and continue even when the inner disk misses.
+    const range = shelf ? herbRange() : 0
+    if (ready) {
+      // A survey can be drawn for the first time many frames after its
+      // creation. Put the ring under the live camera before that handoff.
+      const live = root.isEnabled()
+      ready.move(x, z, live && !passed ? above : Infinity, live && below, above <= range + 64 ? range : 0)
+    }
     here.x = x
     here.y = y
     here.z = z
-    distant(x, z, Math.abs(y - h))
-    if (Math.abs(y - h) > 87) {
+    distant(x, z, above, range)
+    if (above > 87 || passed) {
       if (close) {
         blades?.([])
         leaves?.([])
@@ -780,9 +827,13 @@ export function* stands(
     turf,
     cover,
     shadows,
+    course: passage.course,
     focus,
     fastLight,
     shadowFrame,
+    // Nested addresses use the centre of this rectangle. Adjust the
+    // visible rim without uploading the height texture a second time.
+    footprint: bounds,
     place(surface?: ReturnType<typeof refine>) {
       if (surface) {
         const { east, south, heights: field } = surface
@@ -903,6 +954,7 @@ export function* stands(
     },
     dispose() {
       if (stop) root.onDisposeObservable.remove(stop)
+      ready?.dispose()
       for (const buffer of streams) buffer.dispose()
       clearTimeout(due)
       hire?.dispose()

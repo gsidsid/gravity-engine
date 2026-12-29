@@ -1,6 +1,8 @@
 import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
@@ -21,6 +23,7 @@ import { fading, reach as projects } from '../view/detail'
 import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
+import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
 import { airflowGLSL, airflowOf, airUniforms } from '../particles/airflow'
@@ -532,22 +535,36 @@ ${texels.map((v, l) => `  if(away<${f(0.43 * across * v)}&&sum.a<.999){
 }
 `
 
+const localSide = 128, leafReach = 16
+type LocalSquare = { x: number; z: number }
+type Stand = { trees: Float32Array; offsets?: number[] }
+// A square is queried only within its half-side. Keep every root in
+// the surrounding halo, including those exactly on the outer boundary.
+function outside(square: LocalSquare, trees: Float32Array, k: number, reach: number) {
+  const half = localSide / 2 + reach
+  return Math.abs(trees[k] - square.x) > half || Math.abs(trees[k + 2] - square.z) > half
+}
+
 /** How close a place is to the foot of a tree: 1 at the trunk, 0 where its
  * roots and most of what it sheds end. */
-export function feet(woods: readonly { trees: Float32Array }[]) {
+export function feet(woods: readonly Stand[], square?: LocalSquare) {
   const side = 8,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
-  for (const { trees } of woods)
-    for (let k = 0; k < trees.length; k += 8) {
+  for (const { trees, offsets } of woods)
+    for (let r = 0, n = offsets?.length ?? trees.length / 8; r < n; r++) {
+      const k = offsets ? offsets[r] : r * 8
+      if (square && outside(square, trees, k, side)) continue
       const kind = trees[k + 7],
         tall = trees[k + 3]
       if (tall < 3 || (kind >= grown ? !natives[kind].tree : kind > 3)) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
-      if (held) held.push(trees[k], trees[k + 2], tall)
-      else cells.set(key, [trees[k], trees[k + 2], tall])
+      const radius = Math.min(side, 1.2 + 0.17 * tall)
+      if (held) held.push(trees[k], trees[k + 2], radius)
+      else cells.set(key, [trees[k], trees[k + 2], radius])
     }
+  if (!cells.size) return () => 0
   return (x: number, z: number) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
@@ -557,8 +574,9 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
         const held = cells.get(cell(a, b))
         if (!held) continue
         for (let k = 0; k < held.length; k += 3) {
-          const off =
-            Math.hypot(held[k] - x, held[k + 1] - z) / Math.min(side, 1.2 + 0.17 * held[k + 2])
+          const dx = held[k] - x, dz = held[k + 1] - z, radius = held[k + 2]
+          if (Math.abs(dx) >= radius || Math.abs(dz) >= radius) continue
+          const off = Math.hypot(dx, dz) / radius
           if (off < 1) near = Math.max(near, 1 - off * off * (3 - 2 * off))
         }
       }
@@ -567,21 +585,25 @@ export function feet(woods: readonly { trees: Float32Array }[]) {
 }
 
 /** Trees that drop their leaves on a place, each with how near it is, 0 to 1. */
-function above(woods: readonly { trees: Float32Array }[]) {
-  const side = 16,
+function above(woods: readonly Stand[], square?: LocalSquare) {
+  const side = leafReach,
     cells = new Map<number, number[]>()
   const cell = (i: number, j: number) => (i + 32768) * 65536 + j + 32768
-  for (const { trees } of woods)
-    for (let k = 0; k < trees.length; k += 8) {
+  for (const { trees, offsets } of woods)
+    for (let r = 0, n = offsets?.length ?? trees.length / 8; r < n; r++) {
+      const k = offsets ? offsets[r] : r * 8
+      if (square && outside(square, trees, k, side)) continue
       const kind = trees[k + 7],
         tall = trees[k + 3]
+      if (tall < 3) continue
       const { tree, leaf } = natives[kind]
-      if (tall < 3 || !tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
+      if (!tree || (leaf !== organs.leaves && leaf !== organs.needles)) continue
       const key = cell(Math.floor(trees[k] / side), Math.floor(trees[k + 2] / side))
       const held = cells.get(key)
       if (held) held.push(trees[k], trees[k + 2], tall, kind)
       else cells.set(key, [trees[k], trees[k + 2], tall, kind])
     }
+  if (!cells.size) return () => {}
   return (x: number, z: number, each: (near: number, tall: number, kind: number) => void) => {
     const i = Math.floor(x / side),
       j = Math.floor(z / side)
@@ -591,7 +613,9 @@ function above(woods: readonly { trees: Float32Array }[]) {
         if (!held) continue
         for (let k = 0; k < held.length; k += 4) {
           // The wind carries them about as far as the tree is tall.
-          const off = Math.hypot(held[k] - x, held[k + 1] - z) / Math.min(side, 3 + held[k + 2])
+          const dx = held[k] - x, dz = held[k + 1] - z, radius = Math.min(side, 3 + held[k + 2])
+          if (Math.abs(dx) >= radius || Math.abs(dz) >= radius) continue
+          const off = Math.hypot(dx, dz) / radius
           if (off < 1) each((1 - off) ** 2, held[k + 2], held[k + 3])
         }
       }
@@ -619,26 +643,72 @@ export function crowns(woods: readonly { trees: Float32Array }[], trees = above(
   }
 }
 
-/** Only ground within walking distance needs individual roots and leaves.
- * A whole survey can hold a million plants. Index the patches crossing a
- * queried square, retaining the 16 m halo and original tree order at seams. */
+// A 384 m patch crosses several 128 m squares. Split it once, on demand,
+// keeping offsets into its immutable survey instead of copying plant records.
+// A root can touch four squares. Keep the full leaf halo even for short trees.
+type Patch = { trees: Float32Array; squares?: Map<number, number[]> }
+const squareKey = (i: number, j: number) => i * 65536 + j
+function splitPatch(trees: Float32Array) {
+  const squares = new Map<number, number[]>()
+  for (let k = 0; k < trees.length; k += 8) {
+    if (trees[k + 3] < 3) continue
+    const x = trees[k], z = trees[k + 2]
+    const left = Math.floor((x - leafReach) / localSide), right = Math.floor((x + leafReach) / localSide)
+    const top = Math.floor((z - leafReach) / localSide), bottom = Math.floor((z + leafReach) / localSide)
+    for (let j = top; j <= bottom; j++) for (let i = left; i <= right; i++) {
+      const key = squareKey(i, j), offsets = squares.get(key)
+      if (offsets) offsets.push(k)
+      else squares.set(key, [k])
+    }
+  }
+  return squares
+}
+
+/** The coarse chart touches 9 × 9 squares, with extra squares on approach.
+ * Keep patch order across worker bands. It determines leaf sums at seams. */
 export function nearbyTrees(woods: readonly { x?: number; z?: number; trees: Float32Array }[]) {
-  const side = 128
-  function index(i: number, j: number) {
-    const x = (i + 0.5) * side, z = (j + 0.5) * side
-    const reach = side / 2 + 192 + 16
-    const near = woods.filter((p) => p.x === undefined || p.z === undefined ||
-      (Math.abs(p.x - x) <= reach && Math.abs(p.z - z) <= reach))
-    const canopy = above(near)
-    return { foot: feet(near), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
+  const side = localSide
+  const patches = new Map<number, Patch[]>()
+  // A stand with no bounds can touch any square. In that case build the
+  // small global index directly, preserving its place among bounded stands.
+  if (woods.some((p) => p.x === undefined || p.z === undefined)) {
+    const canopy = above(woods)
+    return { feet: feet(woods), crowns: crowns(woods, canopy), shedders: shedders(woods, canopy) }
+  }
+  let ready = false
+  function prepare() {
+    const reach = side / 2 + 192 + leafReach
+    for (const p of woods) {
+      const source: Patch = { trees: p.trees }
+      const left = Math.ceil((p.x! - reach) / side - 0.5), right = Math.floor((p.x! + reach) / side - 0.5)
+      const top = Math.ceil((p.z! - reach) / side - 0.5), bottom = Math.floor((p.z! + reach) / side - 0.5)
+      for (let j = top; j <= bottom; j++) for (let i = left; i <= right; i++) {
+        const key = squareKey(i, j), list = patches.get(key)
+        if (list) list.push(source)
+        else patches.set(key, [source])
+      }
+    }
+    ready = true
+  }
+  function index(i: number, j: number, key: number) {
+    if (!ready) prepare()
+    const near: Stand[] = []
+    for (const p of patches.get(key) ?? []) {
+      p.squares ??= splitPatch(p.trees)
+      const offsets = p.squares.get(key)
+      if (offsets) near.push({ trees: p.trees, offsets })
+    }
+    const square = { x: (i + 0.5) * side, z: (j + 0.5) * side }
+    const canopy = above(near, square)
+    return { foot: feet(near, square), cover: crowns(near, canopy), leaves: shedders(near, canopy) }
   }
   const held = new Map<number, ReturnType<typeof index>>()
   const at = (x: number, z: number) => {
-    const i = Math.floor(x / side), j = Math.floor(z / side), key = i * 65536 + j
+    const i = Math.floor(x / side), j = Math.floor(z / side), key = squareKey(i, j)
     let local = held.get(key)
     if (!local) {
-      if (held.size >= 16) held.delete(held.keys().next().value!)
-      held.set(key, local = index(i, j))
+      if (held.size >= 128) held.delete(held.keys().next().value!)
+      held.set(key, local = index(i, j, key))
     }
     return local
   }
@@ -772,6 +842,29 @@ type Held = {
 
 type Answer = { plot?: Plot; strewn?: Strewn; chart?: ReturnType<typeof survey> }
 
+// A gap between plots releases the last submesh's program even though the
+// lawn is still in view. Hold one cache reference per actual shader until
+// the last survey on this terrain retires. Meshes, VAOs and all material
+// bindings still belong to the individual plots and surveys.
+const lawnPrograms = sharedSurvey((scene: Scene) => {
+  const held = new Set<Effect>()
+  return {
+    keep({ effect }: { effect: Effect }) {
+      if (held.has(effect) || effect.isDisposed) return
+      // Babylon's createEffect acquires a reference on an exact cache hit.
+      const acquired = scene.getEngine().createEffect(
+        effect.name, effect.getAttributesNames(), effect.getUniformNames(), effect.getSamplers(), effect.defines,
+      )
+      if (acquired === effect) held.add(effect)
+      else acquired.dispose()
+    },
+    dispose() {
+      for (const effect of held) if (!effect.isDisposed) effect.dispose()
+      held.clear()
+    },
+  }
+})
+
 export function lawn(
   root: TransformNode,
   data: LandData,
@@ -883,6 +976,10 @@ export function lawn(
   })
   const nearMaterials = [...bladed, litter]
   const materials = [...nearMaterials, ...fields.materials]
+  const programs = lawnPrograms(scene, terrain, data.seed)
+  // A pending survey can be cancelled before its plant generator returns.
+  const retire = root.onDisposeObservable.addOnce(programs.release)
+  for (const m of materials) m.onEffectCreatedObservable.add(programs.value.keep)
   // One strip for each number of steps, which narrows to a point.
   const strips = levels.map(({ rows }) => {
     const positions: number[] = [],
@@ -1085,6 +1182,10 @@ export function lawn(
     )
   }
   function receive(p: Held, plot: Plot) {
+    // The two workers can finish in either order. A coarse reply is a
+    // useful stand-in until a finer one lands. Replacing that finer mesh
+    // would leave this plot coarse until eviction, since asked stays fine.
+    if (plot.level >= p.level) return
     p.previous = p.blades ? shareAt(levels[p.level].from) : 0
     p.arrived = 0
     drop(p.blades)
@@ -1439,6 +1540,8 @@ export function lawn(
       chart.dispose()
       table.dispose()
       for (const m of nearMaterials) m.dispose()
+      root.onDisposeObservable.remove(retire)
+      programs.release()
     },
   }
 }

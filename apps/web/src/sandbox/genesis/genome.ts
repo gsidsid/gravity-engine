@@ -216,11 +216,11 @@ const toUnit = (n: Gene, v: number) => {
   const [low, high, , log] = genes[n] as readonly [number, number, number, 'log'?]
   return log ? lg(v / low) / lg(high / low) : (v - low) / (high - low)
 }
-const fromUnit = (n: Gene, u: number) => {
+const fromUnit = (n: Gene, u: number, span?: number) => {
   const [low, high, , log] = genes[n] as readonly [number, number, number, 'log'?]
   // Genes push back at the ends of their range, so few pile up there.
   const t = u < 0 ? -u / (1 - 3 * u) : u > 1 ? 1 - (u - 1) / (1 + 3 * (u - 1)) : u
-  return log ? low * exp2(t * lg(high / low)) : low + (high - low) * t
+  return log ? low * exp2(t * (span ?? lg(high / low))) : low + (high - low) * t
 }
 
 /** A child line. `step` 1 is the change between genera. Genes change in
@@ -314,6 +314,18 @@ export function regional(s: Species, key: Key, traits: readonly Gene[]) {
     if (leaflets) out.leaflets = s.genome.leaflets < 2 ? 0 : Math.max(3, out.leaflets)
     return out
   }
+}
+
+/** The chart reads only a few traits per species. Keep the original gene
+ * number and operation order without copying every trait of every plant. */
+export function traitAt(s: Species, key: Key, n: Exclude<Gene, 'leaflets'>) {
+  if ((fixed as readonly Gene[]).includes(n)) return () => s.genome[n]
+  const i = names.indexOf(n)
+  const drift = child(s.key, i), value = toUnit(n, s.genome[n]), offset = 0.045 * bell(key, 200 + i)
+  const [low, high, scale, log] = genes[n] as readonly [number, number, number, 'log'?]
+  const span = log ? lg(high / low) : undefined
+  return (x: number, z: number) =>
+    fromUnit(n, value + scale * (0.12 * noise(drift, x / 640, 0.5, z / 640) + offset), span)
 }
 
 /** How well a species does at a place, 0 to 1. The same law for all. What

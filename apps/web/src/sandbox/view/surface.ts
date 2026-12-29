@@ -14,7 +14,7 @@ import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import {createLand,portHalfExtents} from '../land'
 import {canReplace,chartVelocity,nextSurvey,surveyMotion,surveyTurn} from '../land/prediction'
-import {contactReach,contactTarget,usefulContact} from '../land/route'
+import {contactReach,nextContact,usefulContact} from '../land/route'
 import {groundOf as groundData,type Groundwork} from '../land/groundwork'
 import type {Rocks} from '../land/rockface'
 import {surveyReach,type TileData,type TileKey} from '../land/tile'
@@ -128,7 +128,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
  let warning:ReturnType<typeof signalOptics>|undefined
  let scrub:ReturnType<typeof extraction>|undefined
  let airlight:ReturnType<typeof valleyAir>
- let working=false,issued=0,turnaround=0
+ let working=false,issued=0,turnaround=0,priorDelay=0
  let arrived:Region|undefined
  let regionalRequested=false
  let focus:[number,number]|undefined
@@ -222,7 +222,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    chart=next.world;turns++
    const neighbor=neighborOf(chart,world)
    seen=neighbor?.home?neighbor:undefined
-   focus=closeup=arrived=undefined;working=regionalRequested=false;turnaround=0
+   focus=closeup=arrived=undefined;working=regionalRequested=false;turnaround=priorDelay=0
    sounding=sound(d)
  }
  /** One plan of the site serves every survey, and what is built from it stays. */
@@ -510,12 +510,14 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    const sheltered=nearBay?.inside ?clamp((180+(nearBay.bay.capital?.roof??100)-craft.altitude_m)/19):0
    const weather:PlanetWeather={
      theme:chart.theme,seconds:time,cloud:a?.cloud??0,wind_m_s:a?.wind_m_s??[0,0,0],
+     selectedAt_m:a&&sample.setup.weather!==undefined?craft.altitude_m:undefined,
      visibility_m:a?.visibility_m??80000,precipitation:(a?.precipitation??0)*(1-sheltered),
      base_m:a?.cloud_base_m,top_m:a?.cloud_top_m,kind:a?.cloud_kind,
      clouds:a&&{kg_m3:a.cloud_kg_m3,cell_m:a.cloud_cell_m,convection:a.convection,shear_m_s:a.cloud_shear_m_s,cirrus:a.cirrus,
        rolls:a.rolls,anvil:a.anvil,veil:a.veil,wave:a.wave,middle:a.middle},
      ...world.globe&&a?localAir(a):{}
    }
+   const previous=state
    state=craft.state
    // Picture tests must set precipitation before the terrain, particles
    // and atmospheric scattering consume the same conditions.
@@ -574,25 +576,35 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land){
      const near=active&&clearance<185&&distance<780
+     const threshold=clearance<22?6:clearance<70?21:43
+     let accepted:Region|undefined
      if(arrived){
        const d=arrived
        arrived=undefined
+       priorDelay=turnaround
        turnaround=craft.state.time_s-issued
-       const at=near&&usefulContact(d,east,south)
+       const at=near&&usefulContact(d,east,south,focus,threshold)
        if(at){
-         focus=at;closeup=d
-         if(sounding)sounding.detail=d
-         ocean?.setSeabed(d,d.sea,true)
-         land.setDetail(d)
+         focus=at;closeup=accepted=d
        }
      }
      const delta=focus?Math.max(Math.abs(focus[0]-east),Math.abs(focus[1]-south)):Infinity
-     const threshold=clearance<22?6:clearance<70?21:43
      const limit=surveyReach(chart.port)-(chart.port?128:61)
-     if(!working&&near&&delta>threshold&&Math.max(Math.abs(east),Math.abs(south))<limit){
-       const [x,z]=contactTarget(east,south,chartVelocity(chart.place,craft.state),threshold,turnaround,limit)
-       issued=craft.state.time_s
-       working=true;send({world:chart,kind:'detail',east:x,south:z,to:turns})
+     if(!working&&near&&Math.max(Math.abs(east),Math.abs(south))<limit){
+       const step=previous?craft.state.time_s-previous.time_s:0
+       const next=nextContact(east,south,chartVelocity(chart.place,craft.state),threshold,turnaround,limit,
+         focus,step,previous&&chartVelocity(chart.place,previous),priorDelay)
+       if(next){
+         issued=craft.state.time_s
+         working=true;send({world:chart,kind:'detail',east:next[0],south:next[1],to:turns})
+       }
+     }
+     // Once a new centre is known, the next sample can run on the worker
+     // during this upload. Still install this one on the current frame.
+     if(accepted){
+       if(sounding)sounding.detail=accepted
+       ocean?.setSeabed(accepted,accepted.sea,true)
+       land.setDetail(accepted)
      }
      if(focus&&(!near&&clearance>224||delta>=contactReach))releaseDetail()
    }
@@ -754,7 +766,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
     slip[0]=slip[1]=0
     fallout?.restart()
     ocean?.restart()
-    issued=t.craft.state.time_s;turnaround=0
+    issued=t.craft.state.time_s;turnaround=priorDelay=0
     const offset=t.air?.environment?.offset_m
     // The camera reads sounding before the next update. A patch at the
     // old stand must not set the floor for the newly accepted position.

@@ -704,6 +704,27 @@ fn hub(plan: &Plan, radius_m: f64) -> Grade {
 }
 
 impl Site {
+    /// Loose rock clearance reads only road sections and district parcels.
+    /// Keep the normal site header so the client can use its site decoder.
+    pub(super) fn rubble_plan(&self) -> Result<String, String> {
+        #[derive(Serialize)]
+        struct Clearance<'a> {
+            version: u8,
+            base: f64,
+            central: &'a [Block],
+            districts: &'a [District],
+            roads: &'a [Section],
+        }
+        serde_json::to_string(&Clearance {
+            version: self.version,
+            base: self.base,
+            central: &self.central,
+            districts: &self.districts,
+            roads: &self.roads,
+        })
+        .map_err(|e| e.to_string())
+    }
+
     pub(super) fn empty(theme: Theme) -> Self {
         Self {
             version: 2,
@@ -1196,5 +1217,52 @@ impl super::World {
             .pads
             .iter()
             .any(|&[x, z, r]| (east - x).powi(2) + (south - z).powi(2) <= r * r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn rubble_plan_keeps_exact_sections_and_parcels_without_the_capital() {
+        let mut site = Site::empty(Theme::Alpine);
+        site.central.push([0., 1., 3., 4., 5.]);
+        site.roads.push(Section::unpack(&[
+            15.23, -0., 29., -31., 5.7, 6., 0., 183., 184.,
+        ]));
+        site.districts.push(District {
+            x: 31.,
+            z: -72.,
+            half_x: 58.,
+            half_z: 42.,
+            base: 183.,
+            kind: "plant",
+            seed: 7,
+            outpost: false,
+            open_ground: true,
+            hub: [30., -71.],
+            core: 0,
+            pad: Some(12.),
+            stop: Some([53., -43.]),
+            uses: vec!["cargo"],
+            bridge: vec![],
+            spans: vec![],
+            blocks: vec![[14., -70., 6., 9., 18.]],
+        });
+        site.town = serde_json::from_value(json!({
+            "capital": { "wards": [[1., 0., 30., 70., 183., 60., 1., 0., 0., 0., 0., 4.]] }
+        }))
+        .unwrap();
+        let before = serde_json::to_string(&site).unwrap();
+        let full: Value = serde_json::from_str(&before).unwrap();
+        let survey: Value = serde_json::from_str(&site.rubble_plan().unwrap()).unwrap();
+        assert!(full.get("capital").is_some());
+        assert_eq!(survey.as_object().unwrap().len(), 5);
+        for key in ["version", "base", "central", "districts", "roads"] {
+            assert_eq!(survey[key], full[key]);
+        }
+        assert_eq!(serde_json::to_string(&site).unwrap(), before);
     }
 }

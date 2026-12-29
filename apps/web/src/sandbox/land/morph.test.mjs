@@ -218,6 +218,46 @@ test('large frame times never skip from the displayed terrain straight to its re
   }
 })
 
+test('an isolated slow turn shares the ridge change and pays the full interval back on the next draw', () => {
+  const base = tile(1, 0, 0)
+  const fine = split(base)
+  const track = transitions()
+  track.choose([base])
+  track.choose(fine)
+  const state = track.shown.get(fine[0])
+  const age = () => state.age
+  track.advance(1 / 60)
+  const before = age()
+  track.advance(0.25)
+  close(age() - before, 1 / 30, 1e-9)
+  track.advance(1 / 60)
+  close(age() - before, 0.05 + 1 / 60, 1e-9)
+  // Continuous 30 Hz work must keep up. No catch-up spike on reversal.
+  for (let i = 0; i < 12; i++) track.advance(1 / 30)
+  close(age(), 0.475, 1e-9)
+  const shown = state.heights.slice()
+  track.choose([base])
+  assert.deepEqual(track.shown.get(fine[0]).heights, shown)
+  for (let i = 0; i < 18; i++) track.advance(0.1)
+  assert.equal(track.moving, 0)
+})
+
+test('time compression preserves the retirement distance without carrying it into a stop', () => {
+  const base = tile(1, 0, 0)
+  const fine = split(base)
+  const track = transitions()
+  track.choose([base])
+  track.choose(fine)
+  const state = track.shown.get(fine[0])
+  track.advance(.0125)
+  track.advance(.0125, undefined, undefined, 107 / 3000)
+  close(state.age, .0125 + 107 / 3000, 1e-9)
+  track.advance(.0125)
+  close(state.age, .025 + 107 / 3000, 1e-9)
+  track.advance(0, undefined, undefined, 107 / 1500)
+  close(state.age, .075 + 107 / 3000, 1e-9)
+})
+
 test('the landing patch follows the moving terrain only in its outer ring', () => {
   const bounds = [-128, 256, 128, 512]
   for (const current of [120, 165, 194, 153]) {

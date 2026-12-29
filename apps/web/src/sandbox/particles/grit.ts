@@ -4,6 +4,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector2, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { pipelineOf } from '../light/pipeline'
+import { readyAsCopies } from '../view/rehearse'
 import type { Airflow } from './airflow'
 import { blend, inkGLSL } from './ink'
 
@@ -100,6 +101,11 @@ export function createGrit(scene: Scene) {
   mesh.alphaIndex = Infinity
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setEnabled(false)
+  // A nonzero forcedInstanceCount selects the thin-instance program even
+  // though the drops have their own buffers instead of instance matrices.
+  scene.onBeforeRenderObservable.addOnce(() => {
+    if (!mesh.isDisposed() && mesh.material === material) readyAsCopies(mesh, true)
+  })
   const live: Grain[] = [], pixel = new Vector2(), sky = new Vector3()
   let next = 0, turn = 0
   return {

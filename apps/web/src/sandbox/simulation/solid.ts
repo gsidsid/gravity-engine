@@ -1,4 +1,4 @@
-import { bump, site_plan, solid_rocks } from '../../pkg/gravity.js'
+import { bump, bump_nearby, rubble_plan, solid_rocks } from '../../pkg/gravity.js'
 import { person } from '../genesis/far.ts'
 import { grow } from '../genesis/grow.ts'
 import { wooded } from '../genesis/natives.ts'
@@ -35,7 +35,7 @@ const largest = 4.5
 let rubble: { key: string; free: ReturnType<typeof offSite>; squares: Map<string, Rock[]> } | undefined
 function rubbleOf(world: WorldKey, key: string) {
   if (rubble?.key === key) return rubble
-  const site = world.port ? decodeSite(site_plan(key)) : undefined
+  const site = world.port ? decodeSite(rubble_plan(key)) : undefined
   return (rubble = {
     key,
     // The page draws none on sites and roads.
@@ -103,6 +103,26 @@ function stemsAt(list: Float32Array, k: number) {
   return stems
 }
 
+// A fixed-width numeric header followed by all knots in stem order. The
+// worker makes a synchronous WASM call, so the same scratch space can serve
+// the following step. Preserve the original ids used to identify fallen trees.
+let packed = new Float64Array(0)
+function pack(stems: { id: number; east_m: number; south_m: number; knots: number[] }[]) {
+  let size = 0
+  for (const s of stems) size += 4 + s.knots.length
+  if (size > packed.length) packed = new Float64Array(size)
+  let k = 0
+  for (const s of stems) {
+    packed[k++] = s.id
+    packed[k++] = s.east_m
+    packed[k++] = s.south_m
+    packed[k++] = s.knots.length / 4
+    packed.set(s.knots, k)
+    k += s.knots.length
+  }
+  return packed.subarray(0, size)
+}
+
 export type Step = {
   world: WorldKey
   /** Height over the ground, and from the middle of the ship to its furthest point. */
@@ -131,10 +151,18 @@ export function collide(s: Step): Bump | undefined {
     [x1, z1] = offsetOn(s.world.place, s.to)
   const reach = s.reach_m + Math.hypot(x1 - x, z1 - z)
   const from = rubbleOf(s.world, key)
-  const ahead = 1 / step_s
-  scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
+  // The next second of speculative rock generation used to run even
+  // during level flight above the canopy. Resume when descending toward
+  // the rock band. Always gather the entire current footprint below,
+  // even if a rising hillside or abrupt dive outruns that prediction.
+  const band = s.reach_m + 2 * largest
+  const falling = (Math.hypot(...s.from.position_m) - Math.hypot(...s.to.position_m)) / step_s
+  if (s.over_m < band + Math.max(0, falling)) {
+    const ahead = 1 / step_s
+    scout(from, x + (x1 - x) * ahead, z + (z1 - z) * ahead, reach + largest + square)
+  }
   const stones =
-    s.over_m < s.reach_m + 2 * largest
+    s.over_m < band
       ? squares(x, z, reach + largest)
           .flatMap(([, i, j]) => find(from, i, j))
           .filter((r) => Math.hypot(r.x - x, r.z - z) < reach + r.wide)
@@ -156,9 +184,10 @@ export function collide(s: Step): Bump | undefined {
     inertia_kg_m2: s.inertia_kg_m2,
     lost: s.lost,
     rocks: stones.slice(0, 256).map((r) => r.key),
-    trunks: trunks.slice(0, 256),
+    trunks: [],
   })
-  const reply = bump(`${request.slice(0, -1)},"parts":${s.parts}}`)
+  const step = `${request.slice(0, -1)},"parts":${s.parts}}`
+  const reply = trunks.length ? bump_nearby(step, pack(trunks.slice(0, 256))) : bump(step)
   if (!reply) return
   const out = JSON.parse(reply) as Omit<Bump, 'felled'> & { felled: { id: number; way: [number, number]; speed_m_s: number }[] }
   const once = out.felled.filter((f, i) => out.felled.findIndex((g) => g.id === f.id) === i)

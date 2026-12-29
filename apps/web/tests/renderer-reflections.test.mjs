@@ -41,6 +41,9 @@ test('landing trials exercise both target layouts without a real patch or a sing
   canvas.dataset.shadows='ready'
   scene.onAfterRenderObservable.notifyObservers(scene)
   assert.ok(landingPending(root))
+  assert.ok(!trial.isEnabled(), 'the first view with ready shadows owns its own submission')
+  scene.onAfterRenderObservable.notifyObservers(scene)
+  assert.ok(landingPending(root))
   assert.ok(trial.isEnabled())
   assert.ok(trial.metadata.skipRadiance)
   linked=true

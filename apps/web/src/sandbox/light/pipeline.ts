@@ -139,6 +139,11 @@ export class Pipeline {
   private departureAt = 1
   /** Count completed lighting passes, never elapsed time under the panel. */
   get presented() { return this.projected >= this.departureAt }
+  /** Only the main opaque phase, after the jittered projection and clear. */
+  get opaquePixels() {
+    const t = this.targets
+    return this.drawing && t && this.engine._currentRenderTarget === t.main ? t.w * t.h : 0
+  }
   /** Development: draw one stage this many extra times to learn its cost. */
   extra: { stage: string; times: number } = { stage: '', times: 0 }
   readonly frame: LightFrame
@@ -259,7 +264,7 @@ export class Pipeline {
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
       cloudsOver: stage('clouds over the ground', cloudsOverShader,
-        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'aboveCity'],
+        [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'aboveCity', 'airMass'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
       sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
@@ -1252,6 +1257,7 @@ export class Pipeline {
     if ((land || clouds) && !this.view) {
       effect = this.bind('cloudsOver', t.lit)
       this.see(effect)
+      effect.setFloat4('airMass', ...frame.haze)
       effect._bindTexture('depthMap', t.depth)
       effect._bindTexture('surfaceMeta', this.skin(3))
       effect.setTexture('landLight', land?.light ?? null)

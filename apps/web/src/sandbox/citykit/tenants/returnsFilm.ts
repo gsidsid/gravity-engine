@@ -282,7 +282,7 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme,survey
   return {p,axis,uv,spec,index,opposite,pavement}
 }
 
-export function returnPanes(root:TransformNode,theme:PortTheme,city?:Capital,stakes?:Float32Array) {
+export function returnPanes(root:TransformNode,theme:PortTheme,city?:Capital,stakes?:Float32Array|((i:number)=>boolean)) {
   const survey=city?streetOutlook(city,stakes):undefined
   const scene=root.getScene(),air=new Vector4(),focus=new Vector3()
   const seats:Seat[]=[]

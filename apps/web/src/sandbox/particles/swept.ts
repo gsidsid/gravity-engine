@@ -8,6 +8,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { softEdge } from '../light/lamps'
 import { pipelineOf } from '../light/pipeline'
 import type { Triple } from './airflow'
+import { prepareIgnition } from './ignition'
 import { turbulenceOf } from './noise'
 
 // The ground that exhaust has swept clean: darker, without the coat of dust.
@@ -86,6 +87,7 @@ export function createSwept(scene: Scene) {
   // Before halos, dust and everything else that lies over the ground.
   mesh.alphaIndex = -1
   mesh.setEnabled(false)
+  prepareIgnition(mesh, material)
   const middle = new Vector4(), site = new Vector4(), back = new Matrix()
 
   return {

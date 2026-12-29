@@ -24,6 +24,9 @@ fn breaks_j(width_m: f64) -> f64 {
 const KNOT: usize = 4;
 /// Sides of a trunk.
 const SIDES: u32 = 12;
+/// Keep at most this many convex hulls from the preceding contact query.
+/// Charge by pairs of rings, not by trees: one stem can have many knots.
+const TRUNK_SEGMENTS: usize = 1024;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,9 +105,11 @@ struct Rocks {
     known: HashMap<u64, (stones::Lump, Option<Obstacle>)>,
 }
 type Hull = (String, Rc<Vec<Part>>);
+type TrunkShapes = HashMap<Vec<u64>, SharedShape>;
 thread_local! {
     static ROCKS: RefCell<Option<Rocks>> = const { RefCell::new(None) };
     static HULL: RefCell<Option<Hull>> = const { RefCell::new(None) };
+    static TRUNKS: RefCell<TrunkShapes> = RefCell::default();
 }
 /// Rocks that are kept, and the smallest that a ship feels. Its feet press
 /// smaller ones into the ground.
@@ -200,11 +205,7 @@ impl<'a> Chart<'a> {
     }
 }
 
-fn trunk(w: &World, t: &Tree) -> Result<Obstacle, String> {
-    let foot = w
-        .spot([t.east_m, t.south_m])
-        .ok_or("a trunk outside the land")?
-        .height;
+fn trunk_shape(knots: &[f64]) -> Result<SharedShape, String> {
     let mut shapes = vec![];
     let ring = |k: &[f64; KNOT]| {
         let [x, y, z, r] = *k;
@@ -213,15 +214,55 @@ fn trunk(w: &World, t: &Tree) -> Result<Obstacle, String> {
             Point::new(x + r * a.cos(), y, z + r * a.sin())
         })
     };
-    for two in t.knots.as_chunks::<KNOT>().0.windows(2) {
+    for two in knots.as_chunks::<KNOT>().0.windows(2) {
         let points: Vec<_> = ring(&two[0]).chain(ring(&two[1])).collect();
         let shape = SharedShape::convex_hull(&points).ok_or("a flat trunk")?;
         shapes.push((Isometry::identity(), shape));
     }
-    Ok(Obstacle::new(
-        Isometry::translation(t.east_m, foot, t.south_m),
-        SharedShape::compound(shapes),
-    ))
+    Ok(SharedShape::compound(shapes))
+}
+
+/// Adjacent steps usually test the same trees. Only the local shape is a
+/// function of the knots alone. Query today's ground, rebuild the placement
+/// and bounds, and preserve input order even if tree IDs or the chart change.
+fn plant(
+    w: &World,
+    trees: &[Tree],
+    previous: &mut TrunkShapes,
+    obstacles: &mut Vec<Obstacle>,
+    mut room: usize,
+) -> Result<(), String> {
+    let mut keep = TrunkShapes::new();
+    for t in trees {
+        let foot = w
+            .spot([t.east_m, t.south_m])
+            .ok_or("a trunk outside the land")?
+            .height;
+        let segments = t.knots.len() / KNOT - 1;
+        let shape = if segments > room {
+            // Never drop a tree or change its geometry to meet the budget.
+            trunk_shape(&t.knots)?
+        } else {
+            let key: Vec<_> = t.knots.iter().map(|n| n.to_bits()).collect();
+            if let Some(known) = keep.get(&key) {
+                known.clone()
+            } else {
+                let shape = match previous.remove(&key) {
+                    Some(shape) => shape,
+                    None => trunk_shape(&t.knots)?,
+                };
+                room -= segments;
+                keep.insert(key, shape.clone());
+                shape
+            }
+        };
+        obstacles.push(Obstacle::new(
+            Isometry::translation(t.east_m, foot, t.south_m),
+            shape,
+        ));
+    }
+    *previous = keep;
+    Ok(())
 }
 /// Width of a trunk where it is hit.
 fn width(t: &Tree, height: f64) -> f64 {
@@ -250,10 +291,100 @@ impl Thing {
 }
 
 pub fn bump(input: &str) -> Result<Option<String>, String> {
+    resolve(read_step(input)?, false)
+}
+
+fn read_step(input: &str) -> Result<Input, String> {
     if input.len() > 200_000 {
         return Err("oversize contact request".into());
     }
-    let q: Input = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    serde_json::from_str(input).map_err(|e| e.to_string())
+}
+
+/// A dense stand can exceed the JSON limit with fewer than a hundred
+/// stems. Keep the same 256 stems the page selected, in the same order.
+/// Each record is the page ID, east, south, knot count, then x,y,z,r per
+/// knot. All four fields of every knot retain double precision.
+pub fn bump_nearby(input: &str, mut packed: &[f64]) -> Result<Option<String>, String> {
+    let mut q = read_step(input)?;
+    if !q.trunks.is_empty() || packed.len() > 256 * (4 + KNOT * 256) {
+        return Err("invalid packed trunk list".into());
+    }
+    while !packed.is_empty() {
+        let [id, east_m, south_m, count, rest @ ..] = packed else {
+            return Err("missing trunk header".into());
+        };
+        if q.trunks.len() >= 256
+            || *id != f64::from(*id as u32)
+            || !east_m.is_finite()
+            || !south_m.is_finite()
+            || !(2.0..=256.0).contains(count)
+            || count.fract() != 0.
+        {
+            return Err("trunk header outside limits".into());
+        }
+        let (knots, tail) = rest
+            .split_at_checked(*count as usize * KNOT)
+            .ok_or("missing trunk knots")?;
+        if knots.iter().any(|n| !n.is_finite()) {
+            return Err("invalid trunk knot".into());
+        }
+        q.trunks.push(Tree {
+            id: *id as u32,
+            east_m: *east_m,
+            south_m: *south_m,
+            knots: knots.to_vec(),
+        });
+        packed = tail;
+    }
+    resolve(q, true)
+}
+
+/// The hull translates linearly and follows the short rotation in Path::at.
+/// Every point of a part moves at most angle times its reach under that
+/// rotation. Expand the endpoint translation sweep by that much on all
+/// axes, plus a centimetre against floating point roundoff. A stem ring
+/// lies in its knot's horizontal disc and every segment is a convex hull
+/// of two rings. A separation here rules out contact at *every* look.
+fn clear_of_trunks(w: &World, parts: &[Part], path: &Path, trees: &[Tree]) -> Result<bool, String> {
+    let angle = path.from.rotation.angle_to(&path.to.rotation);
+    let way = path.to.translation.vector - path.from.translation.vector;
+    let mut low = Vec3::repeat(f64::INFINITY);
+    let mut high = -low;
+    for part in parts {
+        let ball = part.shape.compute_local_bounding_sphere();
+        let reach = ball.center().coords.norm() + ball.radius();
+        let pad = Vec3::repeat(angle * reach + 0.01);
+        let bounds = part.shape.compute_aabb(&path.from);
+        low = low.inf(&(bounds.mins.coords - pad));
+        high = high.sup(&(bounds.maxs.coords + pad));
+    }
+    low += way.inf(&Vec3::zeros());
+    high += way.sup(&Vec3::zeros());
+    for t in trees {
+        let mut bottom = Vec3::repeat(f64::INFINITY);
+        let mut top = -bottom;
+        for &[x, y, z, radius] in t.knots.as_chunks::<KNOT>().0 {
+            let p = Vec3::new(t.east_m + x, y, t.south_m + z);
+            let r = Vec3::new(radius.abs(), 0., radius.abs());
+            bottom = bottom.inf(&(p - r));
+            top = top.sup(&(p + r));
+        }
+        if top.x < low.x || top.z < low.z || bottom.x > high.x || bottom.z > high.z {
+            continue;
+        }
+        let foot = w
+            .spot([t.east_m, t.south_m])
+            .ok_or("a trunk outside the land")?
+            .height;
+        if top.y + foot >= low.y && bottom.y + foot <= high.y {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn resolve(q: Input, shortcut: bool) -> Result<Option<String>, String> {
     let good = |e: &End| {
         let turn: f64 = e.attitude_xyzw.iter().map(|v| v * v).sum();
         e.position_m.norm() > 1000. && e.velocity_m_s.norm() < 1e5 && (turn - 1.).abs() < 1e-6
@@ -272,23 +403,21 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
     let w = q.world.resolve()?;
     let mut things = vec![];
     let mut obstacles = vec![];
-    ROCKS.with_borrow_mut(|slot| {
-        let kept = slot.as_mut().filter(|r| r.world == q.world);
-        let kept = kept.ok_or("ask for the rocks of this world first")?;
-        for (i, &[low, high]) in q.rocks.iter().enumerate() {
-            let key = u64::from(low) | u64::from(high) << 32;
-            let (rock, made) = kept.known.get_mut(&key).ok_or("unknown rock")?;
-            if made.is_none() {
-                *made = Some(rock.obstacle()?);
+    if !shortcut || !q.rocks.is_empty() {
+        ROCKS.with_borrow_mut(|slot| {
+            let kept = slot.as_mut().filter(|r| r.world == q.world);
+            let kept = kept.ok_or("ask for the rocks of this world first")?;
+            for (i, &[low, high]) in q.rocks.iter().enumerate() {
+                let key = u64::from(low) | u64::from(high) << 32;
+                let (rock, made) = kept.known.get_mut(&key).ok_or("unknown rock")?;
+                if made.is_none() {
+                    *made = Some(rock.obstacle()?);
+                }
+                obstacles.extend(made.clone());
+                things.push(Thing::Rock(i, rock.width()));
             }
-            obstacles.extend(made.clone());
-            things.push(Thing::Rock(i, rock.width()));
-        }
-        Ok::<_, String>(())
-    })?;
-    for (i, t) in q.trunks.iter().enumerate() {
-        obstacles.push(trunk(&w, t)?);
-        things.push(Thing::Trunk(i));
+            Ok::<_, String>(())
+        })?;
     }
     let all = hull(q.parts.get())?;
     let parts: Vec<_> = all
@@ -314,6 +443,14 @@ pub fn bump(input: &str) -> Result<Option<String>, String> {
         velocity: [chart.motion(&q.from), chart.motion(&q.to)],
         spin: turned(&q.from) * q.omega_rad_s,
     };
+    // Only return early for a wholly clear step. A rock strike or a
+    // possible tree strike can throw us into a previously clear tree.
+    // Keep the entire original list and hit order in that case.
+    if shortcut && q.rocks.is_empty() && clear_of_trunks(&w, &parts, &path, &q.trunks)? {
+        return Ok(None);
+    }
+    TRUNKS.with_borrow_mut(|prior| plant(&w, &q.trunks, prior, &mut obstacles, TRUNK_SEGMENTS))?;
+    things.extend((0..q.trunks.len()).map(Thing::Trunk));
     let start = path;
     let (mut left, mut turn) = (q.step_s, Vec3::zeros());
     let mut hits: Vec<(Touching, Hit)> = vec![];
@@ -432,7 +569,7 @@ mod tests {
         Vec3::new(R, east, -south).normalize() * (R + height)
     }
     /// A hull of 18 by 3 by 4 m that flies east for a sixtieth of a second.
-    fn fly(at: [f64; 2], height: f64, speed: f64, rocks: &[u64], trunks: &Value) -> Option<Value> {
+    fn request(at: [f64; 2], height: f64, speed: f64, rocks: &[u64], trunks: &Value) -> Value {
         let spin = WORLD.resolve().unwrap().planet.definition().spin_rad_s;
         // Nose east, roof up, right wing south.
         let r = flight(at, height);
@@ -446,13 +583,111 @@ mod tests {
         let corners: Vec<_> = (0..8)
             .map(|k| [0, 1, 2].map(|i| [9., 1.5, 2.][i] * if k >> i & 1 == 0 { -1. } else { 1. }))
             .collect();
-        let input = json!({
+        json!({
             "world": WORLD, "time_s": 0., "step_s": step, "from": end(r), "to": end(r + v * step),
             "omega_rad_s": [0., 0., 0.], "mass_kg": 12_000., "inertia_kg_m2": 216_000.,
             "lost": [], "rocks": rocks.iter().map(|k| [*k as u32, (*k >> 32) as u32]).collect::<Vec<_>>(), "trunks": trunks, "parts": [{"points_m": corners}],
-        });
-        let out = bump(&input.to_string()).unwrap()?;
+        })
+    }
+
+    fn compare(input: &Value) -> Option<String> {
+        let mut header = input.clone();
+        let trees: Vec<Tree> = serde_json::from_value(header["trunks"].take()).unwrap();
+        header["trunks"] = json!([]);
+        let mut packed = Vec::new();
+        for t in trees {
+            packed.extend([
+                f64::from(t.id),
+                t.east_m,
+                t.south_m,
+                (t.knots.len() / KNOT) as f64,
+            ]);
+            packed.extend(t.knots);
+        }
+        let old = bump(&input.to_string()).unwrap();
+        let new = bump_nearby(&header.to_string(), &packed).unwrap();
+        assert_eq!(old, new, "different response at {:?}", input["from"]);
+        new
+    }
+
+    fn fly(at: [f64; 2], height: f64, speed: f64, rocks: &[u64], trunks: &Value) -> Option<Value> {
+        let out = compare(&request(at, height, speed, rocks, trunks))?;
         Some(serde_json::from_str(&out).unwrap())
+    }
+
+    #[test]
+    fn packed_steps_preserve_turns_silhouettes_and_hits() {
+        let at = [100., 1200.];
+        super::rocks(WORLD, at, 20.).unwrap();
+        let ground = WORLD.resolve().unwrap().spot(at).unwrap().height;
+        let mut hits = 0;
+        let mut misses = 0;
+        for h in [4., 17.55, 22., 35.] {
+            for angle in [-1.2, -0.04, 0., 0.25, 1.4] {
+                for offset in [9.5, 11.5, 14.5, 32.] {
+                    let trees = json!([
+                        {"id":4,"east_m":100.+offset,"south_m":1200.,
+                         "knots":[0.,0.,0.,0.4, -1.,8.,0.,0.25, -2.,16.,0.,0.125]},
+                        {"id":4,"east_m":100.+offset,"south_m":1200.,
+                         "knots":[0.,0.,0.,0.3, 0.5,5.,0.,0.2, 2.,10.,1.,0.1]},
+                        {"id":9,"east_m":150.,"south_m":1200.,"knots":stem(9,150.).knots}
+                    ]);
+                    let mut q = request(at, ground + h, 160., &[], &trees);
+                    let attitude: [f64; 4] =
+                        serde_json::from_value(q["from"]["attitude_xyzw"].clone()).unwrap();
+                    let [x, y, z, w] = attitude;
+                    let start = Rotation::new_normalize(nalgebra::Quaternion::new(w, x, y, z));
+                    let end = start * Rotation::from_euler_angles(0., 0., angle);
+                    q["to"]["attitude_xyzw"] = json!(end.coords);
+                    if compare(&q).is_some() {
+                        hits += 1
+                    } else {
+                        misses += 1
+                    }
+                }
+            }
+        }
+        assert!(hits > 0 && misses > 0);
+    }
+
+    #[test]
+    fn dense_clearance_is_independent_of_the_json_and_rock_caches() {
+        let at = [100., 1200.];
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 50.;
+        ROCKS.with_borrow_mut(|r| *r = None);
+        let mut query = request(at, height, 160., &[], &json!([]));
+        let mut packed = vec![];
+        let mut trees = vec![];
+        for i in 0..256 {
+            let east = 98. + f64::from(i % 16) * 0.4;
+            let south = 1198. + f64::from(i / 16) * 0.4;
+            let knots: Vec<_> = (0..48)
+                .flat_map(|k| [0.031 * f64::from(k), f64::from(k) * 0.5, 0.12345, 0.1])
+                .collect();
+            packed.extend([f64::from(i), east, south, 48.]);
+            packed.extend(&knots);
+            trees.push(json!({"id":i,"east_m":east,"south_m":south,"knots":knots}));
+        }
+        let header = query.to_string();
+        query["trunks"] = json!(trees);
+        assert_eq!(
+            bump(&query.to_string()).unwrap_err(),
+            "oversize contact request"
+        );
+        assert!(bump_nearby(&header, &packed).unwrap().is_none());
+        for bad in [
+            &[0., 1., 2.][..],
+            &[-1., 1., 2., 3.],
+            &[0., 1., 2., 2.5],
+            &[0., 1., 2., f64::NAN],
+            &packed[..packed.len() - 1],
+        ] {
+            assert!(bump_nearby(&header, bad).is_err());
+        }
+        packed.extend([9., 1., 2., 2., 0., 0., 0., 0.1, 0., 1., 0., 0.1]);
+        assert!(bump_nearby(&header, &packed).is_err());
+        packed[4] = f64::NAN;
+        assert!(bump_nearby(&header, &packed).is_err());
     }
 
     #[test]
@@ -515,5 +750,96 @@ mod tests {
         );
         assert!((57. ..60.).contains(&speed(&fast)), "{fast}");
         assert!(fly(at, ground + 5., 3., &[], &tree(12.)).is_none());
+    }
+
+    fn stem(id: u32, east_m: f64) -> Tree {
+        Tree {
+            id,
+            east_m,
+            south_m: 1200.,
+            knots: vec![0., -0.3, 0., 0.2, 0., 8., 0., 0.15, 0., 16., 0., 0.02],
+        }
+    }
+
+    #[test]
+    fn only_the_local_shape_follows_a_tree_between_charts() {
+        let mut shapes = TrunkShapes::new();
+        let first = WORLD.resolve().unwrap();
+        let mut old = vec![];
+        plant(&first, &[stem(4, 100.)], &mut shapes, &mut old, 8).unwrap();
+        let next = WorldKey { seed: 8, ..WORLD }.resolve().unwrap();
+        let mut changed = stem(4, 100.);
+        changed.knots[7] = 0.18;
+        let mut signed = stem(4, 100.);
+        signed.knots[0] = -0.;
+        let trees = [changed, stem(42, 330.), signed, stem(52, -600.)];
+        let mut moved = vec![];
+        plant(&next, &trees, &mut shapes, &mut moved, 8).unwrap();
+        assert_eq!(shapes.len(), 3);
+        assert_eq!(moved.len(), trees.len());
+        for (i, (t, o)) in trees.iter().zip(&moved).enumerate() {
+            // Different ID and position can share geometry, while reusing
+            // a slot with even a single changed input bit cannot.
+            assert_eq!(
+                std::ptr::eq(old[0].shape.as_ref(), o.shape.as_ref()),
+                i == 1 || i == 3
+            );
+            let foot = next.spot([t.east_m, t.south_m]).unwrap().height;
+            assert_eq!(
+                o.place.translation.vector,
+                Vec3::new(t.east_m, foot, t.south_m)
+            );
+        }
+        let outside = stem(4, 1e9);
+        assert!(plant(&next, &[outside], &mut shapes, &mut vec![], 8).is_err());
+        plant(&next, &[stem(4, 100.)], &mut shapes, &mut vec![], 8).unwrap();
+        assert_eq!(shapes.len(), 1);
+    }
+
+    #[test]
+    fn the_shape_budget_counts_segments_without_removing_obstacles() {
+        let world = WORLD.resolve().unwrap();
+        let mut cache = TrunkShapes::new();
+        let mut branch = stem(8, 101.);
+        branch.knots[3] = 0.3;
+        let mut small = stem(9, 102.);
+        small.knots.truncate(8);
+        let trees = [stem(7, 100.), branch, small];
+        let mut full = vec![];
+        plant(&world, &trees, &mut cache, &mut full, 5).unwrap();
+        let mut limited = vec![];
+        plant(&world, &trees, &mut cache, &mut limited, 3).unwrap();
+        assert_eq!(cache.len(), 2);
+        assert_eq!(limited.len(), trees.len());
+        for (i, (a, b)) in full.iter().zip(&limited).enumerate() {
+            assert_eq!(std::ptr::eq(a.shape.as_ref(), b.shape.as_ref()), i != 1);
+            assert_eq!(
+                a.shape.compute_aabb(&a.place),
+                b.shape.compute_aabb(&b.place)
+            );
+        }
+        plant(&world, &[], &mut cache, &mut vec![], 5).unwrap();
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn reusing_local_shapes_keeps_hits_and_felled_ids_exact() {
+        let at = [100., 1200.];
+        super::rocks(WORLD, at, 20.).unwrap();
+        let height = WORLD.resolve().unwrap().spot(at).unwrap().height + 5.;
+        let trees = |id, east| {
+            json!([{"id": id, "east_m": east, "south_m": at[1],
+                "knots": stem(0, 0.).knots}])
+        };
+        for (speed, east) in [(3., 109.2), (60., 109.5), (3., 112.)] {
+            TRUNKS.with_borrow_mut(TrunkShapes::clear);
+            let fresh = fly(at, height, speed, &[], &trees(17, east));
+            let _ = fly(at, height, speed, &[], &trees(9, 109.5));
+            let reused = fly(at, height, speed, &[], &trees(17, east));
+            assert_eq!(fresh, reused);
+            if speed == 60. {
+                assert_eq!(reused.unwrap()["felled"][0]["id"], 17);
+            }
+        }
     }
 }

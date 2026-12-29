@@ -49,6 +49,36 @@ test('moss is the same from any tile', () => {
   const sow = (...b) => [...S.mosses(S.turf(root(5)), wet, high, flat, ...b, near)]
   assert.deepEqual(sorted([...sow(5, 0, 20, 9), ...sow(-3, 0, 5, 9)]), sorted(sow(-3, 0, 20, 9)))
 })
+test('uninhabitable grass keeps the soil, signed zero mix, moss and fallen leaves', () => {
+  const soil = { ...spot, soil: 0, moist: 0.82, light: 0.3 }
+  const full = S.turf(root(5))
+  const moss = S.turf(root(5), ['herb', 'creeper', 'moss'])
+  const litter = ([r, g, b]) => [r * 0.9, g * 0.8, b + 0.05]
+  let covered = 0
+  for (let i = -64; i < 64; i++) {
+    const x = i * 0.7, z = i * 1.2
+    assert.equal(S.stand(full, soil, x, z).fit, 0)
+    const result = S.canopy(full, soil, spot.tone, x, z, litter)
+    assert.deepEqual(result, S.canopy(moss, soil, spot.tone, x, z, litter))
+    covered += result.moss
+  }
+  assert.ok(covered > 0)
+  const empty = S.canopy(S.turf(root(5), ['grass']), soil, [-0, 0, 0.1], 0, 0)
+  assert.deepEqual(empty.tone, [0, 0, 0.1])
+  assert.equal(empty.height, 0)
+})
+
+test('distant blades use the same shared cell centre as a plot with thatch', () => {
+  const sample = (x, z) => ({ ...spot, soil: x < 0 ? 0 : 0.8, light: z < 0 ? 0.5 : 1 })
+  const blades = (thatch) => [...S.grass(
+    S.turf(root(26)), sample, flat, -32, -16, 48, 48, flat,
+    { cell: 1.5, share: 1, apart: 4, thatch },
+  )]
+  // Positive, but too small to increase the integer count of dead blades.
+  const eager = blades(Number.MIN_VALUE)
+  assert.ok(eager.length > 0)
+  assert.deepEqual(blades(0), eager)
+})
 test('no two blades are alike', () => {
   const seen = new Set(),
     all = grass(S.turf(root(5)), land(), 0, 0, 48, 48)

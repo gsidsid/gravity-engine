@@ -1,2 +1,3 @@
-/** A release supplies a separate texture made by that build's planet_rows. */
-export default undefined as { seed: number; width: number; url: string } | undefined
+/** Two independently streamed assets from this release's planet generator. */
+type Chart = { width: number; url: string }
+export default undefined as (Chart & { seed: number; sky: Chart }) | undefined

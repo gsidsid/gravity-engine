@@ -1,6 +1,8 @@
 import { beach, clearance, clamp, lattice, random, smooth, crowded, sowing, elevation, type LandData } from './field.ts'
 import type { Company } from './company.ts'
 import { reading } from './reading.ts'
+import { plotBounds } from './shorePlants.ts'
+import type { Ahead } from './seedAhead.ts'
 import { maskSize, maskExtent } from './groundcover.ts'
 import type { Built, Slices } from '../view/slices.ts'
 
@@ -8,13 +10,14 @@ import type { Built, Slices } from '../view/slices.ts'
 // colonies. Keep each seeded 8 m tile while it intersects the moving view.
 // The data layout is shared with the tall grass and detailed tree pass.
 type Woodland = readonly { x: number; z: number; trees: Float32Array }[]
-export function thickets(data: LandData, groves: Woodland, rooted = (kind: number) => kind < 4, company?: Company) {
+const heathReach = 54
+export function woodlandFloor(data: LandData, company?: Company) {
   const { axis, south: down = axis, biomes } = data
   const n = axis.length,
     ground = reading(data),
     seed = sowing(data),
     noise = lattice(seed ^ 0xab921)
-  function tile(i: number, j: number, heath: boolean) {
+  return function tile(i: number, j: number, heath: boolean) {
     const grass: number[] = [],
       ferns: number[] = [],
       fallen: number[] = []
@@ -110,6 +113,17 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
       fallen: Float32Array.from(fallen),
     }
   }
+}
+
+export function thickets(
+  data: LandData,
+  groves: Woodland,
+  rooted = (kind: number) => kind < 4,
+  company?: Company,
+  heathContactsOnly = false,
+  ready?: Ahead,
+) {
+  const { biomes } = data, tile = woodlandFloor(data, company)
   let cache = new Map<number, ReturnType<typeof tile>>()
   return function* (x: number, y: number, z: number, angle: number | null, close = true) {
     const near: number[] = [],
@@ -139,8 +153,11 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
     // for full-resolution blades over only the nearest visible tiles.
     for (const shrubs of [false, true]) {
       if (!close && !shrubs) continue
-      const cells = shrubs ? 12 : 6,
-        reach = shrubs ? 97 : 49
+      // When the shelf draws the actual bushes, only floorContacts uses
+      // this heath. Its horizontal limit is 54 m plus half a tile diagonal.
+      const mask = shrubs && heathContactsOnly
+      const reach = !shrubs ? 49 : mask ? heathReach + 7 : 97
+      const cells = !shrubs ? 6 : mask ? Math.ceil(reach / 8) : 12
       for (let j = j0 - cells; j <= j0 + cells; j++)
         for (let i = i0 - cells; i <= i0 + cells; i++) {
           const a = (i + 0.5) * 8 - x,
@@ -152,7 +169,20 @@ export function thickets(data: LandData, groves: Woodland, rooted = (kind: numbe
             if (saved) next.set(key, saved)
             continue
           }
-          const bed = saved ?? tile(i, j, shrubs)
+          if (!saved) {
+            const bounds = plotBounds(data, i * 8, j * 8, 8)
+            if (bounds) {
+              if (biomes && bounds.submerged) continue
+              // Reject only if even the closest 3D point on the entire
+              // tile lies beyond fill's longest range. Records use f32.
+              const dy = Math.max(0, Math.fround(bounds.low) - y, y - Math.fround(bounds.high))
+              const dx = Math.max(0, Math.fround(i * 8) - x, x - Math.fround(i * 8 + 8))
+              const dz = Math.max(0, Math.fround(j * 8) - z, z - Math.fround(j * 8 + 8))
+              const range = shrubs ? 91 : 43
+              if (dx * dx + dy * dy + dz * dz > range * range + 0.01) continue
+            }
+          }
+          const bed = saved ?? ready?.floor(i, j, shrubs) ?? tile(i, j, shrubs)
           next.set(key, bed)
           if (!saved) yield
           if (shrubs) fill(bed.grass, shoots, 91, heath, 19)
@@ -233,7 +263,7 @@ export function* floorContacts(
         seed = line[i + 6]
       if (line === floor.heath || line === floor.shoots) {
         const d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz)
-        if (d2 > 54 * 54) continue
+        if (d2 > heathReach * heathReach) continue
         mark(x, z, h * 0.51, 117, 58)
         mark(x + dx * 0.393 * h, z + dz * 0.393 * h, h * 0.575, 0, 129)
       } else if (line === floor.roots) {

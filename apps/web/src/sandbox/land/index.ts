@@ -17,7 +17,10 @@ import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
-import { refine, type LandDetail } from './detail'
+import { refine, spareDetail, type LandDetail } from './detail'
+import { contactWindow } from './contact'
+import { contactInset } from './contactRim'
+import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
 import { follow, grain } from '../view/detail'
@@ -182,6 +185,7 @@ export function createLand(
   const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
     oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
   const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
+  const moving = ledger ? contactWindow() : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -220,9 +224,15 @@ export function createLand(
   /** Centre, width in metres, and one once the map is there. */
   const pebbledFrame = new Vector4(0, 0, mapTexels * mapMetres, 0)
   let fine: ReturnType<typeof refine> | undefined
+  let spare: ReturnType<typeof spareDetail>
   let limits: number[] = []
+  let inset = 0
+  let faces: ReturnType<typeof contactFaces> | undefined
   let contactShare = 0
   const aperture = new Vector4()
+  // The lit ocean has the full survey, even when its wide outer strips
+  // have given way to a settled, finer grid. Share the live footprint.
+  const contactBand = rays && data.theme !== 'ice' && data.sea !== undefined ? new Vector4() : undefined
   const charted = lawned(scene, geometry.climate, data.theme)
   const around = homes(data.place, data.at ?? [0, 0])
   const stations = Array.from(
@@ -373,6 +383,7 @@ export function createLand(
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
     terrain.tiles.recenter(root, slopes, data, geometry, alternate)
+    root.metadata = { ...root.metadata, inheritedTileRoot: terrain.owner.uniqueId }
     terrain.owner = root
     if (growth) terrain.tiles.settled(growth.settle)
   }
@@ -405,6 +416,13 @@ export function createLand(
   }
   /** The latest piece around the craft, and the one that is drawn. */
   let latest: LandDetail | undefined, laid: LandDetail | undefined
+  if (tiles) patch.metadata = {
+    ...patch.metadata,
+    get probeBelow() {
+      return laid && terrain?.owner === root && patch.material === contact &&
+        contactShare >= 0 && contactShare <= 1 ? tiles.offshore : undefined
+    },
+  }
   /** Whether the finest tiles stand below a piece. Its rim takes their heights,
    * and only they sink away below it. A coarser tile would cover it. */
   const carried = ({ east, south }: LandDetail) =>
@@ -417,6 +435,7 @@ export function createLand(
     fit()
     if (fine && share !== undefined) {
       contactShare = share
+      if (contactBand) contactBand.w = share
       contact.setFloat('contactShare', contactShare)
     }
   }
@@ -424,36 +443,75 @@ export function createLand(
    * Tells whether that changed the drawn one. */
   function fit() {
     const next = [latest, latest && laid].find((piece) => piece && carried(piece))
-    if (next === laid) return false
+    if (next === laid) {
+      // Restore the full survey if backing recedes. Never shrink a
+      // stationary patch merely because a later tile became available.
+      if (fine && inset) rim(fine)
+      return false
+    }
     lay((laid = next))
     return true
+  }
+  function clipped(high: ReturnType<typeof refine>) {
+    const { east, south } = high
+    let start = 0
+    if (ledger && tiles && data.globe && !data.port && !data.town && !dug?.length) {
+      // Without the live depth path, retain the dry-shelf guard.
+      if (contactBand || data.sea === undefined || patch.getBoundingInfo().boundingBox.minimum.y > data.sea + 40)
+        start = contactInset(high, tiles.finestVisible)
+      if (start && !contactBand && data.sea !== undefined && !tiles.above(east[128], south[128], 128, data.sea + 40)) start = 0
+    }
+    return start
+  }
+  function upload(high: ReturnType<typeof refine>, changed: boolean) {
+    const shared = changed && patch.getIndices() === high.indices
+    // The dry-ridge stitch borrows border vertices and edits all their
+    // attributes. A constant-field proof covers only an unmodified grid.
+    if (faces?.active) moving?.invalidate(high)
+    bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
+    // The shared CPU array already contains the updated faces for context
+    // restoration. Do not clone or replace it when refreshing the GPU.
+    if (shared) patch.updateIndices(high.indices, 0, true)
+  }
+  function rim(high: ReturnType<typeof refine>, moved = false, start = clipped(high)) {
+    if (!moved && start === inset) return
+    if (!moved && faces?.restore(high)) upload(high, true)
+    const { east, south } = high
+    inset = start
+    const end = east.length - 1 - start
+    const width = east[east.length - 1] - east[0]
+    contactBand?.set(east[0], south[0], high.nested ? width / (east[end] - east[start]) : 0, contactShare)
+    if (ledger) {
+      limits = [east[start], south[start], east[end], south[end]]
+      ledger.placeWater(east[start], south[start])
+      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+    }
+    // Retain only a narrow overlap at the shared, undisplaced edge.
+    const overlap = Math.min(0.19, (east[start + 1] - east[start]) * 0.5)
+    aperture.set(east[start] + overlap, south[start] + overlap, east[end] - overlap, south[end] - overlap)
+    growth?.footprint.set(east[start], south[start], east[end], south[end])
   }
   function lay(input?: LandDetail) {
     if (!input) {
       ledger?.placeWater()
+      spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
+      contactBand?.setAll(0)
       growth?.place()
       patch.setEnabled(false)
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height, fine))
-    const { east, south } = input
-    const end = east.length - 1
-    if (ledger) {
-      // Keep the precomputed normals, plant heights and collision records.
-      // The vertex shader combines raw Y with the currently visible base.
-      limits = [east[0], south[0], east[end], south[end]]
-      ledger.placeWater(east[0], south[0])
-      contact.setVector4('contactBounds', Vector4.FromArray(limits))
-      for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
-    }
-    bindSurface(patch, high, dug, true)
+    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? spare, moving))
+    spare = undefined
+    // The dry-shelf guard needs freshly bound mesh bounds. Only the
+    // live coast path can choose the narrower aperture before binding.
+    const start = contactBand ? clipped(high) : undefined
+    if (start === 12) faces ??= contactFaces()
+    upload(high, faces?.write(high, start === 12 ? data.sea : undefined) ?? false)
     growth?.place(high)
-    // Retain only a narrow overlap at the shared, undisplaced edge.
-    const overlap = Math.min(0.19, (east[1] - east[0]) * 0.5)
-    aperture.set(east[0] + overlap, south[0] + overlap, east[end] - overlap, south[end] - overlap)
+    rim(high, true, start)
     patch.setEnabled(true)
   }
 
@@ -487,6 +545,7 @@ export function createLand(
     const clearance = -root.position.y - ground
     const weight = 1 - smooth((clearance - 22) / (185 - 22))
     contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
+    if (contactBand) contactBand.w = contactShare
     contact.setFloat('contactShare', contactShare)
   }
   // Refined patches feather into the resident triangles along their
@@ -500,6 +559,10 @@ export function createLand(
       const u = (x - east[i]) / (east[i + 1] - east[i])
       const v = (z - south[j]) / (south[j + 1] - south[j])
       if (tiles && ledger) {
+        if (faces?.active) {
+          const y = faceHeight(fine, i, j, u, v, tiles.displayedHeight, limits, contactShare)
+          if (y !== undefined) return y
+        }
         const [west, north, right, bottom] = limits
         const a = rimWidth * (right - west),
           b = rimWidth * (bottom - north)
@@ -549,6 +612,7 @@ export function createLand(
     growth.materials.forEach(light)
     if (sunken) light(sunken.material)
     growth.place(fine)
+    if (fine && inset) growth.footprint.set(limits[0], limits[1], limits[2], limits[3])
     if (growth.fastLight)
       for (const material of growth.materials)
         material.setTexture('crownLight', growth.fastLight).setVector4('crownFrame', growth.shadowFrame)
@@ -667,6 +731,7 @@ export function createLand(
      * craft now, whose triangles still cover the pits of a port. */
     follow(eye: Vector3, pixel = 0.001, velocity?: Vector3) {
       if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
+      growth?.course(velocity)
       const relaid = fit()
       followDetail()
       boulders?.update(eye, pixel)
@@ -702,7 +767,7 @@ export function createLand(
       data.sea !== undefined && !data.port && !data.town && !dug?.length
       ? {
           root, level: data.sea, below: tiles.below, showing: tiles.showing,
-          bottom: tiles.bottom, offshore: tiles.offshore,
+          bottom: tiles.bottom, offshore: tiles.offshore, contactBand,
           // A replacement survey can reach the water before this grid
           // has its supporting tiles. Only the currently laid grid counts.
           showingDetail: (mesh: Mesh, survey: LandDetail) =>

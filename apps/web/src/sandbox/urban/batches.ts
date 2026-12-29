@@ -9,7 +9,7 @@ import { Workshop, type Court } from './admiralty/workshop'
 import { shellBaked } from '../vessel/upload'
 import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
-import { copyPlacement,type Placements } from './placements'
+import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
@@ -34,7 +34,7 @@ export type Prototype = {
   street?:StreetModel
   court?:Court
   bounds?:Bounds
-  lightPlacements?:{stakes:Float32Array;offsets:number[]}
+  lightPlacements?:{stakes:Source;offsets:number[]}
   early?:StaticDrawing
   record?:(lamps:Prepared['lamps'])=>void
   combine?:(part:Prepared)=>boolean
@@ -72,13 +72,7 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
   copyPlacement(data,j,rows,i)
 }
 
-export function place(out:Float32Array,k:number,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
-  const inv=1/Math.sqrt(1+grade*grade)
-  out[k]=c*sx;out[k+1]=0;out[k+2]=-s*sx;out[k+3]=0
-  out[k+4]=-s*grade*inv*sy;out[k+5]=inv*sy;out[k+6]=-c*grade*inv*sy;out[k+7]=0
-  out[k+8]=s*inv*sz;out[k+9]=grade*inv*sz;out[k+10]=c*inv*sz;out[k+11]=0
-  out[k+12]=x;out[k+13]=y;out[k+14]=z;out[k+15]=1
-}
+export { place }
 
 export function incline(out:Float32Array,index:number,pose:Pose){
   const [x,y,z,a=0,u=1,h=1,v=1,,,]=pose
@@ -280,16 +274,20 @@ export class Streets {
   }
   /** A visible ward may straddle the frustum or reach behind the camera.
    * Keep survey and level decisions independent of its individual draws. */
-  house(part:Prototype,stakes:Float32Array,offset:number){
-    const x=stakes[offset+12],z=stakes[offset+14]
-    if(part.sources&&nearLights(x,z,this.last,part.sources,stakes,offset)){
+  house(part:Prototype,stakes:Source,offset:number){
+    // A packed source takes an address. A full matrix table takes a float offset.
+    const matrix=typeof stakes==='function'?this.placeOne:stakes
+    const row=typeof stakes==='function'?0:offset
+    if(typeof stakes==='function')stakes(matrix,row,offset)
+    const x=matrix[row+12],z=matrix[row+14]
+    if(part.sources&&nearLights(x,z,this.last,part.sources,matrix,row)){
       // Keep the original survey order, even for a lamp just behind the
       // observer. Stakes are immutable for the lifetime of this district.
       const lamps=part.lightPlacements??={stakes,offsets:[]}
       lamps.offsets.push(offset)
     }
-    if(part.bounds&&this.singleView&&!this.inFrame(part.bounds,stakes,offset))return
-    put(part,stakes,offset)
+    if(part.bounds&&this.singleView&&!this.inFrame(part.bounds,matrix,row))return
+    put(part,matrix,row)
     return part.outlets
   }
   stand(part:Prototype,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){

@@ -88,6 +88,39 @@ if (process.argv.includes('--gpu'))
         // A peak can hide a bank even if the local mesh lies farther away.
         input('cloudAway', 2, [4.5, 0.28, 4.2, 0])
         rows.peak = draw(1, 0, true, 14000, 0, 7)
+        // The same nearby cloud across the last row of sea. In heavy
+        // precipitation the haze hides the whole background on both sides.
+        rows.horizon = [0, 0.25, 0.79, 0.996, 1].map((cover) => {
+          input('cloudLight', 1, [0.42 * cover, 0.38 * cover, 0.31 * cover, 1 - cover])
+          input('cloudAway', 2, [0.08 * cover, 0, 0.01 * cover, 0])
+          gl.uniform4f(at('airMass'), 1, 0.8, 0.44, -4163)
+          const sea = draw(0, 5)
+          const farSea = draw(0, 5, true, 9000, 1)
+          const sky = draw(0, 0, true, 9000, 1)
+          const absent = draw(0, 0, false, 9000, 1)
+          gl.uniform4f(at('airMass'), 1, 0, 4, -9000)
+          const thin = draw(0, 0, true, 9000, 1)
+          gl.uniform4f(at('airMass'), 1, 0, 40, -4163)
+          const clear = draw(1, 0, true, 9000, 1)
+          return { cover, sea, farSea, sky, absent, thin, clear }
+        })
+        // Isolate the high layer. A foreground surface must get exactly its
+        // original colour even when zooming past the 80 m near cutoff.
+        input('cloudLight', 1, [0.28 * 0.724, 0.28 * 0.812, 0.28 * 0.929, 0.72])
+        input('cloudAway', 2, [0, 0.28, 0, 0])
+        rows.ahead = [78, 82, 96, 110, 190, 850, 4300, 12000].map((m) => draw(1, 9, true, m, 0, 34))
+        rows.ridge = draw(0, 1, true, 2300, 0, 13)
+        rows.through = [1400, 1800, 2100, 2450, 2800, 3300, 4400].map((m) => draw(1, 10, true, m, 0, 12))
+        // A shallow view does not descend as far as a vertical one. The
+        // second ray turns at 10.25 km on the 1000 km radius globe.
+        const down = (y, m, km) => {
+          const x = Math.sqrt(1 - y * y)
+          gl.uniformMatrix4fv(at('observer'), false, [1, 0, 0, 0, 0, x, -y, 0, 0, y, x, 0, 0, 0, 0, 1])
+          return draw(1, 9, true, m, 0, km)
+        }
+        rows.oblique = down(0.25, 4400, 12)
+        rows.tangent = down(0.05, 56000, 11.5)
+        rows.beyond = down(0.5, 8200, 12)
         return rows
       }, cloudsOverShader)
 
@@ -110,6 +143,17 @@ if (process.argv.includes('--gpu'))
       close(rows.sky, [31, 56, 79])
       close(rows.close, rows.sky)
       close(rows.ship, rows.near)
+      for (const pixel of [...rows.ahead, rows.ridge, rows.oblique, rows.tangent, rows.through[0]]) {
+        assert.deepEqual(pixel, rows.sky, 'high ice painted over a nearer surface')
+      }
+      const fullIce = [0.724, 0.812, 0.929].map((v, i) => 0.72 * rows.sky[i] + 0.28 * Math.min(255, adopt(Math.sqrt(v))))
+      close(rows.through.at(-1), fullIce)
+      close(rows.beyond, fullIce)
+      for (let i = 1; i < rows.through.length; ++i) {
+        const previous = rows.through[i - 1][0]
+        const now = rows.through[i][0]
+        assert.ok(now >= previous && now - previous < (fullIce[0] - rows.sky[0]) * 0.48, 'jump in the ice column')
+      }
       close(
         rows.belowIce,
         [0.03, 0.04, 0.05].map((x, i) => 0.7 * rows.sky[i] + 0.3 * adopt(Math.sqrt(x / 0.3))),
@@ -117,6 +161,21 @@ if (process.argv.includes('--gpu'))
       close(rows.near, bank.map((v, i) => 0.42 * rows.sky[i] + 0.58 * adopt(Math.sqrt(v / 0.58))))
       close(rows.dry, film.map(adopt))
       close(rows.peak, rows.dry)
+      for (const { cover, sea, farSea, sky, absent, thin, clear } of rows.horizon) {
+        close(
+          sea,
+          [0.42, 0.38, 0.31].map((v, i) => (1 - cover) * rows.sky[i] + cover * adopt(Math.sqrt(v))),
+        )
+        close(farSea, sea)
+        close(sky, sea)
+        close(absent, rows.sky)
+        close(clear, rows.sky)
+        if (cover === 0.79) {
+          // The clear sky already contained some of this bank. Applying
+          // full coverage again would erase the illuminated gaps.
+          assert.ok(thin.every((v, i) => v > rows.sky[i] && v < sky[i]))
+        }
+      }
       close(
         rows.globe,
         film.map((v, i) => 0.42 * adopt(v) + 0.58 * adopt(Math.sqrt(bank[i] / 0.58))),

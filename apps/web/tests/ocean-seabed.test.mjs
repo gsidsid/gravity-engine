@@ -205,6 +205,34 @@ test('rebinding a survey never borrows the previous water from a different chart
   assert.ok(!f.hidden(0, 0, next))
 })
 
+test('moving the camera across 400 m keeps the certified inner seabed hidden', () => {
+  const f = flight()
+  // The ship is still below the old cutoff. The chase camera rises past it.
+  f.sea.setTranslationFromFloats(0, -390, 0)
+  f.ground.root.getWorldMatrix().setTranslationFromFloats(0, -402, 0)
+  f.frame.clearance = 390
+  for (const height of [399.9, 400, 400.1, 445, 401, 399]) {
+    f.camera.globalPosition.y = height - 390
+    f.update()
+    assert.ok(f.hidden(), 'depth margin at ' + height)
+    assert.ok(!f.hidden(790, 0), 'outside the certified square')
+  }
+  f.frame.clearance = 510
+  f.sea.setTranslationFromFloats(0, -510, 0)
+  f.ground.root.getWorldMatrix().setTranslationFromFloats(0, -522, 0)
+  f.camera.globalPosition.y = 32
+  f.update()
+  assert.ok(f.hidden())
+  // The same shallow return is insufficient as eye depth grows.
+  f.camera.globalPosition.y = 600
+  f.update()
+  assert.ok(!f.hidden())
+  f.camera.globalPosition.y = 32
+  f.ground.below = () => 0
+  f.update()
+  assert.ok(!f.hidden())
+})
+
 test('a wide view only skips submerged terrain with clear water over the entire crossing', () => {
   function high() {
     const f = flight(), tile = { parent: f.ground.root, material: {} }

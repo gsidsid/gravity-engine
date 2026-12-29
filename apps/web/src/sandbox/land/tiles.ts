@@ -155,9 +155,11 @@ export function createTiles(
     // block an approaching family. Every shared edge keeps one clock.
     const trail = four + two > 4 * closeFamilies + batch ? traversal / 2 : traversal
     const t = performance.now(),
-      step = Math.min(0.1, Math.max((t - clock) / 1000, travel / trail)) / settle
+      seconds = Math.max(0, (t - clock) / 1000),
+      distanceStep = travel / trail,
+      step = Math.min(0.1, Math.max(seconds, distanceStep)) / settle
     clock = t
-    morph.advance(step * settle, preview ? -root.position.x : undefined, -root.position.z)
+    morph.advance(seconds, preview ? -root.position.x : undefined, -root.position.z, distanceStep)
     if (!easing) return
     easing = false
     for (const c of eases.values()) {
@@ -191,10 +193,16 @@ export function createTiles(
     easing = !preparing
   }
   const byMesh = new Map<unknown, Node>()
-  const bind = (mesh: unknown) => {
+  let generalPass: number | undefined, alternatePass: number | undefined, outerPass: number | undefined
+  const bind = (selected: Material) => (mesh: unknown) => {
     const n = byMesh.get(mesh)
-    const effect = (n?.mesh?.material ?? material).getEffect()
+    const effect = selected.getEffect()
     if (!effect) return
+    if (outerPass === undefined && alternate && n && !scene.metadata?.portCapture &&
+        scene.activeCamera?.renderPassId === engine.currentRenderPassId) {
+      if (selected === material) generalPass = engine.currentRenderPassId
+      else alternatePass = engine.currentRenderPassId
+    }
     const source = n && !n.position ? n.drawn?.source : undefined
     effect.setFloat2?.('surfaceAt', source?.[0] ?? -1, source?.[1] ?? -1)
     if (!n?.border) return void effect.setFloat4('eased', 0, 0, 0, 0)
@@ -202,10 +210,23 @@ export function createTiles(
     effect.setFloat3('tileAt', n.x * n.size, n.z * n.size, n.size)
     effect.setFloat4('eased', weight(a), weight(b), weight(c), weight(d))
   }
-  let bound = material.onBindObservable.add(bind)
-  let seasonal = alternate?.material.onBindObservable.add(bind)
-  function surface(n: Node) {
-    return alternate && n.climate === alternate.climate ? alternate.material : material
+  let bound = material.onBindObservable.add(bind(material))
+  let seasonal = alternate?.material.onBindObservable.add(bind(alternate.material))
+  function surface(n: Node, mesh: Mesh) {
+    const local = alternate && n.climate === alternate.climate ? alternate.material : undefined
+    // The base material controls the draw order. Keep overlapping skirts
+    // in that order, and leave the shadow and reflection queues alone.
+    mesh.material = local && n.level < 4 ? local : material
+    if (local && n.level >= 4 && outerPass !== undefined && !mesh.getMaterialForRenderPass(outerPass))
+      mesh.setMaterialForRenderPass(outerPass, local)
+  }
+  function clearOuter(n: Node) {
+    if (outerPass !== undefined && alternate && n.mesh?.getMaterialForRenderPass(outerPass) === alternate.material)
+      n.mesh.setMaterialForRenderPass(outerPass, undefined)
+  }
+  function resetOuter() {
+    if (outerPass !== undefined) for (const n of nodes.values()) clearOuter(n)
+    outerPass = generalPass = alternatePass = undefined
   }
 
   const nameOf = (level: number, x: number, z: number) => `${level}:${x}:${z}`
@@ -393,11 +414,11 @@ export function createTiles(
       const far = coarsened(n, own, parent)
       fields(far)
       // An early child cannot speak for a parent that has not arrived.
-      // Keep the outer bands on the general shader throughout the flight.
-      if (parent && n.level < 4 && alternate?.available() && permits(alternate.climate, own, far))
+      // The exact cover bytes, including skirts, govern every tile size.
+      if (parent && alternate?.available() && permits(alternate.climate, own, far))
         n.climate = alternate.climate
       else n.climate = undefined
-      mesh.material = surface(n)
+      surface(n, mesh)
     }
     // Excavated vertices use the interpolated attributes above.
     const coarse = hole || n.provisional ? undefined : nodes.get(nameOf(n.level + 1, n.x >> 1, n.z >> 1))?.covers
@@ -446,6 +467,7 @@ export function createTiles(
   function drop(n: Node) {
     gpuBytes -= n.bytes ?? 0
     if (n.mesh && !n.provisional) resident--
+    clearOuter(n)
     byMesh.delete(n.mesh)
     n.mesh?.dispose()
     if (n.drawn) ledger?.release(n.drawn)
@@ -600,7 +622,7 @@ export function createTiles(
 
   // Refill between frames. Bound even a chain of immediate cache hits so
   // the next render can replace the unsent queue after a turn or a jump.
-  function dispatch() {
+  function dispatch(slow = false) {
     while (waiting < flying && issued < 2 * batch) {
       const next = wanted[0]
       // The panel may have cleared between two replies. The next pose
@@ -608,16 +630,10 @@ export function createTiles(
       // the now obsolete opening view before that first update.
       if ((poised || !horizon) && stale && !survey?.port && runway?.length && !departureMissing &&
           engine.getRenderingCanvas()?.dataset?.launch !== 'preparing') return
-      // A parked pilot can set off in any direction. Even before the
-      // final contact reply, leave one family free when the next job
-      // is speculative 2/4 m ground. A low launch can point straight
-      // out of the old view and cross a whole family before eight stale
-      // packets return. At zero velocity viewRank is inactive, so the
-      // regular background survey can still take the full batch.
-      // A stationary chase camera can still carry a small launch velocity.
-      // Once its lens is ready, one speculative packet per ordinary worker
-      // keeps all three busy. Keep the remaining slots open for the pilot's
-      // first measured bearing, which may be behind the launch camera.
+      // Leave four slots open for the first measured bearing. Limit
+      // speculative 2/4 m work first. Once the lens is ready, also limit
+      // distant work on a slow queue. A parked crew that can deliver a
+      // full family per update can still build the whole background.
       const idle = lensReady && !survey?.port && horizon === 1 ? 3 : flying - 4
       if (!survey?.port && !horizon && (handover || runway?.length && !departureMissing) && waiting >= 2) return
       // The last visible siblings are already in flight. Leave the
@@ -625,7 +641,7 @@ export function createTiles(
       if (poised && !survey?.port && runway?.length && departureMissing && (!next || next.rank > openingRank)) return
       if (poised && waiting >= idle && (!next || next.rank > -.15)) {
         if (stale && lensReady) return
-        if (!survey?.port && next && (next.n.level < 0 || lensReady && horizon === 1)) return
+        if (!survey?.port && next && (next.n.level < 0 || lensReady && (horizon === 1 || slow))) return
       }
       // A late frame can exhaust a full batch while the workers are
       // still receiving results. Allow one more only on the swept path
@@ -972,9 +988,20 @@ export function createTiles(
   // complete families only, with a small allowance for the ground ahead.
   // Old meshes stay visible throughout a retreat or a missed prediction.
   let resolution = 0, metres = 0, four = 0, two = 0, lensReady = false
-  function refine(base: Node[], eye: Vector3) {
+  function refine(base: Node[], eye: Vector3, strict: boolean) {
     if (!(resolution > 0)) return base
     const { four, two } = nearby(resolution)
+    // A short lens can put the next 8 m tile outside the 4 m radius,
+    // even diagonally beside the 2 m family under the eye. stepped()
+    // would then withdraw that family forever. Only its four touching
+    // 8 m parents need a split, including its own. At speed the stitched
+    // shoulder already permits this step.
+    const side = quads * spacing(-1)
+    const x = Math.floor(eye.x / side), z = Math.floor(eye.z / side)
+    const centre = strict ? nodes.get(nameOf(-1, x, z)) : undefined
+    const close = centre?.mesh && distance(centre, eye) <= two && supported(-1, x, z, !!survey?.port)
+    const supports = (n: Node) => close && !n.level &&
+      n.x >= (x - 1) >> 1 && n.x <= (x + 1) >> 1 && n.z >= (z - 1) >> 1 && n.z <= (z + 1) >> 1
     const capacity = resident + Math.floor((budget - gpuBytes) / tileBytes)
     // Reserve the live retreat as well as the target. A 4× turn can
     // otherwise fill the atlas with several kilometres of hidden detail
@@ -1023,7 +1050,7 @@ export function createTiles(
       const gap = distance(n, eye)
       // A moving observer approaches a new family before all four
       // packets can arrive. Use the same bounded sweep as the base.
-      const arrival = gap > reach ? predict?.(n, reach) ?? Infinity : 0
+      const arrival = gap > reach && !supports(n) ? predict?.(n, reach) ?? Infinity : 0
       // Start before the transition, not at the projected split. A low,
       // fast launch can cross both fine families during a single long
       // frame. Reserve only the direct corridor, within the existing cap.
@@ -1049,6 +1076,18 @@ export function createTiles(
       else if (poised && nearLens && n.level < 0 && margin && ahead <= -.2)
         rank = -.16 + .04 * (ahead + .2)
       else if (ahead <= -.2 && horizon) rank = ahead + (n.level === 0 ? .21 : .41)
+      // At street height stepped() can withdraw a complete 2 m family
+      // for a missing diagonal 4 m neighbour. Rank both by when the eye
+      // needs that family. Only reorder candidates already in this pass.
+      if (portSweep && strict && eye.y - n.high < reach) {
+        const at = n.level === 0 ? crossing(n, cell * quads / 2) : direct
+        if (at <= -.2) rank = Math.min(rank, at + .01)
+      }
+      // Before the fast stitch takes over, even one 8 m neighbour
+      // collapses the entire 2 m family at the eye. Keep its touching
+      // 4 m supports ahead of speculative work within the same budget.
+      if (!n.level && nearLens && speed <= cell * quads && crossing(n, quads * cell / 2, 0) === -.45)
+        rank = Math.min(rank, -.2)
       candidates.push({ n, rank: Math.min(planned, rank, viewRank(n, gap / reach, reach)), standby })
     }
     for (const n of base) if (!n.level) consider(n)
@@ -1080,7 +1119,8 @@ export function createTiles(
       // Dispatch the next family in parallel, but do not draw it until
       // all four parents are resident. A late parent supplies its covers.
       // A standby family stays hidden until its actual split.
-      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four)) split.set(n, children)
+      if (complete && !standby && !(departure && !n.level && distance(n, eye) > four && !supports(n)))
+        split.set(n, children)
       if (!n.level) for (const child of children)
         if (complete || descent || nearLens && crossing(child, margin, Math.max(horizon, closeHorizon)) <= -.2) consider(child)
     }
@@ -1102,6 +1142,7 @@ export function createTiles(
   // scenery. Use the swept line: a single look-ahead point can jump past a
   // family, notably during a bank or just before a worker stalls.
   let lowPass = false
+  let portSweep = false
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
@@ -1160,14 +1201,24 @@ export function createTiles(
       }
       // A retarget or handoff can replace the buffer in this very frame.
       // Only an ongoing step on the same array can reuse its other texels.
-      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined)
+      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined, true)
     }
+    ledger?.finishHeights?.()
     morph.changed.clear()
   }
 
   /** `eye` in site metres, `velocity` in site metres per second. */
   function update(eye: Vector3, velocity = zero, gaze?: Vector3) {
     if (disposed) return
+    // Keep both programs in the launch draws. Only after both have bound,
+    // and outside the draw loop, switch proven outer tiles too.
+    const pass = scene.activeCamera?.renderPassId
+    if (outerPass !== undefined && outerPass !== pass) resetOuter()
+    if (outerPass === undefined && pass !== undefined && pass === generalPass && pass === alternatePass && alternate?.available()) {
+      outerPass = pass
+      for (const n of nodes.values())
+        if (n.level >= 4 && n.mesh && n.climate === alternate.climate) surface(n, n.mesh)
+    }
     ease(eye)
     if (!gaze) {
       scene.activeCamera?.getDirectionToRef(forward, direction)
@@ -1194,6 +1245,8 @@ export function createTiles(
     const preparing = engine.getRenderingCanvas()?.dataset?.launch === 'preparing'
     approachView = preparing && !!survey && !survey.port && resolution > 0 && speed > 1 && speed < cell * quads / 2
     frame++
+    // Issued includes jobs carried over from the previous update.
+    const completed = issued - waiting
     issued = waiting
     demand = active = 0
     priorityCount = wanted.length = approaching.length = plan.length = later.length = 0
@@ -1217,6 +1270,8 @@ export function createTiles(
     // extends well beyond the footprint of the aircraft.
     lowPass = !!reach && !survey?.port && !poised && horizon === 1 &&
       speed > cell * quads / 2 && clearance < .75 * reach.four
+    portSweep = !!reach && !!survey?.port && horizon === 1 && clearance < reach.two &&
+      Math.hypot(speed, course.y) <= cell * quads / 2
     const margin = horizon > 1 && course.y <= 0 ? 1.5 : 1
     closeHorizon = reach && speed > cell * quads / 2 && clearance < margin * reach.four
       ? Math.min(nearLens ? 2 : 1.25, (nearLens ? 2 : 3) * cell * quads / speed) : 0
@@ -1228,7 +1283,9 @@ export function createTiles(
     // otherwise fill the queue with neighbours several levels out before
     // its centre has even reached the first complete contact family.
     shoulder = 2 * cell * quads
-    if (focused && stationary && reach && clearance < reach.four)
+    // The same diagonal dependency recurs at every coarser split. Keep
+    // the existing 256 m shoulder along the sweep, including after launch.
+    if (focused && (stationary || portSweep) && reach && clearance < reach.four)
       shoulder = (clearance < reach.two ? .5 : 1) * cell * quads
     predict = approach(eye, velocity, altitude)
     // One second spans a contact tile on a steep 1× Kestrel descent.
@@ -1264,10 +1321,11 @@ export function createTiles(
     // the detail boundary just as fast. Keep the stitched 2 m shoulder.
     const fast = Math.hypot(speed, course.y) > cell * quads
     // The orbital backdrop must never be replaced by a partial world.
-    const out = covered ? stepped(refine(found, eye), (level,x,z)=>{
+    const stitched = arriving || sprint || horizon > 1
+    const out = covered ? stepped(refine(found, eye, !stitched && !fast), (level,x,z)=>{
       const n=nodes.get(nameOf(level,x,z))
       return n?.mesh?n:undefined
-    }, top, arriving || sprint || horizon > 1, fast) : []
+    }, top, stitched, fast) : []
     const under = out.find(
       (n) => Math.floor(eye.x / n.size) === n.x && Math.floor(eye.z / n.size) === n.z,
     )
@@ -1394,7 +1452,7 @@ export function createTiles(
     }
     poised = !moved && !!reach && clearance < reach.two && speed < cell*quads/2
     stale = false
-    dispatch()
+    dispatch(completed < 4)
     // Old empty requests must never evict a finished tile.
     if (nodes.size > keep / 2)
       for (const n of nodes.values()) if (n.used < frame && !n.mesh && !n.asked) nodes.delete(n.name)
@@ -1448,6 +1506,18 @@ export function createTiles(
     if (!n?.heights) return
     return within(n, n.heights, x, z)
   }
+  /** Used synchronously by one contact refill. A run along the rim stays
+   * in the same level-zero tile for many samples. Never retain the lookup
+   * across refills, which can straddle evictions and chart transfers. */
+  function contactSampler() {
+    const size = quads * cell
+    let last: Node | undefined
+    return (x: number, z: number) => {
+      const i = Math.floor(x / size), j = Math.floor(z / size)
+      if (!last || last.x !== i || last.z !== j) last = nodes.get(nameOf(0, i, j))
+      if (last?.heights) return within(last, last.heights, x, z)
+    }
+  }
   /** Pass on the contact heights of every finest tile that is here. */
   function settled(
     use: (x: number, z: number, size: number, height: (x: number, z: number) => number) => void,
@@ -1462,6 +1532,7 @@ export function createTiles(
   // Babylon restores raw CPU indices itself. For setIndexBuffer it rebuilds
   // an empty placeholder, so replace it with one shared grid on restoration.
   const restored = engine.onContextRestoredObservable.add(() => {
+    resetOuter()
     grid?.restore()
     ledger?.restoreAxis?.()
     const lost = index
@@ -1486,25 +1557,31 @@ export function createTiles(
     // slots, and every request in flight. Only the light survey moved.
     recenter(next: TransformNode, slopes: Material, window: NonNullable<typeof survey>, field: SurveyGrid, local?: typeof alternate) {
       if (!ledger?.axis || disposed || provisional.size) throw Error('Cannot reparent this terrain')
+      resetOuter()
       material.onBindObservable.remove(bound)
       root = next
       material = slopes
       seasonal?.remove()
       alternate = local
-      seasonal = alternate?.material.onBindObservable.add(bind)
-      bound = material.onBindObservable.add(bind)
+      seasonal = alternate?.material.onBindObservable.add(bind(alternate.material))
+      bound = material.onBindObservable.add(bind(material))
       survey = window
       geometry = field
       preview = surveyPreview<Node>(window)
       for (const n of nodes.values()) {
         if (!n.mesh) continue
         n.mesh.parent = root
-        n.mesh.material = surface(n)
+        surface(n, n.mesh)
       }
     },
     get movable() { return !disposed && !!ledger?.axis && !provisional.size && !opening },
     height,
+    contactSampler,
     fine,
+    finestVisible(x: number, z: number) {
+      const n = lookup(finest, x, z)
+      if (n?.drawn?.source && !n.provisional && shown.has(n)) return n
+    },
     showing(mesh: Mesh) {
       const n = byMesh.get(mesh)
       return !!n && shown.has(n) && n.mesh === mesh && !!n.drawn?.source &&

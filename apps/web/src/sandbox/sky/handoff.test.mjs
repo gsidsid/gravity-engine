@@ -21,6 +21,16 @@ test('weather starts clear on arrival and survives late, repeated and interrupte
   assert.equal(fade(true, 1002), 0)
 })
 
+test('only a complete chart behind the launch cover can start at full strength', () => {
+  const fade = arrival()
+  assert.equal(fade(false, 1, true), 0)
+  assert.equal(fade(true, 1.1, true), 1)
+  assert.equal(fade(true, 1.11), 1)
+  assert.equal(fade(false, 1.12), 0)
+  assert.equal(fade(true, 2), 0)
+  assert.ok(fade(true, 2.1) < 0.03)
+})
+
 test('first weather map takes the same time to arrive across normal flight frame rates', () => {
   for (const fps of [30, 60, 90, 120, 240]) {
     const fade = arrival()

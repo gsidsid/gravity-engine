@@ -62,7 +62,7 @@ function meadow(t, cores = 4) {
     const [job] = jobs.splice(index, 1)
     job.worker.onmessage({ data: { chart: survey(job.task.survey), ms: 5 } })
   }
-  return { workers, jobs, writes, answer, update(x = 0, y = 8, ms = 30) {
+  return { scene, workers, jobs, writes, answer, update(x = 0, y = 8, ms = 30) {
     now += ms
     grass.update(x, y, x, 0.00085)
   } }
@@ -117,6 +117,40 @@ test('a smaller machine keeps one worker even on a sustained backlog', (t) => {
   update(0, 8, 500)
   answer()
   assert.equal(workers.length, 1)
+})
+
+for (const fineFirst of [true, false]) test('two lawn workers retain the best plot when ' +
+  (fineFirst ? 'fine' : 'coarse') + ' blades arrive first', (t) => {
+  const { jobs, answer, update, scene } = meadow(t, 8)
+  const center = level => jobs.find(({task}) => task.sow?.i === 0 && task.sow.j === 0 && task.sow.level === level)
+  const deliver = job => {
+    jobs.splice(jobs.indexOf(job),1)
+    const {id,level} = job.task.sow
+    const plot = { id, level, count: 1, blades: new ArrayBuffer(bladeBytes), ranks: new Uint32Array(33).fill(1) }
+    job.worker.onmessage({ data: { plot, ms: 3 } })
+  }
+  // Descend at the centre of the same square, keeping its first answer
+  // in flight as a second worker picks up the finer request.
+  update(2, 4.5)
+  for(let i=0; i<80 && !center(1); i++) answer()
+  const coarse = center(1)
+  assert.ok(coarse)
+  update(2, 1, 500)
+  answer()
+  const fine = center(0)
+  assert.ok(fine)
+  assert.notEqual(coarse.worker,fine.worker)
+  deliver(fineFirst ? fine : coarse)
+  const first = scene.getMeshByName('Lawn plot')
+  assert.equal(first.material.name,fineFirst ? 'Lawn 0' : 'Lawn 1')
+  deliver(fineFirst ? coarse : fine)
+  const shown = scene.getMeshByName('Lawn plot')
+  assert.equal(shown.material.name,'Lawn 0')
+  assert.equal(first.isDisposed(),!fineFirst)
+  if(fineFirst) assert.equal(first,shown)
+  update(2, 1)
+  assert.equal(center(0),undefined)
+  assert.ok(shown.isEnabled())
 })
 
 test('lawn and litter use the drawn tile in site coordinates in both renderers', (t) => {
@@ -242,4 +276,50 @@ test('lazy roots, crown cover and litter match the full survey across patch edge
       assert.equal(local.crowns(x, z), all[1](x, z))
       assert.deepEqual(local.shedders(x, z), all[2](x, z))
     }
+})
+
+test('a stem too short to affect grass is inspected once across chart evictions', () => {
+  const records = Float32Array.of(128, 0, 128, 20, 0, 0, 0, 1, 128, 0, 128, 1, 0, 0, 0, 1)
+  let inspected = 0
+  const trees = new Proxy(records, {
+    get(array, key) {
+      if (key === '11') inspected++
+      return Reflect.get(array, key, array)
+    },
+  })
+  const local = nearbyTrees([{ x: 192, z: 192, trees }])
+  local.feet(-2048, -2048)
+  assert.equal(inspected, 0)
+  for (let pass = 0; pass < 2; pass++) {
+    for (const x of [127.9, 128]) for (const z of [127.9, 128]) {
+      assert.ok(local.feet(x, z) > 0)
+      assert.ok(local.crowns(x, z) > 0)
+      assert.deepEqual(local.shedders(x, z), [1, 1])
+    }
+    for (let i = 0; i < 150; i++) local.feet(128 * (5 + i), -1)
+  }
+  assert.equal(inspected, 1)
+})
+
+test('roots and shed leaves reach across every local square edge up to their own limits', () => {
+  for (const axis of [0, 2]) for (const sign of [-1, 1]) for (const edge of [-128, 0, 128]) {
+    const at = off => {
+      const row = [12, 0, 12, 60, 0, 0, 0, 1]
+      row[axis] = edge + sign * off
+      return row
+    }
+    const inside = at(-.001), point = [inside[0], inside[2]]
+    const centre = at(0)
+    for (const bounds of [{}, { x: centre[0], z: centre[2] }]) {
+      const woods = [{ ...bounds, trees: Float32Array.from([7.99, 15.99, 16, 30, 190].flatMap(at)) }]
+      const local = nearbyTrees(woods)
+      assert.ok(local.feet(...point) > 0)
+      assert.equal(local.feet(...point), feet(woods)(...point))
+      assert.equal(local.crowns(...point), crowns(woods)(...point))
+      assert.deepEqual(local.shedders(...point), shedders(woods)(...point))
+      const outer = nearbyTrees([{ ...bounds, trees: Float32Array.from(at(15.99)) }])
+      assert.ok(outer.crowns(...point) > 0)
+      assert.equal(outer.feet(...point), 0)
+    }
+  }
 })

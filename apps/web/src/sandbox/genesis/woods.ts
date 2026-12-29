@@ -202,6 +202,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   sorter.postMessage({ trees: places, spans, far, survey: sparse ? undefined : plan } satisfies Ask, sparse ? [] : [places.buffer, kind.buffer])
   const latest: Eye = { x: 0, y: 0, z: 0, gaze: { x: 0, y: 0, z: 0 }, cone: 0 }
   const edges = new Float64Array(12)
+  let awaiting = false
   let requested: Eye | undefined, sorting: Eye | undefined, ordered: Eye | undefined, preview: Eye | undefined
   const margin = 0.35, zoom = 1.125
   function covers(from: Eye, distance = from.travel ?? ahead, rotation = margin, allowance = from.swing ?? turn) {
@@ -235,13 +236,18 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       && (latest.pixel ?? 0) <= (ordered.pixel ?? 0) * zoom)) return
     const now = snapshot()
     sorting = passage(now, requested)
+    const lead = branchLead(now, sorting, requested)
+    awaiting = !!(now.edges && requested && !sparse && (!ordered || !covers(ordered, ordered.branchTravel)))
     requested = now
     stats.sorting = true
-    sorter.postMessage({ eye: withMargin(sorting), lead: branchLead(now, sorting) } satisfies Ask)
+    sorter.postMessage({ eye: withMargin(sorting), lead } satisfies Ask)
   }
   sorter.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer> | Selection>) => {
     if (!(data instanceof Float32Array)) {
-      if (sorting && covers(sorting)) survey(data, sorting)
+      if (sorting && covers(sorting, sorting.branchTravel)) {
+        awaiting = false
+        survey(data, sorting)
+      }
       return
     }
     if (sorting && covers(sorting)) {
@@ -422,14 +428,27 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     return planting >= 1 && elapsed >= settling ||
       resolved(stands[Math.floor(id / 65536)], id % 65536, planting + lead / settling, elapsed + lead)
   }
+  type Forecast = (x: number, y: number, z: number, height: number) => boolean
+  let needed: Forecast | undefined, resume = false
   function ask() {
     // Only the visible survey may write to the shared textures.
     if (source) return
+    // The near list arrives before the full card order. If the old list
+    // no longer covers the lens, avoid refilling both batches from it
+    // while the replacement is already on the way.
+    if (awaiting) {
+      stats.waiting = asked.size
+      return
+    }
     while (asked.size < batch * 2) {
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
         const id = wanted[cursor++]
         if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
+        if (needed) {
+          const { r, k } = read(id)
+          if (!needed(r[k], r[k + 1], r[k + 2], r[k + 3])) continue
+        }
         asked.set(id, true)
         trees.push({ id, tree: treeOf(id) })
       }
@@ -595,8 +614,20 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     material,
     meshes: rings.map((r) => r.mesh),
     stats,
+    /** Leave the selected set and every resident slot intact. A stop
+     * can reuse the same selection indefinitely, so reconsider deferred
+     * work immediately even if the sorter has no reason to run again. */
+    forecast(use?: Forecast) {
+      resume = !!needed && !use
+      needed = use
+    },
     /** Camera on the site chart, its direction, and half its widest angle. */
     update(x: number, y: number, z: number, gaze: { x: number; y: number; z: number }, cone: number, progress = 1, since = settling) {
+      // Keep the grower supplied even if the sorter falls behind.
+      if (awaiting) {
+        awaiting = false
+        ask()
+      }
       const reveal = planting !== progress || elapsed !== since
       if (reveal) { planting = progress; elapsed = since; changed = true }
       Object.assign(latest, { x, y, z, cone, pixel: grain() })
@@ -606,12 +637,17 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       latest.gaze.y = gaze.y
       latest.gaze.z = gaze.z
       sort()
+      if (resume) {
+        resume = false
+        cursor = 0
+        ask()
+      }
       const now = [x / 5, y / 5, z / 5, gaze.x * 9, gaze.y * 9, gaze.z * 9, cone * 9].map(Math.round).join()
       if (sparse && now !== view) survey(sparse(latest))
       // Reuse a list while it still covers a steady camera. Its worker
       // may have sent the branches but still be ordering the cards.
       else if (reveal && deferred && (!deferred.eye ||
-        ((!sorting || sorting === deferred.eye) && covers(deferred.eye))))
+        ((!sorting || sorting === deferred.eye) && covers(deferred.eye, deferred.eye.branchTravel))))
         survey(deferred.selection, deferred.eye)
       if (!inFrame(frame, latest, 0.025)) changed = true
       if (now === view && !changed && !touched.size) return

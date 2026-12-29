@@ -36,7 +36,8 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye, Facilities } from '../metropolis/intercity'
 import type { Road, UrbanLot } from '../simulation/sites'
-import { address, building,type Capital,type Ward } from './chart'
+import { address, building,type Address,type Capital,type Ward } from './chart'
+import { addressBook,bases,stride } from './addressBook'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
 import { facades } from './facades'
@@ -104,13 +105,15 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     model.street??={theme,family:f,variant:k,level:lod,roof:roofBook[f*4+k]}
     return model
   }
-  const stakes=new Float32Array(count*16)
-  const shared=sky&&facades(root,hardware.material,templates,stakes,slots,horizon)
-  const datum=new Float32Array(wards.length*16)
-  const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),datum,new Uint32Array(wards.length))
+  const book=addressBook(count)
+  const stakes=book.rows
+  const shared=sky&&facades(root,hardware.material,templates,book.matrix,slots,horizon)
+  const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),bases(wards),new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
   const blocks=new Float32Array(wards.length*32)
   const skylineLots:UrbanLot[]=[]
+  const frontageRow:Address=[0,0,0,0,0,0,0,0]
+  const scratch:UrbanLot=[0,0,0,0,0,0,0,0,0,0,0,0,0,0]
   const podiums=[0,1,2,3].map(i=>streets.part('street '+i,g=>farPodium(g,i,theme)))
   const foundations=[0,1,2,3].map(i=>streets.part('footing '+i,g=>farFoundation(g,i,theme)))
   for(let j=0;j<wards.length;j++){
@@ -122,13 +125,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     place(blocks,j*32,x,y,z,c,s,u/168,1,v/102)
     const height=w[10]>=4?32:12
     place(blocks,j*32+16,x,y-height,z,c,s,u/168,(d-height)/100,v/102)
-    place(datum,j*16,x,y,z,c,s,u/168,d/100,v/102)
     for(let i=start;i<start+n;i++){
       if(plaza&&retired(plaza,i))continue
-      const a=address(city,i),lot=building(w,a),[,,width,depth,h,f]=a
+      const a=address(city,i,frontageRow),lot=building(w,a,scratch),[,,width,depth,h,f]=a
       const k=branch?.i===i?1:garage?.i===i?garage.variant:halls.orders.get(i)??(worksites.has(i)?1:select(w,a))
       if(f===15)skylineLots.push([...lot.slice(0,8),5,0,...lot.slice(10)] as UrbanLot)
-      else if(f>=46&&f<=67)skylineLots.push(lot)
+      else if(f>=46&&f<=67)skylineLots.push([...lot])
       tallest[j]=Math.max(tallest[j],lot[4]+h-y)
       const type=f*4+k
       templates[i]=type
@@ -145,12 +147,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(!landmark){
           const model=streets.part('distant '+f+'/'+k,g=>silhouette(g,theme,f,k,width,depth,h,profiles[type]=[],study?.paper,
             study ? archived?.profiles[type] ?? undefined : undefined))
-          horizon[type]=new Placements(model,stakes,slots)
+          horizon[type]=new Placements(model,book.matrix,slots)
           if(shared)model.combine=part=>shared.collect(model,type,part)
         }
       }
       if(!horizon[type])landmarks[j]=1
-      place(stakes,i*16,lot[0],lot[4],lot[1],lot[6],lot[7])
+      book.record(i,lot)
     }
     const sector=sectors.at(x,y,z,d,tallest[j])
     sector.streets.push(j)
@@ -185,7 +187,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const heat=exchangers(root,streets,theme,entry)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
-  const glazing=returnPanes(root,theme,city,stakes)
+  const glazing=returnPanes(root,theme,city,i=>!!(stakes[i*stride+3]||stakes[i*stride+4]))
   const booth=plantGlass(city,theme)
   const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
@@ -210,26 +212,34 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const walkers=yield* promenade(root,frontage,theme,hardware,streets)
   const signs=yield* beacons(root,streets,frontage,theme)
   const media=yield* cityMedia(root.getScene(),root,skylineLots,theme,city,hardware.material,halls.sites)
-  // Resolve the actual loaded model, including the fallback when the
-  // worker still owns its replacement. A culled house returns no record.
-  const stand=(model:Prototype,offset:number)=>{
-    const vents=streets.house(model,stakes,offset)
-    if(vents)heat.roofs(vents,stakes,offset)
+  // The survey keeps five floats per lot. Only materialise a full
+  // placement for close fittings or a visible heat outlet. The scratch
+  // matrix is consumed synchronously. Deferred draws keep the book key.
+  const placed=new Float32Array(16)
+  const stand=(model:Prototype,i:number)=>{
+    const vents=streets.house(model,book.matrix,i)
+    if(vents){
+      book.matrix(placed,0,i)
+      heat.roofs(vents,placed,0)
+    }
   }
   const near=(i:number,distance:number,w:Ward)=>{
-    const [,,,,h,f]=address(city,i),k=templates[i]&3
+    const [,,,,h,f]=address(city,i,frontageRow),k=templates[i]&3
     const use=(level:number)=>{
       const mesh=asset(f,k,level,true)
       if(!streets.request(mesh,distance+(level===2?3:0)))return false
-      stand(mesh,i*16)
-      if(f===86&&k===3)post(i,stakes,distance,level,glazing)
-      if(distance<94){
-        diningGlass(glazing,stakes,i,theme,f,k)
-        clearShops(glazing,stakes,i,theme,f,k)
+      stand(mesh,i)
+      if(f===86&&k===3)post(i,book.matrix,distance,level,glazing)
+      if(distance<260){
+        book.matrix(placed,0,i)
+        if(distance<94){
+          diningGlass(glazing,placed,0,theme,f,k)
+          clearShops(glazing,placed,0,theme,f,k)
+        }
+        if(distance<132&&salesFloor(f,k))salesGlass(glazing,placed,0,f)
+        const canPark=f<82||f>89||goods(i,placed,distance,level,driveReady(city,w,i),0)
+        if(distance<203&&canPark)parking.offer(placed,i,f,k,0)
       }
-      if(distance<132&&salesFloor(f,k))salesGlass(glazing,stakes,i,f)
-      const canPark=f<82||f>89||distance>=260||goods(i,stakes,distance,level,driveReady(city,w,i))
-      if(distance<203&&canPark)parking.offer(stakes,i,f,k)
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
@@ -301,7 +311,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           if(landmarks[i])for(let j=start;j<start+count;j++){
             if(plaza&&retired(plaza,j))continue
             const type=templates[j]
-            if(!horizon[type])streets.house(mass[type],stakes,j*16)
+            if(!horizon[type])streets.house(mass[type],book.matrix,j)
           }
           continue
         }
@@ -317,31 +327,32 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
         for(let j=start;j<start+count;j++){
           if(plaza&&retired(plaza,j))continue
-          const type=templates[j],far=horizon[type],p=j*16
+          const type=templates[j],far=horizon[type],p=j*stride
           if(far){
             // Keep every footprint, even below two pixels. A projected-size
             // transition replaces just the wall model with its surveyed roof.
             const range=Math.max(1640,sizes[type]*wall)
-            const distant=(eye.x-stakes[p+12])**2+(eye.z-stakes[p+14])**2+(eye.y-stakes[p+13])**2>range*range
+            const distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
             far.set(j,distant)
             if(distant)continue
           }
           if(r2<1640**2){
-            const [,,u,v,h]=address(city,j)
-            const a=eye.x-stakes[p+12],b=eye.z-stakes[p+14],level=eye.y-stakes[p+13]
-            const dx=Math.max(0,Math.abs(stakes[p]*a+stakes[p+2]*b)-u)
-            const dz=Math.max(0,Math.abs(stakes[p+8]*a+stakes[p+10]*b)-v)
+            const [,,u,v,h]=address(city,j,frontageRow)
+            const a=eye.x-stakes[p],b=eye.z-stakes[p+2],level=eye.y-stakes[p+1]
+            const dx=Math.max(0,Math.abs(stakes[p+3]*a-stakes[p+4]*b)-u)
+            const dz=Math.max(0,Math.abs(stakes[p+4]*a+stakes[p+3]*b)-v)
             const dist=Math.hypot(dx,dz,Math.max(0,level-h,-level))
             if(dist<Math.min(954,396+2.4*h)&&near(j,dist,ward))continue
             // Even the resident shell contains the complete display stages.
             // Use their ordinary fleet while both new walls are in flight.
             // A successful near() above has already offered the lot once.
             if(dist<203&&salesFloor(type>>2,type&3)){
-              parking.offer(stakes,j,type>>2,2)
-              if(dist<132)salesGlass(glazing,stakes,j,type>>2)
+              book.matrix(placed,0,j)
+              parking.offer(placed,j,type>>2,2,0)
+              if(dist<132)salesGlass(glazing,placed,0,type>>2)
             }
           }
-          stand(mass[type],j*16)
+          stand(mass[type],j)
         }
       }
     }

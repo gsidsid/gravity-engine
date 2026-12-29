@@ -13,6 +13,8 @@ export type Eye = {
   edges?: Float64Array
   /** Motion allowed around the centre of an ordered view. */
   travel?: number
+  /** Only card coverage gets the extra frame, never the age of a growth request. */
+  branchTravel?: number
   swing?: number
 }
 const steps = 256
@@ -30,11 +32,17 @@ export function passage(eye: Eye, last?: Eye): Eye {
   // A jump says nothing about the following frame. Never widen a list
   // indefinitely or turn a rebase into a long-range prediction.
   if (step > 176) return eye
+  const straight = inFrame(last, eye, 0.018)
+  // With a reply one frame late the next draw can be 1.5 steps away
+  // from this centre. Give the sorter that much room on a steady course.
+  // Otherwise an ordinary crossing keeps resubmitting whole stands.
+  const second = straight ? Math.min(136, 1.5 * step + 4) : 0
+  const branchTravel = Math.max(ahead, step * 0.65 + 12)
   return {
     ...eye,
     x: eye.x + x / 2, y: eye.y + y / 2, z: eye.z + z / 2,
-    travel: Math.max(ahead, step * 0.65 + 12),
-    swing: inFrame(last, eye, 0.018) ? 0.045 : turn,
+    travel: Math.max(branchTravel, second), branchTravel,
+    swing: straight ? 0.045 : turn,
   }
 }
 /** Actual clip edges. Roll, off-centre projections and lens changes

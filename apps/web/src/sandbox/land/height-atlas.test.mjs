@@ -7,7 +7,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { soilBytes } from '../simulation/survey.ts'
-import { below, width } from './footing.ts'
+import { across, below, slots, width } from './footing.ts'
 import { transitions } from './morph.ts'
 import { gridTile, quads, spacing } from './tile.ts'
 
@@ -39,7 +39,10 @@ function atlas(t) {
     if (y >= below) return
     assert.equal(data.length, w * h)
     assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= below)
-    assert.ok(x % side + w <= side && y % side + h <= side)
+    if (w > side) {
+      assert.equal(x % side + y % side + w % side, 0)
+      assert.equal(h, side)
+    } else assert.ok(x % side + w <= side && y % side + h <= side)
     const source = new Uint32Array(data.buffer, data.byteOffset, data.length)
     for (let j = 0; j < h; j++) words.set(source.subarray(j * w, j * w + w), (y + j) * width + x)
     writes.push([x, y, w, h])
@@ -61,6 +64,53 @@ function atlas(t) {
   })
   return { engine, scene, ledger, check, writes, words }
 }
+
+test('height runs stop at untouched slots, sparse seams and the next atlas row', (t) => {
+  const { ledger, check, writes } = atlas(t)
+  const tiles = Array.from({ length: across + 4 }, (_, i) => tile(i))
+  ledger.show(tiles)
+  assert.deepEqual(writes, [[0, 0, width, side], [0, side, 4 * side, side]])
+  writes.length = 0
+  for (const k of [across + 1, 3, 6, across - 1, 1, across, 5, 2]) {
+    const n = tiles[k]
+    n.heights = Float32Array.from(n.heights, (_, i) => i === k ? -0 : i * (k + 1) / 37)
+    ledger.refresh(n, undefined, true)
+  }
+  assert.deepEqual(writes, [])
+  tiles[4].heights[side] = 19.25
+  ledger.refresh(tiles[4], Uint16Array.of(side), true)
+  ledger.finishHeights()
+  ledger.finishHeights()
+  assert.deepEqual(writes, [
+    [4 * side, 1, side, 1],
+    [side, 0, 3 * side, side],
+    [5 * side, 0, 2 * side, side],
+    [width - side, 0, side, side],
+    [0, side, 2 * side, side],
+  ])
+  for (const n of tiles) check(n)
+})
+
+test('neither explicit release nor eviction can replay a stale queued height', (t) => {
+  const { ledger, check, writes } = atlas(t)
+  const tiles = Array.from({ length: slots }, (_, i) => tile(i % across, Math.floor(i / across)))
+  ledger.show(tiles)
+  const a = tiles[0], b = tiles[1]
+  writes.length = 0
+  a.heights.fill(-500)
+  b.heights.fill(-700)
+  ledger.refresh(a, undefined, true)
+  ledger.refresh(b, undefined, true)
+  ledger.release(b)
+  tiles[0] = tile(-11)
+  tiles[1] = tile(-12)
+  ledger.show(tiles)
+  ledger.refresh(a, undefined, true)
+  ledger.refresh(b, undefined, true)
+  ledger.finishHeights()
+  assert.deepEqual(writes, [[0, 0, 2 * side, side]])
+  for (const n of tiles.slice(0, 3)) check(n)
+})
 
 test('height updates leave neighbouring slots and holes inside a sparse seam intact', (t) => {
   const { ledger, check, writes } = atlas(t)

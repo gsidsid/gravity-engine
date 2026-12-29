@@ -1,6 +1,7 @@
 import { goTo } from '../simulation/body.ts'
 import { finish } from '../view/slices.ts'
 import { combine, prepare, type Crop, type Job, type Reply } from './sowing.ts'
+import { forecast, type Course } from './seedAhead.ts'
 
 function buffers(crop: Crop) {
   const transfer = [crop.shade.buffer, ...crop.patches.map((p) => p.trees.buffer)]
@@ -14,6 +15,16 @@ function unreadable(): never {
 }
 self.addEventListener?.('messageerror', unreadable)
 
+// Only the existing survey copy remains in scope. In particular this
+// receiver must not close over the climate, peer crops or prior patches.
+function afterPlanting(site: Job['data']) {
+  let prepare: ReturnType<typeof forecast> | undefined
+  self.onmessage = ({ data }: MessageEvent<Course>) => {
+    const cells = (prepare ??= forecast(site))(data)
+    self.postMessage(cells, { transfer: [cells.buffer] })
+  }
+}
+
 self.onmessage = ({ data }: MessageEvent<Job>) => {
   goTo(data.data)
   const crop = finish(prepare(data))
@@ -23,6 +34,7 @@ self.onmessage = ({ data }: MessageEvent<Job>) => {
     self.postMessage({ planted: !!crop.patches.length } satisfies Reply)
     return
   }
+  afterPlanting(data.data)
   if (!inputs) {
     self.postMessage(crop, { transfer: buffers(crop) })
     return

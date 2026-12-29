@@ -280,14 +280,29 @@ export function cabin() {
   let enabled = false,
     closed = false,
     state = idle
-  function enable() {
-    if (closed || typeof AudioContext === 'undefined') return false
+  // Opening an output device can block the first flight control. World
+  // supplies a gesture earlier, while the flight is still being prepared.
+  function open(silent: boolean) {
+    if (closed || typeof AudioContext === 'undefined') return
+    if (engine) return engine
+    let ctx: AudioContext | undefined
     try {
-      if (!engine) {
-        engine = mixer(new AudioContext({ latencyHint: 'interactive' }))
-        engine.update(state)
-      }
-      engine.play(true)
+      ctx = new AudioContext({ latencyHint: 'interactive' })
+      if (silent) void ctx.suspend().catch(() => {})
+      const next = mixer(ctx)
+      next.update(state)
+      engine = next
+      return engine
+    } catch {
+      // Leave activation retryable on the next gesture.
+      void ctx?.close().catch(() => {})
+    }
+  }
+  function enable() {
+    try {
+      const active = open(false)
+      if (!active) return false
+      active.play(true)
       enabled = true
       return true
     } catch {
@@ -295,6 +310,9 @@ export function cabin() {
     }
   }
   return {
+    prime() {
+      open(true)
+    },
     enable,
     warn(w?:Warning){engine?.warn(w)},
     frame(tick:Tick,active:boolean,cockpit:boolean,bay?:BayAudio,shake?:Vibration){

@@ -18,7 +18,7 @@ export function goodsDraw(streets:Streets,theme:PortTheme,templates:Uint16Array)
     }
     return model
   }
-  return (i:number,stakes:Float32Array,distance:number,level:number,driveReady:boolean):boolean=>{
+  return (i:number,stakes:Float32Array,distance:number,level:number,driveReady:boolean,offset=i*16):boolean=>{
     const key=templates[i],f=key>>2,k=key&3
     const code=key*2+(driveReady?1:0)
     let seats=allotments.get(code)
@@ -28,7 +28,7 @@ export function goodsDraw(streets:Streets,theme:PortTheme,templates:Uint16Array)
     }
     // Includes the separately surveyed postal dispatch van at f86 k3.
     if(!seats.length)return true
-    const a=i*16,c=stakes[a],s=stakes[a+8]
+    const a=offset,c=stakes[a],s=stakes[a+8]
     const x=stakes[a+12],y=stakes[a+13],z=stakes[a+14]
     for(const q of seats){
       const near=level===2?2:1

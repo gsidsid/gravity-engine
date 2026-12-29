@@ -87,11 +87,45 @@ if (process.argv.includes('--gpu'))
           }
           error = Math.max(error, Math.abs(pixels[i + 2] - display(.02)), Math.abs(pixels[i + 3] - display(.43)))
         }
-        return { undershoot, invalid, error }
+        // A receding planet leaves empty space next to a bright limb.
+        // Both the light and the opacity on those rays must be gone.
+        for (let i = 0; i < 4; i++) {
+          gl.activeTexture(gl.TEXTURE0 + i)
+          const side = i % 2 ? size : size / 2
+          const image = new Float32Array(4 * side * side)
+          for (let j = 0; j < side * side; j++) {
+            const ground = i % 2 || j % side >= side / 2
+            // Some bilinear samples keep a trace of the next ray's inverse distance.
+            const lit = ground ? [i === 1 ? .22 : .2, .2, .2, 2] : [0, 0, 0, Math.floor(j / side) % 2 ? .000002 : 0]
+            const rest = ground ? [0, 0, 0, 1] : [1, 1, 1, 0]
+            image.set(i < 2 ? lit : rest, j * 4)
+          }
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, side, side, gl.RGBA, gl.FLOAT, image)
+        }
+        gl.uniform3f(at('went'), 0, 0, -.02)
+        let ghost = 0, limb = 1
+        for (const x of [0, 1]) for (const y of [0, 1]) {
+          gl.uniform2i(at('turn'), x, y)
+          gl.drawArrays(gl.TRIANGLES, 0, 3)
+          const edge = new Float32Array(12)
+          for (const attachment of outputs) for (const row of [size / 2, size / 2 + 2]) {
+            gl.readBuffer(attachment)
+            gl.readPixels(size / 2 - 2 + x, row + y, 3, 1, gl.RGBA, gl.FLOAT, edge)
+            if (attachment === gl.COLOR_ATTACHMENT0) {
+              ghost = Math.max(ghost, Math.abs(edge[0]))
+              limb = Math.min(limb, edge[8])
+            } else ghost = Math.max(ghost, 1 - edge[0], edge[3])
+          }
+        }
+        if (gl.getError() !== gl.NO_ERROR) throw Error('Planet limb readback failed')
+        return { undershoot, invalid, error, ghost, limb }
       }, { source: planetKept, film })
       assert.ok(counts.undershoot > 0)
       assert.equal(counts.invalid, 0)
       assert.ok(counts.error < .001)
+      assert.equal(counts.ghost, 0)
+      // The illuminated ray next to it still mixes with the brighter history.
+      assert.ok(counts.limb > .205 && counts.limb < .215)
     } finally {
       await browser.close()
     }

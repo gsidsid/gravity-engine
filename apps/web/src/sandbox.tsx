@@ -11,7 +11,7 @@ import { finalApproach } from './sandbox/berths/final'
 import { createDeparture } from './sandbox/berths/departure'
 import { access, dockTime } from './sandbox/berths/operations'
 import { createRoot } from 'react-dom/client'
-import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode } from 'react'
+import { Component,useEffect,useRef,useState,type PointerEvent,type ReactNode,type RefObject } from 'react'
 import { Aperture,ArrowDown,ArrowUp,Box,Globe2,ChevronLeft,ChevronRight,Download,Ellipsis,Flame,Focus,History,Maximize,Minimize,Orbit,Pause,Play,RotateCcw,Save as SaveIcon,Volume2,VolumeX,Target,Compass,X,Check,Scan,Plane,TriangleAlert,LocateFixed } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -33,7 +33,7 @@ import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
 import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
-import {stops,type Band} from './sandbox/view/navigation'
+import {cycleCamera,stops,type Band} from './sandbox/view/navigation'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
 import {WorldPanel} from './sandbox/view/WorldPanel'
 import {shipLocation} from './sandbox/simulation/stations'
@@ -54,12 +54,17 @@ const direct=!address.problem&&(query.has('flight')||query.has('start')||query.h
 if(direct)prepare(address.setup)
 function Sandbox(){
  const [initial,start]=useState<Setup|undefined>(direct?address.setup:undefined)
- if(initial)return <App initial={initial} firstView={direct?address.band:'ship'}/>
+ const startingSound=useRef<ReturnType<typeof cabin>|null>(null)
+ // The flight owns the mixer once mounted. Close an abandoned launch here.
+ useEffect(()=>()=>startingSound.current?.close(),[])
+ if(initial)return <App initial={initial} firstView={direct?address.band:'ship'} startingSound={startingSound}/>
  return <main className="sandbox">
    <WorldPanel setup={address.setup} problem={address.problem} jump={s=>{
       const selected={...s,vehicle:deck.vehicle}
       history.replaceState(history.state,'',flightAddress(location.href,selected))
       prepare(selected)
+      startingSound.current??=cabin()
+      startingSound.current.prime()
       start(selected)
    }}/>
  </main>
@@ -90,7 +95,23 @@ class Guard extends Component<{children:ReactNode,failed?:()=>void,fallback?:Rea
  render(){return this.state.broken?this.props.fallback??null:this.props.children}
 }
 
-function App({initial,firstView}:{initial:Setup,firstView:Band}){
+// A browser can restore a device late or leave it lost indefinitely. Keep
+// listening even after offering a restart. Never reload a flight on a timer.
+function GraphicsInterrupted({world}:{world:()=>void}){
+ const [delayed,offerRestart]=useState(false)
+ useEffect(()=>{
+   const timer=window.setTimeout(()=>offerRestart(true),12_000)
+   return ()=>window.clearTimeout(timer)
+ },[])
+ return <div className="fault" role="status" aria-live="polite">
+   <strong>Graphics interrupted</strong>
+   <span>{delayed?'Still waiting for graphics. Restarting will discard this flight.':'Flight paused while graphics recover.'}</span>
+   {delayed&&<button onClick={()=>location.reload()}>Restart flight</button>}
+   <button onClick={world}>World</button>
+ </div>
+}
+
+function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,startingSound:RefObject<ReturnType<typeof cabin>|null>}){
  const pendingJump=useRef<(()=>void)|undefined>(undefined)
  const lifting=useRef(false)
  const [departure]=useState(createDeparture)
@@ -149,8 +170,9 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
  const [saved,save]=useState(readSave)
  const [hide,cinema]=useState(false),[isFull,full]=useState(false),[audio,mute]=useState(true)
  const [error,fail]=useState(''),[ready,show]=useState(false)
+ const [interrupted,graphicsLost]=useState(false)
  const [notice,signal]=useState<keyof typeof notices|null>(null)
- const mission=setup.mission,land=mission==='landing'
+ const mission=setup.mission
  const craft=tick?.craft,fuel=craft?.state.fuel_kg??setup.fuel,air=airAt(tick)
  const hit=stopped(tick)
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
@@ -301,7 +323,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(!s.vehicle)s={...s,vehicle:'kestrel'}
    // A wet or obstructed landing may be rejected. Keep the previous flight,
    // address and controls intact until physics has accepted the placement.
-   if(!worker.current||error&&latest.current){location.replace(flightAddress(location.href,s));return}
+   if(!worker.current||interrupted||error&&latest.current){location.replace(flightAddress(location.href,s));return}
    restarting.current=true;travel(true);explain('')
    pendingJump.current=()=>{wipe(s,true);pause(onApproach(s))}
    prepareTerrain(s,ui.current)
@@ -468,13 +490,17 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(program?.automatic){cancel();return}
    point(!steering);sas(true);pause(false)
  }
+ function targetBand(){
+   // The workshop and lab retain the last flight lens while it is hidden.
+   return (flight||map)&&ui.current?ui.current.targetBand:'ship'
+ }
  function nextCamera(){
-   const sequence:Camera[]=['track','pilot','chase']
-   if(land)sequence.push('range')
-   if(mission==='station')sequence.push('station')
-   const next=sequence[(sequence.indexOf(cam)+1)%sequence.length]
-   if(next==='pilot'||cam==='pilot')ui.current?.navigate(next==='pilot'?stops.cockpit:stops.ship)
-   if(next!=='pilot')setCam(next)
+   const target=targetBand()
+   const next=cycleCamera(control.current.cam,target,mission)
+   if(next==='pilot'){ui.current?.navigate(stops.cockpit);return}
+   if(target!=='ship')ui.current?.navigate(stops.ship)
+   control.current.cam=next
+   setCam(next)
  }
  async function fullscreen(){
    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
@@ -518,7 +544,8 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    let unhook=()=>{},present=true
    const paint=instrument(ball.current!)
    const frameLoads=airframe()
-   sound.current=cabin()
+   sound.current=startingSound.current??cabin()
+   startingSound.current=null
    const letGo=()=>{abandonCheck();release();sound.current?.reset()}
    const freeze=()=>{pause(true);letGo()}
    const hidden=()=>{if(document.hidden)freeze()}
@@ -708,7 +735,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
      // Keys are let go. What the pilot switched on stays on, because the flight
      // goes on by itself once the scene is back.
      const burning=held.current.has('EngineSwitch'),aimed=control.current.steering
-     letGo();loaded.current=false;show(false)
+     letGo();loaded.current=false;show(false);graphicsLost(true)
      if(burning){held.current.add('EngineSwitch');firing()}
      if(aimed)point(true)
      // Ground and plants keep arriving, and nothing can be made of them now.
@@ -718,6 +745,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
     }
     const regain=(e:Event)=>{
      e.stopImmediatePropagation()
+     graphicsLost(false)
      // Only losses in quick succession are a loop that has to end.
      const now=performance.now()
      if(now-lastLoss>120_000)losses=0
@@ -775,6 +803,9 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(e.code==='F2'&&!e.repeat&&panel!=='ports'){
      e.preventDefault();cinema(false);popup('world');return
    }
+   // The window listener bypasses the inert HUD. Match its lock through
+   // device loss and the replacement scene, keeping World and keyup live.
+   if(!loaded.current||!ready||error)return
    if(e.key!=='Escape'&&e.target instanceof HTMLElement&&
       (e.target.isContentEditable||e.target.matches('textarea, select, input:not([type=range])')))return
    if(e.code==='Space'&&!(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')))e.preventDefault()
@@ -788,8 +819,11 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    if(e.code==='KeyY'&&alerts.length){silence();return}
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
-   if(e.code==='KeyM'||e.code==='Digit2'){switchView(map?'flight':'map');return}
-   if(e.code==='KeyV'){switchView('flight',!local,local?stops.cockpit:stops.maneuver);return}
+   if(e.code==='KeyM'||e.code==='Digit2'){switchView(targetBand()==='orbit'?'flight':'map');return}
+   if(e.code==='KeyV'){
+     const open=targetBand()!=='maneuver'
+     switchView('flight',open,open?stops.maneuver:stops.cockpit);return
+   }
    if(e.code==='Digit1'){switchView('flight');return}
    if(e.code==='Digit3'){switchView('hangar');return}
    if(e.code==='Digit4'){switchView('entry');return}
@@ -851,7 +885,10 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    data-rcs={tick?.pose.rcs_kg.toFixed(5)} data-attitude={tick?.pose.attitude_xyzw.map(v=>v.toFixed(6)).join(',')}
    data-alignment={offset.toFixed(4)} data-temperature={air?.thermal.skin_k.toFixed(3)} data-throttle={coupled?Math.round(power*100):throttle} data-burn={power} data-clearance={clearance.toFixed(3)} data-remaining={remaining.toFixed(6)}
    data-program={program?issued?'auto':'manual':'none'} data-path={course?'active':spec.path?'path':'impulse'} data-epoch={spec.at} data-rate={actualRate} data-dv={spec.dv.join(',')}
-   onPointerDownCapture={e=>{unlock();if((e.target as Element).closest('button'))sound.current?.click()}}
+   onPointerDownCapture={e=>{
+     if(!loaded.current||!ready||error)return
+     unlock();if((e.target as Element).closest('button'))sound.current?.click()
+   }}
    onClickCapture={e=>{if(e.detail>0)(e.target as HTMLElement).closest('button')?.blur()}}>
   <canvas id="space" ref={canvas} aria-label="Flight camera" tabIndex={-1} onContextMenu={e=>{
     e.preventDefault()
@@ -895,7 +932,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
    <div className="instruments">
     {!flying&&<Key label="Flight" onClick={()=>switchView('flight')}><Plane/></Key>}
     {!map&&<Key label="Orbit" onClick={()=>switchView('map')}><Orbit/></Key>}
-    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(cam==='pilot'?stops.ship:stops.cockpit)}><Scan/></Key>}
+    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(targetBand()==='cockpit'?stops.ship:stops.cockpit)}><Scan/></Key>}
     {!planning&&!yard&&<Key label="Shipyard" onClick={()=>switchView('hangar')}><Box/></Key>}
     {!planning&&!study&&<Key label="Thermal lab" onClick={()=>switchView('entry')}><Flame/></Key>}
     <Key label="Instruments" active={panel==='options'} onClick={()=>popup('options')}><Ellipsis/></Key>
@@ -963,6 +1000,7 @@ function App({initial,firstView}:{initial:Setup,firstView:Band}){
   {error?<div className="fault" role="alert">{error}
     <button onClick={()=>popup('world')}>World</button>
     <button aria-label="Reload" onClick={()=>location.reload()}><RotateCcw/></button></div>:
+    interrupted?<GraphicsInterrupted world={()=>popup('world')}/>:
     !ready?<div className="loading" aria-label="Loading"><Orbit/>
       {!jumping&&<button className="return-world" onClick={()=>popup('world')}>World</button>}
     </div>:null}

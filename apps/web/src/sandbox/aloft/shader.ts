@@ -576,14 +576,16 @@ void main(){
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
   // Hidden by drawn ground, or without a last picture.
   if(known<.5||beside.a<-.5)return;
+  // A ray clear of the atmosphere has no distance to reproject. Borrowing
+  // its neighbour's history leaves a ring as the globe recedes. Allow for
+  // bilinear roundoff below the first half-float light value.
+  if(all(lessThan(light,vec4(1e-8,1e-8,1e-8,1e-4)))&&all(equal(beside,vec4(1.,1.,1.,0.))))return;
   vec4 low=light,high=light;
   ivec2 middle=ivec2(floor(at*vec2(size)));
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
-  // Empty space away from the limb has nothing to reconstruct.
-  if(all(equal(high,vec4(0.)))&&all(equal(beside,vec4(1.,1.,1.,0.))))return;
   vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 way=turned*normalize(far.xyz/far.w)+went*light.a;
   vec4 was=before*vec4(way,0.);
@@ -656,4 +658,4 @@ void main(){
   }
 }`
 /** What of it to set. */
-export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade']
+export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade','cloudReport']

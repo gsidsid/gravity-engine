@@ -218,6 +218,12 @@ float bodyAt(vec3 q,float h,vec3 g,float lod,out float edge){
   float heavy=smoothstep(.35,.7,cloudStyle.y),low=max(0.,.3-k);
   q.y+=low*low*mix(1.7,.5,heavy)*g.y*(cloudBody.y-cloudBody.x);
   q=drawn(q,h,1.3);
+  // A high lens sees several repeats of the 7.3 km volume. Bend the
+  // billows along two longer, oblique waves in the advected chart.
+  // Their slope stays below .4 so neighbouring heads stay in order.
+  // The view and sunlight probes use this same continuous displacement.
+  vec2 swell=abs(fract(mat2(.044,.021,-.027,.046)*q.xz)-.5);
+  q.xz+=2.4*(smoothstep(0.,.5,swell)-.5);
   vec4 n=textureLod(cloudBase,q*vec3(.137,.173,.137),lod);
   // Small clouds have small heads, and those of a storm are kilometres wide.
   float small=1.-smoothstep(.3,.85,cloudStyle.y);
@@ -333,6 +339,21 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // At a steep angle the fast search can step across a whole bright
   // edge. Use shorter strides from above within the same step budget.
   float overhead=smoothstep(.28,.68,-e)*smoothstep(.9,3.5,y);
+  // From far above a deep deck the clear stride can exceed a kilometre.
+  // A short head near its base then disappears between two samples. Save
+  // that reach in the empty air above the tallest possible head instead.
+  // A spreading anvil has its own profile and can fill the whole layer.
+  float survey=overhead*smoothstep(8.,24.,start)*smoothstep(2.,4.,deep)
+    *smoothstep(.6,.9,cloudBody.z)*(1.-smoothstep(0.,.01,cloudKind.y));
+  float span=deep/max(.25,-e);
+  float pitch=max(.125,.025*span);
+  if(survey>0.){
+    // ground() caps tall at one and bodyAt() admits no water at k >= 1.2.
+    // The tangent descends at least as fast as the curved sightline.
+    float even=cloudBody.w*(1.-cloudKind.y);
+    float peak=mix(1.-exp(-1.15*cloudStyle.x),.9,smoothstep(.4,1.,even));
+    t=max(t,start+survey*span*max(0.,1.-1.2*max(.05,peak)));
+  }
   float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
@@ -364,6 +385,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     q.y=height;
     // The ice that a storm spreads is soft and wide, and hides nothing small.
     bool spread=g.z>0.&&h>.62;
+    // Give the foot of a possible head a finer search. Scale the return
+    // step too, or it can jump right back across the same thin edge.
+    float foot=survey*(1.-smoothstep(.27,.56,h))*smoothstep(.18,.32,g.x);
+    walk*=mix(1.,min(1.,1.5*pitch/stepSize),foot);
     // One stride back must stay short enough to be walked again in small steps.
     float back=walk*1.5;
     // Its thin edge keeps short strides, or it frays into rows of dots.
@@ -376,6 +401,7 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       // Between the low heads of a storm and its ice there is nothing to miss.
       bool open=cloudKind.y>.5&&h>1.3*g.y&&h<.4&&g.z<.2;
       float stretch=max(stepSize,walk)*(open?4.5:g.x<=0.&&(g.z<=0.||h<.42&&g.z<.2)?3.2:1.6);
+      stretch=mix(stretch,min(stretch,pitch),foot);
       // The steps left must reach the end of the layer, or far clouds come and go
       // with the height of the lens.
       t+=slow>0?walk:max(stretch,(t+2.7)*log((finish+2.7)/(t+2.7))/float(most-i));
@@ -545,8 +571,14 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     if(!close&&i<32&&walk>1.3*near_){idle=0.;continue;}
     from+=walk;idle=0.;
     float small=min(1.4,max(.5,cloudCell));
+    // Looking down on a rain deck used to expose the same sunlit head
+    // every 2 km. Carry all three scales of detail with the regional
+    // folds. These channels already travel with the wind and vary over
+    // several kilometres. Leave the water column and its depth in place.
+    vec3 curl=vec3(place.fold.r,place.fold.b,place.wide.a)-.5;
+    vec3 head=q/small+1.25*curl;
     // Finer than the steps are long: frames with other steps add up.
-    vec4 n=textureLod(cloudBase,q*vec3(.42,.5,.42)/small,clamp(log2(max(walk*12.,t*.25)),0.,5.));
+    vec4 n=textureLod(cloudBase,head*vec3(.42,.5,.42),clamp(log2(max(walk*12.,t*.25)),0.,5.));
     // Billows of all sizes stand on a sheet, and hang from it more softly.
     float lumps=clamp((.55*n.r+.45*n.g-.38)*3.2,0.,1.);
     // Vary the base in the cloud chart to break up the ruler-straight
@@ -561,7 +593,7 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     // Shreds are torn from the rim, not from the middle.
     if(walk<.7){
       // The lens is near enough for the shreds of single heads.
-      vec4 f=textureLod(cloudFine,q*1.5/small,clamp(log2(walk*5.),0.,3.));
+      vec4 f=textureLod(cloudFine,head*1.5,clamp(log2(walk*5.),0.,3.));
       n.b=mix(n.b,.55*f.r+.45*f.g,.75*(1.-smoothstep(.3,.7,walk)));
     }
     float body=1.1*w+.05-.45*(1.-w)*heapy-falloff*room*room-(1.-n.b)*mix(.5*(1.-.5*w),1.15*(1.-.35*w),heapy)+.3*heapy;
@@ -584,9 +616,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
     // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
     if(near>0.){
-      vec3 fold_=vec3(.7,.84,.7)/small;
+      // Use the same displacement for both ends of the sunlight probe.
+      const vec3 scale_=vec3(.7,.84,.7);
+      vec3 fold_=head*scale_;
       float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
-      vec2 a_=textureLod(cloudBase,q*fold_,lod_).rg-textureLod(cloudBase,(q+toSun*.11*small)*fold_,lod_).rg;
+      vec2 a_=textureLod(cloudBase,fold_,lod_).rg-textureLod(cloudBase,fold_+toSun*(.11*scale_),lod_).rg;
       light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
     }
     float share=trans*(1.-exp(-rho*thick*walk));
@@ -615,6 +649,10 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
   vec2 way=toSun.xz/max(.18,toSun.y);
   if(middling&&(low.a>.004||origin.y>bottom)){
+    // A patch can be optically thick even when it is the only one on
+    // the chart. Admit its light and opacity together as the first
+    // percent of cover grows into a scattered layer.
+    float forming=smoothstep(.01,.03,cloudMiddle.z);
     // A distant sheet can still be visible through clear air below a
     // nearby heap. Each keeps its own entry distance and the two walks
     // together use at most 44 steps.
@@ -665,6 +703,7 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
         at=part.a<1.?mix(at,mark,flat_):mark;
         part=mix(part,sheet,flat_);
       }
+      coverage*=forming;
       if(coverage<1.)part=mix(vec4(0.,0.,0.,1.),part,coverage);
       if(pass>0||origin.y<=bottom){
         // Fade the returning bank just before the horizon cuts it off.
@@ -688,6 +727,17 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   }
   float plate=side<0.&&abs(origin.y-H)<.22?0.:t;
   t=mean/max(1e-4,1.-mid.a);
+  // A sheet immersed in a dense tower shares its shade. Both mean
+  // distances stay smoother than the first sample as small holes
+  // open. Keep independent lighting for distinct layers, thin
+  // mist and water beyond the nearest half kilometre.
+  if(low.a<.36&&mid.a<1.){
+    float overlap=min(top,cloudBody.y)-max(bottom,cloudBody.x);
+    float inside=smoothstep(0.,.12,overlap)*smoothstep(.64,.96,1.-low.a)*max(0.,1.-2.*max(away,t));
+    // Both colours are premultiplied. Neither optical depth changes.
+    vec3 local=low.rgb*((1.-mid.a)/(1.-low.a));
+    mid.rgb=mix(mid.rgb,min(mid.rgb,local),inside);
+  }
   // Stationary lenses are small beside the land seen from high above.
   float lensShare=(1.-smoothstep(18.,40.,plate))*(1.-smoothstep(.1,1.4,origin.y-H));
   if(wave>0.&&lensShare>0.){
@@ -740,17 +790,25 @@ float cloudBefore(vec3 far,float body,float at){
 /** What of the picture of the clouds lies before something at a distance. */
 export const cloudOnto = `
 ${cloudFace}
-// Their light and how much passes them, at \`at\` km. \`ice\` is the light of the
-// ice high up, which lies before everything as far as the lens is above it. The
-// picture holds the clouds dimmed by it wherever it looks down.
-vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float above,float at){
+// The ice map holds the whole column, without a depth per strand. Clip
+// it to the part traversed before the surface, using the same curved ray
+// as iceOver. The nearest point to the planet bounds a grazing ray.
+float iceBefore(float eye,float up,float at){
+  float turn=-up*planetKm,t=min(at,turn);
+  float top=min(eye,iceTop),bottom=max(iceFrom,eye+.5*up*turn);
+  float hit=eye+t*(up+.5*t/planetKm);
+  return max(0.,top-max(hit,bottom))/max(.001,top-bottom);
+}
+// Their light and transmittance up to the hit, in km. A downward
+// picture holds the low clouds already dimmed by the high ice.
+vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float eye,float at){
   float much=far.g,body=1.-bank.a-much;
   // A slope that rises into a cloud sinks into it softly.
   float before=body>.002?cloudBefore(far,body,at):0.;
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  before*=smoothstep(.08,.6,at);
   vec4 low=vec4(max(bank.rgb-much*ice,vec3(0.)),body)*before;
-  if(up<0.)low+=vec4(ice,1.)*much*above;
+  if(up<0.&&much>0.)low+=vec4(ice,1.)*(much*iceBefore(eye,up,at));
+  // Inside a cloud the ship stays in sight of a lens that follows it.
+  low*=smoothstep(.08,.6,at);
   return vec4(low.rgb,1.-low.a);
 }`
 
@@ -828,6 +886,11 @@ void reconstruct(){
   // How far away the ice is, is not known. It is soft enough to do without the past
   // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
   float travel=length(went);
+  // A clear ray can be inside the colour range of a growing cloud
+  // for all eight frames until its turn. As the local lens crosses
+  // 15–35 m per frame, give every ray the same short exposure. Keep
+  // the first chart blend and the orbital view on their own clocks.
+  if(veiled>.5&&known>.5)share=mix(share,.25,smoothstep(.015,.035,travel));
   float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
   kept=mix(kept,soft,icy);light=mix(light,soft,icy);
   vec4 there=textureLod(oldBeside,seat,0.);
@@ -846,7 +909,11 @@ void reconstruct(){
   // of the nearest bank in this neighbourhood as the eye moves.
   if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
   light=mix(light,kept,share);
-  beside=mix(beside,there,share*agree);
+  // In orbit the other channels are ice cover and sunlight at sea
+  // level. Neither follows the depth of the nearest cloud. Refresh
+  // them with the distance as the lens moves, or old shadows end in
+  // rectangles wherever the neighbouring bank gives way to clear sky.
+  beside=mix(beside,there,veiled>.5?share*agree:carry);
   far_*=max(0.,1.-light.a-veiled*beside.g);
   beside.r=far_.x;
   if(veiled>.5)beside.b=far_.y;

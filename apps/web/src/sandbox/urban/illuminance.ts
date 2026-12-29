@@ -155,6 +155,7 @@ export function streetLighting(root:TransformNode,sills?:Shopfronts){
  const bank=lanePools()
  const levels=new Float32Array(limit)
  const pooled=pipe.haze
+ const house=new Float32Array(16)
  function survey(models:Iterable<Prototype>,eye:Point){
     sills?.start()
     members.length=0;order.length=0
@@ -163,9 +164,13 @@ export function streetLighting(root:TransformNode,sills?:Shopfronts){
       if(!emit)continue
       const display=sills?.lookup(emit)
       if(lamps){
-        for(const i of lamps.offsets){
-          if(emit.length)placeEmbers(emit,lamps.stakes,i,members,within)
-          display?.(lamps.stakes,i,eye)
+        const {stakes,offsets}=lamps
+        for(const i of offsets){
+          const m=typeof stakes==='function'?house:stakes
+          const j=typeof stakes==='function'?0:i
+          if(typeof stakes==='function')stakes(house,0,i)
+          if(emit.length)placeEmbers(emit,m,j,members,within)
+          display?.(m,j,eye)
         }
         continue
       }

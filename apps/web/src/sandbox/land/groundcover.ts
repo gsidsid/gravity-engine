@@ -18,12 +18,15 @@ import {
 import { locate } from './detail.ts'
 import { frost } from './frost.ts'
 import { reading } from './reading.ts'
+import { plotBounds } from './shorePlants.ts'
+import type { HerbBeds } from './herbBeds.ts'
+import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
 
 // Each seed belongs to one persistent world cell. Regenerating a nearby
 // window retains the same flowers, shape, height and wind phase in the overlap.
 /** With `company`, records name a kind to grow. Without, they hold a colour for the shared shapes. */
-export function nursery(data: LandData, company?: Company, withGrass = true) {
+export function nursery(data: LandData, company?: Company, withGrass = true, ready?: Ahead) {
   const { axis, south: down = axis, theme, biomes } = data
   const n = axis.length
   const seed = sowing(data)
@@ -43,6 +46,14 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
     const grasses: number[] = [],
       flowers: number[] = [],
       reeds: number[] = []
+    // Grass roots shift by at most (0.91 + 2.42 + 1.12) / 2 m.
+    const x0 = col * span, z0 = row * span
+    const bounds = plotBounds(data, x0, z0, span, 3)
+    const skipGrass = (!withGrass || distant) && !data.town && !data.port &&
+      x0 - 3 >= axis[0] && x0 + span + 3 < limit && z0 - 3 >= down[0] && z0 + span + 3 < end &&
+      (sea === -Infinity || (bounds && bounds.low > sea - 0.5))
+    if (bounds?.submerged)
+      return { grasses: new Float32Array(), flowers: new Float32Array(), reeds: new Float32Array() }
     for (let j = 4 * row; j < 4 * row + 4; j++)
       for (let i = 4 * col; i < 4 * col + 4; i++) {
         const site = Math.imul(i, 0x48174813) ^ Math.imul(j, 0x37787ddb) ^ seed
@@ -156,7 +167,10 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
         }
 
         const shoots = Math.floor(rand() + density * fertility * (dry ? 21 : 36) * (1 - 0.77 * shore))
-        for (let l = 0; l < shoots; l++) {
+        // A discarded blade consumes six draws if all possible roots are
+        // within the survey, clear of construction and above the sea floor.
+        if (skipGrass) for (let l = 0; l < 6 * shoots; l++) rand()
+        for (let l = 0; !skipGrass && l < shoots; l++) {
           const high = (0.19 + 0.358 * rand()) * (0.78 + 0.68 * thicket) * (dry ? 0.84 : 1)
           const local = 0.91 + thicket * 2.42 + rand() * 1.12
           plant(
@@ -225,7 +239,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
           if (seen) next.set(key, seen)
           continue
         }
-        const plants = seen ?? sow(col, row)
+        const plants = seen ?? ready?.nursery(col, row) ?? sow(col, row)
         next.set(key, plants)
         if (!seen) yield
         reeds.push(plants.reeds)
@@ -240,7 +254,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
   // The outer ring keeps only one cell in eight. It must never hold up
   // contact shadows or the first full plants below a descending craft.
   let outer = new Map<string, ReturnType<typeof sow>>()
-  function* horizon(x: number, z: number, reach: number): Slices<Groundcover> {
+  function* horizon(x: number, z: number, reach: number,
+    send?: (i: number, j: number, flowers: Float32Array, reeds: Float32Array) => void,
+  ): Slices<Groundcover> {
     const next = new Map<string, ReturnType<typeof sow>>()
     const flowers: Float32Array[] = [], reeds: Float32Array[] = []
     const r = reach + 2 * span
@@ -254,6 +270,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
           const key = col + ' ' + row, known = outer.get(key)
           const bed = known ?? sow(col, row, true)
           next.set(key, bed)
+          send?.(col, row, bed.flowers, bed.reeds)
           if (bed.flowers.length) flowers.push(bed.flowers)
           if (bed.reeds.length) reeds.push(bed.reeds)
           if (!known) yield
@@ -264,7 +281,30 @@ export function nursery(data: LandData, company?: Company, withGrass = true) {
     outer = next
     return { grasses: [], flowers, reeds }
   }
-  return Object.assign(nearby, { horizon })
+  // The shader remembers a clump's first frame by its array identity.
+  // Keep residents through both worker replies and a return to local
+  // generation. Copy new clumps so old beds cannot pin whole packets.
+  const empty = new Float32Array()
+  function receive({ cells }: HerbBeds): Groundcover {
+    const next = new Map<string, ReturnType<typeof sow>>()
+    const flowers: Float32Array[] = [], reeds: Float32Array[] = []
+    for (let k = 0; k < cells.length;) {
+      const key = cells[k] + ' ' + cells[k + 1], n = cells[k + 2], m = cells[k + 3]
+      k += 4
+      const bed = outer.get(key) ?? {
+        flowers: n ? cells.slice(k, k + n) : empty,
+        reeds: m ? cells.slice(k + n, k + n + m) : empty,
+        grasses: empty,
+      }
+      k += n + m
+      if (n) flowers.push(bed.flowers)
+      if (m) reeds.push(bed.reeds)
+      next.set(key, bed)
+    }
+    outer = next
+    return { flowers, reeds, grasses: [] }
+  }
+  return Object.assign(nearby, { horizon, receive, sow })
 }
 export type Groundcover = { grasses: Float32Array[]; flowers: Float32Array[]; reeds: Float32Array[] }
 // A shift of one 8 m planting cell moves the contact field exactly 48

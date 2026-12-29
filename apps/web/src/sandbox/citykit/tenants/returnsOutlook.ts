@@ -13,7 +13,7 @@ const tile=(x:number,z:number)=>x*65536+z
 const cell=(x:number)=>Math.floor(x/pitch)
 const {abs,max,min}=Math
 
-export function streetOutlook(city:Capital,stakes?:Float32Array){
+export function streetOutlook(city:Capital,stakes?:Float32Array|((i:number)=>boolean)){
   const grid=new Map<number,Ward[]>()
   const buckets=new Map<number,Lot[]>()
   const cache=new WeakMap<Seat,Wall>()
@@ -34,7 +34,7 @@ export function streetOutlook(city:Capital,stakes?:Float32Array){
     if(ready)return ready
     const list:Lot[]=[]
     for(const w of grid.get(key)??[])for(let i=w[8];i<w[8]+w[9];i++){
-      if(stakes&&!stakes[16*i+15])continue // retired for the plaza
+      if(stakes&&!(typeof stakes==='function'?stakes(i):stakes[16*i+15]))continue // retired for the plaza
       const row=address(city,i)
       if(row[4]>0)list.push(building(w,row))
     }
