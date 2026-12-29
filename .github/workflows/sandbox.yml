@@ -1,4 +1,4 @@
-name: Capital kerbshutpanel29 study
+name: Capital kerbrinseunits29 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,38 +38,28 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: senRail
+      - name: scullerySites
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
-      - name: sumiRails
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
-      - name: horizonPress
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPress.mjs 2>&1 | tee horizonPress.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/scullerySites.mjs seatplan/live.json 2>&1 | tee scullerySites.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshutpanel29-${{ matrix.mission }}
+          name: kerbrinseunits29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
