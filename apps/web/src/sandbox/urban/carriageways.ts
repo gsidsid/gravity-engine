@@ -7,6 +7,7 @@ import { Works } from '../port/kit'
 import { advance } from '../view/slices'
 import { registerDye, roadDye } from '../citykit/mobility/workshop/dyes'
 import { roadDemand, roadLot } from '../citykit/mobility/trafficPaint'
+import { cutLights, trafficFilm } from '../citykit/mobility/motor/transmission'
 import { rollingContact } from '../citykit/mobility/motor/contact'
 import type { Standing } from '../citykit/garages/parking'
 import { chassis, coachSlot, coachworks } from '../citykit/mobility/workshop/identity'
@@ -48,10 +49,12 @@ function* batch(
   id: number,
   lod: number,
   contact: ReturnType<typeof rollingContact>,
+  film: ReturnType<typeof trafficFilm>,
 ) {
   const g = new Works()
   fleet(g, theme, id, lod)
   registerDye(g,id)
+  const sheet = cutLights(g,id,lod)
   const mesh = yield* worksMesh(g, kit.material, garage, 'Urban • traffic ' + id + '/' + lod)
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
   mesh.alwaysSelectAsActiveMesh = true
@@ -82,6 +85,7 @@ function* batch(
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau
     phase[i + 2] = roadDye(id, number)
+    phase[i + 3] = film.place(sheet,matrix,16*index,range)
     demand[i] = track
     demand[i + 1] = p.bend
     demand[i + 2] = p.signal
@@ -98,6 +102,7 @@ function* batch(
     const i=k*4
     phase[i]=phase[i+1]=0
     phase[i+2]=roadDye(id,number,car.showroom===true)
+    phase[i+3]=film.place(sheet,matrix,k*16,range)
     demand[i]=track
     demand[i+1]=0
     // Signed signals occupy [-1,1]. Both parked values extinguish the
@@ -151,9 +156,10 @@ export function* carriageways(
   garage.parent = root
   garage.setEnabled(false)
   const contact = rollingContact(root, 'Urban')
+  const film = trafficFilm(root)
   const parking = rollingContact(root, 'Forecourt')
   function* prepare(id: number, lod: number) {
-    return yield* batch(garage, root, theme, hardware, id, lod, contact)
+    return yield* batch(garage, root, theme, hardware, id, lod, contact, film)
   }
   type Batch = ReturnType<typeof batch> extends Generator<unknown, infer T, unknown> ? T : never
   const models: Batch[][] = []
@@ -263,6 +269,7 @@ export function* carriageways(
       for (const list of models) for (const part of list) part.commit()
       contact.commit()
       parking.commit()
+      film.commit()
       glow?.update(visible)
     },
     dispose() {
@@ -270,6 +277,7 @@ export function* carriageways(
       garage.dispose(false, false)
       contact.dispose()
       parking.dispose()
+      film.dispose()
       glow?.dispose()
       posts.dispose()
       for (const list of models) for (const part of list) part.dispose()

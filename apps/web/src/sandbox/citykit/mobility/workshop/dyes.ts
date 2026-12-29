@@ -84,6 +84,10 @@ function factory(id:number,run:readonly number[]){
 export const coachDye=String.raw`
 #if defined(THIN_INSTANCES) && defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(VERTEXCOLOR) && defined(UV1)
   #if defined(LUMEN) && defined(DIFFUSE) && !defined(PROFILE_PANES) && !defined(CITY_SHAPES)
+    // Phase W is spare on the wheeled passenger bodies. Its paired
+    // draw contains only the two leaves of glass over an open sightline.
+    if(motorDemand.w<0.&&motorPhase.w==1.&&uv.y< -9.95&&uv.y> -11.03&&abs(uv.x)>.25&&abs(uv.x)<.5)
+      fitted.x=319.;
     if(motorDemand.w<0.&&motorDemand.z>3.5){
       // The tyre maker stamps a rubbed land and dirty shoulders with
       // grit (74). A cleaned demonstrator has the same tread relief,
