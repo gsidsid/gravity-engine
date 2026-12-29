@@ -14,7 +14,7 @@ env:
   GRAVITY_PACKAGE_ROADS: '1'
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
-  EXPECTED_WEB: 668167a3a713f6c8fa53b1ccbb696291ce4511c8
+  EXPECTED_WEB: a4928d3ab82def71e4e6d4a2de6826471b13a59b
 jobs:
   build:
     if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
