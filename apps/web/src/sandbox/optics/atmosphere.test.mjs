@@ -26,7 +26,13 @@ if (process.argv.includes('--gpu'))
       const sun = new Vector3(.48, .76, .44).normalize()
       const material = scene.getMaterialByName
       scene.getMaterialByName = () => ({ getActiveTextures: () => [volume] })
-      const air = valleyAir(scene, camera, { sea: 12, east: [0], south: [0], vertices: [] }, 'badlands', sun)
+      const { Fields, Field } = await import('/src/gpu/fields.ts')
+      const { horizonKernel, horizonSize } = await import('/src/sandbox/view/horizonField.ts')
+      const fields = new Fields(engine, [horizonKernel])
+      const air = valleyAir(scene, camera, { sea: 12, east: [0], south: [0], vertices: new Float32Array() },
+        'badlands', sun, () => new Field(scene, fields, horizonKernel, horizonSize))
+      while (!fields.ready()) await new Promise(resolve => setTimeout(resolve, 5))
+      fields.flush()
       scene.getMaterialByName = material
       const weather = { seconds: 21, cloud: .45, precipitation: .3, wind_m_s: [15, 0, 2], visibility_m: 9000 }
       const quad = new EffectRenderer(engine), light = { frame: { haze: [0, 0, 3], shown: 1 } }
@@ -105,7 +111,7 @@ if (process.argv.includes('--gpu'))
       }
       const haze = await run(false), dust = await run(true)
       release()
-      air.dispose()
+      air.dispose(); fields.dispose()
       for (const item of [volume, sceneDepth, plate, quad, rt]) item.dispose()
       return { haze, dust }
     })

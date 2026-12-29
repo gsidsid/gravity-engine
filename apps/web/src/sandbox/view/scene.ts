@@ -739,6 +739,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }
   // Wait for the lighting targets before drawing materials with four outputs.
   if(preparing&&!lumen.ready())return
+  lumen.fields.flush()
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions
   scene.render(!earlyCamera)

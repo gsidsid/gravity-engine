@@ -421,7 +421,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    // boundary may publish the new land or touch the flight camera.
    next.stop=reveal(scene,settled,()=>false,[{idle:shared,*work(){
        yield* fresh.plant({step:seating.step,heights,cover},next.world===chart?land?.plants:undefined)
-       if(atmosphere&&next.world===chart)transfer=yield* atmosphere.prepare(next.data!)
+       if(atmosphere&&next.world===chart)transfer=atmosphere.prepare(next.data!)
      },
      meshes:()=>fresh.root.getChildMeshes(),
      show(){

@@ -12,6 +12,8 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import { gpu } from '../../gpu/device.ts'
 import { geometryPass, submission } from '../../gpu/commands.ts'
 import { Geometry } from '../../gpu/draw.ts'
+import { Fields } from '../../gpu/fields.ts'
+import { horizonKernel } from '../view/horizonField'
 import { prepareDistricts } from '../port/districts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
@@ -116,6 +118,7 @@ const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
 export class Pipeline {
+  readonly fields: Fields
   readonly geometry: Geometry
   private readonly viewProjection = new Float32Array(16)
   readonly web: Web
@@ -217,6 +220,7 @@ export class Pipeline {
     this.engine = gpu(scene.getEngine())
     this.geometry = new Geometry(this.engine._device)
     prepareDistricts(this.geometry)
+    this.fields = new Fields(this.engine, [horizonKernel])
     // Keep these Vite constants directly visible to the bundler. A normal
     // build needs neither the control shaders nor their comparison kernels.
     const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
@@ -508,13 +512,12 @@ export class Pipeline {
   }
 
   ready() {
-    return this.geometry.ready() && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+    return this.fields.ready() && this.geometry.ready() && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 
-  private prepare(camera: Camera) {
-    const { engine, scene, frame, last } = this
-    this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
+  private resize() {
+    const { engine } = this
     const width = engine.getRenderWidth(true),
       height = engine.getRenderHeight(true)
     const canvas = engine.getRenderingCanvas()
@@ -534,6 +537,14 @@ export class Pipeline {
         canvas.dataset.optics = 'temporal'
       }
     }
+    return t
+  }
+
+  private prepare(camera: Camera) {
+    const { scene, frame, last } = this
+    this.buried = frame.site ? uncovered : mantle(frame.weather, camera.minZ)
+    const t = this.resize()
+    const { w, h } = t
     this.grid = pathGrid(++this.count)
     this.jitter[0] = this.grid.jx
     this.jitter[1] = this.grid.jy
@@ -1351,6 +1362,7 @@ export class Pipeline {
     this.temporal?.dispose()
     this.temporalCheck?.dispose()
     for (const undo of this.release) undo()
+    this.fields.dispose()
     this.geometry.dispose()
     this.images.dispose()
     for (const s of Object.values(this.stages)) s?.dispose()

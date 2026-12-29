@@ -12,6 +12,7 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { fixedPlacements } from '../src/sandbox/optics/placements.ts'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
+import { ViewImages } from '../src/sandbox/light/images.ts'
 import { frameBudget } from '../src/sandbox/optics/budget.ts'
 
 test('slow loading and warmup frames never decrease the starting detail', () => {
@@ -294,10 +295,12 @@ test('a new weather survey can be cancelled or handed over without an airless fr
   mat.getActiveTextures=()=>[{is3D:true,name:'Drifting vapour'}]
   const region=(middle,sea)=>({east:[middle],south:[middle+1],vertices:[],sea})
   const sun=new Vector3(.5,.6,0)
-  const air=valleyAir(scene,camera,region(100,5),'alpine',sun)
+  const changes=[]
+  const allocate=()=>({texture:{},schedule:produce=>changes.push(produce),dispose(){}})
+  const air=valleyAir(scene,camera,region(100,5),'alpine',sun,allocate)
   try {
     air.update(true,{seconds:0,wind_m_s:[0,0,0]},Vector3.Zero(),sun,100,300,101)
-    const field=airFor(scene), changes=[]
+    const field=airFor(scene)
     let floor,centre
     const effect=new Proxy({
       setTexture(k,v){if(k==='bottom')floor=v},
@@ -305,24 +308,20 @@ test('a new weather survey can be cancelled or handed over without an airless fr
     },{get:(o,k)=>o[k]??(()=>{})})
     field.bind(effect)
     const previous=floor
-    floor.update=pixels=>changes.push([...pixels.subarray(0,4)])
+    assert.equal(changes.shift()()[0][1],5)
     const abandoned=air.prepare(region(400,50))
-    assert.equal(abandoned.next().done,false)
-    abandoned.return()
-    const work=air.prepare(region(-200,3))
-    let result=work.next(),steps=0
-    while(!result.done){steps++;result=work.next()}
-    assert.ok(steps>=8)
+    assert.equal(typeof abandoned,'function')
+    const commit=air.prepare(region(-200,3))
     field.bind(effect)
     assert.deepEqual(centre,[100,101])
     assert.equal(changes.length,0)
-    result.value()
+    commit()
     field.bind(effect)
     assert.equal(airFor(scene),field)
     assert.equal(floor,previous)
     assert.deepEqual(centre,[-200,-199])
-    assert.deepEqual(changes,[[0,48,0,255]])
-    assert.equal(air.prepare({...region(600,2),site:{base:2}}).next().value,undefined)
+    assert.deepEqual(changes.map(produce=>produce()[0][1]),[3])
+    assert.equal(air.prepare({...region(600,2),site:{base:2}}),undefined)
   }finally{air.dispose();scene.dispose();engine.dispose()}
 })
 
@@ -336,13 +335,17 @@ test('inner resolution changes keep every output texture but invalidate the half
     return t
   }
   const p=Object.create(Pipeline.prototype)
-  p.engine={createMultipleRenderTarget:create,createRenderTargetTexture:create}
+  let width=1920,dt=16
+  p.engine={createMultipleRenderTarget:create,createRenderTargetTexture:create,
+    getRenderWidth:()=>width,getRenderHeight:()=>1080,getDeltaTime:()=>dt,
+    getRenderingCanvas:()=>({dataset:{state:'ready'}})}
+  p.images=new ViewImages(p.engine,{denoise:true,resolve:true,glare:true},4)
   p.budget=frameBudget()
-  p.budget.update(1920,1080,16,true)
-  const next=()=>p.targets=p.allocate(1920,1080,p.free(1920,1080))
+  const next=()=>p.resize()
   const initial=next(),live=allocated.size
   p.reset=p.freshPaths=false
-  for(let i=0;i<100;i++)p.budget.update(1920,1080,32,true)
+  dt=32
+  for(let i=0;i<100;i++)next()
   const low=next()
   assert.ok(low.w<initial.w)
   for(const key of ['image','meter','glow','wide'])assert.equal(low[key],initial[key])
@@ -351,10 +354,11 @@ test('inner resolution changes keep every output texture but invalidate the half
   assert.equal(p.reset,false)
   assert.equal(p.freshPaths,true)
   assert.equal(allocated.size,live)
-  assert.equal(p.free(1918,1080),undefined)
+  width=1918
+  const wide=next()
   assert.equal(p.reset,true)
-  assert.equal(allocated.size,0)
-  next()
-  p.free()
+  assert.notEqual(wide.image,low.image)
+  assert.equal(allocated.size,live)
+  p.images.dispose()
   assert.equal(allocated.size,0)
 })
