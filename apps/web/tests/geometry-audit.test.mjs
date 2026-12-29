@@ -9,10 +9,13 @@ function harness() {
     calls: 0, drawElementsType() { return ++this.calls },
   }
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-  const matrix = { clone: () => ({ m: identity }), multiplyToRef() {} }
+  const matrix = { m: identity, clone: () => ({ m: identity }), multiplyToRef() {} }
   const indices = Array.from({ length: 3072 }, (_, i) => i % 3)
   class Mesh {
     geometry = { getIndexBuffer: () => index }
+    visibility = 1
+    isVisible = true
+    isEnabled() { return true }
     getWorldMatrix() { return matrix }
     getScene() { return scene }
     getIndices() { return indices }
@@ -22,7 +25,10 @@ function harness() {
     _draw(...args) { return engine.drawElementsType(...args) }
   }
   const mesh = new Mesh()
-  const scene = { meshes: [mesh], getTransformMatrix: () => matrix, getEngine: () => engine }
+  const scene = {
+    meshes: [mesh], getActiveMeshes: () => ({ data: [mesh], length: 1 }),
+    getTransformMatrix: () => matrix, getEngine: () => engine,
+  }
   const audit = installGeometryAudit()
   const frame = () => audit({ scene, lumen: { targets: { main, w: 100, h: 100 } } })
   frame()
@@ -53,6 +59,37 @@ test('instanced requests count the submitted prefix, including off-screen work',
   assert.equal(indexed, 2048)
   assert.deepEqual(top[0].sample, { n: 512, outside: 256, crossing: 0, subpixel: 256, under4: 256 })
   assert.equal(top[1].sample, undefined)
+})
+
+test('diagnostic includes small draws and separates exact pose, program, order and scene residency', () => {
+  const { mesh, engine, frame, identity } = harness()
+  mesh.name = 'Urban • profile 1/2'
+  mesh.material = {}
+  mesh.hasThinInstances = true
+  engine._currentEffect = {}
+  const street = new mesh.constructor(), hidden = new mesh.constructor(), off = new mesh.constructor()
+  street.name = 'Urban • street wall 2/2/1'
+  street.material = mesh.material
+  hidden.name = off.name = mesh.name
+  hidden.isVisible = false
+  off.isEnabled = () => false
+  mesh.getScene().meshes.push(street, hidden, off)
+  mesh._draw(0, 0, 3)
+  mesh._draw(0, 0, 6)
+  street._draw(0, 0, 9)
+  mesh._draw(0, 0, 12)
+  identity[12] = 1
+  mesh._draw(0, 0, 15)
+  engine._currentEffect = {}
+  mesh._draw(0, 0, 18, 2)
+  const { residency } = frame()
+  assert.deepEqual(residency['Urban • profile'], {
+    allocated: 3, enabled: 2, hidden: 1, thin: 1, active: 1, drawn: 1,
+    calls: 5, small: 5, single: 4, triangles: 24, runs: 4, states: 3, poses: 2, programs: 2, indices: 1,
+  })
+  assert.equal(residency['Urban • street wall'].triangles, 3)
+  assert.equal(residency['*'].calls, 6)
+  assert.equal(residency['*'].runs, 3)
 })
 
 test('indirect geometry counts use submitted arguments after the final frame, including byte offsets', async t => {
@@ -91,5 +128,6 @@ test('indirect geometry counts use submitted arguments after the final frame, in
   assert.equal(report.skyline, 7168)
   assert.equal(report.indirect[0].requested, 92160)
   assert.equal(report.indirect[0].instances, 7)
+  assert.equal(report.residency['Urban • distant'].triangles, 7168)
   assert.equal(released, true)
 })

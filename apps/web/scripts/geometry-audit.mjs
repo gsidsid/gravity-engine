@@ -5,6 +5,73 @@
 export function installGeometryAudit() {
   let current, clip, draws, ticks = 0
   const commands = new WeakMap(), pending = []
+  const states = new WeakMap(), ids = new WeakMap()
+  let next = 1
+  function id(value) {
+    if (!value) return 0
+    if (!ids.has(value)) ids.set(value, next++)
+    return ids.get(value)
+  }
+  function family(name = '') {
+    return name.match(/^Urban • (?:street wall|distant street|\w+)|^[^ •/]+/)?.[0] || 'other'
+  }
+  // Snapshot the draw, not the state of the mesh when indirect reads finish.
+  // Matching poses and programs are necessary but insufficient for merging.
+  // In particular, distinct index buffers and instance streams still matter.
+  function state(mesh, engine) {
+    const meta = mesh.metadata, program = id(engine._currentEffect)
+    const pose = mesh.getWorldMatrix().m.join(',')
+    const key = program && mesh.material ? [program, id(mesh.material), id(meta?.cityShapes),
+      id(meta?.daylight), id(meta?.cityEntry), mesh.renderingGroupId, mesh.visibility, pose].join('/') : Symbol()
+    return { mesh: id(mesh), program, pose, key, index: id(engine._currentIndexBuffer) }
+  }
+  function census(scene, rows) {
+    const result = Object.create(null), groups = new Map()
+    function group(name) {
+      if (!groups.has(name)) {
+        const counts = result[name] = { allocated: 0, enabled: 0, hidden: 0, thin: 0, active: 0, drawn: 0,
+          calls: 0, small: 0, single: 0, triangles: 0, runs: 0, states: 0, poses: 0, programs: 0, indices: 0 }
+        groups.set(name, { counts, drawn: new Set(), states: new Set(), poses: new Set(), programs: new Set(), indices: new Set() })
+      }
+      return groups.get(name)
+    }
+    const all = group('*')
+    function pair(name) { return [group(family(name)), all] }
+    for (const mesh of scene.meshes) {
+      for (const { counts } of pair(mesh.name)) {
+        counts.allocated++
+        if (!mesh.isEnabled()) continue
+        counts.enabled++
+        if (!mesh.isVisible || !mesh.visibility) counts.hidden++
+        if (mesh.hasThinInstances) counts.thin++
+      }
+    }
+    const active = scene.getActiveMeshes()
+    for (let i = 0; i < active.length; i++) {
+      for (const { counts } of pair(active.data[i].name)) counts.active++
+    }
+    return () => {
+      for (const [i, row] of rows.entries()) {
+        const { mesh, program, key, pose, index } = states.get(row)
+        for (const g of pair(row.name)) {
+          const c = g.counts
+          c.calls++
+          if (row.total < 1000) c.small++
+          if (row.instances === 1) c.single++
+          c.triangles += row.total
+          if (key !== g.key || i !== g.last + 1) c.runs++
+          g.key = key
+          g.last = i
+          c.states = g.states.add(key).size
+          c.drawn = g.drawn.add(mesh).size
+          c.poses = g.poses.add(pose).size
+          if (program) c.programs = g.programs.add(program).size
+          if (index) c.indices = g.indices.add(index).size
+        }
+      }
+      return result
+    }
+  }
   // Only the diagnostic copies indirect arguments. A queue submission may
   // still be pending when the last camera leaves the route.
   function indirect(engine, rows, done) {
@@ -112,6 +179,7 @@ export function installGeometryAudit() {
           start, triangles, instances, total: triangles * instances, source: current.getTotalIndices() / 3,
           mobile: !!meta?.gravityMobile, city: !!meta?.city, placements: current.thinInstanceCount }
         draws.push(row)
+        states.set(row, state(current, this))
         const dc = this._currentDrawContext
         const buffer = dc?._externalIndirectDrawBuffer?.underlyingResource
         if (buffer) commands.set(row, { buffer, offset: dc._externalIndirectDrawByteOffset })
@@ -126,7 +194,9 @@ export function installGeometryAudit() {
     draws = ticks++ % 4 === 0 ? [] : null
     if (!previous?.length) return
     const result = { requested: previous.reduce((sum, r) => sum + r.total, 0) }
+    const finish = census(frame.scene, previous)
     indirect(frame.scene.getEngine(), previous, () => {
+      result.residency = finish()
       result.indexed = previous.reduce((sum, r) => sum + r.total, 0)
       result.top = previous.sort((a, b) => b.total - a.total).slice(0, 40)
       result.indirect = previous.filter(row => commands.has(row))
