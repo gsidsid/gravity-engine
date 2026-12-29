@@ -55,6 +55,7 @@ function capture({site,frames,size,film}) {
     // orbit at very different speeds. Both return to the starting pose.
     const turn=arc(track)*(track<=32?.008:.15)
     window.__flightAnimation=22+(site.animate?i/30:0)
+    window.__flightPhase=34+i
     if(!site.pilot){
       view.inertialAlphaOffset=view.inertialBetaOffset=0
       view.alpha=alpha+turn

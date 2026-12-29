@@ -66,9 +66,19 @@ const fixture = {
       code=sampling(name,code)
       if(name!=='light/pipeline.ts'){seen.add(name);return code}
     }
+    // Align stochastic sample positions in paired experiments. The real
+    // count still controls the ping-pong buffers and all readiness gates.
+    const paired=values.cloudSamples||sampling
     switch(name){
+      case 'view/planet.ts':
+        if(!paired)return
+        code=replace(code,"shader.setFloat('tick', (count = (count + 1) % 1024))",
+          "shader.setFloat('tick', (count = globalThis.__flightPhase ?? (count + 1) % 1024))")
+        break
       case 'sky/cloudscape.ts':
-        if(!values.cloudSamples)return
+        if(!paired)return
+        code=replace(code,'const phase = count++','const phase = globalThis.__flightPhase ?? count++')
+        if(!values.cloudSamples)break
         code=replace(code,'texture._texture = next.textures![0]',
           'if(veiled)globalThis.__localCloud={part,phase,known,went}\n      texture._texture = next.textures![0]')
         break
@@ -169,6 +179,12 @@ const fixture = {
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
       case 'light/pipeline.ts':
+        if(paired){
+          code=replace(code,'this.grid = pathGrid(++this.count)',
+            '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
+          assert.equal(code.split("setFloat('frame', this.count)").length,4)
+          code=code.replaceAll("setFloat('frame', this.count)","setFloat('frame', globalThis.__flightPhase ?? this.count)")
+        }
         if (values.passes) code = markSections(code)
         if(values.native && !sampling && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')
@@ -185,6 +201,6 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
-if(values.cloudSamples)assert(seen.has('sky/cloudscape.ts'),'Missing cloud sample hook')
+if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts'])assert(seen.has(name),name)
 if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

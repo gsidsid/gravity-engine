@@ -62,6 +62,7 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
     camera.beta = 1.27 - .37*away
     navigate(2 + .91*away, true)
     window.__flightAnimation = 22
+    if(crossing)window.__flightPhase = 34+index
     return first
   }
   function paired(a,b) {
@@ -153,7 +154,10 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
     if (frame.animated !== 22) throw Error('Missing fixture animation clock')
     if(crossing){
       const range=crossing==='fast'?[50,76]:[79,139]
-      if(index>=range[0] && index<=range[1])frame.trace=opacity(f)
+      if(index>=range[0] && index<=range[1]){
+        frame.trace=opacity(f)
+        if(frame.trace.phase!==index+34)throw Error('Cloud phase did not follow the recorded frame')
+      }
     }
     const depth=read(f.lumen)
     if (!depth) throw Error('Missing or nonfinite depth')
