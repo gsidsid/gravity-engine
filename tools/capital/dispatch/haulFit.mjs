@@ -212,11 +212,11 @@ const poses=slot=>{
     [[-5.262,2.284,6.794],[0,h,.323],.936],
     [[5.963,2.643,-5.973],[0,h,-.313],.991],
     [[8.611,2.267,1.13],[0,h,.025],1.121],
-    [[2.697,.721,2.092],[.885,.487,1.945],.899],
+    tall?[[-1.258,5.659,2.694],[0,2.54,.808],1.113]:[[2.697,.721,2.092],[.885,.487,1.945],.899],
     tall?[[4.871,2.754,-1.281],[.912,1.847,-1.271],.934]:
       [[2.982,2.637,-4.922],[.064,1.355,-1.833],1.08],
     tall?[[-1.451,1.919,-6.872],[-.045,1.629,-2.595],.819]:
-      [[3.813,2.621,.838],[.593,1.387,.643],.774],
+      [[-.362,.848,-5.041],[.022,.764,-3.06],.922],
   ]
 }
 const ids=process.argv.length>2?process.argv.slice(2).map(Number):[7,5,2]
@@ -264,6 +264,27 @@ for(const theme of (process.env.THEMES??'alpine').split(','))for(const slot of i
         result[z>0?'steer':'drive']={slots,solid,drum}
       }
     }
+    // The live plate die at y=.498 and the lot label on the curbside
+    // hatch are drawn in cityCoat. Verify the first visible surface
+    // is at the intended depth and carries a paint-compatible stock.
+    let labels=0
+    const paint=(axis,s,x,y,at)=>{
+      const p=hit(g,axis,s,x,y)
+      check((p.mat===72||p.mat===64)&&abs(p.d-at)<2e-5,key,'blocked ink',axis,x,y,p.mat,p.d)
+      labels++
+    }
+    for(const x of [-.064,-.031,-.009,.011,.03,.064])
+      for(const y of [.465,.486,.517,.535])paint(2,-1,x,y,3.21)
+    if(slot===5){
+      for(const h of [-.249,-.167,-.116,.011,.109,.203,.252]){
+        for(const y of [-.056,-.018,.024,.057])paint(0,1,-.614-h,2.031+y,1.169)
+      }
+      for(const s of sides)for(const k of s>0?[0,1,2]:[0,5]){
+        for(const u of [-.086,-.013,.027,.088])
+          for(const y of [1.445,1.466,1.488])paint(0,s,-2.599+.489*k+u,y,1.118)
+      }
+    }
+    result.labels=labels
     result.light=light
     console.log(key,JSON.stringify(result))
     if(!sharp)continue

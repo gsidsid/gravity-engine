@@ -1,3 +1,5 @@
+import { condenser, railSaddles } from './reeferPlant'
+import { hatchGear, rearHardware, stiffener } from './reeferDoors'
 import { airDam, coldSpine } from './pressworkCargo'
 import { reeferSteps } from './service'
 import { shorePower } from './curbPower'
@@ -29,15 +31,14 @@ function leaves(b:Car){
     t.beam(hydraulic,[u,1.819,-3.138],[s*.378,1.716,-3.14],.084,.048,mid?.011:0)
     t.box(iron,[s*.394,1.721,-3.123],[.136,.163,.07],mid?.018:0)
     t.box(tail,[s*.823,2.629,-3.118],[.152,.063,.091],mid?.012:0)
+    rearHardware(b,s)
     if(!mid)continue
     for(const y of [1.473,2.151,2.46]){
       t.box(steel,[s*.848,y,-3.104],[.277,.084,.049],.006)
       t.pipe(alloy,[s*.949,y-.068,-3.121],[s*.949,y+.068,-3.121],.031,fine?12:8)
       if(fine)pin(b,[s*.791,y,-3.1285],axis,.013)
     }
-    for(let i=0;i<3;i++){
-      insert(b,steel,[s*.56,2.166+i*.082,-3.117],axis,.422,.028,.006,.023)
-    }
+
     if(fine)handle(b,[s*.536,1.721,-3.121],axis,.207,.081)
   }
 }
@@ -77,10 +78,7 @@ function refrigeratedBox(b:Car){
       insert(b,oil,[1.164,2.038,-.614],f,.807,.483,.051,.028,.008)
       insert(b,b.livery,[1.169,2.031,-.614],f,.762,.431,.039,.022,.007)
       if(mid) {
-        // Twin recessed creases stiffen the inner panel. A returned
-        // reinforcing rail carries both the sensor and lower lock.
-        for(const y of [1.94,2.123])
-          insert(b,steel,[1.176,y,-.641],f,.587,.037,.009,.027,.005)
+        hatchGear(b)
         insert(b,iron,[1.161,2.085,-.083],f,.166,.292,.028,.049,.009)
         insert(b,oil,[1.17,2.115,-.083],f,.127,.154,.015,.026,.004)
         insert(b,amber,[1.178,2.15,-.083],f,.083,.027,.008,.017,.003)
@@ -89,7 +87,6 @@ function refrigeratedBox(b:Car){
         t.pipe(hydraulic,[1.158,1.482,-1.169],[1.158,2.357,-1.169],.023,12)
         if(fine)for(const y of [1.532,2.303]) {
           t.pipe(iron,[1.158,y-.032,-1.169],[1.158,y+.032,-1.169],.032,14)
-          pin(b,[1.171,1.608,y<2?-.426:-.823],f,.014)
         }
       }
       if(mid)for(const y of [1.594,2.258]){
@@ -98,23 +95,8 @@ function refrigeratedBox(b:Car){
       }
     }
     // The left shore has one cargo door between two end ribs.
-    for(const j of s>0?[0,1,2]:[0,5]){
-      const z=-2.599+j*.489
-      insert(b,j===1?b.ink:b.livery,[s*1.118,1.912,z],f,.405,1.067,.056,.057,.012)
-      if(mid){
-        insert(b,hydraulic,[s*1.127,2.164,z],f,.149,.437,.024,.04,.005)
-        insert(b,j===1?amber:steel,[s*1.132,1.551,z],f,.192,.038,.009,.041)
-        insert(b,grit,[s*1.138,2.167,z],f,.092,.339,.018,.047,.004)
-        t.pipe(steel,[s*1.132,1.551,z],[s*1.132,1.966,z],.015,8)
-        if(fine) {
-          t.box(iron,[s*1.127,1.872,z],[.053,.058,.079],.006)
-          pin(b,[s*1.1535,1.872,z],f,.012)
-          for(const y of [2.044,2.276])
-            t.pipe(steel,[s*1.123,y,z],[s*1.152,y,z],.018,8)
-          t.pipe(amber,[s*1.137,2.155,z],[s*1.16,2.155,z],.027,12)
-        }
-      }
-    }
+    for(const j of s>0?[0,1,2]:[0,5])stiffener(b,s,j,-2.599+j*.489)
+    railSaddles(b,s)
     if(mid)for(let i=0;i<5;i++) {
       const z=-2.663+i*.65
       for(const y of [1.287,2.529]) {
@@ -131,7 +113,7 @@ function refrigeratedBox(b:Car){
 // Front evaporator bridge. The truck roof ends below this removable
 // assembly, leaving the return ducts and the intake accessible in-situ.
 function plant(b:Car){
-  const {t,theme,mid,fine}=b
+  const {t,mid,fine}=b
   shell(b,b.accent,[
     [.291,.74,2.253,2.699,.103,.069],
     [.582,.874,2.248,2.826,.124,.091],
@@ -174,15 +156,7 @@ function plant(b:Car){
       }
     }
   }
-  if(theme==='alpine'){
-    for(const s of sides)t.turn(iron,[s*.294,0,.822],[[2.807,0],[2.807,.203],[2.851,.203],
-      [2.851,.149],[2.836,.149],[2.836,0]],mid?24:12,top)
-  } else if(theme==='ice'){
-    insert(b,b.livery,[0,2.863,.827],top,1.047,.432,.08,.069,.017)
-    if(mid)for(let j=-3;j<=3;j++)t.box(steel,[j*.137,2.864,.827],[.061,.021,.316],.005)
-  } else {
-    for(const s of sides)vent(b,[s*.899,2.594,.849],flank(s),.389,.211,5)
-  }
+  condenser(b)
   if(fine)for(const s of sides)pin(b,[s*.677,2.535,1.391],front,.015)
 }
 

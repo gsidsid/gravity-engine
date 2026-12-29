@@ -1,3 +1,5 @@
+import { metal } from '../../../port/metalwork'
+import { stamp } from './pintleKit'
 import { horn } from './pressworkBumper'
 import { coldIntake, coldSignal, freightBeam, topIntake } from './curbFreight'
 import { type V, type Coating } from '../../../vessel/geometry'
@@ -150,9 +152,27 @@ export function impact(b:Car,s:number) {
   else if(front)vent(b,at(0,beam+.009,.062),a,throat,.233,5,tractor?steel:iron)
   else {
     insert(b,seal,at(0,beam+.004,.059),a,throat,.236,.035,.137,.012)
-    insert(b,b.livery,at(0,beam-.003,.047),a,throat*.72,.142,.016,.038)
-    if(mid)for(let j=-3;j<=3;j++)
-      t.box(j===-2?tail:oil,at(j*.052,beam,.044),[.021+j*.001,.07,.012])
+    if(tractor||model===5) {
+      // The fleet die is applied in the renderer at y=.498 m. Its two
+      // live digits must stay below the badge, lamps and pintle.
+      insert(b,hydraulic,at(0,.701,.043),a,.587,.109,.013,.046,mid?.005:0)
+      insert(b,oil,at(0,.498,.016),a,.54,.202,.018,.113,mid?.004:0)
+      insert(b,metal.enamel(0xccc8ac),at(0,.498,.01),a,.462,.172,.011,.016)
+      if(mid){
+        const region=b.theme==='ice'?'FST':b.theme==='badlands'?'COP':'RNG'
+        for(const q of sides){
+          const x=q*.151
+          insert(b,q>0?iron:grit,at(x,.498,.008),a,.11,.101,.006,.014)
+          if(fine)stamp(b.rig,at(x,.498,.0055),a,q>0?region:'HV',.083,.033)
+          if(fine)pin(b,at(q*.216,.501,.01),a,.007,steel)
+          t.box(iron,at(q*.186,.695,.043),[.086,.044,.036])
+        }
+      }
+    }else{
+      insert(b,b.livery,at(0,beam-.003,.047),a,throat*.72,.142,.016,.038)
+      if(mid)for(let j=-3;j<=3;j++)
+        t.box(j===-2?tail:oil,at(j*.052,beam,.044),[.021+j*.001,.07,.012])
+    }
   }
   for(const q of sides){
     lamp(b,s,q)

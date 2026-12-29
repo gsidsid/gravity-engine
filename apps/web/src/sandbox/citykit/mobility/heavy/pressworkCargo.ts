@@ -36,9 +36,22 @@ export function coldSpine(b:Car){
   }
   castText(t,theme,'COLD',.734,.171,iron,[-1,0,0],
     (u,v,d)=>[-1.161-d,2.088+v,-1.196+u],.009,hydraulic,true)
-  t.box(hydraulic,[-1.155,1.86,-1.201],[.026,.053,.662])
+  // Pair of capped charge ports and a nickel vapour return. Each
+  // hard line lands on the same manifold below the insulated door.
+  insert(b,iron,[-1.167,1.801,-1.18],face,.774,.189,.028,.046,.006)
+  insert(b,oil,[-1.174,1.801,-1.181],face,.721,.142,.018,.028)
+  t.pipe(steel,[-1.166,1.809,-1.443],[-1.166,1.809,-.937],.026,fine?12:8)
+  t.pipe(hydraulic,[-1.164,1.804,-1.375],[-1.164,1.804,-1.013],.034,fine?14:8)
+  for(const z of [-1.458,-.903]){
+    t.pipe(hydraulic,[-1.144,1.49,z],[-1.144,1.781,z],.028,fine?12:8)
+    t.pipe(steel,[-1.119,1.494,z],[-1.161,1.494,z],.029,8)
+    t.pipe(steel,[-1.112,1.802,z],[-1.189,1.802,z],.056,fine?16:8)
+    if(fine){
+      t.pipe(iron,[-1.184,1.802,z],[-1.194,1.802,z],.044,10)
+      t.pipe(z< -1.1?amber:hydraulic,[-1.19,1.802,z],[-1.198,1.802,z],.033,8)
+    }
+  }
   if(fine){
-    for(const q of sides)t.box(steel,[-1.161,1.753,-1.193+q*.173],[.027,.026,.266])
     for(const y of [1.793,1.991])
       t.pipe(steel,[-1.163,y,-.565],[-1.184,y,-.565],.027,10)
   }
