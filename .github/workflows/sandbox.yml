@@ -64,13 +64,13 @@ jobs:
             # The WebGPU control uses one buffer per draw slot. The same
             # renderer, shaders and worker build all the other passes.
             python3 - <<'PY'
-            from pathlib import Path
-            p = Path('src/gpu/device.ts')
-            src = p.read_text()
-            start = src.index('  private readonly uniforms = new DrawUniforms()')
-            end = src.index('  override createVertexBuffer(', start)
-            p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
-            PY
+          from pathlib import Path
+          p = Path('src/gpu/device.ts')
+          src = p.read_text()
+          start = src.index('  private readonly uniforms = new DrawUniforms()')
+          end = src.index('  override createVertexBuffer(', start)
+          p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
+          PY
             node_modules/.bin/tsc --noEmit
             node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/single"
             git diff -- src/gpu/device.ts > "$GITHUB_WORKSPACE/games/control.diff"
@@ -87,7 +87,7 @@ jobs:
         working-directory: apps/web
         run: |
           status=0
-          npm test >"$GITHUB_WORKSPACE/client.txt" 2>&1 || status=1
+          node --test --test-concurrency=2 tests/*.test.mjs >"$GITHUB_WORKSPACE/client.txt" 2>&1 || status=1
           tail -25 "$GITHUB_WORKSPACE/client.txt" | cut -c1-240
           exit "$status"
       - uses: actions/upload-artifact@v7
