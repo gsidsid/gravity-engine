@@ -13,7 +13,7 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import {arrival} from '../sky/handoff.ts'
-import {chartBuffer,chartWorkers,firstCorners} from '../sky/charts.ts'
+import {chartBuffer,chartWorkers,firstCorners,tileWriter} from '../sky/charts.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -87,9 +87,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const received=new Set<number>()
  const retried=new Set<number>()
  let cancelFirst:(()=>void)|undefined,cancelWeather:(()=>void)|undefined
- // texSubImage3D consumes the source on return, so all tile uploads
- // can use the same pair of arrays. Whole charts own their backing data.
- const tile=chartBuffer(side*side)
+ const upload=tileWriter(colour,relief)
  const firstChart=arrival()
  let bankFade=0
  let weather:{next:Uint8Array,left:number,seconds:number,received:Set<number>}|undefined
@@ -245,19 +243,6 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(sky.getSize().width===weatherWidth)sky.update(shown)
   else{sky.dispose();sky=chart(shown,weatherWidth,byte,true);show()}
  }
- function upload(level:number,cell:number,pixels:Uint8Array){
-  const parts=tile,x=cell%span*side,y=Math.floor(cell/span)*side
-  parts.fill(pixels)
-  // Keep the resident chart array. Only one square of one layer changes.
-  // queue.writeTexture snapshots the tile before the worker buffer is reused.
-  const queue=device(engine).queue
-  for(const [t,data] of [[colour,parts.colour],[relief,parts.relief]] as const){
-   const texture=t.getInternalTexture()?._hardwareTexture?.underlyingResource as GPUTexture|undefined
-   if(!texture)throw new Error('No GPU texture for '+t.name)
-   queue.writeTexture({texture,origin:{x,y,z:level%layers}},data,
-     {bytesPerRow:side*4*data.BYTES_PER_ELEMENT},{width:side,height:side,depthOrArrayLayers:1})
-  }
- }
  const inside=({x,y}:Tile,[a,b]:readonly [number,number])=>x>=a&&x<a+span&&y>=b&&y<b+span
 
  const turned=Array.from({length:3},()=>new Vector3()),lying=Array.from({length:3},()=>new Vector3())
@@ -307,7 +292,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     asked.delete(nameOf(ask))
     const i=ask.level%layers
     if(ask.face!==face||levels[i]!==ask.level||!inside(ask,windowAt(at,ask.level)))continue
-    upload(ask.level,cellOf(ask),pixels);n++
+    upload(device(engine).queue,ask.level,cellOf(ask),pixels);n++
     held[i][cellOf(ask)]={level:ask.level,x:ask.x,y:ask.y,since:now}
    }
    if(!idle&&(checked<0||now-checked>.25)){

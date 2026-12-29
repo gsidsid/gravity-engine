@@ -1,4 +1,5 @@
-import { grain, side, stepOf, type Tile } from '../aloft/tiles.ts'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
+import { grain, layers, side, span, stepOf, type Tile } from '../aloft/tiles.ts'
 
 /** Destination for an orbital chart or tile. The worker supplies three words
  * per sample. The GPU consumes one word of colour and two words of half floats
@@ -19,6 +20,22 @@ export function chartBuffer(samples: number) {
         slopes[2 * to + 1] = words[3 * i + 2]
       }
     },
+  }
+}
+
+/** Update one cell in the rolling chart. writeTexture snapshots the bytes
+ * before returning, so successive tiles can share a pair of scratch arrays. */
+export function tileWriter(colour: BaseTexture, relief: BaseTexture) {
+  const parts = chartBuffer(side * side)
+  return (queue: GPUQueue, level: number, cell: number, pixels: Uint8Array) => {
+    parts.fill(pixels)
+    const origin = { x: cell % span * side, y: Math.floor(cell / span) * side, z: level % layers }
+    for (const [field, data] of [[colour, parts.colour], [relief, parts.relief]] as const) {
+      const texture = field.getInternalTexture()?._hardwareTexture?.underlyingResource as GPUTexture | undefined
+      if (!texture) throw Error('No GPU texture for ' + field.name)
+      queue.writeTexture({ texture, origin }, data, { bytesPerRow: side * 4 * data.BYTES_PER_ELEMENT },
+        { width: side, height: side, depthOrArrayLayers: 1 })
+    }
   }
 }
 
