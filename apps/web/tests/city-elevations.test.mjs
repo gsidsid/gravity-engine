@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import commons from '../src/sandbox/urban/commons.json' with { type: 'json' }
 import { registerHooks } from 'node:module'
+import { adopt, look, seen, sharpen } from '../src/sandbox/view/detail.ts'
 
 const root=new URL('../src/sandbox/',import.meta.url)
 const hooks=registerHooks({
@@ -19,6 +20,7 @@ const { Works, tile }=await import('../src/sandbox/port/kit.ts')
 const { metal }=await import('../src/sandbox/port/metalwork.ts')
 const { survey, album, size, pages, roofSurface }=await import('../src/sandbox/urban/daylight/roofs.ts')
 const { elevationFace }=await import('../src/sandbox/urban/daylight/elevations.ts')
+const { profileError, streetLens }=await import('../src/sandbox/urban/profileError.ts')
 const { mapRoofs, roofStudy, heightOffset }=await import('../src/sandbox/urban/daylight/relief.ts')
 const { roofLight }=await import('../src/sandbox/urban/daylight/lamps.ts')
 const { district, house }=await import('../src/sandbox/urban/commons/district.ts')
@@ -29,6 +31,34 @@ const { commissionsForStreet, drawing }=await import('../src/sandbox/urban/commo
 const { commons: issue }=await import('../src/sandbox/urban/commons.ts')
 const { familyLimit }=await import('../src/sandbox/urban/estates/ledger.ts')
 hooks.deregister()
+
+test('ordinary street transitions account for measured roof displacement and preserve distinctive silhouettes', t => {
+  const original=seen()
+  t.after(()=>adopt(original))
+  const paper=album(), model=new Works()
+  const study={slot:255,width:28,depth:14,height:60}
+  const exact=[{x:0,z:0,u:28,v:14,top:60}]
+  assert.equal(profileError(paper,study,exact),Infinity)
+  model.g.face([[-28,60,-14],[28,60,-14],[28,60,14],[-28,60,14]],metal.grit(),[0,1,0])
+  survey(paper,model,study)
+  assert.equal(profileError(paper,study,[]),Infinity)
+  const good=profileError(paper,study,exact)
+  assert.equal(good,2,'the facade texel sets the limit on a perfect fit')
+  const low=profileError(paper,study,[{...exact[0],top:20}])
+  const narrow=profileError(paper,study,[{...exact[0],u:8}])
+  assert.ok(low>12&&narrow>12)
+  look(.8,1080)
+  sharpen(1)
+  const lens=streetLens()
+  const far=lens(60,good,100,true), near=lens(60,good,100,false)
+  assert.ok(far>=1640&&far<near&&near<4000)
+  assert.ok(lens(60,low,100,true)>near)
+  assert.equal(lens(60,low,100,true),lens(60,Infinity,100,true))
+  assert.equal(lens(60,good,100,false),near)
+  assert.notEqual(lens(60,good,101,false),near)
+  look(.4,1080)
+  assert.ok(streetLens()(60,good,100,false)>1.8*near,'zoom restores detailed walls')
+})
 
 test('each direction sees its own material, glazing and reveals including the last atlas cell',()=>{
   const plan=album()

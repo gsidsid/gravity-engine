@@ -28,8 +28,7 @@ import { addressBook,bases,stride } from './addressBook'
 import { Streets,type Prototype,place } from './batches'
 import { Placements, residency } from './placements'
 import { facades } from './facades'
-import { reach } from '../view/detail'
-import { forms } from '../view/forms'
+import { profileError, streetLens } from './profileError'
 import { drawStreet } from '../view/streetModels'
 import { bayCover } from '../view/citySight'
 import { docks } from './docks'
@@ -164,6 +163,12 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   }
   const express=yield* motorways(root,city,theme,hardware,streets)
   yield* streets.prepare()
+  const errors:number[]=[]
+  if(sky)for(let type=0;type<roofBook.length;type++){
+    const study=roofBook[type]
+    if(study)errors[type]=profileError(sky.paper,study,profiles[type])
+    if((type&31)===31)yield
+  }
   shared?.publish()
   const distantModels=new Set(horizon)
   sky?.publish()
@@ -227,9 +232,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     walkers.begin()
     signs.begin()
     const vicinity=sectors.visible(eye,streets)
-    // The survey origin is at the foot of each house. Include the building
-    // itself in its reach so a tall facade does not simplify at its base.
-    const wall=reach(1,forms.ward.forms[0].until)+1
+    const wall=streetLens()
     for(const sector of vicinity){
       // A wholly visible remote street only contributes its two persistent
       // placements. Preserve the order of plaza and landmark draws. From
@@ -269,7 +272,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
           if(far){
             // Keep every footprint, even below two pixels. A projected-size
             // transition replaces just the wall model with its surveyed roof.
-            const range=Math.max(1640,sizes[type]*wall)
+            const range=wall(sizes[type],errors[type]??Infinity,j,!!slots[j])
             const distant=(eye.x-stakes[p])**2+(eye.z-stakes[p+2])**2+(eye.y-stakes[p+1])**2>range*range
             far.set(j,distant)
             if(distant)continue

@@ -7,6 +7,7 @@ import type { Study } from './roofs'
 // South and north share an axis, east and west share the other. A single
 // projection can keep the front AND rear surface by testing both depths.
 const nx = 32, ny = 64, inset = 2, w = nx - inset*2, h = ny - inset*2
+export { w as faceColumns, h as faceRows }
 const area = w*h, columns = 16
 export const size = columns * nx * 2, pages = 4
 const left = (slot:number, face:number) => slot%columns * nx*2 + (face&1)*nx
