@@ -6,38 +6,32 @@ import { flank, pin } from '../heavy/form'
 import { cast, silver, flint } from './marqueShell'
 import { dish, edge, scrub, coal } from './shop'
 
-// The door cut follows the heel of the quarter-light at the back
-// and the base of the screen pillar in front. Both flanges turn into
-// the wing in lacquer with just a narrow rubber seam between them.
+// The latch stile stands parallel to the hinge stile. Keep both legible
+// below the mirror. The upper and lower reveal are ruled from the same
+// datums right through the cooling cheek, independent of the arch.
 function pressing(b:Car,f:Frame,s:number){
   const {mid,fine}=b
   const build=(k:number)=>{
-    const heel=-.697+1.676*k,head=-.661+1.779*k
-    const [,,,x,y,w,h]=rib(f,head)
-    const bow=4*k*(1-k),front=Math.max(0,(k-.835)/.165)
-    const p=(x:number,y:number,u=0):V=>[s*x,y,heel+u*(head-heel)]
-    const vent=.049*(1-k)*(1-k),toe=.917-.011*k+.009*bow-.025*front
-    const waist=.919+.007*bow+.016*front
+    const heel=-.667+1.682*k,head=heel+.016
+    const [,,,,,w,h]=rib(f,head)
+    const p=(x:number,y:number):V=>[s*x,y,heel+.016*Math.min(1,(y-.255)/.52)]
+    // Folded sill return, lower dart, door centre, horizontal shoulder
+    // and rolled glass pocket. The daylight line alone follows the glass.
     return [
-      p(toe-.072,.259),p(toe-.01,.266),p(toe,.283),
-      p(toe+.002,.304),p(toe-.001,.319),p(toe-.009,.328),
-      p(.908+.008*bow-.014*front,.35),
-      p(.913+.009*bow-.015*front,.387+vent*.13,.041),
-      p(.902+.018*bow-.01*front,.427+vent*.47,.077),
-      p(.907+.013*bow-vent*.485,.461+vent,.151),
-      p(.912+.008*bow-vent*.414,.53+vent*1.13,.217),
-      p(waist-.008,.633+vent*.459,.424),
-      p(waist,.682+vent*.406,.672),p(waist-.001,y-.039,.941),
-      p(x+.008,y-.012,1),p(x+.004,y+.003,1),
-      p(x-.012,y+.022,1),p(w+.005,h+.003,1),p(w-.018,h-.004,1),
+      p(.855,.255),p(.906,.265),p(.919,.277),
+      p(.927,.296),p(.926,.312),p(.911,.328),
+      p(.908,.352),p(.926,.397),p(.927,.41),
+      p(.913,.427),p(.919,.529),p(.923,.611),
+      p(.925,.717),p(.941,.741),p(.943,.756),
+      p(.937,.767),p(.902,.795),p(w+.006,h-.003),p(w-.017,h-.012),
     ]
   }
-  const stations=fine?[0,.028,.08,.136,.217,.31,.438,.58,.713,.835,.902,.969,1]:
-    mid?[0,.073,.185,.437,.684,.835,.922,1]:[0,.233,.635,.835,1]
+  const stations=fine?[0,.064,.178,.307,.473,.658,.827,.945,1]:
+    mid?[0,.113,.312,.608,.844,1]:[0,.364,.762,1]
   const skin=stations.map(build)
   let shut=skin[0]
   if(!mid){
-    const rails=skin.map(r=>[r[0],r[2],r[5],r[7],r[8],r[9],r[10],r[11],r[13],r[15],r[17]])
+    const rails=skin.map(r=>[r[0],r[2],r[5],r[7],r[8],r[9],r[10],r[12],r[14],r[15],r[17]])
     press(b,iron,rails,-s,0,1)
     press(b,b.ink,rails,-s,1)
     return shut
@@ -47,7 +41,8 @@ function pressing(b:Car,f:Frame,s:number){
     press(b,b.ink,rows,-s,2,5)
     press(b,b.ink,rows,-s,5,8)
     press(b,b.ink,rows,-s,8,11)
-    press(b,b.ink,rows,-s,11,14)
+    press(b,b.ink,rows,-s,11,12)
+    press(b,b.ink,rows,-s,12,14)
     press(b,b.ink,rows,-s,14,16)
     press(b,b.ink,rows,-s,16,17)
     press(b,seal,rows,-s,17,18)
@@ -57,14 +52,14 @@ function pressing(b:Car,f:Frame,s:number){
     const r=h<0?skin[0]:skin.at(-1)!
     const arris=(d:number,k:number)=>r.map(([x,y,z]):V=>[x-s*k,y,z+h*d])
     const lane=(rows:V[][])=>h<0?rows.reverse():rows
-    const p=arris(.002,.0017),q=arris(.007,.0017),v=arris(.009,0)
+    const p=arris(.0018,.0017),q=arris(.0092,.0017),v=arris(.011,0)
     draw(lane([r,arris(.0013,.0004),p]))
-    press(b,seal,lane([p,arris(.0027,.0034),arris(.0063,.0034),q]),-s)
-    draw(lane([q,arris(.0077,.0004),v]))
+    press(b,seal,lane([p,arris(.0027,.0034),arris(.0083,.0036),q]),-s)
+    draw(lane([q,arris(.0099,.0004),v]))
     if(h<0){shut=v;continue}
     const shoulder=(run:number,d:number)=>r.map(([x,y,z],i):V=>
-      [x-s*d*(i>13?.018:i<7?.041:.05),y,z+h*(.009+run*(i>13?.044:.064))])
-    draw(lane([v,shoulder(.42,.094),shoulder(.773,.447),shoulder(1,1)]))
+      [x-s*d*(i>16?.018:i<7?.081:i>11?.014:.061),y,z+h*(.011+run*(i>13?.103:i>10?.079:.047))])
+    draw(lane([v,shoulder(.5,.15),shoulder(.841,.613),shoulder(1,1)]))
   }
   return shut
 }
@@ -74,23 +69,22 @@ function pressing(b:Car,f:Frame,s:number){
 // with a dark collector, a lip and three replaceable deflectors.
 function quarter(b:Car,s:number,shut:V[]){
   const {mid,fine,t}=b
-  // Width and height at the hidden wing tie. Third coordinate is the
-  // maximum width of the shallow blister between the wing and shut.
+  // Width at the covered arch tie and the exposed cheek. Lines are
+  // carried across the intake, keeping the louvres parallel to the sill.
   const tie=[
-    [.812,.257,.837],[.822,.269,.903],[.827,.288,.916],
-    [.832,.311,.922],[.836,.325,.925],[.84,.334,.926],
-    [.842,.348,.925],[.846,.372,.933],[.853,.419,.939],
-    [.86,.471,.941],[.873,.554,.941],[.883,.603,.942],
-    [.892,.687,.937],[.907,.793,.927],[.911,.827,.923],
-    [.912,.842,.921],[.899,.864,.908],[.811,.883,.81],
-    [.785,.887,.787],
+    [.812,.834],[.824,.907],[.827,.932],[.832,.934],[.836,.932],
+    [.84,.915],[.842,.916],[.846,.937],[.855,.937],
+    [.86,.932],[.875,.935],[.889,.936],[.906,.937],
+    [.913,.945],[.916,.946],[.918,.94],[.899,.905],
+    [.811,.817],[.789,.796],
   ]
   const intervals=mid?[0,.087,.183,.29,.432,.572,.72,.832,.926,1]:
     [0,.183,.457,.832,1]
   const shell=intervals.map(u=>{
     if(u===1)return shut
     return shut.map(([x,y,z],i):V=>{
-      const [root,base,crest]=tie[i]
+      const [root,crest]=tie[i]
+      const base=i===17?.899:i===18?.886:y
       // A shoulder rolled towards the fore edge. Keep the door tip
       // clean as it meets the unbroken edge of the complete aperture.
       const aft=Math.max(0,1-u/.291),fore=Math.max(0,(u-.614)/.386)
@@ -105,12 +99,13 @@ function quarter(b:Car,s:number,shut:V[]){
       press(b,coal,rows,-s,0,2)
       press(b,b.ink,rows,-s,2,5)
       press(b,b.ink,rows,-s,5,underside)
-      press(b,b.ink,rows,-s,top,14)
+      press(b,b.ink,rows,-s,top,12)
+      press(b,b.ink,rows,-s,12,14)
       press(b,b.ink,rows,-s,14,17)
       press(b,seal,rows,-s,17,18)
     }else{
       press(b,b.ink,rows.map(r=>[r[0],r[2],r[5],r[7]]),-s)
-      press(b,b.ink,rows.map(r=>[r[11],r[13],r[15],r[17]]),-s)
+      press(b,b.ink,rows.map(r=>[r[11],r[14],r[15],r[17]]),-s)
     }
     if(!cut)press(b,b.ink,rows,-s,underside,top)
   }
@@ -124,13 +119,12 @@ function quarter(b:Car,s:number,shut:V[]){
   for(let i=right-1;i>left;i--)perimeter.push(shell[i][underside])
   const ring=(scale:number,offset:number)=>{
     const row=perimeter.map(([x,y,z]):V=>{
-      const u=(z+.905)/.133,v=(y-.513)/.122
-      // Shear the upper edge into the high shoulder, with a clipped
-      // heel to preserve a drainage land at the back. The short rim
-      // tapers out of the stream along the underside.
+      const u=(z+.897)/.138,v=(y-.504)/.122
+      // Only the corner land is clipped. Preserve the long
+      // straight edge of the slat cut and its lower drain.
       const chamfer=Math.max(0,Math.abs(u)+Math.abs(v)-1.54)
       const inset=scale-chamfer*(1-scale)*.676
-      return [s*(x*s+offset),.513+(y-.513)*inset,-.905+(z+.905)*inset]
+      return [s*(x*s+offset),.504+(y-.504)*inset,-.897+(z+.897)*inset]
     })
     row.push(row[0])
     return row
@@ -141,7 +135,7 @@ function quarter(b:Car,s:number,shut:V[]){
     press(b,flint,[ring(.846,.001),ring(.877,.004)],s)
     press(b,b.ink,[ring(.877,.004),ring(.949,.004),rim],s)
   }else press(b,coal,[well,rim],s)
-  const centre:V=[s*.895,.511,-.904]
+  const centre:V=[s*.894,.505,-.895]
   for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],coal,[s,0,0])
   if(!mid)return
 
@@ -151,8 +145,8 @@ function quarter(b:Car,s:number,shut:V[]){
   for(let j=0;j<3;j++){
     const rows=stations.map((z,i)=>{
       const tip=!i||i===stations.length-1
-      const h=.461+j*.044+(z+.904)*.185
-      const x=.928-(tip?.016:0)-.002*j
+      const h=.456+j*.046
+      const x=.933-(tip?.018:0)-.001*j
       const p=(u:number,v:number):V=>[s*(x+u),h+v,z]
       return [p(-.038,.004),p(-.008,-.008),p(0,-.006),
         p(.002,0),p(-.005,.006),p(-.038,.015)]
@@ -166,15 +160,16 @@ function quarter(b:Car,s:number,shut:V[]){
 
 function rocker(b:Car,s:number){
   const {mid,fine}=b
+  // A single boxed jacking rail. The replaceable scuff strip is level
+  // over the full load span. End returns fold in plan under the arch.
   const rail=[
-    [-1.091,.875,.211,.356],[-1.028,.912,.193,.345],[-.935,.94,.18,.325],
-    [-.745,.942,.173,.312],[-.486,.941,.171,.306],[-.031,.934,.17,.302],
-    [.563,.927,.172,.293],[.873,.917,.181,.29],[1.008,.89,.196,.307],
-    [1.062,.854,.214,.317],
-  ].filter((_,i)=>mid||![1,3,5,7].includes(i)).map(([z,x,y,h])=>{
-    const p=(u:number,v:number):V=>[s*(x-u),y+(h-y)*v,z]
-    return [p(.109,.037),p(.023,0),p(.004,.066),p(0,.162),p(.001,.254),
-      p(.007,.317),p(.018,.401),p(.027,.751),p(.056,1),p(.115,.977)]
+    [-1.086,.864],[-1.064,.911],[-1.023,.95],[-.974,.952],
+    [-.726,.952],[.538,.952],[.972,.952],[1.012,.948],
+    [1.047,.914],[1.059,.856],
+  ].filter((_,i)=>mid||![1,4,5,8].includes(i)).map(([z,x])=>{
+    const p=(u:number,y:number):V=>[s*(x-u),y,z]
+    return [p(.121,.183),p(.023,.174),p(.005,.182),p(0,.192),p(0,.203),
+      p(.006,.211),p(.009,.216),p(.01,.262),p(.032,.281),p(.094,.283)]
   })
   press(b,coal,rail,-s,0,3)
   press(b,mid?flint:iron,rail,-s,3,5)
@@ -184,12 +179,12 @@ function rocker(b:Car,s:number){
   if(!mid)return
   const f=flank(s)
   // Form a sunk handle with separate finger clearance and thumb release.
-  dish(b,[s*.933,.714,-.479],f,iron,.242,.046,.061,.008,seal,.009)
-  edge(b,[s*.936,.716,-.476],f,silver,.192,.021,.014,.005)
+  dish(b,[s*.938,.68,-.479],f,iron,.242,.046,.061,.008,seal,.009)
+  edge(b,[s*.942,.681,-.476],f,silver,.192,.021,.014,.005)
   if(fine){
-    pin(b,[s*.938,.716,-.404],f,.005)
-    edge(b,[s*.947,.219,-.735],f,cast,.158,.032,.044,.007)
-    scrub(b,[s*.947,.22,-.735],f,.127,.014,171+s)
+    pin(b,[s*.944,.681,-.404],f,.005)
+    edge(b,[s*.951,.236,-.735],f,cast,.158,.032,.044,.007)
+    scrub(b,[s*.951,.237,-.735],f,.127,.014,171+s)
   }
 }
 
