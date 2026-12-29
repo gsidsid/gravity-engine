@@ -82,9 +82,16 @@ test('dragging below the stern no longer puts the eye inside the Kestrel on the 
       const { view: { nose, eye }, range } = at(level, camera)
       const aft = smooth(1.21, 1.4, level)
       const exit = new V(lerp(8.92, 3.1, aft), lerp(1.66, 6.98, smooth(1, 1.33, level)), lerp(-.12, -.05, aft))
-      const chord = V.Lerp(exit, nose.scale(-range), smooth(1.26, lenses.close, level))
-      if (camera === chase || i === 1225 || i === 1720) assert.deepEqual(eye, chord)
-      assert(Math.abs(V.Dot(eye.subtract(chord), nose)) < 1e-5)
+      const travel = smooth(1.26, lenses.close, level)
+      if (camera === chase || i === 1225 || i === 1720)
+        assert.deepEqual(eye, V.Lerp(exit, nose.scale(-range), travel))
+      // Eastbound and upright, the uncorrected view rotates only in pitch.
+      const pitch = (camera.beta - Math.PI/2) * smooth(1.125, lenses.close, level)
+      const axis = new V(Math.cos(pitch), Math.sin(pitch), 0)
+      const chord = V.Lerp(exit, axis.scale(-range), travel)
+      assert(Math.abs(V.Dot(eye.subtract(chord), axis)) < 1e-5)
+      const target = chord.add(axis.scale(24))
+      assert(V.Distance(nose, target.subtract(eye).normalize()) < 1e-5)
       if (last) assert(V.Distance(last, eye) < .17)
       last = eye
     }

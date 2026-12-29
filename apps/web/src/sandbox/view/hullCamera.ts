@@ -3,7 +3,7 @@ import { lenses, smooth } from './navigation'
 
 // A chord from the raised cockpit to a chase lens below the stern can
 // run right through the pressure shell. Move the eye in the image plane
-// so the bearing, roll and distance along the optical axis stay intact.
+// to avoid changing the distance travelled along the optical axis.
 // The same pose always gives the same correction in either direction.
 export function clearHull(eye: V, view: { nose: V, roof: V }, nose: V, roof: V,
   level: number, clearance: number) {
@@ -47,6 +47,14 @@ export function clearHull(eye: V, view: { nose: V, roof: V }, nose: V, roof: V,
   // Round the join to the unmodified chord from the outside.
   if (lift < feather) lift = (lift + feather) ** 2 / (4 * feather)
   const travel = smooth(1.225, 1.26, level) * (1 - smooth(1.66, lenses.close, level))
-  eye.addInPlace(along.scale(lift * travel))
+  const drift = lift * travel
+  eye.addInPlace(along.scale(drift))
+  // Look back at the original sightline one hull length ahead. Otherwise
+  // the stern can leave the picture and fill it again in the next frame.
+  // Ease off as the floor redirects the lift sideways in inverted flight.
+  const tilt = drift * (1 - low) / 24
+  const old = view.nose
+  view.nose = old.subtract(view.roof.scale(tilt)).normalize()
+  view.roof = view.roof.add(old.scale(tilt)).normalize()
   return true
 }
