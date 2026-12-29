@@ -16,6 +16,7 @@ export type FieldKernel = {
 }
 
 type Words = Uint32Array<ArrayBuffer> | Float32Array<ArrayBuffer>
+type Produce = () => readonly Words[] | undefined
 type Program = { layout: GPUBindGroupLayout; pipelines: GPUComputePipeline[] }
 type Slot = { inputs: GPUBuffer[]; group?: GPUBindGroup }
 
@@ -41,7 +42,7 @@ export class Fields {
   readonly engine: WebGPUEngine
   readonly device: GPUDevice
   private readonly programs = new Map<FieldKernel, Program>()
-  private readonly pending = new Map<Field, () => readonly Words[]>()
+  private readonly pending = new Map<Field, Produce>()
   private readonly retired: GPUBuffer[] = []
   private failure?: Error
   private compiling = 0
@@ -88,7 +89,7 @@ export class Fields {
     return this.compiling === 0
   }
 
-  schedule(field: Field, produce: () => readonly Words[]) { this.pending.set(field, produce) }
+  schedule(field: Field, produce: Produce) { this.pending.set(field, produce) }
   cancel(field: Field) { this.pending.delete(field) }
 
   retire(buffer: GPUBuffer) {
@@ -109,7 +110,8 @@ export class Fields {
       for (const [field, produce] of this.pending) {
         const program = this.programs.get(field.kernel)
         if (!program) throw Error('Unknown field program ' + field.kernel.label)
-        field.encode(pass, program, produce(), serial)
+        const inputs = produce()
+        if (inputs) field.encode(pass, program, inputs, serial)
       }
     })
     this.pending.clear()
@@ -156,7 +158,7 @@ export class Field {
     })
   }
 
-  schedule(produce: () => readonly Words[]) {
+  schedule(produce: Produce) {
     if (this.disposed) throw Error('Disposed world field ' + this.kernel.label)
     this.fields.schedule(this, produce)
   }

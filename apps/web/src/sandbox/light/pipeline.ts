@@ -13,6 +13,8 @@ import { gpu } from '../../gpu/device.ts'
 import { geometryPass, submission } from '../../gpu/commands.ts'
 import { Geometry } from '../../gpu/draw.ts'
 import { Fields } from '../../gpu/fields.ts'
+import { crownKernel } from '../land/crownField'
+import { contactPipelines } from '../land/contactGPU'
 import { horizonKernel } from '../view/horizonField'
 import { prepareDistricts } from '../port/districts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
@@ -220,7 +222,8 @@ export class Pipeline {
     this.engine = gpu(scene.getEngine())
     this.geometry = new Geometry(this.engine._device)
     prepareDistricts(this.geometry)
-    this.fields = new Fields(this.engine, [horizonKernel])
+    contactPipelines(this.engine)
+    this.fields = new Fields(this.engine, [horizonKernel, crownKernel])
     // Keep these Vite constants directly visible to the bundler. A normal
     // build needs neither the control shaders nor their comparison kernels.
     const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
@@ -512,7 +515,8 @@ export class Pipeline {
   }
 
   ready() {
-    return this.fields.ready() && this.geometry.ready() && (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+    return this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
+      (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 

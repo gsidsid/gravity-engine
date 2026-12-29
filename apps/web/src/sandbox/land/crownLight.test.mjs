@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crownProjection, crownSize } from './crownLight.ts'
+import { crownProjection } from '../../../tests/crown-reference.ts'
+import { crownSize } from './crownLight.ts'
 
 function forest() {
   const axis = Float64Array.of(-1000, 0, 1000)

@@ -16,7 +16,9 @@ import { passingGround } from './motionDetail'
 import { seedAhead, type Ahead } from './seedAhead'
 import { betterBeds, staleBeds } from './herbBeds'
 import { canopy, shootMap } from './canopy'
-import { opacity, crownSize, crownProjection } from './crownLight'
+import { Field } from '../../gpu/fields.ts'
+import { opacity, crownSize } from './crownLight'
+import { crownField, crownKernel } from './crownField'
 import { clumpReach, vertexSource, fragmentSource } from './foliage'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
@@ -210,32 +212,13 @@ export function* stands(
   atlas.name = 'Basin • foliage'
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   const shadowFrame = new Vector4()
-  const cascade =
-    trees && floored(data) && crownPixels
-      ? crownProjection(
-          data,
-          patches,
-          (projected ??= opacity({ pixels: crownPixels, size: atlasSize })),
-          held,
-        )
-      : undefined
-  const fastLight = cascade
-    ? new RawTexture(
-        cascade.map,
-        crownSize,
-        crownSize,
-        Constants.TEXTUREFORMAT_RG,
-        scene,
-        true,
-        false,
-        Texture.TRILINEAR_SAMPLINGMODE,
-      )
+  const receiver = trees && floored(data) && crownPixels
+    ? new Field(scene, pipelineOf(scene)!.fields, crownKernel, crownSize, true)
     : undefined
+  const cascade = receiver && crownField(receiver, data, patches,
+    projected ??= opacity({ pixels: crownPixels!, size: atlasSize }), held)
+  const fastLight = receiver?.texture
   yield
-  if (fastLight) {
-    fastLight.name = 'Woodland • projected crowns'
-    fastLight.wrapU = fastLight.wrapV = Texture.CLAMP_ADDRESSMODE
-  }
   function heights(samples: Float32Array, size: number) {
     return RawTexture.CreateRTexture(
       samples,
@@ -894,11 +877,11 @@ export function* stands(
       const x = camera.x - root.position.x,
         y = camera.y - root.position.y,
         z = camera.z - root.position.z
-      if (cascade && fastLight) {
+      if (cascade) {
         const cx = x - 0.52 * camera.x,
           cz = z - 0.52 * camera.z
         const local = y - heightOf(data, cx, cz)
-        if (cascade.update(cx, cz, light, local < 515)) fastLight.update(cascade.map)
+        cascade.update(cx, cz, light, local < 515)
         const p = cascade.origin
         const strength = smooth((515 - local) / 227)
         shadowFrame.set(p.x, p.y, p.z * strength, p.w * strength)
@@ -980,7 +963,7 @@ export function* stands(
       shoots.dispose()
       cover.dispose()
       shadows.dispose()
-      fastLight?.dispose()
+      receiver?.dispose()
     },
   }
 }
