@@ -82,12 +82,12 @@ export function bindWalls(ubo: UniformBuffer, scene: Scene, mesh: AbstractMesh) 
 export const wallVertex = `
   int row=int(cityDrawing+.5);
   int strip=textureSize(cityShapes,0).x*2/3;
-  vec4 secondary=texelFetch(cityShapes,ivec2(gl_VertexID+strip,row),0);
+  vec4 secondary=texelFetch(cityShapes,ivec2(gl_VertexIndex+strip,row),0);
   vec2 axis_=world0.xz*normalUpdated.x+world2.xz*normalUpdated.z;
   // Roof normals have a zero horizontal axis and threshold. When the
   // eye is between two walls, fixed-function culling rejects both.
   bool opposite=dot(axis_,cityEye.xy-world3.xz*cityEye.z)<secondary.z*cityEye.z;
-  int vertex_=gl_VertexID+(opposite?8:0);
+  int vertex_=gl_VertexIndex+(opposite?8:0);
   if(opposite)normalUpdated=-normalUpdated;
   vec4 corner=texelFetch(cityShapes,ivec2(vertex_*2,row),0);
   vec4 paint=texelFetch(cityShapes,ivec2(vertex_*2+1,row),0);

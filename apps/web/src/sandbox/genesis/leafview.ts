@@ -38,7 +38,7 @@ vec4 leafLight=vec4(1.,0.,0.,0.);
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
 vec3 unfold(vec2 e){vec3 v=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(0.,-v.z);v.xy+=vec2(v.x>=0.?-t:t,v.y>=0.?-t:t);return normalize(v);}
 void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
-  int i=gl_VertexID>>2,c=gl_VertexID&3,rank=int(sheaf.y)*${piece}+i,block=corners*${piece};
+  int i=gl_VertexIndex>>2,c=gl_VertexIndex&3,rank=int(sheaf.y)*${piece}+i,block=corners*${piece};
   position=vec3(0.);treeNormal=vec3(0.,1.,0.);trait=vec4(0.);own=vec4(0.);
   leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);leafOwn=vec3(0.);
   float held=min(sheaf.w,float(room)),near_=sheaf.z/d,keep=min(held,sheaf.w*near_*near_);
