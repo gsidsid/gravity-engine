@@ -39,7 +39,7 @@ export function mounting(b:Car,id:number){
   // A painted stock 72 front to the plate under the rear badge. The
   // plate's two digits are assigned by the existing mobile lot shader.
   const h=id===10?.452:.558,axis=end(-1)
-  insert(b,seal,[0,h,-2.404],axis,.519,.218,.019,id===10?.034:.218,b.mid?.007:0)
+  insert(b,seal,[0,h,-2.404],axis,.519,.218,.019,id===10||id===11?.034:.218,b.mid?.007:0)
   insert(b,metal.enamel(0xcec9b5),[0,h,-2.413],axis,.456,.17,.008,.027,b.mid?.003:0)
   if(!b.mid)return
   for(const s of sides){
