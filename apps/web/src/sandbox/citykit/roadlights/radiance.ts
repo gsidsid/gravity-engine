@@ -74,8 +74,67 @@ export const reflectionPath = String.raw`
     if(urbanNight.x>.01&&kind!=5&&depth<165.&&rough<.365&&!aboard(code)){
       float weight=urbanNight.x*(1.-smoothstep(.18,.365,rough))*(1.-smoothstep(82.,165.,depth));
       if(weight>.002){
-        vec4 facade=mirrored_(P+N*lift,r,min(93.,13.+depth*1.96),
-          stratum(gl_FragCoord.xy,7.).x,sparing>.5?12:16,1.);
+        vec4 facade=vec4(0.);
+        // A stationary car under a display gantry is the only combination
+        // of restless (31) and heated (7). Resolve only its non-metallic
+        // windscreens in the reserved .069 safety-glass roughness channel.
+        // An ordinary car, a platform, a sign or paint still takes the
+        // standard city ray below.
+        if(code==255&&meta.r<.002&&abs(rough-.069)<.004&&N.y>.09&&depth<19.){
+          // A random stride across the ceiling can overshoot a narrow
+          // light by a metre. Find the first crossing with the mean glass
+          // normal, then intersect its tangent plane before reading light.
+          mat3 back=transpose(mat3(observer));
+          vec3 a=back*((P-eye)+N*lift),axis=back*reflect(-V,N);
+          float previous=.08;
+          for(int j=1;j<=9;j++){
+            float u=float(j),travel=.14+.24*u+.056*u*u;
+            vec3 v=a+axis*travel;
+            if(v.z> -clip.x*1.5)break;
+            vec2 st=(v.xy/(-v.z)/lens.xy-lens.zw)*.5+.5;
+            if(any(lessThan(st,vec2(0.)))||any(greaterThanEqual(st,vec2(1.))))break;
+            ivec2 tap=ivec2(st*full);
+            float surface=metres(texelFetch(depthMap,tap,0).r);
+            if(-v.z-surface<.009+.001*surface){previous=travel;continue;}
+            vec3 n=back*normalOf(texelFetch(surfaceNormal,tap,0));
+            float incidence=dot(axis,n);
+            if(incidence>=-.09)break;
+            float hit=dot(viewRay((vec2(tap)+.5)/full)*surface-a,n)/incidence;
+            if(hit<previous-.085||hit>travel+.039)break;
+            v=a+axis*hit;
+            if(v.z> -clip.x*1.5)break;
+            st=(v.xy/(-v.z)/lens.xy-lens.zw)*.5+.5;
+            vec2 rim=min(st,1.-st);
+            if(any(lessThan(rim*full,vec2(2.))))break;
+            tap=ivec2(st*full);
+            float error=abs(metres(texelFetch(depthMap,tap,0).r)+v.z);
+            if(error>.093+.004*surface)break;
+            vec4 emitted=texelFetch(emission,tap,0);
+            vec4 material=texelFetch(surfaceMeta,tap,0);
+            int type=int(material.a*255.+.5)&7;
+            if(type==0||type==5||emitted.a>.5)break;
+            vec3 face=normalOf(texelFetch(surfaceNormal,tap,0));
+            vec3 rgb=texelFetch(surfaceBase,tap,0).rgb;
+            vec3 bounceSky=skyGain*skyward(normalize(face+vec3(0.,.35,0.)),skyMips-1.)*(.42+.3*max(0.,face.y))*material.b;
+            vec3 reflected=rgb*rgb*(bounceSky+sunLight*max(0.,dot(face,sunward))*material.g*.3183);
+            // A small footprint on the source, in linear units. Leave
+            // ambient reflection on the laminate and soften the secondary
+            // reflection of bright tubes most at normal incidence.
+            vec3 lamp=.5*unpack(emitted.rgb);
+            for(int k=0;k<4;k++){
+              ivec2 off=ivec2(k==0?1:k==1?-1:0,k==2?1:k==3?-1:0);
+              vec4 sampleLight=texelFetch(emission,tap+off,0);
+              if(sampleLight.a<.5)lamp+=.125*unpack(sampleLight.rgb);
+            }
+            float coating=1.-.47*smoothstep(.19,.93,dot(V,N));
+            reflected+=lamp*coating*(type==4?.04:kindled);
+            facade=vec4(reflected,smoothstep(0.,.075,min(rim.x,rim.y))*(1.-smoothstep(5.,7.,hit)));
+            break;
+          }
+        }else{
+          facade=mirrored_(P+N*lift,r,min(93.,13.+depth*1.96),
+            stratum(gl_FragCoord.xy,7.).x,sparing>.5?12:16,1.);
+        }
         float useful=smoothstep(.003,.088,luminance(facade.rgb));
         seen=mix(seen,facade.rgb,facade.a*weight*(.42+.56*useful));
       }

@@ -4,6 +4,7 @@ import { iron, nickel, seal, sides, steel } from './yard'
 import { landscape, silhouette } from './salesRelief'
 import { partsWall } from './salesCutaway'
 import { appointment } from './salesSeats'
+import { salesReader } from './salesReader'
 
 /** The customer at the end of the aisle sees the keys, display and
  * certificate reader. The accessible end of the writing desk has knee
@@ -75,7 +76,10 @@ function plate(a:Gallery,index:number){
 
 export function handover(a:Gallery){
   bureau(a)
-  for(let i=0;i<a.cars.length;i++)plate(a,i)
+  for(let i=0;i<a.cars.length;i++){
+    plate(a,i)
+    salesReader(a,i)
+  }
   if(!a.mid)return
   if(a.salon)landscape(a)
   else if(a.atelier)silhouette(a)
