@@ -20,12 +20,13 @@ class Renderer extends WebGPUEngine {
   private readonly uniforms = new DrawUniforms()
 
   override createUniformBuffer(...args: Parameters<WebGPUEngine['createUniformBuffer']>) {
-    // Only pool the per-draw expansions of an active procedural material.
-    // Clear quads, named blocks and the first slot stay independent.
+    // Both shader front ends build the same LeftOver block. Pool only
+    // additional slots owned by the current effect. Explicit uniform
+    // blocks and the first slot keep their individual lifetime.
     const [data] = args
     const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext | null
-    if (pipeline?.shaderProcessingContext instanceof TranslatedMaterial && data instanceof Float32Array &&
-        pipeline.uniformBuffer?.getData() === data && pipeline.uniformBuffer._numBuffers > 0)
+    if (data instanceof Float32Array && pipeline?.uniformBuffer?.getData() === data &&
+        pipeline.uniformBuffer._numBuffers > 0 && pipeline.shaderProcessingContext.availableBuffers.LeftOver)
       return this.uniforms.allocate(this, pipeline, data)
     return super.createUniformBuffer(...args)
   }
@@ -41,7 +42,7 @@ class Renderer extends WebGPUEngine {
     const [buffer, , name] = args
     if (name === 'LeftOver') {
       const pipeline = this._currentEffect?.getPipelineContext() as WebGPUPipelineContext
-      if (pipeline?.shaderProcessingContext instanceof TranslatedMaterial)
+      if (pipeline?.uniformBuffer && pipeline.shaderProcessingContext.availableBuffers.LeftOver)
         this.uniforms.bind(pipeline, buffer instanceof DrawRange ? buffer.offset : 0)
     }
     super.bindUniformBufferBase(...args)

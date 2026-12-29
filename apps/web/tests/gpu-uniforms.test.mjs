@@ -3,14 +3,29 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
-if (process.argv.includes('--gpu'))
-  test('changing draws retain their own uniforms across alignment, reuse and early submissions', async () => {
-    const frames = await withGPU(async () => {
-      const { engine, fragment } = window.fixture
+if (process.argv.includes('--gpu')) for (const native of [false, true])
+  test((native ? 'WGSL' : 'Procedural') + ' draws retain their uniforms across alignment, reuse and early submissions', async () => {
+    const frames = await withGPU(async native => {
+      const { engine, fragment, ShaderLanguage } = window.fixture
+      const shader = native ? {
+        shaderLanguage: ShaderLanguage.WGSL,
+        vertexShader: `
+          attribute position: vec2f;
+          @vertex
+          fn main(input: VertexInputs) -> FragmentInputs {
+            vertexOutputs.position = vec4f(vertexInputs.position, 0., 1.);
+          }`,
+      } : {}
       const width = 193
       const small = await fragment({
-        width, uniforms: ['payload'], outputs: ['rgba32float'],
-        source: `
+        ...shader, width, uniforms: ['payload'], outputs: ['rgba32float'],
+        source: native ? `
+          uniform payload: vec4f;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            if (floor(fragmentInputs.position.x) != uniforms.payload.x) { discard; }
+            fragmentOutputs.color = uniforms.payload;
+          }` : `
           precision highp float;
           uniform vec4 payload;
           void main() {
@@ -19,8 +34,14 @@ if (process.argv.includes('--gpu'))
           }`,
       })
       const large = await fragment({
-        width, uniforms: ['fields'], outputs: ['rgba32float'],
-        source: `
+        ...shader, width, uniforms: ['fields'], outputs: ['rgba32float'],
+        source: native ? `
+          uniform fields: array<vec4f, 40>;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            if (floor(fragmentInputs.position.x) != uniforms.fields[0].x) { discard; }
+            fragmentOutputs.color = vec4f(uniforms.fields[0].xy, uniforms.fields[39].zw);
+          }` : `
           precision highp float;
           uniform vec4 fields[40];
           void main() {
@@ -84,7 +105,7 @@ if (process.argv.includes('--gpu'))
         large.dispose()
       }
       return frames
-    })
+    }, native)
     console.log(frames)
     assert.ok(frames[0].creates > 0 && frames[0].creates < 16)
     for (const [i, frame] of frames.entries()) {
