@@ -47,7 +47,7 @@ async function depthAttachment(device, source) {
   return texture
 }
 
-function surfaces({ RawTexture, RawCubeTexture, scene, Constants }) {
+export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }) {
   const pixels = (width, height, f, byte = false) => {
     const data = []
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.push(...f(x, y))
@@ -78,7 +78,7 @@ function surfaces({ RawTexture, RawCubeTexture, scene, Constants }) {
   }
 }
 
-function camera({ Matrix }, web, frame, mode) {
+export function camera({ Matrix }, web, frame, mode) {
   const { x, y, dx, dy } = pathGrid(frame)
   const history = x => Matrix.FromValues(0,0,0,0, 0,0,0,0, 0,0,0,0, x,0,0,15)
   const observer = Matrix.FromValues(1,0,0,0, 0,0,-1,0, 0,1,0,0, 2,15,1,1)
@@ -138,7 +138,7 @@ async function oracle({ fragment }, maps) {
   }
 }
 
-async function native({ device, read }, maps) {
+export async function native({ device, read }, maps) {
   const view = name => lightView(maps[name].getInternalTexture())
   const module = device.createShaderModule({ label: 'Trace fixture', code: shader })
   const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error')
