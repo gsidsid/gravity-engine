@@ -1,4 +1,4 @@
-name: Capital kerbchaserd29 study
+name: Capital kerbsluiced29 study
 on:
   workflow_dispatch:
 permissions:
@@ -55,52 +55,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: salesFit
+      - name: zincLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 | tee salesFit.txt
-      - name: contactRib
+          PLATES=1 THEMES=$name node tools/capital/dispatch/zincLight.mjs 2>&1 | tee zincLight.txt
+      - name: zincFaces
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: rainShadow
+          SHEET=1 THEMES=$name node tools/capital/dispatch/zincFaces.mjs 2>&1 | tee zincFaces.txt
+      - name: passFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee rainShadow.txt
-      - name: Clearcoat
+          PLATES=1 INDIRECT=1 THEMES=$name node tools/capital/dispatch/passFit.mjs 2>&1 | tee passFit.txt
+      - name: rinseClear
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee spectrum.txt
-      - name: Lacquer
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/clearShell.mjs 2>&1 | tee lacquer.txt
-      - name: Street
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/streetShell.mjs 2>&1 | tee street.txt
-      - name: roadColours
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/evenPaint.mjs seatplan/live.json 2>&1 | tee roadColours.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/rinseClear.mjs seatplan/live.json 2>&1 | tee rinseClear.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbchaserd29-${{ matrix.mission }}
+          name: kerbsluiced29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
