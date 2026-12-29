@@ -6,9 +6,9 @@ import { roll, press } from '../motor/pressingDie'
 import { mix } from '../motor/die'
 import { cast, chalk, flint, orbit, silver, teal } from './marqueShell'
 
-const lining=metal.cord(0x354647), piping=metal.cord(0x88978e)
+const lining=metal.cord(0x393532), piping=metal.cord(0xb3a48b)
 const saddle=metal.cord(0x694c39), pull=metal.cord(0x996740)
-const slate=metal.cord(0x223638), wool=metal.cord(0x3e6865)
+const slate=metal.cord(0x222428), wool=metal.cord(0x384443)
 
 // Tuck the coloured neck pad into the same cover as the headrest.
 // This keeps the chrome posts and the crown visible through the open
@@ -35,20 +35,24 @@ function neck(b:Car,x:number,z:number,cloth:typeof lining){
   }
   const joint=fine?3:1
   press(b,slate,rows.slice(0,joint+1),1)
-  press(b,cloth,rows.slice(joint),1)
+  if(fine){
+    const seam=rows[joint].map((p,j)=>mix(p,rows[joint+1][j],.144))
+    seam[seam.length-1]=seam[0]
+    press(b,piping,[rows[joint],seam],1)
+    press(b,cloth,[seam,...rows.slice(joint+1)],1)
+  }else press(b,cloth,rows.slice(joint),1)
   t.face(rows[0].slice(0,-1),slate,[0,0,-1])
   t.face(rows[rows.length-1].slice(0,-1),cloth,[0,0,1])
 }
 
-// The open door glass is the only sight line into the physical cabin.
-// Sections run up the chair. Wrap the cloth over the bolster and around
-// the back in one piece, keeping a separate insert between the two seams.
+// The optical surface and the rolled-down door share a shoulder height,
+// flared centre, hard shell and lap of contrasting hide.
 function seat(b:Car,s:number,front:boolean){
   const {t,fine}=b
   const x=s*.337,z=front?.111:-.844
   const at=(u:number,v:number,d:number):V=>[x+u,v,z+d]
-  const lower=front?(s<0?wool:saddle):slate
-  const cloth=front?lower:lining
+  const lower=b.theme==='ice'?metal.cord(0x384958):b.theme==='badlands'?metal.cord(0x574c40):wool
+  const cloth=b.theme==='ice'?metal.cord(0x616666):b.theme==='badlands'?metal.cord(0x87482a):saddle
   // Door metal covers the runners. The opposite window only exposes
   // the tops of the rear pair, so carry the bolster contour down to a
   // single stamped tub and keep the neck and post stations identical.
@@ -80,14 +84,15 @@ function seat(b:Car,s:number,front:boolean){
     rows.push([...left,at(0,y,d+h+.008),...right,at(w*.916,y,d-h*.693),
       at(w*.72,y,d-h),at(0,y,d-h-.006),at(-w*.72,y,d-h),at(-w*.916,y,d-h*.693),left[0]])
   }
-  press(b,lining,rows,-1,0,4)
+  press(b,cloth,rows,-1,0,4)
   // Inset piping is sewn into the face, sharing its cut instead of two
   // strings of capped tubes with a crease at each intermediate rib.
   const seams=rows.map(r=>[r[4],mix(r[4],r[5],.323),r[5],r[6],r[7],mix(r[8],r[7],.323),r[8]])
   press(b,piping,seams,-1,0,1)
   press(b,lower,seams,-1,1,5)
   press(b,piping,seams,-1,5,6)
-  press(b,lining,rows,-1,8)
+  press(b,cloth,rows,-1,8,12)
+  press(b,slate,rows,-1,12)
   // The roll and the two forward wings make a concave cap. Close it
   // in strips at the seam rather than triangulating across the valleys.
   for(const i of [0,rows.length-1]){
@@ -119,16 +124,46 @@ function seat(b:Car,s:number,front:boolean){
   t.box(lining,lock,[.051,.071,.066])
   t.box(pull,at(-.241*s,.87,-.013),[.041,.012,.027])
 
-  // The belt remains stowed against its own B post. A roller returns it
-  // below the hinge. No belt spans the empty seat or the open window.
-  const lug:V=[s*.693,1.417,-.207],low:V=[s*.613,.748,-.155]
-  t.beam(slate,[s*.758,1.421,-.211],lug,.069,.057,.007)
-  t.beam(steel,lug,[s*.692,1.39,-.198],.018,.061)
-  t.beam(slate,lug,low,.012,.048)
-  t.beam(slate,low,[s*.563,.611,-.179],.067,.052)
-  const tang=mix(lug,low,.46)
-  t.box(steel,tang,[.022,.019,.056])
-  t.box(lining,tang,[.03,.029,.045])
+}
+
+// The upper swivel is tied to the B or C post by a pressed ear.
+// Travel is clear of the door release, the headrest and the seatback.
+// The web sits in its unloaded position on the inside of the jamb.
+function belt(b:Car,s:number,front:boolean){
+  const {t,fine}=b
+  const y=.769,h=front?.626:.581,low=front?-.074:-1.265,hi=front?-.128:-1.093
+  const pt=(u:number,d=0,w=0):V=>[s*(.612+.026*u*h+d),y+u*h,low+(hi-low)*u+w]
+  const ear:V=front?[s*.757,1.403,-.211]:[s*.692,1.358,-1.141]
+  t.beam(lining,ear,pt(1,-.009,-.015),.051,.052)
+  t.beam(cast,pt(0,-.012),[s*.823,y+.006,low-.022],.052,.054)
+  if(fine){
+    // Captive shoulder pin, rounded lower roller and a stainless
+    // return. Locate both ends of the roller on the folded cheek.
+    t.loft(flint,[
+      [-.014,.026,.045,.009],[-.009,.034,.053,.013],
+      [.009,.034,.053,.013],[.014,.026,.045,.009],
+    ],pt(1,0,-.018))
+    t.beam(lining,pt(.968,-.003,-.037),pt(.968,-.003,.033),.026,.027)
+    t.pipe(silver,pt(.964,-.004,-.031),pt(.964,-.004,.03),.008,7)
+  }else t.box(flint,pt(1,0,-.018),[.024,.068,.109])
+  const sides:V[][]=[]
+  for(const k of [0,1]){
+    // All strips share the fold. The release catch at half height
+    // remains a separate plate with a real return to its tongue.
+    sides.push([pt(k,-.003,-.0235),pt(k,-.003,-.018),pt(k,-.003,.018),
+      pt(k,-.003,.0235),pt(k,.003,.0235),pt(k,.003,.018),
+      pt(k,.003,-.018),pt(k,.003,-.0235),pt(k,-.003,-.0235)])
+  }
+  press(b,slate,sides,-s,0,1)
+  press(b,lining,sides,-s,1,2)
+  press(b,slate,sides,-s,2,5)
+  press(b,lining,sides,-s,5,6)
+  press(b,slate,sides,-s,6)
+  if(!fine)return
+  t.pipe(steel,pt(1,-.017,-.043),pt(1,.017,-.043),.011,8)
+  t.box(iron,pt(.516,0,.006),[.017,.064,.067])
+  t.box(lining,pt(.517,0,-.001),[.02,.041,.046])
+  t.box(silver,pt(.517,0,.051),[.008,.028,.038])
 }
 
 // Physical steering rim with a gently flattened lower chord. The two
@@ -170,12 +205,13 @@ function wheel(b:Car){
   t.box(orbit,[-.337,1.029,.617],[.33,.104,.026])
   if(!fine)return
   t.beam(silver,at(-.032,0,-.039),at(.032,0,-.039),.006,.007)
-  for(let j=0;j<17;j++){
-    const u=(j-8)/8,r=.009+.012*(j%4===0?1:0)
+  for(let j=0;j<9;j++){
+    const u=(j-4)/4,r=.009+.012*(j%2===0?1:0)
     const y=1.065-.021*u*u
-    t.beam(j===14?pull:piping,[-.337+.138*u,y,.604],[-.337+.135*u,y-r,.603],.004,.006)
+    t.beam(j===7?pull:piping,[-.337+.138*u,y,.604],[-.337+.135*u,y-r,.603],.004,.006)
   }
   t.beam(chalk,[-.337,1.009,.604],[-.298,1.047,.602],.004,.006)
+  if(b.theme!=='alpine')return
   for(const q of [-1,1]){
     t.beam(steel,[-.337+.061*q,.819,.734],[-.337+.058*q,.698,.687],.016,.019)
     t.box(seal,[-.337+.058*q,.699,.681],[.072,.044,.031])
@@ -184,9 +220,14 @@ function wheel(b:Car){
 
 export function openTrim(b:Car){
   const {t,fine}=b
+  t.box(lining,[0,.926,-1.49],[1.38,.032,.722])
+  if(fine)t.box(silver,[0,.941,-1.766],[.186,.008,.041])
   for(const s of sides){
+    t.beam(slate,[s*.648,.921,-1.422],[s*.85,.878,-1.514],.037,.124)
     seat(b,s,true)
     seat(b,s,false)
+    belt(b,s,true)
+    belt(b,s,false)
   }
   t.box(lining,[0,.737,.853],[.934,.287,.282])
   roll(b,slate,[[.678,.595,.071,.04,0,.923],[.74,.716,.109,.079,0,.911],
@@ -209,10 +250,10 @@ export function openTrim(b:Car){
     for(let j=-1;j<=1;j++){
       t.beam(iron,[s*.608,1.008,.855+.022*j],[s*.417,1.008,.855+.022*j],.007,.014)
     }
-    t.pipe(fibre,[s*.683,.766,.572],[s*.664,.765,.57],.066,10)
-    for(let j=-2;j<=2;j++){
-      const y=.765+.014*j
-      t.beam(steel,[s*.664,y,.523],[s*.664,y,.616],.004,.006)
+    // The winding sash exposes the near side of the opposite door.
+    if(s>0&&b.theme==='alpine'){
+      t.pipe(fibre,[s*.683,.766,.572],[s*.664,.765,.57],.066,8)
+      for(const y of [.741,.765,.789])t.beam(steel,[s*.664,y,.523],[s*.664,y,.616],.004,.006)
     }
   }
 }
