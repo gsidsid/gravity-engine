@@ -105,7 +105,8 @@ function moulding(a:Gallery,m:Coating,q:Display,bottom:number,top:number,r:numbe
 
 function atelierStage(a:Gallery,q:Display){
   const {box,mid,fine,field,trim,task}=a,{x,y,z,u,v}=q
-  const radius=q.id===11?1.209:.424
+  const lead=q===a.cars[0]
+  const radius=lead?1.209:.424
   a.g.heatedFloor(()=>{
     moulding(a,field,q,.026,y-.019,radius,.112)
     moulding(a,a.lining,q,y-.025,y,radius,0)
@@ -124,7 +125,7 @@ function atelierStage(a:Gallery,q:Display){
     box(j%2?a.lining:a.wall,m,h,n,w-.135,.466,d-.136,.052)
     if(j!==1&&j!==count-2)continue
     box(field,m,h-.219,n,w-.276,.151,d-.265,.033)
-    if(q.id===11)box(task,m,h-.282,n,w-.422,.073,d-.414,.021)
+    if(lead)box(task,m,h-.282,n,w-.422,.073,d-.414,.021)
     else{
       box(steel,m,h-.282,n,w-.422,.073,d-.414,.021)
       diffuser(a,m,h-.322,n,w-.422,d-.414,!sideways)
@@ -136,7 +137,7 @@ function atelierStage(a:Gallery,q:Display){
       box(steel,c,h-.299,t,sideways?.043:w-.452,.059,sideways?d-.485:.046)
     }
   }
-  if(q.id===11){
+  if(lead){
     a.lamp(x-.552,3.093,z+.981,2.74)
     a.lamp(x+1.153,3.19,z-1.608,1.889)
   }

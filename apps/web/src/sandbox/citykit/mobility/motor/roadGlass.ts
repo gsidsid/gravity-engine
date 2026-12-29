@@ -1,5 +1,6 @@
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
+import { coupeRails } from '../workshop/coupePlan.ts'
 import { d2Rails } from '../workshop/d2Plan.ts'
 import { micaRails } from '../workshop/micaPlan.ts'
 import { micaLoad } from '../workshop/micaCargo.ts'
@@ -42,7 +43,7 @@ const stations:Rail[][]=[
     [-.111,.928,.839, -.173,1.653,.762],
     [.998,.94991,.83668, .721,1.641,.746],
     [1.307,.968,.839, .903,1.606,.702],
-  ], consulRails, micaRails, d2Rails, h82Rails,
+  ], consulRails, micaRails, d2Rails, h82Rails, coupeRails,
 ]
 const vector=(...values:number[])=>'vec'+values.length+'('+values.map(x=>x.toFixed(6)).join(',')+')'
 const plans=stations.map((rails,i)=>{
@@ -60,7 +61,7 @@ const sidelights=stations.map((rails,i)=>{
   const panels:string[]=[]
   const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
   const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
-  for(let j=i===0||i===3||i===4?2:1;j<rails.length;j++){
+  for(let j=i===0||i===3||i===4||i===7?2:1;j<rails.length;j++){
     const a=rails[j-1],b=rails[j]
     const slope=(b[3]-b[0])/(b[4]-b[1])
     const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
@@ -126,12 +127,13 @@ const aperture = String.raw`
           #if defined(PORT_FACE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
             // Fitted Y is unoccupied on negative-lot road glass.
             // Do not decode dimensions from an atlas or an apron vehicle.
-            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<16.5)
+            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<17.5)
               cabinID=int(floor(fitted.y+.5));
           #endif
           // The rescue truck has a sealed rear bulkhead immediately
           // behind the second seat row and a removable pump skid.
           bool rescue=cabinID==15;
+          bool sumi=cabinID==17;
           bool hauler=cabinID==16;
           bool enclosed=vDiffuseUV.y< -11.03125||rescue||hauler;
           bool pickup=enclosed&&job==4;
@@ -191,6 +193,7 @@ const aperture = String.raw`
           if(rescue){drive=vec4(-.438,.756,1.339,1.278);floorY=.711;}
           if(mica){drive=vec4(-.344,.178,1.036,.832);floorY=.584;}
           if(saloon){drive=vec4(-.413,.442,.991,.886);floorY=.484;}
+          if(sumi){drive=vec4(-.336,.183,.856,.621);floorY=.55;}
           if(single||job>=6)floorY=sash.x-.071;
           vec4 screenY=vec4(0.),screenX=vec4(0.);
           if(cabinID!=0){${plans}}
@@ -252,6 +255,7 @@ const aperture = String.raw`
           vec3 stripTint=coach?vec3(.963,.873,.664):job==0?vec3(.815,.59,.356):
               job==5?vec3(.456,.799,.841):vec3(.721,.76,.804);
           if(cabinID==10)stripTint=vec3(.901,.692,.514);
+          if(sumi)stripTint=vec3(.614,.839,.827);
           if(cabinID==11)stripTint=vec3(.519,.764,.741);
           if(cabinID==12)stripTint=vec3(.811,.667,.468);
           if(soji)stripTint=lotCode>=42.?vec3(.954,.781,.573):
@@ -403,6 +407,7 @@ const chairs = String.raw`
           if(rescue){seatBottom=1.021;seatTop=1.693;}
           if(mica){seatBottom=.728;seatTop=1.237;}
           if(saloon){seatBottom=.698;seatTop=1.203;}
+          if(sumi){seatBottom=.661;seatTop=1.009;}
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
@@ -415,6 +420,7 @@ const chairs = String.raw`
           if(rescue)leather=vec3(.172,.165,.14);
           if(mica)leather=vec3(.121,.178,.184);
           if(saloon)leather=vec3(.299,.151,.093);
+          if(sumi)leather=vec3(.097,.142,.162);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
@@ -521,6 +527,17 @@ const chairs = String.raw`
                   upholstery*=.86+.14*step(.094,r.y);
                   upholstery+=.044*seam;
                   if(second&&r.z<-.06)upholstery+=vec3(.337,.191,.052)*(1.-smoothstep(-aa,aa,loop));
+                }else if(sumi){
+                  // Shallow grip ribs in the woven squab, leather edge
+                  // guards and paired belt guides on the front buckets.
+                  float mesh=1.-smoothstep(.003,.009+aa,abs(fract((r.y+abs(r.x)*.294)*31.)-.5)/31.);
+                  upholstery+=vec3(.137,.199,.202)*stitch+.042*mesh*(1.-bolster);
+                  if(!second&&r.z>.04){
+                    vec2 slot=abs(vec2(abs(r.x)-.082,r.y-size.y+.066))-vec2(.035,.013);
+                    float edgeD=max(slot.x,slot.y);
+                    upholstery=mix(upholstery,vec3(.023,.028,.03),1.-smoothstep(-aa,aa,edgeD));
+                    upholstery+=.146*(1.-smoothstep(.002,.005+aa,abs(edgeD-.003)));
+                  }
                 }else if(cabinID==10){
                   float piping=1.-smoothstep(.002,.009+aa,abs(seamX-.016));
                   upholstery+=vec3(.128,.112,.093)*piping;

@@ -1,5 +1,6 @@
 import type { Works } from '../../../port/kit'
 import { h82Ink } from './h82Plan.ts'
+import { coupeInk } from './coupePlan.ts'
 import { d2Ink } from './d2Plan.ts'
 import { micaInk } from './micaPlan.ts'
 import { consulInk, consulLine } from './consulPlan.ts'
@@ -15,6 +16,7 @@ export const pigments: Readonly<Record<number, readonly number[]>> = {
   14: [micaInk, 0x485e67, 0x7d5345, 0x51635a, 0x414850], // SEN Mica
   15: [d2Ink, 0x864a37, 0x556556, 0x626d74, 0xb88b45], // HARROW D2
   16: [h82Ink, 0xa86842, 0x485661, 0x9a9383, 0x5e5954], // HARROW H82
+  17: [coupeInk, 0x386665, 0x806856, 0xaeaea0, 0x433b4c], // SEN Sumi
 }
 
 // Secondary coach line is satin nickel for private hire and tinted
@@ -25,7 +27,7 @@ const transfer=[consulLine,0xb09073,0x48423e,0xdeb570,0xc1ced7]
 // bits so the 16-wide parking register does not repeat a single colour.
 // The display car's zero bypasses the vertex multiply altogether.
 export function roadDye(id:number, number:number, showroom=false){
-  if(id<10||id>16||showroom)return 0
+  if(id<10||id>17||showroom)return 0
   let h=Math.imul(number ^ (id*0x52e33),0x85ebca6b)
   h=Math.imul(h^(h>>>16),0xc2b2ae35)
   const run=((h^(h>>>13))>>>0)%7

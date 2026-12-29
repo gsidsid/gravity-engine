@@ -7,6 +7,7 @@ import { steerLock } from '../../../motorpool/chassis'
 import { axles, rolling, spec } from '../../../urban/fleet/schedule'
 import { campAxles, campRolling, campSpec } from '../../../urban/fleet/bodyworkCampFrame'
 import { contactFragment } from './contactShader'
+import { coupeHalf } from '../workshop/coupePlan'
 
 const chassis = [...spec, ...campSpec]
 const wheels = [...rolling, ...campRolling]
@@ -97,11 +98,11 @@ export function rollingContact(root: TransformNode, name: string) {
     mesh.setIndices(indices)
   }
 
-  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number) {
+  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number, drawID?: number) {
     if (range >= 226 ** 2) return
     if (count === capacity) grow()
     const frame = chassis[model], track = wheels[model], axle = centers[model]
-    const a = frame[1] * .5, b = frame[0] * .5
+    const a = frame[1] * .5, b = drawID===17 ? coupeHalf : frame[0] * .5
     let i = count * 12, j = count * 16
     count++
     for (let corner = 0; corner < 4; corner++) {

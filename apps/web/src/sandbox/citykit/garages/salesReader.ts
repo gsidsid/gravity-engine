@@ -8,6 +8,7 @@ import { iron, nickel, seal, steel, sides } from './yard'
 const roles:Record<number,string>={
   1:'SWEEPER',4:'ESTATE',6:'DELIVERY',8:'SHUTTLE',9:'PICKUP',
   10:'COUPE',11:'CITY',12:'TRAIL',13:'SALOON',14:'ELECTRIC',15:'RESCUE',
+  17:'SPORT',
 }
 const book=metal.cord(0x573630),glaze=metal.enamel(0x192927)
 const chalk=metal.ceramic(0xdadfce),graphite=metal.carbon(0x363d3b)
