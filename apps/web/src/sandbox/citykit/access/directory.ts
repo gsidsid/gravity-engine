@@ -76,7 +76,7 @@ export function servicesAt(city:Capital,w:Ward,theme:PortTheme,seats:readonly Se
     // moving vehicles. Use the same approved site and poses as parking.
     const site=salesPlan(city).get(i)
     if(site){
-      const plan=salesLayout(site.family)
+      const plan=salesLayout(site.family,site.variant)
       const exhibits=plan.cars.map((q,j)=>({
         slot:q.id,model:q.model,at:site.displays[j],
         front:[q.s*front[2]+q.c*front[0],0,q.c*front[2]-q.s*front[0]] as V,

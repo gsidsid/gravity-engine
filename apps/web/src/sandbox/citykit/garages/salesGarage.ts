@@ -98,8 +98,8 @@ function envelope(a:Gallery){
   if(ice)box(steel,mainDoor,3.363,v-1.713,2.665,.623,.443,.054)
 }
 
-function salesHall(b:Yard){
-  const a=gallery(b)
+function salesHall(b:Yard,edition:number){
+  const a=gallery(b,edition)
   // Return the flashing from the door drive to the face of the jambs.
   // Only the sill below this opening belongs to the covered entrance.
   const {v,gate:{x,half}}=a
@@ -120,10 +120,10 @@ function salesHall(b:Yard){
   })
 }
 
-export function salesGarage(g:Works,theme:PortTheme,family:number,detail:number){
+export function salesGarage(g:Works,theme:PortTheme,family:number,detail:number,edition=2){
   const b=yard(g,theme,family,detail)
   roads(b)
   frame(b)
-  threshold(b,salesHall)
+  threshold(b,yard=>salesHall(yard,edition))
   crown(b)
 }
