@@ -25,6 +25,45 @@ void roofBounce(vec2 at,float beam,float glass,float farView,inout vec3 radiance
   vec3 link=.19*paint+vec3(.013+.103*glass);
   radiance=pack(unpack(radiance)+readingLight(at)*link*beam*farView);
 }
+// Real roof plates and fitted silhouettes sample the same plan, relief,
+// climate and sky exposure. A distant roof must not acquire a second
+// permanent coat of dust or snow when the detailed building retires.
+void roofFinish(vec4 top,vec4 form,vec2 at,float y,float pixels,float tier,bool survey,inout vec3 radiance){
+  float delta=dot(form.xy,vec2(6528.,25.5))-y;
+  // Never project the upper storey onto an open or sheltered floor.
+  float exposed=(1.-smoothstep(1.5,5.8,abs(delta)))*smoothstep(.35,1.4,y);
+  float valid=survey?1.:exposed;
+  float shelter=valid*min(1.,2.*form.b);
+  float edge=clamp(shelter*1.32+.28*max(0.,delta)*exposed,0.,1.);
+  if(survey){
+    lumenBase.rgb=top.rgb;
+    lumenBase.a=mix(.68,.245,form.a);
+    lumenMeta.r=mix(.08,.61,form.a);
+  }else if(tier<.5){
+    float material=valid*(.53+.32*form.a);
+    lumenBase.rgb=mix(lumenBase.rgb,top.rgb,material);
+    lumenBase.a=mix(lumenBase.a,.245,valid*form.a);
+    lumenMeta.r=mix(lumenMeta.r,.61,valid*form.a);
+  }
+  float slope=1.-smoothstep(.6,2.9,pixels);
+  float patina=0.;
+  if(slope>0.){
+    float grit=siteNoise(at*.137+siteP.y*.032);
+    float weather=siteNoise(at*vec2(.034,.066)+grit*.26);
+    float residue=smoothstep(.38,.83,.47*grit+.39*weather+.27*edge);
+    float ice=portClimate==1.?1.:0., sand=portClimate==2.?1.:0.;
+    vec3 deposit=mix(vec3(.259,.276,.248),vec3(.63,.454,.315),sand);
+    deposit=mix(deposit,vec3(.709,.794,.827),ice);
+    float fade=valid*slope*(.094+.17*sand+.13*ice);
+    lumenBase.rgb=mix(lumenBase.rgb,deposit,fade*residue*(1.-form.a));
+    lumenBase.a=clamp(lumenBase.a+fade*(residue-.48)*.49,.055,.98);
+    patina=slope*(.114*(weather-.53)+.077*(grit-.5));
+  }
+  lumenBase.rgb*=1.+patina-.095*edge;
+  lumenMeta.b*=1.-.49*edge;
+  float glazed=tier<.5?smoothstep(.65,.99,form.a):0.;
+  roofBounce(at,top.a*valid,glazed,tier<.5?1.:.74,radiance);
+}
 // Babylon declares the view direction and its fragment output in main.
 void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   #ifndef CITY_SHAPES
@@ -108,35 +147,8 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   if(fitted.y< -1.9 && fitted.y> -4.26 && fitted.z>=64.){
     float tier=floor(-fitted.y)-2.;
     vec4 form=textureGrad(cityRoofs,deck+vec2(0.,.75),ddx*keep,ddy*keep);
-    float delta=dot(form.xy,vec2(6528.,25.5))-componentP.y;
-    // Under a suspended walkway or an open corner, never project the
-    // silhouette from a higher storey onto the sheltered floor.
-    float valid=(1.-smoothstep(1.5,5.8,abs(delta)))*smoothstep(.35,1.4,componentP.y);
-    float shelter=valid*min(1.,2.*form.b);
-    float slope=1.-smoothstep(.6,2.9,pixels);
-    float grit=siteNoise(at*.137+siteP.y*.032);
-    float weather=siteNoise(at*vec2(.034,.066)+grit*.26);
-    float edge=clamp(shelter*1.32+.28*max(0.,delta)*valid,0.,1.);
-    float residue=smoothstep(.38,.83,.47*grit+.39*weather+.27*edge);
-    float ice=portClimate==1.?1.:0., sand=portClimate==2.?1.:0.;
-    vec3 deposit=mix(vec3(.259,.276,.248),vec3(.63,.454,.315),sand);
-    deposit=mix(deposit,vec3(.709,.794,.827),ice);
-    // At approach distance retain the real skylights, extractors and
-    // planted beds from the more detailed drawing under the same weather.
     vec4 top=textureGrad(cityRoofs,deck,ddx*keep,ddy*keep);
-    if(tier<.5){
-      float material=valid*(.53+.32*form.a);
-      lumenBase.rgb=mix(lumenBase.rgb,top.rgb,material);
-      lumenBase.a=mix(lumenBase.a,.245,valid*form.a);
-      lumenMeta.r=mix(lumenMeta.r,.61,valid*form.a);
-    }
-    float fade=valid*slope*(.094+.17*sand+.13*ice);
-    vec3 pigment=mix(lumenBase.rgb,deposit,fade*residue*(1.-form.a));
-    lumenBase.rgb=pigment*(1.+slope*(.114*(weather-.53)+.077*(grit-.5))-.095*edge);
-    lumenBase.a=clamp(lumenBase.a+fade*(residue-.48)*.49,.055,.98);
-    lumenMeta.b*=1.-.49*edge;
-    float glazed=tier<.5?smoothstep(.65,.99,form.a):0.;
-    roofBounce(at,top.a*valid,glazed,tier<.5?1.:.74,radiance);
+    roofFinish(top,form,at,componentP.y,pixels,tier,false,radiance);
   }else
   #endif
   if(uv.y< -35.9&&uv.y> -36.1&&uv.x<-.5){
@@ -174,23 +186,7 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   }else if(uv.y< -31.99&&uv.y> -33.01&&uv.x<-.5){
     vec4 top=textureGrad(cityRoofs,st,ds,dt);
     vec4 form=textureGrad(cityRoofs,st+vec2(0.,.75),ds,dt);
-    float lightWell=1.-form.b*.376;
-    float glass=smoothstep(.65,.99,form.a);
-    // Worn roofing, heat plumes and wind exposure vary over the block,
-    // even when two frontages specify matching structures and materials.
-    float exposure=siteNoise(at*vec2(.00082,.00133));
-    float local=siteNoise(at*vec2(.0041,.0073));
-    float wind=siteNoise(vec2(dot(at,vec2(.014,.008)),dot(at,vec2(-.0016,.0029))));
-    vec3 skin=top.rgb*(.77+.22*exposure+.13*local);
-    float loose=smoothstep(.31,.79,.39*exposure+.41*local+.2*wind);
-    if(portClimate==1.)skin=mix(skin,vec3(.784,.835,.873),.7*loose*lightWell*(1.-glass));
-    else if(portClimate==2.)skin=mix(skin,vec3(.682,.486,.336),.42*loose);
-    else skin=mix(skin,vec3(.415,.476,.433),.11*loose);
-    lumenBase.rgb=mix(skin,lumenBase.rgb,.15);
-    lumenBase.a=mix(mix(.59,.88,loose),.20,form.a);
-    lumenMeta.r=mix(.08,.62,form.a);
-    lumenMeta.b*=lightWell;
-    roofBounce(at,top.a,glass,1.,radiance);
+    roofFinish(top,form,at,componentP.y,broad,0.,true,radiance);
   }
 }
 #endif
