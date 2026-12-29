@@ -70,7 +70,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   const bind = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: framing } }] })
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout] })
   const location = { profilePane: 1, pane: 1, paneRise: 2, paneFace: 0, paneDirection: 1, paneAcross: 1, paneUp: 2 }
-  function module(stage, compact, source) {
+  async function module(stage, compact, source) {
     const body = source.replace(/attribute (vec\d) (\w+);/g,
       (_, type, name) => 'layout(location=' + location[name] + ') in ' + type + ' ' + name + ';')
       .replace(/flat varying (vec\d) ([\w, ]+);/g, (_, type, names) =>
@@ -78,7 +78,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
           (stage === 'vertex' ? 'out' : 'in') + ' ' + type + ' ' + name + ';').join('\n'))
     const text = '#version 450\n#define PANES\n#define THIN_INSTANCES\n' +
       (compact ? '#define PROFILE_PANES\n' : '') + body
-    return device.createShaderModule({ code: compile(engine, text, stage), label: 'Terminal ' + stage })
+    return device.createShaderModule({ code: await compile(engine, text, stage), label: 'Terminal ' + stage })
   }
   const layoutOf = (shaderLocation, size) => ({ arrayStride: 4 * size, attributes: [
     { shaderLocation, format: 'float32x' + size, offset: 0 },
@@ -88,7 +88,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   const resolved = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
   const staging = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
   async function setup(compact, deferred = false) {
-    const vertex = module('vertex', compact, paneInputs + `
+    const vertex = await module('vertex', compact, paneInputs + `
       layout(location=0) in vec3 position;
       layout(location=3) in vec4 world0;
       layout(location=4) in vec4 world1;
@@ -101,7 +101,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
         gl_Position=vec4(p.x*framing.x,(p.y-framing.y)*framing.z,.5+.5*p.z*framing.x,1.);
         ${paneVertex}
       }`)
-    const fragment = module('fragment', compact, paneFragment + (deferred ? surfaceOutputs + `
+    const fragment = await module('fragment', compact, paneFragment + (deferred ? surfaceOutputs + `
       layout(location=0) out vec4 glow;
       void main(){
         vec3 n=normalize(vec3(.17,.26,.84)+.4*paneAcross+.2*paneUp);

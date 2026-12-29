@@ -192,8 +192,8 @@ layout(location=7) flat in vec4 v_name;
 layout(location=8) flat in vec4 v_c;
 layout(location=0) out vec4 o;
 `
-  const program = fs => {
-    const code = compile(engine, '#version 450\n' + fs, 'fragment')
+  const program = async fs => {
+    const code = await compile(engine, '#version 450\n' + fs, 'fragment')
     return device.createRenderPipelineAsync({
       layout,
       vertex: { module: vertex, buffers: [{ arrayStride: 16, attributes: [

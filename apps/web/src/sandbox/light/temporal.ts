@@ -41,7 +41,9 @@ export class Temporal {
   private readonly nearest: GPUSampler
   private readonly linear: GPUSampler
   private readonly layout: GPUBindGroupLayout
-  private readonly program: GPUComputePipeline
+  private program?: GPUComputePipeline
+  private failure?: Error
+  readonly prepared: Promise<void>
   private readonly slots: DispatchSlots<Bindings>
 
   constructor(engine: WebGPUEngine) {
@@ -66,11 +68,18 @@ export class Temporal {
       { binding: 9, visibility, storageTexture: { format: 'rgba16float' } },
     ] })
     const label = 'Light • temporal resolve'
-    const module = device.createShaderModule({ label, code: compile(engine, resolveCompute(), 'compute') })
-    this.program = device.createComputePipeline({
-      label, compute: { module },
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
-    })
+    this.prepared = compile(engine, resolveCompute(), 'compute')
+      .then(code => device.createComputePipelineAsync({
+        label, compute: { module: device.createShaderModule({ label, code }) },
+        layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
+      }))
+      .then(program => { this.program = program })
+    void this.prepared.catch(error => { this.failure = new Error(label + ': ' + String(error)) })
+  }
+
+  ready() {
+    if (this.failure) throw this.failure
+    return !!this.program
   }
 
   private bind(slot: DispatchSlot<Bindings>, f: Frame) {
@@ -124,7 +133,7 @@ export class Temporal {
     engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, (bodyOffset + f.bodies * 16) * 4)
     engine._endCurrentRenderPass()
     const pass = engine._renderEncoder.beginComputePass({ label: 'Light • temporal resolve' })
-    pass.setPipeline(this.program)
+    pass.setPipeline(this.program!)
     pass.setBindGroup(0, group)
     for (let i = 0; i < times; ++i) pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 8))
     pass.end()
