@@ -1,4 +1,5 @@
 import type { Site } from '../../urban/fronts/site'
+import { programme } from './skylinePrint'
 import { X, Z, type V } from '../../vessel/geometry'
 import { brass, hands, iron, steel } from './supportsKit'
 import { black, boot, carmine, copper, enamel, eye, flex, grey, ice,
@@ -70,7 +71,9 @@ export function marquee(b:Site) {
   for(const k of hands) {
     box(finish,x+k*.128,y,z,.04,d-.104,w-.129)
     const n:V=[k,0,0]
-    if(!tall){
+    if(b.id===4&&k<0){
+      programme(b,x,y,z)
+    }else if(!tall){
       const accent=b.id===4?ice:b.dry?rose:colour
       print(b,false,s,[x+k*.171,y+.027,z],n,w-.461,d-.381,'signature',cap,accent)
     }else{

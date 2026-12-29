@@ -1,4 +1,5 @@
 import type { PortTheme } from '../../berths/reserve'
+import { bearing } from './skylinePrint'
 import type { Drawing } from '../../urban/estates/drawing'
 import type { District } from '../../urban/strata/station'
 import type { Works } from '../../port/kit'
@@ -254,7 +255,8 @@ function hammer(site:Drawing) {
     t.pipe(steel,[x,y+.949,q],[x,12.478,q],.084,7)
     box(oxide,x,11.443,q,.416,.278,.403)
     box(black,p+s*.198,y,z+.064,.073,1.555,3.739)
-    signature(site.g,owner,[p+s*.259,y,z+.069],3.485,1.246,.046,0,'signature',[s,0,0],signal,scarlet)
+    if(s>0)bearing(site.g,owner,p,y,z,fine)
+    else signature(site.g,owner,[p+s*.259,y,z+.069],3.485,1.246,.046,0,'signature',[s,0,0],signal,scarlet)
     box(signal,p+s*.225,y-.921,z+.491,.052,.046,3.281)
     eye(a,[p+s*.278,y-.547,z-2.02],[s,0,0],.166)
     if(!fine)continue
