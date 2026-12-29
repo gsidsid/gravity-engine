@@ -1,147 +1,158 @@
-import { estateRig } from './equipment'
-import { brow } from './pressingNose'
-import { noseRoll } from './pressingDie'
-import { estateBlade, doorWaist, wingVent } from './pressingEstate'
-import { landau, prow } from './pressworkEstate'
-import { induction } from './induction'
 import { bonnet } from './bonnet'
-import { reversing } from './screenKit'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
-import { Z, X, Y } from '../../../vessel/geometry'
-import { label } from '../../../port/legends'
-import { plate } from '../../../urban/fleet/bodyworkShell'
-import { type Frame, monocoque } from './monocoque'
+import { type V, Z, X, Y } from '../../../vessel/geometry'
+import { metal } from '../../../port/metalwork'
+import { type Frame, monocoque, rib } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
-import { doorPress, returnWing } from './closures'
-import { signature } from './signature'
-import { black, casting, edge, hem, mirror, panel, red, rubber } from './die'
+import { doorPress } from './closures'
+import { black, edge, mirror, obsidian, panel } from './die'
+import { landau, prow, estateHardware } from './pressworkEstate'
+import { longroofEnd } from './longroofGate'
+import { press, roll } from './pressingDie'
 
-// Four-seat longroof. The swept rear pillars rise from a high haunch
-// and the windscreen lands well behind the transverse front axle.
+// ROTHE Ordo. A long, continuous luggage opening over a compact floor.
+// The four glazing bays land directly in the upper sills of the inner
+// press. Keep the screen endpoints in register with the optical cabin.
 export const estateFrame:Frame={
   rear:-2.103,front:1.385,arch:.391,welt:.039,
   ribs:[
-    [-2.177,.289,.854,.898,.888,.834,.976,0],
-    [-2.072,.272,.872,.947,.913,.845,.989,.014],
-    [-1.94,.268,.851,.943,.898,.841,.996,0],
-    [-1.51,.268,.851,.948,.889,.841,.979,0],
-    [-1.08,.268,.851,.921,.829,.841,.962,0],
-    [-.934,.256,.891,.929,.803,.837,.94,.012],
-    [-.746,.249,.904,.926,.796,.833,.926,.032],
-    [-.149,.241,.902,.921,.783,.832,.902,.024],
-    [.747,.249,.902,.924,.778,.837,.896,.025],
-    [.915,.256,.898,.924,.801,.837,.915,.018],
-    [1.06,.266,.851,.936,.809,.839,.933,0],
-    [1.49,.266,.851,.949,.832,.837,.937,0],
-    [1.92,.266,.851,.948,.792,.831,.894,0],
-    [2.064,.276,.869,.947,.767,.802,.861,.014],
-    [2.178,.294,.835,.861,.741,.721,.828,0],
+    [-2.177,.289,.851,.904,.882,.824,.983,0],
+    [-2.103,.278,.859,.929,.902,.841,.989,.002],
+    [-2.024,.272,.855,.938,.905,.844,.995,.006],
+    [-1.94,.268,.851,.941,.905,.842,.996,0],
+    [-1.722,.263,.85,.945,.907,.841,.991,0],
+    [-1.51,.26,.85,.946,.899,.841,.979,0],
+    [-1.258,.256,.85,.94,.881,.841,.964,0],
+    [-1.08,.253,.851,.931,.844,.841,.953,0],
+    [-.934,.248,.886,.92,.824,.837,.94,.012],
+    [-.746,.244,.892,.918,.811,.833,.926,.017],
+    [-.149,.241,.896,.915,.803,.832,.902,.021],
+    [.747,.247,.894,.921,.804,.837,.905,.022],
+    [.949,.256,.888,.928,.819,.837,.92,.01],
+    [1.06,.266,.851,.931,.831,.839,.933,0],
+    [1.385,.266,.851,.944,.849,.837,.944,0],
+    [1.49,.266,.851,.946,.853,.837,.947,0],
+    [1.779,.266,.851,.944,.836,.839,.922,0],
+    [1.92,.266,.851,.939,.818,.831,.901,0],
+    [2.064,.276,.858,.927,.797,.811,.88,.008],
+    [2.178,.294,.835,.885,.761,.739,.832,0],
   ],
 }
 const posts:Post[]=[
   [-2.103,-1.766,.694,1.562],[-1.258,-1.272,.742,1.643],
   [-.149,-.257,.747,1.661],[.949,.579,.706,1.641],[1.385,.763,.644,1.582],
 ]
+const nickel=metal.turned(0xb2a589),satin=metal.satin(0x8f8475)
 
-function bow(b:Car) {
-  brow(b,[
-    [.398,1.643,.847,.147,.045],[.249,1.779,.823,.154,.053],
-    [.138,1.701,.792,.105,.04],[.079,1.582,.778,.056,.024],
-  ])
-  induction(b)
-  noseRoll(b,1,panel,[
-    [.374,1.688,.377,.179,.052],[.137,1.786,.364,.148,.057],
-    [.056,1.495,.354,.117,.044],
-  ])
-  for(const q of sides) {
-    returnWing(b,1,q)
-  }
-  casting(b,1,edge,[
-    [.439,1.193,.246,.078,.026],[.263,1.412,.253,.075,.029],
-    [.121,1.378,.284,.043,.016],
-  ])
+function lids(b:Car) {
+  const {t,mid,fine}=b
   bonnet(b,[
     [1.264,.643,.046,.021,0,.92],[1.537,.716,.065,.042,0,.951],
     [1.921,.71,.061,.041,0,.923],[2.141,.638,.047,.033,0,.862],
-    [2.267,.511,.031,.019,0,.839],
+    [2.267,.57,.033,.019,0,.842],[2.326,.52,.026,.017,0,.824],
   ])
   prow(b)
-}
-
-function hatch(b:Car) {
-  reversing(b,0,.789,-2.398)
-  const {t,fine,mid}=b
-  noseRoll(b,-1,b.ink,[
-    [.369,1.657,.898,.221,.051],[.251,1.766,.919,.217,.061],
-    [.099,1.554,.936,.141,.037],
-  ])
-  casting(b,-1,iron,[
-    [.371,1.694,.396,.196,.058],[.169,1.819,.386,.173,.053],
-    [.059,1.592,.358,.117,.044],
-  ])
-  casting(b,-1,black,[[.351,.711,.67,.314,.077],[.069,.629,.691,.292,.053]])
-  casting(b,-1,b.ink,[[.087,.541,.565,.203,.029],[.042,.488,.56,.172,.022]])
-  if(mid) {
-    t.box(steel,[0,.768,-2.384],[.459,.045,.061],.011)
-    t.box(seal,[0,.766,-2.412],[.311,.023,.012])
-    plate(b,label.identity,[0,.558,-2.414],.384,.083,.15,[-1,0,0])
-  }
-  // Tailboard rolls down the lamp shoulders into a replaceable bridge
-  // between the latch and the lower edge of the backlight.
-  casting(b,-1,b.ink,[
-    [.279,1.481,.918,.169,.047],[.193,1.623,.911,.172,.054],
-    [.139,1.592,.906,.16,.046],[.067,1.448,.894,.126,.027],
-  ])
-  casting(b,-1,black,[
-    [.219,1.546,.868,.086,.021],[.054,1.423,.867,.048,.019],
-    [.039,1.39,.864,.027,.011],
-  ])
-  if(mid) {
-    // Hinged spoiler over the stopped wiper. The arc of the high lamp
-    // stays clear underneath the frame.
-    t.loft(b.ink,[
-      [-1.956,.611,.013,.009,0,1.624],[-1.886,.704,.033,.021,0,1.635],
-      [-1.697,.716,.056,.031,0,1.614],[-1.59,.644,.032,.019,0,1.639],
-    ],[0,0,0],[Z,X,Y])
-    t.box(iron,[0,1.608,-1.878],[1.285,.029,.111],.011)
-  }
-  for(const q of sides) {
-    returnWing(b,-1,q)
-    hem(b,black,[[q*.811,.909,-2.189],[q*.794,1.009,-2.149],[q*.688,1.594,-1.816]],.114,.101)
-    if(mid)t.beam(red,[q*.801,1.013,-2.199],[q*.709,1.458,-1.947],.034,.042,.009)
-    if(!fine)continue
-    t.beam(steel,[q*.109,.868,-2.406],[q*.653,.869,-2.411],.012,.014)
-    t.pipe(black,[q*.685,.937,-2.319],[q*.685,.937,-2.393],.027,12)
-    t.pipe(edge,[q*.685,.937,-2.388],[q*.685,.937,-2.4],.015,6)
-    t.box(edge,[q*.544,.428,-2.356],[.316,.034,.149],.014)
-    for(let i=0;i<4;i++)t.box(rubber,[q*(.427+.074*i),.443,-2.372],[.043,.014,.076])
-    t.pipe(steel,[q*.732,.362,-2.369],[q*.732,.362,-2.399],.041,12)
-    t.pipe(seal,[q*.732,.362,-2.388],[q*.732,.362,-2.407],.032,12)
-  }
-}
-
-function flank(b:Car,s:number) {
-  const {t,mid}=b
+  // An actual rear header covers the wiper terminal and the two
+  // radiused hinge boots. An open return keeps the high stop visible.
+  roll(b,b.ink,[
+    [-1.991,.622,.016,.011,0,1.628],[-1.945,.704,.028,.016,0,1.647],
+    [-1.814,.728,.043,.024,0,1.655],[-1.725,.693,.036,.021,0,1.669],
+    [-1.639,.581,.018,.011,0,1.681],
+  ],true)
   if(!mid)return
-  estateBlade(b,s)
-  doorWaist(b,s)
-  wingVent(b,s)
-  mirror(b,s,[s*.828,1.091,.887],.17)
-  t.beam(iron,[s*.811,.892,.897],[s*.825,1.109,.888],.051,.061,.012)
+  t.loft(black,[
+    [-1.973,.584,.011,.006,0,1.612],[-1.907,.674,.017,.012,0,1.609],
+    [-1.799,.665,.022,.014,0,1.603],
+  ],[0,0,0],[Z,X,Y])
+  for(const q of sides){
+    t.beam(iron,[q*.528,1.61,-1.847],[q*.525,1.668,-1.687],.064,.097,.012)
+    if(!fine)continue
+    for(const x of [.49,.546]){
+      t.pipe(seal,[q*x,1.669,-1.815],[q*x,1.704,-1.815],.013,12)
+      t.pipe(steel,[q*x,1.703,-1.815],[q*x,1.706,-1.815],.009,6)
+    }
+    t.beam(edge,[q*.104,1.611,-1.983],[q*.55,1.612,-1.98],.006,.019)
+  }
+}
+
+// Short die split at each pillar. Roll the lower kick out into a thin
+// nickel swage well clear of the grab recesses and door hardware. The
+// sill, outer door and corner leave no long plank across the joint.
+function leaves(b:Car,s:number){
+  const {t,mid,fine}=b
+  const at=(x:number,h:number,z:number):V=>[s*x,h,z]
+  const rails=[[-.915,-.158],[-.14,.863]]
+  for(const [z0,z1] of rails){
+    const list=(mid?[0,.038,.146,.548,.857,.966,1]:[0,.53,1]).map(u=>{
+      const z=z0+u*(z1-z0)
+      const [, , ,x,h]=rib(estateFrame,z)
+      const swell=.934-.006*z*z
+      const p=(w:number,y:number)=>at(w,y,z)
+      const y=.511-.024*z+.019*z*z
+      return [p(.822,.366),p(.923,.389),p(.934,.411),p(.932,.445),
+        p(swell-.007,y-.014),p(swell,y-.005),p(swell+.002,y+.006),p(swell-.002,y+.019),
+        p(swell-.017,y+.082),p(x+.003,h-.085),p(x+.007,h-.019),p(x-.034,h)]
+    })
+    if(!mid){
+      press(b,b.ink,list.map(r=>[r[0],r[2],r[6],r[8],r[10],r[11]]),-s)
+      continue
+    }
+    press(b,black,list,-s,0,2)
+    press(b,b.ink,list,-s,2,5)
+    press(b,satin,list,-s,5,6)
+    press(b,b.ink,list,-s,6,11)
+    for(const k of [0,list.length-1]){
+      const row=list[k]
+      const end=row.map(([x,y,z]):V=>[x-s*.072,y,z])
+      // Bottom and top of the hem bear on the body independently.
+      press(b,seal,k?[row,end]:[end,row],-s,1,11)
+    }
+  }
+  if(!mid)return
   doorPress(b,estateFrame,s)
+  mirror(b,s,at(.828,1.091,.887),.17)
+  t.beam(iron,at(.811,.892,.897),at(.825,1.109,.888),.051,.061,.012)
+  // Sweep from the bottom of each actual quarterlight. No stacked
+  // black sail over the glass. The two skins share a continuous seat.
+  for(let i=1;i<posts.length;i++){
+    const l=posts[i-1][0],r=posts[i][0]
+    const row=(u:number)=>{
+      const z=l+.006+u*(r-l-.012),[, , , , ,x,h]=rib(estateFrame,z)
+      const p=(v:number,y:number)=>at(x+v,h+y,z)
+      return [p(-.033,-.014),p(.007,-.022),p(.019,-.016),p(.019,-.008),p(.012,.003),p(-.021,.006)]
+    }
+    const ring=(fine?[0,.227,.58,.812,1]:[0,.55,1]).map(row)
+    press(b,black,ring,-s,0,2)
+    press(b,nickel,ring,-s,2,4)
+    press(b,iron,ring,-s,4,5)
+  }
+  // The energy return and the low indicator at the hinge. This recess
+  // opens aft, directly above the front tyre's outside swept envelope.
+  const vent=[[1.024,.643,.01],[1.08,.625,.078],[1.156,.651,.106],
+    [1.251,.704,.079],[1.327,.766,.023]]
+  const throat=vent.map(([z,y,h])=>{
+    const p=(x:number,k:number)=>at(x,y+k*h,z)
+    return [p(.853,0),p(.929,.003),p(.945,.164),p(.947,.821),p(.938,.982),p(.874,.999)]
+  })
+  press(b,iron,throat,-s,0,2)
+  press(b,obsidian,throat,-s,2,3)
+  press(b,b.ink,throat,-s,3,5)
+  if(!fine)return
+  for(let i=0;i<3;i++){
+    const y=.656+i*.027
+    t.beam(i===2?satin:panel,at(.94,y,1.102),at(.949,y+.051,1.195+i*.032),.014,.028,.004)
+  }
 }
 
 export function estate(b:Car) {
   monocoque(b,estateFrame)
-  glasshouse(b,estateFrame,posts,1)
+  glasshouse(b,estateFrame,posts,-1,undefined,(car,s)=>landau(car,s,posts))
   salon(b)
+  lids(b)
   for(const s of sides){
-    signature(b,s)
-    flank(b,s)
+    leaves(b,s)
+    longroofEnd(b,s)
   }
-  bow(b)
-  hatch(b)
-  landau(b)
-  estateRig(b)
+  estateHardware(b)
 }

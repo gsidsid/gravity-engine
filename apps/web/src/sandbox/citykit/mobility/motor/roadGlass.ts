@@ -343,7 +343,13 @@ const aperture = String.raw`
                 post=abs(hit.z-mix(job==4?-.149:-.169,job==4?-.257:-.137,t));
                 if(job==4){
                   post=min(post,abs(hit.z-mix(.949,.579,t)));
-                  cut=max(cut,mix(-1.038,-1.39,t)-hit.z);
+                  // The estate has a separate load window aft of the
+                  // last door. Follow the sloping rail and lower seal.
+                  post=min(post,abs(hit.z-mix(-1.258,-1.272,t)));
+                  if(hit.z< -1.258){
+                    float u=clamp((hit.z+2.103)/.845,0.,1.);
+                    cut=max(cut,max(mix(.978,.953,u)+.061-hit.y,hit.y-mix(1.562,1.643,u)+.069));
+                  }
                 }else {
                   post=min(post,abs(hit.z-mix(-1.312,-.814,t)));
                   cut=max(cut,mix(-1.513,-.966,t)-hit.z);
@@ -414,6 +420,7 @@ const chairs = String.raw`
           if(mica){seatBottom=.728;seatTop=1.237;}
           if(saloon){seatBottom=.698;seatTop=1.203;}
           if(sumi){seatBottom=.661;seatTop=1.009;}
+          bool passengerTrim=sumi||(cabinID==0&&compact&&!enclosed);
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
@@ -492,6 +499,9 @@ const chairs = String.raw`
                   centre.y-=second?.107:.012;
                   size=vec3(second?.109:.127,second?.049:.067,.065);
                 }else if(second){centre.y-=.048;size.y-=.048;}
+              }else if(passengerTrim&&rest){
+                centre.y-=job==4?.009:.015;
+                size=job==4?vec3(.148,.073,.066):vec3(.137,.069,.064);
               }
               vec3 w=centre-chairP;
               vec3 entry=(w-sense*size)*dinv;
@@ -505,7 +515,7 @@ const chairs = String.raw`
               float inset=min(size.x-abs(r.x),size.z-abs(r.z));
               float shoulder=max(0.,r.y-size.y+(rest?.022:.048));
               vec3 paddingNormal=vec3(0.);
-              if(sumi){
+              if(passengerTrim){
                 // Intersect only the interval inside this bolster.
                 // The crown is rounded on all faces, including its
                 // back. Starting from the slab keeps the grazing case
@@ -606,7 +616,17 @@ const chairs = String.raw`
                   face*(1.-smoothstep(-.004,.007+aa,band)));
                 upholstery+=.078*piping;
               }
-              if(sumi){
+              if(passengerTrim){
+                if(!sumi){
+                  // Dark contract cloth with a double lapped bolster.
+                  // The estate has a stitched suede cap on the crown.
+                  float welt=abs(r.x)-(rest?.74:.708)*size.x+.043*r.y;
+                  float crown=1.-smoothstep(-.009,.008+aa,welt);
+                  vec3 edging=job==4?vec3(.124,.089,.066):vec3(.058,.088,.106);
+                  upholstery=mix(edging,upholstery,crown);
+                  upholstery+=.058*(1.-smoothstep(.001,.003+aa,abs(abs(welt)-.004)));
+                  if(rest)upholstery*=.82+.22*smoothstep(-.045,.032,r.y);
+                }
                 // The facing changes continuously over the pad. Occlusion
                 // sits beneath the wing and at the piping, with a sheen
                 // from the clerestory across the upper grain.
