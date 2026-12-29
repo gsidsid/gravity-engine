@@ -51,7 +51,6 @@ function lowered(b:Car,p:Hole){
       for(let q=0;q<3;q++)t.norm[i*1.5+q]=normal[q]
     }
     const inside=pane.map(a=>add(a,[.009,0,0]))
-    sheet(b,wool,inside[0],inside[1],inside[2],inside[3],X)
     sheet(b,silver,pane[0],pane[1],inside[1],inside[0],Y)
     if(fine)t.beam(seal,pos(l,.978,-.006),pos(r,.978,-.006),.012,.028)
   }

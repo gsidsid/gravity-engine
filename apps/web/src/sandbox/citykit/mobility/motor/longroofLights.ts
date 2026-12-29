@@ -18,7 +18,8 @@ function unit(b:Car,s:number,q:number){
     [[.204,.073,.544,.686],[.241,.032,.529,.709],[.307,.018,.515,.729],
       [.429,.017,.523,.739],[.636,.016,.533,.747],[.772,.014,.542,.753],
       [.819,.018,.557,.752],[.862,.06,.575,.748],[.908,.135,.597,.742],
-      [.939,.211,.603,.727],[.945,.268,.613,.715],[.935,.324,.631,.692]]:
+      [.939,.211,.603,.727],[.945,.268,.613,.715],[.938,.306,.624,.702],
+      [.928,.326,.632,.693]]:
     [[.281,.123,.58,.761],[.315,.045,.564,.784],[.364,.016,.558,.788],
       [.558,.015,.552,.805],[.631,.014,.538,.818],[.718,.014,.519,.844],
       [.798,.018,.504,.873],[.846,.049,.509,.897],[.909,.13,.536,.925],
@@ -26,11 +27,20 @@ function unit(b:Car,s:number,q:number){
   const p=(x:number,y:number,d:number):V=>[x*q,y,s*(nose-d)]
   const basis=course.filter((_,i)=>mid||![1,3,5,7,9].includes(i))
   const mask=basis.map(([x,d,l,h])=>{
-    const at=(y:number,k:number)=>p(x,y,d+k)
+    // Only the front bucket wraps right round the wing. Its inner
+    // flanges follow the local normal as they turn inboard. Extruding
+    // those lips purely aft leaves two black spikes on the fender.
+    const turn=front&&x>.8?Math.min(1,(d+.024)/.292):0
+    const out=Math.sin(turn*Math.PI*.5),face=Math.cos(turn*Math.PI*.5)
+    const at=(y:number,k:number)=>p(x-k*out,y,d+k*face)
     const a=Math.min(1,(h-l)/.128)
-    return [at(l+.006,.104),at(l,.017),at(l+.005,.002),
+    // The apron behind the inboard corner is still heading sideways
+    // while the lens is turning aft. Key both hidden hems into that
+    // angled jamb, including the coarse draw with its wider chords.
+    const overlap=front&&x>.7?Math.max(0,Math.min(1,(.139-d)/.09)):0
+    return [at(l+.006,.104+.047*overlap),at(l,.017),at(l+.005,.002),
        at(l+.012,-.003),at(l+.018,-.003),at(l+.025,.002),
-       at(h-.024*a,.002),at(h-.016*a,-.004),at(h-.009*a,-.004),at(h,.011),at(h-.004,.132)]
+       at(h-.024*a,.002),at(h-.016*a,-.004),at(h-.009*a,-.004),at(h,.011),at(h-.004,.132+.021*overlap)]
   })
   if(mid){
     press(b,black,mask,s*q,0,3)
@@ -41,6 +51,14 @@ function unit(b:Car,s:number,q:number){
     press(b,black,mask,s*q,8,10)
   }else{
     press(b,front?obsidian:wine,mask.map(r=>[r[0],r[2],r[8],r[10]]),s*q)
+  }
+  if(front){
+    // Clipped heel behind the repeater. Fan the small upper and lower
+    // rebates separately so there is no exposed back face from aft.
+    const r=mask[mask.length-1]
+    const cap=mid?r:[r[0],r[2],r[8],r[10]]
+    const hub:V=[q*.88,.663,r[0][2]]
+    for(let j=0;j<cap.length;j++)t.face([hub,cap[j],cap[(j+1)%cap.length]],seal,[0,0,-1])
   }
   const out:V=[0,0,s]
   // Keep all primary circuits on the surveyed spill plane. The guide

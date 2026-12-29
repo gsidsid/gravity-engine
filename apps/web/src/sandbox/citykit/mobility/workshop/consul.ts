@@ -111,7 +111,7 @@ export function consul(car:Car,panelsOnly=false){
   if(car.model!==3)throw Error('Consul requires 3.76 m running gear')
   const b={...car,ink,accent:inlay,sill:.176,livery:silver}
   consulPress(b,frame,panelsOnly)
-  glasshouse(b,frame,posts,1,undefined,consulRoof)
+  glasshouse(b,frame,posts,1,undefined,consulRoof,false)
   deck(b)
   consulEnds(b)
   for(const s of sides){

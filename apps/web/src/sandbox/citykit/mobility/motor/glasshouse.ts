@@ -12,7 +12,7 @@ export type Post = [foot:number, head:number, width:number, height:number]
 type Hole = [V,V,V,V]
 const len = (a:V,b:V)=>Math.hypot(...sub(a,b))
 
-function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
+function aperture(b:Car, p:Hole, out:V, side:boolean, backed:boolean, blind=false) {
   const { t, fine, mid, model } = b
   const h = (len(p[0],p[3])+len(p[1],p[2]))/2
   const w = (len(p[0],p[1])+len(p[3],p[2]))/2
@@ -73,7 +73,10 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
       // short, very raked quarter panes at the foot of the screen.
       const inside=plane.map(a=>sub(a,mul(n,.011)))
       const back=mul(n,-1)
-      sheet(b,fibre,inside[0],inside[1],inside[2],inside[3],back)
+      // An opaque inner card belongs to a sealed bay or blind quarter
+      // panel. Between two passenger windows it would hide the street
+      // behind the far leaf even when the near glass transmits light.
+      if(blind || backed)sheet(b,fibre,inside[0],inside[1],inside[2],inside[3],back)
       const seam=(i:number,k:number,a:V,c:V)=>{
         const inner=sub(pos(.5,.5),mix(plane[i],plane[k],.5))
         sheet(b,rubber,inside[i],inside[k],plane[k],plane[i],inner)
@@ -171,7 +174,7 @@ export function innerCard(b:Car,f:Frame,s:number,a:V,c:V){
 
 type Opening = {hand:number;index:number;draw:(b:Car,p:Hole)=>void}
 export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Opening,
-    roof?:(b:Car,s:number)=>void) {
+    roof?:(b:Car,s:number)=>void, backed=b.model===3) {
   const {t,model,mid}=b
   const foot=(i:number,s:number):V=>{
     const [z]=posts[i],r=rib(f,z)
@@ -185,13 +188,13 @@ export function glasshouse(b:Car, f:Frame, posts:Post[], solid=-1, opening?:Open
   for(const s of sides) {
     const i=s>0?last:0
     const a=head(i,-s), c=head(i,s), d=foot(i,s), e=foot(i,-s)
-    aperture(b,[a,c,d,e],[0,0,s],false)
+    aperture(b,[a,c,d,e],[0,0,s],false,backed)
     // Continuous lintel behind the pressure seal, tied to the top skin.
     if(!roof)t.beam(black,add(a,[0,.016,-s*.016]),add(c,[0,.016,-s*.016]),.068,.063)
     for(let j=1;j<=last;j++){
       const a=head(j-1,s),c=head(j,s),d=foot(j,s),e=foot(j-1,s)
       if(opening?.hand===s && opening.index===j)opening.draw(b,[a,c,d,e])
-      else aperture(b,[a,c,d,e],[s,0,0],true,j===solid)
+      else aperture(b,[a,c,d,e],[s,0,0],true,backed,j===solid)
       if(mid) {
         innerCard(b,f,s,e,d)
         const a0=add(e,[0,.016,0]),a1=add(d,[0,.016,0])
