@@ -4,13 +4,13 @@ import { lightView } from './dispatch'
 
 // Development only. Feed identical history into both WebGPU implementations.
 // Check every component, including sun visibility and reflection distance.
-// The CPU receives ten words after frame submission, never the full images.
+// The CPU receives eleven words after frame submission, never the full images.
 const shader = /* wgsl */ `
 @group(0) @binding(0) var bounce: texture_2d<f32>;
 @group(0) @binding(1) var mirror: texture_2d<f32>;
 @group(0) @binding(2) var baseBounce: texture_2d<f32>;
 @group(0) @binding(3) var baseMirror: texture_2d<f32>;
-@group(0) @binding(4) var<storage,read_write> errors: array<atomic<u32>,10>;
+@group(0) @binding(4) var<storage,read_write> errors: array<atomic<u32>,11>;
 
 fn largest(d: vec4f) -> f32 {
   return max(max(d.x, d.y), max(d.z, d.w));
@@ -33,6 +33,7 @@ fn compare(@builtin(global_invocation_id) id: vec3u) {
   }
   let db = abs(b-r);
   let dm = abs(m-t);
+  if (sign(m.w) != sign(t.w)) { atomicAdd(&errors[10], 1u); }
   // Two missing images must never be mistaken for a successful match.
   if (any(abs(r.xyz) > vec3f(.0001)) || any(abs(t.xyz) > vec3f(.0001))) {
     atomicAdd(&errors[9], 1u);
@@ -53,21 +54,24 @@ export class WaveletCheck {
   private readonly program: GPUComputePipeline
   private readonly summary: GPUBuffer
   private readonly copy: GPUBuffer
+  private readonly resolve: boolean
   private pending = false
   private disposed = false
   private count = 0
   private worst = 0
   private invalidFrames = 0
 
-  constructor(engine: WebGPUEngine) {
+  constructor(engine: WebGPUEngine, resolve = false) {
     this.engine = engine
+    this.resolve = resolve
     const device = engine._device
-    const module = device.createShaderModule({ label: 'Light • wavelet comparison', code: shader })
+    const label = 'Light • ' + (resolve ? 'resolve' : 'wavelet') + ' comparison'
+    const module = device.createShaderModule({ label, code: shader })
     this.program = device.createComputePipeline({
-      label: 'Light • wavelet comparison', layout: 'auto', compute: { module, entryPoint: 'compare' },
+      label, layout: 'auto', compute: { module, entryPoint: 'compare' },
     })
-    this.summary = device.createBuffer({ size: 40, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST })
-    this.copy = device.createBuffer({ size: 40, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+    this.summary = device.createBuffer({ size: 44, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST })
+    this.copy = device.createBuffer({ size: 44, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
   }
 
   run(result: RenderTargetWrapper, reference: RenderTargetWrapper) {
@@ -75,7 +79,9 @@ export class WaveletCheck {
     this.pending = true
     const { engine, program, summary, copy } = this
     const { width, height } = result, frame = engine.frameId
-    const maps = [...result.textures!, ...reference.textures!]
+    const maps = this.resolve
+      ? [result.texture!, result.texture!, reference.texture!, reference.texture!]
+      : [...result.textures!, ...reference.textures!]
     const group = engine._device.createBindGroup({
       layout: program.getBindGroupLayout(0),
       entries: [
@@ -85,26 +91,27 @@ export class WaveletCheck {
     })
     const encoder = engine._renderEncoder
     encoder.clearBuffer(summary)
-    const pass = encoder.beginComputePass({ label: 'Light • wavelet comparison' })
+    const pass = encoder.beginComputePass({ label: program.label })
     pass.setPipeline(program)
     pass.setBindGroup(0, group)
     pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 8))
     pass.end()
-    encoder.copyBufferToBuffer(summary, 0, copy, 0, 40)
+    encoder.copyBufferToBuffer(summary, 0, copy, 0, 44)
     engine.onEndFrameObservable.addOnce(() => {
       if (this.disposed) return
       void copy.mapAsync(GPUMapMode.READ).then(() => {
         if (this.disposed) return
         const buffer = copy.getMappedRange()
-        const [invalid, changed, above001, above01, , , , , tested, active] = new Uint32Array(buffer)
+        const [invalid, changed, above001, above01, , , , , tested, active, tags] = new Uint32Array(buffer)
         const [, , , , maxScaled, maxBounce, maxMirror, maxDistance] = new Float32Array(buffer)
         copy.unmap()
         this.worst = Math.max(this.worst, maxScaled)
         if (invalid || tested !== width * height) this.invalidFrames++
         const status = engine.getRenderingCanvas()?.dataset
-        if (status) status.lightCheck = JSON.stringify({
+        if (status) status[this.resolve ? 'lightResolveCheck' : 'lightCheck'] = JSON.stringify({
           comparisons: ++this.count, frame, width, height, pixels: width * height,
-          tested, active, invalid, changed, above001, above01, maxScaled, maxBounce, maxMirror, maxDistance,
+          tested, active, invalid, changed, above001, above01, maxScaled,
+          ...(this.resolve ? { maxColor: maxMirror, maxDepth: maxDistance, tags } : { maxBounce, maxMirror, maxDistance }),
           worst: this.worst, invalidFrames: this.invalidFrames,
         })
       }).catch((error) => {

@@ -1,5 +1,5 @@
 import { film } from '../aloft/shader'
-import { camera, opening, response, sampling } from './glsl'
+import { camera, cameraMath, opening, response, sampling } from './glsl'
 import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -15,7 +15,7 @@ import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
 import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
-const head = `
+const arithmetic = `
 precision highp float;
 precision highp int;
 // A non-finite half-float tap can poison every subsequent history frame.
@@ -23,6 +23,8 @@ precision highp int;
 bool broken(float v){return (floatBitsToUint(v)&0x7f800000u)==0x7f800000u;}
 bool broken(vec3 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec3(0x7f800000u)));}
 bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
+`
+const head = arithmetic + `
 in vec2 vUV;
 `
 export const buffers = String.raw`
@@ -34,10 +36,10 @@ bool aboard(int code){return code/8==1;}
 `
 
 /** One stochastic path for a quarter of the pixels: sun, bounce, reflection. */
-const reproject = String.raw`
-uniform mat4 siteBefore,shipBefore;
+const before = String.raw`
 vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
 `
+const reproject = 'uniform mat4 siteBefore,shipBefore;\n' + before
 
 // Current corner in full pixels, previous projection shift in guide pixels.
 const pathPixel = String.raw`
@@ -800,25 +802,20 @@ void main(){
   outColor=vec4(colour/alpha,alpha);
 }`
 
-/** Temporal supersampling from the render size to the canvas size. */
-export const resolveShader =
-  head +
-  `layout(location=0) out vec4 outColor;` +
-  camera +
-  reproject +
-  String.raw`
-uniform sampler2D lit,surfaceMeta;
-uniform highp sampler2D depthMap,past;
-uniform vec2 full,target,jitter;
-uniform float age,moving,shipDepth,gale,bodies,cloudy;
-uniform sampler2D cloudLight,cloudAway;
-uniform mat4 cloudView;
-uniform vec4 planet;
-uniform mat4 bodyBefore[${bodyLimit}];
+/** Temporal supersampling from the render size to the canvas size. Both
+ * implementations retain the same rejection, reprojection and colour math. */
+const reconstruction = String.raw`
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+vec4 readLight(ivec2 p,out float depth){
+  vec4 c=texelFetch(lit,p,0);
+  // A non-finite sample cannot contribute to the colour or the depth bounds.
+  if(broken(c)){depth=-1.;return vec4(0.);}
+  depth=texelFetch(depthMap,p,0).r;
+  return vec4(toY(calm(clamp(c.rgb,vec3(0.),vec3(64.)))),c.a);
+}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
@@ -881,9 +878,10 @@ vec3 pastAt(vec2 uv,vec4 prior){
   s+=right.rgb*w3.x*w12.y;k+=w3.x*w12.y;
   s+=high.rgb*w12.x*w3.y;k+=w12.x*w3.y;
   return max(s/k,vec3(0.));
-}
-void main(){
-  vec2 at=vUV*full;                 // unjittered position in render pixels
+}`
+const resolvePixel = String.raw`
+void resolvePixel(vec2 outputUV,out vec4 outColor){
+  vec2 at=outputUV*full;            // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
   float w=0.,nearest=1.,farthest=0.,close=0.,blown=0.,samples=0.;
@@ -896,19 +894,17 @@ void main(){
   ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
-    vec4 there=texelFetch(lit,t,0);
-    // A single invalid sample must not poison the neighbourhood, the
-    // glare pyramid and every subsequent frame. Keep the other taps.
-    if(broken(there))continue;
+    float z;
+    vec4 there=lightAt(t,z);
+    if(z<0.)continue;
     float tap=wx[x+1]*wy[y+1];
     samples+=tap;
-    vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
+    vec3 c=there.rgb;
     blown=max(blown,1.-there.a);
     vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
     mean+=tap*c;square+=tap*c*c;
-    float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
     farthest=max(farthest,z);
   }
@@ -949,7 +945,7 @@ void main(){
           body>=0&&body<int(bodies)&&!ship&&!sky?bodyBefore[body]*vec4(P,1.):before(P,ship);
   if(!(c.w>0.)||broken(c))return;
   vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
-  vec2 uv=vUV+shift;
+  vec2 uv=outputUV+shift;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
   vec4 prior=texelFetch(past,ivec2(uv*target),0);
   if(broken(prior.a)||sign(prior.a)!=sign(tag))return;
@@ -1004,6 +1000,85 @@ void main(){
   vec3 result=wake(fromY(mix(history,now,weight)));
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
+
+export const resolveShader = head + camera + reproject + String.raw`
+layout(location=0) out vec4 resolved;
+uniform sampler2D lit,surfaceMeta;
+uniform highp sampler2D depthMap,past;
+uniform vec2 full,target,jitter;
+uniform float age,moving,shipDepth,gale,bodies,cloudy;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+uniform vec4 planet;
+uniform mat4 bodyBefore[${bodyLimit}];
+${reconstruction}
+vec4 lightAt(ivec2 p,out float z){return readLight(p,z);}
+${resolvePixel}
+void main(){resolvePixel(vUV,resolved);}`
+
+// One workgroup resolves 16 × 8 display pixels. A one-texel halo and the
+// extra column/row for an odd canvas rounded to even inside the renderer
+// bound the source footprint at 19 × 11. Smaller render scales share more.
+export function resolveCompute() {
+  return `#version 450
+${arithmetic}
+layout(local_size_x=16,local_size_y=8) in;
+layout(std140,set=0,binding=0) uniform Camera {
+  mat4 observer,siteBefore,shipBefore,cloudView;
+  vec4 lens,planet;
+  vec2 clip,full,target,jitter;
+  float age,moving,shipDepth,gale;
+  float bodies,cloudy;
+  mat4 bodyBefore[${bodyLimit}];
+};
+layout(set=0,binding=1) uniform sampler nearestSampler;
+layout(set=0,binding=2) uniform sampler linearSampler;
+layout(set=0,binding=3) uniform texture2D litMap;
+layout(set=0,binding=4) uniform texture2D depthTexture;
+layout(set=0,binding=5) uniform texture2D metaMap;
+layout(set=0,binding=6) uniform texture2D pastMap;
+layout(set=0,binding=7) uniform texture2D cloudSignal;
+layout(set=0,binding=8) uniform texture2D cloudRange;
+layout(set=0,binding=9,rgba16f) writeonly uniform image2D outputImage;
+#define lit sampler2D(litMap,nearestSampler)
+#define depthMap sampler2D(depthTexture,nearestSampler)
+#define surfaceMeta sampler2D(metaMap,nearestSampler)
+#define past sampler2D(pastMap,linearSampler)
+#define cloudLight sampler2D(cloudSignal,linearSampler)
+#define cloudAway sampler2D(cloudRange,linearSampler)
+${cameraMath}
+${before}
+${reconstruction}
+shared vec4 colour[209];
+shared float depthTile[209];
+ivec2 base;
+vec4 lightAt(ivec2 p,out float z){
+  int i=(p.y-base.y)*19+p.x-base.x;
+  z=depthTile[i];
+  return colour[i];
+}
+${resolvePixel}
+void main(){
+  const ivec2 tile=ivec2(16,8);
+  ivec2 start=ivec2(gl_WorkGroupID.xy)*tile,stop=min(start+tile,ivec2(target));
+  base=max(ivec2((vec2(start)+.5)/target*full)-1,ivec2(0));
+  ivec2 end=min(ivec2((vec2(stop)-.5)/target*full)+2,ivec2(full));
+  ivec2 span=end-base;
+  for(int i=int(gl_LocalInvocationIndex);i<span.x*span.y;i+=128){
+    ivec2 local=ivec2(i%span.x,i/span.x);
+    int index=local.y*19+local.x;
+    float z;
+    colour[index]=readLight(base+local,z);
+    depthTile[index]=z;
+  }
+  barrier();
+  ivec2 id=ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(id,ivec2(target))))return;
+  vec4 result;
+  resolvePixel((vec2(id)+.5)/target,result);
+  imageStore(outputImage,id,result);
+}`
+}
 
 export const shrinkShader =
   head +

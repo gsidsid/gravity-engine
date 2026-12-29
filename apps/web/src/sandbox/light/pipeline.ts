@@ -26,6 +26,7 @@ import { pathGrid } from './pathGrid'
 import { Wavelet } from './wavelet'
 import { WaveletCheck } from './waveletCheck'
 import { Bloom } from './bloom'
+import { Temporal } from './temporal'
 import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
@@ -150,6 +151,8 @@ export class Pipeline {
   private readonly wavelet?: Wavelet
   private readonly waveletCheck?: WaveletCheck
   private readonly bloom?: Bloom
+  private readonly temporal?: Temporal
+  private readonly temporalCheck?: WaveletCheck
   private readonly stages: Record<
     'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper | undefined
@@ -216,10 +219,14 @@ export class Pipeline {
     if (filter !== 'fragment') this.wavelet = new Wavelet(this.engine)
     if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
     if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
+    const resolve = experiments?.get('lightResolve')
+    if (resolve === 'compute' || resolve === 'compare') this.temporal = new Temporal(this.engine)
+    if (resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {
       status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
       status.lightBloom = this.bloom ? 'compute' : 'fragment'
+      status.lightResolve = this.temporalCheck ? 'compare' : this.temporal ? 'compute' : 'fragment'
     }
     this.web = openWeb(scene)
     this.haze = new Haze(scene, this.engine, this.web)
@@ -309,7 +316,7 @@ export class Pipeline {
         [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
-      resolve: stage(
+      resolve: this.temporal && !this.temporalCheck ? undefined : stage(
         'supersampling',
         resolveShader,
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
@@ -601,7 +608,8 @@ export class Pipeline {
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
       wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF], false, !!this.wavelet)),
       reference: this.waveletCheck ? many('wavelet reference', half, [HALF, HALF]) : undefined,
-      image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
+      image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height }, !!this.temporal)),
+      resolveReference: this.temporalCheck ? single('temporal reference', { width, height }) : undefined,
       glow,
       wide,
     }
@@ -612,6 +620,7 @@ export class Pipeline {
     t.soak?.dispose()
     t.air?.dispose()
     t.reference?.dispose()
+    t.resolveReference?.dispose()
     for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
       x.dispose()
     this.targets = undefined
@@ -1300,39 +1309,52 @@ export class Pipeline {
     }
     if (this.haze.active && !this.view) lit = this.airlight(lit)
     const now = this.count & 1
-    effect = this.bind('resolve', t.image[now])
-    this.see(effect)
-    effect._bindTexture('lit', lit.texture!)
-    effect._bindTexture('past', t.image[1 - now].texture!)
-    effect._bindTexture('surfaceMeta', t.main.textures![3])
-    effect._bindTexture('depthMap', t.depth)
-    effect.setMatrix('siteBefore', this.siteBefore)
-    effect.setMatrix('shipBefore', this.shipBefore)
-    effect.setFloat2('full', t.w, t.h)
-    effect.setFloat2('target', t.width, t.height)
-    effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
     if (this.reset) this.historyAge = 0
-    effect.setFloat('age', this.historyAge)
-    this.historyAge = Math.min(this.historyAge + 1, 24)
-    effect.setFloat('moving', this.moving ? 1 : 0)
-    effect.setFloat('shipDepth', frame.cabin)
-    effect.setFloat('gale', Math.hypot(...frame.weather.wind))
-    effect.setFloat('bodies', this.motion.used)
-    if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
+    const camera = this.scene.activeCamera!, gale = Math.hypot(...frame.weather.wind)
     const aloft = this.view ? undefined : cloudCoverOf(this.scene),
-      clouds = aloft?.view?.camera === this.scene.activeCamera ? aloft?.view : undefined
-    if (aloft?.planet) effect.setVector4('planet', aloft.planet)
-    else effect.setFloat4('planet', 0, 0, 0, 0)
-    effect.setFloat('cloudy', clouds ? 1 : 0)
-    if (clouds) {
-      effect.setTexture('cloudLight', clouds.light)
-      effect.setTexture('cloudAway', clouds.away)
-    } else {
-      effect._bindTexture('cloudLight', engine.emptyTexture)
-      effect._bindTexture('cloudAway', engine.emptyTexture)
+      clouds = aloft?.view?.camera === camera ? aloft.view : undefined
+    if (!this.temporal || t.resolveReference) {
+      effect = this.bind('resolve', t.resolveReference ?? t.image[now])
+      this.see(effect)
+      effect._bindTexture('lit', lit.texture!)
+      effect._bindTexture('past', t.image[1 - now].texture!)
+      effect._bindTexture('surfaceMeta', t.main.textures![3])
+      effect._bindTexture('depthMap', t.depth)
+      effect.setMatrix('siteBefore', this.siteBefore)
+      effect.setMatrix('shipBefore', this.shipBefore)
+      effect.setFloat2('full', t.w, t.h)
+      effect.setFloat2('target', t.width, t.height)
+      effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
+      effect.setFloat('age', this.historyAge)
+      effect.setFloat('moving', this.moving ? 1 : 0)
+      effect.setFloat('shipDepth', frame.cabin)
+      effect.setFloat('gale', gale)
+      effect.setFloat('bodies', this.motion.used)
+      if (this.motion.used) effect.setMatrices('bodyBefore', this.bodiesBefore)
+      if (aloft?.planet) effect.setVector4('planet', aloft.planet)
+      else effect.setFloat4('planet', 0, 0, 0, 0)
+      effect.setFloat('cloudy', clouds ? 1 : 0)
+      if (clouds) {
+        effect.setTexture('cloudLight', clouds.light)
+        effect.setTexture('cloudAway', clouds.away)
+        effect.setMatrix('cloudView', clouds.toScreen)
+      } else {
+        effect._bindTexture('cloudLight', engine.emptyTexture)
+        effect._bindTexture('cloudAway', engine.emptyTexture)
+      }
+      this.draw()
     }
-    if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
-    this.draw()
+    if (this.temporal) {
+      this.temporal.run({
+        lit, depth: t.depth, meta: t.main.textures![3], previous: t.image[1 - now], output: t.image[now],
+        observer: camera.getWorldMatrix(), siteBefore: this.siteBefore, shipBefore: this.shipBefore,
+        clouds, planet: aloft?.planet, lens: this.lens, near: camera.minZ, far: camera.maxZ,
+        jitter: this.jitter, age: this.historyAge, moving: this.moving, cabin: frame.cabin, gale,
+        bodies: this.motion.used, transforms: this.bodiesBefore,
+      }, this.extra.stage === 'resolve' ? 1 + this.extra.times : 1)
+      if (t.resolveReference) this.temporalCheck!.run(t.image[now], t.resolveReference)
+    }
+    this.historyAge = Math.min(this.historyAge + 1, 24)
 
     // The hour is already in the light, and a cabin is dark beside its windows.
     // So only daylight outside is judged by the view itself.
@@ -1453,6 +1475,8 @@ export class Pipeline {
     this.wavelet?.dispose()
     this.waveletCheck?.dispose()
     this.bloom?.dispose()
+    this.temporal?.dispose()
+    this.temporalCheck?.dispose()
     for (const undo of this.release) undo()
     this.free()
     for (const s of Object.values(this.stages)) s?.dispose()
