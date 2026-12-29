@@ -1,6 +1,7 @@
 import { millWindow, millCoating } from '../../citykit/fitout/rigWorks'
 import { occupied } from '../../citykit/stackskin/rooms'
 import { coping } from './eaves'
+import { horizonCourt } from '../../citykit/fitout/horizonCourt'
 import { tile } from '../../port/kit'
 import { type Coating, type V, Y } from '../../vessel/geometry'
 import type { Course, Skin } from './plans'
@@ -174,6 +175,8 @@ function facade(b: Site, skin: Skin, a: V, d: V, c: V, e: V, index: number) {
     }
   } else {
     const pitch = Math.max(1, Math.ceil(L / (home ? 10.137 : 7.467)))
+    if (b.id === 2 && a[1] >= 27 && (index === 0 || index === 1))
+      horizonCourt(b, a, out, w, l, r, a[1] + low, rise, count, pitch, z, a[1] + h)
     const frontDeck = home && front
     for (let j = 1; j < count; j++) {
       const y = low + rise * j

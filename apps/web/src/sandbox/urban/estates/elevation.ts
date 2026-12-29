@@ -1,4 +1,5 @@
 import { relayWall } from '../../citykit/cladding/broadcast'
+import { horizonAerial } from '../../citykit/fitout/horizonAerial'
 import { allocated } from '../../citykit/tenants/leases'
 import { staircase, windows } from '../stacks/windows'
 import { tile } from '../../port/kit'
@@ -519,6 +520,7 @@ export function elevation(site: Drawing, wing: Wing, a: Point, b: Point, top: nu
   const leased = f.n[2] > 0.999 && allocated(site.g, wing[4], wing[3])
   const fitted = leased ? undefined : estateBays(f, opening)
   if (!site.lod) return distant(f, opening, leased, fitted)
+  if (!leased) horizonAerial(f, opening)
   const equipped = weatherRooms(f, opening, fitted?.bearings)
   if (!equipped && !leased && f.front && !f.casting) outside(f, opening, fitted?.bearings)
   if (f.rack || f.casting) return shafts(f, opening)
