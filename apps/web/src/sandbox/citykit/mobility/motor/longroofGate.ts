@@ -28,6 +28,14 @@ const mix=(a:number,c:number,k:number)=>a+(c-a)*k
 const amount=(v:number,a:number,c:number)=>Math.min(1,Math.max(0,(v-a)/(c-a)))
 const plan=(b:Car)=>b.fine?edgeLine:b.mid?edgeLine.filter((_,i)=>![1,7,12,14,16].includes(i)):coarse.map(i=>edgeLine[i])
 
+// Station heights and setback of the licence recess. Both the panel
+// drawing and its replaceable EPDM gasket use the same six bends.
+const land=[.457,.483,.647,.665,.749,.813]
+function rebate(tail:number) {
+  const pan=mix(.049,.077,tail)
+  return [.091,pan,pan,.067+.014*tail,.068+.013*tail,.059+.014*tail]
+}
+
 function returnSkin(b:Car,s:number){
   const {fine,mid}=b
   const front=s>0
@@ -72,16 +80,15 @@ function returnSkin(b:Car,s:number){
     // Flat central luggage opening with a 442 mm registration recess.
     // The lower threshold projects past the moving lid. Keep the
     // badge land and number plate entirely on the liftback.
-    const pan=mix(.049,.077,tail)
+    const lip=rebate(tail)
     return [
       at(.327+l,.337-.17*amount(d,0,.26),.131),
       at(.231+l,.121,.027),at(.227+l,.082,.016),
       at(.258+l,.06,.008),at(.314+l,.048),
       at(.344+l,.031),at(.402+l,.027),
       at(.422+l,.038),at(.431+l,.062),
-      at(.457+l,.091),at(.483,pan),at(.647,pan),
-      at(.665,.067+.014*tail),at(.749,.068+.013*tail),
-      at(.813,.059+.014*tail),at(.828,.046),
+      at(land[0]+l,lip[0]),at(land[1],lip[1]),at(land[2],lip[2]),
+      at(land[3],lip[3]),at(land[4],lip[4]),at(land[5],lip[5]),at(.828,.046),
       at(.904-h,.05,.007),at(.971-h,.124,.017),
       at(.998-h,.209,.044),at(.907-h-.066*t,.35-.121*amount(d,0,.26),.115),
     ]
@@ -179,6 +186,67 @@ function shutters(b:Car){
   }
 }
 
+// Trace the gasket over the three depressions in the hatch. Interpolate
+// on the original press stations, including the small upward kick at the
+// bottom fold. This run is inboard of the curved part of the bumper.
+function hatchSeat(u:number,y:number) {
+  const k=edgeLine.findIndex(s=>s[0]>u)
+  const at=([x,d,l]:Plan)=>{
+    const shape=rebate(amount(x,.222,.292))
+    const j=land.findIndex(h=>h>y)
+    return d+mix(shape[j-1],shape[j],amount(y,land[j-1]+(j===1?l:0),land[j]))
+  }
+  const a=edgeLine[k-1],c=edgeLine[k]
+  return mix(at(a),at(c),amount(u,a[0],c[0]))
+}
+
+function hatchSeal(b:Car,q:number) {
+  // The concealed end of the vertical run terminates at the lens.
+  // Carrying the same straight seal above it would cut the handle.
+  const path=[[0,.463],[.221,.463],[.234,.464],[.244,.468],
+    [.251,.475],[.255,.483],[.255,.647],[.255,.665],[.255,.727],
+    [.257,.737],[.263,.747],[.273,.755],[.291,.761],[.326,.764]]
+  const rows=path.map(([x,y],i)=>{
+    const a=path[Math.max(0,i-1)],c=path[Math.min(path.length-1,i+1)]
+    const dx=c[0]-a[0],dy=c[1]-a[1],k=.0032/Math.sqrt(dx*dx+dy*dy)
+    const at=(s:number,z:number):V=>{
+      const u=x-s*dy*k,h=y+s*dx*k
+      return [q*u,h,hatchSeat(u,h)+z-b.nose]
+    }
+    return [at(-1,.011),at(-1,-.0017),at(1,-.0017),at(1,.011)]
+  })
+  press(b,seal,rows,-q,0,1)
+  press(b,black,rows,-q,1,2)
+  press(b,seal,rows,-q,2,3)
+}
+
+// Flush split handle with a returning grip under the nickel fascia.
+// The dead tips and top flanges extend into the pressing. The centre
+// stays open for the reversing optic and stamped maker's crest.
+function hatchGrip(b:Car,q:number) {
+  const route=[
+    [.102,.008,0],[.117,.014,.018],[.133,.019,.031],
+    [.158,.023,.038],[.246,.023,.039],[.405,.022,.038],
+    [.512,.021,.035],[.554,.018,.027],[.578,.014,.018],[.602,.009,0],
+  ]
+  const rows=route.filter((_,j)=>b.fine||![1,4,6,8].includes(j)).map(([x,h,depth])=>{
+    const rise=.856+.02*(x-.108),d=.055+.046*x*x
+    // The ends shrink into their sockets. Keep a few mm of real depth
+    // there so none of the folded edges can collapse at the last row.
+    const r=depth+.003
+    const at=(k:number,l:number):V=>[q*x,rise+k*h,d-l*r-b.nose]
+    return [at(-1,-.21),at(-.93,.16),at(-.74,.37),at(-.29,.56),
+      at(-.48,.73),at(-.56,.81),at(-.44,.96),at(-.14,1),
+      at(.11,1),at(.29,.96),at(.67,.79),at(.89,.35),at(1,-.14)]
+  })
+  press(b,seal,rows,-q,0,2)
+  press(b,obsidian,rows,-q,2,4)
+  press(b,darkNickel,rows,-q,4,7)
+  press(b,wear,rows,-q,7,8)
+  press(b,darkNickel,rows,-q,8,10)
+  press(b,b.ink,rows,-q,10,12)
+}
+
 function loadFloor(b:Car){
   const {mid,fine,t}=b
   if(!mid)return
@@ -196,14 +264,8 @@ function loadFloor(b:Car){
     press(b,darkNickel,guard,-q,0,2)
     press(b,wear,guard,-q,2,3)
     press(b,grain,guard,-q,3)
-    const wall=[[.233,.473,.077],[.272,.498,.086],[.286,.645,.094],
-      [.341,.768,.091],[.515,.862,.065],[.611,.901,.054]]
-    if(fine)for(let j=1;j<wall.length;j++){
-      const [x,y,d]=wall[j-1], [a,h,w]=wall[j]
-      t.beam(seal,p(x,y,d),p(a,h,w),.012,.038)
-    }
-    t.beam(iron,p(.149,.843,.043),p(.598,.85,.06),.033,.034,.006)
-    t.beam(darkNickel,p(.168,.849,.027),p(.582,.857,.045),.009,.012)
+    if(fine)hatchSeal(b,q)
+    hatchGrip(b,q)
     t.beam(black,p(.398,.334,.049),p(.79,.353,.074),.058,.065,.008)
     t.beam(red,p(.421,.336,.021),p(.754,.349,.047),.024,.019,.004)
     if(!fine)continue

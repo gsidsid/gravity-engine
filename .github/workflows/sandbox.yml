@@ -1,4 +1,4 @@
-name: Capital kerbaventrear study
+name: Capital kerbmountheel study
 on:
   workflow_dispatch:
 permissions:
@@ -38,62 +38,69 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: ordoFit
+      - name: horizonPylon
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoFit.mjs 2>&1 | tee ordoFit.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPylon.mjs 2>&1 | tee horizonPylon.txt
+      - name: turnbackFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/turnbackFit.mjs 2>&1 | tee turnbackFit.txt
       - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
+      - name: ordoFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoFit.mjs 2>&1 | tee ordoFit.txt
       - name: roadpress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 2>&1 | tee roadpress.txt
-      - name: rakeFit
+      - name: horizonTruck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rakeFit.mjs 2>&1 | tee rakeFit.txt
-      - name: clearancePane
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonTruck.mjs 2>&1 | tee horizonTruck.txt
+      - name: catchLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/clearancePane.mjs 2>&1 | tee clearancePane.txt
-      - name: horizonFrost
+          SHEET=1 THEMES=$name node tools/capital/dispatch/catchLight.mjs 2>&1 | tee catchLight.txt
+      - name: jambLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonFrost.mjs 2>&1 | tee horizonFrost.txt
-      - name: Pane
+          SHEET=1 THEMES=$name node tools/capital/dispatch/jambLight.mjs 2>&1 | tee jambLight.txt
+      - name: catchFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee glass.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/catchFit.mjs 2>&1 | tee catchFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbaventrear-${{ matrix.mission }}
+          name: kerbmountheel-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

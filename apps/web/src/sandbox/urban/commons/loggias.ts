@@ -1,5 +1,6 @@
 import { tile } from '../../port/kit'
 import { horizonWeir } from '../../citykit/fitout/horizonWeir'
+import { horizonExchange } from '../../citykit/fitout/horizonExchange'
 import { type Coating, type V } from '../../vessel/geometry'
 import { type Wall, plane, level, left, down, signs, Z, X, Y, zinc, oak } from './district'
 
@@ -215,6 +216,7 @@ export function elevation(e: Wall) {
     }
     return
   }
+  if (d.role === 7 && d.edition === 1) horizonExchange(e)
   if (!d.mid) {
     const y = b.lo + Math.min(b.lo ? 1.676 : 4.786, (b.top - b.lo) * 0.243)
     if (major) d.t.face(plane(-w, w, b.lo, y, 0), main ? b.belt : b.main, Z)

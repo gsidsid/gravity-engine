@@ -4,6 +4,7 @@ import { metal } from '../../port/metalwork'
 import { legend, label } from '../../port/legends'
 import { type Axes, X, Y, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
+import { horizonMount, horizonSill, horizonPad } from '../../citykit/fitout/horizonMount'
 
 const upright: Axes = [Y, Z, X],
   zinc = metal.satin(0x8d9691),
@@ -20,8 +21,8 @@ export function intake(g: Works, theme: PortTheme, lod: number) {
     t.rib,
     [
       [0, 2.628, 3.315, 0.346],
-      [0.86, 2.579, 3.286, 0.322],
-      [4.58, 2.472, 3.05, 0.414],
+      [0.86, 2.579, 2.934, 0.416],
+      [4.58, 2.472, 2.891, 0.468],
       [6.582, 2.661, 3.232, 0.459],
     ],
     [0, 0, -0.38],
@@ -38,12 +39,16 @@ export function intake(g: Works, theme: PortTheme, lod: number) {
     [0, 0, 0],
     upright,
   )
+  horizonSill(g, theme, lod)
   if (!lod) return
   b.box(black, [0, 2.119, 2.338], [4.787, 4.218, 0.494], 0.091)
   b.box(t.dark, [0, 2.094, 2.559], [4.317, 4.133, 0.143])
   b.box(t.trim, [0, 4.778, 3.098], [5.591, 0.784, 0.16], 0.062)
+  b.box(t.frame, [0, 4.128, 2.733], [4.071, 0.131, 0.441])
   b.box(t.light, [0, 4.067, 2.836], [3.775, 0.044, 0.243])
   legend(b, label.lift, [0, 4.767, 3.191], 2.311, 0.559, 0.501)
+  for (const s of [-1, 1])
+    b.box(zinc, [s * 1.165, 4.767, 3.145], [0.043, 0.584, 0.107])
   for (const a of [-1, 1]) {
     b.loft(
       t.shell,
@@ -75,6 +80,7 @@ export function intake(g: Works, theme: PortTheme, lod: number) {
       b.box(t.frame, [0, y, 2.635], [4.161, 0.194, 0.039])
       b.box(zinc, [0, y + 0.056, 2.658], [4.017, 0.027, 0.018])
     }
+    b.box(zinc, [0, 0.067, 2.656], [3.577, 0.112, 0.276])
     b.box(t.dark, [0, 0.087, 2.817], [3.659, 0.163, 0.229], 0.043)
     for (let j = -6; j < 7; j++) b.box(t.trim, [0.263 * j, 0.098, 2.932], [0.147, 0.088, 0.041])
   }
@@ -99,6 +105,7 @@ export function pier(g: Works, theme: PortTheme, wide: boolean, lod: number) {
     upright,
   )
   const depth = v - 0.57
+  if (!wide && lod) horizonPad(g, theme, lod)
   for (const a of [-1, 1]) {
     b.box(t.frame, [a * 2.674, -47.28, 0], [0.339, 84.44, depth * 0.965])
     if (!lod) continue
@@ -123,18 +130,17 @@ export function tower(g: Works, theme: PortTheme, lod: number) {
     t.rib,
     [
       [-2.18, 3, 3.13, 0.79],
-      [4.1, 3.08, 3.2, 0.85],
-      [10.1, 2.76, 2.98, 0.974],
+      [4.1, 2.715, 2.665, 0.616],
+      [10.1, 2.76, 2.821, 0.774],
       [12.36, 2.03, 2.291, 0.738],
     ],
     [0, 0, 0],
     upright,
   )
   b.box(t.dark, [0, 12.446, 0], [3.31, 0.214, 3.21])
+  horizonMount(g, theme, lod)
   if (!lod) return
   for (const a of [-1, 1]) {
-    b.box(t.frame, [a * 3, 4.72, 0], [0.511, 9.42, 2.816], 0.18)
-    b.box(t.trim, [a * 3.233, 4.81, 0], [0.125, 7.97, 2.03])
     b.box(black, [0, 7.47, a * 2.893], [3.134, 2.017, 0.468], 0.162)
     b.box(t.glass, [0, 7.52, a * 3.113], [2.865, 1.638, 0.132])
     b.box(bead, [0, 8.04, a * 3.178], [2.467, 0.108, 0.031])
@@ -155,6 +161,7 @@ export function tower(g: Works, theme: PortTheme, lod: number) {
     10,
     upright,
   )
+  b.pipe(zinc, [0, 12.768, 0], [0, 12.823, 0], 0.364, 10)
   b.turn(
     bead,
     [0, 12.8, 0],

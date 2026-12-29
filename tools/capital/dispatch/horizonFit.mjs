@@ -46,7 +46,7 @@ for(const [f,k] of casesForBody)for(const lod of [0,1,2]){
  const all=done()
  const [u,v,height]=dimensions(f,k)??dimensions(f,0)
  const total=slices.reduce((s,[,,n])=>s+n,0)
- if(lod===0){
+ if(lod===0&&!globalThis.profileChecks){
    if(total)issue('distant template changed',total)
    continue
  }
@@ -64,7 +64,7 @@ for(const [f,k] of casesForBody)for(const lod of [0,1,2]){
      p.low[i%3]=Math.min(g.pos[i],p.low[i%3])
      p.high[i%3]=Math.max(g.pos[i],p.high[i%3])
    }
-   if(p.new && (p.low[1]<5.9||p.high[1]>height+.02||p.low[0]<-u||p.high[0]>u||p.low[2]<-v||p.high[2]>v))issue('envelope',label(p),[u,v,height])
+   if(p.new && (p.low[1]<(globalThis.profileChecks?.sole??5.9)||p.high[1]>height+.02||p.low[0]<-u||p.high[0]>u||p.low[2]<-v||p.high[2]>v))issue('envelope',label(p),[u,v,height])
  }
  let ix=0
  const idx=[],collision=[]
@@ -103,7 +103,7 @@ for(const [f,k] of casesForBody)for(const lod of [0,1,2]){
    const loose=added.filter(r=>rootPart(r)===q)
    issue('loose',loose.length,loose.slice(0,3).map(label).join(' / '))
  }
- const largest=lod===2?8000:3100
+ const largest=lod===2?8000:lod===1?3100:180
  if(total>largest)issue('mass',total,largest)
  console.log(tag,slices.length,'zones,',total,'extra of',g.idx.length/3,'triangles,',attachments,'independent bearings')
  anchors+=attachments

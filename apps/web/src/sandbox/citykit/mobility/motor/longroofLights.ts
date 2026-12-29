@@ -3,56 +3,48 @@ import { type V, type Coating, sub, mul, add } from '../../../vessel/geometry'
 import { diode, brake } from '../../../motorpool/shop'
 import { metal } from '../../../port/metalwork'
 import { press } from './pressingDie'
-import { black, obsidian, lens, orange, red, sheet } from './die'
+import { black, obsidian, lens, orange, red, sheet, mix } from './die'
 
 const pewter=metal.satin(0x8c806b),foil=metal.turned(0xcbc4ab)
 const wine=metal.glass(0x541d20),glass=metal.glass(0x152329)
 
-// One lens on either side of the opening lid. Its rectangular tail
-// upright registers with the stop repeater in the rear quarter rail.
-// The short return across the corner is sealed to the folded bumper.
-function unit(b:Car,s:number,q:number){
-  const {mid,fine,nose,t}=b
-  const front=s>0
-  const course=front?
+function headMask(b:Car,q:number){
+  const {mid,nose,t}=b
+  const course=
     [[.204,.073,.544,.686],[.241,.032,.529,.709],[.307,.018,.515,.729],
       [.429,.017,.523,.739],[.636,.016,.533,.747],[.772,.014,.542,.753],
       [.819,.018,.557,.752],[.862,.06,.575,.748],[.908,.135,.597,.742],
       [.939,.211,.603,.727],[.945,.268,.613,.715],[.938,.306,.624,.702],
-      [.928,.326,.632,.693]]:
-    [[.281,.123,.58,.761],[.315,.045,.564,.784],[.364,.016,.558,.788],
-      [.558,.015,.552,.805],[.631,.014,.538,.818],[.718,.014,.519,.844],
-      [.798,.018,.504,.873],[.846,.049,.509,.897],[.909,.13,.536,.925],
-      [.941,.187,.584,.93],[.946,.243,.633,.926],[.927,.316,.753,.905]]
-  const p=(x:number,y:number,d:number):V=>[x*q,y,s*(nose-d)]
+      [.928,.326,.632,.693]]
+  const p=(x:number,y:number,d:number):V=>[x*q,y,nose-d]
   const basis=course.filter((_,i)=>mid||![1,3,5,7,9].includes(i))
   const mask=basis.map(([x,d,l,h])=>{
     // Only the front bucket wraps right round the wing. Its inner
     // flanges follow the local normal as they turn inboard. Extruding
     // those lips purely aft leaves two black spikes on the fender.
-    const turn=front&&x>.8?Math.min(1,(d+.024)/.292):0
+    const turn=x>.8?Math.min(1,(d+.024)/.292):0
     const out=Math.sin(turn*Math.PI*.5),face=Math.cos(turn*Math.PI*.5)
     const at=(y:number,k:number)=>p(x-k*out,y,d+k*face)
     const a=Math.min(1,(h-l)/.128)
     // The apron behind the inboard corner is still heading sideways
     // while the lens is turning aft. Key both hidden hems into that
     // angled jamb, including the coarse draw with its wider chords.
-    const overlap=front&&x>.7?Math.max(0,Math.min(1,(.139-d)/.09)):0
+    const overlap=x>.7?Math.max(0,Math.min(1,(.139-d)/.09)):0
     return [at(l+.006,.104+.047*overlap),at(l,.017),at(l+.005,.002),
        at(l+.012,-.003),at(l+.018,-.003),at(l+.025,.002),
        at(h-.024*a,.002),at(h-.016*a,-.004),at(h-.009*a,-.004),at(h,.011),at(h-.004,.132+.021*overlap)]
   })
   if(mid){
-    press(b,black,mask,s*q,0,3)
-    press(b,pewter,mask,s*q,3,4)
-    press(b,seal,mask,s*q,4,5)
-    press(b,front?glass:wine,mask,s*q,5,7)
-    press(b,front?foil:red,mask,s*q,7,8)
-    press(b,black,mask,s*q,8,10)
+    press(b,black,mask,q,0,3)
+    press(b,pewter,mask,q,3,4)
+    press(b,seal,mask,q,4,5)
+    press(b,glass,mask,q,5,7)
+    press(b,foil,mask,q,7,8)
+    press(b,black,mask,q,8,10)
   }else{
-    press(b,front?obsidian:wine,mask.map(r=>[r[0],r[2],r[8],r[10]]),s*q)
+    press(b,obsidian,mask.map(r=>[r[0],r[2],r[8],r[10]]),q)
   }
-  if(front){
+  {
     // Clipped heel behind the repeater. Fan the small upper and lower
     // rebates separately so there is no exposed back face from aft.
     const r=mask[mask.length-1]
@@ -60,6 +52,102 @@ function unit(b:Car,s:number,q:number){
     const hub:V=[q*.88,.663,r[0][2]]
     for(let j=0;j<cap.length;j++)t.face([hub,cap[j],cap[(j+1)%cap.length]],seal,[0,0,-1])
   }
+}
+
+// The black return is a joint, not a solid block of red glass. The
+// painted heel rises outboard and keys into the wing. Dimensions are
+// half-width, setback, heel, cut line, guide centre, brow, outward
+// normal in X, and the two coordinates of the concealed fixing land.
+// The land has its own radius. A constant extrusion would bow into
+// the wheelhouse and poke back out past the marker on the short mesh.
+const stopCourse=[
+  [.281,.123,.580,.612,.720,.761,0,   .281,.195],
+  [.315,.045,.564,.595,.723,.773,0,   .315,.175],
+  [.364,.016,.551,.583,.726,.782,0,   .364,.162],
+  [.558,.015,.544,.577,.736,.794,0,   .548,.149],
+  [.631,.014,.532,.568,.741,.801,0,   .609,.146],
+  [.718,.014,.516,.554,.763,.817,.04, .681,.141],
+  [.798,.018,.504,.543,.800,.843,.24, .739,.139],
+  [.846,.049,.511,.572,.809,.855,.64, .778,.153],
+  [.881,.086,.524,.620,.815,.862,.76, .798,.169],
+  [.910,.128,.538,.678,.817,.867,.86, .819,.189],
+  [.934,.179,.557,.721,.819,.871,.93, .839,.218],
+  [.948,.226,.579,.750,.821,.871,.99, .853,.248],
+  [.951,.264,.606,.764,.822,.868,1,   .859,.277],
+  [.946,.302,.656,.775,.822,.864,1,   .856,.306],
+  [.932,.332,.691,.779,.821,.858,1,   .844,.332],
+  [.898,.355,.732,.781,.820,.854,1,   .825,.355],
+]
+function stopMask(b:Car,q:number){
+  const {mid,fine,nose}=b
+  const stations=mid?stopCourse:stopCourse.filter((_,i)=>![1,3,5,8,10,12,14].includes(i))
+  const rows=stations.map(([x,d,l,c,u,h,n,a,j])=>{
+    const k=Math.sqrt(1-n*n)
+    const at=(y:number,f:number):V=>[q*(x-f*n),y,d+k*f-nose]
+    const foot=(y:number):V=>[q*a,y,j-nose]
+    return [
+      foot(l+.014),at(l,.017),at(l+.007,.006),at(c-.014,.003),
+      at(c-.01,-.001),at(c-.006,-.001),at(c,.003),at(c+.006,.003),
+      at(u-.022,.003),at(u-.014,.001),at(u-.009,-.004),
+      at(u+.009,-.004),at(u+.014,.001),at(h-.01,.001),
+      at(h,.013),foot(h-.008),
+    ]
+  })
+  const turn=stations.findIndex(v=>v[0]===.798)
+  const rear=rows.slice(0,turn+1),wrap=rows.slice(turn)
+  const lay=(coat:Coating,part:V[][],lo:number,hi:number)=>press(b,coat,part,-q,lo,hi)
+  // Opaque field behind the separate stop cells. The side lens has
+  // a black field below the running light and vertical catadioptric
+  // facets. Both cover faces meet the optical guide edge to edge.
+  if(mid){
+    lay(black,rear,0,4)
+    lay(b.ink,wrap,0,4)
+    lay(pewter,rows,4,5)
+    lay(seal,rows,5,7)
+    lay(wine,rear,7,9)
+    lay(obsidian,rear,9,12)
+    lay(wine,rear,12,13)
+    if(fine){
+      for(let i=0;i+1<wrap.length;i++){
+        const a=wrap[i],c=wrap[i+1]
+        const v=sub(c[7],a[7]),len=Math.hypot(v[0],v[2])
+        const flute:V=[q*v[2]/len*.0038,0,-q*v[0]/len*.0038]
+        const row=(u:number)=>[7,8].map(j=>mix(a[j],c[j],u))
+        const r=row(.36).map(p=>add(p,flute))
+        const t=row(.55).map(p=>add(p,flute))
+        lay(glass,[row(0),r],0,1)
+        lay(red,[r,t],0,1)
+        lay(wine,[t,row(1)],0,1)
+        for(const j of [0,1])sheet(b,j?seal:black,row(0)[j],r[j],t[j],row(1)[j],[0,j?1:-1,0])
+      }
+    }else lay(glass,wrap,7,8)
+    lay(black,wrap,8,10)
+    lay(wine,wrap,11,13)
+    lay(black,rows,13,15)
+  }else{
+    const simple=(r:V[])=>[r[0],r[2],r[6],r[10],r[11],r[13],r[15]]
+    lay(wine,rear.map(simple),0,6)
+    const side=wrap.map(simple)
+    lay(b.ink,side,0,2)
+    lay(glass,side,2,3)
+    lay(black,side,4,6)
+  }
+  for(let i=1;i<wrap.length;i++){
+    const a=wrap[i-1],c=wrap[i]
+    const v=sub(c[10],a[10])
+    b.rig.skin(0xff301b,[a[10],c[10],c[11],a[11]],[q*v[2],0,-q*v[0]],brake)
+  }
+}
+
+// One lens on either side of the opening lid. Its rectangular tail
+// upright registers with the stop repeater in the rear quarter rail.
+// The short return across the corner is sealed to the folded bumper.
+function unit(b:Car,s:number,q:number){
+  const {mid,fine,nose,t}=b
+  const front=s>0
+  if(front)headMask(b,q)
+  else stopMask(b,q)
+  const p=(x:number,y:number,d:number):V=>[x*q,y,s*(nose-d)]
   const out:V=[0,0,s]
   // Keep all primary circuits on the surveyed spill plane. The guide
   // itself is only a few mm proud of the optical backing plate.
@@ -113,9 +201,10 @@ function unit(b:Car,s:number,q:number){
     }
   }
   if(!mid)return
-  const a=front?.663:.796
-  t.beam(seal,p(.942,a,.225),p(.934,a,.298),.043,.024,.004)
-  t.beam(front?orange:red,p(.949,a,.229),p(.946,a,.291),.027,.024,.005)
+  if(front){
+    t.beam(seal,p(.942,.663,.225),p(.934,.663,.298),.043,.024,.004)
+    t.beam(orange,p(.949,.663,.229),p(.946,.663,.291),.027,.024,.005)
+  }
   if(!fine)return
   for(const x of front?[.258,.827]:[.341,.814]){
     const d=x<.3?.024:x<.801?.015:.02
