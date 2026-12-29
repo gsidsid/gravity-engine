@@ -16,6 +16,7 @@ import { hearthLine } from './galleyRange'
 import { crossing, intake } from './ennPanels'
 import { twoTop, windowSettle } from './ennSeats'
 import { windowRail, nook } from './galleyTables'
+import { dinerLamp, diningRail, passLight, reader } from './galleyLight'
 
 const apricot=metal.ceramic(0xd89756),cream=metal.grit(0xd6bb88),crust=metal.grit(0x9a5429)
 const espresso=metal.grit(0x49352b), obsidian=metal.ceramic(0x294544)
@@ -134,10 +135,13 @@ function pantryBar(r:Room,x:number,z:number,w:number){
   else box(wall,x,.447,z+.322,w-.271,.537,.056)
   box(opal,x,.852,z+.337,w-.295,.031,.041)
   const end=x+w*.327
-  box(gun,end,1.093,z-.031,.288,.186,.176)
-  box(steel,end,1.216,z-.046,.354,.218,.048)
-  box(obsidian,end,1.215,z-.021,.319,.172,.026)
-  box(bead,end-.102,1.21,z-.004,.061,.063,.012)
+  if(r.name==='DINING')reader(r,end,z)
+  else if(!home){
+    box(gun,end,1.093,z-.031,.288,.186,.176)
+    box(steel,end,1.216,z-.046,.354,.218,.048)
+    box(obsidian,end,1.215,z-.021,.319,.172,.026)
+    box(bead,end-.102,1.21,z-.004,.061,.063,.012)
+  }
   r.light(x,.86,z+.408,w*.427,.512)
   if(r.name==='PANTRY'||r.name==='DINING')passShelf(r,x,z,r.name==='PANTRY')
 }
@@ -179,14 +183,20 @@ export function pantry(r:Room){
     if(home)nook(r,x,z)
     else if(dinner)twoTop(r,x,z,code)
     else table(r,x,2.326,z,styleNo,code,padded)
-    pendant(b,x,1.997,z-.064,soffit,styleNo)
-    r.light(x,1.941,z-.034,.994,1.349)
+    if(home||dinner)dinerLamp(r,x,z-.064,home,code===3)
+    else{
+      pendant(b,x,1.997,z-.064,soffit,styleNo)
+      r.light(x,1.941,z-.034,.994,1.349)
+    }
   }
   const lounge=(x:number,z:number,styleNo:number)=>{
     if(dinner)windowSettle(r,x,z)
     else settle(b,x,2.594,z,styleNo,r.b.id+2,styleNo===0?'tea':styleNo===1?'coffee':'bistro')
-    pendant(b,x,2.06,z-.77,soffit,styleNo)
-    r.light(x,2.004,z-.773,1.137,1.22)
+    if(dinner)diningRail(r,x,z-.77)
+    else{
+      pendant(b,x,2.06,z-.77,soffit,styleNo)
+      r.light(x,2.004,z-.773,1.137,1.22)
+    }
   }
   const rail=(x:number,z:number,length:number,n:number)=>{
     windowRail(r,x,z,length,n)
@@ -197,7 +207,7 @@ export function pantry(r:Room){
     // The front of the warmed landing leaves 970 mm behind it for the cook.
     coldEnd(r)
     pantryBar(r,galley+.354,2.308,3.052)
-    taskbar(r,galley+.327,2.338,2.293,2.317,false)
+    passLight(r,galley+.327,2.338)
     seat(-half+1.353,d-1.026,5,4)
     rail(half-1.964,d-.512,3.064,3)
   }else if(dinner){
