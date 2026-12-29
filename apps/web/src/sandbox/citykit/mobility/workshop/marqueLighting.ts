@@ -2,7 +2,9 @@ import { type V, mul } from '../../../vessel/geometry'
 import { type Car, iron, alloy, seal, sides, steel } from '../../../urban/fleet/schedule'
 import { brake, diode } from '../../../motorpool/shop'
 import { end, pin } from '../heavy/form'
-import { sheet } from '../motor/die'
+import { sheet, mix } from '../motor/die'
+import { press } from '../motor/pressingDie'
+import { liftback } from './namiEnds'
 import { draw } from '../heavy/pintleKit'
 import { coal, garnet } from './shop'
 import { cast, flint, fog, orbit, silver } from './marqueShell'
@@ -104,20 +106,94 @@ function coupe(b:Car,s:number,q:number){
   }
 }
 
-// The hatch lamp runs out into the wing with an undercut on the
-// inner side against the charging door, and a long upper prism that
-// rises into the rear haunch. Only the light guides are planar. Both
-// of their optical centres remain on the surveyed throw plane.
+
+// Two pressure-sealed optics, split at the actual lid seam. The
+// fluted reversing window sits in the inner cell. Adjacent to the
+// wraparound guide an outsized oblique prism takes the turn signal.
+function delivery(b:Car,s:number) {
+  const course=liftback(b,s)
+  const rows=course.map(({x,h,toe,lip,low,top,p,lamp})=>{
+    const a=Math.min(1,Math.max(0,(x-.26)/.06))
+    const k=.006+.005*a
+    const pocket=h-k-lip
+    const root=(n:number,d:number)=>p(low+n*(toe-low),d)
+    const mid=(n:number,d:number)=>p(lip+n*pocket,d)
+    const ridge=(n:number,d:number)=>p(h+k+(top-h-k)*n,d)
+    return [root(.04,.019),root(.24,.014),root(.4,.009),root(.64,.009),
+      root(.83,.004),lamp(toe),lamp(lip),mid(.06,.004),mid(.14,.01),
+      mid(.23,.013),mid(.34,.006),mid(.53,.006),mid(.68,.011),
+      mid(.79,.012),mid(.91,.003),lamp(h-k),lamp(h+k),
+      ridge(.23,.003),ridge(.55,.008),ridge(.83,.008),ridge(.95,.021)]
+  })
+  const split=course.findIndex(cell=>cell.x===.612)
+  const tile=(m:typeof coal,a:V[][],i:number,j:number)=>{
+    if(split<0){press(b,m,a,-s,i,j);return}
+    press(b,m,a.slice(0,split+1),-s,i,j)
+    press(b,seal,a.slice(split,split+2),-s,i,j)
+    press(b,m,a.slice(split+1),-s,i,j)
+  }
+  const coat=(m:typeof coal,i:number,j:number)=>tile(m,rows,i,j)
+  for(let i=0;i<rows.length-1;i++){
+    const a=rows[i],c=rows[i+1]
+    const x=course[i].x
+    const active=(j:number,id:number)=>{
+      if(i===split||!id){
+        press(b,i===split?seal:orbit,[a,c],-s,j,j+1)
+        return
+      }
+      const light:V=[s*(c[j][2]-a[j][2]),0,-s*(c[j][0]-a[j][0])]
+      b.rig.skin(id===9?0xff9d34:0xff3528,[a[j],c[j],c[j+1],a[j+1]],light,id)
+    }
+    active(5,x<.312?0:x<.688?brake:x<.706?0:x<.778?9:0)
+    active(15,x>=.294&&x<.88?brake:0)
+  }
+  if(!b.mid){
+    const simple=rows.map(r=>[r[0],r[2],r[5],r[6],r[15],r[16],r[20]])
+    tile(coal,simple,0,2);tile(orbit,simple,3,4)
+    tile(garnet,simple,5,6)
+    return
+  }
+  coat(seal,0,2);coat(flint,2,3);coat(orbit,3,4)
+  coat(garnet,4,5);coat(garnet,6,7);coat(coal,7,9)
+  coat(orbit,9,10)
+  if(b.fine){
+    // The three-sided returns are displaced inward at both margins
+    // of the clear lens, so they cannot cut into the adjacent LED.
+    for(let i=0;i+1<rows.length;i++){
+      const x=course[i].x
+      const a=rows[i],c=rows[i+1]
+      if(x<.342||x>=.612){
+        press(b,i===split?seal:orbit,[a,c],-s,10,11)
+        continue
+      }
+      const chamber=x<.484
+      const n=chamber?4:2
+      const slat=(u:number,d:number)=>{
+        const l=mix(a[10],c[10],u),r=mix(a[11],c[11],u)
+        const p=mix(l,r,.11),q=mix(l,r,.86)
+        p[2]+=d;q[2]+=d
+        return [l,p,q,r]
+      }
+      for(let j=0;j<n;j++){
+        const v=[slat(j/n,0),slat((j+.21)/n,.0024),
+          slat((j+.51)/n,.0021),slat((j+.62)/n,-.002),
+          slat((j+.73)/n,-.002),slat((j+1)/n,0)]
+        for(const [k,m] of [orbit,chamber?fog:coal,chamber?flint:orbit,
+            chamber?silver:garnet,orbit].entries())press(b,m,v.slice(k,k+2),-s)
+      }
+    }
+  }else coat(fog,10,11)
+  coat(orbit,11,13);coat(coal,13,14)
+  coat(garnet,14,15);coat(garnet,16,18)
+  coat(orbit,18,20)
+}
+
 function hatch(b:Car,s:number,q:number){
+  if(s<0)return delivery(b,q)
   const {fine,mid,t}=b
   const {at,f,cell:guide,optic}=chamber(b,s,q)
-  const rear=s<0
-  // Pigment the side wall of the blade itself. A silver reflector
-  // behind a red tail lens must not read as a white emitter above it.
-  const cell=(rim:Rim,turn=false)=>guide(rim,turn,0,turn?cast:rear?garnet:orbit)
-  const gauge:Rim=rear?
-    [[.275,.611],[.293,.559],[.338,.54],[.697,.531],[.778,.544],
-      [.823,.591],[.832,.666],[.797,.734],[.735,.748],[.36,.711],[.29,.683]]:
+  const cell=(rim:Rim,turn=false)=>guide(rim,turn,0,turn?cast:orbit)
+  const gauge:Rim=
     [[.304,.576],[.329,.512],[.384,.484],[.682,.489],[.756,.517],
       [.801,.566],[.818,.645],[.805,.706],[.373,.698],[.323,.674]]
   const land=(scale:number,z:number,tuck:number,brow=1)=>gauge.map(([x,y])=>{
@@ -133,7 +209,7 @@ function hatch(b:Car,s:number,q:number){
   }
   // Recess the outside corners into the stamped wing. The socket wall
   // and rolled hem can be seen in oblique views but conceal the tray.
-  const back=land(1.14,rear?2.358:2.36,2.45,1.13)
+  const back=land(1.14,2.36,2.45,1.13)
   const rim=land(1.008,2.439,.167)
   const pan=land(.894,2.416,0)
   if(mid){
@@ -142,27 +218,14 @@ function hatch(b:Car,s:number,q:number){
     ring(back,mould,b.ink,1)
     ring(mould,rim,b.ink,1)
     ring(rim,seat,cast,1)
-    ring(seat,edge,rear?garnet:silver,0)
+    ring(seat,edge,silver,0)
     ring(edge,pan,seal,-1)
   }else{
     ring(back,rim,b.ink,1)
     ring(rim,pan,seal,-1)
   }
   // The pan is pressed flat to take the replaceable optic barrels.
-  t.face(pan,rear?garnet:orbit,f[0])
-  if(rear){
-    cell([[.342,.569],[.697,.582],[.681,.613],[.377,.597]])
-    cell([[.711,.576],[.766,.565],[.777,.643],[.708,.623]],true)
-    cell([[.337,.667],[.754,.686],[.768,.71],[.38,.693]])
-    if(!mid)return
-    t.beam(iron,at(.324,.646,2.41),at(.783,.67,2.421),.01,.036)
-    t.beam(silver,at(.377,.617,2.413),at(.525,.625,2.425),.013,.021)
-    if(fine)for(let i=0;i<7;i++){
-      const x=.543+.022*i,k=i*.002
-      t.beam(cast,at(x,.622+k*.5,2.411),at(x+.014,.65+k*.5,2.428),.008,.013)
-    }
-    return
-  }
+  t.face(pan,orbit,f[0])
   cell([[.507,.576],[.69,.583],[.682,.613],[.519,.607]])
   cell([[.705,.554],[.751,.565],[.762,.634],[.71,.621]],true)
   cell([[.36,.648],[.763,.666],[.779,.686],[.381,.667]])
