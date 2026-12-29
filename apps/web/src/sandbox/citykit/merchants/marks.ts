@@ -30,6 +30,61 @@ export function device(t:Shell,id:Device,at:Bed,n:V,center:number,size:number,
   }
   const sides=[-1,1]
   switch(id){
+    case 'fan':{
+      // Memel. The lacquered screen radiates from an exposed hinge.
+      for(let j=-2;j<=2;j++){
+        const a=j*.433,c=Math.cos(a),s=Math.sin(a)
+        const ray:number[]=[]
+        for(const [u,v] of [[-.034,.197],[.034,.197],[.128,.764],[0,.819],[-.128,.764]])
+          ray.push(.702*(u*c+v*s),.916*(v*c-u*s)-.392)
+        patch(...ray)
+      }
+      patch(-.089,-.344,0,-.252,.089,-.344,0,-.445)
+      return
+    }
+    case 'floe':
+      // Eira's mountain silhouette and a second, reflected cut in the ice.
+      patch(-.471,-.032,-.128,.422,-.058,.263,-.224,-.032)
+      patch(-.163,-.032,.129,.312,.43,-.032)
+      patch(-.448,-.097,.471,-.097,.241,-.202,-.306,-.202)
+      patch(-.196,-.259,.21,-.259,.03,-.447)
+      return
+    case 'heartwood':
+      // Two coiled leaves over a severed cambium ring.
+      patch(-.423,.467,-.139,.361,-.019,.173,-.026,-.031,-.246,.067,-.384,.246)
+      patch(.044,-.048,.112,.196,.289,.324,.442,.345,.405,.158,.281,.047)
+      patch(-.459,-.017,-.397,-.202,-.171,-.387,-.123,-.226)
+      patch(.434,-.052,.373,-.214,.169,-.371,.123,-.236)
+      block(.002,-.318,.1,.269)
+      return
+    case 'ember':
+      // Moran. Negative space between the central tongue and the two
+      // cast-iron returns is a full slot, visible at both sizes.
+      patch(-.176,-.297,-.1,.136,.133,.447,.114,-.013)
+      patch(-.446,.091,-.246,-.068,-.224,-.303,-.424,-.169)
+      patch(-.091,-.317,.306,.006,.42,.191,.371,-.167,.181,-.317)
+      block(0,-.424,.732,.093)
+      return
+    case 'split':
+      // The two stamps on ENN's induction range share a common diagonal.
+      for(const s of sides){
+        patch(s*.037,-.144,s*.127,.143,s*.373,.371,s*.319,.133)
+        patch(s*.05,-.364,s*.117,-.181,s*.363,.038,s*.306,-.139)
+      }
+      return
+    case 'crescent':{
+      // A shallow pan seen end on, with the handle clear of the rim.
+      const arc:number[]=[]
+      for(let j=0;j<=12;j++){
+        const a=Math.PI*j/12
+        arc.push(.425*Math.cos(a),-.096-.321*Math.sin(a))
+      }
+      patch(...arc)
+      patch(-.406,-.025,.228,-.025,.476,.206,.377,.206)
+      block(-.248,.23,.119,.193)
+      block(-.041,.289,.123,.297)
+      return
+    }
     case 'escapement':
       // Pair of mirror-cut escapement pallets on a long silver pin.
       // The slits between the wings and the pin survive the small die.
