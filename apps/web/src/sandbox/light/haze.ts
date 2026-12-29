@@ -596,7 +596,9 @@ export class Haze {
     const wrapper = this.effects[kind], effect = wrapper.effect
     const now = { ...air, ...this.trial }
     engine.enableEffect(wrapper.drawWrapper)
-    engine.setAlphaMode(Constants.ALPHA_ONEONE)
+    // Surface lights accumulate (direction × luminance, luminance).
+    // Preserving destination alpha here would leave the divisor at zero.
+    engine.setAlphaMode(kind === 'pool' ? Constants.ALPHA_ONEONE_ONEONE : Constants.ALPHA_ONEONE)
     engine.setState(false)
     engine.setDepthBuffer(false)
     engine.setDepthWrite(false)
