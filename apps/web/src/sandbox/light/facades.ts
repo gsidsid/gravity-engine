@@ -108,7 +108,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   vec2 p,vec2 size,vec3 e,vec3 l,vec2 px,float seed,vec4 look,vec3 paint,vec3 day){
   float wide=max(px.x,px.y);
   int style=int(look.x*4.);
-  vec3 alloy=mix(vec3(.055,.05,.046),vec3(.177,.187,.19),step(.45,look.y));
+  vec3 frameAlloy=mix(vec3(.055,.05,.046),vec3(.177,.187,.19),step(.45,look.y));
   // Corner posts and a coping close the wall.
   vec2 rim=vec2(min(.45,size.x*.08),min(.7,size.y*.08));
   float frame=1.-facIn(p,rim,size-rim,px);
@@ -130,7 +130,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   if(style==0){
     // Glass runs past the floor slabs, with a dark box behind it there.
     float slab=facSpan(u.x,lo.x,hi.x,px.x/cell.x)*facSpan(u.y,.02,.22,px.y/cell.y);
-    s.albedo=mix(alloy,vec3(.075,.085,.09)*(.8+.5*look.w),slab);s.metal=.85;
+    s.albedo=mix(frameAlloy,vec3(.075,.085,.09)*(.8+.5*look.w),slab);s.metal=.85;
     s.rough=mix(.38,.13,slab);
     float cap=facSpan(u.x+.5,.488,.512,px.x/cell.x);
     s.slope.x+=(fract(u.x+.5)-.5)*cell.x/.04*.5*cap*(1.-smoothstep(.01,.04,px.x));
@@ -213,7 +213,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     float transmit=1.-pow(1.-cosine,5.);
     glow+=inside*(.49+.156*look.w)*transmit*transmit*(1.-.79*blind)*pane;
   }
-  s.albedo=mix(s.albedo,mix(glass,alloy,solid),seen);
+  s.albedo=mix(s.albedo,mix(glass,frameAlloy,solid),seen);
   s.metal=mix(s.metal,mix(metal,.85,solid),seen);
   s.rough=mix(s.rough,mix(rough,.4,solid),seen);
   s.slope=mix(s.slope,slope,seen);
@@ -224,7 +224,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     s.albedo=mix(s.albedo,blade,plant);s.metal=mix(s.metal,.2,plant);s.rough=mix(s.rough,.6,plant);
     s.slope=mix(s.slope,vec2(0.,.35*(1.-smoothstep(.08,.28,px.y))),plant);
   }
-  vec3 trim=style==0?alloy:s.albedo;
+  vec3 trim=style==0?frameAlloy:s.albedo;
   s.albedo=mix(s.albedo,trim*(1.-.3*runs),frame);
 }
 
