@@ -41,7 +41,13 @@ export function contactFragment(lock: number) {
       // and the rockers. The short core is confined to the footprint,
       // with a longer falloff along the rising arc of the tyre.
       if(body.x<1.01&&depth<36.){
-        float skirt=.706*(1.-smoothstep(-.105,.563,outside));
+        // The rocker sits lower than the wheelhouse. Draw its edge out
+        // slightly between pivots, then take light in around each tyre.
+        // Both changes taper out before the overhang or a distant LOD.
+        float arch=1.-smoothstep(.631*r,1.56*r,abs(p.y-z));
+        float sill=1.-smoothstep(0.,.25,max(steering.x-p.y,p.y-steering.y));
+        float relief=mix(-.043*sill,.067,arch);
+        float skirt=.706*(1.-smoothstep(-.105,.563,outside+relief));
         skirt*=1.-.29*smoothstep(body.y-.865,body.y+.13,abs(p.y));
         vec2 tread=max(abs(q)-vec2(.213,.087)*r,vec2(0.));
         float heel=length(tread*vec2(1.34,.73));
