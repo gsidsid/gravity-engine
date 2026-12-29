@@ -69,12 +69,13 @@ export function turnLine(uv:number[],k:number,c:number,s:number){
 }
 
 export const lineReflection=String.raw`
+float fixtureRay=0.;
 #if defined(PORT_FACE) && defined(DIFFUSE) && !defined(MOTOR_TRACTION) && !defined(CITY_SHAPES)
   {
     // Derivatives have to be evaluated before branching on a chart.
     vec3 alongX=dFdx(vPositionW),alongY=dFdy(vPositionW);
     if(vDiffuseUV.y< -120.&&vDiffuseUV.x>120.&&abs(fitted.x+2.)<.01&&
-       abs(fitted.y)>.075&&kindOut<1.5&&rough<.68&&dot(wn,vNormalW)>0.){
+       abs(fitted.y)>.075&&kindOut<1.5&&dot(wn,vNormalW)>0.){
       vec2 cell=floor(vDiffuseUV/16.+.5);
       vec2 delta=vDiffuseUV-16.*cell;
       vec3 src=vec3(delta.x,(cell.x-8.)*.004-lumenP.y,delta.y);
@@ -90,6 +91,18 @@ export const lineReflection=String.raw`
         mat3 toWorld=mat3(tw,cross(wn,tw),wn)*transpose(mat3(tm,cross(n,tm),n));
         vec3 axis=toWorld[cell.y< -519.5?2:0];
         vec3 here=toWorld*src;
+        // Use the nearest part of the actual strip for contact
+        // shadows. Unlike its reflection it stays fixed as the eye
+        // turns. Bound the trace to the front of the light itself.
+        vec3 lamp=here-axis*clamp(dot(here,axis),-halfSpan,halfSpan);
+        float reach=length(lamp);
+        if(reach>.101&&dot(N,lamp)>.08*reach){
+          vec3 o=lamp/dot(abs(lamp),vec3(1.));
+          vec2 key=o.z>=0.?o.xy:(1.-abs(o.yx))*vec2(o.x>=0.?1.:-1.,o.y>=0.?1.:-1.);
+          vec2 code=clamp(floor((key+1.)*16.),0.,31.);
+          float span=reach>.398?4.:reach>.201?2.:1.;
+          fixtureRay=-span*(1.+(code.x+32.*code.y)/1024.);
+        }
         vec3 sight=reflect(-viewDirectionW,N);
         // Closest approach of the reflected viewing ray and the luminous
         // segment. Clamp to the physical end returns, including in profile.
@@ -99,7 +112,7 @@ export const lineReflection=String.raw`
         float d=max(.025,length(beam));
         vec3 L=beam/d;
         float nl=dot(N,L);
-        if(nl>0.){
+        if(nl>0.&&rough<.68){
           vec3 H=normalize(L+viewDirectionW);
           float nh=clamp(dot(N,H),0.,1.),vh=clamp(dot(viewDirectionW,H),0.,1.);
           float r2=rough*rough,across=.068/d,arc=dot(L,axis);

@@ -2,14 +2,16 @@ import { metal } from '../../port/metalwork'
 import { X, Y, Z, type Coating, type V } from '../../vessel/geometry'
 import { hands, gun, nickel, brass, seal, iron, steel, oxide } from './supportsKit'
 import type { Bay } from './courtBay'
+import { strips } from './filmCurtain'
+import { servingTray } from './trolley'
+import { service } from './dinnerware'
 
 const chrome=metal.turned(0xd2cdbc),tarnish=metal.satin(0x796654)
 const black=metal.carbon(0x202528),rib=metal.satin(0x656e6c)
-const glove=metal.elastic(0x344a48),fold=metal.elastic(0x546867)
-const lake=metal.enamel(0x396462),glaze=metal.ceramic(0xdfcda2)
-const stock=metal.ceramic(0x6c8371),ink=metal.enamel(0x55392c)
-const brassLip=metal.turned(0xc29557),clay=metal.ceramic(0xb96e49)
-const pewter=metal.satin(0x909a96),tape=metal.cord(0x9c8665)
+const lake=metal.enamel(0x396462)
+const ink=metal.enamel(0x55392c)
+const brassLip=metal.turned(0xc29557)
+const pewter=metal.satin(0x909a96)
 
 // Most small returns are bent sheet, not separate solid extrusions.
 // Keep the line which catches the strip light and let the hem turn
@@ -34,8 +36,8 @@ export function extractor(r:Bay,x:number){
 // Only the exposed half of each drum is drawn. The rest of its
 // circumference and the bearings are inside the rubber lined bed.
 function drums(r:Bay,x:number,axis:number,load:number){
-  const {at,box,b,t}=r
-  const n=b.ice?4:6
+  const {at,box,t}=r
+  const n=10
   for(let j=0;j<7;j++){
     const z=.179-j*.147
     for(let i=0;i<n;i++){
@@ -62,76 +64,19 @@ function drums(r:Bay,x:number,axis:number,load:number){
 // The joint is deliberately staggered. Steam escaping the shorter
 // centre strips is caught by the outer strips just inside the hood.
 function curtain(r:Bay,x:number){
-  const {at,box,b,t}=r
+  const {box,b}=r
   box(black,x,1.566,-1.074,1.967,.991,.113)
   box(b.ice?lake:b.dry?oxide:gun,x,1.91,-.763,1.981,.288,.558)
   box(steel,x+.003,1.793,-.463,1.949,.102,.107)
   foldOver(r,chrome,x,1.78,-.367,1.81,.092,.029)
-  for(let i=0;i<7;i++){
-    const u=x-.905+.259*i,v=u+.251
-    const y=(i>1&&i<5?1.421:1.187)+.014*((i*5+1)%4)
-    const z=-.688-.042*(i%2)
-    const a=at(u,1.815,-.743),b0=at(u+.079,1.815,-.698),c=at(v,1.815,-.726)
-    const d=at(u,y+.023,z),e=at(u+.079,y+.023,z+.045),f=at(v,y+.023,z+.017)
-    t.face([a,b0,e,d],i%3?fold:glove,Z)
-    t.face([b0,c,f,e],b.dry?ink:glove,Z)
-    t.face([d,e,at(u+.079,y,z+.051),at(u,y,z+.006)],rib,Z)
-    t.face([e,f,at(v,y,z+.023),at(u+.079,y,z+.051)],i===2?brass:iron,Z)
-  }
+  strips(r,x)
 }
 
-// The used dish rides a stamped tray with a shallow return lip.
-// A low pool at the bottom of the well follows the inner bowl.
-// It is lit by the actual under-counter strip, with no emissive paint.
+// The deposited tray bears on three rollers. All articles stand on
+// its flat inner floor. The common fixture pass lights the whole load.
 function crockery(r:Bay,a:number,z:number){
-  const {at,box,b,t}=r
-  box(b.dry?tarnish:rib,a,1.17,z,.833,.036,.546)
-  for(const s of hands)box(nickel,a+s*.4,1.201,z+.003,.034,.049,.531)
-  foldOver(r,steel,a,1.178,z+.293,.766,.054,.053)
-  const center=at(a-.14,1.184,z-.028)
-  const m=b.ice?glaze:b.dry?clay:stock
-  const n=b.ice?12:16
-  t.turn(m,center,b.ice?[
-    [0,.062],[.039,.087],[.112,.094],[.114,.081],[.021,.065],[.019,0]
-  ]:[
-    [0,.101],[.023,.131],[b.dry?.073:.108,.201],[b.dry?.088:.121,.201],
-    [b.dry?.093:.117,.187],[.035,.106],[.027,0],
-  ],n,[Y,Z,X])
-  t.turn(b.ice?ink:b.dry?tarnish:glaze,center,
-    [[.04,b.ice?.071:.118],[.038,0]],n,[Y,Z,X])
-  // In a pocket on the dry end, one handle lies across the drip rack.
-  if(b.ice){
-    // A dessert spoon pressed into a shallow oval die. The bowl
-    // settles on its heel and the handle rests on the tray.
-    const tip=at(a+.14,1.187,z-.11)
-    const rim=(i:number)=>{
-      const u=.051*Math.cos(i*Math.PI/6),v=.032*Math.sin(i*Math.PI/6)
-      return at(a+.14+.5*u-.866*v,1.208,z-.11+.866*u+.5*v)
-    }
-    for(let i=0;i<12;i++)t.face([tip,rim(i),rim(i+1)],chrome,Y)
-    t.beam(nickel,at(a+.16,1.201,z-.074),at(a+.28,1.194,z+.136),.017,.016)
-    const p=at(a-.225,1.274,z-.031),q=at(a-.282,1.278,z-.031)
-    const u=at(a-.284,1.226,z-.031),v=at(a-.216,1.217,z-.026)
-    t.beam(glaze,p,q,.019,.021)
-    t.beam(glaze,q,u,.019,.02)
-    t.beam(glaze,u,v,.018,.019)
-    return
-  }
-  t.beam(brassLip,at(a+.105,1.197,z-.151),at(a+.298,1.198,z+.163),.029,.019)
-  const cut=at(a+.103,1.198,z-.148)
-  t.turn(nickel,cut,[[-.012,.031],[.014,.056],[.018,.051],[.001,0]],10,[Y,Z,X])
-  // A folded cloth and a spun ramekin, or two steel tong blades.
-  if(b.dry){
-    box(tape,a+.239,1.205,z-.138,.218,.041,.187)
-    box(tarnish,a+.245,1.221,z-.112,.221,.019,.061)
-    t.turn(pewter,at(a+.074,1.187,z+.158),[
-      [0,.067],[.071,.074],[.074,.065],[.009,.059],[.008,0]
-    ],12,[Y,Z,X])
-  }else{
-    t.beam(rib,at(a+.333,1.2,z-.187),at(a+.236,1.199,z+.136),.024,.031)
-    t.beam(chrome,at(a+.188,1.2,z-.2),at(a+.236,1.199,z+.129),.026,.027)
-    for(const u of [.188,.338])box(seal,a+u,1.199,z-.162,.043,.03,.118)
-  }
+  servingTray(r,a,z)
+  service(r,a,z)
 }
 
 // Domed index head with a real metal shoulder. Only the first
