@@ -108,7 +108,7 @@ vec3 districtPad(vec3 paint,vec2 q,float radius,vec3 signalColor,vec2 gravel,flo
   return mix(under,apron,deck);
 }
 
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
 uniform highp sampler2D guideways;
 vec4 routeRecord(int i){
   return texelFetch(guideways,ivec2(i%256,i/256),0);

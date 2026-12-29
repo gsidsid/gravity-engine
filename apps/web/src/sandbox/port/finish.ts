@@ -259,7 +259,7 @@ const street = String.raw`
 // There is no second set of lane coordinates and the terminal remains
 // usable on its own when the adjoining relief has no district network.
 const feeder = String.raw`
-  #if defined(PORT_ROUTES) && defined(WEBGL2)
+  #if defined(PORT_ROUTES)
   {
     vec2 xy=siteP.xz;
     float footprint=max(.047,.58*max(length(dFdx(xy)),length(dFdy(xy))));

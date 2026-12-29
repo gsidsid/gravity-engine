@@ -19,17 +19,15 @@ uniform highp sampler2D heightfield;
 // Height is looked up in chart coordinates, curvature in world coordinates.
 // A lawn plot already includes its own translation in the chart point.
 vec3 rooted(vec3 p,vec3 at){
-#ifdef WEBGL2
   // Match the CPU's two triangles exactly when a dense patch is installed.
   if(p.x>bounds.x&&p.z>bounds.y&&p.x<bounds.z&&p.z<bounds.w){
     vec2 uv=(p.xz-bounds.xy)/(bounds.zw-bounds.xy)*vec2(textureSize(heightfield,0)-1);
     if(nested>.5)uv=cellOffset(p.xz-(bounds.xy+bounds.zw)*.5);
     ivec2 a=min(textureSize(heightfield,0)-2,ivec2(floor(uv)));
     vec2 f=uv-vec2(a);
-    p.y=onTriangle(heightfield,a,f);
+    p.y=onTriangle(heightfieldTexture,heightfieldSampler,a,f);
   }else p.y=drawnGround(p.xz,p.y);
   p.y-=fall(at);
-#endif
   return p;
 }
 vec3 landPoint(vec3 p){

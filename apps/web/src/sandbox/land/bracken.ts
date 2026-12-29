@@ -467,7 +467,7 @@ void main(){
   illuminate(p,detail.xy);
   vec4 overhead=texture2D(cover,(p.xz-extent.xy)/extent.z+.5);
   vec2 stamp=crownShade(p.xz,overhead.rg);
-  vec2 contact=rootShade(shadows,focus,p.xz,distanceM,overhead.a);
+  vec2 contact=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,distanceM,overhead.a);
   illumination.r*=1.-.817*sat(dapple(p,sun,sat(stamp.r+.54*stamp.g))+.41*contact.r);
   illumination.g*=1.-.37*sat(stamp.g+.84*contact.g);
   float ao=mix(.57,1.,smoothstep(-.013,.186,part.y));

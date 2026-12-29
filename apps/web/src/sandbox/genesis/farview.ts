@@ -730,7 +730,7 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);
     // At a quarter, half and all of its height.
-    neighbours=vec3(overtopped(cover,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(cover,origin.xz,extent,sun,.85*origin.w,origin.w));`,
+    neighbours=vec3(overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.85*origin.w,origin.w));`,
       ],
       ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
       ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,branchLimit,floor(seed*65535.+.5));crownTree=1.+arrival;'],

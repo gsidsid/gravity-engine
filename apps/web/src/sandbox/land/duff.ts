@@ -130,32 +130,21 @@ float floorVisible(float metres,float distanceM){
   return smoothstep(${forms.leaves.forms[0].until.toFixed(1)},${fading.from.toFixed(1)},metres/max(.000001,distanceM*${grain().toFixed(9)}));
 }
 float leafVisible(float distanceM){return floorVisible(.085,distanceM);}
-vec2 rootShade(sampler2D field,vec4 frame,vec2 xz,float distanceM,float broad){
+vec2 rootShade(texture2D fieldTex,sampler fieldSample,vec4 frame,vec2 xz,float distanceM,float broad){
   vec2 mean_=vec2(.71,.84)*broad;
   if(frame.w<=0.||frame.z<=0.)return mean_;
   vec2 uv=(xz-frame.xy)/frame.z;
   float mix_=frame.w*(1.-smoothstep(.35,.48,length(uv)));
   mix_*=floorVisible(${(forms.foot.forms[0].until * maskExtent / maskSize).toFixed(8)},distanceM);
   if(mix_<=0.)return mean_;
-#ifdef WEBGL2
   float lod=log2(max(1.,distanceM*detailGrain*${(maskSize / maskExtent).toFixed(1)}));
-  vec2 contact=textureLod(field,uv+.5,lod).rg;
-#else
-  vec2 contact=texture2D(field,uv+.5).rg;
-#endif
+  vec2 contact=textureLod(sampler2D(fieldTex,fieldSample),uv+.5,lod).rg;
   return mix(mean_,contact,mix_);
 }
 `
 export const traceDuff = floorDetail + `
 #ifdef FOREST_FLOOR
 uniform sampler2D litter,loam;
-vec4 readBed(sampler2D field,vec2 uv,vec2 dx,vec2 dy){
-#ifdef WEBGL2
-  return textureGrad(field,uv,dx,dy);
-#else
-  return texture2D(field,uv);
-#endif
-}
 // At the chase lens most single needles cover less than a pixel. Resolve
 // shallow grassy mounds and exposed damp channels instead. Two independently
 // warped beds overlap in soil space. The view and sun rays use the same
@@ -175,16 +164,16 @@ float hummocks(vec2 xz,vec3 eye,vec3 slope,float distanceM,float live,
   vec2 point=first*(xz+bend)*meter;
   vec2 along=first*dx*meter,across=first*dy*meter;
   vec2 ray=first*eye.xz*meter*(.256/max(.264,dot(slope,eye)));
-  float top=readBed(litter,point,along,across).a;
+  float top=textureGrad(litter,point,along,across).a;
   point+=ray*(top-.48);
-  vec4 bed=readBed(litter,point,along,across);
-  vec4 s=readBed(loam,point,along,across);
+  vec4 bed=textureGrad(litter,point,along,across);
+  vec4 s=textureGrad(loam,point,along,across);
   vec2 side=second*(xz-.83*bend)*.1217;
   vec2 u=second*dx*.1217,v=second*dy*.1217;
-  vec4 growth=readBed(litter,side,u,v);
-  vec4 matting=readBed(loam,side,u,v);
+  vec4 growth=textureGrad(litter,side,u,v);
+  vec4 matting=textureGrad(loam,side,u,v);
   vec2 delta=first*sun.xz*meter*(.062/max(.237,dot(slope,sun)));
-  float obstacle=readBed(litter,point+delta,along,across).a;
+  float obstacle=textureGrad(litter,point+delta,along,across).a;
   float occlusion=smoothstep(.069,.314,obstacle-bed.a);
   float turf=.57*bed.a+.43*growth.a;
   vec2 raking=(s.rg*2.-1.)*first;
@@ -213,7 +202,7 @@ void forestLight(vec2 xz,vec3 eye,vec3 slope,float distanceM,float woods,float f
     float hit=0.,prev=1.;
     for(int i=1;i<=9;i++){
       float t=float(i)/9.;
-      float gap=1.-t-readBed(litter,start-t*ray,dx,dy).a;
+      float gap=1.-t-textureGrad(litter,start-t*ray,dx,dy).a;
       if(gap<=.0){
         hit=t-gap/min(-.0001,gap-prev)/9.;
         break;
@@ -222,14 +211,14 @@ void forestLight(vec2 xz,vec3 eye,vec3 slope,float distanceM,float woods,float f
     }
     uv=start-hit*ray;
   }
-  vec4 grain=readBed(litter,uv,dx,dy);
-  vec4 micro=readBed(loam,uv,dx,dy);
+  vec4 grain=textureGrad(litter,uv,dx,dy);
+  vec4 micro=textureGrad(loam,uv,dx,dy);
   float shadow=.0;
   if(nearby>.0&&dot(sun,slope)>.0){
     vec2 path=axis*sun.xz*thickness/max(.167,dot(sun,slope));
     for(int i=1;i<=6;i++){
       float rise=float(i)*.094;
-      float height=readBed(litter,uv+rise*path,dx,dy).a;
+      float height=textureGrad(litter,uv+rise*path,dx,dy).a;
       shadow=max(shadow,smoothstep(.014,.131,height-grain.a-rise));
     }
   }
@@ -240,7 +229,7 @@ void forestLight(vec2 xz,vec3 eye,vec3 slope,float distanceM,float woods,float f
   if(transition>.0){
     mat2 other=mat2(.316,.713,-.713,.316);
     vec2 st=other*point+vec2(.294,.735)+bend.yx*1.23;
-    vec4 mixedBed=readBed(litter,st,other*dx,other*dy);
+    vec4 mixedBed=textureGrad(litter,st,other*dx,other*dy);
     float blend=.504+.209*sin(st.x+2.08*st.y+3.1*bend.x);
     grain=mix(grain,mixedBed,transition*blend);
   }

@@ -53,11 +53,7 @@ vec4 deposit(vec2 uv,vec2 id,vec2 dx,vec2 dy){
   vec2 a=normalize(r.xy-.4991);
   mat2 m=mat2(a.x,a.y,-a.y,a.x)*(.722+.582*r.z);
   vec2 offset=vec2(.754877666,.569840291)*r.z;
-#ifdef WEBGL2
   return textureGrad(relief,m*uv+offset,m*dx,m*dy);
-#else
-  return texture2D(relief,m*uv+offset);
-#endif
 }
 vec4 mosaic(vec2 uv,vec2 dx,vec2 dy){
   vec2 d=mat2(1.18,0.,-.68127,1.36255)*uv;
@@ -357,7 +353,7 @@ void main(){
   float direct=max(.0,dot(n,sun));
   float mulch,footMean;
   float coverLight=floorShade(p.xz,range,grade,biome.w,mulch,footMean);
-  vec2 roots=rootShade(shadows,focus,p.xz,range,footMean);
+  vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,footMean);
 #ifdef FOREST_FLOOR
   // Small openings in the woodland canopy admit mottled moving light.
   // Accumulate loose needles and woody fragments below actual crowns.
@@ -432,7 +428,7 @@ void main(){
 #endif
   color+=beamTint()*beam*(.024*rock+.155*slick+.098*snow+.025*fresh)*glint;
   color+=vec3(.062,.117,.163)*slick*pow(1.-sat(dot(n,v)),2.);
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
   vec4 guide=roadAt(p.xz);
   float footprint=max(.047,.58*max(length(dFdx(p.xz)),length(dFdy(p.xz))));
   float feather=2.21+4.83*chips.r+2.41*pebbles.a;

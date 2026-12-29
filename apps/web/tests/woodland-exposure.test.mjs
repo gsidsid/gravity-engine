@@ -29,7 +29,7 @@ test('the ground shadow reaches the understory but does not shadow native treeto
   assert.ok(v.includes('bool portrait=layer>-.5&&layer<1.5&&tree_;'))
   assert.match(v, /if\(!portrait&&\(layer>1\.5\|\|kind>3\.5\)\)\{[^}]*dapple\(p,sun,[^}]*illumination\.g\*=/)
   assert.ok(v.includes('if(portrait){'))
-  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(cover,origin.xz,extent,sun,' + h + '*origin.w,origin.w)'))
+  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(coverTexture,coverSampler,origin.xz,extent,sun,' + h + '*origin.w,origin.w)'))
   assert.ok(crown.fragmentSource.includes('shade=underneath*(1.-smoothstep(.08,.72,h))'))
   assert.ok(crown.fragmentSource.includes('body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y'))
 })

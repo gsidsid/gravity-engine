@@ -1259,7 +1259,7 @@ void main(){
     shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   }
   shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
-  vec2 roots=rootShade(shadows,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
+  vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
   // Far off a pixel holds the lit gaps and the glow between the trunks as well.

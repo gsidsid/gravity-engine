@@ -149,7 +149,7 @@ void main(){
  float invLength=inversesqrt(max(.00000000001,max(dot(T,T),dot(B,B))));
  T*=invLength;B*=invLength;
  vec2 settlement=vec2(1.);
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
  settlement=settlementVisibility(vec3(plot.x,altitude,plot.y),sun,normalWS);
 #endif
  float shade=1.;
