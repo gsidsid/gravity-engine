@@ -292,7 +292,7 @@ void main(){
   color+=vec3(.362,.186,.068)*cab*(1.-day)*(.46+.56*sat(dot(-N,vec3(.0,1.,.0))));
   color+=direct*(lobe*.27*smith)*schlick;
   vec3 ambientReflection=mirror(r,at,day);
-#if defined(PROBE) && defined(WEBGL2)
+#if defined(PROBE)
   if(rough<.564){
     vec3 ray=reflected*vec3(1.,-1.,-1.);
     vec3 capture=textureLod(probe,ray,probeMip*(.019+.711*rough*rough)).rgb;

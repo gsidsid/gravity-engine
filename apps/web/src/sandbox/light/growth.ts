@@ -212,7 +212,7 @@ export const boughs = spliced(({ vertexSource, fragmentSource }) => {
     ]),
     fragmentSource: splice(fragmentSource, [
       before('uniform sampler2D shoots;', surface + crown + 'uniform vec4 prevailing;\nvarying vec2 bough;varying vec3 bulge;varying float shown;\n'),
-      ['step(2.6,scale.y)', '(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.)'],
+      ['step(2.6,scale.y)', 'float(scale.y>2.6)*float(abs(scale.y-4.)>.5)'],
       before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy)>=shown)discard;\n '),
       before(
         'float incidence=dot(n,sun);',

@@ -22,7 +22,7 @@ export const cabinSurface = `
     float ao=.12+.88*pow(coat.a,.85);
     vec3 openDir=normalize(openSky);
     float keySide=sat(dot(openDir,sun)),light=dot(sunLight,vec3(.21,.72,.07));
-    float outside=mix(.42+.58*opening(openDir),.2+.8*opening(R),sat(metallic*1.2)*(1.-rough));
+    float openingLight=mix(.42+.58*opening(openDir),.2+.8*opening(R),sat(metallic*1.2)*(1.-rough));
     vec3 body=pow(coat.rgb,vec3(2.2))*(albedo/max(coat.rgb*coat.rgb,vec3(1e-4)));
     body=mix(body*1.25,body*1.7,sat(metallic));
     // Pillars and the upper frame stand in the open window. The glass around
@@ -30,7 +30,7 @@ export const cabinSurface = `
     float frame=smoothstep(-.3,-.2,p.y);
     body*=1.+.9*frame*(1.-body);
     ao=mix(ao,.35+.65*ao,frame);
-    outside=mix(outside,.62+.38*outside,frame);
+    openingLight=mix(openingLight,.62+.38*openingLight,frame);
     rough=mix(rough,clamp(rough,.35,.73),frame);
     if(optic){body=vec3(.02,.03,.034);metallic=0.;rough=.06;}
     if(composite)rough=max(rough,rubber?.59:.51);
@@ -48,7 +48,7 @@ export const cabinSurface = `
     // Eyes in the dark still find the deck: the instruments light the cabin.
     glow+=body*vec3(.0032,.0042,.005)*ao;
     gl_FragColor=vec4(pack(glow),0.);
-    lumenSurface(outward(N),clamp(body,0.,1.),rough,sat(metallic),exposure(),ao*outside,optic?2.:1.,1.);
+    lumenSurface(outward(N),clamp(body,0.,1.),rough,sat(metallic),exposure(),ao*openingLight,optic?2.:1.,1.);
     return;
   }
 `

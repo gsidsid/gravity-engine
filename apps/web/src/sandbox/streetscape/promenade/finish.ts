@@ -3,7 +3,7 @@ import { castShader } from './shadow'
 import { settlementGLSL } from '../../settlementLight/shadow'
 
 export const surveyShader = `
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
 uniform highp sampler2D guideways;
 vec4 routeRecord(int i){
   return texelFetch(guideways,ivec2(i%256,i/256),0);

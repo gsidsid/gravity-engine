@@ -136,7 +136,6 @@ varying vec3 tint;
 varying vec4 trace;
 float pulse(){
   float mode=trace.z,level=trace.x;
-  if(mode==2.)return .91+.06*sin(.713*air.x);
   float angle=.083*air.x;
   if(mode>=3.&&mode<=5.)angle=.047*air.x+.17*trace.y;
   if(mode>=10.)angle=.064*air.x;
@@ -145,6 +144,7 @@ float pulse(){
   float layer=1.-.17*exp(-abs(delta-.031)*81.);
   float carrier=trace.w*level*.72;
   float grid=1.-smoothstep(.17,.55,fwidth(carrier));
+  if(mode==2.)return .91+.06*sin(.713*air.x);
   return (.84+1.16*sweep)*layer*(1.+grid*.18*cos(6.283185*carrier));
 }
 `

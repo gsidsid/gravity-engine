@@ -62,10 +62,10 @@ uniform vec4 air;
 varying vec3 tone;
 varying vec4 samplePoint;
 void main(){
-  if(samplePoint.w<0.){gl_FragColor=vec4(tone,1.);return;}
   float y=samplePoint.y,phase=samplePoint.w;
   float row=y*.83+phase*41.;
   float fine=1.-smoothstep(.21,.63,fwidth(row));
+  if(samplePoint.w<0.){gl_FragColor=vec4(tone,1.);return;}
   float grating=1.+fine*(.17*cos(6.283185*row)-.032*cos(12.56637*row));
   float readout=fract(air.x*.101+phase);
   float trail=(readout-.5)*241.-y;

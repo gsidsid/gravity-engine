@@ -50,7 +50,7 @@ const vertexSource = `
     exiting=dot(axis*normal,ray);
     gl_Position=worldViewProjection*vec4(color.xyz+axis*entry*color.w,1.);
     vec4 cameraClip=worldViewProjection*vec4(color.xyz+axis*eye*color.w,1.);
-    nearPlane=vec2(cameraClip.z+cameraClip.w,gl_Position.z+gl_Position.w);
+    nearPlane=2.*vec2(cameraClip.z,gl_Position.z);
   }`
 
 const fragmentSource = `

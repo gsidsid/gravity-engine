@@ -68,8 +68,8 @@ void main(){
   float mask=max(.0,1.-dot(local,local));
   float alpha=opacity*mask*mask;
   if(mist>.5){
-    vec2 gust=texture2D(washMap,base+.0095*local).ba;
-    float rip=texture2D(washMap,base+.0265*local+.006*gust).b;
+    vec2 gust=textureLod(washMap,base+.0095*local,0.).ba;
+    float rip=textureLod(washMap,base+.0265*local+.006*gust,0.).b;
     alpha*=.318+.82*gust.x+.47*rip;
   }
   gl_FragColor=vec4(light,alpha);

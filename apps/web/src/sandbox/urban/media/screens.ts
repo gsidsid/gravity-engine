@@ -27,14 +27,19 @@ varying vec3 film;
 varying vec4 printSpec; // physical width, height, house, phase
 varying float gain;
 
-vec3 inkAt(vec2 texel,float row){
-  vec3 c=texture2D(posters,(texel+vec2(0.,row*256.))/vec2(${posterWidth}.,${posterHeight}.)).rgb;
+const vec2 sheetSize=vec2(${posterWidth}.,${posterHeight}.);
+vec3 inkAt(vec2 texel,float row,vec2 dx,vec2 dy){
+  vec3 c=textureGrad(posters,(texel+vec2(0.,row*256.))/sheetSize,dx/sheetSize,dy/sheetSize).rgb;
+  return c*c;
+}
+vec3 swatch(vec2 texel,float row){
+  vec3 c=textureLod(posters,(texel+vec2(0.,row*256.))/sheetSize,0.).rgb;
   return c*c;
 }
 float line(float d,float radius,float dx){
   return clamp(.5+(radius-abs(d))/dx,0.,1.)*min(1.,2.*radius/dx);
 }
-vec3 arcade(vec2 p,vec2 px,float id,float phase){
+vec3 arcade(vec2 p,vec2 px,float id,float phase,vec2 dx,vec2 dy){
   // Glass letters occupy a fixed span over the doors. The longer the
   // storefront, the longer its two returns of bent luminous tubing.
   float x=abs(p.x);
@@ -42,12 +47,13 @@ vec3 arcade(vec2 p,vec2 px,float id,float phase){
   vec2 typeUV=vec2(p.x/span,p.y*.81);
   vec2 first=clamp(vec2((typeUV.x+1.)/.95,typeUV.y+.5),0.,1.);
   vec2 second=clamp(vec2((typeUV.x-.05)/.95,typeUV.y+.5),0.,1.);
-  vec3 a=inkAt(vec2(1544.,8.)+first*vec2(496.,88.),id);
-  vec3 b=inkAt(vec2(1544.,112.)+second*vec2(496.,88.),id);
+  vec2 density=vec2(496./(.95*span),88.*.81);
+  vec3 a=inkAt(vec2(1544.,8.)+first*vec2(496.,88.),id,density*dx,density*dy);
+  vec3 b=inkAt(vec2(1544.,112.)+second*vec2(496.,88.),id,density*dx,density*dy);
   float showA=step(-1.,typeUV.x)*step(typeUV.x,-.05);
   float showB=step(.05,typeUV.x)*step(typeUV.x,1.);
   vec3 lettering=a*showA+.72*b*showB;
-  vec3 tint=inkAt(vec2(1640.,230.),id);
+  vec3 tint=swatch(vec2(1640.,230.),id);
   tint/=max(.16,max(tint.r,max(tint.g,tint.b)));
   float trim=p.y-.28*clamp((x-span-.4)*1.65,0.,1.);
   float tube=line(trim,.049,px.y)+.45*line(trim+.28,.024,px.y);
@@ -60,31 +66,32 @@ vec3 arcade(vec2 p,vec2 px,float id,float phase){
 void main(){
   vec2 size=printSpec.xy;
   vec2 p=(film.xy-.5)*size;
-  vec2 px=max(fwidth(p),vec2(.0001));
+  vec2 dx=dFdx(p),dy=dFdy(p),px=max(abs(dx)+abs(dy),vec2(.0001));
   float id=floor(printSpec.z+.5), phase=printSpec.w;
   float street=step(size.y,3.);
   vec3 led;
   vec3 reflected;
+  bool tower=size.x<size.y;
+  vec2 uv=clamp(film.xy,0.,1.);
+  // Keep the lettering registered while the illustration gently travels.
+  vec2 hero=tower?vec2(.5,.20):vec2(.76,.5);
+  vec2 delta=(uv-hero)*size/min(size.x,size.y);
+  float breathe=.5+.5*sin(air.x*.64+phase*6.283);
+  uv+=(hero-uv)*(.018*breathe*(1.-smoothstep(.10,.43,length(delta))));
+  vec2 texel=tower?vec2(584.+944.*uv.y,248.-240.*uv.x):vec2(8.,8.)+vec2(560.,240.)*uv;
+  vec2 tx=dFdx(texel),ty=dFdy(texel);
   if(street>.5) {
-    reflected=inkAt(vec2(1640.,230.),id);
-    led=arcade(p,px,id,phase);
+    reflected=swatch(vec2(1640.,230.),id);
+    led=arcade(p,px,id,phase,dx,dy);
   }else{
-    bool tower=size.x<size.y;
-    vec2 uv=clamp(film.xy,0.,1.);
-    // Keep the lettering registered while the illustration gently travels.
-    vec2 hero=tower?vec2(.5,.20):vec2(.76,.5);
-    vec2 delta=(uv-hero)*size/min(size.x,size.y);
-    float breathe=.5+.5*sin(air.x*.64+phase*6.283);
-    uv+=(hero-uv)*(.018*breathe*(1.-smoothstep(.10,.43,length(delta))));
-    vec2 texel=tower?vec2(584.+944.*uv.y,248.-240.*uv.x):vec2(8.,8.)+vec2(560.,240.)*uv;
     // Each concession keeps the same manufacturer as its airborne
     // product. A periodic refresh rolls across the individual carriers.
     float play=air.x/(15.+7.*phase)+phase;
     float cut=tower?uv.y+.13*uv.x:uv.x+.13*uv.y;
     if(phase>.5)cut=1.13-cut;
     float edge=(fract(play)-.92)*19.-.15-cut;
-    led=inkAt(texel,id);
-    reflected=inkAt(vec2(1880.,230.),id);
+    led=inkAt(texel,id,tx,ty);
+    reflected=swatch(vec2(1880.,230.),id);
     led*=1.11+.41*exp(-abs(edge)*46.);
     led*=1.-.13*exp(-abs(edge-.048)*29.);
     // The LED carrier is resolved only at pedestrian distance.

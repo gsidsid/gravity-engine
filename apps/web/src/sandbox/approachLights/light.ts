@@ -152,6 +152,10 @@ varying vec4 optics;
 varying vec4 section;
 uniform vec4 control;
 void main(){
+ // Keep derivatives uniform across the quad. Only the beam uses the
+ // transverse coordinate, other sprite modes need a finite denominator.
+ float transverse=section.x/max(abs(section.y),1e-7);
+ float narrow=1./(1.+10.*fwidth(transverse));
  float amount;
  if(optics.a< -1.5){
   vec2 p=section.xy;
@@ -169,10 +173,8 @@ void main(){
   float streak=exp(-3651.*p.y*p.y-8.15*p.x*p.x);
   amount=body+haze+.174*streak;
  }else{
-  float transverse=section.x/section.y;
   float q=transverse*transverse;
   float r=section.z;
-  float narrow=1./(1.+10.*fwidth(transverse));
   float core=exp(-q*mix(57.,117.,optics.a))*narrow;
   float skirt=.307*exp(-5.84*q)+.073*exp(-3.06*q);
   // Low-contrast variations follow the illuminated air volume.
