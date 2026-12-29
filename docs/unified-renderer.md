@@ -44,7 +44,85 @@ The [detail rule](../apps/web/src/sandbox/view/detail.ts) uses the vertical fiel
 
 First uses of expensive contact, reflection and sandstone operations run during launch. Count that time separately. Deferring work past the first controllable frame can make a loading screen look faster while making the first turn worse.
 
-## Measured flight delivery
+## Inspect the flight you are running
+
+This section describes the production sandbox at `1b2380111` and its diagnostic report at `c9b220fba`. Open **World** with **F2**. Check the revision, build type, renderer, output and scene dimensions in **Flight performance**. A Chrome tab is a supported way to play. On the Apple virtual Macs the browser used ANGLE over Metal. The browser path still has WebGL 2 limits. These results cannot establish a speedup from a native rewrite.
+
+Choose a place, initial state, local time and weather in World. To repeat the stationary storm meadow, open `/sandbox.html?start=landed&at=-10.5883,-99.8597,0&heading=255&weather=98&time=12:45`. For the rainy coast use `/sandbox.html?start=air&at=-0.8,1.88,133&heading=278&time=12:45&weather=92`. Start recording at control. Include the first turn, the return to the same pose and any stalls. Keep navigation time to control as a separate number.
+
+The [flight report](../apps/web/src/sandbox/renderer/cadence.ts) looks back about ten seconds, up to 480 intervals. It computes the following shares on request, so a 250 ms stall costs a full quarter second of flight time.
+
+* **Time on budget** counts elapsed time in intervals where both the submission interval and draw loop took at most 1/30 s.
+* **On budget and ready** also requires no pending scenery and, when the local camera grid is active, coverage and the requested near detail.
+
+Submissions can outnumber frames the monitor shows. Neither statistic can see a flickering branch, an incorrect shadow or a late distant building when coverage checks pass. Check the adjacent images and the terrain records as well.
+
+## What the flight camera needs from antialiasing
+
+The sandbox uses **temporal supersampling**. It shifts the camera by a fraction of an internal pixel across 32 phases. A separate motion transform follows the ship, ground and other tracked bodies. The renderer uses depth and material to decide which prior samples still describe the same surface. The cabin, distant ridges and foreground grass can move very differently in the same frame.
+
+At 2311 × 1444 output, 1426 × 892 scene pixels have to supply 3.34 million display pixels. A single pass over the present image can smooth a visible staircase. It cannot recover a missed grass blade or a distant antenna between those samples. The test below used the same field of view, lens motion, weather, vegetation phase, lighting and output. Spatial methods ran without projection jitter. The reference renders at twice the output width **and** height, then averages each 2 × 2 block in linear light. Procedural shading, billboards and coverage masks still vary in that reference. Use it for comparisons and check for variation in the reference itself.
+
+| 544 × 244 crop | Temporal spike rate | FXAA spike rate | Temporal fast-motion error | FXAA fast-motion error |
+| --- | ---: | ---: | ---: | ---: |
+| Calm meadow | 0.03353% | 3.46565% | 31.764 | 32.082 |
+| Ridge through the windscreen | 0.03182% | 0.5809% | 9.832 | 10.296 |
+| Storm meadow | 0.36556% | 2.26103% | 19.448 | 19.281 |
+| Rain at sea | 0.56533% | 0.56373% | 1.301 | 1.030 |
+
+The spike measure counts one-frame excursions across 30 triples at the first fixed pose. Each change exceeds 16 luma units, the outside frames differ by less than 16, and the middle sample differs by more than 24 from their average. Weather still moves in both storm runs. Motion error is the mean absolute difference in the change in luma relative to the supersample, on a 0–255 scale. FXAA did better in the fast wet turn. The storm meadow also swung slightly in its favour in fast motion, with far more spikes at rest. The cockpit and calm grass paid a high price for giving up the repeated samples.
+
+**Cost on the guest.** Two rounds in reversed order tracked the actual resolve draw on 104 consecutive frames per arm at each of five sites. Across the 1,040 matched frames, median GPU time was 3.805 ms for the earlier temporal pass and 0.235 ms for FXAA. The median paired saving was 3.575 ms. We kept the coarse near-zero readings. The Apple host was shared during this study, so use these as paired draw comparisons. These queries exclude terrain creation, shading, reflections, clouds, bloom and presentation. This saving alone cannot explain a 222 ms frame. A 4.5 fps observation on a physical M1 remains unverified here.
+
+**Other choices.** SMAA 1× also works on present-frame edges. MSAA addresses geometric coverage, with extra storage and resolve requirements across the scene's material and depth attachments. Neither by itself addresses weather, procedural highlights, stochastic plant coverage or history crossing a silhouette. Those two methods have not been timed in this build. Always-on 2× linear supersampling would shade over ten times the source pixels of the measured temporal path. Use it as a reference.
+
+### Changes to the production filter
+
+The [resolve](../apps/web/src/sandbox/light/passes.ts) takes nine colour and depth samples. It issues independent reads together and excludes invalid half-float pixels from both colour and depth. Once the reprojected history has earned trust, it uses a narrower combination of those same samples. Camera speed, swaying foliage, sky, water and invalid history limit that change. Noise and false disocclusions made the cheaper sparse filters unacceptable on grass.
+
+The [measurement file](../evidence/sandbox/unified/continuity.json) separates the earlier FXAA experiment from the integrated test. The latter used `1b2380111` for both sides. The control substituted only `light/passes.ts` from `fb3e3566e`. Nine routes each had 140 consecutive samples for the control, revision and supersample. Two initial attempts lost a graphics context before the first waypoint. Both failures were retained separately and both routes ran again in full.
+
+| View | Contrast aligned with the reference, original → revised | Mean luma error, original → revised |
+| --- | ---: | ---: |
+| Still grass | 0.158 → 0.190 | 16.82 → 16.85 |
+| Alpine ridge from the cockpit | 0.354 → 0.411 | 7.26 → 7.19 |
+| Polar F1 snow | 0.451 → 0.533 | 4.64 → 4.43 |
+| Dust C4 pavement | 0.422 → 0.478 | 6.10 → 5.88 |
+| Reeds over water | 0.329 → 0.359 | 5.81 → 6.01 |
+
+These comparisons use 32-frame averages at a fixed pose. The contrast is the projection of image gradients onto the reference gradients, normalised so the reference is 1. It helps distinguish higher contrast from added noise. Higher contrast can still accompany a larger brightness error, as on the reeds. In moving weather we omit this static score. The storm meadow's spike count remained 0.36436%. Water in rain changed from 0.56556% to 0.56563%. This revision helps clarity, with little change in either source of flicker.
+
+## Motion outside the resolve pass
+
+* **Clouds.** Keep cloud density and transmission fixed. Smooth fine changes in light close to the camera only when immersed in a continuous bank. On the same 241 poses the largest step in mean preview luma went from 11.24 to 2.76 at 535 m/s and from 17.12 to 7.76 at 2,140 m/s. The 481 × 270 raw transmission checksums matched at every pose. Worker survey IDs differed at 15 and 24 poses. Restricting to intervals with matching surveys on both ends gave 9.78 to 1.88 and 17.12 to 7.76. A residual change in light is still visible. These tests isolate local bank lighting.
+* **Camera.** Crossing an opposing bearing could reverse the chase horizon by 159°. Keeping a continuous orientation reduced the largest adjacent rotations to 0.91° in yaw and 0.68° in a roll. The pilot exit now moves around the pressure hull. Of 63 steep drag poses, 15 entered the hull before the change and none afterwards. The camera adjusts the sightline during the detour. A fast exit still passes the stern quickly.
+* **Terrain.** At speed, the forecast follows a bounded turn. When starting from rest, it also looks at the ground under the eye and the likely departure. Across three 2,140 m/s marsh passes the number of probes below requested detail went from 5,693–5,858 to 1,975–2,157. Both rainy coast passes went from 691–710 to 117–118. Some early turns still lost detail. Ground spacing is a diagnostic. In a flat marsh the difference can be far below a pixel. In steep terrain, simulation at 70% worker throughput still found worse relief on some routes. The ship contact surface and detail limits stayed fixed.
+* **Occlusion.** The flight probe separates physical depth from cloud coverage. First check the geometry before cloud composition and then check the displayed frame. A change in opacity can hide perfectly resident terrain. Thin vegetation remains a difficult case even when the underlying land matches.
+
+### Replay the antialiasing and cloud checks
+
+From a prepared `apps/web` directory, build separate diagnostic bundles. Run these commands manually. They require the diagnostic fixtures. The regular sandbox has no player switch for them. To replay a revision pair, build one temporal fixture from each checkout under distinct `test-original` and `test-revised` directories, then select `ARMS=original,revised,ssaa` with a separate output directory. The earlier control used the historic filter on the same source tree to isolate that change.
+
+```sh
+export GRAVITY_BROWSER=chromium GRAVITY_PACKAGE_ROADS=1
+trial="$(mktemp -d)"
+for method in temporal fxaa ssaa
+do
+  node scripts/renderer-fixture.mjs --root . --sample "$method" --out "$trial/test-$method"
+done
+ARMS=temporal,fxaa,ssaa node scripts/flight-aliasing.mjs "$trial" "$trial/pictures" \
+  meadow pilot wind sea reeds copper snow forest ridge
+ARMS=temporal,fxaa COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costA" meadow pilot wind sea copper
+ARMS=fxaa,temporal COST=1 node scripts/flight-aliasing.mjs "$trial" "$trial/costB" copper sea wind pilot meadow
+node scripts/renderer-fixture.mjs --root . --cloudSamples --cover --out "$trial/bank"
+node scripts/renderer-motion.mjs --bank --dist "$trial/bank" --out "$trial/fast" \
+  --width 1440 --dpr 2 --warm 0 --seed 68341 --rate 30 --margin 140 --speed 2140 \
+  --profile sweep --steps 240 --camera chase '?start=air&at=-16.905920,154.863015,3643&day=70'
+```
+
+For the 535 m/s cloud run change the start altitude to 4,165 m and the output folder as well. Inspect `controls.json` and both neighbours of flagged frames. The [AA recorder](../apps/web/scripts/flight-aliasing.mjs) rejects missing coverage and unmatched controls, apart from near-zero horizontal view translation below 10⁻¹² m. The animated routes advance time every frame. Every non-spatial run uses all 32 sample positions. Readbacks affect timing. Keep the timing and picture runs separate, on an otherwise idle GPU.
+
+## Earlier measured flight delivery
 
 [Machine-readable observations](../evidence/sandbox/unified/motion.json) cover 4,999 pictures on `34b561e2`. The host was a Daytona Apple Silicon virtual Mac with Chromium 161 using ANGLE Metal. These were synthetic camera routes in the production renderer. They include diagnostic capture and GPU polling. They are not estimates for a physical M1. The output was 1920 × 1080 and internal scene heights ranged from 720 to 846 pixels.
 
