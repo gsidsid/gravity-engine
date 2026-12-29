@@ -2,6 +2,7 @@ import { type Site } from '../../urban/fronts/site'
 import { metal } from '../../port/metalwork'
 import { Z } from '../../vessel/geometry'
 import { fixtureLight } from '../merchants/fixtureLight'
+import { lineSource } from '../merchants/lineSource'
 import { indoors } from '../merchants/shelter'
 import { bench, hands, nickel, steel, brass, iron, gun, seal, oxide, shell } from './supportsKit'
 import { courtService } from './courtService'
@@ -74,6 +75,7 @@ function exposure(r:Bay,first:number){
   const {b,lights,cold,origin}=r
   const {pos,norm,finish}=b.t.content()
   const gain=fixtureLight(b.g,first)
+  lineSource(b.t,first,lights.map(p=>({x:p.x+origin,y:p.y,z:p.z,half:p.w*.5,power:p.power})))
   const wash=cold?undefined:returnPlan(b)
   for(let i=first,k=3*i;k<pos.length;i++,k+=3){
     if(finish[2*i+1]===70)continue
