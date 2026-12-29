@@ -5,6 +5,7 @@ import { build } from 'vite'
 import { coverImages, coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { pathControls } from './path-controls.mjs'
+import { probeControls } from './observation-controls.mjs'
 import { iceControl, recordIce, marker as iceMarker } from './ice-control.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,6 +16,7 @@ import assert from 'node:assert/strict'
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
   'ice-control': flag,
+  'probe-control': string,
   'path-control': string, 'path-light': flag,
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
 } })
@@ -262,8 +264,10 @@ const fixture = {
   }
 }
 const paths = values['path-control']
+const probe = values['probe-control']
+if(probe)console.warn('Diagnostic observation variant',probe)
 if(paths)console.warn('Diagnostic light path variant',paths)
-const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), fixture],
+const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), probe && probeControls(probe), fixture],
   build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
 if(ice){
   for(const name of ['ocean/surface.ts','ocean/index.ts'])assert(seen.has(name),name)
