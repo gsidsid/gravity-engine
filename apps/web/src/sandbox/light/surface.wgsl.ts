@@ -64,15 +64,17 @@ fn cloud(p: vec2f, n: i32, k: i32, octaves: i32, fall: f32) -> f32 {
   return sum / total;
 }
 
-// Distance to the nearest centre and the cell boundary, then two values
-// belonging to that cell. The two axes can have different repeat periods.
-fn cells(p: vec2f, n: vec2i, k: i32, loose: f32) -> vec4f {
+// Distances to the nearest centre and boundary, two values belonging to
+// that cell and the first value belonging to the runner-up.
+struct Neighbours { cell: vec4f, other: f32 }
+fn neighbours(p: vec2f, n: vec2i, k: i32, loose: f32) -> Neighbours {
   let q = p * vec2f(n);
   let cell = vec2i(floor(q));
   let f = fract(q);
   var first = 9.f;
   var second = 9.f;
   var id = vec2f(0.);
+  var other = 0.f;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let offset = vec2i(x, y);
@@ -80,14 +82,36 @@ fn cells(p: vec2f, n: vec2i, k: i32, loose: f32) -> vec4f {
       let d = length(vec2f(offset) + .5 + loose * (r.xy - .5) - f);
       if (d < first) {
         second = first;
+        other = id.x;
         first = d;
         id = r.zw;
-      } else {
-        second = min(second, d);
+      } else if (d < second) {
+        second = d;
+        other = r.z;
       }
     }
   }
-  return vec4f(first, second - first, id);
+  return Neighbours(vec4f(first, second - first, id), other);
+}
+fn cells(p: vec2f, n: vec2i, k: i32, loose: f32) -> vec4f {
+  return neighbours(p, n, k, loose).cell;
+}
+
+// A texel can straddle two stones. Average the two contributions at
+// their bisector and recover a single stone within half a texel. Blend
+// after deciding whether each coarse stone exists, so a small rounding
+// difference cannot switch a whole stone on and invert the surface normal.
+fn gravel(p: vec2f, n: i32, k: i32, scale: f32) -> vec2f {
+  let pair = neighbours(p, vec2i(n), k, .95);
+  let cell = pair.cell;
+  let w = .5 * (1. - smoothstep(0., f32(n) / m.size, cell.y));
+  let ids = vec2f(cell.z, pair.other);
+  var lift = scale;
+  if (scale == 1.) {
+    let heights = step(vec2f(.35), ids) * (.6 + .4 * ids);
+    lift = mix(heights.x, heights.y, w);
+  }
+  return vec2f(lift * sqrt(max(0., 1. - cell.x * cell.x * 1.9)), mix(ids.x, ids.y, w));
 }
 
 // A falling Hermite ramp expressed with a positive width. Avoid relying on
@@ -178,7 +202,11 @@ fn forms(p: vec2f, k: i32, base: vec2f) -> vec2f {
         let r = .18 + .27 * c.w;
         let present = step(1. - m.pebbles.y, c.z);
         let dome = sqrt(max(0., 1. - c.x * c.x / (r * r))) * present;
-        tone += select(-.35 * present * fade(r * 1.5, r, c.x), .5 + 1.3 * (c.w - .4), dome > 0.);
+        // Cover the pigment rim over one texel. The displacement is
+        // already continuous, so retain the measured dome profile.
+        let halfPixel = .5 * floor(n) / m.size;
+        let rim = smoothstep(r - halfPixel, r + halfPixel, c.x);
+        tone += present * mix(.5 + 1.3 * (c.w - .4), -.35 * fade(r * 1.5, r, c.x), rim);
         z = max(z, z * .3 + m.pebbles.z * dome * r / n);
         n *= 2.3;
       }
@@ -337,14 +365,16 @@ fn surface(p: vec2f) -> Surface {
       s.relief = 2.;
     }
     default: { // gravel
-      let a = cells(p, vec2i(30), 101, .95);
-      let b = cells(p, vec2i(64), 104, .95);
-      let c = cells(p, vec2i(130), 107, .95);
-      let ha = sqrt(max(0., 1. - a.x * a.x * 1.9)) * step(.35, a.z);
-      let hb = .62 * sqrt(max(0., 1. - b.x * b.x * 1.9));
-      let hc = .36 * sqrt(max(0., 1. - c.x * c.x * 1.9));
-      s.height = max(ha * (.6 + .4 * a.z), max(hb, hc));
-      let id = select(select(a.z, b.z, s.height == hb), c.z, s.height == hc);
+      let a = gravel(p, 30, 101, 1.);
+      let b = gravel(p, 64, 104, .62);
+      let c = gravel(p, 130, 107, .36);
+      s.height = max(a.x, max(b.x, c.x));
+      // Keep the top envelope for relief. At a crossing blend pigments by
+      // the exposed share of each dome, with fine grit covering bare ground.
+      let width = vec3f(30., 64. * .62, 130. * .36) * (.5 / m.size);
+      let visible = 1. - smoothstep(vec3f(0.), width, s.height - vec3f(a.x, b.x, c.x));
+      let pigment = dot(visible, vec3f(a.y, b.y, c.y)) / dot(visible, vec3f(1.));
+      let id = mix(c.y, pigment, smoothstep(0., width.x, s.height));
       s.tint = mix(vec3f(.62, .6, .57), vec3f(1.4, 1.33, 1.22), id) * (.35 + .75 * s.height);
       s.rough = .88;
       s.relief = 3.2;

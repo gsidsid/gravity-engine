@@ -20,7 +20,7 @@ if (process.argv.includes('--dist'))
       'textureStore(surfaceImage, id, auditSurface)', 'fn spatial_fxaa(', 'fn spatial_ssaa(', 'fn spatial_linear(',
       'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
       'uniform float layer,size,seed,range;', 'S learnt(vec2 p)', 'uint mixBits(uvec3 v)',
-      'layout(std140,set=0,binding=0) uniform Material', 'atomicAdd(&errors[8]',
+      'layout(std140,set=0,binding=0) uniform Material', 'CELL_COVERAGE', 'atomicAdd(&errors[8]',
     ]
     const leaked = []
     for (const file of readdirSync(assets, { recursive: true })) {
@@ -609,13 +609,15 @@ if (process.argv.includes('--gpu'))
         for (const t of [check, program, control]) t.dispose()
       }
       quad.dispose()
-      const surfaces = [], pipelines = []
+      const surfaces = [], pipelines = [], edgeChange = []
       if (materials) {
-        const { surfaceFixture, metresPerTile, grounds } = await import('/src/sandbox/light/substance.ts')
+        const { surfaceFixture, grounds, layers: flightLayers, studyLayers } = await import('/src/sandbox/light/substance.ts')
+        for (const group of [flightLayers, studyLayers])
+          if (Object.values(group).some((value, index) => value !== index)) throw Error('Port material slots must stay dense')
         // Count real compilations as libraries, sizes and planet seeds change.
         // Discard the interceptor before any timed work, including warm-up.
         const modules = new Set()
-        function nativeLibrary(ground, size) {
+        function nativeLibrary(ground, size, mode) {
           const create = GPUDevice.prototype.createComputePipelineAsync
           GPUDevice.prototype.createComputePipelineAsync = function (descriptor) {
             if (descriptor.label?.startsWith('Surface ')) {
@@ -625,17 +627,25 @@ if (process.argv.includes('--gpu'))
             }
             return create.call(this, descriptor)
           }
-          try { return surfaceFixture(window.fixture.scene, ground, size, true) }
+          try { return surfaceFixture(window.fixture.scene, ground, size, true, mode) }
           finally { GPUDevice.prototype.createComputePipelineAsync = create }
         }
-        async function studyMaterials(ground, size, timing) {
-          const name = size + 'x' + size + (ground ? ' ground' : ' port') + ' layers'
-          const n = ground ? grounds.length : metresPerTile.length
+        async function studyMaterials(ground, size, timing, mode = 'all') {
+          const name = size + 'x' + size + (ground ? ' ground' : mode === 'flight' ? ' flight port' : ' port') + ' layers'
+          const n = ground ? grounds.length : Object.keys(mode === 'flight' ? flightLayers : studyLayers).length
           const levels = Math.log2(size) + 1
-          const ref = surfaceFixture(window.fixture.scene, ground, size, false)
-          const actual = nativeLibrary(ground, size)
+          const ref = surfaceFixture(window.fixture.scene, ground, size, false, mode)
+          const actual = nativeLibrary(ground, size, mode)
+          for (const map of actual.maps)
+            if (map.getInternalTexture()._hardwareTexture.underlyingResource.depthOrArrayLayers !== n)
+              throw Error('Unexpected material array depth')
+          // Keep the original hard switch as an independent art comparison
+          // at shipping resolution. It never substitutes for the strict
+          // pixel-by-pixel test of the two implementations of coverage.
+          const changed = ground ? ['soil', 'sand', 'alpine'].map(name => grounds.indexOf(name)) : [studyLayers.gravel]
+          const old = size === 1024 && surfaceFixture(window.fixture.scene, ground, size, false, 'original')
           const until = performance.now() + 30000
-          while (!ref.generator.ready() || !actual.generator.ready()) {
+          while (!ref.generator.ready() || !actual.generator.ready() || (old && !old.generator.ready())) {
             if (performance.now() > until) throw new Error('Material compiler timed out')
             await new Promise(done => setTimeout(done, 10))
           }
@@ -653,22 +663,45 @@ if (process.argv.includes('--gpu'))
           engine.beginFrame()
           bake(ref)
           bake(actual, size <= 128)
+          if (old) for (const z of changed) old.generator.draw(z, 0, size, z === changed.at(-1))
           engine.endFrame()
           const layers = []
           for (let map = 0; map < 2; map++) {
             for (let z = 0; z < n; z++) {
               let max = 0, sum = 0, bytes = 0, delta = 0, empty = 0, energy = 0, varying = false
+              let worst
               for (let level = 0; level < levels; level++) {
                 const a = await read(ref.maps[map], { z, level })
                 const b = await read(actual.maps[map], { z, level })
                 if (a.length !== 4 * (size >> level) ** 2 || a.length !== b.length)
                   throw Error('Incomplete material readback at mip ' + level)
+                if (old && changed.includes(z)) {
+                  const source = await read(old.maps[map], { z, level })
+                  if (source.length !== b.length || !source.some(Boolean)) throw Error('Missing original surface map')
+                  const bias = [0, 0, 0, 0]
+                  let sum = 0, square = 0, peak = 0, delta = 0
+                  for (let i = 0; i < b.length; ++i) {
+                    const d = b[i] - source[i]
+                    bias[i & 3] += d
+                    sum += Math.abs(d)
+                    square += d * d
+                    peak = Math.max(peak, Math.abs(d))
+                    if (d) delta++
+                  }
+                  edgeChange.push({ ground, z, map, level, delta, bytes: b.length, max: peak, mean: sum / b.length,
+                    rms: Math.sqrt(square / b.length), bias: bias.map(n => n * 4 / b.length) })
+                }
                 let active = 0
                 for (let i = 0; i < a.length; i++) {
                   if (a[i]) active++
                   if (level === 0 && a[i] !== a[i & 3]) varying = true
                   if (level === 0) energy += a[i] * (1 + (i & 3))
                   const d = Math.abs(a[i] - b[i])
+                  if (d > 1 && d > max) {
+                    const pixel = i >>> 2, width = size >> level
+                    worst = { ground, size, level, x: pixel % width, y: Math.floor(pixel / width),
+                      reference: [...a.slice(pixel * 4, pixel * 4 + 4)], compute: [...b.slice(pixel * 4, pixel * 4 + 4)] }
+                  }
                   max = Math.max(d, max)
                   if (d) delta++
                   sum += d * d
@@ -676,12 +709,12 @@ if (process.argv.includes('--gpu'))
                 if (!active) empty++
                 bytes += a.length
               }
-              layers.push({ map, z, varying, empty, energy, bytes, delta, max, rms: Math.sqrt(sum / bytes) })
+              layers.push({ map, z, varying, empty, energy, bytes, delta, max, rms: Math.sqrt(sum / bytes), worst })
             }
           }
           surfaces.push({ name, ground, size, n, levels, layers })
           if (timing) await measure(name, () => bake(actual), () => bake(ref), 1)
-          for (const set of [ref, actual]) {
+          for (const set of [ref, actual, old].filter(Boolean)) {
             set.generator.dispose()
             set.maps.forEach(map => map.dispose())
           }
@@ -689,13 +722,14 @@ if (process.argv.includes('--gpu'))
         await studyMaterials(0, 128, materialTiming)
         await studyMaterials(17, 128, materialTiming)
         await studyMaterials(0, 64, false)
+        await studyMaterials(0, 128, materialTiming, 'flight')
         await studyMaterials(homeGround, 128, false)
         if (full || bench) {
           await studyMaterials(0, 1024, bench)
           await studyMaterials(homeGround, 1024, bench)
         }
       }
-      return { reports, last, glare, surfaces, pipelines, temporal, times, bindings }
+      return { reports, last, glare, surfaces, pipelines, edgeChange, temporal, times, bindings }
     }, { bench, materials, full, materialTiming: timing, homeGround,
       resolve: process.argv.includes('--resolve') },
     { timeout: 240000 })
@@ -743,10 +777,18 @@ if (process.argv.includes('--gpu'))
     if (materials) {
       assert.deepEqual(report.pipelines, [['reduce', null, 1], ['paint', 0, 2], ['paint', 1, 2]],
         'one mip pipeline plus two specialisations of one paint module for the whole device')
-      const cases = [[0, 128, 8], [17, 128, 7], [0, 64, 8], [homeGround, 128, 7]]
-      if (full || bench) cases.push([0, 1024, 8], [homeGround, 1024, 7])
+      const cases = [[0, 128, 8], [17, 128, 7], [0, 64, 8], [0, 128, 7], [homeGround, 128, 7]]
+      if (full || bench) {
+        cases.push([0, 1024, 8], [homeGround, 1024, 7])
+        assert.equal(report.edgeChange.length, 4 * 2 * 11, 'four original recipes, two maps at all eleven levels')
+        assert.equal(report.edgeChange.filter(item => !item.level && !item.map && item.delta).length, 4,
+          'all four independent hard-edge pigment references were exercised')
+      }
       assert.deepEqual(report.surfaces.map(({ ground, size, n }) => [ground, size, n]), cases)
-      assert.notDeepEqual(report.surfaces[1].layers.map(l => l.energy), report.surfaces[3].layers.map(l => l.energy),
+      assert.deepEqual(report.surfaces[3].layers.map(l => l.energy),
+        report.surfaces[0].layers.filter(l => l.z < 7).map(l => l.energy), 'retained port materials keep their slots')
+      if (timing) assert.ok(report.times.some(t => t.name === '128x128 flight port layers'))
+      assert.notDeepEqual(report.surfaces[1].layers.map(l => l.energy), report.surfaces[4].layers.map(l => l.energy),
         'a second planet seed must change the material content')
       for (const size of [timing && 128, bench && 1024].filter(Boolean))
         for (const kind of ['port', 'ground'])

@@ -21,13 +21,16 @@ export const layers = {
   asphalt: 4,
   rubber: 5,
   tread: 6,
-  gravel: 7,
 } as const
+// Flight materials select only the seven layers above. Apron margins and
+// terrain use their own gravel. Keep the eighth recipe in the visual lab.
+export const studyLayers = { ...layers, gravel: 7 } as const
 export const metresPerTile = [3, 2.3, 1.7, 1.9, 3, 0.9, 0.61, 2.6]
 /** Steepest slope each layer stores. Bytes are too coarse for flat floors. */
 export const slopeRange = [0.2, 1, 1, 1, 0.8, 1, 1, 1]
 /** Layers built from a learned recipe. The others are drawn by hand below. */
 const learned: Record<number, Recipe> = { 0: recipes.concrete, 4: recipes.asphalt }
+const portPaint = Object.values(layers).map(index => learned[index])
 
 /** Natural ground, for terrain. The same two textures, all from recipes. */
 export const grounds = ['rock', 'soil', 'grass', 'snow', 'sand', 'alpine', 'bark'] as const
@@ -77,6 +80,22 @@ vec3 stones(vec2 p,int n,int k,float loose){
   }
   return vec3(d1,d2-d1,id);
 }
+#ifdef CELL_COVERAGE
+// Scalar control for the two closest stones of one size.
+vec2 gravel(vec2 p,int n,int k,float lift){
+  p*=float(n);ivec2 i=ivec2(floor(p));vec2 f=fract(p);
+  float nearD=9.,nextD=9.,a=0.,b=0.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    ivec2 c=ivec2(x,y),w=wrap(i+c,n);
+    float d=length(vec2(c)+.5+.95*(vec2(rnd(w,k),rnd(w,k+1))-.5)-f);
+    if(d<nearD){nextD=nearD;b=a;nearD=d;a=rnd(w,k+2);}
+    else if(d<nextD){nextD=d;b=rnd(w,k+2);}
+  }
+  float share=.5*(1.-smoothstep(0.,float(n)/size,nextD-nearD));
+  if(lift==1.)lift=mix(step(.35,a)*(.6+.4*a),step(.35,b)*(.6+.4*b),share);
+  return vec2(lift*sqrt(max(0.,1.-nearD*nearD*1.9)),mix(a,b,share));
+}
+#endif
 // The same with its own count along each side.
 vec4 cells(vec2 p,ivec2 n,int k,float loose){
   p*=vec2(n);ivec2 i=ivec2(floor(p));vec2 f=fract(p);
@@ -164,7 +183,13 @@ S learnt(vec2 p){
     for(int i=0;i<3;i++){
       vec4 c=cells(p+.4*bend/n,ivec2(int(n)),k+850+i*20,.95);
       float r=.18+.27*c.w,dome=sqrt(max(0.,1.-c.x*c.x/(r*r)))*step(1.-pebbles.y,c.z);
+#ifdef CELL_COVERAGE
+      float h=.5*floor(n)/size;
+      float edge=smoothstep(r-h,r+h,c.x);
+      tone+=step(1.-pebbles.y,c.z)*mix(.5+1.3*(c.w-.4),-.35*smoothstep(r*1.5,r,c.x),edge);
+#else
       tone+=dome>0.?.5+1.3*(c.w-.4):-.35*step(1.-pebbles.y,c.z)*smoothstep(r*1.5,r,c.x);
+#endif
       s.z=max(s.z,s.z*.3+pebbles.z*dome*r/n);
       n*=2.3;
     }
@@ -260,10 +285,19 @@ S surface(vec2 p){
     s.rough=.52-.2*stud*wear+.2*(fine-.5)+.14*(1.-stud);
     s.metal=.55+.45*stud*wear;s.relief=2.;
   }else{
+#ifdef CELL_COVERAGE
+    vec2 a=gravel(p,30,101,1.),b=gravel(p,64,104,.62),c=gravel(p,130,107,.36);
+    s.h=max(a.x,max(b.x,c.x));
+    float u=1.-smoothstep(0.,15./size,s.h-a.x);
+    float v=1.-smoothstep(0.,32.*.62/size,s.h-b.x);
+    float w=1.-smoothstep(0.,65.*.36/size,s.h-c.x);
+    float id=mix(c.y,(a.y*u+b.y*v+c.y*w)/(u+v+w),smoothstep(0.,15./size,s.h));
+#else
     vec3 a=stones(p,30,101,.95),b=stones(p,64,104,.95),c=stones(p,130,107,.95);
     float ha=sqrt(max(0.,1.-a.x*a.x*1.9))*step(.35,a.z),hb=.62*sqrt(max(0.,1.-b.x*b.x*1.9)),hc=.36*sqrt(max(0.,1.-c.x*c.x*1.9));
     s.h=max(ha*(.6+.4*a.z),max(hb,hc));
     float id=s.h==hc?c.z:s.h==hb?b.z:a.z;
+#endif
     s.tint=mix(vec3(.62,.6,.57),vec3(1.4,1.33,1.22),id)*(.35+.75*s.h);
     s.rough=.88;s.relief=3.2;
   }
@@ -318,7 +352,7 @@ export const substancesReady = (scene: Scene) => libraries.get(scene)?.ready ?? 
 /** Generated on the graphics card, a strip in each frame. No files to load. */
 export function substances(scene: Scene) {
   let library = libraries.get(scene)
-  if (!library) libraries.set(scene, (library = create(scene, metresPerTile.map((_, i) => learned[i]))))
+  if (!library) libraries.set(scene, (library = create(scene, portPaint)))
   return library
 }
 /** Rock, soil, grass, snow, sand and so on. Colour is stored as the square
@@ -372,13 +406,15 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0) {
 }
 
 /** Isolated comparison without other scene draws or loading-screen timing. */
-export function surfaceFixture(scene: Scene, ground: number, size: number, compute: boolean) {
+export function surfaceFixture(scene: Scene, ground: number, size: number, compute: boolean,
+  mode: 'all' | 'original' | 'flight' = 'all') {
   if (!import.meta.env?.DEV) throw new Error('Surface fixture requires a development build')
-  const list = ground ? grounds.map(k => recipes[k]) : metresPerTile.map((_, i) => learned[i])
-  return library(scene, list, ground, size, compute)
+  const list = ground ? grounds.map(k => recipes[k]) : mode === 'flight' ? portPaint : Object.values(studyLayers).map(i => learned[i])
+  return library(scene, list, ground, size, compute, mode !== 'original')
 }
 
-function library(scene: Scene, list: (Recipe | undefined)[], ground: number, size: number, compute: boolean) {
+function library(scene: Scene, list: (Recipe | undefined)[], ground: number, size: number, compute: boolean,
+  coverage = true) {
   const COUNT = list.length
   const engine = gpu(scene.getEngine())
   const maps = [0, 1].map((i) => {
@@ -420,8 +456,7 @@ function library(scene: Scene, list: (Recipe | undefined)[], ground: number, siz
   const wrapper = new EffectWrapper({
     engine,
     name: 'Surfaces • generator',
-    // Only natural ground has them.
-    defines: ground ? ['#define FORMS'] : [],
+    defines: [ground ? '#define FORMS' : '', coverage ? '#define CELL_COVERAGE' : ''].filter(Boolean),
     fragmentShader: fragmentControl(),
     uniformNames: ['layer', 'size', 'range', 'seed', 'gain', 'skew', 'slope', 'ramp', 'rough', 'follow', 'hue', 'gloss', 'axis', 'cracks', 'pebbles', 'plates', 'blades'],
   })
