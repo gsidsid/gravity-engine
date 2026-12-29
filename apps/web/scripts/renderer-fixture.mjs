@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, sample: string, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -67,6 +67,11 @@ const fixture = {
       if(name!=='light/pipeline.ts'){seen.add(name);return code}
     }
     switch(name){
+      case 'sky/cloudscape.ts':
+        if(!values.cloudSamples)return
+        code=replace(code,'texture._texture = next.textures![0]',
+          'if(veiled)globalThis.__localCloud={part,phase,known,went}\n      texture._texture = next.textures![0]')
+        break
       case 'view/reveal.ts':
         if(!values.stages)return
         // Profile the actual production schedule without adding telemetry
@@ -180,5 +185,6 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+if(values.cloudSamples)assert(seen.has('sky/cloudscape.ts'),'Missing cloud sample hook')
 if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
