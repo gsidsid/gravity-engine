@@ -50,7 +50,11 @@ export function installGpuProfile(history = false, tileCounts = false) {
     return skip
   }
   let current, device
-  function note(queue, commands) {
+  // Retain small per-submission records across a flight. A short rolling
+  // command log alone misses a hitch near the start of a long zoom.
+  const timeline = history === 'timeline' && (log.timeline = [])
+  const materials = timeline && (log.materials = {})
+  function note(queue, commands, started) {
     const l = window.__light, web = l?.web, weather = l?.frame?.weather
     const item = {
       id: ++log.submitted, at: performance.now(),
@@ -60,6 +64,24 @@ export function installGpuProfile(history = false, tileCounts = false) {
       survey: l?.surveyBudget && structuredClone(l.surveyBudget),
       snow: weather?.snowDepth, hoar: weather?.hoar, ice: l?.frame?.ice, shipSnow: weather?.shipSnow,
       buffers: Array.isArray(commands) ? commands.map(b => ({ label: b.label, passes: refs.get(b) })) : undefined,
+    }
+    let point
+    if (timeline) {
+      if (timeline.length === 4096) timeline.splice(0, 512)
+      point = { id: item.id, at: item.at, submitMs: item.at - started, film: item.film, state: item.state }
+      timeline.push(point)
+      for (const buffer of item.buffers ?? []) for (const pass of buffer.passes ?? []) {
+        if (!pass.target?.includes('_surfaces-Texture0_') || !pass.elements) continue
+        point.elements = (point.elements ?? 0) + pass.elements
+        if (item.state === 'preparing') continue
+        for (const [name, row] of Object.entries(pass.materials ?? {})) {
+          const m = materials[name] ??= { total: 0, peak: 0, draws: 0, passes: 0 }
+          m.total += row.elements
+          m.peak = Math.max(m.peak, row.elements)
+          m.draws += row.draws
+          m.passes++
+        }
+      }
     }
     if (log.recent.length === 24) log.recent.shift()
     log.recent.push(item)
@@ -72,6 +94,7 @@ export function installGpuProfile(history = false, tileCounts = false) {
     void queue.onSubmittedWorkDone().then(
       () => {
         item.callback = performance.now()
+        if (point) point.callback = item.callback
         for (const draw of first) draw.callback = item.callback
       },
       e => { item.error = String(e) },
@@ -149,7 +172,11 @@ export function installGpuProfile(history = false, tileCounts = false) {
     log.timing = 'Page milliseconds. Pipeline ms and settled are wall durations from creation. Bind, first submit and queue callback are host timestamps. All include scheduling and diagnostic overhead, not GPU durations.'
     log.pauses = []
     function pause(kind, at, ms) {
-      if (log.pauses.length === 32) log.pauses.shift()
+      if (log.pauses.length === 32) {
+        const shortest = log.pauses.reduce((a, b) => a.ms <= b.ms ? a : b)
+        if (ms < shortest.ms) return
+        log.pauses.splice(log.pauses.indexOf(shortest), 1)
+      }
       log.pauses.push({ kind, at, ms, visibility: document.visibilityState })
     }
     if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
@@ -265,8 +292,9 @@ export function installGpuProfile(history = false, tileCounts = false) {
     }
   })
   wrap(GPUQueue, 'submit', submit => function (commands) {
+    const start = timeline && performance.now()
     submit.call(this, commands)
-    if (history) note(this, commands)
+    if (history) note(this, commands, start)
     if (!current || this !== device.queue) return
     const { frame } = current
     frame.submits++

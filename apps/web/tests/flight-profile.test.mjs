@@ -211,7 +211,7 @@ test('loss trace includes pre-camera work, bounded history and submission callba
   class GPUQueue { submit() {} onSubmittedWorkDone() { return Promise.resolve() } }
   class GPUDevice { createCommandEncoder() { return new GPUCommandEncoder() } }
   const window = { __light: { web: { staticRevision: 17 } } }
-  runInNewContext('(' + installGpuProfile.toString() + ')(true)', {
+  runInNewContext('(' + installGpuProfile.toString() + ')("timeline")', {
     GPUDevice, GPUQueue, GPUCommandEncoder, GPURenderPassEncoder, GPURenderBundleEncoder, GPUComputePassEncoder,
     GPUTexture, navigator: { gpu: {} }, performance, window, document: { querySelector: () => null },
   })
@@ -238,6 +238,12 @@ test('loss trace includes pre-camera work, bounded history and submission callba
   assert.equal(compute.workgroups, 30)
   await Promise.resolve()
   assert.ok(last.callback >= last.at)
+  const { timeline } = window.__commandTrace
+  assert.equal(timeline.length, 27)
+  for (const [i, point] of timeline.entries()) {
+    assert.equal(point.id, i + 1)
+    assert.ok(point.callback >= point.at && point.submitMs >= 0)
+  }
 })
 
 test('launch traces distinguish pipeline identities, prior binds, cached bundles and main thread delays', async () => {
