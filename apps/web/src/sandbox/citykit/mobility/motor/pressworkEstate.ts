@@ -162,26 +162,6 @@ function rails(b:Car,s:number){
   }
 }
 
-export function prow(b:Car){
-  const {mid,t,fine}=b
-  for(const s of sides){
-    const p=(x:number,y:number,z:number):V=>[x*s,y,z]
-    roll(b,b.ink,[
-      [1.291,.043,.021,.011,s*.756,.923],[1.473,.093,.05,.031,s*.748,.927],
-      [1.768,.103,.054,.034,s*.741,.927],[2.004,.115,.05,.024,s*.716,.892],
-      [2.191,.132,.041,.022,s*.681,.841],[2.314,.074,.026,.015,s*.679,.793],
-    ])
-    if(!mid)continue
-    const at=(x:number,h:number,z:number)=>p(x,h+.968-.108*(z-1.551),z)
-    t.beam(black,p(.047,.964,1.383),p(.542,.978,1.422),.042,.087,.007)
-    t.beam(iron,at(.685,0,1.528),at(.704,.008,1.818),.023,.046,.005)
-    if(!fine)continue
-    for(const x of [.117,.181,.245,.309,.373,.437])
-      t.beam(panel,p(x,.988,1.386),p(x+.017,.987,1.438),.013,.019)
-    t.pipe(seal,p(.481,.984,1.394),p(.485,1.004,1.403),.009,10)
-  }
-}
-
 // Brushed contact faces on a dark stone guard. The leading tip carries
 // the characteristic three-part weather membrane at the charge door.
 export function estateHardware(b:Car){
