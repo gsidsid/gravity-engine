@@ -104,10 +104,57 @@ jobs:
           npm ci --prefix apps/host --no-fund --no-audit
           npm ci --prefix apps/web --no-fund --no-audit
           apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - name: Compare the two software WebGPU launch modes with a real buffer read
+        working-directory: apps/web
+        env:
+          GRAVITY_SOFTWARE: '1'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          node --input-type=module <<'NODE' | tee "$GITHUB_WORKSPACE/reports/preflight.log"
+          import { chromium } from 'playwright'
+          import { webGPUArgs } from './scripts/gpu-observer.mjs'
+          for (const channel of [undefined,'chromium']) {
+            const b = await chromium.launch({channel, args:webGPUArgs()})
+            try {
+              const p = await b.newPage()
+              p.on('console', msg=>console.log(msg.type(), msg.text().slice(0,300)))
+              await p.route('http://127.0.0.1:4307/', route=>route.fulfill({contentType:'text/html',body:'<canvas></canvas>'}))
+              await p.goto('http://127.0.0.1:4307/')
+              console.log(channel || 'headless-shell', b.version())
+              for (const large of [false, true]) {
+                console.log(await p.evaluate(async large=>{
+                  const a = await navigator.gpu.requestAdapter({powerPreference:'high-performance'})
+                  if (!a) return 'no WebGPU adapter'
+                  const desc={requiredLimits:{}, requiredFeatures:[]}
+                  if (large) {
+                    for (const name in a.limits) if (typeof a.limits[name] === 'number' && a.limits[name]) desc.requiredLimits[name]=a.limits[name]
+                    desc.requiredFeatures=['float32-filterable','timestamp-query'].filter(s=>a.features.has(s))
+                  }
+                  const d = await a.requestDevice(desc)
+                  d.onuncapturederror = e=>console.error(e.error.message)
+                  const ctx = document.querySelector('canvas').getContext('webgpu')
+                  ctx.configure({device:d,format:navigator.gpu.getPreferredCanvasFormat()})
+                  const lost = d.lost.then(i=>[i.reason,i.message])
+                  const work = async ()=>{
+                    const buf = d.createBuffer({size:4,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ})
+                    d.queue.writeBuffer(buf,0,new Uint32Array([522]))
+                    await buf.mapAsync(GPUMapMode.READ)
+                    const v = new Uint32Array(buf.getMappedRange())[0]
+                    buf.destroy()
+                    await new Promise(r=>setTimeout(r,200))
+                    return v
+                  }
+                  return {large,gpu:a.info.description,limits:desc.requiredLimits,read:await Promise.race([lost,work().catch(async e=>[String(e),await Promise.race([lost,new Promise(r=>setTimeout(r,500))])])])}
+                },large).catch(e=>e.message))
+              }
+            } finally {await b.close()}
+          }
+          NODE
       - name: Validate buffers, attributes, compute and failure cases without collecting FPS
         working-directory: apps/web
         env:
           GRAVITY_SOFTWARE: '1'
+          GRAVITY_BROWSER: chromium
         run: |
           mkdir -p "$GITHUB_WORKSPACE/reports"
           status=0
