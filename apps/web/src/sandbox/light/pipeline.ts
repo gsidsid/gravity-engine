@@ -220,7 +220,7 @@ export class Pipeline {
     if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
     if (experiments?.get('lightBloom') !== 'fragment') this.bloom = new Bloom(this.engine)
     const resolve = experiments?.get('lightResolve')
-    if (resolve === 'compute' || resolve === 'compare') this.temporal = new Temporal(this.engine)
+    if (resolve !== 'fragment') this.temporal = new Temporal(this.engine)
     if (resolve === 'compare') this.temporalCheck = new WaveletCheck(this.engine, true)
     const status = this.engine.getRenderingCanvas()?.dataset
     if (status) {

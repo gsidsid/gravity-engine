@@ -50,6 +50,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   let phase = vec2u(group.z % jump, group.z / jump);
   let origin = group.xy * vec2u(16,8) * jump + phase;
   let dims = textureDimensions(guideMap);
+  let full = textureDimensions(surfaceBase);
   let lens = camera.lens;
   for (var i = lane; i < 180u; i += 128u) {
     let delta = vec2i(vec2u(i % 18u, i / 18u)) - vec2i(1);
@@ -63,7 +64,8 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
       if (g.z != 0.0) {
         let ndc = ((vec2f(q) + .5) / vec2f(dims)) * 2.0 - 1.0;
         let ray = vec3f((ndc + lens.zw) * lens.xy, -1.0);
-        let rough = textureLoad(surfaceBase, q * 2 + vec2i(camera.tile.xy), 0).a;
+        let source = min(q * 2 + vec2i(camera.tile.xy), vec2i(full) - 1);
+        let rough = textureLoad(surfaceBase, source, 0).a;
         position[i] = vec4f(ray * abs(g.z), rough);
         plane[i] = vec4f(octDecode(g.xy), g.z);
         light[i] = vec2f(lum(b.rgb), lum(m.rgb));
@@ -88,7 +90,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   let surface = position[c];
   let rough = surface.w;
   let depth = abs(g.w);
-  let pixel = depth * lens.y * 4.0 / f32(dims.y * 2u);
+  let pixel = depth * lens.y * 4.0 / f32(full.y);
   let loose = mix(4.0, 1.1, min(1.0, count / 24.0));
   let glossy = smoothstep(.03, .45, rough) * min(1.0, .25 + m.a * .08);
   let strength = mix(400.0, 24.0, glossy);
