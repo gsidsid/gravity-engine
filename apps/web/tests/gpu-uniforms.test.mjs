@@ -3,6 +3,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
+if (process.argv.includes('--gpu')) test('site world pages preserve visibility and two poses across programs', async t => {
+  const report = await withGPU(async () => (await import('/tests/gpu-uniforms-browser.mjs')).worlds(window.fixture))
+  t.diagnostic(JSON.stringify(report))
+  assert.equal(report.checked, 131 * 2 * 2 * 3)
+  assert.ok(report.uploads > 0 && report.uploads <= 12)
+})
+
 if (process.argv.includes('--gpu')) for (const native of [false, true])
   test((native ? 'WGSL' : 'Procedural') + ' draws retain their uniforms across alignment, reuse and early submissions', async () => {
     const frames = await withGPU(async native => {

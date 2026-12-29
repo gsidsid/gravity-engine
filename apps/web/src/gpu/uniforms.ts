@@ -2,8 +2,8 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { WebGPUPipelineContext } from '@babylonjs/core/Engines/WebGPU/webgpuPipelineContext.js'
 import { WebGPUDataBuffer } from '@babylonjs/core/Meshes/WebGPU/webgpuDataBuffer.js'
 
-// Each pipeline already manages its own stable draw slots, including a new
-// slot for a second use with different values in the same submission.
+// Babylon already manages stable draw slots, including a new slot
+// for a second use with different values in the same submission.
 // Give those slots aligned ranges of one allocation. The small page bounds
 // excess writes when only the first and last visible owners have changed.
 class Page {
@@ -44,15 +44,15 @@ export class DrawRange extends WebGPUDataBuffer {
 }
 
 export class DrawUniforms {
-  private readonly tails = new WeakMap<WebGPUPipelineContext, Page>()
+  private readonly tails = new WeakMap<WebGPUPipelineContext | WebGPUEngine, Page>()
   private readonly dirty = new Set<Page>()
 
-  allocate(engine: WebGPUEngine, pipeline: WebGPUPipelineContext, data: Float32Array) {
+  allocate(engine: WebGPUEngine, owner: WebGPUPipelineContext | WebGPUEngine, data: Float32Array) {
     const device = engine._device, alignment = device.limits.minUniformBufferOffsetAlignment
     const stride = Math.ceil(data.byteLength / alignment) * alignment
-    let page = this.tails.get(pipeline)
+    let page = this.tails.get(owner)
     if (!page?.live || page.end === page.data.byteLength || page.stride !== stride) {
-      this.tails.set(pipeline, page = new Page(device, stride))
+      this.tails.set(owner, page = new Page(device, stride))
     }
     const range = new DrawRange(page, data.byteLength, engine.uniqueId)
     this.write(range, data)
@@ -72,12 +72,12 @@ export class DrawUniforms {
   // Babylon 9.40 fills buffer and size from the owner when it builds the
   // group. The preallocated descriptor's offset also needs to follow the
   // owner, including a switch back to the original standalone buffer.
-  bind(pipeline: WebGPUPipelineContext, offset: number) {
+  bind(pipeline: WebGPUPipelineContext, name: 'Mesh' | 'LeftOver', buffer: unknown) {
     const c = pipeline.shaderProcessingContext
-    const { groupIndex: group, bindingIndex: binding } = c.availableBuffers.LeftOver.binding
+    const { groupIndex: group, bindingIndex: binding } = c.availableBuffers[name].binding
     const { index } = c.bindGroupLayoutEntryInfo[group][binding]
     const range = c.bindGroupEntries[group][index].resource as GPUBufferBinding
-    range.offset = offset
+    range.offset = buffer instanceof DrawRange ? buffer.offset : 0
   }
 
   flush(queue: GPUQueue) {

@@ -4,6 +4,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
+import type { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { prepareWorld } from '../../gpu/device.ts'
 
 type Program = {
   camera: number
@@ -16,11 +18,20 @@ type Program = {
   metadata: unknown
 }
 
+/** Adjacent buildings and streets share GPU pages but keep independent
+ * transforms and visibility, also when the camera visits them out of order. */
+export class SiteMaterial extends StandardMaterial {
+  override bindForSubMesh(world: Matrix, mesh: Mesh, part: SubMesh) {
+    prepareWorld(mesh)
+    super.bindForSubMesh(world, mesh, part)
+  }
+}
+
 /** The opaque terminal shell has fixed textures, static vertex layouts and
  * no Babylon lights. Reuse a clean program only on consecutive primary
  * camera draws. Each mesh still binds its own transforms. Never freeze the
  * moving lights, live weather, ink, field textures or arrival share. */
-export class TerminalMaterial extends StandardMaterial {
+export class TerminalMaterial extends SiteMaterial {
   private readonly programs = new WeakMap<SubMesh, Program>()
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, instances = false) {
