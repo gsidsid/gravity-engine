@@ -161,7 +161,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    movement.speed=settled?1/(1-inertia):1
  }
  const host=canvas.parentElement!
- const route=navigation(),arc=orbitArc()
+ let route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
  const ribbon=trajectory(document.querySelector<HTMLCanvasElement>('#wake')??document.createElement('canvas'))
  const sun=new DirectionalLight('Sun',new V(-.63,-.54,.62),scene)
@@ -305,7 +305,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    engine.setHardwareScalingLevel(1/dpr);engine.resize()
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
- const clock=localTime()
+ let clock=localTime()
  const preflightDraw=preflight()
  const render=()=>{
   if(ctrl.worldPanel||document.hidden){flightCadence.interrupt();return}
@@ -852,7 +852,26 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  canvas.addEventListener('pointercancel',cancelPress)
  canvas.addEventListener('pointerdown',press);canvas.addEventListener('pointerup',release)
  engine.runRenderLoop(render)
+ // Transfer the CPU navigation state, never the old camera or scene. The
+ // route owns the precise zoom, velocity and destination. The arc remembers
+ // which way around the globe the lens was travelling during a transition.
+ const checkpoint=()=>({
+   route,arc,clock,elapsed,storedPath,entry,
+   exterior:{...exterior},globe:{...globe},aimed,mapInput,priorBand,previousView,forceFocus,
+   camera:{
+     alpha:camera.alpha,beta:camera.beta,radius:camera.radius,bank:camera.bank,fov:camera.fov,
+     lowerRadiusLimit:camera.lowerRadiusLimit,upperRadiusLimit:camera.upperRadiusLimit,
+   },
+ })
  return {
+  checkpoint,
+  // Apply after observe(), which treats a new device's first sample as a
+  // teleport. Keep a more recent trajectory received during the outage.
+  resume(state:ReturnType<typeof checkpoint>){
+    ;({route,arc,clock,elapsed,entry,exterior,globe,aimed,mapInput,priorBand,previousView,forceFocus}=state)
+    if(!storedPath.length)storedPath=state.storedPath
+    Object.assign(camera,state.camera)
+  },
   get targetBand(){return route.targetBand},
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
   canReuse(setup:Tick['setup']){return surfaces.canReuse(setup,sample?.setup)},
