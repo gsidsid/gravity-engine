@@ -10,18 +10,21 @@ export async function testStart() {
   const descriptors = []
   const engines = () => EngineStore.Instances.filter(e => e.getRenderingCanvas() === canvas).length
   const result = {}
-  let live
+  let live, hold
+  function delayNextDevice() {
+    const offered = Promise.withResolvers(), gate = Promise.withResolvers()
+    hold = { offered, gate }
+    return { device: offered.promise, resume: gate.resolve }
+  }
   try {
-    // Use the normal device for the retry. Hold the previous device until
-    // then, to catch late swap-chain configuration or stray worker startup.
-    const gate = Promise.withResolvers()
-    let late
     GPUAdapter.prototype.requestDevice = async function (options) {
       descriptors.push(Object.keys(options.requiredLimits ?? {}))
+      const paused = hold
+      hold = undefined
       const device = await request.call(this, options)
-      if (descriptors.length === 2) {
-        late = device
-        await gate.promise
+      if (paused) {
+        paused.offered.resolve(device)
+        await paused.gate.promise
       }
       return device
     }
@@ -38,22 +41,39 @@ export async function testStart() {
     navigator.gpu.requestAdapter = () => new Promise(() => {})
     result.never = await timeout()
     navigator.gpu.requestAdapter = original
+    // Hold the expired request until a live engine owns the same canvas.
+    const delayed = delayNextDevice()
     result.delayed = await timeout()
-    if (!late) throw Error('No delayed device')
+    const late = await delayed.device
     live = await startGPU(canvas)
     const lost = late.lost
-    // The expired Babylon engine reports a removed canvas after disposal.
+    // The disposed Babylon engines report a removed canvas. Keep other
+    // diagnostics visible, including a different reason for restore failure.
+    const retired = live.name + ': context restoration failed: The rendering canvas has not been set!'
+    const reported = Promise.withResolvers()
     Logger.Error = (...args) => {
+      if (args[0] === retired) return reported.resolve()
       if (args[0] !== 'A fatal error occurred during WebGPU creation/initialization.') print(...args)
     }
-    gate.resolve()
+    delayed.resume()
     result.late = (await lost).reason
     result.after = { engines: engines(), active: canvas.dataset.graphics, current: !live.isDisposed }
+
+    // Babylon restores the orbital renderer without calling startGPU.
+    // Unmount after the replacement exists, before requestDevice returns.
+    const restore = delayNextDevice()
+    live._device.destroy()
+    const replacement = await restore.device
+    live.dispose()
+    const released = replacement.lost
+    restore.resume()
+    await reported.promise
+    result.retired = { reason: (await released).reason, engines: engines() }
     return result
   } finally {
     Logger.Error = print
     navigator.gpu.requestAdapter = original
     GPUAdapter.prototype.requestDevice = request
-    live?.dispose()
+    if (live && !live.isDisposed) live.dispose()
   }
 }
