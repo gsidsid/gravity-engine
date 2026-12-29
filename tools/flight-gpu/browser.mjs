@@ -1,5 +1,5 @@
 // One isolated browser page per case. The JavaScript baseline measures only the
-// skylight loop, with the same packed positions and output as all three shaders.
+// skylight loop, with the same packed positions and output as both compute shaders.
 function cpu(position, n) {
   const out = new Uint8Array(4 * n * n)
   function run() {
@@ -31,114 +31,6 @@ function cpu(position, n) {
       }
   }
   return { run, read: () => out, device: { name: 'JavaScript' } }
-}
-
-function webgl(position, n, batch, source) {
-  const gl = new OffscreenCanvas(n, n).getContext('webgl2', { antialias: false })
-  if (!gl) throw Error('No WebGL 2 context')
-  const info = gl.getExtension('WEBGL_debug_renderer_info')
-  const name = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
-  if (/swiftshader|llvmpipe|software/i.test(name)) throw Error('Software adapter: ' + name)
-  const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  const program = gl.createProgram()
-  function compile(type, text) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, text)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-    gl.attachShader(program, shader)
-  }
-  compile(
-    gl.VERTEX_SHADER,
-    `#version 300 es
-    void main() {
-      vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-      gl_Position = vec4(2.0 * uv - 1.0, 0.0, 1.0);
-    }`,
-  )
-  compile(gl.FRAGMENT_SHADER, source)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-  gl.useProgram(program)
-
-  function texture(format) {
-    const value = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, value)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format, n, n)
-    for (const filter of [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER])
-      gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST)
-    return value
-  }
-  const targets = Array.from({ length: batch }, () => {
-    const target = gl.createFramebuffer()
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture(gl.RGBA8UI), 0)
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-      throw Error('Incomplete target')
-    return target
-  })
-  texture(gl.RGBA32F)
-  const out = new Uint8Array(4 * n * n)
-  function read(index) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, targets[index])
-    gl.readPixels(0, 0, n, n, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, out)
-    return out
-  }
-
-  // Chrome needs an event-loop turn before it can signal a fence. A zero
-  // timeout with setTimeout would add milliseconds of timer clamping.
-  const { port1, port2 } = new MessageChannel()
-  const turn = () =>
-    new Promise((resolve) => {
-      port1.onmessage = resolve
-      port2.postMessage(0)
-    })
-  async function wait(ready) {
-    const end = performance.now() + 10000
-    do {
-      await turn()
-      if (performance.now() > end) throw Error('WebGL completion timeout')
-    } while (!ready())
-  }
-  async function run(mode, count) {
-    if (mode === 'uploaded' || mode === 'roundTrip')
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RGBA, gl.FLOAT, position)
-    const query = mode === 'gpuBatch' && gl.createQuery()
-    if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query)
-    for (let i = 0; i < count; i++) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, targets[i])
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-    }
-    if (mode === 'roundTrip') return read(0)
-    if (query) {
-      gl.endQuery(timer.TIME_ELAPSED_EXT)
-      gl.flush()
-      await wait(() => gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE))
-      const ns = gl.getQueryParameter(query, gl.QUERY_RESULT)
-      gl.deleteQuery(query)
-      return gl.getParameter(timer.GPU_DISJOINT_EXT) ? null : ns / 1e6
-    }
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    gl.flush()
-    await wait(() => {
-      const status = gl.clientWaitSync(fence, 0, 0)
-      if (status === gl.WAIT_FAILED) throw Error('WebGL fence failed')
-      return status !== gl.TIMEOUT_EXPIRED
-    })
-    gl.deleteSync(fence)
-  }
-  return {
-    run,
-    read,
-    timer,
-    device: { name, timer: !!timer },
-    close() {
-      port1.close()
-      port2.close()
-      const error = gl.getError()
-      if (gl.isContextLost() || error) throw Error('WebGL error: ' + error)
-    },
-  }
 }
 
 async function webgpu(position, n, batch, source) {
@@ -242,7 +134,7 @@ export async function probe({ backend, n, samples, batch, shader }) {
   const position = new Float32Array(await (await fetch('/position')).arrayBuffer())
   if (position.length !== n * n * 4) throw Error('Wrong position map size')
   const start = performance.now()
-  const { device, run, read, timer, close } = await { cpu, webgl, webgpu }[backend](
+  const { device, run, read, timer, close } = await { cpu, webgpu }[backend](
     position,
     n,
     batch,
