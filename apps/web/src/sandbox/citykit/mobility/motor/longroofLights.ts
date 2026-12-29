@@ -54,113 +54,153 @@ function headMask(b:Car,q:number){
   }
 }
 
-// The black return is a joint, not a solid block of red glass. The
-// painted heel rises outboard and keys into the wing. Dimensions are
-// half-width, setback, heel, cut line, guide centre, brow, outward
-// normal in X, and the two coordinates of the concealed fixing land.
-// The land has its own radius. A constant extrusion would bow into
-// the wheelhouse and poke back out past the marker on the short mesh.
+// The two prisms and their return around the quarter share a single
+// folded bezel. Values are x, setback, stop and return centrelines,
+// half height of the lower prism, outward normal X and inner mounting
+// land. The last six stations flatten into the side pressing, keeping
+// enough painted shoulder below for the fuel hatch and wing seam.
 const stopCourse=[
-  [.281,.123,.580,.612,.720,.761,0,   .281,.195],
-  [.315,.045,.564,.595,.723,.773,0,   .315,.175],
-  [.364,.016,.551,.583,.726,.782,0,   .364,.162],
-  [.558,.015,.544,.577,.736,.794,0,   .548,.149],
-  [.631,.014,.532,.568,.741,.801,0,   .609,.146],
-  [.718,.014,.516,.554,.763,.817,.04, .681,.141],
-  [.798,.018,.504,.543,.800,.843,.24, .739,.139],
-  [.846,.049,.511,.572,.809,.855,.64, .778,.153],
-  [.881,.086,.524,.620,.815,.862,.76, .798,.169],
-  [.910,.128,.538,.678,.817,.867,.86, .819,.189],
-  [.934,.179,.557,.721,.819,.871,.93, .839,.218],
-  [.948,.226,.579,.750,.821,.871,.99, .853,.248],
-  [.951,.264,.606,.764,.822,.868,1,   .859,.277],
-  [.946,.302,.656,.775,.822,.864,1,   .856,.306],
-  [.932,.332,.691,.779,.821,.858,1,   .844,.332],
-  [.898,.355,.732,.781,.820,.854,1,   .825,.355],
+  [.284,.109,.733,.686,.004,0,   .284,.158],
+  [.305,.042,.732,.679,.004,0,   .305,.147],
+  [.333,.014,.729,.674,.005,0,   .333,.146],
+  [.369,.008,.728,.670,.007,0,   .369,.141],
+  [.428,.005,.729,.663,.009,0,   .428,.138],
+  [.522,.005,.734,.651,.010,0,   .521,.131],
+  [.577,.005,.738,.642,.011,0,   .574,.128],
+  [.617,.005,.742,.636,.012,0,   .609,.125],
+  [.624,.005,.743,.634,.012,0,   .616,.124],
+  [.637,.005,.744,.632,.012,0,   .629,.123],
+  [.653,.005,.747,.628,.015,0,   .643,.123],
+  [.688,.005,.755,.621,.018,0,   .667,.121],
+  [.731,.005,.769,.613,.019,0,   .695,.121],
+  [.779,.005,.789,.610,.017,0,   .727,.126],
+  [.802,.012,.799,.618,.012,.29, .746,.135],
+  [.833,.032,.809,.649,.007,.61, .771,.149],
+  [.866,.066,.815,.702,.005,.77, .795,.174],
+  [.898,.107,.818,.747,.004,.86, .818,.192],
+  [.923,.151,.820,.767,.004,.93, .836,.212],
+  [.941,.201,.821,.774,.004,.97, .847,.237],
+  [.950,.251,.822,.778,.004,1,   .852,.264],
+  [.950,.289,.822,.780,.004,1,   .853,.289],
+  [.944,.316,.820,.782,.004,1,   .851,.316],
+  [.923,.341,.818,.783,.004,1,   .847,.341],
+  [.896,.361,.816,.783,.004,1,   .839,.361],
 ]
 function stopMask(b:Car,q:number){
   const {mid,fine,nose}=b
-  const stations=mid?stopCourse:stopCourse.filter((_,i)=>![1,3,5,8,10,12,14].includes(i))
-  const rows=stations.map(([x,d,l,c,u,h,n,a,j])=>{
+  const stations=stopCourse.filter((_,i)=>fine||!(mid?[3,5,11,16,20,23]:[1,3,4,6,7,8,10,11,14,16,17,19,21,23]).includes(i))
+  const rows=stations.map(([x,d,h,l,w,n,a,j])=>{
     const k=Math.sqrt(1-n*n)
     const at=(y:number,f:number):V=>[q*(x-f*n),y,d+k*f-nose]
     const foot=(y:number):V=>[q*a,y,j-nose]
+    const heel=l-w,returnTop=l+w
+    const wing=Math.min(1,n*1.28)
+    const crest=h+.034+.008*wing
+    const pocket=h-.024-returnTop
+    const rib=returnTop+.006+pocket*.56,r=Math.min(.004,pocket*.225)
     return [
-      foot(l+.014),at(l,.017),at(l+.007,.006),at(c-.014,.003),
-      at(c-.01,-.001),at(c-.006,-.001),at(c,.003),at(c+.006,.003),
-      at(u-.022,.003),at(u-.014,.001),at(u-.009,-.004),
-      at(u+.009,-.004),at(u+.014,.001),at(h-.01,.001),
-      at(h,.013),foot(h-.008),
+      foot(heel-.023),at(heel-.036,.031),at(heel-.031,.018),
+      at(heel-.023,.010),at(heel-.019,.011),at(heel-.014,.005),
+      at(heel-.011,.005),at(heel-.007,.008),at(heel-.003,.002),
+      at(heel,0),at(returnTop,0),at(returnTop+.003,.003),
+      at(returnTop+.006,.008),at(rib-r,.008+r*.73),at(rib,.008),
+      at(rib+r,.007),at(h-.018,.007),at(h-.013,.004),
+      at(h-.009,0),at(h+.009,0),at(h+.013,.004),at(h+.017,.008),
+      at(crest-.013,.009),at(crest-.009,.005),at(crest-.005,.005),
+      at(crest,.012),at(crest+.006,.016),foot(crest+.018),
     ]
   })
-  const turn=stations.findIndex(v=>v[0]===.798)
-  const rear=rows.slice(0,turn+1),wrap=rows.slice(turn)
-  const lay=(coat:Coating,part:V[][],lo:number,hi:number)=>press(b,coat,part,-q,lo,hi)
-  // Opaque field behind the separate stop cells. The side lens has
-  // a black field below the running light and vertical catadioptric
-  // facets. Both cover faces meet the optical guide edge to edge.
-  if(mid){
-    lay(black,rear,0,4)
-    lay(b.ink,wrap,0,4)
-    lay(pewter,rows,4,5)
-    lay(seal,rows,5,7)
-    lay(wine,rear,7,9)
-    lay(obsidian,rear,9,12)
-    lay(wine,rear,12,13)
-    if(fine){
-      for(let i=0;i+1<wrap.length;i++){
-        const a=wrap[i],c=wrap[i+1]
-        const v=sub(c[7],a[7]),len=Math.hypot(v[0],v[2])
-        const flute:V=[q*v[2]/len*.0038,0,-q*v[0]/len*.0038]
-        const row=(u:number)=>[7,8].map(j=>mix(a[j],c[j],u))
-        const r=row(.36).map(p=>add(p,flute))
-        const t=row(.55).map(p=>add(p,flute))
-        lay(glass,[row(0),r],0,1)
-        lay(red,[r,t],0,1)
-        lay(wine,[t,row(1)],0,1)
-        for(const j of [0,1])sheet(b,j?seal:black,row(0)[j],r[j],t[j],row(1)[j],[0,j?1:-1,0])
+  const lay=(coat:Coating,a:V[][],lo:number,hi:number)=>press(b,coat,a,-q,lo,hi)
+  const at=(x:number)=>stations.findIndex(v=>v[0]===x)
+  const tip=at(.833),active=at(.333),indicator=at(.637)
+  const walk=(coat:Coating,left:number,right:number,j:number)=>{
+    if(right>left)lay(coat,rows.slice(left,right+1),j,j+1)
+  }
+  const light=(start:number,end:number,lo:number,turn=false)=>{
+    for(let i=start;i<end;i++){
+      if(stations[i][0]===.617){walk(seal,i,i+1,lo);continue}
+      const a=rows[i],c=rows[i+1],v=sub(c[lo],a[lo])
+      b.rig.skin(turn?0xffb647:0xff341e,[a[lo],c[lo],c[lo+1],a[lo+1]],
+        [q*v[2],0,-q*v[0]],turn?9:brake)
+    }
+  }
+  // Both reflectors have proper seats. No luminous square is placed
+  // on top of an unbroken cover, including on the cheaper street mesh.
+  const end=rows.length-1
+  light(active,end-1,18)
+  light(active,indicator,9)
+  light(indicator,tip,9,true)
+  walk(black,0,active,18);walk(wine,end-1,end,18)
+  walk(black,0,active,9);walk(black,tip,end,9)
+  if(!mid){
+    const narrow=rows.map(r=>[r[0],r[3],r[9],r[10],r[18],r[19],r[24],r[27]])
+    lay(b.ink,narrow,0,1);lay(black,narrow,1,2)
+    lay(obsidian,narrow,3,4);lay(black,narrow,5,6)
+    lay(b.ink,narrow,6,7)
+    return
+  }
+  lay(b.ink,rows,0,3)
+  lay(seal,rows,3,5)
+  lay(pewter,rows,5,6)
+  lay(black,rows,6,8)
+  lay(wine,rows,8,9);lay(glass,rows,10,12)
+  lay(obsidian,rows,12,14)
+  lay(wine,rows,14,15)
+  if(fine){
+    // The sealed reversing prism lives behind the inboard lens.
+    // Its turned reflector and return taper down before the hinge.
+    // The outside cell has a separate bank of dark ruby ribs.
+    const split=at(.617)
+    walk(black,0,active,15)
+    const prism=rows.slice(active,split+1).map((r,i)=>{
+      const k=i===0||i===split-active?.13:i===1?.62:.89
+      const face=(t:number,d:number)=>{
+        const a=mix(r[15],r[16],.41+t*k)
+        a[2]+=d*k
+        return a
       }
-    }else lay(glass,wrap,7,8)
-    lay(black,wrap,8,10)
-    lay(wine,wrap,11,13)
-    lay(black,rows,13,15)
-  }else{
-    const simple=(r:V[])=>[r[0],r[2],r[6],r[10],r[11],r[13],r[15]]
-    lay(wine,rear.map(simple),0,6)
-    const side=wrap.map(simple)
-    lay(b.ink,side,0,2)
-    lay(glass,side,2,3)
-    lay(black,side,4,6)
-  }
-  for(let i=1;i<wrap.length;i++){
-    const a=wrap[i-1],c=wrap[i]
-    const v=sub(c[10],a[10])
-    b.rig.skin(0xff301b,[a[10],c[10],c[11],a[11]],[q*v[2],0,-q*v[0]],brake)
-  }
+      return [r[15],face(-.33,.004),face(-.24,.001),
+        face(-.073,-.0013),face(.02,-.0015),face(.284,.0017),face(.381,.003),r[16]]
+    })
+    lay(black,prism,0,1);lay(glass,prism,1,3)
+    lay(pewter,prism,3,4);lay(iron,prism,4,5);lay(glass,prism,5,7)
+    walk(black,split,indicator,15)
+    for(let i=indicator;i<tip+1;i++){
+      const a=rows[i],c=rows[i+1]
+      const v=sub(c[15],a[15]),length=Math.hypot(v[0],v[2])
+      const at=(k:number,d:number)=>{
+        const f:V=[q*v[2]/length*d,0,-q*v[0]/length*d]
+        const u=mix(a[15],c[15],k-.11*k*(1-k))
+        const v=mix(a[16],c[16],k+.31*k*(1-k))
+        return [u,add(mix(u,v,.09),f),add(mix(u,v,.89),f),v]
+      }
+      const louvre=[at(0,0),at(.29,0),at(.4,.0034),at(.48,.0034),at(.58,0),at(1,0)]
+      for(const [j,m] of [black,wine,red,wine,glass].entries())lay(m,louvre.slice(j,j+2),0,3)
+    }
+    walk(black,tip+1,end,15)
+  }else lay(black,rows,15,16)
+  lay(red,rows,16,18);lay(wine,rows,19,21)
+  lay(black,rows,21,23);lay(pewter,rows,23,24)
+  lay(seal,rows,24,25);lay(b.ink,rows,25,27)
 }
 
-// One lens on either side of the opening lid. Its rectangular tail
-// upright registers with the stop repeater in the rear quarter rail.
-// The short return across the corner is sealed to the folded bumper.
-function unit(b:Car,s:number,q:number){
+function headUnit(b:Car,q:number){
   const {mid,fine,nose,t}=b
-  const front=s>0
-  if(front)headMask(b,q)
-  else stopMask(b,q)
-  const p=(x:number,y:number,d:number):V=>[x*q,y,s*(nose-d)]
-  const out:V=[0,0,s]
+  headMask(b,q)
+  const p=(x:number,y:number,d:number):V=>[x*q,y,nose-d]
+  const out:V=[0,0,1]
   // Keep all primary circuits on the surveyed spill plane. The guide
   // itself is only a few mm proud of the optical backing plate.
   const ribbon=(x:number,y:number,u:number,v:number,h:number,turn=false)=>{
     const at=(d:number)=>[p(x,y,d),p(u,v,d),p(u,v+h,d),p(x,y+h,d)]
     const a=at(.005),c=at(.064)
-    b.rig.skin(turn?0xffae31:front?0xf5faff:0xff2d1b,a,out,turn?9:front?diode:brake)
+    b.rig.skin(turn?0xffae31:0xf5faff,a,out,turn?9:diode)
     for(const [i,n] of ([[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]] as V[]).entries()){
       const k=(i+1)%4
       sheet(b,i===2?foil:i===0?iron:seal,c[i],a[i],a[k],c[k],n)
     }
   }
-  if(front){
+  {
     // Four square-cut, independent reflector cavities below a tapered
     // running light. The outermost yellow guide repeats round the wing.
     ribbon(.28,.668,.769,.701,.018)
@@ -186,29 +226,13 @@ function unit(b:Car,s:number,q:number){
       const x=.298+j*.032
       t.beam(pewter,p(x,.574,.028),p(x+.019,.632,.025),.027,.008)
     }
-  }else{
-    // The tapered top bar is split from a separate rank of stop cells
-    // by a deep dark return. Make the corner guide its own turn signal.
-    ribbon(.351,.719,.656,.733,.016)
-    ribbon(.666,.73,.795,.79,.019)
-    ribbon(.74,.55,.791,.55,.123,true)
-    const n=fine?6:mid?4:2
-    for(let j=0;j<n;j++){
-      const x=.394+.304*j/n
-      const h=.597+.019*j/n
-      ribbon(x,h,x+.304/n-(mid?.009:.015),h+.004,.057)
-      if(fine)t.beam(red,p(x,h+.076,.022),p(x+.038,h+.078,.018),.012,.024)
-    }
   }
   if(!mid)return
-  if(front){
-    t.beam(seal,p(.942,.663,.225),p(.934,.663,.298),.043,.024,.004)
-    t.beam(orange,p(.949,.663,.229),p(.946,.663,.291),.027,.024,.005)
-  }
+  t.beam(seal,p(.942,.663,.225),p(.934,.663,.298),.043,.024,.004)
+  t.beam(orange,p(.949,.663,.229),p(.946,.663,.291),.027,.024,.005)
   if(!fine)return
-  for(const x of front?[.258,.827]:[.341,.814]){
-    const d=x<.3?.024:x<.801?.015:.02
-    const h=front?.624:.693
+  for(const x of [.258,.827]){
+    const d=x<.3?.024:.02,h=.624
     t.pipe(iron,p(x,h,d+.039),p(x,h,d-.003),.011,10)
     t.pipe(steel,p(x,h,d-.002),p(x,h,d-.006),.006,8)
   }
@@ -224,16 +248,23 @@ function upright(b:Car,q:number){
     [.674,1.522,-1.754,.042,.038],
   ]
   const loc=([x,y,z]:number[],u:number,d:number):V=>[q*(x+u),y,z+d]
-  const frame=station.map(a=>{
+  // Sweep the foot under the quarter belt rather than ending the
+  // post as a raw overhang above the lens on the low detail body.
+  const root=[[.812,.829,-2.269,.071,.024],[.817,.864,-2.295,.07,.032]]
+  const frame=[...root,...station].map((a,i)=>{
     const w=a[3],d=a[4]
-    return [loc(a,-w,.129),loc(a,-w,-d*.69),loc(a,-w*.646,-d),
-      loc(a,w*.607,-d),loc(a,w,-d*.76),loc(a,w,.117)]
+    const throat=i===0?.19:i===1?.21:i===2?.26:i===3?.404:.54
+    const swell=i<2?.018:i===2?.013:i===3?.002:0
+    return [loc(a,-w,.129),loc(a,-w,-d*.69),loc(a,-w*throat,-d),
+      loc(a,w*throat,-d),loc(a,w,-d*.76),loc(a,w+swell,-d*.27),
+      loc(a,w*.842,.036),loc(a,w*.328,.117)]
   })
   // Along the pillar is up and forward. Crosswise is increasing
   // half-width. Their cross product looks aft on the positive side.
   press(b,b.ink,frame,q,0,2)
-  press(b,black,frame,q,2,3)
-  press(b,b.ink,frame,q,3,5)
+  press(b,b.ink,frame.slice(0,3),q,2,3)
+  press(b,black,frame.slice(2),q,2,3)
+  press(b,b.ink,frame,q,3,7)
   for(let j=2;j<=4;j++){
     const row=(i:number)=>{
       const a=station[i],k=.013
@@ -250,7 +281,7 @@ function upright(b:Car,q:number){
 
 export function ordoLights(b:Car,s:number){
   for(const q of sides){
-    unit(b,s,q)
-    if(s<0)upright(b,q)
+    if(s>0)headUnit(b,q)
+    else{stopMask(b,q);upright(b,q)}
   }
 }

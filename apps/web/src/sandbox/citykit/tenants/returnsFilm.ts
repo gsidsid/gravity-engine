@@ -338,5 +338,5 @@ export function returnPanes(root:TransformNode,theme:PortTheme,city?:Capital,sta
     mat.setVector3('eye',focus.set(eye.x,eye.y,eye.z)).setVector4('air',air)
   }
   function dispose(){mesh?.dispose();mat?.dispose()}
-  return {begin,set,publish,update,dispose}
+  return {begin,set,publish,update,dispose,nearby:survey?.nearby}
 }
