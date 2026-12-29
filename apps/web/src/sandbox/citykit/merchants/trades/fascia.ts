@@ -1,9 +1,12 @@
+import { cinema } from './marqueeStage'
+import { listening } from './marqueeSound'
+import { trellis } from './marqueeVine'
 import { Z, type Coating } from '../../../vessel/geometry'
 import { signature, type Treatment } from '../lettering'
 import { datum, edgeWear } from '../paint'
 import {
-  type Rig, ahead, bronze, ebony, edge, flax, gun, nickel, oak, oil, pair, putty,
-  seal, soot, steel, warm, zinc,
+  type Rig, ahead, bronze, ebony, flax, gun, nickel, oak, pair, putty,
+  seal, steel, warm,
 } from './kit'
 
 // The reveal behind the name accounts for half the apparent bulk at
@@ -62,40 +65,10 @@ export function fascia(b:Rig){
       if(fine)for(const s of pair)for(const k of pair)bolt(x+s*(half-.084),y+k*.258,d+.054)
     }
   }else if(use==='florist'){
-    // An open trellis above the shop, with the small name on the sill
-    // of the greenhouse rather than a billboard over the full width.
-    const a=mid-.128*h,r=Math.min(3.739,span*.62)
-    for(const s of pair){
-      const x=mid+s*(span*.5-.172)
-      box(steel,x,3.844,d-.37,.104,1.089,.138)
-      t.beam(wall,at(x,4.366,d-.353),at(x,3.405,.483),.085,.119)
-    }
-    for(const y of [3.711,4.112,4.315])
-      rod(zinc,[p.left+.105,y,d-.29],[p.right-.105,y,d-.29],.026)
-    box(steel,a,3.939,d-.23,r,.864,.163)
-    box(field,a,3.943,d-.129,r-.09,.775,.063)
-    mark(a,3.943,d-.0975,r-.339,.487,'signature')
-    if(fine){
-      for(let i=0;i<6;i++){
-        const x=p.left+.197+(span-.394)*i/5
-        rod(edge,[x,3.373,d-.321],[x,4.364,d-.321],.017)
-      }
-    }
+    trellis(b)
   }else if(use==='audio'){
-    // Black slatted plenum and a floating illuminated record label.
-    const z=d-.132,width=Math.min(span-.36,5.789)
-    box(soot,mid,3.964,z-.223,span,1.122,.426)
-    const n=Math.floor(span/(fine?.148:.278))
-    for(let i=0;i<n;i++){
-      const x=p.left+(i+.5)*span/n
-      box(oil,x,3.971,z,.071,1.054,.094)
-    }
-    plate(field,mid,3.92,z+.049,width,.829,.082,.288)
-    mark(mid,3.92,z+.09,width-.591,.488,'name')
-    if(fine)for(const q of pair){
-      const u=mid+q*(width*.5-.201)
-      bolt(u,3.916,z+.09)
-    }
+    if(p.m.business==='theatre')cinema(b)
+    else listening(b)
   }else if(use==='repair'){
     // Raised enamel channel over the machinery. Tool-room hoist track
     // penetrates the shadow gap and terminates at an actual steel stop.
