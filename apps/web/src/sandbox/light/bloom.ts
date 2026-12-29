@@ -2,39 +2,42 @@ import { compute } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
+import { glareLevels, type glarePyramid } from './images.ts'
 
 /**
- * The 13 taps of one bloom reduction are the nine points on the output
- * lattice and the four corners in between. In a 16 × 8 tile they occupy
- * just 18 × 10 + 17 × 9 positions. Share the filtered samples AFTER the
- * nonlinear glint and lamp response. At odd ratios taps no longer coincide,
- * so those dispatches retain the original continuous UVs and weights.
+ * The camera goes straight to quarter size. Adjacent outputs share the
+ * same bilinear glints and lamp cores: 34 × 18 reads for 16 × 8 outputs.
+ * Later 2:1 stages reuse the same scratch for two overlapping lattices
+ * (18 × 10 + 17 × 9). Odd ratios keep their continuous UVs.
  */
 const shader = /* wgsl */ `
-@group(0) @binding(0) var<uniform> mode: vec4f; // reduction, expansion or meter | first | open | exact ratio
+@group(0) @binding(0) var<uniform> mode: vec4f; // filter, first, 0, exact | meter, scaleX, open, scaleY
 @group(0) @binding(1) var image: texture_2d<f32>;
 @group(0) @binding(2) var other: texture_2d<f32>; // lamp cores or lower pyramid level
 @group(0) @binding(3) var linearClamp: sampler;
 @group(0) @binding(4) var outputMap: texture_storage_2d<rgba16float,write>;
-var<workgroup> points: array<vec3f,333>;
+var<workgroup> points: array<vec3f,612>;
 
 fn lum(v: vec3f) -> f32 {
   return dot(v, vec3f(.2126, .7152, .0722));
 }
 fn sampleLight(uv: vec2f) -> vec3f {
-  var c = textureSampleLevel(image, linearClamp, uv, 0.).rgb;
-  if (mode.y > .5) {
-    c = pow(max(c,vec3f(0.)), vec3f(2.2));
-    c /= 1. + .12 * lum(c);
-    if (mode.y > 1.5) {
-      let lamps = textureSampleLevel(other, linearClamp, uv, 0.).rgb;
-      if (all((bitcast<vec3u>(lamps) & vec3u(0x7f800000u)) != vec3u(0x7f800000u))) {
-        let k = .12 * lum(lamps);
-        c += lamps * k / (1. + k);
-      }
+  return textureSampleLevel(image, linearClamp, uv, 0.).rgb;
+}
+fn glare(uv: vec2f) -> vec3f {
+  var c = pow(max(sampleLight(uv), vec3f(0.)), vec3f(2.2));
+  c /= 1. + .12 * lum(c);
+  if (mode.y > 1.5) {
+    let lamps = textureSampleLevel(other, linearClamp, uv, 0.).rgb;
+    if (all((bitcast<vec3u>(lamps) & vec3u(0x7f800000u)) != vec3u(0x7f800000u))) {
+      let k = .12 * lum(lamps);
+      c += lamps * k / (1. + k);
     }
   }
   return c;
+}
+fn band(i: u32) -> vec3f {
+  return points[i] + points[i+3u] + 3. * (points[i+1u] + points[i+2u]);
 }
 fn tent(uv: vec2f) -> vec3f {
   return textureSampleLevel(other, linearClamp, uv, 0.).rgb;
@@ -60,7 +63,7 @@ fn readMeter() -> f32 {
   if (mode.z > .001) {
     for (var y = 0; y < 4; y++) {
       for (var x = 0; x < 4; x++) {
-        let uv = (vec2f(vec2i(x,y)) + .5) * .25;
+        let uv = (vec2f(vec2i(x,y)) + .5) * .25 * mode.yw;
         let c = textureSampleLevel(image, linearClamp, uv, 0.).rgb;
         sum += log(max(.004, lum(c) + .004));
       }
@@ -83,7 +86,20 @@ fn bloom(@builtin(global_invocation_id) id: vec3u,
   let uv = (vec2f(p) + .5) / vec2f(size);
   let grow = mode.x > .5;
   var color: vec3f;
-  if (mode.w > .5) {
+  if (mode.y > .5) {
+    // Stay on half-texel pairs, even at odd display sizes. With a 1:3:3:1
+    // kernel in both axes, every interior source pixel has equal weight.
+    let base = vec2f(p - local.xy) * 4. - 1.;
+    let pitch = 1. / vec2f(textureDimensions(image));
+    for (var i = lane; i < 612u; i += 128u) {
+      let q = base + 2. * vec2f(vec2u(i % 34u, i / 34u));
+      points[i] = glare(q * pitch);
+    }
+    workgroupBarrier();
+    if (any(p >= size)) { return; }
+    let j = 2u * (local.x + local.y * 34u);
+    color = (band(j) + band(j+102u) + 3. * (band(j+34u) + band(j+68u))) / 64.;
+  } else if (mode.w > .5) {
     let base = vec2f(p - local.xy);
     for (var i = lane; i < 180u; i += 128u) {
       let q = base + vec2f(vec2u(i % 18u, i / 18u)) - .5;
@@ -128,11 +144,8 @@ type Pass = {
   exact: boolean
 }
 
-type Pyramid = {
+type Pyramid = ReturnType<typeof glarePyramid> & {
   core: RenderTargetWrapper
-  glow: RenderTargetWrapper[]
-  wide: RenderTargetWrapper[]
-  meter: RenderTargetWrapper
 }
 
 export class Bloom {
@@ -145,7 +158,7 @@ export class Bloom {
   constructor(engine: WebGPUEngine) {
     this.engine = engine
     const device = engine._device
-    this.slots = new DispatchSlots(engine, 'Light • glare parameters', 4, 12)
+    this.slots = new DispatchSlots(engine, 'Light • glare parameters', 4, glareLevels * 2)
     const module = device.createShaderModule({ label: 'Light • bloom', code: shader })
     this.program = device.createComputePipeline({
       label: 'Light • bloom', layout: 'auto', compute: { module, entryPoint: 'bloom' },
@@ -173,7 +186,7 @@ export class Bloom {
       return { kind, group, offset: offset / 4, x: Math.ceil(out.width / 16), y: Math.ceil(out.height / 8), exact }
     }
     // Only the first stage reads the alternating history and the lamps.
-    // Keep the eleven display-size bindings even if the inner size changes.
+    // Keep all display-size bindings even if the inner size changes.
     const tail = this.slots.find(slot, t.glow, t.meter, () => {
       const passes: Pass[] = []
       let source = t.glow[0]
@@ -199,19 +212,21 @@ export class Bloom {
     const lights = lamps ? t.core : image
     const passes = this.slots.find(slot, image, lamps ? lights : t.meter, () => this.chain(slot, image, t, lights))
     // The first two aligned records are exposure and lamp response. Once
-    // initialized the remaining ten only change on display resize.
+    // initialized the remaining records only change on display resize.
     let words = 0
     const { data } = slot
     for (let i = 0; i < passes.length; i++) {
       const { offset, kind, exact } = passes[i]
       const mode = kind === 'shrink' ? 0 : kind === 'grow' ? 1 : 2
-      const first = i ? 0 : lamps ? 2 : 1, gain = kind === 'meter' ? Math.fround(open) : 0
-      if (data[offset] === mode && data[offset + 1] === first &&
-          data[offset + 2] === gain && data[offset + 3] === Number(exact)) continue
+      const y = kind === 'meter' ? Math.fround(t.glareScale[0]) : i ? 0 : lamps ? 2 : 1
+      const gain = kind === 'meter' ? Math.fround(open) : 0
+      const w = kind === 'meter' ? Math.fround(t.glareScale[1]) : Number(exact)
+      if (data[offset] === mode && data[offset + 1] === y &&
+          data[offset + 2] === gain && data[offset + 3] === w) continue
       data[offset] = mode
-      data[offset + 1] = first
+      data[offset + 1] = y
       data[offset + 2] = gain
-      data[offset + 3] = Number(exact)
+      data[offset + 3] = w
       words = Math.max(words, offset + 4)
     }
     const { engine } = this

@@ -18,7 +18,7 @@ if (process.argv.includes('--dist'))
       'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
       'vec4 there=lightAt(t,z);', 'vec3 pastAt(vec2 uv,vec4 prior)', 'void resolvePixel(',
       'textureStore(surfaceImage, id, auditSurface)', 'fn spatial_fxaa(', 'fn spatial_ssaa(', 'fn spatial_linear(',
-      'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
+      'vec3 inner=at(vec2(-1.,-1.))', 'vec3 band(float y)', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
       'uniform float layer,size,seed,range;', 'S learnt(vec2 p)', 'uint mixBits(uvec3 v)',
       'layout(std140,set=0,binding=0) uniform Material', 'CELL_COVERAGE', 'atomicAdd(&errors[8]',
     ]
@@ -130,6 +130,7 @@ if (process.argv.includes('--gpu'))
       const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
       const { Bloom } = await import('/src/sandbox/light/bloom.ts')
+      const { glarePyramid } = await import('/src/sandbox/light/images.ts')
       const { smoothShader, shrinkShader, growShader, meterShader } = await import('/src/sandbox/light/passes.ts')
       const wavelet = new Wavelet(engine), check = new WaveletCheck(engine)
       const quad = new EffectRenderer(engine)
@@ -323,7 +324,7 @@ if (process.argv.includes('--gpu'))
       })
       const shrink = make(shrinkShader, ['pitch', 'first'], ['source', 'lamps'])
       const grow = make(growShader, ['pitch', 'spread'], ['source', 'below'])
-      const meter = make(meterShader, ['open'], ['glare'])
+      const meter = make(meterShader, ['open', 'glareScale'], ['glare'])
       await Promise.all([shrink, grow, meter].map(f => f.effect.whenCompiledAsync()))
       async function studyBloom(width, height, lamps, open, timing = false) {
         const single = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
@@ -344,17 +345,9 @@ if (process.argv.includes('--gpu'))
           device.queue.writeTexture({ texture: input.texture._hardwareTexture.underlyingResource },
             data, { bytesPerRow: input.width * 8 }, [input.width, input.height])
         }
-        const pyramid = storage => {
-          const glow = [], wide = []
-          let w = width, h = height
-          for (let i = 0; i < 6; i++) {
-            w = Math.max(2, w >> 1)
-            h = Math.max(2, h >> 1)
-            glow.push(single(w, h, storage))
-            if (i < 5) wide.push(single(w, h, storage))
-          }
-          return { glow, wide, core, meter: single(1, 1, storage) }
-        }
+        const pyramid = storage => ({
+          ...glarePyramid(image, (_, size) => single(size.width, size.height, storage)), core,
+        })
         const actual = pyramid(true), ref = pyramid(false)
         const draw = (wrapper, out, bind) => {
           engine.bindFramebuffer(out)
@@ -386,6 +379,7 @@ if (process.argv.includes('--gpu'))
           }
           draw(meter, ref.meter, e => {
             e._bindTexture('glare', ref.glow.at(-1).texture)
+            e.setFloat2('glareScale', ...ref.glareScale)
             e.setFloat('open', open)
           })
           engine.unBindFramebuffer(ref.meter)
@@ -738,7 +732,8 @@ if (process.argv.includes('--gpu'))
     assert.equal(wavelet.groups, 3, 'both forward passes share one bind group')
     assert.equal(reused.groups ?? 0, 0)
     assert.equal(reused.uniformBytes, 96)
-    assert.equal(bloom.groups, 12)
+    assert.equal(bloom.groups, 10)
+    assert.equal(bloom.dispatchWorkgroups, 10)
     assert.equal(stable.groups ?? 0, 0)
     assert.equal(stable.uniformBytes ?? 0, 0)
     assert.equal(exposure.uniformBytes, 16)

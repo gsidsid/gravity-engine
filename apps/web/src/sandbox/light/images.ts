@@ -44,20 +44,30 @@ class Images {
   }
 }
 
+export const glareLevels = 5
+
+// The first pass covers complete four-pixel blocks. The meter and film
+// crop the clamped padding at the two far edges of an odd display.
+export function glarePyramid(size: Size, target: (label: string, extent: Size) => Target) {
+  const glow: Target[] = [], wide: Target[] = []
+  let width = Math.max(2, Math.ceil(size.width / 4))
+  let height = Math.max(2, Math.ceil(size.height / 4))
+  const glareScale = [size.width / (4 * width), size.height / (4 * height)] as const
+  for (let i = 0; i < glareLevels; i++) {
+    glow.push(target('glare', { width, height }))
+    if (i + 1 < glareLevels) wide.push(target('glare spread', { width, height }))
+    width = Math.max(2, width >> 1)
+    height = Math.max(2, height >> 1)
+  }
+  return { glow, wide, glareScale, meter: target('exposure', { width: 1, height: 1 }) }
+}
+
 // The output lens, exposure and temporal history do not follow the dynamic
 // internal resolution. Both histories must remain intact across a size step.
 function display(bank: Images, size: Size, filters: Filters) {
-  const glow: Target[] = [], wide: Target[] = []
-  let { width, height } = size
-  for (let i = 0; i < 6; i++) {
-    width = Math.max(2, width >> 1)
-    height = Math.max(2, height >> 1)
-    glow.push(bank.single('glare', { width, height }, filters.glare))
-    if (i < 5) wide.push(bank.single('glare spread', { width, height }, filters.glare))
-  }
   return {
-    ...size, glow, wide,
-    meter: bank.single('exposure', { width: 1, height: 1 }, filters.glare),
+    ...size,
+    ...glarePyramid(size, (label, extent) => bank.single(label, extent, filters.glare)),
     image: [0, 1].map(() => bank.single('supersampled', size, filters.resolve)),
     resolveReference: filters.compareResolve ? bank.single('temporal reference', size) : undefined,
   }

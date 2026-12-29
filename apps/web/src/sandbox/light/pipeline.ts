@@ -335,11 +335,11 @@ export class Pipeline {
       ),
       shrink: !controls || this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: !controls || this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
-      meter: !controls || this.bloom ? undefined : stage('exposure', meterShader, ['open'], ['glare']),
+      meter: !controls || this.bloom ? undefined : stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
       film: stage(
         'film',
         filmShader,
-        ['pitch', 'bloom', 'frame', 'exposure', 'raw'],
+        ['pitch', 'glareScale', 'bloom', 'frame', 'exposure', 'raw'],
         ['source', 'glow', 'meter'],
       ),
     }
@@ -1176,6 +1176,7 @@ export class Pipeline {
       }
       effect = this.bind('meter', t.meter)
       effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
+      effect.setFloat2('glareScale', ...t.glareScale)
       effect.setFloat('open', this.open)
       this.draw()
     }
@@ -1183,6 +1184,7 @@ export class Pipeline {
     effect._bindTexture('source', t.image[now].texture!)
     effect._bindTexture('glow', source.texture!)
     effect._bindTexture('meter', t.meter.texture!)
+    effect.setFloat2('glareScale', ...t.glareScale)
     effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
     effect.setFloat('frame', this.count)

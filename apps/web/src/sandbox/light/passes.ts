@@ -1132,21 +1132,25 @@ export const shrinkShader =
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
-vec3 at(vec2 d){
-  vec2 p=vUV+d*pitch;
-  vec3 c=textureLod(source,p,0.).rgb;
-  if(first>.5){
-    // Glints are held back so that they do not sparkle. A lamp keeps all of
-    // its light, or a floodlight would glare no more than a white wall.
-    c=unpack(c);c/=1.+.12*luminance(c);
-    if(first>1.5){
-      vec3 l=textureLod(lamps,p,0.).rgb;
-      if(!broken(l)){float k=.12*luminance(l);c+=l*k/(1.+k);}
-    }
+vec3 glare(vec2 d){
+  vec2 p=(gl_FragCoord.xy*4.+d)*pitch;
+  vec3 c=unpack(textureLod(source,p,0.).rgb);
+  c/=1.+.12*luminance(c);
+  if(first>1.5){
+    vec3 l=textureLod(lamps,p,0.).rgb;
+    if(!broken(l)){float k=.12*luminance(l);c+=l*k/(1.+k);}
   }
   return c;
 }
+vec3 band(float y){
+  return glare(vec2(-3.,y))+glare(vec2(3.,y))+3.*(glare(vec2(-1.,y))+glare(vec2(1.,y)));
+}
+vec3 at(vec2 d){return textureLod(source,vUV+d*pitch,0.).rgb;}
 void main(){
+  if(first>.5){
+    outColor=vec4((band(-3.)+band(3.)+3.*(band(-1.)+band(1.)))/64.,1.);
+    return;
+  }
   vec3 e=at(vec2(0.));
   vec3 inner=at(vec2(-1.,-1.))+at(vec2(1.,-1.))+at(vec2(-1.,1.))+at(vec2(1.,1.));
   vec3 cross_=at(vec2(-2.,0.))+at(vec2(2.,0.))+at(vec2(0.,-2.))+at(vec2(0.,2.));
@@ -1172,12 +1176,13 @@ void main(){
 export const meterShader = head + `
 layout(location=0) out vec4 outColor;
 uniform sampler2D glare;
+uniform vec2 glareScale;
 uniform float open;
 void main(){
   float sum=0.;
   if(open>.001){
     for(int y=0;y<4;y++)for(int x=0;x<4;x++){
-      vec3 c=textureLod(glare,(vec2(x,y)+.5)*.25,0.).rgb;
+      vec3 c=textureLod(glare,(vec2(x,y)+.5)*.25*glareScale,0.).rgb;
       sum+=log(max(.004,dot(c,vec3(.2126,.7152,.0722))+.004));
     }
   }
@@ -1192,7 +1197,7 @@ export const filmShader =
   opening +
   String.raw`
 uniform sampler2D source,glow;
-uniform vec2 pitch;
+uniform vec2 pitch,glareScale;
 uniform float bloom,frame,exposure,raw;
 float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 void main(){
@@ -1204,7 +1209,7 @@ void main(){
   vec3 lo=min(e,min(min(n,s),min(a,b))),hi=max(e,max(max(n,s),max(a,b)));
   e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
   vec3 light=unpack(e);
-  light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
+  light=mix(light,textureLod(glow,vUV*glareScale,0.).rgb,bloom);
   vec2 c=vUV-.5;
   light*=exposure*opened()*(1.-.34*dot(c,c));
   // Film holds more detail in shade than this curve does. Pure black stays.
