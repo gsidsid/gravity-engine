@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
-import { cpuBusy, cpuMeter, imageDifference, observeCanvas, pairedCosts, readCanvas, routeRate, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
+import { cpuBusy, cpuMeter, imageDifference, observeCanvas, pairedCosts, readCanvas, routeCpu, routeRate, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
 
 test('host CPU occupancy includes all cores and rejects a reset or empty sample', () => {
   const read=(idle,user)=>({times:{idle,user,sys:90,irq:15,nice:5}})
@@ -12,6 +12,18 @@ test('host CPU occupancy includes all cores and rejects a reset or empty sample'
   assert.equal(cpuBusy(next,old),null)
   assert.equal(cpuBusy(old,cpuMeter([read(500,600)])),null)
   assert.equal(cpuBusy(cpuMeter([]),cpuMeter([])),null)
+})
+
+test('moving CPU window excludes the load and readback and never extrapolates a short flight', () => {
+  const frames = [{ at: -1, ms: 5 }, { at: 0, frameBeganMs: 20, ms: 40 }, { at: 4, ms: 120 }]
+  const counters = [10, 20, 70, 120, 130].map((ms, i) => ({
+    ms: 5000 + ms, v: { count: 6, idle: [0, 60, 90, 110, 200][i], total: 100 * i },
+  }))
+  const report = routeCpu(frames, counters, 5000)
+  assert.deepEqual(report.cpu.map(c => c.ms), [20, 70, 120])
+  assert.equal(report.flightCpuPercent, 75)
+  assert.equal(routeCpu(frames.slice(0, 2), counters, 5000).flightCpuPercent, null)
+  assert.equal(routeCpu([], counters, 5000).flightCpuPercent, null)
 })
 
 test('submitted route retains the first stall and never counts repeated draws or skipped poses', () => {

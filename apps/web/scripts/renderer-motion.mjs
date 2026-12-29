@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
-import {machine,observeCanvas,readCanvas,routeRate,rendererDevice,watchRenderer,zoomPlan,zoomEvidence} from './renderer-webgpu.mjs'
+import {cpuBusy,cpuMeter,machine,observeCanvas,readCanvas,routeCpu,routeRate,rendererDevice,watchRenderer,zoomPlan,zoomEvidence} from './renderer-webgpu.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
@@ -473,6 +473,8 @@ async function flight(site,n){
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
+  const counters=[]
+  let baselineCpuPercent, meter
   if(!pixels)await page.addInitScript(observeCanvas)
   await watchRenderer(page,e=>{
     if(errors.length<12)errors.push(String(e).slice(0,500))
@@ -487,12 +489,21 @@ async function flight(site,n){
       (pixels?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
+    if(!pixels){
+      const before=cpuMeter()
+      await page.waitForTimeout(500)
+      baselineCpuPercent=cpuBusy(before)
+      meter=setInterval(()=>counters.push({ms:Date.now(),v:cpuMeter()}),250)
+    }
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html'+query,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
     report.host=machine(browser)
-    if(!pixels)report.submissions=await page.evaluate(()=>window.__canvasFrames)
+    if(!pixels){
+      const {origin,submissions}=await page.evaluate(()=>({origin:performance.timeOrigin,submissions:window.__canvasFrames}))
+      Object.assign(report,{baselineCpuPercent,submissions},routeCpu(report.frames,counters,origin))
+    }
     report.device=await rendererDevice(page,errors)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
@@ -571,7 +582,7 @@ async function flight(site,n){
     const unsafe=obstacles==='avoid'&&(audit?.shortfall||audit?.status?.startsWith('missing'))
     if(o.strict&&!meetsFlightTarget(stats,realtime))process.exitCode=1
     if(unsafe||errors.length||failures.some(name=>summary.events[name]))process.exitCode=1
-  }finally{await page.close()}
+  }finally{clearInterval(meter);await page.close()}
 }
 try{
   const roam=+(o.roam??0)

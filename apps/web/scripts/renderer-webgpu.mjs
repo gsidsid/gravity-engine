@@ -31,6 +31,17 @@ export function cpuBusy(start, end = cpuMeter()) {
   return Math.round(1000 * (1 - idle / elapsed)) / 10
 }
 
+// Use only intervals fully inside the moving replay. A counter taken
+// during city generation or JSON transfer would bias a short flight.
+export function routeCpu(frames, counters, origin) {
+  const start = frames.find(f => f.at >= 0)?.frameBeganMs
+  const end = frames.at(-1)?.ms
+  const cpu = counters.filter(c => c.ms >= origin + start && c.ms <= origin + end)
+    .map(c => ({ ms: c.ms - origin, v: c.v }))
+  const flightCpuPercent = cpu.length < 2 ? null : cpuBusy(cpu[0].v, cpu.at(-1).v)
+  return { cpu, flightCpuPercent }
+}
+
 // A replay may jump several waypoints between two pictures. Attribute
 // submissions to the input frame that encoded them and charge the whole
 // interval from the last ready frame, including the first movement stall.

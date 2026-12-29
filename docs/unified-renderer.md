@@ -149,3 +149,5 @@ node apps/web/scripts/renderer-motion.mjs --dist .local/survey-probe \
 ```
 
 Compare the recorded path, actual clearance, view changes and render sizes before comparing rates. In telemetry mode `summary.canvas` counts distinct game canvas submissions per wall second from the last ready picture, including any wait for the first moving frame. A missing submission invalidates the run. The operating system can present fewer pictures. Check `summary.zoom` for skipped or unfinished stops and use a separate picture run to check image quality.
+
+The telemetry replay also records whole-guest CPU use. `baselineCpuPercent` covers half a second before navigation. `flightCpuPercent` uses only samples inside the moving interval and stays null when no complete sample fits. Treat either as context for a repeat on a busy runner. Multiplying the observed FPS by an idle fraction cannot recover time spent waiting on the GPU or another guest.
