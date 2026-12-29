@@ -1,3 +1,4 @@
+import { indoors } from '../shelter'
 import {
   type Rig, bronze, ebony, edge, flax, glass, grout, gun, jade, milk,
   nickel, oak, oil, oxide, pair, pearl, putty, seal, soot, steel, warm, zinc,
@@ -175,15 +176,19 @@ export function storeEntry(b:Rig){
   box(wall,u,1.623,d-.17,w+.032,3.232,.408)
   box(casing,u,1.546,d+.029,w-.031,2.957,.088)
   box(freight?steel:casing,x,2.85,d-.097,e+.141,.79,.323)
-  box(grout,x,.023,d-.55,e-.16,.022,.673)
-  box(ice?nickel:edge,x,.026,d-.056,e-.097,.029,.378)
-  if(fine){
-    const count=ice?10:dry?6:5
-    for(let j=0;j<count;j++)box(seal,x,.034,d-.882+(j+.5)*.645/count,e-.209,.009,.293/count)
-    if(freight){
-      for(const s of pair)box(gun,x+s*.341,.041,d-.045,.138,.009,.316)
-    }else for(const s of pair)box(soot,x,.041,d-.044+s*.122,e-.214,.009,.025)
-  }
+  // Both the recessed mat and the front nosing sit underneath the
+  // transom. End the dry range before the exposed jamb fittings.
+  indoors(b.g,()=>{
+    box(grout,x,.023,d-.55,e-.16,.022,.673)
+    box(ice?nickel:edge,x,.026,d-.056,e-.097,.029,.378)
+    if(fine){
+      const count=ice?10:dry?6:5
+      for(let j=0;j<count;j++)box(seal,x,.034,d-.882+(j+.5)*.645/count,e-.209,.009,.293/count)
+      if(freight){
+        for(const s of pair)box(gun,x+s*.341,.041,d-.045,.138,.009,.316)
+      }else for(const s of pair)box(soot,x,.041,d-.044+s*.122,e-.214,.009,.025)
+    }
+  })
   if(freight)loading(b,u,out)
   else if(use==='grocer'||use==='florist')market(b,u,out)
   else if(use==='instrument'||use==='press')catalogue(b,u,out,w)
