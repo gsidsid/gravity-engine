@@ -488,6 +488,10 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
   return hue*tone;
 }
 `
+// Only the twig and bark shaders use these. The plate shader has its own
+// fragment kind and has no need to interpolate per-twig traits.
+export const twigTraits = `organRind=kindRind[kindAt(species)];organMiddle=organKind<1.5||organKind>2.5&&organKind<3.5?kindEdge[kindAt(species)]:kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);`
 /** Colour, wind and outline of a kind, in the vertex shader. */
 const dressing = String.raw`
 flat varying vec4 organCut,organRind;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;varying float broadLeaved;
@@ -548,8 +552,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=organKind<1.5||organKind>2.5&&organKind<3.5?kindEdge[kindAt(species)]:kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
+  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];${twigTraits}organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
       [

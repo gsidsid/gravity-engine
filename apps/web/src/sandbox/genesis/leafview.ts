@@ -1,7 +1,7 @@
 import { before, splice, spliced } from '../light/splice.ts'
 import { box, corners, needleOf, piece, wide } from './leafage.ts'
 import { natives, organs } from './natives.ts'
-import { finer, skinned, type Source } from './spray.ts'
+import { finer, skinned, twigTraits, type Source } from './spray.ts'
 import { brush, cell, cells, close, far, field, finer as detail, layers, side, views } from './sprigs.ts'
 
 // Draws the lists of `leafage.ts` with the shader of the grown trees: the same
@@ -349,6 +349,12 @@ export const leaves = (room: number) =>
         ['attribute vec3 position,treeNormal;', ''],
         ['attribute vec4 trait;', ''],
         ['attribute vec4 own;', ''],
+        // The leaf fragment supplies its own organKind. Leaving the output on
+        // the vertex side makes Babylon synthesize a conflicting fragment input.
+        ['flat varying vec4 organCut,organRind;flat varying vec3 organMiddle,organSpine;', 'flat varying vec4 organCut;'],
+        ['flat varying float organKind;', ''],
+        ['organKind=organShow(code);', 'float organKind=organShow(code);'],
+        [twigTraits, ''],
         [finer, 'vec2 finer=vec2(0.);'],
         ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
         [
