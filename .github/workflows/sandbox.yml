@@ -1,4 +1,4 @@
-name: Capital kerbrailsill study
+name: Capital kerbmile views
 on:
   workflow_dispatch:
 permissions:
@@ -9,15 +9,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  photographs:
     strategy:
       fail-fast: false
       matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+        mission: ["spaceport", "dustport"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 176
+    env:
+      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+      W: 1264
+      H: 711
+      VIEWS: grand
+      FRAMES: 3
+      HOLD_CAMERA: "1"
+      BOOT_SMALL: "1"
+      PREVIEW_WIDTH: "336"
+      FLEET: "1"
+      CONVOY_LIMIT: "32"
+      PICK: "fleet-vesper-tail,fleet-vesper,fleet-vesper-profile"
+      MODEL_LOG: "1"
+      WORKSHOP: "vesper"
+      SETTLE: "1"
+      QUERY: ""
+      TOUR: ""
+      PLAZAS: ""
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,105 +44,35 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52276763862
+          name: flight-plans
+          path: tools/capital/plans
+      - name: Prepare flight client
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Web
-        if: success() || failure()
-        shell: bash
+          npm ci --prefix apps/host
+          npm ci --prefix apps/web
+          apps/web/node_modules/.bin/playwright install chromium
+      - name: Visit the capital
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: notchPane
-        if: success() || failure()
+          cd tools/capital
+          PLAN="$MISSION-poses.json" node field.mjs "$MISSION" "$MISSION" 2>&1 | tee "$MISSION.log"
         shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/joggleHarness.mjs 2>&1 | tee notchPane.txt
-      - name: coachbodies
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 10 2>&1 | tee coachbodies.txt
-      - name: notchFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/notchFit.mjs 2>&1 | tee notchFit.txt
-      - name: fastbackFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fastbackFit.mjs 2>&1 | tee fastbackFit.txt
-      - name: waistFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/waistFit.mjs 2>&1 | tee waistFit.txt
-      - name: vesperFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vesperFit.mjs 2>&1 | tee vesperFit.txt
-      - name: joggleFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/joggleFit.mjs 2>&1 | tee joggleFit.txt
-      - name: ordoFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoFit.mjs 2>&1 | tee ordoFit.txt
-      - name: tourerFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/tourerFit.mjs 2>&1 | tee tourerFit.txt
-      - name: tourerPillar
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/tourerPillar.mjs 2>&1 | tee tourerPillar.txt
-      - name: ordoBrow
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoBrow.mjs 2>&1 | tee ordoBrow.txt
-      - name: ordoPlumb
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoPlumb.mjs 2>&1 | tee ordoPlumb.txt
-      - uses: actions/upload-artifact@v7
+      - name: Keep flight plates
+        uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrailsill-${{ matrix.mission }}
-          retention-days: 2
+          name: ${{ matrix.mission }}
           path: |
-            *.txt
-            *.jpg
-            *.json
+            tools/capital/${{ matrix.mission }}
+            tools/capital/${{ matrix.mission }}.log
+          if-no-files-found: warn
+          retention-days: 2
