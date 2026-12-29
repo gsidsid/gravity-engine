@@ -100,10 +100,10 @@ async function checkProgram({ source, phases }) {
       sum+=k*packed;weight+=k;focus+=k*k*packed;support+=k*k
       close=Math.max(close,k)
     }
-    const sharp=trust===1
+    const sharp=trust===1||trust===3, hold=trust>=3?6:9
     const now=sharp ? .13*sum/weight+.87*focus/support : sum/weight
     const k=sharp ? close**2 : close
-    const result=trust===0 ? now : (9*.375/1.375+now*k)/(9+k)
+    const result=trust===0 ? now : (hold*.375/1.375+now*k)/(hold+k)
     return result/(1-result)
   }
   // The film compresses HDR before clipping. On the first lit frame
@@ -186,6 +186,13 @@ async function checkProgram({ source, phases }) {
   check('matched ground uses narrow support', 24, 10, 1)
   surface(5)
   check('water retains the broader filter', 24, 10, 2)
+  // Same depth, pose and six-frame history on both passes. A still
+  // blade can use finer support, a moving one needs its broad footprint.
+  surface(3)
+  check('calm grass retains the matched edge', 24, 10, 3)
+  gl.uniform1f(lookup('gale'),14)
+  check('storm grass uses broad support', 24, 10, 4)
+  gl.uniform1f(lookup('gale'),0)
   // A newly lit signal may not be averaged into the unlit background.
   surface()
   put('lit', [2,1,.25,1])
@@ -205,7 +212,7 @@ if (process.argv.includes('--gpu')) test('the production resolve rejects contami
     browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER })
     const page = await browser.newPage()
     const result = await page.evaluate(checkProgram, { source: resolveShader, phases })
-    assert.deepEqual(result, { runs: 416 })
+    assert.deepEqual(result, { runs: 480 })
   } finally {
     await browser?.close()
     await server.close()
