@@ -64,9 +64,9 @@ pub(super) fn draw(w: &Rc<World>, land: &Patch, center: [f64; 2]) -> Result<Vec<
     let owner = Rc::downgrade(w);
     let offsets = detail_offsets();
     let n = offsets.len();
-    let previous = LAST.take().filter(|p| {
-        p.owner.ptr_eq(&owner) && p.east.len() == n && p.south.len() == n
-    });
+    let previous = LAST
+        .take()
+        .filter(|p| p.owner.ptr_eq(&owner) && p.east.len() == n && p.south.len() == n);
     let (current, _, _) = land.relief(SPACING_M, RELIEF_M)?.write_window_reusing(
         center.map(|x| (x / 4.).round() * 4.),
         &offsets,
@@ -79,8 +79,12 @@ pub(super) fn draw(w: &Rc<World>, land: &Patch, center: [f64; 2]) -> Result<Vec<
                 #[cfg(test)]
                 hits: 0,
             };
-            let xs = previous.as_ref().map_or_else(Vec::new, |p| matches(&p.east, east));
-            let zs = previous.as_ref().map_or_else(Vec::new, |p| matches(&p.south, south));
+            let xs = previous
+                .as_ref()
+                .map_or_else(Vec::new, |p| matches(&p.east, east));
+            let zs = previous
+                .as_ref()
+                .map_or_else(Vec::new, |p| matches(&p.south, south));
             (packet, xs, zs)
         },
         |(out, xs, zs), i, j| {
@@ -108,7 +112,12 @@ mod tests {
     fn check(key: &str, x: f64, z: f64) -> usize {
         let w = drawing(key).unwrap();
         let mut actual = landscape(key, true, x, z).unwrap();
-        let relief = w.land.as_ref().unwrap().relief(SPACING_M, RELIEF_M).unwrap();
+        let relief = w
+            .land
+            .as_ref()
+            .unwrap()
+            .relief(SPACING_M, RELIEF_M)
+            .unwrap();
         let center = [x, z].map(|v| (v / 4.).round() * 4.);
         let grid = relief.window_at(center, &detail_offsets()).unwrap();
         let expected = encode(&w, &grid.east_m, &grid.south_m, &grid.samples);
