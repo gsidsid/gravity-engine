@@ -4,6 +4,8 @@
 // done
 // GRAVITY_BROWSER=chromium node scripts/flight-aliasing.mjs /tmp /tmp/aa meadow
 // Optional ARMS=temporal,fxaa and DPR=2. Image readback changes timing.
+// COST=1 runs the identical route with draw timers instead of readback.
+// Use a separate output directory. Compare AB and BA orders.
 // Compare display pixels to four-sample supersampling and its *changes*.
 // A sharp image can still flicker. Blur can hide flicker and lose structure.
 import { chromium } from 'playwright'
@@ -12,6 +14,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { watchResolve } from './alias-cost.mjs'
 
 const [,,fixtures,out,...names]=process.argv
 assert(fixtures && out,'Pass the fixture parent and an output folder')
@@ -29,12 +32,13 @@ const routes = {
 if (!names.length)names.push(...Object.keys(routes))
 const arms=(process.env.ARMS??'temporal,fxaa,linear,ssaa').split(',')
 const dpr=Number(process.env.DPR??2),w=Number(process.env.WIDTH??1440)
+const cost=process.env.COST==='1'
 const frames=140
 const viewport={width:w,height:Math.round(w*5/8)}
 const size=[Math.min(544,Math.floor(w*dpr*.32)),Math.min(244,Math.floor(viewport.height*dpr*.26))]
 const phases={still:[23,54],slow:[55,86],turn:[87,118],brake:[119,126],rest:[127,139]}
 const film=[28,54,67,86,102,117,119,139]
-function capture({site,frames,size,film}) {
+function capture({site,frames,size,film,cost}) {
   const info=window.aaRun={frames:[],losses:0}
   const shots=window.aaFilm=[]
   let first,view,alpha,start,i=-1
@@ -94,9 +98,9 @@ function capture({site,frames,size,film}) {
     if(region[0]+size[0]>output[0]||region[1]+size[1]>output[1])throw Error('Crop outside the image')
     const control={i,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
-    info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady})
-    if(film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
-    if(i>=23){
+    info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
+    if(!cost&&film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
+    if(!cost&&i>=23){
       ctx.drawImage(f.canvas,...region,0,0,...size)
       shots.push([i,clip.toDataURL()])
     }
@@ -241,14 +245,30 @@ async function record(arm,name){
     page.on('console',m=>{
       if(m.type()==='error' && /unable to compile effect|error:\s*0:\d+/i.test(m.text()))stop(Error(m.text().slice(0,400)))
     })
-    await page.addInitScript(capture,{site:route,size,frames,film})
+    if(cost)await page.addInitScript(watchResolve)
+    await page.addInitScript(capture,{site:route,size,frames,film,cost})
     await page.goto(new URL(url,server.resolvedUrls.local[0]).href)
     await page.waitForFunction(()=>window.aaRun?.done||window.aaRun?.losses,null,{timeout:240000})
     const run=await page.evaluate(()=>window.aaRun)
     const report={...run,arm,route,url,viewport,dpr}
+    if(cost && !problems.length && !run.losses)report.timer=await page.evaluate(()=>window.collectCost())
     writeFileSync(join(folder,'controls.json'),JSON.stringify(report))
     assert.deepEqual(problems,[])
     validate(report,undefined,arm)
+    if(cost){
+      const {timer}=report
+      const expected=['linear','ssaa','fxaa'].includes(arm)?arm:'temporal'
+      assert.equal(timer.method,expected)
+      assert.deepEqual(timer.samples.map(s=>s.index),Array.from({length:104},(_,i)=>23+i))
+      assert.deepEqual(timer.viewport,[0,0,...run.frames[0].control.output])
+      const times=timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
+      assert(times.every(x=>x>=0&&Number.isFinite(x)))
+      // Keep small and zero readings. Selecting only the positive ones
+      // biases a short shader upward on coarse guest clocks.
+      const median=(times[51]+times[52])*.5
+      console.log(name,arm,run.gpu,median,times.filter(t=>t<.001).length+' below 1 us')
+      return
+    }
     const n=await page.evaluate(()=>window.aaFilm.length)
     assert.equal(n,frames-23+film.length)
     for(let offset=0;offset<n;offset+=5){
@@ -262,6 +282,20 @@ async function score(name){
   const base=join(out,name),summary={}
   const report=arm=>JSON.parse(readFileSync(join(base,arm,'controls.json')))
   const ref=report(arms[0])
+  if(cost){
+    for(const arm of arms){
+      const run=report(arm)
+      validate(run,ref,arm)
+      const values=run.timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
+      assert.equal(values.length,104)
+      const interval=run.frames[126].ms-run.frames[22].ms
+      summary[arm]={gpu:run.gpu,render:run.frames[0].render,output:run.frames[0].control.output,
+        median:(values[51]+values[52])*.5,belowMicrosecond:values.filter(v=>v<.001).length,
+        mean:values.reduce((a,b)=>a+b)/values.length,interval}
+    }
+    writeFileSync(join(base,'times.json'),JSON.stringify({name,viewport,dpr,summary},null,2))
+    return
+  }
   const oracle=arms.includes('ssaa')?join(base,'ssaa'):undefined
   for(const arm of arms){
     const folder=join(base,arm),run=report(arm)
@@ -278,7 +312,7 @@ for(const name of names){
   const before=errors.length
   for (const arm of arms){
     if(process.env.ANALYSE==='1')break
-    if(process.env.CONTINUE==='1'&&existsSync(join(out,name,arm,'139.png')))continue
+    if(!cost&&process.env.CONTINUE==='1'&&existsSync(join(out,name,arm,'139.png')))continue
     try{await record(arm,name)}catch(e){
       console.error(name,arm,e.message.slice(0,320))
       errors.push([name,arm])
