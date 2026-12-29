@@ -1,3 +1,4 @@
+import { expressPlates } from '../../citykit/mobility/workshop/identity.ts'
 import { bank, stroke } from '../../citykit/lifts/survey.ts'
 import { cycle, stop, handover, type Carry, type Cycle } from '../../citykit/lifts/ride.ts'
 import type { Interchange } from '../../citykit/orbits/interchange'
@@ -122,7 +123,7 @@ function model(lane: number, key: number) {
 /** Vehicle and plate issued by an outside-lane loading gate. */
 export function registration(seed:number,slot:number) {
   const key=seed+Math.imul(slot,0x9e3779b9)
-  return {id:model(2,key+3),number:1+Math.floor(mix(key+2)*230)}
+  return {id:model(2,key+3),number:1+Math.floor(mix(key+2)*expressPlates)}
 }
 
 export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, shutter: Doors, carrier?: Carry, links?:Interchange) {
@@ -198,7 +199,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           const brake = remaining < easing ? Math.min(1, easing - remaining) : 0
           traffic.push({
             id: model(lane.lane, key + 3),
-            number: 1 + Math.floor(mix(key + 2) * 230),
+            number: 1 + Math.floor(mix(key + 2) * expressPlates),
             range,
             p: { ...p, y: y + 0.014, grade: 0, signal: 0, brake, wheel },
           })
@@ -226,7 +227,7 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
                 const range = (x-eye.x)**2+(z-eye.z)**2+(base-eye.y)**2
                 if (streets.visible(x,base+1,z,5)) traffic.push({
                   id: trip?.driver.id ?? model(lane.lane, key + 3),
-                  number: trip?.driver.number ?? 1 + Math.floor(mix(key + 2) * 230),
+                  number: trip?.driver.number ?? 1 + Math.floor(mix(key + 2) * expressPlates),
                   range,
                   p: { x, z, y: base+.014, dx:hand*c, dz:-hand*s, yaw:0, bend:0,
                     grade:0, signal:0, brake:1, wheel:(trip?.wheel ?? (outward ? 0 : run)) + (outward ? retreat : -retreat) },
