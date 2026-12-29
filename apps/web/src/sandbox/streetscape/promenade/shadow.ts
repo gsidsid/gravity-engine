@@ -75,10 +75,10 @@ export function lightMap(scene: Scene) {
       slope.copyFromFloats(displayed.dx, 0, displayed.dz)
     },
     tune(material: ShaderMaterial) {
-      if (page) {
-        material.setTexture('castPage', page)
-        material.setVector3('centre', centre).setVector3('axes', axes).setVector3('slope', slope)
-      }
+      // Both street shaders declare this binding even when no terrace is
+      // close enough to cast. Zero axes disable shading until the page fits.
+      material.setInternalTexture('castPage', page?.getInternalTexture() ?? scene.getEngine().emptyTexture)
+      material.setVector3('centre', centre).setVector3('axes', axes).setVector3('slope', slope)
     },
     dispose() {
       page?.dispose()

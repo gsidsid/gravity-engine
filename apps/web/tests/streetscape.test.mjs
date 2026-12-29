@@ -1,4 +1,4 @@
-// node --test apps/web/tests/streetscape.test.mjs
+// node apps/web/tests/streetscape.test.mjs [--gpu]
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
@@ -24,6 +24,7 @@ const { survey, busiest, buildingClearance, local } =
   await import('../src/sandbox/streetscape/promenade/survey.ts')
 const { lay } = await import('../src/sandbox/streetscape/promenade/paving.ts')
 const { lightMap } = await import('../src/sandbox/streetscape/promenade/shadow.ts')
+const { rooms } = await import('../src/sandbox/streetscape/promenade/rooms.ts')
 const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
 const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
 const { furniture, reduce, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
@@ -390,14 +391,21 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
   assert.ok(pixels.some((v, i) => v !== 0 && i % 4 === 0))
   const values = {}
   const material = {
-    setTexture() {},
+    setInternalTexture(name, texture) { values[name] = texture },
     setVector3(k, v) {
       values[k] = v.asArray()
       return this
     },
   }
   try {
+    const street = rooms(new TransformNode('Street', scene), 'alpine', undefined, [])
+    street.update([0, 0, 0], sun, [], 0, material)
+    assert.equal(values.castPage, engine.emptyTexture, 'footways with no seating still have a complete material')
+    assert.deepEqual(values.axes, [0, 0, 0])
+    street.dispose()
     cast.set(garden, [layer, layer], sun, worker)
+    cast.tune(material)
+    assert.equal(values.castPage, engine.emptyTexture, 'the worker has no page yet')
     cast.set(porch, [layer], sun, worker)
     assert.equal(jobs.length, 1)
     assert.ok(jobs[0].staffed)
@@ -409,6 +417,7 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
     cast.set(porch, [layer], sun, worker)
     cast.tune(material)
     assert.equal(scene.textures.length, before + 1)
+    assert.equal(values.castPage, scene.textures.at(-1).getInternalTexture())
     assert.deepEqual(values.centre, porch.position)
     assert.deepEqual(values.axes, [0, 1, 1])
     cast.set({ ...porch, position: [-3, 171, 866] }, [layer], sun, worker)
@@ -426,3 +435,22 @@ test('a late worker page cannot stamp the wrong lights on the next courtyard', (
     engine.dispose()
   }
 })
+
+if (process.argv.includes('--gpu')) {
+  test('summit pavement and pavilion draw before and after the cast page arrives', async t => {
+    const { withGPU } = await import('./gpu-fixture.mjs')
+    const report = await withGPU(async () => {
+      const { exercise } = await import('/tests/gpu-streets-browser.mjs')
+      return exercise(window.fixture)
+    }, undefined, { width: 32, height: 32 })
+    t.diagnostic(JSON.stringify(report))
+    const { before, pending, shaded, bindings } = report
+    for (const name of ['guideways', 'castPage', 'timber', 'mineral', 'board', 'probe', 'instruments'])
+      assert.ok(bindings.includes(name), 'Expected pavilion sampler ' + name)
+    assert.deepEqual(before, pending[0], 'an empty venue has no shadow on the pavement')
+    for (let i = 0; i < 2; i++) {
+      assert.ok(shaded[i].every(v => v > 0), 'a shaded receiver remains visible')
+      assert.ok(pending[i].every((v, k) => v > shaded[i][k] + 5), 'both receivers must sample the worker page')
+    }
+  })
+}

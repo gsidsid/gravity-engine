@@ -255,8 +255,9 @@ export function rooms(
           .setVector3('wind', gust.copyFromFloats(wind[0] || 0, 0, wind[2] || 0))
         reflection(kit)
         shade.tune(kit)
-        if (receiver) shade.tune(receiver)
       }
+      // Footways appear farther away and can outlive every seating group.
+      if (receiver) shade.tune(receiver)
       for (const set of active.values()) set.distance = Infinity
     },
     dispose() {
