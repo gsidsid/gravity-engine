@@ -13,7 +13,7 @@ import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
 import { flightArc } from './route'
-import { flightPressure } from './pressure.ts'
+import { delayedFamily, flightPressure, queueDelay } from './pressure.ts'
 import { nextPreview } from './sweep'
 import { project, transitions, writeHeights } from './morph'
 import { excavate, type Cut } from '../berths/foundations'
@@ -1160,6 +1160,7 @@ export function createTiles(
   let horizon = 0, closeHorizon=0, nearLens=false, sightX=0, sightZ=0, shoulder=2*cell*quads, stationary=false
   const arc = flightArc()
   let turning = false
+  let delay = 0
   function support(n: Node) {
     // The stitched shoulder can bridge three levels during a fast
     // launch. A level 4 split supports the 1,024 m family at the eye,
@@ -1250,7 +1251,8 @@ export function createTiles(
       return flush()
     const moved = covered && Vector3.DistanceSquared(eye, last) > 9
     const starting = Math.hypot(course.x, course.z) <= quads * cell
-    turning = arc.follow(course, velocity, Math.hypot(eye.x - last.x, eye.z - last.z))
+    const travel = Math.hypot(eye.x - last.x, eye.z - last.z)
+    turning = arc.follow(course, velocity, travel)
     resolution = grain
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
@@ -1261,6 +1263,7 @@ export function createTiles(
     frame++
     // Issued includes jobs carried over from the previous update.
     const completed = issued - waiting
+    delay = survey?.port ? 0 : queueDelay(delay, travel, speed, issued, waiting, flying)
     issued = waiting
     demand = active = 0
     priorityCount = wanted.length = approaching.length = plan.length = later.length = 0
@@ -1448,7 +1451,7 @@ export function createTiles(
         (arc.sweep || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
       flightPressure(eye, course, lastGaze, reach, arc.sweep, arc.drop, ground,
         (level, x, z, rank) => requestFamily(node(level, x, z), rank),
-        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels)
+        Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels, delayedFamily(delay, flying))
     }
     wanted.sort(order)
     plan.sort((a,b) => b.priority - a.priority || order(a,b))
