@@ -23,7 +23,9 @@ function babylonModules() {
  * data as the second argument and use window.fixture inside the callback.
  * Sources under /src are served by Vite, including the local flight compilers.
  */
-export async function withGPU(run, input, { flight = true, width = 256, height = 256, timeout = 120000 } = {}) {
+export async function withGPU(run, input, {
+  flight = true, width = 256, height = 256, timeout = 120000, executablePath,
+} = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
   const server = await createServer({
     root, cacheDir: 'node_modules/.vite-gpu-fixture',
@@ -37,7 +39,7 @@ export async function withGPU(run, input, { flight = true, width = 256, height =
   try {
     await server.listen()
     browser = await chromium.launch({
-      headless: !env.GRAVITY_HEADED, channel: env.GRAVITY_BROWSER,
+      headless: !env.GRAVITY_HEADED, channel: executablePath ? undefined : env.GRAVITY_BROWSER, executablePath,
       args: env.GRAVITY_SOFTWARE
         ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
         : ['--enable-gpu'],
