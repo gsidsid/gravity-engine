@@ -251,6 +251,24 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
+  test('a sparse sheet keeps openings as they recede into orbit', async () => {
+    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
+    for (const density of [125, 155]) {
+      const rows = await strip(browser, probe + `
+        void main(){
+          cloudMiddle=vec4(3.929,4.244,.135,.159);
+          vec3 eye=vec3(0.,15.+40.*gl_FragCoord.x/256.,0.);
+          float away;
+          vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,68.,away);
+          pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
+        }`, { middle: true, density })
+      const line = rows.filter((_, i) => i % 4 === 0)
+      if (density === 125) assert.ok(Math.max(...line) <= 3, `gap filled to ${Math.max(...line)}/255`)
+      else assert.ok(Math.min(...line) > 180, `cloud vanished to ${Math.min(...line)}/255`)
+    }
+  })
+
   test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
     // A saturated map keeps the local patch equally dense even at sparse
     // regional cover. The last column is the established layer at 10%.
