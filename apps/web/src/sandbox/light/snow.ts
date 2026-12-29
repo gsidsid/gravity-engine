@@ -590,6 +590,7 @@ export class SnowSheets {
   private readonly detach: () => void
   private bed = 0
   private restarting = false
+  private dormant = false
   private depth = 0
   private scarred = ''
   private blow = [0.917, 0.399]
@@ -619,6 +620,7 @@ export class SnowSheets {
     return this.sourceId !== undefined && this.root === root && this.sourceId === texture?.uniqueId
   }
   private clearBeds() {
+    this.dormant = false
     this.share.near = this.share.wide = 0
     this.pairs.near.ledger.clear()
     this.pairs.wide.ledger.clear()
@@ -678,6 +680,7 @@ export class SnowSheets {
     ship: Coat | undefined,
     parked: Placed | undefined,
     blow: readonly [number, number] = [0.917, 0.399],
+    snowMargin = -Infinity,
   ) {
     const { engine } = this
     this.textures(stage, draw)
@@ -697,7 +700,10 @@ export class SnowSheets {
       this.scarred = scarred
       this.bed++
     }
-    if (this.restarting) {
+    // Wake with the usual prefetch margin. Require another 128 m to
+    // sleep again so a change of lens does not churn the survey.
+    const dormant = snowMargin > (this.dormant ? 0 : 128)
+    if (this.restarting || (this.dormant && !dormant)) {
       this.restarting = false
       for (const name of ['near', 'wide'] as const) {
         const { beds } = this.pairs[name].ledger
@@ -746,6 +752,13 @@ export class SnowSheets {
         ledger.hide()
         continue
       }
+      // The seasonal pack can still be visible on high mountains. Here
+      // every surface close enough to read a rolling sheet is dry. Hide
+      // its addresses but keep valid heights and deposits for a return.
+      if (dormant) {
+        if (!this.dormant) ledger.hide()
+        continue
+      }
       const h = pair.h ??= this.target(size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, REPEAT, 'skyline')
       const bed = pair.bed ??= this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, REPEAT, 'snow bed')
       const grant = (budget.remaining - reserved) * (name === 'near' ? 2 / 3 : 1)
@@ -791,6 +804,7 @@ export class SnowSheets {
       // prefetch and the outer pieces keep progressing after exposure.
       if (clearance < bankReach(name) && this.share[name] < 1) pending = true
     }
+    this.dormant = dormant
     const own = (id: string, coat: Coat, grant: number) => {
       let c = this.coats.get(id)
       if (c && (c.coat.roots[0] !== coat.roots[0] || c.coat.roots[1] !== coat.roots[1] ||
@@ -854,7 +868,7 @@ export class SnowSheets {
   /** What the mesh of deep snow reads. */
   lend(effect: Effect) {
     effect.setFloat('detailGrain', grain())
-    effect.setFloat2('snowShare', this.share.near, this.share.wide)
+    effect.setFloat2('snowShare', this.dormant ? 0 : this.share.near, this.dormant ? 0 : this.share.wide)
     effect.setFloat4('nearTiles', ...this.pairs.near.ledger.tiles)
     effect.setFloat4('wideTiles', ...this.pairs.wide.ledger.tiles)
     effect._bindTexture('nearBed', this.pairs.near.bed?.texture ?? this.engine.emptyTexture)

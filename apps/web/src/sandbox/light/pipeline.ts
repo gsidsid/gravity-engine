@@ -1,5 +1,7 @@
 import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
+import { snowClearance } from '../renderer/snowReach'
+import { bankReach } from './rings'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
@@ -710,6 +712,10 @@ export class Pipeline {
         traced && fittedCoat(shipSnow, snowDepth) ? this.shipCoat() : undefined,
         parked,
         weather.blow,
+        traced && !preparing
+          ? snowClearance(weather, ice, this.scene.activeCamera!.getWorldMatrix().m, this.toSite.m,
+              RADIUS, Math.max(bankReach('near'), bankReach('wide')))
+          : -Infinity,
       )
     }
     const effect = this.bind('soak', t.weather())
