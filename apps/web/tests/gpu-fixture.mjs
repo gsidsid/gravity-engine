@@ -23,7 +23,12 @@ function babylonModules() {
  * data as the second argument and use window.fixture inside the callback.
  * Sources under /src are served by Vite, including the local flight compilers.
  */
-export async function withGPU(run, input, {
+export function withGPU(run, input, options) {
+  return withGPUPage(page => page.evaluate(run, input), options)
+}
+
+/** Reuse a device across a sequence of related shader probes. */
+export async function withGPUPage(run, {
   flight = true, width = 256, height = 256, timeout = 120000, executablePath,
 } = {}) {
   const [{ createServer }, { chromium }] = await Promise.all([import('vite'), import('playwright')])
@@ -58,7 +63,7 @@ export async function withGPU(run, input, {
         const { open } = await import('/tests/gpu-fixture-browser.mjs')
         window.fixture = await open(options)
       }, { flight, width, height })
-      const result = await page.evaluate(run, input)
+      const result = await run(page)
       await page.evaluate(() => window.fixture.finish())
       if (errors.length) throw Error(errors.join('\n'))
       return result
