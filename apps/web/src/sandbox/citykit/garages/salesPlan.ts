@@ -4,6 +4,7 @@ import type { V } from '../../vessel/geometry'
 import type { CourtEntry, Parked } from '../courtyards/parcels'
 import { modelName, type Marque } from '../mobility/marques/registry.ts'
 import { reserves } from '../mobility/survey.ts'
+import { salesStages } from './salesStages.ts'
 import { property } from './parcel.ts'
 import type { GaragePlot } from './plan'
 
@@ -23,24 +24,8 @@ const inventory=new Map<number,ReturnType<typeof design>>()
 function design(family:number,programme:boolean){
   const {u,v,cells}=property(family)
   const owner:Marque=family===99?'ROTHE':family===100?'SEN':'HARROW'
-  const cars:Display[]=[]
-  const set=(id:number,x:number,d:number,y:number,degrees:number,
-    u:number,vv:number,head:number)=>{
-    const a=degrees*Math.PI/180
-    cars.push({id,model:modelName(id),x,z:v-d,y,c:Math.cos(a),s:Math.sin(a),u,v:vv,head})
-  }
-  if(family===99){
-    set(10,15.513,5.631,.219,-44,3.128,3.128,1.69)
-    set(programme?13:4,22.287,5.774,.133,23,2.752,3.207,programme?2.6:2.03)
-  }else if(family===100){
-    set(programme?17:11,15.089,5.447,.152,-31,2.783,3.077,2.03)
-    set(programme?14:6,21.467,5.521,.091,0,2.164,2.756,2.48)
-    set(8,28.517,6.338,.102,11,2.657,3.725,2.71)
-  }else{
-    set(12,16.441,5.42,.29,-63,3.172,2.718,2.05)
-    set(1,25.147,5.996,.166,-9,2.532,3.023,2.47)
-    set(programme?15:9,34.418,5.859,.147,34,3.026,3.273,programme?2.6:2.04)
-  }
+  const {cars:stages,mullions}=salesStages(family,programme,u)
+  const cars:Display[]=stages.map(({d,...q})=>({...q,z:v-d,model:modelName(q.id)}))
   const gate:CourtEntry={x:mainDoor,z:v,c:1,s:0,half:1.22,kind:'door'}
   const foot=(x:number,d:number):V=>[x,salesGrade,v-d]
   const entry:V=[mainDoor,0,v], turn=foot(mainDoor,1.536), lobby=foot(mainDoor,sideDoor)
@@ -65,8 +50,6 @@ function design(family:number,programme:boolean){
     return {point,normal,anchor,path:[...threshold,foot(x,1.536),stop]}
   })
   const positions:Parked[]=[cars[0],...cells.slice(1),...cars.slice(1)]
-  const mullions=[11.577,...cars.slice(1).map((next,i)=>
-    (cars[i].x+cars[i].u+next.x-next.u)*.5),u-1.418]
   return {u,v,owner,programme,cars,positions,gate,desk,reader,pay,ticket,customer,through,payment,viewing,mullions,inspection}
 }
 export function salesLayout(family:number,edition=2){
