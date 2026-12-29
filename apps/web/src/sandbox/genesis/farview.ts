@@ -348,6 +348,9 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec3 position,treeNormal;', 'attribute vec4 corner;' + table],
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
+      // The branch fragment uses turns for both handovers. Its growth gate is
+      // local to the vertex, leaving the last WebGPU varying slot for organSlim.
+      ['varying float shown;', 'float shown;'],
       [finer, 'vec2 finer=vec2(0.);'],
       ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (grownBit - 1) + ';'],
       [
@@ -370,6 +373,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
     ]),
     fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
+      ['varying float shown;', ''],
       flecked,
       [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.
