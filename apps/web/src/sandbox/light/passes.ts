@@ -751,6 +751,13 @@ void main(){
     // they stand on several sides, those behind take nothing away from it.
     vec3 way=ways.xyz/max(ways.w,1e-6);
     float facing=max(0.,(dot(N,way)+.1)/1.1)+.12*max(0.,1.-length(way));
+    // Opposed sources can cancel the mean direction even with a bright
+    // emitter on each side. Recover the projected diffuse share only
+    // from the unresolved part of the local incident hemisphere.
+    if(litStreet){
+      float spread=max(0.,1.-length(way));
+      facing+=.212*spread*urbanNight.x*(1.-facing)*(1.-smoothstep(42.,108.,depth));
+    }
     // The eye gets used to the colour of lamps, so snow under them still looks white.
     float chroma=mix(.3+.46*urbanNight.x,.96,urbanNight.x*streetLens.x*(kind==4?.14:1.));
     sum=mix(vec3(dot(sum,vec3(.2126,.7152,.0722))),sum,chroma);

@@ -86,9 +86,9 @@ export class Evening {
     }
     // White shop lamps, sodium discharge and sky return from snow all
     // contribute. The colour is linear. Preserve the dark zenith.
-    this.tint[0]=theme==='ice'?.71:theme==='alpine'?.99:1.21
-    this.tint[1]=theme==='ice'?.96:theme==='alpine'?.821:.722
-    this.tint[2]=theme==='ice'?1.24:theme==='alpine'?.708:.447
+    this.tint[0]=theme==='ice'?.71:theme==='alpine'?.61:1.01
+    this.tint[1]=theme==='ice'?.96:theme==='alpine'?.79:.76
+    this.tint[2]=theme==='ice'?1.24:theme==='alpine'?1.05:.64
     this.tint[3]=.0085+.012*vapor+.014*sat(air.cloud)
     const transform=column.root.getWorldMatrix().m
     for(let i=0;i<4;i++){
