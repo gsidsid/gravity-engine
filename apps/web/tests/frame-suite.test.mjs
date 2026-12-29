@@ -51,6 +51,7 @@ test('counts canvas submissions inside the route and retains missed zoom and qua
   assert.equal(row.zoom.length, 4)
   assert.equal(row.host.cores, 3)
   assert.equal(row.speedMps, forest.speed)
+  assert.equal(measurement(forest, { ...d, diagnostic: { mode: 'gpu' } }).status, 'unqualified')
   d.frames[3].level = 1.85
   d.summary.delivery.problems['coarse terrain'] = { frames: 2 }
   const degraded = measurement(forest, d)

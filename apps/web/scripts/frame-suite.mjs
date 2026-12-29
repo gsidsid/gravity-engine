@@ -23,7 +23,8 @@ function motion(job, d, row, visual) {
   assert.deepEqual(d.viewport, [job.width, job.height])
   assert.deepEqual(params.zoomStops, stops)
   assert(params.cameraMode === job.camera && params.pixels === visual && params.realtime === !visual &&
-    params.dpr === 1 && !params.timeGPU && !params.warm && (job.profile === 'hold' || params.speed === job.speed) &&
+    params.dpr === 1 && !params.timeGPU && !params.frameProfile && !d.diagnostic && !params.warm &&
+    (job.profile === 'hold' || params.speed === job.speed) &&
     ['steps', 'profile', 'rate', 'seed', 'margin'].every(k => job[k] === params[k]), 'Wrong replay settings')
   assert(path?.length === job.steps + 1 && frames.at(-1)?.at === job.steps, 'Incomplete route')
   row.route = digest([d.start.place, d.start.seed, d.start.stand, path])
