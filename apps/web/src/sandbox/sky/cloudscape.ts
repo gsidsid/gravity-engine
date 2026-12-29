@@ -367,6 +367,13 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     t=max(t,start+survey*span*max(0.,1.-1.2*max(.05,peak)));
   }
   float stride=(1.+.6*smoothstep(3.,8.,deep))*mix(1.,.86,overhead);
+  // In a deep storm looking down, a seemingly empty stride can jump
+  // across an entire bank at the lens. Spend more of the same budget
+  // nearby. The logarithmic search below still targets the far boundary.
+  #ifndef ORBITAL_BANK
+  float closeStorm=smoothstep(.8,2.,deep)*smoothstep(12.,40.,cloudStyle.w)
+    *smoothstep(.12,.36,-e);
+  #endif
   for(int i=0;i<most;i++){
     if(t>=finish||trans<.02)break;
     if(separated>0.&&t>=layer.y){
@@ -380,7 +387,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       if(t>=finish)break;
     }
     // A storm is so deep that a ray needs longer strides to leave it.
-    float stepSize=(.036+.0135*(t-airAbove))*stride,walk=stepSize;
+    float stepSize=(.036+.0135*(t-airAbove))*stride;
+    #ifndef ORBITAL_BANK
+    stepSize*=mix(1.,.43,closeStorm*(1.-smoothstep(.35,.75,t)));
+    #endif
+    float walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     // Cross the base in roughly 10 m of height at a time. Sample
     // each interval at its midpoint and clip the last one. Restore
@@ -955,7 +966,7 @@ void main(){
   // dropping through its base. Only a cloud within one close sample of
   // the lens may span exposures. A camera cut still clears immediately.
   float path=length(went);
-  if(known<1.||path<=.025||path>=.33||beside.g>.001||beside.b>.06*body)return;
+  if(known<1.||path<=.004||path>=.33||beside.g>.001)return;
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
@@ -968,10 +979,11 @@ void main(){
   if(there.g>.001||change<=.03)return;
   vec4 old=textureLod(oldLight,vUV,0.);
   float was=max(.001,1.-old.a-there.g);
-  float front=max(beside.b/max(.001,body),there.b/was);
-  float drop=smoothstep(.025,.07,abs(went.y))*smoothstep(.4,.6,abs(d.y));
+  // Only the denser side can be the bank crossing the eye. A distant
+  // wisp visible through a gap must not punch a hole in this exposure.
+  float front=body>there.a?beside.b/max(.001,body):there.b/was;
   float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
-    *max(drop,smoothstep(.035,.085,path))*(1.-smoothstep(.25,.33,path))
+    *smoothstep(.004,.017,path)*(1.-smoothstep(.25,.33,path))
     *(1.-smoothstep(.008,.025,swing));
   float scale=there.a/was;
   light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
