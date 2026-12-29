@@ -4,6 +4,7 @@ import { type Shop, boot, edge, mill, zinc } from './steel'
 import { toe, railJoints, reflector } from './throat'
 
 import { bearer, lap } from './carrierway'
+import { gravel, rainShield, polarShield, postBack, returns, striker } from './postBack'
 export { median } from './carrierway'
 
 // Front return of the impact rail. Badlands uses two independently
@@ -37,7 +38,7 @@ function rails(a:Shop){
 }
 
 function stanchion(a:Shop,x:number,heel:number) {
-  const {t,mid,fine,p,dry,ice,side,die,bolt}=a
+  const {t,mid,fine,p,side,bolt}=a
   const y=(heel+1.229)*.5
   if(!mid){
     t.box(p.frame,side(x,y,12.792),[.263,1.32-heel,.517])
@@ -46,33 +47,20 @@ function stanchion(a:Shop,x:number,heel:number) {
   t.box(p.frame,side(x,y,12.807),[.119,1.318-heel,.323])
   t.box(zinc,side(x,.769,12.683),[.199,.873,.097])
   t.box(mill,side(x,.696,12.644),[.241,.495,.202])
-  const h=ice?.738:dry?.594:.692
-  t.box(p.flank,side(x,h,13.009),[.217,ice?1.068:.847,.168])
+  postBack(a,x,heel)
   if(!fine)return
-  die(boot,x,.664,12.435,.194,.407,.126,.043)
-  die(edge,x,.664,12.42,.111,.309,.039,.024)
+  striker(a,x)
   bolt(x,.578,12.42,.028)
   bolt(x,.75,12.42,.028)
-  die(zinc,x,.512,13.119,.281,.268,.071,.029,true)
-  bolt(x,.548,13.119,.039,true)
-  t.box(boot,side(x,.251,13.027),[.38,.087,.123])
   t.box(p.trim,side(x,1.113,12.672),[.167,.123,.073])
 }
 
 function screen(a:Shop) {
-  const {press,mid,fine,p,t,ice,dry,side,die,bolt}=a
+  const {press,mid,p,ice,dry}=a
   if(dry){
     // The two open hats shed dust. A perforated shadow plate backs
     // only the four end bays, leaving a clear drainage slot below.
-    if(!mid)return
-    for(const x of [-14,-6,6,14]) {
-      t.box(p.rib,side(x,.591,12.94),[3.927,.468,.076])
-      t.box(p.trim,side(x,.771,12.981),[3.764,.047,.044])
-      if(fine)for(let j=-3;j<=3;j++){
-        const a=x+.466*j
-        die(mill,a,.548,13.011,.348,.093,.059,.031,true)
-      }
-    }
+    gravel(a)
   } else if(ice) {
     // Wind-scoop on the seaward side. Two staggered folds and a
     // separate wind vane leave an open pressure-relief slot at eye level.
@@ -80,25 +68,11 @@ function screen(a:Shop) {
       [13.032,.946,zinc],[13.032,.357,p.rib],[12.902,.357,p.dark]])
     press([12.749,1.012],[[12.827,1.09,p.flank],[12.827,1.198,p.shell],
       [12.91,1.198,edge],[12.91,1.012,p.rib],[12.749,1.012,p.dark]])
-    if(!mid)return
-    for(const x of [-12,0,12]){
-      die(p.frame,x,.627,13.061,2.661,.351,.099,.079,true)
-      t.box(p.trim,side(x,.62,13.065),[2.703,.041,.038])
-      if(fine)for(const d of [-1,1])bolt(x+1.19*d,.71,13.061,.038,true)
-    }
+    if(mid)for(const x of [-12,0,12])polarShield(a,x)
   } else {
     // The Alpine noise screen sits well behind the crash rail. Open
     // letterbox vents in alternating bays release wind and rain.
-    if(!mid)return
-    for(const x of [-14,-10,-6,-2,2,6,10,14]){
-      const l=Math.abs(x)===10||Math.abs(x)===2
-      die(p.flank,x,l?.674:.778,12.962,3.931,l?.541:.748,.138,.089,true)
-      t.box(p.frame,side(x,.449,12.967),[3.636,.061,.051])
-      if(fine)for(const h of [-1,1]){
-        die(boot,x+1.613*h,.665,12.992,.163,.293,.067,.025,true)
-        bolt(x+1.613*h,.674,12.992,.028,true)
-      }
-    }
+    rainShield(a)
   }
 }
 
@@ -111,7 +85,7 @@ export function shoulder(a:Shop){
   if(mid)toe(a,heel)
   else press([12.38,0],[[12.38,.119,p.frame],[12.421,.16,p.rib],
     [12.421,heel-.062,p.rib],[12.483,heel,p.flank],[13.04,heel,p.frame]])
-  press([12.65,1.34],[[13.04,1.34,steel],[13.04,1.214,p.rib],
+  press([12.65,1.34],[[13.04,1.34,steel],[13.04,1.214,ice?p.rib:steel],
     [12.99,1.164,mill],[12.648,1.164,mill],[12.614,1.198,steel],
     [12.614,1.304,steel],[12.65,1.34,edge]])
   rails(a)
@@ -124,6 +98,7 @@ export function shoulder(a:Shop){
   }
   if(mid){
     railJoints(a)
+    returns(a)
     for(const x of [-9,9])reflector(a,x)
   }
   return heel

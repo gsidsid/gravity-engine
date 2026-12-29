@@ -1,3 +1,4 @@
+import { feed, refill } from './riserWater'
 import type { Bearing } from './supports'
 import { brass, green, gun, hands, iron, nickel, seal, steel } from './supportsKit'
 import { cheek, dim, ember, mica, mint, pearl } from './pierSide'
@@ -20,6 +21,7 @@ export function collector(a: Bearing, knee: number) {
   block(outer?gun:pearl,.468,y-.16,c,.501,outer?.619:.817,.115)
   block(nickel,.526,y+.171,c,.557,.089,.147)
   slit(outer?mint:ember,.523,.596,y+.069,c,.406,.062)
+  feed(a,top,outer,c)
   if(!fine)return
   // The return downpipe has a tall sight gauge and its own high
   // cross-feed. Keep the glass and the three head marks on the free
@@ -49,15 +51,6 @@ export function collector(a: Bearing, knee: number) {
     block(mica,.478,1.114,c,.406,.191,.116)
     block(seal,.539,1.107,c,.267,.071,.046)
   }else{
-    // An indented catch tray, drain slots and a nozzle which terminates
-    // just above the opening. Stone and steel stand proud of the valve.
-    block(dim,.529,1.257,c,.351,.478,.041)
-    block(gun,.554,1.413,c,.155,.096,.109)
-    a.t.pipe(nickel,a.at(hand*.582,1.379,c),a.at(hand*.582,1.319,c),.027,7)
-    cast(steel,.546,.976,c,.549,.135,.246,.033)
-    block(seal,.591,1.041,c,.414,.019,.114)
-    for(let j=-1;j<=1;j++) block(mica,.594,1.052,c+.101*j,.032,.022,.124)
-    block(brass,.581,top-.232,c,.162,.094,.034)
-    for(const s of hands)boss(nickel,.516,.562,1.213,c+s*.207,.024,6)
+    refill(a,c)
   }
 }

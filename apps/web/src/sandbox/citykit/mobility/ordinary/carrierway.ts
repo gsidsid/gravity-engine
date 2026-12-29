@@ -1,4 +1,5 @@
-import { type Coating, type V, unit } from '../../../vessel/geometry'
+import { type Coating, type V } from '../../../vessel/geometry'
+import { type Fold, length, scuppers } from './drainSeat'
 import { metal } from '../../../port/metalwork'
 import { type Shop, amber, boot, edge, mill, tape, zinc } from './steel'
 
@@ -13,38 +14,6 @@ const heat=metal.ceramic(0xc2c6c5), seal=metal.elastic(0x161b1d)
 const rain=[-18,-15.33,-10.78,-5.98,-1.38,3.84,8.64,13.94,18]
 const polar=[-18,-14.96,-10.44,-6.06,-2.49,2.01,6.51,10.21,14.68,18]
 const ore=[-18,-16.3,-11.21,-7.09,-1.71,3.51,6.94,11.29,15.4,18]
-type Point=[z:number,y:number]
-type Fold=[z:number,y:number,finish:Coating]
-
-// Press a partial panel against the same curve facets as the full road.
-// A returned cover closes both ends back into its bed. The continuous
-// coping has no caps at its cross joints and remains exactly 440 mm wide.
-function length(a:Shop,l:number,r:number,start:Point,rows:Fold[],closed=false){
-  const {t,side,s,curve}=a
-  let [z,y]=start
-  for(const [v,h,m] of rows){
-    const n=unit([0,v-z,s*(y-h)])
-    const run=(i:number,j:number)=>t.face(
-      [side(i,y,z),side(j,y,z),side(j,h,v),side(i,h,v)],m,n,[n,n,n,n])
-    let x=l
-    if(curve)for(const cut of curve.rows){
-      if(cut.x>=r)break
-      if(cut.x>x){run(x,cut.x);x=cut.x}
-    }
-    run(x,r)
-    if(closed){
-      const root=start[0]
-      for(const i of [l,r]){
-        const p=[side(i,y,z),side(i,h,v)]
-        if(v!==root)p.push(side(i,h,root))
-        if(z!==root)p.push(side(i,y,root))
-        t.face(p,cast,[i===l?-1:1,0,0])
-      }
-    }
-    z=v;y=h
-  }
-}
-
 // The cap is the seat for a 429 mm shaft anywhere along this run. Make
 // the joint strip and the retaining bar flush in the lid itself instead
 // of placing proud bolts where a lamp base could land.
@@ -68,7 +37,7 @@ function lid(a:Shop,l:number,r:number,i:number,last:boolean){
 // Mounting pad under the lid, a paired tie in slotted guides, and the
 // weep outlet below the kick. The anchors have a different upper and
 // lower gauge to leave room for vertical thermal travel of the plate.
-function splice(a:Shop,x:number,i:number){
+function splice(a:Shop,x:number){
   const {side,ice,dry,fine,t,p,bolt}=a
   const shoe=ice?shale:dry?scale:manganese
   t.box(boot,side(x,.618,.2625),[.182,.279,.041])
@@ -79,10 +48,6 @@ function splice(a:Shop,x:number,i:number){
   t.box(seal,side(x,.681,.315),[.045,.076,.014])
   bolt(x,.689,.321,.016,true)
   bolt(x,.531,.312,.02,true)
-  if((i+(a.s>0?1:0))%2===0){
-    t.box(cast,side(x,.266,.396),[.477,.082,.034])
-    for(const j of [-1,0,1])t.box(staple,side(x+.103*j,.265,.412),[.012,.078,.02])
-  }
 }
 const ironBand=(a:Shop)=>a.ice?heat:a.dry?mill:zinc
 
@@ -184,13 +149,15 @@ export function median(a:Shop){
       const u=l+(l===-18?.133:.107),v=r-(r===18?.133:.107)
       shutter(a,u,v,i)
       access(a,u,v,i)
-      if(i!==cuts.length-1)splice(a,r,i)
+      if(i!==cuts.length-1)splice(a,r)
     }
     for(const x of [-12,0,12])signal(a,x)
   }else press([0,1.05],[[.22,1.05,rail],[.252,1.018,edge],[.252,.944,rail]])
   press([.252,.944],[[.209,.901,mill],[.209,.812,boot],[.262,.759,mill],
-    [.262,.478,p.rib],[.399,.341,p.rib],[.399,.218,p.flank],
-    [.384,.203,p.frame],[.384,.171,boot],[.407,.148,p.frame],[.44,0,p.flank]])
+    [.262,.478,p.rib],[.399,.341,p.rib]])
+  if(mid)scuppers(a,cuts)
+  else press([.399,.341],[[.399,.218,p.flank]])
+  press([.399,.218],[[.384,.203,p.frame],[.384,.171,boot],[.407,.148,p.frame],[.44,0,p.flank]])
 }
 
 // Central gusset under a handrail joint. It bridges to both halves of
