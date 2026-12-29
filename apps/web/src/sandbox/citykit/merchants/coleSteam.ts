@@ -26,7 +26,13 @@ function copper(b:Bench,x:number){
   t.turn(k,p,[[.815,0],[.825,.131],[.908,.249],[1.153,.271],
     [1.329,.267],[1.344,.284],[1.372,.284],[1.38,.249],[1.337,.203],[1.32,0]],n,vertical)
   t.turn(steeple,p,[[1.349,.251],[1.386,.263],[1.454,.148],[1.46,0]],n,vertical)
-  box(ash,u,1.477,.514,.144,.068,.046)
+  // Insulated lift handle. Two saddles keep fingers clear of the hot dome.
+  for(const s of pair){
+    const grip=u+s*.105
+    t.pipe(steeple,at(grip,1.436,.514),at(grip,1.527,.514),.016,7)
+    t.pipe(iron,at(grip,1.446,.514),at(grip,1.467,.514),.029,8)
+  }
+  box(ash,u,1.529,.514,.266,.047,.053)
   for(const s of pair){
     const a=u+.374*s
     box(iron,a,.982,.499,.133,.374,.162)
