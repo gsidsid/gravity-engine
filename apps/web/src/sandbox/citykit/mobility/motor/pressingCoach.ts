@@ -59,39 +59,64 @@ export function stackPost(b:Car,s:number){
   ])
 }
 
-// The exterior skirt meets the fixed door frame at a different width
-// than the upright. A rubber rebate runs unbroken under the metal lip.
-export function cheekRail(b:Car,s:number,q:number,forward:number){
-  const rear=q<0,post=rear?Math.min(1.523,-forward-.067):1.592
-  const x=rear?.959:.997
-  upright(b,s,[
-    [.863,.046,.142,.021,1.018,q*post],
-    [1.026,.058,.129,.023,1.038,q*(post+.059)],
-    [1.123,.054,.103,.022,rear?.962:1.021,q*(post+.051)],
-    [1.359,.058,.083,.021,x,q*(post+.036)],
-    [2.037,.063,.065,.022,.944,q*(post-.021)],
-    [2.311,.106,.083,.029,.922,q*(post-.051)],
-  ])
-  const end=post+.051
-  const rows=[
-    [.903,.892,1.093,1.04],[.961,.877,1.189,1.061],
-    [1.068,.87,1.251,1.067],[end-.209,.881,1.274,1.068],
-    [end-.061,.925,1.241,1.064],[end,.994,1.174,1.053],
-  ].map(([u,l,h,w])=>{
-    const p=(d:number,y:number):V=>[s*(w-d),y,q*u]
-    const belt=l+.611*(h-l)
-    const row=[p(.156,l+.021),p(.03,l),p(.006,l+.017),p(0,belt-.019),
-      p(.008,belt-.011),p(.009,belt+.006),p(0,belt+.014),
-      p(.006,h-.019),p(.026,h-.003),p(.132,h)]
+// The sliding door and the two fixed body ends close against straight
+// lands. A common waist channel runs above both wheel arches. Only
+// its width changes around the back corner, never its mounting height.
+function waistGuard(b:Car,s:number,q:number,stations:number[][],extension=false){
+  const {mid,fine}=b
+  const rows=stations.map(([u,x])=>{
+    const p=(d:number,h:number):V=>[s*(x-d),h,q*u]
+    const lower=extension?.949:.879
+    const row=!mid?[p(.129,lower+.01),p(0,lower),p(0,1.043),
+      p(.002,1.093),p(.13,1.111)]:
+      [p(.145,lower+.019),p(.021,lower),p(.007,lower+.009),p(.005,1.019),
+        p(.01,1.031),p(.008,1.039),p(0,1.045),p(0,1.078),
+        p(.006,1.088),p(.015,1.095),p(.015,1.109),p(.136,1.112)]
+    // Recess a stainless wear strip in the EPDM, leaving a rib of
+    // rubber proud of the metal for glancing contacts at platforms.
+    if(fine)row.splice(7,0,p(0,1.051),p(.003,1.055),p(.003,1.064),p(0,1.068))
     row.push(row[0])
     return row
   })
-  press(b,b.ink,rows,-s*q,0,3)
-  press(b,seal,rows,-s*q,3,5)
-  press(b,steel,rows,-s*q,5,6)
-  press(b,b.ink,rows,-s*q,6)
+  const hand=-s*q
+  if(!mid){
+    press(b,b.ink,rows,hand,0,2)
+    press(b,black,rows,hand,2,3)
+    press(b,b.ink,rows,hand,3)
+  }else{
+    press(b,b.ink,rows,hand,0,3)
+    press(b,seal,rows,hand,3,5)
+    if(fine){
+      press(b,black,rows,hand,5,8)
+      press(b,steel,rows,hand,8,9)
+      press(b,black,rows,hand,9,12)
+    }else press(b,black,rows,hand,5,8)
+    press(b,iron,rows,hand,fine?12:8,fine?13:9)
+    press(b,b.ink,rows,hand,fine?13:9)
+  }
   for(const i of [0,rows.length-1]){
-    const row=rows[i],y=.5*(row[1][1]+row[9][1])
-    for(let j=1;j<row.length;j++)b.t.face([[s*.972,y,row[0][2]],row[j-1],row[j]],iron,[0,0,i?q:-q])
+    const row=rows[i],p:V=[s*(stations[i][1]-.084),1.058,row[0][2]]
+    for(let j=1;j<row.length;j++)b.t.face([p,row[j-1],row[j]],iron,[0,0,i?q:-q])
+  }
+}
+
+export function cheekRail(b:Car,s:number,q:number,forward:number){
+  const rear=q<0,post=rear?Math.min(1.523,-forward-.067):1.592
+  const x=rear?.959:.997
+  if(b.mid)upright(b,s,[
+    [.863,.046,.142,.021,1.006,q*post],
+    [1.026,.058,.129,.023,1.004,q*(post+.031)],
+    [1.134,.054,.103,.022,rear?.962:1.009,q*(post+.031)],
+    [1.359,.058,.083,.021,x,q*(post+.031)],
+    [2.037,.063,.065,.022,.944,q*(post-.021)],
+    [2.311,.106,.083,.029,.922,q*(post-.051)],
+  ])
+  const end=rear?-forward:1.711
+  const spans=[[.864,1.073],[.885,1.082],[.934,1.083],[end-.049,1.083],[end,1.077]]
+  waistGuard(b,s,q,b.fine?spans:b.mid?[spans[0],spans[1],spans[3],spans[4]]:
+    [[.864,1.079],[end,1.079]])
+  if(rear){
+    const sweep=[[-forward+.009,1.078],[1.811,1.083],[2.161,1.083],[2.327,1.056],[2.454,.998]]
+    waistGuard(b,s,q,b.mid?sweep:[sweep[0],sweep[2],sweep[4]],true)
   }
 }
