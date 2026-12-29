@@ -1,6 +1,7 @@
 import { reflectedSurface } from './glsl'
 import { chartGLSL } from '../genesis/lawn'
 import { heldSlope } from './climate'
+import { terrainAirGLSL } from '../renderer/terrainAir'
 import { leafGLSL } from './leaf'
 import { before, finish, splice, spliced, surface } from './splice'
 
@@ -41,6 +42,59 @@ const waterSurface = `// Water is one surface, whatever the ground under it is l
     // Leaves are never a mirror, or their rims would show a bright sky that the
     // trees over them hide.
     gRough=max(gRough,.5);`
+
+// At optical depth 10.4 at most 0.0031% of the surface radiance reaches
+// the eye. Fade the fine material over another optical depth. Keep the
+// original depth, sun, slope and sky exposure for the lighting passes.
+const hiddenSoil = `
+  gN=n;gTone=soilMean;gRough=.88;gAo=illumination.g;gSun=illumination.r;
+  grow();gl_FragColor=groundMark();return;`
+const obscured = `
+#ifdef TERRAIN_AIR
+  float airShare=0.;
+  vec3 soilMean=vec3(0.);
+  if(airScreen.x>0.&&glimpse.a<=0.&&range>420.&&n.y>.24&&
+     yearly()>=271.5&&biome.z>=274.25&&dry.z<=.018*(1.-.65*dry.w)&&lasting.y<.29&&
+#ifdef SHORE
+     p.y>(SHORE)+18.&&
+#endif
+     fired.x<.019&&fired.w<.009){
+    float depth_=groundDepth(detailGrain);
+    if(depth_>10.4){
+      airShare=airColumn.w*smoothstep(10.4,11.4,depth_);
+      soilMean=mix(vec3(.096,.082,.068),vec3(.055,.087,.026),sat(green.x+.4*biome.w));
+      if(airShare>=1.&&pooled<=-.45){${hiddenSoil}}
+    }
+  }
+#endif
+`
+
+// Test the broken bank after frost has displaced it. On this footprint
+// waterAt no longer resolves tussocks or blades. The forest roof can only
+// reduce water coverage, so a dry result is final. Never predict a crown
+// hit or alter the actual branch that writes the water material.
+const obscuredBank = `
+#ifdef TERRAIN_AIR
+  if(airShare>=1.&&pooled>-.45){
+    if(footing>=.6&&pooled<1.1){
+      float bank=waterAt(p,pooled,footing,range,salinity(p.y)).water;
+      if(bank<.49){${hiddenSoil}}
+    }
+    airShare=0.;
+  }
+#endif
+`
+
+const dimSoil = `
+#ifdef TERRAIN_AIR
+  if(airShare>0.&&mere.water<=.5){
+    gN=normalize(mix(gN,normalize(side.xyz),airShare));
+    gTone=mix(gTone,soilMean,airShare);gRough=mix(gRough,.88,airShare);
+    gAo=mix(gAo,illumination.g,airShare);gSun=mix(gSun,illumination.r,airShare);
+    gCrease=mix(gCrease,1.,airShare);
+  }
+#endif
+`
 
 const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_DESERT_TILE) && (defined(NO_GROUND_SNOW) || defined(WARM_TILE)) && !defined(YARD_EDGE)
   // A verified snow-free contact patch can have open water as far
@@ -159,7 +213,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
        'float woodWet=wet*(1.-exposedSoil);ground*=(1.-.247*woodWet)*(1.-.3*woodWet*sat(1.4*biome.w));'],
       before(
         'varying vec3 landPoint,eye;',
-        surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
+        surface + glimpsed + terrainAirGLSL + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
       ),
       // This is exactly haze(lit) once the ray no longer transmits any
       // land light. Keep depth and silhouette. No camera pixel takes it.
@@ -168,6 +222,8 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         '  if(glimpse.a>0.&&transmission<=0.){gl_FragColor=vec4(veil,1.);return;}\n',
       ),
       before('  Rift rift=Rift(', openPool),
+      before('  // Level ground is seen from above', obscured),
+      before('  Rift rift=Rift(', obscuredBank),
       // Only retire soil detail once this draw's weather pass is certain
       // to hide it. The slope over a whole bank still shapes its light.
       before(
@@ -270,6 +326,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     ${waterSurface}
   }
   if(buried>0.)gN=normalize(mix(gN,bankNormal,buried));
+  ${dimSoil}
   ${drainage}
   gl_FragColor=glimpse.a>0.?seenAround():groundMark();`,
       ],
