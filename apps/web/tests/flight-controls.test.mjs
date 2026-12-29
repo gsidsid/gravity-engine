@@ -65,15 +65,15 @@ test('recovery cannot hide an interrupted run, inactive pilot or missing input',
   const data = flight()
   data.events.splice(1, 0,
     { type: 'visibilitychange', visible: 'hidden' },
-    { type: 'webglcontextlost', visible: 'visible' },
-    { type: 'webglcontextrestored', visible: 'visible' })
+    { type: 'webgpudevicelost', visible: 'visible' },
+    { type: 'webgpudevicecreated', visible: 'visible' })
   data.events[0].trusted = false
   data.samples[2] = { t: 5300, clock: '3', burn: '0', status: 'Ended' }
   const run = report({ ...data, frames: [] })
   assert.equal(run.losses, 1)
   assert.equal(run.hidden, true)
   assert.equal(run.gapsMs.max, null)
-  for (const pattern of [/keyboard/, /hidden/, /context lost/, /advancing clock/, /ended/, /callbacks/])
+  for (const pattern of [/keyboard/, /hidden/, /device lost/, /advancing clock/, /ended/, /callbacks/])
     assert.match(run.problems.join(' '), pattern)
   const straight = flight()
   straight.events.splice(1, 2)
