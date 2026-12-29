@@ -13,7 +13,7 @@ export const wetFinish = String.raw`
         // Fractured margins and a relatively narrow, smoother centre.
         // A drain or expansion joint still keeps its embossed normal.
         float bed=.353*low+.227*(1.-broadBed)+.194*grit+.125*grain+.101*fine;
-        float threshold=.722-.215*smoothstep(.24,.98,wetness);
+        float threshold=.722-.242*smoothstep(.24,.98,wetness);
         float deposit=smoothstep(threshold-.058,threshold+.051,bed);
         float glaze=level*ward.x*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
           *smoothstep(.17,.81,wetness)*min(1.,damp*1.4);
@@ -151,8 +151,8 @@ float roadLustre(vec2 site, vec3 N, float rough, float nv, float pitch){
   float facing=1.-smoothstep(.002,.041,length(N.xz));
   // Keep the continuous highlights in pools. Raised, porous shoulders
   // favour the diffuse lobe even at near-grazing angles.
-  float body=mix(.79,1.41,peak)-.337*fraction;
-  float breaks=(grit-.426)*(.878*bank+.112*peak)*close;
+  float body=mix(.893,1.46,peak)-.268*fraction;
+  float breaks=(grit-.426)*(.709*bank+.103*peak)*close;
   return clamp(body+breaks+bank*.22*(facing-.5)*(1.-nv),.204,1.61);
 }
 
@@ -160,25 +160,43 @@ float streetContact(ivec2 q,vec3 N,float depth){
   vec3 origin=viewRay((vec2(q)+.5)/full)*depth;
   vec3 n=transpose(mat3(observer))*N;
   float pitch=2.*lens.y*depth/full.y;
-  float radius=clamp(.17/pitch,3.2,28.);
-  float sum=0.;
-  vec2 axis=vec2(.9797959,.2);
+  // Two centimetres is already the width of a furniture glide. At
+  // arm's length a 4 cm first ring misses the entire contact patch.
+  // Keep a separate horizon there, and one under the bench or vehicle.
+  // Use physical depth differences. The foot of a wall across the street
+  // must not leak a shadow through a near window reveal or a chair leg.
+  float nearField=1.-smoothstep(.008,.027,pitch);
+  float radius=clamp(.173/pitch,3.2,31.);
+  float base=clamp(.021/pitch,1.33,4.4);
+  float fine=0.,broad=0.;
+  vec2 axis=vec2(.966,.25855);
   for(int i=0;i<6;i++){
-    float horizon=0.;
-    for(int j=0;j<2;j++){
-      float reach=j==0?max(1.45,radius*.228):radius;
-      ivec2 tap=q+ivec2(round(axis*reach));
+    float rim=0.,cover=0.;
+    for(int j=0;j<3;j++){
+      if(j==2&&nearField<=.0)break;
+      float reach=j==0?base:j==1?radius:min(42.,2.09*radius);
+      // Interpolate between the concentrated inner ring and the larger
+      // shadow that reaches under the furniture. Offset adjacent rings
+      // by half a sector. Fixed taps stay stable while the camera moves.
+      vec2 arm=j==1?mat2(.8660254,.5,-.5,.8660254)*axis:axis;
+      ivec2 tap=q+ivec2(round(arm*reach));
       if(any(lessThan(tap,ivec2(0)))||any(greaterThanEqual(tap,ivec2(full))))continue;
       float z=metres(texelFetch(depthMap,tap,0).r);
       vec3 d=viewRay((vec2(tap)+.5)/full)*z-origin;
       float r2=dot(d,d);
-      float side=max(0.,dot(n,d)-max(.0013,pitch*.108))*inversesqrt(r2+1.e-7);
-      float close=1.-smoothstep(.005,.186,r2);
-      horizon=max(horizon,close*max(0.,side-.093));
+      float facing=dot(n,d)-max(.0012,pitch*.118);
+      float side=max(0.,facing*inversesqrt(r2+1.e-7)-.107);
+      // Only the innermost tap can make a tight, black contact.
+      // The broader lobe fades with separation and carries lower weight.
+      if(j==0)rim=side*(1.-smoothstep(.0016,.066,r2));
+      float dist=1.-smoothstep(.007,.205+.292*nearField,r2);
+      cover=max(cover,side*dist*(j==2?.69*nearField:1.));
     }
-    sum+=horizon;
+    fine+=rim;
+    broad+=cover;
     axis=mat2(.5,.8660254,-.8660254,.5)*axis;
   }
-  return 1.-min(.74,.277*sum);
+  float reduction=.258*broad+.157*fine*nearField;
+  return 1.-min(.817,reduction);
 }
 `
