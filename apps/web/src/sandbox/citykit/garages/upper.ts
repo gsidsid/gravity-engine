@@ -3,6 +3,7 @@ import { tile } from '../../port/kit'
 import { formedTube, metal } from '../../port/metalwork'
 import { type Yard, iron, nickel, ochre, seal, sides, steel, rear } from './yard'
 import { fan } from './structure'
+import { intake } from './regulator'
 
 // The two transfer shafts of the mountain garage have independent
 // heights. A service gallery hangs between their upper equipment rooms.
@@ -32,9 +33,10 @@ function alpine(b:Yard){
         const n=Math.max(2,Math.floor(span/5.416))
         for(let k=0;k<n;k++){
           const d=span/n,a=x+d*(k-(n-1)*.5),q=z+.486
-          g.sheet(k===n-1?tile.workshop:tile.ribbon,0x455655,
-            [[a-d*.451,y+rise*.364,q],[a+d*.451,y+rise*.364,q],
-             [a+d*.451,y+rise*.828,q],[a-d*.451,y+rise*.828,q]],Z)
+          const lo=y+rise*.364,hi=y+rise*.828
+          if(k===n-1)intake(b,a,lo,hi,q,.902*d,j,count,s)
+          else g.sheet(tile.ribbon,0x455655,[[a-d*.451,hi,q],[a+d*.451,hi,q],
+            [a+d*.451,lo,q],[a-d*.451,lo,q]],Z)
           if(fine)box(steel,a+d*.47,y+rise*.535,z+.449,.17,rise*.887,.292)
         }
         box(b.skin,x,y+rise*.117,z+.272,span+.277,rise*.223,1.273)
