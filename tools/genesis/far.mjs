@@ -1,5 +1,5 @@
 // node far.mjs NAME QUERY 'JSON list of shots' [WIDTHxHEIGHT] : pictures of distant trees with the shaders of the game.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 const repo = fileURLToPath(new URL('../../', import.meta.url))
@@ -11,10 +11,22 @@ const [width, height] = size.split('x').map(Number)
 mkdirSync(repo + 'target/genesis', { recursive: true })
 const server = await createServer({
   configFile: false,
-  root: repo + 'tools/genesis/far',
+  root: repo + 'apps/web',
   cacheDir: repo + 'target/genesis/vite',
   logLevel: 'error',
-  resolve: { alias: { '@babylonjs/core': repo + 'apps/web/node_modules/@babylonjs/core' } },
+  resolve: { dedupe: ['@babylonjs/core'] },
+  optimizeDeps: { noDiscovery: true },
+  plugins: [{
+    name: 'forest-comparison',
+    configureServer(vite) {
+      const page = readFileSync(repo + 'tools/genesis/far/index.html', 'utf8')
+        .replace('./view.ts', '/@fs/' + repo + 'tools/genesis/far/view.ts')
+      vite.middlewares.use('/forest', (_request, response) => {
+        response.setHeader('Content-Type', 'text/html')
+        response.end(page)
+      })
+    },
+  }],
   worker: { format: 'es' },
   server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [repo] } },
 })
@@ -39,7 +51,7 @@ try {
     page.on('pageerror', reject)
     page.on('crash', () => reject(Error('GPU page crashed')))
   })
-  await Promise.race([failure, page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${query}`)])
+  await Promise.race([failure, page.goto(`http://127.0.0.1:${server.httpServer.address().port}/forest?${query}`)])
   await Promise.race([failure, page.waitForFunction(() => window.shoot, undefined, { timeout: 60000 })])
   for (const [i, shot] of JSON.parse(list).entries()) {
     const { png, info } = await Promise.race([failure, page.evaluate((s) => window.shoot(s), shot)])

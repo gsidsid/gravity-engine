@@ -148,6 +148,7 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
             if (u < 2 || u > 509 || v < 2 || v > 253) bleed++
             coverage[Math.floor(x / 512) + decalColumns * Math.floor(y / 256)]++
           }
+        const { fall } = await import('/src/sandbox/land/curve.ts')
         const redChannel = navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm' ? 2 : 0
         scene.useRightHandedSystem = true
         const camera = new FreeCamera('observer', new Vector3(0, 0, -3.74), scene)
@@ -198,9 +199,14 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
         )
         scene.metadata = { gravityRadiance: cube, gravityRadianceTarget: 'none' }
         async function render(x = 0, rebase = 0) {
-          district.root.position.x = rebase
-          camera.position.set(x + rebase, 0, -3.74)
-          camera.setTarget(new Vector3(rebase, 0, 0))
+          // Preserve the very same view of this flat pane after an 8 km
+          // chart translation. The production vertex drops by fall(distance).
+          // Translate normal to the pane so that this drop is a constant for
+          // every vertex. Translation across it would also change its slope.
+          district.root.position.z = rebase
+          const y = fall(-0.044) - fall(rebase - 0.044)
+          camera.position.set(x, y, rebase - 3.74)
+          camera.setTarget(new Vector3(0, y, rebase))
           district.update(17, [x, 0, -3.74])
           await scene.whenReadyAsync()
           engine.beginFrame()
