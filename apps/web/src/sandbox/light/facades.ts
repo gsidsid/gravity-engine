@@ -11,9 +11,9 @@ import type { Shell } from '../vessel/geometry'
  * then the wall's foot and head. at: place along the wall, or a ring's centre.
  * scale turns the drawing units of centres and radii into the mesh's own. */
 export function wallsOf(shell: Shell, scale: number) {
-  const count = shell.pos.length / 3,
-    span = new Float32Array(count * 3),
-    at = new Float32Array(count * 2)
+  // Span and centre share a WebGPU binding. Write their final layout here
+  // to avoid another 20 bytes per vertex and a conversion as districts load.
+  const walls = new Float32Array((shell.pos.length / 3) * 5)
   const height = (i: number) => shell.pos[i * 3 + 1]
   for (const [first, size] of shell.flats) {
     const nx = shell.norm[first * 3],
@@ -27,7 +27,7 @@ export function wallsOf(shell: Shell, scale: number) {
         z = shell.pos[i * 3 + 2]
       const u = flat > 0.3 ? (x * nz - z * nx) / flat : x,
         v = flat > 0.3 ? 0 : z
-      at[i * 2] = u
+      walls[i * 5 + 3] = u
       low = Math.min(low, height(i))
       high = Math.max(high, height(i))
       box[0] = Math.min(box[0], u)
@@ -36,12 +36,12 @@ export function wallsOf(shell: Shell, scale: number) {
       box[3] = Math.max(box[3], v)
     }
     for (let i = first; i < first + size; i++) {
-      span[i * 3 + 1] = low
-      span[i * 3 + 2] = high
+      walls[i * 5 + 1] = low
+      walls[i * 5 + 2] = high
       if (flat > 0.3) {
-        span[i * 3] = (box[1] - box[0]) / 2
-        at[i * 2] -= (box[0] + box[1]) / 2
-      } else at[i * 2] = Math.min(box[1] - box[0], box[3] - box[2])
+        walls[i * 5] = (box[1] - box[0]) / 2
+        walls[i * 5 + 3] -= (box[0] + box[1]) / 2
+      } else walls[i * 5 + 3] = Math.min(box[1] - box[0], box[3] - box[2])
     }
   }
   for (const { first, end, at: centre, radius } of shell.rounds) {
@@ -52,11 +52,14 @@ export function wallsOf(shell: Shell, scale: number) {
       high = Math.max(high, height(i))
     }
     for (let i = first; i < end; i++) {
-      span.set([-radius * scale, low, high], i * 3)
-      at.set([centre[0] * scale, centre[2] * scale], i * 2)
+      walls[i * 5] = -radius * scale
+      walls[i * 5 + 1] = low
+      walls[i * 5 + 2] = high
+      walls[i * 5 + 3] = centre[0] * scale
+      walls[i * 5 + 4] = centre[2] * scale
     }
   }
-  return { span, at }
+  return walls
 }
 
 export const facades = String.raw`

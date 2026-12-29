@@ -4,7 +4,23 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { finish } from '../view/slices.ts'
+import { wallsOf } from '../light/facades.ts'
 import { distant, wallStreams } from './distant.ts'
+
+test('the shell writes flat, roof and ring coordinates directly in GPU order', () => {
+  const shell = {
+    pos: [3, 1, 0, 7, 5, 0, 8, 9, 1, 4, 9, 4, 1, -2, 3, 1, 6, 3, 0, 0, 0],
+    norm: [0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0],
+    flats: [[0, 2], [2, 2]],
+    rounds: [{ first: 4, end: 6, at: [-2, 1, 4], radius: 3 }],
+  }
+  assert.deepEqual(wallsOf(shell, .5), new Float32Array([
+    2, 1, 5, -2, 0, 2, 1, 5, 2, 0,
+    0, 9, 9, 3, 0, 0, 9, 9, 3, 0,
+    -1.5, -2, 6, -1, 2, -1.5, -2, 6, -1, 2,
+    0, 0, 0, 0, 0,
+  ]))
+})
 
 test('facade spans and centers remain paired in a single binding across district forms', () => {
   const engine = new NullEngine()
@@ -16,7 +32,11 @@ test('facade spans and centers remain paired in a single binding across district
     near.setIndices([0, 1, 2, 0, 2, 3])
     const span = new Float32Array([1, 2, 3, 4, 5, 6, -7, 8, 9, 10, 11, 12])
     const at = new Float32Array([3, -1, 6, -4, 9, 7, 12, -10])
-    wallStreams(near, { span, at })
+    const wall = new Float32Array([
+      1, 2, 3, 3, -1, 4, 5, 6, 6, -4, -7, 8, 9, 9, 7, 10, 11, 12, 12, -10,
+    ])
+    wallStreams(near, wall)
+    assert.equal(near.getVertexBuffer('wallSpan').getData(), wall)
     assert.deepEqual([...near.getVerticesData('wallSpan')], [...span])
     assert.deepEqual([...near.getVerticesData('wallAt')], [...at])
     const far = finish(distant(near, [1, 1, 1], 0.25))
