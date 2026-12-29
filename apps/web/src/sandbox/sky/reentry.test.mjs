@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test, { after, before } from 'node:test'
-import { cloudExposure } from './handoff.ts'
+import { cloudExposure, terrainClip } from './handoff.ts'
+import { iceLight } from './approach.ts'
 import { cloudGround } from './shade.ts'
 
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
@@ -94,8 +95,24 @@ if (process.argv.includes('--gpu')) {
       return next(name, context)
     },
   })
-  const { clouds } = await import('./cloudscape.ts')
+  const { clouds, cloudOnto } = await import('./cloudscape.ts')
   loader.deregister()
+
+  test('a cloud taking over reprojection never clips itself as a mountain', async () => {
+    const rows = await strip(browser, 'const float planetKm=1000.;\n' + terrainClip + iceLight + cloudOnto + `
+      float coverage(float surface,float seen){
+        float range=terrainLimit(seen,groundSeat(true,30.,1.,surface));
+        vec4 low=cloudOnto(vec4(.4,.4,.4,.2),vec3(25.,0.,24.)*.8,vec3(1.),-1.,30.,range);
+        return 1.-low.a;
+      }
+      void main(){
+        // The projected depth changes from sea level to the top deck
+        // as the underpaint crosses half opacity at a 30 km lens.
+        float seen=gl_FragCoord.x>128.?25.:30.;
+        pixel=vec4(coverage(30.,seen),coverage(23.,23.),.4*groundSeat(true,30.,.35,200.),groundSeat(false,30.,1.,0.));
+      }`)
+    for (let i = 0; i < rows.length; i += 4) assert.deepEqual(rows.slice(i, i + 4), [204, 0, 102, 0])
+  })
 
   test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
     const rows = await strip(browser, cloudExposure + `
@@ -186,6 +203,25 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
+  test('adding clear air above the same short cloud keeps its optical depth', async () => {
+    // Above 32 km the search for the head has settled. Below 40 km no
+    // sample in the column is far enough to fade into the global map.
+    // Extinction in air still changes with distance, so measure the gap.
+    for (const phase of [0.1, 0.5, 0.9]) {
+      const rows = await strip(browser, clouds + `
+        void main(){
+          float y=32.+8.*gl_FragCoord.x/256.,away;
+          vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,${phase},
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+          pixel=vec4(1.-cloudGap,1.-bank.a,bank.r,1.);
+        }`, { deep: true, density: 109 })
+      const blocked = rows.filter((_, i) => i % 4 === 0)
+      assert.ok(Math.min(...blocked) > 185)
+      const drift = Math.max(...blocked) - Math.min(...blocked)
+      assert.ok(drift <= 2, `phase ${phase} changed opacity by ${drift}/255`)
+    }
+  })
+
   test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
     // A 315 m middle sheet, sampled at 2 m intervals. Compare with
     // the low bank alone along each ray through the same column.
@@ -212,6 +248,24 @@ if (process.argv.includes('--gpu')) {
         if (water < 1) assert.ok(Math.max(...low) < 100)
         assert.ok(Math.max(...gain) > 40, `lost independent sheet at ${base} km, water ${water}`)
       }
+    }
+  })
+
+  test('a sparse sheet keeps openings as they recede into orbit', async () => {
+    const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
+    for (const density of [125, 155]) {
+      const rows = await strip(browser, probe + `
+        void main(){
+          cloudMiddle=vec4(3.929,4.244,.135,.159);
+          vec3 eye=vec3(0.,15.+40.*gl_FragCoord.x/256.,0.);
+          float away;
+          vec4 bank=allClouds(eye,eye,vec3(0.,-1.,0.),1e3,.5,
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,68.,away);
+          pixel=vec4(1.-bank.a,bank.r,away*(1.-bank.a)/eye.y,1.-cloudGap);
+        }`, { middle: true, density })
+      const line = rows.filter((_, i) => i % 4 === 0)
+      if (density === 125) assert.ok(Math.max(...line) <= 3, `gap filled to ${Math.max(...line)}/255`)
+      else assert.ok(Math.min(...line) > 180, `cloud vanished to ${Math.min(...line)}/255`)
     }
   })
 

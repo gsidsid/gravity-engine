@@ -56,11 +56,15 @@ function grass(stroke: Mark, rand: () => number, reed: boolean) {
       lean = (rand() - 0.5) * 0.264
     const tall = 0.26 + 0.713 * rand(),
       light = 0.284 + 0.581 * rand()
-    let x = base,
+    // Group stems at the waterline. Independent roots fill a solid rectangle
+    // across each card. Let each tuft fan back into the original upper blades.
+    const root = reed ? 0.5 + Math.round((base - 0.5) * 15) / 15 + slope * 0.013 : base
+    let x = root,
       y = 0
     for (let k = 1; k <= 17; k++) {
       const t = k / 17
-      const u = base + lean * t + slope * t * t,
+      const fan = Math.min(1, t * 2.3)
+      const u = base + lean * t + slope * t * t + (root - base) * (1 - fan * fan * (3 - 2 * fan)),
         v = tall * t
       stroke(x, y, u, v, 0.012 * (1 - t * t), light * (0.41 + 0.69 * t), true)
       if (reed && t > 0.853 && i % 8 === 1) stroke(x, y, u, v, 0.016, 0.817, true)

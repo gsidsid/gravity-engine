@@ -204,9 +204,10 @@ vec4 pebbledAt(vec2 at){
 `
 
 type Tile = { origin: [number, number, number]; stones: Float32Array; ranges?: Uint32Array }
-/** Draw the litter of the stones in some tiles around a point. */
+/** Draw loose chips. A false result guarantees that the whole map is blank. */
 export function strew(out: Uint8Array, tiles: Iterable<Tile>, east: number, south: number) {
   out.fill(0)
+  let marked = false
   const scale = litterTexels / litterMetres
   for (const { origin, stones, ranges } of tiles) {
     for (let k = 0; k < stones.length; k += row) {
@@ -220,6 +221,7 @@ export function strew(out: Uint8Array, tiles: Iterable<Tile>, east: number, sout
       const foot = 0.5 * width * scale,
         reach = foot * 2.6 + 0.6
       if (x < -reach || z < -reach || x > litterTexels + reach || z > litterTexels + reach) continue
+      marked = true
       const nx = stones[k + 12],
         nz = stones[k + 13]
       const most = Math.min(1, 0.45 + 0.4 * width)
@@ -240,4 +242,5 @@ export function strew(out: Uint8Array, tiles: Iterable<Tile>, east: number, sout
         }
     }
   }
+  return marked
 }

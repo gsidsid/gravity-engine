@@ -49,6 +49,11 @@ function probe(source) {
   const edges = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]
   const size = 8, width = size * edges.length, height = size * groups.length
   const near = .125, far = 8192
+  // Projection to R32F and back puts 24 m just below 24 (23.999907).
+  // Storing that result in RGBA16F can give the lower neighbour on
+  // Metal or exactly 24 on a round-to-nearest path. Other test depths
+  // are exact on both. Changing colour must never change either result.
+  const tagged = (value, z) => value === z || (z === 24 && value === 24 - 2 ** -6)
   const one = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   gl.uniformMatrix4fv(u('observer'), false, one)
   gl.uniform2f(u('clip'), near, far)
@@ -155,8 +160,8 @@ function probe(source) {
         const out = report[mode] ??= { count: 0, changed: 0, peak: 0, bySurface: {}, rgb: [] }
         for (const [i, [name, , z]] of groups.entries()) for (let j = 0; j < edges.length; j++) {
           const p = 4 * ((i * size + size / 2) * width + j * size + size / 2)
-          if (a[p + 3] !== z || b[p + 3] !== z) throw Error('Incorrect signed depth for ' + name)
-          if (mode === 'two frames' && (first[0][p + 3] !== z ||
+          if (a[p + 3] !== b[p + 3] || !tagged(a[p + 3], z)) throw Error('Incorrect signed depth for ' + name)
+          if (mode === 'two frames' && (!tagged(first[0][p + 3], z) ||
             [0, 1, 2, 3].some(c => first[0][p + c] !== first[1][p + c])))
             throw Error('The first frame did not isolate ' + name)
           const delta = Math.max(...[0, 1, 2].map(c => Math.abs(a[p + c] - b[p + c])))
@@ -169,6 +174,62 @@ function probe(source) {
       }
     }
   }
+  // In the same output footprint, the jitter phase can trade a near
+  // blade for another one behind it. Vary just the colour of the prior
+  // surface. Only the foliage cases with subpixel motion may respond.
+  const foliage = { count: 0, accepted: 0, leaked: 0, rgb: [] }
+  gl.uniform2f(u('full'), width, height)
+  gl.uniform4f(u('lens'), 1, 1, 0, 0)
+  gl.uniform2f(u('jitter'), 0, 0)
+  gl.uniform1f(u('moving'), 1)
+  gl.uniform1f(u('gale'), 20)
+  for (const [name, accept, code, prior, speed, forward, rear = 27] of [
+    ['still', true, 3, 26.5, 0, 0], ['slow', true, 3, 26.5, .15, 0],
+    ['flat', false, 3, 26.5, 0, 0], ['revealed', false, 3, 80, 0, 0],
+    // A near blade covers the distant one at this sampling phase.
+    // A pan or a dolly through the same footprint is a real reveal.
+    ['overlap', true, 3, 34, 0, 0, 35], ['separated', false, 3, 35, 0, 0, 27],
+    ['behind', false, 3, 16, 0, 0, 35], ['far', false, 3, 70, 0, 0, 90],
+    ['zoom', false, 3, 34, 0, .018, 35], ['drift', false, 3, 34, .06, 0, 35],
+    ['stone', false, 1, 34, 0, 0, 35], ['lake', false, 5, 34, 0, 0, 35],
+    ['water', false, 5, 26.5, 0, 0], ['rock', false, 1, 26.5, 0, 0],
+    ['vehicle', false, 19, 26.5, 0, 0], ['moving', false, 251, 26.5, 0, 0],
+    ['approach', false, 3, 26.5, 0, .15], ['pan', false, 3, 26.5, .8, 0],
+    ['reset', false, 3, 26.5, 0, 0], ['hull', false, 3, -26.5, 0, 0],
+  ]) {
+    gl.uniform1f(u('age'), name === 'reset' ? 0 : 12)
+    gl.uniformMatrix4fv(u('siteBefore'), false, [1,0,0,0,0,1,0,0,-2*speed/width,0,-1,-1,0,0,0,forward])
+    const lit = new Float32Array(width*height*4)
+    const depth = new Float32Array(width*height)
+    const meta = new Uint8Array(lit.length)
+    const history = new Float32Array(lit.length)
+    grid(size, (p, _, side) => {
+      const z = name !== 'flat' && side > 0 ? rear : 24
+      lit.set(side > 0 ? [.32,.5,.22,1] : [.1,.18,.09,1], 4*p)
+      depth[p] = (1 - near/z) / (1 - near/far)
+      meta[4*p+3] = code
+    })
+    texture(0, 'lit', width, height, gl.RGBA16F, lit)
+    texture(1, 'depthMap', width, height, gl.R32F, depth)
+    texture(2, 'surfaceMeta', width, height, gl.RGBA8, meta)
+    const [a,b] = [.16,.26].map(value => {
+      for (let j = 0; j < history.length; j += 4) history.set([.13,value,.11,prior], j)
+      return resolve(history)
+    })
+    for (let j = 0; j < edges.length; j++) {
+      // Centre of each patch on the middle row keeps the forward
+      // translation inside one pixel even at the sides of this grid.
+      const p = 4 * ((2*size + size/2)*width + j*size + size/2)
+      if (a[p+3] !== b[p+3] || !tagged(a[p+3], 24)) throw Error('Bad test depth in ' + name)
+      const response = Math.abs(a[p+1]-b[p+1])
+      foliage.rgb.push(a[p+1], b[p+1])
+      foliage.count++
+      if (accept && response > .01) foliage.accepted++
+      if (!accept && response > 0) foliage.leaked++
+      if (accept ? response <= .01 : response > 0) throw Error('Unexpected leaf response in ' + name + ' at ' + j + ' of ' + response)
+    }
+  }
+  report.foliage = foliage
   return report
 }
 
@@ -184,6 +245,9 @@ try {
     delete row.rgb
   }
   console.log(JSON.stringify(result, null, 2))
+  assert.equal(result.foliage.count, 160)
+  assert.equal(result.foliage.accepted, 24)
+  assert.equal(result.foliage.leaked, 0)
   assert.equal(result.reset.changed, 0)
   assert.equal(result.still.changed, 0)
   assert.equal(result['wrong centre'].changed, 0)

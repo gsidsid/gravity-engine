@@ -96,6 +96,9 @@ export const cards = spliced(({ vertexSource, fragmentSource }) => {
           'hue=leafTint(kind,seed);',
           `crownAt=vec3(axis.x*spread*width,vertical,axis.y*spread*width);
     crownForm=vec4(.46*width,kind<2.5?1.:0.,layer>1.5||bankGrass?0.:1.,seed);
+    // Sedge fills out down to the root. Extend the volume used to shade
+    // it below the soil, keeping the lower crown rim (.19) off the blades.
+    if(!bankGrass&&abs(kind-7.)<.5)crownAt.y=.28+.72*vertical;
     lookAt=v;
     `,
         ),

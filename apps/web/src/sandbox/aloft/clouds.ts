@@ -145,13 +145,25 @@ Weather weatherAt(vec3 g,float seen){
   }
   return w;
 }
+// Track a patch on the planet about the ship. Use the same three-dimensional
+// cloud field while a ray can still resolve its heads. The observer can move
+// away from the patch even when the lens height stays put.
+float columnShare(vec3 d,float sea){
+  if(cloudReady<=0.||height<=20000.||sea<=0.||d.y>=-.52||cloudSteps<=0.)return 0.;
+  float distance_=sea*planetKm;
+  vec3 off=(sea*d-center-vec3(0.,1.,0.))*planetKm;
+  float cover=smoothstep(.01,.07,max(cloudBody.z,cloudMiddle.z));
+  float angular=1.-smoothstep(.11,.27,finest*distance_);
+  return cloudReady*cover*angular*smoothstep(.52,.8,-d.y)*smoothstep(20000.,28000.,height)
+    *(1.-smoothstep(40.,118.,length(off)))*(1.-smoothstep(80.,155.,distance_));
+}
 // Share of the sun at the sea, n its normal and toSea in km from the lens.
-float sunUnder(vec3 n,float seen,vec3 toSea){
+float sunUnder(vec3 n,float seen,vec3 toSea,float localDeck){
   float up=dot(n,sun);
   if(up<=.01&&(closeBy==0.||sun.y<=.02))return 1.;
   float way=1.1/max(.1,up),shade=0.;
   vec3 over=normalize(n*planetKm+sun*(FOOT+way)),off=over*(planetKm+FOOT)+center*planetKm;
-  float near=handed(off);
+  float near=max(handed(off),bankFade*localDeck);
   if(near>0.&&cloudBody.z>.01){
     // In the overlap, cast from the actual deck. Projecting the orbital
     // cloud base instead moves the shadow by kilometres under a low sun.
@@ -196,7 +208,7 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   // A ray that grazes the layer stays in it for long.
   float samples=bankSamples(seen,slant);
   int steps=int(ceil(samples));
-  float step=way/samples,shift=mix(cloudShift(),.5,smoothstep(.05,.3,seen));
+  float step=way/samples,shift=mix(chartShift(),.5,smoothstep(.05,.3,seen));
   // A shape shorter than a step would show as a comb of slices.
   seen=max(seen,.45*step);
   // The rims are as soft as a step is high, or they show the steps.
@@ -256,6 +268,41 @@ vec4 banksAlong(vec3 d,float b,float c,float limit,float pixel,out float at){
   vec3 mild=mix(beam,vec3(dot(beam,vec3(.3,.5,.2))),.55*smoothstep(.02,.3,high));
   vec3 light=mild*lit*(.52*exp(-1.5*wet)+.4*exp(-.25*wet)+silver)+vec3(.06,.088,.13)*day*(.35+.65*open)+vec3(.0005,.0008,.0014);
   return vec4(light*mix(.1,.27,deep)*(1.-passes),passes);
+}
+// The local sky and the orbital sky see the very same moving column.
+// Find the centre of that layer on the sphere, then express the ray in
+// the tangent chart used by the deck. The volume retains its own depth.
+vec4 skyBanks(vec3 d,float b,float c,float sea,float pixel,float share,out float at){
+  if(bankFade<=0.||(closeBy==1.&&sea*planetKm<39.))share=0.;
+  vec4 chart=vec4(0.,0.,0.,1.);
+  float there=sea;
+  if(share<1.)chart=banksAlong(d,b,c,sea,pixel,there);
+  if(share<=0.){at=there;return chart;}
+  float z=.5*(cloudBody.z>.01?cloudBody.x+cloudBody.y:cloudMiddle.x+cloudMiddle.y)+advection.y;
+  float k=z/planetKm*(2.+z/planetKm);
+  float hit=(c-k)*planetKm/(b+sqrt(max(0.,b*b-(c-k))));
+  float height_=z-hit*(d.y+(1.-d.y*d.y)*cloudBend*hit);
+  vec4 bank=columnAt(d,cloudShift(),height_);
+  float body=1.-bank.a;
+  float away=bankAway/planetKm;
+  if(body>.002){
+    // The nearby sky displays the square root of this light. Match its
+    // midtones and lit heads through the orbital film curve. Leave air
+    // to the planet pass and keep the light premultiplied by coverage.
+    vec3 white=clamp(bank.rgb/body,0.,1.);
+    vec3 light=bank.rgb*(.075+.17*white);
+    // The low sky is composited over this one. With coverage C and a
+    // foreground share s, the background needs C*(1-s)/(1-s*C).
+    // Undo cloudLight's .965 coverage normalization in the denominator.
+    // Even an opaque head can then enter smoothly from zero.
+    float left=1.-handed(d*bankAway);
+    float fraction=left/(1.-.965*(1.-left)*body);
+    bank=vec4(light*fraction,1.-body*fraction);
+  }else bank=vec4(0.,0.,0.,1.);
+  if(share>=1.){at=away;return bank;}
+  vec4 both=mix(chart,bank,share);
+  at=mix(there*(1.-chart.a),away*(1.-bank.a),share)/max(1e-6,1.-both.a);
+  return both;
 }
 // High ice, drawn out by the wind into strands.
 float iceAt(vec3 g,Weather w,float seen){

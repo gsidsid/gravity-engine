@@ -37,13 +37,9 @@ uniform mat4 siteBefore,shipBefore;
 vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
 `
 
-// The mirror and its guide belong to the same pixel in a 2x2 square.
-// Looking up the material on a fixed diagonal misses thin shores on turns 2 and 3.
+// Current corner in full pixels, previous projection shift in guide pixels.
 const pathPixel = String.raw`
-ivec2 pathOffset(float sequence){
-  int k=int(mod(sequence,4.));
-  return k==0?ivec2(0,0):k==1?ivec2(1,1):k==2?ivec2(1,0):ivec2(0,1);
-}
+uniform vec4 pathGrid;
 `
 
 export const traceShader =
@@ -169,7 +165,7 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift,int taps,float lit){
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
-  ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathGrid.xy),ivec2(full)-1);
   traceStatic=roots.x>=0.&&commissioned(vec2(q));
   roofPresent=traceStatic;
   float z=texelFetch(depthMap,q,0).r;
@@ -207,7 +203,7 @@ void main(){
     vec4 c=before(P,aboard(code));
     ivec2 size=textureSize(guidePast,0);
     vec2 past=c.w>0.?c.xy/c.w*.5+.5:vec2(0.);
-    ivec2 t=ivec2(floor(clamp(past,0.,1.)*vec2(size)));
+    ivec2 t=ivec2(floor(clamp(past,0.,1.)*vec2(size)+pathGrid.zw));
     if(c.w>0.&&t.x>0&&t.y>0&&t.x<size.x-1&&t.y<size.y-1){
       vec4 old=texelFetch(guidePast,t,0);
       rest=old.z!=0.&&(old.z<0.)==aboard(code)&&abs(abs(old.z)-c.w)<.015*c.w+.03&&dot(octDecode(old.xy),N)>.93&&texelFetch(bouncePast,t,0).a>15.;
@@ -262,7 +258,7 @@ layout(location=2) out vec4 guide;` +
   String.raw`
 uniform sampler2D bounceNow,mirrorNow,guideNow,bouncePast,mirrorPast,guidePast,surfaceBase;
 uniform vec2 full;
-uniform float frame,reset,moving;
+uniform float reset,moving;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec4 g=texelFetch(guideNow,p,0),b=texelFetch(bounceNow,p,0),m=texelFetch(mirrorNow,p,0);
@@ -270,8 +266,7 @@ void main(){
   guide=g;bounce=vec4(b.rgb,1.);mirror=m;
   if(g.z==0.)return;
   vec4 lentB=vec4(0.),lentM=vec4(0.);
-  ivec2 o=pathOffset(frame);
-  ivec2 q=min(p*2+o,ivec2(full)-1);
+  ivec2 q=min(p*2+ivec2(pathGrid.xy),ivec2(full)-1);
   float rough=texelFetch(surfaceBase,q,0).a;
   vec3 P=worldAt((vec2(q)+.5)/full,abs(g.z)),N=octDecode(g.xy);
   vec4 c=before(P,g.z<0.);
@@ -295,7 +290,7 @@ void main(){
   }
   vec4 sumB=vec4(0.),sumM=vec4(0.);float sumS=0.,w=0.;
   if(reset<.5&&c.w>0.&&all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
-    vec2 at=uv*size-.5-(vec2(o)-.5)*.5,f=fract(at);
+    vec2 at=uv*size+pathGrid.zw-.5,f=fract(at);
     ivec2 i=ivec2(floor(at));
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(i+s,ivec2(0),ivec2(size)-1);
@@ -334,11 +329,10 @@ export const smoothShader =
   `layout(location=0) out vec4 bounce;
 layout(location=1) out vec4 mirror;` +
   camera +
-  pathPixel +
   String.raw`
 uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase,surfaceMeta;
-uniform vec2 full,streetLens;
-uniform float stride,level,frame;
+uniform vec2 full,streetLens,pathCorner;
+uniform float stride,level;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(guideMap,0);
@@ -349,7 +343,7 @@ void main(){
   if(g.z==0.)return;
   float count=texelFetch(countMap,p,0).a;
   vec3 N=octDecode(g.xy);
-  ivec2 o=pathOffset(frame);
+  ivec2 o=ivec2(pathCorner);
   ivec2 q=min(p*2+o,ivec2(full)-1);
   float depth=abs(g.z),rough=texelFetch(surfaceBase,q,0).a;
   // At grazing incidence a street light is a very narrow target. Samples
@@ -1003,7 +997,7 @@ void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
-  float w=0.,nearest=1.,close=0.,blown=0.,samples=0.;
+  float w=0.,nearest=1.,farthest=0.,close=0.,blown=0.,samples=0.;
   // One box statistic per source pixel let a lone blade validate stale
   // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
   // both moments continuous as the output crosses a texel boundary.
@@ -1027,6 +1021,7 @@ void main(){
     mean+=tap*c;square+=tap*c*c;
     float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
+    farthest=max(farthest,z);
   }
   if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
@@ -1071,10 +1066,33 @@ void main(){
   if(isnan(prior.a)||isinf(prior.a)||sign(prior.a)!=sign(tag))return;
   // Reject newly visible surfaces before reading the colour footprint.
   float error=sky?0.:abs(abs(prior.a)-min(c.w,65000.))/(.025+.018*c.w);
+  // The nearest of nine depths jumps between blades even for a fixed
+  // camera. At subpixel motion they still cover the same output pixel.
+  // Require foliage in the site frame, similar range and negligible
+  // forward motion. The latter matters at the focus of an approach.
+  float speed=length(shift*target),foliage=0.;
+  if(code==3&&!ship&&!sky&&speed<.7&&abs(c.w-depth)<.005+.001*depth){
+    // A still eye sees subpixel blades trade places even if the old
+    // nearest sample lies far behind today's front blade. Extend the
+    // test only towards a depth that this footprint still contains.
+    // At the centre of a zoom even a large translation can project to
+    // zero pixels, so test the axial displacement independently.
+    float range=max(.5,depth),rear=metres(farthest);
+    float still=(1.-smoothstep(.008,.055,speed))*
+                (1.-smoothstep(.00008,.0004,abs(c.w-depth)/range));
+    float gap=abs(c.w-prior.a)/max(.5,c.w);
+    float overlap=(1.-smoothstep(.02,.12,(prior.a-rear)/range))*
+                  (1.-smoothstep(.5,.85,gap))*step(c.w,prior.a);
+    float trust=max(1.-smoothstep(.16,.4,gap),still*overlap);
+    foliage=(1.-smoothstep(.1,.7,speed))*trust;
+    // A flat surface revealing a new depth must reject its history.
+    float span=(rear-depth)/range;
+    float layers=mix(smoothstep(.005,.035,span),smoothstep(.0006,.007,span),still);
+    error*=1.-foliage*layers;
+  }
   if(error>=2.)return;
-  vec3 old=pastAt(uv,prior);
+  vec3 old=foliage>0.&&speed<.01?prior.rgb:pastAt(uv,prior);
   if(any(isnan(old))||any(isinf(old)))return;
-  float speed=length(shift*target);
   vec3 history=toY(calm(min(old,vec3(64.))));
   float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
   // Leaves and blades sway without telling how far, so in wind they keep only
@@ -1084,10 +1102,15 @@ void main(){
   swaying=max(swaying,smoothstep(.02,.3,blown));
   if(moving>.5||sky||apart>0.||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
+    // A sparse blade need not hit every jitter phase. Keep a short
+    // local average, still bounded by this frame's colour and depth.
+    float tuft=foliage*(1.-smoothstep(.02,.3,blown))*(1.-smoothstep(0.,1.,apart));
+    reach=mix(reach,2.4,tuft);
     vec3 v=history-mean,u=abs(v/max(square*reach,vec3(.0018)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart)));
+    float limit=mix(mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart));
+    hold=min(hold,mix(limit,6.,tuft));
     hold*=1.-.8*smoothstep(1.5,5.,m);
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or

@@ -314,7 +314,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
   cloudGap=1.;cloudFront=1e3;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
+  #ifdef ORBITAL_BANK
+  vec4 layer=intervals(y,e,a,bottom,top,min(limit,180.));
+  #else
   vec4 layer=intervals(y,e,a,bottom,top,min(limit,95.));
+  #endif
   float start=layer.x,separated=separation(layer);
   float finish=min(layer.z<layer.w?layer.w:layer.y,start+55.+(layer.z-layer.y)*separated);
   if(finish<=start)return vec4(0.,0.,0.,1.);
@@ -327,6 +331,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // are left to the view of the whole planet.
   float lofty=smoothstep(4.,11.,y);
   float trans=1.,mean=0.,t=start,fade=mix(.018+.42/sight,.004,lofty);
+  #ifdef ORBITAL_BANK
+  // The orbital atmosphere integrates the air from the hit to the lens.
+  fade=0.;
+  #endif
   vec3 sum=vec3(0.);
   // Short steps left: every edge is walked slowly, clear air in strides.
   int slow=0;
@@ -334,7 +342,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // between the eye and its underside. Keep the distant jitter, but
   // integrate the water at the eye from the start of the first interval.
   float distantStart=smoothstep(0.,.24,start);
-  t+=(.05+.014*t)*shift*1.6*distantStart;
+  // Looking down from orbit, extra clear air above the deck must not
+  // move the samples through a cloud or change their footprint. Beyond
+  // 9 km grow the stride from entry. Keep true range for light and haze.
+  float airAbove=smoothstep(.54,.8,-e)*max(0.,start-9.);
+  t+=(.05+.014*(t-airAbove))*shift*1.6*distantStart;
   int most=int(cloudSteps);
   // At a steep angle the fast search can step across a whole bright
   // edge. Use shorter strides from above within the same step budget.
@@ -364,11 +376,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       start=mix(start,jump,separated);
       distantStart=mix(distantStart,farStart,separated);
       t=mix(t,jump+(.05+.014*jump)*shift*1.6*farStart,separated);
-      slow=0;separated=0.;
+      slow=0;separated=0.;airAbove=0.;
       if(t>=finish)break;
     }
     // A storm is so deep that a ray needs longer strides to leave it.
-    float stepSize=(.036+.0135*t)*stride,walk=stepSize;
+    float stepSize=(.036+.0135*(t-airAbove))*stride,walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     // Cross the base in roughly 10 m of height at a time. Sample
     // each interval at its midpoint and clip the last one. Restore
@@ -395,7 +407,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(spread&&trans<.75)walk*=1.+distantStart;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
+    #ifdef ORBITAL_BANK
+    float kept=1.;
+    #else
     float kept=mix(1.,localCloud(t),lofty);
+    #endif
     if(kept>0.&&h>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
@@ -644,6 +660,9 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   float heapy=smoothstep(.12,.6,cloudMiddle.w),bottom=cloudMiddle.x,top=max(cloudMiddle.y,bottom+max(.3,min(.8,.62*cloudCell)*heapy));
   float H=mix(bottom,top,.4),t=crossing(origin.y,d.y,H,a);
   fade=mix(fade,.004,smoothstep(4.,11.,origin.y));
+  #ifdef ORBITAL_BANK
+  fade=0.;
+  #endif
   float front=cloudFront,mean=0.;
   vec4 mid=vec4(0.,0.,0.,1.);
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);
@@ -668,7 +687,12 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     for(int pass=0;pass<2;pass++){
       vec2 interval=pass==0?layer.xy:layer.zw;
       if(interval.x>=interval.y||mid.a<.02||(pass>0&&second<=0.))break;
-      float flat_=smoothstep(16.,28.,interval.x),at=0.;
+      // A sparse layer is mostly openings in the volume. Flattening it
+      // to the mean water column closes those openings even from directly
+      // overhead. Keep its carved edges until they leave the local view.
+      // Dense decks and rays along the horizon still take the short walk.
+      float broken=(1.-smoothstep(.25,.55,cloudMiddle.z))*smoothstep(.54,.8,-d.y);
+      float flat_=mix(smoothstep(16.,28.,interval.x),smoothstep(60.,110.,interval.x),broken),at=0.;
       vec4 part=vec4(0.,0.,0.,1.);
       cloudFront=1e3;
       if(flat_<1.)part=middleLight(origin,d,interval,used,shift,bottom,top,heapy,sunC,skyC,floorC,toSun,fade,at);

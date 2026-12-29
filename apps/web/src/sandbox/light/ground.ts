@@ -15,6 +15,43 @@ vec4 seenAround(){
 }
 `
 
+const waterSurface = `// Water is one surface, whatever the ground under it is like.
+    gTone=mere.tone;gRough=mere.rough;gCrease=1.;
+    gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
+    gAo=sat(illumination.g*(1.-.92*shade)*(1.-.024*woodShade));
+    if(mere.raft<.5){
+      // Between two leaves the water is as smooth as anywhere.
+      lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
+      gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      return;
+    }
+    // Leaves are never a mirror, or their rims would show a bright sky that the
+    // trees over them hide.
+    gRough=max(gRough,.5);`
+
+const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_DESERT_TILE) && (defined(NO_GROUND_SNOW) || defined(WARM_TILE)) && !defined(YARD_EDGE)
+  // A verified snow-free contact patch can have open water as far
+  // as the eye sees. Keep heave, shadow and all water detail. Before
+  // the forest roof, fully covered water replaces every soil output,
+  // provided there is no heath lighting, even at full living cover.
+  vec2 canopy=overhead(p,range,1.-n.y);
+  if(pooled>-.45&&range<=320.&&1.-smoothstep(270.,277.,yearly())<=.01){
+    float salt=salinity(p.y);
+    Mere mere=waterAt(p,pooled,footing,range,salt);
+    if(mere.water>=1.){
+      float shade=canopy.x;
+      float woodShade=timber(pooled,range,1.,salt,0.);
+      vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
+      gSun=sunshine(shaded,smoothstep(60.,450.,range),dapple(p,sun,shade),roots.x,1.-.042*woodShade);
+      ${waterSurface}
+      grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
+      return;
+    }
+  }
+  #define READ_CROWNS
+#endif
+`
+
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
@@ -36,6 +73,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         '  // Level ground is seen from above',
         '  if(glimpse.a>0.&&transmission<=0.){gl_FragColor=vec4(veil,1.);return;}\n',
       ),
+      before('  Rift rift=Rift(', openPool),
       // Only retire soil detail once this draw's weather pass is certain
       // to hide it. The slope over a whole bank still shapes its light.
       before(
@@ -134,19 +172,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   gRough=mix(gRough,mix(.47,.85,smoothstep(.3,.6,.5+.5*fleck.x+.6*(fine.z-.5))),mire);gRough=mix(gRough,.9,mere.mound);
   gN=normalize(mix(gN,normalize(side.xyz),.6*mire));gAo*=1.-.35*mire*sat(1.3*biome.w);
   if(mere.water>.5){
-    // Water is one surface, whatever the ground under it is like.
-    gTone=mere.tone;gRough=mere.rough;gCrease=1.;
-    gN=normalize(vec3(mere.lean.x,1.,mere.lean.y));
-    gAo=sat(illumination.g*(1.-.92*shade)*(1.-.024*woodShade));
-    if(mere.raft<.5){
-      // Between two leaves the water is as smooth as anywhere.
-      lumenSurface(normalize(mat3(world)*gN),gTone,min(gRough,.17),.02,clamp(gSun,0.,1.),.25+.75*gAo,5.,0.);
-      gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);
-      return;
-    }
-    // Leaves are never a mirror, or their rims would show a bright sky that the
-    // trees over them hide.
-    gRough=max(gRough,.5);
+    ${waterSurface}
   }
   if(buried>0.)gN=normalize(mix(gN,bankNormal,buried));
   grow();gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);`,

@@ -320,6 +320,37 @@ float runsAt(vec3 p,vec3 n,vec3 dx,vec3 dy){
   crevasseGLSL +
   heathGLSL +
   `
+// Sample the projected crowns while the water and bank still run in
+// the same quad. Their mip level comes from neighbouring positions.
+vec2 overhead(vec3 p,float range,float grade){
+  vec2 g=(p.xz-extent.xy)/extent.z+.5;
+  float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
+  if(inside<=0.)return vec2(0.);
+  vec4 under=textureLod(cover,g,log2(1.+range*.0011));
+  vec2 c=crownShade(p.xz,under.rg);
+  float shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
+  return vec2(shade,under.a*inside);
+}
+float sunshine(float shaded,float mingled,float flecked,float roots,float soilLight){
+  return illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots)*soilLight;
+}
+float salinity(float y){
+#ifdef SHORE
+  // What stands on the flats is what the tide left.
+  return 1.-smoothstep(1.6,2.2,y-SHORE);
+#else
+  return 0.;
+#endif
+}
+Mere waterAt(vec3 p,float pooled,float footing,float range,float salt){
+  return mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.),salt);
+}
+// Mean shade of submerged timber below a pixel in the same shallow
+// freshwater belt as the logs.
+float timber(float pooled,float range,float still,float salt,float snow){
+  float floodwood=still*(1.-salt)*(1.-snow)*smoothstep(-.36,-.23,pooled)*(1.-smoothstep(.82,1.05,pooled));
+  return floodwood*smoothstep(276.,282.,biome.z)*sat(biome.w+.3*green.z)*(1.-floorVisible(.68,range));
+}
 void main(){
   vec3 p=landPoint;
 #ifdef CONTACT_GROUND
@@ -355,7 +386,7 @@ void main(){
   Hewn form=Hewn(0.,frozen(1.-n.y),0.,1.,p.xz,Wedge(99.,0.,1.,vec2(0.)),0.,Home(p.xz,vec2(1.,0.),1e9,vec2(0.),0u));
   float oldIce=glacial(),clear=-1.;
   if(oldIce>.01)clear=swept(p.xz,dot(n.xz,lay)*3.,side.w)-.12-.5*(1.-oldIce)+.8*(1.-smoothstep(.2,.8,dry.z));
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(NO_GROUND_SNOW)
   const float packedSnow=0.;
 #else
   float packedSnow=(1.-.7*smoothstep(-.05,.2,clear))*smoothstep(.45,.9,dry.z)*(1.-smoothstep(276.,281.,biome.z))*(1.-smoothstep(.10,.24,1.-n.y));
@@ -599,7 +630,7 @@ void main(){
   // and on the side that sees little sun. Crests are blown bare and steep
   // faces shed it. So the snow line reaches far down a gully and ends high up
   // on a rib.
-#ifdef WARM_TILE
+#if defined(WARM_TILE) || defined(NO_GROUND_SNOW)
   const float supply=0.;
 #else
   float supply=dry.z;
@@ -1195,21 +1226,14 @@ void main(){
   float woodShade=0.;
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
-    float still=1.-wood.cover,salt=0.;
-#ifdef SHORE
-    // What stands on the flats is what the tide left.
-    salt=1.-smoothstep(1.6,2.2,rise);
-#endif
-    mere=mereAt(p.xz,pooled,footing,range,smoothstep(279.,285.,biome.z),sat(biome.w),clamp(prevailing.w*.12,.05,1.),salt);
+    float still=1.-wood.cover,salt=salinity(p.y);
+    mere=waterAt(p,pooled,footing,range,salt);
     mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
     // Peat, black where water stands in it.
     ground=mix(ground,vec3(.17,.135,.095)*(.8+.4*mid.z+.4*fleck.x),.9*mere.mud);
     ground=mix(ground,mix(vec3(.17,.22,.08),vec3(.33,.36,.15),sat(.5+fleck.x+.6*(fine.z-.5))),.85*mere.mound);
     ground=mix(ground,sqrt(mere.tone)*.8,mere.water);
-    // Mean cover and shade of submerged timber below a pixel. Its
-    // distribution follows the same shallow freshwater belt as the logs.
-    float floodwood=still*(1.-salt)*(1.-snow)*smoothstep(-.36,-.23,pooled)*(1.-smoothstep(.82,1.05,pooled));
-    woodShade=floodwood*smoothstep(276.,282.,biome.z)*sat(biome.w+.3*green.z)*(1.-floorVisible(.68,range));
+    woodShade=timber(pooled,range,still,salt,snow);
     ground=mix(ground,vec3(.21,.18,.12),.017*woodShade);
     grad.xz=mix(grad.xz,grad.xz*.5,mere.mud);
     grad.xz+=mere.lean*mere.mound;
@@ -1249,22 +1273,17 @@ void main(){
   hollow*=1.-.5*joint;
   float cavity=mix(1.,mix(.66+.68*mid.z,sat(.92+1.1*face.high),bare),mix(.55,.95,rock)*(1.-.7*snow));
 
-  vec2 g=(p.xz-extent.xy)/extent.z+.5;
-  float inside=1.-smoothstep(.455,.5,max(abs(g.x-.5),abs(g.y-.5)));
-  float shade=0.,footMean=0.;
-  if(inside>0.){
-    vec4 under=textureLod(cover,g,log2(1.+range*.0011));
-    vec2 c=crownShade(p.xz,under.rg);
-    footMean=under.a*inside*(1.-wood.cover);
-    shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
-  }
-  shade=max(shade*(1.-.7*wood.cover),.86*wood.shade);
+#ifndef READ_CROWNS
+  vec2 canopy=overhead(p,range,grade);
+#endif
+  float shade=max(canopy.x*(1.-.7*wood.cover),.86*wood.shade);
+  float footMean=canopy.y*(1.-wood.cover);
   vec2 roots=rootShade(shadows,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
   // Far off a pixel holds the lit gaps and the glow between the trunks as well.
   float mingled=smoothstep(60.,450.,range);
-  float beam=illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots.x)*soilLight.x;
+  float beam=sunshine(shaded,mingled,flecked,roots.x,soilLight.x);
   float ao=illumination.g*(1.-mix(.5,.22,mingled)*shade)*(1.-.58*roots.y)*soilLight.y*hollow*cavity;
   vec3 ambient=vec3(.367,.429,.5)*ao*(.45+.55*n.y)+vec3(.088,.077,.046)*(.5+.5*n.x)*ao;
   // The floor of a wet wood is dark.

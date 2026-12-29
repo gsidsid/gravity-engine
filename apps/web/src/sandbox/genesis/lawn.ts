@@ -23,6 +23,7 @@ import { fading, reach as projects } from '../view/detail'
 import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
+import { grassOrbit } from '../renderer/grassOrbit'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
@@ -827,6 +828,8 @@ type Held = {
   asked: number
   strewn: boolean
   slot?: Float32Array
+  reserved?: number
+  reserve?: Plot
   /** How far the ground between hummocks lies below the drawn land. */
   sunk?: Float32Array
   near: number
@@ -1035,6 +1038,9 @@ export function lawn(
   const waiting = new Map<number, (r: Answer) => void>()
   const stats = {
     sown: 0,
+    prepared: 0,
+    reused: 0,
+    spareBytes: 0,
     ms: 0,
     worst: 0,
     blades: 0,
@@ -1113,6 +1119,36 @@ export function lawn(
   }
 
   const plots = new Map<string, Held>()
+  const orbit = grassOrbit()
+  let preparing = 0, room = true
+  function forget(p: Held) {
+    if (!p.reserve) return
+    stats.spareBytes -= p.reserve.blades.byteLength + p.reserve.ranks.byteLength
+    p.reserve = undefined
+    if (stats.spareBytes < 6 * 1024 * 1024) room = true
+  }
+  function reserve(p: Held, key: string, to: number) {
+    preparing++
+    p.reserved = to
+    const { i, j } = p
+    const id = turn++
+    const ground = sample(i * span, j * span, span)
+    ask({ sow: { id, world, i, j, level: to, ground } }, id, ({ plot }) => {
+      preparing--
+      p.reserved = undefined
+      // Only keep the worker buffer. It must not change the visible
+      // mesh or add any GPU work before a real request for more blades.
+      if (plot && plots.get(key) === p && plot.level < p.level) {
+        forget(p)
+        p.reserve = plot
+        stats.spareBytes += plot.blades.byteLength + plot.ranks.byteLength
+        if (stats.spareBytes > 8 * 1024 * 1024) {
+          forget(p)
+          room = false
+        } else stats.prepared++
+      }
+    })
+  }
   /** Puts the heights of a plot into the table. Finer ground may load after
    * the plot was sown, so this is done again from time to time. */
   function settle(p: Held) {
@@ -1160,6 +1196,7 @@ export function lawn(
     part?.buffer.dispose()
   }
   function clear(p: Held) {
+    forget(p)
     drop(p.blades)
     drop(p.still)
     p.blades = p.still = undefined
@@ -1186,6 +1223,7 @@ export function lawn(
     // useful stand-in until a finer one lands. Replacing that finer mesh
     // would leave this plot coarse until eviction, since asked stays fine.
     if (plot.level >= p.level) return
+    if (p.reserve && plot.level <= p.reserve.level) forget(p)
     p.previous = p.blades ? shareAt(levels[p.level].from) : 0
     p.arrived = 0
     drop(p.blades)
@@ -1299,6 +1337,11 @@ export function lawn(
     lens?.getDirectionToRef(forward, gaze)
     const cone = lens ? sight(lens.fov, engine.getAspectRatio(lens)) : undefined
     wanted = []
+    let waitingForReserve = false
+    const lowEye = orbit(x, y, z, lens?.globalPosition, engine.getDeltaTime(), level)
+    const predict = lowEye && engine.getRenderingCanvas()?.dataset.state === 'ready' &&
+      room && preparing < 3 ? lowEye : undefined
+    const spare: { distance: number; key: string; plot: Held; to: number }[] = []
     const stretch = stretchFor(pixel, projects(tallestTuft, forms.grass.forms[0].until)),
       far = lawnReach(stretch)
     // Start sowing before any blade can be seen on approach. In particular
@@ -1334,6 +1377,18 @@ export function lawn(
             plots.set(key, (p = { i, j, level: 99, asked: 99, strewn: false, near: 0, low, high: low }))
           }
           p.near = Math.hypot(dx, dz, Math.max(y - p.high - 0.3, p.low - y, 0))
+          if (predict && p.reserved === undefined && p.asked >= p.level) {
+            const du = Math.max(0, Math.abs(u + x - predict.x) - span / 2 - .5)
+            const dv = Math.max(0, Math.abs(v + z - predict.z) - span / 2 - .5)
+            const distance = Math.hypot(du, dv, Math.max(predict.y - p.high - .3, p.low - predict.y, 0))
+            if (distance < 6 * span && distance < p.near && (u * gaze.x + v * gaze.z > -span || distance < 8)) {
+              const at = bladeRange(distance, stretch)
+              let next = levels.length - 1
+              while (next && levels[next].from > at) next--
+              if (next < Math.min(p.level, p.reserve?.level ?? 99))
+                spare.push({ distance, key, plot: p, to: next })
+            }
+          }
           if (p.near > apron) continue
           const h = (p.low + p.high) / 2 - y
           const ahead = u * gaze.x + h * gaze.y + v * gaze.z
@@ -1372,7 +1427,16 @@ export function lawn(
                 )
               },
             })
-          if (to < p.level && to < p.asked) {
+          if (to < p.level && p.reserve) {
+            const available = p.reserve
+            if (available.level < p.level) {
+              if (!p.slot) settle(p)
+              receive(p, available)
+              stats.reused++
+            }
+          }
+          if (to < p.level && p.reserved !== undefined && p.reserved <= to) waitingForReserve = true
+          if (to < p.level && to < p.asked && to < (p.reserved ?? 99)) {
             wanted.push({
               rank: p.near + (p.level === 99 ? 0 : 6) + (ahead < -span ? 8 : 0),
               go() {
@@ -1506,10 +1570,19 @@ export function lawn(
         (engine as Engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
     }
     wanted.sort((a, b) => a.rank - b.rank)
+    // Never submit optional jobs while even one current plot or chart
+    // is queued. Keep half the flight slots free for a change of mind.
+    if (!waitingForReserve && !wanted.length && waiting.size === preparing && spare.length) {
+      spare.sort((a, b) => a.distance - b.distance)
+      for (const option of spare) {
+        if (preparing >= 3) break
+        reserve(option.plot, option.key, option.to)
+      }
+    }
     pump()
     stats.plots = plots.size
     stats.waiting = wanted.length
-    stats.whole = !wanted.length && !waiting.size && fields.stats.whole && (!surveying || !arriving.size)
+    stats.whole = !waitingForReserve && !wanted.length && waiting.size === preparing && fields.stats.whole && (!surveying || !arriving.size)
   }
   function draw(u: number, v: number, square: Uint8Array) {
     const texture = chart.getInternalTexture()
