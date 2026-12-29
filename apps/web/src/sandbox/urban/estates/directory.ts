@@ -1,4 +1,5 @@
 import { merchant } from '../../citykit/merchants/shops'
+import { isStores, freightBrow } from '../../citykit/fitout/quayDock'
 import { signature, impression } from '../../citykit/merchants/lettering'
 import { finishes } from '../../citykit/merchants/paint'
 import { flag } from '../../citykit/merchants/suspension'
@@ -74,6 +75,7 @@ function blade(b: Room, x: number, y: number) {
 }
 
 export function fascia(b: Room) {
+  if (isStores(b)) return freightBrow(b)
   const { d, x, z, l, r, w, cap, words, stair, hot, garden, market, band, s } = b
   const { t, g, p, box, fine, ice, dry } = d
   const raised = words.length > 0

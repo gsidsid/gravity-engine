@@ -16,8 +16,8 @@ const front:Section[]=[
   [.311,.848,2.325,.004],[.405,.851,2.332,.01],[.421,.858,2.358,.012],
   [.438,.871,2.384,.006],[.452,.882,2.396,.003],[.484,.887,2.398,0],
   [.493,.884,2.392,0],[.505,.879,2.385,.004],
-  [.547,.873,2.388,.007],[.657,.875,2.395,.014],
-  [.718,.871,2.399,.021],[.742,.866,2.396,.026],
+  [.547,.873,2.399,.007],[.636,.875,2.395,.014],
+  [.718,.871,2.399,.021],[.746,.866,2.396,.026],
   [.759,.857,2.383,.031],[.767,.838,2.353,.036],
   [.771,.8,2.267,.041],[.763,.742,2.131,.045],
 ]
@@ -27,10 +27,10 @@ const tail:Section[]=[
   [.333,.866,2.362,.006],[.356,.879,2.378,.006],[.371,.887,2.4,.004],
   [.393,.888,2.421,.001],[.419,.888,2.422,.001],[.435,.884,2.411,.002],
   [.441,.872,2.387,.003],[.455,.869,2.37,.006],
-  [.503,.867,2.364,.007],[.659,.869,2.379,.009],
+  [.503,.867,2.364,.007],[.706,.869,2.379,.009],
   [.774,.861,2.39,0],[.82,.851,2.395,.002],[.836,.848,2.397,.004],
   [.854,.838,2.39,.006],[.868,.82,2.358,.011],
-  [.91,.799,2.312,.028],[.963,.787,2.226,.037],[.995,.736,2.148,.033],
+  [.908,.799,2.312,.011],[.954,.787,2.226,.008],[.982,.736,2.148,.005],
 ]
 
 function die(b:Car,f:number){
@@ -39,16 +39,19 @@ function die(b:Car,f:number){
   // Hold the first three stations level across the load aperture.
   const road=f>0
   const plan=[
-    [0,1],[.318,1],[.592,.995],[.749,.976],[.841,.934],
+    [0,1],[.274,1],[.592,.995],[.749,.976],[.841,.934],
     [.896,.879],[.944,.783],[.974,.676],[.993,.54],[1,.392],
     [.999,.273],[.987,.157],[.959,.069],[.899,0],
-  ].filter((_,i)=>fine||!(mid?[1,5,8,11]:[1,3,5,7,8,10,11,12]).includes(i))
+  ].filter((_,i)=>fine||!(mid?[5,8,11]:[3,5,7,8,10,11,12]).includes(i))
   const all=road?front:tail
   const stations=mid?all:all.filter((_,i)=>[0,2,5,7,10,13,15,17,19,all.length-1].includes(i))
   const arc=(s:number,[u,t]:number[])=>stations.map(([y,w,h,c]):V=>{
     const collapse=Math.min(1,Math.max(0,(u-.676)*3))
     const foot=road?1.982:1.996
-    return [s*w*u,y+c*collapse,f*(foot+(h-foot)*t)]
+    // Both production badges sit directly on the stamped steel, with
+    // the last stations returning to the glass pocket and bonnet.
+    const land=u<=.274&&(road?y>=.636&&y<=.746:y>=.706&&y<=.82)
+    return [s*w*u,y+c*collapse,f*(land?2.412:foot+(h-foot)*t)]
   })
   const ribs=[...plan.slice(1).reverse().map(a=>arc(-1,a)),...plan.map(a=>arc(1,a))]
   const tool=(m:Coating,i:number,j:number)=>press(b,m,ribs,f,i,j)
@@ -72,19 +75,24 @@ function die(b:Car,f:number){
 
 function charging(b:Car){
   const {t,fine,mid}=b
-  // Flush central socket panel between the two lamp cassettes. The
-  // charge flap opens upward, lifting the maker badge with it.
-  roll(b,b.ink,[[2.199,.263,.103,.028,0,.647],[2.344,.263,.111,.025,0,.64],
-    [2.385,.251,.107,.024,0,.64],[2.401,.224,.087,.018,0,.638]])
   if(!mid)return
+  // The die itself is the door. Follow the swept hinge and push-open
+  // return across its flat and down the break onto the nose pressing.
+  const slit=(x:number,y:number,h=0):V=>[x,y,2.4135-.013*Math.max(0,(.636-y)/.089)+h]
+  const half=[[0,.743],[.177,.743],[.209,.738],[.222,.727],
+    [.222,.663],[.212,.636],[.163,.585],[.146,.58],[0,.58]]
   const face=end(1)
-  edge(b,[0,.555,2.406],face,seal,.312,.029,.04,.009)
-  edge(b,[0,.558,2.408],face,flint,.226,.013,.019,.004)
   for(const s of sides){
-    edge(b,[s*.283,.654,2.395],face,orbit,.035,.057,.039,.013)
-    t.pipe(steel,[s*.284,.654,2.393],[s*.284,.654,2.4],.01,fine?14:8)
-    if(fine)t.pipe(fog,[s*.284,.654,2.398],[s*.284,.654,2.405],.007,12)
+    const line=half.map(([x,y])=>[slit(s*x,y),
+      slit(s*x*.972,.665+(y-.665)*.943,-.0004)])
+    press(b,seal,line,-s)
+    // Small forward parking sensor, wet aperture inside a rubber grommet.
+    edge(b,[s*.27,.66,2.412],face,cast,.035,.037,.033,.014)
+    t.pipe(steel,[s*.27,.66,2.402],[s*.27,.66,2.413],.011,fine?14:8)
+    if(fine)t.pipe(fog,[s*.27,.66,2.41],[s*.27,.66,2.415],.008,12)
   }
+  edge(b,[0,.586,2.408],face,seal,.168,.015,.021,.005)
+  if(fine)edge(b,[0,.589,2.411],face,flint,.127,.007,.008,.002)
 }
 
 function shutter(b:Car){
@@ -146,23 +154,61 @@ function bonnet(b:Car){
   }
 }
 
-// The lamp is replaced from the back of the body. Fold a painted
-// shoulder and return into the rebate rather than exposing the rear of
-// the lamp tray. The flared top follows the glass corners and tapers
-// out below the quarter window, clear of the lower demister.
+// The side press runs from the back edge of the wheelhouse right round
+// to the loading panel. At the pane the last two returns follow the
+// rake of the glass exactly. Retain the wide spot-weld flange beneath
+// the seal. This also covers the black end cap of the passenger cell.
 function cheeks(b:Car,s:number){
   const rows=[
-    [2.05,.87,.785,.478,.865],[2.135,.898,.747,.46,.874],
-    [2.252,.904,.707,.45,.876],[2.321,.899,.664,.445,.872],
-    [2.386,.884,.585,.455,.842],[2.41,.865,.45,.479,.818],
-    [2.421,.836,.399,.501,.788],[2.426,.794,.38,.518,.748],
-  ].filter((_,i)=>b.mid||![1,3,6].includes(i)).map(([z,x,l,h,k])=>{
+    // distance aft, shoulder, waist, lower swage, inner corner, edge
+    [2.011,.837,.912,.433,.682,.996],
+    [2.052,.878,.955,.424,.683,1.036],
+    [2.091,.882,.956,.417,.671,1.018],
+    [2.108,.881,.951,.416],
+    [2.165,.88,.927,.413],
+    [2.249,.876,.884,.414],
+    [2.321,.869,.846,.422],
+    [2.375,.843,.801,.441,.585,.893],
+    [2.391,.814,.78,.463,.499,.876],
+    [2.403,.77,.761,.485,.407,.833],
+    [2.407,.616,.727,.501,.303,.782],
+  ].filter((_,j)=>b.mid||![3,4,6,8].includes(j)).map(([z,x,y,h,l,k])=>{
+    const v=(2.375-z)/.284
+    const u=l??.585+.086*v,r=k??.893+.125*v
     const p=(x:number,y:number):V=>[s*x,y,-z]
-    const line=[p(x-.125,h),p(x-.034,h+.008),p(x-.006,h+.046),p(x,h+.084),
-      p(x,k-.126),p(x-.008,k-.065),p(x-.032,k-.031),p(x-.075,k-.014),p(l,k-.007),p(l-.031,k-.066)]
-    return b.mid?line:[line[0],line[2],line[4],line[6],line[8],line[9]]
+    const line=[p(x-.173,h+.014),p(x-.064,h-.007),p(x-.035,h),
+      p(x-.007,h+.04),p(x-.001,h+.075),p(x,y-.117),
+      p(x-.002,y-.026),p(x-.004,y),p(x-.019,y+.025),
+      p(x-.095,r+.017),p(u+.024,r+.009),p(u,r),p(u-.031,r-.079)]
+    return b.mid?line:[line[0],line[2],line[4],line[7],line[8],line[9],line[11],line[12]]
   })
-  press(b,b.ink,rows,s)
+  // Close the short return under the reflector, also in the skyline mesh.
+  const limit=rows[0].length-2
+  press(b,b.ink,rows,s,0,limit)
+  press(b,seal,rows,s,limit)
+  const a=rows.at(-1)!
+  const toe:V=[s*.483,.653,-2.397]
+  for(let i=1;i<a.length;i++)b.t.face([a[i-1],a[i],toe],b.ink,[0,0,-1])
+  b.t.face([a.at(-1)!,a[0],toe],b.ink,[0,0,-1])
+}
+
+// Pull the full width of a gloved hand from the shadow below the lip.
+// Ends follow the face round the observation window. No bolt-on boss.
+function latch(b:Car){
+  const draw=[
+    [-.293,.829,2.377],[-.247,.84,2.394],[-.183,.848,2.405],
+    [-.119,.85,2.409],[.119,.85,2.409],[.183,.848,2.405],
+    [.247,.84,2.394],[.293,.829,2.377],
+  ].filter((_,i)=>b.mid||![1,3,4,6].includes(i))
+  const rows=draw.map(([x,y,z])=>{
+    const p=(v:number,u:number):V=>[x,y+v,-z-u]
+    return [p(-.024,-.037),p(-.02,.001),p(.004,.003),
+      p(.008,.021),p(.016,.023),p(.022,.015),p(.028,-.038)]
+  })
+  press(b,coal,rows,-1,0,3)
+  press(b,b.mid?silver:flint,rows,-1,3,5)
+  press(b,b.ink,rows,-1,5)
+  if(b.fine)edge(b,[0,.849,-2.416],end(-1),cast,.08,.012,.019,.004)
 }
 
 function loading(b:Car){
@@ -171,13 +217,10 @@ function loading(b:Car){
   // of both the registration panel and the lamp service opening.
   roll(b,cast,[[-2.435,.522,.021,.013,0,.417],[-2.411,.589,.029,.015,0,.413],
     [-2.298,.657,.034,.017,0,.408]])
-  roll(b,b.ink,[[-2.399,.246,.063,.011,0,.779],[-2.339,.281,.07,.026,0,.78],
-    [-2.211,.314,.083,.026,0,.787]])
+  latch(b)
   const f=end(-1)
   for(const s of sides)cheeks(b,s)
-  edge(b,[0,.878,-2.384],f,coal,.394,.042,.087,.014)
   if(mid){
-    edge(b,[0,.881,-2.389],f,silver,.291,.018,.022,.005)
     for(const s of sides){
       if(!fine)continue
       for(let j=0;j<5;j++){
@@ -206,10 +249,8 @@ function loading(b:Car){
     if(fine)for(const k of [.28,.587])t.beam(steel,edgeLoop(i,k,-.002),edgeLoop(i+1,k,-.002),.002,.003)
   }
   for(const i of [0,n]){
-    const s=i?1:-1,a=edgeLoop(i,0),c=edgeLoop(i,1)
-    const p:V=[s*.814,.945,-2.169]
-    sheet(b,b.ink,a,c,p,[s*.74,.844,-2.311],[s,1,-1])
-    t.beam(coal,a,c,.021,.024)
+    const a=edgeLoop(i,0),c=edgeLoop(i,1)
+    t.beam(coal,a,c,.024,.019)
   }
   edge(b,[0,.328,-2.383],f,garnet,.143,.027,.071,.007)
 }

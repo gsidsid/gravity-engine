@@ -1,7 +1,8 @@
 import { type Car, sides, iron, seal } from '../../../urban/fleet/schedule'
 import { type Body, chalk, flint, orbit, rail, repeater, teal } from './marqueShell'
 import { end, pin, top } from '../heavy/form'
-import { roll } from '../motor/pressingDie'
+import type { V } from '../../../vessel/geometry'
+import { press, roll } from '../motor/pressingDie'
 import { coal, edge, garnet } from './shop'
 import { namiEnds } from './namiEnds'
 import { namiDoors } from './namiDoors'
@@ -59,6 +60,24 @@ function roof(b:Car){
   }
 }
 
+// Bridge the lower demister and the main screen with one swept hinge
+// rail. The lower bead follows the bowed outer glass and its narrow
+// upper strip sits inside the washer's rest position.
+function transit(b:Car){
+  const count=b.fine?16:b.mid?10:6
+  const rows:V[][]=[]
+  for(let j=0;j<=count;j++){
+    const u=2*j/count-1,tip=Math.max(0,Math.abs(u)-.828)
+    const x=.777*u,y=1.038-.011*u*u,z=2.094-.027*u*u-.026*tip
+    const p=(v:number,k:number):V=>[x,y+v,-z-k]
+    rows.push([p(-.017,-.048),p(-.017,.026),p(-.011,.035),p(-.003,.036),
+      p(.002,.034),p(.01,.025),p(.014,-.019),p(.004,-.049)])
+  }
+  press(b,coal,rows,-1,0,3)
+  press(b,b.mid?flint:coal,rows,-1,3,4)
+  press(b,orbit,rows,-1,4)
+}
+
 // A separate fairing turns over the rear hinge and carries the upper
 // brake repeater. The pillar finish runs from the jamb of the small
 // lower pane to the inner edge of the ceramic roof gutter.
@@ -67,7 +86,7 @@ function liftgate(b:Car){
   roll(b,chalk,[[-1.536,.589,.016,.009,0,1.443],[-1.467,.643,.031,.016,0,1.462],
     [-1.353,.647,.043,.025,0,1.481],[-1.207,.619,.043,.023,0,1.503]])
   edge(b,[0,1.445,-1.542],end(-1),garnet,.462,.02,.071,.006)
-  t.beam(coal,[-.748,1.031,-2.08],[.748,1.031,-2.08],.036,.105,.006)
+  transit(b)
   for(const s of sides){
     t.beam(orbit,[s*.779,1.039,-2.078],[s*.61,1.427,-1.351],.064,.087,mid?.013:0)
     t.beam(iron,[s*.776,1.038,-2.069],[s*.828,.979,-1.826],.036,.035,mid?.008:0)
