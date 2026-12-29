@@ -1,3 +1,4 @@
+import { fixtureSurface } from '../citykit/merchants/fixtureLight'
 import { passageLight } from '../citykit/fabric/passage'
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
 import { buildingFinish } from '../citykit/fabric/finish'
@@ -481,6 +482,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
       (fitted.z==70. || (vDiffuseUV.y< -11.99 && vDiffuseUV.y> -23.5) ||
        (vDiffuseUV.y< -3.32 && vDiffuseUV.y> -3.45)))glow=vec3(0.);
   #endif
+  ${kind === 'metal' ? fixtureSurface : ''}
   glow+=albedo*lumenLamps;
   gl_FragColor=vec4(pack(glow),0.);
   // Even worn black paint returns a few percent. Keep its hue.

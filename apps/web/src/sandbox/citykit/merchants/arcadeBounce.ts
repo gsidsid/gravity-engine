@@ -1,3 +1,4 @@
+import { fixtureLight } from './fixtureLight'
 import type { Stall } from './arcadeKit'
 
 // The hand lamps are smaller than one cell in the city lighting grid.
@@ -29,13 +30,14 @@ export function taskLighting(b:Stall,trade:number,first:number){
   const lights=bench[trade]
   if(!lights.length)return
   const {pos,norm,tint,finish}=b.t.content()
+  const pool=fixtureLight(b.g,first)
   const [x0,,z0]=b.at(0,0,0)
   // Applied once when the worker builds this module. No new transparent
   // faces, draw calls, or screen-space effects on distant street views.
   for(let i=first,k=i*3;k<pos.length;i++,k+=3){
     const material=finish[2*i+1]
     const h=pos[k+1]
-    if(h<.59||h>2.84||material===70||material===71||material===75)continue
+    if(norm[k+1]<-.82||h<.59||h>2.84||material===70||material===71||material===75)continue
     const u=pos[k]-x0,v=pos[k+2]-z0
     let gold=0,white=0
     for(let j=0;j<lights.length;j++){
@@ -58,13 +60,14 @@ export function taskLighting(b:Stall,trade:number,first:number){
       else gold+=energy
     }
     if(!(gold+white>0))continue
+    pool[i-first]=(white>gold?1:-1)*Math.round(127*min(1,(white+gold)*1.56))
     const j=i*4
     // Use headroom rather than multiplying by a fixed exposure. A black
     // gasket gets less fill than glazed clay. White stock cannot clip.
     for(let ch=0;ch<3;ch++){
       const c=tint[j+ch]
       const power=white*(ch===0?.761:ch===1?.935:1)+gold*(ch===0?1:ch===1?.788:.516)
-      tint[j+ch]=c+(1-c)*min(.74,power*(.348+.746*c))
+      tint[j+ch]=c+(1-c)*min(.74,power*(.217+.365*c))
     }
   }
 }
