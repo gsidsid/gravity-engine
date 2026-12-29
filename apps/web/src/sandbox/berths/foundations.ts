@@ -1,3 +1,4 @@
+import { contactVectors } from '../renderer/contactStreams.ts'
 import { field, type PortTheme } from './reserve.ts'
 import { backing, formation } from './formation.ts'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -197,14 +198,16 @@ export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cu
   const p=source.position, end=p.length-3
   const near=cuts?.length&&(!moving||cuts.some(c=>meets(c,p[0],p[end],p[2],p[end+2])))
   const cut=near?excavate({vertices,indices:source.indices},cuts):undefined
-  // Only an unchanged grid shares topology. Keep buffers and VAOs across
+  // Only an unchanged grid shares topology. Keep buffers and layouts across
   // samples, update spatial bounds and retain CPU copies for context restore.
   const dynamic=moving&&!cut
   const geometry=mesh.geometry
   if(dynamic&&geometry&&!geometry.onGeometryUpdated&&mesh.getIndices()===source.indices&&mesh.isVertexBufferUpdatable('position')){
     // Mesh.updateVerticesData invalidates the layout of every attribute.
     // Here all layouts are identical; just replace the underlying samples.
+    contactVectors(mesh,source.uv,source.normal,source.climate,true,true)
     for(const [kind,{data}] of Object.entries(vertices)){
+      if(kind==='uv'||kind==='normal'||kind==='climate')continue
       const buffer=mesh.getVertexBuffer(kind)!
       // A proof belongs to this exact CPU array. A replacement or a
       // buffer missing its context-restore data needs the ordinary write.
@@ -236,7 +239,11 @@ export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cu
     }
     return
   }
-  for(const [kind,{data,width}] of Object.entries(vertices))
+  for(const [kind,{data,width}] of Object.entries(vertices)){
+    if(kind==='uv'||kind==='normal'||kind==='climate')continue
     mesh.setVerticesData(kind,cut?.columns[kind]??data,dynamic,width)
+  }
+  contactVectors(mesh,cut?.columns.uv??source.uv,cut?.columns.normal??source.normal,
+    cut?.columns.climate??source.climate,dynamic)
   mesh.setIndices(cut?.indices??source.indices)
 }
