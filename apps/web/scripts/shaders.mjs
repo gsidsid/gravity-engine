@@ -85,12 +85,9 @@ async function sweep({ first, size }) {
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
     if (sharedPlants.has(name) && !shaderProcessingContext.availableBuffers.PlantKinds) throw Error('Missing PlantKinds binding')
-    for (const stage of ['vertexStage', 'fragmentStage']) {
-      phase(stage + ' compilation info')
-      const info = await stages[stage].module.getCompilationInfo()
-      const errors = info.messages.filter(m => m.type === 'error')
-      if (errors.length) throw Error(errors.map(m => m.lineNum + ' ' + m.message).join('\n'))
-    }
+    // Link both entry points in one validation operation. A successful
+    // pipeline guarantees both modules are valid. Chromium sometimes
+    // leaves getCompilationInfo() pending even on small, valid modules.
     // Use the final expanded declarations. Conditional geometry and merged
     // varyings make the original source an unreliable description of a pass.
     const attributes = []
