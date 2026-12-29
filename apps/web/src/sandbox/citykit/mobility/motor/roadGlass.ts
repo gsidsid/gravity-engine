@@ -146,6 +146,7 @@ const aperture = String.raw`
           bool compact=job==0||job==4||saloon||mica||rescue;
           bool coach=job==3&&!saloon&&!rescue;
           bool soji=coach&&enclosed;
+          bool riva=job==0&&cabinID==0&&!enclosed;
           bool single=(job==1&&!mica)||job==2||job==5;
           // Sill, head, half-width at sill and narrowing to the roof.
           // Ends are the feet and heads of both end posts, in local Z.
@@ -199,6 +200,12 @@ const aperture = String.raw`
           if(single||job>=6)floorY=sash.x-.071;
           vec4 screenY=vec4(0.),screenX=vec4(0.);
           if(cabinID!=0){${plans}}
+          if(riva){
+            sash=vec4(.842,1.35,.809,.127);
+            ends=vec4(-1.992,1.213,-1.373,.502);
+            screenY=vec4(.888,.842,1.337,1.35);
+            screenX=vec4(.795,.807,.646,.656);
+          }
           if(hauler)floorY=1.113;
           float spanY=sash.y-sash.x;
           // Both derivative frames are centred on the vehicle. A
@@ -233,7 +240,7 @@ const aperture = String.raw`
           // surface. A high camera can see the floor between empty seats.
           vec2 rake=(ends.zw-ends.xy)/spanY;
           vec2 here=ends.xy+rake*(P.y-sash.x);
-          if(cabinID!=0){
+          if(cabinID!=0||riva){
             rake=(ends.zw-ends.xy)/(screenY.zw-screenY.xy);
             here=ends.xy+rake*(P.y-screenY.xy);
           }
@@ -248,7 +255,7 @@ const aperture = String.raw`
           // A horizontal ray parallel to an end stop cannot strike it.
           // Outside the scuttle the reciprocal guard used to return a
           // negative hit, creating a phantom pane beyond the bonnet.
-          if((cabinID!=0||soji)&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
+          if((cabinID!=0||soji||riva)&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
           float tz=min(min(zt.x,zt.y),endStop);
           float ty=((D.y<0.?floorY:sash.y+.021)-P.y)*inv.y;
           ${reveal}
@@ -304,7 +311,7 @@ const aperture = String.raw`
             float post=2.;
             float returnWidth=job==1?.178:job==2?.141:.193;
             if(single&&!enclosed)cut=max(cut,max(span.x-crossbar,crossbar-span.y)+returnWidth+.061);
-            if(cabinID!=0){
+            if(cabinID!=0||(riva&&!side)){
               if(side)cut=doorCut;
               else{
                 bool back=D.z<0.;
@@ -347,7 +354,7 @@ const aperture = String.raw`
                 if(abs(hit.z)>.89)cut=max(cut,1.241-hit.y);
                 post=min(post,min(abs(hit.z-mix(1.966,1.741,t)),abs(hit.z-mix(-1.978,-1.894,t))));
               }else if(compact){
-                post=job==4?abs(hit.z+.149):abs(hit.z-mix(-.169,-.137,t));
+                post=job==4?abs(hit.z+.149):abs(hit.z+.169);
                 if(job==4){
                   post=min(post,abs(hit.z-mix(.949,.636,t)));
                   // The estate has a separate load window aft of the
@@ -358,8 +365,15 @@ const aperture = String.raw`
                     cut=max(cut,max(mix(.953,.943,u)+.061-hit.y,hit.y-mix(1.532,1.566,u)+.069));
                   }
                 }else {
-                  post=min(post,abs(hit.z-mix(-1.312,-.814,t)));
-                  cut=max(cut,mix(-1.513,-.966,t)-hit.z);
+                  float stile=mix(-1.312,-1.054,t);
+                  post=min(post,abs(hit.z-stile));
+                  if(hit.z<stile){
+                    float v=clamp((hit.y-.888)/.449,0.,1.);
+                    float endZ=mix(-1.992,-1.373,v);
+                    float u=clamp((hit.z-endZ)/(stile-endZ),0.,1.);
+                    cut=max(cut,max(endZ+.093-hit.z,mix(.888,.842,u)+.061-hit.y));
+                    cut=max(cut,hit.y-mix(1.337,1.35,u)+.067);
+                  }
                 }
               }else{
                 float trim=single?returnWidth:.149;

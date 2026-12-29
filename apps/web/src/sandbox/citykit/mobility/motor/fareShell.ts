@@ -24,7 +24,7 @@ const stations:Sta[]=[
   [.932,.269,.026,.01],[.924,.318,.025,-.007],[.913,.357,.022,-.024],
   [.889,.399,.021,-.042],[.855,.444,.019,-.056],[.834,.482,.017,-.065],
 ]
-const coarse=[0,1,4,6,8,10,12,15,20]
+const coarse=[0,1,4,6,8,9,10,11,13,15,20]
 const smooth=(x:number,a:number,c:number)=>Math.max(0,Math.min(1,(x-a)/(c-a)))
 
 function pressing(b:Car,s:number) {
@@ -40,17 +40,30 @@ function pressing(b:Car,s:number) {
     const grille=front?apron:0
     const inset=front?get:get+(1-bend)*.004
     const h=(front?.213:.251)+lift
-    const high=(front?.741:.921)-fall
+    // Finish the rear blade in the wing before it reaches the third
+    // light. The boot closes on a separate, full-width stamped seat.
+    const high=front?.741-fall:.899-.025*smooth(u,.703,.914)-.021*bend
     const p=(z:number,y:number,trim=0):V=>[x-q*trim,y,s*(b.nose-(inset+z*(1-.74*bend)))]
     // Close the underside into the sill. Narrow the core as the drawing
     // returns to the wheelhouse, leaving the swept volume unobstructed.
     const c=front?.274:.293
     const t=front?.452:.541
     const strip=front?.544:.558
-    const deck=front?.685:.721
+    const deck=front?.695:.711
     const a=front?.029:.016+.034*apron
     const rise=lift*.48
     const turn=Math.min(1,u/.8)
+    // Recess the lamp between two straight metal lands. The drawn
+    // section steps outboard around the end gasket, then rolls back
+    // into a painted wheel wing. Keep both lands away from the side
+    // repeater, which is retained from the inside of the outer panel.
+    const rim=Math.max(.009,inset-.021)+.022*bend
+    const corner=smooth(u,.764,.809)
+    const wrap=smooth(get,.159,.309)
+    const radius=(1-corner)*.095+corner*.014
+    const at=(d:number,y:number):V=>[x,y,s*(b.nose-d)]
+    const step=front?.012:.019+.05*apron
+    const top=front?high-.009:.831-.029*smooth(get,.079,.249)
     return [
       p(.204+.174*(1-smooth(get,0,.22)),h+.055,.115*turn),p(.093,h+.001,.021*turn),
       p(.047,h,.007*turn),p(.031,h+.014,.003*turn),
@@ -59,11 +72,15 @@ function pressing(b:Car,s:number) {
       p(front?.041+.094*grille:a+.011,t-(front?.022:.197)+rise*.5),
       p(front?.025+.048*grille:a,t-(front?.005:.183)),
       p(front?.026:a,t+(front?.009:-.012)),
-      p(front?.028:a+.012,strip-.013),
-      p(.042,strip-.002),p(.064,strip+.008),
-      p(.069,deck-.011),p(.043,deck),
-      p(front?.033:.057,deck+.012),
-      p(front?.054:.080,front?high-.019:.832-fall),
+      at(rim+.015+(front?0:.029*apron),strip-.014),
+      at(rim+.003,strip-.006),
+      at(rim+.001,strip+.001),
+      at(rim+radius,strip+.008),
+      at(rim+radius,deck-.006),
+      at(rim,deck+.001),
+      at(rim+.006,deck+.009),
+      at(rim+step-.006*wrap,deck+.014),
+      p(front?.054:.080,top),
       p(front?.093:.058,high-.004,.006*turn),
       p(front?.166:.127,high,.018*turn),
       p(front?.397:.368,high-(front?.005:.032)-.077*smooth(get,0,.23),.119*turn),
@@ -74,7 +91,8 @@ function pressing(b:Car,s:number) {
     // Large numbers of these bodies are drawn past 196 m. Keep the
     // kerb recess, air opening, light shelf and crown. Under a pixel
     // the rose line and die radius combine into one bevel.
-    const skin0=skin.map(v=>[v[0],v[2],v[4],v[6],front?v[7]:v[8],v[9],v[11],v[12],v[13],v[15],v[17],v[19]])
+    const skin0=skin.map(v=>[v[0],v[2],v[4],v[6],front?v[7]:v[8],v[9],
+      v[12],v[13],v[14],v[15],v[18],v[19],v[21]])
     press(b,iron,skin0,s,0,2)
     if(front){
       const k=refs.length-1
@@ -87,8 +105,7 @@ function pressing(b:Car,s:number) {
       press(b,ink,skin0,s,4,5)
     }
     press(b,ink,skin0,s,5,6)
-    press(b,obsidian,skin0,s,6,9)
-    press(b,ink,skin0,s,9,11)
+    press(b,ink,skin0,s,6,12)
     return
   }
   const draw=(m:typeof ink,a:number,c:number)=>press(b,m,skin,s,a,c)
@@ -109,11 +126,14 @@ function pressing(b:Car,s:number) {
     draw(black,4,7)
     draw(ink,7,11)
   }
-  draw(iron,11,12)
-  draw(obsidian,12,14)
-  draw(black,14,15)
-  draw(ink,15,17)
+  draw(ink,11,13)
+  const end=refs.findIndex(p=>p[0]===.769)
+  const m=refs.length-1
+  press(b,obsidian,skin.slice(m-end,m+end+1),s,13,14)
+  for(const wing of [skin.slice(0,m-end+1),skin.slice(m+end)])press(b,ink,wing,s,13,14)
+  draw(ink,14,17)
   draw(ink,17,19)
+  draw(ink,19,21)
 }
 
 // Only the outlet and cooling lips protrude from the pressing. The
@@ -155,9 +175,83 @@ function condenser(b:Car){
   }
 }
 
+// The separate lid sits on a recessed gutter. Its pressed edge
+// folds over the rear panel to form a hand pocket below the lip.
+// Fold the outer corners inward before the vents in the haunch.
+function luggage(b:Car){
+  const {t,mid,fine}=b
+  const course=[
+    [0,0,0],[.326,0,0],[.589,.003,.002],[.656,.009,.005],
+    [.683,.022,.012],[.699,.04,.019],[.713,.073,.024],
+  ]
+  const stations=mid?course:course.filter((_,i)=>i!==1&&i!==3&&i!==5)
+  const deck=([x,d,k]:number[],s:number)=>{
+    const p=(h:number,z:number,r=0):V=>[s*(x+r),h-k,z+d]
+    return [p(.836,-2.314),p(.861,-2.373),p(.867,-2.414),p(.874,-2.423),
+      p(.883,-2.425),p(.888,-2.421),p(.893,-2.405),p(.901,-2.397),
+      p(.908,-2.324),p(.913,-2.113),p(.909,-2.054,-x*.019),
+      p(.898,-2.03,-x*.034),p(.887,-1.992,-x*.045),p(.848,-1.963,-x*.049)]
+  }
+  const rows=[...stations.slice(1).reverse().map(r=>deck(r,-1)),...stations.map(r=>deck(r,1))]
+  if(!mid){
+    const shape=rows.map(r=>[r[0],r[2],r[4],r[7],r[10],r[13]])
+    press(b,iron,shape,-1,0,1)
+    press(b,b.ink,shape,-1,1,5)
+    return
+  }
+  press(b,seal,rows,-1,0,2)
+  press(b,iron,rows,-1,2,4)
+  press(b,step,rows,-1,4,5)
+  press(b,b.ink,rows,-1,5,10)
+  press(b,rock,rows,-1,10,12)
+  press(b,b.ink,rows,-1,12,13)
+  for(const s of sides){
+    const a=rows[s<0?0:rows.length-1]
+    const sealant=a.map(([x,y,z]):V=>[x+.007*s,y-.006,z+.003])
+    const fold=a.map(([x,y,z]):V=>[x+.009*s,y-.061,z+.042])
+    press(b,rock,[a,sealant],-s)
+    press(b,b.ink,[sealant,fold],-s)
+    if(!fine)continue
+    const lip=[0,.121,.177,.203].map((x,j)=>{
+      const p=(h:number,z:number):V=>[s*x,h+(j===3?.008:0),z]
+      return [p(.838,-2.357),p(.837,-2.391),p(.848,-2.396),p(.86,-2.395),
+        p(.868,-2.388),p(.869,-2.346)]
+    })
+    press(b,rock,lip,-s,0,3)
+    press(b,edge,lip,-s,3,5)
+    t.face(lip[3],vane,[s,0,0])
+  }
+}
+
+// The fleet number is struck in the flat 438 by 168 mm pad. The
+// gasket keys into the same panel, around the inked margin only.
+function registration(b:Car){
+  for(const q of sides){
+    const loop=(o:number,d:number)=>{
+      const x=.219+o,y=.084+o
+      const p=(u:number,v:number):V=>[q*u,v+.452,d-b.nose]
+      return [p(0,-y),p(x-.011,-y),p(x-.004,-y+.003),p(x,-y+.011),
+        p(x,y-.011),p(x-.004,y-.003),p(x-.011,y),p(0,y)]
+    }
+    const ribs=[loop(.008,.069),loop(.007,.046),loop(.001,.04),
+      loop(-.002,.04),loop(-.004,.043),loop(-.004,.063)]
+    press(b,seal,ribs.slice(0,3),q)
+    press(b,step,ribs.slice(2,4),q)
+    press(b,iron,ribs.slice(3),q)
+    if(!b.fine)continue
+    for(const y of [.411,.493]){
+      const bolt=(d:number):V=>[q*.221,y,d-b.nose]
+      b.t.pipe(iron,bolt(.047),bolt(.036),.007,10)
+      b.t.pipe(steel,bolt(.038),bolt(.035),.004,6)
+    }
+  }
+}
+
 function valance(b:Car){
   const {t,mid,fine}=b
+  luggage(b)
   if(!mid)return
+  registration(b)
   // Reinforced ribs below the removable load bumper. Tie the inboard
   // ends to the battery shield and expose progressively less at the sides.
   for(const q of sides){
@@ -166,8 +260,8 @@ function valance(b:Car){
       const y=.246+.019*x
       t.beam(iron,r(x,y+.044,2.072),r(x,y,2.365-x*.059),.063,.042,.008)
     }
-    t.beam(black,r(.318,.355,2.406),r(.708,.372,2.376),.061,.062,.011)
-    t.beam(vane,r(.335,.353,2.434),r(.69,.367,2.405),.013,.016,.003)
+    t.beam(black,r(.318,.355,2.406),r(.708,.355,2.376),.061,.062,.011)
+    t.beam(vane,r(.335,.353,2.434),r(.69,.353,2.405),.013,.016,.003)
     if(!fine)continue
     for(const x of [.3,.611,.753]){
       const z=x<.4?2.431:x<.7?2.414:2.385
@@ -199,7 +293,7 @@ function buffers(b:Car,s:number){
     const rails=tooling.map(([x,d,h])=>{
       const nx=Math.max(0,Math.min(1,(x-.659)*3.53))
       const nz=Math.sqrt(1-nx*nx)
-      const p=(a:number,k:number)=>at(x+nx*a,base+k*h+.024*nx,d-a*nz)
+      const p=(a:number,k:number)=>at(x+nx*a,base+k*h,d-a*nz)
       return [p(-.048,-.987),p(-.009,-1),p(-.001,-.75),p(.001,.246),
               p(0,.548),p(-.003,.784),p(-.011,.968),p(-.039,1)]
     })
