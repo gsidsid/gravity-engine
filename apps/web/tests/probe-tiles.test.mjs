@@ -17,8 +17,7 @@ import { tiles } from '../src/sandbox/illumination/tiles.ts'
 
 test('camera and cube cuts retain visible tile triangles, skirts and independent draw ranges', () => {
   const engine = new NullEngine()
-  engine.getCaps().vertexArrayObject = true
-  Object.defineProperty(engine, 'version', { value: 2 })
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
   const scene = new Scene(engine)
   const eye = new Vector3(256, -18, 256)
   scene.metadata = { gravityRadianceOrigin: eye }
@@ -42,15 +41,19 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     resetRefreshCounter() {},
   }
   let uploads = 0,
-    records = 0,
     released = 0,
     bound
+  const used = new Set()
   engine.createIndexBuffer = (data) => ({ data, id: ++uploads })
-  engine.recordVertexArrayObject = () => ({ id: ++records })
-  engine.releaseVertexArrayObject = () => {
+  const release = engine._releaseBuffer.bind(engine)
+  engine._releaseBuffer = buffer => {
+    if (!used.has(buffer)) return release(buffer)
     released++
+    return true
   }
-  engine.bindVertexArrayObject = (_, index) => {
+  engine.bindBuffers = (_, index, shader) => {
+    assert.equal(effect, shader)
+    used.add(index)
     bound = index.data
   }
   const camera = new FreeCamera('ship', Vector3.Zero(), scene)
@@ -108,7 +111,7 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     mesh.position.set(x, -70, z)
     mesh.computeWorldMatrix(true)
     const sub = mesh.subMeshes[0]
-    const lens = Matrix.PerspectiveFovRH(0.77, 1.6, 0.2, 52000)
+    const lens = Matrix.PerspectiveFovRH(0.77, 1.6, 0.2, 52000, true)
     scene.setTransformMatrix(Matrix.Identity(), lens)
     scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
     // The temporal sample is chosen after visibility and before group zero.
@@ -168,7 +171,7 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     }
     assert.equal(cameraDraw(1800, -300), 0)
     assert.equal(uploads, 1)
-    assert.equal(records, 1)
+    assert.equal(used.size, 1)
     mesh.position.setAll(0)
     mesh.computeWorldMatrix(true)
     scene.forceWireframe = true
@@ -178,13 +181,16 @@ test('camera and cube cuts retain visible tile triangles, skirts and independent
     assert.equal(released, 0)
     verify()
     assert.equal(uploads, 2)
-    assert.equal(records, 2)
+    assert.equal(used.size, 2)
     // An excavated tile uses CPU indices even if its count happens to match.
     mesh.setIndices(source)
     assert.equal(mesh.getIndices(), source)
     verify(false)
     assert.equal(cameraDraw(200, -660), source.length)
     scene.removeMesh(mesh)
+    // The shared index buffer lives until the final tile stream is gone.
+    assert.equal(released, 0)
+    streamed.dispose()
     assert.equal(released, 1)
     mesh.dispose()
   } finally {

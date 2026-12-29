@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -12,7 +13,7 @@ const loader = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/light/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (name.startsWith('.') && !name.endsWith('.ts')) name += '.ts'
+      if (name.startsWith('.') && !/\.(ts|js)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -26,11 +27,11 @@ function rig(t) {
   const scene = new Scene(engine)
   // Exercise the same survey, grouping, source selection and texture uploads
   // as a moving flight. Only the final GPU draw is absent.
-  engine._gl = { createVertexArray: () => ({}), deleteVertexArray() {} }
-  const make = engine.createEffect
-  engine.createEffect = () => ({ isReady: () => true, dispose() {} })
+  const compile = t.mock.method(EffectWrapper.prototype, 'updateEffect', function () {
+    this.effect = { getEngine: () => engine, isReady: () => true, dispose() {} }
+  })
   const haze = new Haze(scene, engine, { ready: true, usable: true, staticRevision: 1, root: 1, *glowing() {} })
-  engine.createEffect = make
+  compile.mock.restore()
   const material = new StandardMaterial('Apron • approach optics', scene)
   t.after(() => {
     haze.dispose()

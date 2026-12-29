@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
@@ -24,22 +25,30 @@ import { cell, corners, decode, detail, quads, top, surveyLevel } from './tile.t
 function field(mesh, kind) {
   const vertex = mesh.getVertexBuffer(kind), data = vertex.getData()
   const signed = kind === 'normal' || kind === 'farNormal'
-  assert.equal(vertex.byteStride, 4)
+  assert.ok(vertex.byteStride >= 4 && vertex.byteStride % 4 === 0)
+  assert.ok(vertex.byteOffset + 4 <= vertex.byteStride)
   assert.equal(vertex.type, signed ? 5120 : 5121)
   assert.equal(vertex.normalized, true)
   const Column = signed ? Int8Array : Uint8Array
-  return new Column(data.buffer, data.byteOffset + vertex.byteOffset, mesh.getTotalVertices()*4)
+  const out = new Column(mesh.getTotalVertices() * 4)
+  for (let i = 0; i < mesh.getTotalVertices(); i++) {
+    const offset = data.byteOffset + vertex.byteOffset + i * vertex.byteStride
+    out.set(new Column(data.buffer, offset, 4), 4 * i)
+  }
+  return out
 }
 
 test('worker views reach the GPU in one packet and old or clipped views preserve signs', () => {
   const bytes = new ArrayBuffer(19)
   const a = new Int8Array(bytes, 2, 8), b = new Uint8Array(bytes, 10, 8)
   a[0] = -127
+  a[4] = -128
+  b[0] = 253
   b[7] = 248
   const raw = packedFields([a,b], 2)
-  assert.equal(raw.buffer, bytes)
-  assert.equal(raw.byteOffset, 2)
-  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248))
+  assert.notEqual(raw.buffer, bytes)
+  assert.equal(raw.byteOffset, 0)
+  assert.deepEqual(raw, Uint8Array.of(129,0,0,0,253,0,0,0,128,0,0,0,0,0,0,248))
   assert.deepEqual(packedFields([a,b.slice()], 2), raw)
   assert.throws(() => packedFields([a,b], 1))
 })
@@ -62,6 +71,12 @@ test('stones refill between frames and a high pan preserves the previous close m
   const engine = new NullEngine()
   const scene = new Scene(engine)
   const root = new TransformNode('Ground', scene)
+  const read = VertexBuffer.prototype.getFloatData
+  let expanded = 0
+  t.mock.method(VertexBuffer.prototype, 'getFloatData', function (...args) {
+    if (this.getKind() === 'position' && this.type === VertexBuffer.UNSIGNED_SHORT) expanded++
+    return read.apply(this, args)
+  })
   const allocated = new Set()
   const create = engine.createVertexBuffer.bind(engine)
   engine.createVertexBuffer = (...args) => {
@@ -126,6 +141,11 @@ test('stones refill between frames and a high pan preserves the previous close m
   assert.equal(pending.length, 3)
   assert.equal(rocks.stats.waiting, 3)
   fill()
+  assert.equal(expanded, 0, 'packed positions must stay packed when fitting bounds')
+  for (const mesh of active()) {
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.getBoundingInfo().maximum.y, 121)
+  }
   assert.equal(active().length, 0)
   fine = true
   update()
@@ -247,6 +267,8 @@ test('streamed heights survive clipped, legacy and shared meshes and retain the 
     const key=queue.find(k=>k.level===top&&k.x===0&&k.z===0)
     answer(key)
     const mesh=scene.getMeshByName('Ground '+id(key)),packet=packets.get(id(key))
+    assert.ok(mesh.geometry.useBoundingInfoFromGeometry)
+    assert.equal(mesh.geometry._boundingInfo, mesh.getBoundingInfo())
     if (cut) assert.ok(mesh.getTotalVertices()>corners)
     if (!ledger&&!cut) assert.deepEqual(mesh.getVerticesData('position'),sample(key).position)
     if (ledger&&!cut) {

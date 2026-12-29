@@ -9,7 +9,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../gpu/device'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Projection } from '../../../host/sdk/flight.js'
 import type { Debris } from '../../../host/sdk/generated/operations_pb.js'
@@ -57,7 +57,8 @@ class Kind {
     Object.assign(data, { positions, normals, indices })
     data.applyToMesh(mesh)
     mesh.setVerticesBuffer(new VertexBuffer(scene.getEngine(), wearPart, 'wearPart', { stride: 4 }))
-    const material = new PBRMaterial(`hull ${id}`, scene)
+    // Only the hull needs the local compiler for Wear's GLSL injections.
+    const material = new PBRMaterial(`hull ${id}`, scene, true)
     material.metallic = 0.12
     material.roughness = 0.48
     material.albedoColor = Color3.White()
@@ -122,7 +123,7 @@ class Kind {
     this.mesh.thinInstanceBufferUpdated('matrix')
     const texture = this.texture.getInternalTexture()
     const used = this.rows.subarray(0, 4 * this.across * this.count)
-    const engine = this.mesh.getEngine() as Engine
+    const engine = gpu(this.mesh.getEngine())
     if (texture) engine.updateTextureData(texture, used, 0, 0, this.across, this.count)
   }
 }

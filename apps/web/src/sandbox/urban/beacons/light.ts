@@ -40,10 +40,9 @@ void main(){
 }
 `
 
-export const lightsFragment = String.raw`
+const luminous = String.raw`
 precision highp float;
 uniform vec4 air;
-uniform sampler2D ink;
 varying vec2 paper;
 varying vec4 print;
 varying vec3 ray,toward;
@@ -52,6 +51,9 @@ float line(float d,float width,float px){
   return clamp(.5+(width-abs(d))/px,0.,1.)*min(1.,2.*width/px);
 }
 
+`
+
+export const orreryFragment = luminous + String.raw`
 // An inclined armillary sphere. The half of a ring behind the globe is
 // dimmer, so the orbital plane is apparent from both ends of the street.
 vec3 observatory(float t){
@@ -96,44 +98,47 @@ vec3 observatory(float t){
 }
 
 void main(){
+  gl_FragColor=vec4(observatory((air.x+print.w*47.)*.49)*gain,1.);
+}
+`
+
+export const lightsFragment = luminous + String.raw`
+uniform sampler2D ink;
+void main(){
   float t=air.x+print.w*47.;
   vec3 rgb;
-  if(print.y>2.5){
-    rgb=observatory(t*.49);
+  vec2 p=paper, texel;
+  vec2 pix=max(fwidth(p),vec2(.000001));
+  float id=floor(print.z+.5);
+  bool upright=print.y<.5;
+  float bezel;
+  if(upright){
+    // The emblems bob slightly. Keep the type and border pinned to the
+    // glass, including the tightly spaced two-line railway lettering.
+    bool low=abs(id-1.)<.25 || abs(id-4.)<.25;
+    vec2 center=vec2(.5,low?.792:.192);
+    vec2 q=(p-center)*vec2(1.,3.);
+    float k=1.-smoothstep(.31,.516,length(q));
+    float wave=sin(t*.94+q.x*3.);
+    p+=(center-p)*(.045*k*sin(t*.73));
+    p.y+=.014*k*wave;
+    texel=vec2(16.+624.*p.y,224.-208.*p.x);
+    vec2 room=min(p,1.-p)*vec2(1.,3.);
+    bezel=min(min(room.x,room.y),room.x+room.y-.025);
   }else{
-    vec2 p=paper, texel;
-    vec2 pix=max(fwidth(p),vec2(.000001));
-    float id=floor(print.z+.5);
-    bool upright=print.y<.5;
-    float bezel;
-    if(upright){
-      // The emblems bob slightly. Keep the type and border pinned to the
-      // glass, including the tightly spaced two-line railway lettering.
-      bool low=abs(id-1.)<.25 || abs(id-4.)<.25;
-      vec2 center=vec2(.5,low?.792:.192);
-      vec2 q=(p-center)*vec2(1.,3.);
-      float k=1.-smoothstep(.31,.516,length(q));
-      float wave=sin(t*.94+q.x*3.);
-      p+=(center-p)*(.045*k*sin(t*.73));
-      p.y+=.014*k*wave;
-      texel=vec2(16.+624.*p.y,224.-208.*p.x);
-      vec2 room=min(p,1.-p)*vec2(1.,3.);
-      bezel=min(min(room.x,room.y),room.x+room.y-.025);
-    }else{
-      texel=vec2(16.,236.)+p*vec2(972.,86.);
-      vec2 room=min(p,1.-p)*vec2(11.29,1.);
-      bezel=min(min(room.x,room.y),room.x+room.y-.044);
-    }
-    vec3 color=texture2D(ink,(texel+vec2(0.,336.*id))/vec2(1024.,2048.)).rgb;
-    rgb=color*color;
-    float pixel=max(.0001,fwidth(bezel));
-    float dots=1.-smoothstep(.002,.014,max(pix.x,pix.y));
-    vec2 grid=p*(upright?vec2(104.,312.):vec2(324.,29.));
-    rgb*=1.+.088*dots*(cos(6.283*grid.y)+cos(6.283*grid.x));
-    float pass=fract(t*.105)*2.23-1.43+(upright?p.y-.061*p.x:p.x+.056*p.y);
-    rgb*=1.+.36*exp(-abs(pass)*17.);
-    rgb=rgb*smoothstep(-pixel,pixel,bezel)+vec3(.067,.092,.122)*line(bezel-.011,.002,pixel);
+    texel=vec2(16.,236.)+p*vec2(972.,86.);
+    vec2 room=min(p,1.-p)*vec2(11.29,1.);
+    bezel=min(min(room.x,room.y),room.x+room.y-.044);
   }
+  vec3 color=texture2D(ink,(texel+vec2(0.,336.*id))/vec2(1024.,2048.)).rgb;
+  rgb=color*color;
+  float pixel=max(.0001,fwidth(bezel));
+  float dots=1.-smoothstep(.002,.014,max(pix.x,pix.y));
+  vec2 grid=p*(upright?vec2(104.,312.):vec2(324.,29.));
+  rgb*=1.+.088*dots*(cos(6.283*grid.y)+cos(6.283*grid.x));
+  float pass=fract(t*.105)*2.23-1.43+(upright?p.y-.061*p.x:p.x+.056*p.y);
+  rgb*=1.+.36*exp(-abs(pass)*17.);
+  rgb=rgb*smoothstep(-pixel,pixel,bezel)+vec3(.067,.092,.122)*line(bezel-.011,.002,pixel);
   gl_FragColor=vec4(rgb*gain,1.);
 }
 `

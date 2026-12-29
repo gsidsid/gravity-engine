@@ -8,6 +8,7 @@
 // metres in the axes of the site, the land (heights above the ground) or the
 // ship. `stage` holds values over the seconds in `times`. `hover` is the height
 // to hold, as [second, height] steps. A height below zero lands.
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -185,7 +186,7 @@ let browser
 let failed = 0
 try {
   await server.listen()
-  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', args: ['--mute-audio'] })
+  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio', ...webGPUArgs()] })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(240000)
   page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))
@@ -195,6 +196,7 @@ try {
     if (refused || m.type() === 'error') console.error('console: ' + m.text().slice(0, 800))
   })
   await page.addInitScript(clock)
+  await page.addInitScript(observeGPU)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/sandbox.html?flight=${group.flight}`)
   await page.waitForSelector('#space[data-state=ready]')
   await page
@@ -226,7 +228,7 @@ try {
       if (i >= 0) writeFileSync(`${out}/${String(i).padStart(4, '0')}.jpg`, Buffer.from(picture, 'base64'))
       if (i % 48 === 0) {
         // A black film tells nothing by itself, so say what it comes from.
-        const lens = await page.evaluate(() => ({ lost: document.querySelector('#space').getContext('webgl2').isContextLost(), eye: __lens.eye, at: __lens.at }))
+        const lens = await page.evaluate(() => ({ lost: document.querySelector('#space').dataset.state === 'lost', eye: __lens.eye, at: __lens.at }))
         if (lens.lost) throw Error('The browser lost its graphics')
         if (![...lens.eye, ...lens.at].every(Number.isFinite)) throw Error('The camera has no place: ' + JSON.stringify(lens))
         const s = await page.evaluate(() => {

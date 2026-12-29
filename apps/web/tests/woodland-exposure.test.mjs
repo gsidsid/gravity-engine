@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { burden, crowns, limbs } from '../src/sandbox/genesis/farview.ts'
+import { leaves } from '../src/sandbox/genesis/leafview.ts'
 import { sprays } from '../src/sandbox/genesis/spray.ts'
 import * as foliage from '../src/sandbox/land/foliage.ts'
 import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
@@ -21,6 +22,22 @@ const crown = crowns(growth.cards(foliage))
 const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
 const limb = limbs(close)
 
+test('tree forms share only the varyings needed by their fragment shader', () => {
+  const plate = leaves(8192)(close)
+  const varyings = source => Array.from(source.matchAll(/\b(flat\s+)?varying\s+(\w+)\s+([\w, ]+);/g))
+    .flatMap(([, flat, type, list]) => list.split(',').map(name => [name.trim(), type, Boolean(flat)]))
+    .sort(([a], [b]) => a.localeCompare(b))
+  for (const { vertexSource, fragmentSource } of [crown, close, plate, limb]) {
+    const outputs = varyings(vertexSource)
+    assert.deepEqual(varyings(fragmentSource), outputs)
+    assert.ok(outputs.length <= 28, 'Apple GPU interstage variable limit')
+    assert.doesNotMatch(fragmentSource, /uniform sampler2D shoots;/)
+  }
+  assert.match(plate.fragmentSource, /float organKind=1\./)
+  assert.doesNotMatch(plate.vertexSource, /varying float organKind|organMiddle|organSpine|organRind/)
+  assert.doesNotMatch(limb.vertexSource, /varying float shown/)
+})
+
 test('the ground shadow reaches the understory but does not shadow native treetops twice', () => {
   // The old grass test, kind > 3.5, also matches the generated tree species.
   // The same boolean must control both the ground exemption and crown draw.
@@ -29,7 +46,7 @@ test('the ground shadow reaches the understory but does not shadow native treeto
   assert.ok(v.includes('bool portrait=layer>-.5&&layer<1.5&&tree_;'))
   assert.match(v, /if\(!portrait&&\(layer>1\.5\|\|kind>3\.5\)\)\{[^}]*dapple\(p,sun,[^}]*illumination\.g\*=/)
   assert.ok(v.includes('if(portrait){'))
-  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(cover,origin.xz,extent,sun,' + h + '*origin.w,origin.w)'))
+  for (const h of ['.25', '.55', '.85']) assert.ok(v.includes('overtopped(coverTexture,coverSampler,origin.xz,extent,sun,' + h + '*origin.w,origin.w)'))
   assert.ok(crown.fragmentSource.includes('shade=underneath*(1.-smoothstep(.08,.72,h))'))
   assert.ok(crown.fragmentSource.includes('body.x*(1.-.57*shade)*mix(mix(neighbours.x,neighbours.y'))
 })

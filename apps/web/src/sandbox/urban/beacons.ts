@@ -12,7 +12,7 @@ import { optics } from './media/optics'
 import { commissions, type Installation } from './beacons/addresses'
 import { mount } from './beacons/mounts'
 import { broadside } from './beacons/print'
-import { lightsFragment, lightsVertex } from './beacons/light'
+import { lightsFragment, lightsVertex, orreryFragment } from './beacons/light'
 
 const limit = 24
 const unit = (v: number) => Math.max(0, Math.min(1, v))
@@ -24,12 +24,11 @@ type Signs = {
   dispose(): void
 }
 
-// Every upright or horizontal poster occupies one slot. The orrery uses
-// two, one for its plaque, the other for the projected image. Store the
-// anchor only. The light shader locates the glass on the physical cabinet.
-function displays(root: TransformNode) {
-  const mesh = new Mesh('City • neighbourhood displays', root.getScene())
-  const corners = limit * 8
+// The globe shader needs derivatives over a full fragment quad. Keep the
+// sculpted lights separate so ordinary plates never evaluate their ray math.
+function displays(root: TransformNode, kinetic = false) {
+  const mesh = new Mesh(kinetic ? 'City • kinetic displays' : 'City • neighbourhood displays', root.getScene())
+  const corners = limit * 4
   const pos = new Float32Array(corners * 3),
     axis = new Float32Array(corners * 3)
   const spec = new Float32Array(corners * 4),
@@ -72,16 +71,12 @@ function displays(root: TransformNode) {
     }
     for (const r of visible) {
       previous.push(r.id)
-      if (r.kind === 'orrery') {
-        plate(r, 2)
-        plate(r, 3)
-      } else plate(r, r.kind === 'totem' ? 0 : 1)
+      plate(r, kinetic ? 3 : r.kind === 'orrery' ? 2 : r.kind === 'totem' ? 0 : 1)
     }
-    // Inactive quads collapse to a point.
-    spec.fill(0, n * 4)
     mesh.updateVerticesData('position', pos)
     mesh.updateVerticesData('axis', axis)
     mesh.updateVerticesData('spec', spec)
+    mesh.subMeshes[0].indexCount = visible.length * 6
   }
   return { mesh, refresh }
 }
@@ -103,6 +98,10 @@ export function* beacons(
   material.setTexture('ink', atlas)
   const plates = displays(root)
   plates.mesh.material = material
+  const sculpture = optics(scene, 'City • luminous orreries', lightsVertex, orreryFragment)
+  const globes = displays(root, true)
+  globes.mesh.material = sculpture
+  const kinetic: Installation[] = []
   const pipeline = pipelineOf(scene)
   const air = new Vector4()
   // A rolling cache holds only wards in the current vicinity. Walking
@@ -136,7 +135,7 @@ export function* beacons(
     draw() {
       for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id)
       if (queue.length > limit) queue.sort((a, b) => a.d2 - b.d2)
-      visible.length = 0
+      visible.length = kinetic.length = 0
       for (const { r, d2 } of queue) {
         const amber = r.campaign === 3 || r.campaign === 4
         const frame = streets.part('display ' + r.kind + (amber ? ' copper' : ' enamel'), (g) =>
@@ -145,9 +144,11 @@ export function* beacons(
         if (!streets.request(frame, Math.sqrt(d2))) continue
         streets.stand(frame, r.x, r.y, r.z, r.c, r.s, r.size, r.size, r.size)
         visible.push(r)
+        if (r.kind === 'orrery') kinetic.push(r)
         if (visible.length === limit) break
       }
       plates.refresh(visible)
+      globes.refresh(kinetic)
     },
     update(time, eye, sun) {
       if (!plates.mesh.isVisible) return
@@ -160,10 +161,13 @@ export function* beacons(
       }
       air.set(time, night, extinction, 0.82 + 0.54 * night + 0.084 * (pipeline?.frame.kindled ?? 1))
       material.setVector3('eye', eye).setVector4('air', air)
+      if (globes.mesh.isVisible) sculpture.setVector3('eye', eye).setVector4('air', air)
     },
     dispose() {
       plates.mesh.dispose(false, false)
       material.dispose()
+      globes.mesh.dispose(false, false)
+      sculpture.dispose()
       atlas.dispose()
       cache.clear()
     },

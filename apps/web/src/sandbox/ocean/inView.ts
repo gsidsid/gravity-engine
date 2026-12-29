@@ -10,10 +10,10 @@ export function seaReach(m: ArrayLike<number>, height: number) {
   if (!(height > 150 && height < 1800 && m[11])) return Infinity
   let slope = 0
   for (let v = -1; v <= 1; v += 2) for (let u = -1; u <= 1; u += 2) {
-    const x = 1.03 * (u * m[0] + v * m[4]) - m[8] + m[12]
-    const y = 1.03 * (u * m[1] + v * m[5]) - m[9] + m[13]
-    const z = 1.03 * (u * m[2] + v * m[6]) - m[10] + m[14]
-    const w = 1.03 * (u * m[3] + v * m[7]) - m[11] + m[15]
+    const x = 1.03 * (u * m[0] + v * m[4]) + m[12]
+    const y = 1.03 * (u * m[1] + v * m[5]) + m[13]
+    const z = 1.03 * (u * m[2] + v * m[6]) + m[14]
+    const w = 1.03 * (u * m[3] + v * m[7]) + m[15]
     if (!(y < 0 && w > 0)) return Infinity
     slope = Math.max(slope, Math.hypot(x, z) / -y)
   }

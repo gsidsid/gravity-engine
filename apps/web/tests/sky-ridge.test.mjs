@@ -45,12 +45,12 @@ test('A pilot at 535 m/s retains distant land through a cabin exit and return', 
     const level = 1 + .42 * Math.sin(Math.PI * i / 192)
     const seat = 1 - smooth(1.04, 1.38, level)
     const near = seat ? pilotDepth(seat, 0) : .12
-    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far)
+    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far, true)
     for (const distance of [8, 2400, 16000, 29000, 31000, 35000, 40000, 44000]) {
       // Keep the cabin and near control fixed, fly toward the ridges.
       const w = f(distance < 10000 ? distance : distance - i * 535 / 60)
       const z = f(f(-w * m[10]) + m[14])
-      const depth = f(.5 + .5 * f(z / w))
+      const depth = f(z / w) // WebGPU clip depth is already zero to one.
       assert.ok(depth < 1)
       if (depth >= old) crossings[+(i > 96)]++
       assert.ok(depth < trace && depth < resolve)
@@ -75,10 +75,10 @@ test('The emitter and the resolve agree across the range where adjacent slopes s
   let coarse = 0, marked = 0
   for (const near of [.035, .12, .28]) {
     const far = 52000
-    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far)
+    const { m } = Matrix.PerspectiveFovRH(1.08, 16 / 9, near, far, true)
     for (let i = 0; i < 600; i++) {
       const distance = f(40000 - i * 535 / 60)
-      const z = f(.5 + .5 * f(f(f(-distance * m[10]) + m[14]) / distance))
+      const z = f(f(f(-distance * m[10]) + m[14]) / distance)
       const raw = f(near / f(1 - z + z * f(near / far)))
       if (Math.abs(raw / distance - 1) > .018) coarse++
       if (z <= f(+cutoff)) continue

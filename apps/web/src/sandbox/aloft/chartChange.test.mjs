@@ -91,6 +91,9 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     assert.equal(effect.chartMix, share)
     assert.equal(ray.priorRelief, effect.priorRelief)
     assert.equal(ray.baseRelief, effect.baseRelief)
+    // No corner of the rolling detail window can contribute at this pitch.
+    assert.equal(ray.tileRelief.getSize().width, 1)
+    assert.equal(effect.tileColour.getSize().width, 1)
     assert.equal(effect.priorColour.getSize().width, prior)
     assert.equal(effect.priorRelief.getSize().width, prior)
     assert.equal(effect.baseColour.getSize().width, width)

@@ -10,12 +10,16 @@ const stoneOf = `${curve}${detailGLSL}
 #ifdef DRAWN_GROUND
 ${footing}
 #endif
-attribute vec3 position,normal;
-attribute float stone,chart;
+attribute vec4 position,normal;
+float stone,sideCode;
+vec3 pointInStone,stoneNormal;
+vec3 signedLanes(vec3 bits,float signBit){
+  return max((bits-step(vec3(signBit),bits)*(2.*signBit))/(signBit-1.),vec3(-1.));
+}
 uniform float twoForms;
 flat varying vec2 stoneShare;
 uniform highp sampler2D stones;
-uniform vec3 origin;
+uniform vec4 origin; // tile origin, first stone row on the shared page
 uniform vec4 aperture;
 uniform float smallest;
 uniform vec2 entering;
@@ -23,7 +27,11 @@ vec3 turned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 struct Stone{vec4 box,turn,name,rest,air;vec3 sides,up,foot,sunk;float size;};
 Stone read(){
   Stone s;
-  int k=int(stone+.5);
+  vec4 xyzRow=round(position*65535.),xyzSide=round(normal*255.);
+  pointInStone=signedLanes(xyzRow.xyz,32768.);
+  stoneNormal=signedLanes(xyzSide.xyz,128.);
+  stone=origin.w+xyzRow.w;sideCode=xyzSide.w;
+  int k=int(stone);
   s.box=texelFetch(stones,ivec2(0,k),0);
   s.turn=texelFetch(stones,ivec2(1,k),0);
   s.name=texelFetch(stones,ivec2(2,k),0);
@@ -44,7 +52,7 @@ Stone read(){
   }
 #endif
   s.box.y-=down;
-  s.foot=origin+vec3(s.box.x,s.rest.z-down,s.box.z);
+  s.foot=origin.xyz+vec3(s.box.x,s.rest.z-down,s.box.z);
   // Far from the ship the ground is drawn lower, bent with the planet. A stone
   // goes down with the ground at its foot. Its texture and light stay in place.
   s.sunk=vec3(0.,fall((world*vec4(s.foot,1.)).xyz),0.);
@@ -54,7 +62,7 @@ Stone read(){
   if(smallest>detailGrain*${fading.to.toFixed(1)}*1.001)
     show=min(show,smoothstep(smallest,1.4*smallest,s.name.w/max(far,.01)));
   float full=twoForms>.5?holds(s.name.w,far,${forms.stone.forms[0].until.toFixed(1)}):1.;
-  stoneShare=chart>127.?vec2(full,show):vec2(0.,min(full,show));
+  stoneShare=sideCode>127.?vec2(full,show):vec2(0.,min(full,show));
   // Keep inherited stones still while late arrivals emerge at their feet.
   s.size=stoneShare.y>stoneShare.x?max(step(entering.x,s.name.w),smoothstep(0.,1.,entering.y)):0.;
   return s;
@@ -71,7 +79,6 @@ void retainStone(){
 export const rubbleShader = {
   vertexSource: `${lighting}${stoneOf}
 attribute vec4 paint;
-uniform highp sampler2D patches;
 uniform float faced;
 flat varying vec4 sheet,turnOf;
 flat varying vec3 sides;
@@ -85,18 +92,18 @@ varying vec4 rest;
 flat varying float lava,frozen;
 void main(){
   Stone s=read();
-  vec3 inside=position*s.sides,p=s.foot+(origin+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
-  facing=turned(s.turn,normal);
+  vec3 inside=pointInStone*s.sides,p=s.foot+(origin.xyz+s.box.xyz+turned(s.turn,inside)-s.foot)*s.size;
+  facing=turned(s.turn,stoneNormal);
   local=p;skin=paint;frozen=step(3.5,s.name.z);lava=step(2.5,s.name.z)-frozen;
   // The flat picture of the side that this triangle belongs to.
-  int axis=(int(chart+.5)&127)>>1,u=(axis+1)%3,v=(axis+2)%3;
+  int axis=(int(sideCode+.5)&127)>>1,u=(axis+1)%3,v=(axis+2)%3;
   vec3 a=vec3(0.),b=vec3(0.);a[u]=1.;b[v]=1.;
   along=turned(s.turn,a);across=turned(s.turn,b);
-  side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+chart*.381966)*7.;
+  side=vec2(inside[u],inside[v])+fract(s.name.xy*vec2(.7548777,.5698403)+sideCode*.381966)*7.;
   // The stone's own picture in the shared texture, if it has one.
-  if(chart>127.)side=p.xz+p.y*vec2(.49,-.37);
-  sheet=faced>.5&&chart<128.?texelFetch(patches,ivec2(0,int(stone+.5)),0):vec4(0.);
-  inBox=position;own=normal;turnOf=s.turn;sides=s.sides;face=chart;
+  if(sideCode>127.)side=p.xz+p.y*vec2(.49,-.37);
+  sheet=faced>.5&&sideCode<128.?texelFetch(stones,ivec2(6,int(stone)),0):vec4(0.);
+  inBox=pointInStone;own=stoneNormal;turnOf=s.turn;sides=s.sides;face=sideCode;
   // Height over the ground in widths, snow around, the width, water around.
   rest=vec4(dot(p-s.foot,s.up)/s.name.w,s.air.x,s.name.w,s.air.y);
   // No water wets a tower of ice. How level it stands takes that place.
@@ -152,7 +159,7 @@ void main(){
     relief=texture2D(grit,side*.21+.37).b;
     tone=skin.rgb*(.68+.64*relief);rough=skin.a;
   }else if(rock_has(sheet,int(face+.5))){
-    RockPatch r=rock_patch(rock_tone,rock_form,inBox,normalize(own),int(face+.5),sides,sheet);
+    RockPatch r=rock_patch(inBox,normalize(own),int(face+.5),sides,sheet);
     // The land is painted in display values, rock in linear ones.
     tone=.86*pow(max(r.tone,vec3(0.)),vec3(.75));
     rough=r.rough;hollow=r.pit;relief=clamp(.5+12.*r.height,0.,1.);
@@ -260,8 +267,8 @@ export const shadeShader = {
 varying float depth;
 void main(){
   Stone s=read();
-  vec3 p=s.foot+(origin+s.box.xyz+turned(s.turn,position*s.sides)-s.foot)*s.size;
-  vec3 n=turned(s.turn,normal);
+  vec3 p=s.foot+(origin.xyz+s.box.xyz+turned(s.turn,pointInStone*s.sides)-s.foot)*s.size;
+  vec3 n=turned(s.turn,stoneNormal);
   float low=dot(sun,s.up),h=dot(p-s.foot,s.up);
   p+=s.up*(.012+.02*s.name.w)-sun*(max(h,0.)/max(low,.08));
   illuminate(p,s.air.zw);

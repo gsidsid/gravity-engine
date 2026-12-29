@@ -1,0 +1,725 @@
+// node tests/webgpu-light.test.mjs --gpu [--resolve] [--materials] [--bench]
+// node tests/webgpu-light.test.mjs --dist /path/to/production/build
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { withGPU } from './gpu-fixture.mjs'
+
+if (process.argv.includes('--dist'))
+  test('the production build contains compute lighting and strips comparison shaders', () => {
+    const assets = join(process.argv[process.argv.indexOf('--dist') + 1], 'assets')
+    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'Surface recipes'])
+    const controls = [
+      'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
+      'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
+      'uniform float layer,size,seed,range;', 'atomicAdd(&errors[8]',
+    ]
+    const leaked = []
+    for (const file of readdirSync(assets, { recursive: true })) {
+      if (!file.endsWith('.js')) continue
+      const source = readFileSync(join(assets, file), 'utf8')
+      for (const marker of present) if (source.includes(marker)) present.delete(marker)
+      for (const marker of controls) if (source.includes(marker)) leaked.push(file + ' contains ' + marker)
+    }
+    assert.deepEqual(leaked, [], 'comparison shaders included in release')
+    assert.deepEqual([...present], [], 'expected compute shaders missing from production assets')
+  })
+
+if (process.argv.includes('--gpu'))
+  test('GPU table updates preserve every float across district, lamp and dust changes', async t => {
+    const report = await withGPU(async () => {
+      const { engine, scene, read, Matrix, Vector3, RawTexture, Constants } = window.fixture
+      const { Web } = await import('/src/sandbox/light/web.ts')
+      const { Haze } = await import('/src/sandbox/light/haze.ts')
+      const { Plots } = await import('/src/sandbox/particles/plots.ts')
+      const web = new Web(scene)
+      const original = engine.updateTextureData
+      const uploads = []
+      engine.updateTextureData = function (texture, data, ...args) {
+        uploads.push(data.byteLength)
+        return original.call(this, texture, data, ...args)
+      }
+      async function verify(texture, source) {
+        const actual = await read(texture)
+        if (actual.length !== source.length) throw Error('Wrong table size')
+        const at = actual.findIndex((x, i) => !Object.is(x, source[i]))
+        if (at !== -1) throw Error(texture.name + '[' + at + '] = ' + actual[at] + ', expected ' + source[at])
+        return uploads.splice(0)
+      }
+      const shape = n => ({
+        getVerticesData: () => [0, 0, 0, 12, 0, 0, 0, 0, 18],
+        getIndices: () => Uint32Array.from({ length: n * 3 }, (_, i) => i % 3),
+        onDisposeObservable: scene.onDisposeObservable,
+      })
+      const matte = (_, __, paint) => { paint.r = paint.g = paint.b = .6 }
+      web.fix(shape(26000), Matrix.Identity().m, matte)
+      web.update(Infinity)
+      const capacity = web.data.byteLength
+      const geometry = await verify(web.texture, web.data)
+      web.fix(shape(24), Matrix.Translation(2, 1, 0).m, matte)
+      web.update(Infinity)
+      const district = await verify(web.texture, web.data)
+
+      const haze = new Haze(scene, engine, web)
+      await Promise.all(Object.values(haze.effects).map(f => f.effect.whenCompiledAsync()))
+      const site = { uniqueId: 17, isEnabled: () => true, computeWorldMatrix: () => Matrix.Identity() }
+      const moving = { root: site, data: Float32Array.from({ length: 257 * 12 }, (_, i) => i + .25), count: 1 }
+      haze.local.add(moving)
+      for (let i = 0; i < 20 && !haze.active; i++) haze.prepare(site, Vector3.Zero())
+      if (haze.live.count !== 1) throw Error('Missing lamp')
+      const lamp = await verify(haze.live.texture, haze.live.data)
+      moving.count = 257
+      haze.prepare(site, Vector3.Zero())
+      const lamps = await verify(haze.live.texture, haze.live.data)
+      haze.dispose()
+      web.dispose()
+
+      const field = new Plots(80 * 80)
+      const map = new RawTexture(null, 80, 80, Constants.TEXTUREFORMAT_RGBA,
+        scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+      for (let k = 0; k < 6400; k++) field.set(k, k, .1, 2, 3)
+      field.flush(map)
+      const initial = await verify(map, field.data)
+      for (let k = 400; k < 800; k++) field.set(k, k, .1 + 1e-12, 2, 3)
+      field.flush(map)
+      const stable = await verify(map, field.data)
+      for (let k = 400; k < 800; k++) field.set(k, k, .11, 2, 3)
+      field.flush(map)
+      const rows = await verify(map, field.data)
+      field.set(610, -1, .2, 4, 5)
+      field.flush(map)
+      const cell = await verify(map, field.data)
+      field.set(6399, -2, .5, 6, 7)
+      field.set(0, -3, .6, 7, 8)
+      field.flush(map)
+      await verify(map, field.data)
+      map.dispose()
+      engine.updateTextureData = original
+      return { capacity, geometry, district, lamp, lamps, initial, stable, rows, cell }
+    })
+    t.diagnostic(JSON.stringify(report))
+    assert.equal(report.geometry.length, 1)
+    assert.ok(report.geometry[0] < .9 * report.capacity)
+    assert.equal(report.district.length, 1)
+    assert.ok(report.district[0] < .1 * report.capacity)
+    assert.deepEqual(report.lamp, [12 * 4])
+    assert.deepEqual(report.lamps, [2 * 256 * 12 * 4])
+    assert.deepEqual(report.initial, [80 * 80 * 16])
+    assert.deepEqual(report.stable, [])
+    assert.deepEqual(report.rows, [5 * 80 * 16])
+    assert.deepEqual(report.cell, [16])
+  })
+
+if (process.argv.includes('--gpu'))
+  test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
+    const report = await withGPU(async ({ bench, materials, resolve }) => {
+      const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture
+      const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
+      const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
+      const { Bloom } = await import('/src/sandbox/light/bloom.ts')
+      const { smoothShader, shrinkShader, growShader, meterShader } = await import('/src/sandbox/light/passes.ts')
+      const wavelet = new Wavelet(engine), check = new WaveletCheck(engine)
+      const quad = new EffectRenderer(engine)
+      const reference = new EffectWrapper({
+        name: 'WebGPU light control', engine,
+        fragmentShader: smoothShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        uniformNames: ['observer', 'lens', 'clip', 'full', 'pathCorner', 'stride', 'level'],
+        samplerNames: ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
+      })
+      await reference.effect.whenCompiledAsync()
+      const reports = [], glare = [], times = []
+      const bindings = {}
+
+      // Observe actual WebGPU commands for one untimed invocation. Restore
+      // every method before measuring or recording any additional work.
+      function commands(run) {
+        const counters = {}, undo = []
+        try {
+          for (const [type, names] of [
+            [GPUDevice, ['createBindGroup']],
+            [GPUCommandEncoder, ['beginComputePass', 'beginRenderPass', 'copyTextureToTexture',
+              'copyTextureToBuffer', 'copyBufferToTexture', 'copyBufferToBuffer']],
+            [GPUComputePassEncoder, ['dispatchWorkgroups']],
+            [GPURenderPassEncoder, ['draw', 'drawIndexed']],
+            [GPUQueue, ['writeTexture', 'writeBuffer', 'submit']],
+          ]) for (const name of names) {
+            const original = type.prototype[name]
+            type.prototype[name] = function (...args) {
+              counters[name] = (counters[name] ?? 0) + 1
+              if (name === 'createBindGroup' && args[0].label?.startsWith('Light • '))
+                counters.groups = (counters.groups ?? 0) + 1
+              if (name === 'writeBuffer' && ['Light • filter camera', 'Light • glare parameters'].includes(args[0].label))
+                counters.uniformBytes = (counters.uniformBytes ?? 0) + (args[4] ?? args[2].byteLength)
+              return original.apply(this, args)
+            }
+            undo.push(() => { type.prototype[name] = original })
+          }
+          engine.beginFrame()
+          run()
+          engine.endFrame()
+        } finally {
+          for (const reset of undo) reset()
+        }
+        return counters
+      }
+
+      async function measure(name, compute, raster, count = 64) {
+        // One submission for a batch of full chains, with an idle queue on
+        // either side. This removes per-frame presentation and short frame
+        // quantization. Wall and CPU encoding time overlap and do not add.
+        const pairs = []
+        const batch = async fn => {
+          await device.queue.onSubmittedWorkDone()
+          engine.beginFrame()
+          const start = performance.now()
+          for (let i = 0; i < count; ++i) fn()
+          const encoded = performance.now()
+          engine.endFrame()
+          await device.queue.onSubmittedWorkDone()
+          return { total: (performance.now() - start) / count, encode: (encoded - start) / count }
+        }
+        // Warm the slot ring, cached bind groups and per-draw uniforms.
+        await batch(compute)
+        await batch(raster)
+        const recorded = { compute: commands(compute), raster: commands(raster) }
+        for (let i = 0; i < 10; i++) {
+          if (i % 2) pairs.push({ compute: await batch(compute), raster: await batch(raster) })
+          else pairs.push({ raster: await batch(raster), compute: await batch(compute) })
+        }
+        const median = list => {
+          const sorted = list.toSorted((a, b) => a - b)
+          return (sorted[4] + sorted[5]) / 2
+        }
+        const summary = key => {
+          const ms = pairs.map(pair => pair[key].total), middle = median(ms)
+          return { ms: middle, mad: median(ms.map(x => Math.abs(x - middle))),
+            encodeMs: median(pairs.map(pair => pair[key].encode)) }
+        }
+        times.push({ name, count, recorded, compute: summary('compute'), raster: summary('raster'),
+          wins: pairs.filter(p => p.compute.total < p.raster.total).length,
+          ratio: median(pairs.map(p => p.raster.total / p.compute.total)), pairs })
+      }
+      async function study(width, height, corners, timing) {
+        const n = width * height
+        // Include partial workgroups and borders, sky, moving ship, grazing
+        // terrain, depth breaks, bright reflections and smooth-vs-rough seams.
+        const mrt = (count, storage) => engine.createMultipleRenderTarget({ width, height }, {
+          textureCount: count,
+          types: Array(count).fill(Constants.TEXTURETYPE_HALF_FLOAT),
+          formats: Array(count).fill(Constants.TEXTUREFORMAT_RGBA),
+          samplingModes: Array(count).fill(Constants.TEXTURE_NEAREST_SAMPLINGMODE),
+          creationFlags: storage ? Array(count).fill(Constants.TEXTURE_CREATIONFLAG_STORAGE) : undefined,
+          generateDepthBuffer: false, generateMipMaps: false,
+        }, true)
+        const history = mrt(3, false), work = [mrt(2, true), mrt(2, true)], control = [mrt(2, false), mrt(2, false)]
+        const surface = new Uint8Array(n * 16)
+        const maps = history.textures.map(() => new DataView(new ArrayBuffer(n * 8)))
+        const fill = (plane, i, a, b, c, d) => {
+          const view = maps[plane], off = i * 8
+          view.setFloat16(off, a, true)
+          view.setFloat16(off + 2, b, true)
+          view.setFloat16(off + 4, c, true)
+          view.setFloat16(off + 6, d, true)
+        }
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const i = y * width + x
+          const signed = x < width / 3 ? -1 : 1
+          const depth = (x + y) % 13 === 12 ? 0 : signed * (25 + .03 * y + (x > width * .7 ? 1200 : 0))
+          fill(0, i, .1 + (i % 17) * .06, .13 + (i % 19) * .22, .072, 1 + i % 42)
+          fill(1, i, .2 + (x % 2) * .3, .7, .1 + (i % 23) * .36, 2 + i % 87)
+          fill(2, i, .07 * Math.sin(x / 8), .1 * Math.cos(y / 7), depth, (i % 11) / 10)
+          for (let k = 0; k < 4; k++)
+            surface[4 * ((y * 2 + (k >> 1)) * width * 2 + x * 2 + (k & 1)) + 3] = (x * 13 + y + 41 * k) & 255
+        }
+        for (let i = 0; i < 3; i++) {
+          device.queue.writeTexture({ texture: history.textures[i]._hardwareTexture.underlyingResource },
+            maps[i], { bytesPerRow: 8 * width }, [width, height])
+        }
+        const base = engine.createRawTexture(surface, width * 2, height * 2, Constants.TEXTUREFORMAT_RGBA,
+          false, false, 1, null, Constants.TEXTURETYPE_UNSIGNED_BYTE)
+        let lens, view, cornerX, cornerY
+        function raster() {
+          const e = reference.effect
+          let input = history
+          for (let level = 0; level < 4; level++) {
+            const output = control[level & 1]
+            engine.bindFramebuffer(output)
+            quad.setViewport()
+            quad.applyEffectWrapper(reference)
+            engine.setDepthWrite(false)
+            e._bindTexture('bounceMap', input.textures[0])
+            e._bindTexture('mirrorMap', input.textures[1])
+            e._bindTexture('guideMap', history.textures[2])
+            e._bindTexture('countMap', history.textures[0])
+            e._bindTexture('surfaceBase', base)
+            e.setFloat2('pathCorner', cornerX, cornerY)
+            e.setFloat2('full', width * 2, height * 2)
+            e.setFloat2('clip', .12, 90000)
+            e.setFloat4('lens', ...lens)
+            e.setMatrix('observer', view)
+            e.setFloat('stride', 1 << level)
+            e.setFloat('level', level)
+            quad.draw()
+            input = output
+          }
+          engine.unBindFramebuffer(input)
+          return input
+        }
+        const compute = () => wavelet.run(history, base, work, view, lens, cornerX, cornerY)
+        for (const phase of corners) {
+          lens = [.23 + .25 * phase, .18 + .14 * phase, .005, -.003]
+          view = Matrix.RotationYawPitchRoll(.4, .13 * phase, .11)
+          cornerX = phase & 1
+          cornerY = phase >> 1
+          if (width === 145 && !phase) {
+            bindings.wavelet = commands(compute)
+            bindings.reused = commands(compute)
+          }
+          engine.beginFrame()
+          const ref = raster(), out = compute()
+          check.run(out, ref)
+          engine.endFrame()
+          let active = 0, changed = 0, invalid = 0, max = 0, sum = 0, skyMismatch = 0
+          for (let k = 0; k < 2; k++) {
+            const expected = await read(ref.textures[k]), actual = await read(out.textures[k])
+            for (let i = 0; i < expected.length; i++) {
+              const a = expected[i], b = actual[i]
+              if (!Number.isFinite(a) || !Number.isFinite(b)) { invalid++; continue }
+              const error = Math.abs(a - b) / Math.max(1, Math.abs(a))
+              max = Math.max(max, error)
+              sum += error * error
+              if (a !== 0) active++
+              if ((i & 3) < 3 && Math.abs(b - maps[k].getFloat16(i * 2, true)) > .01) changed++
+              if (maps[2].getFloat16((i >> 2) * 8 + 4, true) === 0 && b !== a) skyMismatch++
+            }
+          }
+          reports.push({ width, height, phase, active, changed, invalid, skyMismatch, max, rms: Math.sqrt(sum / (n * 8)) })
+        }
+        if (timing) await measure('640x360 wavelet', compute, raster)
+        for (const target of [history, base, ...work, ...control]) target.dispose()
+      }
+      await study(1, 1, [0], false)
+      await study(17, 11, [1, 2], false)
+      await study(145, 83, [0, 1, 2, 3], false)
+      if (bench) await study(640, 360, [0], true)
+      const last = JSON.parse(engine.getRenderingCanvas().dataset.lightCheck ?? 'null')
+      for (const resource of [reference, wavelet, check]) resource.dispose()
+      const bloom = new Bloom(engine)
+      const make = (fragmentShader, uniformNames, samplerNames) => new EffectWrapper({
+        engine, uniformNames, samplerNames, fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+      })
+      const shrink = make(shrinkShader, ['pitch', 'first'], ['source', 'lamps'])
+      const grow = make(growShader, ['pitch', 'spread'], ['source', 'below'])
+      const meter = make(meterShader, ['open'], ['glare'])
+      await Promise.all([shrink, grow, meter].map(f => f.effect.whenCompiledAsync()))
+      async function studyBloom(width, height, lamps, open, timing = false) {
+        const single = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
+          type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
+          samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE, generateDepthBuffer: false, generateMipMaps: false,
+          creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
+        })
+        const image = single(width, height), core = single(Math.ceil(width * .64), Math.ceil(height * .64))
+        for (const input of [image, core]) {
+          const data = new DataView(new ArrayBuffer(input.width * input.height * 8))
+          for (let i = 0; i < data.byteLength / 8; i++) {
+            const v = input === image ? (i % 167 === 31 ? 4 : .065 + (i % 31) * .008) : (i % 107 === 0 ? 24 : 0)
+            data.setFloat16(i * 8, v, true)
+            data.setFloat16(i * 8 + 2, v * .45, true)
+            data.setFloat16(i * 8 + 4, v * .2, true)
+            data.setFloat16(i * 8 + 6, 1, true)
+          }
+          device.queue.writeTexture({ texture: input.texture._hardwareTexture.underlyingResource },
+            data, { bytesPerRow: input.width * 8 }, [input.width, input.height])
+        }
+        const pyramid = storage => {
+          const glow = [], wide = []
+          let w = width, h = height
+          for (let i = 0; i < 6; i++) {
+            w = Math.max(2, w >> 1)
+            h = Math.max(2, h >> 1)
+            glow.push(single(w, h, storage))
+            if (i < 5) wide.push(single(w, h, storage))
+          }
+          return { glow, wide, core, meter: single(1, 1, storage) }
+        }
+        const actual = pyramid(true), ref = pyramid(false)
+        const draw = (wrapper, out, bind) => {
+          engine.bindFramebuffer(out)
+          quad.setViewport()
+          quad.applyEffectWrapper(wrapper)
+          engine.setDepthWrite(false)
+          bind(wrapper.effect)
+          quad.draw()
+        }
+        function raster() {
+          let input = image
+          for (let i = 0; i < ref.glow.length; i++) {
+            draw(shrink, ref.glow[i], e => {
+              e._bindTexture('source', input.texture)
+              e._bindTexture('lamps', !i && lamps ? core.texture : engine.emptyTexture)
+              e.setFloat2('pitch', 1 / input.width, 1 / input.height)
+              e.setFloat('first', i ? 0 : lamps ? 2 : 1)
+            })
+            input = ref.glow[i]
+          }
+          for (let i = ref.wide.length - 1; i >= 0; i--) {
+            draw(grow, ref.wide[i], e => {
+              e._bindTexture('source', ref.glow[i].texture)
+              e._bindTexture('below', input.texture)
+              e.setFloat2('pitch', 1 / input.width, 1 / input.height)
+              e.setFloat('spread', .62)
+            })
+            input = ref.wide[i]
+          }
+          draw(meter, ref.meter, e => {
+            e._bindTexture('glare', ref.glow.at(-1).texture)
+            e.setFloat('open', open)
+          })
+          engine.unBindFramebuffer(ref.meter)
+        }
+        const compute = () => bloom.run(image, actual, lamps, open, { stage: '', times: 0 })
+        if (width === 137) {
+          bindings.bloom = commands(compute)
+          bindings.stable = commands(compute)
+          bindings.exposure = commands(() => bloom.run(image, actual, lamps, 0, { stage: '', times: 0 }))
+          const blank = single(width, height)
+          bindings.flip = commands(() => bloom.run(blank, actual, false, 0, { stage: '', times: 0 }))
+          const dark = await read(actual.wide[0].texture)
+          if (!dark.every((value, i) => value === Number((i & 3) === 3))) throw Error('Stale bloom input or lamp state')
+          if ((await read(actual.meter.texture))[0] !== 1) throw Error('Stale auto-exposure')
+          bindings.resized = commands(() => bloom.run(image, { ...actual, core: blank }, lamps, open, { stage: '', times: 0 }))
+          await device.queue.onSubmittedWorkDone()
+          blank.dispose()
+        }
+        engine.beginFrame()
+        raster()
+        compute()
+        engine.endFrame()
+        const levels = p => [...p.glow, ...p.wide, p.meter]
+        const cpu = levels(ref), gpu = levels(actual)
+        let active = 0, invalid = 0, max = 0, sum = 0, pixels = 0, gain = 0
+        for (let k = 0; k < cpu.length; k++) {
+          const a = await read(cpu[k].texture), b = await read(gpu[k].texture)
+          if (k === cpu.length - 1) gain = b[0]
+          for (let i = 0; i < a.length; i++) {
+            if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) { invalid++; continue }
+            if ((i & 3) === 3) {
+              pixels++
+              if (a[i] !== 1 || b[i] !== 1) invalid++
+            } else if ((i & 3) === 0 && a[i] > 0) active++
+            const error = Math.abs(a[i] - b[i]) / Math.max(1, Math.abs(a[i]))
+            sum += error * error
+            max = Math.max(max, error)
+          }
+        }
+        glare.push({ width, height, lamps, open, gain, pixels, active, invalid, max, rms: Math.sqrt(sum / (pixels * 4)) })
+        if (timing) await measure('1280x720 bloom', compute, raster)
+        for (const rt of [image, core, ...cpu, ...gpu]) rt.dispose()
+      }
+      await studyBloom(2, 2, false, 0)
+      await studyBloom(70, 38, true, .3)
+      await studyBloom(137, 81, true, .75)
+      await studyBloom(256, 128, false, 1)
+      if (bench) await studyBloom(1280, 720, true, 1, true)
+      for (const resource of [shrink, grow, meter, bloom]) resource.dispose()
+      const temporal = []
+      if (resolve) {
+        const { scene, RawTexture, Vector4 } = window.fixture
+        const { Temporal } = await import('/src/sandbox/light/temporal.ts')
+        const { resolveShader } = await import('/src/sandbox/light/passes.ts')
+        const { bodyLimit } = await import('/src/sandbox/light/motion.ts')
+        const program = new Temporal(engine)
+        const check = new WaveletCheck(engine, true)
+        const control = make(resolveShader, [
+          'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving',
+          'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
+        ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'])
+        await Promise.all([control.effect.whenCompiledAsync(), program.prepared])
+        async function studyResolve(w, h, width, height, timing) {
+          const texture = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
+            type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
+            creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
+            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE, generateMipMaps: false, generateDepthBuffer: false,
+          })
+          const lit = texture(w, h), previous = texture(width, height)
+          const output = texture(width, height, true), ref = texture(width, height)
+          const plane = new Float32Array(w * h), labels = new Uint8Array(w * h * 4)
+          const near = .2, far = 1e5
+          // The leading ship, a passing vehicle and a restless object carry
+          // separate motion codes. Then foliage, banks, water and open sky.
+          function fill(t, old) {
+            const { width: xN, height: yN } = t, pixels = new DataView(new ArrayBuffer(xN * yN * 8))
+            for (let y = 0; y < yN; y++) for (let x = 0; x < xN; x++) {
+              const i = x + y * xN
+              const group = Math.floor(x / xN * 7)
+              const kind = [9, 17, 249, 3, 1, 5, 0][group]
+              const d = [4, 36, 16, 51, 977, 1800, 0][group] * (1 + .2 * y / yN)
+              if (!old) {
+                plane[i] = kind ? (1 - near / d) / (1 - near / far) : 1
+                labels[4 * i + 3] = kind
+              }
+              const phase = x + y * 11 + Number(old)
+              pixels.setFloat16(8 * i, .04 + .014 * (phase % 13), true)
+              pixels.setFloat16(8 * i + 2, .31 + .015 * (phase % 7), true)
+              pixels.setFloat16(8 * i + 4, phase % 57 === 0 ? 5 : .09 + .012 * (phase % 9), true)
+              pixels.setFloat16(8 * i + 6, old ? kind === 9 ? -d : d : kind === 3 ? .92 : 1, true)
+            }
+            if (xN > 8) pixels.setFloat16(8 * (xN * 2 + 6), NaN, true)
+            device.queue.writeTexture({ texture: t.texture._hardwareTexture.underlyingResource },
+              pixels, { bytesPerRow: xN * 8 }, [xN, yN])
+          }
+          fill(lit, false)
+          fill(previous, true)
+          const depth = engine.createRawTexture(plane, w, h, Constants.TEXTUREFORMAT_R,
+            false, false, 1, null, Constants.TEXTURETYPE_FLOAT)
+          const meta = engine.createRawTexture(labels, w, h, Constants.TEXTUREFORMAT_RGBA,
+            false, false, 1, null, Constants.TEXTURETYPE_UNSIGNED_BYTE)
+          const field = values => new RawTexture(new Float32Array(values), 1, 1, Constants.TEXTUREFORMAT_RGBA,
+            scene, false, false, 2, Constants.TEXTURETYPE_FLOAT)
+          const lens = [.7, .4, -.4/w, .6/h]
+          const projection = x => Matrix.FromArray([1/lens[0], 0, 0, 0, 0, 1/lens[1], 0, 0, x, 0, 0, -1, 0, 0, 0, 0])
+          const clouds = { light: field([.1, .2, .3, .3]), away: field([.65, .12, .25, 1]), toScreen: projection(.001) }
+          const transforms = new Float32Array(bodyLimit * 16)
+          transforms.set(projection(-.02).m)
+          const emission = texture(w, h)
+          const f = { lit, depth, meta, emission: emission.texture, previous, output, near, far, lens, jitter: [.2, -.3],
+            observer: Matrix.Identity(), siteBefore: projection(0), shipBefore: projection(.005), cabin: 2,
+            transforms, bodies: 1, age: 0, moving: false, gale: 12, planet: new Vector4(0, -6371280, 0, 280) }
+          function raster() {
+            engine.bindFramebuffer(ref)
+            quad.setViewport()
+            quad.applyEffectWrapper(control)
+            engine.setDepthWrite(false)
+            const e = control.effect
+            e.setMatrix('observer', f.observer)
+            e.setMatrix('siteBefore', f.siteBefore)
+            e.setMatrix('shipBefore', f.shipBefore)
+            e.setMatrices('bodyBefore', transforms)
+            e.setFloat('bodies', f.bodies)
+            e.setFloat4('lens', ...f.lens)
+            e.setFloat2('clip', near, far)
+            e.setFloat2('jitter', ...f.jitter)
+            e.setFloat2('target', width, height)
+            e.setFloat2('full', w, h)
+            e.setFloat('age', f.age)
+            e.setFloat('moving', Number(f.moving))
+            e.setFloat('gale', f.gale)
+            e.setFloat('shipDepth', f.cabin)
+            e.setFloat('cloudy', Number(!!f.clouds))
+            e.setVector4('planet', f.planet)
+            e.setMatrix('cloudView', clouds.toScreen)
+            e.setTexture('cloudLight', clouds.light)
+            e.setTexture('cloudAway', clouds.away)
+            e._bindTexture('lit', lit.texture)
+            e._bindTexture('past', previous.texture)
+            e._bindTexture('emission', emission.texture)
+            e._bindTexture('surfaceMeta', meta)
+            e._bindTexture('depthMap', depth)
+            quad.draw()
+            engine.unBindFramebuffer(ref)
+          }
+          const compute = () => program.run(f)
+          let first
+          for (const age of [0, 4, 21]) {
+            f.age = age
+            f.moving = age > 10
+            f.clouds = f.moving ? clouds : undefined
+            engine.beginFrame()
+            raster()
+            compute()
+            check.run(output, ref)
+            engine.endFrame()
+            const a = await read(ref.texture), b = await read(output.texture)
+            first ??= a
+            let active = 0, invalid = 0, changed = 0, max = 0, sum = 0, tags = 0, maxDepth = 0
+            for (let i = 0; i < a.length; i++) {
+              if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) { invalid++; continue }
+              const d = Math.abs(b[i] - a[i]) / Math.max(1, Math.abs(a[i]))
+              if ((i & 3) === 3) {
+                if (Math.sign(a[i]) !== Math.sign(b[i])) tags++
+                maxDepth = Math.max(maxDepth, d)
+              } else {
+                if (a[i]) active++
+                if (a[i] !== first[i]) changed++
+                max = Math.max(max, d)
+                sum += d * d
+              }
+            }
+            let oracle = 0
+            // Independently locate the closest valid source surface at
+            // exact pixel centres, including the ties on a 3:2 upsample.
+            if (age === 0) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const cx = Math.floor((x + .5) * w / width), cy = Math.floor((y + .5) * h / height)
+              let z = 1, front = 0
+              for (let v = Math.max(0, cy - 1); v <= Math.min(h - 1, cy + 1); v++)
+                for (let u = Math.max(0, cx - 1); u <= Math.min(w - 1, cx + 1); u++) {
+                  if (v === 2 && u === 6) continue // nonfinite lit texel above
+                  const i = v * w + u
+                  if (plane[i] < z) { z = plane[i]; front = i }
+                }
+              const sign = labels[front * 4 + 3] === 9 ? -1 : 1
+              const expected = z === 1 ? 0 : sign * near / (1 - z + z * near / far)
+              const i = (y * width + x) * 4 + 3
+              // RGBA16F stores can round in either direction. Measure in
+              // units of the actual binary16 spacing for this depth.
+              const step = expected === 0 ? 2 ** -24 : 2 ** (Math.floor(Math.log2(Math.abs(expected))) - 10)
+              oracle = Math.max(oracle, Math.max(Math.abs(a[i] - expected), Math.abs(b[i] - expected)) / step)
+            }
+            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max, oracle,
+              rms: Math.sqrt(sum / (width * height * 3)) })
+          }
+          // Two cameras sharing a command buffer must not share the last
+          // camera's uniforms. Compare the first result after both writes.
+          const again = texture(width, height, true)
+          engine.beginFrame()
+          program.run({ ...f, output: again, age: 0, moving: false, clouds: undefined })
+          compute()
+          engine.endFrame()
+          const early = await read(again.texture)
+          const late = await read(output.texture)
+          const different = early.some((value, i) => Math.abs(value - late[i]) > .01)
+          if (!different || !early.every((value, i) => Math.abs(value - first[i]) < .001 * Math.max(1, Math.abs(first[i]))))
+            throw Error('The second camera changed the first temporal resolve')
+          again.dispose()
+          if (timing) await measure(w + 'x' + h + ' temporal to ' + width + 'x' + height, compute, raster)
+          for (const t of [lit, previous, output, ref, depth, meta, emission, clouds.light, clouds.away]) t.dispose()
+        }
+        await studyResolve(146, 84, 145, 83, false)
+        await studyResolve(88, 54, 145, 83, false)
+        if (bench) {
+          await studyResolve(1280, 720, 1280, 720, true)
+          await studyResolve(1280, 720, 1920, 1080, true)
+        }
+        for (const t of [check, program, control]) t.dispose()
+      }
+      quad.dispose()
+      const surfaces = []
+      if (materials) {
+        const { surfaceFixture, metresPerTile, grounds } = await import('/src/sandbox/light/substance.ts')
+        async function studyMaterials(ground, size, timing) {
+          const n = ground ? grounds.length : metresPerTile.length
+          const levels = Math.log2(size) + 1
+          const ref = surfaceFixture(window.fixture.scene, ground, size, false)
+          const actual = surfaceFixture(window.fixture.scene, ground, size, true)
+          const until = performance.now() + 30000
+          while (!ref.generator.ready() || !actual.generator.ready()) {
+            if (performance.now() > until) throw new Error('Material compiler timed out')
+            await new Promise(done => setTimeout(done, 10))
+          }
+          function bake(set, partial = false) {
+            // Exercise nonaligned strip boundaries, including the final row.
+            for (let i = 0; i < n; i++) {
+              if (partial) set.generator.draw(i, 0, 37, false)
+              const first = partial ? 37 : 0
+              set.generator.draw(i, first, size - first, i === n - 1)
+            }
+          }
+          engine.beginFrame()
+          bake(ref)
+          bake(actual, !timing)
+          engine.endFrame()
+          const layers = []
+          for (let map = 0; map < 2; map++) {
+            for (let z = 0; z < n; z++) {
+              let max = 0, sum = 0, bytes = 0, delta = 0, empty = 0, energy = 0, varying = false
+              for (let level = 0; level < levels; level++) {
+                const a = await read(ref.maps[map], { z, level })
+                const b = await read(actual.maps[map], { z, level })
+                let active = 0
+                for (let i = 0; i < a.length; i++) {
+                  if (a[i]) active++
+                  if (level === 0 && a[i] !== a[i & 3]) varying = true
+                  if (level === 0) energy += a[i] * (1 + (i & 3))
+                  const d = Math.abs(a[i] - b[i])
+                  max = Math.max(d, max)
+                  if (d) delta++
+                  sum += d * d
+                }
+                if (!active) empty++
+                bytes += a.length
+              }
+              layers.push({ map, z, varying, empty, energy, bytes, delta, max, rms: Math.sqrt(sum / bytes) })
+            }
+          }
+          surfaces.push({ ground, size, n, levels, layers })
+          if (timing) await measure('1024x1024 port layers', () => bake(actual), () => bake(ref), 1)
+          for (const set of [ref, actual]) {
+            set.generator.dispose()
+            set.maps.forEach(map => map.dispose())
+          }
+        }
+        await studyMaterials(0, 128, false)
+        await studyMaterials(17, 128, false)
+        if (bench) await studyMaterials(0, 1024, true)
+      }
+      return { reports, last, glare, surfaces, temporal, times, bindings }
+    }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials'),
+      resolve: process.argv.includes('--resolve') },
+    { timeout: 240000 })
+    t.diagnostic(JSON.stringify(report))
+    const { wavelet, reused, bloom, stable, exposure, flip, resized } = report.bindings
+    assert.equal(wavelet.groups, 3, 'both forward passes share one bind group')
+    assert.equal(reused.groups ?? 0, 0)
+    assert.equal(reused.uniformBytes, 96)
+    assert.equal(bloom.groups, 12)
+    assert.equal(stable.groups ?? 0, 0)
+    assert.equal(stable.uniformBytes ?? 0, 0)
+    assert.equal(exposure.uniformBytes, 16)
+    assert.equal(flip.groups, 1, 'history swap only changes the first binding')
+    assert.equal(resized.groups, 1, 'inner resolution only changes the first binding')
+    assert.ok(flip.uniformBytes <= 272 && resized.uniformBytes <= 272)
+    for (const item of report.reports) {
+      const { width, height, invalid, active, changed, max, rms, skyMismatch } = item
+      assert.equal(invalid, 0)
+      assert.equal(skyMismatch, 0)
+      assert.ok(active > width * height * 5, 'reference contains scene light')
+      if (width > 1) assert.ok(changed > width * height, 'the filter must alter noisy samples')
+      assert.ok(max < .01 && rms < .0005, JSON.stringify(item))
+    }
+    assert.ok(report.last?.comparisons > 0)
+    assert.equal(report.last.invalidFrames, 0)
+    assert.equal(report.last.tested, report.last.pixels)
+    assert.ok(report.last.active > 0)
+    assert.ok(report.last.worst < .01)
+    for (const item of report.glare) {
+      assert.equal(item.invalid, 0)
+      assert.equal(item.active, item.pixels)
+      assert.ok(item.max < .01 && item.rms < .0005, JSON.stringify(item))
+      assert.ok(item.gain >= 1 && item.gain <= 2.901)
+      if (!item.open) assert.equal(item.gain, 1)
+    }
+    assert.ok(report.glare.some(item => item.gain > 1.02), 'the meter must react to dark scenes')
+    for (const item of report.temporal) {
+      assert.equal(item.tags, 0)
+      assert.equal(item.invalid, 0)
+      assert.ok(item.oracle <= 1.001, JSON.stringify(item))
+      assert.ok(item.active > item.width * item.height * 2)
+      if (item.age) assert.ok(item.changed > item.width * item.height / 10, JSON.stringify(item))
+      assert.ok(item.maxDepth < .001 && item.max < .001 && item.rms < .0001, JSON.stringify(item))
+    }
+    for (const { n, layers } of report.surfaces) {
+      assert.equal(layers.length, n * 2)
+      assert.equal(new Set(layers.map(layer => layer.energy)).size, n * 2, 'different surfaces occupy different layers')
+      for (const layer of layers) {
+        assert.equal(layer.empty, 0, 'every mip in the reference was written')
+        assert.ok(layer.varying, 'the reference contains material detail')
+        assert.ok(layer.max <= 1 && layer.rms < .05, JSON.stringify(layer))
+      }
+    }
+    for (const { name, recorded } of report.times) {
+      if (name.includes('port layers')) {
+        assert.equal(recorded.compute.beginComputePass, 8)
+        assert.equal(recorded.compute.dispatchWorkgroups, 8 + 10)
+        assert.equal(recorded.raster.beginRenderPass, 8 + 8 * 10 * 2)
+      } else {
+        assert.equal(recorded.compute.beginComputePass, 1)
+        assert.equal(recorded.compute.dispatchWorkgroups, recorded.raster.drawIndexed)
+      }
+      for (const path of Object.values(recorded)) {
+        assert.equal(path.copyTextureToTexture ?? 0, 0)
+        assert.equal(path.copyTextureToBuffer ?? 0, 0)
+        assert.equal(path.copyBufferToTexture ?? 0, 0)
+      }
+    }
+  })

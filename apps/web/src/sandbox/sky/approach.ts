@@ -84,18 +84,11 @@ vec4 withIce(vec4 low,vec3 d,float shift,out float much){
 }
 `
 export const approach = `
-#ifndef WEBGL2
-uniform vec4 opticalColumn;
-uniform vec4 cloudDeck;
-uniform vec2 cloudOrigin;
-uniform vec3 groundHaze;
-#else
 // Clouds are drawn beforehand and found again by direction.
 uniform sampler2D cloudPicture;
 uniform mat4 cloudView;
 uniform float cloudDrawn;
 uniform float cloudReady;
-#endif
 
 // Single scattering in two exponential layers, with the light evaluated
 // higher up for molecular scattering than for the aerosol near the camera.
@@ -118,7 +111,6 @@ vec3 clearAir(float e,float cosine,vec3 tint){
 // The clouds of the low sky in one direction, and what passes them.
 vec4 lowClouds(vec3 d,float angle){
   vec4 bank=vec4(0.,0.,0.,1.);
-#ifdef WEBGL2
   vec4 there=cloudView*vec4(d,0.);
   vec2 seat=there.xy/max(1e-5,there.w);
   // The disc of the sun is far brighter than a cloud, so it wants the exact gap.
@@ -133,10 +125,6 @@ vec4 lowClouds(vec3 d,float angle){
     bank=withIce(bankAt(d,shift),d,shift,much);
     bank=mix(vec4(0.,0.,0.,1.),bank,cloudReady);
   }
-#else
-  float much;
-  bank=withIce(bank,d,.5,much);
-#endif
   return bank;
 }
 // Above the weather they stay with the ship, and give way to the clouds of the

@@ -53,7 +53,7 @@ export function districtFinish(scene: Scene, material: ShaderMaterial, plan: Dis
   // largest of all a second time, so until then it is an empty one with no share.
   // An engine that draws nothing, as in the tests, can't make one.
   const nothing =
-    scene.getEngine().version < 2
+    !scene.getEngine().getRenderingCanvas()
       ? undefined
       : new RawCubeTexture(
           scene,

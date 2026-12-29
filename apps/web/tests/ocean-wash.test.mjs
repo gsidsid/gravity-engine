@@ -1,15 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { seas } from '../src/sandbox/ocean/liquids.ts'
+import { frequency, seas } from '../src/sandbox/ocean/liquids.ts'
 import { cells, emitters, foamLife, particles, span, Wash } from '../src/sandbox/ocean/wash.ts'
-import {
-  bands,
-  ripples,
-  packBands,
-  packWaves,
-  rippleCurrent,
-  tileMetres,
-} from '../src/sandbox/ocean/waves.ts'
+import { packWaves, rippleCurrent } from '../src/sandbox/ocean/waves.ts'
+import { packPatches, patches } from '../src/sandbox/ocean/cascades.ts'
 
 const still = [0, 0, 0]
 const frame = (time, offset = [0, 0], wind = still) => ({ time, offset, wind })
@@ -175,7 +169,12 @@ test('The sea follows deep-water dispersion at long wavelengths without stretchi
     packWaves(packed, { time: 12.75, offset: [12.75 * c, 0], waves })
     close(packed[4 * i + 3], angle)
   }
-  assert.ok([...bands, ...ripples].every(([scale]) => scale >= 1))
+  // Each patch has its own physical frequency band and may not slow
+  // down the short-wave clock by stretching a lower frequency across it.
+  for (const { from, to } of patches) {
+    assert.ok(frequency(seas.ocean, from) >= Math.sqrt(9.81 * from))
+    assert.ok(frequency(seas.ocean, to) > frequency(seas.ocean, from))
+  }
 })
 
 test('A late gust cannot translate the texture by the whole flight age. Ripples follow chart displacement once.', () => {
@@ -189,37 +188,37 @@ test('A late gust cannot translate the texture by the whole flight age. Ripples 
   assert.deepEqual(flow(state), [200, 0, -6])
   const a = [],
     b = []
-  packBands(a, state)
-  packBands(b, { ...state, wind: [40, 0, 10], offset: [0.125, 0] })
-  for (let i = 0; i < bands.length; i++) {
+  packPatches(a, state.offset)
+  packPatches(b, [0.125, 0])
+  for (let i = 0; i < patches.length; i++) {
     const delta = b[4 * i] + b[4 * i + 2] - a[4 * i] - a[4 * i + 2]
-    close(delta, (0.125 * bands[i][0]) / tileMetres)
+    close(delta, 0.125 / patches[i].metres)
   }
 })
 
 test('Fine ripples preserve chart phase at remote sites and through periodic wraparound.', () => {
-  const travel = [2_018_123, 0, -582991.46]
   const world = [-81197.28, 44081.12]
   const anchored = (offset) => {
     const out = []
-    packBands(out, frame(250, offset), travel)
-    assert.equal(out.length, bands.length * 4 + 4)
-    return ripples.flatMap(([scale, current], i) =>
-      [0, 1].map((axis) => {
-        const origin = out[bands.length * 4 + 2 * i + axis]
-        const at = origin + ((world[axis] - offset[axis]) * scale) / tileMetres
-        const exact = ((world[axis] - travel[axis * 2] * current) * scale) / tileMetres
-        close(at - exact, Math.round(at - exact), 1e-9)
+    packPatches(out, offset)
+    assert.equal(out.length, patches.length * 4)
+    return patches.flatMap(({ metres }, i) => {
+      const u = (world[0] - offset[0]) / metres, v = (world[1] - offset[1]) / metres
+      const x = world[0] / metres, y = world[1] / metres
+      return [u - v / Math.sqrt(3), v * 2 / Math.sqrt(3)].map((axis, j) => {
+        const at = out[4 * i + j] + out[4 * i + 2 + j] + axis
+        const exact = j ? y * 2 / Math.sqrt(3) : x - y / Math.sqrt(3)
+        close(at - exact, Math.round((at - exact) / 4093) * 4093, 1e-9)
         return Math.cos(at * 2 * Math.PI)
-      }),
-    )
+      })
+    })
   }
   const a = anchored([0, 0]),
     b = anchored([world[0] - 10, world[1] + 44])
   for (let i = 0; i < a.length; i++) close(a[i], b[i], 1e-8)
 })
 
-test('both water materials consume the spray history after lift cuts, including observed frames', async () => {
+test('liquid surfaces and spray consume the spray history after lift cuts, including observed frames', async t => {
   const { registerHooks } = await import('node:module')
   const { readFileSync } = await import('node:fs')
   const { NullEngine } = await import('@babylonjs/core/Engines/nullEngine.js')
@@ -227,12 +226,12 @@ test('both water materials consume the spray history after lift cuts, including 
   const { Vector3 } = await import('@babylonjs/core/Maths/math.vector.js')
   const { observeAirframe } = await import('../src/sandbox/transmission/observation.ts')
   // A null engine has no deferred render target. Supply just its weather
-  // frame so we can exercise the actual choice and binding of both materials.
+  // frame to exercise the production liquid and spray bindings.
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (context.parentURL?.includes('/src/sandbox/')) {
         if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-        if (/^\.\.?\//.test(name) && !/[.](ts|json)$/.test(name)) name += '.ts'
+        if (/^\.\.?\//.test(name) && !/[.](ts|js|json)$/.test(name)) name += '.ts'
       }
       return next(name, context)
     },
@@ -249,24 +248,25 @@ test('both water materials consume the spray history after lift cuts, including 
     },
   })
   const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
-  for (const traced of [true, false]) {
+  const { WaveMaps } = await import('../src/sandbox/ocean/mipmaps.ts')
+  // The wash map has its own upload, independent of the spectral mips.
+  t.mock.method(WaveMaps.prototype, 'upload', () => {})
+  for (const sea of [seas.ocean, seas.estuary]) {
     const engine = new NullEngine()
     const scene = new Scene(engine)
-    if (traced) scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
-    const ocean = createOcean(scene)
+    scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
+    const ocean = createOcean(scene, sea)
     try {
       const water = scene.getMaterialByName('Swell and whitecaps')
       const spray = scene.getMeshByName('Entrained water')
       const [map] = spray.material.getActiveTextures()
       assert.ok(water.getActiveTextures().includes(map))
       assert.ok(water.options.samplers.includes('washMap'))
-      if(traced){
-        assert.ok(water.options.uniforms.includes('detailGrain'))
-        assert.match(water.shaderPath.fragmentSource,/stays\(\.8\/2\.3,dist\)/)
-      }
-      // Each surface has its own way to draw the marks, from the same map.
-      assert.match(water.shaderPath.vertexSource, traced ? /marks\(plane\)/ : /washHeight\(plane,r\)/)
-      assert.match(water.shaderPath.fragmentSource, traced ? /marks\(p\)/ : /washAt\(p\)/)
+      assert.ok(water.options.uniforms.includes('detailGrain'))
+      assert.match(water.shaderPath.fragmentSource, /stays\(\.8\/2\.3,dist\)/)
+      assert.match(water.shaderPath.vertexSource, /marks\(plane\)/)
+      assert.match(water.shaderPath.fragmentSource, /marks\(p\)/)
+      assert.match(spray.material.shaderPath.fragmentSource, /textureLod\(washMap,/)
       let pixels
       const upload = map.update.bind(map)
       map.update = (bytes) => {
@@ -296,7 +296,7 @@ test('both water materials consume the spray history after lift cuts, including 
       assert.deepEqual(spray.getVerticesData('launch'), drops)
       const after = { pixels, east: 0, south: 0 }
       close(measure(after).mass / measure(before).mass, Math.exp(-0.5 / 0.49), 0.008)
-      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * seas.ocean.foams)), 0.008)
+      close(measure(after, 1).mass / measure(before, 1).mass, Math.exp(-0.5 / (3 * sea.foams)), 0.008)
     } finally {
       ocean.dispose()
       scene.dispose()

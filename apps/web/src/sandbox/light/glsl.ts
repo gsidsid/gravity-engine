@@ -76,12 +76,8 @@ void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float 
 `
 export const surfaceMark = 'lumenNormal'
 
-/** Camera reconstruction. `lens` is (1/P00, 1/P11, P20, P21) of the matrix
- * that drew the frame, `clip` its near and far planes in metres. */
-export const camera = String.raw`
-uniform vec4 lens;
-uniform vec2 clip;
-uniform mat4 observer;
+/** Projection math shared by the material and the compute uniform layouts. */
+export const cameraMath = String.raw`
 // Equivalent to near*far / (far-z*(far-near)), without losing the
 // near plane to subtraction when the horizon is many kilometres away.
 float metres(float z){return clip.x/(max(0.,1.-z)+z*(clip.x/clip.y));}
@@ -105,6 +101,14 @@ vec2 octEncode(vec3 n){
   return n.z>=0.?n.xy:(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
 }
 `
+
+/** Camera reconstruction. `lens` is (1/P00, 1/P11, P20, P21) of the matrix
+ * that drew the frame, `clip` its near and far planes in metres. */
+export const camera = String.raw`
+uniform vec4 lens;
+uniform vec2 clip;
+uniform mat4 observer;
+` + cameraMath
 
 /** Low-discrepancy sampling, decorrelated between pixels and frames. */
 export const sampling = String.raw`

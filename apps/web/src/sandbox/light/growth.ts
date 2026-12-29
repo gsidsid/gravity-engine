@@ -86,11 +86,15 @@ void pose(){
 }
 `
 
+// Vegetation never enters the reflection cube. Atmosphere is integrated once
+// from the final depth, so keep its four coefficients out of these interfaces.
+const deferred = '#define DEFER_AIR\n'
+
 /** Distant crowns, boughs and tussocks. */
 export const cards = spliced(({ vertexSource, fragmentSource }) => {
   return {
     vertexSource:
-      splice(vertexSource, [
+      splice(deferred + vertexSource, [
         before('void main(){', crown + 'varying vec3 crownAt;varying vec4 crownForm;varying vec3 lookAt;\n'),
         before(
           'hue=leafTint(kind,seed);',
@@ -120,7 +124,7 @@ export const cards = spliced(({ vertexSource, fragmentSource }) => {
   `,
         ),
       ]),
-    fragmentSource: splice(fragmentSource, [
+    fragmentSource: splice(deferred + fragmentSource, [
       before('uniform sampler2D atlas,relief;', surface + crown + 'uniform vec4 prevailing;\nvarying vec3 crownAt;varying vec4 crownForm;varying vec3 lookAt;\n'),
       before('void main(){', portraitAt),
       before(
@@ -199,7 +203,7 @@ export const undergrowth = spliced(({ vertexSource, fragmentSource }) => {
 /** Trees near the camera, with real limbs and sprays. */
 export const boughs = spliced(({ vertexSource, fragmentSource }) => {
   return {
-    vertexSource: splice(vertexSource, [
+    vertexSource: splice(deferred + vertexSource, [
       before('void main(){', crown + 'varying vec2 bough;varying vec3 bulge;varying float shown;\n'),
       ['+1.38*h*seed', ''],
       ['vec3 leaf=leafTint(species,seed);', 'vec3 leaf=leafTint(species,seed)*lively(species,seed);'],
@@ -213,9 +217,9 @@ export const boughs = spliced(({ vertexSource, fragmentSource }) => {
   `,
       ),
     ]),
-    fragmentSource: splice(fragmentSource, [
+    fragmentSource: splice(deferred + fragmentSource, [
       before('uniform sampler2D shoots;', surface + crown + 'uniform vec4 prevailing;\nvarying vec2 bough;varying vec3 bulge;varying float shown;\n'),
-      ['step(2.6,scale.y)', '(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.)'],
+      ['step(2.6,scale.y)', 'float(scale.y>2.6)*float(abs(scale.y-4.)>.5)'],
       before('vec3 n=normalize(barkAxis);', 'if(grainAt(gl_FragCoord.xy)>=shown)discard;\n '),
       before(
         'float incidence=dot(n,sun);',

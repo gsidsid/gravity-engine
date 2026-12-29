@@ -15,6 +15,7 @@ function block(parent, x, scale = 0.01) {
   const size = new Vector3(scale, scale, scale)
   const center = Vector3.Zero()
   return {
+    name: 'Bay wall',
     parent,
     isVisible: true,
     isEnabled: () => true,
@@ -75,6 +76,8 @@ function fixture() {
     onMeshRemovedObservable: new Observable(),
     onReadyObservable: new Observable(),
     onBeforeRenderObservable: new Observable(),
+    onBeforeRenderingGroupObservable: new Observable(),
+    onAfterDrawPhaseObservable: new Observable(),
     onAfterRenderObservable: new Observable(),
     customRenderTargets: [cube],
     metadata: { gravityRadianceOrigin: Vector3.Zero() },
@@ -435,15 +438,18 @@ test('different offscreen frusta compact independently and restore placement buf
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
   await import('@babylonjs/core/Meshes/thinInstanceMesh.js')
   const engine = new NullEngine()
-  engine.getCaps().vertexArrayObject = true
-  Object.defineProperty(engine, 'version', { value: 2 })
-  const uploads = []
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
+  const uploads = [], streams = new Set()
   let released = 0
-  engine.recordVertexArrayObject = () => ({})
-  engine.bindVertexArrayObject = () => {}
-  engine.releaseVertexArrayObject = () => ++released
-  engine.updateDynamicVertexBuffer = (_buffer, data, _offset, length) =>
+  const release = engine._releaseBuffer.bind(engine)
+  engine._releaseBuffer = buffer => {
+    if (streams.delete(buffer)) ++released
+    return release(buffer)
+  }
+  engine.updateDynamicVertexBuffer = (buffer, data, _offset, length) => {
+    streams.add(buffer)
     uploads.push(data.slice(0, length / 4))
+  }
   const scene = new Scene(engine)
   scene.setTransformMatrix(identity, identity)
   const prefix = placements(scene)
@@ -467,13 +473,15 @@ test('different offscreen frusta compact independently and restore placement buf
     assert.ok(prefix.draw(mesh, translation(-100)))
     assert.equal(mesh.thinInstanceCount, 799)
     assert.equal(uploads.at(-1)[12], 100)
+    assert.equal(streams.size, 2, 'the first view still refers to its queued buffer')
     prefix.restore()
     assert.equal(prefix.draw(mesh, translation(300)), false)
     assert.equal(mesh.subMeshes[0].indexCount, 0)
     prefix.restore()
     assert.equal(mesh.subMeshes[0].indexCount, 36)
     engine.onContextRestoredObservable.notifyObservers(engine)
-    assert.equal(released, 0)
+    assert.equal(released, 2)
+    assert.equal(streams.size, 0)
     scene.needsPreviousWorldMatrices = true
     assert.ok(prefix.draw(mesh, identity))
     assert.equal(mesh.thinInstanceCount, 800)
@@ -484,7 +492,8 @@ test('different offscreen frusta compact independently and restore placement buf
     assert.equal(mesh.thinInstanceCount, 1)
     scene.removeMesh(mesh)
     assert.equal(mesh.thinInstanceCount, 800)
-    assert.equal(released, 1)
+    assert.equal(released, 3)
+    assert.equal(streams.size, 0)
     mesh.dispose()
   } finally {
     prefix.dispose()
@@ -500,8 +509,7 @@ test('terrain face streams retain every potentially visible triangle, share guar
   const { Mesh } = await import('@babylonjs/core/Meshes/mesh.js')
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
   const engine = new NullEngine()
-  engine.getCaps().vertexArrayObject = true
-  Object.defineProperty(engine, 'version', { value: 2 })
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
   const scene = new Scene(engine)
   const eye = new Vector3(0, 250, 0)
   const mesh = new Mesh('Geological surface', scene)
@@ -528,17 +536,19 @@ test('terrain face streams retain every potentially visible triangle, share guar
     released = 0,
     bound
   const dispose = engine._releaseBuffer
+  const streams = new Set()
   engine.createIndexBuffer = (data) => {
     uploads++
-    return { draw: data.slice() }
+    assert.equal(data.length, src.length)
+    return { draw: data.slice(), capacity: data.length }
   }
   engine.updateDynamicIndexBuffer = (buffer, data) => {
     uploads++
+    assert.ok(data.length <= buffer.capacity)
     buffer.draw = data.slice()
   }
-  engine.recordVertexArrayObject = () => ({})
-  engine.releaseVertexArrayObject = () => {}
-  engine.bindVertexArrayObject = (_vao, index) => {
+  engine.bindBuffers = (_, index) => {
+    streams.add(index)
     bound = index.draw
   }
   engine._releaseBuffer = function (buffer) {
@@ -553,7 +563,7 @@ test('terrain face streams retain every potentially visible triangle, share guar
     bound = undefined
     const visible = stream.draw(face, eye)
     if (visible) mesh.onBeforeDrawObservable.notifyObservers(mesh)
-    const actual = visible ? (bound ?? src) : []
+    const actual = visible ? (bound?.subarray(0, sub.indexCount) ?? src) : []
     if (visible) assert.equal(sub.indexCount, actual.length)
     stream.restore()
     assert.equal(sub.indexCount, src.length)
@@ -598,6 +608,7 @@ test('terrain face streams retain every potentially visible triangle, share guar
       assert.ok(total < src.length * 3.5)
     }
     verify()
+    assert.equal(streams.size, 6, 'each queued cube face needs separate storage')
     const first = uploads
     eye.x = 95
     verify()

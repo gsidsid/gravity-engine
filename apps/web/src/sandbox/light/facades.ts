@@ -11,9 +11,9 @@ import type { Shell } from '../vessel/geometry'
  * then the wall's foot and head. at: place along the wall, or a ring's centre.
  * scale turns the drawing units of centres and radii into the mesh's own. */
 export function wallsOf(shell: Shell, scale: number) {
-  const count = shell.pos.length / 3,
-    span = new Float32Array(count * 3),
-    at = new Float32Array(count * 2)
+  // Span and centre share a WebGPU binding. Write their final layout here
+  // to avoid another 20 bytes per vertex and a conversion as districts load.
+  const walls = new Float32Array((shell.pos.length / 3) * 5)
   const height = (i: number) => shell.pos[i * 3 + 1]
   for (const [first, size] of shell.flats) {
     const nx = shell.norm[first * 3],
@@ -27,7 +27,7 @@ export function wallsOf(shell: Shell, scale: number) {
         z = shell.pos[i * 3 + 2]
       const u = flat > 0.3 ? (x * nz - z * nx) / flat : x,
         v = flat > 0.3 ? 0 : z
-      at[i * 2] = u
+      walls[i * 5 + 3] = u
       low = Math.min(low, height(i))
       high = Math.max(high, height(i))
       box[0] = Math.min(box[0], u)
@@ -36,12 +36,12 @@ export function wallsOf(shell: Shell, scale: number) {
       box[3] = Math.max(box[3], v)
     }
     for (let i = first; i < first + size; i++) {
-      span[i * 3 + 1] = low
-      span[i * 3 + 2] = high
+      walls[i * 5 + 1] = low
+      walls[i * 5 + 2] = high
       if (flat > 0.3) {
-        span[i * 3] = (box[1] - box[0]) / 2
-        at[i * 2] -= (box[0] + box[1]) / 2
-      } else at[i * 2] = Math.min(box[1] - box[0], box[3] - box[2])
+        walls[i * 5] = (box[1] - box[0]) / 2
+        walls[i * 5 + 3] -= (box[0] + box[1]) / 2
+      } else walls[i * 5 + 3] = Math.min(box[1] - box[0], box[3] - box[2])
     }
   }
   for (const { first, end, at: centre, radius } of shell.rounds) {
@@ -52,11 +52,14 @@ export function wallsOf(shell: Shell, scale: number) {
       high = Math.max(high, height(i))
     }
     for (let i = first; i < end; i++) {
-      span.set([-radius * scale, low, high], i * 3)
-      at.set([centre[0] * scale, centre[2] * scale], i * 2)
+      walls[i * 5] = -radius * scale
+      walls[i * 5 + 1] = low
+      walls[i * 5 + 2] = high
+      walls[i * 5 + 3] = centre[0] * scale
+      walls[i * 5 + 4] = centre[2] * scale
     }
   }
-  return { span, at }
+  return walls
 }
 
 export const facades = String.raw`
@@ -108,7 +111,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   vec2 p,vec2 size,vec3 e,vec3 l,vec2 px,float seed,vec4 look,vec3 paint,vec3 day){
   float wide=max(px.x,px.y);
   int style=int(look.x*4.);
-  vec3 alloy=mix(vec3(.055,.05,.046),vec3(.177,.187,.19),step(.45,look.y));
+  vec3 frameAlloy=mix(vec3(.055,.05,.046),vec3(.177,.187,.19),step(.45,look.y));
   // Corner posts and a coping close the wall.
   vec2 rim=vec2(min(.45,size.x*.08),min(.7,size.y*.08));
   float frame=1.-facIn(p,rim,size-rim,px);
@@ -130,7 +133,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
   if(style==0){
     // Glass runs past the floor slabs, with a dark box behind it there.
     float slab=facSpan(u.x,lo.x,hi.x,px.x/cell.x)*facSpan(u.y,.02,.22,px.y/cell.y);
-    s.albedo=mix(alloy,vec3(.075,.085,.09)*(.8+.5*look.w),slab);s.metal=.85;
+    s.albedo=mix(frameAlloy,vec3(.075,.085,.09)*(.8+.5*look.w),slab);s.metal=.85;
     s.rough=mix(.38,.13,slab);
     float cap=facSpan(u.x+.5,.488,.512,px.x/cell.x);
     s.slope.x+=(fract(u.x+.5)-.5)*cell.x/.04*.5*cap*(1.-smoothstep(.01,.04,px.x));
@@ -213,7 +216,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     float transmit=1.-pow(1.-cosine,5.);
     glow+=inside*(.49+.156*look.w)*transmit*transmit*(1.-.79*blind)*pane;
   }
-  s.albedo=mix(s.albedo,mix(glass,alloy,solid),seen);
+  s.albedo=mix(s.albedo,mix(glass,frameAlloy,solid),seen);
   s.metal=mix(s.metal,mix(metal,.85,solid),seen);
   s.rough=mix(s.rough,mix(rough,.4,solid),seen);
   s.slope=mix(s.slope,slope,seen);
@@ -224,7 +227,7 @@ void facWindows(inout Face s,inout vec3 glow,inout float pane,inout float sunlit
     s.albedo=mix(s.albedo,blade,plant);s.metal=mix(s.metal,.2,plant);s.rough=mix(s.rough,.6,plant);
     s.slope=mix(s.slope,vec2(0.,.35*(1.-smoothstep(.08,.28,px.y))),plant);
   }
-  vec3 trim=style==0?alloy:s.albedo;
+  vec3 trim=style==0?frameAlloy:s.albedo;
   s.albedo=mix(s.albedo,trim*(1.-.3*runs),frame);
 }
 

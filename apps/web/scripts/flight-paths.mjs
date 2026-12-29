@@ -25,6 +25,8 @@ export function course({seed,steps,speed,profile,rate=30}){
       climb=change/distance
     }else if(profile==='sweep'){
       climb=.32*Math.sin(u*Math.PI*4)+.05*Math.sin(u*8*Math.PI)
+    }else if(profile==='contour'){
+      climb=0
     }else if(profile==='hold'){
       distance=climb=0
     }
@@ -253,7 +255,7 @@ export function routeObstacles(path, offset, site, readers, radius = 64) {
  * errors we want to find. Keep the path and real clearance in the evidence.
  * A course can still intersect a sub-grid peak. Report those separately.
  */
-export function followSurvey(path,ground,height,speed,margin,roofs){
+export function followSurvey(path,ground,height,speed,margin,roofs,contour=false){
   if(!margin)return path
   let distance=0
   const metric=path.map((p,i)=>{
@@ -277,7 +279,11 @@ export function followSurvey(path,ground,height,speed,margin,roofs){
   for(let i=0;i<path.length;i++){
     const p=path[i],a=plan[i-1],m=metric[i]
     // No teleport at the beginning of a recording, even at low altitude.
-    const up=Math.max(p.up,Math.min(.72*m.distance,m.floor))
+    // On a low pass approach the measured corridor from above as well
+    // as below. A high arrival or the vertical arcs of a sweep otherwise
+    // put the entire course hundreds of metres above the requested floor.
+    const low=contour&&Number.isFinite(m.floor)?-.58*m.distance:p.up
+    const up=Math.max(low,Math.min(.72*m.distance,m.floor))
     const length=i?Math.hypot(up-a.up,p.east-a.east,p.south-a.south):0
     plan.push({...p,up,seconds:i?a.seconds+(length?length/speed:p.seconds-path[i-1].seconds):0})
   }
@@ -683,58 +689,70 @@ export function lensGrid(observer, below, viewHeight, shipGround, grain, metres)
   return {height, required}
 }
 
-// Optional timing for the real GL commands between a flight update and
-// its capture. The callback and readings run in the recording page. The
-// GPU may return the result several frames later, or invalidate an entire
-// batch on a clock change. Do not wait, or count missing samples as zero.
-export function flightTimer(gl, report, limit = 12) {
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  Object.assign(report, {supported: !!ext, measured: 0, skipped: 0, invalid: 0, outstanding: 0})
-  if (!ext) return
-  const queued = [], pool = []
+// Optional WebGPU timestamps for one frame or section. Empty compute
+// passes mark boundaries without submitting the engine's encoder early.
+// Queue completion and CPU wall time are not substitutes for GPU time.
+export function flightTimer(engine, report, limit = 12) {
+  const device = engine._device
+  const supported = device.features.has('timestamp-query')
+  Object.assign(report, { supported, measured: 0, skipped: 0, invalid: 0, outstanding: 0 })
+  if (!supported) return
+  const available = [], jobs = new Set()
   let running
-  function recycle() {
-    // WebGL only makes a query available after returning to the browser.
-    // Test before reading the result so the flight never waits on the GPU.
-    let ready = 0
-    while (ready < queued.length && gl.getQueryParameter(queued[ready].query, gl.QUERY_RESULT_AVAILABLE))
-      ready++
-    if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
-      report.invalid += queued.length
-      for (const {query} of queued) gl.deleteQuery(query)
-      queued.length = 0
+  function allocate() {
+    return {
+      query: device.createQuerySet({ type: 'timestamp', count: 2 }),
+      result: device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+      copy: device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
     }
-    for (let i = 0; i < ready && queued.length; i++) {
-      const {query, frame} = queued.shift()
-      const ns = gl.getQueryParameter(query, gl.QUERY_RESULT)
-      if (Number.isFinite(ns) && ns >= 0) {
-        frame.gpuMs = ns / 1e6
-        report.measured++
-      } else report.invalid++
-      pool.push(query)
-    }
+  }
+  function boundary(slot, first) {
+    engine._endCurrentRenderPass()
+    const timestampWrites = first
+      ? { querySet: slot.query, beginningOfPassWriteIndex: 0 }
+      : { querySet: slot.query, endOfPassWriteIndex: 1 }
+    engine._renderEncoder.beginComputePass({ label: 'Flight • timer', timestampWrites }).end()
   }
   return {
     begin() {
-      recycle()
-      if (queued.length < limit) running = pool.pop() ?? gl.createQuery()
-      if (!running) { report.skipped++; return }
-      gl.beginQuery(ext.TIME_ELAPSED_EXT, running)
+      if (running || jobs.size >= limit) { report.skipped++; return }
+      running = available.pop() ?? allocate()
+      boundary(running, true)
     },
     end(frame) {
       if (!running) return
-      gl.endQuery(ext.TIME_ELAPSED_EXT)
-      if (frame) queued.push({query: running, frame})
-      else { gl.deleteQuery(running); report.invalid++ }
+      const slot = running
       running = undefined
+      boundary(slot, false)
+      const encoder = engine._renderEncoder
+      encoder.resolveQuerySet(slot.query, 0, 2, slot.result, 0)
+      encoder.copyBufferToBuffer(slot.result, 0, slot.copy, 0, 16)
+      const job = new Promise(done => engine.onEndFrameObservable.addOnce(done))
+        .then(() => slot.copy.mapAsync(GPUMapMode.READ))
+        .then(() => {
+          const [start, end] = new BigUint64Array(slot.copy.getMappedRange())
+          slot.copy.unmap()
+          if (!frame || start === 0n || end < start) { report.invalid++; return }
+          frame.gpuMs = Number(end - start) / 1e6
+          report.measured++
+        }, () => { report.invalid++ })
+        .finally(() => {
+          available.push(slot)
+          jobs.delete(job)
+          report.outstanding = jobs.size
+        })
+      jobs.add(job)
+      report.outstanding = jobs.size
     },
-    close() {
+    async close() {
       this.end()
-      recycle()
-      report.outstanding = queued.length
-      for (const {query} of queued) gl.deleteQuery(query)
-      for (const query of pool) gl.deleteQuery(query)
-      queued.length = pool.length = 0
+      await Promise.all(jobs)
+      for (const {query, result, copy} of available) {
+        query.destroy()
+        result.destroy()
+        copy.destroy()
+      }
+      available.length = 0
     },
   }
 }

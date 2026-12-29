@@ -271,7 +271,7 @@ test('a restored visible matrix prefix cannot hide missing instances when the vi
   assert.equal(main.thinInstanceCount, 1)
   assert.equal(positions()[12], 201)
   main.getVertexBuffer('world0')._rebuild()
-  // A WebGL rebuild can recover capacity only after a partial write.
+  // A rebuilt vertex buffer recovers its capacity but needs its visible prefix uploaded.
   assert.equal(positions()[12], 0)
   writes.length = 0
   standing.update(1)

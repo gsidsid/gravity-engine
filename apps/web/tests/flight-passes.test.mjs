@@ -7,7 +7,9 @@ test('the build-only pass markers match this pipeline', () => {
   const code = readFileSync(new URL('../src/sandbox/light/pipeline.ts', import.meta.url), 'utf8')
   assert(!code.includes('__flightPass'))
   const output = markSections(code)
-  assert.equal(output.match(/__flightPass/g)?.length, 6)
+  assert.equal(output.match(/__flightPass/g)?.length, 8)
+  assert.ok(output.indexOf('__flightPass?.("resolve")') < output.indexOf('this.temporal.run('))
+  assert.ok(output.indexOf('__flightPass?.("glare")') < output.indexOf('this.bloom.run('))
   assert.throws(() => markSections(code.replace('order.begin()', '')), /prepare/)
 })
 

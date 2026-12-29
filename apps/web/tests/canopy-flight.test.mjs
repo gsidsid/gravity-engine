@@ -21,7 +21,7 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|js|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -73,7 +73,7 @@ test('each shader yields pixels only to a live replacement and keeps the outer f
 
 function chart(t) {
   const engine = new NullEngine(), scene = new Scene(engine)
-  // NullEngine has ordinary textures but its array constructor calls WebGL.
+  // NullEngine has ordinary textures but lacks array storage.
   // Keep the real map, dimensions and worker while emulating array storage.
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => {
     const texture = engine.createRawTexture(data, w, h, ...options)
@@ -163,7 +163,10 @@ test('cuts reject late lists and never load the whole forest while waiting for s
     else globalThis.Worker = original
   })
   const cards = [], streams = []
-  engine.updateDynamicVertexBuffer = (_, data) => (data instanceof Float32Array ? cards : streams).push([...data])
+  // Both lists now have four-byte instance strides. Identify the card stream
+  // by its actual binding so branch plot IDs remain independently checked.
+  const picks = mesh.getVertexBuffer('pick').getBuffer()
+  engine.updateDynamicVertexBuffer = (buffer, data) => (buffer === picks ? cards : streams).push([...data])
   let roots = 0, plots = 0
   const flags = new Uint16Array(across * 2)
   engine.updateTextureData = (tex, data, x, y) => {
@@ -288,18 +291,30 @@ test('a bank or zoom immediately replaces a stale forest list even with a statio
   assert.equal(sorter.sent.length, 0, 'a settled camera should need no more sorting')
 })
 
+// The CPU fixture supplies Babylon buffer handles. The native allocation,
+// exact index ordering and rendered quads are checked in grove-storage.
+function reserveSlots(engine, vertexBytes, indexBytes) {
+  return {
+    vertex: engine.createVertexBuffer(new Uint8Array(vertexBytes)),
+    index: engine.createIndexBuffer(new Uint32Array(indexBytes / 4), true),
+  }
+}
+
 test('near slots change with the draw list, skipping obsolete replies and sharing one root upload', (t) => {
   const { engine, scene, mesh, material, texture } = chart(t)
   const pending = []
   const plot = grove(scene, mesh, material, 2, 4, false, world, {
-    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 })) },
-  })
+    ask(o, done) { pending.push(() => done({ ...o, data: new ArrayBuffer(o.quads * 4 * 28), quads: 1, reach: 0.2 })) },
+  }, undefined, undefined, reserveSlots)
   t.after(() => plot.dispose())
   assert.equal(mesh.getTotalVertices(), 2 * 4 * 4)
   assert.equal(mesh.subMeshes[0].verticesCount, 2 * 4 * 4)
   let roots = 0, writes = 0
   texture.get('roots').update = () => roots++
-  engine.updateDynamicVertexBuffer = () => writes++
+  engine.updateDynamicVertexBuffer = (_buffer, data, offset) => {
+    assert.equal(data.byteLength, 4 * 28)
+    assert.equal(offset, writes++ * 4 * 4 * 28)
+  }
   const show = (...ids) => {
     plot.want(ids.map((id) => ({ id, record: record(id), at: 0, far: id })))
     plot.show(ids)
@@ -332,7 +347,7 @@ test('a small shrub keeps its full card until live branches share the same arriv
   let ready
   const plot = grove(scene, branches, material, 2, 4, false, world, {
     ask(o, done) { ready = () => done({ ...o, data: new ArrayBuffer(4 * 28), quads: 1, reach: 0.2 }) },
-  })
+  }, undefined, undefined, reserveSlots)
   t.after(() => {
     cards.dispose()
     plot.dispose()

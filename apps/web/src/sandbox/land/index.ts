@@ -282,8 +282,11 @@ export function createLand(
           ...(guide ? ['#define STREETS'] : []),
         ],
         attributes: [
-          ...['position', 'normal', 'climate', ...(tiled && axis ? [] : ['uv']), 'pasture', 'arid', 'earth', 'state', 'burnt'],
-          ...(tiled ? ['farNormal', 'farPasture', 'farArid', 'farState', 'shape'] : []),
+          // Babylon coalesces only consecutive attributes from the same
+          // WebGPU buffer. Keep tile and parent channels grouped by stride.
+          'position', ...(tiled && axis ? [] : ['uv']),
+          'normal', 'climate', 'pasture', 'arid', 'earth', 'state', 'burnt',
+          ...(tiled ? ['shape', 'farNormal', 'farPasture', 'farArid', 'farState'] : []),
         ],
         uniforms,
         samplers: [

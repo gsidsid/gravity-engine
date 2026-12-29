@@ -1,7 +1,7 @@
 // Plays what a pilot was told about a real fight between ships, frame by frame.
 //   cargo run --release -p gravity-universe --features physical --example skirmish -- DIRECTORY
 //   node scripts/fleet.mjs DIRECTORY
-import { Engine } from '@babylonjs/core/Engines/engine'
+import { startGPU } from '../../src/gpu/device.ts'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -22,7 +22,11 @@ import type { Triple } from '../../src/fleet/design'
 import type { Body } from '../../src/fleet/bodies'
 
 const canvas = document.querySelector('canvas')!
-const engine = new Engine(canvas, true, { preserveDrawingBuffer: true })
+const engine = await startGPU(canvas, { flight: true })
+engine._device.addEventListener('uncapturederror', event => console.error(event.error.message))
+void engine._device.lost.then(info => {
+  if (info.reason !== 'destroyed') console.error('Fleet WebGPU device lost', info.message)
+})
 const scene = new Scene(engine)
 scene.useRightHandedSystem = true
 scene.clearColor = new Color4(0, 0, 0, 1)
@@ -37,10 +41,14 @@ shine.intensity = 0.55
 shine.diffuse = new Color3(0.5, 0.62, 0.85)
 shine.groundColor = new Color3(0.05, 0.05, 0.07)
 
-Effect.ShadersStore.skyVertexShader = `precision highp float;attribute vec3 position;
-uniform mat4 viewProjection;uniform vec3 eye;varying vec3 way;
+Effect.ShadersStore.skyVertexShader = `precision highp float;
+attribute vec3 position;
+uniform mat4 viewProjection;
+uniform vec3 eye;
+varying vec3 way;
 void main(){way=position;gl_Position=viewProjection*vec4(position+eye,1.);gl_Position.z=gl_Position.w*.99999;}`
-Effect.ShadersStore.skyFragmentShader = `precision highp float;varying vec3 way;
+Effect.ShadersStore.skyFragmentShader = `precision highp float;
+varying vec3 way;
 float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float n(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
@@ -124,6 +132,23 @@ function seek(seconds: number) {
   }
   return atUs
 }
+/** Submit complete frames and wait for a browser paint before taking a
+ * screenshot or releasing the posed fleet. No retained canvas is assumed. */
+async function present() {
+  const repaint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  await scene.whenReadyAsync()
+  for (let i = 0; i < 3; i++) {
+    await repaint()
+    engine.beginFrame()
+    try {
+      scene.render()
+    } finally {
+      engine.endFrame()
+    }
+  }
+  await engine._device.queue.onSubmittedWorkDone()
+  await repaint()
+}
 /** Looks at a moment. `at` is a place in the scene, or the number of a design to follow. */
 async function show(seconds: number, from: Triple, at: Triple, fov = 0.7) {
   const atUs = seek(seconds)
@@ -131,8 +156,7 @@ async function show(seconds: number, from: Triple, at: Triple, fov = 0.7) {
   camera.position.set(...from)
   camera.fov = fov
   camera.setTarget(new Vector3(...at))
-  await scene.whenReadyAsync()
-  for (let i = 0; i < 3; i++) scene.render()
+  await present()
 }
 /** The same ship in a row, worn from 0 to 1. Not from the record: it shows what each level looks like. */
 async function grades(design: number, char: boolean, from: Triple, at: Triple, gap: number) {
@@ -158,8 +182,7 @@ async function grades(design: number, char: boolean, from: Triple, at: Triple, g
   camera.position.set(...from)
   camera.fov = 0.6
   camera.setTarget(new Vector3(...at))
-  await scene.whenReadyAsync()
-  for (let i = 0; i < 3; i++) scene.render()
+  await present()
   fleet.forget()
 }
 function places(seconds: number) {

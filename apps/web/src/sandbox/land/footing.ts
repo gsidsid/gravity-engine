@@ -149,10 +149,10 @@ export const corner = (slot: number): [number, number] => [
 
 export const footing = `
 uniform highp sampler2D terrain;
-float onTriangle(highp sampler2D heights,ivec2 a,vec2 f){
-  float east=texelFetch(heights,a+ivec2(1,0),0).r,south=texelFetch(heights,a+ivec2(0,1),0).r;
-  return f.x+f.y<=1.?texelFetch(heights,a,0).r*(1.-f.x-f.y)+east*f.x+south*f.y
-    :texelFetch(heights,a+ivec2(1,1),0).r*(f.x+f.y-1.)+east*(1.-f.y)+south*(1.-f.x);
+float onTriangle(texture2D heightTex,sampler heightSample,ivec2 a,vec2 f){
+  float east=texelFetch(sampler2D(heightTex,heightSample),a+ivec2(1,0),0).r,south=texelFetch(sampler2D(heightTex,heightSample),a+ivec2(0,1),0).r;
+  return f.x+f.y<=1.?texelFetch(sampler2D(heightTex,heightSample),a,0).r*(1.-f.x-f.y)+east*f.x+south*f.y
+    :texelFetch(sampler2D(heightTex,heightSample),a+ivec2(1,1),0).r*(f.x+f.y-1.)+east*(1.-f.y)+south*(1.-f.x);
 }
 // Height of the ground tile drawn at a place, or the given one without tiles.
 float drawnGround(vec2 at,float given){
@@ -175,6 +175,6 @@ float drawnGround(vec2 at,float given){
   int level=code>>10,slot=code&1023;
   vec2 q=at/(cell*float(1<<level))-vec2((place>>level)*${quads});
   ivec2 a=clamp(ivec2(floor(q)),ivec2(0),ivec2(${quads - 1}));
-  return onTriangle(terrain,ivec2(slot%${across},slot/${across})*${side}+a,q-vec2(a));
+  return onTriangle(terrainTexture,terrainSampler,ivec2(slot%${across},slot/${across})*${side}+a,q-vec2(a));
 }
 `

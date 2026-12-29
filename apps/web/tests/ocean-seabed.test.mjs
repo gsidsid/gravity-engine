@@ -31,7 +31,7 @@ const grid = () => {
 function flight() {
   const camera = { globalPosition: new Vector3(32, 14, 4), renderPassId: 1, layerMask: 1 }
   const engine = { currentRenderPassId: 1 }
-  const projection = Matrix.PerspectiveFovRH(.8, 16/9, .12, 50000)
+  const projection = Matrix.PerspectiveFovRH(.8, 16/9, .12, 50000, true)
   const scene = {
     activeCamera: camera, getActiveMeshes: () => ({ contains: m => m === sheet }),
     getRenderId: () => 3, getProjectionMatrix: () => projection, getEngine: () => engine,
@@ -261,7 +261,7 @@ test('a wide view only skips submerged terrain with clear water over the entire 
     f => f.box.minimumWorld.z = -36000,
     f => f.box.maximumWorld.x = -1350,
     f => f.camera.globalPosition.z = 1024,
-    f => f.projection.m[14] = -.2,
+    f => f.projection.m[14] = -.1,
     f => f.ground.root.getWorldMatrix().m[0] = .95,
     f => f.frame.waves[0][2] = 3.2,
     f => f.frame.ice = [0, 0, 0, .1],
@@ -285,7 +285,7 @@ test('coastal flight tests the actual crossing outside the deep square, never th
   function coast() {
     const f = flight()
     f.camera.minZ = 1.4
-    f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
+    f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000, true))
     f.ground.bottom = (mesh, ceiling) => ceiling === 2 ? -108 : NaN
     f.ground.offshore = (west, north, east, south, ceiling) =>
       west > 128 && north > 128 && east > 1152 && south > 896 && ceiling === 2
@@ -321,7 +321,7 @@ test('coastal flight tests the actual crossing outside the deep square, never th
     q => q.water.zOffset = 1,
     q => q.water.clipPlane = {},
     q => q.engine.currentRenderPassId++,
-    q => q.projection.m[14] = -4,
+    q => q.projection.m[14] = -2,
     q => q.projection.m[12] = .01,
   ]) {
     const q = coast()
@@ -338,7 +338,7 @@ test('a raised chase camera can see the coast from well outside the contact squa
   f.camera.globalPosition.set(-1060, 845, 470)
   f.camera.minZ = 1.4
   f.frame.clearance = 875
-  f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000))
+  f.projection.copyFrom(Matrix.PerspectiveFovRH(.8, 16/9, 1.4, 50000, true))
   f.ground.bottom = (_, ceiling, pass) => {
     assert.equal(pass.ceiling, ceiling)
     assert.equal(pass.peak, ceiling)

@@ -146,7 +146,7 @@ void main(){
   illumination.r*=1.-.57*groundShade;
   illumination.g*=1.-.18*groundShade;
   // Neighbours shade a tree at any height. Its foot takes the shade of the ground.
-  illumination.r*=min(1.,mix(1.,overtopped(cover,p.xz,extent,sun,root,origin.w),smoothstep(0.,3.,root))/(1.-.57*groundShade));
+  illumination.r*=min(1.,mix(1.,overtopped(coverTexture,coverSampler,p.xz,extent,sun,root,origin.w),smoothstep(0.,3.,root))/(1.-.57*groundShade));
   gl_Position=worldViewProjection*vec4(p,1.);
 }
 `

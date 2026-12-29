@@ -74,10 +74,9 @@ varying vec3 sight;
 void main(){
   sight=position;
   gl_Position=worldViewProjection*vec4(position,1.);
-  gl_Position.z=.999999*gl_Position.w;
+  gl_Position.z=gl_Position.w;
 }`
 const fragmentSource = `
-#extension GL_OES_standard_derivatives : enable
 precision highp float;
 varying vec3 sight;
 uniform vec3 center, sun, cameraAxis;
@@ -368,7 +367,6 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const toSun = new Vector3()
   const middleOf = new Vector3()
   const planet = new Vector4()
-  let cover: CloudCover | undefined
   let aloft = 0,
     low = false,
     themed = false,
@@ -389,7 +387,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   }
   let whole: Camera | undefined
   let drawWhole: ((camera: Camera, way?: Pick<ReturnType<typeof createWay>, 'texture' | 'toScreen'>) => Camera | undefined) | undefined
-  if (scene.getEngine().version > 1) {
+  {
     const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
     scene.onDisposeObservable.addOnce(() => way.dispose())
     let gone: Camera | undefined
@@ -417,13 +415,17 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
   const localWeather = arrival()
   const resting = orbitalRest()
   let cloudReady = 0
-  const scape = scene.getEngine().version > 1 ? createCloudscape(scene) : undefined
-  if (scape) {
+  const scape = createCloudscape(scene)
+  const cover: CloudCover = { map: scape.map, body, style, kind, lens }
+  setCloudCover(scene, cover)
+  {
+    // All bind group entries are mandatory, even when the current camera
+    // skips a sky layer. Its draw flag selects the live texture on bind.
+    shader.setTexture('cloudPicture', noise).setTexture('bankLight', noise).setTexture('bankPlace', noise)
     shader.setTexture('cloudBase', scape.base)
     shader.setTexture('cloudFine', scape.fine)
     shader.setTexture('cloudMap', scape.map)
-    const over: CloudCover = (cover = { map: scape.map, body, style, kind, lens })
-    setCloudCover(scene, over)
+    const over = cover
     const picture = createCloudPicture(
       scene,
       cloudOnly,
@@ -617,7 +619,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     ready = true
     ground = share
     if (share !== undefined) reach = opticalReach ?? reachOf(share)
-    if (cover) cover.land = undefined
+    cover.land = undefined
     if (space?.rings) {
       // Another planet fills the sky. The rest of this is all about the home one.
       ringed ??= createRinged(scene, noise)
@@ -638,7 +640,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     const height = radii * RADIUS
     const camera = scene.activeCamera
     const now = performance.now() / 1000
-    cloudReady = localWeather(!!scape?.ready && !!weather, now, preparing)
+    cloudReady = localWeather(scape.ready && !!weather, now, preparing)
     shader.setFloat('cloudReady', cloudReady)
     if (mode < 0.5 && camera) {
       // East, up and south of the picture as directions of the turning planet.
@@ -708,7 +710,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       // One orbital bank represents both decks. Only the gaps common to
       // both let the ground show through. The ice stays separate.
       report.set(1 - (1 - body.z) * (1 - share), convection ?? 0, Math.max(0, icy), cloudReady * local * local * (3 - 2 * local))
-      shader.setFloat('cloudSteps', scape?.ready ? steps : 0)
+      shader.setFloat('cloudSteps', scape.ready ? steps : 0)
       shader.setFloat('tick', (count = (count + 1) % 1024))
       const travel = weather.aloft_m ?? weather.transport_m
       shader.setVector3(
@@ -729,7 +731,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     planetary = mode < 1.5 && !(themed && mode < 0.5 && height < edge)
     if (resting(!planetary && low && !prime && !preparing, now, scene.getFrameId())) globe.rest()
     middleOf.copyFrom(center)
-    if (cover) cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
+    cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined
     sky.position.copyFrom(eye)
     shader.setFloat('site', site ? 1 : 0)
     shader.setFloat('height', height)

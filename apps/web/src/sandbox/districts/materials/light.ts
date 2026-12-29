@@ -7,10 +7,8 @@ export const light = `
 uniform sampler2D alloy,enamel;
 uniform vec4 frontMin[${reflectorLimit}],frontMax[${reflectorLimit}];
 uniform float frontCount;
-#ifdef WEBGL2
 uniform samplerCube districtRadiance;
 uniform float districtMip,districtShare;
-#endif
 
 float fifth(float f){return f*f*f*f*f;}
 vec3 sq(vec3 c){return c*c;}
@@ -91,12 +89,10 @@ vec3 neighbours(vec3 outside,vec3 R,float rough,float d){
 
 vec3 reflectionField(vec3 R,float rough,float d){
   vec3 sky=polarSky(R,rough);
-#ifdef WEBGL2
   // The right-handed Babylon probe reverses the cube's Y and Z axes.
   float mip=sat(.021+1.33*rough*rough)*districtMip;
   vec3 observed=textureLod(districtRadiance,R*vec3(1.,-1.,-1.),mip).rgb;
   sky=mix(sky,sq(observed)*1.17,districtShare*(.94-.26*rough));
-#endif
   if(rough<.318 && d<127. && frontCount>0.){
     float gloss=1.-smoothstep(.221,.318,rough);
     sky=mix(sky,neighbours(sky,R,rough,d),gloss);

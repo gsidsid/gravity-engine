@@ -52,7 +52,7 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
     if(mere.water>=1.){
       float shade=canopy.x;
       float woodShade=timber(pooled,range,1.,salt,0.);
-      vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
+      vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,canopy.y);
       gSun=sunshine(shaded,smoothstep(60.,450.,range),dapple(p,sun,shade),roots.x,1.-.042*woodShade);
       ${waterSurface}
       grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();

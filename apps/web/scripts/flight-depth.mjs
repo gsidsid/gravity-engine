@@ -1,48 +1,21 @@
-// Picture probes only. Read the signed linear camera depth already stored in
-// the temporal image by resolveShader. A nearest copy preserves silhouettes,
-// zero sky and negative ship depth, without copying a full-size float image.
-// The browser recorder serializes this function and compareDepth separately.
-export function depthReader(gl, width, height) {
-  const pixels = new Float32Array(width * height * 4)
-  let copy
-  return (lumen, target = lumen.targets?.image?.[lumen.count & 1], material) => {
-    if (!gl || !target?._framebuffer) return
-    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
-    const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
-    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
-    try {
-      if (scissor) gl.disable(gl.SCISSOR_TEST)
-      if (!copy) {
-        const current = gl.getParameter(gl.RENDERBUFFER_BINDING)
-        copy = gl.createFramebuffer()
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy)
-        const color = gl.createRenderbuffer()
-        gl.bindRenderbuffer(gl.RENDERBUFFER, color)
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA16F, width, height)
-        gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color)
-        gl.bindRenderbuffer(gl.RENDERBUFFER, current)
-        if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
-          throw Error('Cannot copy the motion probe depth')
-      } else gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy)
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target._framebuffer)
-      gl.blitFramebuffer(0, 0, target.width, target.height, 0, height, width, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, copy)
-      // A failed read must not replay the preceding picture's depths.
-      pixels[3] = NaN
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels)
-    } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw)
-      if (scissor) gl.enable(gl.SCISSOR_TEST)
-    }
-    const depth = new Float32Array(width * height)
-    for (let i = 0; i < depth.length; i++) {
-      const z = pixels[i * 4 + 3]
-      if (!Number.isFinite(z)) return
-      depth[i] = z
-      if (material) material[i] = pixels[i * 4]
-    }
-    return depth
+import { flightCapture } from './flight-capture.mjs'
+
+// One-shot depth diagnostic. Queue inside the frame, before endFrame, and
+// await the returned promise after submission. The motion recorder uses the
+// same kernel in its combined colour/depth mode to avoid a second readback.
+export function depthReader(engine, width, height) {
+  return async (lumen, target = lumen.targets?.image?.[lumen.count & 1], material) => {
+    if (!target) return
+    if (material && material.length !== width * height) throw Error('Wrong surface material size')
+    return new Promise((resolve, reject) => {
+      let frame
+      const read = flightCapture(engine, width, height, (item, _, depth) => {
+        if (material) material.set(item.material)
+        frame = depth
+      }, message => reject(Error(message)), 1, true, !!material)
+      read.enqueue({ r: { frame: 0 } }, target)
+      read.finish(() => resolve(frame))
+    })
   }
 }
 

@@ -1,6 +1,5 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -22,7 +21,7 @@ const band = (center: number) => Math.round(center / 6)
 // Group six diagonals at a time, so adjacent rows reuse their shared edges
 // even with a 16-vertex cache. A single prefix or suffix covers
 // either side of a cut. Keep skirts with the adjacent cell and winding intact.
-function diagonals(engine: ThinEngine) {
+function diagonals(engine: AbstractEngine) {
   const source = tileIndices()
   const double = probeGrid(2), quarter = probeGrid(4), eighth = probeGrid(8)
   const ordered = new Uint16Array(2 * full + double.length + quarter.length + eighth.length)
@@ -61,20 +60,14 @@ function diagonals(engine: ThinEngine) {
 
 // Off-screen and camera draws can reuse a tile's diagonal index order.
 // Preserve the original bindings for full draws and shadow passes.
-function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
+function slot(engine: AbstractEngine, mesh: Mesh, indices: DataBuffer) {
   const sub = mesh.subMeshes[0],
     geometry = mesh.geometry!
-  let vao: WebGLVertexArrayObject | undefined, program: Effect | undefined
   const binding = mesh.onBeforeDrawObservable.add(() => {
     if (!draw.count) return
     const effect = sub.effect ?? mesh.material?.getEffect()
     if (!effect) return
-    if (!vao || program !== effect) {
-      if (vao) engine.releaseVertexArrayObject(vao)
-      program = effect
-      vao = engine.recordVertexArrayObject(geometry.getVertexBuffers()!, indices, effect)
-    }
-    engine.bindVertexArrayObject(vao, indices)
+    engine.bindBuffers(geometry.getVertexBuffers()!, indices, effect)
     sub.indexStart = draw.start
     sub.indexCount = draw.count
   })
@@ -89,20 +82,16 @@ function slot(engine: ThinEngine, mesh: Mesh, indices: DataBuffer) {
       sub.indexStart = 0
       sub.indexCount = full
     },
-    dispose(lost = false) {
+    dispose() {
       if (draw.count) draw.restore()
       binding.remove()
-      if (vao && !lost) engine.releaseVertexArrayObject(vao)
     },
   }
   return draw
 }
 
 export function tiles(scene: Scene, camera: Camera) {
-  const driver = scene.getEngine()
-  if (!(driver instanceof ThinEngine) || driver.version !== 2 || !driver.getCaps().vertexArrayObject)
-    return
-  const engine = driver
+  const engine = scene.getEngine()
   let grid: ReturnType<typeof diagonals> | undefined
   // One bounded staging area for all partially submerged primary draws.
   // The ordinary diagonal cuts stay available even if this fills.
@@ -124,7 +113,7 @@ export function tiles(scene: Scene, camera: Camera) {
   }
   function reset(lost: boolean) {
     restore()
-    for (const draw of slots.values()) draw.dispose(lost)
+    for (const draw of slots.values()) draw.dispose()
     slots.clear()
     if (grid && !lost) engine._releaseBuffer(grid.buffer)
     if (coast && !lost) engine._releaseBuffer(coast.buffer)
@@ -172,9 +161,10 @@ export function tiles(scene: Scene, camera: Camera) {
     const count = end - first
     if (hidden) {
       if (!coast) {
+        const packed = new Uint16Array(16 * full)
         coast = {
-          packed: new Uint16Array(16 * full), count: 0,
-          buffer: engine.createIndexBuffer(new Uint16Array(3), true),
+          packed, count: 0,
+          buffer: engine.createIndexBuffer(packed, true, 'Coastline tile indices'),
           regular: sectionBits(grid.source), diagonal: sectionBits(grid.ordered.subarray(0, 2 * full)),
         }
       }

@@ -65,8 +65,8 @@ vec4 patchRock(vec2 uv,vec2 dx,vec2 dy,vec2 id,inout vec2 slope,float weight){
   slope+=(bump*m)*weight;
   return ore*weight;
 }
-vec4 brokenRock(vec2 chart,vec2 uv,out vec2 slope){
-  vec2 dx=dFdx(chart),dy=dFdy(chart);
+vec4 brokenRock(vec2 mapped,vec2 uv,out vec2 slope){
+  vec2 dx=dFdx(mapped),dy=dFdy(mapped);
   vec2 p=mat2(1.,0.,-.577350269,1.154700538)*uv*1.63;
   vec2 i=floor(p),j=fract(p);
   float k=step(1.,j.x+j.y);
@@ -275,7 +275,7 @@ void main(){
   vec4 under=texture2D(cover,(p.xz-extent.xy)/extent.z+.5,smoothstep(390.,2400.,range));
   float inside=1.-smoothstep(.45,.5,max(abs(p.x-extent.x),abs(p.z-extent.y))/extent.z);
   vec2 grove=inside*crownShade(p.xz,under.rg);
-  vec2 roots=rootShade(shadows,focus,p.xz,range,inside*under.a);
+  vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,inside*under.a);
   float leaf=sat(grove.r+grove.g*.69)*(1.-smoothstep(1380.,4120.,range))*(1.-.82*smoothstep(.04,.26,grade));
   float beam=illumination.r*daylight*(1.-.91*leaf)*(1.-.92*roots.x)*soilLight.x;
   float ao=illumination.g*(1.-.47*leaf)*(1.-.58*roots.g)*soilLight.y;
@@ -294,7 +294,7 @@ void main(){
   float spec=pow(halfCos,mix(34.,156.,gloss));
   color+=beamTint()*beam*spec*(.021+.17*gloss+.08*snow);
   color+=dome*gloss*ao*(.064+.51*fresnel)*smoothstep(-.16,.57,reflect(-v,n).y);
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
   vec4 road=roadAt(p.xz);
   float pixel=max(.047,.58*texel);
   float paved=1.-smoothstep(-pixel,2.2+4.83*fleck.r+2.41*fleck.a+pixel,road.x);

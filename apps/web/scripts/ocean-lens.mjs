@@ -1,145 +1,84 @@
 // Run from apps/web with node scripts/ocean-lens.mjs. Measure the material
 // before lighting and history. The unchanging part of each 2x2 pixel quad
 // stays at the same point of the same wave while the footprint grows.
-import { registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { chromium } from 'playwright'
-import { createCascade, packPatches } from '../src/sandbox/ocean/cascades.ts'
-import { createPattern, patternSize } from '../src/sandbox/ocean/pattern.ts'
-import { seas } from '../src/sandbox/ocean/liquids.ts'
-import { below, span } from '../src/sandbox/land/footing.ts'
-import { top } from '../src/sandbox/land/tile.ts'
-import { tileSize } from '../src/sandbox/ocean/waves.ts'
-
-async function waterSource() {
-  const loader = registerHooks({
-    resolve(name, context, next) {
-      if (context.parentURL?.includes('/src/sandbox/')) {
-        if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-        if (name.startsWith('.') && !/\.[a-z]+$/.test(name)) name += '.ts'
-      }
-      return next(name, context)
-    },
-  })
-  try {
-    return (await import('../src/sandbox/ocean/surface.ts')).fragmentSource
-  } finally {
-    loader.deregister()
-  }
-}
+import { withGPU } from '../tests/gpu-fixture.mjs'
 
 export async function probeOcean({ chart = false, kelp = false } = {}) {
-  const fragment = await waterSource()
-  const browser = await chromium.launch({
-    channel: process.env.GRAVITY_BROWSER || 'chromium',
-    args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-  })
-  try {
-    const page = await browser.newPage()
-    const sea = seas.ocean
-    const patchAt = []
-    packPatches(patchAt, [0, 0])
-    const water = [[22, 8], [3, 1]].map(wind => {
-      const layers = [0, 1, 2].map(i => createCascade(sea, i))
-      for (const layer of layers) layer.step(0, ...wind)
-      return { wind, maps: layers.map(layer => [...layer.pixels]), variance: layers.map(layer => layer.variance) }
-    })
-    return await page.evaluate(renderSea, {
-      fragment, water, sea, patchAt, tileSize, patternSize, pattern: [...createPattern()],
-      chart, kelp, below, span, top,
-    })
-  } finally {
-    await browser.close()
-  }
+  return withGPU(renderSea, { chart, kelp })
 }
 
-function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, pattern, chart, kelp, below, span, top }) {
+async function renderSea({ chart, kelp }) {
+  const { scene, fragment, RawTexture, Constants } = window.fixture
+  // Generate spectral maps in the renderer so no image arrays cross Playwright.
+  const { fragmentSource } = await import('/src/sandbox/ocean/surface.ts')
+  const { packPatches } = await import('/src/sandbox/ocean/cascades.ts')
+  const { WaveMaps } = await import('/src/sandbox/ocean/mipmaps.ts')
+  const { createPattern, patternSize } = await import('/src/sandbox/ocean/pattern.ts')
+  const { seas } = await import('/src/sandbox/ocean/liquids.ts')
+  const { below, span } = await import('/src/sandbox/land/footing.ts')
+  const { top } = await import('/src/sandbox/land/tile.ts')
+  const sea = seas.ocean
+  const patchAt = []
+  packPatches(patchAt, [0, 0])
   const width = 256, height = 144
-  const gl = new OffscreenCanvas(width, height).getContext('webgl2', { antialias: false })
-  if (!gl) throw Error('WebGL2 unavailable')
-  const program = gl.createProgram()
-  function attach(type, source) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, '#version 300 es\n#define BEND 5.0e-7\n' + source)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-    gl.attachShader(program, shader)
-  }
 
   // In an ordinary draw the bed and wave heights change at the same
   // time as the projected size. Use a constant flat shelf here. For
   // boundary probes, anchor even pixels and vary only their neighbours.
-  attach(gl.VERTEX_SHADER, `
-    out vec3 location,worldPoint;
-    out vec4 blow;
+  const vertexShader = `
+    attribute vec2 position;
+    varying vec3 location,worldPoint;
+    varying vec4 blow;
     uniform float metres;
     void main(){
-      vec2 q=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
-      gl_Position=vec4(q,0.,1.);
-      location=vec3(q.x*128.,0.,q.y*72.)*metres;
+      gl_Position=vec4(position,0.,1.);
+      location=vec3(position.x*128.,0.,position.y*72.)*metres;
       worldPoint=location;
       blow=vec4(0.);
-    }`)
-  attach(gl.FRAGMENT_SHADER, 'layout(location=0) out highp vec4 outputLight;\n' +
-    fragment.replaceAll('varying ', 'in ').replaceAll('texture2D', 'texture').replaceAll('gl_FragColor', 'outputLight')
-      .replace('void main(){', 'uniform float delta;\nvoid main(){')
-      .replace('vec2 p=location.xz,', 'vec2 p=location.xz+delta*mod(floor(gl_FragCoord.xy),2.),'))
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-  gl.useProgram(program)
-  const at = name => gl.getUniformLocation(program, name)
-  if (!at('delta')) throw Error('Water probe could not vary the sample footprint')
-  const fb = gl.createFramebuffer()
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-  const channels = Array.from({ length: 4 }, (_, i) => gl.COLOR_ATTACHMENT0 + i)
-  for (const channel of channels) {
-    const target = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, target)
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, channel, gl.TEXTURE_2D, target, 0)
+    }`
+  const source = fragmentSource
+    .replace('void main(){', 'uniform float delta;\nvoid main(){')
+    .replace('vec2 p=location.xz,', 'vec2 p=location.xz+delta*mod(floor(gl_FragCoord.xy),2.),')
+  if (!source.includes('location.xz+delta*mod')) throw Error('Water probe could not vary the sample footprint')
+  const samplers = ['long_', 'middle_', 'fine_', 'pattern', 'coast', 'washMap', 'terrain', 'shelf', 'shallows']
+  const fx = await fragment({
+    name: 'Ocean lens', source, vertexShader, width, height, outputs: Array(4).fill('rgba8unorm'),
+    defines: ['#define BEND 5.0e-7'], samplers,
+    uniforms: ['shelfBox', 'absorbs', 'scatters', 'bed', 'sun', 'patchAt', 'surf', 'roller',
+      'metres', 'delta', 'cameraPosition', 'body', 'seaState', 'airflow', 'seaLevel'],
+  })
+  const textures = {}
+  const waves = new WaveMaps(scene, sea)
+  for (const { name, texture } of waves.layers) textures[name] = texture
+  function texture(name, w, h, bytes) {
+    const raw = bytes instanceof Float32Array
+    textures[name]?.dispose()
+    const map = textures[name] = RawTexture.CreateRGBATexture(bytes, w, h, scene, !raw, false,
+      raw ? Constants.TEXTURE_NEAREST_SAMPLINGMODE : Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
+      raw ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE)
+    map.wrapU = map.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+    if (!raw) map.anisotropicFilteringLevel = 4
   }
-  gl.drawBuffers(channels)
-  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete ocean targets')
-  const filter = gl.getExtension('EXT_texture_filter_anisotropic')
-  function texture(unit, name, w, h, bytes) {
-    const t = gl.TEXTURE_2D, raw = bytes instanceof Float32Array
-    gl.activeTexture(gl.TEXTURE0 + unit)
-    gl.bindTexture(t, gl.createTexture())
-    gl.texImage2D(t, 0, raw ? gl.RGBA32F : gl.RGBA8, w, h, 0, gl.RGBA, raw ? gl.FLOAT : gl.UNSIGNED_BYTE, bytes)
-    gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, raw ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR)
-    gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, raw ? gl.NEAREST : gl.LINEAR)
-    if (!raw) {
-      gl.generateMipmap(t)
-      if (filter) gl.texParameterf(t, filter.TEXTURE_MAX_ANISOTROPY_EXT, 4)
-    }
-    gl.uniform1i(at(name), unit)
-  }
-  texture(0, 'pattern', patternSize, patternSize, new Uint8Array(pattern))
-  texture(1, 'shelf', 64, 128, new Float32Array(64 * 128 * 4).fill(6))
-  texture(2, 'coast', 64, 64, new Float32Array(64 * 64 * 4).fill(40000.5))
-  texture(3, 'terrain', 1, 1, new Float32Array(4))
-  gl.uniform4f(at('shelfBox'), -100000, -100000, .000005, 64)
-  gl.uniform3fv(at('absorbs'), sea.absorbs)
-  gl.uniform3fv(at('scatters'), sea.scatters)
-  gl.uniform3fv(at('bed'), sea.bed)
-  gl.uniform3f(at('sun'), .1, .99, .05)
-  gl.uniform4fv(at('patchAt'), patchAt)
-  gl.uniform4f(at('surf'), 7.5, .25, sea.gravity, sea.foams)
-  gl.uniform1f(at('roller'), 1)
-  const read = index => {
-    gl.readBuffer(channels[index])
-    const out = new Uint8Array(4 * width * height)
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
-    return out
-  }
-  const draw = (pixel, offset = 0, normals = false) => {
-    gl.uniform1f(at('metres'), pixel / .6)
-    gl.uniform1f(at('delta'), offset / .6)
-    gl.uniform3f(at('cameraPosition'), 0, 400 * pixel, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    const base = read(2), kinds = read(3), normal = normals ? read(1) : undefined
-    if (gl.getError() || gl.isContextLost()) throw Error('Water draw failed')
+  texture('pattern', patternSize, patternSize, createPattern())
+  texture('shelf', 64, 128, new Float32Array(64 * 128 * 4).fill(6))
+  texture('coast', 64, 64, new Float32Array(64 * 64 * 4).fill(40000.5))
+  texture('terrain', 1, 1, new Float32Array(4))
+  texture('washMap', 1, 1, new Uint8Array(4))
+  texture('shallows', 1, 1, new Float32Array(4))
+  let shelfBox = [-100000, -100000, .000005, 64], wind, variance
+  const draw = async (pixel, offset = 0, normals = false) => {
+    fx.draw(e => {
+      for (const name of samplers) e.setTexture(name, textures[name])
+      e.setFloat4('shelfBox', ...shelfBox).setFloat('seaLevel', chart ? 12 : 0)
+      e.setFloat3('absorbs', ...sea.absorbs).setFloat3('scatters', ...sea.scatters)
+      e.setFloat3('bed', ...sea.bed).setFloat3('sun', .1, .99, .05)
+      e.setArray4('patchAt', patchAt).setFloat4('surf', 7.5, .25, sea.gravity, sea.foams).setFloat('roller', 1)
+      e.setFloat4('body', ...variance, sea.index).setFloat4('seaState', 0, 17, Math.hypot(...wind), 0)
+      e.setFloat2('airflow', ...wind).setFloat('metres', pixel / .6).setFloat('delta', offset / .6)
+      e.setFloat3('cameraPosition', 0, 400 * pixel, 0)
+    }, { clear: [0, 0, 0, 0] })
+    const base = await fx.read(2), kinds = await fx.read(3), normal = normals ? await fx.read(1) : undefined
     const luma = new Float32Array(width * height)
     for (let i = 0; i < luma.length; i++) {
       const k = i * 4
@@ -162,18 +101,25 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     const length = Math.hypot(x, y, z)
     return [x / length, y / length, z / length]
   }
+  async function sweep(values, measure) {
+    const series = []
+    for (const value of values) series.push(await measure(value))
+    return series
+  }
   const results = []
-  for (const { wind, maps, variance } of water) {
-    maps.forEach((bytes, i) => texture(4 + i, ['long_', 'middle_', 'fine_'][i], tileSize, tileSize, new Uint8Array(bytes)))
-    gl.uniform4f(at('body'), ...variance, sea.index)
-    gl.uniform4f(at('seaState'), 0, 17, Math.hypot(...wind), 0)
-    gl.uniform2fv(at('airflow'), wind)
+  for (wind of [[22, 8], [3, 1]]) {
+    for (const { cascade } of waves.layers) {
+      cascade.reset()
+      cascade.step(0, ...wind)
+    }
+    variance = waves.layers.map(({ cascade }) => cascade.variance)
+    waves.upload()
     if (kelp) {
       // On a square field of value noise, edges line up halfway between
       // knots. Measure energy on those rows and columns on an otherwise
       // featureless shelf. Use linear light before temporal reconstruction.
-      const beds = [1, 2, 3, 4, 6, 8.5, 12, 16, 23].map(pixel => {
-        const { luma } = draw(pixel)
+      const beds = await sweep([1, 2, 3, 4, 6, 8.5, 12, 16, 23], async pixel => {
+        const { luma } = await draw(pixel)
         let mean = 0, square = 0
         for (const y of luma) { mean += y; square += y * y }
         mean /= luma.length
@@ -210,19 +156,18 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
       // Move the left edge across a column of pixel centres, holding
       // the camera, sampled triangle, waves and light fixed. The small
       // atlas has one flat root tile repeated over the four quadrants.
-      gl.uniform1f(at('seaLevel'), 12)
       const crossings = []
       const atlas = new Float32Array(4 * span * (below + span))
       for (const bed of [0, 6]) {
         atlas.fill(bed, 0, 4 * span * below)
         atlas.fill(1 + (top << 10), 4 * span * below)
-        texture(3, 'terrain', span, below + span, atlas)
+        texture('terrain', span, below + span, atlas)
         for (const metres of [2, 20, 80]) {
-          const pass = offset => {
-            gl.uniform4f(at('shelfBox'), .5 * metres + offset, -20480, 1 / 40960, 64)
-            return draw(.6 * metres).luma
+          const pass = async offset => {
+            shelfBox = [.5 * metres + offset, -20480, 1 / 40960, 64]
+            return (await draw(.6 * metres)).luma
           }
-          const inside = pass(-.125), outside = pass(.125)
+          const inside = await pass(-.125), outside = await pass(.125)
           let change = 0, mean = 0
           for (let y = 0; y < height; y++) {
             const i = y * width + width / 2
@@ -235,8 +180,8 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
       results.push({ wind, crossings })
       continue
     }
-    const joins = [.4, .7, .9, 6, 40].map(pixel => {
-      const a = draw(pixel, -.001 * pixel, true), b = draw(pixel, .001 * pixel, true)
+    const joins = await sweep([.4, .7, .9, 6, 40], async pixel => {
+      const a = await draw(pixel, -.001 * pixel, true), b = await draw(pixel, .001 * pixel, true)
       let change = 0, direction = 0, count = 0
       for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
         const i = y * width + x
@@ -249,8 +194,8 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
       }
       return { pixel, change: change / count, degrees: direction * 180 / (Math.PI * count) }
     })
-    const zoom = [.1, 1, 4, 12, 35, 50].map(pixel => {
-      const { luma: a } = draw(pixel)
+    const zoom = await sweep([.1, 1, 4, 12, 35, 50], async pixel => {
+      const { luma: a } = await draw(pixel)
       let tone = 0, detail = 0, bright = 0, count = 0
       for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
         const i = y * width + x, value = a[i]
@@ -264,6 +209,10 @@ function renderSea({ fragment, water, sea, patchAt, tileSize, patternSize, patte
     })
     results.push({ wind, joins, zoom })
   }
+  fx.dispose()
+  for (const { name } of waves.layers) delete textures[name]
+  waves.dispose()
+  for (const map of Object.values(textures)) map.dispose()
   return results
 }
 

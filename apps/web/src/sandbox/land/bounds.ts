@@ -1,10 +1,23 @@
 import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { Geometry } from '@babylonjs/core/Meshes/geometry'
 import type { Scene } from '@babylonjs/core/scene'
 import { fall } from './curve.ts'
 
 type Footprint = { x: number; z: number; size: number }
+
+// A rock's packed coordinates include its table index, and the shared
+// ground grid is local to every tile. Neither can supply world-space bounds
+// by scanning CPU positions. Provide the same survey bounds before binding
+// positions, as for shared hull pieces, to avoid expanding every vertex.
+export function surveyBounds<T extends BoundingInfo>(shape: Geometry | null, bounds: T) {
+  if (shape) {
+    shape.useBoundingInfoFromGeometry = true
+    shape._boundingInfo = bounds
+  }
+  return bounds
+}
 
 /** The shader bends a translated grid towards the planet and lowers at
  * most another 40 m inside the contact patch. A chart-wide worst drop

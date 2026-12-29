@@ -135,33 +135,55 @@ test('a stopped wreck emits on impact, smokes over time and strikes again in a n
 
 test('same-location snow to bare soil refreshes every dust texel on the first stir only', t => {
   const { scene, engine, air } = flight(t)
-  // Capture both unmodified upload buffers. Only the GPU targets are absent.
+  // Reconstruct each resident RGBA32F field from its actual WebGPU writes.
+  // A stable refresh must leave every texel intact without another transfer.
   const caps = engine.getCaps()
   caps.textureHalfFloatRender = caps.textureHalfFloatLinearFiltering = true
-  const data = []
+  const data = new Map()
+  let bytes = 0
   engine.createMultipleRenderTarget = () => ({ textures: [{}, {}, {}], dispose() {} })
   engine.updateTextureWrappingMode = engine.bindFramebuffer = () => {}
-  engine.updateRawTexture = (_, cells) => data.push(cells.slice())
+  engine.updateTextureData = (texture, cells, x, y, width, height) => {
+    assert.equal(cells.length, width * height * 4)
+    assert.ok(x >= 0 && y >= 0 && x + width <= 80 && y + height <= 80)
+    bytes += cells.byteLength
+    if (!data.has(texture)) data.set(texture, new Float32Array(80 * 80 * 4).fill(NaN))
+    const out = data.get(texture)
+    for (let row = 0; row < height; row++)
+      out.set(cells.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * 80 + x) * 4)
+  }
   const layer = createLayer(scene)
   t.after(() => layer.dispose())
   air.density_kg_m3 = 1
   let count = 0
   function stir(ground, level) {
-    data.length = count = 0
+    bytes = count = 0
     layer.step(.05, air, true, 0, () => level, () => { count++; return ground })
-    return data.slice()
+    assert.equal(data.size, 2)
+    const land = layer.marks.land.getInternalTexture()
+    const tone = [...data.keys()].find(texture => texture !== land)
+    return [data.get(land).slice(), data.get(tone).slice()]
   }
   const snow = lay('range', { deep: .2 }), rock = lay('badlands', {})
   const exact = stir(rock, 20)
-  assert.equal(exact.length, 2)
+  assert.equal(bytes, 2 * 6400 * 16)
+  assert.ok(exact.every(map => map.every(Number.isFinite)))
   assert.equal(count, 6400)
   layer.clear()
   const white = stir(snow, 0)
-  assert.equal(white[1][0], Math.fround(snow.tone[0]))
+  assert.equal(bytes, 2 * 6400 * 16)
+  for (let k = 0; k < 6400; k++) {
+    assert.equal(white[0][k * 4], 0)
+    assert.equal(white[1][k * 4], Math.fround(snow.tone[0]))
+    assert.equal(exact[0][k * 4], 20)
+    assert.equal(exact[1][k * 4], Math.fround(rock.tone[0]))
+  }
   layer.clear()
   const bare = stir(rock, 20)
   assert.equal(count, 6400)
+  assert.equal(bytes, 2 * 6400 * 16)
   assert.deepEqual(bare, exact)
   assert.deepEqual(stir(rock, 20), exact)
   assert.equal(count, 400)
+  assert.equal(bytes, 0)
 })

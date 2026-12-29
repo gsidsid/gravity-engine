@@ -1,6 +1,5 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
@@ -58,7 +57,8 @@ import {
 } from './pasture'
 import { afar } from './afar'
 import { buriedGLSL, canopyGLSL, canopyOf, canopyUniforms } from '../light/canopy'
-import { bladesGLSL } from './kinds'
+import { bladeShape, fallenGLSL, species } from './kinds'
+import { bindPlantKinds } from './species'
 import { grown, natives, organs } from './natives'
 import type { Task } from './pasture.worker'
 
@@ -324,7 +324,7 @@ void main(){
 `
 export const stillVertex =
   shared +
-  bladesGLSL +
+  species.declaration +
   canopyGLSL +
   buriedGLSL +
   String.raw`
@@ -360,7 +360,7 @@ void main(){
 export const stillFragment = (traced: boolean) =>
   air +
   (traced ? surface : forward) +
-  bladesGLSL +
+  bladeShape +
   String.raw`
 uniform vec4 prevailing;
 flat varying vec4 leafCut;varying vec3 leafAt;
@@ -378,9 +378,9 @@ void main(){
     float w=abs(leafAt.y),side=leafAt.y>0.?1.:-1.,u=(leafAt.x-.13)/.87;
     float fine=max(fwidth(leafAt.y),1e-4),half_=u>0.?max(bladeHalf(u,side,leafCut,r),.012):.012;
     vec2 hole=vec2(u-.2-.6*r.y,leafAt.y-leafCut.x*(r.z-.5));
-    float cover=sat(.5+(half_-w)/fine);
-    if(r.w>.72)cover=min(cover,sat(.5+(length(hole)-.03-.07*r.x)/fine));
-    if(cover<=.04+.92*fract(grain+.37))discard;
+    float bladeCoverage=sat(.5+(half_-w)/fine);
+    if(r.w>.72)bladeCoverage=min(bladeCoverage,sat(.5+(length(hole)-.03-.07*r.x)/fine));
+    if(bladeCoverage<=.04+.92*fract(grain+.37))discard;
     float near=1.-smoothstep(.02,.12,fine);
     float rib=1.-smoothstep(.008,.03,w),vein=.5+.5*cos((u-w*.75)*44.);
     tint*=1.+near*(.35*rib+.16*(vein-.5)-.3*smoothstep(.55,1.,w/half_)*r.x);
@@ -403,7 +403,7 @@ const riseRows = riseAcross * texels.length
 /** For the ground's own shader: colour of the cover that is too small to draw,
  * with its weight. */
 export const chartGLSL =
-  bladesGLSL +
+  bladeShape +
   String.raw`
 uniform highp sampler2D chart;
 uniform vec4 chartAt;
@@ -472,15 +472,15 @@ float upright(vec2 p,vec3 v,float tall,float footprint){
 }
 // What fell from the trees and lies about, each leaf cut as its kind is. Three
 // layers lie over each other. Where a pixel holds several leaves, their mean.
-const int shedKinds[5]=int[5](${['aspen', 'maple', 'oak', 'birch', 'willow'].map((id) => natives.findIndex((s) => s.id === id)).join()});
+${fallenGLSL}
 vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolved){
   vec2 q=mat2(.8,.6,-.6,.8)*p;
-  float cover=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
+  float litterCoverage=sat(shed*(.62+.9*resolved.y*tuftNoise(p/.6)+.5*resolved.z*tuftNoise(q/2.3)));
   float wet=mix(1.,.5,smoothstep(.3,.85,moist));
   float seen=resolved.x;
   vec3 low=vec3(.075,.045,.028)*wet,high=vec3(.36,.225,.13)*wet;
-  vec3 far=mix(below,mix(low,high,.35),cover);
-  if(seen<=0.||cover<=0.)return far;
+  vec3 far=mix(below,mix(low,high,.35),litterCoverage);
+  if(seen<=0.||litterCoverage<=0.)return far;
   // From the top down, until something hides what lies below.
   vec3 near=vec3(0.);
   float open=1.;
@@ -493,7 +493,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
     for(int k=3;k>=0&&open>.02;k--){
       vec2 cell=base+vec2(k&1,k>>1);
       ivec2 c=ivec2(cell)*4;
-      if(tuftHash(c+ivec2(0,1))>1.15*cover)continue;
+      if(tuftHash(c+ivec2(0,1))>1.15*litterCoverage)continue;
       vec4 r=vec4(tuftHash(c),tuftHash(c+ivec2(1,0)),0.,0.);
       vec2 d=u-cell-r.xy;
       if(dot(d,d)>.27)continue;
@@ -503,7 +503,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
       vec2 way=vec2(cos(turn),sin(turn));
       float a=dot(d,way)/len+.5,w=(d.y*way.x-d.x*way.y)/len;
       if(a<=0.||a>=1.)continue;
-      vec4 cut=kindBlade[shedKinds[t.x>.8?int(19.99*(t.x-.8)):own]];
+      vec4 cut=fallenShape(t.x>.8?int(19.99*(t.x-.8)):own);
       float side=w>0.?1.:-1.,b=(a-.14)/.86;
       w=abs(w);
       float fine=footprint/(size*len)+.01,half_=max(bladeHalf(b,side,cut,r),.014);
@@ -516,7 +516,7 @@ vec3 fallen(vec3 below,vec2 p,float shed,float moist,float footprint,vec3 resolv
       open*=1.-on;
     }
   }
-  return mix(far,near+open*mix(below,low,.6*cover),seen);
+  return mix(far,near+open*mix(below,low,.6*litterCoverage),seen);
 }
 vec4 chartOf(vec2 p){
   vec4 sum=vec4(0.);
@@ -847,7 +847,7 @@ type Answer = { plot?: Plot; strewn?: Strewn; chart?: ReturnType<typeof survey> 
 
 // A gap between plots releases the last submesh's program even though the
 // lawn is still in view. Hold one cache reference per actual shader until
-// the last survey on this terrain retires. Meshes, VAOs and all material
+// the last survey on this terrain retires. Meshes, vertex streams and all material
 // bindings still belong to the individual plots and surveys.
 const lawnPrograms = sharedSurvey((scene: Scene) => {
   const held = new Set<Effect>()
@@ -882,7 +882,7 @@ export function lawn(
   woods: readonly { trees: Float32Array }[] = [],
 ) {
   const scene = root.getScene(),
-    engine = scene.getEngine()
+    engine = scene.getEngine() as WebGPUEngine
   // The ground that is drawn, once the caller has given it.
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
   const soil = reading(data),
@@ -960,6 +960,7 @@ export function lawn(
     ['place', 'facing', 'ink', 'trim'],
     false,
   )
+  bindPlantKinds(litter)
   const fields = afar({
     root,
     material: (k) =>
@@ -1188,7 +1189,7 @@ export function lawn(
     if (!moved || !texture) return
     const u = ((p.i % wrap) + wrap) % wrap,
       v = ((p.j % wrap) + wrap) % wrap
-    ;(engine as Engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+    engine.updateTextureData(texture, slot, u * each, v * each, each, each)
   }
   let next = 0
   const drop = (part?: Part) => {
@@ -1567,7 +1568,7 @@ export function lawn(
       }
       const texture = changed && chart.getInternalTexture()
       if (texture)
-        (engine as Engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
+        engine.updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
     }
     wanted.sort((a, b) => a.rank - b.rank)
     // Never submit optional jobs while even one current plot or chart
@@ -1587,7 +1588,7 @@ export function lawn(
   function draw(u: number, v: number, square: Uint8Array) {
     const texture = chart.getInternalTexture()
     if (texture)
-      (engine as Engine).updateTextureData(texture, square, u * block, v * block, block, block)
+      engine.updateTextureData(texture, square, u * block, v * block, block, block)
   }
   if (import.meta.env?.DEV)
     Object.assign(globalThis, {

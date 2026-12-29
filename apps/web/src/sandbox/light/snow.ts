@@ -1,9 +1,9 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import { bankLimit, Ledger, sheets, slotOf, type Piece, type Sheet } from './ledger'
 import { bankReach, bedClearance, windSize } from './rings'
 import { detailGLSL, grain } from '../view/detail.ts'
@@ -448,18 +448,13 @@ void main(){
   outColor=vec4(clamp(g*.5+.5,0.,1.),f.x,clamp(1.-f.y/2.4,0.,1.));
 }`
 
-/** Reading the sheets. `layer` finds the snow a view ray meets first. */
-export const snowRead =
+/** Drift meshes use only the terrain sheets and grain. Every declared
+ * resource needs a binding even if the shader compiler drops its reads. */
+export const driftRead =
   depositGLSL +
-  cleared +
-  holds +
   String.raw`
-uniform highp sampler2D wideHeights,nearHeights,shipHeights,coatHeights;
-uniform highp sampler2D nearBed,wideBed,shipBed,coatBed;
-uniform sampler2D snowGrain,frostFern;
-// A round lip: 0 where it lets go, 1 where it holds in full.
-float tear(float x){float u=clamp(x/.13+.25,0.,1.);return sqrt(u*(2.-u));}
-struct Snow{float cover;float deep;float crust;vec3 n;float sun;float ao;vec2 at;};
+uniform highp sampler2D nearBed,wideBed;
+uniform sampler2D snowGrain;
 vec4 grainAt(vec2 p,float px){
   // The sampler cannot know the size of a pixel here.
   float a=log2(max(1.,px*512./.61)),b=log2(max(1.,px*512./2.27));
@@ -475,26 +470,43 @@ float clodAt(vec2 p,float px){
   vec2 q=vec2(.819*p.x+.574*p.y,.819*p.y-.574*p.x);
   return textureLod(snowGrain,p/3.81,max(2.6,log2(max(1.,px*134.)))).b*.45+textureLod(snowGrain,q/14.2+.37,max(1.2,log2(max(1.,px*36.)))).b*.55;
 }
+`
+
+/** Specialize each reader at the shader source. WebGPU binds separate
+ * textures and samplers and cannot pass a combined sampler to a function. */
+export const snowRead =
+  driftRead +
+  cleared +
+  holds +
+  String.raw`
+uniform highp sampler2D wideHeights,nearHeights,shipHeights,coatHeights;
+uniform highp sampler2D shipBed,coatBed;
+uniform sampler2D frostFern;
+// A round lip: 0 where it lets go, 1 where it holds in full.
+float tear(float x){float u=clamp(x/.13+.25,0.,1.);return sqrt(u*(2.-u));}
+struct Snow{float cover;float deep;float crust;vec3 n;float sun;float ao;vec2 at;};
+` +
+  ['shipBed', 'coatBed', 'nearBed', 'wideBed'].map((bed) => String.raw`
 // p, g, v, l: place, normal, way to the lens and to the sun, in the sheet's
 // axes. from, span: its low corner and width in metres. px: metres per pixel.
 // pick: which thickness of the sheet, on top or at ground level.
 // hang: how much a clod shifts the edge, in units of slope, and how steep the
 // surface is over some metres. On a broad roof the slope hardly changes, so there
 // a little has to be enough. The facets of a mesh must not draw the edge.
-void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
+void ${bed}Layer(vec4 pick,vec2 hang,float share,vec2 from,float span,vec3 p,vec3 g,vec3 v,vec3 l,float px,float most,inout Snow o){
   vec2 slope=g.xz/max(g.y,.25);
   // Where the ground gets too steep it tears off, and single clods stay behind
   // further down. How much more it could hold here, in units of slope:
   float ragged=hang.x,spare=limit(p.xz)-hang.y;
   if(spare<-.52*ragged-.04)return;
-  float step_=span/float(textureSize(bed_,0).x);
+  float step_=span/float(textureSize(${bed},0).x);
   // A shift within a texel, or a rim across the grid would show its steps.
   vec2 stray=grainAt(p.xz*.23,px*.23).rg*step_*1.6;
   // Close by the tear is part of the relief: it has a wall, a shadow and hides
   // what is behind it. From afar one value per pixel does.
   float fine=1.-smoothstep(.014,.03,px),still=clodAt(p.xz,px);
   #define CLOD(q) (fine>0.?mix(still,clodAt(q,px),fine):still)
-  #define BED(q) (share*dot(textureLod(bed_,((q)+stray-from)/span,0.),pick))
+  #define BED(q) (share*dot(textureLod(${bed},((q)+stray-from)/span,0.),pick))
   #define SHAPE(b) (tear(spare+ragged*((b)-.5))*max(.2,1.+1.5*((b)-.5)))
   #define THICK(q) (BED(q)*SHAPE(CLOD(q)))
   vec2 q=p.xz;
@@ -523,7 +535,7 @@ void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float 
   vec2 lump=vec2(kx-kX,kz-kZ)/(2.*f)*deep*lumps;
   lump*=1./max(1.,length(lump)/1.8);
   vec4 grit=grainAt(q,px);
-  o.crust=textureLod(bed_,(q-from)/span,0.).g;
+  o.crust=textureLod(${bed},(q-from)/span,0.).g;
   // Grain eats into thin snow first, so an edge ends in crumbs, not a blur.
   float thin=s-.009*(1.-grit.b)-.0015,soft=.0016+.10*min(px,.25)+.006*o.crust;
   o.cover=smoothstep(-soft,soft,thin);
@@ -544,8 +556,12 @@ void layer(highp sampler2D bed_,vec4 pick,vec2 hang,float share,vec2 from,float 
     // A coarse sheet would throw steps instead of a shadow on what lies beside.
     o.sun=1.-clamp(dark,0.,1.)*show*max(o.cover,1.-smoothstep(.065,.08,step_));
   }
+  #undef THICK
+  #undef SHAPE
+  #undef BED
+  #undef CLOD
 }
-`
+`).join('')
 
 /** One solid that carries its own snow. */
 export type Coat = { roots: [number, number]; low: [number, number]; span: number }
@@ -554,7 +570,7 @@ export type Placed = { coat: Coat; id: string }
 const CLAMP = false,
   REPEAT = true
 export class SnowSheets {
-  private readonly engine: Engine
+  private readonly engine: WebGPUEngine
   private readonly pairs: Record<'near' | 'wide', { h?: RenderTargetWrapper; bed?: RenderTargetWrapper; ledger: Ledger }>
   private readonly coats = new Map<string, { h: RenderTargetWrapper; bed: RenderTargetWrapper; coat: Coat; bedKey: number }>()
   private grain?: RenderTargetWrapper
@@ -571,7 +587,7 @@ export class SnowSheets {
   private readonly share = { near: 0, wide: 0 }
   private matter?: Deposit
   readonly scars: number[] = new Array(24).fill(0)
-  constructor(engine: Engine) {
+  constructor(engine: WebGPUEngine) {
     this.engine = engine
     const pair = (s: Sheet) => ({ ledger: new Ledger(s) })
     this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
@@ -625,13 +641,11 @@ export class SnowSheets {
     if (!this.grain) {
       this.grain = this.target(512, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'snow grain', true)
       this.fern = this.target(1024, Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTUREFORMAT_RGBA, 3, REPEAT, 'frost feathers', true)
-      const gl = engine._gl as WebGL2RenderingContext
       for (const [name, tile] of [['grain', this.grain], ['fern', this.fern]] as const) {
         stage(name, tile)
         draw()
-        engine._bindTextureDirectly(gl.TEXTURE_2D, tile.texture!, true)
-        gl.generateMipmap(gl.TEXTURE_2D)
-        engine._bindTextureDirectly(gl.TEXTURE_2D, null)
+        // Closing the render pass generates the requested mip chain once.
+        engine.unBindFramebuffer(tile)
       }
     }
   }

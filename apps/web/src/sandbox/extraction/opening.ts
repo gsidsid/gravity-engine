@@ -127,7 +127,7 @@ vec4 outside(vec3 base,vec3 ray,float stopM){
   vec2 interval=segment(origin-vec3(0.,dimensions.y,0.),ray,dimensions);
   float begin=max(interval.x,0.),end=min(stopM,interval.y);
   if(end<=begin)return vec4(0.,0.,0.,1.);
-  float jitter=fract(phaseShift+52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
   int steps=end-begin>98.*scale?22:14;
   float dt=(end-begin)/float(steps);
   float sunlit=smoothstep(-.04,.17,sun.y);

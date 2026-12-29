@@ -12,8 +12,8 @@ const replace = (code, from, to) => {
 
 // Use the shipped Babylon FXAA algorithm with the original preset. The
 // lighting target is bilinear and gamma encoded. Reconstruct the eight
-// interpolated offsets in the pixel shader, allowing precisely the same
-// full-screen triangle, uniforms, targets and filtering as temporal.
+// interpolated offsets in compute, preserving the same
+// dispatch size, uniforms, targets and filtering as temporal.
 function fxaa() {
   const directions = fxaaVertexShader.shader.match(/sampleCoordS=[^}]+?;(?=gl_Position=)/)?.[0]
   assert.equal(directions?.match(/sampleCoord[A-Z]+=vUV/g)?.length,8)
@@ -28,14 +28,7 @@ function fxaa() {
 }
 
 export function spatialShader(method) {
-  const header = `
-precision highp float;
-precision highp int;
-in vec2 vUV;
-layout(location=0) out vec4 outColor;
-uniform sampler2D lit;
-uniform vec2 full;
-`
+  const header = 'vec2 vUV;\nvec4 outColor;\n'
   if (method==='fxaa') return header+fxaa()
   if (method==='linear') return header+'void main(){outColor=textureLod(lit,vUV,0.);}'
   assert.equal(method,'ssaa')
@@ -43,7 +36,7 @@ uniform vec2 full;
   // attachments are larger. The view, detail rule and HUD are unchanged.
   return header+`
 void main(){
-  ivec2 p=2*ivec2(gl_FragCoord.xy);
+  ivec2 p=2*ivec2(gl_GlobalInvocationID.xy);
   vec3 sum=vec3(0.);
   for(int j=0;j<4;j++){
     vec3 c=texelFetch(lit,p+ivec2(j&1,j>>1),0).rgb;
@@ -56,6 +49,10 @@ void main(){
 export function aliasSampling(method, native) {
   assert(['temporal','fxaa','linear','ssaa'].includes(method),'Unknown AA experiment')
   return (name,code) => {
+    if(name==='light/temporal.ts'){
+      const label="label: 'Light • temporal resolve'"
+      return replace(code,label,label+', timestampWrites: globalThis.__aliasTimestamp?.(engine._device,'+JSON.stringify(method)+',width,height,times)')
+    }
     if(name==='light/pipeline.ts'){
       // Never let timings or image readbacks change render dimensions
       // within a comparison. Native and SSAA have explicit source sizes.
@@ -73,8 +70,16 @@ export function aliasSampling(method, native) {
       return replace(code,'jx: halton(i + 1, 2) - .5, jy: halton(i + 1, 3) - .5','jx: 0, jy: 0')
     }
     if(name==='light/passes.ts'){
-      const start='export const resolveShader ='
-      return replace(code,start,start+' '+JSON.stringify(spatialShader(method))+'\nconst unusedTemporal =')
+      // Retain the compute interface so a timed sample always consists
+      // of one dispatch to the same full-resolution rgba16float target.
+      const start=code.indexOf('export function resolveCompute()')
+      const body=code.indexOf('#define lit sampler2D(',start)
+      const end=code.indexOf('`\n}',body)
+      assert(start>0 && body>start && end>body)
+      const solve=replace(spatialShader(method),'void main(){','void spatial(){')
+      return code.slice(0,body)+'#define lit sampler2D(litMap,linearSampler)\n'+solve+
+        '\nvoid main(){ivec2 p=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(p,ivec2(target))))return;'+
+        'vUV=(vec2(p)+.5)/target;spatial();imageStore(outputImage,p,outColor);}\n'+code.slice(end)
     }
     return code
   }

@@ -3,6 +3,8 @@ import { bend, curve } from '../land/curve'
 import type { Daylight } from '../urban/daylight'
 import { cityDefinitions, cityApply } from '../urban/daylight/shading'
 import { pipelineOf } from '../light/pipeline'
+import { Glazing } from '../light/glass'
+import { TerminalMaterial } from '../renderer/terminal'
 import { substances } from '../light/substance'
 import { portDefinitions, portSurface, portVertex } from '../light/port'
 import { beamBearing, beaconSites } from '../berths/operations'
@@ -27,9 +29,8 @@ import { siteNoise, deposits, roofDeposit, infield, access, yardDeposit } from '
 import type { MaterialDefines } from '@babylonjs/core/Materials/materialDefines'
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
-import { ApronVisibility } from '../view/apronLight'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { halls, storage } from './layout'
 
 // Object-space lighting keeps the reflection capture and camera-relative
@@ -259,7 +260,7 @@ const street = String.raw`
 // There is no second set of lane coordinates and the terminal remains
 // usable on its own when the adjoining relief has no district network.
 const feeder = String.raw`
-  #if defined(PORT_ROUTES) && defined(WEBGL2)
+  #if defined(PORT_ROUTES)
   {
     vec2 xy=siteP.xz;
     float footprint=max(.047,.58*max(length(dFdx(xy)),length(dFdy(xy))));
@@ -305,6 +306,15 @@ const lockLight = String.raw`
   }
 `
 
+// Babylon chooses the uniform layout before plugins attach. Select GLSL
+// source here for the flight compiler, leaving other materials on native WGSL.
+export function portMaterial(name: string, scene: Scene, terminal = false) {
+  const Surface = terminal ? TerminalMaterial : StandardMaterial
+  const material = new Surface(name, scene, true)
+  if (terminal) new Glazing(material)
+  return material
+}
+
 export class PortFinish extends MaterialPluginBase {
   private readonly field: Flux
   private readonly surfaces?: ReturnType<typeof substances>
@@ -323,7 +333,7 @@ export class PortFinish extends MaterialPluginBase {
       this.surfaces = substances(scene)
       material.disableLighting = true
       material.fogEnabled = false
-    } else new ApronVisibility(material)
+    }
     let style = 0
     if (field.site) {
       const { code, name, extent, wash, deck, roof } = field.site
@@ -354,9 +364,6 @@ export class PortFinish extends MaterialPluginBase {
       )
     }
     Object.assign(defines, {
-      // Only WebGPU reads this. Here it makes the same shader twice, once for
-      // meshes with long indices.
-      VERTEX_PULLING_INDEX_BUFFER_32BITS: false,
       LUMEN: !!this.surfaces,
       CITY_COVER:!!this.surfaces&&!!mesh.metadata?.daylight,
       CITY_SHAPES:!!this.surfaces&&!!mesh.metadata?.cityShapes,

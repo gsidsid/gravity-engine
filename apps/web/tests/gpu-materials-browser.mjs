@@ -1,0 +1,86 @@
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js'
+import { attach } from './gpu-fixture-browser.mjs'
+
+const shell = 'Terminal • shell and glazing'
+
+function check(material, language, plugin) {
+  if (!material || material.shaderLanguage !== language ||
+      (plugin && !material.pluginManager?.getPlugin(plugin)))
+    throw Error('Unexpected material language or plugins on ' + (material?.name ?? plugin))
+}
+
+// Construct the actual plugin hosts. The fleet's one-part frame needs no skin.
+async function checkFlight(scene, portMaterial) {
+  const { FleetView } = await import('../src/fleet/view.ts')
+  check(portMaterial(shell, scene, true), ShaderLanguage.GLSL, 'Glazing')
+  new FleetView(scene, { 1: {
+    center: [0, 0, 0], parts: [{ at: [0, 0, 0], half: [1, 1, 1], turn: [0, 0, 0, 1] }],
+    skin: { panels: [] },
+  } })
+  check(scene.getMaterialByName('hull 1'), ShaderLanguage.GLSL, 'Wear')
+  for (const name of ['shards', 'sparks']) check(scene.getMaterialByName(name), ShaderLanguage.WGSL)
+}
+
+async function open(flight) {
+  const canvas = document.body.appendChild(document.createElement('canvas'))
+  canvas.width = canvas.height = 32
+  const backend = flight
+    ? { canvas, engine: await (await import('../src/sandbox/view/scene.ts')).flightEngine(canvas) }
+    : await (await import('../src/presentation/babylon.ts')).displayBackend(canvas)
+  const { engine, scene, device, FreeCamera, Vector3, finish } = attach(backend)
+  const { portMaterial } = flight ? await import('../src/sandbox/port/finish.ts') : {}
+  scene.useRightHandedSystem = true
+  scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, 3), scene)
+  scene.activeCamera.setTarget(Vector3.Zero())
+  scene.clearColor.set(0, 0, 0, 1)
+  const box = CreateBox('sample', { size: 1 }, scene)
+  if (flight) box.setVerticesData('vergeProfile', new Float32Array(3 * box.getTotalVertices()), false, 3)
+
+  async function sample() {
+    // Create fresh materials after every lifetime change. Reusing old ones
+    // would hide a language override leaking from the other engine.
+    const plain = new StandardMaterial(shell, scene)
+    check(plain, ShaderLanguage.WGSL)
+    check(new PBRMaterial('native', scene), ShaderLanguage.WGSL)
+    if (plain.pluginManager?.getPlugin('Glazing')) throw Error('Unexpected global terminal plugin')
+    const material = flight ? portMaterial('Apron', scene) : plain
+    if (flight) {
+      const { Shoulder } = await import('../src/sandbox/berths/shoulder.ts')
+      new Shoulder(material)
+      check(material, ShaderLanguage.GLSL, 'ApronShoulder')
+    }
+    material.disableLighting = true
+    material.diffuseColor.setAll(0)
+    material.emissiveColor.set(...(flight ? [0, 1, 0] : [1, 0, 1]))
+    box.material = material
+    await scene.whenReadyAsync()
+    engine.beginFrame()
+    scene.render()
+    const pixels = engine.readPixels(16, 16, 1, 1)
+    engine.endFrame()
+    if (box.subMeshes[0].effect?.shaderLanguage !== material.shaderLanguage)
+      throw Error('Wrong effect language for ' + material.name)
+    return Array.from(await pixels).slice(0, 3)
+  }
+  return { sample, device, async close() {
+    try { if (flight) await checkFlight(scene, portMaterial) }
+    finally { await finish(); canvas.remove() }
+  } }
+}
+
+export async function compare(flightFirst) {
+  const first = await open(flightFirst)
+  try {
+    const pixels = [await first.sample()]
+    const second = await open(!flightFirst)
+    try {
+      if (first.device === second.device) throw Error('Both engines share a device')
+      pixels.push(await second.sample(), await first.sample())
+    } finally { await second.close() }
+    pixels.push(await first.sample())
+    return pixels
+  } finally { await first.close() }
+}

@@ -4,7 +4,7 @@
 // done
 // GRAVITY_BROWSER=chromium node scripts/flight-aliasing.mjs /tmp /tmp/aa meadow
 // Optional ARMS=temporal,fxaa and DPR=2. Image readback changes timing.
-// COST=1 runs the identical route with draw timers instead of readback.
+// COST=1 runs the identical route with GPU pass timestamps instead of readback.
 // Use a separate output directory. Compare AB and BA orders.
 // Compare display pixels to four-sample supersampling and its *changes*.
 // A sharp image can still flicker. Blur can hide flicker and lose structure.
@@ -14,6 +14,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { webGPUArgs } from './gpu-observer.mjs'
+import { machine, readCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 import { watchResolve } from './alias-cost.mjs'
 
 const [,,fixtures,out,...names]=process.argv
@@ -38,14 +40,16 @@ const viewport={width:w,height:Math.round(w*5/8)}
 const size=[Math.min(544,Math.floor(w*dpr*.32)),Math.min(244,Math.floor(viewport.height*dpr*.26))]
 const phases={still:[23,54],slow:[55,86],turn:[87,118],brake:[119,126],rest:[127,139]}
 const film=[28,54,67,86,102,117,119,139]
-function capture({site,frames,size,film,cost}) {
+function capture({site,frames,size,film,cost},read) {
   const info=window.aaRun={frames:[],losses:0}
   const shots=window.aaFilm=[]
   let first,view,alpha,start,i=-1
-  const clip=document.createElement('canvas')
-  ;[clip.width,clip.height]=size
-  const ctx=clip.getContext('2d',{alpha:false,willReadFrequently:true})
-  addEventListener('webglcontextlost',()=>info.losses++,true)
+  const pending=[]
+  function keep(key,engine,region){
+    const task=read(engine,region).then(image=>shots.push([key,image.png]))
+    // Surface failed mappings immediately, even on a paused final frame.
+    pending.push(task.catch(error=>{info.error=String(error);info.done=true}))
+  }
   window.__beforeFlightFrame=(sample,{radius,spin,offsetOn,directionOn,vectorOn})=>{
     if(!view||!sample?.air||i>=frames-1)return
     if(!first){
@@ -88,9 +92,10 @@ function capture({site,frames,size,film,cost}) {
       if(f.lumen.count%32!==17)return
       view=f.camera
       alpha=f.camera.alpha
-      const gl=f.scene.getEngine()._gl
-      const dbg=gl.getExtension('WEBGL_debug_renderer_info')
-      info.gpu=dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)
+      const device=f.scene.getEngine()._device
+      const {vendor,architecture,description,isFallbackAdapter}=device.adapterInfo
+      info.gpu={vendor,architecture,description,software:isFallbackAdapter}
+      void device.lost.then(()=>{info.losses++})
       return
     }
     if(i<0)return
@@ -100,17 +105,19 @@ function capture({site,frames,size,film,cost}) {
     const control={i,canopy:window.__canopyPhase,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
     info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
-    if(!cost&&film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
-    if(!cost&&i>=23){
-      ctx.drawImage(f.canvas,...region,0,0,...size)
-      shots.push([i,clip.toDataURL()])
+    const engine=f.scene.getEngine()
+    if(!cost&&film.includes(i))keep('full-'+i,engine)
+    if(!cost&&i>=23)keep(i,engine,{x:region[0],y:region[1],width:size[0],height:size[1]})
+    if(i===frames-1){
+      window.__holdFlight=true
+      Promise.all(pending).then(()=>{info.done=true})
     }
-    if(i===frames-1) info.done=window.__holdFlight=true
   }
 }
 
 function validate(run,ref,arm) {
   assert.equal(run.losses,0)
+  assert(!run.error,run.error)
   assert.equal(run.frames.length,frames)
   const frame0=run.frames[0], [W,H]=frame0.control.output
   if(arm==='ssaa')assert.deepEqual(frame0.render,[W*2,H*2])
@@ -242,23 +249,21 @@ async function record(arm,name){
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(fixtures,'test-'+arm)},preview:{host:'127.0.0.1',port:0}})
   let browser
   try{
-    browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER})
+    browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
     const page=await browser.newPage({viewport,deviceScaleFactor:dpr})
     const problems=[]
     const stop=e=>{
-      problems.push(e.message)
+      problems.push(String(e).slice(0,400))
       void page.evaluate(()=>{if(window.aaRun)window.aaRun.done=true}).catch(()=>{})
     }
-    page.on('pageerror',stop)
-    page.on('console',m=>{
-      if(m.type()==='error' && /unable to compile effect|error:\s*0:\d+/i.test(m.text()))stop(Error(m.text().slice(0,400)))
-    })
+    await watchRenderer(page,stop)
     if(cost)await page.addInitScript(watchResolve)
-    await page.addInitScript(capture,{site:route,size,frames,film,cost})
+    const input=JSON.stringify({site:route,size,frames,film,cost})
+    await page.addInitScript({content:'('+capture.toString()+')('+input+','+readCanvas.toString()+')'})
     await page.goto(new URL(url,server.resolvedUrls.local[0]).href)
     await page.waitForFunction(()=>window.aaRun?.done||window.aaRun?.losses,null,{timeout:240000})
     const run=await page.evaluate(()=>window.aaRun)
-    const report={...run,arm,route,url,viewport,dpr}
+    const report={...run,arm,route,url,viewport,dpr,host:machine(browser),device:await rendererDevice(page,problems)}
     if(cost && !problems.length && !run.losses)report.timer=await page.evaluate(()=>window.collectCost())
     writeFileSync(join(folder,'controls.json'),JSON.stringify(report))
     assert.deepEqual(problems,[])
@@ -267,6 +272,10 @@ async function record(arm,name){
       const {timer}=report
       const expected=['linear','ssaa','fxaa'].includes(arm)?arm:'temporal'
       assert.equal(timer.method,expected)
+      if(!timer.available){
+        console.log(name,arm,run.gpu,timer.reason)
+        return
+      }
       assert.deepEqual(timer.samples.map(s=>s.index),Array.from({length:104},(_,i)=>23+i))
       assert.deepEqual(timer.viewport,[0,0,...run.frames[0].control.output])
       const times=timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
@@ -281,7 +290,7 @@ async function record(arm,name){
     assert.equal(n,frames-23+film.length)
     for(let offset=0;offset<n;offset+=5){
       const batch=await page.evaluate(k=>window.aaFilm.slice(k,k+5),offset)
-      for(const [i,png] of batch)writeFileSync(join(folder,i+'.png'),Buffer.from(png.split(',')[1],'base64'))
+      for(const [i,png] of batch)writeFileSync(join(folder,i+'.png'),Buffer.from(png,'base64'))
     }
     console.log(name,arm,run.gpu,run.frames[0].render,run.frames[0].control.output)
   }finally{await browser?.close();await server.close()}
@@ -294,6 +303,10 @@ async function score(name){
     for(const arm of arms){
       const run=report(arm)
       validate(run,ref,arm)
+      if(!run.timer.available){
+        summary[arm]={gpu:run.gpu,available:false,reason:run.timer.reason}
+        continue
+      }
       const values=run.timer.samples.map(s=>s.ms).sort((a,b)=>a-b)
       assert.equal(values.length,104)
       const interval=run.frames[126].ms-run.frames[22].ms

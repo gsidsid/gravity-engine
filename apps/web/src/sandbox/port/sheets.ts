@@ -1,9 +1,7 @@
 import { pipelineOf } from '../light/pipeline'
 import { InkPaint, Marking } from '../light/marks'
 import type { Flux, Site } from './irradiance'
-import { PortFinish } from './finish'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { TerminalMaterial } from '../renderer/terminal'
+import { PortFinish, portMaterial } from './finish'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -568,7 +566,7 @@ export function* fitting(scene: Scene, flux: Flux) {
   const { map, lights, finish, marking } = yield* sheets(scene, flux.site)
   const relief = yield* rolledSteel(scene)
   const create = (name: string, layer = 0) => {
-    const m = !layer && pipelineOf(scene) ? new TerminalMaterial(name, scene) : new StandardMaterial(name, scene)
+    const m = portMaterial(name, scene, !layer && !!pipelineOf(scene))
     new PortFinish(m, layer ? 'street' : 'metal', flux)
     m.diffuseTexture = map
     new InkPaint(m, scene, marking, 1, [marking.ink.bounds[2], marking.ink.bounds[3]])

@@ -169,10 +169,9 @@ test('invalid surveys and corrupt terrain indices never replace the canonical me
   assert.equal(reconstruct(src), undefined)
 })
 
-test('WebGL streams restore the original range after the camera and release only live handles', () => {
+test('ridge buffers restore the original range after the camera and release only live handles', () => {
   const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
-  Object.defineProperty(engine, 'version', { value: 2 })
-  engine.getCaps().vertexArrayObject = true
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
   const scene = new Scene(engine)
   const camera = new FreeCamera('eye', new Vector3(0, 1000, 0), scene)
   camera.setTarget(new Vector3(0, 1000, 1000))
@@ -205,9 +204,22 @@ test('WebGL streams restore the original range after the camera and release only
   }
   const binds = [],
     released = []
-  engine.recordVertexArrayObject = (attributes, index) => ({ attributes, index })
-  engine.bindVertexArrayObject = (vao) => binds.push(vao)
-  engine.releaseVertexArrayObject = (vao) => released.push(vao)
+  engine.createIndexBuffer = (indices) => ({ capacity: indices.length })
+  engine.updateDynamicIndexBuffer = (index, selected) => {
+    assert.ok(selected.length <= index.capacity)
+    index.count = selected.length
+  }
+  engine.bindBuffers = (attributes, index, shader) => {
+    assert.equal(shader, effect)
+    assert.equal(index.count, sub.indexCount)
+    binds.push({ attributes, index })
+  }
+  const release = engine._releaseBuffer.bind(engine)
+  engine._releaseBuffer = buffer => {
+    if (!buffer.count) return release(buffer)
+    released.push(buffer)
+    return true
+  }
   const before = () => scene.onBeforeDrawPhaseObservable.notifyObservers(scene)
   const after = () => scene.onAfterDrawPhaseObservable.notifyObservers(scene)
   const render = () => mesh.onBeforeDrawObservable.notifyObservers(mesh)
@@ -235,10 +247,11 @@ test('WebGL streams restore the original range after the camera and release only
     before()
     render()
     assert.equal(binds.length, 2)
-    assert.notEqual(binds[1], binds[0])
+    assert.notEqual(binds[1].index, binds[0].index)
+    assert.notEqual(binds[1].attributes.position, binds[0].attributes.position)
     installed.dispose()
     assert.equal(sub.indexCount, original.length)
-    assert.deepEqual(released, [binds[1]])
+    assert.deepEqual(released, [binds[1].index])
   } finally {
     if (old === undefined) delete globalThis.Worker
     else globalThis.Worker = old

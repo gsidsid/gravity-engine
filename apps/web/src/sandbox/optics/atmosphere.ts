@@ -4,7 +4,6 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Pipeline } from '../light/pipeline'
 import { response } from '../light/glsl'
-import { dustShader, dustUniforms, dustSamplers } from '../entrainment/index.ts'
 import { liftVolume } from '../extraction/volume'
 import { smooth } from '../view/navigation'
 import type { Medium } from '../view/weather'
@@ -28,8 +27,8 @@ uniform highp sampler2D bottom;
 uniform vec2 surveyed; // the middle of the map of heights
 uniform vec3 positionLocal,weatherDrift,tint;
 uniform mat4 cameraWorld;
-uniform vec4 weather,projection,grid;
-uniform float altitudeMix,shown,inside,beat;
+uniform vec4 weather,projection;
+uniform float altitudeMix,shown,inside,beat,seaLevel;
 float linearDepth(vec2 uv){
   float z=textureLod(sceneDepth,uv,0.).r;
 #ifdef USE_REVERSE_DEPTHBUFFER
@@ -38,7 +37,6 @@ float linearDepth(vec2 uv){
   return clipRange.x/(1.-z+z*(clipRange.x/clipRange.y));
 #endif
 }
-${dustShader}
 ${refraction}
 
 // Integrate extinction and visible skylight separately. The tint and solar
@@ -57,7 +55,7 @@ vec3 valley(vec3 background,vec3 ray,float range,float jitter){
     float ds=lengthM*inv*(.4+1.2*middle);
     vec3 p=positionLocal+ray*lengthM*t*(.4+.6*t);
     vec3 land=textureLod(bottom,(p.xz-surveyed)/12288.+.5,0.).rgb;
-    float ground=max(grid.w,dot(land.rg,vec2(4080.,15.9375)));
+    float ground=max(seaLevel,dot(land.rg,vec2(4080.,15.9375)));
     float above=max(0.,p.y-ground);
     float h=above/weather.x;
     if(h>7.)continue;
@@ -101,13 +99,12 @@ void main(){
 #ifdef HAS_DECK
   if(inside>.5)plate=ventilate(plate);
 #endif
-  if(altitudeMix<.001 && dustSite.w<=0.){gl_FragColor=plate;return;}
+  if(altitudeMix<.001){gl_FragColor=plate;return;}
   // A new pattern each frame, which the temporal pass averages away. A still
   // one shows as a weave in the sky and in far haze.
   float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*beat,vec2(.06711056,.00583715))));
   vec3 lit=valley(unpack(plate.rgb),ray,range,jitter);
-  vec4 dustColumn=liftDust(ray,range,jitter);
-  gl_FragColor=vec4(pack(lit*dustColumn.a+dustColumn.rgb*shown),plate.a);
+  gl_FragColor=vec4(pack(lit),plate.a);
 }
 `
 
@@ -125,7 +122,6 @@ export function installAtmosphere(
     fragmentShader: (hasDeck ? '#define HAS_DECK\n' + liftVolume : outside) + response + air,
     uniformNames: [
       ...(hasDeck ? liftUniforms : ['clipRange', 'sun']),
-      ...dustUniforms,
       ...exhaustUniforms,
       'cameraWorld',
       'projection',
@@ -133,7 +129,7 @@ export function installAtmosphere(
       'weatherDrift',
       'weather',
       'tint',
-      'grid',
+      'seaLevel',
       'surveyed',
       'shown',
       'altitudeMix',
@@ -145,7 +141,6 @@ export function installAtmosphere(
       'sceneDepth',
       'bottom',
       'bank',
-      ...dustSamplers,
       ...(hasDeck ? ['turbulence'] : []),
     ],
   })
@@ -153,7 +148,7 @@ export function installAtmosphere(
   const amount = () => field.amount * smooth(0.12, 1.2, light.frame.haze[2])
   light.veil = {
     wrapper,
-    active: () => amount() > 0.001 || field.dust || !!room() || !!propulsionFor(scene)?.count,
+    active: () => amount() > 0.001 || !!room() || !!propulsionFor(scene)?.count,
     apply(effect: Effect) {
       field.bind(effect)
       const p = camera.getProjectionMatrix().m

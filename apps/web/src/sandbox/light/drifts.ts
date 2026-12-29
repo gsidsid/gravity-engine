@@ -1,4 +1,4 @@
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -9,7 +9,7 @@ import { groundFaces } from '../illumination/bounds'
 import { portCoverage, reflectedSurface, surfaceOutputs } from './glsl'
 import { sheets } from './ledger'
 import { packDeposit, type Deposit } from './matter'
-import { sheetRead, snowNoise, snowRead, type SnowSheets } from './snow'
+import { driftRead, sheetRead, snowNoise, type SnowSheets } from './snow'
 import { across, bankCount, bankReach, bankStart, finest, gridCells, ringPlaces, rings, sinks } from './rings'
 
 // Snow deep enough to stand out is ground of its own: a mesh around the lens
@@ -79,7 +79,7 @@ uniform vec3 toSun;
 uniform float pixel;       // width of a pixel one metre away
 ` +
   snowNoise +
-  snowRead +
+  driftRead +
   reflectedSurface +
   surfaceOutputs +
   portCoverage +

@@ -36,7 +36,7 @@ uniform vec4 homes[8],numbers[2];
 struct Home{vec2 p;vec2 turn;float edge;vec2 inward;uint key;};
 vec2 seenFrom(vec2 p,vec4 h){vec2 d=p-h.xy;return vec2(dot(d,h.zw),dot(d,vec2(-h.w,h.z)));}
 Home homeAt(vec2 p){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   int a=0,b=0;float da=1e9,db=1e9;
   for(int k=0;k<8;k++){
     float d=length(p-homes[k].xy);
@@ -47,11 +47,11 @@ Home homeAt(vec2 p){
   if(abs(gap)<20.&&db<1e8)gap+=16.*swell(vec2(sum/67.,.37)).x+5.*swell(vec2(sum/13.,.71)).x;
   int own=gap>0.?first:last;
   vec4 h=homes[own];
-  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)),uint(numbers[own>>2][own&3]));sown=chart;return answer;
+  Home answer=Home(seenFrom(p,h),h.zw,abs(gap),normalize(h.xy-homes[own==first?last:first].xy+vec2(1e-3)),uint(numbers[own>>2][own&3]));sown=savedSeed;return answer;
 }
 struct Wedge{float off;float id;float wide;vec2 inward;};
 Wedge wedges(vec2 p){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   vec4 bend=swell(p/23.+7.1),kink=swell(p/4.7+2.9);
   vec2 q=(p+2.6*bend.xy+1.1*kink.xy)/17.;
   ivec2 c=ivec2(floor(q));vec2 f=q-floor(q),near=vec2(0.);ivec2 home=ivec2(0);
@@ -68,7 +68,7 @@ Wedge wedges(vec2 p){
     if(e<edge){edge=e;inward=-d;}
   }
   // Some cracks are young and narrow, and in old ones the ice has melted out.
-  Wedge answer=Wedge(edge*17.,lots(c+home+91).x+.5,max(.25,.75+.8*bend.y+.5*kink.y),inward);sown=chart;return answer;
+  Wedge answer=Wedge(edge*17.,lots(c+home+91).x+.5,max(.25,.75+.8*bend.y+.5*kink.y),inward);sown=savedSeed;return answer;
 }
 Wedge wedgeAt(Home h){
   Wedge w=wedges(h.p);
@@ -86,7 +86,7 @@ float wedged(float d,float wide,float dry){
 // in lakes that have thawed out many of them. Metres inside the shore, less than 0
 // on land. frost.ts has the same for plants.
 float lowland(vec2 p,float moist,float grade){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   float least=1e9,all=0.,sum=0.;
   for(int k=0;k<8;k++)least=min(least,length(p-homes[k].xy));
   for(int k=0;k<8;k++){
@@ -96,17 +96,17 @@ float lowland(vec2 p,float moist,float grade){
     vec2 q=seenFrom(p,homes[k]);
     all+=share;sum+=share*(.5*swell(q/170.+3.3).x+.3*swell(q/43.+9.1).x);
   }
-  float answer=moist+sum/all-.4*smoothstep(.002,.012,grade);sown=chart;return answer;
+  float answer=moist+sum/all-.4*smoothstep(.002,.012,grade);sown=savedSeed;return answer;
 }
-float lake(vec2 p,float low){uint chart=sown;sown=0u;float answer=45.*(low-.83)+2.4*swell(p/7.3+1.7).x;sown=chart;return answer;}
+float lake(vec2 p,float low){uint savedSeed=sown;sown=0u;float answer=45.*(low-.83)+2.4*swell(p/7.3+1.7).x;sown=savedSeed;return answer;}
 float pool(vec2 p,Wedge w,float off,float low){
-  uint chart=sown;sown=0u;
-  float answer=off-mix(10.,1.7,smoothstep(.0,.3,low-.68+.4*(w.id-.5)))-1.8*swell(p/3.1+5.7).x;sown=chart;return answer;
+  uint savedSeed=sown;sown=0u;
+  float answer=off-mix(10.,1.7,smoothstep(.0,.3,low-.68+.4*(w.id-.5)))-1.8*swell(p/3.1+5.7).x;sown=savedSeed;return answer;
 }
 // Soil that froze from all sides was pressed up as bare round patches of silt.
 // Inside of a patch, in shares of 2.9 metres.
 float boils(vec2 p){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   vec2 q=p/2.9,i=floor(q),f=q-i;ivec2 c=ivec2(i);
   float inside=-9.;
   for(int k=0;k<9;k++){
@@ -114,7 +114,7 @@ float boils(vec2 p){
     vec2 r=vec2(o)+.5+.7*lots(c+o)-f;
     inside=max(inside,.15+.46*lots(c+o+ivec2(31,17)).x-length(r));
   }
-  float answer=inside+.3*swell(p/1.1).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));sown=chart;return answer;
+  float answer=inside+.3*swell(p/1.1).x-.6*(1.-smoothstep(-.02,.16,swell(p/61.+8.).x+.4*swell(p/17.).x));sown=savedSeed;return answer;
 }
 
 // Straight breaks in a slab of ice, a few to each cell of the lattice, that cross
@@ -236,9 +236,9 @@ float frozen(float grade){
 // Hummocks of peat and moss that frost pushes up: metres below their tops.
 // How many of them there are is for "mounded" to say.
 float hummocks(vec2 p){
-  uint chart=sown;sown=0u;
+  uint savedSeed=sown;sown=0u;
   float s=swell(p/3.7+6.3).x+.45*swell(p/1.45+2.1).x;
-  sown=chart;
+  sown=savedSeed;
   return .3*(1.-smoothstep(-.28,.22,s));
 }
 float mounded(float moist,float low){

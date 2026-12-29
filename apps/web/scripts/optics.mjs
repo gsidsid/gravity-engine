@@ -1,10 +1,12 @@
 // From apps/web, run node scripts/optics.mjs [--compare /path/to/old/dist]
 // [--gallery] [--check] [--rounds 3] [--floor 40] [spaceport 'snowport&stand=F1'].
 // Build in scratch space. Reuse the installed worker, never repack it here.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { arch, availableParallelism, cpus, platform, totalmem } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
@@ -36,7 +38,9 @@ if(!opt.dist){
   await build({root,logLevel:'error',build:{outDir:dist}})
 }
 const flights=positionals.length?positionals:['spaceport','snowport&stand=F1','dustport&stand=C4']
-const report={viewport,dpr,rounds,warm,duration,builds:{},runs:[],checks:[]}
+const report={viewport,dpr,rounds,warm,duration,builds:{},runs:[],checks:[],
+  machine:{platform:platform(),arch:arch(),cpu:cpus()[0]?.model,logicalCPUs:cpus().length,
+    availableCPUs:availableParallelism(),memoryBytes:totalmem()}}
 const save=()=>writeFileSync(join(out,'flights.json'),JSON.stringify(report,null,2)+'\n')
 const servers=[]
 async function serve(label,directory){
@@ -48,11 +52,67 @@ async function serve(label,directory){
   return {label,url:'http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='}
 }
 
-// Use real presentation callbacks while simulation time advances. No CDP,
-// screenshot, synchronous readback or GL instrumentation inside the loop.
+// The browser can keep delivering RAF callbacks while Babylon waits for
+// a free frame slot. Count only callbacks with a new swap-chain texture
+// for the flight canvas, without reading any pixels in the timed section.
+function observeFlight(mode){
+  if(mode==='unsupported'){
+    Object.defineProperty(navigator,'gpu',{value:undefined})
+    return
+  }
+  if(!navigator.gpu)return
+  const observation=window.__optics={frames:0,devices:[]}
+  let previous
+  const get=GPUCanvasContext.prototype.getCurrentTexture
+  GPUCanvasContext.prototype.getCurrentTexture=function(){
+    const result=get.call(this)
+    if(this.canvas.id==='space'&&result!==previous){
+      previous=result
+      observation.frames++
+    }
+    return result
+  }
+  const request=GPUAdapter.prototype.requestDevice
+  GPUAdapter.prototype.requestDevice=async function(...args){
+    const device=await request.apply(this,args)
+    const {vendor,architecture,description,isFallbackAdapter}=device.adapterInfo
+    observation.devices.push({vendor,architecture,description,software:isFallbackAdapter,
+      features:[...device.features].sort(),browserCPUs:navigator.hardwareConcurrency})
+    device.addEventListener('uncapturederror',event=>console.error('GPUValidationError',event.error.message))
+    if(mode==='restore'&&observation.devices.length===1){
+      // Native destroy() is the only portable, isolated way to lose a test
+      // device. Inject the unexpected reason only for this one loss, since
+      // flight deliberately ignores teardown of a disposed scene.
+      let intentional=false
+      observation.lose=()=>{intentional=true;device.destroy()}
+      const loss=device.lost.then(info=>{
+        if(!intentional)return info
+        observation.lost=true
+        return {reason:'unknown',message:'Optics test interrupted the device'}
+      })
+      Object.defineProperty(device,'lost',{value:loss})
+    }else device.lost.then(info=>{
+      if(info.reason!=='destroyed')console.error('Device lost',info.message)
+    })
+    return device
+  }
+}
+
 async function sample({ms,service=false}){
   const canvas=document.querySelector('#space'),state=document.querySelector('main').dataset
-  const tick=()=>new Promise(requestAnimationFrame)
+  let frame=window.__optics.frames,callbacks=0,waiting=performance.now()
+  const tick=()=>new Promise((resolve,reject)=>{
+    function presented(time){
+      callbacks++
+      if(frame!==window.__optics.frames){
+        frame=window.__optics.frames
+        waiting=time
+        resolve(time)
+      }else if(time-waiting>10000)reject(Error('No flight canvas draws for ten seconds'))
+      else requestAnimationFrame(presented)
+    }
+    requestAnimationFrame(presented)
+  })
   const sizes={},intervals=[],seconds=[],slow=[]
   const start=await tick()
   const begin=Number(state.clock),clearance=Number(state.clearance)
@@ -86,13 +146,12 @@ async function sample({ms,service=false}){
   return {fps:+(1000*intervals.length/(last-start)).toFixed(2),p50:p(.5),p95:p(.95),p99:p(.99),max:p(1),
     clockRatio:service?null:+((clock-begin)*1000/(last-start)).toFixed(3),
     below40:seconds.filter(n=>n<40).length,over50ms:intervals.filter(ms=>ms>50).length,
-    elapsed:Math.round(last-start),count:intervals.length,updates,begin,end:clock,clearance,
+    elapsed:Math.round(last-start),count:intervals.length,callbacks,updates,begin,end:clock,clearance,
     finalClearance:Number(state.clearance),status:state.status,approach:state.approach,sizes,seconds,slow,intervals}
 }
 
 let browser
 async function run(build,flight,round,mode='flight'){
-  const fallback=mode==='fallback'
   const page=await browser.newPage({viewport,deviceScaleFactor:dpr,...(['sun','switch'].includes(mode)?{reducedMotion:'reduce'}:{})})
   page.setDefaultTimeout(90000)
   const errors=[]
@@ -104,10 +163,10 @@ async function run(build,flight,round,mode='flight'){
   const failure=new Promise(resolve=>{fail=resolve})
   page.on('pageerror',e=>{errors.push(e.message.slice(0,500));fail(e)})
   page.on('console',m=>{
-    if (m.type()==='error'&&m.text().includes('ERROR:')) {
+    if (/GPUValidationError|unhandled GLSL|must only be called from uniform|^line:\d+:|invalid (bind group|render pipeline)|Device lost|ERROR:/i.test(m.text())) {
       errors.unshift(m.text().slice(0,900))
       fail(new Error(m.text().slice(0,900)))
-    } else if(errors.length<8 && (m.type()==='error'||/INVALID_|feedback loop|does not belong to this context/i.test(m.text())))
+    } else if(errors.length<8&&m.type()==='error')
       errors.push(m.text().slice(0,500))
   })
   async function capture(suffix){
@@ -116,15 +175,20 @@ async function run(build,flight,round,mode='flight'){
     assert.ok(rgb.filter(c=>c>12).length>rgb.length*.08,'blank output')
   }
   try {
-    if(fallback)await page.addInitScript(()=>{
-      const proto=WebGL2RenderingContext.prototype, get=proto.getExtension
-      proto.getExtension=function(name){
-        if(/^EXT_color_buffer_(half_)?float$/i.test(name))return null
-        return get.call(this,name)
-      }
-    })
+    await page.addInitScript(observeFlight,mode)
     const t0=performance.now()
     await page.goto(build.url+flight)
+    if(mode==='unsupported'){
+      const problem=page.locator('.fault[role="alert"]')
+      await problem.waitFor()
+      data.message=await problem.innerText()
+      assert.match(data.message,/WebGPU/i)
+      assert.ok(await problem.getByRole('button',{name:'Reload'}).isVisible())
+      assert.equal(await page.locator('#space[data-state=ready]').count(),0)
+      assert.deepEqual(errors,[])
+      console.log(id,'reported WebGPU unavailable')
+      return
+    }
     const ready=await Promise.race([page.waitForSelector('#space[data-state=ready]'),failure])
     if(ready instanceof Error)throw ready
     data.readyMs=Math.round(performance.now()-t0)
@@ -146,18 +210,17 @@ async function run(build,flight,round,mode='flight'){
     await page.waitForTimeout(warm)
     data.start=await page.evaluate(()=>{
       const canvas=document.querySelector('#space')
-      const gl=canvas.getContext('webgl2'),info=gl.getExtension('WEBGL_debug_renderer_info')
+      if(!window.__optics?.devices.length||!window.__optics.frames)throw Error('No WebGPU flight frames')
       const state=document.querySelector('main').dataset
-      return {gpu:info&&gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
+      return {gpu:window.__optics.devices.at(-1),
         output:[canvas.width,canvas.height],...canvas.dataset,band:state.band,mission:state.mission,
         stand:state.stand,seed:state.seed,status:state.status}
     })
     if(build.label==='current'){
-      assert.equal(data.start.lighting,fallback?'compatibility':'hybrid')
+      assert.equal(data.start.graphics,'webgpu')
+      assert.equal(data.start.lighting,'hybrid')
       assert.equal(data.start.quality,undefined)
-      if(fallback)assert.equal(data.start.optics,'direct')
-      if(/^(spaceport|snowport|dustport)/.test(flight)&&!fallback)assert.equal(data.start.optics,'temporal')
-      if(fallback)assert.equal(data.start.renderSize,data.start.output.join('x'))
+      if(/^(spaceport|snowport|dustport)/.test(flight))assert.equal(data.start.optics,'temporal')
     }
     if(opt.photos&&mode==='still'){
       await page.keyboard.press('KeyH')
@@ -213,16 +276,12 @@ async function run(build,flight,round,mode='flight'){
       await page.waitForFunction(old=>document.querySelector('#space').width!==old,data.start.output[0])
       await page.waitForTimeout(800)
       await capture('-resized')
-      await page.evaluate(()=>{
-        const c=document.querySelector('#space')
-        const ext=c.getContext('webgl2').getExtension('WEBGL_lose_context')
-        if(!ext)throw new Error('WEBGL_lose_context unavailable')
-        c.addEventListener('webglcontextlost',()=>setTimeout(()=>ext.restoreContext(),550),{once:true})
-        ext.loseContext()
-      })
-      await page.waitForSelector('#space[data-state=lost]')
+      await page.evaluate(()=>window.__optics.lose())
+      await page.waitForFunction(()=>window.__optics.lost&&window.__optics.devices.length>=2)
       await page.waitForSelector('#space[data-state=ready][data-optics=temporal]')
       await page.waitForTimeout(1400)
+      data.afterLoss=await page.evaluate(()=>window.__optics.devices)
+      assert.equal(data.afterLoss.length,2,'expected exactly one replacement device')
       await capture('-restored')
       await page.setViewportSize(viewport)
       await page.waitForFunction(old=>document.querySelector('#space').width===old,data.start.output[0])
@@ -280,13 +339,14 @@ async function run(build,flight,round,mode='flight'){
 try {
   const current=await serve('current',dist)
   const builds=baseline?[await serve('before',baseline),current]:[current]
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',
+    headless:!process.env.GRAVITY_HEADED,args:['--mute-audio',...webGPUArgs()]})
   report.browser=browser.version()
   for(let i=1;i<=rounds;i++){
     for(const flight of flights)for(const b of builds)await run(b,flight,i)
     builds.reverse()
   }
-  if(opt.check)for(const m of ['fallback','restore','switch'])await run(current,'snowport&stand=F1',1,m)
+  if(opt.check)for(const m of ['unsupported','restore','switch'])await run(current,'snowport&stand=F1',1,m)
   if(opt.gallery)for(const [mission,mode] of [
     ['spaceport&watch=night'],['spaceport&follow=tanker'],['spaceport&camera=cockpit'],
     ['spaceport','sun'],['snowport'],['dustport'],['dune'],['forest'],['station']

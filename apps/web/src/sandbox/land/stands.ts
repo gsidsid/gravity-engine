@@ -26,6 +26,7 @@ import { prepareSeedHeads } from '../renderer/landing'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
+import { bindPlantKinds } from '../genesis/species'
 import { leaves as foliage } from '../genesis/leafview'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
 import { barkless, sprays } from '../genesis/spray'
@@ -94,7 +95,6 @@ export function lawned(scene: Scene, climate: Float32Array, theme: LandData['the
   const engine = scene.getEngine()
   const caps = engine.getCaps()
   return (
-    engine.version >= 2 &&
     caps.textureFloat &&
     typeof Worker !== 'undefined' &&
     caps.maxVertexTextureImageUnits >= 7 &&
@@ -308,7 +308,10 @@ export function* stands(
       samplers: [...common.samplers, 'relief', 'atlas', 'heightfield', 'terrain', 'cover', 'shoots', 'shadows', ...(own ? ['bodies', 'habits', 'records', 'plots', 'roots'] : lively ? ['crownTone', 'crownShape'] : [])],
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
-    if (own) painted = { mesh, mat }
+    if (own) {
+      bindPlantKinds(mat)
+      painted = { mesh, mat }
+    }
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
@@ -435,6 +438,7 @@ export function* stands(
       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
       samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
     })
+    bindPlantKinds(mat)
     mat.setTexture('cover', cover).setVector3('extent', sheet).setFloat('layer', 6)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
     mat.backFaceCulling = false

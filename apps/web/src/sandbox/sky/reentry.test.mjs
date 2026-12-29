@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
-import test, { after, before } from 'node:test'
+import test from 'node:test'
+import { withGPUPage } from '../../../tests/gpu-fixture.mjs'
 import { cloudExposure, terrainClip } from './handoff.ts'
 import { iceLight } from './approach.ts'
 import { cloudGround } from './shade.ts'
@@ -8,67 +8,59 @@ import { cloudGround } from './shade.ts'
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
 // A uniform bank isolates optical depth and illumination from any change
 // in the sampled weather. Each column is one height on a vertical flight.
-async function strip(browser, fragment, { middle = false, density = 189, deep = false, water = 44 } = {}) {
-  const page = await browser.newPage()
-  try {
-    return await page.evaluate(({ fragment, middle, density, deep, water }) => {
-      const width = 256
-      const gl = new OffscreenCanvas(width, 1).getContext('webgl2', { antialias: false })
-      gl.disable(gl.DITHER)
-      const program = gl.createProgram()
-      function add(kind, source) {
-        const shader = gl.createShader(kind)
-        gl.shaderSource(shader, '#version 300 es\n' + source)
-        gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-        gl.attachShader(program, shader)
+function strip(page, source, { middle = false, density = 189, deep = false, water = 44 } = {}) {
+  return page.evaluate(async ({ source, middle, density, deep, water }) => {
+    const { scene, fragment, RawTexture, RawTexture3D, Constants } = window.fixture
+    const { cloudUniforms, cloudSamplers } = await import('/src/sandbox/sky/cloudscape.ts')
+    const declared = name => new RegExp('uniform [^;]*\\b' + name + '\\b').test(source)
+    const fx = await fragment({
+      width: 256, uniforms: cloudUniforms.filter(declared), samplers: cloudSamplers.filter(declared),
+      source: 'precision highp float;\nprecision highp int;\nlayout(location=0) out vec4 pixel;\n' + source,
+    })
+    const texel = new Uint8Array(4).fill(density)
+    const map = RawTexture.CreateRGBATexture(texel, 1, 1, scene, false, false)
+    const base = new RawTexture3D(texel, 1, 1, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false)
+    fx.draw(e => {
+      if (declared('cloudBody')) {
+        e.setTexture('cloudMap', map)
+        if (deep) {
+          e.setFloat4('cloudBody', 1, 8, 1, 0.6)
+          e.setFloat4('cloudStyle', 1.1, 1.325, 0.5, water)
+        } else {
+          e.setFloat4('cloudBody', 2, 3, middle ? 0 : 0.95, 0.9)
+          e.setFloat4('cloudStyle', 1.1, 0.85, 0, 20)
+        }
       }
-      add(gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.);}')
-      add(gl.FRAGMENT_SHADER, 'precision highp float;precision highp int;out vec4 pixel;\n' + fragment)
-      gl.linkProgram(program)
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
-      gl.useProgram(program)
-      const at = (name) => gl.getUniformLocation(program, name)
-      if (deep) {
-        gl.uniform4f(at('cloudBody'), 1, 8, 1, 0.6)
-        gl.uniform4f(at('cloudStyle'), 1.1, 1.325, 0.5, water)
-        gl.uniform4f(at('cloudLook'), 0.61, 0, 1.9, 0.35)
-      } else {
-        gl.uniform4f(at('cloudBody'), 2, 3, middle ? 0 : 0.95, 0.9)
-        gl.uniform4f(at('cloudStyle'), 1.1, 0.85, 0, 20)
-        gl.uniform4f(at('cloudLook'), 1, 0, 1, 0.35)
+      if (declared('cloudLook')) {
+        e.setTexture('cloudBase', base)
+        e.setTexture('cloudFine', base)
+        if (deep) e.setFloat4('cloudLook', 0.61, 0, 1.9, 0.35)
+        else e.setFloat4('cloudLook', 1, 0, 1, 0.35)
+        if (declared('cloudMiddle')) e.setFloat4('cloudMiddle', 2, 3, middle ? 1 : 0, 0)
+        e.setFloat('cloudCell', 1)
+        e.setFloat('cloudSteps', 72)
+        e.setFloat('cloudBend', 0.0005) // home planet, radius 1000 km
       }
-      gl.uniform4f(at('cloudMiddle'), 2, 3, middle ? 1 : 0, 0)
-      gl.uniform1f(at('cloudCell'), 1)
-      gl.uniform1f(at('cloudSteps'), 72)
-      gl.uniform1f(at('cloudBend'), 0.0005) // home planet, radius 1000 km
-      const texel = new Uint8Array(4).fill(density)
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_3D, gl.createTexture())
-      gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
-      gl.uniform1i(at('cloudBase'), 1)
-      gl.uniform1i(at('cloudFine'), 1)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      const values = new Uint8Array(width * 4)
-      gl.readPixels(0, 0, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, values)
-      if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL readback failed')
-      return Array.from(values)
-    }, { fragment, middle, density, deep, water })
-  } finally {
-    await page.close()
-  }
+    })
+    const values = await fx.read()
+    fx.dispose()
+    map.dispose()
+    base.dispose()
+    return Array.from(values)
+  }, { source, middle, density, deep, water })
 }
 
-if (process.argv.includes('--gpu')) {
-  const { chromium } = await import('playwright')
-  let browser
-  before(async () => { browser = await chromium.launch() })
-  after(async () => browser?.close())
+if (process.argv.includes('--gpu'))
+  test('cloud reentry on a single GPU device', t => withGPUPage(page => reentry(t, page)))
 
-  test('the direct beam crosses the base with the craft and recovers through the bank', async () => {
-    const rows = await strip(browser, cloudGround + `
+async function reentry(t, page) {
+  const { clouds, cloudOnto } = await page.evaluate(async () => {
+    const { clouds, cloudOnto } = await import('/src/sandbox/sky/cloudscape.ts')
+    return { clouds, cloudOnto }
+  })
+
+  await t.test('the direct beam crosses the base with the craft and recovers through the bank', async () => {
+    const rows = await strip(page, cloudGround + `
       void main(){
         vec3 p=vec3(0.,2.+(floor(gl_FragCoord.x)-16.)*.005,0.);
         pixel=vec4(cloudShade(p,vec3(.6,.8,0.)),cloudShade(p,vec3(0.,1.,0.)),
@@ -86,20 +78,8 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  const loader = registerHooks({
-    resolve(name, context, next) {
-      if (context.parentURL?.endsWith('/sky/cloudscape.ts')) {
-        if (name.startsWith('@babylonjs/core/')) name += '.js'
-        if (name === './shade') name += '.ts'
-      }
-      return next(name, context)
-    },
-  })
-  const { clouds, cloudOnto } = await import('./cloudscape.ts')
-  loader.deregister()
-
-  test('a cloud taking over reprojection never clips itself as a mountain', async () => {
-    const rows = await strip(browser, 'const float planetKm=1000.;\n' + terrainClip + iceLight + cloudOnto + `
+  await t.test('a cloud taking over reprojection never clips itself as a mountain', async () => {
+    const rows = await strip(page, 'const float planetKm=1000.;\n' + terrainClip + iceLight + cloudOnto + `
       float coverage(float surface,float seen){
         float range=terrainLimit(seen,groundSeat(true,30.,1.,surface));
         vec4 low=cloudOnto(vec4(.4,.4,.4,.2),vec3(25.,0.,24.)*.8,vec3(1.),-1.,30.,range);
@@ -114,8 +94,8 @@ if (process.argv.includes('--gpu')) {
     for (let i = 0; i < rows.length; i += 4) assert.deepEqual(rows.slice(i, i + 4), [204, 0, 102, 0])
   })
 
-  test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
-    const rows = await strip(browser, cloudExposure + `
+  await t.test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
+    const rows = await strip(page, cloudExposure + `
       void main(){
         float km=8.+floor(gl_FragCoord.x)*.16;
         vec4 full=cloudTop(vec4(.4,.4,.4,0.),km,9.,.8,.76);
@@ -136,11 +116,11 @@ if (process.argv.includes('--gpu')) {
     assert.ok(prior > 145 && prior < 155)
   })
 
-  test('zoom across a wet sunlit sky spreads the exposure change without darkening twilight', async () => {
+  await t.test('zoom across a wet sunlit sky spreads the exposure change without darkening twilight', async () => {
     // The same wet bank at the lens heights of a rapid island ascent.
     // At noon the nearby top is about 165/255, the globe about 230/255.
     // Fading the two display values directly gave a 35/255 step.
-    const rows = await strip(browser, cloudExposure + `
+    const rows = await strip(page, cloudExposure + `
       void main(){
         const float path[7]=float[7](11.25,14.36,18.15,22.82,28.62,35.47,43.40);
         float km=path[min(6,int(gl_FragCoord.x))],share=1.-smoothstep(28.,44.,km);
@@ -164,8 +144,8 @@ if (process.argv.includes('--gpu')) {
     assert.equal(prior, 230)
   })
 
-  test('light rain keeps the dry exposure and a storm sets in continuously', async () => {
-    const rows = await strip(browser, cloudExposure + `
+  await t.test('light rain keeps the dry exposure and a storm sets in continuously', async () => {
+    const rows = await strip(page, cloudExposure + `
       void main(){
         float rain=floor(gl_FragCoord.x)/255.;
         vec3 top=cloudTop(vec4(.4,.4,.4,0.),32.,9.,.8,rain).rgb;
@@ -181,12 +161,12 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  test('zooming above a rainy deck keeps short cloud heads and real gaps distinct', async () => {
+  await t.test('zooming above a rainy deck keeps short cloud heads and real gaps distinct', async () => {
     // From 27 to 38 km only the distance to this vertical column changes.
     // Adjacent texel values give clear air, a short head and a thick bank.
     // A fine march through the short one blocks about 93% of the light.
     for (const density of [108, 109, 110]) {
-      const rows = await strip(browser, clouds + `
+      const rows = await strip(page, clouds + `
         void main(){
           float y=27.+11.*gl_FragCoord.x/256.,away;
           vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,.5,
@@ -203,12 +183,12 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  test('adding clear air above the same short cloud keeps its optical depth', async () => {
+  await t.test('adding clear air above the same short cloud keeps its optical depth', async () => {
     // Above 32 km the search for the head has settled. Below 40 km no
     // sample in the column is far enough to fade into the global map.
     // Extinction in air still changes with distance, so measure the gap.
     for (const phase of [0.1, 0.5, 0.9]) {
-      const rows = await strip(browser, clouds + `
+      const rows = await strip(page, clouds + `
         void main(){
           float y=32.+8.*gl_FragCoord.x/256.,away;
           vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,${phase},
@@ -222,12 +202,12 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
+  await t.test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
     // A 315 m middle sheet, sampled at 2 m intervals. Compare with
     // the low bank alone along each ray through the same column.
     const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const [base, water] of [[3.928, 44], [8.6, 44], [3.928, 0.08]]) {
-      const rows = await strip(browser, probe + `
+      const rows = await strip(page, probe + `
         void main(){
           float bottom=${base},away;
           cloudMiddle=vec4(bottom,bottom+.315,.61,.16);
@@ -251,10 +231,10 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  test('a sparse sheet keeps openings as they recede into orbit', async () => {
+  await t.test('a sparse sheet keeps openings as they recede into orbit', async () => {
     const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const density of [125, 155]) {
-      const rows = await strip(browser, probe + `
+      const rows = await strip(page, probe + `
         void main(){
           cloudMiddle=vec4(3.929,4.244,.135,.159);
           vec3 eye=vec3(0.,15.+40.*gl_FragCoord.x/256.,0.);
@@ -269,12 +249,12 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
-  test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
+  await t.test('the first middle clouds build up continuously in the volume and distant sheet', async () => {
     // A saturated map keeps the local patch equally dense even at sparse
     // regional cover. The last column is the established layer at 10%.
     const probe = clouds.replace('uniform vec4 cloudMiddle;', 'vec4 cloudMiddle;')
     for (const height of [6.76, 40]) {
-      const rows = await strip(browser, probe + `
+      const rows = await strip(page, probe + `
         void main(){
           float x=floor(gl_FragCoord.x);
           cloudMiddle=vec4(2.,3.,x<255.?x/8000.:.1,0.);
@@ -297,8 +277,8 @@ if (process.argv.includes('--gpu')) {
   })
 
   for (const middle of [false, true])
-    test(`a grazing ray keeps the ${middle ? 'middle' : 'low'} bank through its base and top`, async () => {
-      const rows = await strip(browser, clouds + `
+    await t.test(`a grazing ray keeps the ${middle ? 'middle' : 'low'} bank through its base and top`, async () => {
+      const rows = await strip(page, clouds + `
         float opacity(float y,float e){
           float away;
           vec3 eye=vec3(0.,y,0.),d=vec3(sqrt(1.-e*e),e,0.);
@@ -321,8 +301,8 @@ if (process.argv.includes('--gpu')) {
       assert.equal(Math.max(...down), 0)
     })
 
-  test('an approaching horizon first reveals a fraction of the distant middle deck', async () => {
-    const rows = await strip(browser, clouds + `
+  await t.test('an approaching horizon first reveals a fraction of the distant middle deck', async () => {
+    const rows = await strip(page, clouds + `
       float covered(float y){
         // Tangent to the 2.4 km sheet, then a small tilt in either direction.
         float z=.002*(y-2.4),e=-sqrt(z/(1.+z))+(floor(gl_FragCoord.x)-128.)*.00007;

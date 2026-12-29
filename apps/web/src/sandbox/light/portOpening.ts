@@ -1,15 +1,15 @@
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 
 const finishes = new Set(['Industrial finishes', 'Port • lift craft', 'City • letter lights'])
 const single = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
 
-/** A linked WebGL program can still stall the graphics process on its first
+/** A compiled shader can still stall the graphics process on its first
  * draw with the real vertex layout, attachment formats and blend state.
  * Use one triangle of one ready program per hidden frame. Meshes outside
  * the initial view (including all their parents) must stay asleep. */
-export function portOpening(scene: Scene, engine: Engine) {
+export function portOpening(scene: Scene, engine: WebGPUEngine) {
   const opened = new WeakSet<object>()
   let cursor = 0
   return (submit: (blended: boolean, draw: () => void) => void) => {

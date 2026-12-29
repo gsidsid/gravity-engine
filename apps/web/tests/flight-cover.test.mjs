@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { coverMaterial, coverPipeline, coverSamples } from '../scripts/flight-cover.mjs'
+import { coverMaterial, coverPipeline, coverSamples, coverTemporal } from '../scripts/flight-cover.mjs'
 import { compareDepth, depthFault } from '../scripts/flight-depth.mjs'
 
-test('the cover probe observes the existing front tap and issues just one resolve draw', () => {
+test('the cover probe observes the existing front tap and issues just one resolve dispatch', () => {
   const actual = name => readFileSync(new URL('../src/sandbox/light/'+name+'.ts', import.meta.url), 'utf8')
   const passes = actual('passes')
   const marked = coverMaterial(passes)
@@ -12,10 +12,18 @@ test('the cover probe observes the existing front tap and issues just one resolv
   assert.equal(marked.split('out vec4 auditSurface').length, 2)
   assert(marked.indexOf('auditSurface.a=sky') < marked.indexOf('if(veil>.5){P=there;sky=true;}'))
   assert(marked.includes('outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag)'))
+  assert.equal(marked.split('imageStore(surfaceImage,id,audit)').length, 2)
+  const compute = actual('temporal')
+  const instrumented = coverTemporal(compute)
+  assert.equal(instrumented.split('binding: 11').length, 2)
+  assert.equal(instrumented.split('pass.dispatchWorkgroups(').length, 2)
+  assert(!compute.includes('auditSurface'))
   const pipeline = actual('pipeline')
   const paired = coverPipeline(pipeline)
   assert.equal(paired.split('this.draw()').length, pipeline.split('this.draw()').length)
   assert(!pipeline.includes('auditSurface'))
+  assert(paired.includes('frame: this.count'))
+  assert(paired.includes('t.audit.dispose()'))
   assert.throws(() => coverPipeline(paired))
   assert.throws(() => coverMaterial(passes.replace('bool distant=sky;', '')))
 })

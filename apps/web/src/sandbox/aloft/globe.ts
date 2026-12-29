@@ -3,7 +3,7 @@ import {firstGlobe,firstWeather,firstWidth,weatherWidth,weatherSpan} from './fir
 import {chartChange} from './chartChange.ts'
 import firstPlan from './firstPlan.ts'
 import {Constants} from '@babylonjs/core/Engines/constants'
-import type {Engine} from '@babylonjs/core/Engines/engine'
+import {device} from '../../gpu/device.ts'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -13,7 +13,7 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS} from '../simulation/body.ts'
 import {arrival} from '../sky/handoff.ts'
-import {chartBuffer,chartWorkers,firstCorners} from '../sky/charts.ts'
+import {chartBuffer,chartWorkers,firstCorners,tileWriter} from '../sky/charts.ts'
 import type {Triple} from '../simulation/schema.ts'
 import {homeSeed} from '../simulation/home.ts'
 import type {WorldKey} from '../simulation/worlds.ts'
@@ -45,7 +45,7 @@ type Held=Tile&{since:number}
 export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void){
  // A flight goes on without a finer map, so none of this may stop it.
  const report=(s:string)=>console.error(s)
- const engine=scene.getEngine() as Engine,gl=engine._gl as WebGL2RenderingContext
+ const engine=scene.getEngine()
  const {TEXTUREFORMAT_RGBA:rgba,TEXTUREFORMAT_R:red,TEXTURETYPE_HALF_FLOAT:half,TEXTURETYPE_UNSIGNED_BYTE:byte}=Constants
  const cities=settlements(scene)
  const wide=side*span
@@ -54,7 +54,11 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   t.name='Planet • '+name;t.wrapU=t.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
   return t
  }
- const colour=array('colour',wide,rgba,byte),relief=array('relief',wide,rgba,half)
+ // A low flight can finish without a single orbital tile. Keep valid array
+ // bindings for both ray passes while tileShare is zero. Allocate the 60 MiB
+ // rolling window once, on the first accepted tile, and keep it across zooms.
+ let colour=array('colour',1,rgba,byte),relief=array('relief',1,rgba,half)
+ let upload:ReturnType<typeof tileWriter>|undefined
  const share=array('share',span,red,byte),shares=new Uint8Array(layers*span*span)
  share.update(shares)
  shader.setTexture('tileColour',colour).setTexture('tileRelief',relief).setTexture('tileShare',share)
@@ -86,9 +90,6 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const received=new Set<number>()
  const retried=new Set<number>()
  let cancelFirst:(()=>void)|undefined,cancelWeather:(()=>void)|undefined
- // texSubImage3D consumes the source on return, so all tile uploads
- // can use the same pair of arrays. Whole charts own their backing data.
- const tile=chartBuffer(side*side)
  const firstChart=arrival()
  let bankFade=0
  let weather:{next:Uint8Array,left:number,seconds:number,received:Set<number>}|undefined
@@ -250,17 +251,6 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   if(sky.getSize().width===weatherWidth)sky.update(shown)
   else{sky.dispose();sky=chart(shown,weatherWidth,byte,true);show()}
  }
- function upload(level:number,cell:number,pixels:Uint8Array){
-  const parts=tile,x=cell%span*side,y=Math.floor(cell/span)*side
-  parts.fill(pixels)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4)
-  for(const [t,type,data] of [[colour,gl.UNSIGNED_BYTE,parts.colour],[relief,gl.HALF_FLOAT,parts.relief]] as const){
-   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,t.getInternalTexture(),true)
-   engine._unpackFlipY(false)
-   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,x,y,level%layers,side,side,1,gl.RGBA,type,data)
-   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,null)
-  }
- }
  const inside=({x,y}:Tile,[a,b]:readonly [number,number])=>x>=a&&x<a+span&&y>=b&&y<b+span
 
  const turned=Array.from({length:3},()=>new Vector3()),lying=Array.from({length:3},()=>new Vector3())
@@ -313,7 +303,15 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     asked.delete(nameOf(ask))
     const i=ask.level%layers
     if(ask.face!==face||levels[i]!==ask.level||!inside(ask,windowAt(at,ask.level)))continue
-    upload(ask.level,cellOf(ask),pixels);n++
+    if(!upload){
+     const smallColour=colour,smallRelief=relief
+     colour=array('colour',wide,rgba,byte)
+     relief=array('relief',wide,rgba,half)
+     shader.setTexture('tileColour',colour).setTexture('tileRelief',relief)
+     upload=tileWriter(colour,relief)
+     smallColour.dispose();smallRelief.dispose()
+    }
+    upload(device(engine).queue,ask.level,cellOf(ask),pixels);n++
     held[i][cellOf(ask)]={level:ask.level,x:ask.x,y:ask.y,since:now}
    }
    if(!idle&&(checked<0||now-checked>.25)){
@@ -343,9 +341,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // The first chart arrives all at once. Fade the finished light and
    // shadow without uploading a new 512 x 256 map every frame.
    bankFade=firstChart(!!shown,now,preparing)
-   // How much of each piece shows.
+   // Until the first upload all corners still have their initial zero weight.
    let changed=false
-   for(let i=0;i<layers;i++){
+   for(let i=0;upload&&i<layers;i++){
     const l=levels[i],part=new Uint8Array(span*span)
     if(l!==undefined){
      const width=side*stepOf(l)

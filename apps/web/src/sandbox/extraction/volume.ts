@@ -12,7 +12,7 @@ uniform highp sampler3D turbulence;
 uniform mat4 inverseProjection,cameraToLift;
 uniform vec2 clipRange,nozzles,foreJets;
 uniform vec4 belly;
-uniform float packedFlow,phaseShift,settling;
+uniform float settling;
 uniform vec3 jets,eye,extent,sun,shutter;
 uniform vec4 thrust,room,ducts;
 const float angle=${(2 * Math.PI) / count};
@@ -145,10 +145,9 @@ vec3 shafts(vec3 p,vec3 ray,float span) {
   }
   return light;
 }
-// Store the additive display colour and the unoccluded fraction as
-// separate terms. In a direct pass apply them here at full resolution.
+// Apply the in-scattered light and transmittance to the incoming plate.
 vec4 result(vec4 source,vec4 coefficients){
-  return packedFlow>0.?coefficients:vec4(source.rgb*coefficients.a+coefficients.rgb,source.a);
+  return vec4(source.rgb*coefficients.a+coefficients.rgb,source.a);
 }
 vec4 ventilate(vec4 source){
   float z=texture2D(sceneDepth,vUV).r;
@@ -176,7 +175,7 @@ vec4 ventilate(vec4 source){
     start=max(start,nearBed.x);
     end=min(end,nearBed.y);
     if(end>start){
-      float jitter=fract(phaseShift+52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+      float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
       float dt=(end-start)/15.;
       vec2 mass=vec2(0.);
       for(int i=0;i<15;i++){
@@ -193,9 +192,3 @@ vec4 ventilate(vec4 source){
   }
   return result(source,flow);
 }`
-
-export const volume = liftVolume + `
-void main(){
-  gl_FragColor=ventilate(texture2D(textureSampler,vUV));
-}
-`

@@ -1,9 +1,8 @@
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { departureFamilies, firstView, skyline } from './departure.ts'
 import { packedFields } from './tileFields.ts'
 import { permits, type Climate } from './climate.ts'
-import { GroundBounds } from './bounds.ts'
+import { GroundBounds, surveyBounds } from './bounds.ts'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Geometry } from '@babylonjs/core/Meshes/geometry'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -351,6 +350,7 @@ export function createTiles(
     mesh.isPickable = false
     mesh.material = material
     const shape = new Geometry('Ground ' + n.name, scene)
+    const bounds = surveyBounds(shape, new GroundBounds(mesh, n, d.low, d.high))
     const cut = <T extends Uint8Array | Int8Array>(kind: string, data: T): T => {
       const column = hole?.columns[kind]
       if (!column) return data
@@ -372,12 +372,13 @@ export function createTiles(
     function fields(columns: Record<string, Uint8Array | Int8Array>) {
       const values = Object.values(columns)
       const bytes = packedFields(values, count)
-      const stream = new Buffer(engine, bytes, false, 4, false, false, true)
+      const stride = 4 * values.length
+      const stream = new Buffer(engine, bytes, false, stride, false, false, true)
       Object.keys(columns).forEach((kind, i) => {
         shape.setVerticesBuffer(
           new VertexBuffer(engine, stream, kind, {
             size: 4, type: values[i] instanceof Int8Array ? VertexBuffer.BYTE : VertexBuffer.UNSIGNED_BYTE,
-            normalized: true, useBytes: true, offset: 4 * count * i, stride: 4,
+            normalized: true, useBytes: true, offset: 4 * i, stride,
             takeBufferOwnership: i === 0,
           }),
           count,
@@ -443,7 +444,7 @@ export function createTiles(
     // A tile that lies wholly inside the works has nothing left to draw.
     if (!hole || hole.indices.length) shape.applyToMesh(mesh)
     else shape.dispose()
-    mesh.setBoundingInfo(new GroundBounds(mesh, n, d.low, d.high))
+    mesh.setBoundingInfo(bounds)
     mesh.setEnabled(false)
     n.mesh = mesh
     byMesh.set(mesh, n)
@@ -1206,7 +1207,7 @@ export function createTiles(
       if (n.mesh && (low !== (n.shownLow ?? n.low) || high !== (n.shownHigh ?? n.high))) {
         n.shownLow = low
         n.shownHigh = high
-        n.mesh.setBoundingInfo(new GroundBounds(n.mesh, n, low, high))
+        n.mesh.setBoundingInfo(surveyBounds(n.mesh.geometry, new GroundBounds(n.mesh, n, low, high)))
       }
       if (n.position && n.mesh?.geometry) {
         writeHeights(n, n.position, p.heights)

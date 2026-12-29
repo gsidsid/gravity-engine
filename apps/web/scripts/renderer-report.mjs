@@ -83,7 +83,8 @@ export function replayIndex(dir,caption='Synthetic flight using the production r
       Number.isSafeInteger(p.at) && Number.isSafeInteger(p.frame) &&
       frames[p.frame]?.at===p.at && existsSync(join(dir,folder,p.name)))
     flights.push({caption,folder,site,params,viewport,devicePixelRatio,handoffs,photos,faults:alerts,counts,summary,
-      frames:frames.map(({survey,frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid,gpuMs,width,internalHeight,output,outputWidth},i)=>({
+      frames:frames.map(({survey,frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,tiles,depth,grid,gpuMs,width,internalHeight,output,outputWidth,zoomLeg,level,band,distance,fov},i)=>({
+        zoomLeg,level,band,distance,fov,
         survey,mark:marks[i],gpuMs,width,internalHeight,output,outputWidth,assessment:depth?.assessment,
         grid:grid&&{tested:grid.tested,short:grid.short,worst:grid.worst},
         frame,at,ms,frameBeganMs,fenceByMs,sim,alt,clearance,rise,hard,active,share,portShare,port,lighting,issues,requiredMetres,

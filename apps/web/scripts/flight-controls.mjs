@@ -1,5 +1,6 @@
 // From apps/web after a production build, run node scripts/flight-controls.mjs --help.
 // Exercise the ordinary launcher and flight controls. RAF measures callback delivery.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -18,6 +19,34 @@ const usage = [
   'Try --turn left or --turn none and --turn-at SECONDS (default one third through).',
   'Add --profile for a main-thread V8 profile. Each run gets a fresh directory.',
 ].join('\n')
+// Observe the adapter actually chosen for flight. Requesting a second
+// adapter after launch could report a different device on a dual-GPU host.
+// This function is serialized by Playwright before game scripts run.
+export function observeGPU() {
+  const state = window.__flightGPU = { devices: [], losses: [], errors: [], logicalCPUs: navigator.hardwareConcurrency }
+  if (!navigator.gpu || typeof GPUAdapter === 'undefined') return
+  const request = GPUAdapter.prototype.requestDevice
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await request.apply(this, args)
+    const info = this.info ?? device.adapterInfo ?? {}
+    // GPUSupportedFeatures is a set. Iteration order can differ across
+    // identical requests in the same browser and would invalidate pairs.
+    state.devices.push({
+      vendor: info.vendor, architecture: info.architecture, description: info.description,
+      device: info.device, fallback: info.isFallbackAdapter, features: [...device.features].sort(),
+    })
+    device.addEventListener('uncapturederror', e => {
+      if (state.errors.length < 20) state.errors.push(e.error.message)
+    })
+    void device.lost.then(e => {
+      if (e.reason !== 'destroyed') state.losses.push({
+        t: performance.now(), type: 'webgpudevicelost', visible: document.visibilityState, message: e.message,
+      })
+    })
+    return device
+  }
+}
+
 const text = { type: 'string' }, flag = { type: 'boolean' }
 
 export function options(args) {
@@ -71,7 +100,6 @@ function observe() {
     raf = requestAnimationFrame(frame)
   }
   function record(e) {
-    if (e.type.startsWith('webgl') && e.target.id !== 'space') return
     events.push({ t: now(), type: e.type, key: e.code, trusted: e.isTrusted, visible: document.visibilityState })
     if (!e.type.startsWith('key') || e.repeat) return
     sample()
@@ -79,7 +107,7 @@ function observe() {
     if (e.type === 'keydown') raf = requestAnimationFrame(frame)
     else cancelAnimationFrame(raf)
   }
-  const types = ['keydown', 'keyup', 'visibilitychange', 'webglcontextlost', 'webglcontextrestored']
+  const types = ['keydown', 'keyup', 'visibilitychange']
   for (const name of types) window.addEventListener(name, record, true)
   const collect = list => { for (const entry of list) slow.push(entry.toJSON()) }
   const observer = PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')
@@ -91,7 +119,9 @@ function observe() {
     if (observer) collect(observer.takeRecords())
     observer?.disconnect()
     const start = samples[0]?.t, end = samples.at(-1)?.t
-    return { events, frames, samples, loafSupported: !!observer,
+    const gpu = window.__flightGPU
+    events.push(...gpu.losses)
+    return { events, frames, samples, gpu, loafSupported: !!observer,
       slow: slow.filter(e => e.startTime >= start && e.startTime < end) }
   }
 }
@@ -112,9 +142,9 @@ export function report({ config, ready, events, samples, frames, slow, loafSuppo
   if (turn && (!turn.callbacks || !turn.attitudeChanged))
     problems.push('No observed turn. Increase --turn-ms for slow devices')
   const hidden = ready.visible !== 'visible' || events.some(e => e.visible !== 'visible')
-  const losses = events.filter(e => e.type === 'webglcontextlost').length
+  const losses = events.filter(e => e.type === 'webgpudevicelost').length
   if (hidden) problems.push('Page hidden during the run')
-  if (losses) problems.push('Graphics context lost')
+  if (losses) problems.push('WebGPU device lost')
   const first = samples[0], last = samples.at(-1)
   const elapsedMs = last?.t - first?.t, clockSeconds = last?.clock - first?.clock
   if (!(elapsedMs > 0 && clockSeconds > 0 && samples.some(s => +s.burn > 0)))
@@ -150,9 +180,10 @@ async function fly(config) {
     server = await preview({ configFile: false, root, logLevel: 'error',
       build: { outDir: config.dist }, preview: { host: '127.0.0.1', port: 0 } })
     browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chromium',
-      args: process.platform === 'darwin' ? ['--enable-gpu', '--use-angle=metal'] : [] })
+      args: webGPUArgs() })
     const page = await browser.newPage({ viewport: { width: config.width, height: config.height },
       deviceScaleFactor: config.dpr })
+    await page.addInitScript(observeGPU)
     page.on('pageerror', e => data.errors.push(e.message))
     const session = await page.context().newCDPSession(page)
     await session.send('Performance.enable', { timeDomain: 'threadTicks' })
@@ -165,12 +196,15 @@ async function fly(config) {
     await page.waitForFunction(() => document.querySelector('#space[data-state=ready]') &&
       document.querySelector('main.sandbox .hud:not([inert])'), null, { timeout: 240000, polling: 200 })
     const ready = data.ready = await page.evaluate(() => {
-      const canvas = document.querySelector('#space'), gl = canvas.getContext('webgl2')
-      const ext = gl?.getExtension('WEBGL_debug_renderer_info')
+      const canvas = document.querySelector('#space'), stats = window.__flightGPU
+      const adapter = stats.devices.at(-1)
+      const gpu = adapter && [adapter.vendor, adapter.architecture, adapter.description].filter(Boolean).join(' ')
       return { ms: performance.now(), dpr: devicePixelRatio, visible: document.visibilityState,
-        gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null, size: [canvas.width, canvas.height],
+        gpu, adapter, logicalCPUs: stats.logicalCPUs, size: [canvas.width, canvas.height],
         state: { ...document.querySelector('main.sandbox').dataset }, scene: { ...canvas.dataset } }
     })
+    assert.equal(ready.scene.graphics, 'webgpu')
+    assert(ready.adapter, 'No WebGPU device was observed')
     for (const [field, value] of Object.entries(config.expect))
       assert.equal(ready.state[field], value, 'Unexpected launch ' + field)
     assert(Math.abs(ready.dpr - config.dpr) < 1e-5, 'Unexpected device pixel ratio')
@@ -192,6 +226,7 @@ async function fly(config) {
     const after = await metrics()
     data.threadSeconds = Object.fromEntries(Object.keys(before).map(k => [k, after[k] - before[k]]))
     Object.assign(data, await observer.evaluate(stop => stop()))
+    data.errors.push(...data.gpu.errors)
     observer = null
     if (config.profile) await save('main.cpuprofile', (await session.send('Profiler.stop')).profile)
     const summary = report(data)

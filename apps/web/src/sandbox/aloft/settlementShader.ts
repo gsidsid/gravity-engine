@@ -25,7 +25,10 @@ vec3 urbanLight(vec2 local, float layer, vec2 towards, float up, float widthKm) 
   const float core = ${(districtCore/1000).toFixed(3)};
   const float angle = ${Math.asinh(districtExtent/districtCore).toFixed(10)};
   const float size = ${districtSize}.0;
-  vec2 uv = .5+asinh(local/core)*(.5/angle);
+  // The chart uses a signed inverse hyperbolic sine. Take the logarithm
+  // on the positive half to avoid cancellation far from the district.
+  vec2 x = abs(local/core);
+  vec2 uv = .5+sign(local)*log(x+sqrt(x*x+1.))*(.5/angle);
   vec2 pitch = sqrt(core*core + local*local)*(2.*angle/size);
   float scale = max(0.,log2(max(.0001,widthKm)/min(pitch.x,pitch.y)));
   float fine = layer==districtShare.y ? districtShare.z : 0.;

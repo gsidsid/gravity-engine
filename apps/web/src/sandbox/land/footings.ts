@@ -1,8 +1,6 @@
 import { contactWater, type PoolTile } from '../renderer/contactWater'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -15,7 +13,7 @@ export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
 export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>) {
   const span = 2 << surveyLevel(port)
-  const engine = scene.getEngine() as Engine
+  const engine = scene.getEngine() as WebGPUEngine
   const texture = RawTexture.CreateRTexture(
     null as never,
     width,
@@ -35,7 +33,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
   let complete = false
   const write = (data: Float32Array, x: number, y: number, w: number, h = w) =>
     engine.updateTextureData(texture.getInternalTexture()!, data, x, y, w, h)
-  // Adjacent complete tiles can share a WebGL transfer. Keep the spring
+  // Adjacent complete tiles can share one texture transfer. Keep the spring
   // and the slot allocator synchronous, with at most one tile row of scratch.
   const pending = new Array<Float32Array | undefined>(slots)
   let firstSlot = slots, after = 0, scratch: Float32Array | undefined
@@ -111,7 +109,7 @@ export function footings(scene: Scene, port = false, axis?: ReturnType<typeof su
       const first = Math.floor(sparse[0] / side)
       const end = Math.floor(sparse[sparse.length - 1] / side) + 1
       // A north or south seam is already contiguous. For a tall vertical
-      // seam pack the one column, leaving WebGL's unpack state alone.
+      // seam pack the one column, so each row is contiguous.
       if (end - first > side / 2) {
         const i = sparse[0] % side
         let k = 1

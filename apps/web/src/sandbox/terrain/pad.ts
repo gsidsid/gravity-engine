@@ -1,11 +1,10 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { PortFinish } from '../port/finish'
+import { PortFinish, portMaterial } from '../port/finish'
 import type { Flux } from '../port/irradiance'
 import { InkPaint, Marking } from '../light/marks'
 import { noise } from './height'
@@ -415,7 +414,7 @@ export function pad(scene: Scene, root: TransformNode, flux: Flux) {
   mesh.setVerticesData('normal', normals)
   mesh.setVerticesData('uv', uv)
   mesh.setIndices(indices)
-  const material = new StandardMaterial('Caldera • vitrified deck', scene)
+  const material = portMaterial('Caldera • vitrified deck', scene)
   new PortFinish(material, 'deck', flux)
   const { texture, marking } = pavement(scene)
   material.diffuseTexture = texture

@@ -1,0 +1,230 @@
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
+import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
+
+/**
+ * The 13 taps of one bloom reduction are the nine points on the output
+ * lattice and the four corners in between. In a 16 × 8 tile they occupy
+ * just 18 × 10 + 17 × 9 positions. Share the filtered samples AFTER the
+ * nonlinear glint and lamp response. At odd ratios taps no longer coincide,
+ * so those dispatches retain the original continuous UVs and weights.
+ */
+const shader = /* wgsl */ `
+@group(0) @binding(0) var<uniform> mode: vec4f; // reduction, expansion or meter | first | open | exact ratio
+@group(0) @binding(1) var image: texture_2d<f32>;
+@group(0) @binding(2) var other: texture_2d<f32>; // lamp cores or lower pyramid level
+@group(0) @binding(3) var linearClamp: sampler;
+@group(0) @binding(4) var outputMap: texture_storage_2d<rgba16float,write>;
+var<workgroup> points: array<vec3f,333>;
+
+fn lum(v: vec3f) -> f32 {
+  return dot(v, vec3f(.2126, .7152, .0722));
+}
+fn sampleLight(uv: vec2f) -> vec3f {
+  var c = textureSampleLevel(image, linearClamp, uv, 0.).rgb;
+  if (mode.y > .5) {
+    c = pow(max(c,vec3f(0.)), vec3f(2.2));
+    c /= 1. + .12 * lum(c);
+    if (mode.y > 1.5) {
+      let lamps = textureSampleLevel(other, linearClamp, uv, 0.).rgb;
+      if (all((bitcast<vec3u>(lamps) & vec3u(0x7f800000u)) != vec3u(0x7f800000u))) {
+        let k = .12 * lum(lamps);
+        c += lamps * k / (1. + k);
+      }
+    }
+  }
+  return c;
+}
+fn tent(uv: vec2f) -> vec3f {
+  return textureSampleLevel(other, linearClamp, uv, 0.).rgb;
+}
+fn reduceDirect(uv: vec2f) -> vec3f {
+  let d = vec2f(1.) / vec2f(textureDimensions(image));
+  let center = sampleLight(uv);
+  let inner = sampleLight(uv - d) + sampleLight(uv + vec2f(d.x,-d.y))
+            + sampleLight(uv + vec2f(-d.x,d.y)) + sampleLight(uv + d);
+  let dx = vec2f(2.*d.x,0.);
+  let dy = vec2f(0.,2.*d.y);
+  let axes = sampleLight(uv-dx) + sampleLight(uv+dx) + sampleLight(uv-dy) + sampleLight(uv+dy);
+  let outer = sampleLight(uv - 2.*d) + sampleLight(uv + vec2f(d.x,-d.y)*2.)
+            + sampleLight(uv + vec2f(-d.x,d.y)*2.) + sampleLight(uv + 2.*d);
+  return center*.125 + inner*.125 + axes*.0625 + outer*.03125;
+}
+fn growDirect(uv: vec2f) -> vec3f {
+  let d = vec2f(.5) / vec2f(textureDimensions(other));
+  return tent(uv - d) + tent(uv + vec2f(d.x,-d.y)) + tent(uv + vec2f(-d.x,d.y)) + tent(uv + d);
+}
+fn readMeter() -> f32 {
+  var sum = 0.0f;
+  if (mode.z > .001) {
+    for (var y = 0; y < 4; y++) {
+      for (var x = 0; x < 4; x++) {
+        let uv = (vec2f(vec2i(x,y)) + .5) * .25;
+        let c = textureSampleLevel(image, linearClamp, uv, 0.).rgb;
+        sum += log(max(.004, lum(c) + .004));
+      }
+    }
+  }
+  let gain = mix(1., clamp(pow(.14 / exp(sum*.0625), .65), 1., 2.9), mode.z);
+  return select(gain, 1., (bitcast<u32>(gain) & 0x7f800000u) == 0x7f800000u);
+}
+
+@compute @workgroup_size(16,8)
+fn bloom(@builtin(global_invocation_id) id: vec3u,
+         @builtin(local_invocation_id) local: vec3u,
+         @builtin(local_invocation_index) lane: u32) {
+  let p = id.xy;
+  if (mode.x > 1.5) {
+    if (all(p == vec2u(0))) { textureStore(outputMap, p, vec4f(readMeter(), 0., 0., 1.)); }
+    return;
+  }
+  let size = textureDimensions(outputMap);
+  let uv = (vec2f(p) + .5) / vec2f(size);
+  let grow = mode.x > .5;
+  var color: vec3f;
+  if (mode.w > .5) {
+    let base = vec2f(p - local.xy);
+    for (var i = lane; i < 180u; i += 128u) {
+      let q = base + vec2f(vec2u(i % 18u, i / 18u)) - .5;
+      if (grow) { points[i] = tent(q / vec2f(size)); }
+      else { points[i] = sampleLight(q / vec2f(size)); }
+    }
+    if (!grow) {
+      for (var i = lane; i < 153u; i += 128u) {
+        let corner = base + vec2f(vec2u(i % 17u,i / 17u));
+        points[i + 180u] = sampleLight(corner / vec2f(size));
+      }
+    }
+    workgroupBarrier();
+    if (any(p >= size)) { return; }
+    let c = 19u + local.x + local.y * 18u;
+    let outer = points[c-19u] + points[c-17u] + points[c+17u] + points[c+19u];
+    if (grow) { color = outer; }
+    else {
+      let k = 180u + local.x + local.y * 17u;
+      let inner = points[k] + points[k+1u] + points[k+17u] + points[k+18u];
+      let axes = points[c-1u] + points[c+1u] + points[c-18u] + points[c+18u];
+      color = points[c]*.125 + inner*.125 + axes*.0625 + outer*.03125;
+    }
+  } else {
+    if (any(p >= size)) { return; }
+    if (grow) { color = growDirect(uv); }
+    else { color = reduceDirect(uv); }
+  }
+  if (grow) {
+    let source = textureSampleLevel(image, linearClamp, uv, 0.).rgb;
+    color = mix(source, color*.25, .62);
+  }
+  textureStore(outputMap, p, vec4f(color,1.));
+}`
+
+type Pass = {
+  kind: 'shrink' | 'grow' | 'meter'
+  group: GPUBindGroup
+  offset: number
+  x: number
+  y: number
+  exact: boolean
+}
+
+type Pyramid = {
+  core: RenderTargetWrapper
+  glow: RenderTargetWrapper[]
+  wide: RenderTargetWrapper[]
+  meter: RenderTargetWrapper
+}
+
+export class Bloom {
+  private readonly engine: WebGPUEngine
+  private readonly program: GPUComputePipeline
+  private readonly layout: GPUBindGroupLayout
+  private readonly sampler: GPUSampler
+  private readonly slots: DispatchSlots<Pass[]>
+
+  constructor(engine: WebGPUEngine) {
+    this.engine = engine
+    const device = engine._device
+    this.slots = new DispatchSlots(engine, 'Light • glare parameters', 4, 12)
+    const module = device.createShaderModule({ label: 'Light • bloom', code: shader })
+    this.program = device.createComputePipeline({
+      label: 'Light • bloom', layout: 'auto', compute: { module, entryPoint: 'bloom' },
+    })
+    this.layout = this.program.getBindGroupLayout(0)
+    this.sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
+  }
+
+  private chain(slot: DispatchSlot<Pass[]>, image: RenderTargetWrapper, t: Pyramid): Pass[] {
+    const bind = (index: number, kind: Pass['kind'], src: RenderTargetWrapper, aux: RenderTargetWrapper, out: RenderTargetWrapper) => {
+      const offset = index * this.slots.pitch
+      const group = this.engine._device.createBindGroup({
+        layout: this.layout, label: 'Light • ' + kind,
+        entries: [
+          { binding: 0, resource: { buffer: slot.uniforms, size: 16, offset } },
+          { binding: 1, resource: lightView(src.texture!) },
+          { binding: 2, resource: lightView(aux.texture!) },
+          { binding: 3, resource: this.sampler },
+          { binding: 4, resource: lightView(out.texture!) },
+        ],
+      })
+      const exact = kind === 'grow'
+        ? aux.width * 2 === out.width && aux.height * 2 === out.height
+        : out.width * 2 === src.width && out.height * 2 === src.height
+      return { kind, group, offset: offset / 4, x: Math.ceil(out.width / 16), y: Math.ceil(out.height / 8), exact }
+    }
+    // Only the first stage reads the alternating history and the lamps.
+    // Keep the eleven display-size bindings even if the inner size changes.
+    const tail = this.slots.find(slot, t.glow, t.meter, () => {
+      const passes: Pass[] = []
+      let source = t.glow[0]
+      for (let i = 1; i < t.glow.length; i++) {
+        passes.push(bind(passes.length + 2, 'shrink', source, source, t.glow[i]))
+        source = t.glow[i]
+      }
+      const last = source
+      for (let i = t.wide.length - 1; i >= 0; i--) {
+        passes.push(bind(passes.length + 2, 'grow', t.glow[i], source, t.wide[i]))
+        source = t.wide[i]
+      }
+      passes.push(bind(0, 'meter', last, last, t.meter))
+      return passes
+    })
+    return [bind(1, 'shrink', image, t.core, t.glow[0]), ...tail]
+  }
+
+  run(image: RenderTargetWrapper, t: Pyramid, lamps: boolean, open: number, extra: { stage: string; times: number }) {
+    const slot = this.slots.next()
+    const passes = this.slots.find(slot, image, t, () => this.chain(slot, image, t))
+    // The first two aligned records are exposure and lamp response. Once
+    // initialized the remaining ten only change on display resize.
+    let words = 0
+    const { data } = slot
+    for (let i = 0; i < passes.length; i++) {
+      const { offset, kind, exact } = passes[i]
+      const mode = kind === 'shrink' ? 0 : kind === 'grow' ? 1 : 2
+      const first = i ? 0 : lamps ? 2 : 1, gain = kind === 'meter' ? Math.fround(open) : 0
+      if (data[offset] === mode && data[offset + 1] === first &&
+          data[offset + 2] === gain && data[offset + 3] === Number(exact)) continue
+      data[offset] = mode
+      data[offset + 1] = first
+      data[offset + 2] = gain
+      data[offset + 3] = Number(exact)
+      words = Math.max(words, offset + 4)
+    }
+    const { engine } = this
+    if (words) engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, words * 4)
+    engine._endCurrentRenderPass()
+    const compute = engine._renderEncoder.beginComputePass({ label: 'Light • bloom and exposure' })
+    compute.setPipeline(this.program)
+    for (const { group, kind, x, y } of passes) {
+      compute.setBindGroup(0, group)
+      const draws = extra.stage === kind ? 1 + extra.times : 1
+      for (let i = 0; i < draws; i++) compute.dispatchWorkgroups(x, y)
+    }
+    compute.end()
+    return t.wide[0]
+  }
+
+  dispose() {
+    this.slots.dispose()
+  }
+}

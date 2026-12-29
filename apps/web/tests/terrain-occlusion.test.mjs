@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
@@ -26,7 +27,7 @@ function grid(scale = 1) {
     vertices: new Float32Array(4 * 12),
   }
 }
-const down = Matrix.FromValues(1,0,0,0, 0,0,1,0, 0,1,0,0, 0,0,0,1)
+const down = Matrix.FromValues(1,0,0,0, 0,0,1,0, 0,0,0,-1, 0,-1,0,1)
 
 test('only a substantial patch of open water merits a second sheet draw', () => {
   const sample = grid()
@@ -39,7 +40,7 @@ test('only a substantial patch of open water merits a second sheet draw', () => 
   assert.equal(wet(1000), false) // No extrapolation past the survey.
   assert.equal(wet(0, Matrix.Identity().m), false)
   const up = down.clone()
-  up.m[9] = -1
+  up.m[13] = 1
   assert.equal(wet(0, up.m), false)
 })
 
@@ -64,18 +65,17 @@ function flight(t) {
   const camera = {
     globalPosition: { x: 0, y: 128, z: 0 }, mode: 0, layerMask: 1,
     renderPassId: engine.currentRenderPassId, getViewMatrix: () => Matrix.Identity(),
-    getProjectionMatrix: () => down,
+    getProjectionMatrix: () => down.clone().invert(),
   }
-  const state = { seen: true, interior: 0, lost: false, ready: true, linked: true, drawn: 0, binding: [], error: false }
-  Object.defineProperty(engine, 'version', { value: 2 })
-  engine._gl = { LEQUAL: 515, isContextLost: () => state.lost }
-  engine.getDepthFunction = () => 515
+  const state = { seen: true, interior: 0, ready: true, linked: true, drawn: 0, binding: [], error: false }
+  Object.defineProperty(engine, 'isNDCHalfZRange', { value: true })
+  engine.getDepthFunction = () => Constants.LEQUAL
   engine.applyStates = () => {}
   scene.activeCamera = camera
   const water = new ShaderMaterial('Swell and whitecaps', scene, waterSource, { attributes: ['position'] })
   water.backFaceCulling = false
   water.isReadyForSubMesh = () => state.ready
-  const program = { getUniform: name => name === 'interiorDepth', isReady: () => state.linked }
+  const program = { getUniformNames: () => ['interiorDepth'], isReady: () => state.linked }
   water.setFloat = (name, v) => { if (name === 'interiorDepth') state.interior = v }
   const part = { indexCount: 36, indexStart: 0, effect: program, getMaterial: () => water }
   const tile = { indexCount: 36, getMesh: () => ({ name: 'Ground 2' }) }
@@ -111,7 +111,6 @@ function flight(t) {
   }
   t.after(() => {
     scene.activeCamera = null
-    engine._gl = undefined
     scene.dispose()
     engine.dispose()
   })
@@ -132,14 +131,14 @@ test('a hidden, clipped, culled, unready or off-camera sheet cannot hide the gro
   }
   assert.equal(scene.materials.length, materials)
   for (const [owner, key, value] of [
-    [state, 'lost', true], [state, 'linked', false], [state, 'ready', false],
+    [state, 'linked', false], [state, 'ready', false],
     [mesh, 'visibility', .8], [mesh, 'isVisible', false], [mesh, 'isEnabled', () => false],
     [mesh, 'occlusionType', 1], [mesh, 'hasThinInstances', true], [mesh, 'layerMask', 2],
     [scene, 'clipPlane2', {}], [water, 'clipPlane6', {}], [scene, 'metadata', { portCapture: true }],
     [water, 'zOffsetUnits', 4], [water, 'disableColorWrite', true], [engine.stencilState, 'stencilTest', true],
     [water, 'disableDepthWrite', true], [water, 'backFaceCulling', true], [camera, 'renderPassId', 7],
     [light, 'opaquePixels', 640*360], [tile, 'indexCount', 0], [tile, 'indexCount', 35], [queue, 'length', 1],
-    [mesh.subMeshes[0].effect, 'getUniform', () => null], [camera.globalPosition, 'y', 12], [camera.globalPosition, 'y', 800],
+    [mesh.subMeshes[0].effect, 'getUniformNames', () => []], [camera.globalPosition, 'y', 12], [camera.globalPosition, 'y', 800],
   ]) {
     const original = owner[key]
     owner[key] = value
@@ -149,6 +148,9 @@ test('a hidden, clipped, culled, unready or off-camera sheet cannot hide the gro
   trial.survey(undefined, 4)
   assert.equal(draw(), false)
   trial.survey(grid(36), 4)
+  engine.onContextLostObservable.notifyObservers(engine)
+  assert.equal(draw(), false)
+  engine.onContextRestoredObservable.notifyObservers(engine)
   assert.equal(draw(), true)
   trial.dispose()
   assert.equal(draw(), false)

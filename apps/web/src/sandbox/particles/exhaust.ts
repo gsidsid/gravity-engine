@@ -62,7 +62,8 @@ void main(){
 #ifdef USE_REVERSE_DEPTHBUFFER
   vRun=vec4(power,tangent.w,2.*(gl_Position.w-gl_Position.z),dot(normal,vRay));
 #else
-  vRun=vec4(power,tangent.w,gl_Position.z+gl_Position.w,dot(normal,vRay));
+  // Preserve the original soft intersection width after the half-Z projection.
+  vRun=vec4(power,tangent.w,2.*gl_Position.z,dot(normal,vRay));
 #endif
 }`
 

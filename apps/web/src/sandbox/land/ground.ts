@@ -32,10 +32,10 @@ export const vertexSource =
   curve +
   `
 attribute vec3 position;
-attribute vec4 normal;
 #ifndef SURVEY_AXIS
 attribute vec2 uv;
 #endif
+attribute vec4 normal;
 attribute vec4 climate,pasture,arid,earth,state,burnt;
 #ifdef TILED
 attribute vec4 shape;
@@ -584,10 +584,10 @@ void main(){
   // Loose stones run down the slope in bands, coarse beside fine.
   float runs=scree>0.?runsAt(p,n,ddx,ddy):.5;
   // Between the stones that are drawn one by one lies broken rock.
-  vec3 gravel=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
+  vec3 screeColour=screeTint*(.62+.34*mid.z+.24*fine.z+.36*(runs-.3)+.5*face.tone+.35*face.high);
 #ifdef GLOBE
   // What broke off a ledge has its colour, with earth and dead grass between.
-  gravel=mix(gravel,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*max(gentle,sere_));
+  screeColour=mix(screeColour,mix(stone,mix(soilLow,soilHigh,.4),.3+.4*mid.z)*(.6+.5*fine.z),.8*max(gentle,sere_));
 #endif
   // Dry crowns and spurs, moist hollows. Every scale has a say in the border
   // between them, so it stays ragged from any height.
@@ -1045,8 +1045,8 @@ void main(){
     grad.xz=mix(grad.xz,grad.xz*.08-dent.zw*mix(.16,.02,soaked)-speck.zw*.07,sandy);
   }
 #endif
-  ground=mix(ground,gravel,sat(scree));
-  ground=mix(ground,mix(gravel,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
+  ground=mix(ground,screeColour,sat(scree));
+  ground=mix(ground,mix(screeColour,soil,.4*smoothstep(.45,.7,mid.w)*smoothstep(.2,.9,1.-trodden)),trodden);
   ground=mix(ground,stone,rock);
 #ifdef SHORE
   if(rise<5.&&sandy<1.){
@@ -1087,7 +1087,7 @@ void main(){
       // Pieces of one rock differ in light and in rust.
       vec3 chip=belong(bed.rgb)*(.22+1.35*g.tone);
       chip=mix(chip,chip.r*vec3(.98,.96,.95),.55*smoothstep(.45,.75,fract(g.tone*7.3)));
-      pebbles=g.cover;
+      pebbles=g.rockShare;
       ground=mix(ground,mix(chip,soil,.12),pebbles)*(1.-.5*g.shade);
       grad*=1.-.7*pebbles;
       grad.xz+=g.lean*1.5;
@@ -1203,10 +1203,10 @@ void main(){
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
     // Litter and shrubs under the trees.
     ground=mix(ground,ground*vec3(.85,.95,.7),sat(1.3*woods)*(1.-snow));
-    ground=mix(ground,crowns,wood.cover);
-    grad=mix(grad,-wood.slope*.8,wood.cover);
-    strength=mix(strength,1.,wood.cover);
-    float bare=1.-wood.cover;
+    ground=mix(ground,crowns,wood.canopyShare);
+    grad=mix(grad,-wood.slope*.8,wood.canopyShare);
+    strength=mix(strength,1.,wood.canopyShare);
+    float bare=1.-wood.canopyShare;
     rock*=bare;snow*=bare;living*=bare;
   }
 
@@ -1223,13 +1223,13 @@ void main(){
   verge*=.24+.76*smoothstep(-181.,-28.,rim);
   // It lies in patches among the soil, or it would draw an even ring.
   verge*=smoothstep(.25,.75,broad.w+.7*(mid.w-.5)+.4*(mid.z-.5));
-  ground=mix(ground,mix(soil,gravel*.86,.5),.6*verge);
+  ground=mix(ground,mix(soil,screeColour*.86,.5),.6*verge);
 #endif
 
   float woodShade=0.;
   Mere mere=Mere(0.,0.,0.,0.,vec3(0.),vec2(0.),.05);
   if(pooled>-.45){
-    float still=1.-wood.cover,salt=salinity(p.y);
+    float still=1.-wood.canopyShare,salt=salinity(p.y);
     mere=waterAt(p,pooled,footing,range,salt);
     mere.water*=still;mere.mud*=still*(1.-snow)*(1.-salt);mere.mound*=still;
     // Peat, black where water stands in it.
@@ -1279,9 +1279,9 @@ void main(){
 #ifndef READ_CROWNS
   vec2 canopy=overhead(p,range,grade);
 #endif
-  float shade=max(canopy.x*(1.-.7*wood.cover),.86*wood.shade);
-  float footMean=canopy.y*(1.-wood.cover);
-  vec2 roots=rootShade(shadows,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
+  float shade=max(canopy.x*(1.-.7*wood.canopyShare),.86*wood.shade);
+  float footMean=canopy.y*(1.-wood.canopyShare);
+  vec2 roots=rootShade(shadowsTexture,shadowsSampler,focus,p.xz,range,footMean)*(1.-trodden)*(1.-claimed);
   float direct=max(0.,dot(n,sun));
   float flecked=dapple(p,sun,shade);
   // Far off a pixel holds the lit gaps and the glow between the trunks as well.

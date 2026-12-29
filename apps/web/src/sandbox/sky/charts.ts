@@ -1,7 +1,8 @@
-import { grain, side, stepOf, type Tile } from '../aloft/tiles.ts'
+import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
+import { grain, layers, side, span, stepOf, type Tile } from '../aloft/tiles.ts'
 
 /** Destination for an orbital chart or tile. The worker supplies three words
- * per sample. WebGL consumes one word of colour and two words of half floats
+ * per sample. The GPU consumes one word of colour and two words of half floats
  * separately. Split each strip directly into place as it arrives. */
 export function chartBuffer(samples: number) {
   const rgba = new Uint32Array(samples)
@@ -19,6 +20,22 @@ export function chartBuffer(samples: number) {
         slopes[2 * to + 1] = words[3 * i + 2]
       }
     },
+  }
+}
+
+/** Update one cell in the rolling chart. writeTexture snapshots the bytes
+ * before returning, so successive tiles can share a pair of scratch arrays. */
+export function tileWriter(colour: BaseTexture, relief: BaseTexture) {
+  const parts = chartBuffer(side * side)
+  return (queue: GPUQueue, level: number, cell: number, pixels: Uint8Array) => {
+    parts.fill(pixels)
+    const origin = { x: cell % span * side, y: Math.floor(cell / span) * side, z: level % layers }
+    for (const [field, data] of [[colour, parts.colour], [relief, parts.relief]] as const) {
+      const texture = field.getInternalTexture()?._hardwareTexture?.underlyingResource as GPUTexture | undefined
+      if (!texture) throw Error('No GPU texture for ' + field.name)
+      queue.writeTexture({ texture, origin }, data, { bytesPerRow: side * 4 * data.BYTES_PER_ELEMENT },
+        { width: side, height: side, depthOrArrayLayers: 1 })
+    }
   }
 }
 
@@ -56,10 +73,10 @@ export function belowHorizon(fromScreen: ArrayLike<number>, height: number, radi
   const dip = Math.max(Math.sqrt(2 * height / radius), 240 / (2 * radius)) + 0.001
   for (let v = -1; v <= 1; v += 2) {
     for (let u = -1; u <= 1; u += 2) {
-      const x = 1.03 * (u * m[0] + v * m[4]) - m[8] + m[12]
-      const y = 1.03 * (u * m[1] + v * m[5]) - m[9] + m[13]
-      const z = 1.03 * (u * m[2] + v * m[6]) - m[10] + m[14]
-      const w = 1.03 * (u * m[3] + v * m[7]) - m[11] + m[15]
+      const x = 1.03 * (u * m[0] + v * m[4]) + m[12]
+      const y = 1.03 * (u * m[1] + v * m[5]) + m[13]
+      const z = 1.03 * (u * m[2] + v * m[6]) + m[14]
+      const w = 1.03 * (u * m[3] + v * m[7]) + m[15]
       if (!(w > 0 && y < 0 && y * y > dip * dip * (x * x + y * y + z * z))) return false
     }
   }

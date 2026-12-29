@@ -1,12 +1,10 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
@@ -110,14 +108,14 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
-  const engine = scene.getEngine() as Engine
+  const engine = scene.getEngine() as WebGPUEngine
   const picture = (data: Uint8Array | null, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
     t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
     return t
   }
   // Empty slots are never sampled until their first subimage upload.
-  // Reserve zeroed WebGL storage without copying a second blank atlas.
+  // Reserve zeroed GPU storage without copying a second blank atlas.
   const W = tile.wide * tile.across,
     bodies = source?.bodies ?? picture(null, W, tile.high * tile.down, Constants.TEXTUREFORMAT_RG, Texture.BILINEAR_SAMPLINGMODE)
   bodies.name = 'Woods • bodies'
@@ -182,7 +180,9 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   plots.name = 'Woods • slots'
   painted.setTexture('records', records).setTexture('plots', plots)
   const list = new Float32Array(Math.max(1, total))
-  const listed = new Buffer(engine, list, true, 1, false, true)
+  // The initial warm-up draws only record zero. Subsequent views upload
+  // their compact pick list, with no startup transfer for unselected plants.
+  const listed = new Buffer(engine, engine.createVertexBuffer(list.byteLength, true, 'Woods • picks'), true, 1, false, true)
   canopy.setVerticesBuffer(new VertexBuffer(engine, listed, 'pick', true, false, 1, true, 0, 1, VertexBuffer.FLOAT, false, false))
   // One is enough to prepare the shader. The first view brings the others.
   canopy.forcedInstanceCount = Math.min(1, total)
@@ -319,9 +319,10 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    const list = new Uint16Array(limbRoom)
-    const stream = new Buffer(engine, list, true, 2, false, true, true)
-    mesh.setVerticesBuffer(new VertexBuffer(engine, stream, 'plot', true, false, 2, true, 0, 1, VertexBuffer.UNSIGNED_SHORT, false, true))
+    // A WebGPU vertex stream needs a four-byte stride. Every slot fits exactly.
+    const list = new Float32Array(limbRoom)
+    const stream = new Buffer(engine, engine.createVertexBuffer(list.byteLength, true, 'Woods • plots'), true, 1, false, true)
+    mesh.setVerticesBuffer(stream.createVertexBuffer('plot', 0, 1, 1, true))
     mesh.setEnabled(false)
     return { mesh, list, stream, quads, per: told ? per : 0, longest: 0, dirty: false, previous: 0, shown: 0 }
   }))

@@ -75,7 +75,20 @@ test('zero material skips follow actual uploads through loss, transitions and ne
     resident[kind] = mesh.getVerticesData(kind).slice()
     buffer.update = data => {
       uploads[kind] = (uploads[kind] ?? 0) + 1
-      resident[kind] = data.slice()
+      if (kind === 'uv') {
+        // Capture the actual upload rather than the mutable survey arrays.
+        // All three streams must be addressable within this same stride.
+        for (const [field, width, offset] of [['uv', 2, 0], ['normal', 3, 2], ['climate', 4, 5]]) {
+          const part = mesh.getVertexBuffer(field)
+          assert.equal(part.getBuffer(), buffer.getBuffer())
+          assert.equal(part.byteStride, 36)
+          assert.equal(part.byteOffset, offset * 4)
+          assert.equal(part.getSize(), width)
+          const values = new Float32Array(mesh.getTotalVertices() * width)
+          for (let i = 0; i < values.length; i++) values[i] = data[Math.floor(i / width) * 9 + offset + i % width]
+          resident[field] = values
+        }
+      } else resident[kind] = data.slice()
       update(data)
     }
   }
@@ -115,6 +128,9 @@ test('zero material skips follow actual uploads through loss, transitions and ne
   show(0.375)
   assert.equal(uploads.burnt, before + 1)
   assert.equal(uploads.position, frame)
+  assert.equal(uploads.uv, frame)
+  assert.equal(uploads.normal, undefined)
+  assert.equal(uploads.climate, undefined)
 })
 
 test('reversing after an expired packet and braking at a cut match a fresh grid', t => {

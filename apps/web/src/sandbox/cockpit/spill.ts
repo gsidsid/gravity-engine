@@ -47,23 +47,16 @@ export const panelLight = `
 uniform sampler2D instrumentsLight,maneuverLight;
 // Fix the angular footprint on the glass. A derivative-based mip bias
 // alone produces spurious streaks where the ray grazes a bevel.
-vec3 panelAverage(sampler2D displaySource,vec2 tc,float aperture){
-  #ifdef WEBGL2
-  return textureLod(displaySource,tc,aperture).rgb;
-  #else
-  return texture2D(displaySource,tc,aperture).rgb;
-  #endif
-}
 vec3 emitted(vec2 uv,float side){
   vec2 tc=mix(clamp(uv,0.,1.),vec2(.5),.30);
   vec2 broad=mix(tc,vec2(.5),.44);
   vec3 sheet;
   if(side==0.){
-    sheet=.56*panelAverage(maneuverLight,tc,5.55)+.44*panelAverage(maneuverLight,broad,6.65);
+    sheet=.56*textureLod(maneuverLight,tc,5.55).rgb+.44*textureLod(maneuverLight,broad,6.65).rgb;
   }else{
     tc.x=.5*tc.x+(side<0.?0.:.5);
     broad.x=.5*broad.x+(side<0.?0.:.5);
-    sheet=.56*panelAverage(instrumentsLight,tc,4.37)+.44*panelAverage(instrumentsLight,broad,5.36);
+    sheet=.56*textureLod(instrumentsLight,tc,4.37).rgb+.44*textureLod(instrumentsLight,broad,5.36).rgb;
   }
   float grey=dot(sheet,vec3(.21,.72,.07));
   sheet=mix(sheet,vec3(grey),.24);

@@ -1,11 +1,13 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.rawTexture'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import { gpu } from '../../gpu/device.ts'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { Scene } from '@babylonjs/core/scene'
 import { recipes, type Recipe } from './recipes'
+import { computeSurfaces } from './surfaceCompute'
 
 // Physical surface library. Two array textures share layer numbers:
 //   grain   rgb colour relative to the paint (0.5 is unchanged), a height
@@ -43,18 +45,7 @@ const forms: Partial<Record<(typeof grounds)[number], Partial<Record<'cracks' | 
 }
 export const groundMetres = grounds.map((k) => recipes[k].metres)
 
-const shader = `
-precision highp float;
-precision highp int;
-varying vec2 vUV;
-layout(location=0) out vec4 grain;
-layout(location=1) out vec4 finish;
-uniform float layer,size,seed,range;
-uniform float gain[9],skew[9],slope[9];
-uniform vec3 ramp[12],rough;
-uniform float follow,hue[9],gloss[9];
-uniform vec3 axis;
-uniform vec4 cracks,pebbles,plates,blades;
+const surface = `
 uint mixBits(uvec3 v){
   v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
   v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.x^v.z;
@@ -128,22 +119,22 @@ struct S{float h;vec3 tint;float rough;float metal;float relief;float z;};
 float octave(vec2 p,int i,int k){
   int n=int(exp2(float(i)))*2;
   float soft=(noise(p,n,k)*.6+noise(p+.37,n,k+5)*.4-.5)/.155;
-  float a=clamp(abs(skew[i])*1.1,0.,1.);
+  float a=clamp(abs(skewAt(i))*1.1,0.,1.);
   if(a<.08||i<2)return soft;
   float bump=(.42-stones(p,n,k+9,.95).x)/.17;
-  return mix(soft,sign(skew[i])*bump,a)/sqrt(a*a+(1.-a)*(1.-a));
+  return mix(soft,sign(skewAt(i))*bump,a)/sqrt(a*a+(1.-a)*(1.-a));
 }
 S learnt(vec2 p){
   S s;s.metal=0.;s.relief=0.;s.z=0.;
-  float tone=0.,var=0.;int k=int(seed);
+  float tone=0.,energy=0.;int k=int(seed);
   for(int i=0;i<9;i++){
     float a=octave(p,i,k+i*31),b=octave(p,i,k+i*31+400);
     // The coarsest steps would show as a repeat, so they stay faint.
-    float g=gain[i]*(i<2?.35:1.);
-    tone+=g*a;var+=g*g;
-    s.z+=(follow*a+sqrt(1.-follow*follow)*b)*slope[i]/(6.2832*exp2(float(i)))*1.2;
+    float g=gainAt(i)*(i<2?.35:1.);
+    tone+=g*a;energy+=g*g;
+    s.z+=(follow*a+sqrt(1.-follow*follow)*b)*slopeAt(i)/(6.2832*exp2(float(i)))*1.2;
   }
-  tone/=sqrt(var);
+  tone/=sqrt(energy);
 #ifdef FORMS
   // Shapes the statistics cannot hold. They only move the tone and height, so
   // the colours stay those of the scan.
@@ -183,20 +174,20 @@ S learnt(vec2 p){
   }
 #endif
   float t=clamp((tone+2.2)/4.4*11.,0.,10.999);int j=int(t);
-  float other=0.;for(int i=0;i<9;i++)other+=hue[i]*octave(p,i,k+1300+i*31);
-  s.tint=mix(ramp[j],ramp[j+1],fract(t))*exp(axis*clamp(other,-1.5,1.5));
+  float other=0.;for(int i=0;i<9;i++)other+=hueAt(i)*octave(p,i,k+1300+i*31);
+  s.tint=mix(rampAt(j),rampAt(j+1),fract(t))*exp(axis*clamp(other,-1.5,1.5));
   s.rough=rough.x+rough.y*clamp(tone,-2.5,2.5);
-  for(int i=1;i<9;i++)s.rough+=gloss[i]*octave(p,i,k+1700+i*31);
+  for(int i=1;i<9;i++)s.rough+=glossAt(i)*octave(p,i,k+1700+i*31);
   s.h=clamp(.55+.12*tone,0.,1.);
   return s;
 }
 S surface(vec2 p){
   S s;s.h=.5;s.tint=vec3(1.);s.rough=.6;s.metal=0.;s.relief=1.;s.z=0.;
-  if(gain[8]>0.){
+  if(gainAt(8)>0.){
     s=learnt(p);
     if(layer>=0.){
       // Paint decides the colour here, the scan only how it varies.
-      vec3 middle=.5*(ramp[5]+ramp[6]);
+      vec3 middle=.5*(rampAt(5)+rampAt(6));
       s.tint/=middle;
       if(layer>3.5){
         vec2 w=p+.03*vec2(noise(p,9,71)+.4*noise(p,40,73),noise(p,9,72)+.4*noise(p,40,74));
@@ -274,7 +265,33 @@ S surface(vec2 p){
     s.rough=.88;s.relief=3.2;
   }
   return s;
-}
+}`
+
+const encode = `
+  vec2 tilt=-(h-s.h)*s.relief*14.-(z-s.z)*size;
+  grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
+  finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));`
+
+function fragmentControl() {
+  return `
+precision highp float;
+precision highp int;
+varying vec2 vUV;
+layout(location=0) out vec4 grain;
+layout(location=1) out vec4 finish;
+uniform float layer,size,seed,range;
+uniform float gain[9],skew[9],slope[9];
+uniform vec3 ramp[12],rough;
+uniform float follow,hue[9],gloss[9];
+uniform vec3 axis;
+uniform vec4 cracks,pebbles,plates,blades;
+float gainAt(int i){return gain[i];}
+float skewAt(int i){return skew[i];}
+float slopeAt(int i){return slope[i];}
+float hueAt(int i){return hue[i];}
+float glossAt(int i){return gloss[i];}
+vec3 rampAt(int i){return ramp[i];}
+${surface}
 void main(){
   vec2 p=vUV;float e=1./size;
   // In a loop, because three calls make a shader three times as large. The first
@@ -284,10 +301,9 @@ void main(){
     s=surface(p+vec2(i==1?e:0.,i==2?e:0.));
     if(i>0){h[i-1]=s.h;z[i-1]=s.z;}
   }
-  vec2 tilt=-(h-s.h)*s.relief*14.-(z-s.z)*size;
-  grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
-  finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));
+  ${encode}
 }`
+}
 
 const wrapTexture = (scene: Scene, internal: InternalTexture, name: string) => {
   const t = new BaseTexture(scene, internal)
@@ -308,10 +324,61 @@ export function substances(scene: Scene) {
 export function groundSubstances(scene: Scene, seed = 0) {
   return create(scene, grounds.map((k) => recipes[k]), seed + 1)
 }
-function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1024) {
+const details = ['cracks', 'pebbles', 'plates', 'blades'] as const
+function create(scene: Scene, list: (Recipe | undefined)[], ground = 0) {
+  const size = 1024
+  const engine = gpu(scene.getEngine())
+  const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'
+  const compute = !controls || new URLSearchParams(globalThis.location?.search).get('lightMaterials') !== 'fragment'
+  const status = engine.getRenderingCanvas()?.dataset
+  if (status) status.lightMaterials = compute ? 'compute' : 'fragment'
+  const { maps, generator } = library(scene, list, ground, size, compute)
+  let ready = false
+  // All at once this takes the card longer than many frames. A recipe costs
+  // far more than a layer drawn by hand.
+  const strips = list.flatMap((recipe, layer) => {
+    const parts = recipe ? 16 : 2
+    return Array.from({ length: parts }, (_, k) => ({ layer, from: (size * k) / parts, rows: size / parts }))
+  })
+  const draw = scene.onBeforeRenderObservable.add(() => {
+    if (!generator.ready()) return
+    const { layer, from, rows: first } = strips.shift()!
+    // An opaque initial panel needs no interleaving with visible frames.
+    // Render a whole layer with the identical pixel coordinates in one
+    // pass. Once flying retain the normal bounded strip workload.
+    let rows = first
+    if (engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
+      while (strips[0]?.layer === layer) rows += strips.shift()!.rows
+    }
+    generator.draw(layer, from, rows, !strips.length)
+    if (strips.length) return
+    draw.remove()
+    generator.dispose()
+    ready = true
+  })
+  scene.onDisposeObservable.addOnce(() => {
+    if (!ready) generator.dispose()
+    maps.forEach((t) => t.dispose())
+  })
+  return {
+    grain: maps[0],
+    finish: maps[1],
+    get ready() {
+      return ready
+    },
+  }
+}
+
+/** Isolated comparison without other scene draws or loading-screen timing. */
+export function surfaceFixture(scene: Scene, ground: number, size: number, compute: boolean) {
+  if (!import.meta.env?.DEV) throw new Error('Surface fixture requires a development build')
+  const list = ground ? grounds.map(k => recipes[k]) : metresPerTile.map((_, i) => learned[i])
+  return library(scene, list, ground, size, compute)
+}
+
+function library(scene: Scene, list: (Recipe | undefined)[], ground: number, size: number, compute: boolean) {
   const COUNT = list.length
-  const engine = scene.getEngine() as Engine
-  const gl = engine._gl as WebGL2RenderingContext
+  const engine = gpu(scene.getEngine())
   const maps = [0, 1].map((i) => {
     const internal = engine.createRawTexture2DArray(
       null,
@@ -322,6 +389,7 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
       true,
       false,
       Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
+      null, Constants.TEXTURETYPE_UNSIGNED_BYTE, compute ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
     )
     internal._cachedAnisotropicFilteringLevel = 0
     const t = wrapTexture(scene, internal, 'Surfaces • ' + (i ? 'finish' : 'grain'))
@@ -329,41 +397,36 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     t.anisotropicFilteringLevel = 8
     return t
   })
-  const [grain, finish] = maps
+  const textures = maps.map(t => t.getInternalTexture()!)
+  // Make the entire fragment control (MRT, shader and setters) removable.
+  if ((import.meta.env.PROD && import.meta.env.MODE !== 'test') || compute) {
+    const spec = list.map((recipe, i) => ({
+      recipe, range: ground ? 1 : slopeRange[i],
+      forms: details.map(kind => ground ? forms[grounds[i]]?.[kind] : undefined),
+    }))
+    return { maps, generator: computeSurfaces(engine, textures, size, ground, spec, surface, encode) }
+  }
+  // One persistent MRT directs the shader's outputs into the requested
+  // array slices. Keep Raw2DArray ownership so WebGPU builds all layers'
+  // mips together, once the last strip is complete.
+  const target = engine.createMultipleRenderTarget({ width: size, height: size }, {
+    label: 'Surfaces • layers', textureCount: maps.length, generateDepthBuffer: false,
+    dontCreateTextures: true,
+  }, true)
+  target.setTextures(textures)
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
     name: 'Surfaces • generator',
     // Only natural ground has them.
     defines: ground ? ['#define FORMS'] : [],
-    fragmentShader: shader,
+    fragmentShader: fragmentControl(),
     uniformNames: ['layer', 'size', 'range', 'seed', 'gain', 'skew', 'slope', 'ramp', 'rough', 'follow', 'hue', 'gloss', 'axis', 'cracks', 'pebbles', 'plates', 'blades'],
   })
-  let ready = false
-  // All at once this takes the card longer than many frames. A recipe costs
-  // far more than a layer drawn by hand.
-  const strips = list.flatMap((recipe, layer) => {
-    const parts = recipe ? 16 : 2
-    return Array.from({ length: parts }, (_, k) => ({ layer, from: (size * k) / parts, rows: size / parts }))
-  })
-  const draw = scene.onBeforeRenderObservable.add(() => {
-    if (!wrapper.effect.isReady()) return
-    const { layer: i, from, rows: first } = strips.shift()!
-    // An opaque initial panel needs no interleaving with visible frames.
-    // Render a whole layer with the identical pixel coordinates in one
-    // pass. Once flying retain the normal bounded strip workload.
-    let rows = first
-    if (engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
-      while (strips[0]?.layer === i) rows += strips.shift()!.rows
-    }
-    const frame = gl.createFramebuffer()
-    const handle = (t: BaseTexture) => t.getInternalTexture()!._hardwareTexture!.underlyingResource as WebGLTexture
-    engine._bindUnboundFramebuffer(frame)
-    gl.viewport(0, 0, size, size)
-    maps.forEach((t, k) =>
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, handle(t), 0, i),
-    )
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+  function draw(i: number, from: number, rows: number, last: boolean) {
+    target.setLayerAndFaceIndices([i, i], [0, 0])
+    engine.bindFramebuffer(target)
+    quad.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     quad.applyEffectWrapper(wrapper)
     const recipe = list[i],
@@ -381,36 +444,21 @@ function create(scene: Scene, list: (Recipe | undefined)[], ground = 0, size = 1
     wrapper.effect.setFloatArray('gloss', recipe?.gloss ?? none)
     wrapper.effect.setFloat3('axis', ...((recipe?.axis ?? [0, 0, 0]) as [number, number, number]))
     const form = (ground && forms[grounds[i]]) || {}
-    for (const kind of ['cracks', 'pebbles', 'plates', 'blades'] as const)
+    for (const kind of details)
       wrapper.effect.setFloat4(kind, ...(form[kind] ?? ([0, 0, 0, 0] as Four)))
     wrapper.effect.setFloat('size', size)
     engine.setDepthWrite(false)
     engine.enableScissor(0, from, size, rows)
     quad.draw()
     engine.disableScissor()
-    const last = !strips.length
-    if (last)
-      for (const t of maps) {
-        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, t.getInternalTexture(), true)
-        gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
-        engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY, null)
-      }
-    engine._bindUnboundFramebuffer(null)
-    gl.deleteFramebuffer(frame)
+    engine.unBindFramebuffer(target, !last)
     engine.setDepthWrite(true)
     engine.wipeCaches(true)
-    if (!last) return
-    draw.remove()
+  }
+  function dispose() {
+    target.dispose(true)
     quad.dispose()
     wrapper.dispose()
-    ready = true
-  })
-  scene.onDisposeObservable.addOnce(() => maps.forEach((t) => t.dispose()))
-  return {
-    grain,
-    finish,
-    get ready() {
-      return ready
-    },
   }
+  return { maps, generator: { ready: () => wrapper.effect.isReady(), draw, dispose } }
 }

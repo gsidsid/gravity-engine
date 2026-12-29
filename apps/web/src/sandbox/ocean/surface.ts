@@ -54,14 +54,14 @@ float shoreDepth(vec2 at){
   if(edgeDistance(p,shelfBox)>0.){
     float rim=edgeDistance(p,shallowsBox);
     bool close=shallowsBox.w>0.&&rim>0.;
-    float detail=close?depthHere(shallows,p,shallowsBox):0.;
+    float detail=close?depthHere(shallowsTexture,shallowsSampler,p,shallowsBox):0.;
     // A new survey can arrive before its supporting tiles. Use the
     // ground mesh's actual feather only when both origins agree.
     if(close&&contactBand.z>0.&&all(equal(shallowsBox.xy,contactBand.xy))){
       share=contactBand.w*smoothstep(0.,${rimWidth},.5-(.5-rim)*contactBand.z);
       base=detail;
     }else{
-      base=depthHere(shelf,p,shelfBox);
+      base=depthHere(shelfTexture,shelfSampler,p,shelfBox);
       if(close)base=mix(base,detail,smoothstep(0.,.09,rim));
       if(base>30.||(close&&rim>.045))return base;
     }
@@ -88,7 +88,7 @@ float wake(vec2 p,float age){
   return exp(-abs(front(p,age))*.35)*smoothstep(0.,.21,age)*exp(-age*.39);
 }
 // Turned and shifted copies on a triangular lattice, so a patch never repeats.
-vec4 copyOf(sampler2D map,vec2 d,vec2 cell,vec2 dx,vec2 dy,float lod,float anis){
+vec4 copyOf(texture2D waveTex,sampler waveFilter,vec2 d,vec2 cell,vec2 dx,vec2 dy,float lod,float anis){
   vec3 h=fract(mod(cell.xyx,4093.)*vec3(.1031,.1939,.1271));
   h+=dot(h,h.yzx+27.87);
   vec3 r=fract((h.xxy+h.yxx)*h.zyx);
@@ -96,14 +96,14 @@ vec4 copyOf(sampler2D map,vec2 d,vec2 cell,vec2 dx,vec2 dy,float lod,float anis)
   mat2 turn=mat2(t.x,t.y,-t.y,t.x);
   vec2 uv=turn*vec2(d.x+.5*d.y,.8660254*d.y)+r.xy;
   vec4 s=vec4(0.);
-  if(anis<1.)s=textureLod(map,uv,lod);
-  if(anis>0.)s=mix(s,textureGrad(map,uv,turn*dx,turn*dy),anis);
+  if(anis<1.)s=textureLod(sampler2D(waveTex,waveFilter),uv,lod);
+  if(anis>0.)s=mix(s,textureGrad(sampler2D(waveTex,waveFilter),uv,turn*dx,turn*dy),anis);
   s.rgb-=.5019607843;
   s.rg=s.rg*turn;
   return s;
 }
 // Slope east and south, height in metres, foam.
-vec4 patchwork(sampler2D map,int i,float metres,vec2 p,vec2 dx,vec2 dy,vec2 footprint){
+vec4 patchwork(texture2D waveTex,sampler waveFilter,int i,float metres,vec2 p,vec2 dx,vec2 dy,vec2 footprint){
   // The jitter of the temporal filter averages what this keeps too sharp.
   vec2 uv=p/metres;dx*=.55/metres;dy*=.55/metres;
   vec2 skew=vec2(uv.x-.577350269*uv.y,1.154700538*uv.y)+patchAt[i].xy;
@@ -114,9 +114,9 @@ vec4 patchwork(sampler2D map,int i,float metres,vec2 p,vec2 dx,vec2 dy,vec2 foot
   // The mesh requests the original gradients for solver displacement.
   float lod=footprint.x,anis=footprint.y;
   w*=w;
-  vec4 a=copyOf(map,f-top,cell+top,dx,dy,lod,anis),
-    b=copyOf(map,f-vec2(1.,0.),cell+vec2(1.,0.),dx,dy,lod,anis),
-    c=copyOf(map,f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy,lod,anis);
+  vec4 a=copyOf(waveTex,waveFilter,f-top,cell+top,dx,dy,lod,anis),
+    b=copyOf(waveTex,waveFilter,f-vec2(1.,0.),cell+vec2(1.,0.),dx,dy,lod,anis),
+    c=copyOf(waveTex,waveFilter,f-vec2(0.,1.),cell+vec2(0.,1.),dx,dy,lod,anis);
   vec3 sum=(w.x*a.rgb+w.y*b.rgb+w.z*c.rgb)*inversesqrt(dot(w,w));
   float foam=(w.x*a.a+w.y*b.a+w.z*c.a)/(w.x+w.y+w.z);
   return vec4(sum.rg*${(slopeRange * 255) / 127},sum.b*metres*${(heightRange * 255) / 127},foam);
@@ -143,7 +143,7 @@ vec2 marks(vec2 p){
   vec2 bend=5.*(vec2(value(q),value(q+31.))-.5)+2.6*(vec2(value(c*.83),value(c*.83+17.))-.5);
   bend*=smoothstep(0.,6.,far);
   // Old foam thins slowly at first, and is gone after about three lives.
-  return pow(texture2D(washMap,(washOrigin.xy+p+bend)*washOrigin.z+.5).rg,vec2(1.,.6))*(1.-smoothstep(${(span * 0.38).toFixed(1)},${(span * 0.45).toFixed(1)},far));
+  return pow(textureLod(washMap,(washOrigin.xy+p+bend)*washOrigin.z+.5,0.).rg,vec2(1.,.6))*(1.-smoothstep(${(span * 0.38).toFixed(1)},${(span * 0.45).toFixed(1)},far));
 }
 // Rings that run out from under the exhaust at the speed of real waves of their
 // length. Lumps in the water bend them and gaps break them. Height and slope.
@@ -185,7 +185,7 @@ Shore shoreAt(vec2 at){
   if(rim<=0.)return Shore(1e4,vec2(0.),${openWater}.,0.);
   float n=shelfBox.w;
   vec2 a=clamp((p-shelfBox.xy)*shelfBox.z,0.,.999999)*4096.;
-  vec2 x=fetchBed(shelf,axisCell(floor(a.x),n),n).xy,z=fetchBed(shelf,axisCell(floor(a.y),n),n).zw;
+  vec2 x=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.x),n)).xy,z=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.y),n)).zw;
   vec2 g=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
   ivec2 i=ivec2(floor(g));vec2 f=fract(g);
   vec4 c=mix(mix(opened(i),opened(i+ivec2(1,0)),f.x),mix(opened(i+ivec2(0,1)),opened(i+ivec2(1)),f.x),f.y);
@@ -288,11 +288,12 @@ void main(){
     vec4 w=swells[i];
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    if(fade==0.)continue;
-    w.z*=sway*grouped(set,i,far);
-    float angle=crestPhase(w,plane);
-    y+=fade*w.z*sin(angle);
-    curl+=w.xy*w.z*fade*cos(angle);
+    if(fade>0.){
+      w.z*=sway*grouped(set,i,far);
+      float angle=crestPhase(w,plane);
+      y+=fade*w.z*sin(angle);
+      curl+=w.xy*w.z*fade*cos(angle);
+    }
   }
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);
@@ -302,9 +303,9 @@ void main(){
   float longest=grown(s.fetch_*(1.-.97*iced(plane+shoreOrigin)));
   vec2 e=vec2(gap,0.);
   if(longAway>0.&&gap<30.&&longest>8.)
-    y+=longAway*patchwork(long_,0,${patches[0].metres}.,plane,e,e.yx,vec2(0.,1.)).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
+    y+=longAway*patchwork(long_Texture,long_Sampler,0,${patches[0].metres}.,plane,e,e.yx,vec2(0.,1.)).z*smoothstep(8.,60.,longest)*(1.-smoothstep(9.,30.,gap));
   if(away>0.&&gap<2.6&&longest>1.)
-    y+=away*patchwork(middle_,1,${patches[1].metres},plane,e,e.yx,vec2(0.,1.)).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
+    y+=away*patchwork(middle_Texture,middle_Sampler,1,${patches[1].metres},plane,e,e.yx,vec2(0.,1.)).z*smoothstep(1.,7.,longest)*1.4*(1.-smoothstep(.8,2.6,gap));
   float chop=smoothstep(4.,12.,r)*(1.-smoothstep(25.,86.,r));
   plane+=chop*.59*curl;
   if(depth<14.*max(surf.y,s.tall)+1.){
@@ -376,8 +377,8 @@ vec2 seaFilter(vec2 axes,float metres){
 }
 // Its slope can pass to roughness, but the whitecaps it carries are
 // still there. The last mip measures their coverage in the current wind.
-vec4 meanSea(sampler2D band){
-  return vec4(0.,0.,0.,textureLod(band,vec2(.5),12.).a);
+vec4 meanSea(texture2D bandTex,sampler bandFilter){
+  return vec4(0.,0.,0.,textureLod(sampler2D(bandTex,bandFilter),vec2(.5),12.).a);
 }
 // Share of a patch's slope that pixels of this size can still show.
 float resolved(float pixel,float from,float octaves){return saturate(log2(2.2/(pixel*from))/octaves);}
@@ -475,8 +476,8 @@ void main(){
   float level=swell(p,slope,crowd,before);
   float a0=smoothstep(8.,60.,longest),a1=1.65*smoothstep(1.,7.,longest)*mix(1.,rough_,.45),a2=1.45*smoothstep(.02,.6,longest)*ruffle;
   vec4 w0=vec4(0.),w1=vec4(0.),w2=vec4(0.);
-  if(pixel<40.)w0=patchwork(long_,0,${patches[0].metres}.,p,px,py,seaFilter(axes,${patches[0].metres}.))*vec4(a0,a0,a0,1.);
-  if(pixel>33.)w0=mix(w0,meanSea(long_),smoothstep(33.,40.,pixel));
+  if(pixel<40.)w0=patchwork(long_Texture,long_Sampler,0,${patches[0].metres}.,p,px,py,seaFilter(axes,${patches[0].metres}.))*vec4(a0,a0,a0,1.);
+  if(pixel>33.)w0=mix(w0,meanSea(long_Texture,long_Sampler),smoothstep(33.,40.,pixel));
   if(longest<30.){
     float lively=mix(.6,1.45,smoothstep(.15,.85,.4*value(row*vec2(.02,.05)+bent)+.35*value(moving*.09+5.)+.25*value(moving*.27+9.)));
     a1*=mix(lively,1.,smoothstep(6.,30.,longest));a2*=mix(lively,1.,smoothstep(6.,30.,longest));
@@ -484,11 +485,11 @@ void main(){
   if(pixel<6.){
     // Bent and uneven, or a small water shows one ripple all over.
     vec2 stray=4.6*vec2(value(chart*.037),value(chart*.037+17.))+1.5*vec2(value(chart*.13),value(chart*.13+17.));
-    w1=patchwork(middle_,1,${patches[1].metres},p+.6*w0.xy+stray,px,py,seaFilter(axes,${patches[1].metres}))*vec4(a1,a1,a1,1.);
+    w1=patchwork(middle_Texture,middle_Sampler,1,${patches[1].metres},p+.6*w0.xy+stray,px,py,seaFilter(axes,${patches[1].metres}))*vec4(a1,a1,a1,1.);
   }
-  if(pixel>4.5)w1=mix(w1,meanSea(middle_),smoothstep(4.5,6.,pixel));
-  if(pixel<.7)w2=patchwork(fine_,2,${patches[2].metres},p+.1*w1.xy,px,py,seaFilter(axes,${patches[2].metres}))*vec4(a2,a2,a2,1.);
-  if(pixel>.5)w2=mix(w2,meanSea(fine_),smoothstep(.5,.7,pixel));
+  if(pixel>4.5)w1=mix(w1,meanSea(middle_Texture,middle_Sampler),smoothstep(4.5,6.,pixel));
+  if(pixel<.7)w2=patchwork(fine_Texture,fine_Sampler,2,${patches[2].metres},p+.1*w1.xy,px,py,seaFilter(axes,${patches[2].metres}))*vec4(a2,a2,a2,1.);
+  if(pixel>.5)w2=mix(w2,meanSea(fine_Texture,fine_Sampler),smoothstep(.5,.7,pixel));
   // Short ripples ride on the crests and are stretched thin in the troughs.
   w2.xy*=1.+clamp(1.6*(crowd+w0.z*.08+w1.z*.6),-.5,.7);
   slope+=w0.xy+w1.xy+w2.xy;

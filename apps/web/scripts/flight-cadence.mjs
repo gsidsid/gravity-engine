@@ -1,5 +1,6 @@
 // Run after npm run build. Exercise the shipped World panel and game
 // camera, without renderer hooks. Optional argv[2] saves the open report.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import assert from 'node:assert/strict'
 const app = await preview({logLevel:'error',preview:{host:'127.0.0.1',port:0,strictPort:true}})
 let browser
 try {
-  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER})
+  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, args: webGPUArgs()})
   const page = await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:2})
   const errors = []
   page.on('pageerror', e => errors.push(e.message))

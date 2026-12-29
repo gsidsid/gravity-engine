@@ -1,5 +1,5 @@
 import { splice, spliced } from '../light/splice.ts'
-import { bladesGLSL, kindsGLSL } from './kinds.ts'
+import { bladeShape, kindsGLSL } from './kinds.ts'
 import { grown } from './natives.ts'
 
 // Needles and leaves of a twig from a formula. Position on the card and the
@@ -488,6 +488,10 @@ vec3 rind(vec2 uv,float around,float rows,uint key,vec3 grain,inout vec3 n){
   return hue*tone;
 }
 `
+// Only the twig and bark shaders use these. The plate shader has its own
+// fragment kind and has no need to interpolate per-twig traits.
+export const twigTraits = `organRind=kindRind[kindAt(species)];organMiddle=organKind<1.5||organKind>2.5&&organKind<3.5?kindEdge[kindAt(species)]:kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
+  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);`
 /** Colour, wind and outline of a kind, in the vertex shader. */
 const dressing = String.raw`
 flat varying vec4 organCut,organRind;flat varying vec3 organMiddle,organSpine;varying vec3 organEye;flat varying float organKind;varying float broadLeaved;
@@ -548,8 +552,7 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
       [
         'vec3 leaf=leafTint(species,seed)*lively(species,seed);',
         `vec3 leaf=genes?organTint(code,species,seed):leafTint(species,seed)*lively(species,seed);
-  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];organRind=kindRind[kindAt(species)];organMiddle=organKind<1.5||organKind>2.5&&organKind<3.5?kindEdge[kindAt(species)]:kindMiddle[kindAt(species)]/max(vec3(.02),kindPetal[kindAt(species)]);
-  organSpine=organKind>3.5&&habit.z<.05?kindSpine[kindAt(species)]/max(vec3(.02),leaf):vec3(-1.);organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
+  organKind=organShow(code);organCut=organKind<.5?kindBlade[kindAt(species)]:kindCut[kindAt(species)];${twigTraits}organEye=cameraPosition-(world*vec4(p,1.)).xyz;broadLeaved=kindBroad(species)?1.:0.;`,
       ],
       // A small plant stands in the shade of the trees with all of its height.
       [
@@ -597,9 +600,12 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
         `n=normalize(n+vec3(ridge-.5,speck-.5,curl-.5)*.25);
   ${skinned}`,
       ],
-      ['void main(){', bladesGLSL + organs + cuts + rind + 'void main(){'],
+      ['void main(){', bladeShape + organs + cuts + rind + 'void main(){'],
+      // The procedural replacement below evaluates each leaf directly.
+      // Remove the old atlas binding from the WebGPU pipeline as well.
+      ['uniform sampler2D shoots;', ''],
       [
-        'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
+        'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+float(scale.y>2.6)*float(abs(scale.y-4.)>.5))*.5));',
         'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',
       ],
       [

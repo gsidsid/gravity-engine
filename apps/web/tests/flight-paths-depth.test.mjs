@@ -1,4 +1,6 @@
+import { withGPU } from './gpu-fixture.mjs'
 import { flightCapture } from '../scripts/flight-capture.mjs'
+import { coverSamples } from '../scripts/flight-cover.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyse, delivery, surveyDifference, issues } from '../scripts/flight-paths.mjs'
@@ -115,44 +117,62 @@ test('inadequate evidence remains explicit and raw jump flags survive the separa
 
 // GRAVITY_BROWSER=chromium node tests/flight-paths-depth.test.mjs --gpu
 if (process.argv.includes('--gpu'))
-  test('WebGL readback follows the current temporal buffer, preserves depth signs and restores state', async () => {
-    const { chromium } = await import('playwright')
-    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
-    try {
-      const page = await browser.newPage()
-      const sample = await page.evaluate(code => {
-        const gl = document.createElement('canvas').getContext('webgl2')
-        gl.getExtension('EXT_color_buffer_float')
-        const image = [0, 1].map(delta => {
-          const fb = gl.createFramebuffer()
-          gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-          gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer())
-          gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA16F, 6, 6)
-          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER,
-            gl.getParameter(gl.RENDERBUFFER_BINDING))
-          gl.enable(gl.SCISSOR_TEST)
-          for (let i = 0; i < 3; i++) {
-            gl.scissor(0, i * 2, 6, 2)
-            gl.clearBufferfv(gl.COLOR, 0, [1, 2, 3, [-49, 0, 2512][i] + delta])
-          }
-          return { _framebuffer: fb, width: 6, height: 6 }
-        })
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, image[0]._framebuffer)
-        const saved = gl.getParameter(gl.RENDERBUFFER_BINDING)
-        const read = Function('return (' + code + ')')()(gl, 3, 3)
-        const frames = [2, 3].map(count => Array.from(read({ count, targets: { image } })))
-        return { frames, restored: gl.isEnabled(gl.SCISSOR_TEST) &&
-          gl.getParameter(gl.RENDERBUFFER_BINDING) === saved &&
-          gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) === image[0]._framebuffer &&
-          gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === image[1]._framebuffer, error: gl.getError() }
-      }, depthReader.toString())
-      assert.equal(sample.error, 0)
-      assert.ok(sample.restored)
-      assert.deepEqual(sample.frames[0], [2512, 2512, 2512, 0, 0, 0, -49, -49, -49])
-      assert.deepEqual(sample.frames[1], [2512, 2512, 2512, 1, 1, 1, -48, -48, -48])
-    } finally {
-      await browser.close()
-    }
+  test('WebGPU reads current temporal depth with signed values and correct row orientation', async () => {
+    const sample = await withGPU(async ({take, reader}) => {
+      const { engine, device, Constants } = window.fixture
+      const capture = Function('return (' + take + ')')()
+      const read = Function('flightCapture', 'return (' + reader + ')')(capture)(engine, 3, 3)
+      const make = (rows, surface = false) => {
+        const target = engine.createRenderTargetTexture({width:6, height:6},
+          { type:Constants.TEXTURETYPE_HALF_FLOAT, generateDepthBuffer:false, generateMipMaps:false })
+        const values = new DataView(new ArrayBuffer(6 * 6 * 8))
+        for(let i=0;i<36;i++){
+          const row=Math.floor(i/12), col=Math.floor(i%6/2)
+          values.setFloat16(i*8+6,rows[row],true)
+          if(surface)values.setFloat16(i*8,(row*3+col)&7,true)
+        }
+        device.queue.writeTexture({texture:target.texture._hardwareTexture.underlyingResource},
+          values,{bytesPerRow:6*8},[6,6])
+        return target
+      }
+      const image = [make([-49,0,2512]),make([-48,1,2513])]
+      const frames = []
+      for (const count of [2, 3]) {
+        engine.beginFrame()
+        const depth = read({ count, targets: { image } })
+        engine.endFrame()
+        frames.push(Array.from(await depth))
+      }
+      // Replace only the middle band with cloud. In one submission compare
+      // the standalone attachment read and the recorder's combined dispatch.
+      const audit = make([-49,117,2512],true), material = new Uint8Array(9)
+      engine.beginFrame()
+      const standalone = read({ count: 2, targets: { image } },audit,material)
+      const paired = new Promise((resolve,reject)=>{
+        let result
+        const recorder=capture(engine,3,3,(item,rgba,shown)=>{
+          result={shown:[...shown],surface:[...item.surface],material:[...item.material],rgb:[...rgba.slice(0,3)]}
+        },reject,1,false,true)
+        const pass=engine._renderEncoder.beginRenderPass({colorAttachments:[{
+          view:engine._context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[1,0,0,1],
+        }]})
+        pass.end()
+        recorder.enqueue({r:{frame:0}},image[0],audit)
+        recorder.finish(()=>resolve(result))
+      })
+      engine.endFrame()
+      const [surface,recording]=await Promise.all([standalone,paired])
+      for (const t of [...image,audit]) t.dispose()
+      return {frames,surface:[...surface],material:[...material],recording}
+    }, {take: flightCapture.toString(), reader: depthReader.toString()})
+    assert.deepEqual(sample.frames[0], [2512, 2512, 2512, 0, 0, 0, -49, -49, -49])
+    assert.deepEqual(sample.frames[1], [2512, 2512, 2512, 1, 1, 1, -48, -48, -48])
+    assert.deepEqual(sample.surface, [2512, 2512, 2512, 117, 117, 117, -49, -49, -49])
+    assert.deepEqual(sample.material, [6, 7, 0, 3, 4, 5, 0, 1, 2])
+    assert.deepEqual(sample.recording, {
+      shown:sample.frames[0],surface:sample.surface,material:sample.material,rgb:[255,0,0],
+    })
+    assert.deepEqual(coverSamples(sample.recording.shown,sample.recording.surface), {occluded:3,exposed:3})
   })
 
 test('local depth defects lose the full hold and remain searchable beside raw changes', () => {
@@ -182,67 +202,71 @@ test('local depth defects lose the full hold and remain searchable beside raw ch
 
 
 if (process.argv.includes('--gpu'))
-  test('buffered capture reads each colour and depth once, in order, restoring pack and scissor state', async () => {
-    const { chromium } = await import('playwright')
-    const browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chrome'})
-    try {
-      const page = await browser.newPage()
-      const result = await page.evaluate(async source => {
-        const capture = (0,eval)('('+source+')')
-        const canvas = document.createElement('canvas')
-        canvas.width=32
-        canvas.height=16
-        const gl=canvas.getContext('webgl2',{antialias:false,alpha:false})
-        if(!gl.getExtension('EXT_color_buffer_float'))throw Error('No float colour')
-        const target={_framebuffer:gl.createFramebuffer(),width:32,height:16}
-        const colour=gl.createRenderbuffer()
-        gl.bindFramebuffer(gl.FRAMEBUFFER,target._framebuffer)
-        gl.bindRenderbuffer(gl.RENDERBUFFER,colour)
-        gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA16F,32,16)
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,colour)
-        const pack=gl.createBuffer()
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER,pack)
-        gl.pixelStorei(gl.PACK_ROW_LENGTH,150)
-        gl.pixelStorei(gl.PACK_SKIP_PIXELS,6)
-        let copies=0
-        const original=gl.getBufferSubData.bind(gl)
-        gl.getBufferSubData=(...args)=>{copies++;return original(...args)}
-        const seen=[], times=[]
+  test('buffered WebGPU flight capture preserves colour, depth and frame order through a missing channel', async () => {
+    const result = await withGPU(async source => {
+      const capture = Function('return ('+source+')')()
+      const { engine, device, Constants } = window.fixture
+      const target = engine.createRenderTargetTexture({width:32, height:16},
+        { type:Constants.TEXTURETYPE_HALF_FLOAT, generateDepthBuffer:false, generateMipMaps:false })
+      const module = device.createShaderModule({code:`
+        struct Vertex {
+          @builtin(position) position: vec4f,
+          @location(0) @interpolate(flat) frame: u32,
+        }
+        struct Pixel {
+          @location(0) colour: vec4f,
+          @location(1) depth: vec4f,
+        }
+        @vertex fn main(@builtin(vertex_index) index: u32, @builtin(instance_index) frame: u32) -> Vertex {
+          let p = vec2f(f32(index & 1u), f32(index >> 1u)) * 4. - 1.;
+          return Vertex(vec4f(p,0.,1.),frame);
+        }
+        @fragment fn paint(v: Vertex) -> Pixel {
+          let f = f32(v.frame);
+          let top = v.position.y < 8.;
+          let colour = select(vec4f(0.,f/255.,0.,1.), vec4f((f+2.)/255.,0.,1.,1.), top);
+          return Pixel(colour,vec4f(0.,0.,0.,select(f-4.,300.+f,top)));
+        }
+      `})
+      const program = device.createRenderPipeline({
+        layout:'auto', vertex:{module,entryPoint:'main'}, fragment:{module,entryPoint:'paint',
+          targets:[{format:engine._context.getCurrentTexture().format},{format:'rgba16float'}]},
+      })
+      const seen=[], times=[]
+      let maps=0
+      const original = GPUBuffer.prototype.mapAsync
+      GPUBuffer.prototype.mapAsync=function(...args){ maps++; return original.apply(this,args) }
+      try {
         const count=await new Promise((done,fail)=>{
-          const reader=capture(gl,8,4,({r},pixels,depth)=>{
-            if(gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING)!==pack)throw Error('Pack binding lost')
+          const reader=capture(engine,8,4,({r},pixels,depth)=>{
             times.push(r.fenceByMs)
             seen.push([r.frame,...pixels.slice(0,3),...pixels.slice(-4,-1),depth?.[0]??null,depth?.at(-1)??null])
           },fail)
           for(let frame=0;frame<11;frame++){
-            gl.bindFramebuffer(gl.FRAMEBUFFER,null)
-            gl.enable(gl.SCISSOR_TEST)
-            gl.scissor(0,0,32,8)
-            gl.clearBufferfv(gl.COLOR,0,[0,frame/255.,0,1])
-            gl.scissor(0,8,32,8)
-            gl.clearBufferfv(gl.COLOR,0,[(frame+2)/255.,0,1,1])
-            gl.bindFramebuffer(gl.FRAMEBUFFER,target._framebuffer)
-            gl.clearBufferfv(gl.COLOR,0,[0,0,0,frame-4])
-            gl.scissor(0,0,32,8)
-            gl.clearBufferfv(gl.COLOR,0,[0,0,0,300+frame])
+            engine.beginFrame()
+            const attachments=[engine._context.getCurrentTexture().createView(),target.texture._hardwareTexture.view]
+            const pass=engine._renderEncoder.beginRenderPass({colorAttachments:attachments.map(view=>({
+              view, loadOp:'clear', storeOp:'store',
+            }))})
+            pass.setPipeline(program)
+            pass.draw(3,1,0,frame)
+            pass.end()
             reader.enqueue({r:{frame}},frame===4?undefined:target)
-            if(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)!==target._framebuffer||
-              gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)!==target._framebuffer||
-              gl.getParameter(gl.RENDERBUFFER_BINDING)!==colour||!gl.isEnabled(gl.SCISSOR_TEST)||
-              gl.getParameter(gl.PACK_ROW_LENGTH)!==150||gl.getParameter(gl.PACK_SKIP_PIXELS)!==6)
-              throw Error('Capture changed renderer state')
+            engine.endFrame()
           }
           reader.finish(done)
         })
-        return {count,seen,copies,times,error:gl.getError()}
-      },flightCapture.toString())
-      assert.equal(result.error,0)
-      assert.equal(result.count,11)
-      assert.equal(result.copies,3)
-      assert.ok(result.times.every((t,i,a)=>Number.isFinite(t)&&(!i||t>=a[i-1])))
-      assert.deepEqual(result.seen,Array.from({length:11},(_,i)=>
-        [i,i+2,0,255,0,i,0,i===4?null:i-4,i===4?null:i+300]))
-    } finally { await browser.close() }
+        return {count,seen,maps,times}
+      } finally {
+        GPUBuffer.prototype.mapAsync=original
+        target.dispose()
+      }
+    },flightCapture.toString(),{width:32,height:16})
+    assert.equal(result.count,11)
+    assert.equal(result.maps,3)
+    assert.ok(result.times.every((t,i,a)=>Number.isFinite(t)&&(!i||t>=a[i-1])))
+    assert.deepEqual(result.seen,Array.from({length:11},(_,i)=>
+      [i,i+2,0,255,0,i,0,i===4?null:i-4,i===4?null:i+300]))
   })
 
 test('a local change on a matched survey can be smaller than one percent of the image', () => {

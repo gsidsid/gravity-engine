@@ -7,7 +7,7 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "skipLibCheck": true,
-    "types": ["vite/client", "node"],
+    "types": ["vite/client", "node", "@webgpu/types"],
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "allowImportingTsExtensions": true,

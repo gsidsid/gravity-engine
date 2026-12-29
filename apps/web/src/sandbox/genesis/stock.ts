@@ -1,7 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.rawTexture'
-import '@babylonjs/core/Engines/Extensions/engine.dynamicTexture'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -47,7 +45,7 @@ function instances(mesh: Mesh, list: Float32Array) {
   return stream
 }
 
-/** The plant reads its actual corners from stock using gl_VertexID. Equal
+/** The plant reads its actual corners from stock using gl_VertexIndex. Equal
  * dummy positions alone would still draw a real leaf. Repeat index zero so
  * the three invocations read precisely the same corner in the same row. */
 export function seedHeadTriangle(mesh: Mesh) {
@@ -79,7 +77,7 @@ export const stocked = spliced(({ vertexSource, fragmentSource }) => ({
     ['attribute vec4 own;uniform sampler2D roots;vec4 origin,detail,form;', 'vec4 own,form;'],
     [
       'int slot=int(own.y*65535.+.5);',
-      `ivec2 corner_=ivec2(gl_VertexID*${texels},int(plot.x+.5));
+      `ivec2 corner_=ivec2(gl_VertexIndex*${texels},int(plot.x+.5));
   uvec4 first_=texelFetch(stock,corner_,0),second_=texelFetch(stock,corner_+ivec2(1,0),0);
   position=uintBitsToFloat(first_.xyz);
   trait=vec4(uvec4(first_.w)>>uvec4(0u,8u,16u,24u)&255u)/255.;
@@ -141,7 +139,7 @@ export function stock(
   hire: Gardener,
   dry: Dryness = () => 0,
 ) {
-  const engine = scene.getEngine() as Engine
+  const engine = scene.getEngine() as WebGPUEngine
   const layers = [...sizes, tufts, tips].map(({ quads, fine, most }, layer) => {
     const width = quads * 4 * texels
     const fixed = layer >= sizes.length

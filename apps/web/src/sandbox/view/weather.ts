@@ -10,10 +10,8 @@ import type {Theme} from '../simulation/worlds'
 import type {PlanetWeather} from './planet'
 import {clamp} from '../simulation/frames'
 import { pipelineOf } from '../light/pipeline'
-import { shadeGround } from '../optics/geology'
 import { installAtmosphere } from '../optics/atmosphere'
 import { propulsionFor } from '../optics/propulsion'
-import {createDust} from '../entrainment/index.ts'
 import {observedAt} from '../transmission/observation.ts'
 import {smooth} from './navigation'
 import {finish} from './slices'
@@ -101,13 +99,9 @@ function poolMap(scene:Scene,region:Region,sun:Vector3){
 // buffers so changing the survey does not allocate a second temporal history.
 export type Medium = {
   amount: number
-  time: number
-  dust: boolean
   followsJets: boolean
-  anchor: Vector3
   origin: Vector3
   sun: Vector3
-  port: boolean
   bind(effect: Effect): void
 }
 const fields = new WeakMap<Scene, Medium>()
@@ -115,52 +109,26 @@ export const airFor = (scene: Scene) => fields.get(scene)
 
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
  const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.name==='Drifting vapour')
- if(scene.getEngine().version<2||!volume)return
+ if(!volume)return
  const floor=poolMap(scene,region,sun)
  const light=pipelineOf(scene)
- if(!light)shadeGround(scene)
- const deferred=!!light
- const drift=light?'weatherDrift':'drift'
- // The direct WebGL fallback has no depth-resolved aerosol pass.
- // Skip simulating and uploading a surface atlas it cannot consume.
- const caps=scene.getEngine().getCaps()
- const jets=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
-   caps.textureHalfFloatLinearFiltering
- const dust=!deferred && jets ? createDust(scene,theme,region) : undefined
  let [height,density,r,g,b]=phases[theme]
- let port=region.site && scene.getTextureByName('Terminal • work lights and structural proximity')
  let basin=region.site && scene.getTransformNodeByName('Basin • '+theme)
- // The flight-line and outlying terminals use different cell pitches in
- // port/irradiance. Reuse their baked warm/cool energy in the air as well.
- const step=theme==='alpine'?22:theme==='ice'?36:35
- const base=(region.site?.base??0)-(theme==='alpine'?0:5*step)
  const field:Medium={
-   origin: new Vector3(), anchor:new Vector3(), sun:sun.clone(),
-   port:!!port,amount:0,time:0,dust:false,followsJets:false,
+   origin:new Vector3(),sun:sun.clone(),amount:0,followsJets:false,
    bind(effect){
      const engine=propulsionFor(scene)
-     if(engine)engine.bind(effect,light?undefined:camera.globalPosition)
-     else {
-       effect.setFloat4('jetInfo',0,0,0,0)
-       if(!light)effect.setFloat('lamps',0)
-     }
-     if(field.dust) dust!.bind(effect)
-     else {
-       // Keep a valid 2D sampler bound even before the first burst.
-       effect.setTexture('dustMap',floor)
-       effect.setFloat4('dustSite',0,0,0,0)
-     }
+     if(engine)engine.bind(effect)
+     else effect.setFloat4('jetInfo',0,0,0,0)
      effect.setTexture('bottom',floor)
      effect.setFloat2('surveyed',middleOf(region.east),middleOf(region.south))
      effect.setTexture('bank',volume)
-     if(!light)effect.setTexture('portFlux',port||volume)
      effect.setVector3('sun',field.sun)
-     effect.setFloat('altitudeMix',field.amount)
      effect.setVector3('positionLocal',field.origin)
-     effect.setFloat4('grid',step,base,port?1:0,region.sea)
+     effect.setFloat('seaLevel',region.sea)
      const wind=state.wind_m_s,seconds=state.seconds
-     if(state.transport_m)effect.setFloat3(drift,...state.transport_m)
-     else effect.setFloat3(drift,wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
+     if(state.transport_m)effect.setFloat3('weatherDrift',...state.transport_m)
+     else effect.setFloat3('weatherDrift',wind[0]*seconds,wind[1]*seconds,wind[2]*seconds)
      effect.setFloat3('tint',r,g,b)
      // What the climate gives is whole. The older worlds thicken it here.
      const thick=state.colours?1:.72+.31*state.cloud+.52*state.precipitation+clamp(6600/state.visibility_m)*.45
@@ -177,36 +145,26 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
    // its pixels and coordinates together between frames. Canceled work
    // never mutates the texture the flight is still sampling.
    *prepare(next:Region):Generator<void,(()=>void)|undefined>{
-     if(dust || !!next.site!==!!region.site || next.site?.base!==region.site?.base)return
+     if(!!next.site!==!!region.site || next.site?.base!==region.site?.base)return
      const pixels=yield* poolField(next,field.sun.clone())
      return ()=>{
        floor.update(pixels)
        region=next
      }
    },
-   update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick,power=0){
+   update(active:boolean,weather:PlanetWeather,eye:Vector3,light:Vector3,east:number,altitude:number,south:number,tick?:Tick){
      state=weather
      if(weather.colours)[height,density,r,g,b]=weather.colours.valley
      // The weather can be ready many frames before the terminal.
-     if(region.site) {
-       if(!port && !deferred){
-         port=scene.getTextureByName('Terminal • work lights and structural proximity')
-         field.port=!!port
-       }
-       basin??=scene.getTransformNodeByName('Basin • '+theme)
-     }
-     tick??=observedAt(weather.wind_m_s,weather.seconds)
-     if(tick)dust?.update(tick,power,weather.seconds)
-     field.followsJets=!!(tick && jets)
-     // The lighting pass already handles wind-driven dust and fallout.
-     field.dust=!!(tick && dust?.active && (active || basin?.isEnabled()))
+     if(region.site)basin??=scene.getTransformNodeByName('Basin • '+theme)
+     // The surface handles wind-driven dust and the particles follow each
+     // jet. Tell lift ventilation when it only needs the pressure pulse.
+     field.followsJets=theme!=='ocean'&&!!(tick??observedAt(weather.wind_m_s,weather.seconds))
      // During service the table lifts the ship after the flight clock
      // stops. The port walls and the survey keep moving under the camera.
      const level=basin?.isEnabled()?-basin.position.y:altitude
      field.origin.set(eye.x+east,eye.y+level,eye.z+south)
-     field.anchor.set(east,level,south)
      field.sun.copyFrom(light)
-     field.time=weather.seconds
      field.amount=active?1-smooth(2500,7100,field.origin.y):0
      if(scene.activeCamera===camera)fields.set(scene,field)
      else if(fields.get(scene)===field)fields.delete(scene)
@@ -214,7 +172,6 @@ export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme
    dispose(){
      if(fields.get(scene)===field)fields.delete(scene)
      disposeVeil?.()
-     dust?.dispose()
      floor.dispose()
    }
  }

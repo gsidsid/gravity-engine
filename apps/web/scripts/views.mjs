@@ -6,6 +6,7 @@
 // is, its thrust in newtons, and the height of the ground. `sun` points at the
 // sun, east, up and south. With `pair` a view is taken twice, first without the
 // light of lamps in the air. Pictures land in artifacts/views.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -26,15 +27,18 @@ let failed = 0
 try {
   await server.listen()
   const url = 'http://127.0.0.1:' + server.httpServer.address().port
-  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
+  browser = await chromium.launch({
+    channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED,
+    args: webGPUArgs(),
+  })
   for (const [name, group] of Object.entries(groups)) {
     if (only && name !== only) continue
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(180000)
     page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))
     page.on('console', (m) => {
-      // A draw that WebGL refuses is only a warning, and leaves a hole in the picture.
-      const refused = /GL_INVALID|INVALID_OPERATION/.test(m.text())
+      // Device validation can reject a draw without raising a JS exception.
+      const refused = /GPUValidationError|invalid (bind group|render pipeline)|error while parsing WGSL|shader compilation failed/i.test(m.text())
       if (refused) failed++
       if (refused || m.type() === 'error') console.error('console: ' + m.text().slice(0, 800))
     })
@@ -43,9 +47,12 @@ try {
     console.log(
       name,
       await page.evaluate(() => {
-        const gl = __scene.getEngine()._gl
-        const info = gl.getExtension('WEBGL_debug_renderer_info')
-        return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+        const engine = __scene.getEngine()
+        if (!engine.isWebGPU) throw Error('Expected WebGPU flight')
+        const device = engine._device
+        device.addEventListener('uncapturederror', event => console.error('GPUValidationError', event.error.message))
+        const info = device.adapterInfo
+        return info.description || [info.vendor, info.architecture].join(' ')
       }),
     )
     await page.keyboard.press('h')

@@ -26,6 +26,9 @@ b,strong {font-weight:500}
  --scope:max(clamp(184px,15.4vw,336px),min(11.5rem,28vw));
  position:relative;isolation:isolate;user-select:none;font:.8125rem/1.35 var(--mono);
 }
+/* Focus on a manoeuvre handle can move a hidden scroll container. The
+   map and its instrument layer must keep the same viewport origin. */
+.sandbox.map {overflow:clip}
 #space,.hud,.shade,#plot,#wake,.damage,.loading,.fault{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #space{display:block;touch-action:none;outline:none;pointer-events:auto;cursor:grab}
 #space:active {cursor:grabbing}
@@ -292,6 +295,7 @@ b,strong {font-weight:500}
   .slider{background-image:linear-gradient(to right,var(--signal) 0 var(--v),#9fb6bb var(--v) 100%)}
 }
 @media (forced-colors:active) {
+  .sandbox .scope-contact svg{color:ButtonText}
   :root{--sheet:Canvas}
   button:disabled,input:disabled{opacity:1;color:GrayText}
   /* The browser drops the gradient that draws these, so it draws its own. */

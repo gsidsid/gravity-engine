@@ -3,7 +3,7 @@
 // across a return or changing an entire part into a tiled material.
 export const localDetail = `
 uniform sampler2D timber,mineral;
-#if defined(PROBE) && defined(WEBGL2)
+#if defined(PROBE)
 uniform samplerCube probe;
 uniform float probeMip;
 #endif

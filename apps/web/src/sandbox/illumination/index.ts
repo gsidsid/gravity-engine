@@ -31,7 +31,7 @@ export function installIllumination(scene: Scene, camera: Camera) {
       update() {
         const light = scene.getLightByName(name) as DirectionalLight | null
         const generator =
-          light?.shadowEnabled && light.shadowFrustumSize >= minSpan && !scene.getEngine().isWebGPU
+          light?.shadowEnabled && light.shadowFrustumSize >= minSpan
             ? (light.getShadowGenerator() as ShadowGenerator | null)
             : undefined
         const next = generator?.usePercentageCloserFiltering

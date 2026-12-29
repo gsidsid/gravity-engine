@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
-import { WebGLPipelineContext } from '@babylonjs/core/Engines/WebGL/webGLPipelineContext.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -10,25 +9,22 @@ import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TerminalMaterial } from '../src/sandbox/renderer/terminal.ts'
 
-// Real Babylon WebGL cache and Mesh.transferToEffect, replacing only
-// the final uniform calls with an in-memory image of each linked program.
+// Observe the exact matrix and visibility handed to Babylon by real
+// Mesh.transferToEffect calls. Each pair compares against the stock path.
 function program(){
-  const context=new WebGLPipelineContext()
-  const state={context,writes:0}
-  context._uniforms={world:'world',visibility:'visibility'}
-  context.setEngine({
-    setMatrices(name,value){
+  const state={writes:0}
+  state.context={
+    setMatrix(name,value){
       assert.equal(name,'world')
       state.writes++
-      state.bits=new Uint32Array(value.buffer,value.byteOffset,16).slice()
-      return true
+      const m=value.m
+      state.bits=new Uint32Array(m.buffer,m.byteOffset,16).slice()
     },
     setFloat(name,value){
       assert.equal(name,'visibility')
       state.visibility=value
-      return true
     },
-  })
+  }
   return state
 }
 
@@ -81,7 +77,7 @@ function fixture(t){
   return {scene,camera,engine,meshes,draw,pair}
 }
 
-test('two moving charts and interleaved programs upload each transform once per program, while binding every mesh',t=>{
+test('two moving charts and interleaved programs bind each mesh with the current world and visibility',t=>{
   const {scene,camera,meshes,draw,pair}=fixture(t)
   const programs=Array.from({length:12},pair),seen=new Set()
   for(let frame=0;frame<12;frame++){
@@ -94,18 +90,18 @@ test('two moving charts and interleaved programs upload each transform once per 
       mesh.visibility=i%17?1:.5
       mesh.metadata={cityEntry:{share:i/300},daylight:{sun:frame}}
       const value=draw(programs[i%12],world,mesh)
-      assert.notEqual(value,world)
+      assert.equal(value,world)
       seen.add(value)
     }
   }
-  assert.equal(seen.size,2)
+  assert.equal(seen.size,3600)
   for(const {stock,trial} of programs){
     assert.equal(stock.writes,300)
-    assert.equal(trial.writes,12)
+    assert.equal(trial.writes,stock.writes)
   }
 })
 
-test('signed zero, one-bit changes, third-transform eviction and returning to an earlier view preserve all 16 words',t=>{
+test('signed zero, one-bit changes, third-transform interleaving and returning to an earlier view preserve all 16 words',t=>{
   const {pair,draw}=fixture(t)
   const p=pair()
   for(let i=0;i<16;i++){
@@ -129,13 +125,13 @@ test('ordinary draws, a relink and in-place movement cannot leave a stale world 
   const copy=Matrix.FromArray(world.m)
   meshes[0].visibility=.375
   draw(p,copy)
-  assert.equal(p.trial.writes,2)
+  assert.equal(p.trial.writes,3)
   scene.metadata={portCapture:true}
   const reflection=Matrix.Translation(-2,0,0)
   assert.equal(draw(p,reflection),reflection)
   scene.metadata.portCapture=false
   draw(p,copy)
-  assert.equal(p.trial.writes,4)
+  assert.equal(p.trial.writes,5)
   const relinked=pair()
   draw(relinked,copy)
   assert.equal(relinked.trial.writes,1)
@@ -157,7 +153,7 @@ test('custom transfer, non-instanced, secondary and multi-camera passes keep the
   mesh.transferToEffect=Mesh.prototype.transferToEffect.bind(mesh)
   fallback()
   delete mesh.transferToEffect
-  assert.notEqual(draw(p,world),world)
+  assert.equal(draw(p,world),world)
   mesh.thinInstanceSetBuffer('matrix',null)
   fallback()
 })

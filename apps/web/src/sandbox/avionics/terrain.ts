@@ -113,7 +113,7 @@ function tiles(axis: Float64Array, pitch: number) {
  * Rasterize the survey's actual, nonuniform triangles. One depth value per
  * pixel serves all three consumers: hidden contours, the predicted path and
  * the landing picker. A cached plate in view/contours.ts absorbs translation.
- * This uses the existing 2D canvas, requiring no additional WebGL context.
+ * This uses the existing 2D canvas, requiring no additional GPU surface.
  */
 export function renderSurvey(
   view: Survey,

@@ -4,14 +4,13 @@ import { InkPaint, Marking } from '../light/marks'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import { brine, rime } from './arcticSnow'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { random } from '../land/field'
 import type { Flux, Site } from './irradiance'
-import { PortFinish } from './finish'
+import { PortFinish, portMaterial } from './finish'
 import { tile, tau } from './kit'
 import { sides } from './arcticSkin'
 import { arcticBounds } from './arcticPlan'
@@ -458,7 +457,7 @@ function* markings() {
 }
 
 export function* iceSheet(scene: Scene, root: TransformNode, flux: Flux) {
-  const mat = new StandardMaterial('Frost • brine-cured landing field', scene)
+  const mat = portMaterial('Frost • brine-cured landing field', scene)
   const { marking, pixels } = yield* markings()
   yield
   const image = RawTexture.CreateRGBATexture(pixels, 2048, 2048, scene, true, false)

@@ -1,9 +1,11 @@
 // Run from apps/web against a production build. One fresh context per flight.
-// Timed runs never take screenshots, inspect GL, or collect a trace during sampling.
+// Time the WebGPU submissions that target the game canvas. Keep RAF as a separate diagnostic.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { parseArgs } from 'node:util'
-import { cpus, loadavg, totalmem, release } from 'node:os'
+import { loadavg } from 'node:os'
+import { cpuBusy, cpuMeter, machine, observeCanvas, rendererDevice, watchRenderer } from './renderer-webgpu.mjs'
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -28,11 +30,11 @@ async function serve(label, dir) {
   const assets = readdirSync(join(outDir,'assets')).filter(name=>/^(flight\.worker-|sandbox-|landscape\.worker-)|\.wasm$/.test(name))
   builds.push({label,assets,url:'http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='})
 }
-const report={width,height,duration,warm,rounds,host:{cpu:cpus()[0].model,cores:cpus().length,memory:totalmem(),os:release()},builds,results}
+const report={width,height,duration,warm,rounds,builds,results}
 function save(){ writeFileSync(join(out,'measurements.json'),JSON.stringify(report,null,2)+'\n') }
 function observe(){
   const times = {}, spans = []
-  window.loading = {times,spans}
+  window.loading = {times,spans,submissions:[]}
   let last = 0
   function update(now) {
     const canvas = document.querySelector('#space')
@@ -42,7 +44,11 @@ function observe(){
       const d = canvas.dataset
       times.canvas ??= Math.round(now)
       if (d.state === 'ready') times.ready ??= Math.round(now)
-      if (d.scenery === 'whole') times.whole ??= Math.round(now)
+      if (d.scenery === 'whole' && times.whole == null) {
+        times.whole = Math.round(now)
+        const frames = window.__canvasFrames ?? []
+        window.loading.submissions = frames.slice(1).map(({t},i) => t-frames[i].t)
+      }
       if (d.detail === 'true') times.detail ??= Math.round(now)
       if (d.terrain === 'focused' || d.terrain === 'settled') times.focused ??= Math.round(now)
       if (d.terrain === 'settled') times.terrain ??= Math.round(now)
@@ -56,21 +62,40 @@ function observe(){
 }
 function sample(ms) {
   const canvas = document.querySelector('#space'), root = document.querySelector('main')
-  const sizes={}, intervals=[]
-  let start, last, begin
+  const sizes={}, callbacks=[], frames=window.__canvasFrames
+  if (!frames) throw Error('WebGPU submission observer missing')
+  let start, last, begin, offset, pulse
+  const ticks=[], tasks=[]
+  // Browser presentation can stop while JS is still servicing timers.
+  // Store raw time intervals on the same monotonic clock as submissions.
+  const long = PerformanceObserver.supportedEntryTypes.includes('longtask')
+  const record = entries => { for (const e of entries) tasks.push([e.startTime,e.duration]) }
+  const observer = long && new PerformanceObserver(list => record(list.getEntries()))
   return new Promise(done=>{
-    function measure(t) {
+    function measure() {
+      const t=performance.now()
       if (start==null) {
         begin=Number(root.dataset.clock)
         start=last=t
+        offset=frames.length
+        if (long) observer.observe({type:'longtask'})
+        pulse=setInterval(()=>ticks.push(performance.now()),75)
       } else {
-        intervals.push(+(t-last).toFixed(2))
-        const size=canvas.dataset.renderSize ?? canvas.width+'x'+canvas.height
-        sizes[size]=(sizes[size]??0)+1
+        callbacks.push(t-last)
         last=t
       }
       if (t-start<ms) return requestAnimationFrame(measure)
-      done({intervals,sizes,begin,end:Number(root.dataset.clock),status:root.dataset.status,elapsed:t-start})
+      clearInterval(pulse)
+      if (long) {
+        record(observer.takeRecords())
+        observer.disconnect()
+      }
+      const pictures=frames.slice(offset)
+      for(const {size} of pictures) sizes[size]=(sizes[size]??0)+1
+      const intervals=pictures.slice(1).map(({t},i)=>t-pictures[i].t)
+      done({intervals,callbacks,start,firstSubmission:pictures[0]?.t,ticks,tasks:long?tasks:null,
+        submitted:pictures.length,sizes,begin,end:Number(root.dataset.clock),
+        status:root.dataset.status,elapsed:t-start,setup:canvas.dataset.graphics})
     }
     requestAnimationFrame(measure)
   })
@@ -110,8 +135,6 @@ async function run(build, flight, round) {
   let signal
   const failed=new Promise(done=>signal=done)
   const error=e=>{if(errors.length<12)errors.push(String(e).slice(0,1100));signal(new Error(errors[0]))}
-  page.on('pageerror',error)
-  page.on('console',m=>{if(m.type()==='error'||/INVALID_|feedback loop|incomplete framebuffer|CONTEXT_LOST_WEBGL/i.test(m.text()))error(m.text())})
   async function until(check){
     const success=await Promise.race([page.waitForFunction(check),failed])
     if(success instanceof Error)throw success
@@ -124,7 +147,14 @@ async function run(build, flight, round) {
     assert(stats.mean>3,'Nearly black output')
   }
   try{
+    await watchRenderer(page,error)
+    await page.addInitScript(observeCanvas)
     await page.addInitScript(observe)
+    if (!opt.capture) {
+      const before=cpuMeter()
+      await page.waitForTimeout(400)
+      result.baselineCpuPercent=cpuBusy(before)
+    }
     await page.goto(build.url+flight,{waitUntil:'domcontentloaded'})
     await until(()=>window.loading.times.ready)
     if(opt.capture){
@@ -135,25 +165,29 @@ async function run(build, flight, round) {
     const ready=()=>window.loading.times.ready&&(!document.querySelector('#space').dataset.scenery||window.loading.times.whole)
     await until(ready)
     result.loading=await page.evaluate(()=>window.loading)
-    result.arrival=summary(result.loading.spans)
+    result.arrival=summary(result.loading.submissions)
+    result.arrivalCallbacks=summary(result.loading.spans)
     console.log(key,'loading',result.loading.times)
     if(opt.reload){
+      result.beforeReload=await rendererDevice(page,errors)
+      assert.deepEqual(errors,[])
       await page.reload({waitUntil:'domcontentloaded'})
       await until(ready)
       result.reload=await page.evaluate(()=>window.loading.times)
     }
-    if(opt.frames)await page.evaluate(n=>new Promise(done=>{
-      const tick=()=>{if(--n<=0)done();else requestAnimationFrame(tick)}
-      requestAnimationFrame(tick)
-    }),Number(opt.frames))
+    if(opt.frames){
+      const n = Number(opt.frames)
+      assert(Number.isSafeInteger(n)&&n>0,'Set a positive number of warm-up frames')
+      const count = await page.evaluate(()=>window.__canvasFrames.length)
+      await page.waitForFunction(end=>window.__canvasFrames.length>=end,count+n)
+    }
     await page.waitForTimeout(warm)
     result.steady=await page.evaluate(()=>window.loading.times)
     result.start=await page.evaluate(()=>{
-      const c=document.querySelector('#space'),gl=c.getContext('webgl2')
-      const ext=gl?.getExtension('WEBGL_debug_renderer_info')
-      const m=document.querySelector('main').dataset
-      return {gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),output:[c.width,c.height],...c.dataset,mission:m.mission,status:m.status,clock:m.clock,stand:m.stand,seed:m.seed}
+      const c=document.querySelector('#space'),m=document.querySelector('main').dataset
+      return {gpu:window.__flightGPU?.devices.at(-1),output:[c.width,c.height],...c.dataset,mission:m.mission,status:m.status,clock:m.clock,stand:m.stand,seed:m.seed}
     })
+    assert.equal(result.start.graphics,'webgpu')
     assert.equal(result.start.mission,flight.split('&')[0])
     if(opt.capture){
       await capture('settled')
@@ -172,16 +206,25 @@ async function run(build, flight, round) {
       if(flight.includes('stand='))await page.getByRole('button',{name:'Auto-land',exact:true}).click()
       else if(result.start.status==='Paused')await page.keyboard.press('KeyP')
       await until(()=>Number(document.querySelector('main').dataset.clock)>.5)
+      const before=cpuMeter()
       result.sample=await page.evaluate(sample,duration)
-      result.frames=summary(result.sample.intervals)
+      result.flightCpuPercent=cpuBusy(before)
+      const {submitted,intervals,callbacks}=result.sample
+      assert(submitted>=2,'Insufficient submitted WebGPU game frames')
+      assert.equal(result.sample.setup,'webgpu')
+      result.frames={...summary(intervals),fps:+(1000*submitted/result.sample.elapsed).toFixed(2),
+        metric:'submitted flight canvas images per wall second'}
+      result.animationCallbacks=summary(callbacks)
       const {begin,end,elapsed}=result.sample
       result.clockRate=+((end-begin)*1000/elapsed).toFixed(3)
       console.log(key,result.frames,result.sample.sizes,'clock',result.clockRate)
       assert(end>begin,'Simulation did not advance')
       assert.notEqual(result.sample.status,'Ended','Flight ended before sample finished')
     }
+    result.gpu=await rendererDevice(page,errors)
     assert.deepEqual(errors,[])
   }catch(e){
+    result.gpu??=await rendererDevice(page,errors)
     result.failure=String(e).slice(0,900)
     console.error(key,result.failure)
     await page.screenshot({path:join(out,key+'-failure.png'),timeout:5000}).catch(()=>{})
@@ -194,9 +237,10 @@ async function run(build, flight, round) {
 try{
   if(opt.compare)await serve('base',opt.compare)
   await serve('current',opt.dist??'dist')
-  const args=process.platform==='darwin'?['--enable-gpu','--ignore-gpu-blocklist','--use-angle=metal']:[]
+  const args=webGPUArgs()
   browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args})
   report.browser=browser.version()
+  report.host=machine(browser)
   for(let i=1;i<=rounds;i++)for(const flight of flights)
     for(const build of i%2?builds:builds.toReversed())await run(build,flight,i)
 }finally{

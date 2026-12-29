@@ -117,18 +117,18 @@ void smoothly(vec2 on,out vec4 at,out vec2 part){
   part=w2+w3;
   at=vec4(i-1.+w1/(w0+w1),i+1.+w3/part);
 }
-vec4 smoothTile(highp sampler2DArray map,vec4 at,vec2 part,float layer){
-  return mix(mix(textureLod(map,vec3(at.xy,layer),0.),textureLod(map,vec3(at.zy,layer),0.),part.x),
-    mix(textureLod(map,vec3(at.xw,layer),0.),textureLod(map,vec3(at.zw,layer),0.),part.x),part.y);
+vec4 smoothTile(texture2DArray tileTex,sampler tileFilter,vec4 at,vec2 part,float layer){
+  return mix(mix(textureLod(sampler2DArray(tileTex,tileFilter),vec3(at.xy,layer),0.),textureLod(sampler2DArray(tileTex,tileFilter),vec3(at.zy,layer),0.),part.x),
+    mix(textureLod(sampler2DArray(tileTex,tileFilter),vec3(at.xw,layer),0.),textureLod(sampler2DArray(tileTex,tileFilter),vec3(at.zw,layer),0.),part.x),part.y);
 }
-vec4 smoothBase(highp sampler2D map,vec2 at,float lod){
-  vec2 size=vec2(textureSize(map,0))*exp2(-floor(lod));
+vec4 smoothBase(texture2D fieldTex,sampler fieldFilter,vec2 at,float lod){
+  vec2 size=vec2(textureSize(sampler2D(fieldTex,fieldFilter),0))*exp2(-floor(lod));
   vec4 to;vec2 part;smoothly(at*size,to,part);to/=size.xyxy;
   float level=floor(lod);
-  vec4 near=mix(mix(textureLod(map,to.xy,level),textureLod(map,to.zy,level),part.x),
-    mix(textureLod(map,to.xw,level),textureLod(map,to.zw,level),part.x),part.y);
+  vec4 near=mix(mix(textureLod(sampler2D(fieldTex,fieldFilter),to.xy,level),textureLod(sampler2D(fieldTex,fieldFilter),to.zy,level),part.x),
+    mix(textureLod(sampler2D(fieldTex,fieldFilter),to.xw,level),textureLod(sampler2D(fieldTex,fieldFilter),to.zw,level),part.x),part.y);
   if(lod==level)return near;
-  return mix(near,textureLod(map,at,level+1.),lod-level);
+  return mix(near,textureLod(sampler2D(fieldTex,fieldFilter),at,level+1.),lod-level);
 }
 // Colour as light, with ice, and in \`lie\` height in km with the share of land. \`lean\`
 // is the slope as a vector along the ground.
@@ -142,9 +142,9 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain,out vec
     float w=open*shareOf(q,charts[i],wide);
     if(w<=0.)continue;
     vec4 at;vec2 part;smoothly(q/charts[i].x,at,part);at/=${span*128}.;
-    vec4 r=smoothTile(tileRelief,at,part,charts[i].w);
+    vec4 r=smoothTile(tileReliefTexture,tileReliefSampler,at,part,charts[i].w);
     // The open sea has no colour of its own, only ice.
-    vec4 c=r.w>.001?smoothTile(tileColour,at,part,charts[i].w):textureLod(tileColour,vec3(at.xy,charts[i].w),0.);
+    vec4 c=r.w>.001?smoothTile(tileColourTexture,tileColourSampler,at,part,charts[i].w):textureLod(tileColour,vec3(at.xy,charts[i].w),0.);
     c.rgb/=max(.02,r.w);
     colour+=w*vec4(c.rgb*c.rgb,c.a);
     lie+=w*r.xw;lean+=w*(r.y*east+r.z*south);grain+=w*charts[i].x;
@@ -154,12 +154,12 @@ vec4 landOf(vec3 n,float wide,out vec2 lie,out vec3 lean,out float grain,out vec
   if(open>.0){
     vec2 at=wholeAt(n);
     float size=float(textureSize(baseRelief,0).x),lod=baseLod(wide,size);
-    vec4 c=smoothBase(baseColour,at,lod),r=smoothBase(baseRelief,at,lod);
+    vec4 c=smoothBase(baseColourTexture,baseColourSampler,at,lod),r=smoothBase(baseReliefTexture,baseReliefSampler,at,lod);
     float spacing=6.2831853/size;
     #ifdef REFINING_CHART
     if(chartMix<1.){
       float before=float(textureSize(priorRelief,0).x),old=baseLod(wide,before);
-      vec4 a=smoothBase(priorColour,at,old),b=smoothBase(priorRelief,at,old);
+      vec4 a=smoothBase(priorColourTexture,priorColourSampler,at,old),b=smoothBase(priorReliefTexture,priorReliefSampler,at,old);
       // Each end keeps its own footprint and land fraction, including the
       // part already drawn from the same, finer local tiles.
       coasts=vec4(grain,lie.y,grain,lie.y)+open*vec4(6.2831853/before,b.w,spacing,r.w);
@@ -541,7 +541,7 @@ ${settlementShader}
 #define REFINING_CHART
 ${planetView}
 void main(){
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w),behind;
   float h=height*.001/planetKm;
   bool ground;
@@ -600,7 +600,7 @@ void main(){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
-  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 way=turned*normalize(far.xyz/far.w)+went*light.a;
   vec4 was=before*vec4(way,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
@@ -651,7 +651,7 @@ ${chartShift}
 ${sunlight}
 ${cloudsAloft}
 void main(){
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w);
   float b=dot(center,d),h=height*.001/planetKm,c=h*(2.+h),disc=b*b-c;
   float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.,at;

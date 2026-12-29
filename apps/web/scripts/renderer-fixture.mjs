@@ -2,10 +2,11 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
-import { coverMaterial, coverPipeline } from './flight-cover.mjs'
+import { coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 
@@ -14,7 +15,7 @@ const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
-const root = resolve(values.root || 'apps/web')
+const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
@@ -23,13 +24,14 @@ assert(!values.cover || !(values.sample || values.passes), 'Use --cover for a se
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
-  // Freeze after the rich frame has been submitted, before the WebGL back
-  // buffer can be invalidated. All values below are from this exact frame.
+  // Capture after all draws have been encoded, before WebGPU submits this
+  // canvas texture. The recorder may append a copy to this same encoder.
   if (globalThis.__afterFlightFrame && lumen) {
     const {frame, web, targets} = lumen
     const actual = camera.getProjectionMatrix()
     globalThis.__afterFlightFrame({
       canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
+      level, band, zoomTarget:route.destination,
       animated:typeof animated==='number'?animated:undefined,
       detailGrain:auditGrain(),
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
@@ -42,9 +44,10 @@ const sceneHook = raw`
         sun:frame.sunward.asArray(), radiance:frame.sun.asArray(), haze:[...frame.haze],
         weather:structuredClone(frame.weather), air:{...frame.air}, shown:frame.shown,
         eye:eye.asArray(), view:[...camera.getViewMatrix().m], projection:[...actual.m],
-        ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov,
+        ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov, level, band, distance:lens.range,
         output:[canvas.width,canvas.height], render:[targets?.w,targets?.h],
         jitter:[...lumen.jitter], count:lumen.count,
+        film:lumen.filmSubmissions, backend:canvas.dataset.graphics,
         sky:frame.sky?.isReady()??false, sunMapped:lumen.mapped,
         shadowTiles:lumen.sunTile, hasShadowPlane:!!lumen.sunPlane, webReady:web.ready,
         triangles:web.triangles, moving:web.moving, root:web.root,
@@ -64,7 +67,7 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
-    if(sampling && (name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
+    if(sampling && (name==='light/temporal.ts' || name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
       code=sampling(name,code)
       if(name!=='light/pipeline.ts'){seen.add(name);return code}
     }
@@ -81,8 +84,8 @@ const fixture = {
         if(!paired)return
         code=replace(code,'const phase = count++','const phase = globalThis.__flightPhase ?? count++')
         if(!values.cloudSamples)break
-        code=replace(code,'texture._texture = next.textures![0]',
-          'if(veiled)globalThis.__localCloud={part,phase,known,went}\n      texture._texture = next.textures![0]')
+        code=replace(code,"effect._bindTexture('newLight', sample.textures![0])",
+          "if(veiled)globalThis.__localCloud={part:sample,phase,known,went:[...went]}\n        effect._bindTexture('newLight', sample.textures![0])")
         break
       case 'view/reveal.ts':
         if(!values.stages)return
@@ -157,9 +160,13 @@ const fixture = {
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,navigate:typeof route==="undefined"?undefined:route.go,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          '  let auditLensSeconds\n  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt,'+
+          'navigate:route.go,zoom:(to,seconds)=>{if(route.destination!==to)route.go(to);auditLensSeconds=seconds}'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
+        // Preserve inertia, orbit readiness, reversal and the normal lens
+        // constraints. Only a fixed-step zoom film overrides its input dt.
+        code=replace(code,'route.step(inFlight?dt:0,','route.step(inFlight?(auditLensSeconds??dt):0,')
         // Keep the production camera-update argument. Replaying without it
         // would apply inertia twice and move the view after the land probe.
         const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
@@ -183,12 +190,24 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'light/bloom.ts':
+        // Count repeats only inside the branch that dispatches them.
+        // A weather-dependent pass may disappear on a clear day.
+        code=code.replaceAll('1 + extra.times', '1 + (globalThis.__repeatFlightStage?.(extra.stage,extra.times) ?? extra.times)')
+        break
+      case 'light/temporal.ts':
+        if(!values.cover)return
+        code=coverTemporal(code)
+        break
       case 'light/passes.ts':
         if(!values.cover)return
         code=coverMaterial(code)
         break
       case 'light/pipeline.ts':
         if(values.cover)code=coverPipeline(code)
+        code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
+        code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
+          '$&\n    globalThis.__repeatFlightStage?.(stage,times)')
         if(paired){
           code=replace(code,'this.grid = pathGrid(++this.count)',
             '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
@@ -211,7 +230,7 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
-if(values.cover)assert(seen.has('light/passes.ts'))
+if(values.cover)for(const name of ['light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
 if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
-if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
+if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

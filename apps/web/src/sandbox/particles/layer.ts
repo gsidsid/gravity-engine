@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import type { Engine } from '@babylonjs/core/Engines/engine'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
@@ -14,6 +14,7 @@ import { water, type Ground } from './ground'
 import { prepareIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
+import { Plots, plotDefines, plotGLSL } from './plots.ts'
 import type { Flame } from './puffs'
 
 // Dust and snow that exhaust tears off the ground, as one continuous layer over
@@ -49,6 +50,7 @@ uniform vec4 turn;   // which of the two ways starts again, clock, share of stea
 uniform vec4 ride;   // progress of the two ways, seeds of their patterns
 ` +
   place +
+  plotGLSL('landMap') + plotGLSL('toneMap') +
   airflowGLSL +
   String.raw`
 void main(){
@@ -61,7 +63,7 @@ void main(){
   bool fresh=max(known.x,known.y)>SPAN*.5;
   vec4 mine=fresh?vec4(0.):texelFetch(bodyMap,at,0);
   float gone=fresh?0.:texelFetch(bedMap,at,0).a;
-  vec4 land=textureLod(landMap,site/SPAN,0.),cover=textureLod(toneMap,site/SPAN,0.);
+  vec4 land=read_landMap(site/SPAN),cover=read_toneMap(site/SPAN);
 
   // What hangs here now came from upwind.
   vec2 from=site-mine.zw*dt;
@@ -169,6 +171,7 @@ uniform vec3 sunward,sunLight,skyLight,flameAt,flameLight,airTint;
 uniform float fog,churn;  // churn: how far the billows have rolled upward, m
 ` +
   place +
+  plotGLSL('landMap') +
   String.raw`
 vec2 mapAt(vec2 p){return (p-middle.zw+middle.xy)/SPAN;}
 // Billows that ride with the air. Each pattern is stretched only for a while,
@@ -215,7 +218,7 @@ void main(){
     if(t>=t1||clear<.02)break;
     vec3 p=eye+d*t;
     vec2 uv=mapAt(p.xz);
-    float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
+    float up=p.y+bounds.x-read_landMap(uv).x;
     // Eddies fold the edge of a cloud in and out. On the map it is a smooth
     // line, which would look cut off where the eye looks along it.
     if(up<30.){
@@ -277,15 +280,15 @@ export const layerShaders = { stepShader, seeShader, overShader }
 export type Lighting = { sky: Vector3; tint: Vector3 }
 
 export function createLayer(scene: Scene) {
-  const pipeline = pipelineOf(scene), engine = scene.getEngine() as Engine
-  // Exhaust still has its ordinary particles on engines without the
-  // three simultaneous half-float maps (including the headless engine).
+  const pipeline = pipelineOf(scene), engine = scene.getEngine()
+  // The live pipeline requires WebGPU. CPU-only simulations still run
+  // individual particles without a renderable half-float dust field.
   if (!pipeline || typeof engine.createMultipleRenderTarget !== 'function' ||
       !engine.getCaps().textureHalfFloatRender || !engine.getCaps().textureHalfFloatLinearFiltering) return
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
-    new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames })
+    new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames, defines: plotDefines(engine) })
   const stepping = wrap('Dust layer • step', stepShader, ['middle', 'before', 'turn', 'ride', ...airUniforms],
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'toneMap', 'eddies'])
   const seeing = wrap('Dust layer • view', seeShader,
@@ -293,11 +296,12 @@ export function createLayer(scene: Scene) {
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'surfaceGuide', 'eddies'])
 
   let maps: RenderTargetWrapper[] | undefined, cloud: RenderTargetWrapper | undefined, now = 0
-  const land = new Float32Array(plots * plots * 4), tone = new Float32Array(plots * plots * 4)
+  const land = new Plots(plots * plots), tone = new Plots(plots * plots)
   /** Which place on the site each plot was last read for. */
   const known = new Int32Array(plots * plots * 2).fill(1 << 30)
-  const sheet = (data: Float32Array) => {
-    const t = new RawTexture(data, plots, plots, Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  const sheet = ({ data }: Plots) => {
+    const t = new RawTexture(engine.doNotHandleContextLost ? null : data, plots, plots, Constants.TEXTUREFORMAT_RGBA,
+      scene, false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
     t.wrapU = t.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
     return t
   }
@@ -309,10 +313,6 @@ export function createLayer(scene: Scene) {
 
   function run(effect: EffectWrapper, target: RenderTargetWrapper, bind: (e: Effect) => void) {
     engine.bindFramebuffer(target)
-    if (target.isMulti) {
-      const gl = engine._gl as WebGL2RenderingContext
-      gl.drawBuffers(target.textures!.map((_, i) => gl.COLOR_ATTACHMENT0 + i))
-    }
     quad.setViewport()
     engine.setAlphaMode(Constants.ALPHA_DISABLE)
     engine.depthCullingState.depthTest = false
@@ -335,7 +335,6 @@ export function createLayer(scene: Scene) {
   function survey(heightAt: (e: number, s: number) => number, groundAt: (e: number, s: number) => Ground) {
     const ci = Math.round(middle[0] / plot), cj = Math.round(middle[1] / plot), n = plots / 2
     row = (row + 5) % plots
-    let changed = false
     for (let b = -n; b < n; b++)
       for (let a = -n; a < n; a++) {
         const i = ci + a, j = cj + b
@@ -344,29 +343,22 @@ export function createLayer(scene: Scene) {
         if (known[k * 2] === i && known[k * 2 + 1] === j && !turnOf) continue
         known[k * 2] = i
         known[k * 2 + 1] = j
-        changed = true
-        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s), o = k * 4
+        const e = (i + 0.5) * plot, s = (j + 0.5) * plot, y = heightAt(e, s), g = groundAt(e, s)
         const solid = Number.isFinite(y)
-        land[o] = solid ? y : heightless
         // The sea throws up its own spray.
-        land[o + 1] = solid && g !== water ? g.dust : 0
-        land[o + 2] = g.lifts_m_s
-        land[o + 3] = g.stock === undefined ? 0 : g.stock * 2.8
-        tone[o] = g.tone[0]
-        tone[o + 1] = g.tone[1]
-        tone[o + 2] = g.tone[2]
+        land.set(k, solid ? y : heightless, solid && g !== water ? g.dust : 0,
+          g.lifts_m_s, g.stock === undefined ? 0 : g.stock * 2.8)
         // Snow is so light that all of a drift goes up at once.
-        tone[o + 3] = g.thick * (g.stock === undefined ? 3 : 1)
+        tone.set(k, g.tone[0], g.tone[1], g.tone[2], g.thick * (g.stock === undefined ? 3 : 1))
       }
-    if (!changed) return
-    landMap.update(land)
-    toneMap.update(tone)
+    tone.flush(toneMap)
+    if (!land.flush(landMap)) return
     low = Infinity
     high = -Infinity
-    for (let o = 0; o < land.length; o += 4) {
-      if (land[o] === heightless) continue
-      low = Math.min(low, land[o])
-      high = Math.max(high, land[o])
+    for (let o = 0; o < land.data.length; o += 4) {
+      if (land.data[o] === heightless) continue
+      low = Math.min(low, land.data[o])
+      high = Math.max(high, land.data[o])
     }
   }
 
@@ -387,7 +379,7 @@ export function createLayer(scene: Scene) {
   mesh.setEnabled(false)
   prepareIgnition(mesh, material)
   const bound = material.onBindObservable.add(() => {
-    if (cloud) material.getEffect()?._bindTexture('cloud', cloud.texture!)
+    material.getEffect()?._bindTexture('cloud', cloud?.texture ?? engine.emptyTexture)
   })
   // Surfaces are shaded by now, so their depth is known. Trace the layer at half
   // the size, then go on with the picture.
@@ -426,7 +418,7 @@ export function createLayer(scene: Scene) {
         const t = engine.createMultipleRenderTarget({ width: cells, height: cells }, {
           label: 'dust layer ' + i, textureCount: 3, types: [half, half, half], samplingModes: [2, 2, 2],
           formats: [5, 5, 5], generateDepthBuffer: false, generateDepthTexture: false, generateMipMaps: false,
-        }, false)
+        }, true)
         for (const x of t.textures!) engine.updateTextureWrappingMode(x, Constants.TEXTURE_WRAP_ADDRESSMODE, Constants.TEXTURE_WRAP_ADDRESSMODE)
         return t
       })

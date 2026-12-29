@@ -14,6 +14,7 @@ import { loadCraft } from './craft'
 import { displayBackend } from './presentation/babylon.ts'
 import { buildPlanet } from './earth'
 import { RADIUS, type Observation } from './model'
+import { cameraMotion } from './presentation/cameraMotion.ts'
 import preset from '../content/orbit.json'
 import assets from './assets.json'
 
@@ -30,12 +31,8 @@ export async function display(
   labels: HTMLElement[],
   onSelect: (mode: CameraMode) => void,
   onStatus: (message: string) => void,
-  webGPU = false,
 ) {
-  // A failed WebGPU start replaces the canvas, so use only the returned one.
-  const { engine, scene, canvas, failure } = await displayBackend(target, { webGPU })
-  canvas.dataset.graphics = engine.isWebGPU ? 'webgpu' : 'webgl2'
-  if (failure) console.info('WebGPU did not start, using WebGL 2.', failure)
+  const { engine, scene, canvas } = await displayBackend(target)
   let current: Observation | undefined,
     loaded = false,
     stale = false
@@ -51,11 +48,12 @@ export async function display(
     canvas.dataset.status = 'lost'
     onStatus(RECOVERING)
   })
+  // Babylon restores the mesh. Replaying a paused observation would
+  // treat its path as a new plan and reset the player's camera.
   engine.onContextRestoredObservable.add(() => {
     stale = false
     canvas.dataset.status = 'restored'
     onStatus(fault || (loaded ? '' : LOADING))
-    if (loaded && current) update(current)
   })
   scene.clearColor = new Color4(0.014, 0.022, 0.04, 1)
   const initial = preset.camera
@@ -76,17 +74,8 @@ export async function display(
   camera.panningSensibility = 0
   camera.attachControl(canvas, true)
   camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput')
-  // With reduced motion the camera stops with the pointer. The higher speed covers the distance
-  // that coasting would have added, so a drag or a turn of the wheel still goes as far.
-  // camera.inertia keeps its value, because Babylon limits a fast wheel by it.
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
-  const settle = () => {
-    const { movement, inertia } = camera
-    movement.rotationInertia = movement.zoomInertia = calm.matches ? 0 : inertia
-    movement.speed = calm.matches ? 1 / (1 - inertia) : 1
-  }
-  settle()
-  calm.addEventListener('change', settle)
+  const motion = cameraMotion(camera)
   const sun = new DirectionalLight('Sun', new Vector3(0.21, -0.65, -0.73), scene)
   sun.intensity = 2.25
   const light = new HemisphericLight('Fill', new Vector3(0.2, 0.75, 0.6), scene)
@@ -109,6 +98,7 @@ export async function display(
   trace.disableLighting = true
   trace.backFaceCulling = false
   let orbit: Mesh | undefined
+  let pathChanged = false
   let mode: CameraMode = 'Orbit',
     path: Vector3[] = [],
     span = initial.radius
@@ -118,7 +108,7 @@ export async function display(
   function reset(selected: CameraMode = mode) {
     mode = selected
     camera.target = selected === 'Vehicle' ? craft.position.clone() : Vector3.Zero()
-    camera.inertialAlphaOffset = camera.inertialBetaOffset = camera.inertialRadiusOffset = 0
+    motion.reset()
     camera.lowerRadiusLimit = mode === 'Orbit' ? 1.38 : 0.22
     camera.upperRadiusLimit = mode === 'Orbit' ? Math.max(31, span * fit() * 1.5) : 2.4
     camera.alpha = mode === 'Orbit' ? initial.alpha : 1.17
@@ -141,17 +131,7 @@ export async function display(
       for (let i = 0; i < points.length; i += 3)
         path.push(renderPoint(points[i], points[i + 1], points[i + 2]))
       span = initial.radius * Math.max(0.8, path[(path.length - 1) / 2].length() / 1.856)
-      const close = path.slice()
-      close[close.length - 1] = close[0].clone()
-      orbit?.dispose()
-      orbit = CreateTube(
-        'Forecast',
-        { path: close, radius: (0.0046 * span) / initial.radius, tessellation: 6 },
-        scene,
-      )
-      orbit.material = trace
-      orbit.isPickable = false
-      orbit.setEnabled(layers.path)
+      pathChanged = true
       reset()
     }
     canvas.dataset.generation = String(sample.generation)
@@ -160,6 +140,19 @@ export async function display(
     if (layers.reduced !== next.reduced) engine.setHardwareScalingLevel(next.reduced ? 1.5 : 1)
     layers = next
     orbit?.setEnabled(next.path)
+  }
+  function drawPath() {
+    const close = path.slice()
+    close[close.length - 1] = close[0].clone()
+    orbit?.dispose()
+    orbit = CreateTube(
+      'Forecast',
+      { path: close, radius: (0.0046 * span) / initial.radius, tessellation: 6 },
+      scene,
+    )
+    orbit.material = trace
+    orbit.isPickable = false
+    pathChanged = false
   }
   function project(point: Vector3, el: HTMLElement, enabled: boolean) {
     const { x, y, z } = Vector3.Project(
@@ -197,13 +190,19 @@ export async function display(
   observer.observe(canvas)
   engine.runRenderLoop(() => {
     if (stale) return
+    // Orders can change during device loss. Upload just the latest plan
+    // on a live device, leaving the player's current framing alone.
+    if (pathChanged) drawPath()
     if (mode === 'Vehicle') camera.target.copyFrom(craft.position)
     orbit?.setEnabled(layers.path && mode === 'Orbit')
+    // Scale the marker and place the sky with the camera for this draw.
+    motion.step(calm.matches)
+    camera.update()
     const d = Vector3.Distance(craft.position, camera.position)
     // Symbolic map marker. All telemetry and path vertices remain in SI.
     craft.scaling.setAll(mode === 'Vehicle' ? 0.023 : Math.min(0.075, 0.006 * d))
     planet.update(camera.position, layers.stars)
-    scene.render()
+    scene.render(false)
     if (!current || !path.length) return
     const show = layers.labels && mode === 'Orbit'
     const ship = project(craft.position, labels[0], show)
@@ -245,7 +244,6 @@ export async function display(
     dispose() {
       taps.remove()
       observer.disconnect()
-      calm.removeEventListener('change', settle)
       camera.detachControl()
       engine.dispose()
     },

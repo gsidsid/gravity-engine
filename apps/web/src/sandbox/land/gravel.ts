@@ -135,7 +135,7 @@ export const gravelShader = `
 uniform sampler2D gravel,strewn,pebbled;
 uniform vec4 strewnFrame,pebbledFrame;
 uniform float smallest;
-struct Gravel{float cover,tone,shade;vec2 lean;};
+struct Gravel{float rockShare,tone,shade;vec2 lean;};
 vec4 bedAt(vec2 at,vec2 dx,vec2 dy,float step,float share,vec2 toSun,out float shade){
   float k=${(1 / bedMetres).toFixed(6)}*exp2(-step);
   // Each step lies turned, so that no pattern repeats in the next.
@@ -179,13 +179,13 @@ Gravel gravelAt(vec2 at,vec2 dx,vec2 dy,float share,float range,vec3 sun){
     if(max(a.w,b.w)<.5&&c.w>b.w)b=c;
   }
   Gravel g;
-  g.cover=max(a.w,b.w);
+  g.rockShare=max(a.w,b.w);
   // Blend overlapping edges instead of flipping the normal at a tie.
   float pick=smoothstep(-.18,.18,b.w-a.w);
   vec3 top=mix(a.xyz,b.xyz,pick);
-  g.lean=top.xy+(1.-g.cover)*mix(b.xy,a.xy,pick);
+  g.lean=top.xy+(1.-g.rockShare)*mix(b.xy,a.xy,pick);
   g.tone=top.z;
-  g.shade=max(near,wide)*(1.-g.cover);
+  g.shade=max(near,wide)*(1.-g.rockShare);
   return g;
 }
 /** Chips, and the dark joint at the foot, around the large stones here. */

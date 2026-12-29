@@ -146,7 +146,7 @@ export function climates() {
 /** Needs `sat`. */
 export const forestGLSL = `${fallGLSL}
 uniform sampler2D forest,forestKinds;
-struct Roof{float cover;vec3 hue;vec3 slope;float depth;float shade;};
+struct Roof{float canopyShare;vec3 hue;vec3 slope;float depth;float shade;};
 /** half_: 0 or 1, and 2 more for autumn, 4 for bare trees. */
 vec4 forestKind(vec2 climate,float half_){
   vec2 q=clamp(vec2(climate.x,(climate.y-${cold}.)/${hot - cold}.),${(0.5 / tints).toFixed(5)},${(1 - 0.5 / tints).toFixed(5)});
@@ -155,8 +155,8 @@ vec4 forestKind(vec2 climate,float half_){
   return t;
 }
 /** Looks from point p on ground with normal n towards the eye. The wood stands
- * on a share \`cover\` of it, and \`mottle\` is slow noise from 0 to 1. */
-Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 mottle,vec2 climate,float stage){
+ * on a share \`canopyShare\` of it, and \`mottle\` is slow noise from 0 to 1. */
+Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float canopyShare,vec3 mottle,vec2 climate,float stage){
   Roof o=Roof(0.,vec3(0.),vec3(0.),1.,0.);
   // Bent rows, so that the relief never repeats in step.
   vec2 at=(p+31.*sin(p.yx*vec2(.0041,.0047)+1.3*sin(p*.0013)))/${roofSpan.toFixed(1)};
@@ -164,12 +164,12 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
   // Stands of one age, and glades between them.
   const mat2 across=mat2(.8,.6,-.6,.8);
   vec4 stand=textureGrad(forest,across*at*.107,across*dx*.107,across*dy*.107);
-  cover=sat(cover*1.3+.75*(stand.r-.42)*smoothstep(0.,.3,cover)+.45*(mottle.z-.5)*(1.-.5*cover)-.05);
-  if(cover<.02)return o;
+  canopyShare=sat(canopyShare*1.3+.75*(stand.r-.42)*smoothstep(0.,.3,canopyShare)+.45*(mottle.z-.5)*(1.-.5*canopyShare)-.05);
+  if(canopyShare<.02)return o;
   vec4 most=forestKind(climate,0.),rest=forestKind(climate,1.);
   most.a*=40.;rest.a*=40.;
   float other=smoothstep(.35,.75,stand.a+.7*(mottle.x-.5));
-  float top=mix(most.a,rest.a,other)*(.62+.8*stand.r)*(.6+.4*cover);
+  float top=mix(most.a,rest.a,other)*(.62+.8*stand.r)*(.6+.4*canopyShare);
   // Height gained over the slope for every metre towards the eye and the sun.
   vec2 lean=v.xz*top/max(.24,dot(n,v)/n.y),beam=sun.xz*top/max(.2,dot(n,sun)/n.y);
   // A pixel over several crowns holds the share of them that stand.
@@ -177,7 +177,7 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
   float wide=sqrt(sqrt(far*low))*${roofSpan.toFixed(1)};
   float lod=max(0.,.5*log2(min(far,9.*low)+1e-14)+${Math.log2(roofSize).toFixed(1)});
   float blur=mix(.03,.5,smoothstep(1.2,7.,wide));
-#define FOREST(q) vec4 t=textureLod(forest,q,lod);float there=smoothstep(t.a-blur,t.a+blur,cover),h=t.r*there;
+#define FOREST(q) vec4 t=textureLod(forest,q,lod);float there=smoothstep(t.a-blur,t.a+blur,canopyShare),h=t.r*there;
   // Short steps along a flat line of sight, or it jumps over whole crowns.
   // Every pixel starts a little apart, and the frames average that.
   float pace=clamp(mix(2.6,9.,blur*2.)/length(lean),.06,.34);
@@ -196,11 +196,11 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
   vec2 foot=at;
   if(hit>0.){
     foot=at+lean*z;
-    o.cover=hit;
+    o.canopyShare=hit;
     o.slope=vec3(seen.g-.5,0.,seen.b-.5)*6.*top/${tall}.;
     o.depth=mix(z,.55,smoothstep(.1,.5,blur));
     // Light falls to the foot of a tree that stands alone.
-    o.depth=mix(o.depth,max(o.depth,.3+.6*sat(z/max(.05,seen.r))),1.-smoothstep(.2,.8,cover));
+    o.depth=mix(o.depth,max(o.depth,.3+.6*sat(z/max(.05,seen.r))),1.-smoothstep(.2,.8,canopyShare));
     float own=fract(seen.a*37.3),shift=fract(seen.a*11.9);
     vec3 a=most.rgb,b=rest.rgb;
     float kind=smoothstep(.42,.58,other+.6*(own-.5)*(1.-blur));
@@ -211,7 +211,7 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
       a=mix(mix(a,forestKind(climate,2.).rgb,gold),a2.rgb,gone);
       b=mix(mix(b,forestKind(climate,3.).rgb,gold),b2.rgb,gone);
       // Through bare crowns the floor of the wood shows.
-      o.cover*=mix(1.,mix(a2.a,b2.a,kind),gone);
+      o.canopyShare*=mix(1.,mix(a2.a,b2.a,kind),gone);
     }
     o.hue=mix(a,b,kind)*mix(.76+.48*own,1.,2.*blur)*mix(vec3(1.),vec3(1.1,1.03,.86),shift*(1.-blur)+.5*blur);
     o.hue*=.84+.32*stand.a;

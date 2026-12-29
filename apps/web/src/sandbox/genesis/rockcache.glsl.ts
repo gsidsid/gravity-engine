@@ -15,38 +15,6 @@
 // Patches, RGBA32F, one texel for each stone: x, y, cell size, bits of the
 // sides that are drawn. Everything is in texels.
 
-/** Draws one side of a stone flat into its cell, the outermost layer in front. */
-export const patch_place_glsl = /* glsl */ `
-precision highp float;
-precision highp int;
-layout(location = 0) in vec3 place;
-layout(location = 1) in uint stone;
-layout(location = 2) in vec3 normal;
-layout(location = 3) in uint chart;
-uniform highp sampler2D table;
-uniform int side;
-uniform float cell;
-out vec3 v_at;
-out vec3 v_normal;
-flat out vec4 v_turn, v_name, v_ground, v_box;
-flat out float v_half, v_height;
-invariant gl_Position;
-void main() {
-  int row = int(stone), a = side >> 1;
-  vec4 centre = texelFetch(table, ivec2(0, row), 0);
-  v_turn = texelFetch(table, ivec2(1, row), 0);
-  v_name = texelFetch(table, ivec2(2, row), 0);
-  v_ground = texelFetch(table, ivec2(3, row), 0);
-  v_box = texelFetch(table, ivec2(5, row), 0);
-  v_half = centre.w;
-  v_height = centre.y - v_ground.z;
-  v_at = place;
-  v_normal = normal;
-  vec2 uv = vec2(place[(a + 1) % 3], place[(a + 2) % 3]) * ((cell - 2.) / cell);
-  float out_ = (side & 1) == 0 ? place[a] : -place[a];
-  gl_Position = int(chart) == side ? vec4(uv, -0.9 * out_, 1) : vec4(2, 2, 2, 1);
-}`
-
 /** Reads a patch. `v` is the place in the box (-1 to 1), `n` the unit normal in
  * the rock's frame, `box` its half sides, `patch_` the stone's texel. Use it only
  * where `rock_has` says so, and the colour of the vertices elsewhere: until the
@@ -54,7 +22,7 @@ void main() {
 export const rock_patch_glsl = /* glsl */ `
 struct RockPatch { vec3 tone; float rough; vec3 normal; float height, pit; };
 bool rock_has(vec4 patch_, int side) { return patch_.z > 0. && ((int(patch_.w) >> side) & 1) == 1; }
-RockPatch rock_patch(sampler2D rock_tone, sampler2D rock_form, vec3 v, vec3 n, int side, vec3 box, vec4 patch_) {
+RockPatch rock_patch(vec3 v, vec3 n, int side, vec3 box, vec4 patch_) {
   int a = side >> 1, b = (a + 1) % 3, c = (a + 2) % 3;
   float s = patch_.z;
   vec2 uv = vec2(v[b], v[c]) * 0.5 + 0.5, size = vec2(textureSize(rock_tone, 0));

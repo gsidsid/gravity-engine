@@ -50,7 +50,7 @@ varying vec3 sight;
 void main(){
   sight=position;
   gl_Position=worldViewProjection*vec4(position,1.);
-  gl_Position.z=.999999*gl_Position.w;
+  gl_Position.z=gl_Position.w;
 }`
 const skyFragment=`
 precision highp float;
@@ -64,7 +64,7 @@ ${starrySky}
 ${light}
 float coverAt(float r){
   float t=(r-sheet.x)/(sheet.y-sheet.x);
-  return t>0.&&t<1.?texture2D(ringCover,vec2(t,.5)).r:0.;
+  return t>0.&&t<1.?textureLod(ringCover,vec2(t,.5),0.).r:0.;
 }
 // Light of the planet, and how much of the sky it covers.
 vec4 globeLook(vec3 d,float pixel,out float far){
@@ -275,8 +275,9 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  }
  let map=texture(new Uint8Array([190,170,130,255,190,170,130,255]),2,1,Constants.TEXTUREFORMAT_RGBA)
  material.setTexture('planetMap',map)
- material.setTexture('ringCover',texture(new Uint8Array(4),4,1,Constants.TEXTUREFORMAT_R))
- const meshes:{mesh:Mesh,buffer?:Buffer}[]=Array.from({length:outlines*levels},(_,i)=>{
+ let cover=texture(new Uint8Array(4),4,1,Constants.TEXTUREFORMAT_R)
+ material.setTexture('ringCover',cover)
+ const meshes:{mesh:Mesh,shape?:Buffer,buffer?:Buffer}[]=Array.from({length:outlines*levels},(_,i)=>{
   const mesh=new Mesh('Ring pieces '+i,scene)
   mesh.material=solid;mesh.isPickable=false;mesh.alwaysSelectAsActiveMesh=true;mesh.metadata={skipRadiance:true}
   mesh.setEnabled(false)
@@ -289,14 +290,17 @@ export function createRinged(scene:Scene,noise:BaseTexture){
   const {ask}=data
   if('fault' in data){console.error('The rings could not be made: '+data.fault);return}
   if('corners' in data&&ask.kind==='shape'){
-   const {mesh}=meshes[ask.outline*levels+ask.level],count=data.corners.length/6
+   const m=meshes[ask.outline*levels+ask.level],{mesh}=m,count=data.corners.length/6
    const buffer=new Buffer(engine,data.corners,false,6)
+   m.shape?.dispose();m.shape=buffer
    mesh.setVerticesBuffer(buffer.createVertexBuffer('position',0,3))
    mesh.setVerticesBuffer(buffer.createVertexBuffer('normal',3,3))
    mesh.setIndices(Uint32Array.from({length:count},(_,i)=>i),count)
    shapes++
-  }else if('pixels' in data&&ask.kind==='cover')material.setTexture('ringCover',texture(data.pixels,ask.count,1,Constants.TEXTUREFORMAT_R))
-  else if('pixels' in data&&ask.kind==='planet'){
+  }else if('pixels' in data&&ask.kind==='cover'){
+   const old=cover
+   material.setTexture('ringCover',cover=texture(data.pixels,ask.count,1,Constants.TEXTUREFORMAT_R));old.dispose()
+  }else if('pixels' in data&&ask.kind==='planet'){
    const old=map
    material.setTexture('planetMap',map=texture(data.pixels,ask.width,ask.width/2,Constants.TEXTUREFORMAT_RGBA));old.dispose()
   }else if('rows' in data&&ask.kind==='pieces'){
@@ -316,7 +320,13 @@ export function createRinged(scene:Scene,noise:BaseTexture){
  const ask=(q:RingAsk,to=worker)=>to.postMessage(q)
  for(let level=0;level<levels;level++)for(let outline=0;outline<outlines;outline++)ask({kind:'shape',outline,level})
  ask({kind:'cover',count:4096});ask({kind:'planet',width:512});ask({kind:'planet',width:2048})
- const close=()=>{worker.terminate();lists.terminate()}
+ const close=()=>{
+  worker.onmessage=lists.onmessage=null
+  worker.terminate();lists.terminate()
+  // createVertexBuffer lends a view. Neither the position/normal nor the
+  // four instance attributes own their interleaved backing buffer.
+  for(const m of meshes){m.shape?.dispose();m.buffer?.dispose()}
+ }
  scene.onDisposeObservable.addOnce(close)
  const v=()=>new Vector3(),[eye,axis,prime,east,north,shift,way,own]=[v(),v(),v(),v(),v(),v(),v(),v()]
  const sheet=new Vector4(),below=new Vector2()

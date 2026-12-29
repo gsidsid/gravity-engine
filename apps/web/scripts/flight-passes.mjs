@@ -1,4 +1,4 @@
-// Manual replay only. Rotate one nonblocking WebGL query across frames.
+// Manual replay only. Rotate one nonblocking WebGPU query across frames.
 // Nested or per-mesh queries can force tile stores and distort the result.
 // "whole" is an independent measurement, never a sum of pass medians.
 export const sections = [
@@ -12,6 +12,8 @@ export function markSections(source) {
     ['      this.drawing = true', 'opaque'],
     ['    this.drawing = false', 'maps'],
     ['    this.depthTest(true)\n    engine.depthCullingState.depthTest = true', 'blend'],
+    ['    if (controls && (!this.temporal || t.resolveReference)) {', 'resolve'],
+    ['    if (this.bloom) {', 'glare'],
   ]
   const mark = value => 'globalThis.__flightPass?.(' + value + ')'
   for (const [where, label] of markers) {
@@ -22,8 +24,8 @@ export function markSections(source) {
   if (source.split(finish).length !== 2 || source.split(bind).length !== 2)
     throw Error('Missing lighting fixture boundary')
   return source.replace(finish, finish + '\n    ' + mark('"air"'))
-    .replace(bind, `    if (['trace','gather','shade','resolve','shrink','film'].includes(name))
-      ${mark("name === 'shrink' ? 'glare' : name")}
+    .replace(bind, `    if (['trace','gather','shade','film'].includes(name))
+      ${mark('name')}
 ${bind}`)
 }
 
@@ -66,7 +68,7 @@ export function passTimer(timer, labels, host, report) {
     close() {
       this.end()
       delete host.__flightPass
-      timer.close()
+      return timer.close()
     },
   }
 }

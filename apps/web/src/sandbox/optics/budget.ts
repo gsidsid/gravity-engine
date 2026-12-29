@@ -31,7 +31,7 @@ export function frameBudget() {
   // Average the central samples of real presentation intervals. On a 60 Hz
   // panel 16/33/16 is 45 fps even though the median alone looks perfect.
   function feedback(ms: number, min: number, max: number) {
-    if (ms <= 0 || ms > 240 || !Number.isFinite(ms)) {
+    if (ms <= 0 || !Number.isFinite(ms)) {
       reset()
       return
     }
@@ -39,7 +39,10 @@ export function frameBudget() {
       cooldown--
       return
     }
-    window.push(ms)
+    // A blocked presentation still consumed the display interval. Bound
+    // its influence so occasional stalls are trimmed without restarting the
+    // 25-frame window on every slow WebGPU submission.
+    window.push(Math.min(ms, 100))
     if (window.length < 25) return
     // Do not lower detail at the end of a transient burst when the last
     // few presents have already recovered to the panel cadence.

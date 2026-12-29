@@ -1,6 +1,6 @@
 import { type Air, type Make, type Weather } from './skin.ts'
 
-// skin.ts for a graphics card (GLSL ES 3.00). Same names, same order.
+// Procedural stone source for the Vulkan GLSL to WGSL compiler. Same names, same order.
 // tools/genesis/skin_gpu.mjs compares the two and times this one.
 //
 // A shader has 32-bit numbers only, so a position comes in two parts: whole

@@ -1,4 +1,3 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -28,8 +27,6 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const matrices = placement.matrixData
   const sphere = mesh.rawBoundingInfo?.boundingSphere
   if (
-    !(engine instanceof ThinEngine) ||
-    !engine.getCaps().vertexArrayObject ||
     !sphere ||
     !matrices ||
     !sub ||

@@ -113,18 +113,20 @@ export const bathymetrySource = `
 uniform highp sampler2D shelf,shallows;
 uniform vec4 shelfBox,shallowsBox;
 uniform vec2 shoreOrigin;
-vec4 fetchBed(highp sampler2D field,vec2 at,float n){
-   vec2 dimensions=vec2(n,n+ceil(${intervals}./n));
-   return texture2D(field,(at+.5)/dimensions);
+// Chart coordinates name cells, never a blend between cells. While a new
+// coast arrives only one of the two charts may have float texels. A load
+// avoids a filtering sampler constraint across both arguments of depthHere.
+vec4 fetchBed(texture2D bedTex,sampler bedFilter,vec2 at){
+   return texelFetch(sampler2D(bedTex,bedFilter),ivec2(round(at)),0);
 }
 vec2 axisCell(float i,float n){return vec2(mod(i,n),n+floor(i/n));}
-float depthHere(highp sampler2D field,vec2 location,vec4 bounds){
+float depthHere(texture2D bedTex,sampler bedFilter,vec2 location,vec4 bounds){
    float n=bounds.w;
    vec2 a=clamp((location-bounds.xy)*bounds.z,0.,.999999)*${intervals}.;
-   vec2 x=fetchBed(field,axisCell(floor(a.x),n),n).xy;
-   vec2 z=fetchBed(field,axisCell(floor(a.y),n),n).zw;
+   vec2 x=fetchBed(bedTex,bedFilter,axisCell(floor(a.x),n)).xy;
+   vec2 z=fetchBed(bedTex,bedFilter,axisCell(floor(a.y),n)).zw;
    vec2 grid=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
-   vec4 h=fetchBed(field,floor(grid),n);
+   vec4 h=fetchBed(bedTex,bedFilter,floor(grid));
    vec2 u=fract(grid);
    if(u.x+u.y<=1.)return h.x+(h.y-h.x)*u.x+(h.z-h.x)*u.y;
    return h.w+(h.y-h.w)*(1.-u.y)+(h.z-h.w)*(1.-u.x);
@@ -136,9 +138,9 @@ float edgeDistance(vec2 p,vec4 bounds){
 float bedDepth(vec2 at){
    vec2 p=at+shoreOrigin;
    if(shelfBox.w==0.||edgeDistance(p,shelfBox)<=0.)return 100.;
-   float base=depthHere(shelf,p,shelfBox);
+   float base=depthHere(shelfTexture,shelfSampler,p,shelfBox);
    float rim=edgeDistance(p,shallowsBox);
    if(shallowsBox.w==0.||rim<=0.)return base;
-   return mix(base,depthHere(shallows,p,shallowsBox),smoothstep(.0,.09,rim));
+   return mix(base,depthHere(shallowsTexture,shallowsSampler,p,shallowsBox),smoothstep(.0,.09,rim));
 }
 `

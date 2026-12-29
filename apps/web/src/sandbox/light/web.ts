@@ -1,12 +1,12 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
-import type { Engine } from '@babylonjs/core/Engines/engine'
 import type { Scene } from '@babylonjs/core/scene'
 import type { Node } from '@babylonjs/core/node'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
 import { Kindling, luminanceOf } from './embers'
+import { writeTexels } from './upload.ts'
 import type { Slices } from '../view/slices'
 import { buildTree, growTree, linkTree, refitInstances, transformBounds, triangleBounds, type Tree } from './bvh'
 
@@ -313,19 +313,7 @@ export class Web {
     return [first, end]
   }
   private send(from: number, texels: number) {
-    const first = Math.floor(from / WIDTH),
-      rows = Math.ceil((from + texels) / WIDTH) - first
-    // Small mover sets usually touch a few texels on each of two rows.
-    const start = rows === 1 ? from : first * WIDTH
-    const width = rows === 1 ? texels : WIDTH
-    ;(this.scene.getEngine() as Engine).updateTextureData(
-      this.texture!.getInternalTexture()!,
-      this.data.subarray(start * 4, (start + rows * width) * 4),
-      start - first * WIDTH,
-      first,
-      width,
-      rows,
-    )
+    writeTexels(this.texture!, this.data, from, texels)
   }
 
   /** Trees of the solids that belong to a node, for rays in its own axes. */
@@ -502,10 +490,14 @@ export class Web {
     } else {
       this.texture?.dispose()
       this.data = data
-      // Babylon retains these same bytes for context restoration.
       this.refreshMovers(true)
+      // Flight rebuilds after device loss. WebGPU initializes the unused
+      // growth reserve to zero, so never stage up to 24 MiB of empty rows.
+      // Babylon-managed restoration still needs the whole CPU array.
+      const engine = this.scene.getEngine()
+      const partial = engine.isWebGPU && engine.doNotHandleContextLost && Math.ceil(texels / WIDTH) < rows
       this.texture = new RawTexture(
-        data,
+        partial ? null : data,
         WIDTH,
         rows,
         Constants.TEXTUREFORMAT_RGBA,
@@ -516,6 +508,7 @@ export class Web {
         Constants.TEXTURETYPE_FLOAT,
       )
       this.texture.name = 'Light • solid geometry'
+      if (partial) this.send(0, texels)
     }
     this.revision++
     if (this.changedRoof) this.staticRevision++
@@ -601,7 +594,7 @@ export class Web {
     batch.clear()
   }
   /** Hidden construction turns can finish CPU trees without changing
-   * placement identities, publishing a partial roof or touching WebGL. */
+   * placement identities, publishing a partial roof or touching the GPU. */
   stageForLaunch(budget: number, late = budget) {
     if (!this.waiting.size && !this.late.size) return
     const start = performance.now()

@@ -1,26 +1,94 @@
-# The flight sandbox draws in 3D and needs a graphics card, which the Linux
-# runners do not have. This runs apart from the engine checks until it has
-# proved reliable on GitHub's Macs.
-name: Sandbox check
+name: WebGPU flight measurements
+run-name: WebGPU flight · ${{ inputs.suite }} · ${{ github.run_number }}
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        default: full
+        options: [full, mac, linux, motion]
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # On main a run always finishes, or frequent merges would leave no result at
-  # all. GitHub keeps only the newest commit that waits behind it.
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
-
+env:
+  GRAVITY_WASM_PROFILE: release
+  GRAVITY_PACKAGE_ROADS: '1'
+  RUSTUP_TOOLCHAIN: 1.90.0
+  CARGO_INCREMENTAL: 0
+  EXPECTED_WEB: 8b2ad94e6b323c18ece4d84e64b03d26769507f6
 jobs:
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
+  build:
+    if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Match every tracked application input
+        run: |
+          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
+          git diff --exit-code HEAD -- apps/web
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/cache@v6
+        id: worker
+        with:
+          path: apps/web/src/pkg
+          key: webgpu-release-1.90.0-0.2.105-${{ hashFiles('crates/**','apps/worker/**','Cargo.lock','Cargo.toml','tools/wasm.sh') }}
+      - name: Build the shared release worker
+        if: steps.worker.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y protobuf-compiler
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --locked --version 0.2.105
+          tools/wasm.sh
+      - name: Build and fingerprint the instrumented flights and the production game
+        run: |
+          set -eu
+          npm ci --prefix apps/host --no-fund --no-audit
+          npm ci --prefix apps/web --no-fund --no-audit
+          git diff --exit-code HEAD -- apps/web
+          mkdir -p "$GITHUB_WORKSPACE/games"
+          cd apps/web
+          node_modules/.bin/tsc --noEmit
+          node_modules/.bin/vite build --logLevel error --outDir "$GITHUB_WORKSPACE/games/game"
+          node tests/webgpu-light.test.mjs --dist "$GITHUB_WORKSPACE/games/game"
+          node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/pages"
+          # The WebGPU control uses one buffer per draw slot. The same
+          # renderer, shaders and worker build all the other passes.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/gpu/device.ts')
+          src = p.read_text()
+          start = src.index('  private readonly uniforms = new DrawUniforms()')
+          end = src.index('  override createVertexBuffer(', start)
+          p.write_text((src[:start] + src[end:]).replace("import { DrawRange, DrawUniforms } from './uniforms.ts'\n", ''))
+          PY
+          node_modules/.bin/tsc --noEmit
+          node scripts/renderer-fixture.mjs --native --out "$GITHUB_WORKSPACE/games/single"
+          git diff -- src/gpu/device.ts > "$GITHUB_WORKSPACE/games/control.diff"
+          git restore -- src/gpu/device.ts
+          git diff --exit-code HEAD -- .
+          cd "$GITHUB_WORKSPACE/games"
+          cmp single/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
+          cmp game/assets/gravity_bg-*.wasm pages/assets/gravity_bg-*.wasm
+          find game pages single -type f -exec sha256sum '{}' + > SHA256SUMS
+          printf '%s %s\n' "$GITHUB_SHA" "$EXPECTED_WEB" > revision.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webgpu-build
+          path: games/
+          retention-days: 1
+          if-no-files-found: error
+
+  linux:
+    if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && (inputs.suite == 'full' || inputs.suite == 'linux')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,24 +98,157 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-      - name: Prepare tools
+      - name: Verify the source and prepare software WebGPU
         run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Fly the sandbox
-        run: tools/ci.sh sandbox
-      - name: Keep the pictures
-        if: always()
+          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
+          npm ci --prefix apps/host --no-fund --no-audit
+          npm ci --prefix apps/web --no-fund --no-audit
+          apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - name: Validate buffers, attributes, compute and failure cases without collecting FPS
+        working-directory: apps/web
+        env:
+          GRAVITY_SOFTWARE: '1'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/reports"
+          status=0
+          for name in gpu-layouts gpu-budget gpu-vertices gpu-uniforms gpu-seabed grove-storage stone-stream dust-filter webgpu-compiler flight-paths-depth cloud-immersion cockpit-exit resolve-stability; do
+            node "tests/$name.test.mjs" --gpu > "$GITHUB_WORKSPACE/reports/$name.log" 2>&1 || status=1
+            tail -16 "$GITHUB_WORKSPACE/reports/$name.log" | cut -c1-220
+          done
+          node scripts/shaders.mjs || status=1
+          exit "$status"
+      - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: browser-sandbox
-          path: apps/web/artifacts
-          if-no-files-found: ignore
-          retention-days: 7
+          name: webgpu-linux
+          path: reports
+          retention-days: 2
+
+  mac:
+    needs: build
+    if: inputs.suite == 'full' || inputs.suite == 'mac'
+    runs-on: macos-15
+    timeout-minutes: 28
+    env:
+      GRAVITY_HEADED: '1'
+      GRAVITY_BROWSER: chrome
+      GRAVITY_PREVIEW: '1'
+      GRAVITY_LAYOUTS: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgpu-build
+          path: games
+      - name: Check the production renderer, unavailable states and camera recovery
+        working-directory: apps/web
+        run: |
+          set -eu
+          out="$GITHUB_WORKSPACE/reports"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
+          (cd "$GITHUB_WORKSPACE/games"; shasum -a 256 --check --quiet SHA256SUMS; cat revision.txt)
+          npm ci --prefix ../host --no-fund --no-audit
+          npm ci --no-fund --no-audit
+          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then node_modules/.bin/playwright install chrome; fi
+          cp -R "$GITHUB_WORKSPACE/games/game" dist
+          status=0
+          node_modules/.bin/playwright test tests/{flight-failure,webgpu,camera,recovery}.spec.ts --workers=1 --reporter=list --global-timeout=390000 > "$out/pw.log" 2>&1 || status=1
+          tail -27 "$out/pw.log" | cut -c1-220
+          for site in forest 'dustport&stand=C4'; do
+            GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs "$site" "$out/${site%%&*}" || status=1
+          done
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: webgpu-mac
+          path: reports
+          retention-days: 3
+
+  rates:
+    needs: build
+    if: inputs.suite == 'full' || inputs.suite == 'motion'
+    runs-on: macos-15
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        course: [forest, port, dune]
+    env:
+      COURSE: ${{ matrix.course }}
+      GRAVITY_HEADED: '1'
+      GRAVITY_BROWSER: chrome
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgpu-build
+          path: games
+      - name: Check every artifact, input revision and guest
+        run: |
+          set -eu
+          mkdir -p reports
+          test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
+          (cd games; shasum -a 256 --check --quiet SHA256SUMS)
+          test "$(cat games/revision.txt)" = "$GITHUB_SHA $EXPECTED_WEB"
+          cp games/{SHA256SUMS,revision.txt,control.diff} reports
+          npm ci --prefix apps/web --no-fund --no-audit
+          if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
+          { sw_vers; sysctl machdep.cpu.brand_string hw.logicalcpu hw.memsize; system_profiler SPDisplaysDataType; } | tee reports/guest.txt
+      - name: Replay matching low-altitude routes with camera changes on one virtual Mac
+        working-directory: apps/web
+        run: |
+          set -eu
+          out="$GITHUB_WORKSPACE/reports"
+          route="$COURSE"
+          if [ "$COURSE" = port ]; then route='?start=air&at=25.8012,36.3046,500&heading=205&time=12:45&weather=15&stand=C4'; fi
+          status=0
+          replay() {
+            local name=$1 scene=$2
+            shift 2
+            echo "Running $name"
+            node scripts/renderer-motion.mjs --dist "$GITHUB_WORKSPACE/games/$scene" --width 1280 --out "$out/$name" --steps 300 --margin 45 --camera chase --realtime --telemetry "$@" "$route" >"$out/$name.log" 2>&1 || status=1
+            tail -6 "$out/$name.log" | cut -c1-350
+            node --input-type=module - "$out/$name" <<'NODE' || status=1
+          import { globSync, readFileSync } from 'node:fs'
+          import assert from 'node:assert/strict'
+          const paths = globSync('*/frames.json', { cwd: process.argv[2] })
+          assert.equal(paths.length,1)
+          const d = JSON.parse(readFileSync(process.argv[2]+'/'+paths[0]))
+          const { canvas, zoom, errors, events } = d.summary
+          console.log({canvas, errors, events, adapter:d.adapter, cpu:d.host, load:d.baselineCpuPercent, active:d.flightCpuPercent})
+          assert.equal(d.adapter?.software, false)
+          assert.equal(d.adapter?.vendor, 'apple')
+          assert.equal(errors.length,0)
+          assert.equal(canvas.missing,0)
+          assert.ok(canvas.fps>0 && d.frames.at(-1).at===300)
+          assert.ok(zoom.every(s=>s.reachedAt!==null&&!s.skipped))
+          assert.ok(d.submissions.length && d.submissions.every(s=>s.size==='1280x720'))
+          NODE
+          }
+          for arm in single1 pages1 pages2 single2; do
+            replay "$arm" "${arm%?}" --speed 535 --profile contour --zoom ship,distant,close,ship
+          done
+          replay medium pages --speed 160 --profile contour --zoom cockpit,ship,distant,close,cockpit
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: webgpu-${{ matrix.course }}
+          path: reports
+          if-no-files-found: warn
+          retention-days: 3

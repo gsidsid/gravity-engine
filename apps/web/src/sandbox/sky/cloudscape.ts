@@ -1,122 +1,18 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.multiRender'
+import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
+import { gpu } from '../../gpu/device.ts'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
-import type { Effect } from '@babylonjs/core/Materials/effect'
+import { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
+import { drawSkyPass } from './target.ts'
 import { region, cloudBlock, cloudGrid, cloudTurns } from './handoff.ts'
 
-// Noise that repeats without a seam, drawn once by the graphics processor.
-const noise = `
-precision highp float;precision highp int;
-varying vec2 vUV;
-uniform float slice,kind;
-uvec3 mixed(uvec3 v){
-  v=v*1664525u+1013904223u;
-  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;
-  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;
-}
-vec3 chance(vec3 c,float n){return vec3(mixed(uvec3(mod(c,n))+uvec3(uint(n)*7u,3u,11u))>>8u)/16777216.;}
-// One at the middle of a cell, zero half way to the next.
-float cells(vec3 p,float n){
-  p*=n;vec3 c=floor(p),f=p-c;float near=9.;
-  for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec3 o=vec3(x,y,z),d=o+chance(c+o,n)-f;near=min(near,dot(d,d));
-  }
-  return 1.-min(1.,sqrt(near));
-}
-float slope(vec3 c,vec3 f,vec3 o,float n){return dot(chance(c+o,n)*2.-1.,f-o);}
-float waves(vec3 p,float n){
-  p*=n;vec3 c=floor(p),f=p-c,u=f*f*f*(f*(f*6.-15.)+10.);vec2 k=vec2(0.,1.);
-  return mix(mix(mix(slope(c,f,k.xxx,n),slope(c,f,k.yxx,n),u.x),mix(slope(c,f,k.xyx,n),slope(c,f,k.yyx,n),u.x),u.y),
-             mix(mix(slope(c,f,k.xxy,n),slope(c,f,k.yxy,n),u.x),mix(slope(c,f,k.xyy,n),slope(c,f,k.yyy,n),u.x),u.y),u.z);
-}
-float puffs(vec3 p,float n){return .6*cells(p,n)+.27*cells(p+.31,n*2.)+.13*cells(p+.67,n*4.);}
-float swirl(vec3 p,float n){
-  float s=0.,a=.55;
-  for(int i=0;i<4;i++){s+=a*waves(p+.17*float(i),n);n*=2.;a*=.5;}
-  return clamp(.5+.72*s,0.,1.);
-}
-void main(){
-  vec3 p=vec3(vUV,slice);
-  if(kind<.5){
-    // Rounded heads on a turbulent body, then two finer sets of heads.
-    float body=swirl(p,4.),head=puffs(p,4.);
-    gl_FragColor=vec4(clamp(.62*head+.62*body-.02,0.,1.),puffs(p+.2,9.),puffs(p+.4,20.),swirl(p+.6,8.));
-  }else if(kind<1.5){
-    gl_FragColor=vec4(puffs(p,5.),swirl(p,6.),puffs(p+.5,12.),1.);
-  }else{
-    p.z=.37;
-    // Where clouds stand: clusters, wide clearings, tall ones, single heads.
-    vec3 bend=vec3(swirl(p+.1,5.),swirl(p+.7,5.),0.)*.09;
-    gl_FragColor=vec4(puffs(p+bend,9.),swirl(p,3.),cells(p+bend+.21,6.),puffs(p+bend*.4+.5,23.));
-  }
-}`
-
-/** The three textures that every cloud is made of. */
-export type Cloudscape = { base: BaseTexture; fine: BaseTexture; map: BaseTexture; ready: boolean }
-
-export function createCloudscape(scene: Scene): Cloudscape {
-  const engine = scene.getEngine()
-  const quad = new EffectRenderer(engine)
-  const wrapper = new EffectWrapper({
-    engine,
-    name: 'cloud noise',
-    fragmentShader: noise,
-    uniformNames: ['slice', 'kind'],
-    samplerNames: [],
-    useShaderStore: false,
-  })
-  const target = (size: number, depth: number) =>
-    engine.createRenderTargetTexture(depth ? { width: size, height: size, depth } : size, {
-      generateDepthBuffer: false,
-      // Rebinding a layer resolves the previous one. Allocate the pyramid
-      // now, but build it only after every slice of the volume is drawn.
-      createMipMaps: true,
-      generateMipMaps: false,
-      type: Constants.TEXTURETYPE_UNSIGNED_BYTE,
-      format: Constants.TEXTUREFORMAT_RGBA,
-      samplingMode: Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
-      label: 'clouds',
-    })
-  const targets: [RenderTargetWrapper, number][] = [
-    [target(128, 128), 128],
-    [target(64, 64), 64],
-    [target(512, 0), 0],
-  ]
-  const [base, fine, map] = targets.map(([t]) => {
-    const texture = new BaseTexture(scene, t.texture)
-    texture.wrapU = texture.wrapV = texture.wrapR = Constants.TEXTURE_WRAP_ADDRESSMODE
-    return texture
-  })
-  const made: Cloudscape = { base, fine, map, ready: false }
-  wrapper.effect.executeWhenCompiled(() => {
-    targets.forEach(([t, depth], kind) => {
-      for (let i = 0; i < Math.max(1, depth); i++) {
-        engine.bindFramebuffer(t, 0, undefined, undefined, true, 0, i)
-        quad.setViewport()
-        quad.applyEffectWrapper(wrapper)
-        wrapper.effect.setFloat('slice', depth ? (i + 0.5) / depth : 0)
-        wrapper.effect.setFloat('kind', kind)
-        quad.draw()
-      }
-      t.texture!.generateMipMaps = true
-      engine.unBindFramebuffer(t)
-    })
-    quad.restoreStates()
-    quad.dispose()
-    wrapper.dispose()
-    scene.resetCachedMaterial()
-    made.ready = true
-  })
-  return made
-}
+export { createCloudscape, type Cloudscape } from './noise.ts'
 
 export const cloudUniforms = [
   'cloudBody',
@@ -887,12 +783,12 @@ void reconstruct(){
   light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
   if(known<.5)return;
-  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
   float body=1.-light.a-veiled*beside.g,closer=0.;
   vec4 low=light,high=light,soft=vec4(0.);
-  float all=0.;
+  float totalWeight=0.;
   ivec2 middle=ivec2(floor(at*vec2(size)));
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
     ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
@@ -900,7 +796,7 @@ void reconstruct(){
     low=min(low,v);high=max(high,v);
     vec2 off=vec2(q)+.5-at*vec2(size);
     float k=exp(-.9*dot(off,off));
-    soft+=k*v;all+=k;
+    soft+=k*v;totalWeight+=k;
     // No distance fetch for a clear corner. Ice cannot raise the body share.
     if(v.a<.98){
       vec3 n=texelFetch(newBeside,q,0).rgb;
@@ -918,7 +814,7 @@ void reconstruct(){
   vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
   float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
   // The mean of the points around them hides the pattern in which rays are taken.
-  soft/=all;
+  soft/=totalWeight;
   rush=smoothstep(7.,28.,rush)*step(.002,body);
   light=mix(light,soft,rush);
   vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
@@ -976,7 +872,7 @@ void main(){
   // the lens may span exposures. A camera cut still clears immediately.
   float path=length(went);
   if(known<1.||path<=.006||path>=.33||beside.g>.001)return;
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
   if(prior.w<=0.)return;
@@ -1024,7 +920,8 @@ export function createCloudPicture(
   { name = 'cloud picture', keep = keepShader, block = cloudBlock } = {},
 ) {
   const turns = cloudTurns(block)
-  const engine = scene.getEngine()
+  const engine = gpu(scene.getEngine())
+  const attachments = engine.buildTextureLayout([true, true])
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
@@ -1034,13 +931,19 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
+  // The local and orbital clouds reconstruct with identical shaders. A
+  // named effect lets Babylon share their compilation per device while
+  // each wrapper keeps its own draw context and texture bindings.
+  const shared = keep === keepShader
+  const history = 'gravityCloudHistory'
+  if (shared) Effect.RegisterShader(history, keepShader)
   const keeper = new EffectWrapper({
     engine,
     name: `${name}, kept`,
-    fragmentShader: keep,
+    fragmentShader: shared ? history : keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
-    useShaderStore: false,
+    useShaderStore: shared,
   })
   let part: RenderTargetWrapper | undefined,
     whole: RenderTargetWrapper[] = [],
@@ -1057,7 +960,8 @@ export function createCloudPicture(
     fromScreen = new Matrix(),
     before = new Matrix(),
     aside = new Matrix(),
-    turned = new Float32Array(9)
+    turned = new Float32Array(9),
+    went = [0, 0, 0]
   const target = (width: number, height: number) =>
     engine.createMultipleRenderTarget(
       { width, height },
@@ -1072,7 +976,16 @@ export function createCloudPicture(
       },
       false,
     )
-  const release = () => [part, ...whole].forEach((t) => t?.dispose())
+  function release() {
+    // The render targets own their attachments. Detach the two sampled
+    // aliases before resizing or releasing the history pair.
+    texture._texture = away._texture = null
+    part?.dispose()
+    for (const t of whole) t.dispose()
+    part = undefined
+    whole = []
+    seen = undefined
+  }
   const axis = (place: CloudPlace, i: number, k: number) => place.axes?.[i][k] ?? (i === k ? 1 : 0)
   return {
     texture,
@@ -1085,7 +998,6 @@ export function createCloudPicture(
         release()
         part = target(w, h)
         whole = [0, 1].map(() => target(block * w, block * h))
-        seen = undefined
       }
       const frame = scene.getFrameId()
       const old = seen?.camera === camera && frame - seen.frame <= 2 ? seen.place : undefined
@@ -1113,54 +1025,56 @@ export function createCloudPicture(
           m[i + 3],
         )
       aside.invertToRef(fromScreen)
-      const [last, next] = drawn++ & 1 ? whole : [whole[1], whole[0]]
-      const bound = engine._currentRenderTarget
-      const gl = (engine as Engine)._gl as WebGL2RenderingContext
+      const sample = part, last = whole[1 - (drawn & 1)], next = whole[drawn & 1]
       const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
         engine.bindFramebuffer(to)
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+        engine.bindAttachments(attachments)
         quad.setViewport()
         quad.applyEffectWrapper(by)
         return by.effect
       }
-      quad.saveStates()
-      let effect = into(part, wrapper)
-      set(effect)
-      effect.setMatrix('fromScreen', fromScreen)
-      quad.draw()
-      effect = into(next, keeper)
-      toScreen.invertToRef(fromScreen)
-      effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
-      const went = [0, 0, 0]
-      if (old)
-        for (let i = 0; i < 3; i++) {
-          for (let j = 0; j < 3; j++)
-            turned[3 * j + i] = [0, 1, 2].reduce((sum, k) => sum + axis(old, k, i) * axis(place, k, j), 0)
-          for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
-        }
-      effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
-      // The first weather chart changes every pixel at once. Keep half
-      // the previous colour at every phase while it arrives, or adjacent
-      // rows carry different amounts of cloud for up to nine frames.
-      const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
-      effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
-      effect._bindTexture('newLight', part.textures![0])
-      effect._bindTexture('newBeside', part.textures![1])
-      effect._bindTexture('oldLight', last.textures![0])
-      effect._bindTexture('oldBeside', last.textures![1])
-      quad.draw()
-      quad.restoreStates()
+      // Publish the new history slot only after both stages have drawn.
+      seen = undefined
+      drawSkyPass(engine, scene, camera, quad, () => {
+        let effect = into(sample, wrapper)
+        set(effect)
+        effect.setMatrix('fromScreen', fromScreen)
+        quad.draw()
+        effect = into(next, keeper)
+        toScreen.invertToRef(fromScreen)
+        effect.setMatrix('fromScreen', fromScreen).setMatrix('before', before)
+        went.fill(0)
+        if (old)
+          for (let i = 0; i < 3; i++) {
+            for (let j = 0; j < 3; j++) {
+              let dot = 0
+              for (let k = 0; k < 3; k++) dot += axis(old, k, i) * axis(place, k, j)
+              turned[3 * j + i] = dot
+            }
+            for (let k = 0; k < 3; k++) went[i] += axis(old, k, i) * (place.lens[k] - old.lens[k])
+          }
+        effect.setMatrix3x3('turned', turned).setFloat3('went', went[0], went[1], went[2])
+        // The first weather chart changes every pixel at once. Keep half
+        // the previous colour at every phase while it arrives, or adjacent
+        // rows carry different amounts of cloud for up to nine frames.
+        const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
+        effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
+        effect._bindTexture('newLight', sample.textures![0])
+        effect._bindTexture('newBeside', sample.textures![1])
+        effect._bindTexture('oldLight', last.textures![0])
+        effect._bindTexture('oldBeside', last.textures![1])
+        quad.draw()
+      })
+      drawn++
       texture._texture = next.textures![0]
       away._texture = next.textures![1]
       seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens], clear: place.clear } }
-      if (bound) engine.bindFramebuffer(bound)
-      else engine.restoreDefaultFramebuffer()
-      engine.setViewport(camera.viewport)
-      scene.resetCachedMaterial()
       return true
     },
     dispose() {
       release()
+      texture.dispose()
+      away.dispose()
       wrapper.dispose()
       keeper.dispose()
       quad.dispose()

@@ -34,7 +34,7 @@ import { wallsOf } from '../light/facades'
 import { grain, reach, fading } from '../view/detail'
 import { forms } from '../view/forms'
 import { stampCoverage, coverage } from './coverage'
-import { distant } from './distant'
+import { distant, wallStreams } from './distant'
 
 type Position = [east: number, altitude: number, south: number]
 /** Installed fan throat in the land chart, before camera rebasing.
@@ -180,9 +180,7 @@ function* assemble(
     material,
   )
   if (pipelineOf(root.getScene())) {
-    const walls = wallsOf(shell, radius / 10)
-    mesh.setVerticesData('wallSpan', walls.span, false, 3)
-    mesh.setVerticesData('wallAt', walls.at, false, 2)
+    wallStreams(mesh, wallsOf(shell, radius / 10))
   }
   if (treatment?.edges || family === 'yards') markReturns(mesh)
   mesh.isPickable = false
@@ -484,7 +482,6 @@ export function* buildDistricts(
         // the fallback plate as well causes severe flicker from the cockpit.
         if (
           guide &&
-          scene.getEngine().version > 1 &&
           batch.family === 'equipment' &&
           parts[batch.alt] === fittings.pad
         ) {

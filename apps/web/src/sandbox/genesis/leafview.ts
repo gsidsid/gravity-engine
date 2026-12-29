@@ -1,8 +1,7 @@
 import { before, splice, spliced } from '../light/splice.ts'
-import { box, corners, needleOf, piece, wide } from './leafage.ts'
-import { natives, organs } from './natives.ts'
-import { finer, skinned, type Source } from './spray.ts'
-import { brush, cell, cells, close, far, field, finer as detail, layers, side, views } from './sprigs.ts'
+import { box, corners, piece, wide } from './leafage.ts'
+import { finer, skinned, twigTraits, type Source } from './spray.ts'
+import { brush, cell, cells, close, far, finer as detail, layers, side, views } from './sprigs.ts'
 
 // Draws the lists of `leafage.ts` with the shader of the grown trees: the same
 // wind, ground, colour and snow. A leaf is a bent plate of its own that points
@@ -11,21 +10,6 @@ import { brush, cell, cells, close, far, field, finer as detail, layers, side, v
 // a stem, seen from where the eye is and not as a flat picture of one.
 // Groups of leaves, and needles further off than arm's length, come from the
 // sheets of `sprigs.ts`.
-
-const row = (v: number[]) => `vec4(${v.map((x) => x.toFixed(4)).join(',')})`
-/** Needles: length in metres, lean from the stem, needles along a length of
- * one, width per length. */
-const needles = `const vec4 kindNeedle[${natives.length}]=vec4[${natives.length}](${natives
-  .map(({ leaf, genome: g }) =>
-    row(
-      leaf === organs.needles
-        ? [needleOf(g), g.lean + 0.2, g.tuft > 8 ? 9 : 7.5, g.tuft > 8 ? 0.02 : 0.042]
-        : [0, 0, 0, 0],
-    ),
-  )
-  .join(',')});\n`
-/** Leaves like an open hand: how far the lobes part, or 0. */
-const hands = `const float kindHand[${natives.length}]=float[${natives.length}](${natives.map(({ genome: g }) => (g.palm > 0.5 ? Math.max(0.05, g.cut) : 0).toFixed(3)).join(',')});\n`
 
 const table = String.raw`
 uniform highp usampler2D leafage;
@@ -38,7 +22,7 @@ vec4 leafLight=vec4(1.,0.,0.,0.);
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
 vec3 unfold(vec2 e){vec3 v=vec3(e,1.-abs(e.x)-abs(e.y));float t=max(0.,-v.z);v.xy+=vec2(v.x>=0.?-t:t,v.y>=0.?-t:t);return normalize(v);}
 void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
-  int i=gl_VertexID>>2,c=gl_VertexID&3,rank=int(sheaf.y)*${piece}+i,block=corners*${piece};
+  int i=gl_VertexIndex>>2,c=gl_VertexIndex&3,rank=int(sheaf.y)*${piece}+i,block=corners*${piece};
   position=vec3(0.);treeNormal=vec3(0.,1.,0.);trait=vec4(0.);own=vec4(0.);
   leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);leafOwn=vec3(0.);
   float held=min(sheaf.w,float(room)),near_=sheaf.z/d,keep=min(held,sheaf.w*near_*near_);
@@ -58,7 +42,7 @@ void leafAt(int room,int corners,float height,vec3 toEye,float d,int kind){
   int what=int((w.w>>14u)&3u);
   float key=float(w.w&16383u),side=c==1||c==2?1.:-1.,t=c>1?1.:0.;
   own.x=key/65535.;
-  leafOwn=vec3(key,larger,kindHand[kind]);
+  leafOwn=vec3(key,larger,kindTraits[kind].z);
   if(what==1){
     // A twig: a strip that faces the eye, round by its normals.
     float r=exp2(turned*10.-15.);
@@ -140,7 +124,6 @@ export const flecked: [string, string] = [
   ' gSun=illumination.r*bough.x;',
   ' gSun=illumination.r*mix(bough.x,smoothstep(leafFleck.x-.2,leafFleck.x+.2,1.2*bough.x-.08),leafFleck.y);',
 ]
-export const fields = `const vec2 kindField[${natives.length}]=vec2[${natives.length}](${field.map(([a, b]) => `vec2(${a}.,${b}.)`).join(',')});\n`
 export const bunches = String.raw`
 /** Several leaves or shoots around a point: a part of the field of its kind
  * from sprigs.ts, at a place and a turn of its own. leafForm: 3, radius of
@@ -349,6 +332,12 @@ export const leaves = (room: number) =>
         ['attribute vec3 position,treeNormal;', ''],
         ['attribute vec4 trait;', ''],
         ['attribute vec4 own;', ''],
+        // The leaf fragment supplies its own organKind. Leaving the output on
+        // the vertex side makes Babylon synthesize a conflicting fragment input.
+        ['flat varying vec4 organCut,organRind;flat varying vec3 organMiddle,organSpine;', 'flat varying vec4 organCut;'],
+        ['flat varying float organKind;', ''],
+        ['organKind=organShow(code);', 'float organKind=organShow(code);'],
+        [twigTraits, ''],
         [finer, 'vec2 finer=vec2(0.);'],
         ['int slot=int(own.y*65535.+.5);', 'int slot=int(sheaf.x+.5);'],
         [
@@ -359,7 +348,7 @@ export const leaves = (room: number) =>
   leafAt(${room},${corners(room)},origin.w,away_>1e-5?stood/away_:vec3(0.,0.,1.),max(1.,away_),kind_);
   organ=own;`,
         ],
-        ['void main(){', needles + hands + fields + table + 'flat varying vec4 leafNeedle;void main(){'],
+        ['void main(){', table + 'flat varying vec4 leafNeedle;void main(){'],
         // Light through the crown, as its own leaves let it.
         before('bulge=normalize(', lighted),
         ['*(genes&&habit.w<.5?1.05:1.604)*(.72+.42*h);', '*1.604;'],

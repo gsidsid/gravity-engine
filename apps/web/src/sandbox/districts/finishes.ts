@@ -88,7 +88,7 @@ export const ground = `
     glow+=(vec3(.41,.648,.92)*tram+vec3(.884,.603,.31)*loops)*frontage;
     glow+=remote*vec3(.83,.55,.29)*receiving*band(dock.x,.021)*band(dock.y,.016);
   }
-#if defined(STREETS) && defined(WEBGL2)
+#if defined(STREETS)
   // A gate, only where a surveyed road meets a retaining wall.
   if(remote<.5){
     vec4 road=roadAt(plot);

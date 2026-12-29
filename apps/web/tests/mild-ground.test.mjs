@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerHooks } from 'node:module'
 import { Process } from '@babylonjs/core/Engines/Processors/shaderProcessor.js'
-import { WebGL2ShaderProcessor } from '@babylonjs/core/Engines/WebGL/webGL2ShaderProcessors.js'
+import { WebGPUShaderProcessingContext } from '@babylonjs/core/Engines/WebGPU/webgpuShaderProcessingContext.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import { MaterialProcessor } from '../src/gpu/materials.ts'
 import { climateDefines, permits } from '../src/sandbox/land/climate.ts'
 
 const loader = registerHooks({
@@ -23,10 +25,15 @@ function material(climate, shore = true) {
   const defines = ['#define GLOBE', '#define TILED', ...climateDefines(climate)]
   if (shore) defines.push('#define SHORE 12.0')
   let fragment
-  Process(source.fragmentSource, {
-    defines, isFragment: true, shouldUseHighPrecisionShader: true,
-    processor: new WebGL2ShaderProcessor(), version: '300', platformName: 'WEBGL2',
-  }, text => { fragment = text })
+  const processor = new MaterialProcessor()
+  const processingContext = new WebGPUShaderProcessingContext(ShaderLanguage.GLSL)
+  processor.initializeShaders(processingContext)
+  const options = {
+    defines, shouldUseHighPrecisionShader: true,
+    processor, processingContext, version: '450', platformName: 'WEBGPU', isNDCHalfZRange: true,
+  }
+  Process(source.vertexSource, { ...options, isFragment: false }, () => {})
+  Process(source.fragmentSource, { ...options, isFragment: true }, text => { fragment = text })
   return fragment
 }
 

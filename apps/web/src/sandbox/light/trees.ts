@@ -239,11 +239,11 @@ export function portraits(scene: Scene, shoots: BaseTexture): Portraits {
   target.renderList = []
   target.ignoreCameraViewport = true
   const views = tilts.length * sides
-  const vertexSource = `#version 300 es
+  const vertexSource = `
 precision highp float;
-in vec3 position,treeNormal;in vec4 trait;
+attribute vec3 position,treeNormal;attribute vec4 trait;
 uniform float species;
-out vec3 facing;out vec4 part;out vec3 tile;
+varying vec3 facing;varying vec4 part;varying vec3 tile;
 void main(){
   int k=gl_InstanceID;
   float az=6.2831853*float(k%${sides})/${sides}.,el=k/${sides}==0?${tilts[0].toFixed(3)}:k/${sides}==1?${tilts[1].toFixed(3)}:${tilts[2].toFixed(3)};
@@ -252,14 +252,15 @@ void main(){
   tile=vec3(dot(c,right)/${half[0]},dot(c,up)/${half[1]},dot(c,d));
   int index=int(species)*${views}+k;
   vec2 cell=vec2(index%${across},index/${across});
-  gl_Position=vec4((cell+.5+.5*tile.xy)/vec2(${across}.,${down}.)*2.-1.,-tile.z,1.);
+  // The side nearest the portrait camera is at the low end of WebGPU's [0,1] clip depth.
+  gl_Position=vec4((cell+.5+.5*tile.xy)/vec2(${across}.,${down}.)*2.-1.,.5-.5*tile.z,1.);
   vec3 bulge=normalize(vec3(position.x,species<2.5?.16*length(position.xz)+.02:.9*(position.y-.6),position.z)+vec3(0.,.001,0.));
   facing=trait.x>.5?normalize(bulge+.6*treeNormal*sign(dot(treeNormal,bulge)+.001)):treeNormal;
   part=trait;
 }`
-  const fragmentSource = `#version 300 es
+  const fragmentSource = `
 precision highp float;
-in vec3 facing;in vec4 part;in vec3 tile;
+varying vec3 facing;varying vec4 part;varying vec3 tile;
 uniform float species;uniform sampler2D shoots;
 layout(location=0) out vec4 tone;layout(location=1) out vec4 shape;
 void main(){

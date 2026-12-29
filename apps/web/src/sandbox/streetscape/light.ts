@@ -100,7 +100,7 @@ export const fragment =
   surface +
   finish +
   `
-#if defined(PROBE) && defined(WEBGL2)
+#if defined(PROBE)
 uniform samplerCube probe;
 uniform float probeMip;
 #endif
@@ -177,7 +177,7 @@ void main(){
   float spec=rough*rough;
   float ggx=spec*spec/max(.00001,3.14159*pow(1.+nh*nh*(spec*spec-1.),2.));
   vec3 env=returnLight(r,rough,day);
-#if defined(PROBE) && defined(WEBGL2)
+#if defined(PROBE)
   if(rough<.61){
     vec3 ray=reflect(-V,N)*vec3(1.,-1.,-1.);
     vec3 colour=textureLod(probe,ray,probeMip*(.018+.71*rough*rough)).rgb;
@@ -281,11 +281,7 @@ void main(){
   float edge=max(abs(uv.x-.5),abs(uv.y-.5));
   float footprint=1.-smoothstep(.391,.611,edge);
   float fresnel=.041+.61*pow(max(0.,1.-v.y),5.);
-#ifdef WEBGL2
   vec3 tint=textureLod(art,uv,5.66+abrasion).rgb;
-#else
-  vec3 tint=texture2D(art,uv).rgb;
-#endif
   light+=tint*footprint*(fresnel+.032);
   float cover=1.-smoothstep(1.813,2.29,q.x);
   cover*=smoothstep(-3.328,-2.971,at.z)*(1.-smoothstep(.213,.727,at.z));

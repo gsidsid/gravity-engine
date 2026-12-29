@@ -1,4 +1,4 @@
-import { Engine } from '@babylonjs/core/Engines/engine'
+import { startGPU } from '../../src/gpu/device.ts'
 import { Scene } from '@babylonjs/core/scene'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera'
 import '@babylonjs/core/Culling/ray'
@@ -18,7 +18,7 @@ export async function nativeOrigin() {
   const c = document.createElement('canvas')
   c.width = fixture.canvas[0]
   c.height = fixture.canvas[1]
-  const engine = new Engine(c, true, { useLargeWorldRendering: true })
+  const engine = await startGPU(c, { largeWorld: true })
   try {
     const scene = new Scene(engine)
     scene.useRightHandedSystem = true
@@ -50,7 +50,9 @@ export async function nativeOrigin() {
       const point = target.add(new Vector3(i * 29.75, -i * 11.625, -i * 17.5))
       model.root.position.copyFrom(point)
       camera.setTarget(point.clone(), false, true, true)
+      engine.beginFrame()
       scene.render()
+      engine.endFrame()
       const p = Vector3.Project(
         point,
         Matrix.IdentityReadOnly,

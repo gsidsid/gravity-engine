@@ -1,5 +1,5 @@
 import { film } from '../aloft/shader'
-import { camera, opening, response, sampling } from './glsl'
+import { camera, cameraMath, opening, response, sampling } from './glsl'
 import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -15,9 +15,16 @@ import { cloudGround } from '../sky/shade'
 import { iceLight } from '../sky/approach'
 import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
-const head = `
+const arithmetic = `
 precision highp float;
 precision highp int;
+// A non-finite half-float tap can poison every subsequent history frame.
+// Test exponent bits before arithmetic, including on devices using fast math.
+bool broken(float v){return (floatBitsToUint(v)&0x7f800000u)==0x7f800000u;}
+bool broken(vec3 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec3(0x7f800000u)));}
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
+`
+const head = arithmetic + `
 in vec2 vUV;
 `
 export const buffers = String.raw`
@@ -36,10 +43,10 @@ float surfaceDepth(float z,float mark){return mark<0.?-16.*mark:metres(z);}
 `
 
 /** One stochastic path for a quarter of the pixels: sun, bounce, reflection. */
-const reproject = String.raw`
-uniform mat4 siteBefore,shipBefore;
+const before = String.raw`
 vec4 before(vec3 p,bool ship){return (ship?shipBefore:siteBefore)*vec4(p,1.);}
 `
+const reproject = 'uniform mat4 siteBefore,shipBefore;\n' + before
 
 // Current corner in full pixels, previous projection shift in guide pixels.
 const pathPixel = String.raw`
@@ -74,7 +81,7 @@ const float skyGain=2.9;
 vec3 skyward(vec3 d,float level){
   if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
   vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
-  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
+  if(broken(seen))return vec3(.13,.16,.2)*shown;
   // Undo the film for the brightest channel only. One curve for each would
   // turn clouds that are nearly white into yellow and green ones.
   float m=max(seen.r,max(seen.g,seen.b));
@@ -109,7 +116,6 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
 }
 #define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
-bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -302,7 +308,7 @@ void main(){
       if(gap>.03*c.w+.05||dot(octDecode(old.xy),N)<.86)continue;
       float a=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.001;
       vec4 prevB=texelFetch(bouncePast,t,0),prevM=texelFetch(mirrorPast,t,0);
-      if(any(isnan(prevB))||any(isinf(prevB))||any(isnan(prevM))||any(isinf(prevM)))continue;
+      if(broken(prevB)||broken(prevM))continue;
       sumB+=a*prevB;
       sumM+=a*prevM;
       sumS+=a*old.w;w+=a;
@@ -331,7 +337,7 @@ export const smoothShader =
   `layout(location=0) out vec4 bounce;
 layout(location=1) out vec4 mirror;` +
   camera +
-  String.raw`
+  `
 uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
 uniform vec2 full,pathCorner;
 uniform float stride,level;
@@ -816,14 +822,12 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
   {
     const int x=${i % 3 - 1},y=${Math.floor(i / 3) - 1};
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
-    vec4 there=texelFetch(lit,t,0);
-    float z=texelFetch(depthMap,t,0).r;
-    // Issue the independent reads together. An ordered comparison to the
-    // RGBA16F limit rejects both NaN and infinity before either gets a vote.
-    if(all(lessThanEqual(abs(there),vec4(65504.)))){
+    float z;
+    vec4 there=lightAt(t,z);
+    if(z>=0.){
       float tap=wx[x+1]*wy[y+1];
       samples+=tap;
-      vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
+      vec3 c=there.rgb;
       blown=max(blown,1.-there.a);
       float k=bx[x+1]*by[y+1];
       sum+=c*k;w+=k;close=max(close,k);
@@ -834,26 +838,20 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
     }
   }`).join('')
 
-/** Temporal supersampling from the render size to the canvas size. */
-export const resolveShader =
-  head +
-  `layout(location=0) out vec4 outColor;` +
-  camera +
-  surfaceDepth +
-  reproject +
-  String.raw`
-uniform sampler2D lit,surfaceMeta;
-uniform highp sampler2D depthMap,past,emission;
-uniform vec2 full,target,jitter;
-uniform float age,moving,shipDepth,gale,bodies,cloudy;
-uniform sampler2D cloudLight,cloudAway;
-uniform mat4 cloudView;
-uniform vec4 planet;
-uniform mat4 bodyBefore[${bodyLimit}];
+/** Temporal supersampling from the render size to the canvas size. Both
+ * implementations retain the same rejection, reprojection and colour math. */
+const reconstruction = String.raw`
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
+vec4 readLight(ivec2 p,out float depth){
+  vec4 c=texelFetch(lit,p,0);
+  // A non-finite sample cannot contribute to the colour or the depth bounds.
+  depth=texelFetch(depthMap,p,0).r;
+  if(broken(c)){depth=-1.;return vec4(0.);}
+  return vec4(toY(calm(clamp(c.rgb,vec3(0.),vec3(64.)))),c.a);
+}
 ${cloudFace}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
@@ -916,17 +914,26 @@ vec3 pastAt(vec2 uv,vec4 prior){
   s+=right.rgb*w3.x*w12.y;k+=w3.x*w12.y;
   s+=high.rgb*w12.x*w3.y;k+=w12.x*w3.y;
   return max(s/k,vec3(0.));
+}`
+const resolvePixel = String.raw`
+// At 720p -> 1080p every third output centre lies exactly on a source
+// boundary. Interpolated UV rounding can select either side of a silhouette.
+// Use the integer quotient for the footprint and its remainder for weights.
+ivec2 footprint(ivec2 id){
+  if(all(equal(full,target)))return id;
+  return ((2*id+1)*ivec2(full))/(2*ivec2(target));
 }
-void main(){
-  vec2 at=vUV*full;                 // unjittered position in render pixels
-  ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
+void resolvePixel(ivec2 id,out vec4 outColor){
+  vec2 outputUV=(vec2(id)+.5)/target;
+  ivec2 centre=footprint(id),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
   float w=0.,nearest=1.,farthest=0.,close=0.,blown=0.,samples=0.;
   // One box statistic per source pixel let a lone blade validate stale
   // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
   // both moments continuous as the output crosses a texel boundary.
   // The same nine colours still reconstruct the current frame below.
-  vec2 f=fract(at),left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
+  vec2 f=vec2((2*id+1)*ivec2(full)-2*centre*ivec2(target))/(2.*target);
+  vec2 left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
   vec3 wx=vec3(left.x,mid.x,right.x),wy=vec3(left.y,mid.y,right.y);
   // The spatial Gaussian separates into two axes. Accumulate its square
   // as a narrower second estimate without fetching another neighbourhood.
@@ -974,12 +981,12 @@ void main(){
   if(age<.5)return;
   vec4 c=distant?siteBefore*vec4(mat3(observer)*viewRay(centreUV),0.):
           body>=0&&body<int(bodies)&&!ship&&!sky?bodyBefore[body]*vec4(P,1.):before(P,ship);
-  if(!(c.w>0.)||any(isnan(c))||any(isinf(c)))return;
+  if(!(c.w>0.)||broken(c))return;
   vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
-  vec2 uv=vUV+shift;
+  vec2 uv=outputUV+shift;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
   vec4 prior=texelFetch(past,ivec2(uv*target),0);
-  if(isnan(prior.a)||isinf(prior.a)||sign(prior.a)!=sign(tag))return;
+  if(broken(prior.a)||sign(prior.a)!=sign(tag))return;
   // Reject newly visible surfaces before reading the colour footprint.
   float error=sky?0.:abs(abs(prior.a)-min(c.w,65000.))/(.025+.018*c.w);
   // The nearest of nine depths jumps between blades even for a fixed
@@ -1010,7 +1017,7 @@ void main(){
   // Within a thousandth of a display pixel the nearest tap already is
   // the reprojected sample. This also avoids five filtered history reads.
   vec3 old=(speed<.001||foliage>0.&&speed<.01)?prior.rgb:pastAt(uv,prior);
-  if(any(isnan(old))||any(isinf(old)))return;
+  if(broken(old))return;
   vec3 history=toY(calm(min(old,vec3(64.))));
   float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
   // Leaves and blades sway without telling how far, so in wind they keep only
@@ -1054,11 +1061,98 @@ void main(){
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
+// String.raw fragments interpolated below are shared with compute. Keep
+// assembling the reference entry point a removable, side-effect-free call.
+export const resolveShader = /* @__PURE__ */ resolveFragment()
+function resolveFragment() {
+  return head + camera + surfaceDepth + reproject + `
+layout(location=0) out vec4 resolved;
+uniform sampler2D lit,surfaceMeta;
+uniform highp sampler2D depthMap,past,emission;
+uniform vec2 full,target,jitter;
+uniform float age,moving,shipDepth,gale,bodies,cloudy;
+uniform sampler2D cloudLight,cloudAway;
+uniform mat4 cloudView;
+uniform vec4 planet;
+uniform mat4 bodyBefore[${bodyLimit}];
+${reconstruction}
+vec4 lightAt(ivec2 p,out float z){return readLight(p,z);}
+${resolvePixel}
+void main(){resolvePixel(ivec2(gl_FragCoord.xy),resolved);}`
+}
+
+// One workgroup resolves 16 × 8 display pixels. A one-texel halo and the
+// extra column/row for an odd canvas rounded to even inside the renderer
+// bound the source footprint at 19 × 11. Smaller render scales share more.
+export function resolveCompute() {
+  return `#version 450
+${arithmetic}
+layout(local_size_x=16,local_size_y=8) in;
+layout(std140,set=0,binding=0) uniform Camera {
+  mat4 observer,siteBefore,shipBefore,cloudView;
+  vec4 lens,planet;
+  vec2 clip,full,target,jitter;
+  float age,moving,shipDepth,gale;
+  float bodies,cloudy;
+  mat4 bodyBefore[${bodyLimit}];
+};
+layout(set=0,binding=1) uniform sampler nearestSampler;
+layout(set=0,binding=2) uniform sampler linearSampler;
+layout(set=0,binding=3) uniform texture2D litMap;
+layout(set=0,binding=4) uniform texture2D depthTexture;
+layout(set=0,binding=5) uniform texture2D metaMap;
+layout(set=0,binding=6) uniform texture2D pastMap;
+layout(set=0,binding=7) uniform texture2D cloudSignal;
+layout(set=0,binding=8) uniform texture2D cloudRange;
+layout(set=0,binding=9,rgba16f) writeonly uniform image2D outputImage;
+layout(set=0,binding=10) uniform texture2D emissionMap;
+#define emission sampler2D(emissionMap,nearestSampler)
+#define lit sampler2D(litMap,nearestSampler)
+#define depthMap sampler2D(depthTexture,nearestSampler)
+#define surfaceMeta sampler2D(metaMap,nearestSampler)
+#define past sampler2D(pastMap,linearSampler)
+#define cloudLight sampler2D(cloudSignal,linearSampler)
+#define cloudAway sampler2D(cloudRange,linearSampler)
+${cameraMath}
+${surfaceDepth}
+${before}
+${reconstruction}
+shared vec4 colour[209];
+shared float depthTile[209];
+ivec2 base;
+vec4 lightAt(ivec2 p,out float z){
+  int i=(p.y-base.y)*19+p.x-base.x;
+  z=depthTile[i];
+  return colour[i];
+}
+${resolvePixel}
+void main(){
+  const ivec2 tile=ivec2(16,8);
+  ivec2 start=ivec2(gl_WorkGroupID.xy)*tile,stop=min(start+tile,ivec2(target));
+  base=max(footprint(start)-1,ivec2(0));
+  ivec2 end=min(footprint(stop-1)+2,ivec2(full));
+  ivec2 span=end-base;
+  for(int i=int(gl_LocalInvocationIndex);i<span.x*span.y;i+=128){
+    ivec2 local=ivec2(i%span.x,i/span.x);
+    int index=local.y*19+local.x;
+    float z;
+    colour[index]=readLight(base+local,z);
+    depthTile[index]=z;
+  }
+  barrier();
+  ivec2 id=ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(id,ivec2(target))))return;
+  vec4 result;
+  resolvePixel(id,result);
+  imageStore(outputImage,id,result);
+}`
+}
+
 export const shrinkShader =
   head +
   `layout(location=0) out vec4 outColor;` +
   response +
-  String.raw`
+  `
 uniform sampler2D source,lamps;
 uniform vec2 pitch;
 uniform float first;
@@ -1071,7 +1165,7 @@ vec3 at(vec2 d){
     c=unpack(c);c/=1.+.12*luminance(c);
     if(first>1.5){
       vec3 l=textureLod(lamps,p,0.).rgb;
-      if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
+      if(!broken(l)){float k=.12*luminance(l);c+=l*k/(1.+k);}
     }
   }
   return c;
@@ -1086,7 +1180,7 @@ void main(){
 export const growShader =
   head +
   `layout(location=0) out vec4 outColor;` +
-  String.raw`
+  `
 uniform sampler2D source,below;
 uniform vec2 pitch;
 uniform float spread;
@@ -1099,7 +1193,7 @@ void main(){
 
 // The 16 metering samples are identical for every display pixel, flake
 // and raindrop. Keep the result on the GPU and evaluate it once per frame.
-export const meterShader = head + String.raw`
+export const meterShader = head + `
 layout(location=0) out vec4 outColor;
 uniform sampler2D glare;
 uniform float open;
@@ -1112,7 +1206,7 @@ void main(){
     }
   }
   float gain=mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
-  outColor=vec4(isnan(gain)||isinf(gain)?1.:gain,0.,0.,1.);
+  outColor=vec4(broken(gain)?1.:gain,0.,0.,1.);
 }`
 
 export const filmShader =

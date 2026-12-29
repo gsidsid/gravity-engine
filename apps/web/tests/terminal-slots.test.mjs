@@ -70,7 +70,11 @@ function setup(t) {
     return part
   }
   function bind(part, visibility = 1) {
+    // Every pipeline owns its bind groups. Terminal readiness caching must
+    // never suppress a rebind that the stock WebGPU material requires.
+    const expected = StandardMaterial.prototype._mustRebind.call(material, scene, part.effect, part, visibility)
     const apply = material._mustRebind(scene, part.effect, part, visibility)
+    assert.equal(apply, expected)
     scene._cachedMaterial = material
     scene._cachedEffect = part.effect
     scene._cachedVisibility = visibility
@@ -79,16 +83,16 @@ function setup(t) {
   return { scene, state, material, program, bind }
 }
 
-test('only a primed program with the same common texture units can skip a material switch', t => {
+test('separate pipelines always bind their own resources even when sampler lists match', t => {
   const { scene, program, bind } = setup(t)
   const plain = program(common), signs = program(marked), glass = program(marked)
   const changed = program([...common].reverse())
   assert.deepEqual([plain, signs, plain, glass, signs, plain].map(p => bind(p)),
-    [true, true, false, true, false, false])
+    [true, true, true, true, true, true])
   assert.equal(bind(changed), true)
   assert.equal(bind(signs), true)
   assert.equal(bind(plain), true)
-  assert.equal(bind(signs), false)
+  assert.equal(bind(signs), true)
   scene.resetCachedMaterial()
   assert.equal(bind(plain), true)
   assert.equal(bind(signs), true)
@@ -103,11 +107,11 @@ test('the site, survey, opening share and pass must stay the same throughout a r
   const a = program(city, { daylight, cityEntry }), b = program(city, { daylight, cityEntry })
   const ordinary = program(marked), other = program(city, { daylight: {}, cityEntry })
   const shapes = program(city, { daylight, cityEntry, cityShapes: {} })
-  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, true])
   cityEntry.share = .6
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
   for (const reset of [ordinary, other, shapes]) {
-    assert.deepEqual([reset, a, b, a].map(p => bind(p)), [true, true, true, false])
+    assert.deepEqual([reset, a, b, a].map(p => bind(p)), [true, true, true, true])
   }
   scene.metadata = { portCapture: true }
   assert.equal(bind(b), true)
@@ -119,23 +123,23 @@ test('the site, survey, opening share and pass must stay the same throughout a r
 test('dirty, partial, observed or replaced draws force the ordinary bind', t => {
   const { state, material, program, bind } = setup(t)
   const a = program(common), b = program(marked)
-  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([a, b, a].map(p => bind(p)), [true, true, true])
   state.version++
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
   assert.equal(bind(a, .75), true)
   assert.equal(bind(b), true)
   state.synced = false
   assert.equal(bind(a), true)
   state.synced = true
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
   a._drawWrapper._forceRebindOnNextCall = true
   assert.equal(bind(a), true)
   a._drawWrapper._forceRebindOnNextCall = false
-  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([b, a, b].map(p => bind(p)), [true, true, true])
   a.effect.context = {}
   assert.equal(bind(a), true)
   const c = program(common)
-  assert.deepEqual([b, c, b].map(p => bind(p)), [true, true, false])
+  assert.deepEqual([b, c, b].map(p => bind(p)), [true, true, true])
   material.onBindObservable.add(() => {})
   assert.equal(bind(c), true)
 })
