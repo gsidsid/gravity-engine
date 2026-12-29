@@ -1,5 +1,6 @@
 import { soilBytes } from '../simulation/survey.ts'
 import { smooth, triangle, type grid, type LandData } from './field.ts'
+import { axisSpace, type contactWindow } from './contact.ts'
 
 export type LandDetail = {
   east: Float64Array
@@ -20,12 +21,8 @@ export function locate(axis: Float64Array, x: number) {
   return a
 }
 
-function samples(source: Float64Array, coords: Float64Array, width: number) {
-  const indices = new Uint16Array(coords.length),
-    weights = new Float32Array(coords.length),
-    texture = new Float32Array(coords.length),
-    span = new Float64Array(coords.length),
-    edges = new Float64Array(coords.length)
+function samples(source: Float64Array, coords: Float64Array, space = axisSpace(coords.length)) {
+  const { indices, weights, edges, uv, span } = space
   const last = coords[coords.length - 1], size = last - coords[0]
   for (let i = 0; i < coords.length; i++) {
     const x = coords[i]
@@ -39,11 +36,11 @@ function samples(source: Float64Array, coords: Float64Array, width: number) {
     const k = locate(source, x)
     indices[i] = k
     weights[i] = (x - source[k]) / (source[k + 1] - source[k])
-    texture[i] = (k + weights[i] + 0.5) / width
+    uv[i] = (k + weights[i] + .5) / source.length
     span[i] = coords[Math.min(coords.length - 1, i + 1)] - coords[Math.max(0, i - 1)]
     edges[i] = Math.min((x - coords[0]) / size, (last - x) / size)
   }
-  return { indices, weights, texture, span, edges }
+  return space
 }
 
 function buffers(n: number) {
@@ -88,6 +85,62 @@ function interior(
   return coarse + (value - coarse)
 }
 
+// Only for the fully weighted interior. On the rim, interpolation must
+// still use the double-precision quotient before the final Float32 store.
+const fractions = Float32Array.from({ length: 256 }, (_, i) => i / 255)
+function unpackSoil(bytes: Uint8Array, i: number, dst: Float32Array, k: number) {
+  dst[k] = fractions[bytes[i]]
+  dst[k + 1] = fractions[bytes[i + 1]]
+  dst[k + 2] = fractions[bytes[i + 2]]
+  dst[k + 3] = fractions[bytes[i + 3]]
+}
+
+function unpackBiome(
+  values: Float32Array, i: number, dst: Float32Array, k: number,
+  field: Float32Array, width: number, cell: number, x: number, z: number,
+) {
+  const a = values[i], b = values[i + 1], c = values[i + 2], d = values[i + 3]
+  if (!Number.isFinite(a + b + c + d)) throw new RangeError('Invalid near surface coverage')
+  dst[k] = interior(a, field, width, cell, x, z, 0)
+  dst[k + 1] = interior(b, field, width, cell, x, z, 1)
+  dst[k + 2] = interior(c, field, width, cell, x, z, 2)
+  dst[k + 3] = interior(d, field, width, cell, x, z, 3)
+}
+
+// About 9 in 10 samples of a moving contact patch are inside the rim.
+// Work in whole spans here. The certificate for each *individual* field
+// lets us skip both decoding it and writing it back, even in mixed terrain.
+function fillSpan(
+  out: ReturnType<typeof buffers>, base: ReturnType<typeof grid>, width: number,
+  ledger: ReturnType<typeof contactWindow>, detail: LandDetail,
+  biomes: Float32Array, soils: Uint8Array, j: number, start: number, end: number,
+) {
+  const { position, heights, uv, climate, grass, mineral, earth, state, burnt } = out
+  const { east, south, vertices } = detail
+  const { xs, zs, keep } = ledger
+  const z = zs.weights[j], row = zs.indices[j] * width, v = zs.uv[j], rowZ = south[j]
+  for (let i = start, k = j * east.length + i; i < end; i++, k++) {
+    const x = xs.weights[i], cell = xs.indices[i] + row, a = k * 4, b = k * 8, d = k * soilBytes
+    const h = vertices[a], p = vertices[a + 1], q = vertices[a + 2], r = vertices[a + 3]
+    if (!Number.isFinite(h + p + q + r)) throw new RangeError('Invalid surface detail height')
+    heights[k] = h
+    position[3 * k] = east[i]
+    position[3 * k + 1] = h
+    position[3 * k + 2] = rowZ
+    uv[2 * k] = xs.uv[i]
+    uv[2 * k + 1] = v
+    climate[a] = interior(p, base.climate, width, cell, x, z, 0)
+    climate[a + 1] = interior(q, base.climate, width, cell, x, z, 1)
+    climate[a + 2] = interior(r, base.climate, width, cell, x, z, 2)
+    climate[a + 3] = triangle(base.climate, width, cell, x, z, 3)
+    if (!keep.pasture) unpackBiome(biomes, b, grass, a, base.grass, width, cell, x, z)
+    if (!keep.arid) unpackBiome(biomes, b + 4, mineral, a, base.mineral, width, cell, x, z)
+    if (!keep.earth) unpackSoil(soils, d, earth, a)
+    unpackSoil(soils, d + 4, state, a)
+    if (!keep.burnt) unpackSoil(soils, d + 8, burnt, a)
+  }
+}
+
 function tiny(value: number) {
   return value !== 0 && Math.abs(value) < 0.00001
 }
@@ -118,6 +171,9 @@ export function refine(
   around?: (x: number, z: number) => number | undefined,
   /** An exclusively owned contact mesh whose old samples are no longer needed. */
   prior?: ReturnType<typeof buffers>,
+  /** On the height ledger the shader needs raw heights. CPU normals and
+   * plant records still use the same blended surface. */
+  ledger?: ReturnType<typeof contactWindow>,
 ) {
   const { east, south, vertices, biomes, soils } = detail
   const n = east.length,
@@ -132,10 +188,10 @@ export function refine(
   )
     throw new RangeError('Invalid surface detail dimensions')
   const nested = n === 257 && east[1] - east[0] === 4 && east[129] - east[128] === 0.25
-  const xs = samples(data.axis, east, width),
-    zs = samples(data.south ?? data.axis, south, width)
-  const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } =
-    prior?.heights.length === n * n ? prior : buffers(n)
+  const xs = samples(data.axis, east, n === 257 ? ledger?.xs : undefined),
+    zs = samples(data.south ?? data.axis, south, n === 257 ? ledger?.zs : undefined)
+  const out = prior?.heights.length === n * n ? prior : buffers(n)
+  const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } = out
   // Worker packets are aligned. Also accept a byte view into a larger
   // payload with an odd start, without copying ordinary contact packets.
   const source = soils && soils.byteOffset % 2 ? new Uint8Array(soils) : soils
@@ -144,8 +200,23 @@ export function refine(
   const earthPairs = new Float64Array(earth.buffer, earth.byteOffset, earth.length / 2)
   const statePairs = new Float64Array(state.buffer, state.byteOffset, state.length / 2)
   const burntPairs = new Float64Array(burnt.buffer, burnt.byteOffset, burnt.length / 2)
-  for (let j = 0; j < n; j++)
+  const fixed = ledger?.check(width, base, out, nested ? biomes : undefined, soils)
+  // Derive the extent from each packet. Since both axes strictly increase,
+  // these contiguous spans are entirely inside smooth(... / 0.09) == 1.
+  let start = 0, end = 0
+  if (nested && ledger && biomes && soils) {
+    while (start < n && xs.edges[start] < 0.09) start++
+    end = start
+    while (end < n && xs.edges[end] >= 0.09) end++
+  }
+  for (let j = 0; j < n; j++) {
+    const span = start < end && zs.edges[j] >= 0.09
     for (let i = 0; i < n; i++) {
+      if (span && i === start && ledger && biomes && soils) {
+        fillSpan(out, base, width, ledger, detail, biomes, soils, j, start, end)
+        i = end - 1
+        continue
+      }
       const k = i + j * n,
         x = xs.weights[i],
         z = zs.weights[j]
@@ -157,8 +228,8 @@ export function refine(
         throw new RangeError('Invalid surface detail height')
       position[3 * k] = east[i]
       position[3 * k + 2] = south[j]
-      uv[k * 2] = xs.texture[i]
-      uv[k * 2 + 1] = zs.texture[j]
+      uv[k * 2] = xs.uv[i]
+      uv[k * 2 + 1] = zs.uv[j]
       // Inside the rim only woodland cover still needs the base grid.
       // Avoid up to 23 triangle samples for every interior vertex.
       if (amount === 1 && biomes && words) {
@@ -203,7 +274,7 @@ export function refine(
         ? (around(east[i], south[j]) ?? h)
         : triangle(data.vertices, width, cell, x, z, 0)
       heights[k] = amount === 1 ? h : low + amount * (h - low)
-      position[3 * k + 1] = heights[k]
+      position[3 * k + 1] = ledger ? h : heights[k]
       // The 24 material channels share a triangle. Keep the same vertex
       // order and weights as triangle() on either side of the diagonal.
       const first = x + z <= 1
@@ -216,6 +287,11 @@ export function refine(
       for (let c = 0; c < 4; c++) {
         const coarse = base.climate[r + c] * u + base.climate[s + c] * v + base.climate[t + c] * w
         climate[k * 4 + c] = c === 3 ? coarse : coarse + (vertices[k * 4 + c + 1] - coarse) * amount
+        if (fixed && soils) {
+          const kept = base.state[r + c] * u + base.state[s + c] * v + base.state[t + c] * w
+          state[k * 4 + c] = kept + (soils[soilBytes * k + c + 4] / 255 - kept) * amount
+          continue
+        }
         if (biomes && !Number.isFinite(biomes[8 * k + c] + biomes[8 * k + c + 4]))
           throw new RangeError('Invalid near surface coverage')
         const green = base.grass[r + c] * u + base.grass[s + c] * v + base.grass[t + c] * w
@@ -230,6 +306,7 @@ export function refine(
         burnt[k * 4 + c] = soils ? fired + (soils[soilBytes * k + c + 8] / 255 - fired) * amount : fired
       }
     }
+  }
   for (let j = 0; j < n; j++) {
     const back = Math.max(0, j - 1) * n, front = Math.min(n - 1, j + 1) * n
     for (let i = 0; i < n; i++) {
@@ -242,7 +319,9 @@ export function refine(
       normal[3 * k + 2] = b * s
     }
   }
-  return { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
+  const result = { normal, position, uv, climate, grass, mineral, earth, state, burnt, indices, heights, east, south, nested }
+  ledger?.done(result)
+  return result
 }
 
 /** A fast crossing can leave a window before the next one arrives. The

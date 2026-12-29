@@ -18,6 +18,7 @@ import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
+import { contactWindow } from './contact'
 import { contactInset } from './contactRim'
 import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
@@ -184,6 +185,7 @@ export function createLand(
   const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
     oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
   const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
+  const moving = ledger ? contactWindow() : undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -463,7 +465,10 @@ export function createLand(
   }
   function upload(high: ReturnType<typeof refine>, changed: boolean) {
     const shared = changed && patch.getIndices() === high.indices
-    bindSurface(patch, high, dug, true)
+    // The dry-ridge stitch borrows border vertices and edits all their
+    // attributes. A constant-field proof covers only an unmodified grid.
+    if (faces?.active) moving?.invalidate(high)
+    bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
     // The shared CPU array already contains the updated faces for context
     // restoration. Do not clone or replace it when refreshing the GPU.
     if (shared) patch.updateIndices(high.indices, 0, true)
@@ -498,13 +503,8 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.height, fine ?? spare))
+    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? spare, moving))
     spare = undefined
-    if (ledger) {
-      // Keep the precomputed normals, plant heights and collision records.
-      // The vertex shader combines raw Y with the currently visible base.
-      for (let k = 0; k < high.heights.length; k++) high.position[3 * k + 1] = input.vertices[4 * k]
-    }
     // The dry-shelf guard needs freshly bound mesh bounds. Only the
     // live coast path can choose the narrower aperture before binding.
     const start = contactBand ? clipped(high) : undefined

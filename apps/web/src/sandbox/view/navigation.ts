@@ -1,7 +1,29 @@
 import { clamp } from '../simulation/frames.ts'
+import type { Mission } from '../simulation/schema.ts'
+import type { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera'
 
 export const stops={maneuver:0,cockpit:1,ship:2,distant:3,orbit:4}
 export type Band='maneuver'|'cockpit'|'ship'|'orbit'
+export type Camera='track'|'chase'|'station'|'range'|'pilot'
+
+// The dolly can take several frames to cross into the cabin. A second
+// press during that trip must advance past the already requested view.
+export function cycleCamera(current:Camera,target:Band,mission:Mission):Camera{
+ if(target==='cockpit'||target==='maneuver')return 'chase'
+ if(current==='track'||current==='pilot')return 'pilot'
+ if(current==='chase'&&mission==='landing')return 'range'
+ if(current==='chase'&&mission==='station')return 'station'
+ return 'track'
+}
+
+/** The lens needs this frame's drag before it chooses the view. Return true
+ * if we consumed the update that scene.render would normally perform. */
+export function updateFlightCamera(camera:ArcRotateCamera){
+ const scene=camera.getScene()
+ if(scene.activeCamera!==camera||scene.activeCameras?.length||camera.cameraRigMode)return false
+ camera.update()
+ return true
+}
 export function smooth(a:number,b:number,x:number){
  const t=clamp((x-a)/(b-a))
  return t*t*(3-2*t)
@@ -32,6 +54,8 @@ export function navigation(initial:number=stops.ship){
  function go(value:number,instant=false){
    if(!Number.isFinite(value))return
    destination=limit(value);idle=pressure=0;latch=false
+   // A reversal just short of a boundary must not coast into that view.
+   if((destination-level)*speed<=0)speed=0
    if(instant){level=destination;speed=0;band=at(level)}
  }
  function scroll(pixels:number){
@@ -104,6 +128,7 @@ export function navigation(initial:number=stops.ship){
    return {level,band,destination,pressure:pressure/detent}
  }
  return {go,scroll,step,get level(){return level},get band(){return band},get destination(){return destination},
+   get targetBand(){return at(destination)},
    get wantsMap(){return destination>lenses.far||level>lenses.far}}
 }
 

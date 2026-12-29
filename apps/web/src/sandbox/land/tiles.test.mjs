@@ -277,6 +277,42 @@ test('launch readiness follows the mesh drawn under the lens before distant work
   }
 })
 
+test('a 180-line lens keeps the diagonal 4 m support for the 2 m family under the camera', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const grain = 2 * Math.tan(.75 / 2) / 180 / (2 / 3)
+  const { tiles, eye, root, queue, answer } =
+    replay(t, [], 'atlas', key => decode(packed[0], key, () => 0), undefined, () => grain)
+  const settle = (x, height) => {
+    eye.set(x, 180 + height, 96)
+    root.position.copyFrom(eye).scaleInPlace(-1)
+    for (let i = 0; i < 160; i++) {
+      now += 80
+      tiles.update(eye)
+      if (tiles.complete && tiles.stats.settled && !tiles.stats.moving) break
+      for (const key of queue.slice()) answer(key)
+    }
+    assert.ok(tiles.complete && tiles.stats.settled && tiles.stats.lensReady, JSON.stringify(tiles.stats))
+    const shown = [...tiles.handoff.shown.keys()]
+    return (x, z) => shown.find(n => Math.floor(x / n.size) === n.x && Math.floor(z / n.size) === n.z)?.level
+  }
+  // This 8 m neighbour starts 221 m away, beyond the 203 m split.
+  // Its corner touches the requested 2 m family at (-1024, 0).
+  let level = settle(-824.65, 36)
+  assert.equal(level(-824.65, 96), -2)
+  assert.equal(level(-1025, -1), -1)
+  assert.equal(level(-511, -1), 0)
+  // The eye on a 256 m boundary belongs to the positive side.
+  level = settle(-768, 36)
+  assert.equal(level(-768, 96), -2)
+  assert.equal(level(-511, -1), -1)
+  assert.equal(level(-1025, -1), 0)
+  // Above the 2 m threshold no additional split is needed.
+  level = settle(-768, 150)
+  assert.equal(level(-768, 96), -1)
+  assert.equal(level(-511, -1), 0)
+})
+
 test('the first exposed picture starts at rest and subsequent changes still ease', (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
@@ -310,6 +346,47 @@ test('the first exposed picture starts at rest and subsequent changes still ease
   const y = tiles.displayedHeight(eye.x, eye.z)
   assert.ok(y > 180 && y < 188, `daylight retreat moved directly to ${y}`)
   coverage()
+})
+
+test('a low port pass keeps the 2 m family through a diagonal with one reply per frame', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const site = { port: true, axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36) }
+  const { tiles, eye, root, queue, answer, requested } =
+    replay(t, [], 'mapped', k => gridTile(packed[0], k, () => 0), site, () => .00164)
+  const gaze = new Vector3(.923416, -.274212, .268534).normalize()
+  const speed = new Vector3(160 * Math.cos(.283), 0, 160 * Math.sin(.283))
+  const draw = velocity => {
+    now += 100
+    root.position.set(-eye.x - 56.9, 14.5 - eye.y, -eye.z - 16.55)
+    tiles.update(eye, velocity, gaze)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+  }
+  // Same 7 km camera cut as the low-street flight, on a level surface
+  // 150 m below the camera to isolate support ordering from relief.
+  eye.set(-1856.9, 330, 143.45)
+  for (let frame = 0; frame < 140; frame++) {
+    draw()
+    if (tiles.complete) break
+    for (const key of queue.slice()) answer(key)
+  }
+  assert.ok(tiles.stats.lensReady)
+  const start = requested.length
+  for (let frame = -45; frame <= 120; frame++) {
+    eye.set(1792.8945, 330, 6307.2054).addInPlace(speed.scale(Math.max(frame, 0) / 30))
+    draw(speed)
+    assert.ok(tiles.stats.covered)
+    // Crossing z=6400 exposes a diagonal which in turn needs the
+    // 8 m siblings at (2,14) through (3,15), behind the camera.
+    if (frame >= 45) {
+      assert.equal(tiles.stats.metres, 2, 'coarse port grid at ' + frame)
+      assert.ok(tiles.stats.lensReady)
+    }
+    if (queue.length) answer(queue[0])
+  }
+  const keys = requested.slice(start).map(id)
+  assert.ok(keys.includes('0:2:14'))
+  assert.equal(new Set(keys).size, keys.length)
 })
 
 test('a delayed first turn retains both 2 m families at the approaching diagonal', (t) => {
@@ -1093,6 +1170,33 @@ test('a port launch retains the actual 4 m and 8 m grids through an interrupted 
       if (metres <= 8) assert.equal(tiles.height(x, z), 180)
     }
   }
+})
+
+test('each contact refill samples current level-zero triangles across tile edges and missing areas', t => {
+  const terrain = key => {
+    const data = sample(key)
+    if (!key.level) {
+      for (let i = 1; i < data.position.length; i += 3)
+        data.position[i] += 2 * key.x + key.z + (i % 11) / 16
+      data.low -= 100
+      data.high += 100
+    }
+    return data
+  }
+  const { eye, tiles, queue, answer } = replay(t, [], undefined, terrain)
+  assert.equal(tiles.contactSampler()(0,0), undefined)
+  for (let i = 0; i < 128; i++) {
+    tiles.update(eye)
+    if (tiles.height(-1,-1) !== undefined && tiles.height(1,1) !== undefined) break
+    for (const key of queue.slice()) answer(key)
+  }
+  const read = tiles.contactSampler()
+  assert.notEqual(read(-1,-1), undefined)
+  assert.notEqual(read(1,1), undefined)
+  const edge = quads * cell
+  for (const z of [-1, 0, 1, 6.25, 95.75, 0])
+    for (const x of [-1, -.25, 0, 1.5, 6.75, edge-.25, edge, 1e7, -1, 0])
+      assert.equal(read(x,z), tiles.height(x,z))
 })
 
 test('water needs a complete height atlas and a dry footprint on the surface in use', (t) => {

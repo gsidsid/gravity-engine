@@ -71,23 +71,33 @@ export function fitsFrontage(word:number,u:number,v:number){
   const side=frontTurn(word)&1
   return Math.abs(frontX(word))+size[side]<=u&&Math.abs(frontZ(word))+size[1-side]<=v
 }
-export function address(city:Capital,j:number):Address {
+/** Houses are already decoded. A survey that consumes frontage immediately
+ * can supply a reusable row for the unpacked fields. */
+export function address(city:Capital,j:number,into?:Address):Address {
   if(j<city.houses.length)return city.houses[j]
   const word=city.frontage![j-city.houses.length]
   const family=word>>>21
   const [u,v,h]=dimensions(family,0)!
-  return [frontX(word),frontZ(word),u,v,h,family,0,frontTurn(word)]
+  if(!into)return [frontX(word),frontZ(word),u,v,h,family,0,frontTurn(word)]
+  into[0]=frontX(word);into[1]=frontZ(word);into[2]=u;into[3]=v
+  into[4]=h;into[5]=family;into[6]=0;into[7]=frontTurn(word)
+  return into
 }
 export function validBasin([,,,d,,,id,a,b,depth]:Basin){
   const layout=basins[id]?.site
   return !!layout&&layout[2]===a&&layout[3]===b&&layout[4]===depth&&d>depth
 }
 
-export function building(ward:Ward, address:Address):UrbanLot {
+export function building(ward:Ward, address:Address, into?:UrbanLot):UrbanLot {
   const [x,z,,,y,,c,s]=ward,[a,b,u,v,h,family,variant,turn]=address
   const floor=family>=9&&family<16?y+22:y
-  const dir=turn===0?[c,s]:turn===1?[-s,c]:turn===2?[-c,-s]:[s,-c]
-  return [x+a*c+b*s,z-a*s+b*c,u,v,floor,h,dir[0],dir[1],family,variant,0,0,y,0]
+  const cos=turn===0?c:turn===1?-s:turn===2?-c:s
+  const sin=turn===0?s:turn===1?c:turn===2?-s:-c
+  const lot:UrbanLot=into??[0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+  lot[0]=x+a*c+b*s;lot[1]=z-a*s+b*c;lot[2]=u;lot[3]=v
+  lot[4]=floor;lot[5]=h;lot[6]=cos;lot[7]=sin
+  lot[8]=family;lot[9]=variant;lot[10]=0;lot[11]=0;lot[12]=y;lot[13]=0
+  return lot
 }
 
 export type Range={x:number,z:number,radius:number,exact?:boolean}

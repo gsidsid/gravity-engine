@@ -3,6 +3,7 @@
 //! switches LOD or requests another forecast from the same seed.
 mod aloft;
 mod body;
+mod close;
 mod exposure;
 pub(crate) use exposure::WeatherLevel;
 mod field;
@@ -809,6 +810,13 @@ pub fn site_plan(input: &str) -> Result<String, String> {
     serde_json::to_string(&w.facilities).map_err(|e| e.to_string())
 }
 
+/// The same graded roads and land parcels, without a second city transfer
+/// when the pilot first descends into range of loose rocks.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn rubble_plan(input: &str) -> Result<String, String> {
+    read(input)?.facilities.rubble_plan()
+}
+
 fn excavate(key: WorldKey, planet: Planet, cuts: Vec<[i32; 7]>) -> Result<Planet, String> {
     let metres=|v:i32| f64::from(v)/10.;
     let rows=cuts.into_iter().map(|[x,z,u,v,turn,lo,hi]|Bench{
@@ -1324,14 +1332,7 @@ pub fn landscape(input: &str, detail: bool, east: f64, south: f64) -> Result<Vec
     let w = drawing(input)?;
     if let Some(land) = &w.land {
         if detail {
-            let offsets = detail_offsets();
-            let cells = offsets.len() * offsets.len();
-            land.relief(SPACING_M, RELIEF_M)?.write_window(
-                [east, south].map(|n| (n / 4.).round() * 4.),
-                &offsets,
-                |east, south| survey_packet(&w, east, south, cells),
-                |out, k, point| put_surface(out, cells, k, &point),
-            )
+            close::draw(&w, land, [east, south])
         } else {
             band(&w, land, 0..overview().len(), [0.; 2])
         }
@@ -1532,6 +1533,12 @@ pub fn solid_rocks(world: &str, east: f64, south: f64, side: f64) -> Result<Vec<
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn bump(input: &str) -> Result<Option<String>, String> {
     solid::bump(input)
+}
+
+/// As for bump, with the ordered trunk coordinates separate from the step.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn bump_nearby(input: &str, trunks: &[f64]) -> Result<Option<String>, String> {
+    solid::bump_nearby(input, trunks)
 }
 
 /// Rows of the chart of the whole planet, `aloft::SAMPLE` bytes a sample.

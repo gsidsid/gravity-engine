@@ -1,7 +1,8 @@
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { PrepareDefinesForFrameBoundValues } from '@babylonjs/core/Materials/materialHelper.functions.js'
+import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import type { Scene } from '@babylonjs/core/scene.js'
@@ -26,6 +27,12 @@ const signs = shell + ',legendMap,legendFar'
 const streets = signs + ',citySurvey,cityRoofs,cityPosters'
 type Units = { pipeline: Program['pipeline']; layout: number; last: number }
 
+function sameWorld(a: Matrix, b: Matrix) {
+  const left = a.m, right = b.m
+  for (let i = 0; i < 16; i++) if (!Object.is(left[i], right[i])) return false
+  return true
+}
+
 /** The opaque terminal shell has fixed textures, static vertex layouts and
  * no Babylon lights. Reuse a clean program only on consecutive primary
  * camera draws. Each mesh still binds its own transforms. Never freeze the
@@ -41,6 +48,40 @@ export class TerminalMaterial extends StandardMaterial {
   private entry?: object
   private share?: number
   private textures = -1
+
+  // Babylon WebGL sends world as a loose uniform. The program caches a
+  // Matrix's updateFlag, so hundreds of sibling meshes with identical
+  // transforms can still send hundreds of matrices. Keep private copies
+  // for the port and city charts. A miss always gets a fresh updateFlag.
+  private recentWorld = new Matrix()
+  private otherWorld = new Matrix()
+
+  private sharedWorld(world: Matrix) {
+    if (sameWorld(this.recentWorld, world)) return this.recentWorld
+    const next = this.otherWorld
+    if (!sameWorld(next, world)) {
+      for (let i = 0; i < 16; i++) if (!Number.isFinite(world.m[i])) return world
+      Matrix.FromArrayToRef(world.m, 0, next)
+    }
+    this.otherWorld = this.recentWorld
+    this.recentWorld = next
+    return next
+  }
+
+  override bindForSubMesh(world: Matrix, mesh: Mesh, part: SubMesh) {
+    const scene = this.getScene(), camera = scene.activeCamera, engine = scene.getEngine()
+    if (camera && !camera.cameraRigMode && !scene.activeCameras?.length &&
+        engine.currentRenderPassId === camera.renderPassId && engine.getColorWrite() &&
+        !scene.metadata?.portCapture && !scene.prePassRenderer && !scene.floatingOriginMode &&
+        mesh.material === this && mesh.hasThinInstances && part.getRenderingMesh() === mesh &&
+        !mesh._uniformBuffer.useUbo && mesh.transferToEffect === Mesh.prototype.transferToEffect &&
+        world.m instanceof Float32Array) {
+      world = this.sharedWorld(world)
+    }
+    // Babylon still binds every material, instance stream, camera and
+    // lighting input and owns invalidation on a program switch or relink.
+    super.bindForSubMesh(world, mesh, part)
+  }
 
   // Babylon already avoids rebinding an identical effect. Between programs
   // using the same material buffer, allow the same reuse only after *each*

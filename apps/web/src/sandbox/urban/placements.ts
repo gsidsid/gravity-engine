@@ -4,7 +4,15 @@ import type { Prototype } from './batches'
 // Sixty-four instance matrices fit in 4 KiB. Batch scattered removals in
 // pages so a turn never issues a buffer upload for each individual house.
 const page = 64
-type Source = Float32Array | ((out: Float32Array, offset: number, address: number) => void)
+export type Source = Float32Array | ((out: Float32Array, offset: number, address: number) => void)
+
+export function place(out:Float32Array,k:number,x:number,y:number,z:number,c:number,s:number,sx=1,sy=1,sz=1,grade=0){
+  const inv=1/Math.sqrt(1+grade*grade)
+  out[k]=c*sx;out[k+1]=0;out[k+2]=-s*sx;out[k+3]=0
+  out[k+4]=-s*grade*inv*sy;out[k+5]=inv*sy;out[k+6]=-c*grade*inv*sy;out[k+7]=0
+  out[k+8]=s*inv*sz;out[k+9]=grade*inv*sz;out[k+10]=c*inv*sz;out[k+11]=0
+  out[k+12]=x;out[k+13]=y;out[k+14]=z;out[k+15]=1
+}
 
 export function copyPlacement(data: Float32Array, j: number, rows: Float32Array, i: number) {
   for (let k = 0; k < 16; k += 4) {

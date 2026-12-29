@@ -33,7 +33,7 @@ import {elapsed,stopped} from './sandbox/simulation/burn'
 import {advanceProgram,guide,loadProgram,nextPulse,pointingError,rates,stepRate,type Program} from './sandbox/simulation/guidance'
 import {pathNode} from './sandbox/maneuver/editor'
 import {canStart,residual,suggestion,until} from './sandbox/maneuver/path'
-import {stops,type Band} from './sandbox/view/navigation'
+import {cycleCamera,stops,type Band} from './sandbox/view/navigation'
 import {reference,relativeFrame} from './sandbox/simulation/neighborhood'
 import {WorldPanel} from './sandbox/view/WorldPanel'
 import {shipLocation} from './sandbox/simulation/stations'
@@ -172,7 +172,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
  const [error,fail]=useState(''),[ready,show]=useState(false)
  const [interrupted,graphicsLost]=useState(false)
  const [notice,signal]=useState<keyof typeof notices|null>(null)
- const mission=setup.mission,land=mission==='landing'
+ const mission=setup.mission
  const craft=tick?.craft,fuel=craft?.state.fuel_kg??setup.fuel,air=airAt(tick)
  const hit=stopped(tick)
  const flight=view==='flight',map=view==='map',yard=view==='hangar',study=view==='entry'
@@ -490,13 +490,17 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    if(program?.automatic){cancel();return}
    point(!steering);sas(true);pause(false)
  }
+ function targetBand(){
+   // The workshop and lab retain the last flight lens while it is hidden.
+   return (flight||map)&&ui.current?ui.current.targetBand:'ship'
+ }
  function nextCamera(){
-   const sequence:Camera[]=['track','pilot','chase']
-   if(land)sequence.push('range')
-   if(mission==='station')sequence.push('station')
-   const next=sequence[(sequence.indexOf(cam)+1)%sequence.length]
-   if(next==='pilot'||cam==='pilot')ui.current?.navigate(next==='pilot'?stops.cockpit:stops.ship)
-   if(next!=='pilot')setCam(next)
+   const target=targetBand()
+   const next=cycleCamera(control.current.cam,target,mission)
+   if(next==='pilot'){ui.current?.navigate(stops.cockpit);return}
+   if(target!=='ship')ui.current?.navigate(stops.ship)
+   control.current.cam=next
+   setCam(next)
  }
  async function fullscreen(){
    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
@@ -815,8 +819,11 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    if(e.code==='KeyY'&&alerts.length){silence();return}
    if(e.code==='KeyH'){cinema(!hide);return}
    if(e.code==='KeyF'){ui.current?.focus();return}
-   if(e.code==='KeyM'||e.code==='Digit2'){switchView(map?'flight':'map');return}
-   if(e.code==='KeyV'){switchView('flight',!local,local?stops.cockpit:stops.maneuver);return}
+   if(e.code==='KeyM'||e.code==='Digit2'){switchView(targetBand()==='orbit'?'flight':'map');return}
+   if(e.code==='KeyV'){
+     const open=targetBand()!=='maneuver'
+     switchView('flight',open,open?stops.maneuver:stops.cockpit);return
+   }
    if(e.code==='Digit1'){switchView('flight');return}
    if(e.code==='Digit3'){switchView('hangar');return}
    if(e.code==='Digit4'){switchView('entry');return}
@@ -925,7 +932,7 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
    <div className="instruments">
     {!flying&&<Key label="Flight" onClick={()=>switchView('flight')}><Plane/></Key>}
     {!map&&<Key label="Orbit" onClick={()=>switchView('map')}><Orbit/></Key>}
-    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(cam==='pilot'?stops.ship:stops.cockpit)}><Scan/></Key>}
+    {flying&&<Key label="Cockpit" active={cam==='pilot'} onClick={()=>ui.current?.navigate(targetBand()==='cockpit'?stops.ship:stops.cockpit)}><Scan/></Key>}
     {!planning&&!yard&&<Key label="Shipyard" onClick={()=>switchView('hangar')}><Box/></Key>}
     {!planning&&!study&&<Key label="Thermal lab" onClick={()=>switchView('entry')}><Flame/></Key>}
     <Key label="Instruments" active={panel==='options'} onClick={()=>popup('options')}><Ellipsis/></Key>

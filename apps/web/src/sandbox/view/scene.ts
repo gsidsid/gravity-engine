@@ -56,7 +56,7 @@ import {createPlanet} from './planet'
 import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
-import {bindNavigation,navigation,smooth,type Band} from './navigation'
+import {bindNavigation,navigation,smooth,updateFlightCamera,type Band,type Camera} from './navigation'
 import {trackside} from './trackside'
 import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
 import {orbitArc} from './orbitalZoom'
@@ -77,7 +77,7 @@ const plainAir=new Color3()
 /** Among rings, up is out of their plane and not away from the planet. */
 const outOfRings=Quaternion.RotationAxis(new Vector3(1,0,0),-Math.PI/2)
 
-export type Camera='track'|'chase'|'station'|'range'|'pilot'
+export type {Camera} from './navigation'
 export type Controls={worldPanel?:boolean,surfacePin?:SurfaceMark,placePin?:(pin:SurfaceMark)=>void,pathPlot?:Plot,hull?:Tick['setup']['hull'],view:View,local?:boolean,camera:Camera,pod:Pod,power:number,throttle?:number,assist?:boolean,steering?:boolean,align?:boolean,forecast?:Forecast,cue?:Cue,running:boolean,shield:number}
 export type EntryFrame={altitude:number,time:number,angle:number,pitch:number,heat:number,skin:number,shield:number,failed:boolean}
 const V=Vector3,tau=2*Math.PI
@@ -327,6 +327,8 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
      onBand?.(band)
   }
   if(mode()!==previousView||forceFocus)focus()
+  // The lens, terrain requests and draw must agree on this frame's pose.
+  const earlyCamera=ready&&inFlight&&updateFlightCamera(camera)
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
   if(loaded!==pod){vessel.fit(pod);loaded=pod}
   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
@@ -743,7 +745,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
-  scene.render()
+  scene.render(!earlyCamera)
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
   // builder finish its initial visible layers while controls are locked.
@@ -839,6 +841,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  canvas.addEventListener('pointerdown',press);canvas.addEventListener('pointerup',release)
  engine.runRenderLoop(render)
  return {
+  get targetBand(){return route.targetBand},
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
   canReuse(setup:Tick['setup']){return surfaces.canReuse(setup,sample?.setup)},
   observe(t:Tick,restart=false){

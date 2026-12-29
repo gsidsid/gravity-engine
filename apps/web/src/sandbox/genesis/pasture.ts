@@ -1,4 +1,5 @@
 import { child, clamp, fractal, mix, rise, root, type Key } from './exact.ts'
+import { thrives } from './genome.ts'
 import { natives } from './natives.ts'
 import * as litter from './litter.ts'
 import * as sward from './sward.ts'
@@ -164,7 +165,42 @@ export function field(key: Key, ground: Float32Array, x0: number, z0: number, si
       sere: v[14],
     }
   }
-  return { land }
+  return { land, read }
+}
+
+/** Can any species have positive weight anywhere in this order? Bilinear
+ * interpolation stays inside the sample bounds. The slope and scree terms
+ * can only take soil away. Give each species its best temperature, no
+ * flooding or frost, and all the light, water and soil in the square at
+ * once. A positive result still needs the ordinary per-point calculation. */
+export function bareGround(turf: sward.Turf, ground: Float32Array, chart: boolean) {
+  let moist = 0, light = 0, soil = 0, low = Infinity, high = -Infinity
+  for (let k = 0; k < ground.length; k += channels) {
+    if (chart && !(ground[k + 5] <= 0)) return false
+    moist = Math.max(moist, ground[k + 1])
+    light = Math.max(light, ground[k + 2])
+    soil = Math.max(soil, ground[k + 3])
+    low = Math.min(low, ground[k + 8])
+    high = Math.max(high, ground[k + 8])
+  }
+  if (!Number.isFinite(moist + light + soil + low + high)) return false
+  // Widen the range beyond interpolation roundoff. At its thirst a species
+  // gets full water, before the high-moisture penalty starts in thrives.
+  const margin = 1e-8
+  function possible(species: sward.Turf['grasses'], depth: number) {
+    for (const { genome: g } of species) {
+      if (thrives(g, {
+        kelvin: clamp(g.warm_k, low - margin, high + margin),
+        moist: Math.min(moist + margin, g.wet * 0.75 + 0.04),
+        light: light + margin, soil: depth + margin, slope: 0, pool: 0, frozen: 0,
+      }) !== 0) return true
+    }
+    return false
+  }
+  // Zero grass fit also means zero thatch. The chart additionally carries
+  // herbs and moss. Moss alone can take root even on bare stone.
+  return !possible(turf.grasses, soil) && (!chart ||
+    (!possible(turf.herbs, soil) && !possible(turf.mosses, Math.max(soil, 0.02))))
 }
 
 const byte = (v: number) => Math.round(clamp(v) * 255)
@@ -181,6 +217,8 @@ export function sow(o: Order): Plot {
     z0 = o.j * span
   const { land } = field(key, o.ground, x0, z0, span, steps)
   const share = shareAt(levels[o.level].from)
+  if (bareGround(turf, o.ground, false))
+    return { id: o.id, level: o.level, ...pack([], x0, z0, span, share) }
   const n = Math.round(span / sward.tuft)
   const list = [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
@@ -285,7 +323,7 @@ export function sowFar(o: Expanse): Plot {
       ) > 0.2
     )
   }
-  const list = [
+  const list = bareGround(turf, o.ground, false) ? [] : [
     ...sward.grass(turf, land, flat, o.i * n, o.j * n, (o.i + 1) * n, (o.j + 1) * n, flat, {
       share: 1,
       cell: side / 32,
@@ -472,7 +510,8 @@ export function survey(o: Survey) {
     side = texel * block
   const x0 = o.i * side,
     z0 = o.j * side
-  const { land } = field(key, o.ground, x0, z0, side, o.n ?? steps)
+  const { land, read } = field(key, o.ground, x0, z0, side, o.n ?? steps)
+  const bare = bareGround(turf, o.ground, true)
   const pixels = new Uint8Array(block * block * 4)
   const heights = new Float32Array((block / tuftCell) ** 2)
   const looks = Math.max(1, o.scale)
@@ -483,6 +522,14 @@ export function survey(o: Survey) {
       for (let n = 0; n < looks; n++) {
         const x = x0 + (i + (n + 0.5) / looks) * texel,
           z = z0 + (j + ((n * 0.618 + 0.5) % 1)) * texel
+        if (bare) {
+          // Even an empty chart has colour. Keep the same sample positions,
+          // wetting and averaging, with zero height and no shade.
+          const sample = read(x, z)
+          const wet = mix(1, 0.62, clamp(sample[1]))
+          for (let c = 0; c < 3; c++) sum[c] += (sample[11 + c] * wet) / looks
+          continue
+        }
         const s = land(x, z)
         const wet = mix(1, 0.62, clamp(s.moist))
         const soil = [s.tone[0] * wet, s.tone[1] * wet, s.tone[2] * wet] as const

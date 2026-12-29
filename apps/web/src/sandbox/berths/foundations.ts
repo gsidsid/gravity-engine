@@ -183,7 +183,7 @@ function empty(data:Float32Array){
     if(words[i]|words[i+1]|words[i+2]|words[i+3])return false
   return true
 }
-export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[],moving=false){
+export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cuts?:Cut[],moving=false,unchanged?:Readonly<Record<string,boolean>>){
   const four=(data:Float32Array)=>({data,width:4})
   const vertices={
     position:{data:source.position,width:3},
@@ -206,6 +206,9 @@ export function bindSurface(mesh:Mesh,source:Authored & {indices:Uint32Array},cu
     // Here all layouts are identical; just replace the underlying samples.
     for(const [kind,{data}] of Object.entries(vertices)){
       const buffer=mesh.getVertexBuffer(kind)!
+      // A proof belongs to this exact CPU array. A replacement or a
+      // buffer missing its context-restore data needs the ordinary write.
+      if(unchanged?.[kind]&&buffer.getData()===data)continue
       if(kind==='burnt'||kind==='arid'||kind==='pasture'){
         if(empty(data)){
           if(emptyCover.has(buffer)&&buffer.getData()===data)continue
