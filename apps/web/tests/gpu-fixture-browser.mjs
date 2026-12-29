@@ -1,4 +1,5 @@
 import { Scene } from '@babylonjs/core/scene.js'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
@@ -133,5 +134,5 @@ export async function open({ flight, width, height }) {
     if (failures.length) throw Error(failures.join('\n'))
   }
   return { engine, scene, device, canvas, fragment, read, finish, Matrix, Vector2, Vector3, Vector4,
-    EffectRenderer, EffectWrapper, RawTexture, RawTexture3D, RawTexture2DArray, Texture, Constants, BaseTexture }
+    EffectRenderer, EffectWrapper, RawTexture, RawTexture3D, RawTexture2DArray, Texture, Constants, BaseTexture, VertexBuffer }
 }
