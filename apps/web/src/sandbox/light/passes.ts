@@ -2,6 +2,7 @@ import { film } from '../aloft/shader'
 import { camera, opening, response, sampling } from './glsl'
 import { viewTraversal } from './trace'
 import { shelter } from './rain'
+import { rainReceiver } from '../renderer/rainGround.ts'
 import { snowNoise } from './snow'
 import { sunLookup } from './sunmap'
 import { hotSkin } from './shroud'
@@ -863,6 +864,7 @@ export const resolveShader =
   surfaceDepth +
   reproject +
   temporalColour +
+  rainReceiver +
   String.raw`
 uniform highp sampler2D lit;
 uniform sampler2D surfaceMeta;
@@ -967,7 +969,11 @@ void main(){
   mean/=samples;square=1.15*sqrt(max(vec3(0.),square/samples-mean*mean));
   float mark=nearest>.999996&&nearest<1.?texelFetch(emission,front,0).a:0.;
   float depth=surfaceDepth(nearest,mark);
-  int code=int(texelFetch(surfaceMeta,front,0).a*255.+.5);
+  // This guide deliberately reads the raw surface, before snow. Recover
+  // the soil code so it never borrows the longer history of grass.
+  vec4 material=texelFetch(surfaceMeta,front,0);
+  rainReceiver(material);
+  int code=int(material.a*255.+.5);
   // Follow the nearest written tap through the same range as the rays.
   // At clear depth an old material tag can survive behind the backdrop.
   bool sky=nearest>=1.,ship=!sky&&(code/8==1||depth<shipDepth);

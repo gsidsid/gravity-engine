@@ -318,6 +318,20 @@ void main(){
   ${
     traced
       ? `gN=n;gTone=tone;gRough=mix(.5,.82,bladeL.z);gKind=bladeL.z>.6?1.:3.;gSun=bladeL.x;gAo=bladeL.y;
+  exposedLeaf=1.-smoothstep(0.,.12,bladeL.z);
+  if(moisture.x>0.){
+    // At less than a pixel the two sides of the fold share a highlight.
+    // Measure the whole quad, even across the edge of the snow.
+    float spread=length(fwidth(bladeS))+.32*length(fwidth(bladeN));
+    float unresolved=smoothstep(.105,.71,spread)*moisture.x*moisture.y*moisture.z*exposedLeaf;
+    if(unresolved>0.){
+      vec3 centre=normalize(bladeN);
+      centre.y=abs(centre.y);
+      vec3 tuft=normalize(.46*centre+vec3(0.,.54,0.));
+      gN=normalize(mix(n,tuft,.86*unresolved));
+      gTone*=1.-.30*unresolved*smoothstep(.14,.55,max(tone.r,tone.g));
+    }
+  }
   grow();gl_FragColor=vec4(0.);`
       : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.-bladeL.z);'
   }

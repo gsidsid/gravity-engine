@@ -1,6 +1,7 @@
 import { frameBudget } from '../optics/budget'
 import { RADIUS } from '../simulation/body'
 import { snowClearance } from '../renderer/snowReach'
+import { GroundRain } from '../renderer/rainGround'
 import { bankReach } from './rings'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/Extensions/engine.multiRender'
@@ -110,6 +111,9 @@ export type LightFrame = {
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
+// Include the slanted-face offset of rained() and the roof filter. This
+// bound also works while the port is seen from a different, rotated chart.
+const roofReach = Math.hypot(Math.max(-plan[0], plan[0] + plan[2]), Math.max(-plan[1], plan[1] + plan[3])) + 32
 const HALF = Constants.TEXTURETYPE_HALF_FLOAT,
   BYTE = Constants.TEXTURETYPE_UNSIGNED_BYTE
 const pipelines = new WeakMap<Scene, Pipeline>()
@@ -164,6 +168,11 @@ export class Pipeline {
   private sunPlane?: SunPlane
   private sunTile = 0
   private soaked = false
+  private readonly groundRain = new GroundRain()
+  /** Captures and launch warmups have no subsequent weather pass. */
+  bindGroundRain(effect: Effect, terrain: boolean) {
+    this.groundRain.bind(effect, !!this.opaquePixels && !this.scene.metadata?.portCapture, terrain)
+  }
   private tiledTarget?: WebGLFramebuffer
   private tiledDisabled = false
   private buried = uncovered
@@ -654,6 +663,9 @@ export class Pipeline {
     // Motion since the last frame, for the ground and for the ship.
     const fixed = [frame.site, frame.ground].find((node) => node?.isEnabled())
     const site = fixed?.computeWorldMatrix(true) ?? Matrix.IdentityReadOnly
+    const roof = frame.site ? site : frame.raySite?.getWorldMatrix()
+    this.groundRain.prepare(frame.weather, frame.haze[1], camera.minZ, RADIUS,
+      roof?.m[12] ?? 0, roof?.m[14] ?? 0, roof ? roofReach : 0)
     const ship = frame.ship.computeWorldMatrix(true)
     const screen = view.multiply(straight)
     const back = Matrix.Invert(site as Matrix)
@@ -855,7 +867,7 @@ export class Pipeline {
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
     const t = this.targets!
     const coating = snowDepth > 0 || hoar > 0 || shipSnow > 0
-    const weathered = coating || wet > 0.01 || ice > 0 || shipWet > 0.01 || tide[1] > 0
+    const weathered = coating || wet > 0.01 || ice > 0 || shipWet > 0.01 || tide[1] > 0 || this.groundRain.needsSoak
     // On a dry departure the first patch of cold air can be seconds
     // away. Exercise the actual driver variant under the launch cover
     // without replacing even one pixel of the dry g-buffer.

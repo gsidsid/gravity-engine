@@ -9,6 +9,8 @@ import { before, finish, splice, spliced, surface } from './splice'
 // a steep slope comes from the land below it.
 const glimpsed = reflectedSurface + `
 uniform vec4 mantle;
+uniform vec3 cameraPosition;
+uniform vec4 waterLimits,shelterAt;
 vec4 seenAround(){
   vec3 n=normalize(mat3(world)*gN);
   return vec4(haze(reflectedTone(gTone,max(0.,dot(n,sun))*gSun,(.6+.4*n.y)*gAo)),1.);
@@ -63,6 +65,80 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
 #endif
 `
 
+// Read the guide just once, before treating any exposed earth. Keep the
+// road paint, markings and their own wetness at their original depth.
+const road = `  vec4 guide=roadAt(p.xz);
+  float footprint=max(.047,.58*max(length(px),length(py)));
+  float paved=1.-smoothstep(-footprint,3.1+4.*mid.z+footprint,guide.x);`
+
+const substrate = `
+#ifdef STREETS
+${road}
+#endif
+  float planted=0.;
+  if(moisture.x>0.&&glimpse.a<=0.){
+    // Same curved height as the weather pass. Leave room for the depth
+    // step both vertically and along the bent sea under an oblique ray.
+    vec3 here=cameraPosition-eye;
+    float radius=length(here.xz),bend_=waterLimits.z;
+    float height=here.y+dot(here.xz,here.xz)*bend_;
+    float error=waterLimits.w*range;
+    float margin=.15+error*(abs(eye.y)+bend_*range*(2.*radius+range*error));
+    float openAir=smoothstep(.05,1.8,height-waterLimits.x-margin);
+    openAir*=1.-shelterAt.w*smoothstep(-55.,0.,height+margin-waterLimits.y);
+    openAir*=smoothstep(272.15,277.15,biome.z);
+    float frozen_=max(max(max(snow,blue),max(cliff,seep)),max(max(pond,rift.share),oldIce));
+    float shore_=max(max(mere.water,mere.mud),max(mere.mound,max(sandy,strand)));
+    openAir*=1.-smoothstep(0.,.065,max(frozen_,shore_));
+    float mineral=max(max(rock,scree),max(max(raw,pan),max(floor_,heaped)));
+    openAir*=1.-smoothstep(.01,.54,mineral);
+    openAir*=1.-smoothstep(0.,.06,max(trodden,claimed));
+    if(shelterAt.z>0.)
+      openAir*=smoothstep(0.,750.,length(here.xz-shelterAt.xy)-shelterAt.z-range*error);
+#ifdef STREETS
+    openAir*=smoothstep(0.,18.,guide.x-(3.1+4.*mid.z+footprint));
+#endif
+#ifdef GRADED_SITE
+    vec2 edge_=abs(landPoint.xz-apronBounds.xy)-apronBounds.zw;
+    openAir*=smoothstep(95.,320.,max(edge_.x,edge_.y));
+#endif
+    exposedSoil=moisture.x*openAir;
+    planted=sat(max(max(wood.cover,sat(1.3*biome.w)),max(rich,living)));
+  }
+`
+
+const drainage = `
+  float soilByte=0.;
+  if(exposedSoil>0.&&moisture.y>0.){
+    // The slope comes from the mesh, before its relief. Roots and
+    // gravel drain first. Use the same hollows that shaped the ground.
+    float cover_=planted*(1.-.74*pebbles);
+    float basin=.49-.53*crest+.23*(.5-broad.w);
+    float variation=.38*(.5-mid.z)+.19*(.5-fine.z)+.18*ragged.y-.086*fleck.x;
+    float resolved=1.-smoothstep(.18,1.1,footing);
+    float dip=sat(basin+variation*resolved);
+    float level=1.-smoothstep(.0018,.019,grade);
+    float hollow_=dip*level*(1.-.59*pebbles);
+    float exposed=(1.-.94*smoothstep(.06,.85,cover_))*(1.-.85*pebbles);
+    float held=moisture.w*exposed*level;
+    float area=smoothstep(.76-.17*moisture.w,.97-.15*moisture.w,dip);
+    float share=exposedSoil*moisture.y;
+    float pool=held*area*resolved*smoothstep(.72,1.,share);
+    soilByte=floor(63.*share*(1.+pool)+.5);
+    // Match the fraction the weather pass will read. Preserve a broad
+    // highlight and the mean darkening after individual pools disappear.
+    float mean=held*smoothstep(.415,.83,basin)*(1.-resolved);
+    float amount=min(1.,soilByte/63.)*sat(moisture.z*(.84+.29*hollow_));
+    vec3 stain=mix(vec3(.41,.435,.445),vec3(.515,.575,.50),cover_);
+    stain=mix(stain,vec3(.61,.62,.63),.7*pebbles);
+    gTone*=mix(vec3(1.),stain*(1.-.25*mean),amount);
+    float grain_=clamp(.67-.16*hollow_+.084*cover_,.51,.75);
+    gRough=mix(gRough,min(gRough,mix(grain_,.47,mean)),amount*(1.-.55*pebbles));
+  }
+  grow();
+  if(soilByte>0.)lumenMeta.ra=vec2(128.+soilByte,3.)/255.;
+`
+
 /** Hands the ground of land/ground.ts to the light stage as a surface. */
 export const ground = spliced(({ vertexSource, fragmentSource }) => {
   return {
@@ -74,6 +150,13 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       before('#ifdef CLOSE_GROWTH', '  if(glimpse.a<=0.){veil=vec3(0.);transmission=1.;return;}\n'),
     ]),
     fragmentSource: splice(fragmentSource, [
+      [road, ''],
+      before('  float wet=climateAir.y;\n// The chart brings leaves of its own.', substrate),
+      ['vec2 bend,inout vec3 base,inout vec3 gradient', 'vec2 bend,float soil,inout vec3 base,inout vec3 gradient'],
+      ['range,duff,snow,bend*.4,ground,grad,soilLight);', 'range,duff,snow,bend*.4,exposedSoil,ground,grad,soilLight);'],
+      ['tint*=1.-.223*wet*(1.-.41*organic);', 'tint*=1.-.223*wet*(1.-soil)*(1.-.41*organic);'],
+      ['ground*=(1.-.247*wet)*(1.-.3*wet*sat(1.4*biome.w));',
+       'float woodWet=wet*(1.-exposedSoil);ground*=(1.-.247*woodWet)*(1.-.3*woodWet*sat(1.4*biome.w));'],
       before(
         'varying vec3 landPoint,eye;',
         surface + glimpsed + leafGLSL + '#ifdef CHARTED\n' + chartGLSL + '#endif\n',
@@ -114,7 +197,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
       ],
       before(
         'float glint=',
-        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2));gRough=mix(gRough,iceRough,blue);gRough=mix(gRough,.55,rift.share);
+        `gN=n;gRough=mix(mix(mix(coarse_,.8,rock),.82,snow),.12,sat(slick*1.2)*(1.-exposedSoil));gRough=mix(gRough,iceRough,blue);gRough=mix(gRough,.55,rift.share);
   // Still water lies level. Thin ice covers it where the day stays below freezing.
   float still_=pond*(1.-snow),lid=1.-smoothstep(272.,274.,biome.z);
   gRough=mix(gRough,mix(.05,.2,lid),still_);
@@ -148,6 +231,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
   if(shown_>0.){
     vec4 low=chartOf(p.xz+2.6*smoothstep(8.,45.,range)*ragged);
     low.a*=shown_;
+    planted=max(planted,low.a);
     float coarse=max(length(px),length(py)),narrow=min(length(px),length(py));
     float stands=smoothstep(3.,9.,range)*rich,turfy=1.;
     if(low.a>0.){
@@ -164,7 +248,7 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
         vec3(leafVisible(range),floorVisible(.6,range),floorVisible(2.3,range)));
       // The mean of the leaf layer still scatters light once individual
       // blades are smaller than a pixel. Wet leaves are a little smoother.
-      gRough=mix(gRough,mix(.91,.72,sat(climateAir.y)),.62*shed_*low.a);
+      gRough=mix(gRough,mix(.91,.72,sat(climateAir.y)*(1.-exposedSoil)),.62*shed_*low.a);
     }
     gTone=mix(gTone,mix(cover_,natural(brush.rgb),brush.a),low.a);
     gAo=mix(gAo,sat(illumination.g*(1.-.5*shade))*(1.-.58*roots.y)*mattedLight.y,low.a);gCrease=mix(gCrease,1.,low.a);
@@ -186,7 +270,8 @@ export const ground = spliced(({ vertexSource, fragmentSource }) => {
     ${waterSurface}
   }
   if(buried>0.)gN=normalize(mix(gN,bankNormal,buried));
-  grow();gl_FragColor=glimpse.a>0.?seenAround():groundMark();`,
+  ${drainage}
+  gl_FragColor=glimpse.a>0.?seenAround():groundMark();`,
       ],
     ]),
   }
