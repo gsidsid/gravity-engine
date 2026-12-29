@@ -474,12 +474,22 @@ const probeLighting = String.raw`
   vec3 wide=probeLight(normalize(N+vec3(0.,.32,0.)),skyMips-1.25);
   // Vertical surfaces get less open sky and some warmer ground light.
   vec3 ground=mix(vec3(.8,.69,.60),vec3(1.),skyward);
-  vec3 diffuse=wide*(1.65+1.18*skyward)*ground*openness;
+  // A dark city probe can be filled almost entirely by the street. Give
+  // exposed surfaces a cool sky and a warmer horizon to reflect at night.
+  // This is atmospheric fill, so orbital space stays dark.
+  float night=airMass.x*(1.-smoothstep(.07,.36,shown));
+  vec3 vault=vec3(.017,.028,.051)*night*(.24+.76*skyward);
+  vec3 diffuse=max(wide*(1.65+1.18*skyward)*ground,vault)*openness;
   vec4 b=vec4(min(diffuse,vec3(6.)),mix(1.,vis.w,share));
   vec3 shine=diffuse;
   if(rough<.55||metal>.12||kind==2||kind==5){
     vec3 R=reflect(-V,N);
     vec3 sharp=probeLight(R,skyMips*rough*.82)*1.25;
+    if(night>0.){
+      float horizon=1.-smoothstep(.0,.26+rough*.4,abs(R.y));
+      vec3 band=mix(vec3(.007,.015,.033)*(.55+.45*R.y),vec3(.068,.061,.067),horizon);
+      sharp=max(sharp,night*band);
+    }
     float amount=kind==2||kind==5?1.:max(1.-smoothstep(.26,.55,rough),smoothstep(.12,.55,metal));
     shine=mix(shine,sharp*mix(1.,openness,.65),amount);
   }
