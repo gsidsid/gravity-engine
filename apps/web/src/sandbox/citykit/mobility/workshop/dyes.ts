@@ -83,6 +83,27 @@ function factory(id:number,run:readonly number[]){
 // The public road bank uses negative demand and four independent tyres.
 export const coachDye=String.raw`
 #if defined(THIN_INSTANCES) && defined(MOTOR_TRACTION) && defined(PORT_FACE) && defined(VERTEXCOLOR) && defined(UV1)
+  #if defined(LUMEN) && defined(DIFFUSE) && !defined(PROFILE_PANES) && !defined(CITY_SHAPES)
+    if(motorDemand.w<0.&&motorDemand.z>3.5){
+      // The tyre maker stamps a rubbed land and dirty shoulders with
+      // grit (74). A cleaned demonstrator has the same tread relief,
+      // but moulded rubber under the dirt. Never change unsteered stock.
+      if(uv.y< -23.5&&uv.y> -43.&&portFace.z==74.){
+        fitted.zw=vec2(67.,.821);
+        // Divide out only the local salt pigment stamped in axleTyre.
+        // The actual vertex occlusion and root shadow beneath the
+        // mudguard must match the next mould land on the same wheel.
+        float yard=mod(-floor(motorDemand.w*.5+.25)-1.,64.);
+        vec3 powder=yard<21.?vec3(65.,67.,63.):yard<42.?vec3(100.,106.,103.):vec3(90.,81.,70.);
+        vColor.rgb*=vec3(24.,26.,25.)/powder;
+      }
+      // Show stands are horizontal, with a known angle to the ceiling
+      // rails. Carry the yaw in the spare component coordinate on the
+      // charted enamel alone. Glass uses this varying for its own rays.
+      if(uv.y<0.&&uv.y> -1.5&&portFace.z==69.&&portFace.x>9.5&&portFace.x<17.5)
+        componentP=finalWorld[2].xyz;
+    }
+  #endif
   if(motorDemand.w<0.&&motorPhase.z>.5&&portFace.z==69.&&uv.y> -1.5){
     ${factory(213,transfer)}
     ${Object.entries(pigments).map(([key,run])=>factory(+key,run)).join('\n')}

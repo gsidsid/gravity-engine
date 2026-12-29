@@ -17,6 +17,9 @@ export function roadDemand(lot:number,number:number,brake:number){
 // metres, including in the small motorway silhouettes.
 export const trafficPaint=String.raw`
 #ifdef MOTOR_TRACTION
+#if defined(LUMEN) && defined(THIN_INSTANCES) && defined(UV1) && defined(PORT_FACE) && defined(DIFFUSE) && defined(VERTEXCOLOR) && !defined(PROFILE_PANES) && !defined(CITY_SHAPES)
+  #define DEALER_FLOOR
+#endif
 float roadRule(float d,float w,float aa){
   return 1.-smoothstep(w-aa,w+aa,abs(d));
 }
@@ -44,6 +47,10 @@ void roadHub(float lot,vec2 axle,vec3 p,float px,bool rubber,inout vec3 colour,
   float aa=clamp(px*.68/r,.002,.065);
   float dust=yard==0?.36:yard==1?.47:.84;
   vec3 powder=yard==0?vec3(.058,.055,.046):yard==1?vec3(.085,.097,.101):vec3(.113,.067,.041);
+  #ifdef DEALER_FLOOR
+    bool displayWheel=motorLights.x>3.5&&motorLights.y<0.;
+    if(displayWheel)dust*=.043;
+  #endif
   if(rubber){
     // Two fine witness bands and the mould texture break up a polished
     // shoulder. A clean tread on the contact strip, dirt around the bead.
@@ -55,6 +62,14 @@ void roadHub(float lot,vec2 axle,vec3 p,float px,bool rubber,inout vec3 colour,
     gum*=.9+.18*grain+.19*rib*nearTyre;
     colour=mix(gum,powder,dust*(.03+(.081+.188*grain)*scuff));
     metal=0.;rough=clamp(.795-.132*scuff-.037*grain-.112*rib*nearTyre,.46,.89);
+    #ifdef DEALER_FLOOR
+      // Retain the tooling rings and dry grooves, buff only the cheek.
+      if(displayWheel){
+        float land=smoothstep(.677,.792,rho)*(1.-smoothstep(.878,.96,rho));
+        rough-=.089*land;
+        colour*=.973+.054*rib;
+      }
+    #endif
   }else{
     // Oxidised bell and a cut lip. Distinguish the hub from the tyre
     // even on small silhouettes. Preserve painted centre caps.
@@ -68,6 +83,15 @@ void roadHub(float lot,vec2 axle,vec3 p,float px,bool rubber,inout vec3 colour,
       rough=mix(rough,.27,.54*lip+.37*lathe);
       colour*=1.+.14*lip+.25*lathe;
       ao*=1.-.27*bed;
+      #ifdef DEALER_FLOOR
+        if(displayWheel){
+          float edge=smoothstep(.5,.59,rho);
+          float turned=fitted.z>65.5?1.:0.;
+          rough=mix(rough,.249-.062*turned-.027*edge+.043*bed,.79);
+          metal=mix(metal,.871+.082*turned,.77);
+          colour*=1.05+.151*edge+.082*lathe;
+        }
+      #endif
     }
   }
 }
@@ -151,6 +175,22 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
   float clean=1.-smoothstep(.08,.47,film);
   float variation=lumenHash(vec2(unit,17.))-.5;
   float specularAge=.032*variation+.24*film;
+  #ifdef DEALER_FLOOR
+    if(motorLights.x>3.5&&motorLights.y<0.){
+      // The road atlas contains chipped paint at a truck scale. Filter
+      // its slopes BEFORE adding long press lines and machining grain.
+      // Keep the substrate, stamped number die and ceramic badges.
+      bool enamel=stock==69&&lacquer.x>9.5&&lacquer.x<17.5;
+      bool alloy=stock==65||stock==66;
+      bool trim=stock==67||stock==68||stock==73;
+      if(enamel||trim||alloy){
+        float k=enamel?.071:trim?.139:.183;
+        slope*=k*(.53+.47*grain);
+        vec3 source=pow(max(vColor.rgb,vec3(0.)),vec3(2.2));
+        colour=mix(source,colour,enamel?.26:trim?.19:.54);
+      }
+    }
+  #endif
   // 65/66 are deliberately exposed satin and lathe-cut metal. A service
   // lip should carry a narrow glint against a dark socket, even in shade.
   if(stock==65||stock==66){
@@ -351,5 +391,95 @@ float cityCoat(float lot,vec3 p,vec3 n,float px,bool painted,inout vec3 colour,
   ao*=1.-.123*fan-.075*low;
   return roadFilm;
 }
+#ifdef DEALER_FLOOR
+// The only surfaces carrying a fixture chart are the factory clear
+// coats. The drawing is indexed by model, never by the rolling chassis
+// it shares with another body. Distances are from the tyre datum.
+float ceilingReturn(int id,vec2 hit,float blur,out vec3 source){
+  // Vesper's hoop is concentric with its rotating plinth.
+  source=vec3(1.,.689,.411);
+  float lengthwise=0.,crosswise=0.,radius=.164,span=2.57;
+  if(id==10)crosswise=abs(length(hit)-1.757);
+  else if(id==13){
+    // Consul. Two longitudinal 362 mm extrusions, each with a pair
+    // of narrow diffusers. The display faces 23 degrees off the rail.
+    vec2 p=mat2(.920505,-.390731,.390731,.920505)*hit;
+    crosswise=abs(abs(p.x)-1.923);
+    lengthwise=abs(p.y);
+    radius=.1064;span=2.5875;
+  }else if(id==11||id==17||id==14){
+    source=vec3(.804,.924,.823);
+    // The narrow electric van has longitudinal blades. The glassback
+    // and Sumi are both under the long transverse trays at -31 degrees.
+    vec2 p=id==14?hit:mat2(.857167,.515038,-.515038,.857167)*hit;
+    crosswise=id==14?abs(abs(p.x)-.8656):abs(abs(p.y)-1.758286);
+    lengthwise=abs(id==14?p.y:p.x);
+    radius=id==14?.13277:.23257;span=id==14?2.496:2.572;
+  }else{
+    // D7 and D2 have a clear hoistway between crane crossmembers.
+    source=vec3(1.,.851,.592);
+    vec2 p=(id==12?mat2(.45399,.891007,-.891007,.45399):
+                        mat2(.829038,-.559193,.559193,.829038))*hit;
+    crosswise=abs(abs(p.y)-(id==12?2.114604:2.326222));
+    lengthwise=abs(p.x);
+    radius=id==12?.1014:.09526;span=id==12?2.5535:2.3845;
+    if(id==12)source*=smoothstep(.229-blur,.229+blur,lengthwise);
+  }
+  // Integrate a softened slit rather than sharpening a point at its
+  // centre. At a grazing angle a wider highlight has less peak energy.
+  float line=smoothstep(-blur,blur,radius-crosswise)-smoothstep(-blur,blur,-radius-crosswise);
+  return line*(1.-smoothstep(span-blur,span+blur,lengthwise));
+}
+
+void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacquer,
+    inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao,
+    vec3 toEye,inout vec3 reflected){
+  roadPress(lot,p,n,px,stock,film,lacquer,colour,slope,rough,metal,ao);
+  if(motorLights.x<=3.5||motorLights.y>=0.)return;
+  if(stock==65||stock==66){
+    rough=mix(rough,stock==65?.235:.149,.57);
+    return;
+  }
+  if(stock==67||stock==68||stock==73){
+    // Black cast return, elastomer seal and woven insert are different
+    // parts. Keep the moulded tooth on a return at close range.
+    float carbon=stock==68?1.:0.;
+    float tooth=clamp(rough-(stock==67?.813:stock==73?.679:.482),-.067,.069);
+    rough=(stock==67?.718:stock==73?.636:.367)+tooth*.433;
+    metal=carbon*.135;
+    return;
+  }
+  if(stock!=69||lacquer.x<9.5||lacquer.x>17.5)return;
+  int id=int(floor(lacquer.x+.5));
+  if(id==16)return;
+  // Use all the measured top coats, including Consul and Sumi which
+  // would otherwise inherit the generic satin van finish.
+  float close=1.-smoothstep(.015,.069,px);
+  rough=mix(rough,clamp(.702*lacquer.y+.009,.149,.26),.81+.134*close);
+  metal=.038+.031*(id==13||id==17?1.:0.);
+  if(close<.001||abs(componentP.y)>.02)return;
+  vec2 forward=componentP.xz;
+  float axis=dot(forward,forward);
+  if(axis<.91||axis>1.09)return;
+  forward*=inversesqrt(axis);
+  vec3 eye=vec3(dot(toEye.xz,vec2(forward.y,-forward.x)),toEye.y,dot(toEye.xz,forward));
+  vec3 normal=normalize(n+slope-n*dot(n,slope));
+  float nv=clamp(dot(normal,eye),0.,1.);
+  vec3 ray=reflect(-eye,normal);
+  if(ray.y<.11||nv<.018)return;
+  float height=id==10?3.101:id==13?3.099:id==12?2.845:id==15?2.988:id==14?3.084:3.061;
+  float d=(height-p.y)/ray.y;
+  if(d<.074||d>8.2)return;
+  float width=clamp(.021+d*(.012+.853*rough*rough)+px*3.8,.027,.54);
+  vec3 source;
+  float strip=ceilingReturn(id,p.xz+d*ray.xz,width,source);
+  float f=.039+.583*pow(1.-nv,5.);
+  float weight=smoothstep(.11,.39,ray.y)*smoothstep(.018,.16,nv)*close;
+  reflected+=source*strip*weight*min(.273,2.29*f)*(.41+.59*ao);
+}
+// Only the deferred surface scope has the current eye and outgoing
+// light. Keep the stock call, moving paths and isolated GL interfaces.
+#define roadPress(L,P,N,X,S,F,C,A,B,R,M,O) presentationPress(L,P,N,X,S,F,C,A,B,R,M,O,viewDirectionW,glow)
+#endif
 #endif
 `
