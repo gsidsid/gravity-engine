@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { cpuSummary, cpuTimer, startCpuProfile } from '../scripts/flight-profile.mjs'
+import { cpuSummary, cpuTimer, launchTimer, startCpuProfile } from '../scripts/flight-profile.mjs'
 import { gpuSummary, installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 import { observeCanvas } from '../scripts/renderer-webgpu.mjs'
 import { withGPUPage } from './gpu-fixture.mjs'
@@ -29,6 +29,18 @@ test('starts V8 on the first replay update and stops after the final submission'
   submitted()
   await close
   assert.deepEqual(calls, ['Flight replay', 'Flight replay'])
+  assert.deepEqual(trace, { beginMs: 0, endMs: 50 })
+})
+
+test('the launch profile starts at script injection and stops on first ready without a replay timer', () => {
+  const calls = [], trace = {}
+  const ready = runInNewContext('(' + launchTimer.toString() + ')()', {
+    performance: { now: () => calls.length * 50 },
+    console: { profile: name => calls.push(name), profileEnd: name => calls.push(name) },
+  })
+  assert.deepEqual(calls, ['Flight launch'])
+  assert.equal(ready({}, trace), undefined)
+  assert.deepEqual(calls, ['Flight launch', 'Flight launch'])
   assert.deepEqual(trace, { beginMs: 0, endMs: 50 })
 })
 
@@ -177,6 +189,14 @@ if (process.argv.includes('--gpu'))
       assert(result.canvas > 0)
       assert(gpu.counts.render > 0 && gpu.counts.compute > 0)
       if (result.trace.timestampQuery) assert(gpu.timed >= 2, result.row.webgpu.unavailable)
+      const launch = await startCpuProfile(page, dir, dir, 'launch')
+      await page.evaluate(async source => {
+        const ready = Function('return (' + source + ')()')()
+        await new Promise(done => setTimeout(done, 50))
+        ready({}, {})
+      }, launchTimer.toString())
+      const startup = await launch()
+      assert(startup.samples > 0, startup.unavailable)
     }, { autoOpen: false })
   })
 test('stable group names retain pass identity across changing frame numbers', () => {

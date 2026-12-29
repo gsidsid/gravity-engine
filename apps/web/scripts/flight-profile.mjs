@@ -23,6 +23,18 @@ export function cpuTimer(engine, trace) {
   }
 }
 
+// Installed before the game modules load. The recorder creates the frame
+// timer on the first ready pose, before warmup or any replay updates.
+export function launchTimer() {
+  const beginMs = performance.now()
+  console.profile('Flight launch')
+  return (_engine, trace) => {
+    trace.beginMs = beginMs
+    trace.endMs = performance.now()
+    console.profileEnd('Flight launch')
+  }
+}
+
 function location({ url, lineNumber, columnNumber, functionName }, maps) {
   if (functionName === '(idle)') return { group: 'idle' }
   if (functionName === '(garbage collector)') return { group: 'gc' }
@@ -69,18 +81,19 @@ export function cpuSummary(profile, maps, symbols = {}) {
     self, byCaller, top }
 }
 
-export async function startCpuProfile(page, dist, out) {
+export async function startCpuProfile(page, dist, out, phase = 'cpu') {
   const session = await page.context().newCDPSession(page)
+  const title = phase === 'launch' ? 'Flight launch' : 'Flight replay'
   let profile
   session.on('Profiler.consoleProfileFinished', event => {
-    if (event.title === 'Flight replay') profile = event.profile
+    if (event.title === title) profile = event.profile
   })
   await session.send('Profiler.enable')
   await session.send('Profiler.setSamplingInterval', { interval: 1000 })
   return async () => {
     await session.send('Profiler.disable')
     await session.detach()
-    if (!profile) return { unavailable: 'No complete V8 profile for the measured flight' }
+    if (!profile) return { unavailable: 'No complete V8 profile for ' + title }
     writeFileSync(join(out, 'main.cpuprofile'), JSON.stringify(profile))
     const cache = new Map(), missingMaps = [], symbols = {}
     const result = cpuSummary(profile, url => {

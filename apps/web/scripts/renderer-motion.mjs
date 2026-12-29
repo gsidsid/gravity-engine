@@ -1,10 +1,10 @@
 // Trace consecutive rendered frames, including the incomplete ones. Run
 // against renderer-fixture.mjs output, never a build shipped to players.
-// Re-run a timing route with --profile-frame cpu (fixture --sourcemap)
+// Re-run a timing route with --profile-frame cpu, launch (fixture --sourcemap)
 // or --profile-frame gpu. For direct main-thread spans build a separate
 // fixture with --work and run --profile-frame work. All incur overhead.
 // Add --tile-counts to gpu to snapshot indirect arguments and tile coverage.
-import { cpuTimer, startCpuProfile } from './flight-profile.mjs'
+import { cpuTimer, launchTimer, startCpuProfile } from './flight-profile.mjs'
 import { installWork, workSummary } from './flight-work.mjs'
 import { installGpuProfile, gpuSummary } from './flight-gpu-profile.mjs'
 import { webGPUArgs } from './gpu-observer.mjs'
@@ -41,8 +41,8 @@ const frameProfile=o['profile-frame']
 const tileCounts=!!o['tile-counts']
 assert(!o.geometry||(o.telemetry&&!o.strict&&!timeGPU&&!frameProfile),'Run --geometry separately with --telemetry')
 assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
-assert(frameProfile===undefined||(['cpu','gpu','work'].includes(frameProfile)&&!timeGPU&&!o.strict),
-  'Run --profile-frame cpu, gpu or work separately from --gpu, --passes and --strict')
+assert(frameProfile===undefined||(['cpu','launch','gpu','work'].includes(frameProfile)&&!timeGPU&&!o.strict),
+  'Run --profile-frame cpu, launch, gpu or work separately from --gpu, --passes and --strict')
 assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
@@ -556,13 +556,14 @@ async function flight(site,n){
     page.evaluate(()=>{if(window.__telemetry)window.__telemetry.done=true}).catch(()=>{})
   })
   try{
-    const cpu=frameProfile==='cpu'&&await startCpuProfile(page,o.dist,out)
+    const cpu=(frameProfile==='cpu'||frameProfile==='launch')&&await startCpuProfile(page,o.dist,out,frameProfile)
     const args=JSON.stringify({align,bank,cameraMode,zoomStops,handoffs,track,path,plates,warm,W,H,profile,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(o.geometry?',geometry:('+installGeometryAudit.toString()+')()':'')+(bank?',opacity:'+cloudSample.toString():'')+
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')(false,'+tileCounts+')':'')+
+      (frameProfile==='launch'?',profileTimer:('+launchTimer.toString()+')()':'')+
       (frameProfile==='work'?',profileTimer:('+installWork.toString()+')()':'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'+(cpu?'\n//# sourceURL=flight-recorder.js\n':'')})
