@@ -13,6 +13,7 @@ if (process.argv.includes('--gpu'))
         .replace(/(vec4 grown\([^)]*\)\{)/, '$1visits++;')
       const fx = await fragment({
         width: w, height: h, uniforms: ['spread', 'footprint'], samplers: ['cloudBase', 'skyMap'],
+        outputs: ['rgba8unorm', 'rgba32float'],
         source: `
           precision highp float;
           uniform highp sampler3D cloudBase;
@@ -22,6 +23,7 @@ if (process.argv.includes('--gpu'))
           float localCloud(float t){return 0.;}
           float visits=0.;
           layout(location=0) out vec4 checked;
+          layout(location=1) out vec4 details;
           ${density}
           void main(){
             vec2 p=floor(gl_FragCoord.xy);
@@ -43,13 +45,14 @@ if (process.argv.includes('--gpu'))
             visits=0.;
             float found=waterAt(g,z,weather,footprint);
             checked=vec4(found==expected,found>0.,visits==0.&&z<=CREST,found>0.&&p.x==1.);
+            details=vec4(found,expected,abs(found-expected),visits);
           }`,
       })
       const tile = new Uint8Array(8 ** 3 * 4)
       const map = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false, false)
       const base = new RawTexture3D(tile, 8, 8, 8, Constants.TEXTUREFORMAT_RGBA, scene,
         false, false, Constants.TEXTURE_BILINEAR_SAMPLINGMODE)
-      let water = 0, empty = 0, edges = 0, changed = 0
+      let water = 0, empty = 0, edges = 0, changed = 0, missed = 0, largest = 0, worst
       for (const fill of [0, 1, 2]) {
         // Black, all maxima, and a strongly varying mix of extrema.
         for (let i = 0; i < tile.length; i++) tile[i] = fill === 2 ? (i * 37 + i * i * 11) & 255 : 255 * fill
@@ -60,9 +63,15 @@ if (process.argv.includes('--gpu'))
             e.setTexture('cloudBase', base)
             e.setTexture('skyMap', map)
           })
-          const bytes = await fx.read()
+          const bytes = await fx.read(), values = await fx.read(1)
           for (let i = 0; i < bytes.length; i += 4) {
             if (!bytes[i]) changed++
+            if (!values[i + 3] && values[i + 1] !== 0) missed++
+            if (values[i + 2] > largest) {
+              largest = values[i + 2]
+              worst = { fill, spread, footprint, x: i / 4 % w, y: Math.floor(i / 4 / w),
+                found: values[i], expected: values[i + 1], visits: values[i + 3] }
+            }
             if (bytes[i + 1]) water++
             if (bytes[i + 2]) empty++
             if (bytes[i + 3]) edges++
@@ -70,8 +79,8 @@ if (process.argv.includes('--gpu'))
         }
       }
       fx.dispose()
-      return { changed, water, empty, edges }
+      return { changed, missed, largest, worst, water, empty, edges }
     }, cloudsAloft)
-    assert.equal(measured.changed, 0)
+    assert.equal(measured.changed, 0, JSON.stringify(measured))
     assert.ok(measured.water > 10000 && measured.empty > 10000 && measured.edges > 100)
   })
