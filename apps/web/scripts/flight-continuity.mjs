@@ -9,6 +9,7 @@
 // cannot substitute for matching cloud phases between two builds.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { cloudSample } from './flight-cloud.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -36,7 +37,7 @@ const length = crossing==='slow'?192:128, cycles = crossing?1:3, width = 384, he
 const frameList = process.env.PLATES?.split(',').map(Number) ?? []
 assert(frameList.length <= 24 && frameList.every(i=>Number.isInteger(i) && i>=0 && i<length*cycles))
 
-function observe({ length, cycles, width, height, crossing, plate, readDepth, compare }) {
+function observe({ length, cycles, width, height, crossing, plate, readDepth, compare, opacity }) {
   const report = window.continuity = { samples:[], losses:0, warnings:[] }
   const images = window.framesCaptured = []
   const thumbnail = document.createElement('canvas')
@@ -90,35 +91,6 @@ function observe({ length, cycles, width, height, crossing, plate, readDepth, co
   // Read the sparse cloud rays before reconstruction, without changing
   // the renderer's draw bindings. The slow crossing is the same arc
   // 44.5 → 64 as the fast path. No additional frames at either end.
-  function opacity(f) {
-    const trace=window.__localCloud
-    if (!trace) throw Error('Use --cloudSamples in renderer-fixture.mjs')
-    const {part,known,phase,went}=trace
-    const {width:w,height:h}=part
-    const gl=f.scene.getEngine()._gl
-    const prior=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
-    let buffer
-    const raw=new Float32Array(w*h*4)
-    try {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,part._framebuffer)
-      buffer=gl.getParameter(gl.READ_BUFFER)
-      gl.readBuffer(gl.COLOR_ATTACHMENT0)
-      gl.readPixels(0,0,w,h,gl.RGBA,gl.FLOAT,raw)
-      if(gl.getError()!==gl.NO_ERROR)throw Error('Failed to read cloud transmission')
-    }finally{
-      if(buffer!=null)gl.readBuffer(buffer)
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,prior)
-    }
-    let steps=0,solid=0,empty=0
-    for(let i=0;i<w*h;i++){
-      const a=raw[i*4+3]
-      if(!Number.isFinite(a))throw Error('Non-finite cloud transmission')
-      if(i%w && Math.abs(a-raw[i*4-1])>.4)steps++
-      if(a<.1)solid++
-      if(a>.98)empty++
-    }
-    return {w,h,phase,known,went,steps,solid,empty}
-  }
   function change(gray,last,earlier){
     let total=0,spikes=0,edges=0
     for(let i=0;i<gray.length;i++){
@@ -214,7 +186,7 @@ try {
     })
     try {
       const opts=JSON.stringify({length,cycles,width,height,crossing,plate:frameList})
-      await page.addInitScript({content:'('+observe.toString()+')({...'+opts+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+'})'})
+      await page.addInitScript({content:'('+observe.toString()+')({...'+opts+',opacity:'+cloudSample.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+'})'})
       await page.goto(new URL('/sandbox.html'+site,server.resolvedUrls.local[0]).href)
       await page.waitForFunction(()=>window.continuity?.done||window.continuity?.losses,null,{timeout:210000})
       const report=await page.evaluate(()=>window.continuity)

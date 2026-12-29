@@ -1,5 +1,6 @@
 // Trace consecutive rendered frames, including the incomplete ones. Run
 // against renderer-fixture.mjs output, never a build shipped to players.
+import { cloudSample } from './flight-cloud.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve,join } from 'node:path'
@@ -20,7 +21,7 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
+  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
@@ -42,6 +43,8 @@ const warm=+(o.warm??0),realtime=!!o.realtime,pixels=!o.telemetry,target=+(o.tar
 // Explicit --depth on realtime pictures makes this a visual diagnostic:
 // readback waits for the GPU and can itself change the recorded cadence.
 const buffered=!!o.buffered
+const bank=!!o.bank
+assert(!bank||(!timeGPU&&!realtime&&pixels&&!buffered),'Use --bank with --cloudSamples in a fixed picture run')
 assert(!buffered||pixels,'--buffered requires a picture run')
 const depth=pixels&&(o.depth??(buffered||!realtime))
 assert(!o.depth||pixels,'Depth diagnostics require a picture run without --telemetry')
@@ -66,7 +69,7 @@ if(o['survey-track']!==undefined)assert(handoffs&&Array.isArray(track)&&track.le
   'Use --handoffs and 1 to 4 [waypoint,east,south] triples on the 128 m grid')
 const cameraMode=o.camera??'default'
 assert(['default','chase'].includes(cameraMode),'Use --camera default or --camera chase')
-const settings={cameraMode,handoffs,track,dpr,timeGPU,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
+const settings={bank,cameraMode,handoffs,track,dpr,timeGPU,passes:!!o.passes,warm,realtime,pixels,depth,buffered,plates,target,seed:+(o.seed||68341),speed,rate,steps,profile,margin,obstacles}
 assert(Number.isFinite(margin)&&margin>=0&&Number.isInteger(repeat)&&repeat>0&&repeat<=100)
 assert(Number.isInteger(settings.seed)&&Number.isInteger(width)&&width>=256&&width<=3840)
 assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored path')
@@ -77,7 +80,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,coverSamples,buffered,capture,grid}){
+function record({bank,opacity,edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,coverSamples,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0
   if(track){
@@ -193,6 +196,10 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
     if(track)window.__surveyAt=at
     leg=next?.leg??Math.max(1,at)
     const p=next?.point??path[at]
+    if(bank){
+      window.__flightPhase=34+at
+      window.__flightAnimation=22+p.seconds
+    }
     const a=path[leg-1],b=path[leg]
     const dt=b.seconds-a.seconds
     const previousPoint=pose??path[0]
@@ -240,6 +247,15 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
     }
     const r={}
     gpuTime?.end(r)
+    if(bank&&at>=0){
+      r.bank=opacity(f)
+      r.bank.sun=f.lumen.frame.sunward.asArray()
+      r.bank.windClock=f.animated
+      r.bank.jitter=[...f.lumen.jitter]
+      const air=f.planetScene?.weather
+      if(air)r.bank.air=[air.base_m,air.top_m,air.cloud,air.clouds?.middle?.base_m,air.clouds?.middle?.top_m,air.clouds?.middle?.cover]
+      if(r.bank.phase!==34+at)throw Error('Wrong bank phase at '+at)
+    }
     const tiles=scene?.auditTiles
     if(!started){
       quiet=scene?.whole&&(!tiles||tiles.settled)&&lumen.web.ready?quiet+1:0
@@ -473,8 +489,9 @@ async function flight(site,n){
   })
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
-    const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
-    const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',coverSamples:'+coverSamples.toString()+',grid:'+visibleGrids.toString():'')+
+    const args=JSON.stringify({bank,cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
+    const hooks=(bank?',opacity:'+cloudSample.toString():'')+
+      (depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',coverSamples:'+coverSamples.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
