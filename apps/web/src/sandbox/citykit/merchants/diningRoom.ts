@@ -1,6 +1,8 @@
 import { metal } from '../../port/metalwork'
 import type { Axes, Coating } from '../../vessel/geometry'
-import { type Bench, edge, pair, seal, soot, zinc } from '../tenants/workbench'
+import { type Bench, pair, seal, soot, zinc } from '../tenants/workbench'
+import { chair,banquette } from './diningSeams'
+import { atRail,placeSetting } from './diningServiceware'
 
 export const steel=metal.satin(0x697478)
 export const brass=metal.turned(0xb5824f),nickel=metal.turned(0xacaeaa)
@@ -38,28 +40,6 @@ export function floor(b:Bench,x:number,w:number,d:number,h:number,stock:Coating)
     }
   }
   if(fine)for(const s of pair)box(seal,x,.019,d*(s<0?.296:.655),w-.219,.009,.012)
-}
-
-// Pulled porcelain rim, recessed cup and retained liquid meniscus. These
-// form part of a place setting, never a ladder of repeated product icons.
-function crockery(b:Bench,x:number,y:number,z:number,i:number){
-  const {t,at,lod,fine,box}=b
-  if(!lod)return
-  const n=fine?14:9
-  const bowl=i%2===0
-  if(bowl){
-    t.turn(chalk,at(x,y,z),[[-.003,0],[-.003,.054],[.012,.062],[.047,.132],[.058,.135],
-      [.061,.127],[.024,.072],[.014,.063],[.014,0]],n,vertical)
-    if(fine)t.pipe(rust,at(x,y+.011,z),at(x,y+.033,z),.091,11)
-  }else{
-    t.turn(i%3?tea:clay,at(x,y,z),[[-.004,0],[-.004,.046],[.087,.054],
-      [.096,.049],[.096,.043],[.033,.042],[.032,0]],n,vertical)
-    t.pipe(ash,at(x,y+.031,z),at(x,y+.071,z),.046,n)
-  }
-  if(!fine)return
-  const a=z+.177
-  box(paper,x+.019,y+.003,a,.194,.008,.104)
-  for(const s of pair)box(i%3?nickel:brass,x-.013,y+.008,a+s*.016,.203,.009,.007)
 }
 
 // Light falls between the two seats. Closed steel shades on the coast,
@@ -113,8 +93,8 @@ export function pendant(b:Bench,x:number,y:number,z:number,high:number,style:num
 // Back-to-back padded seats face one another across a pedestal table.
 // The rear edges remain beyond the service aisle. A shared upholstered
 // rail and a loose, tubular-legged chair have different footprints.
-export function table(b:Bench,x:number,w:number,z:number,style:number,index:number){
-  const {at,t,box,pan,dry,ice,lod,fine}=b
+export function table(b:Bench,x:number,w:number,z:number,style:number,index:number,upholstered?:boolean){
+  const {at,t,box,dry,ice,lod,fine}=b
   const width=Math.min(w-.136,2.117)
   const seat=width*.322,slab=width*.424
   const dark=style===0?olive:style===1?navy:style===3?tea:style===4?wine:dry?gold:flax
@@ -132,43 +112,23 @@ export function table(b:Bench,x:number,w:number,z:number,style:number,index:numb
     const v=z+((index+1)%3===0&&s===-1?.051:0)
     const back=u+s*width*.108
     const widthSeat=width*.246
-    if(style===3||style===4||ice&&style===2){
-      pan(iron,u,.216,v,widthSeat-.046,.407,.587,.033)
-      pan(dark,u,.443,v,widthSeat,.131,.627,.041)
-      pan(dark,back,.624,v,.114,.841,.609,.046)
-      if(lod){
-        box(dry?brass:zinc,back,1.039,v,.12,.031,.604)
-        box(soot,u,.121,v+.294,widthSeat-.092,.057,.014)
-        if(fine)for(const k of pair)box(steel,back,.653,v+k*.269,.126,.028,.037)
-      }
-    }else{
-      const g=widthSeat*.379
-      for(const a of pair){
-        if(!lod)box(iron,u+a*g,.226,v,.036,.424,.414)
-        else{
-          for(const k of pair)t.pipe(iron,at(u+a*g,.015,v+.188*k),
-            at(u+a*g,.444,v+.188*k),.021,fine?8:6)
-          box(zinc,u+a*g,.214,v,.033,.033,.395)
-        }
-      }
-      box(ash,u,.426,v,widthSeat,.077,.482)
-      pan(dark,u,.482,v,widthSeat-.017,.079,.472,.029)
-      for(const k of pair)box(ash,back,.652,v+.166*k,.042,.502,.044)
-      box(wood,back,.874,v,.064,.171,.463)
-      if(fine)box(brass,back,.808,v+.222,.041,.019,.054)
-    }
-    if((index+(s>0?1:0))%3!==0)crockery(b,x+s*slab*.235,height,z-.039,index+(s>0?1:0))
+    const fixed=upholstered??(style===3||style===4||ice&&style===2)
+    const code=index*7+(s===1?1:0)
+    if(fixed)banquette(b,u,v,widthSeat,back,dark,code)
+    else chair(b,u,v,widthSeat,back,dark,code)
   }
-  if(fine&&index%2){
-    box(iron,x,height+.052,z-.197,.12,.111,.083)
-    box(paper,x,height+.127,z-.197,.101,.071,.027)
+  if(lod){
+    // The polished cap wraps the near lip. It projects through the
+    // surface, leaving the broad central face free of coincident films.
+    box(style===0?brass:nickel,x,.737,z+.313,slab-.039,.018,.012)
+    placeSetting(b,x,height,z,style,index,slab)
   }
 }
-const iron=metal.satin(0x364146),wood=metal.grit(0x97684b)
+const iron=metal.satin(0x364146)
 
 // A short shared meal rail with stools. Its slim cantilever clears the
 // knees. A single occupied place leaves the other stool pulled back.
-export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2,served=true){
+export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2,served=true,seed=1){
   const {box,lod,t,at,fine}=b
   const height=.992,span=w-.127
   box(ash,x,height-.043,z,span,.082,.361)
@@ -177,24 +137,36 @@ export function bar(b:Bench,x:number,w:number,z:number,style:number,count=2,serv
     const a=x+s*(span*.5-.087)
     box(iron,a,.49,z+.061,.059,.947,.103)
     box(zinc,a,.043,z+.048,.169,.071,.243)
-    if(lod)box(steel,a,.831,z-.018,.051,.193,.219)
+    if(lod){
+      box(steel,a,.831,z-.018,.051,.193,.219)
+      box(iron,a,.341,z-.091,.041,.064,.297)
+    }
+  }
+  if(lod){
+    // One load-bearing toe rail in front of the row. The stool posts
+    // can be demounted individually with the rail still in place.
+    const g=span*.5-.054
+    t.pipe(nickel,at(x-g,.347,z-.231),at(x+g,.347,z-.231),.023,fine?10:6)
+    box(coal,x,.985,z+.186,span-.027,.018,.021)
   }
   for(let j=0;j<count;j++){
     const u=x+span*((j+.5)/count-.5),v=z-.421-.066*(j%2)
-    const n=fine?16:lod?10:7
+    const n=fine?13:lod?9:7
     if(lod){
       t.pipe(iron,at(u,.016,v),at(u,.076,v),.196,n,.134)
       t.pipe(nickel,at(u,.059,v),at(u,.655,v),.037,n)
       t.pipe(steel,at(u,.618,v),at(u,.697,v),.147,n)
-      t.pipe(style===0?gold:style===3?navy:wine,at(u,.681,v),at(u,.746,v),.173,n)
-      if(fine){
-        t.pipe(edge,at(u-.139,.291,v),at(u+.139,.291,v),.023,8)
-        if(j===0)b.wear(x,height+.031,z+.1885,span*.6,.016,3,style)
+      const fabric=style===0?gold:style===3?navy:wine
+      t.turn(fabric,at(u,.682,v),[[0,0],[0,.156],[.014,.184],[.048,.182],[.071,.151],[.071,0]],n,vertical)
+      if(style===1||(style===2&&j===count-1)){
+        for(const s of pair)box(steel,u+s*.074,.819,v-.154,.031,.233,.047)
+        b.pan(style===1?elm:fabric,u,.938,v-.168,.306,.102,.048,.034)
       }
+      if(fine&&j===0)b.wear(x,height+.031,z+.1885,span*.6,.016,3,style)
     }else{
       box(nickel,u,.347,v,.077,.667,.073)
       b.pan(iron,u,.687,v,.332,.116,.333,.042)
     }
-    if(served&&j===0)crockery(b,u+.031,height+.032,z-.065,1)
+    if(lod&&j===(served?seed%count:count-1))atRail(b,u,height+.032,z,style,seed)
   }
 }

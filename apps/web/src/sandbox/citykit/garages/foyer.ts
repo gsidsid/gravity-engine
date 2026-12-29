@@ -2,11 +2,16 @@ import { formedTube, metal } from '../../port/metalwork'
 import { tile } from '../../port/kit'
 import { type V, Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
+import { indoors } from '../merchants/shelter'
 import { type Yard, iron, nickel, ochre, openLight, paper, seal, sides, steel } from './yard'
 
 // The reader is on the public side of the separation wall. An operator
 // facing -Z from the through walk can approach without crossing a lane.
 export function pay(b:Yard,x:number,z:number){
+  indoors(b.g,()=>machine(b,x,z))
+}
+
+function machine(b:Yard,x:number,z:number){
   const {box,lid,t,fine,mid,light,frame,paint}=b
   const steelFace=metal.satin(b.ice?0x94a4ac:b.dry?0x9c8772:0x8f9992)
   const lens=metal.enamel(0x1e3639),rubber=metal.elastic(0x292e2b)
@@ -135,7 +140,7 @@ export function foyer(b:Yard,right:number){
     }
   }
   pay(b,rx,v-3.33)
-  counter(b,7.243,right-.543,back+.36)
+  indoors(g,()=>counter(b,7.243,right-.543,back+.36))
   if(!mid)return
   box(steel,rx,2.749,back+.127,3.328,.684,.414)
   b.lid(b.frame,rx,2.788,back+.402,3.197,.561,.127,.037)
@@ -154,8 +159,10 @@ export function foyer(b:Yard,right:number){
       box(ochre,a,.772,v-.65,.211,.301,.032)
       if(fine)box(steel,a,1.991,v-.655,.134,1.871,.083,.014)
     }
-    box(seal,rx,.045,v-.837,3.357,.017,.541)
-    if(fine)for(let i=0;i<31;i++)box(steel,rx+(i-15)*.106,.057,v-.831,.064,.014,.488)
+    indoors(g,()=>{
+      box(seal,rx,.045,v-.837,3.357,.017,.541)
+      if(fine)for(let i=0;i<31;i++)box(steel,rx+(i-15)*.106,.057,v-.831,.064,.014,.488)
+    })
   }else if(dry){
     const n=fine?9:4
     for(let j=0;j<n;j++)box(iron,rx,2.989,v-.692-j*(1.549/n),3.241,.109,1.087/n,.012)
@@ -170,10 +177,12 @@ export function foyer(b:Yard,right:number){
     }
   }
   if(!fine)return
-  for(const a of [rx-1.027,rx+1.034]){
-    box(iron,a,.056,v-2.393,.193,.039,.778,.007)
-    for(let i=0;i<4;i++)box(ochre,a,.071,v-2.685+i*.19,.147,.026,.084,.011)
-  }
+  indoors(g,()=>{
+    for(const a of [rx-1.027,rx+1.034]){
+      box(iron,a,.056,v-2.393,.193,.039,.778,.007)
+      for(let i=0;i<4;i++)box(ochre,a,.071,v-2.685+i*.19,.147,.026,.084,.011)
+    }
+  })
   box(steel,right-.469,.536,v-.493,.123,.912,.381,.031)
   box(ochre,right-.441,.883,v-.319,.128,.147,.064)
   for(const a of [.232,.813,1.396])box(nickel,right-.422,a,v-.396,.094,.173,.177,.017)

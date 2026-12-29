@@ -1,3 +1,4 @@
+import { lightfall } from './diningLightfall'
 import { type Bench, pair, seal, soot, strip, zinc } from '../tenants/workbench'
 import { ash, brass, chalk, clay, coal, elm, flax, jade, milk, nickel, olive, paper,
   rust, steel, tea, warm } from './diningRoom'
@@ -30,6 +31,7 @@ function serviceDoor(b:Bench,x:number,w:number,scheme:number){
 
 function pass(b:Bench,x:number,w:number,scheme:number){
   const {box,lod,fine,ice,dry}=b
+  const first=b.t.pos.length/3
   const paint=scheme===0?tea:scheme===1?elm:scheme===3?rust:ice?steel:dry?ash:olive
   box(paint,x,.487,.289,w-.036,.942,.449)
   box(seal,x,.173,.505,w-.076,.168,.047)
@@ -43,6 +45,10 @@ function pass(b:Bench,x:number,w:number,scheme:number){
     const u=x+(w*.5-.097)*s
     box(zinc,u,1.461,.348,.113,.786,.388)
     if(!lod)continue
+    const root=u-s*.048
+    box(ice?steel:brass,root,1.529,.244,.041,.358,.137)
+    b.t.beam(zinc,b.at(root,1.409,.278),b.at(root,1.758,.52),.041,.038)
+    if(fine)box(nickel,root,1.463,.292,.057,.036,.059)
     const a=x+(w*.254-.036)*s
     box(ice?chalk:dry?ash:tea,a,.589,.523,w*.48-.093,.523,.048)
     box(coal,a,.756,.548,.31,.069,.033)
@@ -64,6 +70,7 @@ function pass(b:Bench,x:number,w:number,scheme:number){
     const n=Math.ceil((w-.36)/.183)
     for(let j=0;j<n;j++)box(zinc,x+(w-.317)*((j+.5)/n-.5),2.018,.523,.033,.106,.029)
   }
+  lightfall(b,first,x,1.724,.614,w*.631,true)
 }
 
 function booth(b:Bench,x:number,w:number,scheme:number){
@@ -80,7 +87,24 @@ function booth(b:Bench,x:number,w:number,scheme:number){
   box(fabric,x,.706,.343,w-.1,.311,.105)
   box(brass,x,.864,.286,w-.061,.054,.286)
   box(ice?steel:ash,x,.411,.432,w-.195,.171,.628)
-  box(fabric,x,.488,.486,w-.148,.127,.493)
+  b.pan(fabric,x,.488,.486,w-.148,.127,.493,.042)
+  const first=b.t.pos.length/3
+  box(trim,x,2.216,.329,w-.116,.112,.306)
+  box(warm,x,2.153,.38,w*.721,.024,.091)
+  if(lod){
+    const bays=Math.min(4,Math.max(2,Math.floor(w/.753)))
+    for(let i=0;i<bays;i++){
+      const u=x+(w-.311)*((i+.5)/bays-.5)
+      b.pan(fabric,u,1.239,.255,(w-.311)/bays-.042,.481,.072,.043)
+      if(fine)box(brass,u,1.242,.29,.022,.024,.022)
+    }
+    for(const s of pair){
+      const u=x+s*(w*.5-.204)
+      box(trim,u,2.082,.338,.062,.232,.124)
+      b.t.beam(zinc,b.at(u,1.961,.297),b.at(u,2.194,.447),.029,.037)
+    }
+  }
+  lightfall(b,first,x,2.165,.417,w*.421,true)
   for(const s of pair){
     const a=x+s*(w*.5-.238)
     box(steel,a,.228,.518,.082,.412,.343)
@@ -165,7 +189,15 @@ export function waitingBench(b:Bench,x:number,w:number,d:number,scheme:number){
   const centre=d-.483
   box(stain,x,.341,centre,w-.122,.124,.61)
   box(ice?jade:flax,x,.428,centre,w-.113,.139,.581)
-  box(fabric,x,.683,d-.216,w-.108,.477,.119)
+  b.pan(fabric,x,.683,d-.216,w-.108,.477,.119,.037)
+  if(b.lod){
+    const n=Math.max(2,Math.floor(w/.716))
+    for(let j=0;j<n;j++){
+      const a=x+(w-.147)*((j+.5)/n-.5)
+      b.pan(ice?jade:flax,a,.848,d-.17,(w-.147)/n-.033,.186,.127,.033)
+    }
+    box(nickel,x,.953,d-.165,w-.151,.059,.091)
+  }
   for(const s of pair){
     const u=x+(w*.5-.231)*s
     box(steel,u,.198,centre,.154,.367,.522)

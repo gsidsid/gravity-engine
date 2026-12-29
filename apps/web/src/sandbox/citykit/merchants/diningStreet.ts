@@ -7,6 +7,8 @@ import { merchant } from './shops'
 import { diningRoom, type DiningRoom } from './diningPlan'
 import { kitchen } from './diningKitchen'
 import { streetWindows } from './diningJoinery'
+import { lightfall,welcome } from './diningLightfall'
+import { settle } from './diningSeams'
 import { plenum, stations, waitingBench } from './diningStations'
 import {
   ash, bar, brass, chalk, clay, coal, elm, flax, floor, nickel,
@@ -36,6 +38,25 @@ function sink(b:Bench,x:number){
   if(fine)for(let j=0;j<6;j++)box(steel,x+.521+.031*j,1.015,.412,.014,.019,.396)
 }
 
+// A short room has a proprietor's pair at the first bay. Longer
+// establishments mix service furniture with sheltered waiting places.
+type Cover='chairs'|'booth'|'rail'|'settle'|'wait'
+const house:Record<DiningRoom['sash'],Cover[]>={
+  bread:['chairs','booth','rail','settle','chairs'],
+  tea:['chairs','settle','rail','booth','chairs','settle'],
+  steam:['rail','chairs','booth','rail','settle'],
+  bistro:['booth','chairs','settle','chairs','booth','rail'],
+  coffee:['rail','settle','chairs','rail','booth'],
+  grill:['booth','rail','chairs','booth','settle','rail'],
+}
+export function cover(p:DiningRoom,j:number):Cover{
+  const n=p.seats.length,types=house[p.sash]
+  if(n>5&&j>0&&(j===Math.round(n*.45)||n>12&&j===n-3))return 'wait'
+  const choice=types[(j+(j>4?p.index%3:0))%types.length]
+  if(p.seats[j].w<=1.907)return j%3===1&&p.seats[j].w>1.391?'settle':'rail'
+  return choice
+}
+
 export function roomDrawing(b:Bench,p:DiningRoom){
   const {box,ice,dry,lod}=b
   const {width:w,start,end,side:s,depth:d,scheme}=p
@@ -54,24 +75,30 @@ export function roomDrawing(b:Bench,p:DiningRoom){
   }
   streetWindows(b,p)
   indoors(b.g,()=>{
+    welcome(b,s*p.door,1.966,scheme===0?tea:scheme===2?elm:ice?steel:flax,dry?brass:steel)
+    const first=b.t.pos.length/3
     kitchen(b,s*p.galley,scheme,height,2.506,p.word)
+    lightfall(b,first,s*p.galley,2.062,.646,1.062)
     if(end-p.galley>3.174)sink(b,s*(p.galley+2.069))
     const lo=p.galley+(end-p.galley>3.174?2.872:1.392)
     stations(b,lo,end,s,scheme,p.index)
     plenum(b,start+p.sign,end,s,scheme)
     const seats=p.seats
     for(const [j,q] of seats.entries()){
-      const u=s*q.x,wide=q.w>1.907
-      const wait=seats.length>5&&j>0&&(j===Math.round(seats.length*.45)||
-        seats.length>12&&j===seats.length-3)
-      const rail=scheme===1?j%4!==1:scheme===3?j%3===1:scheme===2?j%4===2:scheme===4&&j%5===3
-      if(wait)waitingBench(b,u,q.w-.119,d,scheme)
-      else if(!wide||rail){
+      const u=s*q.x,fit=cover(p,j),seed=p.index*7+j
+      const high=ice?2.113:2.044,lamp=d-.643
+      const lit=j===0||fit!=='wait'&&(j%3===1||scheme===0&&j%2===0)
+      const start=b.t.pos.length/3
+      if(fit==='wait')waitingBench(b,u,q.w-.119,d,scheme)
+      else if(fit==='rail'){
         const count=q.w>2.748?3:q.w>1.631?2:1
-        bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0)
-      }else table(b,u,q.w-.117,d-.553,scheme,j)
-      if(!j||!wait&&(j%3===1||scheme===0&&j%2===0))
-        pendant(b,u,ice?2.113:2.044,d-.643,height,scheme)
+        bar(b,u,q.w-.138,d-.291,scheme,count,!j||(j+p.index)%3!==0,seed)
+      }else if(fit==='settle')settle(b,u,q.w-.119,d,scheme,seed)
+      else table(b,u,q.w-.117,d-.553,scheme,seed,fit==='booth')
+      if(lit){
+        lightfall(b,start,u,high,lamp,scheme===1?.984:.817)
+        pendant(b,u,high,lamp,height,scheme)
+      }
     }
     if(end-p.outer>5.667){
       // A sideboard behind the reeded pane leaves a turning space at

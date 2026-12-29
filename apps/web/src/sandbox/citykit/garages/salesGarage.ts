@@ -25,7 +25,6 @@ function terrazzo(a:Gallery){
     t.face([[l,bed,v-x],[r,bed,v-x],[r,bed,v-z],[l,bed,v-z]],m,Y)
   }
   const right=u-1.014
-  t.face([[3.38,0,v],[right,0,v],[right,bed,v-.674],[3.38,bed,v-.674]],a.asphalt,Y)
   if(!mid){strip(tiles,3.38,right,.674,14.826);return}
   const contrast=metal.grit(salon?0x807972:atelier?0x9fa6a2:0x6a6c67)
   const grout=metal.grit(salon?0x524b44:atelier?0x717975:0x494d4a)
@@ -101,7 +100,18 @@ function envelope(a:Gallery){
 
 function salesHall(b:Yard){
   const a=gallery(b)
-  indoors(a.g,()=>terrazzo(a))
+  // Return the flashing from the door drive to the face of the jambs.
+  // Only the sill below this opening belongs to the covered entrance.
+  const {v,gate:{x,half}}=a
+  a.box(a.trim,x,2.953,v-.112,2*half+.168,.076,.224,.012)
+  const ramp=(l:number,r:number,m:Coating)=>
+    a.t.face([[l,0,v],[r,0,v],[r,salesGrade,v-.674],[l,salesGrade,v-.674]],m,Y)
+  ramp(3.38,x-half,a.asphalt)
+  ramp(x+half,a.u-1.014,a.asphalt)
+  indoors(a.g,()=>{
+    ramp(x-half,x+half,seal)
+    terrazzo(a)
+  })
   envelope(a)
   displayWall(a)
   indoors(a.g,()=>{
