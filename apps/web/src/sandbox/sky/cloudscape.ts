@@ -687,7 +687,12 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
     for(int pass=0;pass<2;pass++){
       vec2 interval=pass==0?layer.xy:layer.zw;
       if(interval.x>=interval.y||mid.a<.02||(pass>0&&second<=0.))break;
-      float flat_=smoothstep(16.,28.,interval.x),at=0.;
+      // A sparse layer is mostly openings in the volume. Flattening it
+      // to the mean water column closes those openings even from directly
+      // overhead. Keep its carved edges until they leave the local view.
+      // Dense decks and rays along the horizon still take the short walk.
+      float broken=(1.-smoothstep(.25,.55,cloudMiddle.z))*smoothstep(.54,.8,-d.y);
+      float flat_=mix(smoothstep(16.,28.,interval.x),smoothstep(60.,110.,interval.x),broken),at=0.;
       vec4 part=vec4(0.,0.,0.,1.);
       cloudFront=1e3;
       if(flat_<1.)part=middleLight(origin,d,interval,used,shift,bottom,top,heapy,sunC,skyC,floorC,toSun,fade,at);
