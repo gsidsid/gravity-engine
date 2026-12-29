@@ -1,4 +1,4 @@
-name: Capital kerbwaffleiron study
+name: Capital kerbtourer study
 on:
   workflow_dispatch:
 permissions:
@@ -43,28 +43,40 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: refectory
+      - name: tourerFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PLATES=1 VIEWS=DINING,PANTRY THEMES=$name node tools/capital/dispatch/refectory.mjs 2>&1 | tee refectory.txt
-      - name: lampbench
+          SHEET=1 THEMES=$name node tools/capital/dispatch/tourerFit.mjs 2>&1 | tee tourerFit.txt
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lampbench.mjs 2>&1 | tee lampbench.txt
-      - name: ennAngles
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
+      - name: roadpress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/ennAngles.mjs 2>&1 | tee ennAngles.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 4 2>&1 | tee roadpress.txt
+      - name: catchFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/catchFit.mjs 2>&1 | tee catchFit.txt
+      - name: ordoFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoFit.mjs 2>&1 | tee ordoFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwaffleiron-${{ matrix.mission }}
+          name: kerbtourer-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
