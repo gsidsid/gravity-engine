@@ -14,7 +14,7 @@ env:
   GRAVITY_PACKAGE_ROADS: '1'
   RUSTUP_TOOLCHAIN: 1.90.0
   CARGO_INCREMENTAL: 0
-  EXPECTED_WEB: 02968392f604eb1f641279606730791f71d9527d
+  EXPECTED_WEB: 561b28f6909f582162854edecb13231000401e84
 jobs:
   build:
     if: github.ref == 'refs/heads/work/flight-362-webgpu-fps' && inputs.suite != 'linux'
@@ -99,11 +99,12 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - name: Verify the source and prepare software WebGPU
+        timeout-minutes: 5
         run: |
           test "$(git rev-parse HEAD:apps/web)" = "$EXPECTED_WEB"
           npm ci --prefix apps/host --no-fund --no-audit
           npm ci --prefix apps/web --no-fund --no-audit
-          apps/web/node_modules/.bin/playwright install --with-deps chromium
+          apps/web/node_modules/.bin/playwright install --only-shell chromium
       - name: Isolate WebGPU startup with SwiftShader on an empty Linux host
         working-directory: apps/web
         env:
@@ -135,7 +136,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/reports"
           status=0
-          for name in gpu-layouts webgpu-compiler; do
+          for name in gpu-layouts gpu-startup webgpu-compiler; do
             node "tests/$name.test.mjs" --gpu > "$GITHUB_WORKSPACE/reports/$name.log" 2>&1 || status=1
             tail -16 "$GITHUB_WORKSPACE/reports/$name.log" | cut -c1-220
           done

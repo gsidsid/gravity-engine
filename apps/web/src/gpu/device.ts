@@ -64,6 +64,17 @@ class Renderer extends WebGPUEngine {
     return typeof args[0] === 'number' ? reserveVertices(this, args[0], args[2]) : super.createVertexBuffer(...args)
   }
 
+  // Babylon also calls initAsync directly when it restores a presentation.
+  // An uncancellable requestDevice can finish after the canvas was retired.
+  override async initAsync(...args: Parameters<WebGPUEngine['initAsync']>) {
+    if (this.isDisposed) throw Error('WebGPU renderer disposed')
+    try {
+      await super.initAsync(...args)
+    } finally {
+      if (this.isDisposed) this._device?.destroy()
+    }
+  }
+
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.
   override drawElementsType(mode: number, start: number, count: number, instances?: number) {
@@ -162,13 +173,7 @@ export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = 
   async function initialize() {
     // Only native WGSL reaches Babylon's backend. Never load CDN compilers.
     const local = { jsPath: '', wasmPath: '' }
-    try {
-      await engine.initAsync(local, local)
-    } finally {
-      // A requestDevice call cannot be cancelled. Release a late device
-      // even if Babylon rejects initialization after canvas disposal.
-      if (engine.isDisposed) engine._device?.destroy()
-    }
+    await engine.initAsync(local, local)
     if (engine.isDisposed) return
     engine.maxFramesInFlight = 2
     if (flight) await prepareMaterials(engine)
