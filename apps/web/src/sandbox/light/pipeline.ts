@@ -23,6 +23,8 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { surfaceMark } from './glsl'
 import { pathGrid } from './pathGrid'
+import { Wavelet } from './wavelet'
+import { WaveletCheck } from './waveletCheck'
 import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
@@ -144,6 +146,8 @@ export class Pipeline {
   private readonly scene: Scene
   private readonly engine: WebGPUEngine
   private readonly quad: EffectRenderer
+  private readonly wavelet?: Wavelet
+  private readonly waveletCheck?: WaveletCheck
   private readonly stages: Record<
     'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
@@ -204,6 +208,11 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
+    const filter = new URLSearchParams(globalThis.location?.search).get('lightFilter')
+    if (filter !== 'fragment') this.wavelet = new Wavelet(this.engine)
+    if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
+    const status = this.engine.getRenderingCanvas()?.dataset
+    if (status) status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
     this.web = openWeb(scene)
     this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
@@ -520,14 +529,15 @@ export class Pipeline {
     const { engine } = this
     const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
     const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
-    const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, linear = false) =>
+    const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, storage = false) =>
       engine.createMultipleRenderTarget(
         size,
         {
           label,
           textureCount: types.length,
           types,
-          samplingModes: types.map(() => (linear ? 2 : 1)),
+          samplingModes: types.map(() => Constants.TEXTURE_NEAREST_SAMPLINGMODE),
+          creationFlags: storage ? types.map(() => Constants.TEXTURE_CREATIONFLAG_STORAGE) : undefined,
           formats: types.map(() => Constants.TEXTUREFORMAT_RGBA),
           generateDepthBuffer: depth,
           generateDepthTexture: depth,
@@ -579,7 +589,8 @@ export class Pipeline {
       pool: many('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }, [HALF, HALF]),
       paths: many('paths', half, [HALF, HALF, HALF]),
       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
-      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
+      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF], false, !!this.wavelet)),
+      reference: this.waveletCheck ? many('wavelet reference', half, [HALF, HALF]) : undefined,
       image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
       glow,
       wide,
@@ -590,6 +601,7 @@ export class Pipeline {
     if (!t) return
     t.soak?.dispose()
     t.air?.dispose()
+    t.reference?.dispose()
     for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
       x.dispose()
     this.targets = undefined
@@ -1113,20 +1125,30 @@ export class Pipeline {
     this.draw()
 
     let from = t.past[now]
-    for (let level = 0; level < 4; level++) {
-      const to = t.wave[level & 1]
-      effect = this.bind('smooth', to)
-      this.see(effect)
-      bindAll(['bounceMap', 'mirrorMap'], from)
-      effect._bindTexture('guideMap', t.past[now].textures![2])
-      effect._bindTexture('countMap', t.past[now].textures![0])
-      effect._bindTexture('surfaceBase', this.skin(2))
-      effect.setFloat2('full', t.w, t.h)
-      effect.setFloat2('pathCorner', x, y)
-      effect.setFloat('stride', 1 << level)
-      effect.setFloat('level', level)
-      this.draw()
-      from = to
+    if (!this.wavelet || t.reference) {
+      for (let level = 0; level < 4; level++) {
+        const to = level === 3 && t.reference ? t.reference : t.wave[level & 1]
+        effect = this.bind('smooth', to)
+        this.see(effect)
+        bindAll(['bounceMap', 'mirrorMap'], from)
+        effect._bindTexture('guideMap', t.past[now].textures![2])
+        effect._bindTexture('countMap', t.past[now].textures![0])
+        effect._bindTexture('surfaceBase', this.skin(2))
+        effect.setFloat2('full', t.w, t.h)
+        effect.setFloat2('pathCorner', x, y)
+        effect.setFloat('stride', 1 << level)
+        effect.setFloat('level', level)
+        this.draw()
+        from = to
+      }
+    }
+    if (this.wavelet) {
+      const repeats = this.extra.stage === 'smooth' ? 1 + this.extra.times : 1
+      const observer = this.scene.activeCamera!.getWorldMatrix()
+      for (let i = 0; i < repeats; i++) {
+        from = this.wavelet.run(t.past[now], this.skin(2), t.wave, observer, this.lens, x, y)
+      }
+      if (t.reference) this.waveletCheck!.run(from, t.reference)
     }
 
     // Light of every lamp on what stands around it, before the surfaces are shaded.
@@ -1408,6 +1430,8 @@ export class Pipeline {
     this.creepGrain?.dispose()
     this.creepMap?.dispose()
     this.haze.dispose()
+    this.wavelet?.dispose()
+    this.waveletCheck?.dispose()
     for (const undo of this.release) undo()
     this.free()
     for (const s of Object.values(this.stages)) s.dispose()
