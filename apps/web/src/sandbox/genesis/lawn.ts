@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { gpu } from '../../gpu/device.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { Buffer, VertexBuffer } from '@babylonjs/core/Buffers/buffer'
@@ -881,7 +881,7 @@ export function lawn(
   woods: readonly { trees: Float32Array }[] = [],
 ) {
   const scene = root.getScene(),
-    engine = scene.getEngine()
+    engine = scene.getEngine() as WebGPUEngine
   // The ground that is drawn, once the caller has given it.
   const drawn: { height?: (x: number, z: number) => number | undefined } = {}
   const soil = reading(data),
@@ -1187,7 +1187,7 @@ export function lawn(
     if (!moved || !texture) return
     const u = ((p.i % wrap) + wrap) % wrap,
       v = ((p.j % wrap) + wrap) % wrap
-    ;gpu(engine).updateTextureData(texture, slot, u * each, v * each, each, each)
+    engine.updateTextureData(texture, slot, u * each, v * each, each, each)
   }
   let next = 0
   const drop = (part?: Part) => {
@@ -1566,7 +1566,7 @@ export function lawn(
       }
       const texture = changed && chart.getInternalTexture()
       if (texture)
-        gpu(engine).updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
+        engine.updateTextureData(texture, rises, 0, chartRows, riseAcross, riseRows)
     }
     wanted.sort((a, b) => a.rank - b.rank)
     // Never submit optional jobs while even one current plot or chart
@@ -1586,7 +1586,7 @@ export function lawn(
   function draw(u: number, v: number, square: Uint8Array) {
     const texture = chart.getInternalTexture()
     if (texture)
-      gpu(engine).updateTextureData(texture, square, u * block, v * block, block, block)
+      engine.updateTextureData(texture, square, u * block, v * block, block, block)
   }
   if (import.meta.env?.DEV)
     Object.assign(globalThis, {

@@ -1,5 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { gpu } from '../../gpu/device.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { Buffer } from '@babylonjs/core/Buffers/buffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -139,7 +139,7 @@ export function stock(
   hire: Gardener,
   dry: Dryness = () => 0,
 ) {
-  const engine = gpu(scene.getEngine())
+  const engine = scene.getEngine() as WebGPUEngine
   const layers = [...sizes, tufts, tips].map(({ quads, fine, most }, layer) => {
     const width = quads * 4 * texels
     const fixed = layer >= sizes.length

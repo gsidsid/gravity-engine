@@ -1,6 +1,6 @@
 import { contactWater, type PoolTile } from '../renderer/contactWater'
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { gpu } from '../../gpu/device.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Scene } from '@babylonjs/core/scene'
@@ -13,7 +13,7 @@ export type Footings = ReturnType<typeof footings>
 /** The heights that plants and stones stand on, 12 MB on the graphics card. */
 export function footings(scene: Scene, port = false, axis?: ReturnType<typeof surveyAxis>) {
   const span = 2 << surveyLevel(port)
-  const engine = gpu(scene.getEngine())
+  const engine = scene.getEngine() as WebGPUEngine
   const texture = RawTexture.CreateRTexture(
     null as never,
     width,

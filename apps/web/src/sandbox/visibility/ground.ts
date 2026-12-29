@@ -1,4 +1,3 @@
-import { gpu } from '../../gpu/device.ts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -33,7 +32,7 @@ function pages(source: Float32Array, size: number) {
 
 export function groundBatch(mesh: Mesh) {
   const scene = mesh.getScene(),
-    engine = gpu(scene.getEngine())
+    engine = scene.getEngine()
   if (
     !mesh.metadata?.skipRadiance ||
     mesh.isPickable ||

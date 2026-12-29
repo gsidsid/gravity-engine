@@ -37,6 +37,7 @@ export function rockCache(
     pages?: readonly [number, number]
     texels?: number
   },
+  compileSkin: typeof compile = compile,
 ) {
   const device = engine._device
   const [across, down] = o.pages ?? [2, 3]
@@ -126,7 +127,7 @@ export function rockCache(
   const skins = o.rocks.map(({ make, air }, i) => {
     const source = '#version 450\n' + skin_glsl + constants(make, weather(air, make)) + skin_side(sub(o.seed, i))
     const label = 'Rock skin ' + i
-    const module = device.createShaderModule({ label, code: compile(engine, source, 'fragment') })
+    const module = device.createShaderModule({ label, code: compileSkin(engine, source, 'fragment') })
     return build({
       label, layout, vertex,
       fragment: { module, targets },

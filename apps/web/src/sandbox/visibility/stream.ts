@@ -1,11 +1,11 @@
 import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
-import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { submissionPool } from './submission.ts'
 
 // A compact stream for each distinct camera, light and probe view in a frame.
 // The geometry and the permanent instance stream stay intact for other views.
-export function cameraStream(mesh: Mesh, engine: WebGPUEngine, attributes: string[]) {
+export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: string[]) {
   const stride = attributes.length * 4
   let packed = new Float32Array()
   let queued = false

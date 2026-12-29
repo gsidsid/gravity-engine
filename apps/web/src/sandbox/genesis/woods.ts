@@ -4,7 +4,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { gpu } from '../../gpu/device.ts'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Scene } from '@babylonjs/core/scene'
 import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
@@ -108,7 +108,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   let source = previous && residents.get(previous)
   previous = undefined
   if (source && (source.world !== world || source.scene !== scene || source.handoff)) source = undefined
-  const engine = gpu(scene.getEngine())
+  const engine = scene.getEngine() as WebGPUEngine
   const picture = (data: Uint8Array | null, w: number, h: number, format: number, mode: number) => {
     const t = new RawTexture(data, w, h, format, scene, false, false, mode, Constants.TEXTURETYPE_UNSIGNED_BYTE)
     t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE
