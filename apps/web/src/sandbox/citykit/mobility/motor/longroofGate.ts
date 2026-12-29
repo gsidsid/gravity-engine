@@ -89,6 +89,10 @@ function returnSkin(b:Car,s:number){
     // The lower threshold projects past the moving lid. Keep the
     // badge land and number plate entirely on the liftback.
     const lip=rebate(u),wing=amount(u,.403,.783),foot=amount(u,.273,.723)
+    // Tuck the tip of the fixed quarter below the side glazing. The
+    // top pressing turns down under the hinge pillar before its last
+    // three stations, where the inner panel has already taken over.
+    const side=amount(d,.145,.268)
     return [
       at(.327+l,.337-.17*amount(d,0,.26),.131),
       at(.228+l+.016*foot,.155,.049),at(.225+l+.018*foot,.105,.027),
@@ -100,8 +104,10 @@ function returnSkin(b:Car,s:number){
       at(.437+l,.058),
       at(land[0]+l,lip[0]),at(land[1],lip[1]),at(land[2],lip[2]),
       at(land[3],lip[3]),at(land[4],lip[4]),at(land[5],lip[5]),at(.828,.046),
-      at(.904-h,.05,.007),at(.971-h,.124,.017),
-      at(.998-h,.209,.044),at(.907-h-.066*t,.35-.121*amount(d,0,.26),.115),
+      at(.904-h-.017*side,.05,.007+.009*side),
+      at(.971-h-.083*side,.124,.017+.034*side),
+      at(.998-h-.094*side,.209,.044+.046*side),
+      at(.907-h-.066*t,.35-.121*amount(d,0,.26),.115),
     ]
   }
   const whole=[...route.slice(1).reverse().map(v=>section(v,-1)),...route.map(v=>section(v,1))]
@@ -329,10 +335,10 @@ function scuffPlate(b:Car,q:number){
 function impact(b:Car,q:number){
   const p=(x:number,y:number,d:number):V=>[x*q,y,d-b.nose]
   const route=[
-    [.319,.329,.067,.005],[.355,.33,.047,.012],
-    [.417,.33,.027,.022],[.528,.335,.021,.028],[.624,.344,.019,.031],
-    [.697,.355,.022,.032],[.755,.371,.032,.03],
-    [.799,.384,.051,.022],[.83,.397,.075,.011],[.848,.406,.113,.005],
+    [.372,.338,.069,.018],[.382,.338,.033,.027],
+    [.398,.338,.024,.032],[.528,.338,.021,.032],[.624,.338,.019,.032],
+    [.697,.338,.022,.032],[.755,.338,.032,.032],
+    [.787,.338,.043,.031],[.797,.338,.059,.026],[.808,.338,.113,.016],
   ]
   const rows=route.filter((_,i)=>b.mid||![3,5,8].includes(i)).map(([x,h,d,w])=>{
     const at=(k:number,l:number)=>p(x,h+w*k,d+l)
