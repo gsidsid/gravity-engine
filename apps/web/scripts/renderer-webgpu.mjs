@@ -31,6 +31,35 @@ export function cpuBusy(start, end = cpuMeter()) {
   return Math.round(1000 * (1 - idle / elapsed)) / 10
 }
 
+// A replay may jump several waypoints between two pictures. Attribute
+// submissions to the input frame that encoded them and charge the whole
+// interval from the last ready frame, including the first movement stall.
+export function routeRate(frames, submissions) {
+  const first = frames.findIndex(frame => frame.at >= 0)
+  if (first <= 0) return
+  const start = frames[first - 1].ms
+  let cursor = 0, prior = start, count = 0, missing = 0
+  const intervals = []
+  for (let i = first; i < frames.length; i++) {
+    const frame = frames[i], end = frames[i + 1]?.frameBeganMs ?? Infinity
+    while (cursor < submissions.length && submissions[cursor].t < frame.frameBeganMs) cursor++
+    if (cursor === submissions.length || submissions[cursor].t >= end) {
+      missing++
+      continue
+    }
+    const { t } = submissions[cursor++]
+    frame.submittedAt = t
+    count++
+    intervals.push(t - prior)
+    prior = t
+  }
+  const elapsed = Math.max(prior, frames.at(-1).ms) - start
+  intervals.sort((a, b) => a - b)
+  const quantile = q => intervals[Math.ceil(q * count) - 1] ?? null
+  return { count, missing, elapsed, fps: elapsed > 0 ? 1000 * count / elapsed : null,
+    p50Ms: quantile(.5), p95Ms: quantile(.95), worstMs: quantile(1) }
+}
+
 // Equal-duration legs. Store requested stops separately from actual dolly
 // positions. A short reversal can legitimately interrupt a transition.
 export function zoomPlan(spec) {

@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
-import {machine,readCanvas,rendererDevice,watchRenderer,zoomPlan,zoomEvidence} from './renderer-webgpu.mjs'
+import {machine,observeCanvas,readCanvas,routeRate,rendererDevice,watchRenderer,zoomPlan,zoomEvidence} from './renderer-webgpu.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
@@ -471,6 +471,7 @@ async function flight(site,n){
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
+  if(!pixels)await page.addInitScript(observeCanvas)
   await watchRenderer(page,e=>{
     if(errors.length<12)errors.push(String(e).slice(0,500))
     if(errors.length===1)console.error('Flight error',String(e))
@@ -489,6 +490,7 @@ async function flight(site,n){
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
     report.host=machine(browser)
+    if(!pixels)report.submissions=await page.evaluate(()=>window.__canvasFrames)
     report.device=await rendererDevice(page,errors)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
@@ -545,10 +547,12 @@ async function flight(site,n){
       else if(!report.gpu.boundaries)errors.push('No pass markers observed. Build the fixture with --passes.')
       else report.gpu.passes=passSummary(frames)
     }
+    const canvas=report.submissions&&routeRate(frames,report.submissions)
+    if(!pixels&&(!canvas||canvas.missing))errors.push('Incomplete game canvas submissions')
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
     if(gpu.length)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})
-    const summary={key,delivery:stats,gpu:report.gpu,host:report.host,adapter:report.adapter,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    const summary={key,canvas,delivery:stats,gpu:report.gpu,host:report.host,adapter:report.adapter,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       zoom:zoomEvidence(zoomStops,frames),
       depth:depth?depthSummary(frames,faults):undefined,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),

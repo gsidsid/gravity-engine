@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
-import { cpuBusy, cpuMeter, imageDifference, observeCanvas, pairedCosts, readCanvas, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
+import { cpuBusy, cpuMeter, imageDifference, observeCanvas, pairedCosts, readCanvas, routeRate, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
 
 test('host CPU occupancy includes all cores and rejects a reset or empty sample', () => {
   const read=(idle,user)=>({times:{idle,user,sys:90,irq:15,nice:5}})
@@ -12,6 +12,15 @@ test('host CPU occupancy includes all cores and rejects a reset or empty sample'
   assert.equal(cpuBusy(next,old),null)
   assert.equal(cpuBusy(old,cpuMeter([read(500,600)])),null)
   assert.equal(cpuBusy(cpuMeter([]),cpuMeter([])),null)
+})
+
+test('submitted route retains the first stall and never counts repeated draws or skipped poses', () => {
+  const frames=[[-1,0,20],[0,30,50],[6,2050,2070],[7,2080,2100],[8,2115,2130]]
+    .map(([at,frameBeganMs,ms])=>({at,frameBeganMs,ms}))
+  const sample=routeRate(frames,[1,20,51,60,2071,2131].map(t=>({t})))
+  assert.deepEqual(sample,{count:3,missing:1,elapsed:2111,fps:3000/2111,p50Ms:60,p95Ms:2020,worstMs:2020})
+  assert.equal(frames[3].submittedAt,undefined)
+  assert.equal(routeRate(frames.slice(1),[]),undefined)
 })
 
 test('zoom evidence separates reached stops, reversals and missed requests', () => {
