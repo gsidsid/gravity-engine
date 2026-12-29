@@ -2,6 +2,7 @@
 // is late. No per-frame GPU queries, allocations, storage or uploads.
 const capacity = 480
 const clockWindow = 10_000
+const submissionBudget = 1000 / 30
 type Coverage = { covered: boolean; lensReady: boolean }
 
 export function cadence() {
@@ -42,11 +43,20 @@ export function cadence() {
     if (!count) return
     const times: number[] = [], loops: number[] = []
     let span = 0, sampled = 0, missing = 0, coarse = 0, pending = 0, slow = 0
+    let timelyMs = 0, readyMs = 0
     for (let j = 1; j <= count && span < clockWindow; j++) {
       const i = (next + capacity - j) % capacity
       span += interval[i]
       times.push(interval[i])
       loops.push(work[i])
+      // Count elapsed time, so one long stall costs its full duration.
+      // At a submission, require the scene and the active camera tile.
+      // Orbit has no local tile. The tiny epsilon only covers roundoff
+      // when subtracting two large timestamps at exactly 30 Hz.
+      if (Math.max(interval[i], work[i]) <= submissionBudget + 1e-6) {
+        timelyMs += interval[i]
+        if (!(layers[i] & (2 | 4 | 8))) readyMs += interval[i]
+      }
       if (interval[i] >= 100) slow++
       if (layers[i] & 1) sampled++
       if (layers[i] & 2) missing++
@@ -57,7 +67,7 @@ export function cadence() {
     loops.sort((a,b) => a-b)
     const n = times.length
     return {
-      span, intervals: n, rate: 1000 * n / span, slow,
+      span, intervals: n, rate: 1000 * n / span, slow, timelyMs, readyMs,
       median: times[Math.ceil(n * .5) - 1], p95: times[Math.ceil(n * .95) - 1],
       worst: times[n - 1], loop: loops[Math.ceil(n * .5) - 1],
       sampled, missing, coarse, pending, renderer, output, internal: internal.replace('x','×') || output,

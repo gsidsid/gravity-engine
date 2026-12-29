@@ -21,6 +21,8 @@ test('A 4.5 fps interval counts even when the simulation clamps dt and terrain a
   assert.equal(v.intervals, 45)
   assert.ok(Math.abs(v.rate - 4.5) < .0001)
   assert.equal(v.slow, 45)
+  assert.equal(v.timelyMs, 0)
+  assert.equal(v.readyMs, 0)
   assert.equal(v.renderer, 'Metal')
   assert.equal(v.loop, 13)
   assert.equal(v.sampled, 25)
@@ -62,6 +64,52 @@ test('Only the most recent intervals contribute to percentiles across a ring wra
   assert.equal(log.snapshot().intervals, 200)
   assert.equal(log.snapshot().rate, 20)
   assert.equal(log.snapshot().loop, 3)
+})
+
+test('Time on budget accounts for stalls and the union of missing detail and building', () => {
+  const log = cadence()
+  const ready = { covered: true, lensReady: true }
+  log.submit(0, 1)
+  log.submit(4, 21, ready)
+  log.submit(25, 41, { covered: false, lensReady: true })
+  log.submit(47, 61, { covered: true, lensReady: false })
+  log.submit(65, 81, ready, true)
+  log.submit(84, 101, { covered: false, lensReady: false }, true)
+  log.submit(302, 321, ready)
+  // In orbit only the reported scenery wait applies.
+  log.submit(329, 341)
+  log.submit(348, 361, undefined, true)
+  const a = log.snapshot()
+  assert.equal(a.span, 360)
+  assert.equal(a.timelyMs, 140)
+  assert.equal(a.readyMs, 40)
+  assert.equal(a.sampled, 6)
+  assert.deepEqual(log.snapshot(), a)
+})
+
+test('Exact budget, overrun, interruption and ring wrap use the same elapsed window', () => {
+  const log = cadence()
+  let t = 8_000_000
+  log.submit(t - 1, t)
+  for (let i = 0; i < 600; ++i) {
+    t += 12
+    log.submit(t - 8, t, undefined, i < 120)
+  }
+  assert.equal(log.snapshot().readyMs, 480 * 12)
+  log.interrupt()
+  t += 60_000
+  log.submit(t - 1, t)
+  log.submit(t, t + 1000 / 30)
+  const x = log.snapshot()
+  assert.equal(x.readyMs, x.span)
+  t += 1000 / 30
+  log.submit(t, t + 34)
+  assert.ok(Math.abs(log.snapshot().timelyMs - (478 * 12 + 1000 / 30)) < 1e-6)
+  log.submit(t + 35, t + 10_500)
+  assert.equal(log.snapshot().readyMs, 0)
+  assert.equal(log.snapshot().timelyMs, 0)
+  log.reset('Metal')
+  assert.equal(log.snapshot(), undefined)
 })
 
 test('A checkout supersedes an archive label, including staged and untracked source edits', t => {
