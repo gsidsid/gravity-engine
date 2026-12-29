@@ -1,5 +1,6 @@
 import { wire, unplug } from './spill'
 import { displayGlass } from './optics'
+import { hideRehearsal } from './travel'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -86,8 +87,7 @@ void main(){
   vec3 emitted=rgb*(1.-.55*smoothstep(.23,.88,panel));
   vec3 bloom=texture2D(dataGlass,uv,2.45).rgb;
   vec3 glazed=laminate(local,emitted,fringe+.70*bloom,point,normalize(n),1.);
-  float threshold=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
-  if(reveal<.985 && smoothstep(.015,.985,reveal)<=threshold)discard;
+  ${hideRehearsal}
   gl_FragColor=vec4(${modern ? 'atDisplay>.5?glazed:adopt(glazed)' : 'glazed'},1.);
 }`
 

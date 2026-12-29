@@ -815,6 +815,29 @@ void main(){
   outColor=vec4(colour/alpha,alpha);
 }`
 
+// Emit constant indices once, at shader construction. Variable indexing of
+// the three axis weights can serialize the nine taps on mobile GPUs. Keep
+// row order for the tie-break between surfaces at exactly equal depth.
+const resolveTaps = Array.from({ length: 9 }, (_, i) => `
+  {
+    const int x=${i % 3 - 1},y=${Math.floor(i / 3) - 1};
+    ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
+    float z;
+    vec4 there=lightAt(t,z);
+    if(z>=0.){
+      float tap=wx[x+1]*wy[y+1];
+      samples+=tap;
+      vec3 c=there.rgb;
+      blown=max(blown,1.-there.a);
+      float k=bx[x+1]*by[y+1];
+      sum+=c*k;w+=k;close=max(close,k);
+      focus+=c*(k*k);support+=k*k;
+      mean+=tap*c;square+=tap*c*c;
+      front=z<nearest?t:front;
+      nearest=min(nearest,z);farthest=max(farthest,z);
+    }
+  }`).join('')
+
 /** Temporal supersampling from the render size to the canvas size. Both
  * implementations retain the same rejection, reprojection and colour math. */
 const reconstruction = String.raw`
@@ -825,8 +848,8 @@ vec3 wake(vec3 c){return c/max(.001,1.-max(c.r,max(c.g,c.b)));}
 vec4 readLight(ivec2 p,out float depth){
   vec4 c=texelFetch(lit,p,0);
   // A non-finite sample cannot contribute to the colour or the depth bounds.
-  if(broken(c)){depth=-1.;return vec4(0.);}
   depth=texelFetch(depthMap,p,0).r;
+  if(broken(c)){depth=-1.;return vec4(0.);}
   return vec4(toY(calm(clamp(c.rgb,vec3(0.),vec3(64.)))),c.a);
 }
 ${cloudFace}
@@ -912,23 +935,14 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   vec2 f=vec2((2*id+1)*ivec2(full)-2*centre*ivec2(target))/(2.*target);
   vec2 left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
   vec3 wx=vec3(left.x,mid.x,right.x),wy=vec3(left.y,mid.y,right.y);
+  // The spatial Gaussian separates into two axes. Accumulate its square
+  // as a narrower second estimate without fetching another neighbourhood.
+  vec3 ox=vec3(-.5,.5,1.5)-jitter.x-f.x,oy=vec3(-.5,.5,1.5)-jitter.y-f.y;
+  vec3 bx=exp(-2.4*ox*ox),by=exp(-2.4*oy*oy);
+  vec3 focus=vec3(0.);
+  float support=0.;
   ivec2 front=clamp(centre,ivec2(0),top);
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
-    float z;
-    vec4 there=lightAt(t,z);
-    if(z<0.)continue;
-    float tap=wx[x+1]*wy[y+1];
-    samples+=tap;
-    vec3 c=there.rgb;
-    blown=max(blown,1.-there.a);
-    vec2 d=vec2(x,y)+.5-jitter-f;
-    float k=exp(-2.4*dot(d,d));
-    sum+=c*k;w+=k;close=max(close,k);
-    mean+=tap*c;square+=tap*c*c;
-    if(z<nearest){nearest=z;front=t;}
-    farthest=max(farthest,z);
-  }
+  ${resolveTaps}
   if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
   // At a corner four taps can carry all the weight. Invalid colour
@@ -1000,7 +1014,9 @@ void resolvePixel(ivec2 id,out vec4 outColor){
     error*=1.-foliage*layers;
   }
   if(error>=2.)return;
-  vec3 old=foliage>0.&&speed<.01?prior.rgb:pastAt(uv,prior);
+  // Within a thousandth of a display pixel the nearest tap already is
+  // the reprojected sample. This also avoids five filtered history reads.
+  vec3 old=(speed<.001||foliage>0.&&speed<.01)?prior.rgb:pastAt(uv,prior);
   if(broken(old))return;
   vec3 history=toY(calm(min(old,vec3(64.))));
   float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
@@ -1031,6 +1047,15 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   }
   // Newly lit plumes and lockout beacons must survive their first frame.
   hold*=1.-.92*smoothstep(.08,.27,abs(now.x-history.x)-square.x);
+  // At rest the accepted samples supply the missing subpixel phases.
+  // Spend that history on sharper ridges, snow, markings and instruments.
+  // A turn, a lighting change or a moving leaf still needs wider support.
+  float stable=smoothstep(1.5,5.,hold)*(1.-smoothstep(1.,8.,speed));
+  stable*=1.-swaying;
+  if(sky||(code&7)==5)stable=0.;
+  vec3 focused=support>1.e-6?focus/support:now;
+  now=mix(now,focused,.87*stable);
+  close*=mix(1.,close,stable);
   float weight=close/(close+hold);
   vec3 result=wake(fromY(mix(history,now,weight)));
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);

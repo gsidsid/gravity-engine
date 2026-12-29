@@ -1,5 +1,6 @@
 import { connectDeck, panelLight, reflectedInstruments } from './spill'
 import { directionalLight } from './optics'
+import { hideRehearsal } from './travel'
 import type { Lamp } from './fabrication'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Constants } from '@babylonjs/core/Engines/constants'
@@ -82,11 +83,6 @@ float grain(vec2 q){
   vec3 g=fract(q.xyx*vec3(.1031,.1030,.0973));
   g+=dot(g,g.yzx+33.33);
   return fract((g.x+g.y)*g.z);
-}
-// Stationary interleaved gradient coverage. All opaque surfaces share the
-// same field, preventing hidden layers from appearing through one another.
-bool masked(){
-  return reveal<.985 && smoothstep(.015,.985,reveal)<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
 }
 float noise2(vec2 q){
   vec2 g=floor(q),t=fract(q);
@@ -233,7 +229,7 @@ void main(){
   float wearMetal=(.064*rubbed+.047*scoredMetal+.022*stain*keeper)*satin;
   albedo=max(vec3(.00002),albedo+vec3(.97,.91,.81)*wearMetal);
   albedo+=touch*vec3(.024,.020,.014)*grainCut*satin;
-  if(masked())discard;
+  ${hideRehearsal}
   if(kind>=1.99&&kind<5.1){
     ${modern ? cabinLamp : ''}
     float level=lamp(kind);

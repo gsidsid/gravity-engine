@@ -763,6 +763,38 @@ test('from a standstill under trees, both sides of the first corner and the skyl
   check(-12500,400,64)
 })
 
+test('a shared 8 m shoulder at rest leaves a complete family ahead of the first turn', () => {
+  const eye = {x:1, y:397, z:1}
+  const gaze = new Vector3(0, -.28, -.96)
+  const families = stopped => firstView(eye, gaze, 217, 512, () => 180, false, stopped)
+    .filter(n => n.level === 1).map(n => [n.x, n.z])
+  // The left bearing already covers the centre here. Use the remaining
+  // slot along the original course, within the same three-family limit.
+  assert.deepEqual(families(true), [[0,-3],[0,-2],[-1,-2]])
+  assert.deepEqual(families(false), [[0,-3],[1,-3],[-2,-3]])
+})
+
+test('a stopped chase covers the 8 m crossing before launch and the flank as it turns', t => {
+  const {eye, queue, answer, draw, check} =
+    coldCorner(t, [-42,397,-24], [.832,-.28,.48], Vector3.Zero(), 232)
+  // At 217 m clearance the launch forecast used to put these slots
+  // a kilometre beyond the split, leaving 16 m ground in the centre.
+  // Check the displayed mesh at handover, before the next reply.
+  check(1300, 760, 8)
+  check(eye.x, eye.z, 2)
+  // The pilot can head away from the opening view. Check the direct
+  // chain as well as both visible families under sparse replies.
+  const motion = new Vector3(-78,0,-529)
+  for (let i = 0; i < 20; ++i) {
+    eye.addInPlace(motion.scale(1/30))
+    if (queue.length) answer(queue[0])
+    draw(motion, 1000/30)
+    check(eye.x, eye.z, 2)
+    check(1300, 760, 8)
+    check(750, 1350, 8)
+  }
+})
+
 test('accelerating through a 2 m family keeps the supporting 4 m tiles under the lens', t => {
   // A 150° heading at 77 m clearance crosses the southern half of
   // (0,1) just as new speculative families crowd out its western edge.

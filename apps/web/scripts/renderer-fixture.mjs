@@ -2,6 +2,7 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
+import { coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, sample: string, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
@@ -19,6 +20,7 @@ const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
 const sampling = values.sample && (await import('./alias-sampling.mjs')).aliasSampling(values.sample,values.native)
+assert(!values.cover || !(values.sample || values.passes), 'Use --cover for a separate visual run')
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
@@ -128,8 +130,11 @@ const fixture = {
         code=replace(code,'        lensReady,','        lensReady, shortage,')
         break
       case 'land/index.ts':
-        if(!code.includes('    get contactShare()'))return
-        code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
+        // Match the actual stochastic coverage pattern for paired vegetation
+        // tests. plantFrame and upload fences must keep their own real age.
+        if(paired)code=replace(code,".setFloat('tick', scene.getFrameId() % 64)",
+          ".setFloat('tick', globalThis.__canopyPhase = (globalThis.__flightPhase ?? scene.getFrameId()) % 64)")
+        if(code.includes('    get contactShare()'))code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
         break
       case 'view/surface.ts':
         // Reproduce recorded asynchronous survey boundaries in a fixture.
@@ -190,7 +195,16 @@ const fixture = {
         // A weather-dependent pass may disappear on a clear day.
         code=code.replaceAll('1 + extra.times', '1 + (globalThis.__repeatFlightStage?.(extra.stage,extra.times) ?? extra.times)')
         break
+      case 'light/temporal.ts':
+        if(!values.cover)return
+        code=coverTemporal(code)
+        break
+      case 'light/passes.ts':
+        if(!values.cover)return
+        code=coverMaterial(code)
+        break
       case 'light/pipeline.ts':
+        if(values.cover)code=coverPipeline(code)
         code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
         code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
           '$&\n    globalThis.__repeatFlightStage?.(stage,times)')
@@ -216,6 +230,7 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
-if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts'])assert(seen.has(name),name)
+if(values.cover)for(const name of ['light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
+if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
 if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

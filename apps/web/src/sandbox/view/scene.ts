@@ -45,6 +45,7 @@ import {fogOf,sightWithout,withoutDust} from '../light/dust'
 import {guide} from '../simulation/guidance'
 import {skinNames} from '../simulation/airframe'
 import {deckReference} from '../cockpit/navigation'
+import {leaveSeat,rehearsalCoverage} from '../cockpit/travel'
 import {instrument} from './navball'
 import {offsetOn,sameChart} from '../simulation/stations'
 import {flightSun,sunOver} from '../simulation/sun'
@@ -479,6 +480,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     const k=still.matches?0:lens.seat*(1-lens.panel)
     const r=vibration?.rotation??zero, a=vibration?.position??zero
     cockpit.root.position.set(a[0]*k,a[1]*k,.11*lens.panel+a[2]*k)
+    leaveSeat(cockpit.root.position,lens.seat)
     cockpit.root.rotation.set(lens.angle+r[0]*k,r[1]*k,r[2]*k)
   }
   const rehearsing=beheld&&!rehearsed&&flight
@@ -632,7 +634,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }
   const under=env?1-smooth(env.cloud_base_m,Math.max(env.cloud_top_m,env.cloud_base_m+1),altitude):0
   if((seated||rehearsing)&&cockpit){
-    const seat=seated?lens.seat:1e-4
+    const seat=seated?lens.seat:rehearsalCoverage
     // Apparent horizon retreats with altitude. Include local cloud
     // transmission and the opening fraction above a pressure lock.
     const tangent=Math.sqrt(Math.max(0,1-(RADIUS/(RADIUS+Math.max(0,altitude)))**2))

@@ -549,10 +549,10 @@ export function createTiles(
       return
     }
     if (!runway) {
+      const stopped = !horizon && course.y === 0
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
-        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      const stopped = !horizon && course.y === 0
+        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0,stopped)
       if (!survey.port) skyline(runway, eye, gaze, clearance, fine, !horizon && course.y < 0, stopped, course)
       // The low lateral forecasts reach beyond the current 4 m disk.
       // Complete their parent chain under the same reserve so a worker
@@ -864,6 +864,13 @@ export function createTiles(
     // Crossing a bank can repeatedly reorder a busy queue between
     // siblings. Completing the last one unlocks the whole 4 m or 8 m
     // surface. The first corner is submitted first within each family.
+    if (fast && arc.sweep && !survey?.port && n.level === 1 && relative <= 1.15 && inView(n, .8, .33)) {
+      // The bank can turn away midway through a visible 8 m family.
+      // Once its second corner is on its way, finish alongside the
+      // first .32–.5 s of flightPressure instead of stranding it.
+      const second = lookup(0, 2 * n.x + 1, 2 * n.z)
+      if (second?.mesh || second?.asked) return -1.64 + .03 * relative
+    }
     if (lowPass && lensReady && n.level >= 0 && n.level <= 1 && relative <= 1.6 && inView(n, .62, 1)) {
       const first = nodes.get(nameOf(n.level - 1, 2 * n.x, 2 * n.z))
       if (first?.mesh || first?.asked) return (n.level ? -.29 : -.28) + .016 * relative
@@ -1438,8 +1445,8 @@ export function createTiles(
     }
     prime(eye,gaze,clearance,reach?.four??0,preparing)
     if (reach && !preparing && covered && !opening && !survey?.port && !stationary && speed > 2 * cell * quads &&
-        (turning || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
-      flightPressure(eye, course, lastGaze, reach, turning ? arc.rate : 0, arc.drop, ground,
+        (arc.sweep || clearance > reach.four || Math.abs(course.y) > .125 * speed)) {
+      flightPressure(eye, course, lastGaze, reach, arc.sweep, arc.drop, ground,
         (level, x, z, rank) => requestFamily(node(level, x, z), rank),
         Math.abs(arc.rate) < .01 ? lookup : undefined, ridgePixels)
     }

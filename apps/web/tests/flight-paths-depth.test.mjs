@@ -1,5 +1,6 @@
 import { withGPU } from './gpu-fixture.mjs'
 import { flightCapture } from '../scripts/flight-capture.mjs'
+import { coverSamples } from '../scripts/flight-cover.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyse, delivery, surveyDifference, issues } from '../scripts/flight-paths.mjs'
@@ -121,15 +122,20 @@ if (process.argv.includes('--gpu'))
       const { engine, device, Constants } = window.fixture
       const capture = Function('return (' + take + ')')()
       const read = Function('flightCapture', 'return (' + reader + ')')(capture)(engine, 3, 3)
-      const image = [0, 1].map(delta => {
+      const make = (rows, surface = false) => {
         const target = engine.createRenderTargetTexture({width:6, height:6},
           { type:Constants.TEXTURETYPE_HALF_FLOAT, generateDepthBuffer:false, generateMipMaps:false })
         const values = new DataView(new ArrayBuffer(6 * 6 * 8))
-        for(let i=0;i<36;i++)values.setFloat16(i*8+6,[-49, 0, 2512][Math.floor(i/12)] + delta, true)
+        for(let i=0;i<36;i++){
+          const row=Math.floor(i/12), col=Math.floor(i%6/2)
+          values.setFloat16(i*8+6,rows[row],true)
+          if(surface)values.setFloat16(i*8,(row*3+col)&7,true)
+        }
         device.queue.writeTexture({texture:target.texture._hardwareTexture.underlyingResource},
           values,{bytesPerRow:6*8},[6,6])
         return target
-      })
+      }
+      const image = [make([-49,0,2512]),make([-48,1,2513])]
       const frames = []
       for (const count of [2, 3]) {
         engine.beginFrame()
@@ -137,11 +143,36 @@ if (process.argv.includes('--gpu'))
         engine.endFrame()
         frames.push(Array.from(await depth))
       }
-      for (const t of image) t.dispose()
-      return frames
+      // Replace only the middle band with cloud. In one submission compare
+      // the standalone attachment read and the recorder's combined dispatch.
+      const audit = make([-49,117,2512],true), material = new Uint8Array(9)
+      engine.beginFrame()
+      const standalone = read({ count: 2, targets: { image } },audit,material)
+      const paired = new Promise((resolve,reject)=>{
+        let result
+        const recorder=capture(engine,3,3,(item,rgba,shown)=>{
+          result={shown:[...shown],surface:[...item.surface],material:[...item.material],rgb:[...rgba.slice(0,3)]}
+        },reject,1,false,true)
+        const pass=engine._renderEncoder.beginRenderPass({colorAttachments:[{
+          view:engine._context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[1,0,0,1],
+        }]})
+        pass.end()
+        recorder.enqueue({r:{frame:0}},image[0],audit)
+        recorder.finish(()=>resolve(result))
+      })
+      engine.endFrame()
+      const [surface,recording]=await Promise.all([standalone,paired])
+      for (const t of [...image,audit]) t.dispose()
+      return {frames,surface:[...surface],material:[...material],recording}
     }, {take: flightCapture.toString(), reader: depthReader.toString()})
-    assert.deepEqual(sample[0], [2512, 2512, 2512, 0, 0, 0, -49, -49, -49])
-    assert.deepEqual(sample[1], [2512, 2512, 2512, 1, 1, 1, -48, -48, -48])
+    assert.deepEqual(sample.frames[0], [2512, 2512, 2512, 0, 0, 0, -49, -49, -49])
+    assert.deepEqual(sample.frames[1], [2512, 2512, 2512, 1, 1, 1, -48, -48, -48])
+    assert.deepEqual(sample.surface, [2512, 2512, 2512, 117, 117, 117, -49, -49, -49])
+    assert.deepEqual(sample.material, [6, 7, 0, 3, 4, 5, 0, 1, 2])
+    assert.deepEqual(sample.recording, {
+      shown:sample.frames[0],surface:sample.surface,material:sample.material,rgb:[255,0,0],
+    })
+    assert.deepEqual(coverSamples(sample.recording.shown,sample.recording.surface), {occluded:3,exposed:3})
   })
 
 test('local depth defects lose the full hold and remain searchable beside raw changes', () => {

@@ -8,24 +8,31 @@ type Track = { x: number; z: number; y?: number }
  * picture, a chart jump or a reversal cannot start an artificial turn. */
 export function flightArc() {
   const legs = Array.from({length:4}, () => ({x:0, z:0, dx:0, dz:0}))
-  let rate = 0, drop = 0
+  let rate = 0, drop = 0, sweep = 0
   function follow(previous: Track, next: Track, distance: number) {
     const from = Math.hypot(previous.x, previous.z), to = Math.hypot(next.x, next.z)
     const dt = 2 * distance / (from + to)
     const angle = Math.atan2(previous.x * next.z - previous.z * next.x,
       previous.x * next.x + previous.z * next.z)
     if (!(from > 256 && to > 256 && dt > 0 && dt < .5 && Math.abs(angle) < .25)) {
-      rate = drop = 0
+      rate = drop = sweep = 0
       return false
     }
     // Blend heading over a fifth of a second. The simulation can emit
     // several samples of one bearing followed by a single larger delta.
+    const steady = angle * rate > 0 && Math.abs(angle - rate * dt) < .5 * dt
     rate = (.2 * rate + angle) / (.2 + dt)
     // Measure the downward acceleration over the same window. Bound a
     // sudden control change like a bank at the maximum predicted rate.
     const sink = (previous.y ?? 0) - (next.y ?? 0)
     drop = Math.max(0, Math.min(.5 * to, (.2 * drop + sink) / (.2 + dt)))
-    if (Math.abs(rate) < .01 || Math.abs(rate) > .5) return false
+    // The two-second crossing test stops above half a radian per
+    // second. A fast, sustained bank still needs its *short* forecast.
+    // Keep the last supported curvature if the new bearing confirms
+    // the turn, never on a single steering impulse or a sudden reversal.
+    const bend = Math.abs(rate)
+    sweep = bend < .01 ? 0 : bend <= .5 ? rate : steady && bend <= 1 ? .5 * Math.sign(rate) : 0
+    if (bend < .01 || bend > .5) return false
     const c = Math.cos(.5 * rate), s = Math.sin(.5 * rate)
     const along = s / rate, side = (1 - c) / rate
     let x = 0, z = 0, dx = next.x * along - next.z * side, dz = next.z * along + next.x * side
@@ -53,7 +60,7 @@ export function flightArc() {
     }
     return Infinity
   }
-  return { follow, entry, get rate() { return rate }, get drop() { return drop } }
+  return { follow, entry, get rate() { return rate }, get sweep() { return sweep }, get drop() { return drop } }
 }
 
 /** The 257 × 257 contact window spans 128 m on each side. Its outer

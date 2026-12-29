@@ -4,13 +4,15 @@ import { flightCapture } from './flight-capture.mjs'
 // await the returned promise after submission. The motion recorder uses the
 // same kernel in its combined colour/depth mode to avoid a second readback.
 export function depthReader(engine, width, height) {
-  return async (lumen) => {
-    const target = lumen.targets?.image?.[lumen.count & 1]
+  return async (lumen, target = lumen.targets?.image?.[lumen.count & 1], material) => {
     if (!target) return
+    if (material && material.length !== width * height) throw Error('Wrong surface material size')
     return new Promise((resolve, reject) => {
       let frame
-      const read = flightCapture(engine, width, height,
-        (_, __, depth) => { frame = depth }, message => reject(Error(message)), 1, true)
+      const read = flightCapture(engine, width, height, (item, _, depth) => {
+        if (material) material.set(item.material)
+        frame = depth
+      }, message => reject(Error(message)), 1, true, !!material)
       read.enqueue({ r: { frame: 0 } }, target)
       read.finish(() => resolve(frame))
     })
@@ -49,6 +51,9 @@ export function compareDepth(before, after, width, height) {
     const marks = new Uint8Array(holes.length)
     const counts = { surface: 0, overlap: 0, occluded: 0, missing: 0, changed: 0,
       gap: 0, stain: 0, features: 0, supported: 0, regions: 0 }
+    // On --cover flights retain the source material of each missing tap.
+    // This does not change the matching rule or excuse a thin object.
+    if (source.material) counts.missingByKind = Array(8).fill(0)
     let distance = 0, fixed = 0, aligned = 0, bias = 0, quadrants = 0
     for (let y = 2; y < height - 2; y += 2) {
       const d = (1 - 2 * (y + .5) / height + p[9]) / p[5]
@@ -87,6 +92,7 @@ export function compareDepth(before, after, width, height) {
         if (best === Infinity) {
           if (near) { counts.occluded++; continue }
           counts.missing++
+          if (source.material) counts.missingByKind[source.material[i]]++
         } else {
           counts.overlap++
           const pixels = Math.sqrt((px - x - .5) ** 2 + (py - y - .5) ** 2)

@@ -113,11 +113,11 @@ export function flightPressure(
         include(t + near / 2, x + (i ? span : -span), z + (j ? span : -span), 4, 0)
     }
 
-    // Looking back within 60 degrees of the tail, both sides of a
-    // crossing stay in view. At a 4 m approach near a 64 m parent
-    // boundary the adjacent block must split as well. Give it the next
-    // delivery interval, after the direct corridor, on either axis.
-    if (forwardSpeed < -.5 * speed && clearance < reach.four) {
+    // Even a complete 4 m family has to withdraw beside a 64 m
+    // neighbour. On a bank protect the next interval on either side,
+    // whichever way we look. Looking back within 60 degrees of the
+    // tail, the crossing stays in view for the whole close sweep.
+    if ((turn && t <= interval || forwardSpeed < -.5 * speed) && clearance < reach.four) {
       const i = Math.floor(x / side) & 7, j = Math.floor(z / side) & 7
       if (i === 0 || i === 7) include(t + interval, x + (i ? side : -side), z, 3, 0)
       if (j === 0 || j === 7) include(t + interval, x, z + (j ? side : -side), 3, 0)

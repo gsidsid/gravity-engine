@@ -9,6 +9,7 @@
 // cannot substitute for matching cloud phases between two builds.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { cloudSample } from './flight-cloud.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -39,7 +40,7 @@ const length = crossing==='slow'?192:128, cycles = crossing?1:3, width = 384, he
 const frameList = process.env.PLATES?.split(',').map(Number) ?? []
 assert(frameList.length <= 24 && frameList.every(i=>Number.isInteger(i) && i>=0 && i<length*cycles))
 
-function observe({ length, cycles, width, height, crossing, plate, capture, fullImage, compare }) {
+function observe({ length, cycles, width, height, crossing, plate, capture, fullImage, compare, opacity }) {
   const report = window.continuity = { samples:[], losses:0, warnings:[] }
   const images = window.framesCaptured = []
   const thumbnail = document.createElement('canvas')
@@ -94,41 +95,7 @@ function observe({ length, cycles, width, height, crossing, plate, capture, full
     const px=width*height
     return { mean:total/px, pixels:changed, depths, sky, peak:peak/64, block }
   }
-  // The sparse ray attachment survives reconstruction but is replaced on
-  // the next turn. Append a copy now, map it only after Babylon submits.
-  // The slow crossing follows the same arc 44.5 → 64 as the fast path.
-  async function opacity(engine, expected) {
-    const trace=window.__localCloud
-    if (!trace) throw Error('Use --cloudSamples in renderer-fixture.mjs')
-    const {part,known,phase}=trace, went=[...trace.went]
-    if (phase!==expected) throw Error('Cloud phase did not follow the recorded frame')
-    const {width:w,height:h}=part
-    const texture=part.textures[0]._hardwareTexture.underlyingResource
-    if(texture.format!=='rgba16float'||!(texture.usage & GPUTextureUsage.COPY_SRC))
-      throw Error('Expected a copyable RGBA16F cloud transmission target')
-    const stride=Math.ceil(w*8/256)*256
-    const buffer=engine._device.createBuffer({
-      label:'Flight • cloud transmission',size:stride*h,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ,
-    })
-    try {
-      engine._endCurrentRenderPass()
-      engine._renderEncoder.copyTextureToBuffer({texture},{buffer,bytesPerRow:stride},[w,h])
-      await new Promise(done=>engine.onEndFrameObservable.addOnce(done))
-      await buffer.mapAsync(GPUMapMode.READ)
-      const raw=new Float16Array(buffer.getMappedRange())
-      let steps=0,solid=0,empty=0
-      for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-        const offset=y*(stride/2)+x*4+3, a=raw[offset]
-        if(!Number.isFinite(a))throw Error('Non-finite cloud transmission')
-        if(x && Math.abs(a-raw[offset-4])>.4)steps++
-        if(a<.1)solid++
-        if(a>.98)empty++
-      }
-      return {w,h,phase,known,went,steps,solid,empty}
-    }finally{
-      buffer.destroy()
-    }
-  }
+
   function change(gray,last,earlier){
     let total=0,spikes=0,edges=0
     for(let i=0;i<gray.length;i++){
@@ -165,9 +132,13 @@ function observe({ length, cycles, width, height, crossing, plate, capture, full
       portShare:f.portShare,height:f.viewHeight,ms:performance.now()-report.control}
     if (frame.animated !== 22) throw Error('Missing fixture animation clock')
     if(crossing){
+      // The slow crossing follows the same arc 44.5 → 64 as the fast path.
       const range=crossing==='fast'?[50,76]:[79,139]
       if(index>=range[0] && index<=range[1])
-        extra.push(opacity(engine,index+34).then(trace=>{frame.trace=trace}).catch(fail))
+        extra.push(opacity(f).then(trace=>{
+          if(trace.phase!==frame.index+34)throw Error('Cloud phase did not follow the recorded frame')
+          frame.trace=trace
+        }).catch(fail))
     }
     // Copy all three sources on this frame's encoder. Never consult the
     // live swapchain, camera or temporal ping-pong index after submission.
@@ -242,7 +213,7 @@ try {
       })
       const opts=JSON.stringify({length,cycles,width,height,crossing,plate:frameList})
       await page.addInitScript({content:'('+observe.toString()+')({...'+opts+',capture:'+flightCapture.toString()+
-        ',fullImage:'+readCanvas.toString()+',compare:'+compareDepth.toString()+'})'})
+        ',fullImage:'+readCanvas.toString()+',opacity:'+cloudSample.toString()+',compare:'+compareDepth.toString()+'})'})
       await page.goto(new URL('/sandbox.html'+site,server.resolvedUrls.local[0]).href)
       await page.waitForFunction(()=>window.continuity?.done||window.__flightGPU?.losses.length||
         window.__flightGPU?.errors.length||document.querySelector('#space')?.dataset.state==='failed',null,{timeout:210000})

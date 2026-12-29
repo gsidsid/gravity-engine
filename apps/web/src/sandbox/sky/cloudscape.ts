@@ -463,6 +463,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
   // concentrate all the water into a few metres. Its underside receives
   // diffuse light from the surrounding cloud even where the sun is hidden.
   float deck=smoothstep(.55,.94,cloudMiddle.z)*(1.-smoothstep(.22,.8,heapy));
+  // Inside a continuous layer the nearby droplets share scattered
+  // light. A single sun probe otherwise modulates almost every pixel
+  // as we cross the bright and dark sides of the same small billow.
+  // Leave the exterior profile, density and shadow column unchanged.
+  float surround=.82*deck*smoothstep(0.,.075,min(y-bottom,top-y));
   float crownDepth=mix(.05,.25,deck),footDepth=mix(.05,.24,deck),falloff=mix(.7,.5,deck);
   float forward=min(2.4,.6*lobeOf(cosine,.72)+.4*lobeOf(cosine,-.2));
   // What changes slowly is looked up now and then, and evenly between.
@@ -535,8 +540,11 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
     float wet=1.5*thick*(.5*over*w+.35*side*column*deep);
     float ambient=.55+.6*clamp(h,0.,1.)+1.02*deck*(1.-smoothstep(.12,.72,h));
     vec3 light=cloudLook.z*sunC*(.62*forward*exp(-wet*.9)+mix(1.25,.55,wide)*exp(-wet*.24)+mix(.5,.16,wide)/(1.+.4*wet))+mix(1.25,.95,wide)*skyC*ambient+.35*floorC*(1.3-clamp(h,0.,1.));
-    // Folds between the heads lie in shade.
-    light=settled(light,skyC)*mix(1.,.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
+    // Fade only the two fine light variations toward their midpoint
+    // over the first 255 metres. Keep the gradient through the layer.
+    float scatter=surround*(1.-smoothstep(.035,.255,t));
+    float foldLight=mix(.42+.66*smoothstep(.28,.72,.6*n.b+.4*n.r),.75,scatter);
+    light=settled(light,skyC)*mix(1.,foldLight,.9*heapy*near)*mix(1.,mix(.6,1.,smoothstep(.05,.7,h)),heapy);
     // Each head has a bright side and a dark one, or a near heap would be one smooth blot.
     if(near>0.){
       // Use the same displacement for both ends of the sunlight probe.
@@ -544,7 +552,8 @@ vec4 middleLight(vec3 origin,vec3 d,vec2 interval,inout int used,float shift,flo
       vec3 fold_=head*scale_;
       float lod_=clamp(log2(max(walk*16.,t*.4)),0.,5.);
       vec2 a_=textureLod(cloudBase,fold_,lod_).rg-textureLod(cloudBase,fold_+toSun*(.11*scale_),lod_).rg;
-      light*=mix(1.,.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),near*mix(.4,1.,heapy));
+      float sideLight=mix(.5+.65*smoothstep(-.16,.16,dot(a_,vec2(.6,.4))),.825,scatter);
+      light*=mix(1.,sideLight,near*mix(.4,1.,heapy));
     }
     float share=trans*(1.-exp(-rho*thick*walk));
     sum+=share*exp(-t*fade)*light;
