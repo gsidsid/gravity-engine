@@ -598,6 +598,9 @@ export const sprays = spliced(({ vertexSource, fragmentSource }) => {
   ${skinned}`,
       ],
       ['void main(){', bladesGLSL + organs + cuts + rind + 'void main(){'],
+      // The procedural replacement below evaluates each leaf directly.
+      // Remove the old atlas binding from the WebGPU pipeline as well.
+      ['uniform sampler2D shoots;', ''],
       [
         'vec4 twig=texture2D(shoots,vec2(scale.z,(scale.w+(scale.y>2.6&&abs(scale.y-4.)>.5?1.:0.))*.5));',
         'vec4 twig=scale.x>.5?organAt(scale.zw,scale.y,n):vec4(1.);',
