@@ -13,8 +13,8 @@ function post(b:Rig,x:number,end:boolean,m:Coating){
   box(end?field:m,x,1.636,d-.021,w,3.259,end?.209:.156)
   if(heavy){
     box(steel,x,1.272,d+.076,w*.68,2.47,.082)
-    box(use==='repair'?oxide:gun,x,.451,d+.119,w+.012,.783,.046)
-    if(fine)for(const y of [.169,.743])bolt(x,y,d+.142,.015)
+    box(use==='repair'?oxide:gun,x,use==='repair'?.294:.451,d+.119,w+.012,use==='repair'?.484:.783,.046)
+    if(fine)for(const y of [.169,use==='repair'?.447:.743])bolt(x,y,d+.142,.015)
   }else if(wet){
     const height=p.bays[0].lintel
     box(seal,x,(height+.119)*.5,d+.068,w*.67,height-.068,.069)
@@ -29,7 +29,8 @@ function post(b:Rig,x:number,end:boolean,m:Coating){
     box(sound?oil:m,x,1.584,d+.061,w*.783,3.062,.073)
     if(sound||ice)box(sound?bronze:steel,x,.321,d+.093,w+.019,.569,.047)
     if(use==='instrument'){
-      for(const y of [.875,2.199]){
+      const main=p.bays[(p.bays.length-1)*.5]
+      for(const y of [main.sill+.039,main.lintel-.034]){
         box(nickel,x,y,d+.098,.161,.094,.046)
         bolt(x,y,d+.121,.018)
       }
@@ -83,24 +84,31 @@ function apron(b:Rig,lite:Lite,i:number,shoe:Coating){
       break
     }
     case 'instrument':{
-      const center=x+(i%2?1:-1)*w*.122
-      box(ice?steel:putty,x,.473,d+.048,w,.553,.066)
-      box(steel,center,.491,d+.087,w*.602,.257,.052)
-      box(field,center,.489,d+.122,w*.565,.204,.034)
-      box(nickel,center,.552,d+.139,w*.296,.028,.026)
-      if(fine)for(const s of pair)bolt(center+s*w*.239,.485,d+.139,.012)
+      // The fixed centre plate carries a thin brass reveal in a deep
+      // insulating rebate. The side panels expose the fasteners only.
+      const middle=i===(p.bays.length-1)*.5
+      const brass=ice?nickel:bronze
+      const center=h*.5+.051
+      box(middle?field:ice?steel:wall,x,center,d+.052,w+.015,h-.237,.072)
+      box(brass,x,h-.087,d+.099,w+.021,.027,.036)
+      if(middle){
+        box(gun,x,center,d+.089,w-.178,.127,.024)
+        box(brass,x,center+.014,d+.102,w-.25,.016,.017)
+      }else if(fine)for(const sign of pair)
+        bolt(x+sign*(w*.5-.073),center,d+.088,.014)
       break
     }
     case 'repair':{
-      box(wall,x,.428,d+.052,w,.443,.101)
+      // Machine bed comes down to 546 mm. A single rolled kick panel
+      // sits below the sole, with replaceable end shoes at the joints.
+      box(wall,x,.319,d+.046,w+.023,.281,.087)
+      box(gun,x,.307,d+.102,w-.165,.119,.064)
+      box(dry?oxide:field,x,.338,d+.13,w-.206,.031,.039)
       for(const s of pair){
-        const v=x+s*(w*.5-.131)
-        box(zinc,v,.391,d+.099,.164,.513,.072)
-        if(fine)bolt(v,.594,d+.135,.019)
+        const v=x+s*(w*.5-.077)
+        box(zinc,v,.319,d+.095,.112,.298,.081)
+        if(fine)bolt(v,.393,d+.1355,.014)
       }
-      box(gun,x,.362,d+.135,w-.19,.217,.106)
-      box(seal,x,.364,d+.183,w-.224,.146,.043)
-      if(fine)box(dry?oxide:field,x,.568,d+.106,w*.613,.043,.022)
       break
     }
     case 'grocer':{
@@ -179,12 +187,22 @@ function pelmet(b:Rig,lite:Lite,i:number,m:Coating){
       if(fine)rod(nickel,[u,h+.055,z+.039],[u,h-.025,z+.039],.029,7,.011)
     }
   }else if(use==='instrument'){
-    plate(soot,x,y,d+.036,w,depth-.118,.092,.064)
-    plate(putty,x,y,d+.099,w-.089,depth-.199,.059,.04)
-    const k=i%2?-1:1
-    box(field,x+k*.13*w,y+.038,d+.138,w*.39,.069,.028)
-    box(pearl,x-k*.216*w,h+.106,d+.123,w*.342,.044,.086)
-    if(fine)for(const sign of pair)bolt(x+sign*(w*.5-.153),y,d+.1285,.018)
+    // A slim picture light across the main exhibit, open heat slots in
+    // the insulated wing caps. Return the soffit into the post cheeks.
+    const middle=i===(p.bays.length-1)*.5
+    const trim=ice?nickel:bronze
+    box(field,x,y,d+.051,w+.036,depth-.077,.076)
+    if(middle){
+      box(gun,x,h+.111,d+.107,w-.049,.087,.096)
+      box(trim,x,h+.141,d+.154,w-.067,.039,.029)
+      box(ice?pearl:warm,x,h+.081,d+.149,w-.173,.019,.038)
+    }else{
+      const offset=(i<(p.bays.length-1)*.5?-1:1)*w*.164
+      box(oil,x+offset,y,d+.092,w*.487,depth-.274,.037)
+      for(let j=-1;j<=1;j++)
+        box(trim,x+offset,y+j*.064,d+.113,w*.452,.021,.029)
+      if(fine)bolt(x-offset,y,d+.089,.019)
+    }
   }else if(use==='grocer'){
     box(ice?nickel:steel,x,y,d+.05,w+.031,depth-.047,.122)
     box(ice?jade:field,x,y+.018,d+.131,w-.053,depth-.135,.068)

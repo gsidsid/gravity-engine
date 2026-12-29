@@ -1,7 +1,7 @@
 import { metal } from '../../../port/metalwork'
 import { type Rig, ahead, bronze, ebony, edge, gun, milk, nickel, oil, pair,
   pearl, seal, soot, steel, warm, zinc } from './kit'
-import { workLight } from './stockLight'
+import { aluminium, cream, marine, oxideRed, pool, safety } from './watchTask'
 
 const paint=metal.enamel(0x885038),cast=metal.carbon(0x353942),ochre=metal.enamel(0xb37532)
 const iron=metal.turned(0x393937),card=metal.grit(0xb9a88a)
@@ -39,7 +39,7 @@ export function compressor(b:Rig,x:number,w:number){
   const n=fine?21:12,y=1.193,z=.396
   box(cast,u,1.009,z,.569,.071,.319)
   for(const s of pair)box(steel,u+s*.134,1.069,z,.073,.152,.227)
-  rod(dry?paint:ice?steel:b.field,[u-.236,y,z],[u+.207,y,z],.16,n)
+  rod(dry?paint:ice?marine:b.field,[u-.236,y,z],[u+.207,y,z],.16,n)
   for(const s of pair){
     const a=u+s*.188
     rod(zinc,[a-.025,y,z],[a+.026,y,z],.168,n)
@@ -47,16 +47,21 @@ export function compressor(b:Rig,x:number,w:number){
   }
   rod(gun,[u+.213,y,z],[u+.285,y,z],.117,n,.048)
   rod(edge,[u+.26,y,z],[u+.391,y,z],.043,n)
-  box(steel,u-.026,1.347,z,.207,.089,.159)
+  box(aluminium,u-.026,1.347,z,.207,.089,.159)
   box(seal,u-.019,1.393,z,.128,.024,.153)
   box(ebony,u-.026,1.198,.546,.207,.098,.039)
   box(card,u-.029,1.193,.564,.173,.063,.019)
+  // Starter capacitor, union nuts and the visible cooling ribs on the
+  // rear half of the casting. Leave flat land under the serial plate.
+  rod(safety,[u-.277,1.283,z],[u-.224,1.283,z],.041,9)
+  rod(nickel,[u-.273,1.29,z],[u-.273,1.399,z],.024,8)
+  box(cream,u-.267,1.391,z,.077,.048,.087)
   if(fine){
     box(gun,u-.052,1.196,.575,.077,.029,.011)
-    for(let j=-3;j<=3;j++){
-      const theta=1.641+j*.405
-      rod(steel,[u-.141,y+.163*Math.cos(theta),z-.163*Math.sin(theta)],
-        [u+.152,y+.163*Math.cos(theta),z-.163*Math.sin(theta)],.014,6)
+    for(let j=0;j<6;j++){
+      const theta=(j<3?.66:1.996)+j%3*.209
+      rod(aluminium,[u-.141,y+.161*Math.cos(theta),z+.161*Math.sin(theta)],
+        [u+.152,y+.161*Math.cos(theta),z+.161*Math.sin(theta)],.014,6)
     }
   }
   if(wide){
@@ -65,12 +70,19 @@ export function compressor(b:Rig,x:number,w:number){
     rod(iron,[v,1.238,.322],[v,1.238,.513],.176,14)
     t.band(ice?zinc:bronze,at(v,1.238,.507),-.017,.027,.168,.104,0,fine?23:11,ahead)
     rod(gun,[v,1.238,.493],[v,1.238,.54],.061,11)
-    box(steel,v,1.232,.542,.038,.132,.022)
+    rod(nickel,[v,1.238,.532],[v,1.238,.574],.04,8)
+    // The exposed vanes imply a removable impeller, rather than a
+    // second cylindrical motor sitting end-on beside the first.
+    for(let j=0;j<5;j++){
+      const arm=(r:number,a:number)=>at(v+r*Math.cos(a),1.238+r*Math.sin(a),.524)
+      const a=j*Math.PI*.4
+      t.beam(j===3?oxideRed:aluminium,arm(.042,a),arm(.118,a+.388),.018,.028)
+    }
   }
   const a=x+.042*p.hand
   box(gun,a,1.596,.593,w-.314,.087,.153)
   box(ice?warm:milk,a,1.548,.631,w-.432,.041,.064)
-  workLight(b,first,a,1.524,.702,w*.506)
+  pool(b,first,a,1.524,.702,w-.446)
 }
 
 // Copper drop-out canister and Frost defrost valves use the same
@@ -90,6 +102,13 @@ export function controls(b:Rig,x:number){
     if(fine)box(soot,x,1.493,.845,.067,.037,.008)
   }else{
     box(oil,x-.136,.411,.752,.193,.116,.048)
+    // Isolated capillary valve serving the lower return, with an
+    // elbow through the jamb on the right side of the coil.
+    const u=x+.233
+    rod(nickel,[u,1.079,.72],[u,1.437,.72],.025,8)
+    rod(marine,[u,1.235,.702],[u,1.235,.768],.079,12)
+    rod(aluminium,[u,1.235,.759],[u,1.235,.792],.059,11)
+    box(oxideRed,u,1.238,.79,.018,.097,.023)
     box(pearl,x-.121,.443,.774,.094,.021,.013)
   }
   box(ochre,x,1.937,.701,.293,.094,.069)

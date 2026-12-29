@@ -1,5 +1,7 @@
+import { crosshead, driver, saddle } from './watchCutter'
+import { hire } from './watchBreaker'
+import { aluminium, cream, marine, oxideRed, pool, resin, safety, taskLamp } from './watchTask'
 import { compressor, controls, handCase } from './stockRepair'
-import { workLight } from './stockLight'
 import { formedTube, metal } from '../../../port/metalwork'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { type Rig, ahead, bench, bronze, edge, ember, glass, gun, jade, linen, milk,
@@ -43,7 +45,7 @@ function dial(b:Rig,x:number,y:number,z:number){
 // in front of the bed. The chip tray has its own rolled outer edge.
 function lathe(b:Rig,x:number){
   const {box,rod,bolt,plate,at,t,ice,dry,fine}=b
-  const skin=ice?zinc:dry?primer:oil
+  const skin=ice?aluminium:dry?primer:marine
   bench(b,x,.449,2.504,.787,.641,cast)
   box(steel,x,.794,.476,2.419,.037,.602,.008)
   box(zinc,x,.822,.765,2.392,.062,.032)
@@ -54,7 +56,7 @@ function lathe(b:Rig,x:number){
   }
   rod(nickel,[x-1.001,.942,.7],[x+1.026,.942,.7],.022)
   plate(skin,x-.855,1.266,.428,.552,.612,.511,.067)
-  plate(cast,x-.852,1.265,.689,.402,.447,.032,.016)
+  plate(cream,x-.852,1.265,.689,.402,.447,.032,.016)
   for(const u of [x-.939,x-.779]){
     rod(zinc,[u,1.363,.699],[u,1.363,.736],.052,12)
     box(seal,u,1.365,.738,.023,.083,.019)
@@ -83,7 +85,7 @@ function lathe(b:Rig,x:number){
   box(nickel,x+.14,1.14,.576,.271,.063,.213)
   box(cast,x+.129,1.247,.611,.169,.175,.128,.017)
   box(edge,x+.126,1.318,.553,.089,.046,.121)
-  wheel(b,x+.142,.981,.75,.115,zinc,true)
+  wheel(b,x+.142,.981,.75,.115,oxideRed,true)
   if(!fine)return
   rod(steel,[x+.128,1.322,.623],[x+.128,1.374,.623],.038,6)
   rod(gun,[x+.132,1.358,.622],[x+.351,1.399,.625],.015)
@@ -99,7 +101,7 @@ function lathe(b:Rig,x:number){
 // die supports a flanged bearing. The ram is parked above the work.
 function press(b:Rig,x:number){
   const {box,rod,plate,bolt,t,at,fine,dry,ice}=b
-  const skin=ice?jade:dry?ochre:b.field
+  const skin=ice?marine:dry?ochre:safety
   for(const s of pair){
     const u=x+s*.664
     box(gun,u,.075,.488,.293,.118,.643,.015)
@@ -145,60 +147,11 @@ function press(b:Rig,x:number){
   box(edge,x+.973,1.406,.644,.188,.011,.013)
 }
 
-// Return rack. A breaker hangs from the grips, with a safety cradle
-// around the bit. Keep the drive pack and the take-up spool separate.
-function hire(b:Rig,x:number){
-  const {at,t,box,rod,plate,fine,ice,dry,bolt}=b
-  const skin=ice?zinc:dry?primer:ochre
-  const a=x-.47
-  plate(cast,a,1.355,.144,1.196,1.967,.094,.053)
-  box(steel,a,.298,.387,1.059,.178,.562,.015)
-  box(seal,a,.397,.407,.928,.069,.442)
-  for(const s of pair){
-    const u=a+s*.353
-    box(zinc,u,1.976,.347,.091,.099,.41)
-    box(gun,u,2.012,.532,.119,.156,.077,.013)
-    bolt(u,2.023,.571)
-  }
-  rod(zinc,[a-.471,2.058,.447],[a+.471,2.058,.447],.033)
-  for(const s of pair)rod(seal,[a+s*.171,2.058,.447],[a+s*.446,2.058,.447],.055,12)
-  plate(skin,a,1.925,.441,.41,.309,.253,.058)
-  rod(skin,[a,1.264,.446],[a,1.807,.446],.161,16,.182)
-  rod(gun,[a,1.087,.446],[a,1.314,.446],.093,12,.148)
-  rod(edge,[a,.567,.446],[a,1.114,.446],.044,8)
-  rod(steel,[a,.44,.446],[a,.582,.446],.008,8,.046)
-  box(steel,a,.776,.31,.305,.096,.308)
-  rod(zinc,[a,.73,.446],[a,.825,.446],.079)
-  const c=x+.663
-  box(cast,c,1.633,.226,.459,.527,.246,.027)
-  rod(steel,[c,1.66,.316],[c,1.66,.379],.411,24)
-  rod(soot,[c,1.66,.357],[c,1.66,.575],.336,24)
-  t.band(skin,at(c,1.66,.562),-.01,.039,.409,.285,fine?.011:0,fine?28:14,ahead)
-  rod(alloy,[c,1.66,.542],[c,1.66,.652],.108,16)
-  for(const s of pair)box(skin,c+s*.173,1.659,.583,.255,.124,.051)
-  formedTube(t,seal,[at(c+.302,1.66,.469),at(c+.323,.941,.47),at(x-.118,.941,.47),
-    at(x-.119,1.631,.47),at(a+.131,1.633,.47)],.028,.094,fine?9:6)
-  box(cast,c,.12,.438,1.059,.208,.533,.018)
-  plate(steel,c,.456,.43,.969,.506,.562,.061)
-  box(skin,c-.163,.457,.713,.469,.392,.052)
-  box(seal,c+.268,.462,.72,.224,.208,.041)
-  if(!fine)return
-  for(let i=0;i<5;i++)rod(steel,[a,1.381+i*.054,.446],[a,1.406+i*.054,.446],.18,16)
-  for(let i=0;i<4;i++)box(nickel,c+.261,.396+i*.043,.742,.157,.011,.024)
-  for(const s of pair){
-    box(zinc,a+.491*s,1.323,.197,.028,1.689,.027)
-    for(const h of [.551,2.11])bolt(a+.491*s,h,.21)
-    rod(steel,[c+s*.353,.651,.511],[c+s*.353,.798,.511],.027)
-  }
-  rod(seal,[c-.379,.782,.511],[c+.374,.782,.511],.021)
-  for(let j=0;j<3;j++)t.band(seal,at(c,1.66,.555),-.017,.026,.157+j*.043,.12+j*.043,0,23,ahead)
-}
-
 // The chandlery stocks isolation valves. The length of pipe here is
 // the actual pressure rig, flanged to a return riser at each end.
 function manifold(b:Rig,x:number){
   const {box,rod,at,t,plate,fine,ice,dry}=b
-  const skin=dry?oxide:ice?edge:jade
+  const skin=dry?oxideRed:ice?aluminium:jade
   bench(b,x,.437,2.461,.822,.614,steel,cast)
   rod(nickel,[x-1.05,1.36,.407],[x+1.05,1.36,.407],.11,16)
   for(const s of pair){
@@ -266,14 +219,14 @@ function taskLight(b:Rig,x:number,s:number,y:number){
 function tools(b:Rig,x:number,w:number){
   const {at,t,box,rod,plate,bolt,dry,ice,fine,p}=b
   const first=t.pos.length/3,s=p.hand
-  bench(b,x,.46,w,.895,.657,dry?steel:ash,ice?steel:b.field)
+  bench(b,x,.46,w,.895,.657,dry?aluminium:ash,ice?steel:b.field)
   const u=x-s*(w*.5-.249)
-  plate(ice?steel:dry?cast:oil,x,1.687,.151,w-.143,.91,.107,.032)
+  plate(ice?marine:dry?resin:oil,x,1.687,.151,w-.143,.91,.107,.032)
   box(zinc,x,1.37,.206,w-.249,.048,.051)
-  box(cast,x,2.065,.221,w-.218,.087,.076)
+  box(resin,x,2.065,.221,w-.218,.087,.076)
   const n=fine?5:3
   for(let i=0;i<n;i++){
-    const a=u+s*(.245+i*(fine?.138:.236))
+    const a=u+s*(.184+i*(fine?.126:.244))
     const h=(i/n)*.183
     rod(alloy,[a,1.973,.185],[a,1.973,.307],.016,8)
     t.band(edge,at(a,1.946,.263),-.016,.016,.05,.034,0,fine?12:7,ahead)
@@ -299,7 +252,20 @@ function tools(b:Rig,x:number,w:number){
   }
   rod(alloy,[a-.271,.999,.533],[a+.283,.999,.533],.036)
   rod(seal,[a-.25,.905,.535],[a-.25,1.167,.535],.017,8)
-  workLight(b,first,u+s*.98,2.159,.604,1.019)
+  // Red sleeve on a pair of insulated pliers. Hang the fulcrum
+  // between the two rails so the hinge and jaws read in silhouette.
+  const tap=x+s*.132
+  rod(aluminium,[tap,1.774,.18],[tap,1.774,.322],.027,8)
+  for(const k of pair){
+    const z=k===1?.294:.278
+    const a=at(tap-k*.081,1.446,z),h=at(tap,1.769,z)
+    t.beam(aluminium,at(tap+k*.04,1.93,z),h,.043,.016)
+    t.beam(steel,h,a,.03,.015)
+    rod(oxideRed,[tap-k*.046,1.603,z],[tap-k*.085,1.437,z],.028,7)
+  }
+  rod(nickel,[tap,1.773,.307],[tap,1.773,.337],.041,10)
+  bolt(tap,1.773,.337,.014)
+  pool(b,first,u+s*.98,2.159,.659,1.019)
   if(!fine)return
   for(const j of pair){
     bolt(x+j*(w*.5-.134),1.302,.2045,.011)
@@ -319,9 +285,10 @@ function tools(b:Rig,x:number,w:number){
 function stores(b:Rig,x:number,w:number){
   const {at,t,box,plate,ice,dry,fine,rod,bolt}=b
   const c=x+w*.5-.588
+  const first=t.pos.length/3
   if(dry||ice){
     box(cast,c,.103,.421,.854,.174,.556)
-    plate(ice?zinc:oxide,c,1.101,.412,.806,1.907,.557,.041)
+    plate(ice?aluminium:oxide,c,1.101,.412,.806,1.907,.557,.041)
     if(dry){
       rod(primer,[c,.432,.694],[c,1.078,.694],.068,12,.14)
       rod(steel,[c,1.064,.693],[c,1.788,.693],.143,14)
@@ -336,7 +303,10 @@ function stores(b:Rig,x:number,w:number){
     formedTube(t,ice?alloy:steel,[at(c,1.979,.389),at(c,2.349,.389),
       at(c-.646,2.349,.389),at(c-.646,2.349,.102)],.113,.169,fine?13:7)
   }
-  if(dry||ice)controls(b,c)
+  if(dry||ice){
+    controls(b,c)
+    taskLamp(b,first,c,2.578,.874)
+  }
   const room=w-(dry||ice?1.188:0)
   if(room<1.062)return
   const u=x+(room-w)*.5
@@ -361,6 +331,7 @@ function stores(b:Rig,x:number,w:number){
 
 function counter(b:Rig,x:number,w:number){
   const {box,rod,plate,bolt,p,fine,ice,dry}=b
+  const stage=b.t.pos.length/3
   const z=p.depth-.46
   const hire=p.m.business==='lease',metal=p.m.business==='metal'
   bench(b,x,z,w,.951,.492,ice?zinc:dry?steel:ash,b.field)
@@ -373,12 +344,7 @@ function counter(b:Rig,x:number,w:number){
   }
   const u=x+p.hand*.304
   if(hire){
-    box(steel,u,1.003,z,.411,.116,.252,.015)
-    plate(seal,u,1.167,z,.151,.306,.117,.017)
-    plate(ochre,u-.034,1.336,z,.428,.176,.191,.041)
-    rod(cast,[u+.154,1.327,z],[u+.295,1.327,z],.092,12,.046)
-    rod(edge,[u+.284,1.327,z],[u+.424,1.327,z],.017,8)
-    if(fine)for(let i=0;i<4;i++)box(cast,u-.195+.026*i,1.332,z+.096,.013,.083,.008)
+    driver(b,u,z)
   }else if(metal){
     for(const s of pair)plate(gun,u+s*.281,1.031,z,.096,.174,.236,.027)
     rod(edge,[u-.463,1.155,z],[u+.417,1.155,z],.067,14)
@@ -401,7 +367,13 @@ function counter(b:Rig,x:number,w:number){
   box(gun,a,.991,z,.294,.091,.255,.013)
   plate(steel,a,1.142,z,.264,.243,.112,.037)
   box(glass,a,1.156,z+.062,.199,.144,.035)
-  box(warm,a+.039,1.175,z+.082,.074,.015,.009)
+  box(warm,a+.022,1.179,z+.082,.108,.012,.009)
+  box(cream,a-.055,1.123,z+.082,.029,.046,.008)
+  if(fine)for(let i=0;i<3;i++){
+    box(zinc,a+.006+i*.024,1.128,z+.081,.012,.019,.007)
+    box(resin,a-.037+i*.028,1.056,z+.107,.013,.006,.016)
+  }
+  pool(b,stage,x,2.494,p.depth-.095,w-.408)
   if(!fine)return
   for(const s of pair)bolt(a+s*.098,1.052,z+.056,.008)
   box(linen,a,1.046,z+.085,.142,.021,.117)
@@ -412,12 +384,15 @@ export function repair(b:Rig){
   const entry=p.hand===1?p.left:p.right
   const near=(d:number)=>entry+p.hand*d
   const far=near(span-1.536),business=p.m.business
+  const first=b.t.pos.length/3
   switch(business){
-    case 'metal':lathe(b,far);break
+    case 'metal':lathe(b,far);saddle(b,far);break
     case 'lease':hire(b,far);break
-    case 'shop':press(b,far);break
+    case 'shop':press(b,far);crosshead(b,far);break
     default:manifold(b,far)
   }
+  const h=business==='metal'?2.194:business==='lease'?2.435:business==='shop'?2.592:2.666
+  taskLamp(b,first,far,h,business==='shop'?2.416:2.292)
   const slot=span-3.326
   const w=slot<3.774?slot:2.393
   tools(b,near(.259+w*.5),w)
