@@ -28,6 +28,11 @@ try {
     const page = await browser.newPage({ viewport:{ width:1440, height:900 }, deviceScaleFactor:2 })
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
+    page.on('crash', () => console.error(name, 'page crashed at', new Date().toISOString()))
+    page.on('console', line => {
+      if (line.type() === 'error' || /GPUDeviceLost|device lost|GPUValidationError/i.test(line.text()))
+        console.error(name, new Date().toISOString(), line.text().slice(0, 500))
+    })
     await page.addInitScript(observeFlightGPU, 'contact')
     try {
       const path = '/sandbox.html?start=landed&at=' + location + ',0&heading=' + heading + '&weather=98&time=12:45'
@@ -35,9 +40,10 @@ try {
       await page.waitForFunction(() => window.contactProof.losses || window.contactProof.errors.length || document.querySelector('#space[data-state=ready]'), null, { timeout:150000 })
       await page.waitForFunction(() => window.contactProof.losses || window.contactProof.errors.length ||
         Object.entries(window.contactProof.live).some(([k,n]) => k.endsWith(' camera') && n >= 20), null, { timeout:45000 })
+      await page.evaluate(() => window.drainContact?.())
       const proof = await page.evaluate(() => window.contactProof)
       const { launch, live, losses } = proof
-      console.log(name, proof)
+      console.log(name, JSON.stringify(proof))
       assert.ok(proof.adapter, name + ' WebGPU device')
       assert.deepEqual(proof.errors, [])
       assert.deepEqual(errors, [])
@@ -50,6 +56,13 @@ try {
           assert.ok(launch[wanted + ' cube'], name + ' cold cube pipeline')
         }
       }
+    } catch (error) {
+      const state = await page.evaluate(() => ({
+        at: performance.now(), status: document.querySelector('#space')?.dataset.state,
+        fault: document.querySelector('.fault')?.textContent, proof: window.contactProof,
+      })).catch(() => null)
+      console.error(name, 'failed', JSON.stringify({ state, errors }))
+      throw error
     } finally {
       await page.close()
     }

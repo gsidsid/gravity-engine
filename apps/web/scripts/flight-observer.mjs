@@ -3,7 +3,15 @@
 // change a shader, a bind group, or any data passed into the application.
 export function observeFlightGPU(mode = false) {
   const berth = mode === true
-  const contact = mode === 'contact' && (window.contactProof = { launch: {}, live: {}, losses: 0, errors: [] })
+  const contact = mode === 'contact' && (window.contactProof = {
+    launch: {}, live: {}, losses: 0, errors: [], timeline: [], timeOrigin: performance.timeOrigin, submissions: 0,
+  })
+  function event(kind, extra = {}) {
+    const canvas = document.querySelector('#space')
+    const { state, launch, terrain, shadows } = canvas?.dataset ?? {}
+    contact.timeline.push({ kind, ms: Math.round(performance.now()), state, launch, terrain, shadows,
+      submission: contact.submissions, visibility: document.visibilityState, ...extra })
+  }
   if (!navigator.gpu) throw Error('WebGPU unavailable')
   const modules = new WeakMap(), pipelines = new WeakMap(), recording = new WeakMap()
   const encoders = new WeakMap(), commands = new WeakMap(), groups = new WeakMap(), bytes = new WeakMap()
@@ -102,16 +110,42 @@ export function observeFlightGPU(mode = false) {
     const info = device.adapterInfo
     const stats = contact || (berth ? window.berthProbe : window.portDraws)
     stats.adapter = { vendor: info.vendor, architecture: info.architecture, software: info.isFallbackAdapter }
+    if (contact) {
+      event('device')
+      window.drainContact = async () => {
+        if (!contact.losses) {
+          try {
+            await device.queue.onSubmittedWorkDone()
+            event('drained')
+          } catch (error) {
+            event('drain failed', { message: String(error) })
+            contact.errors.push(String(error))
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+    }
     device.addEventListener('uncapturederror', e => {
-      if (contact && contact.errors.length < 10) contact.errors.push(e.error.message)
+      if (contact && contact.errors.length < 10) {
+        contact.errors.push(e.error.message)
+        event('uncaptured', { type: e.error.constructor.name, message: e.error.message })
+      }
       console.error('WebGPU validation', e.error.message)
     })
     device.lost.then(info => {
+      if (contact) event('lost', {
+        reason: info.reason, message: info.message, lastTerrain: contact.lastTerrain,
+        launchDraws: { ...contact.launch }, liveDraws: { ...contact.live },
+      })
       if (info.reason === 'destroyed') return
       if (contact) contact.losses++
       console.error('WebGPU device lost', info.message)
     })
-  }, () => {}))
+  }, error => {
+    if (!contact) return
+    contact.errors.push(String(error))
+    event('device rejected', { message: String(error) })
+  }))
   if (berth) {
     observe(GPUQueue.prototype, 'writeBuffer', (_, __, ...args) => upload(...args))
     observe(GPUDevice.prototype, 'createBindGroup', (_, group, { entries }) => {
@@ -212,9 +246,12 @@ export function observeFlightGPU(mode = false) {
   for (const proto of [GPUCommandEncoder.prototype, GPURenderBundleEncoder.prototype])
     observe(proto, 'finish', (encoder, result) => commands.set(result, list(encoder)))
   observe(GPUQueue.prototype, 'submit', (_, __, submitted) => {
+    if (contact) contact.submissions++
     for (const cmd of submitted) for (const item of commands.get(cmd) ?? []) {
       if (contact) {
         const counters = document.querySelector('#space')?.dataset.state === 'ready' ? contact.live : contact.launch
+        if (!counters[item]) event('first draw', { pass: item })
+        contact.lastTerrain = { ms: Math.round(performance.now()), pass: item, submission: contact.submissions }
         counters[item] = (counters[item] ?? 0) + 1
       } else if (!berth) {
         const stats = window.portDraws
