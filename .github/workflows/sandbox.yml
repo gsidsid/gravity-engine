@@ -1,4 +1,4 @@
-name: Capital kerbsalon study
+name: Capital kerbpadbed study
 on:
   workflow_dispatch:
 permissions:
@@ -55,30 +55,24 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Salon
+      - name: Pad
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/salon.mjs 2>&1 | tee salon.txt
-      - name: Paint
+          PLATES=1 THEMES=$name node tools/capital/dispatch/capstan.mjs 2>&1 |tee capstan.txt
+      - name: Fit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee lacquer.txt
-      - name: Pane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee glass.txt
+          THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 |tee fits.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsalon-${{ matrix.mission }}
+          name: kerbpadbed-${{ matrix.mission }}
           retention-days: 2
           path: |
-            *.txt
-            *.jpg
             *.json
+            *.jpg
+            *.txt
