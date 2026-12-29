@@ -224,7 +224,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  }
  let ctrl:Controls={view:'flight',camera:'track',pod:'freight',power:0,running:true,shield:0}
  let form:Controls['hull']
- let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false
+ let loaded='',previousView='',elapsed=0,previous=performance.now(),ready=false,failed=false
  let oldMap=false,forceFocus=true,priorBand:Band='ship'
  let exterior:Lens={alpha:2.28,beta:1.08,radius:60,roll:-.88,fov:.72}
  let globe=mapLens(),mapInput=false,aimed=false
@@ -742,6 +742,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   effects.draw(near&&!stationView)
   const film=lumen.filmSubmissions
   scene.render(!earlyCamera)
+  if(failed)return
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
   // builder finish its initial visible layers while controls are locked.
@@ -841,6 +842,9 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  canvas.addEventListener('pointercancel',cancelPress)
  canvas.addEventListener('pointerdown',press);canvas.addEventListener('pointerup',release)
  const stopFlight=renderFlight(engine,render,message=>{
+   failed=true
+   launch.reset()
+   delete canvas.dataset.launch
    canvas.dataset.state='failed'
    fault(message)
  })
@@ -868,6 +872,9 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   navigate(level:number,instant=false){route.go(level,instant);if(instant)priorBand=route.band},
   canReuse(setup:Tick['setup']){return surfaces.canReuse(setup,sample?.setup)},
   observe(t:Tick,restart=false){
+    // The first simulation reply can arrive after a shader rejected the
+    // launch. Only a new display can start this render loop again.
+    if(failed)return
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){

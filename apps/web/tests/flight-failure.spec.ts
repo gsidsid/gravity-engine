@@ -16,7 +16,20 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
       if (mode === 'material') {
         const send = Worker.prototype.postMessage
         Worker.prototype.postMessage = function (job: unknown) {
-          const request = job as { id?: number, stage?: string, source?: string }
+          const request = job as { kind?: string, id?: number, stage?: string, source?: string }
+          // Hold the first real observation behind the material failure.
+          // A late worker reply must never reset the stopped display.
+          if (request?.kind === 'reset') {
+            const hold = (event: MessageEvent) => {
+              if (event.data?.kind !== 'tick') return
+              this.removeEventListener('message', hold, true)
+              event.stopImmediatePropagation()
+              Object.assign(window, {
+                releaseTick: () => this.dispatchEvent(new MessageEvent('message', { data: event.data })),
+              })
+            }
+            this.addEventListener('message', hold, true)
+          }
           if (request?.stage === 'fragment' && request.source && request.id) {
             Worker.prototype.postMessage = send
             const data = { id: request.id, error: 'Rejected flight material' }
@@ -39,6 +52,10 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
     await page.goto(flight)
     const canvas = page.locator('#space')
     await expect(canvas).toHaveAttribute('data-state', 'failed', { timeout: 90_000 })
+    if (failure === 'material') {
+      await page.waitForFunction(() => 'releaseTick' in window)
+      await page.evaluate(() => (window as Window & { releaseTick(): void }).releaseTick())
+    }
     const problem = page.locator('.fault')
     await expect(problem).toContainText(failure === 'unsupported' ? 'WebGPU requires' : 'Rejected flight ' + failure)
     await expect(problem.getByRole('button', { name: 'Reload' })).toBeVisible()
