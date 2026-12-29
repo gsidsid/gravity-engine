@@ -112,15 +112,15 @@ function bridge(b:Car,q:number,path:V[]){
   const nose=rails.findIndex(p=>p[2]>=1.762-.0001),heel=rails.findIndex(p=>p[2]>=2.049-.0001)
   const rows=rails.map(([x,y,d],i)=>{
     const depth=i>=nose&&i<=heel
-    const swell=ease((d-1.757)/.14)*(1-ease((d-2.059)/.089))
+    const swell=ease((d-1.757)/.051)*(1-ease((d-2.059)/.064))
     const a=depth?mouth(d):Math.min(mouth(d),x-.126)
     const p=(w:number,h:number):V=>[q*w,y+h,-d]
     const foot=depth?-.036:0
     const land=depth?.009:0
     const k=x-a
     const row=[p(0,foot),p(a-.015,foot),p(a-.008,land-.002),
-      p(a,land),p(a+.13*k,land+.001*swell),p(a+.52*k,.035*swell),
-      p(a+.63*k,.042*swell),p(a+.72*k,.041*swell),p(a+.84*k,.023*swell),
+      p(a,land),p(a+.13*k,land+.001*swell),p(a+.39*k,.012*swell),
+      p(a+.46*k,.023*swell),p(a+.72*k,.023*swell),p(a+.79*k,.012*swell),
       p(x-.016,.004*swell),p(x-.011,-.0028),p(x-.007,-.0017),p(x,0)]
     if(b.fine)return row
     return (b.mid?[0,1,2,3,5,6,9,10,11,12]:[0,1,3,6,9,12]).map(j=>row[j])

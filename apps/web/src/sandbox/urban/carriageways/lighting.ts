@@ -51,9 +51,9 @@ export function spill(root: TransformNode) {
       const [gap, h, front, back] = slot===17 ? coupeLamps : lamps[id]
       // Millimetres measured through the white bar and lower stop bank at
       // x = ±552 mm. All detail levels meet the same optical station.
-      const guide = slot===0 || slot===4 || slot===17
+      const guide = slot===0 || slot===4 || slot===10 || slot===11 || slot===17
       const day = slot===0 ? .6328 : slot===4 ? .6954 : h
-      const stop = slot===0 ? .618 : slot===4 ? .634 : slot===17 ? .6205 : h
+      const stop = slot===0 ? .618 : slot===4 ? .611 : slot===17 ? .605 : h
       const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
       for (let end = 0; end < 2; end++) {
         const sign = end ? -1 : 1

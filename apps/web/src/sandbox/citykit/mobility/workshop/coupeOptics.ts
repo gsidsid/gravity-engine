@@ -10,41 +10,42 @@ import { coupeLamps } from './coupePlan'
 const garnet=metal.glass(0x502328),gold=metal.glass(0x845029)
 const smoke=metal.glass(0x231f24),amber=metal.glass(0x49332a),keel=metal.satin(0x30393d)
 
-// A glazed brake rail crosses a dropped plenum. The upper lip is the
-// closing section of the lid, the lower one is the bumper return. Sink
-// the carrier behind both with one narrow flat island for the marque.
-// Only the emitters touch the surveyed projection plane.
+// SEN has a straight twin rail. A blind corner casting closes the
+// hatch and turns into the side under the quarter pressing. Both light
+// pipes end on the flat rear wall, before that turn. Nothing about
+// the angular arc at the body corner changes the optical centreline.
 function returnLight(b:Car,q:number){
   const {mid,fine,t}=b
-  // Keep the inner wall of the repeater outside the raised quarter
-  // pressing up to its last lit segment. The final unlit end turns
-  // under the paint. Only the tangent shifts, never the throw plane.
-  const turnX=.74,radius=.155,d=-coupeLamps[3]
+  const turnX=.789,radius=.106,d=-coupeLamps[3]
   const section=(x:number,z:number,angle:number,lo:number,hi:number,h:number,k:number,w:number,bed:number)=>{
     const r=Math.sin(angle),c=Math.cos(angle)
     const at=(y:number,inset:number):V=>[q*(x-r*inset),y,-z+c*inset]
     return {at,h,k,w,lo,hi,bed,out:[q*r,0,-c] as V}
   }
   const cuts=[
-    section(0,d,0,.582,.771,.713,.65,.005,.027),
-    section(.118,d,0,.582,.771,.713,.648,.006,.027),
-    section(.168,d,0,.58,.77,.714,.644,.006,.039),
-    section(.257,d,0,.565,.768,.713,.622,.013,.053),
-    section(.396,d,0,.552,.767,.706,.604,.017,.06),
-    section(.665,d,0,.547,.764,.694,.599,.017,.058),
-    section(.694,d,0,.548,.763,.694,.6,.016,.053),
-    section(turnX,d,0,.552,.761,.695,.603,.016,.046),
+    section(0,d,0,.578,.769,.709,.605,.019,.027),
+    section(.118,d,0,.578,.769,.709,.605,.019,.027),
+    section(.173,d,0,.568,.769,.709,.605,.019,.045),
+    section(.257,d,0,.563,.769,.709,.605,.019,.054),
+    section(.359,d,0,.563,.769,.709,.605,.019,.056),
+    section(.654,d,0,.563,.769,.709,.605,.019,.056),
+    section(.681,d,0,.563,.769,.709,.605,.019,.051),
+    section(turnX,d,0,.563,.769,.709,.605,.019,.042),
   ]
-  const n=fine?13:mid?7:4
+  // The short radii either side of the diagonal are confined to the
+  // pressure skin. A deeper radius inside the extrusion would cross
+  // the plenum and pinch the folds at the inside corner.
+  const n=fine?8:mid?4:3
   for(let i=1;i<=n;i++){
-    const u=i/n,a=u*Math.PI*.5,f=u*u
-    cuts.push(section(turnX+radius*Math.sin(a),d-radius*(1-Math.cos(a)),a,
-      .552+.082*f,.761-.038*f,.695-.004*f,.603+.053*f,.016-.006*f,.046-.032*f))
+    const a=i/n*Math.PI*.5
+    const s=Math.sin(a),c=Math.cos(a),k=.39+.61/(s+c)
+    cuts.push(section(turnX+radius*k*s,d-radius+radius*k*c,a,
+      .563,.769,.709,.605,.019,.042-.025*(1-c)))
   }
   const z=d-radius
-  cuts.push(section(turnX+radius+.001,z-.032,Math.PI*.5,.645,.717,.689,.665,.008,.012))
-  cuts.push(section(turnX+radius,z-.069,Math.PI*.5,.661,.708,.686,.673,.004,.009))
-  cuts.push(section(turnX+radius-.011,z-.086,Math.PI*.5,.665,.704,.685,.675,.003,.008))
+  cuts.push(section(.895,z-.046,Math.PI*.5,.563,.769,.709,.605,.019,.014))
+  cuts.push(section(.893,z-.087,Math.PI*.5,.563,.769,.709,.605,.019,.012))
+  cuts.push(section(.878,z-.112,Math.PI*.5,.563,.769,.709,.605,.019,.01))
   const rows=cuts.map(({at,lo,hi,bed})=>[
     at(lo-.018,.147),at(lo-.013,.024),at(lo-.006,.003),
     at(lo+.003,.002),at(lo+.019,bed),at(hi-.016,bed),
@@ -85,10 +86,7 @@ function returnLight(b:Car,q:number){
       press(b,m,track.map(a=>[a[0],a[2]]),-q)
       press(b,m,track.map(a=>[a[3],a[5]]),-q)
     }
-    // Register one optical chart per light pipe. Resetting U on each
-    // bend facet would duplicate twelve diode sectors on every chord,
-    // including the seal at the ends. The lens and its normal instead
-    // follow the length of the real extrusion around the shoulder.
+    // Each guide uses a single continuous optical chart.
     const distance=[0],uv=t.content().uv
     for(let i=1;i<track.length;i++){
       const a=track[i-1][2],v=track[i][2]
@@ -111,13 +109,12 @@ function returnLight(b:Car,q:number){
       t.face(v,m,out)
     }
   }
+  // Long upper light, short lower stop and a separate amber relay,
+  // with service access through the black aluminium spacer.
   guide(2,5,false)
-  guide(6,cuts.length-2,false,true)
-  guide(3,cuts.length-2,true)
+  guide(6,7,false,true)
+  guide(4,7,true)
   if(!mid)return
-  // Drawn stays between the light bars conduct heat back to the
-  // inverter plenum. Only the crest is bright. The second, shorter
-  // bridge ties the drop of each lower lamp into the upper bezel.
   const stay=(a:number,c:number,u:number)=>{
     const rows=cuts.slice(a,c).map(({at,k,h,bed})=>{
       const m=h*u+k*(1-u),r=bed*.33
@@ -129,17 +126,44 @@ function returnLight(b:Car,q:number){
     press(b,seal,rows,-q,2,3)
     for(const i of [0,rows.length-1])t.face(rows[i],keel,[i?q:-q,0,0])
   }
-  stay(2,9,.555)
-  if(fine)stay(4,9,.29)
-  // A tucked, smoked reversing cell on each side of the badge.
-  const reverse=[.176,.192,.265,.31].map(x=>{
-    const p=(h:number,z:number):V=>[q*x,.624+h-.229*(x-.176),-d+z]
-    return [p(-.008,.061),p(-.006,.022),p(.006,.019),p(.009,.061)]
+  stay(2,7,.48)
+  if(fine)stay(4,7,.265)
+  // The reversing optic occupies the inboard gap in the lower blade.
+  // Two silvered facets refract against a shadow cut behind the lens.
+  const reverse=[.173,.18,.317,.324].map(x=>{
+    const p=(h:number,z:number):V=>[q*x,.605+h,-d+z]
+    return [p(-.016,.059),p(-.012,.019),p(.012,.019),p(.016,.059)]
   })
   press(b,iron,reverse,-q,0,1)
   press(b,fog,reverse,-q,1,2)
   press(b,seal,reverse,-q,2,3)
   for(const i of [0,3])t.face(reverse[i],seal,[i?q:-q,0,0])
+  // Vertical louvres at the outer end shade the unlit return. Individual
+  // rolled lips, never a string of extra emissive quads on the corner.
+  if(fine){
+    for(let j=1;j<=5;j++){
+      // Die the fins between the curved backing stations. Offsetting a
+      // constant width along the tangent overlaps the folded roots at
+      // the short radius. Fractional chord stations give each a web.
+      const rib=(y:number):V[]=>{
+        const step=(i:number,face:boolean,t:number):V=>{
+          const point=(k:number)=>{
+            const s=cuts[7+j+k]
+            return s.at(y,face?.009:s.bed+.003)
+          }
+          const v=point(0),m=point(i)
+          return [v[0]+(m[0]-v[0])*t,y,v[2]+(m[2]-v[2])*t]
+        }
+        return [step(-1,false,.284),step(-1,true,.108),
+          step(1,true,.174),step(1,false,.342)]
+      }
+      const rows=[rib(.594),rib(.733)]
+      press(b,iron,rows,q,0,1)
+      press(b,keel,rows,q,1,2)
+      press(b,coal,rows,q,2,3)
+      for(const i of [0,1])t.face(rows[i],seal,[0,i?1:-1,0])
+    }
+  }
 }
 
 // One stamped bridge runs from the identification plate to the return
@@ -204,15 +228,15 @@ export function optics(b:Car,s:number,q:number){
   // The surrounding lens sinks behind the folded steel by another 18 mm.
   const cuts=[
     waist(0,d,0,.505,.649,.023),waist(.136,d,0,.505,.649,.023),
-    waist(.191,d,0,.506,.648,.026),waist(.286,d,0,.507,.648,.041),
-    waist(.409,d,0,.509,.649,.044),waist(.58,d,0,.511,.653,.044),
-    waist(.681,d,0,.516,.657,.043),waist(.731,d,0,.522,.66,.041),
+    waist(.191,d,0,.506,.648,.026),waist(.286,d,0,.506,.649,.041),
+    waist(.409,d,0,.506,.649,.044),waist(.58,d,0,.506,.65,.044),
+    waist(.681,d,0,.507,.651,.043),waist(.731,d,0,.507,.651,.041),
   ]
   const n=fine?15:mid?8:4
   for(let j=1;j<=n;j++){
     const a=j/n*Math.PI*.5,r=Math.sin(a),u=1-Math.cos(a)
     cuts.push(waist(.731+.131*r,d-.131*u,a,
-      .522+.047*r+.03*u,.66+.014*r+.002*u,.041-.027*u))
+      .507+.054*r+.038*u,.651+.018*r+.007*u,.041-.027*u))
   }
   cuts.push(waist(.862,2.032,Math.PI*.5,.619,.674,.013),
     waist(.858,1.984,Math.PI*.5,.638,.668,.011))
@@ -257,7 +281,7 @@ export function optics(b:Car,s:number,q:number){
     const rows=xs.map(x=>{
       const u=(x-.307)/.414
       const k=turn?.0041:.0031+.00274*Math.sin(u*2.46)
-      const y=coupeLamps[1]+.034*(x-coupeLamps[0])
+      const y=coupeLamps[1]+.004*(x-coupeLamps[0])
       const p=(v:number,z:number):V=>[q*x,y+v*k,d-z]
       return [p(-1.27,.05),p(-1.16,.0051),p(-1,0),
         p(1,0),p(1.15,.004),p(1.34,.05)]
