@@ -14,7 +14,7 @@ import { finish } from '../src/sandbox/view/slices.ts'
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name === '../light/pipeline' && /\/(urban\/illuminance|port\/finish)\.ts$/.test(context.parentURL))
+      if (name.endsWith('/light/pipeline') && /\/(urban\/(illuminance|daylight)|citykit\/companies\/afterglow|port\/finish)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
@@ -24,6 +24,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
+const { daylight } = await import('../src/sandbox/urban/daylight.ts')
 const { Streets, place } = await import('../src/sandbox/urban/batches.ts')
 const { PortFinish } = await import('../src/sandbox/port/finish.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
@@ -41,6 +42,27 @@ function district(t) {
   t.after(() => { scene.dispose(); engine.dispose() })
   return { engine, scene, camera, root, streets }
 }
+
+test('hidden city draws bind a neutral roof until the finished atlas is published', t => {
+  const { root, engine } = district(t)
+  const sky = daylight(root, { wards: [[]], houses: [] }, [], new Uint16Array())
+  t.after(() => sky.dispose())
+  const textures = new Map()
+  const bind = (name, value) => textures.set(name, value)
+  const ubo = { updateFloat4() {}, setTexture: bind, bindTexture: bind }
+  sky.bind(ubo)
+  const survey = textures.get('citySurvey')
+  assert.ok(survey)
+  assert.equal(textures.get('cityRoofs'), engine.emptyTexture)
+  assert.notEqual(textures.get('cityRoofs'), survey)
+  sky.publish()
+  textures.clear()
+  sky.bind(ubo)
+  assert.equal(textures.get('citySurvey'), survey)
+  const roofs = textures.get('cityRoofs')
+  assert.equal(roofs.name, 'City • Roofs and elevations')
+  assert.ok(roofs.getSize().width > 1)
+})
 
 test('the bridge survey rejects only wholly unseen spans through yaw, grades, uneven scales and turns', t => {
   const { root, camera, streets } = district(t)

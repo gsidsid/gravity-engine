@@ -91,6 +91,8 @@ void cityTop(vec2 uv,vec2 at,vec2 street,vec3 look,inout vec3 radiance){
   vec2 st=vec2((uv.x+1.46)/.43,-uv.y-32.);
   vec2 ds=dFdx(st),dt=dFdy(st);
   vec2 atlas=vec2(textureSize(cityRoofs,0));
+  // Retain the base material until the finished atlas replaces the 1×1 binding.
+  if(atlas.x<=1.)return;
   float broad=max(length(ds*atlas),length(dt*atlas));
   float shrink=min(1.,5.8/max(.01,broad));
   ds*=shrink;dt*=shrink;
