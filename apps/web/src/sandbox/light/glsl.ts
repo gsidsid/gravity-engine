@@ -74,7 +74,6 @@ void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float 
   lumenMeta=vec4(metal,sunlit,ao,(kind+8.*frame)/255.);
 }
 `
-export const surfaceMark = 'lumenNormal'
 
 /** Projection math shared by the material and the compute uniform layouts. */
 export const cameraMath = String.raw`

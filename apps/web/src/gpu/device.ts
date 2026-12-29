@@ -6,6 +6,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
 import { compile, prepareMaterials } from './shader.ts'
 import { MaterialWarmup } from './warmup.ts'
+import { selectSurfaceOutputs } from './surfaces.ts'
 import { DrawRange, DrawUniforms } from './uniforms.ts'
 import { reserveVertices } from './vertices.ts'
 
@@ -78,13 +79,17 @@ class Renderer extends WebGPUEngine {
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.
   override drawElementsType(mode: number, start: number, count: number, instances?: number) {
-    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count))
+    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count)) {
+      selectSurfaceOutputs(this, this._currentEffect)
       super.drawElementsType(mode, start, count, instances)
+    }
   }
 
   override drawArraysType(mode: number, start: number, count: number, instances?: number) {
-    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count))
+    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count)) {
+      selectSurfaceOutputs(this, this._currentEffect)
       super.drawArraysType(mode, start, count, instances)
+    }
   }
 
   override _getShaderProcessor(language: ShaderLanguage) {
@@ -117,8 +122,7 @@ class Renderer extends WebGPUEngine {
         compile(this, prefix + fragment, 'fragment'),
       ])
       if (!current()) return
-      // The original processed output is used for G-buffer write masks and
-      // ordering. Keep it visible to effects from the first ready callback.
+      // Keep the authored stages available for diagnostics from the first ready callback.
       return super._preparePipelineContextAsync(context, vs, fs, raw, rawVertex, rawFragment, rebind, null, varyings, key, () => {
         pipeline.sources = { vertex, fragment, rawVertex, rawFragment }
         ready()

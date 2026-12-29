@@ -20,7 +20,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Scene } from '@babylonjs/core/scene'
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
-import { surfaceMark } from './glsl'
+import { surfaceOrder, surfaceTarget } from '../../gpu/surfaces.ts'
 import { pathGrid } from './pathGrid'
 import { Wavelet } from './wavelet'
 import { WaveletCheck } from './waveletCheck'
@@ -187,7 +187,6 @@ export class Pipeline {
   private solidRevision = -1
   private hadSky = false
   private drawing = false
-  private wide = false
   private lit = false
   private readonly jitter = [0, 0]
   private grid = pathGrid(0)
@@ -205,8 +204,6 @@ export class Pipeline {
     ship: Matrix.Identity(),
   }
   private moving = true
-  private readonly writers = new WeakMap<Effect, boolean>()
-  private readonly turns = new WeakMap<Effect, number>()
   private readonly release: (() => void)[] = []
 
   constructor(scene: Scene, ship: TransformNode) {
@@ -379,32 +376,6 @@ export class Pipeline {
     this.frame.dust = clearAir()
   }
 
-  /** Place of a solid in the frame. The graphics chip skips what a finished
-   * solid hides, but not behind a surface that may still discard a pixel. The
-   * ground has the dearest pixels of all, so plants, stones and buildings hide
-   * what they can of it first. Each change between old and new materials also
-   * costs a store of all targets. */
-  private turn(part: SubMesh) {
-    const material = part.getMaterial(),
-      effect = part.effect
-    if (!material || !effect) return 2
-    // The sky vertex shaders place their spheres at exactly the far plane.
-    if (material.disableDepthWrite) return 3
-    let turn = this.turns.get(effect)
-    if (turn === undefined) {
-      const source = effect.fragmentSourceCode
-      // Water spans the entire chart, even under hundreds of metres of dry
-      // terrain. Let the actual opaque shoreline and docks reject hidden
-      // fragments before evaluating ice, swell, spray and caustics.
-      turn = !source.includes(surfaceMark) ? 2
-        : material.name === 'Swell and whitecaps' ? 1.75
-        : material.name.endsWith(' ecology') ? 1.5
-        : /\bdiscard\b/.test(source) ? 1 : 0
-      if (effect.isReady()) this.turns.set(effect, turn)
-    }
-    return turn
-  }
-
   /** Metres from the eye to the near side of a part. */
   private near(part: SubMesh) {
     // Visibility can shorten a whole-mesh draw to an index prefix. During
@@ -418,29 +389,7 @@ export class Pipeline {
 
   private hook() {
     const { scene, engine } = this
-    const all = engine.buildTextureLayout([true, true, true, true]),
-      one = engine.buildTextureLayout([true, false, false, false]),
-      materials = engine.buildTextureLayout([false, true, true, true])
-    // Keep all four views in a single render pass. The pipeline write masks
-    // have to match the shader even for a hidden preflight draw.
-    const enable = engine.enableEffect
-    engine.enableEffect = (effect) => {
-      enable.call(engine, effect)
-      if (!effect || !this.targets || engine._currentRenderTarget !== this.targets.main) return
-      const current = 'effect' in effect ? effect.effect : effect
-      if (!current) return
-      let writes = this.writers.get(current)
-      if (writes === undefined) {
-        writes = current.fragmentSourceCode.includes(surfaceMark)
-        if (current.isReady()) this.writers.set(current, writes)
-      }
-      if (writes !== this.wide) {
-        this.wide = writes
-        engine.bindAttachments(writes ? all : one)
-      }
-    }
-    this.release.push(() => (engine.enableEffect = enable))
-    const order = drawOrder<SubMesh>(p => this.turn(p), RenderingGroup.PainterSortCompare, p => this.near(p))
+    const order = drawOrder<SubMesh>(surfaceOrder, RenderingGroup.PainterSortCompare, p => this.near(p))
     // Pieces of one material, such as the tiles of the ground, start with the
     // nearest. Hills behind hills then cost next to nothing.
     scene.setRenderingOrder(0, order.compare)
@@ -462,9 +411,9 @@ export class Pipeline {
       this.prepare(camera())
       this.haze.prepare(this.frame.site, camera().globalPosition)
       const t = this.targets!
+      const { all, colour, materials } = surfaceTarget(engine, t.main)
       engine.bindFramebuffer(t.main)
       engine.bindAttachments(all)
-      this.wide = true
       // Before clearing the frame, with the same targets as in flight.
       // Transparent signs normally draw on the lit image, before bloom.
       if (launching) open((blended, draw) => {
@@ -476,16 +425,14 @@ export class Pipeline {
           this.depthTest(false)
           engine.bindFramebuffer(t.main)
           engine.bindAttachments(all)
-          this.wide = true
         }
       })
       engine.setColorWrite(true)
       engine.setDepthWrite(true)
       const c = scene.clearColor
       engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, materials, true, false)
-      engine.clearAttachments({ r: c.r, g: c.g, b: c.b, a: 1 }, one, true, true)
+      engine.clearAttachments({ r: c.r, g: c.g, b: c.b, a: 1 }, colour, true, true)
       engine.wipeCaches(true)
-      this.wide = false
       if (launching) engine.warmup.begin(t.main)
       this.drawing = true
       this.lit = false
