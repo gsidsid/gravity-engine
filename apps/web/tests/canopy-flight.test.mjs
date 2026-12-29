@@ -21,7 +21,7 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/\.(ts|js|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -73,7 +73,7 @@ test('each shader yields pixels only to a live replacement and keeps the outer f
 
 function chart(t) {
   const engine = new NullEngine(), scene = new Scene(engine)
-  // NullEngine has ordinary textures but its array constructor calls WebGL.
+  // NullEngine has ordinary textures but lacks array storage.
   // Keep the real map, dimensions and worker while emulating array storage.
   engine.createRawTexture2DArray = (data, w, h, layers, ...options) => {
     const texture = engine.createRawTexture(data, w, h, ...options)
