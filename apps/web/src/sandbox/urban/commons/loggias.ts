@@ -1,4 +1,5 @@
 import { tile } from '../../port/kit'
+import { horizonWeir } from '../../citykit/fitout/horizonWeir'
 import { type Coating, type V } from '../../vessel/geometry'
 import { type Wall, plane, level, left, down, signs, Z, X, Y, zinc, oak } from './district'
 
@@ -227,5 +228,8 @@ export function elevation(e: Wall) {
     if (main) d.t.face(plane(-w, w, end, b.top, 0), b.main, Z)
     return
   }
-  occupation(opening(e))
+  const o = opening(e)
+  if (e.d.plan.name === 'Weir Court' || e.d.plan.name === 'Spinners')
+    horizonWeir(e, o.a, o.c, o.z, o.low, o.high)
+  occupation(o)
 }

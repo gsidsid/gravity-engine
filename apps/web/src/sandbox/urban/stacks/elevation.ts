@@ -12,6 +12,7 @@ import { serviceChase } from './chases'
 import { apartments } from './residential'
 import { formedChannel } from '../../citykit/stackskin/pressing'
 import { workwall } from '../../citykit/stackskin/workwalls'
+import { horizonLoom } from '../../citykit/fitout/horizonLoom'
 
 const lights: Record<Use, number> = {
   homes: tile.windows,
@@ -434,6 +435,8 @@ export function elevation(f: Wall) {
     (!f.front && !f.back && f.site.masses.length >= 12 && f.lo > 128)
   )
     return
+  if (f.site.index === 2 && f.site.lod && (f.b.use === 'market' || f.b.use === 'civic'))
+    horizonLoom(opening)
   if (f.b.shaft) shaft(opening)
   else fabrication(opening)
 }
