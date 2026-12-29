@@ -1,4 +1,4 @@
-name: Capital kerbshoulderd29 study
+name: Capital kerbsedand29 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,13 +43,31 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupe
+      - name: consulSecond
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee coupe.txt
-      - name: Signal
+          SHEET=1 THEMES=$name node tools/capital/dispatch/consulSecond.mjs 13 2>&1 | tee consulSecond.txt
+      - name: consulTop
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/consulTop.mjs 2>&1 | tee consulTop.txt
+      - name: consulForm
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/consulForm.mjs 2>&1 | tee consulForm.txt
+      - name: consulTour
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/consulTour.mjs 2>&1 | tee consulTour.txt
+      - name: senSpill
         if: success() || failure()
         shell: bash
         run: |
@@ -57,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbshoulderd29-${{ matrix.mission }}
+          name: kerbsedand29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
