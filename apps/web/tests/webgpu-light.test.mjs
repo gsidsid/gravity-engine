@@ -1,11 +1,11 @@
-// node tests/webgpu-light.test.mjs --gpu [--materials] [--bench]
+// node tests/webgpu-light.test.mjs --gpu [--resolve] [--materials] [--bench]
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--gpu'))
   test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
-    const report = await withGPU(async ({ bench, materials }) => {
+    const report = await withGPU(async ({ bench, materials, resolve }) => {
       const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture
       const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
@@ -291,7 +291,143 @@ if (process.argv.includes('--gpu'))
       await studyBloom(137, 81, true, .75)
       await studyBloom(256, 128, false, 1)
       if (bench) await studyBloom(1280, 720, true, 1, true)
-      for (const resource of [quad, shrink, grow, meter, bloom]) resource.dispose()
+      for (const resource of [shrink, grow, meter, bloom]) resource.dispose()
+      const temporal = []
+      if (resolve) {
+        const { scene, RawTexture, Vector4 } = window.fixture
+        const { Temporal } = await import('/src/sandbox/light/temporal.ts')
+        const { resolveShader } = await import('/src/sandbox/light/passes.ts')
+        const { bodyLimit } = await import('/src/sandbox/light/motion.ts')
+        const program = new Temporal(engine)
+        const check = new WaveletCheck(engine, true)
+        const control = make(resolveShader, [
+          'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving',
+          'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
+        ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'])
+        await control.effect.whenCompiledAsync()
+        async function studyResolve(w, h, width, height, timing) {
+          const texture = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
+            type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
+            creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
+            samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE, generateMipMaps: false, generateDepthBuffer: false,
+          })
+          const lit = texture(w, h), previous = texture(width, height)
+          const output = texture(width, height, true), ref = texture(width, height)
+          const plane = new Float32Array(w * h), labels = new Uint8Array(w * h * 4)
+          const near = .2, far = 1e5
+          // The leading ship, a passing vehicle and a restless object carry
+          // separate motion codes. Then foliage, banks, water and open sky.
+          function fill(t, old) {
+            const { width: xN, height: yN } = t, pixels = new DataView(new ArrayBuffer(xN * yN * 8))
+            for (let y = 0; y < yN; y++) for (let x = 0; x < xN; x++) {
+              const i = x + y * xN
+              const group = Math.floor(x / xN * 7)
+              const kind = [9, 17, 249, 3, 1, 5, 0][group]
+              const d = [4, 36, 16, 51, 977, 1800, 0][group] * (1 + .2 * y / yN)
+              if (!old) {
+                plane[i] = kind ? (1 - near / d) / (1 - near / far) : 1
+                labels[4 * i + 3] = kind
+              }
+              const phase = x + y * 11 + Number(old)
+              pixels.setFloat16(8 * i, .04 + .014 * (phase % 13), true)
+              pixels.setFloat16(8 * i + 2, .31 + .015 * (phase % 7), true)
+              pixels.setFloat16(8 * i + 4, phase % 57 === 0 ? 5 : .09 + .012 * (phase % 9), true)
+              pixels.setFloat16(8 * i + 6, old ? kind === 9 ? -d : d : kind === 3 ? .92 : 1, true)
+            }
+            if (xN > 8) pixels.setFloat16(8 * (xN * 2 + 6), NaN, true)
+            device.queue.writeTexture({ texture: t.texture._hardwareTexture.underlyingResource },
+              pixels, { bytesPerRow: xN * 8 }, [xN, yN])
+          }
+          fill(lit, false)
+          fill(previous, true)
+          const depth = engine.createRawTexture(plane, w, h, Constants.TEXTUREFORMAT_R,
+            false, false, 1, null, Constants.TEXTURETYPE_FLOAT)
+          const meta = engine.createRawTexture(labels, w, h, Constants.TEXTUREFORMAT_RGBA,
+            false, false, 1, null, Constants.TEXTURETYPE_UNSIGNED_BYTE)
+          const field = values => new RawTexture(new Float32Array(values), 1, 1, Constants.TEXTUREFORMAT_RGBA,
+            scene, false, false, 2, Constants.TEXTURETYPE_FLOAT)
+          const lens = [.7, .4, -.4/w, .6/h]
+          const projection = x => Matrix.FromArray([1/lens[0], 0, 0, 0, 0, 1/lens[1], 0, 0, x, 0, 0, -1, 0, 0, 0, 0])
+          const clouds = { light: field([.1, .2, .3, .3]), away: field([.65, .12, .25, 1]), toScreen: projection(.001) }
+          const transforms = new Float32Array(bodyLimit * 16)
+          transforms.set(projection(-.02).m)
+          const f = { lit, depth, meta, previous, output, near, far, lens, jitter: [.2, -.3],
+            observer: Matrix.Identity(), siteBefore: projection(0), shipBefore: projection(.005), cabin: 2,
+            transforms, bodies: 1, age: 0, moving: false, gale: 12, planet: new Vector4(0, -6371280, 0, 280) }
+          function raster() {
+            engine.bindFramebuffer(ref)
+            quad.setViewport()
+            quad.applyEffectWrapper(control)
+            engine.setDepthWrite(false)
+            const e = control.effect
+            e.setMatrix('observer', f.observer)
+            e.setMatrix('siteBefore', f.siteBefore)
+            e.setMatrix('shipBefore', f.shipBefore)
+            e.setMatrices('bodyBefore', transforms)
+            e.setFloat('bodies', f.bodies)
+            e.setFloat4('lens', ...f.lens)
+            e.setFloat2('clip', near, far)
+            e.setFloat2('jitter', ...f.jitter)
+            e.setFloat2('target', width, height)
+            e.setFloat2('full', w, h)
+            e.setFloat('age', f.age)
+            e.setFloat('moving', Number(f.moving))
+            e.setFloat('gale', f.gale)
+            e.setFloat('shipDepth', f.cabin)
+            e.setFloat('cloudy', Number(!!f.clouds))
+            e.setVector4('planet', f.planet)
+            e.setMatrix('cloudView', clouds.toScreen)
+            e.setTexture('cloudLight', clouds.light)
+            e.setTexture('cloudAway', clouds.away)
+            e._bindTexture('lit', lit.texture)
+            e._bindTexture('past', previous.texture)
+            e._bindTexture('surfaceMeta', meta)
+            e._bindTexture('depthMap', depth)
+            quad.draw()
+            engine.unBindFramebuffer(ref)
+          }
+          const compute = () => program.run(f)
+          let first
+          for (const age of [0, 4, 21]) {
+            f.age = age
+            f.moving = age > 10
+            f.clouds = f.moving ? clouds : undefined
+            engine.beginFrame()
+            raster()
+            compute()
+            check.run(output, ref)
+            engine.endFrame()
+            const a = await read(ref.texture), b = await read(output.texture)
+            first ??= a
+            let active = 0, invalid = 0, changed = 0, max = 0, sum = 0, tags = 0, maxDepth = 0
+            for (let i = 0; i < a.length; i++) {
+              if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) { invalid++; continue }
+              const d = Math.abs(b[i] - a[i]) / Math.max(1, Math.abs(a[i]))
+              if ((i & 3) === 3) {
+                if (Math.sign(a[i]) !== Math.sign(b[i])) tags++
+                maxDepth = Math.max(maxDepth, d)
+              } else {
+                if (a[i]) active++
+                if (a[i] !== first[i]) changed++
+                max = Math.max(max, d)
+                sum += d * d
+              }
+            }
+            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max,
+              rms: Math.sqrt(sum / (width * height * 3)) })
+          }
+          if (timing) await measure(w + 'x' + h + ' temporal to ' + width + 'x' + height, compute, raster)
+          for (const t of [lit, previous, output, ref, depth, meta, clouds.light, clouds.away]) t.dispose()
+        }
+        await studyResolve(146, 84, 145, 83, false)
+        await studyResolve(88, 54, 145, 83, false)
+        if (bench) {
+          await studyResolve(1280, 720, 1280, 720, true)
+          await studyResolve(1280, 720, 1920, 1080, true)
+        }
+        for (const t of [check, program, control]) t.dispose()
+      }
+      quad.dispose()
       const surfaces = []
       if (materials) {
         const { surfaceFixture, metresPerTile, grounds } = await import('/src/sandbox/light/substance.ts')
@@ -351,8 +487,9 @@ if (process.argv.includes('--gpu'))
         await studyMaterials(17, 128, false)
         if (bench) await studyMaterials(0, 1024, true)
       }
-      return { reports, last, glare, surfaces, times }
-    }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials') },
+      return { reports, last, glare, surfaces, temporal, times }
+    }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials'),
+      resolve: process.argv.includes('--resolve') },
     { timeout: 240000 })
     t.diagnostic(JSON.stringify(report))
     for (const item of report.reports) {
@@ -376,6 +513,13 @@ if (process.argv.includes('--gpu'))
       if (!item.open) assert.equal(item.gain, 1)
     }
     assert.ok(report.glare.some(item => item.gain > 1.02), 'the meter must react to dark scenes')
+    for (const item of report.temporal) {
+      assert.equal(item.tags, 0)
+      assert.equal(item.invalid, 0)
+      assert.ok(item.active > item.width * item.height * 2)
+      if (item.age) assert.ok(item.changed > item.width * item.height / 10, JSON.stringify(item))
+      assert.ok(item.maxDepth < .001 && item.max < .01 && item.rms < .0005, JSON.stringify(item))
+    }
     for (const { n, layers } of report.surfaces) {
       assert.equal(layers.length, n * 2)
       assert.equal(new Set(layers.map(layer => layer.energy)).size, n * 2, 'different surfaces occupy different layers')
