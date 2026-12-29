@@ -11,10 +11,8 @@ import { tau } from './geometry'
 
 export { prepareStation }
 
-function install(mesh: Mesh, { bent, transfer, ...solid }: Hulls['dock']) {
+function install(mesh: Mesh, solid: Hulls['dock']) {
   Object.assign(new VertexData(), solid).applyToMesh(mesh)
-  mesh.setVerticesData('bent', bent, false, 3)
-  mesh.setVerticesData('transfer', transfer, false, 3)
 }
 
 /** Metres, right handed, Y up. The fixed forward collar faces local +Z. */

@@ -35,7 +35,7 @@ export function createUndercarriage(scene: Scene, root: TransformNode, profile =
   const parts = new Map<AbstractMesh, LandingPart>()
   const batches: { mesh: AbstractMesh; coarse: number; fine: number; closed: number }[] = []
   function upload(shell: Shell, part: LandingPart, name: string, coarse: number, closed = 0) {
-    const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coating, true)
+    const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coating, 'plates')
     parts.set(mesh, part)
     mount(root, mesh)
     batches.push({ mesh, coarse, closed, fine: shell.idx.length })

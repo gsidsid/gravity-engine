@@ -188,7 +188,7 @@ export function createThrusters(scene: Scene, root: TransformNode) {
       idx.push(start, start + 1, start + 2, start, start + 2, start + 3)
     }
   }
-  const ports = uploadShell(shell, 'Kestrel • attitude jets', root, scene, casing, !!shared)
+  const ports = uploadShell(shell, 'Kestrel • attitude jets', root, scene, casing, shared ? 'plates' : 'plain')
   const gas = new Mesh('Kestrel • manoeuvring impulses', scene)
   gas.setVerticesData('position', new Float32Array(pos))
   gas.setVerticesData('normal', new Float32Array(norm))

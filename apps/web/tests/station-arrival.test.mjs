@@ -76,8 +76,9 @@ test('a saved rendezvous and repeated approaches use the original two shadow cas
       assert.equal(mesh.name, reference[i].name)
       assert.ok(mesh.getTotalVertices() > 40_000)
       assert.deepEqual(mesh.getIndices(), reference[i].getIndices())
-      for (const kind of ['position', 'normal', 'uv', 'uv2', 'color', 'bent', 'transfer'])
+      for (const kind of ['position', 'normal', 'uv', 'uv2', 'color'])
         assert.deepEqual(mesh.getVerticesData(kind), reference[i].getVerticesData(kind))
+      for (const kind of ['bent', 'transfer']) assert.equal(mesh.isVerticesDataPresent(kind), false)
     }
     const buffers = casters.map(mesh => mesh.geometry)
     const rotor = station.root.getChildTransformNodes().find(node => node.name === 'station.habitat')

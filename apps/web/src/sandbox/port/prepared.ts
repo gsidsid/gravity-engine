@@ -14,7 +14,7 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
   // A yield after creating the mesh would expose its unfinished buffers.
   const local = new Float32Array(p.length)
   for (let i = 0; i < p.length; i++) local[i] = p[i] * divisor + center[i % 3]
-  const data = yield* shellBuffers(works.g, false, local)
+  const data = yield* shellBuffers(works.g, 'plain', local)
   yield
   const { uv: tags, color: paint, uv2: secondary } = data
   if (works.uniforms.length || works.smallEquipment) {

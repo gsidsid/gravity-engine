@@ -57,12 +57,12 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     const lines = hingeLines(shape)
     surfaces = [left.elevon, right.elevon, left.rudder, right.rudder].map((shell, i) => {
       const name = (i % 2 ? 'right ' : 'left ') + (i < 2 ? 'elevon' : 'rudder')
-      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, true)
+      const mesh = uploadShell(shell, 'Kestrel • ' + name, root, scene, coat.material, 'plates')
       const [from, to] = lines[i].map((p) => Vector3.FromArray(p))
       expose(mesh)
       return { mesh, pivot: from, axis: to.subtract(from).normalize(), angle: 0 }
     })
-    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, true)
+    const mesh = uploadShell(body, 'Kestrel • flight chassis', root, scene, coat.material, 'plates')
     expose(mesh)
     return mesh
   }
@@ -215,7 +215,7 @@ export function createVessel(scene: Scene, input?: Partial<HullShape>) {
     if (!modules.has(pod)) {
       const shell = new Shell(true)
       moduleShell(shell, pod, shape)
-      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, true)
+      const mesh = uploadShell(shell, 'Kestrel • ' + pod, root, scene, coat.material, 'plates')
       modules.set(pod, mesh)
       expose(mesh)
     }

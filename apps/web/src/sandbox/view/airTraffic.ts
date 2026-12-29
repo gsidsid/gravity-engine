@@ -18,8 +18,8 @@ import {coarsen,gather} from '../light/coarse'
 import {substances} from '../light/substance'
 import {craft as lit,craftAttributes,craftPaint,craftSamplers,craftUniforms,dress,stencils,plates} from '../light/craft'
 
-// The same bent normals, cavity visibility and single-bounce transfer
-// baked for the player's hull also shade the fleet. No high-resolution
+// Bake bent normals, cavity visibility and single-bounce transfer
+// for the fleet. No high-resolution
 // capture or duplicate cockpit pass for a craft a kilometre away.
 const vertexSource=`
  precision highp float;
@@ -268,13 +268,13 @@ function* litTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:AirLane[],
      const shells=[]
      for(const fine of [true,false]){
        const shell=yield* liftCraft(lane.fleet,issue,fine)
-       bakeShell(shell,true)
+       bakeShell(shell,'bounce')
        shells.push(shell)
        yield
      }
      set=[]
      for(const [i,shell] of shells.entries()){
-       const mesh=yield* shellMesh(shell,'Port • '+key+(i?' light':''),root,scene,paint,true)
+       const mesh=yield* shellMesh(shell,'Port • '+key+(i?' light':''),root,scene,paint,'bounce')
        mesh.setEnabled(false)
        set.push(mesh)
        yield
@@ -362,7 +362,7 @@ export function* airTraffic(scene:Scene,root:TransformNode,theme:Theme,lanes:Air
     const name='Port • '+lane.fleet+' '+i
     let mesh=meshTypes.get(key)?.clone(name,root,true)
     if(!mesh){
-       mesh=yield* shellMesh(supportCraft(lane.fleet,theme,issue),name,root,scene,paint,true)
+       mesh=yield* shellMesh(supportCraft(lane.fleet,theme,issue),name,root,scene,paint,'bounce')
        meshTypes.set(key,mesh)
     }
     mesh.metadata={registration:i,skipRadiance:true}

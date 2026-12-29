@@ -176,9 +176,15 @@ test('only the lit shell can omit detail UVs, including after restoring its buff
 test('hardware, transfer texture and optical glass keep their own channels', (t) => {
   const { scene, root } = setup(t)
   const craft = fixture()
-  const hull = uploadShell(craft.g, 'hull', root, scene, null, true)
-  for (const kind of ['plate', 'bent', 'transfer'])
-    assert.equal(hull.getVerticesData(kind).length, craft.g.pos.length)
+  const hull = uploadShell(craft.g, 'hull', root, scene, null, 'plates')
+  const fleet = uploadShell(fixture().g, 'fleet', root, scene, null, 'bounce')
+  assert.deepEqual(hull.getVerticesData('color'), fleet.getVerticesData('color'))
+  assert.equal(hull.getVerticesData('plate').length, craft.g.pos.length)
+  assert(!fleet.isVerticesDataPresent('plate'))
+  for (const kind of ['bent', 'transfer']) {
+    assert.equal(fleet.getVerticesData(kind).length, craft.g.pos.length)
+    assert(!hull.isVerticesDataPresent(kind))
+  }
   assert(hull.getVerticesData('plate').every(value => value === 0))
   const wall = new Works()
   wall.box(0x918888, [0, 1, 0], [1, 2, 0.2])

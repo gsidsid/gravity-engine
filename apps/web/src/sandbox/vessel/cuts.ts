@@ -16,8 +16,6 @@ const kinds = {
   uv: 2,
   uv2: 2,
   plate: 3,
-  bent: 3,
-  transfer: 3,
 } as const
 export type Kind = keyof typeof kinds
 export const sizes: Record<Kind, number> = kinds
@@ -516,12 +514,10 @@ export function* cutHull(soup: Soup, parts: readonly Part[]): Slices<Cuts> {
     id = mesh.count
     for (let i = 0; i < 3; i++) data.position.push(position[v * 3 + i] - SKIN * data.normal[v * 3 + i])
     for (let i = 0; i < 3; i++) data.normal.push(-data.normal[v * 3 + i])
-    for (let i = 0; i < 3; i++) data.bent.push(-data.normal[v * 3 + i])
     data.color.push(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, 0.45)
     data.uv.push(-1, -1)
     data.uv2.push(rough, kind)
     data.plate.push(0, 0, 0)
-    data.transfer.push(0, 0, 0)
     seam.push(0)
     inner.set(v, id)
     return id
@@ -595,8 +591,6 @@ function append(data: Record<Kind, number[]>, g: Shell) {
   for (let i = 0; i < n * 3; i++) {
     data.position.push(pos[i])
     data.normal.push(norm[i])
-    data.bent.push(norm[i])
-    data.transfer.push(0)
     data.plate.push(0)
   }
   for (let i = 0; i < n * 4; i++) data.color.push(i % 4 === 3 ? 0.6 : tint[i])
