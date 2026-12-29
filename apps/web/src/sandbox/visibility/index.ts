@@ -136,6 +136,23 @@ function prepare(mesh: Mesh, ground: boolean) {
 // A renderer supplying its own opaque ordering or GPU-generated foliage
 // can retain those passes and still select port instances.
 export function installVisibility(scene: Scene, camera: Camera, { order = true, ground = true } = {}) {
+  // Flight keeps inactive streets, tiles and prototypes resident. Exclude
+  // them before Babylon consults per-camera LOD, geometry and readiness.
+  // An attachment or its parent can change between two views of one frame.
+  // Reuse the storage, and make the decision from the live hierarchy.
+  const source = scene.getActiveMeshCandidates
+  const candidates = { data: [] as AbstractMesh[], length: 0 }
+  function enabledMeshes() {
+    const { data, length } = source.call(scene)
+    let count = 0
+    for (let i = 0; i < length; i++) {
+      const mesh = data[i]
+      if (mesh.isEnabled()) candidates.data[count++] = mesh
+    }
+    candidates.length = candidates.data.length = count
+    return candidates
+  }
+  scene.getActiveMeshCandidates = enabledMeshes
   const batches = new Map<Mesh, NonNullable<ReturnType<typeof prepare>>>()
   const add = (mesh: AbstractMesh) => {
     if (
@@ -196,6 +213,7 @@ export function installVisibility(scene: Scene, camera: Camera, { order = true, 
     dispose() {
       if (disposed) return
       disposed = true
+      if (scene.getActiveMeshCandidates === enabledMeshes) scene.getActiveMeshCandidates = source
       before.remove()
       after.remove()
       added.remove()

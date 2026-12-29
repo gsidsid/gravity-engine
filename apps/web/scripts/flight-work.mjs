@@ -27,6 +27,9 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       try { return fn() } finally { this.leave(name, time) }
     },
     stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
+    candidates(resident, enabled) {
+      if (bucket && bucket !== startup) (bucket.candidates ??= []).push({ resident, enabled })
+    },
     lawn(ms) {
       if (!bucket || !Number.isFinite(ms)) return
       bucket.lawn.replies++

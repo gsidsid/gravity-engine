@@ -69,6 +69,41 @@ test('a thin handrail remains when a shorter strip of identical area disappears'
   assert.deepEqual([...parts.ordered.slice(3, 6)], [3, 4, 5])
 })
 
+test('active candidates honor live ancestors, visibility, scene order and same-frame camera changes', () => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = new FreeCamera('one', Vector3.Zero(), scene)
+  const other = new FreeCamera('two', Vector3.Zero(), scene)
+  scene.activeCamera = camera
+  const parent = new Mesh('block', scene)
+  const child = new Mesh('wing', scene)
+  child.parent = parent
+  const hidden = new Mesh('instance source', scene)
+  hidden.isVisible = false
+  const draw = names => assert.deepEqual(scene.getActiveMeshCandidates().data.map(m => m.name), names)
+  const original = scene.getActiveMeshCandidates
+  const renderer = installVisibility(scene, camera)
+  try {
+    parent.setEnabled(false)
+    draw(['instance source'])
+    scene.activeCamera = other
+    parent.setEnabled(true)
+    draw(['block', 'wing', 'instance source'])
+    child.setEnabled(false)
+    draw(['block', 'instance source'])
+    assert.deepEqual(scene.meshes.map(m => m.name), ['block', 'wing', 'instance source'])
+    assert.equal(scene.getMeshByName('wing'), child)
+    child.setEnabled(true)
+    child.dispose()
+    draw(['block', 'instance source'])
+    renderer.dispose()
+    assert.equal(scene.getActiveMeshCandidates, original)
+  } finally {
+    renderer.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
 function batch(scene) {
   const mesh = new Mesh('Test rig • launch facilities', scene)
   mesh.metadata = { gravityMobile: true }

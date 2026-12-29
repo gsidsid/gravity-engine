@@ -21,7 +21,16 @@ export const operations = {
   'genesis/lawn': { update: 'lawn', complete: 'lawn.reply', pump: 'lawn.pump' },
   'avionics/terrain': { renderSurvey: 'radar' },
   'urban/capital': { update: 'city', populate: 'city.populate' },
-  'urban/batches': { end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
+  'urban/batches': { begin: 'city.begin', end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
+  'urban/horizon': { visible: 'city.sectors' },
+  'urban/motorways': { draw: 'city.motorways', update: 'city.express' },
+  'urban/viaducts/cable': { draw: 'city.cables', update: 'city.cars' },
+  'urban/carriageways': { update: 'city.traffic' },
+  'urban/promenade/walkers': { update: 'city.walkers' },
+  'urban/galleries/traffic': { update: 'city.freight' },
+  'urban/media': { update: 'city.media' },
+  'urban/beacons': { draw: 'city.signs', update: 'city.signals' },
+  'visibility/index': { enabledMeshes: 'scene.candidates' },
   'settlementLight/raster': { bake: 'settlement.bake' },
   'light/pipeline': { prepare: 'lighting.prepare', light: 'lighting', finish: 'lighting.finish',
     rain: 'lighting.rain', charts: 'lighting.charts' },
@@ -39,6 +48,14 @@ function mark(code, text, replacement) {
 }
 
 function instrument(code, file) {
+  if (file === 'urban/capital') {
+    code = mark(code, '    const wall=streetLens()', "    globalThis.__flightWork.run('city.wards',()=>{\n    const wall=streetLens()")
+    code = mark(code, '    streetLife.draw()', '    })\n    streetLife.draw()')
+    code = mark(code, '    signs.draw()', "    signs.draw()\n    globalThis.__flightWork.run('city.links',()=>{")
+    code = mark(code, '    lower.finish()', '    lower.finish()\n    })')
+  }
+  if (file === 'visibility/index') code = mark(code, '    return candidates',
+    '    globalThis.__flightWork.candidates(length, count)\n    return candidates')
   if (file === 'land/stands') {
     const range = 'const range = shelf ? herbRange() : 0'
     code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
