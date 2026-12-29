@@ -6,7 +6,8 @@ import { Lines as Inlay, heatedCells } from './lines'
 import { finish } from '../../frontage/stock'
 import type { Works } from '../../port/kit'
 import { way, across, hands, mix, type Paint, boundary, palette } from './surface'
-import { roads, mouth } from './road'
+import { divider, promenade, rail } from '../../citykit/mobility/passage'
+import { roads } from './road'
 import { type Footprint, setback } from './survey'
 import { course, lay } from './finish'
 import { service } from './utilities'
@@ -213,21 +214,38 @@ function court(
   thresholds(d, p, leases, street, cross, use)
   service(d, p, theme, dx * dz < 0, street, phase === 1)
   if (link === 2) {
-    const edge = u - 14.36 + (14.36 * (way - 5.72)) / (8.94 - 5.72)
-    d.cut(
-      [
-        [edge, way],
-        [u, 8.94],
-        [u, way],
-      ],
-      p.asphalt,
-      course.traffic,
-    )
-    mouth(d, p, u, 1)
+    // The two protected sidewalks meet the ward at the same height.
+    // Carry the guide strip straight through the bearing, with a stop
+    // tile and warning shoulder on the approach to the crash beam.
+    const start = u - 14.36
+    d.cut([[start, way], [u, way], [u, rail], [start, rail]], p.walk, finish.nonslip)
+    d.cut([[start, way], [u, way], [u, divider], [start, divider]], p.seam, finish.drainage)
+    d.cut([[u - 5.85, divider], [u, divider], [u, promenade], [u - 5.25, promenade]],
+      p.shade, finish.nonslip)
+    for (let j = 0; j < 3; j++) {
+      const x = u - 4.93 + 1.32 * j
+      d.cut([[x, divider], [x + .282, divider], [x + .882, promenade], [x + .6, promenade]], p.caution, course.stud)
+    }
+    d.stroke([start, 7.299], [u, 7.299], .232, mix(p.trim, p.caution, .45), course.stud)
+    d.stroke([start - .145, 7.299], [start + .318, 7.299], .52, p.trim, course.stud)
+    d.stroke([start, 8.766], [u, 8.766], .183, p.seam, finish.drainage)
   }
   const openings = thresholdsAt(d, p, lots, dx, dz)
+  const start = g.g.pos.length / 3
   kerb(g, d, p, dx, dz, u, link, phase, openings)
-  const draw = () => lay(g, d, dx, dz, leases, u, v, link === 2, theme === 'ice', theme === 'badlands')
+  const last = g.g.pos.length / 3
+  if (theme === 'ice' && last > start) {
+    // The de-icing cable wraps the entire 129 mm casting. Both steep
+    // returns are outside the horizontal floor selector and would leave
+    // a white line on the lip viewed from a vehicle or a doorway.
+    const previous = g.chartStock
+    g.chartStock = (positions, faces) => {
+      previous?.(positions, faces)
+      for (let i = start * 4; i < last * 4; i += 4)
+        if (faces[i] === 0 && faces[i + 1] === 0) faces[i] = -1
+    }
+  }
+  const draw = () => lay(g, d, dx, dz, leases, u, v, p)
   if (theme !== 'ice') return draw()
   const { warm, rest } = heatedCells(d, sweptWalks(lots, dx, dz, u, v, street, cross))
   d.cells = warm
@@ -236,7 +254,7 @@ function court(
   draw()
 }
 
-function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[], theme: PortTheme) {
+function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprint[]) {
   const d = new Inlay(boundary(u, v), p.paver)
   foundations(d, p, [...lots], p.paver)
 
@@ -285,7 +303,7 @@ function plaza(g: Works, p: Paint, u: number, v: number, lots: readonly Footprin
     }
   }
   // A single ground contact field under the civic anchor.
-  lay(g, d, 1, 1, lots, u, v, false, theme === 'ice', theme === 'badlands')
+  lay(g, d, 1, 1, lots, u, v, p)
 }
 
 export function paving(
@@ -300,7 +318,7 @@ export function paving(
   seed = 0,
 ) {
   const p = palette(theme)
-  if (civic) return plaza(g, p, u, v, lots, theme)
+  if (civic) return plaza(g, p, u, v, lots)
   const { street, cross } = setback(lots)
   roads(g, p, u, v, mask, !!(seed & 2), street)
   for (const hand of hands) {

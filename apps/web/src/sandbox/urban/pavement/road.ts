@@ -71,14 +71,8 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
   for (const s of hands) {
     d.stroke([stop, s * 5.92], [length, s * 5.92], 0.3, p.seam, finish.drainage)
     d.stroke([stop, s * 5.57], [length, s * 5.57], 0.169, p.paint)
-    runningTrack(d,p,length,s,true)
-    if (through) {
-      // Bridge centre stripes lie at 65..200 mm from the crown. The
-      // lane opens to four lanes, meeting the matching bridge stripes.
-      d.stroke([length, s * 0.766], [u, s * 4.225], 0.115, p.paint)
-      // Continuation on the flanking corner begins exactly at z=way.
-      mouth(d, p, u, s)
-    }
+    runningTrack(d, p, edge, s, true)
+    if (through) mouth(d, p, u, s)
     for (let x = s < 0 ? 22.9 : 34.4; x < length - 2.2; x += main ? 27.8 : 38.9)
       d.stroke([x, s * 5.92], [x + 1.438, s * 5.92], 0.131, x < 32 ? p.caution : p.lamp, finish.guide)
   }
@@ -112,20 +106,18 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
   lay(g, d, dir, dir)
 }
 
-// The shared oblique marking gets cut by each adjoining pavement
-// polygon. No offset decal is carried across their joint.
-export function mouth(d: Inlay, p: Paint, u: number, side: number) {
-  d.cut(
-    [
-      [u - 14.36, side * 5.72],
-      [u, side * 8.94],
-      [u, side * 8.75],
-      [u - 14.36, side * 5.52],
-    ],
-    p.seam,
-    finish.drainage,
-  )
-  d.stroke([u - 14.36, 5.57 * side], [u, 8.33 * side], 0.161, p.paint)
+// The 9.8 m road crossing is a two-lane carriageway with sidewalks.
+// Narrow the collector to the bridge grating and keep the continuous
+// edge stripe inside the crash beam. These are the actual inlaid edges,
+// including the 142 mm width of the paint at the bridge seat.
+function mouth(d: Inlay, p: Paint, u: number, side: number) {
+  const a = u - 14.36
+  d.cut([
+    [a, side * 5.77], [u, side * 5.957], [u, side * way], [a, side * way],
+  ], p.seam, finish.drainage)
+  d.cut([
+    [a, side * 5.4855], [u, side * 5.78], [u, side * 5.922], [a, side * 5.6545],
+  ], p.paint)
 }
 
 export function roads(
@@ -193,7 +185,7 @@ export function roads(
             k === 0 ? finish.signal : finish.paint,
           )
       }
-      lay(g, walk, dir, dir)
+      lay(g, walk, dir, dir, undefined, 0, 0, p)
     }
   })
 }

@@ -1,5 +1,6 @@
 import { metal } from '../../../port/metalwork'
 import type { Coating } from '../../../vessel/geometry'
+import { palette, streetStone } from '../../../urban/pavement/surface'
 import { lane } from '../../../urban/carriageways/plan'
 import { divider, promenade, rail } from '../passage'
 import { type Side, amber, bone, dark, rubber, steel, zinc } from './work'
@@ -75,7 +76,7 @@ export function paving(a:Side){
   lay(7.183,7.415,[[-47.6,start],[47.6,guide],[50,start]])
   if(!near){
     sheet(6.784,6.946,grit)
-    sheet(7.415,8.607,stone[0])
+    sheet(7.415,8.607,streetStone(palette(a.s.theme))(stone[0][0]))
     return
   }
   const cuts=ice?2:dry?4:7

@@ -14,11 +14,21 @@ export function divide(g: Works, w: number, far: boolean) {
   const side = far ? -1 : 1
   const stride = t.pos.length / 3,
     intersections = new Map<number, number>()
+  // The original intervals address only the unsplit stock. Propagate
+  // the trace from the edge itself, never from an incidental world Y.
+  // A common diagonal cannot then melt one triangle but frost the next.
+  const warm = g.heated?.length ? new Uint8Array(stride) : undefined
+  if (warm) for (const [start, end] of g.heated!) warm.fill(1, start, end)
   function cut(a: number, b: number, toward: number) {
     const key = Math.min(a, b) * stride + Math.max(a, b)
     const previous = intersections.get(key)
     if (previous !== undefined) return previous
     const vertex = t.edgePoint(a, b, toward)
+    if (warm?.[a] && warm[b]) {
+      const runs = g.heated!, last = runs.at(-1)
+      if (last && last[1] === vertex) last[1]++
+      else runs.push([vertex, vertex + 1])
+    }
     const k = 3 * vertex,
       n = t.norm
     const length = Math.hypot(n[k], n[k + 1], n[k + 2]) || 1

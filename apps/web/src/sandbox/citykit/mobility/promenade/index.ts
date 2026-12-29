@@ -24,18 +24,4 @@ export function promenadeDeck(g:Works,s:Section,near:boolean){
     a.web(w-2.52,-1.31,w-2.89,-.77,frame)
     a.web(w-2.89,-.77,0,-.77,dark)
   }
-  // divide() appends new vertices after the original heated ranges
-  // have closed. Carry the de-icing mask across the diagonal without
-  // heating the handrail or the exposed suspension hardware.
-  if(s.theme==='ice'){
-    const initial=g.g.pos.length,previous=g.chartStock
-    g.chartStock=(pos,faces)=>{
-      previous?.(pos,faces)
-      for(let k=initial;k<pos.length;k+=3){
-        if(Math.abs(pos[k+1])>.0001||g.g.norm[k+1]<.7)continue
-        const i=k/3*4
-        if(!faces[i])faces[i]=-1
-      }
-    }
-  }
 }
