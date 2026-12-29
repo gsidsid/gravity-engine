@@ -35,11 +35,12 @@ function pressing(b:Car,f:Frame,s:number){
   const stations=fine?[0,.028,.08,.136,.217,.31,.438,.58,.713,.835,.902,.969,1]:
     mid?[0,.073,.185,.437,.684,.835,.922,1]:[0,.233,.635,.835,1]
   const skin=stations.map(build)
+  let shut=skin[0]
   if(!mid){
-    const rails=skin.map(r=>[r[0],r[2],r[5],r[8],r[10],r[13],r[15],r[17]])
+    const rails=skin.map(r=>[r[0],r[2],r[5],r[7],r[8],r[9],r[10],r[11],r[13],r[15],r[17]])
     press(b,iron,rails,-s,0,1)
     press(b,b.ink,rails,-s,1)
-    return
+    return shut
   }
   const draw=(rows:V[][])=>{
     press(b,coal,rows,-s,0,2)
@@ -60,36 +61,106 @@ function pressing(b:Car,f:Frame,s:number){
     draw(lane([r,arris(.0013,.0004),p]))
     press(b,seal,lane([p,arris(.0027,.0034),arris(.0063,.0034),q]),-s)
     draw(lane([q,arris(.0077,.0004),v]))
+    if(h<0){shut=v;continue}
     const shoulder=(run:number,d:number)=>r.map(([x,y,z],i):V=>
       [x-s*d*(i>13?.018:i<7?.041:.05),y,z+h*(.009+run*(i>13?.044:.064))])
     draw(lane([v,shoulder(.42,.094),shoulder(.773,.447),shoulder(1,1)]))
   }
+  return shut
 }
 
-// A narrow inlet integral to the leading edge of each hind wing. The
-// cowl stands proud of the recessed louvers. The louvers drain down
-// through the black rail on top of the rocker, clear of the door cut.
-function quarter(b:Car,s:number){
+// The cooling cheek runs from the actual door return into the first
+// rib of the rear wheel arch. The outlet is an opening in the cheek,
+// with a dark collector, a lip and three replaceable deflectors.
+function quarter(b:Car,s:number,shut:V[]){
   const {mid,fine,t}=b
-  const step=[
-    [-1.061,.872,.317,.653],[-1.021,.902,.34,.671],
-    [-.956,.924,.362,.687],[-.804,.938,.398,.682],
-    [-.775,.937,.423,.675],[-.757,.919,.443,.645],
-  ].filter((_,i)=>mid||![1,4].includes(i)).map(([z,x,y,h])=>{
-    const p=(u:number,v:number):V=>[s*(x+u),y+(h-y)*v,z]
-    return [p(-.1,-.13),p(-.003,-.051),p(.009,.021),p(.01,.093),p(0,.144),
-      p(-.018,.196),p(-.021,.755),p(-.003,.835),p(.013,.889),p(.008,.955),
-      p(-.008,1.01),p(-.047,1.086)]
+  // Width and height at the hidden wing tie. Third coordinate is the
+  // maximum width of the shallow blister between the wing and shut.
+  const tie=[
+    [.812,.257,.837],[.822,.269,.903],[.827,.288,.916],
+    [.832,.311,.922],[.836,.325,.925],[.84,.334,.926],
+    [.842,.348,.925],[.846,.372,.933],[.853,.419,.939],
+    [.86,.471,.941],[.873,.554,.941],[.883,.603,.942],
+    [.892,.687,.937],[.907,.793,.927],[.911,.827,.923],
+    [.912,.842,.921],[.899,.864,.908],[.811,.883,.81],
+    [.785,.887,.787],
+  ]
+  const intervals=mid?[0,.087,.183,.29,.432,.572,.72,.832,.926,1]:
+    [0,.183,.457,.832,1]
+  const shell=intervals.map(u=>{
+    if(u===1)return shut
+    return shut.map(([x,y,z],i):V=>{
+      const [root,base,crest]=tie[i]
+      // A shoulder rolled towards the fore edge. Keep the door tip
+      // clean as it meets the unbroken edge of the complete aperture.
+      const aft=Math.max(0,1-u/.291),fore=Math.max(0,(u-.614)/.386)
+      const w=crest+(root-crest)*aft*aft+(x*s-crest)*fore*fore
+      return [w*s,base+(y-base)*u,-1.112+(z+1.112)*u]
+    })
   })
-  press(b,b.ink,step,-s,0,4)
-  press(b,coal,step,-s,4,7)
-  press(b,b.ink,step,-s,7,11)
+  const left=mid?2:1,right=mid?7:3
+  const underside=7,top=11
+  const span=(rows:V[][],cut:boolean)=>{
+    if(mid){
+      press(b,coal,rows,-s,0,2)
+      press(b,b.ink,rows,-s,2,5)
+      press(b,b.ink,rows,-s,5,underside)
+      press(b,b.ink,rows,-s,top,14)
+      press(b,b.ink,rows,-s,14,17)
+      press(b,seal,rows,-s,17,18)
+    }else{
+      press(b,b.ink,rows.map(r=>[r[0],r[2],r[5],r[7]]),-s)
+      press(b,b.ink,rows.map(r=>[r[11],r[13],r[15],r[17]]),-s)
+    }
+    if(!cut)press(b,b.ink,rows,-s,underside,top)
+  }
+  span(shell.slice(0,left+1),false)
+  span(shell.slice(left,right+1),true)
+  span(shell.slice(right),false)
+
+  const perimeter=shell[left].slice(underside,top+1)
+  for(let i=left+1;i<=right;i++)perimeter.push(shell[i][top])
+  for(let j=top-1;j>=underside;j--)perimeter.push(shell[right][j])
+  for(let i=right-1;i>left;i--)perimeter.push(shell[i][underside])
+  const ring=(scale:number,offset:number)=>{
+    const row=perimeter.map(([x,y,z]):V=>{
+      const u=(z+.905)/.133,v=(y-.513)/.122
+      // Shear the upper edge into the high shoulder, with a clipped
+      // heel to preserve a drainage land at the back. The short rim
+      // tapers out of the stream along the underside.
+      const chamfer=Math.max(0,Math.abs(u)+Math.abs(v)-1.54)
+      const inset=scale-chamfer*(1-scale)*.676
+      return [s*(x*s+offset),.513+(y-.513)*inset,-.905+(z+.905)*inset]
+    })
+    row.push(row[0])
+    return row
+  }
+  const well=ring(.752,-.026),rim=perimeter.concat([perimeter[0]])
+  if(mid){
+    press(b,coal,[well,ring(.797,-.012),ring(.846,.001)],s)
+    press(b,flint,[ring(.846,.001),ring(.877,.004)],s)
+    press(b,b.ink,[ring(.877,.004),ring(.949,.004),rim],s)
+  }else press(b,coal,[well,rim],s)
+  const centre:V=[s*.895,.511,-.904]
+  for(let i=1;i<well.length;i++)t.face([centre,well[i-1],well[i]],coal,[s,0,0])
   if(!mid)return
-  for(let i=0;i<3;i++){
-    const y=.444+i*.046
-    const a:V=[s*.886,y-.03,-1.003],c:V=[s*.927,y,-.779]
-    t.beam(i?cast:flint,a,c,.013,.034,.003)
-    if(fine)t.beam(steel,[s*.912,y-.019,-.96],[s*.944,y+.003,-.816],.005,.006)
+
+  // Every blade turns down into the collector at both ends. The inner
+  // edge extends into the backing and the exposed land catches light.
+  const stations=fine?[-1.003,-.981,-.923,-.838,-.802]:[-.998,-.914,-.807]
+  for(let j=0;j<3;j++){
+    const rows=stations.map((z,i)=>{
+      const tip=!i||i===stations.length-1
+      const h=.461+j*.044+(z+.904)*.185
+      const x=.928-(tip?.016:0)-.002*j
+      const p=(u:number,v:number):V=>[s*(x+u),h+v,z]
+      return [p(-.038,.004),p(-.008,-.008),p(0,-.006),
+        p(.002,0),p(-.005,.006),p(-.038,.015)]
+    })
+    press(b,cast,rows,-s,0,2)
+    press(b,j===2?steel:flint,rows,-s,2,4)
+    press(b,coal,rows,-s,4,5)
+    for(const i of [0,rows.length-1])t.face(rows[i],cast,[0,0,i?1:-1])
   }
 }
 
@@ -123,7 +194,7 @@ function rocker(b:Car,s:number){
 }
 
 export function vesperDoors(b:Car,f:Frame,s:number){
-  pressing(b,f,s)
+  const shut=pressing(b,f,s)
   rocker(b,s)
-  quarter(b,s)
+  quarter(b,s,shut)
 }
