@@ -1,3 +1,4 @@
+import { coupeForm, coupeRoll, coupeCarrier, coupeStays, coupeDash } from '../workshop/vesperCockpit.ts'
 import { namiForm, namiBolster, namiCover, namiGuides, namiHoop, namiMeter, namiSash } from '../workshop/namiUpholstery.ts'
 import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
@@ -224,6 +225,8 @@ const aperture = String.raw`
           float aa=clamp(.52*max(length(dl),length(du)),.002,.086);
           bool senTrim=cabinID==11&&aa<.029;
           if(senTrim)drive.zw=vec2(1.028,.622);
+          bool rotTrim=cabinID==10&&aa<.029;
+          if(rotTrim)drive.zw=vec2(.924,.576);
           vec3 dir=mix(vec3(-1.),vec3(1.),step(vec3(0.),D));
           vec3 inv=dir/max(abs(D),vec3(.0002));
           // Positive exit distances from raked glass to the first trim
@@ -439,7 +442,7 @@ const chairs = String.raw`
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
             coach?vec3(.096,.184,.177):vec3(.106,.124,.14);
-          if(cabinID==10)leather=vec3(.281,.164,.109);
+          if(cabinID==10)leather=rotTrim?vec3(.173,.161,.142):vec3(.281,.164,.109);
           if(cabinID==11)leather=vec3(.238,.219,.196);
           if(cabinID==12)leather=vec3(.136,.151,.143);
           if(soji)leather=lotCode>=42.?vec3(.214,.124,.086):
@@ -519,6 +522,7 @@ const chairs = String.raw`
                 size=job==4?vec3(.148,.073,.066):vec3(.137,.069,.064);
               }
               ${namiForm}
+              ${coupeForm}
               vec3 w=centre-chairP;
               vec3 entry=(w-sense*size)*dinv;
               vec3 exitT=(w+sense*size)*dinv;
@@ -539,10 +543,11 @@ const chairs = String.raw`
                 float radius=rest?.042:.047;
                 vec3 boxCore=size-vec3(radius);
                 float stepLength=.897*inversesqrt(dot(chairD,chairD));
-                if(bucket)stepLength*=.912;
+                if(bucket||rotTrim)stepLength*=.912;
                 float distanceToPad=0.;
                 for(int i=0;i<5;i++){
                   ${namiBolster}
+                  ${coupeRoll}
                   vec3 cut=max(vec3(0.),abs(r)-boxCore);
                   distanceToPad=length(cut)-radius;
                   if(distanceToPad<.00082)break;
@@ -550,6 +555,7 @@ const chairs = String.raw`
                   r=chairP+chairD*t-centre;
                 }
                 ${namiBolster}
+                  ${coupeRoll}
                 vec3 delta=r-clamp(r,-boxCore,boxCore);
                 if(t>=min(leave,closest)||length(delta)>radius+.0016)continue;
                 paddingNormal=normalize(delta+1.e-8);
@@ -563,7 +569,7 @@ const chairs = String.raw`
               vec3 cloth=cabinID==11&&x>0.&&!second?vec3(.294,.163,.106):leather;
               vec3 upholstery=cloth*(.75+.25*roll)*(edge?.76:1.);
               upholstery*=.66+.34*smoothstep(-size.y,size.y,r.y);
-              if(!senTrim&&!rest){
+              if(!senTrim&&!rotTrim&&!rest){
                 upholstery+=.034*stitch+.026*bolster-.019*ribs*(1.-bolster);
                 if(r.z*front<-.061){
                   float zipper=1.-smoothstep(.004,.008+aa,abs(r.y+.038));
@@ -625,9 +631,10 @@ const chairs = String.raw`
                     (1.-bolster)*(1.-smoothstep(.006,.052,aa));
                   upholstery+=vec3(.081,.057,.034)*welt;
                 }
-              }else if(!senTrim)upholstery*=.84+.21*smoothstep(-.01,.02,inset+size.y-abs(r.y));
+              }else if(!senTrim&&!rotTrim)upholstery*=.84+.21*smoothstep(-.01,.02,inset+size.y-abs(r.y));
               ${sojiBack}
               ${namiCover}
+              ${coupeCarrier}
               if(sumi&&rest){
                 float band=abs(r.y)-.587*size.y;
                 float piping=1.-smoothstep(.002,.005+aa,abs(band));
@@ -658,12 +665,13 @@ const chairs = String.raw`
                 float welting=1.-smoothstep(.001,.005+aa,abs(r.z-nip));
                 float land=1.-smoothstep(.041,.052,abs(r.z));
                 upholstery*=shadow*(.514+.745*shoulderLight+.126*flex);
-                if(!senTrim)upholstery*=1.-.477*welting*land;
+                if(!senTrim&&!rotTrim)upholstery*=1.-.477*welting*land;
                 upholstery+=shadow*(.072*trim+.121*pow(shoulderLight,9.));
               }
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
+            if(rotTrim)continue;
             if(passengerTrim){
               // Round uprights through the shoulder. A single planar
               // strip disappears when a seat is seen directly in profile.
@@ -724,6 +732,7 @@ const controls = String.raw`
             t=max(nearT.x,max(nearT.y,nearT.z));
             vec3 phosphor=(job==1&&!mica)||job==2?vec3(.65,.33,.103):
               job==5?vec3(.139,.446,.733):vec3(.129,.497,.436);
+            if(rotTrim)phosphor=vec3(.465,.327,.189);
             if(t>.0&&t<closest&&min(farT.x,min(farT.y,farT.z))>t){
               vec3 d=P+t*D-meter;
               vec2 m=d.xy;
@@ -737,6 +746,12 @@ const controls = String.raw`
                 vec3 hood=vec3(.073,.082,.093)+.181*(1.-smoothstep(.001,.006+aa,edge));
                 cabin=mix(hood,vec3(.045,.05,.057),face)*fill;
               }
+              if(rotTrim){
+                float lid=abs(d.y-.044+.198*(d.z-.059));
+                float edge=1.-smoothstep(.001,.006+aa,lid);
+                vec3 cowl=vec3(.067,.077,.087)+.14*edge;
+                cabin=mix(cowl,vec3(.029,.031,.034),face)*fill;
+              }
               if(d.z<-.061){
                 // Two swept dials share a knurled bezel. Small ticks
                 // disappear before aliasing when the car pulls away.
@@ -748,8 +763,8 @@ const controls = String.raw`
                 float readout=max(abs(m.x)-.041,abs(m.y-.001)-.018);
                 float digits=1.-smoothstep(.003,.005+aa,abs(fract(m.x*59.)-.5)*.017);
                 float pixels=digits*(1.-smoothstep(-aa,aa,readout));
-                cabin+=phosphor*face*(.193+arc+.7*pixels);
-                cabin+=vec3(.67,.16,.054)*(1.-smoothstep(-aa,aa,needle));
+                cabin+=phosphor*face*(rotTrim?.031+.483*arc+.312*pixels:.193+arc+.7*pixels);
+                cabin+=vec3(.67,.16,.054)*(rotTrim?.411:1.)*(1.-smoothstep(-aa,aa,needle));
               }
               closest=t;
             }
@@ -799,7 +814,7 @@ const controls = String.raw`
                 float lip=1.-smoothstep(.002,.008+aa,abs(v.z+.031));
                 cabin=vec3(.054,.063,.072)*fill+.134*lip*fill;
               }
-              ${namiMeter}cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
+              ${coupeDash}${namiMeter}cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
               if((job==1&&!mica)||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
               closest=t;
             }
@@ -896,6 +911,7 @@ export const roadGlass = String.raw`
           ${chairs}
           ${controls}
           ${namiGuides}
+          ${coupeStays}
           ${consoleBox}
           ${vestibule}
           ${sojiEntry}
@@ -974,7 +990,7 @@ export const roadGlass = String.raw`
               vec2 local=vec2(P.x-drive.x,P.y-drive.z-.038)+.146*D.xy;
               float lip=1.-smoothstep(.031,.077+aa,abs(local.y));
               lip*=1.-smoothstep(.124,.231+aa,abs(local.x));
-              cabin+=vec3(.034,.111,.123)*lip*(.31+.69*night);
+              cabin+=(rotTrim?vec3(.043,.027,.021):vec3(.034,.111,.123))*lip*(.31+.69*night);
             }
           }
           // At eye level the inboard door cap hides the very bottom of
