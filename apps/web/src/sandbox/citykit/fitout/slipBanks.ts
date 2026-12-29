@@ -1,3 +1,4 @@
+import { architecturalClay } from './kilnOssa'
 import { heatStore } from './kilnCharge'
 import { parcels } from './kilnLocker'
 import { dorsa } from './kilnDorsa'
@@ -19,6 +20,8 @@ const fireclay = metal.grit(0xba7956), ochre = metal.ceramic(0xc38d4b)
 const biscuit = metal.grit(0xd2b792), bone = metal.ceramic(0xdbcaa7)
 const mortar = metal.grit(0x91755c), salt = metal.ceramic(0xb69b79)
 const blue = metal.ceramic(0x627677), indigo = metal.enamel(0x243337)
+const manganese = metal.grit(0x443837), russet = metal.grit(0x53423c)
+const oxide = metal.grit(0x5a4032), spall = metal.grit(0x3f3732)
 const honey = metal.optic(0xffc889), pearl = metal.optic(0xc9e1db)
 type Lens = { x:number, y:number, z:number, reach:number, power:number }
 
@@ -97,11 +100,14 @@ function reveal(r: Bank) {
   }
   // Sample illumination at the vertical joints. The fired splashback
   // stops at the upper rail. The dry side has a plaster lining instead.
-  const ny = cold ? 4 : 6, nx = cold ? 9 : 13
+  const refractory=r.dry&&!cold
+  const ny = cold ? 4 : refractory ? 5 : 6, nx = cold ? 9 : refractory ? 11 : 13
   const corner = (x:number,y:number) => at((x/nx-.5)*(half*2-.068),.438+2.855*y/ny,.039)
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
     const stock = r.ice ? (cold?i%2?indigo:blue:i%3?mortar:steel) :
-      cold ? j<2 ? blue : moss : j<4 ? salt : fireclay
+      cold ? j<2 ? blue : moss :
+      refractory ? j>3 ? spall : i<3 ? manganese : i<7 ? russet : oxide :
+      j<4 ? salt : fireclay
     t.face([corner(i,j),corner(i+1,j),corner(i+1,j+1),corner(i,j+1)],
       stock,Z,[Z,Z,Z,Z])
   }
@@ -116,7 +122,7 @@ function reveal(r: Bank) {
       box(seal,x,1.352,.786,.091,.306,.079)
       for(const i of [1.237,1.445])r.bolt(x,i,.825,.023)
     }
-  }else if(!cold) {
+  }else if(!cold&&!refractory) {
     const pitch=(half*2-.068)/nx
     // Grout beds enter the lining on one edge. The other edge lies
     // proud of the biscuit, with no extrusion behind the tiled wall.
@@ -489,6 +495,7 @@ export function slipBank(b:Site, left:number, right:number, name:'CLAY'|'ORDERS'
       if(r.cold)parcels(r)
       else heatStore(r)
     }else if(r.cold)collection(r)
+    else if(r.dry)architecturalClay(r)
     else weighing(r)
     exposure(r,first)
   })
