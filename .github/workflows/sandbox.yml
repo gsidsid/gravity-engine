@@ -1,4 +1,4 @@
-name: Capital kerbwaffleiron study
+name: Capital kerbfootcast study
 on:
   workflow_dispatch:
 permissions:
@@ -38,33 +38,40 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: refectory
+      - name: gully
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PLATES=1 VIEWS=DINING,PANTRY THEMES=$name node tools/capital/dispatch/refectory.mjs 2>&1 | tee refectory.txt
-      - name: lampbench
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
+      - name: gullyMarks
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/lampbench.mjs 2>&1 | tee lampbench.txt
-      - name: ennAngles
+          SHEET=1 THEMES=$name node tools/capital/dispatch/gullyMarks.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee gullyMarks.txt
+      - name: deiceApproach
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/ennAngles.mjs 2>&1 | tee ennAngles.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/deiceApproach.mjs seatplan/live.json 2>&1 | tee deiceApproach.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwaffleiron-${{ matrix.mission }}
+          name: kerbfootcast-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

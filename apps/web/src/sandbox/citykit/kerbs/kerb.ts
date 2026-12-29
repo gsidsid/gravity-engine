@@ -4,6 +4,7 @@ import type { Coating, V } from '../../vessel/geometry'
 import type { Lines } from '../../urban/pavement/lines'
 import { across, mix, palette, way, type Paint } from '../../urban/pavement/surface'
 import { finish } from '../../frontage/stock'
+import { catchment } from './catchment'
 import type { Driveway } from '../garages/plan'
 
 // No street furniture can sit in the first 155 mm behind the drain.
@@ -25,6 +26,8 @@ export function kerb(
   link: number,
   phase: number,
   openings: readonly Driveway[] = [],
+  street = 13,
+  seed = 0,
 ) {
   // Clear the entire lay-by and the widening of any through street. The
   // straight stretch of road before the lift is also needed for turning.
@@ -106,11 +109,43 @@ export function kerb(
     }
     if (!path.length) return
   }
-  for (const [from, to] of runs) open(from, to)
 
-  const profile = (x: number, h: number): V[] => {
+  // Place one maintainable inlet alongside the longest sweep. The
+  // up-road return at a garage takes precedence. Snap only to level
+  // sections between the *final* surveyed drive cuts and cast joints.
+  const key = (j: number) => {
+    const a = Math.imul((seed|0) ^ ((dx + 13*dz + 61*phase)*3181) ^ j, 0x45d9f3b)
+    return (a ^ (a >>> 16)) >>> 0
+  }
+  const choose = (at: number, skip = -1, avoid = -100) => {
+    let best = Infinity, j = -1, x = 0
+    for (let i = 1; i < path.length; i++) {
+      const [l,a] = path[i-1], [r,b] = path[i]
+      if (i === skip || l < 17 || r-l < 3.94 || a !== lift || b !== lift) continue
+      const q = Math.max(l+1.77, Math.min(r-1.77, at))
+      if (Math.abs(q-avoid) < 5.6 || Math.abs(q-at) >= best) continue
+      best = Math.abs(q-at)
+      j = i
+      x = q
+    }
+    return {j,x}
+  }
+  let focus = end*(inbound ? .37 : .69) + ((key(9713)%631)-315)*.01
+  for(const gate of openings){
+    const from = gate.x*dx-gate.half
+    if(gate.side === dz && from > 30 && from < end-5){
+      focus = from - raise - 2.071
+      break
+    }
+  }
+  const main = choose(focus)
+  const second = end > 125 && main.j >= 0
+    ? choose(end*(main.x < end*.5 ? .779 : .223), main.j, main.x)
+    : {j:-1,x:0}
+
+  const profile = (x: number, h: number, wear = 0): V[] => {
     const pt = (width: number, y: number): V => [x * dx, y, (way + width) * dz]
-    return [pt(0, 0), pt(0.009, h * 0.753), pt(0.035, h), pt(0.105, h), pt(depth, 0)]
+    return [pt(0, 0), pt(0.009, h * 0.753 - wear*.31), pt(0.035 + wear*.67, h-wear), pt(0.105, h), pt(depth, 0)]
   }
   const toward: V[] = [
     [0, 1, -dz],
@@ -131,19 +166,21 @@ export function kerb(
   const ferrule = [back, clamp, clamp, back]
   const gasket = [rubber, rubber, rubber, rubber]
   let previous = path[0][1]
+  let worn = 0
   let a = profile(...path[0])
-  const press = (x: number, y: number, stock: Coating[]) => {
-    const b = profile(x, y)
+  const press = (x: number, y: number, stock: Coating[], wear = 0) => {
+    const b = profile(x, y, wear)
     if (y || previous) {
       for (let i = 0; i < 4; i++) {
         const q = [a[i], b[i], b[i + 1], a[i + 1]]
-        if (y !== previous && i !== 2) {
+        if ((y !== previous && i !== 2) || wear || worn) {
           g.g.face([q[0], q[1], q[2]], stock[i], toward[i])
           g.g.face([q[0], q[2], q[3]], stock[i], toward[i])
         } else g.g.face(q, stock[i], toward[i])
       }
     }
     previous = y
+    worn = wear
     a = b
   }
   for (let j = 1; j < path.length; j++) {
@@ -158,8 +195,22 @@ export function kerb(
       : foot(mix(ice ? p.paint : color, p.trim, 0.054 + n * 0.021))
     const surface = [side, lip, rail, back]
     const span = x - path[j - 1][0]
-    if (y === lift && previous === lift && span > 5.24 && x < 48) {
-      const joint = x - span * (.48 + .031 * (phase % 3))
+    const straight = y === lift && previous === lift
+    const seed = key(j*371)
+    if (j === main.j || j === second.j) {
+      const wide = j === main.j
+      const at = wide ? main.x : second.x
+      const half = (ice ? .538 : dry ? .655 : .61) * (wide ? 1 : .695)
+      const l = at-half, r = at+half
+      // A replaceable clamping strip on each end separates the ductile
+      // iron casting from the adjacent aggregate. No overlaid faces.
+      press(l-.041, lift, surface)
+      press(l, lift, ferrule)
+      catchment(g, d, p, dx, dz, l, r, lift, seed, wide ? street-gutter : 0)
+      a = profile(r, lift)
+      press(r+.041, lift, ferrule)
+    } else if (straight && span > 5.24 && (x < 48 || seed % 5 === 0)) {
+      const joint = x - span * (.38 + .019 * ((seed >>> 4) % 13))
       // The frost run has a protective cap over the trace. The quarry
       // has a wider clean-out channel. The rain joint drains at the toe.
       const low = lift - (dry ? .019 : ice ? .009 : .013)
@@ -167,9 +218,21 @@ export function kerb(
       press(joint - .02, low, ferrule)
       press(joint + .02, low, gasket)
       press(joint + seat, lift, ferrule)
+    } else if (straight && span > 3.7 && !ice && j > 6 && seed % (dry ? 7 : 19) === 1) {
+      // Spalling at the tyre side chips the outer corner alone. Keep
+      // the walk side, bedding, and underside seated on the same line.
+      const at = x - 1.44 - (seed >>> 9) % 27 * .027
+      const chip = (dry ? .012 : .004) + ((seed >>> 17)%10)*(dry ? .0011 : .0006)
+      const stone = metal.grit(mix(color, dry ? 0xb5946f : p.shade, .714))
+      const spall = [side, stone, stone, back]
+      press(at-.309, lift, surface)
+      press(at-.127, lift, spall, chip)
+      press(at+.048, lift, spall, chip*.44)
+      press(at+.17, lift, [side, clamp, stone, back])
     }
     press(x, y, surface)
   }
+  for (const [from, to] of runs) open(from, to)
 }
 
 /** The crown of each pavement is independent from its wearing course.
