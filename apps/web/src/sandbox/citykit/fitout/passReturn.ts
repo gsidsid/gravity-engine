@@ -100,8 +100,16 @@ function crockery(r:Bay,a:number,z:number){
   t.turn(b.ice?ink:b.dry?tarnish:glaze,center,
     [[.04,b.ice?.071:.118],[.038,0]],n,[Y,Z,X])
   // In a pocket on the dry end, one handle lies across the drip rack.
-  t.beam(brassLip,at(a+.105,1.197,z-.151),at(a+.298,1.198,z+.163),.029,.019)
   if(b.ice){
+    // A dessert spoon pressed into a shallow oval die. The bowl
+    // settles on its heel and the handle rests on the tray.
+    const tip=at(a+.14,1.187,z-.11)
+    const rim=(i:number)=>{
+      const u=.051*Math.cos(i*Math.PI/6),v=.032*Math.sin(i*Math.PI/6)
+      return at(a+.14+.5*u-.866*v,1.208,z-.11+.866*u+.5*v)
+    }
+    for(let i=0;i<12;i++)t.face([tip,rim(i),rim(i+1)],chrome,Y)
+    t.beam(nickel,at(a+.16,1.201,z-.074),at(a+.28,1.194,z+.136),.017,.016)
     const p=at(a-.225,1.274,z-.031),q=at(a-.282,1.278,z-.031)
     const u=at(a-.284,1.226,z-.031),v=at(a-.216,1.217,z-.026)
     t.beam(glaze,p,q,.019,.021)
@@ -109,6 +117,7 @@ function crockery(r:Bay,a:number,z:number){
     t.beam(glaze,u,v,.018,.019)
     return
   }
+  t.beam(brassLip,at(a+.105,1.197,z-.151),at(a+.298,1.198,z+.163),.029,.019)
   const cut=at(a+.103,1.198,z-.148)
   t.turn(nickel,cut,[[-.012,.031],[.014,.056],[.018,.051],[.001,0]],10,[Y,Z,X])
   // A folded cloth and a spun ramekin, or two steel tong blades.
@@ -194,7 +203,20 @@ function bath(r:Bay,x:number){
   const wash=at(x,1.507,-.261)
   t.turn(rib,wash,[[0,.211],[.026,.219],[.194,.236],[.221,.236],
     [.225,.216],[.023,.201],[.021,0]],16,[Y,Z,X])
-  t.turn(chrome,wash,[[.176,.225],[.201,.245],[.217,.228]],18,[Y,Z,X])
+  t.turn(chrome,wash,[[.176,.225],[.201,.245],[.217,.228]],16,[Y,Z,X])
+  // Slotted vents in the pressed basket lie on the sixteen real
+  // flats of the wall. The lower lip of each slot rolls in.
+  for(let j=-4;j<4;j++){
+    const a=j*Math.PI/8,b=(j+1)*Math.PI/8
+    const edge=(y:number,q:number,d:number)=>{
+      const r=.219+.017*(y-.026)/.168+d
+      return at(x+r*((1-q)*Math.sin(a)+q*Math.sin(b)),1.507+y,
+        -.261+r*((1-q)*Math.cos(a)+q*Math.cos(b)))
+    }
+    for(const h of [.064,.099,.134])
+      t.face([edge(h,.21,.003),edge(h,.79,.003),
+        edge(h+.016,.79,-.001),edge(h+.016,.21,-.001)],black,[Math.sin(a),0,Math.cos(a)])
+  }
   for(const s of hands){
     const u=x+s*.277
     t.pipe(nickel,at(u,1.447,-.477),at(u,1.874,-.477),.029,10)

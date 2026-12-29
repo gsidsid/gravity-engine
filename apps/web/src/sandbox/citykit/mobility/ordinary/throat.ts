@@ -40,13 +40,14 @@ export function receivers(a: Shop) {
   const skin = ice ? zinc : dry ? dust : mill
   for (const x of mouths) {
     const l = x-w, r = x+w
-    // The lip on the upstream side is a ramp, not a plough stop.
-    run(a,l,r,12.049,0,[
-      [12.049+h,h,skin],[12.137,h,ice ? edge : zinc],[12.137,0,liner],
-    ])
+    // Both slopes are within the heated invert's normal cutoff even
+    // at maximum bend. The landing stops before the hold-down screw.
+    const nib=12.049+h*.749,shoulder=h*.686
+    const nose:Fold[]=fine?[[nib,shoulder,skin],[12.049+h*1.206,h,ice?porcelain:edge]]:[[12.049+h,h,skin]]
+    run(a,l,r,12.049,0,[...nose,[12.137,h,ice?edge:zinc],[12.137,0,liner]])
     for (const u of [l,r]) {
       const at = (z: number,y: number) => side(u,y,z)
-      t.face([at(12.049,0),at(12.049+h,h),at(12.137,h),at(12.137,0)],
+      t.face([at(12.049,0),...nose.map(([z,h])=>at(z,h)),at(12.137,h),at(12.137,0)],
         liner,[u===l ? -1 : 1,0,0])
     }
     // A clear throat in the centre of the frost intake keeps the
@@ -95,8 +96,15 @@ function intake(a: Shop, x: number) {
   const depth = ice ? 12.581 : dry ? 12.513 : 12.608
   const h = ice ? .092 : dry ? .079 : .104
   const cap = ice ? zinc : dry ? dust : mill
+  // Break the horizontal reveal where the water sheds. The folded
+  // lip projects inside the mouth, above the open channel and clear
+  // of the heating loop. Carry the side walls up behind that return.
+  const undercut:Fold[]=fine?[
+    [12.466,h,liner],[12.422,h-.011,cap],
+    [12.397,h-.011,ice?trace:edge],[12.38,h,liner],
+  ]:[[12.38,h,liner]]
   run(a,l,r,12.38,0,[
-    [depth,.002,liner],[depth,h,boot],[12.38,h,liner],[12.38,.119,cap],
+    [depth,.002,liner],[depth,h,boot],...undercut,[12.38,.119,cap],
   ])
   for (const u of [l,r]) {
     const at = (z: number,y: number) => side(u,y,z)
