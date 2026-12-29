@@ -428,12 +428,27 @@ if (process.argv.includes('--gpu'))
               const sign = labels[front * 4 + 3] === 9 ? -1 : 1
               const expected = z === 1 ? 0 : sign * near / (1 - z + z * near / far)
               const i = (y * width + x) * 4 + 3
-              oracle = Math.max(oracle, Math.max(Math.abs(a[i] - expected), Math.abs(b[i] - expected)) /
-                Math.max(1, Math.abs(expected)))
+              // RGBA16F stores can round in either direction. Measure in
+              // units of the actual binary16 spacing for this depth.
+              const step = expected === 0 ? 2 ** -24 : 2 ** (Math.floor(Math.log2(Math.abs(expected))) - 10)
+              oracle = Math.max(oracle, Math.max(Math.abs(a[i] - expected), Math.abs(b[i] - expected)) / step)
             }
             temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max, oracle,
               rms: Math.sqrt(sum / (width * height * 3)) })
           }
+          // Two cameras sharing a command buffer must not share the last
+          // camera's uniforms. Compare the first result after both writes.
+          const again = texture(width, height, true)
+          engine.beginFrame()
+          program.run({ ...f, output: again, age: 0, moving: false, clouds: undefined })
+          compute()
+          engine.endFrame()
+          const early = await read(again.texture)
+          const late = await read(output.texture)
+          const different = early.some((value, i) => Math.abs(value - late[i]) > .01)
+          if (!different || !early.every((value, i) => Math.abs(value - first[i]) < .001 * Math.max(1, Math.abs(first[i]))))
+            throw Error('The second camera changed the first temporal resolve')
+          again.dispose()
           if (timing) await measure(w + 'x' + h + ' temporal to ' + width + 'x' + height, compute, raster)
           for (const t of [lit, previous, output, ref, depth, meta, clouds.light, clouds.away]) t.dispose()
         }
@@ -534,10 +549,10 @@ if (process.argv.includes('--gpu'))
     for (const item of report.temporal) {
       assert.equal(item.tags, 0)
       assert.equal(item.invalid, 0)
-      assert.ok(item.oracle < .0006, JSON.stringify(item))
+      assert.ok(item.oracle <= 1.001, JSON.stringify(item))
       assert.ok(item.active > item.width * item.height * 2)
       if (item.age) assert.ok(item.changed > item.width * item.height / 10, JSON.stringify(item))
-      assert.ok(item.maxDepth < .001 && item.max < .01 && item.rms < .0005, JSON.stringify(item))
+      assert.ok(item.maxDepth < .001 && item.max < .001 && item.rms < .0001, JSON.stringify(item))
     }
     for (const { n, layers } of report.surfaces) {
       assert.equal(layers.length, n * 2)
