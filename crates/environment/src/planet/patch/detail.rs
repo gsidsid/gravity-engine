@@ -242,6 +242,20 @@ impl Relief<'_> {
         center_m: [f64; 2],
         offsets: &[i32],
         prepare: impl FnOnce(&[f64], &[f64]) -> T,
+        write: impl FnMut(&mut T, usize, Surface),
+    ) -> Result<T, String> {
+        self.write_window_reusing(center_m, offsets, prepare, |_, _, _| false, write)
+    }
+
+    /// Stream in cell order, letting a caller supply samples it already
+    /// owns for the exact coordinates in this same relief. A true return
+    /// from `reuse` means that column and row have already been written.
+    pub fn write_window_reusing<T>(
+        self,
+        center_m: [f64; 2],
+        offsets: &[i32],
+        prepare: impl FnOnce(&[f64], &[f64]) -> T,
+        mut reuse: impl FnMut(&mut T, usize, usize) -> bool,
         mut write: impl FnMut(&mut T, usize, Surface),
     ) -> Result<T, String> {
         let [east, south] = self.axes(center_m, offsets)?;
@@ -264,7 +278,9 @@ impl Relief<'_> {
                     for (r, &z) in south[top..top + rows.len()].iter().enumerate() {
                         let start = (top + r) * east.len() + left;
                         for (c, &x) in east[left..left + cols.len()].iter().enumerate() {
-                            write(&mut out, start + c, self.interpolate(x, z, &cell));
+                            if !reuse(&mut out, left + c, top + r) {
+                                write(&mut out, start + c, self.interpolate(x, z, &cell));
+                            }
                         }
                     }
                     left += cols.len();
@@ -274,7 +290,9 @@ impl Relief<'_> {
         } else {
             for (j, &z) in south.iter().enumerate() {
                 for (i, &x) in east.iter().enumerate() {
-                    write(&mut out, j * east.len() + i, self.vertex(x, z)?);
+                    if !reuse(&mut out, i, j) {
+                        write(&mut out, j * east.len() + i, self.vertex(x, z)?);
+                    }
                 }
             }
         }
