@@ -16,7 +16,10 @@ const smoke=metal.glass(0x231f24),amber=metal.glass(0x49332a),keel=metal.satin(0
 // Only the emitters touch the surveyed projection plane.
 function returnLight(b:Car,q:number){
   const {mid,fine,t}=b
-  const turnX=.732,radius=.155,d=-coupeLamps[3]
+  // Keep the inner wall of the repeater outside the raised quarter
+  // pressing up to its last lit segment. The final unlit end turns
+  // under the paint. Only the tangent shifts, never the throw plane.
+  const turnX=.74,radius=.155,d=-coupeLamps[3]
   const section=(x:number,z:number,angle:number,lo:number,hi:number,h:number,k:number,w:number,bed:number)=>{
     const r=Math.sin(angle),c=Math.cos(angle)
     const at=(y:number,inset:number):V=>[q*(x-r*inset),y,-z+c*inset]
