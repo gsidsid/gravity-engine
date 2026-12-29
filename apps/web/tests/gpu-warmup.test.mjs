@@ -32,14 +32,14 @@ test('no waiting or omitted draws on a live frame or one-shot capture', () => {
 
 if (process.argv.includes('--gpu')) {
   const { withGPU } = await import('./gpu-fixture.mjs')
-  test('a hidden district submits both opaque layouts before its first zoom without waking meshes', async () => {
+  test('a hidden district submits late vertex and instance layouts before zoom without waking meshes', async () => {
     const result = await withGPU(async () => {
       const { exerciseHidden } = await import('/tests/gpu-warmup-browser.mjs')
       return exerciseHidden(window.fixture)
     }, undefined, { width: 64, height: 64 })
     const diagnostic = JSON.stringify(result)
     assert.ok(result.shown && result.untouched, diagnostic)
-    assert.deepEqual(result.covered.map(([name]) => name).sort(), ['hidden copies', 'hidden shell'], diagnostic)
+    assert.deepEqual(result.covered.map(([name]) => name).sort(), ['hidden copies', 'hidden shell', 'hidden shell'], diagnostic)
     for (const [, , pass] of result.covered) assert.match(pass, /surfaces/, diagnostic)
     assert.deepEqual(result.live, result.covered, diagnostic)
   })

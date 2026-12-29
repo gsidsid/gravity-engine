@@ -1,8 +1,9 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import '@babylonjs/core/Meshes/thinInstanceMesh.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
-import { surfaceMaterial } from '../src/gpu/surfaces.ts'
+import { surfaceMaterial, surfacesPending } from '../src/gpu/surfaces.ts'
 import { Pipeline } from '../src/sandbox/light/pipeline.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
 import { reveal } from '../src/sandbox/view/reveal.ts'
@@ -199,9 +200,24 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   copies.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
   copies.thinInstanceSetBuffer('cityDrawing', Float32Array.of(1), 1)
   copies.thinInstanceCount = 0
-  let shown = false, failure
+  let shown = false, failure, padded
   const stop = reveal(scene, () => true, () => false, [{
     *work() {}, meshes: () => [shell, copies], *trial() { throw Error('Visible trial during launch') },
+    show() {},
+  }, {
+    // A second library arrives after the first snapshot, sharing the
+    // original shader but using a padded position stream.
+    preflight: true,
+    *work() {
+      padded = new Mesh('padded', scene)
+      padded.parent = root
+      padded.material = shell.material
+      padded.alwaysSelectAsActiveMesh = true
+      padded.setVerticesBuffer(new VertexBuffer(engine, Float32Array.of(
+        -1,-1,0,1, 0,-1,0,1, 0,1,0,1, -1,1,0,1,
+      ), 'position', false, false, 4, false, 0, 3))
+      padded.setIndices([0,1,2, 0,2,3])
+    },
     show() { shown = true },
   }], error => { failure = error })
   const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden ')).map(p => [p.material, p.id, p.first?.pass])
@@ -215,12 +231,13 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   }
   try {
     while (!pipe.ready()) await new Promise(done => setTimeout(done, 10))
-    for (let i = 0; i < 120 && !shown; i++) await draw()
+    for (let i = 0; i < 120 && (!shown || surfacesPending(scene)); i++) await draw()
     await draw()
     await draw()
     const covered = records()
     const untouched = !root.isEnabled() && copies.thinInstanceCount === 0 && copies.forcedInstanceCount === 0 &&
-      copies.subMeshes[0].indexCount === 6 && shell.subMeshes[0].indexCount === 6
+      copies.subMeshes[0].indexCount === 6 && shell.subMeshes[0].indexCount === 6 &&
+      padded.subMeshes[0].indexCount === 6 && !surfacesPending(scene)
     delete canvas.dataset.launch
     root.setEnabled(true)
     copies.thinInstanceCount = 1

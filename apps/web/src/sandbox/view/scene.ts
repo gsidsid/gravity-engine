@@ -14,6 +14,7 @@ import {flightSharpness,look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
 import { renderFlight } from '../../gpu/flight'
+import { surfacesPending } from '../../gpu/surfaces'
 import { cameraMotion } from '../../presentation/cameraMotion.ts'
 import { device, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
@@ -743,7 +744,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   // Only include the bounded first flight corridor, never the general job queue.
   const departure=canvas.dataset.launch==='preparing'&&flight&&!!world&&low
   const terrainStatus=departure?planetScene?.terrain:undefined
-  const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
+  const prepared=!departure||rehearsed&&planetScene?.whole&&!surfacesPending(scene)&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (lumen.web.complete&&canvas.dataset.shadows==='ready')
   const complete=!!(!ready&&prepared&&substancesReady(scene)&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))

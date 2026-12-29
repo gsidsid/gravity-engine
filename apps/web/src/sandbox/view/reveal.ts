@@ -27,6 +27,8 @@ export type Part = {
   meshes?: () => readonly AbstractMesh[]
   /** Tries one piece in each frame, when all of the part can be drawn. */
   trial?: () => Slices<void>
+  /** Include hidden layouts in the launch preflight without an in-flight trial. */
+  preflight?: boolean
   /** Without this, the part appears with a later one. */
   show?: () => void
 }
@@ -159,7 +161,7 @@ export function reveal(
     }
     const left = until - performance.now()
     if (left <= 0) return
-    checking ??= check(scene, head.snapshot, shaders, !!head.part.trial)
+    checking ??= check(scene, head.snapshot, shaders, !!(head.part.trial || head.part.preflight))
     if (!advance(checking, left) || stopped) return
     checking = undefined
     if (seen && !tried && head.part.trial) {

@@ -3,6 +3,7 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
 import type { Material } from '@babylonjs/core/Materials/material.js'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
+import type { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
 import type { Scene } from '@babylonjs/core/scene.js'
 
@@ -28,26 +29,48 @@ export function surfaceOrder(part: SubMesh) {
   return order[writers.get(effect) ?? 'colour']
 }
 
-const reserved = new WeakSet<Effect>()
-const waiting = new WeakMap<Scene, Map<Effect, SubMesh>>()
+const reserved = new WeakMap<Effect, Set<string>>()
+const waiting = new WeakMap<Scene, Map<SubMesh, Effect>>()
+
+// One material can use a compact street vertex, a full wall, or both.
+// Babylon's hash covers format, stride and instancing. Offsets and the
+// grouping of interleaved attributes also affect the WebGPU layout.
+function surfaceLayout(mesh: Mesh, effect: Effect) {
+  const m = mesh.material!
+  let key = [m.fillMode, m.sideOrientation ?? mesh.sideOrientation, m.backFaceCulling, m.zOffset, m.zOffsetUnits].join()
+  let previous
+  for (const name of effect.getAttributesNames()) {
+    const v = mesh.getVertexBuffer(name)
+    const current = v?.getBuffer()
+    key += v ? (current === previous ? '+' : '/') + v.hashCode + ':' + v.byteOffset : '/-'
+    previous = current
+  }
+  return key
+}
+
+export const surfacesPending = (scene: Scene) => waiting.has(scene)
 
 /** The builder already checks each finished mesh. Keep one representative
- * of each opaque program for the camera. Never fabricate instance buffers
+ * of each opaque layout for the camera. Never fabricate instance buffers
  * for a street that has no addresses yet. */
 export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
   if (!mesh.subMeshes?.length || mesh.isDisposed()) return
   for (const part of mesh.subMeshes) {
     const effect = part.effect
-    if (!effect || reserved.has(effect) || part.indexCount < 3) continue
+    if (!effect || part.indexCount < 3) continue
     const phase = writers.get(effect)
     if (phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
     const source = part.getRenderingMesh()
     if (source !== mesh || !source.material || source.material.needAlphaBlendingForMesh(source) ||
         effect.defines.includes('#define THIN_INSTANCES') !== !!source._thinInstanceDataStorage?.matrixBuffer) continue
+    const layout = surfaceLayout(source, effect)
+    let layouts = reserved.get(effect)
+    if (!layouts) reserved.set(effect, layouts = new Set())
+    if (layouts.has(layout)) continue
+    layouts.add(layout)
     let queue = waiting.get(scene)
     if (!queue) waiting.set(scene, queue = new Map())
-    queue.set(effect, part)
-    reserved.add(effect)
+    queue.set(part, effect)
   }
 }
 
@@ -58,8 +81,8 @@ export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
   const queue = waiting.get(scene)
   if (!queue) return
   let budget = 2
-  for (const [effect, part] of queue) {
-    queue.delete(effect)
+  for (const [part, effect] of queue) {
+    queue.delete(part)
     const mesh = part.getRenderingMesh()
     if (mesh.isDisposed() || !mesh.material || part.indexCount < 3 || !effect.isReady() ||
         scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh)) continue

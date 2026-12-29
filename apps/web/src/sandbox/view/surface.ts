@@ -384,8 +384,9 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      idle:true,
      // During first assembly the worker queue can start on the street
      // library while flight hardware finishes linking shaders. The
-     // terminal snapshot and the final drawable sweep still guard it.
-     ...(preparing?{show(){},meshes:()=>[]}:{}),
+     // terminal snapshot precedes the last regional models. Check their
+     // own finished buffers even when the departure camera faces away.
+     ...(preparing?{show(){},preflight:true}:{}),
      when:()=>!!city&&(!town?.stationBoxes?.length||seated>=seat.heights.length),
      *work(){
        const plan=town!
