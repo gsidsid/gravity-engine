@@ -1,4 +1,4 @@
-name: Capital kerbopticd29 study
+name: Capital kerbivoryd29 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,46 +45,45 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Floor
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
-      - name: Contact
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: checkRailSurvey
+      - name: slipBanks
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/checkRailSurvey.mjs seatplan/live.json 2>&1 | tee checkRailSurvey.txt
-      - name: Echo
+          PLATES=1 THEMES=$name node tools/capital/dispatch/slipBanks.mjs 2>&1 | tee slipBanks.txt
+      - name: slipStreet
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/lampIntercept.mjs seatplan/live.json 2>&1 | tee echo.txt
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/slipStreet.mjs 2>&1 | tee slipStreet.txt
+      - name: kilnSight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/kilnSight.mjs 2>&1 | tee kilnSight.txt
+      - name: traverse
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/traverse.mjs 2>&1 | tee traverse.txt
+      - name: kilnWalk
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/kilnWalk.mjs seatplan/live.json 2>&1 | tee kilnWalk.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbopticd29-${{ matrix.mission }}
+          name: kerbivoryd29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
