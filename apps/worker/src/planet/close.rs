@@ -67,7 +67,7 @@ pub(super) fn draw(w: &Rc<World>, land: &Patch, center: [f64; 2]) -> Result<Vec<
     let previous = LAST.take().filter(|p| {
         p.owner.ptr_eq(&owner) && p.east.len() == n && p.south.len() == n
     });
-    let (current, _, _) = land.relief(SPACING_M, RELIEF_M)?.write_window(
+    let (current, _, _) = land.relief(SPACING_M, RELIEF_M)?.write_window_reusing(
         center.map(|x| (x / 4.).round() * 4.),
         &offsets,
         |east, south| {
