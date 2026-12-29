@@ -1,5 +1,5 @@
 import { film } from '../aloft/shader'
-import { camera, cameraMath, opening, response, sampling } from './glsl'
+import { camera, opening, response, sampling } from './glsl'
 import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { snowNoise } from './snow'
@@ -815,10 +815,12 @@ void main(){
   outColor=vec4(colour/alpha,alpha);
 }`
 
-// Emit constant indices once, at shader construction. Variable indexing of
-// the three axis weights can serialize the nine taps on mobile GPUs. Keep
-// row order for the tie-break between surfaces at exactly equal depth.
-const resolveTaps = Array.from({ length: 9 }, (_, i) => `
+// Keep the complete fragment reference, including its generated tap code,
+// inside the removable call. Production builds only the WGSL kernel.
+export const resolveShader = /* @__PURE__ */ resolveFragment()
+function resolveFragment() {
+  // Keep row order for the tie-break between surfaces at exactly equal depth.
+  const resolveTaps = Array.from({ length: 9 }, (_, i) => `
   {
     const int x=${i % 3 - 1},y=${Math.floor(i / 3) - 1};
     ivec2 t=clamp(centre+ivec2(x,y),ivec2(0),top);
@@ -838,9 +840,7 @@ const resolveTaps = Array.from({ length: 9 }, (_, i) => `
     }
   }`).join('')
 
-/** Temporal supersampling from the render size to the canvas size. Both
- * implementations retain the same rejection, reprojection and colour math. */
-const reconstruction = String.raw`
+  const reconstruction = String.raw`
 vec3 toY(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 fromY(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 vec3 calm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
@@ -915,7 +915,7 @@ vec3 pastAt(vec2 uv,vec4 prior){
   s+=high.rgb*w12.x*w3.y;k+=w12.x*w3.y;
   return max(s/k,vec3(0.));
 }`
-const resolvePixel = String.raw`
+  const resolvePixel = String.raw`
 // At 720p -> 1080p every third output centre lies exactly on a source
 // boundary. Interpolated UV rounding can select either side of a silhouette.
 // Use the integer quotient for the footprint and its remainder for weights.
@@ -1061,10 +1061,6 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
-// String.raw fragments interpolated below are shared with compute. Keep
-// assembling the reference entry point a removable, side-effect-free call.
-export const resolveShader = /* @__PURE__ */ resolveFragment()
-function resolveFragment() {
   return head + camera + surfaceDepth + reproject + `
 layout(location=0) out vec4 resolved;
 uniform sampler2D lit,surfaceMeta;
@@ -1079,73 +1075,6 @@ ${reconstruction}
 vec4 lightAt(ivec2 p,out float z){return readLight(p,z);}
 ${resolvePixel}
 void main(){resolvePixel(ivec2(gl_FragCoord.xy),resolved);}`
-}
-
-// One workgroup resolves 16 × 8 display pixels. A one-texel halo and the
-// extra column/row for an odd canvas rounded to even inside the renderer
-// bound the source footprint at 19 × 11. Smaller render scales share more.
-export function resolveCompute() {
-  return `#version 450
-${arithmetic}
-layout(local_size_x=16,local_size_y=8) in;
-layout(std140,set=0,binding=0) uniform Camera {
-  mat4 observer,siteBefore,shipBefore,cloudView;
-  vec4 lens,planet;
-  vec2 clip,full,target,jitter;
-  float age,moving,shipDepth,gale;
-  float bodies,cloudy;
-  mat4 bodyBefore[${bodyLimit}];
-};
-layout(set=0,binding=1) uniform sampler nearestSampler;
-layout(set=0,binding=2) uniform sampler linearSampler;
-layout(set=0,binding=3) uniform texture2D litMap;
-layout(set=0,binding=4) uniform texture2D depthTexture;
-layout(set=0,binding=5) uniform texture2D metaMap;
-layout(set=0,binding=6) uniform texture2D pastMap;
-layout(set=0,binding=7) uniform texture2D cloudSignal;
-layout(set=0,binding=8) uniform texture2D cloudRange;
-layout(set=0,binding=9,rgba16f) writeonly uniform image2D outputImage;
-layout(set=0,binding=10) uniform texture2D emissionMap;
-#define emission sampler2D(emissionMap,nearestSampler)
-#define lit sampler2D(litMap,nearestSampler)
-#define depthMap sampler2D(depthTexture,nearestSampler)
-#define surfaceMeta sampler2D(metaMap,nearestSampler)
-#define past sampler2D(pastMap,linearSampler)
-#define cloudLight sampler2D(cloudSignal,linearSampler)
-#define cloudAway sampler2D(cloudRange,linearSampler)
-${cameraMath}
-${surfaceDepth}
-${before}
-${reconstruction}
-shared vec4 colour[209];
-shared float depthTile[209];
-ivec2 base;
-vec4 lightAt(ivec2 p,out float z){
-  int i=(p.y-base.y)*19+p.x-base.x;
-  z=depthTile[i];
-  return colour[i];
-}
-${resolvePixel}
-void main(){
-  const ivec2 tile=ivec2(16,8);
-  ivec2 start=ivec2(gl_WorkGroupID.xy)*tile,stop=min(start+tile,ivec2(target));
-  base=max(footprint(start)-1,ivec2(0));
-  ivec2 end=min(footprint(stop-1)+2,ivec2(full));
-  ivec2 span=end-base;
-  for(int i=int(gl_LocalInvocationIndex);i<span.x*span.y;i+=128){
-    ivec2 local=ivec2(i%span.x,i/span.x);
-    int index=local.y*19+local.x;
-    float z;
-    colour[index]=readLight(base+local,z);
-    depthTile[index]=z;
-  }
-  barrier();
-  ivec2 id=ivec2(gl_GlobalInvocationID.xy);
-  if(any(greaterThanEqual(id,ivec2(target))))return;
-  vec4 result;
-  resolvePixel(id,result);
-  imageStore(outputImage,id,result);
-}`
 }
 
 export const shrinkShader =

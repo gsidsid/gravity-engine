@@ -3,10 +3,10 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { CloudView } from '../sky/cloudscape'
-import { compile } from '../../gpu/shader.ts'
+import { compute } from '../../gpu/commands.ts'
 import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
 import { bodyLimit } from './motion'
-import { resolveCompute } from './passes'
+import { bodyOffset, temporalShader } from './temporal.wgsl.ts'
 
 type Frame = {
   lit: RenderTargetWrapper
@@ -33,13 +33,11 @@ type Frame = {
 }
 
 type Bindings = WeakMap<InternalTexture, { away: InternalTexture; group: GPUBindGroup }>
-const bodyOffset = 88
 
 /** Keep the camera, material labels and reprojection transforms identical to
  * the raster stage. Only the current source neighbourhood is shared. */
 export class Temporal {
   private readonly engine: WebGPUEngine
-  private readonly nearest: GPUSampler
   private readonly linear: GPUSampler
   private readonly layout: GPUBindGroupLayout
   private program?: GPUComputePipeline
@@ -51,14 +49,11 @@ export class Temporal {
     this.engine = engine
     this.slots = new DispatchSlots(engine, 'Light • reprojection', bodyOffset + bodyLimit * 16, 1)
     const device = engine._device
-    this.nearest = device.createSampler()
     this.linear = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
     const visibility = GPUShaderStage.COMPUTE
-    // A real depth32float view needs an explicit unfilterable binding even
-    // though a load through a GLSL sampler2D arrives as texture_2d<f32>.
+    // The depth32float attachment and R32F test inputs are load-only.
     this.layout = device.createBindGroupLayout({ entries: [
       { binding: 0, visibility, buffer: {} },
-      { binding: 1, visibility, sampler: { type: 'non-filtering' } },
       { binding: 2, visibility, sampler: { type: 'filtering' } },
       { binding: 3, visibility, texture: {} },
       { binding: 4, visibility, texture: { sampleType: 'unfilterable-float' } },
@@ -70,12 +65,11 @@ export class Temporal {
       { binding: 10, visibility, texture: {} },
     ] })
     const label = 'Light • temporal resolve'
-    this.prepared = compile(engine, resolveCompute(), 'compute')
-      .then(code => device.createComputePipelineAsync({
-        label, compute: { module: device.createShaderModule({ label, code }) },
-        layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
-      }))
-      .then(program => { this.program = program })
+    const module = device.createShaderModule({ label, code: temporalShader })
+    this.prepared = device.createComputePipelineAsync({
+      label, compute: { module, entryPoint: 'temporal' },
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout] }),
+    }).then(program => { this.program = program })
     void this.prepared.catch(error => { this.failure = new Error(label + ': ' + String(error)) })
   }
 
@@ -97,7 +91,6 @@ export class Temporal {
       label: 'Light • temporal inputs', layout: this.layout,
       entries: [
         { binding: 0, resource: { buffer: slot.uniforms } },
-        { binding: 1, resource: this.nearest },
         { binding: 2, resource: this.linear },
         ...maps.map((map, i) => ({ binding: 3 + i, resource: lightView(map) })),
       ],
@@ -133,12 +126,11 @@ export class Temporal {
     data[85] = f.clouds ? 1 : 0
     if (f.bodies) data.set(f.transforms, bodyOffset)
     engine._device.queue.writeBuffer(slot.uniforms, 0, data.buffer, 0, (bodyOffset + f.bodies * 16) * 4)
-    engine._endCurrentRenderPass()
-    const pass = engine._renderEncoder.beginComputePass({ label: 'Light • temporal resolve' })
-    pass.setPipeline(this.program!)
-    pass.setBindGroup(0, group)
-    for (let i = 0; i < times; ++i) pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 8))
-    pass.end()
+    compute(engine, { label: 'Light • temporal resolve' }, pass => {
+      pass.setPipeline(this.program!)
+      pass.setBindGroup(0, group)
+      for (let i = 0; i < times; ++i) pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 8))
+    })
   }
 
   dispose() { this.slots.dispose() }

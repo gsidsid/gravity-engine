@@ -14,17 +14,15 @@ function once(source, from, to) {
 // tap as the visible pixel. Only this fixture adds a second storage output.
 export function coverMaterial(code) {
   assert(!code.includes('auditSurface'), 'Already instrumented')
-  code = once(code, 'void resolvePixel(ivec2 id,out vec4 outColor){',
-    'void resolvePixel(ivec2 id,out vec4 outColor,out vec4 auditSurface){\n  auditSurface=vec4(0.);')
-  code = once(code, 'bool distant=sky;', `auditSurface.r=float(code&7);
-  auditSurface.a=sky?0.:(ship?-1.:1.)*min(depth,65000.);
-  bool distant=sky;`)
-  code = once(code, 'void main(){resolvePixel(ivec2(gl_FragCoord.xy),resolved);}',
-    'void main(){vec4 unused;resolvePixel(ivec2(gl_FragCoord.xy),resolved,unused);}')
-  const image = 'layout(set=0,binding=9,rgba16f) writeonly uniform image2D outputImage;'
-  code = once(code, image, image+'\nlayout(set=0,binding=11,rgba16f) writeonly uniform image2D surfaceImage;')
-  return once(code, 'resolvePixel(id,result);',
-    'vec4 audit;resolvePixel(id,result,audit);\n  imageStore(surfaceImage,id,audit);')
+  const image = '@group(0) @binding(9) var outputImage: texture_storage_2d<rgba16float, write>;'
+  code = once(code, image, image+`
+@group(0) @binding(11) var surfaceImage: texture_storage_2d<rgba16float, write>;
+var<private> auditSurface: vec4f;`)
+  // Private values start at zero, including a wholly invalid footprint.
+  code = once(code, 'var distant = sky;', `auditSurface = vec4f(f32(code & 7), 0., 0., signedDepth(sky, ship, depth));
+  var distant = sky;`)
+  return once(code, 'textureStore(outputImage, id, result);',
+    'textureStore(outputImage, id, result);\n  textureStore(surfaceImage, id, auditSurface);')
 }
 
 export function coverTemporal(code) {
@@ -33,11 +31,15 @@ export function coverTemporal(code) {
   return once(code, 'f.output.texture!, f.emission]', 'f.output.texture!, f.emission, f.auditSurface]')
 }
 
+export function coverImages(code) {
+  // The display bank releases its own attachments on resize and shutdown.
+  const reference = 'resolveReference: filters.compareResolve ?'
+  assert(!code.includes('Surface before clouds'), 'Already instrumented')
+  return once(code, reference, "audit: bank.single('Surface before clouds', size, true),\n    "+reference)
+}
+
 export function coverPipeline(code) {
   assert(!code.includes('auditSurface'), 'Already instrumented')
-  const reference = 'resolveReference: this.temporalCheck ?'
-  code = once(code, reference, "audit: single('Surface before clouds', { width, height }, true),\n      "+reference)
-  code = once(code, 't.resolveReference?.dispose()', 't.audit.dispose()\n    t.resolveReference?.dispose()')
   return once(code, 'this.temporal.run({', `this.auditSurface = { texture: t.audit.texture, frame: this.count }
       this.temporal.run({
         auditSurface: t.audit.texture,`)

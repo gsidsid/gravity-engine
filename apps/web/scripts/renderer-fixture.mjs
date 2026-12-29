@@ -2,7 +2,7 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
-import { coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
+import { coverImages, coverMaterial, coverPipeline, coverTemporal } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
@@ -67,7 +67,7 @@ const fixture = {
   name:'flight-evidence', enforce:'pre',
   transform(code,file){
     const name = file.replaceAll('\\','/').split('/src/sandbox/')[1]
-    if(sampling && (name==='light/temporal.ts' || name==='light/pathGrid.ts' || name==='light/passes.ts' || name==='light/pipeline.ts')){
+    if(sampling && ['light/temporal.ts', 'light/pathGrid.ts', 'light/temporal.wgsl.ts', 'light/pipeline.ts'].includes(name)){
       code=sampling(name,code)
       if(name!=='light/pipeline.ts'){seen.add(name);return code}
     }
@@ -199,9 +199,13 @@ const fixture = {
         if(!values.cover)return
         code=coverTemporal(code)
         break
-      case 'light/passes.ts':
+      case 'light/temporal.wgsl.ts':
         if(!values.cover)return
         code=coverMaterial(code)
+        break
+      case 'light/images.ts':
+        if(!values.cover)return
+        code=coverImages(code)
         break
       case 'light/pipeline.ts':
         if(values.cover)code=coverPipeline(code)
@@ -229,8 +233,18 @@ const fixture = {
     return code
   }
 }
-await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
-if(values.cover)for(const name of ['light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
+const built = await build({ root, logLevel:'error', plugins:[fixture],
+  build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
+if(values.cover || sampling){
+  if(values.cover)assert(seen.has('light/images.ts'))
+  for(const name of ['light/temporal.wgsl.ts','light/temporal.ts'])assert(seen.has(name),name)
+  // Seeing a source file is insufficient if its instrumented export was
+  // eliminated. Check only this invocation's chunks, never stale files.
+  const marker = values.cover ? 'textureStore(surfaceImage, id, auditSurface)' :
+    values.sample==='temporal' ? 'fn neighbourhood(' : 'fn spatial_'+values.sample+'('
+  assert([built].flat().some(bundle => bundle.output.some(chunk => chunk.code?.includes(marker))),
+    'Built fixture lacks the requested resolve kernel '+marker)
+}
 if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
-if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts','light/temporal.ts'])assert(seen.has(name),name)
+if(sampling)assert(seen.has('light/pathGrid.ts'))
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

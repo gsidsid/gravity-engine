@@ -135,6 +135,10 @@ async function checkProgram(phases) {
   put('lit', [Infinity,NaN,0,1])
   await check('invalid footprint', 24, 0, [0,0,0])
   put('lit', ink)
+  put('depthMap', i => i===88 ? [NaN,0,0,1] : [.99,0,0,1])
+  await check('one invalid depth cannot hide the other samples', 0, 10)
+  put('depthMap', [Infinity,0,0,1])
+  await check('invalid depths cannot seed history', 24, 0, [0,0,0])
   put('past', stale)
   surface(9)
   await check('cockpit over terrain', 24, -10)
@@ -171,5 +175,5 @@ async function checkProgram(phases) {
 }
 
 if (process.argv.includes('--gpu')) test('the production resolve rejects contaminated and disoccluded samples at every phase', async () => {
-  assert.deepEqual(await withGPU(checkProgram, phases), { runs: 480 })
+  assert.deepEqual(await withGPU(checkProgram, phases), { runs: 544 })
 })

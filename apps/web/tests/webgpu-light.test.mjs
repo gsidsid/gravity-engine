@@ -9,9 +9,11 @@ import { withGPU } from './gpu-fixture.mjs'
 if (process.argv.includes('--dist'))
   test('the production build contains compute lighting and strips comparison shaders', () => {
     const assets = join(process.argv[process.argv.indexOf('--dist') + 1], 'assets')
-    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'Surface recipes'])
+    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'fn temporal(@builtin(workgroup_id)', 'Surface recipes'])
     const controls = [
       'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
+      'vec4 there=lightAt(t,z);', 'vec3 pastAt(vec2 uv,vec4 prior)', 'void resolvePixel(',
+      'textureStore(surfaceImage, id, auditSurface)', 'fn spatial_fxaa(', 'fn spatial_ssaa(', 'fn spatial_linear(',
       'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
       'uniform float layer,size,seed,range;', 'atomicAdd(&errors[8]',
     ]
@@ -436,7 +438,7 @@ if (process.argv.includes('--gpu'))
           'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
         ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway', 'emission'])
         await Promise.all([control.effect.whenCompiledAsync(), program.prepared])
-        async function studyResolve(w, h, width, height, timing) {
+        async function studyResolve(w, h, width, height, timing, bodies = 1) {
           const texture = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
             type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
             creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
@@ -453,7 +455,7 @@ if (process.argv.includes('--gpu'))
             for (let y = 0; y < yN; y++) for (let x = 0; x < xN; x++) {
               const i = x + y * xN
               const group = Math.floor(x / xN * 7)
-              const kind = [9, 17, 249, 3, 1, 5, 0][group]
+              const kind = [9, 17 + 8 * Math.floor(y * bodies / yN), 249, 3, 1, 5, 0][group]
               const d = [4, 36, 16, 51, 977, 1800, 0][group] * (1 + .2 * y / yN)
               if (!old) {
                 plane[i] = kind ? (1 - near / d) / (1 - near / far) : 1
@@ -481,11 +483,11 @@ if (process.argv.includes('--gpu'))
           const projection = x => Matrix.FromArray([1/lens[0], 0, 0, 0, 0, 1/lens[1], 0, 0, x, 0, 0, -1, 0, 0, 0, 0])
           const clouds = { light: field([.1, .2, .3, .3]), away: field([.65, .12, .25, 1]), toScreen: projection(.001) }
           const transforms = new Float32Array(bodyLimit * 16)
-          transforms.set(projection(-.02).m)
+          for (let i = 0; i < bodies; i++) transforms.set(projection(-.02 + i * .0015).m, 16 * i)
           const emission = texture(w, h)
           const f = { lit, depth, meta, emission: emission.texture, previous, output, near, far, lens, jitter: [.2, -.3],
             observer: Matrix.Identity(), siteBefore: projection(0), shipBefore: projection(.005), cabin: 2,
-            transforms, bodies: 1, age: 0, moving: false, gale: 12, planet: new Vector4(0, -6371280, 0, 280) }
+            transforms, bodies, age: 0, moving: false, gale: 12, planet: new Vector4(0, -6371280, 0, 280) }
           function raster() {
             engine.bindFramebuffer(ref)
             quad.setViewport()
@@ -587,6 +589,9 @@ if (process.argv.includes('--gpu'))
         }
         await studyResolve(146, 84, 145, 83, false)
         await studyResolve(88, 54, 145, 83, false)
+        // Exact 3:2 ties across partial workgroups. Give every body a
+        // four-row stripe, including the final matrix in the uniform block.
+        await studyResolve(96, 4 * bodyLimit, 144, 6 * bodyLimit, false, bodyLimit)
         if (bench) {
           await studyResolve(1280, 720, 1280, 720, true)
           await studyResolve(1280, 720, 1920, 1080, true)
