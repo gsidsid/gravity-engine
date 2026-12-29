@@ -530,7 +530,7 @@ ${settlementShader}
 #define REFINING_CHART
 ${planetView}
 void main(){
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w),behind;
   float h=height*.001/planetKm;
   bool ground;
@@ -589,7 +589,7 @@ void main(){
     vec4 v=texelFetch(newLight,clamp(middle+ivec2(x,y),ivec2(0),size-1),0);
     low=min(low,v);high=max(high,v);
   }
-  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 way=turned*normalize(far.xyz/far.w)+went*light.a;
   vec4 was=before*vec4(way,0.);
   vec2 seat=was.xy/max(1e-6,was.w);
@@ -640,7 +640,7 @@ ${chartShift}
 ${sunlight}
 ${cloudsAloft}
 void main(){
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w);
   float b=dot(center,d),h=height*.001/planetKm,c=h*(2.+h),disc=b*b-c;
   float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.,at;

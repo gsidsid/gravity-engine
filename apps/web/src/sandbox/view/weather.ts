@@ -115,14 +115,13 @@ export const airFor = (scene: Scene) => fields.get(scene)
 
 export function valleyAir(scene:Scene, camera:Camera, region:Region, theme:Theme, sun:Vector3){
  const volume=scene.getMaterialByName('Horizon')?.getActiveTextures().find(t=>t.name==='Drifting vapour')
- if(scene.getEngine().version<2||!volume)return
+ if(!volume)return
  const floor=poolMap(scene,region,sun)
  const light=pipelineOf(scene)
  if(!light)shadeGround(scene)
  const deferred=!!light
  const drift=light?'weatherDrift':'drift'
- // The direct WebGL fallback has no depth-resolved aerosol pass.
- // Skip simulating and uploading a surface atlas it cannot consume.
+ // Simulate and upload the atlas only for the pass that consumes it.
  const caps=scene.getEngine().getCaps()
  const jets=theme!=='ocean' && caps.depthTextureExtension && caps.textureHalfFloatRender &&
    caps.textureHalfFloatLinearFiltering

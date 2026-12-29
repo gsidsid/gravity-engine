@@ -3,7 +3,7 @@ import {firstGlobe,firstWeather,firstWidth,weatherWidth,weatherSpan} from './fir
 import {chartChange} from './chartChange.ts'
 import firstPlan from './firstPlan.ts'
 import {Constants} from '@babylonjs/core/Engines/constants'
-import type {Engine} from '@babylonjs/core/Engines/engine'
+import {device} from '../../gpu/device.ts'
 import {RawTexture} from '@babylonjs/core/Materials/Textures/rawTexture'
 import {RawTexture2DArray} from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import type {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
@@ -46,7 +46,7 @@ type Held=Tile&{since:number}
 export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:BaseTexture,sky:BaseTexture)=>void){
  // A flight goes on without a finer map, so none of this may stop it.
  const report=(s:string)=>console.error(s)
- const engine=scene.getEngine() as Engine,gl=engine._gl as WebGL2RenderingContext
+ const engine=scene.getEngine()
  const {TEXTUREFORMAT_RGBA:rgba,TEXTUREFORMAT_R:red,TEXTURETYPE_HALF_FLOAT:half,TEXTURETYPE_UNSIGNED_BYTE:byte}=Constants
  const cities=settlements(scene)
  const wide=side*span
@@ -248,12 +248,14 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  function upload(level:number,cell:number,pixels:Uint8Array){
   const parts=tile,x=cell%span*side,y=Math.floor(cell/span)*side
   parts.fill(pixels)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4)
-  for(const [t,type,data] of [[colour,gl.UNSIGNED_BYTE,parts.colour],[relief,gl.HALF_FLOAT,parts.relief]] as const){
-   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,t.getInternalTexture(),true)
-   engine._unpackFlipY(false)
-   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,x,y,level%layers,side,side,1,gl.RGBA,type,data)
-   engine._bindTextureDirectly(gl.TEXTURE_2D_ARRAY,null)
+  // Keep the resident chart array. Only one square of one layer changes.
+  // queue.writeTexture snapshots the tile before the worker buffer is reused.
+  const queue=device(engine).queue
+  for(const [t,data] of [[colour,parts.colour],[relief,parts.relief]] as const){
+   const texture=t.getInternalTexture()?._hardwareTexture?.underlyingResource as GPUTexture|undefined
+   if(!texture)throw new Error('No GPU texture for '+t.name)
+   queue.writeTexture({texture,origin:{x,y,z:level%layers}},data,
+     {bytesPerRow:side*4*data.BYTES_PER_ELEMENT},{width:side,height:side,depthOrArrayLayers:1})
   }
  }
  const inside=({x,y}:Tile,[a,b]:readonly [number,number])=>x>=a&&x<a+span&&y>=b&&y<b+span

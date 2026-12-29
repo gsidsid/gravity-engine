@@ -1,8 +1,8 @@
 import { Camera } from '@babylonjs/core/Cameras/camera.js'
 import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
-import type { Effect } from '@babylonjs/core/Materials/effect'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
+import { gpu } from '../../gpu/device.ts'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum.js'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
@@ -14,7 +14,7 @@ import { selection, type Terrain } from './window.ts'
 // the separate contact patch. Swap only the active camera draw binding. The
 // geographic shader interprets position.w - 1 as a visual height correction,
 // faded out around the eye. A regular vec3 vertex has an implicit w of one.
-function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
+function prepare(mesh: Mesh, camera: Camera, engine: WebGPUEngine) {
   const scene = mesh.getScene()
   const sub = mesh.subMeshes?.[0],
     material = mesh.material,
@@ -76,8 +76,6 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
 
   const clip = Matrix.Identity(),
     planes = Frustum.GetPlanes(clip)
-  let vao: WebGLVertexArrayObject | undefined
-  let program: Effect | undefined
   let index: DataBuffer | undefined
   let vertex: Buffer | undefined
   let attributes: Record<string, VertexBuffer> = {}
@@ -91,7 +89,7 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
   // The lost context owns its old handles. Recreate lazily from CPU data.
   const reset = engine.onContextRestoredObservable.add(() => {
     restore()
-    vao = program = index = vertex = previous = undefined
+    index = vertex = previous = undefined
     attributes = {}
   })
   const binding = mesh.onBeforeDrawObservable.add(() => {
@@ -101,12 +99,7 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
       restore()
       return
     }
-    if (!vao || program !== effect) {
-      if (vao) engine.releaseVertexArrayObject(vao)
-      vao = engine.recordVertexArrayObject(attributes, index, effect)
-      program = effect
-    }
-    engine.bindVertexArrayObject(vao, index)
+    engine.bindBuffers(attributes, index, effect)
   })
   return {
     draw() {
@@ -142,8 +135,8 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
         }
       }
       if (range !== previous) {
-        if (!index) index = engine.createIndexBuffer(range, true)
-        else engine.updateDynamicIndexBuffer(index, range)
+        index ??= engine.createIndexBuffer(field.faces, true, 'Refined terrain view indices')
+        engine.updateDynamicIndexBuffer(index, range)
         previous = range
       }
       sub.indexCount = range.length
@@ -155,7 +148,6 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
       job.terminate()
       binding.remove()
       reset.remove()
-      if (vao) engine.releaseVertexArrayObject(vao)
       vertex?.dispose()
       if (index) engine._releaseBuffer(index)
     },
@@ -163,14 +155,8 @@ function prepare(mesh: Mesh, camera: Camera, engine: ThinEngine) {
 }
 
 export function installRidges(scene: Scene, camera: Camera) {
-  const engine = scene.getEngine()
-  if (
-    !(engine instanceof ThinEngine) ||
-    engine.version !== 2 ||
-    !engine.getCaps().vertexArrayObject ||
-    typeof Worker === 'undefined'
-  )
-    return { dispose() {} }
+  if (typeof Worker === 'undefined') return { dispose() {} }
+  const engine = gpu(scene.getEngine())
   const batches = new Map<Mesh, NonNullable<ReturnType<typeof prepare>>>()
   const add = (mesh: unknown) => {
     if (

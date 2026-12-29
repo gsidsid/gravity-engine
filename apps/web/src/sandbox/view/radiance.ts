@@ -15,7 +15,6 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 // turn every frame while the world-space cube remains useful between updates.
 export function createRadiance(scene:Scene,station:TransformNode){
  const engine=scene.getEngine()
- if(engine.version<2)return
  const size=engine.getRenderWidth()>1100?128:64
  const sky=scene.getMeshByName('sky')!
  // Both horizon materials normalise a direction and pin their depth
@@ -34,7 +33,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  scene.metadata.gravityRadianceOrigin=seen
  const glimpse=new Vector4(),none=new Vector4()
  // A single reflected target and the main four-output pass need separate
- // Metal pipelines, even when the WebGL program already linked. Keep the
+ // render pipelines, even when the shader module is shared. Keep the
  // first use of each terrain layout on a different launch fence.
  let prepared=new WeakSet<ShaderMaterial>()
  let staging=false

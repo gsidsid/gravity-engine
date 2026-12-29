@@ -1,5 +1,5 @@
 import {Constants} from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
+import {gpu} from '../../gpu/device.ts'
 import {EffectRenderer,EffectWrapper} from '@babylonjs/core/Materials/effectRenderer'
 import {BaseTexture} from '@babylonjs/core/Materials/Textures/baseTexture'
 import type {RenderTargetWrapper} from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -24,7 +24,7 @@ float sat(float x){return clamp(x,0.,1.);}
 #define REFINING_CHART
 ${heightView}
 void main(){
-  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(far.xyz/far.w);
   float b=dot(center,d),c=dot(center,center)-1.;
   // From the middle of a block to the far edge of its corner pixels.
@@ -50,7 +50,7 @@ void main(){
 }`
 
 export function createWay(scene:Scene,samplers:string[]){
- const engine=scene.getEngine(),quad=new EffectRenderer(engine)
+ const engine=gpu(scene.getEngine()),quad=new EffectRenderer(engine)
  const wrapper=new EffectWrapper({engine,name:'way to the land',fragmentShader:wayShader,useShaderStore:false,
   uniformNames:['fromScreen','center','planetKm','pixel','globeAxes','faceAxes','charts','chartMix'],samplerNames:[...samplers,'priorRelief']})
  let target:RenderTargetWrapper|undefined
@@ -72,13 +72,17 @@ export function createWay(scene:Scene,samplers:string[]){
    toScreen.multiplyToRef(camera.getProjectionMatrix(),toScreen)
    toScreen.invertToRef(fromScreen)
    const before=engine._currentRenderTarget
+   const layout=engine._mrtAttachments
    engine.bindFramebuffer(target)
    quad.saveStates();quad.setViewport();quad.applyEffectWrapper(wrapper)
    set(wrapper.effect)
    wrapper.effect.setMatrix('fromScreen',fromScreen)
    wrapper.effect.setFloat('pixel',2*Math.tan(camera.fov/2)/engine.getRenderHeight(true))
    quad.draw();quad.restoreStates()
-   if(before)engine.bindFramebuffer(before)
+   if(before){
+    engine.bindFramebuffer(before)
+    if(before.isMulti)engine.bindAttachments(layout)
+   }
    else engine.restoreDefaultFramebuffer()
    engine.setViewport(camera.viewport)
    scene.resetCachedMaterial()

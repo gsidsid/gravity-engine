@@ -50,7 +50,7 @@ varying vec3 sight;
 void main(){
   sight=position;
   gl_Position=worldViewProjection*vec4(position,1.);
-  gl_Position.z=.999999*gl_Position.w;
+  gl_Position.z=gl_Position.w;
 }`
 const skyFragment=`
 precision highp float;

@@ -1,7 +1,5 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import '@babylonjs/core/Engines/Extensions/engine.renderTarget'
-import type { Engine } from '@babylonjs/core/Engines/engine'
-import '@babylonjs/core/Engines/Extensions/engine.multiRender'
+import { gpu } from '../../gpu/device.ts'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -63,7 +61,7 @@ void main(){
 export type Cloudscape = { base: BaseTexture; fine: BaseTexture; map: BaseTexture; ready: boolean }
 
 export function createCloudscape(scene: Scene): Cloudscape {
-  const engine = scene.getEngine()
+  const engine = gpu(scene.getEngine())
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
@@ -97,6 +95,8 @@ export function createCloudscape(scene: Scene): Cloudscape {
   })
   const made: Cloudscape = { base, fine, map, ready: false }
   wrapper.effect.executeWhenCompiled(() => {
+    const bound = engine._currentRenderTarget, layout = engine._mrtAttachments
+    quad.saveStates()
     targets.forEach(([t, depth], kind) => {
       for (let i = 0; i < Math.max(1, depth); i++) {
         engine.bindFramebuffer(t, 0, undefined, undefined, true, 0, i)
@@ -110,6 +110,10 @@ export function createCloudscape(scene: Scene): Cloudscape {
       engine.unBindFramebuffer(t)
     })
     quad.restoreStates()
+    if (bound) {
+      engine.bindFramebuffer(bound)
+      if (bound.isMulti) engine.bindAttachments(layout)
+    } else engine.restoreDefaultFramebuffer()
     quad.dispose()
     wrapper.dispose()
     scene.resetCachedMaterial()
@@ -867,7 +871,7 @@ void reconstruct(){
   light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
   beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
   if(known<.5)return;
-  vec4 far=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
   // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
   // with it, or the rim would break off in blocks.
   float body=1.-light.a-veiled*beside.g,closer=0.;
@@ -956,7 +960,7 @@ void main(){
   // the lens may span exposures. A camera cut still clears immediately.
   float path=length(went);
   if(known<1.||path<=.025||path>=.33||beside.g>.001||beside.b>.06*body)return;
-  vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
+  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
   if(prior.w<=0.)return;
@@ -993,7 +997,8 @@ export function createCloudPicture(
   { name = 'cloud picture', keep = keepShader, block = cloudBlock } = {},
 ) {
   const turns = cloudTurns(block)
-  const engine = scene.getEngine()
+  const engine = gpu(scene.getEngine())
+  const attachments = engine.buildTextureLayout([true, true])
   const quad = new EffectRenderer(engine)
   const wrapper = new EffectWrapper({
     engine,
@@ -1084,10 +1089,10 @@ export function createCloudPicture(
       aside.invertToRef(fromScreen)
       const [last, next] = drawn++ & 1 ? whole : [whole[1], whole[0]]
       const bound = engine._currentRenderTarget
-      const gl = (engine as Engine)._gl as WebGL2RenderingContext
+      const layout = engine._mrtAttachments
       const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
         engine.bindFramebuffer(to)
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1])
+        engine.bindAttachments(attachments)
         quad.setViewport()
         quad.applyEffectWrapper(by)
         return by.effect
@@ -1122,7 +1127,10 @@ export function createCloudPicture(
       texture._texture = next.textures![0]
       away._texture = next.textures![1]
       seen = { camera, frame, place: { axes: place.axes?.map((a) => [...a]), lens: [...place.lens], clear: place.clear } }
-      if (bound) engine.bindFramebuffer(bound)
+      if (bound) {
+        engine.bindFramebuffer(bound)
+        if (bound.isMulti) engine.bindAttachments(layout)
+      }
       else engine.restoreDefaultFramebuffer()
       engine.setViewport(camera.viewport)
       scene.resetCachedMaterial()

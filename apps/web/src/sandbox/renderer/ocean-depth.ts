@@ -1,4 +1,5 @@
-import { ThinEngine } from '@babylonjs/core/Engines/thinEngine.js'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
+import { gpu } from '../../gpu/device.ts'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Vector2 } from '@babylonjs/core/Maths/math.vector'
@@ -39,13 +40,13 @@ export function seaDepth(
   offset: Vector2,
   drawn: () => boolean,
 ) {
-  const scene = mesh.getScene(), engine = scene.getEngine()
-  if (!(engine instanceof ThinEngine) || engine.version !== 2) return
+  const scene = mesh.getScene(), engine = gpu(scene.getEngine())
   const geometry = mesh.geometry, part = mesh.subMeshes[0], count = mesh.getTotalIndices()
   if (!geometry || !part || !count) return
   const view = Matrix.Identity()
   let surface: Elevations | undefined, level = 0
   let failed = false
+  const lost = engine.onContextLostObservable.add(() => { failed = true })
   const restored = engine.onContextRestoredObservable.add(() => { failed = false })
   // Follow the camera-only index cuts. Neither reflection cubes nor shadow
   // cameras can reach the active lighting target.
@@ -54,7 +55,7 @@ export function seaDepth(
     if (!surface || failed || !drawn() || light.opaquePixels < 960 * 540 || info.renderingManager !== scene.renderingManager ||
         !camera || camera !== info.camera || camera.mode !== 0 || camera.cameraRigMode || scene.activeCameras?.length ||
         camera.renderPassId !== engine.currentRenderPassId || scene.forceWireframe || scene.forcePointsCloud ||
-        scene.metadata?.portCapture || engine.useReverseDepthBuffer || engine._gl.isContextLost() ||
+        scene.metadata?.portCapture || engine.useReverseDepthBuffer ||
         scene.clipPlane || scene.clipPlane2 || scene.clipPlane3 || scene.clipPlane4 || scene.clipPlane5 || scene.clipPlane6 ||
         water.clipPlane || water.clipPlane2 || water.clipPlane3 || water.clipPlane4 || water.clipPlane5 || water.clipPlane6 ||
         !(mesh.layerMask & camera.layerMask) || mesh.occlusionType || mesh.ignoreCameraMaxZ || mesh.isUnIndexed ||
@@ -86,9 +87,9 @@ export function seaDepth(
       if (live && terrain >= count) break
     }
     if (!live || terrain < count || part.getMaterial() !== water || !part.effect?.isReady() ||
-        !part.effect.getUniform('interiorDepth') || !water.isReadyForSubMesh(mesh, part, false) ||
+        !part.effect.getUniformNames().includes('interiorDepth') || !water.isReadyForSubMesh(mesh, part, false) ||
         !engine.getColorWrite() || !engine.getDepthBuffer() || !engine.getDepthWrite() ||
-        engine.getDepthFunction() !== engine._gl.LEQUAL || engine.getZOffset() || engine.getZOffsetUnits()) return
+        engine.getDepthFunction() !== Constants.LEQUAL || engine.getZOffset() || engine.getZOffsetUnits()) return
     // Use the same onBeforeDraw ring selection as the full sheet. It may
     // shorten indexCount. Restore it immediately, even on interruption.
     scene.resetCachedMaterial()
@@ -120,6 +121,7 @@ export function seaDepth(
     },
     dispose() {
       before.remove()
+      lost.remove()
       restored.remove()
     },
   }

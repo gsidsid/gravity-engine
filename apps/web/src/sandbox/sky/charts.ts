@@ -1,7 +1,7 @@
 import { grain, side, stepOf, type Tile } from '../aloft/tiles.ts'
 
 /** Destination for an orbital chart or tile. The worker supplies three words
- * per sample. WebGL consumes one word of colour and two words of half floats
+ * per sample. The GPU consumes one word of colour and two words of half floats
  * separately. Split each strip directly into place as it arrives. */
 export function chartBuffer(samples: number) {
   const rgba = new Uint32Array(samples)

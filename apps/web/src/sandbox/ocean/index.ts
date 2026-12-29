@@ -299,8 +299,7 @@ function shores(scene: Scene, water: ShaderMaterial, sea: Sea, found: (lakes: La
 function reflection(scene: Scene, root: TransformNode, mesh: Mesh, water: ShaderMaterial) {
   const mirror = new MirrorTexture(
     'Hull mirror',
-    // WebGL 1 only generates mipmaps for power-of-two textures.
-    scene.getEngine().version > 1 ? 384 : 256,
+    384,
     scene,
     true,
     Constants.TEXTURETYPE_UNSIGNED_BYTE,
