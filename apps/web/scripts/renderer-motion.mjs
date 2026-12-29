@@ -70,7 +70,8 @@ assert(!plates.length||(!realtime&&pixels&&plates.length<=32&&plates.every(i=>Nu
 // replacement. Never use the held poses or synchronous PNGs for timing.
 const handoffs=!!o.handoffs
 const align=!!o['align-phase']
-assert(!align||(!timeGPU&&!realtime&&pixels&&!bank&&!handoffs&&!warm),'Use --align-phase only for fixed visual routes')
+assert(!align||(!timeGPU&&!realtime&&pixels&&!handoffs&&!warm),'Use --align-phase only for fixed visual routes')
+assert(!align||!bank||plates.length,'Select --plates with --bank --align-phase to probe the regular visual route')
 assert(!handoffs||(!realtime&&depth&&!buffered),'Use --handoffs only with fixed picture runs and depth')
 // Entries are [last waypoint on old ground, east, south] from a prior
 // recording. Drawing the old ground while waiting for workers is diagnostic
@@ -228,8 +229,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     if(align){
       window.__flightAnimation=p.seconds
       window.__flightPhase=33+at
-    }
-    if(bank){
+    }else if(bank){
       window.__flightPhase=34+at
       window.__flightAnimation=22+p.seconds
     }
@@ -296,15 +296,18 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     if(pixels&&!realtime&&f.sample.setup.mission!=='rings')r.planet=f.lens.center.asArray()
     if(align)Object.assign(r,{jitter:[...lumen.jitter],phase:lumen.count%32,film:lumen.filmSubmissions,animation:f.animated})
     frameTimer?.end(r)
-    if(bank&&at>=0){
+    // In an aligned replay, leave the normal wind clock and sample phase
+    // intact and inspect only the specified plates. A missing draw at any
+    // selected instant still fails the phase check.
+    if(bank&&at>=0&&(!align||plates.includes(at))){
       // Queue the cloud copy before submission. The camera can move again
       // while the GPU completes this frame, so snapshot the phase and light.
       const waypoint=at
       r.bank={sun:f.lumen.frame.sunward.asArray(),windClock:f.animated,jitter:[...f.lumen.jitter]}
       const air=f.planetScene?.weather
       if(air)r.bank.air=[air.base_m,air.top_m,air.cloud,air.clouds?.middle?.base_m,air.clouds?.middle?.top_m,air.clouds?.middle?.cover]
-      encodes.push(opacity(f).then(sample=>{
-        if(sample.phase!==34+waypoint)throw Error('Wrong bank phase at '+waypoint)
+      encodes.push(opacity(f,align).then(sample=>{
+        if(sample.phase!==(align?33:34)+waypoint)throw Error('Wrong bank phase at '+waypoint)
         Object.assign(r.bank,sample)
       }).catch(e=>String(e)))
     }

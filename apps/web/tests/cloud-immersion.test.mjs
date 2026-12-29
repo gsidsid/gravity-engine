@@ -3,15 +3,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cloudSample } from '../scripts/flight-cloud.mjs'
 
-async function read(channel, failure) {
+async function read(channel, failure, fronts) {
   const texture={width:2,height:2,format:'rgba16float',usage:failure==='usage'?0:1}
   const part={width:2,height:2,textures:[{_hardwareTexture:{underlyingResource:texture}}]}
+  const distances={...texture}
+  if(fronts)part.textures.push({_hardwareTexture:{underlyingResource:distances}})
   const trace={part,phase:94,known:1,went:[1,2,3]}
   // As in the recorder, inject just the serialized function. Use NaN
   // padding to catch any read across the 256-byte row boundary.
   const sample=Function('window','GPUTextureUsage','GPUBufferUsage','GPUMapMode',
     'return ('+cloudSample.toString()+')')({__localCloud:trace},{COPY_SRC:1},{COPY_DST:8,MAP_READ:1},{READ:1})
-  const raw=new Float16Array(256).fill(NaN)
+  const raw=new Float16Array(fronts?512:256).fill(NaN)
   let end,closed=false,submitted=false,mapped=false,destroyed=0
   const buffer={
     async mapAsync(mode){
@@ -32,19 +34,20 @@ async function read(channel, failure) {
     _endCurrentRenderPass(){closed=true},
     _renderEncoder:{copyTextureToBuffer(source,target,size){
       assert.ok(closed)
-      assert.equal(source.texture,texture)
+      assert.equal(source.texture,target.offset===0?texture:distances)
       assert.equal(target.buffer,buffer)
       assert.equal(target.bytesPerRow,256)
       assert.deepEqual(size,[2,2])
       if(failure==='copy')throw Error('Failed to copy cloud transmission')
       for(let i=0;i<4;i++){
         const [c,a]=channel[i]??[0,0]
-        raw.set([c,c,c,a],Math.floor(i/2)*128+(i%2)*4)
+        const values=target.offset?[0,fronts[i][0],fronts[i][1],0]:[c,c,c,a]
+        raw.set(values,target.offset/2+Math.floor(i/2)*128+(i%2)*4)
       }
     }},
     onEndFrameObservable:{addOnce(done){end=done}},
   }
-  const pending=sample({scene:{getEngine:()=>engine}})
+  const pending=sample({scene:{getEngine:()=>engine}},!!fronts)
   trace.phase++
   trace.went.fill(0)
   if(end){submitted=true;end()}
@@ -75,6 +78,14 @@ test('failed copies, maps and invalid pixels reject the sample and release the b
   await assert.rejects(read([],'map'),/Failed to read/)
   await assert.rejects(read([[Infinity,1]]),/Non-finite cloud light/)
   await assert.rejects(read([[.5,NaN]]),/Non-finite cloud transmission/)
+})
+
+test('cloud-front counts use true distance and exclude the ice in a ray',async()=>{
+  const data=[[.5,0],[.25,.5],[.25,.5],[0,.25]]
+  const frames=await read(data,null,[[0,.05],[0,1],[0,3],[.75,0]])
+  assert.deepEqual(frames.front,{visible:3,within60m:1,withinStep:2,withinTwoSteps:3})
+  assert.equal(frames.signature,(await read(data)).signature)
+  await assert.rejects(read(data,null,[[0,NaN],[0,1],[0,3],[0,0]]),/Non-finite cloud front/)
 })
 
 // node tests/cloud-immersion.test.mjs --gpu
