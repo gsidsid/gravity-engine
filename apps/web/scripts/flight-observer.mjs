@@ -12,9 +12,14 @@ export function observeFlightGPU(berth = false) {
   // named uniform blocks. Respect explicit padding from the shader compiler.
   function uniformBlocks(source) {
     source = source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')
-    const structs = new Map(), layouts = new Map()
+    const structs = new Map(), aliases = new Map(), layouts = new Map()
+    // Tint emits named array types (e.g. warning : Arr) for the packed
+    // warning lamps and air-jet streams. Follow aliases before aligning them.
+    for (const [, name, target] of source.matchAll(/\balias\s+(\w+)\s*=\s*([^;]+);/g))
+      aliases.set(name, target.replace(/\s/g, ''))
     for (const [, name, body] of source.matchAll(/\bstruct\s+(\w+)\s*\{([^}]*)\}/g)) structs.set(name, body)
     function layout(type) {
+      if (aliases.has(type)) return layout(aliases.get(type))
       const scalar = /^(?:f32|u32|i32)$/.test(type)
       if (scalar) return { align: 1, size: 1 }
       const vector = /^vec([234])(?:[fui]|<[fui]32>)$/.exec(type)

@@ -13,7 +13,7 @@ if (process.argv.includes('--gpu'))
         const createModule = GPUDevice.prototype.createShaderModule
         GPUDevice.prototype.createShaderModule = function (input) {
           if (input.code.includes('room')) window.berthProbe.layout = input.code
-            .split('\n').filter(line => /struct |uniform|@binding|\w+\s*:/.test(line)).slice(0, 35)
+            .split('\n').filter(line => /alias |struct |uniform|@binding|\w+\s*:/.test(line)).slice(0, 35)
           return createModule.call(this, input)
         }
         window.berthPoses = value => window.berthProbe.poses.push(value[12])
