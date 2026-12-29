@@ -79,6 +79,12 @@ function bench(b:Stall){
     return
   }
   box(cream,2.313,2.686,-.098,1.724,.041,.113)
+  // Shallow brass hood in the return of the left hand cabinet. The
+  // gauge board is recessed relative to the glazing samples below.
+  box(iron,.493,2.671,-.272,1.478,.079,.406,.014)
+  box(cream,.487,2.636,-.207,1.298,.029,.114)
+  box(gold,.498,2.629,-.076,1.429,.063,.031)
+  b.g.lamp(at(.492,2.584,-.197),cream[0],1.327,-1)
   for(const j of pair){
     const u=2.341+j*.88
     box(gold,u,1.784,-.429,.032,1.873,.051)
@@ -136,7 +142,7 @@ function hingeLamp(b:Stall){
   rod(nickel,[-2.865,2.227,-.186],[-2.865,2.227,-.033],.068,14)
   rod(gold,[-2.865,2.227,-.049],[-2.865,2.227,-.021],.034,8)
   formedTube(t,char,[at(-2.644,1.066,-.102),at(-2.795,2.188,-.125),at(-1.641,2.46,.054)],.012,.073,7)
-  b.g.lamp(at(-1.602,2.127,.048),cream[0],.821,-1)
+  b.g.lamp(at(-1.602,2.127,.048),cream[0],1.347,-1)
 }
 
 export function thrower(b:Stall){

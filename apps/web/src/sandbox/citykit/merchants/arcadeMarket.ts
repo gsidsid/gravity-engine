@@ -6,6 +6,7 @@ import { fascia } from './arcadeFascia'
 import { planting } from './arcadeGoods'
 import { landed } from './arcadeCatch'
 import { pressing } from './arcadePress'
+import { taskLighting } from './arcadeBounce'
 import { thrower } from './arcadeKiln'
 import { chartHouse, porters } from './arcadeTravel'
 
@@ -54,7 +55,9 @@ export function arcadeCounter(b:Block,s:number,z:number){
   const shop=stall(b,s*36.39,z+3.556,leases[k])
   fascia(shop,k)
   const build=[planting,pressing,chartHouse,porters,landed,thrower][k]
+  const first=shop.t.pos.length/3
   build(shop)
+  taskLighting(shop,k,first)
   // A sheltered handover point faces the street. Each building already
   // carries a fixture at the entrance; this fitting serves only the work.
   if(b.detail){

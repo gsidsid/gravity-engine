@@ -1,4 +1,4 @@
-name: Capital kerbmatinee study
+name: Capital kerbtasklights study
 on:
   workflow_dispatch:
 permissions:
@@ -50,22 +50,21 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Rooms
+      - name: Survey
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/publicHalls.mjs 2>&1|tee survey.txt
+      - name: Bazaar
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          TRADES=audio THEMES=$name node tools/capital/dispatch/tradeform.mjs 2>&1 |tee fits.txt
-      - name: Frame
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/matinee.mjs 2>&1 |tee plate.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/arcadeSight.mjs hall-live.json hall-alternate.json 2>&1 | tee proof.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbmatinee-${{ matrix.mission }}
+          name: kerbtasklights-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
