@@ -38,21 +38,30 @@ function die(b:Car,f:number){
   // z is the fraction of the overhang left at each plan station.
   // Hold the first three stations level across the load aperture.
   const road=f>0
+  // The nose has a wider die above the air duct. Give the lamps a
+  // continuous load seat, with a shorter return into the wheelhouse.
+  // Reserve the narrow centre land for the charge door and emblem.
   const plan=[
-    [0,1],[.274,1],[.592,.995],[.749,.976],[.841,.934],
-    [.896,.879],[.944,.783],[.974,.676],[.993,.54],[1,.392],
-    [.999,.273],[.987,.157],[.959,.069],[.899,0],
+    [0,1,1],[.274,1,1],[.592,.995,1],[.749,.976,.999],[.841,.934,.997],
+    [.896,.879,.991],[.944,.783,.977],[.974,.676,.928],[.993,.54,.806],[1,.392,.626],
+    [.999,.273,.418],[.987,.157,.233],[.959,.069,.097],[.899,0,0],
   ].filter((_,i)=>fine||!(mid?[5,8,11]:[3,5,7,8,10,11,12]).includes(i))
   const all=road?front:tail
   const stations=mid?all:all.filter((_,i)=>[0,2,5,7,10,13,15,17,19,all.length-1].includes(i))
-  const sections=(s:number,[u,t]:number[])=>stations.map(([y,w,h,c]):V=>{
+  const sections=(s:number,[u,t,shoulder]:number[])=>stations.map(([y,w,h,c]):V=>{
     const collapse=Math.min(1,Math.max(0,(u-.676)*3))
     const foot=road?1.982:1.996
     // Both production badges sit directly on the stamped steel, with
     // the last stations returning to the glass pocket and bonnet.
     const land=u<=.274&&(road?y>=.636&&y<=.746:y>=.706&&y<=.82)
     const tray=!road&&u<=.274&&y>=.455&&y<=.503
-    return [s*w*u,y+c*collapse,f*(land?2.412:tray?2.387:foot+(h-foot)*t)]
+    let z=foot+(h-foot)*t
+    if(road&&u>.274){
+      const rise=Math.min(1,Math.max(0,(y-.34)/.13))*Math.min(1,(.852-y)/.112)
+      const fold=y<=.484?.009:y<=.505?.017:y<=.547?.013:y<=.636?.017:.016
+      z+=rise*((shoulder-t)*(h-foot)+fold*shoulder)
+    }
+    return [s*w*u,y+c*collapse,f*(land?2.412:tray?2.387:z)]
   })
   const arc=(s:number,p:number[])=>{
     const row=sections(s,p)
@@ -223,13 +232,12 @@ function shutter(b:Car){
     press(b,cast,uprights,-s)
     if(!mid)continue
     t.beam(flint,p(.616,.349,2.345),p(.717,.365,2.289),.024,.042,.004)
-    t.beam(coal,p(.733,.516,2.337),p(.823,.514,2.228),.039,.044,.006)
     if(fine){
       for(let i=0;i<8;i++){
         const x=.017+i*.049
         t.beam(iron,p(x,.311,2.332),p(x,.416,2.353),.008,.011)
       }
-      t.pipe(steel,p(.659,.463,2.36),p(.659,.463,2.392),.009,8)
+      t.pipe(steel,p(.659,.463,2.394),p(.659,.463,2.409),.009,8)
     }
   }
 }

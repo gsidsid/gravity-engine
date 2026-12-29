@@ -193,52 +193,62 @@ function hatch(b:Car,s:number,q:number){
   const {fine,mid,t}=b
   const {at,f,cell:guide,optic}=chamber(b,s,q)
   const cell=(rim:Rim,turn=false)=>guide(rim,turn,0,turn?cast:orbit)
-  const gauge:Rim=
-    [[.304,.576],[.329,.512],[.384,.484],[.682,.489],[.756,.517],
-      [.801,.566],[.818,.645],[.805,.706],[.373,.698],[.323,.674]]
-  const land=(scale:number,z:number,tuck:number,brow=1)=>gauge.map(([x,y])=>{
-    const corner=Math.max(0,x-.541)
-    return at(.552+(x-.552)*scale,.604+(y-.604)*scale*brow,z-corner*corner*tuck)
+  // A drawn pocket in the same fender as the charge door. The low
+  // edge follows the three barrel mounts. The top edge picks up the
+  // shoulder that turns into the front wing, outside the amber lens.
+  const gauge:Rim=[
+    [.305,.587],[.313,.552],[.339,.522],[.382,.505],[.468,.499],
+    [.618,.502],[.691,.512],[.752,.533],[.785,.56],[.797,.591],
+    [.797,.662],[.789,.693],[.77,.706],[.731,.709],[.401,.695],
+    [.351,.688],[.321,.671],[.308,.644],
+  ]
+  const drawing=gauge.filter((_,i)=>fine||!(mid?[1,4,6,8,11,13,15]:[1,3,5,6,8,10,13,14,17]).includes(i))
+  const pocket=drawing.map(([x,y])=>{
+    const turn=Math.max(0,(x-.697)*10)**2
+    const p=(scale:number,z:number,tuck:number)=>at(.552+(x-.552)*scale,
+      .604+(y-.604)*scale,z-turn*tuck)
+    return [p(1.135,2.373,.048),p(1.103,2.411,.015),p(1.049,2.421,.006),
+      p(1.013,2.428,.003),p(.983,2.43,.001),p(.964,2.429,0),p(.922,2.417,0)]
   })
-  const ring=(a:V[],c:V[],m:typeof iron,normal:number)=>{
-    for(let j=0;j<a.length;j++){
-      const k=(j+1)%a.length
-      const n:V=[q*(a[k][1]-a[j][1]),q*(a[j][0]-a[k][0]),0]
-      sheet(b,m,a[j],a[k],c[k],c[j],normal?mul(n,normal):f[0])
-    }
-  }
-  // Recess the outside corners into the stamped wing. The socket wall
-  // and rolled hem can be seen in oblique views but conceal the tray.
-  const back=land(1.14,2.36,2.45,1.13)
-  const rim=land(1.008,2.439,.167)
-  const pan=land(.894,2.416,0)
-  if(mid){
-    const mould=land(1.078,2.414,1.157,1.072)
-    const seat=land(.978,2.441,.042),edge=land(.95,2.439,.013)
-    ring(back,mould,b.ink,1)
-    ring(mould,rim,b.ink,1)
-    ring(rim,seat,cast,1)
-    ring(seat,edge,silver,0)
-    ring(edge,pan,seal,-1)
+  const closed=pocket.concat([pocket[0]])
+  if(fine){
+    press(b,b.ink,closed,q,0,3)
+    press(b,coal,closed,q,3,4)
+    press(b,flint,closed,q,4,5)
+    press(b,seal,closed,q,5,6)
+  }else if(mid){
+    const edge=closed.map(r=>[r[0],r[2],r[3],r[5],r[6]])
+    press(b,b.ink,edge,q,0,2)
+    press(b,cast,edge,q,2,3)
+    press(b,seal,edge,q,3,4)
   }else{
-    ring(back,rim,b.ink,1)
-    ring(rim,pan,seal,-1)
+    const edge=closed.map(r=>[r[0],r[3],r[6]])
+    press(b,b.ink,edge,q,0,1)
+    press(b,seal,edge,q,1,2)
   }
-  // The pan is pressed flat to take the replaceable optic barrels.
-  t.face(pan,orbit,f[0])
-  cell([[.507,.576],[.69,.583],[.682,.613],[.519,.607]])
-  cell([[.705,.554],[.751,.565],[.762,.634],[.71,.621]],true)
-  cell([[.36,.648],[.763,.666],[.779,.686],[.381,.667]])
+  t.face(pocket.map(r=>r[6]),orbit,f[0])
+  cell([[.504,.579],[.687,.58],[.677,.609],[.521,.607]])
+  cell([[.703,.56],[.733,.563],[.755,.581],[.761,.634],[.717,.623]],true)
+  cell([[.356,.649],[.734,.662],[.759,.684],[.395,.671]])
   optic(.423,.574,.054)
-  if(mid){
-    optic(.616,.54,.026)
-    optic(.547,.54,.026)
-    t.beam(steel,at(.349,.629,2.41),at(.745,.648,2.424),.01,.027)
-    t.beam(iron,at(.489,.519,2.412),at(.498,.643,2.411),.011,.039)
-    if(fine)for(let j=0;j<4;j++){
-      const x=.513+j*.042
-      t.beam(flint,at(x,.613,2.409),at(x+.011,.629,2.43),.007,.01)
-    }
+  if(!mid)return
+  optic(.616,.543,.025)
+  optic(.547,.543,.025)
+  // Separate collector below the eyebrow. Its four flutes return to
+  // the socket and leave the view into the two smaller projectors open.
+  const shelf=[[.344,.625],[.382,.631],[.656,.641],[.738,.646],[.764,.645]]
+    .map(([x,y])=>[at(x,y-.007,2.411),at(x,y-.006,2.434),
+      at(x,y-.002,2.437),at(x,y,2.436),at(x,y+.002,2.409)])
+  press(b,orbit,shelf,q,0,1)
+  press(b,flint,shelf,q,1,2)
+  press(b,steel,shelf,q,2,3)
+  press(b,seal,shelf,q,3,4)
+  t.face(shelf[0],orbit,[-q,0,0])
+  t.face(shelf[shelf.length-1],orbit,[q,0,0])
+  t.beam(iron,at(.487,.521,2.411),at(.498,.633,2.418),.009,.029)
+  if(fine)for(let j=0;j<4;j++){
+    const x=.51+j*.046
+    t.beam(flint,at(x,.611,2.412),at(x+.013,.633+j*.002,2.431),.006,.011)
   }
 }
 
