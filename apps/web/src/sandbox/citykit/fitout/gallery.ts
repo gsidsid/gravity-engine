@@ -1,3 +1,4 @@
+import { ballastSill } from './ballastSills.ts'
 import type { Drawing,inscription as mark } from '../../urban/estates/front'
 import { metal } from '../../port/metalwork'
 import { campaign, articles } from './maker'
@@ -51,6 +52,7 @@ export function galleryFit(
   const pitch=width/bays
   if(near)detail(b,side,start,pitch,bays)
   if(!works||pitch<2.995||width<5.9)return
+  if(!cold)ballastSill(b,side,start,pitch,bays,near)
   const slot=Math.floor(bays/2)
   const x=side*(start+(slot+.5)*pitch)
   const a=Math.min(3.457,pitch-.428)
