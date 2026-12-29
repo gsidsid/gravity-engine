@@ -1,11 +1,10 @@
-import { type Car, alloy, steel, seal, iron } from '../../../urban/fleet/schedule'
+import { type Car, seal, iron } from '../../../urban/fleet/schedule'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { brake, diode } from '../../../motorpool/shop'
-import { end } from '../heavy/form'
 import { press } from '../motor/pressingDie'
-import { flint, fog, orbit } from './marqueShell'
-import { garnet, nickel } from './shop'
+import { cast, fog, orbit } from './marqueShell'
+import { coal, garnet, nickel } from './shop'
 import { coupeLamps } from './coupePlan'
 
 const red=metal.glass(0x451e1c),gold=metal.glass(0x845029)
@@ -121,107 +120,161 @@ function returnLight(b:Car,q:number){
   }
 }
 
-// A deep projector well below a continuous daytime guide. The circuit
-// breaks only at the boundary between the white light and the turn lens.
-// In the corner the guide dives into the outer wing above the brake duct.
+// One stamped bridge runs from the identification plate to the return
+// at the front wheel. The cover glass, dipped reflectors and light guides
+// are all seated in its shadow, with no chrome pods above the pressing.
+const reflector=metal.satin(0x70818a),tint=metal.glass(0x263642)
+const pupil=metal.glass(0x101a21),prism=metal.glass(0x536f7c)
+const darkLip=metal.satin(0x303a3d)
+
+// The inner pair are the narrower long-throw cells. A deep rib below
+// the shield supports the projector, whose curved surface finishes well
+// behind the daytime guide. The silvered surface is inside the cavity.
+function cell(b:Car,q:number,outer:boolean){
+  const fine=b.fine
+  const x=outer?.587:.462, y=outer?.561:.557
+  const w=outer?.059:.052,h=.0237
+  const ring=fine?
+    [[-.85,-1],[.84,-1],[.955,-.928],[1,-.603],[1,.692],
+      [.939,.924],[.813,1],[-.806,1],[-.964,.877],[-1,.563],[-1,-.576],[-.968,-.832]]:
+    [[-.86,-1],[.868,-1],[1,-.672],[1,.68],[.89,1],[-.85,1],[-1,.62],[-1,-.68]]
+  const edge=ring.map(([u,v])=>{
+    const p=(a:number,c:number,z:number,bias=0):V=>{
+      const X=w*a*u,Y=h*c*v
+      return [q*(x+X+.134*Y),y+Y+.034*X+bias,z-.0031*u*u]
+    }
+    return [p(1,1,2.156),p(1,1,2.187),p(.954,.951,2.191),
+      p(.889,.864,2.1915),p(.837,.781,2.189),p(.801,.712,2.179),
+      p(.658,.617,2.177,.00048),p(.613,.559,2.183,.00091),
+      p(.428,.42,2.186,.00127)]
+  })
+  edge.push(edge[0])
+  const stock=(m:Coating,j:number,k:number)=>press(b,m,edge,q,j,k)
+  if(fine){
+    stock(seal,0,1)
+    stock(darkLip,1,3)
+    stock(cast,3,4)
+    stock(reflector,4,5)
+    stock(pupil,5,6)
+    stock(fog,6,7)
+    stock(tint,7,8)
+  }else{
+    const reduced=edge.map(a=>[a[0],a[2],a[4],a[6],a[8]])
+    press(b,iron,reduced,q,0,1)
+    press(b,cast,reduced,q,1,2)
+    press(b,reflector,reduced,q,2,3)
+    press(b,fog,reduced,q,3,4)
+  }
+  const center:V=[q*x,y+.00152,2.1867]
+  for(let j=1;j<edge.length;j++)
+    b.t.face([edge[j-1][8],edge[j][8],center],pupil,[0,0,1])
+}
+
 export function optics(b:Car,s:number,q:number){
   if(s<0)return returnLight(b,q)
-  const {t,fine,mid}=b,d=coupeLamps[2]
-  const cut=(x:number,z:number,a:number,lo:number,hi:number,h:number,w:number)=>{
-    const l=Math.sin(a),k=Math.cos(a)
-    return {lo,hi,h,w,out:[q*l,0,k] as V,at:(v:number,u:number):V=>[q*(x-l*u),v,z-k*u]}
+  const {mid,fine,t}=b,d=coupeLamps[2]
+  const waist=(x:number,z:number,a:number,lo:number,hi:number,inset:number)=>{
+    const r=Math.sin(a),c=Math.cos(a)
+    const at=(y:number,k:number):V=>[q*(x-r*k),y,z-c*k]
+    return {at,lo,hi,inset}
   }
+  // Keep the emblem datum completely flat across the actual mount.
+  // The surrounding lens sinks behind the folded steel by another 18 mm.
   const cuts=[
-    cut(.153,d,0,.575,.617,.594,.002),
-    cut(.241,d,0,.55,.622,.592,.006),
-    cut(.363,d,0,.524,.631,.589,.01),
-    cut(.47,d,0,.511,.639,.59,.012),
-    cut(.552,d,0,.507,.645,.594,.012),
-    cut(.656,d,0,.513,.654,.602,.012),
-    cut(.679,d,0,.516,.656,.605,.0115),
-    cut(.739,d,0,.534,.665,.614,.011),
+    waist(0,d,0,.505,.649,.023),waist(.136,d,0,.505,.649,.023),
+    waist(.191,d,0,.506,.648,.026),waist(.286,d,0,.507,.648,.041),
+    waist(.409,d,0,.509,.649,.044),waist(.58,d,0,.511,.653,.044),
+    waist(.681,d,0,.516,.657,.043),waist(.731,d,0,.522,.66,.041),
   ]
-  const sweep=fine?12:mid?6:4
-  for(let i=1;i<=sweep;i++){
-    const u=i/sweep,a=u*Math.PI*.5
-    cuts.push(cut(.739+.129*Math.sin(a),d-.129*(1-Math.cos(a)),a,
-      .534+.061*u,.665+.014*u,.614+.027*u,.011-.003*u))
+  const n=fine?15:mid?8:4
+  for(let j=1;j<=n;j++){
+    const a=j/n*Math.PI*.5,r=Math.sin(a),u=1-Math.cos(a)
+    cuts.push(waist(.731+.131*r,d-.131*u,a,
+      .522+.047*r+.03*u,.66+.014*r+.002*u,.041-.027*u))
   }
-  cuts.push(cut(.868,2.028,Math.PI*.5,.617,.683,.65,.006),
-    cut(.868,1.987,Math.PI*.5,.636,.684,.658,.004),
-    cut(.867,1.963,Math.PI*.5,.638,.686,.665,.002))
-  const profile=cuts.map(({at,lo,hi})=>[
-    at(lo+.004,.13),at(lo-.003,.027),at(lo+.004,.009),
-    at(lo+.012,.007),at(lo+.02,.037),at(hi-.016,.037),
-    at(hi-.009,.006),at(hi-.004,.007),at(hi+.002,.025),at(hi-.009,.122),
-  ])
-  const band=(m:Coating,a:number,c:number)=>press(b,m,profile,q,a,c)
+  cuts.push(waist(.862,2.032,Math.PI*.5,.619,.674,.013),
+    waist(.858,1.984,Math.PI*.5,.638,.668,.011))
+  // Lower flange bridges to the cooling channel. Use a different draw
+  // depth in the bend so the corner never doubles back through the wing.
+  const sections=cuts.map(({at,lo,hi,inset},i)=>{
+    const j=Math.max(0,(i-7)/n),k=Math.max(.056,.127-.069*j)
+    const h=(hi-lo)*.118
+    return [at(lo-.027,k),at(lo-.014,.034),at(lo-.006,.014),
+      at(lo,.009),at(lo+h*.36,.012),at(lo+h,inset),
+      at(hi-h*.919,inset),at(hi-h*.391,.007),at(hi,.0045),
+      at(hi+.006,.009),at(hi+.012,.017),at(hi+.005,k)]
+  })
+  const band=(m:Coating,i:number,k:number)=>press(b,m,sections,q,i,k)
   if(mid){
-    band(b.ink,0,2)
-    band(seal,2,3)
-    band(flint,3,4)
-    band(orbit,4,5)
-    band(iron,5,6)
-    band(seal,6,7)
-    band(b.ink,7,9)
+    band(b.ink,0,3)
+    band(seal,3,4)
+    band(darkLip,4,5)
+    band(orbit,5,6)
+    band(iron,6,7)
+    band(seal,7,8)
+    band(b.ink,8,11)
   }else{
-    const stock=profile.map(a=>[a[0],a[2],a[4],a[5],a[7],a[9]])
+    const stock=sections.map(r=>[r[0],r[3],r[5],r[6],r[8],r[11]])
     press(b,b.ink,stock,q,0,1)
     press(b,orbit,stock,q,1,4)
     press(b,b.ink,stock,q,4,5)
   }
-  for(const i of [0,profile.length-1]){
-    const v=profile[i],out:V=i?[0,0,-1]:[-q,0,0]
-    for(const [a,r,c] of [[0,1,9],[1,4,9],[4,5,9],[5,8,9],[5,6,7],[5,7,8],[1,2,3],[1,3,4]])
-      t.face([v[a],v[r],v[c]],seal,out)
-  }
+  const last=sections.at(-1)!
+  // Each moulding has an inside corner at both ends of the glass.
+  // Cut the foot of the lip separately, including in the reduced die.
+  const cap=mid?[[0,1,11],[1,5,11],[1,2,4],[1,4,5],[2,3,4],[5,6,11],
+    [6,7,10],[7,8,9],[7,9,10],[6,10,11]]:[[0,3,5],[0,5,6],[0,6,11],[6,8,11]]
+  for(const [i,j,k] of cap)t.face([last[i],last[j],last[k]],seal,[0,0,-1])
 
-  const guide=(start:number,stop:number,turn:boolean)=>{
-    const rows=cuts.slice(start,stop+1).map(({at,h,w})=>[
-      at(h-w*1.05,.041),at(h-w,.005),at(h-w*.81,0),
-      at(h+w*.81,0),at(h+w,.005),at(h+w*1.05,.041),
-    ])
-    const m=turn?gold:fog,uv=t.content().uv
-    if(fine){
-      press(b,m,rows,q,0,2)
-      press(b,m,rows,q,3,5)
+  // A single continuous white guide and a separate amber repeater.
+  // Neither signal wraps into the body-coloured upper edge of the wing.
+  const guide=(turn:boolean)=>{
+    const m=turn?gold:fog
+    const xs=turn?[.686,.721]:
+      fine?[.307,.342,.419,.552,.63,.67]:[.307,.552,.67]
+    const rows=xs.map(x=>{
+      const u=(x-.307)/.414
+      const k=turn?.0041:.0031+.00274*Math.sin(u*2.46)
+      const y=coupeLamps[1]+.034*(x-coupeLamps[0])
+      const p=(v:number,z:number):V=>[q*x,y+v*k,d-z]
+      return [p(-1.27,.05),p(-1.16,.0051),p(-1,0),
+        p(1,0),p(1.15,.004),p(1.34,.05)]
+    })
+    if(mid){
+      press(b,turn?darkLip:fog,rows,q,0,2)
+      press(b,turn?gold:prism,rows,q,3,5)
     }else{
       press(b,m,rows.map(a=>[a[0],a[2]]),q)
       press(b,m,rows.map(a=>[a[3],a[5]]),q)
     }
-    const dist=[0]
+    const uv=t.content().uv
     for(let j=1;j<rows.length;j++){
-      const v=rows[j-1][2],p=rows[j][2]
-      dist.push(dist[j-1]+Math.hypot(v[0]-p[0],v[1]-p[1],v[2]-p[2]))
-    }
-    for(let j=1;j<rows.length;j++){
-      const v=rows[j-1],p=rows[j],first=uv.length
-      b.rig.skin(turn?0xffb041:0xe1f4ff,[v[2],p[2],p[3],v[3]],cuts[start+j-1].out,turn?9:diode)
-      for(let k=0;k<4;k++){
-        const u=first+2*k,i=j-(k===0||k===3?1:0)
-        uv[u]=.018+.192*dist[i]/dist.at(-1)!
-        const out=cuts[start+i].out
-        for(let l=0;l<3;l++)t.norm[1.5*u+l]=out[l]
+      const a=rows[j-1],c=rows[j],start=uv.length
+      b.rig.skin(turn?0xd68934:0xc5e0e6,[a[2],c[2],c[3],a[3]],[0,0,1],turn?9:diode)
+      for(let i=0;i<4;i++){
+        const x=xs[j-(i===0||i===3?1:0)]
+        uv[start+2*i]=.018+.192*(x-xs[0])/(xs.at(-1)!-xs[0])
       }
     }
     t.face(rows[0],m,[-q,0,0])
-    t.face(rows.at(-1)!,m,turn?[0,0,-1]:[q,0,0])
+    t.face(rows.at(-1)!,m,[q,0,0])
   }
-  guide(1,5,false)
-  guide(6,cuts.length-2,true)
+  guide(false)
+  guide(true)
   if(!mid)return
-  const trim=cuts.slice(2,-2).map(({at,hi})=>[at(hi-.016,.02),at(hi-.009,.005),at(hi-.006,.007)])
-  press(b,nickel,trim,q)
-  const axis=end(1)
-  for(const x of [.48,.552,.624]){
-    const y=.548+(x-.552)*.035,v:V=[q*x,y,2.167],n=fine?14:8
-    t.turn(iron,v,[[-.014,0],[-.014,.027],[.018,.027],[.02,.021],[.02,0]],n,axis)
-    t.turn(alloy,v,[[.016,.026],[.022,.026],[.024,.022],[.018,.019]],n,axis)
-    t.turn(fog,v,[[.017,.021],[.023,.019],[.03,.012],[.032,0]],n,axis)
-    if(fine)t.pipe(orbit,[q*x,y,2.196],[q*x,y,2.201],.0084,9,.0048)
-  }
-  if(fine)for(let i=0;i<8;i++){
-    const x=.433+.033*i
-    t.beam(steel,[q*x,.61,2.166],[q*(x+.014),.62,2.176],.0028,.0047)
+  cell(b,q,false)
+  cell(b,q,true)
+  // Two stepped folds in the outboard aperture channel air toward the
+  // brake curtain. Neither carries a lamp, chrome strip or fake lettering.
+  for(let j=0;j<2;j++){
+    const arc=cuts.slice(7,7+n).map(({at,lo,hi},i)=>{
+      const f=i/n,h=lo+(hi-lo)*(.298+.208*j)
+      const z=.018-.009*f
+      return [at(h-.004,z+.035),at(h-.002,z),at(h+.001,z-.001),at(h+.005,z+.029)]
+    })
+    press(b,coal,arc,q,0,1)
+    press(b,j?darkLip:iron,arc,q,1,2)
+    press(b,seal,arc,q,2,3)
+    for(const i of [0,arc.length-1])t.face(arc[i],coal,i?[0,0,-1]:[-q,0,0])
   }
 }

@@ -14,6 +14,8 @@ function cap(b:Car,q:number,s:number,edge:V[]){
   const roll=b.fine?[.132,.265,.42,.619,.823,1]:b.mid?[.218,.426,.71,1]:[.361,1]
   const tangent=edge.length-1-roll.length
   const c=edge[tangent][1],shelf=front?.638:.805
+  // Carry the bonnet to the back of the folded lamp rail. The underside
+  // turns down behind the mask, leaving both projector cells unobstructed.
   const corner=edge.map(([,y],j)=>{
     if(!j)return [q*.278,.145,s*(front?2.108:2.135)] as V
     if(j<=tangent){
@@ -24,9 +26,9 @@ function cap(b:Car,q:number,s:number,edge:V[]){
       return [q*(j===1?.405:.436),height,s*d] as V
     }
     const t=roll[j-tangent-1]
-    const d=front?2.13+.036*Math.sin(t*Math.PI*.857)+.004*t:
+    const d=front?2.13+.048*(1-(1-t)**2)+.002*t:
       2.183+.012*Math.sin(t*Math.PI)-.028*t*t
-    const h=front?.638+.02*(1-(1-t)**3)+.003*Math.sin(Math.PI*t):
+    const h=front?.638+.02*(1-(1-t)**2.35)+.0016*t*(1-t):
       .805+.069*(1-(1-t)**2)+.011*Math.sin(Math.PI*t)
     return [q*lerp(.436,.415,t),h,s*d] as V
   })

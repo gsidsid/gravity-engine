@@ -4,105 +4,216 @@ import { metal } from '../../../port/metalwork'
 import { end, front as longitudinal, insert, pin } from '../heavy/form'
 import { press } from '../motor/pressingDie'
 import { black } from '../motor/die'
-import { flint, silver, orbit, cast } from './marqueShell'
+import { flint, orbit, cast } from './marqueShell'
 import { coal } from './shop'
 import { coupeBadge } from './coupePlan'
 import { optics } from './coupeOptics'
 import { lid } from './coupeReturns'
 import { ease } from './gtPlan'
-// One draw behind the chin, with a narrow leading return and a deeper
-// pressure face. The aperture is continuous through the centre. The
-// lower corners tighten into the curved ends of the induction plenum.
+const brow=metal.satin(0x3c474c),faceplate=metal.satin(0x263034)
+
+// One radiator behind a low upper sill. The inboard edges of the brake
+// ducts sit on the same rake as the cooler cheeks. Give the two draws a
+// common leading line but a different depth behind the lip.
 function mouth(b:Car,q:number){
   const {mid,fine,t}=b
   const front=(x:number,y:number,z:number):V=>[q*x,y,z]
   const lip=[
-    [0,.215],[.318,.212],[.431,.216],[.491,.224],[.537,.245],[.577,.281],
-    [.606,.321],[.615,.349],[.611,.373],[.595,.401],[.563,.427],[.515,.446],
-    [.467,.455],[.302,.472],[.152,.481],[0,.482],
+    [0,.206],[.209,.204],[.389,.201],[.478,.201],[.499,.203],
+    [.514,.21],[.521,.221],[.542,.287],[.584,.416],[.586,.436],
+    [.581,.449],[.569,.457],[.541,.461],[.373,.466],[.146,.467],[0,.467],
   ]
-  const path=(fine?lip:lip.filter((_,i)=>![2,5,8,10,12,14].includes(i)))
+  const path=fine?lip:lip.filter((_,i)=>![1,3,5,7,9,11,14].includes(i))
   const throat=path.map(([x,y])=>{
-    const p=(dx:number,dy:number,z:number)=>front(x*dx,.342+(y-.342)*dy,z-.028*x*x)
-    return [p(1.046,1.126,2.079),p(1.021,1.091,2.177),p(1.009,1.043,2.192),
-      p(1,1,2.196),p(.99,.955,2.193),p(.974,.928,2.185),
-      p(.954,.884,2.164),front(x*.948,.342+(y-.342)*.872,2.149-.009*x*x)]
+    const a=ease((y-.216)/.222)
+    const p=(dx:number,dy:number,z:number)=>front(x*dx,.338+(y-.338)*dy,z-(.025+.017*a)*x*x)
+    return [p(1.058,1.221,2.074),p(1.035,1.152,2.165),p(1.02,1.078,2.188),
+      p(1.006,1.031,2.195),p(1,1,2.196),p(.989,.953,2.191),
+      p(.968,.909,2.176),p(.954,.878,2.163),front(x*.948,.338+(y-.338)*.853,2.149-.009*x*x)]
   })
-  press(b,b.ink,throat,q,0,3)
-  press(b,black,throat,q,3,5)
-  press(b,iron,throat,q,5,6)
-  press(b,coal,throat,q,6,7)
-  const base=front(0,.343,2.149)
-  for(let j=1;j<throat.length;j++)t.face([base,throat[j-1][7],throat[j][7]],seal,[0,0,1])
-  if(!mid)return
-  // Form the heel and the tip of each foil at different depths so the
-  // fins behind them remain visible along oblique rays.
-  for(let i=0;i<(fine?6:4);i++){
-    const h=.262+i*(fine?.031:.049)
-    const x=.587-1.23*Math.abs(h-.342)
+  if(mid){
+    press(b,b.ink,throat,q,0,3)
+    press(b,seal,throat,q,3,4)
+    press(b,brow,throat,q,4,5)
+    press(b,iron,throat,q,5,6)
+    press(b,coal,throat,q,6,8)
+  }else{
+    const stock=throat.map(v=>[v[0],v[3],v[5],v[8]])
+    press(b,b.ink,stock,q,0,1)
+    press(b,iron,stock,q,1,3)
+  }
+  const base=front(0,.337,2.149)
+  for(let j=1;j<throat.length;j++)t.face([base,throat[j-1][8],throat[j][8]],seal,[0,0,1])
+  // Aft-shifted tips draw each foil back under the stamped perimeter.
+  // Keep the clean air side darker than the leading edges of the slots.
+  const count=fine?6:mid?4:2
+  for(let i=0;i<count;i++){
+    const h=mid?.262+i*(fine?.031:.049):.287+i*.099
+    const x=.481+.302*(h-.218)
     const wing=(u:number)=>{
-      const pt=(v:number,z:number)=>front(u,h+v,z-.028*u*u)
-      return [pt(-.008,2.144),pt(-.006,2.171),pt(-.003,2.177),
-        pt(0,2.178),pt(.003,2.176),pt(.009,2.146)]
+      const r=ease((u-.345)/.207),p=(v:number,z:number)=>front(u,h+v+.003*r,z-.028*u*u)
+      return [p(-.009,2.144),p(-.004,2.172),p(-.0019,2.177),
+        p(.001,2.178),p(.0031,2.176),p(.011,2.146)]
     }
-    const span=(fine?[0,.119,.263,.391,x]:[0,.191,.384,x]).map(wing)
-    press(b,coal,span,q,0,2)
-    press(b,i===0||i===5?steel:cast,span,q,2,4)
-    press(b,iron,span,q,4,5)
+    const span=(fine?[0,.104,.243,.337,.423,x]:[0,.27,x]).map(wing)
+    if(mid){
+      press(b,coal,span,q,0,2)
+      press(b,i===0||i===count-1?brow:cast,span,q,2,4)
+      press(b,faceplate,span,q,4,5)
+    }else{
+      press(b,iron,span.map(v=>[v[0],v[3],v[5]]),q)
+    }
     t.face(span.at(-1)!,coal,[q,0,0])
   }
   if(fine){
-    for(let i=0;i<22;i++){
-      const x=.0125+i*.025
-      const base=Math.max(.242,.258+(x-.43)*.8)
-      const top=Math.min(.441-.03*x,.421-(x-.435)*.735)
+    for(let i=0;i<24;i++){
+      const x=.0115+i*.022
+      const y0=Math.max(.229,.226+(x-.487)*3.04)
+      const y1=.444-.032*x*x
       const z=2.149-.009*x*x
-      const rib=(y:number)=>[front(x-.005,y,z-.004),front(x-.001,y,z+.006),
-        front(x+.002,y,z+.006),front(x+.007,y,z-.004)]
-      press(b,i%6===0?cast:iron,[rib(base),rib(top)],-q)
+      const rib=(y:number)=>[front(x-.005,y,z-.004),front(x-.001,y,z+.004),
+        front(x+.002,y,z+.004),front(x+.007,y,z-.004)]
+      press(b,i%7===0?cast:iron,[rib(y0),rib(y1)],-q)
     }
-    for(const x of [.125,.399])t.pipe(flint,front(x,.239,2.154),front(x,.435,2.154),.0047,7)
   }
-  // The outboard curtain turns back into the wheelhouse. Its tail is
-  // keyed into the fixed wing, even where the lower flank pulls in.
-  const channel=[
-    [.627,.225,2.177],[.678,.214,2.169],[.738,.218,2.156],[.775,.236,2.14],
-    [.797,.291,2.124],[.812,.394,2.108],[.813,.46,2.106],
-    [.796,.478,2.119],[.724,.49,2.166],[.703,.48,2.173],
-  ]
-  const cuts=(fine?channel:channel.filter((_,j)=>![1,3,5,7].includes(j)))
-  const rim=cuts.map(([x,y,z])=>{
-    const pt=(h:number,d:number)=>front(.737+h*(x-.737),.351+h*(y-.351),z+d)
-    const end=front(.703+(x-.737)*.854,.352+(y-.351)*1.253,1.989)
-    return [end,pt(1.142,-.012),pt(1.062,.001),pt(1,.002),pt(.902,-.016),pt(.891,-.035)]
-  })
-  // The pressed skin of both recesses overlaps the same fixed beam.
-  // Bring the swept corner back inside the front fender width before
-  // it approaches the steering envelope.
-  rim.push(rim[0])
-  press(b,b.ink,rim,q,0,2)
-  press(b,flint,rim,q,2,3)
-  press(b,iron,rim,q,3,4)
-  press(b,coal,rim,q,4,5)
-  const well=front(.735,.348,2.095)
-  for(let i=1;i<rim.length;i++)t.face([rim[i-1][5],rim[i][5],well],seal,[q,0,1])
-  for(let i=0;i<3;i++){
-    const f=.156+i*.323
-    const row=(u:number)=>{
-      const x=.635+.078*f+u*(.14-.031*f)
-      const y=.24+.233*f+.008*u
-      const z=2.163-.046*u-.01*u*u
-      return [front(x,y-.007,z-.044),front(x,y-.004,z),front(x,y+.003,z),front(x,y+.016,z-.055)]
+  if(mid){
+    // Stamped ties for the adjustable shutters: two fasteners per stay
+    // sit in the top and bottom folds, behind the leading pressure edge.
+    for(const x of [.117,.426]){
+      const stay=(y:number,r:number)=>{
+        const pt=(k:number,z:number)=>front(x+k*r,y,z-.021*x*x)
+        return [pt(-1,2.145),pt(-.67,2.172),pt(-.45,2.18),pt(.41,2.18),
+          pt(.75,2.173),pt(1,2.145)]
+      }
+      const blade=[stay(.225,.014),stay(.271,.008),stay(.389,.008),stay(.454,.013)]
+      press(b,seal,blade,-q,0,2)
+      press(b,iron,blade,-q,2,3)
+      press(b,faceplate,blade,-q,3,5)
+      if(fine)for(const y of [.239,.432]){
+        const z=2.18-.021*x*x
+        t.pipe(steel,front(x,y,z-.003),front(x,y,z+.0013),.0037,6)
+      }
     }
-    const bars=[row(0),row(.53),row(1)]
-    press(b,cast,bars,q,0,1)
-    press(b,i===2?silver:flint,bars,q,1,2)
-    press(b,coal,bars,q,2,3)
+    // Surface of the flush forward-range aperture and the folded
+    // mounting saddle beneath the badge. Preserve fan flow below it.
+    const mount=(x:number)=>{
+      const u=x/.084
+      const p=(y:number,d:number)=>front(x,y+.007*u*u,d-.004*u*u)
+      return [p(.384,2.141),p(.391,2.179),p(.396,2.182),p(.443,2.182),
+        p(.448,2.179),p(.456,2.146)]
+    }
+    const mountRows=[mount(0),mount(.066),mount(.084)]
+    press(b,iron,mountRows,q,0,2)
+    press(b,orbit,mountRows,q,2,3)
+    press(b,iron,mountRows,q,3,5)
+    t.face(mountRows[2],seal,[q,0,0])
+  }
+  curtain(b,q)
+}
+
+// Splitter-fed brake duct. The narrow outer exit pulls air past the
+// leading tyre edge. Inboard of its turning vane the heat exchanger
+// and its slanted vanes are set further forward to take ram pressure.
+function curtain(b:Car,q:number){
+  const {mid,fine,t}=b
+  const d=(x:number)=>2.193-.042*ease((x-.594)/.194)-.033*ease((x-.738)/.099)
+  const at=(x:number,y:number,k:number):V=>[q*x,y,d(x)+k]
+  const outline=[
+    [.555,.207],[.605,.207],[.724,.215],[.763,.221],[.779,.234],
+    [.788,.259],[.819,.422],[.819,.45],[.811,.464],[.793,.472],
+    [.738,.476],[.656,.478],[.645,.474],[.638,.462],[.562,.239],
+  ]
+  const cuts=fine?outline:outline.filter((_,i)=>![1,3,5,7,9,10,12].includes(i))
+  const rim=cuts.map(([x,y])=>{
+    const p=(r:number,z:number)=>at(.702+r*(x-.702),.343+r*(y-.343),z)
+    const root:V=[q*(.678+(x-.702)*.872),.348+(y-.343)*1.168,1.998]
+    return [root,p(1.135,-.028),p(1.062,-.006),p(1.012,-.001),
+      p(1,-.002),p(.972,-.009),p(.898,-.034),p(.879,-.049)]
+  })
+  rim.push(rim[0])
+  if(mid){
+    press(b,b.ink,rim,q,0,3)
+    press(b,faceplate,rim,q,3,4)
+    press(b,iron,rim,q,4,6)
+    press(b,seal,rim,q,6,7)
+  }else{
+    const stock=rim.map(v=>[v[0],v[3],v[7]])
+    press(b,b.ink,stock,q,0,1)
+    press(b,seal,stock,q,1,2)
+  }
+  const well=at(.708,.342,-.054)
+  for(let i=1;i<rim.length;i++)t.face([rim[i-1][7],rim[i][7],well],seal,[q*.46,0,1])
+  const row=(u:number)=>{
+    const x=.686+.072*u+.005*Math.sin(u*Math.PI),y=.212+.264*u
+    const p=(offset:number,k:number)=>at(x+offset,y,k)
+    return [p(-.023,-.081),p(-.008,-.006),p(-.003,.006),p(.003,.008),p(.006,.006),p(.019,-.078)]
+  }
+  const vane=(fine?[0,.099,.283,.572,.86,1]:[0,.476,1]).map(row)
+  press(b,faceplate,vane,-q,0,2)
+  press(b,mid?brow:coal,vane,-q,2,4)
+  press(b,coal,vane,-q,4,5)
+  for(const i of [0,vane.length-1])t.face(vane[i],seal,[0,i?1:-1,0])
+  if(!mid)return
+  for(let i=0;i<(fine?6:4);i++){
+    const u=fine?i*.159:i*.26
+    const v=(f:number)=>{
+      const x=.59+.066*u+.092*f
+      const y=.243+.225*u+.018*f
+      const p=(h:number,z:number)=>at(x,y+h,z)
+      return [p(-.009,-.072),p(-.003,-.019),p(.001,-.018),p(.012,-.072)]
+    }
+    const blade=[v(0),v(.41),v(1)]
+    press(b,coal,blade,q,0,1)
+    press(b,i===0?brow:cast,blade,q,1,2)
+    press(b,iron,blade,q,2,3)
+    for(const j of [0,2])t.face(blade[j],seal,[j?q:-q,0,0])
   }
 }
 
+// Pressure splitter with a raised middle and a downward kick at each
+// corner. The two end fences turn back to the wheel instead of extending
+// the entire front of the car with a flat lip.
+function splitter(b:Car,q:number){
+  const marks=[
+    [0,2.195,.143,0],[.179,2.194,.143,0],[.375,2.193,.142,0],
+    [.489,2.19,.14,.02],[.55,2.188,.136,.04],[.669,2.181,.135,.086],
+    [.749,2.164,.137,.19],[.787,2.144,.139,.312],
+    [.825,2.109,.143,.484],[.849,2.068,.148,.714],
+    [.858,2.016,.159,.963],[.854,1.972,.174,1],
+  ]
+  const rows=(b.fine?marks:marks.filter((_,i)=>![1,4,7,10].includes(i))).map(([x,z,y,h])=>{
+    const a=h*Math.PI*.5
+    const p=(k:number,j:number):V=>[q*(x-k*Math.sin(a)),y+j,z-k*Math.cos(a)]
+    return [p(.139,.009),p(.041,.001),p(.009,0),p(.001,.004),p(0,.012),
+      p(.004,.016),p(.026,.018),p(.085,.027),p(.123,.078)]
+  })
+  if(b.mid){
+    press(b,black,rows,q,0,3)
+    press(b,faceplate,rows,q,3,5)
+    press(b,coal,rows,q,5,7)
+    press(b,b.ink,rows,q,7,8)
+  }else{
+    const cold=rows.map(a=>[a[0],a[2],a[5],a[8]])
+    press(b,black,cold,q,0,2)
+    press(b,iron,cold,q,2,3)
+  }
+  const tip=rows.at(-1)!
+  for(let i=1;i<tip.length-1;i++)b.t.face([tip[0],tip[i],tip[i+1]],coal,[0,0,-1])
+  if(!b.mid)return
+  const wall=(x:number,z:number,h:number,height:number,a:number)=>{
+    const p=(k:number,y:number):V=>[q*(x-k*Math.cos(a)),h+y,z-k*Math.sin(a)]
+    return [p(.002,0),p(0,height-.003),p(.003,height),p(.007,height),p(.012,0)]
+  }
+  const fence=[wall(.766,2.138,.15,.013,.52),wall(.809,2.103,.155,.035,.37),
+    wall(.832,2.047,.157,.059,.16),wall(.835,2.003,.17,.035,.018),wall(.833,1.985,.173,.012,0)]
+  press(b,cast,fence,q,0,2)
+  press(b,brow,fence,q,2,3)
+  press(b,black,fence,q,3,4)
+  for(const i of [0,4])b.t.face(fence[i],seal,[0,0,i?-1:1])
+}
+
 function floorEdge(b:Car,q:number,s:number){
-  const front=s>0
+  if(s>0)return splitter(b,q)
   const cuts=[
     [0,2.194,.164],[.213,2.192,.16],[.47,2.182,.152],
     [.656,2.159,.151],[.762,2.128,.152],[.814,2.093,.157],
@@ -117,10 +228,10 @@ function floorEdge(b:Car,q:number,s:number){
   })
   press(b,black,rows,q*s,0,3)
   press(b,flint,rows,q*s,3,4)
-  press(b,front?b.ink:iron,rows,q*s,4,5)
+  press(b,iron,rows,q*s,4,5)
   const v=rows.at(-1)!
   for(let j=1;j+1<v.length;j++)b.t.face([v[0],v[j],v[j+1]],black,[0,0,-s])
-  if(!front&&b.mid){
+  if(b.mid){
     for(const x of [.253,.508,.712]){
       const h=x>.65?.084:.072
       b.t.loft(flint,[[-2.182,.009,h*.521,.004,q*x,.2],[-2.151,.014,h,.005,q*x,.212],
@@ -185,10 +296,8 @@ function fascia(b:Car,s:number){
       t.pipe(orbit,p(0,.564,2.184),p(0,.564,2.195),.011,12)
     }
   }
-  // The measured mark fits the original lamp datum. Keep a straight
-  // landing under the inlay, then draw it into the central crosspiece.
-  insert(b,front?b.ink:coal,p(0,coupeBadge(s),front?2.182:2.178),axis,
-    front?.284:.337,front?.127:.129,.016,.113,mid?.008:0)
+  // The front badge seats directly in the continuous lamp pressing.
+  if(!front)insert(b,coal,p(0,coupeBadge(s),2.178),axis,.337,.129,.016,.113,mid?.008:0)
 }
 
 export function coupeEnds(b:Car,q:number,shell:{back:V[],front:V[]}){

@@ -1,0 +1,227 @@
+import { type Car, sides, seal, steel, iron } from '../../../urban/fleet/schedule'
+import { type V } from '../../../vessel/geometry'
+import { metal } from '../../../port/metalwork'
+import { black, edge, panel, obsidian } from './die'
+import { press } from './pressingDie'
+import { reversing } from './screenKit'
+import { lampBank } from './fareOptics'
+
+const vane=metal.satin(0x514e47),rock=metal.elastic(0x191d1d)
+const step=metal.turned(0xb8ad9b)
+
+// Cross-car tool. Follow the continuous outside wall round both corners,
+// all the way back to the arch returns. Distances along Z are measured
+// inboard from the regulatory datum. The radiator, lamps and kerb strip
+// have *different* recesses in a single panel, even on the smallest car.
+// Station fields are half span, plan setback, chin lift and crown fall.
+type Sta=[number,number,number,number]
+const stations:Sta[]=[
+  [0,0,0,0],[.226,0,.001,.001],[.262,.001,.002,.002],
+  [.434,.004,.004,.005],[.486,.008,.004,.006],[.522,.011,.005,.007],
+  [.551,.014,.006,.008],[.644,.021,.009,.009],[.721,.031,.011,.012],
+  [.769,.045,.014,.014],[.809,.069,.017,.015],[.86,.111,.019,.017],
+  [.898,.153,.021,.019],[.921,.196,.022,.019],[.931,.234,.024,.017],
+  [.932,.269,.026,.01],[.924,.318,.025,-.007],[.913,.357,.022,-.024],
+  [.889,.399,.021,-.042],[.855,.444,.019,-.056],[.834,.482,.017,-.065],
+]
+const coarse=[0,1,4,6,8,10,12,15,20]
+const smooth=(x:number,a:number,c:number)=>Math.max(0,Math.min(1,(x-a)/(c-a)))
+
+function pressing(b:Car,s:number) {
+  const front=s>0
+  const {mid,ink}=b
+  const refs=mid?stations:coarse.map(i=>stations[i])
+  // The brake light and bumper return deeper on the boot. In the
+  // centre of that panel a 452 mm flat carries the production number die.
+  const row=([u,get,lift,fall]:Sta,q:number)=>{
+    const bend=smooth(get,.18,.43)
+    const x=u*q
+    const apron=front?1-smooth(u,.485,.553):1-smooth(u,.226,.273)
+    const grille=front?apron:0
+    const inset=front?get:get+(1-bend)*.004
+    const h=(front?.213:.251)+lift
+    const high=(front?.741:.921)-fall
+    const p=(z:number,y:number,trim=0):V=>[x-q*trim,y,s*(b.nose-(inset+z*(1-.74*bend)))]
+    // Close the underside into the sill. Narrow the core as the drawing
+    // returns to the wheelhouse, leaving the swept volume unobstructed.
+    const c=front?.274:.293
+    const t=front?.452:.541
+    const strip=front?.544:.558
+    const deck=front?.685:.721
+    const a=front?.029:.016+.034*apron
+    const rise=lift*.48
+    const turn=Math.min(1,u/.8)
+    return [
+      p(.204+.174*(1-smooth(get,0,.22)),h+.055,.115*turn),p(.093,h+.001,.021*turn),
+      p(.047,h,.007*turn),p(.031,h+.014,.003*turn),
+      p(.033,c-.009+rise),p(.046,c+.002+rise),
+      p(.058+grille*.077,c+.024+rise),
+      p(front?.041+.094*grille:a+.011,t-(front?.022:.197)+rise*.5),
+      p(front?.025+.048*grille:a,t-(front?.005:.183)),
+      p(front?.026:a,t+(front?.009:-.012)),
+      p(front?.028:a+.012,strip-.013),
+      p(.042,strip-.002),p(.064,strip+.008),
+      p(.069,deck-.011),p(.043,deck),
+      p(front?.033:.057,deck+.012),
+      p(front?.054:.080,front?high-.019:.832-fall),
+      p(front?.093:.058,high-.004,.006*turn),
+      p(front?.166:.127,high,.018*turn),
+      p(front?.397:.368,high-(front?.005:.032)-.077*smooth(get,0,.23),.119*turn),
+    ]
+  }
+  const skin=[...refs.slice(1).reverse().map(r=>row(r,-1)),...refs.map(r=>row(r,1))]
+  if(!mid){
+    // Large numbers of these bodies are drawn past 196 m. Keep the
+    // kerb recess, air opening, light shelf and crown. Under a pixel
+    // the rose line and die radius combine into one bevel.
+    const skin0=skin.map(v=>[v[0],v[2],v[4],v[6],front?v[7]:v[8],v[9],v[11],v[12],v[13],v[15],v[17],v[19]])
+    press(b,iron,skin0,s,0,2)
+    if(front){
+      const k=refs.length-1
+      const j=refs.findIndex(v=>v[0]===.486)
+      press(b,seal,skin0.slice(k-j,k+j+1),s,2,5)
+      press(b,ink,skin0.slice(0,k-j+1),s,2,5)
+      press(b,ink,skin0.slice(k+j),s,2,5)
+    }else{
+      press(b,iron,skin0,s,2,4)
+      press(b,ink,skin0,s,4,5)
+    }
+    press(b,ink,skin0,s,5,6)
+    press(b,obsidian,skin0,s,6,9)
+    press(b,ink,skin0,s,9,11)
+    return
+  }
+  const draw=(m:typeof ink,a:number,c:number)=>press(b,m,skin,s,a,c)
+  draw(rock,0,2)
+  draw(mid?edge:iron,2,3)
+  draw(rock,3,4)
+  if(front){
+    // The aperture rolls over into solid lower corners. The outer
+    // area stays painted so the air guide cannot read as a crash bar.
+    const centre=refs.length-1,span=refs.findIndex(v=>v[0]===.486)
+    draw(ink,4,5)
+    draw(ink,8,11)
+    press(b,seal,skin.slice(centre-span,centre+span+1),s,5,8)
+    for(const side of [skin.slice(0,centre-span+1),skin.slice(centre+span)]){
+      press(b,ink,side,s,5,8)
+    }
+  }else{
+    draw(black,4,7)
+    draw(ink,7,11)
+  }
+  draw(iron,11,12)
+  draw(obsidian,12,14)
+  draw(black,14,15)
+  draw(ink,15,17)
+  draw(ink,17,19)
+}
+
+// Only the outlet and cooling lips protrude from the pressing. The
+// narrow radiator sits in the 87 mm space behind the rolled edge.
+function condenser(b:Car){
+  const {t,mid,fine,theme}=b
+  const cold=theme==='ice',sand=theme==='badlands'
+  const count=!mid?2:cold?3:sand?5:4
+  for(let j=0;j<count;j++){
+    const y=.307+.119*(j+.5)/count
+    const tip=cold?.0138:sand?.005:.0074
+    const lo:V[]=[],hi:V[]=[]
+    const half=mid?.483:.462
+    for(const q of [-1,0,1]){
+      const x=q*half
+      lo.push([x,y-tip,2.345-.011*q*q])
+      hi.push([x,y+tip,2.366-.011*q*q])
+    }
+    const stock=cold?iron:sand?panel:vane
+    const rows=lo.map((a,i)=>{
+      const [x,,z]=a
+      const c=hi[i]
+      return [[x,y+tip+.009,z-.058],c,[x,c[1]-.004,c[2]+.001],a,[x,y-tip-.007,z-.059]] as V[]
+    })
+    press(b,stock,rows,-1)
+  }
+  if(!mid)return
+  for(const q of sides){
+    for(const w of [.172,.412])t.box(black,[q*w,.361,2.322],[.015,.159,.058])
+    if(!fine)continue
+    // Stone screen at the back of the fins and two insulated catches.
+    for(let i=0;i<10;i++){
+      const x=(.021+i*.046)*q
+      t.box(iron,[x,.362,2.319-x*x*.022],[.006,.141,.027])
+    }
+    const stud=(z:number):V=>[q*.307,.493,z]
+    t.pipe(iron,stud(2.401),stud(2.425),.012,10)
+    t.pipe(steel,stud(2.424),stud(2.427),.007,8)
+  }
+}
+
+function valance(b:Car){
+  const {t,mid,fine}=b
+  if(!mid)return
+  // Reinforced ribs below the removable load bumper. Tie the inboard
+  // ends to the battery shield and expose progressively less at the sides.
+  for(const q of sides){
+    const r=(u:number,v:number,z:number):V=>[q*u,v,-z]
+    for(const x of [.171,.378,.559]){
+      const y=.246+.019*x
+      t.beam(iron,r(x,y+.044,2.072),r(x,y,2.365-x*.059),.063,.042,.008)
+    }
+    t.beam(black,r(.318,.355,2.406),r(.708,.372,2.376),.061,.062,.011)
+    t.beam(vane,r(.335,.353,2.434),r(.69,.367,2.405),.013,.016,.003)
+    if(!fine)continue
+    for(const x of [.3,.611,.753]){
+      const z=x<.4?2.431:x<.7?2.414:2.385
+      t.pipe(seal,r(x,.437,z-.05),r(x,.437,z),.017,12)
+      t.pipe(edge,r(x,.437,z-.003),r(x,.437,z+.002),.012,12)
+    }
+    t.beam(step,r(.039,.548,2.39),r(.111,.548,2.398),.006,.031)
+  }
+  reversing(b,0,.647,-2.366)
+}
+
+// Kerbside contact strip and side-firing proximity heads. The elastomer
+// tongue enters the lower pressing on its own transverse sweep and ends
+// just in front of the lower wheel return. Keep the plate recess clear.
+function buffers(b:Car,s:number){
+  const {t,mid,fine}=b
+  if(!mid)return
+  const front=s>0
+  const tooling=front?
+    [[.569,.058,.017],[.599,.048,.038],[.649,.048,.041],[.736,.065,.041],
+     [.802,.092,.038],[.866,.145,.036],[.916,.209,.033],[.939,.274,.029],
+     [.936,.32,.026],[.909,.383,.016]]:
+    [[.28,.042,.012],[.301,.021,.028],[.361,.018,.032],[.695,.032,.035],
+     [.801,.074,.034],[.872,.13,.033],[.92,.197,.031],[.943,.281,.029],
+     [.936,.337,.024],[.916,.377,.014]]
+  for(const q of sides){
+    const at=(x:number,y:number,d:number):V=>[q*x,y,s*(b.nose-d)]
+    const base=front?.355:.464
+    const rails=tooling.map(([x,d,h])=>{
+      const nx=Math.max(0,Math.min(1,(x-.659)*3.53))
+      const nz=Math.sqrt(1-nx*nx)
+      const p=(a:number,k:number)=>at(x+nx*a,base+k*h+.024*nx,d-a*nz)
+      return [p(-.048,-.987),p(-.009,-1),p(-.001,-.75),p(.001,.246),
+              p(0,.548),p(-.003,.784),p(-.011,.968),p(-.039,1)]
+    })
+    press(b,rock,rails,s*q,0,3)
+    press(b,front?vane:edge,rails,s*q,3,4)
+    press(b,black,rails,s*q,4,7)
+    const x=front?.637:.414,y=base-.009,d=front?.046:.018
+    const lens=(z:number)=>at(x,y,d+z)
+    t.pipe(iron,lens(.019),lens(-.005),.014,fine?14:8)
+    t.pipe(obsidian,lens(-.003),lens(-.008),.01,fine?12:7)
+    if(!fine)continue
+    const p=(v:number):V=>at(.901+.788*v,base+.01,.178-.616*v)
+    t.pipe(seal,p(-.031),p(.011),.017,14)
+    t.pipe(steel,p(.009),p(.013),.012,12)
+    t.pipe(black,p(.012),p(.014),.009,12)
+  }
+}
+
+export function apron(b:Car,s:number){
+  pressing(b,s)
+  lampBank(b,s)
+  buffers(b,s)
+  if(s>0)condenser(b)
+  else valance(b)
+}

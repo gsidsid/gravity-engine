@@ -485,6 +485,14 @@ const chairs = String.raw`
               vec3 size=rest?vec3(saloon?.163:single?.162:.129,single?.081:.063,.061):
                 vec3(saloon?.247:single?.257:.21,seatRise*.5,.065);
               vec3 centre=vec3(0.,rest?seatRise+(single?.056:.098):seatRise*.5,0.);
+              // Rear seats sit lower beneath the fastback. Keep the
+              // front head pads tucked into the shoulder uprights.
+              if(sumi){
+                if(rest){
+                  centre.y-=second?.107:.012;
+                  size=vec3(second?.109:.127,second?.049:.067,.065);
+                }else if(second){centre.y-=.048;size.y-=.048;}
+              }
               vec3 w=centre-chairP;
               vec3 entry=(w-sense*size)*dinv;
               vec3 exitT=(w+sense*size)*dinv;
@@ -496,7 +504,28 @@ const chairs = String.raw`
               bool edge=entry.x>max(entry.y,entry.z);
               float inset=min(size.x-abs(r.x),size.z-abs(r.z));
               float shoulder=max(0.,r.y-size.y+(rest?.022:.048));
-              if(abs(r.x)+shoulder>size.x+.0015&&r.z*front>-.045)continue;
+              vec3 paddingNormal=vec3(0.);
+              if(sumi){
+                // Intersect only the interval inside this bolster.
+                // The crown is rounded on all faces, including its
+                // back. Starting from the slab keeps the grazing case
+                // bounded. The small shear is the rake of the seat.
+                float radius=rest?.042:.047;
+                vec3 boxCore=size-vec3(radius);
+                float stepLength=.897*inversesqrt(dot(chairD,chairD));
+                float distanceToPad=0.;
+                for(int i=0;i<5;i++){
+                  vec3 cut=max(vec3(0.),abs(r)-boxCore);
+                  distanceToPad=length(cut)-radius;
+                  if(distanceToPad<.00082)break;
+                  t+=stepLength*distanceToPad;
+                  r=chairP+chairD*t-centre;
+                }
+                vec3 delta=r-clamp(r,-boxCore,boxCore);
+                if(t>=min(leave,closest)||length(delta)>radius+.0016)continue;
+                paddingNormal=normalize(delta+1.e-8);
+                inset=min(size.x-abs(r.x),size.z-abs(r.z));
+              }else if(abs(r.x)+shoulder>size.x+.0015&&r.z*front>-.045)continue;
               float seamX=abs(abs(r.x)-size.x*.717);
               float stitch=1.-smoothstep(.002,.006+aa,seamX);
               float bolster=smoothstep(.54,.904,abs(r.x)/size.x);
@@ -545,12 +574,12 @@ const chairs = String.raw`
                   float yoke=smoothstep(size.y-.105,size.y-.021,r.y);
                   float land=max(facing,.797*yoke)*(second?.479:1.);
                   float welt=1.-smoothstep(.001,.006+aa,abs(flankD+.009));
-                  vec3 hide=mix(vec3(.317,.215,.162),vec3(.605,.462,.327),roll);
+                  vec3 hide=mix(vec3(.201,.083,.042),vec3(.472,.269,.136),roll);
                   upholstery=mix(upholstery,hide*(edge?.62:.93),land);
                   upholstery+=vec3(.183,.173,.129)*welt+.034*mesh*(1.-bolster);
                   if(!second&&r.z>.04){
                     vec2 slot=abs(vec2(abs(r.x)-.082,r.y-size.y+.066))-vec2(.035,.013);
-                    float edgeD=max(slot.x,slot.y);
+                    float edgeD=length(max(vec2(0.),slot+.008))-.008;
                     upholstery=mix(upholstery,vec3(.023,.028,.03),1.-smoothstep(-aa,aa,edgeD));
                     upholstery+=.146*(1.-smoothstep(.002,.005+aa,abs(edgeD-.003)));
                   }
@@ -573,16 +602,31 @@ const chairs = String.raw`
                 float band=abs(r.y)-.587*size.y;
                 float piping=1.-smoothstep(.002,.005+aa,abs(band));
                 float face=1.-smoothstep(.58,.78,abs(r.x)/size.x);
-                upholstery=mix(vec3(.508,.353,.254),upholstery,
+                upholstery=mix(vec3(.396,.218,.106),upholstery,
                   face*(1.-smoothstep(-.004,.007+aa,band)));
                 upholstery+=.078*piping;
+              }
+              if(sumi){
+                // The facing changes continuously over the pad. Occlusion
+                // sits beneath the wing and at the piping, with a sheen
+                // from the clerestory across the upper grain.
+                float shoulderLight=max(0.,dot(paddingNormal,vec3(-.477,.717,.507)));
+                float flex=abs(dot(paddingNormal,D));
+                float trim=pow(1.-min(1.,flex),2.);
+                float shadow=second?.683:.951;
+                float nip=rest?.038:.016;
+                float welting=1.-smoothstep(.001,.005+aa,abs(r.z-nip));
+                float land=1.-smoothstep(.041,.052,abs(r.z));
+                upholstery*=shadow*(.514+.745*shoulderLight+.126*flex);
+                upholstery*=1.-.477*welting*land;
+                upholstery+=shadow*(.072*trim+.121*pow(shoulderLight,9.));
               }
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
             if(!single && abs(D.z)>.06) {
               float neck=(z-.208*front-P.z)/D.z;
-              vec2 a=P.xy+D.xy*neck-vec2(x,seatTop);
+              vec2 a=P.xy+D.xy*neck-vec2(x,seatTop-(sumi&&second?.096:0.));
               if(neck>0.&&neck<closest&&abs(a.y-.026)<.043&&abs(abs(a.x)-.057)<.012){
                 cabin=vec3(.297,.316,.307)*fill;
                 closest=neck;

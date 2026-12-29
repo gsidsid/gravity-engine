@@ -497,6 +497,10 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // and service optics, including lights in the same drawing, unchanged.
     if(motorLights.y<0.&&vDiffuseUV.y> -23.5&&vDiffuseUV.y<0.&&
       (fitted.z==67.||fitted.z==68.||fitted.z==73.))minimumPaint=.0055;
+    // Black carbon restores the distinction between the rubbed shoulder
+    // and mould land. The unmarked sidewall is darker than painted stock.
+    if(motorLights.y<0.&&vDiffuseUV.y< -23.5&&vDiffuseUV.y> -43.&&
+       layer==${layers.rubber})minimumPaint=.0082;
   #endif
   if(kindOut<1.5)albedo+=(1.-metal)*max(0.,minimumPaint-dot(albedo,vec3(.3,.6,.1)))*mix(vec3(1.),albedo/max(.002,dot(albedo,vec3(.3,.6,.1))),.5);
   // Keep the ordinary opaque finish through shading. Only weather needs
