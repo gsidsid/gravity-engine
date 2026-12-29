@@ -10,6 +10,24 @@ type Family = {
 
 const side = cell * quads
 const radius = side << top
+const first = .32
+
+/** Time for one occupied queue to turn over, in flight seconds. Blend
+ * over one queue of replies. A stop, jump or spare capacity starts a
+ * fresh estimate instead of inheriting the previous crossing's delay. */
+export function queueDelay(previous: number, travel: number, speed: number,
+  issued: number, waiting: number, slots: number) {
+  const seconds = travel / speed
+  if (!(speed > 2 * side && seconds > 0 && seconds < .5 && issued >= slots)) return 0
+  return Math.min(.5, (previous + seconds) / (1 + (issued - waiting) / slots))
+}
+
+/** Allow extra lead only when even two more requests can miss the
+ * nearest crossing. Include all four siblings in the delivery cost. */
+export function delayedFamily(delay: number, slots: number) {
+  return delay * (1 + 2 / slots) > first ? delay * (1 + 4 / slots) : 0
+}
+
 // There are at most 256 possible rows or columns of 256 m parents.
 // A numeric key avoids allocating a string at every sample on the arc.
 const key = (level: number, x: number, z: number) => (level * 256 + x) * 256 + z
@@ -25,6 +43,7 @@ export function flightPressure(
   request: (level: number, x: number, z: number, rank: number) => void,
   lookup?: (level: number, x: number, z: number) => { mesh?: object, asked: boolean } | undefined,
   relief?: (level: number, x: number, z: number) => number,
+  delivery = 0,
 ) {
   const speed = Math.hypot(course.x, course.z)
   if (!(speed > 2 * side)) return
@@ -79,7 +98,7 @@ export function flightPressure(
     Math.abs(dx * course.z - dz * course.x) * near < side
   let checked = -1, supplied = false
   let n = 0
-  for (let t = .32; t <= horizon; t += stride) {
+  for (let t = first; t <= horizon; t += stride) {
     const along = turn ? Math.sin(turn * t) / turn : t
     const across = turn ? (1 - Math.cos(turn * t)) / turn : 0
     const x = eye.x + along * course.x - across * course.z
@@ -178,6 +197,13 @@ export function flightPressure(
         course.y > .2 * speed && speed * (scan + interval) < 4 * side &&
         relief && relief(level, x, z) > 18)
       shoulder -= interval
+    // A sharp 32 m parent on the actual bank can hold up every finer
+    // group below it. Advance that crossing one interval only if the
+    // flight still fits inside one parent over the scan and delivery.
+    if (delivery && turn && level === 2 && direct < Infinity &&
+        speed * (scan + Math.max(interval, delivery)) < 4 * side &&
+        relief && relief(level, x, z) > 18)
+      shoulder = Math.min(shoulder, path - interval)
     request(level, x, z, -1.7 + .19 * Math.min(path, shoulder))
   }
 }
