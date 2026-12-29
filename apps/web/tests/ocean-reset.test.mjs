@@ -15,7 +15,7 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/[.](ts|json)$/.test(name)) name += '.ts'
+      if (/^\.\.?\//.test(name) && !/[.](ts|js|json)$/.test(name)) name += '.ts'
     }
     return next(name, context)
   },
@@ -36,10 +36,10 @@ const cold = { ...frame(0, [5, 0, -1]), air_k: 245 }
 const storm = { ...frame(0, [-7, 0, 29]), clearance: 11000 }
 const bytesChanged = (a, b) => a.reduce((n, v, i) => n + (v !== b[i]), 0)
 
-for (const traced of [true, false]) test('an accepted weather change at the same second restores fresh seas, traced=' + traced, t => {
+for (const key of ['ocean', 'estuary']) test('a weather change at the same second restores fresh seas in the ' + key, t => {
   const engine = new NullEngine()
   const scene = new Scene(engine)
-  if (traced) scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
+  scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
   const pixels = new Map()
   let uploads = 0
   const put = RawTexture.prototype.update
@@ -48,9 +48,11 @@ for (const traced of [true, false]) test('an accepted weather change at the same
     pixels.set(this, data.slice())
     return put.call(this, data)
   })
-  const ocean = createOcean(scene)
+  const ocean = createOcean(scene, seas[key])
   const water = scene.getMaterialByName('Swell and whitecaps')
-  const names = traced ? ['long_', 'middle_', 'fine_'] : ['early', 'late']
+  assert.ok(!water.options.samplers.includes('mirrorMap'))
+  assert.ok(!water.options.samplers.includes('early') && !water.options.samplers.includes('late'))
+  const names = ['long_', 'middle_', 'fine_']
   const images = m => names.map(n => pixels.get(m._textures[n]))
   const spray = scene.getMeshByName('Entrained water')
   t.after(() => { ocean.dispose(); scene.dispose(); engine.dispose() })
@@ -59,13 +61,13 @@ for (const traced of [true, false]) test('an accepted weather change at the same
   const meshes = [...scene.meshes], textures = [...scene.textures]
   ocean.update(cold)
   assert.equal(uploads, count, 'an ordinary pause repeats no uploads')
-  if (traced) assert.ok(water._vectors4.ice.x > .5)
+  assert.ok(water._vectors4.ice.x > .5)
   ocean.restart()
   ocean.update(storm)
   const after = images(water)
   assert.deepEqual(scene.meshes, meshes)
   assert.deepEqual(scene.textures, textures)
-  const fresh = createOcean(scene)
+  const fresh = createOcean(scene, seas[key])
   fresh.update(storm)
   const reference = images(fresh.root.getChildMeshes().find(m => m.name === 'Open water').material)
   for (let i = 0; i < names.length; i++) {
@@ -75,7 +77,7 @@ for (const traced of [true, false]) test('an accepted weather change at the same
     assert.equal(wrong, 0, names[i])
   }
   fresh.dispose()
-  if (traced) assert.equal(water._vectors4.ice.x, 0, 'no residual frozen water on a high arrival')
+  assert.equal(water._vectors4.ice.x, 0, 'no residual frozen water on a high arrival')
   // A held frame must keep its propulsion marks, even if thrust has stopped.
   ocean.update(frame(.25, cold.wind, .95))
   assert.ok(spray.isEnabled())

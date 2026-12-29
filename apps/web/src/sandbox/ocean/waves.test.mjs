@@ -1,15 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  bands,
-  createSpectrum,
-  inverseTransform,
-  packBands,
-  packWaves,
-  swellCount,
-  tileMetres,
-  tileSize,
-} from './waves.ts'
+import { inverseTransform, packWaves, swellCount, tileSize } from './waves.ts'
+import { createCascade, packPatches, patches } from './cascades.ts'
+import { seas } from './liquids.ts'
 
 test('wave phase survives rebasing and dropped harmonics', () => {
   const frame = {
@@ -64,20 +57,23 @@ test('inverse FFT reconstructs a complex sinusoid in both dimensions', () => {
   }
 })
 test('surface spectrum is repeatable with absolute time, directional and responsive to wind', () => {
-  const spectrum = createSpectrum()
-  const at = (time, u, v) => {
-    const samples = new Uint8Array(tileSize ** 2 * 4)
-    spectrum(samples, time, u, v)
-    return samples
+  for (const [i, patch] of patches.entries()) {
+    const spectrum = createCascade(seas.ocean, i)
+    const at = (time, u, v) => {
+      spectrum.reset()
+      spectrum.step(time, u, v)
+      return spectrum.pixels.slice()
+    }
+    const sea = at(42, 9, 2)
+    assert.notDeepEqual(sea, at(42.1, 9, 2))
+    assert.notDeepEqual(sea, at(42, -9, -2))
+    // Slopes remain resolved even where the shortest crests have little
+    // height. Their RMS must increase with wind in all three patches.
+    const rms = data => Math.sqrt(data.reduce((s, v, k) =>
+      s + (k % 4 < 2 ? (v - 128) ** 2 : 0), 0) / tileSize ** 2)
+    assert.ok(rms(sea) > rms(at(42, 0, 0)) * 2, patch.metres + ' m')
+    assert.deepEqual(sea, at(42, 9, 2))
   }
-  const sea = at(42, 9, 2)
-  assert.notDeepEqual(sea, at(42.1, 9, 2))
-  assert.notDeepEqual(sea, at(42, -9, -2))
-  const rms = (data) =>
-    Math.sqrt(data.reduce((s, v, i) => s + (i % 4 === 2 ? (v - 128) ** 2 : 0), 0) / tileSize ** 2) /
-    416
-  assert.ok(rms(sea) > rms(at(42, 0, 0)) * 2)
-  assert.deepEqual(sea, at(42, 9, 2))
 })
 
 test('all sixteen swells are included at the contact point', () => {
@@ -109,14 +105,12 @@ test('all sixteen swells are included at the contact point', () => {
 })
 
 test('spectral patch identities follow world position across camera cuts and cell boundaries', () => {
-  const wind = [7.5, 0, -4.5],
-    time = 301.8
   const sample = (x, z, offset) => {
     const out = []
-    packBands(out, { offset, time, wind })
-    return bands.flatMap(([scale], i) => {
-      const west = ((x - offset[0]) * scale) / tileMetres,
-        south = ((z - offset[1]) * scale) / tileMetres
+    packPatches(out, offset)
+    return patches.flatMap(({ metres }, i) => {
+      const west = (x - offset[0]) / metres,
+        south = (z - offset[1]) / metres
       return [
         west - south / Math.sqrt(3) + out[i * 4] + out[i * 4 + 2],
         (2 * south) / Math.sqrt(3) + out[i * 4 + 1] + out[i * 4 + 3],
