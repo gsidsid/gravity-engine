@@ -248,6 +248,7 @@ const aperture = String.raw`
           ${reveal}
           float closest=max(.012,min(ty,min(tx,tz)));
           vec3 hit=P+D*closest;
+          float exitPane=-1.;
           vec3 cabin=vec3(.04,.054,.064);
           float night=1.-roadDay;
           float lotCode=mod(-floor(motorLights.y*.5+.25)-1.,64.);
@@ -370,6 +371,7 @@ const aperture = String.raw`
             }
             cut=max(cut,.038-post);
             float aperture=1.-smoothstep(-aa,aa,cut);
+            if(cut<0.&&compact&&!enclosed)exitPane=closest;
             float metal=1.-smoothstep(.005,.014+aa,abs(cut-.024));
             float sill=1.-smoothstep(.004,.031+aa,abs(hit.y-sash.x+.039));
             float seatRail=1.-smoothstep(.011,.049+aa,abs(hit.y-sash.x+.127));
@@ -852,8 +854,16 @@ export const roadGlass = String.raw`
               vec3 back=vec3(.067,.071,.084)*fill;
               if(D.z>0.)back+=vec3(.116,.149,.168)*(1.-smoothstep(-.014,-.003+aa,pad));
               cabin=mix(cabin,back,1.-smoothstep(-aa,aa,mirror));
+              if(mirror<.0)exitPane=-1.;
             }
           }
+          #if defined(LUMEN) && defined(THIN_INSTANCES) && defined(PORT_FACE) && !defined(CITY_SHAPES)
+            // Keep the actual depth and illumination of every seat,
+            // upright and instrument. Only a clear ray exiting the far
+            // leaf admits the street, sky or a passing car behind it.
+            if(abs(fitted.x-319.)<.25 && exitPane>0. && closest>=exitPane &&
+                seam>.013 && reach>.56 && seal<.31)discard;
+          #endif
           if(closeSkin>0.){
             // The heating grid and the unswept corners stay fixed in
             // laminate coordinates as the cabin shifts beneath them.
