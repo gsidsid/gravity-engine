@@ -882,7 +882,7 @@ void main(){
   vec2 at=vUV*full;                 // unjittered position in render pixels
   ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
-  float w=0.,nearest=1.,close=0.,blown=0.,samples=0.;
+  float w=0.,nearest=1.,farthest=0.,close=0.,blown=0.,samples=0.;
   // One box statistic per source pixel let a lone blade validate stale
   // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
   // both moments continuous as the output crosses a texel boundary.
@@ -906,6 +906,7 @@ void main(){
     mean+=tap*c;square+=tap*c*c;
     float z=texelFetch(depthMap,t,0).r;
     if(z<nearest){nearest=z;front=t;}
+    farthest=max(farthest,z);
   }
   if(w<=0.){outColor=vec4(0.);return;}
   vec3 now=sum/w;
@@ -950,10 +951,22 @@ void main(){
   if(isnan(prior.a)||isinf(prior.a)||sign(prior.a)!=sign(tag))return;
   // Reject newly visible surfaces before reading the colour footprint.
   float error=sky?0.:abs(abs(prior.a)-min(c.w,65000.))/(.025+.018*c.w);
+  // The nearest of nine depths jumps between blades even for a fixed
+  // camera. At subpixel motion they still cover the same output pixel.
+  // Require foliage in the site frame, similar range and negligible
+  // forward motion. The latter matters at the focus of an approach.
+  float speed=length(shift*target),foliage=0.;
+  if(code==3&&!ship&&!sky&&speed<.7&&abs(c.w-depth)<.005+.001*depth){
+    float gap=abs(c.w-prior.a)/max(.5,c.w);
+    foliage=(1.-smoothstep(.1,.7,speed))*(1.-smoothstep(.16,.4,gap));
+    // A single opaque layer exposing a new depth is a real disocclusion.
+    // A mixed footprint can trade which of its blades is seen first.
+    float layers=smoothstep(.005,.035,(metres(farthest)-depth)/max(.5,depth));
+    error*=1.-foliage*layers;
+  }
   if(error>=2.)return;
-  vec3 old=pastAt(uv,prior);
+  vec3 old=foliage>0.&&speed<.01?prior.rgb:pastAt(uv,prior);
   if(any(isnan(old))||any(isinf(old)))return;
-  float speed=length(shift*target);
   vec3 history=toY(calm(min(old,vec3(64.))));
   float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
   // Leaves and blades sway without telling how far, so in wind they keep only
@@ -963,10 +976,15 @@ void main(){
   swaying=max(swaying,smoothstep(.02,.3,blown));
   if(moving>.5||sky||apart>0.||swaying>0.){
     float reach=mix(1.6,1.,clamp(speed*.2+.5*swaying,0.,1.));
+    // A sparse blade need not hit every jitter phase. Keep a short
+    // local average, still bounded by this frame's colour and depth.
+    float tuft=foliage*(1.-smoothstep(.02,.3,blown))*(1.-smoothstep(0.,1.,apart));
+    reach=mix(reach,2.4,tuft);
     vec3 v=history-mean,u=abs(v/max(square*reach,vec3(.0018)));
     float m=max(u.x,max(u.y,u.z));
     if(m>1.)history=mean+v/m;
-    hold=min(hold,mix(mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart)));
+    float limit=mix(mix(9.,3.,clamp(speed*.075+.75*swaying,0.,1.)),1.5,smoothstep(1.,8.,apart));
+    hold=min(hold,mix(limit,6.,tuft));
     hold*=1.-.8*smoothstep(1.5,5.,m);
   }else{
     // A still picture gathers many frames. Where finer ground, a texture or
