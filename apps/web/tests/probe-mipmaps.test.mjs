@@ -1,13 +1,14 @@
-// node tests/probe-mipmaps.test.mjs --gpu [--bench]
+// node tests/probe-mipmaps.test.mjs --gpu [--bench] [--mrt]
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--gpu'))
   test('hidden probe draws hold all mips until a complete cube matches Babylon on every face and channel', async t => {
-    const reports = await withGPU(async bench => {
+    const reports = await withGPU(async ({ bench, mrt }) => {
       const { engine, scene, device, read, FreeCamera, Vector3, EffectRenderer, EffectWrapper } = window.fixture
       const { observationProbe } = await import('/src/sandbox/view/observation.ts')
+      const { together } = mrt ? await import('/tests/probe-levels.mjs') : {}
       scene.useRightHandedSystem = true
       scene.activeCamera = new FreeCamera('observer', Vector3.Zero(), scene)
       const quad = new EffectRenderer(engine)
@@ -36,8 +37,10 @@ if (process.argv.includes('--gpu'))
       }
       async function study(size) {
         const candidate = observationProbe(scene, size)
-        const reference = new candidate.probe.constructor('Single target', size, scene, true, false, false)
+        const reference = mrt ? observationProbe(scene, size).probe :
+          new candidate.probe.constructor('Single target', size, scene, true, false, false)
         const stock = reference.cubeTexture, flight = candidate.rtt
+        const passes = together?.(engine, flight)
         attach(stock)
         attach(flight)
         let bytes = 0, changed = 0, held = 0, refreshed = 0
@@ -47,9 +50,9 @@ if (process.argv.includes('--gpu'))
         function draw(target, bits, stamp, pending, trial) {
           mask = bits
           epoch = stamp
-          if (target === flight) {
-            candidate.field.pending = pending
-            candidate.field.trial = trial ? paint : undefined
+          if (target === flight || mrt) {
+            target.metadata.observation.pending = pending
+            target.metadata.observation.trial = trial ? paint : undefined
           }
           target.render()
           if (!target.getInternalTexture().generateMipMaps) throw Error('Probe left mip generation disabled')
@@ -104,15 +107,15 @@ if (process.argv.includes('--gpu'))
         }
         candidate.probe.dispose()
         reference.dispose()
-        return { size, bytes, changed, held, refreshed, pairs }
+        return { size, bytes, changed, held, refreshed, pairs, passes }
       }
       const report = [await study(64), await study(128)]
       paint.dispose()
       quad.dispose()
       return report
-    }, process.argv.includes('--bench'))
-    for (const { size, bytes, changed, held, refreshed, pairs } of reports) {
-      t.diagnostic(JSON.stringify({ size, bytes, changed, held, refreshed }))
+    }, { bench: process.argv.includes('--bench'), mrt: process.argv.includes('--mrt') })
+    for (const { size, bytes, changed, held, refreshed, pairs, passes } of reports) {
+      t.diagnostic(JSON.stringify({ size, bytes, changed, held, refreshed, passes }))
       assert.equal(bytes, 8 * 6 * 4 * (4 * size ** 2 - 1) / 3)
       assert.equal(changed, 0)
       assert.ok(held > 0 && refreshed > 0)
