@@ -288,11 +288,12 @@ void main(){
     vec4 w=swells[i];
     float k=length(w.xy);
     float fade=1.-smoothstep(1.7,3.14,k*gap);
-    if(fade==0.)continue;
-    w.z*=sway*grouped(set,i,far);
-    float angle=crestPhase(w,plane);
-    y+=fade*w.z*sin(angle);
-    curl+=w.xy*w.z*fade*cos(angle);
+    if(fade>0.){
+      w.z*=sway*grouped(set,i,far);
+      float angle=crestPhase(w,plane);
+      y+=fade*w.z*sin(angle);
+      curl+=w.xy*w.z*fade*cos(angle);
+    }
   }
   // Keep the exact surface of the solver where the ship can touch it.
   float away=smoothstep(14.,70.,r);

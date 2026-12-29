@@ -114,6 +114,8 @@ if (process.argv.includes('--gpu'))
         const expected = h * (1 - t * t * (3 - 2 * t)), delta = Math.abs(mesh - expected)
         if (!(delta < .0001)) errors.push({ label, delta, mesh, expected, h })
       }
+      if (errors.length) t.diagnostic('Mesh heights at contact ' +
+        JSON.stringify(samples.filter((_, i) => cases[i].distance === 0).map(([h, , , mesh]) => [h, mesh])))
       assert.equal(errors.length, 0, JSON.stringify(errors.sort((a, b) => b.delta - a.delta).slice(0, 8)))
       await t.test('long crests pass under a flying ship but stay clear of the entire solver contact envelope', () => {
         for (const h of heights) {
