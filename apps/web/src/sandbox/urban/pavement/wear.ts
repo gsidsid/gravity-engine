@@ -1,29 +1,51 @@
-// Stock numbers 76–79 describe the *cut geometry* in the road survey.
-// Measurements are in metres in the local pavement frame. Scuffs and
-// aggregate should never grow with a wider street or a longer bridge.
-// Both lighting paths call this block after establishing the base finish.
+// Paving on the road model and commercial plots. Keep wear in metres.
+// Site coordinates carry large repairs across model boundaries. The
+// short strokes and grooves use the local drawing for sub-centimetre work.
+// Both callers pass their filtered footprint and apply pavementTint once.
 export const streetWear = String.raw`
 {
   float asphalt=float(coat==76);
   float marked=float(coat==77);
-  float closeRange=1.-smoothstep(.024,.158,span);
-  float grainRange=1.-smoothstep(.003,.026,span);
-  // Mix a district-wide film with the local ground. Do not tie a patch of
-  // salt or dust to the start of a repeated road segment.
-  float bank=siteNoise(siteP.xz*vec2(.132,.071));
-  float scuff=siteNoise(siteP.xz*vec2(.327,.48)+bank*.62);
-  float mottling=(bank-.5)*.163+(scuff-.5)*.224;
-  float pitting=0.;
-  float grit=0.;
-  if(closeRange>0.){
-    float fines=siteNoise(at*26.1+scuff*.46);
-    float stone=siteNoise(at*6.31+1.3*fines);
-    pitting=1.-smoothstep(.16,.34,fines*.72+stone*.28);
-    grit=closeRange*((stone-.5)*.177+(fines-.5)*.143-.26*pitting);
-    if(grainRange>0.) {
-      float chips=siteNoise(at*134.67+fines*.21);
-      float grains=siteHash(floor(at*397.))-.5;
-      grit+=grainRange*(.239*(chips-.5)+.153*grains);
+  float wheel=float(coat==76&&coating<.71);
+  float closeRange=1.-smoothstep(.032,.162,span);
+  float grainRange=1.-smoothstep(.004,.019,span);
+  float roadRange=1.-smoothstep(.267,1.76,span);
+  float outside=step(-1.5,fitted.x);
+  float dry=float(portDust.w>.26&&portDust.w<.45);
+  float polarWeight=step(.48,portDust.w);
+  vec2 world=siteP.xz;
+  float bank=.5,scuff=.5,bed=.5,stone=.5,fines=.5,pitting=0.,grit=0.;
+  float damage=0.,rub=0.;
+  if(coat!=79){
+    bank=siteNoise(world*vec2(.132,.071));
+    scuff=siteNoise(world*vec2(.327,.48)+bank*.62);
+    if(roadRange>0.)bed=siteNoise(world*.0371+vec2(17.4,5.2));
+    if(closeRange>0.){
+      // Exposed aggregate clumps in the binder. Chips span 5–18 mm
+      // and their pale arris and occluded underside share one contour.
+      stone=siteNoise(at*6.31+.581*scuff);
+      if(span<.064)fines=mix(.5,siteNoise(at*24.8+stone*.56),1.-smoothstep(.013,.064,span));
+      pitting=(1.-smoothstep(.159,.346,fines*.61+stone*.39))*closeRange;
+      grit=closeRange*((stone-.5)*.277+(fines-.5)*.226)-.292*pitting;
+      if(grainRange>0.){
+        vec2 lattice=mat2(38.24,-17.28,17.28,38.24)*at;
+        float key=siteHash(floor(lattice));
+        vec2 point=fract(lattice)-.5+.265*(fract(key*vec2(38.91,61.39))-.5);
+        point.x+=point.y*(key-.5)*.84;
+        vec2 cut=abs(point)*vec2(1.08,.93);
+        float facet=max(max(cut.x,cut.y),.701*cut.x+.69*cut.y);
+        float size=.154+.155*fract(key*176.34);
+        float aa=max(.017,span*21.);
+        float rock=1.-smoothstep(size-aa,size+aa,facet);
+        float flaky=fract(73.15*key)-.416;
+        float lip=1.-smoothstep(.001,aa+.042,abs(facet-size));
+        float weight=grainRange*(.36+.53*stone)*(1.-.56*wheel-.39*marked);
+        grit+=weight*(rock*flaky*1.54-.139*lip);
+        slope+=weight*lip*(.18*point/(.081+facet));
+        float fleck=siteHash(floor(lattice*4.617+key))-.5;
+        grit+=weight*fleck*(1.-smoothstep(.001,.0063,span))*.44;
+        surface-=.083*weight*flaky*rock;
+      }
     }
   }
   if(coat==79){
@@ -51,60 +73,86 @@ export const streetWear = String.raw`
       slope+=.36*weight*shoulder*cell/max(.001,radial);
     }
   }else{
-    float wheel=float(coat==76 && coating<.71);
-    // The contact bands are a record of pressure. Only the part
-    // covered by unbroken binder returns a wet, grazing highlight.
-    // The stock number distinguishes that pour from rough aggregate.
-    float glaze=smoothstep(.43,.76,.43*bank+.57*scuff-.11*pitting);
-    float rainTrack=wheel*glaze;
-    surface+=wheel*(.199-.036*glaze);
-    brightness*=1.+wheel*(.053-.082*glaze);
-    // Thermoplastic line paint picks out high aggregate. Only the binder
-    // wears through, leaving the shape of the vector marking undisturbed.
-    float chips=marked*closeRange*clamp(1.9*pitting+.12-.23*scuff,0.,1.);
-    brightness*=max(.27,1.+mottling*(.91-.44*marked)+grit*(.84+.37*asphalt)-.13*rainTrack-.65*chips);
-    surface+=.11*(scuff-.5)+.062*(bank-.5)+.133*chips-.058*rainTrack;
-    depression*=1.-.14*closeRange*pitting;
+    float mottling=(bank-.5)*.176+(scuff-.5)*.298;
+    // The pressure strips are surveyed geometry, shared with pedestrian
+    // crossings and halt lines. A wheel closes the pores but allows some
+    // churned gravel under braking, especially where two repairs meet.
+    float glaze=smoothstep(.41,.758,.43*bank+.57*scuff-.11*pitting);
+    rub=wheel*glaze;
+    float chip=marked*closeRange*clamp(1.37*pitting+.12-.25*scuff,0.,1.);
+    brightness*=max(.31,1.+mottling*(.84-.42*marked)
+       +grit*(.77+.31*asphalt-.26*wheel)-wheel*.041-.156*rub-.63*chip);
+    surface+=wheel*.187-.102*rub+.12*(scuff-.5)+.073*(bank-.5)+.163*chip;
+    depression*=1.-.183*pitting;
   }
-  // Deicing leaves a chalky bloom at the edge of wet patches. Worn
-  // running bands polish faster and stay dark in the hollows. Use the
-  // city parcel frame here so the two sides of a span share the stain.
+
   if(coat==76||coat==77){
-    float roll=1.-smoothstep(.32,2.41,span);
-    vec2 world=siteP.xz;
-    float bed=siteNoise(world*.0371+vec2(17.4,5.2));
-    float polish=float(coat==76&&coating<.71);
-    float pavement=asphalt*(1.-.13*polish);
-    float fogOil=smoothstep(.625,.91,.48*bank+.34*bed+.18*scuff);
-    float bleed=smoothstep(.48,.59,bank*.58+bed*.42+.067*scuff);
-    float salts=4.*bleed*(1.-bleed);
-    brightness*=1.+pavement*((bed-.5)*.33+salts*.091)-fogOil*.21;
-    surface-=fogOil*.121+polish*(.019+.017*bleed);
-    // Long sealed scars are discontinuous. Resolve the ragged edges of
-    // each strip at ground level and integrate to the filter footprint.
-    if(roll>.01){
-      vec2 q=world*vec2(.169,.113)+vec2(7.41,-3.72);
-      float block=siteNoise(q);
-      float risk=smoothstep(.445,.701,bed*.42+scuff*.33+bank*.25);
-      float abrasion=smoothstep(.57,.82,scuff*.44+block*.41+.21*bank+.093*pitting);
-      float crack=0.,shoulder=0.;
-      if(span<.63&&risk>.004){
-        float jag=siteNoise(world*1.216);
-        float worm=siteNoise(world*4.73+vec2(14.7,37.3));
-        float vein=(block-.5)*9.1+.424*(jag-.5)+.114*(worm-.5);
-        float width=max(.011,span*.94);
-        float seam=.013+.059*jag*jag;
-        float k=clamp(.09/width,0.,1.)*risk*(1.-smoothstep(.16,.63,span));
-        crack=k*(1.-smoothstep(seam-width,seam+width,abs(vein)));
-        shoulder=k*(1.-smoothstep(.004,.034+width,abs(abs(vein)-seam)));
-        slope+=pavement*vec2(.074,-.084)*sign(vein)*shoulder;
+    float press=asphalt*(1.-wheel*.61);
+    float oil=smoothstep(.614,.891,.48*bank+.34*bed+.18*scuff);
+    brightness*=1.+press*(bed-.5)*.292-oil*.237;
+    surface-=oil*.116+wheel*.028;
+    // Keep forecourt rubber under a roof. Outside, a sparse set of
+    // utility trenches cuts through the compacted course. Use a different
+    // extent, age and shoulder for each saw cut, never a repeated decal.
+    if(roadRange>0.&&outside>.5){
+      vec2 pitch=vec2(6.32,5.57);
+      vec2 bay=(world+vec2(8.14,-3.79))/pitch;
+      bay.x+=.409*mod(floor(bay.y),2.);
+      float job=siteHash(floor(bay)+vec2(6.87,41.24));
+      float sealant=0.,repair=0.;
+      float blur=max(.007,.83*span);
+      if(job>.51&&span<.58){
+        vec2 seedPair=fract(job*vec2(17.23,55.7));
+        vec2 pos=(fract(bay)-.5)*pitch;
+        pos+=(seedPair-.5)*vec2(1.03,.935);
+        vec2 r=vec2(1.32+seedPair.y*.562,.431+seedPair.x*.563);
+        if(job<.719)r=r.yx;
+        // Approximately 20–45 mm of crumbling sealant around an
+        // irregular rectangular repair, blended over the pixel width.
+        vec2 q=abs(pos)-r;
+        float chip=(stone-.5)*.071+(fines-.5)*.033;
+        float boundary=max(max(q.x,q.y),.702*(q.x+q.y)+.056)+chip;
+        float fade=1.-smoothstep(.27,.58,span);
+        repair=fade*(1.-smoothstep(-blur,blur,boundary));
+        sealant=fade*(1.-smoothstep(.015-blur,.033+blur,abs(boundary)))*min(1.,.041/blur);
+        float lip=sealant*(.35+.65*stone);
+        vec2 normal=sign(pos)*vec2(step(q.y,q.x),step(q.x,q.y));
+        slope+=normal*press*sign(boundary)*lip*.124;
+        brightness*=1.+asphalt*(repair*(seedPair.x*.356-.324)-.366*lip);
+        depression*=1.-sealant*.176;
+        surface-=asphalt*(.068*repair+.096*lip);
       }
-      // Keep the binder visible through chips in painted thermoplastic.
-      // Oil on top of paint stays glossier than the surrounding grit.
-      float bare=clamp(abrasion*.64+.27*closeRange*pitting+.38*crack,0.,.83);
-      brightness*=max(.22,1.+roll*(asphalt*(.19*(block-.5)-.57*crack+.113*shoulder-.157*abrasion)-marked*bare));
-      surface+=roll*(marked*.19*bare-asphalt*(.165*crack+.086*abrasion));
-      depression*=1.-roll*(.19*crack+.068*abrasion);
+
+      // Branches and a ragged fringe meet at the same stressed section.
+      // A fresh repair interrupts the deep fracture. No repeating grid.
+      float risk=smoothstep(.328,.697,.52*bank+.19*bed+.29*scuff);
+      float crack=0.;
+      if(risk>.005&&span<.442){
+        float joint=siteNoise(world*.378+vec2(12.261,55.31))-.498;
+        float split=siteNoise(world.yx*vec2(1.443,.991)+.171*scuff)-.481;
+        float roughEdge=.122*(stone-.5)+.037*(fines-.5);
+        float a=joint*2.48+.317*split+roughEdge;
+        float vein=abs(a);
+        float branch=abs(split*.826-.173*joint+.374*roughEdge);
+        float width=.009+.018*scuff+.024*pitting;
+        float reach=min(1.,(.031+width)/blur)*(1.-smoothstep(.128,.442,span));
+        float mainCut=1.-smoothstep(width-blur,width+blur,vein);
+        float splinter=(1.-smoothstep(.007-blur,.009+blur,branch))
+          *(1.-smoothstep(.041,.317,vein))*.67;
+        float land=1.-smoothstep(.005,.047+blur,abs(vein-width));
+        float resolved=risk*reach*(1.-repair*.84);
+        crack=resolved*max(mainCut,splinter);
+        float ridge=land*resolved;
+        brightness*=1.+asphalt*(ridge*.116-crack*.718);
+        slope+=press*vec2(.11,-.137)*sign(a)*ridge;
+        depression*=1.-crack*.241;
+        surface-=asphalt*crack*.138;
+      }
+      damage=clamp(.58*sealant+1.069*crack+pitting*.44,0.,1.);
+      float abrasion=smoothstep(.52,.837,.43*scuff+.41*bank+.18*stone+.119*pitting);
+      float bare=clamp(abrasion*.59+.199*pitting+.424*damage,0.,.78);
+      brightness*=1.-roadRange*(asphalt*.143*abrasion+marked*bare);
+      surface+=roadRange*(marked*.153*bare-asphalt*.078*abrasion);
     }
   }
   // Jointed precast paving in the city. Phase the returns with the block,
@@ -125,7 +173,8 @@ export const streetWear = String.raw`
     float grain=siteHash(part+vec2(82.7,3.15));
     float weather=siteHash(part.yx+vec2(41.23,.63));
     float cut=polar?.015:works?.010:.008;
-    cut+=.007*max(0.,scuff-.33)+.013*pitting;
+    float spall=smoothstep(.552,.853,(1.-fines)*.364+.329*weather+.36*stone);
+    cut+=.007*max(0.,scuff-.33)+.016*pitting+.041*spall*closeRange;
     vec2 bite=1.-smoothstep(vec2(cut-width),vec2(cut+width),joint);
     vec2 arris=1.-smoothstep(vec2(cut),vec2(cut+.019+width),joint);
     float fade=keep*min(1.,.033/width);
@@ -137,7 +186,34 @@ export const streetWear = String.raw`
     slope+=sign(st)*(.28*fade)*(arris-bite);
     depression*=1.-.49*fade*groove;
     surface+=.071*keep*(grain-.5)-.08*damp*keep;
+    damage=clamp(dirt*1.823+groove*fade*.393+.341*pitting,0.,1.);
+    // Broom marks cross at the joint. Isolated utility panels retain
+    // their gasket and grip when grit fills the saw cuts on either side.
     if(closeRange>.01){
+      vec2 across=grain>.5?at:at.yx;
+      float rake=siteNoise(across*vec2(11.73,.981)+weather*3.)-.5;
+      float streak=rake*closeRange;
+      brightness*=1.+.157*streak-.177*spall*dirt;
+      surface+=.053*streak;
+      if(grain<.142){
+        vec2 hood=abs(st)-min(pitch*vec2(.324,.356),vec2(.574,.628));
+        float edge=max(max(hood.x,hood.y),.709*(hood.x+hood.y)+.053);
+        float lip=1.-smoothstep(.006-width,.017+width,abs(edge));
+        float gasket=1.-smoothstep(-width,width,edge);
+        float grid=abs(fract(dot(st,vec2(8.91,8.91)))-.5);
+        float grip=(1.-smoothstep(.035,.107+width*7.,grid))*(1.-smoothstep(.009,.052,span));
+        brightness*=1.-closeRange*(.322*gasket+.306*lip-.154*gasket*grip);
+        surface-=.094*gasket*closeRange;
+        slope+=.178*sign(st)*lip*vec2(step(hood.y,hood.x),step(hood.x,hood.y))*closeRange;
+      }else if(weather>.689){
+        // A fractured corner, interrupted by its chipped lip.
+        float cleave=dot(joint,vec2(.748,.553))-.456*grain+.111*(stone-.5)+.038*(fines-.5);
+        float split=closeRange*min(1.,.018/width)*(1.-smoothstep(.003,.012+width,abs(cleave)));
+        brightness*=1.-.462*split;
+        depression*=1.-.26*split;
+        slope+=split*sign(st)*vec2(.097,.085)*sign(cleave);
+        damage+=.242*split;
+      }
       // Anchor pockets behind the corner chamfers, plus a shallow saw
       // relief on the long sides of removable surface heating trays.
       vec2 bolt=joint-(works?.107:.078);
@@ -155,6 +231,39 @@ export const streetWear = String.raw`
       }
     }
   }
+
+  // Wind sorts the mineral fines into the low points. Worn-through
+  // thermoplastic and aggregate share the same deposit, a much thinner
+  // film crosses actual wheelpaths. A sheltered room has neither.
+  if(coat<79&&outside>.5&&roadRange>0.){
+    float sidewalk=float(coat==78);
+    float dustBed=clamp(.59*damage+.243*pitting+.132*scuff,0.,1.);
+    float acrossPaint=1.-.77*marked;
+    if(dry>.5){
+      vec2 wind=vec2(dot(world,vec2(.917,.399)),dot(world,vec2(-.399,.917)));
+      float wave=siteNoise(wind*vec2(.239,1.34)+vec2(scuff*.7,bank*1.83));
+      // On a street section the longitudinal local axis begins at
+      // the junction and the slot drain starts at 5.77 m from crown.
+      float reach=abs(at.y);
+      float verge=smoothstep(3.81,5.58,reach)*(1.-smoothstep(5.81,6.59,reach));
+      float tail=.419*wave+.263*bank+.166*bed+.159*scuff+.226*dustBed
+        +.162*verge*asphalt+.193*(stone-.5)+.15*(fines-.5);
+      float banked=smoothstep(.561,.822,tail);
+      float grains=smoothstep(.59,.844,tail+.184*(stone-.5)+.17*(fines-.5));
+      float sand=clamp(.706*banked+.294*grains,0.,1.)*roadRange*acrossPaint*
+        (1.-.79*wheel-.63*sidewalk);
+      pavementTint+=sand*vec3(3.216,1.782,.697);
+      surface=mix(surface,.887,sand);
+      depression=mix(depression,.951,.76*sand);
+      slope*=1.-sand*.647;
+    }else{
+      float salt=smoothstep(.515,.782,.338*scuff+.447*bank+.202*bed+.263*dustBed);
+      float film=salt*acrossPaint*roadRange*(1.-.54*wheel-.53*sidewalk);
+      pavementTint+=film*mix(vec3(.258,.226,.147),vec3(.672,.797,.912),polarWeight);
+      surface+=.048*film;
+    }
+  }
+  brightness=clamp(brightness,mix(.146,.351,marked),1.893);
   surface=clamp(surface,.12,.97);
 }
 `

@@ -96,8 +96,9 @@ export const finishedStock = String.raw`
           int coat=int(stock);
           float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=rough;
           vec2 at=siteP.xz,slope=vec2(0.);
+          vec3 pavementTint=vec3(1.);
           ${streetWear}
-          color.rgb*=sqrt(max(.01,brightness*depression));
+          color.rgb*=sqrt(max(vec3(.01),brightness*depression*pavementTint));
           color.rgb+=irradiance*.087*(1.-surface)*max(0.,dot(slope,r.xz));
         }
       }
