@@ -19,15 +19,20 @@ async function open(page: Page, mode: string) {
   await page.evaluate(() => document.fonts.ready)
   if (mode !== 'Orbit') await page.getByRole('button', { name: mode, exact: true }).click()
   await expect(canvas).toHaveAttribute('data-mode', mode)
+  // A reset on restore would be invisible if we only tested the default view.
+  const initial = (await canvas.screenshot()).toString('base64')
+  await page.getByTitle('Zoom in', { exact: true }).click()
   const from = Number(await canvas.getAttribute('data-frame'))
   await page.waitForFunction(
     (n) => Number(document.querySelector('canvas')!.dataset.frame) > n,
     from + 10,
   )
+  const image = (await canvas.screenshot()).toString('base64')
+  expect((await compare(page, initial, image)).over2).toBeGreaterThan(0.006)
   return {
     problems,
     graphics: await canvas.getAttribute('data-graphics'),
-    image: (await canvas.screenshot()).toString('base64'),
+    image,
   }
 }
 /** Share of pixels where a channel differs by more than 2, 30 and 64 of 255, and the mean difference.

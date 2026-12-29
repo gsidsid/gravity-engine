@@ -48,11 +48,12 @@ export async function display(
     canvas.dataset.status = 'lost'
     onStatus(RECOVERING)
   })
+  // Babylon restores the mesh. Replaying a paused observation would
+  // treat its path as a new plan and reset the player's camera.
   engine.onContextRestoredObservable.add(() => {
     stale = false
     canvas.dataset.status = 'restored'
     onStatus(fault || (loaded ? '' : LOADING))
-    if (loaded && current) update(current)
   })
   scene.clearColor = new Color4(0.014, 0.022, 0.04, 1)
   const initial = preset.camera
@@ -97,6 +98,7 @@ export async function display(
   trace.disableLighting = true
   trace.backFaceCulling = false
   let orbit: Mesh | undefined
+  let pathChanged = false
   let mode: CameraMode = 'Orbit',
     path: Vector3[] = [],
     span = initial.radius
@@ -129,17 +131,7 @@ export async function display(
       for (let i = 0; i < points.length; i += 3)
         path.push(renderPoint(points[i], points[i + 1], points[i + 2]))
       span = initial.radius * Math.max(0.8, path[(path.length - 1) / 2].length() / 1.856)
-      const close = path.slice()
-      close[close.length - 1] = close[0].clone()
-      orbit?.dispose()
-      orbit = CreateTube(
-        'Forecast',
-        { path: close, radius: (0.0046 * span) / initial.radius, tessellation: 6 },
-        scene,
-      )
-      orbit.material = trace
-      orbit.isPickable = false
-      orbit.setEnabled(layers.path)
+      pathChanged = true
       reset()
     }
     canvas.dataset.generation = String(sample.generation)
@@ -148,6 +140,19 @@ export async function display(
     if (layers.reduced !== next.reduced) engine.setHardwareScalingLevel(next.reduced ? 1.5 : 1)
     layers = next
     orbit?.setEnabled(next.path)
+  }
+  function drawPath() {
+    const close = path.slice()
+    close[close.length - 1] = close[0].clone()
+    orbit?.dispose()
+    orbit = CreateTube(
+      'Forecast',
+      { path: close, radius: (0.0046 * span) / initial.radius, tessellation: 6 },
+      scene,
+    )
+    orbit.material = trace
+    orbit.isPickable = false
+    pathChanged = false
   }
   function project(point: Vector3, el: HTMLElement, enabled: boolean) {
     const { x, y, z } = Vector3.Project(
@@ -185,6 +190,9 @@ export async function display(
   observer.observe(canvas)
   engine.runRenderLoop(() => {
     if (stale) return
+    // Orders can change during device loss. Upload just the latest plan
+    // on a live device, leaving the player's current framing alone.
+    if (pathChanged) drawPath()
     if (mode === 'Vehicle') camera.target.copyFrom(craft.position)
     orbit?.setEnabled(layers.path && mode === 'Orbit')
     // Scale the marker and place the sky with the camera for this draw.
