@@ -96,16 +96,34 @@ const dimSoil = `
 #endif
 `
 
+// Once fully submerged, heath and grass on the bed do not shadow the
+// surface. Keep the same water depth, sedge, floating leaves, waves, root
+// shadows and reflected sky as the long path. Test after heave and before
+// the soil noise. The real roof of a distant forest can cover a pool.
 const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_DESERT_TILE) && (defined(NO_GROUND_SNOW) || defined(WARM_TILE)) && !defined(YARD_EDGE)
-  // A verified snow-free contact patch can have open water as far
-  // as the eye sees. Keep heave, shadow and all water detail. Before
-  // the forest roof, fully covered water replaces every soil output,
-  // provided there is no heath lighting, even at full living cover.
   vec2 canopy=overhead(p,range,1.-n.y);
-  if(pooled>-.45&&range<=320.&&1.-smoothstep(270.,277.,yearly())<=.01){
+  #define READ_CROWNS
+  bool openWater=range<=320.&&1.-smoothstep(270.,277.,yearly())<=.01;
+#elif defined(TILED) && defined(GLOBE) && !defined(YARD_EDGE) && !defined(STREETS) && !defined(GRADED_SITE)
+  // Judge liquid water by the current season. An annual mean below 277 K
+  // can still describe a warm, snow-free floodplain. Leave cold ground,
+  // ice, geothermal sites, shore wash and probe captures on the full path.
+  bool openWater=glimpse.a<=0.&&biome.z>=274.25&&yearly()>=271.5&&oldIce<=.01&&
+      dry.z<=.018*(1.-.65*dry.w)&&fired.x<.019&&fired.w<.009&&
+      biome.w*smoothstep(320.,1150.,range)<=.015;
+#ifdef SHORE
+  openWater=openWater&&p.y>(SHORE)+2.2;
+#endif
+  #define POOL_TILE
+#endif
+#if defined(READ_CROWNS) || defined(POOL_TILE)
+  if(pooled>-.45&&openWater){
     float salt=salinity(p.y);
     Mere mere=waterAt(p,pooled,footing,range,salt);
     if(mere.water>=1.){
+#ifdef POOL_TILE
+      vec2 canopy=overhead(p,range,1.-n.y);
+#endif
       float shade=canopy.x;
       float woodShade=timber(pooled,range,1.,salt,0.);
       vec2 roots=rootShade(shadows,focus,p.xz,range,canopy.y);
@@ -115,7 +133,6 @@ const openPool = `#if defined(CONTACT_GROUND) && defined(CHARTED) && defined(NO_
       return;
     }
   }
-  #define READ_CROWNS
 #endif
 `
 
