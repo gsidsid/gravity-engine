@@ -47,9 +47,11 @@ export class RainShadow {
     else this.roofs=Math.min(eaves,this.roofs+1)
   }
 
-  pavement(d:number,x:number,y:number,z:number,c:number,s:number,u:number,v:number) {
+  pavement(d:number,x:number,y:number,z:number,c:number,s:number,u:number,v:number,street=0) {
     if(d>130||this.level<y-4||this.level>y+112)return
-    this.record(true, d, x,y,z,c,s,u,v,0)
+    // Deck records have no ceiling. Use that lane for the distance from
+    // the carriageway axis to the first lease. Zero means no heated loop.
+    this.record(true, d, x,y,z,c,s,u,v,street)
   }
 
   /** A through arcade has a continuous slab over both the passage and
@@ -85,7 +87,8 @@ vec2 fromEdge(vec3 point,int i){
 }
 // Result: sky exposure and height relative to the occupied street. A
 // negative sentinel distinguishes uncharted land from a lower terrace.
-vec2 streetWeather(vec3 world){
+vec2 streetWeather(vec3 world,bool pavement,out vec4 walk){
+  walk=vec4(0.,0.,0.,3.);
   vec2 report=vec2(1.,-2000.);
   if(localCeiling.w<=0.)return report;
   float range2=dot(world.xz,world.xz);
@@ -96,7 +99,13 @@ vec2 streetWeather(vec3 world){
     float h=point.y-localSection[p+1].z;
     if(h< -3.||h>125.)continue;
     vec2 inside=fromEdge(point,p);
-    if(min(inside.x,inside.y)>=0.&&abs(h)<abs(report.y))report.y=h;
+    if(min(inside.x,inside.y)>=0.&&abs(h)<abs(report.y)){
+      report.y=h;
+      if(pavement){
+        vec4 bounds=localSection[p+1];
+        walk.xyz=vec3(bounds.xy-inside,bounds.w-bounds.z);
+      }
+    }
   }
   for(int i=0;i<${eaves};i++){
     if(float(i)>=localCeiling.x)break;
@@ -104,10 +113,26 @@ vec2 streetWeather(vec3 world){
     vec2 levels=localSection[p+1].zw;
     if(point.y<levels.x-.34||point.y>=levels.y+.18)continue;
     vec2 d=fromEdge(point,p);
+    if(walk.z>0.&&abs(report.y)<.11&&abs(point.y-levels.x)<.11){
+      // A sheltered sill can't support a ridge of fresh snow between
+      // its heater loop and the architectural drip edge. The central
+      // transfer in a through arcade continues to the public walk;
+      // recessed parking decks have an offset drive instead.
+      float lip=-min(d.x,d.y)-.26;
+      if(levels.y-levels.x>4.){
+        float across=localSection[p+1].x-d.x;
+        lip=min(lip,max(across-1.51,-d.y-walk.z+8.3));
+      }
+      walk.w=min(walk.w,lip);
+    }
     float shelter=smoothstep(-.085,.16,min(d.x,d.y))*(1.-smoothstep(levels.y,levels.y+.18,point.y));
     report.x=min(report.x,1.-shelter*localCeiling.w);
     if(report.x<=0.)break;
   }
   return report;
+}
+vec2 streetWeather(vec3 world){
+  vec4 unused;
+  return streetWeather(world,false,unused);
 }
 `

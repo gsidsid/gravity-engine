@@ -1,0 +1,77 @@
+// Deposit only. The thermal inlay, its surface height and the surveyed dry
+// routes in access/frostWalks stay authoritative. Work on the cold side
+// in the flat metres shared by the pavement and the active roof survey.
+export const streetRime = String.raw`
+// A fragment of the track left when cutting a corner off the inner walk.
+// The heel and forefoot compact separately. A drift can erase either.
+float bootScuff(float along,float across,float grit,float px){
+  float pace=along*1.45;
+  float index_=floor(pace);
+  float hand=2.*mod(index_,2.)-1.;
+  float j=hash(vec2(index_,34.1));
+  vec2 p=vec2((fract(pace)-.5)*.69+.14*(j-.5),across-hand*(.083+.053*j));
+  p.y-=p.x*(hand*.091+j*.29-.14);
+  float heel=length(vec2(max(0.,abs(p.x+.09)-.011),p.y))-.039;
+  float toe=length(vec2(max(0.,abs(p.x-.052)-.043),p.y))-.048;
+  float sole=min(heel,toe)+(grit-.5)*.03;
+  float feather=.013+1.17*px;
+  return (1.-smoothstep(-feather,feather,sole))*(.43+.54*j);
+}
+// walk.xy = distance to each street axis, z = shop setback; w measures
+// distance outside the nearest arcade or its transverse transfer path.
+// The cold strip here runs between the outer limits of the two heating
+// loops (8.955 and setback - 1.83 m in access/frostWalks).
+void trackedSnow(inout Snow o,inout float heat,vec4 walk,float height,
+                vec2 siteAt,float distanceM,float px){
+  if(walk.z<=0.||walk.x<=5.22||walk.y<8.955||walk.y>walk.z+1.22||
+     abs(height)>.088||distanceM>=103.)return;
+  float footprint=min(.046,.49*px);
+  float fade=(1.-smoothstep(.013+footprint,.042+footprint,abs(height)))
+             *(1.-smoothstep(56.,103.,distanceM))*smoothstep(5.22,6.1,walk.x)
+             *(1.-smoothstep(.45,1.22,walk.y-walk.z));
+  if(fade<=0.)return;
+  float sill=walk.z-walk.y;
+  float gap=min(walk.w,min(walk.y-8.955,abs(sill-.915)-.915));
+  // The 214 mm drip slot between the signed lease and the underside of
+  // a porch should read as damp paving, even at maximum snowfall.
+  if(gap<=0.){
+    o.cover*=1.-fade;
+    o.deep*=1.-fade;
+    o.ao=mix(o.ao,1.,fade);
+    o.sun=mix(o.sun,1.,fade);
+    heat=max(heat,fade);
+    return;
+  }
+  // Drift follows the lane; smaller broken lumps and their analytic
+  // slope stay anchored in site space, independent of the moving eye.
+  vec3 clods=bankSlope(siteAt*3.15);
+  float draft=value(siteAt*.71+vec2(.25,-.18)*clods.z);
+  float fine=1.-smoothstep(.017,.063,px);
+  float grit=.5;
+  if(fine>0.)grit=mix(.5,value(walk.xy*vec2(14.4,24.)+clods.xy*.27+draft*2.),fine);
+  float thaw=.52*draft+.34*clods.z+.14*grit;
+  float bleed=.048+.46*smoothstep(.18,.87,thaw)+.177*(grit-.5);
+  float margin=smoothstep(bleed,bleed+.145+px*1.78,gap);
+  // Broad streaks eroded by passing feet. Avoid an uninterrupted row
+  // of prints: the wandering track comes and goes under fresh powder.
+  float trail=sill-2.42+(value(vec2(walk.x*.34,walk.z))-.5)*.98;
+  float traffic=smoothstep(.22,.72,draft+.18*(grit-.5));
+  float track=0.;
+  if(abs(trail)<.31&&fine>0.&&traffic>.02)
+    track=bootScuff(walk.x,trail,grit,px)*fine*traffic;
+  float rub=(1.-smoothstep(.04,.41,abs(trail)))*traffic;
+  float scatter=smoothstep(.56,.86,thaw+.13*rub);
+  float pressed=clamp(.82*track+.47*rub+.38*scatter,0.,1.);
+  float hold=margin*(1.-.76*scatter)*(1.-.78*track)*(1.-.26*rub);
+  float loss=(1.-hold)*fade;
+  heat=max(heat,loss);
+  o.cover*=1.-loss;
+  o.deep*=(1.-loss)*(1.-.78*pressed*fade);
+  o.crust=mix(o.crust,1.,.84*pressed*fade);
+  float edge=1.-abs(2.*margin-1.);
+  o.ao=mix(o.ao,1.,loss)*(1.-(.29*pressed+.12*edge)*fade);
+  o.sun=mix(o.sun,1.,loss);
+  float pitch=fade*(.039+.102*edge+.063*pressed);
+  o.n=normalize(o.n+vec3(clods.x,0.,clods.y)*pitch);
+}
+`
