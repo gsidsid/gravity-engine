@@ -1,5 +1,4 @@
 import { Constants } from '@babylonjs/core/Engines/constants.js'
-import { gpu } from '../../gpu/device.ts'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Matrix } from '@babylonjs/core/Maths/math.vector.js'
 import type { Vector2 } from '@babylonjs/core/Maths/math.vector'
@@ -15,12 +14,13 @@ export function broadWater(
 ) {
   const m = fromScreen
   let wet = 0
+  // Unproject the near plane at NDC z=0, as in the sky and ocean shaders.
   for (let v = -2 / 3; v < 1; v += 2 / 3) for (let u = -.75; u < 1; u += .5) {
-    const y = u * m[1] + v * m[5] - m[9] + m[13]
+    const y = u * m[1] + v * m[5] + m[13]
     if (!(y < 0)) continue
     const t = -height / y
-    const east = x + t * (u * m[0] + v * m[4] - m[8] + m[12])
-    const south = z + t * (u * m[2] + v * m[6] - m[10] + m[14])
+    const east = x + t * (u * m[0] + v * m[4] + m[12])
+    const south = z + t * (u * m[2] + v * m[6] + m[14])
     if (elevation(surface, east, south) < mean - 2 && ++wet >= 4) return true
   }
   return false
@@ -40,7 +40,7 @@ export function seaDepth(
   offset: Vector2,
   drawn: () => boolean,
 ) {
-  const scene = mesh.getScene(), engine = gpu(scene.getEngine())
+  const scene = mesh.getScene(), engine = scene.getEngine()
   const geometry = mesh.geometry, part = mesh.subMeshes[0], count = mesh.getTotalIndices()
   if (!geometry || !part || !count) return
   const view = Matrix.Identity()

@@ -99,8 +99,6 @@ void main(){
 }`
 
 export const fragmentSource =
-  `#extension GL_OES_standard_derivatives : enable
-` +
   shared +
   `
 ${bathymetrySource}
