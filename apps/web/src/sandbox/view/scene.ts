@@ -13,6 +13,7 @@ import {drawable} from './reveal'
 import {flightSharpness,look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
+import { renderFlight } from '../../gpu/flight'
 import { device, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
@@ -849,7 +850,10 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  canvas.addEventListener('pointermove',hover)
  canvas.addEventListener('pointercancel',cancelPress)
  canvas.addEventListener('pointerdown',press);canvas.addEventListener('pointerup',release)
- engine.runRenderLoop(render)
+ const stopFlight=renderFlight(engine,render,message=>{
+   canvas.dataset.state='failed'
+   fault(message)
+ })
  // Transfer the CPU navigation state, never the old camera or scene. The
  // route owns the precise zoom, velocity and destination. The arc remembers
  // which way around the globe the lens was travelling during a transition.
@@ -911,7 +915,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    faces?.dispose();plate.dispose();ribbon.dispose()
    presentation.dispose()
    document.removeEventListener('visibilitychange',flightCadence.interrupt)
-   engine.stopRenderLoop();launch.reset();observer.disconnect()
+   stopFlight();launch.reset();observer.disconnect()
    releaseVisibility();lumen.dispose();radiance?.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }
  }
