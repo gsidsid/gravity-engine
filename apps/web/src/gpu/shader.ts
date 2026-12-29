@@ -90,12 +90,12 @@ export async function prepareMaterials(engine: WebGPUEngine) {
   const worker = new Worker(new URL('./shader.worker.ts', import.meta.url), { type: 'module', name: 'Flight materials' })
   const compiler = new MaterialCompiler(worker)
   compilers.set(engine, { device, compiler })
-  const release = () => {
-    compiler.close(Error('Flight material device released'))
+  const release = (reason: Error) => {
+    compiler.close(reason)
     if (compilers.get(engine)?.compiler === compiler) compilers.delete(engine)
   }
-  engine.onDisposeObservable.addOnce(release)
-  void device.lost.then(release)
+  engine.onDisposeObservable.addOnce(() => release(Error('Flight material device released')))
+  void device.lost.then(info => release(Error(`WebGPU device lost (${info.reason}): ${info.message}`)))
   await compiler.ready
 }
 
