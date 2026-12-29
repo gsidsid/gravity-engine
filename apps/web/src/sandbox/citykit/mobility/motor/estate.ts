@@ -16,20 +16,20 @@ import { press, roll } from './pressingDie'
 export const estateFrame:Frame={
   rear:-2.103,front:1.385,arch:.391,welt:.039,
   ribs:[
-    [-2.177,.289,.851,.904,.882,.824,.983,0],
-    [-2.103,.278,.859,.929,.902,.841,.989,.002],
-    [-2.024,.272,.855,.938,.905,.844,.995,.006],
-    [-1.94,.268,.851,.941,.905,.842,.996,0],
-    [-1.722,.263,.85,.945,.907,.841,.991,0],
-    [-1.51,.26,.85,.946,.899,.841,.979,0],
-    [-1.258,.256,.85,.94,.881,.841,.964,0],
-    [-1.08,.253,.851,.931,.844,.841,.953,0],
-    [-.934,.248,.886,.92,.824,.837,.94,.012],
-    [-.746,.244,.892,.918,.811,.833,.926,.017],
-    [-.149,.241,.896,.915,.803,.832,.902,.021],
-    [.747,.247,.894,.921,.804,.837,.905,.022],
-    [.949,.256,.888,.928,.819,.837,.92,.01],
-    [1.06,.266,.851,.931,.831,.839,.933,0],
+    [-2.177,.289,.851,.904,.873,.824,.97,0],
+    [-2.103,.278,.859,.929,.884,.841,.964,.002],
+    [-2.024,.272,.855,.938,.883,.841,.963,.006],
+    [-1.94,.268,.851,.941,.881,.841,.962,0],
+    [-1.722,.263,.85,.945,.875,.841,.959,0],
+    [-1.51,.26,.85,.946,.869,.841,.957,0],
+    [-1.258,.256,.85,.94,.859,.841,.954,0],
+    [-1.08,.253,.851,.931,.854,.84,.952,0],
+    [-.934,.248,.886,.92,.851,.839,.951,.012],
+    [-.746,.244,.892,.918,.849,.838,.949,.017],
+    [-.149,.241,.896,.915,.846,.837,.944,.021],
+    [.747,.247,.894,.921,.844,.837,.944,.022],
+    [.949,.256,.888,.928,.844,.837,.944,.01],
+    [1.06,.266,.851,.931,.844,.839,.944,0],
     [1.385,.266,.851,.944,.849,.837,.944,0],
     [1.49,.266,.851,.946,.853,.837,.947,0],
     [1.779,.266,.851,.944,.836,.839,.922,0],
@@ -38,9 +38,11 @@ export const estateFrame:Frame={
     [2.178,.294,.835,.885,.761,.739,.832,0],
   ],
 }
-const posts:Post[]=[
-  [-2.103,-1.766,.694,1.481],[-1.258,-1.272,.742,1.543],
-  [-.149,-.257,.747,1.566],[.949,.579,.706,1.538],[1.385,.763,.644,1.492],
+// Both door stiles are upright. The two end panes take the rake into
+// the glass. Match the opposite-side aperture in roadGlass to these.
+export const estatePosts:Post[]=[
+  [-2.103,-1.766,.694,1.532],[-1.258,-1.258,.741,1.566],
+  [-.149,-.149,.741,1.566],[.949,.636,.725,1.566],[1.385,.763,.644,1.526],
 ]
 const nickel=metal.turned(0xb2a589),satin=metal.satin(0x8f8475)
 
@@ -52,27 +54,27 @@ function lids(b:Car) {
     [2.267,.57,.033,.019,0,.842],[2.326,.52,.026,.017,0,.824],
   ])
   prow(b)
-  // A rising centre shelf and a black downturned lip. The return
+  // A short rain lip level with the upper end of the luggage roof. The return
   // clears the stop repeater and the cantilever lands on two steel
   // straps immediately above the bonded rear-screen header.
   roll(b,b.ink,[
-    [-1.954,.621,.01,.006,0,1.57],[-1.921,.688,.017,.009,0,1.569],
-    [-1.862,.713,.025,.014,0,1.559],[-1.784,.711,.032,.018,0,1.552],
-    [-1.724,.679,.031,.018,0,1.554],[-1.658,.618,.017,.011,0,1.562],
+    [-1.954,.621,.01,.006,0,1.623],[-1.921,.688,.017,.009,0,1.62],
+    [-1.862,.713,.025,.014,0,1.612],[-1.784,.711,.032,.018,0,1.607],
+    [-1.724,.679,.031,.018,0,1.614],[-1.658,.618,.017,.011,0,1.624],
   ],true)
   if(!mid)return
   t.loft(black,[
-    [-1.948,.593,.009,.004,0,1.557],[-1.891,.66,.014,.007,0,1.546],
-    [-1.796,.666,.023,.012,0,1.536],
+    [-1.948,.593,.009,.004,0,1.61],[-1.891,.66,.014,.007,0,1.599],
+    [-1.796,.666,.023,.012,0,1.589],
   ],[0,0,0],[Z,X,Y])
   for(const q of sides){
-    t.beam(iron,[q*.524,1.534,-1.843],[q*.519,1.511,-1.712],.043,.089,.008)
+    t.beam(iron,[q*.524,1.587,-1.843],[q*.519,1.564,-1.712],.043,.089,.008)
     if(!fine)continue
     for(const x of [.493,.541]){
-      t.pipe(seal,[q*x,1.529,-1.851],[q*x,1.584,-1.851],.012,10)
-      t.pipe(steel,[q*x,1.582,-1.851],[q*x,1.586,-1.851],.008,6)
+      t.pipe(seal,[q*x,1.582,-1.851],[q*x,1.637,-1.851],.012,10)
+      t.pipe(steel,[q*x,1.635,-1.851],[q*x,1.639,-1.851],.008,6)
     }
-    t.beam(edge,[q*.123,1.555,-1.955],[q*.531,1.557,-1.954],.005,.016)
+    t.beam(edge,[q*.123,1.608,-1.955],[q*.531,1.61,-1.954],.005,.016)
   }
 }
 
@@ -80,7 +82,7 @@ function lids(b:Car) {
 // nickel swage well clear of the grab recesses and door hardware. The
 // sill, outer door and corner leave no long plank across the joint.
 function leaves(b:Car,s:number){
-  const {t,mid,fine}=b
+  const {t,mid,fine}=b,posts=estatePosts
   const at=(x:number,h:number,z:number):V=>[s*x,h,z]
   // The edge of a door, its rubber gasket and the return of the
   // adjoining wing all come off the same die. Kick the leading seam
@@ -89,13 +91,13 @@ function leaves(b:Car,s:number){
   const profile=(leaf:number,u:number)=>{
     const z=(rear:number,front:number)=>leaf===0?
       rear+(-.149-rear)*u:-.149+(front+.149)*u
-    // Fold the side progressively higher at the rear wheel, with
-    // the deepest draw just ahead of the centre pillar. This leaves
-    // a returning highlight below the handle through both doors.
+    // A straight kick pressing takes the eye through both doors.
+    // Draw the cut rearward around the wheel in one radius, ending
+    // vertically under the C post so the door opens past the arch.
     const low=z(-.918,.866),flare=low*low
     const swell=.936+.009*flare-.004*low
-    const y=.511-.052*low+.021*flare
-    const swage=(x:number,h:number,run:number)=>at(x,y+h,z(-.918-.054*run,.866+.033*run))
+    const y=.519-.004*low
+    const swage=(x:number,h:number,run:number)=>at(x,y+h,z(-.918-.098*run,.866+.033*run))
     const cheek=(rear:number,front:number,relief:number,dy:number)=>{
       const v=z(rear,front),[,,,x,h]=rib(estateFrame,v)
       return at(x+relief,h+dy,v)
@@ -107,9 +109,9 @@ function leaves(b:Car,s:number){
       swage(swell-.006,-.022,.28),swage(swell,-.005,.31),
       swage(swell+.001,.001,.34),swage(swell-.003,.012,.39),
       swage(swell-.022-.005*flare,.073,.61),
-      cheek(-.991,.919,.004,-.112),cheek(-1.005,.927,.01,-.085),
-      cheek(-1.038,.932,.012,-.063),cheek(-1.211,.945,.012,-.049),
-      cheek(-1.246,.948,.013,-.033),at(x+.009,h-.008,last),at(x+.006,h+.002,last),
+      cheek(-1.083,.919,.004,-.153),cheek(-1.164,.927,.01,-.102),
+      cheek(-1.212,.932,.012,-.077),cheek(-1.244,.944,.012,-.054),
+      cheek(-1.256,.948,.013,-.033),at(x+.009,h-.008,last),at(x+.006,h+.002,last),
       at(x+.001,h+.014,last),at(x-.013,h+.027,last),at(r+.006,l,last),at(r-.015,l-.011,last),
     ]
   }
@@ -270,7 +272,7 @@ function extractor(b:Car,s:number){
 
 export function estate(b:Car) {
   monocoque(b,estateFrame)
-  glasshouse(b,estateFrame,posts,-1,undefined,(car,s)=>landau(car,s,posts))
+  glasshouse(b,estateFrame,estatePosts,-1,undefined,(car,s)=>landau(car,s,estatePosts))
   salon(b)
   lids(b)
   for(const s of sides){
