@@ -63,6 +63,7 @@ import {trackside} from './trackside'
 import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
 import {orbitArc} from './orbitalZoom'
 import {trajectory,type Cue} from './trajectory'
+import {dialVisible,hudVisible,retainedPaint} from './panel-paint'
 import {orbitalPlot} from './orbit'
 import type {SurfaceMark} from '../avionics/waypoint'
 import {reference} from '../simulation/neighborhood'
@@ -113,7 +114,7 @@ function grid(scene:Scene){
  return mesh
 }
 const ease=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
-export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly){
+export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFrame:(elapsed:number)=>void,onPick:()=>void,planAt:(seconds:number)=>void,onBand?:(band:Band)=>void,assembly:Assembly=kestrelAssembly,presentDial?:()=>void){
  const {ship, cockpit:deck}=assembly
  const {frame:createCockpit,scope:createManeuverScreen,computers:createShipComputers,regions:pilotRegions}=deck
  const engine=new Engine(canvas,false,{preserveDrawingBuffer:false,stencil:false,powerPreference:'high-performance'})
@@ -198,11 +199,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  let fitting:ReturnType<typeof createCockpit>|undefined,rehearsal:Slices<void>|undefined,rehearsed=false,beheld=false,screens=0
  const globeCanvas=document.createElement('canvas')
  const deckGlobe=instrument(globeCanvas,true)
+ const plate=retainedPaint(globeCanvas)
  for(const [name,region] of Object.entries(pilotRegions)){
    for(const [key,value] of Object.entries(region))host.style.setProperty(`--${name}-${key}`,value*100+'%')
  }
  const warnings=equipment()
- let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=false
+ let screen:ReturnType<typeof createManeuverScreen>|undefined,painted=-Infinity,projected=host.hasAttribute('data-projected')
  const chart=document.querySelector<HTMLCanvasElement>('#radar')??document.createElement('canvas')
  const presentation=chartPresentation(host,chart)
  const faces=nativeGlass(scene,camera)
@@ -631,6 +633,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     projected=toGlass;painted=-Infinity
     host.toggleAttribute('data-projected',projected)
   }
+  if(dialVisible(host))presentDial?.()
   const expansion=smooth(.34,.965,lens.panel)
   const focusChanged=presentation.prepare(localMap&&toGlass&&expansion===1)
   const dirty=flight&&(focusChanged||localMap||now-painted>(toGlass?1000/21:1000/28))
@@ -660,18 +663,25 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     const direct=daylight*Math.exp(-under*(2.05*closed*cover**2+2.4*clamp((env?.precipitation??0))))
     sunlight.set(sun.diffuse.r,sun.diffuse.g,sun.diffuse.b).scaleInPlace(sun.intensity*direct)
     cockpit.update(time,power,sunDir,seat,intensity,daylight,sunlight,sample,lane?.inside?1:0,seated?lens.panel:1)
+    let refresh=dirty
     if(dirty&&(seated||screens)){
       const steering=ctrl.align?guide(sample):undefined
       const mode=deckReference(sample)
       const velocity=mode==='surface'?surfaceVelocity(sample.craft.state):sample.craft.state.velocity_m_s
       const distinct=steering&&mag(steering)>.001&&(mag(velocity)<.001||mag(sub(unit(steering),unit(velocity)))>.035)
-      deckGlobe(sample,0,mode,ctrl.cue?.aim??(distinct?steering:undefined))
+      const aim=ctrl.cue?.aim??(distinct?steering:undefined)
+      // Keep updating geometry, controls and light between samples. Only
+      // the stock displays can reuse a telemetry raster on an unchanged tick.
+      refresh=!seated||createShipComputers!==kestrelAssembly.cockpit.computers||
+        !plate.same(sample,mode,aim?.[0],aim?.[1],aim?.[2],ctrl.throttle,
+          engine.getRenderWidth(),engine.getRenderHeight())
+      if(refresh)deckGlobe(sample,0,mode,aim)
     }
     if(seated||screens)computers??=createShipComputers(scene,camera,cockpit.root,globeCanvas)
       computers?.update(sample,{
           throttle:ctrl.throttle??0,assist:!!ctrl.assist,steering:!!ctrl.steering,
           align:!!ctrl.align,power,seat,panel:seated?lens.panel:0
-      },sunDir,dirty,daylight)
+      },sunDir,refresh,daylight)
     if(toGlass||rehearsing&&screens>1){
       screen??=createManeuverScreen(scene,camera,cockpit.root,chart)
       screen.update(seated?expansion:0,seat,sunDir,chartDirty,daylight)
@@ -788,7 +798,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     plot.draw(craft.path_m.length?craft:{...craft,path_m:storedPath},sample.station,projection,projectWorld,lens.eciEye,reference(sample)==='surface',ctrl.surfacePin)
   }else if(oldMap)plot.reset()
   oldMap=map
-  ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight)
+  ribbon.draw(sample,flight&&!localMap?ctrl.cue:undefined,project,projectWorld,lens,flight&&hudVisible(host))
   const mark=flight&&!localMap&&sample.setup.mission==='station'&&sample.range<22000&&lens.range<85000
   pin.hidden=!mark
   if(mark){
@@ -882,7 +892,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     return part??(hit?.pickedMesh?'hull' as const:undefined)
   },
   vibration(v:Vibration){vibration=v},
-  control(c:Controls){ctrl=c},
+  control(c:Controls){ctrl=c;plate.reset()},
   entry(f:EntryFrame){entry=f},
   plot,radar,
   focus(){roadside.abandon(true);forceFocus=true;radar.recenter()},
@@ -892,7 +902,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('pointerdown',press);canvas.removeEventListener('pointerup',release)
    canvas.removeEventListener('pointercancel',cancelPress)
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
-   faces?.dispose()
+   faces?.dispose();plate.dispose();ribbon.dispose()
    presentation.dispose()
    document.removeEventListener('visibilitychange',flightCadence.interrupt)
    engine.stopRenderLoop();launch.reset();observer.disconnect()

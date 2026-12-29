@@ -8,6 +8,7 @@ import { smooth } from './navigation'
 import { corridor, ribbons } from '../maneuver/flightpath'
 import { atTime, trace, windows } from '../maneuver/trace'
 import { legible } from './reader'
+import { retainedPaint } from './panel-paint'
 
 export type Cue = {
   trial?: Forecast
@@ -27,6 +28,7 @@ const aqua = '#88f8f1',
 // Station and surface paths are projected into the current flight horizon.
 export function trajectory(canvas: HTMLCanvasElement) {
   let drawn = false
+  const held = retainedPaint(canvas)
   function draw(
     t: Tick,
     cue: Cue | undefined,
@@ -39,6 +41,10 @@ export function trajectory(canvas: HTMLCanvasElement) {
     const seat = lens.seat * (1 - smooth(0, 0.49, lens.panel))
     const visible = flight && !!(cue || seat || wide)
     if (!visible && !drawn) return
+    // Without a projected route or distant ship marker, the sight and
+    // pitch ladder use only the flight attitude and the lens.
+    if (!visible || cue || wide) held.reset()
+    else if (held.same(t, seat, lens.fov, canvas.clientWidth, canvas.clientHeight, devicePixelRatio, legible(1))) return
     const { c, w, h } = fitCanvas(canvas)
     drawn = visible
     canvas.dataset.indication = cue ? (cue.local ? 'maneuver' : 'burn') : 'none'
@@ -306,5 +312,5 @@ export function trajectory(canvas: HTMLCanvasElement) {
       c.restore()
     }
   }
-  return { draw }
+  return { draw, dispose: held.dispose }
 }
