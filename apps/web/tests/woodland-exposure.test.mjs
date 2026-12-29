@@ -22,6 +22,15 @@ const crown = crowns(growth.cards(foliage))
 const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
 const limb = limbs(close)
 
+test('the grown crown owns the only portrait pass, with no second atlas on the understory', () => {
+  const brush = growth.snowy(growth.cards(foliage))
+  assert.doesNotMatch(brush.fragmentSource, /void pose\(|\bcrown(?:Tone|Shape)\b/)
+  assert.equal(crown.fragmentSource.match(/void pose\(/g)?.length, 1)
+  assert.match(crown.fragmentSource, /if\(crownTree>\.5\)\{pose\(\);grow\(\)/)
+  assert.doesNotMatch(crown.fragmentSource, /\bcrown(?:Tone|Shape)\b/)
+  assert.throws(() => crowns({ ...brush, vertexSource: '' }), /tree crowns/)
+})
+
 test('tree forms share only the varyings needed by their fragment shader', () => {
   const plate = leaves(8192)(close)
   const varyings = source => Array.from(source.matchAll(/\b(flat\s+)?varying\s+(\w+)\s+([\w, ]+);/g))

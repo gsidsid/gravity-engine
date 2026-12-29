@@ -15,15 +15,8 @@ function basis(a: Point, b: Point) {
   return { w, h: cross(axis, w) }
 }
 
-export function treeShape(kind: number, approach = false) {
-  const specimen = branchSystem(kind, 0)
-  // The intermediate pass shares the close tree's actual leaders. At
-  // this scale a spray represents a cluster on the same supporting limb.
-  const limbs = approach
-    ? specimen.limbs.filter((l, i) => (kind < 3 ? i < 17 : l.radius > 0.007))
-    : specimen.limbs
-  const stride = Math.ceil(specimen.sprays.length / 91)
-  const sprays = approach ? specimen.sprays.filter((_, i) => i % stride === 0) : specimen.sprays
+export function treeShape(kind: number) {
+  const { limbs, sprays } = branchSystem(kind, 0)
   const positions: number[] = [],
     indices: number[] = [],
     traits: number[] = [],
@@ -39,7 +32,7 @@ export function treeShape(kind: number, approach = false) {
   for (const { base, tip, radius, end, tone } of limbs) {
     const { w, h } = basis(base, tip)
     const trunk = radius > 0.008
-    const sides = approach ? 5 : trunk ? 21 : radius > 0.003 ? 7 : 3
+    const sides = trunk ? 21 : radius > 0.003 ? 7 : 3
     for (let i = 0; i < sides; i++) {
       const angle = (i * 2 * Math.PI) / sides
       const a = Math.cos(angle),
@@ -65,16 +58,16 @@ export function treeShape(kind: number, approach = false) {
   }
   for (const { base, tip, width, roll, tone } of sprays) {
     const { w, h } = basis(base, tip)
-    const divisions = approach ? 1 : 3
+    const divisions = 3
     for (let i = 0; i <= divisions; i++) {
       const t = i / divisions
       const angle = roll + 0.843 * t * roll
-      const twist = width * (approach ? 2.26 - 0.61 * t : 0.864 + 0.352 * Math.sin(t * Math.PI))
+      const twist = width * (0.864 + 0.352 * Math.sin(t * Math.PI))
       const sag = width * Math.sin(Math.PI * t) * 0.397
       const k = positions.length / 3
       for (const side of [-1, 1]) {
         for (let j = 0; j < 3; j++) {
-          const mid = base[j] + (tip[j] - base[j]) * (approach ? 1.35 * t - 0.31 : t)
+          const mid = base[j] + (tip[j] - base[j]) * t
           const span = twist * (w[j] * Math.cos(angle) + h[j] * Math.sin(angle))
           positions.push(mid + side * span - (j === 1 ? sag : 0))
         }
@@ -129,7 +122,6 @@ void main(){
   q.y+=trait.x*.008*bend*17.*sin(h*39.+prevailing.z*3.+seed);
   float d=length(eye);
   float grow=1.-smoothstep(34.,45.,d);
-  if(layer==6.5)grow=smoothstep(32.,42.,d)*(1.-smoothstep(107.,149.,d));
   q.xz*=grow;
   q.y-=.022;
   if(grow<=.001)q=vec3(.0);

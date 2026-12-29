@@ -1,6 +1,6 @@
 import { before, finish, position, splice, spliced, surface, surfaceShader } from './splice'
 import { buriedGLSL, canopyGLSL, plantSnowGLSL } from './canopy'
-import { crownReach, portrait } from './trees'
+import { crownReach } from './trees'
 
 /** Foliage between a point in a crown and the sun or sky. Lengths are in
  * heights of the tree, with its foot at the origin. */
@@ -47,45 +47,6 @@ vec2 crownLightAt(vec3 q,vec3 toSun,float reach,float conifer){
 }
 `
 
-const portraitAt = `
-uniform sampler2D crownTone,crownShape;
-float wander(float x){
-  float i=floor(x),f=x-i;f*=f*(3.-2.*f);
-  return mix(fract(sin(i*12.9898)*43758.55),fract(sin((i+1.)*12.9898)*43758.55),f)*2.-1.;
-}
-void pose(){
-  float grain=grainAt(gl_FragCoord.xy),other=fract(grain*7.31+.37),third=fract(grain*13.7+.71);
-  if(grain>smoothstep(38.,47.,crownAt.z))discard;
-  float side=(atan(lookAt.z,lookAt.x)-crownForm.w)/6.2831853*${portrait.sides}.;
-  float tilt=asin(clamp(lookAt.y,-1.,1.));
-  tilt=tilt<${portrait.tilts[1]}?max(0.,tilt/${portrait.tilts[1]}):min(2.,1.+(tilt-${portrait.tilts[1]})/${(portrait.tilts[2] - portrait.tilts[1]).toFixed(3)});
-  side=mod(floor(side+other),${portrait.sides}.);tilt=floor(tilt+.999*third);
-  float index=floor(crownForm.y+.5)*${portrait.sides * portrait.tilts.length}.+tilt*${portrait.sides}.+side;
-  vec2 grid=vec2(${portrait.across}.,${portrait.down}.),cell=vec2(mod(index,grid.x),floor(index/grid.x));
-  // Every tree far off has its own outline: tiers longer or shorter on each
-  // side, a crooked stem, whorls at other heights.
-  float own=crownForm.w*15.915,left=crownAt.x<0.?17.3:0.,yy=crownAt.y*.5+.5;
-  float tier=wander(yy*4.1+own*3.1+left)*.34+wander(yy*11.7+own*7.7+left)*.24;
-  vec2 bent=vec2((crownAt.x+.07*wander(yy*2.3+own*5.3))/(1.+tier*smoothstep(.02,.2,yy)),crownAt.y+.055*wander(yy*3.7+own*9.1)*(1.-crownAt.y*crownAt.y));
-  vec2 uv=clamp(bent,-.98,.98)*.5+.5,dx=dFdx(crownAt.xy)*.5/grid,dy=dFdy(crownAt.xy)*.5/grid;
-  // Beyond the fifth level neighbouring portraits run into each other.
-  float pixels=max(length(dx),length(dy))*${portrait.across * portrait.width}.,cap=min(1.,14./max(pixels,1e-4));
-  vec4 a=textureGrad(crownTone,(cell+uv)/grid,dx*cap,dy*cap);
-  if(a.a<mix(.42,.08+.84*fract(grain*3.17+.13),smoothstep(.8,2.2,pixels)))discard;
-  vec4 b=textureGrad(crownShape,(cell+uv)/grid,dx*cap,dy*cap);
-  a.rgb/=a.a;
-  vec3 n=b.rgb/b.a*2.-1.;
-  float c=cos(crownForm.w),s=sin(crownForm.w);
-  gN=normalize(vec3(c*n.x-s*n.z,n.y,s*n.x+c*n.z));
-  vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)),up=cross(lookAt,right);
-  vec3 q=vec3(0.,.5,0.)+right*crownAt.x*${portrait.half[0]}*crownForm.x+up*crownAt.y*${portrait.half[1]}+lookAt*(a.b-.5)*crownForm.x;
-  vec2 body=crownLightAt(q,sun,reachOf(crownForm.y)*crownForm.x,crownForm.y<2.5?1.:0.);
-  gTone=natural(mix(wood*.8,hue*1.22,a.g)*a.r*2.);
-  gKind=a.g>.3?3.:1.;gRough=mix(.9,.55,a.g);
-  gSun=illumination.r*body.x;gAo=illumination.g*body.y;
-}
-`
-
 // Vegetation never enters the reflection cube. Atmosphere is integrated once
 // from the final depth, so keep its four coefficients out of these interfaces.
 const deferred = '#define DEFER_AIR\n'
@@ -106,31 +67,9 @@ export const cards = surfaceShader('foliage cards', ({ vertexSource, fragmentSou
     lookAt=v;
     `,
         ),
-        before(
-          position,
-          `if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){
-    // A portrait of the grown tree, turned towards the lens.
-    float H=layer<.5&&range>32.?origin.w:0.;
-    vec3 middle=landPoint(origin.xyz)+vec3(0.,.478*origin.w,0.);
-    vec3 d=normalize(cameraPosition-(world*vec4(middle,1.)).xyz);
-    vec3 right=normalize(vec3(d.z,0.,-d.x)+vec3(1e-5,0.,0.)),up=cross(d,right);
-    float full=.665+.691*fract(72.347*seed);
-    p=middle+H*(right*position.x*${(2 * portrait.half[0]).toFixed(2)}*full+up*(position.y-.5)*${(2 * portrait.half[1]).toFixed(2)});
-    crownAt=vec3(position.x*2.,position.y*2.-1.,range);
-    crownForm=vec4(full,kind,2.,6.28318*seed);
-    lookAt=d;
-  }
-  if(crownForm.z>1.5)hue*=lively(kind,seed);
-  `,
-        ),
       ]),
     fragmentSource: splice(deferred + fragmentSource, [
       before('uniform sampler2D atlas,relief;', surface + crown + 'uniform vec4 prevailing;\nvarying vec3 crownAt;varying vec4 crownForm;varying vec3 lookAt;\n'),
-      before('void main(){', portraitAt),
-      before(
-        'vec4 branch=texture2D(atlas,coordinates.xy);',
-        'if(crownForm.z>1.5){pose();grow();gl_FragColor=vec4(0.);return;}\n    ',
-      ),
       before(
         'color=albedo*lit*(.581+.789*detail.r);',
         `gKind=3.;gRough=mix(.85,.62,leaf);

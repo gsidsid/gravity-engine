@@ -1,5 +1,5 @@
 import { canopyGLSL, cornerHeapGLSL, plantSnowGLSL } from '../light/canopy.ts'
-import { splice, spliced, before } from '../light/splice.ts'
+import { splice, spliced, before, position, surfaceShader } from '../light/splice.ts'
 import { swayGLSL } from './sway.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { smooth } from './exact.ts'
@@ -646,10 +646,7 @@ void pose(){
 `
 
 /** Shader of the distant cards in, shader of one body for each tree out. */
-export const crowns = spliced(({ vertexSource, fragmentSource }) => {
-  const from = fragmentSource.indexOf('\nuniform sampler2D crownTone,crownShape;'),
-    to = fragmentSource.indexOf('void main(){', from)
-  if (from < 0 || to < 0) throw Error('Shader of the distant cards changed')
+export const crowns = surfaceShader('tree crowns', ({ vertexSource, fragmentSource }) => {
   return {
     vertexSource: splice(vertexSource, [
       before('void main(){', kindsGLSL + swayGLSL + branchGLSL + 'uniform float sprigCover;uniform sampler2D habits;varying vec4 crownKind;varying vec3 crownSpan;varying vec3 ladenAt;flat varying float crownBare;uniform sampler2D bodies;varying vec4 crownOwn,crownAxis;varying float underneath,crownTrunk,crownTall;varying vec3 neighbours;\n'),
@@ -677,15 +674,6 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
       // receives the ground's dapple. The crown already shades itself
       // and samples the neighbours at three different heights in pose().
       ['if(layer>1.5 || kind>3.5){', 'if(!portrait&&(layer>1.5||kind>3.5)){'],
-      ['if(layer>-.5&&layer<1.5&&kind<3.5&&origin.w>=4.5){', `if(portrait){
-    float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
-    // A pine or cypress has a rounded crown but still carries needles.
-    crownKind=vec4(kindBroad(kind)?0.:genes&&habit.y<.5?-1.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
-    if(genes){
-      // As in organTint, for leaves of middle age.
-      hue=kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33)),kind,seed);
-      wood=kindBark[kindAt(kind)]*.78;
-    }`],
       // The same record owns both the close plant and the far card. The
       // size stays fixed. Only pixels belonging to a live mesh transfer.
       ['float breadth=kind<2.5?.647:kind<3.5?.784:1.63;', `if(genes&&!tree_){
@@ -706,17 +694,27 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     }`],
       ['wood=barkTint(kind);', 'wood=genes?kindBark[kindAt(kind)]:barkTint(kind);'],
       ['vec2(kind,floor(4.*variety))', 'vec2(genes?4.:kind,floor(4.*variety))'],
-      ['float H=layer<.5&&range>32.?origin.w:0.;', `float branchLimit=branchEnd(origin.w),arrival=1.;
+      before(position, `if(portrait){
+    float full_=.665+.691*fract(72.347*seed),reach_=genes?habit.x:reachOf(kind);
+    // A pine or cypress has a rounded crown but still carries needles.
+    crownKind=vec4(kindBroad(kind)?0.:genes&&habit.y<.5?-1.:1.,genes?habit.y:kind<2.5?1.:0.,reach_,genes?habit.z<.05?2.:1.:0.);
+    if(genes){
+      // As in organTint, for leaves of middle age.
+      hue=kindSere(kindFoliage(kindAt(kind))*(.86+.3*fract(seed*41.7))*mix(vec3(1.),vec3(1.14,1.02,.86),fract(seed*15.33)),kind,seed);
+      wood=kindBark[kindAt(kind)]*.78;
+    }
+    float branchLimit=branchEnd(origin.w),arrival=1.;
     if(plot.y>2.5){
       arrival=branchArrival(texelFetch(roots,ivec2(int(plot.y)-3,2),0).z,range);
       plot.y=1.;
     }
     float H=layer<.5&&range>(plot.y<.5?0.:plot.y>1.5?${handover.near[0].toFixed(1)}:crownKind.y<-.5?${handover.open[0].toFixed(1)}:branchStart(branchLimit))?height:0.;
     if(layer<.5&&crownKind.y>-.5&&sprigCover>0.)H=height;
-    if(layer<.5&&arrival<1.)H=height;`],
-      [
-        'p=middle+H*(right*position.x*0.60*full+up*(position.y-.5)*1.20);',
-        `float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
+    if(layer<.5&&arrival<1.)H=height;
+    vec3 middle=landPoint(origin.xyz)+vec3(0.,.478*origin.w,0.);
+    vec3 d=normalize(cameraPosition-(world*vec4(middle,1.)).xyz);
+    vec3 right=normalize(vec3(d.z,0.,-d.x)+vec3(1e-5,0.,0.)),up=cross(d,right);
+    float reach=min(${(widest * 1.08).toFixed(3)},reach_*full_*1.62+(genes?.1:.03));
     // Half the width of the card at the foot and at the top.
     vec2 wide_=crownKind.y>.5?vec2(reach,.4*reach):vec2(reach);
     // The same bend as the near trees have at this moment.
@@ -756,18 +754,21 @@ export const crowns = spliced(({ vertexSource, fragmentSource }) => {
     vec2 mask_=crownShade(origin.xz,texture2D(cover,(origin.xz-extent.xy)/extent.z+.5).rg);
     underneath=sat(mask_.r+.27*mask_.g);
     // At a quarter, half and all of its height.
-    neighbours=vec3(overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.85*origin.w,origin.w));`,
-      ],
-      ['crownAt=vec3(position.x*2.,position.y*2.-1.,range);', 'crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);'],
-      ['crownForm=vec4(full,kind,2.,6.28318*seed);', 'crownForm=vec4(full,kind,branchLimit,floor(seed*65535.+.5));crownTree=1.+arrival;'],
+    neighbours=vec3(overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.25*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.55*origin.w,origin.w),overtopped(coverTexture,coverSampler,origin.xz,extent,sun,.85*origin.w,origin.w));
+    crownAt=vec3(position.x*2.*broad_,(position.y*2.-1.)*tall,range);
+    crownForm=vec4(full_,kind,branchLimit,floor(seed*65535.+.5));crownTree=1.+arrival;
+    lookAt=d;
+  }
+  // The record still has the fraction that says how cold the season is.
+  if(crownTree>.5){if(crownKind.w<.5)hue*=lively(detail.w,seed);crownBare=kindBare(detail.w,seed);}
+  `),
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
-      ['if(crownForm.z>1.5)hue*=lively(kind,seed);', // The record still has the fraction that says how cold the season is.
-      'if(crownTree>.5){if(crownKind.w<.5)hue*=lively(detail.w,seed);crownBare=kindBare(detail.w,seed);}'],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + crown + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource, [
       ['varying vec3 lookAt;\n', 'varying vec3 lookAt;varying float crownTree;\n'],
-      ['if(crownForm.z>1.5){pose();', 'if(crownTree>.5){pose();'],
-      before('vec4 branch=texture2D(atlas,coordinates.xy);', `if(cardCover.x>=0.){
+      before('void main(){', crown),
+      before('vec4 branch=texture2D(atlas,coordinates.xy);', `if(crownTree>.5){pose();grow();gl_FragColor=vec4(0.);return;}
+    if(cardCover.x>=0.){
       float sample_=grainAt(gl_FragCoord.xy);
       if(sample_<cardCover.x||sample_>=cardCover.y)discard;
     }

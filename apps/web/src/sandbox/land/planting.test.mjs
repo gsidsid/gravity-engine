@@ -19,7 +19,7 @@ const hooks = registerHooks({
     return next(name, context)
   },
 })
-const { stands } = await import('./stands.ts')
+const { floorLayers, stands } = await import('./stands.ts')
 const { createDeadwood } = await import('./deadwood.ts')
 hooks.deregister()
 
@@ -65,6 +65,17 @@ test('survey and repeated contact patches cut only their own grid before upload'
       assert.deepEqual(mesh.getIndices(), source.indices)
     }
   }
+})
+
+test('dedicated lawn and nursery replace only their own floor geometry, preserving shader layer IDs', () => {
+  const layers = (lawn, grown) => [...floorLayers(lawn, grown)].map(([key, , id]) => [key, id])
+  const turf = [['near', 9], ['far', 10]]
+  const debris = ['debris', 13]
+  const litter = [['bracken', 11], ['roots', 12], debris, ['heath', 14], ['shoots', 15]]
+  assert.deepEqual(layers(false, false), [...turf, ...litter])
+  assert.deepEqual(layers(true, false), litter)
+  assert.deepEqual(layers(false, true), [...turf, debris])
+  assert.deepEqual(layers(true, true), [debris])
 })
 
 test('empty woody patches skip tree cards but retain flowers, grasses, ground shade and logs', (t) => {
