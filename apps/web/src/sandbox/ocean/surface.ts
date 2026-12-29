@@ -143,7 +143,7 @@ vec2 marks(vec2 p){
   vec2 bend=5.*(vec2(value(q),value(q+31.))-.5)+2.6*(vec2(value(c*.83),value(c*.83+17.))-.5);
   bend*=smoothstep(0.,6.,far);
   // Old foam thins slowly at first, and is gone after about three lives.
-  return pow(texture2D(washMap,(washOrigin.xy+p+bend)*washOrigin.z+.5).rg,vec2(1.,.6))*(1.-smoothstep(${(span * 0.38).toFixed(1)},${(span * 0.45).toFixed(1)},far));
+  return pow(textureLod(washMap,(washOrigin.xy+p+bend)*washOrigin.z+.5,0.).rg,vec2(1.,.6))*(1.-smoothstep(${(span * 0.38).toFixed(1)},${(span * 0.45).toFixed(1)},far));
 }
 // Rings that run out from under the exhaust at the speed of real waves of their
 // length. Lumps in the water bend them and gaps break them. Height and slope.

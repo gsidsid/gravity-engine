@@ -64,7 +64,7 @@ ${starrySky}
 ${light}
 float coverAt(float r){
   float t=(r-sheet.x)/(sheet.y-sheet.x);
-  return t>0.&&t<1.?texture2D(ringCover,vec2(t,.5)).r:0.;
+  return t>0.&&t<1.?textureLod(ringCover,vec2(t,.5),0.).r:0.;
 }
 // Light of the planet, and how much of the sky it covers.
 vec4 globeLook(vec3 d,float pixel,out float far){

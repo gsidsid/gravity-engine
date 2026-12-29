@@ -13,8 +13,8 @@ vec2 washAt(vec2 p){
   vec2 q=(washOrigin.xy+p)*washOrigin.z;
   float edge=max(abs(p.x),abs(p.y))*washOrigin.z;
   if(seaState.w<=0.||edge>=.4)return vec2(0.);
-  vec2 eddy=texture2D(washMap,(washPhase.xy+p*washOrigin.z)*.5).ba-.5;
-  return texture2D(washMap,q+.5+.029*eddy).rg*(1.-smoothstep(.31,.4,edge));
+  vec2 eddy=textureLod(washMap,(washPhase.xy+p*washOrigin.z)*.5,0.).ba-.5;
+  return textureLod(washMap,q+.5+.029*eddy,0.).rg*(1.-smoothstep(.31,.4,edge));
 }
 // The two disturbances cross in the moving water. Leave the centre at
 // solver height. A spent wake still has bubbles but no pressure waves.
@@ -309,8 +309,8 @@ void main(){
     // Advect channels of froth with the slower surface current. Small
     // undulations tear the edges, leaving an open network of bubbles.
     vec2 cell=washPhase.xy+p*washOrigin.z;
-    vec2 trail=texture2D(washMap,cell*2.+.027*turbulent).ba;
-    float grain=texture2D(washMap,cell*5.+.015*trail).b;
+    vec2 trail=textureLod(washMap,cell*2.+.027*turbulent,0.).ba;
+    float grain=textureLod(washMap,cell*5.+.015*trail,0.).b;
     float pores=.68*trail.x+.32*grain;
     float film=churned.y*(.29+.79*pores)+.58*wash;
     turbulence=film*(.34+1.03*breakup)+.151*wash*trail.y;

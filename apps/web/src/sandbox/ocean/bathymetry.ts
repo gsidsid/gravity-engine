@@ -115,7 +115,7 @@ uniform vec4 shelfBox,shallowsBox;
 uniform vec2 shoreOrigin;
 vec4 fetchBed(texture2D bedTex,sampler bedFilter,vec2 at,float n){
    vec2 dimensions=vec2(n,n+ceil(${intervals}./n));
-   return texture(sampler2D(bedTex,bedFilter),(at+.5)/dimensions);
+   return textureLod(sampler2D(bedTex,bedFilter),(at+.5)/dimensions,0.);
 }
 vec2 axisCell(float i,float n){return vec2(mod(i,n),n+floor(i/n));}
 float depthHere(texture2D bedTex,sampler bedFilter,vec2 location,vec4 bounds){
