@@ -6,7 +6,7 @@ import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
-import type { Effect } from '@babylonjs/core/Materials/effect'
+import { Effect } from '@babylonjs/core/Materials/effect'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { drawSkyPass } from './target.ts'
@@ -900,13 +900,19 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
+  // The local and orbital clouds reconstruct with identical shaders. A
+  // named effect lets Babylon share their compilation per device while
+  // each wrapper keeps its own draw context and texture bindings.
+  const shared = keep === keepShader
+  const history = 'gravityCloudHistory'
+  if (shared) Effect.RegisterShader(history, keepShader)
   const keeper = new EffectWrapper({
     engine,
     name: `${name}, kept`,
-    fragmentShader: keep,
+    fragmentShader: shared ? history : keep,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
-    useShaderStore: false,
+    useShaderStore: shared,
   })
   let part: RenderTargetWrapper | undefined,
     whole: RenderTargetWrapper[] = [],

@@ -13,7 +13,7 @@ if (process.argv.includes('--gpu'))
       const camera = scene.activeCamera = new FreeCamera('orbit', new Vector3(0, 0, 1), scene)
       camera.setTarget(Vector3.Zero())
       const previous = scene.textures.length
-      const picture = createCloudPicture(scene, `
+      const make = () => createCloudPicture(scene, `
         precision highp float;
         varying vec2 vUV;
         uniform mat4 fromScreen;
@@ -22,6 +22,8 @@ if (process.argv.includes('--gpu'))
         layout(location=1) out vec4 beside;
         void main(){light=vec4(brightness,.25,.5,.75);beside=vec4(.3,0.,.1,.25);}
       `, ['brightness'], [], Constants.TEXTUREFORMAT_RGBA)
+      const picture = make(), bank = make()
+      const histories = () => Object.keys(engine._compiledEffects).filter(k => k.includes('+gravityCloudHistory@'))
       const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
       const main = engine.createMultipleRenderTarget({ width: 32, height: 24 }, {
         textureCount: 4, generateDepthBuffer: false, generateMipMaps: false,
@@ -58,6 +60,8 @@ if (process.argv.includes('--gpu'))
       }
       const place = { lens: [0, 0, 0] }
       await ready(() => picture.draw(camera, place, e => e.setFloat('brightness', .5)))
+      await ready(() => bank.draw(camera, place, e => e.setFloat('brightness', .25)))
+      if (histories().length !== 1) throw Error('Expected one compiled cloud history effect')
       const first = picture.texture.getInternalTexture()
       await interrupt(set => picture.draw(camera, place, set))
       if (picture.texture.getInternalTexture() !== first) throw Error('Interrupted history was published')
@@ -65,11 +69,14 @@ if (process.argv.includes('--gpu'))
       await ready(() => picture.draw(camera, place, e => e.setFloat('brightness', .75)))
       if (picture.texture.getInternalTexture() === first) throw Error('Incomplete frame consumed a history slot')
       engine.unBindFramebuffer(main)
+      const [other] = await read(bank.texture, { x: 2, y: 2, width: 1, height: 1 })
+      bank.dispose()
+      if (histories().length !== 1) throw Error('Prematurely retired a shared cloud history effect')
       const [red] = await read(picture.texture, { x: 2, y: 2, width: 1, height: 1 })
       way.dispose()
       picture.dispose()
       main.dispose()
-      return { red, retained: scene.textures.length - previous }
+      return { red, other, histories: histories().length, retained: scene.textures.length - previous }
     })
-    assert.deepEqual(result, { red: .75, retained: 0 })
+    assert.deepEqual(result, { red: .75, other: .25, histories: 0, retained: 0 })
   })
