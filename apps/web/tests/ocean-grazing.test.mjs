@@ -102,6 +102,7 @@ if (process.argv.includes('--gpu'))
         fx.dispose()
         return { samples, heights }
       }, cases)
+      const errors = []
       for (const [n, [h, dx, dz, mesh]] of samples.entries()) {
         const { i, distance, k, phase } = cases[n]
         const gradient = (dx * Math.cos(i) + dz * Math.sin(i)) / k
@@ -110,8 +111,10 @@ if (process.argv.includes('--gpu'))
         assert.ok(amplitude > .003, label)
         assert.ok(Math.hypot(h / amplitude - Math.sin(phase), gradient / amplitude - Math.cos(phase)) < .001, label)
         const t = Math.min(1, Math.max(0, (k * (.031 * Math.abs(distance) + .22) - 1.7) / (3.14 - 1.7)))
-        assert.ok(Math.abs(mesh - h * (1 - t * t * (3 - 2 * t))) < .0001, label)
+        const expected = h * (1 - t * t * (3 - 2 * t)), delta = Math.abs(mesh - expected)
+        if (!(delta < .0001)) errors.push({ label, delta, mesh, expected, h })
       }
+      assert.equal(errors.length, 0, JSON.stringify(errors.sort((a, b) => b.delta - a.delta).slice(0, 8)))
       await t.test('long crests pass under a flying ship but stay clear of the entire solver contact envelope', () => {
         for (const h of heights) {
           const t = Math.min(1, Math.max(0, (h.radius - 14) / 56))
