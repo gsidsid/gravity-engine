@@ -1,5 +1,6 @@
 import { heatStore } from './kilnCharge'
 import { parcels } from './kilnLocker'
+import { dorsa } from './kilnDorsa'
 import { glazeRun, tradeStamp, weighPiece } from './kilnSlip'
 import { formedTube, metal } from '../../port/metalwork'
 import type { Site } from '../../urban/fronts/site'
@@ -430,13 +431,11 @@ function printer(r: Bank) {
   box(moss,a,1.339,.577,.283,.145,.021)
   box(bone,a-.032,1.355,.589,.144,.026,.009)
   box(steel,a,1.232,.579,.191,.036,.031)
-  // One dispatch docket and an interlocked return for sealed toll
-  // tags. The copper station has a folded dust shutter and lateral
-  // extraction across the waybill, below the lamp.
+  // Range dispatch tally and the duplicate retained by the operator.
   box(indigo,2.359,1.967,.072,1.921,1.613,.098)
   box(jade,2.34,2.019,.117,1.832,1.381,.034)
   box(iron,2.342,2.477,.144,1.672,.062,.055)
-  for (const [u,h,w] of (r.dry?[[1.867,.46,.485]]:[[1.867,.46,.485],[2.755,.648,.659]])) {
+  for (const [u,h,w] of [[1.867,.46,.485],[2.755,.648,.659]]) {
     box(ash,u,2.431-h*.5,.168,w,h,.081)
     box(bone,u,2.373-h*.434,.211,w-.091,h-.097,.016)
     box(brass,u,2.405,.217,.231,.059,.037)
@@ -454,37 +453,6 @@ function printer(r: Bank) {
         box(soot,u+.084+i*.026,1.998,.219,.008+i*.001,.092,.004)
       box(ash,u+.152,1.927,.22,.153,.016,.009)
     }
-  }
-  if(r.dry){
-    const ux=2.753
-    box(ash,ux,2.142,.276,.991,.717,.311)
-    box(soot,ux,2.284,.429,.957,.316,.053)
-    box(brass,ux-.012,2.114,.44,.932,.046,.102)
-    tradeStamp(r,ux-.017,2.287,.4555,.831,.17,metal.ceramic(0xe6de9e))
-    box(iron,ux,1.955,.438,.891,.279,.104)
-    box(seal,ux-.013,1.975,.488,.789,.134,.042)
-    for(const s of pair){
-      box(nickel,ux+s*.423,1.954,.492,.051,.24,.078)
-      box(rust,ux+s*.42,1.874,.532,.06,.059,.035)
-    }
-    t.pipe(steel,at(ux-.361,1.998,.507),at(ux+.333,1.998,.507),.025,9)
-    box(ash,ux,1.89,.511,.76,.031,.192)
-    box(biscuit,ux-.136,1.916,.567,.184,.025,.308)
-    for(let i=0;i<4;i++){
-      const d=ux-.154+.038*i
-      box(iron,d,1.93,.668,.012,.006,.055)
-    }
-    box(soot,1.861,1.779,.206,.641,.267,.178)
-    for(let i=0;i<5;i++)
-      box(i===0?brass:steel,1.864,1.679+i*.049,.29,.538,.024,.079)
-    // Fold over the back of a single stepped treadle and catch both
-    // ends of the belt on the right-hand case.
-    box(iron,3.229,1.605,.251,.105,.689,.338)
-    t.pipe(brass,at(3.231,1.545,.392),at(3.231,1.545,.513),.047,9)
-    t.turn(elm,at(3.231,1.545,.483),[[0,.139],[0,.172],[.034,.172],
-      [.044,.147],[.03,.139],[0,.139]],15,r.view)
-    for(const s of pair)box(steel,3.231+s*.078,1.545,.496,.149,.031,.023)
-    box(rust,3.351,1.545,.551,.056,.06,.149)
   }
   for (const u of [1.593,3.066]) box(steel,u,2.802,.332,.083,.091,.616)
   lamp(2.323,2.665,.538,1.697,1.405)
@@ -505,7 +473,8 @@ function collection(r: Bank) {
   wear(.006,.97,.832,.92,.018,11,19)
   dispatchRack(r)
   hatch(r)
-  printer(r)
+  if(r.dry)dorsa(r)
+  else printer(r)
 }
 
 export function slipBank(b:Site, left:number, right:number, name:'CLAY'|'ORDERS') {
