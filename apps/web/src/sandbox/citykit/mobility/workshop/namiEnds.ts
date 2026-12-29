@@ -45,21 +45,34 @@ function die(b:Car,f:number){
   ].filter((_,i)=>fine||!(mid?[5,8,11]:[3,5,7,8,10,11,12]).includes(i))
   const all=road?front:tail
   const stations=mid?all:all.filter((_,i)=>[0,2,5,7,10,13,15,17,19,all.length-1].includes(i))
-  const arc=(s:number,[u,t]:number[])=>stations.map(([y,w,h,c]):V=>{
+  const sections=(s:number,[u,t]:number[])=>stations.map(([y,w,h,c]):V=>{
     const collapse=Math.min(1,Math.max(0,(u-.676)*3))
     const foot=road?1.982:1.996
     // Both production badges sit directly on the stamped steel, with
     // the last stations returning to the glass pocket and bonnet.
     const land=u<=.274&&(road?y>=.636&&y<=.746:y>=.706&&y<=.82)
-    return [s*w*u,y+c*collapse,f*(land?2.412:foot+(h-foot)*t)]
+    const tray=!road&&u<=.274&&y>=.455&&y<=.503
+    return [s*w*u,y+c*collapse,f*(land?2.412:tray?2.387:foot+(h-foot)*t)]
   })
+  const arc=(s:number,p:number[])=>{
+    const row=sections(s,p)
+    if(!road){
+      // Fold the upper reveal clear of the production number and the
+      // two plate lights, then rise into the constant badge support.
+      const i=stations.findIndex(v=>v[0]===.706)
+      const prev=row[i-1],next=row[i]
+      const edge:V=[prev[0]*.25+next[0]*.75,.674,p[0]<=.274?-2.387:prev[2]*.25+next[2]*.75]
+      row.splice(i,0,edge)
+    }
+    return row
+  }
   const ribs=[...plan.slice(1).reverse().map(a=>arc(-1,a)),...plan.map(a=>arc(1,a))]
   const tool=(m:Coating,i:number,j:number)=>press(b,m,ribs,f,i,j)
   if(!mid){
     tool(coal,0,2)
     tool(road?seal:cast,2,4)
     tool(road?cast:coal,4,5)
-    tool(b.ink,5,9)
+    tool(b.ink,5,ribs[0].length-1)
     return
   }
   tool(coal,0,3)
@@ -70,7 +83,103 @@ function die(b:Car,f:number){
   tool(coal,11,13)
   tool(b.ink,13,16)
   tool(b.ink,16,19)
-  tool(b.ink,19,stations.length-1)
+  tool(b.ink,19,ribs[0].length-1)
+}
+
+// On the Nami, the transparent lower door rides between removable
+// vertical cassettes. Their outside ends turn into the deep load cheek.
+// X, distance aft, outer normal X, top blade centre, shoulder,
+// lower guide centre and half-height. The liftback seal at .612 runs
+// all the way through both blades and the rolled service cover.
+type Corner=[number,number,number,number,number,number,number]
+const glazing:Corner[]=[
+  [.218,2.35,  0,    .668,.762,.594,.005],
+  [.249,2.394, 0,    .668,.768,.594,.005],
+  [.268,2.421, 0,    .67, .777,.594,.006],
+  [.28, 2.431, 0,    .673,.787,.594,.006],
+  [.294,2.437, 0,    .675,.793,.594,.008],
+  [.312,2.441, 0,    .677,.797,.594,.011],
+  [.342,2.443, 0,    .679,.802,.594,.012],
+  [.411,2.443, 0,    .682,.804,.594,.013],
+  [.484,2.443, 0,    .685,.806,.594,.015],
+  [.593,2.443, 0,    .69, .804,.594,.018],
+  [.612,2.443, 0,    .691,.803,.594,.019],
+  [.618,2.443, 0,    .692,.802,.594,.019],
+  [.688,2.443, 0,    .698,.798,.594,.022],
+  [.706,2.443, 0,    .7,  .796,.594,.022],
+  [.717,2.443, 0,    .702,.796,.594,.031],
+  [.755,2.442, .041, .704,.794,.594,.034],
+  [.778,2.439, .181, .703,.792,.597,.029],
+  [.803,2.432, .371, .7,  .79, .605,.022],
+  [.827,2.42,  .591, .694,.788,.618,.016],
+  [.849,2.4,   .793, .685,.783,.631,.011],
+  [.867,2.374, .889, .68, .776,.639,.008],
+  [.88, 2.341, .961, .676,.756,.643,.006],
+  [.888,2.305, .996, .674,.742,.645,.005],
+  [.887,2.278, 1,    .672,.727,.646,.004],
+  [.873,2.253, 1,    .671,.718,.646,.004],
+  [.85, 2.234, 1,    .67, .714,.646,.004],
+]
+export function liftback(b:Car,s:number){
+  const line=glazing.filter((_,i)=>b.fine||!(b.mid?[1,5,8,9,17,21,24]:
+    [1,3,5,7,8,9,10,11,14,17,18,20,22,24]).includes(i))
+  return line.map(([x,z,u,h,cap,y,half])=>{
+    const v=Math.sqrt(1-u*u)
+    // The top post lands inside the same seam at the base of the
+    // glass. The lower edge pitches up to meet the load threshold.
+    const corner=Math.max(0,Math.min(1,(x-.6)/.28))
+    const rim=Math.max(.431,.45+.049*corner-.013*(1-u))
+    const toe=y-half,lip=y+half
+    const top=h+.029-.013*u
+    const low=toe-.035+.018*u
+    const p=(height:number,d:number):V=>[s*(x-u*d),height,-z+v*d]
+    const lamp=(height:number):V=>x>=.312&&x<=.755?
+      [s*x,height,-2.445]:p(height,-.0015)
+    return {x,h,cap,y,half,rim,toe,lip,top,low,p,lamp}
+  })
+}
+
+// The nickel sill is continuous across the tail, rises around the
+// optics and then runs out flush with the rear wheel arch. The flange
+// underneath is folded into a two-piece thermoplastic corner shoe.
+function casework(b:Car,s:number) {
+  const course=liftback(b,s)
+  const rows=course.map(({x,cap,rim,top,low,p})=>{
+    const turn=Math.min(1,Math.max(0,(x-.741)/.115))
+    const mute=x===.612||x===.618?.004:0
+    const depth=.015-.008*turn
+    const toe=rim+(low-rim)*.42
+    const ridge=top+(cap-top)*.65
+    return [
+      p(rim-.038,.092),p(rim-.03,.06),p(rim-.022,.031),
+      p(rim-.012,.02),p(rim-.006,.019),p(rim,.025),
+      p(toe,.033),p(low-.014,depth),p(low-.008,.007),
+      p(low-.005,.008),p(low,.012+mute),p(low+.002,.024+mute),
+      p(top-.002,.022+mute),p(top,.011+mute),p(top+.006,.007),
+      p(top+.009,.007),p(ridge,.015),p(cap-.012,.027),
+      p(cap,.046),p(cap+.009,.092),
+    ]
+  })
+  const divide=course.findIndex(k=>k.x===.612)
+  const stamp=(m:Coating,i:number,j:number)=>{
+    if(divide<0){press(b,m,rows,-s,i,j);return}
+    press(b,m,rows.slice(0,divide+1),-s,i,j)
+    press(b,seal,rows.slice(divide,divide+2),-s,i,j)
+    press(b,m,rows.slice(divide+1),-s,i,j)
+  }
+  if(!b.mid){
+    const draw=rows.map(r=>[r[0],r[3],r[8],r[10],r[13],r[15],r[19]])
+    press(b,cast,draw,-s,0,1)
+    press(b,b.ink,draw,-s,1,3)
+    press(b,orbit,draw,-s,3,4)
+    press(b,b.ink,draw,-s,4)
+    return
+  }
+  stamp(coal,0,3);stamp(flint,3,4)
+  stamp(b.ink,4,7);stamp(b.ink,7,9)
+  stamp(seal,9,11);stamp(orbit,11,12)
+  stamp(seal,12,14);stamp(flint,14,15)
+  stamp(b.ink,15,18);stamp(b.ink,18,19)
 }
 
 function charging(b:Car){
@@ -219,7 +328,10 @@ function loading(b:Car){
     [-2.298,.657,.034,.017,0,.408]])
   latch(b)
   const f=end(-1)
-  for(const s of sides)cheeks(b,s)
+  for(const s of sides){
+    cheeks(b,s)
+    casework(b,s)
+  }
   if(mid){
     for(const s of sides){
       if(!fine)continue
