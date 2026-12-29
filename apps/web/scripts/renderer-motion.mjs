@@ -2,6 +2,7 @@
 // against renderer-fixture.mjs output, never a build shipped to players.
 // Re-run a timing route with --profile-frame cpu (fixture --sourcemap)
 // or --profile-frame gpu. Both are diagnostics with instrumentation costs.
+// Add --tile-counts to gpu to snapshot indirect arguments and tile coverage.
 import { cpuTimer, startCpuProfile } from './flight-profile.mjs'
 import { installGpuProfile, gpuSummary } from './flight-gpu-profile.mjs'
 import { webGPUArgs } from './gpu-observer.mjs'
@@ -28,12 +29,14 @@ import { portOf } from '../src/sandbox/simulation/worlds.ts'
 
 const str={type:'string'}
 const {values:o,positionals}=parseArgs({allowPositionals:true,allowNegative:true,options:{
-  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'align-phase':{type:'boolean'},
+  bank:{type:'boolean'},depth:{type:'boolean'},buffered:{type:'boolean'},strict:{type:'boolean'},zoom:str,'profile-frame':str,'tile-counts':{type:'boolean'},'align-phase':{type:'boolean'},
   passes:{type:'boolean'},gpu:{type:'boolean'},handoffs:{type:'boolean'},'survey-track':str,dpr:str,camera:str,plates:str,seed:str,profile:str,steps:str,dist:str,out:str,speed:str,rate:str,width:str,warm:str,repeat:str,roam:str,margin:str,obstacles:str,noFilm:{type:"boolean"},realtime:{type:"boolean"},telemetry:{type:"boolean"},target:str
 }})
 const width=+(o.width??1280),height=Math.round(width*9/16)
 const dpr=+(o.dpr??1),timeGPU=!!(o.gpu||o.passes)
 const frameProfile=o['profile-frame']
+const tileCounts=!!o['tile-counts']
+assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
 assert(frameProfile===undefined||(['cpu','gpu'].includes(frameProfile)&&!timeGPU&&!o.strict),
   'Run --profile-frame cpu or gpu separately from --gpu, --passes and --strict')
 assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
@@ -528,7 +531,7 @@ async function flight(site,n){
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
   const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')+
-    (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')
+    (zoomStops.length?'-zoom-'+zoomStops.map(z=>z.name).join('-'):'')+(frameProfile?'-profile-'+frameProfile:'')+(tileCounts?'-tiles':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
@@ -549,7 +552,7 @@ async function flight(site,n){
       (depth?',coverSamples:'+coverSamples.toString()+',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
-      (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')()':'')+
+      (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')(false,'+tileCounts+')':'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'+(cpu?'\n//# sourceURL=flight-recorder.js\n':'')})
     if(!pixels){

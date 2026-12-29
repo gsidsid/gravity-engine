@@ -1,6 +1,6 @@
 // Inject into the diagnostic page before engine startup so cached bundles
 // retain their draw counts. Only a submitted pass belongs to a frame.
-export function installGpuProfile(history = false) {
+export function installGpuProfile(history = false, tileCounts = false) {
   if (!navigator.gpu) return
   const refs = new WeakMap(), views = new WeakMap(), devices = new WeakMap()
   // The optional rolling record starts before the first presentation, when
@@ -54,6 +54,38 @@ export function installGpuProfile(history = false) {
     const proto = type.prototype
     proto[name] = bind(proto[name])
   }
+  // Only a diagnostic page grants COPY_SRC. Match the two buffers of an
+  // ActiveTiles publisher by their actual binding, never by camera order.
+  // A subsequent camera may clear both in this very same command encoder.
+  const tileBytes = 16 + 4 * 16
+  const tileLists = tileCounts && new WeakMap(), tilePasses = tileCounts && new WeakMap()
+  if (tileCounts) {
+    wrap(GPUDevice, 'createBuffer', create => function (desc) {
+      if ((desc.usage & GPUBufferUsage.STORAGE) && / • (addresses|dispatch)$/.test(desc.label))
+        desc = { ...desc, usage: desc.usage | GPUBufferUsage.COPY_SRC }
+      return create.call(this, desc)
+    })
+    wrap(GPUDevice, 'createBindGroup', create => function (desc) {
+      const group = create.call(this, desc)
+      if (desc.label && Array.isArray(desc.entries) && desc.entries.length === 2) {
+        const list = desc.entries[0].resource?.buffer, args = desc.entries[1].resource?.buffer
+        if (list?.label === desc.label + ' • addresses' && args?.label === desc.label + ' • dispatch' &&
+            args.size === 64 && (list.usage & args.usage & GPUBufferUsage.COPY_SRC)) tileLists.set(args, list)
+      }
+      return group
+    })
+    wrap(GPUComputePassEncoder, 'end', end => function () {
+      end.call(this)
+      const t = tilePasses.get(this)
+      if (!t?.args || t.pass.tilesUnavailable) return
+      const { encoder, slot, pass, args, grid, uses } = t
+      const at = slot.probes.length * tileBytes
+      if (at + tileBytes > slot.tiles.size) { pass.tilesUnavailable = 'Tile slots busy'; return }
+      encoder.copyBufferToBuffer(tileLists.get(args), 0, slot.tiles, at, 16)
+      encoder.copyBufferToBuffer(args, 0, slot.tiles, at + 16, 64)
+      slot.probes.push({ pass, grid, uses })
+    })
+  }
   wrap(GPUDevice, 'createCommandEncoder', create => function (...args) {
     const encoder = create.apply(this, args)
     devices.set(encoder, this)
@@ -72,7 +104,7 @@ export function installGpuProfile(history = false) {
       const target = options.colorAttachments?.[0]?.view ?? options.depthStencilAttachment?.view
       const pass = { kind, label: options.label, ...views.get(target) }
       if (frame) frame.encoded++
-      if (slot && !options.timestampWrites && slot.count < 512) {
+      if (slot?.query && !options.timestampWrites && slot.count < 512) {
         const index = slot.count
         pass.query = index
         slot.count += 2
@@ -82,6 +114,7 @@ export function installGpuProfile(history = false) {
       if (!refs.has(this)) refs.set(this, [])
       refs.get(this).push(pass)
       refs.set(encoder, pass)
+      if (slot?.tiles && kind === 'compute') tilePasses.set(encoder, { encoder: this, pass, slot, uses: [0, 0, 0, 0] })
       return encoder
     })
   }
@@ -124,8 +157,20 @@ export function installGpuProfile(history = false) {
             if (history && args[0].label && args[0].label !== pass.pipeline) pass.lastPipeline = args[0].label
           } else {
             pass[name] = (pass[name] ?? 0) + 1
-            if (name === 'dispatchWorkgroups')
+            if (name === 'dispatchWorkgroups') {
               pass.workgroups = (pass.workgroups ?? 0) + args[0] * (args[1] ?? 1) * (args[2] ?? 1)
+              const t = tilePasses && tilePasses.get(this)
+              if (t) t.grid = [args[0], args[1] ?? 1]
+            }
+            if (name === 'dispatchWorkgroupsIndirect' && tileCounts) {
+              const t = tilePasses.get(this), [buffer, offset = 0] = args
+              if (t && tileLists.has(buffer)) {
+                if ((t.args && t.args !== buffer) || !t.grid || offset % 16 || offset >= 64)
+                  pass.tilesUnavailable = 'Unrecognized tile publication'
+                t.args = buffer
+                t.uses[offset / 16]++
+              }
+            }
             if (name === 'draw' || name === 'drawIndexed')
               pass.elements = (pass.elements ?? 0) + args[0] * (args[1] ?? 1)
           }
@@ -172,16 +217,51 @@ export function installGpuProfile(history = false) {
   return (engine, trace) => {
     device = engine._device
     const supported = trace.timestampQuery = device.features.has('timestamp-query')
+    if (tileCounts) trace.tileCounts = true
     const available = [], pending = new Set()
     function allocate() {
-      return {
+      const slot = supported ? {
         query: device.createQuerySet({ type: 'timestamp', count: 512 }),
         result: device.createBuffer({ size: 4096, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
         copy: device.createBuffer({ size: 4096, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
+      } : {}
+      if (tileCounts) {
+        slot.tiles = device.createBuffer({ size: 32 * tileBytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+        slot.probes = []
       }
+      return slot
     }
-    async function read({ slot, frame }) {
-      if (!slot) return
+    async function readTiles({ slot, frame }) {
+      if (!slot?.probes?.length) return
+      try {
+        if (frame.encoded !== frame.passes.length) { frame.tilesUnavailable = 'Incomplete submission tracking'; return }
+        await slot.tiles.mapAsync(GPUMapMode.READ)
+        const words = new Uint32Array(slot.tiles.getMappedRange())
+        for (const [i, { pass, grid, uses }] of slot.probes.entries()) {
+          const at = i * tileBytes / 4
+          const levels = uses.map((calls, level) => {
+            const step = 2 ** level, phases = step * step
+            const possible = Math.ceil(grid[0] / step) * Math.ceil(grid[1] / step)
+            const active = words[at + level], arg = at + 4 + 4 * level
+            const [x, y, z] = words.subarray(arg, arg + 3)
+            if (active > possible || (active ? z !== phases || !y || x !== Math.ceil(active / y) : x || y || z))
+              pass.tilesUnavailable = 'Tile counts disagree with indirect arguments'
+            const groups = x * y * z * calls, useful = active * phases * calls
+            return { active, possible, calls, shape: [x, y, z], groups, useful,
+              padding: groups - useful, dense: possible * phases * calls }
+          })
+          if (!pass.tilesUnavailable) {
+            pass.tiles = { grid, levels, readbackBytes: tileBytes }
+            pass.directWorkgroups = pass.workgroups
+            pass.indirectWorkgroups = levels.reduce((sum, l) => sum + l.groups, 0)
+            pass.workgroups += pass.indirectWorkgroups
+          }
+        }
+      } catch (e) { frame.tilesUnavailable = String(e) }
+      finally { if (slot.tiles.mapState === 'mapped') slot.tiles.unmap() }
+    }
+    async function readTimes({ slot, frame }) {
+      if (!slot?.query) return
       try {
         if (!slot.count) return
         if (frame.encoded !== frame.passes.length) { frame.unavailable = 'Incomplete submission tracking'; return }
@@ -197,32 +277,37 @@ export function installGpuProfile(history = false) {
         }
         slot.copy.unmap()
       } catch (e) { frame.unavailable = String(e) }
-      finally { available.push(slot) }
     }
     return {
       begin() {
         const frame = { submits: 0, buffers: 0, otherBuffers: 0, encoded: 0, passes: [] }
-        const slot = supported && pending.size < 8 && (available.pop() ?? allocate())
-        if (slot) slot.count = 0
-        else frame.unavailable = supported ? 'Readback slots busy' : 'timestamp-query unavailable'
+        const slot = (supported || tileCounts) && pending.size < 8 && (available.pop() ?? allocate())
+        if (slot) {
+          slot.count = 0
+          if (slot.probes) slot.probes.length = 0
+        }
+        if (!slot?.query) frame.unavailable = supported ? 'Readback slots busy' : 'timestamp-query unavailable'
+        if (tileCounts && !slot) frame.tilesUnavailable = 'Readback slots busy'
         current = { frame, slot }
       },
       end(row) {
         if (!current) return
         const record = current
         if (row) row.webgpu = record.frame
-        const job = new Promise(done => engine.onEndFrameObservable.addOnce(done)).then(() => {
+        const job = new Promise(done => engine.onEndFrameObservable.addOnce(done)).then(async () => {
           current = undefined
-          return read(record)
+          await Promise.all([readTimes(record), readTiles(record)])
+          if (record.slot) available.push(record.slot)
         }).finally(() => pending.delete(job))
         pending.add(job)
       },
       async close() {
         await Promise.all(pending)
-        for (const { query, result, copy } of available) {
-          query.destroy()
-          result.destroy()
-          copy.destroy()
+        for (const { query, result, copy, tiles } of available) {
+          query?.destroy()
+          result?.destroy()
+          copy?.destroy()
+          tiles?.destroy()
         }
       },
     }
@@ -253,7 +338,8 @@ function groupName(p) {
 export function gpuSummary(frames) {
   const ranges = [], groups = new Map(), complete = []
   const rows = frames.filter(f => f.at >= 0)
-  const counts = { submits: 0, buffers: 0, otherBuffers: 0, render: 0, compute: 0, draws: 0, dispatches: 0, elements: 0, workgroups: 0, bundles: 0 }
+  const work = { workgroups: 0, directWorkgroups: 0, indirectWorkgroups: 0, unmeasuredIndirect: 0 }
+  const counts = { submits: 0, buffers: 0, otherBuffers: 0, render: 0, compute: 0, draws: 0, dispatches: 0, elements: 0, ...work, bundles: 0 }
   let incompleteFrames = 0, uncountedBundles = 0
   for (const { webgpu: f } of rows) {
     if (!f?.passes.length || f.unknownSubmission || f.encoded !== f.passes.length) incompleteFrames++
@@ -262,7 +348,7 @@ export function gpuSummary(frames) {
     const frame = []
     for (const p of f.passes) {
       const name = groupName(p)
-      if (!groups.has(name)) groups.set(name, { passes: 0, draws: 0, dispatches: 0, elements: 0, workgroups: 0, intervals: [] })
+      if (!groups.has(name)) groups.set(name, { passes: 0, draws: 0, dispatches: 0, elements: 0, ...work, intervals: [] })
       const group = groups.get(name)
       group.passes++
       counts[p.kind]++
@@ -270,11 +356,30 @@ export function gpuSummary(frames) {
       if (p.unknownBundles) uncountedBundles++
       const draws = (p.draw ?? 0) + (p.drawIndexed ?? 0) + (p.drawIndirect ?? 0) + (p.drawIndexedIndirect ?? 0)
       const dispatches = (p.dispatchWorkgroups ?? 0) + (p.dispatchWorkgroupsIndirect ?? 0)
+      let unmeasured = p.dispatchWorkgroupsIndirect ?? 0
+      if (p.tiles) {
+        const tiles = group.tiles ??= {
+          passes: 0, readbackBytes: 0, classification: 0, useful: 0, padding: 0, dense: 0,
+          levels: Array.from({ length: 4 }, () => ({ active: 0, possible: 0, groups: 0, useful: 0, padding: 0, dense: 0 })),
+        }
+        tiles.passes++
+        tiles.readbackBytes += p.tiles.readbackBytes
+        tiles.classification += p.directWorkgroups
+        for (const [level, row] of p.tiles.levels.entries()) {
+          unmeasured -= row.calls
+          const total = tiles.levels[level]
+          for (const key of Object.keys(total)) total[key] += row[key]
+          for (const key of ['useful', 'padding', 'dense']) tiles[key] += row[key]
+        }
+      }
       for (const target of [counts, group]) {
         target.draws += draws
         target.dispatches += dispatches
         target.elements += p.elements ?? 0
         target.workgroups += p.workgroups ?? 0
+        target.directWorkgroups += p.directWorkgroups ?? p.workgroups ?? 0
+        target.indirectWorkgroups += p.indirectWorkgroups ?? 0
+        target.unmeasuredIndirect += unmeasured
       }
       if (p.startNs != null) {
         const range = [BigInt(p.startNs), BigInt(p.endNs)]
@@ -293,6 +398,7 @@ export function gpuSummary(frames) {
     ({ name, ...counts, timed: intervals.length, coveredMs: coveredMs(intervals) }))
     .sort((a, b) => b.coveredMs - a.coveredMs || b.draws - a.draws)
   return { frames: rows.length, incompleteFrames, uncountedBundles, counts, timed: ranges.length,
+    workgroupUnit: 'Submitted workgroups, excluding unmeasuredIndirect dispatches. Useful counts phase groups for active tiles. Useful plus padding is physical indirect work. Dense covers the full grid. Classification is extra direct work. Pixel occupancy and timing require separate measurements.',
     fullyTimedFrames: complete.length, p50Ms: q(.5), p95Ms: q(.95),
     unit: 'union of observed GPU pass intervals, groups can overlap', coveredMs: coveredMs(ranges), byPass }
 }
