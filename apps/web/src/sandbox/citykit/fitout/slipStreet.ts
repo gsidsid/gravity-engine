@@ -7,7 +7,8 @@ import { slipWalls } from './slipWalls'
 
 // Installed luminous mouths in slipBanks. Their lower face hangs 17 mm
 // below the folded cap. Each depth is measured from the back of the
-// 850 mm counter. Keep the warm kiln and cold parcel returns separate.
+// 850 mm counter. Keep the thermal and parcel stations independent.
+// In Frost both have cool inspection tubes, with separate aprons.
 const weighing=[
   [-2.31,2.327,.397,1.497,1.396],
   [-.162,2.439,.52,1.571,1.32],
@@ -54,7 +55,7 @@ function response(b:Site,layout:ReturnType<typeof slipLay>,first:number){
       const gain=.064+Math.max(0,-s*norm[i])*.078+mask*normDot
       energy+=lamp.power*gain/((.796+.267*v*v)*(1+1.245*span+.241*span*span))
     }
-    gain[j-first]=(cold?1:-1)*Math.min(71,Math.round(145*energy/(.823+.423*energy)))
+    gain[j-first]=(cold||b.ice?1:-1)*Math.min(71,Math.round(145*energy/(.823+.423*energy)))
   }
 }
 

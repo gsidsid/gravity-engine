@@ -28,6 +28,9 @@ type Lens = { x:number, y:number, z:number, reach:number, power:number }
 function station(b: Site, left: number, right: number, cold: boolean) {
   const origin = (left + right) / 2
   const kit = bench(b.g, b.ice ? 'ice' : b.dry ? 'badlands' : 'alpine', 2, [origin, 0, -depth], Z)
+  // The pressure shop in Frost uses cool inspection tubes on both
+  // sides. The lease side still determines the actual sill height.
+  const inspection=cold||b.ice
   const lenses: Lens[] = []
   // A single optical opening folded down and forward. The ballast, caps
   // and lamp holder behind it remain dark metal in the emissive survey.
@@ -40,19 +43,19 @@ function station(b: Site, left: number, right: number, cold: boolean) {
       at(u, y + .014, z + .105), at(u, y + .026, z - .077),
     ]
     const a = end(x - w/2), c = end(x + w/2)
-    const lens = cold ? pearl : honey
+    const lens = inspection ? pearl : honey
     t.face([a[0],c[0],c[1],a[1]], lens, [0,-1,0])
     t.face([a[1],c[1],c[2],a[2]], lens, [0,-1,1])
     t.face(a, steel, [-1,0,0])
     t.face(c, steel, [1,0,0])
     lenses.push({x: x + origin, y: y - .017, z: z - depth, reach: w*.442, power})
   }
-  return {...kit, cold, half:(right-left)*.5, lenses, lamp}
+  return {...kit, cold, inspection, half:(right-left)*.5, lenses, lamp}
 }
 export type Bank = ReturnType<typeof station>
 
-// Warm light falls across the weigh pan and glazing samples. Across the
-// hall cool light picks out parcels under the hatch. Evaluate the long
+// The weigh pan and glaze samples use warm light. The Frost battery
+// bench and the parcel hatch use cool inspection tubes. Evaluate the
 // diffuser before turning the complete shop. The opaque worktop shades
 // the doors and kick, and only reflected light reaches a shelf underside.
 function exposure(r: Bank, first: number) {
@@ -75,7 +78,7 @@ function exposure(r: Bank, first: number) {
       const reflected = .083+.12*Math.max(0,norm[k+2])
       energy += lamp.power*(shade*direct+reflected)/((.796+.267*y*y)*(1+1.245*span+.241*span*span))
     }
-    gain[j-first] = (r.cold ? 1 : -1)*Math.min(121,Math.round(145*energy/(.823+.423*energy)))
+    gain[j-first] = (r.inspection ? 1 : -1)*Math.min(121,Math.round(145*energy/(.823+.423*energy)))
   }
 }
 
