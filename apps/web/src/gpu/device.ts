@@ -3,9 +3,11 @@ import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
 import { materialCompilers } from './shader.ts'
+import { MaterialWarmup } from './warmup.ts'
 import { reserveVertices } from './vertices.ts'
 
 class Renderer extends WebGPUEngine {
+  readonly warmup = new MaterialWarmup()
   private readonly materials = new MaterialProcessor()
 
   override createVertexBuffer(...args: Parameters<WebGPUEngine['createVertexBuffer']>) {
@@ -15,11 +17,13 @@ class Renderer extends WebGPUEngine {
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.
   override drawElementsType(mode: number, start: number, count: number, instances?: number) {
-    if (count) super.drawElementsType(mode, start, count, instances)
+    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count))
+      super.drawElementsType(mode, start, count, instances)
   }
 
   override drawArraysType(mode: number, start: number, count: number, instances?: number) {
-    if (count) super.drawArraysType(mode, start, count, instances)
+    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count))
+      super.drawArraysType(mode, start, count, instances)
   }
 
   override _getShaderProcessor(language: ShaderLanguage) {
@@ -28,8 +32,8 @@ class Renderer extends WebGPUEngine {
 }
 
 /** Keep Babylon's device access and backend check at the engine boundary. */
-export function gpu(engine: AbstractEngine): WebGPUEngine {
-  if (!(engine instanceof WebGPUEngine)) throw Error('This renderer requires WebGPU')
+export function gpu(engine: AbstractEngine): Renderer {
+  if (!(engine instanceof Renderer)) throw Error('This renderer requires WebGPU')
   return engine
 }
 

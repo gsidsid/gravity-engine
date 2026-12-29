@@ -9,7 +9,6 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import { gpu } from '../../gpu/device.ts'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Material } from '@babylonjs/core/Materials/material'
@@ -146,7 +145,7 @@ export class Pipeline {
   readonly motion = new Motion()
   private bodiesBefore = new Float32Array(0)
   private readonly scene: Scene
-  private readonly engine: WebGPUEngine
+  private readonly engine: ReturnType<typeof gpu>
   private readonly quad: EffectRenderer
   private readonly wavelet?: Wavelet
   private readonly waveletCheck?: WaveletCheck
@@ -487,6 +486,7 @@ export class Pipeline {
       engine.clearAttachments({ r: c.r, g: c.g, b: c.b, a: 1 }, one, true, true)
       engine.wipeCaches(true)
       this.wide = false
+      if (launching) engine.warmup.begin(t.main)
       this.drawing = true
       this.lit = false
       const group = scene.renderingManager.getRenderingGroup(0)
@@ -498,6 +498,12 @@ export class Pipeline {
       if (!this.lit) this.light()
       this.lit = false
       this.finish()
+      if (!engine.warmup.end()) {
+        // A rehearsal must never reach the player through temporal history.
+        // The normal launch fence still requires a completed full picture.
+        this.cut()
+        this.departureAt = Math.max(this.departureAt, this.projected + 2)
+      }
       scene.updateTransformMatrix()
     })
     const before = scene.onBeforeRenderObservable.add(() => {
