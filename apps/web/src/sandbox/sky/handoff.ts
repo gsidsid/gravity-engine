@@ -19,6 +19,18 @@ export function arrival() {
  * the change from local weather to the planet chart. */
 export const region = 'float localCloud(float t){return 1.-smoothstep(40.,60.,t);}'
 
+/** Keep terrain clipping independent of motion reprojection. The latter
+ * may follow a cloud once it becomes more opaque than the ground. */
+export const terrainClip = `
+float groundSeat(bool ground,float km,float b,float distanceKm){
+  if(!ground)return 0.;
+  // Store the range only well inside the disc. At 50 km even the
+  // smaller planet has b*b-c > .07 here, safely away from the limb.
+  return km<50.&&b>.42?1.+distanceKm:1.;
+}
+float terrainLimit(float visibleKm,float seat){return max(visibleKm,seat-1.);}
+`
+
 /** The orbital camera meters the sunlit cloud tops. Its view of the
  * column must still match the light and shadow seen below the deck. */
 export const cloudExposure = `

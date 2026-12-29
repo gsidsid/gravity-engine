@@ -1,6 +1,7 @@
 import {settlementShader} from './settlementShader.ts'
 import {clouds} from '../sky/cloudscape.ts'
-import {cloudShift} from '../sky/approach.ts'
+import {chartShift,cloudBank} from '../sky/approach.ts'
+import {terrainClip} from '../sky/handoff.ts'
 import {cloudsAloft} from './clouds.ts'
 import {layers,span} from './tiles.ts'
 
@@ -95,6 +96,7 @@ export const film=`vec3 film(vec3 light){
 }`
 
 export const planetView=`
+${terrainClip}
 uniform highp sampler2DArray tileColour;
 uniform highp sampler2D baseColour;
 #ifdef REFINING_CHART
@@ -440,7 +442,7 @@ float toLand(vec3 d,float b,float c,float pixel,float sea,float limit,out bool m
 }
 
 // One over the way to what shows along a ray, in radii, and 0 for the open sky.
-float nearness=0.;
+float nearness=0.,groundRange=0.;
 /** The planet, its clouds and its air, over what lies behind them. */
 vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out bool ground){
   // A ray outside the atmosphere cannot meet a cloud, peak or surface.
@@ -464,6 +466,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
   if(thick<=.004||h>=.55&&!met||before>=1.){thick=0.;closed=false;}
   else if(before>0.){thick*=1.-before;closed=false;}
   ground=met;
+  groundRange=t*planetKm;
   // Seen from far away the edges of land and cloud share their pixel with the sky.
   float past=sqrt(max(0.,1.+c-b*b)),blur=1./max(1e-7,b*pixel);
   float cover=h<.55?1.:sat((1.-past)*blur);
@@ -504,7 +507,7 @@ vec3 planetLight(vec3 d,float b,float c,float h,float pixel,out vec3 behind,out 
 
 /** The planet with its clouds and air as a picture of its own. The first output
  * is its light and `nearness`, the second how much passes from behind and
- * whether there is ground. */
+ * whether there is ground (1 plus its range in km in the overlap). */
 export const planetOnly=`
 precision highp float;precision highp int;
 layout(location=0) out vec4 light;
@@ -537,7 +540,7 @@ void main(){
   // One of these is two pixels of the screen wide.
   vec3 seen=planetLight(d,b,c,h,pixel,behind,ground);
   light=vec4(seen,nearness);
-  rest=vec4(behind,ground?1.:0.);
+  rest=vec4(behind,groundSeat(ground,h*planetKm,b,groundRange));
 }`
 /** What of it to set, beside what `lend` of the globe does. */
 export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn','chartMix']
@@ -607,7 +610,12 @@ void main(){
   float fault=smoothstep(.14,.65,max(max(miss.r,miss.g),miss.b));
   float share=(fresh?.5:known)*(1.-smoothstep(.1,.8,rush)*(.04+.80*fault));
   light.rgb=mix(light.rgb,old,share);
-  beside=mix(beside,textureLod(oldBeside,seat,0.),share);
+  // A depth for clipping belongs to this instant. Never carry it from
+  // a previous camera, even in the first frame outside the overlap.
+  vec4 then=textureLod(oldBeside,seat,0.);
+  float ground=beside.a;
+  beside=mix(beside,then,share);
+  if(ground>1.||then.a>1.)beside.a=ground;
 }`
 
 /** The clouds of the planet alone. The first output is their light and the share
@@ -619,15 +627,16 @@ layout(location=0) out vec4 light;
 layout(location=1) out vec4 seat;
 varying vec2 vUV;
 uniform mat4 fromScreen;
-uniform vec3 center,sun,advection;
+uniform vec3 center,sun,advection,climate;
 uniform vec3 globeAxes[3];
-uniform vec2 cloudOrigin;
-uniform float height,planetKm,closeBy,finest,bankFade;
+uniform float height,planetKm,closeBy,finest,bankFade,cloudReady;
 uniform highp sampler2D skyMap;
 const vec3 rayleigh=vec3(.005802,.013558,.0331);
 float sat(float x){return clamp(x,0.,1.);}
+#define ORBITAL_BANK
 ${clouds}
-${cloudShift}
+${cloudBank}
+${chartShift}
 ${sunlight}
 ${cloudsAloft}
 void main(){
@@ -636,7 +645,8 @@ void main(){
   float b=dot(center,d),h=height*.001/planetKm,c=h*(2.+h),disc=b*b-c;
   float sea=b>0.&&disc>=0.?c/max(1e-9,b+sqrt(disc)):-1.,at;
   hazing=mix(.04,.075,smoothstep(7.,60.,h*planetKm));
-  light=banksAlong(d,b,c,sea,finest,at);
+  float localDeck=columnShare(d,sea);
+  light=skyBanks(d,b,c,sea,finest,localDeck,at);
   light=mix(vec4(0.,0.,0.,1.),light,bankFade);
   seat=vec4(at*(1.-light.a),0.,1.,0.);
   float high=9.5/planetKm,kh=high*(2.+high),dh=b*b-(c-kh);
@@ -654,8 +664,9 @@ void main(){
   }
   if(sea>0.){
     vec3 n=normalize(sea*d-center);
-    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm,sea*planetKm*d);
+    seat.z=sunUnder(n,sea*finest*inversesqrt(max(.08,-dot(d,n)))*planetKm,sea*planetKm*d,localDeck);
   }
 }`
 /** What of it to set. */
-export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade','cloudReport']
+export const bankOnlyUniforms=['center','sun','advection','globeAxes','cloudOrigin','height','planetKm','closeBy','finest','bankFade','cloudReport',
+  'cloudReady','climate','groundHaze','cloudDeck']

@@ -314,7 +314,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   float bottom=cloudBody.x,top=cloudBody.y,deep=top-bottom,y=origin.y,e=d.y,a=(1.-e*e)*cloudBend;
   cloudGap=1.;cloudFront=1e3;
   if(cloudBody.z<=.01||cloudSteps<1.)return vec4(0.,0.,0.,1.);
+  #ifdef ORBITAL_BANK
+  vec4 layer=intervals(y,e,a,bottom,top,min(limit,180.));
+  #else
   vec4 layer=intervals(y,e,a,bottom,top,min(limit,95.));
+  #endif
   float start=layer.x,separated=separation(layer);
   float finish=min(layer.z<layer.w?layer.w:layer.y,start+55.+(layer.z-layer.y)*separated);
   if(finish<=start)return vec4(0.,0.,0.,1.);
@@ -327,6 +331,10 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // are left to the view of the whole planet.
   float lofty=smoothstep(4.,11.,y);
   float trans=1.,mean=0.,t=start,fade=mix(.018+.42/sight,.004,lofty);
+  #ifdef ORBITAL_BANK
+  // The orbital atmosphere integrates the air from the hit to the lens.
+  fade=0.;
+  #endif
   vec3 sum=vec3(0.);
   // Short steps left: every edge is walked slowly, clear air in strides.
   int slow=0;
@@ -399,7 +407,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
     if(spread&&trans<.75)walk*=1.+distantStart;
     float lod=clamp(log2(walk*9.)-.6,0.,4.);
     float rho=0.;
+    #ifdef ORBITAL_BANK
+    float kept=1.;
+    #else
     float kept=mix(1.,localCloud(t),lofty);
+    #endif
     if(kept>0.&&h>0.&&(g.x>0.||g.z>0.))rho=kept*densityAt(q,h,g,lod,t);
     if(rho<=0.){
       // Between the low heads of a storm and its ice there is nothing to miss.
@@ -648,6 +660,9 @@ vec4 allClouds(vec3 origin,vec3 still,vec3 d,float limit,float shift,vec3 sunC,v
   float heapy=smoothstep(.12,.6,cloudMiddle.w),bottom=cloudMiddle.x,top=max(cloudMiddle.y,bottom+max(.3,min(.8,.62*cloudCell)*heapy));
   float H=mix(bottom,top,.4),t=crossing(origin.y,d.y,H,a);
   fade=mix(fade,.004,smoothstep(4.,11.,origin.y));
+  #ifdef ORBITAL_BANK
+  fade=0.;
+  #endif
   float front=cloudFront,mean=0.;
   vec4 mid=vec4(0.,0.,0.,1.);
   sunC=mix(sunC,vec3(dot(sunC,vec3(.3,.5,.2))),.7);

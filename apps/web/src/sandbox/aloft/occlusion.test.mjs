@@ -53,6 +53,7 @@ if (process.argv.includes('--gpu'))
         gl.bindTexture(gl.TEXTURE_3D, gl.createTexture())
         gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, texel)
         gl.uniform1i(at('cloudBase'), 1)
+        gl.uniform1i(at('cloudFine'), 1)
         gl.uniform3fv(at('globeAxes'), [1, 0, 0, 0, 1, 0, 0, 0, 1])
         gl.uniform3f(at('sun'), 0, 1, 0)
         gl.uniform1f(at('finest'), .0007)
@@ -114,7 +115,38 @@ if (process.argv.includes('--gpu'))
         const zoom = sample(11, -5 / 11, 1, 1, 1000, 5)
         const beside = sample(6, .15, 1, 1, 1000)
         gl.uniform4f(at('cloudBody'), 1, 2, .95, .53)
-        return { dense, reports, shade, zoom, beside, lower: sample(6, 0, 1, 1, 1000) }
+        const lower = sample(6, 0, 1, 1, 1000)
+
+        // A single patch of local cloud on an otherwise clear planet.
+        // Looking down the same column must keep it after the low pass
+        // retires. Moving the air shifts both its head and its shadow.
+        const chart = new Uint8Array(4)
+        gl.activeTexture(gl.TEXTURE2)
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, chart)
+        gl.uniform1i(at('skyMap'), 2)
+        gl.activeTexture(gl.TEXTURE0)
+        const patch = new Uint8Array(32 * 4)
+        patch.fill(255, 0, 4)
+        patch.fill(255, 31 * 4)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 32, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, patch)
+        gl.uniform1f(at('cloudSteps'), 72)
+        gl.uniform1f(at('cloudReady'), 1)
+        gl.uniform1f(at('cloudBend'), .0005)
+        gl.uniform4f(at('cloudBody'), 1, 5, .9, .6)
+        gl.uniform4f(at('cloudLook'), 1, 0, 1.9, .35)
+        gl.uniform4f(at('cloudDeck'), 1, 4, .1, .035)
+        gl.uniform3f(at('climate'), .9, .74, 1.7)
+        gl.uniform3f(at('sun'), 0, 1, 0)
+        gl.uniform3f(at('advection'), 1.55, 0, 0)
+        const heights = [45, 48, 57, 70, 79].map(h => sample(h, 0, 0, 1, 1000))
+        const viewed = sample(60, -10 / 57, 0, 1, 1000, 10)
+        const gap = sample(60, 0, 0, 1, 1000, 10)
+        const distant = sample(215, 0, 0, 1, 1000)
+        gl.uniform3f(at('advection'), 11.55, 0, 0)
+        const moved = sample(60, 0, 0, 1, 1000, 10)
+        const left = sample(60, 0, 0, 1, 1000)
+        return { dense, reports, shade, zoom, beside, lower, heights, viewed, gap, distant, moved, left }
       }, banksOnly)
       for (const [local, rim, grazing, partial, loading] of samples.dense) {
         assert.equal(local.cloud + local.ice, 0)
@@ -135,6 +167,14 @@ if (process.argv.includes('--gpu'))
       assert.equal(samples.zoom.shadow, samples.shade.shadow)
       assert.equal(samples.beside.shadow, 0)
       assert.equal(samples.lower.shadow, 0)
+      for (const bank of [...samples.heights, samples.viewed, samples.moved]) {
+        assert.ok(bank.cloud > 240, `lost local cloud ${JSON.stringify(bank)}`)
+        assert.ok(bank.shadow > 180, `lost local shadow ${JSON.stringify(bank)}`)
+      }
+      for (const sky of [samples.gap, samples.distant, samples.left]) {
+        assert.equal(sky.cloud, 0)
+        assert.equal(sky.shadow, 0)
+      }
     } finally {
       await browser.close()
     }

@@ -4,9 +4,9 @@ import { cloudExposure } from './handoff.ts'
 // Work in relative radiance here, converting back to the scene's display
 // encoding once, after the cloud, sun and intervening air have been combined.
 /** Needs `tick`. */
-export const cloudShift = `
+export const chartShift = `
 // Gradient noise that steps by the golden ratio from frame to frame.
-float cloudShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
+float chartShift(){return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+tick*.61803399);}
 `
 /** The clouds in one direction, lit by the hour and the haze of the place. */
 export const cloudBank = `
@@ -16,8 +16,8 @@ uniform vec3 groundHaze;
 // How far away the clouds of the last look are on average, km.
 float bankAway;
 ${cloudExposure}
-vec4 bankAt(vec3 d,float shift){
-  float altitude=height*.001,cloud=sat(climate.x),rain=sat(climate.y);
+vec4 columnAt(vec3 d,float shift,float altitude){
+  float cloud=sat(climate.x),rain=sat(climate.y);
   float day=smoothstep(-.14,.15,sun.y);
   float dusk=exp(-abs(sun.y+.031)*14.)*smoothstep(-.16,-.04,sun.y);
   float wet=sat(.67*cloud*cloud+.66*rain);
@@ -30,6 +30,7 @@ vec4 bankAt(vec3 d,float shift){
   vec4 bank=allClouds(still-advection,still,d,1e3,shift,beam,above,below,sun,rain,max(.3,climate.z),bankAway);
   return cloudTop(bank,altitude,cloudDeck.x+cloudDeck.y,sun.y,rain);
 }
+vec4 bankAt(vec3 d,float shift){return columnAt(d,shift,height*.001);}
 ${bankShift}
 `
 /** Ice high up, in strands that fall and trail behind the wind. */

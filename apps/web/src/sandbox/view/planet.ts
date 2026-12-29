@@ -134,7 +134,9 @@ void main(){
       vec2 seat=there.xy/there.w*.5+.5;
       vec4 rest=textureLod(bankPlace,seat,0.);
       vec4 lit=textureLod(bankLight,seat,0.);
-      light=lit.rgb;land=planetKm/max(1e-5,lit.a);
+      // lit.a can be the inverse range of the same cloud we are about
+      // to composite. It must not cut its own front off like a mountain.
+      light=lit.rgb;land=terrainLimit(planetKm/max(1e-5,lit.a),rest.a);
       behind=rest.rgb;ground=rest.a>.5;
     } else light=planetLight(d,b,c,h,pixel,behind,ground);
     color=film(light);
@@ -519,7 +521,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           effect.setFloat('closeBy', low && themed ? cloudReady * (1 - k * k * (3 - 2 * k)) : 0)
           effect.setVector4('cloudReport', report)
           effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudKind', kind)
+          effect.setVector4('cloudLook', look).setVector2('cloudLean', lean)
+          effect.setVector4('cloudMiddle', middle).setFloat('cloudCell', cell)
+          effect.setFloat('cloudBend', 500 / RADIUS).setFloat('cloudSteps', themed ? steps : 0)
+          effect.setFloat('cloudReady', cloudReady).setVector4('cloudDeck', deck)
+          effect.setVector3('climate', climate).setColor3('groundHaze', scene.fogColor)
           effect.setTexture('cloudBase', scape.base)
+          effect.setTexture('cloudFine', scape.fine)
           effect.setTexture('cloudMap', scape.map)
           effect.setTexture('skyMap', chart)
         })

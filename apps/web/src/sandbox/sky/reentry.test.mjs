@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test, { after, before } from 'node:test'
-import { cloudExposure } from './handoff.ts'
+import { cloudExposure, terrainClip } from './handoff.ts'
+import { iceLight } from './approach.ts'
 import { cloudGround } from './shade.ts'
 
 // node apps/web/src/sandbox/sky/reentry.test.mjs --gpu
@@ -94,8 +95,24 @@ if (process.argv.includes('--gpu')) {
       return next(name, context)
     },
   })
-  const { clouds } = await import('./cloudscape.ts')
+  const { clouds, cloudOnto } = await import('./cloudscape.ts')
   loader.deregister()
+
+  test('a cloud taking over reprojection never clips itself as a mountain', async () => {
+    const rows = await strip(browser, 'const float planetKm=1000.;\n' + terrainClip + iceLight + cloudOnto + `
+      float coverage(float surface,float seen){
+        float range=terrainLimit(seen,groundSeat(true,30.,1.,surface));
+        vec4 low=cloudOnto(vec4(.4,.4,.4,.2),vec3(25.,0.,24.)*.8,vec3(1.),-1.,30.,range);
+        return 1.-low.a;
+      }
+      void main(){
+        // The projected depth changes from sea level to the top deck
+        // as the underpaint crosses half opacity at a 30 km lens.
+        float seen=gl_FragCoord.x>128.?25.:30.;
+        pixel=vec4(coverage(30.,seen),coverage(23.,23.),.4*groundSeat(true,30.,.35,200.),groundSeat(false,30.,1.,0.));
+      }`)
+    for (let i = 0; i < rows.length; i += 4) assert.deepEqual(rows.slice(i, i + 4), [204, 0, 102, 0])
+  })
 
   test('the rainy cloud top opens only above the deck, at the same rate through a thin edge', async () => {
     const rows = await strip(browser, cloudExposure + `
