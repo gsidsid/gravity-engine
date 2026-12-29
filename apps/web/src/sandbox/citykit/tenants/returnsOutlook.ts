@@ -81,7 +81,8 @@ export function streetOutlook(city:Capital,stakes?:Float32Array|((i:number)=>boo
     cache.set(seat,m)
     return m
   }
-  return sheet
+  // Expose the same non-retired parcels to mirrors on the moving fleet.
+  return Object.assign(sheet, {nearby:(x:number,z:number)=>plots(tile(cell(x),cell(z)))})
 }
 
 export type StreetOutlook=ReturnType<typeof streetOutlook>

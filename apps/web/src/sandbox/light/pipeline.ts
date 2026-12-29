@@ -1,4 +1,5 @@
 import { frameBudget } from '../optics/budget'
+import { facadeInputs } from '../citykit/roadlights/streetscape'
 import { Evening, eveningNames } from '../citykit/roadlights/afterDark'
 import { cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { activeColumn } from '../citykit/glazing/air'
@@ -281,7 +282,7 @@ export class Pipeline {
       trace: stage(
         'paths',
         traceShader,
-        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'streetLens', 'siteBefore', 'shipBefore', ...sunny],
+        [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'lunar', 'urbanNight', 'streetLens', ...facadeInputs, 'siteBefore', 'shipBefore', ...sunny],
         [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
       ),
       gather: stage(
@@ -1139,6 +1140,14 @@ export class Pipeline {
     this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
     this.evening.bind(effect,true)
+    const field = settlement?.faces
+    if (settlement && field?.count && this.portShare > .01) {
+      settlement.root.computeWorldMatrix().invertToRef(this.toWard)
+      effect.setMatrix('blockFrame', this.toWard)
+      effect.setFloatArray4('blockRow', field.rows)
+      const oxide = settlement.theme === 'badlands' ? .94 : settlement.theme === 'ice' ? .08 : .39
+      effect.setFloat3('blockField', field.count, .5 / RADIUS, oxide)
+    } else effect.setFloat3('blockField', 0, 0, 0)
     const streetLens = (settlement?.amount ?? 0) * this.portShare
     effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.towardSun(effect)

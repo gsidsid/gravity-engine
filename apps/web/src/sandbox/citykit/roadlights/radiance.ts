@@ -142,6 +142,14 @@ export const reflectionPath = String.raw`
           // reflected pixel every frame on parked bodywork.
           vec3 lobe=normalize(mix(specular,r,vehicle?.146:.31));
           facade=localReturn(P+N*lift,lobe,depth,rough,wetRoad);
+          // The primary screen hit has first refusal. Elsewhere keep the
+          // survey wall if it is closer than the static ray, or if that
+          // ray ended in the sky. Gallery glass already has a room pass.
+          if(vehicle&&code<=250&&streetLens.x>.01&&facade.a<.996){
+            vec4 opposite=streetElevation(P+N*lift,lobe,rough,far);
+            float scope=streetLens.x*(1.-smoothstep(23.,38.,depth));
+            seen=mix(seen,opposite.rgb,opposite.a*scope*weight*.953);
+          }
         }else{
           facade=mirrored_(P+N*lift,r,min(93.,13.+depth*1.96),
             stratum(gl_FragCoord.xy,7.).x,sparing>.5?12:16,1.);
