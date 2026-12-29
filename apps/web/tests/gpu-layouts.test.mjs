@@ -19,8 +19,8 @@ if (process.argv.includes('--gpu'))
           @vertex fn build(@location(0) position: vec2f, @location(5) uv: vec2f) -> Out {
             return Out(vec4f(position,0.,1.), uv, vec4f(1.));
           }
-          @fragment fn finish(v: Out) -> @location(0) vec4f {
-            return v.color * v.uv.x;
+          @fragment fn finish(v: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+            return v.color * select(v.uv.y, v.uv.x, front);
           }
         ` })
         const vertex = GPUShaderStage.VERTEX, fragment = GPUShaderStage.FRAGMENT
@@ -42,7 +42,7 @@ if (process.argv.includes('--gpu'))
           fragment: { module, entryPoint: 'finish', targets: [{ format: 'rgba8unorm' }] },
         })
         device.createComputePipeline({ layout: 'auto', compute: {
-          module: device.createShaderModule({ code: '@compute @workgroup_size(1) fn main() {}' }),
+          module: device.createShaderModule({ code: '@group(0) @binding(0) var<storage,read_write> outData: array<f32>; @compute @workgroup_size(1) fn main() { outData[0] = 1.; }' }),
         } })
         return window.layoutReport
       })
@@ -50,6 +50,7 @@ if (process.argv.includes('--gpu'))
     assert.equal(result.render, 1)
     assert.equal(result.compute, 1)
     assert.equal(result.implicitLayouts, 1)
+    assert.equal(result.implicitBounds.maxStorageBuffersPerShaderStage, 1)
     assert.equal(result.unknownInterfaces, 0)
     assert.equal(result.unknownGroups, 0)
     assert.deepEqual(result.exceedsDevice, [])
@@ -57,7 +58,7 @@ if (process.argv.includes('--gpu'))
     assert.equal(result.peaks.maxVertexBuffers, 2)
     assert.equal(result.peaks.maxVertexAttributes, 6)
     assert.equal(result.peaks.maxVertexBufferArrayStride, 8)
-    assert.equal(result.peaks.maxInterStageShaderVariables, 2)
+    assert.equal(result.peaks.maxInterStageShaderVariables, 3)
     assert.equal(result.peaks.maxSampledTexturesPerShaderStage, 2)
     assert.equal(result.peaks.maxSamplersPerShaderStage, 1)
     assert.equal(result.peaks.maxUniformBuffersPerShaderStage, 1)

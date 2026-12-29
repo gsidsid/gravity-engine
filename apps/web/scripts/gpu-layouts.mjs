@@ -12,11 +12,16 @@ export function watchLayouts(verbose = false) {
   const peaks = Object.fromEntries(Object.keys(baseline).map(k => [k, 0]))
   const report = window.layoutReport = {
     baseline, peaks, exceedsBaseline: [], exceedsDevice: [], granted: [],
-    render: 0, compute: 0, implicitLayouts: 0, unknownInterfaces: 0, unknownGroups: 0,
+    render: 0, compute: 0, implicitLayouts: 0, implicitBounds: {}, unknownInterfaces: 0, unknownGroups: 0,
     ...(verbose ? { pipelines: [] } : {}),
   }
   if (!navigator.gpu) return
   const devices = new WeakSet(), groups = new WeakMap(), layouts = new WeakMap(), stages = new WeakMap()
+  const resources = [
+    'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage',
+    'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxUniformBuffersPerShaderStage',
+  ]
+  const resourcesByModule = new WeakMap()
   function watch(name, after) {
     const native = GPUDevice.prototype[name]
     GPUDevice.prototype[name] = function (options) {
@@ -30,6 +35,20 @@ export function watchLayouts(verbose = false) {
   // The shader interface is needed because inter-stage slots are not named
   // in the render pipeline descriptor. Handle both direct and struct IO.
   watch('createShaderModule', (_, module, { code, label }) => {
+    // Implicit layouts are opaque to the JS API. Count module declarations
+    // separately as upper bounds, as an entry point may use only a subset.
+    const bindings = /((?:@\w+\s*\([^)]*\)\s*)+)var(?:\s*<\s*(\w+)[^>]*>)?\s+\w+\s*:\s*(\w+)/g
+    const bounds = { maxBindGroups: 0 }
+    for (const [, annotations, address, type] of code.matchAll(bindings)) {
+      const group = /@group\(\s*(\d+)/.exec(annotations)
+      if (!group) continue
+      bounds.maxBindGroups = Math.max(bounds.maxBindGroups, +group[1] + 1)
+      const key = address === 'storage' ? resources[2] : address === 'uniform' ? resources[4] :
+        type.startsWith('texture_storage') ? resources[3] : type.startsWith('texture_') ? resources[0] :
+        type.startsWith('sampler') ? resources[1] : undefined
+      if (key) bounds[key] = (bounds[key] ?? 0) + 1
+    }
+    resourcesByModule.set(module, bounds)
     const signatures = new Map()
     for (const match of code.matchAll(/@(vertex|fragment)\s+fn\s+(\w+)\s*\(/g)) {
       const [, stage, entry] = match
@@ -52,7 +71,13 @@ export function watchLayouts(verbose = false) {
       const varyings = fields(stage === 'vertex' ? output : args)
       const locations = [...varyings.matchAll(/@location\(\s*(\d+)/g)].map(m => +m[1])
       const slots = locations.length ? Math.max(...locations) + 1 : 0
-      const signature = { slots, label }
+      // WebGPU's inter-stage validation charges certain fragment built-ins
+      // against the variable count. The position built-in is free.
+      const system = /@builtin\(\s*(front_facing|sample_index|sample_mask|primitive_index|subgroup_invocation_id|subgroup_size)\s*\)/g
+      const builtins = stage === 'fragment' ? (varyings.match(system)?.length ?? 0) : 0
+      const clip = /@builtin\(\s*clip_distances\s*\)[^:]*:\s*array<\s*f32,\s*(\d+)/.exec(varyings)
+      const clipSlots = clip ? Math.ceil(+clip[1] / 4) : 0
+      const signature = { slots: slots + clipSlots, count: locations.length + builtins + clipSlots, label }
       if (verbose && stage === 'vertex') signature.inputs = [...fields(args)
         .matchAll(/@location\(\s*(\d+)\w*\s*\)\s*(?:@\w+\([^)]*\)\s*)*(\w+)/g)]
         .map(([, index, name]) => [+index, name.replace(/_param$/, '')])
@@ -67,10 +92,6 @@ export function watchLayouts(verbose = false) {
 
   // Count the visibility of actual binding layouts, rather than counting
   // sampler expressions or guessing resource usage from shader names.
-  const resources = [
-    'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage',
-    'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage', 'maxUniformBuffersPerShaderStage',
-  ]
   watch('createBindGroupLayout', (_, group, { entries }) => {
     const perStage = [0, 1, 2].map(() => Array(resources.length).fill(0))
     for (const item of entries) {
@@ -94,14 +115,22 @@ export function watchLayouts(verbose = false) {
     layouts.set(layout, usage)
   })
 
-  function pipeline(device, _, { label, layout, vertex, fragment }) {
+  function pipeline(device, _, { label, layout, vertex, fragment, compute, primitive }) {
     if (!devices.has(device)) {
       devices.add(device)
       report.granted.push(Object.fromEntries(Object.keys(baseline).map(k => [k, device.limits[k]])))
     }
     const usage = { ...layouts.get(layout) }
-    if (layout === 'auto') report.implicitLayouts++
-    else if (!layouts.has(layout)) report.unknownGroups++
+    if (layout === 'auto') {
+      report.implicitLayouts++
+      for (const stage of [vertex, fragment, compute]) {
+        if (!stage) continue
+        const bounds = resourcesByModule.get(stage.module)
+        if (!bounds) { report.unknownGroups++; continue }
+        for (const [key, n] of Object.entries(bounds))
+          report.implicitBounds[key] = Math.max(report.implicitBounds[key] ?? 0, n)
+      }
+    } else if (!layouts.has(layout)) report.unknownGroups++
     let inputs
     if (vertex) {
       report.render++
@@ -121,7 +150,9 @@ export function watchLayouts(verbose = false) {
       usage.maxVertexBuffers = buffers.length
       usage.maxVertexAttributes = Math.max(count, locations)
       usage.maxVertexBufferArrayStride = stride
-      usage.maxInterStageShaderVariables = Math.max(v?.slots ?? 0, f?.slots ?? 0)
+      usage.maxInterStageShaderVariables = Math.max(
+        v?.slots ?? 0, (v?.count ?? 0) + Number(primitive?.topology === 'point-list'), f?.count ?? 0,
+      )
       usage.maxColorAttachments = fragment?.targets.length ?? 0
     } else report.compute++
     for (const [key, n] of Object.entries(usage)) {
