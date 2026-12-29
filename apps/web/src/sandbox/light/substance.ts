@@ -272,7 +272,8 @@ const encode = `
   grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
   finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));`
 
-const shader = `
+function fragmentControl() {
+  return `
 precision highp float;
 precision highp int;
 varying vec2 vUV;
@@ -302,6 +303,7 @@ void main(){
   }
   ${encode}
 }`
+}
 
 const wrapTexture = (scene: Scene, internal: InternalTexture, name: string) => {
   const t = new BaseTexture(scene, internal)
@@ -418,7 +420,7 @@ function library(scene: Scene, list: (Recipe | undefined)[], ground: number, siz
     name: 'Surfaces • generator',
     // Only natural ground has them.
     defines: ground ? ['#define FORMS'] : [],
-    fragmentShader: shader,
+    fragmentShader: fragmentControl(),
     uniformNames: ['layer', 'size', 'range', 'seed', 'gain', 'skew', 'slope', 'ramp', 'rough', 'follow', 'hue', 'gloss', 'axis', 'cracks', 'pebbles', 'plates', 'blades'],
   })
   function draw(i: number, from: number, rows: number, last: boolean) {

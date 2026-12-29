@@ -15,12 +15,14 @@ if (process.argv.includes('--dist'))
       'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
       'uniform float layer,size,seed,range;', 'atomicAdd(&errors[8]',
     ]
+    const leaked = []
     for (const file of readdirSync(assets, { recursive: true })) {
       if (!file.endsWith('.js')) continue
       const source = readFileSync(join(assets, file), 'utf8')
       for (const marker of present) if (source.includes(marker)) present.delete(marker)
-      for (const marker of controls) assert(!source.includes(marker), file + ' contains ' + marker)
+      for (const marker of controls) if (source.includes(marker)) leaked.push(file + ' contains ' + marker)
     }
+    assert.deepEqual(leaked, [], 'comparison shaders included in release')
     assert.deepEqual([...present], [], 'expected compute shaders missing from production assets')
   })
 

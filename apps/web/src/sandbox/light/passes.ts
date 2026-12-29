@@ -1020,7 +1020,11 @@ void resolvePixel(ivec2 id,out vec4 outColor){
   outColor=vec4(clamp(result,vec3(0.),vec3(64.)),tag);
 }`
 
-export const resolveShader = head + camera + reproject + `
+// String.raw fragments interpolated below are shared with compute. Keep
+// assembling the reference entry point a removable, side-effect-free call.
+export const resolveShader = /* @__PURE__ */ resolveFragment()
+function resolveFragment() {
+  return head + camera + reproject + `
 layout(location=0) out vec4 resolved;
 uniform sampler2D lit,surfaceMeta;
 uniform highp sampler2D depthMap,past;
@@ -1034,6 +1038,7 @@ ${reconstruction}
 vec4 lightAt(ivec2 p,out float z){return readLight(p,z);}
 ${resolvePixel}
 void main(){resolvePixel(ivec2(gl_FragCoord.xy),resolved);}`
+}
 
 // One workgroup resolves 16 × 8 display pixels. A one-texel halo and the
 // extra column/row for an odd canvas rounded to even inside the renderer
