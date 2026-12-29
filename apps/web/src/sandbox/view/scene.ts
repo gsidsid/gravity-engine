@@ -1,4 +1,5 @@
 import {landingPending} from '../renderer/landing'
+import {flightCadence} from '../renderer/cadence'
 import {launchFence} from './launch'
 import {preflight} from './preflight'
 import {localTime} from './localTime'
@@ -123,6 +124,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
  const launch=launchFence(engine._gl)
+ const resetCadence=()=>flightCadence.reset(engine.getGlInfo().renderer)
+ resetCadence()
+ document.addEventListener('visibilitychange',flightCadence.interrupt)
  takeTurns(engine,()=>canvas.dataset.state==='ready')
  const scene=new Scene(engine)
  const station=prepareStation()
@@ -301,13 +305,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  const lost=(e:Event)=>{e.preventDefault();canvas.dataset.state='lost'}
- const restored=()=>{launch.reset();preflightDraw.reset();ready=false;forceFocus=true}
+ const restored=()=>{resetCadence();launch.reset();preflightDraw.reset();ready=false;forceFocus=true}
  canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored)
  const clock=localTime()
  const preflightDraw=preflight()
  const render=()=>{
   // The event for lost graphics comes later than the loss itself.
-  if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost())return
+  if(ctrl.worldPanel||document.hidden||engine._gl.isContextLost()){flightCadence.interrupt();return}
   const now=performance.now(),dt=Math.min(.125,(now-previous)/1000)
   previous=now
   tickFrame(dt)
@@ -639,6 +643,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     glass?.cut()
     if(!direct)painted=-Infinity
   }else if(direct&&(!world||planetScene?.whole)){
+    flightCadence.interrupt()
     // On entry draw once to retire pilot overlays. Keep the scenery
     // builder ticking until its last onAfterRender job has finished.
     return
@@ -746,6 +751,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
   effects?.draw(near&&!stationView)
   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
+  const film=lumen?.filmSubmissions
   scene.render(!earlyCamera)
   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
   // The simulation starts on the first exposed picture. Let the flight
@@ -807,6 +813,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     drift.style.transform='rotate('+Math.atan2(s.y-p.y,s.x-p.x)+'rad)'
     drift.style.width=clamp(9+mag(target.slip)*12,10,40)+'px'
   }
+  if(!inFlight||preparing||direct||!ready)flightCadence.interrupt()
+  else if(!lumen||film!==lumen.filmSubmissions){
+    flightCadence.resolution(canvas.width,canvas.height,canvas.dataset.renderSize)
+    flightCadence.submit(now,performance.now(),planetScene?.terrain,canvas.dataset.scenery==='loading')
+  }
  }
 
  let pressPoint:{id:number,x:number,y:number,view:View}|undefined
@@ -849,7 +860,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
+      resetCadence();launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
         lumen?.restartWeather()
         effects?.restart()
@@ -883,6 +894,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored)
    faces?.dispose()
    presentation.dispose()
+   document.removeEventListener('visibilitychange',flightCadence.interrupt)
    engine.stopRenderLoop();launch.reset();observer.disconnect()
    pane?.dispose();glass?.dispose();releaseVisibility?.();lumen?.dispose();radiance?.dispose();shadows.dispose();surfaces.dispose();terrain?.dispose();capsule?.dispose();heat.dispose();effects?.dispose();thrusters.dispose();gear.dispose();vessel.dispose();port.dispose();scene.dispose();engine.dispose()
   }

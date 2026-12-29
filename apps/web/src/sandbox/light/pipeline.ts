@@ -126,6 +126,8 @@ export class Pipeline {
   private projected = 0
   private departureAt = 1
   /** Count completed lighting passes, never elapsed time under the panel. */
+  /** Advances only after the last full-screen draw has been submitted. */
+  get filmSubmissions() { return this.projected }
   get presented() { return this.projected >= this.departureAt }
   /** Only the main opaque phase, after the jittered projection and clear. */
   get opaquePixels() {

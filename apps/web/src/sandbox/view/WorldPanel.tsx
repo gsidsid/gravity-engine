@@ -7,6 +7,7 @@ import { heightRange, type Setup, type Start } from '../simulation/schema'
 import { mostDays, type Place } from '../simulation/worlds'
 import { latitude, loadChart, longitude, paintChart, projection } from './globeChart'
 import './world-panel.css'
+import { CameraReport } from './CameraReport'
 
 type Props={
   setup:Setup
@@ -150,6 +151,7 @@ export function WorldPanel({setup,jump,current,close,problem,waiting}:Props){
   return <dialog ref={dialog} className="world-panel" aria-label="World" onCancel={e=>{e.preventDefault();if(!waiting)close?.()}}>
     <div className="world-layout" inert={waiting}>
       <header><Globe2/><b>Gravity</b><i/>World
+        <CameraReport/>
         {close&&<button type="button" aria-label="Return to flight" onClick={close}><span>Esc</span><X/></button>}
       </header>
       <Chart site={site} choose={choose} current={current} noon={noon} day={season}/>
