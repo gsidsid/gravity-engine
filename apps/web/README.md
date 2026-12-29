@@ -65,9 +65,10 @@ The [engine](../../.github/workflows/ci.yml), [short flight](../../.github/workf
 
 | Command | Evidence |
 | --- | --- |
-| `npm run test:webgpu` | Four small browser fixtures check layout limits, allocation accounting, vertex uploads and forest pixels. They run separately from `npm test`. |
+| `npm run test:webgpu` | Browser fixtures check layout limits, allocation accounting, vertex uploads, forest pixels, streamed stone rows and their painted faces. They run separately from `npm test`. |
 | `npm run smoke` | With a built worker, fly a small viewport through cockpit changes, climb, device loss, recovery and the start of landing. |
 | `GRAVITY_PREVIEW=1 node scripts/gpu-flight.mjs forest` | After `npm run build`, validate real submissions, shader compilation and device limits. Inspect `artifacts/webgpu/report.json`, `console.txt` and `screen.png`. Add `GRAVITY_LAYOUTS=1` for individual pipelines. |
+| `GRAVITY_PREVIEW=1 GRAVITY_BASELINE=1 node scripts/gpu-flight.mjs 'dustport&stand=C4' artifacts/core-dust` | Request a separate device with default WebGPU limits and no optional features. Verify its actual limits, shader interfaces and presentation. Repeat with `forest` to exercise the full 16-slot vertex interface. |
 
 On a GPU-less Linux test runner, set `GRAVITY_BROWSER=chromium` and `GRAVITY_SOFTWARE=1` for trusted local fixtures to request Chromium's SwiftShader WebGPU adapter. Leave `GRAVITY_SOFTWARE` unset for hardware runs. Report the actual adapter. Software runs and the instrumented startup probe establish correctness only. Use the [flight and motion checks](../../docs/unified-renderer.md) on a quiet hardware device for performance comparisons.
 

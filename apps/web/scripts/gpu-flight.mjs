@@ -21,7 +21,8 @@ const server = dev ? await createServer({ logLevel: 'error', server: host }) :
   await preview({ logLevel: 'error', preview: host })
 if (dev) await server.listen()
 const url = 'http://127.0.0.1:' + server.httpServer.address().port + location
-const report = { location, dev, errors: [], warnings: [], requests: [] }
+const baseline = env.GRAVITY_BASELINE === '1'
+const report = { location, dev, baseline, errors: [], warnings: [], requests: [] }
 const logs = []
 let browser
 try {
@@ -51,6 +52,15 @@ try {
     if (logs.length < 350) logs.push(message.type() + ' ' + text.slice(0, 240000))
     if (message.type() === 'error' || /unhandled GLSL|must only be called from uniform|^line:\d+:/.test(text)) problem(text)
     if (message.type() === 'warning' && report.warnings.length < 40) report.warnings.push(text.slice(0, 500))
+  })
+  if (baseline) await page.addInitScript(() => {
+    if (!navigator.gpu) return
+    // Ask the browser for a real default device. Changing a JavaScript
+    // limits property alone would leave the driver's validation unchanged.
+    const request = GPUAdapter.prototype.requestDevice
+    GPUAdapter.prototype.requestDevice = function (options) {
+      return request.call(this, { ...options, requiredFeatures: [], requiredLimits: {} })
+    }
   })
   await page.addInitScript(watchLayouts, Boolean(env.GRAVITY_LAYOUTS))
   await page.addInitScript(() => {
@@ -116,7 +126,7 @@ try {
     return {
       status, canvas: { ...canvas?.dataset }, body: document.body.innerText.slice(0, 350),
       failed: info.errors.length > 0 || info.failures.length > 0,
-      ready: status === 'ready' || (location.pathname === '/' && info.submissions > 10),
+      ready: status === 'ready',
       fault: document.querySelector('.fault')?.innerText,
     }
   })
@@ -131,6 +141,14 @@ try {
   report.gpu = await page.evaluate(() => window.gpuReport)
   report.layouts = await page.evaluate(() => window.layoutReport)
   for (const issue of layoutIssues(report.layouts)) problem(issue)
+  if (baseline) {
+    const { granted, baseline: limits, exceedsBaseline } = report.layouts
+    if (!granted.length || granted.some(device => Object.keys(limits).some(key => device[key] !== limits[key])))
+      problem('Baseline device limits were not verified')
+    if (exceedsBaseline.length) problem('Baseline layout exceeded: ' + exceedsBaseline.join(', '))
+    if (report.gpu.devices.some(d => d.features.some(f => f !== 'core-features-and-limits')))
+      problem('Unexpected optional features on the baseline device')
+  }
   for (const [i, failure] of report.gpu.failures.entries()) {
     await writeFile(join(out, 'shader-' + i + '.wgsl'), failure.code)
     delete failure.code
