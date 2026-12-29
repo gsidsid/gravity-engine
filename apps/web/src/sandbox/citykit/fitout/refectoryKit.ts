@@ -169,9 +169,21 @@ function fabric(r:Room){
   box(grout,0,.0095,d*.5-.009,w-.016,.019,d-.039)
   const n=Math.ceil((w-.154)/(food?1.21:1.57)),m=food?5:4
   const point=(i:number,j:number)=>at((w-.066)*(i/n-.5),.021,.043+(d-.097)*j/m)
+  const start=t.pos.length/3
   for(let i=0;i<n;i++)for(let j=0;j<m;j++){
     const stock=(i===0||i===n-1)&&food?steelwork:finish
     t.face([point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],stock,Y,[Y,Y,Y,Y])
+  }
+  // Preserve the installation axes when the unit turns into its real
+  // frontage. U measures from the left wall. V measures from the glass
+  // in 8 m chart rows, leaving at least 2.75 m between occupied rows.
+  // Only the walking face uses the map. Do not mark the skirting or sill.
+  const course=forge?3:name==='DINING'||name==='APRICOT'?1:
+    name==='COFFEE'||name==='BAKEHOUSE'||name==='INTERVAL'?2:food?0:4
+  const {pos,uv}=t.content()
+  for(let i=start;i<pos.length/3;i++){
+    uv[i*2]=pos[i*3]-r.x+a
+    uv[i*2+1]=-64-8*course+pos[i*3+2]
   }
   box(lining,0,1.676,.055,w-.022,3.343,.104)
   liningFace(r,lining,0)

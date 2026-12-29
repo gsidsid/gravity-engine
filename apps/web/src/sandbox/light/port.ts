@@ -1,3 +1,4 @@
+import { floorDefinitions, roomFloor } from '../citykit/fitout/kitchenPaving'
 import { fixtureSurface } from '../citykit/merchants/fixtureLight'
 import { passageLight } from '../citykit/fabric/passage'
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
@@ -86,7 +87,7 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  fleetGLSL + trafficPaint
+  floorDefinitions + fleetGLSL + trafficPaint
 
 // The forward port shader has no lumen varyings. Share only the
 // homogeneous camera depth and only for opted-in transit draws.
@@ -391,7 +392,8 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     #ifdef MOTOR_TRACTION
       if(motorLights.y>=0.)
     #endif
-    {${portResidue}}` : ''}
+    {${portResidue}}
+    ${roomFloor}` : ''}
     ${
       kind === 'metal'
         ? String.raw`
