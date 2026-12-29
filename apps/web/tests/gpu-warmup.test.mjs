@@ -32,6 +32,22 @@ test('no waiting or omitted draws on a live frame or one-shot capture', () => {
 
 if (process.argv.includes('--gpu')) {
   const { withGPU } = await import('./gpu-fixture.mjs')
+  test('landing submits the primary and reflected layouts on separate frames before descent', async () => {
+    const result = await withGPU(async () => {
+      const { exerciseLanding } = await import('/tests/gpu-warmup-browser.mjs')
+      return exerciseLanding(window.fixture)
+    }, undefined, { width: 64, height: 64 })
+    const diagnostic = JSON.stringify(result)
+    const [main, cube] = result.covered
+    assert.ok(result.published && result.covered.length === 2, diagnostic)
+    assert.equal(main.kind, 'createRenderPipelineAsync', diagnostic)
+    assert.match(main.first.pass, /surfaces/, diagnostic)
+    assert.match(cube.first.pass, /Forward observation/, diagnostic)
+    assert.ok(main.first.id < cube.first.id && main.first.callback <= cube.first.at, diagnostic)
+    assert.ok(cube.first.callback > 0, diagnostic)
+    assert.deepEqual(new Set(result.live), new Set([main.id, cube.id]), diagnostic)
+  })
+
   test('only a complete, queue-confirmed camera frame can reveal the launch', async () => {
     const result = await withGPU(async () => {
       const { exercise } = await import('/tests/gpu-warmup-browser.mjs')

@@ -1,4 +1,5 @@
 import { contactAttributes, contactStride } from './contactStreams.ts'
+import { cameraDrawsComplete } from '../../gpu/warmup.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
@@ -13,8 +14,16 @@ const trials = new WeakMap<TransformNode, Trial>()
 const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
 const rockFaces = new WeakSet<TransformNode>()
 
+// The trial's submeshes may be the last owners of this effect. Acquire the
+// same variant on the material before retiring them. Both trials use their
+// own attribute streams, without Babylon's INSTANCES shader define.
+function retire(mesh: Mesh) {
+  if (mesh.subMeshes[0]?.effect) mesh.material?.isReady(mesh, false)
+  mesh.dispose()
+}
+
 export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
-  const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
+  const scene = root.getScene(), engine = scene.getEngine(), canvas = engine.getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
 
   // Draw one zero-area triangle using the actual program and exact contact
@@ -37,17 +46,19 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   contactAttributes(mesh, values, 3)
   mesh.setIndices(new Uint32Array([0,1,2]))
   let litViewSubmitted = false
+  let primary = -1
   const trial = { mesh, main: false, reflected: false }
   trials.set(root, trial)
   mesh.onBeforeDrawObservable.add(() => {
     if (scene.metadata?.portCapture) trial.reflected = true
-    else if (scene.getEngine().currentRenderPassId === scene.activeCamera?.renderPassId) trial.main = true
+    else if (engine.currentRenderPassId === scene.activeCamera?.renderPassId) primary = engine.frameId
   })
   const end = scene.onAfterRenderObservable.add(() => {
-    if (canvas.dataset.launch !== 'preparing' || (trial.main && trial.reflected)) {
-      mesh.dispose()
-      return
-    }
+    // Only one-shot captures are guaranteed to draw synchronously. Never
+    // start the reflected layout until the camera triangle was encoded.
+    if (primary === engine.frameId && cameraDrawsComplete(engine)) trial.main = true
+    if (trial.main && trial.reflected) return retire(mesh)
+    if (canvas.dataset.launch !== 'preparing') return mesh.dispose()
     // The first ready sun map can trigger new pipelines (especially
     // settling snow) on the *next* view. Let that view clear the launch
     // fence before asking Metal for the four-output contact pipeline.
@@ -86,9 +97,9 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
   if (canvas?.dataset.launch !== 'preparing' || seedHeads.has(root) || !source.material) return
   const state: { mesh?: Mesh; finished: boolean } = { finished: false }
   seedHeads.set(root, state)
-  let drawn = false
+  let primary = -1
   function observe() {
-    if (!scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId) drawn = true
+    if (!scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId) primary = engine.frameId
   }
   function finish() {
     if (state.finished) return
@@ -98,12 +109,15 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
     end.remove(true)
     const mesh = state.mesh
     state.mesh = undefined
-    if (mesh && !mesh.isDisposed()) mesh.dispose()
+    if (mesh && !mesh.isDisposed()) {
+      if (primary === engine.frameId && cameraDrawsComplete(engine)) retire(mesh)
+      else mesh.dispose()
+    }
   }
   const real = source.onBeforeDrawObservable.add(observe)
   const disposed = source.onDisposeObservable.addOnce(finish)
   const end = scene.onAfterRenderObservable.add(() => {
-    if (drawn || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (primary === engine.frameId && cameraDrawsComplete(engine) || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
     if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
     const landing = trials.get(root)
     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return

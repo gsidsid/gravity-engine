@@ -3,6 +3,13 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 type CameraDevice = Pick<WebGPUEngine, 'asynchronousPipelineCreation' | 'areAllEffectsReady' | 'frameId' |
   '_lastPipelineWaitFrameId'>
 
+/** A mesh may announce a draw before Babylon suppresses it for a pending
+ * pipeline. Check after rendering, including the following grouped frame.
+ * The async flag has already been reset by then. */
+export function cameraDrawsComplete(engine: Pick<CameraDevice, 'frameId' | '_lastPipelineWaitFrameId'>) {
+  return engine._lastPipelineWaitFrameId < engine.frameId - 1
+}
+
 /**
  * Let the device compile the actual attachment, vertex and blend layouts
  * asynchronously while the opaque launch panel is up. Babylon keeps all
@@ -11,7 +18,7 @@ type CameraDevice = Pick<WebGPUEngine, 'asynchronousPipelineCreation' | 'areAllE
  */
 export function cameraReady(engine: CameraDevice) {
   return !engine.asynchronousPipelineCreation ||
-    (engine._lastPipelineWaitFrameId < engine.frameId - 1 && engine.areAllEffectsReady())
+    (cameraDrawsComplete(engine) && engine.areAllEffectsReady())
 }
 
 export function finishCamera(engine: CameraDevice) {

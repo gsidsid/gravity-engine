@@ -5,6 +5,10 @@ import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
 import { surfaceMaterial } from '../src/gpu/surfaces.ts'
 import { Pipeline } from '../src/sandbox/light/pipeline.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
+import { createRadiance } from '../src/sandbox/view/radiance.ts'
+import { landingPending, prepareLanding } from '../src/sandbox/renderer/landing.ts'
+import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
+import { installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 
 function panel(scene, instanced, blended = false) {
   const mesh = new Mesh('panel', scene)
@@ -121,6 +125,60 @@ export async function exercise({ scene, engine, canvas, device, FreeCamera, Vect
   } finally {
     release.resolve()
     delete device.createRenderPipelineAsync
+    pipe.dispose()
+  }
+}
+
+// Exercise the real cube and primary target, then bring in the first live
+// patch after the disposable trial's submeshes have released their effects.
+export async function exerciseLanding({ scene, engine, canvas, device, FreeCamera, Vector3 }) {
+  installGpuProfile(true)
+  const trace = window.__commandTrace
+  Object.assign(canvas.dataset, { launch: 'preparing', scenery: 'whole', shadows: 'ready' })
+  scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -2), scene)
+  const hull = new TransformNode('hull', scene), ground = new TransformNode('ground', scene)
+  const pipe = window.__light = new Pipeline(scene, hull)
+  new Mesh('sky', scene).setEnabled(false)
+  const cube = createRadiance(scene, hull)
+  const patch = panel(scene, false)
+  patch.parent = ground
+  patch.setEnabled(false)
+  patch.material.name = 'Contact ecology'
+  contactAttributes(patch, new Float32Array(4 * contactStride), 4)
+  // This isolated scene has no landscape shadow worker.
+  scene.onAfterRenderObservable.add(() => { canvas.dataset.shadows = 'ready' })
+  prepareLanding(ground, patch.material)
+  const fence = launchFence(device.queue, done => engine.onEndFrameObservable.addOnce(done))
+  const records = () => trace.pipelines.filter(p => p.material === patch.material.name)
+  async function draw(live = false) {
+    engine.beginFrame()
+    cube.update(engine.frameId / 30, true, patch.isEnabled() ? 'descent' : 'launch', ground)
+    scene.render()
+    const publish = !live && fence.submitted(!landingPending(ground) && pipe.presented && !cube.staging)
+    engine.endFrame()
+    await device.queue.onSubmittedWorkDone()
+    await new Promise(done => setTimeout(done, 5))
+    return publish
+  }
+  try {
+    while (!pipe.ready()) await new Promise(done => setTimeout(done, 10))
+    let published = false
+    for (let i = 0; i < 120 && !published; i++) published = await draw()
+    const covered = records().map(({ id, kind, first }) => ({ id, kind, first }))
+    delete canvas.dataset.launch
+    await draw(true)
+    await draw(true)
+    patch.setEnabled(true)
+    await scene.whenReadyAsync()
+    const before = trace.submitted
+    await draw(true)
+    const used = trace.recent.filter(item => item.id > before)
+      .flatMap(item => item.buffers.flatMap(b => b.passes ?? []))
+      .flatMap(pass => Object.entries(pass.materials ?? {}).filter(([name]) => name.startsWith('Contact ecology / ')))
+      .flatMap(([, row]) => row.pipelines ?? [])
+    return { published, covered, live: [...new Set(used)] }
+  } finally {
+    cube.dispose()
     pipe.dispose()
   }
 }

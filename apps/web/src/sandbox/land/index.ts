@@ -9,6 +9,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
+import { cameraDrawsComplete } from '../../gpu/warmup.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -386,14 +387,19 @@ export function createLand(
   if (local && recipe && !recipe.ready) {
     // Binding or linking proves neither pipeline ran. A patch outside
     // the frustum may have been seen only in the vessel's reflection.
-    const flags = scene.getEngine().getRenderingCanvas()?.dataset
+    const engine = scene.getEngine(), flags = engine.getRenderingCanvas()?.dataset
+    let primary = -1
     const draw = patch.onBeforeDrawObservable.add(() => {
       if (contact !== local || flags?.launch !== 'preparing') return
       if (scene.metadata?.portCapture) recipe.used('cube')
-      else if (pipeline?.opaquePixels) recipe.used('main')
+      else if (pipeline?.opaquePixels) primary = engine.frameId
+    })
+    const end = scene.onAfterRenderObservable.add(() => {
+      if (primary === engine.frameId && cameraDrawsComplete(engine)) recipe.used('main')
     })
     const finish = () => {
       draw.remove(true)
+      end.remove(true)
       frame.remove(true)
       dispose.remove(true)
     }

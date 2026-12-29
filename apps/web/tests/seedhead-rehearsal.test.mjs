@@ -85,6 +85,15 @@ test('the real stock instance layout draws one degenerate triangle after terrain
   end()
   assert.equal(trial(), mesh, 'a reflected pass cannot complete the primary draw')
   scene.metadata.portCapture = false
+  const engine = scene.getEngine()
+  engine._lastPipelineWaitFrameId = engine.frameId
+  for (let i = 0; i < 2; i++) {
+    mesh.onBeforeDrawObservable.notifyObservers(mesh)
+    end()
+    assert.equal(trial(), mesh, 'hold this trial through a pipeline wait and the next grouped frame')
+    assert.ok(landingPending(root))
+    engine.endFrame()
+  }
   mesh.onBeforeDrawObservable.notifyObservers(mesh)
   end()
   assert.ok(mesh.isDisposed())
