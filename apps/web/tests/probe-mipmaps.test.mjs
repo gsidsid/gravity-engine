@@ -8,7 +8,9 @@ if (process.argv.includes('--gpu'))
     const reports = await withGPU(async ({ bench, mrt }) => {
       const { engine, scene, device, read, FreeCamera, Vector3, EffectRenderer, EffectWrapper } = window.fixture
       const { observationProbe } = await import('/src/sandbox/view/observation.ts')
-      const { together } = mrt ? await import('/tests/probe-levels.mjs') : {}
+      const { probeFilter, faceFilter } = await import('/src/sandbox/view/probeLevels.ts')
+      const wide = device.limits.maxColorAttachments >= 6 && device.limits.maxColorAttachmentBytesPerSample >= 48
+      const narrow = wide ? await faceFilter(device, 3) : await probeFilter(device)
       scene.useRightHandedSystem = true
       scene.activeCamera = new FreeCamera('observer', Vector3.Zero(), scene)
       const quad = new EffectRenderer(engine)
@@ -37,10 +39,21 @@ if (process.argv.includes('--gpu'))
       }
       async function study(size) {
         const candidate = observationProbe(scene, size)
-        const reference = mrt ? observationProbe(scene, size).probe :
-          new candidate.probe.constructor('Single target', size, scene, true, false, false)
+        const reference = new candidate.probe.constructor('Single target', size, scene, true, false, false)
         const stock = reference.cubeTexture, flight = candidate.rtt
-        const passes = together?.(engine, flight)
+        await probeFilter(device)
+        const passes = Math.log2(size) * (wide ? 1 : 2)
+        // --mrt times the additional benefit after both probes already
+        // postpone filtering until the third pair. Pixel checks always
+        // use the full, untouched six-face Babylon result as their oracle.
+        let defer = false
+        if (mrt) {
+          const texture = stock.getInternalTexture()
+          stock.onAfterRenderObservable.add(i => {
+            if (i === 5 && defer) texture.generateMipMaps = false
+          })
+          stock.onAfterUnbindObservable.add(() => { texture.generateMipMaps = true })
+        }
         attach(stock)
         attach(flight)
         let bytes = 0, changed = 0, held = 0, refreshed = 0
@@ -50,11 +63,15 @@ if (process.argv.includes('--gpu'))
         function draw(target, bits, stamp, pending, trial) {
           mask = bits
           epoch = stamp
-          if (target === flight || mrt) {
-            target.metadata.observation.pending = pending
-            target.metadata.observation.trial = trial ? paint : undefined
+          if (target === flight) {
+            candidate.field.pending = pending
+            candidate.field.trial = trial ? paint : undefined
+          } else {
+            defer = pending
           }
           target.render()
+          if (target === flight && candidate.field.mipPasses !== (pending || trial ? 0 : passes))
+            throw Error('Unexpected mip pass count ' + candidate.field.mipPasses)
           if (!target.getInternalTexture().generateMipMaps) throw Error('Probe left mip generation disabled')
         }
         // Full capture, a one-off terrain rehearsal, a fresh cube, a complete
@@ -73,6 +90,8 @@ if (process.argv.includes('--gpu'))
             if (base && bits & (1 << i)) {
               if (Math.abs(before[i][2] - (i + 1) * 255 / 8) > 1 || Math.abs(before[i][3] - stamp * 255 / 8) > 1)
                 throw Error('Missing test pattern for face ' + i + ' during capture ' + stamp)
+              if (before[i][0] === before[i][(size-1)*4] || before[i][1] === before[i][(size-1)*size*4+1])
+                throw Error('Probe pattern must vary along both axes')
             }
             for (let j = 0; j < expected.length; j++) {
               if (expected[j] !== after[i][j]) changed++
@@ -83,6 +102,15 @@ if (process.argv.includes('--gpu'))
           }
           if (!pending && !trial) published = before
         }
+        // Exercise the smaller attachment budget on a wide adapter, too.
+        // The stale lower levels on flight make a missing write observable.
+        draw(stock, 63, 7, false, false)
+        draw(flight, 63, 7, true, false)
+        const cube = flight.getInternalTexture()._hardwareTexture.underlyingResource
+        if (narrow(cube, engine._renderEncoder) !== 2 * Math.log2(size)) throw Error('Three-face pass count')
+        const [full, triples] = await Promise.all([snapshot(stock), snapshot(flight)])
+        if (full.some((map, i) => map.some((byte, j) => byte !== triples[i][j])))
+          throw Error('Three-face group changed the reflection')
         const pairs = []
         if (bench) {
           const cycles = 6
