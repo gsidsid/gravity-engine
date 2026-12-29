@@ -677,7 +677,7 @@ void main(){
   vec3 f0=kind==5?vec3(metal):mix(vec3(.04),albedo,metal),body=albedo*(1.-metal);
   float contact=1.;
   if(streetLens.x>.01&&depth<59.&&!aboard(code)&&kind!=3&&kind!=5&&kind!=6){
-    contact=mix(1.,streetContact(q,N,depth),streetLens.x*(1.-smoothstep(33.,59.,depth)));
+    contact=mix(1.,streetContact(q,N,depth,code,surfaceMeta),streetLens.x*(1.-smoothstep(33.,59.,depth)));
     ao*=contact;
     // References from the diffuse hemisphere replace unresolved sharp
     // return paths on rubber, seals and textured carbon. Keep the sharp

@@ -106,9 +106,15 @@ const sign=(g,theme,f,d)=>{
   if(f===94){
     const {x,y,z}=blade(b)
     programme(b,x,y,z)
+    const title=theme==='ice'?'collector':theme==='badlands'?'transporter':'cab'
+    const boxes=[['publisher',-1.258,.273,-.191,.675],[title,-1.207,-.463,-.441,.119]]
+    // Retain both original rectangles, plus the larger primary profiles
+    // of Sund's complete weather dish and Sola's hoisted load.
+    if(theme==='ice')boxes.push(['dish',-1.281,-.518,-.318,.237])
+    if(theme==='badlands')boxes.push(['tank',-.863,-.237,.016,.117])
     return {
       eye:[-15.11,1.65,25.71],aim:[5.35,4.17,25.44],close:[x-4.823,2.968,z-.174],fov:.484,
-      boxes:[['publisher',-1.258,.273,-.191,.675],['cab',-1.207,-.463,-.441,.119]],
+      boxes,
       on:(u,v)=>[x-.149,y+v,z+u],
     }
   }
