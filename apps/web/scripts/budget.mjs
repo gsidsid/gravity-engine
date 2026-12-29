@@ -69,11 +69,20 @@ function pack(folder) {
 }
 const total = (files) => [...files.values()].reduce((n, f) => n + f.body.length, 0)
 
+function wasmSizes(files) {
+  const wasm = [...files].filter(([name]) => name.endsWith('.wasm'))
+  return {
+    wasm_bytes: wasm.reduce((bytes, [, file]) => bytes + file.raw, 0),
+    wasm_files: Object.fromEntries(wasm.map(([name, file]) => [name, { raw: file.raw, served: file.body.length }])),
+  }
+}
+
 if (args.includes('--size')) {
   // Needs no graphics card. The full measurement checks what a page loads first.
   const files = pack('dist')
   const bytes = total(files)
   if (!files.has('/index.html')) throw Error('Build first: npm run build')
+  console.log(wasmSizes(files))
   const limit = BUILD_BYTES / MIB
   console.log(
     `Whole build: ${(bytes / MIB).toFixed(2)} MiB compressed, ${files.size} files, limit ${limit} MiB`,
@@ -439,7 +448,7 @@ const report = {
   build: {
     files: files.size,
     bytes: total(files),
-    wasm_bytes: [...files].find(([n]) => n.endsWith('.wasm'))?.[1].raw,
+    ...wasmSizes(files),
   },
   results,
   missed,
