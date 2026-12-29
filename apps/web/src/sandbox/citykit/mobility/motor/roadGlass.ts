@@ -1,3 +1,4 @@
+import { sojiWindows, sojiShoulder, sojiBack, sojiRack, sojiEntry } from '../workshop/sojiCabin.ts'
 import { h82Rails, h82X } from '../workshop/h82Plan.ts'
 import { d2Rails } from '../workshop/d2Plan.ts'
 import { micaRails } from '../workshop/micaPlan.ts'
@@ -140,6 +141,7 @@ const aperture = String.raw`
           bool mica=cabinID==14;
           bool compact=job==0||job==4||saloon||mica||rescue;
           bool coach=job==3&&!saloon&&!rescue;
+          bool soji=coach&&enclosed;
           bool single=(job==1&&!mica)||job==2||job==5;
           // Sill, head, half-width at sill and narrowing to the roof.
           // Ends are the feet and heads of both end posts, in local Z.
@@ -232,11 +234,12 @@ const aperture = String.raw`
           vec2 xt=max(vec2(.011),width+.023-vec2(P.x,-P.x))/max(xDen,vec2(.0001));
           vec2 zt=max(vec2(.011),(here-P.z)*vec2(-1.,1.)+.032)/max(zDen,vec2(.0001));
           float tx=min(min(xt.x,xt.y),(.031+sash.z-dir.x*P.x)*abs(inv.x));
+          if(soji&&abs(D.x)<.0002)tx=1.e5;
           float endStop=((D.z<0.?ends.x:ends.y)-P.z)*inv.z+.038;
           // A horizontal ray parallel to an end stop cannot strike it.
           // Outside the scuttle the reciprocal guard used to return a
           // negative hit, creating a phantom pane beyond the bonnet.
-          if(cabinID!=0&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
+          if((cabinID!=0||soji)&&(abs(D.z)<.0002||endStop<=0.))endStop=1.e5;
           float tz=min(min(zt.x,zt.y),endStop);
           float ty=((D.y<0.?floorY:sash.y+.021)-P.y)*inv.y;
           ${reveal}
@@ -251,6 +254,8 @@ const aperture = String.raw`
           if(cabinID==10)stripTint=vec3(.901,.692,.514);
           if(cabinID==11)stripTint=vec3(.519,.764,.741);
           if(cabinID==12)stripTint=vec3(.811,.667,.468);
+          if(soji)stripTint=lotCode>=42.?vec3(.954,.781,.573):
+            lotCode>=21.?vec3(.721,.934,.921):vec3(.983,.841,.661);
           if(hauler)stripTint=vec3(.806,.708,.535);
           if(rescue)stripTint=vec3(.872,.667,.482);
           if(mica)stripTint=vec3(.682,.872,.815);
@@ -295,6 +300,8 @@ const aperture = String.raw`
                   (hit.y-railY.y)*edge+((saloon||rescue)?(back?.093:.109):(back?.069:.081)));
                 cut=max(header,abs(hit.x)-mix(railX.x,railX.y,r)+.076);
               }
+            }else if(soji){
+              ${sojiWindows}
             }else if(enclosed){
               if(!side){
                 if(D.z<0.)cut=1.;
@@ -402,6 +409,8 @@ const chairs = String.raw`
           if(cabinID==10)leather=vec3(.281,.164,.109);
           if(cabinID==11)leather=vec3(.114,.208,.219);
           if(cabinID==12)leather=vec3(.136,.151,.143);
+          if(soji)leather=lotCode>=42.?vec3(.214,.124,.086):
+            lotCode>=21.?vec3(.102,.149,.18):vec3(.087,.174,.154);
           if(hauler)leather=vec3(.201,.167,.128);
           if(rescue)leather=vec3(.172,.165,.14);
           if(mica)leather=vec3(.121,.178,.184);
@@ -471,6 +480,7 @@ const chairs = String.raw`
               float leave=min(exitT.x,min(exitT.y,exitT.z));
               if(t<=.0||t>=closest||leave<=t)continue;
               vec3 r=chairP+chairD*t-centre;
+              ${sojiShoulder}
               bool edge=entry.x>max(entry.y,entry.z);
               float inset=min(size.x-abs(r.x),size.z-abs(r.z));
               float shoulder=max(0.,r.y-size.y+(rest?.022:.048));
@@ -525,6 +535,7 @@ const chairs = String.raw`
                   upholstery+=vec3(.081,.057,.034)*welt;
                 }
               }else upholstery*=.84+.21*smoothstep(-.01,.02,inset+size.y-abs(r.y));
+              ${sojiBack}
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
@@ -684,7 +695,8 @@ const vestibule = String.raw`
                 vec2 p=P.zy+D.zy*t;
                 float rack=max(abs(abs(p.x)-1.565)-.529,abs(p.y-1.928)-.107);
                 float slot=abs(fract(p.x/.174)-.5)*.174;
-                if(rack<=aa){
+                ${sojiRack}
+                else if(rack<=aa){
                   vec3 map=vec3(.086,.112,.127);
                   map+=vec3(.252,.552,.51)*(1.-smoothstep(.004,.011+aa,abs(p.y-1.944)));
                   map+=stripTint*(1.-smoothstep(.011,.022+aa,length(vec2(slot,p.y-1.944))));
@@ -720,6 +732,7 @@ export const roadGlass = String.raw`
           ${controls}
           ${consoleBox}
           ${vestibule}
+          ${sojiEntry}
           // Interior mirror on the roof bracket. Its reflection is
           // deliberately dimmer than the clear portion of the rear glass.
           if(compact){
