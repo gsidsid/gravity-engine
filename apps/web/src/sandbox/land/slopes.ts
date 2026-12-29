@@ -238,9 +238,9 @@ void main(){
   float margin=p.y-SHORE+.91*(chips.g-.5)+.415*(pebbles.a-.5)+.72*(ledge.g-.5);
   float strand=1.-smoothstep(-.11,1.64,margin);
   float sedge=1.-smoothstep(1.05,5.2,margin);
-  vec3 loam=mix(vec3(.084,.077,.067),vec3(.324,.257,.163),.684*chips.r+.316*pebbles.g);
+  vec3 beachSoil=mix(vec3(.084,.077,.067),vec3(.324,.257,.163),.684*chips.r+.316*pebbles.g);
   ground=mix(ground,vec3(.193,.192,.093)*(.679+.49*grain.g+.224*bedding.r),sedge*.51);
-  ground=mix(ground,loam,strand);
+  ground=mix(ground,beachSoil,strand);
 #endif
 #ifdef GRADED_SITE
   // Follow each terminal's graded boundary and erode the verge inwards

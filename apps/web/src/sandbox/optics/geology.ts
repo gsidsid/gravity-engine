@@ -65,8 +65,8 @@ vec4 patchRock(vec2 uv,vec2 dx,vec2 dy,vec2 id,inout vec2 slope,float weight){
   slope+=(bump*m)*weight;
   return ore*weight;
 }
-vec4 brokenRock(vec2 chart,vec2 uv,out vec2 slope){
-  vec2 dx=dFdx(chart),dy=dFdy(chart);
+vec4 brokenRock(vec2 mapped,vec2 uv,out vec2 slope){
+  vec2 dx=dFdx(mapped),dy=dFdy(mapped);
   vec2 p=mat2(1.,0.,-.577350269,1.154700538)*uv*1.63;
   vec2 i=floor(p),j=fract(p);
   float k=step(1.,j.x+j.y);

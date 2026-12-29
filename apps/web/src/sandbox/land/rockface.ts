@@ -1,4 +1,5 @@
 import { gpu } from '../../gpu/device.ts'
+import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgpuHardwareTexture.js'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import type { DataBuffer } from '@babylonjs/core/Buffers/dataBuffer'
@@ -47,6 +48,9 @@ const acquireFaces = sharedSurvey((scene: Scene, rocks: Rocks, seed: number) => 
   // Sampling the sRGB tone view already returns linear-light values.
   const wrap = (texture: GPUTexture, mode: number) => {
     const internal = engine.wrapWebGPUTexture(texture, false)
+    // Babylon wraps an external texture without creating a sampling view.
+    const hardware = internal._hardwareTexture as WebGPUHardwareTexture
+    hardware.createView()
     internal.format = Constants.TEXTUREFORMAT_RGBA
     internal.type = texture.format === 'rgba32float' ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE
     internal.samplingMode = mode
