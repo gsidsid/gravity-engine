@@ -5,8 +5,7 @@
 export function depthReader(gl, width, height) {
   const pixels = new Float32Array(width * height * 4)
   let copy
-  return (lumen) => {
-    const target = lumen.targets?.image?.[lumen.count & 1]
+  return (lumen, target = lumen.targets?.image?.[lumen.count & 1], material) => {
     if (!gl || !target?._framebuffer) return
     const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
     const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
@@ -41,6 +40,7 @@ export function depthReader(gl, width, height) {
       const z = pixels[i * 4 + 3]
       if (!Number.isFinite(z)) return
       depth[i] = z
+      if (material) material[i] = pixels[i * 4]
     }
     return depth
   }
@@ -78,6 +78,9 @@ export function compareDepth(before, after, width, height) {
     const marks = new Uint8Array(holes.length)
     const counts = { surface: 0, overlap: 0, occluded: 0, missing: 0, changed: 0,
       gap: 0, stain: 0, features: 0, supported: 0, regions: 0 }
+    // On --cover flights retain the source material of each missing tap.
+    // This does not change the matching rule or excuse a thin object.
+    if (source.material) counts.missingByKind = Array(8).fill(0)
     let distance = 0, fixed = 0, aligned = 0, bias = 0, quadrants = 0
     for (let y = 2; y < height - 2; y += 2) {
       const d = (1 - 2 * (y + .5) / height + p[9]) / p[5]
@@ -116,6 +119,7 @@ export function compareDepth(before, after, width, height) {
         if (best === Infinity) {
           if (near) { counts.occluded++; continue }
           counts.missing++
+          if (source.material) counts.missingByKind[source.material[i]]++
         } else {
           counts.overlap++
           const pixels = Math.sqrt((px - x - .5) ** 2 + (py - y - .5) ** 2)

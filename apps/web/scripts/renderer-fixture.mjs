@@ -2,6 +2,7 @@
 // hooks never enter a player's bundle. A reference checkout can be older than
 // the test, including versions with no terrain or lighting telemetry.
 import { build } from 'vite'
+import { coverMaterial, coverPipeline } from './flight-cover.mjs'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -10,7 +11,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  root: string, out: string, sharpness: string, native: flag, sample: string, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
+  root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
 const root = resolve(values.root || 'apps/web')
@@ -18,6 +19,7 @@ const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
 const sampling = values.sample && (await import('./alias-sampling.mjs')).aliasSampling(values.sample,values.native)
+assert(!values.cover || !(values.sample || values.passes), 'Use --cover for a separate visual run')
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
@@ -181,7 +183,12 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'light/passes.ts':
+        if(!values.cover)return
+        code=coverMaterial(code)
+        break
       case 'light/pipeline.ts':
+        if(values.cover)code=coverPipeline(code)
         if(paired){
           code=replace(code,'this.grid = pathGrid(++this.count)',
             '++this.count\n    this.grid = pathGrid(globalThis.__flightPhase ?? this.count)')
@@ -204,6 +211,7 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
+if(values.cover)assert(seen.has('light/passes.ts'))
 if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
 if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)

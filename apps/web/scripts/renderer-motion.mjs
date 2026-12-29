@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
+import { coverSamples } from './flight-cover.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
@@ -76,7 +77,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:process.platform==='darwin'?['--enable-gpu','--use-angle=metal']:[]})
 const W=256,H=144
 
-function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,readDepth,compare,coverSamples,buffered,capture,grid}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0
   if(track){
@@ -295,6 +296,8 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
     if(pixels)r.imageMissing=true
     frames.push(r)
     if(frames.length===1)telemetry.start=f.describe()
+    if(lumen?.auditSurface&&(!depth||buffered||realtime||timer))
+      throw Error('Use a separate fixed-step picture run for --cover, without timers or --buffered')
     const groundMatrix=depth&&r.active&&scene?.ground?.getWorldMatrix().m
     if(groundMatrix){
       r.depthEye=r.eye.map((p,i)=>p-groundMatrix[i+12])
@@ -315,6 +318,15 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
       const start=performance.now()
       if(groundMatrix)read??=readDepth(canvas.getContext('webgl2'),W,H)
       const heights=groundMatrix?read(lumen):undefined
+      // The second attachment belongs only to a --cover diagnostic build.
+      // Preserve every original depth, timing and picture flag.
+      if(groundMatrix && lumen.auditSurface){
+        const target=lumen.auditSurface
+        if(target.frame!==lumen.count)throw Error('Stale surface diagnostic')
+        item.material=new Uint8Array(W*H)
+        item.surface=read(lumen,target,item.material)
+        r.cover=coverSamples(heights,item.surface)
+      }
       processFrame(item,undefined,heights,performance.now()-start)
     }
     if(at===path.length-1||(!realtime&&frames.length>=path.length+1800)){
@@ -335,7 +347,7 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
       else end(frames.length)
     }
   }
-  function processFrame({r,anchors,probes,sampleGrid},data,heights,readMs=0){
+  function processFrame({r,anchors,probes,sampleGrid,surface,material},data,heights,readMs=0){
     const at=r.at
     if(data)screen.putImageData(new ImageData(data,W,H),0,0)
     if(film){
@@ -404,6 +416,12 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
       if(r.aperture)r.contactEdge=edgeCheck(r,data,heights,W,H)
       const evidence=prev?compare({frame:last.r,gray:prev.gray,depth:prev.depth},
         {frame:r,gray,depth:snap.depth},W,H):{unavailable:'first frame'}
+      if(r.cover){
+        snap.surface=surface
+        snap.material=material
+        if(prev?.surface)r.cover.depth=compare({frame:last.r,gray:prev.gray,depth:prev.surface,material:prev.material},
+          {frame:r,gray,depth:surface,material},W,H)
+      }
       r.depth={...evidence,ms:performance.now()-begin+readMs}
     }
     if(reasons.length)faults.push({frame:r.frame,at,reasons,rank})
@@ -456,7 +474,7 @@ async function flight(site,n){
   page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
-    const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
+    const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',readDepth:'+depthReader.toString()+',compare:'+compareDepth.toString()+',coverSamples:'+coverSamples.toString()+',grid:'+visibleGrids.toString():'')+
       (buffered?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
