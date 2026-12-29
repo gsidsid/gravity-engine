@@ -1,3 +1,4 @@
+import { bootWeather } from '../citykit/roadlights/bootWeather'
 import type { PortTheme } from '../berths/reserve'
 import type { Works } from '../port/kit'
 import { label, legend } from '../port/legends'
@@ -676,7 +677,8 @@ function distribution(g: Works, theme: PortTheme, lod: number) {
       }
     } else {
       // Wet-climate shroud drains over the lower side of the casting.
-      t.box(stem.alpine,at(.278,.707,.009),[.038,.39,.241])
+      // End the shroud inside the drip line of the bottom louvre.
+      t.box(stem.alpine,at(.276,.707,.009),[.034,.39,.241])
       const steps=lod===2?6:3
       for (let i=0;i<steps;i++) {
         const y=.574+.292*i/steps
@@ -735,6 +737,7 @@ export function lantern(g: Works, theme: PortTheme, lod: number) {
     [Y, X, Z],
   )
   distribution(g,theme,lod)
+  if(theme==='alpine' && lod) bootWeather(g,lod)
   const sign = ice ? 2.73 : dry ? 2.38 : 2.57
   if (!lod) {
     // Carry the actual wayfinding aperture on the resident model.
