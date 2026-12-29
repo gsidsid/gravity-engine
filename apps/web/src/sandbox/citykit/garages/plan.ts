@@ -16,7 +16,7 @@ export const rampX=-14.26
 export const rampHalf=3.59
 export const bayFloor=.038
 export const step=(inset:number)=>Math.min(1,Math.max(0,inset/1.24))*bayFloor
-export const isGarage=(family:number,variant:number)=>family>=99&&family<=101&&(variant===1||variant===2)
+export const isGarage=(family:number,variant:number)=>family>=99&&family<=101&&(variant===1||variant===2||variant===3)
 
 /** Sockets use building coordinates. Approach runs from the road edge to
  * the midpoint of the indexing table, nose facing -Z. TurnIn and TurnOut

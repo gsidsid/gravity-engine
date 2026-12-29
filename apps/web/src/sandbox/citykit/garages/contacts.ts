@@ -33,7 +33,7 @@ export function* garageBoxes([x,z,u,v,y,h,c,s,f]:UrbanLot,near:boolean,variant=1
   yield span(-3.38,3.38,-v,v,0,.039)
   yield span(-3.38,3.38,-v,v,3.36,landing)
   if(salesFloor(f,variant)){
-    const p=salesLayout(f),side=v-sideDoor
+    const p=salesLayout(f,variant),side=v-sideDoor
     yield span(3.38,u,-v,v-14.8,0,landing)
     yield span(3.38,u,v-14.8,v-.674,0,salesGrade)
     yield span(3.38,u,v-14.8,v,2.701,landing)

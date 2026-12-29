@@ -7,7 +7,7 @@ import { reserves } from '../mobility/survey.ts'
 import { property } from './parcel.ts'
 import type { GaragePlot } from './plan'
 
-export const salesFloor = (family:number, edition:number) => family>=99 && family<=101 && edition===2
+export const salesFloor = (family:number, edition:number) => family>=99 && family<=101 && (edition===2 || edition===3)
 export const salesGrade=.039
 export const mainDoor=9.346
 export const sideDoor=6.447
@@ -17,7 +17,10 @@ const inventory=new Map<number,ReturnType<typeof design>>()
 // All display axes are rigid, including at the lowest drawing distance.
 // Width and depth below are half-extents of the actual loaded platforms.
 // The numbers on the upper parking deck keep their former slots.
-function design(family:number){
+// Edition 3 rotates a demonstrator on the same surveyed axes. The
+// programme is fixed for an address, so reloading a cell cannot separate
+// the display vehicle from its model lettering or showroom contact box.
+function design(family:number,programme:boolean){
   const {u,v,cells}=property(family)
   const owner:Marque=family===99?'ROTHE':family===100?'SEN':'HARROW'
   const cars:Display[]=[]
@@ -28,15 +31,15 @@ function design(family:number){
   }
   if(family===99){
     set(10,15.513,5.631,.219,-44,3.128,3.128,1.69)
-    set(4,22.287,5.774,.133,23,2.752,3.207,2.03)
+    set(programme?13:4,22.287,5.774,.133,23,2.752,3.207,programme?2.6:2.03)
   }else if(family===100){
     set(11,15.089,5.447,.152,-31,2.783,3.077,2.03)
-    set(6,21.467,5.521,.091,0,2.164,2.756,2.48)
+    set(programme?14:6,21.467,5.521,.091,0,2.164,2.756,2.48)
     set(8,28.517,6.338,.102,11,2.657,3.725,2.71)
   }else{
     set(12,16.441,5.42,.29,-63,3.172,2.718,2.05)
     set(1,25.147,5.996,.166,-9,2.532,3.023,2.47)
-    set(9,34.418,5.859,.147,34,3.026,3.273,2.04)
+    set(programme?15:9,34.418,5.859,.147,34,3.026,3.273,programme?2.6:2.04)
   }
   const gate:CourtEntry={x:mainDoor,z:v,c:1,s:0,half:1.22,kind:'door'}
   const foot=(x:number,d:number):V=>[x,salesGrade,v-d]
@@ -51,11 +54,12 @@ function design(family:number){
   const positions:Parked[]=[cars[0],...cells.slice(1),...cars.slice(1)]
   const mullions=[11.577,...cars.slice(1).map((next,i)=>
     (cars[i].x+cars[i].u+next.x-next.u)*.5),u-1.418]
-  return {u,v,owner,cars,positions,gate,desk,reader,pay,ticket,customer,through,payment,viewing,mullions}
+  return {u,v,owner,programme,cars,positions,gate,desk,reader,pay,ticket,customer,through,payment,viewing,mullions}
 }
-export function salesLayout(family:number){
-  let p=inventory.get(family)
-  if(!p)inventory.set(family,p=design(family))
+export function salesLayout(family:number,edition=2){
+  const k=family*4+edition
+  let p=inventory.get(k)
+  if(!p)inventory.set(k,p=design(family,edition===3))
   return p
 }
 export type SalesLayout=ReturnType<typeof salesLayout>
@@ -113,7 +117,12 @@ export function salesSites(city:Capital,garage:GarageSurvey):ReadonlyMap<number,
         Math.min(0,near-1260)*2+(s.edge-11)*42
       if(value>score){score=value;best=s}
     }
-    if(best)sites.set(best.i,best)
+    if(best){
+      // Launch stock by the port and at a second outlying dealer.
+      // The remaining branches retain the ordinary Ordo, Ito and D4.
+      if(n===0||n===3)best.variant=3
+      sites.set(best.i,best)
+    }
   }
   records.set(city.wards,sites)
   return sites

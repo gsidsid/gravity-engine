@@ -6,8 +6,8 @@ import { salesMark } from '../mobility/marques/registry'
 import { salesLayout } from './salesPlan'
 import type { Yard } from './yard'
 
-export function gallery(b:Yard){
-  const p=salesLayout(b.family),m=salesMark(b.theme,p.owner)
+export function gallery(b:Yard,edition=2){
+  const p=salesLayout(b.family,edition),m=salesMark(b.theme,p.owner)
   const salon=b.family===99,atelier=b.family===100
   const field=salon?metal.enamel(m.ground):atelier?metal.ceramic(m.ground):metal.carbon(m.ground)
   const trim=salon?metal.satin(m.edge):metal.enamel(m.edge)

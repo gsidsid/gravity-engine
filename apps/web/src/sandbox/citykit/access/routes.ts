@@ -210,7 +210,7 @@ function plan(city:Capital,w:Ward){
       if(garage?.i===index){
         const {x,edge,side,half}=garage
         if(salesFloor(family,garage.variant)){
-          const {gate:entry,mullions}=salesLayout(family)
+          const {gate:entry,mullions}=salesLayout(family,garage.variant)
           gate(entry,'door')
           // A clear view across the low sill from the through-walk.
           // Leave the outer kerb available to lights and transit stops.

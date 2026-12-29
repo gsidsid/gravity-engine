@@ -35,7 +35,7 @@ import commissions from './commissions.json' with {type:'json'}
  * house. It cannot make a new one by stretching glass, stairs or a door. */
 export function addressModel(works:Works,theme:PortTheme,f:number,k:number,lod:number){
   const g=buildingWorks(works,theme)
-  if(salesFloor(f,k))return salesGarage(g,theme,f,lod)
+  if(salesFloor(f,k))return salesGarage(g,theme,f,lod,k)
   if(isGarage(f,k))return garage(g,theme,f,lod)
   const hall=hallFor(f,k)
   if(hall&&f!==14)return showroom(g,theme,hall,lod)

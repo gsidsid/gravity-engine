@@ -12,7 +12,7 @@ export function spaces(f:number,k:number){
   const key=4*f+k
   let lot=rows.get(key)
   if(!lot){
-    lot=salesFloor(f,k)?salesLayout(f).positions:isGarage(f,k)?property(f).cells:courtParking(f,k)
+    lot=salesFloor(f,k)?salesLayout(f,k).positions:isGarage(f,k)?property(f).cells:courtParking(f,k)
     rows.set(key,lot)
   }
   return lot

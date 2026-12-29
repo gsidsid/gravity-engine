@@ -89,7 +89,7 @@ function atelierStage(a:Gallery,q:Display){
   if(!mid)return
   // Shallow acoustic rafters. The alternating luminous cassettes are
   // transverse on the larger bays and longitudinal over the short van.
-  const sideways=q.id===6
+  const sideways=q.id===6||q.id===14
   const count=sideways?5:7,full=sideways?u:v
   const unit=2*full/count
   for(let j=0;j<count;j++){
@@ -111,7 +111,7 @@ function atelierStage(a:Gallery,q:Display){
 function provingBed(a:Gallery,q:Display){
   const {box,mid,fine,trim,ink,t}=a,{x,y,z,c,s}=q
   const fixture:Axes=[[c,0,-s],Y,[s,0,c]]
-  const half=q.id===1?2.529:2.788,r=q.id===1?1.316:1.28
+  const half=q.id===15?2.939:q.id===1?2.529:2.788,r=q.id===1?1.316:1.28
   const member=(coat:Coating,x0:number,h:number,z0:number,w:number,d:number,l:number,cut=0)=>
     t.box(coat,[x+x0*c+z0*s,h,z-x0*s+z0*c],[w,d,l],fine?cut:0,fixture)
   // Separate wheel tracks on a recessed brass-plated rack. At both ends
