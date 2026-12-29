@@ -88,6 +88,26 @@ function interior(
   return coarse + (value - coarse)
 }
 
+function tiny(value: number) {
+  return value !== 0 && Math.abs(value) < 0.00001
+}
+
+// Expand two adjacent soil bytes per lookup. Each entry is two ordinary
+// Float32s in [0,1]. A Float64 view moves both at once without arithmetic
+// (neither possible high word can encode a NaN). Build in native byte order.
+function soilPairs() {
+  const pairs = new Float64Array(65536)
+  const values = new Float32Array(pairs.buffer)
+  const key = new Uint16Array(1), bytes = new Uint8Array(key.buffer)
+  for (let i = 0; i < pairs.length; i++) {
+    key[0] = i
+    values[2 * i] = bytes[0] / 255
+    values[2 * i + 1] = bytes[1] / 255
+  }
+  return pairs
+}
+let pairs: Float64Array | undefined
+
 // Blend only the outer 18% of the patch radius. Values in the landing
 // footprint stay exactly as supplied by the high-resolution contact model.
 export function refine(
@@ -116,6 +136,14 @@ export function refine(
     zs = samples(data.south ?? data.axis, south, width)
   const { position, normal, uv, climate, grass, mineral, earth, state, burnt, indices, heights } =
     prior?.heights.length === n * n ? prior : buffers(n)
+  // Worker packets are aligned. Also accept a byte view into a larger
+  // payload with an odd start, without copying ordinary contact packets.
+  const source = soils && soils.byteOffset % 2 ? new Uint8Array(soils) : soils
+  const words = source && new Uint16Array(source.buffer, source.byteOffset, source.length / 2)
+  const scale = pairs ??= soilPairs()
+  const earthPairs = new Float64Array(earth.buffer, earth.byteOffset, earth.length / 2)
+  const statePairs = new Float64Array(state.buffer, state.byteOffset, state.length / 2)
+  const burntPairs = new Float64Array(burnt.buffer, burnt.byteOffset, burnt.length / 2)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = i + j * n,
@@ -133,23 +161,42 @@ export function refine(
       uv[k * 2 + 1] = zs.texture[j]
       // Inside the rim only woodland cover still needs the base grid.
       // Avoid up to 23 triangle samples for every interior vertex.
-      if (amount === 1 && biomes && soils) {
+      if (amount === 1 && biomes && words) {
         heights[k] = h
         position[3 * k + 1] = h
-        const a = 4 * k, b = 8 * k, d = soilBytes * k
+        const a = 4 * k, b = 8 * k
         climate[a] = interior(vertices[a + 1], base.climate, width, cell, x, z, 0)
         climate[a + 1] = interior(vertices[a + 2], base.climate, width, cell, x, z, 1)
         climate[a + 2] = interior(vertices[a + 3], base.climate, width, cell, x, z, 2)
         climate[a + 3] = triangle(base.climate, width, cell, x, z, 3)
-        for (let c = 0; c < 4; c++) {
-          const g = biomes[b + c], m = biomes[b + c + 4]
-          if (!Number.isFinite(g + m)) throw new RangeError('Invalid near surface coverage')
-          grass[a + c] = interior(g, base.grass, width, cell, x, z, c)
-          mineral[a + c] = interior(m, base.mineral, width, cell, x, z, c)
-          earth[a + c] = soils[d + c] / 255
-          state[a + c] = soils[d + c + 4] / 255
-          burnt[a + c] = soils[d + c + 8] / 255
+        const g0 = biomes[b], g1 = biomes[b + 1], g2 = biomes[b + 2], g3 = biomes[b + 3]
+        const m0 = biomes[b + 4], m1 = biomes[b + 5], m2 = biomes[b + 6], m3 = biomes[b + 7]
+        if (!Number.isFinite(g0 + g1 + g2 + g3 + m0 + m1 + m2 + m3))
+          throw new RangeError('Invalid near surface coverage')
+        // Common cover values pass through, canonicalizing negative zero.
+        // Only minute weights need cancellation against the base triangle.
+        grass[a] = g0 + 0
+        grass[a + 1] = g1 + 0
+        grass[a + 2] = g2 + 0
+        grass[a + 3] = g3 + 0
+        mineral[a] = m0 + 0
+        mineral[a + 1] = m1 + 0
+        mineral[a + 2] = m2 + 0
+        mineral[a + 3] = m3 + 0
+        if (tiny(g0) || tiny(g1) || tiny(g2) || tiny(g3) ||
+          tiny(m0) || tiny(m1) || tiny(m2) || tiny(m3)) {
+          for (let c = 0; c < 4; c++) {
+            grass[a + c] = interior(biomes[b + c], base.grass, width, cell, x, z, c)
+            mineral[a + c] = interior(biomes[b + c + 4], base.mineral, width, cell, x, z, c)
+          }
         }
+        const d = soilBytes * k / 2, p = 2 * k
+        earthPairs[p] = scale[words[d]]
+        earthPairs[p + 1] = scale[words[d + 1]]
+        statePairs[p] = scale[words[d + 2]]
+        statePairs[p + 1] = scale[words[d + 3]]
+        burntPairs[p] = scale[words[d + 4]]
+        burntPairs[p + 1] = scale[words[d + 5]]
         continue
       }
       const low = amount === 1 ? h : around
