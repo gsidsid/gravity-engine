@@ -1,4 +1,4 @@
-name: Capital kerbsumi study
+name: Capital kerbpictures study
 on:
   workflow_dispatch:
 permissions:
@@ -45,60 +45,75 @@ jobs:
           run-id: 52196012508
           name: seatplan-${{ matrix.mission }}
           path: seatplan
-      - name: Browser
+      - name: Rooms
         if: success() || failure()
         shell: bash
         run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/tradeform.mjs 2>&1 |tee fits.txt
+      - name: Face
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/marquee.mjs 2>&1 |tee plate.txt
+      - name: Views
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/marqueeWalk.mjs seatplan/live.json 2>&1 |tee entries.txt
+      - name: Blade
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/hanger.mjs 2>&1 | tee blade.txt
+      - name: Door
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          THEMES=$name node tools/capital/dispatch/shopDoors.mjs 2>&1 |tee entries.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Body
+      - name: Test
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: Dais
+          PLATES=1 THEMES=$name node tools/capital/dispatch/storeProof.mjs 2>&1 |tee plate.txt
+      - name: Two
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          CARS=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupeDealer.mjs 2>&1 | tee coupeDealer.txt
-      - name: Lights
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/coupeSpill.mjs 2>&1|tee spill.txt;fi
-      - name: Pane
+          PLATES=1 THEMES=$name node tools/capital/dispatch/wicketSurvey.mjs 2>&1 |tee wicketSurvey.txt
+      - name: Walk
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee glass.txt
-      - name: Paint
+          THEMES=$name node tools/capital/dispatch/wicketWalk.mjs seatplan/live.json 2>&1 |tee wicketWalk.txt
+      - name: Fittings
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee lacquer.txt
-      - name: Fleet
+          PLATES=1 THEMES=$name node tools/capital/dispatch/watchmaker.mjs 2>&1 |tee watchmaker.txt
+      - name: Cover
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name STANDING=1 node tools/capital/dispatch/coupeFleet.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee fleet.txt
-      - name: Views
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/coupeViews.mjs seatplan/live.json 2>&1 |tee views.txt
+          RETAIL=1 THEMES=$name node tools/capital/dispatch/coveredRooms.mjs 2>&1|tee cover.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbsumi-${{ matrix.mission }}
+          name: kerbpictures-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

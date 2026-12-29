@@ -18,7 +18,7 @@ export function cinema(b:Rig){
   const stock=ice?chill:dry?clay:wine
   const r=ice?nickel:dry?copper:bronze
   const top=ice?4.417:dry?4.353:4.389
-  const rail=ice?4.342:3.587
+  const rail=ice?4.357:3.587
   const end=outside-.097*s
   // Set the two vertical webs at the edge of the lettering, not
   // through the open counters. The rear heel bears against the mullion.
@@ -39,8 +39,8 @@ export function cinema(b:Rig){
     // top-hung lantern. The lower sill is entirely open under the name.
     box(chill,centre,top,d-.147,width+.293,.14,.34)
     box(zinc,centre,top+.052,d-.018,width+.324,.058,.157)
-    const a=x+s*run*.207
-    box(mist,a,4.371,d+.021,run*.58,.037,.038)
+    const a=x+s*run*.113
+    box(mist,a,4.377,d+.021,run*.418,.024,.038)
     plate(chill,u,sealY,d-.015,.829,.883,.162,.037)
     plate(violet,u,sealY,d+.059,.739,.805,.052,.019)
     for(const e of pair){
@@ -51,8 +51,8 @@ export function cinema(b:Rig){
     seal(b,q,sealY,d+.112,black)
     const edge=outside-s*.102
     for(let j=0;j<3;j++){
-      const a=edge-j*s*.069
-      const h=.542-j*.106
+      const a=edge-j*s*.052
+      const h=.416-j*.119
       box(j===0?zinc:wall,a,4.316-h*.5,d-.026,.044,h,.081)
       if(j===0)box(mist,a,4.356-h,d+.019,.033,.066,.018)
     }

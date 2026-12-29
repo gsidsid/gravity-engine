@@ -98,6 +98,29 @@ function survey(theme:PortTheme,index:number,side:number):Shop|undefined{
       opening(prev,q,sill,head,instrument&&!centre)
       prev=q
     }
+  }else if(use==='dispatch'&&m.business==='courier'){
+    // The first light covers both scales and the vertical transfer.
+    // Make the packing bay independent of this and the scanner at the
+    // far end. A jammed shutter can be changed within one glazed bay.
+    const room=width-3.746
+    const h=room<4.484?room+.352:3.33
+    const tail=width-h
+    const hasRack=tail>=4.838
+    const middle=tail-3.353
+    const panes=hasRack?[h,...(middle<3.48?[middle]:[middle*.5,middle*.5]),3.353]:[h,tail]
+    if(hand<0)panes.reverse()
+    for(const [i,size] of panes.entries()){
+      const q=i===panes.length-1?right:prev+size
+      opening(prev,q,.694,theme==='badlands'?2.578:2.747,true)
+      prev=q
+    }
+  }else if(use==='cloth'&&m.business==='spa'){
+    // One bay per pair of basins, with the seam inside the dry break
+    // between the two stone decks. Sight lines reach both mirrors.
+    const seam=left+.2295+(width-.459)*.532
+    const h=theme==='badlands'?2.578:2.987
+    opening(left,seam,.197,h)
+    opening(seam,right,.197,h,true)
   }else{
     const n=Math.max(2,Math.round(width/(span[use]*(theme==='ice'?.842:1))))
     for(let j=1;j<=n;j++){

@@ -17,14 +17,14 @@ export function survey(b:Rig){
   const stage=p.m.business==='theatre',green=p.use==='florist'
   const variant=(p.index+Math.floor(p.index/7)+(p.side<0?2:0))%3
   const dir=variant===2?-p.hand:p.hand
-  const h=stage?(ice?.587:dry?.523:.581):green?(dry?.493:.518):ice?.573:.515
+  const h=stage?(ice?.552:dry?.523:.581):green?(dry?.493:.518):ice?.573:.515
   const limit=Math.min(stage?4.152:green?3.322:3.693,span*.488)
   const form=impression(p.m,limit,h,'name')
   const run=form.width,free=span-run
   const offset=free*(variant===0?.209:variant===1?.124:.275)
   const x=mid+dir*offset
   const u=green?mid-dir*(span*.5-.864):x-dir*(run*.5+(stage?1.007:.951))
-  const y=stage?(ice?3.977:3.954):green?3.971:dry?4.009:3.941
+  const y=stage?(ice?3.928:3.954):green?3.971:dry?4.009:3.941
   const z=d+(stage?.099:green?.041:.064)
   const seal=stage?.586:green?.677:.548
   return {d,variant,dir,x,u,y,z,limit,h,form,run,seal}

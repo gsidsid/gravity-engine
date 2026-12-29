@@ -1,5 +1,6 @@
 import type { Coating } from '../../../vessel/geometry'
 import type { Lite } from './plan'
+import { houseWindows } from './houseFront'
 import {
   type Rig, bronze, edge, ebony, flax, gun, jade, milk, nickel, oak,
   oil, oxide, pair, pearl, putty, seal, soot, steel, warm, zinc,
@@ -25,9 +26,8 @@ function post(b:Rig,x:number,end:boolean,m:Coating){
       box(ice?nickel:m,x,1.391,d+.103,w*.328,1.766,.023)
     }
   }else{
-    const sound=use==='audio'
-    box(sound?oil:m,x,1.584,d+.061,w*.783,3.062,.073)
-    if(sound||ice)box(sound?bronze:steel,x,.321,d+.093,w+.019,.569,.047)
+    box(m,x,1.584,d+.061,w*.783,3.062,.073)
+    if(ice)box(steel,x,.321,d+.093,w+.019,.569,.047)
     if(use==='instrument'){
       const main=p.bays[(p.bays.length-1)*.5]
       for(const y of [main.sill+.039,main.lintel-.034]){
@@ -61,7 +61,7 @@ function apron(b:Rig,lite:Lite,i:number,shoe:Coating){
     return
   }
   box(seal,x,.098,d+.034,w+.095,.149,.06)
-  const top=use==='press'?oak:use==='audio'?bronze:ice?steel:bead
+  const top=use==='press'?oak:ice?steel:bead
   box(top,x,h-.019,d+.013,w+.099,.062,.185)
   switch(use){
     case 'press':{
@@ -73,14 +73,6 @@ function apron(b:Rig,lite:Lite,i:number,shoe:Coating){
         box(bronze,a,.198,d+.113,.221,.042,.034)
         if(fine)box(gun,a,.189,d+.134,.154,.022,.026)
       }
-      break
-    }
-    case 'audio':{
-      box(ebony,x,.274,d+.061,w,.251,.088)
-      // A protected low-frequency return behind two vent lips.
-      box(oil,x,.266,d+.117,w*.838,.113,.04)
-      box(soot,x,.257,d+.141,w*.591,.048,.023)
-      if(fine)for(const s of pair)box(bronze,x+s*w*.345,.273,d+.136,.014,.129,.026)
       break
     }
     case 'instrument':{
@@ -146,17 +138,7 @@ function pelmet(b:Rig,lite:Lite,i:number,m:Coating){
   const depth=3.147-h,y=h+depth*.5
   box(wall,x,(3.251+h)*.5,d-.076,w+.1,3.283-h,.199)
   box(m,x,h+.026,d+.004,w+.102,.069,.139)
-  if(use==='audio'){
-    // Fin bank and a recessed amber band across the acoustic box.
-    box(soot,x,y,d+.047,w,depth-.079,.156)
-    const count=Math.ceil(w/(fine?.156:.31))
-    for(let j=0;j<count;j++){
-      const u=x+w*((j+.5)/count-.5)
-      box(j%4===1?m:oil,u,y+.023,d+.14,.031,depth-.199,.086)
-    }
-    box(bronze,x,h+.091,d+.148,w-.029,.072,.116)
-    box(warm,x,h+.067,d+.19,w*.566,.048,.039)
-  }else if(use==='press'){
+  if(use==='press'){
     box(ebony,x,y,d+.057,w,depth-.086,.096)
     box(oak,x,h+.093,d+.109,w+.047,.079,.137)
     const n=Math.ceil(w/1.096)
@@ -231,8 +213,9 @@ function pelmet(b:Rig,lite:Lite,i:number,m:Coating){
 export function storeWindows(b:Rig){
   const {p,field,bead,fine,dry,ice,box}=b
   const {depth:d,use,bays}=p
+  if(use==='audio')return houseWindows(b)
   const base=use==='florist'?jade:use==='instrument'?putty:use==='press'?oak:
-    use==='audio'?ebony:use==='cloth'?flax:use==='repair'?steel:field
+    use==='cloth'?flax:use==='repair'?steel:field
   const m=use==='press'?oak:use==='cloth'?bronze:ice?nickel:dry?steel:bead
   for(let j=0;j<=bays.length;j++)post(b,j?bays[j-1].r:p.left,j===0||j===bays.length,m)
   for(const [i,lite] of bays.entries()){
