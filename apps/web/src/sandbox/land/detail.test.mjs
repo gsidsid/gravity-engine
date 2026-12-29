@@ -3,11 +3,13 @@ import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { bed, bindSurface } from '../berths/foundations.ts'
+import { bed, contactCut } from '../berths/foundations.ts'
 import { soilBytes } from '../simulation/survey.ts'
 import { refine } from './detail.ts'
-import { contactWindow } from './contact.ts'
-import { grid, triangle } from './field.ts'
+import { contactFeed } from './contactGPU.ts'
+import { grid } from './field.ts'
+import { contactDevice } from '../../../tests/contact-device.mjs'
+import { packet } from '../../../tests/contact-reference.mjs'
 
 function sample(n, offset, step = 1) {
   const east = Float64Array.from({ length: n }, (_, i) => offset + (i - (n - 1) / 2) * step)
@@ -43,163 +45,131 @@ function constantGrid(n, offset = 0) {
   }
   return d
 }
-function movingGrid() {
-  const data = { ...constantGrid(9), theme:'dune', seed:700 }
-  data.axis = data.east
-  const base = grid(data), ledger = contactWindow()
-  let last, reference
-  function next(packet) {
-    const around = (x,z) => x/3 + z/7
-    last = refine(data, base, packet, around, last, ledger)
-    reference = refine(data, base, packet, around, reference)
-    for (let k=0;k<reference.heights.length;k++) reference.position[3*k+1]=packet.vertices[4*k]
-    for (const key of ['indices','position','normal','uv','climate','grass','mineral','earth','state','burnt','heights'])
-      assert.ok(Buffer.from(last[key].buffer).equals(Buffer.from(reference[key].buffer)), key)
-    return last
-  }
-  return {next, base, ledger}
-}
 
-test('a constant contact cover survives movement, buffer replacement and restoration', t => {
+async function record(t,data,cuts) {
   const engine = new NullEngine(), scene = new Scene(engine), mesh = new Mesh('contact', scene)
-  t.after(() => { scene.dispose(); engine.dispose() })
-  const {next, ledger} = movingGrid()
-  let bytes = 0
-  const update = engine.updateDynamicVertexBuffer
-  engine.updateDynamicVertexBuffer = function(buffer, data, ...args) {
-    bytes += data.byteLength
-    return update.call(this, buffer, data, ...args)
-  }
-  function move(x) {
-    const high = next(constantGrid(257,x))
-    bytes = 0
-    bindSurface(mesh,high,undefined,true,ledger.keep)
+  const recorder = await contactDevice(t,engine)
+  const feed = contactFeed(mesh, grid(data), cuts)
+  t.after(() => { feed.dispose(); scene.dispose(); engine.dispose() })
+  let previous
+  function move(input) {
+    recorder.writes.length = 0
+    const high = refine(data,input,(x,z) => x/3+z/7,previous,true)
+    feed.upload(high,false)
+    recorder.submit()
+    previous = high
     return high
   }
-  const first = move(0)
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
-  const second = move(8)
-  assert.ok(Object.values(ledger.keep).every(Boolean))
-  assert.equal(bytes, 257*257*16*4)
-  assert.equal(first.indices, second.indices)
-  assert.notEqual(second.position[1], second.heights[0])
-  const parked = mesh.geometry.getIndexBuffer()
+  return { move, mesh, recorder }
+}
+
+const survey = () => {
+  const data = { ...constantGrid(9), theme:'dune', seed:700 }
+  data.axis = data.east
+  return data
+}
+
+test('a moving contact uploads one packed survey and holds its chart and output allocation', async t => {
+  const { move,mesh,recorder } = await record(t,survey())
+  const first = move(packet(257))
+  const shape = mesh.geometry.getIndexBuffer()
+  const material = mesh.getVertexBuffer('normal')
+  const second = move(packet(257,8))
+  const { buffers } = recorder.calls.at(-1)
+  assert.equal(recorder.writes.length,3)
+  assert.equal(recorder.writes.filter(w => w.buffer === buffers[1]).length,1)
+  assert.deepEqual(recorder.writes.map(w => w.size),[257*257*60,(4+10*257)*4,257*257*4])
+  assert.equal(first.indices,second.indices)
+  assert.notEqual(second.position[1],second.heights[0])
   mesh.setEnabled(false)
-  const resumed = move(20)
+  move(packet(257,20))
   mesh.setEnabled(true)
-  assert.equal(mesh.geometry.getIndexBuffer(), parked)
-  assert.equal(resumed.normal, second.normal)
-  assert.equal(bytes, 257*257*16*4)
-  mesh.geometry._rebuild()
-  move(32)
-  assert.equal(mesh.getBoundingInfo().boundingBox.minimum.x, -96)
-  mesh.setVerticesData('pasture', new Float32Array(first.grass.length), true, 4)
-  const current = move(48)
-  assert.equal(bytes, 257*257*20*4)
-  assert.deepEqual(mesh.getVerticesData('pasture'), current.grass)
+  assert.equal(mesh.geometry.getIndexBuffer(),shape)
+  assert.equal(mesh.getVertexBuffer('normal'),material)
+  assert.equal(mesh.getVertexBuffer('uv').getBuffer(),material.getBuffer())
 })
 
-test('a single changed source or surveyed corner invalidates an entire contact field', () => {
-  const {next, base, ledger} = movingGrid()
+test('changing one tuple or replacing a packet cannot expose stale input bytes', async t => {
+  const { move,recorder } = await record(t,survey())
   const clean = constantGrid(257), changed = constantGrid(257)
-  next(clean)
+  move(clean)
   changed.biomes[8*(128*257+128)] = 2**-56
   changed.biomes[changed.biomes.length-1] = -0
   changed.soils[12*2+8] = 1
-  base.earth[4*(2*9+2)] = .75
-  next(changed)
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
-  base.earth[4*(2*9+2)] = 111/255
-  next(clean)
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
-  next(clean)
-  assert.ok(Object.values(ledger.keep).every(Boolean))
+  for (const detail of [changed,clean]) {
+    move(detail)
+    const { bytes } = recorder.calls.at(-1).buffers[1]
+    const biome = new Float32Array(bytes.buffer,detail.vertices.byteLength,detail.biomes.length)
+    assert.deepEqual(biome,detail.biomes)
+    assert.deepEqual(bytes.subarray(48*257*257),detail.soils)
+  }
   const bad = constantGrid(257)
   bad.biomes[bad.biomes.length-1] = NaN
-  assert.throws(()=>next(bad), /Invalid near surface coverage/)
-  next(clean)
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
-  next({...clean, soils:undefined})
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
+  const jobs = recorder.calls.length
+  assert.throws(() => move(bad),/Invalid near surface coverage/)
+  assert.equal(recorder.calls.length,jobs)
+  move({...clean,soils:undefined})
+  assert.equal(new Float32Array(recorder.calls.at(-1).buffers[2].bytes.buffer)[3],0)
 })
 
-test('mixed contact fields keep only independently certified spans on a moving asymmetric grid', () => {
-  const {next, ledger} = movingGrid()
-  next(constantGrid(257))
-  const packet = constantGrid(257, 8)
-  // The last full-weight column and row depend on the actual axes.
-  packet.east[256] += 19
-  packet.south[0] -= 33
-  for (let k = 0; k < 257 * 257; k++) {
-    packet.biomes[k * 8] = k % 9 === 0 ? 2 ** -56 : k % 7 / 7
-    packet.biomes[k * 8 + 3] = -0
-    packet.vertices[k * 4 + 1] = k % 3 === 0 ? 2 ** -56 : -.02
-    packet.soils[k * soilBytes + 1] = k
+test('the moving asymmetric rim and interior keep exact CPU elevations after an invalid packet', () => {
+  const data = survey(), next = constantGrid(257,8)
+  next.east[256] += 19
+  next.south[0] -= 33
+  const around = (x,z) => x/3 + z/7
+  const previous = refine(data,constantGrid(257),around)
+  const k = 128*257+128
+  next.biomes[k*8+6] = NaN
+  assert.throws(() => refine(data,next,around,previous),/Invalid near surface coverage/)
+  next.biomes[k*8+6] = 0
+  const current = refine(data,next,around,previous,true)
+  const ordinary = refine(data,next,around)
+  assert.deepEqual(current.heights,ordinary.heights)
+  for (let i = 0; i < current.heights.length; i++) {
+    assert.equal(current.position[i*3+1],next.vertices[i*4])
+    assert.equal(ordinary.position[i*3+1],ordinary.heights[i])
   }
-  next(packet)
-  assert.deepEqual(ledger.keep, {pasture:false, arid:true, earth:false, burnt:true})
-  const k = 128 * 257 + 128
-  packet.biomes[k * 8 + 6] = NaN
-  assert.throws(() => next(packet), /Invalid near surface coverage/)
-  packet.biomes[k * 8 + 6] = 0
-  next(packet)
-  assert.ok(!Object.values(ledger.keep).some(Boolean))
-  packet.vertices[k * 4 + 1] = Infinity
-  assert.throws(() => next(packet), /Invalid surface detail height/)
 })
 
-test('a moving contact window refills the same grid, including tiny biome weights and soil bytes', () => {
-  const { data, base } = measurements()
-  const a = refine(data, base, sample(33, 0))
-  const input = sample(33, 64)
-  const k = 16 * 33 + 16
-  input.biomes[8 * k] = 2 ** -56
-  const b = refine(data, base, input, () => -3, a)
-  for (const key of ['indices', 'position', 'normal', 'climate', 'grass', 'mineral', 'earth', 'state',
-    'burnt', 'uv', 'heights']) assert.equal(b[key], a[key], key)
-  const coarse = triangle(base.grass, 3, 4, 0.5, 0, 0)
-  assert.equal(b.grass[4 * k], Math.fround(coarse + (input.biomes[8 * k] - coarse)))
-  assert.equal(b.heights[k], input.vertices[k * 4])
-  assert.equal(b.heights[0], -3)
-  assert.equal(b.burnt[4 * k + 3], Math.fround(input.soils[k * soilBytes + 11] / 255))
-  assert.deepEqual(b, refine(data, base, input, () => -3))
-  const resized = refine(data, base, sample(17, 15), undefined, b)
-  assert.notEqual(resized.indices, a.indices)
-  assert.deepEqual(resized, refine(data, base, sample(17, 15)))
-  input.biomes[8 * k + 3] = NaN
-  assert.throws(() => refine(data, base, input), /Invalid near surface coverage/)
+test('patch topology and axis storage survive a refill and resize only with the grid', () => {
+  const {data} = measurements()
+  const a = refine(data,sample(33,0))
+  const input = sample(33,16), k = 16*33+16
+  input.biomes[8*k] = 2**-56
+  const b = refine(data,input,() => -3,a)
+  for (const key of ['indices','position','heights','axis','horizontal','vertical']) assert.equal(b[key],a[key])
+  assert.equal(b.detail.biomes[8*k],2**-56)
+  assert.equal(b.heights[k],input.vertices[k*4])
+  assert.equal(b.heights[0],-3)
+  assert.deepEqual(b,refine(data,input,() => -3))
+  const resized = refine(data,sample(17,15),undefined,b)
+  assert.notEqual(resized.indices,a.indices)
+  assert.deepEqual(resized,refine(data,sample(17,15)))
 })
 
-test('contact uploads keep bounds, buffers and restored data through open ground and excavations', t => {
-  const engine = new NullEngine()
-  const scene = new Scene(engine)
-  t.after(() => { scene.dispose(); engine.dispose() })
-  const moving = new Mesh('Contact surface', scene)
-  const control = new Mesh('Static excavation', scene)
-  const { data, base } = measurements()
-  const cuts = [bed(0, 0, 4.75, 2.4), bed(6.5, 1.5, 1, 2)]
-  let prior, last
-  for (const offset of [-90, -53, 0, 3, 48, 77]) {
-    const next = refine(data, base, sample(33, offset), undefined, prior)
-    bindSurface(moving, next, cuts, true)
-    bindSurface(control, next, cuts)
-    assert.deepEqual(moving.getIndices(), control.getIndices())
-    const current = moving.geometry.getIndexBuffer()
-    if (offset === -53 || offset === 77) assert.equal(current, last)
-    else assert.notEqual(current, last)
-    assert.equal(moving.isVertexBufferUpdatable('position'), Math.abs(offset) > 30)
-    const box = moving.getBoundingInfo().boundingBox
-    assert.equal(box.minimum.x, offset - 16)
-    assert.equal(box.maximum.x, offset + 16)
-    assert.deepEqual(moving.geometry.extend.minimum.asArray(), box.minimum.asArray())
-    assert.deepEqual(moving.geometry.extend.maximum.asArray(), box.maximum.asArray())
-    if (offset === -53 || offset === 3) {
-      moving.geometry._rebuild()
-      assert.notEqual(moving.geometry.getIndexBuffer(), current)
-    }
-    for (const kind of control.getVerticesDataKinds())
-      assert.deepEqual(moving.getVerticesData(kind), control.getVerticesData(kind), kind)
-    prior = next
-    last = moving.geometry.getIndexBuffer()
+test('contact uploads keep bounds and exactly one material stream through intersecting pits', async t => {
+  const { data } = measurements()
+  const cuts = [bed(0,0,4.75,2.4),bed(6.5,1.5,1,2)]
+  const { move,mesh,recorder } = await record(t,data,cuts)
+  let last
+  for (const offset of [-90,-53,0,3,48,77]) {
+    recorder.calls.length = 0
+    const next = move(sample(33,offset))
+    const cut = contactCut(next.position,next.indices,cuts)
+    assert.deepEqual(mesh.getIndices(),cut?.indices ?? next.indices)
+    assert.deepEqual(mesh.getVerticesData('position'),cut?.columns.position ?? next.position)
+    const current = mesh.geometry.getIndexBuffer()
+    if (offset === -53 || offset === 77) assert.equal(current,last)
+    else assert.notEqual(current,last)
+    const box = mesh.getBoundingInfo().boundingBox
+    assert.equal(box.minimum.x,offset-16)
+    assert.equal(box.maximum.x,offset+16)
+    assert.deepEqual(mesh.geometry.extend.minimum.asArray(),box.minimum.asArray())
+    assert.deepEqual(mesh.geometry.extend.maximum.asArray(),box.maximum.asArray())
+    if (cut?.cutsAt.length) assert.ok(recorder.calls.length >= 2)
+    const out = recorder.calls[0].buffers[4]
+    for (const name of mesh.getVerticesDataKinds()) if (name !== 'position')
+      assert.equal(mesh.getVertexBuffer(name).getBuffer().underlyingResource,out)
+    last = current
   }
 })

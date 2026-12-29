@@ -1,4 +1,4 @@
-import { contactVectors } from './contactStreams.ts'
+import { contactAttributes, contactStride } from './contactStreams.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
@@ -31,11 +31,10 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
   mesh.metadata = { skipRadiance: true }
   material.setVector4('contactBounds', new Vector4(-1, -1, 1, 1))
   material.setFloat('contactShare', 0)
-  const zeros = new Float32Array(12)
-  mesh.setVerticesData('position', zeros.slice(0, 9), true, 3)
-  for (const name of ['pasture', 'arid', 'earth', 'state', 'burnt'])
-    mesh.setVerticesData(name, zeros.slice(), true, 4)
-  contactVectors(mesh, zeros.slice(0, 6), Float32Array.of(0, 1, 0, 0, 1, 0, 0, 1, 0), zeros, true)
+  mesh.setVerticesData('position', new Float32Array(9), true, 3)
+  const values = new Float32Array(3 * contactStride)
+  for (let i = 0; i < 3; i++) values[i * contactStride + 1] = 1
+  contactAttributes(mesh, values, 3)
   mesh.setIndices(new Uint32Array([0,1,2]))
   let litViewSubmitted = false
   const trial = { mesh, main: false, reflected: false }

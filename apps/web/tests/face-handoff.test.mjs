@@ -1,3 +1,4 @@
+import { contactDevice } from './contact-device.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -28,7 +29,7 @@ const hooks = registerHooks({
       return { format: 'module', shortCircuit: true, source: 'export const pipelineOf = s => s.metadata?.light' }
     if (url.endsWith('/sandbox/land/index.ts')) {
       const source = readFileSync(new URL(url), 'utf8').replace('function setDetail(',
-        'inspect = () => ({ moving, faces, fine, patch })\n  function setDetail(')
+        'inspect = () => ({ faces, fine, patch })\n  function setDetail(')
       return { format: 'module-typescript', shortCircuit: true, source: 'import.meta.env = {DEV:false}\nexport let inspect\n' + source }
     }
     return next(url, context)
@@ -51,9 +52,9 @@ function cover(packet) {
 }
 
 const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
-const flags = value => ({ pasture: value, arid: value, earth: value, burnt: value })
 
-test('borrowing the contact rim revokes every shortcut until a fresh uncut packet', t => {
+
+test('borrowed contact slots receive a second interpolation dispatch and restore when backing recedes', async t => {
   initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
   const site = { theme: 'meadow', seed: 2026, port: false, place: [-800000, 1880000], globe: true }
   goTo(site)
@@ -64,6 +65,7 @@ test('borrowing the contact rim revokes every shortcut until a fresh uncut packe
   const geometry = grid(data)
 
   const engine = new NullEngine(), scene = new Scene(engine)
+  const recorder = await contactDevice(t, engine)
   scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
   engine.updateTextureData = () => {}
   engine.createRawTexture2DArray = (pixels, w, h, layers, ...args) => engine.createRawTexture(pixels, w, h, ...args)
@@ -71,7 +73,7 @@ test('borrowing the contact rim revokes every shortcut until a fresh uncut packe
   const paint = { skin: pixels, crags: pixels, veins: pixels, gravel: pixels, roof: pixels, climates: pixels }
   const land = world.createLand(scene, data, () => {}, undefined, undefined, undefined, { geometry, paint })
   t.after(() => { land.dispose(); scene.dispose(); engine.dispose() })
-  const { moving, patch } = world.inspect()
+  const { patch } = world.inspect()
   const tiles = land.terrain.tiles, around = () => 19
   let settled = false
   const heights = new Float32Array(65 * 65).fill(12)
@@ -85,9 +87,14 @@ test('borrowing the contact rim revokes every shortcut until a fresh uncut packe
     uploaded.push(indices.slice())
     return refresh(indices, offset, gpuOnly)
   })
-  land.setDetail(a, 1)
+  function place(packet) {
+    recorder.calls.length = 0
+    land.setDetail(packet, 1)
+    recorder.submit()
+  }
+  place(a)
   const indices = patch.getIndices()
-  const writes = ['pasture', 'arid', 'earth', 'burnt'].map(kind => t.mock.method(patch.getVertexBuffer(kind), 'update'))
+
   function check(packet, cut, count) {
     const { fine, faces } = world.inspect()
     assert.equal(!!faces?.active, cut)
@@ -96,44 +103,35 @@ test('borrowing the contact rim revokes every shortcut until a fresh uncut packe
     if (count) assert.ok(bytes(uploaded.at(-1)).equals(bytes(indices)))
     // The original path blended normals and heights, then restored the
     // full-resolution Y coordinate before binding the moving mesh.
-    const cold = refine(data, geometry, packet, around)
+    const cold = refine(data, packet, around)
     for (let k = 0; k < cold.heights.length; k++) cold.position[3 * k + 1] = packet.vertices[4 * k]
     if (cut) assert.equal(contactFaces().write(cold, data.sea), true)
     for (const [name, field] of Object.entries(cold))
       if (ArrayBuffer.isView(field)) assert.ok(bytes(field).equals(bytes(fine[name])), name + ' differs from a fresh grid')
     assert.equal(fine.position[1], packet.vertices[0])
     assert.equal(fine.heights[0], 19)
+    assert.deepEqual(recorder.calls.map(c => c.program), cut ? ['surface', 'interpolate'] : ['surface'])
+    if (cut) assert.equal(recorder.calls[1].groups, Math.ceil(faces.splits.length/256))
   }
 
-  land.setDetail({ ...a }, 1)
+  place({ ...a })
   check(a, false, 0)
-  assert.deepEqual(moving.keep, flags(true))
-  for (const write of writes) assert.equal(write.mock.callCount(), 0)
+  const resident = patch.getVertexBuffer('normal').getBuffer()
   settled = true
-  land.setDetail({ ...a }, 1)
+  place({ ...a })
   check(a, true, 1)
-  assert.deepEqual(moving.keep, flags(false))
-  land.setDetail(b, 1)
+  place(b)
   check(b, true, 2)
-  assert.deepEqual(moving.keep, flags(false))
   settled = false
-  land.setDetail(b, 1) // Same packet. A turn lost the tiles supporting the rim.
+  place(b) // Same packet. A turn lost the tiles supporting the rim.
   check(b, false, 3)
-  for (const write of writes) assert.equal(write.mock.callCount(), 3)
-
-  land.setDetail({ ...b }, 1)
+  place({ ...b })
   check(b, false, 3)
-  assert.deepEqual(moving.keep, flags(false), 'the cut also invalidated the next refill certificate')
-  land.setDetail({ ...b }, 1)
-  assert.deepEqual(moving.keep, flags(true))
   settled = true
-  land.setDetail(a, 1)
+  place(a)
   check(a, true, 4)
-  // A reused slot has a different value while the first tuple still agrees.
-  for (const field of ['mineral', 'grass', 'earth', 'burnt']) world.inspect().fine[field][4] = .5
   settled = false
-  land.setDetail(b, 1)
+  place(b)
   check(b, false, 5)
-  assert.deepEqual(moving.keep, flags(false))
-  for (const write of writes) assert.equal(write.mock.callCount(), 6)
+  assert.equal(patch.getVertexBuffer('normal').getBuffer(), resident)
 })

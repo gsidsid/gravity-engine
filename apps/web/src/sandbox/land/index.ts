@@ -19,7 +19,7 @@ import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
-import { contactWindow } from './contact'
+import { contactFeed } from './contactGPU'
 import { contactInset } from './contactRim'
 import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
@@ -187,7 +187,7 @@ export function createLand(
   const reuse = axis && oldAxis && previous?.tiles.movable && oldAxis.extent === axis.extent &&
     oldAxis.values.every((u,i) => u === axis.values[i]) ? previous : undefined
   const ledger = reuse?.ledger ?? (ask ? footings(scene, data.port, axis) : undefined)
-  const moving = ledger ? contactWindow() : undefined
+  let feed: ReturnType<typeof contactFeed> | undefined
   /** Plants and stones, once the page has time for them. */
   let growth: Built<typeof stands> | undefined
   /** Stumps and logs in still water. */
@@ -498,6 +498,7 @@ export function createLand(
       if (fine && inset) rim(fine)
       return false
     }
+    if (next && !(feed ??= contactFeed(patch, geometry, dug)).ready()) return false
     lay((laid = next))
     return true
   }
@@ -513,18 +514,11 @@ export function createLand(
     return start
   }
   function upload(high: ReturnType<typeof refine>, changed: boolean) {
-    const shared = changed && patch.getIndices() === high.indices
-    // The dry-ridge stitch borrows border vertices and edits all their
-    // attributes. A constant-field proof covers only an unmodified grid.
-    if (faces?.active) moving?.invalidate(high)
     if (local && recipe) {
       const preparing = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
-      chooseContact(recipe.permits(high, preparing) ? local : complete)
+      chooseContact(recipe.permits(geometry, preparing, high) ? local : complete)
     }
-    bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
-    // The shared CPU array already contains the updated faces for context
-    // restoration. Do not clone or replace it when refreshing the GPU.
-    if (shared) patch.updateIndices(high.indices, 0, true)
+    feed!.upload(high, changed, faces?.splits)
   }
   function rim(high: ReturnType<typeof refine>, moved = false, start = clipped(high)) {
     if (!moved && start === inset) return
@@ -557,7 +551,7 @@ export function createLand(
       aperture.setAll(0)
       return
     }
-    const high = (fine = refine(data, geometry, input, tiles?.contactSampler(), fine ?? spare, moving))
+    const high = (fine = refine(data, input, tiles?.contactSampler(), fine ?? spare, !!ledger))
     spare = undefined
     // The dry-shelf guard needs freshly bound mesh bounds. Only the
     // live coast path can choose the narrower aperture before binding.
@@ -840,6 +834,7 @@ export function createLand(
     dispose() {
       if (terrain?.owner === root) terrain.tiles.dispose()
       boulders?.dispose()
+      feed?.dispose()
       root.dispose()
       for (const material of materials) material.dispose()
       exp.dispose()

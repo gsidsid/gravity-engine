@@ -54,7 +54,7 @@ test('rejects malformed coordinates and incomplete grids', () => {
   const data = terrain([-2, 0, 2])
   assert.throws(
     () =>
-      refine(data, grid(data), {
+      refine(data, {
         east: data.axis,
         south: data.axis,
         vertices: new Float32Array(4),
@@ -81,7 +81,7 @@ test('dense surface keeps contact heights and blends only near the shared perime
     )
   })
   const input = terrain(axis, () => 11.25)
-  const patch = refine(base, grid(base), {
+  const patch = refine(base, {
     east: axis,
     south: axis,
     vertices: input.vertices,

@@ -1,3 +1,4 @@
+import { contactDevice } from './contact-device.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -31,13 +32,14 @@ const hooks = registerHooks({
 const { createLand } = await import('../src/sandbox/land/index.ts')
 const { createOcean } = await import('../src/sandbox/ocean/index.ts').finally(() => hooks.deregister())
 
-test('the coast follows the displayed contact width through a late survey, loss of support and rebind', t => {
+test('the coast follows the displayed contact width through a late survey, loss of support and rebind', async t => {
   initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
   const site = { theme: 'meadow', seed: 2026, port: false, place: [-800000, 1880000], globe: true }
   goTo(site)
   const key = JSON.stringify(site), data = groundOf(site, unpack(landscape(key, false, 0, 0)), [0, 0])
   const a = unpack(landscape(key, true, -3568, -500)), b = unpack(landscape(key, true, -3744, -528))
   const engine = new NullEngine(), scene = new Scene(engine)
+  await contactDevice(t,engine)
   scene.metadata = { light: { frame: { weather: { rain: 0 } } } }
   engine.updateTextureData = () => {}
   engine.createRawTexture2DArray = (pixels, w, h, layers, ...args) => engine.createRawTexture(pixels, w, h, ...args)

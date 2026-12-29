@@ -3,7 +3,9 @@ import test from 'node:test'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
 import { Scene } from '@babylonjs/core/scene.js'
-import { bed, bindSurface } from '../src/sandbox/berths/foundations.ts'
+import { contactDevice } from './contact-device.mjs'
+import { contactFeed } from '../src/sandbox/land/contactGPU.ts'
+import { bed, contactCut } from '../src/sandbox/berths/foundations.ts'
 import { refine, spareDetail } from '../src/sandbox/land/detail.ts'
 import { grid } from '../src/sandbox/land/field.ts'
 import { soilBytes } from '../src/sandbox/simulation/survey.ts'
@@ -21,27 +23,35 @@ function samples(n, x, step = 1) {
   return { east, south, vertices, biomes, soils }
 }
 
-function setup(t) {
+async function setup(t, cuts) {
+
   const engine = new NullEngine()
   const scene = new Scene(engine)
   t.after(() => { scene.dispose(); engine.dispose() })
+  const recorder = await contactDevice(t,engine)
   const mesh = new Mesh('Contact surface', scene)
   const data = { ...samples(3, 0, 256), theme: 'meadow', seed: 2026 }
   data.axis = data.east
   const base = grid(data)
-  return { mesh, scene, build: (offset, prior, n = 33) => refine(data, base, samples(n, offset), undefined, prior) }
+  const feed = contactFeed(mesh, base, cuts)
+  t.after(() => feed.dispose())
+  return {
+    mesh, scene, recorder, feed,
+    build: (offset, prior, n = 33) => refine(data, samples(n, offset), undefined, prior),
+    draw(patch) { feed.upload(patch, false); recorder.submit() },
+  }
 }
 
-test('a released contact window keeps one grid without retaining its survey or a pit', t => {
-  const { mesh, build } = setup(t)
-  const cuts = [bed(0, 0, 4, 3)]
+test('a released contact window keeps one grid without retaining its survey or a pit', async t => {
+  const { mesh, build, draw } = await setup(t,[bed(0,0,4,3)])
   const a = build(-90)
-  bindSurface(mesh, a, cuts, true)
+  draw(a)
   const vertexBuffer = mesh.getVertexBuffer('position')
   const indexBuffer = mesh.geometry.getIndexBuffer()
   const spare = spareDetail(a, mesh.getIndices())
   mesh.setEnabled(false)
   assert.ok(spare)
+  assert.equal('detail' in spare, false)
   assert.equal('east' in spare, false)
   assert.equal('south' in spare, false)
   assert.equal('nested' in spare, false)
@@ -49,12 +59,12 @@ test('a released contact window keeps one grid without retaining its survey or a
   const b = build(90, spare)
   assert.deepEqual(b, build(90))
   for (const key of Object.keys(spare)) assert.equal(a[key], b[key], key)
-  bindSurface(mesh, b, cuts, true)
+  draw(b)
   mesh.setEnabled(true)
   assert.equal(mesh.getVertexBuffer('position'), vertexBuffer)
   assert.equal(mesh.geometry.getIndexBuffer(), indexBuffer)
   const c = build(0, spareDetail(b, mesh.getIndices()))
-  bindSurface(mesh, c, cuts, true)
+  draw(c)
   assert.equal(spareDetail(c, mesh.getIndices()), undefined)
   assert.notEqual(mesh.geometry.getIndexBuffer(), indexBuffer)
   const small = build(15, spare, 17)
@@ -62,94 +72,72 @@ test('a released contact window keeps one grid without retaining its survey or a
   assert.deepEqual(small, build(15, undefined, 17))
 })
 
-test('zero material skips follow actual uploads through loss, transitions and negative zero', t => {
-  const { mesh, scene, build } = setup(t)
-  const control = new Mesh('Reference', scene)
-  let latest = build(-95)
-  bindSurface(mesh, latest, undefined, true)
-  const uploads = {}
-  const resident = {}
-  for (const kind of mesh.getVerticesDataKinds()) {
-    const buffer = mesh.getVertexBuffer(kind)
-    const update = buffer.update.bind(buffer)
-    resident[kind] = mesh.getVerticesData(kind).slice()
-    buffer.update = data => {
-      uploads[kind] = (uploads[kind] ?? 0) + 1
-      if (kind === 'uv') {
-        // Capture the actual upload rather than the mutable survey arrays.
-        // All three streams must be addressable within this same stride.
-        for (const [field, width, offset] of [['uv', 2, 0], ['normal', 3, 2], ['climate', 4, 5]]) {
-          const part = mesh.getVertexBuffer(field)
-          assert.equal(part.getBuffer(), buffer.getBuffer())
-          assert.equal(part.byteStride, 36)
-          assert.equal(part.byteOffset, offset * 4)
-          assert.equal(part.getSize(), width)
-          const values = new Float32Array(mesh.getTotalVertices() * width)
-          for (let i = 0; i < values.length; i++) values[i] = data[Math.floor(i / width) * 9 + offset + i % width]
-          resident[field] = values
-        }
-      } else resident[kind] = data.slice()
-      update(data)
-    }
+test('one resident output follows packet replacements including tiny and signed zero weights', async t => {
+  const { mesh, build, draw, recorder } = await setup(t)
+  let patch = build(-95)
+  draw(patch)
+  const initial = recorder.calls.at(-1).buffers
+  const attrs = ['normal','uv','climate','pasture','arid','earth','state','burnt']
+  for (let i = 0; i < attrs.length; i++) {
+    const vertex = mesh.getVertexBuffer(attrs[i])
+    assert.equal(vertex.getBuffer().underlyingResource,initial[4])
+    assert.equal(vertex.byteStride,128)
+    assert.equal(vertex.byteOffset,16*i)
+    assert.equal(vertex.getSize(),i === 0 ? 3 : i === 1 ? 2 : 4)
   }
-  let frame = 0
-  function show(weight = 0) {
-    const offset = frame++ * 11 - 60
-    latest = build(offset, latest)
-    latest.mineral[latest.mineral.length - 1] = weight
-    latest.grass[3] = weight
-    latest.burnt[1234] = weight
-    // The shader can take raw, unfeathered heights at the patch boundary.
-    latest.position[1] = 94 + offset
-    latest.position[latest.position.length - 2] = -870 - offset
-    latest.position[4] = 410 - offset
-    bindSurface(mesh, latest, undefined, true)
-    bindSurface(control, latest)
-    for (const kind of mesh.getVerticesDataKinds())
-      assert.deepEqual(resident[kind], control.getVerticesData(kind), kind)
-    for (const corner of ['minimum', 'maximum']) {
-      const expected = control.getBoundingInfo().boundingBox[corner].asArray()
-      assert.deepEqual(mesh.getBoundingInfo().boundingBox[corner].asArray(), expected)
-      assert.deepEqual(mesh.geometry.extend[corner].asArray(), expected)
-    }
+  for (const value of [0, 2**-149, -0, .375, 1, 0]) {
+    patch = build(-40,patch)
+    const { biomes } = patch.detail
+    biomes[biomes.length-1] = value
+    patch.position[1] = -870
+    patch.position[4] = 410
+    draw(patch)
+    const { buffers } = recorder.calls.at(-1)
+    assert.equal(buffers[4],initial[4])
+    const words = new Float32Array(buffers[1].bytes.buffer)
+    assert.equal(words[12*33*33-1],Math.fround(value))
+    const box = mesh.getBoundingInfo().boundingBox
+    assert.equal(box.minimum.y,-870)
+    assert.equal(box.maximum.y,410)
   }
-  show()
-  show()
-  for (const kind of ['arid', 'pasture', 'burnt']) assert.ok((uploads[kind] ?? 0) <= 1)
-  for (const value of [2 ** -149, -0, 1, 0]) {
-    const before = uploads.burnt ?? 0
-    show(value)
-    for (const kind of ['arid', 'pasture', 'burnt']) assert.equal(uploads[kind], before + 1)
-  }
-  const before = uploads.burnt
+  assert.equal(recorder.writes.filter(w => w.buffer === initial[0]).length,6)
   mesh.geometry._rebuild()
-  show()
-  assert.equal(uploads.burnt, before)
-  show(0.375)
-  assert.equal(uploads.burnt, before + 1)
-  assert.equal(uploads.position, frame)
-  assert.equal(uploads.uv, frame)
-  assert.equal(uploads.normal, undefined)
-  assert.equal(uploads.climate, undefined)
+  draw(patch)
+  assert.equal(mesh.getVertexBuffer('normal').getBuffer().underlyingResource,recorder.calls.at(-1).buffers[4])
 })
 
-test('reversing after an expired packet and braking at a cut match a fresh grid', t => {
-  const { mesh, scene, build } = setup(t)
-  const reference = new Mesh('Fresh contact', scene)
+test('two contact updates before submit never reuse a queue write destination', async t => {
+  const { mesh, build, feed, recorder } = await setup(t)
+  const a = build(-71)
+  feed.upload(a,false)
+  const previous = recorder.calls.at(-1).buffers
+  const before = mesh.getVertexBuffer('position')
+  const b = build(73,a)
+  feed.upload(b,false)
+  const current = recorder.calls.at(-1).buffers
+  assert.equal(previous[0],current[0])
+  for (let i = 1; i <= 4; i++) assert.notEqual(previous[i],current[i])
+  assert.notEqual(mesh.getVertexBuffer('position'),before)
+  assert.equal(new Float32Array(previous[1].bytes.buffer)[0],-71)
+  assert.equal(new Float32Array(current[1].bytes.buffer)[0],73)
+})
+
+test('reversing after an expired packet and braking at a cut match a fresh grid', async t => {
   const cuts = [bed(-36, 0, 7, 11)]
+  const { mesh, build, draw } = await setup(t,cuts)
   let current
   for (const x of [114, 185, 42, -70, -132, -61, -50, -44, -40, -38, -39, -70, -102, 85]) {
     const released = current && Math.abs(x - current.east[16]) >= 120
     if (released) mesh.setEnabled(false)
-    if (x === -70) mesh.geometry._rebuild()
     const storage = released ? spareDetail(current, mesh.getIndices()) : current
     current = build(x, storage)
-    bindSurface(mesh, current, cuts, true)
+    draw(current)
     mesh.setEnabled(true)
-    bindSurface(reference, build(x), cuts)
-    assert.deepEqual(mesh.getIndices(), reference.getIndices())
-    for (const kind of mesh.getVerticesDataKinds())
-      assert.deepEqual(mesh.getVerticesData(kind), reference.getVerticesData(kind), kind)
-    assert.equal(mesh.getBoundingInfo().boundingSphere.radius, reference.getBoundingInfo().boundingSphere.radius)
+    const fresh = build(x)
+    const clipped = contactCut(fresh.position, fresh.indices, cuts)
+    assert.deepEqual(mesh.getIndices(), clipped?.indices ?? fresh.indices)
+    assert.deepEqual(mesh.getVerticesData('position'), clipped?.columns.position ?? fresh.position)
+    assert.equal(mesh.getBoundingInfo().boundingBox.minimum.x,x-16)
+    assert.equal(mesh.getBoundingInfo().boundingBox.maximum.x,x+16)
   }
 })
