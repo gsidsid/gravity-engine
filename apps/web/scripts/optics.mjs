@@ -77,7 +77,7 @@ function observeFlight(mode){
     const device=await request.apply(this,args)
     const {vendor,architecture,description,isFallbackAdapter}=device.adapterInfo
     observation.devices.push({vendor,architecture,description,software:isFallbackAdapter,
-      features:[...device.features],browserCPUs:navigator.hardwareConcurrency})
+      features:[...device.features].sort(),browserCPUs:navigator.hardwareConcurrency})
     device.addEventListener('uncapturederror',event=>console.error('GPUValidationError',event.error.message))
     if(mode==='restore'&&observation.devices.length===1){
       // Native destroy() is the only portable, isolated way to lose a test

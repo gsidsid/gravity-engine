@@ -103,7 +103,7 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zo
     watched.add(device)
     const info=device.adapterInfo??{}
     telemetry.adapter={vendor:info.vendor,architecture:info.architecture,device:info.device,
-      description:info.description,software:info.isFallbackAdapter,features:[...device.features],
+      description:info.description,software:info.isFallbackAdapter,features:[...device.features].sort(),
       logicalCPUs:navigator.hardwareConcurrency}
     void device.lost.then(e=>{
       if(telemetry.done||e.reason==='destroyed')return

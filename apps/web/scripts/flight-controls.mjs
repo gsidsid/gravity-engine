@@ -29,9 +29,11 @@ export function observeGPU() {
   GPUAdapter.prototype.requestDevice = async function (...args) {
     const device = await request.apply(this, args)
     const info = this.info ?? device.adapterInfo ?? {}
+    // GPUSupportedFeatures is a set. Iteration order can differ across
+    // identical requests in the same browser and would invalidate pairs.
     state.devices.push({
       vendor: info.vendor, architecture: info.architecture, description: info.description,
-      device: info.device, fallback: info.isFallbackAdapter, features: [...device.features],
+      device: info.device, fallback: info.isFallbackAdapter, features: [...device.features].sort(),
     })
     device.addEventListener('uncapturederror', e => {
       if (state.errors.length < 20) state.errors.push(e.error.message)

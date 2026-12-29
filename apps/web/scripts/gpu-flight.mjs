@@ -76,7 +76,7 @@ try {
       const info = device.adapterInfo
       stats.devices.push({
         vendor: info.vendor, architecture: info.architecture, software: info.isFallbackAdapter,
-        features: [...device.features], samplers: device.limits.maxSamplersPerShaderStage,
+        features: [...device.features].sort(), samplers: device.limits.maxSamplersPerShaderStage,
         textures: device.limits.maxSampledTexturesPerShaderStage,
       })
       device.addEventListener('uncapturederror', e => {
