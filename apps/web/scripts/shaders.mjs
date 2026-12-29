@@ -10,7 +10,7 @@ const checks = await withGPU(async () => {
   const passes = await import(L + 'passes.ts')
   const { bend } = await import('/src/sandbox/land/curve.ts')
   const lawn = await import('/src/sandbox/genesis/lawn.ts')
-  const low = []
+  const low = [], sharedPlants = new Set()
   {
     const growth = await import(L + 'growth.ts')
     const [cards, plants, trees, floor] = await Promise.all(['foliage', 'botany', 'tree', 'bracken'].map((n) => import(`/src/sandbox/land/${n}.ts`)))
@@ -36,8 +36,14 @@ const checks = await withGPU(async () => {
       ['meadow plants', meadow.stocked(spray.barkless(wood)), 'meadowLayer'],
       ['crowns', far.crowns(growth.cards({ vertexSource: cards.vertexSource, fragmentSource: cards.fragmentSource })), 'stemLean('],
     ]
+    const { species } = await import('/src/sandbox/genesis/kinds.ts')
+    if (species.data.byteLength > device.limits.maxUniformBufferBindingSize) throw Error('Oversized plant table')
     for (const [name, made, entry] of forest) {
       if (!made.vertexSource.includes(entry) || !made.fragmentSource.includes('snowPlant(ladenAt')) throw Error('Missing growth in ' + name)
+      if (made.vertexSource.split(species.declaration).length !== 2 || /const\s+\w+\s+kind\w+\s*\[/.test(made.vertexSource)) {
+        throw Error('Expected one shared plant table in ' + name)
+      }
+      sharedPlants.add(name)
       low.push([name, made])
     }
   }
@@ -67,6 +73,7 @@ const checks = await withGPU(async () => {
   async function link(name, effect) {
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
+    if (sharedPlants.has(name) && !shaderProcessingContext.availableBuffers.PlantKinds) throw Error('Missing PlantKinds binding')
     for (const stage of [stages.vertexStage, stages.fragmentStage]) {
       const info = await stage.module.getCompilationInfo()
       const errors = info.messages.filter(m => m.type === 'error')
@@ -102,6 +109,7 @@ const checks = await withGPU(async () => {
     try {
       wrapper = new EffectWrapper({
         name, engine, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
+        uniformBuffers: sharedPlants.has(name) ? ['PlantKinds'] : [],
         defines: [bend(), ...flags.map(flag => '#define ' + flag)],
       })
       Object.assign(result, await link(name, wrapper.effect))

@@ -74,10 +74,10 @@ export function attach({ canvas, engine, scene }) {
   }
 
   async function fragment({ source, width = 1, height = 1, uniforms = [], samplers = [], outputs = ['rgba8unorm'],
-    name = 'GPU fixture', defines, vertexShader, attributeNames = ['position'] }) {
+    name = 'GPU fixture', defines, vertexShader, attributeNames = ['position'], uniformBuffers = [] }) {
     const wrapper = new EffectWrapper({
       engine, name, fragmentShader: source, useShaderStore: false, vertexShader,
-      attributeNames, uniformNames: [...uniforms], samplerNames: [...samplers],
+      attributeNames, uniformNames: [...uniforms], samplerNames: [...samplers], uniformBuffers: [...uniformBuffers],
       defines: typeof defines === 'string' ? defines.split('\n') : defines,
     })
     await wrapper.effect.whenCompiledAsync()
