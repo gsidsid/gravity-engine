@@ -102,8 +102,9 @@ export const finishStock = String.raw`
       int coat=stock;
       float coating=stockRough,span=pixel,brightness=1.,depression=1.,surface=rough;
       vec2 at=p,slope=vec2(0.);
+      vec3 pavementTint=vec3(1.);
       ${streetWear}
-      albedo*=brightness;
+      albedo*=brightness*pavementTint;
       rough=surface;
       ao*=depression;
       bump+=vec3(slope.x,0.,slope.y);

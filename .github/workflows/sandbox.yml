@@ -1,4 +1,4 @@
-name: Capital kerbpadbed study
+name: Capital kerbmacadam study
 on:
   workflow_dispatch:
 permissions:
@@ -55,22 +55,16 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Pad
+      - name: Asphalt
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PLATES=1 THEMES=$name node tools/capital/dispatch/capstan.mjs 2>&1 |tee capstan.txt
-      - name: Fit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 |tee fits.txt
+          PLATES=1 THEMES=$name node tools/capital/dispatch/macadam.mjs 2>&1 |tee macadam.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbpadbed-${{ matrix.mission }}
+          name: kerbmacadam-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.json
