@@ -1,4 +1,4 @@
-import { bonnet } from './bonnet'
+import { frontLid } from './ordoPress'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { type V, Z, X, Y } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
@@ -6,7 +6,7 @@ import { type Frame, monocoque, rib } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
 import { black, edge, mirror, obsidian, panel } from './die'
-import { landau, prow, estateHardware } from './pressworkEstate'
+import { landau, estateHardware } from './pressworkEstate'
 import { longroofEnd } from './longroofGate'
 import { press, roll } from './pressingDie'
 
@@ -34,8 +34,8 @@ export const estateFrame:Frame={
     [1.49,.266,.851,.946,.853,.837,.947,0],
     [1.779,.266,.851,.944,.836,.839,.922,0],
     [1.92,.266,.851,.939,.818,.831,.901,0],
-    [2.064,.276,.858,.927,.797,.811,.88,.008],
-    [2.178,.294,.835,.885,.761,.739,.832,0],
+    [2.064,.276,.872,.937,.797,.824,.867,.002],
+    [2.178,.294,.88,.937,.759,.816,.832,0],
   ],
 }
 // Both door stiles are upright. The two end panes take the rake into
@@ -48,12 +48,7 @@ const nickel=metal.turned(0xb2a589),satin=metal.satin(0x8f8475)
 
 function lids(b:Car) {
   const {t,mid,fine}=b
-  bonnet(b,[
-    [1.264,.643,.046,.021,0,.92],[1.537,.716,.065,.042,0,.951],
-    [1.921,.71,.061,.041,0,.923],[2.141,.638,.047,.033,0,.862],
-    [2.267,.57,.033,.019,0,.842],[2.326,.52,.026,.017,0,.824],
-  ])
-  prow(b)
+  frontLid(b,estateFrame)
   // A short rain lip level with the upper end of the luggage roof. The return
   // clears the stop repeater and the cantilever lands on two steel
   // straps immediately above the bonded rear-screen header.
@@ -271,7 +266,9 @@ function extractor(b:Car,s:number){
 }
 
 export function estate(b:Car) {
-  monocoque(b,estateFrame)
+  // Leave the foredeck open for the full-width bonnet. Its outer row
+  // shares every station of the wheelhouse, including the coarse draw.
+  monocoque(b,{...estateFrame,front:estateFrame.ribs.at(-1)![0]})
   glasshouse(b,estateFrame,estatePosts,-1,undefined,(car,s)=>landau(car,s,estatePosts))
   salon(b)
   lids(b)

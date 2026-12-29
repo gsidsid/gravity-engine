@@ -1,7 +1,7 @@
 import { type Car, sides, steel, seal, iron } from '../../../urban/fleet/schedule'
 import { type V, X, Y, Z } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { black, edge, panel, sheet } from './die'
+import { black, edge, sheet } from './die'
 import { press, roll } from './pressingDie'
 import { estateSocket } from './pressingEstate'
 import type { Post } from './glasshouse'
@@ -106,9 +106,9 @@ function rails(b:Car,s:number){
       t.beam(nickel,foot(x+.05,y-.071,z-.071),foot(x+.05,y-.071,z+.07),.004,.005)
     }
     if(i===6){
-      // Rolled load stop, 67 mm above the rail centre at its crest.
+      // Rolled load stop, 73 mm above the rail centre at its crest.
       // Folded ends capture the return without closing the T slot.
-      const trap=[[-.077,.013,-.009],[-.039,.046,.008],[.017,.05,.017],[.061,.023,-.003]]
+      const trap=[[-.077,.013,-.009],[-.039,.049,.011],[.017,.053,.02],[.061,.023,-.003]]
       roll(b,dry?warm:iron,trap.map(([u,h,k])=>[z+u,.042,h,.009,s*x,y+k]))
       if(mid){
         t.pipe(seal,foot(x+.033,y+.027,z),foot(x+.049,y+.027,z),.018,12)
@@ -159,26 +159,6 @@ function rails(b:Car,s:number){
         t.beam(nickel,end(k-1),end(k),.012,k===2?.019:.015)
       }
     }
-  }
-}
-
-export function prow(b:Car){
-  const {mid,t,fine}=b
-  for(const s of sides){
-    const p=(x:number,y:number,z:number):V=>[x*s,y,z]
-    roll(b,b.ink,[
-      [1.291,.043,.021,.011,s*.756,.923],[1.473,.093,.05,.031,s*.748,.927],
-      [1.768,.103,.054,.034,s*.741,.927],[2.004,.115,.05,.024,s*.716,.892],
-      [2.191,.132,.041,.022,s*.681,.841],[2.314,.074,.026,.015,s*.679,.793],
-    ])
-    if(!mid)continue
-    const at=(x:number,h:number,z:number)=>p(x,h+.968-.108*(z-1.551),z)
-    t.beam(black,p(.047,.964,1.383),p(.542,.978,1.422),.042,.087,.007)
-    t.beam(iron,at(.685,0,1.528),at(.704,.008,1.818),.023,.046,.005)
-    if(!fine)continue
-    for(const x of [.117,.181,.245,.309,.373,.437])
-      t.beam(panel,p(x,.988,1.386),p(x+.017,.987,1.438),.013,.019)
-    t.pipe(seal,p(.481,.984,1.394),p(.485,1.004,1.403),.009,10)
   }
 }
 
