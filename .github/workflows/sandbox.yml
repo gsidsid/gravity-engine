@@ -1,4 +1,4 @@
-name: Capital kerbporcelain study
+name: Capital kerbturnsignal study
 on:
   workflow_dispatch:
 permissions:
@@ -38,44 +38,33 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: salesFit
+      - name: fleetcheck
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 | tee salesFit.txt
-      - name: contactRib
+          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 3 2>&1 | tee fleetcheck.txt
+      - name: roadpress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: rainShadow
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 3 2>&1 | tee roadpress.txt
+      - name: kadoShift
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee rainShadow.txt
-      - name: Clearcoat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee spectrum.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/kadoShift.mjs 2>&1 | tee kadoShift.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbporcelain-${{ matrix.mission }}
+          name: kerbturnsignal-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
