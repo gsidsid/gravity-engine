@@ -4,7 +4,7 @@ import { castText } from '../../letterpress/cast'
 import { roll } from './pressingDie'
 import { stackPost, cheekRail } from './pressingCoach'
 import { airBlade, exchange, frontLip, vaneCount } from './pressingIntake'
-import { black,cheek,edge,hem,lens,obsidian,orange,panel,white } from './die'
+import { black,cheek,edge,lens,obsidian,orange,panel,white } from './die'
 
 // Fixed traction bay stacks run behind the sliding leaves, at the rear
 // corners. The outer ends of the leaves park inboard of the corner intake.
@@ -35,10 +35,6 @@ export function stack(b:Car,s:number){
   t.box(black,pt(1.062,2.177,-1.844),[.037,.097,.593],.009)
   if(fine)castText(t,theme,'ELECTRIC',.467,.057,b.livery,[s,0,0],
     (u,v,d)=>pt(1.084+d,2.177+v,-1.844-s*u),.007,black,true)
-  // Impact rub rail with capped ends and a separate exposed wear strip.
-  hem(b,iron,[pt(1.022,1.001,-1.006),pt(1.049,1.069,-1.379),
-    pt(1.064,1.088,-2.166),pt(.98,1.066,-2.484)],.064,.061)
-  if(fine) t.beam(edge,pt(1.078,1.067,-1.382),pt(1.095,1.087,-2.151),.012,.014)
 }
 
 // A docking camera and dual cassette rail directly above each threshold.
@@ -48,20 +44,17 @@ export function shuttleSill(b:Car,s:number){
   const { t,mid,fine }=b
   const pt=(x:number,y:number,z:number):V=>[s*x,y,z]
   for(const q of sides){
-    const a=q>0?1.592:-1.523
+    const a=q>0?1.592:Math.max(-1.523,frontLip(b)+.067)
+    cheekRail(b,s,q,frontLip(b))
     if(!mid){
       t.loft(b.ink,[
-        [.863,.046,.142,.021,s*1.018,a],
-        [1.026,.058,.129,.023,s*1.038,a+.059*q],
-        [1.359,.058,.083,.021,s*.997,a+.036*q],
+        [.863,.046,.142,.021,s*1.006,a],
+        [1.359,.058,.083,.021,s*(q>0?.997:.959),a+.031*q],
         [2.037,.063,.065,.022,s*.944,a-.021*q],
         [2.311,.106,.083,.029,s*.922,a-.051*q],
       ],[0,0,0],[Y,X,Z])
-      cheek(b,s,1.061,b.ink,[[q*.897,.878],[q*.938,1.153],[q*1.058,1.273],
-        [q*1.38,1.282],[q*1.616,1.193],[q*1.651,.997],[q*1.416,.868]],.126,.018)
       continue
     }
-    cheekRail(b,s,q,frontLip(b))
     // Cant-rail gasket and dark clerestory, preserving a large field of
     // view on both leaves and the driver's view past the A pillar.
     t.beam(seal,pt(1.002,1.992,q*.013),pt(1.008,1.991,q*.792),.058,.055,.008)

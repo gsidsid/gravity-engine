@@ -10,28 +10,27 @@ import { black, panel, edge } from './die'
 import { hireSide } from './fareDoors'
 import { apron } from './fareShell'
 
-// ROTHE Riva. The waistline rises behind the rear doors, leaving a
-// full-length saloon light and separate luggage deck. The long front
-// shoulders protect the two low wheel extractors. Survey stations for
-// the sideglass, both screens, steering clearance and bulkhead remain.
+// ROTHE Riva. A short luggage deck behind an upright passenger cell.
+// The driver and both passenger doors share a level rail. The rise into
+// the boot is entirely aft of the rear door at the separate quarter.
 export const chariotFrame:Frame={
   rear:-1.992,front:1.213,arch:.376,welt:.031,
   ribs:[
-    [-2.176,.272,.828,.887,.821,.752,.906,0],
-    [-2.086,.254,.843,.919,.841,.779,.923,.002],
-    [-1.992,.226,.847,.931,.862,.795,.935,.003],
-    [-1.917,.212,.848,.94,.871,.811,.939,0],
-    [-1.719,.211,.847,.949,.881,.813,.935,0],
-    [-1.51,.211,.847,.949,.874,.812,.918,0],
-    [-1.312,.212,.848,.944,.848,.809,.906,0],
-    [-1.103,.212,.848,.928,.813,.804,.884,0],
-    [-.975,.212,.871,.908,.796,.803,.865,.012],
-    [-.715,.202,.887,.903,.78,.802,.854,.019],
-    [-.169,.192,.887,.904,.776,.801,.838,.021],
-    [.469,.197,.887,.905,.776,.805,.839,.019],
-    [.862,.206,.879,.908,.778,.806,.838,.018],
-    [1.083,.205,.848,.919,.783,.808,.837,0],
-    [1.213,.204,.848,.929,.789,.807,.838,0],
+    [-2.176,.272,.828,.887,.814,.752,.883,0],
+    [-2.086,.254,.843,.919,.834,.779,.893,.002],
+    [-1.992,.226,.847,.931,.837,.795,.899,.003],
+    [-1.917,.212,.848,.94,.836,.811,.897,0],
+    [-1.719,.211,.847,.949,.824,.813,.884,0],
+    [-1.51,.211,.847,.949,.809,.812,.868,0],
+    [-1.312,.212,.848,.944,.793,.809,.853,0],
+    [-1.103,.212,.848,.928,.791,.804,.853,0],
+    [-.975,.212,.871,.908,.786,.803,.853,.012],
+    [-.715,.202,.887,.903,.784,.802,.853,.019],
+    [-.169,.192,.887,.904,.784,.801,.853,.021],
+    [.469,.197,.887,.905,.784,.805,.853,.019],
+    [.862,.206,.879,.908,.785,.806,.853,.018],
+    [1.083,.205,.848,.919,.787,.808,.853,0],
+    [1.213,.204,.848,.929,.789,.807,.853,0],
     [1.49,.21,.848,.935,.802,.79,.839,0],
     [1.711,.215,.848,.934,.794,.783,.833,0],
     [1.897,.221,.848,.922,.762,.756,.801,0],
@@ -39,9 +38,9 @@ export const chariotFrame:Frame={
     [2.167,.251,.831,.861,.709,.689,.761,0],
   ],
 }
-const posts:Post[]=[
-  [-1.992,-1.112,.617,1.269],[-1.312,-.814,.662,1.328],
-  [-.169,-.137,.686,1.346],[1.213,.464,.624,1.288],
+export const rivaPosts:Post[]=[
+  [-1.992,-1.373,.646,1.337],[-1.312,-1.054,.676,1.35],
+  [-.169,-.169,.682,1.35],[1.213,.502,.656,1.35],
 ]
 
 // A five-piece closure with paired extractors in the flanges. Narrow
@@ -99,7 +98,7 @@ function lid(b:Car){
 
 export function chariot(b:Car) {
   monocoque(b,chariotFrame)
-  glasshouse(b,chariotFrame,posts,-1,undefined,(car,s)=>cantRail(car,s,posts))
+  glasshouse(b,chariotFrame,rivaPosts,-1,undefined,(car,s)=>cantRail(car,s,rivaPosts))
   salon(b)
   for(const s of sides){
     hireSide(b,s,chariotFrame)
