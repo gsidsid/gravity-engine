@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {replayIndex} from './renderer-report.mjs'
+import {machine,readCanvas,rendererDevice,watchRenderer} from './renderer-webgpu.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
@@ -75,7 +76,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:['--enable-gpu']})
 const W=256,H=144
 
-function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid}){
+function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
   const frames=[],stills=[],faults=[]
   let inspect,holding=false,waited=0
   if(track){
@@ -255,8 +256,13 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
       if(!warm||quiet>=warm){started=true;clock=performance.now()}
     }
     const now=performance.now()
-    const plate=()=>{engine.flushFramebuffer();return canvas.toDataURL('image/png')}
-    if(!holding&&!inspect&&plates.includes(at))telemetry.plates.push({at,frame:frames.length,png:plate()})
+    let portraitPromise
+    const plate=shot=>{
+      portraitPromise??=portrait(engine)
+      encodes.push(portraitPromise.then(({png})=>{shot.png='data:image/png;base64,'+png},e=>String(e)))
+      return shot
+    }
+    if(!holding&&!inspect&&plates.includes(at))telemetry.plates.push(plate({at,frame:frames.length}))
     if(!terrain)throw Error('Use a renderer fixture with pre-render terrain capture')
     const {probes,anchors,ground,survey}=terrain
     // The new survey commits after drawing. The canvas still contains
@@ -268,7 +274,7 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
       if(inspect||switching&&pairs.length<4){
         const side=inspect?'after':'before'
         const pair=inspect??{at,id:pairs.length+1}
-        pair[side]={frame:frames.length,survey,png:plate()}
+        pair[side]=plate({frame:frames.length,survey})
         r.handoff=side
         if(inspect){pairs.push(pair);inspect=undefined}
         else inspect=pair
@@ -438,17 +444,17 @@ async function flight(site,n){
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
   const errors=[]
-  page.on('pageerror',e=>{
+  await watchRenderer(page,e=>{
     if(errors.length<12)errors.push(String(e).slice(0,500))
     if(errors.length===1)console.error('Flight error',String(e))
     // Fail fast when an exception prevents the final callback.
     page.evaluate(()=>{if(window.__telemetry)window.__telemetry.done=true}).catch(()=>{})
   })
-  page.on('console',m=>{if(errors.length<12&&(m.type()==='error'||/GPUValidationError|device lost|shader module is invalid/i.test(m.text())))errors.push(m.text().slice(0,500))})
   try{
     const port=!!portOf(site.split('&')[0])
     const args=JSON.stringify({cameraMode,handoffs,track,path,plates,warm,W,H,speed,margin,obstacles,port,film:pixels&&!o.noFilm,realtime,pixels,depth,buffered})
     const hooks=(depth?',edgeCheck:'+contactEdge.toString()+',compare:'+compareDepth.toString()+',grid:'+visibleGrids.toString():'')+
+      (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'})
@@ -456,6 +462,8 @@ async function flight(site,n){
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
+    report.host=machine(browser)
+    report.device=await rendererDevice(page,errors)
     if(report.graphicsLosses?.length)errors.push('Graphics context lost '+report.graphicsLosses.length+' time(s)')
     if(report.captureError)errors.push(report.captureError)
     if(pixels&&!report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms))
@@ -464,6 +472,7 @@ async function flight(site,n){
     for(const [i,jpeg] of sheets.entries())writeFileSync(join(out,'frames-'+i+'.jpg'),Buffer.from(jpeg.split(',')[1],'base64'))
     report.sheets={total:sheets.length,width:W,height:H,columns:8,rows:8}
     for(const plate of report.plates){
+      if(!plate.png){errors.push('Failed to read plate '+plate.at);continue}
       const name='waypoint-'+plate.at+'.png'
       writeFileSync(join(out,name),Buffer.from(plate.png.split(',')[1],'base64'))
       delete plate.png
@@ -473,6 +482,7 @@ async function flight(site,n){
       if(!report.handoffs?.length)errors.push('No survey replacements recorded')
       if(track&&track.length!==report.handoffs?.length)errors.push('Incomplete survey replay')
       for(const pair of report.handoffs??[]){
+        if(!pair.before?.png||!pair.after?.png){errors.push('Failed to read handoff '+pair.id);continue}
         for(const side of ['before','after']){
           const shot=pair[side]
           shot.name='change-'+pair.id+'-'+side+'.png'
@@ -508,7 +518,7 @@ async function flight(site,n){
     const stats=delivery(frames,{pixels,port,budget:1000/target,buffered,depth,realtime,errors})
     const gpu=frames.map(f=>f.gpuMs).filter(Number.isFinite).sort((a,b)=>a-b)
     if(gpu.length)Object.assign(report.gpu,{medianMs:gpu[Math.floor(gpu.length*.5)],p95Ms:gpu[Math.floor(gpu.length*.95)]})
-    const summary={key,delivery:stats,gpu:report.gpu,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
+    const summary={key,delivery:stats,gpu:report.gpu,host:report.host,adapter:report.adapter,obstacles:report.obstacles,...summarise(frames),total:frames.length,travel:frames.filter(f=>f.at>=0).length,
       depth:depth?depthSummary(frames,faults):undefined,
       events:faults.reduce((m,f)=>{for(const kind of f.reasons)m[kind]=(m[kind]||0)+1;return m},{}),
       worstDisplacement:Math.max(0,...frames.map(f=>f.rise??0)),errors}

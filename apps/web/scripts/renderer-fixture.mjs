@@ -20,8 +20,8 @@ assert(![root, resolve(root,'dist')].includes(outDir))
 const seen = new Set()
 const raw = String.raw
 const sceneHook = raw`
-  // Freeze after the rich frame has been submitted, before the WebGL back
-  // buffer can be invalidated. All values below are from this exact frame.
+  // Capture after all draws have been encoded, before WebGPU submits this
+  // canvas texture. The recorder may append a copy to this same encoder.
   if (globalThis.__afterFlightFrame && lumen) {
     const {frame, web, targets} = lumen
     const actual = camera.getProjectionMatrix()
@@ -41,6 +41,7 @@ const sceneHook = raw`
         ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov,
         output:[canvas.width,canvas.height], render:[targets?.w,targets?.h],
         jitter:[...lumen.jitter], count:lumen.count,
+        film:lumen.filmSubmissions, backend:canvas.dataset.graphics,
         sky:frame.sky?.isReady()??false, sunMapped:lumen.mapped,
         shadowTiles:lumen.sunTile, hasShadowPlane:!!lumen.sunPlane, webReady:web.ready,
         triangles:web.triangles, moving:web.moving, root:web.root,
@@ -153,7 +154,15 @@ const fixture = {
         if(values.native && code.includes('lumen?.setQuality('))
           code=code.replace(/lumen\?\.setQuality\([^\n]+/, "lumen?.setQuality('high')")
         break
+      case 'light/bloom.ts':
+        // Count repeats only inside the branch that dispatches them.
+        // A weather-dependent pass may disappear on a clear day.
+        code=code.replaceAll('1 + extra.times', '1 + (globalThis.__repeatFlightStage?.(extra.stage,extra.times) ?? extra.times)')
+        break
       case 'light/pipeline.ts':
+        code=code.replaceAll('1 + this.extra.times', '1 + (globalThis.__repeatFlightStage?.(this.extra.stage,this.extra.times) ?? this.extra.times)')
+        code=code.replace('if (stage !== this.drawn_.name || !this.drawn_.target) return',
+          '$&\n    globalThis.__repeatFlightStage?.(stage,times)')
         if (values.passes) code = markSections(code)
         if(values.native && code.includes('this.budget.update('))
           code=replace(code,'engine.getDeltaTime(), true, stable','engine.getDeltaTime(), false, stable')

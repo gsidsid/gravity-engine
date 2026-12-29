@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { withGPU } from './gpu-fixture.mjs'
+import { imageDifference, observeCanvas, pairedCosts, readCanvas } from '../scripts/renderer-webgpu.mjs'
+
+test('conditional or incompletely timed work is not a zero-cost stage', () => {
+  const trials = [
+    {pass:'control',intervals:[16,16],gpuMs:[10,10]},
+    {pass:'smooth',intervals:[24,24],activeFrames:2,gpuMs:[17,17]},
+    {pass:'soak',intervals:[18,18],activeFrames:0,gpuMs:[11,11]},
+    {pass:'pool',intervals:[18,18],activeFrames:1,gpuMs:[11,11]},
+    {pass:'grow',intervals:[18,18],activeFrames:2,gpuMs:[11,null]},
+    {pass:'control',intervals:[20,20],gpuMs:[12,12]},
+  ]
+  assert.deepEqual(pairedCosts(trials,3), {
+    control:[16,20],smooth:[2],soak:[null],pool:[null],grow:[0],
+  })
+  assert.deepEqual(pairedCosts(trials,3,'gpuMs'), {
+    control:[10,12],smooth:[2],soak:[null],pool:[null],grow:[null],
+  })
+  assert.deepEqual(pairedCosts(trials.slice(1),3).smooth,[null])
+})
+
+test('one disappearing object remains visible to comparison even when below the 99th percentile', () => {
+  const a=new Uint8Array(257*145*3),b=a.slice()
+  b.fill(180,b.length-3)
+  const difference=imageDifference(a,b,257,145)
+  assert(difference.meanAbsolute<.01)
+  assert.equal(difference.p99,0)
+  assert.equal(difference.peak,180)
+  assert.deepEqual(difference.worstTile,{x:256,y:144,width:1,height:1,meanAbsolute:180})
+  assert.throws(()=>imageDifference(a,b,258,145),/matched RGB/)
+})
+
+test('submission count omits held frames, unsubmitted work, repeated overlays and auxiliary canvases', () => {
+  class GPUTexture { createView(){return {}} }
+  class GPUCanvasContext {
+    constructor(id){this.canvas={id}}
+    getCurrentTexture(){return this.current??=new GPUTexture()}
+  }
+  class GPUCommandEncoder {
+    beginRenderPass(){return {}}
+    finish(){return {}}
+  }
+  class GPUQueue { submit(){} }
+  const window={},doc={querySelector:()=>({dataset:{renderSize:'768x432'}})}
+  Function('window','navigator','document','GPUTexture','GPUCanvasContext','GPUCommandEncoder','GPUQueue',
+    '('+observeCanvas.toString()+')()')(window,{gpu:{}},doc,GPUTexture,GPUCanvasContext,GPUCommandEncoder,GPUQueue)
+  const canvas=new GPUCanvasContext('space'),queue=new GPUQueue()
+  function encode(target,msaa=false){
+    const encoder=new GPUCommandEncoder()
+    const view=target.getCurrentTexture().createView()
+    encoder.beginRenderPass({colorAttachments:[msaa?{view:{},resolveTarget:view}:{view}]})
+    return encoder.finish()
+  }
+  encode(canvas)
+  queue.submit([encode(new GPUCanvasContext('aux'))])
+  queue.submit([])
+  assert.equal(window.__canvasFrames.length,0)
+  queue.submit([encode(canvas),encode(canvas)])
+  queue.submit([encode(canvas)])
+  assert.equal(window.__canvasFrames.length,1)
+  canvas.current=undefined
+  queue.submit([encode(canvas,true)])
+  assert.equal(window.__canvasFrames.length,2)
+  assert(window.__canvasFrames.every(x=>x.size==='768x432'&&Number.isFinite(x.t)))
+})
+
+if (process.argv.includes('--gpu'))
+  test('current swapchain readback retains RGB order, top-down rows and padding, with one submission', async () => {
+    const result=await withGPU(async ({watch,read})=>{
+      const {engine,device}=window.fixture
+      const canvas=engine.getRenderingCanvas()
+      canvas.id='space'
+      Function('('+watch+')()')()
+      const capture=Function('return ('+read+')')()
+      engine.beginFrame()
+      const texture=engine._context.getCurrentTexture()
+      const module=device.createShaderModule({code:`
+        @vertex fn vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+          return vec4f(vec2f(f32(i & 1u),f32(i >> 1u))*4.-1.,0.,1.);
+        }
+        @fragment fn pixel(@builtin(position) p: vec4f) -> @location(0) vec4f {
+          return select(vec4f(0.,.25,1.,1.),vec4f(1.,.5,0.,1.),p.y<3.);
+        }
+      `})
+      const program=device.createRenderPipeline({
+        layout:'auto',vertex:{module,entryPoint:'vertex'},
+        fragment:{module,entryPoint:'pixel',targets:[{format:texture.format}]},
+      })
+      const pass=engine._renderEncoder.beginRenderPass({colorAttachments:[{
+        view:texture.createView(),loadOp:'clear',storeOp:'store',
+      }]})
+      pass.setPipeline(program)
+      pass.draw(3)
+      pass.end()
+      const picture=capture(engine)
+      engine.endFrame()
+      const {png,width,height}=await picture
+      const image=new Image()
+      image.src='data:image/png;base64,'+png
+      await image.decode()
+      const surface=document.createElement('canvas')
+      surface.width=width
+      surface.height=height
+      const pen=surface.getContext('2d')
+      pen.drawImage(image,0,0)
+      const rgb=(x,y)=>Array.from(pen.getImageData(x,y,1,1).data)
+      return {width,height,first:rgb(0,0),last:rgb(width-1,height-1),count:window.__canvasFrames.length}
+    },{watch:observeCanvas.toString(),read:readCanvas.toString()},{width:37,height:9})
+    assert.equal(result.count,1)
+    assert.deepEqual([result.width,result.height],[37,9])
+    assert.deepEqual(result.first,[255,128,0,255])
+    assert.deepEqual(result.last,[0,64,255,255])
+  })
