@@ -1,6 +1,6 @@
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
-import { waveView } from './wavelet'
+import { lightView } from './dispatch'
 
 // Development only. Feed identical history into both WebGPU implementations.
 // Check every component, including sun visibility and reflection distance.
@@ -79,7 +79,7 @@ export class WaveletCheck {
     const group = engine._device.createBindGroup({
       layout: program.getBindGroupLayout(0),
       entries: [
-        ...maps.map((t, binding) => ({ binding, resource: waveView(t) })),
+        ...maps.map((t, binding) => ({ binding, resource: lightView(t) })),
         { binding: 4, resource: { buffer: summary } },
       ],
     })

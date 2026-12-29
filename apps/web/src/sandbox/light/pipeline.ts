@@ -25,6 +25,7 @@ import { surfaceMark } from './glsl'
 import { pathGrid } from './pathGrid'
 import { Wavelet } from './wavelet'
 import { WaveletCheck } from './waveletCheck'
+import { Bloom } from './bloom'
 import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
@@ -148,6 +149,7 @@ export class Pipeline {
   private readonly quad: EffectRenderer
   private readonly wavelet?: Wavelet
   private readonly waveletCheck?: WaveletCheck
+  private readonly bloom?: Bloom
   private readonly stages: Record<
     'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
@@ -208,11 +210,17 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
-    const filter = new URLSearchParams(globalThis.location?.search).get('lightFilter')
+    const experiments = import.meta.env?.DEV || import.meta.env?.MODE === 'test'
+      ? new URLSearchParams(globalThis.location?.search) : undefined
+    const filter = experiments?.get('lightFilter')
     if (filter !== 'fragment') this.wavelet = new Wavelet(this.engine)
     if (filter === 'compare') this.waveletCheck = new WaveletCheck(this.engine)
+    if (experiments?.get('lightBloom') === 'compute') this.bloom = new Bloom(this.engine)
     const status = this.engine.getRenderingCanvas()?.dataset
-    if (status) status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
+    if (status) {
+      status.lightFilter = this.waveletCheck ? 'compare' : this.wavelet ? 'compute' : 'fragment'
+      status.lightBloom = this.bloom ? 'compute' : 'fragment'
+    }
     this.web = openWeb(scene)
     this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
@@ -546,10 +554,11 @@ export class Pipeline {
         },
         true,
       )
-    const single = (label: string, size: { width: number; height: number }) =>
+    const single = (label: string, size: { width: number; height: number }, storage = false) =>
       engine.createRenderTargetTexture(size, {
         label,
         type: HALF,
+        creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
         format: Constants.TEXTUREFORMAT_RGBA,
         samplingMode: 2,
         generateDepthBuffer: false,
@@ -569,8 +578,8 @@ export class Pipeline {
     if (!output) for (let i = 0; i < 6; i++) {
       gw = Math.max(2, gw >> 1)
       gh = Math.max(2, gh >> 1)
-      glow.push(single('glare', { width: gw, height: gh }))
-      if (i < 5) wide.push(single('glare spread', { width: gw, height: gh }))
+      glow.push(single('glare', { width: gw, height: gh }, !!this.bloom))
+      if (i < 5) wide.push(single('glare spread', { width: gw, height: gh }, !!this.bloom))
     }
     return {
       width,
@@ -581,7 +590,7 @@ export class Pipeline {
       depth,
       soak: undefined as RenderTargetWrapper | undefined,
       air: undefined as RenderTargetWrapper | undefined,
-      meter: output?.meter ?? single('exposure', { width: 1, height: 1 }),
+      meter: output?.meter ?? single('exposure', { width: 1, height: 1 }, !!this.bloom),
       lit: single('lit', size),
       hazy: single('hazy', size),
       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
@@ -1323,34 +1332,38 @@ export class Pipeline {
     if (clouds) effect.setMatrix('cloudView', clouds.toScreen)
     this.draw()
 
-    let source = t.image[now]
-    t.glow.forEach((target, i) => {
-      effect = this.bind('shrink', target)
-      effect._bindTexture('source', source.texture!)
-      effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      const lamps = !i && this.haze.active && !this.view
-      effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
-      effect._bindTexture('lamps', lamps ? t.core.texture! : engine.emptyTexture)
-      this.draw()
-      source = target
-    })
-    for (let i = t.wide.length - 1; i >= 0; i--) {
-      effect = this.bind('grow', t.wide[i])
-      effect._bindTexture('source', t.glow[i].texture!)
-      effect._bindTexture('below', source.texture!)
-      effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
-      effect.setFloat('spread', 0.62)
-      this.draw()
-      source = t.wide[i]
-    }
-    effect = this.bind('meter', t.meter)
     // The hour is already in the light, and a cabin is dark beside its windows.
     // So only daylight outside is judged by the view itself.
     const day = frame.haze[0] && !frame.cabin ? Math.min(1, Math.max(0, frame.sunward.y * 8 - 0.2)) : 0
     this.open = this.reset ? day : this.open + (day - this.open) * 0.06
-    effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
-    effect.setFloat('open', this.open)
-    this.draw()
+    let source = t.image[now]
+    const lamps = this.haze.active && !this.view
+    if (this.bloom) {
+      source = this.bloom.run(source, t, lamps, this.open, this.extra)
+    } else {
+      t.glow.forEach((target, i) => {
+        effect = this.bind('shrink', target)
+        effect._bindTexture('source', source.texture!)
+        effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
+        effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
+        effect._bindTexture('lamps', !i && lamps ? t.core.texture! : engine.emptyTexture)
+        this.draw()
+        source = target
+      })
+      for (let i = t.wide.length - 1; i >= 0; i--) {
+        effect = this.bind('grow', t.wide[i])
+        effect._bindTexture('source', t.glow[i].texture!)
+        effect._bindTexture('below', source.texture!)
+        effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
+        effect.setFloat('spread', 0.62)
+        this.draw()
+        source = t.wide[i]
+      }
+      effect = this.bind('meter', t.meter)
+      effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
+      effect.setFloat('open', this.open)
+      this.draw()
+    }
     effect = this.bind('film', null)
     effect._bindTexture('source', t.image[now].texture!)
     effect._bindTexture('glow', source.texture!)
@@ -1437,6 +1450,7 @@ export class Pipeline {
     this.haze.dispose()
     this.wavelet?.dispose()
     this.waveletCheck?.dispose()
+    this.bloom?.dispose()
     for (const undo of this.release) undo()
     this.free()
     for (const s of Object.values(this.stages)) s.dispose()

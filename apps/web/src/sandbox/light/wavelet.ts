@@ -2,7 +2,7 @@ import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { Matrix } from '@babylonjs/core/Maths/math.vector'
-import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgpuHardwareTexture'
+import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
 
 /**
  * Same four à trous filters as smoothShader. Adjacent threads process pixels
@@ -136,85 +136,45 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
 
 const stages = [1, 2, 4, 8] as const
 const floats = 24
-type Slot = {
-  uniforms: GPUBuffer
-  data: Float32Array<ArrayBuffer>
-  bindings: WeakMap<RenderTargetWrapper, WeakMap<InternalTexture, GPUBindGroup[]>>
-}
-
-export function waveView(texture: InternalTexture) {
-  return (texture._hardwareTexture as WebGPUHardwareTexture).view!
-}
-
 export class Wavelet {
   private readonly program: GPUComputePipeline
-  private readonly pitch: number
-  private readonly slots: Slot[] = []
+  private readonly slots: DispatchSlots<GPUBindGroup[]>
   private readonly engine: WebGPUEngine
-  private frame = -1
-  private invocation = 0
 
   constructor(engine: WebGPUEngine) {
     this.engine = engine
     const device = engine._device
-    const alignment = device.limits.minUniformBufferOffsetAlignment
-    this.pitch = Math.ceil(floats * 4 / alignment) * alignment
+    this.slots = new DispatchSlots(engine, 'Light • filter camera', floats, stages.length)
     const module = device.createShaderModule({ label: 'Light • wavelet', code: shader })
     this.program = device.createComputePipeline({
       label: 'Light • wavelet', layout: 'auto', compute: { module, entryPoint: 'denoise' },
     })
   }
 
-  private slot() {
-    // A second camera in the same submission must not overwrite the first
-    // camera's constants. Only reuse a slot after Babylon submitted its frame.
-    if (this.frame !== this.engine.frameId) {
-      this.frame = this.engine.frameId
-      this.invocation = 0
-    }
-    const at = this.invocation++
-    if (!this.slots[at]) {
-      const size = this.pitch * stages.length
-      this.slots[at] = {
-        uniforms: this.engine._device.createBuffer({
-          label: 'Light • filter camera', size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        }),
-        data: new Float32Array(size / 4),
-        bindings: new WeakMap(),
-      }
-    }
-    return this.slots[at]
-  }
-
-  private bindings(slot: Slot, history: RenderTargetWrapper, base: InternalTexture, wave: RenderTargetWrapper[]) {
-    let found = slot.bindings.get(history)
-    if (!found) slot.bindings.set(history, found = new WeakMap())
-    let groups = found.get(base)
-    if (!groups) {
+  private bindings(slot: DispatchSlot<GPUBindGroup[]>, history: RenderTargetWrapper, base: InternalTexture, wave: RenderTargetWrapper[]) {
+    return this.slots.find(slot, history, base, () => {
       const layout = this.program.getBindGroupLayout(0), maps = history.textures!
-      groups = stages.map((stride, level) => {
+      return stages.map((stride, level) => {
         const input = level ? wave[(level - 1) & 1].textures! : maps
         const output = wave[level & 1].textures!
         const images = [input[0], input[1], maps[2], maps[0], base, output[0], output[1]]
         return this.engine._device.createBindGroup({
           label: 'Light • stride ' + stride, layout,
           entries: [
-            { binding: 0, resource: { buffer: slot.uniforms, offset: level * this.pitch, size: floats * 4 } },
-            ...images.map((image, index) => ({ binding: index + 1, resource: waveView(image) })),
+            { binding: 0, resource: { buffer: slot.uniforms, offset: level * this.slots.pitch, size: floats * 4 } },
+            ...images.map((image, index) => ({ binding: index + 1, resource: lightView(image) })),
           ],
         })
       })
-      found.set(base, groups)
-    }
-    return groups
+    })
   }
 
   run(history: RenderTargetWrapper, base: InternalTexture, wave: RenderTargetWrapper[],
       observer: Matrix, lens: number[], cornerX: number, cornerY: number) {
-    const slot = this.slot(), { engine } = this
+    const slot = this.slots.next(), { engine } = this
     const groups = this.bindings(slot, history, base, wave)
     for (let i = 0; i < stages.length; i++) {
-      const offset = i * this.pitch / 4
+      const offset = i * this.slots.pitch / 4
       slot.data.set(observer.m, offset)
       slot.data.set(lens, offset + 16)
       slot.data[offset + 20] = cornerX
@@ -238,7 +198,6 @@ export class Wavelet {
   }
 
   dispose() {
-    for (const slot of this.slots) slot.uniforms.destroy()
-    this.slots.length = 0
+    this.slots.dispose()
   }
 }

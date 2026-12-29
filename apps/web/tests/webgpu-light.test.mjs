@@ -4,12 +4,13 @@ import { test } from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--gpu'))
-  test('WGSL wavelets match both RGBA16F outputs of the production fragment filters', async t => {
+  test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
     const report = await withGPU(async bench => {
       const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture
       const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
-      const { smoothShader } = await import('/src/sandbox/light/passes.ts')
+      const { Bloom } = await import('/src/sandbox/light/bloom.ts')
+      const { smoothShader, shrinkShader, growShader, meterShader } = await import('/src/sandbox/light/passes.ts')
       const wavelet = new Wavelet(engine), check = new WaveletCheck(engine)
       const quad = new EffectRenderer(engine)
       const reference = new EffectWrapper({
@@ -19,7 +20,72 @@ if (process.argv.includes('--gpu'))
         samplerNames: ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase'],
       })
       await reference.effect.whenCompiledAsync()
-      const reports = [], times = []
+      const reports = [], glare = [], times = []
+
+      // Observe actual WebGPU commands for one untimed invocation. Restore
+      // every method before measuring or recording any additional work.
+      function commands(run) {
+        const counters = {}, undo = []
+        try {
+          for (const [type, names] of [
+            [GPUCommandEncoder, ['beginComputePass', 'beginRenderPass', 'copyTextureToTexture',
+              'copyTextureToBuffer', 'copyBufferToTexture', 'copyBufferToBuffer']],
+            [GPUComputePassEncoder, ['dispatchWorkgroups']],
+            [GPURenderPassEncoder, ['draw', 'drawIndexed']],
+            [GPUQueue, ['writeTexture', 'writeBuffer', 'submit']],
+          ]) for (const name of names) {
+            const original = type.prototype[name]
+            type.prototype[name] = function (...args) {
+              counters[name] = (counters[name] ?? 0) + 1
+              return original.apply(this, args)
+            }
+            undo.push(() => { type.prototype[name] = original })
+          }
+          engine.beginFrame()
+          run()
+          engine.endFrame()
+        } finally {
+          for (const reset of undo) reset()
+        }
+        return counters
+      }
+
+      async function measure(name, compute, raster) {
+        // One submission for a batch of full chains, with an idle queue on
+        // either side. This removes per-frame presentation and short frame
+        // quantization. Wall and CPU encoding time overlap and do not add.
+        const count = 64, pairs = []
+        const batch = async fn => {
+          await device.queue.onSubmittedWorkDone()
+          engine.beginFrame()
+          const start = performance.now()
+          for (let i = 0; i < count; ++i) fn()
+          const encoded = performance.now()
+          engine.endFrame()
+          await device.queue.onSubmittedWorkDone()
+          return { total: (performance.now() - start) / count, encode: (encoded - start) / count }
+        }
+        // Warm the slot ring, cached bind groups and per-draw uniforms.
+        await batch(compute)
+        await batch(raster)
+        const recorded = { compute: commands(compute), raster: commands(raster) }
+        for (let i = 0; i < 10; i++) {
+          if (i % 2) pairs.push({ compute: await batch(compute), raster: await batch(raster) })
+          else pairs.push({ raster: await batch(raster), compute: await batch(compute) })
+        }
+        const median = list => {
+          const sorted = list.toSorted((a, b) => a - b)
+          return (sorted[4] + sorted[5]) / 2
+        }
+        const summary = key => {
+          const ms = pairs.map(pair => pair[key].total), middle = median(ms)
+          return { ms: middle, mad: median(ms.map(x => Math.abs(x - middle))),
+            encodeMs: median(pairs.map(pair => pair[key].encode)) }
+        }
+        times.push({ name, count, recorded, compute: summary('compute'), raster: summary('raster'),
+          wins: pairs.filter(p => p.compute.total < p.raster.total).length,
+          ratio: median(pairs.map(p => p.raster.total / p.compute.total)), pairs })
+      }
       async function study(width, height, corners, timing) {
         const n = width * height
         // Include partial workgroups and borders, sky, moving ship, grazing
@@ -112,27 +178,7 @@ if (process.argv.includes('--gpu'))
           }
           reports.push({ width, height, phase, active, changed, invalid, skyMismatch, max, rms: Math.sqrt(sum / (n * 8)) })
         }
-        if (timing) {
-          // Isolated GPU queue wall time. No browser readback or renderer
-          // counters inside the samples. This does not measure flight FPS.
-          const measure = async fn => {
-            await device.queue.onSubmittedWorkDone()
-            const start = performance.now()
-            for (let i = 0; i < 12; i++) {
-              engine.beginFrame()
-              fn()
-              engine.endFrame()
-            }
-            await device.queue.onSubmittedWorkDone()
-            return (performance.now() - start) / 12
-          }
-          await measure(compute)
-          await measure(raster)
-          for (let r = 0; r < 4; r++) {
-            if (r % 2) times.push({ compute: await measure(compute), raster: await measure(raster) })
-            else times.push({ raster: await measure(raster), compute: await measure(compute) })
-          }
-        }
+        if (timing) await measure('640x360 wavelet', compute, raster)
         for (const target of [history, base, ...work, ...control]) target.dispose()
       }
       await study(1, 1, [0], false)
@@ -140,8 +186,113 @@ if (process.argv.includes('--gpu'))
       await study(145, 83, [0, 1, 2, 3], false)
       if (bench) await study(640, 360, [0], true)
       const last = JSON.parse(engine.getRenderingCanvas().dataset.lightCheck ?? 'null')
-      for (const resource of [quad, reference, wavelet, check]) resource.dispose()
-      return { reports, last, times }
+      for (const resource of [reference, wavelet, check]) resource.dispose()
+      const bloom = new Bloom(engine)
+      const make = (fragmentShader, uniformNames, samplerNames) => new EffectWrapper({
+        engine, uniformNames, samplerNames, fragmentShader: fragmentShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+      })
+      const shrink = make(shrinkShader, ['pitch', 'first'], ['source', 'lamps'])
+      const grow = make(growShader, ['pitch', 'spread'], ['source', 'below'])
+      const meter = make(meterShader, ['open'], ['glare'])
+      await Promise.all([shrink, grow, meter].map(f => f.effect.whenCompiledAsync()))
+      async function studyBloom(width, height, lamps, open, timing = false) {
+        const single = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
+          type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
+          samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE, generateDepthBuffer: false, generateMipMaps: false,
+          creationFlags: storage ? Constants.TEXTURE_CREATIONFLAG_STORAGE : 0,
+        })
+        const image = single(width, height), core = single(Math.ceil(width * .64), Math.ceil(height * .64))
+        for (const input of [image, core]) {
+          const data = new DataView(new ArrayBuffer(input.width * input.height * 8))
+          for (let i = 0; i < data.byteLength / 8; i++) {
+            const v = input === image ? (i % 167 === 31 ? 4 : .065 + (i % 31) * .008) : (i % 107 === 0 ? 24 : 0)
+            data.setFloat16(i * 8, v, true)
+            data.setFloat16(i * 8 + 2, v * .45, true)
+            data.setFloat16(i * 8 + 4, v * .2, true)
+            data.setFloat16(i * 8 + 6, 1, true)
+          }
+          device.queue.writeTexture({ texture: input.texture._hardwareTexture.underlyingResource },
+            data, { bytesPerRow: input.width * 8 }, [input.width, input.height])
+        }
+        const pyramid = storage => {
+          const glow = [], wide = []
+          let w = width, h = height
+          for (let i = 0; i < 6; i++) {
+            w = Math.max(2, w >> 1)
+            h = Math.max(2, h >> 1)
+            glow.push(single(w, h, storage))
+            if (i < 5) wide.push(single(w, h, storage))
+          }
+          return { glow, wide, core, meter: single(1, 1, storage) }
+        }
+        const actual = pyramid(true), ref = pyramid(false)
+        const draw = (wrapper, out, bind) => {
+          engine.bindFramebuffer(out)
+          quad.setViewport()
+          quad.applyEffectWrapper(wrapper)
+          engine.setDepthWrite(false)
+          bind(wrapper.effect)
+          quad.draw()
+        }
+        function raster() {
+          let input = image
+          for (let i = 0; i < ref.glow.length; i++) {
+            draw(shrink, ref.glow[i], e => {
+              e._bindTexture('source', input.texture)
+              e._bindTexture('lamps', !i && lamps ? core.texture : engine.emptyTexture)
+              e.setFloat2('pitch', 1 / input.width, 1 / input.height)
+              e.setFloat('first', i ? 0 : lamps ? 2 : 1)
+            })
+            input = ref.glow[i]
+          }
+          for (let i = ref.wide.length - 1; i >= 0; i--) {
+            draw(grow, ref.wide[i], e => {
+              e._bindTexture('source', ref.glow[i].texture)
+              e._bindTexture('below', input.texture)
+              e.setFloat2('pitch', 1 / input.width, 1 / input.height)
+              e.setFloat('spread', .62)
+            })
+            input = ref.wide[i]
+          }
+          draw(meter, ref.meter, e => {
+            e._bindTexture('glare', ref.glow.at(-1).texture)
+            e.setFloat('open', open)
+          })
+          engine.unBindFramebuffer(ref.meter)
+        }
+        const compute = () => bloom.run(image, actual, lamps, open, { stage: '', times: 0 })
+        engine.beginFrame()
+        raster()
+        compute()
+        engine.endFrame()
+        const levels = p => [...p.glow, ...p.wide, p.meter]
+        const cpu = levels(ref), gpu = levels(actual)
+        let active = 0, invalid = 0, max = 0, sum = 0, pixels = 0, gain = 0
+        for (let k = 0; k < cpu.length; k++) {
+          const a = await read(cpu[k].texture), b = await read(gpu[k].texture)
+          if (k === cpu.length - 1) gain = b[0]
+          for (let i = 0; i < a.length; i++) {
+            if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) { invalid++; continue }
+            if ((i & 3) === 3) {
+              pixels++
+              if (a[i] !== 1 || b[i] !== 1) invalid++
+            } else if ((i & 3) === 0 && a[i] > 0) active++
+            const error = Math.abs(a[i] - b[i]) / Math.max(1, Math.abs(a[i]))
+            sum += error * error
+            max = Math.max(max, error)
+          }
+        }
+        glare.push({ width, height, lamps, open, gain, pixels, active, invalid, max, rms: Math.sqrt(sum / (pixels * 4)) })
+        if (timing) await measure('1280x720 bloom', compute, raster)
+        for (const rt of [image, core, ...cpu, ...gpu]) rt.dispose()
+      }
+      await studyBloom(2, 2, false, 0)
+      await studyBloom(70, 38, true, .3)
+      await studyBloom(137, 81, true, .75)
+      await studyBloom(256, 128, false, 1)
+      if (bench) await studyBloom(1280, 720, true, 1, true)
+      for (const resource of [quad, shrink, grow, meter, bloom]) resource.dispose()
+      return { reports, last, glare, times }
     }, process.argv.includes('--bench'))
     t.diagnostic(JSON.stringify(report))
     for (const item of report.reports) {
@@ -157,4 +308,21 @@ if (process.argv.includes('--gpu'))
     assert.equal(report.last.tested, report.last.pixels)
     assert.ok(report.last.active > 0)
     assert.ok(report.last.worst < .01)
+    for (const item of report.glare) {
+      assert.equal(item.invalid, 0)
+      assert.equal(item.active, item.pixels)
+      assert.ok(item.max < .01 && item.rms < .0005, JSON.stringify(item))
+      assert.ok(item.gain >= 1 && item.gain <= 2.901)
+      if (!item.open) assert.equal(item.gain, 1)
+    }
+    assert.ok(report.glare.some(item => item.gain > 1.02), 'the meter must react to dark scenes')
+    for (const { recorded } of report.times) {
+      assert.equal(recorded.compute.beginComputePass, 1)
+      assert.equal(recorded.compute.dispatchWorkgroups, recorded.raster.drawIndexed)
+      for (const path of Object.values(recorded)) {
+        assert.equal(path.copyTextureToTexture ?? 0, 0)
+        assert.equal(path.copyTextureToBuffer ?? 0, 0)
+        assert.equal(path.copyBufferToTexture ?? 0, 0)
+      }
+    }
   })
