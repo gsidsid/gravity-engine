@@ -1,4 +1,4 @@
-name: Capital kerbstagger study
+name: Capital kerbupperlink study
 on:
   workflow_dispatch:
 permissions:
@@ -38,36 +38,11 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: gully
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/gully.mjs seatplan/live.json 2>&1 | tee gully.txt
-      - name: gullyMarks
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/gullyMarks.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee gullyMarks.txt
-      - name: deiceApproach
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/deiceApproach.mjs seatplan/live.json 2>&1 | tee deiceApproach.txt
       - name: skylineLook
         if: success() || failure()
         shell: bash
@@ -89,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbstagger-${{ matrix.mission }}
+          name: kerbupperlink-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

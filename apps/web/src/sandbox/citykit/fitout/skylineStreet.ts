@@ -16,10 +16,12 @@ export function blade(b:Site){
   const length=edge-.706-side-.821
   const count=Math.max(3,Math.round(length/(b.ice?5.516:b.dry?6.142:6.783)))
   const reach=plan.porch
-  const x=s*(side+.821+length/count)
-  const z=front+reach*(tall?.639:.554)
+  // The cinema's long approach sees the fork of the aisle pier in
+  // front of the first purlin. Use the next one, further along the bay.
+  const x=s*(side+.821+(id===4?2:1)*length/count)
+  const z=front+reach*(id===4?.629:tall?.639:.554)
   const top=h-(b.ice?.829:.76)
-  const w=tall?1.026:reach*.706
+  const w=tall?1.026:reach*(id===4?.601:.706)
   const d=Math.min(top-4.184,tall?1.852:high?1.371:.827)
   const y=top-.5*d
   return {x,y,z,w,d,top,h,s,tall,high,track:front+reach*.664-.056}
