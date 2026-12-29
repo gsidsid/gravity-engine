@@ -657,7 +657,8 @@ export function createLand(
     pebbledFrame.set(x * mapMetres, z * mapMetres, mapTexels * mapMetres, 1)
   }
   let litterOf = -1,
-    litterAt = -Infinity
+    litterAt = -Infinity,
+    hasLitter = false
   /** Redraw the litter when the camera has moved on or other stones show. */
   function litter(eye: Vector3) {
     if (!boulders) return
@@ -670,13 +671,15 @@ export function createLand(
     litterAt = now
     litterOf = boulders.change
     strewnFrame.set(8 * Math.round(eye.x / 8), 8 * Math.round(eye.z / 8), litterMetres, 1)
-    strew(
+    const marked = strew(
       chips,
       boulders.around(strewnFrame.x, strewnFrame.y, litterMetres / 2),
       strewnFrame.x,
       strewnFrame.y,
     )
-    strewn.update(chips)
+    // The initial texture is blank. Clear the last marks once when leaving rock.
+    if (marked || hasLitter) strewn.update(chips)
+    hasLitter = marked
   }
   const last = new Vector3()
   if (import.meta.env.DEV)

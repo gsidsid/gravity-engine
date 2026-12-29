@@ -122,6 +122,8 @@ float dapple(vec3 p,vec3 sun,float shade){
 // in receiver space preserves every overlapping texel when the window moves.
 export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Array, held: Shading = () => null) {
   const map = new Uint8Array(crownSize * crownSize * 2)
+  const words = new Uint32Array(map.buffer)
+  let marked = false
   const origin = { x: 0, y: 0, z: 0, w: 0 }
   const squared = new Float64Array(crownSize)
   const trunk = new Float64Array(crownSize)
@@ -164,7 +166,9 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
       right = Math.min(crownSize, crownSize - sx)
     const top = Math.max(0, -sy),
       bottom = Math.min(crownSize, crownSize - sy)
-    if (reuse) {
+    const previous = marked
+    marked = false
+    if (reuse && previous) {
       const row = crownSize * 2
       for (let k = 0; k < crownSize; k++) {
         const j = sy >= 0 ? k : crownSize - k - 1
@@ -178,7 +182,7 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
           if (right < crownSize) map.fill(0, row * j + 2 * right, row * (j + 1))
         } else map.fill(0, row * j, row * (j + 1))
       }
-    } else map.fill(0)
+    } else if (previous) map.fill(0)
     const mid = (crownSize - 1) * 0.5
     const west = origin.x * scale - mid, north = origin.y * scale - mid
     for (const patch of patches) {
@@ -241,6 +245,7 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
           const start = retained && !left ? Math.max(right, lo) : lo
           const finish = retained && left ? Math.min(left - 1, hi) : hi
           if (start > finish) continue
+          marked = true
           const t = (j - center) / major
           const dir = row + Math.floor(t * 64) * 256
           const zeta = (j - v) / half
@@ -263,7 +268,17 @@ export function crownProjection(data: LandData, patches: Grove, alpha: Uint8Arra
         }
       }
     }
-    return true
+    // Crossing a clearing can leave a few older crowns in the scrolled
+    // centre. Check only on that boundary. A blank map stays resident
+    // until the next mark, including across a change of sun direction.
+    if (reuse && previous && !marked) {
+      for (let k = 0; k < words.length; k++)
+        if (words[k]) {
+          marked = true
+          break
+        }
+    }
+    return previous || marked
   }
   return { map, origin, update }
 }
