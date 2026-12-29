@@ -19,7 +19,7 @@ import { coverSamples } from './flight-cover.mjs'
 import { visibleGrids } from './flight-grid.mjs'
 import { passTimer, passSummary, sections } from './flight-passes.mjs'
 import { flightCapture } from './flight-capture.mjs'
-import { exposure } from './flight-exposure.mjs'
+import { exposure, saveStrips } from './flight-exposure.mjs'
 import { compareDepth, depthSummary } from './flight-depth.mjs'
 import { surveyDifference, contactEdge, flightTimer, lensGrid, surfaceClearance, course, onCourse, meetsFlightTarget, delivery, analyse, followSurvey, routeObstacles, droppedPixels, locations, summarise } from './flight-paths.mjs'
 import { equipment } from '../src/sandbox/avionics/vehicle.ts'
@@ -293,7 +293,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     }
     if(profileTimer&&!telemetry.diagnostic)frameTimer=profileTimer(engine,telemetry.diagnostic={})
     const r={}
-    if(pixels&&f.sample.setup.mission!=='rings')r.planet=f.lens.center.asArray()
+    if(pixels&&!realtime&&f.sample.setup.mission!=='rings')r.planet=f.lens.center.asArray()
     if(align)Object.assign(r,{jitter:[...lumen.jitter],phase:lumen.count%32,film:lumen.filmSubmissions,animation:f.animated})
     frameTimer?.end(r)
     if(bank&&at>=0){
@@ -470,7 +470,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
     }
     const rank=(r.blacks??0)*30+(r.hard??0)*150+(r.changed??0)*30+Math.min(80,r.rise??0)+(reasons.length?4:0)
     const snap={frame:r.frame,mean:r.mean,gray}
-    if(pixels)snap.r=r
+    if(pixels&&!realtime)snap.r=r
     if(depth){
       const begin=performance.now()
       snap.depth=heights
@@ -487,7 +487,7 @@ function record({align,bank,opacity,coverSamples,edgeCheck,timer,passTimer,secti
       }
       r.depth={...evidence,ms:performance.now()-begin+readMs}
     }
-    if(pixels&&(r.blacks||last?.r.flash))exposure(prev,prev2,snap,W,H)
+    if(pixels&&!realtime&&(r.blacks||last?.r.flash||last?.r.blacks))exposure(prev,prev2,snap,W,H,telemetry.strips??=[])
     if(reasons.length)faults.push({frame:r.frame,at,reasons,rank})
     if(pixels&&prev){
       for(const a of stills)if(a.frame===r.frame-1)a.after=image.toDataURL('image/jpeg',.96)
@@ -579,6 +579,7 @@ async function flight(site,n){
     if(pixels&&!report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms))
       errors.push('A captured frame was not delivered')
     const {frames,stills,faults,sheets}=report
+    if(pixels&&!realtime)await saveStrips(report,out)
     let complete=true
     for(const [i,jpeg] of sheets.entries()){
       if(!jpeg){errors.push('Missing encoded sheet '+i);complete=false;continue}

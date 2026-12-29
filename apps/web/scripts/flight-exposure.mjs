@@ -1,8 +1,14 @@
+import { join } from 'node:path'
+
 // Serialized beside the recorder. Only visit pixels when its existing
 // detector fires. Zero signed depth includes sky, planet and opaque cloud,
 // negative means ship, positive a visible surface. None proves identity.
-export function exposure(before, prior, now, width, height) {
+export function exposure(before, prior, now, width, height, strips) {
   if (!before) return
+  if (prior && (before.r.flash || before.r.blacks) && strips?.length < 4) {
+    const gray = [prior, before, now].map(f => btoa(String.fromCharCode(...f.gray)))
+    strips.push({ frame: before.r.frame, gray })
+  }
   // lens.center is measured from the eye in planet radii. Unproject
   // straight through each preview sample, as in compareDepth.
   function clearance({ planet: c, view: v, projection: p }, x, y) {
@@ -93,9 +99,27 @@ export function describeAlert(event) {
     const fraction = x => Math.round(x * 100) + '%'
     const edges = pulse.skyEdge + pulse.shipEdge + pulse.cloudEdge
     parts.push(fraction(event.rebound) + ' local rebound', fraction(edges) + ' on depth class changes',
-      fraction(pulse.sky) + ' sky or cloud throughout', fraction(pulse.unknown) + ' without depth')
+      fraction(pulse.sky) + ' sky, planet or cloud throughout', fraction(pulse.unknown) + ' without depth')
   }
   if (surfaceBias) parts.push('surface bias after reprojection ' + surfaceBias.map(x => x.toFixed(1)).join(' / '))
   if (revisit) parts.push('nearby return at ' + revisit.at + ' with mean change ' + revisit.meanDelta.toFixed(1))
   return parts.join(', ')
+}
+
+// Encode after the flight. Keep at most four lossless triptychs per route,
+// directly from the luma samples that triggered the detector.
+export async function saveStrips(movie, out) {
+  if (!movie.strips?.length) return
+  const { default: sharp } = await import('sharp')
+  for (const { frame, gray } of movie.strips) {
+    const image = Buffer.alloc(768 * 144)
+    for (const [i, value] of gray.entries()) {
+      const src = Buffer.from(value, 'base64')
+      for (let y = 0; y < 144; y++) src.copy(image, y * 768 + i * 256, y * 256, (y + 1) * 256)
+    }
+    const name = 'alert-' + frame + '.png'
+    await sharp(image, { raw: { width: 768, height: 144, channels: 1 } }).png().toFile(join(out, name))
+    movie.frames[frame].strip = name
+  }
+  delete movie.strips
 }

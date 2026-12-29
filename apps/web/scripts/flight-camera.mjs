@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { analyse } from './flight-paths.mjs'
 import { flightCapture } from './flight-capture.mjs'
-import { exposure } from './flight-exposure.mjs'
+import { exposure, saveStrips } from './flight-exposure.mjs'
 import { readCanvas } from './renderer-webgpu.mjs'
 
 export const cameraPlan = { rate: 20, legs: [
@@ -40,7 +40,7 @@ function install(plan, capture, plate, score, exposure) {
       faults.push({ at: last.at, reasons: ['one-frame flash'] })
     }
     const snapshot = { r, gray, depth }
-    if (r.blacks || last?.flash) exposure(previous, older, snapshot, 256, 144)
+    if (r.blacks || last?.flash || last?.blacks) exposure(previous, older, snapshot, 256, 144, movie.strips ??= [])
     older = previous
     previous = snapshot
   }
@@ -127,6 +127,7 @@ export async function cameraFilm(page, out, key) {
   movie.directory = key + '-camera'
   const dir = join(out, movie.directory)
   mkdirSync(dir, { recursive: true })
+  await saveStrips(movie, dir)
   for (const p of movie.plates) {
     p.name = 'waypoint-' + p.at + '.png'
     writeFileSync(join(dir, p.name), Buffer.from(p.png, 'base64'))

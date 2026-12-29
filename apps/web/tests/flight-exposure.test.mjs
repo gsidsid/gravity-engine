@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { describeAlert, exposure, visualAlerts } from '../scripts/flight-exposure.mjs'
+import sharp from 'sharp'
+import { describeAlert, exposure, saveStrips, visualAlerts } from '../scripts/flight-exposure.mjs'
 import { analyse } from '../scripts/flight-paths.mjs'
 
 const w = 64, h = 40
@@ -74,4 +78,21 @@ test('a nearby return supplies context, never a pose match or a cleared alert', 
   assert.match(describeAlert(event), /return at 4/)
   frames[4].t++
   assert.equal(visualAlerts(frames)[0].revisit, undefined)
+})
+
+test('previews retain detector samples in chronological order, bounded to four per recording', async t => {
+  const out = mkdtempSync(join(tmpdir(), 'exposure-'))
+  t.after(() => rmSync(out, { recursive: true, force: true }))
+  const frames = Array.from({ length: 7 }, (_, i) => ({ frame: i, flash: true, mean: i % 2 ? 120 : 40 }))
+  const samples = frames.map(r => ({ r, gray: new Uint8Array(256 * 144).fill(r.mean) }))
+  const strips = []
+  for (let i = 1; i < 6; i++) exposure(samples[i], samples[i - 1], samples[i + 1], 256, 144, strips)
+  assert.equal(strips.length, 4)
+  const movie = { frames, strips }
+  await saveStrips(movie, out)
+  assert.equal(movie.strips, undefined)
+  assert.equal(frames[5].strip, undefined)
+  const raw = await sharp(join(out, frames[1].strip)).extractChannel(0).raw().toBuffer()
+  assert.equal(raw.length, 768 * 144)
+  assert.deepEqual([raw[0], raw[256], raw[512]], [40, 120, 40])
 })

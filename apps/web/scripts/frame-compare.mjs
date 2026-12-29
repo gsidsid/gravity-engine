@@ -2,7 +2,7 @@
 // node scripts/frame-compare.mjs --baseline a --repeat a2 --candidate b --out review
 import assert from 'node:assert/strict'
 import { hash } from 'node:crypto'
-import { constants, copyFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { isDeepStrictEqual as same, parseArgs } from 'node:util'
 import sharp from 'sharp'
@@ -59,15 +59,15 @@ function recording({ role, root, report }, id) {
   const frames = d.frames.filter(f => f.at >= 0)
   assert(frames.every((f, i) => f.at === i && d.frames[f.frame] === f && (live || f.sim === d.path[i].seconds) &&
     !f.imageMissing && [f.mean, f.detail, f.hard].every(Number.isFinite)), role + ' missing frame or preview')
-  const plates = new Map()
+  const directory = join(dirname(file), live ? d.directory : ''), plates = new Map()
   for (const p of d.plates) {
     assert(p.name === 'waypoint-' + p.at + '.png' && frames[p.at]?.frame === p.frame && !plates.has(p.at),
       role + ' incorrect plate reference')
-    plates.set(p.at, join(dirname(file), live ? d.directory : '', p.name))
+    plates.set(p.at, join(directory, p.name))
   }
   const { load, ...host } = result.host
   const { world, seed, place, stand, ship, time, position, weather, air, radiance, haze } = d.start
-  return { role, frames, plates, result, digest: hash('sha256', raw), faults: d.faults,
+  return { role, frames, plates, result, directory, digest: hash('sha256', raw), faults: d.faults,
     scene: { world, seed, place, stand, ship, time, position, weather, air, radiance, haze, params: d.params, origin: d.origin },
     machine: { host, gpu: result.gpu, runner: report.runner }, jitter: d.start.jitter }
 }
@@ -179,6 +179,15 @@ async function inspect(runs, id, output, row) {
     if (r.result.adapter === 'software') row.notes.push(r.role + ' software rendering')
   }
   row.alerts = occurrences(records)
+  for (const { observed, at } of row.alerts) for (const { role, frames, directory } of records) {
+    const f = frames[at]
+    if (!observed[role] || !f?.strip || f.strip !== 'alert-' + f.frame + '.png') continue
+    const path = join(directory, f.strip)
+    if (!existsSync(path)) continue
+    const name = output.prefix + '-' + role + '-' + f.strip
+    copyFileSync(path, join(output.out, name))
+    observed[role].strip = name
+  }
   row.expected = first.plates.size
   row.waypoints = first.frames.length
   let previous, previousPlate
@@ -234,8 +243,8 @@ Tile coordinates start at the top left. A repeat samples natural variation. Exce
 two controls on each channel of each pixel. Bright differences can saturate in the amplified picture.</p>
 <p>Each waypoint has a preview check. Full-size images sample only selected waypoints.
 Steps compare signed errors at adjacent captures and can include motion. No row proves perceptual equivalence.</p>
-<p>Alert context preserves every warning. Local rebound measures how much of the mean excursion reverses at the
-same pixels. Depth changes can expose sky, cloud or foreground. Repetition alone cannot rule out a defect.</p>
+<p>Alert strips show 256×144 luma previews before, during and after an event. Local rebound measures the
+share of changes in the alert's direction that reverse at the same pixels. Repetition alone cannot rule out a defect.</p>
 <p>Review above these limits in RGB code values or channel fraction <code>${JSON.stringify(limits)}</code>.
 Preview thresholds <code>${JSON.stringify(preview)}</code>. See comparison.json for full metrics and recorder faults.</p>`]
   for (const row of rows) {
@@ -245,10 +254,12 @@ Preview thresholds <code>${JSON.stringify(preview)}</code>. See comparison.json 
       if (s.flashes?.length) notes.push(role + ' flash at ' + s.flashes.join(', '))
       if (s.warnings?.length) notes.push(role + ' ' + s.warnings.join(', '))
     }
-    for (const { pattern, observed } of row.alerts ?? [])
-      for (const [role, event] of Object.entries(observed)) notes.push(pattern + ' · ' + role + ' · ' + describeAlert(event))
     parts.push(`<hr><details><summary><b>${escape(row.id)} · ${row.status}</b> · ${row.plates.length}/${row.expected ?? '–'} images ·
 ${row.excluded.length} exclusions · ${row.changes.length} preview changes</summary><p>${notes.map(escape).join('<br>')}</p>`)
+    for (const { pattern, observed } of row.alerts ?? []) for (const [role, event] of Object.entries(observed)) {
+      parts.push(`<p>${escape(pattern + ' · ' + role + ' · ' + describeAlert(event))}</p>`)
+      if (event.strip) parts.push(`<img style="max-width:768px" loading="lazy" src="${event.strip}" alt="Before, during and after">`)
+    }
     for (const { at, action, level, distance, flags, metrics, images } of row.plates) {
       const { x, y, meanAbsolute } = metrics.candidate.worstTile
       parts.push(`<p>Waypoint ${at} ${escape(action ?? '')} · zoom ${level.toFixed(2)} · ${distance.toFixed(1)} m · worst tile (${x}, ${y}) mean ${meanAbsolute.toFixed(2)}
