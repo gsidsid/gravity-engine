@@ -82,3 +82,27 @@ test('release and disposal cancel unpublished contact surveys', t => {
   root.setEnabled(true)
   assert.equal(uploads(), 1)
 })
+
+test('a moving sea reuses storage with fresh axes, depth and context restoration data', t => {
+  const { maps, water } = setup(t)
+  maps.set(sample(-40, 12), 30, true)
+  const old = water._textures.shallows
+  const bytes = old.getInternalTexture()._bufferView
+  const next = sample(60, 88, 5)
+  next.east[3] = 67
+  next.south[1] = 84
+  maps.set(next, 8, true)
+  const current = water._textures.shallows
+  assert.equal(current, old)
+  assert.equal(current.getInternalTexture()._bufferView, bytes)
+  const reference = setup(t)
+  reference.maps.set(next, 8, true)
+  assert.deepEqual(bytes, reference.water._textures.shallows.getInternalTexture()._bufferView)
+  assert.deepEqual(water._vectors4.shallowsBox.asArray(), [48, 76, 1 / 24, 5])
+  maps.set({ east: next.east.slice(1), south: next.south.slice(1), vertices: next.vertices.slice(0, 64) }, 0, true)
+  assert.notEqual(water._textures.shallows, old)
+  assert.equal(water._textures.shallows.getInternalTexture().width, 4)
+  assert.equal(old.getInternalTexture(), null)
+  reference.maps.dispose()
+  maps.dispose()
+})
