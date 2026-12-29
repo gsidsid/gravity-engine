@@ -1,6 +1,6 @@
 // Browser instrumentation for propulsion-response.mjs. The comparison is over
 // one actual draw on the production target, before later passes and HUD layers.
-// Deliberate readback stalls make this unsuitable for performance measurements.
+// Diagnostic pass splits and readbacks make this unsuitable for timing runs.
 export function contribution(before, after, width, height) {
   if (before.length !== width * height * 4 || after.length !== before.length)
     throw Error('Expected equal RGBA targets')
@@ -55,16 +55,20 @@ function observe(pixels, contribution, changed) {
 
   function classify(effect) {
     if (programs.has(effect)) return programs.get(effect)
-    const source = (effect.vertexSourceCodeBeforeMigration || effect.vertexSourceCode) + '\n' +
-      (effect.fragmentSourceCodeBeforeMigration || effect.fragmentSourceCode)
-    const has = (...parts) => parts.every(part => source.includes(part))
-    const kind = has('vRun', 'hullReveal', 'small', 'gas') ? 'plume'
+    // Use the compiled bindings. Source text can be stripped by Babylon or
+    // rewritten by shader migration. "ground" must be an actual uniform to
+    // distinguish the jet body from the illuminated pool below the ship.
+    const block = effect._pipelineContext.uniformBuffer
+    const has = (...names) => names.every(name => block?.has(name))
+    const attrs = (...names) => names.every(name => effect.getAttributesNames().includes(name))
+    const samples = (...names) => names.every(name => effect.getSamplers().includes(name))
+    const kind = has('box', 'command', 'hullReveal', 'small', 'gas', 'air') ? 'plume'
       : has('vanes', 'power', 'hullReveal', 'ground') ? 'lift'
-      : has('bodyMap', 'surfaceGuide', 'flameLight') ? 'layerLight'
-      : has('sampler2D cloud', 'body(c.rgb/c.a,c.a)') ? 'layerOver'
-      : has('bodyAt', 'flameLight') ? 'cloud'
-      : has('vLong', 'vShow') ? 'grit'
-      : has('launch.w', 'mist', 'opacity') ? 'spray'
+      : has('flameLight') && samples('bodyMap', 'surfaceGuide') ? 'layerLight'
+      : samples('cloud') ? 'layerOver'
+      : has('flameLight') && attrs('place', 'state', 'motion') ? 'cloud'
+      : has('pixel', 'sunLight', 'skyLight') && attrs('place', 'tone', 'motion') ? 'grit'
+      : has('origin', 'air') && attrs('launch', 'carried', 'impulse') ? 'spray'
       : pixels && has('dropFall', 'airPlace') ? 'weather'
       : pixels && has('weatherDrift') ? 'weatherDrift'
       : pixels && has('creepWind', 'dustTone') ? 'dust'

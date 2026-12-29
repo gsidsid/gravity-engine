@@ -54,9 +54,29 @@ if (process.argv.includes('--gpu'))
             gl_FragColor=vec4(.5+power*hullReveal,vanes.x,vanes.y,ground);
           }`,
       })
+      // Both jets and their reflected pools have power and vanes. The pool
+      // cannot count as proof of a visible jet, even when a source comment
+      // mentions ground. The real draw must remain identifiable without any
+      // cached shader text.
+      const pool = await fragment({
+        width: 37, height: 9, outputs: ['rgba16float'],
+        uniforms: ['vanes', 'power', 'hullReveal'],
+        source: `precision highp float;
+          uniform vec2 vanes;
+          uniform float power,hullReveal; // light on the ground
+          void main(){
+            gl_FragColor=vec4(power*hullReveal,vanes,1.);
+          }`,
+      })
+      shader.effect.clearCodeCache()
       window.inspectFlight(['lift'])
       for (const power of [.25, .5]) {
         engine.beginFrame()
+        pool.draw(e => {
+          e.setFloat2('vanes', 1, 1)
+          e.setFloat('power', .75)
+          e.setFloat('hullReveal', 1)
+        }, {clear: [0, 0, 0, 1]})
         shader.draw(e => {
           e.setFloat2('vanes', .125, .25)
           e.setFloat('power', power)
@@ -69,6 +89,7 @@ if (process.argv.includes('--gpu'))
       const values = window.flightProof.lift
       const pngs = window.flightMaps.lift?.length
       shader.dispose()
+      pool.dispose()
       return { values, pngs }
     }, flightObserver(true).content)
     assert(!result.values?.error, result.values?.error)
