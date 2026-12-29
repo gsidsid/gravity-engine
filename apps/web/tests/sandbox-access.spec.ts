@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { expect as base, test, type Page } from 'playwright/test'
 import { bodyOf } from '../src/sandbox/simulation/body.ts'
 import { faint, largeText, moving, unreachable } from './reader'
+import { observeYardCamera } from './yard-camera.mjs'
 
 const url = (process.env.GRAVITY_WEB_URL ?? 'http://127.0.0.1:5195') + '/sandbox.html'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -128,6 +129,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   })
 
 test('reduced motion stops transitions, gliding and coasting', async ({ page }) => {
+  await page.addInitScript(observeYardCamera)
   await open(page)
   // Every position of the camera between two views.
   const travel = async (key: string, end: string) => {
@@ -151,25 +153,35 @@ test('reduced motion stops transitions, gliding and coasting', async ({ page }) 
   expect(await moving(page)).toEqual([])
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
-  // In the shipyard nothing else moves, so two pictures after a drag tell whether the camera coasts.
+  // Even a stationary shipyard has changing film grain. Check both the
+  // visible result of the drag and the exact camera used to draw each frame.
   await page.keyboard.press('3')
   await expect(page.locator('.yard')).toBeVisible()
   await page.waitForTimeout(1500)
   const clip = { x: 100, y: 100, width: 600, height: 500 }
+  type Camera = { pose: number[] | null; release: number; submitted: number; samples: number[][]; error?: string }
+  const camera = () => page.evaluate(() => (window as unknown as { yardCamera: Camera }).yardCamera)
   const drag = async () => {
+    const image = await page.screenshot({ clip })
+    const start = await camera()
+    expect(start.pose).not.toBeNull()
     await page.mouse.move(300, 300)
     await page.mouse.down()
     await page.mouse.move(420, 330, { steps: 6 })
     await page.mouse.up()
-    // Long enough to draw the end of the drag, and too short for a coasting camera to stop.
-    await page.waitForTimeout(150)
-    const first = await page.screenshot({ clip })
-    await page.waitForTimeout(600)
-    return first.equals(await page.screenshot({ clip }))
+    // Allow 150 ms for the last pointer event, then observe 600 ms of
+    // submitted frames. An idle or stalled renderer cannot count as still.
+    await expect.poll(async () => {
+      const { release, submitted, samples } = await camera()
+      return release > start.release && submitted >= release + 750 ? samples.length : 0
+    }).toBeGreaterThan(1)
+    const { error, samples } = await camera()
+    expect(error).toBeUndefined()
+    expect(samples[0]).not.toEqual(start.pose)
+    expect(image.equals(await page.screenshot({ clip }))).toBe(false)
+    return samples.every(pose => pose.every((value, i) => value === samples[0][i]))
   }
-  const still = await page.screenshot({ clip })
   expect(await drag()).toBe(true)
-  expect(still.equals(await page.screenshot({ clip }))).toBe(false)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   expect(await drag()).toBe(false)
 })
