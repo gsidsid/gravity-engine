@@ -57,57 +57,61 @@ function palette(theme: Theme) {
 const models = new Map<Theme, ReturnType<typeof palette>>()
 
 export type CityBounds = { west: number, east: number, north: number, south: number, low: number, high: number }
+export type CityShape = Omit<Block, 'matrix'>
+export type CityBlock = { shape: CityShape; bounds: CityBounds; instances: Float32Array }
+// Two horizontal axes, origin and height, then a shared arrival time
+// filled when both shapes of the parcel are ready to publish.
+export const cityStride = 9
 const empty = (): CityBounds => ({
   west: Infinity, east: -Infinity, north: Infinity, south: -Infinity, low: Infinity, high: -Infinity,
 })
 function place(bounds: CityBounds, rows: Float32Array, i: number, x: number, z: number, u: number, v: number,
                y: number, h: number, c: number, s: number) {
   rows[i] = c*u
-  rows[i+2] = -s*u
-  rows[i+5] = h
-  rows[i+8] = s*v
-  rows[i+10] = c*v
-  rows[i+12] = x
-  rows[i+13] = y
-  rows[i+14] = z
-  rows[i+15] = 1
-  const dx = Math.abs(rows[i])+Math.abs(rows[i+8]), dz = Math.abs(rows[i+2])+Math.abs(rows[i+10])
-  bounds.west = Math.min(bounds.west, rows[i+12]-dx)
-  bounds.east = Math.max(bounds.east, rows[i+12]+dx)
-  bounds.north = Math.min(bounds.north, rows[i+14]-dz)
-  bounds.south = Math.max(bounds.south, rows[i+14]+dz)
-  bounds.low = Math.min(bounds.low, rows[i+13])
-  bounds.high = Math.max(bounds.high, rows[i+13]+rows[i+5])
+  rows[i+1] = -s*u
+  rows[i+2] = s*v
+  rows[i+3] = c*v
+  rows[i+4] = x
+  rows[i+5] = y
+  rows[i+6] = z
+  rows[i+7] = h
+  const dx = Math.abs(rows[i])+Math.abs(rows[i+2]), dz = Math.abs(rows[i+1])+Math.abs(rows[i+3])
+  bounds.west = Math.min(bounds.west, rows[i+4]-dx)
+  bounds.east = Math.max(bounds.east, rows[i+4]+dx)
+  bounds.north = Math.min(bounds.north, rows[i+6]-dz)
+  bounds.south = Math.max(bounds.south, rows[i+6]+dz)
+  bounds.low = Math.min(bounds.low, rows[i+5])
+  bounds.high = Math.max(bounds.high, rows[i+5]+rows[i+7])
 }
 
 /** Keep the actual footprint, floor, orientation and roof height of each
  * surveyed address. The closest cell can arrive without the rest of town. */
-export function* cityOutline(city: Capital, level: number, theme: Theme, wards: Ward[] = city.wards): Generator<(Block & { bounds: CityBounds }) | undefined> {
+export function* cityOutline(city: Capital, level: number, theme: Theme, wards: Ward[] = city.wards): Generator<CityBlock | undefined> {
   if (!models.has(theme)) models.set(theme, palette(theme))
   const { bases, roofs } = models.get(theme)!
   let count = 0
   for (const ward of wards) count += ward[9]
-  const streets = new Float32Array(wards.length*16)
-  const houses = new Float32Array(count*16)
+  const streets = new Float32Array(wards.length*cityStride)
+  const houses = new Float32Array(count*cityStride)
   const deck = empty(), skyline = empty()
-  let ns = 0, nh = 0, next = 512*16
+  let ns = 0, nh = 0, next = 512*cityStride
   for (const ward of wards) {
     const [x,z,u,v,y,d,c,s,start,n] = ward
     if (d > 0) {
       place(deck,streets,ns,x,z,u,v,y-level-d,d,c,s)
-      ns += 16
+      ns += cityStride
     }
     for (let j = start; j < start + n; j++) {
       const [a,b,w,l,floor,h,cos,sin] = building(ward,address(city,j))
       if (h <= 0) continue
       place(skyline,houses,nh,a,b,w,l,floor-level,h,cos,sin)
-      nh += 16
+      nh += cityStride
     }
     if (nh >= next) {
-      next += 512*16
+      next += 512*cityStride
       yield
     }
   }
-  if (nh) yield { ...roofs, bounds: skyline, matrix: houses.subarray(0,nh) }
-  if (ns) yield { ...bases, bounds: deck, matrix: streets.subarray(0,ns) }
+  if (nh) yield { shape: roofs, bounds: skyline, instances: houses.subarray(0,nh) }
+  if (ns) yield { shape: bases, bounds: deck, instances: streets.subarray(0,ns) }
 }

@@ -2,9 +2,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import '@babylonjs/core/Meshes/thinInstanceMesh'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
@@ -14,7 +12,8 @@ import { RADIUS } from '../simulation/body'
 import type { SitePlan } from '../simulation/sites'
 import type { WorldKey } from '../simulation/worlds'
 import { outline, passengerOutline } from '../view/outline'
-import { cityCells, cityOutline, type CityBounds, type CityCell } from '../view/cityOutline'
+import { cityCells, cityOutline, type CityBlock, type CityCell } from '../view/cityOutline'
+import { districtBatches } from './districts.ts'
 import { revealWeight } from '../view/handover'
 import { wait, type Slices } from '../view/slices'
 import type { neighborOf } from '../view/neighbor'
@@ -95,7 +94,7 @@ function finish(scene: Scene, lit: boolean, curved = false) {
 }
 
 function upload(
-  { position, normal, color, index, matrix, bounds }: Block & { bounds?: CityBounds },
+  { position, normal, color, index, matrix }: Block,
   parent: TransformNode,
   paint: ReturnType<typeof finish>,
 ) {
@@ -109,23 +108,6 @@ function upload(
   mesh.setVerticesData('normal', normal)
   mesh.setVerticesData('color', color)
   mesh.setIndices(index)
-  if (bounds) {
-    // The placement survey already bounds every roof on the parcel.
-    // Avoid Babylon expanding eight corners per instance at each rebase.
-    const { west, east, north, south, low, high } = bounds
-    const x = (west+east)/2, z = (north+south)/2, r = Math.hypot(x-west, z-north)
-    const min = new Vector3(west,low,north), max = new Vector3(east,high,south)
-    const info = new BoundingInfo(min, max)
-    mesh.doNotSyncBoundingInfo = true
-    mesh.setBoundingInfo(info)
-    mesh.onAfterWorldMatrixUpdateObservable.add(() => {
-      const world = mesh.getWorldMatrix(), m = world.m
-      const d = Math.hypot(x*m[0]+z*m[8]+m[12], x*m[2]+z*m[10]+m[14])
-      min.y = low - fall(d+r) - 1
-      max.y = high - fall(Math.max(0,d-r)) + 1
-      info.reConstruct(min, max, world)
-    })
-  }
   mesh.thinInstanceSetBuffer('matrix', matrix, 16, true)
   return mesh
 }
@@ -135,22 +117,15 @@ function upload(
  * frustum so travel and a turn do not expose a sector boundary. */
 function districtsAt(root: TransformNode, world: WorldKey, plan: SitePlan) {
   const scene = root.getScene(), city = plan.capital!, level = plan.base
-  const paint = finish(scene, true, true) as ShaderMaterial
+  const batches = districtBatches(pipelineOf(scene)!.geometry, root)
   const index = cityCells(city)
-  type Area = { cell: CityCell, priority: number, rows?: Mesh[], last: number }
+  type Area = { cell: CityCell, priority: number, rows?: (() => void)[], last: number }
   let areas: Area[] | undefined, work: ReturnType<typeof cityOutline> | undefined
   let current: Area | undefined, planes: ReturnType<typeof Frustum.GetPlanes> | undefined
-  let elapsed = 0, frame = 0, ready = false, nextSelection = 0
+  let frame = 0, nextSelection = 0
   const queue: Area[] = []
   const live = new Set<Area>()
-  // One shader and no per-cell material clones. Only newly installed
-  // blocks need a short screen-door entrance. Each deck and its roofs
-  // share exactly the same phase, including the later handoff to streets.
-  paint.onBindObservable.add(mesh => {
-    ready = true
-    const t = Math.min(1, (elapsed - (mesh?.metadata?.appeared ?? elapsed)) / .42)
-    paint.getEffect()?.setFloat('upper', t*t*(3-2*t))
-  })
+  const pending: CityBlock[] = []
   function select(all: Area[]) {
     const camera = scene.activeCamera
     if (camera) {
@@ -185,7 +160,7 @@ function districtsAt(root: TransformNode, world: WorldKey, plan: SitePlan) {
     queue.sort((a,b) => b.priority-a.priority)
     for (const area of live) {
       if (frame-area.last < 12) continue
-      for (const mesh of area.rows!) mesh.dispose()
+      for (const release of area.rows!) release()
       area.rows = undefined
       live.delete(area)
     }
@@ -204,7 +179,7 @@ function districtsAt(root: TransformNode, world: WorldKey, plan: SitePlan) {
       if (!areas) return
     }
     if (!root.isEnabled()) return
-    if (ready) elapsed += Math.min(.05, scene.getEngine().getDeltaTime()/1000)
+    if (batches.state.seen) batches.state.elapsed += Math.min(.05, scene.getEngine().getDeltaTime()/1000)
     if (frame >= nextSelection) {
       select(areas)
       nextSelection = frame+4
@@ -214,32 +189,23 @@ function districtsAt(root: TransformNode, world: WorldKey, plan: SitePlan) {
         current = queue.pop()
         if (!current) return
         work = cityOutline(city, level, world.theme, current.cell.wards)
-        current.rows = []
       }
       const step = work!.next()
       if (step.done) {
-        for (const mesh of current.rows!) {
-          mesh.metadata.appeared = elapsed
-          mesh.setEnabled(true)
-        }
+        // A deck and its towers always enter on the same frame and phase.
+        current.rows = pending.map(batches.publish)
+        pending.length = 0
         live.add(current)
         current = undefined
         work = undefined
-      } else if (step.value) {
-        const mesh = upload(step.value, root, paint)
-        if (mesh) {
-          mesh.setEnabled(false)
-          current.rows!.push(mesh)
-          if (!ready) mesh.isReady(true)
-        }
-      }
+      } else if (step.value) pending.push(step.value)
     }
   })
   return {
-    paint,
+    state: batches.state,
     dispose() {
       scene.onAfterRenderObservable.remove(after)
-      paint.dispose()
+      batches.dispose()
     },
   }
 }
@@ -526,8 +492,8 @@ export function distantPort(scene: Scene, world: WorldKey) {
       }
       while (!gone && lit && root.isEnabled() && entry.share < 1) {
         entry.share = last(scene.getEngine().getDeltaTime()/1000, true)
-        for (const paint of [terminalPaint, city?.paint])
-          if (paint instanceof ShaderMaterial) paint.setFloat('lower', entry.share)
+        if (terminalPaint instanceof ShaderMaterial) terminalPaint.setFloat('lower', entry.share)
+        if (city) city.state.lower = entry.share
         if (entry.share < 1) yield wait
       }
       entry.share = 1
