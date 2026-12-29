@@ -110,14 +110,21 @@ confirm(event)
 publish()
 let frames = 0
 const ready = () => scene.meshes.find((m) => m.metadata?.stableId === fixture.entity)
-function render() {
+function draw() {
   if (lost) return
   scene.render()
   if (!ready() || !scene.isReady()) return
   canvas.dataset.frame = String(++frames)
   canvas.dataset.status ??= 'ready'
 }
-engine.runRenderLoop(render)
+engine.runRenderLoop(draw)
+
+// Immediate measurements must submit their own swapchain frame.
+function render() {
+  engine.beginFrame()
+  draw()
+  engine.endFrame()
+}
 
 function project(v: Vector3) {
   const p = Vector3.Project(
@@ -422,7 +429,7 @@ async function terrain() {
   const seams = [...visits.values()].filter((set) => set.size > 1).length
   camera.alpha = camera.beta = Math.PI / 2
   camera.radius = 35
-  scene.render()
+  render()
   const ref = new Vector3(5.25, 5.75, 2)
   const p = project(ref)
   const picked = scene.pick(p[0], p[1])
@@ -433,7 +440,7 @@ async function terrain() {
   }
   patch.update(patch.epoch, patch.frame, shifted)
   camera.setTarget(mesh.position.clone(), false, true, true)
-  scene.render()
+  render()
   const after = project(Vector3.TransformCoordinates(ref, mesh.computeWorldMatrix(true)))
   const drift_px = Math.hypot(p[0] - after[0], p[1] - after[1])
   patch.update(patch.epoch + 1000000n, patch.frame, view)

@@ -161,10 +161,8 @@ try {
       results.backend = await call('info')
       const initial = (results.initial = await call('anchor'))
       checked(
-        results.backend.canvasReplaced &&
-          results.backend.failure.includes('fixture backend failure') &&
-          results.backend.webgl.startsWith('WebGL 2'),
-        'failed backend, fresh canvas and real WebGL 2',
+        !results.backend.canvasReplaced && results.backend.graphics === 'webgpu' && results.backend.device,
+        'WebGPU renders to the original canvas',
       )
       checked(initial.width === cw && initial.height === ch, 'drawing buffer dimensions')
       checked(
@@ -244,8 +242,8 @@ try {
       )
       const gpu = (results.gpu = await call('nativeGPU'))
       checked(
-        gpu.native ? gpu.ready && gpu.placed : !!gpu.failure,
-        'WebGPU capability probe and verified fallback',
+        gpu.native && gpu.ready && gpu.placed,
+        'WebGPU mesh placement on a second device',
       )
       const failed = (results.failures = await call('failures'))
       checked(

@@ -35,17 +35,19 @@ export function device(engine: AbstractEngine): GPUDevice {
 export interface GPUOptions {
   /** Load the procedural material compilers and let flight rebuild its own GPU state on loss. */
   flight?: boolean
+  largeWorld?: boolean
   startMs?: number
 }
 
-async function open(canvas: HTMLCanvasElement, flight: boolean) {
+async function open(canvas: HTMLCanvasElement, { flight, largeWorld }: GPUOptions) {
   if (!window.isSecureContext || !navigator.gpu) {
     throw Error('WebGPU requires a supported browser on HTTPS or localhost')
   }
   const engine = new Renderer(canvas, {
     antialias: !flight,
     stencil: false,
-    doNotHandleContextLost: flight,
+    doNotHandleContextLost: !!flight,
+    useLargeWorldRendering: largeWorld,
     powerPreference: 'high-performance',
     setMaximumLimits: true,
     enableAllFeatures: false,
@@ -75,7 +77,8 @@ async function open(canvas: HTMLCanvasElement, flight: boolean) {
   }
 }
 
-export async function startGPU(canvas: HTMLCanvasElement, { flight = false, startMs = 30000 }: GPUOptions = {}) {
+export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = {}) {
+  const { startMs = 30_000 } = options
   let timer: ReturnType<typeof setTimeout> | undefined
   let expired = false
   const timeout = new Promise<never>((_, reject) => {
@@ -84,7 +87,7 @@ export async function startGPU(canvas: HTMLCanvasElement, { flight = false, star
       reject(Error(`WebGPU did not start within ${startMs / 1000} seconds`))
     }, startMs)
   })
-  const start = open(canvas, flight).then(engine => {
+  const start = open(canvas, options).then(engine => {
     if (expired) engine.dispose()
     return engine
   })

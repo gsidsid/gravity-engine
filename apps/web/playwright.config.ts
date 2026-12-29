@@ -6,7 +6,12 @@ export default defineConfig({
   outputDir: 'artifacts/playwright',
   snapshotPathTemplate: '{testDir}/baselines/{arg}{ext}',
   updateSnapshots: 'none',
-  use: { channel: 'chrome', deviceScaleFactor: 1, trace: 'retain-on-failure' },
+  use: {
+    channel: process.env.GRAVITY_BROWSER ?? 'chrome',
+    headless: !process.env.GRAVITY_HEADED,
+    deviceScaleFactor: 1,
+    trace: 'retain-on-failure',
+  },
   webServer: {
     command: 'node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --strictPort --port 5195',
     url: 'http://127.0.0.1:5195',

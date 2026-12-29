@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { observeGPU } from '../scripts/gpu-observer.mjs'
 import { resolve } from 'node:path'
 
 // Manual production check, after building the web client.
@@ -19,11 +20,14 @@ if (process.argv.includes('--gpu'))
     t.after(() => server.close())
     const browser = await chromium.launch({
       channel: process.env.GRAVITY_BROWSER ?? 'chromium',
+      headless: !process.env.GRAVITY_HEADED,
       args: ['--enable-gpu'],
     })
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 640, height: 360 } })
+    await page.addInitScript(observeGPU)
     const errors = []
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('crash', () => errors.push('Page crashed'))
     const url = new URL('/sandbox.html?start=orbit&at=-0.8,1.88,155000&weather=82&time=12:45', server.resolvedUrls.local[0])
@@ -46,11 +50,8 @@ if (process.argv.includes('--gpu'))
         await page.keyboard.press('p')
         await page.waitForSelector('main[data-status=Paused]')
       }
-      const ext = await page.evaluateHandle(() => {
-        const recovery = document.querySelector('#space').getContext('webgl2').getExtension('WEBGL_lose_context')
-        recovery.loseContext()
-        return recovery
-      })
+      const probe = await page.evaluateHandle(() => window.gpuProbe)
+      await probe.evaluate((gpu) => gpu.interrupt())
       await message.waitFor({ timeout: 5_000 })
       await page.waitForSelector('main[data-status=Paused] .hud[inert]')
       assert.equal(await restart.count(), 0)
@@ -67,8 +68,8 @@ if (process.argv.includes('--gpu'))
         assert.equal((await data()).clock, held.clock)
       }
       // Keep the same JS handle through the wait. A forced navigation fails here.
-      await ext.evaluate((recovery) => recovery.restoreContext())
-      await ext.dispose()
+      await probe.evaluate((gpu) => gpu.resume())
+      await probe.dispose()
       await message.waitFor({ state: 'hidden', timeout: 10_000 })
       await ready()
       assert.equal(await restart.count(), 0)

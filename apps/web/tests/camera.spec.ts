@@ -5,9 +5,9 @@ import { test, expect, type Page } from 'playwright/test'
 const URL = 'http://127.0.0.1:5195/'
 type Point = { x: number; y: number }
 
-async function open(page: Page, query = '') {
+async function open(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(URL + query)
+  await page.goto(URL)
   await expect(page.locator('canvas')).toHaveAttribute('data-status', 'ready', { timeout: 15000 })
 }
 const ship = (page: Page) =>
@@ -35,17 +35,9 @@ async function drag(page: Page, dx = 120, dy = 20) {
   return { stopped, end: await ship(page) }
 }
 
-for (const [name, query, broken] of [
-  ['WebGL 2', '', false],
-  ['WebGPU, or WebGL 2 where it is missing', '?graphics=webgpu', false],
-  ['WebGL 2 after a failed WebGPU start', '?graphics=webgpu', true],
-] as const)
-  test(`a drag turns the camera with ${name}`, async ({ page }) => {
-    if (broken)
-      await page.addInitScript(() => {
-        if (navigator.gpu) navigator.gpu.requestAdapter = async () => null
-      })
-    await open(page, query)
+test('a drag turns the WebGPU camera', async ({ page }) => {
+    await open(page)
+    await expect(page.locator('canvas')).toHaveAttribute('data-graphics', 'webgpu')
     const start = await ship(page)
     const { end } = await drag(page)
     expect(apart(start, end)).toBeGreaterThan(60)
