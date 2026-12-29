@@ -1,9 +1,10 @@
 // Draw slots live in the municipal traffic bank alone. The dispatcher,
 // grade, wheel, contact and optical tables all use the carriage gauge.
 // In particular, the depot vehicles own optical channels 6 and 7.
-export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7', 'consul', 'mica', 'd2'] as const
+export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7', 'consul', 'mica', 'd2', 'h82'] as const
 
 export function chassis(slot:number){
+  if(slot===16)return 5
   if(slot===14)return 1
   if(slot===15||slot===13)return 3
   if(slot===10)return 0
@@ -15,8 +16,11 @@ export function chassis(slot:number){
 // number for the lifetime of a trip. Pick the body once in that domain,
 // before range sorting, upload scheduling or an exchange of detail.
 export function coachSlot(id:number,number:number,through=false){
-  if(id<0 || id>4)return id
+  if(id<0 || id>5)return id
   const unit=Math.imul(number+47*id,0x9e3779b1)>>>27
+  // Leave twenty-seven of the thirty-two full-size freight duties
+  // refrigerated. Dedicated model draws and stops are never remapped.
+  if(id===5)return unit>=27?16:5
   // All scheduled municipal shuttles retain their stop-equipped bodies.
   // Only unrestricted 3.76 m wheelbase highway trips may be a Consul.
   // Only ordinary Ito jobs can take the smaller electric courier.

@@ -25,6 +25,7 @@ const stamps:readonly [Bed,Bed][]=[
   [[.739,2.856,.013],[.787,2.856,.013]],
   [[.760,2.046,.012],[.843,2.046,.012]],
   [[1.044,2.869,.016],[.842,2.869,.016]],
+  [[1.060,3.182,.013],[.865,3.182,.013]],
 ]
 const zinc=metal.satin(0x878b87),satin=metal.turned(0xdddace)
 const gum=metal.elastic(0x171b1b),ash=metal.carbon(0x302f2d)
