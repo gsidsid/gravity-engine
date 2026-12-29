@@ -1,12 +1,16 @@
 import { type Car, iron, seal } from '../../../urban/fleet/schedule'
 import type { V } from '../../../vessel/geometry'
+import { metal } from '../../../port/metalwork'
 import { type Landing, press } from '../motor/pressingDie'
 import { sheet, black } from '../motor/die'
 import { doorStock } from './gtJoint'
 import { atZ, archRadius, ease, footing, lowerX, sideRow, spring, stations } from './gtPlan'
 
 const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
-const lowerLevels=(b:Car)=>b.fine?[.143,.154,.188,.264,.31,.343]:b.mid?[.143,.179,.265,.343]:[.143,.343]
+// The first row sits under the folded sill. Spend the intervening
+// station on the brake channel rather than another hidden sill pleat.
+const lowerLevels=(b:Car)=>b.fine?[.143,.188,.264,.31,.343]:b.mid?[.143,.265,.343]:[.143,.343]
+const liner=metal.elastic(0x080b0d),turn=metal.elastic(0x171c1d)
 
 // Tangent at the axle height and tucked in below. Die, rolled return
 // and tub all use this offset so the arch never has a vertical heel or
@@ -52,22 +56,24 @@ function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
     const row=[p]
     if(fine)row.push(at(.398,.0023+.0018*f))
     if(fine)row.push(at(.39,.0036+.0029*f))
-    if(mid)row.push(at(.383,.002+.002*f))
-    if(mid)row.push(at(rim,-.004))
-    row.push(at(rim,-.017))
+    if(mid){
+      // The rolled edge ends on the 381 mm gauge. An inward flange
+      // turns back under it and steps out into the dark inner shell.
+      row.push(at(.383,.002+.002*f),at(rim,-.009),at(.393,-.036))
+    }else row.push(at(rim,-.017))
     row.push([s*wellX(b),k+rim*c,z+rim*a+bias])
     return row
   })
   const edge=rows[0].length-2
-  press(b,b.ink,rows,s,0,edge)
-  // Textured flexible wheelhouse, terminated on the outer flange.
-  // Keep the carbon stock on the exposed steel tray, out of the tub.
-  press(b,seal,rows,s,edge,edge+1)
+  const hem=mid?edge-1:edge
+  press(b,b.ink,rows,s,0,hem)
+  if(mid)press(b,turn,rows,s,hem,edge)
+  press(b,liner,rows,s,edge,edge+1)
   // A fuel/traction pack separates the two deep tubs. Leave the inside
   // bearing face on the fixed chassis, not on the interchangeable skin.
   if(!panelsOnly){
     const wall=rows.map(r=>r[edge+1])
-    b.t.face(wall,seal,[s,0,0])
+    b.t.face(wall,liner,[s,0,0])
   }
   for(const i of [0,rows.length-1]){
     const row=rows[i],r=row[0]
@@ -83,15 +89,22 @@ function floor(b:Car,s:number,stops:number[]){
 }
 
 export function flanks(b:Car,s:number,panelsOnly:boolean){
-  const stops=stations(b)
-  // Keep a station at the exit of each lower jamb fillet. Otherwise
-  // the 200 mm road-level pitch moves the rear corner into the door.
-  if(b.mid)stops.push(-.640,.884)
+  // Give the undercut its own draw at the exit from the wheel tube.
+  // Both jambs stay on their existing stations. Shift the almost
+  // coincident sample next to the forward jamb rather than double it.
+  const stops=stations(b).filter(z=>!b.mid||z<.862||z>1.067)
+  if(b.mid)stops.push(-.640,.884,.953,1.004)
   stops.sort((a,c)=>a-c)
   const rows=stops.map(z=>{
     const d=Math.min(...b.axles.map(a=>Math.abs(z-a)))
     const y=spring+(d>=archRadius-1e-8?0:Math.sqrt(archRadius*archRadius-d*d))
-    return sideRow(b,atZ(z),s,y)
+    const row=sideRow(b,atZ(z),s,y)
+    // Form the pocket in the actual steel before the seals, handle and
+    // outlet are seated on its triangles. Leave the sill and shoulder
+    // alone so both toe and header still finish flush with the wing.
+    if(b.mid&&z===1.004)for(const p of row)
+      p[0]-=s*.026*ease((p[1]-spring)/.069)*ease((.644-p[1])/.096)
+    return row
   })
   const stock=doorStock(b,s)
   stock.stamp(rows)

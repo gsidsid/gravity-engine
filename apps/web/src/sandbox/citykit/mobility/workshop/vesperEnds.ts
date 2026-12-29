@@ -1,8 +1,8 @@
 import { type Car, sides, steel, iron, seal, alloy } from '../../../urban/fleet/schedule'
 import { type Coating, type V } from '../../../vessel/geometry'
-import { roll, press, type Landing } from '../motor/pressingDie'
+import { roll, press } from '../motor/pressingDie'
 import { sheet } from '../motor/die'
-import { bonnet } from '../motor/bonnet'
+import { metal } from '../../../port/metalwork'
 import { end, top, pin } from '../heavy/form'
 import { orbit, flint, silver, cast } from './marqueShell'
 import { coal, edge, garnet } from './shop'
@@ -107,24 +107,25 @@ const rails:Rail[]=[
   [.858, 2.368, .81,.586,  .561,.652,.713, .024,.026, .741,2.074,.718],
   [.88,  2.328, .935,.354, .579,.647,.715, .027,.027, .758,2.068,.714],
   [.895, 2.269, .988,.148, .592,.637,.718, .03, .028, .77, 2.058,.711],
-  [.899, 2.224, .999,.022, .597,.625,.722, .032,.029, .777,2.051,.707],
-  [.897, 2.165, .996,-.09, .598,.62, .726, .034,.03,  .785,2.038,.704],
-  [.883, 2.107, .93,-.36,  .597,.623,.731, .035,.029, .791,2.028,.702],
-  [.85,  2.057, .796,-.605,.593,.627,.736, .036,.028, .798,2.013,.701],
-  [.81,  2.027, .565,-.825,.585,.633,.733, .037,.028, .802,1.993,.698],
+  [.894, 2.224, .994,-.11, .594,.629,.722, .032,.029, .777,2.051,.707],
+  [.882, 2.165, .969,-.249,.596,.624,.726, .034,.028, .783,2.038,.704],
+  [.863, 2.107, .918,-.397,.597,.623,.731, .035,.027, .783,2.028,.702],
+  [.837, 2.057, .834,-.55, .593,.627,.736, .036,.025, .777,2.013,.701],
+  [.804, 2.027, .565,-.825,.585,.633,.733, .037,.021, .767,1.993,.698],
 ]
 
 // Follow the exact cut of the corner as it disappears down the flank.
 // Only the leading turn guide carries the scheduled emission.
 export function wingGuide(b:Car,s:number){
   if(!b.mid)return
-  const arc=rails.slice(13,19)
+  const arc=[[.764,2.443,.094,.995,.522,.658],[.775,2.436,.327,.945,.526,.658],
+    ...rails.slice(14,20)]
   const rows=arc.map(([x,z,u,v,lo,hi],i)=>{
-    const y=.596+.017*i/(arc.length-1)
-    const h=Math.min(.01,.32*(hi-y),.32*(y-lo))
-    const p=(k:number,d:number):V=>[s*(x-u*d),y+h*k,z-v*d]
-    const depth=i===arc.length-1?.041:.069
-    return [p(-1.31,depth),p(-1,.006),p(-.7,.003),p(.7,.003),p(1,.006),p(1.31,depth)]
+    const k=i/(arc.length-1),y=.596+.016*k
+    const h=Math.min(.008,.42*(hi-y),.42*(y-lo))*(1-.42*k*k)
+    const p=(a:number,d:number):V=>[s*(x-u*d),y+h*a,z-v*d]
+    const depth=i===arc.length-1?.029:.051
+    return [p(-1.31,depth),p(-1,.003),p(-.7,.0007),p(.7,.0007),p(1,.003),p(1.31,depth)]
   })
   press(b,coal,rows,s,0,1)
   press(b,silver,rows,s,1,2)
@@ -143,13 +144,22 @@ function frontPress(b:Car){
     [0,1,2,4,7,9,11,12,14,15,16,17,18,19,21,23]
   const course=fine?rails:keep.map(i=>rails[i])
   const station=([x,z,u,v,lo,hi,h,r,draw,w,back,root]:Rail,s:number)=>{
-    const p=(d:number,y:number):V=>[s*(x-d*u),y,z-d*v]
+    // The forward splitter sets back under the nose and turns up at
+    // the outside brakes. On the quarter the sweep dies into the wing,
+    // leaving the lamp datum and the rolled shoulder undisturbed.
+    const lead=Math.min(1,Math.max(0,(z-2.15)/.221))
+    const corner=Math.min(1,Math.max(0,(x-.59)/.307))
+    const p=(d:number,y:number):V=>{
+      const skirt=Math.min(1,Math.max(0,(.513-y)/.319))
+      const step=skirt*skirt*(.032+.017*corner)
+      return [s*(x-u*d-.017*corner*skirt),y,z-v*d-step*lead]
+    }
     const foot=(y:number):V=>[s*w,y,back]
     const mouth=.248+.94*r,deck=.429+.5*r
     const split=.182+r
     const aperture=Math.min(1,Math.max(0,(x-.211)/.049),Math.max(0,(z-2.224)/.086))
     const mount=.011+.044*aperture
-    const lean=x>.8?0:Math.max(0,Math.min(1,(.217-x)/.046))
+    const bridge=x<=.172
     const shoulder=p(.063,h)
     const tie:V=[shoulder[0]*.58+.42*s*w,h+.32*(root-h),shoulder[2]*.58+.42*back]
     // In one section from the undertray to the outer hem of the lid.
@@ -161,14 +171,25 @@ function frontPress(b:Car){
       p(.037,split+.027),p(.033,mouth-.011),p(.029,mouth),
       p(.036,mouth+.01),p(draw,mouth+.025),p(draw+.004,deck-.024),
       p(.023,deck-.009),p(.014,deck+.001),p(.01,deck+.014),
-      p(.008-.025*lean,lo-.026),p(.009-.018*lean,lo-.011),p(.013,lo),
+      p(.014,lo-.026),p(.013,lo-.011),p(.013,lo),
       p(.019,lo+.004),p(mount+.011,lo+.009),p(mount,hi-.008),
       p(.014,hi-.004),p(.006,hi),p(.001,hi+.007),
       p(0,hi+.016),p(.008,h-.016),p(.029,h-.004),shoulder,tie,foot(root),
     ]
+    // Draw the 344 mm bridge with the lamp surround. The crest sits
+    // on the original 2.412 m land, without any rectangular packing
+    // block beneath it. Preserve the full height on the low drawing.
+    if(bridge){
+      a[17]=p(.016,lo)
+      a[18]=p(.016,lo+.004)
+      a[19]=p(.017,lo+.009)
+      a[20]=p(.004,hi-.008)
+      for(let j=21;j<=25;j++)a[j][2]=2.412
+      a[26]=p(.011,h-.004)
+    }
     const selection=fine?null:mid?
       [0,2,4,6,8,9,10,11,12,14,16,17,18,19,20,21,22,24,25,27,29]:
-      [0,2,5,8,9,10,11,12,13,17,19,20,22,24,27,29]
+      [0,2,5,8,9,10,11,12,13,17,19,20,22,25,27,29]
     const row=selection?selection.map(i=>a[i]):a
     if(!mid)return row
     // Upper half of the lamp rises to the light guide. The projectors
@@ -180,7 +201,8 @@ function frontPress(b:Car){
     const lift=Math.min(aperture,Math.max(0,(z-2.341)/.084))
     const ridge=x>.76?.01:.002
     const prism=(at:number,d:number)=>{
-      const base=mount+.011*(1-(at-bottom)/height)
+      const frac=(at-bottom)/height
+      const base=bridge?.017-.013*frac:mount+.011*(1-frac)
       return p(base+(d-base)*lift,at)
     }
     const remain=bottom+height-y
@@ -261,28 +283,44 @@ function frontPress(b:Car){
   }
 }
 
-// Positive-down closed leading edge and a folded trailing edge. Blades
-// have depth so the open areas stay dark from a low driver's viewpoint.
+const shade=metal.elastic(0x080e11),graphite=metal.carbon(0x22272a)
+const nickel=metal.satin(0x756f63)
+
+// Inner and outer ends hook into the exchanger. Viewed from above,
+// there is a deep dark gap between the pressure faces, with a thin
+// turned edge facing the forward airflow. Avoid an expanse of broad
+// grey upward-facing slats across the lower nose.
 function cooling(b:Car,s:number){
-  if(!b.mid)return
   const {t,fine}=b
   const p=(x:number,y:number,z:number):V=>[s*x,y,z]
   const frost=b.theme==='ice',copper=b.theme==='badlands'
-  const n=frost?3:copper?5:4
-  const pitch=.155/n
+  const n=!b.mid||frost?3:copper?5:4
+  const pitch=.143/n
   for(let i=0;i<n;i++){
-    const y=.261+pitch*(i+.5)
+    const y=.266+pitch*(i+.5),inset=.0023*i
     const vane=(x:number,drop:number,z:number)=>{
-      const v=(h:number,d:number)=>p(x,y+h+drop,z-d)
-      const chord=(frost?.63:.32)*pitch
-      return [v(-chord,.132),v(-.004,.007),v(.001,0),v(.004,.002),v(chord,.129)]
+      const v=(h:number,d:number)=>p(x,y+h+drop,z-d-inset)
+      const root=Math.min(.008,.226*pitch)
+      return [v(-root,.133),v(-.006,.034),v(-.003,.003),
+        v(-.0004,0),v(.0021,.0017),v(.004,.018),v(root,.131)]
     }
-    const land=[vane(0,0,2.371-i*.002),vane(.251,.001,2.37-i*.002),
-      vane(.451,.005,2.364-i*.002),vane(.587,.008,2.356-i*.002)]
-    press(b,coal,land,s,0,2)
+    const land=[vane(0,0,2.345),vane(.151,.0005,2.354),
+      vane(.332,.004,2.367),vane(.461,.006,2.362),
+      vane(.526,.007,2.349),vane(.567,.009,2.32)]
+    if(!b.mid){
+      const row=[land[0],land[2],land[5]].map(v=>[v[0],v[2],v[4],v[6]])
+      press(b,shade,row,s,0,1)
+      press(b,cast,row,s,1,2)
+      press(b,graphite,row,s,2,3)
+      continue
+    }
+    press(b,shade,land,s,0,2)
     press(b,frost?silver:flint,land,s,2,3)
-    press(b,cast,land,s,3)
+    press(b,i===n-1?nickel:cast,land,s,3,4)
+    press(b,graphite,land,s,4,5)
+    press(b,shade,land,s,5)
   }
+  if(!b.mid)return
   for(let j=0;j<2;j++){
     const x=.684+j*.043
     // Brake-cooling vanes hook into the upper and lower throat.
@@ -293,19 +331,20 @@ function cooling(b:Car,s:number){
     const blades=[blade(.251,.009,2.352),blade(.313,.004,2.379),
       blade(.411,-.009,2.39),blade(.451,-.017,2.372)]
     press(b,seal,blades,-s,0,2)
-    press(b,flint,blades,-s,2,3)
-    press(b,cast,blades,-s,3)
+    press(b,j?nickel:flint,blades,-s,2,3)
+    press(b,graphite,blades,-s,3)
   }
   if(!fine)return
   const count=copper?19:14
   for(let j=0;j<count;j++){
     const x=.017+.514*j/count
-    t.beam(iron,p(x,.27,2.264),p(x,.427,2.292),copper?.008:.011,.024)
+    t.beam(graphite,p(x,.27,2.264),p(x,.427,2.292),copper?.008:.011,.024)
   }
   // A rolled shear web bears on the air box and the back of each vane.
-  t.beam(cast,p(.413,.252,2.334),p(.405,.444,2.346),.061,.018,.004)
+  t.beam(graphite,p(.407,.242,2.296),p(.396,.444,2.334),.018,.056,.004)
+  t.beam(shade,p(.143,.236,2.295),p(.133,.444,2.319),.014,.046,.003)
   for(const x of [.18,.453]){
-    const z=x<.2?2.373:2.403
+    const z=x<.2?2.3485:2.379
     pin(b,p(x,.225+.009*x,z),end(1),.006,steel)
   }
 }
@@ -362,14 +401,67 @@ function returnAir(b:Car,s:number){
   pin(b,p(.715,.482,2.35),end(-1),.008,alloy)
 }
 
+// Longitudinal crown stations from the cowl datum to the lamp brow.
+// Each carries a centre, the cut of the service panel, a turned wing
+// crest and the buried foot of the shoulder. Both panels share the
+// entire gutter down to the last station. No freestanding wing rib.
+const die=[
+  // Z    centre    joint X/Y   wing X/Y     heel X/Y
+  [1.143,.822,   .597,.819,   .806,.817,   .895,.767],
+  [1.178,.852,   .604,.843,   .808,.853,   .905,.772],
+  [1.232,.872,   .613,.858,   .817,.871,   .916,.774],
+  [1.374,.879,   .626,.863,   .823,.878,   .919,.778],
+  [1.509,.87,    .63, .858,   .821,.876,   .921,.781],
+  [1.686,.85,    .629,.838,   .817,.853,   .914,.762],
+  [1.846,.828,   .623,.817,   .807,.835,   .897,.733],
+  [1.985,.801,   .609,.788,   .795,.802,   .877,.699],
+  [2.089,.774,   .593,.758,   .783,.771,   .858,.675],
+  [2.183,.759,   .575,.741,   .774,.751,   .848,.673],
+  [2.263,.749,   .551,.731,   .758,.736,   .84, .672],
+  [2.304,.744,   .536,.726,   .743,.728,   .832,.671],
+  [2.321,.739,   .526,.72,    .728,.72,    .817,.67],
+  [2.336,.717,   .517,.701,   .712,.695,   .806,.667],
+]
+function bonnetDraw(b:Car){
+  const {fine,mid}=b
+  const ribs=fine?die:die.filter((_,i)=>!(mid?[1,5,8,11]:[1,3,5,7,9,11,12]).includes(i))
+  for(const s of sides){
+    const rows=ribs.map(([z,h,w,y,r,k,x,foot])=>{
+      const pt=(u:number,a:number):V=>[s*u,a,z]
+      if(!mid)return [pt(0,h),pt(w,y),pt(r,k),pt(x,foot)]
+      const shoulder=(x-r)*.37
+      const row=[pt(0,h),pt(w*.51,h-.0034),pt(w-.019,y+.0012),
+        pt(w-.006,y-.001),pt(w,y-.0047),pt(w+.006,y-.0047),pt(w+.012,y+.0008)]
+      if(fine)row.push(pt(w+.036,y+.002))
+      row.push(pt(r-.039,k-.004),pt(r,k),pt(r+shoulder,k-.007))
+      if(fine)row.push(pt(x-.013,foot+.026))
+      row.push(pt(x,foot))
+      return row
+    })
+    if(!mid){press(b,b.ink,rows,s);continue}
+    press(b,b.ink,rows,s,0,4)
+    press(b,shade,rows,s,4,5)
+    press(b,b.ink,rows,s,5)
+    if(!fine)continue
+    // Louvered cowl air pickup, a tight folded extrusion at each
+    // end rather than a row of bars resting on the bonnet.
+    const inlet=(x:number,y:number,z:number):V=>[s*x,y,z]
+    for(let i=0;i<4;i++){
+      const z=1.239+i*.026,base=.872+.007*(z-1.232)/.142
+      const grille=[.178,.192,.302,.421,.434].map((x,j)=>{
+        const a=base-.0034*x/.314-(j===0||j===4?.008:0)
+        return [inlet(x,a-.006,z-.008),inlet(x,a+.004,z-.004),
+          inlet(x,a+.005,z),inlet(x,a-.009,z+.008)]
+      })
+      press(b,shade,grille,-s,0,1)
+      press(b,flint,grille,-s,1,2)
+      press(b,graphite,grille,-s,2,3)
+    }
+  }
+}
+
 function lids(b:Car){
-  const nose:Landing[]=[
-    [1.143,.733,.024,.015,0,.821],[1.228,.748,.041,.023,0,.828],
-    [1.583,.745,.046,.024,0,.819],[1.876,.701,.038,.018,0,.772],
-    [2.118,.661,.032,.016,0,.732],[2.247,.625,.024,.015,0,.717],
-    [2.318,.573,.016,.009,0,.706],
-  ]
-  bonnet(b,nose)
+  bonnetDraw(b)
   roll(b,b.ink,[[-2.302,.759,.045,.018,0,.795],[-2.254,.812,.064,.027,0,.827],
     [-2.154,.802,.067,.036,0,.851],[-2.053,.762,.055,.031,0,.878]],true)
   // A pressure lip is stowed above dark pivot pockets. Keep the coat
@@ -377,18 +469,7 @@ function lids(b:Car){
   roll(b,cast,[[-2.353,.593,.017,.009,0,.838],[-2.303,.716,.022,.012,0,.856],
     [-2.188,.773,.021,.012,0,.869],[-2.117,.759,.014,.009,0,.879]])
   edge(b,[0,.837,-2.361],end(-1),garnet,.508,.018,.035,.008)
-  if(!b.mid)return
-  for(const s of sides){
-    roll(b,b.ink,[[1.133,.069,.039,.017,s*.802,.825],[1.517,.083,.041,.023,s*.791,.84],
-      [1.822,.084,.038,.029,s*.77,.804],[2.023,.081,.031,.018,s*.729,.757],
-      [2.147,.076,.024,.013,s*.702,.724],[2.261,.057,.017,.009,s*.684,.691]],true)
-    if(!b.fine)continue
-    pin(b,[s*.585,.881,-2.233],top,.008)
-    for(let i=0;i<4;i++){
-      const z=1.232+.026*i
-      b.t.beam(iron,[s*.191,.872,z],[s*.403,.87,z],.011,.013)
-    }
-  }
+  if(b.fine)for(const s of sides)pin(b,[s*.585,.881,-2.233],top,.008)
 }
 
 export function vesperEnds(b:Car){

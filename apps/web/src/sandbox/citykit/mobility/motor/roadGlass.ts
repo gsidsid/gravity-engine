@@ -383,6 +383,15 @@ const aperture = String.raw`
             // darker asphalt below it. The cabin occludes both surfaces.
             vec3 outside=mix(vec3(.158,.177,.181),vec3(.423,.536,.586),
               smoothstep(-.231,.169,eye.y+.037*siteNoise(eye.xz*6.)));
+            // During compilation and beyond the thin-pane distance the
+            // second window still attenuates the exterior. The sky is
+            // visible only above the urban horizon, not behind the seats.
+            if(compact&&!enclosed){
+              float altitude=eye.y+.049*siteNoise(eye.xz*7.);
+              vec3 field=mix(vec3(.089,.094,.099),vec3(.173,.181,.184),
+                smoothstep(-.147,.061,altitude));
+              outside=mix(field,outside*.72,smoothstep(.106,.47,altitude));
+            }
             outside*=.154+.846*roadDay;
             if(coach)outside+=vec3(.037,.032,.024)*night;
             ${outsidePlant}
