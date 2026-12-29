@@ -9,6 +9,7 @@ import { flint, silver, orbit, cast } from './marqueShell'
 import { coal, nickel } from './shop'
 import { coupeBadge } from './coupePlan'
 import { optics } from './coupeOptics'
+import { hatchEdge, hatchMouth } from './coupeReturns'
 
 // A double draw from the cowl with a pair of narrow pressure outlets.
 // The underside of each return is dark through the real gap underneath
@@ -30,14 +31,44 @@ function lid(b:Car,frame:Frame,q:number){
       p(w-.042,d-.002),p(w-.031,d-.007),p(w-.023,d-.01),
       p(w+.001,Math.min(d-.027,h-.014))]
   })
-  const shell=fine?rows:rows.filter((_,i)=>i!==2&&i!==6)
-  press(b,b.ink,shell,q,0,2)
-  press(b,mid?coal:b.ink,shell,q,2,4)
-  press(b,b.ink,shell,q,4,8)
-  press(b,seal,shell,q,8,9)
-  press(b,b.ink,shell,q,9,10)
-  for(const i of [0,rows.length-1]){
-    const row=rows[i]
+  // Preserve every original shut, hard mounting station and louvre at
+  // the cowl. Interleave a cubic contour where the centre of the panel
+  // rolls towards the nose. Uneven longitudinal spans require tangents
+  // in metres, otherwise the short last draw will show a hard bright band.
+  const stations:V[][]=[]
+  const fair=(i:number,t:number)=>{
+    const a=rows[i],r=rows[i+1],u=rows[Math.max(0,i-1)],v=rows[Math.min(i+2,rows.length-1)]
+    const d=r[0][2]-a[0][2]
+    const l=d/(r[0][2]-u[0][2]),h=d/(v[0][2]-a[0][2])
+    return a.map((p,j):V=>{
+      const position=(axis:number)=>{
+        const m0=(r[j][axis]-u[j][axis])*l,m1=(v[j][axis]-p[axis])*h
+        return p[axis]+t*t*(3-2*t)*(r[j][axis]-p[axis])+t*(1-t)*((1-t)*m0-t*m1)
+      }
+      return [position(0),position(1),p[2]+t*d]
+    })
+  }
+  for(let i=0;i<rows.length;i++){
+    if(mid||i!==2&&i!==6)stations.push(rows[i])
+    if(i<3||i===rows.length-1||!mid)continue
+    if(fine)stations.push(fair(i,1/3),fair(i,2/3))
+    else stations.push(fair(i,.5))
+  }
+  const shell=stations.map((v)=>{
+    const p=mix(v[0],v[1],.47),a=mix(v[6],v[7],.52)
+    // A common tangent at the centreline and a shallow crown above
+    // the intake form a continuous satin reflection on each half.
+    p[1]=v[0][1]
+    a[1]+=.0018
+    return [v[0],p,...v.slice(1,7),a,...v.slice(7)]
+  })
+  press(b,b.ink,shell,q,0,3)
+  press(b,mid?coal:b.ink,shell,q,3,5)
+  press(b,b.ink,shell,q,5,10)
+  press(b,seal,shell,q,10,11)
+  press(b,b.ink,shell,q,11,12)
+  for(const i of [0,shell.length-1]){
+    const row=shell[i]
     const floor=(p:V):V=>[p[0],row.at(-1)![1]-.003,p[2]]
     for(let j=1;j<row.length;j++)sheet(b,cast,row[j-1],row[j],floor(row[j]),floor(row[j-1]),[0,0,i?1:-1])
   }
@@ -66,6 +97,22 @@ function lid(b:Car,frame:Frame,q:number){
 // Draw the outboard shoulder around the lamp carrier, over the end of
 // the intrusion bar. Its outboard return doubles as the duct's cheek.
 function corners(b:Car,q:number){
+  // Continue the wing over the last transverse closure at 2.028.
+  // Its rear contour meets the top of the wheel pressing, and the
+  // narrow inner leg returns under the folded edge of the bonnet.
+  const extension=[
+    [2.028,.647,.699,.822,b.fine?.6507:.651,.843,.63],
+    [2.052,.646,.692,.812,.648,.848,.628],
+    [2.085,.641,.681,.798,.639,.854,.616],
+    [2.112,.635,.668,.782,.629,.846,.606],
+    [2.137,.629,.648,.754,.613,.826,.581],
+  ].map(([z,u,y,v,h,x,l])=>{
+    const at=(a:number,k:number):V=>[q*a,k,z]
+    return [at(u-.015,y-.023),at(u,y),at(v,h),at(x,l),at(x-.007,l-.039)]
+  })
+  press(b,b.ink,extension,q,0,1)
+  press(b,b.ink,extension,q,1,3)
+  press(b,b.ink,extension,q,3,4)
   roll(b,b.ink,[
     [1.925,.061,.225,.033,q*.829,.42],[1.991,.084,.234,.053,q*.809,.417],
     [2.063,.086,.233,.046,q*.801,.407],[2.104,.053,.197,.028,q*.818,.394],
@@ -104,34 +151,72 @@ function mouth(b:Car,q:number){
   }
   form(b.ink,1.013,2.194,1)
   form(black,.922,2.197,0)
-  form(iron,.845,2.155,-1)
-  t.face(last,seal,[0,0,1])
+  form(iron,.86,2.167,-1)
+  // The dark heater core is above the end of the front crash box. Lift
+  // it 4 mm clear even at the outboard tip of the inlet's 38 mm crown.
+  const sink=last.map(([x,y]):V=>[x,y,2.149-.009*x*x])
+  for(let i=0;i<last.length;i++){
+    const j=(i+1)%last.length
+    sheet(b,coal,last[i],last[j],sink[j],sink[i],[0,0,1])
+  }
+  t.face(sink,seal,[0,0,1])
   if(!mid)return
-  for(let i=0;i<(fine?7:4);i++){
-    const h=.252+i*(fine?.028:.052)
-    const x=.549-1.185*Math.abs(h-.344)
-    const l=front(.054,h,2.147),r=front(x,h,2.14)
-    const a=front(.054,h-.013,2.167),c=front(x,h-.013,2.159)
-    sheet(b,i===0?flint:cast,l,r,c,a,Y)
-    sheet(b,coal,a,c,front(x,h-.018,2.144),front(.054,h-.018,2.144),[0,-1,0])
+  // Deep hollow extrusions. The visible polished shoulder folds back
+  // into a darker pressure face and an unpainted heel. Fin pitch and
+  // blade pitch are intentionally independent to keep oblique views open.
+  for(let i=0;i<(fine?6:4);i++){
+    const h=.262+i*(fine?.031:.049)
+    const x=.558-1.33*Math.abs(h-.342)
+    const wing=(u:number)=>{
+      const k=u*u
+      const pt=(v:number,z:number)=>front(u,h+v,z-.028*k)
+      return [pt(-.008,2.144),pt(-.006,2.171),pt(-.003,2.177),
+        pt(0,2.178),pt(.003,2.176),pt(.009,2.146)]
+    }
+    const span=(fine?[.061,.19,.34,x]:[.061,.227,x]).map(wing)
+    press(b,coal,span,q,0,2)
+    press(b,i===0||i===5?steel:cast,span,q,2,4)
+    press(b,iron,span,q,4,5)
+    t.face(span[0],coal,[-q,0,0])
+    t.face(span.at(-1)!,coal,[q,0,0])
   }
-  if(fine)for(let i=0;i<9;i++){
-    const x=.073+i*.044
-    t.beam(iron,front(x,.243,2.148),front(x,.438-.061*x,2.159),.007,.009)
+  if(fine){
+    // Thin corrugated fins seat in the core rather than on the lip.
+    for(let i=0;i<18;i++){
+      const x=.082+i*.025
+      const base=Math.max(.242,.258+(x-.43)*.8)
+      const top=Math.min(.441-.03*x,.421-(x-.435)*.735)
+      const z=2.149-.009*x*x
+      const rib=(y:number)=>[front(x-.005,y,z-.004),front(x-.001,y,z+.006),
+        front(x+.002,y,z+.006),front(x+.007,y,z-.004)]
+      press(b,i%6===0?cast:iron,[rib(base),rib(top)],-q)
+    }
+    for(const x of [.125,.399])t.pipe(flint,front(x,.239,2.154),front(x,.435,2.154),.0047,7)
   }
-  // Brake air curtain. The blade stands well inside the crash beam ends.
-  const path=[front(.667,.255,2.178),front(.812,.252,2.138),
-    front(.849,.47,2.116),front(.732,.49,2.168)]
-  const back=path.map(([x,y,z]):V=>[x,y,z-.084])
-  sheet(b,seal,path[0],path[1],path[2],path[3],[q,0,1])
+  // Recessed brake curtain. Keep the inboard throat deep and taper it
+  // back out where it wraps the load-bearing ends of the impact beam.
+  const path=[front(.665,.255,2.186),front(.813,.252,2.152),
+    front(.852,.47,2.133),front(.732,.49,2.176)]
+  const back=path.map(([x,y,z],i):V=>[x,y,z-(i===0||i===3?.035:.023)])
+  const rim=path.map(([x,y,z]):V=>[q*(.761+1.112*(Math.abs(x)-.761)),
+    .37+1.086*(y-.37),z-.004])
+  const bed=rim.map(([x,y,z]):V=>[x,y,z-.079])
+  sheet(b,seal,back[0],back[1],back[2],back[3],[q,0,1])
   for(let i=0;i<4;i++){
     const j=(i+1)%4
-    sheet(b,iron,path[i],path[j],back[j],back[i],i%2?[i===1?q:-q,0,0]:[0,i===2?1:-1,0])
+    const n:V=i%2?[i===1?q:-q,0,0]:[0,i===2?1:-1,0]
+    sheet(b,iron,path[i],path[j],back[j],back[i],[-n[0],-n[1],0])
+    sheet(b,flint,rim[i],rim[j],path[j],path[i],[q,0,1])
+    sheet(b,b.ink,rim[i],rim[j],bed[j],bed[i],n)
   }
   for(let i=0;i<3;i++){
-    const u=.199+i*.247
+    const u=.177+i*.275
     const p=mix(path[0],path[3],u),c=mix(path[1],path[2],u)
-    t.beam(i===2?silver:flint,p,c,.011,.018)
+    const l=mix(back[0],back[3],u+.058),r=mix(back[1],back[2],u+.058)
+    const edge=([x,y,z]:V):V=>[x,y-.005,z-.004]
+    sheet(b,cast,p,c,r,l,Y)
+    sheet(b,i===2?silver:flint,p,c,edge(c),edge(p),[q,0,1])
+    sheet(b,coal,edge(p),edge(c),r,l,[0,-1,0])
   }
 }
 
@@ -243,5 +328,7 @@ export function coupeEnds(b:Car,frame:Frame){
     lid(b,frame,s)
     mouth(b,s)
     tail(b,s)
+    hatchEdge(b,s)
   }
+  hatchMouth(b)
 }

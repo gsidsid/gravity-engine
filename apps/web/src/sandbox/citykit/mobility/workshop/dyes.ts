@@ -97,6 +97,17 @@ export const coachDye=String.raw`
         vec3 powder=yard<21.?vec3(65.,67.,63.):yard<42.?vec3(100.,106.,103.):vec3(90.,81.,70.);
         vColor.rgb*=vec3(24.,26.,25.)/powder;
       }
+      // The showroom interlock cuts power at the relays. The parked
+      // LEDs already report zero emission to Lumen, but their daytime
+      // chip colours would still read as lit under inspection lights.
+      // Multiplying in pigment space models the outward and return
+      // trips through the smoked lens. Preserve carrier, UV and clock.
+      if(uv.x>.017&&uv.x<.211&&uv.y< -13.99&&uv.y> -23.01){
+        int displayLens=int(floor((-4.-uv.y)*.5+.025));
+        if(displayLens==5)vColor.rgb*=vec3(.313,.342,.371);
+        else if(displayLens==6)vColor.rgb*=vec3(.431,.371,.347);
+        else if(displayLens==9)vColor.rgb*=vec3(.443,.378,.307);
+      }
       // Show stands are horizontal, with a known angle to the ceiling
       // rails. Carry the yaw in the spare component coordinate on the
       // charted enamel alone. Glass uses this varying for its own rays.

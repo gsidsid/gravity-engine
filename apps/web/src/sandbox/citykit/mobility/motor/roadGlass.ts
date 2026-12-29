@@ -776,14 +776,39 @@ export const roadGlass = String.raw`
               vec2 arc=vec2((u-.142)*.91,1.064-q.y);
               corners=.23*smoothstep(.785,.997,length(arc))+.135*smoothstep(.875,.994,q.y);
             }
+            bool display=motorLights.x>3.5&&motorLights.y<0.;
             float buildup=(edgeSoil+.64*corners)*closeSkin*clamp(.54+.26*line+.37*grit,.0,1.);
+            if(display)buildup*=.124;
             vec3 dust=lotCode>=42.?vec3(.349,.228,.126):
               lotCode>=21.?vec3(.421,.514,.531):vec3(.176,.213,.221);
             cabin=mix(cabin,dust*(.23+.77*roadDay),buildup*.49);
             if(!flank&&!frontGlass&&compact){
+              // An approximately 1 mm heater ribbon in the rear leaf.
+              // Integrate subpixel copper into the glass as it recedes,
+              // retaining the two collector bars and terminal tabs.
               float heat=abs(fract(q.y*17.)-.5);
-              float wire=1.-smoothstep(.016,.032+17.*pixel,heat);
-              cabin=mix(cabin,vec3(.109,.068,.043),wire*rail*.51*(1.-smoothstep(.002,.018,pixel)));
+              float wire=(1.-smoothstep(.009,.022+8.5*pixel,heat))*min(1.,.0021/pixel);
+              float border=min(q.x,1.-q.x);
+              float bus=1.-smoothstep(.0023,.0056+pixel,abs(border-.055));
+              float heatBand=smoothstep(.129,.141+pixel,q.y)*(1.-smoothstep(.835,.849+pixel,q.y));
+              float circuit=max(wire*smoothstep(.05,.057+pixel,border),bus)*heatBand;
+              float terminal=1.-smoothstep(.006,.011+pixel,
+                max(abs(border-.055),.421*abs(q.y-.252)));
+              cabin=mix(cabin,vec3(.143,.09,.053),max(circuit*.571,terminal*.79)*closeSkin);
+            }
+            if(motorLights.y<0.){
+              // Screen-printed ceramic dots soften the line between the
+              // enamel border and the transparent laminate. Resolve two
+              // staggered rows at arm’s reach, then their average coverage.
+              float border=1.-smoothstep(.018,.027+pixel,seam);
+              float row=smoothstep(.017,.024+pixel,seam)*(1.-smoothstep(.036,.044+pixel,seam));
+              vec2 tile=q*vec2(flank?102.:163.,47.);
+              tile.x+=mod(floor(tile.y),2.)*.5;
+              float d=length(fract(tile)-.5);
+              float dotMask=1.-smoothstep(.22,.311+min(.22,43.*pixel),d);
+              float fade=1.-smoothstep(.0019,.0061,pixel);
+              float frit=max(border,row*mix(.193,dotMask,fade));
+              cabin=mix(cabin,vec3(.029,.036,.043),frit*.87*closeSkin);
             }
             // A reflected instrument brow, with the side and rear panes
             // kept clear. Its offset follows the eye at a shallower depth.
@@ -866,12 +891,30 @@ export const roadGlass = String.raw`
         #if defined(LUMEN) && defined(MOTOR_TRACTION)
           // Lumen returns the actual environment on the outside. A second
           // opaque cyan sky here buries the seats in bright overcast.
-          if(motorLights.y<0.)film*=mix(.61,.34,roadDay)*(1.-.47*graze);
+          if(motorLights.y<0.){
+            film*=mix(.524,.306,roadDay)*(1.-.47*graze);
+            // A second, dimmer horizon is trapped at the back of the
+            // interlayer. Keep the printed border opaque at both angles.
+            float theta=(lineOfSky-shift*1.7)/(.014+pixel);
+            film+=vec3(.028,.032,.034)*roadDay*closeSkin/(1.+theta*theta);
+            vec3 interlayer=flank?vec3(.807,.884,.887):vec3(.892,.931,.935);
+            transmitted*=mix(interlayer,vec3(1.),frontCos*frontCos);
+          }
         #endif
         film+=vec3(.071,.066,.05)*trace*(.18+.82*roadDay);
         glazing*=tintGlass;
         glazing=glazing*(1.-.61*through)+transmitted*(.93*through);
         vec3 inside=transmitted*transmitted*through;
         vec3 coating=film*film*sheen*(.284+.576*graze);
+        #if defined(LUMEN) && defined(MOTOR_TRACTION) && defined(PORT_FINISH)
+          // A locked, unlit display cabin has no emissive lamp. Keep
+          // the seat and the dark film from acquiring the night gain
+          // of the occupied cars driving past the showroom.
+          if(motorLights.y<0.&&motorLights.x>3.5){
+            float gain=max(1.,citySun.w);
+            inside*=inversesqrt(gain);
+            coating/=gain;
+          }
+        #endif
         roadWindow=vec4(inside+coating,1.-seal*closeSkin);
 `

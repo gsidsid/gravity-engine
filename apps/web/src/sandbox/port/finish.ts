@@ -487,6 +487,10 @@ export class PortFinish extends MaterialPluginBase {
           ubo.setTexture('cityShapes',shapes)
           bindWalls(ubo,scene,mesh)
         }
+      }else if(mesh.metadata?.gravityMobile&&mesh.metadata?.city&&mesh.metadata?.parked){
+        // Parked city traffic has no building relief binding. The dealer
+        // clear coat uses the same scene light gain as the galleries.
+        ubo.updateFloat4('citySun',0,0,0,pipelineOf(scene)?.frame.kindled??1)
       }
       ubo.setTexture('grainMap', this.surfaces.grain)
       ubo.setTexture('finishMap', this.surfaces.finish)
