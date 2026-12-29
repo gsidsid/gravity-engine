@@ -1,5 +1,6 @@
+import { callPoint, chase, union } from './riserCopper'
 import type { Bearing } from './supports'
-import { brass, gun, hands, iron, nickel, seal, steel } from './supportsKit'
+import { brass, gun, hands, iron, seal, steel } from './supportsKit'
 import { cheek, ember, forge, mica, mint } from './pierSide'
 
 // Copper. A dustproof platform call point sits in the web of the
@@ -23,6 +24,7 @@ export function annunciator(a: Bearing, q:number, cap:number) {
   // pressed louvers sit inside the flange, below the service bridge.
   const air=cheek(a,-s)
   air.block(iron,q+.081,1.692,z,.526,1.367,.052)
+  chase(a,s,z,speaker)
   if(!fine)return
   for(let j=0;j<4;j++)air.fold(j===3?brass:steel,q+.104,q+.136,2.164-j*.138,z,.421,.085)
   for(const k of hands){
@@ -30,15 +32,9 @@ export function annunciator(a: Bearing, q:number, cap:number) {
     block(k<0?brass:steel,.533,1.624,u,.047,.948,.094)
     block(k===s?forge:mica,.543,1.215,u,.093,.128,.087)
   }
-  if(speaker){
-    // Truncated horns under the grille; the call button has a
-    // protective lip and a rebate, with a separate annular contact.
-    cast(iron,.602,1.812,z,.524,.341,.06,.051)
-    for(let j=0;j<4;j++)fold(j===0?steel:mica,.625,.664,1.927-j*.071,z,.411,.048)
-    boss(mica,.587,.631,1.386,z,.168,12)
-    boss(seal,.622,.656,1.386,z,.119,10)
-    boss(brass,.645,.677,1.386,z,.076,8)
-    block(nickel,.59,1.558,z,.371,.029,.064)
+  if(!corner){
+    if(speaker)callPoint(a,s,z)
+    else union(a,s,z)
   }else{
     cast(iron,.591,1.647,z,.541,.758,.118,.071)
     boss(steel,.634,.673,1.624,z,.213,10)
