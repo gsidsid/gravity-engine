@@ -1,0 +1,110 @@
+import { fragmentSource } from '../src/sandbox/ocean/surface.ts'
+import { WaveMaps } from '../src/sandbox/ocean/mipmaps.ts'
+import { packPatches } from '../src/sandbox/ocean/cascades.ts'
+import { createPattern, patternSize } from '../src/sandbox/ocean/pattern.ts'
+import { seas } from '../src/sandbox/ocean/liquids.ts'
+
+// Reconstruct the previous work order with the same production shader.
+// The early material exit must preserve every channel, including open leads.
+function lateIce(source) {
+  const start = source.indexOf('  float packRim=0.;')
+  const read = source.indexOf('    Pack pack=seeIce(')
+  const end = source.indexOf('    packRim=pack.under;')
+  const lean = source.indexOf('  // Lean a face')
+  const rim = source.indexOf('    // Under the rim')
+  if (!(start > 0 && read > start && end > read && lean > end && rim > lean)) throw Error('Missing ice work boundary')
+  return source.slice(0, start) + source.slice(lean, rim) +
+    source.slice(read, end) + source.slice(rim).replaceAll('packRim', 'pack.under')
+}
+
+// True material attachments, fixed plane. Vary metres per output pixel,
+// camera grazing angle, sunlight, thickness, latitude and the ice boundary.
+export async function compare({ scene, fragment, RawTexture, Constants }) {
+  const width = 128, height = 80
+  const sea = seas.ocean, patchAt = [], textures = {}
+  const waves = new WaveMaps(scene, sea)
+  for (const { name, texture, cascade } of waves.layers) {
+    textures[name] = texture
+    cascade.step(0, 11, 6)
+  }
+  waves.upload()
+  packPatches(patchAt, [0, 0])
+  function chart(name, n, h, fill) {
+    const t = RawTexture.CreateRGBATexture(new Float32Array(4 * n * h).fill(fill), n, h,
+      scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+    textures[name] = t
+  }
+  textures.pattern = RawTexture.CreateRGBATexture(createPattern(), patternSize, patternSize, scene,
+    true, false, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
+  textures.pattern.wrapU = textures.pattern.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+  textures.pattern.anisotropicFilteringLevel = 4
+  chart('coast', 64, 64, 40000.5)
+  chart('shelf', 64, 128, 6)
+  for (const name of ['terrain', 'shallows']) chart(name, 1, 1, 0)
+  textures.washMap = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene)
+  const render = source => fragment({
+    name: 'Ice study', source, width, height, defines: ['#define BEND 5.0e-7'],
+    outputs: ['rgba16float', 'rgba8unorm', 'rgba8unorm', 'rgba8unorm'],
+    samplers: Object.keys(textures),
+    uniforms: ['shelfBox','absorbs','scatters','bed','sun','patchAt','surf','roller','metres',
+      'cameraPosition','body','seaState','airflow','seaLevel','ice','shoreOrigin'],
+    vertexShader: `
+      attribute vec2 position;
+      varying vec3 location,worldPoint;
+      varying vec4 blow;
+      uniform float metres;
+      void main(){
+        gl_Position=vec4(position,0.,1.);
+        location=vec3(position.x*64.,0.,position.y*40.)*metres;
+        worldPoint=location;
+        blow=vec4(0.);
+      }`,
+  })
+  const original = await render(lateIce(fragmentSource))
+  const ordered = await render(fragmentSource)
+  const reports = []
+  const frost = [1, 5.603309108069891e-6, -1.837616353722778e-7, 4.1125660033494755]
+  for (const [metres, x, z, ice, low] of [
+    [.04, 0, 0, frost, true], [.10, 233, 155, frost, false], [.2, 87, -50, frost, true],
+    [.35, -150, 430, frost, true], [.65, 150, 267, frost, false], [1, 0, 0, frost, true],
+    [2, 50, -150, frost, false], [4, -500, 800, frost, true], [14, 0, 0, frost, false],
+    [.2, 37, -200, [.5, 0, 0, .29], false], [.5, 0, 0, [.25, .01, 0, .4], true],
+    // Pressure ridges and broken plates near the narrowest branches of the leads.
+    ...[-200, -100].flatMap(z => [.04,.1,.2,.35,.5,1].map(m => [m,-30,z,frost,true])),
+    [1, 0, 0, [0, 0, 0, 0], false],
+  ]) {
+    const sun = low ? [.96,.15,.236] : [.3,.94,.16]
+    async function sample(fx) {
+      fx.draw(e => {
+        for (const name in textures) e.setTexture(name, textures[name])
+        e.setFloat4('shelfBox', -100000, -100000, .000005, 64).setFloat('seaLevel', 0)
+        e.setFloat3('absorbs', ...sea.absorbs).setFloat3('scatters', ...sea.scatters)
+        e.setFloat3('bed', ...sea.bed).setFloat3('sun', ...sun)
+        e.setArray4('patchAt', patchAt).setFloat4('surf', 7.5, .25, sea.gravity, sea.foams).setFloat('roller', 1)
+        e.setFloat4('body', ...waves.layers.map(l => l.cascade.variance), sea.index)
+        e.setFloat4('seaState', 0, 17, 12.53, 0).setFloat2('airflow', 11, 6)
+        e.setFloat('metres', metres).setFloat4('ice', ...ice).setFloat2('shoreOrigin', x, z)
+        e.setFloat3('cameraPosition', 0, (low ? 50 : 350) * metres, (low ? -240 : 0) * metres)
+      }, { clear: [0, 0, 0, 0] })
+      const images = []
+      for (let i = 0; i < 4; i++) images.push(await fx.read(i))
+      return images
+    }
+    const reference = await sample(original), next = await sample(ordered)
+    const exact = reference.map((plane, i) => plane.reduce((n, v, k) => n + Number(v !== next[i][k]), 0))
+    const tags = {}
+    let shadow = 0
+    for (let i = 3; i < reference[3].length; i += 4) {
+      const tag = reference[3][i]
+      tags[tag] = (tags[tag] ?? 0) + 1
+      if (tag === 1 && reference[3][i - 2] < 250) shadow++
+    }
+    reports.push({ metres, x, z, low, tags, exact, shadow })
+  }
+  original.dispose()
+  ordered.dispose()
+  for (const { name } of waves.layers) delete textures[name]
+  waves.dispose()
+  for (const image of Object.values(textures)) image.dispose()
+  return reports
+}

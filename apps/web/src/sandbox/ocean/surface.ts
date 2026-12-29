@@ -551,6 +551,18 @@ void main(){
     gl_FragColor=vec4(0.);
     return;
   }
+  // Keep slope derivatives and the underwater exit common. Only open
+  // water needs foam, refraction and the bed beneath the ice.
+  float packRim=0.;
+  if(icy>0.){
+    Pack pack=seeIce(chart,v,sun,down,pixel);
+    if(pack.on>.5){
+      lumenSurface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.,0.);
+      gl_FragColor=vec4(0.);
+      return;
+    }
+    packRim=pack.under;
+  }
   // Lean a face that a filtered slope turned away just far enough to be seen.
   n=normalize(n+v*max(0.,.02-dot(n,v)));
 
@@ -775,14 +787,8 @@ void main(){
   float film2=smoothstep(0.,.06,depth);
   float veil=saturate(thick*1.15);
   if(icy>0.){
-    Pack pack=seeIce(chart,v,sun,down,pixel);
-    if(pack.on>.5){
-      lumenSurface(pack.n,pack.tone,pack.rough,0.,pack.sun,pack.ao,1.,0.);
-      gl_FragColor=vec4(0.);
-      return;
-    }
     // Under the rim the ice goes on and shines through; brash calms the lead.
-    column=mix(column,vec3(.05,.17,.19),.7*pack.under*pack.under);
+    column=mix(column,vec3(.05,.17,.19),.7*packRim*packRim);
   }
   // The last centimetres dissolve, so the real ground shows through.
   float dither=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(seaState.y,64.),vec2(.06711056,.00583715))));
