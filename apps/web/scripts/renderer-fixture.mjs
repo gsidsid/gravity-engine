@@ -132,7 +132,7 @@ const fixture = {
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,navigate:typeof route==="undefined"?undefined:route.go,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
         // Keep the production camera-update argument. Replaying without it
