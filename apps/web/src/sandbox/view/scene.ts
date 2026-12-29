@@ -29,9 +29,8 @@ import '@babylonjs/core/Culling/ray'
 import type {Wounds} from '../vessel'
 import {kestrelAssembly,type Assembly} from '../avionics/assembly'
 import {createStation,stationRange} from '../station'
-import {askForCopies,warm} from './rehearse'
+import {readyForDraw,warm} from './rehearse'
 import {advance,finish,wait,type Built,type Slices} from './slices'
-import {Mesh} from '@babylonjs/core/Meshes/mesh'
 import {captureHorizon} from '../vessel/environment'
 import {createEffects} from '../particles'
 import {createWreckage} from '../particles/wreckage'
@@ -135,7 +134,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  const launch=launchFence(device(engine).queue,done=>engine.onEndFrameObservable.addOnce(done),
    previousMs=>advanceSubstances(scene,previousMs))
  scene.useRightHandedSystem=true
- scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
  scene.clearColor=new Color4(.002,.006,.014,1)
  const camera=new Observer('observer',2.3,1.26,42,V.Zero(),scene)
  camera.minZ=.16;camera.maxZ=52000
@@ -210,7 +208,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    // From here on it is drawn with nothing revealed. That asks the graphics card
    // for all that is new, and shows no pixel.
    for(;screens<3;screens++)do yield wait
-   while(!cockpit.root.getChildMeshes().every(mesh=>mesh.isReady(true)))
+   while(!cockpit.root.getChildMeshes().every(readyForDraw))
  }
  let sample:Tick|undefined,storedPath:Tick['craft']['path_m']=[],entry:EntryFrame|undefined
  const nightWatch=new URLSearchParams(location.search).get('watch')==='night'

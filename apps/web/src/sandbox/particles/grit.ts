@@ -104,7 +104,7 @@ export function createGrit(scene: Scene) {
   // A nonzero forcedInstanceCount selects the thin-instance program even
   // though the drops have their own buffers instead of instance matrices.
   scene.onBeforeRenderObservable.addOnce(() => {
-    if (!mesh.isDisposed() && mesh.material === material) readyAsCopies(mesh, true)
+    if (!mesh.isDisposed() && mesh.material === material) readyAsCopies(mesh)
   })
   const live: Grain[] = [], pixel = new Vector2(), sky = new Vector3()
   let next = 0, turn = 0

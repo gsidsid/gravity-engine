@@ -1,9 +1,8 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
-import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Scene } from '@babylonjs/core/scene'
 import { reserveSurfaces } from '../../gpu/surfaces.ts'
 import { substancesReady } from '../light/substance'
-import { drawsCopies, readyAsCopies } from './rehearse'
+import { drawsCopies, readyForDraw } from './rehearse'
 import { advance, wait, type Slices } from './slices'
 
 /** Milliseconds of main-thread work after a frame. A slow draw must never
@@ -37,17 +36,14 @@ export type Part = {
 export function drawable(scene: Scene) {
   let all = !scene.getWaitingItemsCount()
   for (const mesh of scene.meshes)
-    if (mesh.isEnabled() && mesh.isVisible && mesh.subMeshes?.length && !mesh.isReady(true)) all = false
+    if (mesh.isEnabled() && mesh.isVisible && !ready(mesh)) all = false
   return all
 }
 
 const variant = (mesh: AbstractMesh) => mesh.material?.uniqueId + ' ' + drawsCopies(mesh)
 function ready(mesh: AbstractMesh) {
   if (mesh.isDisposed() || !mesh.subMeshes?.length) return true
-  // A builder and its first sweep can share a turn. Babylon's new-mesh
-  // observer has not necessarily attached askForCopies yet.
-  return !mesh.hasThinInstances && drawsCopies(mesh)
-    ? readyAsCopies(mesh as Mesh, true) : mesh.isReady(true)
+  return readyForDraw(mesh)
 }
 
 /** Start every shader, then poll only those still compiling. A successful

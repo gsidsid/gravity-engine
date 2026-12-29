@@ -15,6 +15,7 @@ import { outline, passengerOutline } from '../view/outline'
 import { cityCells, cityOutline, type CityBlock, type CityCell } from '../view/cityOutline'
 import { districtBatches } from './districts.ts'
 import { revealWeight } from '../view/handover'
+import { readyForDraw } from '../view/rehearse'
 import { wait, type Slices } from '../view/slices'
 import type { neighborOf } from '../view/neighbor'
 import { portHalfExtents } from '../land/field'
@@ -477,7 +478,7 @@ export function distantPort(scene: Scene, world: WorldKey) {
       while (!gone && lit && root.isEnabled() && pending.length) {
         const missing: typeof pending = []
         for (const mesh of pending) {
-          if (!mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && !mesh.isReady(true)) {
+          if (!mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && !readyForDraw(mesh)) {
             for (const sub of mesh.subMeshes ?? []) {
               const effect = sub.effect ?? mesh.material?.getEffect()
               if (effect?.allFallbacksProcessed() && effect.getCompilationError())

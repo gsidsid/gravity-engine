@@ -113,7 +113,7 @@ export function facades(
     // Only now does the material know these use a vertex atlas. Start its
     // one shared program while the other city work is still in flight.
     const first = groups.values().next().value
-    if (first) readyAsCopies(first.model.mesh!, true)
+    if (first) readyAsCopies(first.model.mesh!)
     groups.clear()
     parts.length = 0
   }
