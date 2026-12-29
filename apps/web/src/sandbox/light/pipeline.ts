@@ -35,7 +35,6 @@ import { WaveletCheck } from './waveletCheck'
 import { ViewImages } from './images'
 import { Bloom } from './bloom'
 import { Temporal } from './temporal'
-import { portOpening } from './portOpening'
 import {
   cloudsOverShader,
   filmShader,
@@ -413,7 +412,6 @@ export class Pipeline {
     scene.setRenderingOrder(0, order.compare)
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!
-    const open = portOpening(scene, engine)
     const begin = scene.onBeforeDrawPhaseObservable.add(() => {
       this.geometry.submitted(submission(engine))
       order.begin()
@@ -432,19 +430,6 @@ export class Pipeline {
       const { all, colour, materials } = surfaceTarget(engine, t.main)
       engine.bindFramebuffer(t.main)
       engine.bindAttachments(all)
-      // Before clearing the frame, with the same targets as in flight.
-      // Transparent signs normally draw on the lit image, before bloom.
-      if (launching) open((blended, draw) => {
-        if (!blended) return draw()
-        this.depthTest(true)
-        try {
-          draw()
-        } finally {
-          this.depthTest(false)
-          engine.bindFramebuffer(t.main)
-          engine.bindAttachments(all)
-        }
-      })
       engine.setColorWrite(true)
       engine.setDepthWrite(true)
       const c = scene.clearColor

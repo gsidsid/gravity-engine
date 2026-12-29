@@ -31,7 +31,6 @@ import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { lampField, lightField, movingSpill, type Flux } from './irradiance'
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
-import { warmPortMaterial } from '../light/portOpening.ts'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { halls, storage } from './layout'
 
@@ -334,7 +333,6 @@ export class PortFinish extends MaterialPluginBase {
     if (pipelineOf(scene)) {
       this.surfaces = substances(scene)
       surfaceMaterial(material, part => part?.materialDefines?.CITY_OPAQUE ? 'solid' : 'cutout')
-      warmPortMaterial(material)
       material.disableLighting = true
       material.fogEnabled = false
     }

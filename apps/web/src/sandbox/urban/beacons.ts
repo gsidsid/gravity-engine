@@ -5,7 +5,6 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { PortTheme } from '../berths/reserve'
 import { pipelineOf } from '../light/pipeline'
-import { warmPortMaterial } from '../light/portOpening.ts'
 import type { Eye } from '../metropolis/intercity'
 import type { Streets } from './batches'
 import type { Capital } from './chart'
@@ -96,7 +95,6 @@ export function* beacons(
   atlas.wrapU = atlas.wrapV = Texture.CLAMP_ADDRESSMODE
   atlas.anisotropicFilteringLevel = 4
   const material = optics(scene, 'City • letter lights', lightsVertex, lightsFragment, ['ink'])
-  warmPortMaterial(material)
   material.setTexture('ink', atlas)
   const plates = displays(root)
   plates.mesh.material = material

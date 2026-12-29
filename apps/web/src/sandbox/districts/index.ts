@@ -13,7 +13,6 @@ import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
 import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
-import { warmPortMaterial } from '../light/portOpening.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -449,7 +448,6 @@ export function* buildDistricts(
   )
   if (light) {
     surfaceMaterial(material, 'cutout')
-    warmPortMaterial(material)
     material.onBindObservable.add(() => material.getEffect()?.setFloat('portShare', light.portShare))
   }
   const finishMaterials = districtFinish(scene, material, plan)
