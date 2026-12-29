@@ -82,7 +82,7 @@ assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
 assert(['sweep','contour','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
+const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
 
 function record({bank,opacity,coverSamples,edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,profile,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){
