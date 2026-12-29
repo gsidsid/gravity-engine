@@ -14,7 +14,8 @@ export function betterBeds(
   if (d > range) return false
   if (!current) return true
   const before = Math.hypot(x - centreX, z - centreZ)
-  return d < before || (range > current && range - d > current - before)
+  // A zoom-out retires the old fringe even if the eye has not moved.
+  return d < before || (range !== current && range - d >= Math.min(range, current) - before)
 }
 
 /** A local job may need several frames. Drop it before the generator
@@ -27,7 +28,7 @@ export function staleBeds(
   if (!current) return false
   if (goal.range !== range) return true
   const before = Math.hypot(x - centreX, z - centreZ)
-  return before <= current && range - Math.hypot(x - goal.x, z - goal.z) < current - before
+  return before <= current && range - Math.hypot(x - goal.x, z - goal.z) < Math.min(current, range) - before
 }
 
 export function packBeds(packet: Float32Array, start: number, limit = packet.length) {

@@ -103,6 +103,10 @@ test('one request at a time, a stationary first ring, one-frame lookahead and no
 })
 
 test('an old heading or lens cannot replace a better patch and a full ring beats a cold starter', () => {
+  const zoom = { x: 0, z: 0, range: 72, cells: new Float32Array() }
+  assert.ok(betterBeds(zoom, 0, 0, 72, 0, 0, 200))
+  assert.ok(!staleBeds(zoom, 0, 0, 72, 0, 0, 200))
+  assert.ok(!staleBeds(zoom, 0, 0, 72, 16, 0, 200))
   const goal = { x: 144, z: 0, range: 72 }
   assert.ok(staleBeds(goal, 0, 0, 72, 0, 0, 72))
   assert.ok(staleBeds(goal, 144, 0, 192, 0, 0, 72))
