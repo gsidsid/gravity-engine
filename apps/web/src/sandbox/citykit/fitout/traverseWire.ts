@@ -1,3 +1,4 @@
+import { frostLink } from './kilnWet.ts'
 import { metal } from '../../port/metalwork'
 import { type Coating, X, Y, Z } from '../../vessel/geometry'
 import { brass, felt, gun, hands, iron, nickel, oxide, seal, steel } from './supportsKit.ts'
@@ -163,6 +164,7 @@ function junction(a:Run,k:number){
 export function crossover(a:Run){
   const {t,h,cross:z,box,fine,mode,low,s}=a
   for(const k of hands)junction(a,k)
+  if(a.b.id===9&&a.b.ice)return frostLink(a)
   const primary=mode==='dust'?.074:.057
   cable(a,seal,h-.746,low,z+.163,primary,.054,fine?10:4)
   if(mode==='air'&&!fine)box(gun,0,h-.355,z,4.857,.377,.637)

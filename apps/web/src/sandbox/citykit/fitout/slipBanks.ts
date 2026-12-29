@@ -1,3 +1,6 @@
+import { heatStore } from './kilnCharge'
+import { parcels } from './kilnLocker'
+import { glazeRun, tradeStamp, weighPiece } from './kilnSlip'
 import { formedTube, metal } from '../../port/metalwork'
 import type { Site } from '../../urban/fronts/site'
 import { type Coating, Z } from '../../vessel/geometry'
@@ -44,7 +47,7 @@ function station(b: Site, left: number, right: number, cold: boolean) {
   }
   return {...kit, cold, half:(right-left)*.5, lenses, lamp}
 }
-type Bank = ReturnType<typeof station>
+export type Bank = ReturnType<typeof station>
 
 // Warm light falls across the weigh pan and glazing samples. Across the
 // hall cool light picks out parcels under the hatch. Evaluate the long
@@ -75,7 +78,7 @@ function exposure(r: Bank, first: number) {
 
 function reveal(r: Bank) {
   const {box, t, at, cold, half} = r
-  const trim = cold ? indigo : iron
+  const trim = r.ice ? (cold ? metal.enamel(0x612c32) : steel) : cold ? indigo : iron
   // The subdivided lining samples the work lights under their housings.
   // A steel bottom pan returns against the existing sill and breastwork.
   box(soot,0,.43,.425,half*2-.016,.041,.845)
@@ -91,16 +94,36 @@ function reveal(r: Bank) {
   const ny = cold ? 4 : 6, nx = cold ? 9 : 13
   const corner = (x:number,y:number) => at((x/nx-.5)*(half*2-.068),.438+2.855*y/ny,.039)
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
-    const stock = cold ? j<2 ? blue : moss : j<4 ? salt : fireclay
+    const stock = r.ice ? (cold?i%2?indigo:blue:i%3?mortar:steel) :
+      cold ? j<2 ? blue : moss : j<4 ? salt : fireclay
     t.face([corner(i,j),corner(i+1,j),corner(i+1,j+1),corner(i,j+1)],
       stock,Z,[Z,Z,Z,Z])
   }
-  if(!cold) {
+  if(r.ice){
+    // Lift-out thermal blankets and a sealed top receiver. The hot
+    // side's coupling shrouds are bolted through both sheets.
+    box(cold?indigo:iron,.044,2.976,.138,half*2-.33,.262,.174)
+    for(const s of pair){
+      const x=s*(half-.123)
+      box(cold?trim:steel,x,1.745,.423,.083,2.48,.739)
+      box(cold?nickel:brass,x,1.972,.792,.059,1.969,.071)
+      box(seal,x,1.352,.786,.091,.306,.079)
+      for(const i of [1.237,1.445])r.bolt(x,i,.825,.023)
+    }
+  }else if(!cold) {
     const pitch=(half*2-.068)/nx
-    for(let i=1; i<nx; i++)
-      box(mortar,(i-nx*.5)*pitch,1.654,.04,.009,1.462,.01)
-    for(let j=0; j<6; j++)
-      box(mortar,0,.438+2.855*(j+2)/12,.042,half*2-.141,.0085,.012)
+    // Grout beds enter the lining on one edge. The other edge lies
+    // proud of the biscuit, with no extrusion behind the tiled wall.
+    for(let i=1; i<nx; i++){
+      const x=(i-nx*.5)*pitch
+      t.face([at(x-.0045,.923,.0385),at(x+.0045,.923,.044),
+        at(x+.0045,2.385,.044),at(x-.0045,2.385,.0385)],mortar,Z)
+    }
+    for(let j=0; j<6; j++){
+      const a=.438+2.855*(j+2)/12,q=half-.07
+      t.face([at(-q,a-.004,.0386),at(q,a-.004,.0386),
+        at(q,a+.004,.045),at(-q,a+.004,.045)],mortar,Z)
+    }
     box(ash,0,2.363,.056,half*2-.138,.062,.061)
     box(steel,0,2.343,.088,half*2-.148,.014,.014)
   }
@@ -116,20 +139,20 @@ function scale(r: Bank) {
   box(soot,x,1.003,.466,.702,.103,.535)
   t.loft(cast,[[-.084,.38,.297,.051],[.041,.384,.301,.051],
     [.113,.338,.269,.042]],at(x,1.085,.454),vertical)
-  t.pipe(steel,at(x,1.174,.496),at(x,1.305,.496),.085,10)
+  t.turn(steel,at(x,0,.496),[[1.174,.085],[1.305,.085]],10,vertical)
   t.turn(nickel,at(x,1.281,.496),[[-.023,0],[-.021,.144],[.017,.261],
     [.108,.287],[.117,.276],[.038,.235],[.034,0]],14,vertical)
-  t.loft(clay,[[0,.174,.159,.048],[.104,.211,.121,.065],
-    [.162,.152,.115,.042],[.185,.092,.083,.025]],at(x-.022,1.314,.501),vertical)
+  weighPiece(r,x)
   box(cast,x,1.438,.207,.118,.691,.125)
   t.turn(iron,at(x,1.831,.28),[[-.11,0],[-.074,.211],[-.048,.261],
     [.058,.269],[.078,.243],[.079,0]],18,r.view)
-  t.pipe(brass,at(x,1.831,.337),at(x,1.831,.371),.237,18)
-  t.pipe(bone,at(x,1.831,.369),at(x,1.831,.377),.218,18)
+  t.turn(brass,at(x,1.831,0),[[.337,.237],[.371,.237],[.371,.211]],18,r.view)
+  t.turn(bone,at(x,1.831,0),[[.369,.218],[.377,.218],[.377,0]],18,r.view)
   for (let j=-5;j<=5;j++) {
     const a = j*.406, s = Math.sin(a), c = Math.cos(a), d = j%2 ? .169 : .144
-    t.beam(j===5 ? rust : coal,at(x+s*d,1.831+c*d,.38),
-      at(x+s*.199,1.831+c*.199,.38),.011,.011)
+    const end=(rad:number,w:number,z:number)=>at(x+s*rad+c*w,1.831+c*rad-s*w,z)
+    t.face([end(d,-.006,.3764),end(d,.006,.3764),end(.202,.006,.38),
+      end(.202,-.006,.38)],j===5?rust:coal,Z)
     if (j===5) break
     for(const f of [.25,.5,.75]){
       const angle=a+f*.406, q=Math.sin(angle), v=Math.cos(angle)
@@ -142,7 +165,7 @@ function scale(r: Bank) {
   }
   box(iron,x,1.737,.378,.111,.014,.005)
   box(rust,x,1.712,.378,.052,.008,.006)
-  t.pipe(iron,at(x,1.831,.363),at(x,1.831,.41),.032,8)
+  t.turn(iron,at(x,1.831,.363),[[0,.032],[.047,.032],[.047,.013]],8,r.view)
   t.pipe(brass,at(x,1.831,.406),at(x,1.831,.415),.019,8)
   t.beam(rust,at(x-.047,1.805,.396),at(x+.149,1.922,.396),.019,.013)
   box(soot,x,1.108,.743,.327,.062,.04)
@@ -166,11 +189,10 @@ function hopper(r: Bank) {
     t.beam(cast,at(a,1.539,.323),at(a-s*.211,1.903,.454),.05,.054)
   }
   box(iron,x,1.935,.279,1.016,.095,.124)
-  t.turn(steel,at(x,0,.394),[[1.598,0],[1.598,.088],[1.705,.112],
-    [1.987,.308],[2.379,.308],[2.406,.293],[2.406,0]],14,vertical)
+  t.turn(steel,at(x,0,.394),[[1.598,.088],[1.705,.112],[1.987,.308]],14,vertical)
   for (const y of [1.988,2.362])
     t.pipe(iron,at(x,y-.022,.394),at(x,y+.016,.394),.325,14)
-  t.pipe(cast,at(x,2.017,.394),at(x,2.331,.394),.311,14)
+  t.turn(cast,at(x,0,.394),[[1.993,.311],[2.354,.311]],14,vertical)
   t.pipe(iron,at(x,2.366,.394),at(x,2.446,.394),.146,11)
   formedTube(t,brass,[at(x,2.414,.394),at(x,2.691,.394),
     at(x+.931,2.691,.394),at(x+.931,2.691,.018)],.057,.125,9)
@@ -180,29 +202,24 @@ function hopper(r: Bank) {
   t.beam(rust,at(x,1.614,.538),at(x+.318,1.721,.538),.029,.042)
   t.turn(clay,at(x,0,.431),[[.953,0],[.957,.152],[1.29,.222],
     [1.328,.226],[1.33,.207],[1.014,.146],[1.01,0]],12,vertical)
-  t.pipe(kilnSlurry,at(x,1.135,.431),at(x,1.224,.431),.196,12)
-  t.pipe(steel,at(x,2.211,.671),at(x,2.211,.733),.101,10)
-  t.pipe(chalk,at(x,2.211,.714),at(x,2.211,.738),.085,10)
+  t.turn(kilnSlurry,at(x,0,.431),[[1.224,.193],[1.224,0]],12,vertical)
+  t.turn(steel,at(x,2.211,0),[[.671,.101],[.733,.101],[.733,.084]],10,r.view)
+  t.turn(chalk,at(x,2.211,0),[[.714,.085],[.738,.085],[.738,0]],10,r.view)
   t.beam(iron,at(x-.014,2.195,.737),at(x+.062,2.24,.737),.012,.013)
 }
 const kilnSlurry=metal.grit(0x80533f)
 
-// Small actual test pieces. A sawn unglazed lower edge survives on each
-// hanging tile. The two brushes and the rib below carry that same slip.
+// A divided rack of trial firings hangs over the trimming batt.
+// Fired specimens retain their unglazed heels and pooled edge.
 function samples(r: Bank) {
   const {box,t,at} = r
-  const x = -2.336
-  box(ash,x,1.971,.116,1.756,.184,.184)
-  t.pipe(iron,at(x-.803,1.985,.211),at(x+.803,1.985,.211),.031,7)
-  const samples:[Coating,number,number][] = [[jade,.23,.326],[tea,.18,.257],
-    [ochre,.246,.413],[clay,.176,.303],[chalk,.251,.381]]
-  for(const [i,[m,w,h]] of samples.entries()) {
-    const a=x+(i-2)*.302, z=.226+(i%2)*.027
-    t.beam(steel,at(a,1.997,.201),at(a,1.851,z),.022,.019)
-    box(biscuit,a,1.887-h*.5,z,w,h,.038)
-    box(m,a,1.886-h*.443,z+.022,w-.013,h*.858,.012)
-    t.pipe(iron,at(a,1.848,z+.012),at(a,1.848,z+.036),.017,6)
-  }
+  const x=-2.336
+  glazeRun(r)
+  box(iron,x,2.115,.129,1.282,.211,.219)
+  box(indigo,x,2.118,.241,1.193,.191,.029)
+  tradeStamp(r,x-.169,2.119,.2555,.742,.132,r.dry?ochre:bone)
+  for(const y of [2.076,2.125,2.174])
+    box(brass,x+.39,y,.256,.252,.019,.021)
   const u=x-.511
   t.turn(tea,at(u,0,.513),[[.958,0],[.969,.098],[1.149,.136],
     [1.204,.128],[1.204,.115],[.988,.081],[.988,0]],10,vertical)
@@ -212,19 +229,12 @@ function samples(r: Bank) {
     t.beam(brass,at(a-.024*s,1.358,.496),at(a+.018*s,1.421,.491),.043,.054)
     t.beam(s>0 ? ash : linen,at(a+.017*s,1.42,.491),at(a+.043*s,1.492,.491),.034,.046)
   }
-  const z=.477
-  for (const [a,w,d,y,m] of [
-    [-2.163,.756,.486,1.003,ash],[-2.151,.694,.378,1.073,fireclay],
-    [-2.186,.646,.393,1.145,biscuit],[-2.144,.66,.337,1.216,clay],
-  ] as const) {
-    t.loft(m,[[-.042,w/2,d/2,.026],[.035,w/2-.006,d/2-.008,.024]],at(a,y,z),vertical)
-  }
   // A hardwood rib and loop tool hang from sprung clips. The wire
   // returns into the handle instead of ending on the tiles.
   box(iron,.461,1.976,.093,.838,.098,.109)
   for(const u of [.261,.666]) {
-    t.pipe(brass,at(u,1.979,.107),at(u,1.979,.216),.034,8)
-    t.pipe(ash,at(u,1.716,.19),at(u,2.048,.19),.039,8)
+    t.turn(brass,at(u,1.979,0),[[.107,.034],[.207,.034]],8,r.view)
+    t.turn(ash,at(u,0,.19),[[1.716,.039],[2.048,.039],[2.048,0]],8,vertical)
     t.pipe(nickel,at(u,1.698,.19),at(u,1.769,.19),.044,8)
     r.bolt(u,1.978,.227,.023)
   }
@@ -258,15 +268,16 @@ function weighing(r: Bank) {
   scale(r)
   hopper(r)
   // Separate sieves on a stand opposite the tap, with a dark inset mesh.
-  for(const [i,dx] of [.01,-.057,.002].entries()){
-    const x=2.843+dx,y=.961+i*.094
-    t.turn(i===1?brass:iron,at(x,y,.432),[[0,0],[0,.23],[.094,.242],
-      [.106,.231],[.036,.212],[.034,0]],11,vertical)
-  }
+  // The calibrated sieves stack on their rims. Only the top sieve
+  // needs an inner section and a mesh, the lower ones nest below.
+  const end=at(2.843,.961,.432)
+  t.turn(iron,end,[[0,.23],[.088,.242],[.098,.231]],12,vertical)
+  t.turn(brass,end,[[.098,.231],[.181,.24],[.195,.226]],12,vertical)
+  t.turn(iron,end,[[.195,.226],[.282,.242],[.294,.231],[.224,.212],[.222,0]],12,vertical)
   // Extraction hood over the grit bench and the adjustable task arm.
   t.loft(cast,[[2.421,.972,.271,.054],[2.517,.973,.274,.064],
     [2.751,.667,.16,.057],[2.841,.666,.157,.049]],at(-2.291,0,.317),vertical)
-  t.pipe(iron,at(-2.223,2.725,.326),at(-2.223,3.271,.326),.147,10)
+  t.turn(iron,at(-2.223,0,.326),[[2.725,.147],[3.271,.147]],10,vertical)
   box(steel,-2.307,2.448,.613,1.906,.071,.062)
   lamp(-2.31,2.327,.397,1.497,1.396)
   for (const x of [-.73,.406]) {
@@ -411,12 +422,13 @@ function printer(r: Bank) {
   box(moss,a,1.339,.577,.283,.145,.021)
   box(bone,a-.032,1.355,.589,.144,.026,.009)
   box(steel,a,1.232,.579,.191,.036,.031)
-  // Two wall-mounted ticket clips. The counter underneath the row of
-  // out-slips is deliberately left free of loose stock.
+  // One dispatch docket and an interlocked return for sealed toll
+  // tags. The copper station has a folded dust shutter and lateral
+  // extraction across the waybill, below the lamp.
   box(indigo,2.359,1.967,.072,1.921,1.613,.098)
   box(jade,2.34,2.019,.117,1.832,1.381,.034)
   box(iron,2.342,2.477,.144,1.672,.062,.055)
-  for (const [u,h,w] of [[1.867,.46,.485],[2.755,.648,.659]]) {
+  for (const [u,h,w] of (r.dry?[[1.867,.46,.485]]:[[1.867,.46,.485],[2.755,.648,.659]])) {
     box(ash,u,2.431-h*.5,.168,w,h,.081)
     box(bone,u,2.373-h*.434,.211,w-.091,h-.097,.016)
     box(brass,u,2.405,.217,.231,.059,.037)
@@ -434,6 +446,37 @@ function printer(r: Bank) {
         box(soot,u+.084+i*.026,1.998,.219,.008+i*.001,.092,.004)
       box(ash,u+.152,1.927,.22,.153,.016,.009)
     }
+  }
+  if(r.dry){
+    const ux=2.753
+    box(ash,ux,2.142,.276,.991,.717,.311)
+    box(soot,ux,2.284,.429,.957,.316,.053)
+    box(brass,ux-.012,2.114,.44,.932,.046,.102)
+    tradeStamp(r,ux-.017,2.287,.4555,.831,.17,metal.ceramic(0xe6de9e))
+    box(iron,ux,1.955,.438,.891,.279,.104)
+    box(seal,ux-.013,1.975,.488,.789,.134,.042)
+    for(const s of pair){
+      box(nickel,ux+s*.423,1.954,.492,.051,.24,.078)
+      box(rust,ux+s*.42,1.874,.532,.06,.059,.035)
+    }
+    t.pipe(steel,at(ux-.361,1.998,.507),at(ux+.333,1.998,.507),.025,9)
+    box(ash,ux,1.89,.511,.76,.031,.192)
+    box(biscuit,ux-.136,1.916,.567,.184,.025,.308)
+    for(let i=0;i<4;i++){
+      const d=ux-.154+.038*i
+      box(iron,d,1.93,.668,.012,.006,.055)
+    }
+    box(soot,1.861,1.779,.206,.641,.267,.178)
+    for(let i=0;i<5;i++)
+      box(i===0?brass:steel,1.864,1.679+i*.049,.29,.538,.024,.079)
+    // Fold over the back of a single stepped treadle and catch both
+    // ends of the belt on the right-hand case.
+    box(iron,3.229,1.605,.251,.105,.689,.338)
+    t.pipe(brass,at(3.231,1.545,.392),at(3.231,1.545,.513),.047,9)
+    t.turn(elm,at(3.231,1.545,.483),[[0,.139],[0,.172],[.034,.172],
+      [.044,.147],[.03,.139],[0,.139]],15,r.view)
+    for(const s of pair)box(steel,3.231+s*.078,1.545,.496,.149,.031,.023)
+    box(rust,3.351,1.545,.551,.056,.06,.149)
   }
   for (const u of [1.593,3.066]) box(steel,u,2.802,.332,.083,.091,.616)
   lamp(2.323,2.665,.538,1.697,1.405)
@@ -462,7 +505,10 @@ export function slipBank(b:Site, left:number, right:number, name:'CLAY'|'ORDERS'
   indoors(b.g,()=>{
     const first=r.t.pos.length/3
     reveal(r)
-    if (r.cold) collection(r)
+    if(r.ice){
+      if(r.cold)parcels(r)
+      else heatStore(r)
+    }else if(r.cold)collection(r)
     else weighing(r)
     exposure(r,first)
   })
