@@ -13,7 +13,7 @@ export const wetFinish = String.raw`
         // Fractured margins and a relatively narrow, smoother centre.
         // A drain or expansion joint still keeps its embossed normal.
         float bed=.42*low+.24*(1.-broadBed)+.19*grit+.15*grain;
-        float threshold=.691-.324*smoothstep(.24,.98,wetness);
+        float threshold=.704-.261*smoothstep(.24,.98,wetness);
         float deposit=smoothstep(threshold-.102,threshold+.075,bed);
         float glaze=level*ward.x*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
           *smoothstep(.17,.81,wetness)*min(1.,damp*1.4);
@@ -24,8 +24,8 @@ export const wetFinish = String.raw`
         // chiselled edge of a kerb. It also makes the variation in height
         // visible in long neon reflections.
         float press=smoothstep(.921,.995,n.y)*glaze;
-        vec2 distortion=vec2(grain-.5,grit-.5)*(.047-.024*deposit);
-        vec3 restored=normalize(mix(n,vec3(0.,1.,0.),press*(.23+.35*deposit))+
+        vec2 distortion=vec2(grain-.5,grit-.5)*(.037-.026*deposit);
+        vec3 restored=normalize(mix(n,vec3(0.,1.,0.),press*(.30+.54*deposit))+
             vec3(distortion.x,0.,distortion.y)*press);
         N=normalize(restored*turn);
         // Standing water is patchier than the film and dries sooner.

@@ -336,8 +336,8 @@ layout(location=1) out vec4 mirror;` +
   camera +
   pathPixel +
   String.raw`
-uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase;
-uniform vec2 full;
+uniform sampler2D bounceMap,mirrorMap,guideMap,countMap,surfaceBase,surfaceMeta;
+uniform vec2 full,streetLens;
 uniform float stride,level,frame;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
@@ -350,7 +350,23 @@ void main(){
   float count=texelFetch(countMap,p,0).a;
   vec3 N=octDecode(g.xy);
   ivec2 o=pathOffset(frame);
-  float depth=abs(g.z),rough=texelFetch(surfaceBase,min(p*2+o,ivec2(full)-1),0).a;
+  ivec2 q=min(p*2+o,ivec2(full)-1);
+  float depth=abs(g.z),rough=texelFetch(surfaceBase,q,0).a;
+  // At grazing incidence a street light is a very narrow target. Samples
+  // next to one another can differ by orders of magnitude on the *same*
+  // pool. A luminance rejection test mistakes every such return for an
+  // edge. Reconstruct that energy in the receiving plane instead.
+  float road=0.,lacquer=0.;
+  int receiver=0;
+  if(streetLens.x>.01&&depth<91.&&rough<.44){
+    receiver=int(texelFetch(surfaceMeta,q,0).a*255.+.5);
+    if(receiver==1||receiver==7)road=streetLens.x*smoothstep(.10,.68,streetLens.y)
+      *smoothstep(.83,.985,N.y)*(1.-smoothstep(.223,.365,rough))*(1.-smoothstep(55.,91.,depth));
+    if(receiver>=249)lacquer=streetLens.x*(1.-smoothstep(22.,39.,depth))
+      *(1.-smoothstep(.31,.44,rough));
+  }
+  vec2 up=vec2(observer[0].y,observer[1].y);
+  up*=inversesqrt(max(dot(up,up),.00001));
   float pixel=depth*lens.y*4./full.y;
   float l=lum(b.rgb),loose=mix(4.,1.1,min(1.,count/24.));
   vec4 sb=b*.14,sm=m*.14;float wb=.14,ws=.14,wm=.14,sun=b.a*.14;
@@ -378,6 +394,19 @@ void main(){
     if(level<2.5){float u=k*e*exp(-abs(s-b.a)*(level<.5?1.:3.));sun+=s*u;ws+=u;}
     vec4 r=texelFetch(mirrorMap,t,0);
     float v=k*pow(near,mix(400.,24.,glossy))*e*glossy*exp(-abs(lum(r.rgb)-lum(m.rgb))/(2.5*(.1+lum(m.rgb))));
+    if(road+lacquer>.01&&near>.82){
+      int target=int(texelFetch(surfaceMeta,min(t*2+o,ivec2(full)-1),0).a*255.+.5);
+      if(target==receiver){
+        // Each level doubles the stride. Reconstruct the footprint first,
+        // then taper across it, retaining a longer tail along projected up.
+        float along=dot(up,normalize(vec2(float(x),float(y))));
+        float tail=along*along;
+        float axis=level<.5?1.:level<1.5?.55+.45*tail:level<2.5?.105+.69*tail*tail:.285*tail*tail;
+        float film=pow(near,18.)*exp(-offPlane/(.009+2.18*pixel+.0018*depth));
+        float coat=pow(near,52.)*e*(level<.5?.92:level<1.5?.46:.041);
+        v=mix(v,k*(road*film*axis+lacquer*coat)/max(.01,road+lacquer),max(road,lacquer));
+      }else v*=1.-max(road,lacquer);
+    }
     // What a dull surface beside smooth water or metal sends back is not what
     // the smooth one mirrors. It would shine as a pale rim around it.
     if(rough<.3&&v>0.){

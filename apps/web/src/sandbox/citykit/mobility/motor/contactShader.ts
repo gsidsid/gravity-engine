@@ -36,6 +36,20 @@ export function contactFragment(lock: number) {
       float wheel=1.-smoothstep(.02,.98*r+pixel,radius);
       float tight=1.-smoothstep(.014,.277,pixel);
       float amount=low+(1.-low)*(.398*wheel+.492*rubber*tight);
+      // Near the compact chassis, the tyre bears on a flat 146 mm
+      // tread. Most of the diffuse shadow belongs to the long tray
+      // and the rockers. The short core is confined to the footprint,
+      // with a longer falloff along the rising arc of the tyre.
+      if(body.x<1.01&&depth<36.){
+        float skirt=.706*(1.-smoothstep(-.105,.563,outside));
+        skirt*=1.-.29*smoothstep(body.y-.865,body.y+.13,abs(p.y));
+        vec2 tread=max(abs(q)-vec2(.213,.087)*r,vec2(0.));
+        float heel=length(tread*vec2(1.34,.73));
+        float penumbra=1.-smoothstep(.011,.488*r+.51*pixel,heel);
+        float core=1.-smoothstep(0.,.126*r+.68*pixel,heel);
+        float bearing=skirt+(1.-skirt)*(.318*penumbra+.508*core*tight);
+        amount=mix(bearing,amount,smoothstep(13.,36.,depth));
+      }
       float fade=(1.-smoothstep(122.,226.,depth))*exp(-max(0.,air*depth));
       gl_FragColor=vec4(.009,.012,.016,amount*fade);
     }
