@@ -30,7 +30,7 @@ export function analyze(root){
   const results=[]
   for(const entry of readdirSync(root).filter(n=>n.match(/-\d+-\d+-[AB]$/))){
     const at=join(root,entry),host=read(at,'host'),run=read(at,'run'),o=host.options
-    if(!o.lab||o.pairs||o.film||o.screen||o.work||o.profile||o.durations||host.software||!host.headed)throw Error('Timing requires foreground hardware')
+    if(!o.lab||o.lights||o.sentry||o.pairs||o.film||o.screen||o.work||o.profile||o.durations||host.software||!host.headed)throw Error('Timing requires foreground hardware')
     const errors=[...run.issues,...run.errors]
     if(!run.done||run.files.length!==o.schedule.length)errors.push('incomplete')
     const cases=run.files.map(file=>summarize(read(at,file)))

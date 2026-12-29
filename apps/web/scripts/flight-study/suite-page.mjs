@@ -1,6 +1,7 @@
 // One flight page per world. Use the fixture's before/after hooks at the
 // rendering boundary. No screenshots, queries or waits inside timing runs.
 export function matrixPage(o,a) {
+  if(o.lights)window.__lightResults=[]
   const run=window.__matrix={origin:performance.timeOrigin,phase:'launch',done:false,errors:[],completed:0}
   const feedback=o.screen?a.installFeedback():null
   let ready=0,source,paths,c,start,step,extra,armed,observer,draws,wait=false,flight,turn=0
@@ -65,6 +66,7 @@ export function matrixPage(o,a) {
       }
       const i=Math.max(0,step),p=a.matrixPoint(o,c,paths,i)
       const view=a.framing(c.view,i/o.steps,p?.pitch??.38)
+      if(o.sentry&&window.__sentry)Object.assign(window.__sentry,{step,view})
       route.go(view.level,true)
       camera.alpha=view.yaw==null?start.alpha:Math.PI+(p?.yaw||0)+view.yaw
       camera.beta=view.beta??start.beta
@@ -89,6 +91,13 @@ export function matrixPage(o,a) {
         }
         ctrl.camera=mode
         ctrl.view=deck
+      }
+      if(o.lights&&step>=0&&step<o.steps){
+        const canvas=camera.getScene().getEngine().getRenderingCanvas()
+        if(!canvas.labLightPair)throw Error('No lightPair on this build')
+        const id=c.id,index=step
+        canvas.labLightPair.capture(index===Math.floor(o.steps/2)).then(
+          result=>window.__lightResults.push({id,index,...result}),fail)
       }
       armed={i:step,route,p,shot,seconds,view,time:replay.craft.state.time_s,mode,deck,uiMode,uiDeck,bodyRadius:ctx.radius,
         from:camera.getScene().getEngine()._drawCalls?.current,began:performance.now()}
@@ -244,7 +253,7 @@ export function matrixPage(o,a) {
         cards:window.__woods?.drawn,branches:window.__woods?.branches,draw:shot?draw:undefined}
       if(o.lab){
         const {dataset:d}=canvas
-        row.lab={direct:f.direct,programs:scene.metadata?.labDirect?{...scene.metadata.labDirect}:undefined,optics:canvas.dataset.optics,daylight:d.labDaylight,day:scene.metadata?.labDaylight?{...scene.metadata.labDaylight}:undefined,light:d.labLight,flight:d.labFlight,retained:d.labRetained,mode:d.labReprojection,
+        row.lab={direct:f.direct,directCity:d.labDirectCity,directAir:d.labDirectAir,directDraws:scene.metadata?.labDirectDraws?.last?{...scene.metadata.labDirectDraws.last}:undefined,layers:d.labReprojectionLayers,programs:scene.metadata?.labDirect?{...scene.metadata.labDirect}:undefined,optics:canvas.dataset.optics,daylight:d.labDaylight,day:scene.metadata?.labDaylight?{...scene.metadata.labDaylight}:undefined,light:d.labLight,flight:d.labFlight,retained:d.labRetained,mode:d.labReprojection,
           frame:d.labReprojectionFrame,reason:d.labReprojectionReason,full:d.labReprojectionFull,reused:d.labReprojectionReused,
           border:d.labReprojectionBorder,age:d.labReprojectionAge,elapsed:d.labReprojectionMs,partial:d.labReprojectionPartial,stats:scene.metadata?.labRetained?{...scene.metadata.labRetained}:undefined,
           motion:scene.metadata?.labMotion?{...scene.metadata.labMotion}:undefined,

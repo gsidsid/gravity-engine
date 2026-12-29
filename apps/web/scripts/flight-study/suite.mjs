@@ -73,19 +73,32 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
       const {inspect}=await import('../flight-lab/inspect.mjs')
       await inspect({o,page,out,browser,save})
     }
+    if(o.sentry){
+      const {installSentry}=await import('../flight-lab/sentry.mjs')
+      await page.addInitScript(installSentry,o.sentry)
+    }
     const pairs=+process.env.LAB_PAIRS||0
     if(pairs){
       const {reprojectionPairs}=await import('../reprojection-pairs.mjs')
-      await page.addInitScript(reprojectionPairs({count:8,images:2,ages:pairs>3?[1,2,3]:[pairs],skip:1,...(pairs>3?{kinds:['partial'],fullControl:pairs===5}:{})}))
+      await page.addInitScript(reprojectionPairs({count:8,images:2,ages:pairs===6?[1]:pairs>3?[1,2,3]:[pairs],skip:1,...(pairs>3?{kinds:pairs===6?['reprojected']:['partial'],fullControl:pairs===5}:{})}))
     }
     await page.addInitScript({content:inject(o)})
-    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query+(o.lab&&o.lab!=='stock'?'&renderLab='+encodeURIComponent(o.lab):''),{waitUntil:'domcontentloaded',timeout})
+    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query+(o.lab&&o.lab!=='stock'?'&renderLab='+encodeURIComponent(o.lab):'')+(o.lights?'&lightPair=1':'')+(o.underlay?'&underlay=1':'')+(o.rows?'&daylightRows=1':''),{waitUntil:'domcontentloaded',timeout})
     await page.bringToFront()
     await finish?.align(page)
     // Bound each individual scene, even for very long combinations.
     for(let n=0;n<o.schedule.length;n++){
       await page.waitForFunction(n=>window.__matrix?.done||window.__matrix?.completed>n,n,{timeout,polling:200})
       if(await page.evaluate(()=>window.__matrix.done))break
+    }
+    if(o.lights){
+      const list=await page.evaluate(()=>window.__lightResults)
+      for(const row of list)for(const k of ['candidate','reference'])if(row[k]){
+        const file=k+'-'+row.id+'-'+row.index+'.png'
+        writeFileSync(join(out,file),Buffer.from(row[k].split(',')[1],'base64'));row[k]=file
+      }
+      save(out,'lights',list)
+      if(list.length!==o.steps*o.schedule.length)fail('Incomplete light pairs '+list.length)
     }
     if(pairs){
       const report=await page.evaluate(()=>globalThis.__labReprojectionReport)
@@ -98,6 +111,10 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     }
     if(o.profile)await page.stopInspection?.()
   }catch(e){fail(e)}finally{
+    if(o.sentry&&page&&!page.isClosed()){
+      const t=await page.evaluate(()=>window.__sentry).catch(fail)
+      if(t)save(out,'sentry',t)
+    }
     if(page&&!page.isClosed())log=await page.evaluate(()=>window.__matrix).catch(fail)
     await finish?.freeze(browser)
     await browser?.close().catch(fail)
@@ -138,7 +155,7 @@ export async function record({opts,arms,rounds,build,trial,out,headed,channel,so
     const o=opts.find(plan=>plan.site===entry.site)
     const variant=entry.arm==='B'?process.env.LAB_TRIAL:process.env.LAB_CONTROL
     const lab=variant||process.env.RENDER_LAB
-    const r=await collect({build:entry.arm==='A'?build:trial,o:lab?{...o,lab,pairs:+process.env.LAB_PAIRS||0,profile:process.env.LAB_PROFILE==="1",durations:process.env.LAB_CLOCK==="1"}:o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout,capacity})
+    const r=await collect({build:entry.arm==='A'?build:trial,o:lab?{...o,lab,sentry:process.env.LAB_SENTRY,lights:process.env.LAB_LIGHTS==="1",underlay:process.env.LAB_UNDERLAY==="1",rows:process.env.LAB_ROWS==="1",pairs:+process.env.LAB_PAIRS||0,profile:process.env.LAB_PROFILE==="1",durations:process.env.LAB_CLOCK==="1"}:o,out:join(out,entry.key),headed,channel,runId,scorerId,software,timeout,capacity})
     if(r.errors?.length||r.issues.length)bad=true
   }
   return !bad
