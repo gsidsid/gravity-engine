@@ -44,8 +44,14 @@ export function installGpuProfile(history = false, tileCounts = false) {
       // Babylon can still report the previous material during a clear or
       // fullscreen stage. Verify the bound fragment module before naming it.
       if (!event.material && material && event.fragment &&
-          programs.get(effect?.getPipelineContext?.()?.stages?.fragmentStage?.module) === event.fragment)
+          programs.get(effect?.getPipelineContext?.()?.stages?.fragmentStage?.module) === event.fragment) {
         event.material = material
+        if (timeline) {
+          event.effect = effect.uniqueId
+          event.variants = effect.defines?.match(/^#define (?:CITY_|PORT_|SURVEYED_|MOTOR_|THIN_|INSTANCES|VERTEXCOLOR)\w*/gm)
+          event.inputs = effect.getAttributesNames?.()
+        }
+      }
     }
     return skip
   }
@@ -205,6 +211,13 @@ export function installGpuProfile(history = false, tileCounts = false) {
           compute: programs.get(desc.compute?.module),
           state: document.querySelector('canvas')?.dataset.launch,
           module: (desc.fragment ?? desc.compute)?.module?.label }
+        if (timeline && desc.vertex) event.layout = {
+          buffers: Array.from(desc.vertex.buffers ?? [], b => b && [
+            b.stepMode === 'instance' ? 'copy' : 'vertex', b.arrayStride,
+            ...Array.from(b.attributes, a => a.shaderLocation + ':' + a.format + '@' + a.offset),
+          ]),
+          primitive: desc.primitive, depth: desc.depthStencil, masks: Array.from(desc.fragment?.targets ?? [], t => t?.writeMask),
+        }
         if (log.pipelines.length === 1024) log.pipelines.shift()
         log.pipelines.push(event)
         if (pipeline.then) pipeline.then(p => {
