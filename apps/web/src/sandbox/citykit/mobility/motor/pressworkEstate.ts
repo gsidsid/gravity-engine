@@ -17,7 +17,7 @@ export function landau(b:Car,s:number,posts:Post[]){
   // Measured heads at D, C, B, front quarter and A. Press the
   // roof independently of the straight glass rake between posts.
   // The outer edge shares every glazing station at all distances.
-  const height=[1.567,1.649,1.686,1.638,1.563]
+  const height=[1.642,1.684,1.686,1.681,1.612]
   const ridge:V[][]=[]
   function section(z:number,x:number,y:number,h:number){
     const d=h-y
@@ -33,7 +33,7 @@ export function landau(b:Car,s:number,posts:Post[]){
     const [,z,x,y]=posts[j]
     if(j&&mid){
       const [,a,u,v]=posts[j-1]
-      const lift=[0,.005,.007,.006,.002][j]
+      const lift=[0,.004,.0007,.001,.004][j]
       for(const k of fine?[.267,.59,.817]:[.539]){
         section(a+k*(z-a),u+k*(x-u),v+k*(y-v),
           height[j-1]+k*(height[j]-height[j-1])+4*lift*k*(1-k))
@@ -70,13 +70,15 @@ function rails(b:Car,s:number){
   const {mid,fine,t,theme}=b
   const dry=theme==='badlands',ice=theme==='ice'
   const foot=(x:number,y:number,z:number):V=>[s*x,y,z]
+  // Straight extruded loading tracks with independent end shoes. Both
+  // crossbars bear at the same height even on the short front land.
   const rail=[
-    [-1.639,.605,1.554],[-1.467,.631,1.636],[-1.319,.641,1.699],
-    [-1.121,.655,1.717],[-.781,.656,1.739],[-.463,.66,1.747],
-    [-.208,.655,1.749],[.061,.649,1.737],[.267,.636,1.723],
-    [.466,.615,1.691],[.608,.587,1.633],[.721,.539,1.56],
+    [-1.496,.637,1.721],[-1.471,.637,1.738],[-1.319,.637,1.739],
+    [-1.121,.637,1.739],[-.781,.637,1.739],[-.463,.637,1.739],
+    [-.208,.637,1.739],[.061,.637,1.739],[.267,.637,1.739],
+    [.466,.637,1.739],[.586,.637,1.738],[.607,.637,1.721],
   ]
-  const draws=(mid?rail:rail.filter((_,i)=>[0,2,4,6,8,9,11].includes(i))).map(([z,x,y])=>{
+  const draws=rail.filter((_,i)=>[0,1,2,9,10,11].includes(i)).map(([z,x,y])=>{
     const p=(u:number,h:number)=>foot(x+u,y+h,z)
     return [p(-.026,-.015),p(.021,-.017),p(.032,-.009),p(.032,.009),p(.024,.017),
       p(.013,.019),p(.008,.013),p(-.013,.013),p(-.024,.019),p(-.031,.008),
@@ -97,8 +99,12 @@ function rails(b:Car,s:number){
     const [z,x,y]=rail[i]
     // Replaceable boot lands in the steel channel. The taller centre
     // saddle contains the transverse anti-lift key and its lock.
-    const blocks=[[-.132,.031,-.041],[-.076,.049,-.005],[.063,.046,-.007],[.121,.031,-.043]]
-    roll(b,black,blocks.map(([w,r,h])=>[z+w,r,.079+h*.32,.014,x*s,y-.079+h*.48]))
+    const blocks=[[-.117,.034,-.018],[-.098,.047,-.005],[.092,.047,-.005],[.115,.035,-.018]]
+    roll(b,black,blocks.map(([w,r,h])=>[z+w,r,.084+h*.32,.009,x*s,y-.079+h*.48]))
+    if(mid){
+      t.box(iron,foot(x,y-.053,z),[.102,.049,.183],.006)
+      t.beam(nickel,foot(x+.05,y-.071,z-.071),foot(x+.05,y-.071,z+.07),.004,.005)
+    }
     if(i===6){
       // Rolled load stop, 67 mm above the rail centre at its crest.
       // Folded ends capture the return without closing the T slot.
@@ -112,8 +118,8 @@ function rails(b:Car,s:number){
     }
     if(!fine)continue
     const boss=(d:number)=>foot(x+d,y-.049,z-.018)
-    t.pipe(seal,boss(.031),boss(.045),.013,12)
-    t.pipe(steel,boss(.042),boss(.048),.009,6)
+    t.pipe(seal,boss(.045),boss(.055),.013,10)
+    t.pipe(steel,boss(.052),boss(.058),.009,6)
   }
   if(!mid)return
   // Retractable aerofoil cross carriers on Frost use the forward and
@@ -186,9 +192,9 @@ export function estateHardware(b:Car){
     // Twin concealed step pads sit on the outboard lip of a hollow
     // rocker. At the wheel return it turns inward and down to meet a
     // replaceable rubber apron, never the sidewall of the steered tyre.
-    const sole=[[-1.036,.873,.262],[-.957,.921,.246],[-.819,.941,.235],
-      [-.582,.949,.226],[-.164,.953,.224],[.319,.951,.226],[.669,.946,.232],
-      [.821,.937,.237],[.936,.914,.241],[1.04,.862,.268]]
+    const sole=[[-1.036,.873,.252],[-.957,.921,.235],[-.819,.941,.226],
+      [-.582,.949,.225],[-.164,.953,.225],[.319,.951,.225],[.669,.946,.225],
+      [.821,.937,.226],[.936,.914,.235],[1.04,.862,.252]]
     const base=sole.map(([z,w,h])=>{
       const p=(d:number,u:number)=>at(w+d,h+u,z)
       return [p(-.129,.102),p(-.093,.014),p(-.047,.002),p(-.025,.008),p(-.016,.021),

@@ -17,39 +17,50 @@ import { garnet, coal } from './shop'
 function tail(b:Car,q:number){
   const course=tailWindow(b,q)
   const rows=course.map(({x,lo,hi,point})=>{
-    const corner=Math.min(1,Math.max(0,(x-.768)/.124))
-    const shoulder=Math.min(1,Math.max(0,(x-.254)/.076))
-    const height=.589+.012*(x-.281)+.01*corner
-    const half=.004+.0055*shoulder-.0049*corner
-    const a=height-half,c=height+half
+    // A 22 mm continuous stop guide below the 10 mm secondary.
+    // Neither channel tapers as it crosses the rear airbox.
+    const a=.583,c=.605
     const low=lo+.003,high=hi-.003
     const p=(k:number,d:number)=>point(low+k*(a-low),d)
     const r=(k:number,d:number)=>point(c+k*(high-c),d)
     const tip=(y:number):V=>{
       const v=point(y,-.0015)
-      if(x>=.281&&x<=.768)v[2]=-2.445
+      if(x>=.281&&x<=.768){v[0]=x*q;v[2]=-2.445}
       return v
     }
     return [
       p(0,.022),p(.032,.011),p(.09,.006),
-      p(.179,.007),p(.206,.011),p(.363,.014),
-      p(.417,.009),p(.505,.006),p(.56,.006),
-      p(.606,.012),p(.802,.014),p(.853,.012),p(.932,.005),
-      tip(a),tip(c),r(.107,.004),r(.241,.008),
-      r(.367,.01),r(.483,.005),r(.594,.005),
-      r(.694,.009),r(.83,.012),r(.933,.006),r(1,.009),r(1,.021),
+      p(.178,.007),p(.222,.017),p(.363,.02),
+      p(.425,.011),p(.493,.009),p(.559,.011),
+      p(.633,.019),p(.767,.019),p(.854,.014),p(.924,.004),
+      tip(a),tip(c),r(.091,.004),r(.171,.016),
+      r(.309,.016),tip(.624),tip(.634),
+      r(.719,.005),r(.831,.015),r(.905,.015),r(1,.009),r(1,.026),
     ]
   })
   const lay=(m:Coating,i:number,j:number)=>press(b,m,rows,-q,i,j)
   const light=(i:number,j:number,mode:number)=>{
     const p=rows[i],r=rows[i+1]
-    if(!mode){press(b,orbit,[p,r],-q,j,j+1);return}
+    if(!mode){
+      const u=course[i].x
+      const end=u<.281||u>=.768
+      press(b,end?cast:orbit,[p,r],-q,j,j+1)
+      return
+    }
     const normal:V=[q*(r[j][2]-p[j][2]),0,-q*(r[j][0]-p[j][0])]
+    // Share one chart per guide. Cutting the LED pattern into a
+    // new island at each body station also cut dark lines in the lamp.
+    const uv=b.t.content().uv,first=uv.length
     b.rig.skin(mode===9?0xffac37:0xff2d22,[p[j],r[j],r[j+1],p[j+1]],normal,mode)
+    const start=mode===9?.712:j===13?.281:.31,stop=mode===9||j!==13?.768:.693
+    for(let n=0;n<4;n++){
+      const x=course[i+(n===1||n===2?1:0)].x
+      uv[first+2*n]=.018+.192*(x-start)/(stop-start)
+    }
   }
   for(let i=0;i<rows.length-1;i++){
     const x=course[i].x
-    light(i,13,x<.281?0:x<.693?brake:x<.712?0:x<.793?9:0)
+    light(i,13,x<.281?0:x<.693?brake:x<.712?0:x<.768?9:0)
     light(i,18,x>=.31&&x<.768?brake:0)
   }
   if(!b.fine){
@@ -77,12 +88,27 @@ function tail(b:Car,q:number){
   lay(garnet,14,15);lay(orbit,15,17);lay(garnet,17,18)
   lay(fog,19,21);lay(orbit,21,22);lay(flint,22,23)
   lay(coal,23,24)
+
+  // End retainers pass behind the folded top and lower seals. A
+  // narrow satin edge keys the cassette to its two vertical stops.
+  for(const at of [0,course.length-3]){
+    const near=course[at],far=course[at+1]
+    const lug=[.23,.36,.66,.78].map((k,i)=>{
+      const make=(y:number,d:number):V=>{
+        const a=near.point(y,d),c=far.point(y,d)
+        return [a[0]+k*(c[0]-a[0]),y,a[2]+k*(c[2]-a[2])]
+      }
+      const d=i===0||i===3?.012:-.002
+      return [make(.534,.041),make(.543,d),make(.647,d),make(.654,.041)]
+    })
+    press(b,cast,lug,-q)
+  }
 }
 
 function projector(b:Car,s:number,x:number,y:number,width:number,height:number){
   const {fine,t}=b
   const center:V=[s*x,y,2.411]
-  const r=height*.417
+  const r=.009
   const outer:Lip[]=[
     [-.052,width+.012,height+.01,r+.001],
     [.008,width+.01,height+.007,r+.002],
@@ -138,21 +164,18 @@ function strip(b:Car,s:number,knots:number[][],amber=false){
 
 function dipped(b:Car,s:number){
   const {t,fine,mid}=b
-  strip(b,s,mid?[
-    [.254,.584,.009],[.301,.58,.016],[.404,.58,.018],[.607,.585,.018],
-    [.676,.588,.017],[.702,.595,.01],
-  ]:[[.261,.581,.014],[.689,.588,.018]])
-  strip(b,s,[[.714,.584,.019],[.747,.585,.02],[.766,.588,.015]],true)
+  strip(b,s,[[.252,.584,.02],[.697,.584,.02]])
+  strip(b,s,[[.714,.584,.02],[.766,.584,.02]],true)
   if(!mid)return
   wingGuide(b,s)
-  projector(b,s,.479,.544,.096,.052)
-  projector(b,s,.595,.547,.111,.054)
+  projector(b,s,.479,.546,.096,.052)
+  projector(b,s,.595,.546,.111,.052)
   const p=(x:number,y:number,z:number):V=>[s*x,y,z]
   // Inboard ribs are shallow, with a deeper set in the outer collector.
   // Their pressure faces catch light individually below the signaller.
-  for(const [start,n,dx,lift] of [[.314,fine?6:3,.106,-.009],[.672,fine?5:3,.081,.018]]){
+  for(const [start,n,dx] of [[.314,fine?6:3,.106],[.672,fine?5:3,.081]]){
     for(let j=0;j<n;j++){
-      const u=j/n,x=start+u*dx,y=.529+u*lift
+      const u=j/n,x=start+u*dx,y=.521
       const toe=p(x,y,2.397),heel=p(x-.012,y-.003,2.358)
       const top=p(x+.015,.576,2.421),back=p(x+.006,.574,2.357)
       sheet(b,cast,heel,toe,top,back,[s,0,0])
@@ -163,14 +186,13 @@ function dipped(b:Car,s:number){
   }
   if(!fine)return
   // Eyebrow reflector enters both ends of the visor. Both the warm
-  // metal undercut and its stepped hood follow the rising return.
-  const rows=[[.265,.617,2.38],[.331,.625,2.418],[.5,.633,2.419],
-    [.68,.64,2.412],[.77,.642,2.396],[.806,.641,2.338]]
-    .map(([x,y,z])=>[p(x,y-.006,z-.077),p(x,y-.003,z),p(x,y+.001,z+.001),p(x,y+.008,z-.071)])
+  // metal undercut and its stepped hood align with the guide.
+  const rows=[[.265,2.38],[.331,2.433],[.5,2.434],[.68,2.431],[.77,2.413],[.806,2.338]]
+    .map(([x,z])=>[p(x,.611,z-.077),p(x,.617,z),p(x,.62,z+.001),p(x,.634,z-.071)])
   press(b,seal,rows,s,0,1)
   press(b,alloy,rows,s,1,2)
   press(b,cast,rows,s,2,3)
-  if(b.theme==='ice')t.beam(alloy,p(.411,.51,2.36),p(.692,.519,2.419),.005,.009)
+  if(b.theme==='ice')t.beam(alloy,p(.411,.511,2.36),p(.692,.511,2.419),.005,.009)
 }
 
 export function vesperLights(b:Car){
