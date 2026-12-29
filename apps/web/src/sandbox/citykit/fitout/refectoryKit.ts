@@ -6,6 +6,7 @@ import { bench, pair, seal, soot } from '../tenants/workbench'
 import { finishes } from '../merchants/paint'
 import { merchant } from '../merchants/shops'
 import { fixtureLight } from '../merchants/fixtureLight'
+import { lineSource } from '../merchants/lineSource'
 import { indoors } from '../merchants/shelter'
 import { ash, brass, coal, elm, flax, jade, nickel, olive, steel, tea, vertical, wine } from '../merchants/diningRoom'
 
@@ -71,6 +72,7 @@ export type Room=ReturnType<typeof chamber>
 function bounce(r:Room,first:number){
   const {pos,norm,finish}=r.t.content()
   const gain=fixtureLight(r.g,first)
+  lineSource(r.t,first,r.lights.map(p=>({x:p.u,y:p.v,z:p.w,half:p.reach,power:p.gain})))
   for(let j=first,k=first*3;k<pos.length;j++,k+=3){
     const kind=finish[j*2+1]
     if(kind===70||kind===71)continue

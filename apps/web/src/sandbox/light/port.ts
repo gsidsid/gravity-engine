@@ -1,4 +1,5 @@
 import { floorDefinitions, roomFloor } from '../citykit/fitout/kitchenPaving'
+import { lineReflection } from '../citykit/merchants/lineSource'
 import { fixtureSurface } from '../citykit/merchants/fixtureLight'
 import { passageLight } from '../citykit/fabric/passage'
 import { stockDefinitions, readStock, finishStock, portResidue } from '../port/stockShader'
@@ -490,6 +491,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
        (vDiffuseUV.y< -3.32 && vDiffuseUV.y> -3.45)))glow=vec3(0.);
   #endif
   ${kind === 'metal' ? fixtureSurface : ''}
+  ${kind === 'metal' ? lineReflection : ''}
   glow+=albedo*lumenLamps;
   gl_FragColor=vec4(pack(glow),0.);
   // Even worn black paint returns a few percent. Keep its hue.
