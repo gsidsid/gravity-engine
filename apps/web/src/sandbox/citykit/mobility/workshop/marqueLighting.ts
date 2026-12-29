@@ -27,7 +27,7 @@ function chamber(b:Car,s:number,q:number){
 
   // Each powered element lands on the actual highway spill plane.
   // The opaque returns follow the edge of the lens to its socket.
-  function cell(rim:Rim,turn=false,inner=0){
+  function cell(rim:Rim,turn=false,inner=0,wall?:typeof iron){
     const a=rim.map(([u,v])=>at(u,v,2.445))
     b.rig.skin(turn?0xffaa34:s>0?0xd6efff:0xff3422,a,f[0],turn?9:s>0?diode:brake)
     const sign=Math.sign(rim.reduce((w,[x,y],i)=>w+x*rim[(i+1)%rim.length][1]-y*rim[(i+1)%rim.length][0],0))
@@ -36,7 +36,7 @@ function chamber(b:Car,s:number,q:number){
       const i=(j+1)%a.length,l=a[j],r=a[i]
       const back=(p:V):V=>[p[0],p[1],s*(mid?2.401:2.376)]
       const normal=mul([q*(r[1]-l[1]),q*(l[0]-r[0]),0],sign)
-      t.face([l,r,back(r),back(l)],j===2?alloy:iron,normal)
+      t.face([l,r,back(r),back(l)],wall??(j===2?alloy:iron),normal)
     }
   }
   function strip(x:number,y:number,w:number,h:number,rise=0,turn=false){
@@ -104,21 +104,25 @@ function coupe(b:Car,s:number,q:number){
   }
 }
 
-// A two-piece replaceable lamp cassette with a drain folded into the
-// rub strip. Both levels slide into the quarter panel from the side.
-// Sweep the outer return into the wing and retain a flat focal plane.
+// The hatch lamp runs out into the wing with an undercut on the
+// inner side against the charging door, and a long upper prism that
+// rises into the rear haunch. Only the light guides are planar. Both
+// of their optical centres remain on the surveyed throw plane.
 function hatch(b:Car,s:number,q:number){
   const {fine,mid,t}=b
-  const {at,f,strip,optic}=chamber(b,s,q)
+  const {at,f,cell:guide,optic}=chamber(b,s,q)
   const rear=s<0
+  // Pigment the side wall of the blade itself. A silver reflector
+  // behind a red tail lens must not read as a white emitter above it.
+  const cell=(rim:Rim,turn=false)=>guide(rim,turn,0,turn?cast:rear?garnet:orbit)
   const gauge:Rim=rear?
-    [[.276,.566],[.333,.538],[.729,.538],[.803,.551],[.827,.58],
-      [.827,.701],[.787,.733],[.385,.733],[.299,.712],[.276,.687]]:
-    [[.306,.513],[.341,.492],[.68,.492],[.751,.512],[.788,.555],
-      [.788,.686],[.769,.702],[.384,.702],[.329,.67],[.306,.616]]
-  const land=(scale:number,z:number,tuck:number)=>gauge.map(([x,y])=>{
-    const corner=Math.max(0,x-.593)
-    return at(.552+(x-.552)*scale,.594+(y-.594)*scale,z-corner*tuck)
+    [[.275,.611],[.293,.559],[.338,.54],[.697,.531],[.778,.544],
+      [.823,.591],[.832,.666],[.797,.734],[.735,.748],[.36,.711],[.29,.683]]:
+    [[.304,.576],[.329,.512],[.384,.484],[.682,.489],[.756,.517],
+      [.801,.566],[.818,.645],[.805,.706],[.373,.698],[.323,.674]]
+  const land=(scale:number,z:number,tuck:number,brow=1)=>gauge.map(([x,y])=>{
+    const corner=Math.max(0,x-.541)
+    return at(.552+(x-.552)*scale,.604+(y-.604)*scale*brow,z-corner*corner*tuck)
   })
   const ring=(a:V[],c:V[],m:typeof iron,normal:number)=>{
     for(let j=0;j<a.length;j++){
@@ -127,14 +131,16 @@ function hatch(b:Car,s:number,q:number){
       sheet(b,m,a[j],a[k],c[k],c[j],normal?mul(n,normal):f[0])
     }
   }
-  const back=land(1.18,2.31,.639)
-  const rim=land(1.009,2.44,.011)
-  const pan=land(.881,2.404,0)
+  // Recess the outside corners into the stamped wing. The socket wall
+  // and rolled hem can be seen in oblique views but conceal the tray.
+  const back=land(1.14,rear?2.358:2.36,2.45,1.13)
+  const rim=land(1.008,2.439,.167)
+  const pan=land(.894,2.416,0)
   if(mid){
-    const mould=land(1.092,2.411,.147),seat=land(.976,2.442,.004)
-    const edge=land(.935,2.441,.003)
+    const mould=land(1.078,2.414,1.157,1.072)
+    const seat=land(.978,2.441,.042),edge=land(.95,2.439,.013)
     ring(back,mould,b.ink,1)
-    ring(mould,rim,rear?b.ink:iron,1)
+    ring(mould,rim,b.ink,1)
     ring(rim,seat,cast,1)
     ring(seat,edge,rear?garnet:silver,0)
     ring(edge,pan,seal,-1)
@@ -142,34 +148,33 @@ function hatch(b:Car,s:number,q:number){
     ring(back,rim,b.ink,1)
     ring(rim,pan,seal,-1)
   }
+  // The pan is pressed flat to take the replaceable optic barrels.
   t.face(pan,rear?garnet:orbit,f[0])
   if(rear){
-    strip(.346,.583,.364,.021)
-    strip(.718,.568,.056,.049,0,true)
-    strip(.325,.675,.442,.018)
+    cell([[.342,.569],[.697,.582],[.681,.613],[.377,.597]])
+    cell([[.711,.576],[.766,.565],[.777,.643],[.708,.623]],true)
+    cell([[.337,.667],[.754,.686],[.768,.71],[.38,.693]])
     if(!mid)return
-    t.beam(iron,at(.33,.65,2.399),at(.78,.65,2.42),.013,.037)
-    t.beam(silver,at(.396,.625,2.401),at(.524,.625,2.42),.015,.027)
-    if(fine)for(let i=0;i<9;i++){
-      const x=.565+.024*i
-      t.beam(cast,at(x,.616,2.401),at(x+.009,.639,2.428),.008,.013)
+    t.beam(iron,at(.324,.646,2.41),at(.783,.67,2.421),.01,.036)
+    t.beam(silver,at(.377,.617,2.413),at(.525,.625,2.425),.013,.021)
+    if(fine)for(let i=0;i<7;i++){
+      const x=.543+.022*i,k=i*.002
+      t.beam(cast,at(x,.622+k*.5,2.411),at(x+.014,.65+k*.5,2.428),.008,.013)
     }
     return
   }
-  // A vertical DRL runner protects the outboard reflector. The two
-  // short projectors sit off-axis to the inboard side of the guide.
-  strip(.516,.578,.163,.032)
-  strip(.706,.547,.037,.071,0,true)
-  strip(.36,.65,.381,.016)
-  optic(.421,.577,.056)
+  cell([[.507,.576],[.69,.583],[.682,.613],[.519,.607]])
+  cell([[.705,.554],[.751,.565],[.762,.634],[.71,.621]],true)
+  cell([[.36,.648],[.763,.666],[.779,.686],[.381,.667]])
+  optic(.423,.574,.054)
   if(mid){
-    optic(.614,.54,.026)
-    optic(.545,.54,.026)
-    t.beam(steel,at(.349,.632,2.403),at(.745,.632,2.421),.01,.034)
-    t.beam(iron,at(.49,.519,2.412),at(.49,.645,2.401),.011,.042)
+    optic(.616,.54,.026)
+    optic(.547,.54,.026)
+    t.beam(steel,at(.349,.629,2.41),at(.745,.648,2.424),.01,.027)
+    t.beam(iron,at(.489,.519,2.412),at(.498,.643,2.411),.011,.039)
     if(fine)for(let j=0;j<4;j++){
       const x=.513+j*.042
-      t.beam(flint,at(x,.611,2.4),at(x+.011,.626,2.422),.007,.01)
+      t.beam(flint,at(x,.613,2.409),at(x+.011,.629,2.43),.007,.01)
     }
   }
 }

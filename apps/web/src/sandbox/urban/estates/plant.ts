@@ -1,4 +1,5 @@
 import { tile } from '../../port/kit'
+import { isStores, rollingDock } from '../../citykit/fitout/quayDock'
 import { formedTube } from '../../port/metalwork'
 import { sorter } from './tenants/depot'
 import { label, legend } from '../../port/legends'
@@ -20,6 +21,7 @@ import {
 // The transfer gates use a rolling curtain inside two boxed guides.
 // The curb guards stand off the guides to leave a clear opening.
 export function loading(b: Room) {
+  if (isStores(b)) return rollingDock(b)
   const { d, z, w, x, sill, cap, band } = b
   const { p, t, g, box, fine, ice } = d
   const y = cap - 1.186
