@@ -83,9 +83,10 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   const layoutOf = (shaderLocation, size) => ({ arrayStride: 4 * size, attributes: [
     { shaderLocation, format: 'float32x' + size, offset: 0 },
   ] })
-  const queries = device.createQuerySet({ type: 'timestamp', count: 4 })
-  const resolved = device.createBuffer({ size: 32, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
-  const staging = device.createBuffer({ size: 32, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+  const gpuTimer = device.features.has('timestamp-query')
+  const queries = gpuTimer ? device.createQuerySet({ type: 'timestamp', count: 4 }) : undefined
+  const resolved = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
+  const staging = gpuTimer && device.createBuffer({ size: 32, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
   async function setup(compact, deferred = false) {
     const vertex = module('vertex', compact, paneInputs + `
       layout(location=0) in vec3 position;
@@ -134,7 +135,7 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
       fragment: { module: fragment, targets: colorAttachments.map(() => ({ format: 'rgba8unorm' })) },
     })
     return (encoder, count, clock) => {
-      const pass = encoder.beginRenderPass({ colorAttachments, timestampWrites: clock == null ? undefined : {
+      const pass = encoder.beginRenderPass({ colorAttachments, timestampWrites: clock == null || !gpuTimer ? undefined : {
         querySet: queries, beginningOfPassWriteIndex: 2 * clock, endOfPassWriteIndex: 2 * clock + 1,
       } })
       pass.setPipeline(pipeline)
@@ -174,8 +175,22 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
   const ms = [[], []]
   // Each pair shares one command buffer. Discard the first warm-up pair.
   for (let i = -1; i < samples; i++) {
-    const encoder = device.createCommandEncoder()
     const first = i & 1
+    if (!gpuTimer) {
+      // A browser can withhold timestamps for privacy. Report complete queue
+      // latency separately, including submission and wakeup overhead.
+      for (const j of [first, 1 - first]) {
+        const encoder = device.createCommandEncoder()
+        draws[j](encoder, copies, j)
+        const commands = encoder.finish()
+        const start = performance.now()
+        device.queue.submit([commands])
+        await device.queue.onSubmittedWorkDone()
+        if (i >= 0) ms[j].push(performance.now() - start)
+      }
+      continue
+    }
+    const encoder = device.createCommandEncoder()
     for (const j of [first, 1 - first]) draws[j](encoder, copies, j)
     encoder.resolveQuerySet(queries, 0, 4, resolved, 0)
     encoder.copyBufferToBuffer(resolved, 0, staging, 0, 32)
@@ -188,12 +203,15 @@ const result = await withGPU(async ({ position, edges, rises, packed, indices,
     }
     staging.unmap()
   }
-  for (const resource of [...targets, ...owned, queries, resolved, staging]) resource.destroy()
+  for (const resource of [...targets, ...owned, queries, resolved, staging]) if (resource) resource.destroy()
   const median = data => data.sort((a, b) => a - b)[Math.floor(data.length / 2)] ?? null
   const info = device.adapterInfo
   return { triangles: copies * indices.length / 3, checks, deferred, timings: ms[0].length,
     adapter: { vendor: info.vendor, architecture: info.architecture, software: info.isFallbackAdapter },
-    baselineMs: median(ms[0]), packedMs: median(ms[1]) }
+    ...(gpuTimer
+      ? { clock: 'gpu-timestamp', baselineMs: median(ms[0]), packedMs: median(ms[1]) }
+      : { clock: 'queue-completion', baselineMs: null, packedMs: null,
+          baselineQueueMs: median(ms[0]), packedQueueMs: median(ms[1]) }) }
 }, { position: [...position], edges: [...edges], rises: [...rises], packed: [...packed],
   indices: [...indices], paneInputs, paneVertex, paneFragment, surfaceOutputs, copies, samples })
 console.log(JSON.stringify(result))
