@@ -54,7 +54,11 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
   t.name='Planet • '+name;t.wrapU=t.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
   return t
  }
- const colour=array('colour',wide,rgba,byte),relief=array('relief',wide,rgba,half)
+ // A low flight can finish without a single orbital tile. Keep valid array
+ // bindings for both ray passes while tileShare is zero. Allocate the 60 MiB
+ // rolling window once, on the first accepted tile, and keep it across zooms.
+ let colour=array('colour',1,rgba,byte),relief=array('relief',1,rgba,half)
+ let upload:ReturnType<typeof tileWriter>|undefined
  const share=array('share',span,red,byte),shares=new Uint8Array(layers*span*span)
  share.update(shares)
  shader.setTexture('tileColour',colour).setTexture('tileRelief',relief).setTexture('tileShare',share)
@@ -86,7 +90,6 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
  const received=new Set<number>()
  const retried=new Set<number>()
  let cancelFirst:(()=>void)|undefined,cancelWeather:(()=>void)|undefined
- const upload=tileWriter(colour,relief)
  const firstChart=arrival()
  let bankFade=0
  let weather:{next:Uint8Array,left:number,seconds:number,received:Set<number>}|undefined
@@ -300,6 +303,14 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
     asked.delete(nameOf(ask))
     const i=ask.level%layers
     if(ask.face!==face||levels[i]!==ask.level||!inside(ask,windowAt(at,ask.level)))continue
+    if(!upload){
+     const smallColour=colour,smallRelief=relief
+     colour=array('colour',wide,rgba,byte)
+     relief=array('relief',wide,rgba,half)
+     shader.setTexture('tileColour',colour).setTexture('tileRelief',relief)
+     upload=tileWriter(colour,relief)
+     smallColour.dispose();smallRelief.dispose()
+    }
     upload(device(engine).queue,ask.level,cellOf(ask),pixels);n++
     held[i][cellOf(ask)]={level:ask.level,x:ask.x,y:ask.y,since:now}
    }
@@ -330,9 +341,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    // The first chart arrives all at once. Fade the finished light and
    // shadow without uploading a new 512 x 256 map every frame.
    bankFade=firstChart(!!shown,now,preparing)
-   // How much of each piece shows.
+   // Until the first upload all corners still have their initial zero weight.
    let changed=false
-   for(let i=0;i<layers;i++){
+   for(let i=0;upload&&i<layers;i++){
     const l=levels[i],part=new Uint8Array(span*span)
     if(l!==undefined){
      const width=side*stepOf(l)

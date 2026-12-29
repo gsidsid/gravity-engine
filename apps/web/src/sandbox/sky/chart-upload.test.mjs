@@ -45,3 +45,78 @@ if (process.argv.includes('--gpu'))
     assert.ok(counts.checked > 0)
     assert.equal(counts.errors, 0)
   })
+
+if (process.argv.includes('--gpu'))
+  test('only a current orbital tile grows the WebGPU arrays, and zooms keep both ray passes bound', async () => {
+    const result = await withGPU(async () => {
+      const { scene, read } = window.fixture
+      const { createGlobe } = await import('/src/sandbox/aloft/globe.ts')
+      const { cellOf, grain, side, span, layers } = await import('/src/sandbox/aloft/tiles.ts')
+      const shader = {
+        setTexture(name, texture) { this[name] = texture; return this },
+        setFloat() { return this }, setFloat3() { return this }, setArray3() { return this }, setArray4() { return this },
+      }
+      const original = window.Worker, jobs = [], initial = scene.textures.length
+      window.Worker = class {
+        postMessage(ask) { jobs.push({ ask, worker: this }) }
+        terminate() {}
+      }
+      const globe = createGlobe(scene, shader, () => {})
+      const update = (now, height, below) => globe.update({
+        flight: { theme: 'meadow', seed: 2027, port: false, globe: true, day: 4 },
+        frame: [[0,1,0],[1,0,0],[0,0,-1]], below, height, pixel: .003, seconds: 0, now,
+      })
+      const sizes = () => [shader.tileColour, shader.tileRelief].map(field => {
+        const texture = field.getInternalTexture()._hardwareTexture.underlyingResource
+        return [texture.width, texture.height, texture.depthOrArrayLayers, texture.format]
+      })
+      function firstTile(face) {
+        while (jobs.length) {
+          const { ask, worker } = jobs.shift()
+          const count = ask.kind === 'tile' ? side * side : ask.width * (ask.end - ask.from)
+          const pixels = new Uint8Array(count * (ask.kind === 'sky' ? 4 : grain))
+          if (ask.kind === 'tile') {
+            pixels[0] = 37
+            new DataView(pixels.buffer).setFloat16(4, -2.5, true)
+          }
+          worker.onmessage({ data: { ask, pixels } })
+          if (ask.kind === 'tile' && ask.face === face) return ask
+        }
+        throw Error('No tile request for face ' + face)
+      }
+      const a = [1,0,0], b = [0,1,0]
+      const report = {}
+      try {
+        update(0, .0001, a)
+        report.cold = sizes()
+        const placeholders = [shader.tileColour, shader.tileRelief]
+        update(1, .1, a)
+        firstTile(0)
+        update(2, .1, b) // stale reply for face 0
+        report.stale = sizes()
+        const ask = firstTile(1)
+        update(3, .1, b)
+        report.live = sizes()
+        report.retired = placeholders.every(texture => !scene.textures.includes(texture))
+        const cell = cellOf(ask)
+        const region = { x: cell % span * side, y: Math.floor(cell / span) * side, z: ask.level % layers, width: 1, height: 1 }
+        const colour = shader.tileColour, relief = shader.tileRelief
+        report.texel = [(await read(colour, region))[0], (await read(relief, region))[0]]
+        update(4, .0001, b)
+        update(5, .1, b)
+        const near = { ...shader, tileRelief: null }, far = { ...shader, tileColour: null, tileRelief: null }
+        globe.lend(near)
+        globe.lend(far, true)
+        report.kept = near.tileRelief === relief && far.tileColour === colour && far.tileRelief === relief
+      } finally {
+        globe.dispose()
+        window.Worker = original
+      }
+      report.leaked = scene.textures.length - initial
+      return report
+    }, undefined, { flight: false })
+    const size = n => [[n, n, 5, 'rgba8unorm'], [n, n, 5, 'rgba16float']]
+    assert.deepEqual(result, {
+      cold: size(1), stale: size(1), live: size(1024), retired: true, texel: [37, -2.5], kept: true, leaked: 0,
+    })
+  })
