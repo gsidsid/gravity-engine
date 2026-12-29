@@ -28,15 +28,19 @@ export function allowsContact(kind: ContactKind, { state, mineral, burnt }: Patc
 
 /** A native program may be expensive even after linking. Retain exactly
  * one alternate for the life of a terrain chart, and only carry it into
- * flight if a launch draw exercised that exact layout. */
+ * flight if launch draws exercised both the main and reflection layouts. */
 export function contactProgram(kind: ContactKind, signature: string) {
-  let drawn = false
+  let main = false, cube = false
   return {
     signature,
     defines: ['#define NO_DESERT_TILE', kind === 'warm' ? '#define WARM_TILE' : '#define NO_GROUND_SNOW'],
-    used() { drawn = true },
+    used(pass: 'main' | 'cube') {
+      if (pass === 'main') main = true
+      else cube = true
+    },
+    get ready() { return main && cube },
     permits(patch: Patch, preparing: boolean) {
-      return (drawn || preparing) && allowsContact(kind, patch)
+      return (preparing || (main && cube)) && allowsContact(kind, patch)
     },
   }
 }

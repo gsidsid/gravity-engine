@@ -370,9 +370,37 @@ export function createLand(
     variant.contact = contactProgram(variant.climate === 'NO_DESERT_TILE' ? 'temperate' : 'warm', signature)
   const recipe = eligible && variant?.contact?.signature === signature ? variant.contact : undefined
   const local = recipe && geology('Contact ecology', false, false, recipe.defines)
-  if (local && recipe) local.onBindObservable.addOnce(recipe.used)
   const contacts = local ? [complete, local] : [complete]
   let contact = complete
+  function chooseContact(next: ShaderMaterial) {
+    if (contact === next) return
+    contact = next
+    contact.setFloat('contactShare', contactShare)
+    patch.material = next
+  }
+  if (local && recipe && !recipe.ready) {
+    // Binding or linking proves neither pipeline ran. A patch outside
+    // the frustum may have been seen only in the vessel's reflection.
+    const flags = scene.getEngine().getRenderingCanvas()?.dataset
+    const draw = patch.onBeforeDrawObservable.add(() => {
+      if (contact !== local || flags?.launch !== 'preparing') return
+      if (scene.metadata?.portCapture) recipe.used('cube')
+      else if (pipeline?.opaquePixels) recipe.used('main')
+    })
+    const finish = () => {
+      draw.remove(true)
+      frame.remove(true)
+      dispose.remove(true)
+    }
+    const frame = scene.onBeforeRenderObservable.add(() => {
+      if (!recipe.ready && flags?.launch === 'preparing') return
+      // Selection can predate the launch fence even if a survey never
+      // changes again. Fall back before a new pass can see that choice.
+      if (!recipe.ready) chooseContact(complete)
+      finish()
+    })
+    const dispose = patch.onDisposeObservable.addOnce(finish)
+  }
   // Prefer the fine surface at coplanar overlap without displacing any
   // sampled height. This keeps the outer 4m cells free of depth stripes.
   for (const material of contacts) {
@@ -486,12 +514,7 @@ export function createLand(
     if (faces?.active) moving?.invalidate(high)
     if (local && recipe) {
       const preparing = scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing'
-      const next = recipe.permits(high, preparing) ? local : complete
-      if (contact !== next) {
-        contact = next
-        contact.setFloat('contactShare', contactShare)
-        patch.material = contact
-      }
+      chooseContact(recipe.permits(high, preparing) ? local : complete)
     }
     bindSurface(patch, high, dug, true, changed ? undefined : moving?.keep)
     // The shared CPU array already contains the updated faces for context
@@ -509,7 +532,8 @@ export function createLand(
     if (ledger) {
       limits = [east[start], south[start], east[end], south[end]]
       ledger.placeWater(east[start], south[start])
-      contact.setVector4('contactBounds', Vector4.FromArray(limits))
+      const bounds = Vector4.FromArray(limits)
+      for (const material of contacts) material.setVector4('contactBounds', bounds)
     }
     // Retain only a narrow overlap at the shared, undisplaced edge.
     const overlap = Math.min(0.19, (east[start + 1] - east[start]) * 0.5)
