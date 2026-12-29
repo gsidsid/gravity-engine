@@ -1,83 +1,59 @@
-name: Capital kerbporcelain study
+name: Capital street capture inputs
 on:
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: capital-review-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
+  camera:
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Prepare geometry and types
-        run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-      - name: Read flight worker
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52451771226
-          name: capital-worker
-          path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: Web
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: salesFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          CARS=1 THEMES=$name node tools/capital/dispatch/salesFit.mjs 2>&1 | tee salesFit.txt
-      - name: contactRib
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: rainShadow
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee rainShadow.txt
-      - name: Clearcoat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee spectrum.txt
+          run-id: 52276763862
+          name: flight-plans
+          path: flight-plans
       - uses: actions/upload-artifact@v7
-        if: always()
         with:
-          name: kerbporcelain-${{ matrix.mission }}
+          name: flight-plans
+          path: flight-plans/
           retention-days: 2
-          path: |
-            *.txt
-            *.jpg
-            *.json
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-spaceport
+          path: seatplan-spaceport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-spaceport
+          path: seatplan-spaceport/
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-dustport
+          path: seatplan-dustport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-dustport
+          path: seatplan-dustport/
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52196012508
+          name: seatplan-snowport
+          path: seatplan-snowport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-snowport
+          path: seatplan-snowport/
+          retention-days: 2
+          if-no-files-found: error
