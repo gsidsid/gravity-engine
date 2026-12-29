@@ -397,6 +397,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     update(time:number,eye:Eye,light:Vector3,wind:readonly number[],air?:Air){
       const sun=light.y
       column.update(eye)
+      column.faces.update(eye,glazing.nearby)
       sky?.update(eye)
       const scene=root.getScene()
       const installed=dock&&!dock.isDisposed()&&dock.isEnabled()&&!scene.activeCameras?.length&&!scene.activeCamera?.cameraRigMode

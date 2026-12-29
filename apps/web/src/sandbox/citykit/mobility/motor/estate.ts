@@ -5,7 +5,6 @@ import { metal } from '../../../port/metalwork'
 import { type Frame, monocoque, rib } from './monocoque'
 import { glasshouse, type Post } from './glasshouse'
 import { salon } from './salon'
-import { doorPress } from './closures'
 import { black, edge, mirror, obsidian, panel } from './die'
 import { landau, prow, estateHardware } from './pressworkEstate'
 import { longroofEnd } from './longroofGate'
@@ -90,8 +89,12 @@ function leaves(b:Car,s:number){
   const profile=(leaf:number,u:number)=>{
     const z=(rear:number,front:number)=>leaf===0?
       rear+(-.149-rear)*u:-.149+(front+.149)*u
-    const low=z(-.918,.866),swell=.934-.006*low*low
-    const y=.511-.024*low+.019*low*low
+    // Fold the side progressively higher at the rear wheel, with
+    // the deepest draw just ahead of the centre pillar. This leaves
+    // a returning highlight below the handle through both doors.
+    const low=z(-.918,.866),flare=low*low
+    const swell=.936+.009*flare-.004*low
+    const y=.511-.052*low+.021*flare
     const swage=(x:number,h:number,run:number)=>at(x,y+h,z(-.918-.054*run,.866+.033*run))
     const cheek=(rear:number,front:number,relief:number,dy:number)=>{
       const v=z(rear,front),[,,,x,h]=rib(estateFrame,v)
@@ -100,10 +103,11 @@ function leaves(b:Car,s:number){
     const last=z(-1.258,.949)
     const [,,,x,h,r,l]=rib(estateFrame,last)
     return [
-      at(.822,.366,low),at(.923,.389,low),at(.934,.411,low),at(.932,.445,low),
-      swage(swell-.007,-.014,.28),swage(swell,-.005,.31),
-      swage(swell+.002,.006,.34),swage(swell-.002,.019,.39),swage(swell-.012,.082,.61),
-      cheek(-.991,.919,.009,-.115),cheek(-1.005,.927,.011,-.085),
+      at(.822,.359,low),at(.916,.376,low),at(.928,.386,low),at(.935,.416+.014*flare,low),
+      swage(swell-.006,-.022,.28),swage(swell,-.005,.31),
+      swage(swell+.001,.001,.34),swage(swell-.003,.012,.39),
+      swage(swell-.022-.005*flare,.073,.61),
+      cheek(-.991,.919,.004,-.112),cheek(-1.005,.927,.01,-.085),
       cheek(-1.038,.932,.012,-.063),cheek(-1.211,.945,.012,-.049),
       cheek(-1.246,.948,.013,-.033),at(x+.009,h-.008,last),at(x+.006,h+.002,last),
       at(x+.001,h+.014,last),at(x-.013,h+.027,last),at(r+.006,l,last),at(r-.015,l-.011,last),
@@ -130,7 +134,8 @@ function leaves(b:Car,s:number){
     press(b,black,rows,-s,0,2)
     press(b,b.ink,rows,-s,2,5)
     press(b,satin,rows,-s,5,6)
-    press(b,b.ink,rows,-s,6,15)
+    press(b,b.ink,rows,-s,6,8)
+    press(b,b.ink,rows,-s,8,15)
     press(b,b.ink,rows,-s,15,17)
     press(b,b.ink,rows,-s,17,19)
   }
@@ -139,6 +144,8 @@ function leaves(b:Car,s:number){
     const gap=mid?.005:0
     paint([offset(leaf,gap,0),...list,offset(leaf+1,-gap,0)])
   }
+  for(const front of [false,true])latch(b,s,front)
+  extractor(b,s)
   if(!mid)return
   for(const j of [0,1,2]){
     press(b,seal,[offset(j,-.005,0),offset(j,-.003,.0023),
@@ -154,7 +161,6 @@ function leaves(b:Car,s:number){
     const lap=[offset(j,.005*hand,0),offset(j,.012*hand,.0009),turn(.055,.27),turn(.084,1)]
     paint(j===0?lap.reverse():lap)
   }
-  doorPress(b,estateFrame,s)
   mirror(b,s,at(.828,1.091,.887),.17)
   t.beam(iron,at(.811,.892,.897),at(.825,1.109,.888),.051,.061,.012)
   // Sweep from the bottom of each actual quarterlight. No stacked
@@ -171,21 +177,94 @@ function leaves(b:Car,s:number){
     press(b,nickel,ring,-s,2,4)
     press(b,iron,ring,-s,4,5)
   }
-  // The energy return and the low indicator at the hinge. This recess
-  // opens aft, directly above the front tyre's outside swept envelope.
-  const vent=[[1.024,.643,.01],[1.08,.625,.078],[1.156,.651,.106],
-    [1.251,.704,.079],[1.327,.766,.023]]
-  const throat=vent.map(([z,y,h])=>{
-    const p=(x:number,k:number)=>at(x,y+k*h,z)
-    return [p(.853,0),p(.929,.003),p(.945,.164),p(.947,.821),p(.938,.982),p(.874,.999)]
+}
+
+// The pivot and the thumb return use a single pressing. Its two
+// end stations disappear into the same cheek that carries the jamb.
+// The finger recess sits below a painted paddle and its milled edge.
+// Neither handle has an extra, flat octagonal backing plate.
+function latch(b:Car,s:number,front:boolean){
+  const z=front?.073:-.698
+  const line=[
+    [-.132,-.013,.004],[-.117,-.002,.009],[-.107,.006,.018],
+    [-.086,.011,.024],[-.057,.016,.026],[.051,.016,.025],
+    [.084,.012,.021],[.102,.008,.014],[.114,.002,.008],[.124,-.01,.004],
+  ]
+  const rows=line.filter((_,j)=>b.fine||!(b.mid?[1,4,7]:[1,2,4,5,7]).includes(j)).map(([u,d,h])=>{
+    const [,,,x,y]=rib(estateFrame,z+u)
+    const p=(a:number,k:number):V=>[(x+d+a)*s,y-.035+h*k,z+u]
+    return [p(-.029,-1.09),p(.001,-1.17),p(.004,-.983),
+      p(.003,-.77),p(.001,-.43),p(.003,-.18),p(.009,-.12),
+      p(.014,-.24),p(.016,-.14),p(.016,.014),p(.014,.13),
+      p(.012,.52),p(.009,.74),p(.006,.92),p(.002,1.02),p(-.035,1.11)]
   })
-  press(b,iron,throat,-s,0,2)
-  press(b,obsidian,throat,-s,2,3)
-  press(b,b.ink,throat,-s,3,5)
-  if(!fine)return
-  for(let i=0;i<3;i++){
-    const y=.656+i*.027
-    t.beam(i===2?satin:panel,at(.94,y,1.102),at(.949,y+.051,1.195+i*.032),.014,.028,.004)
+  if(!b.fine){
+    const short=rows.map(r=>b.mid?[r[0],r[2],r[5],r[7],r[9],r[12],r[14],r[15]]:
+      [r[0],r[4],r[9],r[13],r[15]])
+    press(b,black,short,-s,0,b.mid?3:1)
+    press(b,satin,short,-s,b.mid?3:1,b.mid?4:2)
+    press(b,b.ink,short,-s,b.mid?4:2)
+    return
+  }
+  press(b,b.ink,rows,-s,0,2)
+  press(b,black,rows,-s,2,4)
+  press(b,obsidian,rows,-s,4,7)
+  press(b,iron,rows,-s,7,8)
+  press(b,nickel,rows,-s,8,9)
+  press(b,b.ink,rows,-s,9,13)
+  press(b,black,rows,-s,13,14)
+  press(b,b.ink,rows,-s,14,15)
+  if(front){
+    const [,,,x,y]=rib(estateFrame,z+.063)
+    const pt=(k:number):V=>[s*(x+k),y-.025,z+.063]
+    b.t.pipe(iron,pt(.017),pt(.031),.0052,10)
+    b.t.pipe(steel,pt(.028),pt(.0318),.0027,8)
+  }
+}
+
+// The outside return of the wheel extractor is drawn into the high
+// point of the wing. Both vanes key into the cheek at the front and
+// rear ends of the slot. All guides follow the same pressure line.
+function extractor(b:Car,s:number){
+  const sections=[
+    [1.006,.626,.004,.899],[1.03,.623,.029,.928],
+    [1.05,.623,.056,.94],[1.084,.631,.084,.946],
+    [1.131,.647,.096,.951],[1.196,.69,.09,.956],
+    [1.261,.736,.063,.958],[1.307,.771,.035,.954],
+    [1.331,.791,.014,.945],[1.339,.805,.006,.914],
+  ]
+  const route=sections.filter((_,j)=>b.fine||!(b.mid?[1,6]:[1,3,6,8]).includes(j))
+  const slots=route.map(([z,y,h,x])=>{
+    const p=(u:number,r:number):V=>[s*(x+u),y+h*r,z]
+    return [p(-.083,0),p(-.011,-.067),p(-.002,-.033),
+      p(.001,.043),p(.001,.115),p(-.005,.164),p(-.006,.805),
+      p(.003,.868),p(.005,.903),p(.004,.952),p(0,1.01),
+      p(-.018,1.15),p(-.096,1.086)]
+  })
+  if(!b.fine){
+    const lip=slots.map(r=>[r[0],r[3],r[4],r[7],r[9],r[12]])
+    press(b,b.ink,lip,-s,0,2)
+    press(b,obsidian,lip,-s,2,3)
+    press(b,satin,lip,-s,3,4)
+    press(b,b.ink,lip,-s,4)
+  }else{
+    press(b,b.ink,slots,-s,0,3)
+    press(b,satin,slots,-s,3,4)
+    press(b,black,slots,-s,4,5)
+    press(b,obsidian,slots,-s,5,6)
+    press(b,iron,slots,-s,6,7)
+    press(b,nickel,slots,-s,7,9)
+    press(b,b.ink,slots,-s,9,12)
+  }
+  if(!b.mid)return
+  for(const k of b.fine?[.34,.606]:[.48]){
+    const edge=route.map(([z,y,h,x])=>{
+      const p=(d:number,r:number):V=>[(x+d)*s,y+h*(k+r),z]
+      return [p(-.022,-.053),p(.001,-.041),p(.004,.014),p(.003,.057),p(-.011,.109)]
+    })
+    press(b,iron,edge,-s,0,2)
+    press(b,k>.51?satin:panel,edge,-s,2,3)
+    press(b,black,edge,-s,3)
   }
 }
 
