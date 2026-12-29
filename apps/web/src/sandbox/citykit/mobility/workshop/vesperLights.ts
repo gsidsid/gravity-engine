@@ -1,90 +1,84 @@
-import { type Car, sides, iron, seal, alloy, steel } from '../../../urban/fleet/schedule'
-import { type V, type Coating, mul } from '../../../vessel/geometry'
+import { type Car, sides, seal, alloy, steel } from '../../../urban/fleet/schedule'
+import { type V, type Coating } from '../../../vessel/geometry'
 import { coat } from '../../../port/kit'
 import { type Lip, press as mill } from '../../../port/metalwork'
 import { press } from '../motor/pressingDie'
-import { wingGuide } from './vesperEnds'
+import { wingGuide, tailWindow } from './vesperEnds'
 import { diode, brake } from '../../../motorpool/shop'
 import { end } from '../heavy/form'
 import { sheet } from '../motor/die'
 import { orbit, fog, cast, silver, flint } from './marqueShell'
 import { garnet, coal } from './shop'
 
-type Point=[number,number]
-const outline:Point[]=[
-  [.204,.58],[.265,.516],[.335,.5],[.655,.49],[.718,.496],[.783,.528],
-  [.804,.555],[.804,.631],[.771,.656],[.557,.656],[.292,.643],[.204,.618],
-]
-
-// Independent liftback unit. The registration and reversing-light
-// apertures follow the previous rear tooling without any re-cut.
+// The lamp is the aperture. Every lens fragment and internal
+// reflector terminates inside the drawn waist of the fastback. The
+// two fixed turn and stop planes register at the same depth as the
+// older running chassis, even on the short drawing.
 function tail(b:Car,q:number){
-  const {t,mid,fine}=b
-  const s=-1,out=end(s)[0]
-  const p=(x:number,y:number,z:number):V=>[q*x,y,s*z]
-  const hoop=(scale:number,z:number,tuck:number)=>outline.map(([x,y])=>{
-    const kick=Math.max(0,x-.576)
-    const lip=.013*Math.min(1,Math.max(0,(.675-x)/.319))
-    return p(.55+scale*(x-.55),.59+scale*(y-.59)+lip,z-tuck*kick*kick)
+  const course=tailWindow(b,q)
+  const rows=course.map(({x,lo,hi,point})=>{
+    const corner=Math.min(1,Math.max(0,(x-.768)/.124))
+    const shoulder=Math.min(1,Math.max(0,(x-.254)/.076))
+    const height=.589+.012*(x-.281)+.01*corner
+    const half=.004+.0055*shoulder-.0049*corner
+    const a=height-half,c=height+half
+    const low=lo+.003,high=hi-.003
+    const p=(k:number,d:number)=>point(low+k*(a-low),d)
+    const r=(k:number,d:number)=>point(c+k*(high-c),d)
+    const tip=(y:number):V=>{
+      const v=point(y,-.0015)
+      if(x>=.281&&x<=.768)v[2]=-2.445
+      return v
+    }
+    return [
+      p(0,.022),p(.032,.011),p(.09,.006),
+      p(.179,.007),p(.206,.011),p(.363,.014),
+      p(.417,.009),p(.505,.006),p(.56,.006),
+      p(.606,.012),p(.802,.014),p(.853,.012),p(.932,.005),
+      tip(a),tip(c),r(.107,.004),r(.241,.008),
+      r(.367,.01),r(.483,.005),r(.594,.005),
+      r(.694,.009),r(.83,.012),r(.933,.006),r(1,.009),r(1,.021),
+    ]
   })
-  const ring=(a:V[],d:V[],m:Coating,inward=false)=>{
-    for(let j=0;j<a.length;j++){
-      const k=(j+1)%a.length
-      const n:V=[q*(a[k][1]-a[j][1]),q*(a[j][0]-a[k][0]),0]
-      sheet(b,m,a[j],a[k],d[k],d[j],inward?mul(n,-1):n)
+  const lay=(m:Coating,i:number,j:number)=>press(b,m,rows,-q,i,j)
+  const light=(i:number,j:number,mode:number)=>{
+    const p=rows[i],r=rows[i+1]
+    if(!mode){press(b,orbit,[p,r],-q,j,j+1);return}
+    const normal:V=[q*(r[j][2]-p[j][2]),0,-q*(r[j][0]-p[j][0])]
+    b.rig.skin(mode===9?0xffac37:0xff2d22,[p[j],r[j],r[j+1],p[j+1]],normal,mode)
+  }
+  for(let i=0;i<rows.length-1;i++){
+    const x=course[i].x
+    light(i,13,x<.281?0:x<.693?brake:x<.712?0:x<.793?9:0)
+    light(i,18,x>=.31&&x<.768?brake:0)
+  }
+  if(!b.fine){
+    const lite=rows.map(r=>b.mid?[r[0],r[2],r[4],r[7],r[8],r[10],r[12],r[13],r[14],r[16],r[18],r[19],r[22],r[24]]:
+      [r[0],r[3],r[10],r[13],r[14],r[18],r[19],r[24]])
+    if(!b.mid){
+      press(b,coal,lite,-q,0,1)
+      press(b,orbit,lite,-q,1,3)
+      press(b,coal,lite,-q,4,5)
+      press(b,coal,lite,-q,6,7)
+      return
     }
+    press(b,coal,lite,-q,0,2)
+    press(b,orbit,lite,-q,2,3)
+    press(b,garnet,lite,-q,3,4)
+    press(b,coal,lite,-q,4,6)
+    press(b,garnet,lite,-q,6,7)
+    press(b,orbit,lite,-q,8,10)
+    press(b,coal,lite,-q,11,13)
+    return
   }
-  const foot=hoop(1.203,2.323,2.42),rim=hoop(1.021,2.438,.079)
-  const inner=hoop(.922,2.415,0)
-  if(mid){
-    const neck=hoop(1.126,2.407,.861)
-    const lip=hoop(1.006,2.442,.022)
-    const bed=hoop(.947,2.441,0)
-    ring(foot,neck,b.ink)
-    ring(neck,rim,b.ink)
-    ring(rim,lip,cast)
-    for(let j=0;j<lip.length;j++){
-      const k=(j+1)%lip.length
-      sheet(b,j<6?silver:seal,lip[j],lip[k],bed[k],bed[j],out)
-    }
-    ring(bed,inner,iron,true)
-  }else{
-    ring(foot,rim,b.ink)
-    ring(rim,inner,coal,true)
-  }
-  t.face(inner,garnet,out)
-
-  // The actual emitting surface is the foremost point, including at
-  // the turn signal. The lamp chart is centred exactly on the main guide.
-  function cell(x:number,y:number,w:number,h:number,rise:number,amber=false){
-    const points=[p(x,y,2.445),p(x+w,y+rise,2.445),p(x+w,y+h+rise,2.445),p(x,y+h,2.445)]
-    b.rig.skin(amber?0xff962d:0xff221b,points,out,amber?9:brake)
-    const land=points.map(([u,v]):V=>[u,v,s*2.41])
-    ring(land,points,garnet)
-  }
-  cell(.277,.581,.411,.019,.006)
-  cell(.711,.581,.054,.026,.002,true)
-  cell(.331,.624,.378,.013,.009)
-  cell(.412,.553,.276,.012,-.007)
-  if(!mid)return
-  const count=fine?8:4
-  for(let i=0;i<count;i++){
-    const x=.311+i*.133/count
-    t.beam(iron,p(x,.529,2.411),p(x+.018,.571,2.426),.006,.009)
-  }
-  if(!fine)return
-  for(let i=0;i<7;i++){
-    const x=.703+i*.009
-    t.beam(garnet,p(x,.553,2.412),p(x+.004,.575,2.435),.004,.006)
-  }
-  if(b.theme==='ice'){
-    // Heated backplate at the lower drain, below the last projector.
-    t.beam(alloy,p(.432,.512,2.411),p(.657,.506,2.428),.005,.008)
-  }
+  lay(fog,0,1);lay(flint,1,2);lay(orbit,2,4)
+  lay(coal,4,6);lay(garnet,6,8);lay(orbit,8,9)
+  lay(coal,9,11);lay(fog,11,12);lay(garnet,12,13)
+  lay(garnet,14,15);lay(orbit,15,17);lay(garnet,17,18)
+  lay(fog,19,21);lay(orbit,21,22);lay(flint,22,23)
+  lay(coal,23,24)
 }
 
-// The sealed rear of each projector enters the pocket behind the smoked
-// cover. Both sizes use the same lens, stepped collar and ceramic mount.
 function projector(b:Car,s:number,x:number,y:number,width:number,height:number){
   const {fine,t}=b
   const center:V=[s*x,y,2.411]
