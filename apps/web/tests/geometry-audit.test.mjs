@@ -26,7 +26,7 @@ function harness() {
   const audit = installGeometryAudit()
   const frame = () => audit({ scene, lumen: { targets: { main, w: 100, h: 100 } } })
   frame()
-  return { engine, frame, mesh, identity }
+  return { engine, frame, mesh, identity, settle: audit.settle }
 }
 
 test('geometry diagnostic follows indexed requests on the primary target and preserves other calls', () => {
@@ -53,4 +53,43 @@ test('instanced requests count the submitted prefix, including off-screen work',
   assert.equal(indexed, 2048)
   assert.deepEqual(top[0].sample, { n: 512, outside: 256, crossing: 0, subpixel: 256, under4: 256 })
   assert.equal(top[1].sample, undefined)
+})
+
+test('indirect geometry counts use submitted arguments after the final frame, including byte offsets', async t => {
+  const { engine, frame, mesh, settle } = harness()
+  for (const [key, value] of Object.entries({ GPUBufferUsage: { MAP_READ: 1, COPY_DST: 8 }, GPUMapMode: { READ: 1 } })) {
+    if (key in globalThis) continue
+    globalThis[key] = value
+    t.after(() => { delete globalThis[key] })
+  }
+  let submit, released = false
+  const indirect = new Uint32Array([0, 0, 3072, 7, 0, 0, 0])
+  engine._currentDrawContext = {
+    _externalIndirectDrawBuffer: { underlyingResource: indirect },
+    _externalIndirectDrawByteOffset: 8,
+  }
+  engine._device = {
+    createBuffer({ size }) {
+      const data = new Uint8Array(size)
+      return { data, mapAsync() {}, getMappedRange: () => data.buffer, destroy() { released = true } }
+    },
+  }
+  engine._endCurrentRenderPass = () => {}
+  engine._renderEncoder = {
+    copyBufferToBuffer(src, offset, dst, start, length) {
+      dst.data.set(new Uint8Array(src.buffer, offset, length), start)
+    },
+  }
+  engine.onEndFrameObservable = { addOnce(callback) { submit = callback } }
+  mesh.name = 'Urban • distant 66/0'
+  mesh._draw(0, 0, 3072, 90)
+  const report = frame()
+  assert.deepEqual(report, { requested: 92160 })
+  submit()
+  await settle()
+  assert.equal(report.indexed, 7168)
+  assert.equal(report.skyline, 7168)
+  assert.equal(report.indirect[0].requested, 92160)
+  assert.equal(report.indirect[0].instances, 7)
+  assert.equal(released, true)
 })

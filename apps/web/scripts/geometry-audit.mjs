@@ -4,6 +4,35 @@
 // this estimate. The sample uses the vertex data before shader deformation.
 export function installGeometryAudit() {
   let current, clip, draws, ticks = 0
+  const commands = new WeakMap(), pending = []
+  // Only the diagnostic copies indirect arguments. A queue submission may
+  // still be pending when the last camera leaves the route.
+  function indirect(engine, rows, done) {
+    const selected = rows.filter(row => commands.has(row))
+    if (!selected.length) return done()
+    const staging = engine._device.createBuffer({
+      size: selected.length * 20, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    engine._endCurrentRenderPass()
+    selected.forEach((row, i) => {
+      const { buffer, offset } = commands.get(row)
+      engine._renderEncoder.copyBufferToBuffer(buffer, offset, staging, 20 * i, 20)
+    })
+    pending.push(new Promise(resolve => engine.onEndFrameObservable.addOnce(resolve)).then(async () => {
+      try {
+        await staging.mapAsync(GPUMapMode.READ)
+        const data = new Uint32Array(staging.getMappedRange())
+        selected.forEach((row, i) => {
+          row.requested = row.total
+          row.instances = data[5 * i + 1]
+          row.triangles = data[5 * i] / 3
+          row.total = row.triangles * row.instances
+          row.start = data[5 * i + 2]
+        })
+        done()
+      } finally { staging.destroy() }
+    }))
+  }
   const x = [], y = []
   function sample(row, mesh, engine, target) {
     const indices = mesh.getIndices()
@@ -11,8 +40,12 @@ export function installGeometryAudit() {
     if (!indices || !p || mesh.getVertexBuffer('position')?.getStrideSize() !== 3 ||
         row.start + row.triangles * 3 > indices.length ||
         engine._currentIndexBuffer !== mesh.geometry.getIndexBuffer()) return
-    const world = engine._currentOverrideVertexBuffers?.world0 ?? mesh.getVertexBuffer('world0')
-    const placement = world?.getData()
+    // The shared skyline pulls its vertices from a survey texture. The
+    // representative mesh is never a valid source for projected areas.
+    if (mesh.metadata?.cityShapes) return
+    const override = engine._currentOverrideVertexBuffers?.world0
+    const world = override ?? mesh.getVertexBuffer('world0')
+    const placement = world?.getData() ?? (!override && mesh._thinInstanceDataStorage?.matrixData)
     const stride = world?.getStrideSize()
     if (world ? !placement || stride < 16 || row.instances * stride > placement.length : row.instances !== 1) return
     mesh.getWorldMatrix().multiplyToRef(mesh.getScene().getTransformMatrix(), clip)
@@ -79,17 +112,29 @@ export function installGeometryAudit() {
           start, triangles, instances, total: triangles * instances, source: current.getTotalIndices() / 3,
           mobile: !!meta?.gravityMobile, city: !!meta?.city, placements: current.thinInstanceCount }
         draws.push(row)
-        if (row.total >= 1000) sample(row, current, this, target)
+        const dc = this._currentDrawContext
+        const buffer = dc?._externalIndirectDrawBuffer?.underlyingResource
+        if (buffer) commands.set(row, { buffer, offset: dc._externalIndirectDrawByteOffset })
+        else if (row.total >= 1000) sample(row, current, this, target)
       }
       return elements.apply(this, arguments)
     }
   }
-  return frame => {
+  function capture(frame) {
     if (!clip) attach(frame)
     const previous = draws
     draws = ticks++ % 4 === 0 ? [] : null
     if (!previous?.length) return
-    return { indexed: previous.reduce((sum, r) => sum + r.total, 0),
-      top: previous.sort((a, b) => b.total - a.total).slice(0, 40) }
+    const result = { requested: previous.reduce((sum, r) => sum + r.total, 0) }
+    indirect(frame.scene.getEngine(), previous, () => {
+      result.indexed = previous.reduce((sum, r) => sum + r.total, 0)
+      result.top = previous.sort((a, b) => b.total - a.total).slice(0, 40)
+      result.indirect = previous.filter(row => commands.has(row))
+      result.profiles = previous.filter(r => r.name?.startsWith('Urban • profile ')).reduce((s, r) => s + r.total, 0)
+      result.skyline = previous.filter(r => /^Urban • distant \d/.test(r.name)).reduce((s, r) => s + r.total, 0)
+    })
+    return result
   }
+  capture.settle = () => Promise.all(pending)
+  return capture
 }

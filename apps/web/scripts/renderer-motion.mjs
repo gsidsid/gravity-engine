@@ -117,6 +117,7 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
   atlas.width=W*8;atlas.height=H*8
   const contact=atlas.getContext('2d',{alpha:false})
   const telemetry=window.__telemetry={frames,stills,faults,sheets,plates:[],devicePixelRatio:window.devicePixelRatio}
+  if(geometry)window.__geometryReady=geometry.settle
   // A restored device can resume submitting apparently healthy frames.
   // Charge the interruption to the picture that was still on display.
   const watched=new WeakSet()
@@ -567,6 +568,7 @@ async function flight(site,n){
     }
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html'+query,{waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.__telemetry?.done,null,{timeout:Math.max(300000,path.at(-1).seconds*1500+60000)}).catch(e=>{errors.push(String(e))})
+    if(o.geometry)await page.evaluate(()=>window.__geometryReady())
     const report=await page.evaluate(()=>window.__telemetry)
     assert(report)
     report.host=machine(browser)
