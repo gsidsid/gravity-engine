@@ -57,21 +57,23 @@ export function cabinet(b:Stall,x:number,z:number,w:number,h:number,d:number,
   }
 }
 
-// Wire point-of-sale stand, real cut-under below the hinged reader
-// and a separate receipt slot on the customer side.
+// The small countertop reader tips towards the street on an axle below
+// the glass. Keep the whole forecourt visible over the payment surface.
 export function register(b:Stall,x:number,y:number,z:number){
-  const {box,rod,plate,field,detail}=b
+  const {box,t,at,bead,detail}=b
+  const a=.574,h=Math.sin(a),d=Math.cos(a)
+  const axis:Axes=[[0,h,d],X,[0,d,-h]]
+  const q=(u:number,v:number,w:number)=>at(x+u,y+.144+v*d+w*h,z-v*h+w*d)
   if(!detail){
-    box(lead,x,y+.039,z,.405,.096,.341)
-    box(field,x,y+.192,z-.034,.206,.251,.137)
-    plate(field,x,y+.359,z,.407,.309,.171,.039)
+    box(char,x,y+.017,z-.018,.192,.052,.18)
+    box(lead,x,y+.066,z-.03,.099,.073,.069)
+    t.box(lead,q(0,0,0),[.049,.178,.202],.009,axis)
     return
   }
-  plate(char,x,y+.362,z+.082,.364,.266,.069,.028)
-  box(glass,x,y+.389,z+.117,.301,.142,.017)
-  box(cold,x-.041,y+.398,z+.127,.161,.021,.009)
-  box(cream,x+.098,y+.394,z+.129,.046,.048,.014)
-  box(nickel,x,y+.269,z+.118,.259,.034,.031)
-  box(char,x,y+.265,z+.134,.218,.018,.009)
-  for(const s of pair)rod(tin,[x+s*.12,y+.065,z],[x+s*.12,y+.258,z-.021],.022,8)
+  t.box(glass,q(0,.012,.026),[.012,.164,.158],.003,axis)
+  t.box(bead,q(0,-.075,.025),[.011,.158,.031],.003,axis)
+  t.box(char,q(0,-.076,.032),[.007,.109,.009],0,axis)
+  t.box(b.rim,q(-.012,.055,.033),[.005,.083,.008],0,axis)
+  t.band(cold,q(.009,-.005,.033),-.002,.003,.027,.021,0,14,axis)
+  for(const s of pair)t.band(tin,at(x,y+.093,z+.039),.067*s-.014,.067*s+.014,.025,0,.002,9)
 }
