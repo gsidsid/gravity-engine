@@ -2,6 +2,7 @@ import type { Site } from '../../urban/fronts/site'
 import { mix } from '../../urban/pavement/surface'
 import { metal } from '../../port/metalwork'
 import { type Coating, type Shell, type V, Y } from '../../vessel/geometry'
+import { serviceSump } from './serviceSump'
 import { hands } from './supportsKit'
 
 // Twenty millimetres of replaceable topping, feathered at the two
@@ -203,7 +204,8 @@ function edge(r:Lay,s:number,z:number,v:number,k:number){
     }
   }else tile(grate,l,h,z,v,.014)
   const gate=s>0?(k===3||k===8):(k===6||k===11)
-  if(gate)lid(r,s,end,rim,z,v)
+  if(s<0&&k===8)serviceSump(b,end,z,v,rimcoat)
+  else if(gate)lid(r,s,end,rim,z,v)
   else{
     const c=end+.381
     tile(rimcoat,s*end,s*c,z,v)
