@@ -548,10 +548,10 @@ export function createTiles(
       return
     }
     if (!runway) {
+      const stopped = !horizon && course.y === 0
       runway = survey.port
         ? departureFamilies(eye,gaze,clearance,fine)
-        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0)
-      const stopped = !horizon && course.y === 0
+        : firstView(eye,gaze,clearance,fine,ground,!horizon && course.y < 0,stopped)
       if (!survey.port) skyline(runway, eye, gaze, clearance, fine, !horizon && course.y < 0, stopped, course)
       // The low lateral forecasts reach beyond the current 4 m disk.
       // Complete their parent chain under the same reserve so a worker

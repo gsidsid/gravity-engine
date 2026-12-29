@@ -51,6 +51,7 @@ export function firstView(
   fine: number,
   ground: (x: number, z: number) => number,
   vertical = false,
+  stopped = false,
 ) {
   const plan: ReturnType<typeof departureFamilies> = []
   const length = Math.hypot(gaze.x, gaze.z)
@@ -130,10 +131,11 @@ export function firstView(
   const lead = close && !treetop ? 2.25 * fine : 0
   for (let level = close ? -1 : 1; level <= 2; level++) {
     const size = cell * quads * 2 ** level
-    // The next band begins fading at 87% of its split distance. Three
-    // bearings cover the larger 8 m crossing without reserving its
-    // outer flanks twice during a sharp bank.
-    const span = level > 0 ? .87 * detail * size + (level === 1 ? lead : 0)
+    // Three bearings cover the visible 8 m band just inside its split.
+    // At rest, leading that band by a kilometre can leave all three
+    // outside the opening view. Keep the nearer 4 m crossing ready for
+    // takeoff, then lead both bands once we have a course.
+    const span = level > 0 ? .87 * detail * size + (level === 1 && !stopped ? lead : 0)
       : level === 0 ? lead || 1.3 * fine : .5 * fine
     for (const turn of level === 1 ? [0, -.625, .625] : [0, -2/3, 2/3, -1/3, 1/3]) {
       const r = span / Math.hypot(1, turn)
