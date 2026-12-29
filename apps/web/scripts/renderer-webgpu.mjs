@@ -55,13 +55,17 @@ export function routeRate(frames, submissions) {
     const frame = frames[i], end = frames[i + 1]?.frameBeganMs ?? Infinity
     while (cursor < submissions.length && submissions[cursor].t < frame.frameBeganMs) cursor++
     if (cursor === submissions.length || submissions[cursor].t >= end) {
+      delete frame.submittedAt
+      delete frame.submittedIntervalMs
       missing++
       continue
     }
     const { t } = submissions[cursor++]
     frame.submittedAt = t
+    // Attribute the transition into a camera stop to its first picture.
+    frame.submittedIntervalMs = t - prior
     count++
-    intervals.push(t - prior)
+    intervals.push(frame.submittedIntervalMs)
     prior = t
   }
   const elapsed = Math.max(prior, frames.at(-1).ms) - start
@@ -74,30 +78,36 @@ export function routeRate(frames, submissions) {
 // Equal-duration legs. Store requested stops separately from actual dolly
 // positions. A short reversal can legitimately interrupt a transition.
 export function zoomPlan(spec) {
-  if (spec===undefined) return []
-  const stopsByName={cockpit:stops.cockpit,close:lenses.close,ship:stops.ship,
-    distant:stops.distant,orbit:stops.orbit,farOrbit:lenses.farOrbit}
-  const names=spec.split(',')
-  if (names.length>16 || names.some(name=>!Object.hasOwn(stopsByName,name)))
-    throw Error('Use --zoom with up to 16 comma-separated stops from '+Object.keys(stopsByName).join(','))
-  return names.map(name=>({name,level:stopsByName[name]}))
+  if (spec === undefined) return []
+  const byName = {
+    cockpit: stops.cockpit, close: lenses.close, ship: stops.ship,
+    distant: stops.distant, orbit: stops.orbit, farOrbit: lenses.farOrbit,
+  }
+  const names = spec.split(',')
+  if (names.length > 16 || names.some(name => !Object.hasOwn(byName, name)))
+    throw Error('Use --zoom with up to 16 comma-separated stops from ' + Object.keys(byName).join(','))
+  return names.map(name => ({ name, level: byName[name] }))
 }
 
-export function zoomEvidence(plan,frames) {
-  return plan.map(({name,level},i)=>{
-    const steps=frames.filter(f=>f.zoomLeg===i)
-    if (!steps.length) return {name,level,frames:0,skipped:true}
-    if (steps.some(f=>f.zoomTarget!==level||![f.level,f.distance,f.fov].every(Number.isFinite)))
-      throw Error('Missing or mismatched camera inputs at '+name)
-    const at=steps.find(f=>Math.abs(f.level-level)<.005)
-    const span=steps.at(-1).ms-steps[0].ms
-    const intervals=steps.slice(1).map((f,j)=>f.ms-steps[j].ms).sort((a,b)=>a-b)
+export function zoomEvidence(plan, frames) {
+  return plan.map(({ name, level }, i) => {
+    const steps = frames.filter(f => f.zoomLeg === i)
+    if (!steps.length) return { name, level, frames: 0, skipped: true }
+    if (steps.some(f => f.zoomTarget !== level || ![f.level, f.distance, f.fov].every(Number.isFinite)))
+      throw Error('Missing or mismatched camera inputs at ' + name)
+    const at = steps.find(f => Math.abs(f.level - level) < .005)
+    const last = steps.at(-1)
+    // Pixel captures and incomplete telemetry cannot establish a frame rate.
+    const intervals = steps.map(f => f.submittedIntervalMs)
+    const complete = intervals.every(ms => Number.isFinite(ms) && ms >= 0)
+    const span = complete ? intervals.reduce((sum, ms) => sum + ms, 0) : 0
+    if (complete) intervals.sort((a, b) => a - b)
     return {
-      name,level,frames:steps.length,first:steps[0].frame,last:steps.at(-1).frame,
-      reachedAt:at?.frame??null,levelAtEnd:steps.at(-1).level,
-      distanceAtEnd:steps.at(-1).distance,fovAtEnd:steps.at(-1).fov,
-      submittedFps:span>0?1000*intervals.length/span:null,
-      p95Ms:intervals[Math.ceil(.95*intervals.length)-1]??null,
+      name, level, frames: steps.length, first: steps[0].frame, last: last.frame,
+      reachedAt: at?.frame ?? null, levelAtEnd: last.level,
+      distanceAtEnd: last.distance, fovAtEnd: last.fov,
+      submittedFps: span > 0 ? 1000 * intervals.length / span : null,
+      p95Ms: span > 0 ? intervals[Math.ceil(.95 * intervals.length) - 1] : null,
     }
   })
 }

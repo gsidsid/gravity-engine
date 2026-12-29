@@ -42,6 +42,10 @@ test('zoom evidence separates reached stops, reversals and missed requests', () 
   const frames=[[0,2],[0,2],[1,2.15],[1,2.2],[3,1]].map(([zoomLeg,level],i)=>({
     frame:i,ms:i*40,level,zoomLeg,zoomTarget:plan[zoomLeg].level,distance:60,fov:.8,
   }))
+  assert.equal(zoomEvidence(plan,frames)[0].submittedFps,null)
+  assert.equal(zoomEvidence(plan,frames)[0].p95Ms,null)
+  frames[0].submittedIntervalMs=40
+  frames[1].submittedIntervalMs=40
   const out=zoomEvidence(plan,frames)
   assert.equal(out[0].reachedAt,0)
   assert.equal(out[0].submittedFps,25)
@@ -50,6 +54,23 @@ test('zoom evidence separates reached stops, reversals and missed requests', () 
   assert.equal(out[3].reachedAt,4)
   assert.equal(out[3].submittedFps,null)
   assert.throws(()=>zoomEvidence(plan,[{...frames[0],zoomTarget:1}]),/mismatched/)
+})
+
+test('zoom evidence charges the incoming transition even if the callback itself is fast', () => {
+  const plan=zoomPlan('ship,distant')
+  const frames=[{at:-1,ms:10}, ...[0,0,1,1].map((zoomLeg,i)=>({
+    at:i,frame:i+1,frameBeganMs:[15,35,55,270][i],ms:[20,40,60,275][i],
+    level:plan[zoomLeg].level,zoomLeg,zoomTarget:plan[zoomLeg].level,distance:60,fov:.8,
+  }))]
+  routeRate(frames,[30,50,260,280].map(t=>({t})))
+  const [ship,distant]=zoomEvidence(plan,frames)
+  assert.equal(ship.submittedFps,50)
+  assert.equal(distant.p95Ms,210)
+  assert.equal(distant.submittedFps,2000/230)
+  routeRate(frames,[30,50,280].map(t=>({t})))
+  const incomplete=zoomEvidence(plan,frames)[1]
+  assert.equal(incomplete.submittedFps,null)
+  assert.equal(incomplete.p95Ms,null)
 })
 
 test('conditional or incompletely timed work is not a zero-cost stage', () => {
