@@ -13,13 +13,16 @@ export const operations = {
   'land/detail': { refine: 'contact.refine' },
   'land/contactGPU': { upload: 'contact.upload' },
   'land/boulders': { update: 'boulders' },
-  'land/deadwood': { update: 'deadwood', 'lane.onmessage': 'deadwood.reply' },
+  'land/deadwood': { update: 'deadwood', start: 'deadwood.start', carry: 'deadwood.carry',
+    'lane.onmessage': 'deadwood.reply' },
+  'land/inview': { plan: 'clumps.plan', show: 'clumps.show' },
   'land/stands': { update: 'stands', settle: 'stands.settle',
     ground: 'stands.ground', gather: 'stands.gather', groves: 'stands.groves' },
   'land/sowing': { 'worker.onmessage': 'stands.reply' },
   'land/crownField': { gather: 'crowns.gather' },
   'genesis/lawn': { update: 'lawn', complete: 'lawn.reply', pump: 'lawn.pump' },
-  'avionics/terrain': { renderSurvey: 'radar' },
+  'genesis/afar': { update: 'lawn.afar' },
+  'avionics/terrain': { renderSurvey: 'radar', layer: 'radar.layer', fixed: 'radar.fixed' },
   'urban/capital': { update: 'city', populate: 'city.populate' },
   'urban/batches': { begin: 'city.begin', end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
   'urban/horizon': { visible: 'city.sectors' },
@@ -56,6 +59,16 @@ function instrument(code, file) {
   }
   if (file === 'visibility/index') code = mark(code, '    return candidates',
     '    globalThis.__flightWork.candidates(length, count)\n    return candidates')
+  if (file === 'land/deadwood') {
+    const contact = 'if (cursor < work.length && travelling) {'
+    const background = 'if (!worker && cursor < work.length) {'
+    const camera = 'const now = cameraEdges(scene.activeCamera, planes)'
+    code = mark(code, contact, "globalThis.__flightWork.run('deadwood.contact', () => {\n    " + contact)
+    code = mark(code, background, "})\n    globalThis.__flightWork.run('deadwood.background', () => {\n    " + background)
+    code = mark(code, camera, '})\n    ' + camera)
+    const upload = 'for (const draw of near) draw.upload()\n    far.upload()'
+    code = mark(code, upload, "globalThis.__flightWork.run('deadwood.upload', () => {\n    " + upload + '\n    })')
+  }
   if (file === 'land/stands') {
     const range = 'const range = shelf ? herbRange() : 0'
     code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
