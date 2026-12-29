@@ -24,10 +24,10 @@ const paint = (_i, _index, out) => {
   out.glow = 1
 }
 const geom = { position: [0, 0, 0, 12, 0, 0, 0, 0, 18], index: [0, 1, 2] }
-function rig(t) {
+function rig(t, use) {
   const engine = new NullEngine(),
     scene = new Scene(engine),
-    web = openWeb(scene)
+    web = openWeb(scene, use)
   t.after(() => {
     scene.dispose()
     engine.dispose()
@@ -381,4 +381,66 @@ test('a streamed district only uploads the changed tail and invalidates a reused
   assert(web.data.byteLength < base.byteLength / 8)
   assert.notEqual(web.texture, original)
   assert.deepEqual(calls.image, web.data)
+})
+test('a dry flight needs neither a hull tree nor a placeholder texture for launch', (t) => {
+  const { web, node, calls } = rig(t, 'survey')
+  const ship = node('ship'), hull = node('Kestrel', ship)
+  let reads = 0
+  hull.getVerticesData = () => { reads++; return geom.position }
+  const vanish = web.follow(hull, pose(), () => 1, paint)
+  const cancel = web.follow(node('drone'), pose(), () => 1, paint)
+  cancel()
+  web.requestCoats(ship, false, true)
+  web.stageForLaunch(Infinity)
+  assert(web.update(Infinity, true))
+  assert(web.complete && !web.usable)
+  assert.equal(reads + calls.uploads + web.triangles, 0)
+  vanish()
+  web.requestCoats(ship, true, true)
+  assert(web.update(Infinity) && !web.texture)
+  assert.equal(reads, 0)
+})
+
+test('snow wakes a hull and a parked craft separately, without publishing a moving ray tree', (t) => {
+  const { web, node, calls } = rig(t, 'survey')
+  const ship = node('ship'), hull = node('Kestrel', ship), vehicle = node('shuttle')
+  const body = pose(), shuttle = pose(3)
+  web.fix(node('roof'), pose(), paint)
+  const drop = web.follow(hull, body, () => 1, paint)
+  const leave = web.follow(vehicle, shuttle, () => 1, paint)
+  assert(web.update(Infinity) && web.usable)
+  const roof = web.staticRevision
+  assert.equal(web.triangles, 1)
+  assert(!web.rootsOf(ship))
+  assert(!web.nearestMover(0, 0, 0, 9, 100))
+  web.thin(hull, () => true)
+  web.requestCoats(ship, true, false)
+  assert(!web.complete)
+  assert(web.update(Infinity))
+  assert.equal(web.triangles, 2)
+  const roots = web.rootsOf(ship)
+  assert(roots[0] > 0)
+  assert(!web.nearestMover(0, 0, 0, 9, 100))
+  const cut = calls.writes.length
+  web.thin(hull)
+  assert(calls.writes.length > cut)
+  web.requestCoats(ship, true, true)
+  assert(web.update(Infinity))
+  assert.equal(web.triangles, 3)
+  assert.equal(web.staticRevision, roof)
+  assert.equal(web.moving, 0)
+  const uploads = calls.uploads + calls.writes.length
+  for (let i = 0; i < 8; i++) {
+    shuttle[12] += 1
+    body[13] += 1
+    web.requestCoats(ship, true, true)
+    assert(web.update(Infinity))
+    assert.equal(web.nearestMover(0, 0, 0, 9, 100).matrix[12], shuttle[12])
+  }
+  assert.equal(calls.uploads + calls.writes.length, uploads)
+  drop()
+  leave()
+  assert(web.update(Infinity))
+  assert.equal(web.triangles, 1)
+  assert.equal(web.staticRevision, roof)
 })

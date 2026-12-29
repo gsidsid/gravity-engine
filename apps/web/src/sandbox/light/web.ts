@@ -14,7 +14,7 @@ const WIDTH = 2048
 // The first rows change with the actors. Vehicles, cranes, shuttles and
 // the ship live there, each with one node and one placement record.
 const MOVERS = 2048
-const LIVE_ROWS = (MOVERS * 8) / WIDTH
+type Use = 'survey' | 'paths'
 
 /** What a ray sees of one triangle. Colour in display values, light as a
  * multiple of the colour it passes through. */
@@ -61,6 +61,8 @@ export class Web {
   private readonly shapes = new Set<Shape>()
   private readonly still = new Set<Placement>()
   private readonly movers = new Set<Placement>()
+  private readonly coats = new Set<{ mesh: AbstractMesh; start: () => void }>()
+  private readonly missing = new WeakMap<AbstractMesh, (triangle: number) => boolean>()
   private readonly districts = new WeakMap<Node, number>()
   deckHeight = 0
   private streetBase?: number
@@ -89,14 +91,22 @@ export class Web {
   texture?: RawTexture
   moving = 0
   triangles = 0
-  constructor(scene: Scene) {
+  private readonly use: Use
+  constructor(scene: Scene, use: Use = 'paths') {
+    this.use = use
     this.scene = scene
+    const limit = use === 'paths' ? MOVERS : 0
+    this.liveBox = new Float32Array(limit * 6)
+    this.liveRaw = new Float32Array(limit * 16)
+    this.poses = new Float32Array(limit * 16)
   }
   get usable() {
     return !!this.texture && !this.stale
   }
   get ready() {
-    return this.usable && !this.waiting.size && !this.prepared.size
+    // An open landscape can be fully lit without a single ray query.
+    const empty = this.use === 'survey' && !this.shapes.size && !this.stale
+    return (empty || this.usable) && !this.waiting.size && !this.prepared.size
   }
   /** The first exposed frame also needs late solids. In flight the
    * previous complete tree carries the view while a new batch arrives. */
@@ -203,7 +213,8 @@ export class Web {
       }
       const embers = kindling.take()
       return () => {
-        const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers }
+        const shape = { id: this.nextId++, tree, low, high, triangles, root: 0, embers,
+          gone: placement.mesh && this.missing.get(placement.mesh) }
         entry = { shape, ...placement }
         entries.add(entry)
         this.shapes.add(shape)
@@ -275,11 +286,35 @@ export class Web {
     paint: Painter,
     solid?: Solid,
   ) {
-    return this.shape(mesh, paint, { matrices, base: this.surveyBase(mesh), count, mesh }, solid)
+    const placement = { matrices, base: this.surveyBase(mesh), count, mesh }
+    if (this.use === 'paths') return this.shape(mesh, paint, placement, solid)
+    // Probe lighting reads only stationary shadows. Keep the live pose,
+    // defer even reading the mesh until an actual snow sheet needs it.
+    let drop: (() => void) | undefined
+    const coat = { mesh, start: () => { drop = this.shape(mesh, paint, placement, solid) } }
+    this.coats.add(coat)
+    return () => {
+      this.coats.delete(coat)
+      drop?.()
+    }
+  }
+
+  /** Snow uses object-local outlines. The player's hull and parked
+   * vehicles can accumulate snow independently. Keep a finished outline
+   * on a thaw, since its geometry survives changes of weather. */
+  requestCoats(ship: TransformNode, hull: boolean, parked: boolean) {
+    if (!hull && !parked) return
+    for (const coat of this.coats) {
+      if (!(coat.mesh.isDescendantOf(ship) ? hull : parked)) continue
+      this.coats.delete(coat)
+      coat.start()
+    }
   }
 
   /** Let rays pass some triangles of a mesh that is followed, without a new tree. */
   thin(mesh: AbstractMesh, gone?: (triangle: number) => boolean) {
+    if (gone) this.missing.set(mesh, gone)
+    else this.missing.delete(mesh)
     for (const { mesh: own, shape: s } of this.movers) {
       if (own !== mesh) continue
       s.gone = gone
@@ -411,7 +446,8 @@ export class Web {
     // The bottom-level trees dwarf the placement tree. Assign each a
     // persistent texel address. Appending a district then only overwrites
     // the old placement table and uploads the new tail of the texture.
-    const first = LIVE_ROWS * WIDTH
+    // Zero is the absent root. Surveys never allocate world-space mover rows.
+    const first = this.use === 'paths' ? MOVERS * 8 : 4
     let compact = first, retained = first, fresh = 0, total = 0
     for (const s of this.shapes) {
       const size = s.tree.count * 4 + s.triangles.length / 4
@@ -516,12 +552,13 @@ export class Web {
     this.stale = false
   }
 
-  private readonly liveBox = new Float32Array(MOVERS * 6)
-  private readonly liveRaw = new Float32Array(MOVERS * 16)
-  private readonly poses = new Float32Array(MOVERS * 16)
+  private readonly liveBox: Float32Array
+  private readonly liveRaw: Float32Array
+  private readonly poses: Float32Array
   private actors?: Tree
   private builtCost = 0
   private refreshMovers(packing: boolean) {
+    if (this.use === 'survey') return
     let n = 0,
       changed = packing
     for (const p of this.movers) {
@@ -616,7 +653,7 @@ export class Web {
     if (populate && (deferUpload || this.waiting.size || this.late.size)) return false
     if (!this.shapes.size) {
       if (this.stale || this.texture) this.release()
-      return false
+      return this.ready
     }
     if (this.stale) this.pack()
     else this.refreshMovers(false)
@@ -642,6 +679,7 @@ export class Web {
     this.waiting.clear()
     for (const jobs of this.hidden.values()) jobs.clear()
     this.hidden.clear()
+    this.coats.clear()
     this.movers.clear()
     this.still.clear()
     this.shapes.clear()
@@ -652,8 +690,8 @@ export class Web {
 
 const webs = new WeakMap<Scene, Web>()
 export const webOf = (scene: Scene) => webs.get(scene)
-export function openWeb(scene: Scene) {
-  const web = new Web(scene)
+export function openWeb(scene: Scene, use: Use = 'paths') {
+  const web = new Web(scene, use)
   webs.set(scene, web)
   scene.onDisposeObservable.addOnce(() => web.dispose())
   return web

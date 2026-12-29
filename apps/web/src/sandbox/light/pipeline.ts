@@ -256,7 +256,7 @@ export class Pipeline {
       status.lightBloom = this.bloom ? 'compute' : 'fragment'
       status.lightResolve = this.temporalCheck ? 'compare' : this.temporal ? 'compute' : 'fragment'
     }
-    this.web = openWeb(scene)
+    this.web = openWeb(scene, traced ? 'paths' : 'survey')
     this.haze = new Haze(scene, this.engine, this.web)
     this.quad = new EffectRenderer(this.engine)
     this.frame = {
@@ -414,6 +414,9 @@ export class Pipeline {
       if (!this.ready()) return
       const status = engine.getRenderingCanvas()?.dataset
       const launching = status?.launch === 'preparing'
+      const { ship, weather, site } = this.frame
+      const snow = deepest(weather)
+      this.web.requestCoats(ship, fittedCoat(weather.shipSnow, snow), !!site && snow > 0)
       this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
         // The first full tree resets temporal history. Maps report actual
@@ -900,7 +903,6 @@ export class Pipeline {
     const sky = frame.sky?.isReady() ? frame.sky : undefined
     const skyMips = sky ? Math.log2(Math.max(2, sky.getSize().width)) : 0
     const now = this.count & 1
-    const enabled = this.web.usable
     if (this.solidRevision !== this.web.revision || this.hadSky !== !!sky) {
       this.solidRevision = this.web.revision
       this.hadSky = !!sky
@@ -910,7 +912,7 @@ export class Pipeline {
     this.rain()
     const canvas = engine.getRenderingCanvas()
     if (canvas) {
-      const status = !enabled || mapping || (this.snowPending && canvas.dataset.launch === 'preparing') ? 'loading' : 'ready'
+      const status = !this.web.ready || mapping || (this.snowPending && canvas.dataset.launch === 'preparing') ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
     const { x, y, dx, dy } = this.grid
