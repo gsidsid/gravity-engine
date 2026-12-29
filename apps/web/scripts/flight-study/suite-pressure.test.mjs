@@ -141,3 +141,25 @@ test('the observer stores no private process identifiers or type strings',async(
   assert.equal(v.schema,2);assert.equal(v.samples.length,1);assert.equal(detached,1)
   assert.doesNotMatch(JSON.stringify(v),/3346867|private process name/)
 })
+
+test('view boundaries move the poll without races, repeated close reads or post-stop work',async()=>{
+  let reads=0,hold
+  const device={async newBrowserCDPSession(){return {
+    async send(){
+      if(++reads===2)await new Promise(r=>{hold=r})
+      return {processInfo:['browser','renderer','GPU'].map((type,i)=>({id:i+1,type,cpuTime:reads/100}))}
+    },async detach(){}
+  }}}
+  const obs=await watchBrowser(device,{interval:60000,clock:()=>chromeSample(reads*10).system})
+  await new Promise(r=>setTimeout(r,170))
+  const pulse=obs.boundary()
+  assert.equal(reads,2)
+  assert.equal(obs.boundary(),undefined)
+  hold()
+  await pulse
+  assert.equal(obs.boundary(),undefined)
+  const record=await obs.stop()
+  assert.equal(obs.boundary(),undefined)
+  assert.equal(record.overhead.boundaries,1)
+  assert.equal(record.overhead.probes,reads)
+})

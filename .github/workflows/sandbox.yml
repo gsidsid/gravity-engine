@@ -15,6 +15,7 @@ on:
           - startup
           - focus
           - joint
+          - texture
 permissions:
   contents: read
 env:
@@ -25,7 +26,7 @@ env:
   CARGO_INCREMENTAL: 0
 jobs:
   terrain:
-    if: github.ref == 'refs/heads/work/flight-362-fps'
+    if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'texture'
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -85,9 +86,30 @@ jobs:
           node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/built"
           du -sh "$GITHUB_WORKSPACE/built"
           if [[ "${{ matrix.side }}" = trial ]]; then
-            node --test scripts/flight-study/{suite,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
+            node --test scripts/flight-study/{suite,lens-trace,contact-layout,joint-ground,cold-launch,cold-pressure,suite-pressure,suite-workload,suite-visible,suite-reference,suite-repeat,suite-orbit,suite-progress,suite-motion,suite-film,suite-camera,suite-qualify,suite-grid,suite-board,native-camera,native-response,geometry-budget,city-geometry,city-paired,native-entry,suite-live,native-rate,wall-live,survey-seed}.test.mjs tests/{landing-handoff,contact-rows,probe-contact,contact-depth,probe-slices,renderer-reflections}.test.mjs
             node_modules/.bin/tsc --noEmit
           fi
+      - if: matrix.side == 'trial' && inputs.campaign == 'texture'
+        name: Build disposable terrain probes with stock programs
+        working-directory: apps/web
+        run: |
+          H=./scripts/flight-study/lens-trace.mjs
+          node --import "$H" scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/trace"
+          node scripts/flight-study/contact-layout.mjs --apply "$PWD"
+          node scripts/flight-study/contact-layout.mjs --verify "$PWD"
+          node_modules/.bin/tsc --noEmit
+          node scripts/renderer-fixture.mjs --matrix --root . --out "$GITHUB_WORKSPACE/colors"
+          node scripts/flight-study/contact-layout.mjs --restore "$PWD"
+      - if: matrix.side == 'trial' && inputs.campaign == 'texture'
+        uses: actions/upload-artifact@v7
+        with:
+          name: built-extras
+          path: |
+            colors
+            trace
+          retention-days: 2
+          compression-level: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: built-${{ matrix.side }}
@@ -111,7 +133,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: ${{ fromJSON(inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
+        course: ${{ fromJSON(inputs.campaign == 'texture' && '["colors-forest","match-dune","trace-dune","window-forest"]' || inputs.campaign == 'focus' && '["focus-dune","focus-forest","focus-spaceport","steady-dune"]' || inputs.campaign == 'joint' && '["joint-first","joint-reverse"]' || inputs.campaign == 'startup' && '["launch-one","launch-two","launch-three"]' || inputs.campaign == 'sweep' && '["smoke-dune","smoke-forest","smoke-spaceport","smoke-dustport","smoke-raise","smoke-snowport","smoke-marsh","smoke-ocean","smoke-meadow","smoke-alpine","smoke-badlands","smoke-ice"]' || inputs.campaign == 'camera' && '["views-dune","views-forest","views-spaceport","views-dustport"]' || inputs.campaign == 'control' && '["same-dune","same-forest","same-spaceport"]' || '["fast-forest","start-city","start-dune","fast-city"]') }}
     env:
       LABEL: ${{ matrix.course }}
       COURSE: ${{ matrix.course }}
@@ -136,6 +158,11 @@ jobs:
         with:
           name: built-staged
           path: built/staged
+      - if: inputs.campaign == 'texture'
+        uses: actions/download-artifact@v8
+        with:
+          name: built-extras
+          path: built
       - name: Record submissions, CPU load and hardware identity
         shell: bash
         working-directory: apps/web
@@ -151,6 +178,21 @@ jobs:
           base="$GITHUB_WORKSPACE/built/staged"
           trial="$GITHUB_WORKSPACE/built/trial"
           case "$COURSE" in
+            trace-*)
+              H=./scripts/flight-study/lens-trace.mjs
+              node --import "$H" "$study/suite.mjs" "$GITHUB_WORKSPACE/built/trace" dune "$out/trace" --suite full --steps 48 --warm 22 --levels 2.931 --select low-zoom-0,low-zoom-100,low-drag-100,low-at2931-100,low-chasezoom-535,low-zoom-535,low-switch-100 --channel chrome --headed --timeout 440000 || bad=1
+              node "$H" "$out/trace" > "$out/lens.txt" || bad=1
+              ;;
+            colors-*|match-*|window-*)
+              settings=(--suite full --steps 64 --warm 24 --rounds 2 --extra 0 --channel chrome --headed --timeout 440000)
+              case "$COURSE" in
+                colors-*) base="$trial";trial="$GITHUB_WORKSPACE/built/colors";list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
+                match-*) base="$trial";list=low-follow-0,low-follow-100,low-wide-535;;
+                window-*) list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
+              esac
+              printf 'Control %s\nVariant %s\n' "${base##*/}" "${trial##*/}" >> "$out/builds.txt"
+              node "$study/suite-repeat.mjs" "$base" "$site" "$out/replay" --trial "$trial" --select "$list" "${settings[@]}" || bad=1
+              ;;
             joint-*)
               order=(stock shared shared stock)
               if [[ "$COURSE" = joint-reverse ]];then order=(shared stock stock shared);fi

@@ -240,5 +240,15 @@ export async function watchBrowser(browser,{interval=600,clock=cpus}={}){
       scope:'Other is system busy time minus Chrome and the test runner. Includes OS work. Does not include other guests. Graphics means CPU time in the GPU process.',
       timing:'Host intervals end when the process query resolves. Query latency and joins are logged. No names, process IDs or launch arguments are saved.'}
   }
-  return {stop:()=>ending??=finish()}
+  // A case lasting 800 ms can lie almost entirely between the edges
+  // of two ordinary samples. Pull the next query forward at the last
+  // warm frame and after final submission. Never stack queries or take
+  // a tiny delta that system tick quantization would overwhelm.
+  const boundary=()=>{
+    if(stopped||pending||!prev||performance.now()-prev.mono<Math.min(interval,140))return
+    clearTimeout(timer)
+    overhead.boundaries=(overhead.boundaries??0)+1
+    return poll()
+  }
+  return {boundary,stop:()=>ending??=finish()}
 }

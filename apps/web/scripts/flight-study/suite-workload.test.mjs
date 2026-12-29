@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {availability} from './suite-capacity.mjs'
-import {compareLoads,calibrateModel,observed,capture,browserSignal,report,pressureRounds} from './suite-workload.mjs'
+import {compareLoads,calibrateModel,observed,capture,browserSignal,report,pressureRounds,pressureGate,uncertainPressure} from './suite-workload.mjs'
 
 const at=(a,b)=>assert(Math.abs(a-b)<1e-6,a+' ≠ '+b)
 
@@ -45,6 +45,10 @@ test('CPU snapshots must bracket the measured window and belong to this launch',
   const v={...ids,version:'cpu-v1',node:'24',entry:1,before:anchor(2),after:anchor(6000),
     attempts:[anchor(2)],begin:1010,end:5900,watch:{samples:[2,3,4].map(sample)}}
   assert.equal(capture(v,host,2200,4933,64).before.rate,100)
+  const current={...v,version:'cpu-v3',closed:5950,reference:{start:7000},watch:{schema:2,samples:[]}}
+  assert.equal(capture(current,host,2200,4933,64).after.rate,100)
+  for(const change of [{closed:5899},{closed:6001},{closed:null},{reference:{start:6999}},{issue:'browser gone'}])
+    assert.throws(()=>capture({...current,...change},host,2200,4933,64))
   for(const change of [{buildId:'other'},{entry:2},{before:anchor(5000)},{after:anchor(5050)},{begin:3000},{end:4600},{attempts:[]}]){
     assert.throws(()=>capture({...v,...change},host,2200,4933,64))
   }
@@ -156,4 +160,41 @@ test('both ends of a new service CPU bound must clear the paired-load margin',()
   assert.equal(compareLoads(rows).paired,false)
   rows.reverse()
   assert.equal(compareLoads(rows).paired,false)
+})
+
+function threeCore(start,other=180,joined=0){
+  return {fromEpochMs:start,toEpochMs:start+600,elapsedMs:600,probeMs:[1,1],
+    coverage:{method:'chromium',runner:3,stableRenderer:1,stableBrowser:1,stableGraphics:1,
+      joins:+!!joined,joinedMs:joined,exits:0,resets:0,reparents:0,unassigned:0},
+    parts:{browser:100,graphics:100,renderer:680,other:0,node:20},runnerCpuMs:900,
+    system:{cpus:3,busyMs:900+other,idleMs:900-other},residualMs:other,externalCpuMs:other}
+}
+test('a short 3-vCPU slice keeps its point estimate but cannot presume uniform competing work',()=>{
+  const slice=(a,b)=>observed({schema:2,samples:[threeCore(0)]},a,b,8)
+  const r=slice(225,375)
+  at(r.otherCores,.3);at(r.otherMinimum,0);at(r.otherMaximum,1.2)
+  at(r.coverage,1);at(r.boundaryFraction,1)
+  const loads=placebo().slice(0,4).map(()=>({cores:3,before:{busy:.03,rate:45,scheduling:1},
+    after:{busy:.04,rate:46,scheduling:1},during:slice(0,600)}))
+  assert.deepEqual(pressureGate(loads),[])
+  loads[1].during=r
+  assert.deepEqual(pressureGate(loads),[uncertainPressure])
+  loads.reverse()
+  assert.deepEqual(pressureGate(loads),[uncertainPressure])
+  loads[2].during=slice(0,580)
+  assert.deepEqual(pressureGate(loads),[])
+  loads[2].during=observed({schema:2,samples:[threeCore(0,780)]},0,580,8)
+  assert.deepEqual(pressureGate(loads),['high competing load','different load in paired orders'])
+})
+test('both boundaries, new services and uncovered time contribute to uncertainty',()=>{
+  const watch={schema:2,samples:[threeCore(0,180,10),threeCore(620,180),threeCore(1220,180)]}
+  const r=observed(watch,30,1790,60)
+  assert.equal(r.partial,false)
+  at(r.otherCores,.3)
+  // End samples may each spend 90 ms outside the cell. All 20 ms of
+  // missing coverage can be busy on three CPUs. The join costs up to 10.
+  at(r.otherMinimum,(90+180+90-10)/1760)
+  at(r.otherMaximum,(180*3+20*3)/1760)
+  watch.samples[1].system.cpus=4
+  assert.equal(observed(watch,30,1790,60).partial,true)
 })

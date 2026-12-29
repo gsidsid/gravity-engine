@@ -34,6 +34,7 @@ export function observed(watch,from,to,n){
   const chrome=watch.schema===2
   const roles={renderer:0,browser:0,graphics:0,other:0,node:0}
   let suspect=false,longestMs=0,lost=0,sourceBusy=0,sourceAll=0,joining=0
+  let cores,lower=0,upper=0
   let covered=0,runner=0,outside=0,checked=0,knownBusy=0,knownMs=0,turnover=0,border=0,quality=true
   let last=-Infinity
   for(const s of watch.samples){
@@ -67,6 +68,15 @@ export function observed(watch,from,to,n){
     }
     if(chrome)for(const k of Object.keys(roles))roles[k]+=s.parts[k]*weight
     if(chrome&&c.joins)joining+=c.joinedMs
+    // Keep the proportional point estimate for the table. The counters
+    // don't say *where* within the delta the residual ran. It could all
+    // fall on either side of a case boundary, up to the CPU time available
+    // there. Allow the larger of reported ticks and nominal capacity.
+    cores??=system.cpus
+    if(cores!==system.cpus)quality=false
+    const capacity=Math.max(total,cores*(b-a),e)
+    lower+=Math.max(0,e-(1-weight)*capacity)
+    upper+=Math.min(e,weight*capacity)
     const residual=Math.abs(system.busyMs-r-e)
     if(overlap>=500&&residual>.2*total)suspect=true
     sourceBusy+=residual*weight
@@ -81,9 +91,11 @@ export function observed(watch,from,to,n){
   const partial=covered/(to-from)<.95||!quality||suspect||gap>.10||joining>.02*sourceAll
   const coarse=checked<4||border>.5*(to-from)||longestMs>100
   const roleCores=chrome&&!partial?Object.fromEntries(Object.entries(roles).map(([k,v])=>[k,v/covered])):null
-  return {checked,partial,coverage:covered/(to-from),boundaryFraction:border/(to-from),turnover,
+  const duration=to-from,unseen=Math.max(0,duration-covered)
+  return {checked,partial,cores,coverage:covered/duration,boundaryFraction:border/duration,turnover,
     method:chrome?'chromium':'process-table',coarse,longestMs,lost,gap,roleCores,
-    unallocatedMs:joining,otherMinimum:partial?null:Math.max(0,(outside-joining)/covered),
+    unallocatedMs:joining,otherMinimum:partial?null:Math.max(0,(lower-joining)/duration),
+    otherMaximum:partial?null:Math.min(cores,(upper+unseen*cores)/duration),
     sampleCores:covered?{runner:runner/covered,other:outside/covered}:null,
     busyCores:knownMs>=.95*(to-from)?knownBusy/knownMs:null,
     runnerCores:partial?null:runner/covered,otherCores:partial?null:outside/covered,
@@ -119,9 +131,11 @@ export function browserSignal(v,checksum,renderer){
 }
 export function capture(x,host,from,to,n,renderer){
   const cores=host.cpus??host.cores
-  need((x?.version===version&&x.watch?.schema===2||x?.version==='cpu-v1'&&x.watch?.schema!==2)&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
+  need(([version,'cpu-v2'].includes(x?.version)&&x.watch?.schema===2||x?.version==='cpu-v1'&&x.watch?.schema!==2)&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
     x.scorerId===host.scorerId&&x.entry===(host.started??host.startedAt)&&!x.issue&&positive(cores),needsCPU)
   const before=anchor(x.before,cores),after=anchor(x.after,cores)
+  if(x.version===version)need(x.end<=x.closed&&x.closed<=x.after?.start&&
+    (!x.reference||x.after.end<=x.reference.start),needsCPU)
   need(before&&after&&x.before.checksum===x.after.checksum&&same(x.before,x.attempts?.at(-1))&&
     x.entry<=x.before.start&&x.before.end<=x.begin&&x.begin<=from+2&&from<to&&to<=x.end+2&&x.end<=x.after.start,needsCPU)
   const during=observed(x.watch,from,to,n)
@@ -229,6 +243,7 @@ export function compareLoads(rows,calibration=null){
 }
 
 const working=v=>['control','inconclusive','mixed','slower','faster'].includes(v)
+export const uncertainPressure='uncertain CPU load at sample boundaries or service joins'
 // Decide before looking at elapsed times, FPS or which arm won. Discarding
 // just one order would make a warm second launch look like an improvement.
 // The raw observations, including every failed or slower launch, are kept.
@@ -238,12 +253,15 @@ export function pressureGate(loads){
     return ['missing pressure sample']
   const reasons=[]
   const s=loads.flatMap(v=>[v.before,v.after])
+  const ranges=loads.map(({during:v,cores:n})=>[(v.otherMinimum??v.otherCores)/n,(v.otherMaximum??v.otherCores)/n])
   if(s.some(v=>!finite(v.busy)||v.busy<0||v.busy>1||!positive(v.scheduling)||!positive(v.rate))||
     new Set(loads.map(v=>v.version)).size!==1||new Set(loads.map(v=>v.cores)).size!==1||
     new Set(loads.map(v=>v.node)).size!==1||new Set(loads.map(v=>v.checksum)).size!==1||
-    loads.some(v=>v.during.otherCores<0||v.during.otherCores>v.cores))
+    loads.some(({during:v,cores:n},i)=>v.otherCores<0||v.otherCores>n||v.cores!=null&&v.cores!==n||
+      !ranges[i].every(finite)||ranges[i][0]<0||ranges[i][1]>1||
+      ranges[i][0]>v.otherCores/n+1e-9||ranges[i][1]<v.otherCores/n-1e-9))
     return ['invalid CPU baseline']
-  if(s.some(v=>v.busy>=.35)||loads.some(v=>v.during.otherCores/v.cores>=.35))
+  if(s.some(v=>v.busy>=.35)||ranges.some(([low])=>low>=.35))
     reasons.push('high competing load')
   if(s.some(v=>v.scheduling<.9))reasons.push('CPU probe descheduled')
   if(loads.some(v=>Math.abs(v.before.busy-v.after.busy)>.15))reasons.push('load changed within launch')
@@ -251,14 +269,17 @@ export function pressureGate(loads){
     const rates=loads.map(v=>v[field].rate)
     if(ratio(...span(rates))>1.5)reasons.push('different '+field+' CPU rates')
   }
-  for(const get of [v=>v.before.busy,v=>v.after.busy,
-    (v,i)=>(i%2?v.during.otherCores:v.during.otherMinimum??v.during.otherCores)/v.cores,
-    (v,i)=>(i%2?v.during.otherMinimum??v.during.otherCores:v.during.otherCores)/v.cores]){
-    const x=loads.map(get)
-    if(Math.abs(x[0]-x[1])>.1||Math.abs(x[2]-x[3])>.1){
-      reasons.push('different load in paired orders');break
-    }
+  // A pair fails for measured imbalance only if its closest possible
+  // endpoints fail. Matching requires even the farthest endpoints to pass.
+  let uncertain=ranges.some(([low,high])=>low<.35&&high>=.35),different=false
+  for(const i of [0,2]){
+    const [a,b]=ranges[i],[c,d]=ranges[i+1]
+    if(Math.max(a-d,c-b)>.1)different=true
+    else if(Math.max(b-c,d-a)>.1)uncertain=true
+    for(const k of ['before','after'])if(Math.abs(loads[i][k].busy-loads[i+1][k].busy)>.1)different=true
   }
+  if(different)reasons.push('different load in paired orders')
+  if(uncertain)reasons.push(uncertainPressure)
   return reasons
 }
 export function pressureRounds(rows){
@@ -408,13 +429,14 @@ export function report(data){
         fmt(l?.before.rate,1),fmt(y?.otherCores),fmt(y?.runnerCores),fmt(y?.processMsPerFrame,1)].join(' | ')+' |')
     }
     if(c.rows.some(r=>r.load?.during?.method==='chromium')){
-      lines.push('','Estimated CPU cores per Chromium role. Graphics is CPU use by the GPU process. Newly joined services contribute at most the indicated CPU ms. Both bounds must pass the load check. A coarse sample has fewer than four deltas, over half its duration at boundaries, or a query longer than 100 ms.','',
-        '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | New ms | Observation |',
-        '|---|---:|---:|---:|---:|---:|---:|---:|---|')
+      lines.push('','Estimated CPU cores per Chromium role. Graphics measures CPU use by the GPU process. The Other range allows for partial intervals, newly joined services and uncovered time, assuming the recorded counters. Other can include work the game caused in the OS. Both extremes must pass the load check. Coarse means fewer than four deltas, over half the time at boundaries, or a query longer than 100 ms.','',
+        '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | New ms | Other range | Observation |',
+        '|---|---:|---:|---:|---:|---:|---:|---:|---:|---|')
       for(const r of c.rows){
         const v=r.load?.during,parts=v?.roleCores
         lines.push('| '+[r.key,...['renderer','graphics','browser','other','node'].map(k=>fmt(parts?.[k])),
-          v?.checked??'—',fmt(v?.unallocatedMs,1),!parts?'Incomplete':v.coarse?'Coarse':'Complete'].join(' | ')+' |')
+          v?.checked??'—',fmt(v?.unallocatedMs,1),parts?fmt(v.otherMinimum)+'–'+fmt(v.otherMaximum):'—',
+          !parts?'Incomplete':v.coarse?'Coarse':'Complete'].join(' | ')+' |')
       }
     }
     if(c.rows.some(r=>r.summary)){

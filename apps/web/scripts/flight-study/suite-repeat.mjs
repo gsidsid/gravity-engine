@@ -9,7 +9,7 @@ import {scorerIdentity,buildIdentity} from './suite-identity.mjs'
 import {suiteReport,markdown} from './suite-report.mjs'
 import {crossover,matchCell,median} from './suite-score.mjs'
 import {boardHTML} from './suite-board.mjs'
-import {workload,pressureGate,report} from './suite-workload.mjs'
+import {workload,pressureGate,uncertainPressure,report,analysisId} from './suite-workload.mjs'
 
 const need=(v,m)=>{if(!v)throw Error(m)}
 const save=(dest,data)=>writeFileSync(dest,JSON.stringify(data,null,2))
@@ -44,7 +44,9 @@ export function exposure(cells){
     if(why.some(x=>/missing|invalid/.test(x)))return {state:'incomplete',reasons:why}
     for(const r of why)reasons.add(r)
   }
-  return {state:reasons.size?'busy':'matched',reasons:[...reasons]}
+  // Uncertainty alone cannot qualify a quartet or authorize a replacement.
+  const state=!reasons.size?'matched':[...reasons].some(r=>r!==uncertainPressure)?'busy':'unknown'
+  return {state,reasons:[...reasons]}
 }
 export function nextAttempt(rounds,extra,history){
   const busy=history.filter(h=>h.state==='busy').length
@@ -97,7 +99,7 @@ function checkAttempts(setup,attempts){
     const manifest=read(join(path,'manifest.json'))
     const order=manifest.arms.join('')
     const expected=rows.length%2?[...config.arms].map(x=>x==='A'?'B':'A').join(''):config.arms.join('')
-    if(!load.current||scorerId!==score.scorerId||seen.has(score.runId)||
+    if(!load.current||setup.analysisId!==load.analysisId||scorerId!==score.scorerId||seen.has(score.runId)||
       !equal(manifest.opts,JSON.parse(JSON.stringify(config.opts)))||!equal(builds,score.builds)||
       manifest.rounds!==1||order!==expected)errors.push('Changed build, plan, order or scorer')
     seen.add(score.runId)
@@ -153,7 +155,7 @@ export function review(setup,attempts){
 export async function run({config,extra}){
   const {out,rounds}=config
   const setup={config,extra,builds:{A:buildIdentity(config.build),B:buildIdentity(config.trial)},
-    scorerId:scorerIdentity(),version:'pressure-1'}
+    scorerId:scorerIdentity(),analysisId,version:'pressure-2'}
   mkdirSync(out)
   save(join(out,'strategy.json'),setup)
   const attempts=[]

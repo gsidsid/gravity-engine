@@ -38,6 +38,21 @@ test('only measured interference requests another whole block',()=>{
 const make=(state,t=20,status='inconclusive',order='ABBA')=>({state,order,reasons:[],rows:[
   {site:'dune',id:'low-follow-0',pass:0,status,blocks:[...order].map(arm=>({arm,eligible:true,costs:intervals([arm==='B'?t:20])}))}
 ]})
+test('ambiguous pressure keeps the raw quartet and does not spend a retry',()=>{
+  const cells=[{status:'inconclusive',rows:caseRows()}]
+  cells[0].rows[1].load.during.otherMaximum=2.4
+  const uncertain=exposure(cells)
+  assert.equal(uncertain.state,'unknown')
+  assert.equal(nextAttempt(1,1,[uncertain]),false)
+  const [s]=aggregate([make(uncertain.state,12)],1)
+  assert.equal(s.raw.pairs.length,2)
+  assert.equal(s.matched,null)
+  assert.equal(s.status,'insufficient matched blocks')
+  cells[0].rows[3].load.before.busy=.6
+  const busy=exposure(cells)
+  assert.equal(busy.state,'busy')
+  assert.equal(nextAttempt(1,1,[busy]),true)
+})
 test('raw results remain even if the pressure-matched estimate would look faster',()=>{
   const cases=[make('busy',44),make('matched',12,'faster','BAAB')]
   const [s]=aggregate(cases,1)

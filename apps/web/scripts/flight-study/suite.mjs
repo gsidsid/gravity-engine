@@ -43,6 +43,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     await finish?.attach(browser)
     host.browser=browser.version();save(out,'host',host)
     page=await browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:1})
+    if(finish)await page.exposeFunction('__matrixBoundary',()=>finish.boundary())
     page.on('pageerror',fail)
     page.on('crash',()=>fail('Renderer crash'))
     page.on('console',m=>{if(m.type()==='error'||/CONTEXT_LOST_WEBGL|INVALID_|feedback loop|incomplete framebuffer|shader failed/i.test(m.text()))fail(m.text())})

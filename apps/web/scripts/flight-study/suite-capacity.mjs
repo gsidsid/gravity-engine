@@ -1,5 +1,5 @@
-// Node 24. Repeatable host calibration, exclusively OUTSIDE each browser
-// lifetime. The only periodic observation during flight reads process times.
+// Node 24. Host calibration runs outside the game page's lifetime.
+// The only periodic observation during flight reads process times.
 import {cpus,availableParallelism,loadavg} from 'node:os'
 import {setTimeout as pause} from 'node:timers/promises'
 import {writeFileSync} from 'node:fs'
@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {watchBrowser} from './suite-pressure.mjs'
 import {browserReference} from './suite-reference.mjs'
 
-export const version='cpu-v2'
+export const version='cpu-v3'
 const elapsed=()=>performance.now()
 const median=a=>{const s=a.toSorted((x,y)=>x-y),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}
 const usage=()=>{const t=process.threadCpuUsage();return (t.user+t.system)/1000}
@@ -84,8 +84,7 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
   record()
   const finish=async()=>{
     try{
-      if(!item.watch)await finish.freeze()
-      item.after=await calibrate()
+      if(!item.watch||!item.after)item.issue??='Missing final CPU observation'
     }catch{item.issue='Missing final CPU observation'}
     record()
     return item
@@ -96,6 +95,7 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
   finish.attach=async browser=>{
     try{watch=await watchBrowser(browser)}catch{item.issue='Browser CPU counters unavailable'}
   }
+  finish.boundary=()=>watch?.boundary()
   finish.freeze=async browser=>{
     item.end=Date.now()
     try{
@@ -103,6 +103,14 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
       record()
       if(browser?.isConnected()){
         for(const ctx of browser.contexts())await ctx.close()
+        // Take exactly one postflight sample. Other users of a shared
+        // workstation can start as soon as Chrome exits. Keep this closer
+        // to the timed route, ahead of the separate GPU calibration.
+        item.closed=Date.now()
+        item.after=await calibrate()
+        if(!browser.isConnected()||browser.contexts().length)
+          item.issue='No isolated postflight period'
+        record()
         item.reference=await browserReference(browser)
       }
     }catch{item.witnessIssue='Incomplete final process sample or browser reference'}

@@ -147,6 +147,9 @@ export function matrixPage(o,a) {
     }
     if(shot&&draws)await draws.drain()
     if(last){
+      // Measured flight has ended. Finish the sample before serializing
+      // the record or changing camera. Never pause an active interval.
+      if(window.__matrixBoundary)await window.__matrixBoundary()
       flight.camera=cameraEvidence()
       await window.__matrixCell(flight,run.completed,run)
       if(flight.camera.errors.length)throw Error(c.id+' '+flight.camera.errors.join(', '))
@@ -213,6 +216,7 @@ export function matrixPage(o,a) {
           warm.ms=ms-warm.started;warm.ready=warm.stable>=4&&!warm.globe?.expired;warm.focus=f.focus
           warm.phase=lumen.count%32;warm.history=lumen.historyAge
           if(align)throw Error('Unaligned initial photo frame in '+c.id)
+          window.__matrixBoundary?.().catch(fail)
         }
         return
       }
