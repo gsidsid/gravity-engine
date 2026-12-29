@@ -75,9 +75,11 @@ if (process.argv.includes('--gpu')) test('local cloud exposure follows the dense
         })
       }
       const near = sample(.9, .011), wisp = sample(.06, 3), far = sample(.9, 4), clear = sample(0, 0)
-      const exit = draw(clear, near)
+      const exit = draw(clear, near), enter = draw(near, wisp)
+      const reverse = draw(wisp, enter)
       return {
-        enter: draw(near, wisp), leave: draw(wisp, near), exit, clear: draw(clear, exit),
+        enter, leave: draw(wisp, near), exit, clear: draw(clear, exit),
+        reverse, after: draw(wisp, reverse), through: draw(clear, enter),
         slow: draw(near, wisp, .010), idle: draw(near, wisp, 0), cut: draw(near, wisp, .34),
         turn: draw(near, wisp, .022, 1, .05), start: draw(near, wisp, .022, 0),
         far: draw(far, sample(.06,.011)), ice: draw(near, sample(.06, 2, .02)),
@@ -85,10 +87,15 @@ if (process.argv.includes('--gpu')) test('local cloud exposure follows the dense
     }, keepShader)
     const close = (v, target, name) => assert.ok(Math.abs(v-target)<.002, name+' '+v+' vs '+target)
     for (const [name, [light, distance]] of Object.entries(rows)) {
-      const body = name === 'clear' || name === 'exit' ? 0 : name === 'leave' ? .06 : .9
+      const body = ['clear','exit','through'].includes(name) ? 0 : ['leave','reverse','after'].includes(name) ? .06 : .9
       close(distance[3], body, name+' raw opacity')
       if (name === 'slow') assert.ok(light[0] > .5 && light[0] < .85)
-      else close(light[0], name === 'enter' || name === 'leave' ? .48 : name === 'exit' ? .45 : body, name)
+      else if (['enter','leave','reverse'].includes(name)) close(light[0], .48, name)
+      else close(light[0], ['exit','through'].includes(name) ? .45 : body, name)
+      if (name === 'enter' || name === 'reverse') {
+        close(distance[2]/light[0], .011, name+' first surface')
+        assert.ok(distance[0]>distance[2], 'Separated layers still have distinct mean and first depths')
+      }
       close(1-light[3], light[0], name+' transmittance')
     }
   } finally {

@@ -988,6 +988,13 @@ void main(){
   float scale=there.a/was;
   light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
   beside.rgb=mix(beside.rgb,scale*there.rgb,exposure);
+  // The first visible point is not a mean. A thin bank can enter and
+  // leave within two frames. Keep its front for the reverse crossing,
+  // only while it contributes enough to occlude something.
+  float covered=max(0.,1.-light.a-beside.g);
+  float weight=body>there.a?1.-exposure:exposure;
+  float visible=smoothstep(.005,.03,weight*max(body,there.a));
+  beside.b=mix(beside.b,min(beside.b,front*covered),visible);
 }`
 
 /** Draws the clouds of one view, for the sky to look up. `second`

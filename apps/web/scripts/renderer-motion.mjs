@@ -99,6 +99,8 @@ function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,me
     if(held)held.graphicsLost=true
     const losses=telemetry.graphicsLosses??=[]
     losses.push({ms:performance.now(),frame:held?.frame??null,message:e.statusMessage})
+    // A device lost before a flight has no frame to recover or score.
+    if(!held)telemetry.done=true
   },true)
   function saveSheet(){
     // Snapshot the atlas before clearing. Synchronous whole-sheet JPEG
@@ -440,7 +442,7 @@ async function flight(site,n){
   const {query,port}=launch(site)
   const params={...settings,seed:settings.seed+n}
   const path=course(params)
-  const key=[site.replace(/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
+  const key=[site.replace(site.startsWith('?')?/[^a-z0-9.,-]+/gi:/[^a-z0-9-]+/gi,'_'),profile,speed,params.seed].join('-')+(cameraMode==='chase'?'-chase':'')+(o.obstacles==='report'?'-survey':'')+(dpr===1?'':'-'+dpr+'x')+(o.passes?'-passes':timeGPU?'-gpu':'')+(handoffs?'-handoffs':'')
   const out=join(root,key)
   mkdirSync(out,{recursive:true})
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr})
