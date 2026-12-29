@@ -12,6 +12,7 @@ import { canopyOf } from '../light/canopy'
 import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
 import { forms } from '../view/forms'
+import { plotCache } from '../renderer/plotCache'
 import {
   bladeBytes,
   channels,
@@ -120,12 +121,13 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const next = rings.map(({ from }, k) => new Vector2(rings[k + 1]?.from ?? 2 * from, ringEnd(k)))
   const reaches = rings.map(({ side, from, full }) => new Vector4(side, from, full, 1))
   const fields = new Map<string, Field>()
-  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, whole: false }
+  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false }
   const clear = (p: Field) => {
     p.mesh?.dispose()
     p.buffer?.dispose()
     p.mesh = p.buffer = undefined
   }
+  const dormant = plotCache<Field>(160, 8 * 1024 * 1024, clear)
   function receive(p: Field, plot: Plot) {
     clear(p)
     p.count = plot.count
@@ -246,7 +248,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     gaze: Vector3,
     cone: ReturnType<typeof sight> | undefined,
     send: Send,
+    resting = false,
   ) {
+    if (!resting && dormant.size) dormant.trim(8)
     const camera = scene.activeCamera
     // Heights use the same lens as other forms. Minimum blade width uses
     // real output pixels, independent of intermediate render targets.
@@ -289,6 +293,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           const key = ring + ' ' + i + ' ' + j
           kept.add(key)
           let p = fields.get(key)
+          if (!p && dormant.size) {
+            p = dormant.take(key)
+            if (p) fields.set(key, p)
+          }
           if (!p) {
             // Allow the whole plot, room for a slope and a turn. Once sown,
             // keep it behind the camera until we fly out of the ring.
@@ -325,9 +333,18 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     })
     for (const [key, p] of fields)
       if (!kept.has(key)) {
-        clear(p)
         fields.delete(key)
+        const side = rings[p.ring].side
+        const dx = (p.i + 0.5) * side + root.position.x, dz = (p.j + 0.5) * side + root.position.z
+        // Keep only complete fields within a short orbit of the ship. They
+        // sample the live ground in the vertex shader, including on return.
+        if (resting && p.mesh && p.count && p.sight &&
+          dx * dx + dz * dz <= (ringEnd(p.ring) + side + 24) ** 2) {
+          p.mesh.setEnabled(false)
+          dormant.keep(key, p, p.count * bladeBytes + p.sight.counts.byteLength)
+        } else clear(p)
       }
+    stats.dormantBytes = dormant.bytes
     // Nearest first, as a share of what the ring reaches.
     missing.sort((a, b) => a.near / rings[a.ring].from - b.near / rings[b.ring].from || a.ring - b.ring)
     const now = performance.now()
@@ -366,6 +383,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     dispose() {
       for (const p of fields.values()) clear(p)
       fields.clear()
+      dormant.trim()
       table.dispose()
       for (const m of materials) m.dispose()
     },
