@@ -63,6 +63,10 @@ if (process.argv.includes('--gpu'))
       }
       const place = { lens: [0, 0, 0] }
       await ready(() => picture.draw(camera, place, e => e.setFloat('brightness', .5)))
+      await interrupt(set => bank.prepare(camera, set))
+      await ready(() => bank.prepare(camera, e => e.setFloat('brightness', .95)))
+      await ready(() => bank.prepare(camera, () => { throw Error('Repeated orbital trial') }))
+      if (bank.texture.getInternalTexture() || bank.away.getInternalTexture()) throw Error('Trial published a history')
       await ready(() => bank.draw(camera, place, e => e.setFloat('brightness', .25)))
       if (histories().length !== 1) throw Error('Expected one compiled cloud history effect')
       const first = picture.texture.getInternalTexture()

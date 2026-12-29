@@ -8,7 +8,7 @@ import type {Effect} from '@babylonjs/core/Materials/effect'
 import {Matrix} from '@babylonjs/core/Maths/math.vector'
 import type {Scene} from '@babylonjs/core/scene'
 import {heightView} from './shader.ts'
-import {drawSkyPass} from '../sky/target.ts'
+import {drawSkyPass, skyTrial} from '../sky/target.ts'
 
 /** Pixels of the frame along one of this small picture. */
 const block=4
@@ -55,10 +55,13 @@ export function createWay(scene:Scene,samplers:string[]){
  const wrapper=new EffectWrapper({engine,name:'way to the land',fragmentShader:wayShader,useShaderStore:false,
   uniformNames:['fromScreen','center','planetKm','pixel','globeAxes','faceAxes','charts','chartMix'],samplerNames:[...samplers,'priorRelief']})
  let target:RenderTargetWrapper|undefined
+ const create=(width:number,height:number)=>engine.createRenderTargetTexture({width,height},{generateDepthBuffer:false,generateMipMaps:false,
+   type:Constants.TEXTURETYPE_HALF_FLOAT,format:Constants.TEXTUREFORMAT_R,samplingMode:Constants.TEXTURE_NEAREST_SAMPLINGMODE,label:'way to the land'})
  const texture=new BaseTexture(scene),toScreen=new Matrix(),fromScreen=new Matrix()
  texture.name='Way to the land'
  return {
   texture,
+  prepare:skyTrial(scene,engine,quad,wrapper,create),
   /** World directions to the picture. */toScreen,
   draw(camera:Camera,set:(effect:Effect)=>void){
    if(!wrapper.effect.isReady())return false
@@ -67,8 +70,7 @@ export function createWay(scene:Scene,samplers:string[]){
    if(target?.width!==w||target.height!==h){
     texture._texture=null
     target?.dispose()
-    target=engine.createRenderTargetTexture({width:w,height:h},{generateDepthBuffer:false,generateMipMaps:false,
-     type:Constants.TEXTURETYPE_HALF_FLOAT,format:Constants.TEXTUREFORMAT_R,samplingMode:Constants.TEXTURE_NEAREST_SAMPLINGMODE,label:'way to the land'})
+    target=create(w,h)
     texture._texture=target.texture
    }
    camera.getViewMatrix().getRotationMatrixToRef(toScreen)

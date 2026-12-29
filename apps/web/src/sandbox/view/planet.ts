@@ -31,6 +31,7 @@ import { belowHorizon, shellVisible } from '../sky/charts'
 import { cloudLayer, cloudOrigin, opticalColumn } from '../sky/column'
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { Effect } from '@babylonjs/core/Materials/effect'
 import { RawTexture3D } from '@babylonjs/core/Materials/Textures/rawTexture3D'
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -386,6 +387,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     return shellVisible(projection.m, middleOf.x, middleOf.y, middleOf.z, 1 + metres / RADIUS)
   }
   let whole: Camera | undefined
+  let opening = false, opened = false
   let drawWhole: ((camera: Camera, way?: Pick<ReturnType<typeof createWay>, 'texture' | 'toScreen'>) => Camera | undefined) | undefined
   {
     const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
@@ -394,12 +396,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
       gone = undefined
-      if (near && sky.isEnabled() && sees(camera, 4200)) {
-        const ready = way.draw(camera, (effect) => {
+      if (opening || (near && sky.isEnabled() && sees(camera, 4200))) {
+        const bind = (effect: Effect) => {
           effect.setVector3('center', middleOf).setFloat('planetKm', RADIUS / 1000)
           globe.lend(effect)
-        })
-        if (ready) gone = camera
+        }
+        if (opening) opening = way.prepare(camera, bind)
+        else if (way.draw(camera, bind)) gone = camera
       }
       whole = drawWhole?.(camera, gone ? way : undefined)
     }, undefined, true)
@@ -465,15 +468,15 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {
       // Lower down the ground itself hides all of it but its edge.
-      if ((above !== camera && clear !== camera) || aloft < edge || scene.metadata?.portCapture) return
+      if (scene.metadata?.portCapture || (!opening && ((above !== camera && clear !== camera) || aloft < edge))) return
       const { axes, sky: chart, bankFade } = globe.weather
       if (!chart.isReady()) return
-      const ready = all.draw(camera, placeOf(axes, bankFade), (effect) => {
+      const bind = (effect: Effect) => {
         effect.setVector3('center', middleOf).setVector3('sun', toSun)
         effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000)
         // A tenth is left, so that nothing comes into view undrawn on the way up.
         effect.setFloat('covered', ground === undefined ? 0 : (0.9 * Math.max(0, reach[0]) * 1000) / RADIUS)
-        globe.lend(effect, true)
+        globe.lend(effect, true, !opening)
         effect.setTexture('skyMap', chart)
         effect.setFloat('snowFade', bankFade)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
@@ -482,8 +485,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         effect.setTexture('bankLight', above === camera ? banks.texture : noise)
         effect.setTexture('bankPlace', above === camera ? banks.away : noise)
         effect.setTexture('cloudVolume', vapour)
-      })
-      if (!ready || scene.activeCamera !== camera) return
+      }
+      if (opening) {
+        opened = all.prepare(camera, bind)
+        return
+      }
+      if (!all.draw(camera, placeOf(axes, bankFade), bind) || scene.activeCamera !== camera) return
       // Publish only the camera that generated the current frame. A second
       // view or a reflection must never see the first camera's ground.
       if (ground !== undefined) {
@@ -505,14 +512,15 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     scene.onBeforeDrawPhaseObservable.add(() => {
       const camera = scene.activeCamera!
       drawn = above = clear = over.view = over.land = undefined
-      if (planetary && scape.ready && sky.isEnabled() && !scene.metadata?.portCapture && sees(camera, 75000)) {
+      opening &&= scape.ready && sky.isEnabled() && !scene.metadata?.portCapture && globe.weather.sky.isReady()
+      if (opening || (planetary && scape.ready && sky.isEnabled() && !scene.metadata?.portCapture && sees(camera, 75000))) {
         const { axes, sky: chart, bankFade } = globe.weather
         const km = aloft / 1000,
           k = Math.min(1, Math.max(0, (km - 28) / 16))
         // Even before the first weather map arrives, local clouds can
         // still shadow the ground. Keep that contribution near the ship.
-        if ((!bankFade && !(low && themed)) || !sees(camera, 9500)) clear = camera
-        const ready = !clear && banks.draw(camera, placeOf(axes, bankFade), (effect) => {
+        if (!opening && ((!bankFade && !(low && themed)) || !sees(camera, 9500))) clear = camera
+        const bind = (effect: Effect) => {
           effect.setVector3('center', middleOf).setVector3('sun', toSun).setVector3('advection', advection)
           effect.setArray3('globeAxes', axes).setVector2('cloudOrigin', origin)
           effect.setFloat('height', aloft).setFloat('planetKm', RADIUS / 1000).setFloat('tick', paced(count))
@@ -531,8 +539,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
           effect.setTexture('cloudFine', scape.fine)
           effect.setTexture('cloudMap', scape.map)
           effect.setTexture('skyMap', chart)
-        })
-        if (ready) above = camera
+        }
+        if (opening) opening = banks.prepare(camera, bind)
+        else if (!clear && banks.draw(camera, placeOf(axes, bankFade), bind)) above = camera
       }
       if (!((Math.max(body.z, middle.z, kind.w) > 0.01 || icy !== 0) && low && scape.ready && sky.isEnabled())) return
       const ready = picture.draw(camera, { lens: lens.asArray(), arriving: cloudReady < 1, clear: below(camera) }, (effect) => {
@@ -614,6 +623,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     preparing = false,
   ): boolean => {
     ready = true
+    opening = false
     ground = share
     if (share !== undefined) reach = opticalReach ?? reachOf(share)
     cover.land = undefined
@@ -726,6 +736,9 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     themed = !!weather
     // Below, the low sky fills the whole picture.
     planetary = mode < 1.5 && !(themed && mode < 0.5 && height < edge)
+    // Low launches can see every orbital pass on a single zoom. Wait for
+    // real ground, then use the covered camera without publishing its rays.
+    opening = preparing && site && low && !planetary && !opened
     if (resting(!planetary && low && !prime && !preparing, now, scene.getFrameId())) globe.rest()
     middleOf.copyFrom(center)
     cover.planet = planetary ? planet.set(center.x * RADIUS, center.y * RADIUS, center.z * RADIUS, height) : undefined

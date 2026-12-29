@@ -370,9 +370,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial,reflected:(land:Ba
    shader.setArray3('globeAxes',axes.globe).setArray3('faceAxes',axes.face).setArray4('charts',axes.charts)
   },
   /** The heights that are on screen, for another shader, and with `all` the colours too. */
-  lend(effect:Effect,all=false){
+  lend(effect:Effect,all=false,visible=true){
    if(all){
-    if(stage)change.shown()
+    if(stage&&visible)change.shown()
     cities.bind(effect);effect.setTexture('tileColour',colour);effect.setTexture('baseColour',base)
     effect.setTexture('priorColour',change.prior?.colour??base)
    }

@@ -11,7 +11,7 @@ import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { cloudHistory, historyVertex, skyLayer } from './history.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
-import { drawSkyPass } from './target.ts'
+import { drawSkyPass, skyTrial } from './target.ts'
 import { region, cloudBlock, cloudContinuity, cloudGrid, cloudTurns } from './handoff.ts'
 
 export { createCloudscape, type Cloudscape } from './noise.ts'
@@ -836,6 +836,7 @@ export function createCloudPicture(
   return {
     texture,
     away,
+    prepare: skyTrial(scene, engine, quad, wrapper, target, attachments),
     /** World directions to the picture, as it was drawn. */ toScreen,
     draw(camera: Camera, place: CloudPlace, set: (effect: Effect) => void) {
       if (!wrapper.effect.isReady() || !keeper.effect.isReady()) return false
