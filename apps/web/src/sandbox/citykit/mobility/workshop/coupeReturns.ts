@@ -2,7 +2,7 @@ import { type Car, iron } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
 import { press } from '../motor/pressingDie'
 import { black } from '../motor/die'
-import { atZ, ease, lerp, stations } from './gtPlan'
+import { atZ, ease, lerp, shoulderCuts, stations } from './gtPlan'
 import { coupeRails } from './coupePlan'
 import { flint } from './marqueShell'
 
@@ -10,8 +10,8 @@ import { flint } from './marqueShell'
 // side pressing is carried around the corner. The top row is the edge
 // of the bonnet (front) or charging hatch (rear), not a second shell.
 function cap(b:Car,q:number,s:number,edge:V[]){
-  const front=s>0,n=front?(b.fine?10:b.mid?6:4):b.fine?9:b.mid?5:4
-  const roll=b.fine?[.132,.265,.42,.619,.823,1]:b.mid?[.218,.426,.71,1]:[.361,1]
+  const front=s>0,n=front?(b.fine?10:b.mid?6:4):b.fine?11:b.mid?6:4
+  const roll=shoulderCuts(b)
   const tangent=edge.length-1-roll.length
   const c=edge[tangent][1],shelf=front?.638:.756
   // Carry the bonnet to the back of the folded lamp rail. The underside
@@ -29,7 +29,7 @@ function cap(b:Car,q:number,s:number,edge:V[]){
     const d=front?2.13+.048*(1-(1-t)**2)+.002*t:
       2.129+.072*ease(t/.228)-.036*t*t
     const h=front?.638+.02*(1-(1-t)**2.35)+.0016*t*(1-t):
-      .756+.118*(1-(1-t)**2)+.021*Math.sin(Math.PI*t)
+      .756+.139*(1-(1-t)**2.83)+.007*Math.sin(Math.PI*t)**2
     return [q*lerp(.436,.415,t),h,s*d] as V
   })
   const rings:V[][]=[]
@@ -38,12 +38,18 @@ function cap(b:Car,q:number,s:number,edge:V[]){
     // back of the lens. Keep the full-width transverse fold level
     // before it turns into the wing, at every tessellation.
     const u=i/n,angle=(1-u)*Math.PI*.5
-    const f=front?Math.cos(angle):1-(1-u)**2.62
-    const d=front?Math.sin(angle):1-u**2.87
+    const f=front?Math.cos(angle):1-(1-u)**2.46
+    const d=front?Math.sin(angle):1-u**2.54
     const row=edge.map(([x,y,z],j):V=>{
       const [a,h,k]=corner[j]
-      const shoulder=front?f:f*f
-      return [lerp(a,x,f),lerp(h,y,shoulder),lerp(z,k,d)]
+      if(front)return [lerp(a,x,f),lerp(h,y,f),lerp(z,k,d)]
+      // The terminal enters an inclined wing. Match that longitudinal
+      // tangent instead of drawing the transverse arc to a hard stop.
+      // Rise with depth, keeping the long fold behind the lens level.
+      const t=roll[j-tangent-1]??0
+      const radius=z-k,flank=(.183-.071*t)*radius*f**6
+      const rise=.14*ease((y-.374)/.496)*radius
+      return [lerp(a,x,f)-q*flank*d,y-d*(rise+d*(y-h-rise)),lerp(z,k,d)]
     })
     rings.push(row)
   }
@@ -118,15 +124,15 @@ function bridge(b:Car,q:number,path:V[]){
   const nose=rails.findIndex(p=>p[2]>=1.762-.0001),heel=rails.findIndex(p=>p[2]>=2.049-.0001)
   const rows=rails.map(([x,y,d],i)=>{
     const depth=i>=nose&&i<=heel
-    const swell=ease((d-1.757)/.051)*(1-ease((d-2.059)/.064))
+    const swell=ease((d-1.752)/.086)*(1-ease((d-2.002)/.132))
     const a=depth?mouth(d):Math.min(mouth(d),x-.126)
     const p=(w:number,h:number):V=>[q*w,y+h,-d]
     const foot=depth?-.036:0
     const land=depth?.009:0
     const k=x-a
     const row=[p(0,foot),p(a-.015,foot),p(a-.008,land-.002),
-      p(a,land),p(a+.13*k,land+.001*swell),p(a+.39*k,.012*swell),
-      p(a+.46*k,.023*swell),p(a+.72*k,.023*swell),p(a+.79*k,.012*swell),
+      p(a,land),p(a+.13*k,land+.001*swell),p(a+.34*k,.012*swell),
+      p(a+.47*k,.015*swell),p(a+.63*k,.015*swell),p(a+.78*k,.011*swell),
       p(x-.016,.004*swell),p(x-.011,-.0028),p(x-.007,-.0017),p(x,0)]
     if(b.fine)return row
     return (b.mid?[0,1,2,3,5,6,9,10,11,12]:[0,1,3,6,9,12]).map(j=>row[j])

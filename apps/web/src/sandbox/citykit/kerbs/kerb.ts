@@ -1,3 +1,4 @@
+import { windrow } from './settling'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import type { Coating, V } from '../../vessel/geometry'
@@ -221,6 +222,16 @@ export function kerb(
       press(l-.041, lift, surface)
       press(l, lift, ferrule)
       catchment(g, d, p, dx, dz, l, r, lift, seed, wide ? street-gutter : 0)
+      // Only the sheltered heel of a measured, raised drain can trap a
+      // windrow. No lay-bys, trace-heated walks, removable lids, or bays.
+      const banked=wide&&braced===true
+      if(!ice && street>=11 && (banked || (dry ? seed%4!==3 : seed%6===0))){
+        const sign=banked?-1:(seed&32?1:-1)
+        // A rain channel already carries leaves at 0.73..1.49 m
+        // from its throat. Keep that central lease completely clear.
+        const offset=banked?1.621:half+.36
+        windrow(g.g,(u,h,v)=>[dx*(at+sign*(offset+u)),h,dz*(gutter+v)],dry,seed,banked)
+      }
       a = profile(r, lift)
       press(r+.041, lift, ferrule)
       if (wide && braced) {

@@ -1,3 +1,4 @@
+import { spent } from '../kerbs/settling'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -9,6 +10,10 @@ import { type V, type Coating, Y } from '../../vessel/geometry'
 // Do not attach these to the same counter inside a prefabricated pavilion.
 export function forecourt(g: Works, theme: PortTheme, p: Piece, near: boolean) {
   const [side, , front] = p.clear
+  if(near && theme==='badlands' && p.floor && !p.stock){
+    // This credit machine is too compact to require a landing plate.
+    if(p.id==='kiosk-flask-credit')spent(g.g,p)
+  }
   if (!p.floor || (!p.shop && !p.id.startsWith('kiosk-')) || p.stock ||
       p.width < 1.25 || p.depth < 1.5 || p.height < .94 || side < .1 || front < .44) return
   const ice = theme === 'ice', hot = theme === 'badlands'
@@ -82,4 +87,5 @@ export function forecourt(g: Works, theme: PortTheme, p: Piece, near: boolean) {
   }
   if (ice) g.heatedFloor(landing)
   else landing()
+  if(near && hot && p.id==='shopfront-stencil-trade')spent(g.g,p)
 }

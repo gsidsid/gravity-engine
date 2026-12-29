@@ -20,7 +20,7 @@ export function sponsorRibbon(b:District){
   const top=plinth-1.21,low=Math.min(9.774,plinth*.612)+.696
   const x=-48.469,z=v-.635,y=(top+low)*.5
   const h=8.352,w=h*7/3
-  box(blacking,x,y,z-.093,w+.427,h+.435,.392)
+  box(blacking,x,y,z-.173,w+.427,h+.435,.232)
   // Outside irons and integral cooling joints. The cantilever beyond
   // the shoe gets a separately clamped damping weight.
   for(const s of hands){
@@ -51,9 +51,12 @@ export function sponsorRibbon(b:District){
   }
   // Weather seal overlaps the backs of the metal stops. The plate
   // sits forward of the case. No light is emitted through its back.
-  box(black,x,y,z+.107,w+.056,h+.055,.023)
+  // Leave an air plenum behind the tiles. A full sheet immediately
+  // behind the image would fight the depth buffer at street distances.
   adPane(g,2,[x,y,z+.124],X,Z,w,h)
   for(const s of hands){
+    box(black,x+s*(w*.5+.038),y,z+.013,.113,h+.112,.2)
+    box(black,x,y+s*(h*.5+.031),z+.011,w-.048,.092,.204)
     box(oxide,x+s*w*.5,y,z+.119,.044,h+.036,.039)
     box(seal,x,y+s*h*.5,z+.124,w-.027,.045,.047)
   }
@@ -82,7 +85,7 @@ export function loomFolio(b:Site){
   const {g,t,box,fine,v,base}=b
   const z=v-.513,x=-4.351,h=5.493,y=base+.866+h*.5,w=h*7/3
   const top=y+h*.5
-  box(black,x,y,z-.157,w+.34,h+.403,.549)
+  box(black,x,y,z-.233,w+.34,h+.403,.379)
   box(teal,x,top+.149,z+.011,w+.743,.233,.526)
   box(steel,x,top+.296,z+.005,w+.901,.088,.685)
   box(oxide,x,base+.676,z+.016,w+.612,.338,.538)
@@ -101,8 +104,9 @@ export function loomFolio(b:Site){
   }
   // The entire glazed case is leased by the regenerative care house.
   adPane(g,3,[x,y,z+.13],X,Z,w,h)
-  box(boot,x,y,z+.118,w+.094,h+.116,.021)
   for(const s of hands){
+    box(boot,x+s*(w*.5+.043),y,z+.017,.124,h+.119,.204)
+    box(boot,x,y+s*(h*.5+.038),z+.021,w-.045,.102,.19)
     box(steel,x+s*w*.5,y,z+.126,.053,h+.083,.066)
     box(teal,x,y+s*h*.5,z+.16,w-.034,.053,.082)
   }
