@@ -26,32 +26,46 @@ function surface(x) {
 function fixture(t) {
   const uploads = []
   t.mock.method(RawTexture, 'CreateRGBATexture', (pixels, width, height) => {
-    const texture = {pixels, width, height, released:0, dispose() { this.released++ }}
+    const texture = {
+      pixels, width, height, released: 0, updates: 0,
+      update(bytes) { this.updates++; this.pixels = bytes },
+      dispose() { this.released++ },
+    }
     uploads.push(texture)
     return texture
   })
   return () => {
     const material = {}
+    let enabled = true, wake
+    const root = {
+      isEnabled: () => enabled,
+      onEnabledStateChangedObservable: {
+        add(fn) { wake = fn; return { remove() { wake = undefined } } },
+      },
+    }
     const coast = bathymetry({}, {
       setTexture(name, value) { material[name] = value },
       setVector4(name, value) { material[name] = value.asArray() },
-    })
-    return {material, coast, uploads}
+    }, root)
+    return {material, coast, uploads, enable(value) { enabled = value; wake?.(value) }}
   }
 }
 
-test('disabled sea uploads only the latest contact, with the same first visible depths and bounds', t => {
-  const create = fixture(t), {material,coast,uploads} = create()
+test('disabled sea binds only the latest survey on wake and safely reuses the resident texture', t => {
+  const create = fixture(t), {material, coast, uploads, enable} = create()
   coast.set(surface(0),12,true)
-  const old = material.shallows
-  coast.set(surface(8),12,true,true)
-  coast.set(surface(32),13,true,true)
+  const old = material.shallows, saved = old.pixels.slice()
+  enable(false)
+  coast.set(surface(8),12,true)
+  coast.set(surface(32),13,true)
   assert.equal(uploads.length,2)
-  assert.equal(old.released,0)
-  coast.flush()
-  coast.flush()
-  assert.equal(uploads.length,3)
-  assert.equal(old.released,1)
+  assert.deepEqual(old.pixels,saved)
+  assert.equal(old.updates,0)
+  enable(true)
+  enable(true)
+  assert.equal(uploads.length,2)
+  assert.equal(material.shallows,old)
+  assert.equal(old.updates,1)
   const eager = create()
   eager.coast.set(surface(32),13,true)
   assert.deepEqual(material.shallowsBox,eager.material.shallowsBox)
@@ -61,25 +75,28 @@ test('disabled sea uploads only the latest contact, with the same first visible 
   assert.ok(uploads.every(u => u.released === 1))
 })
 
-test('visible replacement, release, chart change and disposal cancel obsolete contacts', t => {
-  const {material,coast,uploads} = fixture(t)()
+test('release and disposal cancel outstanding surveys without disturbing the separate shelf', t => {
+  const {material, coast, uploads, enable} = fixture(t)()
   const empty = material.shallows
-  coast.set(surface(4),12,true,true)
+  enable(false)
+  coast.set(surface(4),12,true)
   coast.set(surface(16),12,true)
-  coast.flush()
+  enable(true)
   assert.equal(uploads.length,2)
   assert.equal(material.shallowsBox[0],16-128)
-  coast.set(surface(64),12,true,true)
-  coast.set(undefined,12,true,true)
-  coast.set(surface(100),14,false,true)
-  coast.flush()
+  enable(false)
+  coast.set(surface(64),12,true)
+  coast.set(undefined,12,true)
+  coast.set(surface(100),14)
+  enable(true)
   assert.equal(uploads.length,3)
   assert.equal(material.shallows,empty)
   assert.deepEqual(material.shallowsBox,[0,0,0,0])
   assert.equal(material.shelfBox[0],100-128)
-  coast.set(surface(80),14,true,true)
+  enable(false)
+  coast.set(surface(80),14,true)
   coast.dispose()
-  coast.flush()
+  enable(true)
   assert.equal(uploads.length,3)
   assert.ok(uploads.every(u => u.released === 1))
 })
