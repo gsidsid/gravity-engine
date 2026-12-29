@@ -1,4 +1,4 @@
-name: Capital kerbtrimpanel study
+name: Capital kerbissuer study
 on:
   workflow_dispatch:
 permissions:
@@ -38,33 +38,31 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: kestopFit
+      - name: registrationRange
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/kestopFit.mjs 2>&1 | tee kestopFit.txt
-      - name: shutFit
+          PAINT_GL=1 THEMES=$name node tools/capital/dispatch/registrationRange.mjs 2>&1 | tee registrationRange.txt
+      - name: emboss
         if: success() || failure()
         shell: bash
         run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
-      - name: coachbodies
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 11 2>&1 | tee coachbodies.txt
+          if [ "$MISSION" = dustport ];then node tools/capital/dispatch/emboss.mjs 2>&1 | tee emboss.txt;fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbtrimpanel-${{ matrix.mission }}
+          name: kerbissuer-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
