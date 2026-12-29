@@ -1,16 +1,13 @@
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 
-// The same stationary, screen-space threshold tests every opaque layer.
-// Revealing a shield, nozzle and panel at a given pixel together avoids
-// seeing through an exterior surface to its internal backing structure.
+// The pilot lens clears the bow before the exterior enters the frustum.
+// Keep all opaque pieces intact, including at the tip of the nose. The
+// exhaust, lamps and wash still use the fractional level for intensity.
 export const coverageGLSL = String.raw`
 uniform float hullReveal;
 void testHullCoverage(){
-  if(hullReveal>=1.)return;
-  vec2 pixel=floor(gl_FragCoord.xy);
-  float threshold=fract(52.9829189*fract(dot(pixel,vec2(.06711056,.00583715))));
-  if(threshold>=hullReveal)discard;
+  if(hullReveal<=0.)discard;
 }`
 
 type State = { level: number; materials: Set<ShaderMaterial> }

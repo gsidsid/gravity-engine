@@ -63,12 +63,11 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  const axis=nose.negate().scale(Math.cos(angle)).add(roof.scale(Math.sin(angle)))
  const levelWeight=levelHorizon?(1-panel)*smooth(.19,.82,roof.y)*(1-smooth(.62,.94,Math.abs(axis.y))):0
  const inner=orientation(axis,V.Lerp(roof,V.Up(),levelWeight))
- // Pull up clear of the cabin before revealing its skin. The same transform
- // works at arbitrary roll and with either the nose or tail aimed at nadir.
+ // Lift above the bow before moving aft. At the start of the exterior
+ // draw (1.225) the entire nose is still below the pilot's field of view.
  const path=smooth(1.125,lenses.close,level)
- const start=new V(8.92,1.66,-.12).applyRotationQuaternion(ship)
- const crest=new V(3.1,6.98,-.05).applyRotationQuaternion(ship)
- const exit=V.Lerp(start,crest,smooth(1,1.33,level))
+ const aft=smooth(1.21,1.4,level)
+ const exit=new V(lerp(8.92,3.1,aft),lerp(1.66,6.98,smooth(1,1.33,level)),lerp(-.12,-.05,aft)).applyRotationQuaternion(ship)
  const depth=lerp(1.08-.58*panel,track.fov,smooth(1.21,2,level))
  // Raise the wide lens before it can retreat into a ridge or look
  // under the orbital shell. Ease out once the entire zoom stays above it.
@@ -116,13 +115,24 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
  // A shallow exterior orbit can point under a mountain. Keep the lens out
  // of the apron and constrain the long dolly to an above-ground arc.
  const floor=level<2.5?clearance:Math.min(clearance,alt)
- if(level>1.2&&level<3.18&&eye.y < 1-floor&&range<2.2*RADIUS){
+ if(level>1&&range<14500){
+   let land=ground?.(eye.x,eye.z)??NaN
+   // In a low inverted pass the ground can block the lift. Slide forward
+   // in the tangent plane so the clearance clamp cannot pin us to the roof.
+   if(level<1.405){
+     const blocked=1+Math.max(-floor,Number.isFinite(land)?land:-Infinity)-eye.y
+     if(blocked>0){
+       const step=Math.min(8,2*blocked)*smooth(1,1.2,level)*(1-smooth(1.24,1.405,level))
+       eye.x+=nose.x*step
+       eye.z+=nose.z*step
+       land=ground?.(eye.x,eye.z)??NaN
+     }
+   }
+   if(eye.y<land+1)eye.y=land+1
+ }
+ if(level>1&&level<3.18&&eye.y < 1-floor&&range<2.2*RADIUS){
    const limit=Math.sqrt(Math.max(0,(RADIUS+Math.max(0,alt-floor)+1)**2-eye.x*eye.x-eye.z*eye.z))
    if(limit>0)eye.y=Math.max(eye.y,limit-radial)
- }
- if(level>1.2&&range<14500){
-   const h=ground?.(eye.x,eye.z)??NaN
-   if(eye.y<h+1)eye.y=h+1
  }
  const factor=Math.min(1,14500/range)
  const position=eye.scale(factor)

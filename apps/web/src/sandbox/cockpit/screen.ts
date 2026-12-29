@@ -1,5 +1,6 @@
 import { wire, unplug } from './spill'
 import { displayGlass } from './optics'
+import { hideRehearsal } from './travel'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { Scene } from '@babylonjs/core/scene'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -80,10 +81,7 @@ void main(){
   vec3 bloom=texture2D(chart,uv,2.4).rgb;
   outputLight=laminate(uv,outputLight,scattered+.70*bloom,surface,normal,seated);
   vec3 sheen=vec3(0.);
-  // Match the canopy coverage while exiting the seat. The raised mask
-  // clears the bezel before the image expands beyond the plot plate.
-  float threshold=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
-  if(reveal<.985 && smoothstep(.015,.985,reveal)<=threshold)discard;
+  ${hideRehearsal}
   float cut=max(.038-.79*coords.y,.075-.99*(1.-coords.y));
   if(min(coords.x,1.-coords.x)+expansion<cut)discard;
   // As the projection leaves its physical retaining mask, feather its
