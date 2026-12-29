@@ -92,7 +92,8 @@ export interface GPUOptions {
   startMs?: number
 }
 
-async function open(canvas: HTMLCanvasElement, { flight, largeWorld }: GPUOptions) {
+export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = {}) {
+  const { flight, largeWorld, startMs = 30_000 } = options
   if (!window.isSecureContext || !navigator.gpu) {
     throw Error('WebGPU requires a supported browser on HTTPS or localhost')
   }
@@ -102,7 +103,9 @@ async function open(canvas: HTMLCanvasElement, { flight, largeWorld }: GPUOption
     doNotHandleContextLost: !!flight,
     useLargeWorldRendering: largeWorld,
     powerPreference: 'high-performance',
-    setMaximumLimits: true,
+    // Presentation is portable across device replacements. Flight opens
+    // a new renderer on loss and uses wider limits for cube filtering.
+    setMaximumLimits: !!flight,
     enableAllFeatures: false,
     deviceDescriptor: {
       requiredFeatures: [
@@ -111,39 +114,32 @@ async function open(canvas: HTMLCanvasElement, { flight, largeWorld }: GPUOption
       ],
     },
   })
-  try {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Error(`WebGPU did not start within ${startMs / 1000} seconds`)), startMs)
+  })
+  async function initialize() {
     // Only native WGSL reaches Babylon's backend. Never load CDN compilers.
     const local = { jsPath: '', wasmPath: '' }
-    await engine.initAsync(local, local)
-    // Keep input latency bounded when a flight frame costs more than one
-    // display interval. The engine resumes as soon as a queue slot opens.
+    try {
+      await engine.initAsync(local, local)
+    } finally {
+      // A requestDevice call cannot be cancelled. Release a late device
+      // even if Babylon rejects initialization after canvas disposal.
+      if (engine.isDisposed) engine._device?.destroy()
+    }
+    if (engine.isDisposed) return
     engine.maxFramesInFlight = 2
     if (flight) await prepareMaterials(engine)
-    return engine
-  } catch (error) {
-    engine.dispose()
-    throw error
   }
-}
-
-export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = {}) {
-  const { startMs = 30_000 } = options
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let expired = false
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      expired = true
-      reject(Error(`WebGPU did not start within ${startMs / 1000} seconds`))
-    }, startMs)
-  })
-  const start = open(canvas, options).then(engine => {
-    if (expired) engine.dispose()
-    return engine
-  })
   try {
-    const engine = await Promise.race([start, timeout])
+    await Promise.race([initialize(), timeout])
     canvas.dataset.graphics = 'webgpu'
     return engine
+  } catch (error) {
+    // The constructor registered the engine even if no adapter replied.
+    engine.dispose()
+    throw error
   } finally {
     clearTimeout(timer)
   }
