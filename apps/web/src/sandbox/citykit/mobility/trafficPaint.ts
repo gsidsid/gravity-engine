@@ -421,6 +421,41 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       float pearl=lumenPick(uv*vec2(227.,143.)+unit)-.5;
       colour*=1.+.046*pearl*grain*clearFilm;
     }
+    #if defined(VERTEXCOLOR) && defined(THIN_INSTANCES) && defined(PORT_FACE) && defined(DIFFUSE)
+    // Road varnish. A dyed panel shares the port's chipped enamel atlas,
+    // but the texture lies below a continuous clear layer. Resolve the
+    // registered pigment with its baked shading through the clean areas.
+    // Leave the charted exhibition finish and both work bodies alone.
+    if(lot<0.&&motorLights.x<=3.5&&read>0.&&(lacquer.x<14.5||lacquer.x>16.5)){
+      float haze=smoothstep(.012,.178,film);
+      float spray=clamp(.76*film+.21*haze,0.,.8);
+      float seal=read*(1.-.76*spray);
+      vec3 base=pow(max(vColor.rgb,vec3(0.)),vec3(2.2));
+      float face=smoothstep(-.29,.83,n.y);
+      vec3 flake=mix(vec3(.696,.706,.738),vec3(.986,1.,1.01),face);
+      vec3 dye=base*flake*(1.+.021*wash-.12*low);
+      // Retain the broad salt, ochre and wet wheel fans from cityCoat.
+      // Only the segregated particles widen the air interface appreciably.
+      colour=mix(colour,dye,seal*(.918-.64*haze));
+      slope*=1.-seal*(.957-.273*haze);
+      float spread=.677*lacquer.y+.015+.012*variation+.01*wash-.064*damp;
+      rough=mix(rough,clamp(spread+spray*(yard==0?.407:.589),.147,.695),read);
+      // Dark finishes keep an almost dielectric surface. Orient the
+      // bright flake in a lighter base without tinting the clear highlight
+      // entirely. The light pass supplies both Fresnel and the sun lobe.
+      float value=dot(base,vec3(.235,.692,.073));
+      float fleck=smoothstep(.026,.188,value);
+      metal=mix(metal,(.084+(.221+.042*face)*fleck)*(1.-spray),seal);
+      // Taller bodies and the short sport door leave the tool at
+      // different heights. Blend each reveal into the physical shoulder
+      // and wheel wings. A moving roofline should track along the die.
+      bool coupe=lacquer.x>16.5;
+      float rail=coupe?.721:lacquer.x<10.5?.727:lacquer.x<12.5?.79:.91;
+      float hip=smoothstep(rail-.298,rail-.044,p.y)*(1.-smoothstep(rail+.025,rail+.175,p.y));
+      float door=smoothstep(.75,.947,w.x)*(1.-smoothstep(.81,1.721,abs(p.z)));
+      slope.y+=door*hip*seal*(coupe?.163:saloon?.088:.107);
+    }
+    #endif
   }
   if(read>0.){
     float topBend=saloon?.038:.017;
