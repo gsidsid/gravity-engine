@@ -16,11 +16,16 @@ export function blade(b:Site){
   const length=edge-.706-side-.821
   const count=Math.max(3,Math.round(length/(b.ice?5.516:b.dry?6.142:6.783)))
   const reach=plan.porch
-  const x=s*(side+.821+length/count)
-  const z=front+reach*(tall?.639:.554)
+  // At the cinema the air handler over the programme shop spans both
+  // purlins. Return the blade to the free bay between its end and the
+  // aisle fork, with a separate crosshead on the main beam below.
+  // The other occupied forecourts have a clear opening one purlin
+  // back from the service return, over the door rather than the case.
+  const x=s*(id===4?7.023:edge-.706-length/count)
+  const z=front+reach*(id===4?.341:tall?.639:.554)
   const top=h-(b.ice?.829:.76)
-  const w=tall?1.026:reach*.706
-  const d=Math.min(top-4.184,tall?1.852:high?1.371:.827)
+  const w=tall?1.026:reach*(id===4?.537:.706)
+  const d=Math.min(top-4.184,tall?1.852:id===4?1.768:high?1.371:.827)
   const y=top-.5*d
   return {x,y,z,w,d,top,h,s,tall,high,track:front+reach*.664-.056}
 }
@@ -33,6 +38,11 @@ export function marquee(b:Site) {
   const finish=b.dry?grey:tall?oxide:enamel
   const colour=b.id===4?rose:b.dry?warm:ice
   const cap=b.id===8?rose:b.ice?pale:warm
+  if(b.id===4) {
+    box(grey,x,h-.139,z+.184,.309,.269,3.664)
+    box(iron,x,h-.302,track,.711,.299,.447)
+    box(steel,x,h-.346,z-1.217,.312,.216,.41)
+  }
   // Two spaced stems bear independently on the transverse girder. The
   // stream-side stem has a channel for the armoured feeder.
   const a=z-w*.348,v=z+w*.348
