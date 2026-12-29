@@ -18,6 +18,11 @@ import { cloudFace, cloudOnto } from '../sky/cloudscape'
 const head = `
 precision highp float;
 precision highp int;
+// A non-finite half-float tap can poison every subsequent history frame.
+// Test exponent bits before arithmetic, including on devices using fast math.
+bool broken(float v){return (floatBitsToUint(v)&0x7f800000u)==0x7f800000u;}
+bool broken(vec3 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec3(0x7f800000u)));}
+bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 in vec2 vUV;
 `
 export const buffers = String.raw`
@@ -66,7 +71,7 @@ const float skyGain=2.9;
 vec3 skyward(vec3 d,float level){
   if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
   vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
-  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
+  if(broken(seen))return vec3(.13,.16,.2)*shown;
   // Undo the film for the brightest channel only. One curve for each would
   // turn clouds that are nearly white into yellow and green ones.
   float m=max(seen.r,max(seen.g,seen.b));
@@ -101,7 +106,6 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
 }
 #define STILL 26
 // Read from the bits, because a compiler may assume that every number is valid.
-bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
 uniform float grounded;
 // Plants, stones and other small things are not in the ray geometry. A short
 // walk through the drawn depth finds them, at the height they are drawn at.
@@ -290,7 +294,7 @@ void main(){
       if(gap>.03*c.w+.05||dot(octDecode(old.xy),N)<.86)continue;
       float a=(s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.001;
       vec4 prevB=texelFetch(bouncePast,t,0),prevM=texelFetch(mirrorPast,t,0);
-      if(any(isnan(prevB))||any(isinf(prevB))||any(isnan(prevM))||any(isinf(prevM)))continue;
+      if(broken(prevB)||broken(prevM))continue;
       sumB+=a*prevB;
       sumM+=a*prevM;
       sumS+=a*old.w;w+=a;
@@ -895,7 +899,7 @@ void main(){
     vec4 there=texelFetch(lit,t,0);
     // A single invalid sample must not poison the neighbourhood, the
     // glare pyramid and every subsequent frame. Keep the other taps.
-    if(any(isnan(there))||any(isinf(there)))continue;
+    if(broken(there))continue;
     float tap=wx[x+1]*wy[y+1];
     samples+=tap;
     vec3 c=toY(calm(clamp(there.rgb,vec3(0.),vec3(64.))));
@@ -943,12 +947,12 @@ void main(){
   if(age<.5)return;
   vec4 c=distant?siteBefore*vec4(mat3(observer)*viewRay(centreUV),0.):
           body>=0&&body<int(bodies)&&!ship&&!sky?bodyBefore[body]*vec4(P,1.):before(P,ship);
-  if(!(c.w>0.)||any(isnan(c))||any(isinf(c)))return;
+  if(!(c.w>0.)||broken(c))return;
   vec2 shift=c.xy/c.w*.5+.5-(centreUV-jitter/full);
   vec2 uv=vUV+shift;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
   vec4 prior=texelFetch(past,ivec2(uv*target),0);
-  if(isnan(prior.a)||isinf(prior.a)||sign(prior.a)!=sign(tag))return;
+  if(broken(prior.a)||sign(prior.a)!=sign(tag))return;
   // Reject newly visible surfaces before reading the colour footprint.
   float error=sky?0.:abs(abs(prior.a)-min(c.w,65000.))/(.025+.018*c.w);
   // The nearest of nine depths jumps between blades even for a fixed
@@ -966,7 +970,7 @@ void main(){
   }
   if(error>=2.)return;
   vec3 old=foliage>0.&&speed<.01?prior.rgb:pastAt(uv,prior);
-  if(any(isnan(old))||any(isinf(old)))return;
+  if(broken(old))return;
   vec3 history=toY(calm(min(old,vec3(64.))));
   float hold=min(age,24.)*(1.-smoothstep(.65,2.,error));
   // Leaves and blades sway without telling how far, so in wind they keep only
@@ -1018,7 +1022,7 @@ vec3 at(vec2 d){
     c=unpack(c);c/=1.+.12*luminance(c);
     if(first>1.5){
       vec3 l=textureLod(lamps,p,0.).rgb;
-      if(!any(isnan(l))&&!any(isinf(l))){float k=.12*luminance(l);c+=l*k/(1.+k);}
+      if(!broken(l)){float k=.12*luminance(l);c+=l*k/(1.+k);}
     }
   }
   return c;
@@ -1059,7 +1063,7 @@ void main(){
     }
   }
   float gain=mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
-  outColor=vec4(isnan(gain)||isinf(gain)?1.:gain,0.,0.,1.);
+  outColor=vec4(broken(gain)?1.:gain,0.,0.,1.);
 }`
 
 export const filmShader =
