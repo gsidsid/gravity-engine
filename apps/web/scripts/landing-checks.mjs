@@ -33,13 +33,11 @@ test('the ground around a landed ship is drawn where it holds the ship', (t) => 
     const random = stream(world.seed + 1),
       key = JSON.stringify(world),
       far = finest(world)
-    // Only heights matter here, so the survey behind the colours is one cell.
+    // Only the axis and height samples are needed for contact.
     const base = { axis: Float64Array.of(-reach, reach), vertices: new Float32Array(16) }
-    const zero = new Float32Array(16)
     const [east, south] = [random.range(-4000, 4000), random.range(-4000, 4000)]
     const detail = unpack(landscape(key, true, east, south))
-    // The very mesh that the renderer uploads, blended into the tiles.
-    const mesh = refine(base, { climate: zero, grass: zero, mineral: zero, earth: zero, state: zero, burnt: zero }, detail, far)
+    const mesh = refine(base, detail, far)
     const find = (axis, v) => {
       const i = Math.max(0, axis.findIndex((x) => x > v) - 1)
       return [i, (v - axis[i]) / (axis[i + 1] - axis[i])]
@@ -48,7 +46,7 @@ test('the ground around a landed ship is drawn where it holds the ship', (t) => 
       const [i, f] = find(detail.east, x),
         [j, g] = find(detail.south, z),
         n = detail.east.length
-      return facet((a, b) => mesh.position[3 * ((j + b) * n + i + a) + 1], f, g)
+      return facet((a, b) => mesh.heights[(j + b) * n + i + a], f, g)
     }
     const [x0, z0] = [detail.east[128], detail.south[128]]
     for (const [found, half, count] of [
