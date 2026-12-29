@@ -8,7 +8,7 @@ import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.v
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import { Effect } from '@babylonjs/core/Materials/effect'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
-import { cloudHistory, skyLayer } from './history.wgsl.ts'
+import { cloudHistory, historyVertex, skyLayer } from './history.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { drawSkyPass } from './target.ts'
@@ -779,11 +779,12 @@ export function createCloudPicture(
     useShaderStore: false,
   })
   const history = 'gravityCloudHistory'
-  Effect.RegisterShader(history, cloudHistory, undefined, ShaderLanguage.WGSL)
+  Effect.RegisterShader(history, cloudHistory, historyVertex, ShaderLanguage.WGSL)
   const keeper = new EffectWrapper({
     engine,
     name: `${name}, kept`,
     fragmentShader: history,
+    vertexShader: history,
     shaderLanguage: ShaderLanguage.WGSL,
     uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'layer', 'continuity'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],

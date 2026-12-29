@@ -6,13 +6,15 @@ import { withGPU } from '../../../tests/gpu-fixture.mjs'
 if (process.argv.includes('--gpu'))
   test('local cloud exposure follows the dense side of a crossing for one frame', async () => {
     const rows = await withGPU(async () => {
-      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { cloudHistory, historyVertex, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
       const { scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
-      const fx = await fragment({
+      const history = {
         source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL, outputs: ['rgba32float', 'rgba32float'], samplers,
+        vertexShader: historyVertex,
         uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'layer', 'turn', 'continuity'],
-      })
+      }
+      const fx = await fragment(history)
       const textures = samplers.map(() => RawTexture.CreateRGBATexture(new Float32Array(4), 1, 1,
         scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT))
       // WebGPU's near plane is z = 0. The central ray points down -Z.
@@ -54,6 +56,30 @@ if (process.argv.includes('--gpu'))
       }
       fx.dispose()
       for (const texture of textures) texture.dispose()
+      // Old cloud on the left half only. A clear new view may keep a
+      // diffuse exposure for a frame, never the old silhouette.
+      const width = 32
+      const edge = await fragment({ ...history, width })
+      const fields = samplers.map((_, i) => {
+        const values = new Float32Array(width * 4)
+        for (let x = 0; x < width; x++) values.set((i % 2 && x < width / 2 ? near : clear)[i >> 1], x * 4)
+        return RawTexture.CreateRGBATexture(values, width, 1, scene, false, false,
+          Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+      })
+      edge.draw(e => {
+        for (const [i, name] of samplers.entries()) e.setTexture(name, fields[i])
+        e.setMatrix('fromScreen', from).setMatrix('before', Matrix.FromArray([1,0,0,0,0,1,0,0,0,0,-1,-1,0,0,0,0]))
+        e.setMatrix3x3('turned', [1,0,0,0,1,0,0,0,1])
+        e.setInt('layer', skyLayer.local).setFloat('known', 1).setFloat('continuity', 1)
+        e.setFloat3('went', 0, 0, -.47).setInt2('turn', 0, 0)
+      })
+      const result = await edge.read()
+      for (let i = 0; i < result.length; i += 4) {
+        if (!(Math.abs(result[i] - .225) < .002 && Math.abs(result[i + 3] - .775) < .002))
+          throw Error('Stale cloud outline at ' + i / 4 + ' with light ' + result[i])
+      }
+      edge.dispose()
+      for (const texture of fields) texture.dispose()
       return rows
     })
     const close = (v, target, name) => assert.ok(Math.abs(v-target)<.002, name+' '+v+' vs '+target)

@@ -7,7 +7,7 @@ import { cloudBlock } from './handoff.ts'
 if (process.argv.includes('--gpu'))
   test('a descending camera keeps the bank in front of the ground on every phase', async () => {
     const rows = await withGPU(async side => {
-      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { cloudHistory, historyVertex, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
       const { scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
       const fx = await fragment({
@@ -15,14 +15,7 @@ if (process.argv.includes('--gpu'))
         uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'layer', 'turn'],
         // Every phase sees the same descending ray. No change in colour or opacity
         // gives away the error if the distance from the previous eye survives.
-        vertexShader: `
-          attribute position: vec2f;
-          varying vUV: vec2f;
-          @vertex
-          fn main(input: VertexInputs) -> FragmentInputs {
-            vertexOutputs.vUV = vec2f(.5);
-            vertexOutputs.position = vec4f(vertexInputs.position, 0., 1.);
-          }`,
+        vertexShader: historyVertex.replace('vertexInputs.position * .5 + .5', 'vec2f(.5)'),
       })
       // Scale the old and new distances together to fit the byte target.
       const inputs = []

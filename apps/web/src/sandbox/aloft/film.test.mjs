@@ -7,7 +7,7 @@ if (process.argv.includes('--gpu'))
   test('a dark planet edge stays dark after subpixel motion in the sky and terrain overlay', async () => {
     const counts = await withGPU(async () => {
       const { film } = await import('/src/sandbox/aloft/shader.ts')
-      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { cloudHistory, historyVertex, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
       const { scene, fragment, RawTexture, Matrix, Constants, ShaderLanguage } = window.fixture
       const size = 32
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
@@ -15,7 +15,7 @@ if (process.argv.includes('--gpu'))
       const fx = await fragment({
         width: size, height: size, outputs: ['rgba32float', 'rgba32float'], samplers,
         uniforms: ['known', 'fromScreen', 'before', 'turned', 'went', 'turn', 'layer'],
-        source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL,
+        source: cloudHistory, vertexShader: historyVertex, shaderLanguage: ShaderLanguage.WGSL,
       })
       const curve = await fragment({
         width: size, height: size, outputs: ['rgba32float'], samplers: ['planetMap'],

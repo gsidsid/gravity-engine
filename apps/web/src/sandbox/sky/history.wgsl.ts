@@ -2,21 +2,56 @@ import { cloudBlock } from './handoff.ts'
 
 export const skyLayer = { local: 1, banks: 0, planet: 2 } as const
 
+const historyInputs = /* wgsl */ `
+varying vUV: vec2f;
+varying columnLight: vec4f;
+varying columnInfo: vec4f;
+uniform went: vec3f;
+uniform continuity: f32;
+var oldLight: texture_2d<f32>;
+var oldBeside: texture_2d<f32>;
+`
+
+// A fast zoom carries a near edge across hundreds of pixels in one step.
+// Only its broad contribution to the exposure is still valid. Estimate that
+// column on the four quad vertices so no previous outline survives the sweep.
+export const historyVertex = /* wgsl */ `
+attribute position: vec2f;
+${historyInputs}
+@vertex
+fn main(input: VertexInputs) -> FragmentInputs {
+  vertexOutputs.position = vec4f(vertexInputs.position, 0., 1.);
+  vertexOutputs.vUV = vertexInputs.position * .5 + .5;
+  if (uniforms.continuity > 0. && length(uniforms.went) > .25) {
+    let size = vec2i(textureDimensions(oldLight));
+    var light = vec4f(0.);
+    var info = vec4f(0.);
+    for (var y = 0; y < 8; y++) {
+      for (var x = 0; x < 8; x++) {
+        let p = (2 * vec2i(x, y) + 1) * size / 16;
+        light += textureLoad(oldLight, p, 0);
+        info += textureLoad(oldBeside, p, 0);
+      }
+    }
+    vertexOutputs.columnLight = light / 64.;
+    vertexOutputs.columnInfo = info / 64.;
+  }
+}
+`
+
 /** Local and orbital clouds share their nine-phase sampling, neighbourhood
  * and reprojection with the planet's four-phase atmospheric reconstruction.
  * Light is premultiplied, with transmission in alpha. The second target holds
  * weighted range, ice cover, the local front (or orbital sunlight), and the
  * unexposed opacity to carry into a single subsequent exposure. */
 export const cloudHistory = /* wgsl */ `
-varying vUV: vec2f;
+${historyInputs}
 uniform fromScreen: mat4x4f;
 uniform before: mat4x4f;
 uniform turned: mat3x3f;
-uniform went: vec3f;
 uniform turn: vec2i;
 uniform known: f32;
 uniform layer: i32;
-uniform continuity: f32;
 const localBank = ${skyLayer.local};
 const planet = ${skyLayer.planet};
 var newLightSampler: sampler;
@@ -24,9 +59,7 @@ var newLight: texture_2d<f32>;
 var newBesideSampler: sampler;
 var newBeside: texture_2d<f32>;
 var oldLightSampler: sampler;
-var oldLight: texture_2d<f32>;
 var oldBesideSampler: sampler;
-var oldBeside: texture_2d<f32>;
 
 struct Ray { light: vec4f, info: vec4f }
 
@@ -215,9 +248,10 @@ fn expose(ray: Ray, uv: vec2f) -> Ray {
   if (previous.w <= 0.) { return r; }
   let swing = length(.5 * previous.xy / previous.w + .5 - uv);
   if (swing >= .025) { return r; }
-  let there = textureSampleLevel(oldBeside, oldBesideSampler, uv, 0.);
+  let spread = select(0., beyond, uniforms.continuity > 0.);
+  let there = mix(textureSampleLevel(oldBeside, oldBesideSampler, uv, 0.), fragmentInputs.columnInfo, spread);
   if (there.g > .001 || abs(body - there.a) <= .03) { return r; }
-  let old = prior(uv);
+  let old = mix(prior(uv), fragmentInputs.columnLight, spread);
   let was = max(.001, 1. - old.a - there.g);
   let change = min(abs(body - there.a), abs(body - was));
   let front = select(there.b / was, ray.info.b / max(.001, body), body > there.a);
