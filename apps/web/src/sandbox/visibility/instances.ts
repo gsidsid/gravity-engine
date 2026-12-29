@@ -45,16 +45,16 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const kinds = Object.keys(extras?.data ?? {})
   if (kinds.some((k) => extras.strides[k] !== 4 || extras.data[k].length * 4 !== matrices.length))
     return
-  const attributes = ['world0', 'world1', 'world2', 'world3', ...kinds]
+  const attributes = ['world0', 'world1', 'world2', 'world3']
   if (
     mesh
       .getVerticesDataKinds()
-      .some((k) => mesh.getVertexBuffer(k)?.getIsInstanced() && !attributes.includes(k))
+      .some((k) => mesh.getVertexBuffer(k)?.getIsInstanced() && !attributes.includes(k) && !kinds.includes(k))
   )
     return
 
   const capacity = matrices.length / 16
-  const stream = cameraStream(mesh, engine, attributes)
+  const stream = cameraStream(mesh, engine, attributes, kinds)
   const source = placement.matrixBuffer
   const fixed = source?.isUpdatable() === false
   const bound = mesh.getBoundingInfo().boundingSphere
@@ -71,7 +71,6 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
   const planes = Frustum.GetPlanes(clip)
   const { x, y, z } = sphere.center
   const indices = sub.indexCount
-  const stride = attributes.length * 4
   let original = 0,
     cached = -1
 
@@ -193,12 +192,15 @@ export function instanceBatch(mesh: Mesh, parts?: Detail) {
         const dst = stream.reserve(capacity)
         for (let j = 0; j < visible; j++) {
           const src = order[j] * 16
-          let at = j * stride
+          let at = j * 16
           for (let k = 0; k < 16; k++) dst[at++] = matrices[src + k]
-          for (let k = 0; k < kinds.length; k++) {
-            const attr = extras.data[kinds[k]],
-              offset = order[j] * 4
-            for (let w = 0; w < 4; w++) dst[at++] = attr[offset + w]
+        }
+        let at = visible * 16
+        for (let k = 0; k < kinds.length; k++) {
+          const attr = extras.data[kinds[k]]
+          for (let j = 0; j < visible; j++) {
+            const src = order[j] * 4
+            for (let w = 0; w < 4; w++) dst[at++] = attr[src + w]
           }
         }
         cached = visible

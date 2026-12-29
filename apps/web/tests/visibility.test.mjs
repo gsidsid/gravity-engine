@@ -402,8 +402,16 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     const active = uploads.at(-1)
     assert.equal(active.length, 24 * 11)
     assert.equal(active[14], 35)
-    assert.deepEqual([...active.slice(16, 24)], [...phase.slice(4, 8), ...demand.slice(4, 8)])
-    assert.equal(bindings[0].override.motorDemand.byteStride, 24 * 4)
+    assert.equal(uploads.length, 1)
+    const { override, resource } = bindings[0]
+    for (const [kind, stream] of Object.entries(override)) {
+      assert.equal(stream.getBuffer(), resource)
+      assert.equal(stream.byteStride, mesh.getVertexBuffer(kind).byteStride)
+    }
+    assert.equal(override.motorPhase.byteOffset, 11 * 16 * 4)
+    assert.equal(override.motorDemand.byteOffset, 11 * 20 * 4)
+    assert.deepEqual(active.slice(11 * 16, 11 * 16 + 4), phase.slice(4, 8))
+    assert.deepEqual(active.slice(11 * 20, 11 * 20 + 4), demand.slice(4, 8))
     assert.equal(mesh.getVertexBuffer('world0'), source)
     end()
     mesh.onBeforeDrawObservable.notifyObservers(mesh)
@@ -421,7 +429,7 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     begin()
     mesh.onBeforeDrawObservable.notifyObservers(mesh)
     assert.equal(uploads.at(-1)[14], 32)
-    assert.equal(uploads.at(-1)[16], 99)
+    assert.equal(uploads.at(-1)[11 * 16], 99)
     assert.equal(bindings.length, 2)
     renderer.dispose()
     assert.equal(mesh.thinInstanceCount, 12)
@@ -506,8 +514,8 @@ test('district stamps follow each visible matrix and immutable placements upload
     begin()
     assert.equal(mesh.thinInstanceCount, 6)
     for (let i = 0; i < 6; i++) {
-      assert.equal(uploads.at(-1)[20 * i + 12], 2 * i + 1)
-      assert.equal(uploads.at(-1)[20 * i + 16], stamp[4 * (2 * i + 1)])
+      assert.equal(uploads.at(-1)[16 * i + 12], 2 * i + 1)
+      assert.equal(uploads.at(-1)[16 * 6 + 4 * i], stamp[4 * (2 * i + 1)])
     }
     end()
     const before = uploads.length
@@ -522,7 +530,7 @@ test('district stamps follow each visible matrix and immutable placements upload
     point(0, -1)
     begin()
     assert.equal(mesh.thinInstanceCount, 6)
-    for (let i = 0; i < 6; i++) assert.equal(uploads.at(-1)[20 * i + 16], stamp[8 * i])
+    for (let i = 0; i < 6; i++) assert.equal(uploads.at(-1)[16 * 6 + 4 * i], stamp[8 * i])
     end()
     assert.equal(mesh.thinInstanceCount, 12)
     assert.equal(mesh._thinInstanceDataStorage.matrixData, data)

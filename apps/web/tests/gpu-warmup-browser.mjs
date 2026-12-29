@@ -7,12 +7,14 @@ import { surfaceMaterial, surfacesPending } from '../src/gpu/surfaces.ts'
 import { Pipeline } from '../src/sandbox/light/pipeline.ts'
 import { launchFence } from '../src/sandbox/view/launch.ts'
 import { reveal } from '../src/sandbox/view/reveal.ts'
+import { cameraStream } from '../src/sandbox/visibility/stream.ts'
 import { createRadiance } from '../src/sandbox/view/radiance.ts'
 import { landingPending, prepareLanding } from '../src/sandbox/renderer/landing.ts'
 import { contactAttributes, contactStride } from '../src/sandbox/renderer/contactStreams.ts'
 import { installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
 
 function panel(scene, instanced, blended = false) {
+  const stamped = instanced === 'stamp'
   const mesh = new Mesh('panel', scene)
   mesh.alwaysSelectAsActiveMesh = true
   mesh.setVerticesData('position', [-1,-1,0, 0,-1,0, 0,1,0, -1,1,0])
@@ -26,13 +28,13 @@ function panel(scene, instanced, blended = false) {
       attribute vec4 world1;
       attribute vec4 world2;
       attribute vec4 world3;
-      attribute float cityDrawing;
+      attribute ${stamped ? 'vec4 stamp' : 'float cityDrawing'};
       #endif
       void main() {
         vec4 p = vec4(position.xy, ${blended ? '.1' : '.5'}, 1.);
         #ifdef INSTANCES
         p = mat4(world0,world1,world2,world3) * p;
-        p.x += cityDrawing;
+        p.x += ${stamped ? 'stamp.x' : 'cityDrawing'};
         #endif
         gl_Position = p;
       }`,
@@ -55,7 +57,7 @@ function panel(scene, instanced, blended = false) {
         base = vec4(1.);
         meta = vec4(0.);
       }`,
-  }, { attributes: instanced ? ['position', 'cityDrawing'] : ['position'], uniforms: [], needAlphaBlending: blended })
+  }, { attributes: instanced ? ['position', stamped ? 'stamp' : 'cityDrawing'] : ['position'], uniforms: [], needAlphaBlending: blended })
   material.backFaceCulling = false
   if (blended) material.disableDepthWrite = true
   else surfaceMaterial(material, 'solid')
@@ -185,7 +187,7 @@ export async function exerciseLanding({ scene, engine, canvas, device, FreeCamer
   }
 }
 
-export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix }) {
+export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera, Vector3, Matrix, read }) {
   installGpuProfile(true)
   const trace = window.__commandTrace
   Object.assign(canvas.dataset, { launch: 'preparing', state: 'loading' })
@@ -193,13 +195,14 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   const pipe = window.__light = new Pipeline(scene, new TransformNode('hull', scene))
   const root = new TransformNode('district', scene)
   root.setEnabled(false)
-  const shell = panel(scene, false), copies = panel(scene, true)
+  const shell = panel(scene, false), copies = panel(scene, 'stamp')
   shell.parent = copies.parent = root
   shell.material.name = 'hidden shell'
   copies.material.name = 'hidden copies'
   copies.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
-  copies.thinInstanceSetBuffer('cityDrawing', Float32Array.of(1), 1)
+  copies.thinInstanceSetBuffer('stamp', Float32Array.of(0,0,0,0), 4)
   copies.thinInstanceCount = 0
+  const stream = cameraStream(copies, engine, ['world0','world1','world2','world3'], ['stamp'])
   let shown = false, failure, padded
   const stop = reveal(scene, () => true, () => false, [{
     *work() {}, meshes: () => [shell, copies], *trial() { throw Error('Visible trial during launch') },
@@ -243,8 +246,18 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     copies.thinInstanceCount = 1
     await scene.whenReadyAsync()
     await draw()
-    return { shown, covered, untouched, live: records() }
+    // Move the panel into the right half via a camera-only stamp. Verify
+    // both the resulting pixels and reuse of the permanent pipeline.
+    const data = stream.reserve(4)
+    data.set(Matrix.Identity().m)
+    data[16] = 1
+    stream.bind(1, true)
+    await draw()
+    const t = pipe.targets
+    const pixel = await read(t.main.textures[0], { x: t.w * .75, y: t.h / 2, width: 1, height: 1 })
+    return { shown, covered, untouched, live: records(), compacted: [...pixel.slice(0,3)] }
   } finally {
+    stream.dispose()
     stop()
     pipe.dispose()
   }

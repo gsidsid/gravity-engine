@@ -5,14 +5,15 @@ import { submissionPool } from './submission.ts'
 
 // A compact stream for each distinct camera, light and probe view in a frame.
 // The geometry and the permanent instance stream stay intact for other views.
-export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: string[]) {
-  const stride = attributes.length * 4
+export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: string[], channels: string[] = []) {
+  const width = attributes.length * 4
+  const stride = width + channels.length * 4
   let packed = new Float32Array()
   let queued = false
   let base = 0,
     total = 0
   const pool = submissionPool(() => ({
-    buffer: undefined as Buffer | undefined, limit: 0, override: {} as Record<string, VertexBuffer>,
+    buffer: undefined as Buffer | undefined, limit: 0, count: 0, override: {} as Record<string, VertexBuffer>,
   }), slot => slot.buffer?.dispose())
 
   function reset() {
@@ -55,9 +56,20 @@ export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: str
         const storage = engine.createVertexBuffer(stream.limit * stride * 4, true, 'View • ' + mesh.name)
         const buffer = stream.buffer = new Buffer(engine, storage, true, stride, false, true)
         attributes.forEach((kind, j) => {
-          stream.override[kind] = buffer.createVertexBuffer(kind, j * 4, 4, stride, true)
+          stream.override[kind] = buffer.createVertexBuffer(kind, j * 4, 4, width, true)
         })
+        stream.count = 0
         changed = true
+      }
+      // Keep the permanent vertex layout even when a camera clips the batch.
+      // Each extra vec4 occupies its own range after the compact matrices,
+      // so WebGPU can reuse the same pipeline with a single queue write.
+      if (channels.length && stream.count !== count) {
+        for (let i = 0; i < channels.length; i++) {
+          const kind = channels[i]
+          stream.override[kind] = stream.buffer.createVertexBuffer(kind, count * (width + i * 4), 4, 4, true)
+        }
+        stream.count = count
       }
       if (changed) stream.buffer.updateDirectly(packed, 0, count)
       total = count
