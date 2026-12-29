@@ -191,75 +191,86 @@ function delivery(b:Car,s:number) {
 function hatch(b:Car,s:number,q:number){
   if(s<0)return delivery(b,q)
   const {fine,mid,t}=b
-  const {at,f,cell:guide}=chamber(b,s,q)
-  // The two guides and the charge aperture share the same horizontal
-  // datum. The pocket turns into the wing in plan, not in elevation.
-  const gauge:Rim=[
-    [.299,.553],[.302,.532],[.322,.512],[.34,.509],
-    [.745,.509],[.763,.512],[.787,.536],[.79,.554],
-    [.79,.665],[.787,.682],[.774,.695],[.757,.697],
-    [.337,.697],[.321,.695],[.302,.676],[.299,.658],
-  ]
-  const drawing=gauge.filter((_,i)=>fine||i%2===1)
-  const pocket=drawing.map(([x,y])=>{
-    const turn=Math.max(0,(x-.719)*13)**2
-    const p=(scale:number,z:number,tuck:number)=>at(.548+(x-.548)*scale,
-      .603+(y-.603)*scale,z-turn*tuck)
-    return [p(1.135,2.359,.045),p(1.093,2.41,.019),p(1.051,2.422,.009),
-      p(1.016,2.429,.004),p(.986,2.43,.001),p(.964,2.429,0),p(.922,2.417,0)]
+  // A slim cassette slides in from the wheelhouse. Both guides stay
+  // on the beam datum across the road face. Round the corner in plan
+  // and leave a blind interval before the independent side repeater.
+  const sweep=[
+    [.302,2.392,0],[.319,2.424,0],[.334,2.438,0],[.347,2.445,0],
+    [.413,2.445,0],[.479,2.445,0],[.506,2.445,0],[.693,2.445,0],
+    [.714,2.445,0],[.769,2.445,0],[.792,2.443,.166],
+    [.815,2.437,.353],[.838,2.425,.551],[.857,2.409,.743],
+    [.871,2.39,.877],[.88,2.368,.961],[.884,2.344,.993],
+    [.885,2.306,1],[.885,2.289,1],[.885,2.196,1],
+    [.883,2.18,1],[.877,2.164,1],[.858,2.145,1],
+  ].filter((_,i)=>fine||!(mid?[1,10,14,16,20]:[1,2,4,5,10,11,13,15,17,20,21]).includes(i))
+  const rows=sweep.map(([x,z,u])=>{
+    const v=Math.sqrt(1-u*u)
+    const at=(h:number,d:number):V=>[q*(x-u*d),h,z-v*d]
+    // Trim the inner aperture and sweep the lower flange up below
+    // the repeater. Keep both light pipes exactly parallel.
+    const inner=Math.max(0,.347-x),toe=inner*.49+.014*u
+    const heel=.071-.041*u*u
+    const port=x<.506?.018:0
+    return [
+      at(.535+toe,heel),at(.551+toe,.018),at(.556+toe,.011),
+      at(.559+toe,.008),at(.563+toe,.009),at(.568+toe*.86,.016),
+      at(.578+toe*.19,.016),at(.584,.007),at(.585,port),at(.604,port),
+      at(.606,.007),at(.609,.015),at(.617,.019),at(.623,.011),
+      at(.63,.008),at(.635,.012),at(.644,.012),at(.649,.003),
+      at(.651,0),at(.667,0),at(.669,.004),at(.671,.01),
+      at(.675,.009),at(.679,.006),at(.683,.007),at(.686,.013),
+      at(.691,.026),at(.697,heel+.003),
+    ]
   })
-  const closed=pocket.concat([pocket[0]])
-  if(fine){
-    press(b,b.ink,closed,q,0,3)
-    press(b,coal,closed,q,3,4)
-    press(b,flint,closed,q,4,5)
-    press(b,seal,closed,q,5,6)
-  }else{
-    const edge=closed.map(r=>[r[0],r[3],r[6]])
-    press(b,b.ink,edge,q,0,1)
-    press(b,seal,edge,q,1,2)
-  }
-  t.face(pocket.map(r=>r[6]),orbit,f[0])
-  const cell=(a:number,v:number,c:number,w:number,turn=false)=>
-    guide([[a,v],[c,v],[c,w],[a,w]],turn,0,turn?cast:orbit)
-  cell(.335,.65,.748,.667)
-  cell(.503,.584,.683,.604)
-  cell(.706,.558,.756,.607,true)
-  if(!mid)return
-  // Two compact, recessed projection cells. A machined lip sits above
-  // the dark field, with the apertures on a common folded carrier.
-  for(const x of [.376,.453]){
-    const p=at(x,.579,2.418)
-    t.loft(flint,[[-.011,.034,.033,.004],[.013,.034,.033,.005],[.015,.03,.029,.005]],p,f)
-    t.loft(coal,[[.012,.027,.026,.004],[.017,.027,.026,.004]],p,f)
-    if(fine){
-      t.loft(fog,[[.016,.023,.022,.006],[.022,.022,.021,.006],[.024,.019,.019,.007]],p,f)
-      t.beam(steel,at(x-.016,.592,2.441),at(x+.016,.592,2.441),.003,.004)
-      t.beam(orbit,at(x-.015,.569,2.441),at(x+.015,.569,2.441),.005,.004)
+  // Short light pipes sit directly between the dark flutes of the
+  // reflector. The same moulded lands close the non-luminous bays.
+  for(let j=1;j<rows.length;j++){
+    const [x,z]=sweep[j-1],a=rows[j-1],c=rows[j]
+    const guide=(k:number,id:number)=>{
+      if(!id){
+        press(b,orbit,[a,c],q,k,k+1)
+        return
+      }
+      const n:V=[q*(a[k][2]-c[k][2]),0,q*(c[k][0]-a[k][0])]
+      b.rig.skin(id===9?0xffac37:0xd6efff,[a[k],c[k],c[k+1],a[k+1]],n,id)
     }
+    guide(8,x===.506?diode:x===.714||z===2.289?9:0)
+    guide(18,x>=.347&&x<.838&&z>2.4?diode:0)
   }
-  const shelf=[.324,.44,.687,.768].map(x=>[at(x,.619,2.412),at(x,.62,2.431),
-    at(x,.622,2.435),at(x,.626,2.435),at(x,.628,2.412)])
-  press(b,orbit,shelf,q,0,1)
-  press(b,flint,shelf,q,1,2)
-  press(b,steel,shelf,q,2,3)
-  press(b,seal,shelf,q,3,4)
-  t.face(shelf[0],orbit,[-q,0,0])
-  t.face(shelf.at(-1)!,orbit,[q,0,0])
-  t.beam(iron,at(.494,.528,2.415),at(.494,.622,2.427),.009,.028)
-  if(fine){
-    // Service baffle for the driver board. The side walls terminate
-    // just beneath the fixed guide so the lens can slide out endwise.
-    for(let i=0;i<6;i++){
-      const x=.515+.031*i
-      t.beam(steel,at(x,.539,2.414),at(x,.56,2.43),.005,.009)
-    }
-    t.beam(flint,at(.507,.571,2.415),at(.679,.571,2.415),.009,.025)
+  if(!mid){
+    const rough=rows.map(a=>[a[0],a[3],a[8],a[9],a[18],a[19],a[23],a[27]])
+    press(b,seal,rough,q,0,2)
+    press(b,orbit,rough,q,3,4)
+    press(b,coal,rough,q,5,7)
+    return
+  }
+  const coat=(m:typeof coal,i:number,j:number)=>press(b,m,rows,q,i,j)
+  coat(b.ink,0,1);coat(seal,1,3);coat(flint,3,4)
+  coat(orbit,4,7);coat(fog,7,8);coat(orbit,9,12)
+  coat(cast,12,13);coat(silver,13,14)
+  coat(orbit,14,17);coat(fog,17,18);coat(orbit,19,22)
+  coat(flint,22,23);coat(coal,23,26);coat(b.ink,26,27)
+  if(!fine)return
+  // Saw-cut microprisms below the projector, aluminium tongues in the
+  // upper shade. The first and last prism are recessed at the gasket.
+  for(let i=0;i<8;i++){
+    const x=.509+.0228*i
+    const p=(u:number,y:number,z:number):V=>[q*(x+u),y,z]
+    const ribs=[0,.016].map(u=>[
+      p(u,.564,2.424),p(u,.571,2.435),p(u,.574,2.435),p(u,.577,2.427),
+    ])
+    press(b,fog,ribs,q,0,1)
+    press(b,steel,ribs,q,1,2)
+    press(b,orbit,ribs,q,2,3)
+  }
+  // Front and side are one glazing. Two unpowered condensers read as
+  // lenses within the dark field rather than another row of emitters.
+  for(const x of [.38,.446]){
+    const a:V=[q*x,.594,2.438],f=end(1)
+    t.turn(iron,a,[[-.022,.021],[.003,.021],[.004,.019],[.004,.015]],16,f)
+    t.turn(fog,a,[[.003,.016],[.005,.014],[.006,.009],[.006,0]],16,f)
   }
 }
-
-// D7 projectors have an annular guide with an unlit lower drainage
-// break. The three red tail cells can be changed independently.
 function trail(b:Car,s:number,q:number){
   const {t,fine,mid}=b
   const {at,f,tray,strip,cell,optic}=chamber(b,s,q)

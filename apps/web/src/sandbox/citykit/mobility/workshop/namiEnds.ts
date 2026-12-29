@@ -11,15 +11,15 @@ import { coal, edge, garnet, scrub } from './shop'
 // forward-control shape. There is no second bumper behind the wing.
 type Section=[y:number,w:number,z:number,lift:number]
 const front:Section[]=[
-  [.233,.786,2.176,.022],[.231,.817,2.29,.023],[.243,.837,2.341,.019],
-  [.261,.851,2.358,.016],[.278,.852,2.357,.012],[.287,.85,2.342,.01],
-  [.311,.848,2.325,.004],[.405,.851,2.332,.01],[.421,.858,2.358,.012],
-  [.438,.871,2.384,.006],[.452,.882,2.396,.003],[.484,.887,2.398,0],
-  [.493,.884,2.392,0],[.505,.879,2.385,.004],
-  [.547,.873,2.399,.007],[.636,.875,2.395,.014],
-  [.718,.871,2.399,.021],[.746,.866,2.396,.026],
-  [.759,.857,2.383,.031],[.767,.838,2.353,.036],
-  [.771,.8,2.267,.041],[.763,.742,2.131,.045],
+  [.249,.807,2.217,.018],[.246,.831,2.333,.033],[.254,.845,2.378,.038],
+  [.267,.85,2.397,.035],[.278,.851,2.399,.028],[.286,.852,2.387,.028],
+  [.306,.853,2.374,.017],[.415,.857,2.396,.003],[.428,.858,2.401,.012],
+  [.441,.86,2.413,.005],[.449,.861,2.416,.004],[.459,.862,2.415,.001],
+  [.465,.862,2.407,.001],[.473,.863,2.402,.002],
+  [.552,.868,2.412,0],[.627,.873,2.412,.001],
+  [.707,.879,2.412,.009],[.728,.878,2.412,.005],
+  [.739,.874,2.404,.007],[.747,.86,2.378,.009],
+  [.764,.813,2.29,.008],[.783,.748,2.178,.009],
 ]
 const tail:Section[]=[
   [.238,.767,2.186,.021],[.238,.8,2.265,.023],[.251,.824,2.303,.019],
@@ -38,29 +38,39 @@ function die(b:Car,f:number){
   // z is the fraction of the overhang left at each plan station.
   // Hold the first three stations level across the load aperture.
   const road=f>0
-  // The nose has a wider die above the air duct. Give the lamps a
-  // continuous load seat, with a shorter return into the wheelhouse.
-  // Reserve the narrow centre land for the charge door and emblem.
-  const plan=[
+  // Stations on the nose carry the inner duct wall in the third field.
+  // The centre section recedes behind the vanes. The outside shoulder
+  // continues down the tip of the wing to the rocker, on one tangent.
+  const plan=road?[
+    [0,1,1],[.283,1,1],[.452,.999,1],[.535,.996,1],
+    [.577,.994,.96],[.619,.991,.26],[.639,.989,.056],[.658,.987,0],
+    [.768,.979,0],[.838,.964,0],[.894,.928,0],[.933,.867,0],
+    [.963,.767,0],[.985,.615,0],[.997,.418,0],[1,.21,0],[1,0,0],
+  ].filter((_,i)=>fine||!(mid?[2,4,6,10,14]:[2,4,5,6,8,10,12,14,15]).includes(i)):[
     [0,1,1],[.274,1,1],[.592,.995,1],[.749,.976,.999],[.841,.934,.997],
     [.896,.879,.991],[.944,.783,.977],[.974,.676,.928],[.993,.54,.806],[1,.392,.626],
     [.999,.273,.418],[.987,.157,.233],[.959,.069,.097],[.899,0,0],
   ].filter((_,i)=>fine||!(mid?[5,8,11]:[3,5,7,8,10,11,12]).includes(i))
   const all=road?front:tail
-  const stations=mid?all:all.filter((_,i)=>[0,2,5,7,10,13,15,17,19,all.length-1].includes(i))
+  const distant=road?[0,3,5,6,7,9,11,13,14,17,19,21]:[0,2,5,7,10,13,15,17,19,all.length-1]
+  const stations=mid?all:all.filter((_,i)=>distant.includes(i))
   const sections=(s:number,[u,t,shoulder]:number[])=>stations.map(([y,w,h,c]):V=>{
+    if(road){
+      // Locate the service opening in the pressing, including the lower
+      // roll and upper wipe. The wing overlaps its hem by just 9 mm.
+      const draw=y===.286?.033:y===.306?.091:y===.415?.106:y===.428?.048:0
+      const fold=y>=.286&&y<=.428?Math.min(1,(.428-y)/.122):0
+      const kick=fold*.043*shoulder*(u/.535)
+      const bed=y>=.552&&y<=.728&&u<=.283?.015:0
+      return [s*w*(u-kick),y+c*(1-t),2.135+(h-2.135)*t-draw*shoulder-bed]
+    }
     const collapse=Math.min(1,Math.max(0,(u-.676)*3))
-    const foot=road?1.982:1.996
+    const foot=1.996
     // Both production badges sit directly on the stamped steel, with
     // the last stations returning to the glass pocket and bonnet.
-    const land=u<=.274&&(road?y>=.636&&y<=.746:y>=.706&&y<=.82)
-    const tray=!road&&u<=.274&&y>=.455&&y<=.503
-    let z=foot+(h-foot)*t
-    if(road&&u>.274){
-      const rise=Math.min(1,Math.max(0,(y-.34)/.13))*Math.min(1,(.852-y)/.112)
-      const fold=y<=.484?.009:y<=.505?.017:y<=.547?.013:y<=.636?.017:.016
-      z+=rise*((shoulder-t)*(h-foot)+fold*shoulder)
-    }
+    const land=u<=.274&&y>=.706&&y<=.82
+    const tray=u<=.274&&y>=.455&&y<=.503
+    const z=foot+(h-foot)*t
     return [s*w*u,y+c*collapse,f*(land?2.412:tray?2.387:z)]
   })
   const arc=(s:number,p:number[])=>{
@@ -78,9 +88,16 @@ function die(b:Car,f:number){
   const ribs=[...plan.slice(1).reverse().map(a=>arc(-1,a)),...plan.map(a=>arc(1,a))]
   const tool=(m:Coating,i:number,j:number)=>press(b,m,ribs,f,i,j)
   if(!mid){
+    if(road){
+      tool(coal,0,2)
+      tool(seal,2,4)
+      tool(cast,4,6)
+      tool(b.ink,6,ribs[0].length-1)
+      return
+    }
     tool(coal,0,2)
-    tool(road?seal:cast,2,4)
-    tool(road?cast:coal,4,5)
+    tool(cast,2,4)
+    tool(coal,4,5)
     tool(b.ink,5,ribs[0].length-1)
     return
   }
@@ -165,53 +182,104 @@ function casework(b:Car,s:number) {
 }
 
 function charging(b:Car){
-  const {t,fine,mid}=b
+  // A flush upper hinge, V seal and return enclosing one load-bearing
+  // charge door. Keep the badge directly on the central datum, even
+  // in the skyline drawing. The die underneath drops into its pocket.
+  const {t,mid,fine}=b
+  const face=end(1),lip=[
+    [0,.735],[.173,.735],[.203,.731],[.218,.723],[.227,.711],[.23,.692],
+    [.23,.605],[.226,.585],[.218,.575],[.176,.538],[.158,.529],[.138,.527],[0,.527],
+  ].filter((_,i)=>fine||!(mid?[1,4,7,10]:[1,3,4,6,7,9,11]).includes(i))
+  const contour=[...lip,...lip.slice(1,-1).reverse().map(([x,y])=>[-x,y])]
+  const perimeter=contour.map(([x,y])=>{
+    const p=(k:number,z:number):V=>[x*(1-4.3*k),.631+(y-.631)*(1-9.6*k),z]
+    return [p(0,2.389),p(0,2.408),p(.002,2.41),p(.005,2.404),
+      p(.009,2.404),p(.011,2.411),p(.013,2.412)]
+  })
+  const closed=[...perimeter,perimeter[0]]
+  if(mid){
+    press(b,b.ink,closed,-1,0,2)
+    press(b,seal,closed,-1,2,4)
+    press(b,b.ink,closed,-1,4,6)
+  }else press(b,seal,closed.map(r=>[r[0],r[2],r[6]]),-1)
+  t.face(perimeter.map(a=>a[6]),b.ink,face[0])
   if(!mid)return
-  // The die itself is the door. Follow the swept hinge and push-open
-  // return across its flat and down the break onto the nose pressing.
-  const slit=(x:number,y:number,h=0):V=>[x,y,2.4135-.013*Math.max(0,(.636-y)/.089)+h]
-  const half=[[0,.743],[.177,.743],[.209,.738],[.222,.727],
-    [.222,.663],[.212,.636],[.163,.585],[.146,.58],[0,.58]]
-  const face=end(1)
+  // Thumb recess below the push catch. The two ultrasonic sensors
+  // have their own compliant collars, away from the working door.
+  edge(b,[0,.562,2.416],face,seal,.132,.021,.015,.009)
+  edge(b,[0,.557,2.42],face,flint,.103,.008,.011,.003)
   for(const s of sides){
-    const line=half.map(([x,y])=>[slit(s*x,y),
-      slit(s*x*.972,.665+(y-.665)*.943,-.0004)])
-    press(b,seal,line,-s)
-    // Small forward parking sensor, wet aperture inside a rubber grommet.
-    edge(b,[s*.27,.66,2.412],face,cast,.035,.037,.033,.014)
-    t.pipe(steel,[s*.27,.66,2.402],[s*.27,.66,2.413],.011,fine?14:8)
-    if(fine)t.pipe(fog,[s*.27,.66,2.41],[s*.27,.66,2.415],.008,12)
+    const probe:V=[s*.273,.607,2.408]
+    t.turn(iron,probe,[[-.021,.016],[0,.016],[.003,.014],[.003,.01]],fine?18:10,face)
+    t.turn(fog,probe,[[-.006,.011],[.002,.011],[.004,.008],[.004,0]],fine?16:8,face)
   }
-  edge(b,[0,.586,2.408],face,seal,.168,.015,.021,.005)
-  if(fine)edge(b,[0,.589,2.411],face,flint,.127,.007,.008,.002)
 }
 
 function shutter(b:Car){
   const {t,mid,fine}=b
   const ice=b.theme==='ice',dust=b.theme==='badlands'
-  const levels=mid?ice?2:dust?5:3:2
-  for(let j=0;j<levels;j++){
-    const y=.308+.099*(j+.48)/levels
-    const w=.457+(y-.308)*.647
-    const d=ice?.038:.053/levels
-    t.beam(ice?cast:iron,[-w,y,2.345],[w,y,2.345],d,.054)
-    if(mid)t.beam(j===0?silver:flint,[-w+.011,y+.007,2.372],[w-.011,y+.007,2.372],.006,.009)
+  const count=mid?ice?2:dust?4:3:2
+  // Real rolled airfoils in the recess. The outer ends rake forward
+  // into the side pockets. In the cold specification broader shutters
+  // close against one another when the traction pack is below duty.
+  for(let i=0;i<count;i++){
+    const k=(i+.5)/count,y=.306+.108*k,z=2.354+.019*k
+    const h=(ice?.043:.058)/count,w=.486+.048*k
+    const fins=(mid?[-1,-.88,-.436,0,.436,.88,1]:[-1,-.82,0,.82,1]).map(u=>{
+      const run=Math.abs(u)
+      const p=(a:number,d:number):V=>[w*u,y+a,z+d+.019*run*run]
+      return [p(-h*.35,-.103),p(-h*.53,-.017),p(-h*.33,-.002),
+        p(-h*.078,0),p(.263*h,-.001),p(.433*h,-.009),p(.72*h,-.104)]
+    })
+    if(!mid){
+      press(b,cast,fins.map(r=>[r[0],r[2],r[4],r[6]]),1)
+      continue
+    }
+    press(b,seal,fins,1,0,2)
+    press(b,flint,fins,1,2,3)
+    press(b,ice?iron:steel,fins,1,3,4)
+    press(b,cast,fins,1,4,6)
+  }
+
+  // Sweep a shallow chin below the inlet. Only its leading edge is
+  // exposed metal. Tuck both ends under the painted brake-air cheek.
+  const lip=[[0,.27,2.416],[.355,.27,2.416],[.414,.271,2.415],
+    [.454,.276,2.413],[.492,.288,2.409],[.531,.31,2.404],
+    [.569,.344,2.398],[.598,.367,2.394],[.628,.378,2.392],
+    [.683,.381,2.388],[.734,.378,2.376],[.775,.365,2.349],
+    [.803,.339,2.282]].filter((_,i)=>mid||![1,3,5,7,10,11].includes(i))
+  const jaw=[...lip.slice(1).reverse().map(([x,y,z])=>[-x,y,z]),...lip].map(([x,y,z])=>{
+    const p=(h:number,d:number):V=>[x,y+h,z+d]
+    return [p(-.017,-.104),p(-.009,-.009),p(-.003,0),
+      p(.003,0),p(.008,-.003),p(.011,-.013),p(.019,-.102)]
+  })
+  if(!mid){
+    press(b,flint,jaw.map(r=>[r[0],r[2],r[4],r[6]]),1)
+    return
+  }
+  press(b,coal,jaw,1,0,2);press(b,flint,jaw,1,2,3)
+  press(b,silver,jaw,1,3,4);press(b,cast,jaw,1,4,6)
+  if(fine){
+    // Set the condenser supports behind the operating louvres.
+    for(const x of [-.386,-.226,-.081,.081,.226,.386])
+      t.beam(iron,[x,.303,2.321],[x,.42,2.33],.009,.021)
   }
   for(const s of sides){
-    const p=(x:number,y:number,z:number):V=>[s*x,y,z]
-    const uprights=[[.292,.301,2.367],[.333,.362,2.366],[.397,.389,2.365],[.43,.421,2.358]]
-      .map(([y,x,z])=>[p(x,y,z-.105),p(x+.082,y,z-.005),p(x+.114,y,z),
-        p(.684,y,z-.016),p(.751,y,z-.074),p(.814,y,z-.156)])
-    press(b,cast,uprights,-s)
-    if(!mid)continue
-    t.beam(flint,p(.616,.349,2.345),p(.717,.365,2.289),.024,.042,.004)
-    if(fine){
-      for(let i=0;i<8;i++){
-        const x=.017+i*.049
-        t.beam(iron,p(x,.311,2.332),p(x,.416,2.353),.008,.011)
-      }
-      t.pipe(steel,p(.659,.463,2.394),p(.659,.463,2.409),.009,8)
-    }
+    // Flared cheek moulding carries a replaceable scuff pad. Return
+    // it under the side wall rather than ending in a floating plate.
+    const rows=[[.519,.329,2.352],[.552,.355,2.381],[.601,.391,2.399],
+      [.657,.396,2.393],[.713,.394,2.384],[.763,.381,2.372],
+      [.805,.36,2.341],[.835,.341,2.29],[.849,.333,2.2]].map(([x,y,z])=>{
+      const p=(h:number,d:number):V=>[x*s,h,z+d]
+      return [p(y,-.072),p(y+.003,-.007),p(y+.004,0),p(.408,.008),
+        p(.423,.012),p(.431,.009),p(.436,-.046)]
+    })
+    press(b,coal,rows,s,0,2)
+    press(b,b.ink,rows,s,2,5)
+    press(b,iron,rows,s,5,6)
+    if(!fine)continue
+    t.turn(steel,[.62*s,.505,2.407],[[-.032,.016],[-.004,.016],[0,.013],[0,.01]],14,end(1))
+    t.pipe(seal,[.62*s,.505,2.39],[.62*s,.505,2.406],.011,12)
   }
 }
 
