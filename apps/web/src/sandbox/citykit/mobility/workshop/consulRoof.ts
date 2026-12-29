@@ -14,12 +14,12 @@ const sun=paint(0x8c867b,.378),ceramic=paint(0x575d60,.312)
 // short tight return, then flattens above the seats. The lower edge
 // must meet the *straight* lintel, even where the stamping curves.
 const stations=[
-  [-1.537,1.475],[-1.514,1.502],[-1.478,1.526],
-  [-1.419,1.552],[-1.298,1.586],[-1.179,1.603],
-  [-1.132,1.607],[-1.108,1.61],[-.944,1.623],
-  [-.573,1.632],[-.309,consulHeight],[.116,1.633],
-  [.303,1.621],[.331,1.618],[.517,1.588],[.604,1.563],
-  [.674,1.526],[.719,1.497],[.734,1.472],
+  [-1.498,1.522],[-1.49,1.544],[-1.478,1.566],
+  [-1.419,1.592],[-1.298,1.612],[-1.201,1.618],
+  [-1.132,1.62],[-1.108,1.621],[-1.018,1.625],
+  [-.573,1.633],[-.309,consulHeight],[.144,1.633],
+  [.303,1.627],[.331,1.625],[.517,1.609],[.604,1.592],
+  [.674,1.563],[.687,1.538],[.695,1.517],
 ]
 const first=6,last=13
 
@@ -50,7 +50,9 @@ export function consulRoof(b:Car,s:number){
     const {x,y}=cant(z)
     const inner=(i>first&&i<last)
     const p=(w:number,a:number):V=>[s*w,a,z]
-    const rail=(d:number,v:number)=>p(x-d,y+(h-y)*v)
+    // The pelmet folds below the crown. Its visible edge stays parallel
+    // to the sill even at the two windscreen corners.
+    const rail=(d:number,v:number)=>p(x-d,y+Math.min(.097,h-y)*v)
     const sink=inner?(dry?.026:.011):0
     return [
       rail(.004,-.07),rail(-.011,.084),rail(-.007,.237),rail(.014,.327),
