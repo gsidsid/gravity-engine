@@ -204,11 +204,14 @@ fn expose(ray: Ray, uv: vec2f) -> Ray {
   let path = length(uniforms.went);
   // A jump still cuts immediately. Only consecutive, similar translations
   // can extend exposure through a bank near the moving eye.
-  let shutter = 1. - smoothstep(.25, .33, path) * (1. - uniforms.continuity);
+  let beyond = smoothstep(.25, .33, path);
+  let travel = beyond * uniforms.continuity;
+  let shutter = 1. - beyond + travel;
   if (!local || uniforms.known < 1. || path <= .006 || shutter <= 0. || ray.info.g > .001) {
     return r;
   }
-  let previous = uniforms.before * vec4f(direction(uv), 0.);
+  let d = direction(uv);
+  let previous = uniforms.before * vec4f(d, 0.);
   if (previous.w <= 0.) { return r; }
   let swing = length(.5 * previous.xy / previous.w + .5 - uv);
   if (swing >= .025) { return r; }
@@ -218,7 +221,11 @@ fn expose(ray: Ray, uv: vec2f) -> Ray {
   let was = max(.001, 1. - old.a - there.g);
   let change = min(abs(body - there.a), abs(body - was));
   let front = select(there.b / was, ray.info.b / max(.001, body), body > there.a);
-  let exposure = .5 * smoothstep(.03, .16, change) * (1. - smoothstep(.015, .06, front))
+  // A smooth dolly can cross the entire near field within one exposure.
+  // Extend the 60 m aperture along each ray by at most one step. Sideways
+  // motion gains no depth, and separate banks beyond 500 m stay sharp.
+  let reach = mix(.06, clamp(abs(dot(d, uniforms.went)), .06, .5), travel);
+  let exposure = .5 * smoothstep(.03, .16, change) * (1. - smoothstep(.25 * reach, reach, front))
     * smoothstep(.006, .017, path) * shutter
     * (1. - smoothstep(.008, .025, swing));
   let scale = there.a / was;
