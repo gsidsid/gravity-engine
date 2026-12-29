@@ -26,7 +26,7 @@ function floor(b:Car,q:number){
   const arc=fine?7:mid?4:3
   for(let j=1;j<=arc;j++){
     const k=j/arc,a=k*Math.PI*.5
-    sections.push([.665+.209*Math.sin(a),1.986+.209*Math.cos(a),a,0,.002+.028*k*k])
+    sections.push([.665+.209*Math.sin(a),1.986+.209*Math.cos(a),a,0,.002+.006*k*k])
   }
   const rings=sections.filter((_,i)=>i>9||!(fine?[1,4]:mid?[1,4,6]:[1,3,4,6,7]).includes(i))
   const rows=rings.map(([x,d,a,r,dh])=>{
@@ -91,7 +91,7 @@ function outlet(b:Car,q:number){
   const {mid,fine,t}=b
   const n=fine?9:mid?6:4
   const at=(u:number,v:number,k:number):V=>{
-    const f=u*u,h=.311+.006*u+.051*f*f,r=.188+.028*u-.063*f*f
+    const f=u*u,h=.317+.012*f*f,r=.186-.009*f*f
     return [q*(.246+.495*u+.049*v-.016*f*f),h+r*v,-2.158+.004*f+.021*f*f-k]
   }
   const span=Array.from({length:n+1},(_,j)=>j/n)

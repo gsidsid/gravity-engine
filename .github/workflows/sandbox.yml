@@ -1,4 +1,4 @@
-name: Capital kerbwalkway study
+name: Capital kerbsidepress study
 on:
   workflow_dispatch:
 permissions:
@@ -38,57 +38,45 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52196012508
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: avenueInspect
+      - name: coupe
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          ACROSS=1 AIM=1 PLATES=1 THEMES=$name node tools/capital/dispatch/avenueInspect.mjs seatplan/live.json 2>&1 | tee avenueInspect.txt
-      - name: soffits
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
+      - name: coachbodies
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/soffitSurvey.mjs 2>&1 | tee soffits.txt
-      - name: skylineLook
+          SHEET=1 THEMES=$name node tools/capital/dispatch/coachbodies.mjs 11 2>&1 | tee coachbodies.txt
+      - name: shutFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/skylineLook.mjs 2>&1 | tee skylineLook.txt
-      - name: skylinePrint
+          SHEET=1 THEMES=$name node tools/capital/dispatch/shutFit.mjs 2>&1 | tee shutFit.txt
+      - name: arcPress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/skylinePrint.mjs 2>&1 | tee skylinePrint.txt
-      - name: skylineRise
+          SHEET=1 THEMES=$name node tools/capital/dispatch/arcPress.mjs 2>&1 | tee arcPress.txt
+      - name: arcEdges
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/skylineRise.mjs 2>&1 | tee skylineRise.txt
-      - name: quarry
-        if: success() || failure()
-        shell: bash
-        run: |
-          node tools/capital/dispatch/quarry.mjs seatplan/live.json 2>&1|tee overhang.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/arcEdges.mjs 2>&1 | tee arcEdges.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbwalkway-${{ matrix.mission }}
+          name: kerbsidepress-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
