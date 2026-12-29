@@ -1,4 +1,5 @@
 import type { Works } from '../../../port/kit'
+import { micaInk } from './micaPlan.ts'
 import { consulInk, consulLine } from './consulPlan.ts'
 
 // The first pigment is the launch car. The other four are catalogue
@@ -9,6 +10,7 @@ export const pigments: Readonly<Record<number, readonly number[]>> = {
   11: [0x376963, 0x708785, 0x8e654b, 0x526f8b, 0x93936c], // SEN
   12: [0x485050, 0x546047, 0x724c39, 0x364955, 0x948777], // HARROW
   13: [consulInk, 0x522a34, 0x89847a, 0x213c42, 0x303c52], // ROTHE Consul
+  14: [micaInk, 0x485e67, 0x7d5345, 0x51635a, 0x414850], // SEN Mica
 }
 
 // Secondary coach line is satin nickel for private hire and tinted
@@ -19,7 +21,7 @@ const transfer=[consulLine,0xb09073,0x48423e,0xdeb570,0xc1ced7]
 // bits so the 16-wide parking register does not repeat a single colour.
 // The display car's zero bypasses the vertex multiply altogether.
 export function roadDye(id:number, number:number, showroom=false){
-  if(id<10||id>13||showroom)return 0
+  if(id<10||id>14||showroom)return 0
   let h=Math.imul(number ^ (id*0x52e33),0x85ebca6b)
   h=Math.imul(h^(h>>>16),0xc2b2ae35)
   const run=((h^(h>>>13))>>>0)%7
@@ -53,7 +55,7 @@ export function registerDye(g:Works,id:number){
       // The passenger chassis also serves the taxi and estate. Mark
       // ceramic heater caps separately so their ivory enamel never
       // inherits either of those fleet codes through cityCoat.
-      if(face[j+2]===64&&id!==13)face[j]=100+id
+      if(face[j+2]===64&&id<=12)face[j]=100+id
       else if(id===13&&face[j+2]===69&&tint[j]===(consulLine>>>16)/255&&
         tint[j+1]===(consulLine>>>8&255)/255&&tint[j+2]===(consulLine&255)/255)face[j]=213
       else if(face[j+2]===69&&tint[j]===r&&tint[j+1]===green&&tint[j+2]===b)

@@ -1,9 +1,10 @@
 // Draw slots live in the municipal traffic bank alone. The dispatcher,
 // grade, wheel, contact and optical tables all use the carriage gauge.
 // In particular, the depot vehicles own optical channels 6 and 7.
-export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7', 'consul'] as const
+export const coachworks = ['parcel', 'linecrew', 'staff', 'pickup', 'vesper', 'nami', 'd7', 'consul', 'mica'] as const
 
 export function chassis(slot:number){
+  if(slot===14)return 1
   if(slot===13)return 3
   if(slot===10)return 0
   if(slot===11 || slot===12)return 4
@@ -18,6 +19,9 @@ export function coachSlot(id:number,number:number,through=false){
   const unit=Math.imul(number+47*id,0x9e3779b1)>>>27
   // All scheduled municipal shuttles retain their stop-equipped bodies.
   // Only unrestricted 3.76 m wheelbase highway trips may be a Consul.
+  // Only ordinary Ito jobs can take the smaller electric courier.
+  // Sweepers (20..31), reserved postal IDs and stops retain their bodies.
+  if(id===1&&unit>=14&&unit<20)return 14
   if(through&&id===3&&unit>=26)return 13
   // The low platform accepts the two-door. The taller wheelhouses,
   // seat heights and optical chart are shared by the glassback and 4x4.
