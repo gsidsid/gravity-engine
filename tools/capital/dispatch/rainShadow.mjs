@@ -5,7 +5,7 @@ import {readFileSync,writeFileSync} from 'node:fs'
 
 const {cityWeatherShader,RainShadow}=await library('glazing/rainShadow.ts')
 const {soakShader}=await library('../light/rain.ts')
-const {shadeShader,traceShader}=await library('../light/passes.ts')
+const {shadeShader,traceShader,smoothShader}=await library('../light/passes.ts')
 const stage=await library('../light/flakes.ts')
 const type={spaceport:'alpine',snowport:'ice',dustport:'badlands'}[process.env.MISSION]
 const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']})
@@ -64,7 +64,7 @@ try{
     }
    }
    return {samples:inputs.length*2,err:gl.getError()}
-  },{i,inputs:probes,rows:Array.from(b.rows),code:cityWeatherShader,shaders:i?{}:{soakShader,traceShader,shadeShader}})
+  },{i,inputs:probes,rows:Array.from(b.rows),code:cityWeatherShader,shaders:i?{}:{soakShader,traceShader,shadeShader,smoothShader}})
   assert.equal(result.err,0);out.push(result)
  }
  console.log(type, out, 'shelter and lighting GLSL checks passed')

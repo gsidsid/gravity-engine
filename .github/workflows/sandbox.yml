@@ -1,4 +1,4 @@
-name: Capital kerbturnlight study
+name: Capital kerbcontactpatch study
 on:
   workflow_dispatch:
 permissions:
@@ -55,54 +55,40 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Sole
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then SHEET=1 node --experimental-strip-types tools/capital/dispatch/sole.mjs 2>&1 |tee contact.txt; fi
       - name: Paint
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee lacquer.txt
-      - name: Pane
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee glass.txt
       - name: Body
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/coupe.mjs 2>&1 | tee coupe.txt
-      - name: Clearcoat
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/finishlinePaint.mjs 2>&1 | tee spectrum.txt
-      - name: Check taillineFit
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineFit.mjs 2>&1 | tee taillineFit.txt
-      - name: Check taillineSwitch
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/taillineSwitch.mjs 2>&1 | tee taillineSwitch.txt
       - name: New
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/grandtourFit.mjs 2>&1 | tee edges.txt
-      - name: Look
+      - name: Rim
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/grandtourStudio.mjs 2>&1 | tee edges.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/rimBench.mjs 2>&1 | tee rim.txt
+      - name: Sight
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ]; then SHEET=1 node --experimental-strip-types tools/capital/dispatch/soleSight.mjs 2>&1 |tee sight.txt; fi
       - name: Sky
         if: success() || failure()
         shell: bash
@@ -111,9 +97,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbturnlight-${{ matrix.mission }}
+          name: kerbcontactpatch-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
+            *.png
