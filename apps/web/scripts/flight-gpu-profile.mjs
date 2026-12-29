@@ -7,12 +7,20 @@ export function installGpuProfile(history = false, tileCounts = false) {
   // the in-game profiler does not exist yet. Queue callbacks include CPU
   // dispatch latency and can resolve on device loss. Never call them GPU time.
   const log = history && (window.__commandTrace = { mode: String(history), submitted: 0, recent: [], pipelines: [] })
+  // Labels are shared by many layouts. Track objects, including bundles that
+  // were recorded before their first submission. A bind alone is not a draw.
+  const programs = history && new WeakMap(), bound = history && new WeakMap(), used = history && new WeakMap()
+  function use(pass, event) {
+    if (!event || event.first) return
+    if (!used.has(pass)) used.set(pass, new Set())
+    used.get(pass).add(event)
+  }
   // Diagnostics alone may override a draw. Keep the requested work in the
   // trace and mark every override. Never qualify these runs as benchmarks.
   const omit = typeof history === 'string' && history.startsWith('omit:') && history.slice(5)
   function recordDraw(pass, args) {
     const l = window.__light, m = l?.scene?._cachedMaterial, effect = l?.engine?._currentEffect
-    const material = m?.name ?? ''
+    const material = m?.getEffect?.() === effect ? m?.name ?? '' : ''
     const shader = typeof effect?.name === 'string' ? effect.name : effect?.name?.fragment ?? ''
     const count = args[0], instances = args[1] ?? 1
     const key = material + ' / ' + String(shader).slice(0, 64)
@@ -29,6 +37,16 @@ export function installGpuProfile(history = false, tileCounts = false) {
     const skip = history === 'no-surfaces' && surface || history === 'no-mips' && pass.level > 0 ||
       omit && surface && key.includes(omit)
     if (skip) row.omitted = true
+    const event = bound.get(pass)
+    if (event && !skip && count && instances) {
+      const ids = row.pipelines ??= []
+      if (!ids.includes(event.id)) ids.push(event.id)
+      // Babylon can still report the previous material during a clear or
+      // fullscreen stage. Verify the bound fragment module before naming it.
+      if (!event.material && material && event.fragment &&
+          programs.get(effect?.getPipelineContext?.()?.stages?.fragmentStage?.module) === event.fragment)
+        event.material = material
+    }
     return skip
   }
   let current, device
@@ -45,8 +63,17 @@ export function installGpuProfile(history = false, tileCounts = false) {
     }
     if (log.recent.length === 24) log.recent.shift()
     log.recent.push(item)
+    const first = []
+    for (const buffer of item.buffers ?? []) for (const pass of buffer.passes ?? [])
+      for (const event of used.get(pass) ?? []) if (!event.first) {
+        event.first = { id: item.id, at: item.at, pass: pass.label }
+        first.push(event.first)
+      }
     void queue.onSubmittedWorkDone().then(
-      () => { item.callback = performance.now() },
+      () => {
+        item.callback = performance.now()
+        for (const draw of first) draw.callback = item.callback
+      },
       e => { item.error = String(e) },
     )
   }
@@ -119,17 +146,45 @@ export function installGpuProfile(history = false, tileCounts = false) {
     })
   }
   if (history) {
+    log.timing = 'Page milliseconds. Pipeline ms and settled are wall durations from creation. Bind, first submit and queue callback are host timestamps. All include scheduling and diagnostic overhead, not GPU durations.'
+    log.pauses = []
+    function pause(kind, at, ms) {
+      if (log.pauses.length === 32) log.pauses.shift()
+      log.pauses.push({ kind, at, ms, visibility: document.visibilityState })
+    }
+    if (globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')) {
+      new PerformanceObserver(list => {
+        for (const task of list.getEntries()) pause('longtask', task.startTime, task.duration)
+      }).observe({ type: 'longtask' })
+    }
+    let last = performance.now(), moduleId = 0, pipelineId = 0
+    window.setInterval?.(() => {
+      const now = performance.now()
+      if (now - last > 150) pause('timer gap', last, now - last)
+      last = now
+    }, 50)
+    if (GPUDevice.prototype.createShaderModule) wrap(GPUDevice, 'createShaderModule', create => function (desc) {
+      const module = create.call(this, desc)
+      programs.set(module, { id: ++moduleId, chars: desc.code.length })
+      return module
+    })
     for (const kind of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync']) {
       if (!GPUDevice.prototype[kind]) continue
       wrap(GPUDevice, kind, create => function (desc) {
         const at = performance.now()
         const pipeline = create.call(this, desc)
-        const event = { kind, at, label: desc.label, ms: performance.now() - at, submission: log.submitted,
+        const event = { id: ++pipelineId, kind, at, label: desc.label, ms: performance.now() - at, submission: log.submitted,
+          vertex: programs.get(desc.vertex?.module), fragment: programs.get(desc.fragment?.module),
+          compute: programs.get(desc.compute?.module),
           state: document.querySelector('canvas')?.dataset.launch,
           module: (desc.fragment ?? desc.compute)?.module?.label }
         if (log.pipelines.length === 1024) log.pipelines.shift()
         log.pipelines.push(event)
-        pipeline.then?.(() => { event.settled = performance.now() - at }, () => { event.failed = true })
+        if (pipeline.then) pipeline.then(p => {
+          event.settled = performance.now() - at
+          programs.set(p, event)
+        }, () => { event.failed = true })
+        else programs.set(pipeline, event)
         return pipeline
       })
     }
@@ -155,7 +210,15 @@ export function installGpuProfile(history = false, tileCounts = false) {
           if (name === 'setPipeline') {
             pass.pipeline ||= args[0].label
             if (history && args[0].label && args[0].label !== pass.pipeline) pass.lastPipeline = args[0].label
+            if (history) {
+              const event = programs.get(args[0])
+              bound.set(pass, event)
+              if (event) event.bind ??= performance.now()
+            }
           } else {
+            if (history && !skip && (name.endsWith('Indirect') ||
+                args[0] && (args[1] ?? 1) && (name !== 'dispatchWorkgroups' || (args[2] ?? 1))))
+              use(pass, bound.get(pass))
             pass[name] = (pass[name] ?? 0) + 1
             if (name === 'dispatchWorkgroups') {
               pass.workgroups = (pass.workgroups ?? 0) + args[0] * (args[1] ?? 1) * (args[2] ?? 1)
@@ -190,12 +253,14 @@ export function installGpuProfile(history = false, tileCounts = false) {
     execute.call(this, bundles)
     const pass = refs.get(this)
     if (!pass) return
+    if (history) bound.delete(pass) // executeBundles resets the pass pipeline
     if (!Array.isArray(bundles)) { pass.unknownBundles = true; return }
     pass.bundles = (pass.bundles ?? 0) + bundles.length
     for (const bundle of bundles) {
       const counts = refs.get(bundle)
       if (!counts) { pass.unknownBundles = true; continue }
       pass.pipeline ||= counts.pipeline
+      if (history) for (const event of used.get(counts) ?? []) use(pass, event)
       for (const name of [...metrics, 'elements']) if (counts[name]) pass[name] = (pass[name] ?? 0) + counts[name]
     }
   })

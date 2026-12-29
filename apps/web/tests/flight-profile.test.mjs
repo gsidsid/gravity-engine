@@ -239,3 +239,101 @@ test('loss trace includes pre-camera work, bounded history and submission callba
   await Promise.resolve()
   assert.ok(last.callback >= last.at)
 })
+
+test('launch traces distinguish pipeline identities, prior binds, cached bundles and main thread delays', async () => {
+  let pulse, tasks, time = 0
+  class PerformanceObserver {
+    static supportedEntryTypes = ['longtask']
+    constructor(fn) { tasks = fn }
+    observe({ type }) { assert.equal(type, 'longtask') }
+  }
+  class GPURenderPassEncoder { setPipeline() {} drawIndexed() {} executeBundles() {} setScissorRect() {} }
+  class GPURenderBundleEncoder { setPipeline() {} drawIndexed() {} finish() { return {} } }
+  class GPUComputePassEncoder { setPipeline() {} dispatchWorkgroupsIndirect() {} }
+  class GPUCommandEncoder {
+    beginRenderPass() { return new GPURenderPassEncoder() }
+    beginComputePass() { return new GPUComputePassEncoder() }
+    finish() { return {} }
+  }
+  class GPUTexture { label = '_surfaces-Texture0_'; createView() { return {} } }
+  class GPUQueue { submit() {} onSubmittedWorkDone() { return Promise.resolve() } }
+  class GPUDevice {
+    createCommandEncoder() { return new GPUCommandEncoder() }
+    createShaderModule() { return { label: 'fragment' } }
+    createRenderPipeline({ label }) { return { label } }
+    async createRenderPipelineAsync({ label }) { time += 4; return { label } }
+    createComputePipeline() { return {} }
+  }
+  const scene = {}, engine = {}
+  const window = { __light: { scene, engine }, setInterval(fn) { pulse = fn } }
+  runInNewContext('(' + installGpuProfile.toString() + ')("omit:skip")', {
+    GPUDevice, GPUQueue, GPUCommandEncoder, GPURenderPassEncoder, GPURenderBundleEncoder, GPUComputePassEncoder,
+    GPUTexture, navigator: { gpu: {} }, window, PerformanceObserver, performance: { now: () => time },
+    document: { querySelector: () => null, visibilityState: 'visible' },
+  })
+  const gpu = new GPUDevice(), queue = new GPUQueue(), view = new GPUTexture().createView()
+  const a = gpu.createShaderModule({ code: 'abcd' }), b = gpu.createShaderModule({ code: 'ef' })
+  const desc = module => ({ label: 'same', fragment: { module } })
+  const stale = gpu.createRenderPipeline(desc(a)), active = await gpu.createRenderPipelineAsync(desc(b))
+  const indirect = gpu.createComputePipeline({ compute: { module: a } })
+  const log = window.__commandTrace, [previous, actual, compute] = log.pipelines
+  assert.notEqual(previous.fragment.id, actual.fragment.id)
+  assert.equal(actual.fragment.chars, 2)
+  assert.equal(actual.settled, 4)
+  const commands = gpu.createCommandEncoder(), pass = commands.beginRenderPass({ colorAttachments: [{ view }] })
+  engine._currentEffect = { getPipelineContext: () => ({ stages: { fragmentStage: { module: b } } }) }
+  scene._cachedMaterial = { name: 'skip', getEffect: () => engine._currentEffect }
+  pass.setPipeline(stale)
+  pass.drawIndexed(12) // intentionally omitted
+  pass.setPipeline(active)
+  pass.drawIndexed(0) // no vertices
+  const bundle = new GPURenderBundleEncoder()
+  scene._cachedMaterial = { name: 'coast', getEffect: () => engine._currentEffect }
+  bundle.setPipeline(active)
+  bundle.drawIndexed(18)
+  queue.submit([commands.finish()])
+  assert.equal(actual.first, undefined, 'merely recording a bundle does not execute it')
+  const submitted = gpu.createCommandEncoder()
+  submitted.beginRenderPass({ label: 'sea' }).executeBundles([bundle.finish()])
+  const lighting = submitted.beginComputePass()
+  lighting.setPipeline(indirect)
+  lighting.dispatchWorkgroupsIndirect({}, 0)
+  time = 10
+  queue.submit([submitted.finish()])
+  time = 250
+  pulse()
+  tasks({ getEntries: () => [{ startTime: 11, duration: 220 }] })
+  await Promise.resolve()
+  assert.equal(previous.first, undefined)
+  assert.equal(previous.bind, 4)
+  assert.equal(actual.material, 'coast')
+  assert.equal(actual.first.id, 2)
+  assert.equal(actual.first.pass, 'sea')
+  assert.equal(actual.first.callback, 250)
+  assert.equal(compute.first.id, 2)
+  assert.deepEqual(Array.from(log.pauses, p => [p.kind, p.ms]), [['timer gap', 250], ['longtask', 220]])
+  assert.match(log.timing, /host timestamps/)
+})
+
+if (process.argv.includes('--gpu'))
+  test('async camera variants can be traced by object through their first real draw', async () => {
+    await withGPUPage(async page => {
+      const rows = await page.evaluate(async source => {
+        Function('(' + source + ')(true)')()
+        const { open } = await import('/tests/gpu-fixture-browser.mjs')
+        const { exercise } = await import('/tests/gpu-warmup-browser.mjs')
+        const fixture = window.__light = await open({ flight: true, width: 64, height: 64 })
+        await exercise(fixture)
+        await fixture.finish()
+        return window.__commandTrace.pipelines.filter(e => e.material === 'shared label')
+      }, installGpuProfile.toString())
+      assert.equal(rows.length, 3, JSON.stringify(rows))
+      assert.equal(new Set(rows.map(r => r.id)).size, 3)
+      for (const row of rows) {
+        assert.equal(row.kind, 'createRenderPipelineAsync')
+        assert(row.fragment.chars > 0 && row.vertex.chars > 0)
+        assert(row.settled >= 0 && row.bind >= row.at && row.first.at >= row.bind)
+        assert(row.first.callback >= row.first.at)
+      }
+    }, { autoOpen: false })
+  })
