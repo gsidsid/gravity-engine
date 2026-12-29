@@ -34,11 +34,44 @@ export function roadDye(id:number, number:number, showroom=false){
   return run<3?0:run-2
 }
 
+// Riva and Ordo take their pigment from cityCoat. The pickup shares the
+// latter's running gauge, colours and part of the die, but its paint is
+// different. Identify these two bodies here, while we still have the draw
+// slot. Take the exact primer from the blank door skin, before the bake.
+function roadEnamel(g:Works,id:0|4){
+  const {pos,uv,tint,finish}=g.g.content()
+  let base=-1
+  for(let i=0;i<pos.length;i+=3){
+    if(Math.abs(pos[i])<.85||pos[i+1]<.41||pos[i+1]>.748||Math.abs(pos[i+2])>.882)continue
+    const j=i/3*2
+    if(finish[j+1]!==72||uv[j+1]!==-1)continue
+    base=j*2
+    break
+  }
+  if(base<0)return
+  const r=tint[base],green=tint[base+1],b=tint[base+2]
+  const previous=g.chartStock,parts=g.uniforms.slice()
+  g.chartStock=(points,face)=>{
+    previous?.(points,face)
+    let next=0
+    for(let j=0;j<face.length;j+=4){
+      if(face[j+2]!==72||face[j]!==0||face[j+1]!==0||uv[j/2+1]!==-1)continue
+      if(tint[j]!==r||tint[j+1]!==green||tint[j+2]!==b)continue
+      while(next<parts.length&&j>=4*parts[next][1])next++
+      if(next<parts.length&&j>=4*parts[next][0])continue
+      // Spare width on undecaled, unarticulated enamel only. The plate
+      // and fleet stripes are masked in their actual die coordinates.
+      face[j]=220+id
+    }
+  }
+}
+
 // Raw stock has no chart dimensions. Stamp the exact lacquered panels
 // once per prototype during upload, before the labelled varnish reaches
 // either lighting pipeline. The shell still has the authored pigments
 // here, while the upload copy already has baked lighting on each vertex.
 export function registerDye(g:Works,id:number){
+  if(id===0||id===4)return roadEnamel(g,id)
   const batch=pigments[id]
   if(!batch)return
   const lead=batch[0]

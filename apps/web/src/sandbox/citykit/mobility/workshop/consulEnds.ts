@@ -3,6 +3,7 @@ import { type Car,sides,seal,iron,steel,alloy } from '../../../urban/fleet/sched
 import { metal } from '../../../port/metalwork'
 import { end,insert,pin } from '../heavy/form'
 import { press,roll } from '../motor/pressingDie'
+import { salesMark } from '../marques/registry'
 import { consulSeat } from './consulPlan'
 import { consulFace } from './consulFace'
 import { consulLamps } from './consulLamps'
@@ -33,15 +34,26 @@ function grille(b:Car,q:number){
     press(b,flint,rows,q,0,1)
     press(b,b.accent,rows,q,1,2)
     press(b,cast,rows,q,2,3)
+    // Carry the same six ribs all the way up to the rolled header.
+    // The outer ones climb past the lock. The three inboard ribs
+    // enter the back of its recess, then resume just above the plate.
+    const fold=(blade:V[][])=>{
+      press(b,flint,blade,-q,0,1)
+      press(b,silver,blade,-q,1,2)
+      press(b,cast,blade,-q,2,3)
+    }
     for(let i=0;i<6;i++){
-      const x=(i+.5)*.053
-      const rows=[.474,.675].map(h=>{
-        const p=(u:number,z:number):V=>[q*(x+u),h,z]
-        return [p(-.013,2.8),p(-.004,2.847),p(.005,2.847),p(.015,2.797)]
-      })
-      press(b,flint,rows,-q,0,1)
-      press(b,silver,rows,-q,1,2)
-      press(b,cast,rows,-q,2,3)
+      const k=(i+.55)/6,x=.327*k
+      const section=(y:number,z:number):V[]=>{
+        const p=(u:number,d:number):V=>[q*(x+u),y,z+d]
+        return [p(-.014,-.067),p(-.0055,0),p(.0055,0),p(.014,-.064)]
+      }
+      const base=section(.449+.033*k*k,2.83-.005*k)
+      const tip=section(.907-.005*k,2.879-.003*k)
+      if(x<.193){
+        fold([base,section(.681,2.844)])
+        fold([section(.798,2.872),tip])
+      }else fold([base,section(.638,2.847-.006*k),section(.799,2.875-.004*k),tip])
     }
     return
   }
@@ -138,7 +150,6 @@ function nose(b:Car){
   insert(b,coal,[0,.607,2.808],f,.706,.349,.057,.079,.008)
   insert(b,coal,[0,.851,2.863],f,.691,.115,.016,.123,.004)
   insert(b,seal,[0,.341,2.814],f,1.246,.116,.038,.135,.013)
-  if(!b.mid)insert(b,cast,[0,.549,2.82],f,.591,.161,.028,.046)
   for(const q of sides){
     grille(b,q)
     intake(b,q)
@@ -264,7 +275,11 @@ export function consulEnds(b:Car){
     ],true)
     const y=consulSeat(s)
     insert(b,b.ink,[0,y,s*2.843],axis,.386,.128,.021,.196,.005)
-    insert(b,orbit,[0,y,s*2.85],axis,.331,.104,.009,.028,.003)
+    // The fine crest occupies a separate draw. At road distance only
+    // the tinted glass and turned perimeter of the socket remain.
+    const lock=!b.mid&&s>0?salesMark(b.theme,'ROTHE'):undefined
+    if(lock)b.t.box(metal.turned(lock.edge),[0,y,2.8365],[.347,.115,.019])
+    insert(b,lock?metal.glass(lock.ground):orbit,[0,y,s*2.85],axis,.331,.104,.009,.028,.003)
     for(const q of sides){
       consulFace(b,s,q)
       consulLamps(b,s,q)
