@@ -1,3 +1,5 @@
+import { arcadeLinks } from '../citykit/access/frostArches'
+import { walkWidth } from '../citykit/access/frostWalks'
 import { registerWinterSeats } from '../citykit/access/frostSites'
 import type { ReturnLight } from '../citykit/tenants/returnsPlan'
 import { postAccess } from '../citykit/merchants/postAccess'
@@ -333,6 +335,10 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
   const main = !!(packed & 2)
   const program = use === 12 ? 1 : use - 4
   const { street: shoulder, cross } = setback(lots)
+  // The short ends of these two shop types have public doors. Keep
+  // their measured return aisles clear, including the cart push path.
+  const returns = kit.theme === 'ice' && use < 12 ? arcadeLinks(c, w, shoulder, lots) : []
+  doors.push(...returns)
   const seeds = () => dice(0x7fffffff)
   const focal = new Set<Piece>()
   // One shipping address per block. Public drops and a real postal
@@ -484,8 +490,12 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
     const turn = alongX ? (side === 1 ? 0 : 2) : side === 1 ? 1 : 3
     const spare = high - low
     if (spare < 0.75) return false
+    const through = court && alongX
+      ? returns.find(p => p.arcade === 'walk' && p.x * at > 0 && p.z * side > 0)
+      : undefined
     let left = at,
-      right = at
+      right = at,
+      moved = false
     function place(pool: Piece[], offset: number) {
       let x = 0,
         z = 0
@@ -497,9 +507,15 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
         const width = p.width * 0.5 + edge
         const depth = p.depth + back + front
         if (depth > spare || last.includes(p) || focal.has(p)) return false
-        const centre = offset === 0 ? at : offset > 0 ? right + width + 0.36 : left - width - 0.36
-        if (centre - width < start || centre + width > end) return false
+        let centre = offset === 0 ? at : offset > 0 ? right + width + 0.36 : left - width - 0.36
         const h = low + back + p.depth * 0.5 + Math.min((spare - depth) * 0.25, 0.47)
+        if (!offset && through && includes(through,room(p,at,side*h,turn))) {
+          // Move only the conflicting cluster. Reserve one walkway's
+          // width between its anchor fitting and the end apron for a
+          // smaller delivery cart. Keep the hard parapet margin in clear().
+          centre = through.x + Math.sign(at) * (through.u + width + walkWidth)
+        }
+        if (!moved && (offset || centre === at) && (centre - width < start || centre + width > end)) return false
         const a = alongX ? centre : side * h,
           b = alongX ? side * h : centre
         if (!clear(room(p, a, b, turn))) return false
@@ -510,6 +526,10 @@ export function furnish(w: Ward, c: Capital, kit: Drawer, stopsOnly = false) {
       if (!choice || !ground(choice, x, z, turn)) return false
       const width = choice.width * 0.5 + choice.clear[0],
         t = alongX ? x : z
+      if (!offset && t !== at) {
+        moved = true
+        left = right = t
+      }
       left = Math.min(left, t - width)
       right = Math.max(right, t + width)
       return true

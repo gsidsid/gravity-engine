@@ -12,19 +12,55 @@ const {traverse}=await library('fitout/traverse.ts')
 const {passageBeam}=await library('fitout/soffitPassage.ts')
 const {skyline,sling}=await library('fitout/skyline.ts')
 const {blade}=await library('fitout/skylineStreet.ts')
+const {shopWindow}=await library('glazing/passageCase.ts')
 const themes=(process.env.THEMES??'alpine,ice,badlands').split(',')
 const sharp=process.env.PLATES==='1'&&createRequire(new URL('station.ts',root))('sharp')
 const width=+(process.env.PITCH??949),height=Math.round(width*.5625)
 const flags=new Set(),max=[0,0,0],cost=[0,0,0]
 const fmt=p=>p.map(x=>+x.toFixed(4)).join(',')
 const ref=v=>v.method+'('+fmt(v.low.map((n,k)=>(n+v.high[k])/2))+')'
-let draws=0,lowest=99
+let draws=0,lowest=99,sightlines=0
+// Cast from a pedestrian beside the entrance to the centre and four
+// corners of the sign's active field. World vertices include the real
+// insulated canopy, its hangers, end caps and the production columns.
+function street(g,first,rig,issue){
+  const {s,x,y,z,w,d}=rig,k=x<0?-1:1
+  const eye=[x+k*(s===1&&x<8?-5.862:3.587),1.659,z-.272]
+  const rays=[]
+  for(const h of [-.263,0,.263])for(const u of [-.341,0,.341]){
+    const end=[x+.198*Math.sign(eye[0]-x),y+d*h,z+w*u]
+    rays.push(sub(end,eye))
+  }
+  sightlines+=rays.length
+  const seen=new Set(),{idx,pos}=g
+  const l=Math.min(x,eye[0]),r=Math.max(x,eye[0])
+  for(let i=0;i<idx.length;i+=3){
+    if(idx[i]>=first)break
+    const a=idx[i]*3,b=idx[i+1]*3,c=idx[i+2]*3
+    if(Math.min(pos[a],pos[b],pos[c])>r||Math.max(pos[a],pos[b],pos[c])<l||
+      Math.min(pos[a+1],pos[b+1],pos[c+1])>y+d*.5||Math.max(pos[a+1],pos[b+1],pos[c+1])<1.65||
+      Math.min(pos[a+2],pos[b+2],pos[c+2])>z+w*.5||Math.max(pos[a+2],pos[b+2],pos[c+2])<z-w*.5)continue
+    const p=at(pos,idx[i]),ab=sub(at(pos,idx[i+1]),p),ac=sub(at(pos,idx[i+2]),p)
+    const t=sub(eye,p),q=cross(t,ab)
+    for(const d of rays){
+      if(seen.has(d))continue
+      const h=cross(d,ac),det=dot(ab,h)
+      if(Math.abs(det)<1e-8)continue
+      const u=dot(t,h)/det,v=dot(d,q)/det,dist=dot(ac,q)/det
+      if(u<0||v<0||u+v>1||dist<=0||dist>=1)continue
+      issue('blocked '+fmt(d)+' at '+fmt(eye.map((x,k)=>x+d[k]*dist)))
+      seen.add(d)
+    }
+  }
+}
 const at=(p,j)=>p.slice(j*3,j*3+3)
 async function plate({g,eye,target,fov,start,end,key}){
   const ss=2,w=width*ss,h=height*ss,k=h*.5/Math.tan(fov*.5)
   const f=unit(sub(target,eye)),r=unit(cross(Y,f)),up=cross(f,r)
   const z=new Float32Array(w*h),rgb=new Float32Array(w*h*3)
   const visible=new Uint8Array(w*h)
+  const center=(h>>1)*w+(w>>1)
+  let through
   const vertices=[]
   for(let i=0;i<g.pos.length/3;i++){
     const p=sub(at(g.pos,i),eye)
@@ -34,6 +70,7 @@ async function plate({g,eye,target,fov,start,end,key}){
   for(let i=0;i<g.idx.length;i+=3){
     const j=g.idx[i],m=g.idx[i+1],n=g.idx[i+2]
     const fitted=j>=start&&j<end
+    const tip=at(g.pos,j)
     const triangle=[vertices[j],vertices[m],vertices[n]],near=.12
     if(triangle.every(q=>q[2]<near))continue
     const polygon=[]
@@ -66,6 +103,7 @@ async function plate({g,eye,target,fov,start,end,key}){
       const depth=a[2]+p[2]*i+q[2]*j,index=y*w+x
       if(z[index]>=depth)continue
       z[index]=depth
+      if(index===center)through=[fitted?'sign':'host',fmt(eye.map((p,k)=>p+f[k]/depth)),fmt(tip)]
       visible[index]=fitted?1:0
       for(let k=0;k<3;k++)rgb[3*index+k]=colour[0][k]*(1-i-j)+colour[1][k]*i+colour[2][k]*j
     }
@@ -82,7 +120,7 @@ async function plate({g,eye,target,fov,start,end,key}){
     for(let k=0;k<3;k++)pixels[i*3+k]=Math.max(0,Math.min(255,Math.round((1-ao)*rgb[3*i+k])))
   }
   const area=visible.reduce((a,b)=>a+b,0)/(ss*ss)
-  console.log(key,'unoccluded rig pixels',area)
+  console.log(key,'unoccluded rig pixels',area,'from',fmt(eye),'target',fmt(target),'hit',through)
   if(area<width*height*.001)flags.add(key+' hidden '+area)
   return sharp(pixels,{raw:{width:w,height:h,channels:3}}).resize(width,height).png().toBuffer()
 }
@@ -118,14 +156,25 @@ for(const theme of themes){
     }
     max[d]=Math.max(max[d],tri);cost[d]+=tri;draws++
     console.log(key,{tri,vertices:count})
-    if(!sharp||d!==2||![2,4,9].includes(id))continue
+    const fixture=blade(b)
+    if(fixture){
+      const {x,s}=fixture
+      const {store,wide}=shopWindow(b.edge-b.side,s)
+      const center=s*(b.edge+b.side)*.5+store
+      // Heater and shade surround extend 326 mm beyond their glazing.
+      if(Math.abs(x-center)<wide*.5+.326+.231)issue('inside display canopy')
+    }
+    const shoot=sharp&&d===2&&[2,4,9].includes(id)
+    if(!shoot&&!fixture)continue
     const full=new Works(),site=address(buildingWorks(full,theme),theme,id,d)
     passage(site)
     const finish=full.g.pos.length/3
+    if(fixture)street(full.g,finish-count,fixture,issue)
+    if(!shoot)continue
     const {x,y,z}=id===4?blade(b):{x:sling(b).cx,y:sling(b).y,z:sling(b).z-.314}
     const shots=id===4?[
       ['cinema',[-15.11,1.65,25.71],[5.35,4.17,25.44],1.018],
-      ['theatre',[x-6.04,1.659,z+1.813],[x,y-.361,z],.737]
+      ['theatre',[x-5.862,1.659,z-.272],[x,y-.244,z],.801]
     ]:id===2?[
       ['main',[1.21,1.661,-16.67],[-1.76,2.822,8.94],1.04],
       ['tram',[1.42,1.635,z-5.1],[x,y+.04,z],.804]
@@ -141,5 +190,5 @@ for(const theme of themes){
   if(sharp)await sharp({create:{width:width*2,height:height*3,channels:3,background:'#282728'}})
     .composite(frames).jpeg({quality:95}).toFile('skyline-'+theme+'.jpg')
 }
-console.log({draws,max,cost,lowest,issues:flags.size},[...flags].slice(0,80))
+console.log({draws,max,cost,lowest,sightlines,issues:flags.size},[...flags].slice(0,80))
 if(flags.size)process.exitCode=1
