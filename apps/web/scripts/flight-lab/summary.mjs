@@ -19,7 +19,7 @@ export function summarize(c){
   const result={id:c.id,frames:n,seconds:round(elapsed/1000),fps:round(n*1000/elapsed),fresh:round(fresh*1000/elapsed),
     meanMs:round(elapsed/n),p95:round(dt[Math.ceil(.95*n)-1]),max:round(dt.at(-1)),over50:dt.filter(t=>t>50).length,
     inPage:average(sample.map(x=>x.cpu)),calls:average(sample.map(x=>x.calls)),warmReady:c.warm.ready,partial:panels,
-    actual:counts,light:group('light'),retained:group('retained'),reprojection:group('mode'),reason:group('reason'),flight:group('flight'),
+    actual:counts,light:group('light'),retained:group('retained'),reprojection:group('mode'),reason:group('reason'),flight:group('flight'),direct:group('direct'),optics:group('optics'),
     range:[Math.min(...f.map(x=>x.range)),Math.max(...f.map(x=>x.range))],
     output:hist(sample.map(x=>x.output.join('x'))),inner:hist(sample.map(x=>x.render.join('x'))),camera:c.camera}
   const stats=sample.filter(x=>x.lab?.stats).map(x=>x.lab.stats)
@@ -30,7 +30,7 @@ export function analyze(root){
   const results=[]
   for(const entry of readdirSync(root).filter(n=>n.match(/-\d+-\d+-[AB]$/))){
     const at=join(root,entry),host=read(at,'host'),run=read(at,'run'),o=host.options
-    if(!o.lab||o.film||o.screen||o.work||o.profile||o.durations||host.software||!host.headed)throw Error('Timing requires foreground hardware')
+    if(!o.lab||o.pairs||o.film||o.screen||o.work||o.profile||o.durations||host.software||!host.headed)throw Error('Timing requires foreground hardware')
     const errors=[...run.issues,...run.errors]
     if(!run.done||run.files.length!==o.schedule.length)errors.push('incomplete')
     const cases=run.files.map(file=>summarize(read(at,file)))
@@ -40,6 +40,8 @@ export function analyze(root){
       if((o.lab==='light'||o.lab==='all')&&r.light.active!==r.frames)errors.push('inactive lighting '+r.id)
       if(o.lab==='reprojection'&&r.reprojection.active!==r.frames)errors.push('inactive reprojection '+r.id)
       if((o.lab==='retained'||o.lab==='all')&&!r.retainedWork)errors.push('missing retained path '+r.id)
+      if(['direct','compat'].includes(o.lab)&&r.direct[o.lab]!==r.frames)errors.push('inactive direct lighting '+r.id)
+      if(['raster','raster64','balanced'].includes(o.lab)&&r.flight.raster!==r.frames)errors.push('inactive raster lighting '+r.id)
       if(r.actual.none)errors.push('empty presentation '+r.id)
     }
     results.push({entry,lab:o.lab,device:run.device,host:{cpu:host.cpu,cores:host.cpus,ram:host.ram,browser:host.browser,os:host.release},

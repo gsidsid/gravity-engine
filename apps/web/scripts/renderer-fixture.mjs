@@ -24,33 +24,35 @@ const raw = String.raw
 const sceneHook = raw`
   // Freeze after the rich frame has been submitted, before the WebGL back
   // buffer can be invalidated. All values below are from this exact frame.
-  if (globalThis.__afterFlightFrame && lumen) {
-    const {frame, web, targets} = lumen
+  if (globalThis.__afterFlightFrame && (lumen || canvas.dataset.labDirect)) {
+    const {frame, web, targets} = lumen ?? {}
+    const direct=!lumen&&canvas.dataset.labDirect
+    const extent=canvas.dataset.renderSize?.split('x').map(Number)
     const actual = camera.getProjectionMatrix()
     globalThis.__afterFlightFrame({
-      canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
+      canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low, direct, extent,
       detailGrain:auditGrain(),
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
       share:typeof land!=='undefined'?land?.share:undefined, mapped:typeof mapped!=='undefined'?mapped:undefined,
       ${values.matrix?`
       trackRadius:track.radius,mainCamera:scene.activeCamera===camera,
-      cabinDrawn:seated?!!(frame.cabin&&cockpit?.auditCabin()):undefined,
+      cabinDrawn:seated?!!((direct||frame?.cabin)&&cockpit?.auditCabin()):undefined,
       mapInView:sample.setup.mission==='raise'||lens.range>=14100?planet.auditMap(camera):undefined,
       skyPath:planet.auditSky(camera),`:''}
       focus:[chartE,chartS], distance:lens.range, sunDir,
       describe: () => ({
         time, t, mission:sample.setup.mission, world:world?.theme, seed:world?.seed,
         place:world?.place, stand:sample.setup.stand, position:[...craft.state.position_m],
-        sun:frame.sunward.asArray(), radiance:frame.sun.asArray(), haze:[...frame.haze],
-        weather:structuredClone(frame.weather), air:{...frame.air}, shown:frame.shown,
+        sun:sunDir.asArray(), radiance:frame?.sun.asArray(), haze:frame&&[...frame.haze],
+        weather:structuredClone(frame?.weather), air:frame&&{...frame.air}, shown:frame?.shown,
         eye:eye.asArray(), view:[...camera.getViewMatrix().m], projection:[...actual.m],
         ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov,
-        output:[canvas.width,canvas.height], render:[targets?.w,targets?.h],
-        jitter:[...lumen.jitter], count:lumen.count,
-        sky:frame.sky?.isReady()??false, sunMapped:lumen.mapped,
-        shadowTiles:lumen.sunTile, hasShadowPlane:!!lumen.sunPlane, webReady:web.ready,
-        triangles:web.triangles, moving:web.moving, root:web.root,
+        output:[canvas.width,canvas.height], render:direct?extent:[targets?.w,targets?.h],
+        jitter:lumen&&[...lumen.jitter], count:lumen?.count,
+        sky:frame?.sky?.isReady()??false, sunMapped:lumen?.mapped,
+        shadowTiles:lumen?.sunTile, hasShadowPlane:!!lumen?.sunPlane, webReady:web?.ready,
+        triangles:web?.triangles, moving:web?.moving, root:web?.root,
         ground:planetScene?.auditTiles, rock:planetScene?.auditRubble,
         whole:planetScene?.whole, scene:{...canvas.dataset},
         size:scene.meshes.length, calls:engine._drawCalls?.current,
@@ -234,7 +236,7 @@ const fixture = {
         break
       case 'light/pipeline.ts':
         if(values.matrix){
-          const trace="effect._bindTexture('guidePast', t.past[1 - now].textures![2])"
+          const trace=code.includes('this.charts()')?'this.charts()':"effect._bindTexture('guidePast', t.past[1 - now].textures![2])"
           code=replace(code,trace,trace+'\n    ;(this as any).auditSun={enabled,static:this.web.hasStatic,site:!!frame.site,plane:!!this.sunPlane,tile:this.sunTile,mapped:this.mapped,root:this.web.root}')
         }
         if(values.intervene){

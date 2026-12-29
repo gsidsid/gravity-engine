@@ -108,13 +108,13 @@ export function matrixPage(o,a) {
     // separate 14.5 km camera scaling limit says nothing about residency.
     // Instant navigation skips the normal wait for a first map. A space
     // camera can face empty sky, but a full orbital lens aims at the body.
-    const shell=canvas.dataset.state==='ready'&&!!lumen.targets
+    const shell=canvas.dataset.state==='ready'&&(f.direct?f.extent?.length===2&&f.extent.every(n=>n>0)&&!!canvas.dataset.optics:!!lumen.targets)
     if(f.mainCamera!==true||f.lens.seat>0&&f.cabinDrawn!==true||needsMap(f)&&!planetReady(f))return false
     if(o.mission.space)return shell
     if(f.lens.range>=14100)return shell&&f.low===false
     if(!f.low||f.lens.range>5800&&f.share!==0&&f.mapped!==true)return false
     const tiles=land?.auditTiles
-    return !!(land?.whole&&land.auditActive&&tiles?.covered&&(tiles.lensReady&&tiles.focused||a.terrainExcused(tiles,visibility))&&lumen.web.usable&&
+    return !!(land?.whole&&land.auditActive&&tiles?.covered&&(tiles.lensReady&&tiles.focused||a.terrainExcused(tiles,visibility))&&(f.direct||lumen.web.usable)&&
       (!o.mission.port||land.auditPort&&f.portShare>=1))
   }
   // Run once outside the measured interval. A sequence of requested levels
@@ -210,11 +210,11 @@ export function matrixPage(o,a) {
         }
         // Warm-up costs and misses are results, never billed to the next
         // case or silently turned into fast incomplete frames.
-        const align=o.film&&(lumen.count%32!==31||lumen.historyAge<24)
+        const align=o.film&&!f.direct&&(lumen.count%32!==31||lumen.historyAge<24)
         if(step===-1&&((!warm.globe?.expired&&warm.stable<4)||align)&&extra++<(o.film?128:64))return
         if(++step===0){
           warm.ms=ms-warm.started;warm.ready=warm.stable>=4&&!warm.globe?.expired;warm.focus=f.focus
-          warm.phase=lumen.count%32;warm.history=lumen.historyAge
+          warm.phase=lumen?lumen.count%32:null;warm.history=lumen?.historyAge
           if(align)throw Error('Unaligned initial photo frame in '+c.id)
           window.__matrixBoundary?.().catch(fail)
         }
@@ -233,20 +233,20 @@ export function matrixPage(o,a) {
         position:Array.from(f.sample.craft.state.position_m),focus:[...f.focus],altitude:f.elev,
         chart:observer?.chart,observer:observer?.eye,active:observer?.active,
         terrain:observer?.ground?.[0],floor:observer?.below?.[0],survey:observer?.survey,
-        output:[canvas.width,canvas.height],render:[lumen.targets?.w,lumen.targets?.h],
-        phase:lumen.count%32,count:lumen.count,exposure:lumen.exposure,history:lumen.historyAge,reset:lumen.reset,jitter:[...lumen.jitter],
+        output:[canvas.width,canvas.height],render:f.direct?f.extent:[lumen.targets?.w,lumen.targets?.h],
+        phase:lumen?lumen.count%32:null,count:lumen?.count,exposure:lumen?.exposure,history:lumen?.historyAge,reset:lumen?.reset,jitter:lumen&&[...lumen.jitter],
         scene:canvas.dataset.surface,whole:land?.whole,low:f.low,port:land?.auditPort,share:f.portShare,
         tiles:tiles&&{covered:tiles.covered,focused:tiles.focused,lensReady:tiles.lensReady,metres:tiles.metres,
           wanted:tiles.wanted,waiting:tiles.waiting,stale:tiles.stale},
-        visibility,solar,ready:settled,shadows:canvas.dataset.shadows,lighting:lumen.web.usable,
-        cockpit:canvas.dataset.cockpit,cloud:land?.weather?.cloud,sun:lumen.frame.sunward.asArray(),
+        visibility,solar,ready:settled,shadows:canvas.dataset.shadows,lighting:lumen?.web.usable,
+        cockpit:canvas.dataset.cockpit,cloud:land?.weather?.cloud,sun:f.sunDir.asArray(),
         calls:engine._drawCalls?.current-from,meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,
         cards:window.__woods?.drawn,branches:window.__woods?.branches,draw:shot?draw:undefined}
       if(o.lab){
         const {dataset:d}=canvas
-        row.lab={light:d.labLight,flight:d.labFlight,retained:d.labRetained,mode:d.labReprojection,
+        row.lab={direct:f.direct,programs:scene.metadata?.labDirect?{...scene.metadata.labDirect}:undefined,optics:canvas.dataset.optics,daylight:d.labDaylight,day:scene.metadata?.labDaylight?{...scene.metadata.labDaylight}:undefined,light:d.labLight,flight:d.labFlight,retained:d.labRetained,mode:d.labReprojection,
           frame:d.labReprojectionFrame,reason:d.labReprojectionReason,full:d.labReprojectionFull,reused:d.labReprojectionReused,
-          stats:scene.metadata?.labRetained?{...scene.metadata.labRetained}:undefined,
+          border:d.labReprojectionBorder,age:d.labReprojectionAge,elapsed:d.labReprojectionMs,partial:d.labReprojectionPartial,stats:scene.metadata?.labRetained?{...scene.metadata.labRetained}:undefined,
           motion:scene.metadata?.labMotion?{...scene.metadata.labMotion}:undefined,
           busy:scene.metadata?.labBusy?{...scene.metadata.labBusy}:undefined}
         if(globalThis.__labTiming)row.lap=globalThis.__labTiming()

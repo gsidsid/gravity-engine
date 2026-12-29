@@ -1,783 +1,372 @@
-diff --git a/apps/web/src/sandbox/light/illuminationLab.test.mjs b/apps/web/src/sandbox/light/illuminationLab.test.mjs
-new file mode 100644
-index 0000000000000000000000000000000000000000..0cbe90fc13c8d1780610032899a25935c5b6dd20
---- /dev/null
-+++ b/apps/web/src/sandbox/light/illuminationLab.test.mjs
-@@ -0,0 +1,236 @@
-+// node --test src/sandbox/light/illuminationLab.test.mjs
-+// node src/sandbox/light/illuminationLab.test.mjs --gpu
-+import test from 'node:test'
-+import assert from 'node:assert/strict'
-+import { registerHooks } from 'node:module'
-+import { lightStatus, lightTrial, probeSide } from './illuminationLab.ts'
-+
-+const hooks = registerHooks({
-+  resolve(name, context, next) {
-+    if (context.parentURL?.includes('/src/sandbox/')) {
-+      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-+      if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
-+    }
-+    return next(name, context)
-+  },
-+})
-+const { Pipeline } = await import('./pipeline.ts')
-+const { incidentShader, irradianceShader, traceShader } = await import('./passes.ts')
-+const { clearAir } = await import('./dust.ts')
-+hooks.deregister()
-+
-+test('lab is opt-in and both programs must be ready after startup or a context restore', () => {
-+  for (const q of ['', '?lab=light', '?renderLab=lighting', '?renderLab=off', '?renderLab=trees'])
-+    assert.equal(lightTrial(q), false)
-+  for (const q of ['?renderLab=light', '?a=1&renderLab=all&b=1']) assert.equal(lightTrial(q), true)
-+  const ready = { isReady: () => true, getCompilationError: () => '' }
-+  const loading = { ...ready, isReady: () => false }
-+  const failed = { ...loading, getCompilationError: () => 'broken shader' }
-+  assert.equal(lightStatus(ready, loading), 'warming')
-+  assert.equal(lightStatus(ready, ready), 'active')
-+  assert.equal(lightStatus(loading, failed), 'fallback')
-+  assert.equal(lightStatus(failed, ready), 'fallback')
-+  assert.equal(lightStatus(ready, ready), 'active')
-+})
-+
-+test('both programs share surface ownership and primary shadows, only the reference casts secondary rays', () => {
-+  const main = s => s.slice(s.indexOf('void main(){'))
-+  const shadow = main(traceShader).split('  float far;')[0]
-+  assert.match(shadow, /commissioned\(vec2\(q\)\)/)
-+  assert.match(shadow, /blockedByMovers\(/)
-+  assert.ok(main(incidentShader).startsWith(shadow))
-+  assert.match(main(traceShader), /sample_\(from/)
-+  assert.doesNotMatch(main(incidentShader), /sample_\(|castRay\(/)
-+  assert.doesNotMatch(incidentShader + irradianceShader, /undefined|\$\{|turn_\(\)/)
-+})
-+
-+// Run the actual allocator, lighting dispatch and guide accessor. A texture
-+// being sampled from its own framebuffer is invalid, even on an unlit frame.
-+function frame(labActive, count) {
-+  const noop = () => {}
-+  const dataset = {}, draws = []
-+  const target = (size, n) => {
-+    const textures = Array.from({ length: n }, () => ({}))
-+    return { textures, texture: textures[0], ...size }
-+  }
-+  const engine = {
-+    createRenderTargetTexture: size => target(size, 1),
-+    createMultipleRenderTarget: (size, o) => target(size, o.textureCount + Number(o.generateDepthTexture)),
-+    getRenderingCanvas: () => ({ dataset }), setDepthWrite: noop, depthCullingState: {},
-+  }
-+  const p = Object.assign(Object.create(Pipeline.prototype), {
-+    engine, labActive, count, drawing: true, lit: false, budget: { size: { width: 1280, height: 720 } },
-+    frame: { shown: 1, haze: [0, 0, 80, 0], dust: clearAir(), skin: [290, 290, 290, 290] },
-+    scene: { activeCamera: {}, fogColor: { r: .5, g: .5, b: .5 }, resetCachedMaterial: noop },
-+    fogTint: {}, haze: {}, lamps: [], web: { usable: true, revision: 7 }, solidRevision: 7, hadSky: false,
-+    rain: noop, charts: noop, towardSun: noop, see: noop, draw: noop, creeping: noop, aboard: noop, depthTest: noop,
-+    bind(stage, output) {
-+      const inputs = {}
-+      draws.push({ stage, inputs, output })
-+      const _bindTexture = (name, value) => {
-+        assert.ok(!output.textures.includes(value), stage + ' reads its own ' + name)
-+        inputs[name] = value
-+      }
-+      return new Proxy({ _bindTexture }, { get: (obj, name) => obj[name] ?? noop })
-+    },
-+  })
-+  p.targets = p.allocate(1280, 720)
-+  p.light()
-+  return { dataset, p, draws, t: p.targets }
-+}
-+
-+test('the reference retains four filters, full size and its own surface guide', () => {
-+  const { dataset, p, draws, t } = frame(false, 0)
-+  assert.equal(dataset.labLight, undefined)
-+  assert.deepEqual(draws.map(d => d.stage), ['trace', 'gather', 'smooth', 'smooth', 'smooth', 'smooth', 'shade'])
-+  assert.equal(p.guide, t.paths.textures[2])
-+  assert.equal(draws.at(-1).inputs.bounceMap, t.wave[1].textures[0])
-+})
-+
-+test('both phases consume the previous light and publish the current guide, without filter targets', () => {
-+  for (const count of [0, 1]) {
-+    const { dataset, p, draws, t } = frame(true, count)
-+    assert.equal(dataset.labLight, 'active')
-+    assert.deepEqual(draws.map(d => d.stage), ['irradiance', 'trace', 'shade'])
-+    const [probe, incident, shade] = draws
-+    assert.equal(probe.output.width, probeSide)
-+    assert.equal(incident.inputs.energyMap, probe.output.texture)
-+    assert.equal(incident.output, t.past[count])
-+    assert.equal(t.paths, undefined)
-+    assert.equal(t.wave.length, 0)
-+    assert.equal(shade.output.width, 1280)
-+    assert.equal(shade.output.height, 720)
-+    for (const [i, name] of ['bounce', 'mirror', 'guide'].entries()) {
-+      assert.equal(incident.inputs[name + 'Past'], t.past[1 - count].textures[i])
-+      assert.equal(shade.inputs[name + 'Map'], t.past[count].textures[i])
-+    }
-+    assert.equal(p.guide, shade.inputs.guideMap)
-+  }
-+})
-+
-+// Launch separately on a render host. The only geometry is a plane one metre
-+// from the camera. A nearby occluder, a wrong signed depth, and a blank sky
-+// are independently controllable, without booting a ship or a world.
-+if (process.argv.includes('--gpu')) test('WebGL2 hemisphere energy, contact, history rejection and moving guides', async t => {
-+  const { chromium } = await import('playwright')
-+  const browser = await chromium.launch({
-+    channel: process.env.GRAVITY_BROWSER,
-+    executablePath: process.env.CHROME_BIN,
-+    args: ['--enable-unsafe-swiftshader', '--disable-background-networking'],
-+  })
-+  t.after(() => browser.close())
-+  const page = await browser.newPage()
-+  const output = await page.evaluate(({ incidentShader, irradianceShader, probeSide }) => {
-+    const gl = document.createElement('canvas').getContext('webgl2')
-+    if (!gl?.getExtension('EXT_color_buffer_float')) throw Error('WebGL 2 float targets required')
-+    const two = gl.TEXTURE_2D
-+    const bind = (unit, texture, type = two) => {
-+      gl.activeTexture(gl.TEXTURE0 + unit)
-+      gl.bindTexture(type, texture)
-+      gl.texParameteri(type, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
-+      gl.texParameteri(type, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
-+    }
-+    const texture = (side = 1, rgba) => {
-+      const tex = gl.createTexture()
-+      bind(15, tex)
-+      const data = rgba ? new Float32Array(Array(side * side).fill(rgba).flat()) : null
-+      gl.texImage2D(two, 0, rgba ? gl.RGBA32F : gl.RGBA16F, side, side, 0, gl.RGBA, gl.FLOAT, data)
-+      return tex
-+    }
-+    const cube = gl.TEXTURE_CUBE_MAP
-+    bind(14, gl.createTexture(), cube)
-+    for (let i = 0; i < 6; i++)
-+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 64, 32, 255]))
-+    bind(0, texture(1, [0, 0, 0, 0]))
-+    const stage = (fragment, side, count) => {
-+      const p = gl.createProgram()
-+      const attach = (type, source) => {
-+        const shader = gl.createShader(type)
-+        gl.shaderSource(shader, '#version 300 es\n' + source)
-+        gl.compileShader(shader)
-+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-+        gl.attachShader(p, shader)
-+      }
-+      attach(gl.VERTEX_SHADER, 'out vec2 vUV;void main(){vUV=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(vUV*2.-1.,0.,1.);}')
-+      attach(gl.FRAGMENT_SHADER, fragment)
-+      gl.linkProgram(p)
-+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
-+      gl.useProgram(p)
-+      const u = name => gl.getUniformLocation(p, name)
-+      gl.uniform1i(u('sky'), 14)
-+      gl.uniform1f(u('shown'), 1)
-+      gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer())
-+      const targets = Array.from({ length: count }, () => texture(side))
-+      const ids = targets.map((tex, i) => {
-+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, two, tex, 0)
-+        return gl.COLOR_ATTACHMENT0 + i
-+      })
-+      gl.drawBuffers(ids)
-+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete float target')
-+      gl.viewport(0, 0, side, side)
-+      const draw = () => {
-+        gl.drawArrays(gl.TRIANGLES, 0, 3)
-+        return ids.map(id => {
-+          const pixel = new Float32Array(4)
-+          gl.readBuffer(id)
-+          gl.readPixels(side >> 1, side >> 1, 1, 1, gl.RGBA, gl.FLOAT, pixel)
-+          if (gl.getError()) throw Error('WebGL draw or read failed')
-+          return [...pixel]
-+        })
-+      }
-+      return { u, draw, targets }
-+    }
-+    const sky = stage(irradianceShader, probeSide, 1)
-+    gl.uniform1f(sky.u('skyMips'), 1)
-+    const [decoded] = sky.draw()
-+    gl.uniform1f(sky.u('skyMips'), 0)
-+    const [fallback] = sky.draw()
-+    const { u, draw } = stage(incidentShader, 8, 3)
-+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
-+    for (const name of ['observer', 'toSite', 'shipBefore', 'siteBefore']) gl.uniformMatrix4fv(u(name), false, identity)
-+    gl.uniform4f(u('lens'), 1, 1, 0, 0)
-+    gl.uniform2f(u('clip'), .1, 100)
-+    gl.uniform2f(u('full'), 16, 16)
-+    gl.uniform4f(u('roots'), -1, 0, 0, 0)
-+    gl.uniform3f(u('sunward'), 0, 0, 1)
-+    gl.uniform1f(u('portShare'), 1)
-+    function input(unit, name, value) {
-+      gl.uniform1i(u(name), unit)
-+      bind(unit, value)
-+    }
-+    input(1, 'energyMap', sky.targets[0])
-+    input(2, 'depthMap', texture(16, [.9 / .999, 0, 0, 0]))
-+    input(3, 'surfaceNormal', texture(16, [127 / 255, 127 / 255, 1, 1]))
-+    input(4, 'surfaceBase', texture(16, [.5, .5, .5, .8]))
-+    input(5, 'guidePast', texture(8, [0, 0, 1, 1]))
-+    input(6, 'bouncePast', texture(8, [.1, .1, .1, 0]))
-+    input(7, 'mirrorPast', texture(8, [.1, .1, .1, 1.4]))
-+    function pose(code, usePast) {
-+      input(8, 'surfaceMeta', texture(16, [0, 1, 1, code / 255]))
-+      gl.uniform1f(u('sparing'), usePast)
-+      return draw()
-+    }
-+    const plane = pose(1, 0), kept = pose(1, 1), ship = pose(9, 1), car = pose(17, 1), skyPixel = pose(0, 1)
-+    gl.activeTexture(gl.TEXTURE0 + 2)
-+    gl.texSubImage2D(two, 0, 9, 8, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array([.8, 0, 0, 0]))
-+    const contact = pose(1, 0)
-+    return { decoded, fallback, plane, kept, ship, car, skyPixel, contact }
-+  }, { incidentShader, irradianceShader, probeSide })
-+  const { decoded, fallback, plane, kept, ship, car, skyPixel, contact } = output
-+  const near = (a, b) => assert.ok(Math.abs(a - b) < .003, JSON.stringify({ a, b }))
-+  const y = (128 / 255) ** 2.2, a = 2.51 - 2.43 * y, b = .03 - .59 * y
-+  const peak = (-b + Math.sqrt(b * b + 4 * a * .14 * y)) / (2 * a)
-+  for (let i = 0; i < 3; i++) {
-+    near(decoded[i], 2.9 * peak * (.5 ** i) ** 2.2)
-+    near(fallback[i], 2.9 * [.13, .16, .20][i])
-+    near(plane[0][i], fallback[i])
-+    near(ship[0][i], fallback[i])
-+    near(car[0][i], fallback[i])
-+  }
-+  near(plane[0][3], 1)
-+  near(ship[2][2], -1)
-+  near(car[2][2], 1)
-+  assert.ok(kept[0][0] < plane[0][0] - .05)
-+  assert.ok(contact[0][0] < plane[0][0] - .04)
-+  assert.ok(skyPixel.flat().every(n => n === 0))
-+})
-diff --git a/apps/web/src/sandbox/light/illuminationLab.ts b/apps/web/src/sandbox/light/illuminationLab.ts
-new file mode 100644
-index 0000000000000000000000000000000000000000..99b37e5a3b9f385a01008cfdc734fe169b41ac1e
---- /dev/null
-+++ b/apps/web/src/sandbox/light/illuminationLab.ts
-@@ -0,0 +1,134 @@
-+/** An opt-in alternative to the stochastic secondary-light paths.
-+ * Keep the query local to construction so normal flights use the original
-+ * shader graph and never allocate a probe or compile these programs. */
-+export function lightTrial(search: string) {
-+  const mode = new URLSearchParams(search).get('renderLab')
-+  return mode === 'light' || mode === 'all'
-+}
-+
-+type Program = { isReady(): boolean; getCompilationError(): string }
-+
-+/** A pending or failed trial must never hold up a frame on the normal path. */
-+export function lightStatus(probe: Program, surfaces: Program) {
-+  if (probe.isReady() && surfaces.isReady()) return 'active'
-+  return probe.getCompilationError() || surfaces.getCompilationError() ? 'fallback' : 'warming'
-+}
-+
-+export const probeSide = 17
-+const edge = probeSide - 1
-+export const directions = 96
-+
-+// Integrate the live reflection cube in linear light. Each direction carries
-+// its cosine and the ordinary path's firefly limit. Using the same directions
-+// at every normal avoids rotating the quadrature around the octahedron seams.
-+// The outer texel centres, rather than the texture edges, are the poles.
-+export const integrateSky = String.raw`
-+void main(){
-+  vec3 n=octDecode((gl_FragCoord.xy-.5)*(2./${edge}.)-1.);
-+  vec3 sum=vec3(0.);
-+  float total=0.;
-+  for(int i=0;i<${directions};i++){
-+    float y=1.-(float(i)+.5)*(2./${directions}.);
-+    float angle=2.39996322973*float(i);
-+    vec2 xz=sqrt(max(0.,1.-y*y))*vec2(cos(angle),sin(angle));
-+    vec3 d=vec3(xz.x,y,xz.y);
-+    float k=max(0.,dot(n,d));
-+    if(k<=0.)continue;
-+    vec3 value=max(vec3(0.),skyward(d,skyMips*.62)*skyGain);
-+    sum+=value*(k*min(1.,6./max(.001,luminance(value))));
-+    total+=k;
-+  }
-+  energy=vec4(sum/max(.001,total),1.);
-+}`
-+
-+// Only one screen-sized lighting draw. Its outputs can be consumed directly
-+// by the common joint upsampler. Depth and normals stay in the channel layout
-+// used by soft particles and the cockpit. No history is sampled in place.
-+export const hemisphere = String.raw`
-+uniform highp sampler2D energyMap,mirrorPast;
-+uniform float moving;
-+vec3 skyEnergy(vec3 n){
-+  return textureLod(energyMap,((octEncode(n)*.5+.5)*${edge}.+.5)/${probeSide}.,0.).rgb;
-+}
-+// Estimate the share of the cosine lobe hidden by the visible terrain,
-+// vegetation and structures. Test neighbours in the current camera's actual
-+// projection, with a world-space falloff and a bias for the depth precision.
-+// Opposite sides have the same reach. Missing neighbours leave the sky open.
-+float accessible(ivec2 q,vec3 N,float depth){
-+  vec3 normal=N*mat3(observer);
-+  vec3 a=viewRay((vec2(q)+.5)/full)*depth;
-+  float reach=clamp(.09*depth,1.5,14.);
-+  vec2 radius=min(.5*full,full*(.5*reach/depth)/abs(lens.xy));
-+  float blockedShare=0.;
-+  for(int j=0;j<8;j++){
-+    int k=j/2;
-+    vec2 dir=k==0?vec2(.11,0.):k==1?vec2(0.,.23):k==2?vec2(.30,.30):vec2(.48,-.48);
-+    ivec2 t=q+ivec2(round(dir*radius))*((j&1)==0?1:-1);
-+    if(any(lessThan(t,ivec2(0)))||any(greaterThanEqual(t,ivec2(full))))continue;
-+    float z=texelFetch(depthMap,t,0).r;
-+    if(z>=.9999995)continue;
-+    vec3 v=viewRay((vec2(t)+.5)/full)*metres(z)-a;
-+    float d2=dot(v,v);
-+    float up=max(0.,dot(v,normal)-(.003+.0015*depth));
-+    blockedShare+=up*inversesqrt(max(.0001,d2))*(1.-smoothstep(.1,1.,d2/(reach*reach)));
-+  }
-+  return 1.-.88*min(1.,blockedShare*.25);
-+}
-+// Reproject one history sample in the correct rigid frame. The guide carries
-+// signed depth, the unused mirror length carries kind and roughness. A moving
-+// body without its own transform here can neither lend nor borrow a sample.
-+void retain(vec3 P,vec3 N,vec2 uv,int code,float rough,inout vec3 skyLight,inout vec3 glossy,inout float sun){
-+  if(sparing<.5||code>=16||portShare<1.)return;
-+  vec4 c=before(P,aboard(code));
-+  if(c.w<=0.||broken(c))return;
-+  vec2 previous=c.xy/c.w*.5+.5;
-+  if(any(lessThan(previous,vec2(0.)))||any(greaterThanEqual(previous,vec2(1.))))return;
-+  ivec2 size=textureSize(guidePast,0);
-+  vec2 at=previous*vec2(size)-.5*(vec2(pathOffset(frame-1.))-.5);
-+  if(any(lessThan(at,vec2(0.)))||any(greaterThanEqual(at,vec2(size))))return;
-+  ivec2 t=ivec2(at);
-+  vec4 g=texelFetch(guidePast,t,0);
-+  if(g.z==0.||(g.z<0.)!=aboard(code)||broken(g))return;
-+  float gap=abs(abs(g.z)-c.w)/(.015*c.w+.03);
-+  float alignment=dot(octDecode(g.xy),N);
-+  if(gap>=1.||alignment<=.91)return;
-+  vec4 b=texelFetch(bouncePast,t,0),m=texelFetch(mirrorPast,t,0);
-+  if(broken(b)||broken(m)||floor(m.a)!=float(code&7)||abs(fract(m.a)*2.-rough)>.09)return;
-+  float shift=smoothstep(.75,16.,length((previous-uv)*full));
-+  float weight=mix(moving>.5?.8:.92,.28,shift)*smoothstep(.91,.985,alignment)*(1.-smoothstep(.35,1.,gap));
-+  vec3 band=.3*skyLight+.025;
-+  skyLight+=clamp(b.rgb-skyLight,-band,band)*weight;
-+  // Bright points in glass are view dependent. Forget them quickly on a
-+  // turn, even if the underlying pane reprojects perfectly.
-+  vec3 limit=.3*glossy+.02;
-+  glossy+=clamp(m.rgb-glossy,-limit,limit)*weight*mix(.16,1.,smoothstep(.05,.45,rough));
-+  sun=mix(sun,b.a,weight*(1.-.7*smoothstep(.3,.8,abs(b.a-sun))));
-+}`
-+
-+export const incident = String.raw`
-+  vec3 light=skyEnergy(N)*accessible(q,N,depth);
-+  // A canopy outside the picture can still close off the sky. The existing
-+  // roof map is in site coordinates, including the local chart curvature.
-+  if(roofPresent)light*=mix(.3,1.,rained(from,N*turn));
-+  if(kind==5||kind==6)light=mix(light,skyward(N,skyMips-1.)*skyGain,kind==6?.5:.35);
-+  light=max(light,vec3(0.));
-+  light*=min(1.,6./max(.001,luminance(light)));
-+  vec3 seen=light;
-+  if(rough<.45||kind==2||kind==5){
-+    vec3 r=reflect(-V,N);
-+    seen=skyward(r,rough*skyMips*.8)*1.25;
-+    if(kind==5||kind==2||aboard(code)||rough<.22){
-+      vec4 local=mirrored_(P+N*lift,r,min(140.,20.+4.*depth),.5);
-+      if(kind==5)seen*=smoothstep(.2,.8,meta.b);
-+      seen=mix(seen,local.rgb,local.a);
-+    }
-+    seen=max(seen,vec3(0.));
-+    seen*=min(1.,14./max(.001,luminance(seen)));
-+  }
-+  retain(P,N,uv,code,rough,light,seen,sun);
-+  bounce=vec4(light,sun);
-+  mirror=vec4(seen,code<16?float(kind)+rough*.5:0.);
-+  if(broken(bounce))bounce=vec4(0.);
-+  if(broken(mirror))mirror=vec4(0.);
-+  guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*min(depth,65000.),bounce.a);
-+}`
-diff --git a/apps/web/src/sandbox/light/passes.ts b/apps/web/src/sandbox/light/passes.ts
-index 2f9c3ede377cc5a56637741f8f52e09d5c40d744..10db576b85ade9f37b8d96b33fa110acdd035362 100644
---- a/apps/web/src/sandbox/light/passes.ts
-+++ b/apps/web/src/sandbox/light/passes.ts
-@@ -14,6 +14,7 @@ import { bodyLimit, restless } from './motion'
- import { cloudGround } from '../sky/shade'
- import { iceLight } from '../sky/approach'
- import { cloudFace, cloudOnto } from '../sky/cloudscape'
-+import { hemisphere, incident, integrateSky } from './illuminationLab'
+diff --git a/apps/web/src/sandbox/genesis/lawn.ts b/apps/web/src/sandbox/genesis/lawn.ts
+index 12b1e031e3c53b7276c07635044af2a0a0e5533f..b2cd67d0bdde40b80740edd8e18bbecd8c9e06b6 100644
+--- a/apps/web/src/sandbox/genesis/lawn.ts
++++ b/apps/web/src/sandbox/genesis/lawn.ts
+@@ -15,6 +15,7 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
+ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+ import { splice, surface } from '../light/splice'
++import { flightSurface } from '../renderer/direct.ts'
+ import { air, lighting } from '../land/atmosphere'
+ import { planting } from '../land/foliage'
+ import { inSight, sight } from '../land/footprint'
+@@ -916,7 +917,7 @@ export function lawn(
+     const m = new ShaderMaterial(
+       name,
+       scene,
+-      { vertexSource, fragmentSource },
++      flightSurface(scene, 'lawn', { vertexSource, fragmentSource }),
+       {
+         ...common,
+         attributes,
+diff --git a/apps/web/src/sandbox/land/boulders.ts b/apps/web/src/sandbox/land/boulders.ts
+index e4647aaba518b5841ded83f44abafcdd6f26056b..d8c043d95f19fe1a350dd35a584c084a1c9f2547 100644
+--- a/apps/web/src/sandbox/land/boulders.ts
++++ b/apps/web/src/sandbox/land/boulders.ts
+@@ -35,6 +35,7 @@ import { fall } from './curve'
+ import { rubbleShader, shadeShader } from './rubble.glsl'
+ import { stones } from '../light/stones'
+ import { pipelineOf } from '../light/pipeline'
++import { directFlight, flightSurface } from '../renderer/direct.ts'
+ import { follow, grain } from '../view/detail'
+ import { forms } from '../view/forms'
 
- const head = `
- precision highp float;
-@@ -43,7 +44,7 @@ ivec2 pathOffset(float sequence){
- }
- `
+@@ -109,7 +110,7 @@ export function createBoulders(
+   const rock = new ShaderMaterial(
+     'Loose rock',
+     scene,
+-    pipelineOf(scene) ? stones(rubbleShader) : rubbleShader,
++    pipelineOf(scene) || directFlight(scene) ? flightSurface(scene, 'stones', stones(rubbleShader)) : rubbleShader,
+     options,
+   )
+   const shade = new ShaderMaterial('Shade of loose rock', scene, shadeShader, {
+diff --git a/apps/web/src/sandbox/land/deadwood.ts b/apps/web/src/sandbox/land/deadwood.ts
+index feaabc2d349248727b0f29a3b68b2b6d21830552..23b501a70f2a98687edec0f58afa320da282294c 100644
+--- a/apps/web/src/sandbox/land/deadwood.ts
++++ b/apps/web/src/sandbox/land/deadwood.ts
+@@ -15,6 +15,7 @@ import { forms } from '../view/forms.ts'
+ import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
+ import { sameChart } from '../simulation/stations.ts'
+ import { before, finish, splice, spliced, surface } from '../light/splice.ts'
++import { flightSurface } from '../renderer/direct.ts'
 
--export const traceShader =
-+const pathInputs =
-   head +
-   `layout(location=0) out vec4 bounce;
- layout(location=1) out vec4 mirror;
-@@ -62,7 +63,8 @@ uniform sampler2D bouncePast,guidePast;
- uniform float sparing,kindled,shown;
- uniform vec3 sunward,sunLight,ambientGain;
- uniform samplerCube sky;
--uniform float skyMips,sunSpread;
-+uniform float skyMips,sunSpread;`
-+const probeLight = String.raw`
- // The drawn sky is paler than one that would light these surfaces.
- // A bright, broken overcast: level ground gets about four times as much from
- // the sun as from the sky.
-@@ -75,8 +77,8 @@ vec3 skyward(vec3 d,float level){
-   // turn clouds that are nearly white into yellow and green ones.
-   float m=max(seen.r,max(seen.g,seen.b));
-   return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
--}
--mat3 turn;
-+}`
-+const secondaryRays = String.raw`
- vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
-   Hit h=castRay(o,d*turn_(),reach);
-   travelled=h.solid<0?reach:h.t;
-@@ -102,7 +104,8 @@ vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out floa
-     outgoing+=skyward(r,mix(1.,skyMips-1.,m.rough))*mix(vec3(f),m.albedo,m.metal)*.6;
+ // Dead wood that stands and lies in still water: knees that swamp trees push
+ // up for air, stumps, broken trunks and sunken logs. Water keeps it from
+@@ -371,7 +372,7 @@ export function* createDeadwood(
+   terrain?: { owner: TransformNode },
+ ) {
+   const scene = root.getScene()
+-  const material = new ShaderMaterial('Dead wood', scene, traced ? lit(shader) : shader, {
++  const material = new ShaderMaterial('Dead wood', scene, traced ? flightSurface(scene, 'timber', lit(shader)) : shader, {
+     ...common,
+     attributes: ['position', 'normal', 'uv', 'stand', 'site', 'measure', 'foot', 'tip'],
+     uniforms: [...common.uniforms, 'detailGrain', 'woodPixel', 'woodFrame'],
+diff --git a/apps/web/src/sandbox/land/index.ts b/apps/web/src/sandbox/land/index.ts
+index 1d734bdcfe9501bddc151631f1595c88a468efcb..5cd90a0514babf3aa1313c936e329511d2ffb22b 100644
+--- a/apps/web/src/sandbox/land/index.ts
++++ b/apps/web/src/sandbox/land/index.ts
+@@ -1,4 +1,5 @@
+ import { prepareLanding } from '../renderer/landing'
++import { directFlight, flightSurface } from '../renderer/direct.ts'
+ import { cloudCoverOf } from '../sky/cloudscape'
+ import type { Felled } from '../simulation/schema'
+ import { Constants } from '@babylonjs/core/Engines/constants'
+@@ -120,6 +121,8 @@ export function createLand(
+   exp.wrapU = exp.wrapV = Texture.CLAMP_ADDRESSMODE
+   const pipeline = pipelineOf(scene)
+   const rays = !!pipeline
++  const direct = directFlight(scene)
++  const surveyed = rays || direct
+   const leased = acquirePaint(scene,paint,data.seed)
+   const {skinMap,crags,crowns,kinds,tile,duff,gravel} = leased.value
+   // The light stage shades every pixel under a cloud. Without it the ground does so.
+@@ -147,6 +150,7 @@ export function createLand(
+       'worldViewProjection',
+       'cameraPosition',
+       'sun',
++      ...(direct ? ['directSolar'] : []),
+       'mist',
+       'direction',
+       'prevailing',
+@@ -265,8 +269,8 @@ export function createLand(
+     const slopes = new ShaderMaterial(
+       name,
+       scene,
+-      rays
+-        ? ground(groundSource)
++      surveyed
++        ? flightSurface(scene, 'ground', ground(groundSource))
+         : { vertexSource: groundSource.vertexSource, fragmentSource: groundSource.fragmentSource },
+       {
+         ...common,
+@@ -276,7 +280,7 @@ export function createLand(
+           ...(tiled ? ['#define TILED'] : ledger ? ['#define CONTACT_GROUND'] : []),
+           ...(tiled && axis ? ['#define SURVEY_AXIS'] : []),
+           ...(cut ? ['#define CUT'] : []),
+-          ...(charted ? [rays ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
++          ...(charted ? [surveyed ? '#define CHARTED' : '#define FORWARD_CHART'] : []),
+           ...(duff ? ['#define FOREST_FLOOR'] : []),
+           ...(guide ? ['#define STREETS'] : []),
+         ],
+@@ -346,7 +350,7 @@ export function createLand(
+   // survey only chooses which one to compile. The complete
+   // vertex arrays, including parent covers, decide where it is safe.
+   let program = reuse?.program
+-  if (!reuse && rays && ask && data.globe && data.soils &&
++  if (!reuse && surveyed && ask && data.globe && data.soils &&
+       scene.getEngine().getRenderingCanvas()?.dataset.launch === 'preparing') {
+     program = { climate: launchClimate(geometry), used: false }
    }
-   return outgoing+m.glow*kindled;
--}
-+}`
-+const screenTests = String.raw`
- #define STILL 26
- // Read from the bits, because a compiler may assume that every number is valid.
- bool broken(vec4 v){return any(equal(floatBitsToUint(v)&0x7f800000u,uvec4(0x7f800000u)));}
-@@ -158,7 +161,8 @@ vec4 mirrored_(vec3 P,vec3 d,float reach,float shift){
-     }
-   }
-   return vec4(0.);
--}
-+}`
-+const directSun = String.raw`
- void main(){
-   ivec2 p=ivec2(gl_FragCoord.xy);
-   ivec2 q=min(p*2+pathOffset(frame),ivec2(full)-1);
-@@ -190,7 +194,10 @@ void main(){
-     if(shaded)sun=0.;
-     else if(sun<0.)sun=blocked(from,l*turn_(),6000.)?0.:1.;
-     else if(sun>0.&&blockedByMovers(from,l*turn_(),1500.))sun=0.;
--  }
-+  }`
-+
-+export const traceShader = (
-+  pathInputs + probeLight + '\nmat3 turn;' + secondaryRays + screenTests + directSun + String.raw`
-   float far;
-   // Where past frames already agree on the bounce light, every second pixel
-   // rests for a frame. A negative length says so.
-@@ -238,7 +245,14 @@ void main(){
-   if(broken(bounce))bounce=vec4(0.,0.,0.,-1.);
-   if(broken(mirror))mirror=vec4(0.,0.,0.,-1.);
-   guide=vec4(octEncode(N),(aboard(code)?-1.:1.)*min(depth,65000.),sun);
--}`.replaceAll('turn_()', 'turn')
-+}`).replaceAll('turn_()', 'turn')
-+
-+// Same surface selection, camera, moving shadow casters and live solar
-+// visibility. The lab replaces only the secondary paths and their filters.
-+export const irradianceShader = head + 'layout(location=0) out vec4 energy;' +
-+  camera + response + '\nuniform samplerCube sky;\nuniform float skyMips,shown;' + probeLight + integrateSky
-+export const incidentShader = (pathInputs + probeLight + '\nmat3 turn;' + screenTests +
-+  hemisphere + directSun + incident).replaceAll('turn_()', 'turn')
-
- /** Blend this frame's paths into those of the same surface last frame. */
- export const gatherShader =
-@@ -1050,8 +1064,11 @@ void main(){
-   outColor=vec4(isnan(gain)||isinf(gain)?1.:gain,0.,0.,1.);
- }`
-
--export const filmShader =
--  head +
-+// The opt-in camera experiment supplies reference UVs. Keep vignette,
-+// response, grain and sharpen identical, evaluated in display coordinates.
-+export function filmPass(mapping = '') {
-+  const point = mapping ? 'photoUV' : 'vUV'
-+  return head +
-   `layout(location=0) out vec4 outColor;` +
-   response +
-   opening +
-@@ -1060,16 +1077,16 @@ uniform sampler2D source,glow;
- uniform vec2 pitch;
- uniform float bloom,frame,exposure,raw;
- float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
--void main(){
--  vec3 e=textureLod(source,vUV,0.).rgb;
-+${mapping}void main(){${mapping ? 'vec2 photoUV=referenceUV(vUV);' : ''}
-+  vec3 e=textureLod(source,${point},0.).rgb;
-   if(raw>.5){outColor=vec4(e,1.);return;}
--  vec3 n=textureLod(source,vUV+vec2(0.,pitch.y),0.).rgb,s=textureLod(source,vUV-vec2(0.,pitch.y),0.).rgb;
--  vec3 a=textureLod(source,vUV+vec2(pitch.x,0.),0.).rgb,b=textureLod(source,vUV-vec2(pitch.x,0.),0.).rgb;
-+  vec3 n=textureLod(source,${point}+vec2(0.,pitch.y),0.).rgb,s=textureLod(source,${point}-vec2(0.,pitch.y),0.).rgb;
-+  vec3 a=textureLod(source,${point}+vec2(pitch.x,0.),0.).rgb,b=textureLod(source,${point}-vec2(pitch.x,0.),0.).rgb;
-   // Restore the edge contrast a temporal filter takes away, inside the local range.
-   vec3 lo=min(e,min(min(n,s),min(a,b))),hi=max(e,max(max(n,s),max(a,b)));
-   e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
-   vec3 light=unpack(e);
--  light=mix(light,textureLod(glow,vUV,0.).rgb,bloom);
-+  light=mix(light,textureLod(glow,${point},0.).rgb,bloom);
-   vec2 c=vUV-.5;
-   light*=exposure*opened()*(1.-.34*dot(c,c));
-   // Film holds more detail in shade than this curve does. Pure black stays.
-@@ -1079,3 +1096,5 @@ void main(){
-   shown+=g*(.006+.012*(1.-luminance(shown))*sqrt(max(0.,luminance(shown))));
-   outColor=vec4(shown,1.);
- }`
-+}
-+export const filmShader = filmPass()
+@@ -370,7 +374,7 @@ export function createLand(
+   contact.setVector4('aperture', new Vector4())
+   surface.material = slopes
+   patch.material = contact
+-  if (ledger && rays) prepareLanding(root, contact)
++  if (ledger && surveyed) prepareLanding(root, contact)
+   /** Where the survey's own pictures hold a coordinate of one of its axes. */
+   const along = (axis: Float64Array) => (v: number) => {
+     const i = locate(axis, v)
+@@ -602,7 +606,7 @@ export function createLand(
+     const sun = last.lengthSquared() ? { x: last.x, y: last.y, z: last.z } : undefined
+     const grown = yield* stands(root, data, geometry.climate, tile, common, ledger?.texture, sun, inherited)
+     yield
+-    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, rays, terrain)
++    if (seat?.cover && data.globe) sunken = yield* createDeadwood(root, data, common, skinMap, coordinate, surveyed, terrain)
+     yield
+     hidden = root.getChildMeshes().filter((m) => !before.has(m))
+     if (sunken) for (const mesh of hidden) if (mesh.material === sunken.material) mesh.isVisible = false
+@@ -705,6 +709,8 @@ export function createLand(
+     )
+     direction.set(east, south).normalize()
+     air.set(weather.cloud, weather.precipitation, weather.visibility_m * 0.001)
++    const solar = direct && scene.getLightByName('Sun')?.diffuse
++    if (solar) for (const material of materials) material.setColor3('directSolar', solar)
+     for (const material of materials)
+       material
+         .setVector2('direction', direction)
+diff --git a/apps/web/src/sandbox/land/stands.ts b/apps/web/src/sandbox/land/stands.ts
+index 4f66a253b38512ec73da2d682b03de3647cca8ba..2ed04322fc35ce4bf2dafa2d4b3fb99a3f82850c 100644
+--- a/apps/web/src/sandbox/land/stands.ts
++++ b/apps/web/src/sandbox/land/stands.ts
+@@ -18,6 +18,7 @@ import { canopy, shootMap } from './canopy'
+ import { opacity, crownSize, crownProjection } from './crownLight'
+ import { clumpReach, vertexSource, fragmentSource } from './foliage'
+ import { pipelineOf } from '../light/pipeline'
++import { directFlight, flightSurface } from '../renderer/direct.ts'
+ import * as growth from '../light/growth'
+ import { grow, portraits } from '../light/trees'
+ import { gardener, grove, type Near } from '../genesis/grove'
+@@ -88,7 +89,7 @@ function thaws(climate: Float32Array) {
+ export function lawned(scene: Scene, climate: Float32Array, theme: LandData['theme']) {
+   if (!thaws(climate)) return false
+   // Forward lighting has no cover chart for the ground of dry sites.
+-  if (!pipelineOf(scene) && (theme === 'badlands' || theme === 'dune')) return false
++  if (!pipelineOf(scene) && !directFlight(scene) && (theme === 'badlands' || theme === 'dune')) return false
+   // At most seven vertex samplers for the lawn, and eight fragment plus
+   // two vertex samplers when the ground has roads, litter and cloud shadows.
+   const engine = scene.getEngine()
+@@ -115,7 +116,8 @@ export function* stands(
+ ) {
+   const scene = root.getScene()
+   const forest = alive(data), atlasSide = 1536, phyllo = forest ? 512 : 1
+-  const lively = !!pipelineOf(scene) && forest
++  const surveyed = !!pipelineOf(scene) || directFlight(scene)
++  const lively = surveyed && forest
+   let ready: Ahead | undefined
+   const forecast = lively && data.globe && !data.town && !data.port &&
+     (globalThis.navigator?.hardwareConcurrency ?? 0) >= 6
+@@ -258,7 +260,7 @@ export function* stands(
+   const dusted: ShaderMaterial[] = []
+   const turf =
+     lawned(scene, climate, data.theme)
+-      ? lawn(root, data, climate, common, cover, sheet, terrain, lively, patches)
++      ? lawn(root, data, climate, common, cover, sheet, terrain, lively || directFlight(scene), patches)
+       : undefined
+   if (turf) materials.push(...turf.materials)
+   if (ready && !turf) {
+@@ -291,12 +293,12 @@ export function* stands(
+           : traits
+             ? ([{ vertexSource: plantVertex, fragmentSource: plantFragment }, growth.blades] as const)
+             : ([{ vertexSource, fragmentSource }, growth.cards] as const)
+-    const plain = pipelineOf(scene) ? lit(drawn) : drawn
++    const plain = surveyed ? lit(drawn) : drawn
+     const own = index === 0 && hire
+     const airy = !own && (index >= 9 || !!traits)
+-    const snowed = index > 0 && !!pipelineOf(scene)
++    const snowed = index > 0 && surveyed
+     const shader = index < 0 && hire ? blocks(plain) : own ? crowns(plain) : snowed ? growth.snowy(plain) : plain
+-    const mat = new ShaderMaterial(name, scene, shader, {
++    const mat = new ShaderMaterial(name, scene, flightSurface(scene, 'growth', shader), {
+       ...common,
+       attributes: [
+         'position',
+@@ -429,7 +431,7 @@ export function* stands(
+   const dry = drought(data)
+   function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
+     const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
+-    const mat = new ShaderMaterial(name, scene, change(source), {
++    const mat = new ShaderMaterial(name, scene, flightSurface(scene, 'growth', change(source)), {
+       ...common,
+       attributes,
+       uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', 'meadowLayer', 'meadowLimit', ...canopyUniforms, ...airUniforms],
 diff --git a/apps/web/src/sandbox/light/pipeline.ts b/apps/web/src/sandbox/light/pipeline.ts
-index 5183c84ef467df8864eabf61afc8484e41eff6d0..5eee260005097071e178abb825a9087cb035f531 100644
+index fdcc67b0cdf2a5c8eb74bcee1494e8f5af0e1e5e..9b302499310ab517dcd084da83ef18112c032c7b 100644
 --- a/apps/web/src/sandbox/light/pipeline.ts
 +++ b/apps/web/src/sandbox/light/pipeline.ts
-@@ -28,6 +28,8 @@ import {
-   cloudsOverShader,
-   filmShader,
-   gatherShader,
-+  incidentShader,
-+  irradianceShader,
-   smoothShader,
-   growShader,
-   meterShader,
-@@ -36,6 +38,7 @@ import {
-   shrinkShader,
-   traceShader,
- } from './passes'
-+import { lightStatus, lightTrial, probeSide } from './illuminationLab'
- import { deepest, fittedCoat, mantle, uncovered } from './climate'
- import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherTile, weatherVertex, type Weather } from './rain'
- import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
-@@ -54,6 +57,7 @@ import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from '
- import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
- import { COARSE, Haze, mistShader, type Air } from './haze'
- import { openWeb, type Web } from './web'
-+import type { Reprojection } from './reprojection'
-
- /** A volume drawn over the shaded frame, such as valley haze. */
- export type Veil = { wrapper: EffectWrapper; apply(effect: Effect): void; active(): boolean }
-@@ -151,10 +155,14 @@ export class Pipeline {
+@@ -1,3 +1,4 @@
++import {incidentShader,rasterExperiment,rasterExtent} from './raster'
+ import { frameBudget } from '../optics/budget'
+ import { RADIUS } from '../simulation/body'
+ import { Constants } from '@babylonjs/core/Engines/constants'
+@@ -143,6 +144,7 @@ export class Pipeline {
    private readonly scene: Scene
    private readonly engine: Engine
    private readonly quad: EffectRenderer
-+  private readonly reprojection?: Reprojection
++  private readonly raster: ReturnType<typeof rasterExperiment>
    private readonly stages: Record<
      'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
      EffectWrapper
-   >
-+  private readonly lab?: { probe: EffectWrapper; incident: EffectWrapper }
-+  private labActive = false
-+  private energy?: RenderTargetWrapper
-   private targets?: ReturnType<Pipeline['allocate']>
-   private count = 0
-   /** Roof heights of the current site, renewed when its solids change. */
-@@ -210,8 +218,9 @@ export class Pipeline {
-   private readonly backdrops = new WeakSet<AbstractMesh>()
+@@ -204,6 +206,7 @@ export class Pipeline {
    private readonly release: (() => void)[] = []
 
--  constructor(scene: Scene, ship: TransformNode) {
-+  constructor(scene: Scene, ship: TransformNode, reprojection?: Reprojection) {
+   constructor(scene: Scene, ship: TransformNode) {
++    this.raster = rasterExperiment(typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('renderLab'))
      this.scene = scene
-+    this.reprojection = reprojection
      this.engine = scene.getEngine() as Engine
      this.web = openWeb(scene)
-     this.haze = new Haze(scene, this.engine, this.web)
-@@ -250,6 +259,16 @@ export class Pipeline {
-       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
-     const above = ['toSite', 'plan', 'fall', 'pile'],
-       sunny = ['sunAcross', 'sunUp', 'sunToward', 'sunBox']
-+    const pathUniforms = [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny]
-+    const pathSamplers = [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast']
-+    if (typeof location !== 'undefined' && lightTrial(location.search)) {
-+      this.lab = {
-+        probe: stage('hemisphere integral', irradianceShader, ['skyMips', 'shown'], ['sky']),
-+        incident: stage('incident light', incidentShader, [...pathUniforms, 'moving'], [...pathSamplers, 'energyMap', 'mirrorPast']),
-+      }
-+      const canvas = this.engine.getRenderingCanvas()
-+      if (canvas) canvas.dataset.labLight = 'warming'
-+    }
-     this.stages = {
-       shroud: stage(
-         'hot air',
-@@ -276,12 +295,7 @@ export class Pipeline {
+@@ -269,7 +272,12 @@ export class Pipeline {
        skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
        outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
        settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
 -      trace: stage(
--        'paths',
--        traceShader,
--        [...eye, 'full', 'frame', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
--        [...main, 'web', 'sky', 'roof', 'sunMap', 'bouncePast', 'guidePast'],
--      ),
-+      trace: stage('paths', traceShader, pathUniforms, pathSamplers),
-       gather: stage(
-         'history',
-         gatherShader,
-@@ -330,7 +344,8 @@ export class Pipeline {
-   }
-   /** Surfaces of this frame at half the size: z is the depth along the view axis. */
-   get guide() {
--    return this.targets?.paths.textures![2]
-+    const t = this.targets
-+    return t && (t.paths ?? t.past[this.count & 1]).textures![2]
-   }
-
-   /** Learn the shape of the ship again after its parts changed. */
-@@ -347,6 +362,14 @@ export class Pipeline {
-   /** Forget the past after a jump in place, time or scene. */
-   cut() {
-     this.reset = true
-+    this.reprojection?.invalidate()
-+  }
-+
-+  /** Falling particles are a separate pass after film, in the real
-+   * viewport. They need the current depth and unextended projection. */
-+  get canGuard() {
-+    const sky = this.frame.airborne
-+    return !this.view && !(sky.amount > .002 && sky.rain + sky.snow + sky.drift > .002)
-   }
-
-   /** Only an accepted flight reset forgets the weather at the old site.
-@@ -510,6 +533,7 @@ export class Pipeline {
-       this.drifts.update(this.web.usable && this.snow?.matches(this.web.root, this.web.texture?.getInternalTexture(), this.web.staticRevision) && this.ready() ? site : undefined, weather.snowDepth, weather.deposit, sunward, lens.globalPosition, (2 * Math.tan(lens.fov / 2)) / tall, this.portShare)
-     })
-     const restored = engine.onContextRestoredObservable.add(() => {
-+      this.reprojection?.invalidate()
-       this.tiledTarget = undefined
-       this.tiledDisabled = false
-       this.projected = 0
-@@ -545,8 +569,9 @@ export class Pipeline {
++      trace: this.raster.compact ? stage(
++        'sky, contact and hull',
++        incidentShader,
++        [...eye, 'full', 'pathGrid', 'sunward', 'toShip', 'toSite', 'skyMips', 'shown', 'sunMapped', 'portShare', 'solid', 'lowHull', 'spanHull', ...sunny],
++        [...main, 'sky', 'shape', 'sunMap'],
++      ) : stage(
+         'paths',
+         traceShader,
+         [...eye, 'full', 'frame', 'pathGrid', 'roots', 'toSite', 'streetRise', 'chartBend', 'terminalLow', 'terminalHigh', 'sunward', 'sunLight', 'skyMips', 'sunSpread', 'shown', 'plan', 'sunMapped', 'portShare', 'sparing', 'grounded', 'kindled', 'siteBefore', 'shipBefore', ...sunny],
+@@ -538,8 +546,8 @@ export class Pipeline {
      meter: RenderTargetWrapper, image: RenderTargetWrapper[], glow: RenderTargetWrapper[], wide: RenderTargetWrapper[],
    }) {
      const { engine } = this
 -    const w = Math.max(2, Math.round(this.budget.size.width / 2) * 2)
 -    const h = Math.max(2, Math.round(this.budget.size.height / 2) * 2)
-+    const extra = 2 * (this.reprojection?.border ?? 0)
-+    const w = Math.max(2, Math.round(this.budget.size.width * (extra ? width / (width - extra) : 1) / 2) * 2)
-+    const h = Math.max(2, Math.round(this.budget.size.height * (extra ? height / (height - extra) : 1) / 2) * 2)
++    const w = rasterExtent(this.budget.size.width, this.raster.scale)
++    const h = rasterExtent(this.budget.size.height, this.raster.scale)
      const many = (label: string, size: { width: number; height: number }, types: number[], depth = false, linear = false) =>
        engine.createMultipleRenderTarget(
          size,
-@@ -605,9 +630,9 @@ export class Pipeline {
-       halo: single('halos', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }),
+@@ -599,8 +607,8 @@ export class Pipeline {
        core: single('lamps', size),
        pool: many('lamp light', { width: Math.ceil(w / COARSE), height: Math.ceil(h / COARSE) }, [HALF, HALF]),
--      paths: many('paths', half, [HALF, HALF, HALF]),
-+      paths: this.labActive ? undefined : many('paths', half, [HALF, HALF, HALF]),
-       past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
+       paths: many('paths', half, [HALF, HALF, HALF]),
+-      past: [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
 -      wave: [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
-+      wave: this.labActive ? [] : [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
++      past: this.raster.compact ? [] : [0, 1].map(() => many('path history', half, [HALF, HALF, HALF])),
++      wave: this.raster.compact ? [] : [0, 1].map(() => many('wavelet', half, [HALF, HALF])),
        image: output?.image ?? [0, 1].map(() => single('supersampled', { width, height })),
        glow,
        wide,
-@@ -618,7 +643,8 @@ export class Pipeline {
-     if (!t) return
-     t.soak?.dispose()
-     t.air?.dispose()
--    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, t.paths, ...t.past, ...t.wave])
-+    t.paths?.dispose()
-+    for (const x of [t.main, t.lit, t.hazy, t.halo, t.core, t.pool, ...t.past, ...t.wave])
-       x.dispose()
-     this.targets = undefined
-     this.freshPaths = true
-@@ -637,10 +663,21 @@ export class Pipeline {
-     // Shader compilation, asset preparation and hidden tabs are not evidence
-     // that the GPU should draw fewer pixels. Measure sustained flight instead.
-     const stable = canvas?.dataset.state === 'ready' && canvas.dataset.scenery !== 'loading'
--    const changed = this.budget.update(width, height, engine.getDeltaTime(), true, stable)
--    if (changed || this.targets?.width !== width || this.targets.height !== height) {
--      const output = this.free(width, height)
--      this.targets = this.allocate(width, height, output)
-+    const status = this.lab && lightStatus(this.lab.probe.effect, this.lab.incident.effect)
-+    const switchLight = !!this.labActive !== (status === 'active')
-+    if (status && status !== 'active' && canvas && canvas.dataset.labLight !== status)
-+      canvas.dataset.labLight = status
-+    if (switchLight) {
-+      // The two histories use different alpha channels. Also discard the
-+      // final temporal image when crossing this boundary in either direction.
-+      this.labActive = status === 'active'
-+      this.reset = true
-+    }
-+    const changed = this.budget.update(width, height, this.reprojection?.cadence() ?? engine.getDeltaTime(), true, stable)
-+    const extra = 2 * (this.reprojection?.border ?? 0)
-+    if (changed || switchLight || this.targets?.width !== width + extra || this.targets.height !== height + extra) {
-+      const output = this.free(width + extra, height + extra)
-+      this.targets = this.allocate(width + extra, height + extra, output)
-       if (canvas) {
-         canvas.dataset.renderSize = this.targets.w + 'x' + this.targets.h
-         canvas.dataset.optics = 'temporal'
-@@ -706,7 +743,7 @@ export class Pipeline {
-       0,
-     )
-   }
--  private drawn_ = { name: '', target: null as RenderTargetWrapper | null }
-+  private drawn_ = { name: '', target: null as RenderTargetWrapper | null, effect: undefined as Effect | undefined }
-   private submit(points: number) {
-     if (points) this.engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
-     else this.quad.draw()
-@@ -724,15 +761,17 @@ export class Pipeline {
-       gl.clear(gl.COLOR_BUFFER_BIT)
-       this.engine.bindFramebuffer(this.drawn_.target)
-       this.quad.setViewport()
--      this.quad.bindBuffers(this.stages[stage as keyof Pipeline['stages']].effect)
-+      this.quad.bindBuffers(this.drawn_.effect!)
-       this.submit(points)
-     }
-   }
--  private bind(name: keyof Pipeline['stages'], target: RenderTargetWrapper | null) {
-+  private bind(name: keyof Pipeline['stages'] | 'irradiance', target: RenderTargetWrapper | null) {
-     const { engine, quad } = this,
--      wrapper = this.stages[name]
-+      wrapper = name === 'irradiance' ? this.lab!.probe :
-+        name === 'trace' && this.labActive ? this.lab!.incident : this.stages[name]
-     this.drawn_.name = name
-     this.drawn_.target = target
-+    this.drawn_.effect = wrapper.effect
-     if (target) engine.bindFramebuffer(target)
-     else engine.restoreDefaultFramebuffer()
-     const gl = engine._gl as WebGL2RenderingContext
-@@ -1117,7 +1156,23 @@ export class Pipeline {
-       const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
-       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
-     }
--    let effect = this.bind('trace', t.paths)
-+    if (this.labActive) {
-+      this.energy ??= engine.createRenderTargetTexture(
-+        { width: probeSide, height: probeSide },
-+        {
-+          label: 'sky irradiance', type: HALF, samplingMode: 2, format: Constants.TEXTUREFORMAT_RGBA,
-+          generateDepthBuffer: false, generateMipMaps: false,
-+        },
-+      )
-+      // The cube may change in place. Always integrate the currently
-+      // published sky, including while the next reflection is being drawn.
-+      const probe = this.bind('irradiance', this.energy)
-+      probe._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
-+      probe.setFloat('skyMips', skyMips)
-+      probe.setFloat('shown', frame.shown)
-+      this.draw()
-+    }
-+    let effect = this.bind('trace', t.paths ?? t.past[now])
-     this.towardSun(effect)
+@@ -1114,71 +1122,85 @@ export class Pipeline {
      effect.setFloat('portShare', this.portShare)
      effect.setFloat('sunMapped', flag(this.mapped))
-@@ -1153,38 +1208,45 @@ export class Pipeline {
-     effect.setMatrix('shipBefore', this.shipBefore)
-     effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
-     effect._bindTexture('guidePast', t.past[1 - now].textures![2])
-+    if (this.labActive) {
-+      effect._bindTexture('energyMap', this.energy!.texture!)
-+      effect._bindTexture('mirrorPast', t.past[1 - now].textures![1])
-+      effect.setFloat('moving', flag(this.moving))
-+    }
-     this.draw()
-
+     effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
+-    effect.setFloat4('plan', ...plan)
+-    effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
+     this.surfaces(effect)
+     this.see(effect)
+     effect.setFloat('frame', this.count)
+     const { x, y, dx, dy } = this.grid
+     effect.setFloat4('pathGrid', x, y, dx, dy)
+     effect.setFloat('shown', frame.shown)
+-    // A ship over open terrain still has a packed static root, but both
+-    // of its children are empty leaves. Only moving solids can be hit.
+-    effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
+-    const rise = this.web.streetRise
+-    effect.setFloat('streetRise', rise)
+-    effect.setFloat('chartBend', 0.5 / RADIUS)
+-    if (rise) {
+-      const b = this.web.terminalBounds
+-      effect.setFloat3('terminalLow', b[0], b[1], b[2])
+-      effect.setFloat3('terminalHigh', b[3], b[4], b[5])
+-    }
+-    effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
++    const bindAll = (names: string[], from: RenderTargetWrapper) =>
++      names.forEach((n, i) => effect._bindTexture(n, from.textures![i]))
+     effect._bindTexture('sky', sky?.getInternalTexture() ?? engine.emptyCubeTexture)
+     effect.setFloat('skyMips', skyMips)
+     effect.setMatrix('toSite', this.toSolids)
+     effect.setVector3('sunward', frame.sunward)
+-    effect.setColor3('sunLight', frame.sun)
+-    effect.setFloat('sunSpread', 0.0068)
+-    effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))
+-    effect.setFloat('kindled', frame.kindled)
+-    effect.setFloat('grounded', 1)
+-    effect.setMatrix('siteBefore', this.siteBefore)
+-    effect.setMatrix('shipBefore', this.shipBefore)
+-    effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
+-    effect._bindTexture('guidePast', t.past[1 - now].textures![2])
+-    this.draw()
+-
 -    effect = this.bind('gather', t.past[now])
 -    this.see(effect)
-+    let from = t.past[now]
-     const bindAll = (names: string[], from: RenderTargetWrapper) =>
-       names.forEach((n, i) => effect._bindTexture(n, from.textures![i]))
+-    const bindAll = (names: string[], from: RenderTargetWrapper) =>
+-      names.forEach((n, i) => effect._bindTexture(n, from.textures![i]))
 -    bindAll(['bounceNow', 'mirrorNow', 'guideNow'], t.paths)
 -    bindAll(['bouncePast', 'mirrorPast', 'guidePast'], t.past[1 - now])
 -    effect._bindTexture('surfaceBase', this.skin(2))
 -    effect.setMatrix('siteBefore', this.siteBefore)
 -    effect.setMatrix('shipBefore', this.shipBefore)
 -    effect.setFloat2('full', t.w, t.h)
--    effect.setFloat('frame', this.count)
+-    effect.setFloat4('pathGrid', x, y, dx, dy)
 -    effect.setFloat('reset', flag(this.reset || this.freshPaths))
 -    effect.setFloat('moving', flag(this.moving))
 -    this.draw()
--
++    let from = t.paths
++    if (this.raster.compact) {
++      const hull = this.hull
++      effect.setFloat('solid', flag(!!hull && frame.ship.isEnabled()))
++      effect.setMatrix('toShip', this.toShip)
++      if (hull) {
++        effect.setFloat3('lowHull', ...(hull.low as [number, number, number]))
++        effect.setFloat3('spanHull', ...(hull.extent as [number, number, number]))
++      }
++      effect._bindTexture('shape', hull?.texture.getInternalTexture() ?? engine.emptyTexture3D)
++      this.draw()
++      if (canvas && canvas.dataset.labFlight !== 'raster') canvas.dataset.labFlight = 'raster'
++    } else {
++      effect.setFloat4('plan', ...plan)
++      effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
++      // A ship over open terrain still has a packed static root, but both
++      // of its children are empty leaves. Only moving solids can be hit.
++      effect.setFloat4('roots', this.web.hasStatic ? this.web.root : -1, 0, this.web.moving, flag(enabled))
++      const rise = this.web.streetRise
++      effect.setFloat('streetRise', rise)
++      effect.setFloat('chartBend', 0.5 / RADIUS)
++      if (rise) {
++        const b = this.web.terminalBounds
++        effect.setFloat3('terminalLow', b[0], b[1], b[2])
++        effect.setFloat3('terminalHigh', b[3], b[4], b[5])
++      }
++      effect._bindTexture('web', this.web.texture?.getInternalTexture() ?? engine.emptyTexture)
++      effect.setColor3('sunLight', frame.sun)
++      effect.setFloat('sunSpread', 0.0068)
++      effect.setFloat('sparing', flag(!this.reset && !this.freshPaths))
++      effect.setFloat('kindled', frame.kindled)
++      effect.setFloat('grounded', 1)
++      effect.setMatrix('siteBefore', this.siteBefore)
++      effect.setMatrix('shipBefore', this.shipBefore)
++      effect._bindTexture('bouncePast', t.past[1 - now].textures![0])
++      effect._bindTexture('guidePast', t.past[1 - now].textures![2])
++      this.draw()
+
 -    let from = t.past[now]
 -    for (let level = 0; level < 4; level++) {
 -      const to = t.wave[level & 1]
 -      effect = this.bind('smooth', to)
-+    if (t.paths) {
 +      effect = this.bind('gather', t.past[now])
        this.see(effect)
 -      bindAll(['bounceMap', 'mirrorMap'], from)
@@ -789,14 +378,16 @@ index 5183c84ef467df8864eabf61afc8484e41eff6d0..5eee260005097071e178abb825a9087c
 +      effect.setMatrix('siteBefore', this.siteBefore)
 +      effect.setMatrix('shipBefore', this.shipBefore)
        effect.setFloat2('full', t.w, t.h)
-       effect.setFloat('frame', this.count)
+-      effect.setFloat2('pathCorner', x, y)
 -      effect.setFloat('stride', 1 << level)
 -      effect.setFloat('level', level)
++      effect.setFloat4('pathGrid', x, y, dx, dy)
 +      effect.setFloat('reset', flag(this.reset || this.freshPaths))
 +      effect.setFloat('moving', flag(this.moving))
        this.draw()
 -      from = to
 +
++      from = t.past[now]
 +      for (let level = 0; level < 4; level++) {
 +        const to = t.wave[level & 1]
 +        effect = this.bind('smooth', to)
@@ -806,7 +397,7 @@ index 5183c84ef467df8864eabf61afc8484e41eff6d0..5eee260005097071e178abb825a9087c
 +        effect._bindTexture('countMap', t.past[now].textures![0])
 +        effect._bindTexture('surfaceBase', this.skin(2))
 +        effect.setFloat2('full', t.w, t.h)
-+        effect.setFloat('frame', this.count)
++        effect.setFloat2('pathCorner', x, y)
 +        effect.setFloat('stride', 1 << level)
 +        effect.setFloat('level', level)
 +        this.draw()
@@ -815,1378 +406,531 @@ index 5183c84ef467df8864eabf61afc8484e41eff6d0..5eee260005097071e178abb825a9087c
      }
 
      // Light of every lamp on what stands around it, before the surfaces are shaded.
-@@ -1234,6 +1296,7 @@ export class Pipeline {
-     effect.setFloat4('skinK', ...frame.skin)
-     light(effect, this.lamps, this.scene.activeCamera!.globalPosition)
-     this.draw()
-+    if (this.labActive && canvas && canvas.dataset.labLight !== 'active') canvas.dataset.labLight = 'active'
-     const land = cover?.land?.camera === this.scene.activeCamera ? cover.land : undefined
-     const clouds = cover?.view?.camera === this.scene.activeCamera ? cover.view : undefined
-     if ((land || clouds) && !this.view) {
-@@ -1372,16 +1435,24 @@ export class Pipeline {
-     effect._bindTexture('glare', t.glow[t.glow.length - 1].texture!)
-     effect.setFloat('open', this.open)
-     this.draw()
--    effect = this.bind('film', null)
--    effect._bindTexture('source', t.image[now].texture!)
--    effect._bindTexture('glow', source.texture!)
--    effect._bindTexture('meter', t.meter.texture!)
--    effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
--    effect.setFloat('bloom', frame.bloom)
--    effect.setFloat('frame', this.count)
--    effect.setFloat('exposure', this.exposure)
--    effect.setFloat('raw', this.view ? 1 : 0)
--    this.draw()
-+    if (this.reprojection?.border) {
-+      this.reprojection.crop({
-+        width: t.width, height: t.height, image: t.image[now].texture!,
-+        glow: source.texture!, meter: t.meter.texture!, bloom: frame.bloom,
-+        frame: this.count, exposure: this.exposure,
-+      })
-+    } else {
-+      effect = this.bind('film', null)
-+      effect._bindTexture('source', t.image[now].texture!)
-+      effect._bindTexture('glow', source.texture!)
-+      effect._bindTexture('meter', t.meter.texture!)
-+      effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
-+      effect.setFloat('bloom', frame.bloom)
-+      effect.setFloat('frame', this.count)
-+      effect.setFloat('exposure', this.exposure)
-+      effect.setFloat('raw', this.view ? 1 : 0)
-+      this.draw()
-+    }
-     if (!this.view) this.falling()
-     engine.depthCullingState.depthTest = true
-     engine.setDepthWrite(true)
-@@ -1389,6 +1460,7 @@ export class Pipeline {
-     this.reset = false
-     this.freshPaths = false
-     this.projected++
-+    this.reprojection?.completed()
-   }
-
-   /** Whatever falls or blows, over the finished frame and its own depth. */
-@@ -1453,12 +1525,16 @@ export class Pipeline {
-   }
-
-   dispose() {
-+    this.reprojection?.dispose()
-     this.creepGrain?.dispose()
-     this.creepMap?.dispose()
-     this.haze.dispose()
-     for (const undo of this.release) undo()
-     this.free()
-     for (const s of Object.values(this.stages)) s.dispose()
-+    this.lab?.probe.dispose()
-+    this.lab?.incident.dispose()
-+    this.energy?.dispose()
-     this.roof?.dispose()
-     this.snow?.dispose()
-     this.drifts?.dispose()
-diff --git a/apps/web/src/sandbox/light/reprojection.glsl.ts b/apps/web/src/sandbox/light/reprojection.glsl.ts
+@@ -1196,7 +1218,7 @@ export class Pipeline {
+     this.surfaces(effect)
+     this.see(effect)
+     bindAll(['bounceMap', 'mirrorMap'], from)
+-    effect._bindTexture('guideMap', t.past[now].textures![2])
++    effect._bindTexture('guideMap', (this.raster.compact ? t.paths : t.past[now]).textures![2])
+     effect.setVector3('sunward', frame.sunward)
+     effect.setColor3('sunLight', frame.sun)
+     effect.setColor3('fogTint', withoutDust(this.scene.fogColor, this.fogTint))
+diff --git a/apps/web/src/sandbox/light/raster.test.mjs b/apps/web/src/sandbox/light/raster.test.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..49cf7095f57978ffefe2f421dba93265c8f3d6a0
+index 0000000000000000000000000000000000000000..7bad981ab6714d08d7a653c59979ab7779ee2ae7
 --- /dev/null
-+++ b/apps/web/src/sandbox/light/reprojection.glsl.ts
-@@ -0,0 +1,118 @@
-+/**
-+ * Work backwards along the epipolar line, in the same unjittered reference
-+ * that resolveShader writes. Its alpha is positive ground depth, negative
-+ * hull depth, or zero sky. Never linearly filter this guide across an edge.
-+ * No warp writes the lighting history, so errors cannot accumulate.
-+ */
-+export const referenceShader = String.raw`
-+uniform vec2 crop;
-+uniform float warping,hullDepth;
-+uniform vec4 newLens,oldLens,upHeight;
-+uniform mat4 groundMotion,hullMotion;
-+
-+float signedZ(vec2 uv){
-+  ivec2 end=textureSize(source,0)-1;
-+  return texelFetch(source,clamp(ivec2(uv/pitch),ivec2(0),end),0).a;
-+}
-+bool containsUV(vec2 uv){
-+  return all(lessThan(abs(uv-.5),vec2(.5)-pitch));
-+}
-+// At infinity translation has disappeared. For old axial depth d the
-+// same ray intersects the old image at line.xy + line.zw / d.
-+vec4 oldRay(vec3 ray,vec3 eye){
-+  vec2 r=ray.xy/max(.001,-ray.z);
-+  return vec4(.5+.5*(r*oldLens.xy-oldLens.zw),.5*oldLens.xy*(eye.xy+r*eye.z));
-+}
-+vec2 atDepth(vec4 line,float depth){
-+  return line.xy+line.zw/max(1.,depth);
-+}
-+float axialError(vec2 a,vec2 b){
-+  vec2 v=abs((a-b)/pitch);
-+  return max(v.x,v.y);
-+}
-+// The hull is a separate rigid layer, even when the chase camera and
-+// ship are stationary with respect to one another.
-+bool onHull(vec4 line,float z,out vec2 q){
-+  vec2 a=atDepth(line,z);
-+  float first=-signedZ(a);
-+  if(first<=0.)return false;
-+  q=atDepth(line,first);
-+  float next=-signedZ(q);
-+  if(next<=0.||!containsUV(q))return false;
-+  vec2 b=atDepth(line,next);
-+  if(axialError(q,b)>1.5||signedZ(b)>=0.)return false;
-+  q=b;
-+  return true;
-+}
-+// For the current ray, find a depth in the reference that projects back
-+// to within one pixel. A sky sample is valid only at the infinite end.
-+bool surfaceAt(vec4 line,vec2 seed,out vec2 q){
-+  float a=signedZ(seed);
-+  if(a<0.)return false;
-+  q=a>0.?atDepth(line,a):line.xy;
-+  if(!containsUV(q))return false;
-+  float b=signedZ(q);
-+  if(b<0.)return false;
-+  vec2 r=b>0.?atDepth(line,b):line.xy;
-+  if(!containsUV(r))return false;
-+  float d=signedZ(r);
-+  if(d<0.)return false;
-+  vec2 found=d>0.?atDepth(line,d):line.xy;
-+  if(axialError(r,found)>1.15||!containsUV(found)||signedZ(found)<0.)return false;
-+  q=found;
-+  return true;
-+}
-+// The back of an occluder was never photographed. Follow the background
-+// toward the last available texel instead of stretching a foreground
-+// object, reflecting the framebuffer boundary or uncovering a black gap.
-+// This is an approximation. Only small movements are admitted by planWarp.
-+vec2 uncovered(vec4 line,vec2 estimate,vec2 centre){
-+  vec2 farEnd=clamp(line.xy,pitch,1.-pitch);
-+  vec2 nearEnd=clamp(estimate,pitch,1.-pitch);
-+  vec2 fallback=centre;
-+  float farthest=-1.;
-+  for(int i=0;i<5;i++){
-+    vec2 trial=mix(farEnd,nearEnd,float(i)*.25);
-+    float d=signedZ(trial);
-+    if(d<0.)continue;
-+    if(d==0.)d=1e6;
-+    if(d>farthest){fallback=trial;farthest=d;}
-+  }
-+  if(farthest>=0.)return fallback;
-+  // A newly exposed strip of background around the *old* ship footprint.
-+  // Probe both axes, taking a non-ship neighbour before crossing the hull.
-+  const vec2 directions[4]=vec2[4](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1));
-+  for(int i=1;i<=8;i++){
-+    for(int j=0;j<4;j++){
-+      vec2 tap=farEnd+pitch*directions[j]*float(i);
-+      if(containsUV(tap)&&signedZ(tap)>=0.)return (floor(tap/pitch)+.5)*pitch;
-+    }
-+  }
-+  return fallback;
-+}
-+vec2 referenceUV(vec2 uv){
-+  vec2 centre=.5+(uv-.5)*crop;
-+  if(warping<.5)return centre;
-+  vec3 ray=vec3((uv*2.-1.+newLens.zw)/newLens.xy,-1.);
-+  vec4 hull=oldRay(mat3(hullMotion)*ray,hullMotion[3].xyz);
-+  vec2 place;
-+  if(onHull(hull,hullDepth,place))return place;
-+  // A zoom changes how far the nose and tail move relative to their
-+  // centre. Check both ends without charging the rest of the screen.
-+  vec2 offset=abs((atDepth(hull,hullDepth)-.5)*2./oldLens.xy);
-+  if(max(offset.x,offset.y)*max(1.,hullDepth-15.)<20.){
-+    if(onHull(hull,hullDepth-11.,place))return place;
-+    if(onHull(hull,hullDepth+11.,place))return place;
-+  }
-+  vec3 ref=mat3(groundMotion)*ray;
-+  vec4 ground=oldRay(ref,groundMotion[3].xyz);
-+  // Start at the chart below the eye. The other seed handles a ridge
-+  // or building in front of the horizon and sky above that ridge.
-+  float down=-dot(ray,upHeight.xyz);
-+  float d=-groundMotion[3].z-ref.z*upHeight.w/max(.001,down);
-+  vec2 estimate=atDepth(ground,d);
-+  if(surfaceAt(ground,estimate,place))return place;
-+  if(surfaceAt(ground,ground.xy,place))return place;
-+  return uncovered(ground,estimate,centre);
-+}
-+`
-diff --git a/apps/web/src/sandbox/light/reprojection.ts b/apps/web/src/sandbox/light/reprojection.ts
-new file mode 100644
-index 0000000000000000000000000000000000000000..790c7d2c5b5ceb70f10ed64245028103a3ceeee9
---- /dev/null
-+++ b/apps/web/src/sandbox/light/reprojection.ts
-@@ -0,0 +1,215 @@
-+import { Constants } from '@babylonjs/core/Engines/constants'
-+import type { Engine } from '@babylonjs/core/Engines/engine'
-+import type { Camera } from '@babylonjs/core/Cameras/camera'
-+import type { Scene } from '@babylonjs/core/scene'
-+import { Matrix } from '@babylonjs/core/Maths/math.vector'
-+import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer'
-+import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
-+import { borderFor, extendProjection, planWarp, validView, type Viewpoint, type Warp } from '../renderer/reprojection'
-+import { referenceShader } from './reprojection.glsl'
-+import { filmPass } from './passes'
-+
-+type Photo = {
-+  width: number
-+  height: number
-+  image: InternalTexture
-+  glow: InternalTexture
-+  meter: InternalTexture
-+  bloom: number
-+  frame: number
-+  exposure: number
-+}
-+
-+/** Opt-in experiment. Only keep references to the last *completed* light
-+ * targets. A presentation doesn't advance scene, jitter, or history counters.
-+ * Never read pixels back, copy the framebuffer, or wait for a GPU fence. */
-+export class Reprojection {
-+  private readonly scene: Scene
-+  private readonly engine: Engine
-+  private readonly camera: Camera
-+  private readonly data: DOMStringMap
-+  private readonly quad: EffectRenderer
-+  private readonly wrapper: EffectWrapper
-+  private reference?: { photo: Photo; pose: Viewpoint }
-+  private current?: Viewpoint
-+  private last?: Viewpoint
-+  private held = 0
-+  private full = 0
-+  private reused = 0
-+  private reason = 'initial'
-+  private kind: 'none' | 'full' | 'reprojected' = 'none'
-+  private elapsed = 0
-+  private intervals = 0
-+  border = 0
-+
-+  constructor(scene: Scene, engine: Engine, camera: Camera, canvas: HTMLCanvasElement) {
-+    this.scene = scene
-+    this.engine = engine
-+    this.camera = camera
-+    this.data = canvas.dataset
-+    this.data.labReprojection = 'compiling'
-+    this.quad = new EffectRenderer(engine)
-+    this.wrapper = new EffectWrapper({
-+      engine,
-+      name: 'Reference camera • signed depth',
-+      fragmentShader: filmPass(referenceShader).replace('in vec2 vUV', 'varying vec2 vUV'),
-+      uniformNames: ['pitch', 'bloom', 'frame', 'exposure', 'raw', 'crop', 'warping', 'hullDepth',
-+        'newLens', 'oldLens', 'upHeight', 'groundMotion', 'hullMotion'],
-+      samplerNames: ['source', 'glow', 'meter'],
-+    })
-+  }
-+
-+  invalidate() {
-+    this.reference = undefined
-+    this.last = undefined
-+    this.held = 0
-+    this.elapsed = this.intervals = 0
-+  }
-+
-+  /** Include *all* intervals in resolution feedback. Sending only the
-+   * interval after the last warp would mislead the quality controller. */
-+  cadence() {
-+    const ms = this.intervals ? this.elapsed / this.intervals : this.engine.getDeltaTime()
-+    this.elapsed = this.intervals = 0
-+    return ms
-+  }
-+
-+  /** Called after flight controls and camera, before updating scenery.
-+   * A string means that this viewpoint requires the ordinary full path. */
-+  begin(view: Viewpoint | string, ready: boolean) {
-+    this.elapsed += this.engine.getDeltaTime()
-+    this.intervals++
-+    this.kind = 'none'
-+    this.current = undefined
-+    const effect = this.wrapper.effect
-+    if (!effect.isReady()) {
-+      this.reason = this.data.labReprojection = effect.getCompilationError() ? 'unsupported' : 'compiling'
-+      return false
-+    }
-+    this.data.labReprojection = 'active'
-+    if (typeof view === 'string') {
-+      this.reason = view
-+      return false
-+    }
-+    if (!validView(view) || Math.max(view.width,view.height) + 2 * borderFor(view.height) > this.engine.getCaps().maxTextureSize) {
-+      this.reason = 'invalid'
-+      return false
-+    }
-+    this.current = view
-+    if (!ready || !this.reference || !this.last) {
-+      this.reason = ready ? 'initial' : 'building'
-+      return false
-+    }
-+    const { pose, photo } = this.reference
-+    const warp = planWarp(pose, this.last, view, this.held)
-+    if (typeof warp === 'string') {
-+      this.reason = warp
-+      return false
-+    }
-+    if (this.engine._currentRenderTarget || photo.width !== view.width + 2 * warp.border ||
-+        photo.height !== view.height + 2 * warp.border || !photo.image.isReady ||
-+        !photo.glow.isReady || !photo.meter.isReady) {
-+      this.reason = 'targets'
-+      return false
-+    }
-+    this.scene.updateTransformMatrix()
-+    this.draw(photo, view, warp)
-+    this.held++
-+    this.kind = 'reprojected'
-+    this.reason = 'motion'
-+    this.last = view
-+    return true
-+  }
-+
-+  /** The guard is drawn in addition to all the ordinary pixels. Extend
-+   * both the culling projection and surface attachments. Change no lens
-+   * used by input, picking, flight detail selection or cockpit overlays. */
-+  beforeDraw(allowed: boolean) {
-+    this.reference = undefined
-+    this.last = undefined
-+    this.held = 0
-+    this.border = 0
-+    if (!this.current || !allowed) return
-+    const { width, height, projection } = this.current
-+    this.border = borderFor(height)
-+    this.camera.freezeProjectionMatrix(extendProjection(projection, width, height, this.border))
-+  }
-+
-+  restore() {
-+    if (!this.border) return
-+    this.camera.unfreezeProjectionMatrix()
-+    this.scene.updateTransformMatrix(true)
-+    this.border = 0
-+  }
-+
-+  /** Replaces only the final film stage of a guarded full draw. No
-+   * dependency on the contents of the default framebuffer after swap. */
-+  crop(photo: Photo) {
-+    const pose = this.current!
-+    this.draw(photo, pose)
-+    this.reference = { photo, pose }
-+    this.last = pose
-+  }
-+
-+  /** Only Pipeline.finish may certify a completed full presentation. */
-+  completed() {
-+    this.kind = 'full'
-+  }
-+
-+  record(visible: boolean) {
-+    if (!visible) return
-+    if (this.kind === 'full') this.full++
-+    if (this.kind === 'reprojected') this.reused++
-+    const d = this.data
-+    d.labReprojectionFrame = this.kind
-+    d.labReprojectionReason = this.kind === 'none' ? 'incomplete' : this.reason
-+    d.labReprojectionFull = String(this.full)
-+    d.labReprojectionReused = String(this.reused)
-+    d.labReprojectionPartial = '0'
-+    d.labReprojectionAge = String(this.held)
-+    d.labReprojectionBorder = String(this.reference ? borderFor(this.reference.pose.height) : 0)
-+    d.labReprojectionMs = String(this.current && this.reference ? this.current.ms - this.reference.pose.ms : 0)
-+  }
-+
-+  private draw(photo: Photo, pose: Viewpoint, warp?: Warp) {
-+    const { engine, quad, wrapper } = this
-+    engine.restoreDefaultFramebuffer()
-+    quad.setViewport()
-+    engine.setAlphaMode(Constants.ALPHA_DISABLE)
-+    engine.setColorWrite(true)
-+    quad.applyEffectWrapper(wrapper)
-+    engine.setDepthWrite(false)
-+    const e = wrapper.effect
-+    e._bindTexture('source', photo.image)
-+    e._bindTexture('glow', photo.glow)
-+    e._bindTexture('meter', photo.meter)
-+    e.setFloat2('pitch', 1 / photo.width, 1 / photo.height)
-+    e.setFloat2('crop', pose.width / photo.width, pose.height / photo.height)
-+    e.setFloat('bloom', photo.bloom)
-+    e.setFloat('frame', photo.frame)
-+    e.setFloat('exposure', photo.exposure)
-+    e.setFloat('raw', 0)
-+    e.setFloat('warping', warp ? 1 : 0)
-+    if (warp) {
-+      const old = this.reference!.pose
-+      const then = extendProjection(old.projection, old.width, old.height, warp.border).m
-+      const now = pose.projection.m, eye = Matrix.Invert(pose.view).m
-+      e.setFloat4('oldLens', then[0], then[5], then[8], then[9])
-+      e.setFloat4('newLens', now[0], now[5], now[8], now[9])
-+      e.setFloat4('upHeight', eye[1], eye[5], eye[9], pose.above)
-+      e.setFloat('hullDepth', -old.view.m[14])
-+      e.setMatrix('groundMotion', warp.ground)
-+      e.setMatrix('hullMotion', warp.ship)
-+    }
-+    quad.draw()
-+    engine.depthCullingState.depthTest = true
-+    engine.setDepthWrite(true)
-+    this.scene.resetCachedMaterial()
-+  }
-+
-+  dispose() {
-+    this.invalidate()
-+    this.wrapper.dispose()
-+    this.quad.dispose()
-+  }
-+}
-diff --git a/apps/web/src/sandbox/port/instanceBounds.ts b/apps/web/src/sandbox/port/instanceBounds.ts
-index 6c35bf88e6fe6a1ee2eb47f04b577cc86fd437bd..b0a81da14757115166cccfa371d20e19cf538f8a 100644
---- a/apps/web/src/sandbox/port/instanceBounds.ts
-+++ b/apps/web/src/sandbox/port/instanceBounds.ts
-@@ -1,8 +1,22 @@
- import type { Mesh } from '@babylonjs/core/Meshes/mesh'
--import { Vector3 } from '@babylonjs/core/Maths/math.vector'
-+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-+import type { Observer } from '@babylonjs/core/Misc/observable'
-+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-
- const low = new Vector3(), high = new Vector3()
- const axis = ['x', 'y', 'z'] as const
-+type Tier = { after: Observer<TransformNode> | null; deferred: boolean }
-+const tiers = new WeakMap<Mesh, Tier>()
-+
-+// Only the owner knows whether there is work beyond updating an empty box.
-+export function deferEmptyTier(mesh: Mesh) {
-+  const tier = tiers.get(mesh)
-+  if (!tier) return false
-+  const observers = mesh.onAfterWorldMatrixUpdateObservable.observers
-+  if (tier.after ? observers.length !== 1 || observers[0] !== tier.after : observers.length) return false
-+  tier.deferred = true
-+  return true
-+}
-
- // Pitch and window fittings write affine transforms. For each output
- // component, select the two opposite corners that produce the extrema.
-@@ -32,6 +46,8 @@ function fit(mesh: Mesh, count: number) {
-  * prefix can change its local box. Babylon still transforms that box on
-  * every world-matrix update, including survey turns and shadow views. */
- export function instanceBounds(mesh: Mesh) {
-+  const tier: Tier | undefined = mesh.getScene().metadata?.labRetained ? { after: null, deferred: false } : undefined
-+  if (tier) tiers.set(mesh, tier)
-   let count = mesh.thinInstanceCount
-   let tracking = false
-   return (written: boolean) => {
-@@ -39,14 +55,21 @@ export function instanceBounds(mesh: Mesh) {
-     // before then to give a shadow-only outline its own static placements.
-     if (!tracking) {
-       mesh.doNotSyncBoundingInfo = true
--      mesh.onAfterWorldMatrixUpdateObservable.add(() => {
-+      const after = mesh.onAfterWorldMatrixUpdateObservable.add(() => {
-         if (mesh.thinInstanceCount) mesh._updateBoundingInfo()
-         // Empty detail tiers draw nothing. Update the world box when the
-         // tier returns, even if every old matrix is still in its buffer.
-         else count = 0
-       })
-+      if (tier) tier.after = after
-       tracking = true
-     }
-+    // Even a byte-identical returning prefix needs the current world
-+    // transform before a reflection or shadow can read its bounds.
-+    if (tier?.deferred && mesh.thinInstanceCount) {
-+      tier.deferred = false
-+      mesh.computeWorldMatrix()
-+    }
-     if (written || count !== mesh.thinInstanceCount) {
-       count = mesh.thinInstanceCount
-       if (count) fit(mesh, count)
-diff --git a/apps/web/src/sandbox/renderer/reprojection.test.mjs b/apps/web/src/sandbox/renderer/reprojection.test.mjs
-new file mode 100644
-index 0000000000000000000000000000000000000000..03adbe874046a1c9e5eb4eb19d0e28bb07488768
---- /dev/null
-+++ b/apps/web/src/sandbox/renderer/reprojection.test.mjs
-@@ -0,0 +1,103 @@
-+import assert from 'node:assert/strict'
++++ b/apps/web/src/sandbox/light/raster.test.mjs
+@@ -0,0 +1,51 @@
 +import test from 'node:test'
-+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-+import { borderFor, extendProjection, planWarp, referenceRay, validView } from './reprojection.ts'
++import assert from 'node:assert/strict'
++import {incidentShader, rasterExtent, rasterExperiment} from './raster.ts'
 +
-+const point = (x, y, z) => new Vector3(x, y, z)
-+const chart = {}, origin = point(0, 400, 0)
-+const view = (options = {}) => ({
-+  ms: 1000, time: 3, chart, mode: 'track', speed: 160, power: 0, gear: 0,
-+  width: 1280, height: 720, above: 400, clearance: 400,
-+  origin, view: Matrix.Translation(0, 0, -61), hull: Matrix.Identity(),
-+  projection: Matrix.PerspectiveFovRH(.75, 1280 / 720, .16, 52000),
-+  ...options,
-+})
-+const moved = options => view({ ms: 1033, time: 3.033, origin: point(4, 400, 0), ...options })
-+const close = (a, b, error = .00001) => assert.ok(Math.abs(a - b) < error, `${a} vs ${b}`)
-+const uv = (p, matrix) => {
-+  const q = Vector3.TransformCoordinates(p, matrix)
-+  return [(q.x + 1) / 2, (q.y + 1) / 2]
-+}
-+
-+test('real extra pixels around the full view keep the requested pixels per degree', () => {
-+  const { projection: p } = view()
-+  for (const [w, h] of [[1280, 720], [1281, 717], [640, 960]]) {
-+    const border = borderFor(h)
-+    const large = extendProjection(p, w, h, border)
-+    for (const a of [point(0, 0, -1), point(-13, 5, -50), point(8, -4, -40)]) {
-+      const [x, y] = uv(a, p), [u, v] = uv(a, large)
-+      close(x * w + border, u * (w + 2 * border), .0002)
-+      close(y * h + border, v * (h + 2 * border), .0002)
++test('opt in explicitly and keep normal optics at their original sampling density',()=>{
++  for(const k of [null, 'stock','light','reprojection','', 'false', 'balanced-ish'])
++    assert.deepEqual(rasterExperiment(k),{compact:false,scale:1})
++  assert.deepEqual(rasterExperiment('raster'),{compact:true,scale:1})
++  for(const name of ['raster','raster64','balanced']){
++    const {compact,scale}=rasterExperiment(name)
++    assert(compact)
++    for(let n=2;n<4097;n++){
++      const span=rasterExtent(n,scale)
++      assert(span>=2&&span%2===0&&Math.abs(span-scale*n)<=1)
++      if(name==='raster')assert.equal(span,Math.round(n/2)*2)
 +    }
-+    assert.equal(p.m[10], large.m[10])
-+    assert.equal(p.m[14], large.m[14])
 +  }
 +})
-+
-+test('a moving chase camera separates rigid hull, near ground, distant ground and infinite sky', () => {
-+  const old = view(), now = moved()
-+  const plan = planWarp(old, old, now, 0)
-+  assert.equal(typeof plan, 'object')
-+  const centre = point(0, 0, -1)
-+  const ray = referenceRay(plan.ground, old.projection, centre)
-+  const hull = referenceRay(plan.ship, old.projection, centre)
-+  close(hull.u + hull.du / 61, .5)
-+  close(ray.u, .5)
-+  assert.ok(ray.du > 0)
-+  close(ray.du / 100, 4 * (ray.du / 400))
-+  for (const depth of [75, 160, 425, 6200]) {
-+    const [u, v] = uv(point(4, 0, -depth), old.projection)
-+    close(ray.u + ray.du / depth, u)
-+    close(ray.v + ray.dv / depth, v)
-+  }
++test('all light inputs are current with a signed particle guide for the current output',()=>{
++  assert.doesNotMatch(incidentShader,/\b(?:web|guidePast|bouncePast|castRay|walk)\b/)
++  assert.match(incidentShader,/guide=vec4\(octEncode\(N\),\(ship\?-1\.:1\.\)/)
++  assert.match(incidentShader,/texelFetch\(depthMap/)
++  assert.match(incidentShader,/textureLod\(shape/)
++  assert.match(incidentShader,/sunFromMap\(site/)
 +})
-+
-+test('reprojecting the rotated hull through a dolly agrees with direct 3D projection', () => {
-+  const old = view({ hull: Matrix.RotationY(.3) })
-+  const now = moved({ hull: Matrix.RotationY(.303), view: Matrix.Translation(0, 0, -63) })
-+  const plan = planWarp(old, old, now, 0)
-+  assert.equal(typeof plan, 'object', String(plan))
-+  const photo = extendProjection(old.projection, old.width, old.height, plan.border)
-+  for (const part of [point(10, 1, .1), point(-8, 2, -7), point(-4, -2, 6)]) {
-+    const here = Vector3.TransformCoordinates(part, now.hull.multiply(now.view))
-+    const there = Vector3.TransformCoordinates(part, old.hull.multiply(old.view))
-+    const ray = referenceRay(plan.ship, photo, here.scale(1 / -here.z))
-+    const [u, v] = uv(there, photo)
-+    close(ray.u + ray.du / -there.z, u)
-+    close(ray.v + ray.dv / -there.z, v)
-+  }
++if(process.argv.includes('--gpu'))test('WebGL2 compiles and links the incident light shader within baseline sampler limits',async()=>{
++  const {chromium}=await import('playwright')
++  const browser=await chromium.launch({headless:process.platform!=='darwin',args:process.platform==='darwin'?
++    ['--enable-gpu','--use-angle=metal']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
++  try {
++    const page=await browser.newPage()
++    const result=await page.evaluate(src=>{
++      const gl=document.createElement('canvas').getContext('webgl2')
++      if(!gl)throw Error('Missing WebGL2')
++      const program=gl.createProgram()
++      for(const [kind,source] of [[gl.VERTEX_SHADER,'out vec2 vUV; void main(){vUV=vec2(0.);gl_Position=vec4(0.,0.,0.,1.);}'],[gl.FRAGMENT_SHADER,src]]){
++        const shader=gl.createShader(kind)
++        gl.shaderSource(shader,'#version 300 es\n'+source)
++        gl.compileShader(shader)
++        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
++        gl.attachShader(program,shader)
++      }
++      gl.linkProgram(program)
++      if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
++      const names=Array.from({length:gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS)},(_,i)=>gl.getActiveUniform(program,i))
++      return names.filter(x=>[gl.SAMPLER_2D,gl.SAMPLER_3D,gl.SAMPLER_CUBE].includes(x.type)).map(x=>x.name)
++    },incidentShader)
++    assert(result.length<=16)
++    for(const key of ['sky','shape','sunMap','depthMap','surfaceNormal','surfaceBase','surfaceMeta','emission'])assert(result.includes(key))
++  }finally{await browser.close()}
 +})
-+
-+test('an edit of the actual camera counts, identical replies force full samples', () => {
-+  const old = view()
-+  assert.equal(planWarp(old, old, moved({ origin }), 0), 'still')
-+  const zoom = moved({ origin, view: Matrix.Translation(0, 0, -62) })
-+  assert.equal(typeof planWarp(old, old, zoom, 0), 'object')
-+  assert.equal(planWarp(old, zoom, { ...zoom, ms: 1042 }, 1), 'still')
-+  assert.equal(planWarp(old, zoom, moved({ ms: 1067, time: 3.067 }), 3), 'refresh')
-+})
-+
-+test('stale history, turns, brakes, cuts, landing and exposed borders require a new full draw', () => {
-+  const old = view()
-+  for (const [reason, change] of [
-+    ['chart', { chart: {} }], ['mode', { mode: 'chase' }], ['resize', { width: 960 }],
-+    ['invalid', { above: NaN }], ['invalid', { hull: Matrix.Zero() }],
-+    ['age', { time: 2.99 }], ['age', { time: 3.1 }], ['age', { ms: 1180 }],
-+    ['speed', { speed: 0 }], ['controls', { gear: .5 }], ['controls', { power: .6 }],
-+    ['ground', { above: 18 }], ['ground', { clearance: 9 }],
-+    ['travel', { origin: point(24, 400, 0) }],
-+    ['border', { above: 100, origin: point(8, 400, 0) }],
-+    ['zoom', { view: Matrix.Translation(0, 0, -70) }],
-+    ['zoom', { projection: Matrix.PerspectiveFovRH(.65, 16 / 9, .16, 52000) }],
-+    ['hull', { hull: Matrix.RotationX(.05) }],
-+  ]) assert.equal(planWarp(old, old, moved(change), 0), reason)
-+  assert.equal(validView(view({ projection: Matrix.Identity() })), false)
-+})
-+
-+test('all reuse is relative to the last full draw and never a series of individually safe hops', () => {
-+  const old = view(), first = moved(), last = moved({ time: 3.07, ms: 1070, origin: point(9, 400, 0) })
-+  const plan = planWarp(old, first, last, 1)
-+  assert.equal(typeof plan, 'object')
-+  close(plan.ground.m[12], 9)
-+  assert.equal(planWarp(old, last, moved({ time: 3.10, ms: 1100 }), 2), 'age')
-+})
-diff --git a/apps/web/src/sandbox/renderer/reprojection.ts b/apps/web/src/sandbox/renderer/reprojection.ts
+diff --git a/apps/web/src/sandbox/light/raster.ts b/apps/web/src/sandbox/light/raster.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..83be8c056f855af09e5dda23714cbe9a73c28093
+index 0000000000000000000000000000000000000000..2ddd108cf9ca7afbb996edb0dda58e6dd279edf4
 --- /dev/null
-+++ b/apps/web/src/sandbox/renderer/reprojection.ts
-@@ -0,0 +1,127 @@
-+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
++++ b/apps/web/src/sandbox/light/raster.ts
+@@ -0,0 +1,126 @@
++// Direct sky and contact lighting from the current surface buffers.
++// Retain the half-size signed-depth guide used by soft particles. No
++// ray tree, traversal stack, path histories or spatial denoising here.
++import {camera, response, portCoverage} from './glsl.ts'
++import {sunLookup} from './sunmap.ts'
 +
-+/** State at submission, in metres. The scene's origin follows the ship.
-+ * "origin" puts it back on the (flat, floating) chart used by surface.ts. */
-+export type Viewpoint = {
-+  ms: number
-+  time: number
-+  chart: object
-+  mode: string
-+  speed: number
-+  power: number
-+  gear: number
-+  width: number
-+  height: number
-+  above: number
-+  clearance: number
-+  origin: Vector3
-+  view: Matrix
-+  projection: Matrix
-+  hull: Matrix
++export function rasterExperiment(value: string | null) {
++  const compact = value === 'raster' || value === 'raster64' || value === 'balanced'
++  const scale = value === 'raster64' ? .64 : value === 'balanced' ? .77 : 1
++  return {compact, scale}
 +}
-+
-+export type Warp = {
-+  /** Both matrices take a point in current camera coordinates to the
-+   * corresponding point in the reference camera's coordinates. */
-+  ground: Matrix
-+  ship: Matrix
-+  border: number
++export function rasterExtent(n: number, scale: number) {
++  return Math.max(2, Math.round(n * scale / 2) * 2)
 +}
-+
-+/** Extra *real* samples on the reference around the visible camera. Both
-+ * surface and resolved targets grow by this margin. No change to the
-+ * requested angle per display pixel. */
-+export const borderFor = (height: number) => Math.ceil(height / 22)
-+
-+export function extendProjection(projection: Matrix, w: number, h: number, border: number) {
-+  const x = w / (w + 2 * border), y = h / (h + 2 * border)
-+  const p = projection.m
-+  return projection.clone()
-+    .setRowFromFloats(0, p[0] * x, p[1], p[2], p[3])
-+    .setRowFromFloats(1, p[4], p[5] * y, p[6], p[7])
-+    .setRowFromFloats(2, p[8] * x, p[9] * y, p[10], p[11])
++export const incidentShader = String.raw`
++precision highp float;
++precision highp int;
++in vec2 vUV;
++layout(location=0) out vec4 bounce;
++layout(location=1) out vec4 mirror;
++layout(location=2) out vec4 guide;
++` + camera + response + portCoverage + sunLookup + String.raw`
++uniform highp sampler2D depthMap;
++uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta,emission;
++uniform samplerCube sky;
++uniform highp sampler3D shape;
++uniform float skyMips, shown, solid;
++uniform vec3 lowHull,spanHull;
++uniform vec2 full;
++uniform vec4 pathGrid;
++uniform vec3 sunward;
++uniform mat4 toSite,toShip;
++vec3 environment(vec3 d,float mip) {
++  vec3 c=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,mip)).rgb;
++  if(skyMips<=0.||any(isnan(c))||any(isinf(c)))return vec3(.13,.16,.20)*shown;
++  float m=max(max(c.r,c.g),c.b);
++  return min(unpack(adopt(vec3(m))).r,12.)*unpack(c/max(m,.001));
 +}
-+
-+export function validView(a: Viewpoint) {
-+  const p = a.projection.m
-+  return [a.ms, a.time, a.above, a.clearance, a.speed, a.power, a.gear, a.width, a.height,
-+      a.origin.x, a.origin.y, a.origin.z].every(Number.isFinite) &&
-+    a.width > 0 && a.height > 0 &&
-+    [a.view, a.projection, a.hull].every(m => m.asArray().every(Number.isFinite)) &&
-+    Math.abs(a.view.determinant() - 1) < .001 && Math.abs(a.hull.determinant() - 1) < .001 &&
-+    p[0] > 0 && p[5] > 0 && p[11] === -1 && p[15] === 0 && p[14] < 0
++// A low frequency cosine approximation using the already filtered cube.
++// Hold the global directions steady when the camera turns.
++vec3 diffuseSky(vec3 n) {
++  vec3 t=normalize(cross(n,abs(n.y)>.92?vec3(0.,0.,1.):vec3(0.,1.,0.)));
++  vec3 b=cross(n,t);
++  float mip=max(0.,skyMips-1.55);
++  vec3 outer=environment(n+t,mip)+environment(n-t,mip)+environment(n+b,mip)+environment(n-b,mip);
++  return min(vec3(6.),(outer*.2+environment(n,mip)*.2)*2.9);
 +}
-+
-+/** In a right-handed camera a surface with axial depth d has Z = -d.
-+ * Intersect the current ray with that plane in reference view space.
-+ * Its reference UV is affine in 1/d. The fragment stage solves for d
-+ * from the signed depth guide in the unjittered resolve target. */
-+export function referenceRay(toOld: Matrix, p: Matrix, ray: Vector3) {
-+  const v = Vector3.TransformNormal(ray, toOld)
-+  const o = toOld.m
-+  const x = v.x / -v.z, y = v.y / -v.z
-+  return {
-+    forward: -v.z,
-+    u: .5 + .5 * (p.m[0] * x - p.m[8]),
-+    v: .5 + .5 * (p.m[5] * y - p.m[9]),
-+    du: .5 * p.m[0] * (o[12] + x * o[14]),
-+    dv: .5 * p.m[5] * (o[13] + y * o[14]),
++// Test a local, receiver-dependent interval against the actual depth
++// surface. The far side of an unrelated silhouette must not shade the
++// entire valley. Keep the blocked fraction continuous at both limits.
++vec2 contact(vec3 P,vec3 N,vec3 eye,float depth,bool organic) {
++  mat3 local=transpose(mat3(observer));
++  vec3 a=local*(P-eye),d=local*sunward;
++  float reach=clamp(.1*depth,1.5,52.);
++  float radius=min(12.,reach);
++  float shade=0.,blocked=0.;
++  vec2 pixel=1./full;
++  vec2 origin=(a.xy/(-a.z)/lens.xy-lens.zw)*.5+.5;
++  for(int j=0;j<8;j++){
++    float u=(float(j)+.5)*.125;
++    vec3 v=a+d*(u*u*reach);
++    vec2 uv=(v.xy/max(-v.z,.01)/lens.xy-lens.zw)*.5+.5;
++    if(v.z<-.2&&all(greaterThanEqual(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
++      float gap=-v.z-metres(texelFetch(depthMap,ivec2(uv*full),0).r);
++      float bias=.014+.0018*depth;
++      float dim=smoothstep(bias,2.1*bias,gap)*(1.-smoothstep(.12,.26,gap/reach));
++      shade=max(shade,dim);
++    }
++    float r=max(2.,radius*full.y*.27/depth/lens.y)*(.12+.88*u);
++    float ph=2.39996323*float(j);
++    vec2 sampleUV=origin+r*pixel*vec2(cos(ph),sin(ph));
++    ivec2 q=clamp(ivec2(sampleUV*full),ivec2(0),ivec2(full)-1);
++    float z=metres(texelFetch(depthMap,q,0).r);
++    vec3 delta=worldAt((vec2(q)+.5)*pixel,z)-P;
++    float len=max(length(delta),1e-5);
++    blocked+=max(0.,dot(N,delta)/len-.1)*(1.-smoothstep(.35*radius,radius,len));
 +  }
++  return vec2(1.-shade*(organic?.28:.91),clamp(1.-blocked*.19,.14,1.));
 +}
++// The hull is available as the ship's own trilinear distance field.
++// Intersect its box before any expensive reads. The field covers the
++// current ship rather than a generic disc stuck beneath the camera.
++float hullVisibility(vec3 P,bool aboard) {
++  if(solid<.5)return 1.;
++  vec3 o=(toShip*vec4(P,1.)).xyz, d=mat3(toShip)*sunward;
++  vec3 inv=1./(d+vec3(lessThan(abs(d),vec3(.000001)))*.000001);
++  vec3 a=(lowHull-o)*inv, b=(lowHull+spanHull-o)*inv;
++  vec3 lo=min(a,b),hi=max(a,b);
++  float t=max(aboard?.8:0.,max(lo.x,max(lo.y,lo.z))),end=min(2000.,min(hi.x,min(hi.y,hi.z)));
++  if(t>=end)return 1.;
++  float gap=10.;
++  for(int j=0;j<16;j++){
++    float h=textureLod(shape,(o+d*t-lowHull)/spanHull,0.).r*7.97;
++    gap=min(gap,h);
++    t+=max(.19,h*.86);
++    if(h<.07||t>=end)break;
++  }
++  return smoothstep(.06,.26,gap);
++}
++void main(){
++  ivec2 p=ivec2(gl_FragCoord.xy),q=min(p*2+ivec2(pathGrid.xy),ivec2(full)-1);
++  float z=texelFetch(depthMap,q,0).r;
++  vec4 meta=texelFetch(surfaceMeta,q,0);
++  int code=int(meta.a*255.+.5),kind=code&7;
++  bounce=vec4(0.);mirror=vec4(0.);guide=vec4(0.);
++  if(z>=.9999995||kind==0||texelFetch(emission,q,0).a>.5)return;
++  float depth=metres(z);
++  vec3 N=normalOf(texelFetch(surfaceNormal,q,0));
++  bool ship=code/8==1,organic=kind==3;
++  vec3 P=worldAt((vec2(q)+.5)/full,depth),eye=observer[3].xyz,V=normalize(eye-P);
++  vec2 visible=contact(P,N,eye,depth,organic);
++  float sun=visible.x;
++  if(sunMapped>.5&&commissioned(vec2(q))){
++    vec3 site=(toSite*vec4(P,1.)).xyz;
++    vec3 normal=organic?sunToward:mat3(toSite)*N;
++    float open=sunFromMap(site,normal,true);
++    if(open>=0.)sun=min(sun,open);
++  }
++  if(sun>0.&&(dot(sunward,N)>0.||organic))sun=min(sun,hullVisibility(P+N*.06,ship));
++  vec3 indirect=diffuseSky(N)*visible.y;
++  float rough=texelFetch(surfaceBase,q,0).a;
++  vec3 spec=rough<.45||kind==2||kind==5?1.25*environment(reflect(-V,N),rough*skyMips*.8):indirect;
++  bounce=vec4(indirect,sun);
++  mirror=vec4(min(spec,vec3(14.)),1.);
++  guide=vec4(octEncode(N),(ship?-1.:1.)*min(depth,65000.),sun);
++}`
+diff --git a/apps/web/src/sandbox/light/sunmap.ts b/apps/web/src/sandbox/light/sunmap.ts
+index 1c34f3a96eef15162029577c3ca5da2e67d30233..9b1fc884a8ed2d8fe773e272b1bdf79beabe8959 100644
+--- a/apps/web/src/sandbox/light/sunmap.ts
++++ b/apps/web/src/sandbox/light/sunmap.ts
+@@ -1,5 +1,5 @@
+ import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+-import { traversal } from './trace'
++import { traversal } from './trace.ts'
+
+ // Cache the height along one ray per texel. Nine neighbouring rays
+ // must agree before the cache can replace a visibility test. Nearby
+diff --git a/apps/web/src/sandbox/renderer/direct.ts b/apps/web/src/sandbox/renderer/direct.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8188d403b64c7fc36bdb082a84fafdc276e73190
+--- /dev/null
++++ b/apps/web/src/sandbox/renderer/direct.ts
+@@ -0,0 +1,105 @@
++import type { Scene } from '@babylonjs/core/scene'
++import { surfaceOutputs } from '../light/glsl.ts'
++import { leafGLSL } from '../light/leaf.ts'
++import { splice, type Source } from '../light/splice.ts'
 +
-+function differs(a: Matrix, b: Matrix) {
-+  for (let i = 0; i < 16; i++) if (Math.abs(a.m[i] - b.m[i]) > 1e-6) return true
++// This experiment changes how a material is lit, not the world it asks
++// for. Keep the expensive plant generators, survey, contact mesh and
++// camera-driven detail decisions on the same path as the hybrid renderer.
++type Counts = { ground: number; growth: number; lawn: number; stones: number; timber: number }
++const scenes = new WeakMap<Scene, Counts>()
++export const directFlight = (scene: Scene) => scenes.has(scene)
++
++/** Returns whether this display should allocate the deferred pipeline. */
++export function flightRenderer(scene: Scene, state: DOMStringMap, mode: string | null, supported: boolean) {
++  if (mode === 'compat') {
++    state.labDirect = 'compat'
++    return false
++  }
++  if (mode !== 'direct') return supported
++  if (!supported) {
++    state.labDirect = 'fallback'
++    return false
++  }
++  const counts = { ground: 0, growth: 0, lawn: 0, stones: 0, timber: 0 }
++  scenes.set(scene, counts)
++  scene.metadata ??= {}
++  scene.metadata.labDirect = counts
++  state.labDirect = 'direct'
 +  return false
 +}
 +
-+/** A repeated simulation reply can be accompanied by a real camera edit.
-+ * With neither, take another full sample, never submit a duplicate warp. */
-+export function moved(a: Viewpoint, b: Viewpoint) {
-+  return Vector3.DistanceSquared(a.origin, b.origin) > 1e-6 || differs(a.view, b.view) ||
-+    differs(a.hull, b.hull) || differs(a.projection, b.projection)
++// The existing presentation shader operates on squared display colour.
++// Keep linear energy here until the last step. The subsequent low-resolution
++// transport pass handles contact shadows, depth-aware bounce and wet
++// reflections. This shader uses the survey horizon, moving cloud shadows
++// and the actual canopy transmission calculated by the source material.
++const light = leafGLSL + `
++varying vec3 directEye;
++uniform vec3 directSolar;
++vec4 directColor;
++void lumenSurface(vec3 n,vec3 albedo,float rough,float metal,float sunlit,float ao,float kind,float frame){
++  vec3 V=directEye*inversesqrt(max(1.e-8,dot(directEye,directEye)));
++  vec3 N=dot(n,V)<0.?-n:n;
++  vec3 H=normalize(V+sun+.0001*N);
++  float nv=sat(dot(N,V)),nl=sat(dot(N,sun)),nh=sat(dot(N,H)),vh=sat(dot(V,H));
++  float day=smoothstep(-.115,.145,sun.y);
++  float cloud=sat(climateAir.x),wet=sat(climateAir.y);
++  vec3 beam=directSolar*(5.6*smoothstep(-.035,.055,sun.y));
++  vec3 sky=mix(vec3(.024,.034,.064),vec3(.34,.475,.69),day);
++  sky=mix(sky,vec3(.53,.565,.59)*day,.63*cloud*cloud);
++  vec3 floorLight=vec3(.197,.152,.107)*day+.06*sky;
++  vec3 environment=mix(floorLight,sky,.5+.5*N.y);
++  vec3 body=clamp(albedo,0.,1.);
++  vec3 solar,ambient;
++  if(kind==3.){
++    // Same two-sided leaf scattering and pigment-dependent transmission
++    // as the full lighting resolve, including light deep inside the crown.
++    solar=leafSun(N,V,sun,body,rough);
++    ambient=body*environment*ao*(1.+.5*leafThin(body));
++    ambient+=leafDeep(body)*(beam*(1.-sunlit)*max(.15,sun.y+.2)+3.1416*sky*(1.-ao));
++  }else{
++    float liquid=kind==5.?1.:0.;
++    float f0=mix(.04,metal,liquid);
++    float a=max(.023,rough*rough),a2=a*a;
++    float q=nh*nh*(a2-1.)+1.;
++    float D=a2/(3.14159*q*q);
++    float k=(rough+1.)*(rough+1.)*.125;
++    float G=.25/(mix(nv,1.,k)*mix(nl,1.,k));
++    float F=f0+(1.-f0)*pow(1.-vh,5.);
++    solar=nl*(body*((1.-F)*.3183)+min(36.,D*G)*F);
++    vec3 reflected=mix(floorLight,sky,.5+.5*reflect(-V,N).y);
++    float grazing=f0+(1.-f0)*pow(1.-nv,5.);
++    ambient=(environment*body+reflected*grazing*(1.-.91*rough))*ao;
++  }
++  vec3 lit=max(vec3(0.),solar*beam*sunlit+ambient*(1.-.31*wet));
++  directColor=vec4(haze(sqrt(.415*lit)),1.);
++}
++`
++
++// Apply after all growth, branch and ground edits. Those edits also own
++// depth, discard tests, bending, detail transitions and canopy self-shadow.
++// Replace only their attachment writer and the final colour. A changed
++// writer must fail loudly in the lab, never produce a black reference.
++export function singleColor(source: Source): Source {
++  const vertexSource = splice(source.vertexSource, [
++    ['varying vec3 illumination;', 'varying vec3 illumination,directEye;'],
++    ['vec3 sight=p-cameraPosition;', 'vec3 sight=p-cameraPosition;directEye=-sight;'],
++  ]).replace('if(glimpse.a<=0.){veil=vec3(0.);transmission=1.;return;}', '')
++  // Ground already imports the leaf functions to match distant crown tone.
++  const fragmentSource = splice(source.fragmentSource.replace(leafGLSL, ''), [
++    [surfaceOutputs, light],
++  ]).replaceAll('gl_FragColor=glimpse.a>0.?seenAround():vec4(0.);', 'gl_FragColor=directColor;')
++    .replaceAll('grow();gl_FragColor=vec4(0.);', 'grow();gl_FragColor=directColor;')
++  if (!fragmentSource.includes('gl_FragColor=directColor;') || fragmentSource.includes('gl_FragColor=vec4(0.);'))
++    throw Error('An exterior surface did not produce a direct colour')
++  return { vertexSource, fragmentSource }
 +}
 +
-+/** A safety screen, not a visibility proof. Terrain height constrains
-+ * parallax, but a branch or a tower can be nearer than the terrain. */
-+export function planWarp(old: Viewpoint, last: Viewpoint, now: Viewpoint, reused: number): Warp | string {
-+  if (!validView(now) || !validView(old)) return 'invalid'
-+  if (now.chart !== old.chart) return 'chart'
-+  if (now.mode !== old.mode) return 'mode'
-+  if (now.width !== old.width || now.height !== old.height) return 'resize'
-+  if (reused >= 3) return 'refresh'
-+  if (now.ms < last.ms || now.time < last.time || now.ms - old.ms > 155 || now.time - old.time > .085) return 'age'
-+  if (!moved(now, last)) return 'still'
-+  if (Math.abs(old.gear - now.gear) > .001 || Math.abs(old.power - now.power) > .025) return 'controls'
-+  if (Math.abs(last.speed - now.speed) > Math.max(6, last.speed * .14)) return 'speed'
-+  const travel = now.origin.subtract(old.origin)
-+  const above = Math.min(old.above, now.above)
-+  if (above < 22 || Math.min(old.clearance, now.clearance) < 12) return 'ground'
-+  if (travel.length() > Math.min(22, above * .085)) return 'travel'
-+  const eye = Matrix.Invert(now.view)
-+  const ground = eye.multiply(Matrix.Translation(travel.x, travel.y, travel.z)).multiply(old.view)
-+  const ship = eye.multiply(Matrix.Invert(now.hull)).multiply(old.hull).multiply(old.view)
-+  const p = now.projection.m, w = now.width, h = now.height, border = borderFor(h)
-+  const nearShip = Math.min(-old.view.m[14], -now.view.m[14])
-+  if (nearShip < 26 || Math.abs(now.view.m[14] / old.view.m[14] - 1) > .065 ||
-+      Math.abs(p[5] / old.projection.m[5] - 1) > .035) return 'zoom'
-+  // Limit the strip of newly exposed hull. Roll and banking matter even
-+  // if the centre of the ship projects onto exactly the same pixel.
-+  const trace = ship.m[0] + ship.m[5] + ship.m[10]
-+  const hullPixels = .5 * h * p[5] * 15 / Math.max(1, nearShip - 15)
-+  if (trace < 2.999 || Math.sqrt(Math.max(0, 3 - trace)) * hullPixels > 3) return 'hull'
-+  for (const x of [-1, 1]) for (const y of [-1, 1]) {
-+    const ray = new Vector3((x + p[8]) / p[0], (y + p[9]) / p[5], -1)
-+    const ref = referenceRay(ground, old.projection, ray)
-+    const vertical = Vector3.TransformNormal(ray, eye).y
-+    const depth = .7 * above / Math.max(.22, -vertical) * ref.forward - ground.m[14]
-+    if (ref.forward < .85 || depth <= 1) return 'turn'
-+    // Check the sky and the estimated near end of the ground ray.
-+    // Intermediate points on a ray are between those two projections.
-+    for (const inv of [0, 1 / depth]) {
-+      const u = ref.u + inv * ref.du, v = ref.v + inv * ref.dv
-+      if (Math.abs(u - .5) * w > w / 2 + border - 2 ||
-+          Math.abs(v - .5) * h > h / 2 + border - 2) return 'border'
-+    }
-+  }
-+  return { ground, ship, border }
++export function flightSurface(scene: Scene, kind: keyof Counts, source: Source) {
++  const counts = scenes.get(scene)
++  if (!counts) return source
++  const shader = singleColor(source)
++  ++counts[kind]
++  return shader
 +}
-diff --git a/apps/web/src/sandbox/renderer/retained.ts b/apps/web/src/sandbox/renderer/retained.ts
-new file mode 100644
-index 0000000000000000000000000000000000000000..e42e959dbc04e2de096702f050df6a69e9381f69
---- /dev/null
-+++ b/apps/web/src/sandbox/renderer/retained.ts
-@@ -0,0 +1,285 @@
-+import type { Camera } from '@babylonjs/core/Cameras/camera.js'
-+import type { Effect } from '@babylonjs/core/Materials/effect.js'
-+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
-+import type { Matrix } from '@babylonjs/core/Maths/math.vector.js'
-+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js'
-+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
-+import { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
-+import type { Scene } from '@babylonjs/core/scene.js'
-+import { deferEmptyTier } from '../port/instanceBounds.ts'
-+import { partialCheck } from '../view/rehearse.ts'
-+import { TerminalMaterial } from './terminal.ts'
-+
-+function counters() {
-+  return {
-+    frame: -1, total: 0, skipped: 0, active: 0, visits: 0, reused: 0,
-+    indices: 0, city: 0, tiles: 0, plots: 0, resets: 0,
-+  }
-+}
-+type Stats = ReturnType<typeof counters>
-+
-+// The yard updates the number of instances before the camera pass. An
-+// invisible, empty draw needn't follow a moving chart until it returns.
-+// Its immutable shadow outline, lights and ray placements remain live.
-+function emptyTier(mesh: Mesh) {
-+  const meta = mesh.metadata
-+  return meta?.gravityMobile && !meta.city && !meta.movingRoof && !meta.shadowOnly &&
-+    mesh.layerMask && mesh.alwaysSelectAsActiveMesh && mesh._thinInstanceDataStorage.matrixBuffer &&
-+    !mesh.hasThinInstances && !mesh.hasInstances && !mesh.actionManager && !mesh.animations.length &&
-+    !mesh.skeleton && !mesh.morphTargetManager && !mesh.getLODLevels().length &&
-+    !mesh.onLODLevelSelection && mesh.computeWorldMatrix === Mesh.prototype.computeWorldMatrix &&
-+    mesh.getLOD === Mesh.prototype.getLOD && !mesh.getChildren().length && deferEmptyTier(mesh)
-+}
-+
-+// Build the main evaluation from the current publication in scene order.
-+// No previous frustum, pose, distance or screen coverage enters selection.
-+// Babylon still evaluates every candidate whose state can affect the shot.
-+function candidates(scene: Scene, camera: Camera, ready: () => boolean, stats: Stats) {
-+  const source = scene.getActiveMeshCandidates, ordinary = scene._getDefaultMeshCandidates()
-+  const stage = scene._beforeEvaluateActiveMeshStage
-+  const list = { data: [] as AbstractMesh[], length: 0 }
-+  function select() {
-+    // Restore first, even for re-entrant readiness or an exception.
-+    scene.getActiveMeshCandidates = source
-+    const all = source.call(scene)
-+    if (all !== ordinary || all.data !== scene.meshes || all.length !== scene.meshes.length) return all
-+    let count = 0, vertices = 0
-+    for (let i = 0; i < all.length; ++i) {
-+      const mesh = all.data[i]
-+      if (mesh instanceof Mesh && mesh.isEnabled === Mesh.prototype.isEnabled &&
-+          (!mesh.isVisible || !mesh.isEnabled()) && !mesh.isBlocked &&
-+          partialCheck(mesh) === Mesh.prototype.isReady && (!mesh.isEnabled() || emptyTier(mesh))) {
-+        const lod = mesh._internalAbstractMeshDataInfo._currentLOD.get(camera)
-+        if (lod) lod[1] = -1
-+        vertices += mesh.getTotalVertices()
-+        continue
-+      }
-+      list.data[count++] = mesh
-+    }
-+    if (vertices) scene.totalVerticesPerfCounter.addCount(vertices, false)
-+    list.data.length = list.length = count
-+    stats.skipped = all.length - count
-+    return list
-+  }
-+  function prepare() {
-+    if (!ready() || scene.getActiveMeshCandidates !== source || stage[stage.length - 1]?.component !== component ||
-+        typeof scene.customLODSelector === 'function' || scene._isInIntermediateRendering()) return
-+    scene.getActiveMeshCandidates = select
-+  }
-+  const after = scene.onAfterActiveMeshesEvaluationObservable.add(() => {
-+    stats.active = scene.getActiveMeshes().length
-+  })
-+  const component = {
-+    name: 'Flight mesh publication', scene,
-+    register() { stage.registerStep(Number.MAX_SAFE_INTEGER, component, prepare) },
-+    rebuild() {},
-+    dispose() {
-+      const i = stage.findIndex(step => step.component === component)
-+      if (i >= 0) stage.splice(i, 1)
-+      if (scene.getActiveMeshCandidates === select) scene.getActiveMeshCandidates = source
-+      list.length = list.data.length = 0
-+      after.remove()
-+    },
-+  }
-+  component.register()
-+  return component.dispose
-+}
-+
-+type Surface = TerminalMaterial | ShaderMaterial
-+type Signals = { hasObservers(): boolean }
-+// Babylon 9.40's public getters create observers on first access. Inspect
-+// the optional fields without allocating four observables per mesh.
-+type Hooks = {
-+  _onBeforeRenderObservable?: Signals
-+  _onBeforeBindObservable?: Signals
-+  _onBetweenPassObservable?: Signals
-+  _onAfterRenderObservable?: Signals
-+}
-+function ordinary(mesh: Mesh, part: SubMesh, material: Surface) {
-+  const hooks = (mesh as unknown as { _internalMeshDataInfo?: Hooks })._internalMeshDataInfo
-+  return hooks && !hooks._onBeforeRenderObservable?.hasObservers() &&
-+    !hooks._onBeforeBindObservable?.hasObservers() && !hooks._onBetweenPassObservable?.hasObservers() &&
-+    !hooks._onAfterRenderObservable?.hasObservers() &&
-+    mesh.render === Mesh.prototype.render && mesh.isVisible && mesh.visibility === 1 && mesh.isEnabled() &&
-+    !mesh.hasInstances && !mesh._userInstancedBuffersStorage && !mesh._instanceDataStorage.isFrozen &&
-+    !mesh._internalAbstractMeshDataInfo._actAsRegularMesh && !mesh._internalAbstractMeshDataInfo._onlyForInstances &&
-+    !mesh.ignoreCameraMaxZ && !mesh.occlusionType && !mesh.skeleton && !mesh.morphTargetManager &&
-+    !mesh.bakedVertexAnimationManager && !mesh.isUnIndexed && mesh.geometry?.getIndexBuffer() &&
-+    mesh.geometry.getVertexBuffers() && mesh.subMeshes.length === 1 && mesh.subMeshes[0] === part &&
-+    part.getRenderingMesh() === mesh && !part._drawWrapperOverride && !part._isDisposed &&
-+    part.getMaterial() === material && material._storeEffectOnSubMeshes && !material.useVertexPulling &&
-+    !material.fillMode && !material.disableDepthWrite && !material.disableColorWrite &&
-+    !material.forceDepthWrite && !material.depthFunction && !material.stencil.enabled &&
-+    !material.needDepthPrePass && !material.separateCullingPass && !material.checkReadyOnEveryCall
-+}
-+
-+function sameWorld(a: Matrix, b: Matrix) {
-+  const x = a.m, y = b.m
-+  for (let i = 0; i < 16; ++i) if (!Object.is(x[i], y[i])) return false
-+  return true
-+}
-+
-+// Reuse begins with an ordinary successful draw in this exact pass. Keep
-+// the original opaque order, index cuts, VAOs and instance streams. A city
-+// sibling with the same program, world and lighting can submit only its
-+// geometry. Each ground tile still publishes its individual survey and
-+// morph values and every grass plot still moves with the chart.
-+function submissions(scene: Scene, camera: Camera, ready: () => boolean, stats: Stats) {
-+  const engine = scene.getEngine(), stock = SubMesh.prototype.render
-+  const temporary: SubMesh[] = []
-+  let leader: Mesh | undefined, surface: Surface | undefined, effect: Effect | null
-+  let pipeline: ReturnType<Effect['getPipelineContext']>
-+  let world: Matrix, defines: SubMesh['_drawWrapper']['defines'], instances: boolean
-+  let revision: number, side: number
-+  const noInstances = () => {}
-+  function reset() {
-+    leader = surface = undefined
-+    effect = pipeline = null
-+  }
-+  function draw(this: SubMesh, blend: boolean) {
-+    ++stats.visits
-+    const mesh = this.getMesh(), material = mesh.material
-+    const city = material instanceof TerminalMaterial
-+    if (blend || !(mesh instanceof Mesh) ||
-+        !(city || material instanceof ShaderMaterial && (mesh.name.startsWith('Ground ') ||
-+          mesh.name === 'Lawn plot' || mesh.name === 'Litter plot' || mesh.name.startsWith('Woods '))) ||
-+        !ordinary(mesh, this, material) || engine.currentRenderPassId !== camera.renderPassId ||
-+        (city ? !mesh.hasThinInstances || mesh._uniformBuffer.useUbo || !material.disableLighting ||
-+          material.fogEnabled || mesh.metadata?.cityShapes || material.onBindObservable.hasObservers() ||
-+          material.onUnBindObservable.hasObservers() : !!material.customShaderNameResolve)) {
-+      reset()
-+      return stock.call(this, blend)
-+    }
-+    const wrapper = this._drawWrapper, thin = mesh.hasThinInstances
-+    if (leader && surface === material && effect && wrapper.effect === effect &&
-+        wrapper._wasPreviouslyReady && !wrapper._forceRebindOnNextCall &&
-+        wrapper._wasPreviouslyUsingInstances === thin && thin === instances &&
-+        material._drawCacheVersion === revision && !scene.isCachedMaterialInvalid(material, effect, 1) &&
-+        effect.getPipelineContext() === pipeline && effect.isReady() &&
-+        (engine as unknown as { _currentEffect?: Effect })._currentEffect === effect &&
-+        mesh._getDrawSideOrientation(material) === side &&
-+        (city
-+          ? mesh.metadata?.daylight === leader.metadata?.daylight &&
-+            mesh.metadata?.cityEntry === leader.metadata?.cityEntry &&
-+            sameWorld(mesh.getWorldMatrix(), world) && material.isReadyForSubMesh(mesh, this, true) &&
-+            this.effect === effect && !wrapper._forceRebindOnNextCall
-+          : wrapper.defines === defines && mesh.applyFog === leader.applyFog &&
-+            mesh.isVerticesDataPresent('color') === leader.isVerticesDataPresent('color') &&
-+            mesh.isVerticesDataPresent('instanceColor') === leader.isVerticesDataPresent('instanceColor'))) {
-+      const batch = mesh._getInstancesRenderList(this._id)
-+      if (!batch.mustReturn && batch.renderSelf[this._id] && !batch.visibleInstances[this._id]) {
-+        const state = mesh._internalAbstractMeshDataInfo
-+        if (state._isActiveIntermediate) state._isActiveIntermediate = false
-+        else state._isActive = false
-+        if (!city) {
-+          if (!thin) mesh._bind(this, effect, 0, false)
-+          material.bindForSubMesh(mesh.getWorldMatrix(), mesh, this)
-+        }
-+        // _processRendering still honours onBeforeDraw, including a tile's
-+        // diagonal index range and a port's camera-only instance buffer.
-+        mesh._processRendering(mesh, this, effect, 0, batch, thin, noInstances, material)
-+        if (!city) material.unbind()
-+        ++stats.reused
-+        stats.indices += this.indexCount * (mesh.forcedInstanceCount || mesh.thinInstanceCount || 1)
-+        if (city) ++stats.city
-+        else if (mesh.name.startsWith('Ground ')) ++stats.tiles
-+        else ++stats.plots
-+        return this
-+      }
-+    }
-+
-+    reset()
-+    const result = stock.call(this, blend)
-+    const linked = this.effect
-+    if (linked && this._drawWrapper._wasPreviouslyReady && !this._drawWrapper._forceRebindOnNextCall &&
-+        !scene.isCachedMaterialInvalid(material, linked, 1) && linked.isReady()) {
-+      leader = mesh
-+      surface = material
-+      effect = linked
-+      pipeline = linked.getPipelineContext()
-+      world = mesh.getWorldMatrix()
-+      defines = this._drawWrapper.defines
-+      instances = thin
-+      revision = material._drawCacheVersion
-+      side = mesh._effectiveSideOrientation
-+    }
-+    return result
-+  }
-+  function restore() {
-+    for (const part of temporary) if (part.render === draw) part.render = stock
-+    temporary.length = 0
-+    reset()
-+  }
-+  const before = scene.onBeforeRenderingGroupObservable.add(info => {
-+    if (info.renderingManager !== scene.renderingManager || info.camera !== camera || !ready() ||
-+        scene._beforeRenderingMeshStage.length || scene._afterRenderingMeshStage.length ||
-+        scene.needsPreviousWorldMatrices || scene.forcePointsCloud || scene.forceWireframe ||
-+        scene.useOrderIndependentTransparency || scene.prePassRenderer || scene.floatingOriginMode ||
-+        scene.clipPlane || scene.clipPlane2 || scene.clipPlane3 || scene.clipPlane4 || scene.clipPlane5 ||
-+        scene.clipPlane6 || !engine.getColorWrite() || !engine.getDepthWrite()) return
-+    const parts = scene.renderingManager.getRenderingGroup(0)?._queues?.[0]
-+    if (!parts) return
-+    for (let i = 0; i < parts.length; ++i) {
-+      const part = parts.data[i]
-+      if (part.render !== stock) {
-+        restore()
-+        return
-+      }
-+      temporary.push(part)
-+      part.render = draw
-+    }
-+  }, 1)
-+  const after = scene.onAfterRenderingGroupObservable.add(restore, 1)
-+  const recover = scene.onBeforeRenderObservable.add(restore)
-+  const tail = scene.onAfterRenderObservable.add(restore)
-+  const restored = engine.onContextRestoredObservable.add(() => {
-+    ++stats.resets
-+    restore()
-+  })
-+  return () => {
-+    before.remove()
-+    after.remove()
-+    recover.remove()
-+    tail.remove()
-+    restored.remove()
-+    restore()
-+  }
-+}
-+
-+export function retained(scene: Scene, camera: Camera, state: DOMStringMap, mode: string | null, deferred: boolean) {
-+  if (mode !== 'retained' && mode !== 'all') return
-+  const engine = scene.getEngine()
-+  const stats = counters()
-+  scene.metadata ??= {}
-+  scene.metadata.labRetained = stats
-+  state.labRetained = 'preparing'
-+  function ready() {
-+    return deferred && !engine.isWebGPU && !engine.snapshotRendering && !scene.frameGraph &&
-+      !scene._activeMeshesFrozen && !scene.metadata?.portCapture && !scene.activeCameras?.length &&
-+      scene.activeCamera === camera && !camera.cameraRigMode && !camera.outputRenderTarget &&
-+      engine.currentRenderPassId === camera.renderPassId && !state.launch && state.state === 'ready'
-+  }
-+  const begin = scene.onBeforeRenderObservable.add(() => {
-+    stats.frame = scene.getFrameId()
-+    stats.total = scene.meshes.length
-+    stats.active = stats.skipped = stats.reused = stats.visits = stats.indices = 0
-+    stats.city = stats.tiles = stats.plots = 0
-+  })
-+  const release = candidates(scene, camera, ready, stats)
-+  const restore = submissions(scene, camera, ready, stats)
-+  const end = scene.onAfterRenderObservable.add(() => {
-+    const status = state.launch || state.state !== 'ready'
-+      ? 'preparing' : stats.skipped || stats.reused ? 'active' : 'fallback'
-+    if (state.labRetained !== status) state.labRetained = status
-+  })
-+  const dispose = () => {
-+    begin.remove()
-+    end.remove()
-+    release()
-+    restore()
-+    if (scene.metadata?.labRetained === stats) delete scene.metadata.labRetained
-+    delete state.labRetained
-+  }
-+  scene.onDisposeObservable.addOnce(dispose)
-+  return dispose
-+}
-diff --git a/apps/web/src/sandbox/view/rehearse.ts b/apps/web/src/sandbox/view/rehearse.ts
-index 4cd7e3aabb26a7ee4934f59ac0e8481165b61ce8..e81df095cfaecb9722ac09e5a75bd5178876d643 100644
---- a/apps/web/src/sandbox/view/rehearse.ts
-+++ b/apps/web/src/sandbox/view/rehearse.ts
-@@ -39,6 +39,13 @@ export function readyAsCopies(mesh: Mesh, whole?: boolean, ask = mesh.isReady) {
-   }
- }
+diff --git a/apps/web/src/sandbox/renderer/landing.ts b/apps/web/src/sandbox/renderer/landing.ts
+index 70482f2a535ccf742fe480509eb39fec15c0f251..87d040db9fa00cc04248a1f123d34dbe3ffbd409 100644
+--- a/apps/web/src/sandbox/renderer/landing.ts
++++ b/apps/web/src/sandbox/renderer/landing.ts
+@@ -12,6 +12,12 @@ const trials = new WeakMap<TransformNode, Trial>()
+ const seedHeads = new WeakMap<TransformNode, { mesh?: Mesh; finished: boolean }>()
+ const rockFaces = new WeakSet<TransformNode>()
 
-+// Identify the flight wrapper without treating user-supplied readiness
-+// checks as pure. A replacement before or after wrapping stays observable.
-+const partial = new WeakMap<Mesh['isReady'], Mesh['isReady']>()
-+export function partialCheck(mesh: Mesh) {
-+  return partial.get(mesh.isReady) ?? mesh.isReady
++// The single-colour trial has no deferred shadow-build fence. Wait for
++// its real scenery, then let each supplied shader submit its own draw.
++function ready(state: DOMStringMap) {
++  return state.labDirect === 'direct' || state.shadows === 'ready'
 +}
 +
- /** Babylon takes a mesh whose copies are all out of sight for a single one. Asked
-  * whether that is ready, it prepares a second set of shaders, with which nothing
-  * is ever drawn. For a port those were half of its largest shaders. */
-@@ -52,6 +59,7 @@ export function askForCopies(mesh: Mesh) {
-     if (mesh.hasThinInstances || !drawsCopies(mesh)) return ask.call(mesh, whole, copies)
-     return readyAsCopies(mesh, whole, ask)
+ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
+   const scene = root.getScene(), canvas = scene.getEngine().getRenderingCanvas()
+   if (canvas?.dataset.launch !== 'preparing' || trials.has(root)) return
+@@ -53,7 +59,7 @@ export function prepareLanding(root: TransformNode, material: ShaderMaterial) {
+     // The first ready sun map can trigger new pipelines (especially
+     // settling snow) on the *next* view. Let that view clear the launch
+     // fence before asking Metal for the four-output contact pipeline.
+-    if (!root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') {
++    if (!root.isEnabled() || canvas.dataset.scenery !== 'whole' || !ready(canvas.dataset)) {
+       litViewSubmitted = false
+       return
+     }
+@@ -106,7 +112,7 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
+   const disposed = source.onDisposeObservable.addOnce(finish)
+   const end = scene.onAfterRenderObservable.add(() => {
+     if (drawn || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+-    if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
++    if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || !ready(canvas.dataset)) return
+     const landing = trials.get(root)
+     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
+     const mesh = state.mesh = new Mesh('Seed head shader trial', scene)
+@@ -139,7 +145,7 @@ export function prepareRockFace(root: TransformNode, bake: () => boolean) {
+   const disposed = root.onDisposeObservable.addOnce(finish)
+   const end = scene.onAfterRenderObservable.add(() => {
+     if (flags.launch !== 'preparing') return finish()
+-    if (!root.isEnabled() || flags.scenery !== 'whole' || flags.shadows !== 'ready') return
++    if (!root.isEnabled() || flags.scenery !== 'whole' || !ready(flags)) return
+     const landing = trials.get(root), seed = seedHeads.get(root)
+     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
+     if (seed && !seed.finished) return
+@@ -158,7 +164,7 @@ export function landingPending(root: TransformNode | undefined) {
+     // A disabled trial can still be waiting for the first lit view or
+     // the previous geometry stage. Keep the final fence behind it.
+     const flags = root.getScene().getEngine().getRenderingCanvas()?.dataset
+-    if (flags?.launch === 'preparing' && flags.scenery === 'whole' && flags.shadows === 'ready') return true
++    if (flags?.launch === 'preparing' && flags.scenery === 'whole' && ready(flags)) return true
    }
-+  if (mesh.getScene?.().metadata?.labRetained) partial.set(mesh.isReady, ask)
- }
-
- /** What a mesh is drawn with. Known once the mesh is ready. */
+   if (!trial?.mesh.isEnabled()) return false
+   return !trial.main || (!trial.reflected && trial.mesh.getScene().metadata?.gravityRadianceTarget === 'vessel')
 diff --git a/apps/web/src/sandbox/view/scene.ts b/apps/web/src/sandbox/view/scene.ts
-index 5a9c06b07a1a42f4881831805cf1a78d02d90f53..6cb8bbc689be759d2da5629a4c9a081f38afa48a 100644
+index 203e76fba751f2a830ecee0a548ca705e3e9a521..b5329b52e170f5a6722aee281941092172437bc7 100644
 --- a/apps/web/src/sandbox/view/scene.ts
 +++ b/apps/web/src/sandbox/view/scene.ts
 @@ -1,4 +1,5 @@
  import {landingPending} from '../renderer/landing'
-+import {retained as installRetained} from '../renderer/retained'
++import {flightRenderer} from '../renderer/direct'
  import {launchFence} from './launch'
  import {preflight} from './preflight'
  import {localTime} from './localTime'
-@@ -37,6 +38,7 @@ import {lay,paved} from '../particles/ground'
- import {landingRange,snowAt,soundingAt,type Sounding} from '../simulation/relief'
- import {lensLight,sceneVisibility} from './lensLight'
- import {Pipeline} from '../light/pipeline'
-+import {Reprojection} from '../light/reprojection'
- import {adaptation,thicknessFor,thicknessOf} from '../light/haze'
- import {fogOf,sightWithout,withoutDust} from '../light/dust'
- import {windscreen} from '../canopy'
-@@ -166,7 +168,11 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
+@@ -165,10 +166,12 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
+  // Materials ask for the pipeline while they are created. It needs the
+  // ship's pose, which this empty node carries until the ship exists.
   const bay=new TransformNode('bay',scene)
-  // One flight renderer. Only devices that cannot allocate its attachments
-  // need the existing direct presentation fallback.
+- // One flight renderer. Only devices that cannot allocate its attachments
+- // need the existing direct presentation fallback.
 - const lumen=supportsLighting(engine.version,engine.getCaps())?new Pipeline(scene,bay):undefined
-+ const lighting=supportsLighting(engine.version,engine.getCaps())
-+ const requested=new URLSearchParams(location.search).get('renderLab')==='reprojection'
-+ const reprojection=lighting&&requested?new Reprojection(scene,engine,camera,canvas):undefined
-+ if(requested&&!lighting)canvas.dataset.labReprojection='unsupported'
-+ const lumen=lighting?new Pipeline(scene,bay,reprojection):undefined
-  canvas.dataset.lighting=lumen?'hybrid':'compatibility'
+- canvas.dataset.lighting=lumen?'hybrid':'compatibility'
++ // The control runs the unmodified compatibility renderer even on hardware
++ // able to allocate the full flight pipeline. It is not a quality match.
++ const renderLab=new URLSearchParams(location.search).get('renderLab')
++ const deferred=flightRenderer(scene,canvas.dataset,renderLab,supportsLighting(engine.version,engine.getCaps()))
++ const lumen=deferred?new Pipeline(scene,bay):undefined
++ canvas.dataset.lighting=lumen?'hybrid':canvas.dataset.labDirect==='direct'?'direct':'compatibility'
   // The display and every surface worker use one projected-size rule.
   sharpen(flightSharpness)
-@@ -180,8 +186,10 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-  const gear=ship.undercarriage(scene,vessel.root,ship.wheels)
-  const shadows=createShadows(scene,sun,vessel.root,port.root)
-  const surfaces=createSurface(scene,camera,fault)
-+ let retained:ReturnType<NonNullable<ReturnType<typeof surfaces.set>>['update']>|undefined
-  if(lumen)lumen.frame.ship=vessel.root
-  const releaseVisibility=lumen?sceneVisibility(scene,camera,true):undefined
-+ installRetained(scene,camera,canvas.dataset,new URLSearchParams(location.search).get('renderLab'),!!lumen)
-  const glass=lumen?undefined:lensLight(scene,camera)
-  // The light stage has its own glass.
-  const pane=lumen?undefined:windscreen(scene,camera)
-@@ -329,7 +337,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-   if(mode()!==previousView||forceFocus)focus()
-   // The lens, terrain requests and draw must agree on this frame's pose.
-   const earlyCamera=ready&&inFlight&&updateFlightCamera(camera)
--  if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
-+  if(ctrl.hull!==form){reprojection?.invalidate();form=ctrl.hull;vessel.reshape(form)}
-   if(loaded!==pod){vessel.fit(pod);loaded=pod}
-   const t=craft.state.time_s,skin=air?.thermal.skin_k??295
-   // The flight ends at touchdown, but wind, snow, sea and traffic go on.
-@@ -581,8 +589,30 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-   // atmosphere. Keep one program and reach vacuum through its density.
-   scene.fogMode=Scene.FOGMODE_EXP2
-   scene.fogColor.set(.73,.795,.832);scene.fogDensity=low?.000188*clamp((7500-lens.height)/3000):0
--  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt)
-+  // Consume real simulation, gear, lens and input updates on every turn.
-+  // Only reuse exposed exterior pictures from the same completed chart.
-+  const reprojected=reprojection?.begin(
-+    !world||!low||!flight||!air||!env||!seat||site||stationView||following||seated||covered||
-+    band!=='ship'||lens.factor!==1||lens.range<26||lens.range>5800||lens.reveal!==1||
-+    fixed||ready&&!earlyCamera?'camera':
-+    down||lostShip||lane?.inside||air.landed||air.crashed||air.failed||sample.hardware?.failed?'contact':
-+    !lumen?.canGuard||env.water?'weather':
-+    power>.025||(gas?.lift??0)>.025||intensity>.1?'effects':{
-+      ms:now,time:t,chart:world,
-+      mode:[cam,pod,running,sample.hardware?.marks?.length,sample.felled?.length,sample.systems?.switches.lights].join('/'),
-+      speed:env.speed_m_s,power,gear:gearStroke,
-+      width:canvas.width,height:canvas.height,clearance,
-+      above:eye.y-(landBehind?.(eye.x,eye.z)??(-clearance-foot)),
-+      origin:new V(chartE,altitude+foot,chartS),view:camera.getViewMatrix().clone(),
-+      projection:camera.getProjectionMatrix().clone(),hull:vessel.root.computeWorldMatrix(true).clone(),
-+    },
-+    !!(ready&&rehearsed&&groundReady&&retained?.whole&&retained.ready&&retained.portShare===1&&
-+       retained.ground&&!retained.ground.isDisposed()&&retained.ground.isEnabled()&&!landingPending(retained.ground)&&
-+       canvas.dataset.shadows==='ready'&&!radiance?.staging))
-+  const planetScene=reprojected?retained:surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt)
-+  if(reprojection&&!reprojected)retained=planetScene
-   sounding=planetScene?.sounding
-+  // Inspect the current presentation
-   if(world&&inFlight){
-     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
-     canvas.dataset.scenery=planetScene?.whole?'whole':'loading'
-@@ -605,7 +635,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-   const latitude=lab?0:Math.asin(clamp(horizon.up[2],-1,1)),sky=hangar?2:0
-   groundReady=!!planetScene?.ready
-   const preparing=canvas.dataset.launch==='preparing'
--  mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
-+  if(!reprojected)mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
-    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined,land.reach,route.wantsMap,preparing)
-   if(preparing){
-     // The fence always wins. Once assembled, never throttle the turns that
-@@ -671,6 +701,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-       screen.update(seated?expansion:0,seat,sunDir,chartDirty,daylight)
-     }else screen?.update(0,0,sunDir,false)
-   }
-+  if(!reprojected){
-   radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+(planetScene?.whole?'Whole':'Building')+(planetScene?.litPort?'Lit':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
-     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
-     following?eye.add(lens.view.nose.scale(lens.range)):
-@@ -745,7 +776,13 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-   glass?.update((1-lens.panel)*(world?.port?.125:world?.045:.092)*(1-.67*lens.seat))
-   effects?.draw(near&&!stationView)
-   pane?.update(sample,seated?lens.seat*(1-smooth(.005,.22,lens.panel)):0,lane?.inside?1:0,sunDir,cockpit?.root)
--  scene.render(!earlyCamera)
-+  reprojection?.beforeDraw(!!lumen?.canGuard)
-+  try{
-+    scene.render(!earlyCamera)
-+  }finally{
-+    reprojection?.restore()
-+  }
-+  }
-   if(seated&&lens.seat>=.99&&lens.panel<.025)faces?.draw()
-   // The simulation starts on the first exposed picture. Let the flight
-   // builder finish its initial visible layers while controls are locked.
-@@ -760,7 +797,9 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
-     delete canvas.dataset.launch
-     canvas.dataset.state='ready'
-     ready=true
-+    reprojection?.invalidate()
-   }
-+  reprojection?.record(ready)
-   // Populate the flight deck while the initial survey is streaming. A
-   // first use of these shaders can block even a terrain buffer upload
-   // hundreds of milliseconds later. Drive the rehearsal only after real
-diff --git a/apps/web/tests/retained.test.mjs b/apps/web/tests/retained.test.mjs
+  if(import.meta.env.DEV)Object.assign(window,{__scene:scene,__light:lumen})
+diff --git a/apps/web/tests/direct.test.mjs b/apps/web/tests/direct.test.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9c06b9c7d29a067d5b57e0b359803092528c320
+index 0000000000000000000000000000000000000000..e7ed1fc8f114803df483cf3fa04772f5d098b20a
 --- /dev/null
-+++ b/apps/web/tests/retained.test.mjs
-@@ -0,0 +1,212 @@
++++ b/apps/web/tests/direct.test.mjs
+@@ -0,0 +1,98 @@
 +import assert from 'node:assert/strict'
++import { registerHooks } from 'node:module'
 +import test from 'node:test'
-+import { setTimeout as wait } from 'node:timers/promises'
-+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
-+import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
-+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
-+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js'
-+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
-+import { SubMesh } from '@babylonjs/core/Meshes/subMesh.js'
-+import '@babylonjs/core/Meshes/thinInstanceMesh.js'
-+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
-+import { Scene } from '@babylonjs/core/scene.js'
-+import { instanceBounds } from '../src/sandbox/port/instanceBounds.ts'
-+import { retained } from '../src/sandbox/renderer/retained.ts'
-+import { TerminalMaterial } from '../src/sandbox/renderer/terminal.ts'
-+import { askForCopies } from '../src/sandbox/view/rehearse.ts'
++import { Process } from '@babylonjs/core/Engines/Processors/shaderProcessor.js'
++import { WebGL2ShaderProcessor } from '@babylonjs/core/Engines/WebGL/webGL2ShaderProcessors.js'
++import { directFlight, flightRenderer, flightSurface, singleColor } from '../src/sandbox/renderer/direct.ts'
 +
-+function setup(t, mode = 'retained', deferred = true) {
-+  const engine = new NullEngine(), scene = new Scene(engine)
-+  const camera = scene.activeCamera = new FreeCamera('flight', new Vector3(0, 0, -20), scene)
-+  camera.setTarget(Vector3.Zero())
-+  scene.updateTransformMatrix(true)
-+  engine.currentRenderPassId = camera.renderPassId
-+  t.after(() => { scene.dispose(); engine.dispose() })
-+  const state = { state: 'ready' }
-+  const release = retained(scene, camera, state, mode, deferred)
-+  const stock = new StandardMaterial('stock', scene)
-+  const calls = []
-+  engine.drawElementsType = (...args) => calls.push(args)
-+  function make(name, material = stock) {
-+    const mesh = new Mesh(name, scene)
-+    mesh.material = material
-+    mesh.setVerticesData('position', [0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0])
-+    mesh.setIndices([0, 1, 2, 1, 2, 3])
-+    mesh.alwaysSelectAsActiveMesh = true
-+    return mesh
-+  }
-+  function draw() {
-+    calls.length = 0
-+    scene.render()
-+    return calls.slice()
-+  }
-+  async function warm() {
-+    for (let i = 0; i < 100; ++i) {
-+      if (draw().length === scene.meshes.length &&
-+          scene.meshes.every(m => m.subMeshes[0].effect?.isReady())) return
-+      await wait(10)
++const loader = registerHooks({
++  resolve(name, context, next) {
++    if (context.parentURL?.includes('/src/sandbox/')) {
++      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
++      if (name.startsWith('.') && !/\.[a-z]+$/.test(name)) name += '.ts'
 +    }
-+    assert.fail('fixture failed to submit the full draw list')
++    if (name.endsWith('.json')) return { ...next(name, context), importAttributes: { type: 'json' } }
++    return next(name, context)
++  },
++})
++const { ground } = await import('../src/sandbox/light/ground.ts')
++const terrain = ground(await import('../src/sandbox/land/ground.ts'))
++const { stones } = await import('../src/sandbox/light/stones.ts')
++const { rubbleShader } = await import('../src/sandbox/land/rubble.glsl.ts')
++const { plantVertex, plantFragment } = await import('../src/sandbox/land/botany.ts')
++const { floorVertex, floorFragment } = await import('../src/sandbox/land/bracken.ts')
++const { treeVertex, treeFragment } = await import('../src/sandbox/land/tree.ts')
++const foliage = await import('../src/sandbox/land/foliage.ts')
++const growth = await import('../src/sandbox/light/growth.ts')
++const { burden, crowns, limbs } = await import('../src/sandbox/genesis/farview.ts')
++const { sprays, barkless } = await import('../src/sandbox/genesis/spray.ts')
++const { leaves } = await import('../src/sandbox/genesis/leafview.ts')
++const { stocked } = await import('../src/sandbox/genesis/stock.ts')
++const { bladeVertex, bladeFragment, farVertex, stillVertex, stillFragment } = await import('../src/sandbox/genesis/lawn.ts')
++loader.deregister()
++
++test('only the direct scene opts into the flight shader substitution', () => {
++  const scene = { metadata: { seed: 467 } }, state = {}
++  assert.equal(flightRenderer(scene, state, 'direct', true), false)
++  assert.equal(state.labDirect, 'direct')
++  assert.equal(scene.metadata.seed, 467)
++  assert.equal(directFlight(scene), true)
++  assert.notEqual(flightSurface(scene, 'ground', terrain), terrain)
++  assert.equal(scene.metadata.labDirect.ground, 1)
++  for (const mode of ['compat', 'direct', 'all', 'retained', null]) for (const supported of [false, true]) {
++    if (mode === 'direct' && supported) continue
++    const other = {}, flags = {}
++    assert.equal(flightRenderer(other, flags, mode, supported), supported && mode !== 'compat')
++    assert.equal(flags.labDirect, mode === 'compat' ? 'compat' : mode === 'direct' ? 'fallback' : undefined)
++    assert.equal(directFlight(other), false)
++    assert.equal(flightSurface(other, 'ground', terrain), terrain)
++    assert.equal(other.metadata, undefined)
 +  }
-+  return { engine, scene, camera, state, release, make, draw, warm, stats: scene.metadata?.labRetained }
++  assert.equal(directFlight(scene), true)
++})
++
++const tree = growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })
++const close = burden(sprays(tree))
++const source = {
++  terrain, stones: stones(rubbleShader), crowns: crowns(growth.cards(foliage)),
++  grasses: growth.snowy(growth.blades({ vertexSource: plantVertex, fragmentSource: plantFragment })),
++  timber: growth.snowy(growth.undergrowth({ vertexSource: floorVertex, fragmentSource: floorFragment })),
++  boughs: growth.snowy(tree), close, leaves: leaves(32768)(close), limbs: limbs(close),
++  meadow: stocked(barkless(close)),
++  near: { vertexSource: bladeVertex, fragmentSource: bladeFragment(true) },
++  far: { vertexSource: farVertex, fragmentSource: bladeFragment(true) },
++  litter: { vertexSource: stillVertex, fragmentSource: stillFragment(true) },
++}
++for (const [name, hybrid] of Object.entries(source)) {
++  test(name + ' keeps the survey, placement, visibility and coverage tests in one colour pass', () => {
++    assert.match(hybrid.fragmentSource, /out vec4 lumenNormal/)
++    const shader = singleColor(hybrid)
++    const { vertexSource: v, fragmentSource: f } = shader
++    // Exact vertex code except the extra eye vector and restoration of
++    // the atmospheric path normally restricted to the reflection probe.
++    assert.equal(v.replace(',directEye;', ';').replace('directEye=-sight;', ''),
++      hybrid.vertexSource.replace('if(glimpse.a<=0.){veil=vec3(0.);transmission=1.;return;}', ''))
++    assert.equal(f.split('discard').length, hybrid.fragmentSource.split('discard').length)
++    assert.equal(f.split('gl_FragColor=').length, hybrid.fragmentSource.split('gl_FragColor=').length)
++    assert.equal(f.split('vec3 leafThin(').length, 2)
++    assert.doesNotMatch(f, /lumenNormal|lumenMeta|lumenBase|gl_FragColor=vec4\(0\.\)/)
++    assert.match(f, /solar=leafSun\(/)
++    assert.match(f, /gl_FragColor=directColor;/)
++    assert.match(v, /directEye=-sight/)
++    assert.ok(f.indexOf('vec3 haze(') < f.indexOf('void lumenSurface('))
++    // Run Babylon's real preprocessor too. This does not compile a GPU program.
++    let linked
++    Process(f, {
++      defines: ['#define GLOBE', '#define WOODLAND', '#define TILED', '#define CHARTED'],
++      isFragment: true, shouldUseHighPrecisionShader: true,
++      processor: new WebGL2ShaderProcessor(), version: '300', platformName: 'WEBGL2',
++    }, text => { linked = text })
++    assert.match(linked, /directColor/)
++    assert.doesNotMatch(linked, /lumenNormal|lumenBase|lumenMeta/)
++  })
 +}
 +
-+test('ordinary launches do not acquire the experiment and unsupported paths report fallback', t => {
-+  const stock = setup(t, null)
-+  assert.equal(stock.release, undefined)
-+  assert.equal(stock.stats, undefined)
-+  assert.equal(stock.state.labRetained, undefined)
-+  const { state, make, draw, stats } = setup(t, 'all', false)
-+  make('sleeping').setEnabled(false)
-+  draw()
-+  assert.equal(state.labRetained, 'fallback')
-+  assert.equal(stats.skipped, 0)
++test('an unknown writer cannot silently submit black or unlit geometry', () => {
++  assert.throws(() => singleColor(rubbleShader), /Shader changed/)
++  assert.throws(() => singleColor({ ...source.near, fragmentSource: source.near.fragmentSource.replace('grow();', '') }))
 +})
+diff --git a/apps/web/tests/opening-cost.test.mjs b/apps/web/tests/opening-cost.test.mjs
+index 71b4a7de5cdb214bf559518d38f5027eabe3001b..4a58ff63a60248036833ef741ff1e3bb55c0319a 100644
+--- a/apps/web/tests/opening-cost.test.mjs
++++ b/apps/web/tests/opening-cost.test.mjs
+@@ -52,3 +52,19 @@ test('cancelling the launch or disposing the region during the intervening draw
+     assert.equal(landingPending(root), false)
+   }
+ })
 +
-+test('effective enablement, empty tiers, new meshes and custom readiness follow the current frame', t => {
-+  const { scene, make, stats, release } = setup(t)
-+  const first = make('first'), sleeping = make('parked'), empty = make('port'), custom = make('custom')
-+  const root = new TransformNode('chart', scene)
-+  sleeping.parent = root
-+  root.setEnabled(false)
-+  askForCopies(sleeping)
-+  custom.setEnabled(false)
-+  let queries = 0
-+  custom.isReady = () => { ++queries; return true }
-+  askForCopies(custom)
-+  empty.metadata = { gravityMobile: true }
-+  empty.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16, false)
-+  const refresh = instanceBounds(empty)
-+  empty.thinInstanceCount = 0
-+  empty.isVisible = false
-+  const source = scene.getActiveMeshCandidates
-+  function evaluate() {
-+    scene.incrementRenderId()
-+    scene.totalVerticesPerfCounter.fetchNewFrame()
-+    scene._evaluateActiveMeshes()
-+    assert.equal(scene.getActiveMeshCandidates, source)
-+    assert.equal(source().data, scene.meshes)
-+    const list = scene.getActiveMeshes()
-+    return list.data.slice(0, list.length).map(m => m.name)
-+  }
-+  assert.deepEqual(evaluate(), ['first'])
-+  assert.equal(scene.getTotalVertices(), 16)
-+  assert.equal(queries, 1)
-+  assert.equal(stats.skipped, 2)
-+  scene.onBeforeActiveMeshesEvaluationObservable.addOnce(() => {
-+    root.setEnabled(true)
-+    empty.parent = root
-+    empty.thinInstanceCount = 1
-+    empty.isVisible = true
-+    refresh(true)
-+  })
-+  assert.deepEqual(evaluate(), ['first', 'parked', 'port'])
-+  first.dispose()
-+  make('late')
-+  empty.isVisible = false
-+  empty.thinInstanceCount = 0
-+  root.position.x = 233
-+  assert.deepEqual(evaluate(), ['parked', 'late'])
-+  empty.isVisible = true
-+  empty.thinInstanceCount = 1
-+  refresh(false)
-+  assert.equal(empty.getBoundingInfo().boundingBox.minimumWorld.x, 233)
-+  assert.deepEqual(evaluate(), ['parked', 'port', 'late'])
-+  release()
-+  assert.equal(scene.metadata.labRetained, undefined)
-+  assert.equal(scene.getActiveMeshCandidates, source)
-+})
-+
-+test('city replay submits every live instance and fails open for changed charts and observers', async t => {
-+  const { scene, camera, make, draw, warm, state, stats, engine } = setup(t, 'all')
-+  const material = new TerminalMaterial('Terminal • shell and glazing', scene)
-+  material.disableLighting = true
-+  material.fogEnabled = false
-+  const root = new TransformNode('chart', scene)
-+  const parts = [1, 3, 5].map(count => {
-+    const m = make('Urban • ' + count, material)
-+    m.parent = root
-+    const instances = new Float32Array(16 * count)
-+    for (let i = 0; i < count; ++i) instances.set(Matrix.Translation(i * 3, 0, 0).m, i * 16)
-+    m.thinInstanceSetBuffer('matrix', instances, 16, false)
-+    return m
-+  })
-+  state.launch = 'preparing'
-+  await warm()
-+  const reference = draw()
-+  assert.equal(stats.reused, 0)
-+  assert.deepEqual(reference.map(row => row[3]), [1, 3, 5])
-+  delete state.launch
-+  for (const fov of [.31, .9, .48]) {
-+    camera.fov = fov
-+    root.position.x += 47
-+    assert.deepEqual(draw(), reference)
-+    assert.equal(state.labRetained, 'active')
-+    assert.equal(stats.city, 2)
-+    assert.equal(stats.indices, 48)
-+    assert(parts.every(m => m.subMeshes[0].render === SubMesh.prototype.render))
-+  }
-+  parts[1].position.y = .5
-+  parts[1].thinInstanceCount = 2
-+  assert.deepEqual(draw().map(row => row[3]), [1, 2, 5])
-+  assert.equal(stats.city, 0)
-+  parts[1].position.y = 0
-+  let observed = 0
-+  const hook = parts[1].onBeforeBindObservable.add(() => ++observed)
-+  draw()
-+  assert.equal(observed, 1)
-+  assert.equal(stats.city, 0)
-+  hook.remove()
-+  scene.metadata.portCapture = true
-+  draw()
-+  assert.equal(stats.visits, 0)
-+  scene.metadata.portCapture = false
-+  engine.onContextRestoredObservable.notifyObservers(engine)
-+  assert.equal(stats.resets, 1)
-+  draw()
-+  assert.equal(stats.city, 2)
-+})
-+
-+test('tile uniforms, plot counts and before-draw index cuts survive zoom and chart motion', async t => {
-+  const { scene, camera, make, draw, warm, state, stats } = setup(t)
-+  const shader = name => new ShaderMaterial(name, scene, {
-+    vertexSource: 'attribute vec3 position; uniform mat4 worldViewProjection; void main(){gl_Position=worldViewProjection*vec4(position,1.0);}',
-+    fragmentSource: 'void main(){gl_FragColor=vec4(1.0);}',
-+  }, { attributes: ['position'], uniforms: ['worldViewProjection'] })
-+  const ground = shader('Mountain ecology'), grass = shader('Lawn 0')
-+  const root = new TransformNode('mountain', scene)
-+  const tiles = [make('Ground A', ground), make('Ground B', ground)]
-+  const plots = [make('Lawn plot', grass), make('Lawn plot', grass)]
-+  for (const [i, mesh] of [...tiles, ...plots].entries()) {
-+    mesh.parent = root
-+    mesh.position.x = i * 7
-+  }
-+  plots[0].forcedInstanceCount = 11
-+  plots[1].forcedInstanceCount = 120
-+  const addresses = []
-+  ground.onBindObservable.add(mesh => addresses.push(mesh.getWorldMatrix().m[12]))
-+  const cut = tiles[1].subMeshes[0]
-+  tiles[1].onBeforeDrawObservable.add(() => { cut.indexStart = 3; cut.indexCount = 3 })
-+  state.launch = 'preparing'
-+  await warm()
-+  const reference = draw()
-+  assert.deepEqual(reference[1].slice(1, 3), [3, 3])
-+  assert.deepEqual(reference.slice(2).map(row => row[3]), [11, 120])
-+  delete state.launch
-+  for (const fov of [.25, .96, .44]) {
-+    addresses.length = 0
-+    camera.fov = fov
-+    root.position.x += 115
-+    assert.deepEqual(draw(), reference)
-+    assert.deepEqual(addresses, [root.position.x, root.position.x + 7])
-+    assert.equal(stats.tiles, 1)
-+    assert.equal(stats.plots, 1)
-+    assert.equal(stats.indices, 3 + 6 * 120)
-+  }
-+  const other = new FreeCamera('cube', Vector3.Zero(), scene)
-+  scene.activeCamera = other
-+  draw()
-+  assert.equal(stats.reused, 0)
-+  assert.equal(stats.visits, 0)
++test('the direct trial waits for scenery and real submissions without a deferred shadow build', t => {
++  const { root, dataset, mesh, finish } = setup(t)
++  delete dataset.shadows
++  dataset.labDirect = 'direct'
++  dataset.scenery = 'loading'
++  finish()
++  assert.equal(mesh.isEnabled(), false)
++  dataset.scenery = 'whole'
++  assert.equal(landingPending(root), true)
++  finish()
++  assert.equal(mesh.isEnabled(), false)
++  finish()
++  assert.equal(mesh.isEnabled(), true)
++  assert.equal(landingPending(root), true)
 +})

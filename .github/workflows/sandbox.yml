@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 env:
-  REVISION: c386ab254196858ab9e0dccc1f9701578aafa6f9
+  REVISION: f0a79eb2009970f9d0e35e1aaf1658ffe943f0f3
   GRAVITY_PACKAGE_ROADS: '1'
   GRAVITY_WASM_PROFILE: release
   RUSTUP_TOOLCHAIN: 1.90.0
@@ -74,18 +74,18 @@ jobs:
       - name: Verify the candidate source before timing
         working-directory: apps/web
         run: |
-          node --test --test-concurrency=2 src/sandbox/light/illuminationLab.test.mjs src/sandbox/renderer/reprojection.test.mjs tests/terminal*.test.mjs tests/port-fixed-bounds.test.mjs src/sandbox/view/rehearse.test.mjs tests/{flight-passes,ocean-walk,street-rays}.test.mjs
+          node --test --test-concurrency=2 src/sandbox/light/raster.test.mjs tests/path-history.test.mjs tests/{direct,opening-cost,seedhead-rehearsal,rock-rehearsal,renderer-reflections,mild-ground,woodland-exposure}.test.mjs
   measure:
     needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'fixtures'
     runs-on: macos-15
-    timeout-minutes: 44
+    timeout-minutes: 48
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 3
       matrix:
-        course: [forest,spaceport,dune]
-        probe: [light,reprojection]
+        course: [forest,dune,spaceport]
+        probe: [search]
     env:
       LABEL: ${{ matrix.course }}-${{ matrix.probe }}
       COURSE: ${{ matrix.course }}
@@ -134,7 +134,7 @@ jobs:
           node "$study/idle-window.mjs" "$out/setup-window.json" 24
           views=low-follow-0,low-follow-100,low-zoom-100,low-follow-535,low-zoom-535,low-wide-535
           if [ "$COURSE" = spaceport ]; then views=low-follow-100,low-zoom-100,low-follow-535,low-zoom-535,street-follow-100,street-zoom-100;fi
-          args=(--suite full --headed --channel chrome --timeout 310000 --warm 26)
+          args=(--suite full --headed --channel chrome --timeout 265000 --warm 26)
           if [ "$MODE" = photos ];then
             LAB_CONTROL=stock LAB_TRIAL="$PROBE" node "$study/suite.mjs" "$game" "$COURSE" "$out/film" --trial "$game" "${args[@]}" --steps 24 --film 6 --select "$views"
             node "$study/suite-film.mjs" "$out/film"
@@ -144,9 +144,9 @@ jobs:
           elif [ "$MODE" = live ];then
             session=$(node -e 'console.log(require("node:crypto").randomUUID())')
             k=0
-            for arm in stock trial trial stock;do
+            for arm in raster stock direct balanced stock;do
               k=$((k+1))
-              export RENDER_LAB=stock
+              export RENDER_LAB="$arm"
               if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
               dest="$out/$k-$RENDER_LAB"
               opts=(--session "$session" --headed --channel chrome --capacity --timeout 330000)
@@ -161,8 +161,8 @@ jobs:
             LAB_CONTROL=stock LAB_TRIAL="$PROBE" node "$study/suite.mjs" "$game" "$COURSE" "$out/paired" --trial "$game" "${args[@]}" --steps 96 --capacity --select "$views" --rounds 2
           else
             k=0;bad=0
-            for arm in stock trial trial stock;do
-              k=$((k+1)); export RENDER_LAB=stock
+            for arm in raster stock direct balanced stock;do
+              k=$((k+1)); export RENDER_LAB="$arm"
               if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
               dest="$out/$k-$RENDER_LAB"
               node "$study/suite.mjs" "$game" "$COURSE" "$dest" "${args[@]}" --capacity --steps 48 --select "$views" || bad=1
