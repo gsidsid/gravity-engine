@@ -1,61 +1,78 @@
-interface Field {
-  name: string
-  type: string
-  width: number
-  flat: boolean
+// Babylon has already expanded macros, assigned locations and linked missing
+// inputs. Transform only those scalar/vector pairs whose layouts we understand.
+const outputs = /layout\s*\([^)]*\blocation\s*=[^)]*\)\s*[^;{}]*\bout\b[^;{}]*;/g
+const inputs = /layout\s*\([^)]*\blocation\s*=[^)]*\)\s*[^;{}]*\bin\b[^;{}]*;/g
+const field = /^layout\(\s*location\s*=\s*(\d+)\s*\)\s*(flat\s+)?(?:in|out)\s+(float|vec[234])\s+(\w+);$/
+const portableLimit = 16
+
+function parse(line: string) {
+  const match = field.exec(line)
+  if (!match) return
+  const [, location, flat, type, name] = match
+  return { location: Number(location), flat: !!flat, type, name, width: type === 'float' ? 1 : Number(type[3]) }
 }
 
-interface Slot {
-  flat: boolean
-  width: number
-  fields: Field[]
+function lanes(name: string, start: number, count: number, total: number) {
+  return count === total ? name : name + '.' + 'xyzw'.slice(start, start + count)
 }
 
-// The processor has already expanded macros, split declarations and assigned
-// locations. Only touch its scalar/vector interface, never arbitrary GLSL.
-const vertexOutput = /layout\(location = \d+\)\s+(flat\s+)?out (float|vec[234]) (\w+);/g
-const fragmentInput = /layout\(location = \d+\)\s+(flat\s+)?in (float|vec[234]) (\w+);/g
-
-/** Pack the two stages together. A fragment can never interpolate a flat
- * value, or inherit an attribute belonging to a different material variant. */
+/** Interpolation is component-wise. Pack consecutive lanes of the same
+ * interpolation mode, even when a vec3 straddles two locations. Both stages
+ * use the exact same plan. No quantization or extra texture reads. */
 export function packVaryings(vertexCode: string, fragmentCode: string) {
-  const declarations = [...vertexCode.matchAll(vertexOutput)]
-  if (declarations.length <= 16) return { vertexCode, fragmentCode }
-  const fields = declarations.map(([, flat, type, name]) => ({
-    name, type, flat: !!flat, width: type === 'float' ? 1 : Number(type[3]),
-  }))
-  const slots: Slot[] = []
-  // Largest first is optimal for these power-of-two slots and widths 1..4.
-  for (const field of fields.sort((a, b) => b.width - a.width)) {
-    let slot = slots.find(s => s.flat === field.flat && s.width + field.width <= 4)
-    if (!slot) {
-      slot = { flat: field.flat, width: 0, fields: [] }
-      slots.push(slot)
-    }
-    slot.fields.push(field)
-    slot.width += field.width
+  const original = { vertexCode, fragmentCode }
+  const rows = vertexCode.match(outputs)
+  if (!rows || rows.length <= portableLimit) return original
+  const fields = rows.map(parse)
+  const linked = (fragmentCode.match(inputs) ?? []).map(parse)
+  // Matrices, arrays, integers and special qualifiers keep the original
+  // interface as a whole. Renumbering only part can alias another input.
+  if (!fields.every(f => !!f) || !linked.every(f => !!f)) return original
+  const byLocation = new Map(linked.map(f => [f.location, f]))
+  if (byLocation.size !== fields.length || linked.length !== fields.length) return original
+  for (const { name, type, flat, location } of fields) {
+    const input = byLocation.get(location)
+    if (input?.name !== name || input.type !== type || input.flat !== flat) return original
+    byLocation.delete(location)
   }
-  if (slots.length === fields.length) return { vertexCode, fragmentCode }
 
-  function stage(code: string, fragment: boolean) {
-    const variables = code.replace(fragment ? fragmentInput : vertexOutput, '$2 $3;')
-    const bindings = []
-    const transfer = []
-    for (const [i, slot] of slots.entries()) {
-      const direction = fragment ? 'in' : 'out'
-      const type = slot.width === 1 ? 'float' : 'vec' + slot.width
-      const wire = 'packedOutput' + i
-      bindings.push('layout(location=' + i + ') ' + (slot.flat ? 'flat ' : '') + direction + ' ' + type + ' ' + wire + ';')
-      let offset = 0
-      for (const { name, width } of slot.fields) {
-        const lane = wire + (width === slot.width ? '' : '.' + 'xyzw'.slice(offset, offset + width))
-        transfer.push((fragment ? name + '=' + lane : lane + '=' + name) + ';')
-        offset += width
+  const declarations: string[] = []
+  const writes: string[] = []
+  const reads: string[] = []
+  for (const flat of [false, true]) {
+    const group = fields.filter(f => f.flat === flat).sort((a, b) => b.width - a.width)
+    let remaining = group.reduce((sum, f) => sum + f.width, 0)
+    let used = 0, size = 0, wire = ''
+    for (const { name, width } of group) {
+      let start = 0
+      while (start < width) {
+        if (used === size) {
+          used = 0
+          size = Math.min(4, remaining)
+          const i = declarations.length
+          wire = 'gravityWire' + i
+          const type = size === 1 ? 'float' : 'vec' + size
+          declarations.push('layout(location=' + i + ') ' + (flat ? 'flat ' : '') + 'out ' + type + ' ' + wire + ';')
+        }
+        const n = Math.min(width - start, size - used)
+        const destination = lanes(wire, used, n, size)
+        const value = lanes(name, start, n, width)
+        writes.push(destination + '=' + value + ';')
+        reads.push(value + '=' + destination + ';')
+        remaining -= n
+        start += n
+        used += n
       }
     }
-    const body = variables.replace(/\bvoid\s+main\s*\(/, 'void shadeMaterial(')
-    transfer.splice(fragment ? transfer.length : 0, 0, 'shadeMaterial();')
-    return [body, ...bindings, 'void main(){', ...transfer, '}'].join('\n')
   }
-  return { vertexCode: stage(vertexCode, false), fragmentCode: stage(fragmentCode, true) }
+  if (declarations.length >= fields.length) return original
+  const entry = /\bvoid\s+main\s*\(/
+  function body(code: string, pattern: RegExp) {
+    return code.replace(pattern, line => line.replace(field, '$3 $4;')).replace(entry, 'void gravityMaterial(')
+  }
+  const bindings = declarations.join('\n')
+  return {
+    vertexCode: [body(vertexCode, outputs), bindings, 'void main(){gravityMaterial();', ...writes, '}'].join('\n'),
+    fragmentCode: [body(fragmentCode, inputs), bindings.replace(/\bout\b/g, 'in'), 'void main(){', ...reads, 'gravityMaterial();}'].join('\n'),
+  }
 }

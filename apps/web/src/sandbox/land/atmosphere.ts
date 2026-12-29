@@ -21,19 +21,23 @@ uniform sampler2D exposure;
 uniform float viewDistance;
 #ifdef CLOUDS
 ${cloudGround}#endif
-varying vec3 veil;
 varying vec3 illumination;
+#ifndef DEFER_AIR
+varying vec3 veil;
 varying float transmission;
+#endif
 float sat(float x){return clamp(x,0.,1.);}
 void illuminate(vec3 local,vec2 grid){
+#ifndef DEFER_AIR
   vec3 p=(world*vec4(local,1.)).xyz;
   vec3 sight=p-cameraPosition;
   float distanceToEye=max(.01,length(sight));
-  float wet=climateAir.y;
-  float cloud=climateAir.x;
   float viewRange=max(.35,climateAir.z);
   float sunward=sat(dot(sight/distanceToEye,sun));
   float forward=pow(sunward,7.);
+#endif
+  float wet=climateAir.y;
+  float cloud=climateAir.x;
   float vapor=0.;
 #ifdef CLOUDS
   vapor=1.-cloudShade(vec3(local.x-prevailing.x,local.y,local.z-prevailing.y)*.001,sun);
@@ -48,6 +52,7 @@ void illuminate(vec3 local,vec2 grid){
   illumination.g*=1.-.083*blanket;
 #endif
 
+#ifndef DEFER_AIR
 #ifdef CLOSE_GROWTH
   // The near ground cover spans only a few metres. Share the same sky
   // occlusion and rely on the depth pass for the short atmospheric path.
@@ -74,15 +79,18 @@ void illuminate(vec3 local,vec2 grid){
   veil=scatter*depth;
   transmission=1.-depth;
 #endif
+#endif
 }
 `
 export const air = `
 precision highp float;
 ${localLight}
-varying vec3 veil,illumination;
-varying float transmission;
+varying vec3 illumination;
 uniform vec3 sun,climateAir;
 float sat(float x){return clamp(x,0.,1.);}
+#ifndef DEFER_AIR
+varying vec3 veil;
+varying float transmission;
 vec3 haze(vec3 lit){
 #ifdef WOODLAND
   // Both the soil and foliage receive the cooler, less chromatic skylight.
@@ -93,5 +101,6 @@ vec3 haze(vec3 lit){
 #endif
   return veil+lit*transmission;
 }
+#endif
 vec3 beamTint(){return mix(vec3(1.31,.803,.442),vec3(1.04,.982,.91),smoothstep(.15,.635,sun.y));}
 `

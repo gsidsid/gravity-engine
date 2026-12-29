@@ -96,7 +96,7 @@ uniform highp usampler2D limbs;
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
 attribute float plot;varying vec2 turns;flat varying vec2 branchSeed;
 vec3 position,treeNormal;vec4 trait,own;
-varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;
+varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying float sprigKey;
 vec4 leafLight=vec4(1.,0.,0.,0.);float leafAway=0.;
 // corner: quad, bends and four times the quads of a piece that is told, share
 // along the quad, side.
@@ -108,7 +108,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
   // Told in pieces, with wider ranges and a use for each piece.
   bool told=form_<-.5,green=told&&of.y>.5;
   position=vec3(0.);treeNormal=vec3(0.,1.,0.);trait=vec4(0.);own=vec4(0.);
-  leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);leafOwn=vec3(0.);
+  leafAcross=vec3(1.,0.,0.);leafUv=vec2(0.);leafForm=vec4(0.);sprigKey=0.;
   if(c<0){
     vec2 mid=vec2(part(first.x,0,10,-.25,.25),part(first.x,10,10,-.25,.25)),top=vec2(part(first.y,0,10,-.25,.25),part(first.y,10,10,-.25,.25));
     float h=part(first.y,20,10,.5,1.2),t=(float(c+4)+corner.z)*.25,r=part(first.z,0,told?16:14,0.,${loose.radius.toFixed(3)});
@@ -231,7 +231,7 @@ void limb(int row,float height,vec3 toEye,float d,float leaf,bool broad,float fo
     if(broad)out2.y*=.78;
     position=mid+out2;
     leafUv=uv*wide_;leafAcross=across;treeNormal=broad?face:normalize(face+.4*toEye);
-    leafForm=vec4(3.,wide_,field,broad?0.:1.);leafOwn=vec3(float(h&16383u),1.,0.);own.x=leafOwn.x/65535.;
+    leafForm=vec4(3.,wide_,field,broad?0.:1.);sprigKey=float(h&16383u);own.x=sprigKey/65535.;
     // More light towards the rim, and most on the side of the sun.
     vec3 rel=vec3(mid.x/width_,broad?(mid.y-.6)/.45:.5*(mid.y-.4),mid.z/width_)/(broad?1.:max(.2,1.1-mid.y));
     float rim=min(1.,length(rel));
@@ -348,8 +348,11 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
       ['attribute vec3 position,treeNormal;', 'attribute vec4 corner;' + table],
       ['attribute vec4 trait;', ''],
       ['attribute vec4 own;', ''],
-      // The branch fragment uses turns for both handovers. Its growth gate is
-      // local to the vertex, leaving the last WebGPU varying slot for organSlim.
+      // Distant bark uses just the product of two species constants. Evaluate
+      // it once here and send its flat value instead of all four coefficients.
+      ['flat varying vec4 organCut,organRind;', 'flat varying vec4 organCut;flat varying float barkWear;'],
+      ['organRind=kindRind[kindAt(species)];', 'vec2 rind=kindRind[kindAt(species)].xy;barkWear=.4*rind.x*rind.y;'],
+      // The branch fragment uses turns for both handovers.
       ['varying float shown;', 'float shown;'],
       [finer, 'vec2 finer=vec2(0.);'],
       ['int slot=int(own.y*65535.+.5);', 'int slot=int(plot+.5)&' + (grownBit - 1) + ';'],
@@ -371,11 +374,11 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
   if(habit.y>-.5)turns.y*=branchArrival(form.z,d);
   grow=shown=turns.x<1.&&turns.y>0.?1.:0.;`],
     ]),
-    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying vec3 leafOwn;' + bunches + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying vec4 organRind;float barkDepth=0.;\n' + fragmentSource.slice(to), [
+    fragmentSource: splice(fragmentSource.slice(0, from) + sprayFar + 'flat varying vec4 organCut;\n' + cuts.replace('vec4 organAt(', 'uniform highp sampler2DArray sprigs;varying vec3 leafAcross;varying vec2 leafUv;flat varying vec4 leafForm;flat varying float sprigKey;' + bunches.replace('leafOwn.x', 'sprigKey') + bunch + 'vec4 organAt(').replace('if(organKind<.5)return twigAt(uv,species);', 'if(organKind>7.5)return bunchAt(uv);\n  if(organKind<.5)return bunch(n);') + 'flat varying float barkWear;float barkDepth=0.;\n' + fragmentSource.slice(to), [
       // Plates of bark are smaller than a pixel here: their mean, as in `rind`.
       ['varying float shown;', ''],
       flecked,
-      [skinned, 'variation*=1.-.4*organRind.x*organRind.y;'],
+      [skinned, 'variation*=1.-barkWear;'],
       // Bunches stand for the leaves of spray.ts that are too small and many.
       // The other side of the same grain as in the grown tree and in the body,
       // so that each pixel shows exactly one of them.
