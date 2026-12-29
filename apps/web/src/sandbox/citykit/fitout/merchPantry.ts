@@ -54,4 +54,3 @@ export function nursery(q:Stand) {
     if(i%2===0)card(q,a-.221,h-.047,-.338,ivory)
   }
 }
-
