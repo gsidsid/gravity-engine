@@ -151,10 +151,8 @@ export async function startGPU(canvas: HTMLCanvasElement, options: GPUOptions = 
     setMaximumLimits: !!flight,
     enableAllFeatures: false,
     deviceDescriptor: {
-      requiredFeatures: [
-        'float32-filterable', 'float32-blendable', 'depth32float-stencil8',
-        'rg11b10ufloat-renderable', 'timestamp-query',
-      ],
+      // Babylon intersects this list with the adapter's advertised features.
+      requiredFeatures: flight ? ['float32-filterable', 'timestamp-query'] : [],
     },
   })
   let timer: ReturnType<typeof setTimeout> | undefined

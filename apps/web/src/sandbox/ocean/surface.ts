@@ -185,7 +185,7 @@ Shore shoreAt(vec2 at){
   if(rim<=0.)return Shore(1e4,vec2(0.),${openWater}.,0.);
   float n=shelfBox.w;
   vec2 a=clamp((p-shelfBox.xy)*shelfBox.z,0.,.999999)*4096.;
-  vec2 x=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.x),n),n).xy,z=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.y),n),n).zw;
+  vec2 x=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.x),n)).xy,z=fetchBed(shelfTexture,shelfSampler,axisCell(floor(a.y),n)).zw;
   vec2 g=min(vec2(n-1.0001),mix(vec2(x.x,z.x),vec2(x.y,z.y),fract(a)));
   ivec2 i=ivec2(floor(g));vec2 f=fract(g);
   vec4 c=mix(mix(opened(i),opened(i+ivec2(1,0)),f.x),mix(opened(i+ivec2(0,1)),opened(i+ivec2(1)),f.x),f.y);
