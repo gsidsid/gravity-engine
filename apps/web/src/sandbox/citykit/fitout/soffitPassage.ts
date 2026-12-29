@@ -1,9 +1,8 @@
 import type { Site } from '../../urban/fronts/site'
 import { tile } from '../../port/kit'
 import { X, Y, Z } from '../../vessel/geometry'
-import { type Bench, bench, brass, felt, gun, hands, iron, nickel, seal, steel } from './supportsKit.ts'
-
-type Beam=Bench&{b:Site;h:number;depth:number;reach:number;span:number;e:number;s:number;track:number}
+import { bench, brass, felt, gun, hands, iron, nickel, seal, steel } from './supportsKit.ts'
+import { type Wing as Beam, relief } from './traversePorchWing.ts'
 
 // Join the seats built by arcade(). The inner and outer saddles have
 // different setbacks, but share a single transverse girder. Its driving
@@ -59,6 +58,7 @@ export function passageBeam(b:Site,s:number){
       b.g.sheet(ice?tile.rib:tile.vent,0x949895,
         [at(q-half,y1,e+.014),at(q+half,y1,e+.014),at(q+half,y0,e+.014),at(q-half,y0,e+.014)],Z)
     }
+    if(relief(job,q,i,n))continue
     if(ice)snowbox(job,q,i)
     else if(dry)sunbox(job,q,i)
     else trough(job,q,i)
