@@ -6,6 +6,7 @@ import type { PortTheme } from '../../berths/reserve'
 import { optics } from '../../urban/media/optics'
 import type { Capital } from '../../urban/chart'
 import { streetOutlook, type StreetOutlook } from './returnsOutlook'
+import { shopCoating } from '../glazing/shopCoating'
 import { paneBottom, type ReturnLight } from './returnsPlan'
 
 // These sheets use the same altitude, curvature correction, optical depth
@@ -192,7 +193,7 @@ void main(){
   float haze=family==1.?(1.-smoothstep(.093,.81,bed))*(.136+.096*line(rib,.003,stepUV.x)):0.;
   // Only the selected dining bays have a rolled lower band. Keep
   // the view across the table and the open kitchen crystal clear.
-  if(family==5.){
+  if(family==5.||family==8.){
     float base=1.-smoothstep(.253,.474,bed+.007*streak);
     float flute=fract((q.x+.017*f)/.036);
     float lobe=1.-smoothstep(.024,.244,abs(flute-.312));
@@ -223,6 +224,7 @@ void main(){
   }
   float frit=ice?line(edge-.049,.00235,px):0.;
   if(dry)frit+=.56*line(height-.061,.00285,stepUV.y);
+  ${shopCoating}
   float shield=clamp(.023+.31*dirt+haze+frit*.42+.54*rim,0.,.85);
   float through=max(.061,1.-r-g);
   vec3 veil=ice?vec3(.448,.511,.527):dry?vec3(.371,.259,.169):vec3(.246,.312,.292);
@@ -257,6 +259,8 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme,survey
   for(let i=0;i<n;i++){
     const {x,y,z,c,s,panel:{glass,span,bars,head,name}}=seats[i]
     const wall=survey?.(seats[i])
+    const kind=seats[i].panel.display
+    const stock=kind==='warm'?6:kind==='work'?7:kind==='ribbed'?8:seats[i].panel.reed?5:0
     for(let b=1;b<bars.length;b++){
       const left=span*(bars[b-1]-.5)+.019,right=span*(bars[b]-.5)-.019
       const bottom=paneBottom(seats[i].panel,b-1)
@@ -273,7 +277,7 @@ export function packLights(seats:readonly Seat[],n:number,theme:PortTheme,survey
           opposite.set([wall.u+along*wall.cos,wall.d-along*wall.sin,wall.width,wall.rise],(j+k)*4)
           pavement.set([bottom+m,wall.base,wall.sin,wall.inward?-2:2],(j+k)*4)
         }
-        spec.set([w,h,climate,seats[i].panel.reed?5:name==='BROTH'&&climate===1&&b===1?2:+(name==='BATHS')],(j+k)*4)
+        spec.set([w,h,climate,stock|| (name==='BROTH'&&climate===1&&b===1?2:+(name==='BATHS'))],(j+k)*4)
       }
       index.set([j,j+2,j+1,j,j+3,j+2],j*1.5)
       j+=4
