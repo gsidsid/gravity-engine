@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test'
 
 const flight = 'http://127.0.0.1:5195/sandbox.html?flight=station'
 
-for (const failure of ['material', 'compute', 'unsupported']) {
+for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
   test('flight reports launch failure for ' + failure, async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 640, height: 360 })
@@ -26,9 +26,10 @@ for (const failure of ['material', 'compute', 'unsupported']) {
           return Reflect.apply(send, this, arguments)
         }
       } else {
+        const label = mode === 'cloud' ? 'Cloud base' : 'Light • temporal resolve'
         const create = GPUDevice.prototype.createComputePipelineAsync
         GPUDevice.prototype.createComputePipelineAsync = function (detail) {
-          if (detail.label === 'Light • temporal resolve') return Promise.reject(Error('Rejected flight compute'))
+          if (detail.label === label) return Promise.reject(Error('Rejected flight ' + mode))
           return create.call(this, detail)
         }
       }

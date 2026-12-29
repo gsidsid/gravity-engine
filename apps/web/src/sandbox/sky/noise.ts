@@ -6,7 +6,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { device } from '../../gpu/device.ts'
 
 /** The three fields sampled by both the planetary and low cloud passes. */
-export type Cloudscape = { base: BaseTexture; fine: BaseTexture; map: BaseTexture; ready: boolean }
+export type Cloudscape = { base: BaseTexture; fine: BaseTexture; map: BaseTexture; readonly ready: boolean }
 
 // Periodic cell and gradient noise. The hash wraps in u32 arithmetic.
 // Every invocation owns one texel at exactly the old slice centre.
@@ -125,13 +125,13 @@ export function createCloudscape(scene: Scene): Cloudscape {
   const map = new RawTexture(null, 512, 512, ...options)
   const fields = [base, fine, map]
   for (const t of fields) t.wrapU = t.wrapV = t.wrapR = Constants.TEXTURE_WRAP_ADDRESSMODE
-  const made = { base, fine, map, ready: false }
-  let revision = 0
-  async function fill() {
-    const gpu = device(engine), generation = ++revision
-    made.ready = false
+  let revision = 0, ready = false
+  let failure: Error | undefined
+  const current = (gpu: GPUDevice, generation: number) =>
+    generation === revision && !scene.isDisposed && !engine.isDisposed && gpu === device(engine)
+  async function fill(gpu: GPUDevice, generation: number) {
     const passes = await programs(gpu)
-    if (generation !== revision || scene.isDisposed || gpu !== device(engine)) return
+    if (!current(gpu, generation)) return
     const sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' })
     const encoder = gpu.createCommandEncoder({ label: 'Cloud generation' })
     const pass = encoder.beginComputePass({ label: 'Cloud weather and volume pyramids' })
@@ -159,13 +159,25 @@ export function createCloudscape(scene: Scene): Cloudscape {
     pass.end()
     gpu.queue.submit([encoder.finish()])
     // Queue ordering makes the whole chain visible to subsequent frames.
-    made.ready = true
+    ready = true
   }
-  const build = () => { void fill().catch(error => {
-    if (!scene.isDisposed) console.error('Cloud field generation failed', error)
-  }) }
+  const build = () => {
+    const gpu = device(engine), generation = ++revision
+    ready = false
+    failure = undefined
+    void fill(gpu, generation).catch(error => {
+      if (current(gpu, generation)) failure = new Error('Cloud field generation failed: ' + String(error))
+    })
+  }
   const restored = engine.onContextRestoredObservable.add(build)
   scene.onDisposeObservable.addOnce(() => { ++revision; restored.remove() })
   build()
-  return made
+  return {
+    base, fine, map,
+    // Surface asynchronous compilation failures inside the flight error boundary.
+    get ready() {
+      if (failure) throw failure
+      return ready
+    },
+  }
 }
