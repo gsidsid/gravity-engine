@@ -1,3 +1,5 @@
+import { compressor, controls, handCase } from './stockRepair'
+import { workLight } from './stockLight'
 import { formedTube, metal } from '../../../port/metalwork'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { type Rig, ahead, bench, bronze, edge, ember, glass, gun, jade, linen, milk,
@@ -263,7 +265,7 @@ function taskLight(b:Rig,x:number,s:number,y:number){
 // at the other end, a separate hammer cleat and a bench vice below.
 function tools(b:Rig,x:number,w:number){
   const {at,t,box,rod,plate,bolt,dry,ice,fine,p}=b
-  const s=p.hand
+  const first=t.pos.length/3,s=p.hand
   bench(b,x,.46,w,.895,.657,dry?steel:ash,ice?steel:b.field)
   const u=x-s*(w*.5-.249)
   plate(ice?steel:dry?cast:oil,x,1.687,.151,w-.143,.91,.107,.032)
@@ -297,6 +299,7 @@ function tools(b:Rig,x:number,w:number){
   }
   rod(alloy,[a-.271,.999,.533],[a+.283,.999,.533],.036)
   rod(seal,[a-.25,.905,.535],[a-.25,1.167,.535],.017,8)
+  workLight(b,first,u+s*.98,2.159,.604,1.019)
   if(!fine)return
   for(const j of pair){
     bolt(x+j*(w*.5-.134),1.302,.2045,.011)
@@ -333,6 +336,7 @@ function stores(b:Rig,x:number,w:number){
     formedTube(t,ice?alloy:steel,[at(c,1.979,.389),at(c,2.349,.389),
       at(c-.646,2.349,.389),at(c-.646,2.349,.102)],.113,.169,fine?13:7)
   }
+  if(dry||ice)controls(b,c)
   const room=w-(dry||ice?1.188:0)
   if(room<1.062)return
   const u=x+(room-w)*.5
@@ -352,6 +356,7 @@ function stores(b:Rig,x:number,w:number){
     rod(j?bronze:zinc,[u-room*.42,y,z],[u+room*(j?.381:.454),y,z],.061,12)
   }
   if(fine)box(zinc,u,.859,.454,room-.236,.034,.189)
+  compressor(b,u,room)
 }
 
 function counter(b:Rig,x:number,w:number){
@@ -390,7 +395,7 @@ function counter(b:Rig,x:number,w:number){
       box(bronze,u+s*.257,1.158,z+.199,.063,.144,.046)
       bolt(u+s*.257,1.135,z+.222,.011)
     }
-    box(gun,u,1.226,z+.128,.304,.079,.051,.017)
+    handCase(b,u,z)
   }
   const a=x-p.hand*(w*.5-.293)
   box(gun,a,.991,z,.294,.091,.255,.013)

@@ -1,3 +1,4 @@
+import { buck, fitting } from './stockTailor'
 import { formedTube, metal } from '../../../port/metalwork'
 import { type Axes, type Coating } from '../../../vessel/geometry'
 import { type Rig, ahead, bench, berry, bronze, ebony, flax, flint, glass, gun, jade,
@@ -146,6 +147,7 @@ function steam(b:Rig,x:number,w:number){
   t.loft(flax,[[-a,.034,.131,.021],[-a+.178,.062,.244,.037],
     [a-.107,.064,.248,.036],[a,.026,.184,.019]],bed)
   box(bleach,u,1.047,.478,2*a-.443,.024,.434,.009)
+  buck(b,u,a)
   const pin=u+a-.067
   t.beam(coat,at(pin-.193,.226,.233),at(pin,1.344,.228),.173,.132,.019)
   rod(steel,[pin,1.311,.183],[pin,1.311,.733],.071,14)
@@ -280,8 +282,8 @@ function cutting(b:Rig,x:number,w:number,tailor:boolean){
   swatches(b,x,w)
   sewing(b,x-.186)
   const a=x+w*.5-.342
-  spool(b,a,.874,.349,tailor?bleach:fawn,.133,.428)
-  spool(b,a-.128,.874,.617,tailor?madder:indigo,.101,.319)
+  spool(b,a,.874,.349,tailor?bleach:fawn,.068,.217)
+  spool(b,a-.128,.874,.617,tailor?madder:indigo,.047,.153)
   const v=x-.138
   box(ebony,v,.249,.415,w-.486,.091,.391)
   stack(b,x,.291,.44,Math.min(w-.744,1.174),tailor?indigo:madder)
@@ -467,12 +469,9 @@ export function cloth(b:Rig){
   vitrine(b,q,Math.min(2.349,second-.071),spa)
   const z=(p.depth+1.389)*.5
   const width=Math.min(first*.694,2.097)
-  box(ebony,a,.124,z,width-.071,.216,.383)
-  box(ice?ash:oak,a,.245,z,width,.065,.47,.009)
-  if(spa)stack(b,a,.275,z,width*.623,pearlGrey)
-  else{
-    spool(b,a-.291*width,.273,z,ice?indigo:madder,.177,.381)
-    spool(b,a-.054*width,.276,z+.034,tailor?bleach:reed,.134,.264)
-    spool(b,a+.22*width,.274,z-.027,fawn,.164,.479)
-  }
+  if(spa){
+    box(ebony,a,.124,z,width-.071,.216,.383)
+    box(ice?ash:oak,a,.245,z,width,.065,.47,.009)
+    stack(b,a,.275,z,width*.623,pearlGrey)
+  }else fitting(b,a,z,width,tailor)
 }

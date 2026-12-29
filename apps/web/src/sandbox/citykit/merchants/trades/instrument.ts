@@ -1,6 +1,7 @@
+import { benchKit } from './stockOptic'
 import { formedTube, metal } from '../../../port/metalwork'
 import {
-  type Rig, ahead, bench, bronze, chalk, ebony, edge, ember, flax, glass, gun, jade,
+  type Rig, ahead, bench, bronze, chalk, ebony, edge, ember, glass, gun, jade,
   linen, milk, nickel, oak, oil, pair, pearl, putty, seal, soot, steel, up, warm, zinc,
 } from './kit'
 
@@ -191,7 +192,7 @@ function charging(b:Rig){
 const iron=metal.carbon(0x454c52)
 
 export function instrument(b:Rig){
-  const {box,mid,p,span,ice,fine}=b
+  const {box,mid,p,span,ice}=b
   const lab=p.m.business==='optics',cell=p.m.business==='cells'
   if(lab)optics(b)
   else if(cell)charging(b)
@@ -211,22 +212,5 @@ export function instrument(b:Rig){
   if(span<6.413)return
   const u=mid+(span*.5-1.138)*(cell?-1:p.hand)
   bench(b,u,.446,1.649,.931,.611,cell?steel:lab?blue:oak)
-  const rack=cell?bronze:lab?glass:chalk
-  box(oil,u,.979,.412,1.319,.104,.426)
-  for(const s of pair){
-    const v=u+.327*s
-    if(cell){
-      box(rack,v,1.156,.431,.36,.273,.271,.031)
-      box(rubber,v,1.303,.426,.242,.081,.168,.014)
-    }else if(lab){
-      b.rod(nickel,[v,1.011,.404],[v,1.312,.404],.025,10)
-      b.rod(rack,[v,1.337,.378],[v,1.337,.449],.179,16)
-      b.t.band(steel,b.at(v,1.337,.422),-.047,.051,.192,.161,0,fine?20:10,ahead)
-    }else{
-      box(flax,v,1.084,.399,.412,.136,.254,.036)
-      box(ebony,v,1.258,.27,.422,.369,.048,.017)
-      b.t.band(bronze,b.at(v,1.283,.303),-.017,.027,.134,.121,0,fine?18:9,ahead)
-      b.rod(inlay,[v,1.283,.278],[v,1.283,.316],.129,16)
-    }
-  }
+  benchKit(b,u,lab,cell)
 }

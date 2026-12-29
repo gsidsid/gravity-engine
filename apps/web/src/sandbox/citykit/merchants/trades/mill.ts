@@ -1,3 +1,4 @@
+import { chiller, grader, hessian } from './stockMill'
 import { metal } from '../../../port/metalwork'
 import { type Rig, ahead, bench, berry, bronze, chalk, ebony, edge, flax,
   flint, grout, gun, jade, linen, milk, nickel, oak, oil, pair, pearl,
@@ -46,6 +47,7 @@ function coldRoom(b:Rig,x:number,w:number){
     box(j===0?steel:skin,c,u,.721,w*.276,l-.016,.073)
   }
   box(nickel,c-hand*w*.139,(sill+high)*.5,.748,.043,high-sill+.011,.103)
+  chiller(b,x,w,sill,hand)
   const rt=x-hand*.216*w
   const v=high-.314
   box(steel,rt,v,.216,w*.351,.502,.097)
@@ -67,15 +69,8 @@ function coldRoom(b:Rig,x:number,w:number){
 // give it a gathered neck and a broad, spread bottom. A tied-off cord
 // sits over the folded mouth of the receiving sack at street level.
 function sack(b:Rig,x:number,y:number,z:number,knot:boolean){
-  const {at,t,fine,rod,p,box}=b
-  const c=at(x,y,z),s=p.side
-  const fibre=knot?flax:chalk
-  t.loft(fibre,[
-    [0,.199,.227,.072],[.082,.216,.284,.113],
-    [.323,.222,.28,.092,.003,.027*s],[.452,.201,.252,.082,-.012,-.012*s],
-    [.574,.132,.178,.054,.021,.019*s],[.652,.079,.112,.043,.018,.054*s],
-    [.706,.138,.144,.064,.031,.053*s],
-  ],c,up)
+  const {at,t,fine,rod,box}=b
+  hessian(b,x,y,z,knot?flax:chalk,knot)
   const neck=at(x+.054,y,z+.021)
   t.band(umber,neck,.611,.657,.136,.063,.007,fine?14:8,up)
   if(knot){
@@ -85,14 +80,14 @@ function sack(b:Rig,x:number,y:number,z:number,knot:boolean){
   if(fine){
     box(umber,x+.024,y+.267,z+.214,.209,.157,.029)
     box(linen,x+.011,y+.274,z+.232,.102,.103,.018)
-    rod(oil,[x-.168,y+.14,z+.161],[x-.123,y+.476,z+.233],.009,6)
+    rod(oil,[x-.168,y+.14,z+.117],[x-.123,y+.476,z+.199],.009,6)
   }
 }
 
 function mill(b:Rig,x:number,w:number){
   const {at,t,ice,dry,rod,box,fine}=b
   const paint=ice?deep:dry?oxide:jade
-  const a=x-.263,z=.489,n=fine?17:9
+  const first=t.pos.length/3,a=x-.263,z=.489,n=fine?27:12
   // The loading shoe and frame keep the sack clear of the drive.
   box(gun,x,.119,.465,w-.108,.206,.667,.014)
   for(const sign of pair){
@@ -126,6 +121,7 @@ function mill(b:Rig,x:number,w:number){
     const d=j*Math.PI*2/3+.193
     rod(paint,[q,h,.617],[q+.187*Math.cos(d),h+.187*Math.sin(d),.617],.035,7)
   }
+  grader(b,first,x,w)
   if(!fine)return
   box(seal,q,1.352,.61,.26,.13,.043)
   box(linen,q,1.356,.632,.149,.066,.014)
