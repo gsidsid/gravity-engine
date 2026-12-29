@@ -10,6 +10,12 @@ if (process.argv.includes('--gpu'))
       await page.evaluate(() => {
         window.berthProbe = { started: true, poses: [], samples: [] }
         window.portDraws = { ports: 0, daylight: 0, issued: 0, linked: 0 }
+        const createModule = GPUDevice.prototype.createShaderModule
+        GPUDevice.prototype.createShaderModule = function (input) {
+          if (input.code.includes('room')) window.berthProbe.layout = input.code
+            .split('\n').filter(line => /struct |uniform|@binding|\w+\s*:/.test(line)).slice(0, 35)
+          return createModule.call(this, input)
+        }
         window.berthPoses = value => window.berthProbe.poses.push(value[12])
         window.berthDraw = fields => window.berthProbe.samples.push({
           room: fields.room && [...fields.room], inside: fields.inside?.[0], jets: fields.jets && [...fields.jets],
@@ -67,7 +73,7 @@ if (process.argv.includes('--gpu'))
     assert.ok(evidence.poses.includes(73))
     assert.equal(evidence.daylight, 2)
     assert.ok(evidence.linked > 0)
-    assert.equal(evidence.samples.length, 2)
+    assert.equal(evidence.samples.length, 2, JSON.stringify(evidence.layout))
     for (let i = 0; i < 2; i++) {
       const fields = evidence.samples[i]
       assert.deepEqual(fields.room, [i ? .75 : .25, 2, 3, 4])

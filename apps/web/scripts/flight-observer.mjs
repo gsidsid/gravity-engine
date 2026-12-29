@@ -11,6 +11,7 @@ export function observeFlightGPU(berth = false) {
   // WGSL layout in four-byte units. Babylon compiles these parameters into
   // named uniform blocks. Respect explicit padding from the shader compiler.
   function uniformBlocks(source) {
+    source = source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')
     const structs = new Map(), layouts = new Map()
     for (const [, name, body] of source.matchAll(/\bstruct\s+(\w+)\s*\{([^}]*)\}/g)) structs.set(name, body)
     function layout(type) {
@@ -23,7 +24,7 @@ export function observeFlightGPU(berth = false) {
         const align = +matrix[2] === 2 ? 2 : 4
         return { align, size: +matrix[1] * align }
       }
-      const array = /^array<(.+),(\d+)u?>$/.exec(type)
+      const array = /^array<(.+),(\d+)[ui]?>$/.exec(type)
       if (array) {
         const item = layout(array[1])
         return item && { align: item.align, size: +array[2] * round(item.size, item.align) }
@@ -58,7 +59,7 @@ export function observeFlightGPU(berth = false) {
       return result
     }
     const blocks = []
-    const resource = /((?:@\w+\(\s*\d+u?\s*\)\s*)+)var\s*<\s*uniform\s*>\s*\w+\s*:\s*(\w+)/g
+    const resource = /((?:@\w+\(\s*\d+[ui]?\s*\)\s*)+)var\s*<\s*uniform\s*>\s*\w+\s*:\s*(\w+)/g
     for (const [, attrs, type] of source.matchAll(resource)) {
       const fields = layout(type)?.fields
       if (!fields?.length) continue
