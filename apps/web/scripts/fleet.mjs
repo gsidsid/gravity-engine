@@ -26,8 +26,8 @@ try {
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER || 'chrome',
     args: process.env.GRAVITY_SOFTWARE
-      ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-      : [],
+      ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
+      : ['--enable-gpu'],
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(120_000)

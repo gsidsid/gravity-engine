@@ -144,11 +144,15 @@ async function pictures(size = '960x540', first = 0, last = Infinity, green = fa
   const { chromium } = await import('playwright')
   const [width, height] = size.split('x').map(Number)
   const url = 'http://127.0.0.1:' + server.httpServer.address().port
-  const soft = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+  const soft = ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
   // GRAVITY_CHROME names a browser for machines without a graphics card.
   const own = process.env.GRAVITY_CHROME
-  const browser = await chromium.launch(own ? { executablePath: own, args: soft } : { channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
-  const patience = own ? 400000 : 90000
+  const software = own || process.env.GRAVITY_SOFTWARE
+  const browser = await chromium.launch({
+    ...(own ? { executablePath: own } : { channel: process.env.GRAVITY_BROWSER ?? 'chrome' }),
+    args: software ? soft : ['--enable-gpu'],
+  })
+  const patience = software ? 400000 : 90000
   const places = JSON.parse(readFileSync(out + 'places.json', 'utf8')).filter((p) => (green ? p.green : p.picture))
   for (const [i, place] of places.entries()) {
     if (i < first || i > last) continue
