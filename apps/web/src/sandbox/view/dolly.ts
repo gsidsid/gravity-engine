@@ -1,5 +1,6 @@
 import {orbitRange,overhead,type OrbitArc} from './orbitalZoom'
 import {avoidTerrain} from './terrainCamera'
+import {clearHull} from './hullCamera'
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core/Maths/math.vector'
 import {RADIUS,type Triple} from '../simulation/schema'
 import {clamp,local} from '../simulation/frames'
@@ -132,6 +133,12 @@ export function dolly(level:number,track:Lens,globe:Lens,h:Frame,ship:Q,alt:numb
      }
    }
    if(eye.y<land+1)eye.y=land+1
+   // Guard the ship-centred chord over the hull. Keep station
+   // framing independent and sample the ground at the corrected eye.
+   if(level>1.225&&level<lenses.close&&target.lengthSquared()===0&&clearHull(eye,axes,nose,roof,level,floor)){
+     land=ground?.(eye.x,eye.z)??NaN
+     if(eye.y<land+1)eye.y=land+1
+   }
  }
  if(level>1&&level<3.18&&eye.y < 1-floor&&range<2.2*RADIUS){
    const limit=Math.sqrt(Math.max(0,(RADIUS+Math.max(0,alt-floor)+1)**2-eye.x*eye.x-eye.z*eye.z))
