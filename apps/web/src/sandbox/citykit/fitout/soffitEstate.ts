@@ -1,3 +1,4 @@
+import { freightBay } from './freightBay.ts'
 import type { Drawing } from '../../urban/estates/drawing'
 import { metal } from '../../port/metalwork'
 import { X, Y, Z } from '../../vessel/geometry'
@@ -67,6 +68,8 @@ export function weatherEdge(site:Drawing,u:number,v:number){
     if(hot)rack(job,mid,pitch,hand,entry)
     else if(cold)cartridge(job,mid,pitch,hand,entry)
     else pan(job,mid,pitch,hand,entry)
+    if(!cold && lease.name==='Hammer Yard' && (i===0||i===n-1))
+      freightBay(a,mid,pitch,hand,hot,hand===lease.direction)
   }
 }
 
