@@ -12,6 +12,7 @@ import '@babylonjs/core/Materials/Textures/Loaders'
 import { Airflow, airUniforms } from '../../../apps/web/src/sandbox/particles/airflow'
 import { child, draw, fractal, root } from '../../../apps/web/src/sandbox/genesis/exact'
 import { burden, crowns, limbs, type Source } from '../../../apps/web/src/sandbox/genesis/farview'
+import { bindPlantKinds } from '../../../apps/web/src/sandbox/genesis/species'
 import { gardener, grove, type Near } from '../../../apps/web/src/sandbox/genesis/grove'
 import { leaves } from '../../../apps/web/src/sandbox/genesis/leafview'
 import { natives } from '../../../apps/web/src/sandbox/genesis/natives'
@@ -197,6 +198,7 @@ const wind = new Vector4(0, 0, 0, 0),
 const air = new Airflow()
 function material(name: string, source: Source, attributes: string[]) {
   const m = new ShaderMaterial(name, scene, source, { attributes, uniforms, samplers, defines })
+  bindPlantKinds(m)
   m.backFaceCulling = false
   const white = pixel([255, 255, 255, 255]),
     black = pixel([0, 0, 0, 0])

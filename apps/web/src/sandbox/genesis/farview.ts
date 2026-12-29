@@ -4,9 +4,8 @@ import { swayGLSL } from './sway.ts'
 import { bent, held, highest, levels, loose, sides, tallest, widest } from './far.ts'
 import { smooth } from './exact.ts'
 import { kindsGLSL } from './kinds.ts'
-import { needleOf } from './leafage.ts'
-import { bunches, fields, flecked, lighted } from './leafview.ts'
-import { natives, organs } from './natives.ts'
+import { bunches, flecked, lighted } from './leafview.ts'
+import { natives } from './natives.ts'
 import { cuts, finer, skinned } from './spray.ts'
 import { branchGLSL, handover } from './branchSurvey.ts'
 
@@ -84,13 +83,6 @@ export const burden = spliced(({ vertexSource, fragmentSource }) => {
   }
 })
 
-// What only the distant forms need to know of a kind: what a leaf of its own
-// shows, 1 where stems are green, width of the leaves in a bunch per length,
-// where fewer are drawn than grow, and how far the shoots of a tree hang.
-// For needles the last is the length of a shoot in metres.
-const kindFar = `const vec4 kindFar[${natives.length}]=vec4[${natives.length}](${natives
-  .map(({ leaf, genome: g }) => `vec4(${leaf === organs.fan ? '2.' : '1.'},${g.swell > 0.5 || g.wood < 0.3 || g.joint > 0.5 ? '1.' : '0.'},${(g.slim * (g.holds < 0.5 ? 2 : 1)).toFixed(4)},${(leaf === organs.needles ? Math.min(0.5, Math.max(0.36, 2.6 * needleOf(g))) : g.weep).toFixed(3)})`)
-  .join(',')});\n`
 const table = String.raw`
 uniform highp usampler2D limbs;
 float part(uint w,int at,int bits,float low,float high){return low+(high-low)*float((w>>uint(at))&((1u<<uint(bits))-1u))/float((1<<bits)-1);}
@@ -364,7 +356,7 @@ export const limbs = spliced(({ vertexSource, fragmentSource }) => {
   limb(slot,origin.w,stood/standing,standing,form.y,kindBroad(detail.w),kindForm[kindAt(detail.w)].y,kindForm[kindAt(detail.w)].z,kindFar[kindAt(detail.w)],kindField[kindAt(detail.w)].x,kindForm[kindAt(detail.w)].x*form.x);organSlim=kindFar[kindAt(detail.w)].z;
   organ=own;`,
       ],
-      ['void main(){', kindFar + fields + branchGLSL + pigment + 'flat varying float organSlim;void main(){'],
+      ['void main(){', branchGLSL + pigment + 'flat varying float organSlim;void main(){'],
       before('bulge=normalize(', lighted + distantLeaves),
       ['organTint(code,species,seed)', 'organTint(code>7.5&&code<8.5?0.:code,species,seed)'],
       ['shown=tall?1.-smoothstep(38.,47.,d):genes?1.-smoothstep(.75*near_,near_,d):grow;', `float branchLimit=branchEnd(origin.w);
