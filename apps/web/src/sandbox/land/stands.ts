@@ -658,6 +658,7 @@ export function* stands(
   let close = '',
     previous = '',
     below = false,
+    passing = false,
     lightDirty = !!initial
   yield
   const growBed = trees ? undergrowth(data, !hire, !turf) : undefined
@@ -670,6 +671,7 @@ export function* stands(
     const h = heightOf(data, x, z)
     const above = Math.abs(y - h)
     const needed = passage.move(x, y, z, cameraEdges(scene.activeCamera, edges))
+    passing = !!needed
     wild?.forecast(needed)
     const passed = above > 59 && above <= 87 && !!turf && !!shelf && !down.size && passage.outside()
     // The outer seed heads, tall grass, tree crowns and shrubs keep
@@ -872,8 +874,10 @@ export function* stands(
       const low = () => {
         if (!below || !clumps) return
         // More time after a jump, when hundreds of squares are missing.
-        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))
-        const list = clumps.show(x, y, z, lens.getDirection(ahead), cone)
+        const gaze = lens.getDirection(ahead)
+        const view = passing ? { gaze, cone } : undefined
+        clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60), view)
+        const list = clumps.show(x, y, z, gaze, cone)
         if (list) grass?.([list])
       }
       const flow = airflowOf(scene), pending = sprigCover(scene)

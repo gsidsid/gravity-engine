@@ -38,6 +38,45 @@ function complete(shown, eye, gaze) {
 }
 const level = (a) => ({ x: Math.cos(a), y: 0, z: Math.sin(a) })
 
+test('a steady crossing grows every visible square first, including pitched and sideways views', () => {
+  const roots = (i, j) => {
+    const plants = []
+    for (const dx of [-2, 8, 18]) for (const dz of [-2, 8, 18]) {
+      const x = i * side + dx, z = j * side + dz
+      plants.push(x, height(x, z), z, 0.75, 0, 0, (x + 9999) * 1000 + z, 5)
+    }
+    return plants
+  }
+  for (const pitch of [0, -0.3, -1.3]) for (const heading of [0, 1.57, 2.62]) {
+    const gaze = { x: Math.cos(heading) * Math.cos(pitch), y: Math.sin(pitch), z: Math.sin(heading) * Math.cos(pitch) }
+    let n = 0, total = 0
+    const beds = inView((i, j) => { n++; return roots(i, j) }, side, reach)
+    const all = inView((i, j) => { total++; return roots(i, j) }, side, reach)
+    for (let i = 0; i < 5; i++) {
+      const x = 32 * i, y = 48, z = 4 * i
+      beds.advance(x, z, Infinity, { gaze, cone })
+      all.advance(x, z, Infinity)
+      const got = ids(beds.show(x, y, z, gaze, cone))
+      const full = all.show(x, y, z, gaze, cone)
+      for (let k = 0; k < full.length; k += 8) {
+        const u = full[k] - x, v = full[k + 1] - y, w = full[k + 2] - z
+        const d = Math.hypot(u, v, w)
+        if (d < reach && u * gaze.x + v * gaze.y + w * gaze.z > Math.cos(cone) * d)
+          assert.ok(got.has(full[k + 6]))
+      }
+    }
+    if (pitch === 0) assert.ok(n < 0.8 * total)
+    if (pitch === -1.3) assert.equal(n, total)
+    // A reversal can happen without a change of ground cell.
+    beds.advance(128, 16, Infinity)
+    assert.equal(beds.waiting, 0)
+    beds.forget()
+    all.forget()
+    const back = level(Math.PI)
+    assert.deepEqual(ids(beds.show(128, 48, 16, back, cone)), ids(all.show(128, 48, 16, back, cone)))
+  }
+})
+
 test('no clump in view is left out along a flight, and most others are', () => {
   const beds = inView(grow, side, reach)
   for (let step = 0; step < 60; step++) {

@@ -40,11 +40,11 @@ function mark(code, text, replacement) {
 
 function instrument(code, file) {
   if (file === 'land/stands') {
-    const height = 'const above = Math.abs(y - h)'
-    code = mark(code, height, height + '\n    globalThis.__flightWork.stand({x,y,z,above,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
+    const range = 'const range = shelf ? herbRange() : 0'
+    code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
     for (const [name, call] of [
       ['stands.plant', 'advance(planting, Math.min(8, 1.5 + behind / 6))'],
-      ['stands.clumps', 'clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))'],
+      ['stands.clumps', 'clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60), view)'],
       ['stands.outer', 'advance(outer, 0.55)'],
     ]) code = mark(code, call, "globalThis.__flightWork.run('" + name + "', () => " + call + ')')
   }
