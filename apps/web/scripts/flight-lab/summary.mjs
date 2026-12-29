@@ -22,6 +22,11 @@ export function summarize(c){
     actual:counts,light:group('light'),retained:group('retained'),reprojection:group('mode'),reason:group('reason'),flight:group('flight'),direct:group('direct'),optics:group('optics'),
     range:[Math.min(...f.map(x=>x.range)),Math.max(...f.map(x=>x.range))],
     output:hist(sample.map(x=>x.output.join('x'))),inner:hist(sample.map(x=>x.render.join('x'))),camera:c.camera}
+  result.stride=hist(sample.map(x=>x.lab?.stride||'none'))
+  result.probe=hist(sample.map(x=>x.lab?.probe||'none'))
+  const probe=sample.filter(x=>x.lab?.probeDraws).map(x=>x.lab.probeDraws)
+  if(probe.length)result.reflections=Object.fromEntries(Object.keys(probe[0]).filter(k=>Number.isFinite(probe[0][k])).map(k=>[k,average(probe.map(x=>x[k]))]))
+  result.vault=hist(sample.map(x=>x.lab?.vault||'none'))
   const stats=sample.filter(x=>x.lab?.stats).map(x=>x.lab.stats)
   if(stats.length)result.retainedWork=Object.fromEntries(Object.keys(stats[0]).filter(k=>Number.isFinite(stats[0][k])).map(k=>[k,average(stats.map(x=>x[k]))]))
   return result
@@ -42,6 +47,8 @@ export function analyze(root){
       if((o.lab==='retained'||o.lab==='all')&&!r.retainedWork)errors.push('missing retained path '+r.id)
       if(['direct','compat'].includes(o.lab)&&r.direct[o.lab]!==r.frames)errors.push('inactive direct lighting '+r.id)
       if(['raster','raster64','balanced'].includes(o.lab)&&r.flight.raster!==r.frames)errors.push('inactive raster lighting '+r.id)
+      if(/^stride|^weave|^restore|^sprint/.test(o.lab)&&r.stride[o.lab]!==r.frames)errors.push('inactive scale '+r.id)
+      if(/^(probe|runner|sprint.*)$/.test(o.lab)&&!r.reflections)errors.push('no reflection counters '+r.id)
       if(r.actual.none)errors.push('empty presentation '+r.id)
     }
     results.push({entry,lab:o.lab,device:run.device,host:{cpu:host.cpu,cores:host.cpus,ram:host.ram,browser:host.browser,os:host.release},

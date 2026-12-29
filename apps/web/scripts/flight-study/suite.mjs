@@ -83,7 +83,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
       await page.addInitScript(reprojectionPairs({count:8,images:2,ages:pairs===6?[1]:pairs>3?[1,2,3]:[pairs],skip:1,...(pairs>3?{kinds:pairs===6?['reprojected']:['partial'],fullControl:pairs===5}:{})}))
     }
     await page.addInitScript({content:inject(o)})
-    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query+(o.lab&&o.lab!=='stock'?'&renderLab='+encodeURIComponent(o.lab):'')+(o.lights?'&lightPair=1':'')+(o.underlay?'&underlay=1':'')+(o.rows?'&daylightRows=1':''),{waitUntil:'domcontentloaded',timeout})
+    await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query+(o.lab&&o.lab!=='stock'?'&renderLab='+encodeURIComponent(o.lab):'')+(process.env.LAB_VERTEX?'&vertexCheck='+encodeURIComponent(process.env.LAB_VERTEX):'')+(process.env.LAB_EYE?'&probeAnchor=eye':'')+(process.env.LAB_ANCHOR?'&anchorCheck='+encodeURIComponent(process.env.LAB_ANCHOR):'')+(process.env.LAB_VAULT_PART?'&vaultPart='+encodeURIComponent(process.env.LAB_VAULT_PART):'')+(o.lights?'&lightPair=1':'')+(o.underlay?'&underlay=1':'')+(o.rows?'&daylightRows=1':''),{waitUntil:'domcontentloaded',timeout})
     await page.bringToFront()
     await finish?.align(page)
     // Bound each individual scene, even for very long combinations.

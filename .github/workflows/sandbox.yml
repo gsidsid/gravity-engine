@@ -74,7 +74,7 @@ jobs:
       - name: Verify the candidate source before timing
         working-directory: apps/web
         run: |
-          node --test --test-concurrency=2 src/sandbox/light/raster.test.mjs tests/path-history.test.mjs tests/{direct,opening-cost,seedhead-rehearsal,rock-rehearsal,renderer-reflections,mild-ground,woodland-exposure}.test.mjs
+          node --test --test-concurrency=2 src/sandbox/light/stride.test.mjs tests/path-history.test.mjs src/sandbox/land/vault.test.mjs src/sandbox/land/{anchor,detail}.test.mjs src/sandbox/view/crew-latency.test.mjs tests/contact-{feed,mesh,packet,layers,faces,coast}.test.mjs tests/retained.test.mjs src/sandbox/urban/daylight/atlas.test.mjs src/sandbox/view/vertexLab.test.mjs tests/{renderer-reflections,illumination,vegetation-flight,canopy-flight}.test.mjs
   measure:
     needs: build
     if: github.ref == 'refs/heads/work/flight-362-fps' && inputs.campaign != 'fixtures'
@@ -84,8 +84,8 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        course: [dune,spaceport,forest]
-        probe: [gpu]
+        course: [forest,dune,spaceport]
+        probe: [search]
     env:
       LABEL: ${{ matrix.course }}-${{ matrix.probe }}
       COURSE: ${{ matrix.course }}
@@ -144,7 +144,7 @@ jobs:
           elif [ "$MODE" = live ];then
             session=$(node -e 'console.log(require("node:crypto").randomUUID())')
             k=0
-            for arm in raster stock direct balanced stock;do
+            for arm in stock probe sprint6 runner sprintW stock;do
               k=$((k+1))
               export RENDER_LAB="$arm"
               if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
@@ -161,13 +161,12 @@ jobs:
             LAB_CONTROL=stock LAB_TRIAL="$PROBE" node "$study/suite.mjs" "$game" "$COURSE" "$out/paired" --trial "$game" "${args[@]}" --steps 96 --capacity --select "$views" --rounds 2
           else
             k=0;bad=0
-            for kind in passive split fences split;do
-              k=$((k+1)); export RENDER_LAB=stock LAB_SENTRY="$kind"
-              arm=stock
+            for arm in stock probe sprint6 runner sprintW stock;do
+              k=$((k+1)); export RENDER_LAB="$arm"
               if [ "$arm" = trial ];then export RENDER_LAB="$PROBE";fi
-              dest="$out/$k-$kind"
+              dest="$out/$k-$RENDER_LAB"
               node "$study/suite.mjs" "$game" "$COURSE" "$dest" "${args[@]}" --capacity --steps 48 --select "$views" || bad=1
-              test -s "$dest/$COURSE-0-0-A/sentry.json" || bad=1
+              node scripts/flight-lab/summary.mjs "$dest" || bad=1
             done
             exit "$bad"
           fi
