@@ -13,6 +13,7 @@ import { RADIUS } from '../simulation/body'
 import { candelaOf, EMBER, Hearth, Kindling, placeEmbers } from './embers'
 import type { Web } from './web'
 import { advance, type Slices } from '../view/slices'
+import { cityWeatherShader, cityWeatherUniforms } from '../citykit/glazing/rainShadow'
 import { dusk } from '../citykit/roadlights/afterDark'
 import { daylight as shares } from '../sky/daylight'
 
@@ -174,7 +175,7 @@ float showing(vec2 uv,float depth,float ring){
 `
 
 /** Light that the air around a source sends to the lens. */
-const haloVertex = vertexHead + camera + sources + seen + String.raw`
+const haloVertex = vertexHead + camera + sources + seen + cityWeatherShader + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec4 vSpan;     // radius, reach, share that shows, distance
 flat out float downlight,carry;
@@ -216,6 +217,17 @@ void main(){
     if(any(greaterThan(abs(v.xy)+min(v.z,0.)*slope,reach*sqrt(1.+slope*slope)))){
       gl_Position=vec4(2.,2.,2.,1.);return;
     }
+  }
+  // Recessed optics shine into air below the slab. Sample just below
+  // the mounting plane, after culling, and fade before the last surveyed
+  // eave. Keep the intensity of the actual bulb and the pool on the floor.
+  if(streetAir>0.&&localCeiling.x>0.&&d<90.){
+    float cover=1.-streetWeather(e.at-vec3(0.,.17,0.)).x;
+    float indoor=cover*streetAir*(1.-smoothstep(54.,90.,d));
+    // Spray blows in at the open ends. A snow squall in the street
+    // should not create an equally dense scattering medium inside.
+    carry*=1.-.82*indoor;
+    vLight*=mix(1.,clamp(.00184/max(beam.x,.00008),.245,.94),indoor);
   }
   // Smaller than a pixel, the lamp itself says it all.
   if(-v.z>reach*1.25+clip.x){
@@ -533,7 +545,7 @@ export class Haze {
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock', 'chartCurve']
-    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew']), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew', ...cityWeatherUniforms]), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'

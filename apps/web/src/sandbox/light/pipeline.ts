@@ -1506,7 +1506,10 @@ export class Pipeline {
       for (let i = 0; i < times; i++) {
         engine.bindFramebuffer(target)
         this.quad.setViewport()
-        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => this.see(e), this.portShare)
+        haze.draw(kind, frame.air, t.depth, [t.w, t.h], frame.weather.time, (e) => {
+          this.see(e)
+          if (kind === 'halo') this.bindShelter(e)
+        }, this.portShare)
       }
     }
     const to = lit === t.hazy ? t.lit : t.hazy
