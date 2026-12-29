@@ -1,21 +1,26 @@
 // node tests/webgpu-light.test.mjs --gpu [--resolve] [--materials] [--bench]
+// node tests/webgpu-light.test.mjs --gpu --material-timing  (small paired bakes)
+// node tests/webgpu-light.test.mjs --gpu --materials-full   (one production-size comparison)
 // node tests/webgpu-light.test.mjs --dist /path/to/production/build
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import home from '../../../worlds/home.json' with { type: 'json' }
 import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--dist'))
   test('the production build contains compute lighting and strips comparison shaders', () => {
     const assets = join(process.argv[process.argv.indexOf('--dist') + 1], 'assets')
-    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'fn temporal(@builtin(workgroup_id)', 'Surface recipes'])
+    const present = new Set(['denoise paths', 'bloom and exposure', 'temporal resolve', 'fn temporal(@builtin(workgroup_id)',
+      'Surface recipes', 'override ground: bool;', 'fn paint(@builtin(workgroup_id)'])
     const controls = [
       'uniform vec2 full,pathCorner;', 'layout(location=0) out vec4 resolved;',
       'vec4 there=lightAt(t,z);', 'vec3 pastAt(vec2 uv,vec4 prior)', 'void resolvePixel(',
       'textureStore(surfaceImage, id, auditSurface)', 'fn spatial_fxaa(', 'fn spatial_ssaa(', 'fn spatial_linear(',
       'vec3 inner=at(vec2(-1.,-1.))', 'uniform sampler2D source,below;', 'uniform sampler2D glare;',
-      'uniform float layer,size,seed,range;', 'atomicAdd(&errors[8]',
+      'uniform float layer,size,seed,range;', 'S learnt(vec2 p)', 'uint mixBits(uvec3 v)',
+      'layout(std140,set=0,binding=0) uniform Material', 'atomicAdd(&errors[8]',
     ]
     const leaked = []
     for (const file of readdirSync(assets, { recursive: true })) {
@@ -114,8 +119,13 @@ if (process.argv.includes('--gpu'))
   })
 
 if (process.argv.includes('--gpu'))
-  test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
-    const report = await withGPU(async ({ bench, materials, resolve }) => {
+  test('WGSL lighting and surfaces match their WebGPU fragment controls', async t => {
+    const bench = process.argv.includes('--bench')
+    const timing = process.argv.includes('--material-timing')
+    const full = process.argv.includes('--materials-full')
+    const materials = full || timing || process.argv.includes('--materials')
+    const homeGround = home.seed + 1
+    const report = await withGPU(async ({ bench, materials, full, materialTiming, homeGround, resolve }) => {
       const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture
       const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
@@ -599,30 +609,50 @@ if (process.argv.includes('--gpu'))
         for (const t of [check, program, control]) t.dispose()
       }
       quad.dispose()
-      const surfaces = []
+      const surfaces = [], pipelines = []
       if (materials) {
         const { surfaceFixture, metresPerTile, grounds } = await import('/src/sandbox/light/substance.ts')
+        // Count real compilations as libraries, sizes and planet seeds change.
+        // Discard the interceptor before any timed work, including warm-up.
+        const modules = new Set()
+        function nativeLibrary(ground, size) {
+          const create = GPUDevice.prototype.createComputePipelineAsync
+          GPUDevice.prototype.createComputePipelineAsync = function (descriptor) {
+            if (descriptor.label?.startsWith('Surface ')) {
+              const { entryPoint, module, constants } = descriptor.compute
+              modules.add(module)
+              pipelines.push([entryPoint, constants?.ground ?? null, modules.size])
+            }
+            return create.call(this, descriptor)
+          }
+          try { return surfaceFixture(window.fixture.scene, ground, size, true) }
+          finally { GPUDevice.prototype.createComputePipelineAsync = create }
+        }
         async function studyMaterials(ground, size, timing) {
+          const name = size + 'x' + size + (ground ? ' ground' : ' port') + ' layers'
           const n = ground ? grounds.length : metresPerTile.length
           const levels = Math.log2(size) + 1
           const ref = surfaceFixture(window.fixture.scene, ground, size, false)
-          const actual = surfaceFixture(window.fixture.scene, ground, size, true)
+          const actual = nativeLibrary(ground, size)
           const until = performance.now() + 30000
           while (!ref.generator.ready() || !actual.generator.ready()) {
             if (performance.now() > until) throw new Error('Material compiler timed out')
             await new Promise(done => setTimeout(done, 10))
           }
           function bake(set, partial = false) {
-            // Exercise nonaligned strip boundaries, including the final row.
+            // Single-row ends and an interior cut through a workgroup.
+            const ends = partial ? [1, 37, size - 1, size] : [size]
             for (let i = 0; i < n; i++) {
-              if (partial) set.generator.draw(i, 0, 37, false)
-              const first = partial ? 37 : 0
-              set.generator.draw(i, first, size - first, i === n - 1)
+              let from = 0
+              for (const end of ends) {
+                set.generator.draw(i, from, end - from, i === n - 1 && end === size)
+                from = end
+              }
             }
           }
           engine.beginFrame()
           bake(ref)
-          bake(actual, !timing)
+          bake(actual, size <= 128)
           engine.endFrame()
           const layers = []
           for (let map = 0; map < 2; map++) {
@@ -631,6 +661,8 @@ if (process.argv.includes('--gpu'))
               for (let level = 0; level < levels; level++) {
                 const a = await read(ref.maps[map], { z, level })
                 const b = await read(actual.maps[map], { z, level })
+                if (a.length !== 4 * (size >> level) ** 2 || a.length !== b.length)
+                  throw Error('Incomplete material readback at mip ' + level)
                 let active = 0
                 for (let i = 0; i < a.length; i++) {
                   if (a[i]) active++
@@ -647,19 +679,24 @@ if (process.argv.includes('--gpu'))
               layers.push({ map, z, varying, empty, energy, bytes, delta, max, rms: Math.sqrt(sum / bytes) })
             }
           }
-          surfaces.push({ ground, size, n, levels, layers })
-          if (timing) await measure('1024x1024 port layers', () => bake(actual), () => bake(ref), 1)
+          surfaces.push({ name, ground, size, n, levels, layers })
+          if (timing) await measure(name, () => bake(actual), () => bake(ref), 1)
           for (const set of [ref, actual]) {
             set.generator.dispose()
             set.maps.forEach(map => map.dispose())
           }
         }
-        await studyMaterials(0, 128, false)
-        await studyMaterials(17, 128, false)
-        if (bench) await studyMaterials(0, 1024, true)
+        await studyMaterials(0, 128, materialTiming)
+        await studyMaterials(17, 128, materialTiming)
+        await studyMaterials(0, 64, false)
+        await studyMaterials(homeGround, 128, false)
+        if (full || bench) {
+          await studyMaterials(0, 1024, bench)
+          await studyMaterials(homeGround, 1024, bench)
+        }
       }
-      return { reports, last, glare, surfaces, temporal, times, bindings }
-    }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials'),
+      return { reports, last, glare, surfaces, pipelines, temporal, times, bindings }
+    }, { bench, materials, full, materialTiming: timing, homeGround,
       resolve: process.argv.includes('--resolve') },
     { timeout: 240000 })
     t.diagnostic(JSON.stringify(report))
@@ -703,6 +740,18 @@ if (process.argv.includes('--gpu'))
       if (item.age) assert.ok(item.changed > item.width * item.height / 10, JSON.stringify(item))
       assert.ok(item.maxDepth < .001 && item.max < .001 && item.rms < .0001, JSON.stringify(item))
     }
+    if (materials) {
+      assert.deepEqual(report.pipelines, [['reduce', null, 1], ['paint', 0, 2], ['paint', 1, 2]],
+        'one mip pipeline plus two specialisations of one paint module for the whole device')
+      const cases = [[0, 128, 8], [17, 128, 7], [0, 64, 8], [homeGround, 128, 7]]
+      if (full || bench) cases.push([0, 1024, 8], [homeGround, 1024, 7])
+      assert.deepEqual(report.surfaces.map(({ ground, size, n }) => [ground, size, n]), cases)
+      assert.notDeepEqual(report.surfaces[1].layers.map(l => l.energy), report.surfaces[3].layers.map(l => l.energy),
+        'a second planet seed must change the material content')
+      for (const size of [timing && 128, bench && 1024].filter(Boolean))
+        for (const kind of ['port', 'ground'])
+          assert.ok(report.times.some(t => t.name === size + 'x' + size + ' ' + kind + ' layers'))
+    }
     for (const { n, layers } of report.surfaces) {
       assert.equal(layers.length, n * 2)
       assert.equal(new Set(layers.map(layer => layer.energy)).size, n * 2, 'different surfaces occupy different layers')
@@ -713,10 +762,12 @@ if (process.argv.includes('--gpu'))
       }
     }
     for (const { name, recorded } of report.times) {
-      if (name.includes('port layers')) {
-        assert.equal(recorded.compute.beginComputePass, 8)
-        assert.equal(recorded.compute.dispatchWorkgroups, 8 + 10)
-        assert.equal(recorded.raster.beginRenderPass, 8 + 8 * 10 * 2)
+      const surface = report.surfaces.find(s => s.name === name)
+      if (surface) {
+        const { n, levels } = surface
+        assert.equal(recorded.compute.beginComputePass, n)
+        assert.equal(recorded.compute.dispatchWorkgroups, n + levels - 1)
+        assert.equal(recorded.raster.beginRenderPass, n + n * (levels - 1) * 2)
       } else {
         assert.equal(recorded.compute.beginComputePass, 1)
         assert.equal(recorded.compute.dispatchWorkgroups, recorded.raster.drawIndexed)

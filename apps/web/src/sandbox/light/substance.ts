@@ -45,7 +45,10 @@ const forms: Partial<Record<(typeof grounds)[number], Partial<Record<'cracks' | 
 }
 export const groundMetres = grounds.map((k) => recipes[k].metres)
 
-const surface = `
+// Development-only fragment reference. Keep the original scalar evaluation
+// independent of the four-channel WGSL kernel used for flight.
+function fragmentControl() {
+  const surface = `
 uint mixBits(uvec3 v){
   v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
   v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v.x^v.z;
@@ -267,12 +270,11 @@ S surface(vec2 p){
   return s;
 }`
 
-const encode = `
+  const encode = `
   vec2 tilt=-(h-s.h)*s.relief*14.-(z-s.z)*size;
   grain=vec4(clamp(layer<0.?sqrt(s.tint):s.tint*.5,0.,1.),clamp(s.h,0.,1.));
   finish=vec4(clamp(tilt/range*.5+.5,0.,1.),clamp(s.rough,0.02,1.),clamp(s.metal,0.,1.));`
 
-function fragmentControl() {
   return `
 precision highp float;
 precision highp int;
@@ -404,7 +406,7 @@ function library(scene: Scene, list: (Recipe | undefined)[], ground: number, siz
       recipe, range: ground ? 1 : slopeRange[i],
       forms: details.map(kind => ground ? forms[grounds[i]]?.[kind] : undefined),
     }))
-    return { maps, generator: computeSurfaces(engine, textures, size, ground, spec, surface, encode) }
+    return { maps, generator: computeSurfaces(engine, textures, size, ground, spec) }
   }
   // One persistent MRT directs the shader's outputs into the requested
   // array slices. Keep Raw2DArray ownership so WebGPU builds all layers'
