@@ -1,7 +1,7 @@
 import {landingPending} from '../renderer/landing'
 import {flightCadence} from '../renderer/cadence'
 import {launchFence} from './launch'
-import {preflight} from './preflight'
+import {advanceSubstances,substancesReady} from '../light/substance'
 import {localTime} from './localTime'
 import {nativeGlass} from '../presentation/glass'
 import {propulsionFor} from '../optics/propulsion'
@@ -128,11 +128,12 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  // Only the initial opaque launch panel covers this work. Never enter
  // preparation on a change of altitude, focus, lens or surface chart.
  canvas.dataset.launch='preparing'
- const launch=launchFence(device(engine).queue,done=>engine.onEndFrameObservable.addOnce(done))
  const resetCadence=()=>flightCadence.reset(engine.getInfo().renderer)
  resetCadence()
  document.addEventListener('visibilitychange',flightCadence.interrupt)
  const scene=new Scene(engine)
+ const launch=launchFence(device(engine).queue,done=>engine.onEndFrameObservable.addOnce(done),
+   previousMs=>advanceSubstances(scene,previousMs))
  const station=prepareStation()
  scene.useRightHandedSystem=true
  scene.onNewMeshAddedObservable.add(mesh=>{if(mesh instanceof Mesh)askForCopies(mesh)})
@@ -292,7 +293,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  }
  const observer=new ResizeObserver(resize);observer.observe(canvas);resize()
  let clock=localTime()
- const preflightDraw=preflight()
  const render=()=>{
   if(ctrl.worldPanel||document.hidden){flightCadence.interrupt();return}
   const now=performance.now(),dt=Math.min(.125,(now-previous)/1000)
@@ -597,11 +597,10 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   mapped=planet(eye,center,camera.getDirection(V.Up()),sunDir,meridian,time,sky,latitude,(site||!!planetScene?.ready)&&low&&!stationView,world??(sample.setup.globe?worldFor(sample.setup):undefined),inFlight?planetScene?.weather:undefined,
    {from:craft.state.position_m,project:horizon.project,rings:inFlight&&sample.setup.mission==='rings',loosened:sample.loosened},low&&!stationView?land.share:undefined,land.reach,route.wantsMap,preparing)
   if(preparing){
-    // The fence always wins. Once assembled, never throttle the turns that
-    // warm the real lighting history, contact shaders and reflection passes.
+    // Assembly and shader preparation continue while the device serves
+    // a material generation job or the preceding camera submission.
     const assembling=planetScene&&!planetScene.whole
-    if(launch.pending()||assembling&&flight&&low&&
-       !preflightDraw.draw(now,!!world?.port,!!planetScene.litPort,rehearsed)){
+    if(!launch.camera(now,!!(assembling&&flight&&low),!!world?.port,!!planetScene?.litPort,rehearsed)){
       if(assembling){
         planetScene.assemble()
         if(planetScene.litPort)lumen.web.stageForLaunch(8)
@@ -753,7 +752,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   const prepared=!departure||rehearsed&&planetScene?.whole&&!landingPending(planetScene.ground)&&
     (!terrainStatus||terrainStatus.lensReady&&!terrainStatus.departureMissing)&&
     (lumen.web.complete&&canvas.dataset.shadows==='ready')
-  const complete=!!(!ready&&dockReady&&prepared&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
+  const complete=!!(!ready&&dockReady&&prepared&&substancesReady(scene)&&!radiance?.staging&&planet.ready()&&lumen.presented&&(world?planetScene?.ready&&drawable(scene):scene.isReady()))
   if(preparing?launch.submitted(complete):complete){
     delete canvas.dataset.launch
     canvas.dataset.state='ready'
@@ -879,7 +878,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     // A teleport may keep the same mission, seed and stand. Invalidate every
     // temporal cache and gate the first complete picture on explicit resets.
     if(restart||t.setup.mission!==sample?.setup.mission||t.setup.seed!==sample?.setup.seed){
-      resetCadence();launch.reset();clock.reset();preflightDraw.reset();ready=false;canvas.dataset.state='loading'
+      resetCadence();launch.reset();clock.reset();ready=false;canvas.dataset.state='loading'
       if(restart){
         lumen.restartWeather()
         effects.restart()

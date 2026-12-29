@@ -47,10 +47,11 @@ export async function exercise({ engine, scene, FreeCamera, Vector3, read }) {
   engine.bindFramebuffer(target)
   engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.all, true, true)
   engine.setDepthFunctionToLessOrEqual()
-  engine.warmup.begin(target)
+  const { finishCamera } = await import('/src/gpu/warmup.ts')
+  engine.asynchronousPipelineCreation = true
   sign()
   paint()
-  if (!engine.warmup.end()) throw Error('Unexpected skipped rehearsal')
+  if (!finishCamera(engine)) throw Error('Unexpected skipped rehearsal')
   engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.colour, true, true)
   paint()
   sign()

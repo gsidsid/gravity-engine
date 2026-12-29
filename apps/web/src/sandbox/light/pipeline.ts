@@ -10,6 +10,7 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
 import { gpu } from '../../gpu/device.ts'
+import { cameraReady, finishCamera } from '../../gpu/warmup.ts'
 import { geometryPass, submission } from '../../gpu/commands.ts'
 import { Geometry } from '../../gpu/draw.ts'
 import { Fields } from '../../gpu/fields.ts'
@@ -450,7 +451,7 @@ export class Pipeline {
       engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, materials, true, false)
       engine.clearAttachments({ r: c.r, g: c.g, b: c.b, a: 1 }, colour, true, true)
       engine.wipeCaches(true)
-      if (launching) engine.warmup.begin(t.main)
+      engine.asynchronousPipelineCreation = launching
       this.drawing = true
       this.lit = false
       if (this.geometry.visible) {
@@ -465,10 +466,15 @@ export class Pipeline {
       if (!this.drawing && !this.lit) return
       if (!this.lit) this.light()
       this.lit = false
-      this.finish()
-      if (!engine.warmup.end()) {
-        // A rehearsal must never reach the player through temporal history.
-        // The normal launch fence still requires a completed full picture.
+      if (finishCamera(engine)) this.finish()
+      else {
+        // This draw established resident layouts. Its incomplete surface,
+        // path and film histories must never be used in a visible frame.
+        this.depthTest(false)
+        engine.restoreDefaultFramebuffer()
+        engine.depthCullingState.depthTest = true
+        engine.setDepthWrite(true)
+        scene.resetCachedMaterial()
         this.cut()
         this.departureAt = Math.max(this.departureAt, this.projected + 2)
       }
@@ -905,6 +911,13 @@ export class Pipeline {
     this.drawing = false
     this.lit = true
     const { engine, frame } = this
+    if (!cameraReady(engine)) {
+      // Keep transparent variants compiling on the actual lit target,
+      // without tracing or filtering a surface that cannot be presented.
+      this.depthTest(true)
+      engine.depthCullingState.depthTest = true
+      return
+    }
     const t = this.targets!
     const flag = (v: boolean) => (v ? 1 : 0)
     const sky = frame.sky?.isReady() ? frame.sky : undefined

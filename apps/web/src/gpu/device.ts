@@ -5,7 +5,6 @@ import { WebGPUShaderProcessingContext } from '@babylonjs/core/Engines/WebGPU/we
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
 import { compile, prepareMaterials } from './shader.ts'
-import { MaterialWarmup } from './warmup.ts'
 import { selectSurfaceOutputs } from './surfaces.ts'
 import { DrawRange, DrawUniforms } from './uniforms.ts'
 import { reserveVertices } from './vertices.ts'
@@ -15,7 +14,6 @@ import { reserveVertices } from './vertices.ts'
 class TranslatedMaterial extends WebGPUShaderProcessingContext {}
 
 class Renderer extends WebGPUEngine {
-  readonly warmup = new MaterialWarmup()
   private readonly materials = new MaterialProcessor()
   private readonly preparing = new WeakMap<WebGPUPipelineContext, symbol>()
 
@@ -79,14 +77,14 @@ class Renderer extends WebGPUEngine {
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.
   override drawElementsType(mode: number, start: number, count: number, instances?: number) {
-    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count)) {
+    if (count) {
       selectSurfaceOutputs(this, this._currentEffect)
       super.drawElementsType(mode, start, count, instances)
     }
   }
 
   override drawArraysType(mode: number, start: number, count: number, instances?: number) {
-    if (count && this.warmup.allows(this._currentRenderTarget, this._currentEffect, count)) {
+    if (count) {
       selectSurfaceOutputs(this, this._currentEffect)
       super.drawArraysType(mode, start, count, instances)
     }
