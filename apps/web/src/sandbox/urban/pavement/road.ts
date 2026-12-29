@@ -1,3 +1,4 @@
+import { rainRoad, type Outlet } from '../../citykit/kerbs/rainRun'
 import { runningTrack, queueGuide } from '../../citykit/kerbs/approachWear'
 import { median, reflectors } from '../../citykit/kerbs/median'
 import { walkingLanes } from '../../citykit/kerbs/walk'
@@ -51,7 +52,8 @@ function transfer(d: Inlay, p: Paint, u: number, link: number) {
   }
 }
 
-function approach(g: Works, p: Paint, dir: number, u: number, link: number, main: boolean) {
+function approach(g: Works, p: Paint, dir: number, u: number, link: number, main: boolean,
+  banks?: readonly Outlet[]) {
   const d = new Inlay(
     [
       [stop, -way],
@@ -102,6 +104,7 @@ function approach(g: Works, p: Paint, dir: number, u: number, link: number, main
     if (count > 0) queueGuide(d,p,end)
     if (count > 0) d.stroke([end - 0.57, 0.29], [end - 0.57, 4.96], 0.28, p.paint)
   }
+  if (banks) for (const bay of banks) if (bay.dx === dir) rainRoad(g,d,p,bay)
   if(edge>=20.31)reflectors(g,d,p,dir)
   lay(g, d, dir, dir)
 }
@@ -128,12 +131,13 @@ export function roads(
   mask: number,
   main: boolean,
   street: number,
+  banks?: readonly Outlet[],
 ) {
   g.heatedFloor(() => {
     crossing(g, p)
     for (const dir of hands) {
       const link = (mask >> (dir < 0 ? 2 : 0)) & 3
-      approach(g, p, dir, u, link, main)
+      approach(g, p, dir, u, link, main, banks)
       const path = (mask >> (dir < 0 ? 6 : 4)) & 3
       const box: Plan[] = [
         [-across, way],

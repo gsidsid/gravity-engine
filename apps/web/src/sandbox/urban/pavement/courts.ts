@@ -1,6 +1,7 @@
 import { crewSills } from '../../citykit/access/crewSills'
 import { thresholdsAt } from '../../citykit/access/thresholds'
 import { sweptWalks } from '../../citykit/access/frostWalks'
+import { rainRun, type Outlet } from '../../citykit/kerbs/rainRun'
 import { apronJoints, kerb } from '../../citykit/kerbs/kerb'
 import { octagon } from '../../frontage/inlay'
 import { Lines as Inlay, heatedCells } from './lines'
@@ -107,6 +108,7 @@ function court(
   phase: number,
   theme: PortTheme,
   seed: number,
+  banks?: Outlet[],
 ) {
   const cutX = u / 28,
     cutZ = v / 17
@@ -235,7 +237,9 @@ function court(
   if (theme === 'ice') crewSills(d, p, lots, dx, dz)
   const openings = thresholdsAt(d, p, lots, dx, dz)
   const start = g.g.pos.length / 3
-  kerb(g, d, p, dx, dz, u, link, phase, openings, street, seed)
+  const bank = banks && ((x: number) =>
+    rainRun(g, d, p, lots, banks, dx, dz, x, street, seed))
+  kerb(g, d, p, dx, dz, u, link, phase, openings, street, seed, bank)
   const last = g.g.pos.length / 3
   if (theme === 'ice' && last > start) {
     // The de-icing cable wraps the entire 129 mm casting. Both steep
@@ -323,7 +327,12 @@ export function paving(
   const p = palette(theme)
   if (civic) return plaza(g, p, u, v, lots)
   const { street, cross } = setback(lots)
-  roads(g, p, u, v, mask, !!(seed & 2), street)
+  // A broad Alpine frontage can discharge directly into the street
+  // collector. Wait for its actual casting after all drive cuts have
+  // been made. Other road drawings retain their normal submission order.
+  const banks: Outlet[] | undefined = theme === 'alpine' && street >= 11 &&
+    lots.some(h => h.u >= 26 && h.v >= 15 && h.paths?.length) ? [] : undefined
+  if (!banks) roads(g, p, u, v, mask, !!(seed & 2), street)
   for (const hand of hands) {
     const link = (mask >> (hand < 0 ? 2 : 0)) & 3
     for (const side of hands)
@@ -342,6 +351,8 @@ export function paving(
         !!(seed & 8) === hand * side > 0 ? 1 : 0,
         theme,
         seed,
+        banks,
       )
   }
+  if (banks) roads(g, p, u, v, mask, !!(seed & 2), street, banks)
 }
