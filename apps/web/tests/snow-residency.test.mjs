@@ -5,6 +5,7 @@ import { withGPU } from './gpu-fixture.mjs'
 import { Ledger, sheets, slotOf, wanted } from '../src/sandbox/light/ledger.ts'
 import { bankReach } from '../src/sandbox/light/rings.ts'
 import { deposits } from '../src/sandbox/light/matter.ts'
+import { SurveyBudget } from '../src/sandbox/light/survey.ts'
 
 const loader = registerHooks({
   resolve(name, context, next) {
@@ -96,6 +97,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   let restore
   const noop = () => {}
   const allocated = []
+  const budget = new SurveyBudget()
   const snow = new SnowSheets({
     onContextRestoredObservable: {
       add(fn) {
@@ -115,7 +117,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
     unBindFramebuffer: noop,
     enableScissor: noop,
     disableScissor: noop,
-  })
+  }, { write: noop, publish: noop }, budget)
   const uniforms = {}
   const effect = {
     _bindTexture: noop,
@@ -136,6 +138,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(allocated, ['snow grain', 'frost feathers'])
   const web = { root: 40, texture: { uniqueId: 0 } }
   function step(y, x = 1, z = 1) {
+    budget.begin(true)
     snow.advance(() => effect, noop, web, { x, y, z }, 0.2, 1, deposits.snow)
     snow.lend(effect)
     const { nearTiles, wideTiles } = uniforms
@@ -145,8 +148,16 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
     assert.deepEqual(uniforms.nearTiles, nearTiles)
     assert.deepEqual(uniforms.wideTiles, wideTiles)
   }
-  for (let i = 0; i < 40; i++) step(10)
-  assert.deepEqual(allocated.slice(2), ['skyline', 'snow bed', 'skyline', 'snow bed'])
+  function fill(y, x, z) {
+    for (let i = 0; i < 360; i++) {
+      step(y, x, z)
+      assert(budget.used <= budget.limit)
+      if (!budget.queued) return
+    }
+    assert.fail('the bounded surveys did not finish')
+  }
+  fill(10)
+  assert.deepEqual(allocated.slice(2).sort(), ['skyline', 'skyline', 'snow bed', 'snow bed', 'snow piece', 'snow piece'])
   assert.ok(uniforms.detailGrain > 0)
   assert.deepEqual(uniforms.snowShare, [1, 1])
   assert.deepEqual(uniforms.nearTiles, [-3, -3, ...full])
@@ -167,9 +178,9 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   step(10)
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   web.revision = 3
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   // Moving actors can relocate a site while leaving its deposits intact.
   web.root += 32
   web.texture = { uniqueId: 2 }
@@ -182,16 +193,17 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   step(10)
   assert.deepEqual(uniforms.nearTiles.slice(2), [0, 0])
   assert.deepEqual(uniforms.wideTiles.slice(2), [0, 0])
-  for (let i = 0; i < 40; i++) step(10)
+  fill(10)
   step(bankReach('wide') * 1.2 + 1)
   assert.deepEqual(uniforms.snowShare, [0, 0])
   for (const z of [-196, 196]) {
     let previous = 0
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 360; i++) {
       step(813, -744, z)
       const next = uniforms.snowShare[0]
       assert.ok(next >= previous && next - previous <= 1 / 8)
       previous = next
+      if (!budget.queued) break
     }
     assert.deepEqual(uniforms.snowShare, [1, 1])
     assert.deepEqual(uniforms.nearTiles.slice(2), full)
@@ -206,6 +218,61 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
   assert.deepEqual(uniforms.wideTiles, [0, 0, 0, 0])
   snow.dispose()
   assert.equal(restore, undefined)
+})
+
+test('a fitted coat publishes once, keeps the complete bed through replacement and cancels stale work', () => {
+  const noop = () => {}
+  const budget = new SurveyBudget()
+  const active = new Set(), emptyTexture = {}, bound = {}
+  const snow = new SnowSheets({
+    emptyTexture, unBindFramebuffer: noop, updateTextureWrappingMode: noop,
+    enableScissor: noop, disableScissor: noop,
+    onContextRestoredObservable: { add: noop, remove: noop },
+    createRenderTargetTexture(_, { label }) {
+      const texture = { label }
+      active.add(texture)
+      return { texture, dispose() { assert(active.delete(texture)) } }
+    },
+  }, { write: noop, publish: assert.fail }, budget)
+  const effect = {
+    _bindTexture(name, t) { bound[name] = t },
+    setFloat4(name, ...v) { bound[name] = v },
+    setFloat: noop, setFloat2: noop, setFloatArray4: noop,
+  }
+  const web = { texture: { uniqueId: 2 }, root: -1, revision: 1 }
+  const coat = { low: [-20, -20], span: 40, roots: [18, 29] }
+  function step(depth = .2, visible = true) {
+    budget.begin(false, 256 * 1024)
+    const waiting = snow.advance(() => effect, noop, web, { x: 1, y: 1, z: 1 },
+      depth, -1, deposits.snow, visible ? coat : undefined)
+    assert(budget.used <= budget.limit)
+    snow.bind(effect)
+    return waiting
+  }
+  for (let i = 0; i < 11; i++) {
+    assert(step())
+    assert.equal(bound.shipSheet[3], 0)
+    assert.equal(bound.shipBed, emptyTexture)
+    assert.equal(bound.shipHeights, emptyTexture)
+  }
+  assert(!step())
+  assert.equal(bound.shipSheet[3], 1)
+  const first = bound.shipBed
+  assert.equal(first.label, 'coat bed')
+  for (let i = 0; i < 3; i++) {
+    assert(!step(.4))
+    assert.equal(bound.shipBed, first)
+  }
+  step(.4)
+  assert.notEqual(bound.shipBed, first)
+  assert(!active.has(first))
+  web.revision++
+  assert(step(.4))
+  assert.equal(bound.shipSheet[3], 0)
+  assert(!step(.4, false))
+  assert.deepEqual(Array.from(active, t => t.label), ['snow grain', 'frost feathers'])
+  snow.dispose()
+  assert.equal(active.size, 0)
 })
 
 // Optional graphics check, also runnable without a game build:

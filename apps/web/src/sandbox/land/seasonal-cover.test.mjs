@@ -41,6 +41,7 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
   weather.yard = -1
   const stages = []
   const calls = []
+  const soak = {}
   const effect = new Proxy(
     {},
     {
@@ -77,8 +78,8 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
     frame: { weather, ice: 0 },
     toSite: Matrix.Identity(),
     scene: { activeCamera: { globalPosition: Vector3.Zero() } },
-    targets: { soak: {}, w: 8, h: 8, main: { textures: [0, 1, 2, 3] } },
-    snow: new SnowSheets(engine),
+    targets: { hasWeather: () => true, weather: () => soak, w: 8, h: 8, main: { textures: [0, 1, 2, 3] } },
+    snow: new SnowSheets(engine, { write: assert.fail, publish: assert.fail }, {}),
     canopy() {},
     weather: Pipeline.prototype.weather,
     scour() {},
@@ -88,7 +89,8 @@ test('seasonal cover starts before traced geometry without drawing port sheets i
     shipCoat() {
       assert.ok(web.ready)
     },
-    bind(name) {
+    bind(name, target) {
+      if (name === 'soak') assert.equal(target, soak)
       stages.push(name)
       return effect
     },

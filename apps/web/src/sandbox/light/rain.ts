@@ -5,7 +5,6 @@ import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
-import { traversal } from './trace'
 import foundations from '../urban/admiralty/foundations.json' with { type: 'json' }
 
 const [gateX, gateZ, deckY, gateCos, gateSin] = foundations.ice.axis.map(v => v.toFixed(1))
@@ -68,19 +67,6 @@ precision highp float;
 precision highp int;
 in vec2 vUV;
 `
-/** Height of the first roof under the sky, traced once from above. */
-export const roofShader =
-  head +
-  'layout(location=0) out vec4 outColor;' +
-  traversal +
-  String.raw`
-uniform vec4 plan;
-void main(){
-  vec3 o=vec3(plan.x+vUV.x*plan.z,900.,plan.y+vUV.y*plan.w);
-  Hit h=castRay(o,vec3(.0003,-1.,.0002),1000.);
-  outColor=vec4(h.solid<0?-50.:900.-h.t,0.,0.,1.);
-}`
-
 export const shelter = portCoverage + String.raw`
 bool roofPresent=true;
 uniform sampler2D roof;
@@ -626,7 +612,7 @@ void main(){
       float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
       // Soil and grass drink, and only their hollows stand in water.
       vec2 plot=(site.xz-plan.xy)/plan.zw;
-      bool built=all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
+      bool built=textureSize(roof,0).x>1&&all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
       float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
       float pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness);
       if(pool>0.){

@@ -1,3 +1,5 @@
+import { Sweep } from '../../gpu/work.ts'
+import type { SurveyBudget, SurveyWriter } from './survey.ts'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
 import type { Effect } from '@babylonjs/core/Materials/effect'
@@ -27,33 +29,6 @@ layout(location=0) out vec4 outColor;
 uniform vec4 piece;      // metres at the low corner, texel at the low corner
 uniform float texel;
 `
-/** Height of the first solid under the sky. */
-export const skylineShader =
-  head +
-  traversal +
-  String.raw`
-void main(){
-  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
-  Hit h=castRay(vec3(at.x,900.,at.y),vec3(.0002,-1.,.0003),1000.);
-  outColor=vec4(h.solid<0?-200.:900.-h.t,0.,0.,1.);
-}`
-/** The same for one solid alone, in its own axes. roots holds up to two. */
-export const outlineShader =
-  head +
-  traversal.replace('int solid=-1;', 'int solid=0;') +
-  String.raw`
-void main(){
-  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
-  float y=-200.;
-  for(int i=0;i<2;i++){
-    int root=int(i==0?roots.x:roots.y);
-    if(root<=0)continue;
-    Hit h=Hit(400.,-1,-1,vec2(0.));
-    if(walk(root,vec3(at.x,200.,at.y),vec3(.0002,-1.,.0003),false,h))y=max(y,200.-h.t);
-  }
-  outColor=vec4(y,0.,0.,1.);
-}`
-
 // See Ledger.tiles. The requested footprint can cross a seam in either
 // direction. Check its rows together, before wrapping any texture coordinate.
 export const sheetRead = detailGLSL + String.raw`
@@ -281,8 +256,10 @@ float housed(ivec2 t,vec2 at){
 }
 void main(){
   mask=textureSize(heights,0)-1;
-  ivec2 t=ivec2(gl_FragCoord.xy);
-  vec2 at=piece.xy+(gl_FragCoord.xy-piece.zw)*texel;
+  // A whole piece is staged before publication. Heights stay in the
+  // wrapping sheet, while the output uses piece-local coordinates.
+  ivec2 t=ivec2(gl_FragCoord.xy+piece.zw);
+  vec2 at=piece.xy+gl_FragCoord.xy*texel;
   float h=H(t);
   vec2 g=lean(t,h);
   bool object=bed.z>.5;
@@ -567,12 +544,44 @@ void ${bed}Layer(vec4 pick,vec2 hang,float share,vec2 from,float span,vec3 p,vec
 export type Coat = { roots: [number, number]; low: [number, number]; span: number }
 export type Placed = { coat: Coat; id: string }
 
+type Settlement = {
+  sweep: Sweep
+  bed: number
+  depth: number
+  yard: number
+  wind: number[]
+  material: number[]
+  scars: number[]
+}
+type GroundSheet = {
+  h?: RenderTargetWrapper
+  bed?: RenderTargetWrapper
+  scratch?: RenderTargetWrapper
+  working?: Piece & Settlement
+  ledger: Ledger
+}
+type Fitted = {
+  coat: Coat
+  h: RenderTargetWrapper
+  outline: Sweep
+  bed?: RenderTargetWrapper
+  bedKey: number
+  working?: Settlement & { image: RenderTargetWrapper }
+}
+function releaseCoat(c: Fitted) {
+  c.h.dispose()
+  c.bed?.dispose()
+  c.working?.image.dispose()
+}
+
 const CLAMP = false,
   REPEAT = true
 export class SnowSheets {
   private readonly engine: WebGPUEngine
-  private readonly pairs: Record<'near' | 'wide', { h?: RenderTargetWrapper; bed?: RenderTargetWrapper; ledger: Ledger }>
-  private readonly coats = new Map<string, { h: RenderTargetWrapper; bed: RenderTargetWrapper; coat: Coat; bedKey: number }>()
+  private readonly pairs: Record<'near' | 'wide', GroundSheet>
+  private readonly coats = new Map<string, Fitted>()
+  private readonly survey: SurveyWriter
+  private readonly budget: SurveyBudget
   private grain?: RenderTargetWrapper
   private fern?: RenderTargetWrapper
   private root = -1
@@ -587,8 +596,10 @@ export class SnowSheets {
   private readonly share = { near: 0, wide: 0 }
   private matter?: Deposit
   readonly scars: number[] = new Array(24).fill(0)
-  constructor(engine: WebGPUEngine) {
+  constructor(engine: WebGPUEngine, survey: SurveyWriter, budget: SurveyBudget) {
     this.engine = engine
+    this.survey = survey
+    this.budget = budget
     const pair = (s: Sheet) => ({ ledger: new Ledger(s) })
     this.pairs = { near: pair(sheets.near), wide: pair(sheets.wide) }
     const restored = engine.onContextRestoredObservable.add(() => {
@@ -611,7 +622,8 @@ export class SnowSheets {
     this.share.near = this.share.wide = 0
     this.pairs.near.ledger.clear()
     this.pairs.wide.ledger.clear()
-    this.coats.forEach((c) => (c.h.dispose(), c.bed.dispose()))
+    this.pairs.near.working = this.pairs.wide.working = undefined
+    this.coats.forEach(releaseCoat)
     this.coats.clear()
   }
   /** No exhaust or half-settled snow from another launch. Retain the
@@ -619,6 +631,11 @@ export class SnowSheets {
   restart() {
     this.restarting = true
     this.scars.fill(0)
+    this.pairs.near.working = this.pairs.wide.working = undefined
+    for (const c of this.coats.values()) {
+      c.working?.image.dispose()
+      c.working = undefined
+    }
     this.pairs.near.ledger.hide()
     this.pairs.wide.ledger.hide()
   }
@@ -651,7 +668,7 @@ export class SnowSheets {
   }
   /** Do a little of the outstanding work. `stage` starts a full-screen pass. */
   advance(
-    stage: (name: 'grain' | 'fern' | 'skyline' | 'outline' | 'settle', target: RenderTargetWrapper) => Effect,
+    stage: (name: 'grain' | 'fern' | 'settle', target: RenderTargetWrapper) => Effect,
     draw: () => void,
     web: { root: number; texture: InternalTexture; revision?: number },
     eye: { x: number; y: number; z: number },
@@ -688,111 +705,151 @@ export class SnowSheets {
         if (!beds.size) this.share[name] = 0
       }
     }
-    const settle = (from: RenderTargetWrapper, to: RenderTargetWrapper, box: number[], texel: number, object: number) => {
-      const effect = stage('settle', to)
-      effect.setFloat4('piece', box[0], box[1], box[2], box[3])
-      effect.setFloat('texel', texel)
-      effect._bindTexture('heights', from.texture!)
-      effect.setFloat4('bed', this.depth, yard, object, 0)
-      effect.setFloat2('WIND', this.blow[0], this.blow[1])
-      effect.setFloat4('roots', web.root, 0, 0, 1)
-      effect._bindTexture('web', web.texture)
-      effect.setFloatArray4('deposit', packDeposit(matter))
-      effect.setFloatArray4('scars', object ? new Array(24).fill(0) : this.scars)
+    const { budget, survey } = this
+    // Freeze the inputs for one unfinished piece. A new gust can supersede
+    // queued pieces but must never change half a bank under the pilot.
+    const start = (size: number, object: boolean): Settlement => ({
+      sweep: new Sweep(size, size), bed: this.bed, depth: this.depth, yard,
+      wind: this.blow, material: packDeposit(matter), scars: object ? new Array(24).fill(0) : this.scars.slice(),
+    })
+    const settle = (job: Settlement, from: RenderTargetWrapper, to: RenderTargetWrapper,
+      box: number[], texel: number, object: boolean, grant: number) => {
+      // drifted casts 16 rays, plus at most 12 obstruction checks, on
+      // the exposed surface and potentially once more beneath a shelter.
+      const cost = !object && job.material[11] > 0 ? 56 : 1
+      return budget.advance(object ? 'coat' : 'settle', job.sweep, cost, (row, rows) => {
+        const effect = stage('settle', to)
+        effect.setFloat4('piece', box[0], box[1], box[2], box[3])
+        effect.setFloat('texel', texel)
+        effect._bindTexture('heights', from.texture!)
+        effect.setFloat4('bed', job.depth, job.yard, object ? 1 : 0, 0)
+        effect.setFloat2('WIND', job.wind[0], job.wind[1])
+        effect.setFloat4('roots', web.root, 0, 0, 1)
+        effect._bindTexture('web', web.texture)
+        effect.setFloatArray4('deposit', job.material)
+        effect.setFloatArray4('scars', job.scars)
+        engine.enableScissor(0, row, job.sweep.width, rows)
+        try { draw() } finally { engine.disableScissor() }
+      }, grant)
     }
+    let pending = false
+    const reserved = ship || parked ? budget.remaining / 3 : 0
     const clearance = bedClearance(eye, yard)
     for (const name of ['near', 'wide'] as const) {
-      const pair = this.pairs[name],
-        { ledger } = pair,
-        { texel, piece } = ledger.sheet
-      // Wilderness reads only the analytic layer and the ship's own coat.
-      // Don't trace unused sheets, including before the first web exists.
-      // Prepare before the first optical contribution. Zooming changes
-      // the same reach on the CPU and in both receivers.
-      if (yard < -0.5 || web.root < 0 || clearance > bankReach(name) * 1.2) {
+      const pair = this.pairs[name]
+      const { ledger } = pair
+      const { texel, piece, size } = ledger.sheet
+      // No site survey for wilderness snow, airborne ice or a dry apron.
+      if (yard < -.5 || web.root < 0 || !depth || clearance > bankReach(name) * 1.2) {
         this.share[name] = 0
+        pair.working = undefined
         ledger.hide()
         continue
       }
-      // These four surfaces total 60 MiB. Neither liquid water,
-      // airborne icing nor analytical wilderness snow reads them.
-      const { size } = ledger.sheet
       const h = pair.h ??= this.target(size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, REPEAT, 'skyline')
       const bed = pair.bed ??= this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, REPEAT, 'snow bed')
-      // After a jump the ground around the lens comes first.
-      const centre = { x: Math.floor(eye.x / (piece * texel)), z: Math.floor(eye.z / (piece * texel)) }
-      const rush = ledger.active < 30 || !ledger.settled(centre, this.bed)
-      // A height takes one vertical ray. A settlement includes all the
-      // gusts round a wall. Bound those expensive steps even after a cut.
-      const pace = name === 'near' ? 2 : 1
-      const work = ledger.next(eye.x, eye.z, this.bed, rush ? 6 : pace, rush ? (name === 'near' ? 2 : 3) : pace)
-      // Let a new survey take over from wind relief over several draws,
-      // without waiting for every surrounding piece or holding up flight.
+      const grant = (budget.remaining - reserved) * (name === 'near' ? 2 / 3 : 1)
+      const stop = budget.used + grant, area = piece * piece
+      // Keep the first supported neighbourhood moving even during a camera
+      // cut. Once a deposit is ready to run it gets priority over the fringe.
+      const traces = Math.min(6, Math.floor(grant * (ledger.waiting ? .33 : 1) / area))
+      let interrupted = false
+      ledger.next(eye.x, eye.z, this.bed, traces, name === 'near' ? 2 : 3, {
+        working: pair.working,
+        trace: p => {
+          const { i, j } = slotOf(ledger.sheet, p)
+          const box = [p.x * piece * texel, p.z * piece * texel, i * piece, j * piece]
+          budget.advance('skyline', new Sweep(piece, piece), 1, (row, rows) => {
+            survey.write(web.texture, h.texture!, { kind: 'skyline', root: web.root, piece: box, texel },
+              i * piece, j * piece + row, piece, rows)
+          })
+        },
+        settle: p => {
+          const { i, j } = slotOf(ledger.sheet, p)
+          const box = [p.x * piece * texel, p.z * piece * texel, i * piece, j * piece]
+          if (pair.working?.x !== p.x || pair.working.z !== p.z ||
+              (pair.working.bed !== this.bed && pair.working.sweep.pending === area))
+            pair.working = { ...p, ...start(piece, false) }
+          const scratch = pair.scratch ??= this.target(piece, Constants.TEXTURETYPE_HALF_FLOAT,
+            Constants.TEXTUREFORMAT_RGBA, 1, CLAMP, 'snow piece')
+          const job = pair.working
+          if (!settle(job, h, scratch, box, texel, false, stop - budget.used)) {
+            interrupted = true
+            return
+          }
+          survey.publish(scratch.texture!, bed.texture!, i * piece, j * piece)
+          pair.working = undefined
+          return job.bed
+        },
+      })
+      if (!interrupted) pair.working = undefined
+      budget.defer('skyline', ledger.missing, ledger.missing * area)
+      const waiting = ledger.waiting - Number(interrupted)
+      budget.defer('settle', waiting, waiting * area)
       this.share[name] = ledger.active ? Math.min(1, this.share[name] + .125) : 0
-      const place = (p: Piece) => {
-        const { i, j } = slotOf(ledger.sheet, p)
-        engine.enableScissor(i * piece, j * piece, piece, piece)
-        return [p.x * piece * texel, p.z * piece * texel, i * piece, j * piece]
-      }
-      for (const p of work.trace) {
-        const effect = stage('skyline', h)
-        const box = place(p)
-        effect.setFloat4('piece', box[0], box[1], box[2], box[3])
-        effect.setFloat('texel', texel)
-        // Movers do not shelter anything for long.
-        effect.setFloat4('roots', web.root, 0, 0, 1)
-        effect._bindTexture('web', web.texture)
-        draw()
-        engine.disableScissor()
-      }
-      for (const p of work.settle) {
-        const box = place(p)
-        settle(h, bed, box, texel, 0)
-        draw()
-        engine.disableScissor()
-      }
+      // The launch fence waits only for the initial visible blend. Distant
+      // prefetch and the outer pieces keep progressing after exposure.
+      if (clearance < bankReach(name) && this.share[name] < 1) pending = true
     }
-    const own = (id: string, coat: Coat) => {
+    const own = (id: string, coat: Coat, grant: number) => {
       let c = this.coats.get(id)
-      if (c && (c.coat.roots[0] !== coat.roots[0] || c.coat.roots[1] !== coat.roots[1] || c.coat.span !== coat.span)) {
-        c.h.dispose()
-        c.bed.dispose()
+      if (c && (c.coat.roots[0] !== coat.roots[0] || c.coat.roots[1] !== coat.roots[1] ||
+          c.coat.span !== coat.span || c.coat.low[0] !== coat.low[0] || c.coat.low[1] !== coat.low[1])) {
+        releaseCoat(c)
         this.coats.delete(id)
         c = undefined
       }
-      const size = coat.span > 70 ? 2048 : 1024,
-        texel = coat.span / size
+      const size = coat.span > 70 ? 2048 : 1024, texel = coat.span / size
       if (!c) {
         c = {
           h: this.target(size, Constants.TEXTURETYPE_FLOAT, Constants.TEXTUREFORMAT_R, 1, CLAMP, 'outline'),
-          bed: this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, CLAMP, 'coat bed'),
-          coat,
-          bedKey: -1,
+          outline: new Sweep(size, size), coat, bedKey: -1,
         }
         this.coats.set(id, c)
-        const effect = stage('outline', c.h)
-        effect.setFloat4('piece', coat.low[0], coat.low[1], 0, 0)
-        effect.setFloat('texel', texel)
-        effect.setFloat4('roots', coat.roots[0], coat.roots[1], 0, 1)
-        effect._bindTexture('web', web.texture)
-        draw()
-        return
       }
       if (c.bedKey === this.bed) return
-      c.bedKey = this.bed
-      settle(c.h, c.bed, [...coat.low, 0, 0], texel, 1)
-      draw()
+      const stop = budget.used + grant
+      const { h, outline } = c
+      if (!outline.complete && !budget.advance('outline', outline, coat.roots[1] ? 2 : 1, (row, rows) => {
+        survey.write(web.texture, h.texture!, { kind: 'outline', roots: coat.roots, low: coat.low, texel },
+          0, row, size, rows)
+      }, grant)) {
+        pending = true
+        return
+      }
+      if (!c.working && stop - budget.used < size) {
+        budget.defer('coat', 1, size * size)
+        if (!c.bed) pending = true
+        return
+      }
+      const job = c.working ??= {
+        ...start(size, true),
+        image: this.target(size, Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTUREFORMAT_RGBA, 2, CLAMP, 'coat bed'),
+      }
+      if (!settle(job, h, job.image, [...coat.low, 0, 0], texel, true, stop - budget.used)) {
+        if (!c.bed) pending = true
+        return
+      }
+      c.bed?.dispose()
+      c.bed = job.image
+      c.bedKey = job.bed
+      c.working = undefined
     }
-    if (ship) own('ship', ship)
-    if (parked) own(parked.id, parked.coat)
-    // Keep the coats of the ship and of the last few parked things.
-    for (const id of this.coats.keys()) {
-      if (this.coats.size <= 4) break
-      if (id === 'ship' || id === parked?.id) continue
-      this.coats.get(id)!.h.dispose()
-      this.coats.get(id)!.bed.dispose()
-      this.coats.delete(id)
+    if (ship) own('ship', ship, budget.remaining / (parked ? 2 : 1))
+    if (parked) own(parked.id, parked.coat, budget.remaining)
+    // The cache holds complete coats only. A vehicle out of range does
+    // not retain a large staging surface or continue a partial outline.
+    for (const [id, c] of this.coats) {
+      if ((ship && id === 'ship') || id === parked?.id) continue
+      if (!c.bed || this.coats.size > 4) {
+        releaseCoat(c)
+        this.coats.delete(id)
+      } else {
+        c.working?.image.dispose()
+        c.working = undefined
+      }
     }
+    return pending
   }
   /** What the mesh of deep snow reads. */
   lend(effect: Effect) {
@@ -811,10 +868,10 @@ export class SnowSheets {
     this.lend(effect)
     effect._bindTexture('nearHeights', this.pairs.near.h?.texture ?? this.engine.emptyTexture)
     effect._bindTexture('wideHeights', this.pairs.wide.h?.texture ?? this.engine.emptyTexture)
-    effect._bindTexture('shipHeights', ship?.h.texture ?? none)
-    effect._bindTexture('shipBed', ship?.bed.texture ?? none)
-    effect._bindTexture('coatHeights', coat?.h.texture ?? none)
-    effect._bindTexture('coatBed', coat?.bed.texture ?? none)
+    effect._bindTexture('shipHeights', ship?.bed ? ship.h.texture! : none)
+    effect._bindTexture('shipBed', ship?.bed?.texture ?? none)
+    effect._bindTexture('coatHeights', coat?.bed ? coat.h.texture! : none)
+    effect._bindTexture('coatBed', coat?.bed?.texture ?? none)
     effect._bindTexture('frostFern', this.fern?.texture ?? none)
     const box = (c?: { coat: Coat; bedKey: number }): [number, number, number, number] =>
       c && c.bedKey >= 0 ? [c.coat.low[0], c.coat.low[1], c.coat.span, 1] : [0, 0, 1, 0]
@@ -828,6 +885,7 @@ export class SnowSheets {
     for (const p of Object.values(this.pairs)) {
       p.h?.dispose()
       p.bed?.dispose()
+      p.scratch?.dispose()
     }
     this.clearBeds()
     this.grain?.dispose()

@@ -48,8 +48,8 @@ import {
   traceShader,
 } from './passes'
 import { deepest, fittedCoat, mantle, uncovered } from './climate'
-import { calmWeather, copyWeather, rainPoints, roofShader, soakShader, weatherVertex, type Weather } from './rain'
-import { frostShader, grainShader, outlineShader, settleShader, skylineShader, SnowSheets, type Coat, type Placed } from './snow'
+import { calmWeather, copyWeather, rainPoints, soakShader, weatherVertex, type Weather } from './rain'
+import { frostShader, grainShader, settleShader, SnowSheets, type Coat, type Placed } from './snow'
 import { light, type Lamp } from './lamps'
 import { cell_m, cells, grainSize, grainTile, highest_m, lay, stillGround, stirs, wrap, type Creeping } from './creep'
 import { Drifts } from './drifts'
@@ -61,7 +61,8 @@ import { canopyOf } from './canopy'
 import { airflowOf } from '../particles/airflow'
 import { Motion } from './motion'
 import { minglesShader, shapeOf, shroudShader, stillAir, type Flow } from './shroud'
-import { sunMapShader, sunMapSize, sunMapTiles, sunPlane, type SunPlane } from './sunmap'
+import { Survey, SurveyBudget } from './survey.ts'
+import { SurveyMaps } from './sunmap.ts'
 import { clearAir, dustDepth, withoutDust, type DustyAir } from './dust'
 import { COARSE, Haze, mistShader, type Air } from './haze'
 import { openWeb, type Web } from './web'
@@ -115,7 +116,6 @@ export type LightFrame = {
 }
 /** West and north edge, width and depth of the area with roof heights, metres. */
 const plan = [-1600, -1500, 3300, 3000] as const
-const HALF = Constants.TEXTURETYPE_HALF_FLOAT
 const pipelines = new WeakMap<Scene, Pipeline>()
 export const pipelineOf = (scene: Scene) => pipelines.get(scene)
 
@@ -163,19 +163,19 @@ export class Pipeline {
   private readonly temporal?: Temporal
   private readonly temporalCheck?: WaveletCheck
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'soak' | 'grain' | 'fern' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper | undefined
   >
   private readonly images: ViewImages
   private get targets() { return this.images.current }
   private count = 0
-  /** Roof heights of the current site, renewed when its solids change. */
+  private readonly surveyBudget = new SurveyBudget()
+  private readonly survey: Survey
+  private readonly maps: SurveyMaps
+  // Only published maps for the active site reach the material bindings.
   private roof?: RenderTargetWrapper
-  private roofed = -1
-  /** Sunlight on the fixed solids, filled piece by piece. */
-  private sunMap?: RenderTargetWrapper
-  private sunPlane?: SunPlane
-  private sunTile = 0
+  private sunlight: SurveyMaps['sun']
+  private snowPending = false
   private soaked = false
   private buried = uncovered
   /** Only this draw's weather can retire the terrain underneath it. */
@@ -220,6 +220,8 @@ export class Pipeline {
   constructor(scene: Scene, ship: TransformNode) {
     this.scene = scene
     this.engine = gpu(scene.getEngine())
+    this.survey = new Survey(this.engine)
+    this.maps = new SurveyMaps(this.engine, this.survey)
     this.geometry = new Geometry(this.engine._device)
     prepareDistricts(this.geometry)
     contactPipelines(this.engine)
@@ -294,8 +296,6 @@ export class Pipeline {
         [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
-      sunMap: stage('sun map', sunMapShader, ['roots', ...sunny], ['web']),
-      roof: stage('roofs', roofShader, ['roots', 'plan'], ['web']),
       soak: stage(
         'rain on surfaces',
         soakShader,
@@ -305,8 +305,6 @@ export class Pipeline {
       ),
       grain: stage('snow grain', grainShader, [], []),
       fern: stage('frost feathers', frostShader, [], []),
-      skyline: stage('heights for snow', skylineShader, ['roots', 'piece', 'texel'], ['web']),
-      outline: stage('heights of one solid', outlineShader, ['roots', 'piece', 'texel'], ['web']),
       settle: stage('snow settling', settleShader, ['piece', 'texel', 'bed', 'scars', 'deposit', 'roots', 'WIND'], ['heights', 'web']),
       trace: stage(
         'paths',
@@ -423,9 +421,8 @@ export class Pipeline {
       const launching = status?.launch === 'preparing'
       this.web.update(launching ? 26 : 6, launching, launching && status.scenery === 'loading')
       if (launching && this.web.complete && this.web.hasStatic && this.solidRevision !== this.web.revision) {
-        // The first full tree resets temporal history. Give it the eight
-        // frames of the sun survey even at night. Snow needs two initial
-        // height surveys before its eight-step blend can finish.
+        // The first full tree resets temporal history. Maps report actual
+        // readiness separately, including night departures without sun.
         this.departureAt = this.projected + (deepest(this.frame.weather) > 0 ? 10 : 8)
       }
       this.prepare(camera())
@@ -492,8 +489,8 @@ export class Pipeline {
       this.projected = 0
       this.departureAt = 1
       this.reset = true
-      this.roofed = -1
-      this.sunPlane = undefined
+      this.maps.clear()
+      this.roof = this.sunlight = undefined
       this.budget.reset()
     })
     this.release.push(() => {
@@ -515,7 +512,7 @@ export class Pipeline {
   }
 
   ready() {
-    return this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
+    return this.survey.ready() && this.fields.ready() && this.geometry.ready() && contactPipelines(this.engine).ready() &&
       (!this.temporal || this.temporal.ready()) && this.haze.ready &&
       Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
@@ -690,42 +687,11 @@ export class Pipeline {
     const { engine, web } = this
     const { wet, tide } = this.frame.weather,
       snowDepth = deepest(this.frame.weather)
-    this.soaked = false
+    this.soaked = this.snowPending = false
     this.canopy()
     const { ice } = this.frame
     const survey = this.frame.site ?? this.frame.incoming
-    if (!survey || !web.hasStatic) {
-      // A moving ship in the wilderness needs weather and its own frost,
-      // but no site-sized shelter or solar cache from a previous port.
-      this.roof?.dispose()
-      this.roof = undefined
-      this.sunMap?.dispose()
-      this.sunMap = this.sunPlane = undefined
-    }
-    // Open country can show rain and the seasonal snow line on the first
-    // frame. Roof maps and fitted coats need the actual traced scene.
     const traced = web.usable
-    if (traced && survey && web.hasStatic && (!this.roof || this.roofed !== web.staticRevision)) {
-      this.roof ??= engine.createRenderTargetTexture(
-        { width: 2048, height: 2048 },
-        {
-          label: 'roofs',
-          type: HALF,
-          format: Constants.TEXTUREFORMAT_R,
-          samplingMode: 1,
-          generateDepthBuffer: false,
-          generateMipMaps: false,
-        },
-      )
-      this.roofed = web.staticRevision
-      this.sunPlane = undefined
-      const effect = this.bind('roof', this.roof)
-      // Movers do not shelter anything for long.
-      effect.setFloat4('roots', web.root, 0, 0, 1)
-      effect.setFloat4('plan', ...plan)
-      effect._bindTexture('web', web.texture!.getInternalTexture())
-      this.draw()
-    }
     const { weather } = this.frame
     const { hoar, shipSnow, shipWet, deposit, liquid, yard } = weather
     const t = this.targets!
@@ -737,7 +703,7 @@ export class Pipeline {
     const preparing = !t.hasWeather() && this.frame.haze[0] > 0 &&
       engine.getRenderingCanvas()?.dataset.launch === 'preparing'
     if (!weathered && !preparing) return
-    const snow = (this.snow ??= new SnowSheets(engine))
+    const snow = (this.snow ??= new SnowSheets(engine, this.survey, this.surveyBudget))
     const eye = Vector3.TransformCoordinates(this.scene.activeCamera!.globalPosition, this.toSite)
     const parked = traced && this.frame.site && snowDepth > 0 ? this.parked(eye) : undefined
     if (!coating && (preparing || ice > 0)) {
@@ -745,11 +711,11 @@ export class Pipeline {
     }
     if (coating) {
       this.scour(snow)
-      snow.advance(
+      this.snowPending = snow.advance(
         (name, target) => this.bind(name, target),
         () => this.draw(),
         traced
-          ? { root: web.root, texture: web.texture!.getInternalTexture()!, revision: web.staticRevision }
+          ? { root: web.hasStatic ? web.root : -1, texture: web.texture!.getInternalTexture()!, revision: web.staticRevision }
           : { root: -1, texture: engine.emptyTexture },
         eye,
         Math.max(snowDepth, shipSnow),
@@ -899,57 +865,33 @@ export class Pipeline {
     return { id: found.id, coat: found.coat }
   }
 
-  /** Continue the map of sunlight, or start again when the sun has moved. */
+  /** Share the frame's allowance across all site and snow producers. */
   private charts() {
-    const {site, incoming} = this.frame
-    if (!this.web.usable || !(site || incoming) || !this.web.hasStatic) return
-    // Fill the same static visibility map as the pilot descends. Retain
-    // its site-space direction test at handoff and on every subsequent
-    // frame. A turn, a new root or a sun change still invalidates it.
-    const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
-    const sun = Vector3.TransformNormal(this.frame.sunward, basis).normalize()
-    const [x, y, z] = this.sunPlane?.toward ?? [0, 0, 0]
-    if (sun.y < 0.05) this.sunPlane = undefined
-    else if (sun.x * x + sun.y * y + sun.z * z < 0.999999) {
-      this.sunPlane = sunPlane(sun, plan)
-      this.sunTile = 0
+    const { web, frame, maps, surveyBudget } = this
+    const { site, incoming, weather } = frame
+    const launching = this.engine.getRenderingCanvas()?.dataset.launch === 'preparing'
+    surveyBudget.begin(launching)
+    const previous = this.roof
+    this.roof = this.sunlight = undefined
+    if (!(site || incoming) || !web.hasStatic) {
+      maps.clear()
+      return false
     }
-    const [across, down] = sunMapTiles
-    if (!this.sunPlane || this.sunTile >= across * down) return
-    const [width, height] = sunMapSize
-    this.sunMap ??= this.engine.createRenderTargetTexture(
-      { width, height },
-      {
-        label: 'sun map',
-        type: HALF,
-        format: Constants.TEXTUREFORMAT_R,
-        samplingMode: 1,
-        generateDepthBuffer: false,
-        generateMipMaps: false,
-      },
-    )
-    const effect = this.bind('sunMap', this.sunMap)
-    effect.setFloat4('roots', this.web.root, 0, 0, 1)
-    effect._bindTexture('web', this.web.texture!.getInternalTexture())
-    this.towardSun(effect)
-    const w = width / across,
-      h = height / down
-    // With the launch panel closed, service adjacent tiles together.
-    // The viewport and UVs stay fixed. Never cross a map row or increase
-    // the single-tile work budget for a live frame.
-    const column = this.sunTile % across
-    const tiles = this.engine.getRenderingCanvas()?.dataset.launch === 'preparing'
-      ? Math.min(4, across - column) : 1
-    this.engine.enableScissor(column * w, Math.floor(this.sunTile / across) * h, tiles * w, h)
-    this.draw()
-    this.engine.disableScissor()
-    this.sunTile += tiles
+    if (!web.usable) return true
+    const basis = site ? this.toSite : Matrix.Invert(incoming!.computeWorldMatrix(true))
+    const sun = Vector3.TransformNormal(frame.sunward, basis).normalize()
+    const snow = deepest(weather) > 0 || weather.shipSnow > 0
+    maps.update({ root: web.root, revision: web.staticRevision, texture: web.texture!.getInternalTexture()! },
+      sun, plan, surveyBudget, surveyBudget.limit * (snow ? .625 : 1))
+    if (!site) return false
+    this.roof = maps.roof
+    this.sunlight = maps.sun
+    if (this.roof !== previous) this.reset = true
+    return maps.pending
   }
-  get mapped() {
-    return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
-  }
+  get mapped() { return !!this.sunlight }
   private towardSun(effect: Effect) {
-    const p = this.sunPlane
+    const p = this.sunlight?.plane
     if (!p) return
     effect.setFloat3('sunAcross', ...p.across)
     effect.setFloat3('sunUp', ...p.up)
@@ -974,18 +916,18 @@ export class Pipeline {
       this.hadSky = !!sky
       this.reset = true
     }
+    const mapping = this.charts()
     this.rain()
-    this.charts()
     const canvas = engine.getRenderingCanvas()
     if (canvas) {
-      const status = !enabled || frame.site && this.sunPlane && !this.mapped ? 'loading' : 'ready'
+      const status = !enabled || mapping || (this.snowPending && canvas.dataset.launch === 'preparing') ? 'loading' : 'ready'
       if (canvas.dataset.shadows !== status) canvas.dataset.shadows = status
     }
     let effect = this.bind('trace', t.paths)
     this.towardSun(effect)
     effect.setFloat('portShare', this.portShare)
     effect.setFloat('sunMapped', flag(this.mapped))
-    effect._bindTexture('sunMap', this.sunMap?.texture ?? engine.emptyTexture)
+    effect._bindTexture('sunMap', this.sunlight?.image.texture ?? engine.emptyTexture)
     effect.setFloat4('plan', ...plan)
     effect._bindTexture('roof', (frame.site && this.roof?.texture) ?? engine.emptyTexture)
     this.surfaces(effect)
@@ -1370,11 +1312,11 @@ export class Pipeline {
     this.geometry.dispose()
     this.images.dispose()
     for (const s of Object.values(this.stages)) s?.dispose()
-    this.roof?.dispose()
+    this.maps.clear()
+    this.survey.dispose()
     this.snow?.dispose()
     this.drifts?.dispose()
     this.flakes?.dispose()
-    this.sunMap?.dispose()
     this.hull?.texture.dispose()
     this.quad.dispose()
     pipelines.delete(this.scene)

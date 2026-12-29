@@ -6,6 +6,7 @@ import { Canopy, canopyOf } from '../src/sandbox/light/canopy.ts'
 import { stillGround } from '../src/sandbox/light/creep.ts'
 import { deposits } from '../src/sandbox/light/matter.ts'
 import { Wash } from '../src/sandbox/light/wash.ts'
+import { SurveyBudget } from '../src/sandbox/light/survey.ts'
 import { climate } from '../src/sandbox/light/climate.ts'
 
 const hooks = registerHooks({
@@ -85,13 +86,14 @@ test('an accepted restart clears wind, snow and ground marks at the same instant
 
 test('a launch can reuse exact snow and roof heights without showing old banks or scars', () => {
   const noop = () => {}
+  const budget = new SurveyBudget()
   let targets = 0
   const snow = new SnowSheets({
     onContextRestoredObservable: { add: noop, remove: noop },
     createRenderTargetTexture() { targets++; return { texture: {}, dispose: noop } },
     updateTextureWrappingMode: noop, unBindFramebuffer: noop,
     enableScissor: noop, disableScissor: noop,
-  })
+  }, { write: () => stages.push('skyline'), publish: noop }, budget)
   const masks = {}
   const effect = {
     setFloat4(name, ...values) { masks[name] = values },
@@ -109,10 +111,29 @@ test('a launch can reuse exact snow and roof heights without showing old banks o
   }
   function settle(depth, count = 1) {
     stages.length = 0
-    while (count-- > 0) snow.advance(stage, noop, web, eye, depth, 1, deposits.snow)
+    while (count-- > 0) {
+      budget.begin(true)
+      snow.advance(stage, noop, web, eye, depth, 1, deposits.snow)
+    }
+  }
+  function refill(depth) {
+    for (let i = 0; i < 360; i++) {
+      settle(depth)
+      if (!budget.queued) return
+    }
+    assert.fail('the beds did not settle')
+  }
+  function firstPiece(depth) {
+    settle(depth)
+    assert.equal(held(), 0, 'a stripe alone must remain unpublished')
+    for (let i = 0; i < 20 && !held(); i++) {
+      assert.ok(stages.includes('settle') && !stages.includes('skyline'))
+      settle(depth)
+    }
+    assert.equal(held(), 1)
   }
   try {
-    settle(.2, 64)
+    refill(.2)
     const opened = targets
     assert.equal(held(), 36)
     p.restartWeather()
@@ -120,21 +141,17 @@ test('a launch can reuse exact snow and roof heights without showing old banks o
     assert.equal(held(), 36)
     assert.deepEqual(stages, [], 'exactly matching beds survive')
     snow.scars[3] = .8
-    settle(.2, 64)
+    refill(.2)
     assert.equal(held(), 36)
     p.restartWeather()
     assert.equal(held(), 0)
-    settle(.2)
-    assert.ok(held() > 0 && held() <= 2)
-    assert.ok(stages.includes('settle') && !stages.includes('skyline'))
-    settle(.2, 64)
+    firstPiece(.2)
+    refill(.2)
     assert.equal(held(), 36)
     settle(.201)
     assert.deepEqual(stages, [], 'ordinary flurries do not rebuild the banks')
     p.restartWeather()
-    settle(.201)
-    assert.ok(held() > 0 && held() <= 2)
-    assert.ok(stages.includes('settle') && !stages.includes('skyline'))
+    firstPiece(.201)
     assert.equal(opened, targets)
   } finally {
     snow.dispose()

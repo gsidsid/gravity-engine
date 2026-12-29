@@ -35,6 +35,12 @@ export const slotOf = ({ size, piece }: Sheet, p: Piece) => {
 }
 
 type Held = Piece & { bed: number }
+type Writer = {
+  trace(p: Piece): void
+  working?: Piece
+  /** The encoded deposit revision, or undefined while a stripe is pending. */
+  settle(p: Piece): number | undefined
+}
 /** Which piece of the world each place of a treadmill sheet holds. */
 export class Ledger {
   readonly heights = new Map<number, Piece>()
@@ -45,6 +51,8 @@ export class Ledger {
   readonly tiles: [number, number, number, number] = [0, 0, 0, 0]
   /** Current footprints, excluding the beds still cached across a jump. */
   active = 0
+  missing = 0
+  waiting = 0
   private complete?: number
   constructor(sheet: Sheet) {
     this.sheet = sheet
@@ -63,7 +71,7 @@ export class Ledger {
   }
   hide() {
     this.complete = undefined
-    this.active = 0
+    this.active = this.missing = this.waiting = 0
     this.tiles.fill(0)
   }
   clear() {
@@ -72,7 +80,7 @@ export class Ledger {
     this.beds.clear()
   }
   /** The most useful next steps: nearest first, heights before snow. */
-  next(x: number, z: number, bed: number, traces: number, settles: number) {
+  next(x: number, z: number, bed: number, traces: number, settles: number, writer?: Writer) {
     const metres = this.sheet.piece * this.sheet.texel
     const left = Math.round(x / metres) - 3, top = Math.round(z / metres) - 3
     // Once full, masking and sorting an unchanged window would cost work
@@ -80,8 +88,11 @@ export class Ledger {
     if (this.complete === bed && this.tiles[0] === left && this.tiles[1] === top)
       return { trace: [], settle: [] }
     const all = wanted(this.sheet, x, z)
-    const trace = all.filter((p) => !this.known(p)).slice(0, traces)
+    const missing = all.filter((p) => !this.known(p))
+    const trace = missing.slice(0, traces)
+    this.missing = missing.length - trace.length
     for (const p of trace) {
+      writer?.trace(p)
       const slot = this.key(p)
       this.beds.delete(slot)
       this.heights.set(slot, { x: p.x, z: p.z })
@@ -92,8 +103,19 @@ export class Ledger {
       return true
     }
     const supported = all.filter((p) => p.inner && around(p))
-    const settle = supported.filter((p) => !this.settled(p, bed)).slice(0, settles)
-    for (const p of settle) this.beds.set(this.key(p), { x: p.x, z: p.z, bed })
+    const jobs = supported.filter((p) => !this.settled(p, bed))
+    const working = writer?.working
+    if (working) {
+      const i = jobs.findIndex(p => p.x === working.x && p.z === working.z)
+      if (i > 0) jobs.unshift(...jobs.splice(i, 1))
+    }
+    const settle = []
+    for (const p of jobs.slice(0, settles)) {
+      const revision = writer ? writer.settle(p) : bed
+      if (revision === undefined) break
+      this.beds.set(this.key(p), { x: p.x, z: p.z, bed: revision })
+      settle.push(p)
+    }
     // Keep the last deposit during a change of depth, but only while the bed
     // and all the heights that the shader samples still belong to this place.
     this.tiles[0] = left
@@ -109,6 +131,7 @@ export class Ledger {
       const bit = (p.z - top) * 6 + (p.x - left)
       this.tiles[bit < 18 ? 2 : 3] |= 1 << (bit % 18)
     }
+    this.waiting = supported.length - ready
     this.complete = ready === 36 ? bed : undefined
     return { trace, settle }
   }

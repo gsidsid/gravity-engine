@@ -1,12 +1,16 @@
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
-import { traversal } from './trace'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper.js'
+import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture.js'
+import { Sweep } from '../../gpu/work.ts'
+import type { SurveyBudget, SurveyWriter } from './survey.ts'
 
 // Cache the height along one ray per texel. Nine neighbouring rays
 // must agree before the cache can replace a visibility test. Nearby
 // details and ambiguous edges still get the full geometry test.
 export const sunMapSize = [4096, 2048] as const
-/** The map is filled in this many pieces, one per frame. */
-export const sunMapTiles = [8, 4] as const
+const roofSize = 2048
 
 export type SunPlane = {
   across: [number, number, number]
@@ -41,22 +45,93 @@ const plane = `
 uniform vec3 sunAcross,sunUp,sunToward;
 uniform vec4 sunBox;
 `
-export const sunMapShader =
-  `
-precision highp float;
-precision highp int;
-in vec2 vUV;
-layout(location=0) out vec4 outColor;` +
-  traversal +
-  plane +
-  String.raw`
-void main(){
-  vec2 a=sunBox.xy+vUV*sunBox.zw;
-  float ground=-a.y*sunUp.y/sunToward.y,start=ground+2600.;
-  vec3 o=sunAcross*a.x+sunUp*a.y+sunToward*start;
-  Hit h=castRay(o,-sunToward,2700.);
-  outColor=vec4(h.solid<0?-4000.:2600.-h.t,0.,0.,1.);
-}`
+type MapImage = { image: RenderTargetWrapper; sweep: Sweep }
+type Source = { root: number; revision: number; texture: InternalTexture }
+const aligned = (a: SunPlane, b: Vector3) =>
+  a.toward[0] * b.x + a.toward[1] * b.y + a.toward[2] * b.z >= .999999
+
+/** One texture per physical map. A changed static revision invalidates both
+ * before the first replacement write. Moving solids can relocate the tree
+ * without changing either map. Consumers only get a complete image. */
+export class SurveyMaps {
+  private readonly engine: WebGPUEngine
+  private readonly survey: SurveyWriter
+  private revision = -1
+  private roofs?: MapImage
+  private solar?: MapImage & { plane: SunPlane }
+  private previous?: Vector3
+
+  constructor(engine: WebGPUEngine, survey: SurveyWriter) {
+    this.engine = engine
+    this.survey = survey
+  }
+
+  get roof() { return this.roofs?.sweep.complete ? this.roofs.image : undefined }
+  get sun() { return this.solar?.sweep.complete ? this.solar : undefined }
+  get pending() { return !!(this.roofs?.sweep.pending || this.solar?.sweep.pending) }
+
+  private image(label: string, width: number, height: number) {
+    return this.engine.createRenderTargetTexture({ width, height }, {
+      label, type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_R,
+      samplingMode: 1, generateDepthBuffer: false, generateMipMaps: false,
+    })
+  }
+
+  update(web: Source, sun: Vector3, plan: readonly [number, number, number, number], budget: SurveyBudget, grant: number) {
+    const { root, revision, texture } = web
+    const stop = budget.used + grant
+    const changed = revision !== this.revision
+    this.revision = revision
+    if (changed || !this.roofs) this.roofs = {
+      image: this.roofs?.image ?? this.image('roofs', roofSize, roofSize),
+      sweep: new Sweep(roofSize, roofSize),
+    }
+    const roofs = this.roofs
+    if (!roofs.sweep.complete)
+      budget.advance('roof', roofs.sweep, 1, (y, h) => {
+        this.survey.write(texture, roofs.image.texture!, { kind: 'roof', root, plan }, 0, y, roofSize, h)
+      }, grant)
+
+    if (sun.y < .05) {
+      this.solar?.image.dispose()
+      this.previous = this.solar = undefined
+      return
+    }
+    const [width, height] = sunMapSize
+    const previous = this.previous
+    this.previous = sun
+    if (!changed && this.solar?.sweep.complete && aligned(this.solar.plane, sun)) return
+    // Aim at the expected direction at publication, never chase the
+    // current angle stripe by stripe. A jump or a wrong prediction must
+    // still pass the original direction check on the final stripe.
+    const aim = (pixels: number) => {
+      if (!previous || grant < width || pixels <= grant) return sun
+      const drift = sun.subtract(previous)
+      if (drift.lengthSquared() > .000004) return sun
+      const predicted = sun.add(drift.scale(Math.ceil(pixels / grant) - 1)).normalize()
+      return predicted.y >= .05 ? predicted : sun
+    }
+    if (changed || !this.solar || !aligned(this.solar.plane, aim(this.solar.sweep.pending))) {
+      this.solar = {
+        image: this.solar?.image ?? this.image('sun map', width, height),
+        plane: sunPlane(aim(width * height), plan),
+        sweep: new Sweep(width, height),
+      }
+    }
+    const solar = this.solar
+    budget.advance('sun', solar.sweep, 1, (y, h) => {
+      this.survey.write(texture, solar.image.texture!, { kind: 'sun', root, plane: solar.plane }, 0, y, width, h)
+    }, stop - budget.used)
+    if (solar.sweep.complete && !aligned(solar.plane, sun)) solar.sweep = new Sweep(width, height)
+  }
+
+  clear() {
+    this.roofs?.image.dispose()
+    this.solar?.image.dispose()
+    this.previous = this.roofs = this.solar = undefined
+    this.revision = -1
+  }
+}
 
 /** 1 in sunlight, 0 in shadow, and below 0 where a ray has to decide. */
 export const sunLookup =
