@@ -9,6 +9,7 @@ import { shopDepth, upstand } from '../../citykit/fitout/refectoryKit'
 import { shopJamb, threshold } from '../../citykit/fitout/supportsStore.ts'
 import { nameCase } from '../../citykit/fitout/supportsCase.ts'
 import { entryReader, kickPlate } from '../../citykit/fitout/supportsWear.ts'
+import { slipBank } from '../../citykit/fitout/slipBanks'
 
 // Double return with a continuous recessed threshold. A service leaf is
 // opaque below its vision panel. Public doors take glazing to the kick.
@@ -75,8 +76,10 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
     plate(nickel, entrance, 1.613, 0.081, 0.102, 2.864)
     plate(b.woodwork, store, low * 0.5, 0.041, wide, low)
   } else {
-    const pane = (a: number, c: number) => {
-      g.sheet(tile.glazing, 0xe7ddcd, face(a, c, 0.411, high, 0), Z)
+    const pane = (a: number, c: number, between = false) => {
+      if (between && inside && b.id === 9 && (name === 'CLAY' || name === 'ORDERS'))
+        slipBank(b, a, c, name)
+      else g.sheet(tile.glazing, 0xe7ddcd, face(a, c, 0.411, high, 0), Z)
       t.face(face(a, c, 0, 0.411, 0), b.shade, Z)
       box(p.rib, (a + c) * 0.5, 0.409, 0.062, c - a - 0.052, 0.116, 0.228)
       const n = Math.max(1, Math.ceil((c - a) / 2.623))
@@ -84,11 +87,11 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
     }
     if (hand === 1) {
       pane(l, a)
-      pane(c, u)
+      pane(c, u, true)
       pane(v, r)
     } else {
       pane(l, u)
-      pane(v, a)
+      pane(v, a, true)
       pane(c, r)
     }
     t.face(face(l, r, high, ceiling, 0), b.shade, Z)
