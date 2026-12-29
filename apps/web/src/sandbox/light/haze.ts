@@ -177,8 +177,8 @@ float showing(vec2 uv,float depth,float ring){
 const haloVertex = vertexHead + camera + sources + seen + String.raw`
 flat out vec3 vAt,vLight,vAxis;
 flat out vec4 vSpan;     // radius, reach, share that shows, distance
-flat out float downlight;
-uniform float streetAir;
+flat out float downlight,carry;
+uniform float streetAir,streetDew;
 void main(){
   Ember e=emberAt(gl_InstanceID);
   vec3 eye=observer[3].xyz,to=e.at-eye;
@@ -191,12 +191,18 @@ void main(){
   // A shielded street optic lights a volume below the fixture even
   // when the lamp itself is hidden by the beam's steel fascia.
   downlight=e.beat<0.?streetAir:0.;
+  // Condensed spray in the light fan. Retain bare point emitters
+  // (runway studs, tail markers) and isolate the local street table.
+  float aperture=smoothstep(.124,.264,e.radius);
+  float throwShare=downlight>0.?1.:aperture*(1.-smoothstep(.35,.81,e.axis.y));
+  carry=throwShare*streetAir*(.34+.66*streetDew);
   if(streetAir>0.){
     float span=clamp(1.66*sqrt(max(e.power,0.)),0.,31.);
     // The width of an open fascia or transom matters in rain.
     // Preserve small marker and tail optics as discrete points.
     float exposed=mix(.34,.65,smoothstep(.13,.65,e.radius));
-    reach=min(38.,max(reach,span*(downlight>0.?1.:exposed)*streetAir));
+    float cone=downlight>0.?1.+.18*carry:exposed+.29*carry;
+    reach=min(38.,max(reach,span*cone*streetAir));
   }
   vSpan=vec4(max(.05,e.radius),reach,1.,d);
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
@@ -234,7 +240,7 @@ uniform vec2 full;
 uniform vec4 beam;
 flat in vec3 vAt,vLight,vAxis;
 flat in vec4 vSpan;
-flat in float downlight;
+flat in float downlight,carry;
 layout(location=0) out vec4 outColor;
 ` + camera + String.raw`
 vec4 upTo(float a){
@@ -265,6 +271,9 @@ void main(){
     vec2 lim=vec2(a-b,endPoint-b);
     lim*=inversesqrt(lim*lim+core*core);
     float ds=(lim.y-lim.x)*.25;
+    // Scatter from spray is strongest inside the cone but below
+    // the sealed lamp. It is still cut off at the first opaque face.
+    float awash=0.;
     float total=0.;
     for(int j=0;j<4;j++){
       float s=lim.x+(.5+float(j))*ds;
@@ -277,10 +286,15 @@ void main(){
       float mask=smoothstep(.46,.86,mu)*max(0.,mu);
       float endFade=max(0.,1.-d2/(vSpan.y*vSpan.y));
       float phase=.039+.102*pow(max(0.,-dot(beamDir,ray)),3.);
-      total+=mask*phase*endFade*endFade*inv;
+      float sampleLight=mask*phase*endFade*endFade*inv;
+      total+=sampleLight;
+      float height=dot(w,vAxis);
+      float mist=smoothstep(.38,3.2,height)*(1.-smoothstep(12.,21.,height));
+      awash+=sampleLight*mist;
     }
     float left=exp(-.58*beam.x*max(0.,b));
-    outColor=vec4(vLight*(left*(ds/core)*total*beam.x*downlight),1.);
+    float shaft=total+carry*(.56*total+3.48*awash);
+    outColor=vec4(vLight*(left*(ds/core)*shaft*beam.x*downlight),1.);
     return;
   }
   float D=max(off,vSpan.x*.5);
@@ -300,7 +314,12 @@ void main(){
   float edge=1.-off*off/(vSpan.y*vSpan.y);
   // Light scattered a little aside still arrives, so less than half of the
   // extinction is lost to a halo.
-  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open/D),1.);
+  // A coloured volume in the open air in front of a fascia. The
+  // diffuser itself and a lamp seen through a foreground wall must
+  // never turn into a solid disc of colour.
+  float exposed=smoothstep(.32,1.5,D/max(.13,vSpan.x));
+  float veil=1.+carry*exposed*(1.05+1.32*edge);
+  outColor=vec4(vLight*(lobe*s.x*exp(-.45*beam.x*(max(t,0.)+r))*beam.x*edge*edge*open*veil/D),1.);
 }`.replaceAll('COARSE', String(COARSE))
 
 /** Light that the lamps send to the ground, walls and snow around them, and where
@@ -514,7 +533,7 @@ export class Haze {
         engine,
       )
     const shared = ['lens', 'clip', 'observer', 'full', 'siteToWorld', 'beam', 'clock', 'chartCurve']
-    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir']), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
+    this.effects = { halo: make(haloVertex, haloFragment, [...shared, 'streetAir', 'streetDew']), core: make(coreVertex, coreFragment, [...shared, 'glare']), pool: make(poolVertex, poolFragment, shared) }
     this.vao = (engine._gl as WebGL2RenderingContext).createVertexArray()!
     this.sums = new RawTexture(sums(), 256, 1, Constants.TEXTUREFORMAT_RGBA, scene, false, false, 1, Constants.TEXTURETYPE_FLOAT)
     this.sums.name = 'Light • scattering'
@@ -728,7 +747,10 @@ export class Haze {
       const density=scatter?sigma+night*(.00072+.0007*wet):sigma
       const gain=scatter?1+night*(3.1+1.06*wet):kind==='pool'?ground*(1+.36*night):1
       effect.setMatrix('siteToWorld',this.world)
-      if(scatter)effect.setFloat('streetAir',night)
+      if(scatter){
+        effect.setFloat('streetAir',night)
+        effect.setFloat('streetDew',Math.min(1,wet*.84+now.cloud*.16))
+      }
       effect.setFloat4('beam',density,now.forward,share*lamp*gain,this.threshold)
       emit(this.streets)
     }
