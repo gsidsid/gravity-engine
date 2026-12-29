@@ -59,6 +59,7 @@ function capture({site,frames,size,film,cost}) {
     // orbit at very different speeds. Both return to the starting pose.
     const turn=arc(track)*(track<=32?.008:.15)
     window.__flightAnimation=22+(site.animate?i/30:0)
+    window.__canopyPhase=undefined
     window.__flightPhase=34+i
     if(!site.pilot){
       view.inertialAlphaOffset=view.inertialBetaOffset=0
@@ -96,7 +97,7 @@ function capture({site,frames,size,film,cost}) {
     const {position,eye,view:camera,projection,output,render,sun,radiance,weather,jitter,ship,whole,ground,air,sky,webReady}=f.describe()
     const region=[Math.floor(output[0]*site.x),Math.floor(output[1]*site.y),...size]
     if(region[0]+size[0]>output[0]||region[1]+size[1]>output[1])throw Error('Crop outside the image')
-    const control={i,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
+    const control={i,canopy:window.__canopyPhase,position,eye,camera,projection,output,sun,radiance,ship,region,fov:f.camera.fov,grain:f.detailGrain,
       seat:f.lens.seat,animated:f.animated,rain:weather.rain,snow:weather.snowDepth,air}
     info.frames.push({control,jitter,render,whole,coverage:ground?.covered,sky,webReady,ms:performance.now()})
     if(!cost&&film.includes(i)) shots.push(['full-'+i,f.canvas.toDataURL()])
@@ -118,6 +119,7 @@ function validate(run,ref,arm) {
   else assert.equal(new Set(run.frames.map(f=>f.jitter.join(','))).size,32)
   for(const [i,row] of run.frames.entries()){
     assert.equal(row.control.i,i)
+    if(row.control.canopy!=null)assert.equal(row.control.canopy,(34+i)%64,'vegetation phase at '+i)
     assert.deepEqual(row.render,frame0.render)
     if(ref){
       assert.deepEqual(row.control,ref.frames[i].control,arm+' pose or light at '+i)

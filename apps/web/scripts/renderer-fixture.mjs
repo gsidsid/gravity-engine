@@ -125,8 +125,11 @@ const fixture = {
         code=replace(code,'        lensReady,','        lensReady, shortage,')
         break
       case 'land/index.ts':
-        if(!code.includes('    get contactShare()'))return
-        code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
+        // Match the actual stochastic coverage pattern for paired vegetation
+        // tests. plantFrame and upload fences must keep their own real age.
+        if(paired)code=replace(code,".setFloat('tick', scene.getFrameId() % 64)",
+          ".setFloat('tick', globalThis.__canopyPhase = (globalThis.__flightPhase ?? scene.getFrameId()) % 64)")
+        if(code.includes('    get contactShare()'))code=replace(code,'    get contactShare()', '    get auditContact(){return fine?aperture.asArray():undefined},\n    get contactShare()')
         break
       case 'view/surface.ts':
         // Reproduce recorded asynchronous survey boundaries in a fixture.
@@ -201,6 +204,6 @@ const fixture = {
   }
 }
 await build({ root, logLevel:'error', plugins:[fixture], build:{outDir,emptyOutDir:false} })
-if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts'])assert(seen.has(name),name)
+if(values.cloudSamples||sampling)for(const name of ['view/planet.ts','sky/cloudscape.ts','land/index.ts'])assert(seen.has(name),name)
 if(sampling)for(const name of ['light/pathGrid.ts','light/passes.ts'])assert(seen.has(name),name)
 for(const name of ['view/surface.ts','view/scene.ts','light/pipeline.ts']) assert(seen.has(name),name)
