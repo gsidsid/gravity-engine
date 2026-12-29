@@ -67,6 +67,7 @@ if (process.argv.includes('--gpu'))
           for (let i = 0; i < bytes.length; i += 4) {
             if (!bytes[i]) changed++
             if (!values[i + 3] && values[i + 1] !== 0) missed++
+            if (!Number.isFinite(values[i + 2])) throw Error('Non-finite orbital cloud density')
             if (values[i + 2] > largest) {
               largest = values[i + 2]
               worst = { fill, spread, footprint, x: i / 4 % w, y: Math.floor(i / 4 / w),
@@ -81,6 +82,9 @@ if (process.argv.includes('--gpu'))
       fx.dispose()
       return { changed, missed, largest, worst, water, empty, edges }
     }, cloudsAloft)
-    assert.equal(measured.changed, 0, JSON.stringify(measured))
+    // An early exit must skip exactly zero water. On evaluated samples the
+    // compiler can fuse the two forms of the density calculation differently.
+    assert.equal(measured.missed, 0, JSON.stringify(measured))
+    assert.ok(measured.largest <= 16 * 2 ** -23, JSON.stringify(measured))
     assert.ok(measured.water > 10000 && measured.empty > 10000 && measured.edges > 100)
   })
