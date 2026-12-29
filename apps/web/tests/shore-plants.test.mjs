@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { company } from '../src/sandbox/land/company.ts'
+import { barren } from '../src/sandbox/land/field.ts'
 import { contacts, maskSize, nursery } from '../src/sandbox/land/groundcover.ts'
 import { inView } from '../src/sandbox/land/inview.ts'
 import { undergrowth } from '../src/sandbox/land/scatter.ts'
-import { plotBounds } from '../src/sandbox/land/shorePlants.ts'
+import { plantingRim, plotBounds } from '../src/sandbox/land/shorePlants.ts'
 import { floorContacts, thickets } from '../src/sandbox/land/understorey.ts'
 import { finish } from '../src/sandbox/view/slices.ts'
 
@@ -38,6 +39,28 @@ test('a single high vertex in the interior or jitter margin keeps a plot alive',
   assert.equal(plotBounds({ ...data, theme: 'marsh', globe: undefined }, -144, -80, 32).submerged, false)
   data.seat.heights[24 * 49 + 19] = NaN
   assert.equal(plotBounds(data, -80, -80, 64), undefined)
+})
+
+test('a slope bound may replace every scree lookup only on a gently graded patch', () => {
+  const data = coast(), { heights, step } = data.seat
+  function slope(amount) {
+    for (let j = 0; j < 49; j++) for (let i = 0; i < 49; i++) {
+      heights[j * 49 + i] = 32 + amount * step * (i + j - 48)
+    }
+    return plotBounds(data, 32, -48, 16, plantingRim)
+  }
+  assert.ok(slope(.229).gentle)
+  assert.equal(plotBounds(data, 32, -48, 16, 3).gentle, false)
+  for (let j = -3; j <= 19; j++) for (let i = -3; i <= 19; i++)
+    assert.equal(barren(data, 32 + i, -48 + j, 1), 0)
+  assert.equal(slope(.24).gentle, false)
+  assert.ok(barren(data, 32, -48, 1) > 0)
+  // The leftmost jittered root is still on the flat side of the lip.
+  // Its western slope sample is beyond it.
+  heights.fill(32)
+  heights[24 * 49 + 23] = 90
+  assert.equal(plotBounds(data, 36, -48, 16, plantingRim).gentle, false)
+  assert.ok(barren(data, 33, -48, 1) > 0)
 })
 
 test('turns across a small island and the main coast preserve all rendered beds and mask bytes', () => {

@@ -4,9 +4,9 @@ import { heightOf, rivals, seeded, settle } from '../genesis/settle.ts'
 import { plots, type Plot } from '../simulation/stations.ts'
 import type { Shading } from './company.ts'
 import { overtopping } from './crownLight.ts'
-import { frost, frostTest } from './frost.ts'
+import { frostTest } from './frost.ts'
 import { reading } from './reading.ts'
-import { plotBounds } from './shorePlants.ts'
+import { plantingRim, plotBounds } from './shorePlants.ts'
 import { retained, type Ranks, type Standing } from './standing.ts'
 import { drying } from './sere.ts'
 import {
@@ -590,16 +590,17 @@ export function undergrowth(data: LandData, dead = true, grassy = true) {
   const noise = lattice(seed + 539),
     read = reading(data),
     strawy = drying(data),
-    frosted = frost(data),
+    frosted = frostTest(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const floor = floored(data)
   const low = floor && grassy ? banks(data) : undefined
   return (i: number, j: number) => {
     const list: number[] = []
     // A bank drifts <1.48 m. The ellipses below reach at most 2.798 m.
-    const bounds = plotBounds(data, i * bedSide, j * bedSide, bedSide, 3)
+    const bounds = plotBounds(data, i * bedSide, j * bedSide, bedSide, plantingRim)
     if (bounds?.submerged) return list
-    low?.(i, j, list)
+    const gentle = !!bounds?.gentle
+    low?.(i, j, list, gentle)
     if (!read.go((i + 0.5) * bedSide, (j + 0.5) * bedSide) || read.pool() > 0.6) return list
     const rand = lot(seed + 11, i, j, 0)
     const life = sown(
@@ -644,7 +645,8 @@ export function undergrowth(data: LandData, dead = true, grassy = true) {
         if (clearance(data, a, b) <= 0 || !read.go(a, b)) continue
         const h = elevation(data, a, b)
         if (h > 1720 || h < sea - 0.4 || read.pool() > (kind === 7 ? 0.35 : -0.08)) continue
-        if (seeded(seed, a, b) < Math.max(barren(data, a, b, read.cover(7)), frosted(read, land, a, b))) continue
+        const roll = seeded(seed, a, b)
+        if ((!gentle && roll < barren(data, a, b, read.cover(7))) || frosted(read, land, a, b, roll)) continue
         if (seeded(seed ^ 0x3b1, a, b) < beach(data, h, read.cover(5))) continue
         const height = (0.124 + 0.562 * rand()) * (0.73 + 0.355 * belt)
         list.push(a, h, b, height, read.at.s, read.at.t, rand(), kind + 0.4 * straw)
@@ -764,13 +766,13 @@ export function* castingCrowns(
 function banks(data: LandData) {
   const read = reading(data)
   const strawy = drying(data)
-  const frosted = frost(data)
+  const frosted = frostTest(data)
   const land = (x: number, z: number) => elevation(data, x, z)
   const field = lattice(data.seed ^ 0xa381)
   const pitch = 1.48
   /** Cells that start in square `k`, along one axis. */
   const first = (k: number) => Math.ceil((k * bedSide) / pitch)
-  return (column: number, row: number, list: number[]) => {
+  return (column: number, row: number, list: number[], gentle: boolean) => {
     for (let j = first(row); j < first(row + 1); j++)
       for (let i = first(column); i < first(column + 1); i++) {
         const seed = random(data.seed ^ Math.imul(i, 0xc01adc71) ^ Math.imul(j, 0xa038b9ef))
@@ -790,7 +792,9 @@ function banks(data: LandData) {
         const vitality = smooth(green * 2.47) * (1 - smooth((h - 1430) / 341)) * (1 - clamp(rock))
         // Clumps crowd in patches with open ground between, large ones in the middle.
         if (seed() > 1.4 * vitality * density * density) continue
-        if (seeded(data.seed, east, south) < Math.max(barren(data, east, south, read.cover(7)), frosted(read, land, east, south))) continue
+        const roll = seeded(data.seed, east, south)
+        if ((!gentle && roll < barren(data, east, south, read.cover(7))) ||
+          frosted(read, land, east, south, roll)) continue
         const height = (0.184 + 0.386 * density) * (0.72 + 0.588 * seed())
         // The shader reads how dry it stands from the fraction of its kind.
         const straw = 0.4 * strawy(read)

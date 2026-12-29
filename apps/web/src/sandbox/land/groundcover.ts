@@ -16,9 +16,9 @@ import {
   type LandData,
 } from './field.ts'
 import { locate } from './detail.ts'
-import { frost } from './frost.ts'
+import { frostTest } from './frost.ts'
 import { reading } from './reading.ts'
-import { plotBounds } from './shorePlants.ts'
+import { plantingRim, plotBounds } from './shorePlants.ts'
 import type { HerbBeds } from './herbBeds.ts'
 import type { Ahead } from './seedAhead.ts'
 import type { Slices } from '../view/slices.ts'
@@ -33,7 +33,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
   const soil = lattice(seed + 11041),
     ground = reading(data),
     footing = reading(data),
-    frosted = frost(data),
+    frosted = frostTest(data),
     land = (x: number, z: number) => elevation(data, x, z)
   const sea = data.sea ?? -Infinity
   const ice = theme === 'ice' && !data.globe,
@@ -48,7 +48,7 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
       reeds: number[] = []
     // Grass roots shift by at most (0.91 + 2.42 + 1.12) / 2 m.
     const x0 = col * span, z0 = row * span
-    const bounds = plotBounds(data, x0, z0, span, 3)
+    const bounds = plotBounds(data, x0, z0, span, plantingRim)
     const skipGrass = (!withGrass || distant) && !data.town && !data.port &&
       x0 - 3 >= axis[0] && x0 + span + 3 < limit && z0 - 3 >= down[0] && z0 + span + 3 < end &&
       (sea === -Infinity || (bounds && bounds.low > sea - 0.5))
@@ -113,7 +113,9 @@ export function nursery(data: LandData, company?: Company, withGrass = true, rea
           if (y + height < sea - 0.52) return
           if (company && items !== grasses) {
             footing.go(east, south)
-            if (rand() < Math.max(barren(data, east, south), frosted(footing, land, east, south))) return
+            const roll = rand()
+            if ((!bounds?.gentle && roll < barren(data, east, south)) ||
+              frosted(footing, land, east, south, roll)) return
           }
           items.push(east, y, south, height, (col + s + 0.5) / n, (row + t + 0.5) / n, rand(), kind)
         }
