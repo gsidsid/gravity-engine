@@ -6,6 +6,8 @@ import { stand, type Stand } from '../../citykit/fitout/merchStand'
 import { pantry, nursery } from '../../citykit/fitout/merchPantry'
 import { textiles, folios, serviceDesk } from '../../citykit/fitout/merchSoft'
 import { workshop } from '../../citykit/fitout/merchTrade'
+import { openRoom } from '../../citykit/fitout/refectoryKit'
+import { counter } from '../../citykit/fitout/refectoryCounter'
 
 function wicket(b: Site, x: number, y: number, w: number, trade: Stall, q: Stand) {
   const { t, box } = b
@@ -48,14 +50,16 @@ function wicket(b: Site, x: number, y: number, w: number, trade: Stall, q: Stand
   }
 }
 
-export function display(b: Site, trade: Stall, x: number, w: number, y: number) {
+export function display(b: Site, trade: Stall, x: number, w: number, y: number, name?: string) {
   const width = Math.min(9.33, w - 0.704)
   const q = stand(b, x, y, width)
+  const tenant = name ?? (q.hall ? b.plan.hall : b.plan.street)[x > 0 ? 0 : 1][0]
+  if (trade === 'kitchen' || trade === 'cafe') return openRoom(b, trade, x, w, tenant, pantry)
+  if (trade === 'parts' || trade === 'repair') return openRoom(b, trade, x, w, tenant, workshop)
+  if (trade === 'counter') return openRoom(b, trade, x, w, tenant, counter)
   if (trade === 'garden') nursery(q)
   else if (trade === 'tailor') textiles(q)
   else if (trade === 'reader') folios(q)
-  else if (trade === 'kitchen' || trade === 'cafe') pantry(q, trade === 'cafe')
-  else if (trade === 'repair' || trade === 'parts') workshop(q, trade === 'parts')
   else wicket(b, x, y, width, trade, q)
   b.box(rubber, x, y - 0.09, -0.556, w - 0.213, 0.168, 1.267)
 }

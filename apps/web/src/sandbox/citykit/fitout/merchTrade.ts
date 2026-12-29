@@ -1,10 +1,13 @@
-import { type Stand, card, charcoal, cord, edge, honey, ink, iron, ivory, leather,
-  ochre, rack, rubber, sizes, teal, tin, wine, worktop } from './merchStand'
-import { pantry } from './merchPantry'
+import { type Stand, stand, charcoal, cord, edge, honey, ink, iron, ivory, leather,
+  rubber, sizes, teal, tin, wine } from './merchStand'
+import { type Room, gun, stool, taskbar, trestle } from './refectoryKit'
+import { pottery } from './refectoryKiln'
+import { backshop } from './refectoryTrades'
+import { darkroom, binding } from './refectoryPrint'
+import { pipeBench } from './refectoryWorkshop'
 
-// A low copy press with two separate steel rollers, a screw, and the
-// transverse hand bar. The bindery stocks signatures below its platen.
-function press(q:Stand,x:number,h:number,binding:boolean){
+// A low copy press with two separate steel rollers and a transverse bar.
+function press(q:Stand,x:number,h:number){
   const {pipe,box,round,paint}=q
   box(iron,x,h+.068,-.982,2.237,.163,.843)
   for(const s of sizes){
@@ -16,41 +19,26 @@ function press(q:Stand,x:number,h:number,binding:boolean){
   round(tin,x,h,-1.045,[[.779,.091],[1.51,.091],[1.531,.115],[1.632,.115],[1.664,0]],12)
   pipe(honey,[x-.533,h+1.575,-1.045],[x+.343,h+1.575,-1.045],.037,12)
   box(iron,x,h+.834,-.987,1.674,.137,.669)
-  if(binding){
-    for(let i=0;i<3;i++){
-      const a=x+.031*i,y=h+.243+i*.18
-      box(ivory,a,y,-.992+.013*i,1.251,.193,.517)
-      box(i===2?wine:leather,a,y+.064,-.98+.013*i,1.305,.036,.561)
-    }
-  }else{
-    for(let i=0;i<2;i++){
-      const k=h+.309+i*.312
-      pipe(i?rubber:tin,[x-.939,k,-.929],[x+.939,k,-.929],.153,16)
-    }
-    box(edge,x,h+.231,-.652,1.542,.061,.338)
-    box(ivory,x,h+.262,-.656,1.259,.013,.281)
+  for(let i=0;i<2;i++){
+    const k=h+.309+i*.312
+    pipe(i?rubber:tin,[x-.939,k,-.929],[x+.939,k,-.929],.153,16)
   }
+  box(edge,x,h+.231,-.652,1.542,.061,.338)
+  box(ivory,x,h+.262,-.656,1.259,.013,.281)
 }
 
-// A group of dye vats, a warm kiln, or a flanged supply valve. The two
-// gauge apertures use a deep rolled lip around a recessed dial.
+// A dye pot or a flanged supply valve. The gauge aperture has a rolled
+// lip around a recessed dial.
 function vessel(q:Stand,x:number,h:number,n:number){
   const {box,face,id,round,pipe,paint}=q
-  const kiln=id===9,liquid=id===3,m=liquid?[wine,ink,teal][n]:kiln?ochre:paint
-  const r=kiln?.498:liquid?.261:.364,k=kiln?1.274:liquid?.571+.122*n:.856
+  const liquid=id===3,m=liquid?[wine,ink,teal][n]:paint
+  const r=liquid?.261:.364,k=liquid?.571+.122*n:.856
   box(charcoal,x,h+.077,-.948,2*r+.181,.188,2*r+.091)
   round(m,x,h,-.961,[[.111,r*.89],[.209,r],[k,r],[k+.096,.81*r],[k+.124,0]],16)
   round(tin,x,h+k,-.961,[[-.114,.984*r],[-.087,r+.024],[-.041,r+.024],[-.021,.99*r]],16)
   if(liquid){
     round(charcoal,x,h+k,-.961,[[.084,.107],[.157,.091],[.159,0]])
     box(ivory,x,h+.308,-.709,.27,.112,.061)
-    return
-  }
-  if(kiln){
-    const front=-.544
-    face(iron,x,h+.678,front,[[0,.293],[.131,.319],[.142,.246],[.077,.248]],20)
-    face(rubber,x,h+.678,front,[[.086,.27],[.083,0]],16)
-    box(honey,x+.34,h+.678,-.479,.053,.292,.101)
     return
   }
   round(honey,x,h+k,-.961,[[.092,.084],[.443,.078],[.443,0]])
@@ -85,59 +73,30 @@ function transport(q:Stand,x:number,h:number,film:boolean){
   for(let j=-2;j<=2;j++)box(j===-2?wine:ivory,x+j*.108,h+.227,-.549,.08,.091,.056)
 }
 
-// Four distinct stock profiles per trade. A product can stand on the
-// first tier or hook onto the spine behind the bench.
-function samples(q:Stand,x:number,h:number,n:number){
-  const {id,round,box,face,paint}=q,z=-.982
-  if(id===6||id===3){
-    const c=[wine,ink,teal,ochre][n%4]
-    if(id===3){
-      round(c,x,h,z,[[-.008,.141],[.259,.145],[.301,.083],[.363,.081]],12)
-      round(tin,x,h+.352,z,[[0,.064],[0,.104],[.058,.104],[.058,0]],12)
-      box(ivory,x,h+.129,z+.129,.097,.148,.051)
-    }else for(let i=0;i<3;i++) {
-      const a=x+i*.025,y=h+.052+i*.104
-      box(i%2?c:leather,a,y,z+.014*i,.486,.113,.469)
-      box(ivory,a,y,z+.233+.014*i,.412,.064,.021)
-    }
+export function workshop(r:Room){
+  const {name,w,d,b}=r
+  if(b.id===9)return pottery(r)
+  if(name==='STILL LAB')return darkroom(r)
+  if(name==='BINDING')return binding(r)
+  const q=stand(b,r.x,0,w)
+  const hand=name==='CHAIN FERRY'||name==='DYES'||name==='EDIT'||name==='BLUE RUN'?-1:1
+  const x=hand*(w*.5-2.094),h=name==='CHAIN FERRY'?.626:.815
+  if(name==='FITTING'){
+    pipeBench(r,x,d-1.124)
+    backshop(r,hand,x)
     return
   }
-  if(id===8){
-    const y=h+.206
-    box(iron,x,h+.079,z,.332,.173,.482)
-    face(rubber,x,y,z-.212,[[0,.161],[.406,.183],[.431,.154],[.359,.137]],16)
-    face(q.b.p.glass,x,y,z-.212,[[.384,.168],[.391,0]],16)
-    face(honey,x,y,z-.212,[[.262,.17],[.268,.191],[.296,.191],[.306,.171]],16)
-    return
+  const vesselBay=b.id===10,edit=name==='EDIT'
+  trestle(r,x,d-.967,2.988,h,b.id===6?leather:tin,1.164,true)
+  if(b.id===6)press(q,x,h)
+  else if(edit||name==='CHAIN FERRY')transport(q,x,h,edit)
+  else if(vesselBay||b.id===3){
+    vessel(q,x-.389,h,1)
+    stool(r,x+.68,d-1.848)
+    r.box(gun,x+.71,h+.074,d-.972,.636,.157,.491)
+    r.box(leather,x+.701,h+.173,d-.953,.561,.057,.418)
+    if(b.id===3)vessel(q,x+.71,h+.198,2)
   }
-  const r=.171+.031*(n%2)
-  round(id===9?leather:paint,x,h,z,[[-.004,.823*r],[.053,r],[.321,r],[.342,.84*r],[.342,0]],12)
-  if(id===11){
-    round(tin,x,h,z,[[.32,.079],[.483,.069],[.497,.0]])
-    box(charcoal,x,h+.426,z,.355,.063,.082)
-  }else{
-    round(iron,x,h,z,[[.333,.116],[.333,.161],[.421,.147],[.421,.08],[.364,.072],[.364,0]])
-  }
-}
-
-export function workshop(q:Stand,parts:boolean) {
-  const {w,id,seed,box,frame}=q
-  if(id===9&&parts){pantry(q,false);return}
-  const h=parts?.527:.461,turn=parts?1:-1
-  worktop(q,h,parts?6:4,q.dry?leather:tin)
-  const machine=turn*w*.207
-  if(id===6)press(q,machine,h,parts)
-  else if(id===8||id===11)transport(q,machine,h,id===8)
-  else if(id===3)for(let i=0;i<3;i++)vessel(q,machine+(i-1)*.839,h,i)
-  else vessel(q,machine,h,0)
-  const shelf=-turn*w*.242,span=w*.403
-  rack(q,h,h+(parts?1.565:1.361),w*.937,-1.427)
-  for(const side of sizes)
-    box(frame,shelf+side*.483*span,h+.658,-1.292,.071,1.356,.089)
-  for(let row=0;row<2;row++){
-    const k=h+.052+.625*row
-    box(frame,shelf,k-.044,-1.039,span,.098,.777)
-    for(let j=-1;j<=1;j++)samples(q,shelf+span*.283*j,k,j+row*4+seed+3)
-  }
-  card(q,shelf,h-.064,-.338,ivory)
+  taskbar(r,x,d-1.053,2.327,b.id===6?2.823:2.499,!edit&&b.id!==6)
+  backshop(r,hand,x)
 }

@@ -4,6 +4,7 @@ import { X, Y, Z } from '../../vessel/geometry'
 import { type Site, face, wall, deck, sides, down, left, nickel, rubber, warm } from './site'
 import type { Unit } from './plans'
 import { display } from './fittings'
+import { shopDepth, upstand } from '../../citykit/fitout/refectoryKit'
 import { shopJamb, threshold } from '../../citykit/fitout/supportsStore.ts'
 import { nameCase } from '../../citykit/fitout/supportsCase.ts'
 import { entryReader, kickPlate } from '../../citykit/fitout/supportsWear.ts'
@@ -50,7 +51,8 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
   const wide = Math.min(11.81, w * 0.396)
   const a = store - wide * 0.5,
     c = store + wide * 0.5
-  const low = trade === 'ticket' ? 0.973 : trade === 'cafe' ? 0.769 : 0.573
+  const deep = shopDepth(name, trade) > 0
+  const low = deep ? upstand(name, trade) : trade === 'ticket' ? 0.973 : 0.573
   const high = 3.384
   const door = 1.781,
     doorHead = 3.212
@@ -94,18 +96,22 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
     pocket(b, u, v, 0, doorHead, -0.941)
     t.face(face(u, v, 0, doorHead, -0.941), p.dark, Z)
     doors(b, entrance, hot)
-    pocket(b, a, c, low, high, -1.672)
+    if (!deep) {
+      pocket(b, a, c, low, high, -1.672)
+      g.sheet(hot ? tile.rib : tile.offices, 0xc0b6a8, face(a, c, low, high, -1.672), Z)
+    }
     t.face(face(a, c, 0, low, 0), trim, Z)
-    g.sheet(hot ? tile.rib : tile.offices, 0xc0b6a8, face(a, c, low, high, -1.672), Z)
     box(nickel, store, low - 0.052, 0.071, wide + 0.34, 0.117, 0.239)
     for (const j of [a, c]) {
       box(p.frame, j, high * 0.5, 0.026, 0.181, high, 0.314)
       box(nickel, j, 1.987, 0.176, 0.081, 2.461, 0.079)
     }
-    display(b, trade, store, wide, low)
-    box(p.frame, store, high - 0.093, -0.389, wide - 0.108, 0.219, 0.556)
-    box(sign, store, high - 0.213, -0.379, wide - 0.327, 0.062, 0.167)
-    g.lamp([store, 3.064, -0.487], sign[0], 1.87, -1)
+    display(b, trade, store, wide, low, name)
+    if (!deep) {
+      box(p.frame, store, high - 0.093, -0.389, wide - 0.108, 0.219, 0.556)
+      box(sign, store, high - 0.213, -0.379, wide - 0.327, 0.062, 0.167)
+      g.lamp([store, 3.064, -0.487], sign[0], 1.87, -1)
+    }
     for (const s of sides) {
       const q = s * (x - shoe * 0.5)
       shopJamb(b, q, shoe, s, trim, inside)
