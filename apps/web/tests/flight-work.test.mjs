@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import ts from 'typescript'
+import { installWork, workSummary } from '../scripts/flight-work.mjs'
+import { operations, workScopes } from '../scripts/work-scopes.mjs'
+
+test('direct spans separate frame work, incoming work, nested calls and worker time', async () => {
+  let now = 0, complete
+  const trace = {}, host = {}
+  const timer = installWork(() => now, host)({
+    onEndFrameObservable: { addOnce(done) { complete = done } },
+  }, trace)
+  const scope = host.__flightWork
+  const a = { at: 0 }, b = { at: 4 }
+  scope.run('startup', () => { now += 500 })
+  timer.begin()
+  const marker = new Error('stop')
+  const value = scope.run('scene', () => {
+    now++
+    assert.throws(() => scope.run('nested', () => { now += 4; throw marker }), e => e === marker)
+    now++
+    return scope.run('nested', () => { now += 2; return 42 })
+  })
+  assert.equal(value, 42)
+  timer.end(a)
+  now += 100
+  scope.run('survey.reply', () => { now += 3 })
+  scope.lawn(19)
+  timer.begin()
+  scope.stand({ above: 20 })
+  scope.run('scene', () => { now += 4 })
+  timer.end(b)
+  const end = timer.close()
+  scope.run('submit', () => { now++ })
+  complete()
+  await end
+  assert.equal(a.work.elapsedMs, 8)
+  assert.equal(trace.startup.spans.startup.self, 500)
+  assert.equal(a.work.incoming, undefined)
+  assert.deepEqual(b.work.incoming.lawn, { replies: 1, workerMs: 19 })
+  assert.deepEqual(b.work.draw.stands, [{ above: 20 }])
+  assert.equal(trace.tail.spans.submit.self, 1)
+  const summary = workSummary([{ at: -1 }, a, b])
+  assert.equal(summary.frames, 2)
+  assert.equal(summary.meanFrameMs, 6)
+  assert.deepEqual(summary.draw.find(r => r.name === 'scene'),
+    { name: 'scene', frames: 2, calls: 2, meanMs: 6, meanSelfMs: 3, p95SelfMs: 4 })
+  assert.deepEqual(summary.draw.find(r => r.name === 'nested'),
+    { name: 'nested', frames: 1, calls: 2, meanMs: 3, meanSelfMs: 3, p95SelfMs: 6 })
+  assert.equal(summary.incoming[0].meanMs, 1.5)
+  assert.ok(workSummary([a, { at: 1 }]).unavailable)
+  assert.ok(workSummary([{ at: 0, work: { draw: { spans: {} } } }]).unavailable)
+})
+
+test('only measured operations are wrapped and missing, duplicate or async scopes fail loudly', () => {
+  const scopes = workScopes()
+  const transform = source => scopes.transform(source, '/src/sandbox/land/morph.ts')
+  assert.equal(scopes.transform('', '/other/land/morph.ts'), undefined)
+  const valid = 'function advance(){return 9} function choose(){return 6}'
+  assert.throws(() => transform('function advance(){return 9}'), /Missing CPU scope/)
+  assert.throws(() => transform(valid + ' function choose(){return 1}'), /Ambiguous CPU scope/)
+  assert.throws(() => transform('async ' + valid), /must be synchronous/)
+  const called = []
+  const host = { __flightWork: { enter() { return 1 }, leave(name) { called.push(name) } } }
+  const answer = new Function('globalThis', transform(valid) + ';return advance()+choose()')
+  assert.equal(answer(host), 15)
+  assert.deepEqual(called, ['morph', 'morph.choose'])
+})
+
+test('the flight fixture can mark the selected engine and game sources', () => {
+  const scopes = workScopes(), require = createRequire(import.meta.url)
+  for (const key in operations) {
+    const file = key.endsWith('.js') ? require.resolve('@babylonjs/core/' + key)
+      : require.resolve('../src/sandbox/' + key + '.ts')
+    const marked = scopes.transform(readFileSync(file, 'utf8'), file)
+    assert.match(marked, /__flightWork\.leave/)
+    const ast = ts.createSourceFile(file, marked, ts.ScriptTarget.Latest)
+    assert.deepEqual(ast.parseDiagnostics.map(e => e.messageText), [], key)
+  }
+  let manifest
+  scopes.generateBundle.call({ emitFile(asset) { manifest = asset } })
+  assert.equal(manifest.fileName, 'frame-work.json')
+  assert.equal(JSON.parse(manifest.source)['scene.pure.js'].render, 'scene')
+})

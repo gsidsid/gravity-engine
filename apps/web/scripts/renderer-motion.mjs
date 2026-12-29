@@ -1,16 +1,18 @@
 // Trace consecutive rendered frames, including the incomplete ones. Run
 // against renderer-fixture.mjs output, never a build shipped to players.
 // Re-run a timing route with --profile-frame cpu (fixture --sourcemap)
-// or --profile-frame gpu. Both are diagnostics with instrumentation costs.
+// or --profile-frame gpu. For direct main-thread spans build a separate
+// fixture with --work and run --profile-frame work. All incur overhead.
 // Add --tile-counts to gpu to snapshot indirect arguments and tile coverage.
 import { cpuTimer, startCpuProfile } from './flight-profile.mjs'
+import { installWork, workSummary } from './flight-work.mjs'
 import { installGpuProfile, gpuSummary } from './flight-gpu-profile.mjs'
 import { webGPUArgs } from './gpu-observer.mjs'
 import { cloudSample } from './flight-cloud.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve,join } from 'node:path'
-import { mkdirSync,writeFileSync } from 'node:fs'
+import { existsSync,mkdirSync,writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -39,8 +41,8 @@ const frameProfile=o['profile-frame']
 const tileCounts=!!o['tile-counts']
 assert(!o.geometry||(o.telemetry&&!o.strict&&!timeGPU&&!frameProfile),'Run --geometry separately with --telemetry')
 assert(!tileCounts||frameProfile==='gpu','Use --tile-counts with --profile-frame gpu')
-assert(frameProfile===undefined||(['cpu','gpu'].includes(frameProfile)&&!timeGPU&&!o.strict),
-  'Run --profile-frame cpu or gpu separately from --gpu, --passes and --strict')
+assert(frameProfile===undefined||(['cpu','gpu','work'].includes(frameProfile)&&!timeGPU&&!o.strict),
+  'Run --profile-frame cpu, gpu or work separately from --gpu, --passes and --strict')
 assert(!o.passes||!o.strict,'Use a separate full-frame flight for the strict check')
 assert(dpr>=.5&&dpr<=4,'Use --dpr between 0.5 and 4')
 const root=resolve(o.out||'artifacts/motion')
@@ -97,6 +99,8 @@ assert(!(profile==='return'&&steps%2),'Use an even step count for the mirrored p
 assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
 assert(['sweep','contour','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
+assert.equal(frameProfile==='work',existsSync(join(o.dist,'frame-work.json')),
+  'Use --profile-frame work only with a dedicated renderer-fixture.mjs --work build and vice versa')
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
 const browser=await chromium.launch({headless:!process.env.GRAVITY_HEADED,channel:process.env.GRAVITY_BROWSER,args:webGPUArgs()})
 const W=256,H=144
@@ -558,6 +562,7 @@ async function flight(site,n){
       (plates.length||handoffs?',portrait:'+readCanvas.toString():'')+
       (pixels?',capture:'+flightCapture.toString()+',exposure:'+exposure.toString():'')+(timeGPU?',timer:'+flightTimer.toString():'')+
       (frameProfile==='cpu'?',profileTimer:'+cpuTimer.toString():frameProfile==='gpu'?',profileTimer:('+installGpuProfile.toString()+')(false,'+tileCounts+')':'')+
+      (frameProfile==='work'?',profileTimer:('+installWork.toString()+')()':'')+
       (o.passes?',passTimer:'+passTimer.toString()+',sections:'+JSON.stringify(sections):'')
     await page.addInitScript({content:'('+record.toString()+')({...'+args+',measureGrid:'+lensGrid.toString()+',contactGap:'+surfaceClearance.toString()+',advance:'+onCourse.toString()+',score:'+analyse.toString()+',fit:'+followSurvey.toString()+',forecast:'+routeObstacles.toString()+',dropped:'+droppedPixels.toString()+hooks+'})'+(cpu?'\n//# sourceURL=flight-recorder.js\n':'')})
     if(!pixels){
@@ -584,8 +589,10 @@ async function flight(site,n){
       info.mode=frameProfile
       info.instrumented=true
       if(cpu)info.cpu=await cpu().catch(e=>({unavailable:String(e)}))
+      else if(frameProfile==='work')info.work=workSummary(report.frames)
       else info.gpu=gpuSummary(report.frames)
       if(info.cpu?.unavailable)errors.push(info.cpu.unavailable)
+      if(info.work?.unavailable)errors.push(info.work.unavailable)
       if(info.gpu&&!info.gpu.counts.submits)errors.push('No GPU submissions in the selected route')
     }
     if(pixels&&!report.frames.every((r,i)=>i===r.frame && r.fenceByMs>=r.ms))

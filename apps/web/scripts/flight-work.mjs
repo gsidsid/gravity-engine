@@ -1,0 +1,92 @@
+// Diagnostic replay only. The clock measures synchronous time on the main
+// thread, including browser stalls. Keep work between draws separate from
+// work in the update that produced the next picture.
+export function installWork(now = () => performance.now(), host = globalThis) {
+  let incoming, start, depth = 0
+  const children = []
+  const empty = () => ({ spans: {}, stands: [], lawn: { replies: 0, workerMs: 0 } })
+  const startup = empty()
+  let bucket = startup
+  host.__flightWork = {
+    enter() {
+      children[depth++] = 0
+      return now()
+    },
+    leave(name, then) {
+      const ms = now() - then
+      const self = ms - children[--depth]
+      if (depth) children[depth - 1] += ms
+      if (!bucket) return
+      const row = bucket.spans[name] ??= { calls: 0, ms: 0, self: 0 }
+      row.calls++
+      row.ms += ms
+      row.self += self
+    },
+    run(name, fn) {
+      const time = this.enter()
+      try { return fn() } finally { this.leave(name, time) }
+    },
+    stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
+    lawn(ms) {
+      if (!bucket || !Number.isFinite(ms)) return
+      bucket.lawn.replies++
+      bucket.lawn.workerMs += ms
+    },
+  }
+  return (engine, trace) => ({
+    begin() {
+      if (depth || start !== undefined) throw Error('Unbalanced work at frame start')
+      if (bucket === startup) trace.startup = startup
+      else incoming = bucket
+      bucket = empty()
+      start = now()
+      trace.beginMs ??= start
+    },
+    end(frame) {
+      if (start === undefined) return
+      if (depth) throw Error('Unbalanced work at frame end')
+      const elapsedMs = now() - start
+      if (frame) frame.work = { elapsedMs, draw: bucket, incoming }
+      start = undefined
+      bucket = empty()
+    },
+    close() {
+      return new Promise(resolve => engine.onEndFrameObservable.addOnce(() => {
+        trace.endMs = now()
+        trace.tail = bucket
+        bucket = undefined
+        resolve()
+      }))
+    },
+  })
+}
+
+export function workSummary(frames) {
+  const run = frames.filter(r => r.at >= 0)
+  if (!run.length || run.some(r => !r.work)) return { unavailable: 'Missing main-thread intervals' }
+  const mean = values => values.reduce((a, b) => a + b, 0) / values.length
+  const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+  const work = run.map(r => r.work)
+  const rows = kind => {
+    const all = work.map(r => r[kind]?.spans ?? {})
+    const labels = new Set(all.flatMap(Object.keys))
+    return [...labels].map(name => {
+      const hits = all.map(row => row[name])
+      const own = hits.map(s => s?.self ?? 0)
+      return {
+        name, frames: hits.filter(Boolean).length,
+        calls: hits.reduce((n, s) => n + (s?.calls ?? 0), 0),
+        meanMs: mean(hits.map(s => s?.ms ?? 0)), meanSelfMs: mean(own), p95SelfMs: p95(own),
+      }
+    }).sort((a, b) => b.meanSelfMs - a.meanSelfMs)
+  }
+  const draw = rows('draw')
+  if (!draw.some(r => r.name === 'scene' && r.frames === run.length))
+    return { unavailable: 'Renderer fixture is missing measured scene draws' }
+  return {
+    unit: 'Main-thread elapsed ms, including stalls. Self excludes nested scopes. Means and p95 include frames with no calls. Incoming contains callbacks and submission work since the previous draw. Worker-reported lawn times in raw frames may overlap.',
+    frames: run.length, meanFrameMs: mean(work.map(r => r.elapsedMs)),
+    p95FrameMs: p95(work.map(r => r.elapsedMs)),
+    draw, incoming: rows('incoming'),
+  }
+}

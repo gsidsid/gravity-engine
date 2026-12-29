@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import ts from 'typescript'
+
+// Scope whole synchronous operations, never individual objects, triangles
+// or GPU calls. Only the diagnostic build pays for these hooks.
+export const operations = {
+  'view/surface': { update: 'surface', receive: 'survey.receive' },
+  'view/crew': { hand: 'survey.queue', 'worker.onmessage': 'survey.reply' },
+  'land/index': { update: 'land', follow: 'land.follow', setDetail: 'land.accept' },
+  'land/tiles': { update: 'tiles', flush: 'tiles.flush', install: 'tiles.install', dispatch: 'tiles.dispatch' },
+  'land/morph': { advance: 'morph', choose: 'morph.choose' },
+  'land/footings': { finishHeights: 'tiles.heights' },
+  'land/detail': { refine: 'contact.refine' },
+  'land/contactGPU': { upload: 'contact.upload' },
+  'land/boulders': { update: 'boulders' },
+  'land/deadwood': { update: 'deadwood', 'lane.onmessage': 'deadwood.reply' },
+  'land/stands': { update: 'stands', settle: 'stands.settle',
+    ground: 'stands.ground', gather: 'stands.gather', groves: 'stands.groves' },
+  'land/sowing': { 'worker.onmessage': 'stands.reply' },
+  'land/crownField': { gather: 'crowns.gather' },
+  'genesis/lawn': { update: 'lawn', complete: 'lawn.reply', pump: 'lawn.pump' },
+  'avionics/terrain': { renderSurvey: 'radar' },
+  'urban/capital': { update: 'city', populate: 'city.populate' },
+  'urban/batches': { end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
+  'settlementLight/raster': { bake: 'settlement.bake' },
+  'light/pipeline': { prepare: 'lighting.prepare', light: 'lighting', finish: 'lighting.finish',
+    rain: 'lighting.rain', charts: 'lighting.charts' },
+  'scene.pure.js': { render: 'scene', _evaluateActiveMeshes: 'scene.active', _renderForCamera: 'scene.camera' },
+  'Rendering/renderingManager.js': { render: 'scene.draw' },
+  'Engines/webgpuEngine.pure.js': { flushFramebuffer: 'submit' },
+}
+
+const key = file => file.endsWith('.js') ? '/@babylonjs/core/' + file : '/src/sandbox/' + file + '.ts'
+const targets = new Map(Object.keys(operations).map(file => [key(file), file]))
+
+function mark(code, text, replacement) {
+  assert.equal(code.split(text).length, 2, 'Missing or ambiguous CPU hook ' + text)
+  return code.replace(text, () => replacement)
+}
+
+function instrument(code, file) {
+  if (file === 'land/stands') {
+    const height = 'const above = Math.abs(y - h)'
+    code = mark(code, height, height + '\n    globalThis.__flightWork.stand({x,y,z,above,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
+    for (const [name, call] of [
+      ['stands.plant', 'advance(planting, Math.min(8, 1.5 + behind / 6))'],
+      ['stands.clumps', 'clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60))'],
+      ['stands.outer', 'advance(outer, 0.55)'],
+    ]) code = mark(code, call, "globalThis.__flightWork.run('" + name + "', () => " + call + ')')
+  }
+  if (file === 'genesis/lawn') code = mark(code, 'stats.sown++', 'globalThis.__flightWork.lawn(data.ms)\n    stats.sown++')
+  // Work on script boundaries so comments, nested objects and shader
+  // literals cannot terminate a scope. Always close on early return/throw.
+  const source = ts.createSourceFile(key(file), code, ts.ScriptTarget.Latest, true)
+  const wanted = operations[file], found = new Set(), insertions = []
+  function visit(node) {
+    if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) ||
+        (ts.isArrowFunction(node) && ts.isBinaryExpression(node.parent))) {
+      const name = ts.isArrowFunction(node) ? node.parent.left.getText(source) : node.name?.getText(source)
+      if (Object.hasOwn(wanted, name) && node.body?.statements?.length) {
+        assert(!found.has(name), 'Ambiguous CPU scope ' + file + '/' + name)
+        assert(!node.asteriskToken && !node.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword),
+          'CPU scopes must be synchronous ' + file + '/' + name)
+        found.add(name)
+        insertions.push([node.body.getStart(source) + 1, 'const __startWork=globalThis.__flightWork.enter();try{\n'])
+        insertions.push([node.body.end - 1, "\n}finally{globalThis.__flightWork.leave('" + wanted[name] + "',__startWork)}"])
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  for (const name in wanted) assert(found.has(name), 'Missing CPU scope ' + file + '/' + name)
+  for (const [at, text] of insertions.sort((a, b) => b[0] - a[0])) code = code.slice(0, at) + text + code.slice(at)
+  return code
+}
+
+export function workScopes() {
+  const seen = new Set()
+  return {
+    name: 'flight-work', enforce: 'pre',
+    transform(code, id) {
+      const path = id.replaceAll('\\', '/')
+      for (const [suffix, file] of targets) if (path.endsWith(suffix)) {
+        seen.add(file)
+        return instrument(code, file)
+      }
+    },
+    generateBundle() {
+      for (const file of targets.values()) assert(seen.has(file), 'Missing CPU source ' + file)
+      this.emitFile({ type: 'asset', fileName: 'frame-work.json', source: JSON.stringify(operations) })
+    },
+  }
+}

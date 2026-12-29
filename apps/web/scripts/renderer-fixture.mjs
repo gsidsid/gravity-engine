@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 
 const string = { type: 'string' }, flag = { type: 'boolean' }
 const { values } = parseArgs({ options: {
-  'ice-control': flag,
+  'ice-control': flag, work: flag,
   'probe-control': string,
   'path-control': string, 'path-light': flag,
   root: string, out: string, sharpness: string, native: flag, sample: string, cover: flag, cloudSamples: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag, sourcemap: flag,
@@ -267,7 +267,8 @@ const paths = values['path-control']
 const probe = values['probe-control']
 if(probe)console.warn('Diagnostic observation variant',probe)
 if(paths)console.warn('Diagnostic light path variant',paths)
-const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), probe && probeControls(probe), fixture],
+const work = values.work && (await import('./work-scopes.mjs')).workScopes()
+const built = await build({ root, logLevel:'error', plugins:[paths && pathControls(paths), probe && probeControls(probe), fixture, work],
   build:{outDir,emptyOutDir:false,sourcemap:values.sourcemap?'hidden':false} })
 if(ice){
   for(const name of ['ocean/surface.ts','ocean/index.ts'])assert(seen.has(name),name)
