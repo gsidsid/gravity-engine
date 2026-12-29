@@ -10,7 +10,7 @@
 // ground (land) or the ship, always level. With `above`, heights are metres over the
 // drawn ground. Needs apps/web/src/pkg in the tree. The times are only useful on a
 // quiet machine. Versions older than the camera hook get it while they are served.
-import { observeGPU } from './gpu-observer.mjs'
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { loadavg } from 'node:os'
 import { resolve } from 'node:path'
@@ -59,7 +59,7 @@ const server = await createServer({
   server: { port: Number(o.port), strictPort: true, hmr: false, watch: null, fs: { strict: false } },
 })
 await server.listen()
-const launch = () => chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio'] })
+const launch = () => chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio', ...webGPUArgs()] })
 
 /** Lets old versions take a fixed camera and rain, and every version another sun. */
 async function hooks(route) {

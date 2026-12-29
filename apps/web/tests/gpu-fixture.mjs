@@ -1,3 +1,4 @@
+import { webGPUArgs } from '../scripts/gpu-observer.mjs'
 import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -45,9 +46,7 @@ export async function withGPUPage(run, {
     await server.listen()
     browser = await chromium.launch({
       headless: !env.GRAVITY_HEADED, channel: executablePath ? undefined : env.GRAVITY_BROWSER, executablePath,
-      args: env.GRAVITY_SOFTWARE
-        ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-        : ['--enable-gpu'],
+      args: webGPUArgs(),
     })
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
     const error = message => { if (errors.length < 8) errors.push(String(message).slice(0, 3000)) }

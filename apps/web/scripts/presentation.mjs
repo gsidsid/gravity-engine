@@ -27,11 +27,12 @@ const sources = () =>
         'scripts/presentation.mjs',
         'scripts/assets.mjs',
         'scripts/browser.mjs',
+        'scripts/gpu-observer.mjs',
         'public/relay.glb',
         '../../examples/surface/landing-terrain-v1.json',
         '../../examples/assets/relay.json',
         '../../examples/workshop/shipyard.json',
-        ...['scripts/content', 'src/presentation', 'tests/presentation'].flatMap((dir) =>
+        ...['scripts/content', 'src/gpu', 'src/presentation', 'tests/presentation'].flatMap((dir) =>
           readdirSync(dir)
             .sort()
             .filter((n) => /\.(mjs|ts)$/.test(n))

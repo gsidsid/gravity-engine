@@ -1,6 +1,7 @@
 // Pictures of a recorded fight between ships, drawn from what one pilot was told.
 //   cargo run --release -p gravity-universe --features physical --example skirmish -- DIRECTORY
 //   node apps/web/scripts/fleet.mjs DIRECTORY
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,9 +27,7 @@ try {
   server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER || 'chrome',
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--enable-gpu'],
+    args: webGPUArgs(),
   })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(120_000)

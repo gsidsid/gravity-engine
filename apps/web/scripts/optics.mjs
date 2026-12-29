@@ -1,6 +1,7 @@
 // From apps/web, run node scripts/optics.mjs [--compare /path/to/old/dist]
 // [--gallery] [--check] [--rounds 3] [--floor 40] [spaceport 'snowport&stand=F1'].
 // Build in scratch space. Reuse the installed worker, never repack it here.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -338,11 +339,8 @@ async function run(build,flight,round,mode='flight'){
 try {
   const current=await serve('current',dist)
   const builds=baseline?[await serve('before',baseline),current]:[current]
-  const args=process.env.GRAVITY_SOFTWARE
-    ? ['--enable-unsafe-webgpu','--use-vulkan=swiftshader','--enable-unsafe-swiftshader']
-    : ['--enable-gpu']
   browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',
-    headless:!process.env.GRAVITY_HEADED,args:['--mute-audio',...args]})
+    headless:!process.env.GRAVITY_HEADED,args:['--mute-audio',...webGPUArgs()]})
   report.browser=browser.version()
   for(let i=1;i<=rounds;i++){
     for(const flight of flights)for(const b of builds)await run(b,flight,i)

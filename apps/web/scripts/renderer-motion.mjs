@@ -1,5 +1,6 @@
 // Trace consecutive rendered frames, including the incomplete ones. Run
 // against renderer-fixture.mjs output, never a build shipped to players.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve,join } from 'node:path'
@@ -75,7 +76,7 @@ assert(Number.isInteger(steps)&&steps>=3&&steps<=12000&&speed>0&&rate>0)
 assert(['sweep','climb','entry','orbit','hold','cloud','return'].includes(profile))
 assert(o.dist)
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:['--enable-gpu']})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
 const W=256,H=144
 
 function record({edgeCheck,timer,passTimer,sections,handoffs,track,cameraMode,zoomStops,measureGrid,path,plates,warm,W,H,contactGap,score,dropped,fit,advance,realtime,pixels,speed,margin,film,forecast,obstacles,port,depth,compare,buffered,capture,grid,portrait}){

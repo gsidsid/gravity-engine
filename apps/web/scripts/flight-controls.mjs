@@ -1,5 +1,6 @@
 // From apps/web after a production build, run node scripts/flight-controls.mjs --help.
 // Exercise the ordinary launcher and flight controls. RAF measures callback delivery.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -177,7 +178,7 @@ async function fly(config) {
     server = await preview({ configFile: false, root, logLevel: 'error',
       build: { outDir: config.dist }, preview: { host: '127.0.0.1', port: 0 } })
     browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chromium',
-      args: ['--enable-gpu'] })
+      args: webGPUArgs() })
     const page = await browser.newPage({ viewport: { width: config.width, height: config.height },
       deviceScaleFactor: config.dpr })
     await page.addInitScript(observeGPU)

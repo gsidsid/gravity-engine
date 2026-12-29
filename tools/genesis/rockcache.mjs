@@ -2,6 +2,7 @@
 // Three views of identical stones. Compare the game cache with the full
 // procedural skin per pixel. The first panel shows just the geometry.
 // Use the application's local WASM compilers and WebGPU startup policy.
+import { webGPUArgs } from '../../apps/web/scripts/gpu-observer.mjs'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -31,7 +32,7 @@ try {
   browser = await chromium.launch({
     channel: 'chromium',
     ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}),
-    args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
+    args: webGPUArgs(),
   })
   const page = await browser.newPage()
   page.on('pageerror', (e) => console.error('page:', e.message))

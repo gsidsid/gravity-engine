@@ -1,5 +1,6 @@
 // Exercise the live browser, two simulation workers and actual chart gestures.
 // Pass an output directory after the script name to keep each checked frame.
+import { webGPUArgs } from './gpu-observer.mjs'
 import {resolve} from 'node:path'
 import {mkdir} from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -13,7 +14,7 @@ const server=await createServer({root:resolve(import.meta.dirname,'..'),cacheDir
 let browser,page
 try{
  await server.listen()
- browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio']})
+ browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio', ...webGPUArgs()]})
  page=await browser.newPage({viewport:{width:1440,height:900}})
  page.setDefaultTimeout(50000)
  const errors=[]

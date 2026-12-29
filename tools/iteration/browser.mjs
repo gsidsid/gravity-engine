@@ -1,6 +1,7 @@
 // §14.5 browser edit probes. Each lane has its own Vite process, source
 // tree, cache, loopback port, browser context and output. Only immutable npm
 // dependencies and a single prestarted Chromium process are shared.
+import { webGPUArgs } from '../../apps/web/scripts/gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, fork } from 'node:child_process'
 import { cpus, freemem, loadavg, release, tmpdir, totalmem } from 'node:os'
@@ -332,9 +333,7 @@ async function boot() {
     port: 0,
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
     headless: !process.env.GRAVITY_HEADED,
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--enable-gpu'],
+    args: webGPUArgs(),
   })
   return performance.now() - start
 }

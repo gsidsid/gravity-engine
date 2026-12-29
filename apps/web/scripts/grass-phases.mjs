@@ -3,6 +3,7 @@
 //   GRAVITY_BROWSER=chromium node scripts/grass-phases.mjs /tmp/grass-build /tmp/grass
 // Pass the first report directory as argv[4] to require matched controls.
 // Reading images changes timing. Never use this report for throughput.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -101,7 +102,7 @@ async function measure(folder, first, last) {
 const app = await preview({configFile:false, logLevel:'error', build:{outDir:resolve(dist)}, preview:{host:'127.0.0.1', port:0}})
 let browser
 try {
-  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, headless:!process.env.GRAVITY_HEADED})
+  browser = await chromium.launch({channel:process.env.GRAVITY_BROWSER, headless:!process.env.GRAVITY_HEADED, args: webGPUArgs()})
   for (const [name,route] of Object.entries(routes)) {
     const folder = join(out,name)
     mkdirSync(folder,{recursive:true})

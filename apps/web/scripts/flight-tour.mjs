@@ -1,5 +1,6 @@
 // Fly the actual sandbox. Collect full frames, distance views and shader failures
 // separately. No maps or models are injected by the tour.
+import { webGPUArgs } from './gpu-observer.mjs'
 import {mkdir,realpath,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {chromium} from 'playwright'
@@ -22,7 +23,7 @@ const results=[]
 let browser
 try {
   await server.listen()
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio','--enable-gpu']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args:['--mute-audio',...webGPUArgs()]})
   for(const name of cases){
     const [mission,day]=name.split('-')
     const world=worldFor({mission})

@@ -1,6 +1,7 @@
 // Pair with renderer-fixture.mjs --stages. Record CPU submissions under
 // the launch cover and stop at the first unlocked picture. Use the moving
 // flight probe for film, terrain and GPU evidence after control passes.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve } from 'node:path'
@@ -18,7 +19,7 @@ const server=await preview({configFile:false,logLevel:'error',build:{outDir:reso
 const run={width,height,source:values.dist,results:[]}
 let browser
 try{
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:['--enable-gpu']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
   run.host=machine(browser)
   for(const flight of positionals){
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})

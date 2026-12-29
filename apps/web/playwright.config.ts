@@ -1,3 +1,4 @@
+import { webGPUArgs } from './scripts/gpu-observer.mjs'
 import { defineConfig } from 'playwright/test'
 export default defineConfig({
   testDir: 'tests',
@@ -9,6 +10,7 @@ export default defineConfig({
   use: {
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
     headless: !process.env.GRAVITY_HEADED,
+    launchOptions: { args: webGPUArgs() },
     deviceScaleFactor: 1,
     trace: 'retain-on-failure',
   },

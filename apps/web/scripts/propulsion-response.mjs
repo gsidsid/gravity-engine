@@ -1,5 +1,6 @@
 // From apps/web, against a flight-proof production build. Observes real draw calls
 // and saves screenshots. Uniform reads make this unsuitable for timing runs.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -190,7 +191,7 @@ async function run(id) {
 try {
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-    args: ['--mute-audio', '--enable-gpu'],
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   for (const id of selected) await run(id)
 } finally {

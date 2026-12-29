@@ -1,5 +1,6 @@
 // Real cockpit, Babylon projection and live worker. Run using the shared
 // browser queue with an output directory and optionally one or more cases.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -24,7 +25,7 @@ try {
   await server.listen()
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-    args: ['--mute-audio'],
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   const errors = []
   const desktop = { width: 1440, height: 900 }

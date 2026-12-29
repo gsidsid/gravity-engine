@@ -6,6 +6,7 @@
 // is, its thrust in newtons, and the height of the ground. `sun` points at the
 // sun, east, up and south. With `pair` a view is taken twice, first without the
 // light of lamps in the air. Pictures land in artifacts/views.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -28,9 +29,7 @@ try {
   const url = 'http://127.0.0.1:' + server.httpServer.address().port
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED,
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--enable-gpu'],
+    args: webGPUArgs(),
   })
   for (const [name, group] of Object.entries(groups)) {
     if (only && name !== only) continue

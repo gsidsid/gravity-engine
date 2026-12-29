@@ -1,5 +1,6 @@
 // From apps/web, build with GRAVITY_PACKAGE_ROADS=1 before running this
 // production test. Never infer frame times from a software WebGPU run.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -62,9 +63,7 @@ let browser
 try {
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED,
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--mute-audio', '--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--mute-audio', '--enable-gpu'],
+    args: ['--mute-audio', ...webGPUArgs()],
   })
   const cases = positionals.length ? positionals : ['station', 'snowport']
   for (const name of cases) {

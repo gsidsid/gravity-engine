@@ -1,6 +1,7 @@
 // Production comparison. Build both instruments with renderer-fixture.mjs.
 // Reports are per-frame and raw, including the exact camera, light and exposure
 // inputs. An incomplete or mismatched pair can never be marked as matched.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve, join } from 'node:path'
@@ -105,7 +106,7 @@ async function capture(server,name,flight){
   }
   return shot
 }
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:['--enable-gpu']})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
 const host=machine(browser)
 try{
   for(const spec of o.build??[]){

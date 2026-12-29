@@ -1,6 +1,7 @@
 // Run after npm run build in apps/web. Inspect the linked ground programs
 // of the production page, without injecting any shaders or editing the clock.
 // With no arguments all routes run. Pass a name, e.g. meadow, for a single check.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
@@ -19,9 +20,7 @@ let browser
 try {
   browser = await chromium.launch({
     channel: process.env.GRAVITY_BROWSER ?? 'chromium',
-    args: process.env.GRAVITY_SOFTWARE
-      ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--enable-gpu'],
+    args: webGPUArgs(),
   })
   for (const [name, location, heading, wanted] of routes) {
     if (selected.length && !selected.includes(name)) continue

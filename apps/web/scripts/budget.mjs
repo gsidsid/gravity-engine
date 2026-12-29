@@ -8,6 +8,7 @@
 //                                     only on a quiet machine with a graphics card
 //
 // Exit status 1 means a target was missed. The report is written first.
+import { softwareWebGPU as software, webGPUArgs } from './gpu-observer.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -299,10 +300,9 @@ if (revision() !== source) throw Error('Sources changed during the build. Run it
 const files = pack(folder)
 rmSync(folder, { recursive: true })
 const server = await serve(files)
-const software = !!process.env.GRAVITY_SOFTWARE
 const browser = await chromium.launch({
   channel: process.env.GRAVITY_BROWSER ?? 'chrome',
-  args: software ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu'],
+  args: webGPUArgs(),
 })
 const results = []
 const loads = []

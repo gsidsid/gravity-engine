@@ -1,5 +1,6 @@
 // Run from apps/web against a production build. One fresh context per flight.
 // Time the WebGPU submissions that target the game canvas. Keep RAF as a separate diagnostic.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { parseArgs } from 'node:util'
@@ -215,7 +216,7 @@ async function run(build, flight, round) {
 try{
   if(opt.compare)await serve('base',opt.compare)
   await serve('current',opt.dist??'dist')
-  const args=['--enable-gpu']
+  const args=webGPUArgs()
   browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chrome',args})
   report.browser=browser.version()
   report.host=machine(browser)

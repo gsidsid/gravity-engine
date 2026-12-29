@@ -1,4 +1,5 @@
 // node far.mjs NAME QUERY 'JSON list of shots' [WIDTHxHEIGHT] : pictures of distant trees with the shaders of the game.
+import { webGPUArgs } from '../../apps/web/scripts/gpu-observer.mjs'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -36,9 +37,7 @@ const browser = await chromium.launch({
   headless: !process.env.GRAVITY_HEADED,
   channel: process.env.GRAVITY_CHROME ? undefined : process.env.GRAVITY_BROWSER,
   ...(process.env.GRAVITY_CHROME && { executablePath: process.env.GRAVITY_CHROME }),
-  args: process.env.GRAVITY_SOFTWARE
-    ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader']
-    : ['--enable-gpu'],
+  args: webGPUArgs(),
 })
 try {
   const page = await browser.newPage({ viewport: { width, height } })

@@ -1,6 +1,7 @@
 // Run against a production build. By default only the chart is loaded.
 // --fly includes the complete release worker, renderer and a real jump.
 // --park checks a landed start, the lift-off control and actual fuel use.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
@@ -9,7 +10,7 @@ import { resolve } from 'node:path'
 const out=resolve(process.env.GRAVITY_OUT??'artifacts/world-panel')
 mkdirSync(out,{recursive:true})
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:process.env.GRAVITY_DIST??'dist'},preview:{port:0,host:'127.0.0.1'}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium'})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium', args: webGPUArgs()})
 const page=await browser.newPage({viewport:{width:1440,height:900}})
 const errors=[],workers=[]
 page.on('worker',w=>workers.push(w.url()))

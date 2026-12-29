@@ -1,5 +1,6 @@
 // Consecutive, uncompressed pictures from a renderer-fixture.mjs build.
 // This test deliberately reads pixels. Never use it to time a GPU.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import {mkdirSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
@@ -73,7 +74,7 @@ function record(capture){
 }
 const rows=[],faults=[]
 const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(o.dist)},preview:{host:'127.0.0.1',port:0}})
-const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium',args:process.env.GRAVITY_SOFTWARE?['--enable-unsafe-webgpu','--use-vulkan=swiftshader','--enable-unsafe-swiftshader']:['--enable-gpu']})
+const browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER??'chromium',args:webGPUArgs()})
 try{
  const page=await browser.newPage({viewport:{width,height}})
  await watchRenderer(page,e=>{if(faults.length<20)faults.push(String(e).slice(0,1000))})

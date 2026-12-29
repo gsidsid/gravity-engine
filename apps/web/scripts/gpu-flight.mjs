@@ -1,3 +1,4 @@
+import { webGPUArgs } from './gpu-observer.mjs'
 import { createServer, preview } from 'vite'
 import { chromium } from 'playwright'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -24,11 +25,10 @@ const report = { location, dev, errors: [], warnings: [], requests: [] }
 const logs = []
 let browser
 try {
-  const software = Boolean(env.GRAVITY_SOFTWARE)
   browser = await chromium.launch({
     headless: !env.GRAVITY_HEADED,
     channel: env.GRAVITY_BROWSER,
-    args: software ? ['--enable-unsafe-webgpu', '--use-vulkan=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu'],
+    args: webGPUArgs(),
   })
   report.browser = browser.version()
   report.machine = machine(browser)

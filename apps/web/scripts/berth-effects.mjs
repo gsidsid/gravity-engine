@@ -1,6 +1,7 @@
 // Run in apps/web with a production --dist. The browser device stays muted.
 // Observe uploads and draws instead of patching the simulation or its clock.
 // This deliberately instrumented run measures behavior, never frame pacing.
+import { webGPUArgs } from './gpu-observer.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -297,9 +298,7 @@ async function run(flight,round){
 try {
   browser=await chromium.launch({
     channel:process.env.GRAVITY_BROWSER??'chrome', headless:!process.env.GRAVITY_HEADED,
-    args:process.env.GRAVITY_SOFTWARE
-      ? ['--mute-audio','--enable-unsafe-webgpu','--use-vulkan=swiftshader','--enable-unsafe-swiftshader']
-      : ['--mute-audio','--enable-gpu'],
+    args:['--mute-audio', ...webGPUArgs()],
   })
   report.browser=browser.version()
   for(let round=1;round<=rounds;round++)for(const flight of flights)await run(flight,round)

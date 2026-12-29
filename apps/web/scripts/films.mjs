@@ -8,7 +8,7 @@
 // metres in the axes of the site, the land (heights above the ground) or the
 // ship. `stage` holds values over the seconds in `times`. `hover` is the height
 // to hold, as [second, height] steps. A height below zero lands.
-import { observeGPU } from './gpu-observer.mjs'
+import { observeGPU, webGPUArgs } from './gpu-observer.mjs'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -186,7 +186,7 @@ let browser
 let failed = 0
 try {
   await server.listen()
-  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio'] })
+  browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome', headless: !process.env.GRAVITY_HEADED, args: ['--mute-audio', ...webGPUArgs()] })
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   page.setDefaultTimeout(240000)
   page.on('pageerror', (e) => (failed++, console.error('page: ' + e.message.slice(0, 800))))

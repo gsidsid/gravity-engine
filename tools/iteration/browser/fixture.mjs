@@ -38,6 +38,7 @@ export function sources() {
     'apps/web/package-lock.json',
     'apps/web/public/relay.glb',
     'apps/web/scripts/assets.mjs',
+    'apps/web/scripts/gpu-observer.mjs',
     'apps/web/scripts/content/catalog.mjs',
     'apps/web/scripts/content/import.mjs',
     'examples/assets/relay.json',

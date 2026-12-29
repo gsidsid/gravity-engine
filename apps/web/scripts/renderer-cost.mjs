@@ -1,6 +1,7 @@
 // Estimate marginal GPU work on a paused, settled scene. This intentionally
 // repeats a pass, so these are not frame-rate measurements. Interleave the
 // unmodified draw to catch drift. Do not capture or read pixels during a run.
+import { webGPUArgs } from './gpu-observer.mjs'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { resolve } from 'node:path'
@@ -86,7 +87,7 @@ function average(a){return a.reduce((x,y)=>x+y,0)/a.length}
 const clean=a=>average(a.toSorted((x,y)=>x-y).slice(Math.floor(a.length*.1),Math.ceil(a.length*.9)))
 let browser
 try{
-  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:['--enable-gpu']})
+  browser=await chromium.launch({channel:process.env.GRAVITY_BROWSER||'chromium',args:webGPUArgs()})
   run.host=machine(browser)
   for(const flight of positionals){
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
