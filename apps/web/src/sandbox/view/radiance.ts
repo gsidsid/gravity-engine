@@ -1,6 +1,6 @@
 import { probeTravel } from '../renderer/probeTravel'
 import { needsLandingCapture } from '../renderer/landing'
-import { ReflectionProbe } from '@babylonjs/core/Probes/reflectionProbe'
+import { observationProbe } from './observation'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh'
@@ -56,10 +56,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  // Publish only after all six faces have the same viewpoint. Otherwise a
  // half-complete cube reaches even matte surfaces through the mip chain.
  function observation(){
-   const probe=new ReflectionProbe('Forward observation',size,scene,true,false,false)
-   const rtt=probe.cubeTexture
-   const field={origin:probe.position,pending:false,instant:true,trial:undefined as ShaderMaterial|undefined}
-   rtt.metadata={...rtt.metadata,observation:field}
+   const {probe,rtt,field}=observationProbe(scene,size)
    const lit=new Set<ShaderMaterial>()
    rtt.onBeforeBindObservable.add(()=>{
      // The camera can have moved to a ringed planet since the last

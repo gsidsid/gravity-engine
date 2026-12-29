@@ -87,6 +87,21 @@ test('survey handoffs keep a complete front cube and cannot starve the next publ
       assert.equal(scene.metadata.gravityRadiance, field.pending ? before : target)
       assert.equal(scene.metadata.light.frame.sky, scene.metadata.gravityRadiance)
       if (!field.pending) assert.equal(scene.metadata.gravityRadianceOrigin.x + x, anchor)
+      if (field.pending) {
+        // Babylon may inspect this cube again before the scene's end-of-frame
+        // observer. The readiness visit must not spend another pair of faces.
+        scene._viewHistoryIsReadOnly = true
+        try {
+          target.onBeforeBindObservable.notifyObservers(target)
+          assert.equal(target.getCustomRenderList(0, target.renderList, target.renderList.length), null)
+          target.onAfterRenderObservable.notifyObservers(5)
+          target.onAfterUnbindObservable.notifyObservers(target)
+          assert.equal(field.pending, true)
+          assert.equal(scene.metadata.gravityRadiance, before)
+        } finally {
+          scene._viewHistoryIsReadOnly = false
+        }
+      }
     } else assert.equal(scene.metadata.gravityRadiance, before)
     scene.onAfterRenderObservable.notifyObservers(scene)
   }
