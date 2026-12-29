@@ -47,19 +47,19 @@ function settlement(t, base = 180, vehicles = false) {
 }
 
 function trace(web) {
-  const noop = () => {}, stop = new Error('first draw'), uniforms = {}
-  const effect = {
-    setFloat(k, x) { uniforms[k] = x },
-    setFloat3(k, ...v) { uniforms[k] = v },
-    setFloat4(k, ...v) { uniforms[k] = v },
-    setVector3: noop, setColor3: noop, setMatrix: noop, _bindTexture: noop,
-  }
+  let uniforms
+  const noop = () => {}, stop = new Error('first dispatch')
+  const light = { asArray: () => [0, 0, 0] }
   const pipeline = Object.assign(Object.create(Pipeline.prototype), {
-    drawing: true, lit: false, count: 0, frame: {}, web, grid: { x: 0, y: 0, dx: 1, dy: 1 },
-    images: { current: { past: [{}, { textures: [] }] } }, engine: { getRenderingCanvas: noop },
-    rain: noop, charts: noop, see: noop, surfaces: noop, towardSun: noop,
-    bind(k) { assert.equal(k, 'trace'); return effect },
-    draw() { throw stop },
+    drawing: true, lit: false, count: 0, frame: { sun: light, sunward: light }, web,
+    grid: { x: 0, y: 0, dx: 1, dy: 1 }, scene: { activeCamera: { getWorldMatrix: Matrix.Identity } },
+    images: { current: { main: { textures: [] }, past: [{}, {}] } }, engine: { getRenderingCanvas: noop },
+    rain: noop, charts: noop,
+    paths: { run({ rays }) {
+      const b = Array.from(rays.terminalBounds ?? [])
+      uniforms = { ...rays, terminalLow: b.slice(0, 3), terminalHigh: b.slice(3, 6) }
+      throw stop
+    } },
   })
   assert.throws(() => pipeline.light(), e => e === stop)
   return uniforms

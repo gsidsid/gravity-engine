@@ -82,7 +82,7 @@ export class WaveletCheck {
     const { width, height } = result, frame = engine.frameId
     const maps = this.resolve
       ? [result.texture!, result.texture!, reference.texture!, reference.texture!]
-      : [...result.textures!, ...reference.textures!]
+      : [...result.textures!.slice(0, 2), ...reference.textures!.slice(0, 2)]
     const group = engine._device.createBindGroup({
       layout: program.getBindGroupLayout(0),
       entries: [

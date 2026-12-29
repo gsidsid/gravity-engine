@@ -1,3 +1,5 @@
+import { pathCamera } from './pathBindings.ts'
+import { readTiles } from '../../gpu/activeTiles.ts'
 import { compute } from '../../gpu/commands.ts'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper'
@@ -13,13 +15,18 @@ import { DispatchSlots, lightView, type DispatchSlot } from './dispatch'
  * each guide once, then shares it along with both radiances and the material.
  * Intermediate textures retain the fragment path's RGBA16F precision.
  */
-const shader = /* wgsl */ `
+const denseCamera = /* wgsl */ `
 struct Camera {
   observer: mat4x4f,
   lens: vec4f,
   tile: vec4f, // x,y path corner
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
+`
+
+export function waveletShader(tiled: boolean) {
+  const origin = tiled ? 'tileAt(group, groups, level)' : 'group.xy'
+  return (tiled ? pathCamera + readTiles : denseCamera) + /* wgsl */ `
 @group(0) @binding(1) var bounceMap: texture_2d<f32>;
 @group(0) @binding(2) var mirrorMap: texture_2d<f32>;
 @group(0) @binding(3) var guideMap: texture_2d<f32>;
@@ -53,7 +60,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   let level = firstLeadingBit(groups.z) >> 1u;
   let jump = 1u << level;
   let phase = vec2u(group.z & (jump - 1u), group.z >> level);
-  let origin = group.xy * vec2u(16,8) * jump + phase;
+  let origin = ${origin} * vec2u(16,8) * jump + phase;
   let dims = textureDimensions(guideMap);
   let full = textureDimensions(surfaceBase);
   let lens = camera.lens;
@@ -69,7 +76,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
       if (g.z != 0.0) {
         let ndc = ((vec2f(q) + .5) / vec2f(dims)) * 2.0 - 1.0;
         let ray = vec3f((ndc + lens.zw) * lens.xy, -1.0);
-        let source = min(q * 2 + vec2i(camera.tile.xy), vec2i(full) - 1);
+        let source = min(q * 2 + vec2i(camera.${tiled ? 'pathGrid' : 'tile'}.xy), vec2i(full) - 1);
         let rough = textureLoad(surfaceBase, source, 0).a;
         position[i] = vec4f(ray * abs(g.z), rough);
         plane[i] = vec4f(octDecode(g.xy), g.z);
@@ -87,8 +94,8 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   let b = bounce[c];
   let m = mirror[c];
   if (g.w == 0.0) {
-    textureStore(bounceOut, p, b);
-    textureStore(mirrorOut, p, m);
+    textureStore(bounceOut, p, ${tiled ? 'vec4f(0.)' : 'b'});
+    textureStore(mirrorOut, p, ${tiled ? 'vec4f(0.)' : 'm'});
     return;
   }
   let count = textureLoad(countMap, p, 0).a;
@@ -140,6 +147,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   textureStore(bounceOut, p, vec4f(sumB / wb, sun / ws));
   textureStore(mirrorOut, p, sumM / wm);
 }`
+}
 
 const stages = [1, 2, 4, 8] as const
 const floats = 24
@@ -153,7 +161,7 @@ export class Wavelet {
     this.engine = engine
     const device = engine._device
     this.slots = new DispatchSlots(engine, 'Light • filter camera', floats, 1)
-    const module = device.createShaderModule({ label: 'Light • wavelet', code: shader })
+    const module = device.createShaderModule({ label: 'Light • wavelet', code: waveletShader(false) })
     this.program = device.createComputePipeline({
       label: 'Light • wavelet', layout: 'auto', compute: { module, entryPoint: 'denoise' },
     })

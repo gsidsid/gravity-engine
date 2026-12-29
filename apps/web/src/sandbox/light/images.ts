@@ -69,13 +69,17 @@ function surfaces(bank: Images, size: Size, coarse: number, filters: Filters) {
   const low = { width: Math.ceil(w / coarse), height: Math.ceil(h / coarse) }
   const main = bank.group('surfaces', size, [half, byte, byte, byte], true)
   const lit = bank.single('lit', size)
+  // Once gathering has read the raw radiances, those two planes become
+  // the second filter destination. Only the separate guide remains live.
+  const paths = bank.group('paths', halfSize, [half, half, half], false, true)
+  const wave = () => bank.group('wavelet', halfSize, [half, half], false, filters.denoise)
   let air: Target | undefined, other: Target | undefined, wet: Target | undefined
   let pool: Target | undefined, halo: Target | undefined, lamps: Target | undefined
   return {
     w, h, main, lit, depth: main.depthStencilTexture!,
-    paths: bank.group('paths', halfSize, [half, half, half]),
-    past: [0, 1].map(() => bank.group('path history', halfSize, [half, half, half])),
-    wave: [0, 1].map(() => bank.group('wavelet', halfSize, [half, half], false, filters.denoise)),
+    paths,
+    past: [0, 1].map(() => bank.group('path history', halfSize, [half, half, half], false, true)),
+    wave: [wave(), filters.denoise ? paths : wave()],
     reference: filters.compareDenoise ? bank.group('wavelet reference', halfSize, [half, half]) : undefined,
     // Optional producers allocate on first use. Never bind a texture that
     // is still the destination of the current pass.
