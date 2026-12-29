@@ -413,7 +413,25 @@ if (process.argv.includes('--gpu'))
                 sum += d * d
               }
             }
-            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max,
+            let oracle = 0
+            // Independently locate the closest valid source surface at
+            // exact pixel centres, including the ties on a 3:2 upsample.
+            if (age === 0) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const cx = Math.floor((x + .5) * w / width), cy = Math.floor((y + .5) * h / height)
+              let z = 1, front = 0
+              for (let v = Math.max(0, cy - 1); v <= Math.min(h - 1, cy + 1); v++)
+                for (let u = Math.max(0, cx - 1); u <= Math.min(w - 1, cx + 1); u++) {
+                  if (v === 2 && u === 6) continue // nonfinite lit texel above
+                  const i = v * w + u
+                  if (plane[i] < z) { z = plane[i]; front = i }
+                }
+              const sign = labels[front * 4 + 3] === 9 ? -1 : 1
+              const expected = z === 1 ? 0 : sign * near / (1 - z + z * near / far)
+              const i = (y * width + x) * 4 + 3
+              oracle = Math.max(oracle, Math.max(Math.abs(a[i] - expected), Math.abs(b[i] - expected)) /
+                Math.max(1, Math.abs(expected)))
+            }
+            temporal.push({ w, h, width, height, age, active, invalid, changed, tags, maxDepth, max, oracle,
               rms: Math.sqrt(sum / (width * height * 3)) })
           }
           if (timing) await measure(w + 'x' + h + ' temporal to ' + width + 'x' + height, compute, raster)
@@ -516,6 +534,7 @@ if (process.argv.includes('--gpu'))
     for (const item of report.temporal) {
       assert.equal(item.tags, 0)
       assert.equal(item.invalid, 0)
+      assert.ok(item.oracle < .0006, JSON.stringify(item))
       assert.ok(item.active > item.width * item.height * 2)
       if (item.age) assert.ok(item.changed > item.width * item.height / 10, JSON.stringify(item))
       assert.ok(item.maxDepth < .001 && item.max < .01 && item.rms < .0005, JSON.stringify(item))

@@ -880,16 +880,24 @@ vec3 pastAt(vec2 uv,vec4 prior){
   return max(s/k,vec3(0.));
 }`
 const resolvePixel = String.raw`
-void resolvePixel(vec2 outputUV,out vec4 outColor){
-  vec2 at=outputUV*full;            // unjittered position in render pixels
-  ivec2 centre=ivec2(floor(at)),top=ivec2(full)-1;
+// At 720p -> 1080p every third output centre lies exactly on a source
+// boundary. Interpolated UV rounding can select either side of a silhouette.
+// Use the integer quotient for the footprint and its remainder for weights.
+ivec2 footprint(ivec2 id){
+  if(all(equal(full,target)))return id;
+  return ((2*id+1)*ivec2(full))/(2*ivec2(target));
+}
+void resolvePixel(ivec2 id,out vec4 outColor){
+  vec2 outputUV=(vec2(id)+.5)/target;
+  ivec2 centre=footprint(id),top=ivec2(full)-1;
   vec3 sum=vec3(0.),mean=vec3(0.),square=vec3(0.);
   float w=0.,nearest=1.,farthest=0.,close=0.,blown=0.,samples=0.;
   // One box statistic per source pixel let a lone blade validate stale
   // colour across a 3 by 3 rectangle. Quadratic B-spline weights make
   // both moments continuous as the output crosses a texel boundary.
   // The same nine colours still reconstruct the current frame below.
-  vec2 f=fract(at),left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
+  vec2 f=vec2((2*id+1)*ivec2(full)-2*centre*ivec2(target))/(2.*target);
+  vec2 left=.5*(1.-f)*(1.-f),right=.5*f*f,mid=1.-left-right;
   vec3 wx=vec3(left.x,mid.x,right.x),wy=vec3(left.y,mid.y,right.y);
   ivec2 front=clamp(centre,ivec2(0),top);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
@@ -901,7 +909,7 @@ void resolvePixel(vec2 outputUV,out vec4 outColor){
     samples+=tap;
     vec3 c=there.rgb;
     blown=max(blown,1.-there.a);
-    vec2 d=vec2(centre+ivec2(x,y))+.5-jitter-at;
+    vec2 d=vec2(x,y)+.5-jitter-f;
     float k=exp(-2.4*dot(d,d));
     sum+=c*k;w+=k;close=max(close,k);
     mean+=tap*c;square+=tap*c*c;
@@ -1014,7 +1022,7 @@ uniform mat4 bodyBefore[${bodyLimit}];
 ${reconstruction}
 vec4 lightAt(ivec2 p,out float z){return readLight(p,z);}
 ${resolvePixel}
-void main(){resolvePixel(vUV,resolved);}`
+void main(){resolvePixel(ivec2(gl_FragCoord.xy),resolved);}`
 
 // One workgroup resolves 16 × 8 display pixels. A one-texel halo and the
 // extra column/row for an odd canvas rounded to even inside the renderer
@@ -1061,8 +1069,8 @@ ${resolvePixel}
 void main(){
   const ivec2 tile=ivec2(16,8);
   ivec2 start=ivec2(gl_WorkGroupID.xy)*tile,stop=min(start+tile,ivec2(target));
-  base=max(ivec2((vec2(start)+.5)/target*full)-1,ivec2(0));
-  ivec2 end=min(ivec2((vec2(stop)-.5)/target*full)+2,ivec2(full));
+  base=max(footprint(start)-1,ivec2(0));
+  ivec2 end=min(footprint(stop-1)+2,ivec2(full));
   ivec2 span=end-base;
   for(int i=int(gl_LocalInvocationIndex);i<span.x*span.y;i+=128){
     ivec2 local=ivec2(i%span.x,i/span.x);
@@ -1075,7 +1083,7 @@ void main(){
   ivec2 id=ivec2(gl_GlobalInvocationID.xy);
   if(any(greaterThanEqual(id,ivec2(target))))return;
   vec4 result;
-  resolvePixel((vec2(id)+.5)/target,result);
+  resolvePixel(id,result);
   imageStore(outputImage,id,result);
 }`
 }
