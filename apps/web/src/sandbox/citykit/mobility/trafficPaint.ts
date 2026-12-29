@@ -450,6 +450,10 @@ float ceilingReturn(int id,vec2 hit,float blur,out vec3 source){
   return dot(line*terminus,vec2(.663,.337));
 }
 
+float showSourceHeight(int id){
+  return id==10?3.101:id==13?3.099:id==12?2.845:id==15?2.988:id==14?3.084:3.061;
+}
+
 void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacquer,
     inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao,
     vec3 toEye,inout vec3 reflected,float gain){
@@ -489,12 +493,19 @@ void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec
   float edge=(1.-nv)*(1.-nv)*close;
   colour=mix(colour,vec3(dot(colour,vec3(.235,.692,.073))),.158*edge);
   colour*=1.-.173*edge;
+  // A tinted deep base below the clear film. The flake returns the
+  // brightest face towards the light and loses value across the roll
+  // of the wing. Low vertical panels receive only the diffuse spill.
+  float faceLight=smoothstep(-.25,.84,normal.y);
+  float flop=smoothstep(.12,.79,normal.y+.51*eye.y);
+  vec3 core=mix(vec3(.516,.491,.555),vec3(.871,.939,.993),flop);
+  colour*=mix(vec3(1.),core*(.827+.173*faceLight),close);
   vec3 ray=reflect(-eye,normal);
   if(ray.y<.11||nv<.018)return;
-  float height=id==10?3.101:id==13?3.099:id==12?2.845:id==15?2.988:id==14?3.084:3.061;
+  float height=showSourceHeight(id);
   float d=(height-p.y)/ray.y;
   if(d<.074||d>8.2)return;
-  float width=clamp(.074+d*(.019+1.17*rough*rough)+px*4.6,.155,.432);
+  float width=clamp(.024+d*(.011+.867*rough*rough)+px*3.05,.081,.347);
   vec3 source;
   float strip=ceilingReturn(id,p.xz+d*ray.xz,width,source);
   float f=.039+.583*pow(1.-nv,5.);
@@ -502,7 +513,10 @@ void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec
   // This is a reflection, not another self-luminous tube. The lighting
   // pass scales the entire emission target by the scene lamp gain. Divide
   // out exactly that factor so a night-time bonnet keeps its colour.
-  reflected+=source*strip*weight*min(.117,1.18*f)*(.36+.64*ao)/max(1.,gain);
+  // Work in incident radiance here. Treating the strip as unit
+  // white gave a 4% return even where the emitter fills the lobe.
+  vec3 incident=source*(id==11||id==17?6.73:5.61);
+  reflected+=incident*strip*weight*min(.092,f)*(.36+.64*ao)/max(1.,gain);
 }
 // Only the deferred surface scope has the current eye and outgoing
 // light. Keep the stock call, moving paths and isolated GL interfaces.

@@ -2,6 +2,7 @@ import { type Car, iron, seal } from '../../../urban/fleet/schedule'
 import type { V } from '../../../vessel/geometry'
 import { type Landing, press } from '../motor/pressingDie'
 import { sheet, black } from '../motor/die'
+import { doorStock } from './gtJoint'
 import { atZ, archRadius, ease, footing, lowerX, sideRow, spring, stations } from './gtPlan'
 
 const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
@@ -81,12 +82,17 @@ function floor(b:Car,s:number,stops:number[]){
 
 export function flanks(b:Car,s:number,panelsOnly:boolean){
   const stops=stations(b)
+  // Keep a station at the exit of each lower jamb fillet. Otherwise
+  // the 200 mm road-level pitch moves the rear corner into the door.
+  if(b.mid)stops.push(-.640,.884)
+  stops.sort((a,c)=>a-c)
   const rows=stops.map(z=>{
     const d=Math.min(...b.axles.map(a=>Math.abs(z-a)))
     const y=spring+(d>=archRadius-1e-8?0:Math.sqrt(archRadius*archRadius-d*d))
     return sideRow(b,atZ(z),s,y)
   })
-  press(b,b.ink,rows,-s)
+  const stock=doorStock(b,s)
+  stock.stamp(rows)
   for(const z of b.axles)wing(b,s,z,stops,panelsOnly)
   const [a,c]=b.axles
   const runs=[[stops[0],a-archRadius],[a+archRadius,c-archRadius],[c+archRadius,stops.at(-1)!]]
@@ -94,7 +100,7 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
     const cut=stops.filter(z=>z>=left-1e-8&&z<=right+1e-8)
     const section=cut.map(z=>bottom(b,atZ(z),s))
     press(b,black,section,-s,0,2)
-    press(b,b.ink,section,-s,2)
+    stock.stamp(section,2)
     if(b.mid&&left<0&&right>0){
       // Rocker extrusion. Its air fence rises under the outgoing door
       // skin, ending flush at the two splayed wheel openings.
@@ -120,6 +126,7 @@ export function flanks(b:Car,s:number,panelsOnly:boolean){
   }
   if(!panelsOnly)floor(b,s,stops)
   return {
+    seat:stock.seat,
     back:[...bottom(b,atZ(stops[0]),s).slice(0,-1),...rows[0]],
     front:[...bottom(b,atZ(stops.at(-1)!),s).slice(0,-1),...rows.at(-1)!],
   }

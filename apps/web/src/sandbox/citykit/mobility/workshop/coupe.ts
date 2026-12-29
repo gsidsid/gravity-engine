@@ -17,7 +17,7 @@ export function coupe(car:Car,panelsOnly=false){
   for(const q of sides){
     const shell=flanks(b,q,panelsOnly)
     coupeEnds(b,q,shell)
-    closures(b,q)
+    closures(b,q,shell.seat)
   }
   gtCabin(b)
   if(!panelsOnly)coupeWheels(b)

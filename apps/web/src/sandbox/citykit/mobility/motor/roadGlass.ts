@@ -265,6 +265,12 @@ const aperture = String.raw`
           if(mica)stripTint=vec3(.682,.872,.815);
           if(saloon)stripTint=vec3(.921,.766,.591);
           vec3 fill=vec3(.31+.69*roadDay)+stripTint*night*(coach?.68:job==0?.19:.081);
+          // Parked cars have no cabin lights. The display stage is lit
+          // from above on both shifts, including after the sun goes down.
+          #ifdef LUMEN
+            if(motorLights.x>3.5&&motorLights.y<0.)
+              fill=max(fill,vec3(.571,.617,.602));
+          #endif
           float bank=1.-smoothstep(.01,.36,sash.y-hit.y);
           if(ty<min(tx,tz)){
             if(D.y>0.){
@@ -420,7 +426,7 @@ const chairs = String.raw`
           if(rescue)leather=vec3(.172,.165,.14);
           if(mica)leather=vec3(.121,.178,.184);
           if(saloon)leather=vec3(.299,.151,.093);
-          if(sumi)leather=vec3(.097,.142,.162);
+          if(sumi)leather=vec3(.168,.219,.231);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
             job==2?vec3(.094,.056,.042):vec3(.029,.057,.086);
@@ -531,7 +537,17 @@ const chairs = String.raw`
                   // Shallow grip ribs in the woven squab, leather edge
                   // guards and paired belt guides on the front buckets.
                   float mesh=1.-smoothstep(.003,.009+aa,abs(fract((r.y+abs(r.x)*.294)*31.)-.5)/31.);
-                  upholstery+=vec3(.137,.199,.202)*stitch+.042*mesh*(1.-bolster);
+                  // Contrasting saddle hide around a ventilated dark
+                  // cloth core. Return the welt around the shoulder.
+                  float curve=clamp(.139+r.y-size.y,0.,.111);
+                  float flankD=abs(r.x)-size.x*.709+.332*curve;
+                  float facing=smoothstep(-.009-aa,.006+aa,flankD);
+                  float yoke=smoothstep(size.y-.105,size.y-.021,r.y);
+                  float land=max(facing,.797*yoke)*(second?.479:1.);
+                  float welt=1.-smoothstep(.001,.006+aa,abs(flankD+.009));
+                  vec3 hide=mix(vec3(.317,.215,.162),vec3(.605,.462,.327),roll);
+                  upholstery=mix(upholstery,hide*(edge?.62:.93),land);
+                  upholstery+=vec3(.183,.173,.129)*welt+.034*mesh*(1.-bolster);
                   if(!second&&r.z>.04){
                     vec2 slot=abs(vec2(abs(r.x)-.082,r.y-size.y+.066))-vec2(.035,.013);
                     float edgeD=max(slot.x,slot.y);
@@ -553,6 +569,14 @@ const chairs = String.raw`
                 }
               }else upholstery*=.84+.21*smoothstep(-.01,.02,inset+size.y-abs(r.y));
               ${sojiBack}
+              if(sumi&&rest){
+                float band=abs(r.y)-.587*size.y;
+                float piping=1.-smoothstep(.002,.005+aa,abs(band));
+                float face=1.-smoothstep(.58,.78,abs(r.x)/size.x);
+                upholstery=mix(vec3(.508,.353,.254),upholstery,
+                  face*(1.-smoothstep(-.004,.007+aa,band)));
+                upholstery+=.078*piping;
+              }
               cabin=upholstery*fill+stripTint*(.014+.06*float(coach))*night;
               closest=t;
             }
@@ -740,6 +764,7 @@ export const roadGlass = String.raw`
         bool flank=vDiffuseUV.x<0.;
         float reach=1.-smoothstep(.039,.173,pixel);
         vec3 transmitted=mix(vec3(.051,.073,.081),vec3(.137,.171,.183),roadDay);
+        vec3 salesGlass=vec3(0.);
         if(lineBus)transmitted+=vec3(.139,.128,.096)*cabinNight;
         #ifdef MOTOR_TRACTION
         if(reach>0.){
@@ -850,6 +875,27 @@ export const roadGlass = String.raw`
               cabin+=vec3(.042,.066,.078)*reachX*(cap+.766*seamLight)*(.331+.669*roadDay);
             }
           }
+          #ifdef DEALER_FLOOR
+            // The glass and enamel see the same surveyed luminaire,
+            // including above and behind the camera. The curvature is
+            // optical. Door posts, guides and the cabin stay on the chord.
+            if(motorLights.y<0.&&motorLights.x>3.5&&cabinID>=10&&
+              cabinID!=16&&dot(nl,nl)>.92){
+              vec3 face=dot(nl,D)<0.?nl:-nl;
+              vec3 curve=vec3(P.x*.062,(P.y-1.07)*.097,P.z*.013);
+              vec3 rayOut=reflect(D,normalize(face+curve));
+              float gap=showSourceHeight(cabinID)-P.y;
+              if(rayOut.y>.133&&gap>.019){
+                float run=gap/rayOut.y;
+                vec3 colour;
+                float width=clamp(.041+run*.024+aa*2.1,.087,.293);
+                float bright=ceilingReturn(cabinID,P.xz+run*rayOut.xz,width,colour);
+                float F=.011+.041*pow(1.-clamp(-dot(face,D),0.,1.),3.);
+                float falloff=1.-smoothstep(4.52,7.94,run);
+                salesGlass=colour*(5.09*F*falloff*bright*closeSkin);
+              }
+            }
+          #endif
           transmitted=mix(transmitted,clamp(cabin,vec3(.023),vec3(.917)),reach);
         }
         #endif
@@ -905,7 +951,7 @@ export const roadGlass = String.raw`
         glazing*=tintGlass;
         glazing=glazing*(1.-.61*through)+transmitted*(.93*through);
         vec3 inside=transmitted*transmitted*through;
-        vec3 coating=film*film*sheen*(.284+.576*graze);
+        vec3 coating=film*film*sheen*(.284+.576*graze)+salesGlass*through;
         #if defined(LUMEN) && defined(MOTOR_TRACTION) && defined(PORT_FINISH)
           // A locked, unlit display cabin has no emissive lamp. Keep
           // the seat and the dark film from acquiring the night gain

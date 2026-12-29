@@ -221,6 +221,11 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
           glow=roadWindow.rgb;
           rough=.069;
           #if defined(MOTOR_TRACTION) && defined(THIN_INSTANCES)
+          // The dashboard is already seen through a clear laminate.
+          // Only road film scatters diffuse light back from that surface.
+          // In particular, a showroom ceiling must not light a second
+          // opaque layer on top of the interior.
+          if(motorLights.y<0.)albedo*=motorLights.x>3.5?.046:.118;
           // Optical surface only. Keep ray/interior and heater classification
           // on their original chords. U changes sign on the side lights.
           if(motorLights.y<0.&&abs(vDiffuseUV.x)>.25&&abs(vDiffuseUV.x)<.5&&coatId==3.){
