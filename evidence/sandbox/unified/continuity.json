@@ -21,7 +21,9 @@
     "units": "Luma on 0–255, time in ms. The paired change is the second draw minus the first."
   },
   "comparison": {
-    "revision": "fb3e3566e",
+    "costRevision": "fb3e3566e",
+    "qualityRenderer": "fb3e3566e",
+    "qualityScripts": "08808ae60",
     "spatial": "Babylon FXAA with centred projection",
     "quality": {
       "meadow": {
@@ -427,6 +429,14 @@
         "matchingSurveyPeak": [
           17.1182,
           7.7639
+        ],
+        "geometryWarnings": [
+          85,
+          85
+        ],
+        "unexplainedChanges": [
+          9,
+          0
         ]
       }
     }
