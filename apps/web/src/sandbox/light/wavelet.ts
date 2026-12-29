@@ -10,7 +10,7 @@ import type { WebGPUHardwareTexture } from '@babylonjs/core/Engines/WebGPU/webgp
  * makes the entire neighbourhood of 16 × 8 outputs fit in 18 × 10 samples at
  * every level, even with taps eight pixels apart. A workgroup reads and decodes
  * each guide once, then shares it along with both radiances and the material.
- * Intermediate textures stay RGBA16F so each level rounds exactly as before.
+ * Intermediate textures retain the fragment path's RGBA16F precision.
  */
 const shader = /* wgsl */ `
 struct Camera {

@@ -12,7 +12,7 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (context.parentURL?.endsWith('/view/fallout.ts') && name === '../light/pipeline')
       return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf = s => s.light' }
-    if (context.parentURL?.includes('/src/sandbox/')) {
+    if (context.parentURL?.includes('/src/sandbox/') || context.parentURL?.includes('/src/gpu/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
     }
@@ -24,7 +24,7 @@ const { SnowSheets } = await import('../src/sandbox/light/snow.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => hooks.deregister())
 
 test('an accepted restart clears wind, snow and ground marks at the same instant, camera cuts retain them', () => {
-  // Keep the real simulation-facing state without constructing GL targets.
+  // Keep the real simulation-facing state without allocating GPU targets.
   const p = Object.create(Pipeline.prototype)
   const scene = { light: p }
   p.scene = scene
@@ -89,7 +89,7 @@ test('a launch can reuse exact snow and roof heights without showing old banks o
   const snow = new SnowSheets({
     onContextRestoredObservable: { add: noop, remove: noop },
     createRenderTargetTexture() { targets++; return { texture: {}, dispose: noop } },
-    updateTextureWrappingMode: noop, _bindTextureDirectly: noop, _gl: { generateMipmap: noop },
+    updateTextureWrappingMode: noop, unBindFramebuffer: noop,
     enableScissor: noop, disableScissor: noop,
   })
   const masks = {}

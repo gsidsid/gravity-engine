@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
+import { withGPU } from './gpu-fixture.mjs'
 import { Ledger, sheets, slotOf, wanted } from '../src/sandbox/light/ledger.ts'
 import { bankReach } from '../src/sandbox/light/rings.ts'
 import { deposits } from '../src/sandbox/light/matter.ts'
@@ -111,8 +112,7 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
       return { texture: {}, dispose: noop }
     },
     updateTextureWrappingMode: noop,
-    _bindTextureDirectly: noop,
-    _gl: { generateMipmap: noop },
+    unBindFramebuffer: noop,
     enableScissor: noop,
     disableScissor: noop,
   })
@@ -211,83 +211,52 @@ test('weather and drift uniforms agree, hide inactive sheets and reset after rep
 // Optional graphics check, also runnable without a game build:
 // node apps/web/tests/snow-residency.test.mjs --gpu
 if (process.argv.includes('--gpu'))
-  test('the WebGL shader rejects every incomplete filter footprint', async () => {
-    const { chromium } = await import('playwright')
-    const browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER || 'chrome' })
-    try {
-      const page = await browser.newPage()
-      const cases = []
-      for (const sheet of Object.values(sheets)) {
-        const l = new Ledger(sheet),
-          m = sheet.texel * sheet.piece
-        for (const count of [0, 1, 10, 23, 2]) {
-          l.next(-m / 2, -m, 0, 64, count)
-          for (const offset of [0, -32, 32])
-            for (const radius of [0, sheet.texel / 2, m / 4])
-              cases.push({ tiles: [...l.tiles], m, offset, radius })
-        }
+  test('the WebGPU shader rejects every incomplete filter footprint', async () => {
+    const cases = []
+    for (const sheet of Object.values(sheets)) {
+      const l = new Ledger(sheet),
+        m = sheet.texel * sheet.piece
+      for (const count of [0, 1, 10, 23, 2]) {
+        l.next(-m / 2, -m, 0, 64, count)
+        for (const offset of [0, -32, 32])
+          for (const radius of [0, sheet.texel / 2, m / 4])
+            cases.push({ tiles: [...l.tiles], m, offset, radius })
       }
-      const pixels = await page.evaluate(
-        ({ source, cases }) => {
-          const gl = new OffscreenCanvas(17, 17 * cases.length).getContext('webgl2', {
-            antialias: false,
-          })
-          const program = gl.createProgram()
-          function add(kind, text) {
-            const shader = gl.createShader(kind)
-            gl.shaderSource(
-              shader,
-              '#version 300 es\nprecision highp float;precision highp int;\n' + text,
-            )
-            gl.compileShader(shader)
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-              throw Error(gl.getShaderInfoLog(shader))
-            gl.attachShader(program, shader)
-          }
-          add(
-            gl.VERTEX_SHADER,
-            'void main(){ gl_Position=vec4(2.*vec2((gl_VertexID<<1)&2,gl_VertexID&2)-1.,0.,1.); }',
-          )
-          add(
-            gl.FRAGMENT_SHADER,
-            source +
-              `
-        uniform vec3 probe;
-        out vec4 color;
-        void main(){
-          vec2 p=(floor(mod(gl_FragCoord.xy,17.))*.5+vec2(-4.+probe.y,-5.))*probe.x;
-          color=vec4(holdsSnow(nearTiles,p,probe.x,probe.z)?1.:0.,0.,0.,1.);
-        }`,
-          )
-          gl.linkProgram(program)
-          if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-            throw Error(gl.getProgramInfoLog(program))
-          gl.useProgram(program)
-          cases.forEach(({ tiles, m, offset, radius }, i) => {
-            gl.viewport(0, 17 * i, 17, 17)
-            gl.uniform4fv(gl.getUniformLocation(program, 'nearTiles'), tiles)
-            gl.uniform3f(gl.getUniformLocation(program, 'probe'), m, offset, radius)
-            gl.drawArrays(gl.TRIANGLES, 0, 3)
-          })
-          const out = new Uint8Array(17 * 17 * 4 * cases.length)
-          gl.readPixels(0, 0, 17, 17 * cases.length, gl.RGBA, gl.UNSIGNED_BYTE, out)
-          if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL failure')
-          const red = out.filter((_, k) => k % 4 === 0)
-          return cases.map((_, i) => [...red.subarray(289 * i, 289 * (i + 1))])
-        },
-        { source: sheetRead, cases },
-      )
-      for (const [i, { tiles, m, offset, radius }] of cases.entries())
-        pixels[i].forEach((red, index) => {
-          const x = (index % 17) / 2 - 4 + offset,
-            z = Math.floor(index / 17) / 2 - 5
-          let expected = true
-          for (const a of [-radius, radius])
-            for (const b of [-radius, radius])
-              expected &&= visible(tiles, Math.floor(x + a / m), Math.floor(z + b / m))
-          assert.equal(red, expected ? 255 : 0)
-        })
-    } finally {
-      await browser.close()
     }
+    const pixels = await withGPU(async ({ source, cases }) => {
+      const { engine, fragment } = window.fixture
+      const fx = await fragment({
+        width: 17, height: 17 * cases.length, uniforms: ['nearTiles', 'probe'],
+        source: 'precision highp float; precision highp int;\n' + source + `
+          uniform vec3 probe;
+          void main(){
+            vec2 p=(floor(mod(gl_FragCoord.xy,17.))*.5+vec2(-4.+probe.y,-5.))*probe.x;
+            gl_FragColor=vec4(holdsSnow(nearTiles,p,probe.x,probe.z)?1.:0.,0.,0.,1.);
+          }`,
+      })
+      try {
+        cases.forEach(({ tiles, m, offset, radius }, i) => {
+          engine.enableScissor(0, 17 * i, 17, 17)
+          fx.draw(e => {
+            e.setFloat4('nearTiles', ...tiles)
+            e.setFloat3('probe', m, offset, radius)
+          })
+        })
+        const red = (await fx.read()).filter((_, k) => k % 4 === 0)
+        return cases.map((_, i) => [...red.subarray(289 * i, 289 * (i + 1))])
+      } finally {
+        engine.disableScissor()
+        fx.dispose()
+      }
+    }, { source: sheetRead, cases })
+    for (const [i, { tiles, m, offset, radius }] of cases.entries())
+      pixels[i].forEach((red, index) => {
+        const x = (index % 17) / 2 - 4 + offset,
+          z = Math.floor(index / 17) / 2 - 5
+        let expected = true
+        for (const a of [-radius, radius])
+          for (const b of [-radius, radius])
+            expected &&= visible(tiles, Math.floor(x + a / m), Math.floor(z + b / m))
+        assert.equal(red, expected ? 255 : 0)
+      })
   })

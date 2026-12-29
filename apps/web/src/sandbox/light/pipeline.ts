@@ -756,6 +756,11 @@ export class Pipeline {
     const { engine } = this
     const { main, soak, w, h } = this.targets!
     if (!soak || main.samples !== 1 || soak.samples !== 1) return false
+    // Native copies ignore rasterizer clipping. Preserve untouched pixels
+    // with the normal fragment path during a partial pass. Babylon exposes
+    // the cached viewport but has no public getter for the scissor switch.
+    const v = engine.currentViewport
+    if (!v || v.x !== 0 || v.y !== 0 || v.width !== 1 || v.height !== 1 || engine['_scissorEnabled']) return false
     copyWeather(engine, main, soak, w, h)
     effect.setFloat('weatherTiles', 1)
     this.draw(points)
