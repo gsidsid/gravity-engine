@@ -988,7 +988,7 @@ export function createCloudPicture(
           m[i + 3],
         )
       aside.invertToRef(fromScreen)
-      const last = whole[1 - (drawn & 1)], next = whole[drawn & 1]
+      const sample = part, last = whole[1 - (drawn & 1)], next = whole[drawn & 1]
       const into = (to: RenderTargetWrapper, by: EffectWrapper) => {
         engine.bindFramebuffer(to)
         engine.bindAttachments(attachments)
@@ -999,7 +999,7 @@ export function createCloudPicture(
       // Publish the new history slot only after both stages have drawn.
       seen = undefined
       drawSkyPass(engine, scene, camera, quad, () => {
-        let effect = into(part!, wrapper)
+        let effect = into(sample, wrapper)
         set(effect)
         effect.setMatrix('fromScreen', fromScreen)
         quad.draw()
@@ -1022,8 +1022,8 @@ export function createCloudPicture(
         // rows carry different amounts of cloud for up to nine frames.
         const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
         effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
-        effect._bindTexture('newLight', part.textures![0])
-        effect._bindTexture('newBeside', part.textures![1])
+        effect._bindTexture('newLight', sample.textures![0])
+        effect._bindTexture('newBeside', sample.textures![1])
         effect._bindTexture('oldLight', last.textures![0])
         effect._bindTexture('oldBeside', last.textures![1])
         quad.draw()
