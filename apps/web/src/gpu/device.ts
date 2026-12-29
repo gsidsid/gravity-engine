@@ -1,12 +1,19 @@
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
 import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
+import type { WebGPUPipelineContext } from '@babylonjs/core/Engines/WebGPU/webgpuPipelineContext.js'
+import { WebGPUShaderProcessingContext } from '@babylonjs/core/Engines/WebGPU/webgpuShaderProcessingContext.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
-import { materialCompilers } from './shader.ts'
+import { compile, prepareMaterials } from './shader.ts'
 import { reserveVertices } from './vertices.ts'
+
+// Effects keep their original language for preprocessing and binding layout.
+// The pipeline context tells Babylon which language it receives at submission.
+class TranslatedMaterial extends WebGPUShaderProcessingContext {}
 
 class Renderer extends WebGPUEngine {
   private readonly materials = new MaterialProcessor()
+  private readonly preparing = new WeakMap<WebGPUPipelineContext, symbol>()
 
   override createVertexBuffer(...args: Parameters<WebGPUEngine['createVertexBuffer']>) {
     return typeof args[0] === 'number' ? reserveVertices(this, args[0], args[2]) : super.createVertexBuffer(...args)
@@ -24,6 +31,43 @@ class Renderer extends WebGPUEngine {
 
   override _getShaderProcessor(language: ShaderLanguage) {
     return language === ShaderLanguage.GLSL ? this.materials : super._getShaderProcessor(language)
+  }
+
+  override _getShaderProcessingContext(language: ShaderLanguage, pureMode: boolean) {
+    return language === ShaderLanguage.GLSL
+      ? new TranslatedMaterial(ShaderLanguage.WGSL, pureMode)
+      : super._getShaderProcessingContext(language, pureMode)
+  }
+
+  override async _preparePipelineContextAsync(...args: Parameters<WebGPUEngine['_preparePipelineContextAsync']>) {
+    const [context, vertex, fragment, raw, rawVertex, rawFragment, rebind, defines, varyings, key, ready] = args
+    const pipeline = context as WebGPUPipelineContext
+    if (!(pipeline.shaderProcessingContext instanceof TranslatedMaterial))
+      return super._preparePipelineContextAsync(...args)
+
+    // An effect may be rebuilt in place. Only this version may install stages
+    // or deliver a failure. isReady must not expose the previous pair meanwhile.
+    const device = this._device, ticket = Symbol()
+    this.preparing.set(pipeline, ticket)
+    pipeline.stages = null
+    const current = () => !this.isDisposed && !pipeline.isDisposed && this._device === device &&
+      this.preparing.get(pipeline) === ticket
+    const prefix = raw ? '' : '#version 450\n' + (defines ? defines + '\n' : '')
+    try {
+      const [vs, fs] = await Promise.all([
+        compile(this, prefix + vertex, 'vertex'),
+        compile(this, prefix + fragment, 'fragment'),
+      ])
+      if (!current()) return
+      // The original processed output is used for G-buffer write masks and
+      // ordering. Keep it visible to effects from the first ready callback.
+      return super._preparePipelineContextAsync(context, vs, fs, raw, rawVertex, rawFragment, rebind, null, varyings, key, () => {
+        pipeline.sources = { vertex, fragment, rawVertex, rawFragment }
+        ready()
+      })
+    } catch (error) {
+      if (current()) throw error
+    }
   }
 }
 
@@ -64,17 +108,13 @@ async function open(canvas: HTMLCanvasElement, { flight, largeWorld }: GPUOption
     },
   })
   try {
-    const tools = flight ? await materialCompilers(engine) : undefined
-    // Empty URLs prevent implicit CDN loads in native WGSL scenes.
+    // Only native WGSL reaches Babylon's backend. Never load CDN compilers.
     const local = { jsPath: '', wasmPath: '' }
-    await engine.initAsync(
-      tools ? { glslang: Promise.resolve(tools.glslang) } : local,
-      tools ? { twgsl: tools.twgsl } : local,
-    )
+    await engine.initAsync(local, local)
     // Keep input latency bounded when a flight frame costs more than one
     // display interval. The engine resumes as soon as a queue slot opens.
     engine.maxFramesInFlight = 2
-    if (tools) await engine.prepareGlslangAndTintAsync()
+    if (flight) await prepareMaterials(engine)
     return engine
   } catch (error) {
     engine.dispose()

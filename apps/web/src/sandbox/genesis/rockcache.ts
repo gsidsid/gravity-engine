@@ -140,12 +140,11 @@ export function rockCache(
   const skins = o.rocks.map(({ make, air }, i) => {
     const source = '#version 450\n' + skin_glsl + constants(make, weather(air, make)) + skin_side(sub(o.seed, i))
     const label = 'Rock skin ' + i
-    const module = device.createShaderModule({ label, code: compileSkin(engine, source, 'fragment') })
-    return build({
+    return waitFor(label, compileSkin(engine, source, 'fragment').then(code => device.createRenderPipelineAsync({
       label, layout, vertex,
-      fragment: { module, targets },
+      fragment: { module: device.createShaderModule({ label, code }), targets },
       depthStencil: { format: depth.format, depthWriteEnabled: false, depthCompare: 'equal' },
-    })
+    })))
   })
   type Kept = Tile & { patches: GPUTexture; group: GPUBindGroup }
   const tiles = new Map<number, Kept>()

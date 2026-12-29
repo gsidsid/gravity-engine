@@ -105,7 +105,7 @@ export function computeSurfaces(engine: WebGPUEngine, maps: InternalTexture[], s
   let pipelines: [GPUComputePipeline, GPUComputePipeline] | undefined
   let failure: unknown
   Promise.all([
-    build('Surface recipes', compile(engine, kernel(surface, encode, !!ground), 'compute')),
+    compile(engine, kernel(surface, encode, !!ground), 'compute').then(code => build('Surface recipes', code)),
     build('Surface mips', mipShader),
   ]).then(result => { pipelines = result }, error => { failure = error })
 

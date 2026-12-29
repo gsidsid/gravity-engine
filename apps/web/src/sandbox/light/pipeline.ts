@@ -538,7 +538,8 @@ export class Pipeline {
   }
 
   ready() {
-    return this.haze.ready && Object.values(this.stages).every((s) => !s || s.effect.isReady())
+    return (!this.temporal || this.temporal.ready()) && this.haze.ready &&
+      Object.values(this.stages).every((s) => !s || s.effect.isReady())
   }
 
   private allocate(width: number, height: number, output?: {

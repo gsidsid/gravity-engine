@@ -118,13 +118,16 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
     dust_tone: [.48, .28, .17], life: .225, bare_ky: 12, flakes: .3 }
   const rocks = [known.limestone, known.sandstone].map(make => ({ make, air }))
   const cache = rockCache({ _device: device }, { rocks, seed: 2026, texels: 1 },
-    (_engine, source, stage) => { sources.push({ source, stage }); return 'recorded' })
+    async (_engine, source, stage) => { sources.push({ source, stage }); return 'recorded' })
+  assert.equal(pipelines.length, 2)
+  assert.ok(!cache.rehearse(1))
+  await Promise.resolve()
   assert.equal(pipelines.length, 4)
   assert.ok(sources.some(({ source, stage }) => stage === 'fragment' && source.includes('2018584550u')))
   assert.ok(!cache.rehearse(1))
   assert.equal(submissions, 0)
   for (const p of pipelines) if (p.label !== 'Rock skin 1') p.ready()
-  await Promise.resolve()
+  await new Promise(setImmediate)
   assert.ok(!cache.rehearse(1))
   assert.ok(cache.rehearse(0))
   const vertices = {}, indices = {}
@@ -142,7 +145,7 @@ test('native pipeline readiness leaves a partial stone intact and each submitted
   const before = structuredClone(cache.plan.held)
   const published = writes.length
   pipelines.find(p => p.label === 'Rock skin 1').ready()
-  await Promise.resolve()
+  await new Promise(setImmediate)
   assert.ok(cache.rehearse(1))
   assert.ok(cache.rehearse(1))
   assert.deepEqual(cache.plan.held, before)

@@ -435,7 +435,7 @@ if (process.argv.includes('--gpu'))
           'observer', 'lens', 'clip', 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving',
           'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet',
         ], ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'])
-        await control.effect.whenCompiledAsync()
+        await Promise.all([control.effect.whenCompiledAsync(), program.prepared])
         async function studyResolve(w, h, width, height, timing) {
           const texture = (width, height, storage = false) => engine.createRenderTargetTexture({ width, height }, {
             type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,

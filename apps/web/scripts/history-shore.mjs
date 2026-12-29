@@ -29,6 +29,7 @@ async function probe() {
       'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
   })
   const temporal = new Temporal(engine)
+  await temporal.prepared
   const output = engine.createRenderTargetTexture({ width, height }, {
     type: Constants.TEXTURETYPE_HALF_FLOAT, format: Constants.TEXTUREFORMAT_RGBA,
     creationFlags: Constants.TEXTURE_CREATIONFLAG_STORAGE, samplingMode: Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
