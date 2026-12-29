@@ -88,8 +88,7 @@ export function windrow(t:Shell,p:Edge,dry:boolean,key:number,small:boolean){
 
 // The street face is downstream of handcart traffic. Bare metal shows
 // only on the working face of a contact pad. The moisture tail starts
-// at its lower seam. On porous stone the outer ply of a paper seal
-// comes away first, leaving the line of adhesive and torn backing.
+// at its lower seam. Only the line of adhesive remains on porous stone.
 function patina(t:Shell,p:Edge,dry:boolean){
   const face=(a:V,b:V,c:V,m:Coating)=>t.face([a,b,c],m,[0,0,1])
   if(dry){
@@ -109,50 +108,90 @@ function patina(t:Shell,p:Edge,dry:boolean){
     }
     return
   }
-  const glue=metal.grit(0x6a685f)
-  // Axial stations give this one torn corner a genuine lifted return.
-  // Neither ordinary street labels nor the release tag emits light.
-  const columns:[number,number,number,number,Coating][]=[
-    [-.371,.116,.225,-.002,glue],[-.353,.111,.242,.003,glue],
-    [-.329,.108,.23,.004,pulp],[-.309,.124,.205,.005,rag],
-    [-.26,.089,.222,.008,rag],[-.246,.103,.196,.009,faded],
-    [-.213,.071,.201,.013,rag],[-.154,.118,.187,.027,rag],
-  ]
-  for(let i=1;i<columns.length;i++){
-    const [x,y,z,d]=columns[i-1],[u,v,w,e,m]=columns[i]
-    const a=p(x,y,d),b=p(x,z,d),c=p(u,v,e),f=p(u,w,e)
-    face(a,b,c,m);face(c,b,f,m)
+  // The pressure wash left two friable lines of adhesive just above
+  // the floor joint. Both taper out inside the grit of the plinth.
+  const glue=metal.grit(0x645e4f)
+  const rub=(u:number,v:number,w:number,m:Coating)=>{
+    const a=p(u,v,-.002), b=p(u+w*.25,v-.003,.002)
+    const c=p(u+w*.41,v-.011,.0014), d=p(u+w,v-.005,-.001)
+    face(a,b,c,m)
+    face(c,b,d,m)
   }
-  const a=p(-.154,.118,.027),b=p(-.154,.187,.027),c=p(-.181,.159,.042)
-  face(a,b,c,pulp)
-  // Narrow fragments of backing below the tear are bedded in the stone.
-  face(p(-.329,.081,-.002),p(-.294,.069,.003),p(-.243,.075,-.001),glue)
-  face(p(-.121,.198,-.001),p(-.071,.183,.004),p(-.044,.175,-.001),pulp)
+  rub(-.319,.039,.072,glue)
+  rub(-.272,.046,.047,ash)
+  rub(-.213,.032,.086,glue)
 }
 
-// Wet receipt under an aisle column or an ochre release liner at a
-// transfer shop. The raised leading edge actually meets the concrete.
+// Cross sections of pressed paper in millimetres. Keep a continuous
+// fold next to the wall and a separate shallow turned corner street-side.
+// The two slots in the dry liner are punched through the stock.
+type SheetRow=[x:number,set:number,end:number,a:number,b:number,c:number,d:number,print?:Coating|null]
+const fibre=metal.grit(0x8a8574), damp=metal.grit(0x656458)
+const straw=metal.grit(0xa28968), red=metal.grit(0x8c5038)
+const wetSlip:SheetRow[]=[
+  [-328,39,106,2,3,6,8],
+  [-321,29,122,0,2,4,6],
+  [-296,18,127,3,2,2,5,damp],
+  [-281,12,125,6,4,2,3,faded],
+  [-276,10,125,7,5,3,3,damp],
+  [-270,9,126,10,7,3,2,faded],
+  [-234,1,125,19,9,5,2],
+  [-205,-2,121,34,13,6,3],
+  [-189,-1,120,31,9,5,4],
+  [-164,2,123,21,4,3,1],
+  [-142,4,126,11,2,1,0],
+  [-129,8,127,6,3,2,2,faded],
+  [-104,13,128,4,1,3,8,damp],
+  [-84,19,127,2,3,6,14],
+  [-78,22,116,3,5,7,14],
+]
+const dryLiner:SheetRow[]=[
+  [-387,42,124,7,6,5,2],
+  [-373,27,138,4,4,2,0],
+  [-348,17,142,3,2,1,3],
+  [-326,12,144,5,4,2,6,red],
+  [-317,9,146,6,8,7,10],
+  [-298,5,145,9,13,11,15,red],
+  [-286,3,145,9,14,13,14,red],
+  [-266,1,142,11,11,9,12],
+  [-228,-2,134,15,5,3,5],
+  [-176,4,128,7,1,2,3,pulp],
+  [-129,12,123,3,3,1,0],
+  [-117,13,122,4,4,1,1,null],
+  [-91,16,119,8,7,4,3],
+  [-79,19,118,12,11,5,4,null],
+  [-52,25,113,18,15,7,3],
+]
+function paper(t:Shell,p:Edge,dry:boolean){
+  const rows=dry?dryLiner:wetSlip
+  const surface=dry?straw:fibre
+  let prev:V[]|undefined
+  for(let j=0;j<rows.length;j++){
+    const [x,set,end,a,b,c,d,print]=rows[j]
+    const row=[
+      p(x*.001,a*.001,set*.001),
+      p((x+3)*.001,b*.001,(set+17)*.001),
+      p((x+6)*.001,c*.001,(set+(dry?42:49))*.001),
+      p((x+14)*.001,d*.001,end*.001),
+    ]
+    if(prev)for(let k=0;k<3;k++){
+      if(print===null&&k===1)continue
+      const m=k===0?(dry?pulp:damp):k===1?(print??surface):
+        dry&&print===red&&j<6?red:!dry&&j===11?faded:surface
+      t.face([prev[k],prev[k+1],row[k]],m,Y)
+      t.face([prev[k+1],row[k+1],row[k]],m,Y)
+    }
+    prev=row
+  }
+}
+
+// Wet receipt under an aisle column or a dry liner from the service crate.
+// The raised leading edge actually meets the concrete.
 // The opposite shoe catches only material swept out of the joint.
 export function toe(t:Shell,p:Edge,dry:boolean,left:boolean){
   if(left){
     patina(t,p,dry)
-    strip(t,p,dry?[
-      [-.389,.014,.026,.088,0,.027,kraft],
-      [-.316,.031,-.006,.144,.026,.027,pulp],
-      [-.269,.059,.014,.163,.051,.027,kraft],
-      [-.208,.028,.009,.164,.022,.031,kraft],
-      [-.178,.019,.018,.163,.014,.031,lacquer],
-      [-.067,0,.039,.139,.004,.025,kraft],
-      [-.038,.011,.037,.096,0,.035,pulp],
-    ]:[
-      [-.346,0,.062,.116,.003,.013,rag],
-      [-.268,.022,.037,.141,.007,.013,rag],
-      [-.248,.029,.029,.148,.008,.012,faded],
-      [-.209,.046,.019,.151,.032,.012,rag],
-      [-.118,.008,-.006,.136,.021,.011,rag],
-      [-.064,.017,.004,.134,.046,.011,faded],
-      [-.006,.004,.006,.093,0,-.009,rag],
-    ])
+    paper(t,p,dry)
   }
   // Chipped edge of the shoe with a thin mineral crust. At the wall it
   // bites 3 mm into the casting, then descends to the footway in steps.

@@ -122,6 +122,83 @@ if(arcadeZone>=0){
       cut=.21*route+.16*burn*route+.112*heel+.37*scrapeCut;
       reveal=(.147*edge+.087*hit+.041)*mineral;
       roughen=.14*grain+.136*mineral;
+
+      // The screen and sump replace a single paving unit, not a tiled
+      // material. Side clearances match serviceSump. Read the cast lips
+      // in metres so the throat stays legible at the held camera.
+      bool heatedStep=portDust.w>.51;
+      vec2 well=vec2(-p.x-(heatedStep?3.669:3.6385),
+        p.z-(kiln?2.39827:-.19675)+(heatedStep?0.:.0045));
+      if(well.x> -1.811&&abs(well.y)<2.093){
+        vec2 halfBed=vec2(heatedStep?.272:.3925,(kiln?1.00419:.99725)-(heatedStep?.237:.0865));
+        vec2 rim=halfBed-abs(well);
+        float inset=min(rim.x,rim.y);
+        float field=1.-smoothstep(.386,1.,max(abs(well.y)*.524,max(0.,-well.x)*.613));
+        float grit=0.;
+        if(scale>.001){
+          // Ankle-height scatter is biased to the outlet side, with
+          // broken chamotte in the saw cut and a few larger flakes.
+          // One stable cell sample yields an offset and a turned,
+          // uneven outline. Keep the softened edge within its cell.
+          // Filtering shrinks the contrast of subpixel grains.
+          vec2 uv=vec2(well.x+.27*well.y,well.y-.29*well.x)*vec2(27.,35.);
+          uv.x+=.5*floor(uv.y);
+          float flake=lumenHash(floor(uv));
+          vec3 r=fract(flake*vec3(7.91,41.68,131.27));
+          vec2 s=fract(uv)-.5-.259*(r.xy-.5);
+          s.y+=s.x*(r.y-.5);
+          float shape=max(abs(s.y),length(vec2(s.x,s.y*.78))+.195*s.x);
+          float size=.046+.127*r.z*r.z;
+          float blur=min(.093,.022+pitch*16.);
+          grit=scale*smoothstep(.641,.898,flake+.198*grain)*
+            (1.-smoothstep(size-blur,size+blur,shape))*min(1.,size*.044/pitch);
+        }
+        if(inset>.093&&stock==65){
+          // Wide screens use interrupted, staggered punches. The
+          // cast bronze strainers follow the two diagonal channels.
+          // Frost has broad insulated lands between parallel flutes.
+          vec2 q=well;
+          vec2 stepM=heatedStep?vec2(.054,.109):kiln?vec2(.089,.043):vec2(.041,.106);
+          if(!heatedStep&&!kiln)q.y+=.614*abs(well.x);
+          if(!heatedStep&&kiln)q.x+=floor(q.y/stepM.y)*stepM.x*.5;
+          q=(fract(q/stepM+.5)-.5)*stepM;
+          vec2 throat=heatedStep?vec2(.001,.028):kiln?vec2(.021,.0):vec2(.0,.031);
+          vec2 lug=q-clamp(q,-throat,throat);
+          float bore=length(lug),width=heatedStep?.0067:.0084;
+          float clear=1.-smoothstep(.014,.056,pitch);
+          float stamp=clear*min(1.,width*2./pitch)*smoothstep(.094,.121,inset);
+          float slot=1.-smoothstep(width-.001,width+.001+pitch*.72,bore);
+          float bevel=1.-smoothstep(width,width+.0047+pitch*.72,bore);
+          float perforation=stamp*slot;
+          cut+=.81*perforation;
+          occlude+=.79*perforation+.12*(1.-smoothstep(.108,.149,inset));
+          polish+=.94*stamp*(bevel-slot)+.28*(1.-wipe);
+          bump.xz+=vec2(-lug.x,lug.y)*stamp*(bevel-slot)*(38./(1.+pitch*83.));
+          roughen+=.16*perforation;
+        }else if(inset>0.){
+          // Countersunk locks and an edge witness on the kiln casting.
+          float d=length(rim-.045);
+          float screw=(1.-smoothstep(.011,.019+pitch,d))*min(1.,.021/pitch);
+          float seat=(1.-smoothstep(.019,.029+pitch,d))*min(1.,.041/pitch);
+          float warning=kiln&&!heatedStep&&stock==72&&well.x<-.309?
+            smoothstep(.059,.182,.5-abs(fract((well.y+well.x)*6.91)-.5))*
+              (1.-smoothstep(.008,.05,pitch))*(1.-.73*wipe):0.;
+          cut+=.57*seat-.614*screw;
+          occlude+=.37*seat;
+          polish+=screw;
+          albedo=mix(albedo,vec3(.466,.288,.094),warning);
+        }
+        float drift=field*smoothstep(.326,.814,cloud*.49+wipe*.51+.396*grain);
+        float deposit=drift*(1.-smoothstep(-.32,.0,inset))*(.32+.68*min(1.,grit+wipe));
+        float damp=smoothstep(.32,.819,.49*wipe+.51*cloud+.24*grain)*
+          (1.-smoothstep(.07,.59,abs(inset+.078)+.059*grain))*field;
+        float gritBed=grit*field*(.071+.818*drift);
+        vec3 driftColor=heatedStep?vec3(.335,.382,.38):kiln?vec3(.364,.144,.062):vec3(.238,.174,.084);
+        albedo=mix(albedo,driftColor,reach*min(.7,.26*deposit+.72*gritBed));
+        cut+=.277*damp;
+        roughen+=.16*gritBed-.328*damp;
+        occlude+=.269*gritBed+.147*damp;
+      }
     }else{
       // Boot scuffs on the hinged strike, and small, directional
       // chips along the vertical channel nearest the reader and lock.
