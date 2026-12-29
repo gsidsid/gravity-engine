@@ -11,7 +11,7 @@ const list:readonly [Marque,string][]=[
   ['SEN','Kado'],     ['ROTHE','Ordo'],   ['HARROW','H60C'],
   ['SEN','Ito'],      ['HARROW','H42'],   ['SEN','Soji'],
   ['HARROW','D4'],    ['ROTHE','Vesper'], ['SEN','Nami'],
-  ['HARROW','D7'],    ['ROTHE','Consul'],
+  ['HARROW','D7'],    ['ROTHE','Consul'], ['SEN','Mica'],
 ]
 export function manufacturer(id:number):Marque{return list[id][0]}
 export function modelName(id:number){return list[id][1]}

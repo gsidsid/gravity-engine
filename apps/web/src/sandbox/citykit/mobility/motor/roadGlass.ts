@@ -1,3 +1,5 @@
+import { micaRails } from '../workshop/micaPlan.ts'
+import { micaLoad } from '../workshop/micaCargo.ts'
 import { consulRails } from '../workshop/consulPlan.ts'
 import { consoleBox, insulation, outsidePlant } from '../heavy/drawbarOptics.ts'
 
@@ -37,7 +39,7 @@ const stations:Rail[][]=[
     [-.111,.928,.839, -.173,1.653,.762],
     [.998,.94991,.83668, .721,1.641,.746],
     [1.307,.968,.839, .903,1.606,.702],
-  ], consulRails,
+  ], consulRails, micaRails,
 ]
 const vector=(...values:number[])=>'vec'+values.length+'('+values.map(x=>x.toFixed(6)).join(',')+')'
 const plans=stations.map((rails,i)=>{
@@ -55,7 +57,7 @@ const sidelights=stations.map((rails,i)=>{
   const panels:string[]=[]
   const span=(a:Rail,b:Rail,k:number)=>Math.hypot(a[k]-b[k],a[k+1]-b[k+1],a[k+2]-b[k+2])
   const height=(p:Rail)=>Math.hypot(p[0]-p[3],p[1]-p[4],p[2]-p[5])
-  for(let j=i===0||i===3?2:1;j<rails.length;j++){
+  for(let j=i===0||i===3||i===4?2:1;j<rails.length;j++){
     const a=rails[j-1],b=rails[j]
     const slope=(b[3]-b[0])/(b[4]-b[1])
     const test=j===rails.length-1?'':'if(at.z<'+b[0]+'+(at.y-'+b[1]+')*'+slope.toFixed(6)+')'
@@ -121,7 +123,7 @@ const aperture = String.raw`
           #if defined(PORT_FACE) && defined(THIN_INSTANCES) && !defined(CITY_SHAPES)
             // Fitted Y is unoccupied on negative-lot road glass.
             // Do not decode dimensions from an atlas or an apron vehicle.
-            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<13.5)
+            if(motorLights.y<0.&&fitted.y>9.5&&fitted.y<14.5)
               cabinID=int(floor(fitted.y+.5));
           #endif
           bool enclosed=vDiffuseUV.y< -11.03125;
@@ -129,9 +131,10 @@ const aperture = String.raw`
           // The licensed saloon runs on the 3.76 m gauge, with a low
           // scuttle and two forward-facing rows instead of a bus cabin.
           bool saloon=cabinID==13;
-          bool compact=job==0||job==4||saloon;
+          bool mica=cabinID==14;
+          bool compact=job==0||job==4||saloon||mica;
           bool coach=job==3&&!saloon;
-          bool single=job==1||job==2||job==5;
+          bool single=(job==1&&!mica)||job==2||job==5;
           // Sill, head, half-width at sill and narrowing to the roof.
           // Ends are the feet and heads of both end posts, in local Z.
           // Drive is X, seat centre Z, instrument centre Y and bezel Z.
@@ -139,7 +142,7 @@ const aperture = String.raw`
           vec4 ends=vec4(-1.992,1.213,-1.112,.464);
           vec4 drive=vec4(-.337,.111,.874,.544);
           float offsetX=0.,floorY=.584;
-          if(job==1){
+          if(job==1&&!mica){
             sash=vec4(1.142,2.001,.881,.036);offsetX=.023;
             ends=vec4(.17,1.872,.216,1.699);drive=vec4(-.344,.61,1.255,1.263);
           }else if(job==2){
@@ -176,6 +179,7 @@ const aperture = String.raw`
               sash=vec4(.915,1.657,.838,.108);
             }
           }
+          if(mica){drive=vec4(-.344,.178,1.036,.832);floorY=.584;}
           if(saloon){drive=vec4(-.413,.442,.991,.886);floorY=.484;}
           if(single||job>=6)floorY=sash.x-.071;
           vec4 screenY=vec4(0.),screenX=vec4(0.);
@@ -238,6 +242,7 @@ const aperture = String.raw`
           if(cabinID==10)stripTint=vec3(.901,.692,.514);
           if(cabinID==11)stripTint=vec3(.519,.764,.741);
           if(cabinID==12)stripTint=vec3(.811,.667,.468);
+          if(mica)stripTint=vec3(.682,.872,.815);
           if(saloon)stripTint=vec3(.921,.766,.591);
           vec3 fill=vec3(.31+.69*roadDay)+stripTint*night*(coach?.68:job==0?.19:.081);
           float bank=1.-smoothstep(.01,.36,sash.y-hit.y);
@@ -376,6 +381,7 @@ const aperture = String.raw`
 const chairs = String.raw`
           float seatTop=coach?1.48:job==0?1.073:job==4?1.244:sash.y-.219;
           float seatBottom=coach?.977:job==0?.702:job==4?.763:sash.x+.121;
+          if(mica){seatBottom=.728;seatTop=1.237;}
           if(saloon){seatBottom=.698;seatTop=1.203;}
           float seatRise=seatTop-seatBottom;
           vec3 leather=job==0?vec3(.218,.134,.082):job==4?vec3(.296,.203,.129):
@@ -383,6 +389,7 @@ const chairs = String.raw`
           if(cabinID==10)leather=vec3(.281,.164,.109);
           if(cabinID==11)leather=vec3(.114,.208,.219);
           if(cabinID==12)leather=vec3(.136,.151,.143);
+          if(mica)leather=vec3(.121,.178,.184);
           if(saloon)leather=vec3(.299,.151,.093);
           leather*=.88+.17*fract(unit*.347);
           if(single)leather+=job==1?vec3(.067,.059,.031):
@@ -391,7 +398,7 @@ const chairs = String.raw`
           // transverse seats and the two rows into one intersection,
           // including the taller seats above the shuttle wheel wells.
           if(job<6&&D.y<-.018){
-            float secondZ=coach?(enclosed?-1.366:-drive.y):pickup?drive.y:saloon?-1.027:job==4?-.844:-.736;
+            float secondZ=coach?(enclosed?-1.366:-drive.y):(pickup||mica)?drive.y:saloon?-1.027:job==4?-.844:-.736;
             float along=single?drive.y+.081:(drive.y+secondZ)*.5;
             float rowGap=single?0.:(drive.y-secondZ)*.5;
             float tBase=(seatBottom+(single?.0495:.0555)-P.y)*inv.y;
@@ -422,7 +429,7 @@ const chairs = String.raw`
           }
           // Two seats per row, one seat in offset work cabs. Viewing the
           // same row through successive side windows preserves its depth.
-          int seats=single?1:job>=6||pickup?2:4;
+          int seats=single?1:job>=6||pickup||mica?2:4;
           for(int chair=0;chair<4;chair++){
             if(chair>=seats)break;
             bool second=chair>1;
@@ -542,7 +549,7 @@ const controls = String.raw`
             vec3 size=vec3(.21,.081,.065);
             nearT=(meter-P-size*dir)*inv;farT=(meter-P+size*dir)*inv;
             t=max(nearT.x,max(nearT.y,nearT.z));
-            vec3 phosphor=job==1||job==2?vec3(.65,.33,.103):
+            vec3 phosphor=(job==1&&!mica)||job==2?vec3(.65,.33,.103):
               job==5?vec3(.139,.446,.733):vec3(.129,.497,.436);
             if(t>.0&&t<closest&&min(farT.x,min(farT.y,farT.z))>t){
               vec3 d=P+t*D-meter;
@@ -603,7 +610,7 @@ const controls = String.raw`
               float row=1.-smoothstep(.004,.009+aa,abs(fract(v.y*32.)-.5)*.03125);
               cabin=vec3(.082,.105,.115)*fill;
               cabin+=phosphor*(v.z<-.048?.27+.34*row:.064)*face;
-              if(job==1||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
+              if((job==1&&!mica)||job==2)cabin+=vec3(.551,.076,.02)*(1.-smoothstep(.013,.018+aa,length(v.xy-vec2(.061,.046))));
               closest=t;
             }
           }
@@ -693,6 +700,7 @@ export const roadGlass = String.raw`
         #ifdef MOTOR_TRACTION
         if(reach>0.){
           ${aperture}
+          ${micaLoad}
           ${chairs}
           ${controls}
           ${consoleBox}

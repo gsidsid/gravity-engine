@@ -1,4 +1,4 @@
-name: Capital kerbfeltroom study
+name: Capital kerbmica study
 on:
   workflow_dispatch:
 permissions:
@@ -55,79 +55,36 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Heat
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/salesHeat.mjs seatplan/live.json seatplan/alternate.json 2>&1|tee heat.txt; fi
-      - name: fit
+      - name: Mica
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          CARS=1 THEMES=$name node tools/capital/dispatch/salesfit.mjs 2>&1|tee fit.txt
-      - name: park
+          SHEET=1 THEMES=$name node tools/capital/dispatch/mica.mjs 2>&1 | tee mica.txt
+      - name: Pane
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1|tee park.txt
-      - name: Roofs
+          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/micaPane.mjs 2>&1 | tee glass.txt
+      - name: Fleet
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/coveredStock.mjs 2>&1|tee cover.txt
-      - name: Rooms
+          THEMES=$name STANDING=1 node tools/capital/dispatch/micaFleet.mjs seatplan/live.json seatplan/alternate.json 2>&1 |tee fleet.txt
+      - name: Paint
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/dining.mjs 2>&1 |tee rooms.txt
-      - name: Doors
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/diningWalk.mjs seatplan/live.json 2>&1 |tee walks.txt
-      - name: Cover
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name RETAIL=1 node tools/capital/dispatch/coveredRooms.mjs 2>&1 |tee cover.txt
-      - name: Hatch
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          RETURNS_GL=1 THEMES=$name node tools/capital/dispatch/diningHot.mjs 012 2>&1 |tee merchantHot.txt
-      - name: Frame
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/joineryWalk.mjs seatplan/live.json 2>&1 |tee entries.txt
-      - name: Trade
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/diningTrade.mjs 2>&1 |tee trade.txt
-      - name: Finish
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          THEMES=$name node tools/capital/dispatch/diningFinish.mjs 2>&1 |tee finish.txt
+          SHEET=1 PAINT_GL=1 THEMES=$name node tools/capital/dispatch/micaPaint.mjs 2>&1 | tee lacquer.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbfeltroom-${{ matrix.mission }}
+          name: kerbmica-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
             *.jpg
             *.json
-            *.png
