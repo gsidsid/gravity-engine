@@ -4,6 +4,7 @@ import { pair, seal, soot } from '../tenants/workbench'
 import { ash, brass, chalk, clay, coal, elm, jade, nickel, rust, steel, tea, vertical } from '../merchants/diningRoom'
 import { type Room, claywash, gun, kiln, pearl, plaster, slate, soffit, stool, taskbar, trestle } from './refectoryKit'
 import { coolingRack, dryer, heatTreatment, reclaim } from './refectoryCeramic'
+import { ceramicStudio } from './hotplateSlip'
 
 const coalface=metal.grit(0x382421),fire=metal.ceramic(0xd27632)
 const brick=metal.grit(0x9b5131),mortar=metal.grit(0x694838)
@@ -158,6 +159,7 @@ export function pottery(r:Room){
   const slip=name==='SLIPWARE',forming=name==='CLAY',h=w/2
   if(slip){
     kilnHouse(r,-h+1.751)
+    ceramicStudio(r)
     // A kneading board and a fresh lump of red slip stay below the
     // sight line to the open firing arch.
     const a=-h+1.447,z=d-1.314

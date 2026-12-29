@@ -4,6 +4,7 @@ import { metal } from '../../port/metalwork'
 import { type V, type Coating, Z } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import sizes from './sizes.json' with { type: 'json' }
+import { galleryWalls } from '../../citykit/glazing/passageCase'
 import { plans } from './plans'
 
 export const down: V = [0, -1, 0],
@@ -61,10 +62,7 @@ export function address(g: Works, theme: PortTheme, id: number, lod: number) {
   const woodwork = ice ? p.flank : dry ? bronze : wood
   // The clear aisle runs through both doorways. Nothing at eye level
   // extends into the 6.4 metre strip reserved in the walking survey.
-  const edge = u - 1.71,
-    side = 4.26,
-    back = -v + 2.124,
-    front = v - plan.porch
+  const { edge, side, back, front } = galleryWalls(id)
   const base = plan.base,
     ceiling = Math.min(7.19, base - 1.133)
   const box = (m: Coating, x: number, y: number, z: number, w: number, h: number, d: number, k = 0) =>

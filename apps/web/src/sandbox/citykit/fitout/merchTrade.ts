@@ -5,6 +5,7 @@ import { pottery } from './refectoryKiln'
 import { backshop } from './refectoryTrades'
 import { darkroom, binding } from './refectoryPrint'
 import { pipeBench } from './refectoryWorkshop'
+import { reelHood } from './benchroomGauge'
 
 // A low copy press with two separate steel rollers and a transverse bar.
 function press(q:Stand,x:number,h:number){
@@ -97,6 +98,7 @@ export function workshop(r:Room){
     r.box(leather,x+.701,h+.173,d-.953,.561,.057,.418)
     if(b.id===3)vessel(q,x+.71,h+.198,2)
   }
-  taskbar(r,x,d-1.053,2.327,b.id===6?2.823:2.499,!edit&&b.id!==6)
+  if(edit||name==='CHAIN FERRY')reelHood(r,x,h,edit)
+  else taskbar(r,x,d-1.053,2.327,b.id===6?2.823:2.499,b.id!==6)
   backshop(r,hand,x)
 }

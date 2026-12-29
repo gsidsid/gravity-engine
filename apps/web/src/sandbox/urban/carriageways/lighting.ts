@@ -45,13 +45,22 @@ export function spill(root: TransformNode) {
     for (let i = 0; i < Math.min(limit, cars.length); i++) {
       const { p, id, range } = cars[i]
       if (range > 156 ** 2) break
-      const short = id===0 && !cars[i].local && coachSlot(id,cars[i].number,true)===17
-      const [gap, h, front, back] = short ? coupeLamps : lamps[id]
+      // A passing vehicle carries the running gear id. Resolve the drawn
+      // body just as the traffic batch does before choosing a lamp guide.
+      const slot = id===0||id===4 ? coachSlot(id,cars[i].number,!cars[i].local) : id
+      const [gap, h, front, back] = slot===17 ? coupeLamps : lamps[id]
+      // Millimetres measured through the white bar and lower stop bank at
+      // x = ±552 mm. All detail levels meet the same optical station.
+      const guide = slot===0 || slot===4 || slot===17
+      const day = slot===0 ? .6328 : slot===4 ? .6954 : h
+      const stop = slot===0 ? .618 : slot===4 ? .634 : slot===17 ? .6205 : h
       const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
       for (let end = 0; end < 2; end++) {
         const sign = end ? -1 : 1
-        const offset = end ? back - 0.085 : front + 0.085
-        lampPair(pair, p, gap, h, offset, pitch)
+        const lens = end ? back : front
+        // Put the halo just clear of the glass, including at a banked
+        // approach. The separate surface beam keeps its longer standoff.
+        lampPair(pair, p, gap, end ? stop : day, lens + sign*(guide ? .018 : .085), pitch)
         const x = pair[0], y = pair[1], z = pair[2]
         const color = end ? low : high
         const power = end ? rearLamp(p.brake, dipped) : 630 * dipped
@@ -71,14 +80,15 @@ export function spill(root: TransformNode) {
           data[j] = 0
         }
         if (i > 1 || range > 74 ** 2) continue
+        if (guide) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
         const beam = beams[i * 2 + end],
           length = (end ? 0.43 : 3.56) * pitch
-        surfaceLamp(beam.from, world, x, y, z)
+        surfaceLamp(beam.from, world, pair[0], pair[1], pair[2])
         surfaceLamp(
           beam.to, world,
-          x + sign * length * p.dx,
-          y + length * (sign * p.grade - 0.08),
-          z + sign * length * p.dz,
+          pair[0] + sign * length * p.dx,
+          pair[1] + length * (sign * p.grade - 0.08),
+          pair[2] + sign * length * p.dz,
         )
         beam.reach = end ? 2.97 : 7.42
         for (let k = 0; k < 3; k++) beam.color[k] = color[k] * power * 0.000057

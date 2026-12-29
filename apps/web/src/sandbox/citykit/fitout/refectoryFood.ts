@@ -10,6 +10,8 @@ import { type Room, gun, opal, plaster, slate, soffit, taskbar, trestle } from '
 import { feature } from './refectoryBack'
 import { furnishings } from './refectoryService'
 import { service } from './refectoryTrades'
+import { scullery, passShelf } from './hotplateWash'
+import { coldEnd, sideScreens } from './hotplateWing'
 
 const apricot=metal.ceramic(0xd89756),cream=metal.grit(0xd6bb88),crust=metal.grit(0x9a5429)
 const espresso=metal.grit(0x49352b), obsidian=metal.ceramic(0x294544)
@@ -143,6 +145,7 @@ function pantryBar(r:Room,x:number,z:number,w:number){
   box(obsidian,end,1.215,z-.021,.319,.172,.026)
   box(bead,end-.102,1.21,z-.004,.061,.063,.012)
   r.light(x,.86,z+.408,w*.427,.512)
+  if(r.name==='PANTRY'||r.name==='DINING')passShelf(r,x,z,r.name==='PANTRY')
 }
 
 // The kitchen and the seats below use the same real footprints as the
@@ -157,7 +160,7 @@ export function pantry(r:Room){
   const late=name==='INTERVAL'
   const s=home||coffee||news||late?1:-1
   const galley=s*(half-1.662)
-  kitchen(b,galley,style,soffit,2.506,name)
+  kitchen(home?r:b,galley,style,soffit,2.506,name)
   r.light(galley,2.041,.673,1.189,1.382)
   const back=(x:number,w:number)=>{
     if(teaRoom||coffee||late)return service(r,x)
@@ -169,7 +172,8 @@ export function pantry(r:Room){
     feature(r,news?-.316:-1.164,w-(news?5.838:7.292))
   }else{
     const well=galley-s*2.318
-    wash(r,well,1.438,style===0?tea:home?rust:r.field)
+    if(home||dinner)scullery(r,well,home)
+    else wash(r,well,1.438,style===0?tea:r.field)
     const opposite=-s*(half-1.331)
     back(opposite,2.093)
     const span=w-7.224
@@ -194,11 +198,13 @@ export function pantry(r:Room){
   if(home){
     // Cooks face the griddle. The cutlery landing has a clear return at
     // one end. Two individual oak chairs are nearest the street.
+    coldEnd(r)
     pantryBar(r,galley-.333,2.226,3.052)
     taskbar(r,galley-.36,2.34,2.293,2.317,false)
     seat(-half+1.626,d-.791,5,4)
     rail(half-1.964,d-.527,3.064,3)
   }else if(dinner){
+    sideScreens(r)
     pantryBar(r,-half+1.662,2.067,2.356)
     seat(half-1.708,2.411,3,4,true)
     seat(-half+1.919,d-.931,6,4,true)

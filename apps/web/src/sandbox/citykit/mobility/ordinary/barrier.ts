@@ -2,29 +2,8 @@ import { roll } from '../abrasion/places'
 import { mill as rework } from '../abrasion/pressing'
 import { type Shop, amber, boot, edge, mill, tape, zinc } from './steel'
 
-// Footprint and cap agree at every section, including the 440 mm
-// light-mast plinth. A recessed longitudinal slot is the cableway.
-export function median(a:Shop){
-  const {p,press,t,mid,fine,dry,ice,side,die,bolt}=a
-  const rail=dry?mill:ice?p.frame:zinc
-  press([0,1.05],[[.22,1.05,rail],[.252,1.018,edge],[.252,.944,rail],
-    [.209,.901,mill],[.209,.812,boot],[.262,.759,mill],
-    [.262,.478,p.rib],[.399,.341,p.rib],[.399,.218,p.flank],
-    [.384,.203,p.frame],[.384,.171,boot],[.407,.148,p.frame],[.44,0,p.flank]])
-  if(!mid)return
-  for(const x of [-12,0,12]){
-    // Reflective buttons on a pressed base, never an emissive billboard.
-    die(boot,x,.668,.299,.393,.126,.059,.023,true)
-    t.box(ice?tape:amber,side(x,.671,.302),[.289,.062,.013])
-    if(!fine)continue
-    for(const u of [x-5.89,x+.79]){
-      die(rail,u,.603,.276,.193,.323,.041,.019,true)
-      bolt(u,.695,.276,.028,true)
-      bolt(u,.513,.276,.028,true)
-    }
-    t.box(dry?p.trim:edge,side(x,.859,.225),[.721,.055,.045])
-  }
-}
+import { bearer, lap } from './carrierway'
+export { median } from './carrierway'
 
 // Front return of the impact rail. Badlands uses two independently
 // replaceable open hats. The slotted wet-road member and the polar
@@ -137,6 +116,10 @@ export function shoulder(a:Shop){
   screen(a)
   const step=!mid?16:4
   for(let x=-16;x<=16;x+=step)stanchion(a,x,heel)
+  if(mid){
+    for(const x of [-16,-8,0,8,16])bearer(a,x)
+    for(const x of [-15.143,-7.143,7.143,15.143])lap(a,x)
+  }
   if(mid)for(const x of [-9,9]){
     die(boot,x,.654,12.455,1.394,.238,.089,.047)
     die(ice?amber:tape,x,.656,12.436,1.189,.102,.039,.023)

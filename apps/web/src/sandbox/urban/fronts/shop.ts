@@ -4,6 +4,7 @@ import { X, Y, Z } from '../../vessel/geometry'
 import { type Site, face, wall, deck, sides, down, left, nickel, rubber, warm } from './site'
 import type { Unit } from './plans'
 import { display } from './fittings'
+import { shopCasement, shopWindow } from '../../citykit/glazing/passageCase'
 import { shopDepth, upstand } from '../../citykit/fitout/refectoryKit'
 import { shopJamb, threshold } from '../../citykit/fitout/supportsStore.ts'
 import { nameCase } from '../../citykit/fitout/supportsCase.ts'
@@ -46,9 +47,8 @@ function pocket(b: Site, a: number, c: number, y: number, h: number, z: number) 
 export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, inside = false) {
   const { box, plate, t, p, ceiling, g, fine } = b
   const x = w * 0.5,
-    store = -hand * x * 0.348,
     entrance = hand * x * 0.569
-  const wide = Math.min(11.81, w * 0.396)
+  const { store, wide } = shopWindow(w, hand)
   const a = store - wide * 0.5,
     c = store + wide * 0.5
   const deep = shopDepth(name, trade) > 0
@@ -107,6 +107,7 @@ export function shop(b: Site, w: number, hand: number, [name, trade]: Unit, insi
       box(nickel, j, 1.987, 0.176, 0.081, 2.461, 0.079)
     }
     display(b, trade, store, wide, low, name)
+    if (deep) shopCasement(b, store, wide, low, [name, trade])
     if (!deep) {
       box(p.frame, store, high - 0.093, -0.389, wide - 0.108, 0.219, 0.556)
       box(sign, store, high - 0.213, -0.379, wide - 0.327, 0.062, 0.167)
