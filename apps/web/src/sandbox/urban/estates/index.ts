@@ -11,6 +11,7 @@ import { course, returnWall } from '../../citykit/fabric/boundary'
 import { crownStep } from '../../citykit/fabric/cap'
 import { estatePier } from '../../citykit/fitout/supportsEstate.ts'
 import { weatherEdge } from '../../citykit/fitout/soffitEstate.ts'
+import { roofSigns } from '../../citykit/fitout/skylineRise'
 import { elevation } from './elevation'
 import { liftReturn } from './lift-return'
 import { roof, coping, court } from './terraces'
@@ -148,4 +149,5 @@ export function estate(g: Works, theme: PortTheme, index: number, lod: number, b
   for (const wing of site.wings) volume(site, wing)
   for (const wing of site.wings) roof(site, wing)
   lobby(site, branch)
+  if(lod)roofSigns(site)
 }
