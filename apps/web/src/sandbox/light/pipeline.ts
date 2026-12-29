@@ -38,6 +38,7 @@ import {
   meterShader,
   resolveShader,
   shadeShader,
+  streetReturnShader,
   shrinkShader,
   traceShader,
 } from './passes'
@@ -153,7 +154,7 @@ export class Pipeline {
   private readonly engine: Engine
   private readonly quad: EffectRenderer
   private readonly stages: Record<
-    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
+    'mist' | 'shroud' | 'cloudsOver' | 'mingle' | 'sunMap' | 'roof' | 'soak' | 'grain' | 'fern' | 'skyline' | 'outline' | 'settle' | 'trace' | 'gather' | 'smooth' | 'returnLight' | 'shade' | 'resolve' | 'shrink' | 'grow' | 'meter' | 'film',
     EffectWrapper
   >
   private targets?: ReturnType<Pipeline['allocate']>
@@ -297,11 +298,17 @@ export class Pipeline {
         [...eye, 'full', 'stride', 'level', 'pathCorner', 'streetLens'],
         ['bounceMap', 'mirrorMap', 'guideMap', 'countMap', 'surfaceBase', 'surfaceMeta'],
       ),
+      returnLight: stage(
+        'Street bounce',
+        streetReturnShader,
+        [...eye, 'full', 'kindled'],
+        [...main, 'pools', 'poolWays'],
+      ),
       shade: stage(
         'shading',
         shadeShader,
         [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
-        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'cloudMap', 'creepMap', 'creepGrain'],
+        [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'nearLight', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
         'supersampling',
@@ -1234,7 +1241,21 @@ export class Pipeline {
       }
     }
 
+    // Reuse the quarter-size lamp target. Airlight clears it between
+    // the opaque pass and the halo draw. The history buffers never refer
+    // to this transient return and it costs no extra full-frame target.
+    const exchange = pooled && this.evening.scattering[0] > 0
+    if (exchange) {
+      effect = this.bind('returnLight', t.halo)
+      this.surfaces(effect)
+      this.see(effect)
+      effect.setFloat('kindled', frame.kindled)
+      effect._bindTexture('pools', t.pool.textures![0])
+      effect._bindTexture('poolWays', t.pool.textures![1])
+      this.draw()
+    }
     effect = this.bind('shade', t.lit)
+    effect._bindTexture('nearLight', exchange ? t.halo.texture! : engine.emptyTexture)
     this.evening.bind(effect)
     effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.surfaces(effect)

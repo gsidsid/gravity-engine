@@ -12,6 +12,7 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
+import { returnLight, returnTap, returnReceiver } from '../citykit/roadlights/returnLight'
 import { streetFacing } from '../citykit/roadlights/streetscape'
 import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
 import { terms, skyglow, reflectionPath, moonPath } from '../citykit/roadlights/radiance'
@@ -424,6 +425,9 @@ float murk(){return mix(3.9,1.35,smoothstep(4.,20.,airMass.z))/airMass.z;}
 float skyPath(float up){return 1.35*exp(-max(0.,(observer[3].y-airMass.w)*.00074))/max(.03,up);}
 `
 
+export const streetReturnShader = (head + buffers + camera + response + returnLight)
+  .replaceAll('COARSE', String(COARSE))
+
 /** Shade the frame. Older materials pass through with their drawn colour. */
 export const shadeShader = (
   head +
@@ -443,7 +447,7 @@ ${skyglow}
 uniform sampler2D bounceMap,mirrorMap,guideMap;
 uniform vec3 sunward,sunLight,fogTint;
 uniform samplerCube sky;
-uniform sampler2D pools,poolWays;
+uniform sampler2D pools,poolWays,nearLight;
 uniform float pooled;           // whether lamps light the surfaces around them
 uniform float kindled;          // brightness of windows and lamp light
 uniform float skyMips,shown;    // brightness of things painted for daylight
@@ -734,11 +738,14 @@ void main(){
     ivec2 size=textureSize(pools,0);
     vec2 at=(vec2(q)+.5)/float(COARSE)-.5,f=fract(at);
     vec3 sum=vec3(0.);vec4 ways=vec4(0.);float w=1e-5;
+    bool litStreet=urbanNight.x>0.&&depth<108.&&!aboard(code)&&kind!=3&&kind!=5&&kind!=6;
+    vec3 spill=vec3(0.);float agree=0.;
     for(int j=0;j<4;j++){
       ivec2 s=ivec2(j&1,j>>1),t=clamp(ivec2(floor(at))+s,ivec2(0),size-1);
       float there=metres(texelFetch(depthMap,min(t*COARSE+COARSE/2,ivec2(full)-1),0).r);
       float k=((s.x==1?f.x:1.-f.x)*(s.y==1?f.y:1.-f.y)+.01)*exp(-24.*abs(there-depth)/depth);
       sum+=texelFetch(pools,t,0).rgb*k;ways+=texelFetch(poolWays,t,0)*k;w+=k;
+      ${returnTap}
     }
     // The mean of all directions gives the mean slope towards the lamps. Where
     // they stand on several sides, those behind take nothing away from it.
@@ -754,6 +761,7 @@ void main(){
     vec3 floorLight=max(light,pool);
     float share=.74*urbanNight.x/(1.+.21*luminance(pool));
     light=floorLight+share*min(light,pool);
+    ${returnReceiver}
   }
   if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5)
       *mix(1.,contact,code==1||code==7?.54:0.);
