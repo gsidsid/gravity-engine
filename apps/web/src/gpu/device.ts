@@ -3,9 +3,14 @@ import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { MaterialProcessor } from './materials.ts'
 import { materialCompilers } from './shader.ts'
+import { reserveVertices } from './vertices.ts'
 
 class Renderer extends WebGPUEngine {
   private readonly materials = new MaterialProcessor()
+
+  override createVertexBuffer(...args: Parameters<WebGPUEngine['createVertexBuffer']>) {
+    return typeof args[0] === 'number' ? reserveVertices(this, args[0], args[2]) : super.createVertexBuffer(...args)
+  }
 
   // Visibility can shorten a batch after Babylon has prepared its draw.
   // Avoid building or binding a pipeline when no primitive survived.

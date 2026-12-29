@@ -37,13 +37,12 @@ const least = 0.011
 type Reserve = (engine: AbstractEngine, vertices: number, indices: number, name: string) =>
   { vertex: DataBuffer; index: DataBuffer }
 
-// Babylon createVertexBuffer(size) creates and uploads a CPU zero array.
-// The native manager accepts byte capacity directly. Draws reference only
+// Reserve both buffers by byte capacity. Draws reference only
 // accepted slot writes, so no initialization upload or CPU shadow is needed.
 const reserveSlots: Reserve = (engine, vertices, indices, name) => {
   const manager = gpu(engine)._bufferManager
   return {
-    vertex: manager.createBuffer(vertices, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST, name + ' branches'),
+    vertex: engine.createVertexBuffer(vertices, true, name + ' branches'),
     index: manager.createBuffer(indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST, name + ' order'),
   }
 }

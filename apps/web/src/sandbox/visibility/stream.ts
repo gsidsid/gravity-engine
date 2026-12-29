@@ -11,14 +11,9 @@ export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: str
   let queued = false
   let base = 0,
     total = 0
-  const pool = submissionPool(() => {
-    const buffer = new Buffer(engine, packed, true, stride, false, true)
-    const override: Record<string, VertexBuffer> = {}
-    attributes.forEach(
-      (kind, j) => (override[kind] = buffer.createVertexBuffer(kind, j * 4, 4, stride, true)),
-    )
-    return { buffer, override }
-  }, ({ buffer }) => buffer.dispose())
+  const pool = submissionPool(() => ({
+    buffer: undefined as Buffer | undefined, limit: 0, override: {} as Record<string, VertexBuffer>,
+  }), slot => slot.buffer?.dispose())
 
   function reset() {
     pool.clear()
@@ -52,6 +47,18 @@ export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: str
     },
     bind(count: number, changed: boolean, shared = 0) {
       const stream = pool.take(engine.frameId, changed)
+      if (!stream.buffer || stream.limit < count) {
+        // Each camera or face needs only its visible prefix. Grow by powers
+        // of two up to the batch capacity, without an initial full upload.
+        stream.buffer?.dispose()
+        stream.limit = Math.min(packed.length / stride, Math.max(8, 2 ** Math.ceil(Math.log2(count))))
+        const storage = engine.createVertexBuffer(stream.limit * stride * 4, true, 'View • ' + mesh.name)
+        const buffer = stream.buffer = new Buffer(engine, storage, true, stride, false, true)
+        attributes.forEach((kind, j) => {
+          stream.override[kind] = buffer.createVertexBuffer(kind, j * 4, 4, stride, true)
+        })
+        changed = true
+      }
       if (changed) stream.buffer.updateDirectly(packed, 0, count)
       total = count
       base = shared
