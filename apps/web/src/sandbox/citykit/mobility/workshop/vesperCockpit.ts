@@ -16,14 +16,61 @@ export const coupeForm=String.raw`
               }
 `
 
-// Narrow the upper carrier, roll the shoulder and pinch the lower
-// upholstery into a thoracic support. Reuse the bounded chair walk.
+// At low incidence a ray can enter over the centre hollow and cross
+// to the other bolster before a fixed-length distance walk converges.
+// Bound its first contact against BOTH sloping cheeks. Use the lowest
+// shoulder taper along this ray so that the bound stays conservative.
+// Only the close coupe front seats require this extra intersection.
 export const coupeRoll=String.raw`
                   if(rotTrim&&!rest){
+                    bool sideHit=!second&&abs(chairD.x)>.5;
+                    if(sideHit&&distanceToPad==0.){
+                      float span=leave-t;
+                      float lowY=r.y+min(0.,span*chairD.y);
+                      float rise=clamp(lowY-.002,0.,.163);
+                      float depth=size.z-.119*rise;
+                      float sideGap=abs(r.x)+.579*rise-size.x;
+                      float advance=max(0.,sideGap)/abs(chairD.x);
+                      if(r.z>depth-.026){
+                        vec2 gap=r.z-depth+.311*(.147+vec2(r.x,-r.x));
+                        vec2 speed=-chairD.z+.311*vec2(-chairD.x,chairD.x);
+                        vec2 travel=gap/max(vec2(.0001),speed);
+                        float toCore=(r.z-depth+.026)/max(.0001,-chairD.z);
+                        advance=max(advance,min(toCore,min(travel.x,travel.y)));
+                      }else if(r.z<.033-depth){
+                        advance=max(advance,(.033-depth-r.z)/max(.0001,chairD.z));
+                      }
+                      advance=min(advance,span);
+                      t+=advance;
+                      r+=chairD*advance;
+                    }
                     float sweep=second?max(r.y-.046,0.):clamp(r.y-.002,0.,.163);
-                    float margin=r.z>.0?.311*max(.0,.147-abs(r.x)):.033;
+                    // A 126 mm flat centre insert between the two wings.
+                    // Do not fold the lumbar support to a sharp central V.
+                    float lip=.311*max(.0,.147-abs(r.x));
+                    float margin=r.z>.0?(second?lip:min(.026,lip)):.033;
                     boxCore.xz=max(vec2(.001),size.xz-radius-
                       vec2(second?.266:.579,.119)*sweep-vec2(0.,margin));
+                    // Compensate for grazing the curved shoulder without
+                    // increasing the existing five iterations. The largest
+                    // component bounds the support radius from below.
+                    if(sideHit){
+                      vec3 n=r-clamp(r,-boxCore,boxCore);
+                      float reach=max(abs(n.x),max(abs(n.y),abs(n.z)));
+                      if(sweep>0.&&sweep<.163)n.y+=.579*abs(n.x)+.119*abs(n.z);
+                      bool cheek=r.z>0.&&lip>0.&&lip<.026;
+                      if(cheek)n.x-=.311*sign(r.x)*abs(n.z);
+                      float approach=max(-dot(n,chairD),max(.0001,.143*reach));
+                      stepLength=.987*reach/approach;
+                      // The incoming cheek is convex up to the insert.
+                      // Stop there before the next tangent so a glancing
+                      // ray cannot overshoot the opposite support.
+                      if(cheek&&r.x*chairD.x<0.){
+                        vec3 q=max(vec3(.0),abs(r)-boxCore);
+                        float toPad=max(.0001,length(q)-radius);
+                        stepLength=min(stepLength,abs(r.x)/(abs(chairD.x)*toPad));
+                      }
+                    }
                   }
 `
 
@@ -59,7 +106,7 @@ export const coupeCarrier=String.raw`
                   vec3 n=paddingNormal;
                   if((second?r.y>.046:r.y>.002&&r.y<.165))n.y+=
                     (second?.266:.579)*abs(n.x)+.119*abs(n.z);
-                  if(r.z>0.&&u<.147)n.x-=.311*sign(r.x)*abs(n.z);
+                  if(r.z>0.&&u<.147&&(second||.311*(.147-u)<.026))n.x-=.311*sign(r.x)*abs(n.z);
                   paddingNormal=normalize(n);
                   float flange=1.-smoothstep(.002,.009+aa,abs(u+.42*rise-.088));
                   float crest=1.-smoothstep(.001,.006+aa,abs(waist));
