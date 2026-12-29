@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { softwareWebGPU } from './gpu-observer.mjs'
 import { withGPU } from '../tests/gpu-fixture.mjs'
 
-async function sweep({ first, size }) {
+async function sweep({ first, size, streetsOnly }) {
   const { device, engine, EffectWrapper } = window.fixture
   const phase = name => console.debug('WebGPU phase ' + name)
   const load = path => {
@@ -59,9 +59,40 @@ async function sweep({ first, size }) {
   const { rubbleShader, shadeShader } = await load('land/rubble.glsl')
   const water = await load('ocean/surface')
   const rock = (await load('light/stones')).stones(rubbleShader)
+  const streets = [], streetSamplers = new Map()
+  // Register the actual instancing includes before linking street furniture.
+  await load('streetscape/index')
+  const { pavilionVertex, pavilionFragment } = await load('streetscape/promenade/medium')
+  const { kerbVertex, kerbFragment } = await load('streetscape/promenade/finish')
+  const road = await load('streetscape/light')
+  const { projectionVertex, projectionFragment } = await load('streetscape/projection')
+  // Every legal combination of venue, route chart and live reflection.
+  // Run the Range 04 approach first so a failing summit is reproducible
+  // with just `node scripts/shaders.mjs --streets`.
+  const mesh = ['VERTEXCOLOR', 'NUM_BONE_INFLUENCERS 0', 'NUM_MORPH_INFLUENCERS 0', 'FOG']
+  const switches = { STREETS: ['guideways'], SUMMIT: ['board', 'instruments'], 'PROBE true': ['probe'], POSTER: ['art'] }
+  function street(name, vertexSource, fragmentSource, ...flags) {
+    const active = flags.filter(Boolean)
+    const label = [name, ...active].join(' ')
+    streetSamplers.set(label, active.flatMap(flag => switches[flag] ?? []))
+    streets.push([label, { vertexSource, fragmentSource }, ...active, ...mesh])
+  }
+  for (const routes of ['STREETS', '']) {
+    for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
+      for (const probe of ['PROBE true', ''])
+        street('pavilion', pavilionVertex, pavilionFragment, routes, climate, probe)
+    for (const ice of ['ICE', '']) street('pavement', kerbVertex, kerbFragment, routes, ice)
+  }
+  const instances = ['INSTANCES', 'THIN_INSTANCES']
+  for (const poster of ['POSTER', ''])
+    for (const probe of ['PROBE true', ''])
+      street('interchange', road.vertex, road.fragment, ...instances, poster, probe)
+  street('light spill', road.spreadVertex, road.spreadFragment, ...instances, 'POSTER')
+  street('tread shadow', road.contactVertex, road.contactFragment, ...instances)
+  street('boarding guide', projectionVertex, projectionFragment, ...instances)
   if (/kindBlade|shedKinds/.test(lawn.chartGLSL)) throw Error('Ground indexes the full plant table')
   for (const traced of [false, true]) sharedPlants.add('litter ' + traced)
-  const jobs = [
+  const jobs = streetsOnly ? streets : [
     ['rain on water', water],
     ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader }],
     ['drifts', drifts],
@@ -78,6 +109,7 @@ async function sweep({ first, size }) {
     ...Object.entries({ ...snow, ...rain, ...passes })
       .filter(([, source]) => typeof source === 'string' && /void main/.test(source))
       .map(([name, fragmentSource]) => [name, { fragmentSource }]),
+    ...streets,
   ]
 
   async function link(name, effect) {
@@ -85,6 +117,12 @@ async function sweep({ first, size }) {
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
     if (sharedPlants.has(name) && !shaderProcessingContext.availableBuffers.PlantKinds) throw Error('Missing PlantKinds binding')
+    // A misspelled define can silently compile a different shader. Verify
+    // the texture bindings Babylon actually emitted on both sides of each switch.
+    const expected = streetSamplers.get(name)
+    if (expected) for (const sampler of Object.values(switches).flat())
+      if (Object.hasOwn(shaderProcessingContext.availableTextures, sampler) !== expected.includes(sampler))
+        throw Error('Unexpected ' + sampler + ' binding in ' + name)
     // Link both entry points in one validation operation. A successful
     // pipeline guarantees both modules are valid. Chromium sometimes
     // leaves getCompilationInfo() pending even on small, valid modules.
@@ -122,7 +160,7 @@ async function sweep({ first, size }) {
       phase('prepare wrapper')
       wrapper = new EffectWrapper({
         name, engine, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
-        defines: [bend(), ...flags.map(flag => '#define ' + flag)],
+        defines: [...(streetSamplers.has(name) ? [] : [bend()]), ...flags.map(flag => '#define ' + flag)],
       })
       Object.assign(result, await link(name, wrapper.effect))
     } catch (error) {
@@ -145,15 +183,16 @@ async function sweep({ first, size }) {
 // Start a fresh software GPU process, device and pair of compiler heaps
 // every six links. Each job runs once, still under one sweep deadline.
 const size = softwareWebGPU ? 6 : Number.MAX_SAFE_INTEGER
+const streetsOnly = process.argv.includes('--streets')
 const deadline = performance.now() + (softwareWebGPU ? 480000 : 180000)
 let manifest, first = 0
 do {
   const timeout = deadline - performance.now()
   assert.ok(timeout > 0, 'Shader sweep deadline exceeded')
-  const { names, results } = await withGPU(sweep, { first, size }, { timeout, stallMs: 120000 })
+  const { names, results } = await withGPU(sweep, { first, size, streetsOnly }, { timeout, stallMs: 120000 })
   manifest ??= names
   assert.deepEqual(names, manifest, 'Shader list changed between batches')
-  assert.ok(names.length >= 38 && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
+  assert.ok(names.length >= (streetsOnly ? 27 : 65) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
   assert.deepEqual(results.map(r => r.name), names.slice(first, first + size), 'Incomplete shader batch')
   for (const { name, attributes, targets, error } of results) {
     if (error) {

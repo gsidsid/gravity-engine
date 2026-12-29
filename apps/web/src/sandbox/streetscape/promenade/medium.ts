@@ -137,9 +137,9 @@ void main(){
     vec2 seam=vec2(at.y+.168*at.z,at.z-.084*at.y)+at.x*vec2(.021,.496);
     float rate=stone(vec2(seam.x*94.+grain*2.487,seam.y*3.77));
     float stria=stone(vec2(seam.x*417.+rate*2.,seam.y*17.));
-    vec2 board=vec2(at.z+at.x*.77,at.y+at.x*.23-at.z*.061);
-    float figure=texture2D(timber,board*vec2(.637,1.39)).r;
-    float brush=texture2D(timber,board*vec2(.198,2.41)).r-.5;
+    vec2 timberUV=vec2(at.z+at.x*.77,at.y+at.x*.23-at.z*.061);
+    float figure=texture2D(timber,timberUV*vec2(.637,1.39)).r;
+    float brush=texture2D(timber,timberUV*vec2(.198,2.41)).r-.5;
     base*=.731+.118*grain+.166*rate+.112*(stria-.5)*close+.781*(figure-.461);
     float polished=1.-smoothstep(.009,.327,abs(at.y-1.0));
     rough=clamp(rough+.144*brush-.103*polished,.18,.68);
@@ -327,8 +327,8 @@ void main(){
       vec3 exitAt=at+transmitted*(7.318-at.x)/max(.018,transmitted.x);
       float cover=smoothstep(.04,.16,transmitted.x)*
         (1.-smoothstep(.529,.644,abs(exitAt.z+4.817)));
-      vec2 board=vec2(exitAt.z+.147,exitAt.y-exitAt.z*.06);
-      float figure=texture2D(timber,board*vec2(.677,1.24)).r;
+      vec2 spillUV=vec2(exitAt.z+.147,exitAt.y-exitAt.z*.06);
+      float figure=texture2D(timber,spillUV*vec2(.677,1.24)).r;
       vec3 through=mix(vec3(.091,.167,.211),vec3(.313,.158,.086)*figure,cover);
       through*=.138+.862*day;
       float curtain=.093+.493*tex.y+.307*fres;
