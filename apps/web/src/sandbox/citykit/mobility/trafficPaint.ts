@@ -184,10 +184,10 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       bool alloy=stock==65||stock==66;
       bool trim=stock==67||stock==68||stock==73;
       if(enamel||trim||alloy){
-        float k=enamel?.071:trim?.139:.183;
+        float k=enamel?.052:trim?.087:.158;
         slope*=k*(.53+.47*grain);
         vec3 source=pow(max(vColor.rgb,vec3(0.)),vec3(2.2));
-        colour=mix(source,colour,enamel?.26:trim?.19:.54);
+        colour=mix(source,colour,enamel?.197:trim?.136:.421);
       }
     }
   #endif
@@ -198,8 +198,11 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     float grainLine=0.;
     if(grain>0.)grainLine=grain*(lumenPick(uv*vec2(3.7,153.)+slot)-.5);
     vec3 tool=top?vec3(1.,0.,0.):vec3(0.,1.,0.);
-    slope=slope*(turned?.32:.53)+tool*(.025*grainLine);
-    float polish=(turned?.162:.252)+.42*specularAge+.074*grainLine;
+    slope=slope*(turned?.24:.39)+tool*(.016*grainLine);
+    // The turned edge falls below a pixel before the milled landing.
+    // Transfer unresolved tool marks into the specular lobe.
+    float unresolved=(1.-grain)*(turned?.063:.042);
+    float polish=(turned?.177:.265)+.42*specularAge+.047*grainLine+unresolved;
     rough=clamp(mix(polish,rough,.17)+.19*film,.143,.595);
     metal=mix(metal,turned?.957:.868,.8*clean+.16);
     colour*=1.+(.058*grainLine+.09*clean)*(turned?1.:.68);
@@ -215,9 +218,13 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     float recess=opening*(.21+.33*bay+.12*(1.-exposed));
     colour*=1.-recess;
     ao*=1.-.59*recess;
-    metal=hard?.088*clean:0.;
-    rough=hard?.43+.12*opening+.17*film:stock==67?.76+.107*opening:.679+.104*film;
-    slope*=hard?.61:.48;
+    // A carbon-loaded return has a broad dielectric reflection. Keep
+    // the whole moulding above the .45 narrow reflection crossover,
+    // including its rubbed high spots. This avoids a changing pattern of
+    // pinprick reflections in the recess on successive frames.
+    metal=hard?.037*clean:0.;
+    rough=hard?.481+.087*opening+.147*film:stock==67?.748+.079*opening:.667+.094*film;
+    slope*=mix(hard?.267:.316,.439,film)*(.72+.28*grain);
     return;
   }
   if(stock!=64&&stock!=72&&stock!=69)return;
@@ -229,7 +236,8 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
     job==4?.212:job==0?.237:job==3?.297:job==1?.346:.323;
   // The production clear coat is registered on the bare panel. Preserve
   // its measured gloss while applying normal yard film and washing.
-  if(stock==69&&lacquer.x>9.5&&lacquer.x<12.5)target=lacquer.y;
+  bool topcoat=stock==69&&lacquer.x>9.5&&lacquer.x<17.5&&abs(lacquer.x-16.)>.5;
+  if(topcoat)target=lacquer.y;
   float cover=clamp(film*1.85,0.,.84);
   float wash=0.;
   if(read>0.)wash=read*(lumenPick(uv*vec2(2.16,4.71)+slot)-.5);
@@ -241,7 +249,15 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
   ao*=1.-low*(.083+.109*max(0.,-n.y));
   // Preserve long, stable press lines on the hard surface. Avoid a
   // high-frequency normal that would turn moving reflections to glitter.
-  slope*=mix(saloon?.24:.37,.58,cover);
+  slope*=mix(topcoat?.13:saloon?.206:.319,.55,cover);
+  if(topcoat){
+    // The flake is buried under the clear film. Use panel-scale flake
+    // alignment in the base colour and leave the top coat uninterrupted.
+    float flow=clamp(.61*w.y+.29*w.x+.1*exposed,0.,1.);
+    vec3 pigment=mix(vec3(.87,.86,.87),vec3(1.053,1.073,1.081),flow);
+    colour*=mix(vec3(1.),pigment,clean*read);
+    metal=mix(metal,.073+.026*flow,clean);
+  }
   if(read>0.){
     float topBend=saloon?.038:.017;
     vec3 press=vec3(clamp(p.x,-1.,1.)*topBend,
@@ -420,43 +436,46 @@ float ceilingReturn(int id,vec2 hit,float blur,out vec3 source){
     source=vec3(1.,.851,.592);
     vec2 p=(id==12?mat2(.45399,.891007,-.891007,.45399):
                         mat2(.829038,-.559193,.559193,.829038))*hit;
-    crosswise=abs(abs(p.y)-(id==12?2.114604:2.326222));
+    // Centre of each crossmember is .778 times its actual half-bay.
+    crosswise=abs(abs(p.y)-.778*(id==12?2.718:3.273));
     lengthwise=abs(p.x);
     radius=id==12?.1014:.09526;span=id==12?2.5535:2.3845;
     if(id==12)source*=smoothstep(.229-blur,.229+blur,lengthwise);
   }
   // Integrate a softened slit rather than sharpening a point at its
   // centre. At a grazing angle a wider highlight has less peak energy.
-  float line=smoothstep(-blur,blur,radius-crosswise)-smoothstep(-blur,blur,-radius-crosswise);
-  return line*(1.-smoothstep(span-blur,span+blur,lengthwise));
+  vec2 cone=blur*vec2(.824,1.59);
+  vec2 line=smoothstep(-cone,cone,vec2(radius-crosswise))-smoothstep(-cone,cone,vec2(-radius-crosswise));
+  vec2 terminus=1.-smoothstep(-cone,cone,vec2(lengthwise-span));
+  return dot(line*terminus,vec2(.663,.337));
 }
 
 void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacquer,
     inout vec3 colour,inout vec3 slope,inout float rough,inout float metal,inout float ao,
-    vec3 toEye,inout vec3 reflected){
+    vec3 toEye,inout vec3 reflected,float gain){
   roadPress(lot,p,n,px,stock,film,lacquer,colour,slope,rough,metal,ao);
   if(motorLights.x<=3.5||motorLights.y>=0.)return;
   if(stock==65||stock==66){
-    rough=mix(rough,stock==65?.235:.149,.57);
+    rough=mix(rough,stock==65?.243:.173,.52);
     return;
   }
   if(stock==67||stock==68||stock==73){
     // Black cast return, elastomer seal and woven insert are different
     // parts. Keep the moulded tooth on a return at close range.
     float carbon=stock==68?1.:0.;
-    float tooth=clamp(rough-(stock==67?.813:stock==73?.679:.482),-.067,.069);
-    rough=(stock==67?.718:stock==73?.636:.367)+tooth*.433;
-    metal=carbon*.135;
+    float tooth=clamp(rough-(stock==67?.791:stock==73?.667:.519),-.051,.061);
+    rough=(stock==67?.739:stock==73?.649:.505)+tooth*.681;
+    metal=carbon*.025;
     return;
   }
   if(stock!=69||lacquer.x<9.5||lacquer.x>17.5)return;
   int id=int(floor(lacquer.x+.5));
   if(id==16)return;
-  // Use all the measured top coats, including Consul and Sumi which
-  // would otherwise inherit the generic satin van finish.
+  // Freshly burnished display panels keep the difference between
+  // the thin sports lacquer and the commercial polyurethane coat.
   float close=1.-smoothstep(.015,.069,px);
-  rough=mix(rough,clamp(.702*lacquer.y+.009,.149,.26),.81+.134*close);
-  metal=.038+.031*(id==13||id==17?1.:0.);
+  rough=mix(rough,clamp(.697*lacquer.y+.018,.159,.26),.81+.134*close);
+  metal=.058+.066*(id==13||id==17?1.:0.);
   if(close<.001||abs(componentP.y)>.02)return;
   vec2 forward=componentP.xz;
   float axis=dot(forward,forward);
@@ -465,21 +484,34 @@ void presentationPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec
   vec3 eye=vec3(dot(toEye.xz,vec2(forward.y,-forward.x)),toEye.y,dot(toEye.xz,forward));
   vec3 normal=normalize(n+slope-n*dot(n,slope));
   float nv=clamp(dot(normal,eye),0.,1.);
+  // Pigmented metal flakes return less saturated light edge-on.
+  // Bind that change to the sheet, including a turning display table.
+  float edge=(1.-nv)*(1.-nv)*close;
+  colour=mix(colour,vec3(dot(colour,vec3(.235,.692,.073))),.158*edge);
+  colour*=1.-.173*edge;
   vec3 ray=reflect(-eye,normal);
   if(ray.y<.11||nv<.018)return;
   float height=id==10?3.101:id==13?3.099:id==12?2.845:id==15?2.988:id==14?3.084:3.061;
   float d=(height-p.y)/ray.y;
   if(d<.074||d>8.2)return;
-  float width=clamp(.021+d*(.012+.853*rough*rough)+px*3.8,.027,.54);
+  float width=clamp(.074+d*(.019+1.17*rough*rough)+px*4.6,.155,.432);
   vec3 source;
   float strip=ceilingReturn(id,p.xz+d*ray.xz,width,source);
   float f=.039+.583*pow(1.-nv,5.);
   float weight=smoothstep(.11,.39,ray.y)*smoothstep(.018,.16,nv)*close;
-  reflected+=source*strip*weight*min(.273,2.29*f)*(.41+.59*ao);
+  // This is a reflection, not another self-luminous tube. The lighting
+  // pass scales the entire emission target by the scene lamp gain. Divide
+  // out exactly that factor so a night-time bonnet keeps its colour.
+  reflected+=source*strip*weight*min(.117,1.18*f)*(.36+.64*ao)/max(1.,gain);
 }
 // Only the deferred surface scope has the current eye and outgoing
 // light. Keep the stock call, moving paths and isolated GL interfaces.
-#define roadPress(L,P,N,X,S,F,C,A,B,R,M,O) presentationPress(L,P,N,X,S,F,C,A,B,R,M,O,viewDirectionW,glow)
+#ifdef PORT_FINISH
+  #define DISPLAY_GAIN citySun.w
+#else
+  #define DISPLAY_GAIN 1.
+#endif
+#define roadPress(L,P,N,X,S,F,C,A,B,R,M,O) presentationPress(L,P,N,X,S,F,C,A,B,R,M,O,viewDirectionW,glow,DISPLAY_GAIN)
 #endif
 #endif
 `

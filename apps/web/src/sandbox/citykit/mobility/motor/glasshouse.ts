@@ -83,16 +83,9 @@ function aperture(b:Car, p:Hole, out:V, side:boolean, blind=false) {
       seam(3,2,mix(p[3],p[2],l),mix(p[3],p[2],r))
       if(!j)seam(0,3,p[0],p[3])
       if(j+1===count)seam(1,2,p[1],p[2])
-      if(!side && out[2]<0 && model!==3) {
-        // Screen heater follows the glass chords. Half the wire is
-        // recessed in the laminate, with a heavier bus at each end.
-        const wire=(v:number):V=>add(mix(plane[0],plane[3],v),mul(n,.00065))
-        const tip=(v:number):V=>add(mix(plane[1],plane[2],v),mul(n,.00065))
-        for(let i=0;i<5;i++) {
-          const y=.27+i*.127
-          t.beam(iron,wire(y),tip(y),.0031,.0035)
-        }
-      }
+      // The rear heater and terminal tabs on passenger laminates are
+      // printed in continuous pane coordinates by roadGlass. Do not fit
+      // protruding steel wires across that same film.
     }
   }
   if(!side && out[2]<0 && model!==3) {
