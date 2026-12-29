@@ -91,7 +91,7 @@ export async function open({ flight, width, height }) {
     const textures = rt.textures.map(internal => new BaseTexture(scene, internal))
     return {
       textures, effect: wrapper.effect,
-      draw(bind = () => {}, { clear, alphaMode } = {}) {
+      draw(bind = () => {}, { clear, alphaMode, points } = {}) {
         const previous = engine._currentRenderTarget, previousLayout = engine._mrtAttachments
         const priorAlpha = engine.getAlphaMode()
         quad.saveStates()
@@ -103,7 +103,10 @@ export async function open({ flight, width, height }) {
           quad.applyEffectWrapper(wrapper)
           if (alphaMode !== undefined) engine.setAlphaMode(alphaMode)
           bind(wrapper.effect)
-          if (attributeNames.length) quad.draw()
+          // One pixel per vertex for geometry probes. The callback binds its
+          // own vertex stream and the shader supplies the output coordinates.
+          if (points !== undefined) engine.drawArraysType(Constants.MATERIAL_PointListDrawMode, 0, points)
+          else if (attributeNames.length) quad.draw()
           else engine.drawArraysType(Constants.MATERIAL_TriangleFillMode, 0, 3)
         } finally {
           if (alphaMode !== undefined) engine.setAlphaMode(priorAlpha)
