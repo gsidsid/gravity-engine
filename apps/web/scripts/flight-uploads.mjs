@@ -26,12 +26,16 @@ export function installUploads() {
   const role = b => b.usage & U.UNIFORM ? b.label === 'Flight draw uniforms' ? 'pooled' : 'uniform'
     : b.usage & U.VERTEX ? 'vertex' : b.usage & U.INDEX ? 'index'
     : b.usage & U.INDIRECT ? 'indirect' : b.usage & U.STORAGE ? 'storage' : 'other'
-  const names = new Set(), labels = new WeakMap()
+  const names = new Map(), labels = new WeakMap()
   function labelOf(resource) {
     let name = labels.get(resource)
     if (!name) {
       name = resource.label?.replace(/^BabylonWebGPUDevice\d+_(?:DataBufferUniqueId=\d+-?)?/, '')
         .replace(/_?InternalUniqueId\d+|_size\d+$/g, '') || resource.format || 'unlabelled'
+      // Mesh and material block labels begin with the instance name.
+      // Classify by layout so an entire city reports as a few families.
+      const block = /_UniformList:(.+?)_CopyDst_Uniform$/.exec(name)?.[1]
+      if (block) name = name.startsWith('leftOver-') ? name.split(/[+@]/, 1)[0] : block.split(',', 3).join(',')
       labels.set(resource, name)
     }
     return name
@@ -41,9 +45,13 @@ export function installUploads() {
     add(counts, category + 'Calls')
     add(counts, category + 'Bytes', bytes)
     const name = labelOf(resource)
-    const owner = names.size < 128 || names.has(name) ? name : 'other'
-    names.add(owner)
-    const id = (ready ? 'flight ' : 'starting ') + category + ' ' + owner
+    // Startup geometry must not exhaust the flight uniform name budget.
+    const key = (ready ? 'flight ' : 'starting ') + category
+    if (!names.has(key)) names.set(key, new Set())
+    const known = names.get(key)
+    const owner = known.size < 64 || known.has(name) ? name : 'other'
+    known.add(owner)
+    const id = key + ' ' + owner
     const total = log.owners[id] ??= {}
     add(total, kind + 'Calls')
     add(total, kind + 'Bytes', bytes)

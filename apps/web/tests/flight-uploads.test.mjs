@@ -89,6 +89,15 @@ for (const first of [true, false]) test('trace queue payload in either hook orde
   assert.equal(b.submits, 1)
   assert.equal(b.upload, undefined)
   assert.equal(q.waits, 1)
+
+  for (let i = 0; i < 128; i++)
+    d.createBuffer({ usage: 32, size: 64, label: 'Model ' + i })
+  for (const name of ['tower', 'car']) {
+    const mesh = d.createBuffer({ usage: 72, size: 80,
+      label: 'BabylonWebGPUDevice0_DataBufferUniqueId=7-' + name + '_UniformList:world,visibility_CopyDst_Uniform_size80' })
+    q.writeBuffer(mesh, 0, new Float32Array(20))
+  }
+  assert.equal(window.__flightUploads.owners['flight uniform world,visibility'].uploadCalls, 2)
 })
 
 if (process.argv.includes('--gpu')) test('WebGPU payload trace preserves real renderer submissions', async () => {
