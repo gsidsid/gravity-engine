@@ -1,4 +1,4 @@
-name: Capital kerbthawlines29 study
+name: Capital kerbmerino29 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,13 +38,6 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -55,45 +48,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Floor
+      - name: coupePane
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
-      - name: Contact
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupePane.mjs 2>&1 | tee coupePane.txt
+      - name: weavePane
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/weavePane.mjs 2>&1 | tee weavePane.txt
+      - name: senSpill
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: frostWalks
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/senSpill.mjs 2>&1 | tee senSpill.txt
+      - name: sumiRails
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/frostWalks.mjs seatplan/live.json $(if [ -f seatplan/alternate.json ];then printf %s seatplan/alternate.json;fi) 2>&1|tee frostWalks.txt;fi
-      - name: rimeSite
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/rimeSite.mjs seatplan/live.json 2>&1|tee rimeSite.txt;fi
-      - name: rimeProof
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/rimeProof.mjs seatplan/live.json 2>&1|tee rimeProof.txt;fi
-      - name: rimeBanks
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = snowport ];then node tools/capital/dispatch/rimeBanks.mjs seatplan/live.json 2>&1|tee rimeBanks.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbthawlines29-${{ matrix.mission }}
+          name: kerbmerino29-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
