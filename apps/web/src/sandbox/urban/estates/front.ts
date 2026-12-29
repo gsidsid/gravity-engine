@@ -18,6 +18,8 @@ import { ticketDesk } from '../../citykit/merchants/trades/civic'
 import { residence } from '../../citykit/transfers/residential'
 import { galleryFit } from '../../citykit/fitout/gallery'
 import { galleryFrame } from '../../citykit/fitout/soffitGlazing.ts'
+import { streetWindows } from '../../citykit/fitout/windowRooms'
+import { estateSpan } from '../../citykit/fitout/windowPlan'
 
 import { inscription } from '../../citykit/letterpress/cast'
 export { inscription }
@@ -146,7 +148,10 @@ function portal(b: Drawing) {
   const t = g.g,
     twin = publicHall || lease.use === 2
   const z = cold ? 0.756 : hot ? 0.361 : 0.488
-  member(glass, 0, 1.902, 0.113, 2 * w - 0.313, 3.77, 0.248)
+  // No opaque stock pane across the glazed showcases beside the door.
+  const opening = twin ? 2.79 : 1.313
+  member(dark, 0, 1.902, 0.113, 2 * opening, 3.77, 0.248)
+  member(frame, 0, 3.26, .087, 2*w-.415, .436, .229)
   member(frame, 0, 3.017, 0.237, 2 * w - 0.23, 0.136, 0.267)
   if (twin) {
     pair(b, -1.48, z)
@@ -260,14 +265,13 @@ function shutter(b: Drawing, x: number, w: number) {
 // A relief on ceramic panels behind the street glass. Each ridge is
 // built up by one thickness of enamel, leaving shadows in low sunlight.
 function gallery(b: Drawing, side: number, a: number, end: number) {
-  const { member, glass, lining, face, g, frame, lease, rib, shell, trim, lamp, cold, hot, works } = b
+  const { member, lining, face, g, frame, lease, rib, shell, trim, lamp, cold, hot, works } = b
   const w = end - a,
     x = ((a + end) * side) / 2
   const fins = lease.line === 'iron' || lease.line === 'portico'
   const pitch = w / Math.max(2, Math.round(w / (works ? 4.129 : 3.258)))
   member(frame, x, 0.364, 0.421, w, 0.709, 0.937)
   member(rib, x, 0.659, 0.585, w - 0.048, 0.236, 1.106)
-  member(glass, x, 2.488, 0.102, w - 0.029, 3.701, 0.233)
   member(lining, x, 4.114, 0.556, w, 0.431, 1.193)
   member(trim, x, 4.244, 1.149, w - 0.087, 0.104, 0.107)
   member(frame, x, 4.693, 0.261, w - 0.056, 0.791, 0.583)
@@ -406,7 +410,7 @@ function shop(b: Drawing, side: number, index: number, branch?: BankingHouse) {
 // remain part of the main building at every distance.
 export function frontage(g: Works, theme: PortTheme, index: number, branch?: BankingHouse) {
   const b = drawings(g, theme, index)
-  b.pane(b.dark, 0, 3, 0, 2 * b.u, 6)
+  streetWindows(b,index,true,branch)
   portal(b)
   for (const s of limbs) shop(b, s, index, branch)
 }
@@ -476,14 +480,15 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
     pane(stock, x, (lower + y) / 2, depth, w, y - lower)
     pane(lamp, x, lower + 0.073, depth + 0.022, w - 0.37, 0.084)
   }
-  pane(frame, 0, 3, 0, 2 * b.u, 6)
-  pane(glass, 0, 1.867, 0.117, 2 * entry - 0.226, 3.717)
+  streetWindows(b,index,false,branch)
+  pane(dark, 0, 1.867, 0.117, (publicHall||lease.use===2)?5.62:2.71, 3.717)
+  pane(frame, 0, 3.27, .136, 2*entry-.415, .637)
   cowl(0, 2 * entry + 0.179, 3.524, 4.763, 2.588, dark)
   inscription(g, lease.name==='Echo Bank'?'Echo':lease.name, [0, 4.127, face + 2.641], 2 * entry - 1.45, 0.757, lamp, false, true)
   const twin = publicHall || lease.use === 2
   for (const x of twin ? [-1.48, 1.48] : [0]) {
     pane(rib, x, 1.375, 0.231, 2.557, 2.728)
-    pane(cold ? metal.glass(0x745745) : metal.glass(0x3d6065), x, 1.463, 0.27, 2.353, 2.399)
+    pane(cold ? metal.enamel(0x43302b) : metal.enamel(0x21373f), x, 1.463, 0.27, 2.353, 2.399)
     pane(zinc, x, 1.331, 0.293, 0.118, 2.561)
     pane(lamp, x, 2.573, 0.318, 2.188, 0.064)
   }
@@ -497,14 +502,12 @@ export function shopfront(g: Works, theme: PortTheme, index: number, branch?: Ba
     if(branch&&s===(branch===35?1:-1)){
       bankingHall(g,theme,branch,1)
       const far=start+width+.166,span=end-far
-      pane(glass,s*(far+span*.5),2.384,.162,span,3.901)
-      galleryFrame(b,s,far,span,Math.max(2,Math.min(6,Math.round(span/4.081))))
+      galleryFrame(b,s,far,span,estateSpan(index).bays)
       continue
     }
     if (!service && restaurant(g,theme,index,s,1)) continue
     const far = start + width + .166, span = end - far
-    const bays = Math.max(2, works ? Math.round(span / 4.129) : Math.min(6, Math.round(span / 4.081)))
-    pane(glass, s*(far+span*.5), 2.384, .162, span, 3.901)
+    const bays = estateSpan(index).bays
     galleryFrame(b, s, far, span, bays)
     if (works) galleryFit(b, s, far, span, bays, false, inscription)
     if (!service && retail(g,theme,index,s,1)) continue
