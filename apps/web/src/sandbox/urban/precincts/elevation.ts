@@ -1,4 +1,5 @@
 import { workfloor } from './workfloor'
+import { horizonNorth } from '../../citykit/fitout/horizonNorth'
 import { bays as glazedBays } from '../../citykit/stackskin/rooms'
 import { tile } from '../../port/kit'
 import { add, dot, mul, sub, type Coating, type V, Y } from '../../vessel/geometry'
@@ -102,6 +103,8 @@ export function elevation(
   const glazing = height * (head - sill)
   const bands = Math.max(1, Math.min(fine ? 8 : 4, Math.round(glazing / (fine ? 16.6 : 22.5))))
   const divide = Math.max(1, Math.min(fine ? 7 : 4, Math.round((width * span) / (fine ? 16 : 23))))
+  if (d.id === 1 || d.id === 3)
+    horizonNorth(d, a, n, use, index, width, i * width, j * width, a[1] + height * sill, glazing, back)
   for (let k = 0; k < bands; k++) {
     const bottom = sill + ((head - sill) * k) / bands,
       top = sill + ((head - sill) * (k + 1)) / bands
