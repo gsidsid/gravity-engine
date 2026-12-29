@@ -708,6 +708,14 @@ void main(){
   vec3 F=f0+max(vec3(0.),vec3(edge)-f0)*pow(max(0.,1.-vh),5.);
   // Hardly anything shines through what lies on a lamp or a window.
   vec3 light=unpack(drawn.rgb)*(kind==4?.04:kindled);
+  // Fixed room lights are folded into the G-buffer with luminous trim.
+  // The light striking a shelf still has to reach the space under it.
+  // Only attenuate the reflected part on static opaque stock. Retain
+  // the full output of diodes, text, vehicle optics and window sources.
+  if((code==1||code==7)&&contact<.999){
+    float returned=1.-smoothstep(.64,2.2,luminance(light)/(.014+luminance(albedo)));
+    light*=mix(1.,contact,.93*returned);
+  }
   // The leaves of one spray share a normal here but point every way in truth:
   // leafSun spreads their shine, so a crown never flashes as one mirror.
   vec3 sourceSun=sunLight;
@@ -751,7 +759,8 @@ void main(){
     float share=.74*urbanNight.x/(1.+.21*luminance(pool));
     light=floorLight+share*min(light,pool);
   }
-  if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5);
+  if(lamps>.5)light+=lampsAt(P,N,V,body,f0,rough,kind==3)*mix(1.,ao,.5)
+      *mix(1.,contact,code==1||code==7?.54:0.);
   // What lamps send here, as a white surface would show it.
   vec3 lamplit=min(max(vec3(0.),light-solar)/max(body,vec3(.12)),vec3(30.));
   light+=body*b.rgb*ao;
