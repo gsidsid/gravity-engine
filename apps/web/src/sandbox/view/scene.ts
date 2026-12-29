@@ -57,6 +57,7 @@ import {atRest,ringSun} from '../aloft/ringed'
 import {createRadiance} from './radiance'
 import {calm} from './reader'
 import {bindNavigation,navigation,smooth,updateFlightCamera,type Band,type Camera} from './navigation'
+import {pilotDepth} from './pilotDepth'
 import {trackside} from './trackside'
 import {daylitLens,dolly,frameAbove,mapLens,type Lens} from './dolly'
 import {orbitArc} from './orbitalZoom'
@@ -457,7 +458,7 @@ export function display(canvas:HTMLCanvasElement,fault:(s:string)=>void,tickFram
    }
    camera.fov=lens.fov
    const inCapital=lane?.bay.capital&&lane.distance<2200
-   camera.minZ=fixed?.15:seated?.035:Math.max(.12,Math.min(60,lens.range*(inCapital?.025:world?.port?.009:.001)))
+   camera.minZ=fixed?.15:seated?pilotDepth(lens.seat,lens.panel):Math.max(.12,Math.min(60,lens.range*(inCapital?.025:world?.port?.009:.001)))
    // Focal height correction is also a function of travel, never a mode switch.
    const targetY=following?0:approach?.048+.066*smooth(28,116,clearance):site&&cam==='track'?.155:world&&cam==='track'?.048:mode()==='track'?0:.045
    const shift=targetY*smooth(1.62,2,level)*(1-smooth(2,2.86,level))
