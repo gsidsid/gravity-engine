@@ -212,12 +212,23 @@ function replay(t, packets, samples, survey, cold = false, lens = grain) {
     }
     else {
       const i = x % side, j = y % side;
-      assert.ok((w === side || w === 1) && h > 0);
-      assert.ok(i + w <= side && j + h <= side);
       assert.equal(data.length, w * h);
       const slot = (y - j) * width + x - i;
-      if (w === side && h === side) slots.set(slot, data.slice());
+      if (w > side) {
+        assert.equal(i + j + w % side, 0);
+        assert.equal(h, side);
+        assert.ok(x >= 0 && x + w <= width && y >= 0 && y + h <= below);
+        for (let dx = 0; dx < w; dx += side) {
+          const heights = new Float32Array(count);
+          for (let row = 0; row < side; row++)
+            heights.set(data.subarray(row * w + dx, row * w + dx + side), row * side);
+          slots.set(slot + dx, heights);
+        }
+      }
+      else if (w === side && h === side && !i && !j) slots.set(slot, data.slice());
       else {
+        assert.ok((w === side || w === 1) && h > 0);
+        assert.ok(i + w <= side && j + h <= side);
         const heights = slots.get(slot);
         assert.ok(heights, "partial upload to an uninitialized height slot");
         for (let row = 0; row < h; row++)

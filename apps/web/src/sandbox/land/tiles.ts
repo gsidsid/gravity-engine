@@ -1181,8 +1181,9 @@ export function createTiles(
       }
       // A retarget or handoff can replace the buffer in this very frame.
       // Only an ongoing step on the same array can reuse its other texels.
-      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined)
+      ledger?.refresh?.(n.drawn, previous === p.heights ? p.sparse : undefined, true)
     }
+    ledger?.finishHeights?.()
     morph.changed.clear()
   }
 
