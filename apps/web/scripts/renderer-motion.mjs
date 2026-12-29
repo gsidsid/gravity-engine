@@ -364,7 +364,9 @@ function record({geometry,align,bank,opacity,coverSamples,edgeCheck,timer,passTi
     const {height,required}=measureGrid(terrain.observer,terrain.below,f.viewHeight,ground[0],
       f.detailGrain||6*Math.tan(camera.fov*.5)/canvas.height,tiles?.metres)
     Object.assign(r,{frame:frames.length,at,ms:now,frameBeganMs,t:f.t,sim:pose?.seconds??null,alt:elev,low,focus,ground,clearance,rawClearance:clearance===null?null:elev-ground[0],
-      metresTravelled:travelled,lighting:!!lumen.web.usable&&canvas.dataset.shadows==='ready',
+      // Probe light over open ground is complete with an empty survey.
+      // A required but unpublished roof or coat must still fail readiness.
+      metresTravelled:travelled,lighting:lumen.web.ready&&canvas.dataset.shadows==='ready',
       lightComplete:lumen.web.complete,lightReady:lumen.web.ready,
       revision:lumen.web.revision,staticRevision:lumen.web.staticRevision,
       cameraHeight:height,cameraGround:terrain.below,fov:camera.fov,output:canvas.height,outputWidth:canvas.width,
