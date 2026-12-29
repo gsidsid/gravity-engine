@@ -121,6 +121,7 @@ export function measurement(job, data, visual = false) {
   const row = { job, adapter, gpu, host: data.host, baselineCpuPercent: r?.baselineCpuPercent,
     flightCpuPercent: r?.flightCpuPercent, errors, warnings: [] }
   try {
+    if (device?.trace) row.warnings.push('instrumented command trace')
     if (isLive) {
       assert(data.results.length === 1 && data.duration === job.ms, 'Wrong live sample')
       live(job, r, row, visual)

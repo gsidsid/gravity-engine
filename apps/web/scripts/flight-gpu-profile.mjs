@@ -1,9 +1,30 @@
 // Inject into the diagnostic page before engine startup so cached bundles
 // retain their draw counts. Only a submitted pass belongs to a frame.
-export function installGpuProfile() {
+export function installGpuProfile(history = false) {
   if (!navigator.gpu) return
   const refs = new WeakMap(), views = new WeakMap(), devices = new WeakMap()
+  // The optional rolling record starts before the first presentation, when
+  // the in-game profiler does not exist yet. Queue callbacks include CPU
+  // dispatch latency and can resolve on device loss. Never call them GPU time.
+  const log = history && (window.__commandTrace = { submitted: 0, recent: [] })
   let current, device
+  function note(queue, commands) {
+    const l = window.__light, web = l?.web, weather = l?.frame?.weather
+    const item = {
+      id: ++log.submitted, at: performance.now(),
+      state: document.querySelector('canvas')?.dataset.launch, film: l?.filmSubmissions,
+      revision: web?.staticRevision, usable: web?.usable, hasStatic: web?.hasStatic,
+      roof: l?.roofed, sunTile: l?.sunTile, mapped: l?.mapped, sheets: !!l?.snow,
+      snow: weather?.snowDepth, hoar: weather?.hoar, ice: l?.frame?.ice, shipSnow: weather?.shipSnow,
+      buffers: Array.isArray(commands) ? commands.map(b => ({ label: b.label, passes: refs.get(b) })) : undefined,
+    }
+    if (log.recent.length === 24) log.recent.shift()
+    log.recent.push(item)
+    void queue.onSubmittedWorkDone().then(
+      () => { item.callback = performance.now() },
+      e => { item.error = String(e) },
+    )
+  }
   function wrap(type, name, bind) {
     const proto = type.prototype
     proto[name] = bind(proto[name])
@@ -15,16 +36,17 @@ export function installGpuProfile() {
   })
   wrap(GPUTexture, 'createView', create => function (...args) {
     const view = create.apply(this, args)
-    views.set(view, this.label || view.label)
+    views.set(view, { target: this.label || view.label, width: this.width, height: this.height,
+      level: args[0]?.baseMipLevel, layer: args[0]?.baseArrayLayer })
     return view
   })
   for (const [kind, method] of [['render', 'beginRenderPass'], ['compute', 'beginComputePass']]) {
     wrap(GPUCommandEncoder, method, begin => function (options = {}) {
-      if (!current || devices.get(this) !== device) return begin.call(this, options)
-      const { slot, frame } = current
+      if (!history && (!current || devices.get(this) !== device)) return begin.call(this, options)
+      const { slot, frame } = current ?? {}
       const target = options.colorAttachments?.[0]?.view ?? options.depthStencilAttachment?.view
-      const pass = { kind, label: options.label, target: views.get(target) }
-      frame.encoded++
+      const pass = { kind, label: options.label, ...views.get(target) }
+      if (frame) frame.encoded++
       if (slot && !options.timestampWrites && slot.count < 512) {
         const index = slot.count
         pass.query = index
@@ -38,6 +60,16 @@ export function installGpuProfile() {
       return encoder
     })
   }
+  if (history) {
+    wrap(GPURenderPassEncoder, 'setScissorRect', call => function (x, y, w, h) {
+      const pass = refs.get(this)
+      if (pass) {
+        pass.scissors = (pass.scissors ?? 0) + 1
+        pass.lastScissor = [x, y, w, h]
+      }
+      return call.call(this, x, y, w, h)
+    })
+  }
   const metrics = ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect', 'dispatchWorkgroups', 'dispatchWorkgroupsIndirect']
   for (const type of [GPURenderPassEncoder, GPUComputePassEncoder, GPURenderBundleEncoder]) {
     for (const name of ['setPipeline', ...metrics]) {
@@ -47,8 +79,16 @@ export function installGpuProfile() {
         if (type === GPURenderBundleEncoder && !refs.has(this)) refs.set(this, {})
         const pass = refs.get(this)
         if (pass) {
-          if (name === 'setPipeline') pass.pipeline ||= args[0].label
-          else pass[name] = (pass[name] ?? 0) + 1
+          if (name === 'setPipeline') {
+            pass.pipeline ||= args[0].label
+            if (history && args[0].label && args[0].label !== pass.pipeline) pass.lastPipeline = args[0].label
+          } else {
+            pass[name] = (pass[name] ?? 0) + 1
+            if (name === 'dispatchWorkgroups')
+              pass.workgroups = (pass.workgroups ?? 0) + args[0] * (args[1] ?? 1) * (args[2] ?? 1)
+            if (name === 'draw' || name === 'drawIndexed')
+              pass.elements = (pass.elements ?? 0) + args[0] * (args[1] ?? 1)
+          }
         }
         return value
       })
@@ -71,11 +111,12 @@ export function installGpuProfile() {
       const counts = refs.get(bundle)
       if (!counts) { pass.unknownBundles = true; continue }
       pass.pipeline ||= counts.pipeline
-      for (const name of metrics) if (counts[name]) pass[name] = (pass[name] ?? 0) + counts[name]
+      for (const name of [...metrics, 'elements']) if (counts[name]) pass[name] = (pass[name] ?? 0) + counts[name]
     }
   })
   wrap(GPUQueue, 'submit', submit => function (commands) {
     submit.call(this, commands)
+    if (history) note(this, commands)
     if (!current || this !== device.queue) return
     const { frame } = current
     frame.submits++
@@ -162,10 +203,17 @@ function coveredMs(ranges) {
   return Number(ns) / 1e6
 }
 
+// Babylon prefixes a target with the frame and pass number. Keep the
+// authored target and pipeline, but never group by that changing counter.
+function groupName(p) {
+  const label = p.label?.replace(/^\[\d+\|\d+\]\s*-\s*/, '')
+  return p.kind + ' / ' + ([label, p.target].filter(Boolean).join(' / ') || p.pipeline || 'unattributed')
+}
+
 export function gpuSummary(frames) {
   const ranges = [], groups = new Map(), complete = []
   const rows = frames.filter(f => f.at >= 0)
-  const counts = { submits: 0, buffers: 0, otherBuffers: 0, render: 0, compute: 0, draws: 0, dispatches: 0, bundles: 0 }
+  const counts = { submits: 0, buffers: 0, otherBuffers: 0, render: 0, compute: 0, draws: 0, dispatches: 0, elements: 0, workgroups: 0, bundles: 0 }
   let incompleteFrames = 0, uncountedBundles = 0
   for (const { webgpu: f } of rows) {
     if (!f?.passes.length || f.unknownSubmission || f.encoded !== f.passes.length) incompleteFrames++
@@ -173,8 +221,8 @@ export function gpuSummary(frames) {
     for (const key of ['submits', 'buffers', 'otherBuffers']) counts[key] += f[key]
     const frame = []
     for (const p of f.passes) {
-      const name = p.kind + ' / ' + ([p.label, p.target].filter(Boolean).join(' / ') || p.pipeline || 'unattributed')
-      if (!groups.has(name)) groups.set(name, { passes: 0, draws: 0, dispatches: 0, intervals: [] })
+      const name = groupName(p)
+      if (!groups.has(name)) groups.set(name, { passes: 0, draws: 0, dispatches: 0, elements: 0, workgroups: 0, intervals: [] })
       const group = groups.get(name)
       group.passes++
       counts[p.kind]++
@@ -182,7 +230,12 @@ export function gpuSummary(frames) {
       if (p.unknownBundles) uncountedBundles++
       const draws = (p.draw ?? 0) + (p.drawIndexed ?? 0) + (p.drawIndirect ?? 0) + (p.drawIndexedIndirect ?? 0)
       const dispatches = (p.dispatchWorkgroups ?? 0) + (p.dispatchWorkgroupsIndirect ?? 0)
-      for (const target of [counts, group]) { target.draws += draws; target.dispatches += dispatches }
+      for (const target of [counts, group]) {
+        target.draws += draws
+        target.dispatches += dispatches
+        target.elements += p.elements ?? 0
+        target.workgroups += p.workgroups ?? 0
+      }
       if (p.startNs != null) {
         const range = [BigInt(p.startNs), BigInt(p.endNs)]
         frame.push(range)

@@ -122,6 +122,8 @@ test('GPU pass coverage uses the union and excludes diagnostic submits and the w
   assert.equal(summary.counts.draws, 2)
   assert.equal(summary.counts.bundles, 2)
   assert.equal(summary.counts.dispatches, 1)
+  assert.equal(summary.counts.elements, 20)
+  assert.equal(summary.counts.workgroups, 32)
 })
 
 test('an adapter without timestamps still supplies commands and never reports zero GPU time', async () => {
@@ -177,3 +179,63 @@ if (process.argv.includes('--gpu'))
       if (result.trace.timestampQuery) assert(gpu.timed >= 2, result.row.webgpu.unavailable)
     }, { autoOpen: false })
   })
+test('stable group names retain pass identity across changing frame numbers', () => {
+  const rows = [0, 1, 101].map(at => ({ at, webgpu: {
+    encoded: 2, submits: 1, buffers: 1, otherBuffers: 0,
+    passes: ['surface', 'lights'].map(target => ({
+      kind: 'render', label: '[' + at + '|' + (at + 3) + '] - RT', target, draw: 2, elements: 48,
+    })),
+  } }))
+  const summary = gpuSummary(rows)
+  assert.deepEqual(summary.byPass.map(p => [p.name, p.draws, p.elements]), [
+    ['render / RT / surface', 6, 144], ['render / RT / lights', 6, 144],
+  ])
+  assert.equal(summary.coveredMs, null)
+})
+
+test('loss trace includes pre-camera work, bounded history and submission callbacks', async () => {
+  class GPURenderPassEncoder { setPipeline() {} drawIndexed() {} executeBundles() {} setScissorRect() {} }
+  class GPURenderBundleEncoder { finish() { return {} } }
+  class GPUComputePassEncoder { dispatchWorkgroups() {} }
+  class GPUCommandEncoder {
+    beginRenderPass() { return new GPURenderPassEncoder() }
+    beginComputePass() { return new GPUComputePassEncoder() }
+    finish() { return {} }
+  }
+  class GPUTexture {
+    width = 512
+    height = 256
+    label = 'chart'
+    createView() { return {} }
+  }
+  class GPUQueue { submit() {} onSubmittedWorkDone() { return Promise.resolve() } }
+  class GPUDevice { createCommandEncoder() { return new GPUCommandEncoder() } }
+  const window = { __light: { web: { staticRevision: 17 } } }
+  runInNewContext('(' + installGpuProfile.toString() + ')(true)', {
+    GPUDevice, GPUQueue, GPUCommandEncoder, GPURenderPassEncoder, GPURenderBundleEncoder, GPUComputePassEncoder,
+    GPUTexture, navigator: { gpu: {} }, performance, window, document: { querySelector: () => null },
+  })
+  const gpu = new GPUDevice(), queue = new GPUQueue(), view = new GPUTexture().createView()
+  for (let i = 0; i < 27; i++) {
+    const commands = gpu.createCommandEncoder()
+    const pass = commands.beginRenderPass({ colorAttachments: [{ view }] })
+    pass.setScissorRect(0, 0, 120, 200)
+    pass.drawIndexed(12, 3)
+    commands.beginComputePass().dispatchWorkgroups(2, 3, 5)
+    queue.submit([commands.finish()])
+  }
+  const { submitted, recent } = window.__commandTrace
+  assert.equal(submitted, 27)
+  assert.equal(recent.length, 24)
+  assert.equal(recent[0].id, 4)
+  const last = recent.at(-1)
+  assert.equal(last.callback, undefined)
+  assert.equal(last.revision, 17)
+  const [pass, compute] = last.buffers[0].passes
+  assert.equal(pass.width, 512)
+  assert.deepEqual(Array.from(pass.lastScissor), [0, 0, 120, 200])
+  assert.equal(pass.elements, 36)
+  assert.equal(compute.workgroups, 30)
+  await Promise.resolve()
+  assert.ok(last.callback >= last.at)
+})

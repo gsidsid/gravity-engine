@@ -1,6 +1,7 @@
 // Node metadata and Playwright helpers for the production renderer probes.
 // Keep timing and pixel proofs separate. Do not query a second adapter.
 import { arch, availableParallelism, cpus, loadavg, platform, release, totalmem } from 'node:os'
+import { installGpuProfile } from './flight-gpu-profile.mjs'
 import { observeGPU } from './flight-controls.mjs'
 import { lenses, stops } from '../src/sandbox/view/navigation.ts'
 
@@ -120,10 +121,15 @@ export async function watchRenderer(page, report) {
     if (message.type() === 'error' || /GPUValidationError|device lost|shader module is invalid/i.test(s)) report(s)
   })
   await page.addInitScript(observeGPU)
+  if (process.env.GRAVITY_GPU_TRACE) await page.addInitScript(installGpuProfile, true)
 }
 
 export async function rendererDevice(page, errors) {
-  const gpu = await page.evaluate(() => window.__flightGPU).catch(() => undefined)
+  const gpu = await page.evaluate(() => {
+    const summary = window.__flightGPU
+    if (summary && window.__commandTrace) summary.trace = window.__commandTrace
+    return summary
+  }).catch(() => undefined)
   if (!gpu?.devices?.length) errors.push('No flight WebGPU device observed')
   for (const error of gpu?.errors ?? []) errors.push(error)
   for (const loss of gpu?.losses ?? []) errors.push('WebGPU device lost: ' + loss.message)
