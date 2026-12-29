@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { SourceMap } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { cpuSummary, cpuTimer } from '../scripts/flight-profile.mjs'
+import { cpuSummary, cpuTimer, startCpuProfile } from '../scripts/flight-profile.mjs'
 import { gpuSummary, installGpuProfile } from '../scripts/flight-gpu-profile.mjs'
+import { observeCanvas } from '../scripts/renderer-webgpu.mjs'
+import { withGPUPage } from './gpu-fixture.mjs'
 
 test('starts V8 on the first replay update and stops after the final submission', async () => {
   const calls = [], trace = {}
@@ -128,3 +133,47 @@ test('an adapter without timestamps still supplies commands and never reports ze
   assert.equal(summary.coveredMs, null)
   assert.equal(summary.p95Ms, null)
 })
+
+if (process.argv.includes('--gpu'))
+  test('Chromium delivers the V8 profile and observes real Babylon pass submissions', async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'frame-profile-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    await withGPUPage(async page => {
+      const finish = await startCpuProfile(page, dir, dir)
+      const result = await page.evaluate(async ({ watch, cpu, gpu }) => {
+        Function('(' + watch + ')()')()
+        const create = Function('return (' + gpu + ')()')()
+        const { open } = await import('/tests/gpu-fixture-browser.mjs')
+        const fixture = await open({ flight: true, width: 64, height: 64 })
+        const { engine } = fixture
+        engine.getRenderingCanvas().id = 'space'
+        const timer = Function('return (' + cpu + ')')()(engine, {})
+        timer.begin()
+        await new Promise(done => setTimeout(done, 50))
+        engine.beginFrame()
+        const stopped = timer.close()
+        engine.endFrame()
+        await stopped
+        const row = { at: 0 }, trace = {}
+        const recorder = create(engine, trace)
+        engine.beginFrame()
+        recorder.begin()
+        const view = engine._context.getCurrentTexture().createView()
+        engine._renderEncoder.beginRenderPass({ label: 'primary', colorAttachments: [
+          { view, loadOp: 'clear', clearValue: [0, 0, 0, 1], storeOp: 'store' },
+        ] }).end()
+        engine._renderEncoder.beginComputePass({ label: 'compute' }).end()
+        recorder.end(row)
+        const drained = recorder.close()
+        engine.endFrame()
+        await drained
+        await fixture.finish()
+        return { row, trace, canvas: window.__canvasFrames.length }
+      }, { watch: observeCanvas.toString(), cpu: cpuTimer.toString(), gpu: installGpuProfile.toString() })
+      const cpu = await finish(), gpu = gpuSummary([result.row])
+      assert(cpu.samples > 0, cpu.unavailable)
+      assert(result.canvas > 0)
+      assert(gpu.counts.render > 0 && gpu.counts.compute > 0)
+      if (result.trace.timestampQuery) assert(gpu.timed >= 2, result.row.webgpu.unavailable)
+    }, { autoOpen: false })
+  })
