@@ -1,5 +1,6 @@
 import { wetFinish } from '../citykit/roadlights/streetReturn'
 import { cityWeatherShader } from '../citykit/glazing/rainShadow'
+import { streetRime } from '../urban/pavement/rime'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { restless } from './motion'
@@ -390,6 +391,7 @@ float apronHeat(vec2 p,float px){
   float spread_=3.2+min(2.,px*.54);
   return 1.-smoothstep(-spread_,spread_,loop+broken);
 }
+${streetRime}
 Snow mergeSnow(Snow coarse,Snow fine,float k){
   return Snow(mix(coarse.cover,fine.cover,k),mix(coarse.deep,fine.deep,k),
     mix(coarse.crust,fine.crust,k),normalize(mix(coarse.n,fine.n,k)),
@@ -572,7 +574,12 @@ void main(){
   float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
   // A dry bay stays dry even when the berth atlas has ended. Do not
   // extrapolate one flat level to another in a stack of streets.
-  vec2 ward=(!ship&&distanceM<124.)?streetWeather(P):vec2(1.,-2000.);
+  vec2 ward=vec2(1.,-2000.);
+  vec4 walk=vec4(0.);
+  if(!ship&&distanceM<124.){
+    bool pavement=yard>.5&&settled&&!rides&&kind==1&&g.y>.86&&sheet!=2;
+    ward=streetWeather(P,pavement,walk);
+  }
   ward.x=mix(ward.x,1.,smoothstep(72.,124.,distanceM));
   reach*=ward.x;
   float wetness=ship?chill.z:fall.x;
@@ -792,6 +799,8 @@ ${wetFinish}      if(pool>0.){
     o.deep*=exposed;
     o.ao=mix(1.,o.ao,exposed);
     o.sun=mix(1.,o.sun,exposed);
+    if(walk.z>0.&&o.cover>0.)
+      trackedSnow(o,heat,walk,ward.y,site.xz,distanceM,px);
   }
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
