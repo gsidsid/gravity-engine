@@ -1,5 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
+import { palette, streetStone } from '../pavement/surface'
+import { amber, bone } from '../../citykit/mobility/promenade/work'
 import { promenadeDeck } from '../../citykit/mobility/promenade'
 import { metal } from '../../port/metalwork'
 import { divider, promenade, rail, footway, rackCentre, rackHalfGauge, rackHead } from '../../citykit/mobility/passage'
@@ -65,14 +67,14 @@ type Fold = [x: number, y: number, finish?: Coating]
 // In section, trace the right half clockwise from the crown to the keel.
 // Each run inherits the finish of its first point. Mirror the entire section
 // including the normal. Paint lines are inlaid, never polygons over asphalt.
-function roll(g: Works, rows: Fold[], rake = 0) {
+function roll(g: Works, rows: Fold[], rake = 0, trace = false) {
   for (const side of [-1, 1]) {
     for (let j = 1; j < rows.length; j++) {
       const [a, b, m = web] = rows[j - 1],
         [c, d] = rows[j]
       const p = 50 - rake * Math.max(b, 0),
         q = 50 - rake * Math.max(d, 0)
-      g.g.face(
+      const face = () => g.g.face(
         [
           [side * a, b, -p],
           [side * c, d, -q],
@@ -82,6 +84,10 @@ function roll(g: Works, rows: Fold[], rake = 0) {
         m,
         [side * (b - d), c - a, 0],
       )
+      // Only the running surface carries a heating trace. Keep snow
+      // on the exterior flanges and parapets, even during streaming.
+      if (trace && b === 0 && d === 0 && c > a) g.heatedFloor(face)
+      else face()
     }
   }
 }
@@ -144,7 +150,7 @@ function highway(g: Works, s: Section, detail: boolean) {
     [w - 2.89, -0.77, web],
     [0, -0.77],
   )
-  roll(g, deck)
+  roll(g, deck, 0, s.theme === 'ice')
   // Chamfered closed noses on the upper and lower rail, split through
   // the recess instead of triangulating a concave outline as one fan.
   for (const side of [-1, 1])
@@ -327,7 +333,7 @@ export function gallery(g: Works, s: Section, detail: boolean) {
     [w - 1.56, incline ? -0.78 : -0.96, web],
     [0, -0.48],
   ]
-  roll(g, slab)
+  roll(g, slab, 0, s.theme === 'ice')
   const roof: Fold[] = [
     [0, crown, skin],
     [eave, crown, frame],
@@ -390,7 +396,10 @@ export function gallery(g: Works, s: Section, detail: boolean) {
     frame,
   )
 
-  if (incline) racks(g, s, detail)
+  if (incline) {
+    if (s.theme === 'ice') g.heatedFloor(() => racks(g, s, detail))
+    else racks(g, s, detail)
+  }
   if (detail) {
     for (const side of [-1, 1]) {
       const x = side * (inner - 0.104),
@@ -426,20 +435,32 @@ export function crossing(g: Works, s: Section, detail: boolean) {
 
 export function silhouette(g: Works, s: Section) {
   const { w, kind, skin, frame, trim, pane, lintel, step, crown, base } = s
+  const ice = s.theme === 'ice'
   if (kind === 0) {
-    roll(g, [
-      [0, 0, asphalt],
-      ...(footway(kind,w)?[
-        [5.78,0,s.line],[5.922,0,asphalt],[divider,0,frame],[6.28,1.032,skin],
-        [6.55,1.032,frame],[promenade,0,platform],[rail,0,skin],
-      ] as Fold[]:[]),
+    // This inexpensive section is also the first view at street height
+    // before the asynchronous deck and bearings arrive. Keep both sets
+    // of paint and the walking surface on the measured promenade centres.
+    const local = footway(kind, w)
+    const tar = local ? metal.asphalt(0x393d41) : asphalt
+    const deck: Fold[] = [[0, 0, tar]]
+    if (local) {
+      const paving = streetStone(palette(s.theme))(ice ? 0x82878b : s.theme === 'badlands' ? 0x807567 : 0x777873)
+      deck.push(
+        [.065, 0, amber], [.2, 0, tar], [5.78, 0, bone], [5.922, 0, web],
+        [divider, 0, frame], [6.28, 1.032, skin], [6.55, 1.032, frame],
+        [promenade, 0, paving], [7.183, 0, metal.tactile(0xc49242)], [7.415, 0, paving],
+        [rail, 0, skin],
+      )
+    }
+    deck.push(
       [w - 0.68, 0, skin],
       [w - 0.57, 1.13, frame],
       [w, 1.13, trim],
       [w, -0.53, frame],
       [w - 1.3, -1.31, web],
       [0, -1.31],
-    ])
+    )
+    roll(g, deck, 0, ice)
   } else {
     roll(
       g,
@@ -457,7 +478,10 @@ export function silhouette(g: Works, s: Section) {
       [w, 0, frame],
       [w, -0.52, web],
       [0, -0.52],
-    ])
-    if (kind === 2) racks(g, s, false)
+    ], 0, ice)
+    if (kind === 2) {
+      if (ice) g.heatedFloor(() => racks(g, s, false))
+      else racks(g, s, false)
+    }
   }
 }

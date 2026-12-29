@@ -83,34 +83,77 @@ function lids(b:Car) {
 function leaves(b:Car,s:number){
   const {t,mid,fine}=b
   const at=(x:number,h:number,z:number):V=>[s*x,h,z]
-  const rails=[[-.915,-.158],[-.14,.863]]
-  for(const [z0,z1] of rails){
-    const list=(mid?[0,.038,.146,.548,.857,.966,1]:[0,.53,1]).map(u=>{
-      const z=z0+u*(z1-z0)
-      const [, , ,x,h]=rib(estateFrame,z)
-      const swell=.934-.006*z*z
-      const p=(w:number,y:number)=>at(w,y,z)
-      const y=.511-.024*z+.019*z*z
-      return [p(.822,.366),p(.923,.389),p(.934,.411),p(.932,.445),
-        p(swell-.007,y-.014),p(swell,y-.005),p(swell+.002,y+.006),p(swell-.002,y+.019),
-        p(swell-.017,y+.082),p(x+.003,h-.085),p(x+.007,h-.019),p(x-.034,h)]
-    })
+  // The edge of a door, its rubber gasket and the return of the
+  // adjoining wing all come off the same die. Kick the leading seam
+  // forward into the A post and hold the rear cut above the wheel.
+  // At the centre post the two pressings share a single channel.
+  const profile=(leaf:number,u:number)=>{
+    const z=(rear:number,front:number)=>leaf===0?
+      rear+(-.149-rear)*u:-.149+(front+.149)*u
+    const low=z(-.918,.866),swell=.934-.006*low*low
+    const y=.511-.024*low+.019*low*low
+    const swage=(x:number,h:number,run:number)=>at(x,y+h,z(-.918-.054*run,.866+.033*run))
+    const cheek=(rear:number,front:number,relief:number,dy:number)=>{
+      const v=z(rear,front),[,,,x,h]=rib(estateFrame,v)
+      return at(x+relief,h+dy,v)
+    }
+    const last=z(-1.258,.949)
+    const [,,,x,h,r,l]=rib(estateFrame,last)
+    return [
+      at(.822,.366,low),at(.923,.389,low),at(.934,.411,low),at(.932,.445,low),
+      swage(swell-.007,-.014,.28),swage(swell,-.005,.31),
+      swage(swell+.002,.006,.34),swage(swell-.002,.019,.39),swage(swell-.012,.082,.61),
+      cheek(-.991,.919,.009,-.115),cheek(-1.005,.927,.011,-.085),
+      cheek(-1.038,.932,.012,-.063),cheek(-1.211,.945,.012,-.049),
+      cheek(-1.246,.948,.013,-.033),at(x+.009,h-.008,last),at(x+.006,h+.002,last),
+      at(x+.001,h+.014,last),at(x-.013,h+.027,last),at(r+.006,l,last),at(r-.015,l-.011,last),
+    ]
+  }
+  const draws=[profile(0,0),profile(0,1),profile(1,1)]
+  // Measure flange width normal to each cut. A pure offset in Z
+  // would collapse the seam as it runs over the top of the arch.
+  const offset=(edge:number,d:number,roll:number)=>draws[edge].map(([x,y,z],i):V=>{
+    let a=0,c=1
+    if(i>=9&&i<=13){
+      const p=draws[edge][i-1],r=draws[edge][i+1]
+      a=p[2]-r[2];c=r[1]-p[1]
+      const k=1/Math.sqrt(a*a+c*c)
+      a*=k;c*=k
+    }
+    return [x-s*roll,y+d*a,z+d*c]
+  })
+  const paint=(rows:V[][])=>{
     if(!mid){
-      press(b,b.ink,list.map(r=>[r[0],r[2],r[6],r[8],r[10],r[11]]),-s)
-      continue
+      press(b,b.ink,rows.map(r=>[r[0],r[2],r[6],r[8],r[11],r[13],r[15],r[18]]),-s)
+      return
     }
-    press(b,black,list,-s,0,2)
-    press(b,b.ink,list,-s,2,5)
-    press(b,satin,list,-s,5,6)
-    press(b,b.ink,list,-s,6,11)
-    for(const k of [0,list.length-1]){
-      const row=list[k]
-      const end=row.map(([x,y,z]):V=>[x-s*.072,y,z])
-      // Bottom and top of the hem bear on the body independently.
-      press(b,seal,k?[row,end]:[end,row],-s,1,11)
-    }
+    press(b,black,rows,-s,0,2)
+    press(b,b.ink,rows,-s,2,5)
+    press(b,satin,rows,-s,5,6)
+    press(b,b.ink,rows,-s,6,15)
+    press(b,b.ink,rows,-s,15,17)
+    press(b,b.ink,rows,-s,17,19)
+  }
+  for(let leaf=0;leaf<2;leaf++){
+    const list=(mid?[.054,.203,.493,.801,.955]:[.53]).map(k=>profile(leaf,k))
+    const gap=mid?.005:0
+    paint([offset(leaf,gap,0),...list,offset(leaf+1,-gap,0)])
   }
   if(!mid)return
+  for(const j of [0,1,2]){
+    press(b,seal,[offset(j,-.005,0),offset(j,-.003,.0023),
+      offset(j,.003,.0023),offset(j,.005,0)],-s)
+    if(j===1)continue
+    const hand=j-1
+    // The hidden return is deep at the waist. Close to the window
+    // draw it straight into the shoulder below the nickel reveal.
+    const turn=(k:number,d:number)=>draws[j].map(([x,y,z],i):V=>{
+      const u=i>=11&&i<=13?.32:i>=14?.47:1
+      return [x-s*d*(i>=14?.029:.087),y,z+hand*k*u]
+    })
+    const lap=[offset(j,.005*hand,0),offset(j,.012*hand,.0009),turn(.055,.27),turn(.084,1)]
+    paint(j===0?lap.reverse():lap)
+  }
   doorPress(b,estateFrame,s)
   mirror(b,s,at(.828,1.091,.887),.17)
   t.beam(iron,at(.811,.892,.897),at(.825,1.109,.888),.051,.061,.012)

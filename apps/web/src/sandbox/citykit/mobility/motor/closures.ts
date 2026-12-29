@@ -11,15 +11,16 @@ export function doorPress(b:Car,f:Frame,s:number) {
   if(!mid)return
   const wagon=b.model===4
   const at=(x:number,y:number,z:number):V=>[x*s,y,z]
-  const endpoints=wagon?[-1.258,-.149,.949]:[-1.312,-.169,1.213]
+  const endpoints=[-1.312,-.169,1.213]
   const feet=wagon?[-.918,-.149,.866]:[-.957,-.174,.881]
   const y=wagon?.434:.391
-  for(let i=0;i<3;i++) {
+  // The estate now turns both actual door skins onto a single seal.
+  if(!wagon)for(let i=0;i<3;i++) {
     const z=feet[i],p=endpoints[i]
     const dz=i===0?-.086:i===2?.07:0
     const [,,,w,h]=rib(f,z+dz)
     const [,,,x,v,u,k]=rib(f,p)
-    const lip=[at(wagon?.932:.919,y,z),at(w+.002,h-.026,z+dz),
+    const lip=[at(.919,y,z),at(w+.002,h-.026,z+dz),
       at(x+.003,v,p),at(x-.019,v+.024,p),at(u,k+.002,p)]
     for(let j=1;j<lip.length;j++)t.beam(seal,lip[j-1],lip[j],.01,.012,.0016)
   }

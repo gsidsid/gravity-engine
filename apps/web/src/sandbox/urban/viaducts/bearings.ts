@@ -150,6 +150,9 @@ function joint(g: Works, s: Section, detail: boolean) {
 }
 
 export function bearing(g: Works, s: Section, detail: boolean) {
-  joint(g, s, detail)
+  // The narrow expansion seal is part of the cleared path. Bearings,
+  // pin collars and return fluid lines are outside the heated surface.
+  if (s.theme === 'ice') g.heatedFloor(() => joint(g, s, detail))
+  else joint(g, s, detail)
   for (const side of [-1, 1]) shoe(g, s, side, detail)
 }
