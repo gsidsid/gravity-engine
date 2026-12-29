@@ -2,6 +2,7 @@ import { type Coating, type V, Y } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { bayFloor, rampHalf, rampX, step } from './plan'
 import { bendRun, landing } from './parcel'
+import { indexingFloor } from './capstan'
 import { type Yard, iron, nickel, ochre, paper, seal, shade, sides, steel } from './yard'
 
 function pavement(b:Yard){
@@ -76,54 +77,12 @@ function pavement(b:Yard){
   }
 }
 
-function table(b:Yard){
-  const {t,ev,v,asphalt,mid,fine,strip}=b
-  const [x,,z]=ev.bay,R=ev.turnRadius,inner=R-.113,hi=bayFloor
-  const left=rampX+rampHalf,right=-3.38
-  t.face([[left,0,v],[right,0,v],[right,hi,v-1.24],[left,hi,v-1.24]],asphalt,Y)
-  if(!mid){
-    strip(asphalt,.5*(left+right),v-6.12,hi,right-left,9.76)
-    return
-  }
-  // A single surface from the outer room to the circular drainage gap.
-  // Include all four corners explicitly in the outer ring.
-  const angle=(a:number,c:number)=>Math.atan2(c-z,a-x)
-  const angles=[angle(left,v-11),angle(right,v-11),angle(right,v-1.24),angle(left,v-1.24)]
-  const n=fine?56:24
-  for(let j=0;j<n;j++)angles.push(-Math.PI+j*Math.PI*2/n)
-  angles.sort((a,c)=>a-c)
-  const pt=(q:number,r:number,y=hi):V=>[x+Math.cos(q)*r,y,z+Math.sin(q)*r]
-  const outer=(q:number)=>{
-    const a=Math.cos(q),c=Math.sin(q)
-    return pt(q,Math.min(Math.abs(a)<1e-8?Infinity:(a>0?right-x:left-x)/a,
-      Math.abs(c)<1e-8?Infinity:(c>0?v-1.24-z:v-11-z)/c))
-  }
-  for(let j=0;j<angles.length;j++){
-    const a=angles[j],c=angles[(j+1)%angles.length]
-    const ring=(r:number,q:number,m:Coating,low=hi,high=hi)=>
-      t.face([pt(a,r,low),pt(c,r,low),pt(c,q,high),pt(a,q,high)],m,Y)
-    t.face([outer(a),outer(c),pt(c,R),pt(a,R)],asphalt,Y)
-    ring(R,R-.025,steel)
-    ring(R-.025,R-.059,seal,hi,hi-.014)
-    ring(R-.059,inner,iron,hi-.014,hi)
-    ring(inner,inner-.161,j%4===0?ochre:shade)
-    ring(inner-.161,.623,b.frame)
-    ring(.623,.536,nickel)
-    t.face([pt(a,.536),pt(c,.536),[x,hi,z]],iron,Y)
-  }
-  for(const s of sides){
-    strip(paper,x+s*1.309,z,hi+.006,.068,4.257)
-    for(const d of sides)strip(ochre,x+s*1.137,z+2.161*d,hi+.006,.414,.064)
-    if(fine)for(let i=0;i<9;i++)strip(steel,x+1.62*s,z-1.6+i*.406,hi+.005,.341,.022)
-  }
-}
-
 export function roads(b:Yard){
   const {g,v,u,end,box,slab,strip,mid,fine,tables}=b
   const a=rampX-rampHalf,h=rampX+rampHalf
   g.heatedFloor(()=>{
     pavement(b)
-    table(b)
+    indexingFloor(b)
     slab(b.stone,h,u-.329,-v+.287,v-.406,3.651,landing)
     slab(b.stone,a,h,-v+.287,end,3.653,landing)
     slab(b.asphalt,-3.38,3.38,-v,v,0,.039)
