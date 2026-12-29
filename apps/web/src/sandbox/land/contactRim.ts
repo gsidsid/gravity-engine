@@ -1,7 +1,20 @@
 import { finest, quads, spacing } from './tile.ts'
+import { smooth } from './field.ts'
 
 const step = spacing(finest), width = quads * step
 type Tile = { heights?: Float32Array; drawn?: { heights: Float32Array } }
+
+/** The first worker packet can arrive while zooming back towards a low
+ * flight. Admit it over ten draws. Within one landing height, or ten
+ * steps of descent, advance faster to meet the exact surface by 22 m.
+ * Retain the previous 48 m reserve for dives and sudden rises in ground. */
+export function contactWeight(previous: number, clearance: number, drop: number) {
+  const landing = 22, increment = 0.1
+  const target = 1 - smooth((clearance - landing) / (185 - landing))
+  const reserve = Math.min(48, Math.max(landing, drop / increment))
+  const required = 1 - smooth((clearance - landing) / reserve)
+  return Math.min(target, Math.max(previous + increment, required))
+}
 
 function regular(axis: Float64Array) {
   const middle = axis[128]

@@ -17,10 +17,10 @@ import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
 import { roofSize, seasons, tints } from '../genesis/forest'
-import { castShadows, clamp, elevation, portSite, smooth, triangle, type LandData } from './field'
+import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
 import { contactFeed } from './contactGPU'
-import { contactInset } from './contactRim'
+import { contactInset, contactWeight } from './contactRim'
 import { contactFaces, faceHeight } from './contactFaces'
 import { locate } from './detail'
 import { createTiles } from './tiles'
@@ -229,6 +229,7 @@ export function createLand(
   let inset = 0
   let faces: ReturnType<typeof contactFaces> | undefined
   let contactShare = 0
+  let lastClearance: number | undefined
   const aperture = new Vector4()
   // The lit ocean has the full survey, even when its wide outer strips
   // have given way to a settled, finer grid. Share the live footprint.
@@ -484,6 +485,7 @@ export function createLand(
       spare = spareDetail(fine, patch.getIndices())
       fine = undefined
       contactShare = 0
+      lastClearance = undefined
       contactBand?.setAll(0)
       growth?.place()
       patch.setEnabled(false)
@@ -525,13 +527,17 @@ export function createLand(
   // its relief up from the same drawn triangles, with full survey heights
   // by landing distance, even on a late packet. Keep the same share when
   // the window advances so an overlapping patch never starts from zero.
-  function followDetail() {
+  function followDetail(verticalSpeed = 0) {
     if (!ledger || !tiles || !fine) return
     const x = -root.position.x, z = -root.position.z
     const ground = tiles.height(x, z) ?? elevation(data, x, z)
     const clearance = -root.position.y - ground
-    const weight = 1 - smooth((clearance - 22) / (185 - 22))
-    contactShare = Math.min(weight, Math.max(contactShare + 0.1, 1 - smooth((clearance - 22) / 48)))
+    // After the first draw, actual closure includes any rising ridge.
+    const drop = lastClearance === undefined
+      ? -verticalSpeed * scene.getEngine().getDeltaTime() / 1000
+      : lastClearance - clearance
+    lastClearance = clearance
+    contactShare = contactWeight(contactShare, clearance, drop)
     if (contactBand) contactBand.w = contactShare
     contact.setFloat('contactShare', contactShare)
   }
@@ -723,7 +729,7 @@ export function createLand(
       if (terrain?.owner === root) terrain.tiles.update(eye, velocity)
       growth?.course(velocity)
       const relaid = fit()
-      followDetail()
+      followDetail(velocity?.y)
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ground_tile, initSync, landscape } from '../src/pkg/gravity.js'
-import { contactInset } from '../src/sandbox/land/contactRim.ts'
+import { contactInset, contactWeight } from '../src/sandbox/land/contactRim.ts'
+import { smooth } from '../src/sandbox/land/field.ts'
 import { patchHeight } from '../src/sandbox/land/morph.ts'
 import { finest, gridTile, quads, spacing } from '../src/sandbox/land/tile.ts'
 import { elevation } from '../src/sandbox/simulation/relief.ts'
@@ -16,6 +17,32 @@ function axis(center) {
     return center + Math.sign(i - 128) * offset
   })
 }
+
+test('zooming back into level flight admits the newly visible relief progressively', () => {
+  // Low Dune at waypoint 172. Model a 3.5 m residual between an 8 m
+  // triangle and the finer survey where the north probe enters the rim.
+  const x = -3752.845, z = -1630.151, clearance = 41.665
+  const base = 132.858, bounds = [-3840, -1652, -3584, -1396]
+  const height = share => patchHeight(base + 3.5, () => base, x, z, bounds, share)
+  assert.ok(height(1 - smooth((clearance - 22) / 48)) - base > 2)
+  let share = 0
+  for (let frame = 0; frame < 10; frame++) {
+    const next = contactWeight(share, clearance, 0)
+    assert.ok(height(next) > height(share))
+    assert.ok(height(next) - height(share) <= 0.35)
+    share = next
+  }
+  assert.equal(share, 1 - smooth((clearance - 22) / (185 - 22)))
+  assert.equal(contactWeight(share, clearance, 0), share)
+})
+
+test('contact keeps the landing reserve over steep approaches and carries the previous share', () => {
+  assert.equal(contactWeight(0, 22, 0), 1)
+  assert.equal(contactWeight(0.8, 185, 20), 0)
+  assert.equal(contactWeight(0, 42, 5), 1 - smooth((42 - 22) / 48))
+  assert.equal(contactWeight(0.65, 42, 0), 0.75)
+  assert.ok(contactWeight(0, 32, 0) > 0.5)
+})
 
 test('a missing, retreating or still coarse corner preserves the complete contact window', () => {
   const field = { east: axis(-68), south: axis(44), nested: true }
