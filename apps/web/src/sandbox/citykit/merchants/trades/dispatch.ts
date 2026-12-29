@@ -1,3 +1,6 @@
+import { transfer } from './wicketTransfer'
+import { scale } from './wicketReader'
+import { pool, taskLamp } from './watchTask'
 import { latch, stockroom } from './stockCarrier'
 import { formedTube, metal } from '../../../port/metalwork'
 import type { Coating } from '../../../vessel/geometry'
@@ -257,22 +260,26 @@ function returns(b:Rig,x:number,w:number,luggageTrade:boolean,bank:boolean,clean
   // sealed interlock. Back cover is a little wider than the door.
   const y=bank?1.838:cleaning?1.702:1.787
   const u=x+s*(w*.5-.726)
-  plate(skin,u,y,.272,1.253,1.247,.342,.046)
-  box(seal,u,y-.031,.441,.922,.927,.036)
-  box(steel,u,y+.103,.46,.85,.571,.038)
-  if(cleaning){
-    rod(edge,[u,y+.022,.446],[u,y+.022,.563],.436,22)
-    rod(seal,[u,y+.022,.542],[u,y+.022,.59],.382,22)
-    rod(glass,[u,y+.022,.573],[u,y+.022,.601],.338,22)
-    t.band(zinc,at(u,y+.022,.58),-.011,.062,.41,.358,.006,fine?23:13,ahead)
-    box(gun,u-.395,y-.009,.637,.077,.19,.089,.012)
-  }else{
-    box(gun,u,y-.226,.477,.754,.177,.046)
-    box(nickel,u,y-.313,.553,.974,.051,.301,.007)
-    box(dry?bronze:b.bead,u,y+.282,.49,.781,.063,.076)
-    box(ice?warm:pearl,u+s*.271,y+.178,.485,.153,.026,.026)
+  const lift=!bank&&!cleaning&&!luggageTrade
+  if(lift)transfer(b,u)
+  else{
+    plate(skin,u,y,.272,1.253,1.247,.342,.046)
+    box(seal,u,y-.031,.441,.922,.927,.036)
+    box(steel,u,y+.103,.46,.85,.571,.038)
+    if(cleaning){
+      rod(edge,[u,y+.022,.446],[u,y+.022,.563],.436,22)
+      rod(seal,[u,y+.022,.542],[u,y+.022,.59],.382,22)
+      rod(glass,[u,y+.022,.573],[u,y+.022,.601],.338,22)
+      t.band(zinc,at(u,y+.022,.58),-.011,.062,.41,.358,.006,fine?23:13,ahead)
+      box(gun,u-.395,y-.009,.637,.077,.19,.089,.012)
+    }else{
+      box(gun,u,y-.226,.477,.754,.177,.046)
+      box(nickel,u,y-.313,.553,.974,.051,.301,.007)
+      box(dry?bronze:b.bead,u,y+.282,.49,.781,.063,.076)
+      box(ice?warm:pearl,u+s*.271,y+.178,.485,.153,.026,.026)
+    }
+    if(!bank&&!cleaning)latch(b,u,y)
   }
-  if(!bank&&!cleaning)latch(b,u,y)
   box(steel,c,1.987,.218,1.24,.173,.223)
   box(milk,c,1.935,.324,1.114,.036,.034)
   if(bank||luggageTrade){
@@ -310,10 +317,10 @@ function returns(b:Rig,x:number,w:number,luggageTrade:boolean,bank:boolean,clean
   }
   if(fine){
     for(const j of pair){
-      for(const h of [y-.533,y+.521])bolt(u+j*.549,h,.443)
+      if(!lift)for(const h of [y-.533,y+.521])bolt(u+j*.549,h,.443)
       box(steel,c+j*.531,1.928,.249,.029,.282,.074)
     }
-    if(!cleaning)box(soot,u,y+.047,.48,.678,.031,.029)
+    if(!cleaning&&!lift)box(soot,u,y+.047,.48,.678,.031,.029)
   }
 }
 
@@ -358,7 +365,7 @@ function rack(b:Rig,x:number,w:number,bank:boolean,cleaning:boolean){
 // sit near the jamb. Most of the pane looks straight past to the rig.
 function intake(b:Rig,x:number,w:number,bank:boolean,bags:boolean,washBay:boolean){
   const {box,plate,rod,p,bolt,fine,ice,dry}=b
-  const z=p.depth-.464,s=p.hand
+  const z=p.depth-.464,s=p.hand,first=b.t.pos.length/3
   const h=bank?1.004:bags?.799:.911
   const skin=ice?steel:dry?charcoal:b.field
   bench(b,x,z,w,h,.493,bank?oak:ice?zinc:grout,skin)
@@ -366,13 +373,16 @@ function intake(b:Rig,x:number,w:number,bank:boolean,bags:boolean,washBay:boolea
   box(skin,x,.521*h,z+.179,w-.472,h-.314,.051,.012)
   box(b.bead,x,h-.209,z+.204,w-.52,.045,.019)
   const a=x-s*(w*.5-.362)
-  box(steel,a,h+.102,z,.376,.221,.264,.017)
-  box(seal,a,h+.119,z+.139,.243,.047,.029)
-  box(flax,a,h+.109,z+.166,.156,.012,.061)
-  box(nickel,a,h+.304,z-.049,.054,.236,.073)
-  plate(marine,a,h+.445,z,.391,.25,.121,.029)
-  box(glass,a,h+.45,z+.071,.332,.184,.026)
-  box(ice?warm:milk,a-.041,h+.466,z+.084,.171,.038,.016)
+  if(!bank&&!washBay)scale(b,a,h,z,bags)
+  else{
+    box(steel,a,h+.102,z,.376,.221,.264,.017)
+    box(seal,a,h+.119,z+.139,.243,.047,.029)
+    box(flax,a,h+.109,z+.166,.156,.012,.061)
+    box(nickel,a,h+.304,z-.049,.054,.236,.073)
+    plate(marine,a,h+.445,z,.391,.25,.121,.029)
+    box(glass,a,h+.45,z+.071,.332,.184,.026)
+    box(ice?warm:milk,a-.041,h+.466,z+.084,.171,.038,.016)
+  }
   const u=x+s*.382
   if(bank){
     box(charcoal,u,h+.065,z,.646,.138,.394)
@@ -396,12 +406,13 @@ function intake(b:Rig,x:number,w:number,bank:boolean,bags:boolean,washBay:boolea
     plate(glass,u,h+.048,z+.231,.261,.072,.016,.006)
     box(pearl,u+.022,h+.053,z+.239,.109,.014,.007)
   }
+  if(!bank&&!washBay)pool(b,first,x,h+1.588,z+.349,w-.17)
   if(!fine)return
   for(const j of pair){
-    bolt(a+j*.168,h+.355,z+.0605,.008)
+    if(bank||washBay)bolt(a+j*.168,h+.355,z+.0605,.008)
     box(nickel,x+j*(w*.5-.274),.438*h,z+.215,.039,.192,.031)
   }
-  for(let i=0;i<4;i++)box(soot,a-.126+i*.051,h+.208,z+.046,.029,.019,.045)
+  if(bank||washBay)for(let i=0;i<4;i++)box(soot,a-.126+i*.051,h+.208,z+.046,.029,.019,.045)
 }
 
 export function dispatch(b:Rig){
@@ -410,15 +421,24 @@ export function dispatch(b:Rig){
   const near=(d:number)=>entry+p.hand*d
   const bank=p.m.business==='bank',washBay=p.m.business==='wash'
   const bags=/^(TRAVEL|BAGS|BAGGAGE)$/.test(p.word)
-  const rig=near(span-1.796)
+  const rig=near(span-1.796),first=b.t.pos.length/3
   if(bank)strongroom(b,rig)
   else if(washBay)wash(b,rig)
   else if(bags)baggage(b,rig)
   else sorting(b,rig)
+  const carrier=p.m.business==='courier'
+  if(carrier)taskLamp(b,first,rig,2.786,2.719)
   const room=span-3.746
   const width=room<4.484?room:2.913
-  returns(b,near(.238+width*.5),width,bags,bank,washBay)
-  if(room>width)rack(b,near(.238+(room+width)*.5),room-width-.073,bank,washBay)
+  const counter=near(.238+width*.5),begin=b.t.pos.length/3
+  returns(b,counter,width,bags,bank,washBay)
+  if(carrier)taskLamp(b,begin,counter,2.766,width-.163)
+  if(room>width){
+    const c=near(.238+(room+width)*.5)
+    const index=b.t.pos.length/3
+    rack(b,c,room-width-.073,bank,washBay)
+    if(carrier)pool(b,index,c,1.929,.715,room-width-.27)
+  }
   const desk=Math.min(2.706,span*.331)
   intake(b,near(.279+desk*.5),desk,bank,bags,washBay)
 }

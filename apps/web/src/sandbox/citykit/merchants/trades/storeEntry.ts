@@ -1,4 +1,5 @@
 import { indoors } from '../shelter'
+import { houseEntry } from './houseFront'
 import {
   type Rig, bronze, ebony, edge, flax, glass, grout, gun, jade, milk,
   nickel, oak, oil, oxide, pair, pearl, putty, seal, soot, steel, warm, zinc,
@@ -132,37 +133,23 @@ function catalogue(b:Rig,u:number,out:number,w:number){
 
 function curtain(b:Rig,u:number,out:number){
   const {p,box,rod,field,bead,ice,fine}=b
-  const {depth:d,door:x,use,hand,entry:e}=p
-  if(use==='audio'){
-    // Dense sound-trap jamb, compression weather strip and transom baffles.
-    for(const s of pair){
-      const a=x+s*(e*.5-.094)
-      box(oil,a,1.316,d-.117,.116,2.591,.351)
-      box(seal,a,1.235,d+.063,.048,2.374,.042)
-    }
-    for(let i=-1;i<=1;i++)box(i===1?bronze:ebony,x,2.761+i*.141,d+.095,e-.117,.099,.118)
-    box(bronze,u,1.271,d+.083,.113,1.844,.098)
-    box(soot,u,1.451,d+.14,.169,.377,.054)
-    box(warm,u,1.534,d+.16,.119,.023,.038)
-    if(fine)for(let i=0;i<4;i++)box(oil,u,1.338+i*.032,d+.166,.136,.013,.021)
-  }else{
-    // Pulled back, tied into the return. The runner, the buckled strap
-    // and a short hanging end remain visible from the street.
-    const metal=ice?nickel:bronze
-    rod(metal,[x-e*.478,2.595,d+.086],[x+e*.478,2.595,d+.086],.044,12)
-    for(const s of pair){
-      const a=x+s*(e*.5-.117)
-      box(steel,a,2.628,d+.078,.105,.196,.162)
-      box(milk,a,2.551,d+.161,.051,.031,.022)
-    }
-    for(let i=0;i<4;i++){
-      const a=out-hand*(.105*i-.023)
-      box(i===3?flax:field,a,1.469,d+.076+i*.012,.091,2.328-i*.043,.124)
-    }
-    box(bead,u+hand*.104,1.087,d+.164,.492,.124,.062)
-    box(metal,u+hand*.056,1.078,d+.188,.094,.091,.037)
-    if(fine)box(oil,u+hand*.095,.934,d+.19,.051,.257,.023)
+  const {depth:d,door:x,hand,entry:e}=p
+  // Pulled back, tied into the return. The runner, the buckled strap
+  // and a short hanging end remain visible from the street.
+  const metal=ice?nickel:bronze
+  rod(metal,[x-e*.478,2.595,d+.086],[x+e*.478,2.595,d+.086],.044,12)
+  for(const s of pair){
+    const a=x+s*(e*.5-.117)
+    box(steel,a,2.628,d+.078,.105,.196,.162)
+    box(milk,a,2.551,d+.161,.051,.031,.022)
   }
+  for(let i=0;i<4;i++){
+    const a=out-hand*(.105*i-.023)
+    box(i===3?flax:field,a,1.469,d+.076+i*.012,.091,2.328-i*.043,.124)
+  }
+  box(bead,u+hand*.104,1.087,d+.164,.492,.124,.062)
+  box(metal,u+hand*.056,1.078,d+.188,.094,.091,.037)
+  if(fine)box(oil,u+hand*.095,.934,d+.19,.051,.257,.023)
 }
 
 export function storeEntry(b:Rig){
@@ -171,11 +158,14 @@ export function storeEntry(b:Rig){
   const out=x-hand*e*.5
   const w=Math.abs(hand===1?out:p.w-out),u=out-w*hand*.5
   const freight=use==='dispatch'||use==='repair'
-  const casing=use==='audio'?ebony:use==='press'?oak:use==='florist'?jade:
-    use==='instrument'?putty:use==='cloth'?flax:field
-  box(wall,u,1.623,d-.17,w+.032,3.232,.408)
-  box(casing,u,1.546,d+.029,w-.031,2.957,.088)
-  box(freight?steel:casing,x,2.85,d-.097,e+.141,.79,.323)
+  if(use==='audio')houseEntry(b,u,w)
+  else{
+    const casing=use==='press'?oak:use==='florist'?jade:
+      use==='instrument'?putty:use==='cloth'?flax:field
+    box(wall,u,1.623,d-.17,w+.032,3.232,.408)
+    box(casing,u,1.546,d+.029,w-.031,2.957,.088)
+    box(freight?steel:casing,x,2.85,d-.097,e+.141,.79,.323)
+  }
   // Both the recessed mat and the front nosing sit underneath the
   // transom. End the dry range before the exposed jamb fittings.
   indoors(b.g,()=>{
@@ -189,6 +179,7 @@ export function storeEntry(b:Rig){
       }else for(const s of pair)box(soot,x,.041,d-.044+s*.122,e-.214,.009,.025)
     }
   })
+  if(use==='audio')return
   if(freight)loading(b,u,out)
   else if(use==='grocer'||use==='florist')market(b,u,out)
   else if(use==='instrument'||use==='press')catalogue(b,u,out,w)

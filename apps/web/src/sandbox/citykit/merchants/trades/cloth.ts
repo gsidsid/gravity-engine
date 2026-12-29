@@ -1,3 +1,6 @@
+import { vanity } from './wicketVanity'
+import { coil, folds } from './wicketHeating'
+import { pool } from './watchTask'
 import { buck, fitting } from './stockTailor'
 import { formedTube, metal } from '../../../port/metalwork'
 import { type Axes, type Coating } from '../../../vessel/geometry'
@@ -7,7 +10,7 @@ import { type Rig, ahead, bench, berry, bronze, ebony, flax, flint, glass, gun, 
 const fawn=metal.cord(0xb78353),pearlGrey=metal.cord(0xbcb4a7),bleach=metal.cord(0xe4d9be)
 const indigo=metal.cord(0x354659),reed=metal.cord(0x546b5b),madder=metal.cord(0x994734)
 const ash=metal.grit(0xb08056),slate=metal.grit(0x383834),umber=metal.grit(0x5b3725)
-const dark=metal.enamel(0x222c2a),brass=metal.turned(0xc49858),pool=metal.glass(0x49716a)
+const dark=metal.enamel(0x222c2a),brass=metal.turned(0xc49858)
 
 // A drawloom with the cloth beam below the fell, an open shed above
 // the beater, and a pair of foot levers tied to the heddle shafts.
@@ -376,24 +379,10 @@ function basin(b:Rig,x:number,w:number){
   box(ash,x,.781,.456,w-.077,.083,.621,.013)
   box(stone,x,.863,.469,w,.114,.692,.022)
   box(dark,x,1.91,.154,w-.064,2.118,.112)
+  vanity(b,x,w)
   const step=w>4.26?w*.201:.629
   for(const s of pair){
     const u=x+step*s
-    const c=at(u,.916,.503),n=fine?20:10
-    t.turn(stone,c,[[-.008,0],[-.008,.146],[.059,.212],[.169,.264],[.224,.266],
-      [.229,.235],[.173,.233],[.081,.176],[.035,.062],[.035,0]],n,up)
-    if(fine)t.band(pool,c,.063,.109,.206,0,0,17,up)
-    box(ice?steel:umber,u,2.048,.231,.938,1.529,.128,.033)
-    box(glass,u,2.051,.295,.847,1.426,.024,.011)
-    box(steel,u,1.261,.253,.572,.156,.167,.018)
-    formedTube(t,tap,[at(u,1.237,.321),at(u,1.237,.534),at(u,1.181,.534)],.023,.044,fine?10:6)
-    for(const j of pair){
-      const q=u+j*.162
-      rod(tap,[q,1.266,.306],[q,1.266,.404],.039,9)
-      if(fine)rod(putty,[q,1.266,.394],[q+j*.081,1.32,.394],.018,7)
-    }
-    box(gun,u,2.832,.295,.659,.097,.167)
-    box(ice?pearl:milk,u,2.784,.339,.551,.018,.065)
     if(fine){
       box(umber,u,.471,.522,.831,.438,.038,.008)
       box(bronze,u,.592,.548,.231,.034,.038)
@@ -407,23 +396,12 @@ function basin(b:Rig,x:number,w:number){
 }
 
 function warmer(b:Rig,x:number,w:number){
-  const {box,rod,at,t,ice,dry,fine}=b
-  const n=fine?16:8
+  const {box,rod,t,ice,dry,fine}=b
+  const first=t.pos.length/3
   const c=x-.254*w,u=x+.184*w
   box(ebony,x,.142,.441,w,.251,.629,.018)
   box(ash,x,.288,.451,w-.042,.093,.697,.014)
-  const point=at(c,.328,.467)
-  t.turn(ice?steel:bronze,point,[[0,0],[0,.207],[.092,.257],[.833,.258],
-    [.905,.191],[.936,.094],[.944,0]],n,up)
-  rod(ebony,[c,1.247,.467],[c,1.329,.467],.056,9)
-  for(const s of pair){
-    const v=c+.251*s
-    box(steel,v,.99,.472,.117,.134,.084)
-    box(umber,v,.993,.48,.052,.071,.256,.015)
-    rod(brass,[c,.74+.291*s,.467],[c,.794+.291*s,.467],.263,15)
-  }
-  rod(nickel,[c,.674,.627],[c,.674,.784],.031,9)
-  box(ebony,c,.723,.758,.093,.13,.032,.007)
+  coil(b,c)
   // Drying rail supplied up the back of the seat. The draped length
   // is well above the slatted seat and short of the heated vessel.
   const span=w*.221
@@ -436,15 +414,9 @@ function warmer(b:Rig,x:number,w:number){
     const y=1.212+.272*j
     rod(ice?steel:bronze,[u-span-.041,y,.335],[u+span+.041,y,.335],.031,9)
   }
-  for(const s of pair){
-    const a=u+s*span*.46,y=s>0?2.31:1.76
-    box(s>0?pearlGrey:reed,a,y-.407,.401,span*.743,.857,.148,.023)
-    if(fine){
-      for(const v of [.69,.747])box(flax,a,y-v,.477,span*.691,.02,.012)
-      box(bleach,a+.213*span,y-.598,.473,.047,.067,.023)
-    }
-  }
+  folds(b,u,span)
   stack(b,u,.331,.543,span*1.338,dry?fawn:bleach)
+  pool(b,first,x,2.596,.702,w-.384)
   box(umber,x,2.692,.304,w-.148,.145,.429,.017)
   box(ice?pearl:milk,x,2.624,.459,w*.737,.033,.084)
   if(fine){

@@ -278,9 +278,46 @@ export function device(t:Shell,id:Device,at:Bed,n:V,center:number,size:number,
         patch(i*.038,.095,i*.392,.095,i*.14,-.445,i*.038,-.445)
       }
       return
-    case 'hall':
-      patch(-.468,.07,0,.467,.468,.07)
-      for(let i=-1;i<2;i++)block(.296*i,-.213,.184,.407)
+    case 'hall':{
+      // Coda. A moving strip cropped to two concentric C shapes.
+      for(const [r,w,m] of [[.472,.112,13],[.294,.118,10]]){
+        for(let j=0;j<m;j++){
+          const a=.643+4.997*j/m,b=.643+4.997*(j+.983)/m
+          const u=Math.cos(a),v=Math.sin(a),x=Math.cos(b),y=Math.sin(b)
+          patch(u*r,v*r,u*(r-w),v*(r-w),x*(r-w),y*(r-w),x*r,y*r)
+        }
+      }
+      block(.216,0,.477,.135)
+      return
+    }
+    case 'aurora':
+      // Elsi. A vertical curtain of light over its shifted reflection.
+      for(let i=-2;i<=2;i++){
+        const x=.179*i,h=.467-.096*Math.abs(i),v=-.02+.043*i
+        patch(x-.064,v+.049,x+.064,v+.081,x+.064,h-.012,x-.064,h-.048)
+        patch(x-.064,v-.119,x+.064,v-.084,x+.064,-h+.044,x-.064,-h+.01)
+      }
+      return
+    case 'gantry':
+      // Opera. A jack lifting two leaves of the proscenium.
+      for(const s of sides){
+        patch(s*.043,.027,s*.148,.367,s*.458,.447,s*.305,.106)
+        patch(s*.142,-.055,s*.294,.001,s*.403,-.382,s*.264,-.382)
+      }
+      block(0,-.243,.169,.277)
+      return
+    case 'stylus':
+      for(const s of sides){
+        patch(.034*s,-.125,.236*s,.201,.477*s,.347,.424*s,.076,.034*s,-.417)
+        patch(.031*s,.041,.031*s,.362,.228*s,.416)
+      }
+      return
+    case 'meter':
+      for(let j=-2;j<=2;j++){
+        const r=.376-.104*Math.abs(j)
+        block(j*.178,-.338+r,.125,r*2)
+        block(j*.178,-.25+2*r,.125,.064)
+      }
       return
     case 'dial':
       for(let i=0;i<8;i++){
