@@ -186,6 +186,25 @@ if (process.argv.includes('--gpu')) {
     }
   })
 
+  test('adding clear air above the same short cloud keeps its optical depth', async () => {
+    // Above 32 km the search for the head has settled. Below 40 km no
+    // sample in the column is far enough to fade into the global map.
+    // Extinction in air still changes with distance, so measure the gap.
+    for (const phase of [0.1, 0.5, 0.9]) {
+      const rows = await strip(browser, clouds + `
+        void main(){
+          float y=32.+8.*gl_FragCoord.x/256.,away;
+          vec4 bank=cloudLight(vec3(0.,y,0.),vec3(0.,-1.,0.),1e3,${phase},
+            vec3(1.),vec3(1.),vec3(.5),vec3(0.,1.,0.),0.,40.,away);
+          pixel=vec4(1.-cloudGap,1.-bank.a,bank.r,1.);
+        }`, { deep: true, density: 109 })
+      const blocked = rows.filter((_, i) => i % 4 === 0)
+      assert.ok(Math.min(...blocked) > 185)
+      const drift = Math.max(...blocked) - Math.min(...blocked)
+      assert.ok(drift <= 2, `phase ${phase} changed opacity by ${drift}/255`)
+    }
+  })
+
   test('a sheet shares the shade of a dense tower but keeps its own light above a gap or thin mist', async () => {
     // A 315 m middle sheet, sampled at 2 m intervals. Compare with
     // the low bank alone along each ray through the same column.

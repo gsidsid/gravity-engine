@@ -334,7 +334,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
   // between the eye and its underside. Keep the distant jitter, but
   // integrate the water at the eye from the start of the first interval.
   float distantStart=smoothstep(0.,.24,start);
-  t+=(.05+.014*t)*shift*1.6*distantStart;
+  // Looking down from orbit, extra clear air above the deck must not
+  // move the samples through a cloud or change their footprint. Beyond
+  // 9 km grow the stride from entry. Keep true range for light and haze.
+  float airAbove=smoothstep(.54,.8,-e)*max(0.,start-9.);
+  t+=(.05+.014*(t-airAbove))*shift*1.6*distantStart;
   int most=int(cloudSteps);
   // At a steep angle the fast search can step across a whole bright
   // edge. Use shorter strides from above within the same step budget.
@@ -364,11 +368,11 @@ vec4 cloudLight(vec3 origin,vec3 d,float limit,float shift,vec3 sunC,vec3 skyC,v
       start=mix(start,jump,separated);
       distantStart=mix(distantStart,farStart,separated);
       t=mix(t,jump+(.05+.014*jump)*shift*1.6*farStart,separated);
-      slow=0;separated=0.;
+      slow=0;separated=0.;airAbove=0.;
       if(t>=finish)break;
     }
     // A storm is so deep that a ray needs longer strides to leave it.
-    float stepSize=(.036+.0135*t)*stride,walk=stepSize;
+    float stepSize=(.036+.0135*(t-airAbove))*stride,walk=stepSize;
     if(slow>0)walk*=mix(1.,.5,smoothstep(.25,.8,trans));
     // Cross the base in roughly 10 m of height at a time. Sample
     // each interval at its midpoint and clip the last one. Restore
