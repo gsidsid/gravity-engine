@@ -35,9 +35,9 @@ function catchBolt(b:Room,x:number,y:number,z:number,r=.023) {
 // Roll-up doors have no placard or light fitting on the moving leaves.
 function sign(b:Room,u:number,y:number) {
   const {box,t,g,fine,theme,side}=b.d
-  box(iron,u,y,-.357,2.473,.881,.407,.036)
-  box(nickel,u,y,-.164,2.379,.802,.087,.021)
-  box(enamel,u,y,-.135,2.333,.756,.057,.012)
+  box(iron,u,y,-.357,2.473,.881,.407,fine?.036:0)
+  box(nickel,u,y,-.164,2.379,.802,.087,fine?.021:0)
+  box(enamel,u,y,-.135,2.333,.756,.057,fine?.012:0)
   const a=u-.657
   const plate=(m:Coating,points:[number,number][])=>{
     const face=points.map(([x,h]):V=>[a+x,y+h,-.078])
@@ -67,7 +67,7 @@ export function freightBrow(b:Room) {
   box(core,x,y,z+1.012,span,.652,2.067)
   box(paint(b),x,y,-.444,span+.038,.484,.189)
   box(iron,x,y-.301,-.453,span+.065,.098,.262)
-  box(b.d.dry?iron:zinc,x,y+.339,-.48,span+.119,.102,.361,.014)
+  box(b.d.dry?iron:zinc,x,y+.339,-.48,span+.119,.102,.361,fine?.014:0)
   sign(b,u,y)
   if(!fine)return
   const steps=Math.ceil(span/2.21)
@@ -89,7 +89,7 @@ export function freightBrow(b:Room) {
 // Lenses sit below the outer retaining lip, never on the passing curtain.
 function port(b:Room,x:number,y:number,w:number,h:number,z:number) {
   const {t,box,fine}=b.d
-  box(window,x,y,z+.018,w-.026,h-.024,.066,.018)
+  box(window,x,y,z+.018,w-.026,h-.024,.066,fine?.018:0)
   if(!fine)return
   press(t,gum,[x,y,z],[
     [.007,w,h,.045],[.055,w-.009,h-.007,.044],[.067,w-.034,h-.028,.036,foil],
@@ -116,7 +116,7 @@ function curtain(b:Room,m:number,head:number) {
     const a=low+i*pitch,h=a+pitch
     if(i===row) {
       const y=a+pitch
-      box(iron,x,y,z+.182,width+.058,2*pitch-.009,.076,.011)
+      box(iron,x,y,z+.182,width+.058,2*pitch-.009,.076,fine?.011:0)
       const w=Math.min(.874,m*.406)
       const count=m>3.5?3:2
       for(let j=0;j<count;j++) {
@@ -134,13 +134,16 @@ function curtain(b:Room,m:number,head:number) {
       strip(h-.027,h-.012,.208,.2,i===1?bronze:zinc)
       strip(h-.012,h-.004,.2,.149,core)
     }else{
-      strip(a,h-.029,.145,.202,panel)
-      strip(h-.029,h-.006,.202,.15,iron)
+      // The trough between rolled edges falls well below one pixel at
+      // street distance. Keep the folded profile and its average finish
+      // continuous so the black shadow gap cannot alias across a slat.
+      strip(a,h-.042,.151,.17,panel)
+      strip(h-.042,h,.17,.151,panel)
     }
   }
   // A worn aluminium foot rail compresses two rubber strike seals.
-  box(boot,x,sill+.061,z+.195,width+.092,.138,.234,.024)
-  box(iron,x,sill+.186,z+.194,width+.154,.159,.193,.018)
+  box(boot,x,sill+.061,z+.195,width+.092,.138,.234,fine?.024:0)
+  box(iron,x,sill+.186,z+.194,width+.154,.159,.193,fine?.018:0)
   box(nickel,x,sill+.225,z+.291,width+.09,.059,.023)
   if(!fine)return
   box(gum,x,sill+.039,z+.306,width+.057,.043,.037,.007)
@@ -165,10 +168,10 @@ function roller(b:Room,m:number,h:number) {
   const {x,z,s}=b,{t,box,fine,g}=b.d
   const w=2*m,skin=paint(b)
   box(iron,x,h+.046,z+.374,w+.933,.655,.794,.074)
-  box(core,x,h-.157,z+.692,w+.196,.263,.409,.046)
+  box(core,x,h-.157,z+.692,w+.196,.263,.409,fine?.046:0)
   box(skin,x,h+.094,z+.761,w+.164,.378,.232,.065)
-  box(black,x,h-.172,z+.913,w-.223,.143,.218,.024)
-  box(white,x,h-.167,z+1.02,w-.413,.076,.026,.008)
+  box(black,x,h-.172,z+.913,w-.223,.143,.218,fine?.024:0)
+  box(white,x,h-.167,z+1.02,w-.413,.076,.026,fine?.008:0)
   g.lamp([x,h-.167,z+1.078],white[0],Math.min(2.6,1.133+(w-.413)*.26),-1)
   const u=x+s*(m+.62)
   box(core,u,h+.024,z+.471,.718,.656,.895,.058)
@@ -195,11 +198,11 @@ function roller(b:Room,m:number,h:number) {
 function shoe(b:Room,a:number,k:number){
   const {z,sill}=b,{t,box,fine,ice}=b.d
   const u=a+k*.052,v=z+1.412,body=ice?traffic:iron
-  box(iron,u,sill+.059,v,.487,.132,.596,.031)
-  box(gum,u,sill+.153,v,.324,.112,.393,.02)
+  box(iron,u,sill+.059,v,.487,.132,.596,fine?.031:0)
+  box(gum,u,sill+.153,v,.324,.112,.393,fine?.02:0)
   box(body,u,sill+.576,v,.259,.813,.323,.058)
-  box(boot,u,sill+.543,v+.177,.208,.712,.117,.044)
-  box(traffic,u,sill+.988,v,.283,.178,.348,.047)
+  box(boot,u,sill+.543,v+.177,.208,.712,.117,fine?.044:0)
+  box(traffic,u,sill+.988,v,.283,.178,.348,fine?.047:0)
   if(!fine)return
   box(zinc,u,sill+1.031,v+.148,.262,.042,.068)
   for(const i of pair){
@@ -219,12 +222,12 @@ function controls(b:Room,m:number,h:number){
   const u=x+s*(m+.731),a=x+s*(m+.264)
   // The key switch, mushroom stop and shutter jog pair are reachable
   // beside the guard post. The opposite guide only carries a photocell.
-  box(iron,u,1.384,z+.426,.477,.941,.909,.023)
+  box(iron,u,1.384,z+.426,.477,.941,.909,fine?.023:0)
   box(gum,u,1.396,z+.887,.451,.824,.116)
-  box(ice?zinc:paint(b),u,1.397,z+.959,.416,.789,.076,.018)
+  box(ice?zinc:paint(b),u,1.397,z+.959,.416,.789,.076,fine?.018:0)
   box(core,u,1.622,z+.999,.344,.253,.077)
   box(green,u,1.68,z+1.036,.241,.037,.025)
-  box(black,u,1.822,z+.974,.523,.083,.311,.025)
+  box(black,u,1.822,z+.974,.523,.083,.311,fine?.025:0)
   const e=u-.086*s
   t.pipe(traffic,[e,1.142,z+.971],[e,1.142,z+1.027],.094,8)
   t.pipe(stop,[e,1.142,z+1.015],[e,1.142,z+1.123],.045,8,.077)
@@ -251,8 +254,8 @@ function controls(b:Room,m:number,h:number){
 function guide(b:Room,m:number,h:number,k:number) {
   const {x,z,s,sill}=b,{box,fine,ice}=b.d
   const u=x+k*(m+.23),y=(h+sill)*.5,H=h-sill
-  box(core,u,y,z+.235,.492,H+.014,.572,.025)
-  box(iron,u-k*.167,y,z+.372,.176,H-.043,.367,.012)
+  box(core,u,y,z+.235,.492,H+.014,.572,fine?.025:0)
+  box(iron,u-k*.167,y,z+.372,.176,H-.043,.367,fine?.012:0)
   box(boot,u-k*.228,y,z+.303,.097,H-.121,.084)
   box(paint(b),u+k*.061,y,z+.515,.316,H-.098,.186)
   box(black,u-k*.117,y,z+.567,.081,H-.259,.117)

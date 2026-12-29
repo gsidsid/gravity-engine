@@ -10,41 +10,42 @@ import { coupeLamps } from './coupePlan'
 const garnet=metal.glass(0x502328),gold=metal.glass(0x845029)
 const smoke=metal.glass(0x231f24),amber=metal.glass(0x49332a),keel=metal.satin(0x30393d)
 
-// The continuous tail moulding carries the badge on the same pressed
-// bridge as the coolant and running-light seals. Light pipes follow
-// the measured control points right around the two swept quarters.
+// A glazed brake rail crosses a dropped plenum. The upper lip is the
+// closing section of the lid, the lower one is the bumper return. Sink
+// the carrier behind both with one narrow flat island for the marque.
+// Only the emitters touch the surveyed projection plane.
 function returnLight(b:Car,q:number){
   const {mid,fine,t}=b
-  const turnX=.764,radius=.146,d=-coupeLamps[3]
+  const turnX=.732,radius=.155,d=-coupeLamps[3]
   const section=(x:number,z:number,angle:number,lo:number,hi:number,h:number,k:number,w:number,bed:number)=>{
     const r=Math.sin(angle),c=Math.cos(angle)
     const at=(y:number,inset:number):V=>[q*(x-r*inset),y,-z+c*inset]
     return {at,h,k,w,lo,hi,bed,out:[q*r,0,-c] as V}
   }
   const cuts=[
-    section(0,d,0,.584,.737,.705,.671,.005,.027),
-    section(.128,d,0,.584,.737,.705,.671,.006,.027),
-    section(.208,d,0,.583,.737,.704,.671,.006,.028),
-    section(.252,d,0,.582,.737,.701,.664,.011,.03),
-    section(.403,d,0,.576,.737,.689,.632,.014,.032),
-    section(.676,d,0,.565,.738,.675,.611,.014,.032),
-    section(.714,d,0,.565,.738,.675,.611,.014,.03),
-    section(turnX,d,0,.566,.738,.675,.615,.014,.028),
+    section(0,d,0,.582,.771,.713,.65,.005,.027),
+    section(.118,d,0,.582,.771,.713,.648,.006,.027),
+    section(.168,d,0,.58,.77,.714,.644,.006,.039),
+    section(.257,d,0,.565,.768,.713,.622,.013,.053),
+    section(.396,d,0,.552,.767,.706,.604,.017,.06),
+    section(.665,d,0,.547,.764,.694,.599,.017,.058),
+    section(.694,d,0,.548,.763,.694,.6,.016,.053),
+    section(turnX,d,0,.552,.761,.695,.603,.016,.046),
   ]
-  const n=fine?18:mid?10:5
+  const n=fine?13:mid?7:4
   for(let i=1;i<=n;i++){
     const u=i/n,a=u*Math.PI*.5,f=u*u
     cuts.push(section(turnX+radius*Math.sin(a),d-radius*(1-Math.cos(a)),a,
-      .566+.045*f,.738-.01*f,.675+.015*f,.615+.028*f,.014-.003*f,.028-.007*f))
+      .552+.082*f,.761-.038*f,.695-.004*f,.603+.053*f,.016-.006*f,.046-.032*f))
   }
   const z=d-radius
-  cuts.push(section(turnX+radius,z-.041,Math.PI*.5,.628,.724,.693,.657,.009,.019))
-  cuts.push(section(turnX+radius,z-.101,Math.PI*.5,.649,.72,.695,.673,.004,.014))
-  cuts.push(section(turnX+radius-.008,z-.121,Math.PI*.5,.652,.718,.693,.675,.003,.012))
+  cuts.push(section(turnX+radius+.001,z-.032,Math.PI*.5,.645,.717,.689,.665,.008,.012))
+  cuts.push(section(turnX+radius,z-.069,Math.PI*.5,.661,.708,.686,.673,.004,.009))
+  cuts.push(section(turnX+radius-.011,z-.086,Math.PI*.5,.665,.704,.685,.675,.003,.008))
   const rows=cuts.map(({at,lo,hi,bed})=>[
-    at(lo-.017,.124),at(lo-.005,.039),at(lo+.002,.019),
-    at(lo+.006,.014),at(lo+.014,bed),at(hi-.015,bed),
-    at(hi-.008,.009),at(hi-.004,.009),at(hi,.017),at(hi+.009,.117),
+    at(lo-.018,.147),at(lo-.013,.024),at(lo-.006,.003),
+    at(lo+.003,.002),at(lo+.019,bed),at(hi-.016,bed),
+    at(hi-.007,.007),at(hi-.003,.002),at(hi+.006,.004),at(hi+.024,.136),
   ])
   const panel=(m:Coating,a:number,c:number)=>press(b,m,rows,-q,a,c)
   if(mid){
@@ -69,10 +70,10 @@ function returnLight(b:Car,q:number){
   for(const [a,r,c] of lip)t.face([last[a],last[r],last[c]],seal,[0,0,1])
   const guide=(start:number,stop:number,lower:boolean,turn=false)=>{
     const m=turn?amber:garnet
-    const track=cuts.slice(start,stop+1).map(({at,h,k,w})=>{
-      const y=lower?k:h,r=turn?.355*w:lower?.566*w:.679*w
-      return [at(y-r*1.36,.036),at(y-r,.0028),at(y-r*.82,0),
-        at(y+r*.82,0),at(y+r,.0028),at(y+r*1.36,.036)]
+    const track=cuts.slice(start,stop+1).map(({at,h,k,w,bed})=>{
+      const y=lower?k:h,r=turn?.37*w:lower?.518*w:.748*w
+      return [at(y-r*1.36,bed+.005),at(y-r,.0028),at(y-r*.82,0),
+        at(y+r*.82,0),at(y+r,.0028),at(y+r*1.36,bed+.005)]
     })
     if(fine){
       press(b,m,track,-q,0,2)
@@ -107,26 +108,30 @@ function returnLight(b:Car,q:number){
       t.face(v,m,out)
     }
   }
-  guide(3,5,false)
+  guide(2,5,false)
   guide(6,cuts.length-2,false,true)
-  guide(4,cuts.length-2,true)
+  guide(3,cuts.length-2,true)
   if(!mid)return
-  // The dark aluminium heat sink ties the inner legs together. Its
-  // pressure bend stays between both optical paths, ending before the
-  // swept sector so it never covers the amber repeaters at a grazing ray.
-  const rowsIn=cuts.slice(2,8).map(({at,k,h,bed})=>{
-    const m=h*.5+k*.5
-    return [at(m-.004,bed+.008),at(m-.002,bed-.008),
-      at(m+.001,bed-.01),at(m+.006,bed+.003)]
-  })
-  press(b,coal,rowsIn,-q,0,1)
-  press(b,keel,rowsIn,-q,1,2)
-  press(b,seal,rowsIn,-q,2,3)
-  for(const i of [0,rowsIn.length-1])t.face(rowsIn[i],keel,[i?q:-q,0,0])
-  // Recessed clear reversing element behind the inboard lens.
-  const reverse=[.258,.283,.34,.369].map(x=>{
-    const p=(h:number,z:number):V=>[q*x,.63+h-.116*(x-.258),-d+z]
-    return [p(-.008,.036),p(-.006,.018),p(.006,.016),p(.009,.034)]
+  // Drawn stays between the light bars conduct heat back to the
+  // inverter plenum. Only the crest is bright. The second, shorter
+  // bridge ties the drop of each lower lamp into the upper bezel.
+  const stay=(a:number,c:number,u:number)=>{
+    const rows=cuts.slice(a,c).map(({at,k,h,bed})=>{
+      const m=h*u+k*(1-u),r=bed*.33
+      return [at(m-.012,bed+.006),at(m-.003,r+.003),
+        at(m+.001,r),at(m+.005,bed+.005)]
+    })
+    press(b,coal,rows,-q,0,1)
+    press(b,keel,rows,-q,1,2)
+    press(b,seal,rows,-q,2,3)
+    for(const i of [0,rows.length-1])t.face(rows[i],keel,[i?q:-q,0,0])
+  }
+  stay(2,9,.555)
+  if(fine)stay(4,9,.29)
+  // A tucked, smoked reversing cell on each side of the badge.
+  const reverse=[.176,.192,.265,.31].map(x=>{
+    const p=(h:number,z:number):V=>[q*x,.624+h-.229*(x-.176),-d+z]
+    return [p(-.008,.061),p(-.006,.022),p(.006,.019),p(.009,.061)]
   })
   press(b,iron,reverse,-q,0,1)
   press(b,fog,reverse,-q,1,2)
