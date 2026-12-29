@@ -4,6 +4,8 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import type { Works } from '../../../port/kit'
+import { activeColumn } from '../../glazing/air'
+import { reflectionSurvey } from '../../roadlights/streetscape'
 import { bend, curve } from '../../../land/curve'
 
 // The opaque traffic pass traces the cabin. Where the ray leaves by
@@ -47,7 +49,7 @@ ${curve}
 attribute vec3 position, normal;
 attribute vec2 uv;
 uniform mat4 world, view, projection;
-varying vec3 look, facing;
+varying vec3 look, facing, site;
 varying vec2 pane;
 void main() {
   vec4 x = world * vec4(position,1.);
@@ -56,6 +58,7 @@ void main() {
   look = -p.xyz;
   facing = mat3(view) * mat3(world) * normal;
   pane = uv;
+  site = position;
   // The same eye ray, just behind the opaque pane. Occupied parts
   // such as a head restraint already include the outer reflection.
   p.xyz *= 1. + .021/max(.12,length(p.xyz));
@@ -65,8 +68,9 @@ void main() {
 
 export const throughFragment = String.raw`
 precision highp float;
-uniform mat4 view;
-varying vec3 look, facing;
+uniform mat4 view, world;
+${reflectionSurvey}
+varying vec3 look, facing, site;
 uniform vec3 sun;
 varying vec2 pane;
 void main() {
@@ -102,8 +106,24 @@ void main() {
   vec3 pigment = mix(vec3(.034,.046,.049),vec3(.019,.027,.031),bond);
   vec3 field = mix(vec3(.076,.068,.066),vec3(.259,.329,.405),sky);
   field += vec3(1.,.91,.77) * (scatter + .091*edge);
-  vec3 ink = pigment * (.43+.57*daylight) +
-    mix(vec3(.022,.031,.047),field,daylight)*(.184+.73*fresnel);
+  vec3 environment=mix(vec3(.022,.031,.047),field,daylight);
+  // The see-through pass is drawn over the finished image. Match the
+  // bearing and floor pitch of the paint ray in compressed colour. The
+  // glass absorbs the same fraction whether a wall or sky is reflected.
+  vec3 axis;
+  float metres;
+  vec4 wall=reflectedWall(site,r*mat3(world),.106,123.,axis,metres);
+  if(wall.w>0.){
+    float across=max(0.,dot(axis,sun*mat3(world)));
+    vec3 block=mix(vec3(.168,.198,.217),vec3(.278,.136,.081),blockField.z);
+    vec3 frame=block*(.57+.94*across);
+    vec3 window=vec3(.041,.064,.094)+.084*sky;
+    vec3 late=vec3(.012,.019,.028);
+    late+=mix(vec3(.68,.344,.158),vec3(.189,.418,.523),wall.z)*wall.y*wall.x;
+    vec3 returnLight=mix(late,mix(frame,window,wall.x),daylight);
+    environment=mix(environment,returnLight,wall.w*.946);
+  }
+  vec3 ink = pigment * (.43+.57*daylight) + environment*(.212+.83*fresnel);
   gl_FragColor = vec4(ink,1.-clamp(transmission,.018,.56));
 }
 `
@@ -113,10 +133,13 @@ export function trafficFilm(root: TransformNode) {
   const mesh = new Mesh('Urban • through light',scene)
   const coat = new ShaderMaterial('Urban • laminated side glass',scene,
     { vertexSource: throughVertex, fragmentSource: throughFragment },
-    { attributes: ['position','normal','uv'], uniforms: ['world','view','projection','sun'],
+    { attributes: ['position','normal','uv'], uniforms: ['world','view','projection','sun','blockField','blockRow'],
       needAlphaBlending: true })
   const sun = new Vector3(0,1,0)
   coat.setVector3('sun',sun)
+  const field = new Vector3()
+  const facade: number[] = []
+  coat.setVector3('blockField',field)
   coat.disableDepthWrite = true
   coat.backFaceCulling = false
   mesh.metadata = { gravityMobile: true, skipRadiance: true, city: true }
@@ -172,6 +195,15 @@ export function trafficFilm(root: TransformNode) {
     if (count) {
       const d = (scene.getLightByName('Sun') as DirectionalLight | null)?.direction
       if (d) sun.copyFrom(d).normalize().scaleInPlace(-1)
+      const ward = activeColumn(scene)
+      // The batch and the survey have the same local origin. Never draw a
+      // previous disembarkation's reflection over an incoming city.
+      if (ward?.root === root && ward.faces.count) {
+        const { rows } = ward.faces
+        field.set(ward.faces.count,0,ward.theme === 'badlands' ? .94 : ward.theme === 'ice' ? .08 : .39)
+        for(let i=0;i<rows.length;i++)facade[i]=rows[i]
+        coat.setArray4('blockRow',facade)
+      } else field.setAll(0)
       mesh.updateVerticesData('position',position)
       mesh.updateVerticesData('normal',normal)
       mesh.updateVerticesData('uv',uv)
