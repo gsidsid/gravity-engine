@@ -8,7 +8,7 @@ import { settlement } from './gpu-rays-browser.mjs'
 
 const full = [35, 25]
 const width = Math.ceil(full[0] / 2), height = Math.ceil(full[1] / 2)
-const shader = pathCamera + pathInputs + pathOutputs + pathMath + tracePaths + `
+export const shader = pathCamera + pathInputs + pathOutputs + pathMath + tracePaths + `
 @compute @workgroup_size(8, 8)
 fn dense(@builtin(global_invocation_id) id: vec3u) {
   if (all(id.xy < textureDimensions(guideOut))) { tracePixel(id.xy); }
@@ -47,7 +47,8 @@ async function depthAttachment(device, source) {
   return texture
 }
 
-export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }) {
+export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }, size = full) {
+  const [pathW, pathH] = size.map(v => Math.ceil(v / 2))
   const pixels = (width, height, f, byte = false) => {
     const data = []
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.push(...f(x, y))
@@ -61,20 +62,20 @@ export function surfaces({ RawTexture, RawCubeTexture, scene, Constants }) {
     [70 + face * 18, 105 + face * 12, 120 + Math.floor(i / 4) * 3, 255][i % 4]))
   return {
     sky: new RawCubeTexture(scene, cube, 4, Constants.TEXTUREFORMAT_RGBA, 0, true, false, 3),
-    depthMap: pixels(...full, (x, y) => {
+    depthMap: pixels(...size, (x, y) => {
       const depth = x % 7 === 5 ? 13.25 : 15
       return [(x + y * 3) % 23 === 0 ? 1 : (1 - .125 / depth) / (1 - .125 / 100000)]
     }),
-    emission: pixels(...full, (x, y) =>
+    emission: pixels(...size, (x, y) =>
       [0, 0, 0, x === 0 ? -4100 : x === 1 ? -6.25 : (x + 2 * y) % 19 === 1 ? 1 : 0]),
-    surfaceNormal: pixels(...full, (x, y) => x % 6 === 5 ? [128, 0, 0, 0] :
+    surfaceNormal: pixels(...size, (x, y) => x % 6 === 5 ? [128, 0, 0, 0] :
       y % 5 === 0 ? [155, 192, 31, 27] : [127, 255, 255, 255], true),
-    surfaceBase: pixels(...full, (x, y) => [122, 156, y * 7, [30, 87, 164, 242][(x + y) % 4]], true),
-    surfaceMeta: pixels(...full, (x, y) => [12, 175, 177, codes[(x + y) % codes.length]], true),
+    surfaceBase: pixels(...size, (x, y) => [122, 156, y * 7, [30, 87, 164, 242][(x + y) % 4]], true),
+    surfaceMeta: pixels(...size, (x, y) => [12, 175, 177, codes[(x + y) % codes.length]], true),
     sunMap: pixels(16, 16, x => [x < 7 ? 0 : x > 8 ? 4 : 1.2]),
     roof: pixels(16, 16, x => [x < 8 ? 3 : 0]),
-    bouncePast: pixels(width, height, () => [.3, .2, .1, 24]),
-    guidePast: pixels(width, height, x => [0, 1, x > width * .6 ? -15 : 15, 1]),
+    bouncePast: pixels(pathW, pathH, () => [.3, .2, .1, 24]),
+    guidePast: pixels(pathW, pathH, x => [0, 1, x > pathW * .6 ? -15 : 15, 1]),
   }
 }
 

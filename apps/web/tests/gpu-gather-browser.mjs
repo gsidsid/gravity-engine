@@ -5,7 +5,7 @@ import { gatherShader } from '../src/sandbox/light/passes.ts'
 import { settlement } from './gpu-rays-browser.mjs'
 import { camera, native as dense, surfaces } from './gpu-trace-browser.mjs'
 
-const shader = pathCamera + pathOutputs + pathMath + gatherPaths + `
+export const shader = pathCamera + pathOutputs + pathMath + gatherPaths + `
 @compute @workgroup_size(16,8)
 fn gather(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) lane: vec3u,
     @builtin(local_invocation_index) index: u32) {
