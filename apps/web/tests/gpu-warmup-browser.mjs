@@ -195,17 +195,19 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
   const pipe = window.__light = new Pipeline(scene, new TransformNode('hull', scene))
   const root = new TransformNode('district', scene)
   root.setEnabled(false)
-  const shell = panel(scene, false), copies = panel(scene, 'stamp')
-  shell.parent = copies.parent = root
+  const shell = panel(scene, false), copies = panel(scene, 'stamp'), street = panel(scene, true)
+  shell.parent = copies.parent = street.parent = root
   shell.material.name = 'hidden shell'
   copies.material.name = 'hidden copies'
+  street.material.name = 'hidden street'
+  street.metadata = { streetInstances: true, cityShapes: true }
   copies.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
   copies.thinInstanceSetBuffer('stamp', Float32Array.of(0,0,0,0), 4)
   copies.thinInstanceCount = 0
   const stream = cameraStream(copies, engine, ['world0','world1','world2','world3'], ['stamp'])
   let shown = false, failure, padded
   const stop = reveal(scene, () => true, () => false, [{
-    *work() {}, meshes: () => [shell, copies], *trial() { throw Error('Visible trial during launch') },
+    *work() {}, meshes: () => [shell, copies, street], *trial() { throw Error('Visible trial during launch') },
     show() {},
   }, {
     // A second library arrives after the first snapshot, sharing the
@@ -223,7 +225,7 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     },
     show() { shown = true },
   }], error => { failure = error })
-  const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden ')).map(p => [p.material, p.id, p.first?.pass])
+  const records = () => trace.pipelines.filter(p => p.material?.startsWith('hidden ')).map(p => [p.material, p.id, p.first?.pass, p.kind])
   async function draw() {
     engine.beginFrame()
     scene.render()
@@ -239,11 +241,15 @@ export async function exerciseHidden({ scene, engine, canvas, device, FreeCamera
     await draw()
     const covered = records()
     const untouched = !root.isEnabled() && copies.thinInstanceCount === 0 && copies.forcedInstanceCount === 0 &&
+      !street.hasThinInstances && !street._thinInstanceDataStorage?.matrixBuffer &&
+      !street.isVerticesDataPresent('world0') && !street.isVerticesDataPresent('cityDrawing') &&
       copies.subMeshes[0].indexCount === 6 && shell.subMeshes[0].indexCount === 6 &&
       padded.subMeshes[0].indexCount === 6 && !surfacesPending(scene)
     delete canvas.dataset.launch
     root.setEnabled(true)
     copies.thinInstanceCount = 1
+    street.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Identity().m), 16)
+    street.thinInstanceSetBuffer('cityDrawing', Float32Array.of(0), 1)
     await scene.whenReadyAsync()
     await draw()
     // Move the panel into the right half via a camera-only stamp. Verify

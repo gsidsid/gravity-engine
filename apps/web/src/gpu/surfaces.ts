@@ -1,3 +1,4 @@
+import { Buffer, type VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper.js'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Effect } from '@babylonjs/core/Materials/effect.js'
@@ -32,6 +33,26 @@ export function surfaceOrder(part: SubMesh) {
 const reserved = new WeakMap<Effect, Set<string>>()
 const waiting = new WeakMap<Scene, Map<SubMesh, Effect>>()
 
+// Streets install their first address only once it enters a view. Give
+// the launch draw the identical matrix and optional form layout without
+// adding any instance to the survey or modifying the permanent geometry.
+const addresses = new WeakMap<Scene, Record<string, VertexBuffer>>()
+function trialAddress(scene: Scene, engine: WebGPUEngine) {
+  let streams = addresses.get(scene)
+  if (!streams) {
+    const data = Float32Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0)
+    const buffer = new Buffer(engine, data, false, 17, false, true)
+    streams = { cityDrawing: buffer.createVertexBuffer('cityDrawing', 16, 1, 1) }
+    for (let i = 0; i < 4; i++) {
+      const key = 'world' + i
+      streams[key] = buffer.createVertexBuffer(key, 4 * i, 4, 16)
+    }
+    scene.onDisposeObservable.addOnce(() => buffer.dispose())
+    addresses.set(scene, streams)
+  }
+  return streams
+}
+
 // One material can use a compact street vertex, a full wall, or both.
 // Babylon's hash covers format, stride and instancing. Offsets and the
 // grouping of interleaved attributes also affect the WebGPU layout.
@@ -40,6 +61,7 @@ function surfaceLayout(mesh: Mesh, effect: Effect) {
   let key = [m.fillMode, m.sideOrientation ?? mesh.sideOrientation, m.backFaceCulling, m.zOffset, m.zOffsetUnits].join()
   let previous
   for (const name of effect.getAttributesNames()) {
+    if (mesh.metadata?.streetInstances && (name === 'cityDrawing' || name.startsWith('world'))) continue
     const v = mesh.getVertexBuffer(name)
     const current = v?.getBuffer()
     key += v ? (current === previous ? '+' : '/') + v.hashCode + ':' + v.byteOffset : '/-'
@@ -50,9 +72,7 @@ function surfaceLayout(mesh: Mesh, effect: Effect) {
 
 export const surfacesPending = (scene: Scene) => waiting.has(scene)
 
-/** The builder already checks each finished mesh. Keep one representative
- * of each opaque layout for the camera. Never fabricate instance buffers
- * for a street that has no addresses yet. */
+/** Keep one representative per opaque layout as the builder checks each mesh. */
 export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
   if (!mesh.subMeshes?.length || mesh.isDisposed()) return
   for (const part of mesh.subMeshes) {
@@ -61,8 +81,9 @@ export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
     const phase = writers.get(effect)
     if (phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
     const source = part.getRenderingMesh()
+    const copies = !!source._thinInstanceDataStorage?.matrixBuffer || !!source.metadata?.streetInstances
     if (source !== mesh || !source.material || source.material.needAlphaBlendingForMesh(source) ||
-        effect.defines.includes('#define THIN_INSTANCES') !== !!source._thinInstanceDataStorage?.matrixBuffer) continue
+        effect.defines.includes('#define THIN_INSTANCES') !== copies) continue
     const layout = surfaceLayout(source, effect)
     let layouts = reserved.get(effect)
     if (!layouts) reserved.set(effect, layouts = new Set())
@@ -80,22 +101,37 @@ export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
 export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
   const queue = waiting.get(scene)
   if (!queue) return
-  let budget = 2
+  let budget = Math.min(queue.size, 6)
   for (const [part, effect] of queue) {
+    if (!budget--) break
     queue.delete(part)
     const mesh = part.getRenderingMesh()
     if (mesh.isDisposed() || !mesh.material || part.indexCount < 3 || !effect.isReady() ||
         scene.getActiveMeshes().contains(mesh) || mesh.material.needAlphaBlendingForMesh(mesh)) continue
     const count = part.indexCount, forced = mesh.forcedInstanceCount
     const alpha = engine.getAlphaMode(), depth = engine.getDepthWrite()
+    const async = engine.asynchronousPipelineCreation
+    const matrix = mesh._thinInstanceDataStorage?.matrixBuffer
+    const binding = !matrix && mesh.metadata?.streetInstances
+      ? mesh.onBeforeDrawObservable.add(() => {
+        const geometry = mesh.geometry!
+        engine.bindBuffers(geometry.getVertexBuffers()!, geometry.getIndexBuffer(), part.effect!, trialAddress(scene, engine))
+      }) : undefined
     engine.enableScissor(0, 0, 1, 1)
     try {
+      engine.asynchronousPipelineCreation = true
       engine.setAlphaMode(0)
       engine.setDepthWrite(true)
-      if (mesh._thinInstanceDataStorage?.matrixBuffer) mesh.forcedInstanceCount = 1
+      if (matrix || binding) mesh.forcedInstanceCount = 1
       part.indexCount = 3
       mesh.render(part, false, mesh)
+      // The asynchronous linker omits the first draw and holds all passes
+      // of its owner for one further frame. Retry until actually submitted.
+      const owner = mesh._internalAbstractMeshDataInfo
+      if ((owner._pipelineWaitOwner ?? owner)._pipelinePendingFrameId >= engine.frameId - 1) queue.set(part, effect)
     } finally {
+      binding?.remove()
+      engine.asynchronousPipelineCreation = async
       part.indexCount = count
       mesh.forcedInstanceCount = forced
       engine.disableScissor()
@@ -103,7 +139,6 @@ export function prepareSurfaces(scene: Scene, engine: WebGPUEngine) {
       engine.setDepthWrite(depth)
       scene.resetCachedMaterial()
     }
-    if (!--budget) break
   }
   if (!queue.size) waiting.delete(scene)
 }
