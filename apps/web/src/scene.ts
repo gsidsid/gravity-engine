@@ -14,6 +14,7 @@ import { loadCraft } from './craft'
 import { displayBackend } from './presentation/babylon.ts'
 import { buildPlanet } from './earth'
 import { RADIUS, type Observation } from './model'
+import { cameraMotion } from './presentation/cameraMotion.ts'
 import preset from '../content/orbit.json'
 import assets from './assets.json'
 
@@ -72,17 +73,8 @@ export async function display(
   camera.panningSensibility = 0
   camera.attachControl(canvas, true)
   camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput')
-  // With reduced motion the camera stops with the pointer. The higher speed covers the distance
-  // that coasting would have added, so a drag or a turn of the wheel still goes as far.
-  // camera.inertia keeps its value, because Babylon limits a fast wheel by it.
   const calm = matchMedia('(prefers-reduced-motion: reduce)')
-  const settle = () => {
-    const { movement, inertia } = camera
-    movement.rotationInertia = movement.zoomInertia = calm.matches ? 0 : inertia
-    movement.speed = calm.matches ? 1 / (1 - inertia) : 1
-  }
-  settle()
-  calm.addEventListener('change', settle)
+  const motion = cameraMotion(camera)
   const sun = new DirectionalLight('Sun', new Vector3(0.21, -0.65, -0.73), scene)
   sun.intensity = 2.25
   const light = new HemisphericLight('Fill', new Vector3(0.2, 0.75, 0.6), scene)
@@ -114,7 +106,7 @@ export async function display(
   function reset(selected: CameraMode = mode) {
     mode = selected
     camera.target = selected === 'Vehicle' ? craft.position.clone() : Vector3.Zero()
-    camera.inertialAlphaOffset = camera.inertialBetaOffset = camera.inertialRadiusOffset = 0
+    motion.reset()
     camera.lowerRadiusLimit = mode === 'Orbit' ? 1.38 : 0.22
     camera.upperRadiusLimit = mode === 'Orbit' ? Math.max(31, span * fit() * 1.5) : 2.4
     camera.alpha = mode === 'Orbit' ? initial.alpha : 1.17
@@ -199,6 +191,7 @@ export async function display(
     // Symbolic map marker. All telemetry and path vertices remain in SI.
     craft.scaling.setAll(mode === 'Vehicle' ? 0.023 : Math.min(0.075, 0.006 * d))
     planet.update(camera.position, layers.stars)
+    motion.step(calm.matches)
     scene.render()
     if (!current || !path.length) return
     const show = layers.labels && mode === 'Orbit'
@@ -241,7 +234,6 @@ export async function display(
     dispose() {
       taps.remove()
       observer.disconnect()
-      calm.removeEventListener('change', settle)
       camera.detachControl()
       engine.dispose()
     },

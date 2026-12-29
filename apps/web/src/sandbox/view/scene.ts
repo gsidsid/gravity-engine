@@ -14,6 +14,7 @@ import {flightSharpness,look,sharpen} from './detail'
 import {access, dockTime, selectedStand} from '../berths/operations'
 import type {WebGPUEngine} from '@babylonjs/core/Engines/webgpuEngine'
 import { renderFlight } from '../../gpu/flight'
+import { cameraMotion } from '../../presentation/cameraMotion.ts'
 import { device, startGPU } from '../../gpu/device'
 import {climate} from '../light/climate'
 import {Scene} from '@babylonjs/core/scene'
@@ -144,19 +145,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
  camera.inputs.removeByType('ArcRotateCameraMouseWheelInput')
  camera.angularSensibilityX=610
  camera.angularSensibilityY=610
- // With reduced motion the camera stops with the pointer. The higher speed
- // covers what coasting would have added, so a drag still goes as far.
- // Compared on every frame: a query read this often can change without its
- // change event ever arriving.
- const still=calm()
- let settled:boolean|undefined
- const settle=()=>{
-   if(settled===still.matches)return
-   settled=still.matches
-   const {movement,inertia}=camera
-   movement.rotationInertia=movement.zoomInertia=settled?0:inertia
-   movement.speed=settled?1/(1-inertia):1
- }
+ const still=calm(),motion=cameraMotion(camera)
  const host=canvas.parentElement!
  let route=navigation(),arc=orbitArc()
  const roadside=trackside(scene,camera,canvas)
@@ -255,7 +244,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
    return V.Lerp(from(horizon.project([-.17844,.63086,.7551])),sun,light).normalize()
  }
  const enter=(lens:Lens)=>{
-    camera.inertialRadiusOffset=camera.inertialAlphaOffset=camera.inertialBetaOffset=0
+    motion.reset()
     camera.alpha=lens.alpha;camera.beta=lens.beta
     camera.radius=lens.radius
  }
@@ -292,8 +281,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     if(host.classList.contains('overlay'))return false
     if(ctrl.view==='hangar'||ctrl.view==='entry'){
       const pull=clamp(pixels,-400,400)*camera.radius*.000136
-      if(still.matches)camera.radius+=pull/(1-camera.inertia)
-      else camera.inertialRadiusOffset-=pull
+      camera.movement.zoomAccumulatedPixels-=pull
     }else route.scroll(pixels)
     return true
  })
@@ -316,7 +304,6 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   if(!dockReady&&sample.range<22000)return
   const {craft,air}=sample,{view,camera:cam,pod,running}=ctrl
   const hangar=view==='hangar',lab=view==='entry',inFlight=!hangar&&!lab
-  settle()
   const {level,band,pressure}=route.step(inFlight?dt:0,still.matches,mapped||!groundReady)
   const map=band==='orbit'&&inFlight,flight=inFlight&&!map
   const gas=flight?delivered(sample,ctrl.power):undefined,power=gas?.main??0
@@ -327,6 +314,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }
   if(mode()!==previousView||forceFocus)focus()
   // The lens, terrain requests and draw must agree on this frame's pose.
+  motion.step(still.matches)
   const earlyCamera=ready&&inFlight&&updateFlightCamera(camera)
   if(ctrl.hull!==form){form=ctrl.hull;vessel.reshape(form)}
   if(loaded!==pod){vessel.fit(pod);loaded=pod}

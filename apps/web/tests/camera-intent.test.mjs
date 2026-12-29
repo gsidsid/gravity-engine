@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { cameraMotion } from '../src/presentation/cameraMotion.ts'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js'
@@ -116,4 +117,42 @@ test('wheel detents, immediate restoration and reduced motion share the requeste
   rig.go(stops.cockpit)
   assert.equal(rig.targetBand, 'cockpit')
   assert.equal(rig.step(1 / 60, true).band, 'cockpit')
+})
+
+test('a drag and wheel have the same destination across stalls, rapid frames and reduced motion', () => {
+  function view(times, reduced) {
+    const engine = new NullEngine()
+    try {
+      const scene = new Scene(engine)
+      const eye = new ArcRotateCamera('flight', 2, 1, 45, Vector3.Zero(), scene)
+      const motion = cameraMotion(eye)
+      for (let i = 0; i < 160; i++) {
+        engine.getDeltaTime = () => times[i % times.length]
+        const m = eye.movement
+        if (i < 7) {
+          m.rotationAccumulatedPixels.x += .008
+          m.rotationAccumulatedPixels.y -= .004
+          m.zoomAccumulatedPixels += .15
+        }
+        motion.step(reduced)
+        updateFlightCamera(eye)
+        if (!i) assert.ok(eye.alpha !== 2 && eye.beta !== 1 && eye.radius !== 45)
+        if (i === 1) {
+          motion.reset()
+          eye.alpha = 2
+          eye.beta = 1
+          eye.radius = 45
+        }
+      }
+      return [eye.alpha, eye.beta, eye.radius]
+    } finally {
+      engine.dispose()
+    }
+  }
+  const reference = view([1000 / 60], true)
+  assert.ok(Math.abs(reference[2] - 37.5) < 1e-6)
+  for (const times of [[1000 / 60], [8, 60, 7, 113, 4, 18], [180, 2, 300, 1]]) {
+    const result = view(times, false)
+    for (let i = 0; i < 3; ++i) assert.ok(Math.abs(reference[i] - result[i]) < 1e-6, String(result))
+  }
 })
