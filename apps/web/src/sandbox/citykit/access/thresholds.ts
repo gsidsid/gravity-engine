@@ -2,7 +2,7 @@ import { finish } from '../../frontage/stock'
 import type { Plan } from '../../frontage/inlay'
 import { course } from '../../urban/pavement/finish'
 import type { Lines } from '../../urban/pavement/lines'
-import { mix, way, type Paint } from '../../urban/pavement/surface'
+import { mix, palette, way, type Paint } from '../../urban/pavement/surface'
 import type { Driveway } from '../garages/plan'
 import type { GroundLot, Path } from './routes'
 
@@ -18,10 +18,38 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
   const boundary=mix(p.asphalt,p.paver,.31)
   d.cut([point(-r,0),point(r,0),point(r,bend+.01),point(-r,bend+.01)],boundary,course.traffic)
   d.cut([point(-r,bend),point(r,bend),point(r+flare,l),point(-r-flare,l)],boundary,course.traffic)
+  const ice=p===palette('ice'),dry=p===palette('badlands')
+  const code=Math.imul(gate.address+31,0x45d9f3b)>>>0
+  const bendOut=code&1?1:-1
+  // Fine silt is swept into the gutters by trailers. In the wetter
+  // district the water line darkens inside the paint where tyres miss.
+  if(!ice&&l>1.7){
+    const s=(code&4)?1:-1
+    const stain=mix(boundary,dry?0xa7734d:0x283631,dry?.38:.41)
+    const slope=Math.min(.92,.5*bend),wide=dry?.52:.35
+    d.cut([point((r-.14)*s,.09),point((r-wide)*s,slope*.61),
+      point((r-.214)*s,bend+.12),point((r-.14)*s,bend)],stain,course.traffic)
+    d.cut([point((r-.127)*s,bend),point((r-.201)*s,bend),
+      point((r+flare-.337)*s,l),point((r+flare-.094)*s,l)],
+      mix(stain,p.seam,.14),course.traffic)
+  }
   const targets=pad?[-2.61,3.41]:r>3.42?[-r*.5,r*.5]:[0]
   for(const a of targets)for(const s of [-1,1]){
     const u=a+s*(freight?1.01:.812)
-    d.stroke(point(u,0),point(u,l),.406,p.track,course.polish)
+    const off=(a?Math.sign(a):bendOut)*Math.min(.34,.15*(l-bend),.84*flare)
+    // Set contact at three sections. Both tyres share the heading,
+    // but only the loaded outer tyre scours the extra trailing patch.
+    const width=freight?.229:ice?.133:.175
+    const shade=mix(boundary,p.track,ice?.57:dry?.8:.94)
+    d.stroke(point(u,0),point(u,bend),2*width,shade,course.polish)
+    d.cut([point(u-width,bend),point(u+width,bend),
+      point(u+off+width*1.27,l),point(u+off-width*1.27,l)],shade,course.polish)
+    if(!ice&&Math.sign(off)===s&&l>2.8){
+      const inset=u+s*.046
+      d.cut([point(inset-.039,bend*.52),point(inset+.044,bend*.52),
+        point(inset+.073,bend),point(inset-.067,bend)],
+        mix(shade,p.seam,.25),course.polish)
+    }
   }
   for(const s of [-1,1]){
     const q=(r-.123)*s
@@ -30,6 +58,22 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
   }
   const cut=Math.min(.52,.21*l)
   d.stroke(point(.101-r,cut),point(r-.101,cut),.223,p.seam,finish.drainage)
+  if(l>.98&&(pad||freight)){
+    // Slotted threshold catchment between two steel trims. Use the
+    // existing grate shader for the field. Keep keys at the panel
+    // joints and the heated Frost cap entirely flush with the track.
+    for(const a of [-1,1]){
+      const z=cut+a*.085
+      d.stroke(point(.117-r,z),point(r-.117,z),ice?.038:.024,
+        mix(p.shade,p.walk,ice?.4:.29),finish.extrusion)
+    }
+    const n=pad?4:2
+    for(let i=1;i<n;i++){
+      const x=(r-.113)*(i*2/n-1)
+      d.stroke(point(x,cut-.097),point(x,cut+.097),ice?.113:.071,p.shade,finish.extrusion)
+      d.stroke(point(x,cut-.055),point(x,cut+.055),.033,ice?p.trim:p.seam,finish.machined)
+    }
+  }
   if(pad){
     // The short line stops before the rotary bay. A solid double bar
     // protects people crossing the exit as it meets the public pavement.
