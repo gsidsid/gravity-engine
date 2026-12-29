@@ -7,6 +7,8 @@ import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWr
 import { Matrix, type Vector3, type Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Camera } from '@babylonjs/core/Cameras/camera'
 import { Effect } from '@babylonjs/core/Materials/effect'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
+import { cloudHistory, skyLayer } from './history.wgsl.ts'
 import type { Scene } from '@babylonjs/core/scene'
 import { cloudGround } from './shade'
 import { drawSkyPass } from './target.ts'
@@ -752,173 +754,18 @@ vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float eye,float at){
   return vec4(low.rgb,1.-low.a);
 }`
 
-// Few of the points are new in a frame. The others are found again where
-// they were in the frame before, and kept if the new ones around them agree.
-export const keepShader = `
-precision highp float;precision highp int;
-layout(location=0) out vec4 light;
-layout(location=1) out vec4 beside;
-varying vec2 vUV;
-uniform highp sampler2D newLight,newBeside,oldLight,oldBeside;
-uniform mat4 fromScreen,before;
-uniform mat3 turned;
-uniform vec3 went;
-uniform ivec2 turn;
-uniform float known,veiled;
-${cloudFace}
-// Catmull-Rom through bilinear looks, without its corners. Straight lines between
-// the points would blur the picture a little more in every frame.
-vec4 oldAt(vec2 seat){
-  vec2 size=vec2(textureSize(oldLight,0)),p=seat*size,c=floor(p-.5)+.5,f=p-c;
-  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
-  vec2 w=w1+w2,a=(c-1.)/size,b=(c+w2/w)/size,d=(c+2.)/size;
-  vec4 s=textureLod(oldLight,b,0.)*w.x*w.y+textureLod(oldLight,vec2(b.x,a.y),0.)*w.x*w0.y+textureLod(oldLight,vec2(a.x,b.y),0.)*w0.x*w.y
-    +textureLod(oldLight,vec2(d.x,b.y),0.)*w3.x*w.y+textureLod(oldLight,vec2(b.x,d.y),0.)*w.x*w3.y;
-  return s/(w.x*w.y+w.x*(w0.y+w3.y)+w.y*(w0.x+w3.x));
-}
-void reconstruct(){
-  ivec2 p=ivec2(gl_FragCoord.xy),size=textureSize(newLight,0),s=clamp(p/${cloudBlock},ivec2(0),size-1);
-  bool fresh=p-${cloudBlock}*s==turn;
-  vec2 at=(vec2(p-turn)/${cloudBlock}.+.5)/vec2(size);
-  light=fresh?texelFetch(newLight,s,0):textureLod(newLight,at,0.);
-  beside=fresh?texelFetch(newBeside,s,0):textureLod(newBeside,at,0.);
-  if(known<.5)return;
-  vec4 far=fromScreen*vec4(vUV*2.-1.,0.,1.);
-  // Clear sky is infinitely far away, and only turns. Beside a cloud it goes along
-  // with it, or the rim would break off in blocks.
-  float body=1.-light.a-veiled*beside.g,closer=0.;
-  vec4 low=light,high=light,soft=vec4(0.);
-  float totalWeight=0.;
-  ivec2 middle=ivec2(floor(at*vec2(size)));
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    ivec2 q=clamp(middle+ivec2(x,y),ivec2(0),size-1);
-    vec4 v=texelFetch(newLight,q,0);
-    low=min(low,v);high=max(high,v);
-    vec2 off=vec2(q)+.5-at*vec2(size);
-    float k=exp(-.9*dot(off,off));
-    soft+=k*v;totalWeight+=k;
-    // No distance fetch for a clear corner. Ice cannot raise the body share.
-    if(v.a<.98){
-      vec3 n=texelFetch(newBeside,q,0).rgb;
-      float much=1.-v.a-veiled*n.g;
-      if(much>.02)closer=max(closer,1./(veiled>.5?cloudFace(n,much):max(1e-6,n.r/much)));
-    }
-  }
-  // Most of a clear sky ends here.
-  if(low.a>.9995&&textureLod(oldLight,vUV,0.).a>.9995)return;
-  vec4 was=before*vec4(turned*normalize(far.xyz/far.w)+went*closer,0.);
-  vec2 seat=was.xy/max(1e-6,was.w);
-  if(was.w<=0.||max(abs(seat.x),abs(seat.y))>=1.)return;
-  seat=seat*.5+.5;
-  // Points that rush past a moving lens are never found twice at the same place.
-  vec4 still=before*vec4(turned*normalize(far.xyz/far.w),0.);
-  float rush=length((seat*2.-1.-still.xy/max(1e-6,still.w))*.5*vec2(textureSize(oldLight,0)));
-  // The mean of the points around them hides the pattern in which rays are taken.
-  soft/=totalWeight;
-  rush=smoothstep(7.,28.,rush)*step(.002,body);
-  light=mix(light,soft,rush);
-  vec4 room=.12*(high-low)+.002,old=oldAt(seat),kept=clamp(old,low-room,high+room);
-  float agree=1.-smoothstep(.02,.2,abs(old.a-kept.a)),share=fresh?.5:known;
-  // What something else covered until now starts soft and sharpens. Held to the
-  // new points around it, it would stand there in blocks.
-  vec4 apart=abs(old-kept)/vec4(.1+high.rgb,1.);
-  kept=mix(kept,light,min(1.,smoothstep(.02,.2,max(max(apart.r,apart.g),max(apart.b,apart.a)))+.7*rush));
-  // How far away the ice is, is not known. It is soft enough to do without the past
-  // where the lens moves, and would stand in steps with it. Clouds below it stay crisp.
-  float travel=length(went);
-  // A clear ray can be inside the colour range of a growing cloud
-  // for all eight frames until its turn. As the local lens crosses
-  // 15–35 m per frame, give every ray the same short exposure. Keep
-  // the first chart blend and the orbital view on their own clocks.
-  if(veiled>.5&&known>.5)share=mix(share,.25,smoothstep(.015,.035,travel));
-  float icy=smoothstep(.5,.95,veiled*beside.g/max(.001,1.-light.a))*smoothstep(.002,.02,travel);
-  kept=mix(kept,soft,icy);light=mix(light,soft,icy);
-  vec4 there=textureLod(oldBeside,seat,0.);
-  // The orbital distance is weighted by cover. Read its divisor through
-  // the same bilinear filter. The sharper old.a invents depth at a rim.
-  float gone=veiled>.5?1.-old.a-there.g:there.a;
-  vec2 far_=body>.002?beside.rb/body:gone>.002?there.rb/gone:vec2(0.);
-  // Reprojection tracks colour but distances start at the previous eye.
-  // Carrying them through a descent puts alternating rows of the same
-  // bank behind the ground. Refresh over one local step in km, or a
-  // sixth of the planet's .0006 radius occlusion tolerance in orbit.
-  float moved=veiled>.5?smoothstep(0.,.012,travel):min(1.,travel*10000.);
-  float carry=share*agree*(1.-moved);
-  if(body>.002&&gone>.002)far_=mix(far_,there.rb/gone,carry);
-  // A subpixel rim may survive between fresh rays. Give it the depth
-  // of the nearest bank in this neighbourhood as the eye moves.
-  if(veiled<.5&&body<=.002&&closer>0.)far_.x=mix(far_.x,1./closer,moved);
-  light=mix(light,kept,share);
-  // In orbit the other channels are ice cover and sunlight at sea
-  // level. Neither follows the depth of the nearest cloud. Refresh
-  // them with the distance as the lens moves, or old shadows end in
-  // rectangles wherever the neighbouring bank gives way to clear sky.
-  beside=mix(beside,there,veiled>.5?share*agree:carry);
-  far_*=max(0.,1.-light.a-veiled*beside.g);
-  beside.r=far_.x;
-  if(veiled>.5)beside.b=far_.y;
-}
-void main(){
-  reconstruct();
-  if(veiled<.5){beside.a=max(0.,1.-light.a);return;}
-  // A fast descent can cross the translucent underside of a sheet in
-  // a frame or two. Expose the part right at the lens over that interval.
-  // Keep its unexposed opacity in the spare channel: a clear frame must
-  // never contribute the previous cloud again on the next frame.
-  float body=max(0.,1.-light.a-beside.g);
-  beside.a=body;
-  // Sideways travel through the ragged edge has the same effect as
-  // dropping through its base. Only a cloud within one close sample of
-  // the lens may span exposures. A camera cut still clears immediately.
-  float path=length(went);
-  if(known<1.||path<=.006||path>=.33||beside.g>.001)return;
-  vec4 p=fromScreen*vec4(vUV*2.-1.,0.,1.);
-  vec3 d=normalize(p.xyz/p.w);
-  vec4 prior=before*vec4(turned*d,0.);
-  if(prior.w<=0.)return;
-  // Avoid dragging streaks through a turn, an ice layer or a distant bank.
-  float swing=length(.5*prior.xy/prior.w+.5-vUV);
-  if(swing>=.025)return;
-  vec4 there=textureLod(oldBeside,vUV,0.);
-  float change=abs(body-there.a);
-  if(there.g>.001||change<=.03)return;
-  vec4 old=textureLod(oldLight,vUV,0.);
-  float was=max(.001,1.-old.a-there.g);
-  // If the displayed opacity already agrees, resolve the new range
-  // immediately. The stored raw opacity may still differ after a crossing.
-  change=min(change,abs(body-was));
-  // Only the denser side can be the bank crossing the eye. A distant
-  // wisp visible through a gap must not punch a hole in this exposure.
-  float front=body>there.a?beside.b/max(.001,body):there.b/was;
-  float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
-    *smoothstep(.006,.017,path)*(1.-smoothstep(.25,.33,path))
-    *(1.-smoothstep(.008,.025,swing));
-  float scale=there.a/was;
-  light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
-  beside.rgb=mix(beside.rgb,scale*there.rgb,exposure);
-  // The first visible point is not a mean. A thin bank can enter and
-  // leave within two frames. Keep its front for the reverse crossing,
-  // only while it contributes enough to occlude something.
-  float covered=max(0.,1.-light.a-beside.g);
-  float weight=body>there.a?1.-exposure:exposure;
-  float visible=smoothstep(.005,.03,weight*max(body,there.a));
-  beside.b=mix(beside.b,min(beside.b,front*covered),visible);
-}`
-
-/** Draws the clouds of one view, for the sky to look up. `second`
- * is the format of what the shader says beside their light, first the distance
- * times the share that they cover. With `veiled` there is also ice in the light,
- * whose distance is not in that, and whose share comes second. Another `keep`
- * brings its own way to carry the rest over, one point of each `block` being new. */
+// The three layers differ in how they trace fresh rays. One WGSL
+// reconstruction program carries them across frames with separate histories.
 export function createCloudPicture(
   scene: Scene,
   fragmentShader: string,
   uniforms: string[],
   samplers: string[],
-  second: number = Constants.TEXTUREFORMAT_R,
-  veiled = false,
-  { name = 'cloud picture', keep = keepShader, block = cloudBlock } = {},
+  layer: keyof typeof skyLayer,
 ) {
+  const veiled = layer === 'local'
+  const name = veiled ? 'cloud picture' : layer === 'planet' ? 'planet picture' : 'orbital banks'
+  const block = layer === 'planet' ? 2 : cloudBlock
   const turns = cloudTurns(block)
   const engine = gpu(scene.getEngine())
   const attachments = engine.buildTextureLayout([true, true])
@@ -931,19 +778,16 @@ export function createCloudPicture(
     samplerNames: samplers,
     useShaderStore: false,
   })
-  // The local and orbital clouds reconstruct with identical shaders. A
-  // named effect lets Babylon share their compilation per device while
-  // each wrapper keeps its own draw context and texture bindings.
-  const shared = keep === keepShader
   const history = 'gravityCloudHistory'
-  if (shared) Effect.RegisterShader(history, keepShader)
+  Effect.RegisterShader(history, cloudHistory, undefined, ShaderLanguage.WGSL)
   const keeper = new EffectWrapper({
     engine,
     name: `${name}, kept`,
-    fragmentShader: shared ? history : keep,
-    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'veiled'],
+    fragmentShader: history,
+    shaderLanguage: ShaderLanguage.WGSL,
+    uniformNames: ['fromScreen', 'before', 'turned', 'went', 'turn', 'known', 'layer'],
     samplerNames: ['newLight', 'newBeside', 'oldLight', 'oldBeside'],
-    useShaderStore: shared,
+    useShaderStore: true,
   })
   let part: RenderTargetWrapper | undefined,
     whole: RenderTargetWrapper[] = [],
@@ -970,7 +814,7 @@ export function createCloudPicture(
         generateMipMaps: false,
         textureCount: 2,
         types: [Constants.TEXTURETYPE_HALF_FLOAT, Constants.TEXTURETYPE_HALF_FLOAT],
-        formats: [Constants.TEXTUREFORMAT_RGBA, second],
+        formats: [Constants.TEXTUREFORMAT_RGBA, Constants.TEXTUREFORMAT_RGBA],
         samplingModes: [Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURE_BILINEAR_SAMPLINGMODE],
         label: name,
       },
@@ -1058,7 +902,7 @@ export function createCloudPicture(
         // the previous colour at every phase while it arrives, or adjacent
         // rows carry different amounts of cloud for up to nine frames.
         const known = old && !place.clear ? (place.arriving ? 0.5 : 1) : 0
-        effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setFloat('veiled', veiled ? 1 : 0)
+        effect.setInt2('turn', turn[0], turn[1]).setFloat('known', known).setInt('layer', skyLayer[layer])
         effect._bindTexture('newLight', sample.textures![0])
         effect._bindTexture('newBeside', sample.textures![1])
         effect._bindTexture('oldLight', last.textures![0])

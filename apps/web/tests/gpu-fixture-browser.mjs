@@ -4,6 +4,8 @@ import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender.js'
 import { Constants } from '@babylonjs/core/Engines/constants.js'
 import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
+import '@babylonjs/core/ShadersWGSL/postprocess.vertex.js'
 import { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture.js'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture.js'
 import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js'
@@ -74,9 +76,9 @@ export function attach({ canvas, engine, scene }) {
   }
 
   async function fragment({ source, width = 1, height = 1, uniforms = [], samplers = [], outputs = ['rgba8unorm'],
-    name = 'GPU fixture', defines, vertexShader, attributeNames = ['position'] }) {
+    name = 'GPU fixture', defines, vertexShader, shaderLanguage, attributeNames = ['position'] }) {
     const wrapper = new EffectWrapper({
-      engine, name, fragmentShader: source, useShaderStore: false, vertexShader,
+      engine, name, fragmentShader: source, useShaderStore: false, vertexShader, shaderLanguage,
       attributeNames, uniformNames: [...uniforms], samplerNames: [...samplers],
       defines: typeof defines === 'string' ? defines.split('\n') : defines,
     })
@@ -145,5 +147,5 @@ export function attach({ canvas, engine, scene }) {
   }
   return { engine, scene, device, canvas, fragment, read, finish, Matrix, Vector2, Vector3, Vector4,
     FreeCamera, EffectRenderer, EffectWrapper, RawCubeTexture, RawTexture, RawTexture3D, RawTexture2DArray,
-    Texture, Constants, BaseTexture, VertexBuffer }
+    Texture, Constants, BaseTexture, VertexBuffer, ShaderLanguage }
 }

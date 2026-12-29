@@ -7,16 +7,22 @@ import { cloudBlock } from './handoff.ts'
 if (process.argv.includes('--gpu'))
   test('a descending camera keeps the bank in front of the ground on every phase', async () => {
     const rows = await withGPU(async side => {
-      const { keepShader } = await import('/src/sandbox/sky/cloudscape.ts')
-      const { scene, fragment, Matrix, RawTexture, Constants } = window.fixture
+      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
       const fx = await fragment({
-        source: keepShader, width: side, height: side, outputs: ['rgba8unorm', 'rgba8unorm'], samplers,
-        uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'veiled', 'turn'],
+        source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL, width: side, height: side, outputs: ['rgba8unorm', 'rgba8unorm'], samplers,
+        uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'layer', 'turn'],
         // Every phase sees the same descending ray. No change in colour or opacity
         // gives away the error if the distance from the previous eye survives.
-        vertexShader: 'attribute vec2 position;\nvarying vec2 vUV;\n' +
-          'void main(){vUV=vec2(.5);gl_Position=vec4(position,0.,1.);}',
+        vertexShader: `
+          attribute position: vec2f;
+          varying vUV: vec2f;
+          @vertex
+          fn main(input: VertexInputs) -> FragmentInputs {
+            vertexOutputs.vUV = vec2f(.5);
+            vertexOutputs.position = vec4f(vertexInputs.position, 0., 1.);
+          }`,
       })
       // Scale the old and new distances together to fit the byte target.
       const inputs = []
@@ -36,7 +42,7 @@ if (process.argv.includes('--gpu'))
           for (const [i, name] of samplers.entries()) e.setTexture(name, inputs[i])
           e.setMatrix('fromScreen', from).setMatrix('before', before)
           e.setMatrix3x3('turned', [1, 0, 0, 0, 1, 0, 0, 0, 1])
-          e.setFloat('known', 1).setFloat('veiled', +local)
+          e.setFloat('known', 1).setInt('layer', local ? skyLayer.local : skyLayer.banks)
           e.setFloat3('went', x, y, z).setInt2('turn', 0, 0)
         })
       }

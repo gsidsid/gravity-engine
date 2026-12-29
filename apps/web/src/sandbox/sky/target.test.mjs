@@ -6,14 +6,14 @@ import { withGPU } from '../../../tests/gpu-fixture.mjs'
 if (process.argv.includes('--gpu'))
   test('cloud history and the orbit height pass restore the camera on an interrupted draw', async () => {
     const result = await withGPU(async () => {
-      const { engine, scene, read, FreeCamera, Vector3, Constants } = window.fixture
+      const { engine, scene, read, FreeCamera, Vector3 } = window.fixture
       const { createCloudPicture } = await import('/src/sandbox/sky/cloudscape.ts')
       const { createWay } = await import('/src/sandbox/aloft/way.ts')
       scene.useRightHandedSystem = true
       const camera = scene.activeCamera = new FreeCamera('orbit', new Vector3(0, 0, 1), scene)
       camera.setTarget(Vector3.Zero())
       const previous = scene.textures.length
-      const make = () => createCloudPicture(scene, `
+      const make = layer => createCloudPicture(scene, `
         precision highp float;
         varying vec2 vUV;
         uniform mat4 fromScreen;
@@ -21,8 +21,8 @@ if (process.argv.includes('--gpu'))
         layout(location=0) out vec4 light;
         layout(location=1) out vec4 beside;
         void main(){light=vec4(brightness,.25,.5,.75);beside=vec4(.3,0.,.1,.25);}
-      `, ['brightness'], [], Constants.TEXTUREFORMAT_RGBA)
-      const picture = make(), bank = make()
+      `, ['brightness'], [], layer)
+      const picture = make('local'), bank = make('banks')
       const histories = () => Object.keys(engine._compiledEffects).filter(k => k.includes('+gravityCloudHistory@'))
       const way = createWay(scene, ['tileRelief', 'tileShare', 'baseRelief'])
       const main = engine.createMultipleRenderTarget({ width: 32, height: 24 }, {

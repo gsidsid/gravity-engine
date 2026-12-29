@@ -6,12 +6,12 @@ import { withGPU } from '../../../tests/gpu-fixture.mjs'
 if (process.argv.includes('--gpu'))
   test('local cloud exposure follows the dense side of a crossing for one frame', async () => {
     const rows = await withGPU(async () => {
-      const { keepShader } = await import('/src/sandbox/sky/cloudscape.ts')
-      const { scene, fragment, Matrix, RawTexture, Constants } = window.fixture
+      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
       const fx = await fragment({
-        source: keepShader, outputs: ['rgba32float', 'rgba32float'], samplers,
-        uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'veiled', 'turn'],
+        source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL, outputs: ['rgba32float', 'rgba32float'], samplers,
+        uniforms: ['fromScreen', 'before', 'turned', 'known', 'went', 'layer', 'turn'],
       })
       const textures = samplers.map(() => RawTexture.CreateRGBATexture(new Float32Array(4), 1, 1,
         scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT))
@@ -28,7 +28,7 @@ if (process.argv.includes('--gpu'))
           for (const [i, name] of samplers.entries()) effect.setTexture(name, textures[i])
           effect.setMatrix('fromScreen', from).setMatrix('before', before)
           effect.setMatrix3x3('turned', [1,0,0,0,1,0,0,0,1])
-          effect.setFloat('veiled', 1).setFloat('known', known)
+          effect.setInt('layer', skyLayer.local).setFloat('known', known)
           effect.setFloat3('went', 0, 0, -path).setInt2('turn', 0, 0)
         })
         return [Array.from(await fx.read(0)), Array.from(await fx.read(1))]

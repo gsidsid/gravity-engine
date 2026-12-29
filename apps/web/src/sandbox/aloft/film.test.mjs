@@ -6,16 +6,26 @@ import test from 'node:test'
 if (process.argv.includes('--gpu'))
   test('a dark planet edge stays dark after subpixel motion in the sky and terrain overlay', async () => {
     const counts = await withGPU(async () => {
-      const { planetKept, film } = await import('/src/sandbox/aloft/shader.ts')
-      const { scene, fragment, RawTexture, Matrix, Constants } = window.fixture
+      const { film } = await import('/src/sandbox/aloft/shader.ts')
+      const { cloudHistory, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
+      const { scene, fragment, RawTexture, Matrix, Constants, ShaderLanguage } = window.fixture
       const size = 32
       const samplers = ['newLight', 'oldLight', 'newBeside', 'oldBeside']
       // Feed the result of the actual planetary reconstruction straight to the display curve.
       const fx = await fragment({
         width: size, height: size, outputs: ['rgba32float', 'rgba32float'], samplers,
-        uniforms: ['known', 'fromScreen', 'before', 'turned', 'went', 'turn'],
-        source: planetKept.replace('void main()', 'void keep()') +
-          film + '\nvoid main(){keep();vec3 v=film(light.rgb);light=vec4(light.r,v);}',
+        uniforms: ['known', 'fromScreen', 'before', 'turned', 'went', 'turn', 'layer'],
+        source: cloudHistory, shaderLanguage: ShaderLanguage.WGSL,
+      })
+      const curve = await fragment({
+        width: size, height: size, outputs: ['rgba32float'], samplers: ['planetMap'],
+        source: `precision highp float;
+          uniform highp sampler2D planetMap;
+          ${film}
+          void main(){
+            vec3 c=texelFetch(planetMap,ivec2(gl_FragCoord.xy),0).rgb;
+            gl_FragColor=vec4(c.r,film(c));
+          }`,
       })
       const half = pixels => new Uint16Array(Float16Array.from(pixels).buffer)
       const textures = []
@@ -38,13 +48,15 @@ if (process.argv.includes('--gpu'))
       function draw(x, y, travel) {
         fx.draw(e => {
           for (const [i, name] of samplers.entries()) e.setTexture(name, textures[i])
-          e.setFloat('known', 1).setMatrix('fromScreen', from).setMatrix('before', before)
+          e.setInt('layer', skyLayer.planet).setFloat('known', 1).setMatrix('fromScreen', from).setMatrix('before', before)
           e.setMatrix3x3('turned', [1, 0, 0, 0, 1, 0, 0, 0, 1])
           e.setFloat3('went', 0, 0, travel).setInt2('turn', x, y)
         })
       }
       draw(0, 0, 0)
-      const pixels = await fx.read()
+      curve.draw(e => e.setTexture('planetMap', fx.textures[0]))
+      const pixels = await curve.read()
+      curve.dispose()
       function display(light) {
         const v = (1 - Math.exp(-5.6 * light)) ** (1 / 2.2)
         return .2 * v + .8 * v * v * (3 - 2 * v)

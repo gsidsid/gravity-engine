@@ -2,7 +2,7 @@ import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
 import { orbitalRest } from '../aloft/dormant'
 import { initialMaps } from '../aloft/first.ts'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
-import { bankOnlyUniforms, banksOnly, planetKept, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
+import { bankOnlyUniforms, banksOnly, planetOnly, planetOnlyUniforms, planetView } from '../aloft/shader'
 import { createWay } from '../aloft/way'
 import { createRinged } from '../aloft/ringed'
 import { softNoise, starrySky } from '../aloft/stars'
@@ -431,8 +431,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       cloudOnly,
       [...bankUniforms, 'cloudHigh', ...cloudUniforms],
       [...cloudSamplers, 'noiseMap'],
-      Constants.TEXTUREFORMAT_RGBA,
-      true,
+      'local',
     )
     scene.onDisposeObservable.addOnce(() => picture.dispose())
     const below = (camera: Camera) => {
@@ -452,7 +451,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       banksOnly,
       [...bankOnlyUniforms, ...cloudUniforms],
       [...cloudSamplers, 'skyMap'],
-      Constants.TEXTUREFORMAT_RGBA,
+      'banks',
     )
     scene.onDisposeObservable.addOnce(() => banks.dispose())
     let drawn: Camera | undefined, above: Camera | undefined, clear: Camera | undefined
@@ -461,9 +460,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       planetOnly,
       planetOnlyUniforms,
       [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict', 'priorRelief', 'priorColour'],
-      Constants.TEXTUREFORMAT_RGBA,
-      false,
-      { name: 'planet picture', keep: planetKept, block: 2 },
+      'planet',
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
     drawWhole = (camera, way) => {
