@@ -31,7 +31,7 @@ export function createRadiance(scene:Scene,station:TransformNode){
  horizon.isVisible=false
  horizon.layerMask=0
  const seen=Vector3.Zero(),now=Vector3.Zero(),travel=probeTravel()
- const focusAt=Vector3.Zero()
+ const focus=Vector3.Zero(),focusAt=Vector3.Zero()
  scene.metadata??={}
  scene.metadata.gravityRadianceTarget='vessel'
  scene.metadata.gravityRadianceOrigin=seen
@@ -135,7 +135,8 @@ export function createRadiance(scene:Scene,station:TransformNode){
    if(ground&&ground!==station)append(list,ground)
    return list
  }
- function update(time:number,active:boolean,view:string,ground?:TransformNode,focus?:Vector3,clearance=0){
+ function update(time:number,active:boolean,view:string,ground?:TransformNode,
+   followed?:{eye:Vector3;nose:Vector3;range:number},clearance=0){
    scene.metadata.gravityRadianceTarget=active?'vessel':'none'
    if(!active){off();staging=false;lastView='';last=-Infinity;return}
    // The first reflected terrain can trigger a second cold Metal pipeline
@@ -147,8 +148,12 @@ export function createRadiance(scene:Scene,station:TransformNode){
      off();lastView='';last=-Infinity;return
    }
    if(!warmed&&sky.isReady(true)){warmed=true;last=-Infinity;lastView=''}
-   if(focus)now.copyFrom(focus)
-   else now.setAll(0)
+   // Capture at the reflective subject. Kestrel is the local origin even
+   // when the lens pulls back or swings around it. A roadside follow moves
+   // the subject to the tracked craft at the end of the sight line.
+   if(followed)followed.nose.scaleToRef(followed.range,focus).addInPlace(followed.eye)
+   else focus.setAll(0)
+   now.copyFrom(focus)
    if(ground)now.subtractInPlace(ground.position)
    // A new survey can take the very same terrain grid. Its mesh list
    // changes, but the world-space view and the active cube still agree.
@@ -165,15 +170,14 @@ export function createRadiance(scene:Scene,station:TransformNode){
      write.probe.renderList=visible(ground)
      return
    }
-   const moved=focus?Vector3.DistanceSquared(focusAt,focus)>50*50:focusAt.lengthSquared()>0
+   const moved=Vector3.DistanceSquared(focusAt,focus)>50*50
    if(!instant&&!shared&&!moved&&Math.abs(time-last)<=(ground?period:.8))return
    if(scene.metadata.gravityRadiance===write.rtt){
      off()
      write=write===a?b:a
    }
    if(!scene.customRenderTargets.includes(write.rtt))scene.customRenderTargets.push(write.rtt)
-   if(focus)focusAt.copyFrom(focus)
-   else focusAt.setAll(0)
+   focusAt.copyFrom(focus)
    write.probe.position.copyFrom(focusAt)
    write.field.instant=instant
    write.field.pending=false

@@ -666,8 +666,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
   }
   radiance?.update(time,(near&&lens.reveal>0&&lens.range<600||seated)&&!stationView,mode()+ (following?'Follow':'')+(planetScene?.whole?'Whole':'Building')+(planetScene?.litPort?'Lit':'')+[sunDir.x,sunDir.y,sunDir.z,planetScene?.weather?.cloud??0].map(v=>Math.round(v*20)),
     planetScene?.ground??(terrain?.root.isEnabled()?terrain.root:undefined),
-    following?eye.add(lens.view.nose.scale(lens.range)):
-    planetScene?.ground&&eye.lengthSquared()>94*94?eye:undefined,
+    following?{eye,nose:lens.view.nose,range:lens.range}:undefined,
     flight&&planetScene?.ground&&air?clearance:0)
   captureHorizon(scene,center,sunDir,meridian,sky,latitude)
   {

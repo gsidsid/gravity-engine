@@ -11,6 +11,40 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { installIllumination } from '../src/sandbox/illumination/index.ts'
 
+test('a fast dolly or orbit does not teleport the probe, but changing the tracked subject does', t => {
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const camera = scene.activeCamera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  const ground = new TransformNode('terrain', scene)
+  const sky = new Mesh('sky', scene)
+  sky.isReady = () => true
+  const radiance = flightRadiance(scene, new TransformNode('terminal', scene))
+  t.after(() => { radiance.dispose(); scene.dispose(); engine.dispose() })
+  const x = new Vector3(1, 0, 0), z = new Vector3(0, 0, 1)
+  let tick = 0
+  function frame(range, nose, expected, subject) {
+    const point = subject ?? Vector3.Zero()
+    const eye = camera.position = point.subtract(nose.scale(range))
+    const followed = subject && { eye, nose, range }
+    radiance.update(tick++ / 60, true, subject ? 'follow' : 'chase', ground, followed, 90)
+    const [target] = scene.customRenderTargets
+    assert.equal(target._shouldRender(), expected)
+    if (expected) {
+      assert.equal(target.metadata.observation.instant, true)
+      target.onBeforeBindObservable.notifyObservers(target)
+      target.onAfterUnbindObservable.notifyObservers(target)
+    }
+    assert.ok(scene.metadata.gravityRadianceOrigin.equals(point))
+    assert.ok(eye.equals(point.subtract(nose.scale(range))))
+  }
+  frame(50, x, true)
+  for (const distance of [96, 196, 379, 599, 196, 18]) frame(distance, z, false)
+  const bus = new Vector3(141, 2, 17)
+  frame(12, x, true, bus)
+  frame(180, z, false, bus)
+  frame(26, x, true, bus.add(z.scale(170)))
+  frame(300, x, true)
+})
+
 test('survey handoffs keep a complete front cube and cannot starve the next publication', t => {
   const engine = new NullEngine()
   const scene = new Scene(engine)
