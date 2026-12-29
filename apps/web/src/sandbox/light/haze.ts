@@ -193,7 +193,10 @@ void main(){
   downlight=e.beat<0.?streetAir:0.;
   if(streetAir>0.){
     float span=clamp(1.66*sqrt(max(e.power,0.)),0.,31.);
-    reach=min(38.,max(reach,span*(downlight>0.?1.:.34)*streetAir));
+    // The width of an open fascia or transom matters in rain.
+    // Preserve small marker and tail optics as discrete points.
+    float exposed=mix(.34,.65,smoothstep(.13,.65,e.radius));
+    reach=min(38.,max(reach,span*(downlight>0.?1.:exposed)*streetAir));
   }
   vSpan=vec4(max(.05,e.radius),reach,1.,d);
   vAt=e.at;vLight=e.color*e.power;vAxis=e.axis;
@@ -722,8 +725,8 @@ export class Haze {
       // emitter's scattering integral. The weather and flight visibility
       // remain the same outside the illuminated volume.
       const scatter=kind==='halo'
-      const density=scatter?sigma+night*(.00048+.00034*wet):sigma
-      const gain=scatter?1+night*2.38:kind==='pool'?ground*(1+.16*night):1
+      const density=scatter?sigma+night*(.00072+.0007*wet):sigma
+      const gain=scatter?1+night*(3.1+1.06*wet):kind==='pool'?ground*(1+.36*night):1
       effect.setMatrix('siteToWorld',this.world)
       if(scatter)effect.setFloat('streetAir',night)
       effect.setFloat4('beam',density,now.forward,share*lamp*gain,this.threshold)

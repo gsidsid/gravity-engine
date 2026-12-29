@@ -78,8 +78,12 @@ void main(){
   vec3 here=texelFetch(pools,s,0).rgb;
   vec4 ways=texelFetch(poolWays,s,0);
   float away=.5-.5*clamp(dot(n,axis*ways.xyz)/max(1.e-5,ways.w),-1.,1.);
-  vec3 surrounding=here*(.0573*(.342+.53*away))/(1.+.38*luminance(here));
-  vec3 bounce=flux*.226+surrounding;
+  float energy=luminance(here);
+  // Multiple reflections mix a narrow-band sign with the other
+  // fixtures in the street. Retain the full colour of visible donors.
+  vec3 field=mix(here,vec3(energy),.31*away);
+  vec3 surrounding=field*(.0573*(.58+.93*away))/(1.+.33*energy);
+  vec3 bounce=flux*.317+surrounding;
   exchanged=vec4(bounce/(1.+1.37*luminance(bounce)),1.);
 }
 `

@@ -1,4 +1,4 @@
-name: Capital kerbtuckedseat study
+name: Capital kerbmistfield study
 on:
   workflow_dispatch:
 permissions:
@@ -10,6 +10,12 @@ concurrency:
 
 jobs:
   study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
+    env:
+      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -32,25 +38,42 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
-      - name: cabin
-        if: success() || failure()
-        shell: bash
-        run: |
-          THEMES=alpine node tools/capital/dispatch/leatherTrack.mjs 2>&1|tee cabin.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
+          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: Floor
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
+      - name: Contact
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
+      - name: Bounce
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/argonTest.mjs seatplan/live.json 2>&1|tee alley.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbtuckedseat
+          name: kerbmistfield-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

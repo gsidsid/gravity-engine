@@ -44,7 +44,12 @@ vec3 cityVeil(vec3 P,vec3 eye,bool open){
   }
   // Lit low cloud over the centre, a clean zenith out on the approach.
   float p=f*urbanNight.x/speed;
-  float glow=min(1.5,p)*afterglow.w;
+  // Vapour between buildings catches light well before the path
+  // reaches the full thickness of the cloud deck. Scale by the
+  // integrated district power so an open or rural sky stays dark.
+  float humid=.41*urbanNight.z+.59*urbanNight.w;
+  float layer=p*(1.-smoothstep(.06,.46,p))*(1.-smoothstep(.18,.93,abs(v.y)));
+  float glow=(min(1.5,p)+layer*(.47+.81*humid))*afterglow.w;
   vec3 tone=mix(afterglow.rgb,vec3(.86,.92,1.04),.24*urbanNight.w);
   return tone*glow;
 }
