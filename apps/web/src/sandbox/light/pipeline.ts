@@ -182,6 +182,7 @@ export class Pipeline {
   private drawing = false
   private wide = false
   private lit = false
+  private readonly jitter = [0, 0]
   private grid = pathGrid(0)
   private readonly drawn = Matrix.Identity()
   private readonly lens = [1, 1, 0, 0]
@@ -640,6 +641,8 @@ export class Pipeline {
     }
     const { w, h } = this.targets
     this.grid = pathGrid(++this.count)
+    this.jitter[0] = this.grid.jx
+    this.jitter[1] = this.grid.jy
     const view = camera.getViewMatrix(),
       straight = camera.getProjectionMatrix()
     // Motion since the last frame, for the ground and for the ship.
@@ -669,8 +672,8 @@ export class Pipeline {
     this.drawn.copyFrom(straight)
     this.drawn.setRowFromFloats(
       2,
-      straight.m[8] - (2 * this.grid.jx) / w,
-      straight.m[9] - (2 * this.grid.jy) / h,
+      straight.m[8] - (2 * this.jitter[0]) / w,
+      straight.m[9] - (2 * this.jitter[1]) / h,
       straight.m[10],
       straight.m[11],
     )
@@ -1316,7 +1319,7 @@ export class Pipeline {
     effect.setMatrix('shipBefore', this.shipBefore)
     effect.setFloat2('full', t.w, t.h)
     effect.setFloat2('target', t.width, t.height)
-    effect.setFloat2('jitter', this.grid.jx, this.grid.jy)
+    effect.setFloat2('jitter', this.jitter[0], this.jitter[1])
     if (this.reset) this.historyAge = 0
     effect.setFloat('age', this.historyAge)
     this.historyAge = Math.min(this.historyAge + 1, 24)
