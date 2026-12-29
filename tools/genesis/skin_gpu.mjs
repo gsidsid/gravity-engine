@@ -55,7 +55,7 @@ const { results, card } = await withGPU(async ({ shaders, runs, fines, W, H, N }
   const probe = [target(N, N, 'rgba32float'), target(N, N, 'rgba32float')]
   const image = [target(W, H, 'rgba8unorm')]
   async function build(label, source, outputs) {
-    const module = device.createShaderModule({ label, code: compile(engine, source, 'fragment') })
+    const module = device.createShaderModule({ label, code: await compile(engine, source, 'fragment') })
     const pipeline = await device.createRenderPipelineAsync({
       label, layout, vertex: { module: vertex },
       fragment: { module, targets: outputs.map(({ format }) => ({ format })) },
