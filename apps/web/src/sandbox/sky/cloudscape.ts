@@ -966,7 +966,7 @@ void main(){
   // dropping through its base. Only a cloud within one close sample of
   // the lens may span exposures. A camera cut still clears immediately.
   float path=length(went);
-  if(known<1.||path<=.004||path>=.33||beside.g>.001)return;
+  if(known<1.||path<=.006||path>=.33||beside.g>.001)return;
   vec4 p=fromScreen*vec4(vUV*2.-1.,-1.,1.);
   vec3 d=normalize(p.xyz/p.w);
   vec4 prior=before*vec4(turned*d,0.);
@@ -979,11 +979,14 @@ void main(){
   if(there.g>.001||change<=.03)return;
   vec4 old=textureLod(oldLight,vUV,0.);
   float was=max(.001,1.-old.a-there.g);
+  // If the displayed opacity already agrees, resolve the new range
+  // immediately. The stored raw opacity may still differ after a crossing.
+  change=min(change,abs(body-was));
   // Only the denser side can be the bank crossing the eye. A distant
   // wisp visible through a gap must not punch a hole in this exposure.
   float front=body>there.a?beside.b/max(.001,body):there.b/was;
   float exposure=.5*smoothstep(.03,.16,change)*(1.-smoothstep(.015,.06,front))
-    *smoothstep(.004,.017,path)*(1.-smoothstep(.25,.33,path))
+    *smoothstep(.006,.017,path)*(1.-smoothstep(.25,.33,path))
     *(1.-smoothstep(.008,.025,swing));
   float scale=there.a/was;
   light=mix(light,vec4(scale*old.rgb,1.-there.a),exposure);
