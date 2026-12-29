@@ -104,51 +104,72 @@ function coupe(b:Car,s:number,q:number){
   }
 }
 
-// Split-height Nami optics share a drain and a small beam adjuster.
-// The aft unit wraps around the clamshell below the bottom defroster.
+// A two-piece replaceable lamp cassette with a drain folded into the
+// rub strip. Both levels slide into the quarter panel from the side.
+// Sweep the outer return into the wing and retain a flat focal plane.
 function hatch(b:Car,s:number,q:number){
-  const {t,mid,fine}=b
-  const {at,f,tray,cell,strip,optic}=chamber(b,s,q)
-  if(s>0){
-    // The outside edge turns around the wing. A folded return underneath
-    // the lens and a single channel let water leave below the light guide.
-    // Keep the projector down and inboard of the turn indicator.
-    const n=fine?28:mid?18:12
-    const courses=mid?[
-      [1.327,2.279,.116],[1.19,2.395,.103],[1.066,2.431,.031],
-      [1.013,2.438,.01],[.946,2.434,.006],[.88,2.405,0],
-    ]:[[1.327,2.263,.11],[1.086,2.427,.033],[.922,2.405,0]]
-    const castings=mid?[b.ink,b.ink,cast,steel,seal]:[b.ink,seal]
-    const sections=courses.map(([r,d,tuck])=>Array.from({length:n},(_,i)=>{
-      const a=2*Math.PI*i/n,x=Math.cos(a),v=Math.sin(a)
-      return at(.596+r*(.178*x+.015*v),.58+r*(.124*v+.008*x),d-tuck*(x+1)*.5)
-    }))
-    for(let i=1;i<sections.length;i++){
-      const a=sections[i-1],c=sections[i]
-      for(let j=0;j<n;j++){
-        const k=(j+1)%n
-        sheet(b,castings[i-1],a[j],a[k],c[k],c[j],f[0])
-      }
+  const {fine,mid,t}=b
+  const {at,f,strip,optic}=chamber(b,s,q)
+  const rear=s<0
+  const gauge:Rim=rear?
+    [[.276,.566],[.333,.538],[.729,.538],[.803,.551],[.827,.58],
+      [.827,.701],[.787,.733],[.385,.733],[.299,.712],[.276,.687]]:
+    [[.306,.513],[.341,.492],[.68,.492],[.751,.512],[.788,.555],
+      [.788,.686],[.769,.702],[.384,.702],[.329,.67],[.306,.616]]
+  const land=(scale:number,z:number,tuck:number)=>gauge.map(([x,y])=>{
+    const corner=Math.max(0,x-.593)
+    return at(.552+(x-.552)*scale,.594+(y-.594)*scale,z-corner*tuck)
+  })
+  const ring=(a:V[],c:V[],m:typeof iron,normal:number)=>{
+    for(let j=0;j<a.length;j++){
+      const k=(j+1)%a.length
+      const n:V=[q*(a[k][1]-a[j][1]),q*(a[j][0]-a[k][0]),0]
+      sheet(b,m,a[j],a[k],c[k],c[j],normal?mul(n,normal):f[0])
     }
-    t.face(sections[sections.length-1],orbit,f[0])
-    optic(.559,.556,.057)
-    strip(.534,.614,.114,.021,.001)
-    strip(.679,.542,.034,.07,0,true)
-    if(mid){
-      t.pipe(steel,at(.64,.538,2.398),at(.64,.538,2.421),.013,10)
-      t.pipe(iron,at(.64,.538,2.415),at(.64,.538,2.429),.008,8)
-    }
-    if(fine)pin(b,at(.491,.584,2.407),f,.009)
+  }
+  const back=land(1.18,2.31,.639)
+  const rim=land(1.009,2.44,.011)
+  const pan=land(.881,2.404,0)
+  if(mid){
+    const mould=land(1.092,2.411,.147),seat=land(.976,2.442,.004)
+    const edge=land(.935,2.441,.003)
+    ring(back,mould,b.ink,1)
+    ring(mould,rim,rear?b.ink:iron,1)
+    ring(rim,seat,cast,1)
+    ring(seat,edge,rear?garnet:silver,0)
+    ring(edge,pan,seal,-1)
   }else{
-    // A single shoulder-height guide, returning into the side
-    // reflector, with its reverse lamp on a lower shelf.
-    tray(.526,.682,.568,.132,.054)
-    cell([[.296,.666],[.73,.673],[.73,.7],[.337,.694]])
-    strip(.733,.658,.035,.045,0,true)
-    if(mid){
-      t.beam(steel,at(.401,.645,2.411),at(.621,.648,2.416),.009,.017)
-      t.beam(garnet,at(.331,.704,2.4),at(.643,.711,2.427),.012,.019)
-      if(fine)for(let j=0;j<7;j++)t.beam(iron,at(.356+j*.049,.689,2.409),at(.361+j*.049,.711,2.422),.005,.009)
+    ring(back,rim,b.ink,1)
+    ring(rim,pan,seal,-1)
+  }
+  t.face(pan,rear?garnet:orbit,f[0])
+  if(rear){
+    strip(.346,.583,.364,.021)
+    strip(.718,.568,.056,.049,0,true)
+    strip(.325,.675,.442,.018)
+    if(!mid)return
+    t.beam(iron,at(.33,.65,2.399),at(.78,.65,2.42),.013,.037)
+    t.beam(silver,at(.396,.625,2.401),at(.524,.625,2.42),.015,.027)
+    if(fine)for(let i=0;i<9;i++){
+      const x=.565+.024*i
+      t.beam(cast,at(x,.616,2.401),at(x+.009,.639,2.428),.008,.013)
+    }
+    return
+  }
+  // A vertical DRL runner protects the outboard reflector. The two
+  // short projectors sit off-axis to the inboard side of the guide.
+  strip(.516,.578,.163,.032)
+  strip(.706,.547,.037,.071,0,true)
+  strip(.36,.65,.381,.016)
+  optic(.421,.577,.056)
+  if(mid){
+    optic(.614,.54,.026)
+    optic(.545,.54,.026)
+    t.beam(steel,at(.349,.632,2.403),at(.745,.632,2.421),.01,.034)
+    t.beam(iron,at(.49,.519,2.412),at(.49,.645,2.401),.011,.042)
+    if(fine)for(let j=0;j<4;j++){
+      const x=.513+j*.042
+      t.beam(flint,at(x,.611,2.4),at(x+.011,.626,2.422),.007,.01)
     }
   }
 }

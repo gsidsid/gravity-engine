@@ -60,12 +60,14 @@ function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
   })
   const edge=rows[0].length-2
   press(b,b.ink,rows,s,0,edge)
-  press(b,black,rows,s,edge,edge+1)
+  // Textured flexible wheelhouse, terminated on the outer flange.
+  // Keep the carbon stock on the exposed steel tray, out of the tub.
+  press(b,seal,rows,s,edge,edge+1)
   // A fuel/traction pack separates the two deep tubs. Leave the inside
   // bearing face on the fixed chassis, not on the interchangeable skin.
   if(!panelsOnly){
     const wall=rows.map(r=>r[edge+1])
-    b.t.face(wall,iron,[s,0,0])
+    b.t.face(wall,seal,[s,0,0])
   }
   for(const i of [0,rows.length-1]){
     const row=rows[i],r=row[0]

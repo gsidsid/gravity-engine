@@ -42,19 +42,33 @@ function returnSkin(b:Car,s:number){
     const inlet=.078*duct
     // The bridge behind the front marque and the corner pylons accept
     // separate optics. The lower leading edge is a turned-under shoe.
-    if(front)return [
-      at(.313+l,.367-.178*amount(d,0,.23),.149),
-      at(.214+l,.114,.043),at(.204+l,.075,.026),
-      at(.229+l,.046,.014),at(.267+l,.042,.007),
-      at(.286+l,.062),at(.312+l,.077+inlet),
-      at(.457+l,.064+inlet),at(.475+l,.032+.055*duct),
-      at(.491+l,.028),at(.51+l,.021),
-      at(.527+.004*end,.035),
-      at(.545,.029+.062*tail),at(.693,.026+.064*tail),
-      at(.728,.03+.043*tail),at(.751,.037),
-      at(.817-h,.063,.012),at(.847-h,.123,.031),
-      at(.864-h,.248,.054),at(.819-h-.061*t,.376-.171*amount(d,0,.283),.108),
-    ]
+    if(front){
+      // The leading return gets its own fall. The sign change in h
+      // belongs to the liftback. Carrying it around the lamp would turn
+      // the last section back up through the top of the wheelhouse.
+      const turn=amount(d,.036,.215)
+      const drop=.012*amount(u,.18,.778)+.021*amount(d,.036,.183)+.021*amount(d,.153,.301)
+      // Move the flange inboard as the headlight turns the corner.
+      // Keep the back edge inside its land even on the short end draw.
+      const crown=[
+        at(.817-.82*drop,.063-.013*turn,.012+.008*turn),
+        at(.847-1.16*drop,.123-.046*turn,.031+.036*turn),
+        at(.864-1.31*drop,.248-.119*turn,.054+.09*turn),
+        at(.819-1.34*drop,.339-.18*turn,.108+.102*turn),
+      ]
+      return [
+        at(.313+l,.367-.178*amount(d,0,.23),.149),
+        at(.214+l,.114,.043),at(.204+l,.075,.026),
+        at(.229+l,.046,.014),at(.267+l,.042,.007),
+        at(.286+l,.062),at(.312+l,.077+inlet),
+        at(.457+l,.064+inlet),at(.475+l,.032+.055*duct),
+        at(.491+l,.028),at(.51+l,.021),
+        at(.527+.004*end,.035),
+        at(.545,.029+.062*tail),at(.693,.026+.064*tail),
+        at(.728,.03+.043*tail),at(.751,.037),
+        ...crown,
+      ]
+    }
     // Flat central luggage opening with a 442 mm registration recess.
     // The lower threshold projects past the moving lid. Keep the
     // badge land and number plate entirely on the liftback.
