@@ -1,3 +1,4 @@
+import { turnLine } from '../../citykit/merchants/lineSource'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -110,12 +111,14 @@ export function turn(b: Site, x: number, z: number, c: number, s: number, draw: 
     rings = t.rounds.length
   draw()
   if (!x && !z && c === 1) return
+  const uv = t.content().uv
   const place = ([a, y, d]: V): V => [x + c * a + s * d, y, z - s * a + c * d]
   for (let i = start; i < t.pos.length; i += 3) {
     const a = t.pos[i],
       d = t.pos[i + 2],
       n = t.norm[i],
       v = t.norm[i + 2]
+    turnLine(uv, (i / 3) * 2, c, s)
     t.pos[i] = x + c * a + s * d
     t.pos[i + 2] = z - s * a + c * d
     t.norm[i] = c * n + s * v
