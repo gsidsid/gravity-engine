@@ -37,8 +37,8 @@ function optics(b:Car,s:number,q:number){
       sheet(b,turn?guide:m,all[i],all[j],back[j],back[i],out[i])
     }
   }
-  light(.538,.643,s>0?.203:.319,.036)
-  light(s>0?.79:.616,.711,s>0?.085:.241,.036)
+  light(.538,s>0?.643:.653,s>0?.203:.319,s>0?.036:.046)
+  light(s>0?.79:.616,s>0?.711:.716,s>0?.085:.241,.036)
   light(.907,.643,.047,.104,true)
   if(!mid)return
   if(s>0)for(const x of [.596,.689]){
@@ -49,6 +49,55 @@ function optics(b:Car,s:number,q:number){
     insert(b,garnet,p(.562,.722,3.208),f,.051,.047,.004,.02)
   }
   if(fine)for(const x of [.531,.963])pin(b,p(x,.785,3.198),f,.007,silver)
+}
+
+// Rated recovery rail. The strip and the registration tray are the only
+// paintable dies on this beam. Their projected centres share the H82's
+// cold-freight gauge, even when the separate bumper shoes fall away.
+const ceramic=metal.enamel(0xdfc596)
+function transom(b:Car){
+  const {t,mid,fine}=b,f=end(-1)
+  insert(b,seal,[0,.498,-3.164],f,.551,.217,.026,.088,mid?.011:0)
+  insert(b,metal.enamel(0xc8be9c),[0,.498,-3.18],f,.468,.186,.009,.042,mid?.003:0)
+  // An upturned stainless edge sheds wash water clear of the two lamp
+  // connectors. The little plate lamps face down inside their hoods.
+  t.beam(steel,[-.979,1.049,-3.147],[.979,1.049,-3.147],.039,.073,mid?.006:0)
+  for(const q of sides){
+    const p=(x:number,y:number,z:number):V=>[q*x,y,-z]
+    if(mid)insert(b,flint,p(.834,.456,3.188),f,.383,.157,.016,.069,.006)
+    insert(b,ceramic,p(.834,.456,3.196),f,.321,.135,.009,mid?.023:.068,mid?.003:0)
+    // Narrow outboard red position lamps, clear of the primary stop optics.
+    t.box(iron,p(.903,.985,3.156),[.209,.066,.073],mid?.009:0)
+    const lamp=[p(.827,.971,3.199),p(.98,.971,3.199),p(.98,.998,3.199),p(.827,.998,3.199)]
+    b.rig.skin(0xd43223,lamp,f[0],brake)
+    const bed=[p(.822,.966,3.187),p(.985,.966,3.187),p(.985,1.003,3.187),p(.822,1.003,3.187)]
+    const out:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4
+      sheet(b,garnet,lamp[i],lamp[j],bed[j],bed[i],out[i])
+    }
+    if(!mid)continue
+    t.box(flint,p(.148,.616,3.167),[.124,.043,.08],.006)
+    t.box(seal,p(.148,.597,3.189),[.104,.012,.029])
+    const tag=[p(.106,.589,3.18),p(.19,.589,3.18),p(.19,.589,3.197),p(.106,.589,3.197)]
+    b.rig.skin(0xecf2dd,tag,[0,-1,0],diode)
+    sheet(b,fog,tag[2],tag[3],p(.106,.596,3.2),p(.19,.596,3.2),f[0])
+    sheet(b,fog,tag[0],tag[1],p(.19,.596,3.178),p(.106,.596,3.178),[0,0,1])
+    // Folded webs sit directly behind the skid runner ends. A lashing
+    // pin can be driven out from the back without removing the stop lamp.
+    t.beam(cast,p(.405,.606,3.145),p(.457,1.048,3.145),.062,.098,.011)
+    t.beam(steel,p(.38,.617,3.185),p(.429,1.038,3.185),.023,.022)
+    t.pipe(iron,p(.454,.949,3.124),p(.454,.949,3.187),.065,fine?16:9)
+    t.pipe(steel,p(.454,.949,3.173),p(.454,.949,3.202),.041,fine?12:8)
+    if(fine){
+      t.box(iron,p(.148,.595,3.203),[.117,.018,.009])
+      pin(b,p(.239,.523,3.164),f,.011,silver)
+      for(const x of [.659,1.008])pin(b,p(x,.455,3.188),f,.009,steel)
+      insert(b,coal,p(.913,.915,3.162),f,.219,.032,.006,.049)
+      t.pipe(coal,p(.454,.949,3.192),p(.454,.949,3.204),.022,6)
+      scrub(b,p(.361,1.05,3.184),f,.256,.015,37+q)
+    }
+  }
 }
 
 function fascia(b:Car,s:number){
@@ -68,24 +117,22 @@ function fascia(b:Car,s:number){
       t.beam(flint,[-.378,y,3.167],[.378,y,3.167],.029,.033)
       if(fine)t.beam(silver,[-.368,y+.01,3.181],[.368,y+.01,3.181],.006,.009)
     }
-  }else{
-    insert(b,seal,[0,.498,-3.164],f,.551,.217,.026,.088,mid?.011:0)
-    insert(b,metal.enamel(0xc8be9c),[0,.498,-3.18],f,.462,.168,.009,.042,mid?.003:0)
-    if(fine)for(const q of sides)pin(b,[q*.239,.523,-3.164],f,.011,silver)
-  }
+  }else transom(b)
   for(const q of sides){
     const p=(x:number,y:number,z:number):V=>[q*x,y,s*z]
     optics(b,s,q)
     if(!mid)continue
     roll(b,iron,[[s*2.899,.122,.086,.021,.979*q,.464],
       [s*3.074,.231,.082,.022,.873*q,.46],[s*3.181,.245,.061,.018,.791*q,.466]],true)
-    insert(b,yellow,p(.855,.929,3.168),f,.271,.029,.007,.08)
+    if(s>0)insert(b,yellow,p(.855,.929,3.168),f,.271,.029,.007,.08)
     t.beam(steel,p(.35,.398,3.099),p(.362,.422,3.188),.061,.051,.013)
     t.pipe(cast,p(.307,.415,3.179),p(.413,.415,3.179),.031,fine?12:7)
     if(fine){
       t.pipe(iron,p(.324,.415,3.179),p(.388,.415,3.179),.034,12)
-      t.beam(flint,p(.679,.479,3.18),p(.937,.474,3.18),.021,.013)
-      scrub(b,p(.766,.445,3.181),f,.176,.023,s+21*q)
+      if(s>0){
+        t.beam(flint,p(.679,.479,3.18),p(.937,.474,3.18),.021,.013)
+        scrub(b,p(.766,.445,3.181),f,.176,.023,s+21*q)
+      }
     }
   }
 }

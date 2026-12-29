@@ -1,6 +1,8 @@
 import { type Car, seal, sides, steel, iron } from '../../../urban/fleet/schedule'
 import { type V, tau } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
+import { signal } from '../../../motorpool/shop'
+import { sheet } from '../motor/die'
 import { end, flank, insert, pin, shell, top } from '../heavy/form'
 import { cast, flint, paint, silver } from './marqueShell'
 import { chalk, coal, scrub, type } from './shop'
@@ -49,11 +51,22 @@ function sill(b:Car,s:number){
   t.beam(iron,p(1.019,1.165,-2.981),p(1.019,1.165,.526),.146,.124,mid?.014:0)
   t.beam(b.ink,p(1.068,1.217,-2.966),p(1.068,1.217,.482),.055,.076)
   for(const z of [-2.373,-.236])saddle(b,s,z,z> -1)
-  if(!mid)return
-  for(const z of [-2.811,-.872,.305]){
-    t.box(steel,p(1.091,1.179,z),[.071,.076,.158],.008)
-    insert(b,safety,p(1.13,1.182,z),f,.119,.04,.009,.037)
+  for(const z of [-2.811,.305]){
+    t.box(flint,p(1.091,1.179,z),[.071,.076,.158],mid?.008:0)
+    const cap=(x:number,w:number,h:number)=>[p(x,1.182-h,z-w),p(x,1.182-h,z+w),
+      p(x,1.182+h,z+w),p(x,1.182+h,z-w)]
+    const lens=cap(1.138,.052,.013),rim=cap(1.121,.062,.022)
+    b.rig.skin(0xe9a34b,lens,[s,0,0],signal)
+    const out:V[]=[[0,-1,0],[0,0,1],[0,1,0],[0,0,-1]]
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4
+      sheet(b,safety,lens[i],lens[j],rim[j],rim[i],out[i])
+    }
+    if(fine)t.box(steel,p(1.112,1.216,z),[.052,.012,.154],.002)
   }
+  if(!mid)return
+  t.box(steel,p(1.091,1.179,-.872),[.071,.076,.158],.008)
+  insert(b,safety,p(1.13,1.182,-.872),f,.119,.04,.009,.037)
   insert(b,cast,p(1.12,1.188,-1.551),f,.682,.133,.012,.067,.006)
   type(b,p(1.12,1.188,-1.551),f,'SWL   06T',.537,.071,chalk)
   if(fine){
@@ -82,6 +95,56 @@ function winch(b:Car,s:number){
   t.pipe(flint,p(.93,1.369,.474),p(.952,1.197,.464),.044,12)
 }
 
+// Steel rope leaves the top of the winch, bears down on a grooved
+// roller on the forward trunnion and returns to the fixed rear heel.
+// Both stays run outside the insulation and below the cartridge label.
+const rope=metal.satin(0xb4ac99),bushing=metal.turned(0x908776)
+function stay(b:Car,s:number){
+  const {t,mid,fine}=b,f=flank(s)
+  const p=(x:number,y:number,z:number):V=>[x*s,y,z]
+  const feed=p(.921,1.952,.531),guide=p(.921,1.952,-.228)
+  const eye=p(1.048,1.365,-2.334)
+  const point=(u:number):V=>[guide[0]+u*(eye[0]-guide[0]),guide[1]+u*(eye[1]-guide[1]),
+    guide[2]+u*(eye[2]-guide[2])]
+  const n=fine?10:mid?7:5
+  t.pipe(rope,feed,guide,.016,n)
+  t.pipe(rope,point(-.004),eye,.016,n)
+  t.box(flint,p(.86,1.848,-.233),[.135,.136,.129],mid?.012:0)
+  t.pipe(steel,p(.839,1.871,-.227),p(.978,1.871,-.227),.073,n*2)
+  t.box(steel,p(1.047,1.316,-2.346),[.093,.147,.126],mid?.016:0)
+  if(!mid)return
+  // The two flange pairs constrain the rope. A short neck and zinc
+  // ferrule protect the strands where the rear fork takes the load.
+  t.turn(iron,p(.863,1.81,.536),[[.026,.136],[.029,.16],[.036,.162],[.042,.135]],fine?24:14,f)
+  t.turn(steel,p(.863,1.81,.536),[[.072,.133],[.078,.161],[.088,.161],[.092,.136]],fine?24:14,f)
+  t.pipe(bushing,p(.941,1.871,-.227),p(.957,1.871,-.227),.089,n*2)
+  t.pipe(iron,p(.89,1.871,-.227),p(.903,1.871,-.227),.088,n*2)
+  t.pipe(flint,p(.968,1.871,-.227),p(.996,1.871,-.227),.039,n)
+  t.pipe(bushing,point(.866),point(.956),.024,n,.031)
+  t.pipe(iron,point(.933),point(.999),.044,n)
+  t.pipe(iron,p(.985,1.365,-2.334),p(1.114,1.365,-2.334),.048,n*2)
+  t.pipe(safety,p(1.11,1.365,-2.334),p(1.127,1.365,-2.334),.032,8)
+  // The stowed messenger wire runs in clips under the port stay.
+  // Its breakaway is reached from above the battery boarding step.
+  if(s<0){
+    t.pipe(dark,p(1.036,1.308,-2.291),p(1.024,1.297,-.241),.022,n)
+    for(const z of [-2.041,-.576]){
+      t.beam(cast,p(1.036,1.215,z),p(1.032,1.314,z),.056,.072)
+      t.pipe(steel,p(1.03,1.304,z-.032),p(1.03,1.304,z+.032),.03,n)
+    }
+  }
+  if(!fine)return
+  for(const [a,c] of [[.869,.884],[.912,.928]])t.pipe(silver,point(a),point(c),.033,12)
+  t.pipe(steel,point(.059),point(.109),.021,10)
+  t.pipe(oxide,point(.071),point(.091),.023,10)
+  t.pipe(steel,p(.932,1.872,-.227),p(1.018,1.872,-.227),.022,8)
+  pin(b,p(1.127,1.365,-2.334),f,.013,flint)
+  for(let i=0;i<3;i++){
+    const x=.91+i*.011
+    t.turn(chain,p(x,1.81,.536),[[-.006,.139],[0,.146],[.006,.139]],24,f)
+  }
+}
+
 export function cradle(b:Car){
   const {t,mid,fine}=b
   for(const s of sides){
@@ -90,6 +153,7 @@ export function cradle(b:Car){
       [.473,.133,.946,1.164,.031,.02,x],[.695,.116,.961,1.141,.036,.019,x]])
     sill(b,s)
     winch(b,s)
+    stay(b,s)
   }
   for(const z of [-2.892,-2.373,-.236,.416]){
     t.box(coal,[0,1.111,z],[2.122,.141,.213],mid?.013:0)
