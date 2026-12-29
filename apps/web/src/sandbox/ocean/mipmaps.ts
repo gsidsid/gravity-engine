@@ -33,6 +33,20 @@ fn reduce(@builtin(global_invocation_id) id: vec3u) {
 type Band = { name: string; texture: RawTexture; cascade: Cascade }
 const pipelines = new WeakMap<GPUDevice, GPUComputePipeline>()
 
+function descriptor(device: GPUDevice): GPUComputePipelineDescriptor {
+  return {
+    label: 'Wind sea mips', layout: 'auto',
+    compute: { module: device.createShaderModule({ code: reduce }), entryPoint: 'reduce' },
+  }
+}
+
+/** A dry departure only needs the program. Keep the views, uploads and
+ * reductions lazy until real wave data is going to be sampled. */
+export async function prepareWaveMips(device: GPUDevice) {
+  if (!pipelines.has(device))
+    pipelines.set(device, await device.createComputePipelineAsync(descriptor(device)))
+}
+
 function waveUpload(base: AbstractEngine, layers: Band[]) {
   const engine = gpu(base), device = engine._device
   // Fits the WebGPU minima. Keep one view per level, never all seven
@@ -48,10 +62,7 @@ function waveUpload(base: AbstractEngine, layers: Band[]) {
       !(t.usage & GPUTextureUsage.STORAGE_BINDING) || t.format !== 'rgba8unorm' ||
       t.mipLevelCount !== 1 + Math.log2(tileSize)))
     throw Error('Expected three complete wind sea pyramids')
-  const pipeline = pipelines.get(device) ?? device.createComputePipeline({
-    label: 'Wind sea mips', layout: 'auto',
-    compute: { module: device.createShaderModule({ code: reduce }), entryPoint: 'reduce' },
-  })
+  const pipeline = pipelines.get(device) ?? device.createComputePipeline(descriptor(device))
   pipelines.set(device, pipeline)
   const layout = pipeline.getBindGroupLayout(0)
   const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })

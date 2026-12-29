@@ -64,7 +64,9 @@ function seabed(scene: Scene, surface: Elevations, mean: number, previous?: Char
 }
 
 export function bathymetry(scene: Scene, water: ShaderMaterial, root: TransformNode) {
-  const empty = RawTexture.CreateRGBATexture(new Uint8Array([0, 0, 0, 0]), 1, 1, scene, false, false)
+  // Keep the same float binding class when the contact survey arrives.
+  const empty = RawTexture.CreateRGBATexture(new Float32Array(4), 1, 1, scene, false, false,
+    Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
   let coast: Chart | undefined, near: typeof coast
   let pending: { base: Elevations; mean: number } | undefined
   const none = new Vector4()

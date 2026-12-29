@@ -1,5 +1,6 @@
 import { Constants } from '@babylonjs/core/Engines/constants'
-import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { SeaMaterial, seaLaunch } from './launch.ts'
 import { surfaceMaterial } from '../../gpu/surfaces.ts'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -225,7 +226,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   root.onEnabledStateChangedObservable.add((enabled) => {
     if (!enabled) dry()
   })
-  const water = new ShaderMaterial(
+  const water = new SeaMaterial(
     'Swell and whitecaps',
     scene,
     { vertexSource, fragmentSource },
@@ -262,12 +263,9 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     },
   )
   surfaceMaterial(water, 'water')
-  // A linked shader can still compile its first Metal pipeline on draw.
-  // Track the sheet itself, so worker progress cannot complete the trial.
-  let drawn = false
-  mesh.onAfterRenderObservable.addOnce(() => { drawn = true })
   mesh.material = water
   water.backFaceCulling = false
+  const opening = seaLaunch(mesh, water, light)
   const submission = submitWater(mesh, water, indices, RADIUS)
   const spray = createSpray(scene, root)
   const spindrift = createSpindrift(scene, root, water, 3 * sea.foams)
@@ -275,7 +273,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   const noBand = new Vector4()
   water.setVector4('contactBand', noBand).setFloat('interiorDepth', 0)
   const shoreOrigin = new Vector2()
-  const depth = submission && seaDepth(mesh, water, light, shoreOrigin, () => drawn)
+  const depth = submission && seaDepth(mesh, water, light, shoreOrigin, () => opening.drawn)
   const winds = windSea(scene, water, sea)
   let shelf: Elevations | undefined, level = 0, detailActive = false
   const cover = RADIUS >= 1e6 ? seaCover(mesh, water, winds.long, winds.middle) : undefined
@@ -408,7 +406,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
       frozen.set(0.97 * cover * cover * (3 - 2 * cover), 0, 0, 0.15 + 0.05 * Math.max(0, cold))
     }
     water.setVector4('ice', frozen)
-    if (visible && drawn) cover?.update(state, surf.y, roller, frozen, wash)
+    if (visible && opening.drawn) cover?.update(state, surf.y, roller, frozen, wash)
     else cover?.reset()
     water.setVector4('surf', surf).setFloat('rain', frame.weather.rain).setFloat('detailGrain', grain())
     params.set(time, beat++ % 4096, likeEarth(sea, speed), wash)
@@ -427,7 +425,8 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
   return {
     root,
     anchor,
-    get drawn() { return drawn },
+    get drawn() { return opening.drawn },
+    get prepared() { return opening.prepared },
     tint,
     update,
     /** A new placement can start at the same instant in completely
@@ -465,6 +464,7 @@ export function createOcean(scene: Scene, sea: Sea = seas.ocean) {
     },
     dispose() {
       dry()
+      opening.dispose()
       cover?.bind()
       anchor.dispose()
       coast.dispose()

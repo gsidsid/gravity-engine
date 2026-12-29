@@ -264,7 +264,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      sketch.root.setEnabled(true)
    }
  }
- // The first visible coast sets the water colour. A rehearsal over dry
+ // The first visible coast sets the water colour. Preparation over dry
  // ground may be several surveys away from that coast.
  let tintAtCoast=false
  function seaAt(d:Region){
@@ -564,14 +564,13 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    }
    if(active)land?.fell(brokenTrees(sample),craft.state.time_s)
    const wet=active&&!!data&&seesWater(data,east,south,craft.altitude_m+foot,eye,weather.visibility_m)
-   // Prime the water mesh and driver pipeline behind the launch panel
-   // even on a dry departure. Use the ordinary flight targets, once.
-   // A body without waves never incurs the cost.
-   const trial=!wet&&active&&standing&&!!data?.waves.length&&!ocean?.drawn&&
+   // A dry launch can prepare the water layout for a quick turn towards
+   // the coast. Only a visible sea may draw, advance waves or wet the land.
+   const opening=active&&(wet||!!data?.waves.length)&&
      scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing'
-   if((wet||trial)&&!ocean){flood(data!);tintAtCoast=trial}
+   if((wet||opening&&standing)&&!ocean){flood(data!);tintAtCoast=!wet}
    if(wet&&ocean&&tintAtCoast){ocean.tint(seaAt(data!));tintAtCoast=false}
-   if(ocean)ocean.root.setEnabled(wet||trial)
+   if(ocean)ocean.root.setEnabled(wet)
    // A higher-detail contact mesh is requested on demand, with one request
    // in flight. A moving window changes resolution, never collision authority.
    if(data&&a&&land){
@@ -661,7 +660,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,weather.colours?.mist??mist[chart.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
    }
-   if(ocean&&data&&a&&(wet||trial)){
+   if(ocean&&data&&a&&wet){
      if(!land&&!same&&clearance<roamingHeight)advance(sample,east,south,[0,0,0])
      // Contact stops the physical clock. Continue just the spray and outgoing
      // ripple long enough to show the energy of the recorded impact.
@@ -747,7 +746,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
-     ready:standing&&!trial&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
+     ready:standing&&(!opening||!!(wet?ocean?.drawn:ocean?.prepared))&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
  }
  return {get world(){return chart},update,
   /** An explicit reset must start on its own terrain. Normal flight can
