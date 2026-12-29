@@ -185,7 +185,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const heat=exchangers(root,streets,theme,entry)
   const lower=yield* galleries(streets,sectors,city,theme,freight,heat.offer)
   const aerial=yield* cableways(root,city,outward,theme,hardware,streets)
-  const glazing=returnPanes(root,theme)
+  const glazing=returnPanes(root,theme,city,stakes)
   const booth=plantGlass(city,theme)
   const streetLife=furnishings(streets,frontage,theme,glazing)
   yield
