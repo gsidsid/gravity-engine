@@ -48,7 +48,16 @@ function pans(r:Room,a:number){
     [-.019,0],[.025,.105],[.039,.104],[-.004,0]],10,[[-1,0,0],Y,[0,0,-1]])
   box(steel,a-.291,2.68,2.67,.431,.124,2.721)
   box(opal,a-.419,2.613,2.693,.125,.054,2.477)
-  r.light(a-.436,2.589,2.715,1.118,1.297)
+  // Drip channel and two spring catches allow the back sheet to lift
+  // off for cleaning. A baffle shields diners from the edge of the lamp.
+  box(blue,a-.309,1.302,2.646,.051,.053,2.459)
+  for(const q of [1.584,3.711]){
+    box(blue,a-.236,1.927,q,.026,.932,.056)
+    box(nickel,a-.253,1.562,q,.031,.123,.084)
+    box(blue,a-.41,2.643,q,.225,.119,.062)
+  }
+  box(timber,a-.501,2.62,2.661,.036,.083,2.67)
+  r.light(a-.463,2.581,2.711,1.146,1.288)
 }
 
 // Bracketed side light and transom over the banquette. Three recessed
@@ -63,12 +72,29 @@ function clerestory(r:Room,x:number){
     box(k===-1?tea:smoked,x+.252,1.768,q,.035,1.115,.882)
     box(timber,x+.283,1.798,q,.065,.034,.913)
     box(steel,x+.272,1.772,q-.454,.052,1.19,.041)
+    // Opaque kick panels are separate from the fixed upper lights.
+    // Brass edge bead and the thumb catch are proud of the rebates.
+    box(k===0?blue:timber,x+.277,1.363,q,.027,.321,.843)
+    box(copper,x+.286,1.516,q,.043,.021,.856)
+    box(brass,x+.308,1.614,q+.353,.039,.114,.042)
+    box(steel,x+.281,1.611,q+.353,.036,.143,.079)
   }
   box(timber,x+.246,1.116,3.119,.231,.083,3.028)
   box(steel,x+.263,2.364,3.089,.322,.112,3.012)
   box(r.ice?slate:timber,x+.316,2.196,2.617,.039,.344,1.869)
   box(nickel,x+.331,2.039,2.608,.064,.038,1.91)
   t.pipe(coal,at(x+.371,2.299,1.617),at(x+.371,2.299,3.611),.046,8)
+  // The near opening has a metal air return, independent of the blind.
+  box(blue,x+.28,2.051,4.036,.043,.363,.828)
+  for(let i=0;i<5;i++){
+    const y=1.921+.061*i
+    t.face([at(x+.3,y+.052,3.673),at(x+.3,y+.052,4.414),
+      at(x+.349,y,4.414),at(x+.349,y,3.673)],nickel,[1,0,0])
+  }
+  box(copper,x+.332,1.873,4.041,.092,.044,.841)
+  t.pipe(brass,at(x+.37,2.3,3.538),at(x+.37,2.3,3.625),.068,9)
+  box(seal,x+.378,2.016,3.574,.012,.583,.013)
+  box(timber,x+.374,1.724,3.576,.031,.123,.028)
   // Drop brackets support the opal trough from two sturdy end straps.
   for(const s of pair){
     const z=3.137+s*1.234
@@ -76,7 +102,7 @@ function clerestory(r:Room,x:number){
   }
   box(gun,x+.439,2.366,3.121,.174,.083,2.813)
   box(opal,x+.47,2.324,3.127,.084,.043,2.698)
-  r.light(x+.468,2.301,3.12,1.474,1.081)
+  r.light(x+.503,2.293,3.114,1.599,1.344)
 }
 
 export function coldEnd(r:Room){
