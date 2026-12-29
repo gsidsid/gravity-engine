@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {watchBrowser} from './suite-pressure.mjs'
 import {browserReference} from './suite-reference.mjs'
 
-export const version='cpu-v3'
+export const version='cpu-v4'
 const elapsed=()=>performance.now()
 const median=a=>{const s=a.toSorted((x,y)=>x-y),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}
 const usage=()=>{const t=process.threadCpuUsage();return (t.user+t.system)/1000}
@@ -63,9 +63,45 @@ export async function calibrate(){
     schedulingRatio:points.reduce((n,p)=>n+p.threadMs,0)/points.reduce((n,p)=>n+p.wallMs,0)}
 }
 
-export async function startCapacity(folder,stamp,{maxRetry=0}={}){
+// Chromium frames and Node counter deltas both have monotonic timestamps.
+// They do not have a shared zero. Surround each page read with two Node
+// times. Even if an IPC reply is late, the read is inside that interval.
+// No page clock queries run during scored flight.
+export async function clockMark(page,now=elapsed){
+  const samples=[]
+  for(let i=0;i<3;i++){
+    const sent=now()
+    const [origin,at]=await page.evaluate(()=>[performance.timeOrigin,performance.now()])
+    samples.push({sent,received:now(),origin,at})
+  }
+  return samples
+}
+
+// The intersection allows for a 0.1 ms browser clock quantum. A reset,
+// changed page or inconsistent clock cannot be fixed by interpolating.
+export function clockRange(item,origin,from,to){
+  const {before,after}=item.bridge??{}
+  const fail=()=>{throw Error('Unverified browser and host clocks')}
+  if(![origin,from,to,item.beginMono,item.endMono].every(Number.isFinite)||
+     !(origin>0&&to>from&&from>origin&&item.beginMono>=0&&item.endMono>item.beginMono)||
+     ![before,after].every(v=>Array.isArray(v)&&v.length===3))fail()
+  let low=-Infinity,high=Infinity,end=item.beginMono,last=0
+  for(const group of [before,after])for(const p of group){
+    if(!p||p.origin!==origin||![p.sent,p.received,p.at].every(Number.isFinite)||
+       !(p.sent>=end&&p.received>=p.sent&&p.received<=item.endMono&&p.at>=last)||
+       (group===before?origin+p.at>from+.25:origin+p.at<to-.25))fail()
+    low=Math.max(low,p.sent-p.at-.25)
+    high=Math.min(high,p.received-p.at+.25)
+    end=p.received;last=p.at
+  }
+  if(!(low<=high&&high-low<=8&&from-origin+low>=item.beginMono&&to-origin+high<=item.endMono))fail()
+  const offset=(low+high)/2
+  return {from:from-origin+offset,to:to-origin+offset,radius:(high-low)/2}
+}
+
+export async function startCapacity(folder,stamp,{maxRetry=0,align=false}={}){
   if(!Number.isInteger(maxRetry)||maxRetry<0||maxRetry>8)throw Error('Bad capacity retry limit')
-  const item={version,node:process.version,runId:stamp?.runId,buildId:stamp?.buildId,scorerId:stamp?.scorerId,
+  const item={version:align?version:'cpu-v3',node:process.version,runId:stamp?.runId,buildId:stamp?.buildId,scorerId:stamp?.scorerId,
     entry:stamp?.startedAt??stamp?.started,attempts:[],maxRetry}
   const record=()=>writeFileSync(join(folder,'capacity.json'),JSON.stringify(item))
   let watch
@@ -81,6 +117,7 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
     item.before=item.attempts.at(-1)
   }catch{item.issue='Missing preflight calibration or host observer'}
   item.begin=Date.now()
+  if(align)item.beginMono=elapsed()
   record()
   const finish=async()=>{
     try{
@@ -96,7 +133,22 @@ export async function startCapacity(folder,stamp,{maxRetry=0}={}){
     try{watch=await watchBrowser(browser)}catch{item.issue='Browser CPU counters unavailable'}
   }
   finish.boundary=()=>watch?.boundary()
+  let bound
+  finish.align=async page=>{
+    if(!align)return
+    if(bound){item.issue='Multiple measured pages';return}
+    bound=page
+    try{item.bridge={before:await clockMark(page)}}catch{item.issue='Missing page clock before flight'}
+  }
   finish.freeze=async browser=>{
+    if(align){
+      try{
+        if(item.bridge&&bound)item.bridge.after=await clockMark(bound)
+        else item.issue??='No measured page clock'
+      }catch{item.issue='Missing page clock after flight'}
+      item.endMono=elapsed()
+      bound=undefined
+    }
     item.end=Date.now()
     try{
       item.watch=await watch?.stop()

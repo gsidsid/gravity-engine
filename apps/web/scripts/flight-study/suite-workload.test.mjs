@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {availability} from './suite-capacity.mjs'
-import {compareLoads,calibrateModel,observed,capture,browserSignal,report,pressureRounds,pressureGate,uncertainPressure} from './suite-workload.mjs'
+import {availability,clockMark,clockRange} from './suite-capacity.mjs'
+import {compareLoads,calibrateModel,observed,capture,browserSignal,report,pressureRounds,pressureGate,uncertainPressure,alignedObservation} from './suite-workload.mjs'
 
 const at=(a,b)=>assert(Math.abs(a-b)<1e-6,a+' ≠ '+b)
 
@@ -169,6 +169,52 @@ function threeCore(start,other=180,joined=0){
     parts:{browser:100,graphics:100,renderer:680,other:0,node:20},runnerCpuMs:900,
     system:{cpus:3,busyMs:900+other,idleMs:900-other},residualMs:other,externalCpuMs:other}
 }
+
+function aligned(step=0){
+  const stamps=t=>[t,t+3,t+6].map(sent=>({sent,received:sent+1,origin:1250,at:sent-250+.5}))
+  const samples=[300,900,1500,2100,2700].map(v=>({...threeCore(v),fromMonoMs:v,toMonoMs:v+600,
+    fromEpochMs:v+1000+(v>900?step:0),toEpochMs:v+1600+(v>=900?step:0)}))
+  return {entry:1,version:'cpu-v4',node:'24',runId:'q',buildId:'r',scorerId:'s',
+    attempts:[anchor(2)],before:anchor(2),after:anchor(6000),begin:1100,end:5100,closed:5200,
+    beginMono:200,endMono:3500,bridge:{before:stamps(410),after:stamps(3000)},watch:{schema:2,samples}}
+}
+test('VM clock corrections in either direction do not relocate CPU work to a different camera',async()=>{
+  let t=409
+  const marks=await clockMark({evaluate:()=>[1250,t-250+.5]},()=>++t)
+  assert.equal(marks.length,3)
+  const w=aligned(),host={cpus:4,started:1,runId:'q',buildId:'r',scorerId:'s'}
+  const synced=(v)=>alignedObservation(v,1250,1650,3850,66)
+  const ref=synced(w)
+  assert.equal(ref.partial,false)
+  assert.equal(ref.clock.radiusMs,.75)
+  at(ref.otherCores,.3)
+  for(const step of [-830,-140,140,3200]){
+    const v=aligned(step)
+    assert.equal(observed(v.watch,1650,3850,66),null)
+    const m=synced(v)
+    assert.equal(m.clock.largestStepMs,Math.abs(step))
+    assert.deepEqual({...m,clock:null},{...ref,clock:null})
+    for(const p of [v.before,v.after]){p.cores=3;p.available.otherCores=.3}
+    v.attempts=[v.before]
+    assert.deepEqual(capture(v,{...host,cpus:3},1650,3850,66,null,1250).during,m)
+  }
+})
+test('no bridge from wall time, mismatched origins, uncertain readings, incomplete counters or a changed monotonic timer',()=>{
+  for(const mutate of [v=>delete v.bridge,v=>v.bridge.before.pop(),v=>v.bridge.before[0].origin++,
+    v=>v.bridge.after[2].at+=30,v=>v.bridge.after[0].received=4000,
+    v=>v.bridge.before[1].sent-=3,v=>v.watch.samples[1].toMonoMs-=.5,
+    v=>delete v.watch.samples[0].fromMonoMs,
+    v=>{for(const p of v.bridge.before.concat(v.bridge.after)){p.received+=9;p.sent-=9}}]){
+    const v=aligned();mutate(v)
+    assert.throws(()=>alignedObservation(v,1250,1650,3850,66))
+  }
+  assert.throws(()=>clockRange(aligned(),1250,1350,3850))
+  assert.throws(()=>clockRange(aligned(),1250,1650,4100))
+  const broken=aligned()
+  broken.watch.samples[1].issue='missing'
+  const m=alignedObservation(broken,1250,1650,3850,66)
+  assert.equal(m.partial,true);assert.equal(m.runnerCores,null)
+})
 test('a short 3-vCPU slice keeps its point estimate but cannot presume uniform competing work',()=>{
   const slice=(a,b)=>observed({schema:2,samples:[threeCore(0)]},a,b,8)
   const r=slice(225,375)

@@ -29,7 +29,7 @@ async function child(index){
   }})
   const {version,calibrate,sweep,ticks,availability}=await import(url)
   hook.deregister()
-  if(version!=='cpu-v3')throw Error('Review new calibration and setup before use')
+  if(version!=='cpu-v4')throw Error('Review new calibration and setup before use')
   function measure(data){
     const at=performance.now(),t=process.threadCpuUsage()
     const checksum=sweep(data)

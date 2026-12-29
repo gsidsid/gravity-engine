@@ -215,7 +215,7 @@ export async function watchBrowser(browser,{interval=600,clock=cpus}={}){
     try{system=clock()}catch{}
     const now={mono,epoch,span,system,table,self:(user+kernel)/1000}
     overhead.probes++;overhead.queryWallMs+=span;overhead.longestMs=Math.max(overhead.longestMs,span)
-    if(prev)samples.push({fromEpochMs:prev.epoch,toEpochMs:epoch,elapsedMs:mono-prev.mono,
+    if(prev)samples.push({fromEpochMs:prev.epoch,toEpochMs:epoch,fromMonoMs:prev.mono,toMonoMs:mono,elapsedMs:mono-prev.mono,
       probeMs:[prev.span,span],...browserDelta(prev,now)})
     prev=now
   }

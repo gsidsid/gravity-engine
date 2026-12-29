@@ -141,35 +141,43 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          path: flight.noindex
+          sparse-checkout: |
+            apps/web/scripts
+            apps/web/src
+            apps/web/package.json
+            apps/web/package-lock.json
+            .nvmrc
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          node-version-file: flight.noindex/.nvmrc
+          package-manager-cache: false
       - name: Observe guest before dependency installation
         run: |
           mkdir -p reports
-          node apps/web/scripts/flight-study/guest-attribution.mjs reports/guest-setup.json --seconds 5
+          node flight.noindex/apps/web/scripts/flight-study/guest-attribution.mjs reports/guest-setup.json --seconds 5
       - run: |
-          npm ci --prefix apps/web
+          cd flight.noindex
+          npm ci --prefix apps/web --cache "$PWD/npm-cache" --no-audit --no-fund
           if [ ! -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then apps/web/node_modules/.bin/playwright install chrome; fi
 
       - uses: actions/download-artifact@v8
         with:
           name: built-trial
-          path: built/trial
+          path: flight.noindex/built/trial
       - uses: actions/download-artifact@v8
         with:
           name: built-staged
-          path: built/staged
+          path: flight.noindex/built/staged
       - if: inputs.campaign == 'texture'
         uses: actions/download-artifact@v8
         with:
           name: built-extras
-          path: built
+          path: flight.noindex/built
       - name: Record submissions, CPU load and hardware identity
         shell: bash
-        working-directory: apps/web
+        working-directory: flight.noindex/apps/web
         run: |
           set -eu
           out="$GITHUB_WORKSPACE/reports"
@@ -180,18 +188,18 @@ jobs:
           printf 'A %s\nB %s\n' "$BEFORE" "$GITHUB_SHA" > "$out/builds.txt"
           site="${COURSE#*-}"
           bad=0
-          base="$GITHUB_WORKSPACE/built/staged"
-          trial="$GITHUB_WORKSPACE/built/trial"
+          base="$GITHUB_WORKSPACE/flight.noindex/built/staged"
+          trial="$GITHUB_WORKSPACE/flight.noindex/built/trial"
           case "$COURSE" in
             trace-*)
               H=./scripts/flight-study/lens-trace.mjs
-              node --import "$H" "$study/suite.mjs" "$GITHUB_WORKSPACE/built/trace" dune "$out/trace" --suite full --steps 48 --warm 22 --levels 2.931 --select low-zoom-0,low-zoom-100,low-drag-100,low-at2931-100,low-chasezoom-535,low-zoom-535,low-switch-100 --channel chrome --headed --timeout 440000 || bad=1
+              node --import "$H" "$study/suite.mjs" "$GITHUB_WORKSPACE/flight.noindex/built/trace" dune "$out/trace" --suite full --steps 48 --warm 22 --levels 2.931 --select low-zoom-0,low-zoom-100,low-drag-100,low-at2931-100,low-chasezoom-535,low-zoom-535,low-switch-100 --channel chrome --headed --timeout 440000 || bad=1
               node "$H" "$out/trace" > "$out/lens.txt" || bad=1
               ;;
             colors-*|match-*|window-*)
               settings=(--suite full --steps 64 --warm 24 --rounds 2 --extra 0 --channel chrome --headed --timeout 440000)
               case "$COURSE" in
-                colors-*) base="$trial";trial="$GITHUB_WORKSPACE/built/colors";list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
+                colors-*) base="$trial";trial="$GITHUB_WORKSPACE/flight.noindex/built/colors";list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
                 match-*) base="$trial";list=low-follow-0,low-follow-100,low-wide-535;;
                 window-*) list=low-follow-0,low-follow-100,low-wide-535,low-zoom-535;;
               esac
@@ -235,7 +243,7 @@ jobs:
               session=$(node -e 'console.log(require("node:crypto").randomUUID())')
               for k in 1-staged 2-trial 3-trial 4-staged;do
                 node "$study/idle-window.mjs" "$out/before-$k.json" 15
-                path="$GITHUB_WORKSPACE/built/${k#*-}"
+                path="$GITHUB_WORKSPACE/flight.noindex/built/${k#*-}"
                 opts=(--capacity --session "$session" --headed --channel chrome --timeout 440000)
                 case "$COURSE" in
                   fast-city) node "$study/native-entry.mjs" "$path" city "$out/$k" --crosswind "${opts[@]}" || bad=1;;
@@ -259,7 +267,7 @@ jobs:
           /usr/bin/log show --style compact --last 50m --predicate 'eventMessage CONTAINS[c] "Command Buffer" OR eventMessage CONTAINS[c] "IOGPU" OR eventMessage CONTAINS[c] "GPU Restart"' | grep -Ei 'GPU Timeout Error|kIOGPUCommandBufferCallbackErrorTimeout|GPURestart(Signaled|End)|command buffer.*(error|fail|abort)|Metal.*fault|out of memory' | cut -c1-350 | awk '!/GPURestart(Signaled|End)/ || !seen[substr($0,1,19)]++' > reports/metal.log || true
       - if: always() && (startsWith(matrix.course, 'launch-') || startsWith(matrix.course, 'joint-'))
         name: Align the hardware timeline with each launch
-        working-directory: apps/web
+        working-directory: flight.noindex/apps/web
         run: |
           out="$GITHUB_WORKSPACE/reports"
           node scripts/flight-study/cold-pressure.mjs "$out/metal.log" "$out/pressure.json" "$out"/run-*/

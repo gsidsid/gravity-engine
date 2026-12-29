@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {suiteReport} from './suite-report.mjs'
 import {scorerIdentity} from './suite-identity.mjs'
-import {version} from './suite-capacity.mjs'
+import {clockRange,version} from './suite-capacity.mjs'
 import {median,mean} from './suite-score.mjs'
 
 const need=(v,m)=>{if(!v)throw Error(m)}
@@ -129,16 +129,49 @@ export function browserSignal(v,checksum,renderer){
   }
   return ref
 }
-export function capture(x,host,from,to,n,renderer){
+// Match CPU work to browser frames with the two monotonic clocks. Wall
+// timestamps remain useful to audit order and VM clock adjustments.
+export function alignedObservation(x,origin,from,to,n){
+  const range=clockRange(x,origin,from,to)
+  const {radius}=range
+  let largestStepMs=0,previous
+  need(x.watch?.schema===2&&x.watch.samples?.length,needsCPU)
+  const samples=x.watch.samples.map(s=>{
+    const {fromMonoMs:a,toMonoMs:b}=s
+    need([a,b,s.fromEpochMs,s.toEpochMs,s.elapsedMs].every(finite)&&b>a&&
+      Math.abs(b-a-s.elapsedMs)<.001&&(previous===undefined||previous===a),needsCPU)
+    largestStepMs=Math.max(largestStepMs,Math.abs(s.toEpochMs-s.fromEpochMs-s.elapsedMs))
+    previous=b
+    return {...s,fromEpochMs:a,toEpochMs:b}
+  })
+  const w={schema:2,samples}
+  const result=observed(w,range.from,range.to,n)
+  const outer=observed(w,range.from-radius,range.to+radius,n)
+  need(result&&outer,needsCPU)
+  if(outer.partial||outer.coverage<.999999){
+    result.partial=true
+    for(const k of ['otherCores','runnerCores','otherMinimum','otherMaximum','processMsPerFrame','roleCores'])result[k]=null
+  }
+  // Both endpoints can be off by radius. Charge every core for both
+  // edges, and never let this extra uncertainty qualify a launch.
+  if(!result.partial){
+    const margin=result.cores*2*radius/(to-from)
+    result.otherMinimum=Math.max(0,result.otherMinimum-margin)
+    result.otherMaximum=Math.min(result.cores,result.otherMaximum+margin)
+  }
+  return {...result,clock:{radiusMs:radius,largestStepMs}}
+}
+export function capture(x,host,from,to,n,renderer,origin){
   const cores=host.cpus??host.cores
-  need(([version,'cpu-v2'].includes(x?.version)&&x.watch?.schema===2||x?.version==='cpu-v1'&&x.watch?.schema!==2)&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
+  need(([version,'cpu-v3','cpu-v2'].includes(x?.version)&&x.watch?.schema===2||x?.version==='cpu-v1'&&x.watch?.schema!==2)&&x.node&&x.runId&&x.runId===host.runId&&x.buildId===host.buildId&&
     x.scorerId===host.scorerId&&x.entry===(host.started??host.startedAt)&&!x.issue&&positive(cores),needsCPU)
   const before=anchor(x.before,cores),after=anchor(x.after,cores)
-  if(x.version===version)need(x.end<=x.closed&&x.closed<=x.after?.start&&
+  if([version,'cpu-v3'].includes(x.version))need(x.end<=x.closed&&x.closed<=x.after?.start&&
     (!x.reference||x.after.end<=x.reference.start),needsCPU)
   need(before&&after&&x.before.checksum===x.after.checksum&&same(x.before,x.attempts?.at(-1))&&
-    x.entry<=x.before.start&&x.before.end<=x.begin&&x.begin<=from+2&&from<to&&to<=x.end+2&&x.end<=x.after.start,needsCPU)
-  const during=observed(x.watch,from,to,n)
+    x.entry<=x.before.start&&x.before.end<=x.begin&&x.begin<x.end&&from<to&&x.end<=x.after.start&&
+    (x.version===version||x.begin<=from+2&&to<=x.end+2),needsCPU)
+  const during=x.version===version?alignedObservation(x,origin,from,to,n):observed(x.watch,from,to,n)
   return {version:x.version,node:x.node,cores,checksum:x.before.checksum,retries:x.attempts.length-1,
     before,after,during,waitMs:x.begin-x.entry,durationMs:to-from,
     drift:ratio(before.rate,after.rate)-1,loadShift:Math.abs(before.busy-after.busy),
@@ -327,7 +360,7 @@ function matrix(dir){
         const {path,host,log,x}=g
         const {frames}=read(path,id+'-'+pass)
         const from=log.origin+frames[0].ms,to=log.origin+frames.at(-1).ms
-        const load=capture(x,host,from,to,b.costs.n,log.device?.renderer)
+        const load=capture(x,host,from,to,b.costs.n,log.device?.renderer,log.origin)
         return {...raw,buildId:host.buildId,load}
       }catch{return raw}
     })
@@ -381,7 +414,7 @@ export async function liveWorkload(paths){
       const evidence=read(dir,'capacity')
       need(host.options.capacity&&evidence.after.end>=host.endedAt-2&&
         (i===paths.length-1||evidence.after.end<=m.rows[i+1]?.startedAt),'Incomplete CPU recording')
-      const load=capture(evidence,host,log.origin+log.start,log.origin+log.start+log.duration,r.summary.updates,log.gpu)
+      const load=capture(evidence,host,log.origin+log.start,log.origin+log.start+log.duration,r.summary.updates,log.gpu,log.origin)
       return {...row,load}
     }catch{return row}
   })
@@ -428,6 +461,10 @@ export function report(data){
       lines.push('| '+[r.key,fmt(r.fps),fmt(r.moving),fmt(r.p95,1),pct(l?.before.busy),pct(l?.after.busy),
         fmt(l?.before.rate,1),fmt(y?.otherCores),fmt(y?.runnerCores),fmt(y?.processMsPerFrame,1)].join(' | ')+' |')
     }
+    const clocks=c.rows.map(r=>r.load?.during?.clock).filter(Boolean)
+    if(clocks.length)lines.push('','Matched '+clocks.length+' of '+c.rows.length+' browser and host monotonic clocks. Maximum alignment uncertainty ±'+
+      fmt(Math.max(...clocks.map(c=>c.radiusMs)),2)+' ms. Largest difference between wall and monotonic intervals was '+
+      fmt(Math.max(...clocks.map(c=>c.largestStepMs)),2)+' ms. CPU bounds include alignment uncertainty. Frame rates remain raw.')
     if(c.rows.some(r=>r.load?.during?.method==='chromium')){
       lines.push('','Estimated CPU cores per Chromium role. Graphics measures CPU use by the GPU process. The Other range allows for partial intervals, newly joined services and uncovered time, assuming the recorded counters. Other can include work the game caused in the OS. Both extremes must pass the load check. Coarse means fewer than four deltas, over half the time at boundaries, or a query longer than 100 ms.','',
         '| Run | Renderer | Graphics | Browser | Utility | Node | Deltas | New ms | Other range | Observation |',

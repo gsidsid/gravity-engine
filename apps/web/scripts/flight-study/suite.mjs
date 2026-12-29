@@ -32,7 +32,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
   const host={build,runId,scorerId,buildId:buildIdentity(build),options:o,platform:platform(),release:release(),architecture:arch(),headed,software,args,
     cpus:cpus().length,cpu:cpus()[0]?.model,ram:totalmem(),started:Date.now()}
   if(capacity)host.capacity=true
-  const finish=capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,host,{maxRetry:5}):undefined
+  const finish=capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,host,{maxRetry:5,align:true}):undefined
   const issues=[],files=[],films=new Map()
   let browser,page,server,log,last
   const fail=e=>{if(issues.length<16)issues.push(String(e?.stack??e).slice(0,690))}
@@ -68,6 +68,7 @@ export async function collect({build,o,out,headed,channel,software,timeout=24000
     await page.addInitScript({content:inject(o)})
     await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/sandbox.html?flight='+o.query,{waitUntil:'domcontentloaded',timeout})
     await page.bringToFront()
+    await finish?.align(page)
     // Bound each individual scene, even for very long combinations.
     for(let n=0;n<o.schedule.length;n++){
       await page.waitForFunction(n=>window.__matrix?.done||window.__matrix?.completed>n,n,{timeout,polling:200})

@@ -95,6 +95,12 @@ The optional `--capacity` flag records the following outside or alongside `suite
 
 For an optional calibration, run `suite.mjs` with `--capacity --rounds 3` using the same build in both slots. Keep the exact same schedule for the candidate. Then run `node "$S/suite-workload.mjs" timing --control calibration --out load-check`. Each entire control block is held out in turn. A predictor must lower median absolute log error by more than 20%, avoid worsening any held-out block mean or the maximum and avoid degrading any pair by more than a factor of 1.02. Extrapolation to an unobserved candidate load is forbidden. A modeled index is diagnostic only. Never divide FPS by CPU availability, or use the fitted value to overturn a raw outcome.
 
+## Shared machines and clocks
+
+On a Mac, run `node "$S/guest-attribution.mjs" setup.json --seconds 5` between setup steps to identify competing work. It groups CPU seconds by process category and records host ticks. It discards executable paths and process identifiers. For a pilot launch, `node "$S/idle-window.mjs" before.json 15` waits up to fifteen four-second observations for two consecutive windows below 12% total CPU occupancy. Use a new path before each launch. Always retain the observations and run even after expiry. Admission is separate from qualification.
+
+The v4 CPU monitor for camera sweeps and native flights samples Chromium's monotonic timer three times before and three times after the measured sequence. Each read is bracketed by Node's monotonic clock. The six possible offset intervals must overlap and leave at most 8 ms of uncertainty across the entire interval. The CPU bounds include the remaining uncertainty at both ends. Wall-clock steps stay in the evidence. Neither timer is rescaled. A broken monotonic clock, changed page, absent evidence or lost GPU process withholds CPU qualification. Earlier measurements retain their original clock rules. Cold launches still use the original pressure protocol.
+
 ## Native pilot and controls
 
 Keep this separate from the matched renderer path. One recording session has four independent launches on one machine. Generate a fresh UUID per block. It helps guard accidental mixing. It cannot prove that a VM had exclusive hardware.

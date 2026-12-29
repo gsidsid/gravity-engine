@@ -397,7 +397,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const {preview}=await import('vite'),{chromium}=await import('playwright')
   const stamp=restoreOnly?null:await liveStamp(build,v.channel||'chromium',v)
   mkdirSync(out)
-  const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:5}):undefined
+  const finish=v.capacity?await (await import('./suite-capacity.mjs')).startCapacity(out,stamp,{maxRetry:5,align:!restoreOnly}):undefined
   const save=(name,data)=>writeFileSync(join(out,name+'.json'),JSON.stringify(data))
   const viewport={width,height:Math.round(width*9/16)}
   const server=await preview({configFile:false,logLevel:'error',build:{outDir:resolve(build)},preview:{host:'127.0.0.1',port:0}})
@@ -413,7 +413,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     save('host',host)
     const page=await browser.newPage({viewport,deviceScaleFactor:1})
     const onDone=stamp?await watchForeground(page):undefined
-    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind,onDone})
+    const onArmed=finish?()=>finish.align(page):undefined
+    const log=await runEntry(page,'http://127.0.0.1:'+server.httpServer.address().port,site,warm,timeout,restoreOnly,{crosswind:v.crosswind,onDone,onArmed})
     if(stamp){finishLive(host,log);save('host',host)}
     save(restoreOnly?'restore':'entry',log)
     console.log(site,JSON.stringify({mode:log.mode,crosswindDeg:log.crosswindDeg,gpu:log.gpu,errors:log.errors,restore:log.restore,course:log.course,
