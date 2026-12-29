@@ -10,8 +10,7 @@ import { RADIUS } from '../src/sandbox/simulation/body.ts'
 test('the WASM binding uses the same world and serializes just clearance fields', () => {
   initSync({ module: readFileSync(new URL('../src/pkg/gravity_bg.wasm', import.meta.url)) })
   assert.throws(() => rubble_plan('{'))
-  // The populated three-port comparison uses the release surveys in
-  // scripts/flight-study/urban-site.mjs. Avoid planning a city in unit tests.
+  // The worker tests cover populated parcels. Keep this binding check small.
   const key = JSON.stringify(worldFor({ mission: 'alpine' }))
   const { version, base, central, districts, roads } = decodeSite(site_plan(key))
   assert.deepEqual(decodeSite(rubble_plan(key)), { version, base, central, districts, roads })
