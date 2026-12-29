@@ -270,17 +270,24 @@ test('handle post-load meshes and remove temporary draw state if the port unload
 })
 
 // Record Babylon's attribute overrides and indexed submissions without a GPU.
-// NullEngine supplies the same camera, instance and draw-range state as WebGL.
+// Observe the same buffer binding API used by the WebGPU renderer.
 function captureEngine() {
   const engine = new NullEngine({ renderWidth: 1280, renderHeight: 720 })
-  engine.getCaps().vertexArrayObject = true
   const calls = [],
     uploads = [],
     bindings = [],
     released = []
-  engine.recordVertexArrayObject = (_vertices, _index, _effect, override) => ({ override })
-  engine.bindVertexArrayObject = (vao) => bindings.push(vao)
-  engine.releaseVertexArrayObject = (vao) => released.push(vao)
+  const tracked = new Set()
+  const release = engine._releaseBuffer.bind(engine)
+  engine.bindBuffers = (vertices, index, effect, override) => {
+    const resource = Object.values(override)[0].getBuffer()
+    tracked.add(resource)
+    bindings.push({ vertices, index, effect, override, resource })
+  }
+  engine._releaseBuffer = buffer => {
+    if (tracked.delete(buffer)) released.push(buffer)
+    return release(buffer)
+  }
   engine.drawElementsType = (...args) => calls.push(args)
   engine.updateDynamicVertexBuffer = (_buffer, data, _offset, length) =>
     uploads.push(data.slice(0, length / 4))
@@ -334,7 +341,7 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     assert.equal(mesh._thinInstanceDataStorage.matrixData, data)
     assert.equal(mesh._userThinInstanceBuffersStorage.data.motorPhase, phase)
     engine.onContextRestoredObservable.notifyObservers(engine)
-    assert.equal(released.length, 0)
+    assert.deepEqual(released, [bindings[0].resource])
     Matrix.Translation(0, 0, -200).copyToArray(data, 16)
     Matrix.Translation(0, 0, 32).copyToArray(data, 80)
     phase[20] = 99
@@ -346,8 +353,8 @@ test('one shared silhouette and one near-only draw retain moving attributes and 
     renderer.dispose()
     assert.equal(mesh.thinInstanceCount, 12)
     assert.equal(mesh.getIndices(), indices)
-    assert.equal(released.length, 1)
-    assert.equal(released[0], bindings[1])
+    assert.notEqual(bindings[0].resource, bindings[1].resource)
+    assert.deepEqual(released, bindings.map(b => b.resource))
   } finally {
     renderer.dispose()
     scene.dispose()
@@ -494,7 +501,7 @@ test('a renderer with its own draw order and instance-ID foliage retains both', 
 test('an offscreen pass can specify an independent frustum and restore before the next pass', async () => {
   const { instanceBatch } = await import('../src/sandbox/visibility/instances.ts')
   const { StandardMaterial } = await import('@babylonjs/core/Materials/standardMaterial.js')
-  const { engine, scene, camera, uploads } = captureEngine()
+  const { engine, scene, camera, uploads, bindings } = captureEngine()
   const { mesh } = batch(scene)
   mesh.isPickable = false
   mesh.material = new StandardMaterial('fleet', scene)
@@ -510,11 +517,16 @@ test('an offscreen pass can specify an independent frustum and restore before th
     renderer.draw(Matrix.Identity(), 1, rear)
     assert.equal(mesh.thinInstanceCount, 4)
     assert.equal(uploads.at(-1)[14], -200)
+    mesh.onBeforeDrawObservable.notifyObservers(mesh)
     renderer.restore()
     assert.equal(mesh.thinInstanceCount, 12)
     renderer.draw(Matrix.Identity(), 1)
     assert.equal(mesh.thinInstanceCount, 8)
     assert.equal(uploads.at(-1)[14], 200)
+    mesh.onBeforeDrawObservable.notifyObservers(mesh)
+    // Both draws belong to one submission. The forward upload must not
+    // overwrite the rear camera's selection before the GPU consumes it.
+    assert.notEqual(bindings[0].resource, bindings[1].resource)
     renderer.dispose()
     assert.equal(mesh.thinInstanceCount, 12)
   } finally {

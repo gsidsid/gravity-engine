@@ -31,7 +31,6 @@ function setup(t) {
   const material = new StandardMaterial('port', scene), entry = { share: .475 }
   const streets = new Streets(root, { material }, undefined, entry)
   const metal = { pluginManager: { getPlugin: name => name === 'PortMetal' } }
-  Object.defineProperty(engine, 'version', { value: 2 })
   Object.assign(engine.getCaps(), { textureFloat: true, maxVertexTextureImageUnits: 16, maxTextureSize: 8192 })
   let disposed = 0
   const book = { dispose() { disposed++ } }
@@ -43,7 +42,7 @@ function setup(t) {
   return { root, engine, streets, entry, metal, book, disposed: () => disposed }
 }
 
-test('only the deferred WebGL2 terminal can pull the surveyed skyline', t => {
+test('the deferred terminal needs vertex texture access to pull the surveyed skyline', t => {
   const { root, engine, metal } = setup(t)
   assert.equal(facades(root, {}), undefined)
   assert.ok(facades(root, metal))

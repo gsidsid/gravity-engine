@@ -118,57 +118,18 @@ test('only nearby, raised structures enter the bounded reflection list', () => {
 // radiance field to separate room parallax from reflected camera motion.
 if (process.env.GRAVITY_GLAZING_CHECK === '1')
   test(
-    'WebGL glazing follows the public probe, changes with viewpoint and survives a chart rebase',
+    'WebGPU glazing follows the public probe, changes with viewpoint and survives a chart rebase',
     { timeout: 120000 },
     async (t) => {
-      const { createServer } = await import('vite')
-      const { chromium } = await import('playwright')
-      const { fileURLToPath } = await import('node:url')
-      const server = await createServer({
-        root: fileURLToPath(new URL('../', import.meta.url)),
-        configFile: false,
-        logLevel: 'error',
-        cacheDir: fileURLToPath(new URL('../../../.local/glazier/check-vite', import.meta.url)),
-        server: { host: '127.0.0.1', port: 0, hmr: false },
-        optimizeDeps: { noDiscovery: true },
-      })
-      let browser
-      t.after(async () => {
-        await browser?.close()
-        await server.close()
-      })
-      await server.listen()
-      browser = await chromium.launch({ channel: process.env.GRAVITY_BROWSER ?? 'chrome' })
-      const page = await browser.newPage()
-      const errors = []
-      page.on('pageerror', (e) => errors.push(e.message))
-      page.on('console', (m) => {
-        if (m.type() === 'error') errors.push(m.text().slice(0, 300))
-      })
-      await page.route('**/glass.html', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: '<!DOCTYPE html><link rel="icon" href="data:,"><canvas width="320" height="320"></canvas>',
-        }),
-      )
-      await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/glass.html')
-      const result = await page.evaluate(async () => {
+      const { withGPU } = await import('./gpu-fixture.mjs')
+      const result = await withGPU(async () => {
+        const { engine, scene, FreeCamera, Vector3, Matrix, RawCubeTexture } = window.fixture
         const [
-          { Engine },
-          { Scene },
-          { FreeCamera },
-          { Vector3, Matrix },
-          { RawCubeTexture },
           { Shell },
           { uploadShell },
           { createDistricts },
           { enamel, decalColumns, decalRows, decalWidth, decalHeight },
         ] = await Promise.all([
-          import('/node_modules/@babylonjs/core/Engines/engine.js'),
-          import('/node_modules/@babylonjs/core/scene.js'),
-          import('/node_modules/@babylonjs/core/Cameras/freeCamera.js'),
-          import('/node_modules/@babylonjs/core/Maths/math.vector.js'),
-          import('/node_modules/@babylonjs/core/Materials/Textures/rawCubeTexture.js'),
           import('/src/sandbox/vessel/geometry.ts'),
           import('/src/sandbox/vessel/upload.ts'),
           import('/src/sandbox/districts/index.ts'),
@@ -187,10 +148,7 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
             if (u < 2 || u > 509 || v < 2 || v > 253) bleed++
             coverage[Math.floor(x / 512) + decalColumns * Math.floor(y / 256)]++
           }
-        const engine = new Engine(document.querySelector('canvas'), false, {
-          preserveDrawingBuffer: true,
-        })
-        const scene = new Scene(engine)
+        const redChannel = navigator.gpu.getPreferredCanvasFormat() === 'bgra8unorm' ? 2 : 0
         scene.useRightHandedSystem = true
         const camera = new FreeCamera('observer', new Vector3(0, 0, -3.74), scene)
         camera.minZ = 0.08
@@ -245,8 +203,13 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           camera.setTarget(new Vector3(rebase, 0, 0))
           district.update(17, [x, 0, -3.74])
           await scene.whenReadyAsync()
+          engine.beginFrame()
           scene.render()
-          return new Uint8Array(await engine.readPixels(42, 42, 236, 236))
+          const pixels = engine.readPixels(42, 42, 236, 236)
+          engine.endFrame()
+          const bytes = await pixels
+          if (bytes.length !== 236 * 236 * 4) throw Error('Incomplete district readback')
+          return bytes
         }
         const bare = await render()
         scene.metadata.gravityRadianceTarget = 'vessel'
@@ -260,18 +223,16 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           for (let i = channel; i < a.length; i += 4) sum += Math.abs(a[i] - b[i])
           return (4 * sum) / a.length
         }
-        const red = delta(measured, bare, 0),
+        const red = delta(measured, bare, redChannel),
           parallax = delta(moved, measured, 1)
         const rewind = delta(replay, measured, 1),
-          disabled = delta(fallback, bare, 0)
+          disabled = delta(fallback, bare, redChannel)
         district.dispose()
         const sharedAlive = cube.isReady() && scene.textures.includes(cube)
         const leaked = scene.textures.some(
           (t) => t.name === 'Alloy relief and runoff' || t.name === 'District enamel masks',
         )
         cube.dispose()
-        scene.dispose()
-        engine.dispose()
         return {
           red,
           parallax,
@@ -283,9 +244,8 @@ if (process.env.GRAVITY_GLAZING_CHECK === '1')
           bleed,
           minInk: Math.min(...coverage),
         }
-      })
+      }, undefined, { width: 320, height: 320 })
       t.diagnostic(JSON.stringify(result))
-      assert.deepEqual(errors, [])
       assert.equal(result.bleed, 0, 'each printed plate retains a blank gutter')
       assert.ok(result.minInk > 500, 'each occupied atlas slot produces a legible print')
       assert.ok(result.excluded && result.sharedAlive && !result.leaked)
