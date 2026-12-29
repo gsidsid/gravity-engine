@@ -150,9 +150,11 @@ export class Paths {
         const pair = (input: Image[], out: Image[]) => bind(k.denoise!, images(1, [
           input[0], input[1], now[2], now[0], f.base, out[0], out[1],
         ]))
-        const a = f.wave[0].textures!, z = f.wave[1].textures!
-        const forward = pair(a, z)
-        filters.push(pair(now, a), forward, pair(z, a), forward)
+        // Sky is already zero in the raw pair. Each filter writes only
+        // valid samples, so the last destination must remain this pair.
+        const work = f.wave[0].textures!
+        const forward = pair(work, raw)
+        filters.push(pair(now, work), forward, pair(raw, work), forward)
       }
       return { classify, gather, filters }
     })
@@ -197,7 +199,7 @@ export class Paths {
     } finally {
       pass.end()
     }
-    return k.denoise ? f.wave[1] : f.history
+    return k.denoise ? f.paths : f.history
   }
 
   dispose() {

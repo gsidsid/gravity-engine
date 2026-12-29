@@ -26,6 +26,10 @@ struct Camera {
 
 export function waveletShader(tiled: boolean) {
   const origin = tiled ? 'tileAt(group, groups, level)' : 'group.xy'
+  // The final tiled destination aliases the raw radiances. Traversal
+  // has cleared sky there. Scratch outside the guide is never read.
+  const skipSky = tiled ? 'if (g.z == 0.) { continue; }' : ''
+  const sky = tiled ? '' : 'textureStore(bounceOut, p, b); textureStore(mirrorOut, p, m);'
   return (tiled ? pathCamera + readTiles : denseCamera) + /* wgsl */ `
 @group(0) @binding(1) var bounceMap: texture_2d<f32>;
 @group(0) @binding(2) var mirrorMap: texture_2d<f32>;
@@ -69,6 +73,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
     let q = vec2i(origin) + delta * i32(jump);
     if (all(q >= vec2i(0)) && all(q < vec2i(dims))) {
       let g = textureLoad(guideMap, q, 0);
+      ${skipSky}
       let b = textureLoad(bounceMap, q, 0);
       let m = textureLoad(mirrorMap, q, 0);
       bounce[i] = vec4f(b.rgb, select(b.a, g.w, jump == 1u));
@@ -93,11 +98,7 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
   let g = plane[c];
   let b = bounce[c];
   let m = mirror[c];
-  if (g.w == 0.0) {
-    textureStore(bounceOut, p, ${tiled ? 'vec4f(0.)' : 'b'});
-    textureStore(mirrorOut, p, ${tiled ? 'vec4f(0.)' : 'm'});
-    return;
-  }
+  if (g.w == 0.0) { ${sky} return; }
   let count = textureLoad(countMap, p, 0).a;
   let surface = position[c];
   let rough = surface.w;
@@ -124,7 +125,8 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
       let cosine = clamp(dot(g.xyz, h.xyz), 0.0, 1.0);
       let other = position[i];
       let off = abs(dot(other.xyz - surface.xyz, n));
-      let edge = pow(cosine, 24.0) * exp(-off / (pixel * 1.5 + .0025 * depth));
+      let angle = pow(cosine, 24.0);
+      let edge = angle * exp(-off / (pixel * 1.5 + .0025 * depth));
       let k = select(.075f, .12f, x == 0 || y == 0);
       let diff = abs(light[i] - l);
       let value = bounce[i];
@@ -136,7 +138,10 @@ fn denoise(@builtin(workgroup_id) group: vec3u,
         sun += value.a * u;
         ws += u;
       }
-      var v = k * pow(cosine, strength) * edge * glossy * exp(-diff.y / (2.5 * (.1 + l.y)));
+      if (glossy == 0.) { continue; }
+      var affinity = angle;
+      if (strength != 24.) { affinity = pow(cosine, strength); }
+      var v = k * affinity * edge * glossy * exp(-diff.y / (2.5 * (.1 + l.y)));
       if (rough < .3 && v > 0.0) {
         v *= 1.0 - smoothstep(.1, .3, other.w - rough);
       }
