@@ -490,11 +490,13 @@ void pose(){
     crownKind.y<-.5?smoothstep(${range(handover.open)},crownAt.z):smoothstep(crownForm.z*(${handover.far[0]}./${handover.far[1]}.),crownForm.z,crownAt.z);
   float passed=(1.-visible_)*(crownKind.y<-.5?1.:1.-sprigCover);
   passed*=crownTree-1.;
+  // Measure the footprint while every lane of the card is still present.
+  vec2 dx_=dFdx(crownAt.xy),dy_=dFdy(crownAt.xy);
   if(branchGrain(grain,passed,vec2(crownForm.w,crownOwn.y>1.5?0.:crownAt.z))<passed)discard;
   vec3 right=normalize(vec3(lookAt.z,0.,-lookAt.x)+vec3(1e-5,0.,0.)),up=cross(lookAt,right),dir=-lookAt;
   vec3 q=vec3(0.,crownSpan.y,0.)+right*crownAt.x+up*crownAt.y;
   crownKey=uint(crownForm.w+.5)*40503u;
-  crownFoot=max(1e-6,max(length(dFdx(crownAt.xy)),length(dFdy(crownAt.xy))));
+  crownFoot=max(1e-6,max(length(dx_),length(dy_)));
   crownFine=1.-smoothstep(.012,.04,crownFoot);
   bool conifer=crownKind.x>.5,cone=crownKind.y>.5,told=crownKind.y<-.5,genes=crownKind.w>.5;
   crownMass=conifer||cone||told||crownSpan.z>.5?0.:1.-smoothstep(.02,.05,crownFoot);
@@ -543,7 +545,20 @@ void pose(){
   bool in_=best>0.;
   // The bare stem shows below and between the branches.
   float trunk=crownTrunk*(told?(bareAt<.97?1.-.3*bareAt:0.):pow(max(0.,1.-bareAt),.85));
-  bool stem=(!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot&&other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+  bool stem=false;
+  if((!in_||third<.8*crownBare)&&bareAt>-.01&&bare_<trunk+.5*crownFoot){
+    if(2.*trunk<crownFoot&&crownAt.z>=${handover.far[0]}.&&level_>.5){
+      // Subpixel wood. Sample the actual strip once. Applying its width
+      // again to the edge coverage loses whole sections of the trunk.
+      // Both sides of a row share a sample. Stagger the next row and
+      // visit all 64 offsets once per cycle, also when the lens rolls.
+      float row_=abs(dx_.x)>abs(dy_.x)?gl_FragCoord.y:gl_FragCoord.x;
+      float tap_=fract((27.*row_+25.*tick+crownForm.w)/64.)-.5;
+      stem=abs(dot(aside,right.xz)+tap_*crownFoot)<trunk;
+    }else{
+      stem=other<clamp((trunk+.5*crownFoot-bare_)/crownFoot,0.,1.)*min(1.,2.*trunk/crownFoot);
+    }
+  }
   // The entry search refines the branch surface, but never changes best.
   // Fullness comes from normalized bytes and gaps and bare twigs can only
   // reduce cover. Skip the search if even a solid crown would miss.
