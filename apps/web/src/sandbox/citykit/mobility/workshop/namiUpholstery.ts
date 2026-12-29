@@ -1,0 +1,166 @@
+// Nami's cloth and frame have matching dimensions through both side
+// glasses and the Alpine winding sash. Work in the same sheared chair
+// coordinates as roadGlass, on the near ray only. No map or extra pass.
+export const namiForm=String.raw`
+              bool bucket=senTrim&&!rest;
+              if(senTrim){
+                // The neck support stands free of the shoulder on two
+                // stainless posts. The rear pair tuck into the hatch.
+                if(rest){
+                  centre.y=seatRise+(second?.087:.102);
+                  centre.z=.008;
+                  size=vec3(second?.128:.137,.066,.072);
+                }else size.xz=vec2(.211,.117);
+              }
+`
+
+// Keep the padded insert continuous across the backrest. The flanks
+// wrap forward below the shoulder. Pinch the rear wall less than the
+// forward bolster to carry the thin pressed magnesium back shell.
+export const namiBolster=String.raw`
+                  if(bucket){
+                    vec2 rollOff=max(vec2(0.),r.yy-vec2(.096,.028));
+                    float wing=max(.0,.151-abs(r.x));
+                    float margin=r.z>0.?.365*wing:.044-.091*wing;
+                    boxCore.xz=max(vec2(.001),size.xz-radius-
+                      vec2(.348,.244)*rollOff-vec2(0.,margin));
+                  }
+`
+
+// Shift the highlight onto the actual shoulder and the return around
+// the centre panel rather than carrying a cylinder through the crown.
+export const namiCover=String.raw`
+              if(senTrim){
+                if(bucket){
+                  vec3 n=paddingNormal;
+                  if(r.y>.096)n.y+=.348*abs(n.x);
+                  if(r.y>.028)n.y+=.244*abs(n.z);
+                  if(abs(r.x)<.151)n.x-=(r.z>0.?.365:-.091)*sign(r.x)*abs(n.z);
+                  paddingNormal=normalize(n);
+                }
+                // Cocoa waxed hide over a charcoal tub, oatmeal and
+                // blue-grey wool in cold service, oiled oxhide with
+                // darker binding around the outer shoulder in the dust.
+                vec3 leatherEdge=lotCode>=42.?vec3(.527,.278,.157):
+                  lotCode>=21.?vec3(.368,.399,.402):vec3(.472,.313,.219);
+                vec3 wool=lotCode>=42.?vec3(.332,.304,.248):
+                  lotCode>=21.?vec3(.204,.268,.313):vec3(.211,.286,.268);
+                vec3 shell=vec3(.086,.092,.101);
+                float y=r.y+size.y;
+                float end=abs(r.x)-size.x*.673+(rest?.174:.403)*max(.0,r.y-size.y+.132);
+                float bound=rest?abs(r.y)-.041:end;
+                float cover=max(bound,-r.z+(rest?.023:.017));
+                float panel=1.-smoothstep(-.014-aa,.013+aa,cover);
+                float band=abs(r.z-(rest?-.027:-.019)+.028*max(.0,r.y));
+                float lip=1.-smoothstep(-.003-aa,.005+aa,r.z+(rest?.027:.019));
+                float edgeLine=1.-smoothstep(.001,.006+aa,band);
+                float rollStitch=1.-smoothstep(.001,.005+aa,abs(cover-.004));
+                vec3 facing=mix(leatherEdge,rest?leatherEdge*.77:wool,panel);
+                if(!rest){
+                  float rib=abs(fract((r.y+.358*abs(r.x))*(second?12.:15.)+.5)-.5);
+                  float pinch=1.-smoothstep(.018,.103+aa*9.,rib);
+                  facing*=1.-panel*(.17*pinch+.142*smoothstep(-.059,.001,cover));
+                  float yoke=abs(y-(second?.311:.346)+abs(r.x)*.136);
+                  float saddle=1.-smoothstep(.009,.027+aa,yoke);
+                  facing=mix(facing,leatherEdge*.72,saddle);
+                  // A folded map pocket and a satin grip on the rear
+                  // carrier. A spring catch sits at the seat hinge.
+                  float seamY=r.y+.012-.142*abs(r.x);
+                  float pocket=max(max(abs(r.x)-.147,seamY),-.197-r.y);
+                  float edgeBack=1.-smoothstep(.001,.008+aa,abs(pocket));
+                  float grip=abs(length(vec2(max(0.,abs(r.x)-.079),r.y-.136))-.017);
+                  shell+=.067*(1.-smoothstep(-aa,aa,pocket))+.076*edgeBack;
+                  shell+=vec3(.138,.122,.108)*(1.-smoothstep(.001,.006+aa,grip));
+                  float tab=max(abs(r.z-.017)-.026,abs(y-.329)-.013);
+                  float strap=1.-smoothstep(-aa,aa,tab);
+                  facing=mix(facing,vec3(.602,.543,.394),strap);
+                }
+                upholstery=mix(facing,shell,lip);
+                upholstery+=vec3(.191,.148,.094)*(edgeLine+.658*rollStitch);
+                upholstery*=.787+.213*smoothstep(.005,.121,y);
+              }
+`
+
+// Follow an unloaded retracting belt on each B and C post. Each pair
+// of reels occupies one plane just inboard of the door. The roller
+// plate, turned web and loose tongue stay within that plane, so even
+// oblique rays cannot pick up the anchor over the nearer seat.
+export const namiGuides=String.raw`
+          if(senTrim){
+            for(int sideIndex=0;sideIndex<2;sideIndex++){
+              float side=sideIndex==0?1.:-1.;
+              float den=side*D.x-.026*D.y;
+              if(abs(den)<.009)continue;
+              float t=(.612+.026*(P.y-.769)-side*P.x)/den;
+              if(t<=.0||t>=closest)continue;
+              vec2 yz=P.yz+D.yz*t;
+              bool front=yz.y>-.62;
+              float span=front?.626:.581;
+              float y=yz.x-.769,h=y/span;
+              if(h<-.05||y>span+.047)continue;
+              float z=yz.y-(front?mix(-.074,-.128,h):mix(-1.265,-1.093,h));
+              if(abs(z)>.094)continue;
+              float belt=max(abs(z)-.0235,y-span);
+              float buckle=max(abs(y-span*.516)-.032,abs(z-.006)-.035);
+              float tongue=max(abs(y-span*.516)-.014,abs(z-.049)-.019);
+              float guide=max(abs(y-span)-.034,abs(z+.019)-.054);
+              guide=max(guide,.7071*(abs(y-span)+abs(z+.019)-.075));
+              float cut=min(min(belt,buckle),min(guide,tongue));
+              if(cut>=aa)continue;
+              float binding=1.-smoothstep(.001,.004+aa,abs(abs(z)-.018));
+              vec3 web=vec3(.144,.128,.112)+binding*vec3(.156,.092,.048);
+              if(guide<.0){
+                web=vec3(.109,.118,.124);
+                float circular=length(vec2(y-span,z+.045));
+                web+=.347*(1.-smoothstep(.009,.014+aa,circular));
+                web+=.187*(1.-smoothstep(.004,.011+aa,max(abs(y-span+.014),abs(z)-.021)));
+              }else if(buckle<.0||tongue<.0){
+                web=vec3(.496,.489,.431);
+                float hole=length(vec2(y-span*.516,z-.052));
+                web-=.375*(1.-smoothstep(.006,.009+aa,hole));
+                if(abs(z)<.022)web*=abs(y-span*.516)<.023?.214:.561;
+              }
+              cabin=mix(cabin,web*fill,1.-smoothstep(-aa,aa,cut));
+              if(cut<.0)closest=t;
+            }
+            // The parcel screen clicks into two ledges behind the rear
+            // seats, just below the sill of the hinged screen.
+            if(D.y<-.002){
+              float t=(.942-P.y)*inv.y;
+              vec2 at=P.xz+D.xz*t;
+              if(t>.0&&t<closest&&abs(at.x)<.69&&abs(at.y+1.49)<.361){
+                float bead=abs(abs(at.y+1.49)-.348);
+                float handle=max(abs(at.x)-.091,abs(at.y+1.766)-.024);
+                vec3 shelf=vec3(.106,.109,.111)+.071*(1.-smoothstep(.002,.011+aa,bead));
+                cabin=fill*(shelf+.149*(1.-smoothstep(-aa,aa,handle)));
+                closest=t;
+              }
+            }
+          }
+`
+
+// A steering wheel is nearly edge-on from the pavement. At a low
+// incidence the common flat hoop has no area. Test the near and far
+// edges of the swept rim against the actual column tilt.
+export const namiHoop=String.raw`
+            if(senTrim&&abs(den)<.314){
+              vec2 a=delta.xy/vec2(.165,.137),b=D.xy/vec2(.165,.137);
+              float l=max(.00001,dot(b,b)),k=-dot(a,b)/l;
+              vec2 m=a+k*b;
+              float d=(1.-dot(m,m))/l;
+              if(d>0.){
+                for(int grip=0;grip<2;grip++){
+                  float t=k+(grip==0?-1.:1.)*sqrt(d);
+                  if(t<=.0||t>=closest)continue;
+                  vec3 u=delta+D*t;
+                  if(u.y<-.119)continue;
+                  float turn=abs(u.z-.313*u.y);
+                  if(turn>.017+aa)continue;
+                  vec3 rubber=vec3(.067,.078,.086)+.063*smoothstep(.007,.018,turn);
+                  if(abs(u.y-.028)<.015)rubber+=vec3(.192,.098,.047);
+                  cabin=mix(cabin,rubber*fill,1.-smoothstep(.014-aa,.017+aa,turn));
+                  if(turn<.017)closest=t;
+                }
+              }
+            }
+`

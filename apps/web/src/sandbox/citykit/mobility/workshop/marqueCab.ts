@@ -9,7 +9,7 @@ import { type Body, cast, chalk, silver, teal } from './marqueShell'
 
 type Hole=[V,V,V,V]
 const leather=metal.cord(0x63392b)
-const wool=metal.cord(0x345559)
+const wool=metal.cord(0x493e35)
 
 function strip(p:Hole,u:number,v:number):V{
   return mix(mix(p[0],p[1],u),mix(p[3],p[2],u),v)
@@ -61,10 +61,10 @@ export function canopy(b:Car,id:number,body:Body){
   glasshouse(id===11?{...b,ink:chalk}:b,body.frame,body.posts,body.blind,opening)
 }
 
-// Add visible trim where there is a physical opening. Closed vehicles
-// use the in-glass ray intersection and retain the same seat datums.
+// Match the physical shell exposed by through-vision to the same seat
+// datums as the door glass. Only an open sash needs a skyline insert.
 export function lining(b:Car,id:number){
-  if(id!==11||b.theme!=='alpine')return
+  if(id!==11||!b.mid&&b.theme!=='alpine')return
   const {t,mid,fine}=b
   if(!mid){
     t.box(fibre,[0,.826,.853],[1.126,.447,.269])
@@ -78,14 +78,14 @@ export function lining(b:Car,id:number){
   openTrim(b)
   // A folding binnacle with a tactile shortcut bank and a driver-side
   // defroster strip. No always-on illumination on the exposed fascia.
-  t.box(teal,[.173,.983,.727],[.345,.178,.082],.017)
+  t.box(fibre,[.173,.983,.727],[.345,.178,.082],.017)
   t.box(iron,[.173,.989,.683],[.317,.143,.032],.009)
   t.box(fibre,[.173,.991,.667],[.296,.123,.004])
   if(fine)t.box(cast,[.153,.86,.686],[.283,.065,.081],.009)
   for(let j=0;j<4;j++){
     const x=.054+j*.066
     t.beam(j===2?chalk:teal,[x,.957,.663],[x+.022,.957,.663],.005,.006)
-    if(fine)t.pipe(steel,[x,.865,.667],[x,.865,.621],.016,10)
+    if(fine)t.pipe(steel,[x,.865,.667],[x,.865,.621],.016,7)
   }
   if(!fine)return
   const f:[V,V,V]=[Y,X,sub([0,0,0],Z)]
