@@ -10,6 +10,7 @@ import { pipelineOf } from '../light/pipeline'
 import type { Triple } from './airflow'
 import { prepareIgnition } from './ignition'
 import { turbulenceOf } from './noise'
+import { plotDefines, plotGLSL } from './plots.ts'
 
 // The ground that exhaust has swept clean: darker, without the coat of dust.
 // One box over the place, which looks up what the picture shows inside it.
@@ -40,6 +41,7 @@ uniform sampler2D bed,land;
 uniform sampler3D eddies;
 ` +
   softEdge +
+  plotGLSL('land') +
   String.raw`
 void main(){
   float deep=abs(texelFetch(surfaceGuide,ivec2(min(gl_FragCoord.xy*.5,vec2(textureSize(surfaceGuide,0))-1.)),0).z);
@@ -49,7 +51,7 @@ void main(){
   float edge=smoothstep(.49,.44,max(off.x,off.y));
   if(edge<=0.)discard;
   float gone=textureLod(bed,p/middle.w,0.).a;
-  vec4 ground=textureLod(land,p/middle.w,0.);
+  vec4 ground=read_land(p/middle.w);
   // Snow keeps its own account, and green land shows no coat of dust.
   if(gone<.01||ground.w<=0.)discard;
   // Only the ground itself, not what stands on it.
@@ -64,6 +66,7 @@ void main(){
 export function createSwept(scene: Scene) {
   const pipeline = pipelineOf(scene)
   const material = new ShaderMaterial('Swept ground', scene, { vertexSource, fragmentSource }, {
+    defines: plotDefines(scene.getEngine()),
     attributes: ['position'],
     uniforms: ['view', 'projection', 'toScene', 'middle', 'site'],
     samplers: ['bed', 'land', 'eddies', 'surfaceGuide'],

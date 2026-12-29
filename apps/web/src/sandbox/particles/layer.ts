@@ -14,7 +14,7 @@ import { water, type Ground } from './ground'
 import { prepareIgnition } from './ignition'
 import { blend, inkGLSL } from './ink'
 import { turbulenceOf } from './noise'
-import { Plots } from './plots.ts'
+import { Plots, plotDefines, plotGLSL } from './plots.ts'
 import type { Flame } from './puffs'
 
 // Dust and snow that exhaust tears off the ground, as one continuous layer over
@@ -50,6 +50,7 @@ uniform vec4 turn;   // which of the two ways starts again, clock, share of stea
 uniform vec4 ride;   // progress of the two ways, seeds of their patterns
 ` +
   place +
+  plotGLSL('landMap') + plotGLSL('toneMap') +
   airflowGLSL +
   String.raw`
 void main(){
@@ -62,7 +63,7 @@ void main(){
   bool fresh=max(known.x,known.y)>SPAN*.5;
   vec4 mine=fresh?vec4(0.):texelFetch(bodyMap,at,0);
   float gone=fresh?0.:texelFetch(bedMap,at,0).a;
-  vec4 land=textureLod(landMap,site/SPAN,0.),cover=textureLod(toneMap,site/SPAN,0.);
+  vec4 land=read_landMap(site/SPAN),cover=read_toneMap(site/SPAN);
 
   // What hangs here now came from upwind.
   vec2 from=site-mine.zw*dt;
@@ -170,6 +171,7 @@ uniform vec3 sunward,sunLight,skyLight,flameAt,flameLight,airTint;
 uniform float fog,churn;  // churn: how far the billows have rolled upward, m
 ` +
   place +
+  plotGLSL('landMap') +
   String.raw`
 vec2 mapAt(vec2 p){return (p-middle.zw+middle.xy)/SPAN;}
 // Billows that ride with the air. Each pattern is stretched only for a while,
@@ -216,7 +218,7 @@ void main(){
     if(t>=t1||clear<.02)break;
     vec3 p=eye+d*t;
     vec2 uv=mapAt(p.xz);
-    float up=p.y+bounds.x-textureLod(landMap,uv,0.).x;
+    float up=p.y+bounds.x-read_landMap(uv).x;
     // Eddies fold the edge of a cloud in and out. On the map it is a smooth
     // line, which would look cut off where the eye looks along it.
     if(up<30.){
@@ -286,7 +288,7 @@ export function createLayer(scene: Scene) {
   const half = Constants.TEXTURETYPE_HALF_FLOAT
   const quad = new EffectRenderer(engine)
   const wrap = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
-    new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames })
+    new EffectWrapper({ engine, name, fragmentShader, uniformNames, samplerNames, defines: plotDefines(engine) })
   const stepping = wrap('Dust layer • step', stepShader, ['middle', 'before', 'turn', 'ride', ...airUniforms],
     ['bodyMap', 'wayMap', 'bedMap', 'landMap', 'toneMap', 'eddies'])
   const seeing = wrap('Dust layer • view', seeShader,
