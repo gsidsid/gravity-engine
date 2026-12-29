@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
-import { imageDifference, observeCanvas, pairedCosts, readCanvas } from '../scripts/renderer-webgpu.mjs'
+import { imageDifference, observeCanvas, pairedCosts, readCanvas, zoomEvidence, zoomPlan } from '../scripts/renderer-webgpu.mjs'
+
+test('zoom evidence separates reached stops, reversals and missed requests', () => {
+  const plan=zoomPlan('ship,distant,close,cockpit')
+  assert.deepEqual(plan.map(p=>p.level),[2,3,1.72,1])
+  assert.throws(()=>zoomPlan('ship,bad'),/zoom/)
+  const frames=[[0,2],[0,2],[1,2.15],[1,2.2],[3,1]].map(([zoomLeg,level],i)=>({
+    frame:i,ms:i*40,level,zoomLeg,zoomTarget:plan[zoomLeg].level,distance:60,fov:.8,
+  }))
+  const out=zoomEvidence(plan,frames)
+  assert.equal(out[0].reachedAt,0)
+  assert.equal(out[0].submittedFps,25)
+  assert.equal(out[1].reachedAt,null)
+  assert.equal(out[2].skipped,true)
+  assert.equal(out[3].reachedAt,4)
+  assert.equal(out[3].submittedFps,null)
+  assert.throws(()=>zoomEvidence(plan,[{...frames[0],zoomTarget:1}]),/mismatched/)
+})
 
 test('conditional or incompletely timed work is not a zero-cost stage', () => {
   const trials = [

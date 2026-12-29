@@ -32,20 +32,22 @@ function observe(stalls){
   // actual nested costs so a blocking WebGPU upload can be distinguished
   // from a builder or the entire frame it held up.
   function track(scene, lumen) {
-    const e = scene.getEngine()
-    p.stalls=[]
-    p.geometry={allocations:0,wholeBytes:0,patches:0,patchBytes:0}
-    const gpu = p.gpuCalls = {}
-    for(const [tag, target, methods] of [
+    const e = scene?.getEngine()
+    p.stalls??=[]
+    p.geometry??={allocations:0,wholeBytes:0,patches:0,patchBytes:0}
+    const gpu = p.gpuCalls ??= {}
+    const hooks=scene ? [
       ['scene',scene,['render','_evaluateActiveMeshes','_renderForCamera','_renderTargets']],
       ['rays',lumen.web,['update','install','pack','send','refreshMovers']],
       ['light',lumen,['prepare','light','finish','bind']],
       ['engine',e,['createEffect','createRawTexture','updateRawTexture','updateTextureData',
         'createVertexBuffer','createIndexBuffer','updateDynamicVertexBuffer','flushFramebuffer']],
-      ['device',e._device,['createShaderModule','createRenderPipeline','createRenderPipelineAsync',
+    ] : [
+      ['device',GPUDevice.prototype,['createShaderModule','createRenderPipeline','createRenderPipelineAsync',
         'createComputePipeline','createComputePipelineAsync','createTexture','createBuffer','createBindGroup']],
-      ['queue',e._device.queue,['submit','writeBuffer','writeTexture','copyExternalImageToTexture']],
-    ]){
+      ['queue',GPUQueue.prototype,['submit','writeBuffer','writeTexture','copyExternalImageToTexture']],
+    ]
+    for(const [tag, target, methods] of hooks){
       for(const name of methods){
         const run=target?.[name]
         if(typeof run!=='function') continue
@@ -89,6 +91,9 @@ function observe(stalls){
       }
     }
   }
+  // Capture shader compilation and device-level allocation from bootstrap.
+  // Scene builders become observable once the first draw hook can reach them.
+  if(stalls&&navigator.gpu)track()
   let previous,begin,prior=0
   window.__beforeFlightFrame=()=>{begin=performance.now()}
   window.__afterFlightFrame=({canvas,lumen,planetScene,scene,describe})=>{
@@ -96,7 +101,7 @@ function observe(stalls){
     const f={t,dt:previous?t-previous:0,cpu:t-begin,draws:scene.getEngine()._drawCalls.current-prior,meshes:scene.meshes.length,active:scene.getActiveMeshes().length,triangles:lumen.web.triangles}
     prior+=f.draws
     previous=t
-    if(stalls&&!p.stalls)track(scene,lumen)
+    if(stalls&&!p.frames.length)track(scene,lumen)
     p.frames.push(f)
     const mark=(k,v)=>{if(v)p.marks[k]??=Math.round(t);return v}
     mark('covered',g?.covered)

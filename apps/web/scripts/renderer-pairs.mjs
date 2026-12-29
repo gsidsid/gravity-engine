@@ -19,7 +19,7 @@ const out=resolve(o.out||'evidence-pairs')
 mkdirSync(out,{recursive:true})
 const sites=positionals.length?positionals:['dustport&stand=C4','snowport&stand=F1','forest','badlands','ice','ocean']
 const builds=[],runs=[],comparisons=[]
-const inputs=['mission','world','seed','place','stand','position','ship','t','time','eye','view','projection','fov','output','render','jitter','sun','radiance','weather','air','haze','shown','renderer','format']
+const inputs=['mission','world','seed','place','stand','position','ship','t','time','eye','view','projection','fov','level','band','distance','output','render','jitter','sun','radiance','weather','air','haze','shown','renderer','format']
 const comparePage=readFileSync(new URL('./renderer-compare.html',import.meta.url),'utf8')
 const write=()=>{
   const report={width,height,frames,browser:browser.version(),host,runs,comparisons}

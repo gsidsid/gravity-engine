@@ -2,6 +2,7 @@
 // Keep timing and pixel proofs separate. Do not query a second adapter.
 import { arch, availableParallelism, cpus, loadavg, platform, release, totalmem } from 'node:os'
 import { observeGPU } from './flight-controls.mjs'
+import { lenses, stops } from '../src/sandbox/view/navigation.ts'
 
 export function machine(browser) {
   const logical = cpus()
@@ -10,6 +11,37 @@ export function machine(browser) {
     cpu: logical[0]?.model, cores: logical.length, availableCPUs: availableParallelism(),
     memory: totalmem(), load: loadavg(),
   }
+}
+
+// Equal-duration legs. Store requested stops separately from actual dolly
+// positions. A short reversal can legitimately interrupt a transition.
+export function zoomPlan(spec) {
+  if (spec===undefined) return []
+  const stopsByName={cockpit:stops.cockpit,close:lenses.close,ship:stops.ship,
+    distant:stops.distant,orbit:stops.orbit,farOrbit:lenses.farOrbit}
+  const names=spec.split(',')
+  if (names.length>16 || names.some(name=>!Object.hasOwn(stopsByName,name)))
+    throw Error('Use --zoom with up to 16 comma-separated stops from '+Object.keys(stopsByName).join(','))
+  return names.map(name=>({name,level:stopsByName[name]}))
+}
+
+export function zoomEvidence(plan,frames) {
+  return plan.map(({name,level},i)=>{
+    const steps=frames.filter(f=>f.zoomLeg===i)
+    if (!steps.length) return {name,level,frames:0,skipped:true}
+    if (steps.some(f=>f.zoomTarget!==level||![f.level,f.distance,f.fov].every(Number.isFinite)))
+      throw Error('Missing or mismatched camera inputs at '+name)
+    const at=steps.find(f=>Math.abs(f.level-level)<.005)
+    const span=steps.at(-1).ms-steps[0].ms
+    const intervals=steps.slice(1).map((f,j)=>f.ms-steps[j].ms).sort((a,b)=>a-b)
+    return {
+      name,level,frames:steps.length,first:steps[0].frame,last:steps.at(-1).frame,
+      reachedAt:at?.frame??null,levelAtEnd:steps.at(-1).level,
+      distanceAtEnd:steps.at(-1).distance,fovAtEnd:steps.at(-1).fov,
+      submittedFps:span>0?1000*intervals.length/span:null,
+      p95Ms:intervals[Math.ceil(.95*intervals.length)-1]??null,
+    }
+  })
 }
 
 export async function watchRenderer(page, report) {

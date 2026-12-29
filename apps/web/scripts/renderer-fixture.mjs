@@ -5,6 +5,7 @@ import { build } from 'vite'
 import { markSections } from './flight-passes.mjs'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import assert from 'node:assert/strict'
 
@@ -13,7 +14,7 @@ const { values } = parseArgs({ options: {
   root: string, out: string, sharpness: string, native: flag, rays: flag, passes: flag, stages: flag, fullTrace: flag,
 } })
 assert(values.out, 'Choose a separate fixture directory with --out')
-const root = resolve(values.root || 'apps/web')
+const root = resolve(values.root || fileURLToPath(new URL('../',import.meta.url)))
 const outDir = resolve(values.out)
 const plans = ['simulation/sites.ts','urban/chart.ts'].every(file => existsSync(resolve(root, 'src/sandbox', file)))
 assert(![root, resolve(root,'dist')].includes(outDir))
@@ -27,6 +28,7 @@ const sceneHook = raw`
     const actual = camera.getProjectionMatrix()
     globalThis.__afterFlightFrame({
       canvas, scene, sample, lens, camera, lumen, surface, planetScene, t, dt, low,
+      level, band, zoomTarget:route.destination,
       detailGrain:auditGrain(),
       sampleLand: (x,z)=>[surface?.displayedHeight?.(x,z),sounding&&soundingAt(sounding,x,z)],
       elev: altitude, viewHeight:lens.height, portShare:planetScene?.portShare,
@@ -38,7 +40,7 @@ const sceneHook = raw`
         sun:frame.sunward.asArray(), radiance:frame.sun.asArray(), haze:[...frame.haze],
         weather:structuredClone(frame.weather), air:{...frame.air}, shown:frame.shown,
         eye:eye.asArray(), view:[...camera.getViewMatrix().m], projection:[...actual.m],
-        ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov,
+        ship:[...vessel.root.getWorldMatrix().m], fov:camera.fov, level, band, distance:lens.range,
         output:[canvas.width,canvas.height], render:[targets?.w,targets?.h],
         jitter:[...lumen.jitter], count:lumen.count,
         film:lumen.filmSubmissions, backend:canvas.dataset.graphics,
@@ -128,9 +130,13 @@ const fixture = {
         code="import {directionOn as auditUp,vectorOn as auditVector} from '../simulation/stations'\n"+code
         if(plans)code="import * as auditSites from '../simulation/sites'\nimport * as auditCity from '../urban/chart'\n"+code
         code=replace(code,'  const {craft,air}=sample,',
-          '  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt'+
+          '  let auditLensSeconds\n  if(globalThis.__beforeFlightFrame)sample=globalThis.__beforeFlightFrame(sample,{ctrl,dt,radius:RADIUS,spin,directionOn:auditUp,vectorOn:auditVector,offsetOn,sounding,soundingAt,'+
+          'zoom:(to,seconds)=>{if(route.destination!==to)route.go(to);auditLensSeconds=seconds}'+
           (plans?',readers:{structures:auditSites.structures,urbanStructures:auditSites.urbanStructures,address:auditCity.address,building:auditCity.building}':'')+
           '})??sample\n  const {craft,air}=sample,')
+        // Preserve inertia, orbit readiness, reversal and the normal lens
+        // constraints. Only a fixed-step zoom film overrides its input dt.
+        code=replace(code,'route.step(inFlight?dt:0,','route.step(inFlight?(auditLensSeconds??dt):0,')
         // Keep the production camera-update argument. Replaying without it
         // would apply inertia twice and move the view after the land probe.
         const draw=code.includes('scene.render(!earlyCamera)')?'scene.render(!earlyCamera)':'scene.render()'
