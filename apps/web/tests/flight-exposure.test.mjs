@@ -80,6 +80,27 @@ test('a nearby return supplies context, never a pose match or a cleared alert', 
   assert.equal(visualAlerts(frames)[0].revisit, undefined)
 })
 
+test('an orbital flash retains the conservative gap only for fully disjoint sea-level views', () => {
+  const frames = [-.2, 0, .18].map((angle, at) => {
+    const s = Math.sin(angle), c = Math.cos(angle)
+    return { at, t: 0, controller: 'chase', flash: at === 1, mean: at === 1 ? 110 : 100,
+      planet: [1.05 * s, 0, -1.05 * c], projection,
+      view: view.with(0,c).with(2,-s).with(8,s).with(10,c) }
+  })
+  const alert = () => visualAlerts(frames)[0]
+  const [before, after] = alert().groundGapKm
+  assert.ok(before > 120 && before < 130 && after === before - 20)
+  assert.match(describeAlert(alert()), /sea-level footprints/)
+  frames[0].t = 1
+  assert.equal(alert().groundGapKm, undefined)
+  frames[0].t = 0
+  frames[0].projection = projection.with(8, 10)
+  assert.equal(alert().groundGapKm, undefined)
+  frames[0] = { ...frames[1], flash: false }
+  assert.equal(alert().groundGapKm, undefined)
+  assert.equal(alert().kind, 'one-frame flash')
+})
+
 test('previews retain detector samples in chronological order, bounded to four per recording', async t => {
   const out = mkdtempSync(join(tmpdir(), 'exposure-'))
   t.after(() => rmSync(out, { recursive: true, force: true }))

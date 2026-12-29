@@ -73,6 +73,30 @@ function revisit(frames, i) {
   if (other) return { at: other.at, meanDelta: other.mean - b.mean, detailDelta: other.detail - b.detail }
 }
 
+// With the flight clock held, the three camera centres use the same world
+// axes. Bound all four corners by a cone around nadir. On a unit sphere a
+// ray at angle a from nadir lands asin(r sin a) - a from the point below
+// the eye. Only report gaps if all three cones lie entirely on the globe.
+function groundGaps(left, pose, right) {
+  if (!pose.controller || !Number.isFinite(pose.t) || left?.t !== pose.t || right?.t !== pose.t) return
+  const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1,
+    (a[0]*b[0] + a[1]*b[1] + a[2]*b[2]) / (Math.hypot(...a) * Math.hypot(...b)))))
+  const cap = ({ planet: c, projection: p, view: v }) => {
+    if (c?.length !== 3 || v?.length !== 16 || p?.[11] !== -1) return
+    const r = Math.hypot(...c)
+    const corner = Math.atan(Math.hypot((1 + Math.abs(p[8])) / p[0], (1 + Math.abs(p[9])) / p[5]))
+    const a = corner + angle(c, [-v[2], -v[6], -v[10]])
+    if (r > 1 && a < Math.asin(1/r)) return Math.asin(r * Math.sin(a)) - a
+  }
+  const centre = cap(pose)
+  if (centre === undefined) return
+  const gaps = [left, right].map(f => {
+    const other = cap(f)
+    return other === undefined ? 0 : Math.floor(1000 * (angle(f.planet, pose.planet) - centre - other))
+  })
+  if (gaps.every(n => n > 0)) return gaps
+}
+
 export function visualAlerts(frames) {
   const alerts = []
   for (const [i, b] of frames.entries()) {
@@ -81,6 +105,7 @@ export function visualAlerts(frames) {
     const left = b.depth?.backward, right = frames[i + 1]?.depth?.forward
     const aligned = [left, right].every(s => s?.overlap >= 1000 && s.overlap >= .6 * s.surface)
     alerts.push({ at: b.at, kind: 'one-frame flash', ...b.flashExposure, revisit: revisit(frames, i),
+      groundGapKm: groundGaps(frames[i - 1], b, frames[i + 1]),
       mean: frames.slice(Math.max(0, i - 1), i + 2).map(f => f.mean),
       surfaceBias: aligned ? [left.bias, right.bias] : undefined })
   }
@@ -102,6 +127,7 @@ export function describeAlert(event) {
       fraction(pulse.sky) + ' sky, planet or cloud throughout', fraction(pulse.unknown) + ' without depth')
   }
   if (surfaceBias) parts.push('surface bias after reprojection ' + surfaceBias.map(x => x.toFixed(1)).join(' / '))
+  if (event.groundGapKm) parts.push('sea-level footprints separated by at least ' + event.groundGapKm.join(' / ') + ' km')
   if (revisit) parts.push('nearby return at ' + revisit.at + ' with mean change ' + revisit.meanDelta.toFixed(1))
   return parts.join(', ')
 }
