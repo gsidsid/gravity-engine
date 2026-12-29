@@ -40,7 +40,9 @@ function pressing(b:Car,s:number) {
     const grille=front?apron:0
     const inset=front?get:get+(1-bend)*.004
     const h=(front?.213:.251)+lift
-    const high=(front?.741:.921)-fall
+    // Finish the rear blade in the wing before it reaches the third
+    // light. The boot closes on a separate, full-width stamped seat.
+    const high=front?.741-fall:.899-.025*smooth(u,.703,.914)-.021*bend
     const p=(z:number,y:number,trim=0):V=>[x-q*trim,y,s*(b.nose-(inset+z*(1-.74*bend)))]
     // Close the underside into the sill. Narrow the core as the drawing
     // returns to the wheelhouse, leaving the swept volume unobstructed.
@@ -63,7 +65,7 @@ function pressing(b:Car,s:number) {
       p(.042,strip-.002),p(.064,strip+.008),
       p(.069,deck-.011),p(.043,deck),
       p(front?.033:.057,deck+.012),
-      p(front?.054:.080,front?high-.019:.832-fall),
+      p(front?.054:.080,front?high-.019:.832-.029*smooth(get,.079,.249)),
       p(front?.093:.058,high-.004,.006*turn),
       p(front?.166:.127,high,.018*turn),
       p(front?.397:.368,high-(front?.005:.032)-.077*smooth(get,0,.23),.119*turn),
@@ -155,8 +157,57 @@ function condenser(b:Car){
   }
 }
 
+// The separate lid sits on a recessed gutter. Its pressed edge
+// folds over the rear panel to form a hand pocket below the lip.
+// Fold the outer corners inward before the vents in the haunch.
+function luggage(b:Car){
+  const {t,mid,fine}=b
+  const course=[
+    [0,0,0],[.326,0,0],[.589,.003,.002],[.656,.009,.005],
+    [.683,.022,.012],[.699,.04,.019],[.713,.073,.024],
+  ]
+  const stations=mid?course:course.filter((_,i)=>i!==1&&i!==3&&i!==5)
+  const deck=([x,d,k]:number[],s:number)=>{
+    const p=(h:number,z:number,r=0):V=>[s*(x+r),h-k,z+d]
+    return [p(.836,-2.314),p(.861,-2.373),p(.867,-2.414),p(.874,-2.423),
+      p(.883,-2.425),p(.888,-2.421),p(.893,-2.405),p(.901,-2.397),
+      p(.908,-2.324),p(.913,-2.113),p(.909,-2.054,-x*.019),
+      p(.898,-2.03,-x*.034),p(.887,-1.992,-x*.045),p(.848,-1.963,-x*.049)]
+  }
+  const rows=[...stations.slice(1).reverse().map(r=>deck(r,-1)),...stations.map(r=>deck(r,1))]
+  if(!mid){
+    const shape=rows.map(r=>[r[0],r[2],r[4],r[7],r[10],r[13]])
+    press(b,iron,shape,-1,0,1)
+    press(b,b.ink,shape,-1,1,5)
+    return
+  }
+  press(b,seal,rows,-1,0,2)
+  press(b,iron,rows,-1,2,4)
+  press(b,step,rows,-1,4,5)
+  press(b,b.ink,rows,-1,5,10)
+  press(b,rock,rows,-1,10,12)
+  press(b,b.ink,rows,-1,12,13)
+  for(const s of sides){
+    const a=rows[s<0?0:rows.length-1]
+    const sealant=a.map(([x,y,z]):V=>[x+.007*s,y-.006,z+.003])
+    const fold=a.map(([x,y,z]):V=>[x+.009*s,y-.061,z+.042])
+    press(b,rock,[a,sealant],-s)
+    press(b,b.ink,[sealant,fold],-s)
+    if(!fine)continue
+    const lip=[0,.121,.177,.203].map((x,j)=>{
+      const p=(h:number,z:number):V=>[s*x,h+(j===3?.008:0),z]
+      return [p(.838,-2.357),p(.837,-2.391),p(.848,-2.396),p(.86,-2.395),
+        p(.868,-2.388),p(.869,-2.346)]
+    })
+    press(b,rock,lip,-s,0,3)
+    press(b,edge,lip,-s,3,5)
+    t.face(lip[3],vane,[s,0,0])
+  }
+}
+
 function valance(b:Car){
   const {t,mid,fine}=b
+  luggage(b)
   if(!mid)return
   // Reinforced ribs below the removable load bumper. Tie the inboard
   // ends to the battery shield and expose progressively less at the sides.
@@ -166,8 +217,8 @@ function valance(b:Car){
       const y=.246+.019*x
       t.beam(iron,r(x,y+.044,2.072),r(x,y,2.365-x*.059),.063,.042,.008)
     }
-    t.beam(black,r(.318,.355,2.406),r(.708,.372,2.376),.061,.062,.011)
-    t.beam(vane,r(.335,.353,2.434),r(.69,.367,2.405),.013,.016,.003)
+    t.beam(black,r(.318,.355,2.406),r(.708,.355,2.376),.061,.062,.011)
+    t.beam(vane,r(.335,.353,2.434),r(.69,.353,2.405),.013,.016,.003)
     if(!fine)continue
     for(const x of [.3,.611,.753]){
       const z=x<.4?2.431:x<.7?2.414:2.385
@@ -199,7 +250,7 @@ function buffers(b:Car,s:number){
     const rails=tooling.map(([x,d,h])=>{
       const nx=Math.max(0,Math.min(1,(x-.659)*3.53))
       const nz=Math.sqrt(1-nx*nx)
-      const p=(a:number,k:number)=>at(x+nx*a,base+k*h+.024*nx,d-a*nz)
+      const p=(a:number,k:number)=>at(x+nx*a,base+k*h,d-a*nz)
       return [p(-.048,-.987),p(-.009,-1),p(-.001,-.75),p(.001,.246),
               p(0,.548),p(-.003,.784),p(-.011,.968),p(-.039,1)]
     })
