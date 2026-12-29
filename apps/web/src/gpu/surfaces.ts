@@ -40,7 +40,7 @@ export function reserveSurfaces(scene: Scene, mesh: AbstractMesh) {
     const effect = part.effect
     if (!effect || reserved.has(effect) || part.indexCount < 3) continue
     const phase = writers.get(effect)
-    if (phase !== 'solid' && phase !== 'cutout') continue
+    if (phase !== 'solid' && phase !== 'cutout' && phase !== 'skyline') continue
     const source = part.getRenderingMesh()
     if (source !== mesh || !source.material || source.material.needAlphaBlendingForMesh(source) ||
         effect.defines.includes('#define THIN_INSTANCES') !== !!source._thinInstanceDataStorage?.matrixBuffer) continue

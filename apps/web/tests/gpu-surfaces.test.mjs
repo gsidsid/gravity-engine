@@ -34,6 +34,8 @@ test('the active effect keeps its own phase across compilation, view and plugin 
   const sky = authored()()
   sky.getMaterial().disableDepthWrite = true
   const phases = [solid, cut, authored('ground')(), authored('water')(), authored()(), sky].map(surfaceOrder)
+  const skyline = surfaceOrder(authored('skyline')())
+  assert.ok(phases[1] < skyline && skyline < phases[2])
   for (let i = 1; i < phases.length; i++) assert.ok(phases[i - 1] < phases[i])
   assert.equal(surfaceOrder({ ...cut, effect: null }), phases[4])
   assert.equal(surfaceOrder(authored('solid')()), phases[0])

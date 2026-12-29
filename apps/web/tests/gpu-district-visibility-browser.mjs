@@ -1,0 +1,117 @@
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js'
+import '@babylonjs/core/Meshes/thinInstanceMesh.js'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial.js'
+import { Constants } from '@babylonjs/core/Engines/constants.js'
+import { surfaceMaterial, surfaceTarget } from '../src/gpu/surfaces.ts'
+import { afterDraws } from '../src/gpu/commands.ts'
+import { lightView } from '../src/sandbox/light/dispatch.ts'
+import { districtBatches } from '../src/sandbox/visibility/districts.ts'
+
+export async function exercise({ engine, device, scene, Matrix, Vector3, FreeCamera, read }) {
+  scene.useRightHandedSystem = true
+  const camera = scene.activeCamera = new FreeCamera('approach', Vector3.Zero(), scene)
+  const target = engine.createMultipleRenderTarget({ width: 64, height: 64 }, {
+    textureCount: 4, types: [0, 0, 0, 0], formats: [5, 5, 5, 5],
+    samplingModes: [1, 1, 1, 1], generateDepthBuffer: true, generateDepthTexture: true,
+    depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT, generateMipMaps: false,
+  }, true)
+  const masks = surfaceTarget(engine, target)
+  const mesh = new Mesh('survey', scene)
+  mesh.metadata = { cityShapes: true }
+  mesh.setVerticesData('position', [-.5,-.5,0, .5,-.5,0, .5,.5,0, -.5,.5,0])
+  mesh.setIndices(Array.from({ length: 3 }, () => [0, 1, 2, 2, 3, 0]).flat())
+  const n = 32769, houses = new Float32Array(n * 16), rows = new Float32Array(n)
+  // Include off-screen buildings, occluded buildings, near-plane crossings
+  // and coplanar windows across multiple scan lanes and the last partial block.
+  for (let i = 0; i < n; i++) Matrix.Translation(i % 3 ? 0 : 40, -1, -8).copyToArray(houses, i * 16)
+  for (const i of [1, 31, 32, 917, 22851, n - 1]) Matrix.Translation(2, 4, -8).copyToArray(houses, i * 16)
+  rows[n - 1] = 1
+  Matrix.Translation(9, 0, -.2).copyToArray(houses, 104 * 16)
+  mesh.thinInstanceSetBuffer('matrix', houses, 16, false)
+  mesh.thinInstanceSetBuffer('cityDrawing', rows, 1, false)
+  const material = mesh.material = new ShaderMaterial('paired', scene, {
+    vertexSource: `
+      precision highp float;
+      attribute vec3 position;
+      attribute vec4 world3;
+      attribute float cityDrawing;
+      uniform mat4 viewProjection;
+      varying float row;
+      void main() {
+        gl_Position = viewProjection * vec4(position + world3.xyz, 1.);
+        row = cityDrawing;
+      }`,
+    fragmentSource: `
+      precision highp float;
+      varying float row;
+      layout(location=0) out vec4 emission;
+      layout(location=1) out vec4 normal;
+      layout(location=2) out vec4 base;
+      layout(location=3) out vec4 meta;
+      void main() {
+        emission = vec4(row, 1. - row, .5, 1.);
+        normal = base = meta = vec4(1.);
+      }`,
+  }, { attributes: ['position', 'cityDrawing'], uniforms: ['viewProjection'] })
+  material.backFaceCulling = false
+  surfaceMaterial(material, 'skyline')
+  mesh.computeWorldMatrix(true)
+  const sub = mesh.subMeshes[0]
+  const lens = { opaquePixels: 4096 }
+  const box = [0, 0, 0, 0, .5, .5, 0, 0]
+  const batch = districtBatches([mesh], new Float32Array([...box, ...box]), lens)
+  engine.currentRenderPassId = camera.renderPassId
+  material.isReadyForSubMesh(mesh, sub, true)
+  await Promise.all([batch.prepared, sub.effect.whenCompiledAsync()])
+  const module = device.createShaderModule({ code: `
+    @vertex fn plane(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+      return vec4f(vec2f(f32((i << 1) & 2u), f32(i & 2u)) * 2. - 1., .5, 1.);
+    }
+    @fragment fn window(@builtin(position) pixel: vec4f) -> @builtin(frag_depth) f32 {
+      return select(.5, 1., all(vec2i(pixel.xy) == vec2i(40,48)));
+    }` })
+  const plane = await device.createRenderPipelineAsync({
+    layout: 'auto', vertex: { module, entryPoint: 'plane' }, fragment: { module, entryPoint: 'window', targets: [] },
+    depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
+  })
+  const data = device.createBuffer({ size: 40, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  engine.beginFrame()
+  engine.bindFramebuffer(target)
+  engine.bindAttachments(masks.all)
+  engine.setDepthFunctionToLessOrEqual()
+  const checks = []
+  const projection = Matrix.PerspectiveFovRH(Math.PI / 2, 1, .1, 100, true)
+  function draw(view, offset) {
+    scene.setTransformMatrix(view, projection)
+    engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.all, true, true)
+    const depth = afterDraws(engine).beginRenderPass({
+      colorAttachments: [], depthStencilAttachment: {
+        view: lightView(target.depthStencilTexture), depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'store',
+      },
+    })
+    depth.setPipeline(plane)
+    depth.draw(3)
+    depth.end()
+    scene.onBeforeRenderingGroupObservable.notifyObservers({ camera, renderingManager: scene.renderingManager }, 1)
+    mesh.render(sub, false)
+    const args = sub._indirectDrawBuffers?.get(camera.renderPassId)
+    checks.push(!!args)
+    if (args) afterDraws(engine).copyBufferToBuffer(args.buffer.underlyingResource, 0, data, offset, 20)
+    scene.onAfterDrawPhaseObservable.notifyObservers(scene)
+    if (sub._indirectDrawBuffers?.size) throw Error('Leaked indirect binding after primary draw')
+  }
+  scene.metadata = { portCapture: true }
+  draw(Matrix.Identity())
+  scene.metadata = {}
+  draw(Matrix.Translation(0, -4, 0), 0)
+  draw(Matrix.Identity(), 20)
+  engine.unBindFramebuffer(target)
+  engine.endFrame()
+  await data.mapAsync(GPUMapMode.READ)
+  const args = [...new Uint32Array(data.getMappedRange())]
+  data.destroy()
+  const pixel = [...await read(target.textures[0], { x: 40, y: 48, width: 1, height: 1 })]
+  batch.dispose()
+  target.dispose()
+  return { checks, args, pixel }
+}

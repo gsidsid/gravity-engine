@@ -332,7 +332,8 @@ export class PortFinish extends MaterialPluginBase {
     const scene = material.getScene()
     if (pipelineOf(scene)) {
       this.surfaces = substances(scene)
-      surfaceMaterial(material, part => part?.materialDefines?.CITY_OPAQUE ? 'solid' : 'cutout')
+      surfaceMaterial(material, part => part?.materialDefines?.CITY_SHAPES
+        ? 'skyline' : part?.materialDefines?.CITY_OPAQUE ? 'solid' : 'cutout')
       material.disableLighting = true
       material.fogEnabled = false
     }
