@@ -1,3 +1,4 @@
+import { fixtureLight } from './fixtureLight'
 import type { Coating } from '../../vessel/geometry'
 import { metal } from '../../port/metalwork'
 import { type Bench, pair, seal, zinc } from '../tenants/workbench'
@@ -11,6 +12,7 @@ const {min,sqrt}=Math
 // stock, roughness, weather flags, back faces and optical emitters.
 export function lightfall(b:Bench,first:number,x:number,y:number,z:number,wide:number,wall=false){
   const {pos,norm,tint,finish}=b.t.content()
+  const pool=fixtureLight(b.g,first)
   const [X,Y,Z]=b.at(x,y,z)
   const scale=1/(wide*wide),cold=b.ice
   for(let j=first,k=j*3;j<pos.length/3;j++,k+=3){
@@ -27,10 +29,11 @@ export function lightfall(b:Bench,first:number,x:number,y:number,z:number,wide:n
     const q=wall?(1.28*incidence*inv+.38)*min(1,dy*8.2)/(1+dy*dy):
       1.086*incidence*inv/(.74+.184*dy*dy)
     const power=min(.946,q*fall)
+    pool[j-first]=-Math.round(127*power)
     const a=j*4
-    tint[a]+=power*(1-tint[a])*(cold?.702:.776)
-    tint[a+1]+=power*(1-tint[a+1])*(cold?.564:.521)
-    tint[a+2]+=power*(1-tint[a+2])*(cold?.373:.269)
+    tint[a]+=.51*power*(1-tint[a])*(cold?.702:.776)
+    tint[a+1]+=.51*power*(1-tint[a+1])*(cold?.564:.521)
+    tint[a+2]+=.51*power*(1-tint[a+2])*(cold?.373:.269)
   }
 }
 

@@ -1,3 +1,4 @@
+import { fixtureLight } from '../fixtureLight'
 import { metal } from '../../../port/metalwork'
 import { type Rig, gun, nickel, pair, steel } from './kit'
 
@@ -15,12 +16,13 @@ const white=metal.optic(0xd8cbb0),polar=metal.optic(0xbccfcb)
 // Never tint a lens, lamp or gasket, or change metalness or cover flags.
 export function pool(b:Rig,start:number,x:number,y:number,z:number,width:number){
   const {pos,norm,tint,finish}=b.t.content()
+  const response=fixtureLight(b.g,start)
   const [X,Y,Z]=b.at(x,y,z)
   const half=width*.492
   const red=b.ice?.92:1,green=b.dry?.81:.921,blue=b.ice?1:b.dry?.595:.752
   for(let i=start,j=3*i;j<pos.length;i++,j+=3){
     const coat=finish[2*i+1]
-    if(coat===70||coat===71||coat===67||coat===75)continue
+    if(norm[j+1]<-.82||coat===70||coat===71||coat===67||coat===75)continue
     const dy=Y-pos[j+1],dz=Z-pos[j+2]
     if(dy<0||dy>2.174||dz<-.148)continue
     const run=X-pos[j],dx=run>half?run-half:run< -half?run+half:0
@@ -29,6 +31,7 @@ export function pool(b:Rig,start:number,x:number,y:number,z:number,width:number)
     const front=Math.max(0,norm[j+2])
     const falloff=1/(1+.41*r2+2.1*dx*dx)
     const light=Math.min(.76,falloff*(.056+1.16*Math.max(0,cos)+.26*front))
+    response[i-start]=(b.ice?1:-1)*Math.round(127*light)
     const k=i*4
     // Preserve paint chroma and the black point on deep flutes.
     const peak=Math.max(tint[k],tint[k+1],tint[k+2])
