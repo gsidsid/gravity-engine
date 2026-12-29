@@ -2,7 +2,7 @@ import type { Trace } from '../abrasion/places'
 import type { Works } from '../../../port/kit'
 import type { PortTheme } from '../../../berths/reserve'
 import { metal } from '../../../port/metalwork'
-import { type Coating, type V, X, Y } from '../../../vessel/geometry'
+import { type Coating, type V, X, Y, along } from '../../../vessel/geometry'
 import { stock } from '../../../urban/terminal/profiles'
 import { ribbon, type Bend } from './curvature'
 
@@ -41,12 +41,20 @@ export function shop(g:Works,theme:PortTheme,lod:number,s:number,curve?:Bend,eve
       [[-d,a,b,k],[-r,a,b,k],[0,a-r,b-r,k-.586*r]]:
       [[-d,a,b,k],[0,a,b,k]],side(x,y,z),[n,X,Y])
   }
+  // A headed stud is installed from the face of a solid shoe, so
+  // only the land and crown can be seen. The shank starts inside
+  // its backing. Leave out the buried six triangles, retaining the
+  // original circular indexing, axis and full exposed length.
+  function captive(m:Coating,x:number,y:number,inset:number,end:number,r:number){
+    const a=side(x,y,inset),b=side(x,y,end),h=Math.abs(end-inset)
+    t.turn(m,a,[[0,r],[h,r],[h,0]],6,along(a,b))
+  }
   function bolt(x:number,y:number,z:number,r:number,exposed=false){
     const d=exposed?1:-1
-    t.pipe(edge,side(x,y,z-d*.008),side(x,y,z+d*.014),r,6)
+    captive(edge,x,y,z-d*.008,z+d*.014,r)
   }
   return {t,theme,lod,s,curve,event,mid:lod!==0,fine:lod===2,ice:theme==='ice',dry:theme==='badlands',
-    p:stock[theme],out,inside,side,line,inlay,press,die,bolt}
+    p:stock[theme],out,inside,side,line,inlay,press,die,bolt,captive}
 }
 export type Shop=ReturnType<typeof shop>
 
