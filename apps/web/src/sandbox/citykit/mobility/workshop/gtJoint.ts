@@ -12,13 +12,16 @@ type Face={a:V,v:V,w:V,scale:number}
 export type Seat=(z:number,y:number,depth:number)=>V
 
 const distance=(y:number,z:number,u:number)=>{
-  const f=ease((y-.373)/.379),k=u*(.776+.224*u)
-  const rear=lerp(-.666+.038*f,-.527,k)
-  const front=lerp(.909+.031*f,1.144,k)
+  // Follow the two glass jambs over the shoulder. Below the
+  // shoulder the side cut is a door on a vertical hinge, all the
+  // way to the small production radius at the lower seal.
+  const k=u*u
+  const rear=lerp(-.626,-.527,k)
+  const front=lerp(.915,1.144,k)
   const side=Math.min(z-rear,front-z)/(1+.56*u)
-  const lower=y-.225
-  const draw=Math.max(.094-Math.abs(side-lower),0)
-  return Math.min(side,lower)-draw*draw/.376
+  const lower=y-.246
+  const draw=Math.max(.029-Math.abs(side-lower),0)
+  return Math.min(side,lower)-draw*draw/.116
 }
 
 function split(poly:Point[],limit:number,sign:number){
