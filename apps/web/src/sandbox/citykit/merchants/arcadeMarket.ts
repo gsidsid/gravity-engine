@@ -1,9 +1,12 @@
 import type { Block } from '../../urban/bazaars/section'
 import { Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
-import { type Stall, stall, pair, forward, gold, nickel, char, lead, cream,
-  tin, cold, walnut, glass } from './arcadeKit'
-import { planting, pressing, landed, thrower } from './arcadeGoods'
+import { stall, pair, forward, nickel, char, lead, cream, cold, glass } from './arcadeKit'
+import { fascia } from './arcadeFascia'
+import { planting } from './arcadeGoods'
+import { landed } from './arcadeCatch'
+import { pressing } from './arcadePress'
+import { thrower } from './arcadeKiln'
 import { chartHouse, porters } from './arcadeTravel'
 
 const leases=['GROWERS','JUICE','RIVER MAPS','TRAVEL','FISH MARKET','CLAY']
@@ -43,47 +46,6 @@ export function arcadeMarker(b:Block,s:number,z:number,steps:boolean){
     rod(nickel,[k*.43,5.627,1.731],[k*.43,5.966,1.249],.058,9)
     box(lead,k*.43,5.972,.683,.187,.211,1.303)
     box(cream,k*.59,5.667,2.304,.217,.129,.089)
-  }
-}
-
-// The canopy returns at y=3.99. A rail engaging its underside supports
-// the individual letters and shades the unlit side of the valance.
-function fascia(b:Stall,k:number){
-  const {box,rod,plate,stamp,at,t,field,bead,detail}=b
-  const x=[-.846,.969,-.174,-1.085,.471,-.727][k]
-  const y=[3.287,3.208,3.429,3.272,3.367,3.311][k]
-  const w=[4.061,3.588,5.104,4.471,5.611,3.991][k]
-  const h=[.994,.944,.778,1.028,.903,.896][k]
-  const z=2.319
-  const iron=k===2||k===4
-  if(!detail){
-    box(iron?lead:walnut,x,3.949,2.174,w+.533,.228,.354)
-    box(bead,x,y,2.152,w+.133,h+.066,.283)
-    box(field,x,y,z-.107,w,h,.214)
-    for(const s of pair){
-      const u=x+s*w*.392
-      box(lead,u,3.871,2.161,.074,.411,.194)
-      if(k===0||k===3)box(bead,x+s*w*.514,y,2.271,.151,h+.164,.131)
-    }
-    return
-  }
-  const r=iron?.036:k===1?.133:.071
-  plate(field,x,y,z-.004,w-.052,h-.062,.052,r)
-  stamp(x,y+.016,z+.051,w-.37,h-.247,k===2?'name':'signature')
-  box(lead,x,y+h*.5+.016,2.268,w+.229,.094,.383)
-  box(iron?cold:cream,x,y+h*.5-.019,2.414,w-.199,.044,.067)
-  if(k===3||k===4){
-    for(const s of pair){
-      const a=x+w*.544*s
-      box(tin,x+w*.501*s,y,2.093,.468,.212,.129)
-      box(lead,a,y,2.181,.219,h*.731,.27)
-      box(bead,a,y,2.309,.114,h*.578,.047)
-      for(const j of pair)rod(tin,[a,y+j*.201,2.314],[a,y+j*.201,2.364],.031,6)
-    }
-  }else if(k===1||k===5){
-    for(const s of pair)t.band(bead,at(x+s*w*.475,y,2.34),-.047,.027,.069,.037,0,11,forward)
-  }else{
-    box(gold,x,y-h*.5+.043,2.325,w-.074,.033,.024)
   }
 }
 
