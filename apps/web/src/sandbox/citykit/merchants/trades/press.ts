@@ -1,45 +1,11 @@
+import { cover, proof } from './stockSheet'
 import { metal } from '../../../port/metalwork'
 import { type Rig, ahead, berry, bronze, ebony, edge, grout, gun,
   milk, nickel, oak, pair, pearl, seal, steel, up, zinc } from './kit'
 
 const rag=metal.grit(0xddd0b2),vellum=metal.grit(0xf1e6c8),newsprint=metal.grit(0xbbaa87)
-const litho=metal.grit(0x244050),carmine=metal.grit(0x94332b),pine=metal.grit(0x335450)
+const litho=metal.grit(0x244050),pine=metal.grit(0x335450)
 const paint=metal.enamel(0x243936),wash=metal.carbon(0x281e1c),fox=metal.cord(0x965a32)
-
-// Two ink blocks, a knocked-out strip and the narrow columns of a
-// broadsheet. The lino block changes by port, as does the stock.
-function proof(b:Rig,x:number,y:number,z:number,w:number,h:number,edition:number){
-  const {box,rod,t,at,dry,ice,fine}=b
-  const ink=edition%2?carmine:ice?litho:pine
-  const paper=edition%2?rag:vellum
-  box(paper,x,y,z,w,h,.019)
-  box(ink,x,y+h*.372,z+.01,w*.835,h*.092,.009)
-  const u=x-(w*.109),v=y+.025*h
-  box(ice?newsprint:ink,u,v,z+.011,w*.581,h*.422,.008)
-  box(wash,x+w*.314,y+.112*h,z+.012,w*.169,h*.226,.012)
-  if(!fine)return
-  // A sun, a cut silhouette of a headland and a second colour run.
-  const r=Math.min(w,h)*(dry?.078:.055)
-  rod(ice?litho:rag,[u+w*.149,v+h*.083,z+.014],[u+w*.149,v+h*.083,z+.019],r,13)
-  for(const s of pair){
-    const q=at(u+w*(s<0?-.112:.077),v,z+(s<0?.015:.0163))
-    const a=dry?.139:ice?.051:.012,k=s<0?.092:.031
-    t.loft(s<0?vellum:ice?pine:carmine,[
-      [-h*(s<0?.151:.172),.002,w*.138,0],
-      [h*k,.002,w*a,0,0,w*.034*b.p.side],
-    ],q,up)
-  }
-  box(ice?litho:rag,u,v-h*.124,z+.018,w*.456,h*.021,.006)
-  box(ink,x,y+h*.278,z+.012,w*.861,.008,.008)
-  for(let i=0;i<3;i++){
-    const dx=w*(i-1)*.281
-    box(wash,x+dx,y-.257*h,z+.011,w*.238,h*.037,.007)
-    for(let j=0;j<4;j++){
-      const len=w*(j===3?.092+.017*i:.224)
-      box(grout,x+dx-.109*w+len*.5,y-h*(.307+.037*j),z+.011,len,h*.012,.009)
-    }
-  }
-}
 
 // Open spokes on a cast rim. The small wrist pin drives the crank arm
 // from the back, with a polished stub and free-running handle outboard.
@@ -229,7 +195,8 @@ function showcase(b:Rig,x:number,w:number,binder:boolean){
   const width=Math.min(.782,.453*w)
   box(steel,d,level+.017,z+.058,width+.071,.043,.234)
   box(ebony,d,level+.321,z+.091,width+.034,.658,.068,.009)
-  proof(b,d,level+.334,z+.131,width,.606,b.p.index)
+  if(binder)cover(b,d,level+.334,z+.131,width,.606)
+  else proof(b,d,level+.334,z+.131,width,.606,b.p.index+1)
   box(bronze,d,level+.055,z+.15,width+.084,.065,.037)
   const a=x+w*.237,h=Math.min(.678,.381*w)
   const n=binder?4:2

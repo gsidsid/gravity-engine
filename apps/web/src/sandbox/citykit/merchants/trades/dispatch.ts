@@ -1,7 +1,8 @@
+import { latch, stockroom } from './stockCarrier'
 import { formedTube, metal } from '../../../port/metalwork'
 import type { Coating } from '../../../vessel/geometry'
 import { type Rig, ahead, bench, bronze, chalk, edge, ember, flax, glass, grout, gun,
-  jade, linen, milk, nickel, oak, oil, pair, pearl, putty, seal, soot, steel, up, warm,
+  jade, linen, milk, nickel, oak, oil, pair, pearl, putty, seal, soot, steel, warm,
   zinc } from './kit'
 
 const kraft=metal.cord(0xa47d52), tape=metal.enamel(0xc1ad84), charcoal=metal.grit(0x2e3535)
@@ -271,6 +272,7 @@ function returns(b:Rig,x:number,w:number,luggageTrade:boolean,bank:boolean,clean
     box(dry?bronze:b.bead,u,y+.282,.49,.781,.063,.076)
     box(ice?warm:pearl,u+s*.271,y+.178,.485,.153,.026,.026)
   }
+  if(!bank&&!cleaning)latch(b,u,y)
   box(steel,c,1.987,.218,1.24,.173,.223)
   box(milk,c,1.935,.324,1.114,.036,.034)
   if(bank||luggageTrade){
@@ -318,7 +320,7 @@ function returns(b:Rig,x:number,w:number,luggageTrade:boolean,bank:boolean,clean
 // A lofted dispatch bin under a service shelf. The upper return of
 // the basket is held by a pair of front-facing lift sockets.
 function rack(b:Rig,x:number,w:number,bank:boolean,cleaning:boolean){
-  const {at,t,box,plate,rod,ice,dry,fine}=b
+  const {at,t,box,rod,ice,dry,fine}=b
   const skin=dry?charcoal:ice?steel:jade
   if(bank){
     box(gun,x,.128,.419,w-.086,.224,.607)
@@ -347,12 +349,7 @@ function rack(b:Rig,x:number,w:number,bank:boolean,cleaning:boolean){
   }
   box(skin,x,2.046,.462,w-.112,.09,.488)
   box(steel,x,.581,.476,w-.157,.077,.588)
-  const a=Math.min(w*.715,1.537)
-  t.loft(cleaning?zinc:b.field,[[.605,.176,a*.412,.018],[1.277,.29,a*.5,.033]],at(x,0,.451),up)
-  box(gun,x,1.274,.454,a+.024,.08,.61,.007)
-  box(grout,x,1.316,.456,a-.093,.026,.491)
-  for(const s of pair)plate(steel,x+s*.311*a,1.238,.733,.149,.096,.075,.012)
-  if(fine)for(const s of pair)box(soot,x+s*.311*a,1.241,.775,.099,.042,.021)
+  stockroom(b,x,w,cleaning)
   if(cleaning)box(chalk,x,2.207,.456,w*.592,.232,.368,.021)
   else parcel(b,x,2.091,.465,Math.min(.84,w*.581),.35,.372,kraft)
 }

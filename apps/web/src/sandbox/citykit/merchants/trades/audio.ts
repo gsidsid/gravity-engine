@@ -1,3 +1,5 @@
+import { projection } from './stockSound'
+import { cabinet, matinee } from './stockTheatre'
 import { metal } from '../../../port/metalwork'
 import {
   type Rig, ahead, bench, berry, bronze, ebony, edge, ember, flax, glass, gun,
@@ -175,21 +177,10 @@ function theatre(b:Rig){
   const cloth=dry?berry:ice?dusk:silk
   plate(ebony,x,1.833,.128,w+.149,1.968,.103,.078)
   plate(soot,x,1.825,.171,w+.047,1.824,.074,.048)
-  plate(ice?pearl:warm,x,1.827,.211,w,1.767,.036,.034)
-  // Physical shadow-play screen. Two suspended, interlocking ridges
-  // frame a backlit disc. Stand-offs cast their own parallax shadows.
-  const q=x-w*.17
-  rod(berry,[q,2.039,.224],[q,2.039,.255],.486,31)
-  for(const s of pair){
-    const m=w*.25*s
-    const a=1.519+.117*s
-    b.t.loft(s===-1?dusk:jade,[
-      [-.46,.039,w*.235,.008],[.102,.043,w*.229,.012],
-      [.399,.047,w*.127,.007,0,w*.08*s*p.side],
-    ],b.at(x+m,a,.227),up)
-  }
+  matinee(b,x,w)
   box(steel,x,.619,.422,w+.444,1.216,.613,.032)
   box(ebony,x,1.24,.443,w+.588,.112,.692,.027)
+  cabinet(b,x,w)
   for(const s of pair){
     const u=x+s*(w*.5+.416)
     box(gun,u,1.555,.217,.669,3.034,.282)
@@ -220,14 +211,7 @@ function theatre(b:Rig){
   }
   const opposite=p.bays[p.bays.length-1-side]
   const lip=(opposite.l+opposite.r)*.5
-  box(bronze,lip,.087,z,1.804,.144,.352)
-  for(let j=-1;j<=1;j++){
-    const k=lip+.556*j
-    box(ebony,k,.339,z,.322,.416,.266,.035)
-    box(cloth,k,.483,z,.523,.156,.455,.052)
-    box(cloth,k,.803,z+.197,.491,.714,.17,.068)
-    box(nickel,k,1.084,z+.284,.126,.052,.014)
-  }
+  projection(b,x,w,z,u,lip,cloth)
 }
 
 export function audio(b:Rig){
