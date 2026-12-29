@@ -37,8 +37,12 @@ export async function withGPUPage(run, {
   const server = await createServer({
     root, cacheDir: 'node_modules/.vite-gpu-fixture',
     configFile: false, logLevel: 'error',
+    // Scene imports include HUD styles. Vite's style injector imports its
+    // WebSocket client even with HMR disabled. These canvas-only probes need
+    // the module graph, without mounting the HUD in the fixture document.
+    resolve: { alias: [{ find: /\.css$/, replacement: '.css?inline' }] },
     optimizeDeps: { noDiscovery: true, include: babylonModules() },
-    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, ws: false },
   })
   const env = process.env
   let browser, timer
