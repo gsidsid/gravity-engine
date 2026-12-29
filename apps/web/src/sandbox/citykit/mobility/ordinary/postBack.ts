@@ -9,6 +9,38 @@ const wear=metal.satin(0x9d9d8c), felt=metal.elastic(0x282829)
 const old=metal.carbon(0x293539), marine=metal.enamel(0x47595f)
 const hand=[-1,1] as const
 
+// A hooked bearing plate sits around the post socket and folds down
+// the exterior of the girder. Both buried ends are inside the kerb,
+// the front land carries the stanchion and the downstand captures
+// the tapered back. The fitted channels still run clear on each side.
+function saddle(a:Shop,x:number,heel:number){
+  const {fine,dry,ice,t,side,s}=a
+  const sole=dry?old:ice?rolled:marine
+  const edgeBar=dry?copper:ice?edge:wear
+  const b=dry?.194:ice?.182:.171,top=ice?.026:dry?.034:.029
+  const row:[z:number,dy:number,m:typeof sole][]=fine?[
+    [12.516,-.009,sole],[12.537,top-.008,sole],[12.571,top,edgeBar],
+    [13.052,top,rolled],[13.099,.012,edgeBar],[13.099,-.051,sole],
+    [13.074,-.071,rolled],[13.019,-.073,old],
+  ]:[
+    [12.53,-.009,sole],[12.571,top,sole],[13.099,top,rolled],
+    [13.099,-.071,sole],[13.019,-.073,old],
+  ]
+  const rim=(u:number)=>row.map(([z,h])=>side(x+u,heel+h,z))
+  const l=rim(-b),r=rim(b)
+  for(let j=1;j<row.length;j++){
+    const [z,h,m]=row[j],[v,q]=row[j-1]
+    t.face([l[j-1],l[j],r[j],r[j-1]],m,[0,z-v,s*(q-h)])
+  }
+  t.face(l,sole,[-1,0,0])
+  t.face(r,sole,[1,0,0])
+  if(fine){
+    // The flush tie below the upper nut locks this foot to the web.
+    a.captive(dry?copper:edge,x,heel-.018,13.089,13.112,.019)
+    if(x%8===0)t.box(felt,side(x,heel+top+.004,12.717),[b*1.641,.023,.286])
+  }
+}
+
 // Rear web seen from the neighbouring carriageway. A formed channel
 // carries the beam into the embedded post. The top saddle clamps the
 // handrail, while the broad lower washer carries the through bolt.
@@ -19,6 +51,7 @@ export function postBack(a:Shop,x:number,heel:number){
   const cap=dry?copper:edge
   const at=(y:number,z:number)=>side(x,y,z)
   if(!mid)return
+  saddle(a,x,heel)
   if(!fine){
     t.loft(skin,[[heel-.056,.108,.087,0],[1.181,.089,.061,0]],at(0,13),[Y,X,out])
     return
@@ -40,8 +73,8 @@ export function postBack(a:Shop,x:number,heel:number){
   bend(.045,13.078,.061,13.036,dry?rolled:old)
   t.loft(rolled,[[.019,.128,.129,0],[.119,.116,.117,0]],
     at(.52,12.993),[out,X,Y])
-  t.pipe(felt,at(.52,13.108),at(.52,13.123),.064,6)
-  t.pipe(cap,at(.52,13.12),at(.52,13.148),.043,6)
+  a.captive(felt,x,.52,13.108,13.123,.064)
+  a.captive(cap,x,.52,13.12,13.148,.043)
   t.box(boot,at(heel+.022,13.018),[.292,.082,.123])
 }
 
