@@ -1,11 +1,11 @@
-// node tests/webgpu-light.test.mjs --gpu [--bench]
+// node tests/webgpu-light.test.mjs --gpu [--materials] [--bench]
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { withGPU } from './gpu-fixture.mjs'
 
 if (process.argv.includes('--gpu'))
   test('WGSL wavelets, bloom and exposure match their WebGPU fragment controls', async t => {
-    const report = await withGPU(async bench => {
+    const report = await withGPU(async ({ bench, materials }) => {
       const { engine, device, Matrix, EffectRenderer, EffectWrapper, Constants, read } = window.fixture
       const { Wavelet } = await import('/src/sandbox/light/wavelet.ts')
       const { WaveletCheck } = await import('/src/sandbox/light/waveletCheck.ts')
@@ -50,11 +50,11 @@ if (process.argv.includes('--gpu'))
         return counters
       }
 
-      async function measure(name, compute, raster) {
+      async function measure(name, compute, raster, count = 64) {
         // One submission for a batch of full chains, with an idle queue on
         // either side. This removes per-frame presentation and short frame
         // quantization. Wall and CPU encoding time overlap and do not add.
-        const count = 64, pairs = []
+        const pairs = []
         const batch = async fn => {
           await device.queue.onSubmittedWorkDone()
           engine.beginFrame()
@@ -292,8 +292,68 @@ if (process.argv.includes('--gpu'))
       await studyBloom(256, 128, false, 1)
       if (bench) await studyBloom(1280, 720, true, 1, true)
       for (const resource of [quad, shrink, grow, meter, bloom]) resource.dispose()
-      return { reports, last, glare, times }
-    }, process.argv.includes('--bench'))
+      const surfaces = []
+      if (materials) {
+        const { surfaceFixture, metresPerTile, grounds } = await import('/src/sandbox/light/substance.ts')
+        async function studyMaterials(ground, size, timing) {
+          const n = ground ? grounds.length : metresPerTile.length
+          const levels = Math.log2(size) + 1
+          const ref = surfaceFixture(window.fixture.scene, ground, size, false)
+          const actual = surfaceFixture(window.fixture.scene, ground, size, true)
+          const until = performance.now() + 30000
+          while (!ref.generator.ready() || !actual.generator.ready()) {
+            if (performance.now() > until) throw new Error('Material compiler timed out')
+            await new Promise(done => setTimeout(done, 10))
+          }
+          function bake(set, partial = false) {
+            // Exercise nonaligned strip boundaries, including the final row.
+            for (let i = 0; i < n; i++) {
+              if (partial) set.generator.draw(i, 0, 37, false)
+              const first = partial ? 37 : 0
+              set.generator.draw(i, first, size - first, i === n - 1)
+            }
+          }
+          engine.beginFrame()
+          bake(ref)
+          bake(actual, !timing)
+          engine.endFrame()
+          const layers = []
+          for (let map = 0; map < 2; map++) {
+            for (let z = 0; z < n; z++) {
+              let max = 0, sum = 0, bytes = 0, delta = 0, empty = 0, energy = 0, varying = false
+              for (let level = 0; level < levels; level++) {
+                const a = await read(ref.maps[map], { z, level })
+                const b = await read(actual.maps[map], { z, level })
+                let active = 0
+                for (let i = 0; i < a.length; i++) {
+                  if (a[i]) active++
+                  if (level === 0 && a[i] !== a[i & 3]) varying = true
+                  if (level === 0) energy += a[i] * (1 + (i & 3))
+                  const d = Math.abs(a[i] - b[i])
+                  max = Math.max(d, max)
+                  if (d) delta++
+                  sum += d * d
+                }
+                if (!active) empty++
+                bytes += a.length
+              }
+              layers.push({ map, z, varying, empty, energy, bytes, delta, max, rms: Math.sqrt(sum / bytes) })
+            }
+          }
+          surfaces.push({ ground, size, n, levels, layers })
+          if (timing) await measure('1024x1024 port layers', () => bake(actual), () => bake(ref), 1)
+          for (const set of [ref, actual]) {
+            set.generator.dispose()
+            set.maps.forEach(map => map.dispose())
+          }
+        }
+        await studyMaterials(0, 128, false)
+        await studyMaterials(17, 128, false)
+        if (bench) await studyMaterials(0, 1024, true)
+      }
+      return { reports, last, glare, surfaces, times }
+    }, { bench: process.argv.includes('--bench'), materials: process.argv.includes('--materials') },
+    { timeout: 240000 })
     t.diagnostic(JSON.stringify(report))
     for (const item of report.reports) {
       const { width, height, invalid, active, changed, max, rms, skyMismatch } = item
@@ -316,9 +376,24 @@ if (process.argv.includes('--gpu'))
       if (!item.open) assert.equal(item.gain, 1)
     }
     assert.ok(report.glare.some(item => item.gain > 1.02), 'the meter must react to dark scenes')
-    for (const { recorded } of report.times) {
-      assert.equal(recorded.compute.beginComputePass, 1)
-      assert.equal(recorded.compute.dispatchWorkgroups, recorded.raster.drawIndexed)
+    for (const { n, layers } of report.surfaces) {
+      assert.equal(layers.length, n * 2)
+      assert.equal(new Set(layers.map(layer => layer.energy)).size, n * 2, 'different surfaces occupy different layers')
+      for (const layer of layers) {
+        assert.equal(layer.empty, 0, 'every mip in the reference was written')
+        assert.ok(layer.varying, 'the reference contains material detail')
+        assert.ok(layer.max <= 1 && layer.rms < .05, JSON.stringify(layer))
+      }
+    }
+    for (const { name, recorded } of report.times) {
+      if (name.includes('port layers')) {
+        assert.equal(recorded.compute.beginComputePass, 8)
+        assert.equal(recorded.compute.dispatchWorkgroups, 8 + 10)
+        assert.equal(recorded.raster.beginRenderPass, 8 + 8 * 10 * 2)
+      } else {
+        assert.equal(recorded.compute.beginComputePass, 1)
+        assert.equal(recorded.compute.dispatchWorkgroups, recorded.raster.drawIndexed)
+      }
       for (const path of Object.values(recorded)) {
         assert.equal(path.copyTextureToTexture ?? 0, 0)
         assert.equal(path.copyTextureToBuffer ?? 0, 0)
