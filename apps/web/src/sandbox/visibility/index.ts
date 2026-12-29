@@ -112,7 +112,6 @@ function prepare(mesh: Mesh, ground: boolean) {
     return ground ? groundBatch(mesh) : undefined
   if (
     mesh.metadata?.movingRoof ||
-    mesh.metadata?.shadowOnly ||
     !(
       mesh.name.endsWith(' • launch facilities') ||
       mesh.name.endsWith(' • pavement') ||

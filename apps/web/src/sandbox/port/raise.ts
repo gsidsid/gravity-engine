@@ -216,7 +216,8 @@ class Raised {
       }
       arrange(0, true)
       if(!tracks&&!pavement&&!road)facade.collect(g.faces,buffer)
-      // Rays need every placement, including those the lens crops below.
+      // Rays and sun surveys share the complete set of placements, even
+      // when the visible batch below is cropped to a single camera.
       const web = webOf(root.getScene())
       let everywhere: Float32Array | undefined
       if (web && tracks) {
@@ -240,25 +241,11 @@ class Raised {
         const upload = placements(mesh, buffer, drive, demand)
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
-        // A static building with finer fittings still casts a permanent
-        // skyline. Retain its immutable poses for the sun pass, before
-        // view culling and close/long-range instance selection.
         mesh.metadata = { gravityMobile:true, movingRoof: name.endsWith(' • nested shutters') }
-        if (!tracks && modelRange>19 && !road && !pavement) {
-          // Geometry owns the thin-instance attributes too. A separate
-          // shadow-only draw prevents tall off-screen towers disappearing
-          // from the sun pass when a player turns their head.
-          const outline = mesh.clone(name+' • outline • launch facilities',root,true)
-          outline.makeGeometryUnique()
-          outline.layerMask=0
-          outline.metadata={shadowOnly:true,skipRadiance:true}
-          outline.thinInstanceSetBuffer('matrix',buffer.slice(),16,true)
-        }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
         // The lit terminal never draws these static shells into the
-        // reflection cube. Rays have their own immutable placements and
-        // tall casters have a separate outline. Keep moving machinery,
+        // reflection cube. Keep moving machinery,
         // shutters and the apron on the wider capture bounds.
         const shell = !!web && !!fixed && !pavement && !road && !mesh.metadata.movingRoof
         const close = detail ? new Float32Array(buffer.length) : undefined

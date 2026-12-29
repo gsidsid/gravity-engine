@@ -79,7 +79,7 @@ function countWalks(mesh) {
 const plain = { material: null, street: null, apron: null }
 const body = g => g.box(0x777777, [1, 6, 3], [24, 19, 32])
 
-test('turning and rebasing a port transforms the existing cluster, including the separate shadow outline', t => {
+test('turning and rebasing a port transforms just the two visible placement clusters', t => {
   const { root, camera, scene } = setup(t)
   const yard = new Yard(new Works())
   const poses = Array.from({ length: 180 }, (_, i) =>
@@ -91,8 +91,8 @@ test('turning and rebasing a port transforms the existing cluster, including the
   const release = fixedPlacements(scene)
   live.update(0)
   const lots = root.getChildMeshes().filter(mesh => mesh.hasThinInstances)
-  assert.equal(lots.length, 3)
-  assert.equal(lots.filter(m => m.metadata?.shadowOnly).length, 1)
+  assert.equal(lots.length, 2)
+  assert.ok(lots.every(mesh => mesh.layerMask !== 0))
   const walks = lots.map(countWalks)
   for (let i = 0; i < 20; i++) {
     root.rotation.set(.006 * i, .34 * i, -.01 * i)
@@ -103,7 +103,7 @@ test('turning and rebasing a port transforms the existing cluster, including the
     live.update(i)
     for (const m of lots) verify(m, camera)
   }
-  assert.deepEqual(walks.map(read => read()), [0, 0, 0])
+  assert.deepEqual(walks.map(read => read()), [0, 0])
   release()
 })
 

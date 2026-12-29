@@ -102,38 +102,27 @@ test('a slow flight cannot push surface detail below the desktop floor',()=>{
   }
 })
 
-test('shadow outlines and moving placements keep independent bindings across a context rebuild', ()=>{
-  for (const separate of [false,true]) {
-    const engine=new NullEngine(),scene=new Scene(engine)
-    const data=Float32Array.from([...Matrix.Identity().m,...Matrix.Translation(10,2,30).m])
-    const live=CreateBox('Tower • launch facilities',{},scene)
-    live.metadata={gravityMobile:true}
-    live.thinInstanceSetBuffer('matrix',data,16,false)
-    const original=live._thinInstanceDataStorage.matrixBuffer
-    const shadow=live.clone('Tower • outline • launch facilities',null,true)
-    if(separate)shadow.makeGeometryUnique()
-    shadow.metadata={shadowOnly:true}
-    shadow.thinInstanceSetBuffer('matrix',data.slice(),16,true)
-    live.thinInstanceCount=1
-    const release=fixedPlacements(scene)
-    assert.notEqual(live.geometry,shadow.geometry)
-    if(separate)assert.equal(live._thinInstanceDataStorage.matrixBuffer,original)
-    assert.equal(live.thinInstanceCount,1)
-    assert.equal(shadow.thinInstanceCount,2)
-    data[12]=77
-    live.thinInstanceBufferUpdated('matrix')
-    const previous=live._thinInstanceDataStorage.matrixBuffer.getBuffer()
-    scene._rebuildGeometries()
-    assert.notEqual(live._thinInstanceDataStorage.matrixBuffer.getBuffer(),previous)
-    for(const m of [live,shadow])for(let i=0;i<4;i++)
-      assert.equal(m.getVertexBuffer('world'+i).getWrapperBuffer(),m._thinInstanceDataStorage.matrixBuffer)
-    assert.equal(shadow._thinInstanceDataStorage.matrixData[12],0)
-    assert.equal(live._thinInstanceDataStorage.matrixData[12],77)
-    assert.equal(live.getTotalIndices(),shadow.getTotalIndices())
-    release()
-    scene.dispose()
-    engine.dispose()
-  }
+test('moving port placements retain the live matrix buffer and cropped prefix across a context rebuild', ()=>{
+  const engine=new NullEngine(),scene=new Scene(engine)
+  const data=Float32Array.from([...Matrix.Identity().m,...Matrix.Translation(10,2,30).m])
+  const live=CreateBox('Tower • launch facilities',{},scene)
+  live.metadata={gravityMobile:true}
+  live.thinInstanceSetBuffer('matrix',data,16,false)
+  const original=live._thinInstanceDataStorage.matrixBuffer
+  live.thinInstanceCount=1
+  const release=fixedPlacements(scene)
+  assert.equal(live._thinInstanceDataStorage.matrixBuffer,original)
+  data[12]=77
+  live.thinInstanceBufferUpdated('matrix')
+  const previous=original.getBuffer()
+  scene._rebuildGeometries()
+  assert.notEqual(original.getBuffer(),previous)
+  for(let i=0;i<4;i++)assert.equal(live.getVertexBuffer('world'+i).getWrapperBuffer(),original)
+  assert.equal(live._thinInstanceDataStorage.matrixData[12],77)
+  assert.equal(live.thinInstanceCount,1)
+  release()
+  scene.dispose()
+  engine.dispose()
 })
 
 test('static placement bounds match a full walk during rebases and release on replacement', ()=>{
