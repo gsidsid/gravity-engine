@@ -6,6 +6,7 @@ import type { Coating } from '../../vessel/geometry'
 import { stock } from '../terminal/profiles'
 import { roadway, serviceTube } from '../../citykit/mobility/ordinary'
 import { bend, finish, ribbon as strip } from '../../citykit/mobility/ordinary/curvature'
+import { zincChart } from '../../citykit/roadlights/zincChart'
 
 const rail = metal.satin(0x777f80)
 const black = metal.elastic(0x222626)
@@ -17,7 +18,7 @@ const silver = metal.turned(0x98b1b7)
 export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair = 0, profile = 0, event?: Trace) {
   const t = stock[theme],
     b = g.g
-  const curve = bend(profile), first=b.pos.length
+  const curve = bend(profile), first=b.pos.length, flat=b.flats.length
   function ribbon(m: Coating, z: number, y: number, v: number, h: number, nz: number, ny: number) {
     strip(g,curve,m,-18,18,z,y,v,h,[0,ny,nz])
   }
@@ -117,4 +118,5 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     lip(t.dark,.219,1.002,.175,.958,1,-1)
     lip(t.dark,.175,.958,.082,.958,0,-1)
   }
+  if(lod)zincChart(g,theme,false,first/3,flat)
 }

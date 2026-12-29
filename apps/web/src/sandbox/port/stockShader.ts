@@ -4,6 +4,7 @@
 import { layers as L } from '../light/substance'
 import { botanicalSubstrate, botanicalFinish } from '../citykit/arboretum/finish.ts'
 import { streetWear } from '../urban/pavement/wear'
+import { zincFinish } from '../citykit/roadlights/zincFinish'
 
 export const stockDefinitions = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)
@@ -109,6 +110,7 @@ export const finishStock = String.raw`
       ao*=depression;
       bump+=vec3(slope.x,0.,slope.y);
     }
+    ${zincFinish}
   }
 #endif
 `
