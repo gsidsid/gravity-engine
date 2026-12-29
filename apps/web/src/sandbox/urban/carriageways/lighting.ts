@@ -64,19 +64,28 @@ export function spill(root: TransformNode) {
         const x = pair[0], y = pair[1], z = pair[2]
         const color = end ? low : high
         const power = end ? rearLamp(p.brake, dipped) : 630 * dipped
+        // The haze pass assigns a quarter of (1 - axis length) to
+        // isotropic light. On a sealed stop lamp that showed the core
+        // through the last tyre from the front, inside the depth bias.
+        // Aim 5.16 degrees below the local tangent. The pitch rotation
+        // preserves the unit axis at a crest as well as on level ground.
+        const along = end ? (-.99594 + .09 * p.grade) * pitch : .962 * pitch
+        const down = end ? (-.99594 * p.grade - .09) * pitch : along * p.grade - .117
+        // Hold axial intensity near .78 of the calibrated power. The
+        // wet-surface beam below still receives the full measured value.
+        const haloPower = end ? .794 * power : power
         for (let hand = -1; hand <= 1; hand += 2) {
           let j = EMBER * haze.count++
           halo(data, j, world, x + hand * pair[3], y + hand * pair[4], z + hand * pair[5])
           j += 3
-          data[j++] = power
+          data[j++] = haloPower
           data[j++] = color[0]
           data[j++] = color[1]
           data[j++] = color[2]
           data[j++] = end ? 0.113 : 0.182
-          const focus = (end ? -0.704 : 0.962) * pitch
-          data[j++] = focus * p.dx
-          data[j++] = focus * p.grade - 0.117
-          data[j++] = focus * p.dz
+          data[j++] = along * p.dx
+          data[j++] = down
+          data[j++] = along * p.dz
           data[j] = 0
         }
         if (i > 1 || range > 74 ** 2) continue
