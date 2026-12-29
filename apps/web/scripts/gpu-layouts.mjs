@@ -1,21 +1,24 @@
 // Playwright observer, installed before application startup. These peaks describe
 // all native pipelines requested, including warm-ups. They do not count draws.
 // A higher limit on an M-series adapter must not hide a baseline incompatibility.
-export function watchLayouts(verbose = false) {
+export function watchLayouts(verbose = false, page = window) {
   const baseline = {
     maxVertexBuffers: 8, maxVertexAttributes: 16, maxVertexBufferArrayStride: 2048,
     maxInterStageShaderVariables: 16, maxColorAttachments: 8, maxBindGroups: 4,
+    maxColorAttachmentBytesPerSample: 32,
     maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16,
     maxStorageBuffersPerShaderStage: 8, maxStorageTexturesPerShaderStage: 4,
     maxUniformBuffersPerShaderStage: 12,
   }
   const peaks = Object.fromEntries(Object.keys(baseline).map(k => [k, 0]))
-  const report = window.layoutReport = {
+  const report = page.layoutReport = {
     baseline, peaks, exceedsBaseline: [], exceedsDevice: [], granted: [],
+    aboveBaselineTargets: [], unknownFormats: [],
     render: 0, compute: 0, implicitLayouts: 0, implicitBounds: {}, unknownInterfaces: 0, unknownGroups: 0,
     ...(verbose ? { pipelines: [] } : {}),
   }
-  if (!navigator.gpu) return
+  if (!page.navigator.gpu) return
+  const { GPUDevice } = page
   const devices = new WeakSet(), groups = new WeakMap(), layouts = new WeakMap(), stages = new WeakMap()
   const resources = [
     'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage',
@@ -29,6 +32,36 @@ export function watchLayouts(verbose = false) {
       after(this, result, options)
       return result
     }
+  }
+
+  // WebGPU § Color Target State charges output bytes per sample in slot order.
+  // Component alignment and byte cost differ from texture allocation size.
+  const colors = new Map()
+  function formats(alignment, bytes, names) {
+    for (const format of names.split(' ')) colors.set(format, { alignment, bytes })
+  }
+  formats(1, 1, 'r8unorm r8snorm r8uint r8sint')
+  formats(1, 2, 'rg8unorm rg8snorm rg8uint rg8sint')
+  formats(1, 4, 'rgba8uint rgba8sint')
+  formats(1, 8, 'rgba8unorm rgba8unorm-srgb rgba8snorm bgra8unorm bgra8unorm-srgb')
+  formats(2, 2, 'r16float r16uint r16sint r16unorm r16snorm')
+  formats(2, 4, 'rg16float rg16uint rg16sint rg16unorm rg16snorm')
+  formats(2, 8, 'rgba16float rgba16uint rgba16sint rgba16unorm rgba16snorm')
+  formats(4, 4, 'r32float r32uint r32sint')
+  formats(4, 8, 'rg32float rg32uint rg32sint rgb10a2unorm rgb10a2uint rg11b10ufloat')
+  formats(4, 16, 'rgba32float rgba32uint rgba32sint')
+  function colorBytes(targets) {
+    let size = 0
+    for (const target of targets) {
+      if (!target) continue
+      const cost = colors.get(target.format)
+      if (!cost) {
+        if (!report.unknownFormats.includes(target.format)) report.unknownFormats.push(target.format)
+        continue
+      }
+      size = Math.ceil(size / cost.alignment) * cost.alignment + cost.bytes
+    }
+    return size
   }
 
   // Preserve lightweight summaries only, never live resources or shader bodies.
@@ -153,7 +186,12 @@ export function watchLayouts(verbose = false) {
       usage.maxInterStageShaderVariables = Math.max(
         v?.slots ?? 0, (v?.count ?? 0) + Number(primitive?.topology === 'point-list'), f?.count ?? 0,
       )
-      usage.maxColorAttachments = fragment?.targets.length ?? 0
+      const targets = fragment?.targets ?? []
+      usage.maxColorAttachments = targets.length
+      const bytes = colorBytes(targets)
+      usage.maxColorAttachmentBytesPerSample = bytes
+      if (bytes > baseline.maxColorAttachmentBytesPerSample)
+        report.aboveBaselineTargets.push({ label, bytes, formats: targets.map(t => t?.format ?? null) })
     } else report.compute++
     for (const [key, n] of Object.entries(usage)) {
       peaks[key] = Math.max(peaks[key], n)
@@ -172,4 +210,16 @@ export function watchLayouts(verbose = false) {
     watch('create' + type + 'Pipeline', pipeline)
     watch('create' + type + 'PipelineAsync', pipeline)
   }
+}
+
+export function layoutIssues(report) {
+  const issues = report.exceedsDevice.map(key => key + ' exceeds the granted device limit')
+  for (const format of report.unknownFormats) issues.push('Unknown WebGPU color target format ' + format)
+  for (const { label, bytes, formats } of report.aboveBaselineTargets) {
+    // probeLevels selects two groups of three on 32-byte devices. The wide
+    // pipeline still counts toward the raw peak and the granted device limit.
+    if (label === 'Observation levels' && formats.length === 6 && formats.every(f => f === 'rgba8unorm')) continue
+    issues.push((label || 'Render pipeline') + ' requires ' + bytes + ' color attachment bytes per sample')
+  }
+  return issues
 }

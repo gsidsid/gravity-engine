@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { machine } from './renderer-webgpu.mjs'
-import { watchLayouts } from './gpu-layouts.mjs'
+import { layoutIssues, watchLayouts } from './gpu-layouts.mjs'
 
 // Exercise the real application, including its asset and simulation workers.
 // This harness is for validation. Enabling shader diagnostics perturbs timing.
@@ -130,7 +130,7 @@ try {
   report.state = await state()
   report.gpu = await page.evaluate(() => window.gpuReport)
   report.layouts = await page.evaluate(() => window.layoutReport)
-  for (const key of report.layouts.exceedsDevice) problem(key + ' exceeds the granted device limit')
+  for (const issue of layoutIssues(report.layouts)) problem(issue)
   for (const [i, failure] of report.gpu.failures.entries()) {
     await writeFile(join(out, 'shader-' + i + '.wgsl'), failure.code)
     delete failure.code
