@@ -2,6 +2,7 @@ import { type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
 import { type Car, iron, seal, steel, sides } from '../../../urban/fleet/schedule'
 import { driver } from '../heavy/cab'
+import { winding, guides, insulation, collector } from './lineGear'
 import { end, flank, pin, top, vent } from '../heavy/form'
 import { roll } from '../motor/pressingDie'
 import { chalk, coal, dish, edge, hinge, insertMetal, latch, nickel, scrub, signal, stove, type } from './shop'
@@ -17,18 +18,7 @@ function drum(b:Car){
   const barrel:V=[0,y,z]
   const colour=theme==='ice'?chalk:theme==='badlands'?stove:signal
   t.pipe(iron,[-.761,y,z],[.761,y,z],.202,steps)
-  t.pipe(jacket,[-.645,y,z],[.645,y,z],.414,steps)
-  if(mid){
-    // Shallow shoulders catch the light along the tight outer wind.
-    const turns=fine?21:11,pitch=1.27/turns
-    const wind:[number,number][]=[]
-    for(let j=0;j<turns;j++) {
-      const u=-.635+pitch*j
-      wind.push([u,.412],[u+.27*pitch,.43],[u+.68*pitch,.431])
-    }
-    wind.push([.635,.412])
-    t.turn(jacket,barrel,wind,steps,flank(1))
-  }
+  winding(b)
   for(const s of sides){
     const f=flank(s),x=.792*s
     t.turn(b.ink,barrel,[[.625,.391],[.625,.484],[.646,.512],[.698,.512],
@@ -96,9 +86,9 @@ function fairlead(b:Car){
   }
   // Secured tail feeds down from the top of the loaded drum and
   // between the guides to a capped test socket.
-  const chain:V[]=[[.201,1.924,-2.023],[.191,1.826,-2.351],[.167,1.466,-2.645],
-    [.146,1.411,-2.817],[.123,1.375,-2.953]]
-  for(let i=1;i<chain.length;i++)t.pipe(jacket,chain[i-1],chain[i],.045,mid?12:7)
+  const chain:V[]=[[.201,1.945,-2.038],[.191,1.884,-2.199],[.181,1.759,-2.373],
+    [.167,1.513,-2.564],[.162,1.459,-2.674],[.149,1.425,-2.81],[.123,1.375,-2.953]]
+  for(let i=1;i<chain.length;i++)t.pipe(jacket,chain[i-1],chain[i],.035,mid?12:7)
   t.box(iron,[.123,1.293,-2.941],[.193,.271,.167],mid?.022:0)
   t.pipe(brass,[.123,1.371,-2.943],[.123,1.371,-3.063],.078,mid?16:8)
   t.pipe(seal,[.123,1.371,-3.052],[.123,1.371,-3.092],.068,12)
@@ -153,6 +143,7 @@ export function linecrew(b:Car){
   }
   drum(b)
   fairlead(b)
+  guides(b)
   // A transverse isolator cabinet, copper manifold and diagnostic
   // centre sit between the cab bulkhead and the reel.
   roll(b,b.ink,[[-1.122,.879,.214,.057,0,1.338],[-1.061,1.041,.257,.073,0,1.333],
@@ -183,8 +174,7 @@ export function linecrew(b:Car){
   for(const s of sides){
     const f=flank(s)
     dish(b,[s*1.084,1.334,-.693],f,iron,.556,.343,.087,.028,coal,.016)
-    edge(b,[s*1.092,1.33,.36],f,chalk,.637,.289,.082,.045)
-    type(b,[s*1.092,1.33,.36],f,'LINE',.486,.133,coal)
+    insulation(b,s)
     if(mid){
       // Replaceable diagnostic cover. Three circular contact sockets
       // register with the test points on the inside of the door.
@@ -210,6 +200,7 @@ export function linecrew(b:Car){
   roll(b,b.accent,[[.553,.329,.304,.058,.717,1.292],[1.037,.37,.33,.081,.727,1.31],
     [2.561,.37,.33,.081,.727,1.31],[2.948,.339,.247,.065,.71,1.283],[3.012,.297,.143,.043,.71,1.26]])
   edge(b,[.727,1.639,1.742],top,stove,.589,1.524,.107,.068)
+  collector(b)
   for(const u of [.548,.858]){
     t.pipe(iron,[u,1.709,.032],[u,1.709,2.376],.093,mid?20:10)
     for(const z of [.253,2.101]){

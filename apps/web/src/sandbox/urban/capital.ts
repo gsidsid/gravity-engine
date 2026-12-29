@@ -13,6 +13,7 @@ import { garagePlot, isGarage } from '../citykit/garages/plan'
 import { forecourt } from '../citykit/garages/parking'
 import { salesGlass } from '../citykit/garages/salesGlass'
 import { clearShops } from '../citykit/merchants/trades/plan'
+import { windowGlass } from '../citykit/fitout/windowPlan'
 import { passageGlass } from '../citykit/glazing/passageCase'
 import { diningGlass } from '../citykit/merchants/diningPlan'
 import { salesFloor } from '../citykit/garages/salesPlan'
@@ -236,6 +237,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         if(distance<94){
           diningGlass(glazing,placed,0,theme,f,k)
           clearShops(glazing,placed,0,theme,f,k)
+          windowGlass(glazing,placed,0,f,k)
           if(level===2&&f>=90&&f<102&&!salesFloor(f,k)&&!isGarage(f,k)&&!hallFor(f,k)&&!isConstruction(f,k))
             passageGlass(glazing,placed,f-90)
         }
