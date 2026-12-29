@@ -1,5 +1,6 @@
 import { type Car, sides, steel, iron, seal, alloy } from '../../../urban/fleet/schedule'
 import { type Coating, type V } from '../../../vessel/geometry'
+import { type Frame, rib } from '../motor/monocoque'
 import { press } from '../motor/pressingDie'
 import { sheet } from '../motor/die'
 import { metal } from '../../../port/metalwork'
@@ -52,22 +53,51 @@ function rearPoint([x,z,u]:RailEnd,s:number,y:number,d:number):V {
   return [s*(x-u*d),y,-z+v*d]
 }
 export function tailWindow(b:Car,s:number){
-  return rearRoute(b).filter(([x])=>x>=.254&&x<=.892).map(r=>{
+  // The heel also has X=.855 after turning forward. Stop the lens at
+  // the surveyed corner instead of drawing a chord across the flank.
+  return rearRoute(b).filter(([x,z])=>x>=.254&&z>=2.31).map(r=>{
     const point=(y:number,d:number)=>rearPoint(r,s,y,r[0]===.254||r[0]===.892?d+.034:d)
     return {x:r[0],lo:r[3],hi:r[4],point}
   })
 }
 
-function tailPress(b:Car){
+// Fold the bumper end against the flank from the actual wing dies. In
+// profile the diagonal crease in the collector becomes a thin swage
+// before it dies into the wheel arch. The last roll is tucked inboard.
+const saturate=(x:number)=>Math.max(0,Math.min(1,x))
+function flank(b:Car,f:Frame,z:number,y:number){
+  const [,heel,foot,rail,shoulder,,,cut]=rib(f,Math.max(z,-2.211))
+  const v=saturate((y-b.r)/(shoulder-b.r))
+  const bend=.043*saturate((heel+.034-y)/.034)
+  return foot+(rail-foot)*v-bend-cut*Math.min(v/.524,(1-v)/.476)
+}
+
+function wingJoint(b:Car,f:Frame,edge:V[],s:number){
+  // The installed part has a recessed gasket between its doubled
+  // lip and the matching wing. Both edges turn under the glazing.
+  const end=edge.slice(2,b.fine?28:24)
+  const form=(set:number,rise:number)=>end.map(([,y],i):V=>{
+    const z=-2.105+set+.037*(y-.519)
+    const hem=!i||i===end.length-1?-.021:0
+    return [s*(flank(b,f,z,y)+rise+hem),y,z]
+  })
+  const lip=form(-.004,.008),returnLip=form(.004,.006)
+  const skin=b.fine?[end,form(-.016,.011),lip]:[end,lip]
+  const joint=b.fine?[lip,form(.001,.002),returnLip]:[lip,returnLip]
+  press(b,b.ink,skin,-s)
+  press(b,seal,joint,-s)
+  press(b,b.ink,[returnLip,form(.025,-.011)],-s)
+}
+function tailPress(b:Car,f:Frame){
   const {mid,fine}=b
-  const route=rearRoute(b)
+  const route=rearRoute(b).filter(r=>!mid||r[1]>=2.161)
   const sweep=(row:RailEnd,s:number)=>{
     const [x,z,u,lo,hi,h,l,a,c,inside,back,crown]=row
     const p=(d:number,y:number)=>rearPoint(row,s,y,d)
     const root=(y:number):V=>[s*inside,y,-back]
     const pan=x<=.254
     const cheek=x>=.264&&x<.905
-    const rim=.194+l
+    const rim=.194+l+.024*saturate((x-.68)/.19)
     const outside=Math.min(1,Math.max(0,(x-.765)/.14))
     const edge=.024-.015*outside
     const tray=pan?z-2.387:.021
@@ -99,12 +129,29 @@ function tailPress(b:Car){
     // Flat centre die. The mark is bedded into the back
     // panel, without the separate deep packing box of the old tooling.
     if(x<=.173)for(let j=18;j<=24;j++)rows[j][2]=-2.412
+    if(z<=2.265){
+      const blend=saturate((2.31-z)/.149)
+      for(let i=1;i<=27;i++){
+        const point=rows[i],y=point[1]
+        const under=.028*saturate((.283-y)/.035)
+        const fold=.016*saturate((y-h+.025)/.025)
+        const feature=.005*saturate(1-Math.abs(y-.548)/.082)
+        const lift=.006*saturate((y-.426)/.31)
+        const wing=flank(b,f,point[2],y)
+        const target=z<2.1?wing-.014:wing+.012+lift+feature-under-fold
+        point[0]+=blend*(s*target-point[0])
+      }
+    }
     return rows
   }
   const frame=[...route.slice(1).reverse().map(r=>sweep(r,-1)),...route.map(r=>sweep(r,1))]
   const stops=fine?null:mid?[0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,17,18,20,21,22,23,24,26,27,29]:
     [0,3,5,7,9,10,12,15,17,18,20,23,27,29]
   const rows=stops?frame.map(r=>stops.map(i=>r[i])):frame
+  if(mid){
+    wingJoint(b,f,rows[0],-1)
+    wingJoint(b,f,rows.at(-1)!,1)
+  }
   const paint=(m:Coating,i:number,j:number)=>press(b,m,rows,-1,i,j)
   const mask=(m:Coating,base:Coating,i:number,j:number,lo:number,hi:number)=>{
     const n=route.length-1,k=route.findIndex(v=>v[0]===lo),u=route.findIndex(v=>v[0]===hi)
@@ -578,9 +625,9 @@ function lids(b:Car){
   edge(b,[0,.839,-2.404],end(-1),garnet,.462,.012,.038,.005)
 }
 
-export function vesperEnds(b:Car){
+export function vesperEnds(b:Car,f:Frame){
   lids(b)
-  tailPress(b)
+  tailPress(b,f)
   frontPress(b)
   for(const s of sides){
     cooling(b,s)
