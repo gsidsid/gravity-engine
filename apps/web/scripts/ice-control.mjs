@@ -1,11 +1,12 @@
 // Fixture only. Retain the real sea, camera, swell displacement, temperature,
 // foam and all bindings. The live frame counter is always nonnegative, so
 // the driver still compiles the ice code but no fragment takes this branch.
-export const marker = 'icy>0.&&seaState.y<0.'
+export const marker = 'uniforms.seaState.y<0.'
 export function iceControl(source) {
-  const start = 'if(icy>0.){\n    Pack pack=seeIce('
+  // seeIce uses derivatives, so its guard must be uniform across the quad.
+  const start = 'uniforms.ice.x>0. || any(uniforms.ice.yz!=vec2f(0.))'
   if (source.split(start).length !== 2) throw Error('Cannot isolate the frozen ocean path')
-  return source.replace(start, 'if(' + marker + '){\n    Pack pack=seeIce(')
+  return source.replace(start, marker + ' && (' + start + ')')
 }
 
 export function recordIce(source) {

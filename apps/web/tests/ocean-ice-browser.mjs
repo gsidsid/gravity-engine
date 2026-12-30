@@ -3,6 +3,7 @@ import { WaveMaps } from '../src/sandbox/ocean/mipmaps.ts'
 import { packPatches } from '../src/sandbox/ocean/cascades.ts'
 import { createPattern, patternSize } from '../src/sandbox/ocean/pattern.ts'
 import { seas } from '../src/sandbox/ocean/liquids.ts'
+import { iceControl } from '../scripts/ice-control.mjs'
 
 // Reconstruct the previous work order with the same production shader.
 // The early material exit must preserve every channel, including open leads.
@@ -65,7 +66,9 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
   })
   const original = await render(lateIce(fragmentSource))
   const ordered = await render(fragmentSource)
+  const control = await render(iceControl(fragmentSource))
   const reports = []
+  let checkedPack = false
   const frost = [1, 5.603309108069891e-6, -1.837616353722778e-7, 4.1125660033494755]
   for (const [metres, x, z, ice, low] of [
     [.04, 0, 0, frost, true], [.10, 233, 155, frost, false], [.2, 87, -50, frost, true],
@@ -102,11 +105,21 @@ export async function compare({ scene, fragment, RawTexture, Constants }, captur
       tags[tag] = (tags[tag] ?? 0) + 1
       if (tag === 1 && reference[3][i - 2] < 250) shadow++
     }
+    // Exercise the actual ablation fixture on frozen and open water.
+    if (!checkedPack && tags[1] || !ice[0]) {
+      const liquid = await sample(control)
+      if (liquid[3].some((v,i) => i % 4 === 3 && v !== 5 && v !== 6))
+        throw Error('Diagnostic control retained ice or lost a surface')
+      if (ice[0]) checkedPack = true
+      else if (liquid.some((plane,i) => plane.some((v,j) => next[i][j] !== v)))
+        throw Error('Diagnostic control altered open water')
+    }
     const planes = capture && next.map(a => new Uint8Array(a.buffer,a.byteOffset,a.byteLength).toBase64())
     reports.push({ metres, x, z, low, tags, exact, shadow, planes })
   }
   original.dispose()
   ordered.dispose()
+  control.dispose()
   for (const { name } of waves.layers) delete textures[name]
   waves.dispose()
   for (const image of Object.values(textures)) image.dispose()
