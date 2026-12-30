@@ -2,6 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import { type Works, tile } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, Y, Z } from '../../vessel/geometry'
+import { localRoof } from '../../citykit/fitout/roofHomes'
 import { dwelling } from '../../citykit/fitout/homestead'
 import { limbs, skin } from '../../headhouses/section'
 import stock from '../stock.json' with { type: 'json' }
@@ -12,7 +13,7 @@ type Band = [center: number, width: number, rear: number, front: number]
 // Approach stock uses a 60 by 50 metre sheet which addressModel fits
 // back to the lease. Work in metres here and undo that conversion once
 // per point. Otherwise the hip lines visibly jump as the LOD changes.
-export function outline(g: Works, theme: PortTheme, family: number, k: number) {
+export function outline(g: Works, theme: PortTheme, family: number, k: number, alternate = false) {
   const {
     half: [u, v],
     heights,
@@ -20,7 +21,7 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   const h = heights[k],
     ice = theme === 'ice',
     dry = theme === 'badlands'
-  const home = family < 3 ? dwelling(theme, family, k) : undefined
+  const home = family < 3 ? dwelling(theme, family, k, alternate) : undefined
   const { dark, white, accent } = home ?? skin[theme]
   const grey = home?.field ?? metal.grit(ice ? 0x627384 : dry ? 0x785c44 : 0x647376)
   const glass = metal.glass(ice ? 0x324d61 : dry ? 0x293e3a : 0x27424f)
@@ -151,9 +152,14 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         dark,
         q.high ? white : accent,
         0,
-        [q.x, q.strip, q.first, q.last],
+        alternate && !q.high ? undefined : [q.x, q.strip, q.first, q.last],
         true,
       )
+      if (alternate && !q.high) {
+        const pitch = (q.upper - q.tail) / (q.lip - q.back)
+        localRoof(g, 0, k, ice, dry, q.x, q.strip, q.first, q.last,
+          q.tail + pitch * (q.first - q.back), q.tail + pitch * (q.last - q.back), 0, point)
+      }
     }
     return
   }
@@ -179,9 +185,15 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         dark,
         q.full ? accent : white,
         0,
-        q.full ? [q.x, dry ? 5.459 : 8.339, 0.433, q.edge - 3.721] : [q.x, q.w * 0.639, -7.282, 3.971],
+        q.full ? [q.x, dry ? 5.459 : 8.339, 0.433, q.edge - 3.721]
+          : alternate ? undefined : [q.x, q.w * 0.639, -7.282, 3.971],
         true,
       )
+      if (alternate && !q.full) {
+        const pitch = ice ? -0.454 / (q.edge - q.a + 0.976) : 0
+        localRoof(g, 1, k, ice, dry, q.x, q.w * 0.639, -7.282, 3.971,
+          q.top + pitch * (-7.282 - q.a + 0.976), q.top + pitch * (3.971 - q.a + 0.976), 0, point)
+      }
       if (q.full) shed(q.x, 7.007, -5.71, -2.68, q.top - 0.219, h - 0.036, h - 0.036, grey, dark)
     }
     return
@@ -208,10 +220,13 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
         last ? accent : dark,
         last ? accent : white,
         0,
-        last ? [q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552, q.b - 0.944] : undefined,
+        last && !alternate ? [q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552, q.b - 0.944] : undefined,
         true,
       )
       if (last) {
+        if (alternate)
+          localRoof(g, 2, k, ice, dry, q.x - q.s * q.w * 0.237, q.w * 0.327, q.a + 4.552,
+            q.b - 0.944, q.next, q.next, 0, point)
         const z = (q.a + q.b) * 0.5
         shed(
           q.x + q.s * q.w * 0.21,
