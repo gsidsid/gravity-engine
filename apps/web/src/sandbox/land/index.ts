@@ -757,6 +757,9 @@ export function createLand(
     get plants() {
       return growth?.patches ?? []
     },
+    get grass() {
+      return growth?.turf?.overlap
+    },
     receiveGravel,
     get rubbleDone() {
       return boulders?.complete

@@ -57,6 +57,10 @@ type Field = {
   each: number
   mesh?: Mesh
   buffer?: Buffer
+  /** Borrowed bounds and count for drawing only. The current survey can
+   * already be sampling p.low and p.high. Its count stays unset until its
+   * own answer, even if that answer will be an empty field. */
+  previous?: { low: number; high: number; count: number }
   count?: number
   sight?: Plot['sight']
 }
@@ -108,11 +112,34 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   const next = rings.map(({ from }, k) => new Vector2(rings[k + 1]?.from ?? 2 * from, ringEnd(k)))
   const reaches = rings.map(({ side, from, full }) => new Vector4(side, from, full, 1))
   const fields = new Map<string, Field>()
-  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false }
+  const stats = { plots: 0, blades: 0, draws: 0, bytes: 0, dormantBytes: 0, whole: false, settled: false }
   const clear = (p: Field) => {
     p.mesh?.dispose()
     p.buffer?.dispose()
-    p.mesh = p.buffer = undefined
+    p.mesh = p.buffer = p.previous = undefined
+  }
+  // Move an already visible buffer exactly once. The incoming field keeps
+  // its queue identity, samples and reply. Reparent before disposing the old
+  // root and use the NEW survey's light, table, wind and drawn terrain.
+  function offer(seed: number, parent: TransformNode, target: Map<string, Field>, light: ShaderMaterial[]) {
+    if (seed !== world || parent.getScene() !== scene || parent === root) return
+    for (const [key, old] of fields) {
+      if (!old.count || !old.mesh?.isEnabled() || !old.sight || !old.arrived) continue
+      const p = target.get(key)
+      if (!p || p.count === 0 || p.previous) continue
+      p.arrived = Math.max(p.arrived, old.arrived)
+      if (p.count !== undefined) continue
+      p.previous = { low: old.low, high: old.high, count: old.count }
+      p.sight = old.sight
+      p.tallest = old.tallest
+      p.each = old.each
+      p.buffer = old.buffer
+      p.mesh = old.mesh
+      p.mesh.setEnabled(false)
+      p.mesh.parent = parent
+      p.mesh.material = light[p.ring]
+      fields.delete(key)
+    }
   }
   const dormant = plotCache<Field>(160, 8 * 1024 * 1024, clear)
   function receive(p: Field, plot: Plot) {
@@ -254,6 +281,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     const above = growing ? Math.max(0, y - height(x, z)) : Infinity
     const air = airflowOf(scene),
       snow = canopyOf(scene)
+    stats.settled = false
     stats.blades = stats.draws = stats.bytes = 0
     const missing: Field[] = [], later: Field[] = []
     let arriving = false
@@ -334,8 +362,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           }
           // The drawn terrain can differ from the survey. Use the same
           // vertical allowance as the mesh bounds before clipping its blades.
+          const bounds = p.previous ?? p
           p.near = p.sight
-            ? Math.hypot(dx, dz, Math.max(y - p.high - spare, p.low - spare - y, 0))
+            ? Math.hypot(dx, dz, Math.max(y - bounds.high - spare, bounds.low - spare - y, 0))
             : Math.hypot(dx, dz)
           if (p.count === undefined) p.rank = flight
             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
@@ -344,7 +373,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           // Rank the whole sweep at arrival, even ahead of the current ring.
           if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
             (rank === 2 || flight ? missing : later).push(p)
-          if (!p.mesh || !p.sight || !p.count) continue
+          const total = p.count ?? p.previous?.count
+          if (!p.mesh || !p.sight || !total) continue
           // Introduce scattered stalks over several frames, longest sight first.
           const t = (p.arrived = Math.min(1, p.arrived + advance))
           if (t < 1) arriving = true
@@ -352,12 +382,13 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           const count = aheadOnly || p.near > Math.min(reach, (far * p.tallest) / longest) ? 0
             : Math.ceil(part * fieldCount(p.sight, ring, p.near, minimum))
           p.mesh.setEnabled(count > 0)
-          stats.bytes += p.count * bladeBytes
+          stats.bytes += total * bladeBytes
           if (!count) continue
           p.mesh.forcedInstanceCount = count
           if (camera?.isInFrustum(p.mesh)) {
             stats.draws++
             stats.blades += count * p.each
+            if (t === 1) stats.settled = true
           }
         }
     })
@@ -405,15 +436,17 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       const { value, done } = reading.steps.next()
       if (done) {
         if (value) ready.push({ p: reading.p, task: value })
-        else reading.p.count = 0
+        else {
+          // A dry survey can retire a borrowed mesh without a worker reply.
+          if (reading.p.previous) clear(reading.p)
+          reading.p.count = 0
+        }
         reading = undefined
       }
     }
     stats.plots = fields.size
     stats.whole = !missing.length && !reading && !ready.length && !arriving
-    // Batches of colour squares can occupy the entire queue for several
-    // consecutive frames. Allow one imminent field through after broad
-    // coverage, before finer squares. Never promote an out-of-view field.
+    // Give the most imminent field a slot ahead of fine, close work.
     let first: Field | undefined
     if (flight)
       for (const { p } of ready) if (p.rank < (first?.rank ?? Infinity)) first = p
@@ -427,6 +460,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   }
   return {
     materials,
+    offer,
+    inherit: (source: typeof offer) => source(world, root, fields, materials),
     stats,
     update,
     dispose() {
