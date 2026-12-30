@@ -1,4 +1,4 @@
-import type { V } from '../../../vessel/geometry'
+import { type V, type Axes, add, mul, unit, sub, Y, cross } from '../../../vessel/geometry'
 import { type Car, seal, iron, sides } from '../../../urban/fleet/schedule'
 import { metal, press as rim, type Lip } from '../../../port/metalwork'
 import { black, obsidian, rubber, panel } from './die'
@@ -11,7 +11,7 @@ const at=(b:Car,x:number,y:number,d:number):V=>[x,y,b.nose-d]
 // The impact pressing opens to a 118 mm deep plenum. A removable
 // cassette has a narrow rounded leading edge and a deep black return.
 // Its cooler, the shutter shaft and both deflectors share the same seat.
-export function condenser(b:Car){
+export function condenser(b:Car,bar:V[][]){
   const {t,mid,fine,theme}=b
   const ice=theme==='ice',dust=theme==='badlands'
   const center=at(b,0,.394,0)
@@ -89,6 +89,7 @@ export function condenser(b:Car){
     if(!dust)receiver(b,ice)
   }
   for(const s of sides)deflector(b,s)
+  if(fine)for(const x of [.616,.85])socket(b,bar,x)
 }
 
 // Thin folded fins in the shadow of the shutter, grouped between
@@ -170,9 +171,46 @@ function deflector(b:Car,s:number){
     ],24,[[0,0,1],[1,0,0],[0,1,0]])
     t.box(iron,p(.608,.387,.03),[.024,.004,.003])
   }
-  for(const [x,d] of [[.616,.011],[.85,.031]]){
-    t.pipe(iron,p(x,.49,d+.039),p(x,.49,d+.012),.011,12)
-    t.pipe(bright,p(x,.49,d+.016),p(x,.49,d+.01),.007,8)
-  }
   t.beam(black,p(.109,.231,.066),p(.176,.225,.211),.021,.07)
+}
+
+// Centre two captive screws on the actual folded strip above the
+// curtain. Use both sides of the fastener footprint to seat the
+// washer across a die station, not just one adjacent facet.
+function socket(b:Car,bar:V[][],x:number){
+  const mid=(i:number)=>(bar[i][13][0]+bar[i][14][0])*.5
+  const gauge=(w:number)=>{
+    let i=1
+    while(i+1<bar.length&&mid(i)<w)i++
+    const u=(w-mid(i-1))/(mid(i)-mid(i-1))
+    const at=(k:number)=>add(bar[i-1][k],mul(sub(bar[i][k],bar[i-1][k]),u))
+    const lo=at(13),hi=at(14)
+    return {p:mul(add(lo,hi),.5),rise:sub(hi,lo)}
+  }
+  const {p,rise}=gauge(x),span=sub(gauge(x+.01).p,gauge(x-.01).p)
+  const n=unit(cross(span,rise))
+  const {t}=b
+  for(const s of sides){
+    const center:V=[p[0]*s,p[1],p[2]],axis:V=[n[0]*s,n[1],n[2]]
+    const across=unit(cross(Y,axis)),up=cross(axis,across)
+    const frame:Axes=[axis,across,up]
+    t.turn(seal,center,[[-.0038,.0104],[.00095,.01005],[.00155,.0087]],12,frame)
+    t.turn(bright,center,[[.00155,.0087],[.00245,.00765]],12,frame)
+    const corner=(i:number,d:number,r:number)=>{
+      const a=i*Math.PI/6
+      const offset=add(mul(across,r*Math.cos(a)),mul(up,r*Math.sin(a)))
+      return add(center,add(mul(axis,d),offset))
+    }
+    const well:V[]=[]
+    for(let i=0;i<12;i+=2){
+      const a=corner(i,.00245,.00765),c=corner(i+1,.00245,.00765),e=corner(i+2,.00245,.00765)
+      const u=corner(i,.00245,.0039),v=corner(i+2,.00245,.0039)
+      const low=corner(i,.00082,.00335),high=corner(i+2,.00082,.00335)
+      t.face([a,c,u],bright,axis)
+      t.face([u,c,e,v],bright,axis)
+      t.face([u,v,high,low],iron,sub(center,mul(add(u,v),.5)))
+      well.push(low)
+    }
+    t.face(well,black,axis)
+  }
 }
