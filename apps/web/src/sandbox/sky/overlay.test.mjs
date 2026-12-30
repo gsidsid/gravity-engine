@@ -7,12 +7,17 @@ import { withGPU } from '../../../tests/gpu-fixture.mjs'
 if (process.argv.includes('--gpu'))
   test('the last surface frame agrees with the planetary sky, including high ice', async () => {
     const rows = await withGPU(async () => {
-      const { cloudsOverShader } = await import('/src/sandbox/light/passes.ts')
-      const { scene, fragment, Matrix, RawTexture, Constants } = window.fixture
+      const { cloudsOverShader } = await import('/src/sandbox/sky/overlay.wgsl.ts')
+      const { engine, device, scene, fragment, Matrix, RawTexture, Constants, ShaderLanguage } = window.fixture
+      const depth = engine.createMultipleRenderTarget({ width: 1, height: 1 }, {
+        textureCount: 1, generateMipMaps: false, generateDepthBuffer: true, generateDepthTexture: true,
+        depthTextureFormat: Constants.TEXTUREFORMAT_DEPTH32_FLOAT,
+      }, true)
+      const viewDepth = depth.depthStencilTexture._hardwareTexture.underlyingResource.createView()
       const fx = await fragment({
-        source: cloudsOverShader.replace('in vec2 vUV', 'varying vec2 vUV'),
+        source: cloudsOverShader, shaderLanguage: ShaderLanguage.WGSL,
         uniforms: ['observer', 'cloudView', 'landView', 'sunward', 'planetKm', 'clip',
-          'lens', 'landReach', 'cloudy', 'aloft', 'airMass'],
+          'lens', 'landReach', 'cloudy', 'aloft', 'airMass', 'overview'],
         samplers: ['landLight', 'cloudLight', 'cloudAway', 'surfaceMeta', 'depthMap'],
       })
       // Look down through the high ice.
@@ -32,8 +37,15 @@ if (process.argv.includes('--gpu'))
       input('cloudAway', [0.135, 0.28, 0.03, 0])
       async function draw(share, code = 0, clouds = true, metres = 9000, z = 0, aloft = 9) {
         input('surfaceMeta', [0, 0, 0, code / 255])
-        input('depthMap', [z, 0, 0, 1])
+        const commands = device.createCommandEncoder()
+        commands.beginRenderPass({
+          colorAttachments: [], depthStencilAttachment: {
+            view: viewDepth, depthLoadOp: 'clear', depthClearValue: z, depthStoreOp: 'store',
+          },
+        }).end()
+        device.queue.submit([commands.finish()])
         fx.draw(e => {
+          e._bindTexture('depthMap', depth.depthStencilTexture)
           e.setMatrix('observer', observer).setMatrix('cloudView', view).setMatrix('landView', view)
           e.setFloat3('sunward', 0, 1, 0).setFloat('planetKm', 1000)
           e.setFloat2('clip', metres, 80000).setFloat4('airMass', ...airMass)
@@ -93,6 +105,7 @@ if (process.argv.includes('--gpu'))
       rows.tangent = await down(0.05, 56000, 11.5)
       rows.beyond = await down(0.5, 8200, 12)
       fx.dispose()
+      depth.dispose()
       return rows
     })
 

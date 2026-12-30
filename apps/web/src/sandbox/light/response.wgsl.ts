@@ -18,3 +18,13 @@ fn encode(light: vec3f) -> vec3f { return pow(max(light,vec3f(0.)),vec3f(1./2.2)
 fn decode(value: vec3f) -> vec3f { return pow(max(value,vec3f(0.)),vec3f(2.2)); }
 fn adopt(shown: vec3f) -> vec3f { return encode(adopted(shown)); }
 `
+
+// Catmull-Rom history can undershoot near bright limbs. Clip only for
+// display and use the same response over the last row of local terrain.
+export const planetResponse = /* wgsl */ `
+${sceneResponse}
+fn film(light: vec3f) -> vec3f {
+  let v = encode(1.-exp(-5.6*max(light,vec3f(0.))));
+  return mix(v,v*v*(3.-2.*v),.8);
+}
+`

@@ -6,7 +6,7 @@ import test from 'node:test'
 if (process.argv.includes('--gpu'))
   test('a dark planet edge stays dark after subpixel motion in the sky and terrain overlay', async () => {
     const counts = await withGPU(async () => {
-      const { film } = await import('/src/sandbox/aloft/shader.ts')
+      const { planetResponse } = await import('/src/sandbox/light/response.wgsl.ts')
       const { cloudHistory, historyVertex, skyLayer } = await import('/src/sandbox/sky/history.wgsl.ts')
       const { scene, fragment, RawTexture, Matrix, Constants, ShaderLanguage } = window.fixture
       const size = 32
@@ -19,12 +19,14 @@ if (process.argv.includes('--gpu'))
       })
       const curve = await fragment({
         width: size, height: size, outputs: ['rgba32float'], samplers: ['planetMap'],
-        source: `precision highp float;
-          uniform highp sampler2D planetMap;
-          ${film}
-          void main(){
-            vec3 c=texelFetch(planetMap,ivec2(gl_FragCoord.xy),0).rgb;
-            gl_FragColor=vec4(c.r,film(c));
+        shaderLanguage: ShaderLanguage.WGSL,
+        source: `
+          var planetMap: texture_2d<f32>;
+          ${planetResponse}
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let c = textureLoad(planetMap,vec2i(input.position.xy),0).rgb;
+            fragmentOutputs.color = vec4f(c.r,film(c));
           }`,
       })
       const half = pixels => new Uint16Array(Float16Array.from(pixels).buffer)

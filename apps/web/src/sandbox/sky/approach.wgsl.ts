@@ -1,3 +1,4 @@
+import { softView } from './air.wgsl.ts'
 import { cloudyAir, highIce } from './local.wgsl.ts'
 
 // The observer, the sun and the clouds all use the same local optical
@@ -26,12 +27,7 @@ fn scatteringAt(e: f32, cosine: f32, tint: vec3f) -> vec3f {
   return (1.-exp(-extinction))*sky*18.6/max(vec3f(.0001),extinction);
 }
 
-fn softView(picture: texture_2d<f32>, linear: sampler, at: vec2f) -> vec4f {
-  let rim = .5/vec2f(textureDimensions(picture));
-  let side = vec2f(rim.x,-rim.y);
-  return .25*(textureSampleLevel(picture,linear,at+rim,0.)+textureSampleLevel(picture,linear,at-rim,0.)
-             +textureSampleLevel(picture,linear,at+side,0.)+textureSampleLevel(picture,linear,at-side,0.));
-}
+${softView}
 struct LocalBank { light: vec4f, gap: f32 }
 fn lowClouds(d: vec3f, angle: f32, position: vec2f, pixel: f32) -> LocalBank {
   if (uniforms.cloudReady<=0.) { return LocalBank(clearAir,1.); }

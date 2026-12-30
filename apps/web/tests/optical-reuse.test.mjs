@@ -42,7 +42,7 @@ if (process.argv.includes('--gpu')) test('WebGPU glare preserves moving points, 
     const { engine, device, read, fragment, Constants } = window.fixture
     const { glarePyramid } = await import('/src/sandbox/light/images.ts')
     const { Bloom } = await import('/src/sandbox/light/bloom.ts')
-    const { filmShader } = await import('/src/sandbox/light/passes.ts')
+    const { filmShader } = await import('/src/sandbox/light/film.wgsl.ts')
     const filter = new Bloom(engine)
     function frame(width, height) {
       const images = []
@@ -112,15 +112,14 @@ if (process.argv.includes('--gpu')) test('WebGPU glare preserves moving points, 
     const f = frame(width, height)
     f.run(x => x & 8 ? .17 : .11, (x, y) => x === 16 && y > 16 && y < 48 ? 4 : 0)
     const film = await fragment({
-      source: filmShader.replace('in vec2 vUV', 'varying vec2 vUV'), width, height, outputs: ['rgba16float'],
-      uniforms: ['pitch', 'glareScale', 'bloom', 'frame', 'exposure', 'raw'], samplers: ['source', 'glow', 'meter'],
+      source: filmShader, shaderLanguage: window.fixture.ShaderLanguage.WGSL, width, height, outputs: ['rgba16float'],
+      uniforms: ['glareScale', 'bloom', 'frame', 'exposure', 'raw'], samplers: ['source', 'glow', 'meter'],
     })
     async function composite(bloom) {
       film.draw(e => {
         e._bindTexture('source', f.source.texture)
         e._bindTexture('glow', f.chain.wide[0].texture)
         e._bindTexture('meter', f.chain.meter.texture)
-        e.setFloat2('pitch', 1 / width, 1 / height)
         e.setFloat2('glareScale', ...f.chain.glareScale)
         e.setFloat('bloom', bloom)
         e.setFloat('exposure', 1)

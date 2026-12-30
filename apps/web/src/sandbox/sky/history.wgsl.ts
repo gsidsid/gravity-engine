@@ -91,7 +91,7 @@ fn sharp(uv: vec2f) -> vec4f {
   return s / (w.x*w.y + w.x*(w0.y+w3.y) + w.y*(w0.x+w3.x));
 }
 
-// Match cloudFace in cloudscape.ts. Orbital distances are in planet radii.
+// Local distance matches temporal reconstruction. Orbital distances are in planet radii.
 fn distanceToCloud(info: vec4f, body: f32) -> f32 {
   let mean = info.r / body;
   if (uniforms.layer != localBank) { return max(1e-6, mean); }

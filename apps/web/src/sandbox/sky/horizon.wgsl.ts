@@ -1,7 +1,7 @@
 import { moonView } from '../aloft/moon.ts'
 import { wandererView } from '../aloft/wanderers.ts'
 import { planetView } from '../aloft/planet.wgsl.ts'
-import { sceneResponse } from '../light/response.wgsl.ts'
+import { planetResponse } from '../light/response.wgsl.ts'
 import { cloudOnto } from './air.wgsl.ts'
 import { localSky } from './approach.wgsl.ts'
 import { starrySky } from './celestial.wgsl.ts'
@@ -22,13 +22,8 @@ ${moonView}
 ${wandererView}
 ${localSky}
 ${planetView}
-${sceneResponse}
+${planetResponse}
 ${cloudOnto}
-
-fn film(light: vec3f) -> vec3f {
-  let v = encode(1.-exp(-5.6*max(light,vec3f(0.))));
-  return mix(v,v*v*(3.-2.*v),.8);
-}
 
 fn skyPlanet(d: vec3f, b: f32, c: f32, h: f32, pixel: f32) -> Planet {
   if (uniforms.planetDrawn<.5) {

@@ -64,7 +64,7 @@ export type PlanetWeather = {
   theme: 'alpine' | 'dune' | 'ice' | 'ocean' | 'meadow' | 'badlands' | 'marsh'
 }
 
-const bankUniforms = ['cloudReady', 'sun', 'climate', 'advection', 'height', 'opticalColumn', 'cloudDeck', 'cloudOrigin', 'groundHaze']
+const bankUniforms = ['cloudReady', 'sun', 'climate', 'advection', 'height', 'cloudDeck', 'cloudOrigin', 'groundHaze']
 // A periodic density volume built once from overlapping, seeded puffs.
 // Rendering can sample a full cloud bank with a single trilinear lookup.
 function cumulus(scene: Scene) {
@@ -401,7 +401,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       if (!((Math.max(body.z, middle.z, kind.w) > 0.01 || icy !== 0) && low && scape.ready && sky.isEnabled())) return
       const ready = picture.draw(camera, { lens: lens.asArray(), arriving: cloudReady < 1, clear: below(camera) }, (effect) => {
         effect.setVector3('sun', toSun).setVector3('climate', climate).setVector3('advection', advection)
-        effect.setFloat('height', aloft).setVector4('opticalColumn', column).setVector4('cloudDeck', deck)
+        effect.setFloat('height', aloft).setVector4('cloudDeck', deck)
         effect.setVector2('cloudOrigin', origin).setColor3('groundHaze', scene.fogColor)
         effect.setVector4('cloudBody', body).setVector4('cloudStyle', style).setVector4('cloudLook', look)
         effect.setVector2('cloudLean', lean).setVector4('cloudKind', kind).setVector4('cloudMiddle', middle)

@@ -67,47 +67,6 @@ export type CloudPlace = { axes?: readonly (readonly number[])[]; lens: readonly
  * new, and those of its neighbours between them. */
 export const paced = (count: number, all = cloudBlock * cloudBlock) => Math.floor(count / all) + (count % all) / all / 0.61803399
 
-/** What the second picture of the low sky says, in km and times the share `body`
- * that is covered: the mean distance of all cloud on a ray first, and third where
- * the first of it begins. A ray often passes a near cloud and then a far one, so
- * the mean alone says of neither where it is. */
-export const cloudFace = `
-// Where the cloud is that hides most, as seen from the lens.
-float cloudFace(vec3 far,float body){
-  float front=far.b/body;
-  return max(.001,front+.7*min(max(0.,far.r/body-front),.3+.05*front));
-}
-// Share of the cloud on a ray that lies before something at a distance.
-float cloudBefore(vec3 far,float body,float at){
-  float front=far.b/body;
-  return 1.-exp(-1.3*max(0.,at-front)/max(.04+.01*front,far.r/body-front));
-}`
-
-/** What of the picture of the clouds lies before something at a distance. */
-export const cloudOnto = `
-${cloudFace}
-// The ice map holds the whole column, without a depth per strand. Clip
-// it to the part traversed before the surface, using the same curved ray
-// as iceOver. The nearest point to the planet bounds a grazing ray.
-float iceBefore(float eye,float up,float at){
-  float turn=-up*planetKm,t=min(at,turn);
-  float top=min(eye,iceTop),bottom=max(iceFrom,eye+.5*up*turn);
-  float hit=eye+t*(up+.5*t/planetKm);
-  return max(0.,top-max(hit,bottom))/max(.001,top-bottom);
-}
-// Their light and transmittance up to the hit, in km. A downward
-// picture holds the low clouds already dimmed by the high ice.
-vec4 cloudOnto(vec4 bank,vec3 far,vec3 ice,float up,float eye,float at){
-  float much=far.g,body=1.-bank.a-much;
-  // A slope that rises into a cloud sinks into it softly.
-  float before=body>.002?cloudBefore(far,body,at):0.;
-  vec4 low=vec4(max(bank.rgb-much*ice,vec3(0.)),body)*before;
-  if(up<0.&&much>0.)low+=vec4(ice,1.)*(much*iceBefore(eye,up,at));
-  // Inside a cloud the ship stays in sight of a lens that follows it.
-  low*=smoothstep(.08,.6,at);
-  return vec4(low.rgb,1.-low.a);
-}`
-
 // The three layers differ in how they trace fresh rays. One WGSL
 // reconstruction program carries them across frames with separate histories.
 export function createCloudPicture(

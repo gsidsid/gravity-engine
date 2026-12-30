@@ -1,5 +1,4 @@
-import { film } from '../aloft/shader'
-import { camera, opening, response, sampling } from './glsl'
+import { camera, response, sampling } from './glsl'
 import { viewTraversal } from './trace'
 import { shelter } from './rain'
 import { rainReceiver } from '../renderer/rainGround.ts'
@@ -13,8 +12,6 @@ import { lampsGLSL } from './lamps'
 import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
-import { iceLight } from '../sky/approach'
-import { cloudFace, cloudOnto } from '../sky/cloudscape'
 
 const arithmetic = `
 precision highp float;
@@ -779,100 +776,6 @@ ${traced ? pathLighting : probeLighting}  // Leaves of a crown, a fern or a tuft
 }`
 ).replaceAll('COARSE', String(COARSE)).replaceAll('WHIRLS', String(whirlCount))
 
-/** A single overlay over lit geometry. Nearby clouds stop at the surface.
- * Where the planet takes over, match the sky's full column, including high ice.
- * Keep the same light when the last local geometry retires. */
-export const cloudsOverShader =
-  head +
-  response +
-  camera +
-  haze +
-  String.raw`
-layout(location=0) out vec4 outColor;
-uniform highp sampler2D depthMap;
-uniform sampler2D surfaceMeta,landLight,cloudLight,cloudAway;
-uniform mat4 landView,cloudView;
-uniform vec3 landReach,sunward;
-uniform float cloudy,aloft,planetKm;
-${film}
-${iceLight}
-${cloudOnto}
-void main(){
-  ivec2 q=ivec2(gl_FragCoord.xy);
-  float z=texelFetch(depthMap,q,0).r;
-  bool open=z>=1.;
-  if(open){
-    if(cloudy<.5||airMass.x<=0.||murk()<=.25)discard;
-    // The last row of distant sea can round to far depth. Its material
-    // is still present and must see the same clouds as the next row.
-    open=texelFetch(surfaceMeta,q,0).a==0.;
-  }
-  vec3 ray=worldAt(vUV,metres(z))-observer[3].xyz;
-  float km=length(ray)*.001;
-  if(km<=.08)discard;
-  // Ships and other moving objects never become part of the planet.
-  float share=0.;
-  vec3 planet=vec3(0.);
-  float land=0.;
-  if(!open&&landReach.z>0.&&km>landReach.x&&int(texelFetch(surfaceMeta,q,0).a*255.+.5)<8){
-    vec4 there=landView*vec4(ray,0.);
-    if(there.w>0.&&all(lessThanEqual(abs(there.xy),vec2(there.w)))){
-      share=landReach.z*smoothstep(landReach.x,landReach.y,km);
-      vec4 lit=textureLod(landLight,there.xy/there.w*.5+.5,0.);
-      planet=adopt(film(lit.rgb));
-      land=planetKm/max(1e-5,lit.a);
-    }
-  }
-  vec3 colour=vec3(0.);
-  float alpha=0.;
-  if(cloudy>.5){
-    vec4 there=cloudView*vec4(ray,0.);
-    if(there.w>0.){
-      // Four soft looks, as the sky takes them.
-      vec2 spot=there.xy/there.w*.5+.5,rim=.5/vec2(textureSize(cloudLight,0)),side=rim*vec2(1.,-1.);
-      vec4 bank=.25*(textureLod(cloudLight,spot+rim,0.)+textureLod(cloudLight,spot-rim,0.)
-        +textureLod(cloudLight,spot+side,0.)+textureLod(cloudLight,spot-side,0.));
-      if(bank.a<.996){
-        if(open){
-          // Over geometry, local clouds are lit after the haze. Open sky
-          // already had those clouds when the haze dimmed the whole sky.
-          // Restore only the missing share, retaining the clear gaps.
-          float lost=1.-exp(-skyPath(normalize(ray).y)*(murk()-.25));
-          float body=min(1.,1.-bank.a),missing=body*lost;
-          // Ordinary alpha blending also dims the surviving part.
-          float add=missing/max(.0001,1.-body+missing);
-          outColor=vec4(adopt(sqrt(max(bank.rgb,vec3(0.))/body)),add);
-          return;
-        }
-        vec3 far=.25*(textureLod(cloudAway,spot+rim,0.).rgb+textureLod(cloudAway,spot-rim,0.).rgb
-          +textureLod(cloudAway,spot+side,0.).rgb+textureLod(cloudAway,spot-side,0.).rgb);
-        // Both depths see the same cloud and high ice as the sky. Blend
-        // in the light units of the target before the final film response.
-        vec3 ice=iceLight(sunward.y);
-        float up=ray.y*.001/km;
-        if(share>0.){
-          vec4 seen=cloudOnto(bank,far,ice,up,aloft,land);
-          float body=1.-seen.a;
-          if(body>=.004)planet=mix(planet,adopt(sqrt(max(seen.rgb,vec3(0.))/body)),body);
-        }
-        if(share<1.){
-          vec4 seen=cloudOnto(bank,far,ice,up,aloft,km);
-          float body=1.-seen.a;
-          if(body>=.004){
-            alpha=(1.-share)*body*(1.-.68*detailThroughAir(up,km));
-            colour=alpha*adopt(sqrt(max(seen.rgb,vec3(0.))/body));
-          }
-        }
-      }
-    }
-  }
-  colour+=share*planet;
-  alpha+=share;
-  if(alpha<=0.)discard;
-  // ALPHA_COMBINE applies alpha once, to the sum of both contributions.
-  outColor=vec4(colour/alpha,alpha);
-}`
-
 // Keep the complete fragment reference, including its generated tap code,
 // inside the removable call. Production builds only the WGSL kernel.
 export const resolveShader = /* @__PURE__ */ resolveFragment()
@@ -910,7 +813,10 @@ vec4 readLight(ivec2 p,out float depth){
   if(broken(c)){depth=-1.;return vec4(0.);}
   return vec4(toY(calm(clamp(c.rgb,vec3(0.),vec3(64.)))),c.a);
 }
-${cloudFace}
+float cloudFace(vec3 far,float body){
+  float front=far.b/body;
+  return max(.001,front+.7*min(max(0.,far.r/body-front),.3+.05*front));
+}
 // What the sky shows is not all infinitely far away: the ground of the planet from
 // high above, and clouds. In metres.
 float veil=0.; // share that clouds cover
@@ -1203,34 +1109,4 @@ void main(){
   }
   float gain=mix(1.,clamp(pow(.14/exp(sum*.0625),.65),1.,2.9),open);
   outColor=vec4(broken(gain)?1.:gain,0.,0.,1.);
-}`
-
-export const filmShader =
-  head +
-  `layout(location=0) out vec4 outColor;` +
-  response +
-  opening +
-  String.raw`
-uniform sampler2D source,glow;
-uniform vec2 pitch,glareScale;
-uniform float bloom,frame,exposure,raw;
-float grain(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
-void main(){
-  vec3 e=textureLod(source,vUV,0.).rgb;
-  if(raw>.5){outColor=vec4(e,1.);return;}
-  vec3 n=textureLod(source,vUV+vec2(0.,pitch.y),0.).rgb,s=textureLod(source,vUV-vec2(0.,pitch.y),0.).rgb;
-  vec3 a=textureLod(source,vUV+vec2(pitch.x,0.),0.).rgb,b=textureLod(source,vUV-vec2(pitch.x,0.),0.).rgb;
-  // Restore the edge contrast a temporal filter takes away, inside the local range.
-  vec3 lo=min(e,min(min(n,s),min(a,b))),hi=max(e,max(max(n,s),max(a,b)));
-  e=clamp(e+(e*4.-n-s-a-b)*.13,lo,hi);
-  vec3 light=unpack(e);
-  light=mix(light,textureLod(glow,vUV*glareScale,0.).rgb,bloom);
-  vec2 c=vUV-.5;
-  light*=exposure*opened()*(1.-.34*dot(c,c));
-  // Film holds more detail in shade than this curve does. Pure black stays.
-  light*=1.+.4*exp(-luminance(light)*24.);
-  vec3 shown=pack(toneCurve(light));
-  float g=grain(gl_FragCoord.xy+mod(frame,61.)*17.13)-.5;
-  shown+=g*(.006+.012*(1.-luminance(shown))*sqrt(max(0.,luminance(shown))));
-  outColor=vec4(shown,1.);
 }`

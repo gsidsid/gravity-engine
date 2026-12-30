@@ -66,3 +66,13 @@ fn cloudOnto(bank: vec4f, far: vec3f, ice: vec3f, up: f32, eye: f32, at: f32, ra
   return vec4f(low.rgb,1.-low.a);
 }
 `
+
+// A half-texel footprint shared by the sky and its continuation over geometry.
+export const softView = /* wgsl */ `
+fn softView(picture: texture_2d<f32>, linear: sampler, at: vec2f) -> vec4f {
+  let rim = .5/vec2f(textureDimensions(picture));
+  let side = vec2f(rim.x,-rim.y);
+  return .25*(textureSampleLevel(picture,linear,at+rim,0.)+textureSampleLevel(picture,linear,at-rim,0.)
+             +textureSampleLevel(picture,linear,at+side,0.)+textureSampleLevel(picture,linear,at-side,0.));
+}
+`

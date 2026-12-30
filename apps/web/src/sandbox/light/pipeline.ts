@@ -4,6 +4,7 @@ import { snowClearance } from '../renderer/snowReach'
 import { GroundRain } from '../renderer/rainGround'
 import { TerrainAir } from '../renderer/terrainAir'
 import { bankReach, bedClearance } from './rings'
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.multiRender'
 import '@babylonjs/core/Engines/WebGPU/Extensions/engine.renderTarget'
@@ -43,9 +44,9 @@ import { WaveletCheck } from './waveletCheck'
 import { ViewImages } from './images'
 import { Bloom } from './bloom'
 import { Temporal } from './temporal'
+import { cloudsOverShader } from '../sky/overlay.wgsl.ts'
+import { filmShader } from './film.wgsl.ts'
 import {
-  cloudsOverShader,
-  filmShader,
   smoothShader,
   growShader,
   meterShader,
@@ -311,6 +312,15 @@ export class Pipeline {
         uniformNames,
         samplerNames,
       })
+    const screen = (name: string, fragmentShader: string, uniformNames: string[], samplerNames: string[]) =>
+      new EffectWrapper({
+        engine: this.engine,
+        name: 'Light • ' + name,
+        shaderLanguage: ShaderLanguage.WGSL,
+        fragmentShader,
+        uniformNames,
+        samplerNames,
+      })
     const eye = ['lens', 'clip', 'observer'],
       main = ['depthMap', 'emission', 'surfaceNormal', 'surfaceBase', 'surfaceMeta']
     this.stages = {
@@ -321,7 +331,7 @@ export class Pipeline {
         ['depthMap', 'hull'],
       ),
       mist: stage('light in the air', mistShader, [...eye, 'full'], ['lit', 'halo', 'core', 'depthMap']),
-      cloudsOver: stage('clouds over the ground', cloudsOverShader,
+      cloudsOver: screen('clouds over the ground', cloudsOverShader,
         [...eye, 'cloudView', 'sunward', 'cloudy', 'aloft', 'planetKm', 'landView', 'landReach', 'airMass', 'overview'],
         ['depthMap', 'surfaceMeta', 'cloudLight', 'cloudAway', 'landLight']),
       mingle: stage('hot air over the frame', minglesShader, [], ['lit', 'air']),
@@ -351,10 +361,10 @@ export class Pipeline {
       shrink: !controls || this.bloom ? undefined : stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
       grow: !controls || this.bloom ? undefined : stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
       meter: !controls || this.bloom ? undefined : stage('exposure', meterShader, ['open', 'glareScale'], ['glare']),
-      film: stage(
+      film: screen(
         'film',
         filmShader,
-        ['pitch', 'glareScale', 'bloom', 'frame', 'exposure', 'raw'],
+        ['glareScale', 'bloom', 'frame', 'exposure', 'raw'],
         ['source', 'glow', 'meter'],
       ),
     }
@@ -1229,7 +1239,6 @@ export class Pipeline {
     effect._bindTexture('glow', source.texture!)
     effect._bindTexture('meter', t.meter.texture!)
     effect.setFloat2('glareScale', ...t.glareScale)
-    effect.setFloat2('pitch', 1 / t.width, 1 / t.height)
     effect.setFloat('bloom', frame.bloom)
     effect.setFloat('frame', this.count)
     effect.setFloat('exposure', this.exposure)
