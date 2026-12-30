@@ -13,10 +13,16 @@ export const wetFinish = String.raw`
         // Fractured margins and a relatively narrow, smoother centre.
         // A drain or expansion joint still keeps its embossed normal.
         float bed=.353*low+.227*(1.-broadBed)+.194*grit+.125*grain+.101*fine;
-        float threshold=.722-.242*smoothstep(.24,.98,wetness);
+        // Snow on a cleared street feeds a thin film between the
+        // exposed chips as it melts. The curb bank is applied later.
+        // Use the surveyed deck, never the apron or the land below it.
+        float thaw=yard>.5&&abs(ward.y)<.24&&fall.z>.0&&(walk.z>0.||deiced)
+          ?smoothstep(.22,.64,wetness)*(1.-smoothstep(.68,.94,wetness)):0.;
+        float surfaceWet=wetness+thaw*max(0.,.895-wetness);
+        float threshold=.722-.242*smoothstep(.24,.98,surfaceWet);
         float deposit=smoothstep(threshold-.058,threshold+.051,bed);
         float glaze=level*ward.x*localCeiling.w*(1.-smoothstep(66.,120.,distanceM))
-          *smoothstep(.17,.81,wetness)*min(1.,damp*1.4);
+          *smoothstep(.17,.81,surfaceWet)*min(1.,damp*(1.4+.39*thaw));
         // The finest chips disappear at a grazing angle before the
         // shallow banks disappear. This term changes both the base
         // pigment and the breadth of the reflected image.

@@ -22,7 +22,9 @@ export function yard(g:Works,theme:PortTheme,family:number,detail:number){
   const paint=metal.enamel(ice?0xc65d32:dry?0x934024:0x256260)
   const frame=metal.satin(ice?0x485c6e:dry?0x654132:0x4d5d5c)
   const roof=metal.grit(ice?0x808b94:dry?0x9d7253:0x75786d)
-  const light=ice?warm:dry?metal.optic(0xf0b572):metal.optic(0xbadadc)
+  // The winter throughway uses broad white inspection strips so a
+  // driver can see slush and markings. Keep amber for the gate beacons.
+  const light=ice?metal.optic(0xe4eff0):dry?metal.optic(0xf0b572):metal.optic(0xbadadc)
   const asphalt=metal.grit(ice?0x505858:dry?0x675751:0x555753)
   const box=(m:Coating,x:number,y:number,z:number,w:number,h:number,d:number,r=0)=>
     t.box(m,[x,y,z],[w,h,d],fine?r:0)
