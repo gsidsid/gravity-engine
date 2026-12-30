@@ -9,7 +9,7 @@ import { project } from '../src/sandbox/streetscape/promenade/raster.ts'
 
 // A shader that links still fails at draw time if its worker has not
 // supplied a resource. Keep the pavement visible before any venue exists.
-export async function exercise({ scene, engine, FreeCamera, Vector3, RawTexture, RawCubeTexture, Constants }) {
+export async function exercise({ scene, engine, ShaderLanguage, FreeCamera, Vector3, RawTexture, RawCubeTexture, Constants }) {
   const eye = [0, 3, 4], sun = new Vector3(0, 1, 0)
   scene.useRightHandedSystem = true
   scene.activeCamera = new FreeCamera('observer', new Vector3(...eye), scene)
@@ -36,6 +36,7 @@ export async function exercise({ scene, engine, FreeCamera, Vector3, RawTexture,
   const receiver = pavement.material = new ShaderMaterial('pavement', scene, {
     vertexSource: kerbVertex, fragmentSource: kerbFragment,
   }, {
+    shaderLanguage: ShaderLanguage.WGSL,
     attributes: ['position', 'normal', 'color'], defines: ['#define STREETS'],
     uniforms: ['world', 'viewProjection', 'projection', 'cameraPosition', 'sun', 'chartEye', 'mist', 'density', 'streetCut'],
     samplers: ['guideways', 'castPage'],
@@ -49,7 +50,7 @@ export async function exercise({ scene, engine, FreeCamera, Vector3, RawTexture,
     await scene.whenReadyAsync()
     engine.beginFrame()
     scene.render()
-    const pixels = engine.readPixels(16, 16, 1, 1)
+    const pixels = engine.readPixels(engine.getRenderWidth() >> 1, engine.getRenderHeight() >> 1, 1, 1)
     engine.endFrame()
     return Array.from(await pixels).slice(0, 3)
   }
@@ -130,5 +131,55 @@ export async function street(fixture) {
   await draw('distantSteam','Forced draught',[0,20,-162],[23,13,0])
   live.dispose()
   probe.dispose()
+  return finish()
+}
+
+// Real venue stock covers every finish, including the bar, heaters, water,
+// cloth and backlit menus. Drive the production upload and arrival logic with
+// deterministic deliveries, independent of network or worker scheduling.
+export async function promenade(fixture) {
+  const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
+  const { scene, Vector3 } = fixture
+  const { root, shot, finish } = stage(fixture)
+  const sun = new Vector3(.279,.951,.12)
+  for (const [weather, climate] of [['alpine','SUMMIT'],['ice','ICE'],['badlands','COPPER']]) {
+    const host = { use: 'garden', position: [0,0,0], tile: 0, turn: 0, c: 1, s: 0 }
+    const summit = climate === 'SUMMIT'
+    const street = rooms(root, weather, undefined, ['#define ' + climate], summit ? host : undefined)
+    const site = [0,4.5,-15]
+    const update = eye => street.update(eye,sun,[8,0,2],9)
+    const original = window.Worker
+    let studio, request
+    try {
+      window.Worker = class {
+        constructor() { studio = this }
+        postMessage(job) { if ('dx' in job) request = job }
+        terminate() {}
+      }
+      street.hit(host,site)
+      update(site)
+    } finally { window.Worker = original }
+    const pieces = summit ? ['garden','bar'] : ['garden']
+    const layers = pieces.map(piece => fabricate(piece,weather))
+    for (const parts of layers) studio.onmessage({ data: { parts, form: 0 } })
+    const until = performance.now()+30000
+    const mesh = piece => scene.meshes.find(m => m.isEnabled() && m.name.includes(piece+' 0 '))
+    while (!request || !pieces.every(piece => mesh(piece)?.isReady(true))) {
+      if (performance.now()>until) throw Error('Venue did not arrive for '+weather)
+      update(site)
+      await new Promise(done => setTimeout(done,10))
+    }
+    studio.onmessage({ data: { request, pixels: project(layers,request.dx,request.dz,false) } })
+    for (let i=0; i<12; i++) update(site)
+    await shot(weather+'Garden',mesh('garden'),site,[-3,1,0])
+    const near = [-4,1.8,-2]
+    update(near)
+    await shot(weather+'Timber',mesh('garden'),near,[-6.18,1,-2.2])
+    if (summit) await shot('summitStaff',mesh('bar'),near,[-7.8,1.3,0])
+    const night = [0,4.2,-4.5]
+    street.update(night,new Vector3(.4,-.916,.02),[0,0,1],23)
+    await shot(weather+'Night',mesh('garden'),night,[6.4,.48,-4.7])
+    street.dispose()
+  }
   return finish()
 }

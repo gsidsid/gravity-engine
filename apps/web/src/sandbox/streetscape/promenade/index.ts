@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -43,6 +44,7 @@ export function createPromenade(root: TransformNode, data: LandData, fronts: Fro
         fragmentSource: kerbFragment,
       },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position', 'normal', 'color'],
         uniforms: [
           'world',

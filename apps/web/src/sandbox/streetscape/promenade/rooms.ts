@@ -1,3 +1,4 @@
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -92,6 +93,7 @@ export function rooms(
       scene,
       { vertexSource: pavilionVertex, fragmentSource: pavilionFragment },
       {
+        shaderLanguage: ShaderLanguage.WGSL,
         attributes: ['position', 'normal', 'color', 'uv', 'uv2'],
         uniforms: [
           'world',

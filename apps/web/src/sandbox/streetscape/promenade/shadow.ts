@@ -87,32 +87,42 @@ export function lightMap(scene: Scene) {
   }
 }
 
-export const castShader = `
-uniform sampler2D castPage;
-uniform vec3 centre,axes,slope;
-vec3 terrace(vec3 p){
-  vec3 q=p-centre;
-  return vec3(q.x*axes.x-q.z*axes.z,q.y,q.x*axes.z+q.z*axes.x);
+export const castShader = /* wgsl */ `
+var castPage: texture_2d<f32>;
+uniform centre: vec3f;
+uniform axes: vec3f;
+uniform slope: vec3f;
+
+fn terrace(p: vec3f) -> vec3f {
+  let q = p-uniforms.centre;
+  let axes = uniforms.axes;
+  return vec3f(q.x*axes.x-q.z*axes.z,q.y,q.x*axes.z+q.z*axes.x);
 }
-vec2 localShade(vec3 p,vec3 n){
-  if(abs(p.x)>13.91||abs(p.z)>13.91||abs(p.y)>9.91||length(axes.xz)<.5)return vec2(1.);
-  vec2 st=(p.xz-p.y*slope.xz)/28.+.5;
-  vec2 uv=p.xz/28.+.5;
-  float ambient=texture2D(castPage,uv).b;
-  float shade=0.;
-  vec2 q=st*512.-.5,weight=fract(q),ll=floor(q);
-  if(max(abs(st.x-.5),abs(st.y-.5))<.497){
-    // The coarse forms further out lie up to a cell beside the surface that cast
-    // this page. A cell grows with the distance at which its form is shown.
-    float bias=max(.019+.058*(1.-abs(dot(n,sun))),.003*length(eye));
-    for(int j=0;j<2;j++)for(int i=0;i<2;i++){
-      vec2 tap=vec2(i,j);
-      vec2 a=texture2D(castPage,(ll+tap+.5)/512.).rg;
-      float level=dot(a,vec2(256.,1.))*(255./8192.);
-      vec2 z=1.-abs(weight-tap);
-      shade+=smoothstep(bias,bias+.056,level-p.y)*z.x*z.y;
+fn localShade(p: vec3f, n: vec3f, range: f32) -> vec2f {
+  if (abs(p.x)>13.91 || abs(p.z)>13.91 || abs(p.y)>9.91 || length(uniforms.axes.xz)<.5) {
+    return vec2f(1.);
+  }
+  let size = vec2f(textureDimensions(castPage));
+  let st = (p.xz-p.y*uniforms.slope.xz)/28.+.5;
+  let uv = p.xz/28.+.5;
+  let ambient = textureLoad(castPage,vec2i(uv*size),0).b;
+  var shade = 0.;
+  if (max(abs(st.x-.5),abs(st.y-.5))<.497) {
+    // A far form can lie up to one cell off the casting surface.
+    let bias = max(.019+.058*(1.-abs(dot(n,uniforms.sun))),.003*range);
+    let q = st*size-.5;
+    let weight = fract(q);
+    let ll = vec2i(floor(q));
+    for (var j=0; j<2; j++) {
+      for (var i=0; i<2; i++) {
+        let tap = vec2i(i,j);
+        let a = textureLoad(castPage,ll+tap,0).rg;
+        let level = dot(a,vec2f(256.,1.))*(255./8192.);
+        let z = 1.-abs(weight-vec2f(tap));
+        shade += smoothstep(bias,bias+.056,level-p.y)*z.x*z.y;
+      }
     }
   }
-  return vec2(1.-.934*shade,1.-.873*ambient*(1.-smoothstep(.172,.361,p.y)));
+  return vec2f(1.-.934*shade,1.-.873*ambient*(1.-smoothstep(.172,.361,p.y)));
 }
 `

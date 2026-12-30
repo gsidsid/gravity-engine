@@ -5,7 +5,7 @@ import { softwareWebGPU } from './gpu-observer.mjs'
 import { withGPU } from '../tests/gpu-fixture.mjs'
 
 async function sweep({ first, size, streetsOnly }) {
-  const { device, engine, EffectWrapper } = window.fixture
+  const { device, engine, EffectWrapper, ShaderLanguage } = window.fixture
   const phase = name => console.debug('WebGPU phase ' + name)
   const load = path => {
     phase(path)
@@ -15,7 +15,6 @@ async function sweep({ first, size, streetsOnly }) {
   const { settleShader } = await load('light/settle.wgsl')
   const { weatherVertex, soakShader } = await load('light/rain')
   const lighting = await load('light/shade.wgsl')
-  const { bend } = await load('land/curve')
   const lawn = await load('genesis/lawn.wgsl')
   const { crowns } = await load('genesis/crowns.wgsl')
   const { limbs } = await load('genesis/limbs.wgsl')
@@ -36,7 +35,6 @@ async function sweep({ first, size, streetsOnly }) {
   const lit = {
     vertexSource: (await load('land/surface.wgsl')).vertexSource,
     fragmentSource: (await load('land/appearance.wgsl')).fragmentSource,
-    shaderLanguage: window.fixture.ShaderLanguage.WGSL,
   }
   const { rubbleShader, shadeShader } = await load('land/rubble.wgsl')
   const water = await load('ocean/surface')
@@ -51,20 +49,22 @@ async function sweep({ first, size, streetsOnly }) {
   // with just `node scripts/shaders.mjs --streets`.
   const mesh = ['VERTEXCOLOR', 'NUM_BONE_INFLUENCERS 0', 'NUM_MORPH_INFLUENCERS 0', 'FOG']
   const switches = { STREETS: ['guideways'], SUMMIT: ['board', 'instruments'], 'PROBE true': ['probe'], POSTER: ['art'] }
+  const streetBindings = [...Object.values(switches).flat(),'castPage','mineral','timber','field']
   function street(name, vertexSource, fragmentSource, ...flags) {
     const active = flags.filter(Boolean)
     const label = [name, ...active].join(' ')
     const required = name === 'pavilion' ? ['castPage','mineral','timber']
       : name === 'pavement' ? ['castPage'] : name === 'condensate' ? ['field'] : []
-    streetSamplers.set(label, required.concat(active.flatMap(flag => switches[flag] ?? [])))
-    const native = name === 'pavilion' || name === 'pavement' ? {} : { shaderLanguage: lit.shaderLanguage, attachments: 1 }
-    streets.push([label, { vertexSource, fragmentSource, ...native }, ...active, ...mesh])
+    const optional = active.flatMap(flag => flag === 'SUMMIT' && name !== 'pavilion' ? [] : switches[flag] ?? [])
+    streetSamplers.set(label, required.concat(optional))
+    streets.push([label, { vertexSource, fragmentSource, attachments: 1 }, ...active, ...mesh])
   }
   for (const routes of ['STREETS', '']) {
     for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
       for (const probe of ['PROBE true', ''])
         street('pavilion', pavilionVertex, pavilionFragment, routes, climate, probe)
-    for (const ice of ['ICE', '']) street('pavement', kerbVertex, kerbFragment, routes, ice)
+    for (const climate of ['SUMMIT', 'ICE', 'COPPER', ''])
+      street('pavement', kerbVertex, kerbFragment, routes, climate)
   }
   const instances = ['INSTANCES', 'THIN_INSTANCES']
   for (const poster of ['POSTER', ''])
@@ -79,26 +79,26 @@ async function sweep({ first, size, streetsOnly }) {
   }
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
-    ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader, shaderLanguage: lit.shaderLanguage, attachments: 3 }],
-    ['drifts', { ...drifts, shaderLanguage: lit.shaderLanguage }],
+    ['surface weather', { vertexSource: weatherVertex, fragmentSource: soakShader, attachments: 3 }],
+    ['drifts', drifts],
     ['ground of mountains', lit, 'TILED', 'GLOBE', 'SURVEY_AXIS', 'WOODLAND', 'FOREST_FLOOR'],
     ['ground of streets', lit, 'TILED', 'GLOBE', 'STREETS', 'GRADED_SITE', 'ROUNDED_APRON', 'SHORE 0.'],
     ['ground of ice', lit, 'TILED', 'GLACIAL', 'GRADED_SITE'],
     ['contact terrain', lit, 'CONTACT_GROUND', 'GLOBE', 'STREETS'],
     ['cut terrain', lit, 'CUT'],
-    ['grounded stone', { ...rubbleShader, shaderLanguage: lit.shaderLanguage }, 'DRAWN_GROUND', 'GLOBE', 'WOODLAND'],
-    ['grounded stone shade', { ...shadeShader, shaderLanguage: lit.shaderLanguage, attachments: 1 }, 'DRAWN_GROUND'],
+    ['grounded stone', rubbleShader, 'DRAWN_GROUND', 'GLOBE', 'WOODLAND'],
+    ['grounded stone shade', { ...shadeShader, attachments: 1 }, 'DRAWN_GROUND'],
     ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, flowers, shrubs, ferns, crowns, crossed, limbs, stock, herbs, timber, leaves })
-      .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
+      .map(([name, source]) => [name + ' ' + environment, source,
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
-    ['probe lighting', { fragmentSource: lighting.shadeShader(false), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
-    ['path lighting', { fragmentSource: lighting.shadeShader(true), shaderLanguage: lit.shaderLanguage, attachments: 1 }],
+    ['probe lighting', { fragmentSource: lighting.shadeShader(false), attachments: 1 }],
+    ['path lighting', { fragmentSource: lighting.shadeShader(true), attachments: 1 }],
     ...Object.entries({ ...snow, settleShader })
-      .map(([name, fragmentSource]) => [name, { fragmentSource, shaderLanguage: lit.shaderLanguage, attachments: 1 }]),
+      .map(([name, fragmentSource]) => [name, { fragmentSource, attachments: 1 }]),
     ...streets,
   ]
 
-  async function link(name, effect, native, attachments = 4) {
+  async function link(name, effect, attachments = 4) {
     phase('effect compilation')
     await effect.whenCompiledAsync()
     const { sources, stages, shaderProcessingContext } = effect.getPipelineContext()
@@ -106,7 +106,7 @@ async function sweep({ first, size, streetsOnly }) {
     // A misspelled define can silently compile a different shader. Verify
     // the texture bindings Babylon actually emitted on both sides of each switch.
     const expected = streetSamplers.get(name)
-    if (expected) for (const sampler of [...Object.values(switches).flat(),'castPage','mineral','timber','field'])
+    if (expected) for (const sampler of streetBindings)
       if (Object.hasOwn(shaderProcessingContext.availableTextures, sampler) !== expected.includes(sampler))
         throw Error('Unexpected ' + sampler + ' binding in ' + name)
     // Link both entry points in one validation operation. A successful
@@ -117,20 +117,18 @@ async function sweep({ first, size, streetsOnly }) {
     const attributes = []
     let arrayStride = 0
     const locations = (source, type) => source.split('struct ' + type + ' {')[1].split('}')[0]
-    const nativeInput = /@location\((\d+)\)\s+\w+\s*:\s*(f32|vec[234])f?,/g
-    const input = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*in\s+(float|vec[234])\s+\w+\s*;/g
-    for (const [, location, type] of native ? locations(sources.vertex,'VertexInputs').matchAll(nativeInput) : sources.vertex.matchAll(input)) {
-      const n = type === 'float' || type === 'f32' ? 1 : Number(type.at(-1))
+    const nativeInput = /@location\((\d+)\)\s+\w+\s*:\s*(f32|vec[234])(?:f|<f32>)?,/g
+    for (const [, location, type] of locations(sources.vertex,'VertexInputs').matchAll(nativeInput)) {
+      const n = type === 'f32' ? 1 : Number(type.at(-1))
       attributes.push({ shaderLocation: Number(location), offset: arrayStride, format: n === 1 ? 'float32' : 'float32x' + n })
       arrayStride += 4 * n
     }
     if (attributes.length !== shaderProcessingContext.orderedAttributes.length) throw Error('Unaccounted vertex input')
     const buffers = arrayStride ? [{ arrayStride, attributes }] : []
-    const output = /layout\s*\(\s*location\s*=\s*(\d+)\s*\)\s*out\b/g
-    const outputs = native ? locations(sources.fragment,'FragmentOutputs').matchAll(/@location\((\d+)\)/g) : sources.fragment.matchAll(output)
+    const outputs = locations(sources.fragment,'FragmentOutputs').matchAll(/@location\((\d+)\)/g)
     const count = Math.max(0, ...Array.from(outputs, m => Number(m[1]))) + 1
-    if (native && count !== attachments) throw Error('Incomplete surface attachments')
-    const targets = Array.from({ length: count }, (_, i) => ({ format: native && attachments === 4 && !i ? 'rgba16float' : 'rgba8unorm' }))
+    if (count !== attachments) throw Error('Incomplete surface attachments')
+    const targets = Array.from({ length: count }, (_, i) => ({ format: attachments === 4 && !i ? 'rgba16float' : 'rgba8unorm' }))
     phase('pipeline creation')
     await device.createRenderPipelineAsync({
       label: name, layout: 'auto',
@@ -142,7 +140,7 @@ async function sweep({ first, size, streetsOnly }) {
   }
 
   const results = []
-  for (const [name, { vertexSource, fragmentSource, shaderLanguage, attachments }, ...flags] of jobs.slice(first, first + size)) {
+  for (const [name, { vertexSource, fragmentSource, attachments }, ...flags] of jobs.slice(first, first + size)) {
     let wrapper
     console.debug('WebGPU probe ' + name)
     const result = { name }
@@ -151,10 +149,10 @@ async function sweep({ first, size, streetsOnly }) {
     try {
       phase('prepare wrapper')
       wrapper = new EffectWrapper({
-        name, engine, shaderLanguage, vertexShader: vertexSource, fragmentShader: fragmentSource.replace('in vec2 vUV', 'varying vec2 vUV'),
-        defines: [...(shaderLanguage || streetSamplers.has(name) ? [] : [bend()]), ...flags.map(flag => '#define ' + flag)],
+        name, engine, shaderLanguage: ShaderLanguage.WGSL, vertexShader: vertexSource, fragmentShader: fragmentSource,
+        defines: flags.map(flag => '#define ' + flag),
       })
-      Object.assign(result, await link(name, wrapper.effect, shaderLanguage, attachments))
+      Object.assign(result, await link(name, wrapper.effect, attachments))
     } catch (error) {
       result.error = String(error)
     } finally {
@@ -184,7 +182,7 @@ do {
   const { names, results } = await withGPU(sweep, { first, size, streetsOnly }, { timeout, stallMs: 120000 })
   manifest ??= names
   assert.deepEqual(names, manifest, 'Shader list changed between batches')
-  assert.ok(names.length >= (streetsOnly ? 28 : 66) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
+  assert.ok(names.length >= (streetsOnly ? 32 : 70) && new Set(names).size === names.length, 'Missing or duplicate shader jobs')
   assert.deepEqual(results.map(r => r.name), names.slice(first, first + size), 'Incomplete shader batch')
   for (const { name, attributes, targets, error } of results) {
     if (error) {

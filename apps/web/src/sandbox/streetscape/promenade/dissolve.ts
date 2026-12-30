@@ -1,13 +1,14 @@
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
-import { detailMask } from '../../view/detail'
+import { portCoverage } from '../../light/shelter.wgsl.ts'
 
-export const clipDetail = detailMask + `
-uniform vec2 streetCut;
-void clipStreet(){
-  if(streetCut.x+streetCut.y==0.)return;
-  float at=detailThreshold(gl_FragCoord.xy);
-  if(at<streetCut.x||at>=1.-streetCut.y)discard;
+export const clipDetail = portCoverage + /* wgsl */ `
+uniform streetCut: vec2f;
+fn clipStreet() {
+  let cut = uniforms.streetCut;
+  if (cut.x+cut.y==0.) { return; }
+  let at = portThreshold(fragmentInputs.position.xy);
+  if (at<cut.x || at>=1.-cut.y) { discard; }
 }
 `
 
