@@ -52,12 +52,10 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
         Object.defineProperty(navigator, 'gpu', { value: undefined })
         return
       }
-      // A failed job is different from failing to start the compiler.
-      // Inject the first reply only after the real worker is ready.
       if (mode === 'material') {
         const send = Worker.prototype.postMessage
         Worker.prototype.postMessage = function (job: unknown) {
-          const request = job as { kind?: string, id?: number, stage?: string, source?: string }
+          const request = job as { kind?: string }
           // Hold the first real observation behind the material failure.
           // A late worker reply must never reset the stopped display.
           if (request?.kind === 'reset') {
@@ -71,13 +69,15 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
             }
             this.addEventListener('message', hold, true)
           }
-          if (request?.stage === 'fragment' && request.source && request.id) {
-            Worker.prototype.postMessage = send
-            const data = { id: request.id, error: 'Rejected flight material' }
-            queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })))
-            return
-          }
           return Reflect.apply(send, this, arguments)
+        }
+        // Exercise the actual WGSL compiler and Babylon error observer.
+        // The unresolved identifier distinguishes this from a device loss.
+        const create = GPUDevice.prototype.createShaderModule
+        GPUDevice.prototype.createShaderModule = function (descriptor) {
+          if (descriptor.label !== 'fragment') return create.call(this, descriptor)
+          GPUDevice.prototype.createShaderModule = create
+          return create.call(this, { ...descriptor, code: descriptor.code + '\nconst fault = rejected_flight_material;' })
         }
       } else {
         const label = mode === 'cloud' ? 'Cloud base' : 'Light • temporal resolve'
@@ -98,7 +98,9 @@ for (const failure of ['material', 'compute', 'cloud', 'unsupported']) {
       await page.evaluate(() => (window as Window & { releaseTick(): void }).releaseTick())
     }
     const problem = page.locator('.fault')
-    await expect(problem).toContainText(failure === 'unsupported' ? 'WebGPU requires' : 'Rejected flight ' + failure)
+    const expected = failure === 'unsupported' ? 'WebGPU requires' :
+      failure === 'material' ? 'rejected_flight_material' : 'Rejected flight ' + failure
+    await expect(problem).toContainText(expected)
     await expect(problem.getByRole('button', { name: 'Reload' })).toBeVisible()
     await expect(page.locator('.loading')).toHaveCount(0)
     await page.evaluate(() => new Promise<void>(done =>
