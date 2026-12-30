@@ -33,6 +33,7 @@ export type Run = {
   facing: number
   slope: number
   wheel: number
+  airSpeed?: number
   brake: number
   number: number
 }
@@ -162,6 +163,7 @@ function lanePlan(line: Route, grade: Grade, side: number, lane: number, seed: n
       const x=liftX-roll
       return {
         ...common, x:at ? line.length-x : x, y:high[at]-rise[at]*progress, slope:0,
+        airSpeed:mouthSpeed*u,
         wheel:depart ? lowerRun-roll : lowerRun+grade.extent-2*liftX+roll,
         brake:depart || !u ? 1 : 0,
       }
@@ -178,7 +180,8 @@ function lanePlan(line: Route, grade: Grade, side: number, lane: number, seed: n
       const u=direction*wheels[1]/Math.hypot(1,base.slope)
       base.y+=(grade.y(base.x+u)-base.y-base.slope*u)*0.5
     }
-    return { ...common,...base,wheel:lowerRun+distance,brake:age>=road.duration-road.rise ? 1 : 0 }
+    const airSpeed = road.speed * Math.min(1, age/road.rise, (road.duration-age)/road.rise)
+    return { ...common,...base,wheel:lowerRun+distance,airSpeed,brake:age>=road.duration-road.rise ? 1 : 0 }
   }
 
   function sample(time: number, first: number, last: number, emit: (p: Run)=>void) {
