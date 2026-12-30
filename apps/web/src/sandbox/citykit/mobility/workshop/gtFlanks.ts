@@ -11,6 +11,7 @@ const wellX=(b:Car)=>b.track-b.halfTyre-.53*b.r
 // station on the brake channel rather than another hidden sill pleat.
 const lowerLevels=(b:Car)=>b.fine?[.143,.188,.264,.31,.343]:b.mid?[.143,.265,.343]:[.143,.343]
 const liner=metal.elastic(0x080b0d),turn=metal.elastic(0x171c1d)
+const archFelt=metal.cord(0x242728), edgeBand=metal.elastic(0x333331)
 
 // Tangent at the axle height and tucked in below. Die, rolled return
 // and tub all use this offset so the arch never has a vertical heel or
@@ -76,6 +77,15 @@ function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
       row.push(at(.383,edge-x),at(.381,rim-x),at(.393,rim-.027-x))
     }
     row.push(at(felt,(mid?bed:rim)-x))
+    if(fine){
+      // The pressed fibre tub turns under the water flange. Its return
+      // closes on a reinforced piping, with the drain open at each toe.
+      // Only the inner stock moves. The surveyed wheel lip, return and
+      // felt gauge are all left on their original stations.
+      const toe=.008*heelLift
+      row.push(at(.383+.004*crown+toe,bed-.017-x))
+      row.push(at(.376+.003*crown+toe,bed-.029-x))
+    }
     row.push([s*wellX(b),k+.381*c,z+.381*a+bias])
     return row
   })
@@ -83,11 +93,15 @@ function wing(b:Car,s:number,z:number,stops:number[],panelsOnly:boolean){
   // edge rolls into the cavity just behind the tread shoulder and
   // prevents a direct view into the tub at approaching angles.
   const last=rows[0].length-1
-  const hem=mid?last-3:last-1
+  const hem=fine?last-5:mid?last-3:last-1
   press(b,b.ink,rows,s,0,hem)
   if(mid){
     press(b,turn,rows,s,hem,hem+1)
-    press(b,liner,rows,s,hem+1,last-1)
+    press(b,fine?archFelt:liner,rows,s,hem+1,hem+2)
+    if(fine){
+      press(b,liner,rows,s,hem+2,hem+3)
+      press(b,edgeBand,rows,s,hem+3,hem+4)
+    }
   }
   press(b,liner,rows,s,last-1,last)
   // A fuel/traction pack separates the two deep tubs. Leave the inside
