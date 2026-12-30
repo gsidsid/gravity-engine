@@ -23,8 +23,8 @@ export const operations = {
   'genesis/lawn': { update: 'lawn', complete: 'lawn.reply', pump: 'lawn.pump' },
   'genesis/afar': { update: 'lawn.afar' },
   'avionics/terrain': { renderSurvey: 'radar', layer: 'radar.layer', fixed: 'radar.fixed' },
-  'urban/capital': { update: 'city', populate: 'city.populate' },
-  'urban/daylight': { update: 'city.daylight' },
+  'urban/capital': { update: 'city', populate: 'city.populate', reserve: 'city.reserve' },
+  'urban/daylight/projection': { update: 'city.daylight' },
   'urban/exchangers': { publish: 'city.vents', update: 'city.heat' },
   'urban/batches': { begin: 'city.begin', end: 'city.publish', stream: 'city.stream', light: 'city.windows' },
   'urban/horizon': { visible: 'city.sectors' },
@@ -53,16 +53,16 @@ function mark(code, text, replacement) {
 }
 
 function instrument(code, file) {
-  if (file === 'urban/daylight') {
-    const drop = '>job.field.unit*width*.29)job=undefined'
-    code = mark(code, drop, ">job.field.unit*width*.29){globalThis.__flightWork.daylight('drop',job.field,eye);job=undefined}")
-    const next = 'if(job.lines.next().done)'
-    code = mark(code, next, "globalThis.__flightWork.daylight('paint',job.field,eye)\n        " +
-      "if(globalThis.__flightWork.run('city.daylight.paint',()=>job.lines.next().done))")
-    code = mark(code, '          data.set(page,index*4*cells)',
-      "          globalThis.__flightWork.daylight('publish',field,eye,page.byteLength)\n" +
-      "          globalThis.__flightWork.run('city.daylight.upload',()=>{\n          data.set(page,index*4*cells)")
-    code = mark(code, '          else texture.update(data)', '          else texture.update(data)\n          })')
+  if (file === 'urban/daylight/projection') {
+    code = mark(code, 'width * .29) job = undefined',
+      "width * .29) {globalThis.__flightWork.daylight('drop',job.field,eye); job = undefined}")
+    code = mark(code, 'if (job.lines.next().done)',
+      "globalThis.__flightWork.daylight('paint',job.field,eye)\n      " +
+      "if (globalThis.__flightWork.run('city.daylight.paint',()=>job.lines.next().done))")
+    code = mark(code, 'const current = job', 'const current = job, measured = {x:eye.x, z:eye.z}')
+    code = mark(code, 'const packet = volumes.finish(current.index)',
+      "const packet = globalThis.__flightWork.run('city.daylight.pack',()=>volumes.finish(current.index))\n" +
+      "          globalThis.__flightWork.daylight('publish',current.field,measured,packet.reduce((n,a)=>n+a.byteLength,0))")
   }
   if (file === 'urban/capital') {
     // Count only placements accepted by the current frustum. Pending

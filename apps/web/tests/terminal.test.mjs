@@ -16,6 +16,8 @@ const hooks = registerHooks({
     if (context.parentURL?.includes('/src/sandbox/')) {
       if (name === '../light/substance' && context.parentURL.endsWith('/port/finish.ts'))
         return { shortCircuit: true, url: 'data:text/javascript,export const substances=()=>({})' }
+      if (name === '../../gpu/fields' && context.parentURL.endsWith('/urban/daylight.ts'))
+        return { shortCircuit: true, url: 'data:text/javascript,export class Field { constructor(scene, fields) { this.texture=fields.texture } dispose(){} }' }
       if (name.endsWith('/light/pipeline') && /\/(urban\/(illuminance|daylight)|citykit\/companies\/afterglow|port\/finish)\.ts$/.test(context.parentURL))
         return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf=s=>s.pipe' }
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
@@ -48,7 +50,10 @@ function district(t) {
 }
 
 test('hidden city draws bind a neutral roof until the finished atlas is published', t => {
-  const { root, engine } = district(t)
+  const { root, scene, engine } = district(t)
+  // The null engine has no storage view. Actual page writes and format
+  // are covered in gpu-light-wells.test.mjs.
+  scene.pipe.fields = { texture: { name: 'Light wells' } }
   const sky = daylight(root, { wards: [[]], houses: [] }, [], new Uint16Array())
   t.after(() => sky.dispose())
   const textures = new Map()
@@ -56,7 +61,7 @@ test('hidden city draws bind a neutral roof until the finished atlas is publishe
   const ubo = { updateFloat4() {}, setTexture: bind, bindTexture: bind }
   sky.bind(ubo)
   const survey = textures.get('citySurvey')
-  assert.ok(survey)
+  assert.equal(survey, scene.pipe.fields.texture)
   assert.equal(textures.get('cityRoofs'), engine.emptyTexture)
   assert.notEqual(textures.get('cityRoofs'), survey)
   sky.publish()

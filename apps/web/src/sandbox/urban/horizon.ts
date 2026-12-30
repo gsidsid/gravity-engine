@@ -1,7 +1,9 @@
 import {elevationFace} from './daylight/elevations'
 import { terraces, type Terrace } from '../citykit/skyline/relief'
 import {roofSurface,survey,type Study} from './daylight/roofs'
-import type {Profile} from './daylight/plan'
+import type {Profile, Catchment} from './daylight/plan'
+import type {Section} from './galleries/section'
+import type {Ward} from './chart'
 import type { PortTheme } from '../berths/reserve'
 import type { Eye } from '../metropolis/intercity'
 import { Works,tile } from '../port/kit'
@@ -50,7 +52,40 @@ export function districts(){
    }
    return seen
  }
- return {at,visible}
+ const local:Sector[]=[]
+ function around(eye:Pick<Eye,'x'|'z'>,radius:number){
+   local.length=0
+   const left=Math.floor((eye.x-radius)/width),right=Math.floor((eye.x+radius)/width)
+   const top=Math.floor((eye.z-radius)/width),bottom=Math.floor((eye.z+radius)/width)
+   if(!Number.isSafeInteger(right)||!Number.isSafeInteger(bottom))return local
+   for(let x=left;x<=right;x++)for(let z=top;z<=bottom;z++){
+     const sector=squares.get(x*65536+z)
+     if(sector)local.push(sector)
+   }
+   return local
+ }
+ // Gallery frusta use the span centre. The daylight survey uses its
+ // originating ward. Expand the lookup by the actual maximum offset.
+ let padding=0
+ function gallery(i:number,ward:Ward,g:Section){
+   at(g.x,g.level,g.z,g.level-g.bottom,0).galleries.push(i)
+   padding=Math.max(padding,Math.abs(g.x-ward[0]),Math.abs(g.z-ward[1]))
+ }
+ const catchment:Catchment=(field,radius)=>{
+   const zones=around(field,radius+padding)
+   const ordered=(key:'streets'|'galleries')=>{
+     let count=0
+     for(const z of zones)count+=z[key].length
+     const ids=new Uint32Array(count)
+     let at=0
+     for(const z of zones){ids.set(z[key],at);at+=z[key].length}
+     return ids.sort()
+   }
+   // A paused chart cannot share the live camera's scratch sector list.
+   // Preserve original order even for coincident roofs in adjacent sectors.
+   return {wards:ordered('streets'),galleries:ordered('galleries')}
+ }
+ return {at,visible,around,gallery,catchment}
 }
 
 const palette={

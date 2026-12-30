@@ -74,11 +74,12 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
   const walls=streets.part('gallery abutments',lining)
   for(let i=0;i<pairs.length;i++){
     const [a,b]=pairs[i]
-    const {x,z,u,v,c,s,level,bottom}=section(city.wards[a],city.wards[b])!
+    const g=section(city.wards[a],city.wards[b])!
+    const {x,z,u,v,c,s,level,bottom}=g
     const j=i*8
     data[j]=x;data[j+1]=z;data[j+2]=u;data[j+3]=v
     data[j+4]=c;data[j+5]=s;data[j+6]=level;data[j+7]=bottom
-    sectors.at(x,level,z,level-bottom,0).galleries.push(i)
+    sectors.gallery(i,city.wards[a],g)
     if((i&2047)===2047)yield
   }
   const bays=(trade:Line['trade'],kind:number,lod:Level)=>

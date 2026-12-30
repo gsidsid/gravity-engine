@@ -9,6 +9,8 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
 import { residency } from '../src/sandbox/urban/placements.ts'
+import { survey as sunlight, tile } from '../src/sandbox/urban/daylight/plan.ts'
+import { section } from '../src/sandbox/urban/galleries/section.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -50,6 +52,10 @@ test('whole districts agree with individual centre tests through chart rotation,
     camera.rotation.set(i * .035, i * .4, -.13 * i)
     camera.fov = [.38, .88, 1.3][i % 3]
     assert(streets.begin(eye))
+    assert(Math.hypot(streets.vessel.x - x, streets.vessel.y - eye.y, streets.vessel.z - z) < .01)
+    const local = plan.around(streets.vessel, 1640)
+    assert(local.length >= 9 && local.length <= 16)
+    assert(local.every(zone => Math.max(Math.abs(zone.x - x), Math.abs(zone.z - z)) < 1640 + 769))
     for (const zone of plan.visible(eye, streets)) {
       if (!zone.whole) { edge++; continue }
       assert(zone.nearest > 1600)
@@ -63,6 +69,32 @@ test('whole districts agree with individual centre tests through chart rotation,
     }
   }
   assert(inside > 1500 && edge > 500 && remote > 1200)
+})
+
+test('a rolling light well visits exactly the original wards and galleries in survey order', () => {
+  const plan = districts()
+  const city = { wards: [], galleries: [], houses: [], walks: [], basins: [] }
+  for (let i = 0; i < 1536; i++) {
+    const x = i % 3 ? i * 397 % 3100 - 1550 : i * 2861 % 50000 - 25000
+    const z = i % 3 ? i * 1597 % 3100 - 1550 : i * 2741 % 50000 - 25000
+    const a = [x, z, 100, 80, 120, 100, 1, 0, 0, 0, 0, 0]
+    const b = [x + 260, ...a.slice(1)]
+    const row = city.wards.length
+    city.wards.push(a, b)
+    city.galleries.push([row, row + 1])
+    plan.at(x, 120, z, 100, 0).streets.push(row)
+    plan.at(b[0], 120, z, 100, 0).streets.push(row + 1)
+    plan.gallery(i, a, section(a, b))
+  }
+  for (const field of [tile(3, 0, 0), tile(3, 1200, 4000), tile(16, 700, -980), tile(72, 600, 20)]) {
+    const project = index => {
+      const rows = []
+      for (const _ of sunlight(city, [], field, (...box) => rows.push(box), undefined, index))
+        plan.around({ x: -22000, z: 32000 }, 1640)
+      return rows
+    }
+    assert.deepEqual(project(plan.catchment), project(undefined))
+  }
 })
 
 test('packed street changes keep callbacks in address order, including odd tails and cleared views', () => {

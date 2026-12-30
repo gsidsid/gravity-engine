@@ -21,7 +21,7 @@ export function wallDistance(rows: Float32Array, i: number, eye: Eye, u: number,
 /** Speculate only about assembly. The current eye and lens alone select
  * the draw. Keep the prediction inside the adjacent streets, even when a
  * pilot cuts to another camera, rewinds time or brakes to a stop. */
-export function wallApproach() {
+export function wallApproach(seconds = .6, limit = 320) {
   const ahead = { x: 0, y: 0, z: 0 }
   let x = 0, y = 0, z = 0, previous = -Infinity
   return (eye: Eye, time: number, cut = false) => {
@@ -29,7 +29,7 @@ export function wallApproach() {
     x = eye.x; y = eye.y; z = eye.z; previous = time
     const distance = Math.hypot(dx, dy, dz)
     if (cut || !(dt > 0 && dt < .6 && distance > 0 && distance < 320)) return
-    const horizon = Math.min(.6 / dt, 320 / distance)
+    const horizon = Math.min(seconds / dt, limit / distance)
     ahead.x = x + dx * horizon
     ahead.y = y + dy * horizon
     ahead.z = z + dz * horizon

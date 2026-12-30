@@ -18,6 +18,7 @@ import { geometryPass, submission } from '../../gpu/commands.ts'
 import { Geometry } from '../../gpu/draw.ts'
 import { Fields } from '../../gpu/fields.ts'
 import { crownKernel } from '../land/crownField'
+import { lightWellKernel } from '../urban/daylight/wells'
 import { contactPipelines } from '../land/contactGPU'
 import { horizonKernel } from '../view/horizonField'
 import { prepareDistricts } from '../port/districts'
@@ -238,7 +239,7 @@ export class Pipeline {
     this.geometry = new Geometry(this.engine._device)
     prepareDistricts(this.geometry)
     contactPipelines(this.engine)
-    this.fields = new Fields(this.engine, [horizonKernel, crownKernel])
+    this.fields = new Fields(this.engine, [horizonKernel, crownKernel, lightWellKernel])
     // Keep these Vite constants directly visible to the bundler. A normal
     // build needs neither the control shaders nor their comparison kernels.
     const controls = import.meta.env.DEV || import.meta.env.MODE === 'test'

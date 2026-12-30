@@ -92,6 +92,7 @@ export class Streets {
   private turn=new Float64Array(21)
   private lens=new Float64Array(21)
   private last={x:Infinity,y:Infinity,z:Infinity}
+  readonly vessel={x:0,y:0,z:0}
   private sheltered=false
   private camera?:number
   private tick=0
@@ -320,6 +321,11 @@ export class Streets {
     this.ox=world[12]
     this.oy=world[13]
     this.oz=world[14]
+    // The world origin follows the ship. Transform it back through the
+    // chart's yaw for reservations independent of the current camera.
+    this.vessel.x=-(world[0]*this.ox+world[2]*this.oz)
+    this.vessel.y=-this.oy
+    this.vessel.z=-(world[8]*this.ox+world[10]*this.oz)
     // On an adjoining chart the port is yawed as well as translated.
     // Cache both horizontal world columns once for every culling test.
     const rotated=this.xx!==world[0]||this.xz!==world[2]||

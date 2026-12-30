@@ -1,0 +1,95 @@
+import type { Field as Image } from '../../../gpu/fields.ts'
+import { TileIndex } from '../../../gpu/tiles.ts'
+import type { Capital } from '../chart.ts'
+import type { Eye } from '../../metropolis/intercity'
+import { survey, tile, width, steps, type Catchment, type Field, type Profile, type Volume } from './plan.ts'
+import { tileSize } from './wells.ts'
+
+const height = (metres: number) => Math.max(1, Math.min(65535, Math.round((metres + 512) * 10)))
+const middle = (width - 1) * .5
+
+/** Clip in chart coordinates before casting to floats. One compact record
+ * can illuminate many tiles. The ordering in the survey breaks height ties. */
+export function lightVolumes() {
+  let tiles = new TileIndex(width, width, tileSize)
+  let records = new Float32Array(8 * 256)
+  let count = 0
+  function begin(field: Field): Volume {
+    // A jump can abandon a partially built table before its lists are closed.
+    if (count) tiles = new TileIndex(width, width, tileSize)
+    count = 0
+    const step = field.unit
+    return (x, z, u, v, c, s, low, high) => {
+      const cx = (x - field.x) / step + middle, cz = (z - field.z) / step + middle
+      const dx = u / step, dz = v / step
+      const a = Math.abs(c), b = Math.abs(s)
+      const halfX = a * dx + b * dz, halfZ = b * dx + a * dz
+      const left = Math.max(0, Math.ceil(cx - halfX)), right = Math.min(width - 1, Math.floor(cx + halfX))
+      const first = Math.max(0, Math.ceil(cz - halfZ)), last = Math.min(width - 1, Math.floor(cz + halfZ))
+      if (first > last || left > right) return
+      const top = height(high), bottom = height(low)
+      if (top < bottom) return
+      const offset = tiles.add(left, first, right, last) * 8
+      if (offset === records.length) {
+        const larger = new Float32Array(records.length * 2)
+        larger.set(records)
+        records = larger
+      }
+      records[offset] = cx
+      records[offset + 1] = cz
+      records[offset + 2] = dx
+      records[offset + 3] = dz
+      records[offset + 4] = c
+      records[offset + 5] = s
+      records[offset + 6] = bottom
+      records[offset + 7] = top
+      count++
+    }
+  }
+  function finish(index: number) {
+    const data = records.subarray(0, count * 8)
+    count = 0
+    return [data, tiles.finish(), Uint32Array.of(index * width)] as const
+  }
+  return { begin, finish }
+}
+
+type Job = { index: number, field: Field, lines: ReturnType<typeof survey>, complete?: boolean }
+const distance = (field: Field, eye: Eye) => Math.max(Math.abs(field.x - eye.x), Math.abs(field.z - eye.z))
+
+/** A field can spend multiple updates collecting silhouettes. Its origin
+ * changes only when the corresponding dispatch is encoded for every view. */
+export function lightWells(image: Image, city: Capital, profiles: readonly Profile[], templates: Uint16Array, catchment?: Catchment) {
+  const fields: (Field | undefined)[] = []
+  const volumes = lightVolumes()
+  let job: Job | undefined
+  function update(eye: Eye) {
+    if (job && distance(job.field, eye) > job.field.unit * width * .29) job = undefined
+    if (!job) {
+      for (let index = 0; index < steps.length; index++) {
+        const old = fields[index], unit = steps[index]
+        if (old && distance(old, eye) < width * unit * .097) continue
+        const field = tile(unit, eye.x, eye.z)
+        job = { index, field, lines: survey(city, profiles, field, volumes.begin(field), templates, catchment) }
+        break
+      }
+    }
+    if (!job || job.complete) return
+    const until = performance.now() + 1.5
+    do {
+      if (job.lines.next().done) {
+        const current = job
+        current.complete = true
+        image.schedule(() => {
+          if (current !== job) return
+          const packet = volumes.finish(current.index)
+          fields[current.index] = current.field
+          job = undefined
+          return packet
+        })
+        return
+      }
+    } while (performance.now() < until)
+  }
+  return { fields, update }
+}

@@ -6,30 +6,28 @@ import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer'
 import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { pipelineOf } from '../light/pipeline'
-import type { Eye } from '../metropolis/intercity'
 import type { Capital } from './chart'
-import { cells, paint, steps, tile, width, type Field, type Profile } from './daylight/plan'
+import { Field } from '../../gpu/fields'
+import type { Profile, Catchment } from './daylight/plan'
+import { lightWells } from './daylight/projection'
+import { lightWellKernel, steps, width } from './daylight/wells'
 
 const layers=['canopyNear','canopyMid','canopyFar']
-type Job={index:number,field:Field,lines:Generator<void,void>}
 
 export type Daylight=NonNullable<ReturnType<typeof daylight>>
 
 /** A bounded, camera-following survey, independent of how many wards the
  * planet contains. Pages are published only after the last building has
  * been plotted, so a camera move can't drag a shadow along the pavement. */
-export function daylight(root:TransformNode,city:Capital,profiles:Profile[],templates:Uint16Array,archived?:Uint8Array){
+export function daylight(root:TransformNode,city:Capital,profiles:Profile[],templates:Uint16Array,archived?:Uint8Array,catchment?:Catchment){
   const scene=root.getScene()
-  if(!pipelineOf(scene)||!city.wards.length)return
+  const pipeline=pipelineOf(scene)
+  if(!pipeline||!city.wards.length)return
   const paper=archived??album()
   let roofs:RawTexture|undefined
-  const data=new Uint8Array(4*cells*steps.length)
-  const page=new Uint8Array(4*cells)
-  const fields:(Field|undefined)[]=[]
-  let job:Job|undefined
-  const texture=RawTexture.CreateRGBATexture(data,width,width*steps.length,scene,false,false,Texture.BILINEAR_SAMPLINGMODE)
-  texture.name='City • Light wells'
-  texture.wrapU=texture.wrapV=Texture.CLAMP_ADDRESSMODE
+  const image=new Field(scene,pipeline.fields,lightWellKernel,width)
+  const { fields, update }=lightWells(image,city,profiles,templates,catchment)
+  const texture=image.texture
   const engine=scene.getEngine()
   return {
     paper,
@@ -38,37 +36,7 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
       roofs.name='City • Roofs and elevations'
       roofs.wrapU=roofs.wrapV=Texture.CLAMP_ADDRESSMODE
     },
-    update(eye:Eye){
-      // A jump to another port or a flight across a province may invalidate
-      // work in flight. Prefer a new view to finishing a page no longer seen.
-      if(job&&Math.max(Math.abs(job.field.x-eye.x),Math.abs(job.field.z-eye.z))>job.field.unit*width*.29)job=undefined
-      if(!job){
-        for(let index=0;index<steps.length;index++){
-          const old=fields[index],unit=steps[index]
-          // Hysteresis across a snap boundary, including camera vibration.
-          if(old&&Math.max(Math.abs(eye.x-old.x),Math.abs(eye.z-old.z))<width*unit*.097)continue
-          const field=tile(unit,eye.x,eye.z)
-          job={index,field,lines:paint(city,profiles,page,field,templates)}
-          break
-        }
-        if(!job)return
-      }
-      const until=performance.now()+2.3
-      do{
-        if(job.lines.next().done){
-          const {index,field}=job
-          fields[index]=field
-          job=undefined
-          // Keep the complete CPU image available for context restoration.
-          data.set(page,index*4*cells)
-          const gpu=texture.getInternalTexture()
-          if(gpu&&'updateTextureData' in engine&&typeof engine.updateTextureData==='function')
-            engine.updateTextureData(gpu,page,0,index*width,width,width)
-          else texture.update(data)
-          return
-        }
-      }while(performance.now()<until)
-    },
+    update,
     bind(ubo:UniformBuffer){
       bindSpill(city,ubo)
       // Each commissioned terminal is across its runway (±90 degrees).
@@ -87,6 +55,6 @@ export function daylight(root:TransformNode,city:Capital,profiles:Profile[],temp
         else ubo.updateFloat4(layers[i],0,0,0,0)
       }
     },
-    dispose(){job=undefined;texture.dispose();roofs?.dispose()}
+    dispose(){image.dispose();roofs?.dispose()}
   }
 }

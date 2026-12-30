@@ -13,6 +13,8 @@ export type FieldKernel = {
   readonly stages: readonly string[]
   readonly inputs: number
   readonly scratch?: boolean
+  /** Vertically stacked pages. Each dispatch writes a single square. */
+  readonly pages?: number
 }
 
 type Words = Uint32Array<ArrayBuffer> | Float32Array<ArrayBuffer>
@@ -144,8 +146,10 @@ export class Field {
     this.fields = fields
     this.kernel = kernel
     this.size = size
-    const { label } = kernel
-    const texture = this.texture = new RawTexture(null, size, size, Constants.TEXTUREFORMAT_RGBA, scene,
+    const { label, pages = 1 } = kernel
+    if (!Number.isInteger(pages) || pages < 1 || (pages > 1 && mips))
+      throw RangeError('Invalid page layout for ' + label)
+    const texture = this.texture = new RawTexture(null, size, size * pages, Constants.TEXTUREFORMAT_RGBA, scene,
       mips, false, mips ? Constants.TEXTURE_TRILINEAR_SAMPLINGMODE : Constants.TEXTURE_BILINEAR_SAMPLINGMODE,
       Constants.TEXTURETYPE_UNSIGNED_BYTE, Constants.TEXTURE_CREATIONFLAG_STORAGE)
     texture.name = label

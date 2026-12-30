@@ -52,7 +52,8 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const templates=new Uint16Array(city.houses.length+(city.frontage?.length??0))
   const select=commissionsForStreet()
   const archived=elevations(theme)
-  const sky=daylight(root,city,profiles,templates,archived?.paper)
+  const sectors=districts()
+  const sky=daylight(root,city,profiles,templates,archived?.paper,sectors.catchment)
   const column=airColumn(root,city.gate?city.gate[2]-city.gate[3]:0)
   const streets=new Streets(root,hardware,sky,entry)
   const plazas=plazaPlan(city)
@@ -66,7 +67,6 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const {wards,houses,walks}=city
   const terminal=city.gate&&command(root,city.gate,theme,streets)
   const berths=docks(streets,city.basins,theme,archived?.docks)
-  const sectors=districts()
   const count=houses.length+(city.frontage?.length??0)
   const mass:Prototype[]=[]
   const horizon:(Placements|undefined)[]=[]
@@ -88,7 +88,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const arrival=camera&&Vector3.TransformCoordinates(camera.globalPosition,root.computeWorldMatrix(true).clone().invert())
   const occupied=new Set<number>(),middle:Prototype[]=[]
   const wallFor=(type:number)=>middle[type]??=asset(type>>2,type&3,1)
-  const lead=wallApproach()
+  const lead=wallApproach(),approach=wallApproach(2,1080)
   const shared=sky&&facades(root,hardware.material,templates,book.matrix,slots,horizon)
   const horizonBase=new Placements(streets.part('distant street',g=>horizonBench(g,theme)),bases(wards),new Uint32Array(wards.length))
   const tallest=new Float32Array(wards.length)
@@ -188,12 +188,32 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     const type=templates[i],f=type>>2,k=type&3
     const use=(level:number)=>{
       const mesh=level===1?wallFor(type):asset(f,k,level)
-      if(!streets.request(mesh,distance+(level===2?3:0)))return false
+      const priority=level===1&&sharedWall(f,k)?distance-1024:distance+(level===2?3:0)
+      if(!streets.request(mesh,priority))return false
       streets.house(mesh,book.matrix,i)
       return true
     }
     const commission=f>=9&&f<=15&&!hallFor(f,k)
     return (distance<(commission?260:Math.max(96,h*.47))&&use(2))||(!commission&&use(1))
+  }
+  // Keep the immediate return to the ship warm during a camera pullback.
+  // The worker uses spare slots between current orders. These reservations
+  // may never select a drawing, submit an instance or change a light.
+  function reserve(time:number){
+    const ship=streets.vessel,next=approach(ship,time)
+    const target=next??ship
+    for(const zone of sectors.around(target,1640))for(const i of zone.streets){
+      const w=wards[i],x=w[0],z=w[1]
+      if((target.x-x)**2+(target.z-z)**2>1640**2)continue
+      const end=w[8]+w[9],plaza=plazas.at.get(w)
+      for(let j=w[8];j<end;j++){
+        const type=templates[j]
+        if(!sharedWall(type>>2,type&3)||middle[type]?.mesh||plaza&&retired(plaza,j))continue
+        const [,,u,v,h]=address(city,j,frontageRow)
+        const distance=wallDistance(stakes,j,target,u,v,h)
+        if(distance<wallReach(h))streets.request(wallFor(type),distance*.3+64)
+      }
+    }
   }
   function roads(eye:Eye,spansHere:readonly number[]){
     for(const i of spansHere){
@@ -337,6 +357,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
       if(streets.begin(eye,installed,!!cover)){
         heat.begin(eye)
         populate(eye,cover,lead(eye,time,streets.newView))
+        reserve(time)
         heat.publish()
         streets.end()
       }

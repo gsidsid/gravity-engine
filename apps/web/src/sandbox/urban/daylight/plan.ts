@@ -1,3 +1,4 @@
+import { width, steps } from './wells.ts'
 import {gateBoxes} from '../admiralty/survey.ts'
 import {motorwayBoxes} from '../motorways/section.ts'
 import { section } from '../galleries/section.ts'
@@ -11,82 +12,50 @@ import {plazaBoxes,retired} from '../../citykit/projectors/plan.ts'
  * and the *underside* in decimetres. A street under an occupied viaduct
  * can see light coming in sideways, even when its sky is occluded.
  */
-export const width=768
-export const steps=[3,16,72] as const
+export { width, steps }
 export const cells=width*width
 export type Field={x:number,z:number,unit:number}
+export type Catchment = (field: Field, radius: number) => { wards: Uint32Array; galleries: Uint32Array }
 
 export function tile(unit:number,x:number,z:number):Field{
   const block=width*unit/8
   return {x:block*Math.round(x/block),z:block*Math.round(z/block),unit}
 }
-const height=(v:number)=>Math.max(1,Math.min(65535,Math.round((v+512)*10)))
-
-/** Scan conversion in the two local axes, with no temporary geometry.
- * Each clipped scanline is tested against both pairs of parallel sides. */
-export function draw(page:Uint8Array,field:Field,x:number,z:number,u:number,v:number,c:number,s:number,low:number,high:number){
-  const step=field.unit, cx=(x-field.x)/step+(width-1)*.5, cz=(z-field.z)/step+(width-1)*.5
-  const dx=u/step,dz=v/step,reach=Math.abs(s)*dx+Math.abs(c)*dz
-  const i0=Math.max(0,Math.ceil(cz-reach)),i1=Math.min(width-1,Math.floor(cz+reach))
-  const base=height(low),roof=height(high)
-  if(i1<i0||roof<base)return
-  const slopeX=Math.abs(c)>1e-7, slopeZ=Math.abs(s)>1e-7
-  const reciprocalX=slopeX?1/c:0, reciprocalZ=slopeZ?1/s:0
-  const a=Math.abs(dx*reciprocalX), b=Math.abs(dz*reciprocalZ)
-  for(let i=i0;i<=i1;i++){
-    const row=i-cz
-    let left=0,right=width-1
-    if(slopeX){
-      const mid=cx+row*s*reciprocalX
-      left=Math.max(left,mid-a)
-      right=Math.min(right,mid+a)
-    }else if(Math.abs(row*s)>dx)continue
-    if(slopeZ){
-      const mid=cx-row*c*reciprocalZ
-      left=Math.max(left,mid-b)
-      right=Math.min(right,mid+b)
-    }else if(Math.abs(row*c)>dz)continue
-    const end=4*(i*width+Math.floor(right))
-    for(let k=4*(i*width+Math.ceil(left));k<=end;k+=4){
-      const old=page[k]*256+page[k+1]
-      if(roof>old){
-        page[k]=roof>>>8;page[k+1]=roof
-        page[k+2]=base>>>8;page[k+3]=base
-      }
-    }
-  }
-}
+export type Volume = (x: number, z: number, u: number, v: number, c: number, s: number, low: number, high: number) => void
 
 /** Profiles of the two principal volumes observed from the asset's actual
  * triangles during skyline reduction. The upper plates of a stepped tower
  * must cast a narrower shadow than the entrance hall. */
 export type Profile={x:number,z:number,u:number,v:number,top:number}[]
 
-export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Array, field:Field, templates?:Uint16Array){
-  page.fill(0)
+export function* survey(city:Capital, profiles:readonly Profile[], field:Field, draw:Volume, templates?:Uint16Array, catchment?:Catchment){
   const radius=field.unit*width*.5+420
   const distant=field.unit>=steps[2]
+  const local=distant?undefined:catchment?.(field,radius)
   const inset=field.unit===steps[0]?1.6:0
   const plazas=plazaPlan(city).at
   let work=0
-  for(let i=0;i<city.wards.length;i++){
+  const total=local?.wards.length??city.wards.length
+  for(let row=0;row<total;row++){
+    const i=local?.wards[row]??row
+    if(++work>=512){work=0;yield}
     const ward=city.wards[i], x=ward[0],z=ward[1]
     if(Math.abs(x-field.x)>radius||Math.abs(z-field.z)>radius)continue
     const [,,u,v,level,d,c,s,start,count,,seed]=ward
     // Bit zero is the suspended deck flag. Never black out older avenues
     // between supports all the way down to the ground.
     const below=level-((seed&1)?32:d)
-    draw(page,field,x,z,u,v,c,s,below,level)
+    draw(x,z,u,v,c,s,below,level)
     const plaza=plazas.get(ward)
     if(plaza)for(const {box:[a,b,w,l,y,h,r,t]} of plazaBoxes(plaza)){
-      draw(page,field,a,b,w,l,r,t,Math.min(y,level+17.8),y+h)
+      draw(a,b,w,l,r,t,Math.min(y,level+17.8),y+h)
     }
     if(distant){
       // At this spacing the streets are narrower than a texel. A
       // representative cornice carries steep ridges into the far survey.
       let mean=0
       for(let j=start;j<start+count;j++)if(!plaza||!retired(plaza,j))mean+=address(city,j)[4]
-      if(count)draw(page,field,x,z,u-14,v-14,c,s,below,level+mean/count*.73)
+      if(count)draw(x,z,u-14,v-14,c,s,below,level+mean/count*.73)
     }else for(let j=start;j<start+count;j++){
       if(plaza&&retired(plaza,j))continue
       const [a,b,w,l,h,f,k,turn]=address(city,j)
@@ -96,27 +65,29 @@ export function* paint(city:Capital, profiles:readonly Profile[], page:Uint8Arra
         const r=turn===0?c:turn===1?-s:turn===2?-c:s
         const t=turn===0?s:turn===1?c:turn===2?-s:-c
         for(const m of profile){
-          draw(page,field,wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top)
+          draw(wx+m.x*r+m.z*t,wz-m.x*t+m.z*r,Math.max(1,m.u-inset),Math.max(1,m.v-inset),r,t,below,level+m.top)
         }
-      }else draw(page,field,wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0))
+      }else draw(wx,wz,(turn%2?l:w)-inset,(turn%2?w:l)-inset,c,s,below,level+h+(f>=9&&f<=15?22:0))
     }
-    work+=count+1
-    if(work>=1360){work=0;yield}
+    work+=count
   }
   if(city.gate)for(const {box} of gateBoxes(city.gate,{x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(page,field,x,z,u,v,c,s,low,low+h)
+    draw(x,z,u,v,c,s,low,low+h)
+    if(++work>=512){work=0;yield}
   }
   if(!distant)for(const {box} of motorwayBoxes(city, {x:field.x,z:field.z,radius})){
     const [x,z,u,v,low,h,c,s]=box
-    draw(page,field,x,z,u,v,c,s,low,low+h)
-    if(++work>=1360){work=0;yield}
+    draw(x,z,u,v,c,s,low,low+h)
+    if(++work>=512){work=0;yield}
   }
-  if(!distant)for(const [i,j] of city.galleries??[]){
+  const links=local?.galleries.length??city.galleries?.length??0
+  if(!distant)for(let row=0;row<links;row++){
+    const [i,j]=city.galleries![local?.galleries[row]??row]
+    if(++work>=512){work=0;yield}
     const a=city.wards[i]
     if(Math.abs(a[0]-field.x)>radius||Math.abs(a[1]-field.z)>radius)continue
     const {x,z,u,v,c,s,bottom,level}=section(a,city.wards[j])!
-    draw(page,field,x,z,u,v,c,s,bottom,level)
-    if(++work>=1360){work=0;yield}
+    draw(x,z,u,v,c,s,bottom,level)
   }
 }
