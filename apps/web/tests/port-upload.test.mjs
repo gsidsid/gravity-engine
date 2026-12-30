@@ -257,6 +257,40 @@ test('paused, moving and replayed yard poses retain drive and lamp commands with
   assert.equal(paused.length, 0)
 })
 
+test('hidden tugs still move the beacons but do not sample steering until submitted', (t) => {
+  const { scene, root, camera, live } = setup(t)
+  const yard = new Yard(new Works())
+  const samples = []
+  const track = (time) => {
+    samples.push(time)
+    return [200 + time, 0, -490]
+  }
+  traction(track, 'tug', (time) => time * time)
+  yard.motion('service tug', (w) => {
+    w.box(0x888888, [0, 1, 0], [4, 2, 4])
+    w.lamp([0, 2, 1])
+  }, track)
+  const service = raiseAtOnce(yard, root, { material: null, apron: null, street: null })
+  const mesh = scene.meshes.find(m => m.name.startsWith('service tug'))
+  samples.length = 0
+  service.update(20, true)
+  assert.equal(mesh.thinInstanceCount, 0)
+  assert.deepEqual(samples, [20])
+  assert.deepEqual(yard.movingLights.lamps[0].at, [220, 2, -489])
+  // An immediate turn and a reverse seek must publish the actual drive
+  // at the new time, even if every intervening drawing was skipped.
+  camera.rotation.y = Math.PI
+  camera.getViewMatrix(true)
+  service.update(2, true)
+  assert.equal(mesh.thinInstanceCount, 1)
+  const phase = new Float32Array(4), demand = new Float32Array(4)
+  writeDrive(track, 2, track(2), phase, 0, demand)
+  for (const [key, expected] of [['motorPhase', phase], ['motorDemand', demand]]) {
+    const buffer = mesh.getVertexBuffer(key).getBuffer()
+    assert.deepEqual(new Float32Array(live.get(buffer).buffer).slice(0, 4), expected)
+  }
+})
+
 test('a restored visible matrix prefix cannot hide missing instances when the view widens', (t) => {
   const { scene, root, camera, writes, live } = setup(t)
   const yard = new Yard(new Works())

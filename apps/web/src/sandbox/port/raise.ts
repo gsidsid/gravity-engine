@@ -181,37 +181,41 @@ class Raised {
       const demand = drive ? new Float32Array(drive.length) : undefined
       const target = tracks ? this.yard.movingLights : this.yard.lights
       const first = target.lamps.length
-      const arrange = (seconds: number, initial: boolean) => {
-        let k = 0,
-          index = first
-        for (let i = 0; i < poses.length; i++) {
-          const pose = tracks ? tracks[i](seconds) : poses[i]
-          if (drive && tracks) writeDrive(tracks[i], seconds, pose, drive, i * 4, demand)
-          const [x, y, z, turn = 0, sx = 1, sy = 1, sz = 1] = pose
-          const a = (turn * Math.PI) / 2,
-            c = Math.cos(a),
-            s = Math.sin(a)
-          const right = pose[7] || pose[8]
-          pitch(pose, buffer, k)
-          k += 16
-          for (const {
-            at: [u, h, v],
-            color,
-            size,
-            mode,
-          } of g.lamps) {
-            if (initial) target.lamp([0, 0, 0], color, size, mode)
-            const p = target.lamps[index++].at
-            if (!right) {
-              p[0] = x + c * u * sx + s * v * sz
-              p[1] = y + h * sy
-              p[2] = z - s * u * sx + c * v * sz
-              continue
-            }
-            p[0] = x + buffer[k - 16] * u + buffer[k - 12] * h + buffer[k - 8] * v
-            p[1] = y + buffer[k - 15] * u + buffer[k - 11] * h + buffer[k - 7] * v
-            p[2] = z + buffer[k - 14] * u + buffer[k - 10] * h + buffer[k - 6] * v
+      const position = (i: number, seconds: number, initial: boolean) => {
+        const pose = tracks ? tracks[i](seconds) : poses[i]
+        const k = i * 16
+        pitch(pose, buffer, k)
+        if (!g.lamps.length) return pose
+        let index = first + i * g.lamps.length
+        const [x, y, z, turn = 0, sx = 1, sy = 1, sz = 1] = pose
+        const a = (turn * Math.PI) / 2,
+          c = Math.cos(a),
+          s = Math.sin(a)
+        const right = pose[7] || pose[8]
+        for (const {
+          at: [u, h, v],
+          color,
+          size,
+          mode,
+        } of g.lamps) {
+          if (initial) target.lamp([0, 0, 0], color, size, mode)
+          const p = target.lamps[index++].at
+          if (!right) {
+            p[0] = x + c * u * sx + s * v * sz
+            p[1] = y + h * sy
+            p[2] = z - s * u * sx + c * v * sz
+            continue
           }
+          p[0] = x + buffer[k] * u + buffer[k + 4] * h + buffer[k + 8] * v
+          p[1] = y + buffer[k + 1] * u + buffer[k + 5] * h + buffer[k + 9] * v
+          p[2] = z + buffer[k + 2] * u + buffer[k + 6] * h + buffer[k + 10] * v
+        }
+        return pose
+      }
+      const arrange = (seconds: number, initial: boolean) => {
+        for (let i = 0; i < poses.length; i++) {
+          const pose = position(i, seconds, initial)
+          if (tracks && drive) writeDrive(tracks[i], seconds, pose, drive, i * 4, demand)
         }
       }
       arrange(0, true)
@@ -266,7 +270,7 @@ class Raised {
         }
         this.timers.push((seconds) => {
           if (fixed) buffer.set(fixed)
-          else {
+          else if (!scene.activeCamera) {
             arrange(seconds, false)
             everywhere?.set(buffer)
           }
@@ -282,6 +286,11 @@ class Raised {
             const approach = !hero && detail?.approach
             let nearest = Infinity
             instances: for (let i = 0; i < buffer.length; i += 16) {
+              // A pose can contribute lamps and snow even behind the camera.
+              // Only a visible draw needs steering, belts and brake lights.
+              // Write those directly into the chosen level at absolute time.
+              const pose = tracks && position(i / 16, seconds, false)
+              if (everywhere) for (let j = i; j < i + 16; j++) everywhere[j] = buffer[j]
               const x = buffer[i + 12],
                 y = buffer[i + 13],
                 z = buffer[i + 14]
@@ -291,11 +300,8 @@ class Raised {
               const distance2 = dx * dx + dy * dy + dz * dz
               if (approach && distance2 < nearest) nearest = distance2
               if (detail && close && distance2 < detail.radius ** 2) {
-                if (drive && closeDrive && demand && closeDemand)
-                  for (let j = 0; j < 4; j++) {
-                    closeDrive[near / 4 + j] = drive[i / 4 + j]
-                    closeDemand[near / 4 + j] = demand[i / 4 + j]
-                  }
+                if (tracks && pose && closeDrive)
+                  writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
                 for (let k = i; k < i + 16; k++) close[near++] = buffer[k]
               } else {
                 if (crop && distance2 > 160 ** 2) {
@@ -331,22 +337,16 @@ class Raised {
                     const step = steps.find((s) => pixels < s.below)
                     if (step) {
                       const at = step.used
-                      if (drive && demand && step.phase && step.demand)
-                        for (let j = 0; j < 4; j++) {
-                          step.phase[at / 4 + j] = drive[i / 4 + j]
-                          step.demand[at / 4 + j] = demand[i / 4 + j]
-                        }
+                      if (tracks && pose && step.phase)
+                        writeDrive(tracks[i / 16], seconds, pose, step.phase, at / 4, step.demand)
                       for (let k = 0; k < 16; k++) step.matrix[at + k] = buffer[i + k]
                       step.used += 16
                       continue instances
                     }
                   }
                 }
-                if (drive && demand)
-                  for (let j = 0; j < 4; j++) {
-                    drive[far / 4 + j] = drive[i / 4 + j]
-                    demand[far / 4 + j] = demand[i / 4 + j]
-                  }
+                if (tracks && pose && drive)
+                  writeDrive(tracks[i / 16], seconds, pose, drive, far / 4, demand)
                 for (let k = i; k < i + 16; k++) buffer[far++] = buffer[k]
               }
             }
