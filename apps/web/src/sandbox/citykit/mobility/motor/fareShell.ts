@@ -5,6 +5,7 @@ import { black, edge, panel, obsidian } from './die'
 import { press } from './pressingDie'
 import { reversing } from './screenKit'
 import { lampBank } from './fareOptics'
+import { rivaQuarter } from './rivaDeck'
 
 const vane=metal.satin(0x514e47),rock=metal.elastic(0x191d1d)
 const step=metal.turned(0xb8ad9b)
@@ -21,8 +22,8 @@ const stations:Sta[]=[
   [.551,.014,.006,.008],[.644,.021,.009,.009],[.721,.031,.011,.012],
   [.769,.045,.014,.014],[.809,.069,.017,.015],[.86,.111,.019,.017],
   [.898,.153,.021,.019],[.921,.196,.022,.019],[.931,.234,.024,.017],
-  [.932,.269,.026,.01],[.924,.318,.025,-.007],[.913,.357,.022,-.024],
-  [.889,.399,.021,-.042],[.855,.444,.019,-.056],[.834,.482,.017,-.065],
+  [.932,.269,.026,.01],[.929,.318,.025,.003],[.919,.357,.022,.001],
+  [.893,.399,.021,.002],[.859,.444,.019,.006],[.835,.482,.017,.011],
 ]
 const coarse=[0,1,4,6,8,9,10,11,13,15,20]
 const smooth=(x:number,a:number,c:number)=>Math.max(0,Math.min(1,(x-a)/(c-a)))
@@ -42,7 +43,7 @@ function pressing(b:Car,s:number) {
     const h=(front?.213:.251)+lift
     // Finish the rear blade in the wing before it reaches the third
     // light. The boot closes on a separate, full-width stamped seat.
-    const high=front?.741-fall:.899-.025*smooth(u,.703,.914)-.021*bend
+    const high=front?.741-fall:.899-.035*smooth(u,.637,.912)-.024*bend
     const p=(z:number,y:number,trim=0):V=>[x-q*trim,y,s*(b.nose-(inset+z*(1-.74*bend)))]
     // Close the underside into the sill. Narrow the core as the drawing
     // returns to the wheelhouse, leaving the swept volume unobstructed.
@@ -64,6 +65,9 @@ function pressing(b:Car,s:number) {
     const at=(d:number,y:number):V=>[x,y,s*(b.nose-d)]
     const step=front?.012:.019+.05*apron
     const top=front?high-.009:.831-.029*smooth(get,.079,.249)
+    // Recess the trailing panel behind the rolled quarter as the lid
+    // turns into the wing. Keep the straight central finger recess.
+    const cornerSeat=.031*smooth(u,.56,.68)*(1-smooth(get,.1,.184))
     return [
       p(.204+.174*(1-smooth(get,0,.22)),h+.055,.115*turn),p(.093,h+.001,.021*turn),
       p(.047,h,.007*turn),p(.031,h+.014,.003*turn),
@@ -81,7 +85,7 @@ function pressing(b:Car,s:number) {
       at(rim+.006,deck+.009),
       at(rim+step-.006*wrap,deck+.014),
       p(front?.054:.080,top),
-      p(front?.093:.058,high-.004,.006*turn),
+      p(front?.093:.058+cornerSeat,high-.004,.006*turn),
       p(front?.166:.127,high,.018*turn),
       p(front?.397:.368,high-(front?.005:.032)-.077*smooth(get,0,.23),.119*turn),
     ]
@@ -177,26 +181,27 @@ function condenser(b:Car){
 
 // The separate lid sits on a recessed gutter. Its pressed edge
 // folds over the rear panel to form a hand pocket below the lip.
-// Fold the outer corners inward before the vents in the haunch.
+// Its outer edge is the pattern for the two adjacent quarter panels.
 function luggage(b:Car){
   const {t,mid,fine}=b
   const course=[
-    [0,0,0],[.326,0,0],[.589,.003,.002],[.656,.009,.005],
-    [.683,.022,.012],[.699,.04,.019],[.713,.073,.024],
+    [0,0,0],[.285,.001,.001],[.502,.005,.003],[.604,.01,.005],
+    [.655,.016,.006],[.677,.021,.007],[.684,.025,.009],
   ]
   const stations=mid?course:course.filter((_,i)=>i!==1&&i!==3&&i!==5)
   const deck=([x,d,k]:number[],s:number)=>{
-    const p=(h:number,z:number,r=0):V=>[s*(x+r),h-k,z+d]
+    const p=(h:number,z:number,r=0):V=>[s*(x+r),h-k,z+d*smooth(-z,2.02,2.35)]
     return [p(.836,-2.314),p(.861,-2.373),p(.867,-2.414),p(.874,-2.423),
-      p(.883,-2.425),p(.888,-2.421),p(.893,-2.405),p(.901,-2.397),
-      p(.908,-2.324),p(.913,-2.113),p(.909,-2.054,-x*.019),
-      p(.898,-2.03,-x*.034),p(.887,-1.992,-x*.045),p(.848,-1.963,-x*.049)]
+      p(.883,-2.425),p(.888,-2.421),p(.903,-2.412),p(.915,-2.39),
+      p(.921,-2.305,x*.012),p(.922,-2.125,x*.038),p(.916,-2.072,x*.044),
+      p(.906,-2.054,x*.046),p(.899,-2.012,x*.049),p(.871,-1.985,x*.051)]
   }
   const rows=[...stations.slice(1).reverse().map(r=>deck(r,-1)),...stations.map(r=>deck(r,1))]
   if(!mid){
-    const shape=rows.map(r=>[r[0],r[2],r[4],r[7],r[10],r[13]])
+    const shape=rows.map(r=>[r[0],r[2],r[5],r[7],r[8],r[9],r[10],r[13]])
     press(b,iron,shape,-1,0,1)
-    press(b,b.ink,shape,-1,1,5)
+    press(b,b.ink,shape,-1,1)
+    for(const s of sides)rivaQuarter(b,s,rows[s<0?0:rows.length-1])
     return
   }
   press(b,seal,rows,-1,0,2)
@@ -207,10 +212,7 @@ function luggage(b:Car){
   press(b,b.ink,rows,-1,12,13)
   for(const s of sides){
     const a=rows[s<0?0:rows.length-1]
-    const sealant=a.map(([x,y,z]):V=>[x+.007*s,y-.006,z+.003])
-    const fold=a.map(([x,y,z]):V=>[x+.009*s,y-.061,z+.042])
-    press(b,rock,[a,sealant],-s)
-    press(b,b.ink,[sealant,fold],-s)
+    rivaQuarter(b,s,a)
     if(!fine)continue
     const lip=[0,.121,.177,.203].map((x,j)=>{
       const p=(h:number,z:number):V=>[s*x,h+(j===3?.008:0),z]
