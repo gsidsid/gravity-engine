@@ -12,32 +12,34 @@ const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
 const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
 const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 
-// A full-width undertray rolls up into the crash beam. The exhaust
-// between each pair of strakes rises clear of the road plane, reducing
-// the exposed vertical face below the register and the rear shoulders.
+// A continuous die across the two inverter exits. The lower lip and
+// fold under the plate are both straight. Behind them two deep drawn
+// channels stiffen the panel and leave room for the diffuser vanes.
 function floor(b:Car,q:number){
   const {mid,fine,t}=b
   const sections=[
-    [0,2.191,0,0,0],[.09,2.191,0,0,0],[.156,2.192,0,.09,.001],
-    [.201,2.194,0,.44,.002],[.279,2.197,0,.826,.002],
-    [.375,2.198,0,1,.001],[.476,2.198,0,.942,0],
-    [.557,2.197,0,.53,0],[.606,2.196,0,.11,.001],[.694,2.195,0,0,.002],
+    [0,2.195,0,0,0],[.106,2.195,0,0,0],[.193,2.195,0,0,0],
+    [.235,2.195,0,.021,0],[.255,2.195,0,.225,0],
+    [.271,2.195,0,.874,0],[.293,2.195,0,1,0],
+    [.556,2.195,0,1,0],[.581,2.195,0,.883,0],[.605,2.195,0,.19,0],
+    [.632,2.195,0,0,0],[.694,2.195,0,0,0],
   ]
   // The tail presses almost square around the beam. A circular sweep
   // cuts across the body twice and leaves the nickel lip as a sliver
   // sticking out of the paint. Carry the heel round a shallower ellipse,
   // then run parallel to the quarter before turning the end into the tub.
+  const end=sections.length-1
   const arc=fine?10:mid?6:4
   for(let j=1;j<=arc;j++){
     const a=j/arc*Math.PI*.5,u=Math.sin(a)
-    sections.push([.694+.204*u,2.061+.134*Math.cos(a),a,0,.002+.006*u*u])
+    sections.push([.694+.204*u,2.061+.134*Math.cos(a),a,0,.008*u*u])
   }
   const tangent=Math.PI*.5
   if(mid)sections.push([.899,2.002,tangent,0,.009])
   if(fine)sections.push([.898,1.984,tangent,0,.01])
   sections.push([.895,1.973,tangent,0,.011])
   if(mid)sections.push([.891,1.968,tangent,0,.012])
-  const rings=sections.filter((_,i)=>i>9||!(fine?[1,4]:mid?[1,4,6]:[1,3,4,6,7]).includes(i))
+  const rings=sections.filter((_,i)=>i>end||!(fine?[1,2,3]:mid?[1,2,3,6,8]:[1,2,3,4,6,8,10]).includes(i))
   const rows=rings.map(([x,d,a,r,dh])=>{
     // Keep the exposed radii of both beads. Shallow the pressure channel
     // on the side so its back clears the shell at the crest of the bend.
@@ -48,11 +50,11 @@ function floor(b:Car,q:number){
       const recess=s-side*(.64*Math.max(0,s-.012)-.331*Math.max(0,s-.052))
       return [q*(x-recess*sn),h+dh,recess*cs-d]
     }
-    return [p(.146,.159),p(.138,.094),p(.14,.062),p(.149+.031*r,.027),
-      p(.16+.039*r,.008),p(.168+.041*r,.002),p(.176+.042*r,.004),
-      p(.184+.041*r,.022),p(.199+.037*r,.043),p(.248+.026*r,.047),
-      p(.278+.021*r,.032),p(.299+.015*r,.014),p(.309+.014*r,.012),
-      p(.316+.015*r,.021),p(.333+.012*r,.085),p(.351+.011*r,.135)]
+    return [p(.146,.159),p(.138,.094),p(.14,.062),p(.149,.027),
+      p(.159,.008),p(.167,.002),p(.174,.004),
+      p(.181,.024),p(.192+.004*r,.049+.009*r),p(.248+.018*r,.051+.033*r),
+      p(.283+.009*r,.036+.019*r),p(.302,.014),p(.309,.012),
+      p(.316,.021),p(.333,.085),p(.351,.135)]
   })
   if(mid){
     press(b,black,rows,-q,0,4)
@@ -78,15 +80,15 @@ function floor(b:Car,q:number){
   // Broad roots enter the underside. Only the last 60 mm of the thin
   // rolled edge pierce the exit plane. No grille is cut into the floor.
   for(const outer of [false,true]){
-    const rail=outer?.611:.231
+    const rail=outer?.619:.223
     const points=[
-      [.142,2.04],[.134,2.087],[.135,2.13],[.149,2.16],[.174,2.185],
-      [.203,2.198],[.235,2.197],[.267,2.186],[.313,2.159],[.295,2.088],
+      [.142,2.04],[.135,2.085],[.136,2.14],[.141,2.181],[.15,2.196],
+      [.164,2.2],[.187,2.194],[.231,2.176],[.311,2.15],[.296,2.069],
     ]
     const ends=points.filter((_,i)=>mid?i!==1:![1,3,6,9].includes(i))
     const side=(r:number,inset:number)=>{
       const path=ends.map(([h,z]):V=>{
-        const x=rail+(z-2.161)*(outer?.427:.256)+r
+        const x=rail+(z-2.161)*(outer?.165:.103)+r
         return [q*x,.217+(h-.217)*inset,-2.124-(z-2.124)*inset]
       })
       path.push(path[0])
@@ -97,7 +99,7 @@ function floor(b:Car,q:number){
     press(b,hard,v,-q)
     for(const i of [0,v.length-1]){
       const edge=v[i],norm:V=[i?q:-q,0,0]
-      const center:V=[q*(rail-.037*(outer?.427:.256)+(i?.006:-.006)),.217,-2.124]
+      const center:V=[q*(rail-.037*(outer?.165:.103)+(i?.006:-.006)),.217,-2.124]
       for(let j=1;j<edge.length;j++)t.face([center,edge[j-1],edge[j]],coal,norm)
     }
   }
@@ -110,8 +112,8 @@ function outlet(b:Car,q:number){
   const {mid,fine,t}=b
   const n=fine?9:mid?6:4
   const at=(u:number,v:number,k:number):V=>{
-    const f=u*u,h=.317+.012*f*f,r=.186-.009*f*f
-    return [q*(.246+.495*u+.049*v-.016*f*f),h+r*v,-2.158+.004*f+.021*f*f-k]
+    const f=u*u,h=.317+.004*f*f,r=.186-.003*f*f
+    return [q*(.25+.488*u+.035*v-.016*f*f),h+r*v,-2.158+.004*f+.021*f*f-k]
   }
   const span=Array.from({length:n+1},(_,j)=>j/n)
   const slots=span.map(u=>[
@@ -161,7 +163,7 @@ function outlet(b:Car,q:number){
   const set=fine?[.061,.156,.251,.346,.555,.65,.745,.84,.935]:[.089,.259,.57,.744,.916]
   for(const u of set){
     const p=(v:number)=>{
-      const x=u+.091*(v-.5)
+      const x=u+.039*(v-.5)
       return [at(x-.032,v,-.005),at(x-.011,v,.013),at(x+.001,v,.014),at(x+.008,v,-.004)]
     }
     const rows=[p(.071),p(.952)]
