@@ -1,4 +1,4 @@
-name: Capital kerbflurry30 study
+name: Capital kerbflake30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,13 +38,6 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -55,30 +48,34 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Floor
+      - name: coupePaint
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/rainShadow.mjs 2>&1 | tee canopy.txt
-      - name: Contact
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee coupePaint.txt
+      - name: flakeRead
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/flakeRead.mjs 2>&1 | tee flakeRead.txt
+      - name: stripLight
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/squall.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: frostWalks
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee stripLight.txt
+      - name: clearShell
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = snowport ];then THEMES=ice node tools/capital/dispatch/frostWalks.mjs seatplan/live.json 2>&1|tee frostWalks.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/clearShell.mjs 2>&1 | tee clearShell.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbflurry30-${{ matrix.mission }}
+          name: kerbflake30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
