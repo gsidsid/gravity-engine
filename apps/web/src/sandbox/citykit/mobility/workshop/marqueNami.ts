@@ -7,7 +7,7 @@ import { coal, edge } from './shop'
 import { namiEnds } from './namiEnds'
 import { namiDoors } from './namiDoors'
 import { namiWing } from './namiWell'
-import { namiRails } from './namiPlan'
+import { namiFloor, namiRails } from './namiPlan'
 import type { Rib } from '../motor/monocoque'
 
 // The glass sits 11 mm down into the rail. Register each door with
@@ -22,6 +22,7 @@ function landing(i:number,heel:number,width:number,ledge:number,shoulder:number,
 export const nami:Body={
   ink:teal,accent:chalk,paintwork,blind:1,
   frame:{
+    floor:namiFloor,
     rear:namiRails[0][0],front:namiRails[5][0],arch:.386,welt:.034,wing:namiWing,
     ribs:[
       [-2.097,.29,.821,.874,.951,.766,1.026,0],
