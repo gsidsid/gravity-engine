@@ -8,7 +8,7 @@ import { Scene } from '@babylonjs/core/scene.js'
 import { branchFade } from '../src/sandbox/genesis/branchFade.ts'
 import { branchSurvey } from '../src/sandbox/genesis/branchSurvey.ts'
 import { natives } from '../src/sandbox/genesis/natives.ts'
-import { pack } from '../src/sandbox/genesis/far.ts'
+import { harvest, pack } from '../src/sandbox/genesis/far.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -81,7 +81,7 @@ function fixture(t) {
       }
       return done
     }
-    return { scene, mat, view, stands, advance, choose, finish, requests, arrivals, sort, spec }
+    return { scene, mat, view, stands, advance, choose, finish, requests, arrivals, sort, spec, grow }
   }
 }
 
@@ -268,4 +268,67 @@ test('live limb coverage returns under a close tree as the camera accelerates', 
   assert.ok(f.view.weights.y > 0 && f.view.weights.y < .05)
   assert.equal(f.view.stats.branches, 1)
   assert.deepEqual(f.requests(), [])
+})
+
+test('a crown promoted in flight obtains its missing branches without a second survey', t => {
+  const trees = new Float32Array(4097 * 8)
+  trees.set(root(200))
+  const f = fixture(t)(trees, { added: 0 })
+  f.advance(0)
+  f.choose()
+  const deliver = part => {
+    const request = f.grow.jobs.shift()
+    assert.equal(request.trees.length, 1)
+    const [{ id, tree, part: wanted }] = request.trees
+    assert.equal(wanted, part)
+    const item = harvest(tree, request.world, part)
+    f.grow.onmessage({ data: { ids: [id], grown: [item], ms: 0 } })
+  }
+  // The new rank becomes visible while its initial outline is pending.
+  f.advance(32)
+  assert.equal(f.grow.jobs.length, 1)
+  deliver('body')
+  assert.equal(f.view.stats.bodies, 1)
+  deliver('limbs')
+  f.advance(32)
+  assert.equal(f.view.stats.branches, 1)
+  assert.equal(f.sort.jobs.length, 0)
+  assert.equal(f.grow.jobs.length, 0)
+})
+
+test('separately requested branch and crown bytes match whole trees for every species', () => {
+  for (const [species, plant] of natives.entries()) {
+    if (!plant.tree) continue
+    const tree = { species, x: -18.5, z: 52, height: plant.genome.height_m * .85, seed: .44 }
+    const full = pack(tree, 4101)
+    const crown = harvest(tree, 4101, 'body'), branches = harvest(tree, 4101, 'limbs')
+    assert.equal(crown.table, undefined)
+    assert.equal(branches.body, undefined)
+    assert.deepEqual({ ...branches, ...crown }, full, plant.id)
+  }
+})
+
+test('the branch worker transfers exactly the requested channels in survey order', async t => {
+  const previous = globalThis.self, messages = []
+  globalThis.self = {
+    postMessage(reply, transfer) {
+      const buffers = reply.grown.flatMap(g => [g.table?.buffer, g.body?.buffer].filter(Boolean))
+      assert.deepEqual(transfer, buffers)
+      messages.push(structuredClone(reply, { transfer }))
+    },
+  }
+  t.after(() => {
+    if (previous === undefined) delete globalThis.self
+    else globalThis.self = previous
+  })
+  await import('../src/sandbox/genesis/far.worker.ts')
+  const tree = { species: 1, x: -64, z: 30, height: 16, seed: .61 }
+  const trees = ['body', 'limbs', 'both'].map((part, id) => ({ id, tree, part }))
+  globalThis.self.onmessage({ data: { trees, world: 4101, measured: true } })
+  assert.equal(messages.length, 1)
+  const [{ ids, grown: [body, limbs, complete] }] = messages
+  assert.deepEqual(ids, [0, 1, 2])
+  assert.equal(body.table, undefined)
+  assert.equal(limbs.body, undefined)
+  assert.deepEqual({ ...limbs, ...body }, complete)
 })

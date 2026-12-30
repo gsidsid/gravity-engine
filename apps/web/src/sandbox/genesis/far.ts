@@ -1,4 +1,5 @@
 import { add, at as address, bell, beside, child, clamp, cos, cross, dot, draw, mix, noise, pow, root, sin, size, smooth, turn, unit, type Key, type P } from './exact.ts'
+import type { SpeciesStock } from './habitStock.ts'
 import { individual, type Genome, type Species } from './genome.ts'
 import { burden, girthOf, grow, limbs, parts, timber, type Setting } from './grow.ts'
 import { grown, natives, organs, spread } from './natives.ts'
@@ -259,15 +260,30 @@ function spreadOrder(length: number) {
   if (length <= 256) orders[length] = order
   return order
 }
-export type Far = { count: number; table: Uint32Array; body: Uint8Array; leaf: number }
+type Limbs = { count: number; table: Uint32Array; leaf: number }
+type Crown = { body: Uint8Array }
+export type Far = Limbs & Crown
+export type Part = 'both' | 'body' | 'limbs'
+export type Harvest = (Limbs | { table?: undefined }) & Partial<Crown>
 /** One tree for the graphics card. `table` holds the trunk first and then the
  * branches, `body` two bytes for each side and height: reach and cover. */
 export function pack(t: Tree, world: number, into?: Uint32Array): Far {
-  if (natives[t.species].form !== 'boughs') return measured(t, world, into)
+  return harvest(t, world, 'both', into)
+}
+
+/** The two atlases have independent lifetimes. Grow the exact same tree
+ * for either, but only measure a crown or encode branches when requested. */
+export function harvest(t: Tree, world: number, part: 'both', into?: Uint32Array): Far
+export function harvest(t: Tree, world: number, part: 'body'): Crown
+export function harvest(t: Tree, world: number, part: Part): Harvest
+export function harvest(t: Tree, world: number, part: Part, into?: Uint32Array): Harvest {
+  if (natives[t.species].form !== 'boughs') return measured(t, world, part, into)
   const { trunk, radius, list, genome: g } = boughs(t, world)
+  const crown = part === 'limbs' ? undefined : body(list, trunk, radius, t.height,
+    natives[t.species].leaf === 1, t.species < grown ? tallest : crest(list, t.height))
+  if (part === 'body') return { body: crown }
   const table = into ?? new Uint32Array(most * 4)
-  const H = 1 / t.height,
-    broad = natives[t.species].leaf === 1
+  const H = 1 / t.height
   // The trunk at each quarter of its way, two times nine bits, and its height.
   const [ax, az, bx, bz, cx, cz, dx, dz] = [0.25, 0.5, 0.75, 1].flatMap((u) => {
     const f = u * (trunk.length - 1),
@@ -299,12 +315,18 @@ export function pack(t: Tree, world: number, into?: Uint32Array): Far {
     table[q + 2] = (bow | (store(tone, 0.3, 1.3, 6) << 24)) >>> 0
     table[q + 3] = (Math.floor(draw(b.key, 81) * 65535) | (Math.floor(draw(b.key, 82) * 65535) << 16)) >>> 0
   }
-  return { count, table, body: body(list, trunk, radius, t.height, broad, t.species < grown ? tallest : crest(list, t.height)), leaf: g.leaf_m }
+  return { count, table, body: crown, leaf: g.leaf_m }
 }
 
 /** The same for a plant told in pieces. */
-function measured(t: Tree, world: number, into?: Uint32Array): Far {
+function measured(t: Tree, world: number, part: Part, into?: Uint32Array): Harvest {
   const { trunk, radius, stems, leaves, count } = pieces(t, world)
+  // The order matters even when only the crown is wanted. Keep the same
+  // floating-point accumulation order for fronds and stems in every pass.
+  const order = spreadOrder(leaves.length)
+  const rows = [...stems, ...order.map((i) => leaves[i])]
+  const crown = part === 'limbs' ? undefined : body(rows, trunk, radius, t.height, true, crest(rows, t.height))
+  if (part === 'body') return { body: crown }
   const table = into ?? new Uint32Array(most * 4),
     H = 1 / t.height
   const top = trunk[trunk.length - 1],
@@ -313,8 +335,6 @@ function measured(t: Tree, world: number, into?: Uint32Array): Far {
   table[1] = store(top[0] * H, -0.25, 0.25, 10) | (store(top[2] * H, -0.25, 0.25, 10) << 10) | (store(top[1] * H, 0.5, 1.2, 10) << 20)
   table[2] = store(radius * H, 0, loose.radius, 16)
   // Stems are never thinned out. The leaves behind them are, evenly.
-  const order = spreadOrder(leaves.length)
-  const rows = [...stems, ...order.map((i) => leaves[i])]
   table[3] = rows.length + 1 + (stems.length << 16)
   rows.forEach((b, i) => {
     const q = (i + 1) * 4
@@ -324,7 +344,7 @@ function measured(t: Tree, world: number, into?: Uint32Array): Far {
     const wide = b.show === piece.stem ? store(b.half * H, 0, loose.radius, 12) : store((2 * b.half) / size(add(b.tip, b.foot, -1)), 0, loose.wide, 12)
     table[q + 3] = (Math.floor(draw(b.key, 81) * 65535) | (wide << 16) | (b.old << 28) | (b.show << 30)) >>> 0
   })
-  return { count: rows.length + 1, table, body: body(rows, trunk, radius, t.height, true, crest(rows, t.height)), leaf: count }
+  return { count: rows.length + 1, table, body: crown, leaf: count }
 }
 
 /** Height of the highest leaf, as a share of the tree's, in the steps in which
@@ -495,7 +515,7 @@ export function habits(world: number, each = 8) {
       cover = new Float64Array(levels)
     const some = Array.from({ length: each }, (_, i) => {
       const seed = (i + 0.5) / each
-      const { body: b } = pack({ species, x: 311 * i + 17, z: 197 * i - 90, height: Math.min(9, s.genome.height_m * 0.7) + (i % 5) * 1.6, seed }, world)
+      const { body: b } = harvest({ species, x: 311 * i + 17, z: 197 * i - 90, height: Math.min(9, s.genome.height_m * 0.7) + (i % 5) * 1.6, seed }, world, 'body')
       return { b, seed, top: tallest + (b[levels * sides * 2 + 5] / 255) * (highest - tallest) }
     })
     // One top for all of them.
@@ -522,4 +542,14 @@ export function habits(world: number, each = 8) {
     }
   })
   return out
+}
+
+/** Mean crown for a world. Non-stock seeds and development builds keep
+ * using the live survey. Decode into a fresh transferable on each call. */
+export function crownSurvey(world: number, stock?: SpeciesStock) {
+  if (stock?.world === world) {
+    const pixels = Uint8Array.from(atob(stock.data), c => c.charCodeAt(0))
+    if (pixels.length === natives.length * levels * 4) return pixels
+  }
+  return habits(world)
 }

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { wingSpring } from '../src/sandbox/vessel/shape.ts'
-import { stockLevels, stockModels } from '../scripts/raysynapse-detail.mjs'
+import { crownSurvey, habits } from '../src/sandbox/genesis/far.ts'
+import { stockHabits, stockLevels, stockModels } from '../scripts/raysynapse-detail.mjs'
 import { errorScale, selectDetail } from '../src/raysynapse/detail.ts'
 import { fingerprint, unpackDetail } from '../src/raysynapse/detailStock.ts'
 
@@ -36,6 +37,16 @@ test('moving away requires spare error headroom, approaching and camera cuts ref
   assert.equal(selectDetail(levels, 16, 2), 1)
   for (const scale of [Infinity, NaN, 0, -1]) assert.equal(selectDetail(levels, scale, 2), 0)
   assert.equal(selectDetail(levels, 5, 2, 0), 0)
+})
+
+test('the stock forest worker survey matches a live measurement and never follows a different seed', () => {
+  const stock = stockHabits()
+  const measured = crownSurvey(4101)
+  const decoded = crownSurvey(4101, stock)
+  assert.deepEqual(decoded, measured)
+  structuredClone(decoded, { transfer: [decoded.buffer] })
+  assert.deepEqual(crownSurvey(4101, stock), measured)
+  assert.deepEqual(crownSurvey(4102, stock), habits(4102))
 })
 
 function surfaces({ station, source: v }) {

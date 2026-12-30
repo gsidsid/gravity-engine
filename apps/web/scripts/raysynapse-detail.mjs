@@ -1,8 +1,9 @@
-// Build the same rigid bodies as the flight at their original precision.
+// Build the same rigid bodies and species profiles as the flight.
 // Keep these imports confined to the asset step, including Babylon's
 // geometry authoring helpers and the RaySynapse simplifier.
 import { registerHooks } from 'node:module'
 import { MeshoptEncoder } from 'meshoptimizer/encoder'
+import { habits } from '../src/sandbox/genesis/far.ts'
 import { detailGeometry } from '../src/raysynapse/detailGeometry.ts'
 import { digest, fingerprint } from '../src/raysynapse/detailStock.ts'
 
@@ -57,11 +58,18 @@ export async function stockLevels({ name, station, source }) {
   return { name, source: await fingerprint(source), payload: await digest(bytes), levels, data: bytes.toString('base64') }
 }
 
+// The stock species share this seed across charts. Rebuild these pixels
+// with the actual tree generator whenever we package a release.
+export function stockHabits() {
+  const world = 4101
+  return { world, data: Buffer.from(habits(world)).toString('base64') }
+}
+
 if (process.argv.includes('--release')) {
   const rows = []
   for (const model of stockModels()) {
     const result = await stockLevels(model)
     if (result) rows.push(result)
   }
-  process.stdout.write(JSON.stringify(rows))
+  process.stdout.write(JSON.stringify({ rows, species: stockHabits() }))
 }

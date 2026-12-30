@@ -6,7 +6,7 @@ import type { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js'
 import type { Scene } from '@babylonjs/core/scene'
-import { few, firstHabits, fullness, levels, most, sides, stalks, type Far, type Tree } from './far'
+import { few, firstHabits, fullness, levels, most, sides, stalks, type Harvest, type Tree } from './far'
 import type { Reply, Request } from './far.worker'
 import { across, bodyRoom, bundles, grownBit, handover, limbMesh, quadsFrom, tile } from './farview'
 import { branchEnd, branchLead, branchLimits, branchSurvey, type Selection, type Survey } from './branchSurvey'
@@ -352,8 +352,8 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
   }
   const padded = new Uint8Array(tile.wide * tile.high * 2)
   const pairs = new Uint16Array(padded.buffer)
-  function keep(id: number, g: Far, close: boolean) {
-    if (!all.of.has(id)) {
+  function keep(id: number, g: Harvest, close: boolean) {
+    if (g.body && !all.of.has(id)) {
       const slot = take(all, id, 0)
       if (slot >= 0) {
         // The two bytes of reach and cover move together, including
@@ -370,7 +370,7 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
         mark(id, 0, slot + 1)
       }
     }
-    if (close && !near.of.has(id)) {
+    if (close && g.table && !near.of.has(id)) {
       const slot = take(near, id, 1)
       if (slot >= 0) {
         const { r, k } = read(id)
@@ -408,13 +408,15 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
       const trees: Request['trees'] = []
       while (cursor < wanted.length && trees.length < batch) {
         const id = wanted[cursor++]
-        if (asked.has(id) || (all.of.has(id) && (!branching.has(id) || near.of.has(id)))) continue
+        if (asked.has(id)) continue
+        const body = !all.of.has(id), limbs = branching.has(id) && !near.of.has(id)
+        if (!body && !limbs) continue
         if (needed) {
           const { r, k } = read(id)
           if (!needed(r[k], r[k + 1], r[k + 2], r[k + 3])) continue
         }
         asked.set(id, true)
-        trees.push({ id, tree: treeOf(id) })
+        trees.push({ id, tree: treeOf(id), part: body ? (limbs ? 'both' : 'body') : 'limbs' })
       }
       if (!trees.length) break
       worker.postMessage({ world, trees } satisfies Request)
@@ -429,7 +431,12 @@ export function* growingWoods(scene: Scene, stands: readonly Stand[], canopy: Me
     stats.ms += data.ms
     data.ids.forEach((id, i) => {
       asked.delete(id)
-      keep(id, data.grown[i], branching.has(id))
+      const g = data.grown[i], close = branching.has(id)
+      keep(id, g, close)
+      // The camera can promote a crown while its body is in flight.
+      // Revisit the current list, including an id skipped while pending,
+      // and request only the missing half even if the camera now stops.
+      if ((!g.table && close && !near.of.has(id)) || (!g.body && !all.of.has(id))) cursor = 0
     })
     stats.bodies = all.of.size
     ask()
