@@ -316,7 +316,7 @@ export class Pipeline {
         [...eye, 'siteBefore', 'shipBefore', 'full', 'target', 'jitter', 'age', 'moving', 'shipDepth', 'gale', 'bodies', 'bodyBefore', 'cloudView', 'cloudy', 'planet'],
         ['lit', 'past', 'surfaceMeta', 'depthMap', 'cloudLight', 'cloudAway'],
       ),
-      shrink: stage('glare down', shrinkShader, ['pitch', 'first'], ['source', 'lamps']),
+      shrink: stage('glare down', shrinkShader, ['pitch', 'first', 'streetScatter'], ['source', 'lamps']),
       grow: stage('glare up', growShader, ['pitch', 'spread'], ['source', 'below']),
       meter: stage('exposure', meterShader, ['open'], ['glare']),
       film: stage(
@@ -1422,6 +1422,10 @@ export class Pipeline {
       effect.setFloat2('pitch', 1 / source.width, 1 / source.height)
       const lamps = !i && this.haze.active && !this.view
       effect.setFloat('first', i ? 0 : lamps ? 2 : 1)
+      // Only the first glare reduction sees the actual lights. Keep
+      // exposure, raw views and all non-urban lighting independent.
+      effect.setFloat('streetScatter', i || this.view || frame.cabin ? 0 :
+        this.evening.scattering[0] * (.67 + .33 * frame.weather.wet))
       effect._bindTexture('lamps', lamps ? t.core.texture! : engine.emptyTexture)
       this.draw()
       source = target
