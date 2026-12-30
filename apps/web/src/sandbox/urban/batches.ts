@@ -11,6 +11,7 @@ import { advance, patient } from '../view/slices'
 import type {Daylight} from './daylight'
 import { copyPlacement,place,type Placements,type Source } from './placements'
 import { grain } from '../view/detail'
+import { distantView } from './distantView'
 import { fall } from '../land/curve'
 import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
@@ -39,10 +40,11 @@ export type Prototype = {
   sources?:Float32Array
   data:Float32Array
   count:number
+  prefix?:number
   used:number
   distance:number
   built:boolean
-  dirty:boolean
+  firstDirty?:number
   transient:boolean
   placements?:Placements
 }
@@ -54,15 +56,15 @@ const put=(p:Prototype,rows:Float32Array,i:number)=>{
     d.set(p.data)
     p.data=d
     p.built=false
-    p.dirty=false
+    p.firstDirty=undefined
   }
   p.count+=16
   const data=p.data
-  if(p.built&&!p.dirty){
+  if(p.built&&p.firstDirty===undefined){
     let k=0
     while(k<16&&data[j+k]===rows[i+k])k++
     if(k===16)return
-    p.dirty=true
+    p.firstDirty=j/16
   }
   copyPlacement(data,j,rows,i)
 }
@@ -102,6 +104,10 @@ export class Streets {
   private cut=false
   get newView(){return this.cut}
   private dockVisible=false
+  private aligned=false
+  private recording?:ReturnType<typeof distantView>
+  private retained?:ReturnType<typeof distantView>
+  get reusing(){return !!this.retained}
   private backlog:Prototype[]=[]
   private refresh=false
   private readonly lights: ReturnType<typeof streetLighting>
@@ -125,7 +131,10 @@ export class Streets {
     // vertex buffer. The complete matrix arrays still live on the survey.
     const restored=root.getScene().getEngine().onContextRestoredObservable
     const observer=restored.add(()=>{
-      for(const part of this.models.values())part.built=part.dirty=false
+      for(const part of this.models.values()){
+        part.built=false
+        part.firstDirty=undefined
+      }
       this.refresh=true
     })
     root.onDisposeObservable.addOnce(()=>restored.remove(observer))
@@ -140,7 +149,7 @@ export class Streets {
   part(key:string,make:Model,transient=false){
     let model=this.models.get(key)
     if(!model){
-      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false,dirty:false}
+      model={key,make,transient,data:empty,count:0,used:0,distance:Infinity,built:false}
       this.models.set(key,model)
     }
     return model
@@ -305,7 +314,7 @@ export class Streets {
     const bend=this.curve*radius*(2*Math.sqrt(a*a+c*c)+radius)
     // Keep the entire pan and motion allowance until the next survey,
     // including the far corner of an offset or very large piece.
-    const margin=12+(this.crossing ? .015 : .055)*(range+radius+ey)
+    const margin=this.recording?.margin(range+radius+ey)??(12+(this.crossing ? .015 : .055)*(range+radius+ey))
     for(const plane of this.planes!){
       const n=plane.normal
       const distance=n.x*a+n.y*b+n.z*c+plane.d
@@ -360,6 +369,18 @@ export class Streets {
     }
     a[16]=basis[2];a[17]=basis[6];a[18]=basis[10]
     a[19]=camera.minZ;a[20]=camera.maxZ
+    // Only retain placements in a single, upright perspective chart
+    // whose rendering camera coincides with the caller's local eye.
+    const p=camera.globalPosition
+    this.aligned=singleView&&!sheltered&&camera.mode===0&&world[5]===1&&
+      Math.abs(this.xx*this.xx+this.xz*this.xz-1)<1e-5&&this.xx===this.zz&&this.xz===-this.zx&&
+      Math.abs(this.xx*eye.x+this.zx*eye.z+this.ox-p.x)<1&&Math.abs(eye.y+this.oy-p.y)<1&&
+      Math.abs(this.xz*eye.x+this.zz*eye.z+this.oz-p.z)<1
+    if(this.retained&&(!this.aligned||rotated||camera.uniqueId!==this.camera||dockVisible!==this.dockVisible||
+       !this.retained.holds(eye,this.vessel,a,grain(),fall(1)))){
+      this.retained=undefined
+      change=true
+    }
     // A camera cut replaces most of the list. Refill its existing storage
     // directly instead of moving those houses twice, out and back in.
     this.cut=motion>4096
@@ -384,7 +405,7 @@ export class Streets {
     this.tick++
     this.backlog.length=0
     for(const part of this.models.values()){
-      if(!part.placements)part.count=0
+      if(!part.placements)part.count=this.retained?part.prefix??0:0
       if(part.lightPlacements)part.lightPlacements.offsets.length=0
       // A landing pilot may visit thousands of different platforms.
       // Only bespoke slabs and close-range furniture age out. The shared
@@ -395,6 +416,22 @@ export class Streets {
       }
     }
     return true
+  }
+  // Distant static placements own the leading rows of each instance
+  // buffer. Near streets append to that prefix in ordinary survey order.
+  beginDistant(){
+    if(!this.aligned||this.retained)return false
+    this.recording=distantView(this.last,this.vessel,this.turn,this.pixel,this.curve)
+    return true
+  }
+  endDistant(){
+    // Never pin a fallback drawing if a future asset class starts
+    // streaming finer geometry in these sectors.
+    if(!this.backlog.length){
+      for(const part of this.models.values())if(!part.placements)part.prefix=part.count
+      this.retained=this.recording
+    }
+    this.recording=undefined
   }
   // Prove visible() for every centre in a sector. Bound the horizontal
   // columns after chart rotation and the additional drop of the furthest
@@ -420,7 +457,7 @@ export class Streets {
     const b=y+this.oy-this.curve*(a*a+c*c)
     const dx=x-this.last.x,dy=y-this.last.y,dz=z-this.last.z
     const range=Math.sqrt(dx*dx+dy*dy+dz*dz)
-    const margin=radius+35+.055*range
+    const margin=radius+(this.recording?.margin(range+radius)??(35+.055*range))
     for(const plane of this.planes){
       const n=plane.normal
       if(n.x*a+n.y*b+n.z*c+plane.d < -margin)return false
@@ -455,9 +492,12 @@ export class Streets {
       // updating it would expose stale placements from the previous view.
       mesh.thinInstanceCount=count/16
       part.placements?.publish(mesh)
-      if(part.dirty){
-        mesh.thinInstanceBufferUpdated('matrix')
-        part.dirty=false
+      if(part.firstDirty!==undefined){
+        // A new car, shop or approach must not upload thousands of
+        // unchanged background rows. Offsets are in instance matrices.
+        if(part.firstDirty)mesh.thinInstancePartialBufferUpdate('matrix',count/16-part.firstDirty,part.firstDirty)
+        else mesh.thinInstanceBufferUpdated('matrix')
+        part.firstDirty=undefined
       }
     }
   }

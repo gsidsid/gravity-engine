@@ -160,6 +160,44 @@ test('retained houses survive unordered eviction, growth, resize and context res
   assert.equal(created, before + 2)
 })
 
+test('changing a nearby row uploads only the suffix after retained instances, including after growth', t => {
+  const { root, streets } = survey(t)
+  const model = streets.part('composite', g => g.box(0x476a51, [0, 0, 0], [1, 2, 1]))
+  finish(streets.load(model))
+  const writes = []
+  let device
+  const mesh = model.mesh
+  const install = mesh.thinInstanceSetBuffer.bind(mesh)
+  t.mock.method(mesh, 'thinInstanceSetBuffer', (kind, data, ...args) => {
+    device = data.slice()
+    install(kind, data, ...args)
+    t.mock.method(mesh._thinInstanceDataStorage.matrixBuffer, 'updateDirectly', (part, offset) => {
+      device.set(part, offset)
+      writes.push([offset / 16, part.length / 16])
+    })
+  })
+  function frame(x, ...current) {
+    root.position.x = -x
+    assert(streets.begin({ x, y: 0, z: 0 }))
+    if (streets.beginDistant()) {
+      for (let i = 0; i < 3; i++) streets.stand(model, 80 * i, 0, 8200, 1, 0)
+      streets.endDistant()
+    } else assert(streets.reusing)
+    for (const p of current) streets.stand(model, p, 0, 100, 1, 0)
+    streets.end()
+    assert.equal(mesh.thinInstanceCount, 3 + current.length)
+    assert.deepEqual(device.subarray(0, model.count), model.data.subarray(0, model.count))
+  }
+  frame(0, 7)
+  frame(12, 8)
+  frame(24, 8)
+  frame(36, 8, 12, 13)
+  frame(48, 8, 18)
+  frame(60)
+  frame(72, 9, 10, 11)
+  assert.deepEqual(writes, [[3, 1], [4, 1], [3, 3]])
+})
+
 test('a collector stays under both passages and returns at the correct seam', t => {
   const { streets, root } = survey(t)
   const city = {

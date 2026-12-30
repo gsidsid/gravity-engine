@@ -8,7 +8,9 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js'
-import { residency } from '../src/sandbox/urban/placements.ts'
+import { place, residency } from '../src/sandbox/urban/placements.ts'
+import { distantStreet } from '../src/sandbox/urban/distantView.ts'
+import { fall } from '../src/sandbox/land/curve.ts'
 import { survey as sunlight, tile } from '../src/sandbox/urban/daylight/plan.ts'
 import { section } from '../src/sandbox/urban/galleries/section.ts'
 
@@ -70,6 +72,121 @@ test('whole districts agree with individual centre tests through chart rotation,
     }
   }
   assert(inside > 1500 && edge > 500 && remote > 1200)
+})
+
+test('static city rows survive moving near drawings but never a cut, covered view or lens change', t => {
+  const { root, streets, camera } = survey(t)
+  const wall = streets.part('two streets', () => assert.fail('unexpected assembly'))
+  const place = x => streets.stand(wall, x, 0, 4100, 1, 0)
+  function view(x, ship, visible = false, covered = false) {
+    root.position.x = -ship
+    camera.position.x = x - ship
+    assert(streets.begin(new Vector3(x, 0, 0), visible, covered))
+  }
+  function capture(x) {
+    assert.equal(streets.reusing, false)
+    assert(streets.beginDistant())
+    place(x)
+    streets.endDistant()
+    place(-1)
+    streets.end()
+  }
+  view(0, 0)
+  capture(1)
+  for (const x of [34, 82, 142]) {
+    view(x, 90)
+    assert(streets.reusing)
+    assert.equal(streets.beginDistant(), false)
+    assert.equal(wall.count, 16)
+    assert.equal(wall.data[12], 1)
+    place(x)
+    assert.equal(wall.data[28], x)
+    streets.end()
+  }
+  view(146, 105) // outer guard expires even though this step was only four metres
+  capture(2)
+  view(146, 300) // stationary free camera, moving bend origin
+  capture(3)
+  camera.fov *= .6
+  view(146, 300)
+  capture(4)
+  camera.rotation.y = .11
+  view(146, 300)
+  capture(5)
+  view(146, 300, true, true)
+  assert.equal(streets.reusing, false)
+  assert.equal(streets.beginDistant(), false)
+  assert.equal(wall.count, 0)
+  streets.end()
+  view(8200, 8100)
+  assert(streets.newView)
+  capture(6)
+  view(8209, 8109)
+  assert.equal(wall.data[12], 6)
+  assert.equal(wall.count, 16)
+})
+
+test('a retained sector, ward or house rejects no projected corners across independent eye and ship motion', t => {
+  const { root, streets, camera } = survey(t)
+  camera.minZ = .16
+  const sides = [-1, 1]
+  const box = { x: 16, y: 0, z: -4, u: 90, v: 120, w: 66, fixtures: false }
+  const plan = districts(), samples = []
+  const counts = [0, 0, 0, 0]
+  for (const r of [2100, 4200, 11200, 31500, 48200]) for (let i = 0; i < 196; i++) {
+    const a = i * Math.PI / 98
+    const x = Math.sin(a) * r, z = Math.cos(a) * r, y = fall(r) + 120 * Math.sin(5 * a)
+    const m = new Float32Array(16)
+    place(m, 0, x, y, z, Math.cos(i), Math.sin(i))
+    samples.push({ x, y, z, m, zone: plan.at(x, y, z, 125, 125) })
+  }
+  for (const yaw of [.78, 2.16]) for (const fov of [.42, 1.1]) {
+    root.rotation.y = yaw
+    root.position.set(120, 0, 0)
+    camera.position.set(120, 0, 0)
+    camera.rotation.set(0, 0, 0)
+    camera.fov = fov
+    assert(streets.begin(Vector3.Zero()))
+    assert(streets.beginDistant())
+    const visible = new Set(plan.visible(Vector3.Zero(), streets))
+    const missing = []
+    for (const { x, y, z, m, zone } of samples) {
+      if (visible.has(zone) && zone.nearest <= distantStreet) continue
+      const stage = !visible.has(zone) ? 0 :
+        !zone.whole && !streets.visible(x, y, z, 184) ? 1 : !streets.accepts({ bounds: box }, m) ? 2 : 3
+      counts[stage]++
+      if (stage < 3) missing.push(m)
+    }
+    streets.endDistant()
+    streets.end()
+    for (const sign of sides) {
+      const dx = sign * 142
+      root.position.x = 120 - dx
+      camera.position.x = root.position.x - dx
+      camera.rotation.y = sign * .021
+      assert(streets.begin({ x: -dx * Math.cos(yaw), y: 0, z: -dx * Math.sin(yaw) }))
+      assert(streets.reusing)
+      const world = root.getWorldMatrix().m, view = camera.getTransformationMatrix().m
+      for (const m of missing) {
+        let outside = 63
+        for (const a of sides) for (const b of sides) for (const d of sides) {
+          const x = box.x + a * box.u, z = box.z + d * box.w
+          const u = m[12] + m[0] * x + m[8] * z, v = m[14] + m[2] * x + m[10] * z
+          const X = world[0] * u + world[8] * v + world[12]
+          const Z = world[2] * u + world[10] * v + world[14]
+          const Y = m[13] + b * box.v - fall(Math.hypot(X, Z))
+          const p = k => view[k] * X + view[k + 4] * Y + view[k + 8] * Z + view[k + 12]
+          const w = p(3)
+          outside &= (p(0) < -w ? 1 : 0) | (p(0) > w ? 2 : 0) |
+            (p(1) < -w ? 4 : 0) | (p(1) > w ? 8 : 0) |
+            (p(2) < -w ? 16 : 0) | (p(2) > w ? 32 : 0)
+        }
+        assert(outside, 'all eight corners remain outside a common camera plane')
+      }
+      streets.end()
+    }
+  }
+  assert(counts.every(count => count > 0), counts.join(','))
 })
 
 test('the two sides of a skew bridge stay resident together across turns, arrivals and loading', t => {

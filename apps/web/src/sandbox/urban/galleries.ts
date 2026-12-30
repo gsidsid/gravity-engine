@@ -67,6 +67,7 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
   // near streets are broken down into storeys and working equipment.
   const data=new Float32Array(pairs.length*8)
   const {previous,seen,finish}=residency(pairs.length)
+  const settled=new Uint8Array(pairs.length)
   const floor=new Placements(streets.part('collector slab',structure),(out,offset,i)=>{
     const j=i*8,level=data[j+6],depth=level-data[j+7],seam=seen[i]===2?7.8:3
     place(out,offset,data[j],level-seam,data[j+1],data[j+4],data[j+5],data[j+2],depth-seam,data[j+3])
@@ -160,6 +161,8 @@ export function* galleries(streets:Streets, sectors:ReturnType<typeof districts>
   }
   return {
     draw,
+    retain(){settled.set(seen)},
+    reuse(){seen.set(settled)},
     clear(){previous.fill(0);floor.clear()},
     finish:()=>finish(i=>floor.set(i,false),i=>{
       if(previous[i])floor.set(i,false)

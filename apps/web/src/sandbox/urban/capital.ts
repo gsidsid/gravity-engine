@@ -39,7 +39,8 @@ import {cableways} from './viaducts/cable'
 import {levels,sillSteps} from './terraces'
 import {pavementLens,street} from './pavement/level'
 import {orbitSteps} from '../citykit/orbits/survey'
-import {districts,horizonBench,silhouette} from './horizon'
+import {districts,horizonBench,silhouette,type Sector} from './horizon'
+import {distantStreet} from './distantView'
 import {carriageways} from './carriageways'
 import {furnishings} from './fittings'
 import {cityMedia} from './media'
@@ -77,6 +78,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
   const exposed=new Uint8Array(wards.length)
   for(const [i] of city.bearings??[])exposed[i]=1
   const {previous,seen,finish}=residency(wards.length)
+  const distant=new Set<Sector>(),settled=new Uint8Array(wards.length)
   const roofBook: (Study|undefined)[]=[]
   const asset=(f:number,k:number,lod:number)=>{
     const key=lod?'street wall '+f+'/'+k+'/'+lod:'profile '+f+'/'+k
@@ -255,10 +257,11 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     streetLife.begin()
     walkers.begin()
     signs.begin()
+    const capture=streets.beginDistant()
     const vicinity=sectors.visible(eye,streets)
     const wall=streetLens()
     const paving=pavementLens()
-    for(const sector of vicinity){
+    function survey(sector:Sector){
       // A wholly visible remote street only contributes its two persistent
       // placements. Preserve the order of plaza and landmark draws. From
       // inside a bay, each street still needs its own panel test.
@@ -321,6 +324,27 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
         }
       }
     }
+    // A sector belongs to exactly one survey until the distant view
+    // expires. Its slab, occupied walls, profiles and galleries move as
+    // a unit even when crossing the live radius between surveys.
+    if(streets.reusing){
+      seen.set(settled)
+      lower.reuse()
+    }else{
+      distant.clear()
+      if(capture){
+        for(const sector of vicinity)if(sector.nearest>distantStreet){
+          distant.add(sector)
+          survey(sector)
+          lower.draw(sector.galleries,eye,sector.whole)
+          transfers(sector.galleries,eye)
+        }
+        settled.set(seen)
+        lower.retain()
+        streets.endDistant()
+      }
+    }
+    for(const sector of vicinity)if(!distant.has(sector))survey(sector)
     // Retire exactly those wards that left the view or went behind a closed
     // bay. A stationary distant ward never revisits its individual addresses.
     finish((i,level)=>{
@@ -335,7 +359,7 @@ export function* metropolis(root:TransformNode,city:Capital,theme:PortTheme,hard
     })
     streetLife.draw()
     signs.draw()
-    for(const sector of vicinity){
+    for(const sector of vicinity)if(!distant.has(sector)){
       lower.draw(sector.galleries,eye,sector.whole)
       transfers(sector.galleries,eye)
     }
