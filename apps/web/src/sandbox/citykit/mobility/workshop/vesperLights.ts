@@ -4,6 +4,7 @@ import { coat } from '../../../port/kit'
 import { type Lip, press as mill } from '../../../port/metalwork'
 import { press } from '../motor/pressingDie'
 import { wingGuide, tailWindow } from './vesperEnds'
+import { projectorFace } from '../motor/lowOptic'
 import { diode, brake } from '../../../motorpool/shop'
 import { end } from '../heavy/form'
 import { sheet } from '../motor/die'
@@ -118,11 +119,16 @@ function projector(b:Car,s:number,x:number,y:number,width:number,height:number){
     [.009,width-.008,height-.008,r-.004,orbit],
   ]
   mill(t,coal,center,outer,fine?4:1,true)
+  // The nickel seat and pressed glass are passive. Only the lens
+  // inside the seat has a powered focal spot, below the running strip.
+  const radius=.31*height,n=fine?18:10
+  t.turn(fog,center,[[.008,radius],[.014,radius],[.018,radius*.71]],n,end(1))
+  const ring=Array.from({length:n},(_,i):V=>{
+    const a=2*Math.PI*i/n
+    return [s*x+.71*radius*Math.cos(a),y+.71*radius*Math.sin(a),center[2]+.018]
+  })
+  projectorFace(b,ring,[s*x,y,center[2]+.019])
   if(!fine)return
-  // Pressure-formed blue lens, with an exposed crescent of the inner
-  // reflector below it. Neither trim nor lens is used as an emitter.
-  const radius=.31*height
-  t.turn(fog,center,[[.008,radius],[.014,radius],[.018,radius*.71],[.019,0]],18,end(1))
   t.turn(steel,center,[[.007,radius+.0025],[.013,radius+.0025],[.014,radius]],18,end(1))
   for(const q of sides){
     const u=x+s*q*(width*.5-.011)
@@ -166,7 +172,18 @@ function dipped(b:Car,s:number){
   const {t,fine,mid}=b
   strip(b,s,[[.252,.584,.02],[.697,.584,.02]])
   strip(b,s,[[.714,.584,.02],[.766,.584,.02]],true)
-  if(!mid)return
+  if(!mid){
+    for(const x of [.479,.595]){
+      const edge=Array.from({length:8},(_,j)=>{
+        const a=j*Math.PI/4
+        const at=(r:number,z:number):V=>[s*x+r*Math.cos(a),.546+r*Math.sin(a),z]
+        return [at(.018,2.359),at(.018,2.425),at(.012,2.429)]
+      })
+      projectorFace(b,edge.map(p=>p[2]))
+      press(b,coal,[...edge,edge[0]],1)
+    }
+    return
+  }
   wingGuide(b,s)
   projector(b,s,.479,.546,.096,.052)
   projector(b,s,.595,.546,.111,.052)

@@ -1,6 +1,7 @@
 import { type Car, seal, iron } from '../../../urban/fleet/schedule'
 import { type Coating, type V } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
+import { projectorFace } from '../motor/lowOptic'
 import { brake, diode } from '../../../motorpool/shop'
 import { press } from '../motor/pressingDie'
 import { cast, fog, orbit } from './marqueShell'
@@ -216,8 +217,7 @@ function cell(b:Car,q:number,outer:boolean){
     press(b,fog,reduced,q,3,4)
   }
   const center:V=[q*x,y+.00152,2.1867]
-  for(let j=1;j<edge.length;j++)
-    b.t.face([edge[j-1][8],edge[j][8],center],pupil,[0,0,1])
+  projectorFace(b,edge.slice(0,-1).map(r=>r[8]),center)
 }
 
 export function optics(b:Car,s:number,q:number){
@@ -329,7 +329,15 @@ export function optics(b:Car,s:number,q:number){
   }
   t.face(brow[0],seal,[-q,0,0])
   t.face(brow[3],seal,[q,0,0])
-  if(!mid)return
+  if(!mid){
+    for(const [x,y] of [[.462,.557],[.587,.561]]){
+      const at=(u:number,v:number,z:number):V=>[q*(x+.02*u),y+.01*v,z]
+      const seat=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[at(u,v,2.154),at(u,v,2.186)])
+      projectorFace(b,seat.map(r=>r[1]))
+      press(b,iron,[...seat,seat[0]],q)
+    }
+    return
+  }
   for(const [x,w] of [[.299,.006],[.678,.005],[.727,.004]]){
     const stay=(y:number,z:number,r:number)=>{
       const p=(u:number,v:number):V=>[q*(x+w*u*r),y,d-z-v]

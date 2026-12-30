@@ -1,5 +1,6 @@
 import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
 import { type V, unit } from '../../../vessel/geometry'
+import { projectorFace } from './lowOptic'
 import { diode } from '../../../motorpool/shop'
 import { metal } from '../../../port/metalwork'
 import { black, obsidian, sheet } from './die'
@@ -64,10 +65,11 @@ export function headUnit(b:Car,q:number){
     for(let i=7;i<10;i++)t.face([r[11],r[i],r[i+1]],seal,out)
   }
 
-  const bar=(l:number,r:number,h:number,k:number)=>{
+  const bar=(l:number,r:number,h:number,k:number,focus=false)=>{
     const row=(d:number)=>[p(l,h,d),p(r,h,d),p(r,h+k,d),p(l,h+k,d)]
     const lens=row(.005),root=row(.033)
-    b.rig.skin(0xe4f4ff,lens,[0,0,1],diode)
+    if(focus)projectorFace(b,lens)
+    else b.rig.skin(0xe4f4ff,lens,[0,0,1],diode)
     const n:V[]=[[0,-1,0],[q,0,0],[0,1,0],[-q,0,0]]
     for(let j=0;j<4;j++){
       const i=(j+1)%4
@@ -78,7 +80,7 @@ export function headUnit(b:Car,q:number){
   // Dipped and high beam are separately focussed. Each lens has a
   // short machined tunnel with a lip under the cutoff shield.
   for(const x of [.432,.613]){
-    bar(x-.046,x+.046,.584,.017)
+    bar(x-.046,x+.046,.584,.017,true)
     if(!mid)continue
     const body=(w:number,h:number,d:number,c:number)=>{
       const ring:[number,number][]=[[-w+c,-h],[w-c,-h],[w,-h+c],[w,h-c],[w-c,h],[-w+c,h],[-w,h-c],[-w,-h+c]]
