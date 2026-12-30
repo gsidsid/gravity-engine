@@ -2,7 +2,6 @@ import { Frustum } from '@babylonjs/core/Maths/math.frustum'
 import type { Plane } from '@babylonjs/core/Maths/math.plane'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { coarsen, gather, lump } from '../light/coarse'
 import { pipelineOf } from '../light/pipeline'
 import { fall } from '../land/curve'
@@ -23,7 +22,7 @@ import { wholeDeck } from './weathering'
 // Apart from fabrication.ts, so that a thread which only plans a port does
 // not load the renderer.
 
-type Materials = { material: ShellMaterial; apron: StandardMaterial; street: StandardMaterial }
+type Materials = { material: ShellMaterial; apron: ShellMaterial; street: ShellMaterial }
 
 /** Each draw owns these arrays. Culling can repack them at the same simulation
  * time, and wheel and lamp commands can change without a change of pose. */
