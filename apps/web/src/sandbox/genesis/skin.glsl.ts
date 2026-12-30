@@ -345,6 +345,41 @@ vec4 paint(uint k, Make m, Weather w, Place at, Form f) {
   return vec4(tone, rough);
 }
 `
+/** A side covers only a few thousand texels. Changing the uniforms is much
+ * cheaper than making the driver compile a pipeline per rock and climate.
+ * Keep the rows grouped like the two GLSL structs, with explicit padding. */
+export function skinValues(m: Make, w: Weather) {
+  const { air } = w
+  return new Float32Array([
+    ...m.minerals.flatMap(x => [...x.tone, x.share]),
+    ...m.minerals.flatMap(x => [x.iron, x.hard, x.shine, 0]),
+    m.grain_m, m.flat, m.layer_m, 0,
+    m.layers, m.folded, m.gas, 0,
+    m.gas_m, m.veins, m.breaks, 0,
+    w.rind, w.worn, w.rust, w.coat,
+    w.seep, w.lime, w.film, w.space,
+    air.dust, air.life, air.flakes, 0,
+    ...w.coat_tone, 0,
+    ...air.dust_tone, 0,
+  ])
+}
+
+export const skinUniforms = `
+uniform highp vec4 strata[16];
+Make stoneType(){
+  return Make(vec4[4](strata[0], strata[1], strata[2], strata[3]),
+    vec3[4](strata[4].xyz, strata[5].xyz, strata[6].xyz, strata[7].xyz),
+    strata[8].x, strata[8].y, strata[8].z,
+    strata[9].x, strata[9].y, strata[9].z,
+    strata[10].x, strata[10].y, strata[10].z);
+}
+Weather stoneWeather(){
+  return Weather(strata[11].x, strata[11].y, strata[11].z, strata[11].w,
+    strata[12].x, strata[12].y, strata[12].z, strata[12].w,
+    strata[13].x, strata[13].y, strata[13].z, strata[14].xyz, strata[15].xyz);
+}
+`
+
 const number = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x))
 const vec = (v: readonly number[]) => `vec${v.length}(${v.map(number).join(', ')})`
 /** One rock in one air as constants. A shader made for a single rock lets the
