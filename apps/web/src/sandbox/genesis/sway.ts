@@ -1,4 +1,4 @@
-import { airflowGLSL, type Airflow, type Triple } from '../particles/airflow.ts'
+import type { Airflow, Triple } from '../particles/airflow.ts'
 
 // How a plant with branches moves in the air. Three parts, each at its own
 // pace: the stem leans and swings slowly, the boughs bounce on it and stream to
@@ -51,54 +51,3 @@ export function leeway(air: Airflow, foot: Triple, tall: number) {
 }
 /** Radians per second at which a stem of this height swings. Tall ones are slow. */
 export const pace = (height_m: number) => 7.6 / Math.sqrt(Math.max(0.4, height_m))
-
-const f = (v: number) => v.toFixed(4)
-/** `vec2 stemLean(foot, tall, seed)`: east and south at the top, in heights.
- * `void sway(q, foot, tall, seed, give)`: moves a point of the tree, given in
- * heights from its foot. `leafShake(key)`: -1 to 1. */
-export const swayGLSL =
-  airflowGLSL +
-  String.raw`
-uniform vec4 laden;
-uniform float treeDensity;
-float airPress(vec2 v,float half_){float s=treeDensity*dot(v,v);return s/(s+half_);}
-vec2 airWay(vec2 v){return v/max(.01,length(v));}
-vec2 gustAt(vec3 foot,float tall){return airWind.xz+airPlace.w*airGust(foot+vec3(0.,.6*tall,0.)).xz;}
-// Exhaust and wakes, on top of the wind. One value for the whole tree.
-vec2 airPush(vec3 foot,float tall,float seed){
-  if(airJets[0].w<=0.&&airWake[0].w<=0.)return vec2(0.);
-  // The wash of a landing runs along the ground, below the middle.
-  vec3 p=foot+vec3(0.,min(${f(wall)},.25*tall),0.);
-  vec3 lean=airBend(airAt(p).xyz-airWind.xyz-airPlace.w*airGust(p),10.+.5*tall);
-  // It whips at its own pace, faster when it is small.
-  float beat=airWind.w*(26./sqrt(max(.01,tall)))+seed*40.;
-  return lean.xz*.24*sqrt(min(1.,${f(4 * wall)}/max(.01,tall)))*(1.+.3*sin(beat)+.14*sin(beat*2.3+1.));
-}
-vec2 stemLean(vec2 v,vec3 foot,float tall,float seed){
-  vec2 lean=airWay(v)*${f(stem.most)}*airPress(v,${f(stem.half)});
-  // It swings past where the wind holds it and back, and a little sideways.
-  float beat=airWind.w*7.6/sqrt(max(.4,tall))*(.85+.3*fract(seed*7.13))+seed*40.;
-  return lean*(1.+.34*sin(beat)+.12*sin(2.7*beat+1.3))+vec2(-lean.y,lean.x)*.24*sin(.91*beat+2.)+airPush(foot,tall,seed);
-}
-vec2 stemLean(vec3 foot,float tall,float seed){return stemLean(gustAt(foot,tall),foot,tall,seed);}
-void sway(inout vec3 q,vec3 foot,float tall,float seed,float give){
-  float h=q.y,off=length(q.xz),r=max(0.,off-.015)*smoothstep(.02,.16,h);
-  if(give>0.){
-    vec2 v=gustAt(foot,tall),way=airWay(v);
-    // Snow weighs a bough down, the long ones most.
-    float sag=laden.x>0.?min(.4*max(0.,h),give*${f(sag.most)}*(1.-exp(-${f(sag.reach)}*r*r))*laden.x):0.,high=h*h*give;
-    float hold=give*r*airPress(v,${f(bough.half)});
-    // Boughs on another side or at another height are out of step.
-    float beat=airWind.w*22./sqrt(max(.4,tall)),own=seed*61.+dot(q.xz/max(off,.001),vec2(2.1,-1.7))+13.*h;
-    float swing=sin(beat+own)+.5*sin(1.73*beat+2.1*own+1.);
-    q.xz+=way*hold*(${f(bough.most)}+.15*swing);
-    q.y+=hold*.13*sin(.87*beat+1.3*own)+.04*hold*swing;
-    q.y-=sag;
-    q.xz+=high*stemLean(v,foot,tall,seed);
-  }
-}
-float leafShake(float key){
-  float a=fract(key*.6180339);
-  return airPress(airWind.xz,${f(leafHalf)})*sin(airWind.w*(8.+9.*a)+key)*(.7+.3*sin(airWind.w*(1.3+a)+2.*key));
-}
-`

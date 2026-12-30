@@ -18,7 +18,8 @@ async function sweep({ first, size, streetsOnly }) {
   const lawn = await load('genesis/lawn.wgsl')
   const { crowns } = await load('genesis/crowns.wgsl')
   const { limbs } = await load('genesis/limbs.wgsl')
-  const { stockShader: stock } = await load('genesis/stock.wgsl')
+  const { leaves } = await load('genesis/leaves.wgsl')
+  const { stockShader: stock, herbs, timber } = await load('genesis/stock.wgsl')
   const { crossed } = await load('land/foliage.wgsl')
   const low = [], sharedPlants = new Set()
   {
@@ -34,25 +35,11 @@ async function sweep({ first, size, streetsOnly }) {
       if (made.vertexSource === plain.vertexSource) throw Error('No snow on ' + name)
       low.push([name, made])
     }
-    // Verify the actual grown forms. A missed shader edit can still return
-    // a valid shader with no sway, leaves or snow.
-    phase('grown plant sources')
-    const [spray, leaf] = await Promise.all(['spray', 'leafview'].map((n) => import(`/src/sandbox/genesis/${n}.ts`)))
-    const wood = spray.burden(spray.sprays(growth.boughs({ vertexSource: trees.treeVertex, fragmentSource: trees.treeFragment })))
-    const forest = [
-      ['near wood', wood, 'sway(q,'],
-      ['near leaves', leaf.leaves(8192)(wood), 'leafShake(key)'],
-      ['near plants', spray.barkless(wood), 'plantArrival('],
-    ]
     const { species } = await load('genesis/kinds')
     if (species.data.byteLength > device.limits.maxUniformBufferBindingSize) throw Error('Oversized plant table')
-    for (const [name, made, entry] of forest) {
-      if (!made.vertexSource.includes(entry) || !made.fragmentSource.includes('snowPlant(ladenAt')) throw Error('Missing growth in ' + name)
-      if (made.vertexSource.split(species.declaration).length !== 2 || /const\s+\w+\s+kind\w+\s*\[/.test(made.vertexSource)) {
+    for (const [name, program] of Object.entries({ timber, leaves, herbs, stock })) {
+      if (program.vertexSource.split(species.wgsl).length !== 2)
         throw Error('Expected one shared plant table in ' + name)
-      }
-      sharedPlants.add(name)
-      low.push([name, made])
     }
   }
   const lit = {
@@ -95,10 +82,7 @@ async function sweep({ first, size, streetsOnly }) {
   street('tread shadow', road.contactVertex, road.contactFragment, ...instances)
   street('boarding guide', projectionVertex, projectionFragment, ...instances)
   for (const environment of ['woodland', 'open']) {
-    sharedPlants.add('litter ' + environment)
-    sharedPlants.add('crowns ' + environment)
-    sharedPlants.add('limbs ' + environment)
-    sharedPlants.add('stock ' + environment)
+    for (const name of ['litter','crowns','limbs','stock','timber','herbs','leaves']) sharedPlants.add(name + ' ' + environment)
   }
   const jobs = streetsOnly ? streets : [
     ['rain on water', water],
@@ -112,7 +96,7 @@ async function sweep({ first, size, streetsOnly }) {
     ['grounded stone', rock, 'DRAWN_GROUND'],
     ['grounded stone shade', shadeShader, 'DRAWN_GROUND'],
     ...low.map(([name, material]) => [name, material, 'TILED']),
-    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed, limbs, stock })
+    ...['woodland', 'open'].flatMap(environment => Object.entries({ grass: lawn.blades, tufts: lawn.tufts, litter: lawn.debris, crowns, crossed, limbs, stock, herbs, timber, leaves })
       .map(([name, source]) => [name + ' ' + environment, { ...source, shaderLanguage: lit.shaderLanguage },
         ...(environment === 'woodland' ? ['WOODLAND'] : [])])),
     ['probe lighting', { fragmentSource: passes.shadeShader(false) }],

@@ -117,11 +117,6 @@ float snowHeapAt(vec3 site){
   return clamp((heap-.5)*3.4,-1.,1.);
 }
 `
-/** Leaves hold snow together: long heaps along the tops of the boughs, bare and
- * dark below each. `snowHeapAt(world+ladenPlace.xyz)` is -1 to 1 for the place.
- * Evaluate once per vertex on close boughs. Keep the small-plant fragment
- * shader within the register budget on Apple GPUs. */
-export const cornerHeapGLSL = 'uniform vec4 ladenPlace;' + noiseGLSL + heapGLSL
 /** `float snowLoad(world, hold, shelter)` for vertex and fragment shaders: what
  * this leaf or spray carries, 0 to 1. Branches bend by it. */
 export const canopyGLSL = String.raw`

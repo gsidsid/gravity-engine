@@ -1,7 +1,8 @@
 // A close shrub uses individual leaves where they are resolved and
 // the coverage of a bunch where several leaves fall on one pixel.
-export const twigDetail = /* wgsl */ `
+export const bladeShape = /* wgsl */ `
 fn bladeHalf(u: f32, side: f32, cut: vec4f, r: vec4f) -> f32 {
+  if (u <= 0. || u >= 1.) { return 0.; }
   let x = select((1. - u)/(1. - cut.w),u/cut.w,u < cut.w);
   var h = pow(1. - (1. - x)*(1. - x),select(.6 + .35*r.y,.5 + .25*r.x,u < cut.w));
   h *= 1. + .05*sin(u*(34. + 14.*r.z) + 6.*r.w) + .07*sin(u*9. + side*3.14);
@@ -12,6 +13,9 @@ fn bladeHalf(u: f32, side: f32, cut: vec4f, r: vec4f) -> f32 {
   return cut.x*(.9 + .2*r.y)*h;
 }
 
+`
+
+export const twigDetail = bladeShape + /* wgsl */ `
 fn leavesOn(a: f32, c: f32, extent: f32, key: u32, count: f32, broad: bool, foot: f32, leaf: Leaf) -> Leaf {
   let size = 1./count;
   if (a < -.3*size || a > extent + size || abs(c) > 1.25*size) { return leaf; }

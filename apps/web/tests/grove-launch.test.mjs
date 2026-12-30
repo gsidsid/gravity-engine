@@ -96,7 +96,7 @@ test('the three grove trials keep exact buffer formats, no triangle area and pre
       trait: [4, 16, 0, 5126, false, 0], origin: [4, 32, 0, 5126, false, 1], detail: [4, 32, 16, 5126, false, 1],
     } : {
       position: [3, 28, 0, 5126, false, 0], treeNormal: [3, 28, 16, 5120, true, 0],
-      trait: [4, 28, 12, 5121, true, 0], own: [4, 28, 20, 5123, true, 0],
+      profile: [4, 28, 12, 5121, true, 0], own: [4, 28, 20, 5123, true, 0],
     }
     for (const [field, expected] of Object.entries(layout)) {
       const v = mesh.getVertexBuffer(field)

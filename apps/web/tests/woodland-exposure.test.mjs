@@ -1,26 +1,10 @@
 import assert from 'node:assert/strict'
-import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { crowns as crown } from '../src/sandbox/genesis/crowns.wgsl.ts'
 import { limbs as limb } from '../src/sandbox/genesis/limbs.wgsl.ts'
-import { stockShader as stock } from '../src/sandbox/genesis/stock.wgsl.ts'
-import { leaves } from '../src/sandbox/genesis/leafview.ts'
-import { burden, sprays } from '../src/sandbox/genesis/spray.ts'
+import { stockShader as stock, timber as close, herbs } from '../src/sandbox/genesis/stock.wgsl.ts'
+import { leaves as plate } from '../src/sandbox/genesis/leaves.wgsl.ts'
 import { crossed as brush } from '../src/sandbox/land/foliage.wgsl.ts'
-import { treeVertex, treeFragment } from '../src/sandbox/land/tree.ts'
-
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.includes('/src/sandbox/')) {
-      if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
-      if (/^\.\.?\//.test(name) && !/\.(ts|json)$/.test(name)) name += '.ts'
-    }
-    return next(name, context)
-  },
-})
-const growth = await import('../src/sandbox/light/growth.ts')
-hooks.deregister()
-const close = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
 
 test('the grown crown owns the only portrait pass, with no second atlas on the understory', () => {
   assert.doesNotMatch(brush.fragmentSource, /fn pose\(|\bcrown(?:Tone|Shape)\b/)
@@ -33,25 +17,17 @@ test('the grown crown owns the only portrait pass, with no second atlas on the u
 })
 
 test('tree forms share only the varyings needed by their fragment shader', () => {
-  const plate = leaves(8192)(close)
-  const varyings = source => Array.from(source.matchAll(/\b(flat\s+)?varying\s+(\w+)\s+([\w, ]+);/g))
-    .flatMap(([, flat, type, list]) => list.split(',').map(name => [name.trim(), type, Boolean(flat)]))
-    .sort(([a], [b]) => a.localeCompare(b))
   const native = source => source.match(/^(?:flat )?varying [^;]+;/gm)
-  for (const [{ vertexSource, fragmentSource }, max] of [[crown,4], [limb,7], [stock,9]]) {
+  for (const [{ vertexSource, fragmentSource }, max] of [[crown,4], [limb,7], [stock,9], [close,9], [herbs,9], [plate,9]]) {
     const fields = native(vertexSource)
     assert.deepEqual(native(fragmentSource), fields)
     assert.ok(fields.length > 0 && fields.length <= 16, 'portable interstage variable limit')
     assert.ok(fields.filter(line => !line.startsWith('flat')).length <= max)
   }
-  for (const { vertexSource, fragmentSource } of [close, plate]) {
-    const outputs = varyings(vertexSource)
-    assert.deepEqual(varyings(fragmentSource), outputs)
-    assert.ok(outputs.length <= 28, 'Apple GPU interstage variable limit')
-    assert.doesNotMatch(fragmentSource, /uniform sampler2D shoots;/)
-  }
-  assert.match(plate.fragmentSource, /float organKind=1\./)
-  assert.doesNotMatch(plate.vertexSource, /varying float organKind|organMiddle|organSpine|organRind/)
+  assert.match(plate.vertexSource, /textureDimensions\(leafage\)/)
+  assert.doesNotMatch(plate.vertexSource, /varying (middle|rind|bulge):/)
+  assert.match(close.fragmentSource, /fn furrow\(/)
+  assert.doesNotMatch(herbs.fragmentSource, /fn furrow\(/)
   assert.doesNotMatch(limb.vertexSource, /varying float shown/)
 })
 
@@ -82,6 +58,6 @@ test('compact broadleaf sprays meet the card pigment without changing close tree
   assert.ok(limb.vertexSource.includes('mix(tint,leaf*(1.12/1.2)*tone,smoothstep(47.,92.,d))'))
   assert.ok(limb.fragmentSource.includes('skin*mix(1.,1.2,blade.share)'))
   assert.ok(limb.fragmentSource.includes('tone *= blade.hue;'))
-  assert.ok(limb.fragmentSource.includes('Plant(normalize(blade.normal),tone'))
+  assert.ok(limb.fragmentSource.includes('Plant(normalize(normal),tone'))
   assert.ok(limb.fragmentSource.includes('sun = light.x*mix(light.z,'))
 })

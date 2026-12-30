@@ -3,6 +3,7 @@ import { airflow } from '../particles/airflow.wgsl.ts'
 import { fading } from '../view/detail.ts'
 import { forms } from '../view/forms.ts'
 import { species } from './kinds.ts'
+import { bladeShape } from './twig.wgsl.ts'
 import { full, litterReach, longest, ranges, span, steps, tallestTuft, thinning, widest } from './pasture.ts'
 
 /** The plot table wraps in both directions. No two resident plots alias. */
@@ -311,17 +312,7 @@ ${surface}
 ${litterInputs}
 uniform prevailing: vec4f;
 
-fn bladeHalf(u: f32, side: f32, cut: vec4f, r: vec4f) -> f32 {
-  if (u <= 0. || u >= 1.) { return .012; }
-  let x = select((1. - u)/(1. - cut.w),u/cut.w,u < cut.w);
-  var h = pow(1. - (1. - x)*(1. - x),select(.6 + .35*r.y,.5 + .25*r.x,u < cut.w));
-  h *= 1. + .05*sin(u*(34. + 14.*r.z) + 6.*r.w) + .07*sin(u*9. + side*3.14);
-  if (cut.y > 1.) {
-    let p = u*cut.y + .25*(r.z - .5) + .08*side*(r.w - .5);
-    h *= 1. - cut.z*pow(.5 + .5*cos(6.283185*p),1.4)*smoothstep(0.,.12,u)*(1. - smoothstep(.86,1.,u));
-  }
-  return max(.012,cut.x*(.9 + .2*r.y)*h);
-}
+${bladeShape}
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -338,7 +329,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let r = fract(at.z * vec4f(255.,97.3,43.7,161.9) * .618);
     let w = abs(at.y);
     let u = (at.x - .13) / .87;
-    let width = bladeHalf(u,select(-1.,1.,at.y > 0.),cut,r);
+    let width = max(.012,bladeHalf(u,select(-1.,1.,at.y > 0.),cut,r));
     var coverage = saturate(.5 + (width - w)/fine);
     if (r.w > .72) {
       let hole = vec2f(u - .2 - .6*r.y,at.y - cut.x*(r.z - .5));

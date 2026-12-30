@@ -30,10 +30,7 @@ import { approachingLand, branchTriangle, canopyTriangle, fieldTriangle, limbTri
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
-import { bindPlantKinds } from '../genesis/species'
-import { leaves as foliage } from '../genesis/leafview'
 import { draw as drawSprigs, sprigCover } from '../genesis/sprigmap'
-import { barkless, burden, sprays, type Source } from '../genesis/spray'
 import { frost, lawn } from '../genesis/lawn'
 import { crownMaterial, emptyCanopy } from '../genesis/crownMaterial.ts'
 import { growingWoods, studyWoods } from '../genesis/woods'
@@ -377,19 +374,6 @@ export function* stands(
   // branches or crown remain visible, including open species such as palms.
   const laden: ShaderMaterial[] = []
   const dry = drought(data)
-  function grown(name: string, attributes: string[], table: string[], change = (s: Source) => s) {
-    const source = burden(sprays(growth.boughs({ vertexSource: treeVertex, fragmentSource: treeFragment })))
-    const mat = new ShaderMaterial(name, scene, change(source), {
-      ...common,
-      attributes,
-      uniforms: [...common.uniforms, 'layer', 'bounds', 'extent', 'nested', 'focus', 'detailGrain', 'plantFrame', 'treeDensity', 'sprigCover', ...canopyUniforms, ...airUniforms],
-      samplers: [...common.samplers, 'heightfield', 'terrain', 'cover', 'roots', ...table],
-    })
-    surfaceMaterial(mat, 'cutout')
-    bindPlantKinds(mat)
-    mat.setFloat('layer', 6)
-    return rootedPlant(mat)
-  }
   function rootedPlant(mat: ShaderMaterial) {
     mat.setTexture('cover', cover).setVector3('extent', sheet)
     mat.setTexture('heightfield', elevation).setTexture('terrain', terrain).setVector4('bounds', bounds)
@@ -410,8 +394,8 @@ export function* stands(
     }
     const mesh = blank(name),
       crown = leaves && blank(name + ' • leaves')
-    const shown = crown && { mesh: crown, material: grown(crown.name, ['sheaf'], ['leafage', 'sprigs'], foliage(leaves[0])), room: leaves[0], most: leaves[1] }
-    const mat = grown(name, ['position', 'own', 'trait', 'treeNormal'], [], leaves ? undefined : barkless)
+    const shown = crown && { mesh: crown, material: rootedPlant(crownMaterial(scene, common.defines, crown.name, 'leaves')), room: leaves[0], most: leaves[1] }
+    const mat = rootedPlant(crownMaterial(scene, common.defines, name, leaves ? 'timber' : 'herbs'))
     const plot = grove(scene, mesh, mat, slots, room, fine, 4101, hire!, dry, shown)
     mesh.material = mat
     if (shown) shown.mesh.material = shown.material

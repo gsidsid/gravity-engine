@@ -8,7 +8,7 @@ import { natives } from '../src/sandbox/genesis/natives.ts'
 // Draw actual worker-grown geometry twice. The reference uses complete CPU
 // arrays with full capacity in every slot and independently built indices.
 export async function compareGrove() {
-  const { scene, engine, Vector3, FreeCamera } = window.fixture
+  const { scene, engine, Vector3, FreeCamera, ShaderLanguage } = window.fixture
   scene.activeCamera = new FreeCamera('observer', new Vector3(0, 0, -3), scene)
   scene.clearColor.set(0, 0, 0, 1)
   const writes = []
@@ -26,23 +26,27 @@ export async function compareGrove() {
   sparse.alwaysSelectAsActiveMesh = true
   sparse.isPickable = false
   const material = sparse.material = new ShaderMaterial('Inspect every branch channel', scene, {
-    vertexSource: `precision highp float;
-      attribute vec3 position;
-      attribute vec3 treeNormal;
-      attribute vec4 trait;
-      attribute vec4 own;
-      uniform sampler2D roots;
-      varying vec3 tint;
-      void main() {
-        int slot = int(own.y * 65535. + .5) & 255;
-        vec4 site = texelFetch(roots, ivec2(slot, 0), 0);
-        gl_Position = vec4(position.x + site.x, position.y * 1.45 - .76, .5 + position.z * .15, 1.);
-        tint = .12 + .34 * (treeNormal + 1.) + .12 * trait.xyz + .06 * own.xzw;
+    vertexSource: `
+      attribute position: vec3f;
+      attribute treeNormal: vec3f;
+      attribute profile: vec4f;
+      attribute own: vec4f;
+      var roots: texture_2d<f32>;
+      varying tint: vec3f;
+      @vertex fn main(input: VertexInputs) -> FragmentInputs {
+        let own = vertexInputs.own;
+        let slot = i32(own.y*65535. + .5) & 255;
+        let site = textureLoad(roots,vec2i(slot,0),0);
+        let p = vertexInputs.position;
+        vertexOutputs.position = vec4f(p.x + site.x,p.y*1.45 - .76,.5 + p.z*.15,1.);
+        vertexOutputs.tint = .12 + .34*(vertexInputs.treeNormal + 1.) + .12*vertexInputs.profile.xyz + .06*own.xzw;
       }`,
-    fragmentSource: `precision highp float;
-      varying vec3 tint;
-      void main() { gl_FragColor = vec4(tint, 1.); }`,
-  }, { attributes: ['position', 'own', 'trait', 'treeNormal'], samplers: ['roots'], uniforms: [] })
+    fragmentSource: `
+      varying tint: vec3f;
+      @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+        fragmentOutputs.color = vec4f(fragmentInputs.tint,1.);
+      }`,
+  }, { shaderLanguage: ShaderLanguage.WGSL, attributes: ['position', 'own', 'profile', 'treeNormal'], samplers: ['roots'], uniforms: [] })
   material.backFaceCulling = false
   const packets = new Map()
   const plants = grove(scene, sparse, material, slots, room, false, 4101, {
@@ -84,7 +88,7 @@ export async function compareGrove() {
     }
     const buffer = new Buffer(engine, raw, false, stride, false, false, true)
     for (const [kind, offset, size, type] of [
-      ['position', 0, 3, VertexBuffer.FLOAT], ['trait', 12, 4, VertexBuffer.UNSIGNED_BYTE],
+      ['position', 0, 3, VertexBuffer.FLOAT], ['profile', 12, 4, VertexBuffer.UNSIGNED_BYTE],
       ['treeNormal', 16, 3, VertexBuffer.BYTE], ['own', 20, 4, VertexBuffer.UNSIGNED_SHORT],
     ]) reference.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, {
       type, size, offset, stride, useBytes: true, normalized: kind !== 'position',

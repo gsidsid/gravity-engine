@@ -7,7 +7,7 @@ import { strand } from './vines.ts'
 // Where a trunk meets the ground. Wood grows most where it is pulled hardest,
 // so a trunk widens into a rib over each main root. The roots leave the ribs,
 // wander, fork, and sink below the soil. Heights here are above the ground
-// right under each point: the shader in `spray.ts` lays them on the slope.
+// right under each point: the shader in `growth.wgsl.ts` lays them on the slope.
 
 type Ring = { p: P; n: P }[]
 type Foot = {

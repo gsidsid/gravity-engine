@@ -18,7 +18,7 @@ export function groveStream(mesh: Mesh, data: Float32Array | DataBuffer, capacit
   const part = (kind: string, offset: number, count: number, type: number, normal: boolean) =>
     mesh.setVerticesBuffer(new VertexBuffer(engine, buffer, kind, true, false, stride, false, offset, count, type, normal, true), false, capacity)
   part('position', 0, 3, VertexBuffer.FLOAT, false)
-  part('trait', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
+  part('profile', 12, 4, VertexBuffer.UNSIGNED_BYTE, true)
   part('treeNormal', 16, 3, VertexBuffer.BYTE, true)
   part('own', 20, 4, VertexBuffer.UNSIGNED_SHORT, true)
   return buffer

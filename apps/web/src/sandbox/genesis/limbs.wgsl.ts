@@ -201,7 +201,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let key = u32(organ.x*65535. + .5);
   let leafy = code > .5;
   var blade: Leaf;
-  if (!leafy) { blade = bark(site,n,kind,false); }
+  if (!leafy) { blade = bark(site,n,kind,false,barkGrain(site)); }
   else if (code == 255.) { blade = bunch(n,key,dx.zw,dy.zw); }
   else if (code == 8.) {
     let scale = vec2f(width,1.);
@@ -220,7 +220,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let light = fragmentInputs.light;
   let gap = blade.fleck;
   let sun = light.x*mix(light.z,smoothstep(gap.x - .2,gap.x + .2,1.2*light.z - .08),gap.y);
-  writeLeaf(blade,tone,sun,uv.y,pixel,leafy,leafy && code != 4.);
+  writeLeaf(blade,blade.normal,tone,vec2f(sun,light.y*light.w),uv.y,pixel,leafy,leafy && code != 4.);
 }
 `
 

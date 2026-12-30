@@ -1,7 +1,7 @@
 import { cell, cells, close, far, finer, layers, side } from './sprigs.ts'
 
 // Pigment, silhouettes and normals used by full plants and distant branches.
-export const leafDetail = /* wgsl */ `
+export const leafCore = /* wgsl */ `
 uniform tick: f32;
 
 struct Leaf {
@@ -14,12 +14,12 @@ struct Leaf {
   gloss: f32,
 }
 
-fn writeLeaf(blade: Leaf, tone: vec3f, sun: f32, v: f32, pixel: f32, leafy: bool, thin: bool) {
+fn writeLeaf(blade: Leaf, normal: vec3f, tone: vec3f, lightAt: vec2f, v: f32, pixel: f32, leafy: bool, thin: bool) {
   let light = fragmentInputs.light;
   let snow = fragmentInputs.snow;
-  let sky = light.y*light.w*(.6 + .4*smoothstep(.02,.76,fragmentInputs.site.w));
+  let sky = lightAt.y*(.6 + .4*smoothstep(.02,.76,fragmentInputs.site.w));
   let rough = mix(.9,.55 - blade.gloss,blade.share);
-  var plant = Plant(normalize(blade.normal),tone,rough,vec2f(sun,sky),thin,1.);
+  var plant = Plant(normalize(normal),tone,rough,vec2f(lightAt.x,sky),thin,1.);
   if (uniforms.laden.x + uniforms.laden.y > .002) {
     let needles = fragmentInputs.kind.z < .5;
     let y = select(.08,.22,needles) + .25*plant.normal.y + .62*snow.w;
@@ -59,11 +59,18 @@ fn tissue(p: vec3f) -> f32 {
   return mix(low,high,f.z);
 }
 
-fn bark(site: vec4f, n: vec3f, kind: vec4f, stem: bool) -> Leaf {
+fn barkGrain(site: vec4f) -> vec3f {
   let grain = site.xyz*vec3f(9.8,2.87,11.3);
   let curl = tissue(grain);
   let ridge = tissue(grain*vec3f(3.76,1.37,3.19) + curl*.69);
   let speck = tissue(grain*vec3f(9.21,16.93,8.11) + ridge*.79);
+  return vec3f(curl,ridge,speck);
+}
+
+fn bark(site: vec4f, n: vec3f, kind: vec4f, stem: bool, pattern: vec3f) -> Leaf {
+  let curl = pattern.x;
+  let ridge = pattern.y;
+  let speck = pattern.z;
   let plate = smoothstep(.231,.628,.36*curl + .42*ridge + .24*speck);
   var tone = .591 + .48*plate + .23*speck + .186*curl;
   if (abs(kind.x - 3.) < .48) {
@@ -76,6 +83,9 @@ fn bark(site: vec4f, n: vec3f, kind: vec4f, stem: bool) -> Leaf {
   return Leaf(normal,mix(vec3f(1.),vec3f(.47,.67,.384),moss),vec2f(0.),tone*(1. - kind.w),1.,0.,0.);
 }
 
+`
+
+export const leafDetail = leafCore + /* wgsl */ `
 fn fan(uv: vec2f, key: u32, n: vec3f, foot: f32) -> Leaf {
   let count = max(1.,fragmentInputs.organ.y*1023.98);
   let cut = fragmentInputs.cut;
@@ -169,11 +179,10 @@ fn greenStem(uv: vec2f, n: vec3f, foot: f32) -> Leaf {
 
 // Branch tables contain four kinds of green surfaces beside bark. Large
 // fronds and ribbed stems carry a profile, small leaves a bunch or a sheet.
-export const sprigs = /* wgsl */ `
+export const bunchDetail = /* wgsl */ `
 var sprigs: texture_2d_array<f32>;
 var sprigsSampler: sampler;
 
-${leafDetail}
 // Sample one area of the repeating sheet. At high magnification, use
 // the detailed shoot layers directly, avoiding the lower resolution pair.
 fn bunch(n: vec3f, key: u32, dx: vec2f, dy: vec2f) -> Leaf {
@@ -238,6 +247,9 @@ fn bunch(n: vec3f, key: u32, dx: vec2f, dy: vec2f) -> Leaf {
   return Leaf(normal,hue,fleck,tone,cover,1.,0.);
 }
 
+`
+
+export const sprigs = leafDetail + bunchDetail + /* wgsl */ `
 // Thirteen narrow leaves along a twig, each with its own orientation.
 fn twig(uv: vec2f, key: u32, foot: f32) -> Leaf {
   let organ = fragmentInputs.organ;

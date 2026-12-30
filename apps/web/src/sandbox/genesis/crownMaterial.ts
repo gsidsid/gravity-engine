@@ -11,14 +11,19 @@ import { airUniforms } from '../particles/airflow.ts'
 import { crowns } from './crowns.wgsl.ts'
 import { limbs } from './limbs.wgsl.ts'
 import { bindPlantKinds } from './species.ts'
-import { stockShader } from './stock.wgsl.ts'
+import { leaves } from './leaves.wgsl.ts'
+import { herbs, stockShader, timber } from './stock.wgsl.ts'
 
 // A city boundary, a new shoreline or the contact chart changing resolution
 // must not create another copy of a pipeline with identical inputs.
 const plantDefines = (defines: readonly string[]) =>
   defines.filter(flag => /^#define (WOODLAND|BADLANDS|MEADOW|MARSH)$/.test(flag))
 
+const stems = { attributes: ['position', 'own', 'profile', 'treeNormal'], textures: ['roots'] }
 const forms = {
+  timber: { source: timber, ...stems },
+  herbs: { source: herbs, ...stems },
+  leaves: { source: leaves, attributes: ['sheaf'], textures: ['roots', 'leafage', 'sprigs'] },
   crowns: { source: crowns, attributes: ['position', 'pick'], textures: ['atlas', 'bodies', 'habits', 'records', 'plots', 'roots'] },
   crossed: { source: crossed, attributes: ['position', 'origin', 'detail'], textures: ['atlas', 'relief'] },
   stock: { source: stockShader, attributes: ['origin', 'detail', 'plot'], textures: ['stock'] },

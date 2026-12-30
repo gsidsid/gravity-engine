@@ -4,11 +4,12 @@ import { skin } from '../src/sandbox/genesis/bark.ts'
 import { child, smooth } from '../src/sandbox/genesis/exact.ts'
 import { falls } from '../src/sandbox/genesis/fall.ts'
 import { palette } from '../src/sandbox/genesis/grow.ts'
-import { fallenGLSL, kindsGLSL, species } from '../src/sandbox/genesis/kinds.ts'
+import { species } from '../src/sandbox/genesis/kinds.ts'
 import { edgeOf, leafletOf, outline, wilts } from '../src/sandbox/genesis/leaf.ts'
 import { needleOf } from '../src/sandbox/genesis/leafage.ts'
 import { natives, organs, spread } from '../src/sandbox/genesis/natives.ts'
 import { field } from '../src/sandbox/genesis/sprigs.ts'
+import { debris } from '../src/sandbox/genesis/lawn.wgsl.ts'
 import { withGPU } from './gpu-fixture.mjs'
 
 // Reconstruct the old shader literals independently, including the different
@@ -46,42 +47,47 @@ const expected = Float32Array.from(columns.flatMap(({ name, size }) =>
 test('all procedural plant kinds fit one baseline WebGPU uniform block with exact shader literals', () => {
   assert.ok(expected.byteLength <= 65536)
   assert.deepEqual(species.data, expected)
-  const declaration = columns.map(({ name, size }) => '  vec' + size + ' ' + name + '[' + count + '];\n').join('')
-  assert.equal(species.declaration, 'uniform PlantKinds {\n' + declaration + '};\n')
-  assert.ok(kindsGLSL.includes(species.declaration))
-  assert.doesNotMatch(kindsGLSL, /const\s+\w+\s+kind\w+\s*\[/)
+  const fields = columns.map(({ name, size }) => '  ' + name + ': array<vec' + size + 'f, ' + count + '>,\n').join('')
+  assert.equal(species.wgsl, 'struct PlantTable {\n' + fields + '}\nvar<uniform> PlantKinds: PlantTable;\n')
 })
 
-test('fallen leaves retain all five exact silhouettes without dynamic array indexing', () => {
-  const rows = [...fallenGLSL.matchAll(/return vec4\(([^)]+)\)/g)].map(([, row]) => row.split(',').map(Number))
-  const profiles = ['aspen', 'maple', 'oak', 'birch', 'willow'].map(id => before[natives.findIndex(s => s.id === id)].kindBlade.map(Number))
-  assert.deepEqual(rows, profiles)
-  assert.doesNotMatch(fallenGLSL, /\[/)
+test('litter draws the same five leaf profiles as the living plants', () => {
+  const blade = columns.findIndex(column => column.name === 'kindBlade') * count * 4
+  for (const id of ['aspen', 'maple', 'oak', 'birch', 'willow']) {
+    const i = natives.findIndex(s => s.id === id)
+    assert.deepEqual(species.data.slice(blade + 4*i,blade + 4*(i+1)),Float32Array.from(before[i].kindBlade))
+  }
+  assert.ok(debris.vertexSource.includes('PlantKinds.kindBlade[which - 1]'))
 })
 
 if (process.argv.includes('--gpu')) test('the flight vertex compiler reads every shared plant value exactly', async () => {
   const result = await withGPU(async ({ count, columns }) => {
-    const { scene, engine, device, fragment } = window.fixture
+    const { scene, engine, device, fragment, ShaderLanguage } = window.fixture
     const { plantKinds } = await import('/src/sandbox/genesis/species.ts')
     const { species } = await import('/src/sandbox/genesis/kinds.ts')
     const table = plantKinds(scene), width = columns.length * count
     if (table !== plantKinds(scene)) throw Error('Unexpected second plant upload')
     const lookup = columns.map(({ name, size }, i) => {
-      const term = name + '[row]'
-      return 'if(column==' + i + ') tint=' + (size === 3 ? 'vec4(' + term + ',0.)' : term) + ';'
+      const term = 'PlantKinds.' + name + '[row]'
+      return 'if (column == ' + i + 'u) { vertexOutputs.tint = ' + (size === 3 ? 'vec4f(' + term + ',0.)' : term) + '; }'
     }).join('\n')
     const fx = await fragment({
       name: 'Plant kind readback', width, outputs: ['rgba32float'], attributeNames: [],
-      vertexShader: `precision highp float;
-        ${species.declaration}
-        varying vec4 tint;
-        void main(){
-          int row=gl_VertexIndex%${count}, column=gl_VertexIndex/${count};
-          tint=vec4(-2.);
+      shaderLanguage: ShaderLanguage.WGSL,
+      vertexShader: `
+        ${species.wgsl}
+        varying tint: vec4f;
+        @vertex fn main(input: VertexInputs) -> FragmentInputs {
+          let row = vertexInputs.vertexIndex % ${count}u;
+          let column = vertexInputs.vertexIndex / ${count}u;
           ${lookup}
-          gl_Position=vec4((float(gl_VertexIndex)+.5)*2./${width}.-1.,0.,.5,1.);
+          vertexOutputs.position = vec4f((f32(vertexInputs.vertexIndex) + .5)*2./${width}. - 1.,0.,.5,1.);
         }`,
-      source: 'precision highp float;\nvarying vec4 tint;\nvoid main(){gl_FragColor=tint;}',
+      source: `
+        varying tint: vec4f;
+        @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+          fragmentOutputs.color = fragmentInputs.tint;
+        }`,
     })
     const buffer = table.getBuffer()
     // EffectWrapper's source-string path omits the UBO names from Effect.
