@@ -1,6 +1,7 @@
 // From apps/web after a production build, run node scripts/flight-controls.mjs --help.
 // Exercise the ordinary launcher and flight controls. RAF measures callback delivery.
-import { webGPUArgs } from './gpu-observer.mjs'
+import { observeCanvas, webGPUArgs } from './gpu-observer.mjs'
+import { installGpuProfile } from './flight-gpu-profile.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -18,6 +19,7 @@ const usage = [
   '  --seconds 25 --turn right --turn-ms 450 --width 1920 --height 1080 --dpr 1',
   'Try --turn left or --turn none and --turn-at SECONDS (default one third through).',
   'Add --profile for a main-thread V8 profile. Each run gets a fresh directory.',
+  'Add --response to match trusted keyboard events, pilot steps, replies and WebGPU canvas submissions.',
 ].join('\n')
 // Observe the adapter actually chosen for flight. Requesting a second
 // adapter after launch could report a different device on a dual-GPU host.
@@ -52,7 +54,7 @@ const text = { type: 'string' }, flag = { type: 'boolean' }
 export function options(args) {
   const { values: o } = parseArgs({ args, options: {
     dist: text, out: text, query: text, width: text, height: text, dpr: text,
-    seconds: text, turn: text, 'turn-at': text, 'turn-ms': text, profile: flag, help: flag,
+    seconds: text, turn: text, 'turn-at': text, 'turn-ms': text, profile: flag, response: flag, help: flag,
   } })
   if (o.help) return
   const query = o.query ?? route
@@ -72,7 +74,7 @@ export function options(args) {
     turnAt >= 0 && turnMs > 0 && turnAt + turnMs / 1000 <= seconds, 'Check duration and turn')
   return {
     dist: resolve(root, o.dist ?? 'dist'), out: resolve(root, o.out ?? 'artifacts/flight-controls'),
-    query, width, height, dpr, seconds, turnAt, turnMs, profile: !!o.profile,
+    query, width, height, dpr, seconds, turnAt, turnMs, profile: !!o.profile, response: !!o.response,
     key: turn === 'none' ? null : turn === 'left' ? 'KeyA' : 'KeyD',
     expect: {
       start: 'air', globe: 'true', at: setup.place.join(','), heading: String(setup.heading),
@@ -81,7 +83,82 @@ export function options(args) {
   }
 }
 
-// Observe public UI state without changing the animation clock or interposing on rendering.
+// Serialized only for --response. The flight simulator accepts one step
+// at a time. A landing notice can arrive before the step's actual reply.
+export function observeCommands() {
+  const commands = window.__flightCommands = []
+  const send = Worker.prototype.postMessage, pending = new WeakMap()
+  function reply({ data }) {
+    const row = pending.get(this)
+    if (!row || data?.kind === 'landing') return
+    pending.set(this, null)
+    row.reply = performance.now()
+    row.kind = data?.kind
+    row.next = window.__canvasFrames.length
+  }
+  Worker.prototype.postMessage = function (request, ...rest) {
+    if (request?.kind !== 'pilot' || !(request.dt > 0)) return send.call(this, request, ...rest)
+    if (!pending.has(this)) this.addEventListener('message', reply, true)
+    const row = { at: performance.now(), turn: request.axes[1], throttle: request.throttle }
+    send.call(this, request, ...rest)
+    if (pending.get(this)) row.overlap = true
+    pending.set(this, row)
+    commands.push(row)
+  }
+}
+
+// Direct launches reach their first interaction without the launcher's
+// earlier audio gesture. Separate keypad handling from queue or worker delay.
+function observeOpening() {
+  const opening = window.__flightOpening = { audio: [] }
+  if (PerformanceObserver.supportedEntryTypes.includes('first-input')) {
+    new PerformanceObserver(list => {
+      opening.firstInput = list.getEntries()[0].toJSON()
+    }).observe({ type: 'first-input', buffered: true })
+  }
+  if (!window.AudioContext) return
+  const contexts = new WeakMap()
+  window.AudioContext = class extends AudioContext {
+    constructor(...args) {
+      const start = performance.now()
+      super(...args)
+      const row = { start, created: performance.now() }
+      contexts.set(this, row)
+      opening.audio.push(row)
+    }
+    resume() {
+      const row = contexts.get(this)
+      row.resume ??= performance.now()
+      const result = super.resume()
+      row.resumed ??= performance.now()
+      return result
+    }
+  }
+}
+
+// The tick updates the view synchronously. Its next canvas submission is
+// the first picture that could use it, not a physical display timestamp.
+function responseDelays(keys, commands, canvas, problems) {
+  if (commands.some(row => row.overlap)) problems.push('Overlapping pilot requests')
+  return keys.map(({ key, type, t, command, timeStamp, trusted }, index) => {
+    const down = type === 'keydown'
+    const valid = row => key === 'Space' ? (down ? row.throttle > 0 : row.throttle === 0) :
+      row.turn === (down ? (key === 'KeyA' ? 1 : -1) : 0)
+    const next = keys.slice(index + 1).find(k => k.key === key)
+    const row = commands.slice(command, next?.command).find(valid)
+    const submitted = canvas[row?.next]?.t
+    if (!trusted || !Number.isInteger(command) || command < 0 || row?.kind !== 'tick' ||
+        !(t >= timeStamp && row.at >= t && row.reply >= row.at && submitted >= row.reply)) {
+      problems.push('Missing pilot request, tick or submitted canvas for ' + key + ' ' + type)
+      return { key, type, missing: true }
+    }
+    return { key, type, dispatchMs: t - timeStamp, requestMs: row.at - t,
+      workerMs: row.reply - row.at, renderMs: submitted - row.reply,
+      handlerToSubmitMs: submitted - t, eventToSubmitMs: submitted - timeStamp }
+  })
+}
+
+// Observe public UI state without changing the animation clock.
 function observe() {
   const events = [], frames = [], samples = [], slow = []
   const now = () => performance.now()
@@ -100,12 +177,16 @@ function observe() {
     raf = requestAnimationFrame(frame)
   }
   function record(e) {
-    events.push({ t: now(), type: e.type, key: e.code, trusted: e.isTrusted, visible: document.visibilityState })
+    events.push({ t: now(), timeStamp: e.timeStamp, command: window.__flightCommands?.length,
+      type: e.type, key: e.code, trusted: e.isTrusted, visible: document.visibilityState })
     if (!e.type.startsWith('key') || e.repeat) return
     sample()
     if (e.code !== 'Space') return
     if (e.type === 'keydown') raf = requestAnimationFrame(frame)
-    else cancelAnimationFrame(raf)
+    else {
+      cancelAnimationFrame(raf)
+      if (window.__flightCommands) window.__flightRelease = window.__flightCommands.length
+    }
   }
   const types = ['keydown', 'keyup', 'visibilitychange']
   for (const name of types) window.addEventListener(name, record, true)
@@ -120,13 +201,17 @@ function observe() {
     observer?.disconnect()
     const start = samples[0]?.t, end = samples.at(-1)?.t
     const gpu = window.__flightGPU
+    if (window.__commandTrace) gpu.trace = window.__commandTrace
     events.push(...gpu.losses)
     return { events, frames, samples, gpu, loafSupported: !!observer,
-      slow: slow.filter(e => e.startTime >= start && e.startTime < end) }
+      commands: window.__flightCommands, canvas: window.__canvasFrames,
+      opening: window.__flightOpening,
+      loading: window.__flightOpening && slow.filter(e => e.startTime + e.duration <= start),
+      slow: slow.filter(e => e.startTime + e.duration > start && e.startTime < end) }
   }
 }
 
-export function report({ config, ready, events, samples, frames, slow, loafSupported, errors }) {
+export function report({ config, ready, events, samples, frames, slow, loafSupported, errors, commands, canvas }) {
   const problems = [...errors]
   const keys = events.filter(e => e.type.startsWith('key'))
   const expected = ['Space', ...(config.key ? [config.key] : [])]
@@ -154,8 +239,9 @@ export function report({ config, ready, events, samples, frames, slow, loafSuppo
   const gaps = frames.slice(1).map((t,i) => t - frames[i]).sort((a,b) => a-b)
   const quantile = q => gaps[Math.ceil(q * gaps.length) - 1] ?? null
   const scripts = slow.flatMap(e => e.scripts ?? []).sort((a,b) => b.duration - a.duration)
+  const response = config.response ? responseDelays(keys, commands ?? [], canvas ?? [], problems) : undefined
   return {
-    problems, hidden, losses, turn, elapsedMs, clockSeconds,
+    problems, hidden, losses, turn, elapsedMs, clockSeconds, response,
     clockRate: elapsedMs > 0 ? 1000 * clockSeconds / elapsedMs : null,
     rafCallbacks: frames.length, rafPerSecond: elapsedMs > 0 ? 1000 * frames.length / elapsedMs : null,
     waitForFirstMs: frames.length ? frames[0] - first.t : null,
@@ -163,7 +249,9 @@ export function report({ config, ready, events, samples, frames, slow, loafSuppo
     gapsMs: { p50: quantile(.5), p95: quantile(.95), p99: quantile(.99), max: quantile(1),
       over50: gaps.filter(n => n > 50).length, over100: gaps.filter(n => n > 100).length },
     longAnimationFrames: loafSupported ? slow.length : null, slowestScripts: scripts.slice(0, 8),
-    note: 'RAF counts callback delivery. Verify presentation and visual completeness separately.',
+    note: config.response
+      ? 'RAF counts callbacks. Response ends at the first submitted canvas after the matching pilot tick. Verify presentation separately.'
+      : 'RAF counts callback delivery. Verify presentation and visual completeness separately.',
   }
 }
 
@@ -184,6 +272,12 @@ async function fly(config) {
     const page = await browser.newPage({ viewport: { width: config.width, height: config.height },
       deviceScaleFactor: config.dpr })
     await page.addInitScript(observeGPU)
+    if (config.response) {
+      await page.addInitScript(observeCanvas)
+      await page.addInitScript(observeCommands)
+      await page.addInitScript(observeOpening)
+    }
+    if (process.env.GRAVITY_GPU_TRACE === 'timeline') await page.addInitScript(installGpuProfile, 'timeline')
     page.on('pageerror', e => data.errors.push(e.message))
     const session = await page.context().newCDPSession(page)
     await session.send('Performance.enable', { timeDomain: 'threadTicks' })
@@ -225,14 +319,22 @@ async function fly(config) {
     await page.keyboard.up('Space')
     const after = await metrics()
     data.threadSeconds = Object.fromEntries(Object.keys(before).map(k => [k, after[k] - before[k]]))
+    const profile = config.profile && await session.send('Profiler.stop')
+    // The last release ends the RAF sample. Allow its asynchronous pilot
+    // reply to reach the next canvas without extending that timed sample.
+    if (config.response) await page.waitForFunction(() =>
+      window.__flightRelease != null && window.__flightCommands.slice(window.__flightRelease).some(row =>
+        row.throttle === 0 && row.next < window.__canvasFrames.length),
+      null, { polling: 50, timeout: 5000 }).catch(error => data.errors.push(error.message))
     Object.assign(data, await observer.evaluate(stop => stop()))
     data.errors.push(...data.gpu.errors)
     observer = null
-    if (config.profile) await save('main.cpuprofile', (await session.send('Profiler.stop')).profile)
+    if (profile) await save('main.cpuprofile', profile.profile)
     const summary = report(data)
     await save('summary.json', summary)
     console.log(ready.gpu, summary.rafCallbacks, 'RAF callbacks over', summary.elapsedMs, 'ms',
       summary.clockSeconds, 'simulation seconds', summary.note)
+    if (summary.response) console.table(summary.response)
     if (summary.problems.length) { console.error(summary.problems); process.exitCode = 1 }
   } catch (error) {
     data.errors.push(String(error))

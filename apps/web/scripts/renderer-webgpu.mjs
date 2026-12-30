@@ -5,6 +5,7 @@ import { installGpuProfile } from './flight-gpu-profile.mjs'
 import { installUploads } from './flight-uploads.mjs'
 import { observeGPU } from './flight-controls.mjs'
 import { lenses, stops } from '../src/sandbox/view/navigation.ts'
+export { observeCanvas } from './gpu-observer.mjs'
 
 export function machine(browser) {
   const logical = cpus()
@@ -191,60 +192,6 @@ export function imageDifference(a,b,width,height) {
   while (left>histogram[p99]) left-=histogram[p99++]
   return {meanAbsolute:total/a.length,bias:signed/a.length,rms:Math.sqrt(sum/a.length),
     over16:large/a.length,peak,p99,worstTile}
-}
-
-// The browser can deliver animation callbacks while WebGPU skips draws to
-// keep input latency bounded. Count only submitted command buffers with a
-// render attachment on the flight canvas. Ignore auxiliary canvases, shadow
-// passes, unsubmitted encoders and repeated passes on the same swap image.
-// This reports submission cadence. No waits or readbacks and no inference
-// about the time the OS compositor actually presented those pictures.
-export function observeCanvas() {
-  if (!navigator.gpu) return
-  const images = new WeakSet(), views = new WeakMap(), encoders = new WeakMap(), commands = new WeakMap()
-  const submitted = new WeakSet()
-  const frames = window.__canvasFrames = []
-  const get = GPUCanvasContext.prototype.getCurrentTexture
-  GPUCanvasContext.prototype.getCurrentTexture = function () {
-    const image = get.call(this)
-    if (this.canvas.id === 'space') images.add(image)
-    return image
-  }
-  const view = GPUTexture.prototype.createView
-  GPUTexture.prototype.createView = function (options) {
-    const v = view.call(this, options)
-    if (images.has(this)) views.set(v, this)
-    return v
-  }
-  const begin = GPUCommandEncoder.prototype.beginRenderPass
-  GPUCommandEncoder.prototype.beginRenderPass = function (options) {
-    const pass = begin.call(this, options)
-    const primary = options.colorAttachments[0]
-    const image = views.get(primary?.resolveTarget ?? primary?.view)
-    if (image) encoders.set(this, image)
-    return pass
-  }
-  const finish = GPUCommandEncoder.prototype.finish
-  GPUCommandEncoder.prototype.finish = function (options) {
-    const buffer = finish.call(this, options)
-    const image = encoders.get(this)
-    if (image) commands.set(buffer, image)
-    return buffer
-  }
-  const submit = GPUQueue.prototype.submit
-  GPUQueue.prototype.submit = function (buffers) {
-    submit.call(this, buffers)
-    // Babylon supplies an array. Never consume an arbitrary iterable twice.
-    if (!Array.isArray(buffers)) return
-    for (const buffer of buffers) {
-      const image = commands.get(buffer)
-      if (!image || submitted.has(image)) continue
-      submitted.add(image)
-      const t = performance.now(), c = document.querySelector('#space')
-      frames.push({ t, size: c.dataset.renderSize ?? c.width + 'x' + c.height })
-      window.__recordUploads?.(t, c.dataset.state)
-    }
-  }
 }
 
 // Exact swap image of the selected pose, before returning control to the
