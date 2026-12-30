@@ -1,12 +1,17 @@
+import { commission } from '../../citykit/merchants/shops'
+import { signature,impression } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
+import { slipWorks } from '../../citykit/cladding/broadcastSlip'
 import { flank } from '../flanks'
 import { concourseBays, freight, jambOffset } from '../promenade/openings'
 import { rearLane } from '../estates/rear'
 import { tile } from '../../port/kit'
-import { type V, X, Y, Z } from '../../vessel/geometry'
+import { type V, Y, Z } from '../../vessel/geometry'
 import { milled, press, formedTube } from '../../port/metalwork'
 import { label, legend } from '../../port/legends'
 import { inscription } from '../estates/front'
 import { type District, type Pane, stainless, signs, seal, chalk, rear, down } from './station'
+import { stationBay, stationHall } from '../../citykit/fitout/soffitStation.ts'
 
 // Three independently weather-sealed entries sit behind a common lintel.
 // The paired outer chambers can be closed while transit is still running.
@@ -83,38 +88,14 @@ function door(b: District, x: number, z: number) {
   t.box(b.glow, [x, 3.747, z + 0.674], [5.051, 0.077, 0.088])
 }
 
-function transit(b: District, z: number) {
-  const { g, t, p, v, name, ice, dry, fine, band } = b
+function transit(b: District, z: number, h: number) {
+  const { g, t, p, v, name, ice, dry, fine } = b
   const lip = v - 0.486
-  t.loft(
-    p.frame,
-    [
-      [-23, 0.38, 1.036, 0.158, 0.327, -0.147],
-      [-16, 0.747, 2.764, 0.171, 0.087, 1.272],
-      [8, 0.912, 2.769, 0.183, 0.261, 1.266],
-      [22, 0.412, 1.113, 0.163, 0.382, 0.017],
-    ],
-    [0, 5.041, z + 0.327],
-  )
-  t.box(ice ? p.flank : b.accent, [0, 6.354, lip - 0.681], [29.426, 2.157, 1.308])
-  t.box(b.iron, [0, 6.347, lip + 0.017], [28.427, 1.794, 0.193])
-  if (fine) inscription(g, name, [0, 6.359, lip + 0.152], 26.602, 1.493, b.glow, true)
-  else inscription(g, name, [0, 6.359, lip + 0.121], 26.602, 1.493, b.glow)
+  const title = stationHall(b, z, h) + 0.005
+  inscription(g, name, [0, title, lip + (fine ? 0.152 : 0.121)], 26.602, 1.493, b.glow, fine)
   for (const x of [-9, 0, 9]) door(b, x, z)
+  if (!fine) return
   for (const s of signs) {
-    const x = 16.347 * s
-    t.loft(
-      b.concrete,
-      [
-        [0, 1.272, 0.617, 0, 0],
-        [3.729, 0.684, 0.577, 0, -0.164, s * 0.732],
-        [6.733, 1.862, 1.027, 0, 0.245, s * 1.431],
-      ],
-      [x, 0, z + 2.083],
-      [Y, Z, X],
-    )
-    t.beam(band, [x, 2.617, z + 2.274], [12 * s, 6.369, lip - 0.211], 0.541, 0.883)
-    if (!fine) continue
     const reader = 4.493 * s
     t.box(p.rib, [reader, 2.452, z + 0.262], [1.329, 4.873, 0.752], 0.074)
     milled(t, p.frame, [reader, 1.482, z + 0.726], 0.774, 1.193, 0.294, 0.169, 0.028, 2)
@@ -126,29 +107,14 @@ function transit(b: District, z: number) {
     t.pipe(dry ? chalk : b.accent, [reader, 1.174, z + 0.937], [reader, 1.174, z + 0.975], 0.089, 8)
     t.box(p.frame, [reader, 3.621, z + 0.668], [0.793, 0.431, 0.129])
     t.box(b.glow, [reader, 3.637, z + 0.759], [0.639, 0.234, 0.064])
-    for (const dx of [-11, -4, 5]) {
-      const q = x + dx * s
-      const a = q * 0.897
-      t.beam(p.rib, [a, 5.682, z + 1.266], [a, 7.771, z + 1.647], 0.423, 0.582)
-    }
   }
 }
 
 function apron(b: District, s: number, start: number, w: number, k: number, z: number, h: number) {
   const { t, g, p, ice, dry, id, fine } = b
-  const pier = s * (start + 1.873)
   const x = s * (start + w * 0.5)
   const service = freight(id, s, k)
-  t.loft(
-    service ? p.flank : b.bearing,
-    [
-      [0, 0.993, 0.781, 0, 0],
-      [5.085, 0.724, 0.73, 0, 0.132, s * 2.141],
-      [h + 0.07, 1.711, 1.141, 0, 0.177, s * 1.369],
-    ],
-    [pier, 0, z + 2.267],
-    [Y, Z, X],
-  )
+  stationBay(b, s, k, start, w, z, h, service)
   const l = x - w * 0.5,
     r = x + w * 0.5
   const sheet: Pane = [
@@ -158,10 +124,7 @@ function apron(b: District, s: number, start: number, w: number, k: number, z: n
     [l, 0, z],
   ]
   g.sheet(service ? tile.shutter : tile.transit, 0xd0cfc9, sheet, Z)
-  t.box(service ? b.band : p.frame, [x, 4.649, z + 0.721], [w - 0.473, 0.74, 2.314])
   if (!fine) return
-  t.box(p.dark, [x, 4.334, z + 1.813], [w - 2.614, 0.31, 0.254])
-  t.box(b.glow, [x, 4.325, z + 1.943], [w - 3.241, 0.117, 0.041])
   const w0 = w - 5.261
   const center = x + s * jambOffset
   if (service) {
@@ -183,17 +146,29 @@ function apron(b: District, s: number, start: number, w: number, k: number, z: n
       t.beam(p.frame, [q, 0.918, z + 0.236], [q, 4.672, z + 0.237], 0.167, 0.344)
       if (dry && j % 2 === 0) t.beam(b.band, [q, 3.521, z + 0.17], [q, 4.372, z + 1.531], 0.138, 0.149)
     }
-    t.box(b.iron, [center, 2.863, z + 0.381], [5.278, 0.893, 0.147])
     const words = ice
       ? ['WINTER HALL', 'CLINIC', 'GALLERY', 'HOSTEL', 'CAFE']
       : dry
         ? ['MARKET', 'TICKETS', 'SUPPLY', 'PORT', 'FUEL']
         : ['GARDENS', 'HALL', 'DEPOT', 'HOTEL', 'ENTRY']
     const word = words[(k + (s > 0 ? 1 : 0)) % words.length]
-    inscription(g, word, [center, 2.868, z + 0.462], 4.873, 0.678, chalk)
+    // The public hall and the gardens have their own entrance. Let
+    // their frontage read through this glazing instead of repeating it.
+    if(word==='GARDENS'||word==='HALL'||word==='ENTRY'||word==='GALLERY')return
+    const maker=commission(b.theme,word)
+    if(maker){
+      const sign=finishes(maker)
+      const mode=maker.device==='cross'?'signature':word==='DEPOT'?'seal':'name'
+      const w=impression(maker,4.596,.609,mode).width+.462
+      const u=center+s*(5.278-w)*.38
+      t.box(sign.field,[u,2.863,z+.381],[w,.819,.147])
+      t.box(sign.bead,[u,3.263,z+.377],[w+.18,.063,.193])
+      signature(g,maker,[u,2.867,z+.481],w-.462,.609,.032,2,mode)
+    }else{
+      t.box(b.iron,[center,2.863,z+.381],[5.278,.893,.147])
+      inscription(g,word,[center,2.868,z+.462],4.873,.678,chalk)
+    }
   }
-  t.box(p.frame, [pier + s * 0.67, 1.767, z + 3.111], [0.376, 1.667, 0.278])
-  t.box(b.glow, [pier + s * 0.67, 2.084, z + 3.262], [0.166, 0.779, 0.071])
 }
 
 export function concourse(b: District) {
@@ -260,7 +235,8 @@ export function concourse(b: District) {
   t.face(wall(-x, x, crown, y, lip), b.concrete, Z)
   g.sheet(tile.ribbon, 0xd0d8d7, wall(-x, x, h + 0.696, crown, gallery), Z)
   rearLane(g, b.theme, b.lod, b.name, x, z0, 5.693)
-  g.sheet(tile.rib, 0x91857b, wall(x, -x, 5.693, y, z0), rear)
+  const exchange = slipWorks(b, x, z0)
+  if (!exchange) g.sheet(tile.rib, 0x91857b, wall(x, -x, 5.693, y, z0), rear)
   const { gate, bays, width } = concourseBays(x)
   g.sheet(tile.glazing, 0xffffff, wall(-gate, gate, 0, h, z), Z)
   for (const s of signs) {
@@ -280,8 +256,8 @@ export function concourse(b: District) {
       apron(b, s, step, width, k, z, h)
       const a = s * (step + width * 0.57)
       t.box(p.rib, [a, (crown + h + 0.687) / 2, gallery + 0.119], [0.574, crown - h - 0.164, 0.914])
-      t.face(wall(a + 0.91, a - 0.91, 5.694, y * 0.827, z0 - 0.009), p.frame, rear)
+      if (!exchange) t.face(wall(a + 0.91, a - 0.91, 5.694, y * 0.827, z0 - 0.009), p.frame, rear)
     }
   }
-  transit(b, z)
+  transit(b, z, h)
 }

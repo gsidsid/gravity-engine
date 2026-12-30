@@ -24,7 +24,7 @@ type Program = {
 // per-draw eye uniform and never takes this path.
 const shell = 'diffuseSampler,emissiveSampler,inkMap,inkFar,portFlux,grainMap,finishMap'
 const signs = shell + ',legendMap,legendFar'
-const streets = signs + ',citySurvey,cityRoofs,cityPosters'
+const streets = signs + ',citySurvey,cityRoofs,cityPosters,cityDepth,cityRelief'
 type Units = { pipeline: Program['pipeline']; layout: number; last: number }
 
 function sameWorld(a: Matrix, b: Matrix) {

@@ -1,5 +1,6 @@
 import { Inlay, area, type Plan } from '../../frontage/inlay'
 import { finish } from '../../frontage/stock'
+import type { Strip } from '../../citykit/access/frostWalks'
 
 type Cell = Inlay['cells'][number]
 const eps = 1e-6
@@ -69,6 +70,31 @@ function clip(points: Plan[], mask: Plan[], out?: Cell[], old?: Cell) {
     points = inside
   }
   return points
+}
+
+// Partition the existing drawing after the last aperture has been cut.
+// A heater boundary can bisect a single long stone. Share the exact cut
+// points with its cold half and retain the coating on BOTH halves.
+export function heatedCells(d: Lines, runs: readonly Strip[]) {
+  const warm: Cell[] = []
+  let rest = d.cells
+  for (const [l, r, b, f] of runs) {
+    const mask: Plan[] = [[l, b], [r, b], [r, f], [l, f]]
+    const next: Cell[] = []
+    for (const old of rest) {
+      const [a, c, u, v] = old.bounds
+      if (a >= r - eps || c <= l + eps || u >= f - eps || v <= b + eps) {
+        next.push(old)
+      } else if (a >= l - eps && c <= r + eps && u >= b - eps && v <= f + eps) {
+        warm.push(old)
+      } else {
+        const inside = clip(old.points, mask, next, old)
+        if (inside && inside.length >= 3) warm.push(cell(inside, old.color, old.treatment))
+      }
+    }
+    rest = next
+  }
+  return { warm, rest }
 }
 
 export class Lines extends Inlay {

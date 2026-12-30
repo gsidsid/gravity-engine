@@ -1,4 +1,5 @@
 import type { PortTheme } from '../../berths/reserve'
+import { transfer } from '../../citykit/letterpress/transfer'
 import { ink } from '../media/press'
 import type { Ink } from '../media/prints'
 import { paintings } from './illustrations'
@@ -58,7 +59,14 @@ function mark(g: Brush, id: number, p: Ink, x: number, y: number, scale: number)
   g.restore()
 }
 
-function posterCase(g: Brush, id: number, p: Ink) {
+function subtitle(g: Brush, theme:PortTheme, id:number, x:number, y:number, w:number, h:number, color:string, bold=true) {
+  g.save()
+  g.fillStyle = color
+  transfer(g, trade[id], x+w*.5, y, w, h, 'centre', bold, theme)
+  g.restore()
+}
+
+function posterCase(g: Brush, id: number, p: Ink, theme:PortTheme) {
   const { dark, white, cool, warm } = p
   const bottom = id === 1 || id === 4
   const field = bottom ? 570 : 138
@@ -80,7 +88,7 @@ function posterCase(g: Brush, id: number, p: Ink) {
       g.fillStyle = warm
       g.fillRect(x < 20 ? 218 : 12, y - 147, 5, 147)
     }
-    type(g, trade[id], 21, 630, 198, 21, warm)
+    subtitle(g, theme, id, 21, 630, 198, 21, warm)
     g.fillStyle = cool
     for (let k = 0; k < 4; k++) {
       g.save()
@@ -100,7 +108,7 @@ function posterCase(g: Brush, id: number, p: Ink) {
     g.fillStyle = cool
     g.fillRect(8, -7, live ? 365 : 346, 3)
     g.restore()
-    type(g, trade[id], 21, 695, 198, 19, live ? cool : warm)
+    subtitle(g, theme, id, 21, 695, 198, 19, live ? cool : warm)
   } else {
     const bath = id === 1
     if (bath) {
@@ -108,7 +116,7 @@ function posterCase(g: Brush, id: number, p: Ink) {
       for (let k = 0; k < 4; k++) g.fillRect(20, 22 + 6 * k, 200, 2.5)
       type(g, 'LI', 26, 206, 170, 140, white, face)
       type(g, 'DO', 17, 365, 206, 141, white, face)
-      type(g, trade[id], 21, 410, 197, 20, cool)
+      subtitle(g, theme, id, 21, 410, 197, 20, cool)
     } else {
       for (let j = 0; j < 4; j++) {
         const x = j % 2 ? 128 : 14,
@@ -117,14 +125,14 @@ function posterCase(g: Brush, id: number, p: Ink) {
       }
       g.fillStyle = warm
       g.fillRect(19, 25, 202, 49)
-      type(g, trade[id], 30, 60, 180, 22, dark)
+      subtitle(g, theme, id, 30, 60, 180, 22, dark)
       g.fillStyle = white
       g.fillRect(32, 382, 176, 6)
     }
   }
 }
 
-function fascia(g: Brush, id: number, p: Ink) {
+function fascia(g: Brush, id: number, p: Ink, theme:PortTheme) {
   const { warm, cool, white, dark } = p
   const line = g.createLinearGradient(0, 0, 1080, 0)
   line.addColorStop(0, cool + '33')
@@ -135,7 +143,7 @@ function fascia(g: Brush, id: number, p: Ink) {
   mark(g, id, p, 136, 49, 0.388)
   const italic = id === 3 || id === 0
   type(g, names[id], 210, 76, 221, 58, white, faces[id])
-  type(g, trade[id], 515, 64, 383, 32, id === 1 || id === 2 ? cool : warm, italic ? light : poster)
+  subtitle(g, theme, id, 515, 64, 383, 32, id === 1 || id === 2 ? cool : warm, !italic)
   g.fillStyle = cool
   g.fillRect(465, 18, 3, 60)
   // A two-colour tail returns into the ends of the housing. Keep the
@@ -169,7 +177,7 @@ export function* broadside(theme: PortTheme) {
     g.beginPath()
     g.rect(0, 0, 240, 720)
     g.clip()
-    posterCase(g, j, p)
+    posterCase(g, j, p, theme)
     g.restore()
     g.save()
     g.translate(16, 236)
@@ -177,7 +185,7 @@ export function* broadside(theme: PortTheme) {
     g.beginPath()
     g.rect(0, 0, 1080, 96)
     g.clip()
-    fascia(g, j, p)
+    fascia(g, j, p, theme)
     g.restore()
     data.set(g.getImageData(0, 0, width, row).data, j * row * width * 4)
     yield

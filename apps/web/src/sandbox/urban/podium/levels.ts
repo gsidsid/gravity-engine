@@ -8,7 +8,60 @@ import { type Ward, type Quarter, lining, weather, stack, sides, quarter } from 
 // lower city, even where the founding plane is a hundred metres below it.
 const belts = [-33, -68]
 const upper = [tile.windows, tile.glazing, tile.offices, tile.shutter]
-const lower = [tile.vent, tile.workshop, tile.glazing, tile.equipment]
+const lower = [tile.vent, tile.equipment, tile.glazing, tile.equipment]
+
+// Cargo passes through the centre of each transfer hall, clear of the
+// outside bearings and the stair tower. The clerestory and air inlets
+// stay above the rolling leaf. Side walls house the return air plant.
+function transferBay(
+  w: Ward,
+  x: number,
+  y: number,
+  front: number,
+  t: number,
+  bay: number,
+  gate: boolean,
+  detail: boolean,
+) {
+  const { g, dry, polar, frame, dark, shell, light } = w
+  const pos = (u: number, h: number, d: number): V => [x + u, y + h, front + t * d]
+  const span = bay - 0.79
+  if (!detail) {
+    if (gate) {
+      const tint = polar ? 0xbbc6c7 : dry ? 0xb99678 : 0x879894
+      facade(g, tile.shutter, pos(0, 3.105, 0.092), span, 4.55, 'z', t, tint)
+    } else if (polar) {
+      for (const k of sides)
+        facade(g, tile.armour, pos(k * (span + 0.071) / 4, 3.105, 0.092), (span - 0.071) / 2, 4.55, 'z', t, 0xadb7b9)
+    } else facade(g, tile.vent, pos(0, 3.105, 0.092), span, 4.55, 'z', t, 0xadb7b9)
+    facade(g, dry ? tile.vent : tile.glazing, pos(0, 6.65, 0.093), span, 1.65, 'z', t, 0xc7d3ce)
+    return
+  }
+
+  // A shutter winds into the weather head. The same rail above an air
+  // intake throws water or dust clear of its filter cassette.
+  g.g.box(shell, pos(0, 5.665, 1.083), [span - 0.15, 0.273, 0.087])
+  if (gate) {
+    const rail = span * 0.5 - 0.117
+    for (const k of sides) {
+      g.g.box(dark, pos(k * rail, 3.087, 0.213), [0.224, 4.572, 0.47])
+      g.g.box(weather, pos(k * rail, 1.386, 0.543), [0.273, 1.134, 0.29])
+    }
+    g.g.box(frame, pos(0, 0.983, 0.178), [span - 0.46, 0.323, 0.412])
+    g.g.box(light, pos(0, 5.342, 0.903), [span * 0.53, 0.076, 0.138])
+  } else {
+    // Insulated doors have a gasketed centre joint. Sand traps need a
+    // deeper, closer-set bank of intermediate baffles than rain screens.
+    if (polar) {
+      g.g.box(dark, pos(0, 3.096, 0.121), [0.133, 4.561, 0.259])
+      g.g.box(weather, pos(0, 3.096, 0.266), [0.054, 4.45, 0.083])
+      return
+    }
+    const n = dry ? 5 : 2
+    for (let j = 1; j <= n; j++)
+      g.g.box(frame, pos(0, 0.83 + (4.55 * j) / (n + 1), 0.236), [span + 0.072, 0.101, dry ? 0.882 : 0.572])
+  }
+}
 
 function buttress(w: Ward, q: Quarter, detail: boolean) {
   const { g, theme, use, frame, trim, shell, rib, dark, glass, light, polar, dry } = w
@@ -28,6 +81,16 @@ function buttress(w: Ward, q: Quarter, detail: boolean) {
     b = center + run * 0.5
   const y0 = belts[0],
     y1 = belts[1]
+  if (use === 1) {
+    if (!detail) {
+      g.g.box(weather, [center, y1 + 0.639, front + t * 0.619], [run + 0.42, 0.393, 1.491])
+      g.g.box(frame, [center, y1 + 5.6, front + t * 0.46], [run + 0.13, 0.48, 1.23])
+    }
+    for (let i = 0; i < count; i++) {
+      const gate = Math.abs(2 * i + 1 - count) < 2
+      transferBay(w, a + (i + 0.5) * bay, y1, front, t, bay, gate, detail)
+    }
+  }
   if (!detail) {
     // Flared toes, a live middle zone and a multi-sided transfer cap. The
     // two projecting floor plates double as load-spreading ring beams.
@@ -56,13 +119,21 @@ function buttress(w: Ward, q: Quarter, detail: boolean) {
     for (let i = 0; i < count; i++) {
       const x1 = a + (i + 0.5) * bay
       facade(g, upper[use], [x1, y0 + 2 + rise * 0.5, front + t * 0.092], bay - 0.35, rise, 'z', t)
-      facade(g, lower[use], [x1, y1 + 2 + rise * 0.5, front + t * 0.092], bay - 0.35, rise, 'z', t)
+      if (use !== 1)
+        facade(g, lower[use], [x1, y1 + 2 + rise * 0.5, front + t * 0.092], bay - 0.35, rise, 'z', t)
       if (i % 3 === 0) g.lamp([x1, y0 + 2.84, front + 2 * t], light[0], 2.92, -1)
     }
     for (const k of sides) {
       const px = center + (waist + 0.086) * k
       g.face(tile.glazing, px, y0 + 2 + rise * 0.5, z, (thin - notch) * 2 - 0.36, rise, k)
-      g.face(lower[use], px, y1 + 2 + rise * 0.5, z, (thin - notch) * 2 - 0.36, rise, k)
+      const span = (thin - notch) * 2
+      const cells = use === 1 ? Math.ceil(span / 8.5) : 1
+      const width = span / cells
+      for (let i = 0; i < cells; i++) {
+        const supply = use === 1 && i > 0 && i < cells - 1
+        const pz = z + (i + 0.5 - cells * 0.5) * width
+        g.face(supply ? tile.vent : lower[use], px, y1 + 2 + rise * 0.5, pz, width - 0.36, rise, k)
+      }
     }
     // A dry ward has angled blade shades, cold stacks have enclosed
     // vertical circulation, alpine quarters have diverging compression ribs.
@@ -181,13 +252,17 @@ function crossing(w: Ward, i: number, detail: boolean) {
       // The walking plane is set below the adjoining rim so it can't fight
       // the lip when the grade changes under anisotropic terrain scale.
       g.g.box(frame, at(length * 0.5, -1.78, 0), [length, 3.38, depth * 2], 0, [u, Y, v])
+      // Leave a bearing at either end of the slab, inside the solid
+      // pier. The edge beams and roof then have independent end caps.
+      const toe = 0.31,
+        heel = length - toe
       for (const k of sides) {
         const z = k * (depth - 0.68)
-        g.g.beam(i === 1 ? trim : dark, at(0, 0.42, z), at(length, 0.42, z), 1.13, 0.84)
+        g.g.beam(i === 1 ? trim : dark, at(toe, 0.42, z), at(heel, 0.42, z), 1.13, 0.84)
         if (polar && i === 0) {
-          g.g.beam(shell, at(0, 6.21, z), at(length, 6.21, z), 1.14, 1.56)
+          g.g.beam(shell, at(toe, 6.21, z), at(heel, 6.21, z), 1.14, 1.56)
           g.g.face(
-            [at(0, 0.77, z), at(length, 0.77, z), at(length, 6, z), at(0, 6, z)],
+            [at(toe, 0.77, z), at(heel, 0.77, z), at(heel, 6, z), at(toe, 6, z)],
             w.glass,
             mul(v, k),
           )

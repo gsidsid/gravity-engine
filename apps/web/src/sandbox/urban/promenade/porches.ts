@@ -1,5 +1,7 @@
 import type { PortTheme } from '../../berths/reserve'
 import { drawCityPlacement } from '../../citykit'
+import { relief } from '../../citykit/civic/relief.ts'
+import { archiveEave, waterEave } from '../../citykit/merchants/publicWorks'
 import type { Works } from '../../port/kit'
 import { formedTube, metal } from '../../port/metalwork'
 import type { Coating } from '../../vessel/geometry'
@@ -111,28 +113,33 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
   const snow = theme === 'ice'
   const u = width * 0.5,
     v = depth * 0.5
-  const aid = use === 'aid',
-    read = use === 'archive',
+  const read = use === 'archive',
     taps = use === 'refill'
-  const ink = aid ? metal.optic(0x8ffbc3) : taps ? metal.optic(0x91e9ed) : milk
-  const enamel = aid
-    ? metal.enamel(0x176555)
-    : taps
-      ? metal.enamel(0x38616f)
-      : read
-        ? metal.enamel(0x883f32)
-        : p.trim
+  if (use === 'aid') {
+    relief(g, theme, level, sign)
+    for (const [id, x, z] of parts) {
+      if (level) drawCityPlacement(g, { id, at: [x, 0, z], yaw: 0 }, theme, fine)
+      else {
+        const w = id.includes('district') ? 1.31 : .87
+        t.box(iron, [x, 1.192, z], [w, 2.384, .654])
+        t.box(metal.optic(0x8ffbc3), [x, 1.79992, z + .323], [w * .788, .143, .046])
+      }
+    }
+    return
+  }
+  const ink = taps ? metal.optic(0x91e9ed) : milk
+  const enamel = taps ? metal.enamel(0x38616f) : read ? metal.enamel(0x883f32) : p.trim
   const box = (m: Coating, x: number, y: number, z: number, w: number, h: number, d: number, b = 0) =>
     t.box(m, [x, y, z], [w, h, d], fine ? b : 0)
   const back = 0.2 - v,
     post = u - 0.52
-  const head = aid ? 3.37 : taps ? 3.33 : read ? 2.78 : 2.48
+  const head = taps ? 3.33 : read ? 2.78 : 2.48
   const side = fine ? 11 : 6
   // Set the uprights behind the inspection strip and carry the raked
   // outriggers back to a bolted, drained shoe on the curb.
   for (const s of hands) {
     const x = s * post
-    const height = head + (taps ? 0.361 : !read && !aid ? 0.155 : 0.021)
+    const height = head + (taps ? 0.361 : !read ? 0.155 : 0.021)
     box(p.frame, x, height * 0.5, back, 0.177, height, 0.194, 0.024)
     t.beam(p.frame, [x, head - 0.059, back], [x, head - 0.059, v - 0.174], 0.143, 0.154)
     if (level) {
@@ -163,27 +170,6 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
         t.beam(brass, [x, head + 0.108, 0.391], [x, head + 0.513, 1.033], 0.048, 0.061)
       }
       box(timber, 0, 0.241, back, 2 * post, 0.469, 0.131, 0.047)
-    }
-  } else if (aid) {
-    // Keep a clear view through to the intercom. A tall beacon stays
-    // visible over stopped traffic from both sides of the boulevard.
-    awning(g, p.shell, enamel, p.rib, 0.153, [
-      [-1.511, head, -3.504, 3.509],
-      [0.99, head, -3.473, 3.454],
-      [1.314, head + 0.137, -3.092, 3.114],
-    ])
-    const x = post
-    box(enamel, x, 2.253, -0.512, 0.323, 4.506, 1.778, 0.077)
-    for (const s of hands) {
-      const a = x + s * 0.166
-      box(ink, a, 3.985, -0.531, 0.029, 0.765, 0.217)
-      for (const k of hands) box(ink, a, 3.985, -0.531 + k * 0.245, 0.029, 0.217, 0.269)
-      if (level) box(nickel, x + s * 0.174, 2.109, -0.361, 0.037, 0.203, 1.332, 0.019)
-    }
-    if (level) {
-      box(iron, x, 1.146, 0.382, 0.291, 1.294, 0.056, 0.023)
-      for (let i = 0; i < 4; i++) box(p.shell, x, 0.738 + i * 0.18, 0.415, 0.147, 0.058, 0.021)
-      box(ink, x, 1.663, 0.416, 0.119, 0.122, 0.023, 0.011)
     }
   } else if (taps) {
     // The chilled water plant runs against the kerb. A lower shelf is
@@ -262,23 +248,37 @@ function draw(g: Works, theme: PortTheme, porch: Porch, level: number) {
     const x = hand * (post - 0.21) * 0.508
     box(milk, x, lightY - 0.037, v - 0.303, 1.41, 0.028, 0.112)
   }
-  const signY = head + 0.279
-  const signX = read ? -1.13 : aid ? -0.787 : taps ? 0.712 : 1.047
-  const signW = sign.length * 0.31 + 0.47
-  const z = v - 0.128
-  box(enamel, signX, signY, z, signW, 0.476, 0.187, 0.036)
-  for (const s of hands)
-    box(nickel, signX + s * (signW * 0.5 - 0.23), head - 0.016, z - 0.125, 0.079, 0.293, 0.211, 0.016)
-  if (level) {
-    box(iron, signX, signY, z + 0.082, signW - 0.154, 0.366, 0.076, 0.02)
-    inscription(g, sign, [signX, signY, z + 0.126], signW - 0.282, 0.296, ink, fine, true)
-    for (const s of hands) {
-      const x = signX + s * (signW * 0.5 - 0.23)
-      if (fine)
-        for (const y of [head + 0.082, head + 0.473])
-          t.pipe(brass, [x, y, z + 0.082], [x, y, z + 0.101], 0.026, 7)
+  if(read)archiveEave(g,theme,level)
+  else if(taps)waterEave(g,theme,level)
+  else{
+    // Only the weather refuge carries a horizontal municipal face.
+    const signY=head+.279,signX=1.047,signW=sign.length*.31+.47,z=v-.128
+    const lip=head+(snow?.72:.44),rim=1.041
+    box(enamel,signX,signY,z,signW,.476,.187,.008)
+    box(iron,signX,signY,z+.082,signW-.148,.357,.076,.006)
+    inscription(g,sign,[signX,signY,z+.126],signW-.282,.296,ink,fine,true,0,theme)
+    box(nickel,signX,signY+.213,z+.019,signW+.065,.029,.211,.005)
+    for(const s of hands){
+      const x=signX+s*(signW*.5-.23), height=Math.abs(lip-signY)
+      box(nickel,x,lip,(z+rim)*.5-.059,.084,.087,z-rim+.074,.009)
+      box(iron,x,(lip+signY)*.5,z-.086,.063,height+.067,.079,.008)
+      if (fine) {
+        box(brass,x,lip,rim-.025,.122,.097,.084,.007)
+        for (const side of hands) {
+          const u=x+.044*side,y=signY+side*.199
+          t.pipe(iron,[u,lip,rim+.003],[u,lip,rim+.024],.009,6)
+          t.pipe(brass,[x,y,z+.081],[x,y,z+.119],.014,9)
+          t.pipe(seal,[x,y,z+.117],[x,y,z+.121],.006,6)
+        }
+      }
+      if(level){
+        const u=signX+s*(signW*.5-.041)
+        box(seal,u,signY,z+.092,.052,.312,.021)
+        if(fine)for(let i=0;i<6;i++)
+          box(nickel,u,signY-.119+i*.047,z+.105,.048,.014,.017)
+      }
     }
-  } else box(ink, signX, signY, z + 0.095, signW * 0.7, 0.089, 0.015)
+  }
   if (!level) {
     for (const [id, x, z] of parts) {
       const bench = id.includes('bench')

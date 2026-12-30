@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import {
   cascade,
   crossing,
@@ -99,7 +100,6 @@ function needle(g: Works, variant: number) {
   aerial(g, [0.87, h + 3.831, -21.437], 15.38)
   if (sign) {
     g.box(blue, [-36.369, 143.917, 0], [5.171, 20.461, 62.237])
-    g.face(tile.terminal, -39.057, 144.389, 0, 59.881, 16.273, -1)
   } else {
     truss(g, [-37, 51, -2], [-37, h - 51, -2], [0, 0, 11], 7, 1.013, steel)
   }
@@ -206,7 +206,13 @@ export function city(y: Yard) {
     const p = place(f, 49, 49, 229, turn)
     if (process.has(i)) y.order('Dispatch • gas separators', separator, p)
     else if (joined.has(i)) trackside(y, f, 'Dispatch • lift bridges', skybridge, p)
-    else y.order('Dispatch • riser ' + (i % 3), (g) => needle(g, i % 3), p)
+    else {
+      y.order('Dispatch • riser ' + (i % 3), (g) => needle(g, i % 3), p)
+      // Bridge the change in direction of the broad ceramic fin at
+      // y=141. Its outer edge projects 0.8 m past the blue cabinet.
+      if (i % 3 === 2)
+        airport(y.lights, 'riser', [-40.307, 144.389, 0], 'x', -1, 59.881, 16.273, p)
+    }
   }
   for (const [i, f] of districts.parcel.entries()) {
     // The long vault always runs down the longer span. Rotating the plot

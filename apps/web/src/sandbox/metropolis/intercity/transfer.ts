@@ -1,10 +1,12 @@
+import { portTheme } from '../../berths/reserve'
+import { specify } from '../../citykit/letterpress/measure'
 // Bidirectional curb shuttles. The low centre well and opposed sliding
 // doors fit between four steerable motors. The end seats are above the
 // bogies, with a windscreen and route display facing each way.
 import type { Motion, Yard } from '../../port/fabrication'
 import type { Works } from '../../port/kit'
 import { metal, formedTube, milled } from '../../port/metalwork'
-import { outlines } from '../../frontage/sign'
+import { letters, outlines } from '../../frontage/sign'
 import { type V, X, Y, Z } from '../../vessel/geometry'
 import { Rig, brake, diode, fore, signal } from '../../motorpool/shop'
 import { frames, offset } from '../../motorpool/chassis'
@@ -105,6 +107,7 @@ function wheel(w: Works, s: number, z: number, near: boolean) {
 
 function cabin(w: Works, theme: string, near: boolean) {
   const g = w.g
+  const standard = portTheme(theme)
   const cold = theme === 'ice'
   const paint = theme === 'badlands' ? m.copper : cold ? m.linen : m.reed
   const line = cold ? amber : theme === 'badlands' ? m.ivory : m.brass
@@ -183,17 +186,11 @@ function cabin(w: Works, theme: string, near: boolean) {
         g.box(nickel, [k * 0.745 + v, 0.802, s * 2.567], [0.013, 0.098, 0.019])
       }
     }
-    for (const [word, x] of [
-      ['RAIL', -0.29],
-      ['CAB', 0.267],
-    ] as const) {
-      for (const stroke of outlines(word).paths)
-        g.face(
-          stroke.map(([a, b]): V => [s * (x + a * 0.159), 2.253 - b * 0.147, s * 2.481]),
-          cold ? m.honey : m.cloud,
-          [0, 0, s],
-        )
-    }
+    // A single measured destination, centred in its 1.582 m housing.
+    // Reverse the baseline with the end wall, keeping the text readable.
+    const h = Math.min(.147, 1.384 / outlines('RAIL CAB', standard).width)
+    letters(w, 'RAIL CAB', [0, 2.253, s * 2.481], [s, 0, 0], [0, -1, 0],
+      h, (cold ? m.honey : m.cloud)[0], true, standard)
     for (let i = 0; i < (cold ? 3 : 7); i++)
       g.box(m.zinc, [0, 2.658, s * (0.591 + i * 0.131)], [1.331, 0.051, 0.062])
     g.box(nickel, [s * 0.916, 2.501, 0], [0.054, 0.181, 3.814])
@@ -286,7 +283,7 @@ export function transferFleet(
   }
   const id = 'Intercity • city shuttle'
   yard.motion(id, (w) => cabin(w, theme, false), ...body)
-  yard.detail(id, (w) => cabin(w, theme, true), 70)
+  yard.detail(id, (w) => cabin(specify(w, portTheme(theme)), theme, true), 70)
   // Port glass is translucent and has a separate draw order.
   yard.motion(id + ' canopy', windscreen, ...body)
   yard.motion(id + ' lamps', markers, ...signals)

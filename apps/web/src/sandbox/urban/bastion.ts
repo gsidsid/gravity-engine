@@ -95,6 +95,7 @@ function elevation(g: Works, theme: PortTheme, use: number, lod: number, side: n
   return {
     g,
     t,
+    theme,
     use,
     side,
     half,
@@ -243,6 +244,7 @@ function shaft(b: Wall) {
       Math.min(pitch * 0.661, w * 0.72),
       tone[0],
       true,
+      b.theme,
     )
   } else {
     line(tone, x - w * 0.53, x + w * 0.53, head - pitch * 0.52, head - pitch * 0.49, q - 0.084)

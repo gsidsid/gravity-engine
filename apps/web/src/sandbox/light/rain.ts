@@ -1,5 +1,11 @@
+import { wetFinish } from '../citykit/roadlights/streetReturn'
+import { readRoadLoad, roadWater, roadPowder } from '../citykit/mobility/motor/flowSnow'
+import { cityWeatherShader } from '../citykit/glazing/rainShadow'
+import { apronWater } from '../urban/pavement/runoff'
+import { streetRime } from '../urban/pavement/rime'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
+import { restless } from './motion'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
 import { traversal } from './trace'
@@ -204,6 +210,7 @@ export const soakShader =
 layout(location=1) out vec4 outBase;
 layout(location=2) out vec4 outMeta;` +
   camera +
+  cityWeatherShader +
   shelter +
   snowNoise +
   snowRead +
@@ -396,6 +403,8 @@ float apronHeat(vec2 p,float px){
   float spread_=3.2+min(2.,px*.54);
   return 1.-smoothstep(-spread_,spread_,loop+broken);
 }
+${streetRime}
+${apronWater}
 Snow mergeSnow(Snow coarse,Snow fine,float k){
   return Snow(mix(coarse.cover,fine.cover,k),mix(coarse.deep,fine.deep,k),
     mix(coarse.crust,fine.crust,k),normalize(mix(coarse.n,fine.n,k)),
@@ -412,9 +421,17 @@ void main(){
   int receiver=rainReceiver(meta);
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
+  ${readRoadLoad(restless)}
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
   if(${ownWeather})return;
+  // The heated bit on a road instance is the indoor display contract.
+  // Static heated pavement can still get wet. A roof vehicle and a
+  // parked roadside car retain the normal exposed material codes.
+  if(code==${restless*8+heatedFloorKind})return;
+  // The low bit on static heated stock distinguishes a dry room from
+  // an open, snow-melted approach. Keep its original specular response.
+  if(code==${heatedFloorKind}&&(int(meta.r*255.+.5)&1)!=0)return;
   // Ice in the airstream belongs exclusively to the moving hull.
   // Preserve the original attributes of every other dry fragment.
   if(code/8!=1&&fall.z<=0.&&fall.x<=.01&&chill.x<=0.&&tide.y<=0.)return;
@@ -480,10 +497,16 @@ void main(){
     }
   }
   float fineMix=0.,wideMix=0.;
-  bool settled=fall.z>0.&&kind!=3&&!deiced;
-  bool frosty=!deiced&&(chill.x>0.||ice>0.);
+  // The angled screens on moving vehicles have a heated laminate.
+  // PortMetal writes .069 for this glass, with one UNORM8 step of
+  // tolerance here. Let the water film below and the bonded rim in
+  // vehicleFinish remain visible. A .35 dusting otherwise changes the
+  // screen from glazing to opaque bodywork at the .30 coverage limit.
+  bool heatedScreen=body==${restless}&&kind==2&&n.y>.09&&abs(rough-.069)<.004;
+  bool settled=fall.z>0.&&kind!=3&&!deiced&&!heatedScreen;
+  bool frosty=roadLoad<0.&&!deiced&&!heatedScreen&&(chill.x>0.||ice>0.);
   if(settled||frosty){
-    if(!wild)gw=face(p,P,N,V);
+    if(!wild&&roadLoad<0.)gw=face(p,P,N,V);
     if(ship){
       at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
       if(shipSheet.w>.5){
@@ -534,7 +557,7 @@ void main(){
   if(settled&&sheet>0&&sheet<3){
     vec2 dip=sheet==1?textureLod(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,0.).ba:textureLod(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,0.).ba;
     form=normalize(vec3(-dip.x,1.,-dip.y));
-  }else if(settled&&!wild)form=normalize(axes*broad(p,N,px,code));
+  }else if(settled&&!wild&&roadLoad<0.)form=normalize(axes*broad(p,N,px,code));
   // At a rim the sheet also holds the slope of what lies below it.
   form=normalize(mix(g,form,smoothstep(.86,.95,dot(form,g))));
   if(sheet==3&&settled&&skyline>-150.&&at.y-skyline>.14&&g.y>.8){
@@ -566,16 +589,36 @@ void main(){
     shade*=smoothstep(.05,.5,open_);
   }
   float reach=ship?smoothstep(-.7,.05,n.y):rained(site,n)*smoothstep(-.7,-.05,n.y);
+  // A dry bay stays dry even when the berth atlas has ended. Do not
+  // extrapolate one flat level to another in a stack of streets.
+  vec2 ward=vec2(1.,-2000.);
+  vec4 walk=vec4(0.);
+  vec3 seams=vec3(0.);
   float wetness=ship?chill.z:fall.x;
+  float dripEdge=2000.;
+  if(!ship&&distanceM<124.){
+    bool pavement=!rides&&(kind==1||deiced)&&g.y>.86&&sheet!=2&&
+                  ((yard>.5&&settled)||(wetness>.12&&yard>-.5));
+    ward=streetWeather(P,pavement,walk,dripEdge);
+  }
+  ward.x=mix(ward.x,1.,smoothstep(72.,124.,distanceM));
+  // Heat and exposure to the sky still govern falling and settled
+  // snow. Liquid reaches only the open side of a real shop canopy.
+  float rainAccess=ward.x;
+  if(walk.z>0.&&wetness>.12)
+    apronWater(site.xz,walk,ward.y,dripEdge,distanceM,px,wetness,rainAccess,seams);
+  reach*=rainAccess;
   // The wash keeps a ragged band above the water wet, whatever the weather.
   float above=P.y+fallen(P)-tide.x;
   bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
   bool openGround=wild&&!washed&&!settled&&!frosty;
   if(receiver==63&&openGround)return;
+  ${roadWater}
   if((wetness>.01||washed)&&reach>0.){
     float owned=washed?0.:receiver<0?float(-receiver)/127.:min(1.,float(receiver)/63.);
     vec3 plain=albedo,authored=N;
     float finish=rough,pool=0.;
+    bool pavedFilm=false;
     if(owned<1.){
       float level=smoothstep(.9,.985,n.y);
       float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
@@ -652,6 +695,9 @@ void main(){
         bool built=all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
         float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
         pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness)*(1.-owned);
+        if(owned==0.){
+${wetFinish}          pavedFilm=paving;
+        }
       }
     }
     if(owned>0.){
@@ -692,7 +738,7 @@ void main(){
         }
         film+=.016*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
       }
-      N=normalize(normalize(mix(n,flat_,pool))*turn);
+      N=pavedFilm?normalize(mix(N,flat_*turn,pool)):normalize(normalize(mix(n,flat_,pool))*turn);
       rough=mix(rough,film,pool);
       albedo*=mix(1.,.62,pool);
     }
@@ -700,7 +746,8 @@ void main(){
 
   Snow o;o.cover=0.;o.sun=1.;o.ao=1.;o.deep=0.;o.crust=0.;o.n=g;o.at=at.xz;
   float share=ship?chill.y/max(fall.z,.001):max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
-  share*=shade;
+  share*=shade*ward.x;
+  ${roadPowder}
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
     bool groundOnly=(sheet==0||(below||vague)&&!low)&&!ship;
@@ -811,11 +858,13 @@ void main(){
     o.deep*=exposed;
     o.ao=mix(1.,o.ao,exposed);
     o.sun=mix(1.,o.sun,exposed);
+    if(yard>.5&&walk.z>0.&&o.cover>0.)
+      trackedSnow(o,heat,walk,ward.y,site.xz,distanceM,px);
   }
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
     float banks=stays(8.1,distanceM),grains=stays(1.3,distanceM);
-    if(banks>0.)tone*=1.+.13*banks*(smoothed(o.at*.37)-.5)+.07*grains*(smoothed(o.at*2.3)-.5);
+    if(roadLoad<0.&&banks>0.)tone*=1.+.13*banks*(smoothed(o.at*.37)-.5)+.07*grains*(smoothed(o.at*2.3)-.5);
     // Keep wind relief visible from a ship on the exposed upper apron
     // and around a port where deep drifts hand off to this surface.
     float relief=sheet==0?1.:sheet>=3?1.-wideMix:0.;
@@ -834,7 +883,7 @@ void main(){
     metal*=1.-o.cover;
     if(o.cover>.6)kind=4;else if(kind==2&&o.cover>.3)kind=1;
     // Single crystals turn a facet to the lens.
-    if(deposit[1].a>0.&&px<.006){
+    if(roadLoad<0.&&deposit[1].a>0.&&px<.006){
       vec4 facet=textureLod(snowGrain,o.at/.31,0.);
       float lit=step(1.-deposit[1].a,facet.a)*(1.-smoothstep(.002,.006,px))*o.cover;
       rough=mix(rough,.16,lit);

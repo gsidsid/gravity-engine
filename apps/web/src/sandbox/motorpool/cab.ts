@@ -1,9 +1,8 @@
-import { type V, add } from '../vessel/geometry'
+import { cell } from '../citykit/mobility/heavy/apronCell'
+import { type V } from '../vessel/geometry'
 import { tile } from '../port/kit'
 import {
   type Rig,
-  type Station,
-  type XY,
   signs,
   graphite,
   gasket,
@@ -25,203 +24,6 @@ import {
 import { beacon, cameraHead } from './optics'
 import { rescue, iceBridge } from './mission'
 export { beacon, cameraHead } from './optics'
-
-// Offset crew blister. The scaled sections fit both the low tug and the
-// independent operator seat beside the folded crane boom.
-// The hardened undertray and the upper laminate meet on the same sill.
-function cell(
-  r: Rig,
-  x: number,
-  y: number,
-  z0: number,
-  z1: number,
-  w: number,
-  h: number,
-  form: number,
-) {
-  const d = z1 - z0
-  const f = (a: number, b: number, u: number, v: number): Station => [
-    z0 + a * d,
-    x,
-    y + h * b,
-    w * u,
-    h * v,
-  ]
-  const roof = y + h
-  const issue = r.id % 3
-  const skin = issue === 1 ? r.ivory : r.paint
-  const back = form === 2 ? 0.29 : 0.17,
-    nose = (form === 2 ? 0.543 : 0.712) + [0, -0.093, 0.053][issue]
-  const stations = [
-    f(0.006, -0.074, 0.63, 0.36),
-    f(0.066, -0.032, 0.829, 0.642),
-    f(back, 0, 0.982, 0.927),
-    f(0.401, 0, 1, 1),
-    f(nose, -0.052, 0.962, 0.902),
-    f(0.868, -0.154, 0.853, 0.618),
-    f(0.967, -0.243, 0.641, 0.321),
-    f(0.999, -0.295, 0.307, 0.112),
-  ]
-  r.pod(
-    0x142931,
-    stations,
-    form === 2 ? 0.72 : 0.648,
-    issue === 2 ? 8 : glass,
-    -0.195,
-    Math.PI + 0.195,
-    34,
-  )
-  r.pod(
-    graphite,
-    [
-      f(0.014, -0.267, 0.601, 0.319),
-      f(0.119, -0.207, 0.938, 0.421),
-      f(0.577, -0.243, 0.991, 0.363),
-      f(0.86, -0.32, 0.867, 0.285),
-      f(1, -0.361, 0.352, 0.157),
-    ],
-    0.546,
-    carbon,
-    0,
-    Math.PI * 2,
-    24,
-  )
-  // Ribbon stiffeners follow the glazing loft exactly. Two bows bear
-  // on the outer sill. The fine embedded lines run into a service gland.
-  const windowPoint = (station: Station, angle: number, lift: number): V => {
-    const [z, cx, cy, a, b] = station
-    const exponent = form === 2 ? 0.72 : 0.648
-    const power = (n: number) => Math.sign(n) * Math.abs(n) ** exponent
-    return [cx + (a + lift) * power(Math.cos(angle)), cy + (b + lift) * power(Math.sin(angle)), z]
-  }
-  if (r.near) {
-    const arch = (i: number, lift: number) =>
-      Array.from({ length: 27 }, (_, j) =>
-        windowPoint(stations[i], -0.155 + (j * (Math.PI + 0.31)) / 26, lift),
-      )
-    for (const i of [2, 4]) {
-      const hoop = arch(i, 0.02)
-      r.hose(gasket, hoop, 0.046, 9)
-      r.hose(i === 2 ? r.paint : r.trim, arch(i, 0.055), 0.028, 9)
-      r.hose(
-        steel,
-        arch(i, 0.043).map((v) => add(v, [0, 0, -0.032])),
-        0.01,
-        6,
-      )
-      for (const s of signs) {
-        const base = hoop[s < 0 ? 25 : 1]
-        r.pipe(r.paint, add(base, [0, 0.086, 0]), add(base, [0, -0.116, 0]), 0.074)
-        r.socket(alloy, add(base, [s * 0.061, 0.015, 0]), [s, 0, 0], 0.049)
-      }
-    }
-    const brow = arch(6, 0.014)
-    r.hose(steel, brow, 0.017)
-    for (const sign of signs)
-      for (const a of [0.169, 0.205, 0.241]) {
-        const line = stations
-          .slice(2, 7)
-          .map((st) => windowPoint(st, sign > 0 ? a : Math.PI - a, 0.018))
-        r.hose(r.frost ? brass : iron, line, 0.007, 5)
-      }
-  }
-  // Laminated perimeter bead, machined inner crown, raised rain trough.
-  for (const s of signs) {
-    const xp = x + s * w
-    const profile = (inset: number) =>
-      stations.map(([z, cx, cy, a, b]): V => [cx + s * (a + inset), cy - 0.271 * b, z])
-    const cover: XY[] = [
-      [z0 + 0.047 * d, y - h * 0.139],
-      [z0 + 0.174 * d, y + h * 0.414],
-      [z0 + 0.272 * d, y + h * 0.522],
-      [z0 + 0.347 * d, y - h * 0.048],
-      [z0 + 0.321 * d, y - h * 0.56],
-      [z0 + 0.087 * d, y - h * 0.494],
-    ]
-    r.cheek(skin, s, xp + s * 0.031, cover, 0.16, 0.018, 0, 0.036)
-    const bumper: XY[] = [
-      [z0 + 0.224 * d, y - h * 0.078],
-      [z0 + 0.794 * d, y - h * 0.279],
-      [z0 + 0.899 * d, y - h * 0.462],
-      [z0 + 0.772 * d, y - h * 0.639],
-      [z0 + 0.288 * d, y - h * 0.61],
-      [z0 + 0.154 * d, y - h * 0.282],
-    ]
-    r.cheek(skin, s, xp + s * 0.022, bumper, w * 0.53, 0.042, 0, 0.074)
-    r.strip(
-      [xp + s * 0.028, y - h * 0.249, z0 + 0.318 * d],
-      [xp + s * 0.028, y - h * 0.391, z0 + 0.723 * d],
-      [s, 0, 0],
-      0.049,
-      r.copper ? signal : diode,
-    )
-    if (!r.near) continue
-    r.hose(gasket, profile(0.014), 0.047, 10)
-    r.hose(
-      steel,
-      profile(0.017).map((t) => add(t, [0, 0.04, 0])),
-      0.017,
-    )
-    r.hose(
-      alloy,
-      profile(0.013).map((t) => add(t, [0, -0.034, 0])),
-      0.021,
-    )
-    r.side(tile.number, chrome, xp + s * 0.038, y - h * 0.063, z0 + 0.193 * d, 0.218, 0.16, s)
-    r.side(tile.grating, chrome, xp + s * 0.041, y - h * 0.361, z0 + 0.232 * d, 0.197, 0.107, s)
-    for (const i of [0.296, 0.472, 0.679]) {
-      r.screw([xp + s * 0.035, y - h * 0.503, z0 + i * d], [s, 0, 0], 0.017)
-    }
-    const sash = stations.map((st) => windowPoint(st, s < 0 ? Math.PI - 1.142 : 1.142, 0.021))
-    r.hose(form === 1 ? alloy : graphite, sash.slice(0, form === 2 ? 5 : 4), 0.034)
-    const hardpoint: V = [x + s * w * 0.737, y + h * 0.726, z0 + d * back]
-    r.pipe(r.trim, [x + s * w * 0.619, y + h * 0.347, z0 + d * 0.197], hardpoint, 0.094)
-    r.socket(alloy, hardpoint, [s, 0, 0], 0.094)
-    r.hose(
-      iron,
-      [
-        [x + s * w * 0.602, roof - 0.106, z0 + d * 0.221],
-        [x + s * w * 0.816, roof - 0.265, z0 + d * 0.216],
-        [xp, y + h * 0.371, z0 + d * 0.178],
-        [xp + s * 0.014, y + h * 0.166, z0 + d * 0.135],
-      ],
-      0.046,
-    )
-    if (r.frost || form === 2) {
-      const c = stations
-        .slice(1, 7)
-        .map((st) => windowPoint(st, s < 0 ? Math.PI - 0.765 : 0.765, 0.016))
-      r.hose(r.frost ? r.accent : steel, c, 0.033)
-    }
-  }
-  // Hard crown ahead of a recessed air exchanger and the top access plate.
-  const lid = ([a, b, rx, ry]: number[]) => f(a, b, rx, ry)
-  const cap = [
-    lid([0.029, 0.417, 0.456, 0.143]),
-    lid([0.089, 0.693, 0.719, 0.151]),
-    lid([back, 0.901, 0.75, 0.112]),
-    lid([0.387, 1.001, 0.675, 0.066]),
-    lid([form === 2 ? 0.508 : 0.542, 0.952, 0.524, 0.047]),
-  ]
-  r.pod(skin, cap, 0.534, 0, 0, Math.PI * 2, 24)
-  r.box(iron, x, roof + 0.046, z0 + d * 0.304, w * 0.83, 0.087, d * 0.274, 0.036)
-  r.g.roof(tile.vent, x, roof + 0.095, z0 + d * 0.304, w * 0.773, d * 0.238, chrome)
-  if (r.near) {
-    for (const s of signs) {
-      const p: V = [x + s * w * 0.504, roof + 0.049, z0 + d * 0.361]
-      r.beam(steel, add(p, [0, -0.037, -d * 0.119]), add(p, [0, 0, d * 0.093]), 0.039, 0.034)
-      r.screw(p, up, 0.019)
-    }
-    // Forward radar blisters. An offset bay on single-crew capsules.
-    const lamps = form === 1 ? [-1, 1] : [1]
-    for (const s of lamps) {
-      const q: V = [x + s * w * 0.566, y - h * 0.268, z1 - 0.026 * d]
-      r.box(graphite, ...q, w * 0.424, 0.174, 0.229, 0.051)
-      cameraHead(r, add(q, [0, 0.01, 0.106]), 0.083)
-      r.strip(add(q, [-0.083, -0.052, 0.12]), add(q, [0.097, -0.052, 0.12]), fore, 0.016, diode)
-    }
-  }
-}
 
 export function rackScan(r: Rig, x: number, y: number, z: number, w: number) {
   const a = w * 0.91,
@@ -459,7 +261,7 @@ export function cab(r: Rig) {
   const trim = r.frost ? r.accent : r.dark
   const rig = r.role
   if (rig === 'tanker') {
-    cell(r, -0.462, 2.084, 1.47, 4.604, 0.763, 0.922, 2)
+    cell(r, 'tanker')
     rackScan(r, 0.757, 1.471, 4.317, 0.579)
     beacon(r, -0.579, 3.085, 2.278)
   } else if (rig === 'cargo') {
@@ -470,10 +272,10 @@ export function cab(r: Rig) {
     rescue(r)
   } else if (rig === 'tug') {
     rackScan(r, 0, 1.432, nose - 0.307, 0.619)
-    cell(r, 0.453, 1.624, -1.498, 1.973, 0.662, 0.63, 0)
+    cell(r, 'tug')
     beacon(r, 0.423, 2.34, -0.559)
   } else if (rig === 'crane') {
-    cell(r, -0.786, 2.251, -3.752, -0.531, 0.542, 0.716, 0)
+    cell(r, 'crane')
     beacon(r, -0.846, 3.043, -2.804)
     rackScan(r, -0.528, 1.502, nose - 0.12, 0.786)
   } else {

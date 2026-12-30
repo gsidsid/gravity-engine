@@ -1,3 +1,4 @@
+import { platform as datum, halfApron } from '../../citykit/courtyards/approach'
 import { metal } from '../../port/metalwork'
 import { type V, add, mul } from '../../vessel/geometry'
 import {
@@ -22,7 +23,6 @@ const leaf = metal.grit(0x92a761)
 const shade = metal.grit(0x395846)
 const blue = metal.glass(0x386b72)
 const rubber = metal.elastic(0x925037)
-const datum = 0.119
 
 function bed(d: District, x: number, z: number, w: number) {
   const { t, box, fine, ice, dry, p } = d
@@ -30,7 +30,13 @@ function bed(d: District, x: number, z: number, w: number) {
   box(d.concrete, x, 0.363, z, w, 0.654, 1.413)
   box(ice ? p.flank : d.accent, x, height, z, w + 0.173, 0.163, 1.574)
   box(dry ? bark : moss, x, 0.82, z, w - 0.139, 0.139, 1.337)
-  if (!fine) return
+  if (!fine) {
+    // Keep the planted crown visible above the precast edge and snow.
+    const h = ice ? 1.417 : dry ? 1.62 : 1.877
+    t.loft(dry?dune:shade,[[-w*.46,.136,.37,0,(1.011-h)*.5],[-w*.31,(h-.75)*.5,.518,0],
+      [w*.25,(h-.75)*.5,.583,0],[w*.471,.176,.424,0,(1.091-h)*.5]],[x,(h+.741)*.5,z])
+    return
+  }
   const n = Math.max(3, Math.ceil(w / 0.796))
   for (let i = 0; i < n; i++) {
     const a = x + (w - 0.787) * ((i + 0.5) / n - 0.5)
@@ -76,45 +82,42 @@ function seat(d: District, x: number, z: number, w: number) {
     box(oak, x, 0.729 + k * 0.148, z - 0.291 - k * 0.036, w + 0.057, 0.121, 0.134)
 }
 
-// The wings of the lightweight shelter rise from an open central gutter.
-// The room remains usable when the seats are turned towards the courtyard.
+// A through gutter collects a level canopy behind the seating.
+// Copper uses removable shade slats. In Frost, a deep collector
+// over the rear beam takes the heating loop to a wind screen.
 function shelter(d: District, w: number, z: number) {
   const { t, p, box, fine, dry, ice } = d
-  const h = ice ? 3.421 : dry ? 2.989 : 3.243
-  box(p.frame, 0, h, z, w, 0.263, 0.478)
-  for (const s of signs) {
-    const x = s * w * 0.336
-    t.beam(p.rib, [x, 0.064, z + 0.126], [x - 0.27 * s, h, z], 0.276, 0.37)
-    t.beam(d.accent, [x, 1.931, z], [x + s * 1.576, h, z], 0.16, 0.158)
-    const y = h + 0.282
-    const front = z + s * (s < 0 ? 1.572 : 2.461)
-    const high = h + (s < 0 ? 0.882 : 0.654)
-    const span = w * (s > 0 ? 0.411 : 0.547)
-    const roof = (q: number): V[] => [
-      [-w * 0.5, y + q, z],
-      [w * 0.5, y + q, z],
-      [span, high + q, front],
-      [-span, high + q, front],
-    ]
-    const a = roof(0),
-      c = roof(-0.261)
-    t.face(a, s < 0 ? d.accent : p.shell, Y)
-    t.face(c, ice ? p.rib : oak, down)
-    for (let i = 1; i < 4; i++) {
-      const j = (i + 1) % 4
-      t.face([a[i], a[j], c[j], c[i]], p.flank, i === 2 ? [0, 0, s] : [i === 1 ? 1 : -1, 0, 0])
+  const y = ice?3.821:dry?3.08:3.596
+  const depth=3.768
+  for(const s of signs) {
+    const x=s*w*.362
+    box(p.frame,x,y*.5-.098,z,.316,y-.285,.396)
+    box(d.shadow,x,.421,z,.512,.661,.586)
+    box(p.rib,x,y-.307,z+.251,.238,.237,depth-.121)
+    t.beam(p.rib,[x,y-1.188,z],[x,y-.31,z+.878],.181,.197)
+  }
+  box(d.accent,0,y-.171,z+1.937,w,.342,.36)
+  box(d.iron,0,y-.181,z-1.51,w-.111,.315,.282)
+  if(dry){
+    for(let i=0;i<6;i++)
+      box(i%2?bark:p.flank,0,y-.103,z-1.124+i*.524,w-.17,.206,.34)
+  }else{
+    box(ice?p.shell:p.flank,0,y-.072,z+.153,w-.088,.144,3.282)
+    if(ice){
+      box(p.rib,0,y-.238,z-.181,w*.747,.237,.433)
+      box(p.glass,0,(y+1.211)*.5,z-.082,w*.72,y-1.542,.104)
+      box(p.frame,0,1.337,z-.093,w*.75,.141,.169)
     }
-    if (!fine) continue
-    for (let i = -3; i <= 3; i++) {
-      t.beam(
-        d.trellis,
-        [i * w * 0.133, h + 0.037, z + s * 0.143],
-        [i * span * 0.265, high - 0.276, front],
-        0.121,
-        0.144,
-      )
-    }
-    box(warm, s * w * 0.163, h - 0.119, z, w * 0.231, 0.077, 0.163)
+  }
+  if(!fine)return
+  for(const s of signs){
+    const x=s*w*.362
+    const a: V=[x,y-.472,z-.231],b: V=[x,.621,z-.231]
+    t.pipe(ice?zinc:bronze,a,b,.083,10)
+    for(const h of [.917,y-.771])box(p.trim,x,h,z-.201,.212,.112,.254)
+    const u=s*w*.194
+    box(p.frame,u,y-.351,z+1.938,w*.251,.081,.232)
+    t.face(level(u-w*.112,u+w*.112,y-.398,z+1.863,z+2.01),warm,down)
   }
 }
 
@@ -248,45 +251,70 @@ function pool(d: District, r: number) {
   }
 }
 
-export function garden(d: District, [x, z, r, kind]: Court) {
-  const { t } = d
-  const angle = kind === 'forum' ? 0.217 : kind === 'play' ? -0.267 : d.ice ? 0.314 : -0.147
-  install(d, x, z, Math.cos(angle), Math.sin(angle), () => {
-    const rim = [
-      [-0.881, -0.294],
-      [-0.61, -0.741],
-      [0.387, -0.859],
-      [0.824, -0.46],
-      [0.836, 0.18],
-      [0.393, 0.786],
-      [-0.387, 0.864],
-      [-0.861, 0.314],
-    ]
-    const ring = (y: number, k: number): V[] => rim.map(([a, b]) => [a * r * k, y, b * r * k])
-    const top = ring(datum, 1),
-      base = ring(0, 1.021)
-    t.face(top, kind === 'forum' ? d.clay : d.deck, Y)
-    for (let i = 0; i < rim.length; i++) {
-      const j = (i + 1) % rim.length
-      t.face([top[i], top[j], base[j], base[i]], d.shadow, top[i])
+
+export function garden(d: District, field: Court) {
+  const { t, fine, ice, dry, p } = d
+  const [x, z, r, kind] = field
+  const sideways = d.plan.courts[d.plan.entry[0]] === field && d.plan.entry[2] === 3
+  install(d, x, z, sideways?0:1, sideways?-1:0, () => {
+    // The straight public lip mates to the approach over its whole end.
+    // Clip the two service corners by the tool radius of the utility lid.
+    const l = r * .862, v = r * halfApron, k = r*(kind==='pool'?.273:.143)
+    const top: V[] = [[-l,datum,v],[l,datum,v],[l,datum,-v+k],
+      [l-k,datum,-v],[-l+k,datum,-v],[-l,datum,-v+k]]
+    const pave = () => {
+      t.face(top, kind==='forum'?d.clay:d.concrete,Y)
+      for(let i=0;i<top.length;i++){
+        const a=top[i],b=top[(i+1)%top.length]
+        t.face([a,b,[b[0],0,b[2]],[a[0],0,a[2]]],d.shadow,[a[0]+b[0],0,a[2]+b[2]])
+      }
     }
-    if (kind === 'pool') pool(d, r)
-    if (kind === 'forum') forum(d, r)
-    if (kind === 'play') play(d)
-    if (r > 7.1) {
-      const v = r * (kind === 'forum' ? -0.477 : -0.422)
-      const w = Math.min(13.273, r * 0.792)
-      shelter(d, w, v)
-      if (kind !== 'forum') seat(d, 0, v + 0.614, w * 0.671)
-      bed(d, 0, v - 0.863, w * 0.703)
+    if(ice)d.g.heatedFloor(pave)
+    else pave()
+    const h = r * (kind==='forum'?-.549:-.484)
+    const w = Math.min(13.273,r*.864)
+    if (!d.mid) {
+      if(kind==='pool')t.face(level(-r*.448,r*.448,.437,-r*.215,r*.215),
+        dry?bronze:blue,Y)
+      if(r>7.1){
+        const y=ice?3.821:dry?3.08:3.596
+        t.face(level(-w*.5,w*.5,y,h-1.651,h+2.117),ice?p.frame:d.accent,Y)
+        t.face([[-w*.5,y,h+2.117],[w*.5,y,h+2.117],[w*.5,y-.415,h+2.117],
+          [-w*.5,y-.415,h+2.117]],p.flank,[0,0,1])
+        for(const s of signs){
+          const u=s*w*.362
+          t.face([[u-.211,datum,h],[u+.211,datum,h],[u+.211,y,h],[u-.211,y,h]],p.frame,[0,0,1])
+        }
+      }
+      if(kind==='grove'||r>13)
+        for(const s of signs)t.face(level(s*r*.676-.914,s*r*.676+.914,1.183,-r*.251,r*.271),dry?bark:moss,Y)
+      return
     }
-    if (kind === 'grove' || r > 13) {
-      for (const s of signs) {
-        const w = Math.min(7.186, r * 0.557)
-        install(d, r * 0.553 * s, r * 0.038, 0, -s, () => {
-          bed(d, 0, -0.477, w)
-          seat(d, w * 0.111, 0.736, w * 0.601)
+    if(kind==='pool')pool(d,r)
+    if(kind==='forum')forum(d,r)
+    if(kind==='play')play(d)
+    if(r>7.1){
+      shelter(d,w,h)
+      if(kind!=='forum')seat(d,0,h+.715,w*.573)
+      bed(d,0,h-.977,w*.651)
+    }
+    if(kind==='grove'||r>13){
+      for(const s of signs){
+        const length=Math.min(7.186,r*.557)
+        install(d,r*.616*s,r*.038,0,-s,()=>{
+          bed(d,0,-.477,length)
+          seat(d,length*.111,.736,length*.601)
         })
+      }
+    }
+    if(fine){
+      const panel=kind==='play'?rubber:p.frame
+      for(const s of signs){
+        // Expansion joints stop behind the approach, leaving a clear
+        // landing at the downhill edge for a turning wheelchair.
+        const x0=s*(l-.41)
+        t.face(level(x0-.083,x0+.083,datum+.006,-v+k+.133,v-.309),panel,Y)
+        t.face(level(x0-.406,x0+.116,datum+.007,v-.651,v-.37),zinc,Y)
       }
     }
   })

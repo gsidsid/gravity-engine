@@ -48,5 +48,6 @@ export function stop(clock:Cycle,atStart:boolean,time:number){
   const loaded=next>handover && next<seconds+seat+loading
   const f=Math.min(1,Math.max(0,(next-seconds-seat)/loading))
   const retreat=(supply-stroke)*f*f*(3-2*f)
-  return {drop:Math.min(rise,drop),loaded,retreat}
+  const airSpeed=Math.abs(supply-stroke)*6*f*(1-f)/loading
+  return {drop:Math.min(rise,drop),loaded,retreat,airSpeed}
 }

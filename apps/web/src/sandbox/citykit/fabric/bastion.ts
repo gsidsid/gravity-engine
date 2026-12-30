@@ -1,4 +1,5 @@
 import type { V } from '../../vessel/geometry'
+import { inscription } from '../letterpress/cast.ts'
 import { metal } from '../../port/metalwork'
 import { type Yard, sides, ink, zinc, bronze, rib } from '../../urban/admiralty/works'
 import { type Panel, pad, jamb, slab, rooms, intake, legend, beacon, screw,
@@ -219,16 +220,13 @@ export function marshalling(d:Yard) {
   box(zinc,-129.49,66.707,145.116,220.69,.223,.267)
   if(fine)box(weld,-129.49,65.843,145.097,220.53,.171,.18)
 }
-// Two enamelled stencil numerals. The centre of the zero is open to the
-// concrete and the seven is cut from two separate blanks.
+// Keep the counter open to the existing pier and the enamel cap flush
+// with its original 319 mm projection. The service rail sits below it.
 function plateNumber(d:Yard){
-  const {t,box}=d
+  const {box}=d
   const z=138.712
   slab(d,[56.7,176.5,45.47,47.023,[2.74,8.362,1.186,3.279]],137.36,z,dense,.539)
-  jamb(d,[47.54,178.71,14.73,23.838,3.67],z-.06,.379,2.903,identity)
-  slab(d,[65.883,189.12,14.935,3.268,.316],z-.085,z+.299,identity)
-  const a:V=[70.767,187.742,z+.121],b:V=[61.117,167.527,z+.121]
-  t.beam(identity,a,b,3.076,.479)
+  inscription(d.g,'07',[56.7,178.71,z],33.14,24.77,identity,true,true,.319,d.standard)
   box(weld,54.651,159.827,z+.073,31.89,1.682,.651)
   box(safety,43.133,159.847,z+.328,7.471,1.53,.658)
   if(d.fine)for(const x of [39.53,74.346])for(const y of [163.76,194.848])screw(d,x,y,z-.035,.399)

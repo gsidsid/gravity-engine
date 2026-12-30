@@ -2,7 +2,9 @@
 // Works. Colours on those faces are pigments, never a choice of substrate.
 // Keep the physically shaded path consistent with the forward port finish.
 import { layers as L } from '../light/substance'
+import { botanicalSubstrate, botanicalFinish } from '../citykit/arboretum/finish.ts'
 import { streetWear } from '../urban/pavement/wear'
+import { zincFinish } from '../citykit/roadlights/zincFinish'
 
 export const stockDefinitions = String.raw`
 #if defined(PORT_FACE) && defined(DIFFUSE)
@@ -54,6 +56,7 @@ export const readStock = String.raw`
       layer=${L.concrete};
       scale=.86;
       finishMix=.96;
+      ${botanicalSubstrate}
     }else if(stock>=76 && stock<=79){
       // Traffic lanes, white lines, pedestrian strips, and cast iron or
       // brass fittings share a mesh. Avoid a common enamel response.
@@ -95,16 +98,19 @@ export const finishStock = String.raw`
     float variation=finishMix*(skin.rough-.5);
     rough=clamp(stockRough+.4*variation+.11*ridges+.055*stain,.055,.984);
     albedo*=1.+.069*ridges+.12*stain*finishMix;
+    ${botanicalFinish}
     if(stock>=76 && stock<=79 && n.y>.76){
       int coat=stock;
       float coating=stockRough,span=pixel,brightness=1.,depression=1.,surface=rough;
       vec2 at=p,slope=vec2(0.);
+      vec3 pavementTint=vec3(1.);
       ${streetWear}
-      albedo*=brightness;
+      albedo*=brightness*pavementTint;
       rough=surface;
       ao*=depression;
       bump+=vec3(slope.x,0.,slope.y);
     }
+    ${zincFinish}
   }
 #endif
 `

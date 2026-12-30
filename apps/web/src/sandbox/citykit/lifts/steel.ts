@@ -4,6 +4,7 @@ import type { PortTheme } from '../../berths/reserve'
 import { metal } from '../../port/metalwork'
 import { stock } from '../../urban/terminal/profiles'
 import { reach, stroke, side, pocket, offset, supply, groundEnd, dock } from './survey.ts'
+import { crosshead, runner, receivingBay, wellHead } from './machinery.ts'
 
 const frame:Axes=[Y,Z,X]
 const seat=metal.carbon(0x303437)
@@ -18,6 +19,8 @@ const pair=[-1,1]
 const caution=metal.enamel(0xa16f29)
 const oxide=metal.enamel(0x82513d)
 const approach=metal.grit(0x494f53)
+const pad=metal.elastic(0x171c1f)
+const plate:Axes=[Z,X,Y]
 
 function trim(theme:PortTheme){
   return theme==='ice'?metal.ceramic(0xacb2b4):theme==='badlands'?oxide:metal.enamel(0x526663)
@@ -54,6 +57,7 @@ export function threshold(g:Works,theme:PortTheme,lod:number) {
     q.box(m.frame,[a*.5,-1.3,z],[a,2.593,side*2])
     q.box(m.frame,[(b+reach)*.5,-1.3,z],[reach-b,2.593,side*2])
     if(!lod)continue
+    wellHead(g,theme,lod,s)
     q.box(edge,[stroke,-1.136,s*12.964],[7.301,.588,.233])
     for(const k of pair) {
       const x=stroke+k*(pocket+.267)
@@ -73,24 +77,57 @@ export function threshold(g:Works,theme:PortTheme,lod:number) {
   }
 }
 
-// Rigid scale throughout. The pair of rack drives occupy the sides of
-// the moving frame. A 6.44 m carrier still leaves 290 mm at each end.
+// The backstop rides with the load. Both the upper and the lower street
+// use the open +X nose. The raised side guards stay outside the 2.4 m
+// tyre envelope and inside the 3.218 m recess in the motorway slab.
 export function carriage(g:Works,theme:PortTheme) {
-  const q=g.g,m=trim(theme)
+  const q=g.g,m=trim(theme),t=stock[theme]
   q.loft(seat,[
-    [-.485,1.381,3.342,.207],[-.328,1.538,3.499,.299],[-.058,1.538,3.499,.299],
+    [-.429,1.437,3.398,.24],[-.328,1.538,3.499,.299],[-.058,1.538,3.499,.299],
     [-.013,1.493,3.454,.273]],[0,0,0],frame)
   q.box(approach,[0,-.018,0],[6.792,.036,2.831])
+  q.loft(t.frame,[[-3.467,.276,1.215,.143],[-3.292,.276,1.215,.143]], [0,.217,0])
+  q.box(pad,[-3.291,.226,0],[.064,.288,2.319])
+  q.box(shoe,[3.404,-.052,0],[.137,.101,2.421])
+  q.box(pad,[.069,-.426,0],[5.946,.066,1.853])
+  for(let k=-2;k<=2;k++)q.box(k===-2?m:belt,[k*1.14,-.452,0],[1.092,.056,1.729])
   for(const s of pair){
-    q.box(rail,[0,-.158,1.488*s],[6.654,.259,.169])
-    q.box(m,[0,-.216,1.544*s],[4.697,.189,.079])
+    const z=1.444*s
+    q.box(rail,[0,-.158,1.473*s],[6.522,.259,.169])
     q.box(slot,[0,-.002,.827*s],[6.818,.011,.474])
-    q.box(caution,[0,.003,s*1.321],[6.529,.009,.071])
+    q.box(caution,[0,.003,s*1.271],[6.529,.009,.071])
+    // Twin return flanges and a captive rub rail above the heel.
+    q.loft(t.dark,[[-3.278,.273,.104,.042],[-2.863,.273,.104,.042],
+      [-2.471,.189,.104,.042],[2.471,.189,.104,.042],
+      [2.863,.273,.104,.042],[3.278,.273,.104,.042]],[0,-.052,z])
+    q.box(pad,[0,-.061,s*1.552],[4.675,.287,.039])
+    q.box(shoe,[0,.112,s*1.558],[4.584,.043,.055])
+    q.box(belt,[0,.53,z],[4.948,.103,.123])
+    q.box(rail,[0,.575,z+.019*s],[4.659,.041,.112])
+    for(const x of [-1.433,.026,1.477]){
+      q.box(m,[x,.255,z],[.117,.528,.16])
+      q.box(rail,[x,.141,z+.048*s],[.191,.178,.149])
+    }
     for(const n of pair){
-      const x=2.478*n
-      q.box(seat,[x,-.186,s*1.466],[.634,.427,.226])
-      q.box(m,[x,.163,s*1.429],[.511,.584,.178])
-      q.box(flash,[x,.347,s*1.511],[.323,.089,.057])
+      const x=n*1.133
+      q.loft(m,[[-.012,1.071,.106,.064],[.012,1.071,.106,.064]],
+        [x,-.059,s*1.578],plate)
+      q.box(pad,[x-.247*n,-.06,s*1.587],[1.211,.123,.016])
+      q.box(rail,[x-.247*n,-.06,s*1.595],[1.071,.046,.009])
+    }
+    // Motor shoes slide between the side channel and the fixed rack.
+    for(const n of pair){
+      const x=2.761*n
+      q.loft(t.frame,[[-.127,.474,.416,.132],[.127,.474,.416,.132]],
+        [x,.168,1.431*s],plate)
+      q.loft(m,[[-.026,.407,.246,.082],[.026,.407,.246,.082]],
+        [x,.302,1.566*s],plate)
+      q.box(pad,[x,.373,1.591*s],[.584,.186,.013])
+      q.box(flash,[x,.376,1.597*s],[.383,.087,.009])
+      q.box(shoe,[n*3.174,-.024,1.554*s],[.216,.369,.089])
+      q.box(pad,[x,-.152,1.561*s],[.559,.168,.033])
+      for(const k of pair)q.box(rail,[x+.191*k,-.142,1.576*s],[.068,.09,.038])
+      q.beam(rail,[n*1.806,.119,z],[n*2.251,.564,z],.078,.084)
     }
   }
 }
@@ -99,45 +136,13 @@ export function carriage(g:Works,theme:PortTheme) {
 // The variable-length columns end below the wheel stops. Everything
 // that has a fixed pitch or size belongs to tie(), not to the rails.
 export function guides(g:Works,theme:PortTheme,lod:number) {
-  const q=g.g,m=trim(theme)
-  for(const sign of pair)for(const s of pair){
-    const x=sign*3.19,z=1.948*s
-    q.box(seat,[x,50,z],[.672,100,.554])
-    if(lod){
-      q.box(rail,[x+.097*sign,49.942,z-.282*s],[.239,99.688,.129])
-      q.box(m,[x-.134*sign,49.996,z+.241*s],[.314,99.852,.178])
-    }
-    if(lod===2)q.pipe(shoe,[x-.388*sign,.031,z],[x-.388*sign,99.979,z],.092,8)
-  }
+  runner(g,theme,lod)
 }
 
 // Repeated over at most twelve metres vertically; all changes in plan
 // remain orthogonal. The carriage is visible through the open centre.
-export function tie(g:Works,theme:PortTheme,lod:number) {
-  const q=g.g,m=trim(theme)
-  for(const s of pair){
-    const z=1.988*s
-    q.box(m,[0,0,z],[6.912,.631,.472])
-    for(const a of pair){
-      const x=2.617*a
-      q.beam(seat,[x-.794*a,.119,z],[x+.433*a,1.346,z],.287,.347)
-      if(lod===2){
-        q.beam(rail,[x-.514*a,.203,z+s*.167],[x+.436*a,1.153,z+s*.167],.149,.119)
-        q.box(shoe,[x+.473*a,.142,z+.195*s],[.628,.963,.281])
-      }
-    }
-    if(!lod)continue
-    q.box(seat,[0,.048,z+.233*s],[3.419,.583,.086])
-    q.box(theme==='ice'?signal:flash,[0,.107,z+.271*s],[1.258,.112,.054])
-    if(theme==='ice') {
-      q.box(rail,[0,-.302,z],[6.747,.124,.517])
-      for(const a of pair)q.box(belt,[a*2.329,-.564,z],[.797,.682,.508])
-    } else if(theme==='alpine'){
-      q.box(shoe,[0,.296,z+.127*s],[6.181,.181,.289])
-    } else {
-      for(let k=-2;k<=2;k++)q.box(k?seat:caution,[k*.659,-.318,z],[.408,.261,.312])
-    }
-  }
+export function tie(g:Works,theme:PortTheme,lod:number,service=false) {
+  crosshead(g,theme,lod,service)
 }
 
 // At grade the car reverses from the inspection tunnel onto its pallet.
@@ -155,6 +160,7 @@ export function street(g:Works,theme:PortTheme,lod:number) {
     q.box(m,[stroke-pocket-.192,2.244,z],[.349,4.488,3.317])
     q.box(m,[(start+back)*.5,5.078,z],[length,.746,4.336])
     q.box(slot,[back-.261,2.619,z],[.438,4.344,3.853])
+    receivingBay(g,theme,lod,s)
     for(const a of pair){
       const u=z+1.904*a
       q.box(m,[(start+back)*.5,2.636,u],[length-.086,4.394,.383])

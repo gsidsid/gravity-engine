@@ -1,7 +1,7 @@
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, type Axes, X, Y, Z, sub, cross } from '../../vessel/geometry'
 import { type Yard, sides, front, back, ink, rib, zinc } from '../../urban/admiralty/works'
-import { inscription } from '../../urban/estates/front'
+import { inscription } from '../letterpress/cast'
 import { arcade } from './transom.ts'
 
 export const clinker=metal.grit(0x575650)
@@ -119,7 +119,10 @@ export function rooms(d:Yard,x:number,y:number,z:number,w:number,h:number,seed:n
 // identifier is large enough to be read from the reciprocal stand.
 export function legend(d:Yard,text:string,x:number,y:number,z:number,width:number,height:number,m=identity) {
   if(!d.mid)return
-  inscription(d.g,text,[x,y,z],width,height,m,true,true)
+  // Express the letter depth at the scale of its host. Keep small type
+  // tight to its tray and let a tower's cast caps read in raking light.
+  const projection=Math.min(.63,Math.max(0,(height-1.25)*.038))
+  inscription(d.g,text,[x,y,z],width,height,m,true,true,projection,d.standard)
 }
 
 export function beacon(d:Yard,x:number,y:number,z:number,r:number,phase=1) {

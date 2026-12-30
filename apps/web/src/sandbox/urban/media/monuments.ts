@@ -1,3 +1,4 @@
+import { projectorTiming } from '../../citykit/companies/transmission'
 import type { PortTheme } from '../../berths/reserve'
 import type { Projector } from '../../citykit/projectors/survey'
 import { exhibition } from '../../citykit/products/exhibition'
@@ -9,7 +10,7 @@ import { Batch } from './optics'
 // One motion function for surface vertices and their contour ribbons.
 // spec = optical density (or signed line width), motion track + phase,
 // packed RGB, measured image height. No deformation enters the survey.
-const motion=String.raw`
+const motion=projectorTiming+String.raw`
 attribute vec3 position,axis,uv;
 attribute vec4 spec;
 varying vec3 tint;
@@ -48,20 +49,26 @@ vec3 moving(inout vec3 n,out float intensity){
   }else if(mode>=3.&&mode<=5.){
     // The outer layer gently folds while the basal cell drifts through it.
     float open=smoothstep(.19,.91,level);
+    float bloom=exhibit(0.,clock);
     float wind=sin(clock*.384+phase*6.283185+level*2.3);
     float exterior=step(mode,3.5);
     az=mix(-.42,.48,exterior)*sin(.171*clock)+open*wind*.144;
-    q.xz*=1.-open*(.052+.046*wind);
-    q.y+=h*open*.013*wind;
-    intensity=.89+.11*wind;
+    // Transmitted light propagates from the stalk through each vein.
+    // The outer film opens before the denser core, inside the reserve.
+    float fold=.15*(1.-bloom)*mix(1.,.43,exterior);
+    q.xz*=1.-open*(.052+.046*wind+fold);
+    q.y+=h*open*(.013*wind-.079*fold);
+    float lymph=exp(-8.*abs(level-.22-.81*bloom));
+    intensity=.76+.23*bloom+.11*wind+lymph*(mode==5.?.39:.18);
   }else if(mode==7.||mode==8.||mode==9.){
     // The inlet and exhaust part along the tilted physical shaft. The
     // rotor turns on that shaft, including in rotated city districts.
     float theta=6.283185*((phase-.004)/.992-.5);
     vec3 shaft=vec3(sin(theta)*.301247,.953546,cos(theta)*.301247);
-    float open=smoothstep(.12,.91,.5+.5*sin(.533*clock));
+    float open=exhibit(1.,clock);
     if(mode==9.){
-      float a=.394*clock;
+      // The disassembled part slows to inspection speed on the hold.
+      float a=.52*clock+.719*sin(.48*clock);
       float c=cos(a),s=sin(a);
       q.y-=.566*h;
       q=q*c+cross(shaft,q)*s+shaft*dot(shaft,q)*(1.-c);
@@ -70,16 +77,17 @@ vec3 moving(inout vec3 n,out float intensity){
       intensity=.84+.32*open;
     }else q+=shaft*(mode==7.?1.:-1.)*(.061*h*open);
   }else if(mode==13.){
-    intensity=.24+.69*smoothstep(.19,.84,.5+.5*sin(.533*clock));
+    intensity=.19+.92*exhibit(1.,clock);
   }else if(mode>=10.){
     // The wedge and objective share a slow product turn. Successive
     // spectral orders come into focus just beyond the receiving glass.
+    float focus=exhibit(2.,clock);
     az=.473*sin(.224*clock);
     if(mode==11.) {
-      float scan=.5+.5*cos(4.173*clock-phase*6.283185-16.*level);
-      intensity=.81+1.43*scan*scan;
+      float scan=.5+.5*cos(2.264*clock-phase*6.283185-16.*level);
+      intensity=.29+focus*(.73+1.31*scan*scan);
     }
-    if(mode==12.)intensity=1.27+.31*cos(2.72*clock);
+    if(mode==12.)intensity=.87+.62*focus+.19*cos(2.83*clock);
   }
   mat2 spin=mat2(cos(az),sin(az),-sin(az),cos(az));
   q.xz=spin*q.xz;
@@ -140,7 +148,9 @@ float pulse(){
   float angle=.083*air.x;
   if(mode>=3.&&mode<=5.)angle=.047*air.x+.17*trace.y;
   if(mode>=10.)angle=.064*air.x;
-  float delta=1.32*fract(angle)-.15-level;
+  float head=1.32*fract(angle)-.15;
+  if(mode>=6.&&mode<=9.||mode==13.)head=abs(head-.566);
+  float delta=head-((mode>=6.&&mode<=9.||mode==13.)?abs(level-.566):level);
   float sweep=exp(-abs(delta)*43.);
   float layer=1.-.17*exp(-abs(delta-.031)*81.);
   float carrier=trace.w*level*.72;

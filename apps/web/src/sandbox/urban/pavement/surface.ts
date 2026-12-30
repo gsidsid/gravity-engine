@@ -60,6 +60,13 @@ export function mix(a: number, b: number, t: number) {
   return channel(16) * 65536 + channel(8) * 256 + channel(0)
 }
 type Stock = (color: number) => Coating
+// These roughness tags select the measured quarry pitches in streetWear.
+// Reuse them across the worker inlay, the shared walking sheets and the
+// plain middle distance of a bridge. Individually laid stones keep their
+// own geometry and do not need a second layer of relief.
+const quarried = (roughness: number): Stock => (rgb) => [rgb, roughness, 78]
+const slate = quarried(.753), screed = quarried(.778), heated = quarried(.793)
+export const streetStone = (p: Paint) => p === surfaces.ice ? heated : p === surfaces.badlands ? screed : slate
 type Shade = (x: number, z: number) => number
 
 // Draw the cut face itself, once. Vertex tint carries sky visibility

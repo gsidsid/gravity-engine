@@ -1,3 +1,4 @@
+import { airport } from '../citykit/letterpress/airport'
 import { type V, add } from '../vessel/geometry'
 import { Works, cream, steel, carbon, blue, safety, oxide, aluminium, tile } from './kit'
 import {
@@ -194,7 +195,7 @@ function crown(g: Works) {
       g.box(steel, [s * 80.731, 275.86 + k * 5.759, 0], [1.924, 0.731, 100.327])
       g.lamp([s * 81.951, 270.016, k * 48.321], dawn, 3.733)
     }
-    g.face(tile.terminal, s * 81.648, 275.86, 0, 98.912, 10.875, s)
+    airport(g, 'trolley', [s * 81.648, 275.86, 0], 'x', s, 98.72, 10.72)
     g.face(tile.orange, s * 100.494, 245.671, 0, 184.616, 1.212, s)
     truss(g, [s * 64, 207, -115], [s * 64, 207, 115], [0, 11.135, 0], 17, 1.72)
     handrail(g, [s * 95.629, 247.13, -132], [s * 95.629, 247.13, 132], 22)

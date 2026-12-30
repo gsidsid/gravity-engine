@@ -1,4 +1,5 @@
 import type { PortTheme } from '../../berths/reserve'
+import { specify, type Standard } from '../../citykit/letterpress/measure'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, add, sub, mul, unit, cross, Y } from '../../vessel/geometry'
@@ -21,6 +22,7 @@ export const lift = ([x, y, z]: V, h: number): V => [x, y + h, z]
 export const shift = (a: V, n: V, d: number) => add(a, mul(n, d))
 export const distance = (a: V, b: V) => Math.hypot(...sub(a, b))
 export function yard(g: Works, theme: PortTheme, lod: number) {
+  specify(g, theme)
   const dry = theme === 'badlands',
     ice = theme === 'ice',
     mid = lod > 0,
@@ -63,6 +65,7 @@ export function yard(g: Works, theme: PortTheme, lod: number) {
     g,
     t,
     theme,
+    standard: theme as Standard,
     lod,
     mid,
     fine,

@@ -1,0 +1,197 @@
+import { driveAccess } from './driveAccess'
+import { exitSpan } from './portal'
+import { passagePlant, passageWall } from './passagePlant'
+import { wayBeam } from './wayBeam'
+import { X, Y, Z } from '../../vessel/geometry'
+import { formedTube, metal } from '../../port/metalwork'
+import { castText } from '../letterpress/cast'
+import { indoors } from '../merchants/shelter'
+import { rampHalf, rampX } from './plan'
+import { serviceBed } from './parcel'
+import { fastCharge } from '../mobility/marques/registry'
+import { chargePost } from './charger'
+import { chargeArchitecture } from './chargeArchitecture'
+import { bayOperator, vacancy, locator, chargerMark } from './identity'
+import { foyer } from './foyer'
+import { intake } from './intake'
+import { type Yard, sides, iron, seal, steel, nickel, ochre, paper, red, openLight } from './yard'
+
+function shutter(b:Yard,x:number,z:number,w:number,h:number){
+  const {box,t,mid,fine,ice,dry}=b
+  const hung=ice?.477:dry?.289:.334
+  // The open leaf wraps onto the barrel. Track channels stand outside
+  // the clear opening. A second narrow rail carries the cold-climate seal.
+  const y=h+hung
+  box(b.frame,x,y+.238,z-.17,w+.62,.634,.814,.021)
+  box(b.skin,x,y+.072,z+.143,w,.506,.274,.051)
+  box(seal,x,y-.221,z+.15,w+.038,.102,.307,.012)
+  for(const side of sides){
+    const u=x+side*(w*.5+.118)
+    box(b.frame,u,y*.5+.013,z,.253,y-.012,.568,.026)
+    if(!mid)continue
+    box(seal,u-side*.069,y*.487,z+.276,.058,.968*y,.07)
+    box(nickel,u+side*.039,y*.491,z+.293,.063,.977*y,.047)
+    box(b.paint,u,.526,z+.293,.239,1.001,.13,.038)
+    box(ochre,u,.827,z+.359,.196,.15,.041)
+    if(ice)box(b.light,u,y-.713,z+.315,.049,.778,.029)
+    if(fine)for(let i=0;i<5;i++)
+      box(steel,u+side*.112,1.16+(y-1.39)*i/4,z+.234,.184,.084,.154,.027)
+  }
+  if(!mid)return
+  t.pipe(steel,[x-w*.5-.077,y+.556,z+.084],[x+w*.5+.077,y+.556,z+.084],.273,fine?16:8)
+  for(const hand of sides){
+    const k=hand*(w*.5-.441)+x
+    box(b.paint,k,y+.603,z+.062,.488,.595,.627,.053)
+    t.pipe(iron,[k,y+.553,z+.345],[k,y+.553,z+.449],.224,fine?14:8)
+    if(fine){
+      t.pipe(nickel,[k,y+.553,z+.427],[k,y+.553,z+.476],.131,12)
+      for(let j=0;j<4;j++){
+        const a=j*1.571
+        t.pipe(seal,[k+.089*Math.cos(a),y+.553+.089*Math.sin(a),z+.467],
+          [k+.089*Math.cos(a),y+.553+.089*Math.sin(a),z+.493],.016,6)
+      }
+    }
+  }
+  if(fine)for(let i=0;i<5;i++)box(iron,x,y-.128+i*.088,z+.279,w-.097,.017,.033)
+}
+
+function charging(b:Yard){
+  const {g,box,fine,mid,theme,t,ev,v}=b
+  chargeArchitecture(b)
+  // Only this installation (including the two guard sockets) is beneath
+  // the parking deck. The apron and motorway share the same dispenser.
+  indoors(g,()=>{
+    chargePost(g,theme,fine?2:mid?1:0,...ev.charger,fastCharge(theme,b.family),true)
+    if(mid)return
+    // The simplified dispenser has no guards. Keep the same anchored
+    // posts and visible concrete shoulders here as on the near drawing.
+    const [x,y,z]=ev.charger
+    for(const s of sides)t.turn(paper,[x+s*.675,y,z+(s<0?.227:.519)],
+      [[0,0],[0,.137],[.144,.137],[.144,.089],[.829,.089],[.829,0]],6,[Y,Z,X])
+  })
+  if(!mid)return
+  chargerMark(b)
+  locator(b)
+  if(!fine)return
+  for(const s of sides){
+    const z=v-1.97+s*1.293
+    box(nickel,-3.928,1.343,z,.098,2.579,.127,.027)
+    box(ochre,-3.95,.797,z,.113,.228,.139,.017)
+  }
+  // Approach locator, cable feeder and a pedestrian sight stripe.
+  formedTube(t,steel,[[-3.929,3.412,v-7.277],[-4.265,3.41,v-7.213],
+    [-4.267,2.343,v-7.182]],.039,.113,8)
+  castText(t,theme,'EV',1.042,.693,paper,Y,
+    (x,y,z)=>[-7.518+x,.044+z,v-2.887-y],0,paper,true)
+}
+
+function inspection(b:Yard){
+  const {u,v,bed,box,mid,fine}=b
+  const w=u-7
+  const lo=bed-4.092,hi=bed+4.092
+  b.slab(b.earth,3.38,u-.341,-v+.376,v-10.26,0,3.665)
+  indoors(b.g,()=>b.slab(b.asphalt,3.38,u-.345,v-10.26,v-.399,0,.044))
+  foyer(b,lo)
+  {
+    const a=hi,c=u-.382
+    b.slab(b.stone,a,c,v-10.27,v-.901,.026,3.671)
+    if(mid){
+      box(b.frame,(a+c)*.5,1.797,v-.811,c-a-.349,3.337,.255,.05)
+      const n=Math.max(1,Math.floor((c-a)/2.63))
+      const span=(c-a-.668)/n
+      for(let j=0;j<n;j++){
+        const x=a+.334+span*(j+.5)
+        box(j%2?b.earth:b.skin,x,1.698,v-.612,span-.09,2.843,.148,.029)
+        box(iron,x,.624,v-.524,span-.37,.354,.067)
+        if(fine)for(let i=0;i<4;i++)box(steel,x,.501+i*.072,v-.482,span-.465,.029,.061)
+      }
+    }
+  }
+  // Keep the external shutter, fascia and sign on the outdoor chart.
+  indoors(b.g,()=>cradle(b))
+  if(!mid)return
+  shutter(b,bed,v-.613,7.51,2.831)
+  bayOperator(b)
+  box(b.frame,bed,4.74,v-.407,w-.71,1.191,.374)
+  indoors(b.g,()=>serviceTools(b))
+}
+
+function cradle(b:Yard){
+  const {v,bed,box,t,mid,fine}=b
+  const z=v-5.425
+  // The lower service cradle is captive between four lifting screws.
+  // Wheel contact lies on the two inboard platforms, not on the beams.
+  box(iron,bed,.147,z,3.813,.236,7.446,.068)
+  for(const s of sides){
+    const x=bed+s*.811
+    box(steel,x,.324,z,1.178,.244,7.014)
+    box(seal,x,serviceBed-.029,z,.973,.058,7.092)
+    for(const d of sides){
+      const a=bed+s*2.082,q=z+2.732*d
+      box(b.frame,a,1.799,q,.378,3.581,.448,.031)
+      box(b.paint,a,.628,q,.481,.876,.547,.036)
+      if(mid){
+        t.pipe(nickel,[a-s*.196,.598,q],[a-s*.196,3.554,q],.071,fine?11:6)
+        box(ochre,a-s*.294,.388,q,1.034,.141,.319,.026)
+        box(b.light,a,2.627,q+.242,.103,.67,.057)
+      }
+    }
+  }
+}
+
+function serviceTools(b:Yard){
+  const {v,bed,box,t,fine}=b
+  const z=v-5.425
+  for(const s of sides){
+    const x=bed+s*3.125
+    box(iron,x,3.486,z,.496,.359,8.859,.026)
+    box(b.light,x,3.294,z,.167,.068,8.214)
+    if(!fine)continue
+    t.pipe(iron,[x,.039,v-1.432],[x,1.034,v-1.432],.13,10)
+    t.pipe(ochre,[x,.613,v-1.432],[x,.856,v-1.432],.154,10)
+    box(b.paint,x,.982,v-9.462,1.245,1.871,.946,.036)
+    for(let i=0;i<6;i++)box(steel,x,.229+i*.213,v-8.963,1.081,.102,.169,.018)
+    formedTube(t,iron,[[x,3.362,z-1.72],[x,2.941,z-1.674],[x,2.803,z-3.992],
+      [x,1.814,z-4.016]],.041,.154,9)
+  }
+}
+
+function gate(b:Yard){
+  const {g,t,v,mid,fine,box,sign}=b
+  const w=rampHalf*2,lo=rampX-rampHalf,hi=rampX+rampHalf
+  intake(b,lo)
+  passageWall(b,hi+.022)
+  box(b.frame,rampX,6.513,v-.866,w+.361,4.329,1.179)
+  box(b.paint,rampX,5.845,v-.328,w+.638,1.189,.369)
+  shutter(b,rampX,v-.671,w-.324,4.131)
+  if(!mid)return
+  vacancy(b,rampX)
+  driveAccess(b,rampX)
+  for(const hand of sides){
+    const x=rampX+hand*1.723
+    sign(hand>0?'IN':'OUT',x,4.763,v-.149,2.537,.641,hand>0?openLight:red,iron,true)
+    if(!fine)continue
+    const a=rampX+hand*(rampHalf-.121)
+    for(const j of [1.41,1.88])t.pipe(steel,[a,j,v-1.33],[a,j,v-.883],.099,9)
+    t.pipe(hand>0?openLight:red,[a,1.41,v-.956],[a,1.41,v-.859],.071,10)
+  }
+  // Public underpass beside the two vehicle gates.
+  exitSpan(b)
+  const strip=b.dry?metal.optic(0xffe5c5):b.light
+  for(let i=0;i<=4;i++){
+    const z=(i/4-.5)*(2*v-2.64)
+    box(iron,0,3.553,z,7.267,.257,.361)
+    box(strip,0,3.414,z,4.119,.059,.211)
+    if(fine&&i%2===0)g.lamp([0,3.331,z],strip[0],1.786,-1)
+  }
+  indoors(g,()=>{
+    wayBeam(b)
+    passagePlant(b)
+  })
+}
+
+export function threshold(b:Yard,unit:(b:Yard)=>void=inspection){
+  gate(b)
+  charging(b)
+  unit(b)
+}

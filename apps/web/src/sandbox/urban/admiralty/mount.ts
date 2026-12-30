@@ -3,9 +3,10 @@ import type { PortTheme } from '../../berths/reserve'
 import type { Eye } from '../../metropolis/intercity'
 import type { Streets } from '../batches'
 import type { Lamp } from '../../port/kit'
+import { union } from '../../citykit/harbours/plan'
 import { undercity } from './undercity'
 import { span } from './transfer'
-import { drawSection, type Section } from './drawing'
+import { drawSection, harbourLots, type Section } from './drawing'
 import { guideLights } from './optics'
 import type { Gate } from './survey'
 import foundations from './foundations.json' with { type: 'json' }
@@ -26,7 +27,8 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
     const wx=x+c*a+s*b, wz=z-s*a+c*b
     const base=y+floor
     const cx=wx+c*fx+s*fz, cz=wz-s*fx+c*fz
-    const key='Terminal '+(typeof section==='number'?'transfer '+section:section)
+    const key='Terminal '+(typeof section==='number'?'transfer '+section:
+      typeof section==='object'?'harbour '+section.harbour:section)
     const record=(lamps:Lamp[])=>guides.record(lamps,a,b,floor,section==='apron')
     const distant=streets.part(key,function* (g){
       yield* drawSection(g,{section,theme,level:0,rise})
@@ -66,6 +68,12 @@ export function command(root: TransformNode, site: Gate, theme: PortTheme, stree
   part('bearings',0,0,0,935,508,-rise,-80)
   for(const [a,b,u,v,h,top] of wings) {
     part(a>0?'exchange':'freight',a,b,h,u,v,0,top)
+  }
+  // The commissioned drawings share the passenger datum. Cull and
+  // request fine geometry at the actual mouth, including outlying docks.
+  for(const piece of harbourLots(theme)){
+    const [a,b,u,v,lo,hi]=union(piece.solid)
+    part({harbour:piece.name},0,0,0,u,v,lo,hi,a,b)
   }
   undercity(theme).forEach((row,i)=>{
     const {x,z,u,v,low,high}=span(row)

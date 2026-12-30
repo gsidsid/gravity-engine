@@ -1,3 +1,4 @@
+import { terminals } from '../citykit/effluent/ports.ts'
 import { cross, dot, sub } from '../vessel/geometry'
 import { shellBuffers } from '../vessel/buffers'
 import type { Built } from '../view/slices'
@@ -8,6 +9,7 @@ export type Prepared = Built<typeof prepareWorks>
 /** Finish every physical and optical attribute before touching a scene.
  * A terminal assembly worker can hand these exact buffers to the renderer. */
 export function* prepareWorks(works: Works, pavement = false, transferable = false) {
+  const vents = terminals(works.g.pos, works.g.idx)
   const { divisor, center } = works.fit()
   const p = works.g.pos
   // Restore metric positions directly from the doubles used for the bake.
@@ -86,5 +88,5 @@ export function* prepareWorks(works: Works, pavement = false, transferable = fal
     data.position.length <= 65535 * 3 ? Uint16Array.from(data.indices) : Uint32Array.from(data.indices)
   // Keep lamps and the elevation survey, release large authoring arrays.
   works.clear()
-  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement }
+  return { data: { ...data, indices }, optical, panel, relief: works.relief, lamps: works.lamps, pavement, ...vents }
 }

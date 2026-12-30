@@ -21,6 +21,7 @@ const within = (x:number,z:number,r:number) =>
 
 export function* districtSteps(city:Capital) {
   const bins = new Map<number, Tile>()
+  const contours=city.contours?.length===83*83 ? city.contours : undefined
   const relief=city.gate?.[6]===0?23:57
   function tile(i:number,j:number) {
     const index=key(i,j)
@@ -111,6 +112,27 @@ export function* districtSteps(city:Capital) {
     }
     return p.homes=list
   }
+  // A missing lease can mean a ridge, a fault or an inlet. Take the
+  // high corner of the worker's survey cell, with additional allowance
+  // for local relief and the finer land mesh. At a cut filling the
+  // entire carriageway the actual paved bench replaces that old ground.
+  function ground(x:number,z:number,high:number){
+    if(!contours)return high
+    const i=Math.max(0,Math.min(81,Math.floor(x/512)+41))
+    const j=Math.max(0,Math.min(81,Math.floor(z/512)+41))
+    const k=j*83+i
+    const a=contours[k],b=contours[k+1],c=contours[k+83],d=contours[k+84]
+    const summit=Math.max(a,b,c,d),range=summit-Math.min(a,b,c,d)
+    const ridge=summit+38+Math.min(150,range*.26)
+    if(ridge<=high)return high
+    const q=bins.get(key(cell(x),cell(z)))
+    if(q)for(const p of q.roofs){
+      if(!p.lower&&(!p.ward||p.ward[8]<city.houses.length))continue
+      const dx=x-p.x,dz=z-p.z
+      if(Math.abs(dx*p.c-dz*p.s)<p.u-12&&Math.abs(dx*p.s+dz*p.c)<p.v-(p.lower?19:12))return high
+    }
+    return ridge
+  }
   // Exact separating axes of a complete straight chord against every
   // potentially intersected lot. A midpoint-only sample misses corners.
   function height(a:Point,b:Point,opening?:{road:number,station:number}) {
@@ -138,6 +160,13 @@ export function* districtSteps(city:Capital) {
         if(!hits(p))continue
         high=Math.max(high,p.top)
         if(p.ward)for(const home of homes(p))if(home.top>high&&hits(home))high=home.top
+      }
+    }
+    if(contours){
+      const n=Math.max(1,Math.ceil(r/21))
+      for(let i=0;i<=n;i++){
+        const u=i/n
+        high=ground(a.x+(b.x-a.x)*u,a.z+(b.z-a.z)*u,high)
       }
     }
     return high
@@ -180,6 +209,20 @@ export function* districtSteps(city:Capital) {
     }
     if(!site)return
     const ward=site.ward!
+    // The unbuilt strip may be the only way out of an occupied court.
+    // Reserve the centre of its front reveal plus a 3.2 m turning area
+    // beyond the 5 m service radius around the post. The search can move
+    // a bearing down the same span in 475 mm steps before fixing a truss.
+    const east=(x-site.x)*site.c-(z-site.z)*site.s
+    const south=(x-site.x)*site.s+(z-site.z)*site.c
+    for(let j=ward[8];j<ward[8]+ward[9];j++){
+      const [a,b,,v,h,,,turn]=address(city,j)
+      if(h<=0)continue
+      const transverse=turn%2?south-b:east-a
+      if(Math.abs(transverse)>=6.69)continue
+      const front=(turn%2?east-a:south-b)*(turn>=2?-1:1)-v
+      if(front>0&&front<8.2)return
+    }
     for(const p of bin.roofs) {
       // The foundation gallery terminates at the edge of the host
       // block, 18 m below its lower street. Its lift sill and all upper

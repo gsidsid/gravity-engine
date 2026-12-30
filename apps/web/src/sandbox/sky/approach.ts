@@ -180,7 +180,15 @@ vec3 approach(vec3 d,float angle,float pixel,vec4 bank){
   sky+=(1.-day)*vec3(.00033,.00081,.00265);
   // By day the air in front outshines all but its brightest parts.
   vec4 moonlit=e>-.02?moonLook(d,sun,pixel):vec4(0.);
-  sky=mix(sky,sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*source*(1.-wet)*mix(1.,.42,day),step(.0001,moonlit.a));
+  if(moonlit.a>=.0001){
+    // The beam in .zw follows the Sun. After sunset it grazes the
+    // horizon even when the Moon is directly overhead. Project the
+    // vertical air and aerosol columns along the lunar sightline.
+    float mu2=skyward*skyward;
+    vec3 moonThrough=exp(-rayleigh*opticalColumn.x*inversesqrt(mu2+8./planetKm)
+                          -opticalColumn.y*inversesqrt(mu2+1.24/planetKm));
+    sky=sky*(day+(1.-day)*(1.-moonlit.a))+moonlit.rgb*moonThrough*(1.-wet)*mix(1.,.42,day);
+  }
   float veil=0.;
   // An even sheet of ice needles whitens the sky, bends light into a ring around
   // the sun at 22 degrees and leaves the sun a pale blot.

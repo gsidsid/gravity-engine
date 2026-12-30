@@ -670,7 +670,10 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
         const x=observer.x-px,z=observer.z-pz
         const here=seen?{x:x*cos+z*sin,y:observer.y,z:z*cos-x*sin}:observer
         transit?.update(time,here)
-        boroughs?.update(time,here,sun,weather.wind_m_s)
+        boroughs?.update(time,here,sun,weather.wind_m_s,{
+          temperature,humidity:a?.humidity,cloud:weather.cloud,
+          precipitation:weather.precipitation,visibility_m:weather.visibility_m,
+        })
       }
       port?.update(time,Math.max(0,craft.altitude_m-180),power)
       flights?.update(time,sun,weather.colours?.mist??mist[chart.theme],clamp(2.1/weather.visibility_m,.000047,.00085),weather.cloud)
@@ -849,4 +852,3 @@ export function createSurface(scene:Scene,camera:Camera,report:(s:string)=>void)
  }
  return {set,canReuse,restart,dispose}
 }
-

@@ -20,7 +20,8 @@ import { avenues } from './pavement/avenue'
 import { skyline } from './pavement/sections'
 import { palette } from './pavement/surface'
 import { paving } from './pavement/courts'
-import { footprints } from './pavement/survey'
+import { accessLots } from '../citykit/access/routes'
+import { winterLots } from '../citykit/access/frostSites'
 
 export { paving }
 
@@ -225,7 +226,11 @@ export function levels(streets:Streets,city:Capital,theme:PortTheme,blocks:Float
      // Contact shade and approaches now belong to specific street
      // addresses. The reusable surveyed avenue stays until this is ready.
      const top=streets.part('paving '+i,g=>paving(g,...top.court!),true)
-     top.court??=[theme,u,v,mask,plaza,type,footprints(city,w),w[11]]
+     if(!top.court){
+       const lots=accessLots(city,w)
+       const plots=theme==='ice'&&!plaza?winterLots(streets,city,i,lots):lots
+       top.court=[theme,u,v,mask,plaza,type,plots,w[11]]
+     }
      if(streets.request(top,distance)){
        streets.stand(top,x,y,z,c,s)
        covered=true

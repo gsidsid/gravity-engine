@@ -1,3 +1,4 @@
+import { loading, cutoff } from '../../citykit/crowns/quayside'
 import { core, web } from '../../headhouses/section'
 import { tile } from '../../port/kit'
 import { metal, press, milled, captive, formedTube } from '../../port/metalwork'
@@ -221,6 +222,8 @@ function frontage(b: District, x: number, z: number, w: number, job: (typeof all
     }
   }
   if (!mid) return
+  if (job === 'goods' && (b.id === 0 || b.id === 5)) loading(b, x, z, tall)
+  if (job === 'works' && b.id === 2 && b.dry) cutoff(b, x, z)
   const n = Math.ceil(w / 8.51)
   for (let j = 1; j < n; j++) {
     const u = x - w * 0.5 + (w * j) / n

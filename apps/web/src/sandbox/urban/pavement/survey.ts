@@ -1,6 +1,7 @@
 import { address, type Capital, type Ward } from '../chart'
 
-export type Footprint = { x: number; z: number; u: number; v: number }
+export type { GroundLot as Footprint } from '../../citykit/access/routes'
+import type { GroundLot as Footprint } from '../../citykit/access/routes'
 
 /** Both public furniture and street surfaces use the inward edge of
  * the actual leases, measured in the survey axes after the quarter turn. */

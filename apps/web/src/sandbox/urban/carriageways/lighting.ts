@@ -1,9 +1,14 @@
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { halo, lowBeam, rearLamp, surfaceLamp } from '../../citykit/mobility/motor/contactLight'
+import { beamSpan } from '../../citykit/mobility/motor/beamSpan'
 import { EMBER } from '../../light/embers'
 import type { Lamp } from '../../light/lamps'
 import { pipelineOf } from '../../light/pipeline'
 import { lamps } from '../fleet/schedule'
+import { coachSlot } from '../../citykit/mobility/workshop/identity'
+import { coupeLamps } from '../../citykit/mobility/workshop/coupePlan'
+import { lampPair } from '../fleet/rampLamp.ts'
 import type { Passing } from './dispatch'
 
 /** The moving emitters use the same measured lamp positions as the lenses.
@@ -19,6 +24,7 @@ export function spill(root: TransformNode) {
     to: new Vector3(),
     color: [0, 0, 0],
     radius: 0.32,
+    opticalPair: new Float32Array(4),
     reach: 0,
   }))
   pipe.haze.local.add(haze)
@@ -29,51 +35,95 @@ export function spill(root: TransformNode) {
   }
   root.onDisposeObservable.addOnce(dispose)
   const { data } = haze
+  const { frame } = pipe
+  const pair = new Float64Array(6)
   const high = [0.87, 1.02, 1.19],
     low = [3.96, 0.181, 0.042]
   function update(cars: Passing[]) {
-    const world = root.getWorldMatrix().m
+    const world = root.getWorldMatrix()
+    const dipped = lowBeam(frame.sunward.y, frame.air)
     haze.count = 0
     for (const beam of beams) beam.reach = 0
     for (let i = 0; i < Math.min(limit, cars.length); i++) {
       const { p, id, range } = cars[i]
       if (range > 156 ** 2) break
-      const [gap, h, front, back] = lamps[id]
+      // A passing vehicle carries the running gear id. Resolve the drawn
+      // body just as the traffic batch does before choosing a lamp guide.
+      const slot = id===0||id===4 ? coachSlot(id,cars[i].number,!cars[i].local) : id
+      const [gap, h, front, back] = slot===17 ? coupeLamps : lamps[id]
+      // Millimetres measured through the white bar and lower stop bank at
+      // x = ±552 mm. All detail levels meet the same optical station.
+      const guide = slot===0 || slot===4 || slot===10 || slot===11 || slot===17
+      // Ordo's 19 mm white guide spans .659–.678 m in headUnit().
+      const day = slot===0 ? .6328 : slot===4 ? .6685 : h
+      const stop = slot===0 ? .618 : slot===4 ? .611 : slot===17 ? .605 : h
       const pitch = 1 / Math.sqrt(1 + p.grade * p.grade)
       for (let end = 0; end < 2; end++) {
         const sign = end ? -1 : 1
-        const offset = end ? back - 0.085 : front + 0.085
-        const along = (offset - h * p.grade) * pitch
-        const x = p.x + along * p.dx,
-          y = p.y + (h + p.grade * offset) * pitch,
-          z = p.z + along * p.dz
+        const lens = end ? back : front
+        // Put the halo just clear of the glass, including at a banked
+        // approach. The separate surface beam keeps its longer standoff.
+        lampPair(pair, p, gap, end ? stop : day, lens + sign*(guide ? .018 : .085), pitch)
+        const x = pair[0], y = pair[1], z = pair[2]
         const color = end ? low : high
-        const power = end ? 12 + 84 * p.brake : 630
+        const power = end ? rearLamp(p.brake, dipped) : 630 * dipped
+        // The haze pass assigns a quarter of (1 - axis length) to
+        // isotropic light. On a sealed stop lamp that showed the core
+        // through the last tyre from the front, inside the depth bias.
+        // Aim 5.16 degrees below the local tangent. The pitch rotation
+        // preserves the unit axis at a crest as well as on level ground.
+        const along = end ? (-.99594 + .09 * p.grade) * pitch : .962 * pitch
+        const down = end ? (-.99594 * p.grade - .09) * pitch : along * p.grade - .117
+        // Hold axial intensity near .78 of the calibrated power. The
+        // wet-surface beam below still receives the full measured value.
+        const haloPower = end ? .794 * power : power
+        // A long stop guide is a resolved luminous panel, not a bare
+        // runway marker. Match its horizontal second moment to the
+        // soft core in Haze: sigma² = span²/12 = radius²/2. A resolved
+        // guide supplies its own core, retaining the scatter and pool.
+        const radius = !end ? .182 : guide ? (slot === 17 ? .43 : .37) / Math.sqrt(6) : .113
         for (let hand = -1; hand <= 1; hand += 2) {
           let j = EMBER * haze.count++
-          data[j++] = x + hand * gap * p.dz
-          data[j++] = y
-          data[j++] = z - hand * gap * p.dx
-          data[j++] = power
+          halo(data, j, world, x + hand * pair[3], y + hand * pair[4], z + hand * pair[5])
+          j += 3
+          data[j++] = haloPower
           data[j++] = color[0]
           data[j++] = color[1]
           data[j++] = color[2]
-          data[j++] = end ? 0.113 : 0.182
-          const focus = (end ? -0.704 : 0.962) * pitch
-          data[j++] = focus * p.dx
-          data[j++] = focus * p.grade - 0.117
-          data[j++] = focus * p.dz
-          data[j] = 0
+          data[j++] = radius
+          data[j++] = along * p.dx
+          data[j++] = down
+          data[j++] = along * p.dz
+          // The unused constant part of the beat interval identifies a
+          // thin moving stop guide to the core pass. Keep the point lamps
+          // and the separate street/stop roster on their original optics.
+          data[j] = end && guide && !cars[i].local ? .25 : 0
         }
         if (i > 1 || range > 74 ** 2) continue
+        if (guide) lampPair(pair, p, gap, h, lens + sign*.085, pitch)
         const beam = beams[i * 2 + end],
           length = (end ? 0.43 : 3.56) * pitch
-        beam.from.set(x + world[12], y + world[13], z + world[14])
-        beam.to.set(
-          beam.from.x + sign * length * p.dx,
-          beam.from.y + length * (sign * p.grade - 0.08),
-          beam.from.z + sign * length * p.dz,
+        // The Riva grille is blind between its projector banks. The
+        // road receives their combined light beyond the first overlap
+        // of the wide cones (45° to the centre line). Start the spill
+        // there to keep the centre camera out of the luminous core.
+        // Retain both real lenses, cutoff, radius, flux and far limit.
+        const run = slot === 0 && !end ? gap * pitch : 0
+        surfaceLamp(
+          beam.from, world,
+          pair[0] + run * p.dx,
+          pair[1] + run * (p.grade - .08),
+          pair[2] + run * p.dz,
         )
+        surfaceLamp(
+          beam.to, world,
+          pair[0] + sign * length * p.dx,
+          pair[1] + length * (sign * p.grade - 0.08),
+          pair[2] + sign * length * p.dz,
+        )
+        // Keep the centre survey for the haze and any legacy consumer.
+        // The two surface emitters sit at the measured, banked offsets.
+        beamSpan(beam.opticalPair!,world,pair[3],pair[4],pair[5],end===1,run/pitch)
         beam.reach = end ? 2.97 : 7.42
         for (let k = 0; k < 3; k++) beam.color[k] = color[k] * power * 0.000057
       }

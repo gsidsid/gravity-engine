@@ -252,7 +252,7 @@ export function atlas(g: Works, theme: PortTheme, close: boolean) {
     t.face([q[j], q[k], r[k], r[j]], white, normal)
   }
   t.face(r, metal.glass(0x20383e), n)
-  if (close) letters(g, 'CLIFF', at(-0.701, 0.289, 0.015), X, down, 0.108, 0xc9e7e9, true)
+  if (close) letters(g, 'CLIFF', at(-0.701, 0.289, 0.015), X, down, 0.108, 0xc9e7e9, true, theme)
   const ridge = [
     0.106, 0.021, 0.056, -0.072, -0.161, -0.067, -0.232, -0.154, -0.251, -0.089, 0.028, -0.125, -0.087,
     0.07, 0.069,

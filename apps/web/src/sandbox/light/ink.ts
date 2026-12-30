@@ -5,7 +5,17 @@
 // only looks at the few that can reach it.
 
 /** A bar around x, z along a (unit), half sizes h, leaning by lean. */
-export type Bar = { x: number; z: number; ax: number; az: number; hx: number; hy: number; lean: number }
+export type Bar = {
+  x: number; z: number; ax: number; az: number; hx: number; hy: number; lean: number
+  /** Optional edge table for a manufactured stencil. The box is its
+   * spatial index only. Holes in the ink leave older paint visible. */
+  outline?: Float32Array
+  inverted?: boolean
+}
+
+export const pressurePrint = Symbol('pressurePrint')
+export type Stencil = { x: number; y: number; width: number; height: number; outline: Float32Array }
+export type Press = (stamps: Stencil[], fill: (c: CanvasRenderingContext2D) => void) => void
 /** Part of a ring: middle direction a, radius, half its width, half its angle. */
 export type Arc = { x: number; z: number; ax: number; az: number; r: number; w: number; half: number }
 export type Shape = (Bar | Arc) & { rgb: number; alpha: number }
@@ -31,7 +41,7 @@ export function meets(s: Bar | Arc, x: number, z: number, e: number): 0 | 1 | 2 
       v = Math.abs(dz * s.ax - dx * s.az)
     const lean = Math.abs(s.lean) * s.hy
     if (u > s.hx + lean + reach || v > s.hy + reach) return 0
-    return !s.lean && u + reach <= s.hx && v + reach <= s.hy ? 2 : 1
+    return !s.lean && !s.outline && u + reach <= s.hx && v + reach <= s.hy ? 2 : 1
   }
   const near = Math.hypot(Math.max(0, Math.abs(dx) - e), Math.max(0, Math.abs(dz) - e)),
     far = Math.hypot(Math.abs(dx) + e, Math.abs(dz) + e)
@@ -135,15 +145,25 @@ export class Ink {
       heads[k] = start * 32 + kept.length
     })
     const listAt = cells,
-      shapeAt = cells + items.length / 4,
-      height = Math.max(1, Math.ceil((shapeAt + this.shapes.length * 3) / width))
+      shapeAt = cells + items.length / 4
+    // One compact edge table per unique letter, anywhere on the sheet.
+    // Reuses the existing nearest-filtered float texture and shape header.
+    const pointers = new Map<Float32Array, number>()
+    let extent = shapeAt + this.shapes.length * 3
+    for (const s of this.shapes) {
+      if (isArc(s) || !s.outline || pointers.has(s.outline)) continue
+      pointers.set(s.outline, extent)
+      extent += s.outline.length / 4
+    }
+    const height = Math.max(1, Math.ceil(extent / width))
     const data = new Float32Array(width * height * 4)
+    pointers.forEach((at, table) => data.set(table, at * 4))
     data.set(heads)
     data.set(items, listAt * 4)
     this.shapes.forEach((s, i) => {
       const o = (shapeAt + i * 3) * 4,
         arc = isArc(s)
-      const kind = arc ? 1 : s.lean ? 2 : 0
+      const kind = arc ? 1 : s.outline ? 3 : s.lean ? 2 : 0
       data.set(
         [
           s.x,
@@ -157,7 +177,7 @@ export class Ink {
         ],
         o,
       )
-      data[o + 8] = arc ? s.half : s.lean
+      data[o + 8] = arc ? s.half : s.outline ? pointers.get(s.outline)! * (s.inverted ? -1 : 1) : s.lean
     })
     return { data, width, height, listAt, shapeAt }
   }
@@ -758,6 +778,37 @@ float inkNoise(vec2 p){
   vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(inkHash(i),inkHash(i+vec2(1.,0.)),f.x),mix(inkHash(i+vec2(0.,1.)),inkHash(i+1.),f.x),f.y);
 }
+// Integrate the winding of a stamped letter over the pixel footprint.
+// At each height a rising edge contributes the ink to its left, a falling
+// edge removes it. Horizontal edges have zero height. This also resolves
+// the narrow counter of a numeral without internal triangle boundaries.
+float inkArea(float x){float t=clamp(x,0.,1.);return max(x-1.,0.)+.5*t*t;}
+float inkOutline(int slot,vec2 p,vec2 w){
+  if(any(greaterThan(abs(p),1.+.5*w)))return 0.;
+  float offset=inkTexel(slot).x;
+  p.y*=sign(offset);
+  int first=int(abs(offset));
+  w=max(w,vec2(.00001));
+  vec2 low=p-.5*w,high=p+.5*w;
+  ivec2 band=ivec2(clamp((vec2(low.y,high.y)+1.)*4.,0.,7.));
+  int a=band.x,b=band.y+1;
+  int begin=first+int(inkTexel(first+(a>>2))[a&3]);
+  int end=first+int(inkTexel(first+(b>>2))[b&3]);
+  float sum=0.;
+  for(int j=begin;j<end;j++){
+    vec4 e=inkTexel(j);
+    float y0=max(low.y,min(e.y,e.w)),y1=min(high.y,max(e.y,e.w));
+    if(y1<=y0)continue;
+    vec2 x=(e.x-low.x+(vec2(y0,y1)-e.y)*((e.z-e.x)/(e.w-e.y)))/w.x;
+    float area=0.;
+    if(min(x.x,x.y)>=1.)area=1.;
+    else if(max(x.x,x.y)>0.){
+      area=abs(x.y-x.x)<.0001?clamp(.5*(x.x+x.y),0.,1.):(inkArea(x.y)-inkArea(x.x))/(x.y-x.x);
+    }
+    sum+=area*(y1-y0)*sign(e.w-e.y);
+  }
+  return clamp(sum/w.y,0.,1.);
+}
 // Paint over p, in linear light and already multiplied by its cover.
 vec4 inkSample(vec2 p,vec2 dx,vec2 dy){
   vec4 acc=vec4(0.);
@@ -784,7 +835,8 @@ vec4 inkSample(vec2 p,vec2 dx,vec2 dy){
       vec2 t=vec2(-a.w,a.z),l=vec2(dot(q,a.zw),dot(q,t));
       vec2 u=vec2(dot(dx,a.zw),dot(dy,a.zw)),v=vec2(dot(dx,t),dot(dy,t));
       if(kind==2){float lean=inkTexel(s+2).x;l.x-=lean*l.y;u-=lean*v;}
-      cover=inkBox(l.x,b.x,length(u))*inkBox(l.y,b.y,length(v));
+      if(kind==3)cover=inkOutline(s+2,l/b.xy,vec2(length(u),length(v))/b.xy);
+      else cover=inkBox(l.x,b.x,length(u))*inkBox(l.y,b.y,length(v));
     }
     cover*=float(flags>>2)/255.;
     acc*=1.-cover;

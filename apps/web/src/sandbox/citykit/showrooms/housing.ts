@@ -1,6 +1,7 @@
 import { tile } from '../../port/kit'
 import { core, windows } from '../../headhouses/section'
 import { occupied } from '../stackskin/rooms.ts'
+import { colonnade } from './colonnade.ts'
 import { both, seal, iron, nickel, lamp, type Drawing } from './stock.ts'
 
 // The lift shafts are continuous from the foundations to the mechanical
@@ -50,48 +51,21 @@ function shafts(d:Drawing,foot:number){
 // Tenant fronts sit behind a five-metre public colonnade. Solid backs
 // stop the light of the opposite street bleeding through the rear doors.
 function podium(d:Drawing,w:number,z:number){
-  const {g,arc,h,box,post,plaque,light,coat,shell,rim,face,ice,sand,mid,fine}=d
+  const {g,arc,h,coat,rim,face}=d
   const height=arc?14:11
   const half=h.u-.6,depth=h.v-.6
   core(g,0,0,[
     [0,half,depth,4,iron],[.37,half,depth,4,coat]
   ])
+  // A single opaque shadow wall behind the independently framed bays.
   core(g,0,0,[
-    [.22,w-1,z-.92,2.8,seal],[height-2,w-1,z-.92,2.8,windows(tile.workshop,tile.vent,tile.shutter,shell)],
+    [.22,w-1,z-.92,2.8,seal],[height-2,w-1,z-.92,2.8,seal],
   ])
   core(g,0,0,[
     [height-2.3,half-.8,depth-.8,4,iron],[height-1.76,half-.8,depth-.8,4,face],
     [height-.49,half-.8,depth-.8,4,coat],[height,half-.8,depth-.8,4,rim]
   ])
-  const count=arc?12:16
-  const run=2*(w-5)/count
-  for(const s of both){
-    const line=s*(depth-4.54)
-    const wall=s*(z-.92)
-    for(let j=0;j<=count;j++){
-      const x=(j-count*.5)*run
-      post(j%4?coat:shell,x,line,.24,height-2.02,arc?2.43:1.73,2.46,.19)
-      if(!mid)continue
-      post(rim,x,line+s*1.21,.32,height-2.22,.61,.28,.06)
-      light(x,height-3.32,line+s*1.368,.33,1.19,s)
-      box(face,x,.77,line,arc?2.79:2.11,.98,2.85,.12)
-      if(j===count)continue
-      const a=x+run*.5
-      const open=(j+1)%4===2
-      const strip=ice?6.5:sand?7:5.49
-      box(iron,a,3.6,wall+s*.31,run-.15,6.59,.92,.11)
-      plaque(open?tile.door:j%3?tile.workshop:tile.shutter,a,3.37,wall+.792*s,s,run-1.34,5.29)
-      box(shell,a,6.78,wall+s*(strip*.5-.12),run-.08,.42,strip,.071)
-      light(a,6.77,wall+s*(strip-.1),open?run*.67:2.01,.128,s,open?0xffdc9b:0xd1e3dc)
-      if(fine){
-        for(const k of both){
-          post(rim,a+k*(run*.5-.41),wall+s*.81,.37,6.6,.41,.55,.05)
-          box(iron,a+k*2.2,1.11,wall+s*2.3,.32,1.59,.38,.07)
-          box(lamp,a+k*2.2,1.93,wall+s*2.3,.27,.12,.31,.036)
-        }
-      }
-    }
-  }
+  colonnade(d,w-1,z-.92,depth-4.54,height)
   return height
 }
 
@@ -175,6 +149,8 @@ export function housing(d:Drawing,plinth:number){
     [h.floor-2.36,w-.42,z-.37,cut,face],[h.floor-lip,w-.42,z-.37,cut,iron],
     [h.floor,w-.42,z-.37,cut,coat]
   ])
+  // Long Arc's load-transfer apron and service doors follow the outer frame.
+  if(arc)return
   for(const s of both){
     const end=s*(z-.37)
     const run=2*(w-cut-5)

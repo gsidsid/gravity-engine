@@ -4,6 +4,7 @@
 //! Every pylon foot stands on a reserved return of a real street wall.
 use super::{Land, Rect, Town};
 
+mod clearance;
 mod survey;
 use survey::{Offer, offers};
 
@@ -194,18 +195,30 @@ fn record(t: &mut Town, rows: Road) {
     t.capital.motorways.push(rows);
 }
 
-pub(super) fn build(town: &mut Town, land: &mut Land<'_>) -> Result<(), String> {
-    // At least 1,454 m per accepted corridor, at most 390 km in total.
+pub(super) fn build(
+    town: &mut Town,
+    land: &mut Land<'_>,
+    key: super::WorldKey,
+    benches: Vec<[i32; 7]>,
+) -> Result<(), String> {
+    let mut surface = clearance::Approach::new(key, land, benches)?;
+    // At least 1,454 m per accepted corridor. Concentrate elevated
+    // traffic on the two interchange belts and the principal feeders.
     // Sweeping a 5 km oblique road and its shoulders through the 128 m
     // building grid can visit more cells per bid than this entire list.
     let mut occupied: Vec<Rect> = Vec::with_capacity(164);
+    let limit = match town.capital.gate.map(|g| g[6] as u8) {
+        Some(0) => 227.,
+        Some(2) => 268.,
+        _ => 258.,
+    };
     // Several rejected bids share most of the same roofs. Stations on
     // purchased streets cannot invalidate a cache entry: their whole
     // corridor now lies inside the exclusion zone checked first.
     let mut crown = vec![[f64::NAN; 2]; town.capital.wards.len()];
     let mut km = 0.;
     'bid: for route in offers(&town.capital) {
-        if km >= 390. {
+        if km >= limit {
             break;
         }
         let Offer {
@@ -287,6 +300,11 @@ pub(super) fn build(town: &mut Town, land: &mut Land<'_>) -> Result<(), String> 
         // before buying a span. No motorway modifies the terrain.
         if !survey::clear(land, wards, a, n, level)?
             || pair && !survey::clear(land, wards, b, n, level)?
+        {
+            continue;
+        }
+        if !surface.fits(wards, &outward)
+            || returning.as_ref().is_some_and(|road| !surface.fits(wards, road))
         {
             continue;
         }

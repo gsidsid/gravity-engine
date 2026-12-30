@@ -1,3 +1,4 @@
+import { lagoon, liquidBank } from '../../citykit/cladding/broadcastMill'
 import { occupied } from '../../citykit/stackskin/rooms'
 import { allocated } from '../../citykit/tenants/leases'
 import { metal } from '../../port/metalwork'
@@ -8,7 +9,10 @@ import type { Use } from './plans'
 import { staircase, windows } from './windows'
 import { balcony, shelf, frontage } from './gallery'
 import { serviceChase } from './chases'
+import { apartments } from './residential'
 import { formedChannel } from '../../citykit/stackskin/pressing'
+import { workwall } from '../../citykit/stackskin/workwalls'
+import { horizonLoom } from '../../citykit/fitout/horizonLoom'
 
 const lights: Record<Use, number> = {
   homes: tile.windows,
@@ -53,8 +57,9 @@ function materials(f: Wall) {
 // opaque service piers at every detail, including the aerial shell.
 function fitted(f: Wall) {
   const { site, b } = f
-  if (!(b.housing || b.use === 'office')) return site
-  const g = occupied(site.g, site.theme, site.lod, site.index, b.housing ? 'housing' : 'office')
+  if (b.shaft || b.use === 'market') return site
+  const program = b.work ? 'mill' : b.use === 'office' ? 'office' : 'court'
+  const g = occupied(site.g, site.theme, site.lod, site.index, program, site.facade)
   return { ...site, g }
 }
 function distant(
@@ -161,45 +166,51 @@ function surround(f: Wall) {
   const w = id === tile.ribbon ? 1.35 : id === tile.offices ? 1.7 : id === tile.transit ? 1.6 : 2.4
   const rows = Math.max(1, Math.round((high - sill) / h))
   const bays = Math.max(1, Math.round((c - a) / w))
+  const opening = {
+    f, a, c, sill, high, rows, bays, flare,
+    bay: (c - a) / bays, pitch: (high - sill) / rows,
+    depth: site.lod ? depth : 0, edge, align,
+  }
   if (!site.lod) {
-    distant(f, a, c, sill, high, rows, align)
+    if (!b.housing) {
+      distant(f, a, c, sill, high, rows, align)
+      return
+    }
+    apartments(opening, false)
     return
   }
-  g.g.face([point(0, lo), point(l, head), point(left, head), point(left, lo)], wall, normal)
-  g.g.face([point(right, lo), point(right, head), point(r, head), point(span, lo)], wall, normal)
-  g.g.face(
-    quad(left, right, lo, sill),
-    b.work ? site.rock : b.publicHall ? site.style.lintel : eaves,
-    normal,
-  )
+  if (!liquidBank(f, left, right, sill, wall)) {
+    g.g.face([point(0, lo), point(l, head), point(left, head), point(left, lo)], wall, normal)
+    g.g.face([point(right, lo), point(right, head), point(r, head), point(span, lo)], wall, normal)
+    g.g.face(
+      quad(left, right, lo, sill),
+      b.work ? site.rock : b.publicHall ? site.style.lintel : eaves,
+      normal,
+    )
+  }
   g.g.face(quad(left, right, high, head), b.publicHall ? site.style.rail : edge, normal)
   const aperture = quad(left, right, sill, high)
   const glass = quad(a, c, sill, high, depth)
+  // Keep the window at its signed station. Fold the outer shoulder at
+  // exactly 45°, then return square to the pane over the remaining depth.
+  const neck = quad(a, c, sill, high, flare)
   const hints: V[] = [down, [-f.right[0], 0, -f.right[2]], Y, f.right]
   const bands = [eaves, cheek, p.rib, edge]
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4
-    g.g.face([aperture[i], glass[i], glass[j], aperture[j]], bands[i], hints[i])
+    g.g.face([aperture[i], neck[i], neck[j], aperture[j]], bands[i], hints[i])
+    g.g.face([neck[i], glass[i], glass[j], neck[j]], i === 2 ? edge : eaves, hints[i])
+  }
+  if (b.housing) {
+    const leased = front && allocated(g, b.lo, b.m[6])
+    apartments(opening, !leased && !sheltered(f))
+    return
   }
   if (b.shaft && back) g.g.face(glass, p.glass, normal)
   else if (b.shaft && !front) g.sheet(id, 0x877f75, glass, normal)
   else windows({ site: fitted(f), point, normal, quad }, id, a, c, sill, high, depth, rows, align,
     b.publicHall || b.garden, b.shaft)
-  return {
-    f,
-    a,
-    c,
-    sill,
-    high,
-    rows,
-    bays,
-    flare,
-    bay: (c - a) / bays,
-    pitch: (high - sill) / rows,
-    depth,
-    edge,
-    align,
-  }
+  return opening
 }
 export type Opening = NonNullable<ReturnType<typeof surround>>
 
@@ -313,29 +324,29 @@ function fabrication(o: Opening) {
   const width = c - a
   const count = Math.max(
     1,
-    Math.min(7, Math.round(width / (b.housing ? 9.82 : b.publicHall ? 16.92 : 12.114))),
+    Math.min(7, Math.round(width / (b.publicHall ? 16.92 : 12.114))),
   )
   for (let j = 1; j < count; j++) {
     const x = a + Math.round((bays * j) / count) * bay
-    const heavy = (j % 2 === 1 && (ice || b.housing)) || b.publicHall
-    const w = heavy ? (b.housing ? 1.132 : 1.438) : 0.516,
+    const heavy = (j % 2 === 1 && ice) || b.publicHall
+    const w = heavy ? 1.438 : 0.516,
       d = depth * (heavy ? 0.061 : 0.163)
     strut(o, x, sill, high, w, d, heavy ? rock : edge)
     if (fine && sill < 39 && front)
       strut(o, x + 0.134 * w, sill + 0.041, high - 0.066, 0.127, d - 0.082, p.frame, 0, d + 0.052)
   }
   const belts = !fine && sill > 103 ? 3 : 5
-  const stride = Math.max(b.housing ? 2 : b.publicHall ? 3 : 5, Math.ceil(rows / belts))
+  const stride = Math.max(b.publicHall ? 3 : 5, Math.ceil(rows / belts))
   const leased = front && allocated(site.g, b.lo, b.m[6])
   const gallery =
-    ((front && !leased) || (back && (b.housing || b.garden || site.masses.length < 12))) && rows > 1 && width > 8.65
+    ((front && !leased) || (back && (b.garden || site.masses.length < 12))) && rows > 1 && width > 8.65
       ? Math.min(rows - 1, Math.max(1, Math.round(rows * (front ? 0.358 : 0.685))))
       : 0
   for (let j = stride; j < rows; j += stride) if (j !== gallery) balcony(o, sill + j * pitch, false)
   if (gallery) balcony(o, sill + gallery * pitch, true)
 
   if (front && !leased && width > 9.73 && high - sill > 4.86) frontage(o)
-  if (b.work && sill - f.lo > 3.917) {
+  if (b.work && !lagoon(f) && sill - f.lo > 3.917) {
     const n = Math.max(1, Math.min(5, Math.floor(width / 11.84)))
     const bottom = f.lo + (sill - f.lo) * 0.218
     for (let i = 0; i < n; i++) {
@@ -366,7 +377,7 @@ function fabrication(o: Opening) {
       0.266,
       0.814,
     )
-    if (!front || !(b.housing || b.garden)) continue
+    if (!front || !b.garden) continue
     g.g.face(quad(a + 0.253, c - 0.239, y + 0.102, y + 0.987, 0.559), p.glass, normal)
     g.g.beam(
       p.frame,
@@ -416,13 +427,16 @@ export function elevation(f: Wall) {
     return staircase(f, f.span, f.l, f.r, f.lo, f.head)
   }
   if (f.cut && f.site.lod) return serviceChase(f)
+  if (workwall(f)) return
   const opening = surround(f)
   if (
     !opening ||
     sheltered(f) ||
-    (!f.front && !f.back && f.site.masses.length >= 12 && f.lo > 128 && !f.b.housing)
+    (!f.front && !f.back && f.site.masses.length >= 12 && f.lo > 128)
   )
     return
+  if (f.site.index === 2 && f.site.lod && (f.b.use === 'market' || f.b.use === 'civic'))
+    horizonLoom(opening)
   if (f.b.shaft) shaft(opening)
   else fabrication(opening)
 }

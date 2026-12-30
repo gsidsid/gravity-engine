@@ -1,3 +1,6 @@
+import { merchant } from '../../citykit/merchants/shops'
+import { signature } from '../../citykit/merchants/lettering'
+import { finishes } from '../../citykit/merchants/paint'
 import { metal, press, milled, captive, formedTube } from '../../port/metalwork'
 import { label, legend } from '../../port/legends'
 import { type V, Z } from '../../vessel/geometry'
@@ -209,7 +212,7 @@ export function shop(site: Address, x: number, z: number, w: number, service: bo
   t.box(rock, [center, plinth * 0.5, z + 0.183], [run, plinth, 0.514])
   t.box(p.flank, [center, plinth + 0.079, z + 0.355], [run + 0.221, 0.213, 0.498])
   t.box(eaves, [x, 4.164, z + 0.196], [w - 0.493, 1.083, 0.773])
-  t.box(finish, [x, 4.246, z + 0.567], [w - 0.943, 0.703, 0.224])
+  t.box(finish, [x, 4.298, z + 0.596], [w - 0.943, 0.738, 0.301])
   t.box(p.frame, [x, 3.638, z + 0.513], [w - 1.323, 0.324, 1.428])
   t.box(paper, [x, 3.642, z + 1.226], [w - 1.987, 0.142, 0.048])
   const glass = copper ? metal.glass(0x384349) : ice ? metal.glass(0x452c23) : p.glass
@@ -230,7 +233,23 @@ export function shop(site: Address, x: number, z: number, w: number, service: bo
     if (copper) t.beam(p.trim, [q, 2.816, z + 0.231], [q, 3.64, z + 0.956], 0.113, 0.096)
   }
   const sign = shops[(index + Math.abs(bay) * 3 + (s > 0 ? 4 : 0)) % shops.length]
-  inscription(g, sign, [center, 4.247, z + 0.706], run * 0.856, 0.662, site.chalk, true)
+  // The ferry is a public route. Leave the residential passage blank.
+  // Three smaller services are identified by their emblems alone.
+  if (sign === 'FERRY')
+    inscription(g, sign, [center, 4.333, z + 0.779], run * 0.856, 0.536, site.chalk, true)
+  else if (sign !== 'HABITAT' && sign !== 'GARDENS') {
+    const maker = merchant(ice ? 'ice' : copper ? 'badlands' : 'alpine', sign)
+    const icon = sign === 'RADIO' || sign === 'PARCELS' || sign === 'REPAIRS'
+    const die = icon ? 'seal' : sign === 'CLINIC' || sign === 'BATHS' ? 'signature' : 'name'
+    const { field, bead } = finishes(maker)
+    const u = center + side * run * (icon ? .342 : .058)
+    const width = icon ? .744 : Math.min(4.728, run * .743)
+    if (icon) {
+      t.box(field, [u,4.302,z+.739],[width,.665,.084])
+      t.box(bead, [u,4.621,z+.723],[width+.113,.049,.143])
+    }
+    signature(g, maker, [u,4.335,z+(icon?.802:.779)], width-.091,.513,icon?.028:.039,site.fine?1:0,die)
+  }
   t.box(p.dark, [a, 3.284, z + 0.452], [0.991, 0.231, 0.171])
   t.box(warm, [a, 3.284, z + 0.557], [0.796, 0.093, 0.047])
 }

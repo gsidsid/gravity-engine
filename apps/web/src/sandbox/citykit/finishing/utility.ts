@@ -1,5 +1,6 @@
+import { feeder } from '../streetside/feeder.ts'
 import { type V } from '../../vessel/geometry'
-import { type Outline, amber, bronze, grey, ink, iron, rubber, signs, soot, stop, tarmac, weathered } from './outline.ts'
+import { type Outline, compensate, amber, bronze, grey, ink, iron, rubber, signs, soot, stop, tarmac, weathered } from './outline.ts'
 
 export type UtilityProfile='supply'|'link'|'service'|'case'|'cradle'|'skip'
 
@@ -23,7 +24,7 @@ function span(a:Outline,z:number,y:number,sag:number){
   }
 }
 
-function supply(a:Outline,pair:boolean) {
+function supply(a:Outline) {
   const {ice,dust,bar,pier,glow,housing,deck}=a
   for(const s of signs) {
     const x=.431*s
@@ -31,7 +32,7 @@ function supply(a:Outline,pair:boolean) {
     bar(iron,x,.543,-.053,.039,.891,.169)
     const y=dust?.941:ice?.909:.948
     bar(weathered,x,y,.001,.074,.067,.912)
-    if(pair||s<0) {
+    if(s<0) {
       const u=.287*s
       pier(housing,u,0,-.007,.157,.276,.866,.062,.163,.758)
       bar(ink,u,.127,.399,.124,.16,.081)
@@ -42,8 +43,8 @@ function supply(a:Outline,pair:boolean) {
     if(dust)bar(bronze,x,.446,-.014,.069,.186,.353)
   }
   const h=dust?.951:ice?.922:.947
-  const sag=pair?.113:ice?.159:dust?.283:.239
-  for(const z of pair?[-.279,.024,.281]:[-.199,.241])span(a,z,h,sag)
+  const sag=ice?.159:dust?.283:.239
+  for(const z of [-.199,.241])span(a,z,h,sag)
 }
 
 function service(a:Outline) {
@@ -116,7 +117,10 @@ function load(a:Outline,skip:boolean){
 export function utilities(a:Outline,kind:UtilityProfile) {
   switch(kind){
     case 'supply':
-    case 'link':return supply(a,kind==='supply')
+      // This family has exactly one inventory gauge. Restore it on
+      // placement without moving the service panel or duplicating it.
+      return compensate(a,[0,0,0],[1/10.608,1/6.62,1/1.58],()=>feeder(a,0))
+    case 'link':return supply(a)
     case 'service':return service(a)
     case 'cradle':return cradle(a)
     case 'case':

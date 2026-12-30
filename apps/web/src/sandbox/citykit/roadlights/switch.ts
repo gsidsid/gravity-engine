@@ -3,7 +3,7 @@ import type { Prototype } from '../../urban/batches'
 
 /** Explicit utility-light models only. Do not key off a colour, stock
  * number, or the presence of a lamp on an unrelated prototype. */
-const models = /^(?:(?:civic silhouette|fixture|hardware) street lantern|Expressway street lantern (?:flood|span|underpass)\/[012])$/
+const models = /^(?:(?:civic silhouette|fixture|hardware) street lantern|(?:Expressway street lantern (?:flood|span|underpass)|Interurban A1 street lantern (?:mast|route|approach(?:\/gate)?)|Interurban regional street lantern [123]\/(?:lamp|repair|(?:lift|route)-[1-8]))\/[012])$/
 
 /** This is the same buffer used by both the forward and material passes.
  * Switch just the downward optical quads to glass. Other lenses, runway
