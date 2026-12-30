@@ -1,4 +1,4 @@
-name: Capital kerbrelief1256 study
+name: Capital kerbskein1304 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,42 +38,33 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Contact
+      - name: reedlineLensFit
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/contactRib.mjs 2>&1 | tee contactRib.txt
-      - name: Bounce
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/reedlineLensFit.mjs 2>&1 | tee reedlineLensFit.txt
+      - name: ticketBladeFit
         if: success() || failure()
         shell: bash
         run: |
-          node tools/capital/dispatch/dryLamp.mjs seatplan/live.json 2>&1|tee alley.txt
-      - name: Slots
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/ticketBladeFit.mjs 2>&1 | tee ticketBladeFit.txt
+      - name: skylineLook
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then cd apps/web; node --test tests/terminal-{slots,ready,world}.test.mjs 2>&1|tee ../../slots.txt;fi
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/skylineLook.mjs 2>&1 | tee skylineLook.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbrelief1256-${{ matrix.mission }}
+          name: kerbskein1304-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
