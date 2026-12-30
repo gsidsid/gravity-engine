@@ -15,6 +15,7 @@ import { earthContact } from './contact'
 import { Shell } from './exterior/series'
 import { pitch, type Yard } from './fabrication'
 import { Fronts } from './fronts'
+import { fixedBatch } from './fixedBatch'
 import { instanceBounds } from './instanceBounds'
 import { Blocks, Flyby, outside, stretch, travel } from './blocks'
 import { Works } from './kit'
@@ -259,12 +260,14 @@ class Raised {
       const crowd = !!web && poses.length > 3
       if (!tracks && !detail && !crowd) mesh.thinInstanceSetBuffer('matrix', buffer, 16, true)
       else {
-        const upload = placements(mesh, buffer, drive, demand)
         // Dynamic bounds cannot be inferred from the first frame alone.
         mesh.alwaysSelectAsActiveMesh = true
         mesh.metadata = { gravityMobile:true, movingRoof: name.endsWith(' • nested shutters') }
         const scene = root.getScene()
         const fixed = tracks ? undefined : buffer.slice()
+        const sourceRows = fixed && poses.length >= 8 ? fixed : undefined
+        const batch = sourceRows && fixedBatch(mesh, sourceRows, buffer, true)
+        const upload = batch?.upload ?? placements(mesh, buffer, drive, demand)
         // The lit terminal never draws these static shells into the
         // reflection cube. Keep moving machinery,
         // shutters and the apron on the wider capture bounds.
@@ -274,11 +277,13 @@ class Raised {
           ? this.blocks.register(fixed, modelRange, detail?.radius ?? 0)
           : undefined
         const close = detail ? new Float32Array(buffer.length) : undefined
+        // The ordinary draw can carry a close row until its pipeline is ready.
+        const closeRows = batch && detail ? new Uint32Array(poses.length) : undefined
         const closeDrive = drive && detail ? new Float32Array(drive.length) : undefined
         const closeDemand = demand && detail ? new Float32Array(demand.length) : undefined
         // Seen from afar a tractor covers a few pixels, so a few hundred
         // triangles stand in for its several thousand, and then a few dozen.
-        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive) : []
+        const steps = crowd ? yield* ladder(mesh, girth, buffer.length, !!drive, sourceRows) : []
         let hero: typeof mesh | undefined
         let uploadClose: (() => void) | undefined
         let active = false, compiled = false
@@ -294,7 +299,9 @@ class Raised {
           if (retained && retained === this.flyby.current) return
           retained = undefined
           if (!scene.activeCamera) {
-            if (fixed) buffer.set(fixed)
+            if (batch) {
+              for (let i = 0; i < buffer.length; i += 16) batch.put(i, i)
+            } else if (fixed) buffer.set(fixed)
             else {
               arrange(seconds, false)
               everywhere?.set(buffer)
@@ -332,6 +339,7 @@ class Raised {
               if (detail && close && distance2 < detail.radius ** 2) {
                 if (tracks && pose && closeDrive)
                   writeDrive(tracks[i / 16], seconds, pose, closeDrive, near / 4, closeDemand)
+                if (closeRows && !compiled) closeRows[near / 16] = i
                 for (let k = i; k < i + 16; k++) close[near++] = source[k]
               } else {
                 if (crop && distance2 > 160 ** 2) {
@@ -353,7 +361,8 @@ class Raised {
                       const at = step.used
                       if (tracks && pose && step.phase)
                         writeDrive(tracks[i / 16], seconds, pose, step.phase, at / 4, step.demand)
-                      for (let k = 0; k < 16; k++) step.matrix[at + k] = source[i + k]
+                      if (step.batch) step.batch.put(at, i)
+                      else for (let k = 0; k < 16; k++) step.matrix[at + k] = source[i + k]
                       step.used += 16
                       continue instances
                     }
@@ -361,7 +370,10 @@ class Raised {
                 }
                 if (tracks && pose && drive)
                   writeDrive(tracks[i / 16], seconds, pose, drive, far / 4, demand)
-                for (let k = i; k < i + 16; k++) buffer[far++] = source[k]
+                if (batch) batch.put(far, i)
+                else if (far !== i || fixed)
+                  for (let k = 0; k < 16; k++) buffer[far + k] = source[i + k]
+                far += 16
               }
             }
             // Stay outside every high-detail approach. On the simplified
@@ -394,7 +406,9 @@ class Raised {
               if (!compiled && near) {
                 compiled = !surface || surface.isReadyForSubMesh(hero, hero.subMeshes[0], true)
                 if (!compiled) {
-                  buffer.set(close!.subarray(0,near),far)
+                  if (batch && closeRows) {
+                    for (let j = 0; j < near; j += 16) batch.put(far + j, closeRows[j / 16])
+                  } else buffer.set(close!.subarray(0,near),far)
                   if (drive && closeDrive) drive.set(closeDrive.subarray(0,near/4),far/4)
                   if (demand && closeDemand) demand.set(closeDemand.subarray(0,near/4),far/4)
                   mesh.thinInstanceCount = (far+near)/16
@@ -438,7 +452,7 @@ class Raised {
 
 /** Simpler copies of a crowded mesh, the coarsest first. `below` is the radius
  * in pixels under which a copy may stand in: its cells then span about 2.5. */
-function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
+function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean, source?: Float32Array) {
   let least = mesh.getTotalIndices()
   const steps = []
   for (const [below, cells, loose] of [
@@ -459,8 +473,9 @@ function* ladder(mesh: Mesh, girth: number, room: number, driven: boolean) {
       phase: driven ? new Float32Array(room / 4) : undefined,
       demand: driven ? new Float32Array(room / 4) : undefined,
     }
-    const upload = placements(simple, step.matrix, step.phase, step.demand)
-    steps.unshift({ ...step, upload })
+    const batch = source && fixedBatch(simple, source, step.matrix, false)
+    const upload = batch?.upload ?? placements(simple, step.matrix, step.phase, step.demand)
+    steps.unshift({ ...step, batch, upload })
   }
   return steps
 }

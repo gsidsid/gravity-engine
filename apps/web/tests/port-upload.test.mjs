@@ -36,6 +36,7 @@ const { finish } = await import('../src/sandbox/view/slices.ts')
 const { uploadShell } = await import('../src/sandbox/vessel/upload.ts')
 const { reliefs } = await import('../src/sandbox/port/relief.ts')
 const { Yard } = await import('../src/sandbox/port/fabrication.ts')
+const { fixedBatch } = await import('../src/sandbox/port/fixedBatch.ts')
 const { raiseAtOnce } = await import('../src/sandbox/port/raise.ts')
 const { traction, writeDrive } = await import('../src/sandbox/motorpool/traction.ts')
 const { concourse, concoursePlan } = await import('../src/sandbox/metropolis/concourse/index.ts')
@@ -319,6 +320,51 @@ test('a restored visible matrix prefix cannot hide missing instances when the vi
   assert.equal(positions()[12], 201)
   assert.equal(positions()[28], 10)
   assert.deepEqual(writes, [64, 128])
+})
+
+test('fixed city batches preserve slot order, re-upload only changed spans and recover wider views', t => {
+  const { root, writes, live } = setup(t)
+  const works = new Works()
+  works.box(0x765432, [0, 0, 0], [4, 8, 2])
+  const mesh = uploadWorks(works, null, root, 'houses')
+  const source = new Float32Array(16 * 32)
+  for (let i = 0; i < 32; i++) {
+    const offset = i * 16
+    source[offset] = source[offset + 5] = source[offset + 10] = source[offset + 15] = 1
+    source[offset + 12] = i * 100 + 2
+    source[offset + 14] = -i
+  }
+  const target = source.slice()
+  const batch = fixedBatch(mesh, source, target, true)
+  const publish = (selection, bytes, visible = selection.length) => {
+    writes.length = 0
+    for (let i = 0; i < selection.length; i++) batch.put(i * 16, selection[i] * 16)
+    mesh.thinInstanceCount = visible
+    batch.upload()
+    assert.deepEqual(writes, bytes)
+    const actual = live.get(mesh.getVertexBuffer('world0').getBuffer())
+    assert.deepEqual(actual.subarray(0, visible * 64), new Uint8Array(target.buffer, 0, visible * 64))
+    for (let i = 0; i < visible; i++) {
+      const n = selection[i] * 16
+      assert.deepEqual(target.subarray(i * 16, i * 16 + 16), source.subarray(n, n + 16))
+    }
+    if (visible) {
+      const selected = selection.slice(0, visible)
+      assert.equal(mesh.getBoundingInfo().minimum.x, 100 * Math.min(...selected))
+      assert.equal(mesh.getBoundingInfo().maximum.x, 100 * Math.max(...selected) + 4)
+    }
+  }
+  publish([0, 1, 2, 3, 4], [])
+  publish([0, 1, 12, 3, 4], [64])
+  publish([0, 1, 12], [])
+  publish([0, 1, 12, 3, 4], [])
+  publish([0, 2, 12, 9, 4], [192])
+  publish([], [])
+  mesh.getVertexBuffer('world0')._rebuild()
+  publish([0, 2], [128])
+  publish([0, 2, 12, 9, 4], [192])
+  publish([0, 1, 2, 3, 4], [64], 2)
+  publish([0, 1, 2, 3, 4], [192])
 })
 
 test('lamps change while the draw matrix and wheel phase stay fixed', (t) => {
