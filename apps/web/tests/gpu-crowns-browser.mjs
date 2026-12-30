@@ -21,7 +21,7 @@ function body(oak, seed) {
   return data
 }
 
-export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe) {
+export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, RawTexture, Constants: C, ShaderLanguage }, probe, profiles = false) {
   const size = 96, seed = .42
   const kind = id => natives.findIndex(s => s.id === id)
   const texel = (...v) => RawTexture.CreateRGBATexture(Uint8Array.from(v),1,1,scene,false,false,1)
@@ -52,13 +52,15 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
     if (id !== 'reed') modes.push('middle','far','branch','exchange')
     if (id === 'larch' || id === 'oak') modes.push('winter')
     if (id === 'oak') modes.push('body','arriving')
-    async function capture(mode,distance,slot,cruise = 0,fast = 0) {
+    async function capture(mode,distance,slot,cruise = 0,fast = 0,grain = .001,tick = 3) {
       const tall = id === 'reed' ? 1.5 : 12
       const pitch = mode === 'overhead' ? 1.37 : .18
       const s = Math.sin(pitch), c = Math.cos(pitch)
-      const zoom = mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
+      const zoom = profiles ? .7 : mode === 'middle' ? .42 : mode === 'far' ? .16 : 1.5
       const k = zoom / tall
-      const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1])
+      // The profile probe holds the raster footprint fixed and restores
+      // camera W so the same draw can cross the screen-error threshold.
+      const projection = Matrix.FromArray([k,0,0,0, 0,k*c,0,0, 0,-k*s,0,0, 0,-.48*c*zoom,.5,1].map(x => profiles ? x*distance : x))
       textures.records.update(Float32Array.of(0,0,0,tall,.45,.63,seed,kind(id)+(probe ? mode : mode === 'winter' ? .37 : 0)))
       textures.plots.update(Uint16Array.of(+(!!probe || mode === 'body'),slot))
       program.draw(effect => {
@@ -79,9 +81,9 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
         effect.setFloat2('planting',1,1)
         effect.setFloat('plantFrame',3)
         effect.setFloat('treeDensity',1)
-        effect.setFloat('detailGrain',.001)
+        effect.setFloat('detailGrain',grain)
         effect.setFloat2('branchWeights',cruise,fast)
-        effect.setFloat('tick',3)
+        effect.setFloat('tick',tick)
         effect.setFloat4('airWind',mode === 'wind' ? 16 : 0,0,0,0)
         effect.setFloat4('airPlace',31,2,5,0)
         effect.setArray4('airWake',Array(wakeLimit*4).fill(0))
@@ -94,6 +96,31 @@ export async function exercise({ scene, engine, fragment, Matrix, VertexBuffer, 
       if (emission.some(n => n !== 0)) throw Error(id+' emitted light')
       const normal = await program.read(1), base = await program.read(2), meta = await program.read(3)
       return [normal,base,meta]
+    }
+    if (profiles) {
+      if (id === 'reed') continue
+      const modes = ['side','overhead','snow','wind','wet']
+      if (id === 'oak') modes.push('winter','body')
+      for (const mode of modes) {
+        for (const [step,grain] of [.0004,.0007,.00084,.001].entries()) {
+          const frames = mode === 'side' || mode === 'body' ? 8 : 1
+          const summary = []
+          for (let i = 0; i < frames; i++) {
+            const [,base,meta] = await capture(mode,600,0,0,0,grain,i)
+            let area = 0, y = 0, lit = 0, leaves = 0, wet = 0
+            for (let j = 0; j < meta.length; j+=4) if (meta[j+3]) {
+              area++
+              y += base[j+1]
+              lit += meta[j+1]
+              leaves += +(meta[j+3] === 3)
+              wet += meta[j]
+            }
+            summary.push({area, y: y/area, lit: lit/area, leaves, wet})
+          }
+          rows[id+'.'+mode+'.'+step] = summary
+        }
+      }
+      continue
     }
     for (const mode of probe?.stages ?? modes) {
       const distance = probe?.d ?? ({ gone: 4400, branch: 28, exchange: 42, arriving: 320, middle: 450, far: 2400 })[mode] ?? 85

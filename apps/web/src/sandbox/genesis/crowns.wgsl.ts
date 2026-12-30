@@ -1,3 +1,4 @@
+import { crownDetail, crownProfile } from '../../raysynapse/foliage.wgsl.ts'
 import { leafSurface, plantGround } from '../land/planting.wgsl.ts'
 import { cardData, cardLighting, cardVertex } from '../land/foliage.wgsl.ts'
 import { crownReach } from '../light/trees.ts'
@@ -43,6 +44,7 @@ var plots: texture_2d<u32>;
 
 ${crownColor}
 ${branchHandover}
+${crownDetail}
 
 fn understory(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, plot: vec2f, cover: f32, d: f32) {
   let shape = PlantKinds.kindForm[i];
@@ -174,6 +176,14 @@ fn crown(base: vec3f, foot: vec3f, tall: f32, height: f32, seed: f32, i: i32, sl
   vertexOutputs.form = vec4f(full,f32(i),passed,floor(seed*65535. + .5));
   vertexOutputs.site = vec4f(foot,tall);
   vertexOutputs.plane = vec4f(quad,d,coverage);
+  // The understory uses cardAt for its crossed planes. A tree can reuse
+  // those three floats for its azimuth, projected height and detail.
+  if (round > -.5 && fronds == 0.) {
+    let bound = height*length(vec2f(halfHeight,broad));
+    let centreW = (uniforms.worldViewProjection*vec4f(base + vec3f(0.,(centre - .022)*height,0.),1.)).w;
+    let share = profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y));
+    vertexOutputs.cardAt = vec3f(atan2(right.z,right.x)*.159154943,inverseSqrt(max(.3,1. - .85*look.y*look.y)),share);
+  }
   vertexOutputs.view = look;
   vertexOutputs.position = clip;
 }
@@ -387,6 +397,21 @@ fn understory(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   return Crown(plant,Frost(fragmentInputs.site.xyz,plant.normal,pigment.g,hold,.6*saturate(1. - plant.light.y)));
 }
 
+// Both projections colour the same living tree through the seasons.
+fn crownInk(h: f32, rim: f32, shelf: f32, stem: bool, twig: bool) -> vec3f {
+  let hue = fragmentInputs.hue;
+  let wood = fragmentInputs.wood;
+  let kind = fragmentInputs.kind;
+  let conifer = kind.x > .5;
+  let genes = kind.w > .5;
+  let tone = crownToneAt(rim,shelf,h);
+  var ink = hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone;
+  if (stem) { ink = select(wood.rgb,hue.rgb,kind.w > 1.5)*(.72 + .42*h)*select(select(1.1,1.6,conifer),1.05,genes); }
+  if (twig) { ink = mix(wood.rgb,select(vec3f(.28,.26,.235),vec3f(.12,.1,.082),genes),.65)*(.6 + .3*rim); }
+  if (!genes) { ink = natural(ink); }
+  return ink;
+}
+
 // First intersect a cone or ellipsoid near the stem. The direction of
 // the ray comes from the projected centre, including from directly above.
 fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
@@ -407,6 +432,11 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let genes = kind.w > .5;
   let leafy = !open && !conifer && !cone;
   if (form.z > 0. && branchGrain(grain,form.z,form.w,select(plane.z,0.,own.y > 1.5)) < form.z) { discard; }
+  // Keep the dissolving branch overlay complementary on both sides.
+  // Snow needs the full physical entry point for its surface derivatives.
+  if (fragmentInputs.cardAt.z > fract(grain*19.31 + .13) && uniforms.laden.x + uniforms.laden.y <= .002) {
+    return profile(grain,dx,dy);
+  }
   let right = normalize(vec3f(view.z + 1e-5,0.,-view.x));
   let up = cross(view,right);
   let dir = -view;
@@ -533,12 +563,8 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let rough = vec3f(fract(grain*31.7),fract(grain*57.3),fract(grain*83.1)) - .5;
   var normal = normalize(bulge + vec3f(0.,.34 + .5*shelf,0.) + .5*rough);
   if (stem) { normal = right*rounding + view*sqrt(1. - rounding*rounding); }
-  let tone = crownToneAt(rim,shelf,h);
-  var ink = hue.rgb*select(select(1.04,.98,conifer),1.12,genes)*tone;
   let twig = !stem && other < hue.w;
-  if (stem) { ink = select(wood.rgb,hue.rgb,kind.w > 1.5)*(.72 + .42*h)*select(select(1.1,1.6,conifer),1.05,genes); }
-  if (twig) { ink = mix(wood.rgb,select(vec3f(.28,.26,.235),vec3f(.12,.1,.082),genes),.65)*(.6 + .3*rim); }
-  if (!genes) { ink = natural(ink); }
+  let ink = crownInk(h,rim,shelf,stem,twig);
   var body = vec2f(.8 + .2*rim,.6 + .4*rim);
   if (!open) { body = mix(crownLightAt(here,kind.z*form.x,select(0.,1.,cone)),vec2f(1.),.65*hue.w); }
   let shade = span.w*(1. - smoothstep(.08,.72,h));
@@ -560,6 +586,8 @@ fn pose(grain: f32, dx: vec2f, dy: vec2f) -> Crown {
   let shelter = .85*(1. - smoothstep(.06,.42,body.y));
   return Crown(plant,Frost(at,n,select(.7,0.,bare),select(select(.6,.8,needles),.3,bare),shelter));
 }
+
+${crownProfile}
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {

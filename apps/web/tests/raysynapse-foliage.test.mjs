@@ -1,0 +1,50 @@
+// GRAVITY_BROWSER=chrome node tests/raysynapse-foliage.test.mjs --gpu
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { crowns } from '../src/sandbox/genesis/crowns.wgsl.ts'
+import { crownProfile } from '../src/raysynapse/foliage.wgsl.ts'
+import { withGPU } from './gpu-fixture.mjs'
+
+test('an unresolved crown keeps its actual profile, stem, light and seasonal pigments', () => {
+  const { vertexSource: v, fragmentSource: f } = crowns
+  assert.ok(v.includes('profileShare(centreW,bound,height,uniforms.detailGrain,abs(look.y))'))
+  assert.ok(v.includes('if (round > -.5 && fronds == 0.)'))
+  assert.ok(f.indexOf('branchGrain(grain,form.z') < f.indexOf('return profile(grain,dx,dy)'))
+  assert.ok(f.indexOf('return profile(grain,dx,dy)') < f.indexOf('let closest ='))
+  for (const field of ['crownAtSide(', 'axisAt(', 'crownInk(', 'uniforms.sun', 'uniforms.tick', 'fragmentInputs.nearby'])
+    assert.ok(crownProfile.includes(field), field)
+  assert.doesNotMatch(crownProfile, /sprays\(|crownLightAt\(|lumps3\(|tufts\(|heaps\(/)
+})
+
+if (process.argv.includes('--gpu')) test('zoom preserves snow, open fronds and vertical views, with continuous coverage of measured and unmeasured crowns', async () => {
+  const samples = await withGPU(async () => {
+    const { exercise } = await import('/tests/gpu-crowns-browser.mjs')
+    return exercise(window.fixture,undefined,true)
+  })
+  const mean = (rows,key) => rows.reduce((sum,s) => sum + s[key],0) / rows.length
+  let reductions = 0
+  for (const name of Object.keys(samples).filter(n => n.endsWith('.0'))) {
+    const [kind,mode] = name.split('.')
+    const levels = [0,1,2,3].map(i => samples[kind+'.'+mode+'.'+i])
+    if (kind === 'palm' || mode === 'overhead' || mode === 'snow') {
+      for (const rows of levels.slice(1)) assert.deepEqual(rows, levels[0], name)
+      continue
+    }
+    for (const rows of levels) for (const s of rows) {
+      assert.ok(s.area > 8 && s.y > 12, name)
+      if (mode === 'wet') assert.equal(s.wet,s.leaves*127,name)
+    }
+    if (mode !== 'side' && mode !== 'body') continue
+    assert.notDeepEqual(levels[0],levels[3],name)
+    reductions++
+    const first = mean(levels[0],'area')
+    const stats = levels.map(rows => [mean(rows,'area'),mean(rows,'y'),mean(rows,'lit')])
+    const info = name+' '+JSON.stringify(stats)
+    for (let i = 1; i < levels.length; i++) {
+      assert.ok(Math.abs(stats[i][0] - stats[0][0]) < .08*first,info)
+      assert.ok(Math.abs(stats[i][1] - stats[0][1]) < 4,info)
+      assert.ok(Math.abs(stats[i][2] - stats[0][2]) < 15,info)
+    }
+  }
+  assert.equal(reductions,4)
+})
