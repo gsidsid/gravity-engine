@@ -1,4 +1,4 @@
-name: Capital kerbneontube30 study
+name: Capital kerbbluepowder30 study
 on:
   workflow_dispatch:
 permissions:
@@ -10,12 +10,6 @@ concurrency:
 
 jobs:
   study:
-    strategy:
-      fail-fast: false
-      matrix:
-        mission: [spaceport, snowport, dustport]
-    env:
-      MISSION: ${{ matrix.mission }}
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -38,6 +32,13 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load flight 346 / dustport
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52675699246
+          name: dustport
+          path: plates/346
       - name: Load flight 347 / snowport
         uses: actions/download-artifact@v8
         with:
@@ -45,40 +46,42 @@ jobs:
           run-id: 52677534852
           name: snowport
           path: plates/347
-      - name: Load flight 355 / dustport
+      - name: Load flight 352 / dustport
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52690391513
+          run-id: 52685012262
           name: dustport
-          path: plates/355
-      - name: Load flight 355 / spaceport
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52690391513
-          name: spaceport
-          path: plates/355
+          path: plates/352
       - name: Browser
         if: success() || failure()
         shell: bash
         run: |
           apps/web/node_modules/.bin/playwright install chromium --only-shell
+      - name: Copper
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/resinPress.mjs plates/346/dustport fleet-vesper-road fleet-nami-road 2>&1|tee copper.txt
+      - name: Frost
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/resinPress.mjs plates/347/snowport fleet-ordo-road fleet-riva-road 2>&1|tee frost.txt
+      - name: Deck
+        if: success() || failure()
+        shell: bash
+        run: |
+          node tools/capital/dispatch/resinPress.mjs plates/352/dustport fleet-sumi-tail fleet-ordo-profile 2>&1|tee deck.txt
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
-          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: Bloom
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) plate="plates/355/spaceport range-avenue-terrace";; dustport) plate="plates/355/dustport copper-avenue-terrace";; snowport) plate="plates/347/snowport fleet-ordo-road fleet-riva-road";; esac
-          node tools/capital/dispatch/opticBench.mjs $plate 2>&1|tee opticBench.txt
+          NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbneontube30-${{ matrix.mission }}
+          name: kerbbluepowder30
           retention-days: 2
           path: |
             *.txt
