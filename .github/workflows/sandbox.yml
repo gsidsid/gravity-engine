@@ -1,4 +1,4 @@
-name: Capital kerbvision1453 study
+name: Capital kerbleg1458 study
 on:
   workflow_dispatch:
 permissions:
@@ -85,10 +85,16 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/namiSight2.mjs 2>&1 | tee namiSight2.txt
+      - name: namiSeating
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/namiSeating.mjs 2>&1 | tee namiSeating.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbvision1453-${{ matrix.mission }}
+          name: kerbleg1458-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
