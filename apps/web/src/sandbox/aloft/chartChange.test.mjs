@@ -3,7 +3,7 @@ import {registerHooks} from 'node:module'
 import test from 'node:test'
 import {NullEngine} from '@babylonjs/core/Engines/nullEngine.js'
 import {Scene} from '@babylonjs/core/scene.js'
-import {goTo} from '../simulation/body.ts'
+import {goTo, RADIUS} from '../simulation/body.ts'
 import {chartChange} from './chartChange.ts'
 
 test('only charts shown to the pilot are retained, and only one at a time', () => {
@@ -70,16 +70,18 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
   const globe = createGlobe(scene, effect, (_land, weather) => {
     if (weather.getSize().width === 512) assert.equal(sky.size, 16)
   })
-  const update = (now, seed = 2026) => globe.update({
+  const update = (now, seed = 2026, height = .1, prime = false) => globe.update({
     flight:{theme:'meadow', seed, port:false, globe:true},
     frame:[[0,1,0],[1,0,0],[0,0,-1]], below:[1,0,0], look:[-1,0,0],
-    height:.1, pixel:.04, seconds:0, now,
+    height, pixel:.04, seconds:0, now, prime,
   })
   function reply() {
     const {ask, worker} = jobs.shift()
     assert.notEqual(ask.kind, 'tile')
     if (ask.kind === 'sky') sky.add(ask.from)
-    if (ask.width === 256) ground.add(ask.from)
+    if (ask.width === 256 && ask.world.seed === 2026) {
+      for (let y = ask.from; y < ask.end; y++) ground.add(y)
+    }
     const pixels = new Uint8Array(ask.width * (ask.end - ask.from) * (ask.kind === 'sky' ? 4 : 12))
     worker.onmessage({data:{ask, pixels}})
   }
@@ -100,7 +102,19 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
     assert.equal(effect.baseRelief.getSize().width, width)
     assert.equal(globe.available, true)
   }
-  update(0)
+  // Chase brushes the horizon and immediately reverses. Bound the
+  // unavoidable remainder and let the current strip finish exactly once.
+  update(0, 2026, 4100 / RADIUS)
+  assert.equal(jobs.length, 1)
+  assert.equal(jobs[0].ask.kind, 'whole')
+  assert.equal(jobs[0].ask.end - jobs[0].ask.from, 4)
+  update(.0001, 2026, 200 / RADIUS)
+  reply()
+  assert.equal(jobs.length, 0)
+  // A deliberate orbit request is held at the distant stop until the
+  // chart arrives. It must be able to use the full crew even below it.
+  update(.0002, 2026, 200 / RADIUS, true)
+  assert.equal(new Set(jobs.map(j => j.worker)).size, 6)
   // Return before the first callbacks. Duplicate strips are valid but
   // must not trigger publication before the far side of the map exists.
   update(.001, 2027)
@@ -109,7 +123,7 @@ test('a fast final survey waits for the incoming chart and both ray passes use t
   while (jobs.some(j => j.ask.width === 256)) {
     jobs.sort((a,b) => a.ask.width - b.ask.width || a.ask.from - b.ask.from)
     reply()
-    assert.equal(globe.available, ground.size === 4)
+    assert.equal(globe.available, ground.size === 128)
   }
   check(256, 256, 1)
   const initial = scene.textures.length

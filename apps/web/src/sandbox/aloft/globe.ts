@@ -93,7 +93,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
  let shown:Uint8Array|undefined,from:Uint8Array|undefined,to:Uint8Array|undefined,mixed=1,fresh=NaN
  let queue:AloftRequest[]=[],checked=-1,faulty=0,closed=false,resting=true
  const capacity=chartWorkers(navigator.hardwareConcurrency||4)
- let detail=0
+ let detail=0, near=false
  const hands:{worker:Worker,busy:number}[]=[]
  const nameOf=(q:AloftRequest)=>q.kind==='tile'?[turn,q.face,q.level,q.x,q.y].join():''
 
@@ -116,9 +116,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
    // behind several seconds of calculation.
    if(asked.size&&queue[0]?.kind==='whole'&&queue[0].width===widths[2])return
    const first=stage===1&&issued<earlyTiles&&queue[0]?.kind==='whole'?queue.findIndex(t=>t.kind==='tile'):-1
-   // Always serve the first maps. A low zoom can touch just the rim of
-   // the planet while all three landscape workers still fill the view.
-   // Limit follow-up work even on a retained, previously full crew.
+   // A pull back to chase can graze the horizon for a fraction of a
+   // second. Even a retained orbit crew may start only one strip here.
+   if(near&&(i>0||deep>0))return
    const next=queue[first>0?first:0]
    if(!next)return
    const urgent=next.kind==='sky'||next.kind==='whole'&&next.width===firstWidth
@@ -171,9 +171,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
   if(!width||!world||stage&&!detail)return
   rows=chartBuffer(width*width/2);left=width/2;received.clear()
   const bands:AloftRequest[]=[]
-  // The first map is needed as soon as possible. Allow workers on
-  // its detailed successors to pause between smaller complete strips.
-  const swath=width===firstWidth?32:8
+  // Keep the same row boundaries across world changes and reversals.
+  // Small first strips let the pilot abandon a cold map mid-zoom.
+  const swath=width===firstWidth?4:8
   for(let y=0;y<width/2;y+=swath)bands.push({world,kind:'whole',width,from:y,end:Math.min(width/2,y+swath)})
   // Don't let a backlog of tiles delay the first detailed chart until
   // the next quarter-second view check. The finest pass can wait.
@@ -257,7 +257,9 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
    const altitude=height*RADIUS,idle=altitude<under
    // A deliberate orbit gesture can cross the entire blend in one turn.
    // Otherwise admission follows the same weight as the final picture.
-   detail=prime&&!idle?capacity:Math.ceil(capacity*horizonWeight(altitude))
+   const weight=horizonWeight(altitude)
+   near=!prime&&!preparing&&weight<1
+   detail=prime&&!idle?capacity:Math.ceil(capacity*weight)
    if(key!==name)start(next,key,seconds)
    if(cancelWeather&&!(seconds>=0&&seconds<weatherSpan)){cancelWeather();cancelWeather=undefined}
    if(idle)change.clear()
@@ -272,7 +274,7 @@ export function createGlobe(scene:Scene,shader:ShaderMaterial){
    // still travelling. Wait for the correct view before issuing work.
    if(prime&&resting&&!hands.length&&(queue.length||stage<widths.length))hire()
    if(!resting){
-    hire(urgent?capacity:detail)
+    hire(near?1:urgent?capacity:detail)
     if(!rows)survey()
    }
    current=key===name
