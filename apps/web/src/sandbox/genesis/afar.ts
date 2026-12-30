@@ -14,10 +14,11 @@ import { airflowOf } from '../particles/airflow'
 import { grain, reach as projects, seen } from '../view/detail'
 import { forms } from '../view/forms'
 import { plotCache } from '../renderer/plotCache'
-import type { GrassFlight } from '../renderer/grassFlight'
+import { grassArrivalMs, type GrassFlight } from '../renderer/grassFlight'
 import {
   bladeBytes,
   channels,
+  emptyField,
   fieldCount,
   lawnReach,
   longest,
@@ -65,7 +66,7 @@ type Land = {
   material: (ring: number) => ShaderMaterial
   world: number
   /** What it is like at a place, see `habitat` in lawn.ts. */
-  sample: (x: number, z: number, out: Float32Array, at: number) => void
+  sample: (x: number, z: number, out: Float32Array, at: number) => number
   height: (x: number, z: number) => number
   /** Metres to the next road or pad. */
   room: (x: number, z: number) => number
@@ -180,7 +181,7 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
   }
 
   /** Reads the land for one plot, some of it at a time. */
-  function* survey(p: Field): Generator<void, Omit<Expanse, 'id'>> {
+  function* survey(p: Field): Generator<void, Omit<Expanse, 'id'> | undefined> {
     const { side } = rings[p.ring],
       n = samples(side),
       x0 = p.i * side,
@@ -196,13 +197,17 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         const q = j * (n + 1) + i,
           x = x0 + i * step,
           z = z0 + j * step
-        sample(x, z, ground, q * channels)
-        gaps[q] = room(x, z)
+        const gap = sample(x, z, ground, q * channels)
+        // The habitat clamps the chart edge. Roads continue across it.
+        gaps[q] = x < east[0] || x > east[1] || z < south[0] || z > south[1] ? room(x, z) : gap
         least = Math.min(least, gaps[q])
         p.low = Math.min(p.low, ground[q * channels])
         p.high = Math.max(p.high, ground[q * channels])
-        yield
+        if ((q & 7) === 7) yield
       }
+    // An empty square has no road edge to resolve and no blades to
+    // transfer. Keep its completed state until it leaves the footprint.
+    if (emptyField(world, ground)) return
     const minimum = forms.grass.forms[1].until * grain()
     const task = { world, i: p.i, j: p.j, ring: p.ring, n, ground, minimum }
     if (least > finer + step) return task
@@ -213,9 +218,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
     for (let j = 0; j <= m; j++)
       for (let i = 0; i <= m; i++) {
         const q = Math.min(n, Math.round(j / each)) * (n + 1) + Math.min(n, Math.round(i / each))
-        const far = gaps[q] > finer + step
-        metres[j * (m + 1) + i] = far ? gaps[q] : room(x0 + (i * step) / each, z0 + (j * step) / each)
-        if (!far) yield
+        const known = gaps[q] > finer + step || i % each === 0 && j % each === 0
+        const at = j * (m + 1) + i
+        metres[at] = known ? gaps[q] : room(x0 + (i * step) / each, z0 + (j * step) / each)
+        if ((at & 31) === 31) yield
       }
     return { ...task, room: { m, metres } }
   }
@@ -259,6 +265,9 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
       const from = reaches[ring].y
       const reach = Math.min(ringEnd(ring), far)
       if (above > reach || from > far) return
+      const profile = priority && {
+        height: tallestTuft, pixel, fadeFrom: next[ring].x, fadeEnd: ringEnd(ring), rampMs: grassArrivalMs,
+      }
       const m = materials[ring]
       m.setVector3('site', root.position)
       reaches[ring].w = pixel
@@ -315,7 +324,8 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
             }
           }
           const spare = 2 * longest + 0.15 * side
-          const rank = p?.count === undefined && priority ? priority(i, j, side, 1 + tallestTuft, spare) : 2
+          const rank = p?.count === undefined && priority
+            ? priority(i, j, side, 1 + tallestTuft, spare, reach, profile) : 2
           if (!rank) continue
           kept.add(key)
           if (!p) {
@@ -330,7 +340,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
           if (p.count === undefined) p.rank = flight
             ? flight.field((i + .5) * side - x - flight.leadX, (j + .5) * side - z - flight.leadZ, side, reach)
             : p.near / rings[ring].from
-          if (!p.asked) (rank === 2 ? missing : later).push(p)
+          // A newly sown plot can leave the lens before the blades arrive.
+          // Rank the whole sweep at arrival, even ahead of the current ring.
+          if (!p.asked && (!priority || !flight || Number.isFinite(p.rank)))
+            (rank === 2 || flight ? missing : later).push(p)
           if (!p.mesh || !p.sight || !p.count) continue
           // Introduce scattered stalks over several frames, longest sight first.
           const t = (p.arrived = Math.min(1, p.arrived + advance))
@@ -362,13 +375,14 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         } else clear(p)
       }
     stats.dormantBytes = dormant.bytes
-    // Serve the live footprint before speculative fields. Within
-    // either group prefer the longest useful time on approach.
+    // Outside a confirmed flight serve the live footprint first.
     const arrival = (a: Field, b: Field) => a.rank - b.rank || a.ring - b.ring
     missing.sort(arrival)
     if (later.length) missing.push(...later.sort(arrival))
     const now = performance.now()
-    const until = now + Math.min(most, patience * (now - last))
+    // A confirmed pass can move past a field within its reveal. Keep
+    // the full refill budget on turns, on approach and at rest.
+    const until = now + Math.min(priority && flight ? 1 : most, patience * (now - last))
     last = now
     const held = (p: Field) => fields.get(p.ring + ' ' + p.i + ' ' + p.j) === p
     // Do not let the eight sampled but unsent jobs fill with plots we
@@ -388,9 +402,10 @@ export function afar({ root, material, world, sample, height, room, grid, chart 
         p.asked = true
         reading = { p, steps: survey(p) }
       }
-      const { value } = reading.steps.next()
-      if (value) {
-        ready.push({ p: reading.p, task: value })
+      const { value, done } = reading.steps.next()
+      if (done) {
+        if (value) ready.push({ p: reading.p, task: value })
+        else reading.p.count = 0
         reading = undefined
       }
     }

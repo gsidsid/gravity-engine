@@ -1,4 +1,5 @@
 type Point = { x: number; z: number }
+export const grassArrivalMs = 180
 
 // Keep the two rings between the short lawn and the distant turf ahead of
 // the ship. A field needs time both to sow and to fade in. This is a hint
@@ -28,7 +29,7 @@ export function grassFlight() {
     const ax = flat ? gaze.x / flat : 0, az = flat ? gaze.z / flat : 0
     // Allow one frame to dispatch, then the 180 ms arrival ramp. Match
     // its 50 ms advancement cap, without forecasting past one 128 m square.
-    const frames = Math.min(6, 128 / step, 1 + 180 / Math.max(1, Math.min(50, ms)))
+    const frames = Math.min(6, 128 / step, 1 + grassArrivalMs / Math.max(1, Math.min(50, ms)))
     const leadX = dx * frames, leadZ = dz * frames
 
     // Rank by useful time left when the answer reaches the camera.

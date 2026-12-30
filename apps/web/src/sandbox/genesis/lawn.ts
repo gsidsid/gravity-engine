@@ -24,7 +24,7 @@ import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { grassOrbit } from '../renderer/grassOrbit'
-import { grassFlight } from '../renderer/grassFlight'
+import { grassArrivalMs, grassFlight } from '../renderer/grassFlight'
 import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
@@ -311,37 +311,28 @@ export function habitat(
     // Waves turn the sand of a beach over and take what falls on it.
     // Turf drowns where water stands all year.
     const settled = (1 - beach(data, top, share(5))) * (1 - eased((ground.pool() + 0.2) / 0.16))
-    out.set(
-      [
-        top,
-        water,
-        // Under leaves that never fall it is too dark for grass.
-        (1 - (0.55 + 0.4 * Math.max(lush(kelvin, wet), sour)) * roof) * (1 - 0.45 * near),
-        room <= 0
-          ? 0
-          : 0.7 *
-            settled *
-            (1 - frosted(ground, height, x, z)) *
-            living *
-            sown(data, x, z, share(5), wet, ground.laid()) *
-            (1 - buried) *
-            (1 - 0.85 * rock) *
-            (1 - (data.globe ? 0.85 : 0.6) * dry) *
-            (1 - 0.5 * near) *
-            (1 - 0.82 * sour) *
-            (verge ? 1 - 0.7 * worn : 1),
-        c(0.03 + 0.55 * rock + 0.5 * share(7)),
-        room <= 0 ? 0 : settled * Math.max(0.85 * rots * roof, 0.95 * near, 0.35 * sour),
-        worn,
-        c(Math.max(snow * 1.4, frost(kelvin))),
-        kelvin,
-        c(0.2 + 0.7 * dry),
-        0.35,
-        ...soils,
-        data.globe ? strawy(ground) : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32)),
-      ],
-      at,
-    )
+    // Write straight into the packet. A single view can sample thousands
+    // of knots, and the same road clearance also gates distant fields.
+    out[at] = top
+    out[at + 1] = water
+    out[at + 2] = (1 - (0.55 + 0.4 * Math.max(lush(kelvin, wet), sour)) * roof) * (1 - 0.45 * near)
+    out[at + 3] = room <= 0 || !settled || !living ? 0
+      : 0.7 * settled * (1 - frosted(ground, height, x, z)) * living *
+        sown(data, x, z, share(5), wet, ground.laid()) *
+        (1 - buried) * (1 - 0.85 * rock) * (1 - (data.globe ? 0.85 : 0.6) * dry) *
+        (1 - 0.5 * near) * (1 - 0.82 * sour) * (verge ? 1 - 0.7 * worn : 1)
+    out[at + 4] = c(0.03 + 0.55 * rock + 0.5 * share(7))
+    out[at + 5] = room <= 0 ? 0 : settled * Math.max(0.85 * rots * roof, 0.95 * near, 0.35 * sour)
+    out[at + 6] = worn
+    out[at + 7] = c(Math.max(snow * 1.4, frost(kelvin)))
+    out[at + 8] = kelvin
+    out[at + 9] = c(0.2 + 0.7 * dry)
+    out[at + 10] = 0.35
+    out[at + 11] = soils[0]
+    out[at + 12] = soils[1]
+    out[at + 13] = soils[2]
+    out[at + 14] = data.globe ? strawy(ground) : eased((kelvin - 285) / 12) * (1 - eased((water - 0.5) / 0.32))
+    return room
   }
 }
 
@@ -545,6 +536,10 @@ export function lawn(
         canHelp = false
       }
     }
+    // Every packet owns its samples. No mesh or retained plot aliases them.
+    const order = 'afar' in task ? task.afar : 'sow' in task ? task.sow : task.strew
+    const transfer = [order.ground.buffer as ArrayBuffer]
+    if ('afar' in task && task.afar.room) transfer.push(task.afar.room.metres.buffer as ArrayBuffer)
     if (helper && 2 * helping < waiting.size) {
       if (rest !== undefined) clearTimeout(rest)
       rest = undefined
@@ -558,10 +553,10 @@ export function lawn(
           }, 750)
         done(answer)
       })
-      helper.postMessage(task)
+      helper.postMessage(task, transfer)
     } else {
       waiting.set(id, done)
-      worker.postMessage(task)
+      worker.postMessage(task, transfer)
     }
   }
   function complete({ data }: MessageEvent<Answer & { ms: number }>) {
@@ -978,7 +973,7 @@ export function lawn(
     }
     next = (next + settling) % Math.max(1, plots.size)
     let order = 0
-    const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / 180
+    const advance = Math.min(50, Math.max(1, engine.getDeltaTime())) / grassArrivalMs
     for (const [key, p] of plots) {
       const off = Math.hypot((p.i + 0.5) * span - x, (p.j + 0.5) * span - z)
       if (!reach || off > reach + 3 * span) {

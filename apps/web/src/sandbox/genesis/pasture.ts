@@ -203,6 +203,11 @@ export function bareGround(turf: sward.Turf, ground: Float32Array, chart: boolea
     (!possible(turf.herbs, soil) && !possible(turf.mosses, Math.max(soil, 0.02))))
 }
 
+/** The worker and the owner of a road survey must agree on which
+ * distant fields cannot support a single blade. */
+export const emptyField = (world: number, ground: Float32Array) =>
+  bareGround(flora(world).turf, ground, false)
+
 const byte = (v: number) => Math.round(clamp(v) * 255)
 const within = (v: number, [low, high]: readonly [number, number]) => byte((v - low) / (high - low))
 const ink = (v: number) => byte(Math.sqrt(clamp(v)))
