@@ -1,3 +1,4 @@
+import { rainFrame } from './rainFrame'
 import { levelLight } from './portal'
 import { deckPier } from './deckPier'
 import { type V, Z, Y } from '../../vessel/geometry'
@@ -57,6 +58,7 @@ export function frame(b:Yard){
       for(const hand of sides)box(ochre,x+hand*2.603,4.919,back+.19,.124,1.209,.142)
       if(fine)b.sign('LIFT '+(j+1),x,8.162,back+.197,2.11,.449)
     }
+    rainFrame(b)
     // Weather faces span the public deck, but leave the parked noses,
     // central aisle and charging head visible from the pavement.
     for(const x of [-3.434,3.402,u-1.425]){

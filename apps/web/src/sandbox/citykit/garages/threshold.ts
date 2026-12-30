@@ -1,3 +1,4 @@
+import { driveAccess } from './driveAccess'
 import { exitSpan } from './portal'
 import { passagePlant, passageWall } from './passagePlant'
 import { wayBeam } from './wayBeam'
@@ -165,6 +166,7 @@ function gate(b:Yard){
   shutter(b,rampX,v-.671,w-.324,4.131)
   if(!mid)return
   vacancy(b,rampX)
+  driveAccess(b,rampX)
   for(const hand of sides){
     const x=rampX+hand*1.723
     sign(hand>0?'IN':'OUT',x,4.763,v-.149,2.537,.641,hand>0?openLight:red,iron,true)
