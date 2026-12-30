@@ -73,6 +73,37 @@ vec3 lampsAt(vec3 P,vec3 N,vec3 V,vec3 body,vec3 f0,float rough,bool leaf){
     float rd=dot(R,D),k=clamp((dot(R,A)*rd-dot(A,D))/max(1e-6,l2-rd*rd),0.,1.);
     vec3 S=A+D*k,off=dot(S,R)*R-S;
     S+=off*clamp(radius/max(length(off),1e-4),0.,1.);
+    // A dark heated road laminate can resolve the six separate apertures.
+    // Matching the port's .069 clear pane AND the low scatter of road
+    // film (.118 of .012/.016/.018) leaves paint, store glazing, the
+    // dry showroom and ordinary street lamps on their own responses.
+    if(lampFrom[i].w<0.&&abs(rough-.069)<.004&&abs(f0.r-.04)<.0001&&
+       body.b>.0016&&body.b<.0027&&body.r<.0019&&below>0.&&R.y>.055){
+      // Project the reflected ray onto the plane of the installed
+      // crossbar. The bank stores its longest equal-area lens radius.
+      // Recover the width along the road and the stretched pitch from
+      // that radius and the two halo margins. Resolve the nearest lens
+      // only. The small housing stagger is below the filter footprint.
+      float span=sqrt(l2),stretch=(.5*span-(.45/.73)*radius)/9.987;
+      vec3 axis=D/span,along=normalize(cross(axis,vec3(0.,1.,0.)));
+      vec3 up=cross(along,axis),mid=A+D*.5;
+      vec3 aim=R*(dot(mid,up)/max(.046,dot(R,up)))-mid;
+      float station=dot(aim,axis),u=abs(station)/stretch;
+      float centre=u<4.3075?2.48:u<8.061?6.135:9.987;
+      float panel=u<4.3075?1.393:u<8.061?1.69:2.02;
+      float outer=3.14159*radius*radius/(.73*.73*.724*2.02*stretch);
+      float inner=outer-.762*.619;
+      float width=u<8.061?inner:outer;
+      float halfLens=panel*.362*stretch;
+      float offset=(station<0.?-1.:1.)*centre*stretch;
+      S=mid+axis*(offset+clamp(station-offset,-halfLens,halfLens))+
+            along*clamp(dot(aim,along),-.5*width,.5*width);
+      // The reflected patch sees one aperture's share of the power,
+      // at its real range. The broad diffuse pool above is unchanged.
+      float share=.5*panel*width/(inner*(1.393+1.69)+outer*2.02);
+      float area=2.*halfLens*width;
+      light*=share*(d*d+radius*radius+.5*d*span)/(dot(S,S)+area/3.14159);
+    }
     float sd=max(length(S),1e-3);S/=sd;
     if(hood)light*=smoothstep(.12,.56,S.y);
     vec3 H=normalize(S+V);

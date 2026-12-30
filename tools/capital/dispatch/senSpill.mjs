@@ -11,7 +11,8 @@ const {lampPair}=await library('../urban/fleet/rampLamp.ts')
 const {fall}=await library('../land/curve.ts')
 const read=path=>readFileSync(new URL(path+'.ts',root),'utf8')
 const city=read('urban/carriageways')
-assert.match(city,/contact\.place\(matrix, 16 \* index, gauge, p\.bend, range, id\)/)
+assert.match(city,/if \(contactBed\) contact\.place\(matrix, 16 \* index, gauge, p\.bend, range, id, deflection, contactBed\)/)
+assert.match(city,/else contact\.place\(matrix, 16 \* index, gauge, p\.bend, range, id, deflection\)/)
 assert.match(city,/patch\.place\(matrix,k\*16,gauge,0,range,id\)/)
 const compile=(src,deps,func)=>{
   const worker=stripTypeScriptTypes(src.replace(/^export /gm,''))
@@ -89,9 +90,14 @@ for(const local of [true,false])for(let i=1;i<=230;i++)for(let id=0;id<6;id++){
       const dipped=i&1?1:.169
       const power=end?p.brake?96:4+dipped*8:630*dipped
       assert(Math.abs(haze.data[k+3]-power*(end?.794:1))<.001)
+      assert.equal(haze.data[k+11],end&&!local&&[0,4,10,11,17].includes(slot)?.25:0)
     }
   }
-  shadow.place(pose,0,id,p.bend,42,slot)
+  // Exercise both moving submissions. A bank/grade excludes reduction
+  // of the patch height even with the contact-bed hint present.
+  const load=id===0||id===4?.0119:0
+  if(local)shadow.place(pose,0,id,p.bend,42,slot,load)
+  else shadow.place(pose,0,id,p.bend,42,slot,load,1)
   shadow.commit()
   const x0=spec[id][1]*.5,z0=short?2.21:spec[id][0]*.5
   const [radius,track]=rolling[id],axes=axles[id]
@@ -99,7 +105,8 @@ for(const local of [true,false])for(let i=1;i<=230;i++)for(let id=0;id<6;id++){
     const k=j*4
     compare([...uploaded.car.slice(k,k+4)],[x0,z0,track,radius],'contact dimensions')
     compare([...uploaded.stations.slice(k,k+4)],[axes[0],axes[1],axes[2]??axes[1],p.bend],'axle')
-    compare([...uploaded.position.slice(3*j,3*j+3)],point((j&1?1:-1)*(x0+.68),.008,(j&2?1:-1)*(z0+.68)),'contact patch')
+    assert.equal(uploaded.contactBed[j],0)
+    compare([...uploaded.position.slice(3*j,3*j+3)],point((j&1?1:-1)*(x0+.68),.008+load,(j&2?1:-1)*(z0+.68)),'contact patch')
   }
   cases++
 }
