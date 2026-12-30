@@ -96,17 +96,20 @@ const routes: Partial<Record<string, Chart>> = {
     ],
     globe: [
       {
+        // Keep the port platform east of the spoke to the new plant.
         points: [
-          [1860, 2040],
-          [2319.76, 1895.76],
+          [2000, 2040],
+          [2340, 1896],
           [2740, 1660],
         ],
         stops: [0, 2],
       },
       {
+        // Round the south side of the industrial parcel at (5920, 2800)
+        // before joining the original valley alignment.
         points: [
-          [5110, 2830],
-          [5710, 3180],
+          [5110, 3030],
+          [5710, 3330],
           [6380, 3490],
           [7100, 3680],
           [7860, 3800],

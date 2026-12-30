@@ -34,7 +34,8 @@ const { pitch } = await import('../src/sandbox/dispatch/platforms.ts')
 const { reserves } = await import('../src/sandbox/metropolis/intercity/reserves.ts')
 const { surveyConcourse } = await import('../src/sandbox/metropolis/concourse/survey.ts')
 const { decodeSite } = await import('../src/sandbox/simulation/sites.ts')
-const { regionalTransit, surveyTransit } = await import('../src/sandbox/metropolis/index.ts')
+const { regionalTransit, surveyTransit, transitContact } =
+  await import('../src/sandbox/metropolis/index.ts')
 const { driveHeight, street, local, boarding, nose, taxiStalls, parking, roadCenter, shuttleBay } =
   await import('../src/sandbox/metropolis/concourse/access.ts')
 const { initSync, landscape, site_plan, ground_seat } = await import('../src/pkg/gravity.js')
@@ -302,6 +303,15 @@ function checkRegion(t, world, mission, { seed, boxes, lots }) {
   for (const [i, lot] of access.lots.entries()) {
     assert.equal(lot.length, 14)
     lot.forEach((v, k) => close(v, lots[i][k], 0.000051))
+  }
+  // A service road or footing can move without changing any storefront.
+  // Check the live landscape against every baked solid at the chart's
+  // actual precision, including narrow rotation coefficients.
+  const live = transitContact(data, site).boxes
+  assert.equal(live.length, boxes.length)
+  for (const [i, box] of live.entries()) {
+    assert.equal(box.length, 8)
+    box.forEach((v, k) => close(v, boxes[i][k], Math.abs(v) < 1 ? 5.1e-9 : 0.000051))
   }
   const runs = plan.guides.flatMap((g, i) => [service(g, -1, i === 0), service(g, 1)])
   for (const [i, s] of stations.entries()) {
