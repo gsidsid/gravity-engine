@@ -1,4 +1,4 @@
-name: Capital kerbcastlane30 study
+name: Capital kerbshelter30 study
 on:
   workflow_dispatch:
 permissions:
@@ -45,6 +45,11 @@ jobs:
           run-id: 52578821441
           name: seatplan-${{ matrix.mission }}
           path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
@@ -56,34 +61,34 @@ jobs:
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
-      - name: vaultEdge
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vaultEdge.mjs 2>&1 | tee vaultEdge.txt
       - name: tunnelGrit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
           SHEET=1 THEMES=$name node tools/capital/dispatch/tunnelGrit.mjs 2>&1 | tee tunnelGrit.txt
-      - name: arrowbed
+      - name: passageBus
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/arrowbed.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee arrowbed.txt
-      - name: rampGrip
+          PLATES=1 THEMES=$name node tools/capital/dispatch/passageBus.mjs seatplan/live.json 2>&1 | tee passageBus.txt
+      - name: passageLens
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rampGrip.mjs 2>&1 | tee rampGrip.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/passageLens.mjs seatplan/live.json 2>&1 | tee passageLens.txt
+      - name: throughWeather
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/throughWeather.mjs seatplan/live.json 2>&1 | tee throughWeather.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcastlane30-${{ matrix.mission }}
+          name: kerbshelter30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
