@@ -282,6 +282,7 @@ fn adjacent_contours_keep_the_exact_height_of_each_street_in_purchase_order() {
         let mut survey = Survey {
             land: &mut land,
             limit: 0.,
+            fringe: 39_000.,
             samples: HashMap::new(),
         };
         survey.prefetch(ahead.iter().rev().copied()).unwrap();

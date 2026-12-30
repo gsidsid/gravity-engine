@@ -160,7 +160,7 @@ pub(super) fn commission(plots: &[Bench], edges: &[Contract], blocks: &mut Vec<B
     // inspect the 500 m cells near the settlement once.
     let cell = |x: f64, z: f64| ((x/500.).floor() as i32, (z/500.).floor() as i32);
     let mut green = HashSet::new();
-    for &(_,ref ids) in &districts {
+    for (_,ids) in &districts {
         for &i in ids {
             let r = plots[i].r;
             let (x,z) = cell(r.x,r.z);

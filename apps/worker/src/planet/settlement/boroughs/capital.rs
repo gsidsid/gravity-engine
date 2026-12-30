@@ -15,6 +15,8 @@ use super::{Grid, Land, Point, Rect, Site, Stream, Theme, Town, WorldKey, centre
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
+type Trunk = (usize, usize, usize, usize, Vec<[i32; 3]>);
+
 // The contact query keeps metric boxes. To send a neighbourhood to the
 // renderer once, store the local addresses as integers around each street.
 // entry: x,z,halfwidth,halfdepth,ASL,embed,c,s,first,count,land use,seed
@@ -38,7 +40,7 @@ pub(super) struct Capital {
     // From and to ward, service, purpose and equidistant samples along
     // the guideway [ASL running face, ground, free for a support].
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    trunks: Vec<(usize, usize, usize, usize, Vec<[i32; 3]>)>,
+    trunks: Vec<Trunk>,
     // A1 survey every 32 m beyond P1 [obstruction ASL, ground, free].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     arterial: Vec<[i32; 3]>,

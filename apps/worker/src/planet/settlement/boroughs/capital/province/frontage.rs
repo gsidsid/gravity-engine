@@ -78,8 +78,7 @@ struct Letting<'a> {
 impl Letting<'_> {
     fn choose(
         &mut self,
-        width: i32,
-        depth: i32,
+        [width, depth]: [i32; 2],
         target: i32,
         first: bool,
         arm: u8,
@@ -223,8 +222,7 @@ impl Letting<'_> {
                 let Some(model) = reserved.or_else(|| {
                     let view = self.street.view(left, line, s, t, turn);
                     self.choose(
-                        front - left,
-                        back - line,
+                        [front - left, back - line],
                         target,
                         left == start,
                         arm,
@@ -300,7 +298,7 @@ pub(super) fn develop(
     let remote = ramp(21000., 46000., b.reach);
     let local = centre.map_or(1., |(_, hub)| {
         let distance = (q.x - hub.x).hypot(q.z - hub.z);
-        ramp(240., if matches!(purpose, 5 | 6 | 7) { 2240. } else { 3740. }, distance)
+        ramp(240., if matches!(purpose, 5..=7) { 2240. } else { 3740. }, distance)
     });
     let terminal = town.capital.trunks.iter().any(|&(a,b,..)| i==a || i==b);
     let value = match purpose {
