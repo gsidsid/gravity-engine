@@ -1,4 +1,4 @@
-name: Capital kerbquarter30 study
+name: Capital kerbregauge30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,44 +38,93 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: senRail
+      - name: roadfit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
-      - name: sumiRails
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadfit.mjs deck left right 2>&1 | tee roadfit.txt
+      - name: roadthroat
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
-      - name: senSpill
-        if: success() || failure()
-        shell: bash
-        run: |
-          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
-      - name: horizonPress
+          SHEET=1 THEMES=$name node tools/capital/dispatch/roadthroat.mjs seatplan/live.json 2>&1 | tee roadthroat.txt
+      - name: taperGap
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPress.mjs 2>&1 | tee horizonPress.txt
-      - name: sailScan
+          SHEET=1 THEMES=$name node tools/capital/dispatch/taperGap.mjs 2>&1 | tee taperGap.txt
+      - name: zincFaces
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/sailScan.mjs 2>&1 | tee sailScan.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/zincFaces.mjs 2>&1 | tee zincFaces.txt
+      - name: girders
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/girders.mjs 2>&1 | tee girders.txt
+      - name: railLock
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/railLock.mjs seatplan/live.json 2>&1 | tee railLock.txt
+      - name: zincLight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/zincLight.mjs 2>&1 | tee zincLight.txt
+      - name: returnFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/returnFit.mjs 2>&1 | tee returnFit.txt
+      - name: rinseClear
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 PITCH=1200 THEMES=$name node tools/capital/dispatch/rinseClear.mjs 2>&1 | tee rinseClear.txt
+      - name: sculleryProof
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sculleryProof.mjs 2>&1 | tee sculleryProof.txt
+      - name: returnSight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/returnSight.mjs 2>&1 | tee returnSight.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbquarter30-${{ matrix.mission }}
+          name: kerbregauge30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
