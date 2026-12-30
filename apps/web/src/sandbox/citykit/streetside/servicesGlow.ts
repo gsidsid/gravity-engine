@@ -1,3 +1,4 @@
+import { workStrips } from '../market/taskOptics.ts'
 import { serviceCircuits, serviceNames } from './servicesLight.ts'
 
 // One short list per cabinet, shared with the mounting drawings. These
@@ -11,20 +12,30 @@ const rows=serviceNames.map(id=>{
   return id==='wharf-parcels'?
     [...rail,{x:-.869,y:1.926,z:.145,width:.823,throw:.864,flux:.83}]:rail
 })
-const lamps=rows.flat()
+// Side-mounted fixtures have their own rebate and work surface. Rotate
+// the coordinates only for that lens. Use the same surveyed optical
+// origin and falloff as the front of a switchboard.
+const sockets=rows.map(row=>row.map(lamp=>({...lamp,floor:-1,end:false})))
+for(const strip of workStrips){
+  if(strip.number!==sockets.length||strip.number>15)throw Error('Task light circuit mismatch')
+  sockets.push(strip.lamps.map(({u:x,h:y,d:z,width,reach,flux,end,floor})=>
+    ({x,y,z,width,throw:reach,flux,end,floor,mount:0,recess:false})))
+}
+const marketTints=workStrips.map(({number,rgb})=>'if(id=='+number+')tint=vec3('+rgb+');').join('\n  ')
+const lamps=sockets.flat()
 const values=(a:number[])=>a.map(v=>v.toFixed(5)).join(',')
-const spans=rows.map(row=>{
+const spans=sockets.map(row=>{
   return 'ivec2('+lamps.indexOf(row[0])+','+row.length+')'
 })
 const emitters=lamps.map(({x,y,z,width})=>
   'vec4('+values([x,y,z-.007,width*.5-.029])+')')
 const cones=lamps.map(q=>
-  'vec2('+values([1/q.throw,q.flux])+')')
+  'vec4('+values([1/q.throw,q.flux,q.floor,q.end?1:0])+')')
 
 export const serviceTaskGLSL=String.raw`
 const ivec2 serviceSpan[${spans.length}]=ivec2[${spans.length}](${spans.join(',')});
 const vec4 serviceLamp[${lamps.length}]=vec4[${lamps.length}](${emitters.join(',')});
-const vec2 serviceCone[${lamps.length}]=vec2[${lamps.length}](${cones.join(',')});
+const vec4 serviceCone[${lamps.length}]=vec4[${lamps.length}](${cones.join(',')});
 
 // A linear diffuser seen from the object, with a cut-off at the front
 // of its hood. The reach is shortened at the next solid shelf. Use the
@@ -59,6 +70,7 @@ void serviceTask(vec2 uv,vec3 look,inout vec3 radiance){
   int id=int(floor(fract(-uv.y)*16.));
   if(id>=${spans.length})return;
   vec3 tint=id<3?vec3(1.,.852,.654):(id<6?vec3(.868,.945,1.):vec3(1.,.791,.563));
+  ${marketTints}
   #ifdef CITY_COVER
     // The deferred scene amplifies emissive surfaces at night. Meter
     // the reflector and the diffuser in the same local units as the
@@ -73,13 +85,23 @@ void serviceTask(vec2 uv,vec3 look,inout vec3 radiance){
     return;
   }
   vec3 normal=normalize(lumenN);
-  if(lumenP.z<-.19||normal.z<0.)return;
+  if(id<${rows.length}&&(lumenP.z<-.19||normal.z<0.))return;
   ivec2 row=serviceSpan[id];
   vec2 field=vec2(0.);
-  for(int i=0;i<${Math.max(...rows.map(row=>row.length))};i++){
+  for(int i=0;i<${Math.max(...sockets.map(row=>row.length))};i++){
     if(i>=row.y)break;
     int j=row.x+i;
-    field+=serviceFall(lumenP,normal,serviceLamp[j],serviceCone[j]);
+    vec4 cone=serviceCone[j];
+    vec3 p=lumenP,n=normal;
+    if(id>=${rows.length}){
+      if(p.y<cone.z)continue;
+      if(cone.w>.5){
+        p=vec3(-p.z,p.y,p.x);
+        n=vec3(-n.z,n.y,n.x);
+      }
+      if(n.z<0.)continue;
+    }
+    field+=serviceFall(p,n,serviceLamp[j],cone.xy);
   }
   if(field.x<.001)return;
   // Preserve the baked pigment, brushed stock and existing mechanical

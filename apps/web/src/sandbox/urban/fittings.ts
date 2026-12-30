@@ -14,6 +14,7 @@ import { boardingFixtures } from '../citykit/harbours/localair/locations'
 import { streetEntrance } from '../citykit/mobility/interchanges'
 import { reserves } from '../citykit/mobility/survey'
 import { forecourt } from '../citykit/layers/forecourt'
+import { taskFitting } from '../citykit/market/taskFitting'
 import { shopSign } from '../citykit/tenants/streets'
 import { profile, silhouette } from './promenade/profiles'
 import { population } from '../citykit/population/index'
@@ -89,6 +90,7 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
   for (const product of models) {
     if (!product.themes.includes(theme)) continue
     const { id, width, depth, height, placement, category } = product
+    const fitting = taskFitting(theme, id)
     const remote = marketDrawing(theme, id)
     const roof = placement.mount === 'roof' && category === 'rooftop-plant'
     const piece: Piece = {
@@ -100,7 +102,9 @@ export function inventory(theme: PortTheme, models: readonly CityAsset[] = cityK
       floor: placement.mount === 'floor',
       shop: category === 'shopfront',
       build(g, close) {
+        const first = fitting ? g.g.pos.length / 3 : 0
         product.draw(g, theme, close)
+        if (fitting) fitting(g, first, close)
         if (category === 'shopfront') shopSign(g, theme, id, close)
       },
       // Rooftop equipment is read against the sky from the next block.
