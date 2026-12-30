@@ -1,4 +1,4 @@
-name: Capital kerbhighbeam1059 study
+name: Capital kerbbluefir1120 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,32 +38,27 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Browser
-        if: success() || failure()
-        shell: bash
-        run: |
-          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: depotFocal
+      - name: saplings
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/depotFocal.mjs 2>&1 | tee depotFocal.txt
-      - name: hackneyAxis
+          SHEET=1 THEMES=$name node tools/capital/dispatch/saplings.mjs 2>&1 | tee saplings.txt
+      - name: evergreenFit
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/hackneyAxis.mjs 2>&1 | tee hackneyAxis.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/evergreenFit.mjs 2>&1 | tee evergreenFit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbhighbeam1059-${{ matrix.mission }}
+          name: kerbbluefir1120-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
