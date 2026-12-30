@@ -27,6 +27,14 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       try { return fn() } finally { this.leave(name, time) }
     },
     stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
+    clumps(swept, queued, forecast, waiting) {
+      // Priority 2 is the active lens bound during flight, the full ring
+      // after a cut or stop. Keep outstanding speculative work separate.
+      if (bucket && bucket !== startup) (bucket.clumps ??= []).push({
+        swept, due: Math.max(0, queued - forecast), grown: queued - waiting,
+        missing: Math.max(0, waiting - forecast), ahead: Math.min(forecast, waiting),
+      })
+    },
     wall(type, level, distance) {
       if (!bucket || bucket === startup) return
       const walls = bucket.walls ??= { count: [0, 0, 0], pending: [] }

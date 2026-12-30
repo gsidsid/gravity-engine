@@ -30,6 +30,9 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   scope.lawn(19)
   timer.begin()
   scope.stand({ above: 20 })
+  scope.clumps(true, 90, 80, 73)
+  scope.clumps(true, 42, 19, 25)
+  scope.clumps(false, 15, 0, 4)
   scope.wall(64, 0, 399)
   scope.wall(64, 1, 240)
   scope.wall(68, 1, 142)
@@ -51,6 +54,11 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   assert.equal(a.work.incoming, undefined)
   assert.deepEqual(b.work.incoming.lawn, { replies: 1, workerMs: 19 })
   assert.deepEqual(b.work.draw.stands, [{ above: 20 }])
+  assert.deepEqual(b.work.draw.clumps, [
+    { swept: true, due: 10, grown: 17, missing: 0, ahead: 73 },
+    { swept: true, due: 23, grown: 17, missing: 6, ahead: 19 },
+    { swept: false, due: 15, grown: 11, missing: 4, ahead: 0 },
+  ])
   assert.deepEqual(b.work.draw.walls, { count: [1, 2, 1], pending: [{ type: 64, distance: 399 }] })
   assert.deepEqual(b.work.draw.daylight, [
     { stage: 'paint', ...field, bytes: 0, offset: 89 },

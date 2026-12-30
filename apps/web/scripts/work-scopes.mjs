@@ -100,6 +100,11 @@ function instrument(code, file) {
     const upload = 'for (const draw of near) draw.upload()\n    far.upload()'
     code = mark(code, upload, "globalThis.__flightWork.run('deadwood.upload', () => {\n    " + upload + '\n    })')
   }
+  if (file === 'land/inview') {
+    const plan = 'plan(x, z, view)', pop = 'add(...wanted.pop()!)'
+    code = mark(code, plan, plan + '\n      const queued = wanted.length')
+    code = mark(code, pop, pop + '\n      globalThis.__flightWork.clumps(!!view?.priority, queued, forecast, wanted.length)')
+  }
   if (file === 'land/stands') {
     const range = 'const range = shelf ? herbRange() : 0'
     code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
