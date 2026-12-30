@@ -1,13 +1,14 @@
 // node apps/web/tests/streetscape.test.mjs [--gpu]
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { gzipSync } from 'node:zlib'
 import { registerHooks } from 'node:module'
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js'
 import { Scene } from '@babylonjs/core/scene.js'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js'
 
-const hooks = registerHooks({
+const install = () => registerHooks({
   resolve(name, ctx, next) {
     if (ctx.parentURL?.includes('/src/sandbox/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
@@ -16,6 +17,8 @@ const hooks = registerHooks({
     return next(name, ctx)
   },
 })
+const hooks = install()
+const { seen, adopt, sharpen } = await import('../src/sandbox/view/detail.ts')
 const { venues, rosterFor, mount, exhausts } = await import('../src/sandbox/streetscape/placement.ts')
 const { emitters, column, obstructionLights } = await import('../src/sandbox/streetscape/emissions.ts')
 const { model } = await import('../src/sandbox/streetscape/projection.ts')
@@ -26,6 +29,7 @@ const { lay } = await import('../src/sandbox/streetscape/promenade/paving.ts')
 const { lightMap } = await import('../src/sandbox/streetscape/promenade/shadow.ts')
 const { rooms } = await import('../src/sandbox/streetscape/promenade/rooms.ts')
 const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
+const { unpack, stockKey } = await import('../src/sandbox/streetscape/promenade/stock.ts')
 const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
 const { furniture, reduce, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
 hooks.deregister()
@@ -243,7 +247,55 @@ test('the staffed counter, seated customer and tablet fit their measured clearan
   assert.ok(menu === 4 && readers > 0 && staff > 0)
 })
 
-test('far forms of a porch are cheap, stand in its place and keep its paint', () => {
+test('one venue order per visible form across sites, reversals and lens changes', () => {
+  const before = globalThis.Worker, lens = seen(), jobs = []
+  const engine = new NullEngine(), scene = new Scene(engine)
+  const street = rooms(new TransformNode('Street', scene), 'badlands', undefined, [])
+  try {
+    globalThis.Worker = class {
+      postMessage(job) { jobs.push([job.piece, job.weather, job.form]) }
+      terminate() {}
+    }
+    const terrace = { position: [0,0,0], s: 0, c: 1, turn: 0, use: 'garden' }
+    const far = furniture.span(2, tall.garden)[1]
+    street.hit(terrace, [0,0,far * .9])
+    street.hit({ ...terrace }, [0,0,far * .9])
+    const visit = (distance) => street.update([0,0,distance], new Vector3(0,1,0), [0,0,0], 0)
+    visit(far * .9)
+    visit(far * .6)
+    assert.deepEqual(jobs, [['garden', 'badlands', 2]])
+    sharpen(lens.sharpness * 3)
+    visit(far * .6)
+    adopt(lens)
+    visit(4)
+    visit(far * .9)
+    visit(4)
+    assert.deepEqual(jobs, [2, 1, 0].map(form => ['garden', 'badlands', form]))
+  } finally {
+    adopt(lens)
+    if (before) globalThis.Worker = before
+    else delete globalThis.Worker
+    street.dispose()
+    scene.dispose()
+    engine.dispose()
+  }
+})
+
+test('far forms of a porch are cheap, stand in its place and keep its paint', async (t) => {
+  const previous = globalThis.self
+  let reply
+  globalThis.self = { postMessage(message, options) { reply = structuredClone(message, options) } }
+  t.after(() => {
+    if (previous) globalThis.self = previous
+    else delete globalThis.self
+  })
+  const loader = install()
+  try { await import('../src/sandbox/streetscape/promenade/workshop.worker.ts') }
+  finally { loader.deregister() }
+  assert.equal(stockKey('bar', 'ice', 1), stockKey('bar', 'alpine', 1))
+  assert.notEqual(stockKey('porch', 'ice', 1), stockKey('porch', 'alpine', 1))
+  assert.throws(() => unpack('bar', new ArrayBuffer(12)))
+  assert.throws(() => unpack('porch', new ArrayBuffer(180)))
   const porch = fabricate('porch', 'alpine')
   const box = ({ pos }) =>
     [0, 1, 2].flatMap((k) => {
@@ -264,6 +316,22 @@ test('far forms of a porch are cheap, stand in its place and keep its paint', ()
       count = far.idx.length / 3
     assert.ok(count > 100 && count < before / share, `${count} triangles after ${before}`)
     before = count
+    const streams = ['pos', 'norm', 'color', 'uv', 'uv2', 'idx']
+    const raw = Buffer.concat(streams.map(key => Buffer.from(far[key].buffer)))
+    const url = 'data:application/octet-stream;base64,' + gzipSync(raw).toString('base64')
+    await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url } })
+    assert.equal(reply.form, form)
+    assert.deepEqual(reply.parts, far)
+    assert.equal(new Set(streams.map(k => reply.parts[k].buffer)).size, 1, 'release decoded by worker')
+    if (form === 2) {
+      // Even the failure path must return the requested representation.
+      await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url: 'data:,broken' } })
+      assert.deepEqual(reply.parts, far)
+      await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form: 0 } })
+      assert.deepEqual(reply.parts, porch)
+      await self.onmessage({ data: { venue: 'porch', dx: .4, dz: .1, staffed: false } })
+      assert.deepEqual(reply.pixels, project([porch], .4, .1, true))
+    }
     const cell = (2 * tall.porch) / (3 * furniture.forms[form - 1].until)
     box(far).forEach((edge, i) => assert.ok(Math.abs(edge - box(porch)[i]) < cell))
     for (let v = 0; v < far.uv2.length / 2; v++)

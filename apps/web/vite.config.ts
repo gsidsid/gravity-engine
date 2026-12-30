@@ -3,11 +3,12 @@ import react from '@vitejs/plugin-react'
 import { buildRevision } from './scripts/revision.ts'
 import { developmentRoads, releaseRoads, releaseDistricts } from './scripts/releaseRoads.ts'
 import { releaseElevations } from './scripts/releaseElevations.ts'
+import { releaseFurniture } from './scripts/releaseFurniture.ts'
 import { releaseGlobe } from './scripts/releaseGlobe.ts'
 
 export default defineConfig({
   define: { __GRAVITY_REVISION__: JSON.stringify(buildRevision()) },
-  plugins: [react(), developmentRoads(), releaseElevations(), releaseDistricts(), releaseGlobe()],
+  plugins: [react(), developmentRoads(), releaseElevations(), releaseDistricts(), releaseGlobe(), releaseFurniture()],
   optimizeDeps: { entries: ['index.html', 'compat.html', 'sandbox.html'] },
   worker: { format: 'es', plugins: () => [releaseRoads()] },
   server: {
