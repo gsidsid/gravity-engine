@@ -280,5 +280,5 @@ export function impactBar(b:Car){
     bar(b.ink,20,25)
   }
   for(const s of sides)cornerSeat(b,s,shell)
-  condenser(b)
+  condenser(b,half)
 }
