@@ -1,52 +1,8 @@
 import { sheets } from './ledger.ts'
 import { windSize } from './rings.ts'
+import { fading } from '../view/detail.ts'
 
-// The site has two rolling beds. A parked craft and the flying hull carry
-// finite beds in their own coordinates. WGSL passes the bed and sampler to
-// the same reader, including for the close relief and self-shadow march.
-export const bedProfile = /* wgsl */ `
-uniform nearTiles: vec4f;
-uniform wideTiles: vec4f;
-uniform snowShare: vec2f;
-uniform shipSheet: vec4f;
-uniform coatSheet: vec4f;
-uniform most: f32;
-uniform deposit: array<vec4f,4>;
-uniform snowWind: vec2f;
-var nearBed: texture_2d<f32>;
-var nearBedSampler: sampler;
-var nearHeights: texture_2d<f32>;
-var wideBed: texture_2d<f32>;
-var wideBedSampler: sampler;
-var wideHeights: texture_2d<f32>;
-var shipBed: texture_2d<f32>;
-var shipBedSampler: sampler;
-var shipHeights: texture_2d<f32>;
-var coatBed: texture_2d<f32>;
-var coatBedSampler: sampler;
-var coatHeights: texture_2d<f32>;
-var snowGrain: texture_2d<f32>;
-var snowGrainSampler: sampler;
-var frostFern: texture_2d<f32>;
-var frostFernSampler: sampler;
-
-const nearTexel = ${sheets.near.texel};
-const wideTexel = ${sheets.wide.texel};
-const nearSpan = nearTexel * ${sheets.near.size}.;
-const wideSpan = wideTexel * ${sheets.wide.size}.;
-const nearPiece = nearTexel * ${sheets.near.piece}.;
-const widePiece = wideTexel * ${sheets.wide.piece}.;
-
-struct Snow {
-  cover: f32, deep: f32, crust: f32, n: vec3f,
-  sun: f32, ao: f32, at: vec2f,
-}
-
-fn mergeSnow(a: Snow, b: Snow, w: f32) -> Snow {
-  return Snow(mix(a.cover,b.cover,w),mix(a.deep,b.deep,w),mix(a.crust,b.crust,w),
-    normalize(mix(a.n,b.n,w)),mix(a.sun,b.sun,w),mix(a.ao,b.ao,w),mix(a.at,b.at,w));
-}
-
+export const snowResidency = /* wgsl */ `
 // Six rows of six active pieces are packed into two exactly representable
 // 18-bit words. Check the whole footprint before wrapping an address.
 fn snowRow(tiles: vec4f, row: u32) -> u32 {
@@ -60,13 +16,90 @@ fn holdsSnow(tiles: vec4f, p: vec2f, width: f32, radius: f32) -> bool {
   let columns = (1u<<u32(lo.x)) | (1u<<u32(hi.x));
   return (snowRow(tiles,u32(lo.y)) & snowRow(tiles,u32(hi.y)) & columns) == columns;
 }
+`
 
+// The rolling address, coverage and pitch are shared by camera relief
+// and displaced geometry. Neither may sample an unpublished page.
+export const rollingBed = /* wgsl */ `
+uniform detailGrain: f32;
+uniform nearTiles: vec4f;
+uniform wideTiles: vec4f;
+uniform snowShare: vec2f;
+uniform deposit: array<vec4f,4>;
+var nearBed: texture_2d<f32>;
+var nearBedSampler: sampler;
+var wideBed: texture_2d<f32>;
+var wideBedSampler: sampler;
+const nearTexel = ${sheets.near.texel};
+const wideTexel = ${sheets.wide.texel};
+const nearSpan = nearTexel * ${sheets.near.size}.;
+const wideSpan = wideTexel * ${sheets.wide.size}.;
+const nearPiece = nearTexel * ${sheets.near.piece}.;
+const widePiece = wideTexel * ${sheets.wide.piece}.;
+${snowResidency}
+fn stays(size: f32, d: f32) -> f32 {
+  return smoothstep(${fading.to}.0,${fading.from}.0,size/max(1e-6,d*uniforms.detailGrain));
+}
 fn bedWeights(eye: vec3f, site: vec3f) -> vec2f {
   let d = length(eye-site);
   return uniforms.snowShare * vec2f(stays(${windSize.near.toFixed(2)},d),stays(${windSize.wide.toFixed(2)},d)) *
     (1. - smoothstep(vec2f(23.,105.),vec2f(35.,147.),vec2f(length(eye.xz-site.xz))));
 }
+`
 
+export const snowGrainRead = /* wgsl */ `
+var snowGrain: texture_2d<f32>;
+var snowGrainSampler: sampler;
+fn nextGrain(p: vec2f) -> vec2f { return vec2f(.819*p.x+.574*p.y,.819*p.y-.574*p.x); }
+fn grainAt(p: vec2f, px: f32) -> vec4f {
+  let one = textureSampleLevel(snowGrain,snowGrainSampler,p/.61,log2(max(1.,px*512./.61)));
+  let two = textureSampleLevel(snowGrain,snowGrainSampler,nextGrain(p)/2.27+.37,log2(max(1.,px*512./2.27)));
+  let g = two.rg*2.-1.;
+  return vec4f((one.rg*2.-1.)*.62+vec2f(.819*g.x-.574*g.y,.574*g.x+.819*g.y),one.b*.45+two.b*.55,one.a);
+}
+fn clodAt(p: vec2f, px: f32) -> f32 {
+  let one = textureSampleLevel(snowGrain,snowGrainSampler,p/3.81,max(2.6,log2(max(1.,px*134.))));
+  let two = textureSampleLevel(snowGrain,snowGrainSampler,nextGrain(p)/14.2+.37,max(1.2,log2(max(1.,px*36.))));
+  return one.b*.45+two.b*.55;
+}
+`
+
+export const snowLimit = /* wgsl */ `
+fn snowLimit(p: vec2f) -> f32 {
+  let d = uniforms.deposit[2];
+  return d.x+d.y*2.*(.34*smoothed(p*.09+9.)+.34*smoothed(p*.37+3.)+.32*smoothed(p*1.1)-.5);
+}
+`
+
+// The site has two rolling beds. A parked craft and the flying hull carry
+// finite beds in their own coordinates.
+export const bedProfile = /* wgsl */ `
+${rollingBed}
+${snowGrainRead}
+${snowLimit}
+uniform shipSheet: vec4f;
+uniform coatSheet: vec4f;
+uniform most: f32;
+uniform snowWind: vec2f;
+var nearHeights: texture_2d<f32>;
+var wideHeights: texture_2d<f32>;
+var shipBed: texture_2d<f32>;
+var shipBedSampler: sampler;
+var shipHeights: texture_2d<f32>;
+var coatBed: texture_2d<f32>;
+var coatBedSampler: sampler;
+var coatHeights: texture_2d<f32>;
+var frostFern: texture_2d<f32>;
+var frostFernSampler: sampler;
+struct Snow {
+  cover: f32, deep: f32, crust: f32, n: vec3f,
+  sun: f32, ao: f32, at: vec2f,
+}
+
+fn mergeSnow(a: Snow, b: Snow, w: f32) -> Snow {
+  return Snow(mix(a.cover,b.cover,w),mix(a.deep,b.deep,w),mix(a.crust,b.crust,w),
+    normalize(mix(a.n,b.n,w)),mix(a.sun,b.sun,w),mix(a.ao,b.ao,w),mix(a.at,b.at,w));
+}
 fn rollingHeight(map: texture_2d<f32>, at: vec2f, texel: f32) -> f32 {
   let index = vec2i(floor(at/texel));
   return textureLoad(map,index & (vec2i(textureDimensions(map))-1),0).r;
@@ -126,23 +159,6 @@ fn siteSlope(map: texture_2d<f32>, at: vec2f, texel: f32, slope: vec2f) -> vec2f
   let rise = mix(up,slope,smoothstep(vec2f(.4),vec2f(.8),abs(up-slope)));
   let fall = mix(down,slope,smoothstep(vec2f(.4),vec2f(.8),abs(down-slope)));
   return vec2f(.3,length(.5*(rise+fall)));
-}
-
-fn nextGrain(p: vec2f) -> vec2f { return vec2f(.819*p.x+.574*p.y,.819*p.y-.574*p.x); }
-fn grainAt(p: vec2f, px: f32) -> vec4f {
-  let one = textureSampleLevel(snowGrain,snowGrainSampler,p/.61,log2(max(1.,px*512./.61)));
-  let two = textureSampleLevel(snowGrain,snowGrainSampler,nextGrain(p)/2.27+.37,log2(max(1.,px*512./2.27)));
-  let g = two.rg*2.-1.;
-  return vec4f((one.rg*2.-1.)*.62+vec2f(.819*g.x-.574*g.y,.574*g.x+.819*g.y),one.b*.45+two.b*.55,one.a);
-}
-fn clodAt(p: vec2f, px: f32) -> f32 {
-  let one = textureSampleLevel(snowGrain,snowGrainSampler,p/3.81,max(2.6,log2(max(1.,px*134.))));
-  let two = textureSampleLevel(snowGrain,snowGrainSampler,nextGrain(p)/14.2+.37,max(1.2,log2(max(1.,px*36.))));
-  return one.b*.45+two.b*.55;
-}
-fn snowLimit(p: vec2f) -> f32 {
-  let d = uniforms.deposit[2];
-  return d.x+d.y*2.*(.34*smoothed(p*.09+9.)+.34*smoothed(p*.37+3.)+.32*smoothed(p*1.1)-.5);
 }
 
 struct Profile {

@@ -16,7 +16,8 @@ const loader = registerHooks({
     return next(name, context)
   },
 })
-const { SnowSheets, sheetRead } = await import('../src/sandbox/light/snow.ts')
+const { SnowSheets } = await import('../src/sandbox/light/snow.ts')
+const { snowResidency } = await import('../src/sandbox/light/bed.wgsl.ts')
 loader.deregister()
 
 function visible([left, top, lo, hi], x, z) {
@@ -294,11 +295,16 @@ if (process.argv.includes('--gpu'))
       const { engine, fragment } = window.fixture
       const fx = await fragment({
         width: 17, height: 17 * cases.length, uniforms: ['nearTiles', 'probe'],
-        source: 'precision highp float; precision highp int;\n' + source + `
-          uniform vec3 probe;
-          void main(){
-            vec2 p=(floor(mod(gl_FragCoord.xy,17.))*.5+vec2(-4.+probe.y,-5.))*probe.x;
-            gl_FragColor=vec4(holdsSnow(nearTiles,p,probe.x,probe.z)?1.:0.,0.,0.,1.);
+        shaderLanguage: window.fixture.ShaderLanguage.WGSL,
+        source: source + `
+          varying vUV: vec2f;
+          uniform nearTiles: vec4f;
+          uniform probe: vec3f;
+          @fragment
+          fn main(input: FragmentInputs) -> FragmentOutputs {
+            let probe = uniforms.probe;
+            let p = (floor(input.position.xy%17.)*.5+vec2f(-4.+probe.y,-5.))*probe.x;
+            fragmentOutputs.color = vec4f(select(0.,1.,holdsSnow(uniforms.nearTiles,p,probe.x,probe.z)),0.,0.,1.);
           }`,
       })
       try {
@@ -315,7 +321,7 @@ if (process.argv.includes('--gpu'))
         engine.disableScissor()
         fx.dispose()
       }
-    }, { source: sheetRead, cases })
+    }, { source: snowResidency, cases })
     for (const [i, { tiles, m, offset, radius }] of cases.entries())
       pixels[i].forEach((red, index) => {
         const x = (index % 17) / 2 - 4 + offset,

@@ -1,6 +1,5 @@
 import { weatherNoise } from './noise.wgsl.ts'
 import { rainReceiverWGSL } from '../renderer/rainGround.ts'
-import { fading } from '../view/detail.ts'
 import { bedProfile } from './bed.wgsl.ts'
 import { encodeNormal, decodeNormal } from './normal.wgsl.ts'
 import { heatedFloorKind, roofCoverage } from './shelter.wgsl.ts'
@@ -64,7 +63,6 @@ uniform toShip: mat4x4f;
 uniform toCoat: mat4x4f;
 uniform plan: vec4f;
 uniform portShare: f32;
-uniform detailGrain: f32;
 uniform yard: f32;
 uniform sunward: vec3f;
 uniform fall: vec4f;   // wetness, rain mm/h, snow depth, time
@@ -89,10 +87,6 @@ struct Surface {
 }
 struct Pixel {
   normal: vec4f, base: vec4f, material: vec4f,
-}
-
-fn stays(size: f32, d: f32) -> f32 {
-  return smoothstep(${fading.to}.0,${fading.from}.0,size/max(1e-6,d*uniforms.detailGrain));
 }
 
 ${weatherNoise}
