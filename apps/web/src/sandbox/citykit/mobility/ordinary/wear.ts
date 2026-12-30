@@ -52,15 +52,18 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
     })
     edge=to
   }
+  const joint=(put:Put,m:Coating)=>{
+    put(-17.926,m)
+    put(-17.887,mill)
+    put(-17.813,coal)
+    put(-17.779,zinc)
+  }
   // A split joint crossing the wheel paths runs through the asphalt
   // only. Paint and drain covers remain on their own material sheet.
   const road=(to:number,m:Coating=tar)=>{
     if(!fine)return field(to,m)
     pieces(to,put=>{
-      put(-17.926,m)
-      put(-17.887,mill)
-      put(-17.813,coal)
-      put(-17.779,zinc)
+      joint(put,m)
       if(repair&&edge>10.1){
         put(-7.77,m)
         put(7.89,newTar)
@@ -93,6 +96,9 @@ export function wearing(a:Shop,merge:boolean,repair:boolean){
     const line=center+.5*pitch
     if(k!==worn)road(line-.074)
     pieces(line+.074,put=>{
+      // The first 4.18 m is unpainted, including the bridge seat.
+      // Return the same two flush steel nosings through the gap.
+      if(fine)joint(put,tar)
       for(const x of [-12,0,12]){
         put(x-1.82,tar)
         put(x+1.82,bone)
