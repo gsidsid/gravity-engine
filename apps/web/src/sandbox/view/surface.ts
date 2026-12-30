@@ -510,7 +510,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    if(sounding)sounding.detail=undefined
    if(data)ocean?.setSeabed(undefined,data.sea,true)
  }
- function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,seatedView=false,stoppedAt=sample.craft.state.time_s,path?:LensPath){
+ function update(sample:Tick,time:number,sun:Vector3,power:number,low:boolean,distance:number,foot:number,dt:number,eye:Vector3,panel:number,stoppedAt=sample.craft.state.time_s,path?:LensPath){
    const {air,craft}=sample
    if(world.port)workers.departure(low&&scene.getEngine().getRenderingCanvas()?.dataset.launch==='preparing')
    if(panel>.3&&sounding&&!regionalRequested&&world.theme!=='ocean'){
@@ -687,14 +687,15 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
        contact:strike?{time:stoppedAt,speed:a.speed_m_s}:undefined})
    }
    if(data&&active)airlight??=valleyAir(scene,camera,data,chart.theme,sun)
-   if(data&&active&&a)fallout??=createFallout(scene,world.seed)
+   const lumen=pipelineOf(scene)
+   if(data&&active&&a&&lumen)fallout??=createFallout(lumen.frame)
    if(fallout){
      observer.set(eye.x+east,eye.y+craft.altitude_m+foot,eye.z+south)
      const speed=a?local(craft.state.position_m).project(a.relative_air_m_s):[0,0,0]
      const amount=active&&distance<9000?clamp(1-panel*1.7)*clamp((5500-observer.y)/1950):0
-     fallout.update(weather,temperature,observer,speed,sun,amount*(1-sheltered),seatedView)
+     fallout.update(weather,temperature,observer,speed,amount*(1-sheltered))
    }
-   const lumen=pipelineOf(scene),dusty=lumen?.frame.dust
+   const dusty=lumen?.frame.dust
    if(dusty){
      if(active&&a&&data&&sheltered<1)stir(dusty,{air:a,at:[east,south],above_m:clearance,seconds:time,sunHeight:sun.y,cloud:weather.cloud,
        run:weather.transport_m??[0,0,0],floor:(x,z)=>elevation(data!,x,z)-craft.altitude_m-foot,

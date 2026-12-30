@@ -11,8 +11,6 @@ import { climate } from '../src/sandbox/light/climate.ts'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
-    if (context.parentURL?.endsWith('/view/fallout.ts') && name === '../light/pipeline')
-      return { shortCircuit: true, url: 'data:text/javascript,export const pipelineOf = s => s.light' }
     if (context.parentURL?.includes('/src/sandbox/') || context.parentURL?.includes('/src/gpu/')) {
       if (name.startsWith('@babylonjs/core/') && !name.endsWith('.js')) name += '.js'
       if (/^\.\.?\//.test(name) && !/[.](ts|json|js)$/.test(name)) name += '.ts'
@@ -21,6 +19,7 @@ const hooks = registerHooks({
   },
 })
 const { createFallout } = await import('../src/sandbox/view/fallout.ts')
+const { stillSky } = await import('../src/sandbox/light/flakes.ts')
 const { SnowSheets } = await import('../src/sandbox/light/snow.ts')
 const { Pipeline } = await import('../src/sandbox/light/pipeline.ts').finally(() => hooks.deregister())
 
@@ -30,7 +29,7 @@ test('an accepted restart clears wind, snow and ground marks at the same instant
   const scene = { light: p }
   p.scene = scene
   p.wash = new Wash()
-  p.frame = { weather: {}, creep: stillGround(), airborne: {}, dust: { lying: 1 } }
+  p.frame = { weather: {}, creep: stillGround(), airborne: stillSky(), dust: { lying: 1 } }
   const crown = canopyOf(scene)
   const wind = [11, 0, -7]
   const heavy = { time_s: 25, fall_mm_h: 10, depth_m: .18, wind_m_s: 1, temperature_k: 252 }
@@ -42,14 +41,14 @@ test('an accepted restart clears wind, snow and ground marks at the same instant
   crown.settle(Vector3.Zero(), p.wash.packed)
   p.frame.creep.creep.ready = true
   p.frame.creep.dry = 1
-  const fallout = createFallout(scene, 8)
+  const fallout = createFallout(p.frame)
   const air = (seconds, temperature, precipitation, transport_m) => {
     fallout.update({ theme: 'ice', seconds, wind_m_s: wind, precipitation, transport_m },
-      temperature, Vector3.Zero(), [0, 0, 0], Vector3.Up(), 1)
+      temperature, Vector3.Zero(), [0, 0, 0], 1)
   }
   air(24.5, 252, 1, [11, 0, 0])
   air(25, 252, 1, [22, 0, 0])
-  const before = p.frame.airborne.run
+  const before = [...p.frame.airborne.run]
   assert.deepEqual(before, [16.5, 0, -3.5])
   assert.ok(p.frame.airborne.snow > .1)
   p.cut()
@@ -82,6 +81,7 @@ test('an accepted restart clears wind, snow and ground marks at the same instant
   assert.equal(p.frame.weather.rain, 0)
   assert.equal(p.frame.weather.wet, 0)
   fallout.dispose()
+  assert.equal(p.frame.airborne.amount, 0)
 })
 
 test('a launch can reuse exact snow and roof heights without showing old banks or scars', () => {

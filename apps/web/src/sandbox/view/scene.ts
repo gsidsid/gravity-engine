@@ -576,7 +576,7 @@ export function display(engine:WebGPUEngine,canvas:HTMLCanvasElement,fault:(s:st
     ?route.forecast(mapped||!groundReady)?.filter(s=>s.level<=3.05)
       .map(({seconds,level})=>({seconds,eye:aimLens(level).view.eye}))
     :undefined
-  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,seated,clock.stoppedAt,path)
+  const planetScene=surface?.update(sample,time,sunDir,power,low&&!stationView,lens.range,foot,dt,eye,lens.panel,clock.stoppedAt,path)
   sounding=planetScene?.sounding
   if(world&&inFlight){
     canvas.dataset.surface=planetScene?.ready?world.theme:'loading'
