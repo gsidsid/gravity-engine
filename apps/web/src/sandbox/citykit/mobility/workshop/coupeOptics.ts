@@ -186,18 +186,16 @@ function cell(b:Car,q:number,outer:boolean){
   const x=outer?.587:.462, y=outer?.561:.557
   const w=outer?.059:.052,h=.0237
   const ring=fine?
-    [[-.85,-1],[.84,-1],[.955,-.928],[1,-.603],[1,.692],
-      [.939,.924],[.813,1],[-.806,1],[-.964,.877],[-1,.563],[-1,-.576],[-.968,-.832]]:
-    [[-.86,-1],[.868,-1],[1,-.672],[1,.68],[.89,1],[-.85,1],[-1,.62],[-1,-.68]]
+    [[-.902,-1],[.902,-1],[.971,-.935],[1,-.776],[1,.776],
+      [.971,.935],[.902,1],[-.902,1],[-.971,.935],[-1,.776],[-1,-.776],[-.971,-.935]]:
+    [[-.908,-1],[.908,-1],[1,-.774],[1,.774],[.908,1],[-.908,1],[-1,.774],[-1,-.774]]
   const edge=ring.map(([u,v])=>{
-    const p=(a:number,c:number,z:number,bias=0):V=>{
-      const X=w*a*u,Y=h*c*v
-      return [q*(x+X+.134*Y),y+Y+.034*X+bias,z-.0031*u*u]
-    }
-    return [p(1,1,2.156),p(1,1,2.187),p(.954,.951,2.191),
-      p(.889,.864,2.1915),p(.837,.781,2.189),p(.801,.712,2.179),
-      p(.658,.617,2.177,.00048),p(.613,.559,2.183,.00091),
-      p(.428,.42,2.186,.00127)]
+    const p=(a:number,c:number,z:number,bias=0):V=>
+      [q*(x+w*a*u),y+h*c*v+bias,z-.0031*u*u]
+    return [p(1,1,2.154),p(1,1,2.188),p(.97,.935,2.191),
+      p(.934,.849,2.1915),p(.876,.798,2.189),p(.822,.721,2.179),
+      p(.637,.62,2.177,.00048),p(.58,.552,2.183,.00091),
+      p(.408,.42,2.186,.00127)]
   })
   edge.push(edge[0])
   const stock=(m:Coating,j:number,k:number)=>press(b,m,edge,q,j,k)
@@ -235,20 +233,20 @@ export function optics(b:Car,s:number,q:number){
     waist(0,d,0,.505,.649,.023),waist(.136,d,0,.505,.649,.023),
     waist(.191,d,0,.506,.648,.026),waist(.286,d,0,.506,.649,.041),
     waist(.409,d,0,.506,.649,.044),waist(.58,d,0,.506,.65,.044),
-    waist(.681,d,0,.507,.651,.043),waist(.731,d,0,.507,.651,.041),
+    waist(.681,d,0,.507,.651,.043),waist(.746,d,0,.507,.651,.041),
   ]
   const n=fine?15:mid?8:4
   for(let j=1;j<=n;j++){
     const a=j/n*Math.PI*.5,r=Math.sin(a),u=1-Math.cos(a)
-    cuts.push(waist(.731+.131*r,d-.131*u,a,
-      .507+.054*r+.038*u,.651+.018*r+.007*u,.041-.027*u))
+    cuts.push(waist(.746+.116*r,d-.116*u,a,
+      .507+.009*r+.015*u,.651+.009*r+.009*u,.041-.027*u))
   }
-  cuts.push(waist(.862,2.032,Math.PI*.5,.619,.674,.013),
-    waist(.858,1.984,Math.PI*.5,.638,.668,.011))
+  cuts.push(waist(.862,2.032,Math.PI*.5,.549,.673,.013),
+    waist(.858,1.984,Math.PI*.5,.577,.668,.011))
   // Lower flange bridges to the cooling channel. Use a different draw
   // depth in the bend so the corner never doubles back through the wing.
   const sections=cuts.map(({at,lo,hi,inset},i)=>{
-    const j=Math.max(0,(i-7)/n),k=Math.max(.056,.127-.069*j)
+    const j=Math.max(0,(i-7)/n),k=Math.max(.056,.112-.054*j)
     const h=(hi-lo)*.118
     return [at(lo-.027,k),at(lo-.014,.034),at(lo-.006,.014),
       at(lo,.009),at(lo+h*.36,.012),at(lo+h,inset),
@@ -284,9 +282,8 @@ export function optics(b:Car,s:number,q:number){
     const xs=turn?[.686,.721]:
       fine?[.307,.342,.419,.552,.63,.67]:[.307,.552,.67]
     const rows=xs.map(x=>{
-      const u=(x-.307)/.414
-      const k=turn?.0041:.0031+.00274*Math.sin(u*2.46)
-      const y=coupeLamps[1]+.004*(x-coupeLamps[0])
+      const k=turn?.0042:.00525
+      const y=coupeLamps[1]
       const p=(v:number,z:number):V=>[q*x,y+v*k,d-z]
       return [p(-1.27,.05),p(-1.16,.0051),p(-1,0),
         p(1,0),p(1.15,.004),p(1.34,.05)]
@@ -312,14 +309,43 @@ export function optics(b:Car,s:number,q:number){
   }
   guide(false)
   guide(true)
+  // The guide is held by a single black-anodised bridge drawn from
+  // the light bed. The stamped lower arris is visible below the hood.
+  // Two short returns close each cassette at its actual mould split.
+  const bracket=(x:number,end:number)=>{
+    const p=(y:number,w:number):V=>[q*x,y,d-w-.006*end]
+    return [p(.6057,.055),p(.604,.014),p(.606,.008),p(.609,.006),
+      p(.613,.006),p(.617,.011),p(.625,.033),p(.626,.058)]
+  }
+  const brow=[bracket(.289,1),bracket(.309,0),bracket(.718,0),bracket(.734,1)]
+  if(mid){
+    press(b,coal,brow,q,0,2)
+    press(b,cast,brow,q,2,3)
+    press(b,iron,brow,q,3,5)
+    press(b,darkLip,brow,q,5,7)
+  }else{
+    press(b,darkLip,brow.map(v=>[v[0],v[2],v[4],v[7]]),q)
+  }
+  t.face(brow[0],seal,[-q,0,0])
+  t.face(brow[3],seal,[q,0,0])
   if(!mid)return
+  for(const [x,w] of [[.299,.006],[.678,.005],[.727,.004]]){
+    const stay=(y:number,z:number,r:number)=>{
+      const p=(u:number,v:number):V=>[q*(x+w*u*r),y,d-z-v]
+      return [p(-1,.055),p(-1,.004),p(-.563,0),p(.467,0),p(1,.004),p(1,.055)]
+    }
+    const stem=[stay(.511,.018,1.19),stay(.581,.0078,1),stay(.608,.0078,1)]
+    press(b,coal,stem,-q,0,2)
+    press(b,x<.31?cast:darkLip,stem,-q,2,3)
+    press(b,seal,stem,-q,3)
+  }
   cell(b,q,false)
   cell(b,q,true)
   // Two stepped folds in the outboard aperture channel air toward the
   // brake curtain. Neither carries a lamp, chrome strip or fake lettering.
   for(let j=0;j<2;j++){
-    const arc=cuts.slice(7,7+n).map(({at,lo,hi},i)=>{
-      const f=i/n,h=lo+(hi-lo)*(.298+.208*j)
+    const arc=cuts.slice(7,7+n).map(({at},i)=>{
+      const f=i/n,h=.551+.023*j+.002*f*f
       const z=.018-.009*f
       return [at(h-.004,z+.035),at(h-.002,z),at(h+.001,z-.001),at(h+.005,z+.029)]
     })

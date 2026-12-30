@@ -11,28 +11,31 @@ import { lid } from './coupeReturns'
 import { ease } from './gtPlan'
 const brow=metal.satin(0x3c474c),faceplate=metal.satin(0x263034)
 
-// One radiator behind a low upper sill. The inboard edges of the brake
-// ducts sit on the same rake as the cooler cheeks. Give the two draws a
-// common leading line but a different depth behind the lip.
+// A low, full-width charge-air gallery behind the bumper. The shell
+// is drawn back onto the crash beam at the bottom. All three shutter
+// pivots sit behind the inner bevel, on twin pressed magnesium yokes.
 function mouth(b:Car,q:number){
   const {mid,fine,t}=b
   const front=(x:number,y:number,z:number):V=>[q*x,y,z]
   const lip=[
-    [0,.206],[.209,.204],[.389,.201],[.478,.201],[.499,.203],
-    [.514,.21],[.521,.221],[.542,.287],[.584,.416],[.586,.436],
-    [.581,.449],[.569,.457],[.541,.461],[.373,.466],[.146,.467],[0,.467],
+    [0,.223],[.312,.223],[.454,.223],[.49,.224],[.501,.226],
+    [.511,.232],[.518,.243],[.538,.319],[.561,.404],[.56,.421],
+    [.554,.432],[.541,.439],[.526,.441],[.392,.441],[.154,.441],[0,.441],
   ]
-  const path=fine?lip:lip.filter((_,i)=>![1,3,5,7,9,11,14].includes(i))
+  const path=fine?lip:lip.filter((_,i)=> (mid?[0,2,4,6,8,10,12,13,15]:[0,2,6,8,10,12,15]).includes(i))
+  const back=(y:number)=>2.1235+.00775*ease((y-.33)/.089)
   const throat=path.map(([x,y])=>{
-    const a=ease((y-.216)/.222)
-    const p=(dx:number,dy:number,z:number)=>front(x*dx,.338+(y-.338)*dy,z-(.025+.017*a)*x*x)
-    return [p(1.058,1.221,2.074),p(1.035,1.152,2.165),p(1.02,1.078,2.188),
-      p(1.006,1.031,2.195),p(1,1,2.196),p(.989,.953,2.191),
-      p(.968,.909,2.176),p(.954,.878,2.163),front(x*.948,.338+(y-.338)*.853,2.149-.009*x*x)]
+    const upper=ease((y-.286)/.118)
+    const p=(u:number,v:number,z:number)=>front(x*u,.332+(y-.332)*v,z-.034*x*x)
+    const floor=.332+.841*(y-.332)
+    return [p(1.104,1.5,2.075),p(1.074,1.389,2.149),
+      p(1.036,1.223,2.177),p(1.019,1.11,2.185+upper*.004),
+      p(1,1,2.184+upper*.004),p(.985,.954,2.18+upper*.003),
+      p(.976,.932,2.166),p(.956,.895,2.145),front(x*.943,floor,back(floor))]
   })
   if(mid){
     press(b,b.ink,throat,q,0,3)
-    press(b,seal,throat,q,3,4)
+    press(b,faceplate,throat,q,3,4)
     press(b,brow,throat,q,4,5)
     press(b,iron,throat,q,5,6)
     press(b,coal,throat,q,6,8)
@@ -41,72 +44,74 @@ function mouth(b:Car,q:number){
     press(b,b.ink,stock,q,0,1)
     press(b,iron,stock,q,1,3)
   }
-  const base=front(0,.337,2.149)
+  const base=front(0,.334,back(.334))
   for(let j=1;j<throat.length;j++)t.face([base,throat[j-1][8],throat[j][8]],seal,[0,0,1])
-  // Aft-shifted tips draw each foil back under the stamped perimeter.
-  // Keep the clean air side darker than the leading edges of the slots.
-  const count=fine?6:mid?4:2
-  for(let i=0;i<count;i++){
-    const h=mid?.262+i*(fine?.031:.049):.287+i*.099
-    const x=.481+.302*(h-.218)
-    const wing=(u:number)=>{
-      const r=ease((u-.345)/.207),p=(v:number,z:number)=>front(u,h+v+.003*r,z-.028*u*u)
-      return [p(-.009,2.144),p(-.004,2.172),p(-.0019,2.177),
-        p(.001,2.178),p(.0031,2.176),p(.011,2.146)]
+
+  // The blade has a rolled leading edge and a darker underside. The
+  // front edge recedes towards the end pivots to keep a single clean
+  // light line at oblique views. No crossing fins across the opening.
+  for(const [i,h] of (mid?[.264,.32,.376]:[.282,.368]).entries()){
+    const span=.488+.245*(h-.225)
+    const section=(u:number)=>{
+      const x=span*u,head=2.158-.014*u*u+.002*i
+      const p=(dy:number,z:number)=>front(x,h+dy,z)
+      return [p(-.017,2.107),p(-.011,head-.008),p(-.007,head-.001),p(-.003,head),
+        p(.001,head-.0007),p(.005,head-.006),p(.018,2.108)]
     }
-    const span=(fine?[0,.104,.243,.337,.423,x]:[0,.27,x]).map(wing)
-    if(mid){
-      press(b,coal,span,q,0,2)
-      press(b,i===0||i===count-1?brow:cast,span,q,2,4)
-      press(b,faceplate,span,q,4,5)
+    const rows=(fine?[0,.32,.592,.704,.819,1]:mid?[0,.666,1]:[0,1]).map(section)
+    if(fine){
+      press(b,coal,rows,q,0,2)
+      press(b,i===1?brow:cast,rows,q,2,4)
+      press(b,faceplate,rows,q,4,5)
+      press(b,black,rows,q,5)
     }else{
-      press(b,iron,span.map(v=>[v[0],v[3],v[5]]),q)
+      const short=rows.map(v=>[v[0],v[2],v[4],v[6]])
+      press(b,coal,short,q,0,1)
+      press(b,cast,short,q,1,2)
+      press(b,iron,short,q,2)
     }
-    t.face(span.at(-1)!,coal,[q,0,0])
   }
   if(fine){
-    for(let i=0;i<24;i++){
-      const x=.0115+i*.022
-      const y0=Math.max(.229,.226+(x-.487)*3.04)
-      const y1=.444-.032*x*x
-      const z=2.149-.009*x*x
-      const rib=(y:number)=>[front(x-.005,y,z-.004),front(x-.001,y,z+.004),
-        front(x+.002,y,z+.004),front(x+.007,y,z-.004)]
-      press(b,i%7===0?cast:iron,[rib(y0),rib(y1)],-q)
+    // The exposed strip of condenser is some 48 mm behind the frame.
+    // The lower crimp disappears under the flared bottom reveal.
+    for(let i=0;i<15;i++){
+      const x=.016+i*.031,y=.414
+      const fin=(h:number,d:number)=>[front(x-.008,h,d-.011),
+        front(x-.001,h,d+.005),front(x+.002,h,d+.005),front(x+.008,h,d-.011)]
+      press(b,i%5?black:iron,[fin(.24,2.124),fin(.333,2.126),fin(y,2.131)],-q)
     }
   }
+
+  // Boxed upright. Its foot engages the splitter while its upper end
+  // turns into the return under the light. The blade trunnions remain
+  // visible on the outboard side of the raised edge.
+  const tie=(height:number,x:number,r:number)=>{
+    const p=(k:number,z:number)=>front(x+k*r,height,z)
+    return [p(-1,2.11),p(-.832,2.15),p(-.38,2.175),p(-.246,2.178),
+      p(.183,2.178),p(.538,2.174),p(1,2.145),p(1,2.112)]
+  }
+  const uprights=[tie(.208,.327,.043),tie(.251,.332,.027),tie(.399,.351,.024),tie(.449,.354,.036)]
   if(mid){
-    // Stamped ties for the adjustable shutters: two fasteners per stay
-    // sit in the top and bottom folds, behind the leading pressure edge.
-    for(const x of [.117,.426]){
-      const stay=(y:number,r:number)=>{
-        const pt=(k:number,z:number)=>front(x+k*r,y,z-.021*x*x)
-        return [pt(-1,2.145),pt(-.67,2.172),pt(-.45,2.18),pt(.41,2.18),
-          pt(.75,2.173),pt(1,2.145)]
-      }
-      const blade=[stay(.225,.014),stay(.271,.008),stay(.389,.008),stay(.454,.013)]
-      press(b,seal,blade,-q,0,2)
-      press(b,iron,blade,-q,2,3)
-      press(b,faceplate,blade,-q,3,5)
-      if(fine)for(const y of [.239,.432]){
-        const z=2.18-.021*x*x
-        t.pipe(steel,front(x,y,z-.003),front(x,y,z+.0013),.0037,6)
-      }
+    press(b,seal,uprights,-q,0,2)
+    press(b,iron,uprights,-q,2,4)
+    press(b,faceplate,uprights,-q,4,6)
+    press(b,black,uprights,-q,6)
+    if(fine)for(const [x,y] of [[.33,.243],[.352,.414]]){
+      t.pipe(steel,front(x,y,2.171),front(x,y,2.1791),.0037,8)
     }
-    // Surface of the flush forward-range aperture and the folded
-    // mounting saddle beneath the badge. Preserve fan flow below it.
+    // The short-range radar sits under a shield rather than a bright
+    // tile on the leading edge. The pocket has a black elastomer seat.
     const mount=(x:number)=>{
-      const u=x/.084
-      const p=(y:number,d:number)=>front(x,y+.007*u*u,d-.004*u*u)
-      return [p(.384,2.141),p(.391,2.179),p(.396,2.182),p(.443,2.182),
-        p(.448,2.179),p(.456,2.146)]
+      const p=(y:number,d:number)=>front(x,y,d-.005*(x/.087)**2)
+      return [p(.36,2.107),p(.372,2.157),p(.378,2.165),p(.405,2.165),
+        p(.416,2.171),p(.422,2.142),p(.436,2.111)]
     }
-    const mountRows=[mount(0),mount(.066),mount(.084)]
-    press(b,iron,mountRows,q,0,2)
-    press(b,orbit,mountRows,q,2,3)
-    press(b,iron,mountRows,q,3,5)
-    t.face(mountRows[2],seal,[q,0,0])
-  }
+    const rows=[mount(0),mount(.073),mount(.087)]
+    press(b,iron,rows,q,0,2)
+    press(b,orbit,rows,q,2,3)
+    press(b,faceplate,rows,q,3)
+    t.face(rows[2],seal,[q,0,0])
+  }else press(b,iron,[uprights[0],uprights[3]].map(v=>[v[0],v[2],v[5],v[7]]),-q)
   curtain(b,q)
 }
 
@@ -153,19 +158,20 @@ function curtain(b:Car,q:number){
   press(b,coal,vane,-q,4,5)
   for(const i of [0,vane.length-1])t.face(vane[i],seal,[0,i?1:-1,0])
   if(!mid)return
-  for(let i=0;i<(fine?6:4);i++){
-    const u=fine?i*.159:i*.26
+  // Offset brake bleed in the lee of the vertical vane. The vanes
+  // align with the cassette inboard but stop short of the bypass slot.
+  for(const [i,u] of [.201,.476,.763].entries()){
     const v=(f:number)=>{
-      const x=.59+.066*u+.092*f
-      const y=.243+.225*u+.018*f
-      const p=(h:number,z:number)=>at(x,y+h,z)
-      return [p(-.009,-.072),p(-.003,-.019),p(.001,-.018),p(.012,-.072)]
+      const x=.576+.081*u+.094*f
+      const y=.211+.225*u
+      const p=(h:number,z:number)=>at(x,y+h,z-.006*f)
+      return [p(-.013,-.073),p(-.006,-.027),p(-.003,-.024),p(.003,-.024),p(.017,-.072)]
     }
-    const blade=[v(0),v(.41),v(1)]
-    press(b,coal,blade,q,0,1)
-    press(b,i===0?brow:cast,blade,q,1,2)
-    press(b,iron,blade,q,2,3)
-    for(const j of [0,2])t.face(blade[j],seal,[j?q:-q,0,0])
+    const blade=fine?[v(0),v(.533),v(1)]:[v(0),v(1)]
+    press(b,coal,blade,q,0,2)
+    press(b,i===1?brow:cast,blade,q,2,3)
+    press(b,iron,blade,q,3)
+    for(const j of [0,blade.length-1])t.face(blade[j],seal,[j?q:-q,0,0])
   }
 }
 
