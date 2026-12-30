@@ -24,6 +24,7 @@ import { forms } from '../view/forms'
 import { frost as hold, mounds } from '../land/frost'
 import { reading } from '../land/reading'
 import { grassOrbit } from '../renderer/grassOrbit'
+import { parkedCraft, plotCache } from '../renderer/plotCache'
 import { sharedSurvey } from '../land/shared'
 import { drying } from '../land/sere'
 import { beach, clearance, elevation, lush, portSite, sowing, sown, type LandData } from '../land/field'
@@ -314,6 +315,20 @@ void main(){
   ${
     traced
       ? `gN=n;gTone=tone;gRough=mix(.5,.82,bladeL.z);gKind=bladeL.z>.6?1.:3.;gSun=bladeL.x;gAo=bladeL.y;
+  exposedLeaf=1.-smoothstep(0.,.12,bladeL.z);
+  if(moisture.x>0.){
+    // At less than a pixel the two sides of the fold share a highlight.
+    // Measure the whole quad, even across the edge of the snow.
+    float spread=length(fwidth(bladeS))+.32*length(fwidth(bladeN));
+    float unresolved=smoothstep(.105,.71,spread)*moisture.x*moisture.y*moisture.z*exposedLeaf;
+    if(unresolved>0.){
+      vec3 centre=normalize(bladeN);
+      centre.y=abs(centre.y);
+      vec3 tuft=normalize(.46*centre+vec3(0.,.54,0.));
+      gN=normalize(mix(n,tuft,.86*unresolved));
+      gTone*=1.-.30*unresolved*smoothstep(.14,.55,max(tone.r,tone.g));
+    }
+  }
   grow();gl_FragColor=vec4(0.);`
       : 'gl_FragColor=grassLight(tone,n,bladeL.xy,1.-bladeL.z);'
   }
@@ -866,6 +881,8 @@ export function lawn(
     prepared: 0,
     reused: 0,
     spareBytes: 0,
+    dormantBytes: 0,
+    resumed: 0,
     ms: 0,
     worst: 0,
     blades: 0,
@@ -945,6 +962,11 @@ export function lawn(
 
   const plots = new Map<string, Held>()
   const orbit = grassOrbit()
+  const parked = parkedCraft()
+  const dormant = plotCache<Held>(300, 16 * 1024 * 1024, clear)
+  // Outside the active disc the height slot can wrap under another plot.
+  // Keep only the identity of its last upload, never a mesh reference.
+  const owner = new Array<Float32Array | undefined>(wrap * wrap)
   let preparing = 0, room = true
   function forget(p: Held) {
     if (!p.reserve) return
@@ -1010,9 +1032,11 @@ export function lawn(
     }
     p.slot = slot
     const texture = table.getInternalTexture()
-    if (!moved || !texture) return
     const u = ((p.i % wrap) + wrap) % wrap,
       v = ((p.j % wrap) + wrap) % wrap
+    const index = v * wrap + u
+    if (!texture || (!moved && owner[index] === slot)) return
+    owner[index] = slot
     engine.updateTextureData(texture, slot, u * each, v * each, each, each)
   }
   let next = 0
@@ -1020,11 +1044,31 @@ export function lawn(
     part?.mesh.dispose()
     part?.buffer.dispose()
   }
+  // Litter drops out well before a whole plot leaves the active disc.
+  const debris = plotCache<NonNullable<Held['still']>>(40, 2 * 1024 * 1024, drop)
   function clear(p: Held) {
     forget(p)
     drop(p.blades)
     drop(p.still)
     p.blades = p.still = undefined
+  }
+  function nearCraft(p: Held) {
+    const dx = (p.i + 0.5) * span + root.position.x, dz = (p.j + 0.5) * span + root.position.z
+    return dx * dx + dz * dz <= 40 * 40
+  }
+  function retirePlot(key: string, p: Held, resting: boolean) {
+    if (!resting || !p.blades || !p.slot || !nearCraft(p)) {
+      clear(p)
+      return
+    }
+    forget(p)
+    p.blades.mesh.setEnabled(false)
+    p.still?.mesh.setEnabled(false)
+    const size = p.blades.bytes + (p.still?.bytes ?? 0) + (p.ranks?.byteLength ?? 0) +
+      p.slot.byteLength + (p.sunk?.byteLength ?? 0)
+    // Keep a new identity. A late worker answer for the old one must stay
+    // invalid even after a round trip to exactly the same plot.
+    dormant.keep(key, { ...p, asked: p.level, reserved: undefined, strewn: !!p.still }, size)
   }
   function place(name: string, p: Held, material: ShaderMaterial) {
     const mesh = new Mesh(name, scene)
@@ -1164,6 +1208,9 @@ export function lawn(
     wanted = []
     let waitingForReserve = false
     const lowEye = orbit(x, y, z, lens?.globalPosition, engine.getDeltaTime(), level)
+    const resting = parked(root.position, engine.getDeltaTime())
+    if (!resting && dormant.size) dormant.trim(12)
+    if (!resting && debris.size) debris.trim(4)
     const predict = lowEye && engine.getRenderingCanvas()?.dataset.state === 'ready' &&
       room && preparing < 3 ? lowEye : undefined
     const spare: { distance: number; key: string; plot: Held; to: number }[] = []
@@ -1197,6 +1244,16 @@ export function lawn(
           if (dx * dx + dz * dz > apron * apron) continue
           const key = i + ' ' + j
           let p = plots.get(key)
+          if (!p && dormant.size) {
+            p = dormant.take(key)
+            if (p) {
+              // The contact mesh or a finer tile may have arrived while
+              // this was hidden. Refresh heights before culling any roots.
+              settle(p)
+              plots.set(key, p)
+              stats.resumed++
+            }
+          }
           if (!p) {
             const low = level((i + 0.5) * span, (j + 0.5) * span)
             plots.set(key, (p = { i, j, level: 99, asked: 99, strewn: false, near: 0, low, high: low }))
@@ -1229,6 +1286,14 @@ export function lawn(
           while (to && levels[to].from > d) to--
           const held = p
           // Grass first, then what lies between it.
+          if (!p.strewn && p.near < litterRange + 0.5 && debris.size) {
+            p.still = debris.take(key)
+            if (p.still) {
+              p.strewn = true
+              settle(p)
+              bound(p.still.mesh, p)
+            }
+          }
           if (!p.strewn && p.near < litterRange + 0.5)
             wanted.push({
               rank: p.near + 5 + (ahead < -span ? 8 : 0),
@@ -1285,13 +1350,16 @@ export function lawn(
     for (const [key, p] of plots) {
       const off = Math.hypot((p.i + 0.5) * span - x, (p.j + 0.5) * span - z)
       if (!reach || off > reach + 3 * span) {
-        clear(p)
+        retirePlot(key, p, resting)
         plots.delete(key)
         continue
       }
       if (p.slot && (order++ - next + plots.size) % plots.size < settling) settle(p)
       if (p.still && p.near > litterRange + span) {
-        drop(p.still)
+        if (resting && nearCraft(p)) {
+          p.still.mesh.setEnabled(false)
+          debris.keep(key, p.still, p.still.bytes)
+        } else drop(p.still)
         p.still = undefined
         p.strewn = false
       }
@@ -1329,12 +1397,13 @@ export function lawn(
       ...fields.update(x, y, z, !paved, stretch, advance, gaze, cone, (task, done) => {
         const id = turn++
         ask({ afar: { ...task, id } }, id, ({ plot }) => done(plot!))
-      }),
+      }, resting),
     )
     stats.draws += fields.stats.draws
     stats.blades += fields.stats.blades
     stats.triangles += fields.stats.blades
-    stats.bytes += fields.stats.bytes
+    stats.dormantBytes = dormant.bytes + debris.bytes + fields.stats.dormantBytes
+    stats.bytes += fields.stats.bytes + stats.dormantBytes
     wanted.sort((a, b) => a.rank - b.rank)
     // Never submit optional jobs while even one current plot
     // is queued. Keep half the flight slots free for a change of mind.
@@ -1368,6 +1437,9 @@ export function lawn(
       wanted.length = 0
       for (const p of plots.values()) clear(p)
       plots.clear()
+      dormant.trim()
+      debris.trim()
+      owner.length = 0
       fields.dispose()
       table.dispose()
       for (const m of nearMaterials) m.dispose()

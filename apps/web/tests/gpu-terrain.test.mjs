@@ -15,7 +15,9 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
     assert.equal(row.light[3], id.endsWith('.probe') ? 1 : 0, id)
     assert.ok(row.meta[1] > 0 && row.meta[2] > 0, id + ' has no light')
     const water = /pond|flooded/.test(id)
-    assert.equal(Math.round(255 * row.meta[3]),water ? 5 : 1,id + ' lost material kind')
+    const damp = id.endsWith('.damp')
+    assert.equal(Math.round(255 * row.meta[3]),water ? 5 : damp ? 3 : 1,id + ' lost material kind')
+    if (!water) assert.equal(Math.round(255 * row.meta[0]),damp ? 191 : 0,id + ' incorrect receiver')
     if (id.startsWith('tile.') && !water) {
       const contact = rows[id.replace('tile.', 'contact.')]
       assert.ok(distance(row.base,contact.base) < .01, id + ' changes across the contact boundary')
@@ -23,6 +25,12 @@ if (process.argv.includes('--gpu')) test('both terrain grids shade local climate
     }
   }
   const dry = rows['tile.soil']
+  for (const stage of ['tile','contact']) {
+    const soil = rows[stage + '.soil'], damp = rows[stage + '.damp']
+    assert.deepEqual(rows[stage + '.covered'],soil)
+    assert.deepEqual(rows[stage + '.wash'],soil)
+    assert.ok(damp.base.every((v,i) => v < soil.base[i]),stage + ' lost wet darkening or gloss')
+  }
   for (const key of ['grass','sand','ash','ice','snow','forest','shore']) {
     const d = distance(rgb(rows['tile.' + key]),rgb(dry))
     assert.ok(d > .025, key + ' looks like soil (' + d + ')')

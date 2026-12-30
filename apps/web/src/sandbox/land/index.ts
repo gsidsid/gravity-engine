@@ -151,6 +151,7 @@ export function createLand(
       'prevailing',
       'tick',
       'climateAir',
+      'moisture',
       'viewDistance',
       ...(cover ? ['cloudBody', 'cloudStyle', 'cloudKind'] : []),
       'glimpse',
@@ -243,6 +244,8 @@ export function createLand(
       'detailGrain',
       'mantle',
       'shoreLevel',
+      'waterLimits',
+      'shelterAt',
       'lay',
       'season',
       'strewnFrame',
@@ -319,7 +322,12 @@ export function createLand(
       .setTexture('pebbled', pebbled)
       .setVector4('pebbledFrame', pebbledFrame)
       .setFloat('smallest', 0.015)
-    if (pipeline) slopes.onBindObservable.add(() => slopes.getEffect()?.setFloat4('mantle', ...pipeline.mantle))
+    if (pipeline) slopes.onBindObservable.add(() => {
+      const effect = slopes.getEffect()
+      if (!effect) return
+      effect.setFloat4('mantle', ...pipeline.mantle)
+      pipeline.bindGroundRain(effect, true)
+    })
     // A cube texel spans many display pixels. The relief search must
     // follow the lens drawing this surface without moving any live LOD.
     // Each grid program owns its full set of attributes and defines.
@@ -584,7 +592,10 @@ export function createLand(
     growth = grown
     if (growth.turf) growth.turf.drawn.height = displayedHeight
     tiles?.settled(grown.settle)
-    growth.materials.forEach(light)
+    for (const plant of growth.materials) {
+      light(plant)
+      if (pipeline) plant.onBindObservable.add(() => pipeline.bindGroundRain(plant.getEffect(), false))
+    }
     if (sunken) light(sunken.material)
     growth.place(fine)
     if (fine && inset) growth.footprint.set(limits[0], limits[1], limits[2], limits[3])

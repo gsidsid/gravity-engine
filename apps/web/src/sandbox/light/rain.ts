@@ -5,6 +5,7 @@ import { camera, heatedFloorKind, portCoverage } from './glsl'
 import { bankLimit, sheets } from './ledger'
 import { deposits, liquids, type Deposit, type Liquid } from './matter'
 import { sheetRead, snowNoise, snowRead } from './snow'
+import { rainReceiver } from '../renderer/rainGround.ts'
 import foundations from '../urban/admiralty/foundations.json' with { type: 'json' }
 
 const [gateX, gateZ, deckY, gateCos, gateSin] = foundations.ice.axis.map(v => v.toFixed(1))
@@ -14,6 +15,11 @@ const [gateX, gateZ, deckY, gateCos, gateSin] = foundations.ice.axis.map(v => v.
 export type Weather = {
   /** Water held by the ground, 0 dry to 1 soaked. It outlasts the rain. */
   wet: number
+  /** Free water in millimetres and continuous snow depths in metres,
+   * before stepping them for the snow sheets. */
+  waterMm: number
+  lying: number
+  seasonal: number
   /** Rate of the falling rain, mm per hour. */
   rain: number
   /** Settled snow, metres, and falling snow, mm per hour of water. */
@@ -45,6 +51,9 @@ export type Weather = {
 }
 export const calmWeather = (): Weather => ({
   wet: 0,
+  waterMm: 0,
+  lying: 0,
+  seasonal: 0,
   rain: 0,
   snowDepth: 0,
   pack: [0, 0, 1],
@@ -181,6 +190,7 @@ layout(location=2) out vec4 outMeta;` +
   snowNoise +
   snowRead +
   sheetRead +
+  rainReceiver +
   String.raw`
 uniform highp sampler2D depthMap;
 uniform sampler2D surfaceNormal,surfaceBase,surfaceMeta;
@@ -379,6 +389,9 @@ void main(){
   outNormal=texelFetch(surfaceNormal,p,0);
   outBase=texelFetch(surfaceBase,p,0);
   vec4 meta=texelFetch(surfaceMeta,p,0);
+  // Restore kind and physical metal before any exit, including distant
+  // foliage. Static soil is already stained and carries only its pool.
+  int receiver=rainReceiver(meta);
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
   // A liquid brings its own ripples, foam and ice.
@@ -539,103 +552,131 @@ void main(){
   // The wash keeps a ragged band above the water wet, whatever the weather.
   float above=P.y+fallen(P)-tide.x;
   bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
+  bool openGround=wild&&!washed&&!settled&&!frosty;
+  if(receiver==63&&openGround)return;
   if((wetness>.01||washed)&&reach>0.){
-    float level=smoothstep(.9,.985,n.y);
-    float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
-    float fine=value(at.xz*3.1+at.y*2.)*.6+value(at.xz*11.)*.4;
-    // Open, porous places dry first. Hollows keep their water longest.
-    float dry=.55*broad+.45*fine;
-    float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
-    if(washed)damp=max(damp,1.-smoothstep(.45,1.,above/tide.y+.5*(broad-.5)+.25*(fine-.5)));
-    // Water leaves a wall in runs from its top edge, so it is never evenly wet.
-    float steep=1.-smoothstep(.35,.8,g.y);
-    float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
-    float runs=steep>0.?smoothed(vec2(across*1.7,at.y*.11))*.5+smoothed(vec2(across*7.,at.y*.31+3.))*.5:0.;
-    // While it rains a closed film runs down.
-    damp*=mix(1.,smoothstep(.28,.58,runs),(ship?0.:steep)*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
-    // Hulls and walls are painted or sealed. Open ground drinks.
-    float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
-    // On paint and metal the film gathers in runs down the slope. They are darker
-    // and smoother than the thin film between them, and they dry last.
-    float sealed=1.-porous,slide=length(g.xz),run=.5;
-    if(sealed>.01&&slide>.05){
-      // Lanes keep to the axes of the ship or the site. Lanes across the slope of
-      // each pixel would bend into rings on a curved hull.
-      vec2 d=abs(g.xz)/slide;
-      float turned=smoothstep(.62,.78,d.x),share=smoothstep(.12,.4,slide),along=-at.y+.25*(at.x+at.z)*(1.-slide);
-      vec3 trails=vec3(0.);
-      if(turned<1.)trails.xy+=rivulets(at.x,along,px,damp)*(1.-turned);
-      if(turned>0.)trails.xz+=rivulets(at.z,along,px,damp)*turned;
-      float seen=share*(1.-smoothstep(.02,.06,px));
-      run=mix(.5,max(trails.x,.4*smoothstep(.35,.75,broad+.3*(fine-.5))),seen);
-      damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
-      // A run is round, so it catches light from the side.
-      N=normalize(N+(vec3(trails.y,0.,trails.z)*axes)*.55*seen*sealed*min(1.,damp*2.));
-    }
-    float grey=dot(albedo,vec3(.3,.6,.1));
-    // Water in the pores traps light: darker and a little more saturated.
-    vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
-    albedo=mix(albedo,max(soaked,vec3(0.)),damp);
-    // Paint and metal carry a film with a sheen, darker for the light it traps.
-    albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
-    // Rough ground only darkens. It turns to a mirror where water stands.
-    float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
-    // The leaves of a spray share a normal but point every way, so they never
-    // mirror the sky together.
-    if(kind==3)sheen=max(sheen,.52);
-    rough=mix(rough,min(rough,sheen),damp);
-    // Between the runs water stands on paint and metal in drops.
-    if(sealed>.3&&kind!=3&&px<.012){
-      float many=.95*sealed*min(1.,damp*2.5)*(1.-.6*run);
-      for(int i=0;i<3;i++){
-        float size=i==0?.045:i==1?.029:.017,seen=1.-smoothstep(.1,.26,px/size);
-        if(seen<=0.)continue;
-        vec4 drop=beads(at+float(i)*3.7,g,size,many);
-        if(drop.w<=0.)continue;
-        N=normalize(N+(drop.xyz*axes)*.85*seen);
-        rough=mix(rough,.04,seen);
-        // Each is a small lens: dark at its rim, bright in the middle.
-        albedo*=mix(1.,.62+.5*drop.w,seen*(1.-metal));
+    float owned=washed?0.:receiver<0?float(-receiver)/127.:min(1.,float(receiver)/63.);
+    vec3 plain=albedo,authored=N;
+    float finish=rough,pool=0.;
+    if(owned<1.){
+      float level=smoothstep(.9,.985,n.y);
+      float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
+      float fine=value(at.xz*3.1+at.y*2.)*.6+value(at.xz*11.)*.4;
+      // Open, porous places dry first. Hollows keep their water longest.
+      float dry=.55*broad+.45*fine;
+      float damp=clamp(wetness*1.75-dry*.75,0.,1.)*reach;
+      if(washed)damp=max(damp,1.-smoothstep(.45,1.,above/tide.y+.5*(broad-.5)+.25*(fine-.5)));
+      // Water leaves a wall in runs from its top edge, so it is never evenly wet.
+      float steep=1.-smoothstep(.35,.8,g.y);
+      float across=steep>0.?dot(at.xz,normalize(vec2(-g.z,g.x)+1e-4)):0.;
+      float runs=steep>0.?smoothed(vec2(across*1.7,at.y*.11))*.5+smoothed(vec2(across*7.,at.y*.31+3.))*.5:0.;
+      // While it rains a closed film runs down.
+      damp*=mix(1.,smoothstep(.28,.58,runs),(ship?0.:steep)*.8*(1.-.65*smoothstep(0.,6.,fall.y)));
+      // Hulls and walls are painted or sealed. Open ground drinks.
+      float porous=ship?0.:smoothstep(mix(.4,.66,steep),mix(.82,.95,steep),rough)*(1.-metal);
+      // On paint and metal the film gathers in runs down the slope. They are darker
+      // and smoother than the thin film between them, and they dry last.
+      float sealed=1.-porous,slide=length(g.xz),run=.5;
+      if(sealed>.01&&slide>.05){
+        // Lanes keep to the axes of the ship or the site. Lanes across the slope of
+        // each pixel would bend into rings on a curved hull.
+        vec2 d=abs(g.xz)/slide;
+        float turned=smoothstep(.62,.78,d.x),share=smoothstep(.12,.4,slide),along=-at.y+.25*(at.x+at.z)*(1.-slide);
+        vec3 trails=vec3(0.);
+        if(turned<1.)trails.xy+=rivulets(at.x,along,px,damp)*(1.-turned);
+        if(turned>0.)trails.xz+=rivulets(at.z,along,px,damp)*turned;
+        float seen=share*(1.-smoothstep(.02,.06,px));
+        run=mix(.5,max(trails.x,.4*smoothstep(.35,.75,broad+.3*(fine-.5))),seen);
+        damp*=mix(1.,run,sealed*(1.-smoothstep(.5,.95,wetness)));
+        // A run is round, so it catches light from the side.
+        N=normalize(N+(vec3(trails.y,0.,trails.z)*axes)*.55*seen*sealed*min(1.,damp*2.));
       }
-    }
-    // Water runs down walls in threads.
-    if(level<.5&&fall.y>0.){
-      float lane=across*23.+1.3*(smoothed(vec2(across*3.,at.y*.9))-.5);
-      float thread=smoothstep(.56,.72,value(vec2(lane,at.y*.35+fall.w*1.3)))*smoothstep(.02,.004,px);
-      rough=mix(rough,.05,thread*damp*.8);
-      // A bead of water bends the light to both sides.
-      vec3 side=normalize(vec3(-g.z,0.,g.x)+1e-5);
-      N=normalize(N+(side*axes)*(value(vec2(lane+.35,at.y*.35+fall.w*1.3))-value(vec2(lane-.35,at.y*.35+fall.w*1.3)))*1.1*thread*damp);
-    }
-    if(!ship&&(kind==1||deiced)){
-      // Low places fill first, with a shore as uneven as the ground.
-      float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
-      // Soil and grass drink, and only their hollows stand in water.
-      vec2 plot=(site.xz-plan.xy)/plan.zw;
-      bool built=textureSize(roof,0).x>1&&all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
-      float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
-      float pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness);
-      if(pool>0.){
-        // Wind keeps open water from being a perfect mirror.
-        vec2 w=at.xz*3.1+fall.w*vec2(.9,.5);
-        float near=1.-smoothstep(.02,.12,px);
-        vec3 flat_=normalize(vec3((smoothed(w)-.5)*.05*near,1.,(smoothed(w+37.)-.5)*.05*near));
-        float film=.05;
-        if(fall.y>0.){
-          // The widest splash has a radius of .52 cells. Fine impacts
-          // leave first, keeping their share of specular roughness.
-          float hit=clamp(fall.y/14.,.08,1.);
-          vec3 drops=vec3(stays(1.04/2.6,distanceM),stays(1.04/3.7,distanceM),stays(1.04/4.8,distanceM));
-          if(drops.x>0.){
-            vec2 r=rings(site.xz,fall.w,hit,drops);
-            flat_=normalize(flat_+vec3(-r.x*.16,0.,-r.y*.16));
-          }
-          film+=.016*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
+      float grey=dot(albedo,vec3(.3,.6,.1));
+      // Water in the pores traps light: darker and a little more saturated.
+      vec3 soaked=mix(vec3(grey),albedo,1.18)*mix(vec3(.86),liquid.rgb,porous);
+      albedo=mix(albedo,max(soaked,vec3(0.)),damp);
+      // Paint and metal carry a film with a sheen, darker for the light it traps.
+      albedo*=1.-(.22+.26*run)*damp*sealed*(1.-metal);
+      // Rough ground only darkens. It turns to a mirror where water stands.
+      float sheen=mix(min(rough,liquid.a*mix(1.5,.35,run)),mix(.62,.36,smoothstep(.35,.75,broad+.3*(fine-.5))),porous);
+      // The leaves of a spray share a normal but point every way, so they never
+      // mirror the sky together.
+      if(kind==3)sheen=max(sheen,.52);
+      rough=mix(rough,min(rough,sheen),damp);
+      // Between the runs water stands on paint and metal in drops.
+      if(sealed>.3&&kind!=3&&px<.012){
+        float many=.95*sealed*min(1.,damp*2.5)*(1.-.6*run);
+        for(int i=0;i<3;i++){
+          float size=i==0?.045:i==1?.029:.017,seen=1.-smoothstep(.1,.26,px/size);
+          if(seen<=0.)continue;
+          vec4 drop=beads(at+float(i)*3.7,g,size,many);
+          if(drop.w<=0.)continue;
+          N=normalize(N+(drop.xyz*axes)*.85*seen);
+          rough=mix(rough,.04,seen);
+          // Each is a small lens: dark at its rim, bright in the middle.
+          albedo*=mix(1.,.62+.5*drop.w,seen*(1.-metal));
         }
-        N=normalize(normalize(mix(n,flat_,pool))*turn);
-        rough=mix(rough,film,pool);
-        albedo*=mix(1.,.62,pool);
       }
+      // Water runs down walls in threads.
+      if(level<.5&&fall.y>0.){
+        float lane=across*23.+1.3*(smoothed(vec2(across*3.,at.y*.9))-.5);
+        float thread=smoothstep(.56,.72,value(vec2(lane,at.y*.35+fall.w*1.3)))*smoothstep(.02,.004,px);
+        rough=mix(rough,.05,thread*damp*.8);
+        // A bead of water bends the light to both sides.
+        vec3 side=normalize(vec3(-g.z,0.,g.x)+1e-5);
+        N=normalize(N+(side*axes)*(value(vec2(lane+.35,at.y*.35+fall.w*1.3))-value(vec2(lane-.35,at.y*.35+fall.w*1.3)))*1.1*thread*damp);
+      }
+      if(!ship&&(kind==1||deiced)){
+        // Low places fill first, with a shore as uneven as the ground.
+        float low=1.-(smoothed(at.xz*.083)*.5+smoothed(at.xz*.31+5.)*.3+smoothed(at.xz*1.3)*.13+fine*.07);
+        // Soil and grass drink, and only their hollows stand in water.
+        vec2 plot=(site.xz-plan.xy)/plan.zw;
+        bool built=textureSize(roof,0).x>1&&all(greaterThan(plot,vec2(0.)))&&all(lessThan(plot,vec2(1.)))&&textureLod(roof,plot,0.).r>-40.;
+        float fill=mix(.95,built?.565:.69,smoothstep(.12,.95,wetness));
+        pool=smoothstep(fill,fill+.045,low)*level*reach*step(.05,wetness)*(1.-owned);
+      }
+    }
+    if(owned>0.){
+      if(receiver<0){
+        // A waxy leaf sheds fresh drops faster than soil. Keep its own
+        // normal, the exposure to rain above it and its broad highlight.
+        float up=clamp(.25+.75*n.y,0.,1.);
+        float drops=reach*(.58*fall.x+.42*smoothstep(0.,5.,fall.y))*(.72+.28*up);
+        plain*=mix(vec3(1.),vec3(.59,.65,.58),drops);
+        float wax=clamp(.625-.085*up+.16*(finish-.58),.54,.625);
+        finish=mix(finish,wax,drops);
+      }else if(receiver>63){
+        // Only resolved standing water gets a level normal and rings.
+        pool=float(receiver-63)/63.*reach*smoothstep(.67,.98,n.y);
+      }
+      albedo=mix(albedo,plain,owned);
+      rough=mix(rough,finish,owned);
+      N=owned>=1.?authored:normalize(mix(N,authored,owned));
+      if(receiver==-127&&openGround){
+        outBase=vec4(sqrt(max(albedo,vec3(0.))),rough);
+        return;
+      }
+    }
+    if(pool>0.){
+      // Wind keeps open water from being a perfect mirror.
+      vec2 w=at.xz*3.1+fall.w*vec2(.9,.5);
+      float near=1.-smoothstep(.02,.12,px);
+      vec3 flat_=normalize(vec3((smoothed(w)-.5)*.05*near,1.,(smoothed(w+37.)-.5)*.05*near));
+      float film=.05;
+      if(fall.y>0.){
+        // The widest splash has a radius of .52 cells. Fine impacts
+        // leave first, keeping their share of specular roughness.
+        float hit=clamp(fall.y/14.,.08,1.);
+        vec3 drops=vec3(stays(1.04/2.6,distanceM),stays(1.04/3.7,distanceM),stays(1.04/4.8,distanceM));
+        if(drops.x>0.){
+          vec2 r=rings(site.xz,fall.w,hit,drops);
+          flat_=normalize(flat_+vec3(-r.x*.16,0.,-r.y*.16));
+        }
+        film+=.016*sqrt(hit)*max(0.,1.-dot(drops,drops)/3.);
+      }
+      N=normalize(normalize(mix(n,flat_,pool))*turn);
+      rough=mix(rough,film,pool);
+      albedo*=mix(1.,.62,pool);
     }
   }
 

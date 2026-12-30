@@ -212,7 +212,12 @@ fn resolve(id: vec2i, base: vec2i) -> vec4f {
     let terrain = textureLoad(emission, s.front, 0).a;
     if (terrain < 0.) { depth = -16. * terrain; }
   }
-  let code = i32(textureLoad(surfaceMeta, s.front, 0).a * 255. + .5);
+  // Motion uses the pre-weather surface. Tagged soil is stationary,
+  // while a leaf keeps its wind response. Body tags never carry rain.
+  let rawSurface = textureLoad(surfaceMeta, s.front, 0);
+  let rawCode = i32(rawSurface.a * 255. + .5);
+  let receiver = i32(rawSurface.r * 255. + .5);
+  let code = select(rawCode, 1, rawCode == 3 && receiver > 128 && receiver < 255);
   var sky = s.nearest >= 1.;
   let ship = !sky && (code / 8 == 1 || depth < camera.shipDepth);
   let centreUV = (vec2f(s.front) + .5) / camera.full;

@@ -10,6 +10,9 @@ uniform detailGrain: f32;
 uniform extent: vec3f;
 uniform lay: vec2f;
 uniform season: vec2f;
+uniform moisture: vec4f;
+uniform waterLimits: vec4f;
+uniform shelterAt: vec4f;
 
 var skin: texture_2d<f32>;
 var skinSampler: sampler;
@@ -27,6 +30,7 @@ struct Surface {
   sun: f32,
   sky: f32,
   water: f32,
+  soil: f32,
 }
 
 fn reflectance(c: vec3f) -> vec3f {
@@ -110,8 +114,13 @@ fn ground(p: vec3f, n: vec3f, footprint: f32, big: vec4f, mid: vec4f, fine: vec4
     tone *= 1. + dot(weight,cos(layers)) * .63;
   }
   let sky = (1. - .30 * saturate(-fragmentInputs.side.w * 1.6)) * saturate(.95 + .34 * grain);
-  return Surface(tone * (1. - .28 * wet), slope, mix(.84, .34, max(ice * (1. - snow), wet * .66)),
-    fragmentInputs.illumination.x, fragmentInputs.illumination.y * sky, 0.);
+  var porous = 1. - smoothstep(.01,.54,max(max(rock, lava.x),max(ice,snow)));
+#ifdef SHORE
+  porous *= 1. - beach;
+#endif
+  let wash = wet * (1. - porous * uniforms.moisture.x);
+  return Surface(tone * (1. - .28 * wash), slope, mix(.84, .34, max(ice * (1. - snow), wash * .66)),
+    fragmentInputs.illumination.x, fragmentInputs.illumination.y * sky, 0.,porous);
 }
 `
 
@@ -227,6 +236,7 @@ fn street(p: vec2f, width: f32, wear: f32, surface: ptr<function, Surface>) {
     }
   }
   let road = 1. - smoothstep(-width,.18 + width,nearest);
+  (*surface).soil *= smoothstep(0.,3.1 + width,nearest);
   if (road <= 0.) { return; }
   let thin = (1. - smoothstep(.08,.6,width)) * (1. - smoothstep(.026,.074 + width,abs(nearest + .39)));
   let paint = select(.4, 1., fract(phase / 8.) < .52 && !pad);
@@ -309,6 +319,35 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     surface.slope = mix(surface.slope,vec3f(.032 * (fine.x - .5),0.,.032 * (fine.y - .5)),water);
     surface.water = water * (1. - lid);
   }
+  // Absorb rain in bare ground at its own material scale. The weather
+  // pass gets only the fraction of open water with a resolvable edge.
+  var soilByte = 0.;
+  let rain = uniforms.moisture;
+  if (rain.x > 0. && surface.soil > 0. && pooled <= -.09 && uniforms.glimpse.a <= 0.) {
+    let here = uniforms.cameraPosition + fragmentInputs.sight;
+    let limits = uniforms.waterLimits;
+    let shelter = uniforms.shelterAt;
+    let radius = length(here.xz);
+    let height = here.y + radius * radius * limits.z;
+    let error = limits.w * range;
+    let margin = .15 + error * (abs(fragmentInputs.sight.y) + limits.z * range * (2. * radius + range * error));
+    var clear = smoothstep(.05,1.8,height - limits.x - margin);
+    clear *= 1. - shelter.w * smoothstep(-55.,0.,height + margin - limits.y);
+    clear *= smoothstep(272.15,277.15,fragmentInputs.biome.z);
+    if (shelter.z > 0.) { clear *= smoothstep(0.,750.,length(here.xz - shelter.xy) - shelter.z - error * range); }
+    let share = saturate(surface.soil * rain.x * rain.y * clear * (1. - crowns));
+    let hollow = 1. - dot(vec3f(mid.z, mid.w, fine.z), vec3f(.58,.28,.14));
+    let held = rain.w * smoothstep(.93,.998,n.y);
+    let resolved = 1. - smoothstep(.08,.56,footprint);
+    let pool = held * smoothstep(.78,.93,hollow) * resolved * smoothstep(.72,1.,share);
+    soilByte = floor(63. * share * (1. + pool) + .5);
+    let mean = held * smoothstep(.415,.83,hollow) * (1. - resolved);
+    let amount = min(1.,soilByte / 63.) * saturate(rain.z * (.84 + .29 * hollow));
+    let stain = mix(vec3f(.41,.435,.445),vec3f(.515,.575,.50),fragmentInputs.green.x);
+    surface.tone *= mix(vec3f(1.),stain * (1. - .25 * mean),amount);
+    let grainRoughness = clamp(.67 - .16 * hollow + .084 * fragmentInputs.green.x,.51,.75);
+    surface.roughness = mix(surface.roughness,min(surface.roughness,mix(grainRoughness,.47,mean)),amount);
+  }
   let plane = normalize(mix(n,vec3f(0.,1.,0.),surface.water));
   let perturbed = normalize(plane + surface.slope - dot(plane,surface.slope) * plane);
   let world = normalize((uniforms.world * vec4f(perturbed,0.)).xyz);
@@ -318,10 +357,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (fragmentInputs.position.z > .999996) { mark.a = -.0625 / max(fragmentInputs.position.w,1e-6); }
 #endif
   if (uniforms.glimpse.a > 0.) { mark = vec4f(reflected(world,surface,range),1.); }
-  let kind = select(1.,5.,surface.water > .5);
+  let kind = select(select(1.,5.,surface.water > .5),3.,soilByte > 0.);
+  let metal = select(.02 * surface.water,(128. + soilByte) / 255.,soilByte > 0.);
   fragmentOutputs.fragData0 = mark;
   fragmentOutputs.fragData1 = encodeNormal(world);
   fragmentOutputs.fragData2 = vec4f(sqrt(saturate(surface.tone)),surface.roughness);
-  fragmentOutputs.fragData3 = vec4f(.02 * surface.water,saturate(surface.sun),.25 + .75 * saturate(surface.sky),kind / 255.);
+  fragmentOutputs.fragData3 = vec4f(metal,saturate(surface.sun),.25 + .75 * saturate(surface.sky),kind / 255.);
 }
 `

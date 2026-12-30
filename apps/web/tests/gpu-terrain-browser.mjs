@@ -38,7 +38,8 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
       ash:{burnt:[1,0,0,0]}, ice:{state:[0,1,0,0]},
       snow:{cold:true,arid:[0,0,1,0]}, cliff:{normal:[.8,.6,0]},
       forest:{woods:1,range:3000}, pond:{depth:.65,range:3000},
-      flooded:{woods:1,depth:.65,range:3000}, shore:{height:.1}, probe:{probe:true},
+      flooded:{woods:1,depth:.65,range:3000,rain:true}, shore:{height:.1}, probe:{probe:true,rain:true},
+      damp:{rain:true}, covered:{rain:true,roof:240}, wash:{rain:true,tide:2}, frozen:{rain:true,cold:true},
     }
     for (const [key, settings] of Object.entries(cases)) {
       if (!tiled && settings.depth) continue
@@ -67,6 +68,9 @@ export async function exercise({ engine, scene, fragment, Matrix, RawTexture, Ra
         effect.setMatrix('worldViewProjection',vp)
         effect.setFloat3('cameraPosition',0,range,0)
         effect.setFloat3('climateAir',0,0,0)
+        effect.setFloat4('moisture',...(settings.rain ? [1,1,1,1] : [0,0,0,0]))
+        effect.setFloat4('shelterAt',0,0,settings.roof ?? 0,0)
+        effect.setFloat4('waterLimits',settings.tide ?? -180,1200,5e-7,3e-6)
         effect.setFloat3('extent',0,0,512)
         effect.setFloat3('sun',.6,.8,0)
         effect.setFloat2('season',0,1)

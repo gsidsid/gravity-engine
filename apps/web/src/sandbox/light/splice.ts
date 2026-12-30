@@ -46,6 +46,10 @@ export const surface =
   surfaceOutputs +
   String.raw`
 uniform mat4 world;
+// Share in the liquid phase, onset of storage, dampness, free water.
+uniform highp vec4 moisture;
+float exposedSoil=0.,exposedLeaf=1.;
+#define PLANT_SURFACE
 vec3 gN=vec3(0.,1.,0.),gTone=vec3(.1);
 // gAo is how much of the sky the land around leaves open, gCrease what the
 // joints and hollows of the surface itself take away.
@@ -73,9 +77,14 @@ vec3 weathered(vec3 c){
   return c*max(1.,(2.*g+.025)/((1.+1.6*g)*g));
 }
 void grow(){
-  gTone*=1.-.3*climateAir.y;
-  gRough=mix(gRough,gRough*.62,climateAir.y);
+  // Stop the precipitation stain on absorbent surfaces from the first
+  // drops. The new response depends on storage and starts from dry.
+  float leaf=gKind==3.?moisture.x*exposedLeaf:0.;
+  float wet=climateAir.y*(1.-max(leaf,exposedSoil));
+  gTone*=1.-.3*wet;
+  gRough=mix(gRough,gRough*.62,wet);
   // What hides the sky is land and leaves, and they send some light back.
   lumenSurface(normalize(mat3(world)*gN),gTone,gRough,0.,clamp(gSun,0.,1.),(.25+.75*clamp(gAo,0.,1.))*clamp(gCrease,0.,1.),gKind,0.);
+  lumenMeta.r=floor(127.*leaf*moisture.y+.5)/255.;
 }
 `
