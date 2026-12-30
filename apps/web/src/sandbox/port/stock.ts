@@ -48,7 +48,12 @@ export const finishedStock = String.raw`
       }else{
         float machined=float(stock==65.||stock==66.);
         float rubber=float(stock==67.||stock==73.);
-        float rough=fitted.w;
+        // The forward reflection samples the substrate before city wear.
+        // A hot motorway has a continuous binder under the pressed track.
+        // Pick the same cube-map level on either side of a roller seam.
+        bool expressBinder=stock==76.&&n0.y>.76&&abs(fitted.x+1.)<.001
+             &&fitted.y< -224.438&&fitted.y> -236.402;
+        float rough=expressBinder?.801:fitted.w;
         float shine=clamp(.87-rough-.086*grain-.066*dustFilm-.18*salt,.05,1.);
         float vertical=clamp(.44+.55*dot(r,normalize(installedUp)),.0,1.);
         float sun=max(0.,dot(portStar.xyz,r));
@@ -65,7 +70,8 @@ export const finishedStock = String.raw`
         float grime=clamp((.549*salt+.188*dustFilm)*(.46+.42*max(0.,siteN.y)),0.,1.);
         color.rgb*=1.+roll-.404*grime;
         color.rgb=mix(color.rgb,portDust.rgb*(.392+.476*direct),grime*exposureFilm*.414);
-        color.rgb+=shine*(world*(.057+.38*edge+.32*machined)+irradiance*.586);
+        vec3 reflectedStock=world*(.057+.38*edge+.32*machined)+irradiance*.586;
+        if(!expressBinder)color.rgb+=shine*reflectedStock;
         if(rubber>.5){
           float braid=.5+.5*cos(1321.*p.x+767.*p.y)*cos(1321.*p.x-767.*p.y);
           color.rgb=color.rgb*.692+world*(.031+.172*edge)+macro*.038*braid*float(stock==73.);
@@ -94,11 +100,17 @@ export const finishedStock = String.raw`
         }
         if(stock>=76. && stock<=79. && n0.y>.76){
           int coat=int(stock);
-          float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=rough;
+          float coating=fitted.w,span=pixel,brightness=1.,depression=1.,surface=coating;
           vec2 at=siteP.xz,slope=vec2(0.);
           vec3 pavementTint=vec3(1.);
           ${streetWear}
           color.rgb*=sqrt(max(vec3(.01),brightness*depression*pavementTint));
+          if(expressBinder){
+            // Same filtered contact gradient as finishStock. A grazing
+            // lamp picks out the polished binder, not an inlay boundary.
+            float sheen=clamp(.87-surface-.086*grain-.066*dustFilm-.18*salt,.05,1.);
+            color.rgb+=sheen*reflectedStock;
+          }
           color.rgb+=irradiance*.087*(1.-surface)*max(0.,dot(slope,r.xz));
         }
       }
