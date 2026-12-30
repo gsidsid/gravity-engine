@@ -1,3 +1,4 @@
+import { kerbReturn, reinstate } from './setts'
 import { windrow } from './settling'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -201,6 +202,16 @@ export function kerb(
     const span = x - path[j - 1][0]
     const straight = y === lift && previous === lift
     const seed = key(j*371)
+    // The turnout has its own eased return. Keep the surveyed slope
+    // and gauge untouched at public corners and detector pockets.
+    if (crossing && y !== previous) {
+      const toe = y === 0 ? x : path[j - 1][0]
+      if (openings.some(o => o.side === dz && o.half > 6 &&
+        Math.abs(Math.abs(o.x * dx - toe) - o.half) < .0001)) {
+        kerbReturn(press, p, seed, path[j - 1][0], x, lift, y > 0, surface)
+        continue
+      }
+    }
     if (j === main.j || j === second.j) {
       const wide = j === main.j
       const at = wide ? main.x : second.x
@@ -221,6 +232,7 @@ export function kerb(
       }
       press(l-.041, lift, surface)
       press(l, lift, ferrule)
+      if (wide && !braced) reinstate(d, p, l, r, street, dx, dz, seed, openings)
       catchment(g, d, p, dx, dz, l, r, lift, seed, wide ? street-gutter : 0)
       // Only the sheltered heel of a measured, raised drain can trap a
       // windrow. No lay-bys, trace-heated walks, removable lids, or bays.

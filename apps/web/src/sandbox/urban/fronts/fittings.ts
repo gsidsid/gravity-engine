@@ -3,6 +3,7 @@ import { label, legend } from '../../port/legends'
 import type { Stall } from './plans'
 import { type Site, sides, warm, mint, rubber } from './site'
 import { stand, type Stand } from '../../citykit/fitout/merchStand'
+import { boxOffice, serviceReadout } from '../../citykit/fitout/boxOffice'
 import { pantry, nursery } from '../../citykit/fitout/merchPantry'
 import { textiles, folios, serviceDesk } from '../../citykit/fitout/merchSoft'
 import { workshop } from '../../citykit/fitout/merchTrade'
@@ -12,6 +13,7 @@ import { counter } from '../../citykit/fitout/refectoryCounter'
 function wicket(b: Site, x: number, y: number, w: number, trade: Stall, q: Stand) {
   const { t, box } = b
   const clinic = trade === 'clinic'
+  if (trade === 'ticket' && q.id === 4 && !q.hall) return boxOffice(q)
   serviceDesk(q, trade, y)
   if (clinic) {
     let a = x - 1.182,
@@ -38,7 +40,8 @@ function wicket(b: Site, x: number, y: number, w: number, trade: Stall, q: Stand
       last = 2.212 + on
     }
   } else {
-    legend(
+    if (trade === 'ticket' && (q.id === 5 || q.id === 8) && !q.hall) serviceReadout(q, 2.259 - y)
+    else legend(
       t,
       trade === 'ticket' ? label.identity : label.return,
       [x, 2.259, -1.124],
