@@ -22,6 +22,8 @@ const vertexSource = String.raw`
   attribute vec2 uv;
   attribute vec4 car;
   attribute vec4 stations;
+  attribute float contactBed;
+  varying float support;
   uniform mat4 world, view, projection;
   varying vec2 localPoint;
   varying vec4 body;
@@ -36,6 +38,7 @@ const vertexSource = String.raw`
     localPoint=uv*(car.xy+.68);
     body=car;
     steering=stations;
+    support=contactBed;
   }
 `
 
@@ -49,9 +52,9 @@ export function rollingContact(root: TransformNode, name: string) {
   const shade = new ShaderMaterial(
     name + ' • underbody occlusion',
     scene,
-    { vertexSource, fragmentSource: contactFragment(Math.tan(steerLock)) },
+    { vertexSource, fragmentSource: contactFragment(Math.tan(steerLock), true) },
     {
-      attributes: ['position', 'uv', 'car', 'stations'],
+      attributes: ['position', 'uv', 'car', 'stations', 'contactBed'],
       uniforms: ['world', 'view', 'projection', 'air'],
       needAlphaBlending: true,
     },
@@ -73,6 +76,7 @@ export function rollingContact(root: TransformNode, name: string) {
   let position = new Float32Array(0)
   let car = new Float32Array(0)
   let stations = new Float32Array(0)
+  let beds = new Float32Array(0)
   function grow() {
     capacity = capacity ? capacity * 2 : 32
     const points = new Float32Array(capacity * 12)
@@ -81,6 +85,9 @@ export function rollingContact(root: TransformNode, name: string) {
     points.set(position)
     bodies.set(car)
     wheels.set(stations)
+    const supported = new Float32Array(capacity * 4)
+    supported.set(beds)
+    beds = supported
     position = points
     car = bodies
     stations = wheels
@@ -95,17 +102,27 @@ export function rollingContact(root: TransformNode, name: string) {
     mesh.setVerticesData('uv', uv)
     mesh.setVerticesData('car', car, true, 4)
     mesh.setVerticesData('stations', stations, true, 4)
+    mesh.setVerticesData('contactBed', beds, true, 1)
     mesh.setIndices(indices)
   }
 
-  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number, drawID?: number, deflection = 0) {
+  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number, drawID?: number, deflection = 0, bed = 0) {
     if (range >= 226 ** 2) return
     if (count === capacity) grow()
     const frame = chassis[model], track = wheels[model], axle = centers[model]
     const a = frame[1] * .5, b = drawID===17 ? coupeHalf : frame[0] * .5
-    // Receiver follows the road tangent, not the loaded hub. Hold its
-    // original depth allowance and footprint on either side of a sill.
-    const lift = .008 + deflection
+    // At a kerb-height eye 8.4 mm of separation can shift the core
+    // sideways by 50 mm. On a proven tangent, settle onto a 1.5 mm
+    // allowance over the skin. Restore the full reserve before any
+    // transfer, bend, bank, transition in tyre loading or distant LOD.
+    let support = 0
+    if (bed > 0 && range < 36 ** 2 && deflection === .0119 &&
+        (model === 0 || model === 4) && drawID !== 17 &&
+        !matrix[k + 1] && !matrix[k + 9]) {
+      const t = Math.min(1, (36 ** 2 - range) / (36 ** 2 - 12 ** 2))
+      support = bed * t * t * (3 - 2 * t)
+    }
+    const lift = .008 + deflection - .0069 * support
     let i = count * 12, j = count * 16
     count++
     for (let corner = 0; corner < 4; corner++) {
@@ -114,6 +131,7 @@ export function rollingContact(root: TransformNode, name: string) {
       for (let h = k; h < k + 3; h++) {
         position[i++] = matrix[h + 12] + matrix[h] * x + matrix[h + 8] * z + matrix[h + 4] * lift
       }
+      beds[j >> 2] = support
       car[j] = a
       car[j + 1] = b
       car[j + 2] = track[1]
@@ -131,6 +149,7 @@ export function rollingContact(root: TransformNode, name: string) {
       mesh.updateVerticesData('position', position)
       mesh.updateVerticesData('car', car)
       mesh.updateVerticesData('stations', stations)
+      mesh.updateVerticesData('contactBed', beds)
       mesh.subMeshes[0].indexCount = 6 * count
     }
     count = 0

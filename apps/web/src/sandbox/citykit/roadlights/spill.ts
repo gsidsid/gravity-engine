@@ -6,10 +6,28 @@ import type { Lamp } from '../../light/lamps'
 // Build a finite strip along its real axis. Atmospheric scatter and
 // diffuse pools still receive the individual directional apertures.
 type Strip={
+  apertures:Float64Array, faces:number, gap:boolean,
   x:number, y:number, z:number, dx:number, dz:number,
   lo:number, hi:number, power:number, rail:boolean, r:number, g:number, b:number, radius:number
 }
-const empty=():Strip=>({x:0,y:0,z:0,dx:0,dz:0,lo:0,hi:0,power:0,rail:false,r:0,g:0,b:0,radius:0})
+const empty=():Strip=>({apertures:new Float64Array(6),faces:0,gap:false,x:0,y:0,z:0,dx:0,dz:0,lo:0,hi:0,power:0,rail:false,r:0,g:0,b:0,radius:0})
+// A six-head expressway span has no emitter over the median. Recognise
+// the installed centres, not the width, the flux or the kind of vehicle
+// beneath them. The survey order can change and the section can stretch.
+function divided(b:Strip){
+  if(b.faces!==6||b.rail)return false
+  const half=.5*(b.hi-b.lo),mid=.5*(b.lo+b.hi)
+  if(half<.679*9.987||half>10.014)return false
+  let mask=0
+  for(const v of b.apertures){
+    const station=(v-mid)*9.987/half,radial=Math.abs(station)
+    const tier=radial<4.3075?0:radial<8.061?1:2
+    if(Math.abs(radial-(tier===0?2.48:tier===1?6.135:9.987))>.028)return false
+    mask|=1<<(tier+(station<0?3:0))
+  }
+  return mask===63
+}
+
 export function lanePools(){
   const banks=[empty(),empty(),empty(),empty()]
   let count=0
@@ -42,9 +60,12 @@ export function lanePools(){
         const bank=banks[count++]
         bank.x=x;bank.y=y;bank.z=z;bank.dx=dx;bank.dz=dz;bank.rail=across
         bank.lo=bank.hi=t=0
+        bank.faces=0
         bank.power=bank.r=bank.g=bank.b=bank.radius=0
       }
       const bank=banks[j]
+      if(bank.faces<6)bank.apertures[bank.faces]=t
+      bank.faces++
       bank.lo=Math.min(bank.lo,t)
       bank.hi=Math.max(bank.hi,t)
       bank.power+=power
@@ -53,9 +74,12 @@ export function lanePools(){
       bank.b+=power*data[i+6]
       bank.radius=Math.max(bank.radius,data[i+7])
     }
+    for(let j=0;j<count;j++)banks[j].gap=divided(banks[j])
   }
 
   function light(lamps:Lamp[],m:ArrayLike<number>,curve:number,sun:number,pooled:boolean){
+    // These slots can revert to ordinary shop and public lights.
+    for(let j=0;j<lamps.length;j++)lamps[j].splitMedian=false
     const night=Math.max(0,Math.min(1,(.06-sun)/.114))
     if(!night)return 0
     // Keep a direct footprint when the atmosphere has no lamp atlas
@@ -71,6 +95,7 @@ export function lanePools(){
       lamp.from.set(u,y-curve*(u*u+v*v),v)
       lamp.to.set(p,y-curve*(p*p+q*q),q)
       lamp.shielded=true
+      lamp.splitMedian=b.gap
       lamp.radius=Math.max(.27,b.radius*.73)
       // The broad-beam rail optics must overlap even across a two-way
       // merge. Preserve their peak intensity and the shield cut-off.
