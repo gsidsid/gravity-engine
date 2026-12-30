@@ -50,6 +50,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
   let matrices=new Float32Array(capacity*16)
   let phase=new Float32Array(driven ? capacity*4 : 0)
   let demand=new Float32Array(phase.length)
+  let motorSpeed=road ? new Float32Array(capacity) : undefined
   // Follow only nearby movers in the ray scene. Use the same distant
   // silhouette for every visual detail so an approaching cab does not
   // rebuild the shadow tree at each change of detail.
@@ -66,6 +67,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
     if(driven) {
       mesh.thinInstanceSetBuffer('motorPhase',phase,4,false)
       mesh.thinInstanceSetBuffer('motorDemand',demand,4,false)
+      if(motorSpeed) mesh.thinInstanceSetBuffer('motorSpeed',motorSpeed,1,false)
     }
   }
   bind()
@@ -83,6 +85,11 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
         lamps.set(demand)
         phase=wheels
         demand=lamps
+        if(motorSpeed){
+          const speeds=new Float32Array(capacity)
+          speeds.set(motorSpeed)
+          motorSpeed=speeds
+        }
       }
       bind()
     }
@@ -93,6 +100,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       phase[j]=phase[j+1]=(p.wheel/radius)%tau
       demand[j]=track
       demand[j+3]=roadDemand(lot,p.number,p.brake)
+      if(motorSpeed) motorSpeed[count]=p.airSpeed??0
     } else if(coach) {
       // Reverse the local boarding side on the opposite driving cab.
       // A negative track selects the door linkage. Leave lot zero clear.
@@ -111,6 +119,7 @@ function* prepare(garage: TransformNode, root: TransformNode, theme: PortTheme,
       if (driven) {
         mesh.thinInstanceBufferUpdated('motorPhase')
         mesh.thinInstanceBufferUpdated('motorDemand')
+        if(motorSpeed) mesh.thinInstanceBufferUpdated('motorSpeed')
       }
     }
     count=0

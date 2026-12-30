@@ -1,4 +1,5 @@
 import { wetFinish } from '../citykit/roadlights/streetReturn'
+import { readRoadLoad, roadWater, roadPowder } from '../citykit/mobility/motor/flowSnow'
 import { cityWeatherShader } from '../citykit/glazing/rainShadow'
 import { streetRime } from '../urban/pavement/rime'
 import { camera, heatedFloorKind, portCoverage } from './glsl'
@@ -405,6 +406,7 @@ void main(){
   vec4 meta=texelFetch(surfaceMeta,p,0);
   outMeta=meta;
   int code=int(meta.a*255.+.5),kind=code&7;
+  ${readRoadLoad(restless)}
   // A liquid brings its own ripples, foam and ice.
   // Deep snow has done all this for itself.
   if(${ownWeather})return;
@@ -487,9 +489,9 @@ void main(){
   // screen from glazing to opaque bodywork at the .30 coverage limit.
   bool heatedScreen=body==${restless}&&kind==2&&n.y>.09&&abs(rough-.069)<.004;
   bool settled=fall.z>0.&&kind!=3&&!deiced&&!heatedScreen;
-  bool frosty=!deiced&&!heatedScreen&&(chill.x>0.||ice>0.);
+  bool frosty=roadLoad<0.&&!deiced&&!heatedScreen&&(chill.x>0.||ice>0.);
   if(settled||frosty){
-    if(!wild)gw=face(p,P,N,V);
+    if(!wild&&roadLoad<0.)gw=face(p,P,N,V);
     if(ship){
       at=(toShip*vec4(P,1.)).xyz;axes=mat3(toShip);
       if(shipSheet.w>.5){
@@ -540,7 +542,7 @@ void main(){
   if(settled&&sheet>0&&sheet<3){
     vec2 dip=sheet==1?textureLod(shipBed,(at.xz-shipSheet.xy)/shipSheet.z,0.).ba:textureLod(coatBed,(at.xz-coatSheet.xy)/coatSheet.z,0.).ba;
     form=normalize(vec3(-dip.x,1.,-dip.y));
-  }else if(settled&&!wild)form=normalize(axes*broad(p,N,px,code));
+  }else if(settled&&!wild&&roadLoad<0.)form=normalize(axes*broad(p,N,px,code));
   // At a rim the sheet also holds the slope of what lies below it.
   form=normalize(mix(g,form,smoothstep(.86,.95,dot(form,g))));
   if(sheet==3&&settled&&skyline>-150.&&at.y-skyline>.14&&g.y>.8){
@@ -586,6 +588,7 @@ void main(){
   // The wash keeps a ragged band above the water wet, whatever the weather.
   float above=P.y+fallen(P)-tide.x;
   bool washed=!ship&&tide.y>0.&&above<1.4*tide.y;
+  ${roadWater}
   if((wetness>.01||washed)&&reach>0.){
     float level=smoothstep(.9,.985,n.y);
     float broad=value(at.xz*.071)*.6+value(at.xz*.23)*.28+value(at.xz*.9)*.12;
@@ -689,6 +692,7 @@ ${wetFinish}      if(pool>0.){
   Snow o;o.cover=0.;o.sun=1.;o.ao=1.;o.deep=0.;o.crust=0.;o.n=g;o.at=at.xz;
   float share=ship?chill.y/max(fall.z,.001):max(pile.x,pile.y*smoothstep(pile.z,pile.w,P.y+fallen(P)));
   share*=shade*ward.x;
+  ${roadPowder}
   if(settled&&share>.02){
     vec3 v=axes*V,l=axes*sunward;
     bool groundOnly=(sheet==0||(below||vague)&&!low)&&!ship;
@@ -805,7 +809,7 @@ ${wetFinish}      if(pool>0.){
   if(o.cover>0.){
     vec3 tone=mix(deposit[0].rgb,deposit[1].rgb,o.crust*.8);
     float banks=stays(8.1,distanceM),grains=stays(1.3,distanceM);
-    if(banks>0.)tone*=1.+.13*banks*(smoothed(o.at*.37)-.5)+.07*grains*(smoothed(o.at*2.3)-.5);
+    if(roadLoad<0.&&banks>0.)tone*=1.+.13*banks*(smoothed(o.at*.37)-.5)+.07*grains*(smoothed(o.at*2.3)-.5);
     // Keep wind relief visible from a ship on the exposed upper apron
     // and around a port where deep drifts hand off to this surface.
     float relief=sheet==0?1.:sheet>=3?1.-wideMix:0.;
@@ -824,7 +828,7 @@ ${wetFinish}      if(pool>0.){
     metal*=1.-o.cover;
     if(o.cover>.6)kind=4;else if(kind==2&&o.cover>.3)kind=1;
     // Single crystals turn a facet to the lens.
-    if(deposit[1].a>0.&&px<.006){
+    if(roadLoad<0.&&deposit[1].a>0.&&px<.006){
       vec4 facet=textureLod(snowGrain,o.at/.31,0.);
       float lit=step(1.-deposit[1].a,facet.a)*(1.-smoothstep(.002,.006,px))*o.cover;
       rough=mix(rough,.16,lit);

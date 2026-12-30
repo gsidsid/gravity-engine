@@ -7,6 +7,7 @@ import { buildingFinish } from '../citykit/fabric/finish'
 import { millFinish } from '../citykit/fitout/rigWorksGlass'
 import { displaySurface } from '../citykit/fitout/display'
 import { trafficPaint } from '../citykit/mobility/trafficPaint'
+import { flowSnow, writeRoadLoad } from '../citykit/mobility/motor/flowSnow'
 import { apron } from './apron'
 import { fixings } from './fixings'
 import { heatedFloorKind, surfaceOutputs, response } from './glsl'
@@ -88,7 +89,7 @@ void lumenFrame(vec3 dpx,vec3 dpy,vec2 dux,vec2 duy,out vec3 T,out vec3 B){
   B=(dpy*dux.x-dpx*duy.x)/det;
 }
 ` +
-  floorDefinitions + fleetGLSL + trafficPaint
+  floorDefinitions + fleetGLSL + trafficPaint + flowSnow
 
 // The forward port shader has no lumen varyings. Share only the
 // homogeneous camera depth and only for opted-in transit draws.
@@ -530,6 +531,7 @@ export const portSurface = (kind: 'deck' | 'metal' | 'street') => String.raw`
     // This combination is unused on the road. Preserve the glass's final
     // roughness and Fresnel response without another material or draw.
     if(motorLights.x>3.5&&motorLights.y<0.)kindOut=${heatedFloorKind}.;
+    ${kind === 'metal' ? writeRoadLoad : ''}
     lumenSurface(N,albedo,rough,metal,sunlit,ao,kindOut,${restless}.);
   #else
     // A moving train has no motorPhase. Its windshield still needs the
