@@ -1,4 +1,4 @@
-name: Capital kerbdrawbench30 study
+name: Capital kerbquarter30 study
 on:
   workflow_dispatch:
 permissions:
@@ -43,76 +43,39 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: fleetcheck
+      - name: senRail
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 4 2>&1 | tee fleetcheck.txt
-      - name: roadpress
+          SHEET=1 THEMES=$name node tools/capital/dispatch/senRail.mjs 2>&1 | tee senRail.txt
+      - name: sumiRails
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/roadpress.mjs 0 2>&1 | tee roadpress.txt
-      - name: rivaBody
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sumiRails.mjs 2>&1 | tee sumiRails.txt
+      - name: senSpill
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then node tools/capital/dispatch/senSpill.mjs 2>&1|tee spill.txt;fi
+      - name: horizonPress
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaBody.mjs 2>&1 | tee rivaBody.txt
-      - name: rivaFold
+          SHEET=1 THEMES=$name node tools/capital/dispatch/horizonPress.mjs 2>&1 | tee horizonPress.txt
+      - name: sailScan
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rivaFold.mjs 2>&1 | tee rivaFold.txt
-      - name: ordoPlumb
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoPlumb.mjs 2>&1 | tee ordoPlumb.txt
-      - name: ordoDatum
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoDatum.mjs 2>&1 | tee ordoDatum.txt
-      - name: ordoHem
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoHem.mjs 2>&1 | tee ordoHem.txt
-      - name: ordoBrow
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoBrow.mjs 2>&1 | tee ordoBrow.txt
-      - name: ordoDraw
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoDraw.mjs 2>&1 | tee ordoDraw.txt
-      - name: ordoJoin
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/ordoJoin.mjs 2>&1 | tee ordoJoin.txt
-      - name: rivaId
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/fleetcheck.mjs 0 2>&1 | tee rivaCheck.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/sailScan.mjs 2>&1 | tee sailScan.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbdrawbench30-${{ matrix.mission }}
+          name: kerbquarter30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
