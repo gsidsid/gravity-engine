@@ -62,7 +62,7 @@ function service(d:Yard,y:number,lease:Lease) {
   }
 }
 
-export function boarding(d:Yard,site:ExecutivePad,lease:Lease) {
+export function boarding(d:Yard,site:ExecutivePad,lease:Lease,crest?:number) {
   const {box,mid,fine}=d
   const [x,y,z]=site.centre
   const q=x+15.54,a=z-.94
@@ -82,7 +82,11 @@ export function boarding(d:Yard,site:ExecutivePad,lease:Lease) {
   box(lamp,x+15.31,y+3.258,z+6.218,3.479,.183,.102)
   pad(d,x+15.56,z-.867,6.331,15.759,y+3.628,y+4.041,.797,lease.base,.062)
   pad(d,x+15.491,z-.865,6.513,15.769,y+3.982,y+4.197,.831,lease.trim,.042)
-  if(mid)for(let i=-4;i<=4;i++)box(d.lip,x+15.499,y+4.191,z-.823+1.535*i,5.232,.074,.241)
+  // The head of the estate lift reaches the signed roof height. It is on
+  // the service core, beyond the clear approach and over the lift doors.
+  if(crest!==undefined)box(lease.base,x+16.453,(y+4.156+crest)*.5,z+2.531,2.849,crest-y-4.156,3.783)
+  if(!mid)return
+  for(let i=-4;i<=4;i++)box(d.lip,x+15.499,y+4.191,z-.823+1.535*i,5.232,.074,.241)
   const east=returnWall(d,x+17.435,z,-1)
   service(east,y,lease)
   slab(east,[2.531,y+1.42,3.74,2.814,.183],-.134,.143,shade,.051)
