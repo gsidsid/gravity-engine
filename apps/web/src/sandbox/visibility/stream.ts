@@ -3,6 +3,23 @@ import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine.js'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { submissionPool } from './submission.ts'
 
+type Selection = {
+  observer: unknown
+  readonly override?: Record<string, VertexBuffer>
+  readonly base: number
+  readonly total: number
+}
+const bindings = new WeakMap<Mesh, Selection>()
+
+/** A direct draw may replace only the instance binding installed here.
+ * Any other draw observer must be run by the ordinary mesh path. */
+export function viewBinding(mesh: Mesh) {
+  if (!mesh._hasDrawObservers()) return
+  const selection = bindings.get(mesh), observers = mesh.onBeforeDrawObservable.observers
+  if (!selection || observers.length !== 1 || observers[0] !== selection.observer) return false
+  return selection.override ? selection : undefined
+}
+
 // A compact stream for each distinct camera, light and probe view in a frame.
 // The geometry and the permanent instance stream stay intact for other views.
 export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: string[], channels: string[] = []) {
@@ -33,6 +50,12 @@ export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: str
       engine.drawElementsType(0, 0, base, total)
       mesh.getScene().totalActiveIndicesPerfCounter.addCount(base * total, false)
     }
+  })
+  bindings.set(mesh, {
+    observer: binding,
+    get override() { return queued ? pool.current?.override : undefined },
+    get base() { return base },
+    get total() { return total },
   })
   const context = engine.onContextRestoredObservable.add(reset)
   return {
@@ -80,6 +103,7 @@ export function cameraStream(mesh: Mesh, engine: AbstractEngine, attributes: str
       queued = false
     },
     dispose() {
+      bindings.delete(mesh)
       binding.remove()
       context.remove()
       reset()

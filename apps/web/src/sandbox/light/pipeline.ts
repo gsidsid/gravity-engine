@@ -417,9 +417,15 @@ export class Pipeline {
 
   private hook() {
     const { scene, engine } = this
-    const order = drawOrder<SubMesh>(surfaceOrder, RenderingGroup.PainterSortCompare, p => this.near(p))
-    // Pieces of one material, such as the tiles of the ground, start with the
-    // nearest. Hills behind hills then cost next to nothing.
+    const order = drawOrder<SubMesh>(surfaceOrder, (a, b) => {
+      const group = RenderingGroup.PainterSortCompare(a, b)
+      if (group) return group
+      const material = a.getMesh().material
+      if (!material || !('series' in material)) return 0
+      return (a.effect?.uniqueId ?? -1) - (b.effect?.uniqueId ?? -1)
+    }, p => this.near(p))
+    // Consecutive terminal prototypes share a pipeline. Within each
+    // surface and among terrain grids retain front-to-back rejection.
     scene.setRenderingOrder(0, order.compare)
     this.release.push(() => scene.setRenderingOrder(0, null))
     const camera = () => scene.activeCamera!

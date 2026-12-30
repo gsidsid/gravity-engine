@@ -2,6 +2,7 @@ import '@babylonjs/core/Meshes/thinInstanceMesh'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Material } from '@babylonjs/core/Materials/material'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { Shell } from './exterior/series'
 import { prepareWorks, type Prepared } from './prepared'
 import { bakeShell, installShell } from '../vessel/upload'
 import { finish } from '../view/slices'
@@ -58,6 +59,7 @@ export function installWorks(
     scene,
     m,
     secondary,
+    native && 'series' in m && m.series ? Shell : undefined,
   )
   if (relief && (!native || m.inspection)) transfer(mesh, relief)
   if (optical) mesh.hasVertexAlpha = true

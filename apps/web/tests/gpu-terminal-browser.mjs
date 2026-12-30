@@ -1,3 +1,4 @@
+import { cameraStream } from '../src/sandbox/visibility/stream.ts'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js'
 import { surfaceOrder, surfaceTarget } from '../src/gpu/surfaces.ts'
 import { fall } from '../src/sandbox/land/curve.ts'
@@ -112,7 +113,7 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   async function shot(
     mesh,
     z,
-    { x = 0, shift = 0, climate = 0, night = false, share = 1, zoom = 1 } = {},
+    { x = 0, shift = 0, climate = 0, night = false, share = 1, zoom = 1, next } = {},
   ) {
     camera.fov = 2 * Math.atan(Math.tan(0.33) / zoom)
     light.portShare = share
@@ -134,6 +135,7 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
     engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.all, true, true)
     engine.setDepthFunctionToLessOrEqual()
     mesh.render(part, false)
+    if (next) next.render(next.subMeshes[0], false)
     engine.unBindFramebuffer(target)
     engine.endFrame()
     const [emission, normal, base, meta] = await Promise.all(
@@ -203,6 +205,52 @@ export async function terminal(fixture, { size = 96, preview } = {}) {
   horizon.thinInstanceSetBuffer('cityDrawing', new Float32Array([0]), 1, true)
   samples.skyline = await shot(horizon, 7.2)
   samples.dusk = await shot(horizon, 7.2, { night: true })
+  // Two different prototypes use one view and material. The second
+  // receives a camera-selected list with shared and close-only indices.
+  const left = wall(tile.metal, .52, 1.2), right = wall(tile.metal, .51, 1)
+  left.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Translation(-1, 0, 0).m), 16, true)
+  right.thinInstanceSetBuffer('matrix', Float32Array.from(Matrix.Translation(20, 0, 0).m), 16, true)
+  const selection = cameraStream(right, engine, ['world0', 'world1', 'world2', 'world3'])
+  const poses = selection.reserve(2)
+  poses.set(Matrix.Translation(.2, 0, 0).m, 0)
+  poses.set(Matrix.Translation(1.3, 0, 0).m, 16)
+  const oldPass = engine.currentRenderPassId
+  engine.currentRenderPassId = camera.renderPassId
+  let direct = 0
+  const original = material.series.draw
+  material.series.draw = function (...args) {
+    const used = original.apply(this, args)
+    if (used) direct++
+    return used
+  }
+  const half = right.subMeshes[0]
+  async function pair(separate) {
+    scene.metadata = { portCapture: separate }
+    right.computeWorldMatrix(true)
+    material.isReadyForSubMesh(right, half, true)
+    await half.effect.whenCompiledAsync()
+    half.indexStart = 3
+    half.indexCount = 3
+    selection.bind(2, true, 3)
+    return shot(left, 6, { next: right })
+  }
+  const both = await pair(false), reference = await pair(true)
+  if (direct !== 1) throw Error('Expected one streamed terminal neighbour, got ' + direct)
+  for (const name of Object.keys(reference))
+    if (!both[name].every((value, i) => value === reference[name][i]))
+      throw Error('Terminal series changed ' + name)
+  if (!both.meta.some((value, i) => i % 4 === 3 && (i >> 2) % size > .75 * size && value))
+    throw Error('No far placement in the reference')
+  const observed = right.onBeforeDrawObservable.add(() => { engineState.observed = true })
+  await pair(false)
+  observed.remove()
+  right.position.y = 1
+  await pair(false)
+  if (!engineState.observed || direct !== 1) throw Error('Missed an observer or change of coordinate system')
+  material.series.draw = original
+  selection.dispose()
+  engine.currentRenderPassId = oldPass
+  engineState.direct = direct
   generator.dispose()
   for (const map of maps) map.dispose()
   target.dispose()

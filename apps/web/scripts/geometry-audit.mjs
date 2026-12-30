@@ -1,6 +1,6 @@
 // Diagnostic-only. Stringified into one isolated browser page. Inspect the
 // indexed requests Babylon sends to the main camera, including extra draws
-// from camera and grid streams. Other native draws, unindexed work and occlusion are outside
+// from camera, shell and grid streams. Other native draws, unindexed work and occlusion are outside
 // this estimate. The sample uses the vertex data before shader deformation.
 export function installGeometryAudit() {
   let current, clip, draws, ticks = 0
@@ -106,16 +106,16 @@ export function installGeometryAudit() {
     }))
   }
   const x = [], y = []
-  function sample(row, mesh, engine, target) {
+  function sample(row, mesh, target, index, overrides) {
     const indices = mesh.getIndices()
     const p = mesh.getVerticesData('position')
     if (!indices || !p || mesh.getVertexBuffer('position')?.getStrideSize() !== 3 ||
         row.start + row.triangles * 3 > indices.length ||
-        engine._currentIndexBuffer !== mesh.geometry.getIndexBuffer()) return
+        index !== mesh.geometry.getIndexBuffer()) return
     // The shared skyline pulls its vertices from a survey texture. The
     // representative mesh is never a valid source for projected areas.
     if (mesh.metadata?.cityShapes) return
-    const override = engine._currentOverrideVertexBuffers?.world0
+    const override = overrides?.world0
     const world = override ?? mesh.getVertexBuffer('world0')
     const placement = world?.getData() ?? (!override && mesh._thinInstanceDataStorage?.matrixData)
     const stride = world?.getStrideSize()
@@ -184,21 +184,23 @@ export function installGeometryAudit() {
       try { return draw.apply(this, arguments) }
       finally { current = previous }
     }
-    engine.drawElementsType = function (mode, start, count, instances = 1) {
+    function record(mesh, start, count, instances, index, overrides, indirect) {
       const target = lumen.targets
-      if (draws && mode === 0 && count > 0 && current && target && this._currentRenderTarget === target.main) {
-        const triangles = count / 3
-        const meta = current.metadata
-        const row = { name: current.name, id: current.uniqueId, material: current.material?.name,
-          start, triangles, instances, total: triangles * instances, source: current.getTotalIndices() / 3,
-          mobile: !!meta?.gravityMobile, city: !!meta?.city, placements: current.thinInstanceCount }
-        draws.push(row)
-        states.set(row, state(current, this))
-        const dc = this._currentDrawContext
-        const buffer = dc?._externalIndirectDrawBuffer?.underlyingResource
-        if (buffer) commands.set(row, { buffer, offset: dc._externalIndirectDrawByteOffset })
-        else if (row.total >= 1000) sample(row, current, this, target)
-      }
+      if (!draws || count <= 0 || !mesh || !target || engine._currentRenderTarget !== target.main) return
+      const triangles = count / 3, meta = mesh.metadata
+      const row = { name: mesh.name, id: mesh.uniqueId, material: mesh.material?.name,
+        start, triangles, instances, total: triangles * instances, source: mesh.getTotalIndices() / 3,
+        mobile: !!meta?.gravityMobile, city: !!meta?.city, placements: mesh.thinInstanceCount }
+      draws.push(row)
+      states.set(row, state(mesh, engine, index))
+      const buffer = indirect?._externalIndirectDrawBuffer?.underlyingResource
+      if (buffer) commands.set(row, { buffer, offset: indirect._externalIndirectDrawByteOffset })
+      else if (row.total >= 1000) sample(row, mesh, target, index, overrides)
+    }
+    globalThis.__flightNativeShell = record
+    engine.drawElementsType = function (mode, start, count, instances = 1) {
+      if (mode === 0)
+        record(current, start, count, instances, this._currentIndexBuffer, this._currentOverrideVertexBuffers, this._currentDrawContext)
       return elements.apply(this, arguments)
     }
   }

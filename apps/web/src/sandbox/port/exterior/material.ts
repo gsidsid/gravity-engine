@@ -18,6 +18,7 @@ import { lampGrid, type Flux } from '../irradiance.ts'
 import { inspectionUniforms, inspectionSky, inspectionLamps, taskUniforms } from '../inspection.ts'
 import { reliefs } from '../relief.ts'
 import { plates } from '../plates.ts'
+import { ShellSeries } from './series.ts'
 import { exteriorSurface } from './surface.wgsl.ts'
 
 type Print = ReturnType<typeof inkTextures>
@@ -148,6 +149,7 @@ export function shellProgram(key: number) {
  * that reference between meshes, which can stream out independently. */
 export class TerminalMaterial extends PushMaterial {
   readonly terminalSurface = true
+  readonly series?: ShellSeries
   private readonly grid: ReturnType<typeof lampGrid>
   private signs?: Print
   private readonly layouts = new WeakMap<Effect, number>()
@@ -168,6 +170,11 @@ export class TerminalMaterial extends PushMaterial {
     this.view = view
     this.sheets = sheets
     this.inspection = !view
+    if (view) {
+      const series = this.series = new ShellSeries()
+      const end = scene.onAfterRenderObservable.add(() => series.clear())
+      this.onDisposeObservable.addOnce(() => { end.remove(); series.clear() })
+    }
     if (view && 'grain' in sheets) this.textures = sheets
     this._shaderLanguage = ShaderLanguage.WGSL
     this.grid = lampGrid(field.site)
@@ -182,6 +189,10 @@ export class TerminalMaterial extends PushMaterial {
       this.signs?.map.dispose()
       this.signs?.small.dispose()
     })
+  }
+
+  matches(mesh: Mesh, effect: Effect, copies: boolean) {
+    return this.layouts.get(effect) === shellLayout(mesh, copies)
   }
 
   override isReadyForSubMesh(mesh: AbstractMesh, part: SubMesh, copies = false) {
