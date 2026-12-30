@@ -432,29 +432,43 @@ void roadPress(float lot,vec3 p,vec3 n,float px,int stock,float film,vec2 lacque
       float seal=read*(1.-.76*spray);
       vec3 base=pow(max(vColor.rgb,vec3(0.)),vec3(2.2));
       float face=smoothstep(-.29,.83,n.y);
-      vec3 flake=mix(vec3(.696,.706,.738),vec3(.986,1.,1.01),face);
-      vec3 dye=base*flake*(1.+.021*wash-.12*low);
+      // A metal flake base under tinted resin. Flakes laid parallel
+      // to the panel take the widest part of the sky on a bonnet.
+      // The sides see less of it and reveal more of the dark ground.
+      // The broad reflection then travels over a continuous air film.
+      float grainLight=smoothstep(-.195,.74,n.y+.17*w.z);
+      float chroma=max(base.r,max(base.g,base.b))-min(base.r,min(base.g,base.b));
+      float pearl=smoothstep(.018,.209,chroma);
+      vec3 flop=mix(vec3(.63,.61,.63),vec3(.94,.97,1.),grainLight);
+      vec3 dye=base*mix(vec3(.902),flop,.48+.52*pearl)*(1.+.013*wash-.135*low);
       // Retain the broad salt, ochre and wet wheel fans from cityCoat.
       // Only the segregated particles widen the air interface appreciably.
-      colour=mix(colour,dye,seal*(.918-.64*haze));
+      colour=mix(colour,dye,seal*(.977-.74*haze));
       slope*=1.-seal*(.957-.273*haze);
-      float spread=.637*lacquer.y+.012+.012*variation+.01*wash-.064*damp;
+      float spread=.562*lacquer.y+.009+.014*variation+.007*wash-.052*damp;
       if(lacquer.x>12.5&&lacquer.x<14.5)spread+=.026;
-      rough=mix(rough,clamp(spread+spray*(yard==0?.407:.589),.147,.695),read);
+      rough=mix(rough,clamp(spread+spray*(yard==0?.389:.557),.138,.695),read);
       // Dark finishes keep an almost dielectric surface. Orient the
       // bright flake in a lighter base without tinting the clear highlight
       // entirely. The light pass supplies both Fresnel and the sun lobe.
       float value=dot(base,vec3(.235,.692,.073));
       float fleck=smoothstep(.026,.188,value);
-      metal=mix(metal,(.084+(.221+.042*face)*fleck)*(1.-spray),seal);
+      float binder=.091+.153*fleck+.033*face;
+      metal=mix(metal,binder*(1.-spray),seal);
       // Taller bodies and the short sport door leave the tool at
       // different heights. Blend each reveal into the physical shoulder
       // and wheel wings. A moving roofline should track along the die.
       bool coupe=lacquer.x>16.5;
       float rail=coupe?.721:lacquer.x<10.5?.727:lacquer.x<12.5?.79:.91;
-      float hip=smoothstep(rail-.298,rail-.044,p.y)*(1.-smoothstep(rail+.025,rail+.175,p.y));
+      // Hold a single highlight across the shut gaps. A short ridge
+      // through the door centre would tilt the return down again a
+      // second time before the raised edge of the actual stamping.
+      float hip=smoothstep(rail-.194,rail-.036,p.y)*(1.-smoothstep(rail+.053,rail+.199,p.y));
       float door=smoothstep(.75,.947,w.x)*(1.-smoothstep(.81,1.721,abs(p.z)));
-      slope.y+=door*hip*seal*(coupe?.176:saloon?.096:.118);
+      slope.y+=door*hip*seal*(coupe?.151:saloon?.088:.114);
+      // A gently barrelled tool carries reflected posts along the
+      // sill instead of compressing the whole scene at the door centre.
+      slope.z+=door*seal*.029*clamp(p.z,-.92,.92);
     }
     #endif
   }
