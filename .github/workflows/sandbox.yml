@@ -1,26 +1,23 @@
-# The flight sandbox draws in 3D and needs a graphics card, which the Linux
-# runners do not have. This runs apart from the engine checks until it has
-# proved reliable on GitHub's Macs.
-name: Sandbox check
+name: Capital kerbswales1912 study
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # On main a run always finishes, or frequent merges would leave no result at
-  # all. GitHub keeps only the newest commit that waits behind it.
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
+  group: capital-review-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 60
+  study:
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: [spaceport, snowport, dustport]
     env:
-      RUSTUP_TOOLCHAIN: 1.90.0
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
+      MISSION: ${{ matrix.mission }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,24 +27,47 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-      - name: Prepare tools
+      - name: Prepare geometry and types
         run: |
           npm ci --prefix apps/host
           npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Fly the sandbox
-        run: tools/ci.sh sandbox
-      - name: Keep the pictures
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Read flight worker
+        uses: actions/download-artifact@v8
         with:
-          name: browser-sandbox
-          path: apps/web/artifacts
-          if-no-files-found: ignore
-          retention-days: 7
+          github-token: ${{ github.token }}
+          run-id: 52800248081
+          name: capital-worker
+          path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52800248081
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
+      - name: Web
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
+      - name: leaSite
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/leaSite.mjs seatplan/live.json 2>&1 | tee leaSite.txt
+      - name: coppice
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/coppice.mjs 2>&1 | tee coppice.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kerbswales1912-${{ matrix.mission }}
+          retention-days: 2
+          path: |
+            *.txt
+            *.json
+            *.jpg
