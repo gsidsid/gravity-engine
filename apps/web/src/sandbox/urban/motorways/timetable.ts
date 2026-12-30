@@ -152,7 +152,7 @@ function position(path: Route, d: number, hand: number, offset: number, y: numbe
   // Heading relative to the avenue, unwrapped across the world's ±π seam.
   const yaw = Math.atan2(a1 * s + a2 * c, a1 * c - a2 * s) * -1
   const bend = f <= 0 || f >= 1 ? 0 : (hand * (ux * tz - uz * tx)) / (2 * blend)
-  return { x, z, dx, dz, yaw, bend, y, wheel, grade: 0, signal: 0, brake: 0, airSpeed: 0 }
+  return { x, z, dx, dz, yaw, bend, y, wheel, chord: hi, grade: 0, signal: 0, brake: 0, airSpeed: 0 }
 }
 
 function model(lane: number, key: number) {
@@ -243,8 +243,22 @@ export function departures(paths: Route[], streets: Pick<Streets, 'visible'>, sh
           if (range > 1650 ** 2 || (range > 75 ** 2 && !streets.visible(p.x, y + 1, p.z, 5))) continue
           p.airSpeed = airSpeed
           p.brake = remaining < easing ? Math.min(1, easing - remaining) : 0
+          // Keep all four corners away from steel approach aprons,
+          // transfer grades and the rows of studs between traffic lanes.
+          // A straight chord can be skewed relative to the lane grid.
+          let contactBed = 0
+          if (range < 36 ** 2 && deflection === .0119 && !p.grade) {
+            const i = p.chord, a = road[i - 1], b = road[i]
+            const shear = (b[0] - a[0]) * s + (b[2] - a[2]) * c
+            if (Math.abs(shear) <= .003) {
+              const margin = Math.min(d - path.intervals[i - 1], path.intervals[i] - d)
+              contactBed = ease(Math.min((Math.min(d, path.length - d) - 22) / 10,
+                (margin - 4) / 6, (.016 - Math.abs(p.dx * s + p.dz * c)) / .012,
+                (.002 - Math.abs(p.bend)) / .0015))
+            }
+          }
           traffic.push({
-            id, deflection,
+            id, deflection, contactBed,
             number: 1 + Math.floor(mix(key + 2) * expressPlates),
             range,
             p,

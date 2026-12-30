@@ -1,3 +1,5 @@
+import { eaveLeg } from '../fitout/eaveLeg'
+import { eaveApron } from '../fitout/eaveApron'
 import { tile } from '../../port/kit'
 import { tenancy } from '../merchants/trades/plan'
 import { Z } from '../../vessel/geometry'
@@ -79,13 +81,13 @@ function returns(d:Yard,s:number,a:number,b:number,line:string,index:number) {
       for(let j=0;j<4;j++)box(d.service,x,3.729+j*.18,.724,pitch-.611,.089,.107)
       box(index%2?warm:oxide,x,4.663,.718,pitch-.717,.058,.131)
     }
-    if(d.dry)for(let k=0;k<3;k++)
-      box(k===0?d.feature:oxide,x,3.619+k*.479,1.095,pitch-.446,.092,1.352)
+    eaveApron(d,s,x,pitch,serviceBay)
   }
 }
 
 export function shopline(d:Yard,s:number,u:number,word:string,index:number,line:string) {
   const {box,fine}=d
+  eaveLeg(d.g,d.ice?'ice':d.dry?'badlands':'alpine',index,s,u,.1295,fine)
   const p=tenancy(d.ice?'ice':d.dry?'badlands':'alpine',index,s)
   if(p){
     const far=p.start+p.w,span=u-far

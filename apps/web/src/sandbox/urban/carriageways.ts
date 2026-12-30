@@ -83,12 +83,13 @@ function* batch(
   if (motorLoad) mesh.thinInstanceSetBuffer('motorLoad', motorLoad, 1, false)
   const [radius, track] = rolling[gauge]
   const lot = roadLot(theme,gauge)
-  function submit({ p, number, range, deflection = 0 }: Passing) {
+  function submit({ p, number, range, deflection = 0, contactBed = 0 }: Passing) {
     const index = count++
     seat(matrix,16*index,p)
     if (motorLoad) motorLoad[index] = deflection
     motorSpeed[index] = p.airSpeed ?? 0
-    contact.place(matrix, 16 * index, gauge, p.bend, range, id, deflection)
+    if (contactBed) contact.place(matrix, 16 * index, gauge, p.bend, range, id, deflection, contactBed)
+    else contact.place(matrix, 16 * index, gauge, p.bend, range, id, deflection)
     const i = 4 * index
     phase[i] = ((p.wheel + track * p.yaw) / radius) % tau
     phase[i + 1] = ((p.wheel - track * p.yaw) / radius) % tau

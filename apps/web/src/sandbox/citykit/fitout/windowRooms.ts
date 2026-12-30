@@ -1,3 +1,4 @@
+import { eaveLeg } from './eaveLeg'
 import type { Drawing } from '../../urban/estates/front'
 import type { Coating } from '../../vessel/geometry'
 import { indoors } from '../merchants/shelter'
@@ -229,7 +230,8 @@ export function streetWindows(b:Drawing,index:number,near:boolean,branch=0){
     if(v-a>.00001)b.pane(m,(a+v)*.5,(lo+hi)*.5,0,v-a,hi-lo)
   }
   let prev=-b.u
-  for(const p of windows(index,branch)){
+  const schedule=windows(index,branch)
+  for(const p of schedule){
     const left=p.x-p.width*.5,right=p.x+p.width*.5
     wall(prev,left,0,6)
     wall(left,right,0,p.bottom)
@@ -238,6 +240,9 @@ export function streetWindows(b:Drawing,index:number,near:boolean,branch=0){
     prev=right
   }
   wall(prev,b.u,0,6)
+  // A restaurant which hired the entire frontage has its own closure.
+  for(const hand of hands)if(schedule.some(p=>!p.lobby&&p.side===hand))
+    eaveLeg(b.g,b.cold?'ice':b.hot?'badlands':'alpine',index,hand,b.u,b.face,near)
 }
 
 export function fitWindow(b:Drawing,p:Recess,index:number,near:boolean){

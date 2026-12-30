@@ -4,11 +4,33 @@ import type { Streets } from '../batches'
 import type { Capital, Ward } from '../chart'
 import { furnish, inventory } from '../fittings'
 import { sills } from '../terraces'
-import { corridors, carriageway, type Corridor, type Halt } from './plan'
+import { corridors, carriageway, lane, type Corridor, type Halt } from './plan'
 import { drive, timetable, type Driver, type State } from './timetable'
 
 type Street = { line: Corridor; distance: number; seen: number; drivers?: Driver[] }
-export type Passing = { p: State; id: number; number: number; range: number; local?: true; deflection?: number }
+export type Passing = { p: State; id: number; number: number; range: number; local?: true; deflection?: number; contactBed?: number }
+
+// The full compact-car receiver spans 6.26 × 3.30 m. A straight
+// through lane in the middle of the ward has flush inlaid crossings,
+// raised centre studs at |z| < .15 and outer drainage beyond 5.7 m.
+// Test both heading and lane. A bus can run straight in its pull-in.
+// Taper out before either end pocket (up to 32 m) or a bay transition.
+export function streetBed(wards: readonly Ward[], line: Corridor, p: State) {
+  if (p.grade || Math.abs(p.bend) >= .008) return 0
+  for (const { ward } of line.blocks) {
+    const [x, z, u, , y, , c, s] = wards[ward]
+    if (Math.abs(p.y + .0115 - y) > .00015) continue
+    const dx = p.x - x, dz = p.z - z
+    const run = u - Math.abs(dx * c - dz * s)
+    if (run <= 36) continue
+    const offset = Math.abs(Math.abs(dx * s + dz * c) - lane)
+    const slew = Math.abs(p.dx * s + p.dz * c)
+    const f = Math.min(1, (run - 36) / 8, (0.125 - offset) / .09,
+      (.022 - slew) / .017, (.008 - Math.abs(p.bend)) / .006)
+    if (f > 0) return f * f * (3 - 2 * f)
+  }
+  return 0
+}
 
 // A parked camera still sees traffic. Cache the local timetables, not
 // the positions, and always reconstruct a car from the simulation clock.
@@ -143,7 +165,8 @@ export function* dispatch(
         const p = drive(driver, time)
         const d = (p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2
         if (d > range ** 2 || (d > 92 ** 2 && !streets.visible(p.x, p.y + 1, p.z, 4.8))) continue
-        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d, local: true, deflection: p.deflection })
+        const contactBed = d < 36 ** 2 && p.deflection === .0119 ? streetBed(wards, street.line, p) : 0
+        near.push({ p, id: driver.trip.id, number: driver.trip.number, range: d, local: true, deflection: p.deflection, contactBed })
       }
     }
     while (resident.size > 72) {

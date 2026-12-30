@@ -1,3 +1,4 @@
+import { eaveSocket } from './eaveSocket'
 import type { Workshop } from '../stackskin/workshop'
 import { brass, felt, gun, hands, iron, nickel, oxide, seal, shell, steel } from './supportsKit.ts'
 
@@ -24,6 +25,7 @@ export function stackPier(k:Workshop,x:number,end:boolean,h:number) {
     for(const d of hands)block(jacket,d*outer,.152,end?.637:.387,1.238,foot-.073,cap+.047)
     block(iron,0,.153,a*1.746,1.369,cap-.199,cap+.073)
     cast(site.chalk,0,.167,1.918*a,1.597,cap,h+.062,.116,.052)
+    if(!end)eaveSocket(k,x,foot,cap)
     if(!fine)return
     const q=end?.675*s:0
     block(steel,0,.144,1.832*a,1.396,foot-.071,foot+.104)
