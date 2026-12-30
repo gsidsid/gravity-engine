@@ -1034,9 +1034,27 @@ export const roadGlass = String.raw`
               vec2 a=P.xy+D.xy*t-vec2(0.,cabinID!=0?screenY.w-.091:job==0?1.208:1.496);
               float pad=max(abs(a.x)-.119,abs(a.y)-.04);
               float stalk=max(abs(a.x)-.017,abs(a.y-.083)-.061);
+              if(senTrim){
+                // The tapered glass and dark back share a rolled edge.
+                // The small cast socket flares where it meets the roof.
+                float v=a.y+.017*a.x;
+                vec2 d=abs(vec2(a.x,v))-vec2(.106+.125*v,.025);
+                pad=length(max(d,vec2(0.)))+min(max(d.x,d.y),0.)-.012;
+                float stem=max(abs(a.x+.01)-.009,abs(v-.072)-.047);
+                float foot=max(abs(a.x+.01)-.021-.49*(v-.083),abs(v-.094)-.019);
+                stalk=min(stem,foot);
+              }
               float mirror=min(pad,stalk);
               vec3 back=vec3(.067,.071,.084)*fill;
-              if(D.z>0.)back+=vec3(.116,.149,.168)*(1.-smoothstep(-.014,-.003+aa,pad));
+              if(senTrim){
+                float rim=1.-smoothstep(.0008,.0023+aa,abs(pad+.003));
+                back+=vec3(.072,.074,.076)*rim*fill;
+                if(D.z>0.){
+                  float sky=smoothstep(-.009,.023,a.y+.048*a.x);
+                  vec3 silver=mix(vec3(.073,.093,.098),vec3(.154,.189,.193),sky);
+                  back+=silver*(1.-smoothstep(-.007-aa,-.004+aa,pad));
+                }
+              }else if(D.z>0.)back+=vec3(.116,.149,.168)*(1.-smoothstep(-.014,-.003+aa,pad));
               cabin=mix(cabin,back,1.-smoothstep(-aa,aa,mirror));
               if(mirror<.0)exitPane=-1.;
             }

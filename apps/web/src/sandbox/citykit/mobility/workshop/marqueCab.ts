@@ -6,7 +6,7 @@ import { roadPane } from '../../../urban/fleet/cabin'
 import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
 import { type Body, cast, chalk, orbit, silver, teal } from './marqueShell'
-import { namiSail, namiYoke } from './namiYoke'
+import { namiPost, namiSail, namiYoke } from './namiYoke'
 import { namiBack, namiDisplayY } from './namiPlan'
 
 type Hole=[V,V,V,V]
@@ -30,7 +30,7 @@ function lowered(b:Car,p:Hole){
     const a=at(x,0,-.028),c=at(x,1,-.028)
     t.beam(seal,at(q,0,-.026),at(q,1,-.026),q?.048:.064,q?.047:.061,mid?.009:0)
     t.beam(iron,a,c,.029,.037)
-    if(fine)t.beam(steel,at(x,.01,-.004),at(x,.993,-.004),.009,.016)
+    if(fine)t.beam(cast,at(x,.028,-.004),at(x,.957,-.004),.008,.012)
     // The forward guide seats directly against the windscreen pillar.
     // Keep the wide restraint on the B post.
     const lining=q?-.036:-.051
@@ -67,7 +67,11 @@ export function canopy(b:Car,id:number,body:Body){
   // The near-upright D7 door retains its ordinary single-bend laminate.
   const bow=id===10?.0145:id===11?.0195:0
   const roof=id===11?(_:Car,s:number)=>namiYoke(b,s,body):undefined
-  const trim=id===11?{sail:(s:number,p:Hole)=>namiSail(b,s,p,body),divider:-1}:undefined
+  const trim=id===11?{
+    sail:(s:number,p:Hole)=>namiSail(b,s,p,body),
+    post:(s:number,c:V,d:V)=>namiPost(b,s,c,d),
+    divider:-1,
+  }:undefined
   glasshouse(id===11?{...b,ink:orbit,accent:cast}:b,body.frame,body.posts,body.blind,opening,roof,undefined,bow,id===11?-.0045:0,trim)
 }
 

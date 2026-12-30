@@ -40,8 +40,8 @@ export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V],body:Body){
       const [x,y,z]=mix(top,foot,v)
       return [x+s*load*w,y,z]
     }
-    return b.fine?[top,at(.058,.005),at(.338,.014),at(.704,.026),at(.936,.021),foot]:
-      [top,at(.744,.023),foot]
+    return b.fine?[top,at(.058,.003),at(.338,.012),at(.618,.017),at(.823,.013),
+      at(.937,.005),at(.972,.002),foot]:[top,at(.66,.016),foot]
   })
   // A pressed highlight beside the aperture stops at the frit. The
   // edge touching the rear wing is uninterrupted body colour.
@@ -55,6 +55,36 @@ export function namiSail(b:Car,s:number,[a,c,d,e]:[V,V,V,V],body:Body){
   if(b.mid){
     sheet(b,coal,a,c,rear(c),rear(a),[0,1,0])
     sheet(b,coal,d,e,rear(e),rear(d),[0,-1,0])
+  }
+}
+
+// The two black pillar caps tuck under the cant rail, then flare
+// over the belt scraper. A folded centre joint picks up the door gap.
+export function namiPost(b:Car,s:number,head:V,foot:V){
+  const {fine}=b
+  const courses=fine?[[0,.027,.001],[.031,.028,.009],[.091,.029,.012],
+    [.763,.03,.014],[.901,.031,.016],[.952,.032,.018],[.974,.032,.014]]:
+    [[0,.027,.001],[.075,.03,.009],[.966,.032,.015]]
+  const rows=courses.map(([u,w,d])=>{
+    const [x,y,z]=mix(head,foot,u)
+    const p=(h:number,t:number):V=>[x+s*h,y,z+w*t]
+    const inner=p(-.014,-1)
+    if(!fine)return [inner,p(d-.003,-1),p(d,-.79),p(d,.79),p(d-.003,1),p(-.014,1),inner]
+    return [inner,p(d-.004,-1),p(d-.001,-.949),p(d,-.88),
+      p(d,-.104),p(d-.002,-.062),p(d-.002,.062),p(d,.104),
+      p(d,.88),p(d-.001,.949),p(d-.004,1),p(-.014,1),inner]
+  })
+  if(!fine)press(b,coal,rows,-s)
+  else{
+    press(b,coal,rows,-s,0,2)
+    press(b,orbit,rows,-s,2,4)
+    press(b,seal,rows,-s,4,7)
+    press(b,orbit,rows,-s,7,9)
+    press(b,coal,rows,-s,9)
+  }
+  for(const j of [0,rows.length-1]){
+    const row=rows[j],a=row[0],root:V=[a[0]+s*.005,a[1],.5*(a[2]+row.at(-2)![2])]
+    for(let k=1;k<row.length;k++)b.t.face([root,row[k-1],row[k]],coal,[0,j?-1:1,0])
   }
 }
 
@@ -109,8 +139,10 @@ function jamb(b:Car,s:number,q:number,body:Body){
   const [toe,head,high,top]=body.posts[q>0?body.posts.length-1:0]
   const [,,,,,low,land]=rib(body.frame,toe)
   const a=Math.abs(head-toe),d=top-land+.011,l=Math.hypot(a,d)
-  const span=fine?[[0,.73],[.067,1],[.223,.928],[.94,.876],[.986,.775],[1.017,.493]]:
-    mid?[[0,.77],[.059,1],[.933,.884],[1.016,.5]]:[[0,.9],[.956,.866],[1.014,.51]]
+  const span=fine?[[-.012,.558],[.031,.876],[.091,.969],[.223,.921],
+    [.855,.826],[.941,.773],[.981,.652],[1,.487],[1.013,.298]]:
+    mid?[[-.01,.621],[.075,.959],[.93,.814],[1.013,.32]]:
+    [[0,.9],[.956,.866],[1.014,.51]]
   const rows=span.map(([u,k])=>{
     const x=low+(high-low)*u,y=land-.011+d*u,z=toe+(head-toe)*u
     const p=(v:number,h:number):V=>[s*(x+k*v),y+k*h*a/l,z+q*k*h*d/l]
