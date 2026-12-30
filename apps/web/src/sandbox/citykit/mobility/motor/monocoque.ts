@@ -15,6 +15,9 @@ export type Frame = {
   front: number
   arch: number
   welt: number
+  // Individual coachworks may own the entire side pressing. Keep this
+  // on the supplied frame, since several bodies share the same chassis.
+  wing?: (b:Car,f:Frame,s:number,section:(frame:Frame,z:number)=>Rib)=>void
 }
 const at = (s:number,x:number,y:number,z:number):V => [s*x,y,z]
 
@@ -192,7 +195,8 @@ export function monocoque(b:Car,f:Frame) {
   const bottom=sill+(model===4?.074:.033)
   t.box(iron,[0,(height+bottom)*.5,(end+start)*.5],[2*wall,height-bottom,end-start-.055],b.mid?.021:0)
   for(const s of sides) {
-    if(b.mid&&model!==3)drawnWing(b,f,s,rib)
+    if(f.wing)f.wing(b,f,s,rib)
+    else if(b.mid&&model!==3)drawnWing(b,f,s,rib)
     else {
       span(b,f,s,start,rear-k,true,false)
       wing(b,f,s,rear)

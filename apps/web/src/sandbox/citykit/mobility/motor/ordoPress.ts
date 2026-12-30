@@ -37,18 +37,25 @@ function mirror(row:V[]) {
   return [...row.slice(1).reverse().map(([x,y,z]):V=>[-x,y,z]),...row]
 }
 
+// This rail is common to the two dies. The arch is sampled by angle
+// while the shoulder above it is rolled longitudinally.
+export function bonnetRail(b:Car,f:Frame,hinge:number){
+  const n=b.fine?32:b.mid?16:10
+  const ribs=[hinge]
+  for(let i=0;i<=n;i++){
+    const z=b.axles[1]-(f.arch+f.welt)*Math.cos(Math.PI*i/n)
+    if(z>hinge)ribs.push(z)
+  }
+  for(const [z] of f.ribs)if(z>ribs.at(-1)!+.0001)ribs.push(z)
+  return ribs
+}
+
 // A single gently crowned press closes the whole foredeck. Its outside
 // rail shares the sampled points of the wheel arch, not a straight chord
 // across them. A 4 mm shut and its captive gasket divide bonnet and wing.
 export function frontLid(b:Car,f:Frame){
   const {mid,fine}=b
-  const cuts=stations(b),n=fine?32:mid?16:10
-  const ribs=[f.front]
-  for(let i=0;i<=n;i++){
-    const z=b.axles[1]-(f.arch+f.welt)*Math.cos(Math.PI*i/n)
-    if(z>f.front)ribs.push(z)
-  }
-  for(const [z] of f.ribs)if(z>ribs.at(-1)!+.0001)ribs.push(z)
+  const cuts=stations(b),ribs=bonnetRail(b,f,f.front)
   const slot=(u:number)=>!mid?0:u===.82?.0031:u===.815?.0019:0
   const rows=ribs.map(z=>{
     const [,,,,,w,y]=rib(f,z)
