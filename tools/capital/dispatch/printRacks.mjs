@@ -9,7 +9,7 @@ const { shopWindow } = await library('glazing/passageCase.ts')
 const { shopDepth } = await library('fitout/refectoryKit.ts')
 const { stand } = await library('fitout/merchStand.ts')
 const { folios } = await library('fitout/merchSoft.ts')
-const { cross, sub } = await library('../vessel/geometry.ts')
+const { cross, sub, dot } = await library('../vessel/geometry.ts')
 
 const sill=.573, profiles=[]
 for(const theme of ['alpine','badlands','ice']){
@@ -56,7 +56,33 @@ for(const theme of ['alpine','badlands','ice']){
   const point=i=>pos.slice(3*i,3*i+3)
   for(let i=0;i<idx.length;i+=3){
     const a=point(idx[i]),v=sub(point(idx[i+1]),a),u=sub(point(idx[i+2]),a)
-    assert(Math.hypot(...cross(v,u))>1e-12,'collapsed triangle '+i/3)
+    const face=cross(v,u)
+    assert(Math.hypot(...face)>1e-12,'collapsed triangle '+i/3)
+    const sign=idx.slice(i,i+3).reduce((s,j)=>s+dot(face,norm.slice(j*3,j*3+3)),0)
+    assert(sign<0,theme+' reversed triangle '+i/3)
+  }
+  if(theme==='ice'){
+    // A straight approach must reach through the opening. Measure the
+    // first surface hit through the well against the surrounding sheet.
+    function depth(x,y){
+      let z=-Infinity
+      for(let i=0;i<idx.length;i+=3){
+        const [a,b,c]=idx.slice(i,i+3).map(point)
+        const u=sub(b,a),v=sub(c,a),dx=x-a[0],dy=y-a[1]
+        const area=u[0]*v[1]-u[1]*v[0]
+        if(Math.abs(area)<1e-11)continue
+        const s=(dx*v[1]-dy*v[0])/area,r=(dy*u[0]-dx*u[1])/area
+        if(s>=0&&r>=0&&s+r<=1)z=Math.max(z,a[2]+s*u[2]+r*v[2])
+      }
+      return z
+    }
+    for(const k of [-1,1])for(let i=0;i<4;i++){
+      if(k<0&&i===1)continue // open tray
+      const x=store+k*.313*w+(i%2-.5)*2.883*.49
+      const y=sill+.367+(i<2?.5:1.5)*(k<0?.828:.731)-.031
+      const reach=depth(x+.365,y)-depth(x+.081,y)
+      assert(reach>.09&&reach<.11,'pickup grip clearance '+reach)
+    }
   }
   // Locate the entire contiguous display inside the real generated shop.
   for(const lod of [0,1,2]){

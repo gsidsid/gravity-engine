@@ -2,7 +2,7 @@ import { metal } from '../../port/metalwork'
 import { type Coating, type V, Y, Z } from '../../vessel/geometry'
 import { castText } from '../letterpress/cast'
 import { copies, film, type Sheet } from './cinemaPrint'
-import { type Stand, charcoal, edge, honey, iron, ivory, leather, ochre, rubber, sizes,
+import { type Stand, charcoal, edge, honey, iron, leather, ochre, rubber, sizes,
   teal, tin, worktop } from './merchStand'
 
 const pulp=metal.grit(0xdbd1b7), dusk=metal.grit(0x142339), jade=metal.grit(0x18777b)
@@ -80,6 +80,75 @@ function press(q:Stand,x:number,h:number,w:number,y:number,r:number,id:number){
   paper(h+.276,-.508,h+.114,-.424,w*.266)
 }
 
+const slate=metal.grit(0x46565f), oxide=metal.grit(0x305054), cold=metal.grit(0x2d3b48)
+const nickel=metal.satin(0xabb6b3), vellum=metal.grit(0xbdb6a0), key=metal.grit(0x111b22)
+
+// Ticket collection. Bend the front sheet back into a 96 mm finger
+// well. The top edge has a separate rolled grip overhanging the recess.
+// A flat spring retains the matching stub below the collection number.
+function drawer(q:Stand,x:number,y:number,w:number,h:number,n:number){
+  const {at,t}=q
+  const p=(u:number,v:number,d:number)=>at(x+u,y+v,d)
+  const face=n===6?oxide:n===3?cold:slate
+  function rim(u:number,d:number,a:number,b:number,r:number){
+    return [p(u+a,b-r,d),p(u+a-r,b,d),p(u-a+r,b,d),p(u-a,b-r,d),
+      p(u-a,-b+r,d),p(u-a+r,-b,d),p(u+a-r,-b,d),p(u+a,-b+r,d)]
+  }
+  function join(a:V[],b:V[],m:Coating,side=0){
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8
+      const out:V=side?[side*(a[j][1]-a[i][1]),side*(a[i][0]-a[j][0]),0]:Z
+      t.face([a[i],a[j],b[j],b[i]],m,out)
+    }
+  }
+  const outer=rim(0,-.551,w*.5,h*.5,.034)
+  const flat=rim(0,-.533,w*.5-.018,h*.5-.018,.026)
+  const lip=rim(.081,-.533,.224,.093,.021),well=rim(.081,-.629,.224,.093,.021)
+  join(rim(0,-.661,w*.5,h*.5,.034),outer,iron,1)
+  join(outer,flat,face)
+  join(flat,lip,face)
+  join(lip,well,charcoal,-1)
+  t.face(well,rubber,Z)
+
+  const fold=[[.101,-.541],[.101,-.515],[.085,-.506],[.041,-.505],[.035,-.519],[.081,-.541]]
+  const end=(s:number)=>fold.map(([v,d])=>p(.081+s*.239,v,d))
+  const left=end(-1),right=end(1)
+  t.face(left,tin,[-1,0,0])
+  t.face(right,tin,[1,0,0])
+  for(let i=0;i<fold.length;i++){
+    const j=(i+1)%fold.length
+    t.face([left[i],right[i],right[j],left[j]],[tin,nickel,edge,iron,charcoal,charcoal][i],
+      [0,fold[j][1]-fold[i][1],fold[i][0]-fold[j][0]])
+  }
+  const strip=(m:Coating,u:number,v:number,a:number,b:number,d:number)=>{
+    const f=(s:number,k:number)=>p(u+s*a*.5,v+k*b*.5,d)
+    t.face([f(-1,-1),f(1,-1),f(1,1),f(-1,1)],m,Z)
+  }
+  // The key barrel sits under the mechanical ready flag. All markings
+  // are ink, sheet steel or coloured enamel on the same lighting circuit.
+  for(const i of [0,1]){
+    const r=i?.034:.046
+    const disk=Array.from({length:10},(_,j)=>{
+      const angle=Math.PI*.2*j
+      return p(.474+r*Math.cos(angle),-.024+r*Math.sin(angle),-.529+i*.004)
+    })
+    t.face(disk,i?nickel:key,Z)
+  }
+  strip(key,.474,-.024,.011,.043,-.52)
+  strip(key,.474,.107,.156,.049,-.528)
+  strip(n===6?saffron:jade,.452,.107,.078,.023,-.524)
+  strip(tin,.519,.107,.035,.029,-.524)
+  castText(t,'ice',String(n),.173,.184,vellum,Z,(a,b)=>p(-.393+a,.053+b,-.528),0,vellum,true)
+  strip(iron,-.393,-.128,.327,.096,-.529)
+  strip(vellum,-.393,-.128,.292,.072,-.525)
+  for(let j=0;j<10;j++){
+    const width=.007+.006*((j*j+3*j+n*(j+1))%3)
+    strip(key,-.513+j*.021,-.126,width,.051,-.521)
+  }
+  strip(n===6?saffron:oxide,-.282,-.126,.035,.049,-.521)
+  strip(nickel,-.393,-.169,.321,.014,-.518)
+}
+
 // Insulated cases flank a single broadside. The two banks are offset
 // in height. One open bay shows its lined well and extended paper tray.
 function bank(q:Stand,x:number,h:number,w:number,pitch:number,start:number){
@@ -89,26 +158,32 @@ function bank(q:Stand,x:number,h:number,w:number,pitch:number,start:number){
   box(tin,x,top,-.999,w+.094,.088,.907)
   for(const k of [-1,0,1])box(tin,x+k*w*.49,h+pitch,-.993,.086,2*pitch,.835)
   box(tin,x,h+pitch,-.986,w,.083,.862)
+  for(const k of sizes){
+    // Side service access, just above the runners. The slots are most
+    // apparent when passing the cases on the diagonal from the street.
+    const a=x+k*(w*.49+.046)
+    for(let j=0;j<4;j++){
+      const b=top-.164-.048*j
+      t.face([at(a,b,-1.314),at(a,b,-.909),at(a,b+.023,-.909),at(a,b+.023,-1.314)],
+        charcoal,[k,0,0])
+    }
+  }
   for(let i=0;i<4;i++){
     const u=x+(i%2-.5)*w*.49,v=h+(i<2?.5:1.5)*pitch,a=w*.49-.111,n=start+i
     if(n===2){
-      box(teal,u,v-.09,-1.249,a,pitch-.237,.069)
+      box(cold,u,v-.09,-1.249,a,pitch-.237,.069)
       box(tin,u,h+.05,-.732,a-.042,.105,.867)
       box(iron,u,h+.072,-.308,a,.146,.094)
       box(edge,u,h+.076,-.244,.443,.048,.089)
+      for(const k of sizes){
+        box(iron,u+k*(a*.5-.065),h+.125,-.773,.081,.128,.852)
+        box(nickel,u+k*(a*.5-.064),h+.192,-.789,.103,.018,.778)
+      }
       copies(q,u-.147,h+.102,-.601,3,3)
       continue
     }
     box(rubber,u,v,-.965,a,pitch-.087,.623)
-    const colour=n===6?jade:n===3?dusk:ivory
-    const stamp=colour===ivory?dusk:pulp
-    t.loft(colour,[[-.673,a*.5,pitch*.5-.052,.073],[-.566,a*.5,pitch*.5-.052,.073],
-      [-.537,a*.5-.035,pitch*.5-.087,.051]],at(u,v,0),[Z,[1,0,0],Y])
-    castText(t,'ice',String(n),.321,pitch*.39,stamp,Z,
-      (a,b)=>at(u-.233+a,v+.049+b,-.528),0,stamp,true)
-    box(iron,u+.294,v-.053,-.534,.341,.229,.069)
-    box(tin,u+.291,v-.016,-.494,.291,.063,.064)
-    box(n===6?ochre:teal,u+.291,v+.167,-.536,.184,.039,.026)
+    drawer(q,u,v,a,pitch-.104,n)
   }
 }
 

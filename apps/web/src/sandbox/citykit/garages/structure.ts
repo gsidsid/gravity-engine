@@ -1,3 +1,6 @@
+import { spanLanding } from './spanLanding'
+import { spanApron } from './spanApron'
+import { indoors } from '../merchants/shelter'
 import { skyDeck } from './skyDeck'
 import { rainFrame } from './rainFrame'
 import { levelLight } from './portal'
@@ -66,6 +69,8 @@ export function frame(b:Yard){
       if(fine)b.sign('LIFT '+(j+1),x,8.162,back+.197,2.11,.449)
     }
     rainFrame(b)
+    spanLanding(b,(2*v-3.412)/count)
+    indoors(g,()=>spanApron(b))
     // Weather faces span the public deck, but leave the parked noses,
     // central aisle and charging head visible from the pavement.
     for(const x of [-3.434,3.402,u-1.425]){
