@@ -1,4 +1,5 @@
 import { atlasEdge as edge, horizonWeight, reachOf } from './handover'
+import { smooth } from './navigation'
 import { orbitalRest } from '../aloft/dormant'
 import { initialMaps } from '../aloft/first.ts'
 import { createGlobe, globeSamplers, globeUniforms } from '../aloft/globe'
@@ -218,6 +219,14 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     /** Share of high ice, or below zero where the weather doesn't say. */
     icy = 0
   let near = false
+  type Basin = ReturnType<typeof import('../land/index').createLand>['basin']
+  let surveyed: Basin, basinWeight = 0
+  const surveyArrival = arrival()
+  // Keep the same r32float layout on the initial rehearsal and on worlds
+  // without land. No survey texture is owned by the orbital renderer.
+  const emptyHeight = RawTexture.CreateRTexture(new Float32Array(1), 1, 1, scene, false, false,
+    Texture.NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT)
+  scene.onDisposeObservable.addOnce(() => emptyHeight.dispose())
   let ground: number | undefined
   let reach: [number, number] = reachOf(0)
   shader.setTexture('wayMap', noise)
@@ -305,7 +314,7 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
       scene,
       planetOnly,
       planetOnlyUniforms,
-      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict', 'priorRelief', 'priorColour'],
+      [...globeSamplers, 'wayMap', 'cloudVolume', 'skyMap', 'districts', 'closeDistrict', 'priorRelief', 'priorColour', 'terrain', 'basinLight'],
       'planet',
     )
     scene.onDisposeObservable.addOnce(() => all.dispose())
@@ -320,6 +329,13 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
         // A tenth is left, so that nothing comes into view undrawn on the way up.
         effect.setFloat('covered', ground === undefined ? 0 : (0.9 * Math.max(0, reach[0]) * 1000) / RADIUS)
         globe.lend(effect, true, !opening)
+        effect.setTexture('terrain', surveyed?.heights ?? emptyHeight)
+        effect.setTexture('basinLight', surveyed?.light ?? noise)
+        effect.setFloat2('basinLevel', surveyed?.sea ?? 0, basinWeight)
+        if (surveyed) {
+          effect.setArray3('basinAxes', surveyed.axes).setVector3('surveyGrid', surveyed.grid)
+          effect.setFloat4('basinTint', ...surveyed.tint)
+        }
         effect.setTexture('skyMap', chart)
         effect.setFloat('snowFade', bankFade)
         effect.setFloat('wayDrawn', way ? 1 : 0).setTexture('wayMap', way?.texture ?? noise)
@@ -464,9 +480,12 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     opticalReach?: [number, number],
     prime = false,
     preparing = false,
+    basin?: Basin,
   ): boolean => {
     ready = true
     opening = false
+    surveyed = undefined
+    basinWeight = 0
     ground = share
     if (share !== undefined) reach = opticalReach ?? reachOf(share)
     cover.land = undefined
@@ -490,6 +509,11 @@ export function createPlanet(scene: Scene, onFault: (s: string) => void) {
     const height = radii * RADIUS
     const camera = scene.activeCamera
     const now = performance.now() / 1000
+    // Use actual height over the planet. The local camera coordinates
+    // stop growing once the tracking rig reaches its scale limit.
+    const readySurvey = surveyArrival(!!basin && !!world?.globe, now, preparing)
+    basinWeight = readySurvey * smooth(4200, 7800, height) * (1 - smooth(28000, 44000, height))
+    if (basinWeight > 0) surveyed = basin
     cloudReady = localWeather(scape.ready && !!weather, now, preparing)
     shader.setFloat('cloudReady', cloudReady)
     if (mode < 0.5 && camera) {

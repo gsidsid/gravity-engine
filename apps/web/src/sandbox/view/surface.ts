@@ -763,6 +763,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
      apronLevel:active&&chart.port?sketch?.root.position.y??port?.root.position.y??town?.base:undefined,
      fixed:active?land?.root??ocean?.anchor:undefined,
      terrain:active?land?.tiles:undefined,
+     basin:land?.basin,
      ready:standing&&(!opening||!!(wet?ocean?.drawn:ocean?.prepared))&&(ported||!close||!!sketch?.stands),whole:whole&&!coming?.restart,detail:!!focus}
  }
  return {get world(){return chart},update,

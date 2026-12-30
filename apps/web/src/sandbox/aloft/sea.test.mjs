@@ -39,7 +39,7 @@ if (process.argv.includes('--gpu'))
           @fragment
           fn main(input: FragmentInputs) -> FragmentOutputs {
             sampleX=fragmentInputs.position.x/${width}.;
-            let lit=groundLight(-uniforms.sun,vec3f(0.,1.,0.),.02,.0004,.085,1.,vec3f(1.));
+            let lit=groundLight(-uniforms.sun,vec3f(0.,1.,0.),.02,.0004,.085,1.,vec3f(1.),0.);
             fragmentOutputs.color=vec4f(sqrt(lit),visits/255.);
           }`,
       })

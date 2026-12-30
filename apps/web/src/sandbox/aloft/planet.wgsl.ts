@@ -2,6 +2,7 @@ import { terrainClip } from '../sky/air.wgsl.ts'
 import { landView } from './relief.wgsl.ts'
 import { settlements } from './cities.wgsl.ts'
 import { sunlight } from './atmosphere.wgsl.ts'
+import { localSurvey } from './basin.wgsl.ts'
 import { surfaceLight } from './surface.wgsl.ts'
 
 // Local eye, planet radii. Accumulate both the full interval and the part
@@ -75,6 +76,9 @@ ${terrainClip}
 ${landView}
 ${sunlight}
 ${scattering}
+#ifdef REFINING_CHART
+${localSurvey}
+#endif
 ${surfaceLight}
 
 struct Banks { light: vec4f, seat: vec4f }
@@ -149,6 +153,14 @@ fn planetLight(d: vec3f, b: f32, c: f32, h: f32, pixel: f32) -> Planet {
     groundHit=toLand(d,b,c,pixel,sea,select(1e9,at,closed));
     if (sea>0.) { groundHit.at=mix(sea,groundHit.at,relief); }
   }
+  var localWeight = 0.;
+  #ifdef REFINING_CHART
+  if (uniforms.basinLevel.y>0. && groundHit.met && sea>0. && !closed) {
+    let local = basinHit(d,groundHit.at,pixel);
+    groundHit.at = local.x;
+    localWeight = local.y;
+  }
+  #endif
   let t = groundHit.at;
   let met = groundHit.met;
   // Peaks fade from the silhouette more slowly than the open plains.
@@ -178,7 +190,7 @@ fn planetLight(d: vec3f, b: f32, c: f32, h: f32, pixel: f32) -> Planet {
   var light = vec3f(0.);
   if (met && !closed) {
     let shaded = mix(vec3f(1.25,1.9,2.4),vec3f(1.),smoothstep(9.,40.,km));
-    light=groundLight(d,normalize(t*d-uniforms.center),t,pixel,hazing,bank.seat.z,shaded)*cover;
+    light=groundLight(d,normalize(t*d-uniforms.center),t,pixel,hazing,bank.seat.z,shaded,localWeight)*cover;
   }
   if (thick>0.) {
     light=(light*air.passes+air.light)*(1.-thick)+bank.light.rgb*(1.-before)*air.through+air.near*thick;
@@ -242,4 +254,5 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 }
 `
 /** What of it to set, beside what `lend` of the globe does. */
-export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn','chartMix']
+export const planetOnlyUniforms=['districtShare','center','sun','height','planetKm','snowFade','covered','globeAxes','faceAxes','charts','wayView','wayDrawn','bankView','banksDrawn','chartMix',
+  'basinLevel','basinTint','basinAxes','surveyGrid']

@@ -1,3 +1,4 @@
+import { seatOf } from '../simulation/stations.ts'
 import { prepareLanding } from '../renderer/landing'
 import { airUniforms } from '../renderer/terrainAir'
 import { cloudCoverOf } from '../sky/cloudscape'
@@ -18,7 +19,7 @@ import { Vector2, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import type { PlanetWeather } from '../view/planet'
 import { prevailing } from '../simulation/weather'
-import { roofSize, seasons, tints } from '../genesis/forest'
+import { roofSize, seasons, surveyTint, tints } from '../genesis/forest'
 import { castShadows, clamp, elevation, portSite, triangle, type LandData } from './field'
 import { refine, spareDetail, type LandDetail } from './detail'
 import { contactFeed } from './contactGPU'
@@ -55,6 +56,9 @@ import { pipelineOf } from '../light/pipeline'
 export type { LandDetail } from './detail'
 export type { LandData } from './field'
 export { portHalfExtents } from './field'
+// Same datum as planet/globe.rs SEA_M. A dry survey omits its local wave
+// model, but orbital chart_sample still measures heights above the sea.
+const globeSea = 12
 const colors = {
   alpine: [0.63, 0.687, 0.698],
   dune: [0.806, 0.606, 0.432],
@@ -382,6 +386,15 @@ export function createLand(
   const tiles = reuse?.tiles ?? (ask &&
     createTiles(scene, root, slopes, (position) => tileUV(position, coordinate), ask, dug, ledger, data, geometry, grain))
   const terrain: Terrain | undefined = reuse ?? (tiles && ledger ? { owner: root, tiles, ledger, pebbles } : undefined)
+  // Keep the surveyed grid available to a high lens even when the
+  // local scene graph is hidden. The land still owns both textures.
+  const basis = data.globe && data.place ? seatOf(data.place) : undefined
+  const basin = ledger && axis && basis ? {
+    heights: ledger.texture, light: exp, sea: data.sea ?? globeSea,
+    tint: surveyTint(geometry, paint.climates, seasonOf(data)[1]),
+    grid: new Vector3(axis.x, axis.z, axis.extent),
+    axes: [...basis.east, ...basis.up, ...basis.north.map(v => -v)],
+  } : undefined
   function takeTerrain() {
     if (!terrain || terrain.owner === root) return
     terrain.tiles.recenter(root, slopes, data, geometry)
@@ -778,6 +791,8 @@ export function createLand(
     },
     /** Heights of the drawn tiles, for whatever meets the ground. */
     heights: ledger?.texture,
+    // Start the orbital fade only after the atlas has a displayed grid.
+    get basin() { return terrain?.owner === root && terrain.tiles.handoff.shown.size ? basin : undefined },
     above: tiles?.above,
     seabed: ledger && tiles && rays && data.globe && data.theme !== 'ice' &&
       data.sea !== undefined && !data.port && !data.town && !dug?.length

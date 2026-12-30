@@ -1,4 +1,4 @@
-import { at, child, draw, root, smooth, type P } from './exact.ts'
+import { at, child, clamp, draw, mix, rise, root, smooth, type P } from './exact.ts'
 import { falls } from './fall.ts'
 import { grown, natives, organs } from './natives.ts'
 import { palette } from './grow.ts'
@@ -95,6 +95,43 @@ function foliage(species: number): P {
   const gray = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2]
   return c.map((v) => 0.8 * (gray + 0.86 * (v - gray))) as P
 }
+/** Linear mean colour and remaining crown cover for the orbital survey.
+ * Use forestLight's seasonal rows at up to 512 knots once per survey.
+ * The woodland map still places each stand and masks the open ground. */
+export function surveyTint(
+  { climate, state }: { climate: Float32Array; state: Float32Array },
+  table: Uint8Array,
+  summer: number,
+): [number, number, number, number] {
+  const step = Math.max(1, Math.ceil(climate.length / (4 * 512)))
+  const colour: P = [0, 0, 0]
+  let trees = 0, live = 0
+  const cell = (v: number) => clamp(Math.floor(tints * v), 0, tints - 1)
+  const row = 4 * tints
+  const linear = (i: number) => (table[i] / 255) ** 2
+  for (let k = 4 * Math.floor(step / 2); k < climate.length; k += 4 * step) {
+    const woods = climate[k + 3]
+    if (woods <= .008) continue
+    const warm = climate[k + 2], year = state[k + 3] < .004 ? warm : 200 + 127.5 * state[k + 3]
+    const mild = warm - .5 * Math.max(0, warm - year - 8)
+    const now = mix(year, warm, summer)
+    const autumn = rise(282 - now, 0, 9) * rise(warm - now, 0, 6)
+    const falling = rise(autumn, .02, .48), bare = rise(autumn, .37, .94)
+    const start = 4 * cell(climate[k]) + 2 * seasons * row * cell((mild - cold) / (hot - cold))
+    for (let i = start; i <= start + row; i += row) {
+      const weight = woods * mix(1, table[i + 4 * row + 3] / 255, bare)
+      trees += woods
+      live += weight
+      for (let c = 0; c < 3; c++) {
+        const j = i + c
+        const leaf = mix(linear(j), linear(j + 2 * row), falling)
+        colour[c] += weight * mix(leaf, linear(j + 4 * row), bare)
+      }
+    }
+  }
+  return live ? [.75 * colour[0] / live, .88 * colour[1] / live, .81 * colour[2] / live, live / trees] : [0, 0, 0, 0]
+}
+
 /** What grows where: the kind that does best on the left half, all others by
  * how well they do on the right. Colour as its root, alpha as metres of
  * height over 40. The same again in the colours of autumn, and then for trees

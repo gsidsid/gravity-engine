@@ -46,6 +46,20 @@ fn drawnHeight(p: vec2f, fallback: f32) -> f32 {
 
 export const terrainHeight = atlas + heights
 
+export const surveyCoordinates = /* wgsl */ `
+uniform surveyGrid: vec3f;
+fn knot(i: i32) -> f32 {
+  let x = ${axisColumn} + (i & ${axisWidth - 1});
+  return textureLoad(terrain, vec2i(x, ${below} + i / ${axisWidth}), 0).r;
+}
+fn coordinate(d: f32) -> f32 {
+  let u = clamp(d / ${cell}., 0., uniforms.surveyGrid.z);
+  let i = i32(u);
+  if (u == f32(i)) { return knot(i); }
+  return mix(knot(i), knot(i + 1), fract(u));
+}
+`
+
 export const pool = /* wgsl */ `
 #ifdef CONTACT_GROUND
 ${atlas}
@@ -118,17 +132,7 @@ uniform eased: vec4f;
 var<storage, read> visibleGrids: array<vec4f>;
 #endif
 #ifdef SURVEY_AXIS
-uniform surveyGrid: vec3f;
-fn knot(i: i32) -> f32 {
-  let x = ${axisColumn} + (i & ${axisWidth - 1});
-  return textureLoad(terrain, vec2i(x, ${below} + i / ${axisWidth}), 0).r;
-}
-fn coordinate(d: f32) -> f32 {
-  let u = clamp(d / ${cell}., 0., uniforms.surveyGrid.z);
-  let i = i32(u);
-  if (u == f32(i)) { return knot(i); }
-  return mix(knot(i), knot(i + 1), fract(u));
-}
+${surveyCoordinates}
 #endif
 #else
 attribute normal: vec3f;

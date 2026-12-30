@@ -78,15 +78,23 @@ fn ridgeSun(n: vec3f, up: f32, h: f32, wide: f32, grain: f32, dry: f32, direct: 
   return lit*mix(1.,.08+.92*open,dry);
 }
 
-fn groundLight(d: vec3f, n: vec3f, t: f32, pixel: f32, hazing: f32, direct: f32, shaded: vec3f) -> vec3f {
+fn groundLight(d: vec3f, n: vec3f, t: f32, pixel: f32, hazing: f32, direct: f32, shaded: vec3f, localWeight: f32) -> vec3f {
   let slant = max(.08,-dot(d,n));
   let wide = t*pixel*inverseSqrt(slant);
   let seen = wide*uniforms.planetKm;
-  let groundSite = landOf(n,wide);
+  var groundSite = landOf(n,wide);
+  let g = onGlobe(n);
+  var edge = shore(g,wide,groundSite);
+  #ifdef REFINING_CHART
+  if (localWeight>0.) {
+    let dryCorrection = edge.y-groundSite.lie.y;
+    groundSite = basinSurface(n,seen,localWeight,groundSite);
+    // Preserve the existing coastline where the survey fades out.
+    edge = vec2f(0.,groundSite.lie.y)+(1.-localWeight)*vec2f(edge.x,dryCorrection);
+  }
+  #endif
   let look = groundSite.colour;
   let lie = groundSite.lie;
-  let g = onGlobe(n);
-  let edge = shore(g,wide,groundSite);
   let km = groundSite.grain*uniforms.planetKm;
   let crumb = edge.x;
   let dry = edge.y;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { climates, roof, roofSize, seasons, tints } from './forest.ts'
+import { climates, roof, roofSize, seasons, surveyTint, tints } from './forest.ts'
 
 const relief = roof(7)
 
@@ -47,6 +47,24 @@ test('every climate has a tree colour and height, and warm woods differ from col
       assert.ok(g > 0 && g >= b && r > 0 && h > 10, `${i} ${j}`)
     }
   assert.notDeepEqual(at(16, 10, 0), at(16, 24, 0))
+})
+
+test('the survey follows local woodland colour through leaf, autumn and bare branches', () => {
+  const table = new Uint8Array(8 * tints * tints * seasons)
+  // The first knot has mild temperature 287 K. All other climate rows are black.
+  const at = 4 * (Math.floor(51 / 88 * tints) * 2 * seasons * tints + tints / 2)
+  const colours = [[0, 255, 0, 80], [255, 0, 0, 80], [0, 0, 255, 102]]
+  for (const [s, colour] of colours.entries())
+    for (const half of [0, 1]) table.set(colour, at + (2 * s + half) * 4 * tints)
+  const climate = Float32Array.of(.5, 0, 288, 1, .2, 0, 300, 0)
+  const state = Float32Array.of(0, 0, 0, 78 / 127.5, 0, 0, 0, 0)
+  const tint = summer => surveyTint({ climate, state }, table, summer)
+  assert.deepEqual(tint(1), [0, .88, 0, 1])
+  assert.ok(tint(0)[0] > .65)
+  const bare = tint(-1)
+  assert.ok(bare[2] > .8 && Math.abs(bare[3] - .4) < 1e-6)
+  climate[3] = 0
+  assert.deepEqual(tint(0), [0, 0, 0, 0])
 })
 
 test('bare woods hide less of the ground, and evergreen ones stay as they are', () => {
