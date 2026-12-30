@@ -71,11 +71,35 @@ function identical(a, b) {
     assert.deepEqual(a.getVertexBuffer(kind).getData(), b.getVertexBuffer(kind).getData(), kind)
 }
 
-test('small hosts skip both speculative queues', t => {
+test('small hosts in flight skip both speculative queues', t => {
   const { root, workers } = setup(t, 4)
   primeStreets('ice')
   assert.equal(primePaths(root, { capital: {} }, 'ice'), undefined)
   assert.equal(workers.length, 0)
+})
+
+test('a launch with fewer than four cores leaves the catalogue inline', t => {
+  const { workers } = setup(t, 3)
+  primeStreets('ice', true)
+  assert.equal(workers.length, 0)
+})
+
+for (const cores of [4, 5]) test(`${cores} cores can build one catalogue under the launch screen only`, t => {
+  const { workers } = setup(t, cores)
+  primeStreets('ice')
+  assert.equal(workers.length, 0)
+  primeStreets('ice', true)
+  primeStreets('ice', true)
+  primeStreets('ice')
+  assert.equal(workers.length, 1)
+  const [worker] = workers, [first] = worker.sent, { part } = block('command')
+  first.reply({ id: 0, part })
+  const take = takeWalls()
+  assert(worker.closed)
+  assert.equal(take(first.request.design), part)
+  assert.equal(take(first.request.design), undefined)
+  primeStreets('ice')
+  assert.equal(workers.length, 1)
 })
 
 test('a six-core city can pass a delayed drawing and skip the next local streets before baking', t => {

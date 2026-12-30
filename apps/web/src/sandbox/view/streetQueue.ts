@@ -5,12 +5,12 @@ import { primeWalls } from './streetWarm'
 
 type Ticket = { part?: Prepared, resume?: () => void }
 // The ordinary geometry bakers are still busy. Use at most one additional
-// thread across overlapping settlements, and none on a small machine.
+// thread across overlapping settlements.
 let busy = false
 const ahead = 8
 
-export function primeStreets(theme: StreetModel['theme']) {
-  if (!busy) primeWalls(theme)
+export function primeStreets(theme: StreetModel['theme'], preparing = false) {
+  if (!busy) primeWalls(theme, preparing)
 }
 
 export class StreetQueue {

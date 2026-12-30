@@ -7,9 +7,9 @@ import { primeElevations as survey } from './elevations'
 import { primeStreets } from './streetQueue'
 import { primePaths } from '../urban/paths'
 
-export function primeElevations(theme: Parameters<typeof survey>[0]) {
+export function primeElevations(theme: Parameters<typeof survey>[0], preparing = false) {
   survey(theme)
-  primeStreets(theme)
+  primeStreets(theme, preparing)
 }
 
 export function regionalTransit(...input: Parameters<typeof transit>) {

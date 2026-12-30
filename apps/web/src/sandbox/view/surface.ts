@@ -316,7 +316,7 @@ function region(scene:Scene,camera:Camera,world:WorldKey,onFailure:(s:string)=>v
    let city:typeof import('./city')|undefined
    const failed=(e:unknown)=>{if(!retired)onFailure(String(e))}
    import('./terminal').then(m=>{terminal=m},failed)
-   import('./city').then(m=>{if(!retired){city=m;m.primeElevations(theme)}},failed)
+   import('./city').then(m=>{if(!retired){city=m;m.primeElevations(theme,preparing)}},failed)
    const location={...world,seed:designSeed(world)}
    const initial=planted?data:undefined,firstLand=planted?land?.data:undefined
    const web=webOf(scene),theme=portTheme(world.theme)
