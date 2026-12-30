@@ -30,6 +30,7 @@ import {
 import type { LandData } from './field'
 import { createFaces, type Faces, type Rocks } from './rockface'
 import { prepareRockFace } from '../renderer/landing.ts'
+import { approachingLand } from '../renderer/shore.ts'
 import type { Seen } from '../genesis/patches'
 import { fall } from './curve'
 import { rubbleShader, shadeShader } from './rubble.glsl'
@@ -694,7 +695,8 @@ export function createBoulders(
       if (faces || engine.isWebGPU || engine.version < 2 || (engine as Engine)._gl.isContextLost())
         return
       faces = createFaces(scene, rocks, seed)
-      if (data?.theme === 'badlands' && engine.getRenderingCanvas()?.dataset.launch === 'preparing') {
+      if (data && engine.getRenderingCanvas()?.dataset.launch === 'preparing' &&
+          (data.theme === 'badlands' || approachingLand(root, data))) {
         const sandstone = rocks.names.indexOf('sandstone')
         const active = faces
         if (sandstone >= 0) prepareRockFace(root, () => disposed || active.rehearse(sandstone))

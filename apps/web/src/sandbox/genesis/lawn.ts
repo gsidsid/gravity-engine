@@ -1669,6 +1669,7 @@ export function lawn(
     })
   return {
     materials,
+    field: fields.materials[0],
     drawn,
     chart,
     chartAt,

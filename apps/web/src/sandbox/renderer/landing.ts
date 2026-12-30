@@ -83,15 +83,15 @@ export function needsLandingCapture(root: TransformNode | undefined) {
 // Distant seed heads can make their first real draw only after takeoff.
 // Exercise the same instanced pipeline behind the launch panel. The stock
 // never participates in a reflection, and may already have drawn naturally.
-export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (mesh: Mesh) => void) {
+export type LaunchPlant = { material: ShaderMaterial; triangle: (mesh: Mesh) => void }
+export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (mesh: Mesh) => void, approach?: LaunchPlant[]) {
   const scene = root.getScene(), engine = scene.getEngine(), canvas = engine.getRenderingCanvas()
   if (canvas?.dataset.launch !== 'preparing' || seedHeads.has(root) || !source.material) return
   const state: { mesh?: Mesh; finished: boolean } = { finished: false }
   seedHeads.set(root, state)
-  let drawn = false
-  function observe() {
-    if (!scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId) drawn = true
-  }
+  let drawn = false, natural = false, stage = 0
+  const steps = approach?.length ?? 0
+  const main = () => !scene.metadata?.portCapture && engine.currentRenderPassId === scene.activeCamera?.renderPassId
   function finish() {
     if (state.finished) return
     state.finished = true
@@ -102,22 +102,46 @@ export function prepareSeedHeads(root: TransformNode, source: Mesh, triangle: (m
     state.mesh = undefined
     if (mesh && !mesh.isDisposed()) mesh.dispose()
   }
-  const real = source.onBeforeDrawObservable.add(observe)
+  const real = source.onBeforeDrawObservable.add(() => { if (main()) natural = true })
   const disposed = source.onDisposeObservable.addOnce(finish)
   const end = scene.onAfterRenderObservable.add(() => {
-    if (drawn || canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (canvas.dataset.launch !== 'preparing' || !source.material) return finish()
+    if (drawn) {
+      if (stage === steps) return finish()
+      const previous = state.mesh
+      state.mesh = undefined
+      previous?.dispose()
+      stage++
+      drawn = false
+    }
+    if (stage === steps && natural) return finish()
     if (state.mesh || !root.isEnabled() || canvas.dataset.scenery !== 'whole' || canvas.dataset.shadows !== 'ready') return
     const landing = trials.get(root)
     if (landing && (!landing.main || (!landing.reflected && scene.metadata?.gravityRadianceTarget === 'vessel'))) return
-    const mesh = state.mesh = new Mesh('Seed head shader trial', scene)
+    const plant = approach?.[stage]
+    const mesh = state.mesh = new Mesh(plant ? plant.material.name + ' shader trial' : 'Seed head shader trial', scene)
     mesh.parent = root
-    mesh.material = source.material
+    mesh.material = plant?.material ?? source.material
     mesh.isPickable = false
     mesh.alwaysSelectAsActiveMesh = true
     mesh.metadata = { skipRadiance: true }
-    triangle(mesh)
-    mesh.onBeforeDrawObservable.add(observe)
+    const build = plant?.triangle ?? triangle
+    build(mesh)
+    mesh.onBeforeDrawObservable.add(() => {
+      if (drawn || !main()) return
+      drawn = true
+      // On a shoreline the trial may be the only submesh using this
+      // effect for several seconds. Keep its exact cache entry alive
+      // until the real material retires, without retaining buffers.
+      const effect = approach && mesh.subMeshes[0].effect
+      if (!effect || effect.isDisposed) return
+      const ref = engine.createEffect(effect.name, effect.getAttributesNames(),
+        effect.getUniformNames(), effect.getSamplers(), effect.defines)
+      if (ref !== effect) ref.dispose()
+      else mesh.material!.onDisposeObservable.addOnce(() => { if (!ref.isDisposed) ref.dispose() })
+    })
     mesh.onDisposeObservable.addOnce(() => {
+      if (state.mesh !== mesh) return
       state.mesh = undefined
       finish()
     })

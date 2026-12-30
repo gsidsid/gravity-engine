@@ -22,7 +22,8 @@ import * as growth from '../light/growth'
 import { grow, portraits } from '../light/trees'
 import { gardener, grove, type Near } from '../genesis/grove'
 import { herbRange, seedHeadTriangle, stock, stocked } from '../genesis/stock'
-import { prepareSeedHeads } from '../renderer/landing'
+import { prepareSeedHeads, type LaunchPlant } from '../renderer/landing'
+import { approachingLand, branchTriangle, fieldTriangle, limbTriangle } from '../renderer/shore'
 import { company, drought, shading } from './company'
 import { grown as genes, like, natives, wooded } from '../genesis/natives'
 import { shrubReach } from '../genesis/kinds'
@@ -271,6 +272,7 @@ export function* stands(
   let elapsed = hire && site && patches.some((p) => p.advancing) ? 0 : settling
   const progress = new Vector2(arrival, elapsed)
   let painted: { mesh: Mesh; mat: ShaderMaterial } | undefined
+  let branchMaterial: ShaderMaterial | undefined
   function layer(name: string, index: number, species = 0) {
     const mesh = new Mesh(name, scene)
     const { positions, indices, traits, normals } = shape(index, species, lively)
@@ -309,6 +311,7 @@ export function* stands(
     })
     if (lively && !own) mat.setTexture('crownTone', album?.tone ?? atlas).setTexture('crownShape', album?.shape ?? atlas)
     if (own) painted = { mesh, mat }
+    if (index === 1) branchMaterial = mat
     if (index === 0 || index === 1) mat.setVector2('planting', progress)
     if (airy) windy.push(mat)
     if (snowed) dusted.push(mat)
@@ -481,7 +484,6 @@ export function* stands(
     mesh.parent = root
     return grown('Meadow plants', ['position', 'origin', 'detail', 'plot'], ['stock'], (s) => stocked(barkless(s)))
   }, 4101, hire, dry)
-  if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
   yield
   const crowd = { plants: [] as (Float32Array | number[])[], reeds: new Set<ArrayLike<number>>(), x: Infinity, y: 0, z: 0 }
   let horizon: Groundcover | undefined
@@ -491,6 +493,13 @@ export function* stands(
     shelf.show(crowd.plants, x, y, z, (species) => natives[species].genome.height_m, crowd.reeds, horizon)
   }
   const wild = hire && painted ? yield* growingWoods(scene, patches, painted.mesh, painted.mat, () => grown('Trees from branches', ['corner', 'plot'], ['limbs', 'sprigs'], limbs), 4101, dry, study, inherited) : undefined
+  if (shelf && approachingLand(root, data)) {
+    const approach: LaunchPlant[] = []
+    if (turf?.field) approach.push({ material: turf.field, triangle: fieldTriangle })
+    if (wild) approach.push({ material: wild.material, triangle: limbTriangle })
+    if (branchMaterial) approach.push({ material: branchMaterial, triangle: branchTriangle })
+    prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle, approach)
+  } else if (shelf && data.theme === 'badlands') prepareSeedHeads(root, shelf.meshes[3], seedHeadTriangle)
   inherited = undefined
   if (wild) {
     laden.push(painted!.mat)
