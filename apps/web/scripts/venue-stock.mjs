@@ -24,7 +24,7 @@ const hooks = registerHooks({
 })
 const from = '../src/sandbox/streetscape/promenade/'
 const { fabricate } = await import(from + 'workshop.ts')
-const { furniture, reduce } = await import(from + 'forms.ts')
+const { furniture, reduce, selection } = await import(from + 'forms.ts')
 const { stockKey, unpack } = await import(from + 'stock.ts')
 hooks.deregister()
 
@@ -33,18 +33,19 @@ const streams = [...Object.keys(attributes), 'idx']
 const climates = ['badlands', 'alpine', 'ice']
 function bake() {
   const stock = {}
-  function measure(weather, venue, form, build) {
-    const start = performance.now(), parts = build()
+  function measure(weather, venue, form, build, body) {
+    const start = performance.now(), plan = body && selection(body, form)
+    const parts = build(plan)
     const buildMs = performance.now() - start
     if (release && !form) return parts
     const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
-    const raw = form ? pack(parts) : Buffer.concat(streams.map(key => bytes(parts[key])))
+    const raw = form ? pack(parts, form === 1 ? plan : undefined) : Buffer.concat(streams.map(key => bytes(parts[key])))
     const compressed = gzipSync(raw, { level: 9 })
     const read = performance.now(), copy = gunzipSync(compressed)
     const inflateMs = performance.now() - read
     assert(raw.equals(copy))
     if (form) {
-      const restored = unpack(venue, copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.length))
+      const restored = unpack(venue, copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.length), form === 1 ? body : undefined)
       assert.equal(restored.idx.length, parts.idx.length)
       for (const [key, width] of Object.entries(attributes)) {
         const bits = a => new Uint32Array(a.buffer, a.byteOffset, a.length)
@@ -66,7 +67,7 @@ function bake() {
       if (venue === 'bar' && weather !== 'alpine') continue
       const full = measure(weather, venue, 0, () => fabricate(venue, weather))
       for (let form = furniture.forms.length - 1; form > 0; form--)
-        measure(weather, venue, form, () => reduce(full, form))
+        measure(weather, venue, form, plan => reduce(full, form, plan), full)
     }
   }
   return JSON.stringify(stock)

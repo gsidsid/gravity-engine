@@ -51,27 +51,29 @@ export function fabricate(venue: Piece, weather: Climate) {
 export type Parts = ReturnType<typeof fabricate>
 
 /** One workshop per port. Complete bodies stay procedural and go directly to
- * the renderer. Only a live reduction needs to hold one for a subsequent form. */
+ * the renderer. The worker keeps the body behind reduced forms until the near upload. */
 export function workshop() {
   const bodies = new Map<Piece, Parts>()
   return async ({ piece, weather, form, url }: Order): Promise<Parts> => {
+    function model() {
+      const body = bodies.get(piece) ?? fabricate(piece, weather)
+      if (form) bodies.set(piece, body)
+      else bodies.delete(piece)
+      return body
+    }
     if (form && url) {
       try {
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
         if (response.ok && response.body) {
           const raw = response.body.pipeThrough(new DecompressionStream('gzip'))
-          return unpack(piece, await new Response(raw).arrayBuffer())
+          const bytes = await new Response(raw).arrayBuffer()
+          return unpack(piece, bytes, form === 1 ? model() : undefined)
         }
       } catch {
         // A missing or damaged asset can be rebuilt from the same source.
       }
     }
-    const body = bodies.get(piece) ?? fabricate(piece, weather)
-    if (form) {
-      bodies.set(piece, body)
-      return reduce(body, form)
-    }
-    bodies.delete(piece)
-    return body
+    const body = model()
+    return form ? reduce(body, form) : body
   }
 }

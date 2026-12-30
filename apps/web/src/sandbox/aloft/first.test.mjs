@@ -7,6 +7,7 @@ import {test} from 'node:test'
 import {releaseGlobe} from '../../../scripts/releaseGlobe.ts'
 import {homeSeed} from '../simulation/home.ts'
 import {firstGlobe, firstWeather, firstWidth, weatherWidth, weatherSpan, initialMaps} from './first.ts'
+import {chartBytes} from './chartBytes.ts'
 import {grain} from './tiles.ts'
 
 const world = {theme:'meadow', seed:homeSeed, port:false, globe:true}
@@ -14,11 +15,20 @@ const plan = {seed:homeSeed, width:firstWidth, url:'/globe.bin'}
 const bytes = firstWidth * firstWidth / 2 * grain
 const weatherBytes = weatherWidth ** 2 * 2
 
+test('launch maps recover all channels, including wrapped differences at the seam', () => {
+  for (const [width, channels] of [[firstWidth, grain], [weatherWidth, 4]]) {
+    const source = Uint8Array.from({ length: width * width / 2 * channels }, (_, i) => (i * 173) ^ (i >> 11))
+    const packed = chartBytes(source, width, channels, true)
+    assert.equal(packed.length, source.length)
+    assert.deepEqual(chartBytes(packed, width, channels, false), source)
+  }
+})
+
 test('only the matching season and globe can take the first chart', async t => {
   const accepted = [], calls = []
   t.mock.method(globalThis, 'fetch', async (url, {signal}) => {
     calls.push({url, signal})
-    return new Response(new Uint8Array(bytes).fill(17))
+    return new Response(chartBytes(new Uint8Array(bytes).fill(17), firstWidth, grain, true))
   })
   const accept = b => accepted.push(b)
   for (const w of [{...world, day:78}, {...world, seed:7}, {...world, globe:false}]) {
@@ -69,7 +79,7 @@ test('only the first forecast for the matching season can win over live weather'
   t.mock.method(globalThis, 'fetch', async url => {
     calls++
     assert.equal(url, sky.sky.url)
-    return new Response(new Uint8Array(calls === 2 ? weatherBytes - 1 : weatherBytes).fill(101))
+    return new Response(calls === 2 ? new Uint8Array(weatherBytes - 1) : chartBytes(new Uint8Array(weatherBytes).fill(101), weatherWidth, 4, true))
   })
   const accept = p => accepted.push(p)
   for (const seconds of [-1, weatherSpan, weatherSpan + 1, NaN]) {

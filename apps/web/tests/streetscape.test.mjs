@@ -33,7 +33,7 @@ const { rooms } = await import('../src/sandbox/streetscape/promenade/rooms.ts')
 const { project } = await import('../src/sandbox/streetscape/promenade/raster.ts')
 const { unpack, stockKey } = await import('../src/sandbox/streetscape/promenade/stock.ts')
 const { fabricate } = await import('../src/sandbox/streetscape/promenade/workshop.ts')
-const { furniture, reduce, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
+const { furniture, reduce, selection, tall } = await import('../src/sandbox/streetscape/promenade/forms.ts')
 hooks.deregister()
 
 const stage = (tile, x, z, turn = 0) => ({
@@ -320,7 +320,7 @@ if (process.argv.includes('--stock')) {
         for (let form = 1; form < furniture.forms.length; form++) {
           const key = stockKey(piece, weather, form)
           const data = gunzipSync(Buffer.from(stock[key], 'base64'))
-          sameCorners(unpack(piece, Uint8Array.from(data).buffer), reduce(body, form))
+          sameCorners(unpack(piece, Uint8Array.from(data).buffer, form === 1 ? body : undefined), reduce(body, form))
           delete stock[key]
         }
       }
@@ -365,16 +365,16 @@ test('far forms of a porch are cheap, stand in its place and keep its paint', as
     assert.ok(count > 100 && count < before / share, `${count} triangles after ${before}`)
     before = count
     const streams = [...Object.keys(widths), 'idx']
-    const raw = pack(far)
+    const raw = pack(far, form === 1 ? selection(porch, form) : undefined)
     const url = 'data:application/octet-stream;base64,' + gzipSync(raw).toString('base64')
     await self.onmessage({ data: { piece: 'porch', weather: 'alpine', form, url } })
     assert.equal(reply.form, form)
     sameCorners(reply.parts, far)
     assert.ok(reply.parts.pos.length < far.pos.length)
     const broken = Uint8Array.from(raw)
-    new Uint32Array(broken.buffer, reply.parts.idx.byteOffset)[0] = 0xffffffff
-    assert.throws(() => unpack('porch', broken.buffer), /Invalid venue index/)
-    assert.throws(() => unpack('porch', broken.buffer.slice(0, -4)), /Incomplete venue/)
+    broken.fill(255, broken.length - 5)
+    assert.throws(() => unpack("porch", broken.buffer, form === 1 ? porch : undefined), /Invalid venue index/)
+    assert.throws(() => unpack("porch", raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - 4), form === 1 ? porch : undefined), /Incomplete venue/)
     assert.equal(new Set(streams.map(k => reply.parts[k].buffer)).size, 1, 'release decoded by worker')
     if (form === 2) {
       // Even the failure path must return the requested representation.
