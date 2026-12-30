@@ -1,6 +1,6 @@
 # Flight renderer and motion checks
 
-Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. The sandbox and orbital lab both use [WebGPU](../apps/web/README.md#graphics-requirements). Use fresh production builds on the same adapter for comparisons. The studies below retain the renderer, revisions and hardware used for each original capture.
+For current architecture and validation, see [WebGPU flight rendering](webgpu.md). Run [client setup](../CONTRIBUTING.md), then `./gravity sandbox --open` from the repository root. The sandbox and orbital lab both use [WebGPU](../apps/web/README.md#graphics-requirements). Use fresh production builds on the same adapter for comparisons. The studies below retain the renderer, revisions and hardware used for each original capture.
 
 ## What changed at the marsh
 
@@ -22,7 +22,7 @@ These are native pixels from matched draws at the two reported poses. The left i
 
 * [Standing vegetation](../apps/web/src/sandbox/land/standing.ts) carries existing 384 m stands across overlapping surveys of the same chart. Previously unresolved roots join them in stable seed order. Their per-rank coverage survives interrupted transitions. A jump to another chart starts a new population.
 * [Woods](../apps/web/src/sandbox/genesis/woods.ts) keeps the existing trunk and branch texture rows during the replacement. Keeping the positions alone still caused detailed branches to revert to silhouettes.
-* [Temporal reconstruction](../apps/web/src/sandbox/light/passes.ts) computes continuous quadratic weights for the mean and variance of its existing nine samples. It rejects nonfinite input and guards the zero-weight case. Turning history off in a diagnostic removed square trails but caused shimmer.
+* [Temporal reconstruction](../apps/web/src/sandbox/light/temporal.wgsl.ts) computes continuous quadratic weights for the mean and variance of its existing nine samples. It rejects nonfinite input and guards the zero-weight case. Turning history off in a diagnostic removed square trails but caused shimmer.
 * [The survey comparison](../apps/web/scripts/flight-paths.mjs) checks full-resolution RGB, the worst of 32 by 18 blocks, and new right angles aligned to the internal sampling grid. The corner check uses overlapping groups of four blocks. A straight edge or a stationary window does not by itself add new corners. This is a review signal. It can also flag legitimate newly exposed geometry.
 
 The full output was 2436 × 1370 from a 1504 × 846 scene. The counts below use the larger 650 × 400 measurement regions. The images above are smaller lossless excerpts. A changed pixel has a mean absolute difference across RGB of at least 32 on a 0–255 scale. The corner column gives the highest **new** corner count in a region of the whole image.
@@ -78,7 +78,7 @@ The spike measure counts one-frame excursions across 30 triples at the first fix
 
 ### Changes to the production filter
 
-The [resolve](../apps/web/src/sandbox/light/passes.ts) takes nine colour and depth samples. It issues independent reads together and excludes invalid half-float pixels from both colour and depth. Once the reprojected history has earned trust, it uses a narrower combination of those same samples. Camera speed, swaying foliage, sky, water and invalid history limit that change. Noise and false disocclusions made the cheaper sparse filters unacceptable on grass.
+The [resolve](../apps/web/src/sandbox/light/temporal.wgsl.ts) takes nine colour and depth samples. It issues independent reads together and excludes invalid half-float pixels from both colour and depth. Once the reprojected history has earned trust, it uses a narrower combination of those same samples. Camera speed, swaying foliage, sky, water and invalid history limit that change. Noise and false disocclusions made the cheaper sparse filters unacceptable on grass.
 
 The [measurement file](../evidence/sandbox/unified/continuity.json) separates the earlier FXAA experiment from the integrated test. The latter used `1b2380111` for both sides. The control substituted only `light/passes.ts` from `fb3e3566e`. Nine routes each had 140 consecutive samples for the control, revision and supersample. Two initial attempts lost a graphics context before the first waypoint. Both failures were retained separately and both routes ran again in full.
 

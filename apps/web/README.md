@@ -17,7 +17,7 @@ From the project root, run `./gravity dev`. Open [the lab](http://127.0.0.1:5173
 
 The flight sandbox, orbital lab and presentation fixture use **WebGPU only**. Open them in a browser with a working WebGPU adapter over HTTPS or on loopback (`localhost` or `127.0.0.1`). Plain HTTP on a LAN address is an insecure context. After startup the [engine](src/gpu/device.ts) sets `data-graphics="webgpu"` on the canvas. If the device cannot start, the lab keeps telemetry available. There is no WebGL fallback or renderer switch.
 
-The flight, orbital lab and presentation renderers use WGSL directly. The [device](src/gpu/device.ts) rejects translated shaders and disables compiler downloads, including during restoration. Examples include [Earth](src/earth.ts), [bloom](src/sandbox/light/bloom.ts) and [ocean mipmaps](src/sandbox/ocean/mipmaps.ts).
+The flight, orbital lab and presentation renderers use WGSL directly. See [WebGPU flight rendering](../../docs/webgpu.md) for the queue, lighting stages, camera checks and timing protocol. The [device](src/gpu/device.ts) rejects translated shaders and disables compiler downloads, including during restoration. Examples include [Earth](src/earth.ts), [bloom](src/sandbox/light/bloom.ts) and [ocean mipmaps](src/sandbox/ocean/mipmaps.ts).
 
 ## Browser-only setup
 

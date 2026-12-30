@@ -1,6 +1,6 @@
 # Incremental WebAssembly worker measurements
 
-The [runner](../tools/iteration/wasm.py) exercises a change to the actuator scheduling rule shared by native Rust and the actual browser worker. It runs the existing Bevy timer profile through a dedicated Chrome Web Worker with exact decimal microseconds. The window contains no gameplay, WebGL scene, rendering adapter, live server or game database.
+The [runner](../tools/iteration/wasm.py) exercises a change to the actuator scheduling rule shared by native Rust and the actual browser worker. It runs the existing Bevy timer profile through a dedicated Chrome Web Worker with exact decimal microseconds. The window contains no gameplay, rendered scene, rendering adapter, live server or game database.
 
 ## Recorded run on 25 December 2026 UTC
 

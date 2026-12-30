@@ -24,7 +24,7 @@ Petgraph 0.8.3 supplies Dinic allocation per atomic consumer in stable priority 
 
 ## D04 · Browser and authority
 
-Babylon owns drawing and asset import. The [browser guide](../apps/web/README.md) lists visual assumptions and attribution. Local command-line builds use Vite and React, generated Rust bindings, glTF Transform and the Khronos validator. The default debug worker includes timer, orbit and contact probes. There is no browser-side duplicate gravity solver. Chrome with WebGL 2 is the verified rendering target. WebGPU and wider device coverage are future gates.
+Babylon owns drawing and asset import. The [browser guide](../apps/web/README.md) lists visual assumptions and attribution. Local command-line builds use Vite and React, generated Rust bindings, glTF Transform and the Khronos validator. The default debug worker includes timer, orbit and contact probes. There is no browser-side duplicate gravity solver. Flight, presentation and the orbital lab share one [WebGPU device boundary](../docs/webgpu.md). All authored stages use WGSL. On unsupported devices the lab keeps telemetry and the sandbox reports the launch failure.
 
 The [host decision](../apps/host/README.md) uses one clock, Tokio, Axum, generated Protobuf and SQLx. We chose a small explicit projection for the TypeScript client after considering the scope of a replication framework. Browser clients only require the relay's public state. There was no comparative throughput test against Lightyear. Reopen the choice when a larger recipient set needs acknowledged deltas. The local host writes a journal and runs a real recovery pass under a new writer fence. The relay has a distinct policy and composition from the generic actuator.
 
