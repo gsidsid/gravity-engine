@@ -146,7 +146,7 @@ export function climates() {
 /** Needs `sat`. */
 export const forestGLSL = `${fallGLSL}
 uniform sampler2D forest,forestKinds;
-struct Roof{float cover;vec3 hue;vec3 slope;float depth;float shade;};
+struct Roof{float cover;vec3 hue;vec3 slope;float depth;float shade;vec2 reach;};
 /** half_: 0 or 1, and 2 more for autumn, 4 for bare trees. */
 vec4 forestKind(vec2 climate,float half_){
   vec2 q=clamp(vec2(climate.x,(climate.y-${cold}.)/${hot - cold}.),${(0.5 / tints).toFixed(5)},${(1 - 0.5 / tints).toFixed(5)});
@@ -157,7 +157,7 @@ vec4 forestKind(vec2 climate,float half_){
 /** Looks from point p on ground with normal n towards the eye. The wood stands
  * on a share \`cover\` of it, and \`mottle\` is slow noise from 0 to 1. */
 Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 mottle,vec2 climate,float stage){
-  Roof o=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+  Roof o=Roof(0.,vec3(0.),vec3(0.),1.,0.,vec2(0.));
   // Bent rows, so that the relief never repeats in step.
   vec2 at=(p+31.*sin(p.yx*vec2(.0041,.0047)+1.3*sin(p*.0013)))/${roofSpan.toFixed(1)};
   dx/=${roofSpan.toFixed(1)};dy/=${roofSpan.toFixed(1)};
@@ -196,6 +196,9 @@ Roof forestRoof(vec2 p,vec2 dx,vec2 dy,vec3 n,vec3 v,vec3 sun,float cover,vec3 m
   vec2 foot=at;
   if(hit>0.){
     foot=at+lean*z;
+    // Displacement from the ground towards the crown, in chart metres.
+    // The pattern warp in 'at' belongs to the crown relief alone.
+    o.reach=lean*max(z,0.)*${roofSpan.toFixed(1)};
     o.cover=hit;
     o.slope=vec3(seen.g-.5,0.,seen.b-.5)*6.*top/${tall}.;
     o.depth=mix(z,.55,smoothstep(.1,.5,blur));

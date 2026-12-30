@@ -331,6 +331,25 @@ vec2 overhead(vec3 p,float range,float grade){
   float shade=inside*(1.-smoothstep(2370.,5390.,range))*sat(c.g*.718+c.r)*(1.-.6*smoothstep(.04,.31,grade));
   return vec2(shade,under.a*inside);
 }
+// A distant procedural crown can hide the whole pool until its relief
+// recedes on approach. Follow the roots in scatter.ts. Only one in five
+// adapted trees survives above -.30 m and none beyond .12 m. Soften the
+// banks, and let real crowns reach out over the water from drier ground.
+float poolCanopy(vec2 p,float water,vec2 reach,float footing){
+  float bank=smoothstep(-.41,-.26,water);
+  float sparse=(1.-.8*bank)*(1.-smoothstep(.03,.18,water));
+  if(extent.z<=0.||textureSize(cover,0).x<64)return sparse;
+  vec2 q=(p-extent.xy)/extent.z,other=q+reach/extent.z;
+  vec2 edge=max(abs(q),abs(other));
+  float chart=1.-smoothstep(.412,.491,max(edge.x,edge.y));
+  if(chart<=0.)return sparse;
+  // The green footprint includes reeds (at most .047 at 9100 m / 2048).
+  // Alpha marks trunks. Check the bank and the projected crown intercept.
+  float lod=log2(1.+min(6.,.16*footing));
+  vec2 marks=max(textureLod(cover,q+.5,lod).ga,textureLod(cover,other+.5,lod).ga);
+  float live=max(smoothstep(.049,.27,marks.x),smoothstep(.001,.024,marks.y));
+  return mix(sparse,mix(sparse,1.,live),chart);
+}
 float sunshine(float shaded,float mingled,float flecked,float roots,float soilLight){
   return illumination.r*shaded*(1.-mix(.91,.66,mingled)*flecked)*(1.-.92*roots)*soilLight;
 }
@@ -1204,12 +1223,17 @@ void main(){
   // Beyond the plants near the eye the woods close to a roof of crowns. They
   // come one by one, in the order in which each stands in thinner woods.
   float woods=biome.w*smoothstep(320.,1150.,range);
-  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.);
+  Roof wood=Roof(0.,vec3(0.),vec3(0.),1.,0.,vec2(0.));
   if(woods>.015){
     // As mild() in genesis/settle.ts, which chose the single trees.
     float mild_=biome.z-.5*max(0.,biome.z-max(200.+127.5*lasting.w,lasting.w<.004?biome.z:0.)-8.);
     vec3 even=normalize(side.xyz);
     wood=forestRoof(p.xz,px,py,even,v,sun,woods,vec3(broad.zw,mid.z),vec2(biome.x,mild_),lasting.w<.004?0.:coldSeason(biome.z,200.+127.5*lasting.w,season.y));
+    if(pooled>-.41){
+      float live=poolCanopy(p.xz,pooled,wood.reach,footing);
+      wood.cover*=live;
+      wood.shade*=live;
+    }
     // Woods of dry country are open and pale.
     vec3 crowns=wood.hue*(1.+.8*sere_)*(.3+.85*smoothstep(.08,.85,wood.depth));
     crowns=mix(crowns,vec3(.8,.86,.91),.45*snow*smoothstep(.4,.9,wood.depth));
