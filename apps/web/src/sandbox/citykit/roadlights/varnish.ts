@@ -54,15 +54,29 @@ void airFilm(vec3 P,vec3 N,vec3 V,float nv,float rough,float metal,
   // At the perimeter the transparent layer supplies a neutral line.
   float g=smoothstep(.056,.207,metal);
   float flake=(.049+.065*g)*veneer*(1.-edge);
-  float ink=max(.038,max(max(dye.r,dye.g),dye.b));
+  float peakDye=max(max(dye.r,dye.g),dye.b);
+  float ink=max(.038,peakDye);
+  // Deep metallic colour comes from flakes below the pigmented layer.
+  // Treat the measured dye as their two-way transmission on axis. A
+  // reciprocal path through the binder lasts longer on an oblique ray.
+  // Approximate 1/cos(theta_t)-1 after refraction at n=1.52. Retain the
+  // untinted dielectric glint above it and the existing grazing return.
+  float density=1.-smoothstep(.046,.181,dot(dye,vec3(.213,.715,.072)));
+  float dyeDepth=1.-min(dye.r,min(dye.g,dye.b))/max(.001,peakDye);
+  float dyed=smoothstep(.22,.59,nv)*smoothstep(.198,.681,dyeDepth)*density;
+  vec3 through=dye/max(.064,ink);
+  float slant=.267*(1.-nv*nv);
+  through*=1.-slant*(1.-through);
   vec3 dust=mix(vec3(1.),dye/ink,.47);
   float focus=dot(N,(V+sunward)/max(.001,length(V+sunward)));
   float sun=pow(max(0.,focus),22.)*max(0.,dot(N,sunward));
   float face=mix(.824,1.022,smoothstep(.16,.992,nv));
   float coat=pass*pass;
   light*=mix(1.,face*(.87-.064*g+.25*sun),veneer*(1.-.54*urbanNight.x))*coat;
-  vec3 bottom=max(vec3(0.),reflected-vec3(veneer*skin*.57))*coat;
-  vec3 lobe=vec3(skin*veneer)+dust*flake;
+  // The split-sum already contains the air interface. Replace that
+  // neutral component as the buried lobe takes over the broad return.
+  vec3 bottom=max(vec3(0.),reflected-vec3(veneer*skin*(.57+.33*dyed)))*coat;
+  vec3 lobe=vec3(skin*veneer)+mix(dust,through*coat,dyed)*flake;
   vec3 gain=min(vec3(1.),bottom+lobe);
   // Off-axis sky at a polished edge is already present in the
   // traced energy. Let the narrow reflection occlude that sky only
