@@ -1,6 +1,7 @@
 import { facadeDetails } from '../../light/rooms.wgsl.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
+import { portCoverage } from '../../light/shelter.wgsl.ts'
 import { decalColumns, decalRows, decalHeight, decalWidth, swatchSize } from './plates.ts'
 import { equipment } from './equipment.wgsl.ts'
 import { inspection } from './inspection.wgsl.ts'
@@ -111,6 +112,7 @@ var contactSampler: sampler;
 var enamel: texture_2d<f32>;
 var enamelSampler: sampler;
 ${encodeNormal}
+${portCoverage}
 ${survey}
 
 ${facadeDetails}
@@ -157,7 +159,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let dv = dpdy(decal);
   let chartX = dpdx(input.grade.xy);
   let chartY = dpdy(input.grade.xy);
-  let threshold = fract(52.982*fract(dot(floor(input.position.xy),vec2f(.06711056,.00583715))));
+  let threshold = portThreshold(input.position.xy);
   if (threshold < input.interval.x || threshold >= min(input.interval.y,uniforms.portShare)) { discard; }
 
   let kind = i32(round(input.finish.y));

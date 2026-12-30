@@ -1,4 +1,5 @@
 import { encodeNormal } from '../../light/normal.wgsl.ts'
+import { portCoverage } from '../../light/shelter.wgsl.ts'
 import { facadeDetails } from '../../light/rooms.wgsl.ts'
 import { restless } from '../../light/motion.ts'
 import { vertexSource, varyings } from './vertex.wgsl.ts'
@@ -16,6 +17,7 @@ uniform portTime: f32;
 uniform portShare: f32;
 #endif
 ${encodeNormal}
+${portCoverage}
 ${facadeDetails}
 #ifdef INSPECTION
 ${inspectionLight}
@@ -74,7 +76,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   let pixel = abs(dx.xz)+abs(dy.xz);
 #endif
 #ifndef CITY_OPAQUE
-  if (uniforms.portShare<1. && fract(52.982*fract(dot(floor(input.position.xy),vec2f(.06711056,.00583715))))>=uniforms.portShare) { discard; }
+  if (!portAt(input.position.xy,uniforms.portShare)) { discard; }
 #endif
 #ifdef CITY_SHAPES
   var s = surface(pow(max(input.paint,vec3f(0.)),vec3f(2.2)),n);

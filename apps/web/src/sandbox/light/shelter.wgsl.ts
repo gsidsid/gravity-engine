@@ -1,10 +1,15 @@
 // Static geometry, roof surveys and secondary rays use the same full-resolution
 // coverage test. A growing port should never shelter the previous survey.
-export const roofCoverage = /* wgsl */ `
-fn portAt(pixel: vec2f, share: f32) -> bool {
-  return share >= 1. ||
-    fract(52.982 * fract(dot(floor(pixel), vec2f(.06711056, .00583715)))) < share;
+export const portCoverage = /* wgsl */ `
+fn portThreshold(pixel: vec2f) -> f32 {
+  return fract(52.982 * fract(dot(floor(pixel), vec2f(.06711056, .00583715))));
 }
+fn portAt(pixel: vec2f, share: f32) -> bool {
+  return share >= 1. || portThreshold(pixel) < share;
+}
+`
+
+export const roofCoverage = portCoverage + /* wgsl */ `
 fn roofSpread(f: f32) -> vec3f {
   let a = f - .5;
   return vec3f(.5 * (.5 - a) * (.5 - a), .75 - a * a, .5 * (.5 + a) * (.5 + a));

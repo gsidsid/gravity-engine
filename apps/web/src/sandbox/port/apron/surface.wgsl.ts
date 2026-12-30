@@ -3,6 +3,7 @@ import { routes } from '../../districts/routes.wgsl.ts'
 import { curveWGSL } from '../../land/curve.ts'
 import { heatedFloorKind } from '../../light/glsl.ts'
 import { encodeNormal } from '../../light/normal.wgsl.ts'
+import { portCoverage } from '../../light/shelter.wgsl.ts'
 import { layers, metresPerTile, slopeRange } from '../../light/substance.ts'
 import { lettering } from '../exterior/ink.wgsl.ts'
 import { inspectionLight } from '../inspection.wgsl.ts'
@@ -85,6 +86,7 @@ fn main(input: VertexInputs)-> FragmentInputs {
 const fragmentSource = /* wgsl */ `
 ${varyings}
 ${encodeNormal}
+${portCoverage}
 ${routes}
 #ifndef BASALT
 ${lettering}
@@ -161,7 +163,7 @@ fn main(input:FragmentInputs)->FragmentOutputs {
   var n=normalize(input.normalWS);
   n=select(n,-n,dot(n,view)<0.);
   let colour=textureSampleGrad(surfaceMap,surfaceMapSampler,input.uv,ux,uy).rgb;
-  if (uniforms.portShare<1. && fract(52.982*fract(dot(floor(input.position.xy),vec2f(.06711056,.00583715))))>=uniforms.portShare) { discard; }
+  if (!portAt(input.position.xy,uniforms.portShare)) { discard; }
   var c=colour;
 #ifdef VERTEXCOLOR
   c*=input.pigment;

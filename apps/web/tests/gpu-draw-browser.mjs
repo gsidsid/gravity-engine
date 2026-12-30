@@ -84,3 +84,67 @@ export async function exercise({ device, scene, read, fragment }) {
   for (const texture of textures) texture.destroy()
   return { pixels, newlyArrived, entering, handedOver, shiftMismatch, maskMismatch, invalid }
 }
+
+// The local worker and the neighbouring chart both use thin placements.
+// Exercise the render pass with real outline geometry, including the restore
+// that distinguishes curved districts from the rigid arrival terminal.
+export async function skyline({ scene, engine, FreeCamera, Vector3, read, ShaderLanguage }) {
+  const { nearbyPort } = await import('../src/sandbox/port/distant.ts')
+  const { surfaceTarget } = await import('../src/gpu/surfaces.ts')
+  const { fall } = await import('../src/sandbox/land/curve.ts')
+  scene.useRightHandedSystem = true
+  const eye = scene.activeCamera = new FreeCamera('Arrival', new Vector3(), scene)
+  const ground = new TransformNode('Chart', scene)
+  const site = { world: { theme: 'ice' }, x: 0, z: 0, cos: .8, sin: .6 }
+  const central = [[-10,0,7,5,20],[10,0,6,4,18]]
+  const town = nearbyPort(ground, site, {
+    base: 0, central, districts: [{ base: 0, openGround: true, kind: 'plant', blocks: central }],
+  })
+  const [rigid, curved] = town.getChildMeshes()
+  const target = engine.createMultipleRenderTarget({ width: 160, height: 160 }, {
+    textureCount: 4, types: [2,0,0,0], formats: [5,5,5,5], samplingModes: [1,1,1,1],
+    generateDepthBuffer: true, generateMipMaps: false,
+  }, true)
+  const masks = surfaceTarget(engine, target)
+  engine.asynchronousPipelineCreation = false
+  async function draw(mesh, lower, upper, distance = 0) {
+    ground.position.z = distance
+    const level = 10 - fall(distance)
+    eye.position.set(0,level,distance - 49)
+    eye.setTarget(new Vector3(0,level,distance))
+    scene.setTransformMatrix(eye.getViewMatrix(),eye.getProjectionMatrix())
+    scene.onBeforeRenderObservable.notifyObservers(scene)
+    scene.incrementRenderId()
+    scene.resetCachedMaterial()
+    mesh.computeWorldMatrix(true)
+    const part = mesh.subMeshes[0]
+    mesh.material.setFloat('lower',lower).setFloat('upper',upper)
+    mesh.material.isReadyForSubMesh(mesh,part,mesh.hasThinInstances)
+    await part.effect.whenCompiledAsync()
+    engine.beginFrame()
+    engine.bindFramebuffer(target)
+    engine.clearAttachments({ r: 0, g: 0, b: 0, a: 0 }, masks.all, true, true)
+    mesh.render(part,false)
+    engine.unBindFramebuffer(target)
+    engine.endFrame()
+    return Promise.all(target.textures.slice(0,4).map(t => read(t)))
+  }
+  const [emission, normal, base, wall] = await draw(rigid,0,1)
+  const entry = (await draw(rigid,0,.37))[3], exit = (await draw(rigid,.37,1))[3]
+  const remote = (await draw(curved,0,1,24000))[3]
+  let pixels = 0, entering = 0, seams = 0, displaced = 0, panes = 0, invalid = 0
+  for (let i = 0; i < wall.length; i += 4) {
+    if (entry[i+3]) entering++
+    if (entry[i+3] + exit[i+3] !== wall[i+3]) seams++
+    if (wall[i+3] !== remote[i+3]) displaced++
+    if (!wall[i+3]) continue
+    pixels++
+    if (base[i+3] < 100) panes++
+    if (wall[i+3] !== 1 || wall[i+1] !== 255 || !base[i] || !(normal[i] || normal[i+1]) ||
+        (emission[i] || emission[i+1] || emission[i+2])) invalid++
+  }
+  const native = rigid.material.options.shaderLanguage === ShaderLanguage.WGSL
+  target.dispose()
+  ground.dispose()
+  return { native, pixels, entering, seams, displaced, panes, invalid }
+}

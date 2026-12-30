@@ -118,3 +118,13 @@ if (process.argv.includes('--gpu'))
     assert.equal(result.invalid, 0)
     assert(Math.abs(result.entering / result.pixels - .5) < .03)
   })
+
+if (process.argv.includes('--gpu'))
+  test('terminal silhouettes preserve panes, opposing coverage and chart curvature 24 km away', async () => {
+    const s = await withGPU(async () => (await import('/tests/gpu-draw-browser.mjs')).skyline(window.fixture))
+    assert(s.native && s.pixels > 1600 && s.panes > 80, JSON.stringify(s))
+    assert.equal(s.invalid, 0)
+    assert.equal(s.seams, 0)
+    assert(Math.abs(s.entering / s.pixels - .37) < .03)
+    assert(s.displaced < s.pixels * .02, JSON.stringify(s))
+  })
