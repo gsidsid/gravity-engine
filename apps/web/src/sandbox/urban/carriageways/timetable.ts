@@ -24,6 +24,8 @@ export type State = {
   dz: number
   grade: number
   wheel: number
+  /** Speed at this instant in metres per second, including the route clock. */
+  airSpeed?: number
   yaw: number
   bend: number
   signal: number
@@ -445,6 +447,10 @@ export function drive({ time, trip, period }: Driver, seconds: number): State & 
     bend,
     signal,
     wheel: wheel[i] + dist * gear[j] * t + lap * wheel[last],
+    // Differentiate the rounded interpolation above. Dwelling at a light
+    // exerts no ram pressure, even on a trip with a long timetable recovery.
+    airSpeed: dt < 0 ? 0 : 2 * dist * (speed[i] + u * (speed[j] - speed[i])) /
+      (span * (speed[i] + speed[j])) * (duration / period),
     brake: dt < 0 || (!dt && !speed[i]) ? 1 : Math.max(0, Math.min(1, -accel * 0.48)),
   }
 }

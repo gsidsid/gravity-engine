@@ -7,7 +7,7 @@ export type Outside = Route['lanes'][number]
 export type Driver = { id:number, number:number, origin:number }
 export type Crossing = { driver:Driver, p:State }
 export type Journey = {
-  driver:Driver, distance:number, wheel:number, signal:number, brake:number, p?:State
+  driver:Driver, distance:number, wheel:number, signal:number, brake:number, p?:State, airSpeed?:number
 }
 
 // Stop 11 m short of both barrier noses. The longest combination clears
@@ -26,7 +26,7 @@ export function traverse(outer:number) {
   const slope=(u:number)=>30*u*u*(1-u)*(1-u)*shift/length
   const arc=new Float64Array(65)
   for(let i=1;i<arc.length;i++)arc[i]=arc[i-1]+length/64*Math.hypot(1,slope((i-.5)/64))
-  function cross(g:Junction,time:number,driver:Driver,x:number,wheel:number,enter:boolean):Crossing {
+  function cross(g:Junction,time:number,driver:Driver,x:number,wheel:number,enter:boolean,advance=0):Crossing {
     const u=clamp(.5+x/length),sign=enter?1:-1
     const w=(enter?shoulder:outer)+sign*shift*u*u*u*(10+u*(6*u-15))
     const h=sign*slope(u),k=1/Math.sqrt(1+h*h)
@@ -37,7 +37,7 @@ export function traverse(outer:number) {
     return {driver,p:{
       x:g.x+x*tx-w*tz,z:g.z+x*tz+w*tx,y:g.y+.014,grade:0,
       dx:(tx-h*tz)*k,dz:(tz+h*tx)*k,yaw:-Math.atan(h),bend:-curve*k*k*k,
-      signal:-sign*indicator(time,driver),brake:0,wheel:wheel+roll,
+      signal:-sign*indicator(time,driver),brake:0,wheel:wheel+roll,airSpeed:advance/k,
     }}
   }
   return {cross,distance:arc[64]}
@@ -73,7 +73,8 @@ function leg(d:number,v:number,time:number,accel:number) {
     if(left<=trim)return d-left*(v+.5*a*left)
     return peak*(t-.5*pull)
   }
-  return {time,pull,trim,travel}
+  const airSpeed=(t:number)=>Math.min(a*t,peak,v+a*(time-t))
+  return {time,pull,trim,travel,airSpeed}
 }
 
 export function approach(lane:Outside,at:number,v:number) {
