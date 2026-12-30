@@ -12,7 +12,7 @@ import { coal, edge, scrub, nickel } from './shop'
 // The rolled metal changes section across the car, never in height.
 const posts=[-.94,-.184,.944]
 const pulls=[-.704,.044]
-const wear=metal.satin(0x656966)
+const wear=metal.satin(0x858780)
 const cap=metal.satin(0x98938a)
 const shut=.008
 const railHeight=.864
@@ -22,18 +22,21 @@ const handHeight=.683
 // outside corners with the lower blade. A rolled stainless witness runs
 // between the shoes, below the dark recess of the painted door counter.
 function plinth(b:Car,s:number){
+  // Carry the blade over both 250 mm arch toes. The edge returns
+  // in plan, not upwards, at each end. The jack face stays straight.
   const stations=[
-    [-1.088,.895,.059],[-1.046,.911,.032],[-.956,.932,.012],[-.83,.943,0],
-    [.814,.943,0],[.93,.931,.012],[1.018,.908,.031],[1.068,.89,.059],
-  ].filter((_,i)=>b.fine||i===0||i===3||i===4||i===7||b.mid&&(i===2||i===5))
+    [-1.107,.909,.029],[-1.087,.92,.012],[-1.048,.93,.003],[-.961,.94,0],
+    [-.853,.943,0],[.831,.943,0],[.939,.94,0],[1.027,.929,.003],
+    [1.068,.915,.012],[1.087,.904,.029],
+  ].filter((_,i)=>b.fine||i===0||i===4||i===5||i===9||b.mid&&(i===2||i===7))
   const rows=stations.map(([z,x,h])=>{
     const p=(d:number,y:number):V=>[s*(x-d),y+h*(.349-y)/.159,z]
-    if(!b.mid)return [p(.128,.21),p(.022,.19),p(0,.239),p(.027,.271),p(.006,.319),p(.02,.344),p(.081,.349)]
-    if(!b.fine)return [p(.129,.207),p(.028,.19),p(.009,.211),p(0,.239),p(.028,.267),
-      p(.026,.292),p(.007,.322),p(.017,.341),p(.073,.349)]
-    return [p(.13,.213),p(.049,.19),p(.03,.19),p(.014,.197),p(.006,.206),p(0,.229),
-      p(0,.238),p(.003,.242),p(.024,.25),p(.027,.262),p(.027,.283),
-      p(.009,.313),p(.007,.323),p(.011,.333),p(.02,.339),p(.038,.346),p(.079,.349)]
+    if(!b.mid)return [p(.128,.21),p(.017,.19),p(0,.243),p(.012,.272),p(.004,.318),p(.009,.344),p(.081,.349)]
+    if(!b.fine)return [p(.129,.207),p(.021,.19),p(.006,.211),p(0,.239),p(.012,.264),
+      p(.014,.285),p(.004,.319),p(.009,.342),p(.073,.349)]
+    return [p(.13,.213),p(.049,.19),p(.023,.19),p(.013,.196),p(.006,.206),p(0,.229),
+      p(0,.238),p(.002,.241),p(.011,.244),p(.013,.249),p(.013,.265),
+      p(.009,.269),p(.003,.285),p(.001,.315),p(.003,.338),p(.009,.343),p(.079,.349)]
   })
   if(!b.mid){
     press(b,iron,rows,-s,0,2)
@@ -43,8 +46,8 @@ function plinth(b:Car,s:number){
   }else if(!b.fine){
     press(b,iron,rows,-s,0,2)
     press(b,wear,rows,-s,2,3)
-    press(b,coal,rows,-s,3,5)
-    press(b,b.ink,rows,-s,5,7)
+    press(b,coal,rows,-s,3,4)
+    press(b,b.ink,rows,-s,4,7)
     press(b,seal,rows,-s,7)
   }else{
     press(b,iron,rows,-s,0,4)
@@ -179,18 +182,22 @@ function pull(b:Car,s:number,z:number){
 // widens under the rear quarter. The blade stays level to the mirror.
 function belt(b:Car,s:number,f:Frame){
   const spans=!b.mid?[
-    [-2.042,-1.712,-1.09,-.184,.944,1.358,1.532],
+    [-2.058,-1.972,-1.712,-1.09,-.184,.944,1.358,1.591],
   ]:[
-    [-2.042,-1.972,-1.819,-1.712,-1.51,-1.09,-.944],
-    [-.936,-.63,-.188],[-.18,.108,.94],[.948,1.07,1.358,1.49,1.532],
+    [-2.058,-2.017,-1.972,-1.819,-1.712,-1.51,-1.09,-.944],
+    [-.936,-.63,-.188],[-.18,.108,.94],[.948,1.07,1.358,1.49,1.591],
   ]
   for(const span of spans){
     const rows=span.map(z=>{
       const [,,,ledge,,rail,h]=rib(f,z)
       const aft=Math.min(1,Math.max(0,(-z-1.71)/.332))
-      const forward=Math.max(0,(z-1.36)/.172)
-      const root=railHeight+.102*aft-.029*forward
-      const x=Math.max(ledge+.006,.919-.024*aft-.026*forward)
+      const forward=Math.max(0,(z-1.36)/.231)
+      const root=railHeight+.102*aft-.036*forward
+      // Swage the moulding into the cheek before the rear light.
+      // At this end the outer skin comes up from the wheelhouse,
+      // so a normal square cut would break through the painted corner.
+      const turn=Math.max(0,(-z-1.972)/.086)
+      const x=Math.max(ledge+.006,.919-.024*aft-.026*forward)-.047*turn*turn
       const p=(w:number,y:number):V=>[s*w,y,z]
       if(!b.fine)return [p(x-.051,root-.028),p(x,root-.014),p(x-.003,root-.005),
         p(x-.013,root+.007),p(rail+.018,h+.004),p(rail-.011,h-.021)]

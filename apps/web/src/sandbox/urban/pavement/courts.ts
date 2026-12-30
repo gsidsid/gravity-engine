@@ -235,7 +235,7 @@ function court(
     d.stroke([start, 8.766], [u, 8.766], .183, p.seam, finish.drainage)
   }
   if (theme === 'ice') crewSills(d, p, lots, dx, dz)
-  const openings = thresholdsAt(d, p, lots, dx, dz)
+  const openings = thresholdsAt(d, p, lots, dx, dz, g)
   const start = g.g.pos.length / 3
   const bank = banks && ((x: number) =>
     rainRun(g, d, p, lots, banks, dx, dz, x, street, seed))

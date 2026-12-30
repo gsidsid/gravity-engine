@@ -1,3 +1,5 @@
+import type { Works } from '../../port/kit'
+import { garageSill } from './garageSill'
 import { finish } from '../../frontage/stock'
 import type { Plan } from '../../frontage/inlay'
 import { course } from '../../urban/pavement/finish'
@@ -14,7 +16,7 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
   const x=(end[0]-start[0])/l,z=(end[1]-start[1])/l
   const point=(a:number,b:number):Plan=>[start[0]+b*x+a*z,start[1]+b*z-a*x]
   const flare=Math.min(.72,.35*l),bend=l-Math.min(2.23,.6*l)
-  const pad=gate.source==='garage', freight=gate.source==='post'
+  const freight=gate.source==='post'
   const boundary=mix(p.asphalt,p.paver,.31)
   d.cut([point(-r,0),point(r,0),point(r,bend+.01),point(-r,bend+.01)],boundary,course.traffic)
   d.cut([point(-r,bend),point(r,bend),point(r+flare,l),point(-r-flare,l)],boundary,course.traffic)
@@ -33,7 +35,7 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
       point((r+flare-.337)*s,l),point((r+flare-.094)*s,l)],
       mix(stain,p.seam,.14),course.traffic)
   }
-  const targets=pad?[-2.61,3.41]:r>3.42?[-r*.5,r*.5]:[0]
+  const targets=r>3.42?[-r*.5,r*.5]:[0]
   for(const a of targets)for(const s of [-1,1]){
     const u=a+s*(freight?1.01:.812)
     const off=(a?Math.sign(a):bendOut)*Math.min(.34,.15*(l-bend),.84*flare)
@@ -58,7 +60,7 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
   }
   const cut=Math.min(.52,.21*l)
   d.stroke(point(.101-r,cut),point(r-.101,cut),.223,p.seam,finish.drainage)
-  if(l>.98&&(pad||freight)){
+  if(l>.98&&freight){
     // Slotted threshold catchment between two steel trims. Use the
     // existing grate shader for the field. Keep keys at the panel
     // joints and the heated Frost cap entirely flush with the track.
@@ -67,21 +69,10 @@ function apron(d:Lines,p:Paint,start:Plan,end:Plan,gate:Path) {
       d.stroke(point(.117-r,z),point(r-.117,z),ice?.038:.024,
         mix(p.shade,p.walk,ice?.4:.29),finish.extrusion)
     }
-    const n=pad?4:2
-    for(let i=1;i<n;i++){
-      const x=(r-.113)*(i*2/n-1)
-      d.stroke(point(x,cut-.097),point(x,cut+.097),ice?.113:.071,p.shade,finish.extrusion)
-      d.stroke(point(x,cut-.055),point(x,cut+.055),.033,ice?p.trim:p.seam,finish.machined)
-    }
+    d.stroke(point(0,cut-.097),point(0,cut+.097),ice?.113:.071,p.shade,finish.extrusion)
+    d.stroke(point(0,cut-.055),point(0,cut+.055),.033,ice?p.trim:p.seam,finish.machined)
   }
-  if(pad){
-    // The short line stops before the rotary bay. A solid double bar
-    // protects people crossing the exit as it meets the public pavement.
-    d.stroke(point(.472,cut+.16),point(.472,l-.56),.123,p.caution,finish.paint)
-    for(const a of [-.071,.071])
-      d.stroke(point(-r+.37,l-.813+a),point(.217,l-.813+a),.081,p.paint,finish.paint)
-  }
-  if(freight||pad)for(const s of [-1,1])
+  if(freight)for(const s of [-1,1])
     d.stroke(point((r-.252)*s,cut),point((r-.252)*s,cut+.21),.15,p.caution,course.stud)
 }
 
@@ -113,7 +104,7 @@ function footway(d:Lines,p:Paint,points:Plan[],gate:Path){
   }
 }
 
-export function thresholdsAt(d:Lines,p:Paint,lots:readonly GroundLot[],dx:number,dz:number){
+export function thresholdsAt(d:Lines,p:Paint,lots:readonly GroundLot[],dx:number,dz:number,g?:Works){
   const drives:Driveway[]=[]
   for(const h of lots){
     if(!h.paths)continue
@@ -123,7 +114,8 @@ export function thresholdsAt(d:Lines,p:Paint,lots:readonly GroundLot[],dx:number
       if(x<0||z<0)continue
       if(path.kind!=='drive')footway(d,p,points,path)
       else{
-        apron(d,p,points[0],points[1],path)
+        if(path.source==='garage')garageSill(d,p,h,path,dx,dz,g)
+        else apron(d,p,points[0],points[1],path)
         if(points[1][1]===way)drives.push({x:dx*x,edge:z,side:dz>0?1:-1,
           half:path.half+(path.source==='garage'?.81:.79)})
       }

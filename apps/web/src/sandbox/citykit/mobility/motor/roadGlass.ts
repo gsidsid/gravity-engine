@@ -529,6 +529,9 @@ const chairs = String.raw`
             float front=coach?(second?1.:-1.):1.;
             float z=second?(coach?(enclosed?-1.366:-drive.y):rescue?-.204:saloon?-1.027:job==4?-.844:-.736):drive.y;
             float x=(chair==0||chair==2)?drive.x:-drive.x;
+            // The Nami's 60/40 bench folds under the rear deck.
+            // Use its actual upper tube for both the pad and its posts.
+            if(senTrim)seatRise=second ? .403 : .481;
             float lean=(compact||coach?.079:.069)*front/seatRise;
             if(riva){
               z=second?-.746:chair==0?.111:.224;
