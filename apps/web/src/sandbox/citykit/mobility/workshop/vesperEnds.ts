@@ -676,11 +676,13 @@ function spat(b:Car,f:Frame,s:number,front:boolean){
     [-2.033,.205,.022,.381],[-2.066,.214,.019,.382],
     [-2.094,.222,.013,.376],[-2.112,.231,.008,.37],
   ]
-  const stations=fine?shape:(mid?[0,2,5,7]:[0,3,7]).map(i=>shape[i])
+  // Carry the distant die through the high station of the wing,
+  // covering the flange up to the same spring-line return at every LOD.
+  const stations=fine?shape:(mid?[0,2,5,7]:[0,front?4:3,7]).map(i=>shape[i])
   const rows=stations.map(([z,bottom,depth,top])=>{
     const h=mid?bottom:Math.min(bottom,.224)
     const along=(z-edge)/(shape[7][0]-edge)
-    const shoulder=b.r-.025+.014*along
+    const shoulder=mid?b.r-.025+.014*along:b.r+.003+.002*along
     const p=(k:number,y:number):V=>[s*(flank(b,f,z,Math.max(y,b.r))+k),y,z]
     return [p(-.071,h+.014),p(depth-.026,h-.002),p(depth-.005,h),
       p(depth,h+.006),p(depth,h+.018),p(depth-.006,h+.025),

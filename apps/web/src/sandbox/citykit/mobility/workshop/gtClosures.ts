@@ -1,53 +1,64 @@
 import { type V, add } from '../../../vessel/geometry'
 import { metal } from '../../../port/metalwork'
-import { type Car, iron, seal, steel, alloy } from '../../../urban/fleet/schedule'
+import { type Car, iron, seal, steel } from '../../../urban/fleet/schedule'
 import { press } from '../motor/pressingDie'
 import { mix, black } from '../motor/die'
-import { flint, fog, orbit } from './marqueShell'
+import { flint, orbit } from './marqueShell'
 import { nickel, signal } from './shop'
 import { atZ, tangent, spring, lerp } from './gtPlan'
 import type { Seat } from './gtJoint'
 
-// Folded mirror foot, hydroformed cap and a recessed rear optic. Its
-// stalk grows from the door joint below the glass, not from a pane.
+// The inclined casting picks up the door hinge below the inner rail.
+// The glass aims slightly inboard. The cap carries a real wraparound
+// indicator in its outer seam, with a pivot recessed under the base.
+const silvered = metal.glass(0x7a909b)
+const cap = [
+  [1,.064],[.991,.355],[.925,.654],[.795,.853],[.599,.964],
+  [.323,.999],[-.396,.971],[-.646,.914],[-.846,.779],[-.961,.569],
+  [-1,.274],[-.993,-.043],[-.916,-.392],[-.711,-.722],[-.425,-.936],
+  [.245,-.996],[.589,-.959],[.813,-.846],[.954,-.63],[.997,-.123],
+]
+const capMid = [0,2,4,6,8,10,12,14,16,18,19].map(i=>cap[i])
+const capFar = [0,4,8,11,14,17].map(i=>cap[i])
 function mirror(b:Car,q:number){
   const {fine,mid,t}=b
-  const base:V=[q*.771,.759,.912]
-  const arm:V=[q*.912,.849,.858]
-  const n=fine?17:mid?9:6
-  const ring=(x:number,y:number,z:number,w:number,h:number,sweep:number)=>{
-    const row:V[]=[]
-    for(let i=0;i<n;i++){
-      const a=i/n*Math.PI*2,c=Math.cos(a),d=Math.sin(a)
-      row.push([q*(x+w*c),y+h*d*(1+.22*c)+.009*c,z+sweep*c])
-    }
+  const base:V=[q*.775,.759,.928]
+  const arm:V=[q*.867,.883,.841]
+  const section=fine?cap:mid?capMid:capFar
+  const n=section.length
+  // A left driving position means the far-side lens has a greater
+  // yaw and shallower vertical tilt to see back down the next lane.
+  const yaw=q<0?.31:.54, rise=q<0?.128:.086
+  const ring=(x:number,y:number,z:number,w:number,h:number,sweep:number,pitch=0)=>{
+    const row:V[]=section.map(([u,v])=>[q*(x+w*u),y+h*v+.003*u,z+sweep*u+pitch*(h*v+.003*u)])
     row.push(row[0])
     return row
   }
   const rows=[
-    ring(.894,.871,.796,.059,.033,.032),ring(.894,.871,.799,.067,.039,.032),
-    ring(.894,.871,.813,.071,.044,.03),ring(.899,.87,.862,.066,.04,.021),
-    ring(.895,.867,.902,.042,.026,.006),ring(.889,.861,.911,.014,.013,0),
+    ring(.87,.914,.774,.087,.053,-.087*yaw),ring(.87,.914,.781,.094,.059,-.094*yaw),
+    ring(.87,.914,.813,.095,.061,-.069*yaw),ring(.87,.914,.872,.095,.058,-.008),
+    ring(.864,.911,.924,.074,.039,.008),ring(.855,.907,.943,.047,.017,.009),
   ]
   if(!mid)rows.splice(1,2)
-  press(b,black,rows,-q,0,1)
-  press(b,b.ink,rows,-q,1,Math.floor(n*.474))
-  press(b,black,rows,-q,Math.floor(n*.474),n)
-  t.face(rows.at(-1)!.slice(0,n),black,[0,0,1])
-  const band=ring(.894,.871,.802,.051,.026,.032)
+  const seam=fine?11:mid?6:3
+  press(b,b.ink,rows,-q,0,seam)
+  press(b,black,rows,-q,seam,n-1)
+  press(b,mid?signal:flint,rows,-q,n-1,n)
+  t.face(rows.at(-1)!.slice(0,n),flint,[0,0,1])
+  const band=ring(.87,.914,.786,.078,.044,-.078*yaw,rise)
   press(b,seal,[rows[0],band],q)
-  t.face(band.slice(0,n),fog,[0,0,-1])
-  t.beam(black,base,arm,.027,.034,mid?.007:0)
+  t.face(band.slice(0,n),silvered,[-q*yaw,rise,-1])
+  t.beam(black,base,arm,.041,.058,mid?.009:0)
   if(!mid)return
-  const root:V=[q*.805,.779,.901]
-  t.beam(iron,[q*.783,.766,.957],root,.059,.046,.009)
-  t.beam(flint,mix(base,arm,.55),add(arm,[q*.007,.002,-.009]),.018,.038,.005)
+  const root:V=[q*.812,.799,.896]
+  t.beam(iron,[q*.778,.766,.958],root,.076,.051,.008)
+  t.beam(flint,mix(base,arm,.38),add(arm,[q*.017,0,-.004]),.028,.061,.006)
   if(fine){
-    const lip=rows.slice(1,5).map(v=>[v[0],v[n-1]])
-    const shield=lip.map(([a,c])=>[mix(a,c,.17),add(mix(a,c,.51),[q*.003,0,0]),mix(a,c,.93)])
-    press(b,signal,shield,q)
-    t.pipe(iron,[q*.912,.843,.847],[q*.912,.819,.847],.013,11)
-    t.pipe(orbit,[q*.912,.822,.847],[q*.912,.817,.847],.009,10)
+    const edge=rows.slice(1,5).map(v=>[v[0],v[n-1]])
+    const crimp=edge.map(([a,c])=>[mix(a,c,.39),add(mix(a,c,.6),[q*.00082,0,0]),mix(a,c,.81)])
+    press(b,nickel,crimp,q)
+    t.pipe(iron,[q*.92,.872,.847],[q*.92,.847,.847],.014,12)
+    t.pipe(orbit,[q*.92,.85,.847],[q*.92,.845,.847],.01,10)
   }
 }
 
@@ -135,13 +146,18 @@ function gill(b:Car,q:number,fit:Seat){
 // ahead of the rear tyre. The squared hinge turns into two short rolled
 // corners and a small finger notch, all on the local side pressing.
 function inlet(b:Car,at:Seat){
-  const cuts=[
-    [-.942,.543],[-.873,.543],[-.834,.546],[-.818,.555],
-    [-.811,.571],[-.804,.63],[-.809,.648],[-.821,.658],
-    [-.844,.663],[-.938,.664],[-.956,.661],[-.968,.649],
-    [-.978,.575],[-.973,.558],[-.963,.549],
-  ]
-  const points=b.fine?cuts:cuts.filter((_,i)=>![1,4,7,10,13].includes(i))
+  const points:number[][]=[]
+  const stations=b.fine?4:2
+  // Straight shear paths between matching 19 mm tool radii. Sample
+  // the shoulders through the wing break as well as on the flats.
+  for(let i=0;i<4;i++){
+    const x=i<2?1:-1,y=i===0||i===3?-1:1
+    for(let j=0;j<=stations;j++){
+      const a=(i-1+j/stations)*Math.PI/2
+      points.push([-.887+x*.0645+.019*Math.cos(a),.602+y*.04+.019*Math.sin(a)])
+    }
+    if(i===1||i===3)points.push([-.887,.602+y*.059])
+  }
   // The wing changes draw twice through the long sides of the lid.
   // Support those gasket spans on the actual skin so the seal does
   // not bridge the shoulder and disappear in the painted face.
@@ -159,10 +175,19 @@ function inlet(b:Car,at:Seat){
   shape.push(shape[0])
   press(b,seal,shape,1,0,3)
   press(b,b.ink,shape,1,3,4)
-  if(b.fine){
-    b.t.beam(alloy,at(-.853,.613,-.003),at(-.853,.594,.005),.006,.009)
-    b.t.pipe(iron,at(-.86,.608,-.006),at(-.86,.608,.003),.005,9)
-  }
+  if(!b.fine)return
+  // Finger relief in the cover. The small pull rolls away under a
+  // narrow satin return. Both ends die into the same pressed skin.
+  const recess=[[-.878,.003],[-.875,.008],[-.871,.009],[-.832,.009],
+    [-.828,.008],[-.825,.003]].map(([z,r],i)=>{
+      const h=i===0||i===5?-.002:i===1||i===4?.003:.005
+      return [at(z,.602-r,-.003),at(z,.602-.77*r,h),at(z,.602+.43*r,h-.0023),
+        at(z,.602+.758*r,h+.001),at(z,.602+r,-.003)]
+    })
+  press(b,iron,recess,1,0,1)
+  press(b,duct,recess,1,1,2)
+  press(b,flint,recess,1,2,3)
+  press(b,b.ink,recess,1,3,4)
 }
 
 export function closures(b:Car,q:number,seat:Seat){
