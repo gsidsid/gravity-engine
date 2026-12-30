@@ -2,6 +2,7 @@ import type { PortTheme } from '../../berths/reserve'
 import { type Works, tile } from '../../port/kit'
 import { metal } from '../../port/metalwork'
 import { type V, type Coating, Y, Z } from '../../vessel/geometry'
+import { dwelling } from '../../citykit/fitout/homestead'
 import { limbs, skin } from '../../headhouses/section'
 import stock from '../stock.json' with { type: 'json' }
 import { cottage, atrium, arcadeFloor, pitched } from './patterns'
@@ -19,11 +20,28 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
   const h = heights[k],
     ice = theme === 'ice',
     dry = theme === 'badlands'
-  const { dark, white, accent } = skin[theme]
-  const grey = metal.grit(ice ? 0x627384 : dry ? 0x785c44 : 0x647376)
+  const home = family < 3 ? dwelling(theme, family, k) : undefined
+  const { dark, white, accent } = home ?? skin[theme]
+  const grey = home?.field ?? metal.grit(ice ? 0x627384 : dry ? 0x785c44 : 0x647376)
   const glass = metal.glass(ice ? 0x324d61 : dry ? 0x293e3a : 0x27424f)
   const point = (x: number, y: number, z: number): V => [(30 * x) / u, (32 * y) / h, (25 * z) / v]
   const t = g.g
+  // The same balcony volumes read from street height and on approach.
+  // Terminate at the load-bearing wall without a hidden back surface.
+  function gallery(x: number, w: number, b: number, edge: number, y: number, m: Coating) {
+    const l = x - w * .5, r = x + w * .5
+    const high = y + (ice ? .958 : dry ? .897 : .752)
+    const low = y - (family === 2 ? .041 : .328)
+    const l0 = point(l, low, edge), l1 = point(l, high, edge)
+    const r0 = point(r, low, edge), r1 = point(r, high, edge)
+    const a = point(l, low, b), c = point(r, low, b)
+    const d = point(l, high, b), e = point(r, high, b)
+    t.face([l1, r1, r0, l0], m, Z)
+    t.face([a, l0, r0, c], dark, [0, -1, 0])
+    t.face([d, l1, r1, e], home!.roof, Y)
+    t.face([a, l0, l1, d], m, [-1, 0, 0])
+    t.face([r0, c, e, r1], m, [1, 0, 0])
+  }
   // Keep the arcade and reading-room supports on the same axes as
   // their street drawings. The floor and soffit close both ends.
   function pier(x: number, w: number, a: number, b: number, foot: number, head: number, m: Coating) {
@@ -70,11 +88,18 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
       const x = s < 0 ? l : r
       t.face([at(x, a), at(x, b), point(x, lo, b), point(x, lo, a)], wall, [s, 0, 0])
     }
-    t.face([at(l, a), at(r, a), point(r, lo, a), point(l, lo, a)], wall, [0, 0, -1])
+    if (home && id === tile.windows) {
+      const edge = w * .289
+      const run = (i: number, j: number) => [at(i, a), at(j, a), point(j, lo, a), point(i, lo, a)]
+      t.face(run(r, x + edge), wall, [0, 0, -1])
+      g.sheet(tile.windows, 0xffffff, run(x + edge, x - edge), [0, 0, -1])
+      t.face(run(x - edge, l), wall, [0, 0, -1])
+    } else t.face([at(l, a), at(r, a), point(r, lo, a), point(l, lo, a)], wall, [0, 0, -1])
     const face = [at(l, b), at(r, b), point(r, lo, b), point(l, lo, b)]
     if (id && (family < 3 || family === 7 || family === 8) && front - lo > 6.13 && w > 6.44) {
       const home = family < 3
-      const n = Math.max(1, Math.min(3, Math.round(w / (home ? (ice ? 14.8 : dry ? 17.3 : 12.51) : 24.39))))
+      const n = home && id === tile.windows ? (family === 2 ? (w > 36 ? 5 : 4) : 2) :
+        Math.max(1, Math.min(3, Math.round(w / (home ? (ice ? 14.8 : dry ? 17.3 : 12.51) : 24.39))))
       const bay = w / n
       const width = bay * (home ? (ice ? 0.514 : dry ? 0.548 : 0.594) : (ice ? 0.684 : dry ? 0.702 : 0.766))
       const span = (a: number, c: number) =>
@@ -98,6 +123,10 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
     for (const s of limbs) {
       const q = cottage(u, v, h, k, s, ice, dry)
       shed(q.x, q.w, q.a, q.b, 0, q.deck, q.deck, q.high ? white : grey, dark, tile.windows)
+      const levels = Math.round((q.deck - 1.336) / 3.94)
+      for (let i = 1; i < levels; i++)
+        gallery(q.x + s * .202, q.w - .366, q.b, q.lip - .284, .9725 + i * (q.deck - 1.336) / levels,
+          ice ? grey : dry ? accent : home!.fill)
       shed(
         q.x,
         q.w + 1.771,
@@ -121,6 +150,10 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
     for (const s of limbs) {
       const q = atrium(u, v, h, k, s, ice, dry)
       shed(q.x, q.w, q.a, q.b, 0, q.r, q.r, q.full ? white : dark, grey, tile.windows)
+      const levels = Math.round((q.r - 1.492) / 3.94)
+      for (let i = q.full ? 2 : 1; i < levels; i += 2)
+        gallery(q.x - s * 2.761, 5.917, q.b, q.b + (ice ? 1.573 : dry ? 2.146 : 1.826),
+          .001 * q.r + .8285 + i * (q.r - 1.492) / levels, ice ? grey : dry ? accent : home!.fill)
       shed(
         q.x,
         q.w + 1.979,
@@ -147,6 +180,8 @@ export function outline(g: Works, theme: PortTheme, family: number, k: number) {
     for (let i = 0; i < k + 2; i++) {
       const q = arcadeFloor(u, v, h, k, i, ice, dry)
       shed(q.x, q.w, q.a, q.b, q.y, q.soffit, q.soffit, grey, dark, tile.windows)
+      gallery(q.x, q.w - (i === 0 ? 1.77 : 1.028), q.b, i === 0 ? v - 1.138 : q.lip + 2.236,
+        i === 0 ? q.y + .076 : q.y, ice ? grey : dry ? accent : home!.fill)
       const last = i === k + 1
       shed(
         q.x,
