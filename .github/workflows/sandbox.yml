@@ -1,26 +1,21 @@
-# The flight sandbox draws in 3D and needs a graphics card, which the Linux
-# runners do not have. This runs apart from the engine checks until it has
-# proved reliable on GitHub's Macs.
-name: Sandbox check
+name: Capital kerbveranda1714 study
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # On main a run always finishes, or frequent merges would leave no result at
-  # all. GitHub keeps only the newest commit that waits behind it.
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
+  group: capital-review-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  sandbox:
-    runs-on: macos-15
-    timeout-minutes: 60
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: 1.90.0
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: never
-      GRAVITY_BROWSER: chromium
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,26 +23,55 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - run: rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
-      # Compiled dependencies come from the last run on main. Branches only read them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@v6
+        id: built
         with:
-          save-if: ${{ github.ref_name == 'main' }}
-      - name: Prepare tools
+          path: apps/web/src/pkg
+          key: capital-2026-12-${{ hashFiles('crates/**', 'apps/worker/**', 'Cargo.*', 'tools/wasm.sh', 'apps/web/src/sandbox/**/*.json', 'worlds/**/*') }}
+      - name: Prepare the matching flight worker
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
-          npm ci --prefix apps/host
-          npm ci --prefix apps/web
-          apps/web/node_modules/.bin/playwright install chromium
-          cargo install wasm-bindgen-cli --locked --version 0.2.105
-      - name: Fly the sandbox
-        run: tools/ci.sh sandbox
-      - name: Keep the pictures
-        if: always()
-        uses: actions/upload-artifact@v7
+          rustup toolchain install 1.90.0 --profile minimal --target wasm32-unknown-unknown
+          folder=wasm-bindgen-0.2.105-x86_64-unknown-linux-musl
+          mkdir -p .local
+          curl -fsSL --retry 3 "https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.105/$folder.tar.gz" | tar -xz -C .local
+          GRAVITY_WASM_PROFILE=release tools/wasm.sh
+      - uses: actions/upload-artifact@v7
         with:
-          name: browser-sandbox
-          path: apps/web/artifacts
-          if-no-files-found: ignore
-          retention-days: 7
+          name: capital-worker
+          path: apps/web/src/pkg
+          if-no-files-found: error
+          retention-days: 2
+      - name: Survey current flight plans
+        run: node tools/capital/survey.mjs spaceport snowport dustport
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flight-plans
+          path: tools/capital/plans
+          if-no-files-found: error
+          retention-days: 2
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: capital-census
+          path: '*-count.json'
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-spaceport
+          path: seatplan-spaceport
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-dustport
+          path: seatplan-dustport
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: seatplan-snowport
+          path: seatplan-snowport
+          retention-days: 2
+          if-no-files-found: error

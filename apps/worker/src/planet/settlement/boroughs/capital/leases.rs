@@ -241,6 +241,17 @@ pub(super) fn add(t: &mut Town, fit: SiteFit, model: StockPlan, x: i32, z: i32, 
         .push([x, z, u, v, h, model.family, model.variant, face]);
 }
 
+// The nine compact home editions have no direct frontage codes. Keep
+// the physical model throughout the survey and only translate at the
+// packed boundary. This range is mirrored in urban/chart.ts.
+const FIRST_HOME: i32 = 172;
+const _: () = assert!(LIMIT <= FIRST_HOME);
+
+pub(super) fn frontage_home(lib: &Library, code: usize) -> Option<StockPlan> {
+    let index = code.checked_sub(FIRST_HOME as usize)?;
+    (index < 9).then(|| lib.home(index / 3, index % 3))
+}
+
 pub(super) fn let_frontage(
     t: &mut Town,
     fit: SiteFit,
@@ -249,13 +260,17 @@ pub(super) fn let_frontage(
     z: i32,
     face: i32,
 ) {
-    let id = model.family;
+    let id = if model.family < 3 {
+        debug_assert!((0..3).contains(&model.family) && (0..3).contains(&model.variant));
+        FIRST_HOME + 3 * model.family + model.variant
+    } else {
+        debug_assert!((16..LIMIT).contains(&model.family) && model.variant == 0);
+        model.family
+    };
     debug_assert!(
-        (16..LIMIT).contains(&id)
-            && model.variant == 0
+        (0..4).contains(&face)
             && (-512..512).contains(&x)
             && (-256..256).contains(&z)
-            && (0..4).contains(&face)
     );
     seat(t, fit, model, x, z, face);
     t.capital
