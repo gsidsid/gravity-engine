@@ -3,9 +3,10 @@ import { type Car, iron, seal, sides } from '../../../urban/fleet/schedule'
 import { metal } from '../../../port/metalwork'
 import { type Frame, rib } from './monocoque'
 import { press } from './pressingDie'
-import { black, obsidian, rubber, panel } from './die'
+import { black, rubber, panel } from './die'
+import { condenser } from './ordoIntake'
 
-const alloy=metal.satin(0x746e64),nickel=metal.turned(0xb6ab97)
+const alloy=metal.satin(0x746e64)
 const clamp=(v:number)=>Math.max(0,Math.min(1,v))
 
 // One transverse index for the whole lid and the upper bumper edge.
@@ -204,50 +205,4 @@ export function impactBar(b:Car){
     bar(b.ink,20,25)
   }
   condenser(b)
-}
-
-// Reinforced blades sit behind the impact beam. Ice closes more of
-// the grille in winter, while Copper has a tighter stone screen.
-function condenser(b:Car){
-  const {t,mid,fine}=b
-  const ice=b.theme==='ice',dust=b.theme==='badlands'
-  const n=!mid?2:ice?2:dust?5:3
-  const at=(x:number,y:number,d:number):V=>[x,y,b.nose-d]
-  for(let j=0;j<n;j++){
-    const y=.334+.125*(j+.5)/n,h=!mid?.012:ice?.018:dust?.005:.009
-    const row=[-.524,-.351,0,.351,.524].map(x=>{
-      const d=.071+.063*x*x
-      return [at(x,y-h,.171),at(x,y-h,d+.016),at(x,y-h+.003,d),
-        at(x,y+h,d-.003),at(x,y+h+.001,d+.016),at(x,y+h,.17)]
-    })
-    press(b,black,row,1,0,2)
-    press(b,mid?alloy:panel,row,1,2,3)
-    press(b,iron,row,1,3,5)
-  }
-  if(!mid)return
-  for(const q of sides){
-    const p=(x:number,y:number,d:number)=>at(x*q,y,d)
-    t.box(iron,p(.388,.395,.124),[.014,.146,.106])
-    const fin=[.703,.739,.769]
-    for(const x of fin){
-      const v=(x-.703)*.58
-      const section=(y:number)=>[p(x-.021,y,.137+v),p(x-.004,y,.072+v),
-        p(x+.004,y,.068+v),p(x+.008,y,.076+v),p(x+.019,y,.144+v)]
-      const rows=[section(.336),section(.459)]
-      press(b,obsidian,rows,-q,0,1)
-      press(b,x===fin[0]?alloy:panel,rows,-q,1,3)
-      press(b,iron,rows,-q,3,4)
-    }
-    if(!fine)continue
-    for(const [x,d] of [[.616,.011],[.85,.031]]){
-      t.pipe(iron,p(x,.49,d+.039),p(x,.49,d+.012),.011,12)
-      t.pipe(nickel,p(x,.49,d+.016),p(x,.49,d+.01),.007,8)
-    }
-    for(let i=0;i<(dust?13:7);i++){
-      const x=.033+i*(dust?.039:.071)
-      if(Math.abs(x-.388)<.013)continue
-      t.box(panel,p(x,.393,.151),[.006,.124,.041])
-    }
-    t.beam(black,p(.109,.231,.066),p(.176,.225,.211),.021,.07)
-  }
 }
