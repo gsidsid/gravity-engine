@@ -1,3 +1,4 @@
+import { hireWing } from './pressingWing'
 import { hail, haunch, cantRail } from './pressworkHire'
 import { type Car, sides, iron, steel, seal } from '../../../urban/fleet/schedule'
 import { type V } from '../../../vessel/geometry'
@@ -14,7 +15,9 @@ import { apron } from './fareShell'
 // The driver and both passenger doors share a level rail. The rise into
 // the boot is entirely aft of the rear door at the separate quarter.
 export const chariotFrame:Frame={
-  rear:-1.992,front:1.213,arch:.376,welt:.031,
+  // Keep the 407 mm body station. The replaceable arch return occupies
+  // the outer 39.2 mm, beyond the swept tyre and its stone clearance.
+  rear:-1.992,front:1.213,arch:.3678,welt:.0392,wing:hireWing,
   ribs:[
     [-2.176,.272,.828,.887,.814,.752,.883,0],
     [-2.086,.254,.843,.919,.834,.779,.893,.002],
