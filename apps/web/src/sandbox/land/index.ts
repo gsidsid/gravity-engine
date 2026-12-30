@@ -736,7 +736,7 @@ export function createLand(
       boulders?.update(eye, pixel)
       litter(eye)
       pebble(eye)
-      sunken?.update(eye)
+      sunken?.update(eye, velocity)
       return relaid
     },
     receive(key: TileKey, tile: TileData) {

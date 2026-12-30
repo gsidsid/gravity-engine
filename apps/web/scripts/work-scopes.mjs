@@ -92,14 +92,19 @@ function instrument(code, file) {
   if (file === 'visibility/index') code = mark(code, '    return candidates',
     '    globalThis.__flightWork.candidates(length, count)\n    return candidates')
   if (file === 'land/deadwood') {
+    code = mark(code, 'reset() { count = sent = 0 }', 'get rows() { return count }, reset() { count = sent = 0 }')
+    code = mark(code, 'if (!moved && !changed) return',
+      'const report = () => globalThis.__flightWork.wood({areas:areas.length, pending:work.length-cursor,' +
+      'available:available.length, completed:completed.length, threaded:!!worker, ' +
+      'near:near.reduce((n,r)=>n+r.rows,0), far:far.rows})\n    if (!moved && !changed) return report()')
     const contact = 'if (cursor < work.length && travelling) {'
     const background = 'if (!worker && cursor < work.length) {'
-    const camera = 'const now = cameraEdges(scene.activeCamera, planes)'
+    const camera = 'const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||'
     code = mark(code, contact, "globalThis.__flightWork.run('deadwood.contact', () => {\n    " + contact)
     code = mark(code, background, "})\n    globalThis.__flightWork.run('deadwood.background', () => {\n    " + background)
     code = mark(code, camera, '})\n    ' + camera)
     const upload = 'for (const draw of near) draw.upload()\n    far.upload()'
-    code = mark(code, upload, "globalThis.__flightWork.run('deadwood.upload', () => {\n    " + upload + '\n    })')
+    code = mark(code, upload, "globalThis.__flightWork.run('deadwood.upload', () => {\n    " + upload + '\n    })\n    report()')
   }
   if (file === 'land/inview') {
     const plan = 'plan(x, z, view)', pop = 'add(...wanted.pop()!)'
@@ -107,6 +112,8 @@ function instrument(code, file) {
     code = mark(code, pop, pop + '\n      globalThis.__flightWork.clumps(!!view?.priority, queued, forecast, wanted.length)')
   }
   if (file === 'land/stands') {
+    code = mark(code, 'ready?.clumps(i, j) ?? growBed(i, j)',
+      'globalThis.__flightWork.bed(ready?.clumps(i, j)) ?? growBed(i, j)')
     const range = 'const range = shelf ? herbRange() : 0'
     code = mark(code, range, range + '\n    globalThis.__flightWork.stand({x,y,z,above,passing,passed,patches:patches.length,planted:planted.size,active:root.isEnabled(),focus:[focus.x,focus.y,focus.w],waiting:clumps?.waiting})')
     for (const [name, call] of [
@@ -116,6 +123,14 @@ function instrument(code, file) {
     ]) code = mark(code, call, "globalThis.__flightWork.run('" + name + "', () => " + call + ')')
   }
   if (file === 'genesis/lawn') code = mark(code, 'stats.sown++', 'globalThis.__flightWork.lawn(data.ms)\n    stats.sown++')
+  if (file === 'genesis/afar') {
+    code = mark(code, 'const kept = new Set<string>()', 'let deferred = 0, sampled = 0\n    const kept = new Set<string>()')
+    code = mark(code, 'if (!rank) continue', 'if (!rank) {deferred++; continue}')
+    code = mark(code, 'reading = { p, steps: survey(p) }', 'sampled++; reading = { p, steps: survey(p) }')
+    code = mark(code, 'stats.plots = fields.size', 'stats.plots = fields.size\n    ' +
+      'globalThis.__flightWork.fields({swept:!!priority, plots:fields.size, deferred, sampled, missing:missing.length, ' +
+      'queued:ready.length, fields:stats.draws, blades:stats.blades})')
+  }
   // Work on script boundaries so comments, nested objects and shader
   // literals cannot terminate a scope. Always close on early return/throw.
   const source = ts.createSourceFile(key(file), code, ts.ScriptTarget.Latest, true)

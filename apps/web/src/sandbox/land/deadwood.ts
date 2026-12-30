@@ -11,7 +11,8 @@ import { inFrame, misses } from '../genesis/order.ts'
 import { cameraEdges } from '../genesis/sight.ts'
 import { random, type LandData } from './field.ts'
 import { beds, harvest, row, variants, wetSurvey, type Bed, type Harvest } from './driftwood.ts'
-import { detailGLSL, detailMask, grain, seen } from '../view/detail.ts'
+import { detailGLSL, detailMask, fading, grain, reach, seen } from '../view/detail.ts'
+import { passingGround } from './motionDetail.ts'
 import { forms } from '../view/forms.ts'
 import { emptySeat, grain as channels, type Seat } from '../simulation/survey.ts'
 import { sameChart } from '../simulation/stations.ts'
@@ -443,6 +444,9 @@ export function* createDeadwood(
   flat.setIndices([0, 1, 2, 2, 3, 0])
   const far = build(flat)
   const grow = harvest(data)
+  const passage = passingGround(data, 0)
+  // Match the largest possible scaled trunk and its twelve-frame reveal.
+  const tallest = 1.35 * Math.max(...formsAt.map(form => form.size))
   const available: Block[] = []
   const completed: Block[] = []
   const planes = new Float64Array(12)
@@ -541,15 +545,19 @@ export function* createDeadwood(
     worker?.terminate()
     worker = undefined
   }
+  function nearestFirst(x: number, z: number) {
+    const distance = (i: number) => (areas[i].x - x) ** 2 + (areas[i].z - z) ** 2
+    let n = 0
+    for (let j = cursor; j < work.length; j++) if (!drawn[work[j]]) work[n++] = work[j]
+    cursor = 0
+    work.length = n
+    work.sort((a, b) => distance(a) - distance(b))
+  }
   function start(x: number, z: number) {
     const packet = transfer
     transfer = undefined
     for (let i = 0; i < areas.length; i++) if (!drawn[i]) work.push(i)
-    if (!packet || !data.seat || work.length < 16) {
-      const d = (b: Bed) => (b.x - x) ** 2 + (b.z - z) ** 2
-      work.sort((a, b) => d(areas[a]) - d(areas[b]))
-      return
-    }
+    if (!packet || !data.seat || work.length < 16) return nearestFirst(x, z)
     try {
       const lane = new Worker(new URL('./driftwood.worker.ts', import.meta.url), { type: 'module' })
       worker = lane
@@ -559,7 +567,10 @@ export function* createDeadwood(
         const frame = scene.getFrameId()
         for (const { i, plants } of batch) receive(work[i], plants, frame)
         received += batch.length
-        if (received === work.length) stop()
+        if (received === work.length) {
+          cursor = work.length
+          stop()
+        }
       }
       lane.onerror = stop
       lane.onmessageerror = stop
@@ -577,34 +588,66 @@ export function* createDeadwood(
       lane.postMessage({ data: habitat, beds, x, z }, [beds.buffer, packet.cover.buffer, packet.heights.buffer])
     } catch { stop() }
   }
-  function update(eye: { x: number; y?: number; z: number }) {
+  let passing = false
+  function update(eye: { x: number; y?: number; z: number }, velocity?: { x: number; y: number; z: number }) {
     if (closed) return
     const { x, z, y = 0 } = eye, frame = scene.getFrameId()
-    material.setFloat('detailGrain', grain()).setFloat('woodPixel', seen().pixel).setFloat('woodFrame', frame)
+    const pixel = seen().pixel
+    material.setFloat('detailGrain', grain()).setFloat('woodPixel', pixel).setFloat('woodFrame', frame)
     carry()
     if (!Number.isFinite(atX)) start(x, z)
     const travelling = Math.hypot(x - atX, y - atY, z - atZ) >= margin || grain() !== lens
+    const now = cameraEdges(scene.activeCamera, planes)
+    passage.course(velocity)
+    const forecast = !worker && cursor < work.length && passage.move(x, y, z, now)
+    let next = -1
     if (cursor < work.length && travelling) {
       // A fast craft never waits for the survey worker under its feet.
       // Above the beds, leave them to that worker until they're in reach.
+      const detail = {
+        height: tallest, pixel, fadeFrom: reach(tallest, fading.from), fadeEnd: reach(tallest),
+        rampMs: 12 * Math.min(50, scene.getEngine().getDeltaTime()), measured: { low: 0, high: 0 },
+      }
+      let nearest = detail.fadeEnd ** 2
       for (let i = 0; i < areas.length; i++) {
         const bed = areas[i]
         if (drawn[i]) continue
         const dy = Math.max(0, bed.bottom - y - 0.1, y - bed.top)
         const dx = Math.max(0, Math.abs(bed.x - x) - bed.half)
         const dz = Math.max(0, Math.abs(bed.z - z) - bed.half)
-        if (dx * dx + dy * dy + dz * dz > 96 * 96) continue
-        receive(i, grow(bed), -12)
+        const distance = dx * dx + dy * dy + dz * dz
+        if (distance <= 96 * 96) {
+          receive(i, grow(bed), -12)
+        } else if (forecast && distance < nearest) {
+          const side = 2 * bed.half
+          detail.measured.low = bed.bottom
+          detail.measured.high = bed.top
+          const rank = passage.priority(bed.x / side - .5, bed.z / side - .5, side, tallest, tallest, detail.fadeEnd, detail)
+          // A plot entering the view takes precedence over visible work
+          // twice as far away. Never replace a completed bed.
+          const score = rank === 2 ? distance : 4 * distance
+          if (rank && score < nearest) { nearest = score; next = i }
+        }
       }
     }
     if (!worker && cursor < work.length) {
-      const until = performance.now() + 0.65
-      while (cursor < work.length && performance.now() < until) {
-        const i = work[cursor++]
-        if (!drawn[i]) receive(i, grow(areas[i]), frame)
+      if (forecast) {
+        // One new bed per change of the instance list. The contact rim
+        // above remains unconditional through a pass or a sudden stop.
+        if (next >= 0) receive(next, grow(areas[next]), frame)
+      } else {
+        // Resume around the camera after a crossing, skipping all the
+        // contact beds since launch. Worker replies still use the old
+        // indices so only reorder once the main thread owns the list.
+        if (passing) nearestFirst(x, z)
+        const until = performance.now() + 0.65
+        while (cursor < work.length && performance.now() < until) {
+          const i = work[cursor++]
+          if (!drawn[i]) receive(i, grow(areas[i]), frame)
+        }
       }
+      passing = !!forecast
     }
-    const now = cameraEdges(scene.activeCamera, planes)
     const moved = travelling || !inFrame({ edges }, { edges: now }, swing) ||
       Math.hypot(root.position.x - siteX, root.position.z - siteZ) > margin
     if (!moved && !changed) return

@@ -131,6 +131,40 @@ test('one instanced trunk draw survives 170 m, responds to zoom and retires at a
   assert.equal(scene.meshes.some((mesh) => mesh.isEnabled()), false)
 })
 
+test('a fast high pass suspends hidden beds and a sudden stop restores the full wetland', t => {
+  const land = marsh(19, 49, 16)
+  const { engine, scene, wood, far } = fixture(t, land)
+  const camera = new FreeCamera('pilot', Vector3.Zero(), scene)
+  camera.setTarget(new Vector3(1, -.1, 0))
+  engine.getDeltaTime = () => 40
+  const speed = { x: 750, y: 0, z: 0 }
+  let time = 0, samples = 0
+  t.mock.method(performance, 'now', () => time += .5)
+  const cover = land.seat.cover
+  land.seat.cover = new Proxy(cover, { get(array, key) {
+    samples++
+    return Reflect.get(array, key, array)
+  } })
+  wood.update({ x: -180, y: 30000, z: 0 }, speed)
+  assert.ok(samples > 0, 'initial view takes the ordinary conservative path')
+  samples = 0
+  for (let x = -150; x < 0; x += 30) wood.update({ x, y: 30000, z: 0 }, speed)
+  assert.equal(samples, 0, 'no roots can cross the output pixel threshold')
+  wood.update({ x: 0, y: 2, z: 0 }, speed)
+  assert.ok(far.isEnabled(), 'a new contact bed must be ready on this frame')
+  land.seat.cover = cover
+  const still = { x: 0, y: 2, z: 0 }
+  const full = fixture(t, marsh(19, 49, 16))
+  const second = new FreeCamera('parked', Vector3.Zero(), full.scene)
+  second.setTarget(new Vector3(1, -.1, 0))
+  for (let i = 0; i < 80; i++) {
+    wood.update(still)
+    full.wood.update(still)
+  }
+  const counts = s => s.meshes.map(m => m.isEnabled() ? m.forcedInstanceCount : 0)
+  assert.deepEqual(counts(scene), counts(full.scene))
+})
+
 test('a failed worker yields to bounded local work and its late packets cannot replace contact', (t) => {
   const prior = globalThis.Worker, navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   let lane, stops = 0

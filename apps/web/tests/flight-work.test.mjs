@@ -30,6 +30,12 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   scope.lawn(19)
   timer.begin()
   scope.stand({ above: 20 })
+  const ready = new Float32Array(0)
+  assert.equal(scope.bed(undefined), undefined)
+  assert.equal(scope.bed(null), null)
+  assert.equal(scope.bed(ready), ready)
+  scope.fields({ sampled: 8, fields: 13 })
+  scope.wood({ near: 19, far: 81 })
   scope.clumps(true, 90, 80, 73)
   scope.clumps(true, 42, 19, 25)
   scope.clumps(false, 15, 0, 4)
@@ -54,6 +60,9 @@ test('direct spans separate frame work, incoming work, nested calls and worker t
   assert.equal(a.work.incoming, undefined)
   assert.deepEqual(b.work.incoming.lawn, { replies: 1, workerMs: 19 })
   assert.deepEqual(b.work.draw.stands, [{ above: 20 }])
+  assert.deepEqual(b.work.draw.beds, { requested: 3, ready: 1 })
+  assert.deepEqual(b.work.draw.fields, [{ sampled: 8, fields: 13 }])
+  assert.deepEqual(b.work.draw.wood, [{ near: 19, far: 81 }])
   assert.deepEqual(b.work.draw.clumps, [
     { swept: true, due: 10, grown: 17, missing: 0, ahead: 73 },
     { swept: true, due: 23, grown: 17, missing: 6, ahead: 19 },

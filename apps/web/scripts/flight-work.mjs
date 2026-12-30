@@ -27,6 +27,16 @@ export function installWork(now = () => performance.now(), host = globalThis) {
       try { return fn() } finally { this.leave(name, time) }
     },
     stand(state) { if (bucket !== startup) bucket?.stands.push(state) },
+    bed(value) {
+      if (bucket && bucket !== startup) {
+        const beds = bucket.beds ??= { requested: 0, ready: 0 }
+        beds.requested++
+        if (value != null) beds.ready++
+      }
+      return value
+    },
+    fields(state) { if (bucket && bucket !== startup) (bucket.fields ??= []).push(state) },
+    wood(state) { if (bucket && bucket !== startup) (bucket.wood ??= []).push(state) },
     clumps(swept, queued, forecast, waiting) {
       // Priority 2 is the active lens bound during flight, the full ring
       // after a cut or stop. Keep outstanding speculative work separate.
