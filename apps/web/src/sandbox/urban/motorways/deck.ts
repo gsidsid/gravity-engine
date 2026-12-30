@@ -1,3 +1,4 @@
+import { trestleBay } from '../../citykit/mobility/ordinary/trestleBay'
 import type { Trace } from '../../citykit/mobility/abrasion/places'
 import { type Works } from '../../port/kit'
 import type { PortTheme } from '../../berths/reserve'
@@ -69,6 +70,7 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
       b.box(t.frame,[0,-4.457,8.372*a],[.54,1.672,.757])
       continue
     }
+    trestleBay(g,theme,lod,a)
     // Opposed diagonals bear on the same nodes even at a curved joint.
     for (const i of [-1, 1]) {
       b.beam(t.rib, [0, -11.997, 8.65 * a], [i * 17.65, -2.4, a * 10.6], 0.69, 0.665)
@@ -91,6 +93,7 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     if (lod < 2) continue
     for (const y of [-4, -5.03]) {
       for (let j = -15; j <= 15; j += 6) {
+        if (Math.abs(j) === 9) continue // shared cleat on trestleBay
         b.pipe(t.frame, [j - 0.094, y, a * 8.51], [j + 0.094, y, a * 8.51], 0.31, 10)
         b.box(black, [j, y, a * 8.297], [0.14, 0.299, 0.47])
       }
@@ -98,7 +101,7 @@ export function deck(g: Works, theme: PortTheme, lod: number, open = 0, repair =
     const bracket = theme === 'ice' ? -3.612 : theme === 'alpine' ? -2.404 : -2.214
     for (const x of [-14, -4, 4, 14]) {
       b.box(t.frame, [x, bracket, 10.77 * a], [0.417, 0.56, 1.976])
-      b.box(rail, [x, bracket - 0.308, 10.76 * a], [0.335, 0.089, 1.24], 0.026)
+      b.box(rail, [x, bracket - 0.308, 10.76 * a], [0.335, 0.089, 1.24])
       b.box(cat, [x, bracket - 0.356, 10.76 * a], [0.171, 0.024, 0.996])
     }
     for (let j = -2; j <= 2; j++) {

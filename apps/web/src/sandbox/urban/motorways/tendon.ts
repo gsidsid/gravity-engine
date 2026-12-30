@@ -1,3 +1,4 @@
+import { diagonal, needle, runningFlange } from '../../citykit/mobility/ordinary/shearPlate'
 import type { PortTheme } from '../../berths/reserve'
 import type { Works } from '../../port/kit'
 import { metal } from '../../port/metalwork'
@@ -29,12 +30,12 @@ export function tendon(g: Works, theme: PortTheme, lod: number) {
   }
   for (const a of [-1, 1]) {
     skin(t.frame, a * 4.42, 0.85, a * 5.994, 0.85, 0, 1)
-    skin(t.flank, a * 5.994, 0.85, a * 6.25, -0.69, a, 0)
+    if (!lod) skin(t.flank, a * 5.994, 0.85, a * 6.25, -0.69, a, 0)
+    else runningFlange(g,theme,lod,a)
     skin(t.dark, a * 6.25, -0.69, a * 5.62, -1.24, a, -1)
     skin(t.frame, a * 5.62, -1.24, a * 4.489, -1.24, 0, -1)
     skin(t.dark, a * 4.489, -1.24, a * 4.42, 0.85, -a, 0)
     if (!lod) continue
-    skin(t.trim, a * 6.216, -0.472, a * 6.25, -0.651, a, 0)
     b.box(t.rib, [0, -0.226, a * 5.33], [2.648, 2.56, 2.222], 0.223)
     b.box(t.frame, [0, -0.344, a * 6.404], [1.887, 1.109, 0.136], 0.051)
     b.box(marker, [0, -0.547, a * 6.47], [0.817, 0.133, 0.059])
@@ -68,6 +69,10 @@ export function web(g: Works, theme: PortTheme, lod: number) {
     t = stock[theme]
   for (const a of [-1, 1]) {
     for (const i of [-1, 1]) {
+      if (lod) {
+        diagonal(g,theme,lod,a,i)
+        continue
+      }
       const top = 17.68 * i
       b.loft(
         t.rib,
@@ -77,25 +82,10 @@ export function web(g: Works, theme: PortTheme, lod: number) {
         ],
         [0, 0, a * 5.28],
       )
-      if (!lod) continue
-      b.box(t.frame, [i * 17.223, -0.36, a * 5.291], [1.449, 1.764, 1.484])
-      b.box(t.trim, [i * 17.298, -0.589, a * 6.021], [1.114, 0.444, 0.127])
-      if (lod < 2) continue
-      g.g.loft(
-        cleat,
-        [
-          [Math.min(0, top), 0.136, 0.086, 0, i > 0 ? -15.769 : 0.258],
-          [Math.max(0, top), 0.136, 0.086, 0, i < 0 ? -15.769 : 0.258],
-        ],
-        [0, 0, a * 5.735],
-      )
     }
     if (!lod) continue
     b.box(t.frame, [0, -7.845, a * 5.211], [0.472, 16.288, 0.534])
     b.beam(t.flank, [0, -15.548, a * 5.08], [0, 0.265, a * 0.498], 0.386, 0.433)
-    if (lod < 2) continue
-    for (const h of [-2, -6, -10, -14]) {
-      b.box(cleat, [0, h, a * 5.216], [0.547, 0.362, 0.674], 0.074)
-    }
+    if (lod > 1) needle(g,theme,a)
   }
 }
