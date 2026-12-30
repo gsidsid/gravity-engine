@@ -8,6 +8,70 @@ const spring=metal.enamel(0x43544e)
 const polish=metal.satin(0x98978b)
 const oxide=metal.enamel(0x8e4f37)
 
+// The last shock stop has a remote witness. A plunger on the rubbing
+// shoe moves the pin in its gauge. Pulling the lower catch releases it.
+function witness(b:Yard,x:number){
+  const {box,t,v}=b
+  const u=x-.119
+  box(shade,u,1.337,v-.264,.683,.563,.102)
+  box(iron,u,1.338,v-.21,.625,.494,.073)
+  box(spring,u,1.363,v-.173,.551,.351,.046)
+  box(seal,u,1.383,v-.149,.434,.172,.031)
+  box(polish,u,1.388,v-.134,.396,.136,.021)
+  box(iron,u-.003,1.391,v-.124,.37,.101,.017)
+  box(nickel,u-.008,1.392,v-.116,.339,.024,.012)
+  // Sliding scale, a single danger stop and an enamelled follower.
+  for(let j=0;j<5;j++)box(j===4?oxide:steel,u-.132+j*.064,1.426,v-.115,
+    j===4?.037:.009,j===2?.027:.019,.014)
+  box(oxide,u-.063,1.375,v-.104,.044,.119,.024)
+  box(iron,u-.059,1.271,v-.118,.032,.116,.046)
+  t.box(b.frame,[u,1.587,v-.189],[.698,.039,.256],0,roll(.147))
+  box(steel,u,1.566,v-.064,.672,.032,.019)
+  for(const s of sides){
+    const a=u+s*.258
+    box(iron,a,1.36,v-.154,.046,.199,.039)
+    t.pipe(polish,[a,1.354,v-.179],[a,1.354,v-.113],.019,6)
+  }
+  t.pipe(polish,[u-.139,1.188,v-.138],[x+.376,1.188,v-.138],.022,9)
+  t.pipe(b.frame,[u-.188,1.188,v-.138],[u-.053,1.188,v-.138],.046,8)
+  t.pipe(iron,[x+.057,1.188,v-.138],[x+.192,1.188,v-.138],.049,9)
+  t.pipe(steel,[x+.068,1.188,v-.138],[x+.096,1.188,v-.138],.057,8)
+  box(spring,x+.299,1.193,v-.167,.097,.136,.135)
+  box(iron,u-.128,1.173,v-.15,.043,.15,.086)
+  box(oxide,u-.124,1.103,v-.112,.107,.046,.054)
+  box(runnel,u,1.041,v-.195,.652,.084,.149)
+}
+
+// The bridge shoes bear directly on the stone. The narrow runner under
+// the end shoe allows a few centimetres of movement before it bottoms.
+function restraint(b:Yard,x:number,end:boolean){
+  const {v,t,box}=b
+  // The upper bolts are 6 mm shorter than the lower set. Recess each
+  // anchor strap so both groups retain the same exposed head height.
+  for(const y of [2.609,3.284])
+    box(end?shade:iron,x,y,v-(y>3?.353:.347),.757,end?.158:.108,.036)
+  if(!end){
+    box(runnel,x,2.933,v-.338,.171,.712,.044)
+    return
+  }
+  const u=x-.119
+  box(spring,u,2.842,v-.317,.267,1.922,.101)
+  box(shade,u,3.726,v-.269,.453,.219,.217)
+  box(b.frame,u,1.938,v-.219,.384,.194,.185)
+  t.pipe(polish,[u,1.976,v-.201],[u,3.695,v-.201],.044,8)
+  t.turn(spring,[u,0,v-.201],[[2.166,0],[2.166,.067],[2.213,.086],[2.963,.086],
+    [2.995,.072],[3.064,.072],[3.064,0]],10,[Y,Z,X])
+  for(const y of [2.611,3.276]){
+    box(iron,u,y,v-.218,.237,.123,.204)
+    box(steel,u,y+.003,v-.118,.213,.067,.045)
+  }
+  t.pipe(iron,[u,2.207,v-.201],[u,2.283,v-.201],.096,9)
+  t.pipe(nickel,[u,3.004,v-.201],[u,3.031,v-.201],.081,8)
+  box(iron,u,1.752,v-.281,.168,.302,.126)
+  box(spring,u,1.713,v-.214,.138,.236,.081)
+  box(steel,u,1.94,v-.114,.276,.037,.052)
+}
+
 // The curtain sits on a projecting battered plinth. The road-end footing
 // carries the replaceable crash cheek, the far footing takes the downpipe.
 export function saddle(b:Yard,x:number,j:number,n:number){
@@ -31,18 +95,19 @@ export function saddle(b:Yard,x:number,j:number,n:number){
   // saddle the shoe is bolted to the field side to keep the drain clear.
   const s=end?1:-1,u=x+s*.427
   box(iron,u,h*.5+.353,v-.243,.278,h-.165,.251)
-  box(seal,u,h*.5+.381,v-.167,.191,h-.422,.129)
+  box(seal,u,h*.5+.26,v-.167,.191,h-.578,.129)
   if(end){
     box(iron,x+.596,.896,v-.895,.124,1.319,1.292)
     box(seal,x+.664,.932,v-.914,.117,.794,1.157)
     box(b.paint,x+.661,1.467,v-.919,.089,.107,1.093)
   }
   if(!fine)return
+  restraint(b,x,end)
   // The replaceable face has a relieved centre. Only the narrow rolled
   // edges can polish through under tyre contact.
-  box(spring,u,h*.5+.419,v-.106,.103,h-.648,.033)
+  box(spring,u,h*.5+.293,v-.106,.103,h-.716,.033)
   for(const hand of sides)
-    box(steel,u+hand*.038,h*.5+.427,v-.091,.016,h-.721,.019)
+    box(steel,u+hand*.038,h*.5+.287,v-.091,.016,h-.771,.019)
   // Cast pockets leave room for a socket and a little unswept dirt.
   for(const a of [.348,h+.074]){
     box(j===1?shade:spring,u,a,v-.182,.29,.19,.168,.016)
@@ -52,16 +117,14 @@ export function saddle(b:Yard,x:number,j:number,n:number){
   if(end){
     for(const a of [.468,1.412])for(const d of [.42,1.376])
       t.pipe(steel,[x+.63,a,v-d],[x+.72,a,v-d],.041,6)
-    // The bumper deflects against a captive telltale. Its red dog stays
-    // at peak travel until the shoe is inspected and the slide is reset.
-    box(iron,x-.132,1.338,v-.247,.442,.205,.084)
-    box(steel,x-.129,1.346,v-.205,.342,.122,.038)
-    box(seal,x-.124,1.343,v-.19,.302,.081,.029)
-    box(nickel,x-.121,1.349,v-.177,.267,.021,.015)
-    box(oxide,x-.167,1.344,v-.171,.042,.074,.037)
-    for(const hand of sides)t.pipe(seal,[x-.13+hand*.195,1.33,v-.24],
-      [x-.13+hand*.195,1.33,v-.184],.016,6)
-    t.box(spring,[x-.127,1.453,v-.213],[.469,.029,.162],0,roll(.164))
+    witness(b,x)
+    // The guide for the moving shoe is a separate part. Leave daylight
+    // between the top of each polished strip and the socket.
+    box(iron,u,.606,v-.167,.206,.115,.137)
+    box(polish,u,.639,v-.116,.101,.029,.069)
+    box(shade,x-.264,.862,v-.247,.359,.054,.07)
+    box(iron,x+.117,.827,v-.24,.211,.102,.089)
+    box(runnel,x+.117,.823,v-.186,.154,.035,.043)
     box(runnel,x-.112,.344,v-.156,.523,.194,.057)
     for(const hand of sides){
       const a=x-.117+hand*.174
@@ -172,6 +235,9 @@ export function manifold(b:Yard,q:number,step:number,last:boolean){
     box(steel,x,.806,v-.389,.194,.225,.138)
     t.pipe(iron,[x,.805,v-.361],[x,.805,v-.296],.046,6)
   }
+  // The last bank has one common opening link on the outboard stile.
+  // A covered rockshaft drives the side cranks at the rolled hems.
+  if(last)damper(b,q+w*.5)
   // Wash pipe drops from the last rib and elbows into the collector.
   if(last){
     const x=l+1.957
@@ -185,4 +251,27 @@ export function manifold(b:Yard,q:number,step:number,last:boolean){
     box(seal,x,.259,v-.174,.393,.097,.064)
     t.box(spring,[x,.33,v-.183],[.491,.036,.166],0,roll(.311))
   }
+}
+
+// The pin centres align with the *front* weather hems. A keyed
+// standoff keeps the long sliding link clear of those moving blades.
+function damper(b:Yard,right:number){
+  const {t,v,box}=b
+  const x=right-.166,z=v-.377
+  box(iron,right-.071,1.767,v-.414,.094,1.54,.151)
+  box(steel,x,1.749,z,.039,1.371,.043)
+  for(let j=0;j<6;j++){
+    const y=1.166+j*1.219/5
+    // Return the tail through the rolled blade. The exposed length
+    // changes only at the over-centre linkage on the second hinge.
+    t.beam(j===1?polish:spring,[right-.095,y+.013,v-.69],[x,y-.052,z],.039,.058)
+    t.pipe(iron,[x,y-.051,z-.044],[x,y-.051,z+.057],.033,7)
+  }
+  box(iron,x,1.675,v-.386,.259,.319,.145)
+  box(b.frame,x-.009,1.68,v-.308,.204,.24,.067)
+  t.pipe(steel,[x,1.677,v-.292],[x,1.677,v-.249],.066,8)
+  t.beam(spring,[x,1.677,v-.252],[x-.145,1.546,v-.252],.062,.043)
+  t.pipe(iron,[x,1.677,v-.265],[x,1.677,v-.213],.036,6)
+  t.pipe(oxide,[x-.145,1.546,v-.267],[x-.145,1.546,v-.147],.028,7)
+  t.box(polish,[x-.011,1.851,v-.334],[.324,.027,.288],0,roll(.149))
 }

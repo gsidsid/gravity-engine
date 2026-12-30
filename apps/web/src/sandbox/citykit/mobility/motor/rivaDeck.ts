@@ -95,10 +95,13 @@ export function rivaQuarter(b:Car,s:number,lid:V[]){
       outer(.81,.336),outer(.968,.698),p(w,d,t),p(w-.013,d-.023,t)]
   }
   const rows=[
-    draw(edge[5],.719,.879,-2.384,.815,.831,-2.318),
-    draw(edge[6],.741,.894,-2.367,.841,.84,-2.298),
-    draw(edge[7],.77,.906,-2.336,.88,.844,-2.264),
-    draw(edge[8],.802,.917,-2.254,.918,.845,-2.209),
+    // The toe at the end of the lip turns just inside the pressed
+    // rear panel at the 814 mm station. Lift it again towards the
+    // wing, following the plan of the apron round the light bank.
+    draw(edge[5],.719,.879,-2.384,.814,.822,-2.285),
+    draw(edge[6],.741,.894,-2.367,.856,.827,-2.252),
+    draw(edge[7],.77,.906,-2.336,.88,.833,-2.219),
+    draw(edge[8],.802,.917,-2.254,.918,.84,-2.177),
     draw(edge[9],.826,.922,-2.103,.932,.837,-2.094),
     draw(edge[10],.828,.92,-2.058,.934,.838,-2.05),
     draw(p(.732,.886,-2.022),.832,.917,-2.012,.938,.839,-2.005),
@@ -126,8 +129,11 @@ export function rivaQuarter(b:Car,s:number,lid:V[]){
     const a=edge[5-i]
     return hem.map(([x,y,z],j):V=>{
       if(!j)return a
-      const k=Math.min(1,Math.abs(x-base[0])/.063)
-      return [x,y+(a[1]-base[1])*(1-k)+h*k,z+(a[2]-base[2])*(1-k)+d*k]
+      const span=Math.abs(x-base[0])
+      const k=Math.min(1,span/.063)
+      const fade=Math.min(1,Math.max(0,(span-.039)/.078))
+      const depth=k*(1-.56*fade*fade*(3-2*fade))
+      return [x,y+(a[1]-base[1])*(1-k)+h*depth,z+(a[2]-base[2])*(1-k)+d*depth]
     })
   })
   press(b,b.ink,roll,-s)
