@@ -672,8 +672,10 @@ export function letters(text: string, [cx, cz]: Point, right: Point, up: Point):
   const heavy = 0.19
   let natural = -gap
   for (const [size] of signs) natural += size + heavy * 0.9 + gap
+  // A long station name can squeeze each letter to a fraction of its
+  // height. Bound the stem by its fitted width so counters stay open.
   const fit = W / (natural * H),
-    t = H * heavy * Math.min(1.1, Math.max(0.55, fit))
+    t = H * heavy * Math.min(1.1, 1.55 * fit, Math.max(0.55, fit))
   const r = unit(...right),
     u = unit(...up)
   const out: (Bar | Arc)[] = []
