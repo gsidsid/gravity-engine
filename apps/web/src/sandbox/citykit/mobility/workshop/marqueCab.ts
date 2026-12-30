@@ -5,7 +5,8 @@ import { openTrim } from './marqueTrim'
 import { roadPane } from '../../../urban/fleet/cabin'
 import { glasshouse } from '../motor/glasshouse'
 import { mix, nrm, sheet } from '../motor/die'
-import { type Body, cast, chalk, silver, teal } from './marqueShell'
+import { type Body, cast, chalk, orbit, silver, teal } from './marqueShell'
+import { namiYoke } from './namiYoke'
 
 type Hole=[V,V,V,V]
 const leather=metal.cord(0x63392b)
@@ -61,7 +62,8 @@ export function canopy(b:Car,id:number,body:Body){
   // The long Vesper light and shorter Nami hatch have different draw.
   // The near-upright D7 door retains its ordinary single-bend laminate.
   const bow=id===10?.0145:id===11?.0195:0
-  glasshouse(id===11?{...b,ink:chalk}:b,body.frame,body.posts,body.blind,opening,undefined,undefined,bow,id===11?-.0045:0)
+  const roof=id===11?(_:Car,s:number)=>namiYoke(b,s,body):undefined
+  glasshouse(id===11?{...b,ink:orbit,accent:cast}:b,body.frame,body.posts,body.blind,opening,roof,undefined,bow,id===11?-.0045:0)
 }
 
 // Match the physical shell exposed by through-vision to the same seat
