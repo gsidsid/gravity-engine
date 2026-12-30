@@ -96,6 +96,29 @@ impl Capital {
     pub(super) fn empty(&self) -> bool {
         self.wards.is_empty() && self.quays.is_empty() && self.basins.is_empty()
     }
+
+    // Every building is seated relative to its own ward. Its contact keeps
+    // the ward axes even when the doorway turns and the half-sizes swap.
+    pub(super) fn lease_frames(&self) -> impl Iterator<Item = [f64; 4]> {
+        let total = self.houses.len() + self.frontage.len();
+        self.wards
+            .iter()
+            .flat_map(move |&[x, z, u, v, _, _, c, s, first, count, ..]| {
+                let ward = Rect { x, z, u, v, c, s };
+                let start = first as usize;
+                let end = start.saturating_add(count as usize).min(total);
+                (start..end).map(move |i| {
+                    let (a, b) = if let Some(&[a, b, ..]) = self.houses.get(i) {
+                        (a, b)
+                    } else {
+                        let word = self.frontage[i - self.houses.len()];
+                        (((word >> 9) & 1023) as i32 - 512, (word & 511) as i32 - 256)
+                    };
+                    let [x, z] = ward.point(f64::from(a), f64::from(b));
+                    [x, z, c, s]
+                })
+            })
+    }
 }
 
 fn frame(x: f64, z: f64, u: f64, v: f64, angle: f64) -> Rect {

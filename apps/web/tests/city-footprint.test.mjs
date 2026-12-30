@@ -53,8 +53,11 @@ test('the orbital survey accepts the current flight package and rejects other fo
   const town={capital:{wards:[[0,0,60,28,50,0,1,0,0,1]],houses:[[0,0,12,12,90,2,0,0]]}}
   const read=format=>{
     const json=Buffer.from(JSON.stringify([format,{theme:'ice'},[],[],town]))
-    const archive=Buffer.alloc(4+json.length+56)
-    archive.writeUInt32LE(4+json.length)
+    const start=4+json.length
+    const archive=Buffer.alloc(start+4+1+56)
+    archive.writeUInt32LE(start)
+    archive.writeUInt32LE(1,start) // One literal contact, tag 0.
+    archive.writeDoubleLE(1,start+5+24+16) // cos(rotation) = 1.
     json.copy(archive,4)
     return districtPixels(gzipSync(archive),gzipSync(new Uint8Array()))
   }

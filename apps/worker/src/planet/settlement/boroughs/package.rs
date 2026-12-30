@@ -7,10 +7,38 @@ use std::cell::RefCell;
 type Pads = Vec<[f64; 3]>;
 type Decks = Vec<Vec<Point>>;
 type Archive = (u8, WorldKey, Pads, Decks, Town);
-// Regional transfers and the expanded berth reservations change the
-// street indices, clearances and arrival points in a cached survey.
-const FORMAT: u8 = 2;
-const ROW: usize = 7 * 8;
+// Version 3 shares the surveyed centre and axes of a building with its
+// lease. All other contacts, including bridges, stay literal and ordered.
+const FORMAT: u8 = 3;
+const MAX_BYTES: usize = 192 * 1024 * 1024;
+
+// Group byte planes for gzip, with no quantisation of collision data.
+fn write_planes<const N: usize>(
+    out: &mut Vec<u8>,
+    count: usize,
+    rows: impl Iterator<Item = [f64; N]>,
+) {
+    let start = out.len();
+    out.resize(start + N * 8 * count, 0);
+    for (i, values) in rows.enumerate() {
+        for (column, value) in values.into_iter().enumerate() {
+            for (byte, b) in value.to_le_bytes().into_iter().enumerate() {
+                out[start + (column * 8 + byte) * count + i] = b;
+            }
+        }
+    }
+}
+
+fn planes<const N: usize>(data: &[u8]) -> impl Iterator<Item = [f64; N]> {
+    let count = data.len() / (N * 8);
+    (0..count).map(move |i| {
+        std::array::from_fn(|column| {
+            f64::from_le_bytes(std::array::from_fn(|byte| {
+                data[(column * 8 + byte) * count + i]
+            }))
+        })
+    })
+}
 
 struct Ready {
     key: WorldKey,
@@ -34,21 +62,32 @@ impl Site {
 
     fn package(&self, key: WorldKey) -> Result<Vec<u8>, String> {
         let rows = &self.town.bins.records;
-        let mut out = Vec::with_capacity(4 + rows.len() * ROW);
+        let mut out = Vec::with_capacity(4 + rows.len() * 3 * 8);
         out.extend(0_u32.to_le_bytes());
         let header = (FORMAT, key, &self.pads, &self.town.decks, &self.town);
         serde_json::to_writer(&mut out, &header).map_err(|e| e.to_string())?;
         let start = out.len();
         out[..4].copy_from_slice(&(start as u32).to_le_bytes());
-        // Group byte planes for gzip, with no quantisation of collision data.
-        out.resize(start + rows.len() * ROW, 0);
-        for (i, &(r, y)) in rows.iter().enumerate() {
-            for (column, value) in [r.x, r.z, r.u, r.v, r.c, r.s, y].into_iter().enumerate() {
-                for (byte, b) in value.to_le_bytes().into_iter().enumerate() {
-                    out[start + (column * 8 + byte) * rows.len() + i] = b;
-                }
+        let mut frames = self.town.capital.lease_frames().peekable();
+        let mut literal = Vec::new();
+        out.extend((rows.len() as u32).to_le_bytes());
+        for &(r, _) in rows {
+            let frame = [r.x, r.z, r.c, r.s];
+            // Preserve even signed zero. A mismatch simply costs a literal.
+            let shared = frames
+                .next_if(|f| f.map(f64::to_bits) == frame.map(f64::to_bits))
+                .is_some();
+            out.push(u8::from(shared));
+            if !shared {
+                literal.push(frame);
             }
         }
+        write_planes(
+            &mut out,
+            rows.len(),
+            rows.iter().map(|(r, y)| [r.u, r.v, *y]),
+        );
+        write_planes(&mut out, literal.len(), literal.into_iter());
         Ok(out)
     }
 }
@@ -138,30 +177,37 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
     };
     let (version, at, pads, decks, mut town): Archive =
         serde_json::from_slice(header).map_err(|e| e.to_string())?;
-    let data = &bytes[start..];
-    let count = data.len() / ROW;
+    let (size, data) = bytes[start..].split_first_chunk::<4>().ok_or_else(bad)?;
+    let count = u32::from_le_bytes(*size) as usize;
     // Roads and leases are static. A globe flight on a later day has a
     // different weather key, but still uses its own live terrain chart.
     let matches = at == key || (key.globe && at == WorldKey { day: 0, ..key });
     if !matches
         || version != FORMAT
         || decks.len() != town.landings.len()
-        || !data.len().is_multiple_of(ROW)
         || count == 0
         || count > 2_000_000
+        || start + count * 7 * 8 > MAX_BYTES
     {
         return Err(bad());
     }
+    let (tags, data) = data.split_at_checked(count).ok_or_else(bad)?;
+    let (sizes, direct) = data.split_at_checked(count * 3 * 8).ok_or_else(bad)?;
+    if !direct.len().is_multiple_of(4 * 8) {
+        return Err(bad());
+    }
+    let mut frames = town.capital.lease_frames();
+    let mut literal = planes::<4>(direct);
     town.decks = decks;
     town.bins.records.reserve(count);
-    for i in 0..count {
-        let values: [f64; 7] = std::array::from_fn(|column| {
-            f64::from_le_bytes(std::array::from_fn(|byte| {
-                data[(column * 8 + byte) * count + i]
-            }))
-        });
-        let [x, z, u, v, c, s, h] = values;
-        if !values.iter().all(|n| n.is_finite())
+    for (&tag, [u, v, h]) in tags.iter().zip(planes::<3>(sizes)) {
+        let [x, z, c, s] = match tag {
+            0 => literal.next(),
+            1 => frames.next(),
+            _ => None,
+        }
+        .ok_or_else(bad)?;
+        if ![x, z, u, v, c, s, h].iter().all(|n| n.is_finite())
             || x.abs().max(z.abs()) > 1_000_000.
             || !(0.0..=16_384.).contains(&u)
             || !(0.0..=16_384.).contains(&v)
@@ -172,6 +218,10 @@ fn read_chart(bytes: &[u8], key: WorldKey) -> Result<Ready, String> {
         town.highest = town.highest.max(h);
         town.bins.records.push((Rect { x, z, u, v, c, s }, h));
     }
+    if literal.next().is_some() {
+        return Err(bad());
+    }
+    drop(frames);
     town.bins.ready = Contacts::new(&town.bins.records);
     if town.bins.ready.is_none() {
         town.bins.scatter();
@@ -191,7 +241,7 @@ pub fn planned_city(input: &str) -> Result<Vec<u8>, String> {
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn lay_city(input: &str, bytes: &[u8]) -> Result<(), String> {
     let key: WorldKey = serde_json::from_str(input).map_err(|e| e.to_string())?;
-    if !key.port || bytes.len() > 192 * 1024 * 1024 {
+    if !key.port || bytes.len() > MAX_BYTES {
         return Err("invalid port package".to_string());
     }
     // A recently visited port can still be in the live world cache.
@@ -255,6 +305,71 @@ mod tests {
         assert_eq!(ready.town.roof(-12., 35., 0., 0.), 20.);
         assert_eq!(ready.package(key).unwrap(), payload);
         assert!(!ready.restore_boroughs(key));
+    }
+
+    #[test]
+    fn lease_frames_are_implicit_only_for_exact_matches_and_keep_record_order() {
+        let (key, mut original) = example();
+        let ward = Rect {
+            x: 64.,
+            z: -90.,
+            c: 0.6,
+            s: 0.8,
+            u: 130.,
+            v: 110.,
+        };
+        let word = (172 << 21) | (3 << 19) | ((512 + 41) << 9) | (256 - 29);
+        original.town.capital = serde_json::from_value(serde_json::json!({
+            "wards": [[64., -90., 130., 110., 73., 10., 0.6, 0.8, 0, 2, 1, 12]],
+            "houses": [[-31, 7, 8, 6, 13, 1, 0, 1]],
+            "frontage": [word]
+        }))
+        .unwrap();
+        let a = Rect {
+            u: 6.,
+            v: 8.,
+            ..ward.shift(-31., 7.)
+        };
+        let b = Rect {
+            u: 10.,
+            v: 14.,
+            ..ward.shift(41., -29.)
+        };
+        original.town.add(
+            Rect {
+                x: a.x.next_up(),
+                ..a
+            },
+            81.,
+        );
+        original.town.add(a, 86.);
+        original.town.add(ward, 73.);
+        original.town.add(b, 105.);
+
+        let mut bytes = original.package(key).unwrap();
+        let start = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        assert_eq!(&bytes[start + 4..start + 10], &[0, 0, 0, 1, 0, 1]);
+        let loaded = read_chart(&bytes, key).unwrap().town;
+        let bits = |&(r, y): &(Rect, f64)| [r.x, r.z, r.c, r.s, r.u, r.v, y].map(f64::to_bits);
+        assert!(
+            original
+                .town
+                .bins
+                .records
+                .iter()
+                .map(bits)
+                .eq(loaded.bins.records.iter().map(bits))
+        );
+        for tag in [0, 2, 255] {
+            bytes[start + 7] = tag;
+            assert!(read_chart(&bytes, key).is_err());
+        }
+        bytes[start + 7] = 1;
+        bytes[start + 8] = 1;
+        assert!(read_chart(&bytes, key).is_err());
+        bytes[start + 8] = 0;
+        bytes.extend([0; 32]);
+        assert!(read_chart(&bytes, key).is_err());
     }
 
     #[test]
