@@ -185,3 +185,44 @@ test('priority keeps the visible corners, high slopes and swept lens across plan
   eye.move(0, 76, 0, forward)
   assert.equal(eye.priority(-10, -10, 16, 5, 12), 2, 'stopping restores the full ring')
 })
+
+test('small late plots yield to long visits, while a large feature, zoom or brake restores them', () => {
+  const detail = { height: .37, pixel: .001, fadeFrom: 104, fadeEnd: 175 }
+  const cross = (step, speed) => {
+    const eye = passingGround(level(), 64)
+    eye.course({ x: 0, y: 0, z: speed })
+    eye.move(0, 76, -step, forward)
+    assert.ok(eye.move(0, 76, 0, forward))
+    return eye
+  }
+  const rank = (eye, profile = detail) => eye.priority(0, 7, 16, 5, 12, 175, profile)
+  assert.equal(rank(cross(9, 267.5)), 2, 'long visit')
+  const steady = cross(18, 535)
+  assert.equal(rank(steady), 1, 'about three frames left')
+  assert.equal(rank(steady, { ...detail, rampMs: 180 }), 0, 'still fading in at departure')
+  assert.equal(rank(steady, { ...detail, height: .12 }), 0, 'below two output pixels')
+  const fast = cross(36, 1070)
+  assert.equal(rank(fast), 0, 'less than two frames left')
+  assert.equal(rank(fast, { ...detail, measured: { low: 0, high: 0 } }), 0)
+  assert.equal(rank(fast, { ...detail, measured: { low: 72, high: 76 } }), 2, 'measured raised ground')
+  assert.equal(rank(fast, { ...detail, height: 1.27 }), 2, 'large foreground clump')
+  assert.equal(rank(fast, { ...detail, pixel: .0002 }), 2, 'telephoto')
+  assert.equal(fast.priority(0, 7, 16, 5, 12, 175), 2, 'work without a size profile')
+  fast.course()
+  fast.move(0, 76, 0, forward)
+  assert.equal(rank(fast), 2, 'instant stop')
+})
+
+test('lateral flight keeps the entering edge longer than its mirror on the departing side', () => {
+  const eye = passingGround(level(), 64)
+  const detail = { height: .64, pixel: .001, fadeFrom: 104, fadeEnd: 175 }
+  eye.course({ x: 535, y: 0, z: 0 })
+  eye.move(-18, 76, 0, forward)
+  eye.move(0, 76, 0, forward)
+  assert.equal(eye.priority(-6, 7, 16, 5, 12, 175, detail), 0)
+  assert.equal(eye.priority(5, 7, 16, 5, 12, 175, detail), 2)
+  assert.equal(eye.priority(-6, 7, 16, 5, 12, 175, { ...detail, pixel: .0001 }), 2)
+  assert.equal(eye.priority(-300, 7, 16, 5, 12, 175, detail), 2, 'unknown heights preserve work')
+  eye.move(18, 76, 0, forward.map(x => -x))
+  assert.equal(eye.priority(-6, 7, 16, 5, 12, 175, detail), 2, 'a camera cut restores the reserve')
+})

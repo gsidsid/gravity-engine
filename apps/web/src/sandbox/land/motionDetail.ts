@@ -3,8 +3,41 @@ import { plotBounds } from './shorePlants.ts'
 import type { LandData } from './field.ts'
 
 type Course = { x: number; y: number; z: number }
-/** 2 for this frame, 1 for a later frame, 0 outside both. */
-export type PlotPriority = (i: number, j: number, side: number, over: number, slack: number, reach?: number) => 0 | 1 | 2
+/** Height in metres, output pixel angle and the shader's final fade.
+ * Worker-produced forms can also specify their time to full appearance. */
+export type PlotDetail = {
+  height: number
+  pixel: number
+  fadeFrom: number
+  fadeEnd: number
+  rampMs?: number
+  /** Exact vertical extent if a resident plot already measured its roots. */
+  measured?: { low: number; high: number }
+}
+/** 2 for this frame, 1 for a later frame, 0 for no new work on this course. */
+export type PlotPriority = (i: number, j: number, side: number, over: number, slack: number, reach?: number, detail?: PlotDetail) => 0 | 1 | 2
+
+function smooth(t: number) {
+  const u = Math.min(1, Math.max(0, t))
+  return u * u * (3 - 2 * u)
+}
+
+/** A newly sown patch has to reach the display while still useful. Only
+ * defer small features on a steady pass. A close approach or telephoto
+ * lens keeps the full detail, regardless of how quickly the ship moves. */
+function useful(detail: PlotDetail, near: number, enter: number, leave: number, frameMs: number): 0 | 1 | 2 {
+  if (!(near > 0 && detail.pixel > 0)) return 2
+  const fade = smooth((detail.fadeEnd - near) / (detail.fadeEnd - detail.fadeFrom))
+  const pixels = detail.height * fade / (detail.pixel * near)
+  if (pixels >= 8) return 2
+  // Worker requests need a frame to come back. Their appearance clock
+  // advances by at most 50 ms per frame, even after a long stall.
+  const ramp = detail.rampMs ? detail.rampMs / Math.min(50, frameMs) : 0
+  const appeared = ramp ? smooth((leave - 1) / ramp) : 1
+  if (pixels * appeared <= 2 || leave - enter < 2) return 0
+  if (pixels * appeared < 4 || leave - enter < 4) return 1
+  return 2
+}
 
 /** A moving camera and a course must agree. A camera cut, a world rebase
  * and a pause are all poor evidence about where to spend the next frame. */
@@ -12,7 +45,8 @@ export function passingGround(data: LandData, radius: number) {
   let lastX = NaN, lastZ = NaN, lastY = NaN
   let speed = 0, east = 0, south = 0, vertical = 0
   const prior: { edges?: Float64Array } = {}
-  const sweep = new Float64Array(4)
+  const sweep = new Float64Array(4), drift = new Float64Array(4)
+  let stepX = 0, stepY = 0, stepZ = 0, frameMs = 0
   let field: Float64Array | undefined
   let reserve = 0, descent = 0, lead = 1
 
@@ -43,12 +77,13 @@ export function passingGround(data: LandData, radius: number) {
   // A plot's roots can lie anywhere over its survey cells. Test the
   // highest supporting corner of that volume against each plane at
   // both ends of the flight. Only used before generating new foliage.
-  const priority: PlotPriority = (i, j, side, over, slack, reach) => {
+  const priority: PlotPriority = (i, j, side, over, slack, reach, detail) => {
     if (!field) return 2
-    const bounds = plotBounds(data, i * side, j * side, side, over)
+    const bounds = detail?.measured ?? plotBounds(data, i * side, j * side, side, over)
     if (!bounds) return 2
     const x = (i + .5) * side - lastX, z = (j + .5) * side - lastZ
     const pad = reserve + .035 * Math.sqrt(x * x + z * z)
+    let enter = 0, leave = lead
     let rank: 1 | 2 = 2
     if (reach !== undefined) {
       // Even inside the lens a plot beyond the shader's final fade
@@ -62,12 +97,36 @@ export function passingGround(data: LandData, radius: number) {
       const u = field[k], v = field[k + 1], w = field[k + 2]
       const y = v > 0 ? bounds.high + slack : bounds.low - slack
       const edge = u * x + v * (y - lastY) + w * z + (side / 2 + over) * (Math.abs(u) + Math.abs(w))
+      if (detail) {
+        // All four edges must overlap at the same time. Use the measured
+        // displacement of the eye, including descent, in frames.
+        const rate = drift[k / 3]
+        if (rate > 0) leave = Math.min(leave, (edge + pad) / rate)
+        if (rate < 0) enter = Math.max(enter, (edge + pad) / rate)
+      }
       if (edge < 0) {
         if (edge + sweep[k / 3] < -pad) return 0
         rank = 1
       }
     }
-    return rank
+    if (!detail || reach === undefined) return rank
+    // Bound all possible roots by a sphere. Intersect its flight with
+    // the distance limit, then use the closest approach inside the lens.
+    const y = .5 * (bounds.low + bounds.high) - lastY
+    const r = Math.sqrt(2 * (side / 2 + over) ** 2 + (.5 * (bounds.high - bounds.low) + slack) ** 2)
+    const vv = stepX * stepX + stepY * stepY + stepZ * stepZ
+    const centre = (stepX * x + stepY * y + stepZ * z) / vv
+    const miss = Math.max(0, x * x + y * y + z * z - centre * centre * vv)
+    const span = (reach + r) ** 2 - miss
+    if (span <= 0) return 0
+    const half = Math.sqrt(span / vv)
+    enter = Math.max(enter, centre - half)
+    leave = Math.min(leave, centre + half)
+    if (leave <= enter) return 0
+    const dt = Math.max(enter - centre, centre - leave, 0)
+    const near = Math.sqrt(miss + dt * dt * vv) - r
+    const demand = useful(detail, near, enter, leave, frameMs)
+    return demand === 2 ? rank : demand
   }
 
   return {
@@ -97,8 +156,14 @@ export function passingGround(data: LandData, radius: number) {
       // At least the full lead of the branch worker, plus room for a
       // reply and the six-frame handover under a slower display cadence.
       lead = Math.max(136, 0.3 * speed, 8 * step) / step
-      for (let k = 0; k < 12; k += 3)
-        sweep[k / 3] = Math.max(0, -lead * (edges[k] * dx + edges[k + 1] * dy + edges[k + 2] * dz))
+      stepX = dx
+      stepY = dy
+      stepZ = dz
+      frameMs = 1000 * step / speed
+      for (let k = 0; k < 12; k += 3) {
+        drift[k / 3] = edges[k] * dx + edges[k + 1] * dy + edges[k + 2] * dz
+        sweep[k / 3] = Math.max(0, -lead * drift[k / 3])
+      }
       return needed
     },
     /** An undefined radius requests the full contact map and its plants.

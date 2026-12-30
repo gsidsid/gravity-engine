@@ -18,7 +18,7 @@ import { canopy, shootMap } from './canopy'
 import { Field } from '../../gpu/fields.ts'
 import { opacity, crownSize } from './crownLight'
 import { crownField, crownKernel } from './crownField'
-import { clumpReach } from './foliage.wgsl.ts'
+import { clumpFade, clumpReach } from './foliage.wgsl.ts'
 import { pipelineOf } from '../light/pipeline'
 import * as growth from '../light/growth'
 import { grow } from '../light/trees'
@@ -909,7 +909,13 @@ export function* stands(
         if (!below || !clumps) return
         // More time after a jump, when hundreds of squares are missing.
         const gaze = lens.getDirection(ahead)
-        const view = passing ? { gaze, cone, priority: passage.priority } : undefined
+        // A clump in scatter.ts reaches at most .686 * 1.085 metres,
+        // enlarged up to 1.7 times by the woodland shader. Banks where
+        // there is no separate turf geometry keep their wider reserve.
+        const detail = passing && turf ? {
+          height: 1.27, pixel: outputLens().pixel, fadeFrom: clumpFade, fadeEnd: clumpReach,
+        } : undefined
+        const view = passing ? { gaze, cone, priority: passage.priority, detail } : undefined
         clumps.advance(x, z, Math.min(6, 1 + clumps.waiting / 60), view)
         const list = clumps.show(x, y, z, gaze, cone)
         if (list) grass?.([list])

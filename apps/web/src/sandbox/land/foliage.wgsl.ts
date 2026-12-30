@@ -4,7 +4,7 @@ import { leafSurface, planting } from './planting.wgsl.ts'
 import { settling } from './standing.ts'
 
 /** Clumps of the undergrowth have no height from this far. */
-export const clumpReach = 175
+export const clumpFade = 104, clumpReach = 175
 
 // Both a single, camera-facing plant and a set of crossed planes expose
 // the same pigment, resting place and rounded lighting to the fragment.
@@ -217,7 +217,7 @@ fn place() {
 #else
   if (clump) { height *= smoothstep(19.,47.,d); }
 #endif
-  height *= 1. - smoothstep(select(276.,104.,clump),select(${branchReach}.,${clumpReach}.,clump),d);
+  height *= 1. - smoothstep(select(276.,${clumpFade}.,clump),select(${branchReach}.,${clumpReach}.,clump),d);
   if (height <= 0.) { return; }
 #ifdef WOODLAND
   if (!clump && i < 4) {
