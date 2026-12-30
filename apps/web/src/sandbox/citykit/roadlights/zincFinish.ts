@@ -1,3 +1,5 @@
+import { headFinish } from './headFinish'
+
 // Close steelwork on the six-lane carriageway only. The chart names
 // the actual piece and follows any stretching of its instance. Work on
 // the material before dust deposition. A witness line is passive paint.
@@ -384,4 +386,5 @@ if(fitted.x>191.55&&fitted.x<215.45&&fitted.y< -44.&&fitted.y> -84.&&pixel<.047)
   bump+=(localSlope-n*dot(n,localSlope))*rangeFade;
 }
 #endif
+${headFinish}
 `

@@ -98,18 +98,21 @@ export function rollingContact(root: TransformNode, name: string) {
     mesh.setIndices(indices)
   }
 
-  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number, drawID?: number) {
+  function place(matrix: Float32Array, k: number, model: number, turn: number, range: number, drawID?: number, deflection = 0) {
     if (range >= 226 ** 2) return
     if (count === capacity) grow()
     const frame = chassis[model], track = wheels[model], axle = centers[model]
     const a = frame[1] * .5, b = drawID===17 ? coupeHalf : frame[0] * .5
+    // Receiver follows the road tangent, not the loaded hub. Hold its
+    // original depth allowance and footprint on either side of a sill.
+    const lift = .008 + deflection
     let i = count * 12, j = count * 16
     count++
     for (let corner = 0; corner < 4; corner++) {
       const x = (corner & 1 ? 1 : -1) * (a + .68)
       const z = (corner & 2 ? 1 : -1) * (b + .68)
       for (let h = k; h < k + 3; h++) {
-        position[i++] = matrix[h + 12] + matrix[h] * x + matrix[h + 8] * z + matrix[h + 4] * .008
+        position[i++] = matrix[h + 12] + matrix[h] * x + matrix[h + 8] * z + matrix[h + 4] * lift
       }
       car[j] = a
       car[j + 1] = b

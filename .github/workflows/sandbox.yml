@@ -1,4 +1,4 @@
-name: Capital kerbflake30 study
+name: Capital kerbcompress30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,6 +38,13 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
+      - name: Load seatplan
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52578821441
+          name: seatplan-${{ matrix.mission }}
+          path: seatplan
       - name: Browser
         if: success() || failure()
         shell: bash
@@ -48,34 +55,93 @@ jobs:
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: coupePaint
+      - name: yoke
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/coupePaint.mjs 2>&1 | tee coupePaint.txt
-      - name: flakeRead
+          SHEET=1 THEMES=$name node tools/capital/dispatch/yoke.mjs 2>&1 | tee yoke.txt
+      - name: masts
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/flakeRead.mjs 2>&1 | tee flakeRead.txt
-      - name: stripLight
+          THEMES=$name node tools/capital/dispatch/masts.mjs 2>&1 | tee masts.txt
+      - name: girders
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/stripLight.mjs 2>&1 | tee stripLight.txt
-      - name: clearShell
+          SHEET=1 THEMES=$name node tools/capital/dispatch/girders.mjs 2>&1 | tee girders.txt
+      - name: mastFocus
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          PAINT_GL=1 SHEET=1 THEMES=$name node tools/capital/dispatch/clearShell.mjs 2>&1 | tee clearShell.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/mastFocus.mjs seatplan/live.json 2>&1 | tee mastFocus.txt
+      - name: garage
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
+      - name: bearingSeal
+        if: success() || failure()
+        shell: bash
+        run: |
+          if [ "$MISSION" = snowport ];then TAA=12 node tools/capital/dispatch/bearingSeal.mjs 2>&1|tee bearingSeal.txt;fi
+      - name: tunnelViews
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/tunnelViews.mjs seatplan/live.json 2>&1 | tee tunnelViews.txt
+      - name: prismFaces
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/prismFaces.mjs 2>&1 | tee prismFaces.txt
+      - name: zincLight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/zincLight.mjs 2>&1 | tee zincLight.txt
+      - name: pressureFit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureFit.mjs 2>&1 | tee pressureFit.txt
+      - name: pressureGL
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureGL.mjs 2>&1 | tee pressureGL.txt
+      - name: pressureRun
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          SHEET=1 THEMES=$name node tools/capital/dispatch/pressureRun.mjs seatplan/live.json 2>&1 | tee pressureRun.txt
+      - name: prismLight
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          TILE=512 PLATES=1 THEMES=$name node tools/capital/dispatch/prismLight.mjs 2>&1 | tee prismLight.txt
+      - name: tunnelGrit
+        if: success() || failure()
+        shell: bash
+        run: |
+          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
+          PLATES=1 THEMES=$name node tools/capital/dispatch/tunnelGrit.mjs 2>&1 | tee tunnelGrit.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbflake30-${{ matrix.mission }}
+          name: kerbcompress30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt

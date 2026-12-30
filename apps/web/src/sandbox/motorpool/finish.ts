@@ -220,10 +220,35 @@ export const rotateDrive = String.raw`
       }
     } else if (uv.y < -23.5) {
       vec2 center=vec2(uv.x * 4., -32.-uv.y);
+      #ifdef MOTOR_LOAD
+        // Preserve radial depth in the unloaded drawing. In particular
+        // low-accuracy sin/cos units must never pump a land as it spins.
+        vec2 gaugeArm=positionUpdated.yz-center;
+      #endif
       float phase=positionUpdated.x<0.?motorPhase.x:motorPhase.y;
       mat2 spin=mat2(cos(phase),sin(phase),-sin(phase),cos(phase));
       positionUpdated.yz=center+spin*(positionUpdated.yz-center);
       normalUpdated.yz=spin*normalUpdated.yz;
+      #ifdef MOTOR_LOAD
+        // Resolve the footprint after spin, in the tyre's own vertical
+        // plane. Lifting the land alone would also collapse the kerfs.
+        // Carry their radial depth through the contact patch, tapering
+        // displacement to zero before the bead and stationary hardware.
+        if (motorLoad>0. && positionUpdated.y<motorLoad+.033) {
+          vec2 arm=positionUpdated.yz-center;
+          float rho=length(arm);
+          float cut=max(0.,(center.x*center.x-dot(gaugeArm,gaugeArm))/(center.x+rho));
+          float crush=max(0.,motorLoad+cut-positionUpdated.y);
+          float belt=1.-smoothstep(.008,.033,cut);
+          positionUpdated.y+=belt*crush;
+          // Rotate the running normal to the local ground. Preserve
+          // tangent detail on groove walls and the lateral sidewall.
+          vec2 d=arm/rho;
+          vec2 sole=mat2(-d.x,d.y,-d.y,-d.x)*normalUpdated.yz;
+          normalUpdated.yz=mix(normalUpdated.yz,sole,belt*smoothstep(0.,.002,crush));
+          normalUpdated=normalize(normalUpdated);
+        }
+      #endif
       // A rigid chassis following a tangent has velocity proportional
       // to (curvature*z, 1-curvature*x) at a pivot (x,z). Spin first,
       // then swivel the complete hub about that pivot. Rear stations
