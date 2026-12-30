@@ -307,7 +307,7 @@ export class Pipeline {
       shade: stage(
         'shading',
         shadeShader,
-        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
+        [...eye, 'full', 'sunward', 'sunLight', 'fogTint', 'skyMips', 'shown', 'kindled', 'pooled', 'fogDensity', 'airMass', 'cityLayer', 'streetLens', ...facadeInputs, ...eveningNames, 'dust', 'dustTone', 'fogBank', 'whirls', 'whirlTurn', 'view', 'toShip', 'skinK', 'stream', 'lamps', 'lampFrom', 'lampTo', 'lampColor', 'toSite', 'creepAt', 'creepWind', 'creepRun', 'creepWay', 'creepShift', 'creepLifts', 'creepJet', 'creepBlown', 'cloudBody', 'cloudStyle', 'cloudKind', 'cloudLens'],
         [...main, 'bounceMap', 'mirrorMap', 'guideMap', 'sky', 'pools', 'poolWays', 'nearLight', 'cloudMap', 'creepMap', 'creepGrain'],
       ),
       resolve: stage(
@@ -1110,6 +1110,20 @@ export class Pipeline {
   get mapped() {
     return !!this.frame.site && !!this.sunPlane && this.sunTile >= sunMapTiles[0] * sunMapTiles[1]
   }
+  private bindFacades(effect: Effect, settlement: ReturnType<typeof activeColumn>) {
+    const railCount = this.portShare > .01 ? settlement?.rails.count ?? 0 : 0
+    effect.setFloat('railCount', railCount)
+    if (settlement && (settlement.faces.count || railCount) && this.portShare > .01) {
+      const field = settlement.faces
+      if (railCount) effect.setFloatArray4('railRow', settlement.rails.rows)
+      settlement.root.computeWorldMatrix().invertToRef(this.toWard)
+      effect.setMatrix('blockFrame', this.toWard)
+      effect.setFloatArray4('blockRow', field.rows)
+      const oxide = settlement.theme === 'badlands' ? .94 : settlement.theme === 'ice' ? .08 : .39
+      effect.setFloat3('blockField', field.count, .5 / RADIUS, oxide)
+    } else effect.setFloat3('blockField', 0, 0, 0)
+  }
+
   private towardSun(effect: Effect) {
     const p = this.sunPlane
     if (!p) return
@@ -1147,17 +1161,7 @@ export class Pipeline {
     this.evening.measure(this.scene,frame.sunward,frame.air,this.portShare,settlement)
     let effect = this.bind('trace', t.paths)
     this.evening.bind(effect,true)
-    const railCount = this.portShare > .01 ? settlement?.rails.count ?? 0 : 0
-    effect.setFloat('railCount', railCount)
-    if (settlement && (settlement.faces.count || railCount) && this.portShare > .01) {
-      const field = settlement.faces
-      if (railCount) effect.setFloatArray4('railRow', settlement.rails.rows)
-      settlement.root.computeWorldMatrix().invertToRef(this.toWard)
-      effect.setMatrix('blockFrame', this.toWard)
-      effect.setFloatArray4('blockRow', field.rows)
-      const oxide = settlement.theme === 'badlands' ? .94 : settlement.theme === 'ice' ? .08 : .39
-      effect.setFloat3('blockField', field.count, .5 / RADIUS, oxide)
-    } else effect.setFloat3('blockField', 0, 0, 0)
+    this.bindFacades(effect, settlement)
     const streetLens = (settlement?.amount ?? 0) * this.portShare
     effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.towardSun(effect)
@@ -1260,6 +1264,7 @@ export class Pipeline {
     effect = this.bind('shade', t.lit)
     effect._bindTexture('nearLight', exchange ? t.halo.texture! : engine.emptyTexture)
     this.evening.bind(effect)
+    this.bindFacades(effect, settlement)
     effect.setFloat2('streetLens', streetLens, frame.weather.wet)
     this.surfaces(effect)
     this.see(effect)

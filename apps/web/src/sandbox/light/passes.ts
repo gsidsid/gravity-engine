@@ -13,6 +13,7 @@ import { leafGLSL } from './leaf'
 import { bodyLimit, restless } from './motion'
 import { cloudGround } from '../sky/shade'
 import { returnLight, returnTap, returnReceiver } from '../citykit/roadlights/returnLight'
+import { carVarnish } from '../citykit/roadlights/varnish'
 import { streetFacing } from '../citykit/roadlights/streetscape'
 import { lineShade } from '../citykit/merchants/lineShade'
 import { streetMirror, streetRelief } from '../citykit/roadlights/streetReturn'
@@ -45,6 +46,22 @@ const pathPixel = String.raw`
 uniform vec4 pathGrid;
 `
 
+const reflectedSky = String.raw`
+// The drawn sky is paler than one that would light these surfaces.
+// A bright, broken overcast: level ground gets about four times as much from
+// the sun as from the sky.
+const float skyGain=2.9;
+vec3 skyward(vec3 d,float level){
+  if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
+  vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
+  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
+  // Undo the film for the brightest channel only. One curve for each would
+  // turn clouds that are nearly white into yellow and green ones.
+  float m=max(seen.r,max(seen.g,seen.b));
+  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
+}
+`
+
 export const traceShader =
   head +
   `layout(location=0) out vec4 bounce;
@@ -66,19 +83,7 @@ uniform float sparing,kindled,shown;
 uniform vec3 sunward,sunLight,ambientGain;
 uniform samplerCube sky;
 uniform float skyMips,sunSpread;
-// The drawn sky is paler than one that would light these surfaces.
-// A bright, broken overcast: level ground gets about four times as much from
-// the sun as from the sky.
-const float skyGain=2.9;
-vec3 skyward(vec3 d,float level){
-  if(skyMips<=0.)return vec3(.13,.16,.2)*shown;
-  vec3 seen=textureLod(sky,d*vec3(1.,-1.,-1.),max(0.,level)).rgb;
-  if(any(isnan(seen))||any(isinf(seen)))return vec3(.13,.16,.2)*shown;
-  // Undo the film for the brightest channel only. One curve for each would
-  // turn clouds that are nearly white into yellow and green ones.
-  float m=max(seen.r,max(seen.g,seen.b));
-  return min(unpack(adopt(vec3(m))).r,12.)*unpack(seen/max(m,1e-3));
-}
+${reflectedSky}
 mat3 turn;
 vec3 sample_(vec3 o,vec3 d,float reach,float level,float gain,bool near,out float travelled){
   Hit h=castRay(o,d*turn_(),reach);
@@ -615,6 +620,9 @@ vec3 lobe(vec3 f0,float rough,float nv){
   vec2 k=vec2(-1.04,1.04)*a+r.zw;
   return f0*k.x+k.y;
 }
+${reflectedSky}
+${streetFacing}
+${carVarnish}
 ${streetRelief}
 ${lineShade}
 int kindAt(ivec2 t){return int(texelFetch(surfaceMeta,min(t,ivec2(full)-1),0).a*255.+.5)&7;}
@@ -837,6 +845,8 @@ void main(){
     vec2 site=(toSite*vec4(P,1.)).xz;
     mirrored*=mix(1.,roadLustre(site,N,rough,nv,pitch),bank);
   }
+  if(code==249&&streetLens.x>.01&&depth<29.)
+    airFilm(P,N,V,nv,rough,metal,depth,m.a,streetLens.x,light,m.rgb,mirrored);
   light+=m.rgb*mirrored*mix(1.,occluded,kind==5?.2:.8)*(kind==3?.45*ao:1.);
   vec3 seen=pack(light);
   if(view>.5){
