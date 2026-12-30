@@ -10,7 +10,7 @@ import { coal } from './shop'
 
 const hard=metal.satin(0x354044),nickel=metal.turned(0x899493)
 const burnish=metal.satin(0x796e5d),rim=metal.satin(0x555f62)
-const skid=metal.turned(0x685f54),flint=metal.satin(0x646964)
+const skid=metal.turned(0x4c453a),flint=metal.satin(0x444b4c)
 const graphite=metal.carbon(0x101619)
 const zinc=metal.satin(0xadb4ac),plate=metal.enamel(0x999e9c)
 
@@ -71,7 +71,7 @@ function floor(b:Car,q:number){
     press(b,graphite,rows,-q,8,10)
     press(b,hard,rows,-q,10,12)
     press(b,flint,rows,-q,12,13)
-    press(b,b.ink,rows,-q,13,15)
+    press(b,coal,rows,-q,13,15)
   }else{
     const shape=rows.map(v=>[v[0],v[2],v[5],v[9],v[12],v[15]])
     press(b,black,shape,-q,0,2)
@@ -130,80 +130,82 @@ function floor(b:Car,q:number){
   t.pipe(flint,anchor(.008),anchor(.0125),.0082,6)
 }
 
-// The inverter returns through these outlets. A pair of leading foils
-// protect the recessed matrix. Their feet key into the shadow side of
-// the sill and upper heel, rather than hanging off individual grilles.
+// Two negative-pressure extractors behind the bumper. A pair of long
+// vanes live inside each reveal, protected from a light rear impact.
+// The aperture climbs only on the shoulder. Its upper arris remains
+// continuous with the land below the rear lamps.
 function outlet(b:Car,q:number){
   const {mid,fine,t}=b
-  const n=fine?9:mid?6:4
+  const span=fine?[0,.067,.141,.41,.679,.852,.937,1]:
+    mid?[0,.133,.485,.781,.925,1]:[0,.49,.843,1]
+  const bed=(u:number)=>.048-.012*u*u
   const at=(u:number,v:number,k:number):V=>{
-    const f=u*u,h=.317+.004*f*f,r=.186-.003*f*f
-    return [q*(.25+.488*u+.035*v-.016*f*f),h+r*v,-2.158+.004*f+.021*f*f-k]
+    const s=u*u,r=s*s
+    const x=.225+.555*u+(.041-.034*u)*v+.049*(v-.42)*r
+    const y=.316+.022*s+(.215-.019*s)*v
+    const depth=2.182-.015*s-.013*r*r+k
+    return [q*x,y,-depth]
   }
-  const span=Array.from({length:n+1},(_,j)=>j/n)
   const slots=span.map(u=>[
-    at(u,-.126,-.057),at(u,-.053,.013),at(u,-.026,.031),
-    at(u,.009,.033),at(u,.051,.021),at(u,.105,0),at(u,.934,0),
-    at(u,.963,.028),at(u,.997,.038),at(u,1.029,.036),
-    at(u,1.121,.016),at(u,1.317,-.084),
+    at(u,-.134,-.103),at(u,-.04,.001),at(u,0,.009),
+    at(u,.057,.007),at(u,.139,-.014),at(u,.218,-bed(u)),
+    at(u,.77,-bed(u)),at(u,.901,-.013),at(u,.935,.008),
+    at(u,.978,.014),at(u,1.002,.013),at(u,1.065,.002),at(u,1.18,-.096),
   ])
   if(mid){
-    press(b,b.ink,slots,-q,0,3)
-    press(b,rim,slots,-q,3,4)
-    press(b,coal,slots,-q,4,5)
-    press(b,seal,slots,-q,5,6)
-    press(b,iron,slots,-q,6,8)
-    press(b,cast,slots,-q,8,9)
-    press(b,b.ink,slots,-q,9,11)
+    press(b,hard,slots,-q,0,3)
+    press(b,seal,slots,-q,3,4)
+    press(b,cast,slots,-q,4,5)
+    press(b,graphite,slots,-q,5,6)
+    press(b,seal,slots,-q,6,8)
+    press(b,rim,slots,-q,8,9)
+    press(b,b.ink,slots,-q,9,12)
   }else{
-    const low=slots.map(v=>[v[0],v[3],v[5],v[6],v[8],v[11]])
-    press(b,b.ink,low,-q,0,1)
+    const low=slots.map(v=>[v[0],v[2],v[5],v[6],v[9],v[12]])
+    press(b,hard,low,-q,0,1)
     press(b,coal,low,-q,1,4)
     press(b,b.ink,low,-q,4,5)
   }
-  for(const i of [0,n]){
+  for(const i of [0,span.length-1]){
     const p=slots[i],side:V=[i?q:-q,0,0]
-    const cap=mid?[[0,1,5],[1,2,5],[2,4,5],[2,3,4],[0,5,11],[5,6,11],
-      [6,10,11],[6,7,10],[7,9,10],[7,8,9]]:
-      [[0,3,5],[0,5,11],[5,6,11],[6,8,11]]
+    const cap=mid?[[0,1,5],[1,2,4],[1,4,5],[2,3,4],[0,5,12],[5,6,12],
+      [6,7,12],[7,8,11],[7,11,12],[8,9,11],[9,10,11]]:
+      [[0,2,5],[0,5,12],[5,6,12],[6,9,12]]
     for(const [a,c,d] of cap)t.face([p[a],p[c],p[d]],iron,side)
   }
   if(!mid)return
-  for(const v of [.239,.758]){
-    // Both foil ends are inset from the side webs. The rear heel
-    // enters the plenum directly so the caps share no metal with it.
+  // The matte return shadows the core. Only the hem has a narrow
+  // highlight. Keep both root faces inside the backing, and the lip
+  // below the painted cross beam, including at the quarter turn.
+  for(const v of [.316,.661]){
     const rows=span.map(f=>{
-      const u=.016+.968*f,k=v+.008*(u-.5),r=.028-.005*u*u
-      return [at(u,k-.083,-.01),at(u,k-.017,r),at(u,k+.007,r+.002),
-        at(u,k+.027,r+.001),at(u,k+.063,-.008)]
+      const u=.035+.907*f,h=v-(v>.5?.037:-.04)*u*u
+      const low=-bed(u)-.006
+      const nose=-.006-.009*u*u
+      return [at(u,h-.101,low),at(u,h-.013,nose-.005),
+        at(u,h+.01,nose),at(u,h+.029,nose-.001),at(u,h+.073,low)]
     })
-    press(b,coal,rows,-q,0,1)
-    press(b,v>.5?rim:burnish,rows,-q,1,2)
-    press(b,v>.5?hard:nickel,rows,-q,2,3)
+    press(b,graphite,rows,-q,0,1)
+    press(b,v>.5?hard:cast,rows,-q,1,2)
+    press(b,v>.5?rim:burnish,rows,-q,2,3)
     press(b,iron,rows,-q,3,4)
-    for(const i of [0,n])t.face(rows[i],iron,[i?q:-q,0,0])
+    for(const i of [0,rows.length-1])t.face(rows[i],iron,[i?q:-q,0,0])
   }
-  // The two banks have replaceable angled fins on independent
-  // anti-vibration shoes. Leave a broad break at the service clip.
-  const set=fine?[.061,.156,.251,.346,.555,.65,.745,.84,.935]:[.089,.259,.57,.744,.916]
-  for(const u of set){
+  // One inset shear web at each end of the core supports both blades.
+  // Its forward edge lives in the backplate, the trailing edge dies
+  // under the blades. No exposed grille posts across the opening.
+  for(const u of [.148,.799]){
     const p=(v:number)=>{
-      const x=u+.039*(v-.5)
-      return [at(x-.032,v,-.005),at(x-.011,v,.013),at(x+.001,v,.014),at(x+.008,v,-.004)]
+      const x=u+.06*(v-.47),recess=-bed(x)
+      return [at(x-.019,v,recess-.005),at(x-.008,v,recess+.013),
+        at(x+.004,v,recess+.013),at(x+.013,v,recess-.005)]
     }
-    const rows=[p(.071),p(.952)]
-    press(b,seal,rows,q,0,1)
-    press(b,u<.33?hard:rim,rows,q,1,2)
+    const rows=[p(.123),p(.868)]
+    press(b,graphite,rows,q,0,1)
+    press(b,hard,rows,q,1,2)
     press(b,seal,rows,q,2,3)
   }
-  const stay=(v:number)=>[at(.411,v,-.008),at(.423,v,.016),at(.477,v,.017),at(.489,v,-.006)]
-  press(b,hard,[stay(.064),stay(.965)],q)
-  if(fine){
-    const axis=end(-1)
-    for(const v of [.369,.641])pin(b,at(.45,v,.0172),axis,.007,nickel)
-  }
 }
-
 
 // This fold carries the registration card below the rear camera. Its
 // envelope tapers into the vent heels. The shadowed floor of the recess

@@ -22,7 +22,7 @@ function cap(b:Car,q:number,s:number,edge:V[]){
       const f=ease((y-.374)/(c-.374))
       const height=y+(shelf-c)*f
       const d=front?2.108+.047*ease((height-.395)/.126)-.025*ease((height-.518)/.091):
-        2.112+.023*ease((height-.403)/.097)+.019*ease((height-.502)/.052)-.025*ease((height-.554)/.068)
+        2.081+.018*ease((height-.362)/.167)+.006*ease((height-.546)/.158)
       return [q*(j===1?.405:.436),height,s*d] as V
     }
     const t=roll[j-tangent-1]
@@ -30,9 +30,9 @@ function cap(b:Car,q:number,s:number,edge:V[]){
     // At the tail the face is a near-vertical land with a kicked lip.
     // The fender should never inflate into a round tube at either end.
     const h=front?.638+.041*(1-(1-t)**2):
-      .756+.124*ease(t/.673)+.013*ease((t-.618)/.291)
+      .756+.128*ease(t/.785)+.021*ease((t-.565)/.435)
     const d=front?2.13+.061*ease(t/.79)-.009*t**4:
-      2.129+.037*ease(t/.25)+.008*t+.023*ease((t-.394)/.261)-.011*ease((t-.766)/.234)
+      2.105+.071*ease(t/.491)+.026*ease((t-.403)/.284)-.019*ease((t-.778)/.222)
     return [q*lerp(.436,.415,t),h,s*d] as V
   })
   const rings:V[][]=[]
@@ -139,16 +139,21 @@ function bridge(b:Car,q:number,path:V[]){
   const nose=rails.findIndex(p=>p[2]>=1.762-.0001),heel=rails.findIndex(p=>p[2]>=2.049-.0001)
   const rows=rails.map(([x,y,d],i)=>{
     const depth=i>=nose&&i<=heel
-    const swell=ease((d-1.752)/.086)*(1-ease((d-2.002)/.132))
+    // Carry each trailing shoulder into the lid. Two low folded
+    // strakes guide the air over the heat exchanger, flattening as
+    // the rolled trailing edge turns down over the stop lights.
+    const swell=ease((d-1.751)/.16)*(1-ease((d-2.036)/.135))
+    const crown=.015*ease((d-2.062)/.068)*(1-ease((d-2.132)/.047))
     const a=depth?mouth(d):Math.min(mouth(d),x-.126)
     const p=(w:number,h:number):V=>[q*w,y+h,-d]
-    const foot=depth?-.036:0
-    const land=depth?.009:0
+    const foot=depth?-.042:crown
+    const land=depth?.009:crown
     const k=x-a
     const row=[p(0,foot),p(a-.015,foot),p(a-.008,land-.002),
-      p(a,land),p(a+.13*k,land+.001*swell),p(a+.34*k,.012*swell),
-      p(a+.47*k,.015*swell),p(a+.63*k,.015*swell),p(a+.78*k,.011*swell),
-      p(x-.016,.004*swell),p(x-.011,-.0028),p(x-.007,-.0017),p(x,0)]
+      p(a,land),p(a+.109*k,land+.009*swell),p(a+.244*k,crown+.044*swell),
+      p(a+.339*k,crown+.05*swell),p(a+.431*k,.048*swell+.8*crown),p(a+.774*k,.016*swell),
+      p(x-.016,.002*swell),p(x-.011,-.0028),p(x-.007,-.0017),p(x,0)]
+    // Keep the pressure ridge even when the narrow hem disappears.
     if(b.fine)return row
     return (b.mid?[0,1,2,3,5,6,9,10,11,12]:[0,1,3,6,9,12]).map(j=>row[j])
   })
@@ -169,17 +174,20 @@ function bridge(b:Car,q:number,path:V[]){
 // turned edge of the plenum. There is real air between the louvres,
 // clear all the way to the shaded heat exchanger, even at distance.
 function foils(b:Car,q:number){
-  const cuts=b.fine?[0,.35,.743,.875,.949,1.012]:b.mid?[0,.731,.926,1.012]:[0,.862,1.012]
+  const cuts=b.fine?[0,.42,.723,.881,.967,1.016]:b.mid?[0,.714,.927,1.016]:[0,.852,1.016]
   for(let j=0;j<3;j++){
     const blade=cuts.map(u=>{
       const bow=ease((u-.621)/.401),turn=ease((u-.799)/.214)
       const p=(f:number,k:number):V=>{
-        const d=1.781+j*.091+.072*f-.012*bow
+        const d=1.781+j*.091+.074*f-.013*bow
         const [,,,,y]=atZ(-d)
-        return [q*u*mouth(d),y+k*(1-.356*turn)-.024*turn+.003*(1-u*u),-d]
+        // Each rolled foil is shallower toward the wake. The feet
+        // close under the upstand without crossing the painted ridge.
+        const lift=1.334-.224*j
+        return [q*u*mouth(d),y+k*lift*(1-.579*turn)-.019*turn+.003*(1-u*u),-d]
       }
-      const row=[p(0,.006),p(.052,.017),p(.227,.027),p(.878,.052),
-        p(.966,.052),p(1,.048),p(1,.032),p(.878,.031),p(.033,-.003)]
+      const row=[p(0,.003),p(.052,.011),p(.227,.021),p(.859,.051),
+        p(.947,.052),p(1,.047),p(1,.029),p(.878,.028),p(.033,-.005)]
       if(b.fine)return row
       return (b.mid?[0,2,3,5,6,8]:[0,3,6,8]).map(k=>row[k])
     })

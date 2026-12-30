@@ -25,22 +25,22 @@ function returnLight(b:Car,q:number){
   const cuts=[
     section(0,d,0,.578,.769,.709,.605,.019,.027),
     section(.118,d,0,.578,.769,.709,.605,.019,.027),
-    section(.173,d,0,.568,.769,.709,.605,.019,.023),
-    section(.257,d,0,.563,.769,.709,.605,.019,.021),
-    section(.359,d,0,.563,.769,.709,.605,.019,.018),
-    section(.654,d,0,.563,.769,.709,.605,.019,.018),
-    section(.681,d,0,.563,.769,.709,.605,.019,.019),
-    section(turnX,d,0,.563,.769,.709,.605,.019,.021),
+    section(.173,d,0,.568,.769,.709,.605,.019,.043),
+    section(.257,d,0,.563,.769,.709,.605,.019,.048),
+    section(.359,d,0,.563,.769,.709,.605,.019,.053),
+    section(.654,d,0,.563,.769,.709,.605,.019,.049),
+    section(.681,d,0,.563,.769,.709,.605,.019,.046),
+    section(turnX,d,0,.563,.769,.709,.605,.019,.034),
   ]
-  // The front of the guide is flush with the hem. The silver
-  // reflector sits just 18 mm behind it. A closed bend at the end
-  // carries the lens rebate back to the seam in the quarter.
+  // The flat mask behind the emblem supports the original badge.
+  // Step the return well into the hatch between the long guides,
+  // then draw the plenum back up into the rolled quarter at each end.
   const n=fine?8:mid?4:3
   for(let i=1;i<=n;i++){
     const a=i/n*Math.PI*.5
     const s=Math.sin(a),c=Math.cos(a),k=.68+.32/(s+c)
     cuts.push(section(turnX+radius*k*s,d-radius+radius*k*c,a,
-      .563,.769,.709,.605,.019,.021-.006*(1-c)))
+      .563,.769,.709,.605,.019,.033-.018*s))
   }
   const z=d-radius
   cuts.push(section(.864,z-.026,Math.PI*.5,.563,.769,.709,.605,.019,.013))
@@ -49,16 +49,17 @@ function returnLight(b:Car,q:number){
   const rows=cuts.map(({at,lo,hi,bed},i)=>{
     // Stop the flange short of the inside radius. Carrying the full
     // draw of the centre panel through the bend inverts its back edge.
-    const k=i<5?1:i===5?.76:i===6?.42:0
+    const k=i<5?1:i===5?.89:i===6?.61:0
+    const land=i<2?0:i<6?1:i===6?.63:0
     return [
-      at(lo-.024,.057+.087*k),at(lo-.013,.016),at(lo-.006,.002),
-      at(lo+.003,.0012),at(lo+.019,bed),at(hi-.016,bed),
-      at(hi-.007,.006),at(hi-.003,.0014),at(hi+.006,.003),at(hi+.019,.053+.072*k),
+      at(lo-.024,.058+.087*k),at(lo-.013,.024),at(lo-.006,.006),
+      at(lo+.003,.0045),at(lo+.019,bed),at(hi-.016,bed),
+      at(hi-.007,.011),at(hi-.003,.0034),at(hi+.008,.001),at(hi+.029,.054+.065*k+.012*land),
     ]
   })
   const panel=(m:Coating,a:number,c:number)=>press(b,m,rows,-q,a,c)
   if(mid){
-    panel(b.ink,0,2)
+    panel(keel,0,2)
     panel(seal,2,3)
     panel(iron,3,4)
     panel(smoke,4,5)
@@ -67,7 +68,7 @@ function returnLight(b:Car,q:number){
     panel(b.ink,7,9)
   }else{
     const stock=rows.map(a=>[a[0],a[2],a[4],a[5],a[7],a[9]])
-    press(b,b.ink,stock,-q,0,1)
+    press(b,keel,stock,-q,0,1)
     press(b,smoke,stock,-q,1,4)
     press(b,b.ink,stock,-q,4,5)
   }
@@ -122,7 +123,7 @@ function returnLight(b:Car,q:number){
   if(!mid)return
   const stay=(a:number,c:number,u:number)=>{
     const rows=cuts.slice(a,c).map(({at,k,h,bed})=>{
-      const m=h*u+k*(1-u),r=bed*.33
+      const m=h*u+k*(1-u),r=bed*.53
       return [at(m-.012,bed+.006),at(m-.003,r+.003),
         at(m+.001,r),at(m+.005,bed+.005)]
     })
@@ -131,13 +132,13 @@ function returnLight(b:Car,q:number){
     press(b,seal,rows,-q,2,3)
     for(const i of [0,rows.length-1])t.face(rows[i],keel,[i?q:-q,0,0])
   }
-  stay(2,7,.48)
-  if(fine)stay(4,7,.265)
+  stay(2,8,.516)
+  if(fine)stay(4,8,.263)
   // The reversing optic occupies the inboard gap in the lower blade.
   // Two silvered facets refract against a shadow cut behind the lens.
   const reverse=[.173,.18,.317,.324].map(x=>{
     const p=(h:number,z:number):V=>[q*x,.605+h,-d+z]
-    return [p(-.016,.029),p(-.012,.006),p(.012,.006),p(.016,.029)]
+    return [p(-.016,.057),p(-.012,.006),p(.012,.006),p(.016,.057)]
   })
   press(b,iron,reverse,-q,0,1)
   press(b,fog,reverse,-q,1,2)
@@ -146,7 +147,7 @@ function returnLight(b:Car,q:number){
   // Vertical louvres at the outer end shade the unlit return. Individual
   // rolled lips, never a string of extra emissive quads on the corner.
   if(fine){
-    for(let j=1;j<=5;j++){
+    for(let j=1;j<=5;j+=2){
       // Die the fins between the curved backing stations. Offsetting a
       // constant width along the tangent overlaps the folded roots at
       // the short radius. Fractional chord stations give each a web.
