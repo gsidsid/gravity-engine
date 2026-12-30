@@ -38,7 +38,7 @@ test('cards omit only unused detail and keep the straw colour on a dead blade', 
 })
 
 test('packed fields preserve every byte and sight cutoff with and without a road', () => {
-  // Reference packets from the full leaf generator, before specialising cards.
+  // Full-leaf WebGPU packets at 285046386, including sight compaction.
   const m = 8
   const metres = Float32Array.from({ length: (m + 1) ** 2 }, (_, k) => Math.abs(k % (m + 1) - 4) - 1)
   const hash = createHash('sha256')
@@ -50,5 +50,5 @@ test('packed fields preserve every byte and sight cutoff with and without a road
       hash.update(new Uint8Array(plot.blades)).update(plot.ranks).update(plot.sight.counts)
     }
   }
-  assert.equal(hash.digest('hex'), '1386744fc91f5092d9e2e703323a9c34823c7bb5a76e23d600c80a3c93748062')
+  assert.equal(hash.digest('hex'), '35ab7c42a82b3733d51260ab5962f6c8655e10ae94bcf60fe20ef27b42e488bd')
 })
