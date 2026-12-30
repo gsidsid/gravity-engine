@@ -1,6 +1,9 @@
 import { formedTube, metal } from '../../port/metalwork'
-import { X,Y,Z,roll,tilt } from '../../vessel/geometry'
+import { X,Y,Z,roll,tilt,type V,type Axes } from '../../vessel/geometry'
 import { type Yard,iron,seal,steel,nickel,sides } from './yard'
+
+// Tank centre and its service hardware share the same setback.
+export const cycloneSetback=1.629
 
 const mill=metal.satin(0x756755)
 const foundry=metal.carbon(0x493d34)
@@ -41,6 +44,7 @@ export function collector(b:Yard,x:number,step:number,i:number){
   t.pipe(steel,[x,1.461,v-.755],[tx,1.461,v-.755],.059,fine?9:6)
   t.pipe(mill,[x+s*.779,1.461,v-.755],[tx+s*.215,1.461,v-.755],.13,fine?10:6)
   box(iron,tx,1.477,v-.804,.289,.408,.638)
+  separator(b,x,i)
   // Replaceable bottom skid with two recessed forklift sockets.
   const pitch=w*.226
   // The lift channels are open right through the skirt. Keep the
@@ -174,4 +178,47 @@ export function diverter(b:Yard,x:number){
   box(iron,k,1.016,v-.111,.239,.156,.151)
   t.pipe(zinc,[k,.84,v-.098],[k,.994,v-.098],.062,8)
   box(leather,k,.869,v-.051,.098,.038,.043)
+}
+
+// Service from the side of the cone. Face the hatches into the spaces
+// between separators. The cover and dogs stand clear of the handrail.
+function separator(b:Yard,x:number,i:number){
+  const {t,v,fine}=b
+  const z=v-cycloneSetback
+  const hatch=i%2===1||b.family===99
+  const hand=hatch?1:-1,s=.8660254037844386*hand,c=.5
+  const out:V=[s,0,c],right:V=[c,0,-s],axes:Axes=[right,Y,out]
+  const point=(u:number,y:number,d:number):V=>[x+s*d+c*u,y,z+c*d-s*u]
+  if(hatch){
+    const y=i===1?4.978:4.913
+    t.pipe(foundry,point(0,y,.614),point(0,y,.756),.259,fine?14:8)
+    t.pipe(mill,point(0,y,.707),point(0,y,.775),.203,fine?14:8)
+    if(!fine)return
+    t.band(iron,point(0,y,0),.736,.797,.216,.194,0,14,[out,right,Y])
+    // The cast bridge and captive dogs clamp the plate against a dry
+    // gasket. Their studs land behind the existing maintenance path.
+    t.box(zinc,point(.004,y,.813),[.516,.053,.083],0,axes)
+    for(const k of sides){
+      t.box(b.frame,point(k*.22,y,.726),[.078,.142,.207],0,axes)
+      t.pipe(steel,point(k*.219,y,.809),point(k*.219,y,.868),.036,6)
+    }
+    t.pipe(iron,point(0,y,.799),point(0,y,.888),.043,7)
+    // Rubbed seam beneath the upper shell ring.
+    t.band(i===1?burn:mill,[x,0,z],6.006,6.058,.71,.661,0,18,[Y,Z,X])
+    return
+  }
+  // A short rocking bar dislodges packed material on the companion
+  // vessel. The lower end has an insulated grip on a replaceable pin.
+  t.box(foundry,point(0,5.121,.694),[.246,.211,.169],0,axes)
+  t.box(b.frame,point(-.008,4.882,.786),[.064,.557,.108],0,axes)
+  if(!fine)return
+  t.pipe(zinc,point(-.149,5.093,.795),point(.134,5.093,.795),.045,8)
+  t.pipe(leather,point(-.009,4.56,.8),point(-.009,4.747,.8),.055,7)
+  if(i!==0)return
+  // Shared flush riser on the first bay, with the pipe cleated via
+  // the annular seam and entering the return plenum behind the drum.
+  formedTube(t,mill,[[x-.617,4.801,z+.107],[x-.86,4.975,z+.167],
+    [x-.874,6.716,z+.127],[x-.9,6.939,z-.41],[x-.387,7.19,z-.669]],.045,.154,7)
+  b.box(iron,x-.754,6.57,z+.149,.422,.108,.197)
+  t.pipe(steel,[x-.862,5.19,z+.162],[x-.863,5.294,z+.16],.067,9)
 }
