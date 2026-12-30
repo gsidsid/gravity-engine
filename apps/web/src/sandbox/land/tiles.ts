@@ -11,6 +11,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { provisionalTile, surveyPreview, type Survey, type SurveyGrid } from './preview'
 import { approach, priority } from './prediction'
 import { nearby, supported } from './nearby'
+import { splitReach, surveyCone } from './surveyCone.ts'
 import { flightArc } from './route'
 import { delayedFamily, flightPressure, queueDelay } from './pressure.ts'
 import { nextPreview } from './sweep'
@@ -653,7 +654,7 @@ export function createTiles(
       }
     }
     if (!predict) return
-    const at = predict(n, n.size * detail)
+    const at = predict(n, n.size * splitReach(n, last, lastGaze, cone, resolution))
     if (!Number.isFinite(at)) return
     // An approaching flank enters the visible band before the flight
     // line intersects it. Put the next second of visible splits ahead
@@ -877,6 +878,20 @@ export function createTiles(
     const offset = Math.hypot(x - time * course.x, z - time * course.z) / n.size
     return -.149 + .014 * Math.min(offset, 1.6) + .012 * relative + (fast ? .005 : .001) * (n.level + 1)
   }
+  let cone = -1
+  function split(n: Node, range: number) {
+    if (range >= detail) return false
+    if (range <= .86 || cone < 0) return true
+    if (Math.floor(-root.position.x / n.size) === n.x && Math.floor(-root.position.z / n.size) === n.z)
+      return true
+    // Each close family needs the diagonal shoulder of every ancestor.
+    // A missing neighbour behind the eye can otherwise make stepped()
+    // withdraw even the 2 m contact grid at rest. Sweep the shoulder
+    // along the near trajectory, irrespective of the direction of view.
+    if (crossing(n, n.size - quads * spacing(-1), Math.min(horizon, settle)) <= -.2) return true
+    return range < splitReach(n, last, lastGaze, cone, resolution)
+  }
+
   /** Collect what to draw below a node. False if part of it is missing. */
   function visit(n: Node, eye: Vector3, out: Node[], rank = -1): boolean {
     active++
@@ -890,7 +905,7 @@ export function createTiles(
     // mesh along the actual flight line even while its base is in transit.
     if (!n.level && closeHorizon && (horizon > 1 || closeHorizon >= 1) &&
         crossing(n, 0, Math.max(horizon, closeHorizon)) <= -.2) approaching.push(n)
-    if (n.level > 0 && (range < detail || keepRelief(n, range) || leadFamily(n, range))) {
+    if (n.level > 0 && (split(n, range) || keepRelief(n, range) || leadFamily(n, range))) {
       const at = out.length
       // The child and all three siblings must arrive together. Keep the
       // coarser chain ahead of them and protect a ship behind the camera.
@@ -1197,13 +1212,18 @@ export function createTiles(
       gaze = direction
     }
     const grain = lens?.() ?? 0
+    const camera = scene.activeCamera
+    const canvas = engine.getRenderingCanvas()
+    const nextCone = camera && canvas && grain > 0 && gaze.lengthSquared() > .99
+      ? surveyCone(camera.fov, canvas.width / canvas.height) : -1
     if (
       !stale &&
       grain === resolution &&
       !morph.folding &&
       Vector3.DistanceSquared(eye, last) < 9 &&
       Vector3.DistanceSquared(velocity, course) < 1 &&
-      (!wanted.length || Vector3.DistanceSquared(gaze, lastGaze) < 0.02)
+      nextCone === cone &&
+      (cone < 0 && !wanted.length || Vector3.DistanceSquared(gaze, lastGaze) < 0.02)
     )
       return flush()
     const moved = covered && Vector3.DistanceSquared(eye, last) > 9
@@ -1211,6 +1231,7 @@ export function createTiles(
     const travel = Math.hypot(eye.x - last.x, eye.z - last.z)
     turning = arc.follow(course, velocity, travel)
     resolution = grain
+    cone = nextCone
     lastGaze.copyFrom(gaze)
     last.copyFrom(eye)
     course.copyFrom(velocity)
