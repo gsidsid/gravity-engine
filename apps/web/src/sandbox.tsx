@@ -761,6 +761,12 @@ function App({initial,firstView,startingSound}:{initial:Setup,firstView:Band,sta
       screen.dataset.state='loading'
       try{
         const next=ui.current=mount(engine)
+        // World already primed its mixer during the launch gesture. A
+        // direct link can use idle time after the first renderer turn.
+        if(direct&&!recovering)engine.onEndFrameObservable.addOnce(()=>{
+          sound.current?.prepare(lifetime.signal,()=>ui.current===next&&!document.hidden&&
+            !activated.current&&screen.dataset.launch==='preparing')
+        })
         // Read the current orders and worker tick only after the device is
         // ready. An in-flight reply may have completed during the outage.
         if(orders.current)next.control(orders.current)

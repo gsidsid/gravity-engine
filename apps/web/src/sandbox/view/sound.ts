@@ -288,8 +288,15 @@ export function cabin() {
     let ctx: AudioContext | undefined
     try {
       ctx = new AudioContext({ latencyHint: 'interactive' })
-      if (silent) void ctx.suspend().catch(() => {})
-      const next = mixer(ctx)
+      let next: ReturnType<typeof mixer> | undefined
+      if (silent) void ctx.suspend().catch(() => {
+        // A denied preflight must leave the next gesture free to retry.
+        if (next && engine === next && !enabled) {
+          engine = undefined
+          next.close()
+        }
+      })
+      next = mixer(ctx)
       next.update(state)
       engine = next
       return engine
@@ -312,6 +319,17 @@ export function cabin() {
   return {
     prime() {
       open(true)
+    },
+    // Never hold the launch cover for audio, or schedule a timeout that
+    // could interrupt a live flight. The normal gesture still enables it.
+    prepare(signal: AbortSignal, covered: () => boolean) {
+      if (closed || engine || signal.aborted || typeof requestIdleCallback !== 'function') return
+      const cancel = () => cancelIdleCallback(task)
+      const task = requestIdleCallback(() => {
+        signal.removeEventListener('abort', cancel)
+        if (!signal.aborted && covered()) open(true)
+      })
+      signal.addEventListener('abort', cancel, { once: true })
     },
     enable,
     warn(w?:Warning){engine?.warn(w)},
