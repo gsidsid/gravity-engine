@@ -76,6 +76,24 @@ function image(view, map) {
 
 const empty = { east: new Float64Array(), south: new Float64Array(), vertices: new Float32Array() }
 
+test('narrow radar prisms match the triangle scan in colour and depth at oblique bearings', () => {
+  const plans = Array.from({ length: 753 }, (_, i) => [
+    Math.sin(i * .3491) * 3000, Math.cos(i * .7431) * 2200,
+    1 + i % 50, .4 + i % 33, i % 75 - 28.1, 2.2 + i % 411,
+  ])
+  // Half a turn describes the same rectangles via the oriented equipment path.
+  // Include overlap, subpixel walls, clipped returns and near-vertical views.
+  const map = cos => ({ base: empty, site: { version: 2, base: 0, central: [], districts: [], roads: [],
+    services: plans.map(box => [...box, cos, 0]) } })
+  for (const az of [-2.85, -.385, .29, 1.79]) for (const el of [.043, .42, 1.01, 1.55]) {
+    const view = {
+      origin: [122.33, 8, -111.12], observer: [80, 8, -650], az, el, radius: 3210,
+      x: 129.17, y: 85.21, width: 260, height: 180, factor: .043, interval: 16,
+    }
+    assert.equal(image(view, map(1)), image(view, map(-1)), az + '/' + el)
+  }
+})
+
 test('ordinary streets replay their compact returns, expire outside the scan and never pin a skyline', () => {
   const city = capital(), original = capital()
   let reads = 0

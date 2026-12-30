@@ -22,7 +22,7 @@ export const operations = {
   'land/crownField': { gather: 'crowns.gather' },
   'genesis/lawn': { update: 'lawn', complete: 'lawn.reply', pump: 'lawn.pump' },
   'genesis/afar': { update: 'lawn.afar' },
-  'avionics/terrain': { renderSurvey: 'radar', layer: 'radar.layer', fixed: 'radar.fixed' },
+  'avionics/terrain': { renderSurvey: 'radar', layer: 'radar.layer', chart: 'radar.structures' },
   'port/mount': { update: 'port' },
   'port/raise': { update: 'port.placements' },
   'port/beams': { update: 'port.contact' },
