@@ -1,4 +1,4 @@
-name: Capital kerbcastlane30 study
+name: Capital kerbcobalt30 study
 on:
   workflow_dispatch:
 permissions:
@@ -38,52 +38,38 @@ jobs:
           run-id: 52451771226
           name: capital-worker
           path: apps/web/src/pkg
-      - name: Load seatplan
-        uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52578821441
-          name: seatplan-${{ matrix.mission }}
-          path: seatplan
+      - name: Browser
+        if: success() || failure()
+        shell: bash
+        run: |
+          apps/web/node_modules/.bin/playwright install chromium --only-shell
       - name: Web
         if: success() || failure()
         shell: bash
         run: |
           if [ "$MISSION" = spaceport ];then NODE_OPTIONS=--max-old-space-size=4096 apps/web/node_modules/.bin/tsc --noEmit -p apps/web|tee types.txt;fi
-      - name: garage
+      - name: cobaltLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/garage.mjs 2>&1 | tee garage.txt
-      - name: vaultEdge
+          PLATES=1 TILE=512 THEMES=$name node tools/capital/dispatch/cobaltLight.mjs 2>&1 | tee cobaltLight.txt
+      - name: prismLight
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/vaultEdge.mjs 2>&1 | tee vaultEdge.txt
-      - name: tunnelGrit
+          PLATES=1 THEMES=$name node tools/capital/dispatch/prismLight.mjs 2>&1 | tee prismLight.txt
+      - name: prismFaces
         if: success() || failure()
         shell: bash
         run: |
           case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/tunnelGrit.mjs 2>&1 | tee tunnelGrit.txt
-      - name: arrowbed
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/arrowbed.mjs seatplan/live.json seatplan/alternate.json 2>&1 | tee arrowbed.txt
-      - name: rampGrip
-        if: success() || failure()
-        shell: bash
-        run: |
-          case "$MISSION" in spaceport) name=alpine;; dustport) name=badlands;; snowport) name=ice;; esac
-          SHEET=1 THEMES=$name node tools/capital/dispatch/rampGrip.mjs 2>&1 | tee rampGrip.txt
+          SHEET=1 THEMES=$name node tools/capital/dispatch/prismFaces.mjs 2>&1 | tee prismFaces.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: kerbcastlane30-${{ matrix.mission }}
+          name: kerbcobalt30-${{ matrix.mission }}
           retention-days: 2
           path: |
             *.txt
