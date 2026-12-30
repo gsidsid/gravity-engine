@@ -842,6 +842,57 @@ test('a chase facing back along a 535 m/s turn keeps the near 4 m slope beside t
   }
 })
 
+test('cross-track views share the 2 m queue with the next crossing through a zoom and three reversals', t => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const survey = {axis: Float64Array.of(-20480, 0, 20480), vertices: new Float32Array(36)}
+  const {eye, tiles, root, queue, answer, engine, scene} =
+    replay(t, [], 'mapped', k => decode(packed[0], k, () => 0), survey, () => .0016)
+  const canvas = {width: 1280, height: 720, dataset: {launch: 'preparing'}}
+  t.mock.method(engine, 'getRenderingCanvas', () => canvas)
+  const camera = new FreeCamera('lens', Vector3.Zero(), scene)
+  camera.fov = .73
+  const velocity = new Vector3(0, 0, 535)
+  const offset = i => {
+    const side = i < 80 || i >= 130 && i < 165 ? 1 : -1
+    const zoom = Math.max(0, 1 - Math.abs(i - 112) / 15)
+    return new Vector3(-side * (48 + zoom * 880), 12 + zoom * 650, 0)
+  }
+  const pitch = (x, z) => {
+    const patch = [...tiles.handoff.shown.keys()].find(t =>
+      Math.floor(x / t.size) === t.x && Math.floor(z / t.size) === t.z)
+    assert.ok(patch)
+    return cell * 2 ** patch.level
+  }
+  let late = 0
+  for (let i = -52; i < 195; i++) {
+    if (!i) delete canvas.dataset.launch
+    const arm = offset(i), gaze = arm.negate().normalize()
+    const ship = new Vector3(-102, 225, -2500 + 535 * Math.max(0, i) / 30)
+    root.position.copyFrom(ship).scaleInPlace(-1)
+    eye.copyFrom(ship).addInPlace(arm)
+    const path = i >= 97 && i <= 127 ? [.15, .3, .5, .75].map(seconds =>
+      ({eye: offset(i + 30 * seconds), seconds})) : undefined
+    now += 33
+    // Three worker replies per two frames, including the zoom.
+    const replies = i < 0 ? 8 : 1 + i % 2
+    for (let k = 0; k < replies && queue.length; k++) answer(queue[0])
+    tiles.update(eye, i < 0 ? Vector3.Zero() : velocity, gaze, path)
+    assert.ok(tiles.stats.gpuBytes <= 160 * 1024 * 1024)
+    if (i < 0) continue
+    if (arm.y > 12) {
+      // Follow the centre ray to the flat survey 180 m above datum.
+      const d = (180 - eye.y) / gaze.y
+      assert.ok(pitch(eye.x + d * gaze.x, eye.z) <= (d < 256 ? 2 : d < 512 ? 4 : 8))
+    } else {
+      assert.equal(pitch(eye.x, eye.z), 2)
+      assert.equal(pitch(eye.x, eye.z + .25 * velocity.z), 2, 'off-camera crossing at ' + i)
+      if (pitch(eye.x - Math.sign(arm.x) * 190, eye.z) > 2) late++
+    }
+  }
+  assert.ok(late <= 1, late + ' frames late on the visible slope')
+})
+
 test('four spare replies after a stationary launch fill the 4 m shoulder before the first turn', t => {
   const {eye, draw, check} =
     coldCorner(t, [36,196,-40], [-.629,-.326,.706], Vector3.Zero(), 280, 4)

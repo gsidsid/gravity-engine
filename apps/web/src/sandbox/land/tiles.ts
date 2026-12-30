@@ -926,6 +926,13 @@ export function createTiles(
     const speed2 = course.x * course.x + course.z * course.z
     const time = Math.max(0, Math.min(fast ? 1 : .65, along / (1 + speed2)))
     const offset = Math.hypot(x - time * course.x, z - time * course.z) / n.size
+    // The lens can look across the flight path. A 2 m family swept by
+    // that sightline gets a turn before distant forecasts. Once started,
+    // finish its four siblings together, behind the immediate eye and ship.
+    if (nearLens && n.level === -1 && offset < Math.SQRT1_2) {
+      const first = lookup(-2, 2 * n.x, 2 * n.z)
+      return (first?.mesh || first?.asked ? -.28 : -.21) + .015 * relative
+    }
     return -.149 + .014 * Math.min(offset, 1.6) + .012 * relative + (fast ? .005 : .001) * (n.level + 1)
   }
   let cone = -1
@@ -1204,7 +1211,10 @@ export function createTiles(
       const start = resolution && horizon === 1 ? 2 : 4
       return n.level < start ? 0 : n.size / 8
     }
-    return n.size - shoulder
+    // With a 2 m lens the last 256 m family can reach across a seam
+    // before its parent. Advance only the 32 m and coarser supports:
+    // one missing diagonal there can withdraw several resident levels.
+    return n.size - shoulder + (nearLens && n.level > 1 ? quads * spacing(-1) : 0)
   }
   function crossing(n: Node, pad = support(n), seconds = horizon) {
     const x=n.x*n.size-pad-last.x,z=n.z*n.size-pad-last.z
